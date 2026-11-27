@@ -1,110 +1,81 @@
 'use client'
 
-import { Fragment } from 'react'
 import type { ModelMaterial } from '@/lib/model3d/content/types'
-import { evaluateMaterialStack, type MaterialNode } from '@/lib/model3d/material/materialStack'
+import { evaluateMaterialGraph } from '@/lib/model3d/material/evaluateMaterialGraph'
+import { DEFAULT_MATERIAL_GRAPH, type MaterialGraphNode } from '@/lib/model3d/material/materialGraph'
+import type { Model3DResource } from '@/lib/model3d/types'
 import { MODEL_TEXTURE_INPUTS } from '../texture/ModelTextureWorkspace'
 import { ModelTextureInput, type ModelTextureInputSpec } from '../texture/ModelTextureInput'
 import { ModelMaterialPanel } from '../ModelMaterialPanel'
 import { ModelNumber } from '../ModelNumber'
+import { MaterialGraphCanvas, materialNodeTitle } from './MaterialGraphCanvas'
+import { ModelLegacyMaterialLayers } from './ModelLegacyMaterialLayers'
 import type { ModelMaterialTarget } from './modelMaterialTarget'
 import styles from './ModelMaterialNodes.module.css'
 
-export type MaterialNodeSelection = { kind: 'base' } | { kind: 'image'; slot: ModelTextureInputSpec[0] } | { kind: 'layer'; id: string }
-const nodeNames = { surface: 'Surface Layer', color: 'Color Layer', roughness: 'Roughness Layer', metalness: 'Metallic Layer' } as const
-const noNodes: readonly MaterialNode[] = []
+export type MaterialNodeSelection = { kind: 'base' | 'output' } | { kind: 'image'; slot: ModelTextureInputSpec[0] } | { kind: 'node'; id: string }
 
-/** Edit a selected surface, image binding or layer in its material's ordered graph. */
-export function ModelMaterialNodes({ target, active, onSelect, disabled, onChange }: {
-  target?: ModelMaterialTarget
-  active?: MaterialNodeSelection; onSelect(node?: MaterialNodeSelection): void; disabled?: boolean; onChange(patch: Partial<ModelMaterial>): void
+/** Own the material editor's selected controls and publish one patch per graph or PBR edit. */
+export function ModelMaterialNodes({ target, active, onSelect, disabled, onChange, drawTexture }: {
+  target?: ModelMaterialTarget; active?: MaterialNodeSelection; onSelect(node?: MaterialNodeSelection): void
+  disabled?: boolean; onChange(patch: Partial<ModelMaterial>): void; drawTexture?: Model3DResource['drawTexturePreview']
 }) {
-  const stack = target?.surface.stack ?? noNodes
-  const index = active?.kind === 'layer' ? stack.findIndex(node => node.id === active.id) : -1
-  const selected = stack[index]
-  const output = target && evaluateMaterialStack(target.surface)
-  /** Rewire the selected stage to the adjacent position without changing its identity. */
-  const move = (offset: number) => {
-    const next = [...stack], position = index + offset
-    if (!selected || position < 0 || position >= stack.length) return
-    next[index] = next[position]; next[position] = selected; onChange({ stack: next })
+  if (!target) return <section aria-label="Material graph" className={styles.panel}><p className={styles.empty}>Select an editable PBR material in Material Slots.</p></section>
+  const graph = target.surface.graph ?? DEFAULT_MATERIAL_GRAPH
+  const sample = evaluateMaterialGraph(target.surface)
+  const images = MODEL_TEXTURE_INPUTS.flatMap(input => {
+    const index = target.surface[input[0]] ?? -1, name = target.textures?.names[index]
+    return name ? [{ input, index, name }] : []
+  })
+  const selected = active?.kind === 'node' ? graph.nodes.find(node => node.id === active.id) : undefined
+  const image = active?.kind === 'image' ? images.find(({ input }) => input[0] === active.slot) : undefined
+  /** Resolve a clicked card to an authored node, built-in or imported texture binding. */
+  const select = (id: string) => {
+    if (id === 'base' || id === 'output') onSelect({ kind: id })
+    else if (id.startsWith('image:')) {
+      const entry = images.find(({ input }) => `image:${input[0]}` === id)
+      if (entry) onSelect({ kind: 'image', slot: entry.input[0] })
+    } else onSelect({ kind: 'node', id })
   }
-  /** Update only editable parameters, preserving the node's type and identity. */
-  const changeNode = (values: { enabled?: boolean; mix?: number; color?: string; roughness?: number; metalness?: number }) =>
-    onChange({ stack: stack.map(node => node.id === selected?.id ? { ...node, ...values } : node) })
-  const chooseNode = (node: MaterialNode, index: number) => <button type="button" className={styles.nodeButton}
-    aria-pressed={selected?.id === node.id} data-enabled={node.enabled} onClick={() => onSelect({ kind: 'layer', id: node.id })}>
-    <strong>{nodeNames[node.kind]}</strong>
-    <span>{index + 1} · {node.enabled ? `${Math.round(node.mix * 100)}% mix` : 'Bypassed'}</span>
-  </button>
-  const connectedInputs = target ? MODEL_TEXTURE_INPUTS.flatMap(input => {
-    const [field] = input
-    const index = target.surface[field] ?? -1, image = target.textures?.names[index]
-    return image ? [{ input, image }] : []
-  }) : []
-  const selectedInput = active?.kind === 'image' ? connectedInputs.find(({ input }) => input[0] === active.slot)?.input : undefined
-  const base = target && <SurfaceCard title="Base Surface" surface={target.surface} pressed={active?.kind === 'base'} onSelect={() => onSelect({ kind: 'base' })} />
-  const imageNodes = connectedInputs.map(({ input: [field, label], image }) => <button key={field} type="button" className={styles.nodeButton}
-    aria-pressed={selectedInput?.[0] === field} onClick={() => onSelect({ kind: 'image', slot: field })}>
-    <strong>Image Texture</strong>
-    <span title={image}>{label} · {image}</span>
-  </button>)
+  /** Update values without touching identity, type or the connected ports. */
+  const update = (changes: Partial<MaterialGraphNode>) => onChange({ graph: {
+    ...graph, nodes: graph.nodes.map(node => node.id === selected?.id ? { ...node, ...changes } as MaterialGraphNode : node),
+  } })
   return <section aria-label="Material graph" className={styles.panel}>
-    {target && <header className={styles.bar} title={target.title}>{target.title}</header>}
-    {target && output ? <div className={styles.body}>
-      <div className={styles.graph} role="region" aria-label="Node connections" tabIndex={0}>
-        <div className={styles.chain}>
-          {imageNodes.length > 0 && <><div className={styles.textureNodes}>{imageNodes}</div><Connector /></>}
-          {base}
-          {stack.map((node, i) => <Fragment key={node.id}><Connector bypassed={!node.enabled} />{chooseNode(node, i)}</Fragment>)}
-          <Connector /><SurfaceCard title="Material Output" surface={output} />
-        </div>
-      </div>
-      <aside aria-label="Material node settings" className={styles.settings}>
-        {active?.kind === 'base' ? <fieldset disabled={disabled}>
-          <ModelMaterialPanel title="Base Surface" surface={target.surface} textures={target.textures} keyRoot={target.keyRoot} onChange={onChange} />
-        </fieldset> : selectedInput && target.textures ? <fieldset disabled={disabled}>
-          <legend>Image Texture</legend>
-          <ModelTextureInput input={selectedInput} textures={target.textures} value={target.surface[selectedInput[0]] ?? -1}
-            onChange={texture => onChange({ [selectedInput[0]]: texture })} />
+    <header className={styles.bar} title={target.title}>{target.title}</header>
+    <MaterialGraphCanvas key={target.keyRoot} graph={graph} sample={sample} images={images} drawTexture={drawTexture}
+      selected={selected?.id ?? (image ? `image:${image.input[0]}` : active?.kind)} disabled={disabled}
+      onSelect={select} onChange={next => onChange({ graph: next })} />
+    {(active?.kind === 'base' || image || selected) && <aside aria-label="Material node settings" className={styles.settings}>
+      <fieldset disabled={disabled}>
+        {active?.kind === 'base' && <>
+          <ModelMaterialPanel title="Base Material" surface={target.surface} textures={target.textures} keyRoot={target.keyRoot} onChange={onChange} />
+          {!!target.surface.stack?.length && <ModelLegacyMaterialLayers stack={target.surface.stack} onChange={stack => onChange({ stack })} />}
+        </>}
+        {image && target.textures && <>
+          <ModelTextureInput input={image.input} textures={target.textures} value={image.index}
+            onChange={texture => onChange({ [image.input[0]]: texture })} />
           <div className={styles.actions}><button type="button" onClick={() => {
-            onChange({ [selectedInput[0]]: -1 }); onSelect(undefined)
+            onChange({ [image.input[0]]: -1 }); onSelect(undefined)
           }}>Disconnect image</button></div>
-        </fieldset> : selected ? <fieldset disabled={disabled}>
-          <legend>{nodeNames[selected.kind]}</legend>
-          <label className={styles.enabled}><input type="checkbox" checked={selected.enabled} onChange={event => changeNode({ enabled: event.target.checked })} />Enabled</label>
-          <ModelNumber label="Mix (%)" min={0} max={100} step={1} value={selected.mix * 100} onChange={mix => changeNode({ mix: mix / 100 })} />
-          {'color' in selected && <label className={styles.color}>Layer color<input type="color" value={selected.color} onChange={event => changeNode({ color: event.target.value })} /></label>}
-          {'roughness' in selected && <ModelNumber label="Layer roughness" min={0} max={1} step={.05} value={selected.roughness} onChange={roughness => changeNode({ roughness })} />}
-          {'metalness' in selected && <ModelNumber label="Layer metallic" min={0} max={1} step={.05} value={selected.metalness} onChange={metalness => changeNode({ metalness })} />}
-          <div className={styles.actions}>
-            <button type="button" disabled={index === 0} onClick={() => move(-1)}>Move earlier</button>
-            <button type="button" disabled={index === stack.length - 1} onClick={() => move(1)}>Move later</button>
-            <button type="button" onClick={() => { onChange({ stack: stack.filter(node => node.id !== selected.id) }); onSelect(undefined) }}>Remove node</button>
-          </div>
-        </fieldset> : <p>Select a node to edit its settings.</p>}
-      </aside>
-    </div> : <p className={styles.empty}>Select an editable PBR material in Material Slots.</p>}
+        </>}
+        {selected && <>
+          <legend>{materialNodeTitle(selected, graph.nodes)}</legend>
+          {'color' in selected && <label className={styles.color}>Color value<input type="color" value={selected.color} onChange={event => update({ color: event.target.value })} /></label>}
+          {selected.kind === 'mix' && <ModelNumber label="Factor" min={0} max={1} step={.01} value={selected.factor} onChange={factor => update({ factor })} />}
+          {selected.kind === 'number' && <ModelNumber label="Value" min={0} max={1} step={.01} value={selected.value} onChange={value => update({ value })} />}
+          {selected.kind === 'material' && <>
+            <ModelNumber label="Specular" min={0} max={1} step={.01} value={selected.specular} onChange={specular => update({ specular })} />
+            <ModelNumber label="Roughness" min={0} max={1} step={.01} value={selected.roughness} onChange={roughness => update({ roughness })} />
+            <ModelNumber label="Metallic" min={0} max={1} step={.01} value={selected.metalness} onChange={metalness => update({ metalness })} />
+          </>}
+          <div className={styles.actions}><button type="button" onClick={() => {
+            onChange({ graph: { ...graph, nodes: graph.nodes.filter(node => node.id !== selected.id),
+              links: graph.links.filter(link => link.from.node !== selected.id && link.to.node !== selected.id) } })
+            onSelect(undefined)
+          }}>Remove node</button></div>
+        </>}
+      </fieldset>
+    </aside>}
   </section>
-}
-
-/** Display the material factors at the base and at the end of evaluation. */
-function SurfaceCard({ title, surface, pressed, onSelect }: {
-  title: string; surface: Pick<ModelMaterialTarget['surface'], 'color' | 'roughness' | 'metalness'>; pressed?: boolean; onSelect?(): void
-}) {
-  const values = <>
-    <strong>{title}</strong>
-    <span><i aria-hidden="true" style={{ backgroundColor: surface.color }} />{surface.color}</span>
-    <span>Roughness {Number(surface.roughness.toFixed(3))} · Metallic {Number(surface.metalness.toFixed(3))}</span>
-  </>
-  return onSelect ? <button type="button" className={styles.surface} aria-pressed={pressed} onClick={onSelect}>{values}</button>
-    : <div className={styles.surface}>{values}</div>
-}
-
-/** A socket link to the next stage in material evaluation order. */
-function Connector({ bypassed }: { bypassed?: boolean }) {
-  return <svg aria-hidden="true" className={styles.connector} viewBox="0 0 32 16">
-    <path d="M4 8H28" fill="none" stroke="currentColor" strokeWidth="1.5" strokeDasharray={bypassed ? '3 3' : undefined} />
-    <circle cx="4" cy="8" r="3" fill="currentColor" /><circle cx="28" cy="8" r="3" fill="currentColor" />
-  </svg>
 }

@@ -18,7 +18,7 @@ export function ModelMaterialPanel({ title, surface, onChange, keyRoot, textures
   textures?: ModelTextureChoices
 }) {
   const update = (field: keyof ModelMaterial, value: number | string | boolean) => onChange({ [field]: value })
-  const number = (field: 'roughness' | 'metalness' | 'opacity' | 'emissiveIntensity' | 'alphaCutoff' | 'normalStrength' | 'aoStrength', label: string, value: number, max: number, step = .05, disabled = false) =>
+  const number = (field: 'roughness' | 'metalness' | 'specular' | 'opacity' | 'emissiveIntensity' | 'alphaCutoff' | 'normalStrength' | 'aoStrength', label: string, value: number, max: number, step = .05, disabled = false) =>
     <ModelNumber key={field} label={label} value={value} min={0} max={max} step={step} disabled={disabled}
       keyPath={keyRoot && ['roughness', 'metalness', 'opacity'].includes(field) ? `${keyRoot}.${field}` : undefined}
       onChange={next => update(field, next)} />
@@ -42,6 +42,7 @@ export function ModelMaterialPanel({ title, surface, onChange, keyRoot, textures
         {color('color', 'Base color', surface.color)}
         {number('metalness', 'Metallic', surface.metalness, 1)}
         {number('roughness', 'Roughness', surface.roughness, 1)}
+        {number('specular', 'Specular', surface.specular ?? 1, 1)}
       </div>
     </details>
     <details className="rounded-lg border border-slate-700 bg-[#101a2a] px-3 py-2">

@@ -1,3 +1,5 @@
+import { decodeMaterialColor, encodeMaterialColor, mixMaterialColor, type MaterialColor } from './materialColor'
+
 export const MAX_MATERIAL_NODES = 16
 
 export type MaterialNode = { id: string; enabled: boolean; mix: number } & (
@@ -38,30 +40,15 @@ export function validMaterialStack(stack: unknown): stack is readonly MaterialNo
 export function evaluateMaterialStack(surface: SurfaceFactors & { stack?: readonly MaterialNode[] }): SurfaceFactors {
   if (!surface.stack?.some(node => node.enabled && node.mix > 0)) return surface
   let { roughness, metalness } = surface
-  let color: number[] | undefined
+  let color: MaterialColor | undefined
   for (const node of surface.stack) {
     if (!node.enabled || node.mix === 0) continue
     const mix = (a: number, b: number) => a + (b - a) * node.mix
     if ('color' in node) {
-      const target = linearRgb(node.color)
-      color = (color ?? linearRgb(surface.color)).map((channel, i) => mix(channel, target[i]))
+      color = mixMaterialColor(color ?? decodeMaterialColor(surface.color), decodeMaterialColor(node.color), node.mix)
     }
     if ('roughness' in node) roughness = mix(roughness, node.roughness)
     if ('metalness' in node) metalness = mix(metalness, node.metalness)
   }
-  return { roughness, metalness, color: color ? `#${color.map(encodeChannel).join('')}` : surface.color }
-}
-
-/** Decode the three 8-bit sRGB channels using the sRGB transfer curve. */
-function linearRgb(hex: string): number[] {
-  return [1, 3, 5].map(offset => {
-    const srgb = Number.parseInt(hex.slice(offset, offset + 2), 16) / 255
-    return srgb <= .04045 ? srgb / 12.92 : ((srgb + .055) / 1.055) ** 2.4
-  })
-}
-
-/** Encode one unit linear RGB component to the nearest sRGB byte. */
-function encodeChannel(linear: number): string {
-  const srgb = linear <= .0031308 ? 12.92 * linear : 1.055 * linear ** (1 / 2.4) - .055
-  return Math.max(0, Math.min(255, Math.round(255 * srgb))).toString(16).padStart(2, '0')
+  return { roughness, metalness, color: color ? encodeMaterialColor(color) : surface.color }
 }

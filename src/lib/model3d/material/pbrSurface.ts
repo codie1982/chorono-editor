@@ -1,4 +1,6 @@
-import { DoubleSide, FrontSide, MeshStandardMaterial } from 'three'
+import { DoubleSide, FrontSide, MeshPhysicalMaterial, MeshStandardMaterial, type Material } from 'three'
+import { evaluateMaterialGraph } from './evaluateMaterialGraph'
+import { validMaterialGraph, type MaterialGraph } from './materialGraph'
 import { evaluateMaterialStack, validMaterialStack, type MaterialNode } from './materialStack'
 
 /** Portable, sparse surface options shared by imported and authored meshes.
@@ -12,8 +14,12 @@ export interface PbrSurfaceOptions {
   doubleSided?: boolean
   normalStrength?: number
   aoStrength?: number
+  /** Dielectric reflection intensity, with the glTF default of 1. */
+  specular?: number
   /** Optional ordered surface composition. Older materials have only a base. */
   stack?: readonly MaterialNode[]
+  /** Optional versioned connections between typed material ports. */
+  graph?: MaterialGraph
 }
 
 export interface PbrSurface extends PbrSurfaceOptions {
@@ -37,7 +43,21 @@ export function validPbrSurface(surface: PbrSurface): boolean {
     && (surface.doubleSided === undefined || typeof surface.doubleSided === 'boolean')
     && (surface.normalStrength === undefined || range(surface.normalStrength, 0, 4))
     && (surface.aoStrength === undefined || range(surface.aoStrength, 0, 4))
+    && (surface.specular === undefined || range(surface.specular, 0, 1))
     && (surface.stack === undefined || validMaterialStack(surface.stack))
+    && (surface.graph === undefined || validMaterialGraph(surface.graph))
+}
+
+/** Make an owned PBR copy that accepts specular edits without losing the
+ * imported maps or constructing a second material for each sampled frame. */
+export function cloneMaterialForPose(source: Material): Material {
+  if (!(source instanceof MeshStandardMaterial) || source instanceof MeshPhysicalMaterial) return source.clone()
+  const material = new MeshPhysicalMaterial()
+  const defines = material.defines
+  // Standard.copy preserves common texture references. Its STANDARD-only defines need restoring.
+  MeshStandardMaterial.prototype.copy.call(material, source)
+  material.defines = defines
+  return material
 }
 
 /** Apply one validated, metre-independent surface to a pose-owned Three
@@ -53,10 +73,15 @@ export function applyPbrSurface(material: MeshStandardMaterial, surface: PbrSurf
   const transparent = alphaMode === 'blend', alphaTest = alphaMode === 'mask' ? surface.alphaCutoff ?? baseline?.alphaTest ?? .5 : 0
   const side = doubleSided ? DoubleSide : FrontSide
   if (material.transparent !== transparent || material.alphaTest !== alphaTest || material.side !== side) material.needsUpdate = true
-  const composed = evaluateMaterialStack(surface)
+  const graph = surface.graph && evaluateMaterialGraph({
+    ...surface, specular: surface.specular ?? (baseline instanceof MeshPhysicalMaterial ? baseline.specularIntensity : undefined),
+  }).output
+  const composed = graph ?? evaluateMaterialStack(surface)
   material.color.set(composed.color)
   material.roughness = composed.roughness
   material.metalness = composed.metalness
+  if (material instanceof MeshPhysicalMaterial) material.specularIntensity = graph?.specular ?? surface.specular
+    ?? (baseline instanceof MeshPhysicalMaterial ? baseline.specularIntensity : 1)
   material.opacity = surface.opacity
   material.emissive.set(surface.emissiveColor ?? baseline?.emissive ?? '#000000')
   material.emissiveIntensity = surface.emissiveIntensity ?? baseline?.emissiveIntensity ?? 1

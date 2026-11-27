@@ -306,7 +306,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
     { id: 'materials', title: 'Material Slots', render: () => <div className={styles.modelPanelScroll}>
       <ModelMaterialSlots target={activeObject} slots={materialSlots} active={activeMaterial} onSelect={setMaterialId} />
     </div> },
-    { id: 'material-graph', title: 'Material Graph', closable: false, render: () => <ModelMaterialNodes target={materialTarget}
+    { id: 'material-graph', title: 'Material Graph', closable: false, render: () => <ModelMaterialNodes target={materialTarget} drawTexture={selectedResource?.drawTexturePreview}
       active={materialNode?.target === materialTarget?.keyRoot ? materialNode?.node : undefined}
       onSelect={selectMaterialNode} disabled={stale} onChange={updateMaterial} /> },
     { id: 'skeleton', title: 'Skeleton', render: () => <div className={styles.modelPanelScroll}>

@@ -4,7 +4,7 @@ import { clone } from 'three/addons/utils/SkeletonUtils.js'
 import { editorResourceBudget, type ResourceReservation } from '../../resources/budget'
 import type { ModelContentInstance } from '../content/types'
 import type { ModelPreparedSource } from '../resources/modelInventory'
-import { applyPbrSurface } from '../material/pbrSurface'
+import { applyPbrSurface, cloneMaterialForPose } from '../material/pbrSurface'
 import { applyModelRigPreview } from './applyModelRigPreview'
 import type { ModelRigPreview } from '../rig/modelRigPreview'
 
@@ -39,7 +39,7 @@ export class ModelPose {
         if (node.userData.choronoNode) this.nodes.set(node.userData.choronoNode, node)
         if (node instanceof SkinnedMesh) node.frustumCulled = false
         if (node instanceof Mesh) {
-          const material = (m: Material) => { let copy = copies.get(m); if (!copy) { copy = m.clone(); copies.set(m, copy); this.materials.add(copy) } return copy }
+          const material = (m: Material) => { let copy = copies.get(m); if (!copy) { copy = cloneMaterialForPose(m); copies.set(m, copy); this.materials.add(copy) } return copy }
           node.material = Array.isArray(node.material) ? node.material.map(material) : material(node.material)
         }
         this.rest.push({ node, position: node.position.clone(), quaternion: node.quaternion.clone(), scale: node.scale.clone(), visible: node.visible,

@@ -1,0 +1,104 @@
+export const MAX_MATERIAL_GRAPH_NODES = 24
+
+export type MaterialGraphKind = 'base' | 'output' | 'color' | 'mix' | 'number' | 'material'
+export type MaterialGraphNode = { id: string } & (
+  | { kind: 'color'; color: string }
+  | { kind: 'mix'; factor: number }
+  | { kind: 'number'; value: number; channel: 'roughness' | 'metalness' | 'specular' }
+  | { kind: 'material'; color: string; roughness: number; metalness: number; specular: number }
+)
+export interface MaterialPort { id: string; label: string; type: 'color' | 'number' }
+export interface MaterialPortRef { node: string; port: string }
+export interface MaterialGraphLink { from: MaterialPortRef; to: MaterialPortRef }
+export interface MaterialGraph { version: 1; nodes: readonly MaterialGraphNode[]; links: readonly MaterialGraphLink[] }
+
+const color: MaterialPort = { id: 'color', label: 'Color', type: 'color' }
+const number: MaterialPort = { id: 'value', label: 'Value', type: 'number' }
+export const SURFACE_PORTS = [
+  { id: 'color', label: 'Base Color', type: 'color' },
+  { id: 'specular', label: 'Specular', type: 'number' },
+  { id: 'roughness', label: 'Roughness', type: 'number' },
+  { id: 'metalness', label: 'Metallic', type: 'number' },
+] as const satisfies readonly MaterialPort[]
+const inputPorts = {
+  base: [], color: [], number: [], material: [], output: SURFACE_PORTS,
+  mix: [{ ...color, id: 'color1', label: 'Color 1' }, { ...color, id: 'color2', label: 'Color 2' }],
+} satisfies Record<MaterialGraphKind, readonly MaterialPort[]>
+const outputPorts = { base: SURFACE_PORTS, color: [color], number: [number], material: SURFACE_PORTS, output: [], mix: [color] }
+
+export const DEFAULT_MATERIAL_GRAPH: MaterialGraph = {
+  version: 1, nodes: [],
+  links: SURFACE_PORTS.map(({ id }) => ({ from: { node: 'base', port: id }, to: { node: 'output', port: id } })),
+}
+
+/** Return the stable typed socket declarations for a node; ordering is also UI tab ordering. */
+export function materialGraphPorts(kind: MaterialGraphKind, direction: 'input' | 'output'): readonly MaterialPort[] {
+  return direction === 'input' ? inputPorts[kind] : outputPorts[kind]
+}
+
+/** Resolve the two built-in nodes and the authored node kinds by stable ID. */
+export function materialNodeKind(graph: MaterialGraph, id: string): MaterialGraphKind | undefined {
+  if (id === 'base' || id === 'output') return id
+  return graph.nodes.find(node => node.id === id)?.kind
+}
+
+/** Compare terminal identity; a source may fan out to arbitrarily many valid inputs within the graph budget. */
+export function sameMaterialPort(a: MaterialPortRef, b: MaterialPortRef): boolean {
+  return a.node === b.node && a.port === b.port
+}
+
+/** Link two compatible ports, replacing the target's previous link only if the result is acyclic. */
+export function connectMaterialPorts(graph: MaterialGraph, from: MaterialPortRef, to: MaterialPortRef): MaterialGraph | undefined {
+  const next = { ...graph, links: [...graph.links.filter(link => !sameMaterialPort(link.to, to)), { from, to }] }
+  return validMaterialGraph(next) ? next : undefined
+}
+
+/** Validate finite factors, endpoint direction and types, unique inputs and a bounded acyclic graph. */
+export function validMaterialGraph(value: unknown): value is MaterialGraph {
+  const graph = value as MaterialGraph | undefined
+  if (!graph || graph.version !== 1 || !Array.isArray(graph.nodes) || graph.nodes.length > MAX_MATERIAL_GRAPH_NODES
+    || !Array.isArray(graph.links) || graph.links.length > MAX_MATERIAL_GRAPH_NODES * 2 + SURFACE_PORTS.length) return false
+  const ids = new Set(['base', 'output'])
+  for (const node of graph.nodes) {
+    if (!node || typeof node.id !== 'string' || !/^[a-z][a-z0-9_]{0,63}$/i.test(node.id) || ids.has(node.id) || !validNode(node)) return false
+    ids.add(node.id)
+  }
+  const inputs = new Set<string>()
+  const parents = new Map<string, string[]>()
+  for (const link of graph.links) {
+    const source = link?.from && materialNodeKind(graph, link.from.node)
+    const target = link?.to && materialNodeKind(graph, link.to.node)
+    if (!source || !target) return false
+    const from = materialGraphPorts(source, 'output').find(port => port.id === link.from.port)
+    const to = materialGraphPorts(target, 'input').find(port => port.id === link.to.port)
+    const key = `${link.to.node}.${link.to.port}`
+    if (!from || !to || from.type !== to.type || inputs.has(key)) return false
+    inputs.add(key)
+    parents.set(link.to.node, [...(parents.get(link.to.node) ?? []), link.from.node])
+  }
+  const visited = new Set<string>(), visiting = new Set<string>()
+  /** Traverse incoming edges once per node, including disconnected subgraphs. */
+  const visit = (id: string): boolean => {
+    if (visiting.has(id)) return false
+    if (visited.has(id)) return true
+    visiting.add(id)
+    if (parents.get(id)?.some(parent => !visit(parent))) return false
+    visiting.delete(id)
+    visited.add(id)
+    return true
+  }
+  return Array.from(ids).every(visit)
+}
+
+/** Check typed authored controls. Built-in base and output identities are reserved. */
+function validNode(node: MaterialGraphNode): boolean {
+  const unit = (value: number) => Number.isFinite(value) && value >= 0 && value <= 1
+  const hex = (value: string) => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)
+  switch (node.kind) {
+    case 'color': return hex(node.color)
+    case 'mix': return unit(node.factor)
+    case 'number': return unit(node.value) && ['roughness', 'metalness', 'specular'].includes(node.channel)
+    case 'material': return hex(node.color) && unit(node.roughness) && unit(node.metalness) && unit(node.specular)
+    default: return false
+  }
+}

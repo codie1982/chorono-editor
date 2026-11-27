@@ -4,6 +4,7 @@ import { ModelClipDraft } from '../../../editor/detail/ModelClipDraft'
 import { parseSceneJson } from '../../../format/scene/SceneJsonConverter'
 import { cloneSingleLayer } from '../../../clone/CloneSingleLayer'
 import type { ModelInventory } from '../../content/types'
+import { connectMaterialPorts, DEFAULT_MATERIAL_GRAPH } from '../../material/materialGraph'
 import { newModelLayer, validateModel } from '../../source/modelDefaults'
 import { addPrimitive, assertModelingSource, removePrimitive, updatePrimitive } from './primitiveSource'
 import { PrimitiveScene } from './PrimitiveScene'
@@ -92,15 +93,18 @@ describe('polygon primitive source', () => {
     const scene = new PrimitiveScene()
     scene.configure(base.modeling, false)
     const geometry = scene.getNode('boxA')!.geometry
+    const graph = connectMaterialPorts({ ...DEFAULT_MATERIAL_GRAPH, nodes: [{ id: 'blue', kind: 'color', color: '#0080ff' }] },
+      { node: 'blue', port: 'color' }, { node: 'output', port: 'color' })!
     const edited = updatePrimitive(base, 'boxA', object => ({ ...object, material: {
-      roughness: .24, metalness: .83, opacity: .45, alphaMode: 'blend', emissiveColor: '#ff3300', emissiveIntensity: 2,
+      roughness: .24, metalness: .83, opacity: .45, alphaMode: 'blend', emissiveColor: '#ff3300', emissiveIntensity: 2, graph, specular: .42,
     } }))
     validateModel(edited)
     scene.configure(edited.modeling, false)
-    const material = scene.getNode('boxA')!.material as import('three').MeshStandardMaterial
+    const material = scene.getNode('boxA')!.material as import('three').MeshPhysicalMaterial
     expect(scene.getNode('boxA')!.geometry).toBe(geometry)
     expect([material.roughness, material.metalness, material.opacity, material.transparent, material.emissive.getHexString()])
       .toEqual([.24, .83, .45, true, 'ff3300'])
+    expect([material.color.getHexString(), material.specularIntensity]).toEqual(['0080ff', .42])
     const saved = parseSceneJson(JSON.stringify({ ...source(), layers: [{ ...source().layers[0], model3d: edited }] }), true)
     expect(saved.layers[0].model3d?.modeling?.objects[0].material).toEqual(edited.modeling?.objects[0].material)
     expect(() => validateModel(updatePrimitive(edited, 'boxA', object => ({ ...object, material: { roughness: 2 } })))).toThrow(/material/)

@@ -1,4 +1,4 @@
-import { FrontSide, Mesh, MeshStandardMaterial, type Camera, type Scene, type Texture } from 'three'
+import { FrontSide, Mesh, MeshPhysicalMaterial, MeshStandardMaterial, type Camera, type Scene, type Texture } from 'three'
 
 /** Report a camera limitation before starting the clustered color pass. The
  * Three meshlet pipeline handles orthographic light cameras separately. */
@@ -44,6 +44,8 @@ export function clusteredSceneSupport(scene: Scene): string | null {
     if (!materials.length || materials.some(material => {
       if (!material || !('isMeshStandardMaterial' in material) || material.isMeshStandardMaterial !== true) return true
       const pbr = material as MeshStandardMaterial
+      if (pbr instanceof MeshPhysicalMaterial && (pbr.specularIntensity !== 1 || pbr.specularIntensityMap
+        || pbr.specularColorMap || pbr.specularColor.getHex() !== 0xffffff)) return true
       return pbr.transparent || pbr.alphaTest > 0 || pbr.alphaHash || pbr.alphaToCoverage || pbr.opacity < 1
         || pbr.side !== FrontSide || pbr.flatShading || pbr.wireframe || pbr.vertexColors
         || pbr.displacementMap || !pbr.depthTest || !pbr.depthWrite || !pbr.colorWrite || pbr.polygonOffset

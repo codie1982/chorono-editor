@@ -65,7 +65,7 @@ export function assertModelingSource(source: ModelModelingSource): void {
       || typeof object.name !== 'string' || !object.name.trim() || object.name.length > 80
       || !/^#[0-9a-f]{6}$/i.test(object.color) || !finite(object.scale, .001, 1000)
       || !vector(object.position) || !vector(object.rotation)) throw new Error('Invalid 3D primitive identity or placement.')
-    if (object.material && (!only(object.material, ['roughness', 'metalness', 'opacity', 'emissiveColor', 'emissiveIntensity', 'alphaMode', 'alphaCutoff', 'doubleSided', 'normalStrength', 'aoStrength'])
+    if (object.material && (!only(object.material, ['roughness', 'metalness', 'opacity', 'emissiveColor', 'emissiveIntensity', 'alphaMode', 'alphaCutoff', 'doubleSided', 'normalStrength', 'aoStrength', 'specular', 'stack', 'graph'])
       || !validPbrSurface({ ...primitiveSurfaceDefaults, ...object.material, color: object.color }))) throw new Error('Invalid 3D primitive material.')
     const geometry = object.geometry
     if (!geometry || !['box', 'sphere', 'cylinder', 'cone', 'plane'].includes(geometry.kind)) throw new Error('Unknown 3D primitive geometry.')

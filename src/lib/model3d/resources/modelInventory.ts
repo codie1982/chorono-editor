@@ -1,4 +1,4 @@
-import { AnimationClip, DoubleSide, Material, MathUtils, Mesh, MeshStandardMaterial, Object3D, Texture, SRGBColorSpace } from 'three'
+import { AnimationClip, DoubleSide, Material, MathUtils, Mesh, MeshPhysicalMaterial, MeshStandardMaterial, Object3D, Texture, SRGBColorSpace } from 'three'
 import type { GLTFParser } from 'three/addons/loaders/GLTFLoader.js'
 import type { ModelInventory, ModelMaterial, ModelNodeInfo } from '../content/types'
 export interface ModelPreparedSource {
@@ -27,6 +27,7 @@ export function prepareModelSource(root: Object3D, clips: readonly AnimationClip
   const defaults: Record<string, ModelMaterial> = {}
   for (const [id, material] of Array.from(materials)) if (material instanceof MeshStandardMaterial) defaults[id] = {
     color: `#${material.color.getHexString()}`, roughness: material.roughness, metalness: material.metalness, opacity: material.opacity,
+    ...(material instanceof MeshPhysicalMaterial ? { specular: material.specularIntensity } : {}),
     map: textureIds.get(material.map!) ?? -1, normalMap: textureIds.get(material.normalMap!) ?? -1,
     roughnessMap: textureIds.get(material.roughnessMap!) ?? -1, metalnessMap: textureIds.get(material.metalnessMap!) ?? -1,
     aoMap: textureIds.get(material.aoMap!) ?? -1, emissiveMap: textureIds.get(material.emissiveMap!) ?? -1,

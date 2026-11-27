@@ -1,4 +1,4 @@
-import { DoubleSide, Group, MathUtils, Mesh, MeshStandardMaterial, type BufferGeometry } from 'three'
+import { DoubleSide, Group, MathUtils, Mesh, MeshPhysicalMaterial, type BufferGeometry } from 'three'
 import { editorResourceBudget, type ResourceReservation } from '../../../resources/budget'
 import type { ModelModelingSource, PrimitiveObject } from './primitiveSource'
 import { assertModelingSource } from './primitiveSource'
@@ -6,7 +6,7 @@ import { primitiveMeshSnapshot, type MeshSnapshot } from './meshSnapshot'
 import { primitiveRenderGeometry } from './PrimitiveRenderGeometry'
 import { applyPbrSurface, primitiveSurfaceDefaults } from '../../material/pbrSurface'
 
-interface PrimitiveEntry { mesh: Mesh<BufferGeometry, MeshStandardMaterial>; topology: MeshSnapshot; signature: string; reservation: ResourceReservation; visible: boolean }
+interface PrimitiveEntry { mesh: Mesh<BufferGeometry, MeshPhysicalMaterial>; topology: MeshSnapshot; signature: string; reservation: ResourceReservation; visible: boolean }
 
 /** Owns derived Three meshes for authored primitives in one ModelComposition.
  * Geometry is rebuilt only when typed source parameters change; position and
@@ -56,7 +56,7 @@ export class PrimitiveScene {
   private createEntry(object: PrimitiveObject, signature: string): PrimitiveEntry {
     const topology = primitiveMeshSnapshot(object.geometry)
     const geometry = primitiveRenderGeometry(topology)
-    const material = new MeshStandardMaterial({ color: object.color, roughness: .7, metalness: .12, side: object.geometry.kind === 'plane' ? DoubleSide : undefined })
+    const material = new MeshPhysicalMaterial({ color: object.color, roughness: .7, metalness: .12, side: object.geometry.kind === 'plane' ? DoubleSide : undefined })
     const bytes = 2048 + (geometry.index?.array.byteLength ?? 0) + Object.values(geometry.attributes).reduce((sum, attribute) => sum + attribute.array.byteLength, 0)
     const reservation = editorResourceBudget.reserve('derived', bytes)
     if (!reservation) { geometry.dispose(); material.dispose(); throw new Error('3D primitive exceeds the managed geometry budget.') }
