@@ -51,8 +51,9 @@ export async function packageMacApp() {
       files: ['main.cjs', 'editorHost.cjs', 'preload.cjs', 'project/*.cjs', 'package.json', '!**/node_modules/**'],
       npmRebuild: false,
       extraResources: [
-        { from: join(root, '.next', 'standalone'), to: 'editor', filter: ['**/*', '!**/.env*'] },
-        { from: join(root, '.next', 'standalone', 'node_modules'), to: 'editor/node_modules' },
+        // Standalone runtime needs modules, not workspace CLI links with untraced targets.
+        { from: join(root, '.next', 'standalone'), to: 'editor', filter: ['**/*', '!**/.env*', '!**/.bin{,/**}'] },
+        { from: join(root, '.next', 'standalone', 'node_modules'), to: 'editor/node_modules', filter: ['**/*', '!**/.bin{,/**}'] },
         { from: join(root, '.next', 'static'), to: 'editor/.next/static' },
         { from: join(root, 'public'), to: 'editor/public' },
         { from: render, to: 'chorono-render' },
