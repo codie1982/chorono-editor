@@ -44,7 +44,7 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
     if (!faces || disabled || active || draft.isTransactionActive()) return
     setFailure(undefined)
     try {
-      const projected = projectUvFaces(faces.filter(face => selected.has(face.id)), options)
+      const projected = projectUvFaces(faces.filter(face => selected.has(face.id)), options, faces)
       const source = basis.layers[0].model3d!
       const applied = write(source, projected)
       const drawn = model.previewLayer.model3d!

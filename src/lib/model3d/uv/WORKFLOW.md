@@ -110,5 +110,27 @@ yeni UV'leri saklar. Seçilmeyen köşeler mevcut UV'lerini korur. Geometri
 hazırlığında gerekli indexed akış açılır. Konum, sıralama, öznitelikler,
 skin, morph ve materyal grupları korunur. WebGL viewport ve GLB export
 aynı hazırlanmış UV akışını kullanır. Destek sınırı mesh başına 8.192
-kaynak vertex ve 8.192 üçgendir. Edge/seam/ada araçları, Cylinder/Sphere ve
-world/gizmo projeksiyonu P0-C'nin sonraki adımlarında yer alır.
+kaynak vertex ve 8.192 üçgendir. Edge/seam/ada araçları ve world/gizmo projeksiyonu P0-C'nin sonraki adımlarında yer alır.
+
+## P0-C · Cylinder ve Sphere
+
+**UV → UV Projection** menüsünde **Cylinder** veya **Sphere** seç,
+yerel X/Y/Z eksenini ayarla ve mevcut **Preview projection**,
+**Apply projection**, **Cancel projection** akışını kullan. Varsayılan
+eksen Y'dir. Merkez kaynak mesh'in yerel sınır kutusundan alınır.
+Seçim daralsa da projeksiyon ekseni ve UV dikişi aynı yerde kalır.
+
+Cylinder yan yüzleri açısal U ve doğrusal yükseklik V ile tile'ın alt
+üçte ikisine açar. Eksen uçlarındaki düz kapaklar yukarıda iki ayrı
+UV bölgesine yerleşir. Sphere U için boylamı, V için enlemi kullanır.
+Kutup köşesi, ait olduğu yüzün boylam aralığının ortasına yerleşir.
+Dikişin iki tarafında U 0 ve 1 ayrıdır. Dikiş iki vertex arasından
+geçerse yüz içi interpolasyonu korumak için U komşu tekrara uzanabilir.
+Bu durumda dikiş boyunca örnekleme materyalin mevcut Repeat ayarını kullanır.
+
+Kabul kontrolü. Paketli editörde kapaklı Cylinder ve kutuplu Sphere
+oluştur, Base Color'a Checker bağla ve birer yüzü seçim dışında bırak.
+Preview ve Cancel sırasında viewport görüntüsü karşılaştırılır. Apply,
+Undo ve Redo doğrulanır. GLB'de aynı konum sırası, seçilmeyen UV'ler,
+kapak bölgeleri, dikişteki 0/1 ayrımı, kutup köşeleri ve Checker resmi
+kaynak ve beklenen değerlerle karşılaştırılır.

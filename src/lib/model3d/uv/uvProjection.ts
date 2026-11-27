@@ -1,7 +1,9 @@
 import type { UvPoint } from './modelUvChannels'
 
 export type UvPosition = readonly [x: number, y: number, z: number]
-export type UvProjectionOptions = { kind: 'planar'; axis: 'auto' | 'x' | 'y' | 'z' } | { kind: 'box' }
+export type UvProjectionAxis = 'x' | 'y' | 'z'
+type AngularProjection = { kind: 'cylinder' | 'sphere'; axis: UvProjectionAxis }
+export type UvProjectionOptions = { kind: 'planar'; axis: 'auto' | UvProjectionAxis } | { kind: 'box' } | AngularProjection
 export interface UvProjectionFace {
   id: string
   corners: readonly { id: string; position: UvPosition }[]
@@ -10,14 +12,16 @@ export interface UvProjectionFace {
 type Axis = 0 | 1 | 2
 type Frame = readonly [axis: Axis, sign: 1 | -1]
 
-/** Project the selected mesh-local rest faces into one U-right/V-up tile.
- * Planar uses one signed axis. Box uses six signed frames at a common scale
- * and permits overlap between directions. Scaling preserves shape on a
- * square texture. Pure, deterministic and independent of renderer handles.
- * A zero-area polygon or an edge-on Planar face is rejected as a whole. */
-export function projectUvFaces(faces: readonly UvProjectionFace[], options: UvProjectionOptions): Readonly<Record<string, UvPoint>> {
+/** Project selected mesh-local rest corners in U-right/V-up coordinates.
+ * Planar and Box fit the selection with shape-preserving scale. Cylinder and
+ * Sphere fit the full mesh so changing face selection does not shift their
+ * center, axis or seam. Return sparse coordinates without mutating the input.
+ * Reject degenerate faces or an edge-on Planar selection before writing UVs. */
+export function projectUvFaces(faces: readonly UvProjectionFace[], options: UvProjectionOptions,
+  meshFaces: readonly UvProjectionFace[] = faces): Readonly<Record<string, UvPoint>> {
   if (!faces.length) throw new Error('Select at least one face.')
   const normals = faces.map(face => polygonNormal(face))
+  if (options.kind === 'cylinder' || options.kind === 'sphere') return projectAngularUvFaces(faces, normals, meshFaces, options)
   const totals: UvPosition = [0, 1, 2].map(axis => normals.reduce((sum, normal) => sum + Math.abs(normal[axis]), 0)) as [number, number, number]
   const axis = options.kind === 'planar' && options.axis !== 'auto' ? ('xyz'.indexOf(options.axis) as Axis) : dominantAxis(totals)
   const planarSign = normals.reduce((sum, normal) => sum + normal[axis], 0) < 0 ? -1 : 1
@@ -80,4 +84,92 @@ function projectInFrame([x, y, z]: UvPosition, [axis, sign]: Frame): UvPoint {
   if (axis === 0) return [-sign * z, y]
   if (axis === 1) return [x, -sign * z]
   return [sign * x, y]
+}
+
+/** Project longitudes around the positive local axis. Cylinder reserves two
+ * caps above its side strip. Sphere uses latitude and gives each pole corner
+ * the center of its own face's longitude span. Winding is U cross V outward. */
+function projectAngularUvFaces(faces: readonly UvProjectionFace[], normals: readonly UvPosition[],
+  meshFaces: readonly UvProjectionFace[], options: AngularProjection): Readonly<Record<string, UvPoint>> {
+  const axis = 'xyz'.indexOf(options.axis) as Axis
+  const frame: Frame = [axis, 1]
+  const { center, height, radius } = angularBounds(meshFaces, frame)
+  const cylinder = options.kind === 'cylinder'
+  const result: Record<string, UvPoint> = {}
+  faces.forEach((face, index) => {
+    const corners = face.corners.map(({ id, position }) => {
+      const local: UvPosition = [position[0] - center[0], position[1] - center[1], position[2] - center[2]]
+      const [u, v] = projectInFrame(local, frame)
+      const radial = Math.hypot(u, v)
+      return { id, u, v, axial: local[axis], radial }
+    })
+    const normal = normals[index]
+    const axisAligned = Math.abs(normal[axis]) >= Math.hypot(...normal) * (1 - 1e-8)
+    const top = corners[0].axial > 0
+    const capHeight = top ? height / 2 : -height / 2
+    const cap = cylinder && axisAligned && corners.every(corner => Math.abs(corner.axial - capHeight) <= height * 1e-8)
+    if (cap) {
+      for (const { id, u, v } of corners) result[id] = [
+        (top ? .25 : .75) + u / (8 * radius), 5 / 6 + (top ? v : -v) / (8 * radius),
+      ]
+      return
+    }
+
+    const turns = corners.map(({ u, v, radial }) => {
+      if (radial <= radius * 1e-8) return undefined
+      const angle = Math.atan2(v, u) / (2 * Math.PI)
+      if (Math.abs(angle) < 1e-9) return 0
+      return angle < 0 ? 1 + angle : angle
+    })
+    const { start, pole } = longitudeSpan(turns)
+    corners.forEach(({ id, axial, radial }, corner) => {
+      const turn = turns[corner]
+      const u = turn === undefined ? pole : turn < start ? turn + 1 : turn
+      const v = cylinder ? (axial / height + .5) * (2 / 3)
+        : .5 + Math.atan2(axial, turn === undefined ? 0 : radial) / Math.PI
+      result[id] = [u, v]
+    })
+  })
+  return result
+}
+
+/** Fit an axis to the complete rest mesh's local AABB midpoint. The radial
+ * bound is the largest distance from that axis, in local geometry units.
+ * An axis with zero height or radius has no usable angular projection. */
+function angularBounds(meshFaces: readonly UvProjectionFace[], frame: Frame) {
+  const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity]
+  for (const face of meshFaces) for (const { position } of face.corners) {
+    for (let i = 0; i < 3; i++) {
+      min[i] = Math.min(min[i], position[i])
+      max[i] = Math.max(max[i], position[i])
+    }
+  }
+  const center: UvPosition = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2]
+  const axis = frame[0], height = max[axis] - min[axis]
+  let radius = 0
+  for (const face of meshFaces) for (const { position: [x, y, z] } of face.corners) {
+    const radial = projectInFrame([x - center[0], y - center[1], z - center[2]], frame)
+    radius = Math.max(radius, Math.hypot(...radial))
+  }
+  if (!(height > 0 && radius > 0 && Number.isFinite(height) && Number.isFinite(radius)))
+    throw new Error('This mesh has no height or radial span on the projection axis.')
+  return { center, height, radius }
+}
+
+/** Remove the largest angular gap to avoid long UV triangles across the seam.
+ * Ties prefer keeping the split at zero. Keep a whole extra turn when a face
+ * straddles the seam between vertices, preserving its interpolation. */
+function longitudeSpan(turns: readonly (number | undefined)[]) {
+  const ordered = turns.filter((turn): turn is number => turn !== undefined).sort((a, b) => a - b)
+  if (!ordered.length) throw new Error('The selected face lies on the projection axis.')
+  const first = ordered[0], last = ordered[ordered.length - 1]
+  let start = first, end = last, gap = 1 - last + first
+  for (let i = 1; i < ordered.length; i++) {
+    const distance = ordered[i] - ordered[i - 1]
+    if (distance <= gap + 1e-12) continue
+    gap = distance
+    start = ordered[i]
+    end = ordered[i - 1] + 1
+  }
+  return { start, pole: (start + end) / 2 }
 }

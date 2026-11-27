@@ -1863,7 +1863,7 @@ async function exerciseImportedUv(application, page, profile, screenshot) {
 
 /** Read the triangle draw stream from exported (or source) glTF accessors.
  * Account for indexed/unindexed data and buffer-view strides. */
-function doorUvDrawStream(bytes, glb, primitive, set) {
+function glbUvDrawStream(bytes, glb, primitive, set) {
   const dataOffset = 28 + bytes.readUInt32LE(12)
   const at = (id, row, lanes, width, read) => {
     const accessor = glb.accessors[id], view = glb.bufferViews[accessor.bufferView]
@@ -1888,7 +1888,7 @@ async function exerciseUvProjection(application, page, profile, screenshot) {
   const { fixture, modes, go, pickDoor, uv, detail } = await prepareImportedUvDoors(page, profile, name)
   const source = await readFile(fixture)
   const gltf = JSON.parse(source.subarray(20, 20 + source.readUInt32LE(12)).toString())
-  const sourceStream = doorUvDrawStream(source, gltf, doorPaintPrimitive(gltf, 'Door B'), 0)
+  const sourceStream = glbUvDrawStream(source, gltf, doorPaintPrimitive(gltf, 'Door B'), 0)
   const faces = uv.getByRole('listbox', { name: 'Projection faces', exact: true })
   const method = uv.getByRole('combobox', { name: 'Projection', exact: true })
   const preview = uv.getByRole('button', { name: 'Preview projection', exact: true })
@@ -1912,9 +1912,9 @@ async function exerciseUvProjection(application, page, profile, screenshot) {
     const maps = [a, b].map(primitive => glb.materials[primitive.material].pbrMetallicRoughness.baseColorTexture)
     assert.deepEqual(maps.map(map => map.texCoord ?? 0), [0, 1])
     assert.equal(glb.textures[maps[0].index].source, glb.textures[maps[1].index].source)
-    assert.deepEqual(doorUvDrawStream(bytes, glb, a, 0), sourceStream)
-    assert.deepEqual(doorUvDrawStream(bytes, glb, b, 0), sourceStream)
-    const projected = doorUvDrawStream(bytes, glb, b, 1)
+    assert.deepEqual(glbUvDrawStream(bytes, glb, a, 0), sourceStream)
+    assert.deepEqual(glbUvDrawStream(bytes, glb, b, 0), sourceStream)
+    const projected = glbUvDrawStream(bytes, glb, b, 1)
     assert.equal(projected.length, sourceStream.length)
     projected.forEach(({ position, uv }, corner) => {
       assert.deepEqual(position, sourceStream[corner].position)
@@ -2004,6 +2004,138 @@ async function exerciseUvProjection(application, page, profile, screenshot) {
   await scene.waitFor({ state: 'hidden' })
   await modes.getByRole('button', { name: '2D Graphics', exact: true }).click()
   console.log('Planar and Box: two-door Checker preview, Cancel, Undo/Redo and binary GLB UVs verified.')
+}
+
+/** Verify a native unit cylinder/sphere GLB against its original draw stream
+ * and analytical UVs. Check seam duplicates and each pole's wedge separately. */
+function verifyAngularUvDrawStream(kind, original, projected, unselected) {
+  assert.equal(projected.length, original.length)
+  const cylinder = kind === 'cylinder'
+  assert.equal(projected.length / 3, cylinder ? 92 : 720)
+  const epsilon = 1e-6
+  const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < epsilon, `${kind}: ${actual} ≠ ${expected}`)
+  const seam = new Set()
+  for (let i = 0; i < projected.length; i += 3) {
+    const ordinal = i / 3
+    const face = cylinder ? ordinal < 48 ? Math.floor(ordinal / 2) : ordinal < 70 ? 24 : 25
+      : ordinal < 24 ? ordinal : ordinal >= 696 ? ordinal - 336 : 24 + Math.floor((ordinal - 24) / 2)
+    const triangle = projected.slice(i, i + 3)
+    triangle.forEach(({ position: [x, y, z], uv: [u, v] }, corner) => {
+      assert.deepEqual(triangle[corner].position, original[i + corner].position)
+      if (face === unselected) {
+        assert.deepEqual([u, v], original[i + corner].uv)
+        return
+      }
+      if (cylinder && face >= 24) {
+        const top = face === 24
+        near(u, (top ? .25 : .75) + x / 4)
+        near(v, 1 / 6 + (top ? z : -z) / 4)
+        return
+      }
+      const radial = Math.hypot(x, z)
+      near(v, cylinder ? 1 - (y + .5) * 2 / 3 : .5 - Math.atan2(y, radial) / Math.PI)
+      if (radial < epsilon) {
+        const others = triangle.filter((_, index) => index !== corner)
+        near(u, (others[0].uv[0] + others[1].uv[0]) / 2)
+      } else {
+        const turn = Math.atan2(-z, x) / (2 * Math.PI)
+        near(u - turn, Math.round(u - turn))
+        if (x > epsilon && Math.abs(z) < epsilon) seam.add(Math.round(u))
+      }
+    })
+    if (face !== unselected && (!cylinder || face < 24)) {
+      const u = triangle.map(vertex => vertex.uv[0])
+      assert.ok(Math.max(...u) - Math.min(...u) - 1 / 24 < epsilon, 'The triangle interior must not cross the full seam.')
+    }
+  }
+  assert.deepEqual(Array.from(seam).sort(), [0, 1])
+}
+
+/** Exercise both angular modes with live Checker, Cancel and a binary GLB
+ * from the normal export route. Keep one logical side face as a control. */
+async function exerciseAngularUvProjection(application, page, profile, screenshot) {
+  const modes = page.getByRole('navigation', { name: 'Editor mode' })
+  const workspaces = page.getByRole('navigation', { name: '3D workspace · Beta' })
+  const go = name => workspaces.getByRole('button', { name, exact: true }).click()
+  const viewport = page.getByRole('region', { name: '3D viewport 1', exact: true })
+  const inspector = page.getByRole('region', { name: 'UV inspector', exact: true })
+  const controls = name => inspector.getByRole('button', { name, exact: true })
+  const selectFaces = inspector.getByRole('listbox', { name: 'Projection faces', exact: true })
+  const canvasLocator = viewport.locator('canvas')
+
+  for (const [kind, label, skippedFace] of [['cylinder', 'Cylinder', 14], ['sphere', 'Sphere', 182]]) {
+    await modes.getByRole('button', { name: '3D Modeling', exact: true }).click()
+    const name = `${label} UV projection`
+    await createNamedScene(page, name)
+    await viewport.getByRole('button', { name: 'Add 3D object', exact: true }).click()
+    await page.getByRole('button', { name: /^Add Box/ }).press('ArrowDown')
+    await page.getByRole('button', { name: `Add ${kind}`, exact: true }).press('Enter')
+
+    await go('Material')
+    const library = page.getByRole('region', { name: 'Material node library' })
+    const graph = page.getByRole('region', { name: 'Material graph', exact: true })
+    const connections = graph.getByRole('region', { name: 'Node connections', exact: true })
+    await library.getByRole('button', { name: 'Add Checker', exact: true }).click()
+    await connectMaterialGraphPorts(connections, 'Color Texture on Checker 1', 'Base Color Map on Material Output')
+
+    const exportStream = async (filename) => {
+      await go('Export')
+      const file = join(profile, filename)
+      const glb = await saveModelGlb(application, page, file), bytes = await readFile(file)
+      const primitive = glb.meshes[glb.nodes.find(node => node.name === label).mesh].primitives[0]
+      return { file, glb, bytes, primitive, stream: glbUvDrawStream(bytes, glb, primitive, 0) }
+    }
+    const original = await exportStream(`${kind}-before-projection.glb`)
+    await go('UV')
+    await viewport.getByRole('button', { name: 'Frame selection', exact: true }).click()
+    const options = await selectFaces.getByRole('option').evaluateAll(items => items.map(option => option.value))
+    assert.equal(options.length, kind === 'cylinder' ? 26 : 384)
+    await selectFaces.selectOption(options.filter(id => id !== `f${skippedFace}`))
+    await inspector.getByRole('combobox', { name: 'Projection', exact: true }).selectOption(kind)
+    assert.equal(await inspector.getByRole('combobox', { name: 'Projection axis', exact: true }).inputValue(), 'y')
+    const canvas = await canvasLocator.elementHandle()
+    const read = () => canvas.evaluate(element => element.toDataURL())
+    const waitForImage = (before, equals) => page.waitForFunction(({ canvas, before, equals }) =>
+      (canvas.toDataURL() === before) === equals, { canvas, before, equals })
+    const before = await read()
+    const preview = controls('Preview projection'), apply = controls('Apply projection'), cancel = controls('Cancel projection')
+    await preview.click()
+    await cancel.waitFor()
+    await waitForImage(before, false)
+    await cancel.click()
+    await waitForImage(before, true)
+    await preview.click()
+    await waitForImage(before, false)
+    const projected = await read()
+    if (screenshot) await page.screenshot({ path: join(desktopOutput, `3d-${kind}-uv-preview.png`), animations: 'disabled' })
+    await apply.click()
+    await apply.waitFor({ state: 'hidden' })
+    await waitForImage(projected, true)
+    await page.getByRole('button', { name: 'Undo', exact: true }).last().press('Enter')
+    await waitForImage(before, true)
+    await page.getByRole('button', { name: 'Redo', exact: true }).last().press('Enter')
+    await waitForImage(projected, true)
+    await canvas.dispose()
+
+    const filename = `${kind}-selected-faces.glb`
+    const { file, glb, bytes, primitive, stream } = await exportStream(filename)
+    verifyAngularUvDrawStream(kind, original.stream, stream, skippedFace)
+    const map = glb.materials[primitive.material].pbrMetallicRoughness.baseColorTexture
+    assert.equal(map.texCoord ?? 0, 0)
+    assert.equal(glb.samplers[glb.textures[map.index].sampler].wrapS ?? 10497, 10497)
+    assert.deepEqual(await readGlbImagePixels(page, file, glb, map, [[16, 16], [48, 16]]),
+      [[19, 52, 74, 255], [242, 241, 208, 255]])
+    if (screenshot) await writeFile(join(desktopOutput, filename), bytes)
+
+    await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
+    const scene = page.getByRole('list', { name: 'Project 3D scenes' }).getByRole('button', { name, exact: true })
+    await scene.waitFor()
+    await chooseCommand(page, 'Edit', 'Undo')
+    await chooseCommand(page, 'Edit', 'Undo')
+    await scene.waitFor({ state: 'hidden' })
+    await modes.getByRole('button', { name: '2D Graphics', exact: true }).click()
+    console.log(`${label}: live Checker, Cancel, Undo/Redo, seam and GLB coordinates verified.`)
+  }
 }
 
 /** Verify the 2D rail's keyboard navigation, menu parity and left popover. */
@@ -2453,6 +2585,7 @@ async function smoke() {
     await exercisePrimitiveUv(application, page, profile, screenshot)
     await exerciseImportedUv(application, page, profile, screenshot)
     await exerciseUvProjection(application, page, profile, screenshot)
+    await exerciseAngularUvProjection(application, page, profile, screenshot)
     const output = await saveProject(application, page, join(profile, 'saved.chorono.json'))
     assert.ok(output.layers.some(layer => layer.name === 'Desktop smoke headline'))
     assert.equal(output.layers.some(layer => layer.type === 'model3d'), false)

@@ -1,8 +1,15 @@
 'use client'
 
-import type { UvProjectionFace } from '@/lib/model3d/uv/uvProjection'
+import type { UvProjectionAxis, UvProjectionFace, UvProjectionOptions } from '@/lib/model3d/uv/uvProjection'
 import type { useModelUvProjection } from './useModelUvProjection'
 import styles from '../ModelTaskWorkspace.module.css'
+
+const projectionDefaults = {
+  planar: { kind: 'planar', axis: 'auto' },
+  box: { kind: 'box' },
+  cylinder: { kind: 'cylinder', axis: 'y' },
+  sphere: { kind: 'sphere', axis: 'y' },
+} as const satisfies Record<UvProjectionOptions['kind'], UvProjectionOptions>
 
 /** Show the active channel's face scope and explicit preview lifecycle. The
  * multi-select also reaches faces whose UV outlines overlap in the atlas. */
@@ -26,15 +33,19 @@ export function ModelUvProjectionControls({ faces, projection, disabled, picking
       </select>
     </label>
     <label className={styles.field}>Projection
-      <select value={options.kind} disabled={locked} onChange={event => onOptions(event.target.value === 'box'
-        ? { kind: 'box' } : { kind: 'planar', axis: 'auto' })}>
+      <select value={options.kind} disabled={locked}
+        onChange={event => onOptions(projectionDefaults[event.target.value as UvProjectionOptions['kind']])}>
         <option value="planar">Planar</option><option value="box">Box</option>
+        <option value="cylinder">Cylinder</option><option value="sphere">Sphere</option>
       </select>
     </label>
-    {options.kind === 'planar' && <label className={styles.field}>Planar axis
-      <select value={options.axis} disabled={locked}
-        onChange={event => onOptions({ kind: 'planar', axis: event.target.value as typeof options.axis })}>
-        <option value="auto">Auto</option><option value="x">Local X</option><option value="y">Local Y</option><option value="z">Local Z</option>
+    {options.kind !== 'box' && <label className={styles.field}>{options.kind === 'planar' ? 'Planar axis' : 'Projection axis'}
+      <select value={options.axis} disabled={locked} onChange={event => {
+        const axis = event.target.value
+        onOptions(axis === 'auto' ? projectionDefaults.planar : { kind: options.kind, axis: axis as UvProjectionAxis })
+      }}>
+        {options.kind === 'planar' && <option value="auto">Auto</option>}
+        <option value="x">Local X</option><option value="y">Local Y</option><option value="z">Local Z</option>
       </select>
     </label>}
     <div role="status" className={styles.muted}>{data ? 'Projection preview · ' : ''}{selected.size} selected</div>
