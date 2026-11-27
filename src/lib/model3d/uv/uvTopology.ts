@@ -1,4 +1,4 @@
-import type { ModelUvChannel, UvPoint } from './modelUvChannels'
+import type { ModelUvChannel, UvPoint, UvWinding } from './modelUvChannels'
 import type { ImportedUvChannel } from './importedUvChannels'
 import { importedCornerPoint } from './importedUvCornerPatch'
 import type { PrimitiveUvChannel } from './primitiveUvChannels'
@@ -14,7 +14,7 @@ export interface UvMeshFace extends UvProjectionFace { readonly corners: readonl
 export interface UvCorner extends UvMeshCorner { pointId: string; uv: UvPoint }
 export interface UvEdgeUse { faceId: string; from: UvCorner; to: UvCorner }
 export interface UvEdge { id: string; uses: readonly UvEdgeUse[] }
-export interface UvFace { id: string; corners: readonly UvCorner[]; edges: readonly string[] }
+export interface UvFace { id: string; corners: readonly UvCorner[]; edges: readonly string[]; winding?: UvWinding }
 export interface UvTopology {
   readonly faces: ReadonlyMap<string, UvFace>
   readonly points: ReadonlyMap<string, readonly string[]>
@@ -64,7 +64,7 @@ export function buildUvTopology(mesh: readonly UvMeshFace[], channel: ModelUvCha
       edge.uses.push({ faceId: face.id, from, to })
       return id
     })
-    faces.set(face.id, { id: face.id, corners, edges: ids })
+    faces.set(face.id, { id: face.id, corners, edges: ids, winding: channel.winding?.[face.id] })
   }
   const faceIsland = new Map<string, string>(), islands = new Map<string, string[]>()
   for (const seed of Array.from(faces.keys())) {

@@ -1,8 +1,8 @@
 import type { ModelContentInstance, ModelInventory } from '../content/types'
 import { patchImportedCornerPoints } from './importedUvCornerPatch'
-import type { UvCornerJoin } from './uvCornerEdit'
+import type { UvCornerJoin, UvCornerWriteOptions } from './uvCornerEdit'
 import { MATERIAL_TEXTURE_PORTS, type MaterialTexturePortId } from '../material/materialGraph'
-import { applyUvChannelEdit, patchUvEdges, MODEL_UV_ATTRIBUTES, validUvChannelHeader, validUvPoint, type ModelUvChannel, type ModelUvEdit, type UvEdgeEdit, type UvPin, type UvPoint } from './modelUvChannels'
+import { applyUvChannelEdit, patchUvEdges, patchUvWinding, MODEL_UV_ATTRIBUTES, validUvChannelHeader, validUvPoint, type ModelUvChannel, type ModelUvEdit, type UvEdgeEdit, type UvPin, type UvPoint } from './modelUvChannels'
 
 export const IMPORTED_UV_POINT_LIMIT = 8192
 export const IMPORTED_UV_FACE_LIMIT = 8192
@@ -123,6 +123,8 @@ export function assertImportedUvInventory(instance: ModelContentInstance, invent
           throw new Error('Imported UV point or attribute is missing from this mesh.')
         if ([...(channel.seams ?? []), ...(channel.cuts ?? [])].some(id => !mesh.edgeIds?.has(id)))
           throw new Error('A UV edge is missing from this mesh revision.')
+        if (Object.keys(channel.winding ?? {}).some(id => mesh.triangleCount > IMPORTED_UV_FACE_LIMIT || Number(id.slice(1)) >= mesh.triangleCount))
+          throw new Error('A UV winding face is missing from this mesh revision.')
         if (Object.keys(channel.pins ?? {}).some(id => mesh.triangleCount > IMPORTED_UV_FACE_LIMIT
           || importedUvCornerIndex(id) >= mesh.triangleCount * 3)) throw new Error('A UV pin is missing from this mesh revision.')
         if (channel.corners && (mesh.triangleCount > IMPORTED_UV_FACE_LIMIT
@@ -183,15 +185,30 @@ export function editImportedUv(instance: ModelContentInstance, inventory: ModelI
  * explicit values and original shared-vertex mappings. */
 export function projectImportedUv(instance: ModelContentInstance, inventory: ModelInventory, owner: string, meshId: string,
   channelId: string, projected: Readonly<Record<string, UvPoint>>, cuts: readonly string[] = [], pins?: Readonly<Record<string, UvPin>>,
-  join?: UvCornerJoin): ModelContentInstance {
+  join?: UvCornerJoin, options?: UvCornerWriteOptions): ModelContentInstance {
   const mesh = editableUvMesh(instance, inventory, owner, meshId)
   const channels = importedUvChannels(mesh, instance.meshUvs?.[owner]?.[meshId])
   if (!channels.some(channel => channel.id === channelId)) throw new Error('The UV channel no longer exists.')
   return putUvChannels(instance, inventory, owner, meshId, channels.map(channel => {
     if (channel.id !== channelId) return channel
     const edges = patchUvEdges(patchUvEdges(channel, 'cut', cuts), 'close', join?.closeEdges ?? [])
-    return { ...patchImportedCornerPoints(edges, projected, join), ...(pins && { pins }) }
+    const patched = options?.points ? editImportedUvPointCoordinates(edges, mesh, options.points)
+      : patchImportedCornerPoints(edges, projected, join, options?.detach)
+    return patchUvWinding({ ...patched, ...(pins && { pins }) }, options?.winding)
   }))
+}
+
+/** Apply canonical point coordinates without changing imported corner
+ * ownership. The renderer and atlas resolve aliases against the same root. */
+function editImportedUvPointCoordinates(channel: ImportedUvChannel, mesh: ImportedUvMesh,
+  coordinates: Readonly<Record<string, UvPoint>>): ImportedUvChannel {
+  const points = { ...channel.points }, corners = { ...channel.corners }
+  for (const [id, uv] of Object.entries(coordinates)) {
+    if (importedUvOwnsVertex(mesh, importedUvPointIndex(id))) points[id] = uv
+    else if (Object.hasOwn(corners, id)) corners[id] = uv
+    else throw new Error(`The UV point ${id} no longer exists.`)
+  }
+  return { ...channel, points, corners }
 }
 
 /** Author channel-local seam or cut metadata. A cut also takes ownership of

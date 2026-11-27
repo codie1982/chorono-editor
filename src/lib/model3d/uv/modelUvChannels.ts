@@ -1,4 +1,6 @@
 export type UvPoint = readonly [u: number, v: number]
+export type UvWinding = 1 | -1
+export type UvWindingPatch = Readonly<Record<string, UvWinding | null>>
 
 /** A corner-owned target in UV units. Omitting weight makes it exact. */
 export interface UvPin { readonly uv: UvPoint; readonly weight?: number }
@@ -17,6 +19,9 @@ export interface ModelUvChannel {
   seams?: readonly string[]
   cuts?: readonly string[]
   pins?: Readonly<Record<string, UvPin>>
+  /** Expected winding on authored faces. Absent faces retain the legacy
+   * winding inferred from their chart. Stable face IDs survive UV cuts. */
+  winding?: Readonly<Record<string, UvWinding>>
 }
 
 export type ModelUvEdit =
@@ -31,8 +36,27 @@ export function validUvChannelHeader(channel: ModelUvChannel, ids: ReadonlySet<s
   return !!channel && typeof channel.id === 'string' && /^uv_[a-zA-Z0-9_]{1,60}$/.test(channel.id) && !ids.has(channel.id)
     && typeof channel.name === 'string' && !!channel.name.trim() && channel.name.length <= 60
     && Number.isInteger(channel.set) && !!MODEL_UV_ATTRIBUTES[channel.set] && !sets.has(channel.set)
-    && validUvEdges(channel.seams) && validUvEdges(channel.cuts) && validUvPins(channel.pins)
+    && validUvEdges(channel.seams) && validUvEdges(channel.cuts) && validUvPins(channel.pins) && validUvWinding(channel.winding)
     && !!channel.points && typeof channel.points === 'object' && !Array.isArray(channel.points)
+}
+
+/** Check the portable shape ahead of revision-specific face ownership. */
+function validUvWinding(winding: ModelUvChannel['winding']): boolean {
+  return winding === undefined || !!winding && typeof winding === 'object' && !Array.isArray(winding)
+    && Object.keys(winding).length <= 8192 && Object.entries(winding)
+      .every(([face, sign]) => /^f(?:0|[1-9]\d{0,5})$/.test(face) && (sign === 1 || sign === -1))
+}
+
+/** Atomically apply known face winding with coordinates. Null entries clear
+ * an expectation when a projection creates a fresh mapping for that face. */
+export function patchUvWinding<T extends ModelUvChannel>(channel: T, patch?: UvWindingPatch): T {
+  if (!patch || !Object.keys(patch).length) return channel
+  const winding = { ...channel.winding }
+  for (const [id, sign] of Object.entries(patch)) {
+    if (sign === null) delete winding[id]
+    else winding[id] = sign
+  }
+  return { ...channel, winding: Object.keys(winding).length ? winding : undefined }
 }
 
 /** Validate optional portable edge metadata before decoding the geometry. */

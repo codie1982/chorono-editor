@@ -1,9 +1,9 @@
-import { validUvPoint, type UvPoint } from '../modelUvChannels'
+import { validUvPoint, type UvPoint, type UvWinding } from './modelUvChannels'
 
 export interface UvLayoutTriangle {
   readonly faceId: string
   readonly uv: readonly [UvPoint, UvPoint, UvPoint]
-  readonly orientation?: 1 | -1
+  readonly orientation?: UvWinding
 }
 
 /** Check signed area and global interior overlap in UV space. Shared edges
@@ -17,7 +17,7 @@ export function validateUnwrappedUv(triangles: readonly UvLayoutTriangle[], obst
     const area = signedUvDoubleArea(triangle.uv) * (triangle.orientation ?? 1)
     const left = Math.min(a[0], b[0], c[0]), right = Math.max(a[0], b[0], c[0])
     const bottom = Math.min(a[1], b[1], c[1]), top = Math.max(a[1], b[1], c[1])
-    if (active && !(area > (right - left) * (top - bottom) * 1e-10))
+    if (active && !(area > minimumUvDoubleArea(triangle.uv)))
       throw new Error(`Face ${triangle.faceId} would flip or collapse in UV space.`)
     return { triangle, left, right, bottom, top, active, area }
   }).sort((a, b) => a.left - b.left)
@@ -30,6 +30,12 @@ export function validateUnwrappedUv(triangles: readonly UvLayoutTriangle[], obst
         throw new Error(`UV faces ${a.triangle.faceId} and ${b.triangle.faceId} would overlap.`)
     }
   }
+}
+
+/** Reject collapsed UV triangles relative to their own axis-aligned span. */
+export function minimumUvDoubleArea([a, b, c]: UvLayoutTriangle['uv']): number {
+  return (Math.max(a[0], b[0], c[0]) - Math.min(a[0], b[0], c[0]))
+    * (Math.max(a[1], b[1], c[1]) - Math.min(a[1], b[1], c[1])) * 1e-10
 }
 
 /** Signed double area in authored UV units. */

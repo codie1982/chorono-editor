@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { EditorStateReturn } from '@/app/hooks/useEditorState'
 import type { ChronoScene } from '@/lib/types'
 import type { Model3DData } from '@/lib/model3d/types'
-import type { UvPin, UvPoint } from '@/lib/model3d/uv/modelUvChannels'
+import type { UvPin, UvPoint, UvWindingPatch } from '@/lib/model3d/uv/modelUvChannels'
 import type { UvProjectionFace, UvProjectionOptions } from '@/lib/model3d/uv/uvProjection'
 import { defaultUvProjectionFrame, projectUvInFrame, type UvProjectionFrame } from '@/lib/model3d/uv/uvProjectionFrame'
 import type { UvTopology } from '@/lib/model3d/uv/uvTopology'
@@ -12,19 +12,21 @@ import { uvSolverWorker } from '@/lib/model3d/uv/UvSolverWorkerClient'
 import type { UvRelaxOptions } from '@/lib/model3d/uv/unwrap/relaxModelUv'
 import type { UvSolverRequest, UvSolverResult } from '@/lib/model3d/uv/uvSolverTask'
 import type { UvUnwrapMethod, UvUnwrapResult } from '@/lib/model3d/uv/unwrap/unwrapModelUv'
-import type { UvCornerJoin } from '@/lib/model3d/uv/uvCornerEdit'
+import type { UvCornerEdit } from '@/lib/model3d/uv/uvCornerEdit'
 import type { UvStitchOptions } from '@/lib/model3d/uv/join/uvStitch'
+import type { UvTransformOperation } from '@/lib/model3d/uv/transform/planUvTransform'
+import type { UvTransformScope } from '@/lib/model3d/uv/transform/uvTransformSelection'
 import type { UvWeldPlacement, UvWeldSelection } from '@/lib/model3d/uv/join/uvWeld'
 import { useModelUvLiveUnwrap } from './useModelUvLiveUnwrap'
 import type { ModelClipEditor } from '../../ModelContentTimeline'
 
-type WriteUv = (source: Model3DData, projected: Readonly<Record<string, UvPoint>>, cuts?: readonly string[],
-  pins?: Readonly<Record<string, UvPin>>, join?: UvCornerJoin) => Model3DData
+type WriteUv = (source: Model3DData, edit: UvCornerEdit) => Model3DData
 type SolveSettings =
   | { kind: 'unwrap' }
   | { kind: 'relax'; options: UvRelaxOptions }
   | { kind: 'stitch'; edges: readonly string[]; options: UvStitchOptions }
   | { kind: 'weld'; selection: UvWeldSelection; placement: UvWeldPlacement; bias: number }
+  | { kind: 'transform'; scope: UvTransformScope; operation: UvTransformOperation }
 interface Recipe {
   scope: string
   ids: readonly string[]
@@ -86,19 +88,33 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
   }, [basis, scope, selected, frame.aspect, disabled])
   useEffect(() => () => { job.current?.controller.abort() }, [])
 
+  const transformPending = active?.result.kind === 'transform'
+  useEffect(() => {
+    if (!transformPending && solving !== 'transform') return
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      event.stopPropagation()
+      if (transformPending) setPending(undefined)
+      else job.current?.controller.abort()
+    }
+    window.addEventListener('keydown', escape, true)
+    return () => window.removeEventListener('keydown', escape, true)
+  }, [transformPending, solving])
+
   /** Prepare rest-source and evaluated playhead copies without dispatching. */
-  const stage = (result: Result, source: Model3DData, corners: Readonly<Record<string, UvPoint>>, cuts?: readonly string[],
-    pins?: Readonly<Record<string, UvPin>>, join?: UvCornerJoin) => {
-    const applied = write(source, corners, cuts, pins, join)
+  const stage = (result: Result, source: Model3DData, edit: UvCornerEdit) => {
+    const applied = write(source, edit)
     const drawn = current.current.drawSource
-    const draw = source === drawn ? applied : write(drawn, corners, cuts, pins, join)
+    const draw = source === drawn ? applied : write(drawn, edit)
     model.playback.handlePause()
     setPending({ scope, basis, applied, draw, result })
   }
   const live = useModelUvLiveUnwrap({
     draft, basis, scope, enabled: liveEnabled, disabled: disabled || !!solving || !!active && active.result.kind !== 'live-unwrap',
     topology: query.topology, pins: query.pins, autoCut, aspect: frame.aspect, onBegin: model.playback.handlePause,
-    onPreview: (solve, nextPins) => stage({ kind: 'live-unwrap', solve }, basis.layers[0].model3d!, solve.corners, solve.cuts, nextPins),
+    onPreview: (solve, nextPins) => stage({ kind: 'live-unwrap', solve }, basis.layers[0].model3d!,
+      { ...solve, pins: nextPins, winding: solvedUvWinding(query.topology, solve.corners) }),
     onCancel: () => setPending(current => current?.result.kind === 'live-unwrap' ? undefined : current),
   })
   /** Publish a diagnostic only for the owning tool and scoped mesh. */
@@ -113,7 +129,8 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
       const source = basis.layers[0].model3d!
       const world = recipe.frame.space === 'local' ? undefined : query.world(source)
       const projected = projectUvInFrame(faces, new Set(recipe.ids), recipe.options, recipe.frame, world)
-      stage({ kind: 'projection', recipe }, source, projected)
+      stage({ kind: 'projection', recipe }, source,
+        { corners: projected, winding: Object.fromEntries(recipe.ids.map(id => [id, null])) })
     } catch (error) { report('projection', error) }
   }
   /** Run a cancellable solve and discard worker results from a stale source. */
@@ -133,6 +150,8 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
           world: settings.options.density === undefined ? undefined : query.world(basis.layers[0].model3d!) } }; break
         case 'stitch': task = { kind, request: { ...request, edges: settings.edges, options: settings.options } }; break
         case 'weld': task = { kind, request: { ...request, selection: settings.selection, placement: settings.placement, bias: settings.bias } }; break
+        case 'transform': task = { kind, request: { ...request, scope: settings.scope,
+          operation: settings.operation, resolution: frame.aspect ?? [1024, 1024] } }; break
       }
       const result = await uvSolverWorker.execute(task, owner.controller.signal)
       const latest = current.current
@@ -140,8 +159,8 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
         || latest.disabled || latest.aspect !== owner.aspect || draft.getCommittedScene() !== basis || draft.isTransactionActive()) return
       if (result.kind === 'relax' && !Object.keys(result.solve.corners).length)
         throw new Error(result.solve.limited ? 'No valid Relax step could improve the UVs.' : 'No movable UVs can improve with these settings.')
-      stage(result, basis.layers[0].model3d!, result.solve.corners,
-        'cuts' in result.solve ? result.solve.cuts : undefined, undefined, 'join' in result.solve ? result.solve.join : undefined)
+      const edit = result.kind === 'unwrap' ? { ...result.solve, winding: solvedUvWinding(query.topology, result.solve.corners) } : result.solve
+      stage(result, basis.layers[0].model3d!, edit)
     } catch (error) {
       if (job.current === owner && !owner.controller.signal.aborted) report(kind, error)
     } finally {
@@ -156,7 +175,7 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
     if (!active || draft.isTransactionActive() || draft.getCommittedScene() !== active.basis) return
     const { result } = active
     if (result.kind === 'live-unwrap' && !live.state?.canApply) return
-    const label = { projection: 'Project UV faces', unwrap: 'Unwrap UV faces', relax: 'Relax UV faces', stitch: 'Stitch UV edges', weld: 'Weld UV points', 'live-unwrap': 'Move UV pin and unwrap' }
+    const label = { projection: 'Project UV faces', unwrap: 'Unwrap UV faces', relax: 'Relax UV faces', stitch: 'Stitch UV edges', weld: 'Weld UV points', transform: 'Transform UVs', 'live-unwrap': 'Move UV pin and unwrap' }
     model.change(label[result.kind], scene => {
       if (scene !== active.basis) throw new Error('The model changed. Preview the UV edit again.')
       return { ...scene, layers: [{ ...scene.layers[0], model3d: active.applied }] }
@@ -201,6 +220,13 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
       result: active?.result.kind === 'relax' ? active.result.solve : undefined,
       error: failure?.scope === scope && failure.kind === 'relax' ? failure.message : undefined,
     },
+    transform: {
+      preview: (scope: UvTransformScope, operation: UvTransformOperation) => previewSolve({ kind: 'transform', scope, operation }),
+      solving: solving === 'transform',
+      stop: () => job.current?.controller.abort(),
+      result: active?.result.kind === 'transform' ? active.result.solve : undefined,
+      error: failure?.scope === scope && failure.kind === 'transform' ? failure.message : undefined,
+    },
     join: {
       stitch: (edges: readonly string[], options: UvStitchOptions) => previewSolve({ kind: 'stitch', edges, options }),
       weld: (selection: UvWeldSelection, placement: UvWeldPlacement, bias: number) => previewSolve({ kind: 'weld', selection, placement, bias }),
@@ -210,4 +236,13 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
       error: failure?.scope === scope && (failure.kind === 'stitch' || failure.kind === 'weld') ? failure.message : undefined,
     },
   }
+}
+
+
+/** Unwrap validates all written faces with positive winding. Replace only
+ * complete solved faces, including a Live Unwrap island's implicit scope. */
+function solvedUvWinding(topology: UvTopology | undefined, corners: Readonly<Record<string, UvPoint>>): UvWindingPatch {
+  return Object.fromEntries(Array.from(topology?.faces.values() ?? [])
+    .filter(face => face.corners.every(corner => Object.hasOwn(corners, corner.id)))
+    .map(face => [face.id, 1 as const]))
 }

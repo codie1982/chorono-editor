@@ -1,4 +1,4 @@
-import type { UvPin, UvPoint } from '../modelUvChannels'
+import type { UvPin, UvPoint, UvWinding } from '../modelUvChannels'
 import type { UvPosition } from '../uvProjection'
 import type { UvCorner } from '../uvTopology'
 import { ConstrainedUvSystem } from './ConstrainedUvSystem'
@@ -6,7 +6,7 @@ import type { UvEditRegion } from './uvDiskCharts'
 import type { UvLinearRow } from './sparseLeastSquares'
 import { sameUvPoint, uvPinTargets, type UvWeightedTarget } from './uvPinTargets'
 import { uvTriangleGradient } from './uvTriangleGradient'
-import { signedUvDoubleArea, type UvLayoutTriangle } from './validateUvLayout'
+import { signedUvDoubleArea, type UvLayoutTriangle } from '../validateUvLayout'
 
 export type UvRelaxGoal = 'shape' | 'angles'
 
@@ -32,7 +32,7 @@ export class RelaxUvRegion {
   private readonly soft: readonly UvWeightedTarget[]
   private readonly system: ConstrainedUvSystem
   private readonly origin: UvPoint
-  private readonly orientation: 1 | -1
+  private readonly orientation: UvWinding
   readonly startingPoints: readonly UvPoint[]
   readonly surfaceDoubleArea: number
   private readonly referenceScale: number
@@ -60,7 +60,10 @@ export class RelaxUvRegion {
       return { indices, corners, faceId, ...uvTriangleGradient(a, b, c, faceId) }
     })
     const first = this.triangles[0].indices
-    this.orientation = signedUvDoubleArea([points[first[0]], points[first[1]], points[first[2]]]) < 0 ? -1 : 1
+    const expected = region.triangles.find(triangle => triangle.winding !== undefined)?.winding
+    this.orientation = expected ?? (signedUvDoubleArea([points[first[0]], points[first[1]], points[first[2]]]) < 0 ? -1 : 1)
+    if (region.triangles.some(triangle => triangle.winding !== undefined && triangle.winding !== this.orientation))
+      throw new Error('Relax needs consistent expected winding within each UV region.')
     this.surfaceDoubleArea = this.triangles.reduce((sum, triangle) => sum + triangle.doubleArea, 0)
     this.referenceScale = targetScale ?? Math.sqrt(this.uvDoubleArea(points) * metric[0] * metric[1] / this.surfaceDoubleArea)
     if (!(this.referenceScale > 0) || !Number.isFinite(this.referenceScale)) throw new Error('Relax needs nonzero UV area.')

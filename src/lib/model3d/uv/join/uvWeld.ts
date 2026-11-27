@@ -1,7 +1,8 @@
+import { UvCornerFans } from '../uvCornerFans'
 import type { UvPin, UvPoint } from '../modelUvChannels'
 import type { UvCorner, UvTopology } from '../uvTopology'
 import { finishUvJoin, type UvJoinPlan } from './uvJoinPlan'
-import { closeUvJoinPoints, pairedUvEdges, UvJoinTopology } from './uvJoinTopology'
+import { closeUvJoinPoints, pairedUvEdges } from './uvJoinTopology'
 
 export type UvWeldPlacement = 'first' | 'last' | 'weighted' | 'coincident'
 export type UvWeldSelection = { readonly mode: 'point' | 'edge'; readonly ids: readonly string[] }
@@ -13,7 +14,7 @@ export type UvWeldSelection = { readonly mode: 'point' | 'edge'; readonly ids: r
 export function planUvWeld(source: UvTopology, selection: UvWeldSelection, placement: UvWeldPlacement, bias: number,
   pins: Readonly<Record<string, UvPin>>): UvJoinPlan {
   assertUvJoinBias(bias)
-  const topology = new UvJoinTopology(source)
+  const topology = new UvCornerFans(source)
   const edgeIds = selection.mode === 'edge' ? selection.ids : []
   const owners = selection.mode === 'edge'
     ? pairedUvEdges(source, edgeIds).flatMap(([a, b]) => [[a.from, b.to], [a.to, b.from]])
@@ -47,7 +48,7 @@ export function planUvWeld(source: UvTopology, selection: UvWeldSelection, place
 
 /** Group explicitly selected point handles by their backing source vertex.
  * Each group must contain at least two requested identities. */
-function selectedWeldPoints(topology: UvJoinTopology, ids: readonly string[]): readonly (readonly UvCorner[])[] {
+function selectedWeldPoints(topology: UvCornerFans, ids: readonly string[]): readonly (readonly UvCorner[])[] {
   const groups = new Map<string, UvCorner[]>()
   for (const id of Array.from(new Set(ids))) {
     const owner = topology.owners.get(id)?.[0]

@@ -1,9 +1,9 @@
 import type { PrimitiveGeometry, PrimitiveObject } from '../modeling/poly/primitiveSource'
 import { primitiveMeshSnapshot, type MeshSnapshot } from '../modeling/poly/meshSnapshot'
 import { uvEdgeId, type UvMeshFace } from './uvTopology'
-import { partitionUvCorners, type UvCornerJoin } from './uvCornerEdit'
+import { partitionUvCorners, type UvCornerJoin, type UvCornerWriteOptions } from './uvCornerEdit'
 
-import { applyUvChannelEdit, patchUvEdges, MODEL_UV_ATTRIBUTES, validUvChannelHeader, validUvPoint, type ModelUvChannel, type ModelUvEdit, type UvEdgeEdit, type UvPin, type UvPoint } from './modelUvChannels'
+import { applyUvChannelEdit, patchUvEdges, patchUvWinding, MODEL_UV_ATTRIBUTES, validUvChannelHeader, validUvPoint, type ModelUvChannel, type ModelUvEdit, type UvEdgeEdit, type UvPin, type UvPoint } from './modelUvChannels'
 
 /** Explicit face-corner ownership of a native primitive UV channel. */
 export interface PrimitiveUvChannel extends ModelUvChannel {
@@ -15,7 +15,7 @@ export interface PrimitiveUvSource {
   channels: readonly PrimitiveUvChannel[]
 }
 
-const topologyByKind = new Map<PrimitiveGeometry['kind'], { owners: ReadonlyMap<string, string>; edges: ReadonlySet<string> }>()
+const topologyByKind = new Map<PrimitiveGeometry['kind'], { owners: ReadonlyMap<string, string>; edges: ReadonlySet<string>; faces: ReadonlySet<string> }>()
 
 /** Resolve the fixed v1 generator's corner ownership once per primitive kind.
  * Its topology is independent of dimensions and world placement. */
@@ -25,7 +25,7 @@ function uvSourceTopology(kind: PrimitiveGeometry['kind']) {
   const geometry = { kind, width: 1, height: 1, depth: 1, radius: 1 } as PrimitiveGeometry
   const mesh = primitiveMeshSnapshot(geometry)
   const topology = { owners: new Map(mesh.halfEdges.map(edge => [edge.id, edge.from])),
-    edges: new Set(mesh.edges.map(edge => uvEdgeId(...edge.vertices))) }
+    edges: new Set(mesh.edges.map(edge => uvEdgeId(...edge.vertices))), faces: new Set(mesh.faces.map(face => face.id)) }
   topologyByKind.set(kind, topology)
   return topology
 }
@@ -35,13 +35,14 @@ function uvSourceTopology(kind: PrimitiveGeometry['kind']) {
 export function assertPrimitiveUvSource(source: PrimitiveUvSource, kind: PrimitiveGeometry['kind']): void {
   if (!source || source.version !== 1 || !Array.isArray(source.channels) || source.channels.length < 1
     || source.channels.length > MODEL_UV_ATTRIBUTES.length) throw new Error('Invalid primitive UV source.')
-  const { owners, edges } = uvSourceTopology(kind), channelIds = new Set<string>(), sets = new Set<number>()
+  const { owners, edges, faces } = uvSourceTopology(kind), channelIds = new Set<string>(), sets = new Set<number>()
   for (const channel of source.channels) {
     if (!validUvChannelHeader(channel, channelIds, sets)
       || !channel.corners || typeof channel.corners !== 'object' || Array.isArray(channel.corners))
       throw new Error('Invalid primitive UV channel.')
     if ([...(channel.seams ?? []), ...(channel.cuts ?? [])].some(id => !edges.has(id))) throw new Error('A UV edge is missing from this primitive.')
     if (Object.keys(channel.pins ?? {}).some(id => !owners.has(id))) throw new Error('A UV pin is missing from this primitive.')
+    if (Object.keys(channel.winding ?? {}).some(id => !faces.has(id))) throw new Error('A UV winding face is missing from this primitive.')
     const pointOwners = new Map<string, string>()
     const bindings = Object.entries(channel.corners)
     if (bindings.length !== owners.size) throw new Error('A primitive UV channel must cover every source corner.')
@@ -102,7 +103,7 @@ export function primitiveUvProjectionFaces(mesh: MeshSnapshot): readonly UvMeshF
  * every member of an explicitly joined group. Source geometry is immutable. */
 export function projectPrimitiveUv(object: PrimitiveObject, source: PrimitiveUvSource, channelId: string,
   projected: Readonly<Record<string, UvPoint>>, cuts: readonly string[] = [], pins?: Readonly<Record<string, UvPin>>,
-  join?: UvCornerJoin, detach = false): PrimitiveObject {
+  join?: UvCornerJoin, options?: UvCornerWriteOptions): PrimitiveObject {
   const channel = source.channels.find(item => item.id === channelId)
   if (!channel || object.frozen) throw new Error('Select an editable primitive UV channel.')
   const corners = { ...channel.corners }, points = { ...channel.points }
@@ -118,7 +119,7 @@ export function projectPrimitiveUv(object: PrimitiveObject, source: PrimitiveUvS
   }
   let nextId = Object.keys(points).reduce((largest, id) => Math.max(largest, Number(id.slice(1))), -1) + 1
   groups.forEach((members, id) => {
-    partitionUvCorners(members, points[id], projected, detach).forEach((part, index) => {
+    partitionUvCorners(members, points[id], projected, options?.detach ?? false).forEach((part, index) => {
       const pointId = index === 0 ? id : `p${nextId++}`
       for (const corner of part.corners) corners[corner] = pointId
       points[pointId] = part.uv
@@ -135,7 +136,7 @@ export function projectPrimitiveUv(object: PrimitiveObject, source: PrimitiveUvS
     for (const id of Object.keys(points)) if (!activePoints.has(id)) delete points[id]
   }
   const patched = patchUvEdges(patchUvEdges(channel, 'cut', cuts), 'close', join?.closeEdges ?? [])
-  const entry = { ...patched, corners, points, ...(pins && { pins }) }
+  const entry = patchUvWinding({ ...patched, corners, points, ...(pins && { pins }) }, options?.winding)
   const uv = { ...source, channels: source.channels.map(item => item === channel ? entry : item) }
   assertPrimitiveUvSource(uv, object.geometry.kind)
   return { ...object, uv }
@@ -151,7 +152,7 @@ export function editPrimitiveUvEdges(object: PrimitiveObject, source: PrimitiveU
   const patched = patchUvEdges(channel, operation, edges)
   if (patched === channel) return object
   const uv = { ...source, channels: source.channels.map(item => item === channel ? patched : item) }
-  if (operation === 'cut') return projectPrimitiveUv(object, uv, channelId, corners, [], undefined, undefined, true)
+  if (operation === 'cut') return projectPrimitiveUv(object, uv, channelId, corners, [], undefined, undefined, { detach: true })
   assertPrimitiveUvSource(uv, object.geometry.kind)
   return { ...object, uv }
 }

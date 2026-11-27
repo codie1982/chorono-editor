@@ -128,6 +128,15 @@ export function uvJoinFixture() {
     [0, 1, 2, 1, 0, 3])
 }
 
+/** Indexed patch with a compact atlas chart for rectangular texture edits. */
+export function uvTransformFixture() {
+  return indexedUvFixture('TransformPatch',
+    [0, 0, 0, 1, 0, 0, 0, .9, 0, 1, -.9, .15],
+    [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1],
+    [.375, .5, .625, .5, .375, .375, .625, .625],
+    [0, 1, 2, 1, 0, 3])
+}
+
 /** Encode a deterministic portable glTF with exact source accessor bounds. */
 function indexedUvFixture(name, positions, normals, uvs, indices) {
   const count = positions.length / 3

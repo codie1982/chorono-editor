@@ -1,8 +1,9 @@
+import { UvCornerFans } from '../uvCornerFans'
 import type { UvPin, UvPoint } from '../modelUvChannels'
 import { squareUvMetric } from '../squareUvMetric'
 import { uvEdgeId, type UvCorner, type UvTopology } from '../uvTopology'
 import { finishUvJoin, type UvJoinPlan } from './uvJoinPlan'
-import { closeUvJoinPoints, pairedUvEdges, UvJoinTopology } from './uvJoinTopology'
+import { closeUvJoinPoints, pairedUvEdges } from './uvJoinTopology'
 import { assertUvJoinBias, coalesceUvJoinMembers, mixUvJoinPoint } from './uvWeld'
 
 export interface UvStitchOptions {
@@ -32,7 +33,7 @@ export function planUvStitch(source: UvTopology, edgeIds: readonly string[], opt
   const pair = anchor === 'first' ? [0, 1] as const : [1, 0] as const
   const fixedIsland = source.faceIsland.get(edges[0][pair[0]].faceId)!
   const otherIsland = source.faceIsland.get(edges[0][pair[1]].faceId)!
-  const topology = new UvJoinTopology(source), moved = new Map<string, UvPoint>()
+  const topology = new UvCornerFans(source), moved = new Map<string, UvPoint>()
   const targets = edges.flatMap(([a, b]) => {
     const aIsland = source.faceIsland.get(a.faceId), bIsland = source.faceIsland.get(b.faceId)
     let sides = [a, b] as const

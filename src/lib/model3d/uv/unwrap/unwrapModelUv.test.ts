@@ -8,7 +8,7 @@ import { extractUvDiskCharts } from './uvDiskCharts'
 import { PreparedUvUnwrap, unwrapModelUv } from './unwrapModelUv'
 import { uvLivePinHandles } from './uvLivePinHandles'
 import { moveUvPinTargets } from './liveUvUnwrapProtocol'
-import { validateUnwrappedUv } from './validateUvLayout'
+import { validateUnwrappedUv } from '../validateUvLayout'
 
 const positions: readonly UvPosition[] = [[0, 0, 0], [2, 0, 0], [2, 1, 0], [0, 1, 0]]
 const points: readonly UvPoint[] = [[0, 0], [1, .1], [1, 1], [.2, .75]]

@@ -2,6 +2,7 @@ import { relaxModelUv } from './unwrap/relaxModelUv'
 import { unwrapModelUv } from './unwrap/unwrapModelUv'
 import { planUvStitch } from './join/uvStitch'
 import { planUvWeld } from './join/uvWeld'
+import { planUvTransform } from './transform/planUvTransform'
 import type { UvSolverRequest, UvSolverResult } from './uvSolverTask'
 
 /** Deliver one detached solve or a diagnostic. The owner terminates the worker. */
@@ -16,6 +17,7 @@ self.onmessage = (event: MessageEvent<UvSolverRequest>) => {
 /** Dispatch specific operations while keeping worker lifecycle and transport shared. */
 function solveUvTask({ kind, request }: UvSolverRequest): UvSolverResult {
   switch (kind) {
+    case 'transform': return { kind, solve: planUvTransform(request) }
     case 'unwrap': return { kind, solve: unwrapModelUv(request) }
     case 'relax': return { kind, solve: relaxModelUv(request) }
     case 'stitch': return { kind, solve: planUvStitch(request.topology, request.edges, request.options, request.pins, request.aspect) }

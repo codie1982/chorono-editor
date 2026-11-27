@@ -6,7 +6,7 @@ import { basename, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { _electron as electron } from 'playwright'
-import { liveUnwrapFixture, textureGraphFixture, uvJoinFixture, workspaceFixture } from './workspace-fixture.mjs'
+import { liveUnwrapFixture, textureGraphFixture, uvJoinFixture, uvTransformFixture, workspaceFixture } from './workspace-fixture.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const desktopOutput = process.env.CHORONO_DESKTOP_OUTPUT_ROOT ?? join(root, 'build', 'desktop')
@@ -51,12 +51,16 @@ async function saveProject(application, page, filename) {
     contents.session.once('will-download', (_event, item) => item.setSavePath(path))
   }, filename)
   await chooseCommand(page, 'File', 'Save Scene JSON')
+  let incomplete
   for (let attempt = 0; attempt < 80; attempt += 1) {
     try { return JSON.parse(await readFile(filename, 'utf8')) }
-    catch (error) { if (error.code !== 'ENOENT') throw error }
+    catch (error) {
+      if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error
+      incomplete = error
+    }
     await delay(100)
   }
-  throw new Error('The packaged editor did not complete its file download.')
+  throw new Error('The packaged editor did not complete its JSON download.', { cause: incomplete })
 }
 
 /** Read one actual GLB download after its declared binary size is complete. */
@@ -2785,20 +2789,19 @@ async function exerciseUvConvexAndRelax(page, go, exportPatch, before, screensho
   console.log('Convex unwrap and local Relax: Checker Preview/Cancel, hard pins, fixed boundary, measured density, Undo/Redo and GLB verified.')
 }
 
-/** Exercise distinct alignment and durable ownership in the real imported
- * material/UV/editor pipeline. Reload the portable project and cut again. */
-async function exerciseUvJoining(application, page, profile, screenshot, previousProject) {
-  const name = 'UV join patch'
+/** Import and texture an indexed UV test patch using visible application
+ * commands. Return normal viewport navigation and binary GLB verification. */
+async function openUvVerificationPatch(application, page, profile, name, nodeName, bytes) {
   const modes = page.getByRole('navigation', { name: 'Editor mode' })
   const mode = label => modes.getByRole('button', { name: label, exact: true }).click()
   await mode('3D Modeling')
   const fixture = join(profile, `${name}.gltf`)
-  await writeFile(fixture, uvJoinFixture())
+  await writeFile(fixture, bytes)
   const [picker] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Open GLB / glTF', exact: true }).click()])
   await picker.setFiles(fixture)
   const pickPatch = async () => {
-    await page.getByRole('searchbox', { name: 'Search 3D scene' }).fill('JoinPatch')
-    await page.getByRole('treeitem', { name: 'JoinPatch', exact: true }).click()
+    await page.getByRole('searchbox', { name: 'Search 3D scene' }).fill(nodeName)
+    await page.getByRole('treeitem', { name: nodeName, exact: true }).click()
   }
   await pickPatch()
   const workspaces = page.getByRole('navigation', { name: '3D workspace · Beta' })
@@ -2810,9 +2813,32 @@ async function exerciseUvJoining(application, page, profile, screenshot, previou
   const exportPatch = async filename => {
     await go('Export')
     const path = join(profile, filename), glb = await saveModelGlb(application, page, path), bytes = await readFile(path)
-    const primitive = glb.meshes[glb.nodes.find(node => node.name === 'JoinPatch').mesh].primitives[0]
+    const primitive = glb.meshes[glb.nodes.find(node => node.name === nodeName).mesh].primitives[0]
     return { path, glb, bytes, primitive, stream: glbUvDrawStream(bytes, glb, primitive, 0) }
   }
+  return { mode, go, pickPatch, exportPatch }
+}
+
+/** Set one authored UV point using the numeric coordinate inspector. */
+async function editProjectUvPoint(uv, id, u, v) {
+  await uv.getByRole('combobox', { name: 'Point', exact: true }).selectOption(id)
+  await enterNumber(uv.getByRole('textbox', { name: 'U', exact: true }), u)
+  await enterNumber(uv.getByRole('textbox', { name: 'V', exact: true }), v)
+  await uv.getByRole('button', { name: 'Apply UV point', exact: true }).click()
+}
+
+/** Reopen the portable JSON through the editor's normal local file input. */
+async function openUvVerificationProject(page, path) {
+  const [dialog] = await Promise.all([page.waitForEvent('filechooser'), chooseCommand(page, 'File', 'Open Scene JSON…')])
+  await dialog.setFiles(path)
+  await page.getByText(`Loaded scene from ${basename(path)}`, { exact: true }).waitFor()
+}
+
+/** Exercise distinct alignment and durable ownership in the real imported
+ * material/UV/editor pipeline. Reload the portable project and cut again. */
+async function exerciseUvJoining(application, page, profile, screenshot, previousProject) {
+  const name = 'UV join patch'
+  const { mode, go, pickPatch, exportPatch } = await openUvVerificationPatch(application, page, profile, name, 'JoinPatch', uvJoinFixture())
   const original = await exportPatch('uv-join-original.glb')
   await go('UV')
   const uv = page.getByRole('region', { name: 'UV inspector', exact: true })
@@ -2825,12 +2851,7 @@ async function exerciseUvJoining(application, page, profile, screenshot, previou
   const select = (mode, label, ids) => selection.getByRole('combobox', { name: 'UV component', exact: true }).selectOption(mode)
     .then(() => selection.getByRole('listbox', { name: label, exact: true }).selectOption(ids))
   const selectEdge = () => select('edge', 'UV edges', 'v0_v1')
-  const setUv = async (id, u, v) => {
-    await uv.getByRole('combobox', { name: 'Point', exact: true }).selectOption(id)
-    await enterNumber(uv.getByRole('textbox', { name: 'U', exact: true }), u)
-    await enterNumber(uv.getByRole('textbox', { name: 'V', exact: true }), v)
-    await button(uv, 'Apply UV point').click()
-  }
+  const setUv = (id, u, v) => editProjectUvPoint(uv, id, u, v)
   const reopenJoin = async label => {
     if (!(await button(joinPanel, label).isVisible())) await joinPanel.locator('summary').click()
   }
@@ -2895,11 +2916,7 @@ async function exerciseUvJoining(application, page, profile, screenshot, previou
   assert.equal(channel.cuts.length, 0)
   assert.equal(channel.seams.length, 0)
 
-  const openProject = async path => {
-    const [dialog] = await Promise.all([page.waitForEvent('filechooser'), chooseCommand(page, 'File', 'Open Scene JSON…')])
-    await dialog.setFiles(path)
-    await page.getByText(`Loaded scene from ${basename(path)}`, { exact: true }).waitFor()
-  }
+  const openProject = path => openUvVerificationProject(page, path)
   await mode('2D Graphics')
   await openProject(saved)
   await mode('3D Modeling')
@@ -2919,6 +2936,145 @@ async function exerciseUvJoining(application, page, profile, screenshot, previou
   await mode('2D Graphics')
   await openProject(previousProject)
   console.log('UV Stitch/Weld: imported Checker, alignment without welding, shared point edits, Undo/Redo, GLB, portable reopen and Cut verified.')
+}
+
+/** Verify numeric transforms, explicit winding and both pixel snap targets
+ * through the packaged UV editor and a textured indexed draw stream. */
+async function exerciseUvTransforms(application, page, profile, screenshot, previousProject) {
+  const name = 'UV transform patch'
+  const { mode, go, pickPatch, exportPatch } = await openUvVerificationPatch(application, page, profile, name, 'TransformPatch', uvTransformFixture())
+  const original = await exportPatch('uv-transform-source.glb')
+  await go('UV')
+  const uv = page.getByRole('region', { name: 'UV inspector', exact: true })
+  const selection = uv.getByRole('region', { name: 'UV selection', exact: true })
+  const panel = uv.getByRole('region', { name: 'UV Transform', exact: true })
+  const atlas = page.getByRole('region', { name: 'UV layout', exact: true })
+  const viewport = page.getByRole('region', { name: '3D viewport 1', exact: true })
+  const edit = panel.getByRole('combobox', { name: 'UV tool', exact: true })
+  const winding = panel.getByLabel('UV winding', { exact: true })
+  const button = label => panel.getByRole('button', { name: label, exact: true })
+  const undo = page.getByRole('button', { name: 'Undo', exact: true }).last()
+  const select = async (component, list, ids) => {
+    await selection.getByRole('combobox', { name: 'UV component', exact: true }).selectOption(component)
+    await selection.getByRole('listbox', { name: list, exact: true }).selectOption(ids)
+  }
+  const selectTool = async name => {
+    if (!(await edit.isVisible())) await panel.locator('summary').click()
+    await edit.selectOption(name)
+  }
+  const expectPoint = async (id, [u, v]) => {
+    const circle = atlas.locator(`[data-uv-point="${id}"]`)
+    await circle.waitFor()
+    assert.ok(Math.abs(Number(await circle.getAttribute('cx')) - (20 + 280 * u)) < 1e-8, `${id} U`)
+    assert.ok(Math.abs(Number(await circle.getAttribute('cy')) - (300 - 280 * v)) < 1e-8, `${id} V`)
+  }
+
+  await viewport.getByRole('button', { name: 'Frame selection', exact: true }).click()
+  await editProjectUvPoint(uv, 'p2', .40625, .625)
+  await select('edge', 'UV edges', 'v0_v2')
+  await selectTool('align')
+  await panel.getByRole('combobox', { name: 'Align direction', exact: true }).selectOption('v')
+  await button('Preview Align').click()
+  await button('Apply Align').waitFor()
+  await expectPoint('p2', [.390625, .625])
+  await button('Cancel Align').click()
+  await expectPoint('p2', [.40625, .625])
+  await undo.press('Enter')
+  await expectPoint('p2', [.375, .625])
+
+  await select('island', 'UV islands', 'i0')
+  await selectTool('affine')
+  await enterNumber(panel.getByRole('textbox', { name: 'Edit texture width', exact: true }), 2048)
+  await enterNumber(panel.getByRole('textbox', { name: 'Edit texture height', exact: true }), 4096)
+  await enterNumber(panel.getByRole('textbox', { name: 'Rotate (°)', exact: true }), 90)
+  const canvas = await viewport.locator('canvas').elementHandle()
+  const before = await canvas.evaluate(el => el.toDataURL())
+  await button('Preview Transform').click()
+  await button('Apply Transform').waitFor()
+  await expectPoint('p2', [.25, .4375])
+  await page.waitForFunction(({ canvas, before }) => canvas.toDataURL() !== before, { canvas, before })
+  if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-uv-pixel-rotation.png'), animations: 'disabled' })
+  await page.keyboard.press('Escape')
+  await button('Apply Transform').waitFor({ state: 'hidden' })
+  await expectPoint('p2', [.375, .625])
+  await button('Preview Transform').click()
+  await button('Apply Transform').click()
+  await canvas.dispose()
+
+  const rotated = await exportPatch('uv-pixel-rotation.glb')
+  assert.deepEqual(rotated.stream.map(entry => entry.position), original.stream.map(entry => entry.position))
+  assert.deepEqual(rotated.stream.map(entry => entry.uv), [
+    [.5, .5625], [.5, .4375], [.25, .5625], [.5, .4375], [.5, .5625], [.75, .4375],
+  ])
+
+  await go('UV')
+  await select('island', 'UV islands', 'i0')
+  await selectTool('mirror')
+  await button('Preview Mirror').click()
+  await button('Apply Mirror').waitFor()
+  await expectPoint('p2', [.75, .4375])
+  await winding.filter({ hasText: '2 mirrored · 0 folded · 0 collapsed' }).waitFor()
+  await button('Apply Mirror').click()
+  if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-uv-mirror.png'), animations: 'disabled' })
+  await editProjectUvPoint(uv, 'p2', .375, .4375)
+  await winding.filter({ hasText: '1 mirrored · 1 folded · 0 collapsed' }).waitFor()
+  await undo.press('Enter')
+  await winding.filter({ hasText: '2 mirrored · 0 folded · 0 collapsed' }).waitFor()
+
+  await select('point', 'UV points', 'p0')
+  await editProjectUvPoint(uv, 'p0', .513125, .438125)
+  await selectTool('snap')
+  const target = panel.getByRole('combobox', { name: 'Snap target', exact: true })
+  const edgeUv = [1051 / 2048, 1795 / 4096], centerUv = [1050.5 / 2048, 1794.5 / 4096]
+  await target.selectOption('pixel-edge')
+  await button('Preview Snap').click()
+  await button('Apply Snap').waitFor()
+  await expectPoint('p0', edgeUv)
+  await button('Cancel Snap').click()
+  await expectPoint('p0', [.513125, .438125])
+  await target.selectOption('texel-center')
+  await button('Preview Snap').click()
+  await button('Apply Snap').waitFor()
+  await expectPoint('p0', centerUv)
+  if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-uv-texel-snap.png'), animations: 'disabled' })
+  await button('Apply Snap').click()
+
+  const output = await exportPatch('uv-mirrored-texel-snapped.glb')
+  assert.deepEqual(output.stream.map(entry => entry.position), original.stream.map(entry => entry.position))
+  assert.deepEqual(output.stream.map(entry => entry.uv), [
+    [centerUv[0], 1 - centerUv[1]], [.5, .4375], [.75, .5625], [.5, .4375], [centerUv[0], 1 - centerUv[1]], [.25, .4375],
+  ])
+  const material = output.glb.materials[output.primitive.material].pbrMetallicRoughness.baseColorTexture
+  assert.deepEqual(await readGlbImagePixels(page, output.path, output.glb, material, [[16, 16], [48, 16]]),
+    [[19, 52, 74, 255], [242, 241, 208, 255]])
+  if (screenshot) {
+    await writeFile(join(desktopOutput, 'uv-pixel-rotation.glb'), rotated.bytes)
+    await writeFile(join(desktopOutput, 'uv-mirrored-texel-snapped.glb'), output.bytes)
+  }
+
+  await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
+  const scene = page.getByRole('list', { name: 'Project 3D scenes' }).getByRole('button', { name, exact: true })
+  await scene.waitFor()
+  const saved = join(profile, 'uv-transformed.chorono.json')
+  const project = await saveProject(application, page, saved)
+  const instance = project.projectModelScenes.find(item => item.name === name).model3d.content.instances.primary
+  const channel = Object.values(instance.meshUvs)[0].g0.channels[0]
+  assert.deepEqual(channel.winding, { f0: -1, f1: -1 })
+  assert.deepEqual(channel.points.p0, centerUv)
+  assert.deepEqual(Object.keys(channel.corners ?? {}), [])
+  await mode('2D Graphics')
+  await openUvVerificationProject(page, saved)
+  await mode('3D Modeling')
+  await scene.dblclick()
+  await pickPatch()
+  await go('UV')
+  await selectTool('mirror')
+  await winding.filter({ hasText: '2 mirrored · 0 folded · 0 collapsed' }).waitFor()
+  await expectPoint('p0', centerUv)
+  await page.getByRole('button', { name: /Back$/ }).click()
+  await mode('2D Graphics')
+  await openUvVerificationProject(page, previousProject)
+  console.log('UV transforms: Align, rectangular pixel rotation, Escape, recorded Mirror, fold diagnostics, distinct pixel snaps, GLB and reopen verified.')
 }
 
 /** Verify the 2D rail's keyboard navigation, menu parity and left popover. */
@@ -3391,6 +3547,7 @@ async function smoke() {
       await page.screenshot({ path: join(root, 'build/desktop/editor-smoke.png') })
     }
     await exerciseUvJoining(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
+    await exerciseUvTransforms(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
     await page.getByRole('status', { name: 'Local recovery' }).filter({ hasText: 'Saved locally' }).waitFor()
     await application.close()
     application = undefined

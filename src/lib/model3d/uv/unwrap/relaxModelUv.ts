@@ -6,7 +6,7 @@ import { extractUvEditRegions } from './uvDiskCharts'
 import { sameUvPoint } from './uvPinTargets'
 import { squareUvMetric } from '../squareUvMetric'
 import type { UvUnwrapScope } from './unwrapModelUv'
-import { validateUnwrappedUv, type UvLayoutTriangle } from './validateUvLayout'
+import { validateUnwrappedUv, type UvLayoutTriangle } from '../validateUvLayout'
 
 export interface UvRelaxOptions {
   readonly goal: UvRelaxGoal

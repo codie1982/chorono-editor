@@ -1,3 +1,4 @@
+import type { UvWinding } from '../modelUvChannels'
 import { uvEdgeConnected, type UvCorner, type UvEdgeUse, type UvFace, type UvTopology } from '../uvTopology'
 
 export type UvTriangle = readonly [number, number, number]
@@ -5,7 +6,7 @@ export type UvTriangle = readonly [number, number, number]
 export interface UvChart {
   readonly id: string
   readonly vertices: readonly (readonly UvCorner[])[]
-  readonly triangles: readonly { indices: UvTriangle; corners: readonly [UvCorner, UvCorner, UvCorner]; faceId: string }[]
+  readonly triangles: readonly { indices: UvTriangle; corners: readonly [UvCorner, UvCorner, UvCorner]; faceId: string; winding?: UvWinding }[]
 }
 
 export interface UvDiskChart extends UvChart {
@@ -211,7 +212,7 @@ function assembleChart(faces: readonly UvFace[], joins: readonly Join[]) {
     // The native convex polygons and decoded GLB triangles share this draw order.
     for (let i = 1; i + 1 < indices.length; i++) {
       triangles.push({ faceId: face.id, indices: [indices[0], indices[i], indices[i + 1]],
-        corners: [face.corners[0], face.corners[i], face.corners[i + 1]] })
+        corners: [face.corners[0], face.corners[i], face.corners[i + 1]], winding: face.winding })
     }
     for (let i = 0; i < indices.length; i++) {
       if (interiorUses.has(face.corners[i].id)) continue

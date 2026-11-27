@@ -3,7 +3,7 @@ import { BufferGeometry, Float32BufferAttribute } from 'three'
 import { ModelPoseUvGeometry } from '../render/ModelPoseUvGeometry'
 import type { ModelContentInstance, ModelInventory } from '../content/types'
 import { importedCornerPoint, patchImportedCornerPoints } from './importedUvCornerPatch'
-import { assertImportedUvInventory, assertImportedUvSource, type ImportedUvChannel } from './importedUvChannels'
+import { assertImportedUvInventory, assertImportedUvSource, projectImportedUv, type ImportedUvChannel } from './importedUvChannels'
 
 const index = [0, 1, 2, 1, 0, 3]
 const channel: ImportedUvChannel = {
@@ -45,6 +45,16 @@ it('rejects chains and cross-source ownership in portable imported UV welds', ()
   const valid = JSON.parse(JSON.stringify(source(channel.welds)))
   expect(() => assertImportedUvSource(valid)).not.toThrow()
   expect(() => assertImportedUvInventory(valid, inventory)).not.toThrow()
+  const transformed = projectImportedUv(valid, inventory, 'n0', 'g0', channel.id,
+    { c0: [.3125, .625], c4: [.3125, .625], c2: [.125, .25] }, [], undefined, undefined,
+    { points: { c0: [.3125, .625], p2: [.125, .25] }, winding: { f0: -1, f1: -1 } }).meshUvs!.n0.g0.channels[0]
+  expect(transformed.welds).toEqual(channel.welds)
+  expect(transformed.corners?.c0).toEqual([.3125, .625])
+  expect(transformed.corners?.c4).toBeUndefined()
+  expect(transformed.points.p2).toEqual([.125, .25])
+  expect(transformed.winding).toEqual({ f0: -1, f1: -1 })
+  expect(() => projectImportedUv(valid, inventory, 'n0', 'g0', channel.id, {}, [], undefined, undefined,
+    { winding: { f2: -1 } })).toThrow('winding face')
   expect(() => assertImportedUvSource(source({ c4: 'c3', c3: 'c1' }))).toThrow('weld ownership')
   expect(() => assertImportedUvInventory(source({ c4: 'c1' }), inventory)).toThrow('source vertex')
 })

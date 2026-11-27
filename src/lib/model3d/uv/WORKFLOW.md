@@ -300,6 +300,49 @@ kesilip farklı yön ve ölçeğe taşınır. Stitch önizleme ve iptal, ayrı s
 olarak uygulama, ardından Weld, tek noktayla iki tarafı düzenleme, Undo/Redo,
 proje yeniden açılışı ve GLB köşe koordinatları doğrulanır.
 
-P1'de Align, Mirror, Snap ve sayısal dönüşümler ile UV bozulması, çakışma,
-alan ve texel yoğunluğu araçları kalır. P2–P5'in teslim ve kabul koşulları
-yukarıdaki sırada devam eder.
+## P1 beşinci teslim · Sayısal dönüşüm, Align, Mirror ve Snap
+
+**UV → UV Transform → Transform** altında nokta, kenar, yüz veya ada
+seçimini U/V boyunca taşı, döndür ve ölçekle. **Pivot**, sınır kutusu
+merkezi, nokta merkezi, orijin veya sayısal U/V konumu olabilir.
+**Pixels** modunda dönüş ve ölçek çözünürlüğün gerçek piksel uzayında
+hesaplanır. **UV units** modunda dönüşüm doğrudan normalleştirilmiş
+U/V alanını kullanır. Texture boyutu UV araçları arasında paylaşılır.
+Düzenlenmemiş çözünürlük 1024 × 1024 kabul edilir. Pozitif açı U-sağ/V-yukarı
+uzayında saat yönünün tersidir. Sıfır ve negatif ölçek reddedilir.
+
+**Align**, tek açık nokta veya kenar zincirini uçları arasındaki doğruya,
+U'ya veya V'ye hizalar. **Relative** piksel uzayındaki zincir mesafe
+oranını, **Equal** eşit aralığı uygular. Doğru modu uçları korur. Eksen
+modunda **Keep endpoints** açıkken uçlar seçilen eksene zaten hizalı
+olmalıdır. Kapalı, dallanan ve kopuk zincirlerde tanı gösterilir.
+[UV hizalama referansı](https://help.autodesk.com/cloudhelp/2026/ENU/3DSMax-Modifiers/files/GUID-86034121-F9ED-487C-A49F-45299FF7BFE1.htm)
+
+**Mirror → Flip U / Flip V** seçilen tam adaları ortak pivot çevresinde
+aynalar. Yüz bazındaki beklenen yön işareti, UV koordinatlarıyla aynı Undo
+adımında proje kaydına girer. **UV winding** satırı bilerek aynalanan
+yüzleri, yerel fold'u ve çöken yüzleri ayrı sayar. Önceki belgelerin yönü
+ada alanından türetilir. Projeksiyon yeni koordinat ürettiği yüzde önceki
+yön kaydını temizler. Unwrap doğruladığı pozitif yönü yazar. Relax ve Stitch
+kayıtlı yön beklentisini denetler. İthal mesh'te normal map UV'si
+değiştiğinde mevcut tangent yenileme yolu devreye girer.
+
+**Snap** için **Pixel edge**, **Texel center**, **Grid**, **UV point** veya
+**UV edge** seç. İlk iki seçenek aynı dikdörtgen tile'da sırasıyla piksel
+sınırlarına ve yarım piksel merkezlerine gider. **Snap reach** piksel
+uzayındadır. **Tile U/V** hedefin alt-sol tam sayı koordinatıdır.
+**Keep inside target tile** açıkken seçim tile içinde kalır ve hedef
+kenarlar tile sınırında kırpılır.
+[UV düzenleme ve tile koordinatları](https://help.autodesk.com/cloudhelp/2026/ENU/3DSMax-Modifiers/files/GUID-A7CC32F5-40BE-4DE5-A364-05E7986D4BA5.htm)
+
+**Preview** Checker ve atlası birlikte günceller. Esc ve **Cancel**
+önizlemeyi geri alır. **Apply** tek Undo adımıdır. Geçerli sonuç hard
+pinleri, mevcut nokta sahipliğini ve kesikleri korur. Etkilenen yüzün
+yönünü bozan, alanını çökerten veya diğer UV yüzleriyle iç çakışma
+oluşturan aday reddedilir. T21, T23 ve T24 için kayıtlı yön, yerel fold,
+2048 × 4096 üzerinde 90° dönüş ve iki ayrı piksel snap sonucu paketli
+editör, proje JSON'u ve GLB köşe koordinatları üzerinden denetlenir.
+
+P1'de bozulma, çakışma, alan ve texel yoğunluğu ölçümleri ile yoğunluk
+düzenleme araçları kalır. P2–P5'in teslim ve kabul koşulları yukarıdaki
+sırada devam eder.

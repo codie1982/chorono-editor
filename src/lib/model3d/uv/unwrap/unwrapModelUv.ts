@@ -5,7 +5,7 @@ import { PreparedLscmChart } from './solveLscm'
 import { solveConvexUv } from './solveConvexUv'
 import { squareUvMetric } from '../squareUvMetric'
 import type { UvSolveQuality } from './sparseLeastSquares'
-import { validateUnwrappedUv, type UvLayoutTriangle } from './validateUvLayout'
+import { validateUnwrappedUv, type UvLayoutTriangle } from '../validateUvLayout'
 
 export type UvUnwrapMethod = 'automatic' | 'lscm' | 'convex'
 type ChartMethod = Exclude<UvUnwrapMethod, 'automatic'>

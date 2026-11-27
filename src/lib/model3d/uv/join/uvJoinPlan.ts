@@ -1,8 +1,10 @@
+import { type UvCornerFans } from '../uvCornerFans'
 import type { UvPoint, UvPin } from '../modelUvChannels'
 import type { UvCornerJoin } from '../uvCornerEdit'
 import { uvEdgeConnected, type UvCorner, type UvTopology } from '../uvTopology'
-import { signedUvDoubleArea, validateUnwrappedUv, type UvLayoutTriangle } from '../unwrap/validateUvLayout'
-import { assertManifoldWelds, closeUvJoinPoints, resolvedJoinEdge, type UvJoinTopology } from './uvJoinTopology'
+import { expectedUvWinding, uvFaceTriangles } from '../uvWinding'
+import { minimumUvDoubleArea, signedUvDoubleArea, validateUnwrappedUv, type UvLayoutTriangle } from '../validateUvLayout'
+import { assertManifoldWelds, closeUvJoinPoints, resolvedJoinEdge } from './uvJoinTopology'
 
 export interface UvJoinPlan {
   readonly corners: Readonly<Record<string, UvPoint>>
@@ -18,7 +20,7 @@ export interface UvJoinTarget {
 
 /** Create a one-step UV patch after validating exact pins, winding, overlap
  * and the resulting vertex fans. Unrelated UV islands are left untouched. */
-export function finishUvJoin(topology: UvJoinTopology, targets: readonly UvJoinTarget[], moved: ReadonlyMap<string, UvPoint>,
+export function finishUvJoin(topology: UvCornerFans, targets: readonly UvJoinTarget[], moved: ReadonlyMap<string, UvPoint>,
   pins: Readonly<Record<string, UvPin>>, edgeIds: readonly string[], merge: boolean, exact = false): UvJoinPlan {
   const coordinates: Record<string, UvPoint> = Object.fromEntries(moved)
   const ownership = new Map<string, string>(), merged: string[][] = []
@@ -73,20 +75,14 @@ export function finishUvJoin(topology: UvJoinTopology, targets: readonly UvJoinT
 function validateJoinLayout(topology: UvTopology, points: ReadonlySet<string | undefined>, resolve: (corner: UvCorner) => UvCorner) {
   const affected = new Set(Array.from(topology.faces.values()).filter(face => face.corners.some(c => points.has(c.pointId)))
     .map(face => topology.faceIsland.get(face.id)!))
-  const orientations = new Map<string, 1 | -1>(), triangles: UvLayoutTriangle[] = []
+  const orientations = expectedUvWinding(topology), triangles: UvLayoutTriangle[] = []
   for (const face of Array.from(topology.faces.values())) {
     const island = topology.faceIsland.get(face.id)!
     if (!affected.has(island)) continue
-    const [first, ...rest] = face.corners
-    for (let i = 0; i + 1 < rest.length; i++) {
-      const b = rest[i], c = rest[i + 1]
-      const area = signedUvDoubleArea([first.uv, b.uv, c.uv])
-      const sign = area < 0 ? -1 : 1
-      const orientation = orientations.get(island) ?? sign
-      if (sign !== orientation || area === 0) throw new Error(`Island ${island} contains a folded or collapsed face.`)
-      orientations.set(island, orientation)
-      triangles.push({ faceId: face.id, uv: [resolve(first).uv, resolve(b).uv, resolve(c).uv], orientation })
-    }
+    const orientation = orientations.get(face.id) ?? 1
+    if (uvFaceTriangles(face).some(({ uv }) => orientation * signedUvDoubleArea(uv) <= minimumUvDoubleArea(uv)))
+      throw new Error(`Island ${island} contains a folded or collapsed face.`)
+    triangles.push(...uvFaceTriangles(face, corner => resolve(corner).uv, orientation))
   }
   validateUnwrappedUv(triangles)
 }
