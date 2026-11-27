@@ -257,20 +257,31 @@ Portable source/raster preserve the result; basic runtime export is refused.
 Web output declares `mesh-skin-2d`; published Player/SDK versions are not yet
 verified. A skin rig does not imply wind/cloth simulation or a 2.5D camera.
 
-## Planar 2.5D viewport and Z camera
+## 2.5D cards and perspective camera
 
-Discover `configure_depth25d`. `enabled:true` opts the current 2D document into
-parallel-layer perspective and creates/reuses an empty group camera controller;
-it never activates the 3D workspace. `cameraZ`, static `focalLength`/`near`, or
-`layerId`+`z` use composition pixels. Positive Z points away from camera. The
-camera looks along +Z at the canvas center; XY/orbit are not optical channels.
-Defaults: cameraZ -1000, focal 1000, near 1; a zero-depth plane is 1:1.
+Discover `configure_depth25d`. `enabled` is saved output projection;
+`viewportMode:flat2d|perspective` is transient editor inspection, outside source
+history/revision. First `enabled:true` creates/reuses an independent empty group
+camera without entering the 3D workspace. Flat inspection locks spatial edits,
+including their Timeline channels. Switch to Perspective before authoring them.
 
-Explicit `timelineId`+`timeMs` keys Z through the ordinary Timeline channel
-`layers.<id>.depth25d.z`; literal edits refuse animation/drivers. Never write
-`transform.z` or bake display perspective into source XY/scale. Sibling depth
-order is stable; group/mask/effect scopes remain atomic. Returning to 2D retains
-depth/keys. Deleting the active camera disables projection, with exact Undo.
-Portable/raster use the updated renderer. Basic runtime/SVG refuse active 2.5D;
-web output declares `depth-25d`, with published package support still unverified.
-Per-vertex mesh Z, GPU depth, Bend/Twist and cloth are separate later capabilities.
+Layer `z`, `tiltXDeg`, `tiltYDeg`; camera `cameraZ`, `cameraX/Y`, and
+`cameraRotationXDeg/YDeg/ZDeg` are scalar/keyable. Optical camera XY are offsets
+from composition center; legacy camera group TRS stays non-optical. Defaults:
+cameraZ -1000, focal 1000, near 1. Focal/near are static. Explicit timelineId/timeMs
+keys through ordinary tracks; literal Apply refuses existing keys/drivers.
+Never write transform.z or store projected XY/scale. Additive tilt/optical fields
+use schema v2; old parallel v1 projects remain supported. Copy preserves pose.
+
+Updated raster/portable paths support perspective cards, near clipping, exact
+body picking and parent-plane translation. Geometry/pivot/skin/affine gizmos and
+copy-drag require Flat inspection. Independent spatial children with group
+mask/effect/opacity isolation, non-source-over card blend and live motion blur
+are explicitly refused. Coplanar groups keep native 2D composition. Translucent
+intersections use sorted alpha; there is no order-independent transparency.
+Tilted keep-world reparent/ungroup needs an explicit bake. Per-vertex XYZ,
+Bend/Twist, volumetric characters and 3D IK are separate capabilities.
+
+Basic runtime/SVG refuse active perspective. Web output declares depth-25d and
+v2 spatial-cards-25d; published Player/runtime/SDK versions remain unsupported.
+Inspect actual render_preview frames, validate, and report real export warnings.

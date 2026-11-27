@@ -75,7 +75,7 @@ const frames = new WeakMap<ChronoScene, WeakMap<OverrideMap, Depth25DFrame>>()
 /** Borrow one query adapter for immutable scene/overrides. Weak keys release old
  * frames with their caller; flat scenes allocate nothing and preserve old math. */
 export function depth25dFrame(scene: ChronoScene, overrides: OverrideMap): Depth25DFrame | null {
-  if (!scene.composition?.depth25d?.enabled) return null
+  if (!scene.composition?.depth25d?.enabled || scene.composition.depth25d.schemaVersion === 2) return null
   let byOverrides = frames.get(scene)
   if (!byOverrides) { byOverrides = new WeakMap(); frames.set(scene, byOverrides) }
   let frame = byOverrides.get(overrides)

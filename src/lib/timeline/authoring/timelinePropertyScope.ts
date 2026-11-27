@@ -1,3 +1,4 @@
+import { spatialChannel } from '../../depth25d/spatialChannels'
 import type { ChronoScene, Layer, Track } from '../../types'
 import { isModifierControlledPath } from '../../modifiers/sourcePolicy'
 import { LayerIndex, type LayerLookup } from '../../scene/LayerIndex'
@@ -13,8 +14,8 @@ import { assertTimelineContext, SCENE_TIMELINE_CONTEXT, type TimelineAuthoringCo
  * query does not validate Timeline identity or mutate source/runtime state.
  */
 export function isLayerTimelineProperty(layer: Layer, path: string, context: TimelineAuthoringContext = SCENE_TIMELINE_CONTEXT): boolean {
-  if (layer.camera25d) return context.kind === 'scene' && path === 'depth25d.z'
-  if (propertyPathsOverlap('camera25d', path) || propertyPathsOverlap('depth25d', path) && path !== 'depth25d.z') return false
+  if (layer.camera25d) return context.kind === 'scene' && (path==='depth25d.z'||path.startsWith('camera25d.')&&spatialChannel(path))
+  if ((propertyPathsOverlap('camera25d', path) || propertyPathsOverlap('depth25d', path)) && !spatialChannel(path)) return false
   if (layer.mesh2d?.skin && (propertyPathsOverlap('mesh2d.geometry', path) || propertyPathsOverlap('mesh2d.source', path)
     || propertyPathsOverlap('mesh2d.skin', path) && path !== 'mesh2d.skin.envelope')) return false
   if (propertyPathsOverlap('modifierStack', path) || propertyPathsOverlap('geometryConversion', path) || layer.modifierStack && isModifierControlledPath(path)) return false

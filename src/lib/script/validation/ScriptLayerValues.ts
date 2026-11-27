@@ -13,6 +13,7 @@ import { changedScriptPaths } from './ScriptDataChanges'
 import { assertScriptPaint } from './ScriptPaintValues'
 import { SCRIPT_TRANSFORM_FIELDS } from './Script2DScope'
 import { assertMeshSkin2D } from '../../mesh2d/skin2d'
+import { spatialChannel } from '../../depth25d/spatialChannels'
 import { assertDepth25DZ } from '../../depth25d'
 
 const schemas = new PropertySchemaIndex(layer => layerRegistry.findForLayer(layer))
@@ -28,7 +29,7 @@ export function finiteScriptNumber(value: unknown, field: string, min = -Infinit
  * canonical typed colors; static source keeps CSS strings. Unknown extension
  * paths retain their domain validator rather than receiving guessed types. */
 export function assertScriptPropertyValue(layer: Layer, path: string, value: unknown, key = false, scene?: ChronoScene): void {
-  if (path === 'depth25d.z') { assertDepth25DZ(value); return }
+  if (spatialChannel(path)) { assertDepth25DZ(value); return }
   if (key && path.startsWith('mesh2d.skin.')) {
     if (!layer.mesh2d?.skin || path !== 'mesh2d.skin.envelope') throw new Error('Bind skin first; only its global envelope is a Timeline channel. Edit static weights through skin authoring.')
     finiteScriptNumber(value, path, 0, 1)

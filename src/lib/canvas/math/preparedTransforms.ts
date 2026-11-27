@@ -1,3 +1,4 @@
+import { hasSpatial25D } from '@/lib/depth25d/SpatialFrame'
 import { hasTransformDriver } from '@/lib/scene/properties/hasTransformDriver'
 import { evaluateSceneFrame } from '@/lib/runtime/evaluateSceneFrame'
 import type { ChronoScene, Layer, Transform } from '@/lib/types'
@@ -66,6 +67,7 @@ export function prepareTransformTargets(
   scene: ChronoScene, selectedIds: readonly string[] | ReadonlySet<string>, timeMs: number,
   overrides?: OverrideMap, options: TransformPreparationOptions = {},
 ): TransformPreparation {
+  if (hasSpatial25D(scene)) return failure('Use perspective translation or switch to Flat view for affine geometry tools.')
   if (!Number.isFinite(timeMs) || timeMs < 0) return failure('Transform time must be a non-negative finite number.')
   const selected = new Set(selectedIds), index = new LayerIndex(scene.layers)
   if (!selected.size) return failure('Select one or more layers to transform.')

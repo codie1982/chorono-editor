@@ -15,6 +15,8 @@ import { LayerIndex } from '../scene/LayerIndex'
 import { layerRegistry } from '../registry'
 
 export interface EditorCommand {
+  /** Explicit editor inspection intent; not scene data or an Undo channel. */
+  viewportProjection?: import('../depth25d/authoringView').Depth25DView
   /** Human-readable label shown in undo history (e.g. "Move Keyframe") */
   label: string
   /** Internal commit context; ignored by pure execute/preview and restored by history. */

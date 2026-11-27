@@ -1,3 +1,5 @@
+import { hasSpatial25D } from '../depth25d/SpatialFrame'
+import { SpatialCardRenderer } from './depth25d/SpatialCardRenderer'
 import { validGridSpacing } from '../snap/gridSettings'
 // ── CanvasRenderer ────────────────────────────────────────────────────────────
 //
@@ -99,6 +101,7 @@ export class CanvasRenderer {
   private readonly _mbRenderingSet = new Set<string>()
   private _renderedLayerCount = 0
   private paintStatistics: PaintStatistics | null = null
+  private readonly spatialRenderer: SpatialCardRenderer
   private readonly surfacePipeline: LayerSurfacePipeline
 
   /** Shares one bounded scratch provider across host, native effects and masks;
@@ -107,6 +110,7 @@ export class CanvasRenderer {
     private readonly lodCache: StaticGroupLodCache = staticGroupLodCache,
     private readonly optimizeSurfaceRegions = true) {
     this.surfacePipeline = new LayerSurfacePipeline(surfaces)
+    this.spatialRenderer = new SpatialCardRenderer(surfaces)
   }
 
   /**
@@ -176,7 +180,8 @@ export class CanvasRenderer {
     // BL-66 — selection outlines suppressed entirely in preview mode.
     const isSelected = (id: string): boolean =>
       editorChrome && (id === selectedLayerId || !!options.selectedLayerIds?.has(id))
-    for (const layer of layerIndex.roots) {
+    if (hasSpatial25D(scene)) this.spatialRenderer.draw(ctx,scene,overrides,timeMs, (target,layer,flat) => this.renderSingleLayer(target,layer,flat,assets,{overrides,timeMs,paramValues}))
+    else for (const layer of layerIndex.roots) {
       if (!visibility.root(layer)) continue
       this.renderLayer(ctx, layer, overrides, paramValues, assets, scene, layerIndex, timeMs, isSelected(layer.id), renderMode, options.selectionOutline ?? true, options.editorOverlays ?? {}, boundsForFrame, sourceScene, paint, true, lod, visibility)
     }
@@ -184,7 +189,7 @@ export class CanvasRenderer {
     // A mask source is omitted from the final composition. Show its ink faintly
     // only while selected in the editor so the author can position the text.
     const selectedMask = editorChrome && selectedLayerId ? layerIndex.get(selectedLayerId) : undefined
-    if (selectedMask && !selectedMask.parentId && visibility.active(selectedMask)
+    if (!hasSpatial25D(scene) && selectedMask && !selectedMask.parentId && visibility.active(selectedMask)
         && layers.some(layer => layer.masks?.some(mask => mask.maskLayerId === selectedMask.id))) {
       ctx.save()
       try {

@@ -43,7 +43,7 @@ export type RuntimeScene = RuntimeAnimation
  *  - Optionally collapses redundant consecutive identical keyframes
  */
 export function exportToRuntime(scene: ChronoScene, opts: RuntimeExportOptions = {}): RuntimeScene {
-  if (scene.composition.depth25d?.enabled) throw new Error('Basic runtime export cannot evaluate the 2.5D Z camera. Use raster output or the updated scene renderer.')
+  if (scene.composition.depth25d?.enabled) throw new Error('Basic runtime export cannot evaluate the 2.5D perspective camera. Use raster output or the updated scene renderer.')
   if (scene.layers.some(layer => layer.mesh2d?.skin)) throw new Error('Basic runtime export cannot evaluate weighted Mesh2D skin. Use the editor raster output or bake the geometry first.')
   scene = flattenBooleanOperationsForOutput(scene)
   assertModelPlaybackExport(scene)

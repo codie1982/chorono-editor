@@ -1,3 +1,4 @@
+import { spatialFrame } from '@/lib/render/depth25d/SpatialFrameAdapter'
 import type { ChronoScene } from '@/lib/types'
 import type { OverrideMap } from '@/lib/evaluator'
 import { LayerIndex } from '@/lib/scene/LayerIndex'
@@ -46,11 +47,14 @@ export function prepareSceneSnapContext(scene: ChronoScene, timeMs: number, over
   const splineVertices: SplineVertexTarget[] = []
   if (includeSplineVertices || includeMeshVertices) {
     const evaluated = overrides ?? evaluateSceneFrame(scene, timeMs).overrides
+    const spatial=spatialFrame(scene,evaluated,timeMs)
     for (const layer of scene.layers) {
       if (excluded.has(layer.id) || scope && !scope.has(layer.id) || !visible(layer.id)) continue
       if (includeMeshVertices && layer.mesh2d && !layer.mesh2d.deformation) {
         const g=layer.mesh2d.geometry,matrix=resolveLayerWorldMatrix(layer,scene,timeMs,evaluated)
-        g.topology.vertexIds.forEach((id,i)=>splineVertices.push({...matrix.applyToPoint({x:g.positions[i*2],y:g.positions[i*2+1]}),layerId:layer.id,pointId:id,openEndpoint:false}))
+        g.topology.vertexIds.forEach((id,i)=>{const local={x:g.positions[i*2],y:g.positions[i*2+1]}
+          const point=spatial?spatial.project(layer,local):matrix.applyToPoint(local)
+          if(point)splineVertices.push({x:point.x,y:point.y,layerId:layer.id,pointId:id,openEndpoint:false})})
       }
       if (!includeSplineVertices || layer.type !== 'spline')continue
       const data = materializeLayerOverrides(layer, evaluated).spline
@@ -58,8 +62,11 @@ export function prepareSceneSnapContext(scene: ChronoScene, timeMs: number, over
       const matrix = resolveLayerWorldMatrix(layer, scene, timeMs, evaluated)
       if (Math.abs(matrix.determinant()) < 1e-9) continue
       const endpoints = new Set(Object.values(data.contours).filter(contour => !contour.closed).flatMap(contour => [contour.pointIds[0], contour.pointIds.at(-1)]))
-      for (const point of Object.values(data.points)) splineVertices.push({ ...matrix.applyToPoint(point), layerId: layer.id, pointId: point.id,
-        openEndpoint: endpoints.has(point.id) && !point.locked && !layer.instanceOf && !layer.booleanResultFor })
+      for (const point of Object.values(data.points)) {
+        const projected=spatial?spatial.project(layer,point):matrix.applyToPoint(point)
+        if(projected)splineVertices.push({x:projected.x,y:projected.y,layerId:layer.id,pointId:point.id,
+          openEndpoint:!spatial&&endpoints.has(point.id)&&!point.locked&&!layer.instanceOf&&!layer.booleanResultFor})
+      }
     }
   }
   return { canvasWidth: scene.composition.width, canvasHeight: scene.composition.height, ...(includeSplineVertices || includeMeshVertices ? { splineVertices } : {}),

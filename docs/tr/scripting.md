@@ -156,9 +156,12 @@ veya IK/FK ağırlığıyla aynı şey değildir. Script bind zamanı compositio
 örnekleme bütün authored timeline'lar ve authored parametre varsayılanlarıdır.
 Şemalar capabilities'ten okunur; [kontrat ve örnekler](mesh-skin2d.md).
 
-## Planar 2.5D viewport
+## 2.5D kartlar ve perspektif kamera
 
-Native `configure_depth25d` kamera oluşturma/seçme, opt-in/off ve katman/kamera Z
-düzenlemelerini tek Undo ile yapar. `timelineId` ve `timeMs` verilirse Z normal
-Timeline kanalında anahtarlanır. `layers.<id>.depth25d.z` planar transform'dan
-ayrıdır; `transform.z` yoktur. [Kullanım ve kaynak sözleşmesi](depth25d.md).
+Native `configure_depth25d` için `enabled` kaydedilmiş çıktı, `viewportMode`
+geçici editör incelemesidir. Flat görünüm spatial alan/key düzenlemelerini kilitler.
+Katman `z/tiltXDeg/tiltYDeg`, kamera `cameraZ/cameraX/cameraY` ve
+`cameraRotationXDeg/YDeg/ZDeg` değerleri `timelineId/timeMs` ile normal Timeline'da
+anahtarlanır. `depth25d`/`camera25d` planar `transform` alanından ayrıdır;
+`transform.z` yoktur. Mevcut kamera grubu XY/TRS alanları optik değildir.
+[Kullanım, sürüm geçişi, örnek ve açık sınırlar](depth25d.md).

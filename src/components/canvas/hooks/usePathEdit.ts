@@ -1,3 +1,4 @@
+import { depth25DInspectionScene } from '@/lib/depth25d/authoringView'
 import { useCallback, useRef, type MutableRefObject } from 'react'
 import type { ChronoScene, Layer } from '@/lib/types'
 import type { EditorStateReturn } from '@/app/hooks/useEditorState'
@@ -53,7 +54,7 @@ export function usePathEdit(opts: UsePathEditOptions): UsePathEditReturn {
   ): boolean => {
     if (!selectedLayer.path) return false
     const editor = editorRef.current
-    const geometry = resolvePathEditGeometry(selectedLayer, editor.getScene(), timeMs, overrides)
+    const geometry = resolvePathEditGeometry(selectedLayer, depth25DInspectionScene(editor.getScene(),editor.viewportProjection??(editor.getScene().composition.depth25d?.enabled?'perspective':'flat2d')), timeMs, overrides)
     if (!geometry) return false
     const { x: lx, y: ly } = geometry.worldToLocal.applyToPoint({ x: cx, y: cy })
     const penHit = hitTestPath(geometry.worldPath, cx, cy, 8 / Math.max(zoom, 1e-6))

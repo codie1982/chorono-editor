@@ -114,6 +114,7 @@ export function makeGroupCmd(layerIds: string[], options: GroupPlacementOptions 
 export function makeUngroupCmd(scene: ChronoScene, groupId: string): EditorCommand | null {
   const groupSnapshot = scene.layers.find(l => l.id === groupId && l.type === 'group')
   if (!groupSnapshot) return null
+  if (groupSnapshot.depth25d?.tiltXDeg || groupSnapshot.depth25d?.tiltYDeg || scene.timelines.some(t=>t.tracks.some(track=>track.target.startsWith(`layers.${groupId}.depth25d.tilt`)))) throw new Error('Bake tilted group placement before ungrouping spatial cards.')
   if (groupSnapshot.camera25d) throw new Error('Use Delete for a camera controller; deletion safely returns its viewport to 2D.')
   if (scene.timelines.some(tl => tl.tracks.some(track => track.target === `layers.${groupId}.depth25d.z`))) throw new Error('Bake the group Z animation before ungrouping.')
   if (groupSnapshot.depth25d?.z && scene.timelines.some(tl => tl.tracks.some(track => scene.layers.some(layer => layer.parentId === groupId && track.target === `layers.${layer.id}.depth25d.z`)))) throw new Error('Bake child Z animation before ungrouping a group with depth.')
@@ -156,7 +157,7 @@ export function makeUngroupCmd(scene: ChronoScene, groupId: string): EditorComma
             transform: identityGroup ? ct : localTransform(groupMat.multiply(layerTransformMatrix({ ...DEFAULT_TRANSFORM, ...ct })), ct),
           }
           return { ...l, ...patch, parentId: newParentId,
-            ...(groupSnapshot.depth25d?.z ? { depth25d: { z: (l.depth25d?.z ?? 0) + groupSnapshot.depth25d.z } } : {}) }
+            ...(groupSnapshot.depth25d?.z ? { depth25d: { ...l.depth25d, z: (l.depth25d?.z ?? 0) + groupSnapshot.depth25d.z } } : {}) }
         })
 
       // ── 2. Update timelines: remove group tracks, duplicate to children ──

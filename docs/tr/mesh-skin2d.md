@@ -11,7 +11,7 @@ v0.6.0 ve v0.7.0–v0.9.0 kapsamları bu çalışmayla değiştirilmez.
 | S0 — durum düzeltmesi | Uygulandı | Mevcut Link & IK ve Mesh2D/cache temelleri yeniden yapılacak iş değildir. |
 | S1 — planar skin çekirdeği | Uygulandı; skin dilimi kabulü geçti | Inverse bind, dört etki, envelope, UV/topoloji korunumu, ortak render/bounds/picking, clone/save/load ve tanılar. |
 | S2 — ağırlık authoring | Uygulandı; skin dilimi kabulü geçti | Sayısal vertex ağırlıkları, Add/Subtract/Replace/Smooth viewport fırçası, kilitler, otomatik başlangıç dağılımı, tek Undo ve native MCP/Script. |
-| S3 — 2.5D | S3A uygulandı; S3B bekliyor | [Katman Z + yalnız Z kamera](depth25d.md) viewport seçeneği mevcut. Yerel mesh Z, perspektif UV, depth ve Bend/Twist ikinci dilimdir. |
+| S3 — 2.5D | Paralel Z + eğimli kart/kamera uygulandı; vertex XYZ/Bend/Twist bekliyor | [Görünüm/çıktı ayrımı, depth kilidi, X/Y eğim ve kamera pozu](depth25d.md). Kart renderer perspektif UV/depth test kullanır; per-vertex hacim üretmez. |
 | S4 — kumaş ve sıvı | Mevcut V10-3/V10-4/V10-5 planları | Solver/backend kapıları, pin/field/collider, farklı typed cache'ler ve uçtan uca bake. |
 | S5 — ileri karakter | Bekliyor | Corrective morph, yüzey soketleri, el kavrama ve ayak temas aralıkları. |
 | S6 — esnek zincirler | Bekliyor | Rüzgârla sürülen açısal esneklik, sönüm, hareketli kök, collider ve deterministik bake. Bütün kumaş solver'ına bağımlı değildir. |
@@ -172,7 +172,7 @@ değildir; gerçek ana editor dock etkileşimi ve Ada/Piko sahneleri S7'de kalı
 
 S3A'da 2.5D, eski Transform/Matrix2D'ye Z eklemeden [ayrı projeksiyon sözleşmesiyle](depth25d.md)
 uygulandı. Kamera yalnız Z'de hareket eder; aynı depth'te eski kardeş layer sırası korunur.
-Yerel XYZ yüzey, perspektif UV ve GPU depth S3B kabul kapısında bekler.
+Eğimli kartlar perspektif UV/GPU depth kullanır; yerel XYZ yüzey ve Bend/Twist hâlâ ayrı kabul kapısındadır.
 S5/S6'da corrective morph, yüzey soketi, temas ve gerçek esnek zincir hesabı
 tamamlanır; skin ağırlığı fiziksel sertlik olarak yeniden yorumlanmaz.
 Çiçek/16 çim/kol/saç ile Ada/Piko provaları birleşik kabulün zorunlu parçalarıdır.

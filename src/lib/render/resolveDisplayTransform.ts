@@ -159,7 +159,7 @@ export function resolveLayerProjectionMatrix(layer: Layer, scene: ChronoScene, t
 export function resolveDisplayTransform(layer: Layer, scene: ChronoScene, timeMs: number,
   overrides: OverrideMap, visiting = new Set<string>(), lookup?: LayerLookup): DisplayTransform {
   const base = resolvePlanarDisplayTransform(layer, scene, timeMs, overrides, visiting, lookup)
-  if (!scene.composition?.depth25d?.enabled || layer.camera25d) return base
+  if (!scene.composition?.depth25d?.enabled || scene.composition.depth25d.schemaVersion === 2 || layer.camera25d) return base
   const correction = resolveLayerProjectionMatrix(layer, scene, timeMs, overrides, lookup)
   const ax = getLayerValue(overrides, layer.id, 'transform.anchorX', layer.transform.anchorX)
   const ay = getLayerValue(overrides, layer.id, 'transform.anchorY', layer.transform.anchorY)

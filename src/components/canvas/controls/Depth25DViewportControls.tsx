@@ -4,6 +4,7 @@ import type { ChronoScene } from '@/lib/types'
 import { getLayerValue, type OverrideMap } from '@/lib/evaluator'
 import type { EditorCommand } from '@/lib/editor/commands-keyframe'
 import { makeConfigureDepth25DCmd, type ConfigureDepth25D } from '@/lib/editor/depth25d/Depth25DActions'
+import type { Depth25DView } from '@/lib/depth25d/authoringView'
 import { Depth25DSettingsPopover } from './Depth25DSettingsPopover'
 
 const control = 'min-h-9 rounded border border-slate-600 bg-slate-800 px-2 text-xs text-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-300 disabled:opacity-40'
@@ -24,10 +25,10 @@ function DepthNumber({ label, value, apply, setKey, min = -1000000 }: {
   </div>
 }
 
-/** Saved projection choice within the existing 2D viewport. Camera controller
- * exposes only Z; zoom/pan and the independent 3D workspace stay owned by their
- * existing tools. All changes use the same guarded native command as MCP. */
-export function Depth25DViewportControls({ scene, overrides, timeMs, timelineId, selectedLayerId, getScene, dispatch, disabled = false }: {
+/** Separate transient inspection from the saved output camera. Spatial edits
+ * use native commands and are disabled in flat view; pan/zoom stay editor-only. */
+export function Depth25DViewportControls({ scene, overrides, timeMs, timelineId, selectedLayerId, getScene, dispatch, view, setView, disabled = false }: {
+  view: Depth25DView; setView: (view: Depth25DView) => void
   scene: ChronoScene; overrides: OverrideMap; timeMs: number; timelineId?: string; selectedLayerId: string | null
   getScene: () => ChronoScene; dispatch: (command: EditorCommand) => void; disabled?: boolean
 }) {
@@ -40,19 +41,23 @@ export function Depth25DViewportControls({ scene, overrides, timeMs, timelineId,
     catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) }
   }
   const zEdit = (options: ConfigureDepth25D, key: boolean) => {
-    if (key && !timelineId) { setError('Select a Timeline before setting a Z key.'); return }
+    if (key && !timelineId) { setError('Select a Timeline before setting a spatial key.'); return }
     execute({ ...options, ...(key ? { timelineId, timeMs } : {}) })
   }
   return <div className="relative flex items-center gap-2" onPointerDown={e => e.stopPropagation()} onKeyDown={e => e.stopPropagation()}>
     <label className="sr-only" htmlFor="viewport-depth-projection">Viewport projection</label>
-    <select id="viewport-depth-projection" aria-label="Viewport projection" className={control} disabled={disabled} value={enabled ? '2.5d' : '2d'}
-      onChange={e => execute({ enabled: e.target.value === '2.5d' })}>
-      <option value="2d">2D</option><option value="2.5d">2.5D · Z camera</option>
+    <select id="viewport-depth-projection" aria-label="Viewport projection" className={control} disabled={disabled} value={view}
+      onChange={e => { const next=e.target.value as Depth25DView; if(next==='perspective'&&!camera)execute({enabled:true,viewportMode:next});else setView(next) }}>
+      <option value="flat2d">2D · Flat view</option><option value="perspective">2.5D · Perspective</option>
     </select>
     <Depth25DSettingsPopover className={control}>
       <fieldset disabled={disabled} className="min-w-0 space-y-3">
         <legend className="sr-only">2.5D viewport settings</legend>
-        <p className="leading-5 text-slate-300">Camera looks toward +Z at the canvas center. Positive layer Z is farther away. Zoom and pan remain viewport tools.</p>
+        <label className="flex items-center gap-2"><input type="checkbox" aria-label="Perspective output" disabled={!camera&&view==='flat2d'} checked={enabled}
+          onChange={e=>execute({enabled:e.target.checked,viewportMode:view})} />Perspective output</label>
+        <p className="leading-5 text-slate-300">View changes only the editor. Output uses the saved camera. Positive Z is farther away. Cards retain their 2D artwork.</p>
+        {view==='flat2d'&&<p role="status">Depth, tilt and camera pose are read-only in Flat view. Switch to Perspective to edit.</p>}
+        <fieldset disabled={view==='flat2d'} className="space-y-3">
         {camera ? <>
           <label className="flex flex-col gap-1">2.5D camera<select className={control} value={camera.id} onChange={e => execute({ cameraId: e.target.value })}>
             {scene.layers.filter(layer => layer.camera25d).map(layer => <option key={layer.id} value={layer.id}>{layer.name}</option>)}
@@ -61,10 +66,21 @@ export function Depth25DViewportControls({ scene, overrides, timeMs, timelineId,
             apply={value => zEdit({ cameraZ: value }, false)} setKey={value => zEdit({ cameraZ: value }, true)} />
           <DepthNumber label="Focal distance (px)" value={camera.camera25d!.focalLength} min={1} apply={value => execute({ focalLength: value })} />
           <DepthNumber label="Near clip (px)" value={camera.camera25d!.near} min={1} apply={value => execute({ near: value })} />
-        </> : <p>Select 2.5D to create a Z camera controller.</p>}
-        {selected && <DepthNumber key={selected.id} label="Layer Z (px)" value={getLayerValue(overrides, selected.id, 'depth25d.z', selected.depth25d?.z ?? 0)}
-          apply={value => zEdit({ layerId: selected.id, z: value }, false)} setKey={value => zEdit({ layerId: selected.id, z: value }, true)} />}
-        <p className="leading-5 text-slate-400">Depth adds to parent depth. Groups keep their compositing scope. Returning to 2D retains depth and keys.</p>
+          {(['cameraX','cameraY','cameraRotationXDeg','cameraRotationYDeg','cameraRotationZDeg'] as const).map((field,i)=>{
+            const path=(['positionX','positionY','rotationXDeg','rotationYDeg','rotationZDeg'] as const)[i]
+            const label=['Camera X (px)','Camera Y (px)','Camera X rotation (deg)','Camera Y rotation (deg)','Camera Z rotation (deg)'][i]
+            return <DepthNumber key={field} label={label} value={getLayerValue(overrides,camera.id,'camera25d.'+path,camera.camera25d![path]??0)}
+              apply={value=>zEdit({[field]:value},false)} setKey={value=>zEdit({[field]:value},true)} />
+          })}
+        </> : <p>Select Perspective to create a camera.</p>}
+        {selected && <><DepthNumber key={selected.id} label="Layer Z (px)" value={getLayerValue(overrides, selected.id, 'depth25d.z', selected.depth25d?.z ?? 0)}
+          apply={value => zEdit({ layerId: selected.id, z: value }, false)} setKey={value => zEdit({ layerId: selected.id, z: value }, true)} />
+          {(['tiltXDeg','tiltYDeg'] as const).map(field=><DepthNumber key={field} label={field==='tiltXDeg'?'Layer X tilt (deg)':'Layer Y tilt (deg)'}
+            value={getLayerValue(overrides,selected.id,'depth25d.'+field,selected.depth25d?.[field]??0)}
+            apply={value=>zEdit({layerId:selected.id,[field]:value},false)} setKey={value=>zEdit({layerId:selected.id,[field]:value},true)} />)}
+        </>}
+        <p className="leading-5 text-slate-400">Child cards inherit the parent spatial transform. Use Flat view for point, pivot, resize and skin editing. Depth and keys are retained.</p>
+        </fieldset>
         {error && <p role="alert" className="rounded border border-red-700 p-2 text-red-200">{error}</p>}
       </fieldset>
     </Depth25DSettingsPopover>

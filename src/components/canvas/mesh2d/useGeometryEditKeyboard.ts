@@ -1,3 +1,4 @@
+import { depth25DInspectionScene } from '@/lib/depth25d/authoringView'
 import { useEffect, type RefObject } from 'react'
 import type { EditorStateReturn } from '@/app/hooks/useEditorState'
 import type { Layer } from '@/lib/types'
@@ -36,7 +37,7 @@ export function useGeometryEditKeyboard(options: {
       if (options.selectedVertexIds && !options.selectedVertexIds.length) return
       try {
         const scene = editor.getScene(), step = event.shiftKey ? 10 : 1
-        const matrix = resolveLayerWorldMatrix(layer, scene, options.timeMs, options.overrides)
+        const matrix = resolveLayerWorldMatrix(layer,depth25DInspectionScene(scene,editor.viewportProjection??(scene.composition.depth25d?.enabled?'perspective':'flat2d')), options.timeMs, options.overrides)
         if (Math.abs(matrix.determinant()) < 1e-9) throw new Error('The mesh transform is singular.')
         const delta = matrix.invert().applyToVector({ x: event.key === 'ArrowLeft' ? -step : event.key === 'ArrowRight' ? step : 0,
           y: event.key === 'ArrowUp' ? -step : event.key === 'ArrowDown' ? step : 0 })

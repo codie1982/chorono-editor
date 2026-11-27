@@ -46,8 +46,14 @@ function App() {
         let next = makeConfigureDepth25DCmd(editor.getScene(), { enabled: true }).execute(editor.getScene())
         next = makeConfigureDepth25DCmd(next, { cameraZ: -1000, timelineId: 'dolly', timeMs: 0 }).execute(next)
         next = makeConfigureDepth25DCmd(next, { cameraZ: -650, timelineId: 'dolly', timeMs: 2000 }).execute(next)
-        const before = editor.getScene(); editor.dispatchCommand({ label: 'Prepare camera keys', execute: () => next, undo: () => before })
+        const before = editor.getScene(); editor.dispatchCommand({ label: 'Prepare camera keys', viewportProjection:'perspective', execute: () => next, undo: () => before })
       }}>Create camera animation</button>
+      <button onClick={()=>{
+        const before=editor.getScene();let next=makeConfigureDepth25DCmd(before,{enabled:true,layerId:'Middle',tiltYDeg:40,tiltXDeg:-15}).execute(before)
+        next=makeConfigureDepth25DCmd(next,{cameraX:0,cameraY:0,cameraRotationXDeg:0,cameraRotationYDeg:0,cameraRotationZDeg:0,timelineId:'dolly',timeMs:0}).execute(next)
+        next=makeConfigureDepth25DCmd(next,{cameraX:100,cameraY:-40,cameraRotationXDeg:4,cameraRotationYDeg:-8,cameraRotationZDeg:12,timelineId:'dolly',timeMs:2000}).execute(next)
+        editor.dispatchCommand({label:'Create spatial camera animation',viewportProjection:'perspective',execute:()=>next,undo:()=>before})
+      }}>Create spatial animation</button>
       <button onClick={() => { const before = editor.getScene(), next = parseSceneJson(JSON.stringify(before)); editor.dispatchCommand({ label: 'Portable round trip', execute: () => next, undo: () => before }) }}>Portable round trip</button>
       <button onClick={async () => {
         try {
@@ -64,7 +70,7 @@ function App() {
       onSelectLayer={setSelected} timeMs={time} overrides={frame.overrides} selectedTimeline={editor.scene.timelines[0]} toolMode="move"
       buildLayerCommitCommands={changes => buildViewportKeyframeCommands(editor.getScene(), changes, { timelineId: 'dolly', timeMs: time, autoKeyframe: false })} /></div>
     <footer className="border-t border-slate-700 p-3 text-xs leading-6">
-      <output aria-label="Depth acceptance state">{JSON.stringify({ projection: editor.scene.composition.depth25d?.enabled ? '2.5D' : '2D', time,
+      <output aria-label="Depth acceptance state">{JSON.stringify({ view:editor.viewportProjection,tilt:selectedLayer?.depth25d,version:editor.scene.composition.depth25d?.schemaVersion,projection: editor.scene.composition.depth25d?.enabled ? '2.5D' : '2D', time,
         cameraSourceZ: camera?.depth25d?.z, cameraDisplayZ: camera ? frame.overrides.get(`layers.${camera.id}.depth25d.z`) ?? camera.depth25d?.z : null,
         selected, source: selectedLayer?.transform, localZ: selectedLayer?.depth25d?.z, bounds, keys: editor.scene.timelines[0].tracks.map(track => ({ target: track.target, keys: track.keyframes.length })) })}</output>
     </footer>

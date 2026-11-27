@@ -1,3 +1,4 @@
+import { translatePerspectiveTargets } from '@/lib/canvas/math/perspectiveMove'
 import type { ChronoScene, Transform } from '@/lib/types'
 import type { MoveState, RotateState, ScaleAxisState } from '../../types/canvasDragTypes'
 import type { CanvasDragPreview, CanvasPointerSample, CanvasLayerChange } from './dragTypes'
@@ -35,7 +36,7 @@ interface TransformPreviewInput {
 /** Apply only channels changed from the evaluated start pose. Unedited animated
  * outputs never become authored input. Explicit paths retain an edit even when
  * its final value equals the raw fallback but differs from the displayed key. */
-export function transformPreview(base: ChronoScene, targets: readonly PreparedTransformTarget[],
+export function transformPreview(base: ChronoScene, targets: readonly Pick<PreparedTransformTarget,'id'|'originalLayer'|'transform'>[],
   transforms: ReadonlyMap<string, Transform>, guides: Guide[] = [], label?: string): CanvasDragPreview {
   const changes: CanvasLayerChange[] = [], overrides = new Map<string, number>()
   for (const target of targets) {
@@ -62,7 +63,7 @@ export function transformPreview(base: ChronoScene, targets: readonly PreparedTr
 export function previewTransformDrag(input: TransformPreviewInput): CanvasDragPreview {
   const { base, drag, event, delta, pointerWorld, dimensions, bounds, engine } = input
   const targets = drag.targets ?? []
-  if (!targets.length) throw new Error('The drag has no editable transform roots.')
+  if (!targets.length && !(drag.kind==='move'&&drag.perspectiveTargets?.length)) throw new Error('The drag has no editable transform roots.')
   let guides: Guide[] = []
   let snapPoint: { x: number; y: number } | undefined
   let result: ReturnType<typeof translateTransformTargets>
@@ -102,6 +103,7 @@ export function previewTransformDrag(input: TransformPreviewInput): CanvasDragPr
         .some(value => Math.abs(value - guide.position) < 1e-5))
       if (!guides.length) snapPoint = undefined
     }
+    if(drag.perspectiveTargets) return {...transformPreview(base,drag.perspectiveTargets,translatePerspectiveTargets(drag.perspectiveTargets,{x:dx,y:dy}),guides,`ΔX ${Math.round(dx)} ΔY ${Math.round(dy)}`),snapPoint}
     result = translateTransformTargets(targets, { x: dx, y: dy })
     label = `${drag.cloneMode ? drag.cloneMode === 'instance' ? '⧉ Instance   ' : '⧉ Copy   ' : ''}ΔX ${Math.round(dx)}   ΔY ${Math.round(dy)}`
   } else if (drag.kind === 'rotate') {

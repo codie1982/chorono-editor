@@ -32,7 +32,7 @@ export class RuntimeValidator {
       errors.push({ code: 'INVALID_DEPTH25D', message: error instanceof Error ? error.message : String(error) })
     }
     if (scene.composition.depth25d?.enabled) warnings.push({ code: 'REQUIRES_DEPTH25D',
-      message: 'The 2.5D Z camera requires the updated scene renderer. Basic runtime/SVG output is unsupported; raster output is available.' })
+      message: 'The 2.5D perspective camera requires the updated scene renderer. Basic runtime/SVG output is unsupported; raster output is available.' })
     try { assertScenePropertyExpressions(scene) } catch (error) {
       errors.push({ code: 'INVALID_EXPRESSION', message: error instanceof Error ? error.message : String(error) })
     }
