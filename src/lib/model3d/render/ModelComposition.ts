@@ -4,7 +4,8 @@ import { editorResourceBudget, type ResourceReservation } from '../../resources/
 import { rectInsideRect, rectIntersectsRect, rectInsideCircle, rectIntersectsCircle, rectInsidePolygon, rectIntersectsPolygon, type SelectionContainMode } from '../../selection/canvasShapes'
 import type { SelectionRegion } from '../../selection/selectionGesture'
 import type { Model3DData, Model3DResource } from '../types'
-import type { ModelGizmo, ModelInspection, ModelJointPoint, ModelResourceLookup, ModelSelection, ModelWorldBounds, ModelWorldMeasurement } from '../inspection/types'
+import type { ModelGizmo, ModelInspection, ModelJointPoint, ModelResourceLookup, ModelRigProjection, ModelSelection, ModelWorldBounds, ModelWorldMeasurement } from '../inspection/types'
+import type { ModelRigGuidePoints } from './applyModelRigPreview'
 import type { ModelPreparedSource } from '../resources/modelInventory'
 import { ModelPose } from './ModelPose'
 import { ModelInspectionGrid } from './ModelInspectionGrid'
@@ -41,6 +42,7 @@ export class ModelComposition {
   private camera: PerspectiveCamera | OrthographicCamera = this.perspective
   private shadowStorage?: ResourceReservation
   private currentInspection?: ModelInspection
+  private rigGuides?: ModelRigGuidePoints
   constructor(private readonly primary: ModelPreparedSource, private readonly sourceFor: (r: Model3DResource) => ModelPreparedSource | undefined) {
     this.scene.add(this.placement, this.ambient, this.key, this.sceneObjects.lights, this.sceneObjects.guide.root, this.selection, this.selectionOutline.root)
     this.placement.add(this.primitives.root)
@@ -70,6 +72,8 @@ export class ModelComposition {
     this.placement.rotation.set(...(['x', 'y', 'z'] as const).map(k => MathUtils.degToRad(data.rotation[k])) as [number, number, number])
     if (data.content?.turntable.enabled) this.placement.rotation.y += MathUtils.degToRad(data.content.turntable.speed * (data.content.timeMs ?? 0) / 1000)
     this.placement.scale.setScalar(data.scale)
+    const preview = inspection?.rigPreview
+    this.rigGuides = preview ? this.poses.get(preview.instanceId)?.pose.applyRigPreview(preview) : undefined
     const selected = inspection?.selections ?? (inspection?.selection ? [inspection.selection] : [])
     this.sceneObjects.configure(data.sceneObjects?.objects ?? [], inspection && {
       outputAspect: inspection.outputAspect ?? width / height, viewedId: inspection.viewedSceneObjectId,
@@ -196,9 +200,9 @@ export class ModelComposition {
     ? this.primitives.getNode(s.nodeId) : this.poses.get(s.instanceId)?.pose.getNode(s.nodeId) }
   private selected() { const s = this.currentInspection?.selection; return s ? this.nodeFor(s) : undefined }
   /** Project the prepared pose's visible imported bones. The 2D guide stays out of rendered/exported geometry. */
-  projectSkeleton(instanceId: string, width: number, height: number): readonly ModelJointPoint[] {
+  projectSkeleton(instanceId: string, width: number, height: number): ModelRigProjection {
     const instance = this.poses.get(instanceId)
-    if (!instance) return []
+    if (!instance) return { joints: [] }
     const points: ModelJointPoint[] = [], position = new Vector3()
     for (const { id, kind } of instance.source.inventory.nodes) {
       if (kind !== 'Bone') continue
@@ -210,7 +214,15 @@ export class ModelComposition {
       while (parent && parent.type !== 'Bone') parent = parent.parent
       points.push({ id, parentId: parent?.userData.choronoNode, x: (position.x + 1) * width / 2, y: (1 - position.y) * height / 2 })
     }
-    return points
+    /** Project one optional world-space IK marker without exposing the pose's native vectors. */
+    const guide = (value?: Vector3) => {
+      if (!value) return undefined
+      position.copy(value).project(this.camera)
+      if (!Number.isFinite(position.z) || position.z < -1 || position.z > 1) return undefined
+      return { x: (position.x + 1) * width / 2, y: (1 - position.y) * height / 2 }
+    }
+    const guides = this.currentInspection?.rigPreview?.instanceId === instanceId ? this.rigGuides : undefined
+    return { joints: points, target: guide(guides?.target), pole: guide(guides?.pole) }
   }
   /** Ray hit returns the closest imported ancestor, including meshes nested in
    * a multi-primitive node. Helpers and invisible branches are excluded. */

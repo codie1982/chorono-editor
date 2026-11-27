@@ -12,8 +12,10 @@ export function modelOwnedChannels(layer: Layer): Set<string> {
 
 /** Explain an externally edited source field's private clip ownership. */
 export function modelClipReadOnlyReason(layer: Layer, path: string): string | null {
-  const p = Object.values(layer.model3d?.content?.parameters ?? {}).find(p => propertyPathsOverlap(path, p.target))
-  if (p) return `Driven by exposed input: ${p.name}.`
+  for (const [id, param] of Object.entries(layer.model3d?.content?.parameters ?? {})) {
+    if (propertyPathsOverlap(path, param.target)) return `Driven by exposed input: ${param.name}.`
+    if (param.wire && path === `model3d.content.parameters.${id}.value`) return 'Driven by Wire Parameters in Rig Setup.'
+  }
   if (layer.model3d?.content?.turntable.enabled && propertyPathsOverlap(path, 'model3d.rotation.y')) return 'Driven by the content turntable.'
   return Array.from(modelOwnedChannels(layer)).some(owned => propertyPathsOverlap(path, owned))
     ? 'This channel belongs to a content clip. Edit it in Edit content.' : null
@@ -31,10 +33,10 @@ export function assertModelContentPatch(before: Layer, after: Layer, contentOwne
     throw new Error('Private clips can only be changed in their owning content editor. Existing animation was preserved.')
   }
   if (JSON.stringify(before.model3d?.content) !== JSON.stringify(after.model3d?.content)) {
-    // Exposed input values are the sole main-scene editable content leaves.
+    // Manual exposed inputs are the sole main-scene editable content leaves.
     const normalized = after.model3d?.content && structuredClone(after.model3d.content)
     if (normalized) for (const [id, p] of Object.entries(normalized.parameters)) {
-      const old = before.model3d?.content?.parameters[id]; if (old) p.value = old.value
+      const old = before.model3d?.content?.parameters[id]; if (old && !old.wire) p.value = old.value
     }
     if (JSON.stringify(normalized) !== JSON.stringify(before.model3d?.content)) throw new Error('3D structure can only be changed in its owning content editor.')
   }
@@ -66,7 +68,10 @@ export function assertModelClipOwnership(scene: ChronoScene, layer: Layer): void
   for (const p of Object.values(content?.parameters ?? {})) if (Array.from(own).some(path => propertyPathsOverlap(path, p.target))) throw new Error('An exposed 3D parameter conflicts with an authored content channel.')
   if (content?.turntable.enabled && own.has('model3d.rotation.y')) throw new Error('Turntable and authored Y rotation cannot own the same channel.')
   const paths = modelOwnedChannels(layer)
-  for (const p of Object.values(content?.parameters ?? {})) paths.add(p.target)
+  for (const [id, p] of Object.entries(content?.parameters ?? {})) {
+    paths.add(p.target)
+    if (p.wire) paths.add(`model3d.content.parameters.${id}.value`)
+  }
   if (content?.turntable.enabled) paths.add('model3d.rotation.y')
   const overlap = (path?: string) => !!path && Array.from(paths).some(owned => propertyPathsOverlap(path, owned))
   for (const timeline of scene.timelines ?? []) for (const track of timeline.tracks) {

@@ -28,7 +28,7 @@ export const modelDefinition: LayerDefinition = {
       number('camera.distance', 'Distance (m)', 3.5, .1, 1000), number('camera.fov', 'Field of view (deg)', 45, 5, 150),
       ...['X', 'Y', 'Z'].map(axis => number(`camera.target${axis}`, `Target ${axis} (m)`, 0)),
     ] },
-    ...(layer.model3d?.content ? [{ title: '3D Exposed inputs', schemas: Object.entries(layer.model3d.content.parameters).map(([id, p]): PropertySchema => ({ id: `modelParameter.${id}`, path: `model3d.content.parameters.${id}.value`, label: p.name, group: '3D', valueType: p.type, animatable: true, defaultValue: p.value, min: p.min, max: p.max, step: .1 })) }] : []),
+    ...(layer.model3d?.content ? [{ title: '3D Exposed inputs', schemas: Object.entries(layer.model3d.content.parameters).map(([id, p]): PropertySchema => ({ id: `modelParameter.${id}`, path: `model3d.content.parameters.${id}.value`, label: p.name, group: '3D', valueType: p.type, animatable: !p.wire, defaultValue: p.value, min: p.min, max: p.max, step: .1 })) }] : []),
     { title: '3D Lighting', schemas: [number('lighting.ambient', 'Ambient intensity', 1.5, 0, 20), number('lighting.key', 'Key intensity', 3, 0, 20)] },
   ],
 }

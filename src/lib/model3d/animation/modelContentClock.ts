@@ -5,7 +5,8 @@ import { resolveInstanceLayer } from '../../clone/InstanceResolver'
 import { modelCandidates } from './modelCandidates'
 import { applyModelInstanceInputs } from '../content/modelInstanceInputs'
 import { assertModelClipOwnership } from './modelClipOwnership'
-import { sampleModelChannel } from './modelChannels'
+import { readModelChannelValue, sampleModelChannel } from './modelChannels'
+import { orderedModelRigParameters } from '../rig/modelRigWires'
 import { modelOwnedChannels } from './modelClipOwnership'
 /** Deterministic native clip time/turntable frame in composition milliseconds.
  * No per-instance rAF, source writes, wall clock or accumulated integration.
@@ -48,10 +49,12 @@ export function modelParameterFrame(scene: ChronoScene, base: OverrideMap): Over
     if (!layer?.model3d?.content || !Object.keys(layer.model3d.content.parameters).length) continue
     const sampled = materializeLayerOverrides(layer, base), owned = modelOwnedChannels(layer)
     const data = item.instanceOf ? applyModelInstanceInputs(sampled.model3d, sampled.model3dInputValues, true)! : sampled.model3d!
-    for (const p of Object.values(data.content!.parameters)) {
+    for (const p of orderedModelRigParameters(data.content!)) {
       const target = `layers.${item.id}.${p.target}`
       if (owned.has(p.target) || base.has(target)) throw new Error('An exposed 3D parameter conflicts with another channel writer.')
-      const value = p.type === 'number' ? typeof p.value === 'number' && Number.isFinite(p.value) ? Math.min(p.max, Math.max(p.min, p.value)) : null : typeof p.value === 'boolean' ? p.value : null
+      const source = p.wire ? result.get(`layers.${item.id}.${p.wire.source}`) ?? readModelChannelValue({ ...sampled, model3d: data }, p.wire.source) : undefined
+      const driven = typeof source === 'number' && p.wire ? source * p.wire.multiplier + p.wire.offset : p.value
+      const value = p.type === 'number' ? typeof driven === 'number' && Number.isFinite(driven) ? Math.min(p.max, Math.max(p.min, driven)) : null : typeof driven === 'boolean' ? driven : null
       if (value === null) throw new Error('Invalid evaluated 3D parameter type.')
       if (result === base) result = new Map(base)
       result.set(target, sampleModelChannel(p.target, value))

@@ -1,20 +1,16 @@
 'use client'
-import { useState } from 'react'
 import type { Model3DData, Model3DResource } from '@/lib/model3d/types'
 import type { ModelSelection } from '@/lib/model3d/inspection/types'
-import { MODEL_CONTENT_PATHS } from '@/lib/model3d/animation/modelChannels'
-import { modelContentPaths } from '@/lib/model3d/content/modelContent'
-import { readPropertyPath } from '@/lib/scene/properties/readPropertyPath'
 import { ModelNumber } from './ModelNumber'
 import { ModelKeyButton } from './ModelAnimationKeyContext'
-import { detailButton } from '../DetailWorkspaceShell'
+import { ModelExposedParameters } from './ModelExposedParameters'
 import type { ModelWorkspace } from './modelWorkspaces'
 import { fromModelMeters, modelMeasurement, toModelMeters } from '@/lib/model3d/measurement/modelMeasurement'
 /** Scene lighting, imported clip source controls and typed exposed parameters.
  * Native clip controls never create skeleton tracks on the main 2D Timeline.
  * Texture choices use embedded imported UV assets; this is not a UV painter. */
 export function ModelSceneControls({ data, resource, selection, onChange, workspace = 'modeling', openLight = false }: { data: Model3DData; resource?: Model3DResource; selection?: ModelSelection; onChange(data: Model3DData): void; workspace?: Exclude<ModelWorkspace, 'material'>; openLight?: boolean }) {
-  const [parameterTarget, setTarget] = useState(''), c = data.content, id = selection?.instanceId ?? 'primary', instance = c?.instances[id], clips = resource?.inventory?.clips ?? []
+  const c = data.content, id = selection?.instanceId ?? 'primary', instance = c?.instances[id], clips = resource?.inventory?.clips ?? []
   if (!c || !instance) return null
   const settings = modelMeasurement(data)
   const change = (fn: (next: Model3DData) => void) => { const next = structuredClone(data); fn(next); onChange(next) }, n = instance.native
@@ -51,24 +47,8 @@ export function ModelSceneControls({ data, resource, selection, onChange, worksp
       <ModelNumber label="Explode" disabled={Object.values(c.parameters).some(p => p.target === 'model3d.content.explode')} value={c.explode} onChange={v => change(next => { next.content!.explode = v })} />
       <p className="text-gray-400">Explode moves top-level branches radially; a single shell has no separate parts.</p>
     </div></details>}
-    {workspace === 'modeling' && <details><summary className="cursor-pointer py-2">Exposed parameters</summary><div className="space-y-2">
-      <select aria-label="Expose content channel" className="w-full bg-gray-800 border border-gray-600 rounded p-1" value={parameterTarget} onChange={e => setTarget(e.target.value)}>
-        <option value="">Choose numeric / visibility channel</option>{[...MODEL_CONTENT_PATHS, ...modelContentPaths(c)].map(path => <option key={path} value={path}>{path.replace('model3d.content.', '')}</option>)}
-      </select>
-      <button className={detailButton} disabled={!parameterTarget || Object.keys(c.parameters).length >= 32} onClick={() => change(next => {
-        const value = readPropertyPath({ model3d: data }, parameterTarget), type = typeof value === 'boolean' ? 'boolean' : 'number'
-        const key = `p_${crypto.randomUUID().replaceAll('-', '')}`
-        next.content!.parameters[key] = { name: parameterTarget.split('.').slice(-2).join(' '), type, value: value as number | boolean, min: type === 'number' && Number(value) < 0 ? -1000 : 0, max: 1000, target: parameterTarget }
-      })}>Expose input</button>
-      {Object.entries(c.parameters).map(([key, p]) => <div key={key} className="border border-gray-700 p-2 rounded space-y-1">
-        <input aria-label={`Parameter ${key} name`} className="w-full bg-gray-800 px-1" defaultValue={p.name} onBlur={e => { if (e.target.value && e.target.value !== p.name) change(next => { next.content!.parameters[key].name = e.target.value }) }} />
-        {p.type === 'number' ? <>
-          <ModelNumber label={`${p.name} value`} value={p.value as number} onChange={v => change(next => { next.content!.parameters[key].value = v })} />
-          {(['min', 'max'] as const).map(field => <ModelNumber key={field} label={`${p.name} ${field}`} value={p[field]} onChange={v => change(next => { next.content!.parameters[key][field] = v })} />)}
-        </> : <label><input type="checkbox" checked={p.value as boolean} onChange={e => change(next => { next.content!.parameters[key].value = e.target.checked })} />{p.name}</label>}
-        <button className={detailButton} onClick={() => change(next => { delete next.content!.parameters[key] })}>Remove input</button>
-      </div>)}
-      <p className="text-gray-400">Inputs appear in main Properties with Wire / expression controls after Apply.</p>
-    </div></details>}
+    {workspace === 'modeling' && <details><summary className="cursor-pointer py-2">Exposed parameters</summary>
+      <ModelExposedParameters data={data} onChange={onChange} />
+    </details>}
   </div>
 }

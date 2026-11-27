@@ -3,6 +3,7 @@ import type { ModelContent, ModelContentInstance, ModelInventory } from './types
 import { MODEL_CONTENT_PATHS } from '../animation/modelBaseChannels'
 import { measureJson } from '../../format/json'
 import { validPbrSurface } from '../material/pbrSurface'
+import { orderedModelRigParameters } from '../rig/modelRigWires'
 const safe = /^[a-zA-Z][a-zA-Z0-9_]{0,79}$/
 const finite = (v: unknown, lo = -1e6, hi = 1e6): boolean => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi
 const vector = (v: any, scale = false): boolean => !!v && ['x', 'y', 'z'].every(k => finite(v[k], scale ? .001 : -1e6, scale ? 1000 : 1e6))
@@ -65,6 +66,7 @@ export function assertModelContent(c: ModelContent): void {
     if (nativeTarget && c.instances[nativeTarget[1]].native?.mode === 'play') throw new Error('Use authored pose time before exposing native clip time.')
     targets.add(p.target)
   }
+  orderedModelRigParameters(c)
 }
 /** Exact existing numeric/boolean content leaves; arbitrary structural, asset,
  * material and identity paths are never admitted by a wildcard key permission. */

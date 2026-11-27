@@ -1,11 +1,12 @@
 'use client'
 
 import type { ModelNodeInfo, ModelVector } from '@/lib/model3d/content/types'
-import type { ModelJointPoint } from '@/lib/model3d/inspection/types'
+import type { ModelRigProjection } from '@/lib/model3d/inspection/types'
+import type { ReactNode } from 'react'
 import styles from '../ModelTaskWorkspace.module.css'
 
 /** Draw existing joints over the live viewport. Selection continues to use the Skeleton panel. */
-export function ModelRigOverlay({ joints, active, width, height }: { joints: readonly ModelJointPoint[]; active?: string; width: number; height: number }) {
+export function ModelRigOverlay({ projection: { joints, target, pole }, active, width, height }: { projection: ModelRigProjection; active?: string; width: number; height: number }) {
   const byId = new Map(joints.map(joint => [joint.id, joint]))
   if (!joints.length) return null
   return <svg className="pointer-events-none absolute inset-0 z-[3] h-full w-full" role="img" aria-label="Projected skeleton" viewBox={`0 0 ${width} ${height}`}>
@@ -17,7 +18,15 @@ export function ModelRigOverlay({ joints, active, width, height }: { joints: rea
       </g>
     })}
     {joints.map(joint => <circle key={joint.id} cx={joint.x} cy={joint.y} r={active === joint.id ? 6 : 4}
-      stroke="#081628" strokeWidth="1.5" fill={active === joint.id ? '#ffbe7d' : '#81ceff'} />)}
+      data-rig-joint={joint.id} stroke="#081628" strokeWidth="1.5" fill={active === joint.id ? '#ffbe7d' : '#81ceff'} />)}
+    {target && <g data-rig-guide="target" transform={`translate(${target.x} ${target.y})`}>
+      <circle r="8" fill="#19283c" stroke="#ffbe7d" strokeWidth="2" /><path d="M-4 0H4M0-4V4" stroke="#ffbe7d" />
+      <text x="11" y="-7" fontSize="11" fill="#ffbe7d" paintOrder="stroke" stroke="#081628" strokeWidth="2">IK Target</text>
+    </g>}
+    {pole && <g data-rig-guide="pole" transform={`translate(${pole.x} ${pole.y})`}>
+      <path d="M0-7 7 0 0 7-7 0Z" fill="#19283c" stroke="#9dd9ff" strokeWidth="2" />
+      <text x="10" y="-6" fontSize="11" fill="#9dd9ff" paintOrder="stroke" stroke="#081628" strokeWidth="2">Pole</text>
+    </g>}
   </svg>
 }
 
@@ -48,17 +57,19 @@ export function ModelRigSkeleton({ target, nodes, active, onSelect }: {
 }
 
 /** Inspect the source rest coordinates for the selected joint in local glTF units. */
-export function ModelRigInspector({ joint, parent, joints }: { joint?: ModelNodeInfo; parent?: string; joints: number }) {
+export function ModelRigInspector({ joint, parent, joints, children }: { joint?: ModelNodeInfo; parent?: string; joints: number; children?: ReactNode }) {
   const format = (value: number) => Number(value.toFixed(3)).toString()
   const values = (value: ModelVector) => [value.x, value.y, value.z].map(format).join(' / ')
   return <section aria-label="Rig inspector" className={styles.panel}>
-    <header className={styles.panelHeader}><h2>{joint?.name ?? 'Rig Setup'}</h2><p>Imported rest pose</p></header>
-    <div className={styles.section}><h3>Skeleton</h3><dl className={styles.facts}>
+    <header className={styles.panelHeader}><h2>{joint?.name ?? 'Rig Setup'}</h2>{joint && <p>Selected joint</p>}</header>
+    {children}
+    <details className={styles.section}><summary className="cursor-pointer">Skeleton and Rest Transform</summary><dl className={styles.facts}>
       <dt>Joints</dt><dd>{joints}</dd>{joint && <><dt>Parent</dt><dd>{parent ?? 'Scene root'}</dd></>}
-    </dl></div>
-    {joint && <div className={styles.section}><h3>Rest Transform</h3><dl className={styles.facts}>
+    </dl>
+    {joint && <><dl className={styles.facts}>
       <dt>Local position</dt><dd>{values(joint.position)}</dd><dt>Rotation (°)</dt><dd>{values(joint.rotation)}</dd>
       <dt>Scale</dt><dd>{values(joint.scale)}</dd>
-    </dl><p className={styles.muted}>XYZ · glTF local coordinates</p></div>}
+    </dl><p className={styles.muted}>XYZ · glTF local coordinates</p></>}
+    </details>
   </section>
 }

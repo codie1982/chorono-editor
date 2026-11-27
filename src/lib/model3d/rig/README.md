@@ -1,0 +1,34 @@
+# 3D Rig Setup
+
+Rig Setup uses the joint hierarchy and morph targets inventoried from the
+imported glTF revision. Select a joint in Skeleton to open its controls in
+the Inspector. Motion Rig applies a local XYZ rotation offset in degrees.
+Face Rig sets the weights of named morph targets on a supported mesh.
+For IK, select a tip with one or two consecutive bone parents, enable
+**Preview IK**, then set the target and pole offsets and the influence.
+Target offsets are relative to the sampled tip. Pole offsets are relative
+to the sampled chain root. Both use the normalized model's local axes and
+units. The solver preserves segment lengths, clamps unreachable targets
+and needs uniform ancestor scale to solve the chain. The pole controls the
+bend of a two-link chain.
+
+`ModelRigPreview` is transient workspace state bound to an instance and
+imported revision. The viewport applies it to its render-owned pose after
+sampling the model. The renderer projects the resulting joints, target and
+pole into the viewport overlay. Reset Test Pose clears the preview.
+
+Wire Parameters persists in the model content using the existing exposed
+parameter commands. To connect two rotations, select the destination joint,
+expose Rotation Z, choose another joint's Rotation Z as Wire Source and set
+the multiplier and offset. Choosing the manual source lets the exposed
+value drive the destination. Numeric source and target channels use the
+existing local position, degree rotation and scale units. The animation
+clock computes `source × multiplier + offset`, clamps to the destination
+limits and evaluates upstream exposed inputs before their dependants.
+Sources must belong to the same instance. Validation rejects cycles,
+channels owned by a native clip and conflicting writers. Apply saves the
+connection to the Chorono project.
+
+The initial workflow references Blender's [Rigify body and face rigs](https://docs.blender.org/manual/en/3.0/addons/rigging/rigify/basics.html),
+[IK targets and pole controls](https://docs.blender.org/manual/en/5.0/animation/constraints/tracking/ik_solver.html)
+and [shape keys](https://docs.blender.org/manual/en/4.5/animation/shape_keys/introduction.html).

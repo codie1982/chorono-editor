@@ -1,0 +1,121 @@
+'use client'
+
+import { useState } from 'react'
+import type { ModelNodeInfo, ModelVector } from '@/lib/model3d/content/types'
+import type { ModelIkPreview, ModelRigPreview } from '@/lib/model3d/rig/modelRigPreview'
+import type { Model3DData } from '@/lib/model3d/types'
+import { ModelNumber } from '../ModelNumber'
+import { ModelExposedParameters } from '../ModelExposedParameters'
+import { detailButton } from '../../DetailWorkspaceShell'
+import styles from '../ModelTaskWorkspace.module.css'
+import rigStyles from './ModelRigTools.module.css'
+
+export type RigTool = 'motion' | 'face' | 'ik' | 'wire'
+const toolOptions = [ ['motion', 'Motion Rig'], ['face', 'Face Rig'], ['ik', 'IK'], ['wire', 'Wire Parameters'] ] as const
+const axes = ['x', 'y', 'z'] as const
+const zero = { x: 0, y: 0, z: 0 }
+type PreviewEdit = (change: (current: ModelRigPreview) => ModelRigPreview) => void
+
+/** Group pose, face, constraint and wiring actions in one rig Inspector.
+ * FK/IK/morph changes stay in the test viewport. Exposed inputs use scene Undo. */
+export function ModelRigTools({ tool, onTool, data, instanceId, nodes, joint, preview, onPreview, onReset, eligibleTargets, onChange, disabled }: {
+  tool: RigTool; onTool(next: RigTool): void; data: Model3DData; instanceId: string; nodes: readonly ModelNodeInfo[]
+  joint?: ModelNodeInfo; preview?: ModelRigPreview; onPreview: PreviewEdit; onReset(): void
+  eligibleTargets: ReadonlySet<string>; onChange(next: Model3DData): void; disabled: boolean
+}) {
+  const canReset = !!preview && (Object.keys(preview.rotations).length > 0 || Object.keys(preview.morphWeights).length > 0 || !!preview.ik)
+  return <section aria-label="Rig tools" className={rigStyles.tools}>
+    <div role="group" aria-label="Rig tool" className={rigStyles.modes}>
+      {toolOptions.map(([id, label]) => <button key={id} type="button" aria-pressed={id === tool} onClick={() => onTool(id)}>{label}</button>)}
+    </div>
+    {tool !== 'wire' && <div className={rigStyles.previewBar}><span>Test pose</span>
+      <button type="button" className={detailButton} disabled={!canReset} onClick={onReset}>Reset test pose</button>
+    </div>}
+    <fieldset disabled={disabled} className="grid min-w-0 gap-3">
+      {tool === 'motion' && <MotionRig joint={joint} preview={preview} onPreview={onPreview} />}
+      {tool === 'face' && <FaceRig nodes={nodes} preview={preview} onPreview={onPreview} />}
+      {tool === 'ik' && <IkRig nodes={nodes} joint={joint} preview={preview} onPreview={onPreview} />}
+      {tool === 'wire' && (joint ? <div className={styles.section}>
+        <h3>Wire Parameters</h3>
+        <ModelExposedParameters data={data} targetPrefix={`model3d.content.instances.${instanceId}.nodes.${joint.id}.`}
+          eligibleTargets={eligibleTargets} wireNodes={nodes} onChange={onChange} />
+      </div> : <p className={styles.muted}>Select a bone to expose its channels.</p>)}
+    </fieldset>
+  </section>
+}
+
+/** Preview relative local rotation on the selected imported joint. */
+function MotionRig({ joint, preview, onPreview }: { joint?: ModelNodeInfo; preview?: ModelRigPreview; onPreview: PreviewEdit }) {
+  if (!joint) return <p className={styles.muted}>Select a bone in Skeleton to test its rotation.</p>
+  const rotation = preview?.rotations[joint.id] ?? zero
+  return <div className={styles.section}><h3>FK Rotation</h3>
+    {axes.map(axis => <ModelNumber key={axis} label={`FK ${axis.toUpperCase()} (°)`} min={-360} max={360} step={1}
+      value={rotation[axis]} onChange={value => onPreview(current => ({ ...current,
+        rotations: { ...current.rotations, [joint.id]: { ...(current.rotations[joint.id] ?? zero), [axis]: value } },
+      }))} />)}
+    <p className={styles.muted}>Local rotation offsets on the sampled pose.</p>
+  </div>
+}
+
+/** Preview weights for one imported morph mesh. Sliders borrow source names and indices. */
+function FaceRig({ nodes, preview, onPreview }: { nodes: readonly ModelNodeInfo[]; preview?: ModelRigPreview; onPreview: PreviewEdit }) {
+  const [meshId, setMeshId] = useState('')
+  const meshes = nodes.filter(node => node.morphTargets?.length)
+  const mesh = meshes.find(node => node.id === meshId) ?? meshes[0]
+  if (!mesh) return <p className={styles.muted}>Import a model with morph targets to test facial expressions.</p>
+  return <div className={styles.section}><h3>Blend Shapes</h3>
+    <label className={styles.field}>Face mesh<select value={mesh.id} onChange={event => setMeshId(event.target.value)}>
+      {meshes.map(node => <option key={node.id} value={node.id}>{node.name}</option>)}
+    </select></label>
+    {mesh.morphTargets?.map(morph => {
+      const weight = preview?.morphWeights[mesh.id]?.[morph.index] ?? morph.weight
+      return <label key={morph.index} className={rigStyles.morph}>
+        <span>{morph.name}</span><input aria-label={`${morph.name} weight`} aria-valuetext={`${Math.round(weight * 100)} percent`}
+          type="range" min={0} max={1} step={.01} value={weight} onChange={event => {
+            const value = event.target.valueAsNumber
+            onPreview(current => ({ ...current, morphWeights: {
+              ...current.morphWeights, [mesh.id]: { ...current.morphWeights[mesh.id], [morph.index]: value },
+            } }))
+          }} /><output aria-hidden="true">{Math.round(weight * 100)}%</output>
+      </label>
+    })}
+  </div>
+}
+
+/** Configure the one- or two-bone viewport IK test for the selected tip. */
+function IkRig({ nodes, joint, preview, onPreview }: {
+  nodes: readonly ModelNodeInfo[]; joint?: ModelNodeInfo; preview?: ModelRigPreview; onPreview: PreviewEdit
+}) {
+  const parent = nodes.find(item => item.id === joint?.parentId && item.kind === 'Bone')
+  if (!joint || !parent) return <p className={styles.muted}>Select a tip bone with a bone parent to test an IK chain.</p>
+  const supportsTwo = nodes.some(item => item.id === parent.parentId && item.kind === 'Bone')
+  const saved = preview?.ik?.tipId === joint.id ? preview?.ik : undefined
+  const initial: ModelIkPreview = { tipId: joint.id, chainLength: supportsTwo ? 2 : 1, influence: 1,
+    targetOffset: { x: .2, y: -.12, z: 0 }, poleOffset: { x: 0, y: 0, z: .45 } }
+  const ik = saved ?? initial
+  /** Commit an update only to the editor's test constraint. */
+  const patch = (values: Partial<ModelIkPreview>) => onPreview(current => ({ ...current,
+    ik: { ...(current.ik?.tipId === joint.id ? current.ik : ik), ...values },
+  }))
+  return <div className={styles.section}><h3>IK Constraint</h3>
+    <label className="flex items-center gap-2"><input type="checkbox" checked={!!saved} onChange={event => {
+      const enabled = event.target.checked
+      onPreview(current => ({ ...current, ik: enabled ? ik : undefined }))
+    }} />Preview IK</label>
+    <label className={styles.field}>Chain length<select value={ik.chainLength} disabled={!saved}
+      onChange={event => patch({ chainLength: event.target.value === '2' ? 2 : 1 })}>
+      <option value="1">1 bone</option>{supportsTwo && <option value="2">2 bones</option>}
+    </select></label>
+    <ModelNumber label="IK influence (%)" value={ik.influence * 100} min={0} max={100} step={1} disabled={!saved}
+      onChange={value => patch({ influence: value / 100 })} />
+    <div className={rigStyles.vectors}><h4>Target Offset</h4>
+      {axes.map(axis => <ModelNumber key={axis} label={`Target ${axis.toUpperCase()}`} value={ik.targetOffset[axis]} min={-10} max={10} step={.01} disabled={!saved}
+        onChange={value => patch({ targetOffset: { ...ik.targetOffset, [axis]: value } })} />)}
+    </div>
+    {ik.chainLength === 2 && <div className={rigStyles.vectors}><h4>Pole Offset</h4>
+      {axes.map(axis => <ModelNumber key={axis} label={`Pole ${axis.toUpperCase()}`} value={ik.poleOffset[axis]} min={-10} max={10} step={.01} disabled={!saved}
+        onChange={value => patch({ poleOffset: { ...ik.poleOffset, [axis]: value } })} />)}
+    </div>}
+    <p className={styles.muted}>Offsets use normalized rig units. Target starts at the tip, pole at the chain root.</p>
+  </div>
+}

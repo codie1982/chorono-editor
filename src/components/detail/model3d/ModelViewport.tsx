@@ -37,7 +37,8 @@ import { dragCameraTarget } from '@/lib/model3d/source/modelCameraAim'
 import { ModelCameraTargetHandle } from './ModelCameraTargetHandle'
 import { ModelingViewportControls, type ModelingContextControls } from './ModelingViewportControls'
 import { ModelRigOverlay } from './rig/ModelRigWorkspace'
-import type { ModelJointPoint } from '@/lib/model3d/inspection/types'
+import type { ModelRigProjection } from '@/lib/model3d/inspection/types'
+import type { ModelRigPreview } from '@/lib/model3d/rig/modelRigPreview'
 import styles from './ModelViewport.module.css'
 
 const componentSelectionTools = MODEL_VIEWPORT_TOOLS.filter(({ id }) => id === 'select' || id === 'pan' || id === 'orbit')
@@ -48,7 +49,7 @@ const componentSelectionTools = MODEL_VIEWPORT_TOOLS.filter(({ id }) => id === '
 export function ModelViewport({ model, resource, lookup, selection, selections, isolated, onSelect, onSelectMany, pane, onPaneChange, controls, index, onUseView, workspace,
   onMeasurementChange, sourceDisabled, onSelectAll, onDeleteSelected, onOpenContextMenu,
   addAssets, candidate, onCandidate, canAddPrimitive, canAddModel, canAddSceneObject, onAddPrimitive, onAddModel, onAddCamera, onAddLight, editSelection, onEditPick, onExitEditMode, outputAspect = 1,
-  desktop, modelingContext, contextLabel, rigInstanceId }: {
+  desktop, modelingContext, contextLabel, rigInstanceId, rigPreview }: {
   desktop?: boolean; pane: ModelViewportPanePreferences; onPaneChange(patch: Partial<ModelViewportPanePreferences>): void
   controls: ModelViewportLayoutControls; index: number
   model: ModelClipEditor; resource?: Model3DResource; lookup: ModelResourceLookup; selection?: ModelSelection; selections: readonly ModelSelection[]; isolated?: readonly ModelSelection[];
@@ -66,6 +67,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   modelingContext?: ModelingContextControls
   contextLabel?: string
   rigInstanceId?: string
+  rigPreview?: ModelRigPreview
 }) {
   const canvas = useRef<HTMLCanvasElement>(null), host = useRef<HTMLDivElement>(null), area = useRef<HTMLDivElement>(null), latest = useRef(model)
   latest.current = model
@@ -84,7 +86,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   const [selectionStyle, setSelectionStyle] = useState<ModelSelectionStyle>('box'), [containment, setContainment] = useState<SelectionContainMode>('touching')
   const [selectionRegion, setSelectionRegion] = useState<SelectionRegion | null>(null)
   const [polyProjection, setPolyProjection] = useState<PolyProjection | null>(null)
-  const [jointPoints, setJointPoints] = useState<readonly ModelJointPoint[] | null>(null)
+  const [jointPoints, setJointPoints] = useState<ModelRigProjection | null>(null)
   const gesture = useRef<{ dispose?(): void; cancel(...args: never[]): void } | null>(null)
   const nativeGesture = useRef<{ start: ModelViewCamera } | null>(null)
   const currentCamera = useRef(pane.camera), changePane = useRef(onPaneChange)
@@ -107,7 +109,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   // Other panes draw synchronously so mixed projections cannot restart it.
   const allowClustered = workspace === 'render' && controls.active && controls.visible
   const view: ModelInspection = { camera: viewedCamera, selection, selections, isolated, showGrid: gridVisible, grid: measurement, clipNear, clipFar,
-    outputAspect, viewedSceneObjectId: previewSource?.id }
+    outputAspect, viewedSceneObjectId: previewSource?.id, rigPreview }
   useEffect(() => {
     if (!pane.sourceId || previewSource) return
     setSourceRemoved(true)
@@ -170,7 +172,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
     }
     catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)); setGizmo(null); setPolyProjection(null); setJointPoints(null) }
   }, [resource, data, size.width, size.height, viewedCamera, selection, selections, isolated, lookup, gridVisible, clipNear, clipFar, outputAspect, previewSource?.id,
-    inspectionTask, rigInstanceId, editSelection?.objectId, editSelection?.mode, renderRevision, controls.visible, allowClustered])
+    inspectionTask, rigInstanceId, rigPreview, editSelection?.objectId, editSelection?.mode, renderRevision, controls.visible, allowClustered])
   const frame = () => {
     try { const result = resource?.inspector?.frame(data, view, lookup); if (result) emitCamera({ ...viewedCamera, targetX: result.target.x, targetY: result.target.y, targetZ: result.target.z, distance: result.distance, orthoHeight: result.orthoHeight }) }
     catch (failure) { setError(String(failure)) }
@@ -318,7 +320,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
       {editSelection && data.modeling?.objects.find(object => object.id === editSelection.objectId) && <ModelPolyOverlay
         mesh={primitiveMeshSnapshot(data.modeling.objects.find(object => object.id === editSelection.objectId)!.geometry)}
         projection={polyProjection} selection={editSelection} width={size.width} height={size.height} />}
-      {rigInstanceId && jointPoints && <ModelRigOverlay joints={jointPoints} active={selection?.nodeId} width={size.width} height={size.height} />}
+      {rigInstanceId && jointPoints && <ModelRigOverlay projection={jointPoints} active={selection?.nodeId} width={size.width} height={size.height} />}
       {gizmo && selection && <ModelTransformOverlay gizmo={gizmo} camera={viewedCamera} tool={transformTool} primitive={primitive}
         canTransform={!!transformTool && (!!data.content || selection.instanceId === SCENE_OBJECT_SELECTION_INSTANCE)} width={size.width} height={size.height} hoveredAxis={hoveredAxis} activeAxis={activeAxis}
         onHover={setHoveredAxis} onBegin={beginGizmo} onNudge={nudge} />}

@@ -58,6 +58,8 @@ import { ModelMaterialNodes, type MaterialNodeView } from './model3d/material/Mo
 import { modelMaterialTarget } from './model3d/material/modelMaterialTarget'
 import type { ModelMaterial } from '@/lib/model3d/content/types'
 import { ModelRigInspector, ModelRigSkeleton } from './model3d/rig/ModelRigWorkspace'
+import { ModelRigTools, type RigTool } from './model3d/rig/ModelRigTools'
+import type { ModelRigPreview } from '@/lib/model3d/rig/modelRigPreview'
 import { ModelAnimationTransport } from './model3d/ModelAnimationTransport'
 import { ModelExportWorkspace } from './model3d/ModelExportWorkspace'
 import styles from './ItemDetailWorkspace.module.css'
@@ -99,6 +101,8 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
   const [materialId, setMaterialId] = useState<string>()
   const [materialView, setMaterialView] = useState<MaterialNodeView>('nodes')
   const [materialNode, setMaterialNode] = useState<string>()
+  const [rigTool, setRigTool] = useState<RigTool>('motion')
+  const [rigPreview, setRigPreview] = useState<ModelRigPreview>()
   const [initialCamera] = useState<ModelViewCamera>(() => ({ ...content.owner.model3d!.camera, roll: content.owner.model3d!.camera.roll ?? 0,
     projection: content.owner.model3d!.content?.view.projection ?? 'perspective', orthoHeight: content.owner.model3d!.content?.view.orthoHeight ?? 2.8 }))
   const viewportMemory = useRef(new Map<string, ModelViewportPreferences>())
@@ -125,7 +129,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
     ? data.sceneObjects?.objects.find(object => object.id === selection.nodeId) : undefined
   const selectedNode = selectedResource?.inventory?.nodes.find(node => node.id === selection?.nodeId)
   const activeObject = selectedPrimitive?.name ?? selectedSceneObject?.name ?? selectedNode?.name
-  const inspectImportedSource = workspace === 'material' || workspace === 'texture' || workspace === 'animation'
+  const inspectImportedSource = workspace === 'material' || workspace === 'texture' || workspace === 'animation' || workspace === 'rig'
   const inspectorData = useMemo(() => inspectImportedSource && primary?.inventory && !primary.isExplicitEmptyScene
     ? withModelContent(data, primary.inventory) : data, [inspectImportedSource, primary, data])
   const uvNodeId = workspace === 'uv' ? selectedNode?.id : undefined
@@ -142,6 +146,15 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
   const materialTarget = workspace === 'material' ? modelMaterialTarget(inspectorData, selection, selectedPrimitive, selectedResource?.inventory, activeMaterial) : undefined
   const rigNodes = selectedResource?.inventory?.nodes ?? []
   const selectedJoint = selectedNode?.kind === 'Bone' ? selectedNode : undefined
+  const rigRevision = selectedResource?.inventory?.revision
+  const activeRigPreview = workspace === 'rig' && rigPreview?.instanceId === instanceId && rigPreview.revision === rigRevision ? rigPreview : undefined
+  const rigTargets = useMemo(() => {
+    if (workspace !== 'rig') return new Set<string>()
+    const targets = new Set(modelChannels(inspectorData))
+    const prefix = `layers.${content.owner.id}.`
+    for (const timeline of draft.scene.timelines) for (const track of timeline.tracks) if (track.target.startsWith(prefix)) targets.delete(track.target.slice(prefix.length))
+    return targets
+  }, [workspace, inspectorData, draft.scene.timelines, content.owner.id])
   useEffect(() => {
     if (!editSelection) return
     const object = data.modeling?.objects.find(value => value.id === editSelection.objectId)
@@ -271,7 +284,15 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
     texture: () => <ModelTextureInspector target={activeObject ?? session.layer.name} resource={selectedResource} index={selectedTexture}
       instances={Object.values(inspectorData.content?.instances ?? {}).filter(part => part.assetId === (instance?.assetId ?? data.assetId))} onSelect={setTextureIndex} />,
     rig: () => <ModelRigInspector joint={selectedJoint} parent={rigNodes.find(node => node.id === selectedJoint?.parentId)?.name}
-      joints={rigNodes.filter(node => node.kind === 'Bone').length} />,
+      joints={rigNodes.filter(node => node.kind === 'Bone').length}>
+      <ModelRigTools tool={rigTool} onTool={setRigTool} data={inspectorData} instanceId={instanceId} nodes={rigNodes}
+        joint={selectedJoint} preview={activeRigPreview} onReset={() => setRigPreview(undefined)} eligibleTargets={rigTargets} onChange={change} disabled={stale}
+        onPreview={update => {
+          if (!rigRevision) return
+          setRigPreview(current => update(current?.instanceId === instanceId && current.revision === rigRevision
+            ? current : { instanceId, revision: rigRevision, rotations: {}, morphWeights: {} }))
+        }} />
+    </ModelRigInspector>,
     material: () => materialTarget ? <fieldset disabled={stale} className="min-w-0">
       <ModelMaterialPanel title={materialTarget.title} surface={materialTarget.surface} textures={materialTarget.textures}
         keyRoot={materialTarget.keyRoot} onChange={updateMaterial} />
@@ -320,6 +341,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
         pane={pane} onPaneChange={onPaneChange} controls={controls} index={index} workspace={workspace} sourceDisabled={stale}
         contextLabel={workspace === 'render' ? undefined : activeObject}
         rigInstanceId={workspace === 'rig' && rigNodes.some(node => node.kind === 'Bone') ? instanceId : undefined}
+        rigPreview={activeRigPreview}
         addAssets={addAssets} candidate={candidate} onCandidate={setCandidate}
         canAddPrimitive={!stale && !!primary?.inventory && (data.modeling?.objects.length ?? 0) < MAX_PRIMITIVE_OBJECTS}
         canAddModel={!stale && !!primary?.inventory && Object.keys(data.content?.instances ?? { primary: true }).length < 8}

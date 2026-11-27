@@ -1,6 +1,7 @@
 import type { Model3DData, Model3DResource } from '../types'
 import type { ModelVector } from '../content/types'
 import type { PolyProjection, PolySelectionMode } from '../modeling/poly/editSelection'
+import type { ModelRigPreview } from '../rig/modelRigPreview'
 export interface ModelSelection { instanceId: string; nodeId: string }
 /** Detached inspection camera. Roll is clockwise in screen space and defaults
  * to zero for old source; projection and orthographic height are view-local. */
@@ -10,6 +11,7 @@ export interface ModelViewCamera { yaw: number; pitch: number; roll?: number; di
 export interface ModelInspection { camera: ModelViewCamera; selection?: ModelSelection; selections?: readonly ModelSelection[]; isolated?: readonly ModelSelection[]; showGrid?: boolean; grid?: import('../measurement/modelMeasurement').ModelMeasurementSettings; clipNear?: number; clipFar?: number
   /** Camera guide aspect and the scene source whose own guide is hidden. */
   outputAspect?: number; viewedSceneObjectId?: string
+  rigPreview?: ModelRigPreview
 }
 export type ModelResourceLookup = (assetId: string) => Model3DResource | undefined
 export interface ModelGizmo { origin: { x: number; y: number }; axes: Record<'x' | 'y' | 'z', { x: number; y: number }>; unitsPerHandle: Record<'x' | 'y' | 'z', number>; localUnitsPerPresentation: number
@@ -20,6 +22,7 @@ export interface ModelGizmo { origin: { x: number; y: number }; axes: Record<'x'
 export interface ModelWorldBounds { width: number; length: number; height: number; center: ModelVector }
 export interface ModelWorldMeasurement { selected: ModelWorldBounds; instance?: ModelWorldBounds }
 export interface ModelJointPoint { id: string; parentId?: string; x: number; y: number }
+export interface ModelRigProjection { joints: readonly ModelJointPoint[]; target?: { x: number; y: number }; pole?: { x: number; y: number } }
 /** No browser or Three ownership escapes this interface. Coordinates for pick
  * and gizmo use CSS box pixels, y down; model positions use glTF local units. */
 export interface ModelInspector {
@@ -31,7 +34,7 @@ export interface ModelInspector {
   measure(data: Model3DData, selection: ModelSelection, view: ModelInspection, resources?: ModelResourceLookup): ModelWorldMeasurement | null
   frame(data: Model3DData, view: ModelInspection, resources?: ModelResourceLookup): { target: ModelVector; distance: number; orthoHeight: number } | null
   /** Project visible joint origins of one imported instance into viewport CSS pixels. */
-  projectSkeleton?(data: Model3DData, instanceId: string, width: number, height: number, view: ModelInspection, resources?: ModelResourceLookup): readonly ModelJointPoint[]
+  projectSkeleton?(data: Model3DData, instanceId: string, width: number, height: number, view: ModelInspection, resources?: ModelResourceLookup): ModelRigProjection
   /** Optional authored-mesh edit capability; imported assets do not provide it. */
   poly?: {
     project(data: Model3DData, objectId: string, width: number, height: number, view: ModelInspection, resources?: ModelResourceLookup): PolyProjection | null

@@ -5,6 +5,8 @@ import { editorResourceBudget, type ResourceReservation } from '../../resources/
 import type { ModelContentInstance } from '../content/types'
 import type { ModelPreparedSource } from '../resources/modelInventory'
 import { applyPbrSurface } from '../material/pbrSurface'
+import { applyModelRigPreview } from './applyModelRigPreview'
+import type { ModelRigPreview } from '../rig/modelRigPreview'
 
 /** One bounded mutable pose for a composition slot. Skeletons and materials are
  * cloned; geometry and immutable textures are borrowed from a pinned source.
@@ -67,6 +69,11 @@ export class ModelPose {
   getNode(id: string): Object3D | undefined { return this.nodes.get(id) }
   /** Borrow only within the owning composition for world-bounds queries. */
   getMeasureRoot(): Object3D { return this.placement }
+  /** Apply a matching viewport test after sampling; the next sample resets it. */
+  applyRigPreview(preview: ModelRigPreview) {
+    if (preview.revision === this.source.inventory.revision)
+      return applyModelRigPreview(this.placement, id => this.getNode(id), preview)
+  }
   /** Apply a temporary view filter after sample. Selected subtrees and their
    * ancestors stay visible; the next sample restores authored visibility. */
   setInspectionIsolation(ids?: ReadonlySet<string>): void {

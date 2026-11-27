@@ -7,6 +7,7 @@
 .facts { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:7px 8px; align-items:baseline; overflow-wrap:anywhere; }
 .facts dd { text-align:right; font-variant-numeric:tabular-nums; }
 .panel :is(select,input:not([type='checkbox'],[type='color'])) { min-height:29px; max-width:100%; border:1px solid var(--desktop-line,#32445d); border-radius:4px; padding:3px 7px; background-color:var(--desktop-raised,#19283c); color:var(--desktop-text,#f1f5fa); }
+.panel input[inputmode='decimal'] { padding-inline-end:36px; }
 .panel select { padding-inline-end:22px; }
 .field { display:grid; gap:5px; min-width:0; }
 .list { display:grid; gap:4px; }

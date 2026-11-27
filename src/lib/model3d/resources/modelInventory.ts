@@ -43,7 +43,11 @@ export function prepareModelSource(root: Object3D, clips: readonly AnimationClip
     while (parent && !parent.userData.choronoNode) parent = parent.parent
     const materialIds = new Set<string>()
     node.traverse(child => { if (child instanceof Mesh) for (const m of Array.isArray(child.material) ? child.material : [child.material]) if (m.userData.choronoMaterial) materialIds.add(m.userData.choronoMaterial) })
+    const morphTargets = node instanceof Mesh && node.morphTargetInfluences?.length ? Object.freeze(node.morphTargetInfluences.map((weight, index) => Object.freeze({ index,
+      name: Object.keys(node.morphTargetDictionary ?? {}).find(name => node.morphTargetDictionary?.[name] === index) ?? `Morph ${index + 1}`, weight,
+    }))) : undefined
     nodes.push({ id, parentId: parent?.userData.choronoNode ?? null, name: parser?.json.nodes?.[Number(id.slice(1))]?.name || node.name || `Node ${id.slice(1)}`, kind: node.type,
+      ...(morphTargets ? { morphTargets } : {}),
       position: xyz(node.position), rotation: xyz(node.rotation, true), scale: xyz(node.scale), visible: node.visible, materialIds: Array.from(materialIds) })
   })
   nodes.forEach(n => { Object.freeze(n.position); Object.freeze(n.rotation); Object.freeze(n.scale); Object.freeze(n.materialIds); Object.freeze(n) })
