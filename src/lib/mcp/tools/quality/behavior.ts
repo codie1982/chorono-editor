@@ -38,7 +38,7 @@ export function toolBehavior(implementationName: string, original?: ToolDefiniti
         'delete_timeline', 'add_keyframes', 'set_keyframes', 'update_track', 'remove_track', 'add_modifier',
         'bake_track', 'configure_particles', 'set_initial_state', 'set_interactive', 'edit_entity',
         'bake_rigid_bodies', 'bake_voronoi_fracture', 'commit_bake_job', 'clear_physics_bake',
-        'bind_mesh2d_skin', 'edit_mesh2d_skin', 'group_layers', 'ungroup_layer', 'assign_motion_path', 'trim_path', 'set_audio_master', 'set_audio_gain',
+        'configure_depth25d', 'bind_mesh2d_skin', 'edit_mesh2d_skin', 'group_layers', 'ungroup_layer', 'assign_motion_path', 'trim_path', 'set_audio_master', 'set_audio_gain',
         'set_audio_fades', 'move_audio_clip', 'trim_audio_clip', 'split_audio_clip', 'patch_audio_clip'].includes(implementationName)),
   }
 }

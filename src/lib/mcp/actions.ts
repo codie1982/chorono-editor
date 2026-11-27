@@ -16,6 +16,7 @@ import { trackPatchSchema } from './schema/trackPatchSchema'
 import { registerMesh2DModelingActions } from '../editor/geometryAuthoring/Mesh2DModelingActions'
 import { registerMesh2DAppearanceActions } from '../editor/geometryAuthoring/Mesh2DAppearanceActions'
 import { registerMeshSkinActions } from '../editor/geometryAuthoring/MeshSkinActions'
+import { registerDepth25DActions } from '../editor/depth25d/Depth25DActions'
 import { model3dPatchSchema, model3dBoxSchema } from './schema/model3dPatchSchema'
 import { patchModelPresentation } from '../model3d/source/modelPatch'
 
@@ -130,6 +131,7 @@ export function bootstrapMCPActions(): Promise<void> {
     })
     registerMesh2DAppearanceActions(actionRegistry)
     registerMeshSkinActions(actionRegistry)
+    registerDepth25DActions(actionRegistry)
     registerMesh2DModelingActions(actionRegistry)
     register('edit_entity', 'Add, shallow-update or remove an authored parameter, trigger, binding, wire or state machine by id. Add requires a unique id; update/remove require an existing id. value arrays/nested objects replace existing values and id stays fixed. Prefer the dedicated add_* tools for initial creation; control_runtime changes live values without changing authored defaults.', {
       collection: { type: 'string', enum: ['parameters', 'triggers', 'bindings', 'parameterWires', 'stateMachines'], description: 'Scene collection containing the record; read current records with get_scene.' },

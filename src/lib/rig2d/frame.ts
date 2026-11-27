@@ -7,9 +7,10 @@ import { isVec2 } from '../geometry/CoordinateSystem'
 import { followPivot, readJoint, solveTwoBone, type JointPose } from './pose'
 
 /** First release uses ordinary siblings and their shared parent's axes. Path
- * motion owns a later render stage, so a path-driven pivot is ineligible. */
+ * motion owns a later render stage, so a path-driven pivot is ineligible.
+ * A nonvisual 2.5D Z camera is not a planar rig control. */
 export function supportsPivotLink(layer: Layer): boolean {
-  return layer.type !== 'audio' && !layer.instanceOf && !layer.motionPath && !layer.followPath && !layer.booleanResultFor && !layer.booleanOperation
+  return layer.type !== 'audio' && !layer.camera25d && !layer.instanceOf && !layer.motionPath && !layer.followPath && !layer.booleanResultFor && !layer.booleanOperation
 }
 
 /** Build an ordered constraint graph for an immutable layer list. One IK pair

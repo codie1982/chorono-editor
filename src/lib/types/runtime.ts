@@ -20,6 +20,8 @@ export interface RuntimePackage {
 }
 
 export type RuntimeWarningCode =
+  | 'REQUIRES_DEPTH25D'
+  | 'INVALID_DEPTH25D'
   | 'REQUIRES_MESH_SKIN'
   | 'INVALID_MESH_SKIN'
   | 'UNSUPPORTED_3D'

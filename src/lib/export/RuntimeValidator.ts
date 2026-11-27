@@ -15,6 +15,7 @@ import { SceneTraversal } from '../scene/SceneTraversal'
 import { assertScenePropertyExpressions } from '../expression/properties/PropertyExpression'
 import { inspectMeshSkin } from '../mesh2d/skin2d'
 import { projectModifierLayer } from '../modifiers'
+import { assertDepth25DScene } from '../depth25d'
 
 export interface ValidatorOptions {
   /** Warn if scene has more than this many layers. Default 500. */
@@ -27,6 +28,11 @@ export class RuntimeValidator {
   validate(scene: ChronoScene): RuntimeValidationResult {
     const errors:   RuntimeError[]   = []
     const warnings: RuntimeWarning[] = []
+    try { assertDepth25DScene(scene) } catch (error) {
+      errors.push({ code: 'INVALID_DEPTH25D', message: error instanceof Error ? error.message : String(error) })
+    }
+    if (scene.composition.depth25d?.enabled) warnings.push({ code: 'REQUIRES_DEPTH25D',
+      message: 'The 2.5D Z camera requires the updated scene renderer. Basic runtime/SVG output is unsupported; raster output is available.' })
     try { assertScenePropertyExpressions(scene) } catch (error) {
       errors.push({ code: 'INVALID_EXPRESSION', message: error instanceof Error ? error.message : String(error) })
     }

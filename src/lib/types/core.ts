@@ -280,6 +280,10 @@ export interface Transform {
 //   UI: right-click layer → "Add Modifier ▶" submenu in LayerPanel.
 
 export interface Layer {
+  /** Separate from planar Transform: additive local Z for the optional 2.5D view. */
+  depth25d?: import('../depth25d/types').Depth25DLayer
+  /** Nonvisual camera component on an independent empty group; never a 3D camera. */
+  camera25d?: import('../depth25d/types').Depth25DCamera
   /** Canonical, ordered non-destructive geometry source and modifier instances. */
   modifierStack?: import('../modifiers/geometryTypes').GeometryModifierStackData
   /** Persistent, source-preserving geometry representation stages. */
@@ -720,6 +724,8 @@ export interface ParameterWire {
 // ── Composition ───────────────────────────────────────────────────────────────
 
 export interface Composition {
+  /** Optional planar-perspective viewport/output; absent preserves legacy 2D. */
+  depth25d?: import('../depth25d/types').Depth25DSettings
   id: string
   width: number
   height: number

@@ -256,3 +256,21 @@ Full Copy remaps a rig's references; live skin instances are unsupported.
 Portable source/raster preserve the result; basic runtime export is refused.
 Web output declares `mesh-skin-2d`; published Player/SDK versions are not yet
 verified. A skin rig does not imply wind/cloth simulation or a 2.5D camera.
+
+## Planar 2.5D viewport and Z camera
+
+Discover `configure_depth25d`. `enabled:true` opts the current 2D document into
+parallel-layer perspective and creates/reuses an empty group camera controller;
+it never activates the 3D workspace. `cameraZ`, static `focalLength`/`near`, or
+`layerId`+`z` use composition pixels. Positive Z points away from camera. The
+camera looks along +Z at the canvas center; XY/orbit are not optical channels.
+Defaults: cameraZ -1000, focal 1000, near 1; a zero-depth plane is 1:1.
+
+Explicit `timelineId`+`timeMs` keys Z through the ordinary Timeline channel
+`layers.<id>.depth25d.z`; literal edits refuse animation/drivers. Never write
+`transform.z` or bake display perspective into source XY/scale. Sibling depth
+order is stable; group/mask/effect scopes remain atomic. Returning to 2D retains
+depth/keys. Deleting the active camera disables projection, with exact Undo.
+Portable/raster use the updated renderer. Basic runtime/SVG refuse active 2.5D;
+web output declares `depth-25d`, with published package support still unverified.
+Per-vertex mesh Z, GPU depth, Bend/Twist and cloth are separate later capabilities.

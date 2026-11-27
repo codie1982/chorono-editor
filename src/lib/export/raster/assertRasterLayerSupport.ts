@@ -4,6 +4,7 @@ import { assertBooleanOutput } from '../../booleanOperations/projectOperations'
 import { inspectMeshSkin } from '../../mesh2d/skin2d'
 import { projectModifierLayer } from '../../modifiers'
 import type { OverrideMap } from '../../evaluator'
+import { assertDepth25DScene } from '../../depth25d'
 
 /** Refuse a final raster/preview with an unregistered visual source instead of
  * successfully encoding a silently missing layer. The complete source tree is
@@ -17,6 +18,7 @@ import type { OverrideMap } from '../../evaluator'
  */
 export function assertRasterLayerSupport(scene:ChronoScene,registry:Pick<LayerRendererRegistry,'find'>=rendererRegistry,overrides?:OverrideMap):void{
   assertBooleanOutput(scene)
+  assertDepth25DScene(scene)
   for (const layer of scene.layers) if (layer.mesh2d?.skin) {
     const diagnostic = inspectMeshSkin(projectModifierLayer(layer), scene.layers, overrides)
     if (diagnostic.status !== 'ready') throw new Error(diagnostic.message ?? `Invalid weighted skin: ${layer.name}`)

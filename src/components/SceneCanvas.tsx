@@ -16,7 +16,6 @@ import type { TimelineGhostSettings } from '@/lib/types/editor'
 import { projectFrameFonts, projectFrameFontOverrides } from '@/lib/render/media/projectFrameFonts'
 import { hitTestLayer, hitTestLayersAt, type AssetElementMap } from '@/lib/renderer'
 import { resolveInstanceLayer } from '@/lib/clone/InstanceResolver'
-import { resolveDisplayTransform } from '@/lib/render/resolveDisplayTransform'
 import { selectionGeometry, usesGeometryDrivenSelectionFrame } from './canvas/overlays/selectionGeometry'
 import { evaluateSceneFrame } from '@/lib/runtime/evaluateSceneFrame'
 import { drivenChannelReason } from '@/lib/timeline/authoring/keyableChannels'
@@ -95,6 +94,8 @@ import { gridSnappingEnabled } from '@/lib/snap/gridSettings'
 import { ViewMenu } from './canvas/controls/ViewMenu'
 import { prepareSceneSnapContext } from '@/lib/snap/prepareSceneSnapContext'
 import { ViewportStatusBar } from './canvas/controls/ViewportStatusBar'
+import { Depth25DViewportControls } from './canvas/controls/Depth25DViewportControls'
+import { depth25dFrame } from '@/lib/depth25d'
 import { useCanvasRenderer } from './canvas/hooks/useCanvasRenderer'
 import { usePreviewDrag } from './canvas/hooks/usePreviewDrag'
 import { useSelectionTools } from './canvas/hooks/useSelectionTools'
@@ -113,7 +114,7 @@ import { TextEditOverlay } from './canvas/TextEditOverlay'
 import { syncTextLayerSize } from '@/lib/text/measureText'
 import { resolveSplineEditGeometry } from './canvas/splineEditGeometry'
 import { createLayerWorldBoundsResolver } from '@/lib/geometry/resolveLayerWorldBounds'
-import { beginRotationGesture, resolveParentWorldMatrix } from '@/lib/canvas/math/rotationGesture'
+import { beginRotationGesture } from '@/lib/canvas/math/rotationGesture'
 import { prepareTransformTargets } from '@/lib/canvas/math/preparedTransforms'
 import { canvasSelectionPickTarget } from '@/lib/selection/pickTarget'
 import { LayerIndex } from '@/lib/scene/LayerIndex'
@@ -951,10 +952,9 @@ export default function SceneCanvas({
       return
     }
     setTransformWarning(null)
-    const frame = overrides ?? evaluateSceneFrame(scene, timeMs).overrides
-    const parentWorld = resolveParentWorldMatrix(layer, scene, timeMs, frame)
+    const parentWorld = prepared.targets[0].parentWorld
     if (Math.abs(parentWorld.determinant()) < 1e-9) return
-    const displayTransform = { ...layer.transform, ...resolveDisplayTransform(layer, scene, timeMs, frame) }
+    const displayTransform = { ...prepared.targets[0].transform }
     editor.beginTransaction()
     dragRef.current = {
       kind: 'anchor',
@@ -1090,9 +1090,13 @@ export default function SceneCanvas({
   // below sees a "proxy" layer with full visual fields. The instance's
   // own transform/opacity stay intact (resolveInstanceLayer keeps them).
   const rawSelectedLayer = scene.layers.find((l) => l.id === selectedLayerId) ?? null
-  const selectedLayer = rawSelectedLayer?.instanceOf
+  const resolvedSelectedLayer = rawSelectedLayer?.instanceOf
     ? (resolveInstanceLayer(rawSelectedLayer, scene.layers) ?? rawSelectedLayer)
     : rawSelectedLayer
+  const selectedDepthVisible = useMemo(() => !rawSelectedLayer || !rawSelectedLayer.camera25d && (!scene.composition.depth25d?.enabled
+    || depth25dFrame(scene, overrides ?? evaluateSceneFrame(scene, timeMs).overrides)!.visible(rawSelectedLayer)),
+  [rawSelectedLayer, scene, overrides, timeMs])
+  const selectedLayer = resolvedSelectedLayer && !selectedDepthVisible ? { ...resolvedSelectedLayer, hidden: true } : resolvedSelectedLayer
 
   // BL-66 — Compute the LIVE rendered transform (motionPath / followPath /
   // keyframe overrides applied) so the gizmo tracks the position the canvas
@@ -1635,11 +1639,11 @@ export default function SceneCanvas({
           {booleanSourceEditing && selectedBooleanOwner && !hideEditorUI && !motionEditing && !arrayEditing && !placingShape && <BooleanEditOverlay
             scene={scene} owner={selectedBooleanOwner} result={booleanEditResult} timeMs={timeMs} overrides={displayOverrides} zoom={zoom} />}
 
-          {skinPaint?.active && skinPaint.layerId === selectedLayerId && !hideEditorUI && !panMode && !motionEditing && !arrayEditing && !placingShape && !contentInspection && <SkinWeightOverlay
+          {skinPaint?.active && selectedDepthVisible && skinPaint.layerId === selectedLayerId && !hideEditorUI && !panMode && !motionEditing && !arrayEditing && !placingShape && !contentInspection && <SkinWeightOverlay
             key={skinPaint.layerId} scene={scene} timeMs={timeMs} overrides={displayOverrides} zoom={zoom} width={width} height={height}
             settings={skinPaint} getScene={editor.getScene} dispatch={editor.dispatchCommand} warning={setTransformWarning} />}
 
-          {meshComponents.active && meshComponents.model && <MeshComponentOverlay model={meshComponents.model}
+          {selectedDepthVisible && meshComponents.active && meshComponents.model && <MeshComponentOverlay model={meshComponents.model}
             mode={meshComponents.mode} ids={meshComponents.ids} zoom={zoom} pivot={meshComponents.pivotWorld} />}
 
           {/* BL-60 Faz 3 — Live selection shape overlay (Box / Lasso /
@@ -1896,6 +1900,9 @@ export default function SceneCanvas({
       {/* Top-right controls: View + Snap dropdowns (SVGator-style) */}
       <div data-viewport-cursor-block className="absolute top-3 right-3 flex items-center gap-2 select-none z-40">
         <DocumentationHelp topic="editor/canvas" compact className="bg-gray-900/90" />
+        {!hideEditorUI && <Depth25DViewportControls scene={scene} overrides={displayOverrides} timeMs={timeMs} timelineId={selectedTimeline?.id}
+          selectedLayerId={selectedLayerId} getScene={editor.getScene} dispatch={editor.dispatchCommand}
+          disabled={isPlaying || editor.isTransactionActive() || !!contentInspection} />}
         <ViewMenu
           showGrid={snapSettings.grid.visible} onToggleGrid={() => snap.setGridVisible(!snapSettings.grid.visible)}
           gridSize={gridSize} onGridSizeChange={snap.setGridSize}

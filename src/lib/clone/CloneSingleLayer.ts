@@ -36,6 +36,7 @@ export function cloneSingleLayer<L extends Layer>(
   options: CloneOptions = {},
 ): CloneResult {
   const mode = options.mode ?? 'copy'
+  if (mode === 'instance' && source.camera25d) throw new Error('Use independent Copy for a 2.5D camera controller.')
   if (mode === 'instance' && source.mesh2d?.skin) throw new Error('Use independent Copy for a weighted skin rig.')
 
   if (mode === 'reference' || mode === 'virtual') {

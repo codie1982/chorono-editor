@@ -155,3 +155,10 @@ ordinary kardeş kontrol katmanlarına inverse bind ve vertex ağırlıkları ek
 veya IK/FK ağırlığıyla aynı şey değildir. Script bind zamanı composition-ms;
 örnekleme bütün authored timeline'lar ve authored parametre varsayılanlarıdır.
 Şemalar capabilities'ten okunur; [kontrat ve örnekler](mesh-skin2d.md).
+
+## Planar 2.5D viewport
+
+Native `configure_depth25d` kamera oluşturma/seçme, opt-in/off ve katman/kamera Z
+düzenlemelerini tek Undo ile yapar. `timelineId` ve `timeMs` verilirse Z normal
+Timeline kanalında anahtarlanır. `layers.<id>.depth25d.z` planar transform'dan
+ayrıdır; `transform.z` yoktur. [Kullanım ve kaynak sözleşmesi](depth25d.md).

@@ -9,8 +9,9 @@ export const playbackRuntimeVersion = runtime.current
 
 /** Add the playback contract to portable web exports. HDR is a display option,
  * so the same exported scene can still play on an SDR display. */
-export function webPlaybackRequirements(scene: Pick<ChronoScene, 'layers'>): PlaybackRequirement {
+export function webPlaybackRequirements(scene: Pick<ChronoScene, 'layers'> & Partial<Pick<ChronoScene, 'composition'>>): PlaybackRequirement {
   const features: PlaybackFeature[] = ['web-player-json']
+  if (scene.composition?.depth25d?.enabled) features.push('depth-25d')
   if (scene.layers.some(layer => layer.type === 'model3d')) features.push('boxed-3d')
   if (scene.layers.some(layer => layer.mesh2d?.skin)) features.push('mesh-skin-2d')
   return { version: manifest.contractVersion, features }

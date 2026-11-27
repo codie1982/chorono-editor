@@ -1,11 +1,9 @@
 import type { ChronoScene } from '../../types'
 import { LayerIndex } from '../../scene/LayerIndex'
-import { Matrix2D } from '../../geometry/Matrix2D'
-import { resolveLayerWorldMatrix } from '../../geometry/resolveLayerWorldMatrix'
 import type { EditorCommand } from '../commands-keyframe'
 import { makeMoveLayerToCmdWithSnapshot } from '../commands-layer'
 import { makeGroupCmd, type GroupCmdResult } from '../commands-group'
-import { assertStaticTransform, localTransform } from './WorldPlacement'
+import { assertStaticTransform, reparentSourcePlacement } from './WorldPlacement'
 import type { GroupPlacementOptions } from './GroupPlacement'
 
 /** Reject malformed source chains and inherited/subtree protection before
@@ -40,19 +38,17 @@ export function makeMoveLayerInTreeCmd(scene: ChronoScene, id: string, parentId:
   if (!Number.isInteger(toIndex)) throw new Error('Layer insertion index must be an integer.')
   const index = new LayerIndex(scene.layers), chain = editableChain(index, id, true), layer = index.get(id)!
   const native = makeMoveLayerToCmdWithSnapshot(scene, id, parentId, toIndex)!
-  let transform = layer.transform
+  let placement = { transform: layer.transform, ...(layer.depth25d ? { depth25d: layer.depth25d } : {}) }
   if (layer.parentId !== parentId) {
     const parentChain = parentId ? editableChain(index, parentId, false) : new Set<string>()
     if (parentId && index.get(parentId)?.type !== 'group') throw new Error('A parent must be a group.')
     if (parentChain.has(id)) throw new Error('Reparent would create a cycle.')
     assertStaticTransform(scene, Array.from(new Set([...Array.from(chain), ...Array.from(parentChain)])))
-    const world = resolveLayerWorldMatrix(layer, scene, 0, undefined, index)
-    const parentWorld = parentId ? resolveLayerWorldMatrix(index.get(parentId)!, scene, 0, undefined, index) : Matrix2D.identity()
-    transform = localTransform(parentWorld.invert().multiply(world), layer.transform)
+    placement = { ...placement, ...reparentSourcePlacement(scene, layer, parentId) }
   }
   const moved = native.execute(scene)
   if (layer.parentId === parentId && moved.layers.every((item, i) => item.id === scene.layers[i].id)) return null
-  const next = { ...moved, layers: moved.layers.map(item => item.id === id ? { ...item, transform } : item) }
+  const next = { ...moved, layers: moved.layers.map(item => item.id === id ? { ...item, ...placement } : item) }
   return { label: 'Move layer in hierarchy', execute: current => {
     if (current.layers !== scene.layers || current.timelines !== scene.timelines) throw new Error('Hierarchy changed; repeat the move from current source.')
     return { ...current, layers: next.layers }

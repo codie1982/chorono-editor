@@ -57,6 +57,7 @@ export class LayerRegistry {
    * fall back to legacy code paths during migration.
    */
   findForLayer(layer: Layer): LayerDefinition | undefined {
+    if (layer.type === 'group' && layer.camera25d) return this.byKind.get('group')
     // Shape layers use shapeKind first, then legacy 'shape' field
     if (layer.type === 'shape') {
       const k = (layer as any).shapeKind ?? layer.shape

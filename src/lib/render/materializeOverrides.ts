@@ -7,6 +7,7 @@ import { LayerIndex } from '@/lib/scene/LayerIndex'
 import { projectBooleanOperations, isBooleanProjection, markBooleanProjection } from '../booleanOperations/projectOperations'
 import { projectModifierStacks, projectModifierLayer } from '../modifiers'
 import { projectMeshSkins } from '../mesh2d/skin2d'
+import { projectDepth25dScene } from '../depth25d'
 
 type PropertyOverride = { path: string[]; value: AnimatableValue }
 type LayerOverrideIndex = Map<string, PropertyOverride[]>
@@ -169,7 +170,7 @@ export function materializeRenderScene(scene: ChronoScene, overrides: OverrideMa
     if (projected !== layer) layers ??= scene.layers.slice(0, position)
     layers?.push(projected)
   }
-  const result = projectMeshSkins(layers ? { ...scene, layers } : scene)
+  const result = projectDepth25dScene(projectMeshSkins(layers ? { ...scene, layers } : scene), overrides)
   if (isBooleanProjection(scene)) markBooleanProjection(result)
   return result
 }

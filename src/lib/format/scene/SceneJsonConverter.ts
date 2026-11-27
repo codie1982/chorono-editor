@@ -12,6 +12,7 @@ import { assertConversionRecipe } from '../../geometry/conversion/GeometryConver
 import { assertSceneModifierStacks } from '../../modifiers'
 import { assertSplineInterpolation } from '../../spline/sampling/interpolation'
 import { assertSceneSkinData } from '../../mesh2d/skin2d'
+import { assertDepth25DScene } from '../../depth25d'
 
 /** Shared recognition for an editable scene source. Merge keeps the historical
  * 1.x/layers/composition minimum; complete document opening additionally requires
@@ -38,6 +39,7 @@ export function parseSceneJson(text: string, complete = false): ChronoScene {
     : 'Not a valid Chorono scene: expected version 1.x, a composition object and a layers array.')
   scene.layers.forEach(layer => assertModelLayer(layer, scene.layers))
   assertSceneSkinData(scene)
+  assertDepth25DScene(scene)
   scene.layers.forEach(layer => { for (const object of Object.values(layer.spline?.subShapes ?? {})) if (object.interpolation !== undefined) assertSplineInterpolation(object.interpolation) })
   scene.layers.forEach(layer => assertModelClipOwnership(scene, layer))
   scene.layers.forEach(assertNumericInputExpressions)

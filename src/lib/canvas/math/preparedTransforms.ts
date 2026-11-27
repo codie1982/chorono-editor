@@ -5,9 +5,10 @@ import { type OverrideMap } from '@/lib/evaluator'
 import { Matrix2D } from '@/lib/geometry/Matrix2D'
 import { layerTransformMatrix as transformMatrix } from '@/lib/geometry/layerTransformMatrix'
 import { createLayerWorldMatrixResolver } from '@/lib/geometry/resolveLayerWorldMatrix'
-import { resolveDisplayTransform } from '@/lib/render/resolveDisplayTransform'
+import { resolvePlanarDisplayTransform, resolveLayerProjectionMatrix } from '@/lib/render/resolveDisplayTransform'
 import { LayerIndex } from '@/lib/scene/LayerIndex'
 import { resolveSelectionRoots } from '@/lib/selection/selectionRoots'
+import { depth25dFrame } from '@/lib/depth25d'
 import { wrapAngle180, type Point } from './rotateMath'
 
 export interface PreparedTransformTarget {
@@ -16,6 +17,8 @@ export interface PreparedTransformTarget {
   readonly originalLayer: Layer
   /** Evaluated parent-local TRS; the authored local anchor remains unchanged. */
   readonly transform: Readonly<Transform>
+  /** Placement basis: displayed parent plus local depth correction in 2.5D.
+   * Multiplying by the unprojected local TRS gives the displayed world matrix. */
   readonly parentWorld: Matrix2D
   readonly worldToParent: Matrix2D
   readonly worldMatrix: Matrix2D
@@ -70,19 +73,24 @@ export function prepareTransformTargets(
   if (!selection.ok) return selection
   const { roots, ancestors } = selection
   const frame = overrides ?? evaluateSceneFrame(scene, timeMs).overrides
+  const depth = depth25dFrame(scene, frame)
   const worldFor = createLayerWorldMatrixResolver(scene, timeMs, frame, index)
   const targets: PreparedTransformTarget[] = []
   for (const layer of roots) {
+    if (layer.camera25d) return failure('Use the 2.5D viewport camera Z control.', layer.id)
+    if (depth && !depth.visible(layer)) return failure('This plane is clipped by the 2.5D camera. Adjust its Z in viewport settings.', layer.id)
     if ([layer, ...ancestors.get(layer.id)!].some(item => item.locked || item.frozen)) {
       return failure('Unlock and unfreeze the layer and its parents before transforming.', layer.id)
     }
     if (hasTransformDriver(scene, layer)) return failure('Bake or convert the transform driver before editing its rendered pose.', layer.id)
     const parent = layer.parentId ? index.get(layer.parentId) : undefined
-    const parentWorld = parent ? worldFor(parent) : Matrix2D.identity()
+    const baseParent = parent ? worldFor(parent) : Matrix2D.identity()
+    const parentWorld = scene.composition.depth25d?.enabled
+      ? baseParent.multiply(resolveLayerProjectionMatrix(layer, scene, timeMs, frame, index)) : baseParent
     if (parentWorld.toArray().some(value => !Number.isFinite(value)) || Math.abs(parentWorld.determinant()) < 1e-9) {
       return failure('The parent transform is singular or non-finite.', layer.id)
     }
-    const transform = Object.freeze({ ...layer.transform, ...resolveDisplayTransform(layer, scene, timeMs, frame, undefined, index) })
+    const transform = Object.freeze({ ...layer.transform, ...resolvePlanarDisplayTransform(layer, scene, timeMs, frame, undefined, index) })
     if (Object.values(transform).some(value => !Number.isFinite(value))) return failure('The displayed transform is non-finite.', layer.id)
     const worldMatrix = parentWorld.multiply(transformMatrix(transform))
     const worldPivot = Object.freeze(parentWorld.applyToPoint({ x: transform.x + transform.anchorX, y: transform.y + transform.anchorY }))

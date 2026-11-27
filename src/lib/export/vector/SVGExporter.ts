@@ -72,6 +72,7 @@ const SUPPORTED = new Set<Layer['type']>(['shape', 'path', 'spline', 'text', 'gr
  * Invalid/oversized geometry, cycles and unsupported precision reject before
  * dense conversion. Unsupported layer kinds retain their existing warnings. */
 export function exportSVG(scene: ChronoScene, opts: SVGExportOptions = {}): SVGExportResult {
+  if (scene.composition.depth25d?.enabled) throw new Error('SVG output does not support the 2.5D Z camera. Use raster output or return to flat 2D.')
   assertBooleanOutput(scene)
   if (opts.animated && scene.layers.some(layer => Object.keys(layer.propertyExpressions?.fields ?? {}).length)) throw new Error('Animated SVG cannot evaluate live property expressions. Bake to keyframes or use raster output; a static SVG supports the selected frame.')
   measureJson(scene,{maxBytes:96*1024**2})

@@ -112,6 +112,7 @@ storybook-static/
 !/docs/en/scripting.md
 !/docs/tr/scripting.md
 !/docs/tr/mesh-skin2d.md
+!/docs/tr/depth25d.md
 !/docs/tr/boolean-expressions.md
 !/docs/tr/typed-input-expressions.md
 !/docs/tr/property-expressions.md

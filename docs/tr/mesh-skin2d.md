@@ -11,7 +11,7 @@ v0.6.0 ve v0.7.0–v0.9.0 kapsamları bu çalışmayla değiştirilmez.
 | S0 — durum düzeltmesi | Uygulandı | Mevcut Link & IK ve Mesh2D/cache temelleri yeniden yapılacak iş değildir. |
 | S1 — planar skin çekirdeği | Uygulandı; skin dilimi kabulü geçti | Inverse bind, dört etki, envelope, UV/topoloji korunumu, ortak render/bounds/picking, clone/save/load ve tanılar. |
 | S2 — ağırlık authoring | Uygulandı; skin dilimi kabulü geçti | Sayısal vertex ağırlıkları, Add/Subtract/Replace/Smooth viewport fırçası, kilitler, otomatik başlangıç dağılımı, tek Undo ve native MCP/Script. |
-| S3 — 2.5D | Bekliyor | Önce katman Z + yalnız Z kamera; ardından yerel mesh Z, perspektif UV, depth ve Bend/Twist. |
+| S3 — 2.5D | S3A uygulandı; S3B bekliyor | [Katman Z + yalnız Z kamera](depth25d.md) viewport seçeneği mevcut. Yerel mesh Z, perspektif UV, depth ve Bend/Twist ikinci dilimdir. |
 | S4 — kumaş ve sıvı | Mevcut V10-3/V10-4/V10-5 planları | Solver/backend kapıları, pin/field/collider, farklı typed cache'ler ve uçtan uca bake. |
 | S5 — ileri karakter | Bekliyor | Corrective morph, yüzey soketleri, el kavrama ve ayak temas aralıkları. |
 | S6 — esnek zincirler | Bekliyor | Rüzgârla sürülen açısal esneklik, sönüm, hareketli kök, collider ve deterministik bake. Bütün kumaş solver'ına bağımlı değildir. |
