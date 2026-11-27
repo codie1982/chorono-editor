@@ -99,3 +99,43 @@ export function textureGraphFixture(glb, mapSamples) {
   }
   return JSON.stringify(model)
 }
+
+/** Indexed nine-vertex curved patch for the live UV regression. Exact binary
+ * fractions on the starting atlas make the conflicting-pin case repeatable. */
+export function liveUnwrapFixture() {
+  const positions = [], normals = [], uvs = [], indices = []
+  for (let row = 0; row < 3; row++) for (let column = 0; column < 3; column++) {
+    const x = (column - 1) * .6, y = (row - 1) * .6
+    positions.push(x, y, .32 * x * x + .18 * y * y + .21 * x * y)
+    const nx = -.64 * x - .21 * y, ny = -.36 * y - .21 * x, length = Math.hypot(nx, ny, 1)
+    normals.push(nx / length, ny / length, 1 / length)
+    uvs.push(.125 + .375 * column, .875 - .375 * row)
+    if (row < 2 && column < 2) {
+      const a = row * 3 + column
+      indices.push(a, a + 1, a + 4, a, a + 4, a + 3)
+    }
+  }
+  const arrays = [Float32Array.from(positions), Float32Array.from(normals), Float32Array.from(uvs), Uint16Array.from(indices)]
+  const axes = [0, 1, 2].map(axis => Array.from({ length: 9 }, (_, index) => arrays[0][index * 3 + axis]))
+  const bytes = Buffer.concat(arrays.map(array => Buffer.from(array.buffer)))
+  let offset = 0
+  const bufferViews = arrays.map(array => {
+    const view = { buffer: 0, byteOffset: offset, byteLength: array.byteLength }
+    offset += array.byteLength
+    return view
+  })
+  return JSON.stringify({
+    asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: [0] }],
+    nodes: [{ name: 'BentPatch', mesh: 0 }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0, NORMAL: 1, TEXCOORD_0: 2 }, indices: 3, material: 0 }] }],
+    materials: [{ name: 'Patch surface', pbrMetallicRoughness: { baseColorFactor: [.85, .85, .85, 1], metallicFactor: 0, roughnessFactor: .8 } }],
+    buffers: [{ byteLength: bytes.length, uri: `data:application/octet-stream;base64,${bytes.toString('base64')}` }],
+    bufferViews,
+    accessors: [
+      { bufferView: 0, componentType: 5126, count: 9, type: 'VEC3', min: axes.map(axis => Math.min(...axis)), max: axes.map(axis => Math.max(...axis)) },
+      { bufferView: 1, componentType: 5126, count: 9, type: 'VEC3' },
+      { bufferView: 2, componentType: 5126, count: 9, type: 'VEC2' },
+      { bufferView: 3, componentType: 5123, count: indices.length, type: 'SCALAR' },
+    ],
+  })
+}

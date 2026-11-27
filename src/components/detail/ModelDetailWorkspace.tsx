@@ -187,17 +187,17 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
   }, [projectionFaces, uvChannel])
   const uvSelection = useModelUvSelection(projectionScope, uvTopology)
   const projection = useModelUvProjection(draft, model, projectionScope, projectionFaces, uvSelection.atlasFaces, uvDisabled || !projectionScope,
-    (source: Model3DData, projected: Readonly<Record<string, UvPoint>>, cuts) => {
+    (source: Model3DData, projected: Readonly<Record<string, UvPoint>>, cuts, pins) => {
       if (!uvChannel) throw new Error('Select a UV channel.')
       if (selectedPrimitive && restUvGeometry) {
         return updatePrimitive(source, selectedPrimitive.id, object =>
-          projectPrimitiveUv(object, primitiveUvSource(object, primitiveMeshSnapshot(object.geometry)), uvChannel.id, projected, cuts))
+          projectPrimitiveUv(object, primitiveUvSource(object, primitiveMeshSnapshot(object.geometry)), uvChannel.id, projected, cuts, pins))
       }
       const inventory = selectedResource?.inventory
       if (!uvNodeId || !importedMesh || !inventory || !primary?.inventory) throw new Error('Select an editable imported mesh.')
       const base = withModelContent(source, primary.inventory)
       const content = base.content!
-      const next = projectImportedUv(content.instances[instanceId], inventory, uvNodeId, importedMesh.id, uvChannel.id, projected, cuts)
+      const next = projectImportedUv(content.instances[instanceId], inventory, uvNodeId, importedMesh.id, uvChannel.id, projected, cuts, pins)
       return { ...base, content: { ...content, instances: { ...content.instances, [instanceId]: next } } }
     }, {
       world: source => selection && primary?.inspector?.uvWorldMatrix?.(source, { ...selection, meshId: importedMesh?.id }, lookup),
@@ -533,6 +533,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
   const registry = makeRegistry([
     { id: 'atlas', title: 'UV Layout', render: () => <ModelUvAtlas layout={uvLayout} mesh={uvMesh} imported={importedUv} channel={displayedChannel} pointId={uvPointId}
       selectedFaces={projection.selected} topology={displayedTopology} selection={uvSelection}
+      live={uvDisabled ? undefined : projection.live}
       onSelect={uvTopology && !uvDisabled && !projection.data ? (ids, mode) => {
         uvSelection.select('atlas', ids, mode)
         if (uvSelection.mode === 'point' && uvChannel && ids[0] && mode !== 'subtract') selectUvChannel(uvChannel.id, ids[0])

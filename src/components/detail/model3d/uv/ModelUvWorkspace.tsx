@@ -1,26 +1,37 @@
 'use client'
 
-import { useMemo, useRef, useState, type PointerEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import type { ModelUvEditableMesh, ModelUvLayout } from '@/lib/model3d/inspection/modelUvLayout'
 import type { ReactNode } from 'react'
 import type { MeshSnapshot } from '@/lib/model3d/modeling/poly/meshSnapshot'
-import type { ModelUvChannel } from '@/lib/model3d/uv/modelUvChannels'
+import { MAX_UV_COORDINATE, type ModelUvChannel, type UvPoint } from '@/lib/model3d/uv/modelUvChannels'
 import type { ImportedUvChannel } from '@/lib/model3d/uv/importedUvChannels'
 import type { PrimitiveUvChannel } from '@/lib/model3d/uv/primitiveUvChannels'
 import { selectionModeForModifiers, type SelectionMode } from '@/lib/selection/selectionGesture'
 import { pointInRect } from '@/lib/selection/canvasShapes'
 import type { UvTopology } from '@/lib/model3d/uv/uvTopology'
+import { PointerGestureSession, type PointerGestureSample } from '@/components/canvas/interactions/PointerGestureSession'
+import type { LiveUvPinHandle } from '@/lib/model3d/uv/unwrap/uvLivePinHandles'
+import type { useModelUvProjection } from './useModelUvProjection'
 import type { useModelUvSelection } from './useModelUvSelection'
 import styles from '../ModelTaskWorkspace.module.css'
 
 /** Display imported triangles or a native primitive's logical face corners.
  * U increases right and V up. The guide square is the source unit tile. */
-export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selectedFaces, topology, selection, onSelect, onPoint }: {
+export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selectedFaces, topology, selection, live, onSelect, onPoint }: {
   layout?: ModelUvLayout; mesh?: MeshSnapshot; imported?: ModelUvEditableMesh; channel?: ModelUvChannel; pointId?: string
   selectedFaces?: ReadonlySet<string>; topology?: UvTopology; selection?: ReturnType<typeof useModelUvSelection>
+  live?: ReturnType<typeof useModelUvProjection>['live']
   onSelect?(ids: readonly string[], mode: SelectionMode): void; onPoint(id: string): void
 }) {
   const [boxSelect, setBoxSelect] = useState(false)
+  const svg = useRef<SVGSVGElement>(null), pinGesture = useRef<PointerGestureSession>()
+  const liveRef = useRef(live)
+  liveRef.current = live
+  useEffect(() => () => {
+    pinGesture.current?.dispose()
+    pinGesture.current = undefined
+  }, [live?.scope, live?.enabled])
   const drag = useRef<{ anchor: { x: number; y: number }; mode: SelectionMode }>()
   const [bounds, setBounds] = useState<{ x: number; y: number; w: number; h: number }>()
   const mode = selection?.mode ?? 'face'
@@ -99,11 +110,39 @@ export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selecte
       edge.uses.some(use => inside(use.from.uv) && inside(use.to.uv))).map(edge => edge.id)
     onSelect(ids, state.mode)
   }
+  /** Capture the stable atlas surface so stage rerenders can move or split
+   * the visible UV corner without ending the native pointer gesture. */
+  const beginPinDrag = (handle: LiveUvPinHandle, target: UvPoint, event: PointerEvent<SVGCircleElement>) => {
+    const root = svg.current, ctm = root?.getScreenCTM()
+    if (!live || !root || !ctm || event.button !== 0 || pinGesture.current) return
+    event.preventDefault()
+    event.stopPropagation()
+    const inverse = ctm.inverse(), startX = event.clientX, startY = event.clientY, scope = live.scope
+    const start = new DOMPoint(startX, startY).matrixTransform(inverse)
+    let moved = false
+    const bound = (value: number) => Math.min(MAX_UV_COORDINATE, Math.max(-MAX_UV_COORDINATE, value))
+    /** Convert pointer displacement in the atlas view box to a UV delta. */
+    const sample = (point: PointerGestureSample, quality: 'interactive' | 'final') => {
+      const owner = liveRef.current
+      if (owner?.scope !== scope || !owner.enabled) return
+      if (!moved && Math.hypot(point.clientX - startX, point.clientY - startY) < 2) return
+      moved = true
+      const next = new DOMPoint(point.clientX, point.clientY).matrixTransform(inverse)
+      owner.move(handle.id, [bound(target[0] + (next.x - start.x) / 280), bound(target[1] - (next.y - start.y) / 280)], quality)
+    }
+    pinGesture.current = new PointerGestureSession({
+      eventTarget: window,
+      move: point => sample(point, 'interactive'),
+      up: point => { sample(point, 'final'); pinGesture.current = undefined },
+      cancel: () => { pinGesture.current = undefined; if (moved && liveRef.current?.scope === scope) liveRef.current.cancel() },
+      diagnostics: { owner: 'uv-live-pin' },
+    }, { pointerId: event.pointerId, currentTarget: root, button: event.button, pointerType: event.pointerType })
+  }
   const active = pointId && channel?.points[pointId]
   return <section aria-label="UV layout" data-uv-selection={selection?.atlas.join(' ')} className={styles.preview}>
     <div className={styles.previewBar}><strong>{channel?.name ?? layout?.name ?? 'UV layout'}</strong>{onSelect && <button type="button" className={styles.listButton}
       aria-pressed={boxSelect} onClick={() => setBoxSelect(value => !value)}>Box select UV</button>}<span className={styles.muted}>U / V</span></div>
-    <div className={styles.previewStage}>{outlines ? <svg role="img" aria-label="Source UV outlines" viewBox="0 0 320 320"
+    <div className={styles.previewStage}>{outlines ? <svg ref={svg} role="img" aria-label="Source UV outlines" viewBox="0 0 320 320"
       style={boxSelect && onSelect ? { cursor: 'crosshair', touchAction: 'none' } : undefined}
       onPointerDown={boxSelect && onSelect ? marquee : undefined} onPointerMove={boxSelect && onSelect ? marquee : undefined}
       onPointerUp={boxSelect && onSelect ? marquee : undefined} onPointerCancel={() => { drag.current = undefined; setBounds(undefined) }}>
@@ -134,6 +173,17 @@ export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selecte
             fill={highlighted ? '#fbbf24' : pin === 'hard' ? '#fb7185' : pin ? '#c084fc' : '#82ccff'} className={styles.uvPoint}
             pointerEvents={boxSelect || mode !== 'point' && !!onSelect ? 'none' : undefined}
             onClick={event => mode === 'point' && onSelect ? onSelect([id], selectionModeForModifiers(event)) : onPoint(id)}><title>{pin ? `${id} · ${pin} pin` : id}</title></circle>
+        })}
+        {!boxSelect && mode === 'point' && live?.enabled && live.handles.map(handle => {
+          const moved = live.state?.handle.id === handle.id
+          const target = moved && live.state ? live.state.target : handle.target
+          return <circle key={handle.id} data-uv-live-pin={handle.id} aria-label={`Move UV pin ${handle.pointId}`}
+            cx={atlasX(target[0])} cy={atlasY(target[1])} r={6} fill="#172033"
+            stroke={moved && live.state?.error ? '#f87171' : handle.hard ? '#fb7185' : '#c084fc'}
+            strokeWidth={2} style={{ cursor: 'grab', touchAction: 'none' }}
+            onPointerDown={event => beginPinDrag(handle, target, event)}>
+            <title>{`${handle.pointId} · ${handle.hard ? 'Hard' : 'Soft'} pin target`}</title>
+          </circle>
         })}
       </svg>
       {bounds && <rect x={bounds.x} y={bounds.y} width={bounds.w} height={bounds.h} fill="#38bdf828" stroke="#38bdf8" pointerEvents="none" />}

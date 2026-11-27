@@ -1,70 +1,131 @@
 import type { UvPin, UvPoint } from '../modelUvChannels'
 import type { UvPosition } from '../uvProjection'
 import type { UvDiskChart } from './uvDiskCharts'
-import { solveSparseUvRows, type UvLinearRow } from './sparseLeastSquares'
+import { SparseUvLeastSquares, type UvLinearRow, type UvSolveQuality } from './sparseLeastSquares'
 
 interface Targets {
   fixed: Map<number, UvPoint>
   soft: { vertex: number; point: UvPoint; weight: number }[]
 }
 
-/** Conformal solve over one triangulated disk. The real and imaginary rows
- * of the local Cauchy–Riemann residual are normalized by sqrt(2*area).
- * Fixed columns are eliminated exactly and soft pins add weighted rows.
+interface ConstrainedSystem {
+  key: string
+  variables: Int32Array
+  fixedRows: readonly UvLinearRow[]
+  solver: SparseUvLeastSquares
+  freeCount: number
+}
+
+/** Conformal solve over one triangulated disk. Cache the area-weighted
+ * geometry rows and elimination pattern while only the pin targets move.
  * Coordinates are solved in square texels and converted back to U/V.
  * Formula reference: Lévy et al., SIGGRAPH 2002, §§2.4–2.6.
  * https://brunolevy.github.io/papers/LSCM_SIGGRAPH_2002.pdf */
-export function solveLscm(chart: UvDiskChart, pins: Readonly<Record<string, UvPin>>, metric: UvPoint) {
-  const { fixed, soft } = userTargets(chart, pins)
-  const pinned = !!(fixed.size || soft.length)
-  const anchors = Array.from(fixed, ([vertex, point]) => ({ vertex, point })).concat(soft)
-  const first = anchors[0]
-  const origin: UvPoint = first?.point ?? [0, 0]
-  // Two distinct targets remove the similarity nullspace. Add a gauge only
-  // where there are too few authored constraints.
-  const independentlyAnchored = first && anchors.some(({ vertex, point }) => vertex !== first.vertex && !samePoint(point, first.point))
-  if (!independentlyAnchored) {
-    if (anchors.some(({ vertex }) => vertex !== first?.vertex))
-      throw new Error(`Chart ${chart.id} has coincident pin targets.`)
-    const from = first?.vertex ?? farthestBoundary(chart, chart.boundary[0])
-    const to = farthestBoundary(chart, from)
-    if (!first) fixed.set(from, origin)
-    const previous = chart.vertices[to][0].uv
-    const separation = Math.hypot((previous[0] - origin[0]) * metric[0], (previous[1] - origin[1]) * metric[1])
-    fixed.set(to, first && separation > 1e-8 ? previous : [origin[0] + 1 / metric[0], origin[1]])
+export class PreparedLscmChart {
+  private readonly rows: readonly UvLinearRow[]
+  private system?: ConstrainedSystem
+
+  constructor(private readonly chart: UvDiskChart) {
+    this.rows = chart.triangles.flatMap(triangle => {
+      const ids = triangle.indices
+      const [a, b, c] = ids.map(id => chart.vertices[id][0].position)
+      const { dx, dy } = triangleGradient(a, b, c, triangle.faceId)
+      const indices = ids.flatMap(id => [2 * id, 2 * id + 1])
+      return [
+        { indices, weights: dx.flatMap((weight, i) => [weight, -dy[i]]) },
+        { indices, weights: dy.flatMap((weight, i) => [weight, dx[i]]) },
+      ]
+    })
   }
 
-  const variables = new Int32Array(chart.vertices.length * 2).fill(-1), known = new Float64Array(variables.length)
-  let count = 0
-  chart.vertices.forEach((_, index) => {
-    const fixedPoint = fixed.get(index)
-    for (let axis = 0; axis < 2; axis++) {
-      const component = 2 * index + axis
-      if (fixedPoint) known[component] = (fixedPoint[axis] - origin[axis]) * metric[axis]
-      else variables[component] = count++
+  /** Eliminate exact targets and solve the remaining UVs. The warm start
+   * belongs to the last validated candidate in this same chart. */
+  solve(pins: Readonly<Record<string, UvPin>>, metric: UvPoint, quality: UvSolveQuality, warm?: readonly UvPoint[]) {
+    const chart = this.chart
+    const { fixed, soft } = userTargets(chart, pins)
+    const pinned = !!(fixed.size || soft.length)
+    const anchors = Array.from(fixed, ([vertex, point]) => ({ vertex, point })).concat(soft)
+    const first = anchors[0]
+    const origin: UvPoint = first?.point ?? [0, 0]
+    const independentlyAnchored = first && anchors.some(({ vertex, point }) => vertex !== first.vertex && !samePoint(point, first.point))
+    if (!independentlyAnchored) {
+      if (anchors.some(({ vertex }) => vertex !== first?.vertex))
+        throw new Error(`Chart ${chart.id} has coincident pin targets.`)
+      const from = first?.vertex ?? farthestBoundary(chart, chart.boundary[0])
+      const to = farthestBoundary(chart, from)
+      if (!first) fixed.set(from, origin)
+      const previous = chart.vertices[to][0].uv
+      const separation = Math.hypot((previous[0] - origin[0]) * metric[0], (previous[1] - origin[1]) * metric[1])
+      fixed.set(to, first && separation > 1e-8 ? previous : [origin[0] + 1 / metric[0], origin[1]])
     }
-  })
-  const rows: UvLinearRow[] = []
-  for (const triangle of chart.triangles) {
-    const ids = triangle.indices
-    const [a, b, c] = ids.map(id => chart.vertices[id][0].position)
-    const { dx, dy } = triangleGradient(a, b, c, triangle.faceId)
-    const columns = ids.flatMap(id => [2 * id, 2 * id + 1])
-    rows.push(constrainedRow(columns, dx.flatMap((weight, i) => [weight, -dy[i]]), 0, variables, known))
-    rows.push(constrainedRow(columns, dy.flatMap((weight, i) => [weight, dx[i]]), 0, variables, known))
+
+    const system = this.constrainedSystem(fixed, soft)
+    const { variables } = system
+    const known = new Float64Array(variables.length)
+    for (const [vertex, point] of Array.from(fixed)) {
+      for (let axis = 0; axis < 2; axis++) known[2 * vertex + axis] = (point[axis] - origin[axis]) * metric[axis]
+    }
+    const targets = system.fixedRows.map(row => {
+      let target = 0
+      for (let i = 0; i < row.indices.length; i++) target -= known[row.indices[i]] * row.weights[i]
+      return target
+    })
+    for (const { point, weight } of soft) {
+      for (let axis = 0; axis < 2; axis++) targets.push((point[axis] - origin[axis]) * metric[axis] * Math.sqrt(weight))
+    }
+    const initial = warm && new Float64Array(system.freeCount)
+    if (initial && warm) warm.forEach((point, vertex) => {
+      for (let axis = 0; axis < 2; axis++) {
+        const variable = variables[2 * vertex + axis]
+        if (variable >= 0) initial[variable] = (point[axis] - origin[axis]) * metric[axis]
+      }
+    })
+    const { values, iterations, converged } = system.solver.solve(targets, quality, initial)
+    const points = chart.vertices.map((_, id): UvPoint => {
+      const exact = fixed.get(id)
+      if (exact) return exact
+      return [values[variables[2 * id]] / metric[0] + origin[0], values[variables[2 * id + 1]] / metric[1] + origin[1]]
+    })
+    return { points, pinned, iterations, converged }
   }
-  for (const { vertex, point, weight } of soft) {
-    const strength = Math.sqrt(weight)
-    for (let axis = 0; axis < 2; axis++)
-      rows.push(constrainedRow([2 * vertex + axis], [strength], (point[axis] - origin[axis]) * metric[axis] * strength, variables, known))
+
+  /** Reuse the sparse index mapping and diagonal for an unchanged set of
+   * exact constraints and weighted rows. The pin values are not in the key. */
+  private constrainedSystem(fixed: Targets['fixed'], soft: Targets['soft']): ConstrainedSystem {
+    const key = JSON.stringify([Array.from(fixed.keys()), soft.map(({ vertex, weight }) => [vertex, weight])])
+    if (this.system?.key === key) return this.system
+    const variables = new Int32Array(this.chart.vertices.length * 2).fill(-1)
+    let freeCount = 0
+    this.chart.vertices.forEach((_, vertex) => {
+      if (!fixed.has(vertex)) for (let axis = 0; axis < 2; axis++) variables[2 * vertex + axis] = freeCount++
+    })
+    const fixedRows: UvLinearRow[] = []
+    const rows = this.rows.map(({ indices, weights }) => {
+      const fixedIndices: number[] = [], fixedWeights: number[] = [], freeIndices: number[] = [], freeWeights: number[] = []
+      indices.forEach((column, i) => {
+        const weight = weights[i]
+        if (!weight) return
+        const variable = variables[column]
+        if (variable < 0) {
+          fixedIndices.push(column)
+          fixedWeights.push(weight)
+        } else {
+          freeIndices.push(variable)
+          freeWeights.push(weight)
+        }
+      })
+      fixedRows.push({ indices: fixedIndices, weights: fixedWeights })
+      return { indices: freeIndices, weights: freeWeights }
+    })
+    for (const { vertex, weight } of soft) {
+      for (let axis = 0; axis < 2; axis++) {
+        const variable = variables[2 * vertex + axis]
+        rows.push(variable < 0 ? { indices: [], weights: [] } : { indices: [variable], weights: [Math.sqrt(weight)] })
+      }
+    }
+    this.system = { key, variables, fixedRows, freeCount, solver: new SparseUvLeastSquares(rows, freeCount) }
+    return this.system
   }
-  const { values, iterations } = solveSparseUvRows(rows, count)
-  const points = chart.vertices.map((_, id): UvPoint => {
-    const exact = fixed.get(id)
-    if (exact) return exact
-    return [values[variables[2 * id]] / metric[0] + origin[0], values[variables[2 * id + 1]] / metric[1] + origin[1]]
-  })
-  return { points, pinned, iterations }
 }
 
 /** Validate and deduplicate corner-keyed targets on the actual chart vertices. */
@@ -124,19 +185,4 @@ function triangleGradient(a: UvPosition, b: UvPosition, c: UvPosition, faceId: s
   if (!(area > Math.max(length, second) ** 2 * 1e-12)) throw new Error(`Face ${faceId} has a degenerate triangle.`)
   const across = (x * p + y * q + z * r) / length, height = area / length, scale = Math.sqrt(area)
   return { dx: [-height / scale, height / scale, 0], dy: [(across - length) / scale, -across / scale, length / scale] }
-}
-
-/** Move fixed-coordinate contributions to the row's right-hand side. */
-function constrainedRow(columns: readonly number[], coefficients: readonly number[], target: number,
-  variables: Int32Array, known: Float64Array): UvLinearRow {
-  const indices: number[] = [], weights: number[] = []
-  columns.forEach((column, i) => {
-    const weight = coefficients[i]
-    if (!weight) return
-    if (variables[column] < 0) target -= known[column] * weight
-    else {
-      indices.push(variables[column]); weights.push(weight)
-    }
-  })
-  return { indices, weights, target }
 }

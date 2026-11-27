@@ -1,6 +1,6 @@
 import type { ModelContentInstance, ModelInventory } from '../content/types'
 import { MATERIAL_TEXTURE_PORTS, type MaterialTexturePortId } from '../material/materialGraph'
-import { applyUvChannelEdit, patchUvEdges, MODEL_UV_ATTRIBUTES, validUvChannelHeader, validUvPoint, type ModelUvChannel, type ModelUvEdit, type UvEdgeEdit, type UvPoint } from './modelUvChannels'
+import { applyUvChannelEdit, patchUvEdges, MODEL_UV_ATTRIBUTES, validUvChannelHeader, validUvPoint, type ModelUvChannel, type ModelUvEdit, type UvEdgeEdit, type UvPin, type UvPoint } from './modelUvChannels'
 
 export const IMPORTED_UV_POINT_LIMIT = 8192
 export const IMPORTED_UV_FACE_LIMIT = 8192
@@ -160,12 +160,12 @@ export function editImportedUv(instance: ModelContentInstance, inventory: ModelI
 /** Install a projected corner patch. Unselected corners keep both their
  * explicit values and original shared-vertex mappings. */
 export function projectImportedUv(instance: ModelContentInstance, inventory: ModelInventory, owner: string, meshId: string,
-  channelId: string, projected: Readonly<Record<string, UvPoint>>, cuts: readonly string[] = []): ModelContentInstance {
+  channelId: string, projected: Readonly<Record<string, UvPoint>>, cuts: readonly string[] = [], pins?: Readonly<Record<string, UvPin>>): ModelContentInstance {
   const mesh = editableUvMesh(instance, inventory, owner, meshId)
   const channels = importedUvChannels(mesh, instance.meshUvs?.[owner]?.[meshId])
   if (!channels.some(channel => channel.id === channelId)) throw new Error('The UV channel no longer exists.')
   return putUvChannels(instance, inventory, owner, meshId, channels.map(channel =>
-    channel.id === channelId ? { ...patchUvEdges(channel, 'cut', cuts), corners: { ...channel.corners, ...projected } } : channel))
+    channel.id === channelId ? { ...patchUvEdges(channel, 'cut', cuts), corners: { ...channel.corners, ...projected }, ...(pins && { pins }) } : channel))
 }
 
 /** Author channel-local seam or cut metadata. A cut also takes ownership of

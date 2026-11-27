@@ -6,6 +6,7 @@ import type { UvTopology } from '@/lib/model3d/uv/uvTopology'
 import type { useModelUvProjection } from './useModelUvProjection'
 import type { useModelUvSelection } from './useModelUvSelection'
 import { ModelNumber } from '../ModelNumber'
+import { ModelUvLivePinInput } from './ModelUvLivePinInput'
 import styles from '../ModelTaskWorkspace.module.css'
 
 /** Author exact or weighted targets for selected UV copies and run the LSCM
@@ -19,8 +20,11 @@ export function ModelUvUnwrapControls({ topology, channel, selection, projection
   onEdit(edit: ModelUvEdit): void
 }) {
   const [soft, setSoft] = useState(false), [weight, setWeight] = useState(10)
-  const { unwrap, data } = projection
-  const locked = disabled || !!data || unwrap.solving
+  const { unwrap, data, live } = projection
+  const [pinId, setPinId] = useState('')
+  const locked = disabled || !!data || unwrap.solving || !!live.state
+  const handle = live.handles.find(item => item.id === (live.state?.handle.id ?? pinId)) ?? live.handles[0]
+  const target = live.state?.target ?? handle?.target
   const points = useMemo(() => {
     if (selection.mode !== 'point') return []
     const selected = new Set(selection.atlas)
@@ -50,13 +54,36 @@ export function ModelUvUnwrapControls({ topology, channel, selection, projection
           onClick={() => edit(true)}>Unpin selected UVs</button>
       </div>
     </details>
+    <label className="flex items-center gap-2"><input type="checkbox" checked={live.enabled}
+      disabled={disabled || unwrap.solving || !!data && !live.state}
+      onChange={event => live.setEnabled(event.target.checked)} />Live Unwrap</label>
+    {live.enabled && selection.mode === 'point' && handle && target && <>
+      <label className={styles.field}>Live pin
+        <select value={handle.id} disabled={disabled || live.state?.busy} onChange={event => {
+          live.cancel()
+          setPinId(event.target.value)
+        }}>
+          {live.handles.map(item => <option key={item.id} value={item.id}>{item.pointId} · {item.hard ? 'Hard' : 'Soft'}</option>)}
+        </select>
+      </label>
+      <ModelUvLivePinInput key={`${live.scope}/${handle.id}/${target.join('/')}`} handle={handle} target={target}
+        disabled={disabled || !!live.state?.busy} onMove={(id, point) => live.move(id, point, 'final')} />
+    </>}
+    {live.error && <p role="alert">{live.error}</p>}
+    {live.state?.error && <p role="alert">{live.state.error}</p>}
+    {live.state && <div role="status" className={styles.muted}>
+      {live.state.busy ? 'Solving pin move…' : live.state.canApply ? 'Pin move ready' : live.state.error ? 'Last valid UVs' : 'Live pin preview'}
+    </div>}
     {unwrap.error && <p role="alert">{unwrap.error}</p>}
     {unwrap.solving && <div role="status" className={styles.muted}>Solving LSCM…</div>}
     {unwrap.result && <div role="status" className={styles.muted}>
       {unwrap.result.chartCount} {unwrap.result.chartCount === 1 ? 'chart' : 'charts'} · {unwrap.result.cuts.length} cuts · {unwrap.result.iterations} iterations
     </div>}
     <div className={styles.uvActions}>
-      {unwrap.result ? <>
+      {live.state ? <>
+        <button type="button" className={styles.primary} disabled={!live.state.canApply} onClick={projection.apply}>Apply pin move</button>
+        <button type="button" className={styles.listButton} onClick={live.cancel}>Cancel pin move</button>
+      </> : unwrap.result ? <>
         <button type="button" className={styles.primary} onClick={projection.apply}>Apply unwrap</button>
         <button type="button" className={styles.listButton} onClick={projection.cancel}>Cancel unwrap</button>
       </> : unwrap.solving ? <button type="button" className={styles.listButton} onClick={unwrap.stop}>Stop unwrap</button>

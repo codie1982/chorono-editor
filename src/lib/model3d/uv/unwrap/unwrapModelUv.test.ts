@@ -5,7 +5,9 @@ import { buildUvTopology, uvEdgeId, type UvMeshFace } from '../uvTopology'
 import type { UvPoint } from '../modelUvChannels'
 import type { UvPosition } from '../uvProjection'
 import { extractUvDiskCharts } from './uvDiskCharts'
-import { unwrapModelUv } from './unwrapModelUv'
+import { PreparedUvUnwrap, unwrapModelUv } from './unwrapModelUv'
+import { uvLivePinHandles } from './uvLivePinHandles'
+import { moveUvPinTargets } from './liveUvUnwrapProtocol'
 import { validateUnwrappedUv } from './validateUvLayout'
 
 const positions: readonly UvPosition[] = [[0, 0, 0], [2, 0, 0], [2, 1, 0], [0, 1, 0]]
@@ -101,6 +103,33 @@ describe('pinned LSCM unwrap', () => {
   it('diagnoses a bow tie in the source rather than welding its disconnected fans', () => {
     const source = topology(meshFaces([...positions, [-1, 0, 0], [0, -1, 0]], [[0, 1, 2], [0, 4, 5]]))
     expect(() => extractUvDiskCharts(source, ['f0'], true)).toThrow('bow tie')
+  })
+
+  it('reuses the checked layout and keeps exact targets when a live pin moves', () => {
+    const source = topology(meshFaces(positions, [[0, 1, 2, 3]]))
+    const prepared = new PreparedUvUnwrap({ topology: source, faceIds: ['f0'], autoCut: false })
+    const pins = { c0: { uv: [.125, .25] as const }, c1: { uv: [.625, .25] as const } }
+    const first = prepared.solve(pins, 'final')
+    expect(first.iterations).toBeGreaterThan(0)
+    expect(prepared.solve(pins, 'interactive').iterations).toBe(0)
+    expect(() => prepared.solve(moveUvPinTargets(pins, ['c0'], [.625, .25]), 'interactive')).toThrow('coincident')
+    expect(prepared.solve(pins, 'interactive').iterations).toBe(0)
+    const next = prepared.solve(moveUvPinTargets(pins, ['c0'], [.25, .25]), 'final')
+    expect(next.corners.c0).toEqual([.25, .25])
+    expect(next.corners.c1).toEqual(first.corners.c1)
+    expect(next.corners.c2[1]).toBeCloseTo(.4375, 9)
+    expect(next.converged).toBe(true)
+  })
+
+  it('groups pinned corner copies across a joined UV vertex and respects a seam', () => {
+    const faces = meshFaces(positions, [[0, 1, 2], [0, 2, 3]])
+    const pins = { c0: { uv: [0, 0] as const }, c3: { uv: [0, 0] as const } }
+    const joined = uvLivePinHandles(topology(faces), pins)
+    expect(joined).toHaveLength(1)
+    expect(joined[0].pinIds).toEqual(['c0', 'c3'])
+    expect(joined[0].faceIds).toEqual(['f0', 'f1'])
+    const split = uvLivePinHandles(topology(faces, ['v0_v2']), pins)
+    expect(split.map(handle => handle.pinIds)).toEqual([['c0'], ['c3']])
   })
 
   it('rejects global overlaps and flipped triangles while allowing shared edges', () => {

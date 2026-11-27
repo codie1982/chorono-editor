@@ -207,7 +207,28 @@ geçersiz olur. **Apply unwrap**, koordinatları ve önizlenen kesikleri
 tek Undo adımında yazar. **Cancel unwrap** önceki örneklemeyi geri getirir.
 [LSCM yöntemi ve gradyan denklemleri](https://brunolevy.github.io/papers/LSCM_SIGGRAPH_2002.pdf)
 
-Bu teslim P1'in açılım temelidir. Pin sürüklerken Live Unwrap, güvenli
-alternatif başlangıç, Relax, Stitch/Weld, Align/Mirror/snap ve bozulma,
-çakışma ve texel yoğunluğu araçları P1 kapsamında ilerler. P2–P5'in
+## P1 ikinci teslim · Live Unwrap
+
+**UV → UV Unwrap** bölümünde **Live Unwrap**'ı aç ve **Point** modunda
+atlas üzerindeki pin hedefini sürükle. Aynı bağlı UV noktasını paylaşan
+pinler birlikte taşınır. Dikiş veya kesikle ayrılmış kopyalar bağımsız
+kalır. Klavye ile düzenlemek için **Live pin** listesinden hedefi seç,
+U/V değerlerini gir ve **Preview pin move**'u kullan.
+
+Her taşıma oturumu, ilgili adaları ve LSCM sistemini bir Worker'da hazırlar.
+Worker bir çözüm çalıştırırken yalnız en yeni bekleyen konumu saklar.
+Sürükleme çözümü, son geçerli koordinatlardan başlar. Geçerli sonuç atlası
+ve 3D materyali birlikte günceller. Sonlu koordinat, pin, yön veya çakışma
+denetimi başarısız olursa son geçerli görüntü kalır. İşaretçi bırakıldığında
+son konum tam yakınsama toleransıyla yeniden çözülür.
+
+**Apply pin move**, doğrulanan son hedefi, UV'leri ve varsa yeni kesikleri
+tek Undo adımında kaydeder. **Cancel pin move**, Esc, kaynak revizyonu
+değişikliği veya etkin mesh ve kanalın değişmesi işi kapatır ve taslak
+önizlemeyi kaldırır. Paketli editörde T15–T17 için eğri bir indexed glTF
+yamasında Checker önizlemesi, geçersiz pin, iptal, değişen revizyon, tek
+Undo/Redo ve dışa aktarılan GLB koordinatları doğrulanır.
+
+P1'de güvenli alternatif başlangıç, Relax, Stitch/Weld, Align/Mirror/Snap
+ve bozulma, çakışma, alan ve texel yoğunluğu araçları kalır. P2–P5'in
 teslim ve kabul koşulları yukarıdaki sırada devam eder.

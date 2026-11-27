@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { _electron as electron } from 'playwright'
-import { textureGraphFixture, workspaceFixture } from './workspace-fixture.mjs'
+import { liveUnwrapFixture, textureGraphFixture, workspaceFixture } from './workspace-fixture.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const desktopOutput = process.env.CHORONO_DESKTOP_OUTPUT_ROOT ?? join(root, 'build', 'desktop')
@@ -2532,6 +2532,157 @@ async function exerciseImportedUvLscm(application, page, profile, screenshot) {
   console.log('Imported LSCM: selected GLB triangle is conformal and shared unselected corners keep their source UVs.')
 }
 
+/** Verify interactive and final solves on a curved indexed patch. A delayed
+ * real worker request also exercises revision invalidation while solving. */
+async function exerciseUvLiveUnwrap(application, page, profile, screenshot) {
+  const name = 'Live Unwrap patch'
+  const modes = page.getByRole('navigation', { name: 'Editor mode' })
+  await modes.getByRole('button', { name: '3D Modeling', exact: true }).click()
+  const fixture = join(profile, `${name}.gltf`)
+  await writeFile(fixture, liveUnwrapFixture())
+  const [picker] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Open GLB / glTF', exact: true }).click()])
+  await picker.setFiles(fixture)
+  await page.getByRole('searchbox', { name: 'Search 3D scene' }).fill('BentPatch')
+  await page.getByRole('treeitem', { name: 'BentPatch', exact: true }).click()
+  const workspaces = page.getByRole('navigation', { name: '3D workspace · Beta' })
+  const go = label => workspaces.getByRole('button', { name: label, exact: true }).click()
+  await go('Material')
+  const graph = page.getByRole('region', { name: 'Material graph', exact: true })
+  const connections = graph.getByRole('region', { name: 'Node connections', exact: true })
+  await page.getByRole('region', { name: 'Material node library', exact: true }).getByRole('button', { name: 'Add Checker', exact: true }).click()
+  await connectMaterialGraphPorts(connections, 'Color Texture on Checker 1', 'Base Color Map on Material Output')
+
+  /** Read the prepared mesh's actual GLB draw stream before or after the edit. */
+  const exportPatch = async filename => {
+    await go('Export')
+    const file = join(profile, filename)
+    const glb = await saveModelGlb(application, page, file), bytes = await readFile(file)
+    const primitive = glb.meshes[glb.nodes.find(node => node.name === 'BentPatch').mesh].primitives[0]
+    return { file, glb, primitive, bytes, stream: glbUvDrawStream(bytes, glb, primitive, 0) }
+  }
+  const original = await exportPatch('live-unwrap-source.glb')
+  await go('UV')
+  const uv = page.getByRole('region', { name: 'UV inspector', exact: true })
+  const selection = uv.getByRole('region', { name: 'UV selection', exact: true })
+  const unwrap = uv.getByRole('region', { name: 'UV Unwrap', exact: true })
+  const atlas = page.getByRole('region', { name: 'UV layout', exact: true })
+  const viewport = page.getByRole('region', { name: '3D viewport 1', exact: true })
+  const canvas = await viewport.locator('canvas').elementHandle()
+  const read = () => canvas.evaluate(el => el.toDataURL())
+  const waitForImage = (original, equals) => page.waitForFunction(({ canvas, original, equals }) =>
+    (canvas.toDataURL() === original) === equals, { canvas, original, equals })
+  const button = label => unwrap.getByRole('button', { name: label, exact: true })
+  const status = unwrap.getByRole('status')
+  const apply = button('Apply pin move')
+  const undo = page.getByRole('button', { name: 'Undo', exact: true }).last()
+  const redo = page.getByRole('button', { name: 'Redo', exact: true }).last()
+  await viewport.getByRole('button', { name: 'Frame selection', exact: true }).click()
+  await selection.getByRole('combobox', { name: 'UV component', exact: true }).selectOption('point')
+  await selection.getByRole('listbox', { name: 'UV points', exact: true }).selectOption(['p0', 'p8'])
+  await button('Pin selected UVs').click()
+  await unwrap.getByRole('checkbox', { name: 'Live Unwrap', exact: true }).check()
+  const firstPin = atlas.locator('[data-uv-live-pin="c0"]')
+  const baseline = await read()
+  const bounds = await firstPin.boundingBox()
+  assert.ok(bounds)
+  const x = bounds.x + bounds.width / 2, y = bounds.y + bounds.height / 2
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  try {
+    await page.mouse.move(x + 18, y - 9, { steps: 4 })
+    await status.filter({ hasText: 'Live pin preview' }).waitFor()
+    await waitForImage(baseline, false)
+    assert.equal(await apply.isDisabled(), true)
+  } finally { await page.mouse.up() }
+  await status.filter({ hasText: 'Pin move ready' }).waitFor()
+  const lastGood = await read()
+
+  const pinU = unwrap.getByRole('textbox', { name: 'Live pin U', exact: true })
+  const pinV = unwrap.getByRole('textbox', { name: 'Live pin V', exact: true })
+  await enterNumber(pinU, .875)
+  await enterNumber(pinV, .875)
+  await button('Preview pin move').click()
+  await unwrap.getByRole('alert').filter({ hasText: /coincident hard pins/ }).waitFor()
+  assert.equal(await apply.isDisabled(), true)
+  assert.equal(await read(), lastGood)
+  await button('Cancel pin move').click()
+  await waitForImage(baseline, true)
+  assert.equal(await firstPin.getAttribute('cx'), '55')
+
+  await page.evaluate(() => {
+    const post = Worker.prototype.postMessage, held = []
+    Worker.prototype.postMessage = function (message, ...args) {
+      if (message?.kind === 'solve' && message.solve?.quality === 'final') {
+        held.push(() => post.call(this, message, ...args))
+      } else post.call(this, message, ...args)
+    }
+    window.choronoLiveUnwrapSmoke = {
+      held,
+      restore() {
+        Worker.prototype.postMessage = post
+        for (const release of held) release()
+        delete window.choronoLiveUnwrapSmoke
+      },
+    }
+  })
+  try {
+    await enterNumber(pinU, .25)
+    await button('Preview pin move').click()
+    await page.waitForFunction(() => window.choronoLiveUnwrapSmoke.held.length === 1)
+    await undo.press('Enter')
+    await firstPin.waitFor({ state: 'hidden' })
+    await apply.waitFor({ state: 'hidden' })
+  } finally {
+    await page.evaluate(() => window.choronoLiveUnwrapSmoke?.restore())
+  }
+  await waitForImage(baseline, true)
+  await redo.press('Enter')
+  await firstPin.waitFor()
+  assert.equal(await firstPin.getAttribute('cx'), '55')
+
+  await enterNumber(pinU, .25)
+  await enterNumber(pinV, .21875)
+  await button('Preview pin move').click()
+  await status.filter({ hasText: 'Pin move ready' }).waitFor()
+  if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-live-unwrap-preview.png'), animations: 'disabled' })
+  const last = await read()
+  await apply.click()
+  await apply.waitFor({ state: 'hidden' })
+  await waitForImage(last, true)
+  await undo.press('Enter')
+  await waitForImage(baseline, true)
+  assert.equal(await firstPin.getAttribute('cx'), '55')
+  await redo.press('Enter')
+  await waitForImage(last, true)
+  assert.equal(await firstPin.getAttribute('cx'), '90')
+  await canvas.dispose()
+
+  const out = await exportPatch('live-unwrap-bent-patch.glb')
+  assert.deepEqual(out.stream.map(point => point.position), original.stream.map(point => point.position))
+  assert.deepEqual(out.stream[0].uv, [.25, .78125])
+  const end = original.stream.at(-2).position
+  const secondPin = out.stream.filter(point => point.position.every((value, axis) => value === end[axis]))
+  assert.ok(secondPin.length > 0 && secondPin.every(point => point.uv[0] === .875 && point.uv[1] === .125))
+  assert.ok(out.stream.some((point, i) => i !== 0 && point.uv.some((value, axis) => value !== original.stream[i].uv[axis])))
+  const map = out.glb.materials[out.primitive.material].pbrMetallicRoughness.baseColorTexture
+  assert.deepEqual(await readGlbImagePixels(page, out.file, out.glb, map, [[16, 16], [48, 16]]),
+    [[19, 52, 74, 255], [242, 241, 208, 255]])
+  if (screenshot) await writeFile(join(desktopOutput, 'live-unwrap-bent-patch.glb'), out.bytes)
+
+  await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
+  const scene = page.getByRole('list', { name: 'Project 3D scenes' }).getByRole('button', { name, exact: true })
+  await scene.waitFor()
+  const document = await saveProject(application, page, join(profile, 'live-unwrap.chorono.json'))
+  const instance = document.projectModelScenes.find(item => item.name === name).model3d.content.instances.primary
+  const mesh = Object.values(instance.meshUvs)[0].g0
+  assert.deepEqual(mesh.channels[0].pins.c0.uv, [.25, .21875])
+  await chooseCommand(page, 'Edit', 'Undo')
+  await chooseCommand(page, 'Edit', 'Undo')
+  await scene.waitFor({ state: 'hidden' })
+  await modes.getByRole('button', { name: '2D Graphics', exact: true }).click()
+  console.log('Live Unwrap: curved patch drag, final pin targets, rejected candidate, Cancel, stale revision, single Undo and GLB verified.')
+}
+
 /** Verify the 2D rail's keyboard navigation, menu parity and left popover. */
 async function exerciseDesktopChrome(application, page, screenshot) {
   const menuBar = page.getByRole('navigation', { name: 'Application menu' })
@@ -2984,6 +3135,7 @@ async function smoke() {
     await exerciseUvProjectionFrames(application, page, profile, screenshot)
     await exerciseUvLscm(application, page, profile, screenshot)
     await exerciseImportedUvLscm(application, page, profile, screenshot)
+    await exerciseUvLiveUnwrap(application, page, profile, screenshot)
     const output = await saveProject(application, page, join(profile, 'saved.chorono.json'))
     assert.ok(output.layers.some(layer => layer.name === 'Desktop smoke headline'))
     assert.equal(output.layers.some(layer => layer.type === 'model3d'), false)
