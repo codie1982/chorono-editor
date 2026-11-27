@@ -53,7 +53,7 @@ import { ModelSceneObjectInspector } from './model3d/ModelSceneObjectInspector'
 import { ModelUvAtlas, ModelUvInspector } from './model3d/uv/ModelUvWorkspace'
 import { ModelTextureInspector, ModelTexturePreview } from './model3d/texture/ModelTextureWorkspace'
 import { ModelMaterialSlots } from './model3d/ModelMaterialSlots'
-import { ModelMaterialNodes, type MaterialNodeSelection, type MaterialNodeView } from './model3d/material/ModelMaterialNodes'
+import { ModelMaterialNodes, type MaterialNodeSelection } from './model3d/material/ModelMaterialNodes'
 import { ModelMaterialNodeLibrary } from './model3d/material/ModelMaterialNodeLibrary'
 import { modelMaterialTarget } from './model3d/material/modelMaterialTarget'
 import type { ModelMaterial } from '@/lib/model3d/content/types'
@@ -99,7 +99,6 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
   const [uvSet, setUvSet] = useState('UV0')
   const [textureIndex, setTextureIndex] = useState(0)
   const [materialId, setMaterialId] = useState<string>()
-  const [materialView, setMaterialView] = useState<MaterialNodeView>('nodes')
   const [materialNode, setMaterialNode] = useState<{ target: string; node: MaterialNodeSelection }>()
   const [rigTool, setRigTool] = useState<RigTool>('motion')
   const [rigPreview, setRigPreview] = useState<ModelRigPreview>()
@@ -273,7 +272,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
     const expanded = ids.flatMap(id => expandPolySelection(mesh, current.mode, id))
     return { ...current, ids: updatePolySelection(current.ids, expanded, mode) }
   })
-  /** Both material views commit one validated patch to the same detail draft. */
+  /** The material graph and library commit validated patches to the same draft. */
   const updateMaterial = (patch: Partial<ModelMaterial>) => {
     if (!materialTarget || stale) return
     try { change(materialTarget.apply(patch)) }
@@ -308,7 +307,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
       <ModelMaterialSlots target={activeObject} slots={materialSlots} active={activeMaterial} onSelect={setMaterialId} />
     </div> },
     { id: 'material-graph', title: 'Material Graph', closable: false, render: () => <ModelMaterialNodes target={materialTarget}
-      view={materialView} onView={setMaterialView} active={materialNode?.target === materialTarget?.keyRoot ? materialNode?.node : undefined}
+      active={materialNode?.target === materialTarget?.keyRoot ? materialNode?.node : undefined}
       onSelect={selectMaterialNode} disabled={stale} onChange={updateMaterial} /> },
     { id: 'skeleton', title: 'Skeleton', render: () => <div className={styles.modelPanelScroll}>
       <ModelRigSkeleton target={instance?.name ?? session.layer.name} nodes={rigNodes} active={selectedJoint?.id}

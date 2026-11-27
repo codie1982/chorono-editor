@@ -10,14 +10,13 @@ import { ModelNumber } from '../ModelNumber'
 import type { ModelMaterialTarget } from './modelMaterialTarget'
 import styles from './ModelMaterialNodes.module.css'
 
-export type MaterialNodeView = 'nodes' | 'stack'
 export type MaterialNodeSelection = { kind: 'base' } | { kind: 'image'; slot: ModelTextureInputSpec[0] } | { kind: 'layer'; id: string }
 const nodeNames = { surface: 'Surface Layer', color: 'Color Layer', roughness: 'Roughness Layer', metalness: 'Metallic Layer' } as const
 const noNodes: readonly MaterialNode[] = []
 
-/** Edit a selected surface, image binding or layer in either view of the same material. */
-export function ModelMaterialNodes({ target, view, onView, active, onSelect, disabled, onChange }: {
-  target?: ModelMaterialTarget; view: MaterialNodeView; onView(view: MaterialNodeView): void
+/** Edit a selected surface, image binding or layer in its material's ordered graph. */
+export function ModelMaterialNodes({ target, active, onSelect, disabled, onChange }: {
+  target?: ModelMaterialTarget
   active?: MaterialNodeSelection; onSelect(node?: MaterialNodeSelection): void; disabled?: boolean; onChange(patch: Partial<ModelMaterial>): void
 }) {
   const stack = target?.surface.stack ?? noNodes
@@ -51,27 +50,16 @@ export function ModelMaterialNodes({ target, view, onView, active, onSelect, dis
     <span title={image}>{label} · {image}</span>
   </button>)
   return <section aria-label="Material graph" className={styles.panel}>
-    <header className={styles.bar}>
-      <div role="group" aria-label="Material graph view" className={styles.tabs}>
-        <button type="button" aria-pressed={view === 'nodes'} onClick={() => onView('nodes')}>Node Editor</button>
-        <button type="button" aria-pressed={view === 'stack'} onClick={() => onView('stack')}>Stack</button>
-      </div>
-      {target && <span className={styles.target} title={target.title}>{target.title}</span>}
-    </header>
+    {target && <header className={styles.bar} title={target.title}>{target.title}</header>}
     {target && output ? <div className={styles.body}>
-      {view === 'nodes' ? <div className={styles.graph} role="region" aria-label="Node connections" tabIndex={0}>
+      <div className={styles.graph} role="region" aria-label="Node connections" tabIndex={0}>
         <div className={styles.chain}>
           {imageNodes.length > 0 && <><div className={styles.textureNodes}>{imageNodes}</div><Connector /></>}
           {base}
           {stack.map((node, i) => <Fragment key={node.id}><Connector bypassed={!node.enabled} />{chooseNode(node, i)}</Fragment>)}
           <Connector /><SurfaceCard title="Material Output" surface={output} />
         </div>
-      </div> : <ol className={styles.stack} aria-label="Material stack">
-        {imageNodes.map((node, i) => <li key={connectedInputs[i].input[0]}>{node}</li>)}
-        <li>{base}</li>
-        {stack.map((node, i) => <li key={node.id}>{chooseNode(node, i)}</li>)}
-        <li><SurfaceCard title="Material Output" surface={output} /></li>
-      </ol>}
+      </div>
       <aside aria-label="Material node settings" className={styles.settings}>
         {active?.kind === 'base' ? <fieldset disabled={disabled}>
           <ModelMaterialPanel title="Base Surface" surface={target.surface} textures={target.textures} keyRoot={target.keyRoot} onChange={onChange} />
@@ -113,7 +101,7 @@ function SurfaceCard({ title, surface, pressed, onSelect }: {
     : <div className={styles.surface}>{values}</div>
 }
 
-/** A socket link for one stage in the same ordering shown by Stack. */
+/** A socket link to the next stage in material evaluation order. */
 function Connector({ bypassed }: { bypassed?: boolean }) {
   return <svg aria-hidden="true" className={styles.connector} viewBox="0 0 32 16">
     <path d="M4 8H28" fill="none" stroke="currentColor" strokeWidth="1.5" strokeDasharray={bypassed ? '3 3' : undefined} />
