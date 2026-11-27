@@ -1,0 +1,38 @@
+import type { GlbMaterialCapability, ModelGlbReport as Report } from '@/lib/model3d/render/modelGlbReport'
+import styles from './ModelTaskWorkspace.module.css'
+
+const labels: Record<GlbMaterialCapability, string> = {
+  native: 'Native', baked: 'Baked on export', approximate: 'Approximate', 'needs-bake': 'Bake required', unsupported: 'Unsupported',
+}
+
+/** Present each visible material’s GLB mapping and expose blockers before
+ * a download. Rows stay readable when the export inspector is narrow. */
+export function ModelGlbReport({ report, error, waiting, onSave }: {
+  report?: Report; error?: string; waiting: string; onSave(): void
+}) {
+  return <section aria-label="GLB material report" className={styles.section}>
+    <div className={styles.reportHeading}>
+      <h3>GLB material report</h3>
+      {report && <button type="button" className={styles.listButton} onClick={onSave}>Save report</button>}
+    </div>
+    {error ? <p role="alert">{error}</p> : report ? <>
+      {report.blockers.length > 0 && <ul className={styles.reportBlockers} aria-label="GLB export blockers">
+        {report.blockers.map((message, index) => <li key={index}>{message}</li>)}
+      </ul>}
+      <p className={styles.muted}>{report.materials.length
+        ? `${report.materials.length} visible materials · ${report.timeMs} ms`
+        : 'No visible mesh materials at this frame.'}</p>
+      <div className={styles.reportMaterials}>
+        {report.materials.map((material, index) => <details key={index}>
+          <summary><span>{material.name}</span><span>{material.meshCount} {material.meshCount === 1 ? 'mesh' : 'meshes'}</span></summary>
+          <dl>
+            {material.entries.map(entry => <div key={entry.feature}>
+              <dt>{entry.feature}</dt>
+              <dd><strong data-capability={entry.status}>{labels[entry.status]}</strong> {entry.detail}</dd>
+            </div>)}
+          </dl>
+        </details>)}
+      </div>
+    </> : <p className={styles.muted}>{waiting}</p>}
+  </section>
+}

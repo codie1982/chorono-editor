@@ -1,5 +1,5 @@
-import { AmbientLight, Box3, Box3Helper, Color, DirectionalLight, Group, Line, MathUtils, Mesh, MeshStandardMaterial, OrthographicCamera, PerspectiveCamera, Points, Raycaster, Scene, Vector2, Vector3, SkinnedMesh, WebGLRenderer, type Camera, type Material, type Object3D, type Texture } from 'three'
-import { assertGraphMetalRoughExport } from './ModelGraphTextures'
+import { AmbientLight, Box3, Box3Helper, Color, DirectionalLight, Group, Line, MathUtils, Mesh, OrthographicCamera, PerspectiveCamera, Points, Raycaster, Scene, Vector2, Vector3, SkinnedMesh, WebGLRenderer, type Camera, type Material, type Object3D, type Texture } from 'three'
+import { inspectGlbMaterials, type ModelGlbReport } from './modelGlbReport'
 import { clone as cloneSkeleton } from 'three/addons/utils/SkeletonUtils.js'
 import { editorResourceBudget, type ResourceReservation } from '../../resources/budget'
 import { rectInsideRect, rectIntersectsRect, rectInsideCircle, rectIntersectsCircle, rectInsidePolygon, rectIntersectsPolygon, type SelectionContainMode } from '../../selection/canvasShapes'
@@ -155,15 +155,25 @@ export class ModelComposition {
       this.scene.environment = null
     }
   }
+  /** Report the configured output pose and source revisions without starting
+   * a download. The caller supplies the data used by the latest configure. */
+  inspectGlb(data: Model3DData): ModelGlbReport {
+    const sources = Array.from(this.poses, ([instance, { source }]) => {
+      const clip = data.content?.instances[instance]?.native
+      return { instance, revision: source.inventory.revision, ...(clip && {
+        clipId: clip.clipId, clipTimeMs: Math.min(clip.outMs, Math.max(clip.inMs, clip.timeMs)),
+      }) }
+    })
+    return { profile: 'glb-current-pose', timeMs: data.content?.timeMs ?? 0, sources, ...inspectGlbMaterials(this.placement) }
+  }
+
   /** Export authored output meshes, lights and the configured active camera.
    * Editor grid, selection and gizmos are excluded. Deep geometry
    * and material copies freeze the asynchronous exporter against later edits;
    * shared texture image bytes remain borrowed until the operation resolves. */
   async exportGlb(): Promise<Uint8Array> {
-    this.placement.traverseVisible(node => {
-      if (node instanceof Mesh) for (const material of Array.isArray(node.material) ? node.material : [node.material])
-        if (material instanceof MeshStandardMaterial) assertGraphMetalRoughExport(material.metalnessMap, material.roughnessMap)
-    })
+    const { blockers } = inspectGlbMaterials(this.placement)
+    if (blockers.length) throw new Error(blockers[0])
     const exportScene = new Scene(), placement = cloneSkeleton(this.placement), light = this.key.clone(), camera = this.camera.clone()
     const geometries = new Set<Mesh['geometry']>(), materials = new Set<Material>()
     placement.traverse(node => {

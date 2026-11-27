@@ -47,7 +47,10 @@ export class ModelGraphTextures {
       throw new Error('Channel Extract requires a decoded image of at most 16 megapixels.')
     return this.acquire(key, source, pixelCount * 12, texture => {
       texture.colorSpace = role
-      if (extract && image) texture.source = new Source(extractChannelImage(image.image, image.width, image.height, extract))
+      if (extract && image) {
+        texture.source = new Source(extractChannelImage(image.image, image.width, image.height, extract))
+        texture.userData.choronoGraphBake = 'Channel Extract'
+      }
       if (sample.uv) configureUv(texture, sample.uv)
     })
   }
@@ -62,6 +65,7 @@ export class ModelGraphTextures {
       rasterizeMaterialPattern(sample, pixels.data, size, size)
       context.putImageData(pixels, 0, 0)
       texture.source = new Source(canvas)
+      texture.userData.choronoGraphBake = sample.pattern === 'checker' ? 'Checker' : 'Noise'
       texture.flipY = false
       texture.wrapS = texture.wrapT = RepeatWrapping
       texture.colorSpace = sample.pattern === 'noise' && sample.scalar ? NoColorSpace : SRGBColorSpace
@@ -85,6 +89,7 @@ export class ModelGraphTextures {
       applyMaterialImageMask(pixels.data, context.getImageData(0, 0, width, height).data)
       context.putImageData(pixels, 0, 0)
       texture.source = new Source(canvas)
+      texture.userData.choronoGraphBake = 'pattern' in sample.coverage ? 'Noise → Mask' : 'Mask'
       texture.colorSpace = SRGBColorSpace
     })
   }
@@ -100,6 +105,7 @@ export class ModelGraphTextures {
     return this.acquire(key, template!, count * 16, texture => {
       texture.source = new Source(blendImages(first?.image ?? a as LinearMaterialRgba, second?.image ?? b as LinearMaterialRgba,
         dimensions.width, dimensions.height, sample.amount, sample.operation))
+      texture.userData.choronoGraphBake = sample.operation === 'mix' ? 'Mix Color' : 'Composite Color'
       texture.colorSpace = SRGBColorSpace
     })
   }
@@ -196,7 +202,7 @@ function alignedImages(a: Texture | undefined, b: Texture | undefined, resizeCov
   const first = modelTextureImage(a?.image), second = modelTextureImage(b?.image)
   const dimensions = first ?? second
   if (!dimensions || a && !first || b && !second) throw new Error('Texture operations require decoded images.')
-  if (a && b && (!sameSampling(a, b) || !resizeCoverage && (first!.width !== second!.width || first!.height !== second!.height)))
+  if (a && b && (!sameModelTextureSampling(a, b) || !resizeCoverage && (first!.width !== second!.width || first!.height !== second!.height)))
     throw new Error('Connect textures with the same dimensions, UV mapping and sampler for this operation.')
   const count = dimensions.width * dimensions.height
   if (count > 4096 * 1024) throw new Error('Texture operations support up to four megapixels per input.')
@@ -209,15 +215,8 @@ export function assertGraphTextureUv(texture: Texture | null, geometry: BufferGe
     throw new Error(`Texture graph requires UV${texture.channel}, which this mesh does not have.`)
 }
 
-/** glTF packs roughness and metalness under one sampler and UV transform. */
-export function assertGraphMetalRoughExport(metal: Texture | null, rough: Texture | null): void {
-  if (!metal || !rough || !(metal.userData.choronoGraphTexture || rough.userData.choronoGraphTexture)) return
-  if (!sameSampling(metal, rough))
-    throw new Error('GLB requires matching UV transforms and samplers for Roughness and Metallic Maps. Use the same UV Transform or bake the maps first.')
-}
-
-/** Compare image sampling independently of pixel contents. */
-function sameSampling(a: Texture, b: Texture): boolean {
+/** Compare UV set, transform, orientation and sampler independently of pixels. Auto-updated matrices are refreshed in place. */
+export function sameModelTextureSampling(a: Texture, b: Texture): boolean {
   if (a.matrixAutoUpdate) a.updateMatrix()
   if (b.matrixAutoUpdate) b.updateMatrix()
   return a.channel === b.channel && a.matrix.equals(b.matrix) && a.wrapS === b.wrapS && a.wrapT === b.wrapT

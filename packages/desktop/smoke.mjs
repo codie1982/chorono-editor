@@ -1387,8 +1387,40 @@ async function exerciseProceduralMaps(application, page, profile, screenshot) {
       await page.waitForFunction(({ canvas, before }) => canvas.toDataURL() !== before, { canvas, before })
     } finally { await canvas.dispose() }
   }
-  async function inspectExport(name, check) {
+  const report = page.getByRole('region', { name: 'GLB material report', exact: true })
+  const exportButton = page.getByRole('button', { name: 'Export GLB', exact: true })
+  async function reportFile(name, bake) {
+    await report.getByText('Terracotta paint', { exact: true }).click()
+    await report.getByText(bake, { exact: false }).waitFor()
+    await capture(`${name}-report`)
+    const file = join(profile, `${name}-report.json`)
+    await application.evaluate(({ BrowserWindow }, path) => {
+      BrowserWindow.getAllWindows()[0].webContents.session.once('will-download', (_event, item) => item.setSavePath(path))
+    }, file)
+    await report.getByRole('button', { name: 'Save report', exact: true }).click()
+    for (let attempt = 0; attempt < 80; attempt++) {
+      try {
+        const bytes = await readFile(file)
+        const data = JSON.parse(bytes.toString())
+        assert.equal(data.profile, 'glb-current-pose')
+        assert.equal(data.timeMs, 0)
+        assert.match(data.sources[0].revision, /^[0-9a-f]{64}$/)
+        assert.deepEqual(data.blockers, [])
+        const material = data.materials.find(item => item.name === 'Terracotta paint')
+        assert.equal(material.meshCount, 2)
+        assert.equal(material.entries.find(entry => entry.feature === 'PBR surface').status, 'native')
+        assert.deepEqual(material.entries.find(entry => entry.feature === 'Base color map'),
+          { feature: 'Base color map', status: 'baked', detail: `UV1 · 256 × 256 · ${bake}` })
+        if (screenshot) await writeFile(join(desktopOutput, `${name}-report.json`), bytes)
+        return
+      } catch (error) { if (error.code !== 'ENOENT') throw error }
+      await delay(100)
+    }
+    throw new Error('The GLB material report file was not saved.')
+  }
+  async function inspectExport(name, bake, check) {
     await go('Export')
+    await reportFile(name, bake)
     const file = join(profile, `${name}.glb`)
     const glb = await saveModelGlb(application, page, file)
     for (const material of doorPaintMaterials(glb, 1)) {
@@ -1411,7 +1443,7 @@ async function exerciseProceduralMaps(application, page, profile, screenshot) {
   await capture('3d-checker-uv0')
   await compareViewport(() => uv().selectOption('1'))
   await capture('3d-checker-uv1')
-  await inspectExport('checker-uv1-doors', async (_material, sample) => {
+  await inspectExport('checker-uv1-doors', 'Checker', async (_material, sample) => {
     const a = [24, 52, 72, 255], b = [242, 241, 208, 255]
     assert.deepEqual(await sample([[21, 16], [63, 16], [21, 48], [63, 48]]), [a, b, b, a])
   })
@@ -1431,7 +1463,7 @@ async function exerciseProceduralMaps(application, page, profile, screenshot) {
   await enterNumber(field('Octaves'), 4)
   await fit()
   await capture('3d-noise-mask')
-  await inspectExport('noise-mask-doors', async (material, sample) => {
+  await inspectExport('noise-mask-doors', 'Noise → Mask', async (material, sample) => {
     assert.equal(material.alphaMode, 'MASK')
     assert.equal(material.alphaCutoff ?? .5, .5)
     const coordinates = Array.from({ length: 8 }, (_, index) => 16 + index * 32)
@@ -1445,6 +1477,24 @@ async function exerciseProceduralMaps(application, page, profile, screenshot) {
   await connect('UV on UV Transform 1', 'UV on Bitmap 1')
   await compareViewport(() => connect('Color Texture on Bitmap 1', 'Color Texture on Mask 1'))
   await compareViewport(() => connect('Color Texture on Checker 1', 'Color Texture on Mask 1'))
+
+  // Two scalar maps can each render in the viewport, but GLB must pack
+  // them under one UV set and sampler. Verify the real preflight and recovery.
+  await add('Noise')
+  await connect('Noise Texture on Noise 1', 'Roughness Map on Material Output')
+  await connect('Noise Texture on Noise 2', 'Metallic Map on Material Output')
+  await go('Export')
+  const blockers = report.getByRole('list', { name: 'GLB export blockers' })
+  await blockers.getByText(/Terracotta paint · Metallic \/ Roughness/).waitFor()
+  assert.equal(await exportButton.isDisabled(), true)
+  await capture('3d-glb-bake-required')
+  await go('Material')
+  await connect('UV on UV Transform 1', 'UV on Noise 2')
+  await go('Export')
+  await report.getByRole('button', { name: 'Save report', exact: true }).waitFor()
+  await blockers.waitFor({ state: 'hidden' })
+  assert.equal(await exportButton.isEnabled(), true)
+  await go('Material')
 
   await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
   const scene = page.getByRole('list', { name: 'Project 3D scenes' }).getByRole('button', { name: 'Procedural study doors', exact: true })

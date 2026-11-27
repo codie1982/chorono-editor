@@ -45,6 +45,8 @@ export interface Model3DResource {
   readUvLayouts?(nodeId: string): readonly import('./inspection/modelUvLayout').ModelUvLayout[]
   realtimeStatus?(): import('./renderSettings/modelRenderSettings').ModelRealtimeStatus
   subscribeRealtime?(listener: () => void): () => void
+  /** Inspect the same current output pose and material profile used by GLB. */
+  inspectGlb?(data: Model3DData, width: number, height: number, resources?: import('./inspection/types').ModelResourceLookup): import('./render/modelGlbReport').ModelGlbReport
   /** Freeze the current authored output pose as a GLB. The caller keeps all
    * source leases until the operation resolves. */
   exportGlb?(data: Model3DData, width: number, height: number, resources?: import('./inspection/types').ModelResourceLookup): Promise<Uint8Array>

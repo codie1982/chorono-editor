@@ -90,6 +90,10 @@ export class ThreeModelBackend {
           context.drawImage(pixels, 0, 0, width, height)
         } finally { if (highQuality) context.imageSmoothingQuality = smoothing }
       },
+      inspectGlb: (data, width, height, resources) => {
+        configure(data, width, height, resources)
+        return world.inspectGlb(data)
+      },
       exportGlb: async (data, width, height, resources) => {
         configure(data, width, height, resources)
         return world.exportGlb()

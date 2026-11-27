@@ -126,3 +126,23 @@ classic preview path handles specular overrides when the clustered
 backend cannot reproduce them. Scene JSON retains editable connections.
 GLB exports the evaluated surface and texture bindings, including
 `KHR_materials_specular` when required.
+
+
+The Base Material inspector applies `pbrPresets.ts` values through the
+normal material patch and Undo path. Each preset initializes the editable
+base PBR, alpha and emission values. Texture bindings and graph links
+continue to evaluate while changing presets.
+
+Export calls `Model3DResource.inspectGlb` with the current sampled source
+and the same output dimensions and resource lookup used by `exportGlb`.
+`modelGlbReport.ts` collects visible mesh materials from the prepared pose
+and reports native PBR, automatic texture bakes, approximation, required
+bake and unsupported features. The cache marks graph-derived pixels when
+it generates them. The report borrows the pose briefly and returns plain
+data, including scene time in milliseconds, source revisions and the
+current-pose GLB profile. The report and exporter share the same blocker
+check for graph maps with incompatible metallic/roughness sampling.
+For example, connect two Noise outputs with different UV sets to Metallic
+Map and Roughness Map, then open Export. The report shows the conflict.
+Connect both sources to the same UV Transform and the export becomes
+available. Report generation does not create or modify a scene asset.
