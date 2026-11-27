@@ -1,20 +1,30 @@
 'use client'
 
-import { useMemo } from 'react'
+import { useMemo, useRef, useState, type PointerEvent } from 'react'
 import type { ModelUvEditableMesh, ModelUvLayout } from '@/lib/model3d/inspection/modelUvLayout'
 import type { ReactNode } from 'react'
 import type { MeshSnapshot } from '@/lib/model3d/modeling/poly/meshSnapshot'
 import type { ModelUvChannel } from '@/lib/model3d/uv/modelUvChannels'
 import type { ImportedUvChannel } from '@/lib/model3d/uv/importedUvChannels'
 import type { PrimitiveUvChannel } from '@/lib/model3d/uv/primitiveUvChannels'
+import { selectionModeForModifiers, type SelectionMode } from '@/lib/selection/selectionGesture'
+import { pointInRect } from '@/lib/selection/canvasShapes'
+import type { UvTopology } from '@/lib/model3d/uv/uvTopology'
+import type { useModelUvSelection } from './useModelUvSelection'
 import styles from '../ModelTaskWorkspace.module.css'
 
 /** Display imported triangles or a native primitive's logical face corners.
  * U increases right and V up. The guide square is the source unit tile. */
-export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selectedFaces, onFace, onPoint }: {
+export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selectedFaces, topology, selection, onSelect, onPoint }: {
   layout?: ModelUvLayout; mesh?: MeshSnapshot; imported?: ModelUvEditableMesh; channel?: ModelUvChannel; pointId?: string
-  selectedFaces?: ReadonlySet<string>; onFace?(id: string, toggle: boolean): void; onPoint(id: string): void
+  selectedFaces?: ReadonlySet<string>; topology?: UvTopology; selection?: ReturnType<typeof useModelUvSelection>
+  onSelect?(ids: readonly string[], mode: SelectionMode): void; onPoint(id: string): void
 }) {
+  const [boxSelect, setBoxSelect] = useState(false)
+  const drag = useRef<{ anchor: { x: number; y: number }; mode: SelectionMode }>()
+  const [bounds, setBounds] = useState<{ x: number; y: number; w: number; h: number }>()
+  const mode = selection?.mode ?? 'face'
+  const selected = useMemo(() => new Set(selection?.atlas), [selection?.atlas])
   const paths = useMemo(() => {
     if (imported && channel) {
       const result: { id: string; path: string }[] = [], vertices = imported.triangles, points = channel.points
@@ -39,22 +49,84 @@ export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selecte
     return mesh.faces.map(face => ({ id: face.id, path: `M${face.corners.map(corner => point(...points[corners[corner.halfEdgeId]])).join('L')}Z` }))
   }, [layout, mesh, imported, channel])
   const outlines = useMemo(() => paths.map(face => face.path).join(''), [paths])
-  const highlighted = useMemo(() => paths.filter(face => selectedFaces?.has(face.id)).map(face => face.path).join(''), [paths, selectedFaces])
+  const highlighted = useMemo(() => mode === 'face' || mode === 'island'
+    ? paths.filter(face => selectedFaces?.has(face.id)).map(face => face.path).join('') : '', [paths, selectedFaces, mode])
+  const edges = useMemo(() => topology && Array.from(topology.edges.values(), edge => ({
+    id: edge.id,
+    path: edge.uses.map(use => {
+      const a = channel?.points[use.from.pointId] ?? use.from.uv, b = channel?.points[use.to.pointId] ?? use.to.uv
+      return `M${point(...a)}L${point(...b)}`
+    }).join(''),
+  })), [topology, channel])
+  /** Convert pointer motion to the atlas viewBox and include fully enclosed components. */
+  const marquee = (event: PointerEvent<SVGSVGElement>) => {
+    const transform = event.currentTarget.getScreenCTM()
+    if (!transform) return
+    const position = new DOMPoint(event.clientX, event.clientY).matrixTransform(transform.inverse())
+    if (event.type === 'pointerdown') {
+      if (event.button !== 0) return
+      drag.current = { anchor: position, mode: selectionModeForModifiers(event) }
+      event.currentTarget.setPointerCapture(event.pointerId)
+      return
+    }
+    const state = drag.current
+    if (!state) return
+    const rect = { x: Math.min(state.anchor.x, position.x), y: Math.min(state.anchor.y, position.y),
+      w: Math.abs(state.anchor.x - position.x), h: Math.abs(state.anchor.y - position.y) }
+    if (event.type === 'pointermove') {
+      setBounds(rect)
+      return
+    }
+    drag.current = undefined
+    setBounds(undefined)
+    if (!topology || !channel || !onSelect) return
+    const inside = ([u, v]: readonly [number, number]) => u >= 0 && u <= 1 && v >= 0 && v <= 1
+      && pointInRect({ x: atlasX(u), y: atlasY(v) }, rect)
+    const faceIds = Array.from(topology.faces.values()).filter(face => face.corners.every(corner => inside(corner.uv))).map(face => face.id)
+    let ids: readonly string[] = faceIds
+    if (mode === 'island') ids = Array.from(new Set(faceIds.map(face => topology.faceIsland.get(face)!)))
+    if (mode === 'point') ids = Array.from(topology.points.keys()).filter(id => inside(channel.points[id]))
+    if (mode === 'edge') ids = Array.from(topology.edges.values()).filter(edge =>
+      edge.uses.some(use => inside(use.from.uv) && inside(use.to.uv))).map(edge => edge.id)
+    onSelect(ids, state.mode)
+  }
   const active = pointId && channel?.points[pointId]
-  return <section aria-label="UV layout" className={styles.preview}>
-    <div className={styles.previewBar}><strong>{channel?.name ?? layout?.name ?? 'UV layout'}</strong><span className={styles.muted}>U / V</span></div>
-    <div className={styles.previewStage}>{outlines ? <svg role="img" aria-label="Source UV outlines" viewBox="0 0 320 320">
+  return <section aria-label="UV layout" data-uv-selection={selection?.atlas.join(' ')} className={styles.preview}>
+    <div className={styles.previewBar}><strong>{channel?.name ?? layout?.name ?? 'UV layout'}</strong>{onSelect && <button type="button" className={styles.listButton}
+      aria-pressed={boxSelect} onClick={() => setBoxSelect(value => !value)}>Box select UV</button>}<span className={styles.muted}>U / V</span></div>
+    <div className={styles.previewStage}>{outlines ? <svg role="img" aria-label="Source UV outlines" viewBox="0 0 320 320"
+      style={boxSelect && onSelect ? { cursor: 'crosshair', touchAction: 'none' } : undefined}
+      onPointerDown={boxSelect && onSelect ? marquee : undefined} onPointerMove={boxSelect && onSelect ? marquee : undefined}
+      onPointerUp={boxSelect && onSelect ? marquee : undefined} onPointerCancel={() => { drag.current = undefined; setBounds(undefined) }}>
       <path d="M20 20H300V300H20Z" fill="#132236" stroke="#6580a4" />
       <path d="M20 90H300M20 160H300M20 230H300M90 20V300M160 20V300M230 20V300" stroke="#344966" />
       <svg x="20" y="20" width="280" height="280" viewBox="20 20 280 280" overflow="hidden">
         <path d={outlines} fill="none" stroke="#82ccff" strokeWidth="1.4" strokeLinejoin="round" />
         {highlighted && <path d={highlighted} fill="#fbbf2438" stroke="#fbbf24" strokeWidth="2" pointerEvents="none" />}
-        {onFace && paths.map(({ id, path }) => <path key={id} d={path} fill="transparent" stroke="transparent"
-          strokeWidth="4" className={styles.uvPoint} onClick={event => onFace(id, event.shiftKey)}><title>{id}</title></path>)}
-        {channel && Object.entries(channel.points).map(([id, [u, v]]) => <circle key={id} data-uv-point={id}
-          cx={20 + u * 280} cy={300 - v * 280} r={id === pointId ? 5 : 3} fill={id === pointId ? '#fbbf24' : '#82ccff'}
-          className={styles.uvPoint} onClick={() => onPoint(id)}><title>{id}</title></circle>)}
+        {edges?.map(({ id, path }) => {
+          const marked = topology?.seams.has(id), cut = topology?.cuts.has(id), highlighted = mode === 'edge' && selected.has(id)
+          return marked || cut || highlighted ? <path key={id} d={path} fill="none" pointerEvents="none"
+            stroke={highlighted ? '#fbbf24' : cut ? '#22d3ee' : '#f472b6'} strokeWidth={highlighted ? 3 : 2}
+            strokeDasharray={marked && !cut ? '5 3' : undefined} /> : null
+        })}
+        {onSelect && !boxSelect && (mode === 'face' || mode === 'island') && paths.map(({ id, path }) => {
+          const component = mode === 'island' ? topology?.faceIsland.get(id) : id
+          return component && <path key={id} d={path} fill="transparent" stroke="transparent" data-uv-face={id}
+            strokeWidth="4" className={styles.uvPoint} onClick={event => onSelect([component], selectionModeForModifiers(event))}><title>{component}</title></path>
+        })}
+        {onSelect && !boxSelect && mode === 'edge' && edges?.map(({ id, path }) => <path key={id} d={path} fill="none" stroke="transparent"
+          strokeWidth="8" data-uv-edge={id} className={styles.uvPoint}
+          onClick={event => onSelect([id], selectionModeForModifiers(event))}><title>{id}</title></path>)}
+        {channel && Object.entries(channel.points).map(([id, [u, v]]) => {
+          const highlighted = mode === 'point' && selected.has(id) || id === pointId
+          if (mode === 'point' && topology && !topology.points.has(id)) return null
+          return <circle key={id} data-uv-point={id} cx={atlasX(u)} cy={atlasY(v)} r={highlighted ? 5 : 3}
+            fill={highlighted ? '#fbbf24' : '#82ccff'} className={styles.uvPoint}
+            pointerEvents={boxSelect || mode !== 'point' && !!onSelect ? 'none' : undefined}
+            onClick={event => mode === 'point' && onSelect ? onSelect([id], selectionModeForModifiers(event)) : onPoint(id)}><title>{id}</title></circle>
+        })}
       </svg>
+      {bounds && <rect x={bounds.x} y={bounds.y} width={bounds.w} height={bounds.h} fill="#38bdf828" stroke="#38bdf8" pointerEvents="none" />}
       <g fontSize="10" fill="#b4c7df"><text x="7" y="23">1</text><text x="7" y="305">0</text><text x="299" y="314">1</text></g>
     </svg> : <p>Select a mesh with UV coordinates in the Scene Explorer.</p>}</div>
     {outlines && <div className={styles.previewFooter}>Unit tile · {active ? `${pointId} · U ${active[0].toFixed(3)} · V ${active[1].toFixed(3)}` : 'source coordinates'}</div>}
@@ -80,4 +152,10 @@ export function ModelUvInspector({ target, layouts, layout, children, onSelect }
 }
 
 /** Convert a U/V coordinate to atlas pixels, rotating V into browser orientation. */
-function point(u: number, v: number) { return `${(20 + u * 280).toFixed(2)} ${(300 - v * 280).toFixed(2)}` }
+function point(u: number, v: number) { return `${atlasX(u).toFixed(2)} ${atlasY(v).toFixed(2)}` }
+
+/** Atlas x coordinate in the 320-unit viewBox. */
+function atlasX(u: number) { return 20 + u * 280 }
+
+/** Atlas y coordinate, with V increasing upwards. */
+function atlasY(v: number) { return 300 - v * 280 }

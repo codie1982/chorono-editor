@@ -1,6 +1,6 @@
 import type { ModelContentInstance, ModelInventory } from '../content/types'
 import { MATERIAL_TEXTURE_PORTS, type MaterialTexturePortId } from '../material/materialGraph'
-import { applyUvChannelEdit, MODEL_UV_ATTRIBUTES, validUvChannelHeader, validUvPoint, type ModelUvChannel, type ModelUvEdit, type UvPoint } from './modelUvChannels'
+import { applyUvChannelEdit, patchUvEdges, MODEL_UV_ATTRIBUTES, validUvChannelHeader, validUvPoint, type ModelUvChannel, type ModelUvEdit, type UvEdgeEdit, type UvPoint } from './modelUvChannels'
 
 export const IMPORTED_UV_POINT_LIMIT = 8192
 export const IMPORTED_UV_FACE_LIMIT = 8192
@@ -12,6 +12,8 @@ export interface ImportedUvMesh {
   vertexCount: number
   triangleCount: number
   uvSets: readonly number[]
+  /** Edges of the decoded primitive within the UV editing budget. */
+  edgeIds?: ReadonlySet<string>
   /** Optional bitset when an indexed primitive uses only part of its accessor. */
   drawVertices?: Readonly<Uint32Array>
 }
@@ -101,6 +103,8 @@ export function assertImportedUvInventory(instance: ModelContentInstance, invent
       for (const channel of channels) {
         if (!mesh.uvSets.includes(channel.sourceSet) || Object.keys(channel.points).some(id => !importedUvOwnsVertex(mesh, importedUvPointIndex(id))))
           throw new Error('Imported UV point or attribute is missing from this mesh.')
+        if ([...(channel.seams ?? []), ...(channel.cuts ?? [])].some(id => !mesh.edgeIds?.has(id)))
+          throw new Error('A UV edge is missing from this mesh revision.')
         if (channel.corners && (mesh.triangleCount > IMPORTED_UV_FACE_LIMIT
           || Object.keys(channel.corners).some(id => importedUvCornerIndex(id) >= mesh.triangleCount * 3)))
           throw new Error('Imported UV corner is missing or exceeds the supported face count.')
@@ -158,6 +162,20 @@ export function projectImportedUv(instance: ModelContentInstance, inventory: Mod
   if (!channels.some(channel => channel.id === channelId)) throw new Error('The UV channel no longer exists.')
   return putUvChannels(instance, inventory, owner, meshId, channels.map(channel =>
     channel.id === channelId ? { ...channel, corners: { ...channel.corners, ...projected } } : channel))
+}
+
+/** Author channel-local seam or cut metadata. A cut also takes ownership of
+ * the chosen corner samples so later point edits can move the two sides apart. */
+export function editImportedUvEdges(instance: ModelContentInstance, inventory: ModelInventory, owner: string, meshId: string,
+  channelId: string, operation: UvEdgeEdit, edges: readonly string[], corners: Readonly<Record<string, UvPoint>>): ModelContentInstance {
+  const mesh = editableUvMesh(instance, inventory, owner, meshId)
+  const channels = importedUvChannels(mesh, instance.meshUvs?.[owner]?.[meshId])
+  const channel = channels.find(item => item.id === channelId)
+  if (!channel) throw new Error('The UV channel no longer exists.')
+  const next = patchUvEdges(channel, operation, edges)
+  if (next === channel) return instance
+  const patched = operation === 'cut' ? { ...next, corners: { ...next.corners, ...corners } } : next
+  return putUvChannels(instance, inventory, owner, meshId, channels.map(item => item === channel ? patched : item))
 }
 
 /** Bind one PBR texture input to the direct primitive's local channel. Empty

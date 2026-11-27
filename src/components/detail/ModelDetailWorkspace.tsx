@@ -50,14 +50,17 @@ import { makeRegistry } from '@/components/dock/registry'
 import { addSceneObject, cameraFromView, SCENE_OBJECT_SELECTION_INSTANCE, updateSceneObject, withSceneLightType } from '@/lib/model3d/source/modelSceneObjects'
 import { defaultModelRenderSettings } from '@/lib/model3d/renderSettings/modelRenderSettings'
 import { ModelSceneObjectInspector } from './model3d/ModelSceneObjectInspector'
-import { editPrimitiveUv, primitiveUvProjectionFaces, primitiveUvSource, projectPrimitiveUv } from '@/lib/model3d/uv/primitiveUvChannels'
-import { bindImportedMaterialUv, editImportedUv, importedUvChannels, IMPORTED_UV_FACE_LIMIT, IMPORTED_UV_POINT_LIMIT, projectImportedUv } from '@/lib/model3d/uv/importedUvChannels'
-import type { ModelUvEdit, UvPoint } from '@/lib/model3d/uv/modelUvChannels'
+import { editPrimitiveUv, editPrimitiveUvEdges, primitiveUvProjectionFaces, primitiveUvSource, projectPrimitiveUv } from '@/lib/model3d/uv/primitiveUvChannels'
+import { bindImportedMaterialUv, editImportedUv, editImportedUvEdges, importedUvChannels, IMPORTED_UV_FACE_LIMIT, IMPORTED_UV_POINT_LIMIT, projectImportedUv } from '@/lib/model3d/uv/importedUvChannels'
+import type { ModelUvEdit, UvEdgeEdit, UvPoint } from '@/lib/model3d/uv/modelUvChannels'
 import { evaluateMaterialTextureGraph } from '@/lib/model3d/material/evaluateMaterialTextureGraph'
 import { MODEL_TEXTURE_INPUTS } from '@/lib/model3d/material/materialTextureInputs'
 import type { MaterialTexturePortId } from '@/lib/model3d/material/materialGraph'
 import { ModelUvControls } from './model3d/uv/ModelUvControls'
 import { ModelUvProjectionControls } from './model3d/uv/ModelUvProjectionControls'
+import { buildUvTopology, uvComponentFaces, uvCutCorners, uvCornerPointId } from '@/lib/model3d/uv/uvTopology'
+import { useModelUvSelection } from './model3d/uv/useModelUvSelection'
+import { ModelUvSelectionControls } from './model3d/uv/ModelUvSelectionControls'
 import { useModelUvProjection } from './model3d/uv/useModelUvProjection'
 import taskStyles from './model3d/ModelTaskWorkspace.module.css'
 import { ModelUvAtlas, ModelUvInspector } from './model3d/uv/ModelUvWorkspace'
@@ -177,7 +180,12 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
     || !!(selectedNode && instance?.nodes[selectedNode.id]?.frozen) || selections.length !== 1
   const projectionScope = workspace === 'uv' && uvScope && uvChannel
     ? JSON.stringify([uvScope, importedMesh?.id, uvChannel.id]) : ''
-  const projection = useModelUvProjection(draft, model, projectionScope, projectionFaces, uvDisabled || !projectionScope,
+  const uvTopology = useMemo(() => {
+    if (!projectionFaces || !uvChannel) return undefined
+    return buildUvTopology(projectionFaces, uvChannel, corner => uvCornerPointId(uvChannel, corner))
+  }, [projectionFaces, uvChannel])
+  const uvSelection = useModelUvSelection(projectionScope, uvTopology)
+  const projection = useModelUvProjection(draft, model, projectionScope, projectionFaces, uvSelection.atlasFaces, uvDisabled || !projectionScope,
     (source: Model3DData, projected: Readonly<Record<string, UvPoint>>) => {
       if (!uvChannel) throw new Error('Select a UV channel.')
       if (selectedPrimitive && restUvGeometry) {
@@ -190,12 +198,20 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
       const content = base.content!
       const next = projectImportedUv(content.instances[instanceId], inventory, uvNodeId, importedMesh.id, uvChannel.id, projected)
       return { ...base, content: { ...content, instances: { ...content.instances, [instanceId]: next } } }
+    }, {
+      world: source => selection && primary?.inspector?.uvWorldMatrix?.(source, { ...selection, meshId: importedMesh?.id }, lookup),
+      selectFaces: uvSelection.selectFaces,
     })
-  const uvFacePicking = uvPick && projectionFaces?.length && selection && !uvDisabled && !projection.data
-    ? { target: { ...selection, meshId: importedMesh?.id }, onPick(id: string | null, mode: SelectionMode) {
-      const current = createLayerSelection(Array.from(projection.selected))
-      projection.select(Array.from(combineLayerSelection(current, id ? [id] : [], mode).selectedIds))
-    } } : undefined
+  const uvViewportSelection = projectionScope && uvTopology && selection
+    ? { target: { ...selection, meshId: importedMesh?.id }, topology: uvTopology,
+      mode: uvSelection.mode, selected: uvSelection.viewport,
+      faceIds: uvComponentFaces(uvTopology, uvSelection.mode, uvSelection.viewport),
+      picking: uvPick && !uvDisabled && !projection.data,
+      onPick(ids: readonly string[], mode: SelectionMode) {
+        uvSelection.select('viewport', ids, mode)
+        if (uvSelection.sync && uvSelection.mode === 'point' && uvChannel && ids[0] && mode !== 'subtract')
+          selectUvChannel(uvChannel.id, ids[0])
+      } } : undefined
   useEffect(() => { if (workspace !== 'uv') setUvPick(false) }, [workspace])
   const displayedChannel = useMemo(() => {
     if (!projection.data || !uvChannel) return uvChannel
@@ -206,6 +222,10 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
       ?.channels.find(channel => channel.id === uvChannel.id)
     return next && { ...next, points: { ...uvChannel.points, ...next.corners } }
   }, [projection.data, uvChannel, selectedPrimitive, uvNodeId, importedMesh, instanceId])
+  const displayedTopology = useMemo(() => {
+    if (!projection.data || !projectionFaces || !displayedChannel) return uvTopology
+    return buildUvTopology(projectionFaces, displayedChannel, corner => uvCornerPointId(displayedChannel, corner))
+  }, [projection.data, projectionFaces, displayedChannel, uvTopology])
   const uvPointId = uvChannel && (uvLocal?.pointId && Object.hasOwn(uvChannel.points, uvLocal.pointId)
     ? uvLocal.pointId : Object.keys(uvChannel.points)[0])
   const textureNames = selectedResource?.inventory?.textures
@@ -428,6 +448,29 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
       }
     } catch (failure) { model.setError(failure instanceof Error ? failure.message : String(failure)) }
   }
+  /** Submit a seam or UV cut as one authored command against the current draft. */
+  const applyUvEdges = (operation: UvEdgeEdit, ids: readonly string[]) => {
+    if (uvDisabled || projection.data || !uvTopology || !uvChannel || draft.isTransactionActive() || !ids.length) return
+    try {
+      const corners = operation === 'cut' ? uvCutCorners(uvTopology, ids) : {}
+      model.change({ mark: 'Mark UV seam', clear: 'Clear UV seam', cut: 'Cut UV' }[operation], scene => {
+        const previous = scene.layers[0].model3d!
+        let next: Model3DData
+        if (selectedPrimitive) {
+          next = updatePrimitive(previous, selectedPrimitive.id, object =>
+            editPrimitiveUvEdges(object, primitiveUvSource(object, primitiveMeshSnapshot(object.geometry)), uvChannel.id, operation, ids, corners))
+        } else {
+          if (!uvNodeId || !importedMesh || !materialInventory || !primary?.inventory) return scene
+          const base = withModelContent(previous, primary.inventory)
+          const content = base.content!
+          const instance = editImportedUvEdges(content.instances[instanceId], materialInventory, uvNodeId, importedMesh.id,
+            uvChannel.id, operation, ids, corners)
+          next = { ...base, content: { ...content, instances: { ...content.instances, [instanceId]: instance } } }
+        }
+        return { ...scene, layers: [{ ...scene.layers[0], model3d: next }] }
+      })
+    } catch (failure) { model.setError(failure instanceof Error ? failure.message : String(failure)) }
+  }
   /** Rebind the selected mesh's input without editing its shared PBR material. */
   const updateMaterialUv = (port: MaterialTexturePortId, channel: string) => {
     if (!instance || !materialInventory || !selectedNode || !activeImportedSlot || stale || selections.length !== 1 || draft.isTransactionActive()) return
@@ -455,8 +498,9 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
           {!importedUv && <p className={taskStyles.muted}>{importedMesh.vertexCount > IMPORTED_UV_POINT_LIMIT
             ? `UV inspection only · more than ${IMPORTED_UV_POINT_LIMIT} vertices` : 'This mesh has no editable UV attribute.'}</p>}
         </div>}
-        {projectionFaces?.length ? <ModelUvProjectionControls faces={projectionFaces} projection={projection} disabled={uvDisabled} picking={uvPick}
-          onPicking={primary?.inspector?.pickUvFace ? () => setUvPick(value => !value) : undefined} />
+        {uvTopology && <ModelUvSelectionControls topology={uvTopology} selection={uvSelection} disabled={uvDisabled || !!projection.data} picking={uvPick}
+          onPicking={primary?.inspector?.pickUvFace ? () => setUvPick(value => !value) : undefined} onEdgeEdit={applyUvEdges} />}
+        {projectionFaces?.length ? <ModelUvProjectionControls projection={projection} disabled={uvDisabled} />
           : importedUv && importedUv.triangleCount > IMPORTED_UV_FACE_LIMIT
             ? <p className={taskStyles.muted}>Projection supports up to {IMPORTED_UV_FACE_LIMIT.toLocaleString()} triangles per mesh.</p> : null}
         {activeUv && uvChannel && uvPointId && <ModelUvControls key={`${uvScope}:${importedMesh?.id ?? ''}`}
@@ -484,9 +528,11 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
   const renderTaskInspector = (workspace === 'uv' || workspace === 'texture' || workspace === 'rig' || workspace === 'export' || workspace === 'material') ? taskInspector[workspace] : undefined
   const registry = makeRegistry([
     { id: 'atlas', title: 'UV Layout', render: () => <ModelUvAtlas layout={uvLayout} mesh={uvMesh} imported={importedUv} channel={displayedChannel} pointId={uvPointId}
-      selectedFaces={projection.selected} onFace={projectionFaces && !uvDisabled && !projection.data ? (id, toggle) =>
-        projection.select(toggle ? projection.selected.has(id) ? Array.from(projection.selected).filter(face => face !== id)
-          : Array.from(projection.selected).concat(id) : [id]) : undefined}
+      selectedFaces={projection.selected} topology={displayedTopology} selection={uvSelection}
+      onSelect={uvTopology && !uvDisabled && !projection.data ? (ids, mode) => {
+        uvSelection.select('atlas', ids, mode)
+        if (uvSelection.mode === 'point' && uvChannel && ids[0] && mode !== 'subtract') selectUvChannel(uvChannel.id, ids[0])
+      } : undefined}
       onPoint={id => uvChannel && !projection.data && selectUvChannel(uvChannel.id, id)} /> },
     { id: 'texture-image', title: 'Texture Preview', render: () => <ModelTexturePreview resource={selectedResource} index={selectedTexture} /> },
     { id: 'materials', title: 'Material Slots', render: () => <div className={styles.modelPanelScroll}>
@@ -548,7 +594,10 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
           onEdit: editing => editing ? enterMeshEdit(selectedPrimitive, selections.length) : setEditSelection(null),
         } : undefined}
         onOpenContextMenu={(target, x, y) => openContextMenu(target, undefined, x, y)}
-        pane={pane} onPaneChange={onPaneChange} controls={controls} index={index} workspace={workspace} sourceDisabled={stale || !!projection.data} uvPreview={projection.data} uvFacePicking={uvFacePicking}
+        pane={pane} onPaneChange={onPaneChange} controls={controls} index={index} workspace={workspace} sourceDisabled={stale || !!projection.data} uvPreview={projection.data} uvSelection={uvViewportSelection}
+        uvGizmo={projectionScope && projection.frame.space === 'gizmo' ? { frame: projection.frame,
+          onOrigin: uvDisabled || projection.data ? undefined : origin => projection.onFrame({ ...projection.frame, origin }),
+        } : undefined}
         contextLabel={workspace === 'render' ? undefined : activeObject}
         rigInstanceId={workspace === 'rig' && rigNodes.some(node => node.kind === 'Bone') ? instanceId : undefined}
         rigPreview={activeRigPreview}

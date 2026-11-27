@@ -1,7 +1,7 @@
 'use client'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import type { Model3DData, Model3DResource } from '@/lib/model3d/types'
-import type { ModelGizmo, ModelInspection, ModelResourceLookup, ModelSelection, ModelUvFaceTarget, ModelViewCamera } from '@/lib/model3d/inspection/types'
+import type { ModelGizmo, ModelInspection, ModelResourceLookup, ModelSelection, ModelViewCamera } from '@/lib/model3d/inspection/types'
 import { cameraGesture } from '@/lib/model3d/source/cameraGesture'
 import { inspectionPointerMode, MODEL_VIEW_LABELS, modelViewPreset, modelViewPresetForKey, type ModelViewPreset } from '@/lib/model3d/inspection/viewPresets'
 import { PointerGestureSession } from '@/components/canvas/interactions/PointerGestureSession'
@@ -39,6 +39,10 @@ import { ModelingViewportControls, type ModelingContextControls } from './Modeli
 import { ModelRigOverlay } from './rig/ModelRigWorkspace'
 import type { ModelRigProjection } from '@/lib/model3d/inspection/types'
 import type { ModelRigPreview } from '@/lib/model3d/rig/modelRigPreview'
+import { uvComponentIds } from '@/lib/model3d/uv/uvTopology'
+import { ModelUvViewportOverlay, uvViewportComponent, type ModelUvViewportSelection } from './uv/ModelUvViewportOverlay'
+import { ModelUvGizmoOverlay, type UvGizmoControls } from './uv/ModelUvGizmoOverlay'
+import type { ModelUvScreenFace } from '@/lib/model3d/inspection/modelUvLayout'
 import styles from './ModelViewport.module.css'
 
 const componentSelectionTools = MODEL_VIEWPORT_TOOLS.filter(({ id }) => id === 'select' || id === 'pan' || id === 'orbit')
@@ -49,7 +53,7 @@ const componentSelectionTools = MODEL_VIEWPORT_TOOLS.filter(({ id }) => id === '
 export function ModelViewport({ model, resource, lookup, selection, selections, isolated, onSelect, onSelectMany, pane, onPaneChange, controls, index, onUseView, workspace,
   onMeasurementChange, sourceDisabled, onSelectAll, onDeleteSelected, onOpenContextMenu,
   addAssets, candidate, onCandidate, canAddPrimitive, canAddModel, canAddSceneObject, onAddPrimitive, onAddModel, onAddCamera, onAddLight, editSelection, onEditPick, onExitEditMode, outputAspect = 1,
-  desktop, modelingContext, contextLabel, rigInstanceId, rigPreview, uvPreview, uvFacePicking }: {
+  desktop, modelingContext, contextLabel, rigInstanceId, rigPreview, uvPreview, uvSelection, uvGizmo }: {
   desktop?: boolean; pane: ModelViewportPanePreferences; onPaneChange(patch: Partial<ModelViewportPanePreferences>): void
   controls: ModelViewportLayoutControls; index: number
   model: ModelClipEditor; resource?: Model3DResource; lookup: ModelResourceLookup; selection?: ModelSelection; selections: readonly ModelSelection[]; isolated?: readonly ModelSelection[];
@@ -69,7 +73,8 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   rigInstanceId?: string
   rigPreview?: ModelRigPreview
   uvPreview?: Model3DData
-  uvFacePicking?: { target: ModelUvFaceTarget; onPick(id: string | null, mode: SelectionMode): void }
+  uvSelection?: ModelUvViewportSelection
+  uvGizmo?: UvGizmoControls
 }) {
   const canvas = useRef<HTMLCanvasElement>(null), host = useRef<HTMLDivElement>(null), area = useRef<HTMLDivElement>(null), latest = useRef(model)
   latest.current = model
@@ -88,6 +93,8 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   const [selectionStyle, setSelectionStyle] = useState<ModelSelectionStyle>('box'), [containment, setContainment] = useState<SelectionContainMode>('touching')
   const [selectionRegion, setSelectionRegion] = useState<SelectionRegion | null>(null)
   const [polyProjection, setPolyProjection] = useState<PolyProjection | null>(null)
+  const [uvScreenFaces, setUvScreenFaces] = useState<readonly ModelUvScreenFace[]>([])
+  const uvPicking = uvSelection?.picking
   const [jointPoints, setJointPoints] = useState<ModelRigProjection | null>(null)
   const gesture = useRef<{ dispose?(): void; cancel(...args: never[]): void } | null>(null)
   const nativeGesture = useRef<{ start: ModelViewCamera } | null>(null)
@@ -170,11 +177,18 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
       setGizmo(inspectionTask || editSelection && editSelection.mode !== 'object' ? null : resource.inspector?.gizmo(data, size.width, size.height, view, lookup) ?? null)
       setPolyProjection(editSelection ? resource.inspector?.poly?.project(data, editSelection.objectId, size.width, size.height, view, lookup) ?? null : null)
       setJointPoints(rigInstanceId ? resource.inspector?.projectSkeleton?.(data, rigInstanceId, size.width, size.height, view, lookup) ?? null : null)
+      if (uvSelection) {
+        const ids = new Set(uvSelection.faceIds)
+        for (const id of Array.from(uvSelection.topology.seams).concat(Array.from(uvSelection.topology.cuts)))
+          uvSelection.topology.edges.get(id)?.uses.forEach(use => ids.add(use.faceId))
+        setUvScreenFaces(ids.size ? resource.inspector?.projectUvFaces?.(data, uvSelection.target, Array.from(ids),
+          size.width, size.height, view, lookup) ?? [] : [])
+      } else setUvScreenFaces([])
       setError(null)
     }
-    catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)); setGizmo(null); setPolyProjection(null); setJointPoints(null) }
+    catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)); setGizmo(null); setPolyProjection(null); setJointPoints(null); setUvScreenFaces([]) }
   }, [resource, data, size.width, size.height, viewedCamera, selection, selections, isolated, lookup, gridVisible, clipNear, clipFar, outputAspect, previewSource?.id,
-    inspectionTask, rigInstanceId, rigPreview, editSelection?.objectId, editSelection?.mode, renderRevision, controls.visible, allowClustered])
+    inspectionTask, rigInstanceId, rigPreview, editSelection?.objectId, editSelection?.mode, uvSelection, renderRevision, controls.visible, allowClustered])
   const frame = () => {
     try { const result = resource?.inspector?.frame(data, view, lookup); if (result) emitCamera({ ...viewedCamera, targetX: result.target.x, targetY: result.target.y, targetZ: result.target.z, distance: result.distance, orthoHeight: result.orthoHeight }) }
     catch (failure) { setError(String(failure)) }
@@ -253,14 +267,16 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
       onContextMenu={e => e.preventDefault()} tabIndex={0}
       onKeyDown={e => {
         if (e.target !== e.currentTarget) return
+        if (e.key === 'Escape' && uvSelection?.picking) { e.preventDefault(); uvSelection.onPick([], 'replace'); return }
         if (e.key === 'Escape' && editSelection) { e.preventDefault(); onExitEditMode?.(); return }
-        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); if (uvFacePicking || uvPreview) return; if (!editSelection || editSelection.mode === 'object') onSelectAll(); else {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); if (uvSelection?.picking) { uvSelection.onPick(uvComponentIds(uvSelection.topology, uvSelection.mode), 'replace'); return }
+          if (uvPreview) return; if (!editSelection || editSelection.mode === 'object') onSelectAll(); else {
           const object = data.modeling?.objects.find(value => value.id === editSelection.objectId)
           if (object) { const mesh = primitiveMeshSnapshot(object.geometry); onEditPick?.(editSelection.mode === 'vertex' ? mesh.vertices.map(v => v.id)
             : editSelection.mode === 'edge' ? mesh.edges.map(edge => edge.id) : editSelection.mode === 'border' ? mesh.edges.filter(edge => edge.halfEdgeIds.length === 1).map(edge => edge.id)
               : mesh.faces.map(face => face.id), 'replace') }
         } return }
-        if ((e.key === 'Delete' || e.key === 'Backspace') && !sourceDisabled && selections.length) { e.preventDefault(); if (!editSelection && !uvFacePicking) onDeleteSelected(); return }
+        if ((e.key === 'Delete' || e.key === 'Backspace') && !sourceDisabled && selections.length) { e.preventDefault(); if (!editSelection && !uvPicking) onDeleteSelected(); return }
         if (e.key === 'ContextMenu' || e.shiftKey && e.key === 'F10') {
           e.preventDefault(); const rect = e.currentTarget.getBoundingClientRect()
           onOpenContextMenu(selection, rect.left + 24, rect.top + 24); return
@@ -272,11 +288,11 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
         if (!action) return
         e.preventDefault(); e.stopPropagation(); action === 'frame' ? frame() : preset(action)
       }}>
-      <canvas ref={canvas} id={index === 0 ? 'model-detail-canvas' : `model-detail-canvas-${index + 1}`} aria-label="3D model view" className={`absolute inset-0 w-full h-full touch-none ${tool === 'pan' ? 'cursor-grab' : tool === 'orbit' ? 'cursor-move' : uvFacePicking ? 'cursor-crosshair' : 'cursor-default'}`} onPointerDown={e => {
+      <canvas ref={canvas} id={index === 0 ? 'model-detail-canvas' : `model-detail-canvas-${index + 1}`} aria-label="3D model view" className={`absolute inset-0 w-full h-full touch-none ${tool === 'pan' ? 'cursor-grab' : tool === 'orbit' ? 'cursor-move' : uvPicking ? 'cursor-crosshair' : 'cursor-default'}`} onPointerDown={e => {
         if (!resource || gesture.current) return
         e.preventDefault(); host.current?.focus({ preventScroll: true })
         const start = { x: e.clientX, y: e.clientY }, bounds = e.currentTarget.getBoundingClientRect(), original = currentCamera.current
-        if (!editSelection && !uvFacePicking && !uvPreview && tool === 'select' && e.button === 0) {
+        if (!editSelection && !uvPicking && !uvPreview && tool === 'select' && e.button === 0) {
           const mode = selectionModeForModifiers(e)
           const hit = resource.inspector?.pick(data, e.clientX - bounds.left, e.clientY - bounds.top, size.width, size.height, view, lookup)
           if (!hit) {
@@ -306,22 +322,27 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
           up: p => {
             move(p.clientX, p.clientY)
             if (!moved && e.button === 0 && tool !== 'pan' && tool !== 'orbit') {
-              if (uvFacePicking) {
-                const id = resource.inspector?.pickUvFace?.(data, uvFacePicking.target, p.clientX - bounds.left, p.clientY - bounds.top,
-                  size.width, size.height, view, lookup) ?? null
-                uvFacePicking.onPick(id, selectionModeForModifiers(e))
+              if (uvSelection?.picking) {
+                const x = p.clientX - bounds.left, y = p.clientY - bounds.top
+                const hit = resource.inspector?.pickUvFace?.(data, uvSelection.target, x, y, size.width, size.height, view, lookup)
+                const projected = hit && (uvSelection.mode === 'point' || uvSelection.mode === 'edge')
+                  ? resource.inspector?.projectUvFaces?.(data, uvSelection.target, [hit], size.width, size.height, view, lookup)?.[0]
+                  : undefined
+                const id = hit && uvViewportComponent(uvSelection, hit, projected, x, y)
+                uvSelection.onPick(id ? [id] : [], selectionModeForModifiers(e))
               } else if (editSelection && editSelection.mode !== 'object') {
                 const id = resource.inspector?.poly?.pick(data, editSelection.objectId, editSelection.mode, p.clientX - bounds.left, p.clientY - bounds.top, size.width, size.height, view, lookup)
                 onEditPick?.(id ? [id] : [], selectionModeForModifiers(e))
               } else if (!editSelection && !uvPreview) onSelect(resource.inspector?.pick(data, p.clientX - bounds.left, p.clientY - bounds.top, size.width, size.height, view, lookup) ?? undefined, selectionModeForModifiers(e))
             }
-            if (!moved && e.button === 2 && !uvPreview && !uvFacePicking) onOpenContextMenu(resource.inspector?.pick(data, p.clientX - bounds.left, p.clientY - bounds.top, size.width, size.height, view, lookup) ?? undefined, p.clientX, p.clientY)
+            if (!moved && e.button === 2 && !uvPreview && !uvPicking) onOpenContextMenu(resource.inspector?.pick(data, p.clientX - bounds.left, p.clientY - bounds.top, size.width, size.height, view, lookup) ?? undefined, p.clientX, p.clientY)
             gesture.current = null
           },
           cancel: () => { currentCamera.current = original; changePane.current(pane); gesture.current = null },
           error: failure => setError(String(failure)), diagnostics: { owner: 'model3d.inspection' },
         }, { pointerId: e.pointerId, currentTarget: e.currentTarget, button: e.button })
       }} />
+      {uvSelection && <ModelUvViewportOverlay selection={uvSelection} faces={uvScreenFaces} width={size.width} height={size.height} />}
       <ModelSelectionRegion region={selectionRegion} width={size.width} height={size.height} />
       {editSelection && data.modeling?.objects.find(object => object.id === editSelection.objectId) && <ModelPolyOverlay
         mesh={primitiveMeshSnapshot(data.modeling.objects.find(object => object.id === editSelection.objectId)!.geometry)}
@@ -338,6 +359,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
         onNudge={(dx, dy) => {
           if (!model.editor.isTransactionActive()) model.updateLayer({ ...model.previewLayer, model3d: targetHandle.edit(data, dx, dy) })
         }} />}
+      {uvGizmo && <ModelUvGizmoOverlay gizmo={uvGizmo} camera={viewedCamera} width={size.width} height={size.height} clipNear={clipNear} clipFar={clipFar} />}
       {safeArea && <div className="pointer-events-none absolute z-[5] inset-[5%] border border-dashed border-slate-100/70" aria-label="90 percent camera safe area" />}
       {size.width >= 220 && size.height >= 165 && <ModelViewCube camera={viewedCamera} onCamera={emitCamera}
         compact={inspectionTask || workspace === 'animation' || controls.layout !== 'single' || size.width < 360 || size.height < 250} />}

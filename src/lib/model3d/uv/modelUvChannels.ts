@@ -10,6 +10,9 @@ export interface ModelUvChannel {
   name: string
   set: number
   points: Readonly<Record<string, UvPoint>>
+  /** Seam intent and applied cuts are independent of UV coordinates. */
+  seams?: readonly string[]
+  cuts?: readonly string[]
 }
 
 export type ModelUvEdit =
@@ -23,7 +26,30 @@ export function validUvChannelHeader(channel: ModelUvChannel, ids: ReadonlySet<s
   return !!channel && typeof channel.id === 'string' && /^uv_[a-zA-Z0-9_]{1,60}$/.test(channel.id) && !ids.has(channel.id)
     && typeof channel.name === 'string' && !!channel.name.trim() && channel.name.length <= 60
     && Number.isInteger(channel.set) && !!MODEL_UV_ATTRIBUTES[channel.set] && !sets.has(channel.set)
+    && validUvEdges(channel.seams) && validUvEdges(channel.cuts)
     && !!channel.points && typeof channel.points === 'object' && !Array.isArray(channel.points)
+}
+
+/** Validate optional portable edge metadata before decoding the geometry. */
+function validUvEdges(edges: readonly string[] | undefined): boolean {
+  return edges === undefined || Array.isArray(edges) && edges.length <= 24576 && new Set(edges).size === edges.length
+    && edges.every(id => typeof id === 'string' && /^v(?:0|[1-9]\d{0,5})_v(?:0|[1-9]\d{0,5})$/.test(id))
+}
+
+export type UvEdgeEdit = 'mark' | 'clear' | 'cut'
+
+/** Edit seam intent or mark an applied cut without overwriting either of the
+ * other command states. Explicit cut corner handles are written separately. */
+export function patchUvEdges<T extends ModelUvChannel>(channel: T, operation: UvEdgeEdit, edges: readonly string[]): T {
+  const field = operation === 'cut' ? 'cuts' : 'seams'
+  const previous = channel[field] ?? []
+  const next = new Set(previous)
+  for (const id of edges) {
+    if (operation === 'clear') next.delete(id)
+    else next.add(id)
+  }
+  if (next.size === previous.length && previous.every(id => next.has(id))) return channel
+  return { ...channel, [field]: Array.from(next).sort() }
 }
 
 /** Validate one authored UV coordinate pair in the supported UV domain. */

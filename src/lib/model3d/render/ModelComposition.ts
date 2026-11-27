@@ -19,6 +19,8 @@ import { isPunctualSceneLight, SCENE_OBJECT_SELECTION_INSTANCE, sceneShadowsEnab
 import { ModelSceneObjectView } from './ModelSceneObjectView'
 import { balancedPbrLighting, type LiveGpuPbrSettings } from '../renderSettings/modelRenderSettings'
 import { modelBoxCamera } from '../source/modelBoxView'
+import type { ModelUvScreenFace } from '../inspection/modelUvLayout'
+import { projectModelUvFaces } from './projectModelUvFaces'
 
 /** A bounded 3D world for one prepared owner. Up to eight imported source
  * slots and 16 authored primitives share a camera/light/depth buffer. Slots
@@ -276,6 +278,29 @@ export class ModelComposition {
     for (let ancestor: Object3D | null = hit.object; ancestor; ancestor = ancestor.parent)
       if (ancestor === node) return `f${hit.faceIndex}`
     return null
+  }
+  /** Resolve the exact source primitive in its configured instance hierarchy. */
+  private uvMesh(target: ModelUvFaceTarget): Mesh | undefined {
+    const node = this.nodeFor(target)
+    if (target.instanceId === PRIMITIVE_SELECTION_INSTANCE) return node instanceof Mesh ? node : undefined
+    let mesh: Mesh | undefined
+    node?.traverse(child => {
+      if (!(child instanceof Mesh)) return
+      const binding = child.userData.choronoMaterialSlots
+      if (binding?.ownerId === target.nodeId && binding?.meshId === target.meshId) mesh = child
+    })
+    return mesh
+  }
+  /** Borrow the currently configured mesh for a screen-space UV query. */
+  projectUvFaces(target: ModelUvFaceTarget, ids: readonly string[], width: number, height: number): readonly ModelUvScreenFace[] {
+    const mesh = this.uvMesh(target)
+    if (!mesh || !visibleInHierarchy(mesh)) return []
+    const topology = target.instanceId === PRIMITIVE_SELECTION_INSTANCE ? this.primitives.getTopology(target.nodeId) : undefined
+    return projectModelUvFaces(mesh, this.camera, ids, width, height, topology)
+  }
+  /** Snapshot the configured scene matrix without exposing mutable Three state. */
+  uvWorldMatrix(target: ModelUvFaceTarget): readonly number[] | undefined {
+    return this.uvMesh(target)?.matrixWorld.toArray()
   }
   /** Select visible 3D objects by their projected screen-space bounds. Region
    * geometry reuses 2D selection predicates; bounds are in CSS pixels and the

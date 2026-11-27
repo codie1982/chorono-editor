@@ -1,6 +1,7 @@
 import type { Model3DData, Model3DResource } from '../types'
 import type { ModelVector } from '../content/types'
 import type { PolyProjection, PolySelectionMode } from '../modeling/poly/editSelection'
+import type { ModelUvScreenFace } from './modelUvLayout'
 import type { ModelRigPreview } from '../rig/modelRigPreview'
 export interface ModelSelection { instanceId: string; nodeId: string }
 /** Exact editable mesh within a selected imported node, or a native primitive. */
@@ -40,6 +41,11 @@ export interface ModelInspector {
   /** Return the frontmost visible UV face of the active mesh under a CSS pixel. */
   pickUvFace?(data: Model3DData, target: ModelUvFaceTarget, x: number, y: number, width: number, height: number,
     view: ModelInspection, resources?: ModelResourceLookup): string | null
+  /** Project active-mesh faces for selection overlays and corner/edge picking. */
+  projectUvFaces?(data: Model3DData, target: ModelUvFaceTarget, ids: readonly string[], width: number, height: number,
+    view: ModelInspection, resources?: ModelResourceLookup): readonly ModelUvScreenFace[]
+  /** Return a detached column-major mesh-local to scene-world transform. */
+  uvWorldMatrix?(data: Model3DData, target: ModelUvFaceTarget, resources?: ModelResourceLookup): readonly number[] | undefined
   /** Optional authored-mesh edit capability; imported assets do not provide it. */
   poly?: {
     project(data: Model3DData, objectId: string, width: number, height: number, view: ModelInspection, resources?: ModelResourceLookup): PolyProjection | null

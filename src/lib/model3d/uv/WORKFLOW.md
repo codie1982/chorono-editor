@@ -110,7 +110,8 @@ yeni UV'leri saklar. Seçilmeyen köşeler mevcut UV'lerini korur. Geometri
 hazırlığında gerekli indexed akış açılır. Konum, sıralama, öznitelikler,
 skin, morph ve materyal grupları korunur. WebGL viewport ve GLB export
 aynı hazırlanmış UV akışını kullanır. Destek sınırı mesh başına 8.192
-kaynak vertex ve 8.192 üçgendir. Edge/seam/ada araçları ve world/gizmo projeksiyonu P0-C'nin sonraki adımlarında yer alır.
+kaynak vertex ve 8.192 üçgendir. Seçim, seam ve ek projeksiyon çerçeveleri
+aşağıdaki kapanış bölümünde açıklanır.
 
 ## P0-C · Cylinder ve Sphere
 
@@ -134,3 +135,48 @@ Preview ve Cancel sırasında viewport görüntüsü karşılaştırılır. Appl
 Undo ve Redo doğrulanır. GLB'de aynı konum sırası, seçilmeyen UV'ler,
 kapak bölgeleri, dikişteki 0/1 ayrımı, kutup köşeleri ve Checker resmi
 kaynak ve beklenen değerlerle karşılaştırılır.
+
+## P0-C kapanış · Seçim, dikiş ve projeksiyon çerçevesi
+
+**UV Selection → UV component** ile nokta, kenar, yüz veya ada seç.
+**Pick … in viewport** ile aynı bileşeni sahnede seç. **Sync UV selection**
+açıkken iki görünüm aynı seçimi gösterir. Kapatıldığında atlas ve viewport
+ayrı seçim tutar. Shift ekler, Alt çıkarır. **Box select UV** atlas kutusu,
+tam içerilen nokta, kenar veya yüzleri seçer. Ada modunda kutuya giren yüzün
+adası seçilir. Kenar modunda tek kenarla **Edge loop** düz devamı arar.
+İki kenarla **Shortest edge path** yerel uzunlukları kullanır. Dikişler,
+kesikler ve manifold olmayan bağlantılar yol için sınır oluşturur.
+
+UV komşuluğu, aynı kaynak kenarındaki eş koordinatlı iki ters yönlü
+yüzü birleştirir. UV noktası kimliği bağımsızdır. Birden fazla ada aynı
+koordinatlarda bulunabilir. İçe aktarılan mesh, mevcut glTF vertex
+indekslerini kullanır. Aynı konuma denk gelen farklı indeksler kaynakta
+tanımlı ayrımı korur. **Mark Seam** ve **Clear Seam**, aktif kanalda
+açılım niyetini değiştirir. **Cut UV**, seçilen manifold kenarın dikiş
+sınırını açar ve ikinci yüzdeki ilgili UV köşe örneklerine ayrı sahiplik
+verir. Kestiğin UV noktasını sonradan taşırken öbür yüzdeki örnek sabit
+kalır. Bir kesik, alternatif bağlantı yolu varsa aynı ada içinde kalabilir.
+Dikiş işareti kesikten bağımsız olarak temizlenebilir.
+
+Kaynak kanaldaki isteğe bağlı `seams` ve `cuts` alanları kararlı kenar
+kimliklerini taşır. Önceki belgeler boş kümelerle açılır. Dikiş komutları
+tek taslak Undo adımıdır. Mark ve Clear materyal örneklemesini değiştirmez.
+GLB çıktı akışı, bağımsız UV köşelerini yazar. Açılım niyeti Chorono
+proje kaydında tutulur.
+
+**Projection space** ile **Local**, **World** ya da **Gizmo** seç.
+Local mesh'in kaynak koordinatlarını kullanır. World, mesh'in
+kaydedilmiş sahne dönüşümünü uygular. Gizmo, dünya uzayında kökeni,
+XYZ dönüşü ve boyutu düzenlenebilir bir eksen takımıdır. Ortadaki
+tutamaç sürüklenebilir. **Correct texture aspect** seçeneğinde
+görüntünün piksel genişliğini ve yüksekliğini gir. Düzlemsel haritalar eşit fiziksel mesafeyi eşit piksel mesafesine
+eşler. Açısal haritalar piksel oranına göre U/V yönünde daralabilir. Dikişin farklı kenarlara oturduğu
+durumlarda sonuç kullanılan sampler ayarına bağlıdır.
+**Reproject last**, etkin mesh ve kanal için detay oturumundaki son
+Apply kapsamını ve ayarlarını geri çağırır. Geçerli kaynakta yeni
+önizleme üretir. Apply ve Cancel aynı taslak sınırını kullanır.
+
+Kabul akışı T06–T10 için iki kapılı indexed GLB, döndürülmüş Box,
+kapaklı Cylinder ve kutuplu Sphere kullanır. Seçimi iki yönde ve
+bağımsız modda doğrular. Dikiş niyeti, kesik, Undo/Redo, yeniden açma,
+dikdörtgen piksel oranı ve kaynak yüz sırası ayrı denetlenir.

@@ -2,7 +2,8 @@ import { Mesh, type Object3D } from 'three'
 import { importedUvChannels, importedUvOwnsVertex, IMPORTED_UV_FACE_LIMIT, IMPORTED_UV_POINT_LIMIT, type ImportedUvMesh, type ImportedUvSource } from '../uv/importedUvChannels'
 import type { ModelMeshMaterialSlots } from './indexModelMaterialSlots'
 import { MODEL_UV_ATTRIBUTES, type UvPoint } from '../uv/modelUvChannels'
-import type { UvProjectionFace, UvPosition } from '../uv/uvProjection'
+import type { UvPosition } from '../uv/uvProjection'
+import type { UvMeshFace } from '../uv/uvTopology'
 import type { ModelUvEditableMesh, ModelUvLayout } from '../inspection/modelUvLayout'
 
 const previewTriangleLimit = 8192
@@ -65,7 +66,7 @@ export function readModelUvMesh(root: Object3D, ownerId: string, descriptor: Imp
   const triangleCount = Math.floor((geometry.index?.count ?? descriptor.vertexCount) / 3)
   const stride = Math.max(1, Math.ceil(triangleCount / previewTriangleLimit))
   const triangles = new Uint32Array(Math.ceil(triangleCount / stride) * 3)
-  const projectionFaces: UvProjectionFace[] | undefined = triangleCount <= IMPORTED_UV_FACE_LIMIT ? [] : undefined
+  const projectionFaces: UvMeshFace[] | undefined = triangleCount <= IMPORTED_UV_FACE_LIMIT ? [] : undefined
   const positions = geometry.getAttribute('position')
   let offset = 0
   for (let triangle = 0; triangle < triangleCount; triangle += stride) {
@@ -76,7 +77,7 @@ export function readModelUvMesh(root: Object3D, ownerId: string, descriptor: Imp
       triangles[offset++] = vertex
       if (projectionFaces) {
         const position: UvPosition = [positions.getX(vertex), positions.getY(vertex), positions.getZ(vertex)]
-        corners.push({ id: `c${index}`, position })
+        corners.push({ id: `c${index}`, vertexId: `v${vertex}`, position })
       }
     }
     projectionFaces?.push({ id: `f${triangle}`, corners })

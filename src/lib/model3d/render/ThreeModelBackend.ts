@@ -47,6 +47,14 @@ export class ThreeModelBackend {
           configure(data, w, h, lookup, view)
           return world.pickUvFace(target, x, y, w, h)
         },
+        projectUvFaces: (data, target, ids, w, h, view, lookup) => {
+          configure(data, w, h, lookup, view)
+          return world.projectUvFaces(target, ids, w, h)
+        },
+        uvWorldMatrix: (data, target, lookup) => {
+          configure(data, 1, 1, lookup)
+          return world.uvWorldMatrix(target)
+        },
         selectRegion: (data, region, containment, w, h, view, lookup) => { configure(data, w, h, lookup, view); return world.selectRegion(region, containment, w, h) },
         gizmo: (data, w, h, view, lookup) => { configure(data, w, h, lookup, view); return world.gizmo(w, h) },
         measure: (data, selection, view, lookup) => { configure(data, 600, 400, lookup, view); return world.measure(selection) },

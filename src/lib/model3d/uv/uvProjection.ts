@@ -9,6 +9,12 @@ export interface UvProjectionFace {
   corners: readonly { id: string; position: UvPosition }[]
 }
 
+/** Optional pixel aspect and fixed gizmo size in projection-space units. */
+export interface UvProjectionFraming {
+  readonly aspect?: readonly [width: number, height: number]
+  readonly size?: number
+}
+
 type Axis = 0 | 1 | 2
 type Frame = readonly [axis: Axis, sign: 1 | -1]
 
@@ -18,10 +24,13 @@ type Frame = readonly [axis: Axis, sign: 1 | -1]
  * center, axis or seam. Return sparse coordinates without mutating the input.
  * Reject degenerate faces or an edge-on Planar selection before writing UVs. */
 export function projectUvFaces(faces: readonly UvProjectionFace[], options: UvProjectionOptions,
-  meshFaces: readonly UvProjectionFace[] = faces): Readonly<Record<string, UvPoint>> {
+  meshFaces: readonly UvProjectionFace[] = faces, framing: UvProjectionFraming = {}): Readonly<Record<string, UvPoint>> {
   if (!faces.length) throw new Error('Select at least one face.')
+  const weights = projectionWeights(framing.aspect)
+  if (framing.size !== undefined && (!Number.isFinite(framing.size) || framing.size <= 0)) throw new Error('Projection size must be positive.')
   const normals = faces.map(face => polygonNormal(face))
-  if (options.kind === 'cylinder' || options.kind === 'sphere') return projectAngularUvFaces(faces, normals, meshFaces, options)
+  if (options.kind === 'cylinder' || options.kind === 'sphere')
+    return projectAngularUvFaces(faces, normals, meshFaces, options, weights, framing)
   const totals: UvPosition = [0, 1, 2].map(axis => normals.reduce((sum, normal) => sum + Math.abs(normal[axis]), 0)) as [number, number, number]
   const axis = options.kind === 'planar' && options.axis !== 'auto' ? ('xyz'.indexOf(options.axis) as Axis) : dominantAxis(totals)
   const planarSign = normals.reduce((sum, normal) => sum + normal[axis], 0) < 0 ? -1 : 1
@@ -46,13 +55,25 @@ export function projectUvFaces(faces: readonly UvProjectionFace[], options: UvPr
     groups.set(key, group)
   })
   const bounds = Array.from(groups.values())
-  const scale = Math.max(...bounds.map(({ min, max }) => Math.max(max[0] - min[0], max[1] - min[1])))
+  const scale = framing.size ?? Math.max(...bounds.map(({ min, max }) =>
+    Math.max((max[0] - min[0]) * weights[0], (max[1] - min[1]) * weights[1])))
   if (!(scale > 0) || !Number.isFinite(scale)) throw new Error('The selected faces have no usable projection bounds.')
 
   return Object.fromEntries(bounds.flatMap(group => {
-    const center: UvPoint = [(group.min[0] + group.max[0]) / 2, (group.min[1] + group.max[1]) / 2]
-    return group.points.map(([id, [u, v]]) => [id, [.5 + (u - center[0]) / scale, .5 + (v - center[1]) / scale] as UvPoint])
+    const center: UvPoint = framing.size === undefined
+      ? [(group.min[0] + group.max[0]) / 2, (group.min[1] + group.max[1]) / 2] : [0, 0]
+    return group.points.map(([id, [u, v]]) => [id, [.5 + (u - center[0]) * weights[0] / scale, .5 + (v - center[1]) * weights[1] / scale] as UvPoint])
   }))
+}
+
+/** Convert equal physical displacements to equal pixel distances. */
+function projectionWeights(aspect?: readonly [number, number]): UvPoint {
+  if (!aspect) return [1, 1]
+  const [width, height] = aspect
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0)
+    throw new Error('Texture width and height must be positive.')
+  const shortest = Math.min(width, height)
+  return [shortest / width, shortest / height]
 }
 
 /** Sum polygon fan cross products in units of local area. Degeneracy is
@@ -90,11 +111,18 @@ function projectInFrame([x, y, z]: UvPosition, [axis, sign]: Frame): UvPoint {
  * caps above its side strip. Sphere uses latitude and gives each pole corner
  * the center of its own face's longitude span. Winding is U cross V outward. */
 function projectAngularUvFaces(faces: readonly UvProjectionFace[], normals: readonly UvPosition[],
-  meshFaces: readonly UvProjectionFace[], options: AngularProjection): Readonly<Record<string, UvPoint>> {
+  meshFaces: readonly UvProjectionFace[], options: AngularProjection, weights: UvPoint, framing: UvProjectionFraming): Readonly<Record<string, UvPoint>> {
   const axis = 'xyz'.indexOf(options.axis) as Axis
   const frame: Frame = [axis, 1]
-  const { center, height, radius } = angularBounds(meshFaces, frame)
+  const bounds = angularBounds(meshFaces, frame)
+  const center: UvPosition = framing.size === undefined ? bounds.center : [0, 0, 0]
+  const height = framing.size ?? bounds.height, radius = framing.size === undefined ? bounds.radius : framing.size / 2
   const cylinder = options.kind === 'cylinder'
+  const chartHeight = cylinder ? 2 / 3 : 1
+  const circumference = 2 * Math.PI * radius, verticalSize = cylinder ? height : circumference / 2
+  const pixelScale = Math.max(circumference * weights[0], verticalSize * weights[1] / chartHeight)
+  const uSpan = framing.aspect ? circumference * weights[0] / pixelScale : 1
+  const vSpan = framing.aspect ? verticalSize * weights[1] / pixelScale : chartHeight
   const result: Record<string, UvPoint> = {}
   faces.forEach((face, index) => {
     const corners = face.corners.map(({ id, position }) => {
@@ -105,12 +133,12 @@ function projectAngularUvFaces(faces: readonly UvProjectionFace[], normals: read
     })
     const normal = normals[index]
     const axisAligned = Math.abs(normal[axis]) >= Math.hypot(...normal) * (1 - 1e-8)
-    const top = corners[0].axial > 0
-    const capHeight = top ? height / 2 : -height / 2
-    const cap = cylinder && axisAligned && corners.every(corner => Math.abs(corner.axial - capHeight) <= height * 1e-8)
+    const top = corners[0].axial + center[axis] > bounds.center[axis]
+    const capHeight = bounds.center[axis] - center[axis] + (top ? bounds.height / 2 : -bounds.height / 2)
+    const cap = cylinder && axisAligned && corners.every(corner => Math.abs(corner.axial - capHeight) <= bounds.height * 1e-8)
     if (cap) {
       for (const { id, u, v } of corners) result[id] = [
-        (top ? .25 : .75) + u / (8 * radius), 5 / 6 + (top ? v : -v) / (8 * radius),
+        (top ? .25 : .75) + u * weights[0] / (8 * radius), 5 / 6 + (top ? v : -v) * weights[1] / (8 * radius),
       ]
       return
     }
@@ -124,10 +152,9 @@ function projectAngularUvFaces(faces: readonly UvProjectionFace[], normals: read
     const { start, pole } = longitudeSpan(turns)
     corners.forEach(({ id, axial, radial }, corner) => {
       const turn = turns[corner]
-      const u = turn === undefined ? pole : turn < start ? turn + 1 : turn
-      const v = cylinder ? (axial / height + .5) * (2 / 3)
-        : .5 + Math.atan2(axial, turn === undefined ? 0 : radial) / Math.PI
-      result[id] = [u, v]
+      const longitude = turn === undefined ? pole : turn < start ? turn + 1 : turn
+      const latitude = cylinder ? axial / height : Math.atan2(axial, turn === undefined ? 0 : radial) / Math.PI
+      result[id] = [.5 + (longitude - .5) * uSpan, chartHeight / 2 + latitude * vSpan]
     })
   })
   return result

@@ -1,8 +1,8 @@
 import type { PrimitiveGeometry, PrimitiveObject } from '../modeling/poly/primitiveSource'
 import { primitiveMeshSnapshot, type MeshSnapshot } from '../modeling/poly/meshSnapshot'
-import type { UvProjectionFace } from './uvProjection'
+import { uvEdgeId, type UvMeshFace } from './uvTopology'
 
-import { applyUvChannelEdit, MODEL_UV_ATTRIBUTES, validUvChannelHeader, validUvPoint, type ModelUvChannel, type ModelUvEdit, type UvPoint } from './modelUvChannels'
+import { applyUvChannelEdit, patchUvEdges, MODEL_UV_ATTRIBUTES, validUvChannelHeader, validUvPoint, type ModelUvChannel, type ModelUvEdit, type UvEdgeEdit, type UvPoint } from './modelUvChannels'
 
 /** Explicit face-corner ownership of a native primitive UV channel. */
 export interface PrimitiveUvChannel extends ModelUvChannel {
@@ -14,17 +14,19 @@ export interface PrimitiveUvSource {
   channels: readonly PrimitiveUvChannel[]
 }
 
-const topologyByKind = new Map<PrimitiveGeometry['kind'], ReadonlyMap<string, string>>()
+const topologyByKind = new Map<PrimitiveGeometry['kind'], { owners: ReadonlyMap<string, string>; edges: ReadonlySet<string> }>()
 
 /** Resolve the fixed v1 generator's corner ownership once per primitive kind.
  * Its topology is independent of dimensions and world placement. */
-function cornerOwners(kind: PrimitiveGeometry['kind']): ReadonlyMap<string, string> {
+function uvSourceTopology(kind: PrimitiveGeometry['kind']) {
   const cached = topologyByKind.get(kind)
   if (cached) return cached
   const geometry = { kind, width: 1, height: 1, depth: 1, radius: 1 } as PrimitiveGeometry
-  const owners = new Map(primitiveMeshSnapshot(geometry).halfEdges.map(edge => [edge.id, edge.from]))
-  topologyByKind.set(kind, owners)
-  return owners
+  const mesh = primitiveMeshSnapshot(geometry)
+  const topology = { owners: new Map(mesh.halfEdges.map(edge => [edge.id, edge.from])),
+    edges: new Set(mesh.edges.map(edge => uvEdgeId(...edge.vertices))) }
+  topologyByKind.set(kind, topology)
+  return topology
 }
 
 /** Reject nonfinite points, dangling or cross-geometric-vertex welds,
@@ -32,11 +34,12 @@ function cornerOwners(kind: PrimitiveGeometry['kind']): ReadonlyMap<string, stri
 export function assertPrimitiveUvSource(source: PrimitiveUvSource, kind: PrimitiveGeometry['kind']): void {
   if (!source || source.version !== 1 || !Array.isArray(source.channels) || source.channels.length < 1
     || source.channels.length > MODEL_UV_ATTRIBUTES.length) throw new Error('Invalid primitive UV source.')
-  const owners = cornerOwners(kind), channelIds = new Set<string>(), sets = new Set<number>()
+  const { owners, edges } = uvSourceTopology(kind), channelIds = new Set<string>(), sets = new Set<number>()
   for (const channel of source.channels) {
     if (!validUvChannelHeader(channel, channelIds, sets)
       || !channel.corners || typeof channel.corners !== 'object' || Array.isArray(channel.corners))
       throw new Error('Invalid primitive UV channel.')
+    if ([...(channel.seams ?? []), ...(channel.cuts ?? [])].some(id => !edges.has(id))) throw new Error('A UV edge is missing from this primitive.')
     const pointOwners = new Map<string, string>()
     const bindings = Object.entries(channel.corners)
     if (bindings.length !== owners.size) throw new Error('A primitive UV channel must cover every source corner.')
@@ -80,13 +83,13 @@ export function editPrimitiveUv(object: PrimitiveObject, source: PrimitiveUvSour
 }
 
 /** Convert the native generator's logical polygons to rest-space projection inputs. */
-export function primitiveUvProjectionFaces(mesh: MeshSnapshot): readonly UvProjectionFace[] {
+export function primitiveUvProjectionFaces(mesh: MeshSnapshot): readonly UvMeshFace[] {
   const vertices = new Map(mesh.vertices.map(vertex => [vertex.id, vertex.position]))
   return mesh.faces.map(face => ({
     id: face.id,
     corners: face.corners.map(corner => {
       const { x, y, z } = vertices.get(corner.vertexId)!
-      return { id: corner.halfEdgeId, position: [x, y, z] }
+      return { id: corner.halfEdgeId, vertexId: corner.vertexId, position: [x, y, z] }
     }),
   }))
 }
@@ -110,6 +113,21 @@ export function projectPrimitiveUv(object: PrimitiveObject, source: PrimitiveUvS
     points[pointId] = uv
   }
   const uv = { ...source, channels: source.channels.map(item => item === channel ? { ...item, corners, points } : item) }
+  assertPrimitiveUvSource(uv, object.geometry.kind)
+  return { ...object, uv }
+}
+
+/** Apply one seam or cut command to an editable primitive. Cut may duplicate
+ * corner point ownership, while its coordinates and geometry stay fixed. */
+export function editPrimitiveUvEdges(object: PrimitiveObject, source: PrimitiveUvSource, channelId: string, operation: UvEdgeEdit,
+  edges: readonly string[], corners: Readonly<Record<string, UvPoint>>): PrimitiveObject {
+  if (object.frozen) throw new Error('Select an editable primitive.')
+  const channel = source.channels.find(item => item.id === channelId)
+  if (!channel) throw new Error('The UV channel no longer exists.')
+  const patched = patchUvEdges(channel, operation, edges)
+  if (patched === channel) return object
+  const uv = { ...source, channels: source.channels.map(item => item === channel ? patched : item) }
+  if (operation === 'cut') return projectPrimitiveUv(object, uv, channelId, corners)
   assertPrimitiveUvSource(uv, object.geometry.kind)
   return { ...object, uv }
 }
