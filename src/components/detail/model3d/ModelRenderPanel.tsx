@@ -133,7 +133,9 @@ export function ModelRenderPanel({ data, resource, lookup, onChange, disabled }:
         <ModelNumber label="Width (px)" value={value.width} min={32} max={2048} step={1} onChange={width => set({ width })} />
         <ModelNumber label="Height (px)" value={value.height} min={32} max={2048} step={1} onChange={height => set({ height })} />
         {choice('Format', 'format', [['png', 'PNG'], ['jpeg', 'JPEG'], ['webp', 'WebP']], value.format)}
-        <p className="text-[11px] text-slate-400">One frame uses the selected scene camera and authored lights. The result is available for download here.</p>
+      <p className="text-[11px] text-slate-400">One frame uses the selected scene camera and supported lights. The result is available for download here.</p>
+      {data.sceneObjects?.objects.some(object => object.kind === 'light' && object.lightType === 'area' && object.renderable !== false) &&
+        <p className="text-[11px] text-amber-200">Area Light coverage is a viewport guide. This renderer uses directional, point and spot lighting.</p>}
       </div>
     </details>
     <button type="button" onClick={render} disabled={disabled || !available || !resource?.exportGlb || !activeCamera || busy}

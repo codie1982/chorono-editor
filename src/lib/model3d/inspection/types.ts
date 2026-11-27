@@ -7,7 +7,10 @@ export interface ModelSelection { instanceId: string; nodeId: string }
 export interface ModelViewCamera { yaw: number; pitch: number; roll?: number; distance: number; targetX: number; targetY: number; targetZ: number; fov: number; projection: 'perspective' | 'orthographic'; orthoHeight: number }
 /** Editor-only inspection state. Selection/isolation are view-local; helpers
  * never enter portable source, Undo history or raster output. */
-export interface ModelInspection { camera: ModelViewCamera; selection?: ModelSelection; selections?: readonly ModelSelection[]; isolated?: readonly ModelSelection[]; showGrid?: boolean; grid?: import('../measurement/modelMeasurement').ModelMeasurementSettings; clipNear?: number; clipFar?: number }
+export interface ModelInspection { camera: ModelViewCamera; selection?: ModelSelection; selections?: readonly ModelSelection[]; isolated?: readonly ModelSelection[]; showGrid?: boolean; grid?: import('../measurement/modelMeasurement').ModelMeasurementSettings; clipNear?: number; clipFar?: number
+  /** Camera guide aspect and the scene source whose own guide is hidden. */
+  outputAspect?: number; viewedSceneObjectId?: string
+}
 export type ModelResourceLookup = (assetId: string) => Model3DResource | undefined
 export interface ModelGizmo { origin: { x: number; y: number }; axes: Record<'x' | 'y' | 'z', { x: number; y: number }>; unitsPerHandle: Record<'x' | 'y' | 'z', number>; localUnitsPerPresentation: number
   /** Projected selected-object radius in CSS pixels for editor-only rings. */

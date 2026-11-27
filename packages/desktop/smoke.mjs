@@ -322,6 +322,76 @@ async function exerciseViewportLayout(page, screenshot) {
   if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-multi-viewport-smoke.png') })
 }
 
+/** Edit a real camera target, confirm one undo step, then check free-mode
+ * rotation in place and numeric Area coverage on the same scene. */
+async function exerciseSceneCameraLights(page, viewport, screenshot) {
+  const enterNumber = async (field, value) => {
+    await field.fill(String(value)); await field.press('Tab')
+    assert.equal(Number(await field.inputValue()), value)
+  }
+  await viewport.getByRole('button', { name: 'Add 3D object' }).click()
+  await page.getByRole('button', { name: 'Add light', exact: true }).click()
+  await page.getByRole('button', { name: /^area$/i }).click()
+  const area = page.getByRole('region', { name: 'light properties' })
+  await area.getByRole('group', { name: 'Area coverage' }).waitFor()
+  for (const axis of ['X', 'Y', 'Z']) {
+    const field = area.getByRole('textbox', { name: `Position ${axis}`, exact: true })
+    await enterNumber(field, Number(await field.inputValue()) * .38)
+  }
+  await enterNumber(area.getByRole('textbox', { name: 'Spread (deg)', exact: true }), 68)
+  const width = area.getByRole('textbox', { name: /^Emitter width/ })
+  await enterNumber(width, Number(await width.inputValue()) * 1.4)
+  const range = area.getByRole('textbox', { name: /^Coverage range/ })
+  await enterNumber(range, Number(await range.inputValue()) * 1.25)
+  const chooseView = async label => {
+    const settings = await openViewportSettings(viewport)
+    await settings.getByRole('combobox', { name: 'View source' }).selectOption({ label })
+    await page.keyboard.press('Escape')
+  }
+  await chooseView('Right')
+  const canvas = await viewport.locator('canvas').boundingBox()
+  await page.mouse.move(canvas.x + canvas.width / 2, canvas.y + canvas.height / 2)
+  await page.mouse.wheel(0, 950)
+  if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-area-coverage-smoke.png') })
+
+  await page.getByRole('treeitem', { name: 'Camera 1', exact: true }).click()
+  const camera = page.getByRole('region', { name: 'camera properties' })
+  const mode = camera.getByRole('combobox', { name: 'Camera mode' })
+  assert.equal(await mode.inputValue(), 'target')
+  const position = camera.getByRole('textbox', { name: 'Position Z', exact: true })
+  await enterNumber(position, Math.round(Number(await position.inputValue()) * .45))
+  const eye = await position.inputValue()
+  const field = camera.getByRole('textbox', { name: 'Target Y', exact: true })
+  const original = await field.inputValue()
+  const target = viewport.getByRole('button', { name: 'Camera target', exact: true })
+  await target.waitFor()
+  const rect = await target.boundingBox()
+  await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(rect.x + 48, rect.y - 10, { steps: 5 })
+  await page.mouse.up()
+  const moved = await field.inputValue()
+  assert.notEqual(moved, original)
+  assert.equal(await position.inputValue(), eye)
+  await chooseCommand(page, 'Edit', 'Undo')
+  await page.waitForFunction(value => document.querySelector('input[aria-label="Target Y"]')?.value === value, original, { timeout: 4000 })
+  await chooseCommand(page, 'Edit', 'Redo')
+  await page.waitForFunction(value => document.querySelector('input[aria-label="Target Y"]')?.value === value, moved, { timeout: 4000 })
+  if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-camera-area-light-smoke.png') })
+
+  await mode.selectOption('free')
+  await target.waitFor({ state: 'hidden' })
+  const yaw = camera.getByRole('textbox', { name: 'Yaw (deg)', exact: true })
+  await enterNumber(yaw, 25)
+  assert.equal(await position.inputValue(), eye)
+  await viewport.getByRole('button', { name: 'Rotate', exact: true }).click()
+  const rotate = viewport.getByRole('button', { name: 'rotate Y axis', exact: true })
+  await rotate.press('ArrowRight')
+  await page.waitForFunction(() => Number(document.querySelector('input[aria-label="Yaw (deg)"]')?.value) !== 25, undefined, { timeout: 4000 })
+  assert.equal(await position.inputValue(), eye)
+  await chooseView('Perspective')
+}
+
 /** Verify standalone scene creation without adding a 2D layer, and the Render workspace. */
 async function exerciseModes(application, page, screenshot) {
   const nav = page.getByRole('navigation', { name: 'Editor mode' })
@@ -343,8 +413,9 @@ async function exerciseModes(application, page, screenshot) {
   await firstViewport.getByRole('button', { name: 'Add 3D object' }).click()
   await page.getByRole('button', { name: 'Add light', exact: true }).click()
   await page.getByRole('button', { name: /^point$/i }).click()
-  await page.getByRole('treeitem', { name: 'Box', exact: true }).click()
   await resizeWindow(application, page, 1440, 900)
+  await exerciseSceneCameraLights(page, firstViewport, screenshot)
+  await page.getByRole('treeitem', { name: 'Box', exact: true }).click()
   await exerciseViewportLayout(page, screenshot)
   await workspace.getByRole('button', { name: 'Render', exact: true }).click()
   const render = page.getByRole('region', { name: 'Chorono Render settings' })
@@ -405,6 +476,10 @@ async function exerciseModes(application, page, screenshot) {
   await page.getByRole('region', { name: 'Project tree' }).getByRole('button', { name: 'Stüdyo', exact: true }).dblclick()
   await page.getByRole('treeitem', { name: 'Box', exact: true }).waitFor()
   await restoredLight.waitFor()
+  await page.getByRole('treeitem', { name: 'Camera 1', exact: true }).click()
+  assert.equal(await page.getByRole('combobox', { name: 'Camera mode' }).inputValue(), 'free')
+  await page.getByRole('treeitem', { name: 'Area Light', exact: true }).click()
+  assert.equal(Number(await page.getByRole('textbox', { name: 'Spread (deg)' }).inputValue()), 68)
   assert.equal(await mode('3D Modeling').getAttribute('aria-pressed'), 'true')
   assert.equal(await page.getByRole('treeitem', { name: 'Sphere', exact: true }).count(), 0)
   await page.getByRole('button', { name: 'Cancel', exact: true }).click()
@@ -688,6 +763,7 @@ async function exerciseFolderProject(application, page, profile, screenshot) {
   const modes = page.getByRole('navigation', { name: 'Editor mode' })
   await modes.getByRole('button', { name: '3D Modeling', exact: true }).click()
   await createNamedScene(page, 'Folder studio')
+  await page.locator('#desktop-menu-Create').getByRole('button', { name: 'Create', exact: true }).waitFor()
   await chooseCommand(page, 'Create', 'Add 3D object…')
   await page.getByRole('button', { name: /^Add Box/ }).click()
   await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
@@ -846,6 +922,11 @@ async function smoke() {
     assert.ok(output.layers.some(layer => layer.name === 'Desktop smoke headline'))
     assert.equal(output.layers.some(layer => layer.type === 'model3d'), false)
     assert.deepEqual(output.projectModelScenes.map(model => model.model3d.modeling.objects[0].name), ['Box', 'Sphere'])
+    const authored = output.projectModelScenes[0].model3d.sceneObjects.objects
+    assert.equal(authored.find(object => object.kind === 'camera').aim, 'free')
+    const areaCoverage = authored.find(object => object.lightType === 'area').area
+    assert.equal(areaCoverage.spread, 68)
+    assert.ok(Math.abs(areaCoverage.width - 1.4) < .001 && Math.abs(areaCoverage.range - 3.75) < .001)
 
     if (screenshot) {
       await page.screenshot({ path: join(root, 'build/desktop/editor-smoke.png') })

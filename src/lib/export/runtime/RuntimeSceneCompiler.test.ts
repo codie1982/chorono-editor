@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { emptyScene, newAudioLayer, newImageLayer } from '@/lib/defaults'
 import type { ChronoScene, StateMachineDefinition } from '@/lib/types'
 import { RuntimeSceneCompiler } from './RuntimeSceneCompiler'
+import { newModelLayer } from '@/lib/model3d/source/modelDefaults'
+import { addSceneObject, cameraFromView, withSceneLightType } from '@/lib/model3d/source/modelSceneObjects'
 
 const stateMachine = (): StateMachineDefinition => ({
   id: 'machine',
@@ -47,6 +49,22 @@ describe('RuntimeSceneCompiler', () => {
       'layers.image.opacity',
       'layers.audio.audio.volume',
     ])
+  })
+
+  it('exports the free camera pose and punctual lighting while preserving editor-only camera and Area controls in source', () => {
+    const layer = newModelLayer('box', 'model'), scene = emptyScene()
+    const camera = { ...cameraFromView('cam', { ...layer.model3d!.camera, projection: 'perspective', orthoHeight: 3 }), aim: 'free' as const }
+    const area = withSceneLightType({ kind: 'light', id: 'area', name: 'Area', position: { x: 1, y: 1, z: 1 },
+      target: { x: 0, y: 0, z: 0 }, color: '#ffeecc', intensity: 2, shadows: false }, 'area')
+    const spot = { ...withSceneLightType(area, 'spot'), id: 'spot' }
+    const model3d = addSceneObject(addSceneObject(addSceneObject(layer.model3d!, camera), area), spot)
+    scene.layers = [{ ...layer, model3d }]
+    const exported = new RuntimeSceneCompiler().compile(scene).layers[0].model3d!.sceneObjects!
+    expect(exported.activeCameraId).toBe(camera.id)
+    expect(exported.objects.map(object => object.id)).toEqual(['cam', 'spot'])
+    expect(exported.objects[0]).not.toHaveProperty('aim')
+    expect(exported.objects[0]).toMatchObject({ position: camera.position, target: camera.target })
+    expect(model3d.sceneObjects?.objects).toEqual([camera, area, spot])
   })
 })
 

@@ -1,21 +1,53 @@
 import type { Model3DData } from '../types'
 import type { ModelViewCamera } from '../inspection/types'
+import { assertAreaLightCoverage, DEFAULT_AREA_COVERAGE, type ModelAreaLightCoverage } from './modelAreaLight'
 
 export const SCENE_OBJECT_SELECTION_INSTANCE = '@scene'
 export interface ScenePoint { x: number; y: number; z: number }
 interface SceneObjectBase { id: string; name: string; visible?: boolean; frozen?: boolean; renderable?: boolean }
-/** Authored Y-up camera. Positions and target are world metres; roll/FOV are degrees. */
+export type ModelCameraAim = 'target' | 'free'
+export const MIN_SCENE_AIM_DISTANCE = .1
+
+/** Authored Y-up camera. Target mode aims at a world-metre point. Free mode
+ * stores its look direction as the offset from position to target so old
+ * camera channels, raster and GLB share the same orientation. Missing aim
+ * means target mode in projects saved before the mode was introduced. */
 export interface ModelSceneCamera extends SceneObjectBase {
-  kind: 'camera'; position: ScenePoint; target: ScenePoint; roll: number
+  kind: 'camera'; position: ScenePoint; target: ScenePoint; roll: number; aim?: ModelCameraAim
   projection: 'perspective' | 'orthographic'; fov: number; orthoHeight: number
 }
-/** Authored punctual light. Position is world metres; intensity is Three light intensity. */
-export interface ModelSceneLight extends SceneObjectBase {
-  kind: 'light'; lightType: 'directional' | 'point' | 'spot'
+export const MODEL_LIGHT_TYPES = ['directional', 'point', 'spot', 'area'] as const
+export type ModelLightType = typeof MODEL_LIGHT_TYPES[number]
+export const MODEL_SPOT_FOV = 120
+export const MODEL_SPOT_HALF_ANGLE = MODEL_SPOT_FOV * Math.PI / 360
+interface SceneLightBase extends SceneObjectBase {
+  kind: 'light'
   position: ScenePoint; target: ScenePoint; color: string; intensity: number; shadows: boolean
 }
+/** Punctual lamps contribute to the final render. Area coverage is editable
+ * source for the workspace guide until an Area lighting backend is enabled. */
+export type ModelPunctualLight = SceneLightBase & { lightType: Exclude<ModelLightType, 'area'>; area?: never }
+export type ModelAreaLight = SceneLightBase & { lightType: 'area'; area: ModelAreaLightCoverage }
+export type ModelSceneLight = ModelPunctualLight | ModelAreaLight
 export type ModelSceneObject = ModelSceneCamera | ModelSceneLight
 export interface ModelSceneObjects { objects: ModelSceneObject[]; activeCameraId?: string }
+
+/** Create or convert a light while preserving source identity and transform.
+ * An old point lamp may have a coincident target. Area conversion resolves
+ * that case to a valid world direction; ordinary punctual lights retain it. */
+export function withSceneLightType(light: SceneLightBase & { area?: ModelAreaLightCoverage }, lightType: ModelLightType): ModelSceneLight {
+  const { area, ...source } = light
+  if (lightType !== 'area') return { ...source, lightType }
+  const { position, target } = source
+  const aim = Math.hypot(position.x - target.x, position.y - target.y, position.z - target.z) >= MIN_SCENE_AIM_DISTANCE ? target
+    : { ...position, z: position.z > -999999 ? position.z - 1 : position.z + 1 }
+  return { ...source, lightType, target: aim, area: area ?? { ...DEFAULT_AREA_COVERAGE } }
+}
+
+/** The current renderer and portable playback consume punctual lights. */
+export function isPunctualSceneLight(object: ModelSceneObject): object is ModelPunctualLight {
+  return object.kind === 'light' && object.lightType !== 'area'
+}
 
 /** Convert a view to an independent camera object. No legacy camera field is modified. */
 export function cameraFromView(id: string, view: ModelViewCamera, name = 'Camera'): ModelSceneCamera {
@@ -45,7 +77,7 @@ export function activeSceneCamera(data: Model3DData): ModelSceneCamera | undefin
 
 /** Whether visible or output-active authored lighting needs shadow receivers. */
 export function sceneShadowsEnabled(data: Model3DData, inspection: boolean): boolean {
-  return !!data.content?.light.shadows || !!data.sceneObjects?.objects.some(object => object.kind === 'light'
+  return !!data.content?.light.shadows || !!data.sceneObjects?.objects.some(object => isPunctualSceneLight(object)
     && object.shadows && (inspection ? object.visible !== false : object.renderable !== false))
 }
 
@@ -85,10 +117,18 @@ export function assertSceneObjects(scene: ModelSceneObjects): void {
     if (numbers.some(value => !Number.isFinite(value) || Math.abs(value) > 1e6)) throw new Error('Invalid 3D scene object coordinates.')
     if (object.kind === 'camera') {
       if (object.projection !== 'perspective' && object.projection !== 'orthographic' || object.fov < 5 || object.fov > 150
-        || object.orthoHeight <= 0 || object.orthoHeight > 1e6 || Math.hypot(object.position.x - object.target.x, object.position.y - object.target.y, object.position.z - object.target.z) < .1)
+        || object.aim !== undefined && object.aim !== 'free' && object.aim !== 'target'
+        || object.orthoHeight <= 0 || Math.hypot(object.position.x - object.target.x, object.position.y - object.target.y, object.position.z - object.target.z) < MIN_SCENE_AIM_DISTANCE)
         throw new Error('Invalid 3D scene camera.')
-    } else if (!['directional', 'point', 'spot'].includes(object.lightType) || !/^#[0-9a-fA-F]{6}$/.test(object.color)
-      || object.intensity < 0 || typeof object.shadows !== 'boolean') throw new Error('Invalid 3D scene light.')
+    } else {
+      if (!MODEL_LIGHT_TYPES.includes(object.lightType) || !/^#[0-9a-fA-F]{6}$/.test(object.color)
+        || object.intensity < 0 || typeof object.shadows !== 'boolean') throw new Error('Invalid 3D scene light.')
+      if (object.lightType === 'area') {
+        assertAreaLightCoverage(object.area)
+        if (Math.hypot(object.position.x - object.target.x, object.position.y - object.target.y, object.position.z - object.target.z) < MIN_SCENE_AIM_DISTANCE)
+          throw new Error('Area Light needs a direction. Its position and target must be at least 0.1 m apart.')
+      }
+    }
   }
   if (scene.activeCameraId !== undefined && !scene.objects.some(object => object.kind === 'camera' && object.id === scene.activeCameraId))
     throw new Error('Active 3D camera does not exist.')

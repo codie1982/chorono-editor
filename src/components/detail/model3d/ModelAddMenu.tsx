@@ -1,6 +1,7 @@
 'use client'
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import type { PrimitiveKind } from '@/lib/model3d/modeling/poly/primitiveSource'
+import { MODEL_LIGHT_TYPES, type ModelLightType } from '@/lib/model3d/source/modelSceneObjects'
 
 const kinds: readonly PrimitiveKind[] = ['box', 'sphere', 'cylinder', 'cone', 'plane']
 export interface ModelAddAsset { id: string; name: string; ready: boolean }
@@ -14,7 +15,7 @@ export function ModelAddMenu({ assets, candidate, onCandidate, canAddPrimitive, 
   candidate: string; onCandidate(id: string): void
   onAddPrimitive(kind: PrimitiveKind): void; onAddModel(assetId: string): void
   onAddCamera(projection: 'perspective' | 'orthographic'): void
-  onAddLight(kind: 'directional' | 'point' | 'spot'): void
+  onAddLight(kind: ModelLightType): void
 }) {
   const [expanded, setExpanded] = useState(false)
   const [flyout, setFlyout] = useState<'camera' | 'light' | null>(null)
@@ -63,9 +64,9 @@ export function ModelAddMenu({ assets, candidate, onCandidate, canAddPrimitive, 
           {kind === 'camera' ? <CameraIcon /> : <LightIcon />}<span className="flex-1 capitalize">{kind}</span><span aria-hidden="true">›</span>
         </button>
         {flyout === kind && <div role="group" aria-label={`${kind} types`} className="mt-1 rounded border border-slate-600 bg-[#172235] p-1">
-          {(kind === 'camera' ? ['perspective', 'orthographic'] as const : ['directional', 'point', 'spot'] as const).map(option =>
+          {(kind === 'camera' ? ['perspective', 'orthographic'] as const : MODEL_LIGHT_TYPES).map(option =>
             <button key={option} type="button" disabled={!canAddSceneObject} onClick={() => kind === 'camera'
-              ? onAddCamera(option as 'perspective' | 'orthographic') : onAddLight(option as 'directional' | 'point' | 'spot')}
+              ? onAddCamera(option as 'perspective' | 'orthographic') : onAddLight(option as ModelLightType)}
               className="block w-full rounded px-2 py-1.5 text-left capitalize hover:bg-sky-800 focus-visible:outline-2 focus-visible:outline-cyan-300 disabled:opacity-40">{option}</button>)}
         </div>}
       </div>)}

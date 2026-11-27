@@ -47,7 +47,8 @@ import { expandPolySelection, updatePolySelection, type PolyEditSelection, type 
 import { primitiveMeshSnapshot } from '@/lib/model3d/modeling/poly/meshSnapshot'
 import { topologyFingerprint } from '@/lib/model3d/modeling/stack/contracts'
 import { makeRegistry } from '@/components/dock/registry'
-import { addSceneObject, cameraFromView, SCENE_OBJECT_SELECTION_INSTANCE, updateSceneObject, type ModelSceneLight } from '@/lib/model3d/source/modelSceneObjects'
+import { addSceneObject, cameraFromView, SCENE_OBJECT_SELECTION_INSTANCE, updateSceneObject, withSceneLightType } from '@/lib/model3d/source/modelSceneObjects'
+import { defaultModelRenderSettings } from '@/lib/model3d/renderSettings/modelRenderSettings'
 import { ModelSceneObjectInspector } from './model3d/ModelSceneObjectInspector'
 import styles from './ItemDetailWorkspace.module.css'
 
@@ -88,6 +89,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
   const viewportMemory = useRef(new Map<string, ModelViewportPreferences>())
   const viewportStorageKey = `chorono.modelViewport.v1.${JSON.stringify([session.source.composition.id, content.owner.id, workspace])}`
   const data = model.previewLayer.model3d!, assetKey = [...modelAssetIds(data), candidate].join('|')
+  const { width: outputWidth, height: outputHeight } = data.render ?? defaultModelRenderSettings()
   const keyActions = workspace === 'animation' && model.timeline && model.context ? {
     canKey: new Set(modelChannels(data)),
     keyed: new Set(model.timeline.tracks.filter(track => track.keyframes.some(key => Math.abs(key.timeMs - model.playback.currentTimeMs) < .001))
@@ -246,9 +248,9 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
         }}
         onAddLight={(lightType, camera) => {
           const id = `light_${crypto.randomUUID().replaceAll('-', '')}`
-          const light: ModelSceneLight = { id, name: `${lightType[0].toUpperCase()}${lightType.slice(1)} Light`, kind: 'light', lightType,
+          const light = withSceneLightType({ id, name: `${lightType[0].toUpperCase()}${lightType.slice(1)} Light`, kind: 'light',
             position: { x: camera.targetX + 3, y: camera.targetY + 5, z: camera.targetZ + 4 },
-            target: { x: camera.targetX, y: camera.targetY, z: camera.targetZ }, color: '#ffffff', intensity: 3, shadows: false }
+            target: { x: camera.targetX, y: camera.targetY, z: camera.targetZ }, color: '#ffffff', intensity: 3, shadows: false }, lightType)
           change(addSceneObject(data, light)); select({ instanceId: SCENE_OBJECT_SELECTION_INSTANCE, nodeId: id }); setWorkspace('modeling')
         }}
         onAddPrimitive={kind => {
@@ -267,11 +269,11 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
           change({ ...base, content: { ...base.content!, instances: { ...base.content!.instances, [id]: instance } } })
           select(resource.inventory.nodes[0] ? { instanceId: id, nodeId: resource.inventory.nodes[0].id } : undefined); setWorkspace('modeling')
         }}
-        outputAspect={draft.scene.composition.width / draft.scene.composition.height}
+        outputAspect={outputWidth / outputHeight}
         onMeasurementChange={patch => { if (primary?.inventory) change(updateModelMeasurement(data, primary.inventory, patch)) }} onUseView={selectedView => {
           const active = data.sceneObjects?.activeCameraId
           if (active) change(updateSceneObject(data, active, object => object.kind === 'camera'
-            ? { ...cameraFromView(object.id, selectedView, object.name), visible: object.visible, frozen: object.frozen, renderable: object.renderable } : object))
+            ? { ...object, ...cameraFromView(object.id, selectedView, object.name) } : object))
           else {
             const id = `camera_${crypto.randomUUID().replaceAll('-', '')}`
             change(addSceneObject(data, cameraFromView(id, selectedView))); select({ instanceId: SCENE_OBJECT_SELECTION_INSTANCE, nodeId: id })

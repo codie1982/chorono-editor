@@ -1,21 +1,26 @@
-import { ConeGeometry, DirectionalLight, Group, Mesh, MeshBasicMaterial, PointLight, SphereGeometry, SpotLight, type Light, type Object3D } from 'three'
-import type { ModelSceneLight, ModelSceneObject } from '../source/modelSceneObjects'
+import { DirectionalLight, Group, Mesh, MeshBasicMaterial, PointLight, SphereGeometry, SpotLight, type Light, type Object3D } from 'three'
+import { isPunctualSceneLight, MODEL_SPOT_HALF_ANGLE, type ModelPunctualLight, type ModelSceneObject } from '../source/modelSceneObjects'
 import { editorResourceBudget, type ResourceReservation } from '../../resources/budget'
+import { ModelSceneGuideView, type ModelSceneGuideOptions } from './ModelSceneGuideView'
 
-/** Runtime adapter for authored scene lights and editor-only object markers.
- * Reconfiguration owns and disposes its small marker buffers; no Three object
- * enters source JSON. Markers exist only in inspection and never in GLB output. */
+/** Runtime adapter for authored punctual lights, inspection wires and picking.
+ * Invisible picking proxies share a sphere and stay detached from the rendered
+ * scene. Only the guide group is attached for drawing. Neither enters GLB. */
 export class ModelSceneObjectView {
   readonly markers = new Group()
   readonly lights = new Group()
+  readonly guide = new ModelSceneGuideView()
+  private readonly markerGeometry = new SphereGeometry(.17, 8, 6)
+  private readonly markerMaterial = new MeshBasicMaterial()
   private readonly byId = new Map<string, Object3D>()
-  private authored: readonly ModelSceneLight[] = []
+  private authored: readonly ModelPunctualLight[] = []
   private shadowStorage?: ResourceReservation
 
   /** Rebuild bounded scene objects from validated source; output visibility is
    * independent of editor visibility. The caller owns both group attachments. */
-  configure(objects: readonly ModelSceneObject[], inspection: boolean, isolatedIds?: ReadonlySet<string>): void {
-    const shadowCount = objects.filter(object => object.kind === 'light' && object.shadows
+  configure(objects: readonly ModelSceneObject[], inspection?: ModelSceneGuideOptions): void {
+    const punctual = objects.filter(isPunctualSceneLight)
+    const shadowCount = punctual.filter(object => object.shadows
       && (inspection ? object.visible !== false : object.renderable !== false)).length
     const bytes = shadowCount * 512 * 512 * 8
     if (bytes && !this.shadowStorage) {
@@ -25,20 +30,20 @@ export class ModelSceneObjectView {
     } else if (bytes && this.shadowStorage && !this.shadowStorage.resize(bytes)) throw new Error('3D scene lights exceed the managed shadow budget.')
     this.clear()
     if (!bytes) { this.shadowStorage?.release(); this.shadowStorage = undefined }
-    this.authored = objects.filter((object): object is ModelSceneLight => object.kind === 'light' && object.renderable !== false)
+    this.guide.configure(objects, inspection)
+    this.authored = punctual.filter(object => object.renderable !== false)
     for (const object of objects) {
-      if (inspection && object.visible !== false && (!isolatedIds || isolatedIds.has(object.id))) {
-        const geometry = object.kind === 'camera' ? new ConeGeometry(.11, .24, 4) : new SphereGeometry(.11, 8, 6)
-        const marker = new Mesh(geometry, new MeshBasicMaterial({ color: object.kind === 'camera' ? 0x67e8f9 : 0xfde68a,
-          depthTest: true, transparent: true, opacity: .9 }))
+      if (inspection && object.id !== inspection.viewedId && object.visible !== false && (!inspection.isolated || inspection.isolated.has(object.id))) {
+        const marker = new Mesh(this.markerGeometry, this.markerMaterial)
         marker.position.set(object.position.x, object.position.y, object.position.z)
         marker.userData.choronoSceneObjectId = object.id
         marker.userData.choronoFrozen = object.frozen === true
         this.markers.add(marker); this.byId.set(object.id, marker)
       }
-      if (object.kind === 'light' && (inspection ? object.visible !== false : object.renderable !== false))
+      if (isPunctualSceneLight(object) && (inspection ? object.visible !== false : object.renderable !== false))
         this.lights.add(createLight(object))
     }
+    this.markers.updateMatrixWorld(true)
   }
 
   /** Return an editor marker for picking, framing and selected bounds. */
@@ -52,11 +57,11 @@ export class ModelSceneObjectView {
   }
 
   /** Release marker geometry/materials and unlink all transient lights. */
-  dispose(): void { this.clear(); this.shadowStorage?.release(); this.shadowStorage = undefined }
+  dispose(): void {
+    this.clear(); this.guide.dispose(); this.markerGeometry.dispose(); this.markerMaterial.dispose()
+    this.shadowStorage?.release(); this.shadowStorage = undefined
+  }
   private clear(): void {
-    for (const marker of this.markers.children) if (marker instanceof Mesh) {
-      marker.geometry.dispose(); (marker.material as MeshBasicMaterial).dispose()
-    }
     this.markers.clear()
     for (const light of this.lights.children) if (light instanceof DirectionalLight || light instanceof SpotLight || light instanceof PointLight) light.shadow.dispose()
     this.lights.clear(); this.byId.clear(); this.authored = []
@@ -66,9 +71,9 @@ export class ModelSceneObjectView {
 /** Create a Y-up punctual Three light from one immutable metre-based source.
  * Directional/spot targets are children in local -Z after lookAt, which keeps
  * glTF exporter orientation stable without serializing editor target helpers. */
-function createLight(source: ModelSceneLight): Light {
+function createLight(source: ModelPunctualLight): Light {
   const light = source.lightType === 'directional' ? new DirectionalLight(source.color, source.intensity)
-    : source.lightType === 'spot' ? new SpotLight(source.color, source.intensity) : new PointLight(source.color, source.intensity)
+    : source.lightType === 'spot' ? new SpotLight(source.color, source.intensity, 0, MODEL_SPOT_HALF_ANGLE) : new PointLight(source.color, source.intensity)
   light.name = source.name; light.position.set(source.position.x, source.position.y, source.position.z)
   light.castShadow = source.shadows
   if (light instanceof DirectionalLight || light instanceof SpotLight || light instanceof PointLight) light.shadow.mapSize.set(512, 512)

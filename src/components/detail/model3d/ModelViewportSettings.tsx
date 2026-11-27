@@ -98,7 +98,7 @@ export function ModelViewportSettings({ settings, showGrid, gridAvailable, onSho
         <select className={selectClass} aria-label="Viewport shape" value={frame} onChange={event => onFrame(event.target.value as ViewportFrame)}>
           <option value="fill">Fill window</option><option value="square">Square</option><option value="output">Output aspect ratio</option>
         </select></label>
-      <p className="text-[11px] leading-4 text-slate-400">Output aspect ratio uses the composition width and height. The safe area is an editor guide only.</p>
+      <p className="text-[11px] leading-4 text-slate-400">Output aspect ratio uses the Render workspace’s image size. The safe area is an editor guide.</p>
     </>)}
     {section('depth', 'View depth', <>
       <div className="grid grid-cols-2 gap-2">

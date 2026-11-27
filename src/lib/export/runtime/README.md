@@ -24,6 +24,12 @@ key identities and unwrapped degree values. Layer `hidden` is visual state and
 is retained; locks, selection/solo/frozen affordances and editor-only input
 expressions are removed.
 
+For a 3D layer, the compiler retains the active camera ID and the camera’s
+world position, aim point, roll and projection. It drops the editor's free
+or targeted mode selector and Area Light coverage records. Punctual lights
+remain in the player scene. Portable editor saves retain these authoring
+fields and Area coverage dimensions.
+
 Minimal use:
 
 ```ts

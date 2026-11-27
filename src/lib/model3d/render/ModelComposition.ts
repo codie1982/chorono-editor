@@ -13,7 +13,7 @@ import { PrimitiveScene } from '../modeling/poly/PrimitiveScene'
 import { PRIMITIVE_SELECTION_INSTANCE } from '../modeling/poly/primitiveSource'
 import { PrimitivePolyView } from '../modeling/poly/PrimitivePolyView'
 import type { PolyProjection, PolySelectionMode } from '../modeling/poly/editSelection'
-import { SCENE_OBJECT_SELECTION_INSTANCE, sceneShadowsEnabled } from '../source/modelSceneObjects'
+import { isPunctualSceneLight, SCENE_OBJECT_SELECTION_INSTANCE, sceneShadowsEnabled } from '../source/modelSceneObjects'
 import { ModelSceneObjectView } from './ModelSceneObjectView'
 import { balancedPbrLighting, type LiveGpuPbrSettings } from '../renderSettings/modelRenderSettings'
 import { modelBoxCamera } from '../source/modelBoxView'
@@ -42,7 +42,7 @@ export class ModelComposition {
   private shadowStorage?: ResourceReservation
   private currentInspection?: ModelInspection
   constructor(private readonly primary: ModelPreparedSource, private readonly sourceFor: (r: Model3DResource) => ModelPreparedSource | undefined) {
-    this.scene.add(this.placement, this.ambient, this.key, this.sceneObjects.lights, this.sceneObjects.markers, this.selection, this.selectionOutline.root)
+    this.scene.add(this.placement, this.ambient, this.key, this.sceneObjects.lights, this.sceneObjects.guide.root, this.selection, this.selectionOutline.root)
     this.placement.add(this.primitives.root)
     this.selection.visible = false
   }
@@ -70,8 +70,12 @@ export class ModelComposition {
     this.placement.rotation.set(...(['x', 'y', 'z'] as const).map(k => MathUtils.degToRad(data.rotation[k])) as [number, number, number])
     if (data.content?.turntable.enabled) this.placement.rotation.y += MathUtils.degToRad(data.content.turntable.speed * (data.content.timeMs ?? 0) / 1000)
     this.placement.scale.setScalar(data.scale)
-    this.sceneObjects.configure(data.sceneObjects?.objects ?? [], !!inspection,
-      inspection?.isolated && new Set(inspection.isolated.filter(s => s.instanceId === SCENE_OBJECT_SELECTION_INSTANCE).map(s => s.nodeId)))
+    const selected = inspection?.selections ?? (inspection?.selection ? [inspection.selection] : [])
+    this.sceneObjects.configure(data.sceneObjects?.objects ?? [], inspection && {
+      outputAspect: inspection.outputAspect ?? width / height, viewedId: inspection.viewedSceneObjectId,
+      selected: new Set(selected.filter(s => s.instanceId === SCENE_OBJECT_SELECTION_INSTANCE).map(s => s.nodeId)),
+      isolated: inspection.isolated && new Set(inspection.isolated.filter(s => s.instanceId === SCENE_OBJECT_SELECTION_INSTANCE).map(s => s.nodeId)),
+    })
     const c = inspection?.camera ?? modelBoxCamera(data)
     this.camera = c.projection === 'orthographic' ? this.orthographic : this.perspective
     const yaw = MathUtils.degToRad(c.yaw), pitch = MathUtils.degToRad(c.pitch), target = new Vector3(c.targetX, c.targetY, c.targetZ)
@@ -88,7 +92,7 @@ export class ModelComposition {
     this.camera.rotateZ(MathUtils.degToRad(c.roll ?? 0))
     this.camera.updateProjectionMatrix(); this.camera.updateMatrixWorld(true)
     this.ambient.intensity = data.lighting.ambient * (data.content?.environment.intensity ?? 1); this.ambient.color.set(data.content?.environment.color ?? '#ffffff')
-    this.key.intensity = data.sceneObjects?.objects.some(object => object.kind === 'light' && object.renderable !== false) ? 0 : data.lighting.key
+    this.key.intensity = data.sceneObjects?.objects.some(object => isPunctualSceneLight(object) && object.renderable !== false) ? 0 : data.lighting.key
     this.key.color.set(data.content?.light.color ?? '#ffffff')
     const light = data.content?.light.position ?? { x: 3, y: 5, z: 4 }; this.key.position.set(light.x, light.y, light.z)
     this.key.castShadow = this.key.intensity > 0 && !!data.content?.light.shadows; this.key.shadow.mapSize.set(512, 512)
@@ -101,12 +105,12 @@ export class ModelComposition {
     // callers omit inspection and cannot accidentally render the grid.
     this.inspectionGrid.configure(c, width, height, inspection?.showGrid === true, inspection?.grid)
     this.currentInspection = inspection; this.scene.updateMatrixWorld(true)
-    const selected = inspection?.selections ?? (inspection?.selection ? [inspection.selection] : [])
+    const meshSelection = selected.filter(value => value.instanceId !== SCENE_OBJECT_SELECTION_INSTANCE)
     const helpers = [this.selection, ...this.extraSelections]
     helpers.forEach(helper => { helper.visible = false })
-    const nodes = selected.map(value => this.nodeFor(value)).filter((node): node is Object3D => !!node && visibleInHierarchy(node) && !frozenInHierarchy(node))
+    const nodes = meshSelection.map(value => this.nodeFor(value)).filter((node): node is Object3D => !!node && visibleInHierarchy(node) && !frozenInHierarchy(node))
     const outlined = this.selectionOutline.configure(nodes)
-    selected.forEach((value, index) => {
+    meshSelection.forEach((value, index) => {
       if (index > 255) return
       const node = this.nodeFor(value)
       if (!node || !visibleInHierarchy(node) || frozenInHierarchy(node)) return

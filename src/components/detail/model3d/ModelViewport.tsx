@@ -5,7 +5,7 @@ import type { ModelGizmo, ModelInspection, ModelResourceLookup, ModelSelection, 
 import { cameraGesture } from '@/lib/model3d/source/cameraGesture'
 import { inspectionPointerMode, MODEL_VIEW_LABELS, modelViewPreset, modelViewPresetForKey, type ModelViewPreset } from '@/lib/model3d/inspection/viewPresets'
 import { PointerGestureSession } from '@/components/canvas/interactions/PointerGestureSession'
-import { ModelGizmoSession } from './ModelGizmoSession'
+import { modelGizmoEdit, ModelViewportEditSession, type ModelViewportEdit } from './ModelViewportEditSession'
 import { ModelViewportToolbar, type ModelViewportMenu } from './ModelViewportToolbar'
 import type { ModelViewportLayoutControls } from './ModelViewportLayout'
 import type { ModelViewportPanePreferences } from './modelViewportPreferences'
@@ -30,8 +30,11 @@ import { viewportFrameSize, type ViewportFrame } from '@/lib/model3d/inspection/
 import type { PolyEditSelection, PolyProjection } from '@/lib/model3d/modeling/poly/editSelection'
 import { primitiveMeshSnapshot } from '@/lib/model3d/modeling/poly/meshSnapshot'
 import { ModelPolyOverlay } from './ModelPolyOverlay'
-import { SCENE_OBJECT_SELECTION_INSTANCE, viewFromCamera } from '@/lib/model3d/source/modelSceneObjects'
+import { SCENE_OBJECT_SELECTION_INSTANCE, updateSceneObject, viewFromCamera, type ModelLightType } from '@/lib/model3d/source/modelSceneObjects'
 import { viewFromSceneLight } from '@/lib/model3d/inspection/sceneLightView'
+import { moveScenePointInView, projectScenePoint } from '@/lib/model3d/inspection/sceneTargetProjection'
+import { dragCameraTarget } from '@/lib/model3d/source/modelCameraAim'
+import { ModelCameraTargetHandle } from './ModelCameraTargetHandle'
 import styles from './ModelViewport.module.css'
 
 /** One inspection pane over a shared model resource. Its local view and source
@@ -52,7 +55,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   candidate: string; onCandidate(id: string): void
   onAddPrimitive(kind: PrimitiveKind): void; onAddModel(assetId: string): void
   onAddCamera(projection: 'perspective' | 'orthographic', view: ModelViewCamera): void
-  onAddLight(kind: 'directional' | 'point' | 'spot', view: ModelViewCamera): void
+  onAddLight(kind: ModelLightType, view: ModelViewCamera): void
   editSelection?: PolyEditSelection; onEditPick?(ids: readonly string[], mode: SelectionMode): void
   onExitEditMode?(): void
 }) {
@@ -77,6 +80,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   const data = model.previewLayer.model3d!, measurement = modelMeasurement(data)
   const sources = data.sceneObjects?.objects ?? []
   const previewSource = sources.find(object => object.id === pane.sourceId)
+  const selectedSceneObject = selection?.instanceId === SCENE_OBJECT_SELECTION_INSTANCE ? sources.find(object => object.id === selection.nodeId) : undefined
   const viewedCamera = useMemo(() => previewSource?.kind === 'camera' ? viewFromCamera(previewSource) : previewSource?.kind === 'light'
     ? viewFromSceneLight(previewSource, pane.camera, pane.pointDirection && modelViewPreset(pane.camera, pane.pointDirection)) : pane.camera,
   [previewSource, pane.camera, pane.pointDirection])
@@ -90,7 +94,8 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   // A shared clustered surface warms one camera configuration at a time.
   // Other panes draw synchronously so mixed projections cannot restart it.
   const allowClustered = workspace === 'render' && controls.active && controls.visible
-  const view: ModelInspection = { camera: viewedCamera, selection, selections, isolated, showGrid: gridVisible, grid: measurement, clipNear, clipFar }
+  const view: ModelInspection = { camera: viewedCamera, selection, selections, isolated, showGrid: gridVisible, grid: measurement, clipNear, clipFar,
+    outputAspect, viewedSceneObjectId: previewSource?.id }
   useEffect(() => {
     if (!pane.sourceId || previewSource) return
     setSourceRemoved(true)
@@ -151,7 +156,8 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
       setError(null)
     }
     catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)); setGizmo(null); setPolyProjection(null) }
-  }, [resource, data, size.width, size.height, viewedCamera, selection, selections, isolated, lookup, gridVisible, clipNear, clipFar, editSelection?.objectId, editSelection?.mode, renderRevision, controls.visible, allowClustered])
+  }, [resource, data, size.width, size.height, viewedCamera, selection, selections, isolated, lookup, gridVisible, clipNear, clipFar, outputAspect, previewSource?.id,
+    editSelection?.objectId, editSelection?.mode, renderRevision, controls.visible, allowClustered])
   const frame = () => {
     try { const result = resource?.inspector?.frame(data, view, lookup); if (result) emitCamera({ ...viewedCamera, targetX: result.target.x, targetY: result.target.y, targetZ: result.target.z, distance: result.distance, orthoHeight: result.orthoHeight }) }
     catch (failure) { setError(String(failure)) }
@@ -167,10 +173,11 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
     if (source) onPaneChange({ sourceId: source.id, pointDirection: undefined })
   }
   const chooseTool = (next: ModelViewportTool) => { gesture.current?.cancel(); gesture.current = null; setTool(next); host.current?.focus({ preventScroll: true }) }
-  const transformTool: ModelTransformTool | null = tool === 'move' || tool === 'rotate' || tool === 'scale' ? tool : tool === 'select' ? 'move' : null
+  const transformTool: ModelTransformTool | null = tool === 'move' || tool === 'rotate' ? tool : tool === 'scale'
+    ? selectedSceneObject?.kind === 'camera' && selectedSceneObject.aim === 'free' ? null : 'scale' : tool === 'select' ? 'move' : null
   const primitive = selection?.instanceId === PRIMITIVE_SELECTION_INSTANCE
   const nudge = (axis: ModelAxis, event: KeyboardEvent<HTMLButtonElement>) => {
-    if (!transformTool || !selection) return
+    if (!transformTool || !selection || sourceDisabled || model.editor.isTransactionActive()) return
     const direction = event.key === 'ArrowUp' || event.key === 'ArrowRight' ? 1 : event.key === 'ArrowDown' || event.key === 'ArrowLeft' ? -1 : 0
     if (!direction) return
     event.preventDefault(); event.stopPropagation()
@@ -178,12 +185,26 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
     try { model.playback.handlePause(); model.updateLayer({ ...model.previewLayer, model3d: transformSelection(data, selection, transformTool, axis, delta) }); setError(null) }
     catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)) }
   }
-  const beginGizmo = (axis: ModelAxis, projected: ModelGizmo, event: ReactPointerEvent<Element>) => {
-    if (event.button || !selection || !transformTool || selection.instanceId !== SCENE_OBJECT_SELECTION_INSTANCE && !data.content || gesture.current) return
-    event.preventDefault(); event.stopPropagation(); setActiveAxis(axis); setHoveredAxis(axis)
-    gesture.current = new ModelGizmoSession({ pointerId: event.pointerId, currentTarget: event.currentTarget, clientX: event.clientX, clientY: event.clientY },
-      model, () => latest.current, selection, transformTool, axis, projected, () => { gesture.current = null; setActiveAxis(null) })
+  /** Borrow the shared draft transaction for either a gizmo or an aim-point
+   * drag. Other panes can inspect the same draft while the pointer owns it. */
+  const beginEdit = (event: ReactPointerEvent<Element>, edit: ModelViewportEdit, clear: () => void, owner: string) => {
+    if (event.button || sourceDisabled || gesture.current || model.editor.isTransactionActive()) return
+    event.preventDefault(); event.stopPropagation()
+    gesture.current = new ModelViewportEditSession({ pointerId: event.pointerId, currentTarget: event.currentTarget, clientX: event.clientX, clientY: event.clientY },
+      model, () => latest.current, edit, () => { gesture.current = null; clear() }, owner)
   }
+  const beginGizmo = (axis: ModelAxis, projected: ModelGizmo, event: ReactPointerEvent<Element>) => {
+    if (!selection || !transformTool || selection.instanceId !== SCENE_OBJECT_SELECTION_INSTANCE && !data.content) return
+    beginEdit(event, modelGizmoEdit(selection, transformTool, axis, projected), () => setActiveAxis(null), 'model3d.gizmo')
+    if (event.defaultPrevented) { setActiveAxis(axis); setHoveredAxis(axis) }
+  }
+  const targetCamera = !sourceDisabled && selectedSceneObject?.kind === 'camera' && selectedSceneObject.aim !== 'free'
+    && selectedSceneObject.visible !== false && !selectedSceneObject.frozen && selectedSceneObject.id !== previewSource?.id
+    && (!isolated || isolated.some(item => item.instanceId === SCENE_OBJECT_SELECTION_INSTANCE && item.nodeId === selectedSceneObject.id)) ? selectedSceneObject : undefined
+  const targetProjection = targetCamera && projectScenePoint(targetCamera.target, viewedCamera, size.width, size.height, clipNear, clipFar)
+  const targetHandle = targetCamera && targetProjection && targetProjection.x >= 0 && targetProjection.x <= size.width && targetProjection.y >= 0 && targetProjection.y <= size.height
+    ? { point: targetProjection, edit: ((source, dx, dy) => updateSceneObject(source, targetCamera.id, object => object.kind === 'camera'
+      ? dragCameraTarget(object, moveScenePointInView(object.target, targetProjection, dx, dy)) : object)) as ModelViewportEdit } : undefined
   /** Finish one source command through either the pane trigger or the
    * desktop Create menu. A failure leaves its controls available for retry. */
   const addObject = (action: () => void) => {
@@ -283,6 +304,14 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
       {gizmo && selection && <ModelTransformOverlay gizmo={gizmo} camera={viewedCamera} tool={transformTool} primitive={primitive}
         canTransform={!!transformTool && (!!data.content || selection.instanceId === SCENE_OBJECT_SELECTION_INSTANCE)} width={size.width} height={size.height} hoveredAxis={hoveredAxis} activeAxis={activeAxis}
         onHover={setHoveredAxis} onBegin={beginGizmo} onNudge={nudge} />}
+      {targetHandle && <ModelCameraTargetHandle point={targetHandle.point}
+        onBegin={event => {
+          beginEdit(event, targetHandle.edit, () => {}, 'model3d.camera-target')
+          if (event.defaultPrevented) event.currentTarget.focus({ preventScroll: true })
+        }}
+        onNudge={(dx, dy) => {
+          if (!model.editor.isTransactionActive()) model.updateLayer({ ...model.previewLayer, model3d: targetHandle.edit(data, dx, dy) })
+        }} />}
       {safeArea && <div className="pointer-events-none absolute z-[5] inset-[5%] border border-dashed border-slate-100/70" aria-label="90 percent camera safe area" />}
       {size.width >= 220 && size.height >= 165 && <ModelViewCube camera={viewedCamera} onCamera={emitCamera}
         compact={controls.layout !== 'single' || size.width < 360 || size.height < 250} />}

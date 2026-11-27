@@ -15,7 +15,7 @@ export interface RuntimeSceneCompilerOptions {
  * may change tracks afterwards but must not maintain a second scene allowlist.
  * Visual `hidden` state is intentionally retained because renderers use it to
  * decide whether a layer paints. Physics recipes, ownership records, guides,
- * asset collections and authoring provenance are source-only and are omitted.
+ * asset collections, Area Light guides and authoring provenance are source-only.
  * Composition output honors backgroundInExport through the shared paint
  * projection, while the editor's original composition remains unchanged.
  * Returned records reuse immutable nested source values; the source is never
@@ -66,7 +66,15 @@ function stripLayerEditorMetadata(layer: Layer): Layer {
     splinePaintOverrides: _splinePaintOverrides,
     ...runtimeLayer
   } = layer
-  return runtimeLayer
+  const model = runtimeLayer.model3d, objects = model?.sceneObjects
+  if (!model || !objects?.objects.some(object => object.kind === 'camera' ? object.aim !== undefined : object.lightType === 'area')) return runtimeLayer
+  return { ...runtimeLayer, model3d: { ...model, sceneObjects: { ...objects,
+    objects: objects.objects.filter(object => object.kind === 'camera' || object.lightType !== 'area').map(object => {
+      if (object.kind !== 'camera' || object.aim === undefined) return object
+      const { aim: _aim, ...camera } = object
+      return camera
+    }),
+  } } }
 }
 
 /** Removes direct tracks and memberships for audio layers excluded from JSON. */
