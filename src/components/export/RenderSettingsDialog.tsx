@@ -146,7 +146,7 @@ export default function RenderSettingsDialog({ scene, assets, currentTimeMs, sel
         downloadOutput(lease, value => value.blob, filename)
         onCompleted?.({ backend:'builtin', intent, artifact: 'png', frameCount: 1, filename }, lease.value.warnings)
         onClose()
-      }, fail)
+      }, fail, 'png')
       return
     }
 
@@ -161,7 +161,7 @@ export default function RenderSettingsDialog({ scene, assets, currentTimeMs, sel
         onCompleted?.({backend:artifact==='mp4'?'chorono':'builtin',intent,artifact,frameCount,filename},warnings)
         if(artifact==='mp4'||!warnings.length)onClose()
         else setError(warnings.join(' '))
-      },fail)
+      },fail,'video')
       return
     }
 
@@ -173,7 +173,7 @@ export default function RenderSettingsDialog({ scene, assets, currentTimeMs, sel
         downloadOutput(lease, value => value.blob, filename)
         onCompleted?.({ backend, intent, artifact: 'png-sequence', frameCount: lease.value.frameCount, filename }, lease.value.warnings)
         onClose()
-      }, fail)
+      }, fail, 'sequence')
       return
     }
 
@@ -190,7 +190,7 @@ export default function RenderSettingsDialog({ scene, assets, currentTimeMs, sel
         onCompleted?.({ backend, intent, artifact, frameCount: result.frameCount }, lease.value.warnings)
         onClose()
       }
-    }, fail)
+    }, fail, intent === 'still' ? 'png' : 'video')
   }
 
   const percent = progress ? Math.round(progress.frame / progress.total * 100) : 0

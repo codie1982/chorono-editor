@@ -19,6 +19,8 @@ import { useShapeCreationTool } from '@/components/canvas/placement/useShapeCrea
 import { ensureInteractionTracePersistence } from '@/components/canvas/interactions/diagnostics'
 import { acquireDiagnosticSharing } from '@/lib/diagnostics/browser/sharing'
 import { DiagnosticConsentPrompt } from '@/components/resources/diagnostics/DiagnosticConsentPrompt'
+import { acquireEditorAnalytics, editorAnalytics } from '@/lib/editor/analytics'
+import { EditorAnalyticsConsentPrompt } from '@/components/resources/analytics/EditorAnalyticsControls'
 import { computeTimelineCycleEnd, hasInfinitePlayback } from '@/lib/evaluator'
 import { keyframePlaybackRange } from '@/lib/timeline/keyframePlaybackRange'
 import { MotionKeysPanel } from '@/components/canvas/motion/MotionKeysPanel'
@@ -252,6 +254,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   const recovery = useSceneSessionRecovery(editor, session)
   useEffect(() => { if (!displayAvailable) editor.cancelTransaction() }, [displayAvailable, editor.cancelTransaction])
   useEffect(() => acquireDiagnosticSharing(() => !editor.isTransactionActive()), [editor.isTransactionActive])
+  useEffect(() => acquireEditorAnalytics(), [])
   const {
     scene, canUndo, canRedo, dispatchCommand, resetScene, undo, redo,
     layerMetaById, getSiblingsInArray,
@@ -753,6 +756,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
     setShowProjectDrawer(false)
     desktopModeRef.current = mode
     setDesktopMode(mode)
+    editorAnalytics.workspace(mode)
   }
 
   const [importUrlDocument, setImportUrlDocument] = useState<AbortSignal | null>(null)
@@ -1500,6 +1504,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
       onFiles: files => { void openSceneFile(files[0], parsed => {
         if (desktop) projects.clear()
         adoptProjectScene(parsed)
+        editorAnalytics.project('opened', 'scene-json')
         welcome.close()
         toast.success(`Loaded scene from ${files[0].name}`)
       }, error => welcome.setError(`Could not open project: ${error.message}`)) } })
@@ -1514,6 +1519,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
     handleSeek(0)
     setSelectedTl(next.timelines[0]?.id ?? '')
     welcome.close()
+    editorAnalytics.project('created', 'new')
     return true
   }, [editor.getRevision, resetScene, selectLayer, handleSeek, welcome.close, session.restored, sessionIdentity.adopt])
 
@@ -1892,6 +1898,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
     <div data-desktop-ui={desktop ? '' : undefined} className={`flex min-w-0 flex-col h-dvh text-gray-200 overflow-hidden ${desktop ? 'desktop-shell' : 'bg-gray-950'}`}>
 
       <DiagnosticConsentPrompt visible={displayAvailable && releaseNotes.isReady && !welcome.isOpen && !releaseNotes.isOpen} />
+      <EditorAnalyticsConsentPrompt visible={displayAvailable && releaseNotes.isReady && !welcome.isOpen && !releaseNotes.isOpen} />
 
       <ImportActivityBar activeCount={importActiveCount} settlingCount={importSettlingCount}
         label={importLabel} progress={importProgress} onCancel={cancelImports} />

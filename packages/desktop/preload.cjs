@@ -2,6 +2,9 @@ const { contextBridge, ipcRenderer } = require('electron')
 
 // Keep desktop detection compatible with the editor and detached panels.
 contextBridge.exposeInMainWorld('choronoDesktop', true)
+// Main process marks installed production launches; renderer URL is always loopback.
+contextBridge.exposeInMainWorld('choronoAnalyticsEnvironment',
+  process.argv.includes('--chorono-analytics-production') ? 'production' : 'test')
 
 /** Expose dedicated commands instead of generic IPC or filesystem access. */
 contextBridge.exposeInMainWorld('choronoProjects', {

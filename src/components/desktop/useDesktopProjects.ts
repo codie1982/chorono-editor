@@ -6,6 +6,7 @@ import { acquireSceneText } from '@/lib/export/text'
 import { createWelcomeProject, type WelcomeProjectSettings } from '@/lib/editor/welcomeProject'
 import type { HistoryState } from '@/lib/editor/history'
 import { toast } from '@/lib/toast/toast'
+import { editorAnalytics } from '@/lib/editor/analytics'
 import type { ChronoScene } from '@/lib/types'
 import { desktopProjects, type DesktopProject, type LoadProjectScene, type OpenedDesktopProject, type ProjectFile } from './desktopProjects'
 
@@ -121,7 +122,7 @@ export function useDesktopProjects({ scene, documentSignal, getRevision, getHist
   }
 
   /** The native target becomes active only after successful scene adoption. */
-  const open = async (opened: OpenedDesktopProject | null, expectedRevision = getRevision()) => {
+  const open = async (opened: OpenedDesktopProject | null, expectedRevision = getRevision(), action: 'created' | 'opened' = 'opened') => {
     if (!api || !opened || documentSignal.aborted || !canSwitch()) return
     if (expectedRevision !== getRevision()) { await refreshRecent(); throw new Error('The workspace changed while the project was opening. Open it again from Recent Projects.') }
     if (!await read(opened.scene, opened.project.name + '.chorono.json', opened.project.id)) return
@@ -131,6 +132,7 @@ export function useDesktopProjects({ scene, documentSignal, getRevision, getHist
     setSavedRevision(getRevision())
     setLocation('')
     onProjectReady()
+    editorAnalytics.project(action, 'folder')
     await refreshRecent()
   }
 
@@ -141,14 +143,14 @@ export function useDesktopProjects({ scene, documentSignal, getRevision, getHist
       const revision = getRevision()
       if (!settings.copy) {
         const initial = createWelcomeProject({ ...settings, name: name.trim() || 'Untitled Project' })
-        await open(await api.create({ name, custom, scene: JSON.stringify(initial) }), revision)
+        await open(await api.create({ name, custom, scene: JSON.stringify(initial) }), revision, 'created')
         return
       }
       await operation.run(signal => acquireSceneText(scene, 'editor-json', { session: { sessionId, history: getHistory() } }, { signal }),
         async (lease, context) => {
           const created = await api.create({ name, custom, scene: lease.value.text, preserveComposition: true })
           if (!context.isCurrent()) return
-          await open(created, revision)
+          await open(created, revision, 'created')
         }, message => { setError(message); toast.error('Could not create project copy', { detail: message }) })
     })
   }
@@ -162,6 +164,7 @@ export function useDesktopProjects({ scene, documentSignal, getRevision, getHist
           await api.save(project.key, lease.value.text, checkpoint)
           if (!context.isCurrent()) return
           setSavedRevision(revision)
+          editorAnalytics.project('saved', 'folder')
           await refreshTree()
           toast.success(checkpoint ? 'Project version saved' : 'Project saved', { detail: project.folder })
         }, message => { setError(message); toast.error('Could not save project', { detail: message }) })

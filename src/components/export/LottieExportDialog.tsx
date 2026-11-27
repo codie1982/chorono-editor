@@ -44,7 +44,7 @@ export function LottieExportDialog({scene,format='json',selectedTimelineId,docum
       downloadOutput(lease,result=>result.blob,filename)
       onExported(filename)
       onClose()
-    },setError)
+    },setError,afterEffects?'after-effects':packed?'dotlottie':'lottie-json')
   }
   const button='min-h-11 rounded px-3 text-xs font-medium focus-visible:outline focus-visible:outline-blue-400 disabled:opacity-50'
   return <BaseExportDialog title={title} helpTopic="export/runtime-json" onClose={onClose} closeDisabled={operation.busy} footer={<>

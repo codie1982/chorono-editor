@@ -45,6 +45,9 @@ async function launchEditor() {
     webPreferences: {
       session: partition, sandbox: true, contextIsolation: true, nodeIntegration: false,
       preload: join(__dirname, 'preload.cjs'),
+      additionalArguments: [app.isPackaged && !process.env.CHORONO_DESKTOP_SMOKE_PORT &&
+        process.env.CHORONO_ANALYTICS_DISABLED !== '1' && process.env.CHORONO_DEV_MODE !== '1'
+        ? '--chorono-analytics-production' : '--chorono-analytics-test'],
     },
   })
   registerProjects({ window: editorWindow, origin: host.origin, profile: app.getPath('userData'), documents: app.getPath('documents') })

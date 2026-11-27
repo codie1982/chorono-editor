@@ -23,6 +23,7 @@ async function buildMacApp() {
     env: {
       ...process.env, CHORONO_DESKTOP_BUILD: '1', NEXT_TELEMETRY_DISABLED: '1',
       NEXT_PUBLIC_CHORONO_DESKTOP_VERSION: require('./package.json').version,
+      NEXT_PUBLIC_CHORONO_ANALYTICS_ENABLED: process.env.NEXT_PUBLIC_CHORONO_ANALYTICS_ENABLED ?? '1',
     },
     stdio: 'inherit',
   })

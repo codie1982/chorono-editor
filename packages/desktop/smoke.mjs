@@ -834,6 +834,7 @@ async function smoke() {
     assert.equal(await application.evaluate(({ app }) => app.getVersion()), '0.6.0')
     assert.equal(await realpath(await application.evaluate(({ app }) => app.getPath('userData'))), await realpath(profile))
     await page.waitForFunction(() => window.choronoDesktop === true)
+    assert.equal(await page.evaluate(() => window.choronoAnalyticsEnvironment), 'test')
     assert.equal(await page.evaluate(() => typeof require), 'undefined')
     origin = new URL(page.url()).origin
     assert.equal((await fetch(origin)).status, 403)
@@ -844,6 +845,8 @@ async function smoke() {
     const layers = page.getByRole('tree', { name: 'Timeline layer hierarchy' })
     const headline = layers.getByRole('treeitem', { name: 'Editable headline', exact: true })
     await headline.waitFor()
+    assert.equal(await page.locator('script[src*="googletagmanager.com"]').count(), 0)
+    assert.equal(await page.getByRole('button', { name: 'Allow usage analytics', exact: true }).count(), 0)
     await exerciseIntegratedVideo(application, page, profile)
     await exerciseLottie(application,page,profile)
     await exerciseDotLottie(application, page, profile, process.argv.includes('--screenshot'))

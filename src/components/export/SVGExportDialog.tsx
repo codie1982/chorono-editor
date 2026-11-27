@@ -38,7 +38,7 @@ export default function SVGExportDialog({ scene, timeMs, onClose, onExported, on
       downloadOutput(lease,value=>value.blob,filename)
       onExported?.(filename, Array.from(result.warnings))
       onClose()
-    },onError)
+    },onError,'svg')
 
   return (
     <BaseExportDialog
