@@ -19,7 +19,8 @@ function preparationKey(scene: Scene, camera: Camera): string {
     }
     if (!(object instanceof Mesh)) return
     const materials = Array.isArray(object.material) ? object.material : [object.material]
-    keys.push(`${object.id}/${object.geometry.id}/${Math.sign(object.matrixWorld.determinant())}/${Number(object.castShadow)}/${Number(object.receiveShadow)}/${materials.map(material => `${material.id}:${material.version}`).join(',')}`)
+    const groups = object.geometry.userData.choronoMaterialGroupRevision ?? 0
+    keys.push(`${object.id}/${object.geometry.id}/${groups}/${Math.sign(object.matrixWorld.determinant())}/${Number(object.castShadow)}/${Number(object.receiveShadow)}/${materials.map(material => `${material.id}:${material.version}`).join(',')}`)
   })
   return keys.join(';')
 }

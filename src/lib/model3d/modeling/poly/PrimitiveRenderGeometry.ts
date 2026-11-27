@@ -27,3 +27,24 @@ export function primitiveRenderGeometry(mesh: MeshSnapshot): BufferGeometry {
   geometry.computeBoundingBox(); geometry.computeBoundingSphere()
   return geometry
 }
+
+/** Convert logical face slots to contiguous Three draw ranges in vertex units.
+ * Keep triangle order and the face picking map intact. The implicit base
+ * surface stays in index 0. A single material needs no explicit ranges. */
+export function primitiveMaterialGroups(geometry: BufferGeometry, faceSlots?: Readonly<Record<string, string>>) {
+  const slots = ['base']
+  const groups: { start: number; count: number; materialIndex: number }[] = []
+  if (faceSlots && Object.keys(faceSlots).length) {
+    const faces: readonly string[] = geometry.userData.choronoFaceIds
+    const indices = new Map([['base', 0]])
+    faces.forEach((face, triangle) => {
+      const slot = faceSlots[face] ?? 'base'
+      if (!indices.has(slot)) { indices.set(slot, slots.length); slots.push(slot) }
+      const materialIndex = indices.get(slot)!
+      const last = groups.at(-1)
+      if (last?.materialIndex === materialIndex) last.count += 3
+      else groups.push({ start: triangle * 3, count: 3, materialIndex })
+    })
+  }
+  return { slots, groups }
+}

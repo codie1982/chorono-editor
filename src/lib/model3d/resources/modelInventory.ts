@@ -1,7 +1,7 @@
 import { AnimationClip, DoubleSide, Material, MathUtils, Mesh, MeshPhysicalMaterial, MeshStandardMaterial, Object3D, Texture, SRGBColorSpace } from 'three'
 import type { GLTFParser } from 'three/addons/loaders/GLTFLoader.js'
 import type { ModelInventory, ModelMaterial, ModelNodeInfo } from '../content/types'
-import { readModelMaterialUsers } from './readModelMaterialUsers'
+import { indexModelMaterialSlots } from './indexModelMaterialSlots'
 export interface ModelPreparedSource {
   root: Object3D; clips: readonly AnimationClip[]; inventory: ModelInventory
   materials: ReadonlyMap<string, Material>; textures: readonly Texture[]
@@ -22,7 +22,8 @@ export function prepareModelSource(root: Object3D, clips: readonly AnimationClip
     node.userData.choronoNode = ref?.nodes === undefined ? undefined : `n${ref.nodes}`
     if (node instanceof Mesh) for (const material of Array.isArray(node.material) ? node.material : [node.material]) {
       const ref = associations?.get(material) as { materials?: number } | undefined
-      if (ref?.materials !== undefined) { const id = `m${ref.materials}`; material.userData.choronoMaterial = id; materials.set(id, material) }
+      if (ref?.materials === undefined) delete material.userData.choronoMaterial
+      else { const id = `m${ref.materials}`; material.userData.choronoMaterial = id; materials.set(id, material) }
     }
   })
   const defaults: Record<string, ModelMaterial> = {}
@@ -59,6 +60,6 @@ export function prepareModelSource(root: Object3D, clips: readonly AnimationClip
     return typeof sourceName === 'string' && sourceName.trim() ? [[id, sourceName.trim().slice(0, 120)]] : []
   })))
   return { root, clips, materials, textures, inventory: { revision, nodes, materials: Object.freeze(defaults),
-    materialNames, materialUsers: readModelMaterialUsers(root),
+    materialNames, materialSlots: indexModelMaterialSlots(root),
     textures: textures.map((t, i) => t?.name || `Texture ${i}`), textureColorSpaces: textures.map(t => t.colorSpace === SRGBColorSpace ? 'srgb' : 'linear'), clips: clips.map((clip, i) => ({ id: `c${i}`, name: clip.name || `Clip ${i + 1}`, durationMs: clip.duration * 1000, channels: (parser?.json.animations?.[i]?.channels ?? []).map((c: { target: { node: number; path: string } }) => ({ nodeId: `n${c.target.node}`, field: c.target.path === 'translation' ? 'position' : c.target.path })) })) } }
 }

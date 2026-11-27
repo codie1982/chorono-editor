@@ -34,6 +34,20 @@ compact layouts.
 
 ## Source and evaluation
 
+Imported material bindings live in `ModelContentInstance.materialBindings`
+under direct glTF node and primitive-slot IDs. Existing materials retain
+their revision-bound `mN` identity. New and unique materials store their
+name and optional glTF shading template in `materialAssets`, and their
+editable PBR values and graph in `materials`. Make Unique snapshots the
+current values and replaces one binding in one draft operation.
+
+Authored primitives use scene-owned PBR records in `modeling.materials`.
+`materialSlots` binds local slots to those records, and `faceSlots` maps
+logical polygon faces to slots. The implicit base continues to use the
+primitive's original surface until it is assigned a scene material. The
+renderer turns the face mapping into material draw groups while preserving
+vertex, UV and picking order. The same evaluated draw groups reach GLB.
+
 `materialGraph.ts` owns the version 1 node, port and link contracts. Base
 Material and Material Output are built-in nodes. A link stores source and
 destination node IDs plus their local port IDs. Each input accepts one link

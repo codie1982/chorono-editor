@@ -58,6 +58,9 @@ import { createMaterialNode, type AddMaterialNode } from './model3d/material/mat
 import type { MaterialGraphCamera } from './model3d/material/useMaterialGraphNavigation'
 import { ModelMaterialNodeLibrary } from './model3d/material/ModelMaterialNodeLibrary'
 import { modelMaterialName, modelMaterialTarget } from './model3d/material/modelMaterialTarget'
+import { importedMaterialSlots, importedMaterialUsers } from './model3d/material/importedMaterialView'
+import { editImportedMaterialBinding } from '@/lib/model3d/material/importedMaterialBindings'
+import { editPrimitiveMaterial, primitiveSlotSurface, type PrimitiveMaterialScope } from '@/lib/model3d/modeling/poly/primitiveMaterialSlots'
 import type { ModelMaterial } from '@/lib/model3d/content/types'
 import { ModelRigInspector, ModelRigSkeleton } from './model3d/rig/ModelRigWorkspace'
 import { ModelRigTools, type RigTool } from './model3d/rig/ModelRigTools'
@@ -143,20 +146,18 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
   const firstTexture = textureNames?.findIndex(Boolean) ?? -1
   const selectedTexture = textureNames?.[textureIndex] ? textureIndex : firstTexture >= 0 ? firstTexture : undefined
   const materialInventory = selectedResource?.inventory
-  const materialSlots = selectedPrimitive ? [{ id: 'base', name: 'Surface', color: selectedPrimitive.color }]
-    : selectedNode?.materialIds.flatMap(id => {
-      const surface = materialInventory?.materials[id]
-      return surface ? [{ id, name: modelMaterialName(materialInventory, id), color: instance?.materials[id]?.color ?? surface.color }] : []
-    }) ?? []
-  const activeMaterial = materialSlots.find(slot => slot.id === materialId)?.id ?? materialSlots[0]?.id
+  const modelingMaterials = data.modeling?.materials
+  const materialSlots = selectedPrimitive ? ['base', ...Object.keys(selectedPrimitive.materialSlots ?? {}).filter(id => id !== 'base')].map(id => {
+    const nativeId = selectedPrimitive.materialSlots?.[id]
+    const asset = nativeId && modelingMaterials?.[nativeId]
+    return { id, materialId: id, name: asset ? asset.name : 'Surface', color: primitiveSlotSurface(data.modeling, selectedPrimitive, id).color }
+  })
+    : selectedNode && materialInventory ? importedMaterialSlots(materialInventory, instance, selectedNode.id) : []
+  const activeSlot = materialSlots.find(slot => slot.id === materialId) ?? materialSlots[0]
+  const activeMaterial = activeSlot?.materialId
   const materialTarget = workspace === 'material' ? modelMaterialTarget(inspectorData, selection, selectedPrimitive, materialInventory, activeMaterial) : undefined
-  const materialUsers = useMemo(() => {
-    const ids = activeMaterial && materialInventory?.materialUsers?.[activeMaterial]
-    if (workspace !== 'material' || !materialInventory || !ids || !instance) return undefined
-    const users = new Set(ids)
-    return materialInventory.nodes.flatMap(node => users.has(node.id) && instance.nodes[node.id]
-      ? [{ id: node.id, name: instance.nodes[node.id]?.name ?? node.name }] : [])
-  }, [workspace, activeMaterial, materialInventory, instance])
+  const materialUsers = useMemo(() => workspace === 'material' && materialInventory && instance && activeMaterial
+    ? importedMaterialUsers(materialInventory, instance, activeMaterial) : undefined, [workspace, activeMaterial, materialInventory, instance])
   const rigNodes = selectedResource?.inventory?.nodes ?? []
   const selectedJoint = selectedNode?.kind === 'Bone' ? selectedNode : undefined
   const rigRevision = selectedResource?.inventory?.revision
@@ -292,6 +293,31 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
     try { change(materialTarget.apply(patch)) }
     catch (failure) { model.setError(failure instanceof Error ? failure.message : String(failure)) }
   }
+  /** Commit assignment and any new material together, retaining the current slot. */
+  const assignImportedMaterial = (kind: 'assign' | 'new' | 'unique', existingId?: string) => {
+    if (!activeSlot || !instance || !materialInventory || !selectedNode || selections.length !== 1 || stale) return
+    const id = existingId ?? `u_${crypto.randomUUID().replaceAll('-', '')}`
+    const name = kind === 'unique' ? `${modelMaterialName(materialInventory, activeSlot.materialId, instance).slice(0, 104)} (Unique)` : 'New Material'
+    try {
+      const next = editImportedMaterialBinding(instance, materialInventory, selectedNode.id, activeSlot.id,
+        kind === 'assign' ? { kind, id } : { kind, id, name })
+      if (next !== instance) change({ ...inspectorData, content: { ...inspectorData.content!,
+        instances: { ...inspectorData.content!.instances, [instanceId]: next } } })
+    } catch (failure) { model.setError(failure instanceof Error ? failure.message : String(failure)) }
+  }
+  /** Share the same scene asset and slot commands between Modeling and Material. */
+  const assignPrimitiveMaterial = (scope: PrimitiveMaterialScope, kind: 'assign' | 'new' | 'unique' | 'surface', existingId?: string) => {
+    if (!selectedPrimitive || selections.length !== 1 || stale || draft.isTransactionActive()) return
+    const id = existingId ?? `pbr_${crypto.randomUUID().replaceAll('-', '')}`
+    const name = kind === 'unique' ? `${(activeSlot?.name ?? 'Surface').slice(0, 104)} (Unique)`
+      : 'faceIds' in scope ? `Face Material ${Object.keys(modelingMaterials ?? {}).length + 1}` : `New Material ${Object.keys(modelingMaterials ?? {}).length + 1}`
+    try {
+      const result = editPrimitiveMaterial(data, selectedPrimitive.id, scope,
+        kind === 'assign' || kind === 'surface' ? kind === 'assign' ? { kind, id } : { kind } : { kind, id, name })
+      change(result.data)
+      setMaterialId(result.slotId)
+    } catch (failure) { model.setError(failure instanceof Error ? failure.message : String(failure)) }
+  }
   /** Remember node selection only for its owning material slot. */
   const selectMaterialNode = (node?: MaterialNodeSelection) =>
     setMaterialNode(node && materialTarget ? { target: materialTarget.keyRoot, node } : undefined)
@@ -327,8 +353,28 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
     { id: 'atlas', title: 'UV Layout', render: () => <ModelUvAtlas layout={uvLayout} primitive={selectedPrimitive} /> },
     { id: 'texture-image', title: 'Texture Preview', render: () => <ModelTexturePreview resource={selectedResource} index={selectedTexture} /> },
     { id: 'materials', title: 'Material Slots', render: () => <div className={styles.modelPanelScroll}>
-      <ModelMaterialSlots target={activeObject} slots={materialSlots} active={activeMaterial} users={materialUsers}
-        onSelect={setMaterialId} onPickUser={nodeId => select({ instanceId, nodeId })} />
+      <ModelMaterialSlots target={activeObject} slots={materialSlots} active={activeSlot?.id} users={materialUsers}
+        assignment={selectedPrimitive && activeSlot && selections.length === 1 ? {
+          name: activeSlot.name, disabled: stale || selectedPrimitive.frozen,
+          choices: [
+            ...(activeSlot.id === 'base' && selectedPrimitive.materialSlots?.base ? [{ id: 'base', name: 'Object surface' }] : []),
+            ...Object.entries(modelingMaterials ?? {}).filter(([id]) => id !== selectedPrimitive.materialSlots?.[activeSlot.id])
+              .map(([id, asset]) => ({ id, name: asset.name })),
+          ],
+          assign: id => assignPrimitiveMaterial({ slotId: activeSlot.id }, id === 'base' ? 'surface' : 'assign', id),
+          create: () => assignPrimitiveMaterial({ slotId: activeSlot.id }, 'new'),
+          makeUnique: () => assignPrimitiveMaterial({ slotId: activeSlot.id }, 'unique'),
+        } : instance && materialInventory && selectedNode && activeSlot && selections.length === 1
+          && materialInventory.materialSlots?.[selectedNode.id]?.some(slot => slot.id === activeSlot.id) ? {
+            name: activeSlot.name, disabled: stale || instance.frozen || instance.nodes[selectedNode.id]?.frozen,
+            choices: [...Object.keys(materialInventory.materials), ...Object.keys(instance.materialAssets ?? {})]
+              .filter(id => id !== activeMaterial).map(id => ({ id, name: modelMaterialName(materialInventory, id, instance) })),
+            assign: id => assignImportedMaterial('assign', id), create: () => assignImportedMaterial('new'), makeUnique: () => assignImportedMaterial('unique'),
+          } : undefined}
+        onSelect={setMaterialId} onPickUser={nodeId => {
+          setMaterialId(materialUsers?.find(user => user.id === nodeId)?.slotId)
+          select({ instanceId, nodeId })
+        }} />
     </div> },
     { id: 'material-graph', title: 'Material Graph', closable: false, render: () => <ModelMaterialNodes target={materialTarget}
       drawTexture={selectedResource?.drawTexturePreview} cameraMemory={materialGraphCameras.current}
@@ -434,7 +480,9 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
           </section>
         </> : workspace === 'modeling' && selectedPrimitive && editSelection?.objectId === selectedPrimitive.id ? <>
           <ModelEditPolyPanel data={data} object={selectedPrimitive} selection={editSelection}
-            onMode={changeEditMode} onExit={() => setEditSelection(null)} />
+            onMode={changeEditMode} onExit={() => setEditSelection(null)}
+            onFaceMaterial={id => assignPrimitiveMaterial({ faceIds: editSelection.ids }, id === 'base' ? 'surface' : id === 'new' ? 'new' : 'assign',
+              id === 'new' ? undefined : id)} />
         </> : <>
         {workspace === 'render' && <ModelRenderPanel data={data} resource={primary} lookup={lookup} onChange={change} disabled={stale} />}
         {!!groups.length && <SchemaPanel layer={model.previewLayer} groups={groups} onLayerChange={model.updateLayer}

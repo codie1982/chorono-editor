@@ -4,6 +4,7 @@ import { MODEL_CONTENT_PATHS } from '../animation/modelBaseChannels'
 import { measureJson } from '../../format/json'
 import { validPbrSurface } from '../material/pbrSurface'
 import { orderedModelRigParameters } from '../rig/modelRigWires'
+import { authoredMaterialId, importedMaterialId } from '../material/importedMaterialBindings'
 const safe = /^[a-zA-Z][a-zA-Z0-9_]{0,79}$/
 const finite = (v: unknown, lo = -1e6, hi = 1e6): boolean => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi
 const vector = (v: any, scale = false): boolean => !!v && ['x', 'y', 'z'].every(k => finite(v[k], scale ? .001 : -1e6, scale ? 1000 : 1e6))
@@ -44,9 +45,10 @@ export function assertModelContent(c: ModelContent): void {
     for (const [node, pose] of Object.entries(i.nodes)) if (!/^n\d+$/.test(node) || !vector(pose.position) || !vector(pose.rotation) || !vector(pose.scale) || typeof pose.visible !== 'boolean'
       || pose.name !== undefined && (typeof pose.name !== 'string' || !pose.name.trim() || pose.name.length > 80)
       || pose.frozen !== undefined && typeof pose.frozen !== 'boolean' || pose.renderable !== undefined && typeof pose.renderable !== 'boolean') throw new Error('Invalid 3D node transform.')
-    for (const [material, m] of Object.entries(i.materials)) if (!/^m\d+$/.test(material) || !validPbrSurface(m)
+    for (const [material, m] of Object.entries(i.materials)) if (!(importedMaterialId.test(material) || authoredMaterialId.test(material) && i.materialAssets?.[material]) || !m || !validPbrSurface(m)
       || !['map', 'normalMap', 'roughnessMap', 'metalnessMap'].every(k => Number.isInteger(m[k as keyof typeof m]) && finite(m[k as keyof typeof m], -1, 2047))
       || !['aoMap', 'emissiveMap'].every(k => m[k as 'aoMap' | 'emissiveMap'] === undefined || Number.isInteger(m[k as 'aoMap' | 'emissiveMap']) && finite(m[k as 'aoMap' | 'emissiveMap'], -1, 2047))) throw new Error('Invalid 3D material override.')
+    assertMaterialBindingSource(i)
     const n = i.native
     if (n && (!/^c\d+$/.test(n.clipId) || !finite(n.inMs, 0) || !finite(n.outMs, 0) || n.outMs <= n.inMs || !finite(n.speed, .01, 100) || typeof n.loop !== 'boolean'
       || !Array.isArray(n.channels) || n.channels.length > 8192 || n.channels.some(c => !/^n\d+$/.test(c.nodeId) || !['position', 'rotation', 'scale', 'weights'].includes(c.field)) || !['play', 'scrub'].includes(n.mode) || !finite(n.timeMs, 0, n.outMs))) throw new Error('Invalid native 3D clip range/playback.')
@@ -67,6 +69,21 @@ export function assertModelContent(c: ModelContent): void {
     targets.add(p.target)
   }
   orderedModelRigParameters(c)
+}
+
+/** Check references available in project JSON before decoded inventory validation. */
+function assertMaterialBindingSource(instance: ModelContentInstance): void {
+  const { materials, materialAssets, materialBindings } = instance
+  for (const [id, asset] of Object.entries(materialAssets ?? {}))
+    if (!authoredMaterialId.test(id) || !materials[id] || !asset || typeof asset.name !== 'string' || !asset.name.trim() || asset.name.length > 120
+      || asset.sourceId !== undefined && !importedMaterialId.test(asset.sourceId)) throw new Error('Invalid authored 3D material.')
+  for (const [nodeId, slots] of Object.entries(materialBindings ?? {})) {
+    if (!/^n\d+$/.test(nodeId) || !instance.nodes[nodeId] || !slots || typeof slots !== 'object' || Array.isArray(slots))
+      throw new Error('Invalid 3D material owner.')
+    for (const [slot, id] of Object.entries(slots))
+      if (!/^p\d+$/.test(slot) || typeof id !== 'string' || !(importedMaterialId.test(id) || authoredMaterialId.test(id) && materials[id] && materialAssets?.[id]))
+        throw new Error('Invalid 3D material binding.')
+  }
 }
 /** Exact existing numeric/boolean content leaves; arbitrary structural, asset,
  * material and identity paths are never admitted by a wildcard key permission. */

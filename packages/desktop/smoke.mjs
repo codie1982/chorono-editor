@@ -59,6 +59,27 @@ async function saveProject(application, page, filename) {
   throw new Error('The packaged editor did not complete its file download.')
 }
 
+/** Read one actual GLB download after its declared binary size is complete. */
+async function saveModelGlb(application, page, path) {
+  await application.evaluate(({ BrowserWindow }, path) => {
+    BrowserWindow.getAllWindows()[0].webContents.session.once('will-download', (_event, item) => item.setSavePath(path))
+  }, path)
+  const exporter = page.getByRole('region', { name: '3D export', exact: true })
+  await exporter.getByRole('button', { name: 'Export GLB', exact: true }).click()
+  await exporter.getByText('GLB ready to save.', { exact: true }).waitFor()
+  for (let attempt = 0; attempt < 80; attempt++) {
+    try {
+      const bytes = await readFile(path)
+      if (bytes.length >= 20 && bytes.readUInt32LE(8) === bytes.length) {
+        assert.equal(bytes.toString('ascii', 0, 4), 'glTF')
+        return JSON.parse(bytes.subarray(20, 20 + bytes.readUInt32LE(12)).toString())
+      }
+    } catch (error) { if (error.code !== 'ENOENT') throw error }
+    await delay(100)
+  }
+  throw new Error('The GLB download did not complete with its declared byte length.')
+}
+
 /** Capture a Final High frame and finish a short real video in the packaged
  * app. The renderer drives the normal menu, preview and download paths. */
 async function exerciseIntegratedVideo(application, page, profile) {
@@ -397,7 +418,7 @@ async function exerciseSceneCameraLights(page, viewport, screenshot) {
 
 /** Verify standalone scene creation without adding a 2D layer, and the Render workspace. */
 /** Check the same native mesh session across the wide dock and compact panels. */
-async function exerciseModelingDesign(application, page, viewport, screenshot) {
+async function exerciseModelingDesign(application, page, viewport, profile, screenshot) {
   await resizeWindow(application, page, 1440, 900)
   const mode = viewport.getByRole('combobox', { name: 'Modeling mode' })
   const vertex = viewport.getByRole('button', { name: 'Vertex', exact: true })
@@ -413,6 +434,18 @@ async function exerciseModelingDesign(application, page, viewport, screenshot) {
   await mesh.getByText('1 face selected', { exact: true }).waitFor()
   await face.click()
   await mesh.getByText('1 face selected', { exact: true }).waitFor()
+  const assignment = mesh.getByLabel('Current face material', { exact: true })
+  const pickMaterial = mesh.getByRole('combobox', { name: 'Assign face material', exact: true })
+  await mesh.getByRole('button', { name: 'New face material', exact: true }).click()
+  await assignment.filter({ hasText: /^Face Material 1$/ }).waitFor()
+  await page.getByRole('button', { name: 'Undo', exact: true }).click()
+  await assignment.filter({ hasText: /^Object surface$/ }).waitFor()
+  await page.getByRole('button', { name: 'Redo', exact: true }).click()
+  await assignment.filter({ hasText: /^Face Material 1$/ }).waitFor()
+  await pickMaterial.selectOption({ label: 'Object surface' })
+  await assignment.filter({ hasText: /^Object surface$/ }).waitFor()
+  await pickMaterial.selectOption({ label: 'Face Material 1' })
+  await assignment.filter({ hasText: /^Face Material 1$/ }).waitFor()
   if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-modeling-wide.png') })
 
   await resizeWindow(application, page, 820, 560)
@@ -437,9 +470,19 @@ async function exerciseModelingDesign(application, page, viewport, screenshot) {
   assert.equal(await viewTab.getAttribute('aria-selected'), 'true')
   await resizeWindow(application, page, 1440, 900)
   await mode.selectOption('object')
+  if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-face-material-wide.png') })
+  const workspace = page.getByRole('navigation', { name: '3D workspace · Beta' })
+  await workspace.getByRole('button', { name: 'Export', exact: true }).click()
+  const glb = await saveModelGlb(application, page, join(profile, 'face-materials.glb'))
+  const box = glb.meshes[glb.nodes.find(node => node.name === 'Box').mesh]
+  const accent = box.primitives.filter(primitive => glb.materials[primitive.material]?.name === 'Face Material 1')
+  assert.equal(accent.length, 1)
+  assert.equal(glb.accessors[accent[0].indices].count, 6, 'Only the chosen quad reaches the face material GLB primitive.')
+  assert.equal(box.primitives.reduce((sum, primitive) => sum + glb.accessors[primitive.indices].count, 0), 36)
+  await workspace.getByRole('button', { name: 'Modeling', exact: true }).click()
 }
 
-async function exerciseModes(application, page, screenshot) {
+async function exerciseModes(application, page, profile, screenshot) {
   const nav = page.getByRole('navigation', { name: 'Editor mode' })
   assert.deepEqual(await nav.getByRole('button').allTextContents(), ['Home', '2D Graphics', '3D Modeling'])
   const mode = name => nav.getByRole('button', { name, exact: true })
@@ -453,7 +496,7 @@ async function exerciseModes(application, page, screenshot) {
   const firstViewport = page.getByRole('region', { name: '3D viewport 1', exact: true })
   await chooseCommand(page, 'Create', 'Add 3D object…')
   await page.getByRole('button', { name: /^Add Box/ }).click()
-  await exerciseModelingDesign(application, page, firstViewport, screenshot)
+  await exerciseModelingDesign(application, page, firstViewport, profile, screenshot)
   await page.getByRole('button', { name: 'Add 3D object' }).click()
   await page.getByRole('button', { name: 'Add camera', exact: true }).click()
   await page.getByRole('button', { name: /^perspective$/i }).click()
@@ -894,24 +937,7 @@ async function exerciseProductionDesigns(application, page, profile, screenshot)
   const exporter = page.getByRole('region', { name: '3D export', exact: true })
   const exportButton = exporter.getByRole('button', { name: 'Export GLB', exact: true })
   await capture('export', 'Inspector', () => exportButton.waitFor())
-  const output = join(profile, 'workspace-test.glb')
-  await application.evaluate(({ BrowserWindow }, path) => {
-    BrowserWindow.getAllWindows()[0].webContents.session.once('will-download', (_event, item) => item.setSavePath(path))
-  }, output)
-  await exportButton.click()
-  await exporter.getByText('GLB ready to save.', { exact: true }).waitFor()
-  let bytes
-  for (let attempt = 0; attempt < 80; attempt += 1) {
-    try {
-      const partial = await readFile(output)
-      if (partial.length >= 12 && partial.readUInt32LE(8) === partial.length) { bytes = partial; break }
-    }
-    catch (error) { if (error.code !== 'ENOENT') throw error }
-    await delay(100)
-  }
-  assert.ok(bytes, 'The GLB download completed with its declared byte length.')
-  assert.equal(bytes.toString('ascii', 0, 4), 'glTF')
-  const glb = JSON.parse(bytes.subarray(20, 20 + bytes.readUInt32LE(12)).toString())
+  const glb = await saveModelGlb(application, page, join(profile, 'workspace-test.glb'))
   assert.ok(glb.materials.some(entry => {
     const { baseColorFactor: color, baseColorTexture } = entry.pbrMetallicRoughness ?? {}
     return color && Math.abs(color[0] - .503) < .01 && color[1] < .001 && Math.abs(color[2] - .503) < .01 && baseColorTexture
@@ -944,7 +970,7 @@ async function exerciseProductionDesigns(application, page, profile, screenshot)
 }
 
 /** Check imported multi-primitive material usage, selection and the shared draft in both layouts. */
-async function exerciseMaterialReference(application, page, screenshot) {
+async function exerciseMaterialReference(application, page, profile, screenshot) {
   const modes = page.getByRole('navigation', { name: 'Editor mode' })
   await modes.getByRole('button', { name: '3D Modeling', exact: true }).click()
   const [picker] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Open GLB / glTF', exact: true }).click()])
@@ -993,10 +1019,53 @@ async function exerciseMaterialReference(application, page, screenshot) {
   await slots.getByRole('heading', { name: 'Door A', exact: true }).waitFor()
   await resizeWindow(application, page, 1440, 900)
 
-  await page.getByRole('button', { name: 'Cancel', exact: true }).click()
-  await page.getByRole('button', { name: 'Discard & return', exact: true }).click()
+  if (!(await users.isVisible())) await slots.getByText('2 parts use this material', { exact: true }).click()
+  await users.getByRole('button', { name: 'Door B', exact: true }).click()
+  await slots.getByRole('button', { name: 'Make Unique', exact: true }).click()
+  const unique = slots.getByRole('button', { name: 'Terracotta paint (Unique)', exact: true })
+  assert.equal(await unique.getAttribute('aria-pressed'), 'true')
+  await slots.getByText('1 part uses this material', { exact: true }).waitFor()
+  await page.getByRole('button', { name: 'Undo', exact: true }).click()
+  await slots.getByText('2 parts use this material', { exact: true }).waitFor()
+  await page.getByRole('button', { name: 'Redo', exact: true }).click()
+  await unique.waitFor()
+  await graph.getByRole('button', { name: 'Base Material', exact: true }).click()
+  assert.equal(await color.inputValue(), '#c47532')
+  const reopenedCanvas = await page.getByRole('region', { name: '3D viewport 1', exact: true }).locator('canvas').elementHandle()
+  const sharedAppearance = await reopenedCanvas.evaluate(element => element.toDataURL())
+  await color.fill('#347ac4')
+  await page.waitForFunction(({ canvas, before }) => canvas.toDataURL() !== before, { canvas: reopenedCanvas, before: sharedAppearance })
+  const assign = slots.getByRole('combobox', { name: 'Existing material', exact: true })
+  await assign.selectOption({ label: 'Terracotta paint' })
+  await paint.waitFor()
+  await slots.getByText('2 parts use this material', { exact: true }).waitFor()
+  await page.getByRole('button', { name: 'Undo', exact: true }).click()
+  await unique.waitFor()
+  await slots.getByRole('button', { name: 'New material', exact: true }).click()
+  await slots.getByRole('button', { name: 'New Material', exact: true }).waitFor()
+  await page.getByRole('button', { name: 'Undo', exact: true }).click()
+  await unique.waitFor()
+  if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-material-unique-doors.png'), animations: 'disabled' })
+
+  await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
   const scene = page.getByRole('list', { name: 'Project 3D scenes' }).getByRole('button', { name: 'chorono-door-material-study', exact: true })
   await scene.waitFor()
+  const saved = await saveProject(application, page, join(profile, 'door-material-bindings.chorono.json'))
+  const instance = saved.projectModelScenes.find(entry => entry.model3d.content?.instances.primary.materialBindings).model3d.content.instances.primary
+  assert.equal(instance.materials.m0.color, '#c47532')
+  const [copyId] = Object.keys(instance.materialAssets)
+  assert.equal(instance.materials[copyId].color, '#347ac4')
+  assert.deepEqual(instance.materialBindings, { n2: { p0: copyId } })
+  await scene.click()
+  await search.fill('Door B')
+  await page.getByRole('treeitem', { name: 'Door B', exact: true }).click()
+  await page.getByRole('button', { name: 'Edit material', exact: true }).click()
+  await unique.waitFor()
+  await graph.getByRole('button', { name: 'Base Material', exact: true }).click()
+  assert.equal(await color.inputValue(), '#347ac4')
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await scene.waitFor()
+  await chooseCommand(page, 'Edit', 'Undo')
   await chooseCommand(page, 'Edit', 'Undo')
   await scene.waitFor({ state: 'hidden' })
   await modes.getByRole('button', { name: '2D Graphics', exact: true }).click()
@@ -1426,13 +1495,16 @@ async function smoke() {
     const screenshot = process.argv.includes('--screenshot')
     await exerciseDesktopChrome(application, page, screenshot)
     await exercisePanelWindows(application, page, screenshot)
-    await exerciseModes(application, page, screenshot)
+    await exerciseModes(application, page, profile, screenshot)
     await exerciseProductionDesigns(application, page, profile, screenshot)
-    await exerciseMaterialReference(application, page, screenshot)
+    await exerciseMaterialReference(application, page, profile, screenshot)
     const output = await saveProject(application, page, join(profile, 'saved.chorono.json'))
     assert.ok(output.layers.some(layer => layer.name === 'Desktop smoke headline'))
     assert.equal(output.layers.some(layer => layer.type === 'model3d'), false)
     assert.deepEqual(output.projectModelScenes.map(model => model.model3d.modeling.objects[0].name), ['Box', 'Sphere'])
+    const boxModeling = output.projectModelScenes[0].model3d.modeling
+    const [faceSlot] = Object.values(boxModeling.objects[0].faceSlots)
+    assert.equal(boxModeling.materials[boxModeling.objects[0].materialSlots[faceSlot]].name, 'Face Material 1')
     const authored = output.projectModelScenes[0].model3d.sceneObjects.objects
     assert.equal(authored.find(object => object.kind === 'camera').aim, 'free')
     const areaCoverage = authored.find(object => object.lightType === 'area').area

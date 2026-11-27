@@ -39,6 +39,9 @@ and uses Y-up. It is an original sample with no external images.
 4. In **Material Graph**, select **Base Material** and change **Base color**.
    The two doors in this model instance share the edit. The handle and glass
    retain their own colors. Choose **Apply & return** to keep the edit.
+5. On **Door B**, select the paint slot and choose **Make Unique**. Change
+   its **Base color** to blue. Door A keeps the shared terracotta surface.
+   **Existing material** can bind Door B back to the original paint.
 
 Regenerate with `node scripts/model3d/create-material-study.mjs` from the
 repository root. The sample and generator follow the repository's MIT license.

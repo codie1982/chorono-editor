@@ -1,12 +1,17 @@
-import { DoubleSide, Group, MathUtils, Mesh, MeshPhysicalMaterial, type BufferGeometry } from 'three'
+import { Group, MathUtils, Mesh, MeshPhysicalMaterial, type BufferGeometry } from 'three'
 import { editorResourceBudget, type ResourceReservation } from '../../../resources/budget'
 import type { ModelModelingSource, PrimitiveObject } from './primitiveSource'
 import { assertModelingSource } from './primitiveSource'
 import { primitiveMeshSnapshot, type MeshSnapshot } from './meshSnapshot'
-import { primitiveRenderGeometry } from './PrimitiveRenderGeometry'
-import { applyPbrSurface, primitiveSurfaceDefaults } from '../../material/pbrSurface'
+import { primitiveMaterialGroups, primitiveRenderGeometry } from './PrimitiveRenderGeometry'
+import { applyPbrSurface } from '../../material/pbrSurface'
+import { primitiveSlotSurface } from './primitiveMaterialSlots'
 
-interface PrimitiveEntry { mesh: Mesh<BufferGeometry, MeshPhysicalMaterial>; topology: MeshSnapshot; signature: string; reservation: ResourceReservation; visible: boolean }
+interface PrimitiveEntry {
+  mesh: Mesh<BufferGeometry, MeshPhysicalMaterial | MeshPhysicalMaterial[]>
+  topology: MeshSnapshot; signature: string; reservation: ResourceReservation; bytes: number; visible: boolean
+  surfaceSignature: string; surfaces: Map<string, MeshPhysicalMaterial>
+}
 
 /** Owns derived Three meshes for authored primitives in one ModelComposition.
  * Geometry is rebuilt only when typed source parameters change; position and
@@ -37,7 +42,7 @@ export class PrimitiveScene {
     for (const object of objects) {
       const next = staged.get(object.id), old = this.entries.get(object.id)
       if (next) { this.root.add(next.mesh); if (old) this.release(old); this.entries.set(object.id, next) }
-      this.applyObject(this.entries.get(object.id)!, object, shadows, inspection)
+      this.applyObject(this.entries.get(object.id)!, object, source!, shadows, inspection)
     }
     for (const [id, old] of Array.from(this.entries)) if (!keep.has(id)) { this.release(old); this.entries.delete(id) }
   }
@@ -56,17 +61,18 @@ export class PrimitiveScene {
   private createEntry(object: PrimitiveObject, signature: string): PrimitiveEntry {
     const topology = primitiveMeshSnapshot(object.geometry)
     const geometry = primitiveRenderGeometry(topology)
-    const material = new MeshPhysicalMaterial({ color: object.color, roughness: .7, metalness: .12, side: object.geometry.kind === 'plane' ? DoubleSide : undefined })
+    const material = new MeshPhysicalMaterial()
     const bytes = 2048 + (geometry.index?.array.byteLength ?? 0) + Object.values(geometry.attributes).reduce((sum, attribute) => sum + attribute.array.byteLength, 0)
     const reservation = editorResourceBudget.reserve('derived', bytes)
     if (!reservation) { geometry.dispose(); material.dispose(); throw new Error('3D primitive exceeds the managed geometry budget.') }
     const mesh = new Mesh(geometry, material)
     mesh.userData.choronoPrimitiveId = object.id
     reservation.commit()
-    return { mesh, topology, signature, reservation, visible: object.visible !== false }
+    return { mesh, topology, signature, reservation, bytes, visible: object.visible !== false,
+      surfaces: new Map([['base', material]]), surfaceSignature: '' }
   }
 
-  private applyObject(entry: PrimitiveEntry, object: PrimitiveObject, shadows: boolean, inspection: boolean): void {
+  private applyObject(entry: PrimitiveEntry, object: PrimitiveObject, source: ModelModelingSource, shadows: boolean, inspection: boolean): void {
     const mesh = entry.mesh
     entry.visible = object.visible !== false && (inspection || object.renderable !== false)
     mesh.visible = entry.visible
@@ -75,14 +81,35 @@ export class PrimitiveScene {
     mesh.position.set(object.position.x, object.position.y, object.position.z)
     mesh.rotation.set(MathUtils.degToRad(object.rotation.x), MathUtils.degToRad(object.rotation.y), MathUtils.degToRad(object.rotation.z))
     mesh.scale.setScalar(object.scale)
-    mesh.material.color.set(object.color)
-    applyPbrSurface(mesh.material, { ...primitiveSurfaceDefaults, ...object.material,
-      doubleSided: object.material?.doubleSided ?? object.geometry.kind === 'plane', color: object.color })
+    this.configureMaterialGroups(entry, object.faceSlots)
+    for (const [slot, material] of Array.from(entry.surfaces)) {
+      const id = object.materialSlots?.[slot]
+      material.name = id ? source.materials?.[id]?.name ?? '' : ''
+      applyPbrSurface(material, primitiveSlotSurface(source, object, slot))
+    }
     mesh.castShadow = shadows; mesh.receiveShadow = shadows
   }
 
+  /** Change draw ranges and retained material handles without rebuilding topology. */
+  private configureMaterialGroups(entry: PrimitiveEntry, faceSlots?: Record<string, string>): void {
+    const signature = faceSlots && Object.keys(faceSlots).length ? JSON.stringify(faceSlots) : ''
+    if (entry.surfaceSignature === signature) return
+    const geometry = entry.mesh.geometry
+    const { slots, groups } = primitiveMaterialGroups(geometry, faceSlots)
+    if (!entry.reservation.resize(entry.bytes + (slots.length - 1) * 4096 + groups.length * 32))
+      throw new Error('3D face materials exceed the managed geometry budget.')
+    const surfaces = new Map(slots.map(slot => [slot, entry.surfaces.get(slot) ?? new MeshPhysicalMaterial()]))
+    geometry.clearGroups()
+    for (const group of groups) geometry.addGroup(group.start, group.count, group.materialIndex)
+    geometry.userData.choronoMaterialGroupRevision = (geometry.userData.choronoMaterialGroupRevision ?? 0) + 1
+    entry.mesh.material = groups.length ? Array.from(surfaces.values()) : surfaces.get('base')!
+    for (const [slot, material] of Array.from(entry.surfaces)) if (!surfaces.has(slot)) material.dispose()
+    entry.surfaces = surfaces
+    entry.surfaceSignature = signature
+  }
+
   private release(entry: PrimitiveEntry): void {
-    entry.mesh.removeFromParent(); entry.mesh.geometry.dispose(); entry.mesh.material.dispose(); entry.reservation.release()
+    entry.mesh.removeFromParent(); entry.mesh.geometry.dispose(); entry.surfaces.forEach(material => material.dispose()); entry.reservation.release()
   }
 
   /** Idempotently release all geometry, materials and managed leases. */

@@ -12,9 +12,22 @@ export interface MeshSnapshot { readonly vertices: readonly MeshVertex[]; readon
 /** v4 sources have an implicit v1 generator because their schema predates the
  * field. A future changed algorithm must use a new source/generator version. */
 export const PRIMITIVE_MESH_GENERATOR_VERSION = 1
+const radialSegments = 24
+const sphereRows = 16
 export interface PrimitiveMeshSnapshot extends MeshSnapshot {
   readonly generatorVersion: typeof PRIMITIVE_MESH_GENERATOR_VERSION
   readonly sourceKind: PrimitiveGeometry['kind']
+}
+
+/** Count stable logical faces without allocating a topology snapshot. */
+export function primitiveFaceCount(kind: PrimitiveGeometry['kind']): number {
+  switch (kind) {
+    case 'box': return 6
+    case 'plane': return 1
+    case 'sphere': return sphereRows * radialSegments
+    case 'cylinder': return radialSegments + 2
+    case 'cone': return radialSegments + 1
+  }
 }
 
 /** Build deterministic logical topology from a parametric primitive. Segment
@@ -34,25 +47,25 @@ export function primitiveMeshSnapshot(geometry: PrimitiveGeometry): PrimitiveMes
     loops.push([0, 3, 2, 1])
   } else if (geometry.kind === 'sphere') {
     const top = vertex(0, geometry.radius, 0), rings: number[][] = []
-    for (let j = 1; j < 16; j++) {
-      const theta = Math.PI * j / 16, ring: number[] = []
-      for (let i = 0; i < 24; i++) { const a = 2 * Math.PI * i / 24; ring.push(vertex(geometry.radius * Math.sin(theta) * Math.cos(a), geometry.radius * Math.cos(theta), geometry.radius * Math.sin(theta) * Math.sin(a))) }
+    for (let j = 1; j < sphereRows; j++) {
+      const theta = Math.PI * j / sphereRows, ring: number[] = []
+      for (let i = 0; i < radialSegments; i++) { const a = 2 * Math.PI * i / radialSegments; ring.push(vertex(geometry.radius * Math.sin(theta) * Math.cos(a), geometry.radius * Math.cos(theta), geometry.radius * Math.sin(theta) * Math.sin(a))) }
       rings.push(ring)
     }
     const bottom = vertex(0, -geometry.radius, 0)
-    for (let i = 0; i < 24; i++) loops.push([top, rings[0][(i + 1) % 24], rings[0][i]])
-    for (let j = 0; j < rings.length - 1; j++) for (let i = 0; i < 24; i++) loops.push([rings[j][(i + 1) % 24], rings[j + 1][(i + 1) % 24], rings[j + 1][i], rings[j][i]])
-    for (let i = 0; i < 24; i++) loops.push([rings.at(-1)![(i + 1) % 24], bottom, rings.at(-1)![i]])
+    for (let i = 0; i < radialSegments; i++) loops.push([top, rings[0][(i + 1) % radialSegments], rings[0][i]])
+    for (let j = 0; j < rings.length - 1; j++) for (let i = 0; i < radialSegments; i++) loops.push([rings[j][(i + 1) % radialSegments], rings[j + 1][(i + 1) % radialSegments], rings[j + 1][i], rings[j][i]])
+    for (let i = 0; i < radialSegments; i++) loops.push([rings.at(-1)![(i + 1) % radialSegments], bottom, rings.at(-1)![i]])
   } else {
     const top: number[] = [], bottom: number[] = [], h = geometry.height / 2
     const apex = geometry.kind === 'cone' ? vertex(0, h, 0) : -1
-    for (let i = 0; i < 24; i++) {
-      const a = 2 * Math.PI * i / 24, x = geometry.radius * Math.cos(a), z = geometry.radius * Math.sin(a)
+    for (let i = 0; i < radialSegments; i++) {
+      const a = 2 * Math.PI * i / radialSegments, x = geometry.radius * Math.cos(a), z = geometry.radius * Math.sin(a)
       if (geometry.kind === 'cylinder') top.push(vertex(x, h, z))
       bottom.push(vertex(x, -h, z))
     }
-    for (let i = 0; i < 24; i++) {
-      const next = (i + 1) % 24
+    for (let i = 0; i < radialSegments; i++) {
+      const next = (i + 1) % radialSegments
       loops.push(geometry.kind === 'cone' ? [apex, bottom[next], bottom[i]] : [top[next], bottom[next], bottom[i], top[i]])
     }
     if (geometry.kind === 'cylinder') loops.push([...top].reverse())
@@ -69,8 +82,8 @@ export function primitiveMeshSnapshot(geometry: PrimitiveGeometry): PrimitiveMes
         const delta = subtract(positions[i], a)
         const point = positions[i]
         const cornerNormal = geometry.kind === 'sphere' ? normalize(point)
-          : geometry.kind === 'cylinder' && index < 24 ? normalize({ x: point.x, y: 0, z: point.z })
-            : geometry.kind === 'cone' && index < 24 && i !== 0
+          : geometry.kind === 'cylinder' && index < radialSegments ? normalize({ x: point.x, y: 0, z: point.z })
+            : geometry.kind === 'cone' && index < radialSegments && i !== 0
               ? normalize({ x: point.x, y: geometry.radius * geometry.radius / geometry.height, z: point.z }) : normal
         return { halfEdgeId: `h${start + corner}`, vertexId: `v${i}`,
           uv: [dot(delta, uAxis), dot(delta, vAxis)] as const, normal: cornerNormal }

@@ -4,6 +4,7 @@ import type { ModelResourceLookup, ModelSelection } from './types'
 import { modelSelectionKey } from './modelSelection'
 import { PRIMITIVE_SELECTION_INSTANCE } from '../modeling/poly/primitiveSource'
 import { SCENE_OBJECT_SELECTION_INSTANCE } from '../source/modelSceneObjects'
+import { boundMaterialId } from '../material/importedMaterialBindings'
 
 export type ModelSceneTreeKind = 'scene' | 'collection' | 'instance' | 'node' | 'primitive' | 'camera' | 'light' | 'geometry' | 'material' | 'placeholder'
 export type ModelTreeVisibility = { kind: 'instance' | 'node' | 'primitive' | 'camera' | 'light'; instanceId: string; nodeId?: string; visible: boolean; frozen?: boolean; renderable?: boolean }
@@ -87,8 +88,11 @@ function importedNodes(instanceId: string, inventory: ModelInventory, instance?:
     visited.add(info.id)
     const selection = { instanceId, nodeId: info.id }
     const nested = (children.get(info.id) ?? []).map(child => build(child, depth + 1)).filter((child): child is ModelSceneTreeItem => !!child)
-    if (/mesh/i.test(info.kind)) nested.push({ id: `node:${instanceId}:${info.id}:geometry`, name: 'Mesh data', kind: 'geometry', selection,
-      children: info.materialIds.map(id => ({ id: `node:${instanceId}:${info.id}:material:${id}`, name: `Material ${id}`, kind: 'material', selection, inspect: 'material', children: [] })) })
+    const direct = inventory.materialSlots?.[info.id]
+    if (direct?.length || /mesh/i.test(info.kind)) nested.push({ id: `node:${instanceId}:${info.id}:geometry`, name: 'Mesh data', kind: 'geometry', selection,
+      children: (direct?.map(slot => ({ key: slot.id, id: boundMaterialId(instance, info.id, slot) })) ?? info.materialIds.map(id => ({ key: id, id })))
+        .map(({ key, id }) => ({ id: `node:${instanceId}:${info.id}:material:${key}`,
+          name: instance?.materialAssets?.[id]?.name ?? inventory.materialNames?.[id] ?? `Material ${id}`, kind: 'material', selection, inspect: 'material', children: [] })) })
     const pose = instance?.nodes[info.id]
     return { id: `node:${instanceId}:${info.id}`, name: pose?.name ?? info.name, kind: 'node', detail: info.kind, selection,
       visibility: { kind: 'node', instanceId, nodeId: info.id, visible: pose?.visible ?? info.visible,

@@ -9,9 +9,10 @@ const modes: readonly [PolySelectionMode, string][] = [['vertex', 'Vertex'], ['e
 
 /** View-local Edit Poly controls. No modifier row is fabricated until a real
  * geometry operation is committed; the base primitive remains parametric. */
-export function ModelEditPolyPanel({ data, object, selection, onMode, onExit }: {
+export function ModelEditPolyPanel({ data, object, selection, onMode, onExit, onFaceMaterial }: {
   data: Model3DData; object: PrimitiveObject; selection: PolyEditSelection
   onMode(mode: PolySelectionMode): void; onExit(): void
+  onFaceMaterial(id: string): void
 }) {
   const mesh = primitiveMeshSnapshot(object.geometry), measure = modelMeasurement(data), elements = meshElements(mesh)
   const count = selection.mode === 'object' ? 1 : selection.mode === 'element'
@@ -36,6 +37,8 @@ export function ModelEditPolyPanel({ data, object, selection, onMode, onExit }: 
             : `${selection.ids.length} edges in boundary loop`}
       </p>}
     </div>
+    {selection.mode === 'polygon' && selection.ids.length > 0
+      && <FaceMaterialControls data={data} object={object} faceIds={selection.ids} onAssign={onFaceMaterial} />}
     <h4 className="border-t border-slate-700 pt-3 font-semibold text-slate-100">Mesh Topology</h4>
     <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-2 tabular-nums text-slate-300">
       <dt>Vertices</dt><dd>{mesh.vertices.length}</dd>
@@ -46,6 +49,30 @@ export function ModelEditPolyPanel({ data, object, selection, onMode, onExit }: 
     </dl>
     <p className="text-slate-400">Object-local measurements · {measure.unit} / {measure.unit}²</p>
   </section>
+}
+
+/** Show the selected faces' active local slots and assign a scene asset or
+ * the object's implicit surface without changing the component selection. */
+function FaceMaterialControls({ data, object, faceIds, onAssign }: {
+  data: Model3DData; object: PrimitiveObject; faceIds: readonly string[]; onAssign(id: string): void
+}) {
+  const assets = data.modeling?.materials
+  const slots = new Set(faceIds.map(id => object.faceSlots?.[id] ?? 'base'))
+  const [slot] = Array.from(slots)
+  const materialId = object.materialSlots?.[slot]
+  const name = slots.size > 1 ? 'Multiple materials' : assets?.[materialId ?? '']?.name ?? 'Object surface'
+  return <fieldset className="grid gap-2 border-t border-slate-700 pt-2">
+    <legend className="font-semibold">Face material</legend>
+    <p aria-label="Current face material" className="text-slate-300">{name}</p>
+    <select aria-label="Assign face material" value="" onChange={event => onAssign(event.target.value)}
+      className="min-h-7 rounded border border-slate-600 bg-slate-800 px-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-300">
+      <option value="" disabled>Assign material…</option>
+      <option value="base">Object surface</option>
+      {Object.entries(assets ?? {}).map(([id, asset]) => <option key={id} value={id}>{asset.name}</option>)}
+    </select>
+    <button type="button" onClick={() => onAssign('new')}
+      className="min-h-7 rounded border border-slate-600 bg-slate-800 px-2 hover:bg-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-300">New face material</button>
+  </fieldset>
 }
 
 /** Read-only local-metre component measurement; never mutates the source. */

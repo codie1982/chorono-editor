@@ -22,13 +22,13 @@ Bu kılavuz, *3ds Max Material Editor Teknik Sözleşme ve UI Tasarımı v1* bel
 
 | Sorumluluk | Mevcut | Planlanan sözleşme |
 | --- | --- | --- |
-| Model geometrisi | Yerel primitive tek yüzey kullanır. İçe aktarılan mesh primitive'leri kaynak slotlarını korur. | Mesh yüzü kararlı bir `slotKey` taşır. Slot listesi yeniden sıralansa da yüz ataması değişmez. Doğru UV seti yüz köşelerine ait olabilir. |
-| Nesne ve materyal bağı | Bir glTF model örneği kendi `materials[mId]` değerlerine sahiptir. İçindeki aynı kaynak materyali kullanan parçalar aynı değeri görür. | Nesne örneğinde `slotKey → materialAssetId` bağı. Farklı nesneler aynı mesh ile farklı materyal kullanabilir. Farklı mesh'ler aynı materyali paylaşabilir. |
+| Model geometrisi | Yerel primitive'in isteğe bağlı `faceSlots` tablosu kararlı `fN` kimliğini yerel slota eşler. Atanmayan yüzler nesnenin taban yüzeyini kullanır. İçe aktarılan mesh primitive'leri kaynak slotlarını korur. | Serbest düzenlenebilir mesh kaynaklarında yüz kimliği ve topoloji işlemleri boyunca aktarım. |
+| Nesne ve materyal bağı | glTF model örneği `materials[mId]` değerlerini ve isteğe bağlı `materialBindings[nodeId][slotId]` bağını taşır. Aynı mesh'i kullanan parçalar aynı ya da farklı materyal kimliklerine bağlanabilir. | Sahne genelindeki varlık ve revizyon kapsamlarını genişletme. |
 | Materyal | Yerel PBR/ithal PBR override, isteğe bağlı `graph` v1 ve eski `stack`. | Kararlı kimlikli materyal varlığı, profil ve grafik sürümüyle saklanır. Slot seçimi, aktif port, pan ve zoom editör oturumuna aittir. |
 | Doku bağlantısı | Mevcut gömülü doku slotları, kaynak revizyonuna göre indekslenir. Doku örneklemesi glTF'deki UV/sampler davranışını kullanır. | Dosya varlığı, örnekleyici ve kullanım rolü ayrı. Bir görseli farklı slotlara farklı UV/kanal ile bağlamak görseli çoğaltmaz. |
 | GPU ve dışa aktarım | Kaynak PBR ve graph v1 değerlendirmesini viewport ile GLB kullanır. | Değerlendirme girdileri için kaynak revizyonu, zaman, renderer profili ve bağlı görsel revizyonları cache anahtarına girer. Sadece kartı taşımak sonuçları geçersiz kılmaz. |
 
-`modelInventory` kaynak adlarını, kimliklerini ve kullanımları çözer. `readModelMaterialUsers`, çok primitive'li glTF nesnesinde adsız mesh çocuklarını en yakın seçilebilir düğüm altında bir kez sayar. Yalnızca alt öğeleri listeleyen üst grup materyalin kullanıcısı olarak sayılmaz. `modelMaterialTarget` aktif materyal verisini ve draft komut yolunu çözer. `materialGraph` link doğrulamasını, `evaluateMaterialGraph` yüzey değerlerini, `pbrSurface` uygulamayı sahiplenir. Kullanım indeksi yalnızca kaynak yüklemede üretilir ve proje JSON'una yazılmaz.
+`modelInventory` kaynak adlarını ve kimliklerini çözer. `indexModelMaterialSlots`, adsız mesh primitive'lerini en yakın seçilebilir düğüme bağlar. `p0`, `p1` gibi slot kimlikleri o düğüm ve glTF revizyonu içinde kararlıdır. `importedMaterialBindings` atama komutunu ve etkin kimliği çözer, `ModelPoseMaterials` aynı bağı viewport ve GLB için örnekler. `modelMaterialTarget` aktif materyal verisini ve draft komut yolunu çözer. `materialGraph` link doğrulamasını, `evaluateMaterialGraph` yüzey değerlerini, `pbrSurface` uygulamayı sahiplenir. Kullanım listesi kaynak geometrinin slotları ve mevcut bağlardan türetilir.
 
 Yeni kaynak biçimi eklenirken yerel primitive'in Surface kaydı, bağlı ve dokulu glTF override'ları, eski stack ve graph v1 alanları örneklerle korunur. İçe aktarılan kaynak kimlikleri revizyona bağlı kalır. Kaynağın değiştirilmesi eşlenemeyen bağları görünür tanıya dönüştürür. Silinen slot için yeniden bağlama veya tanılı yüzey gerekir. Aralık dışındaki kaynak ID başka slotla otomatik eşlenmez. Kullanılabilirliği bilinmeyen düğümlerin ham verisini saklama ve görünür kılma ayrı sürüm işidir. Graph v1 bilmediği düğüm tipini reddeder.
 
@@ -55,9 +55,13 @@ Kaynak sürümüyle birlikte kayıt, bağlantı doğrulaması ve migration testl
 
 **Mevcut GLB akışı.** 3D Modeling'de [kapı modelini](../../../../examples/3d/chorono-door-material-study.glb) **Open GLB / glTF** ile aç. Scene Explorer'da **Door A** öğesini seçip **Edit material** ile Material'a geç. **Material Slots** panelinde *Terracotta paint*, *Brushed metal handle* ve *Window glass* kaynak adlarıyla görünür. Boyanın kullanım listesinden Door B'ye geç. Base Material rengindeki değişiklik iki kapının da boyasına ulaşır. Metal ve cam kendi slotlarını kullanır. **Apply & return** taslağı projeye işler. **Cancel** taslağı bırakır. Kompakt yerleşimde kullanım listesi **Material Slots**, viewport ve grafik birlikte **Viewport & Editor** sekmesinden açılır.
 
+Door B'de boya slotunu seç. **Existing material** ile bu model örneğinden bir yüzey bağla, **New material** ile varsayılan PBR oluştur veya **Make Unique** ile mevcut yüzey ve graph'ı kopyala. Make Unique sonrasında yalnız Door B'nin boya slotu yeni kimliği kullanır. Sonraki renk değişikliği Door A'ya geçmez. Ortak doku kaynakları aynı glTF revizyonundan okunur.
+
 **Mevcut yerel model akışı.** Modeling'de Box ekle ve **Edit material** ile Surface grafiğine geç. Node Library'den iki Color ve bir Mix Color oluştur. Color çıkışlarını Mix Color'ın iki girişine, Mix Color çıkışını Material Output'un Base Color girişine bağla. Geniş düzende Node Library'den bırakma konumu, kompakt görünümde sağ tık konumu yeni kartın başlangıcıdır. Grafikte pan ve zoom ile bir sonraki bağlantıya geç.
 
-| Planlanan komut | Kullanıcı akışı | Kaynak ve Undo kapsamı |
+**Yerel primitive'de yüz ataması.** Modeling'de **Edit Mesh → Face** modunda bir veya birden çok yüz seç. Inspector'daki **Assign face material** ile aynı sahnedeki bir PBR varlığını seç veya **New face material** ile bir varlık oluştur ve seçili yüzlere bağla. **Object surface**, bu yüzleri nesnenin taban slotuna döndürür. **Edit material** ile atanan slotun grafiğine geçip rengini düzenle. Yüz atamasında seçili yüzler ve köşe UV'leri yerinde kalır. İçe aktarılan GLB için düzenleme sınırı model düğümü ve primitive slotudur.
+
+| Komut | Kullanıcı akışı | Kaynak ve Undo kapsamı |
 | --- | --- | --- |
 | Nesneye materyal ata | Modeling'de nesneyi seç. Material Slots'tan var olan bir materyali bağla ya da yeni materyal oluştur. İşlemden önce hangi slot değişeceği görünür. | Yalnız o nesnenin slot bağı değişir. Çok slotlu nesnede bütün slotları değiştirmek ayrı, kapsamı açık komuttur. |
 | Seçili yüzlere ata | Edit Mesh Face modunda yüzleri seç. Hedef slotu seçebilir, gerekirse yeni slot açabilirsin. Sonuç viewport'ta seçili yüzlerle doğrulanır. | Yüzlerin `slotKey` kaydı değişir. Mesh başka nesneler tarafından kullanılıyorsa kapsam açıkça **Edit shared mesh** veya **Make mesh unique** olur. Slot ekleme ve yüz ataması tek Undo. |
@@ -86,10 +90,10 @@ Extrude gibi yeni yüz üreten araçta kapak ve yan ataması önceden belirlenir
 | Sıra | Teslim | Bağımlılık ve kabul |
 | --- | --- | --- |
 | 1 · Mevcut | Modeling → Edit material, kaynak adları, slot ve gerçek kullanıcı listesi, orijinal iki kapılı GLB. | Çok primitive'li bir glTF nesnesinde üç slot, iki paylaşan kapı ve her iki dock boyutu. |
-| 2 · Plan | Kararlı materyal varlığı, nesne/primitive slot bağı, atama ve Make Unique. | Mevcut tek yüzey ve glTF revizyonu korunur. Door B'nin boya bağı bağımsız olur. Kaydet/aç ve Undo/Redo aynı kimlikleri korur. |
-| 3 · Plan | Edit Mesh yüz materyali, paylaşılmış mesh kapsamı, modifier aktarımı. | Q1 topoloji/kalıcı yüz sözleşmesi. Seyrek kaynak ID, yeni yüz, alt bölme, silinen slot ve yeniden bağlama testleri. |
-| 4 · Plan | İlk paketin 6 çekirdek Map kartı, 4 Mask kartı ve maskeli texture composite. | G3D2 UV0/UV1 ve köşe UV'leri. İlk dilimde normal, ORM ve etiket; eksik kaynak ve UV için tanı. |
-| 5 · Plan | Checker ve Noise, 6 PBR hazır materyali, önizleme, proje/GLB çevrimi ve bake yetenek raporu. | Aynı kare, revizyon ve profil kaydedilir. Grafik kaynakları ve dosya varlıkları kaydet/aç ile korunur. Checker ve Noise için GLB çıktı yeteneği ayrıca sınanır. |
+| 2 · Mevcut glTF akışı | Kararlı materyal varlığı, nesne/primitive slot bağı, atama ve Make Unique. | Mevcut tek yüzey ve glTF revizyonu korunur. Door B'nin boya bağı bağımsız olur. Kaydet/aç ve Undo/Redo aynı kimlikleri korur. |
+| 3 · Mevcut yerel primitive akışı | Edit Mesh yüz materyali, sahne içi ortak PBR varlıkları ve primitive slotu. | Box, Sphere, Cylinder, Cone ve Plane. Paylaşılan düzenlenebilir mesh, yüz üreten modifier ve topoloji aktarımı sonraki dilimi izler. |
+| 4 · Plan | Bitmap, sabit renk/sayı, UV Transform, Channel Extract, Mix Color, Composite Color, genel Mask ve Normal Decode. | G3D2 UV0/UV1 ve köşe UV'leri. İlk dilimde normal, ORM ve etiket. Eksik kaynak ve UV için tanı. |
+| 5 · Plan | Checker ve Noise, temel PBR hazır ayarları, önizleme, proje/GLB çevrimi ve bake yetenek raporu. | Aynı kare, revizyon ve profil kaydedilir. Grafik kaynakları ve dosya varlıkları kaydet/aç ile korunur. Checker ve Noise için GLB çıktı yeteneği ayrıca sınanır. |
 | Sonraki 3D dilimleri | Fiziksel Surface Mix/Coat, OpenPBR grupları, Normal/Height türetimleri, gerektikçe UDIM ve sağlayıcı düğümleri. | Her hedef için `native`, `approximate`, `needs bake` veya `unsupported` gösterilir. Başka bir hedefe bake edilecek çıktı seçimi kaynak grafiğini korur. |
 
 G3D2'de önizleme ve GLB mevcut editör yolları üzerinden geliştirilir. 3D alanlarının ardından Render çalışma alanı ve sunucu köprüsü üzerinden `chorono-render` bağlantısı gelir. `.max` ve `.mat` içe aktarımı bu sıra içinde açılmaz. İlk ölçümler mevcut 24 kullanıcı düğümü sınırında yapılır. PDF'deki büyük grafik performans bütçeleri ileri graph profili için ayrıca ölçülür.
@@ -101,26 +105,27 @@ G3D2'de önizleme ve GLB mevcut editör yolları üzerinden geliştirilir. 3D al
 | GLB · mevcut temel profil | O karede değerlendirilmiş yüzey faktörleri, bağlı dokular ve örneğin `KHR_materials_specular` uzantısı. | Yeniden içe aktarılan yüzey, izin verilen toleransta aynı. İleri graph ve özgün materyal kimlikleri için düzenleme kaynağı olarak Chorono projesi kullanılır. |
 | Doku bake · plan | Seçilmiş UV kanalı, çözünürlük, zaman, renk rolü ve renderer profiline göre üretilmiş doku. | Üretim raporunda örnekleme bilgisi ve beklenen kayıplar. Aynı kaynak revizyonu ve ayarlarla yeniden üretilebilir. |
 
-## İlk G3D2 kataloğu · 8 Map, 4 Mask, 6 hazır Material
+## Referans kataloğu · 14 materyal ailesi, 27 map/işlem node’u
 
-18 katalog öğesi planlanıyor. Image Texture ve Mix Color mevcut editörde kullanılabiliyor ve bu pakette genişletilecek. Altı hazır materyal, tek metalik–pürüzlülük PBR profilini temel alan düzenlenebilir başlangıç ayarlarıdır. Base Material, Material Output, Color ve mevcut sayısal kartlar graph'ın ortak araçları olarak kalır.
+PDF §3–4'teki ayrıntılı katalog Chorono'nun hedef kapsamını tanımlar. Aile, node, hazır ayar ve Browser kategorisi kendi sayımına sahiptir. Destek, G3D2 çekirdeğinden başlayarak renderer ve veri sözleşmesi doğrulanan dilimlerde açılır.
 
-| Uygulama sırası | Map ve Mask | Modelde kabul |
+| Referans grubu | Adet | Katalog |
 | --- | --- | --- |
-| 1 · Doku kaynağı ve koordinatı | **Map 1–3** Image Texture, UV Transform, Channel Extract | Aynı görsel iki UV setine bağlanır. Ham ORM kanalları doğru hedeflere gider. |
-| 2 · Renk ve normal | **Map 4–6** Mix Color, Composite Color, Normal Map (Normal Decode) | Boyalı panel ve alfa etiket farklı UV setlerinde doğrulanır. Normal map aynalanmış UV'lerde yönünü korur. |
-| 3 · Maskeler | **Mask 1–4** Image Mask, Threshold, Invert, Combine | Image Mask mevcut kanal okumayı kullanır. Threshold 0–1 girdiden ikili maske üretir. Invert `1−m` hesaplar. Combine kesişim ve birleşim için `min` ve `max` sunar. Maskeler Mix Color ve Composite Color'a bağlanır. Kesikli alfa kendi cutoff değerini kullanır. |
-| 4 · Prosedürel map | **Map 7–8** Checker ve Noise | Checker UV boyutu ve dikişi görünür kılar. Noise ölçek ve seed ile tekrarlanabilir renk/maske girdisi üretir. |
-| 5 · Hazır materyaller | **Material 1–6** Mat Boya, Boyalı Metal, Parlak Metal, Parlak Plastik, Emissive, Alpha Cutout | Her hazır materyal düzenlenebilir varlık olarak atanabilir ve kaydet/aç ile ayarlarını korur. Boyalı Metal ve Parlak Metal kapı örneğinde, Alpha Cutout dokulu kartta sınanır. |
+| Materyal ailesi | 14 | OpenPBR Surface, Physical Material, Arnold Standard Surface, Standard Legacy, Blend Material, Composite Material, Multi/Sub-Object, Double Sided, Matte ve Shadow, Toon, Hair, Volume, Emissive Surface, Unlit Surface |
+| Kaynak ve prosedürel map | 11 | Bitmap, UDIM Image, Image Sequence, Constant Color, Constant Float, Checker, Noise, Cellular, Gradient, Falloff/Facing, Vertex Color |
+| İşleme ve birleştirme node'u | 16 | Mix Color, Mix Float, Composite Color, Mask, RGB Multiply, Color Correction, Output Adjust, Channel Extract, Luminance, Remap, Clamp, Smoothstep, Normal Decode, Bump, Normal Blend, Displacement |
+| Browser kategorisi | 13 | Doku kaynakları, Prosedürel desenler, Koordinatlar, Renk işlemleri, Kanal işlemleri, Karışım ve katman, Matematik, Normal ve yükseklik, Yüzey birleştirme, Sahne verisi, Animasyon ve kontrol, Gruplar ve çıkışlar, Renderer uzantıları |
 
-Her katalog öğesi ilgili tipli portlar, viewport sonucu ve proje kaydet/aç akışıyla birlikte teslim edilir. GLB'de desteklenen faktörler ve görseller yerel eşlenir. Prosedürel grafikler için bake gereksinimi çıktı raporunda gösterilir. Fiziksel cam, yönlü fırçalı metal, Coat ve ten/SSS sonraki renderer yetenek dilimini izler. Örnek GLB'deki içe aktarılmış cam kendi kaynak ayarlarıyla korunur.
+**Tek genel Mask**, 16 işlem node'unun içindedir. 0–1 maske girdisini Bitmap'in seçili kanalından veya alpha'sından, Noise, Gradient ya da uygun başka bir float çıkışından alır. RGBA kapsamını `çıkış alfası = giriş alfası × maske` ile değiştirir. Aynı float çıkış bir Mix faktörüne de bağlanabilir. Eşikleme ve ters çevirme, gerektiğinde açık sayı veya kanal işlemleriyle ifade edilir. UV Transform, koordinat altyapısıdır ve 27 satırlık referans tablosunun dışındadır.
+
+İlk dilimde aynı görsel iki UV setine bağlanır, ham ORM kanalları doğru hedeflere gider, boya ve alfa etiket kontrol edilir. Sonraki Checker ve Noise desenlerinde ölçek ve seed saklanır. Mat Boya, Boyalı Metal, Parlak Metal, Parlak Plastik, Emissive ve Alpha Cutout, düzenlenebilir PBR hazır ayarları için örnektir. GLB'de desteklenen faktörler ve görseller yerel eşlenir. Prosedürel grafikler için bake gereksinimi çıktı raporunda gösterilir. Fiziksel cam, yönlü fırçalı metal, Coat ve ten/SSS sonraki renderer dilimlerinde açılır.
 
 ## Doğrulama sahneleri
 
 | Sahne | Beklenen davranış |
 | --- | --- |
-| Kapı · PDF §17 ve §18 | Gerçek GLB'de Door A ve Door B aynı mesh'i ve üç materyali kullanır. Metal ve cam etiketleri korunur, boya düzenlemesi ortak kaynak kullanımlarında görünür. Bu dilimde geniş/kompakt kullanım listesi ve mevcut Graph → GLB regresyonu doğrulanır. İleride Door B Make Unique sonrası yalnız B değişir. |
-| Sert yüzey · PDF §10 ve §18 | Planlanan testte slot 1/2/7 sırası değiştirilir. Yüzlerin ataması korunur. Bir slot silinince tanı veya yeniden bağlama gerekir. Extrude ve Subdivision sonrası kaynak yüz dağılımı kontrol edilir. |
+| Kapı · PDF §17 ve §18 | Gerçek GLB'de Door A ve Door B aynı mesh'i ve üç materyali kullanır. Metal ve cam etiketleri korunur, boya düzenlemesi ortak kaynak kullanımlarında görünür. Door B Make Unique sonrası yalnız B değişir. Mevcut materyale yeniden atama, Undo/Redo ve proje kaydı ile kimlikler doğrulanır. |
+| Sert yüzey · PDF §10 ve §18 | Yerel Box'ta bir dörtgenin atanması viewport, Undo/Redo, proje kaydı ve GLB'nin altı indeksli primitive'iyle doğrulanır. Gelecekte kalıcı mesh kaynağında seyrek slot ID'leri, slot kaldırma ve Extrude/Subdivision sonrası yüz aktarımı sınanır. |
 | Etiket/ORM · PDF §13 ve §18 | Planlanan testte taban UV0, etiket UV1, ortak ORM ham kanallarla örneklenir. UV1 yoksa uyarı görünür. Kaydet/aç ve glTF çevriminde seçimler aynı sonucu verir. |
 | Kart örneği · PDF §8/9 ve §18 | Mevcut iki uniform Color kartı 0,5'te `#bc00bc` üretir. İleri testlerde fotoğraf alfa bileşimi, Blend yön eşlemesi, birden çok port ve maskenin kanal seçimi doğrulanır. |
 | Cam · PDF §14 ve §18 | Açık, kesikli ve blend alfa örnekleri temel profilde doğrulanır. Transmission ile kalınlığın etkisi ilgili ileri renderer ve çıktı profili açıldığında ayrı örnekle ölçülür. |

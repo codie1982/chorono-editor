@@ -4,6 +4,7 @@ import { withModelContent } from '../../content/modelContent'
 import { measureJson } from '../../../format/json'
 import { modelMeasurement } from '../../measurement/modelMeasurement'
 import { primitiveSurfaceDefaults, validPbrSurface, type PbrSurfaceOptions } from '../../material/pbrSurface'
+import { primitiveMaterialAssetId, primitiveMaterialSlotId, validPrimitiveFaceId, type PrimitiveMaterialAsset } from './primitiveMaterialSlots'
 
 export type PrimitiveKind = 'box' | 'sphere' | 'cylinder' | 'cone' | 'plane'
 export type PrimitiveGeometry =
@@ -30,6 +31,10 @@ export interface PrimitiveObject {
   color: string
   /** Optional PBR controls. Existing color-only v4 objects use renderer defaults. */
   material?: PbrSurfaceOptions & { roughness?: number; metalness?: number; opacity?: number }
+  /** Bind each local slot to a scene-owned PBR material. Base is optional. */
+  materialSlots?: Record<string, string>
+  /** Logical face ID to local slot key. Missing faces use base. */
+  faceSlots?: Record<string, string>
 }
 
 /** v4's first Modeling source. Only primitive objects are authored in this
@@ -38,6 +43,7 @@ export interface PrimitiveObject {
 export interface ModelModelingSource {
   version: 1
   objects: PrimitiveObject[]
+  materials?: Record<string, PrimitiveMaterialAsset>
 }
 
 export const MAX_PRIMITIVE_OBJECTS = 16
@@ -46,6 +52,9 @@ export const PRIMITIVE_SELECTION_INSTANCE = '@primitive'
 const finite = (value: unknown, low: number, high: number): value is number =>
   typeof value === 'number' && Number.isFinite(value) && value >= low && value <= high
 const only = (value: object, keys: readonly string[]): boolean => Object.keys(value).every(key => keys.includes(key))
+const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
+const surfaceFields = ['roughness', 'metalness', 'opacity', 'emissiveColor', 'emissiveIntensity', 'alphaMode', 'alphaCutoff',
+  'doubleSided', 'normalStrength', 'aoStrength', 'specular', 'stack', 'graph']
 const vector = (value: ModelVector): boolean => !!value && only(value, ['x', 'y', 'z'])
   && ['x', 'y', 'z'].every(axis => finite(value[axis as keyof ModelVector], -1e5, 1e5))
 
@@ -53,11 +62,13 @@ const vector = (value: ModelVector): boolean => !!value && only(value, ['x', 'y'
  * fields cannot become executable geometry; invalid dimensions fail before GPU
  * allocation. IDs are unique and stable across reorder, clone and Undo. */
 export function assertModelingSource(source: ModelModelingSource): void {
-  if (!source || source.version !== 1 || !only(source, ['version', 'objects']) || !Array.isArray(source.objects) || source.objects.length > MAX_PRIMITIVE_OBJECTS) throw new Error('Invalid 3D modeling source.')
-  measureJson(source, { maxBytes: 64 * 1024, maxChars: 64 * 1024, maxNodes: 2000 })
+  if (!source || source.version !== 1 || !only(source, ['version', 'objects', 'materials']) || !Array.isArray(source.objects) || source.objects.length > MAX_PRIMITIVE_OBJECTS) throw new Error('Invalid 3D modeling source.')
+  const limit = source.materials ? 512 * 1024 : 64 * 1024
+  measureJson(source, { maxBytes: limit, maxChars: limit, maxNodes: source.materials ? 24_000 : 2000 })
+  assertPrimitiveMaterials(source.materials)
   const ids = new Set<string>()
   for (const object of source.objects) {
-    if (!object || !only(object, ['id', 'name', 'visible', 'frozen', 'renderable', 'geometry', 'position', 'rotation', 'scale', 'color', 'material'])
+    if (!object || !only(object, ['id', 'name', 'visible', 'frozen', 'renderable', 'geometry', 'position', 'rotation', 'scale', 'color', 'material', 'materialSlots', 'faceSlots'])
       || !/^[a-zA-Z][a-zA-Z0-9_]{0,79}$/.test(object.id) || ids.has(object.id)
       || object.visible !== undefined && typeof object.visible !== 'boolean'
       || object.frozen !== undefined && typeof object.frozen !== 'boolean'
@@ -65,7 +76,7 @@ export function assertModelingSource(source: ModelModelingSource): void {
       || typeof object.name !== 'string' || !object.name.trim() || object.name.length > 80
       || !/^#[0-9a-f]{6}$/i.test(object.color) || !finite(object.scale, .001, 1000)
       || !vector(object.position) || !vector(object.rotation)) throw new Error('Invalid 3D primitive identity or placement.')
-    if (object.material && (!only(object.material, ['roughness', 'metalness', 'opacity', 'emissiveColor', 'emissiveIntensity', 'alphaMode', 'alphaCutoff', 'doubleSided', 'normalStrength', 'aoStrength', 'specular', 'stack', 'graph'])
+    if (object.material && (!only(object.material, surfaceFields)
       || !validPbrSurface({ ...primitiveSurfaceDefaults, ...object.material, color: object.color }))) throw new Error('Invalid 3D primitive material.')
     const geometry = object.geometry
     if (!geometry || !['box', 'sphere', 'cylinder', 'cone', 'plane'].includes(geometry.kind)) throw new Error('Unknown 3D primitive geometry.')
@@ -73,8 +84,33 @@ export function assertModelingSource(source: ModelModelingSource): void {
       : geometry.kind === 'plane' ? !only(geometry, ['kind', 'width', 'depth']) || !finite(geometry.width, .001, 1000) || !finite(geometry.depth, .001, 1000)
       : geometry.kind === 'sphere' ? !only(geometry, ['kind', 'radius']) || !finite(geometry.radius, .001, 500)
       : !only(geometry, ['kind', 'radius', 'height']) || !finite(geometry.radius, .001, 500) || !finite(geometry.height, .001, 1000)) throw new Error('Invalid 3D primitive dimensions.')
+    assertPrimitiveSlots(object, source.materials)
     ids.add(object.id)
   }
+}
+
+/** Validate scene-owned PBR records before they can be bound or rendered. */
+function assertPrimitiveMaterials(materials?: ModelModelingSource['materials']): void {
+  if (materials === undefined) return
+  if (!record(materials) || Object.keys(materials).length > 64) throw new Error('A 3D scene supports at most 64 modeling materials.')
+  const fields = [...surfaceFields, 'color']
+  for (const [id, material] of Object.entries(materials)) if (!primitiveMaterialAssetId.test(id) || !material
+    || !only(material, ['name', 'surface']) || typeof material.name !== 'string' || !material.name.trim() || material.name.length > 120
+    || !material.surface || !only(material.surface, fields) || !validPbrSurface(material.surface)) throw new Error('Invalid modeling material.')
+}
+
+/** Check every slot and face ID against the owning primitive generator and catalog. */
+function assertPrimitiveSlots(object: PrimitiveObject, materials?: ModelModelingSource['materials']): void {
+  const { materialSlots, faceSlots } = object
+  if (materialSlots !== undefined && (!record(materialSlots) || Object.keys(materialSlots).length > 32))
+    throw new Error('A primitive supports at most 32 material slots.')
+  for (const [slot, id] of Object.entries(materialSlots ?? {}))
+    if (!primitiveMaterialSlotId.test(slot) || typeof id !== 'string' || !primitiveMaterialAssetId.test(id) || !materials?.[id])
+      throw new Error('A primitive material slot refers to a missing material.')
+  if (faceSlots !== undefined && !record(faceSlots)) throw new Error('Invalid primitive face assignments.')
+  for (const [face, slot] of Object.entries(faceSlots ?? {}))
+    if (!validPrimitiveFaceId(object.geometry.kind, face) || typeof slot !== 'string' || slot === 'base' || !materialSlots?.[slot])
+      throw new Error('A face assignment refers to a missing face or material slot.')
 }
 
 /** Detached primitive defaults; callers provide the stable ID. */

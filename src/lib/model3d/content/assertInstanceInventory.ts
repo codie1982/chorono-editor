@@ -1,4 +1,5 @@
 import type { ModelContentInstance, ModelInventory } from './types'
+import { importedMaterialId, importedMaterialSurface } from '../material/importedMaterialBindings'
 /** Validate revision-scoped references and competing node/native authors before
  * publication or drawing. Missing IDs never fall back to name matching. Imported
  * TRS channels reserve the whole vector/quaternion, avoiding partial pose fights. */
@@ -16,11 +17,23 @@ export function assertInstanceInventory(instance: ModelContentInstance, inventor
     }
   }
   for (const [id, m] of Object.entries(instance.materials)) {
-    if (!inventory.materials[id]) throw new Error('A 3D material reference is missing or is not editable PBR.')
+    const source = importedMaterialId.test(id) ? id : instance.materialAssets?.[id]?.sourceId
+    if (source && !inventory.materials[source]) throw new Error('A 3D material reference is missing or is not editable PBR.')
     for (const slot of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap'] as const) if ((m[slot] ?? -1) >= 0) {
       const index = m[slot]!
       if (!inventory.textures[index]) throw new Error('Embedded 3D texture index is missing.')
       if (inventory.textureColorSpaces[index] !== (slot === 'map' || slot === 'emissiveMap' ? 'srgb' : 'linear')) throw new Error('Texture color space does not match this material slot.')
     }
+  }
+  assertImportedMaterialBindings(instance, inventory)
+}
+
+/** Match saved bindings to current decoded editable geometry and materials. */
+export function assertImportedMaterialBindings(instance: ModelContentInstance, inventory: ModelInventory): void {
+  for (const [owner, bindings] of Object.entries(instance.materialBindings ?? {})) {
+    const slots = new Map(inventory.materialSlots?.[owner]?.map(slot => [slot.id, slot.materialId]))
+    for (const [slot, id] of Object.entries(bindings))
+      if (!inventory.materials[slots.get(slot) ?? ''] || !importedMaterialSurface(instance, inventory, id))
+        throw new Error('A 3D material binding refers to a missing editable slot or material.')
   }
 }

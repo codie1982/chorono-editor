@@ -31,6 +31,10 @@ export interface ModelContentInstance {
   frozen?: boolean; renderable?: boolean
   position: ModelVector; rotation: ModelVector; scale: number
   nodes: Record<string, ModelNodePose>; materials: Record<string, ModelMaterial>
+  /** Authored material identities. sourceId borrows the original glTF shading defaults and images. */
+  materialAssets?: Record<string, { name: string; sourceId?: string }>
+  /** Overrides keyed by owning glTF node and revision-bound primitive slot. */
+  materialBindings?: Record<string, Record<string, string>>
   /** Asset-revision-bound scale from normalized import space to metres. The
    * ordinary instance scale remains independent and composes afterward. */
   calibration?: { revision: string; metersPerNormalizedUnit: number }
@@ -63,6 +67,8 @@ export interface ModelInventory {
   materials: Readonly<Record<string, ModelMaterial>>; textures: readonly string[]; textureColorSpaces: readonly ('srgb' | 'linear')[]
   /** Display names supplied by the import. Stable revision-bound IDs still identify the material. */
   materialNames?: Readonly<Record<string, string>>
-  /** Direct owning glTF node IDs for each material, deduplicated across primitives. */
-  materialUsers?: Readonly<Record<string, readonly string[]>>
+  /** Direct geometry slots by owning glTF node, in decoded primitive order. */
+  materialSlots?: Readonly<Record<string, readonly ModelImportedMaterialSlot[]>>
 }
+
+export interface ModelImportedMaterialSlot { id: string; materialId: string }

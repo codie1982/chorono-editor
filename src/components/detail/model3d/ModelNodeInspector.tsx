@@ -4,6 +4,7 @@ import type { ModelSelection } from '@/lib/model3d/inspection/types'
 import { ModelNumber } from './ModelNumber'
 import { ModelKeyButton } from './ModelAnimationKeyContext'
 import { fromModelMeters, modelMeasurement, toModelMeters } from '@/lib/model3d/measurement/modelMeasurement'
+import { importedMaterialSlots } from './material/importedMaterialView'
 /** Local node/material/instance values. Native clip-owned TRS controls are
  * disabled explicitly; editing another part or visibility remains independent. */
 export function ModelNodeInspector({ data, selection, resource, onChange, workspace = 'modeling' }: { data: Model3DData; selection?: ModelSelection; resource?: Model3DResource; onChange(data: Model3DData): void; workspace?: 'modeling' | 'animation' }) {
@@ -14,6 +15,8 @@ export function ModelNodeInspector({ data, selection, resource, onChange, worksp
   const info = inventory.nodes.find(n => n.id === selection.nodeId)
   const change = (fn: (next: Model3DData) => void) => { const next = structuredClone(data); fn(next); onChange(next) }
   const root = `model3d.content.instances.${selection.instanceId}`
+  const materialIds = workspace === 'animation'
+    ? Array.from(new Set(importedMaterialSlots(inventory, instance, selection.nodeId).map(slot => slot.materialId))) : []
   return <div className="space-y-3 text-xs">
     <h3 className="text-cyan-300">{pose.name ?? info?.name} · local glTF units</h3>
     <div className="flex items-center gap-2"><label className="flex gap-2"><input type="checkbox" checked={pose.visible} onChange={e => change(next => { next.content!.instances[selection.instanceId].nodes[selection.nodeId].visible = e.target.checked })} />Visible</label><ModelKeyButton path={`${root}.nodes.${selection.nodeId}.visible`} /></div>
@@ -31,13 +34,13 @@ export function ModelNodeInspector({ data, selection, resource, onChange, worksp
         onChange={v => change(next => { next.content!.instances[selection.instanceId][field][axis] = field === 'position' ? toModelMeters(v, settings) : v })} />))}
       <ModelNumber label="Instance scale" keyPath={`${root}.scale`} value={instance.scale} onChange={v => change(next => { next.content!.instances[selection.instanceId].scale = v })} />
     </details>
-    {workspace === 'animation' && info?.materialIds.map(id => {
+    {materialIds.map(id => {
       const m = instance.materials[id]
       return m ? <details key={id}><summary className="cursor-pointer py-2">PBR material {id}</summary><div className="space-y-2">
         <div className="flex items-center justify-between"><label>Base color<input aria-label={`Material ${id} color`} type="color" value={m.color} onChange={e => change(next => { next.content!.instances[selection.instanceId].materials[id].color = e.target.value })} /></label><ModelKeyButton path={`${root}.materials.${id}.color`} /></div>
         {(['roughness', 'metalness', 'opacity'] as const).map(field => <ModelNumber key={field} keyPath={`${root}.materials.${id}.${field}`} label={`Material ${id} ${field}`} value={m[field]} onChange={v => change(next => { next.content!.instances[selection.instanceId].materials[id][field] = v })} />)}
       </div></details> : <p key={id}>Material {id}: imported appearance only</p>
     })}
-    {workspace === 'animation' && !info?.materialIds.length && <p className="text-gray-400">This part has no editable PBR material.</p>}
+    {workspace === 'animation' && !materialIds.length && <p className="text-gray-400">This part has no editable PBR material.</p>}
   </div>
 }
