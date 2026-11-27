@@ -1482,7 +1482,6 @@ export default function SceneCanvas({
             style={{
               width:  `${width  * zoom}px`,
               height: `${height * zoom}px`,
-              imageRendering: 'pixelated',
               touchAction: 'none',
             }}
           />

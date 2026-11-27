@@ -1,5 +1,6 @@
 'use client'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { DocumentationHelp } from '@/components/help/DocumentationHelp'
 import type { EditorCommand } from '@/lib/editor/commands-keyframe'
 import { makeBakeModifierStackCmd, makeExecuteModifierStackCmd, makeMoveModifierCmd, makeRemoveModifierCmd,
   makeSetModifierSourceCmd, makeToggleModifierCmd, prepareAddModifier } from '@/lib/editor/modifiers/commands'
@@ -77,7 +78,11 @@ export default function ModifierStackPanel(props: GeometryEditPanelProps & { lay
   }
   return <section aria-label="Modifier stack" data-editor-input-scope className="min-w-0 space-y-3 rounded-lg border border-gray-700 bg-gray-950/20 p-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <h3 className="font-semibold">Modifier stack</h3>
+      <div className="flex items-center gap-2">
+        <h3 className="font-semibold">Modifier stack</h3>
+        {layer.type === 'spline' && <DocumentationHelp topic="editor/canvas/spline-modeling#use-the-spline-modifier-stack" compact />}
+        {layer.type === 'mesh2d' && <DocumentationHelp topic="editor/canvas/mesh2d#smooth-and-subdivide-the-mesh" compact />}
+      </div>
       <div className="ml-auto flex flex-wrap items-center gap-2">
         {choices.map(group => <ModifierPicker key={group.kind} kind={group.kind} items={group.items} showHeading={false}
           selected="" disabled={disabled} onSelect={type => { if (type) add(type) }} />)}
@@ -115,7 +120,13 @@ export default function ModifierStackPanel(props: GeometryEditPanelProps & { lay
       <button type="button" disabled={disabled || !stack.modifiers.length} onClick={() => execute()} className="ml-auto min-h-8 rounded border border-orange-400/50 bg-orange-500/10 px-3 py-1.5 text-orange-100 focus-visible:outline focus-visible:outline-orange-300 disabled:opacity-30">Execute stack</button>
     </div>
     {selectedRecord && selectedDescriptor && activeDraft && <div className="space-y-3 rounded border border-gray-700 p-3">
-      <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="font-semibold">{selectedDescriptor.label}</h4><span className="text-gray-400">{selectedDescriptor.category === 'spline' ? 'Spline' : 'Mesh'} modifier</span></div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h4 className="font-semibold">{selectedDescriptor.label}</h4>
+        <div className="flex items-center gap-2">
+          <span className="text-gray-400">{selectedDescriptor.category === 'spline' ? 'Spline' : 'Mesh'} modifier</span>
+          {selectedDescriptor.type === 'meshDeformation' && <DocumentationHelp topic="editor/canvas/mesh2d#play-a-deformation-clip" compact />}
+        </div>
+      </div>
       {selectedDescriptor.description && <p className="text-gray-400">{selectedDescriptor.description}</p>}
       <ModifierSettingsForm descriptor={selectedDescriptor} settings={activeDraft} disabled={disabled} assets={scene.assets}
         pointIds={props.selectedPointIds ?? (props.selectedPointId ? [props.selectedPointId] : [])} contourIds={props.selectedContourIds}

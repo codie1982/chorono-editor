@@ -1,6 +1,7 @@
 'use client'
 
 import { useMemo, useState } from 'react'
+import { DocumentationHelp } from '@/components/help/DocumentationHelp'
 import { acceptTextureDrag, droppedTexture, isTextureAsset } from '../panels/assets/textureAssetDrag'
 import ScrubInput from '@/components/inputs/ScrubInput'
 import {
@@ -78,7 +79,10 @@ export default function Mesh2DTextureControls({ layer, allAssets, onLayerChange,
 
   return (
     <section aria-labelledby="mesh2d-texture-heading" className="flex flex-col gap-2">
-      <h3 id="mesh2d-texture-heading" className="border-t border-gray-700 pt-2 text-[10px] font-bold uppercase tracking-widest text-gray-500">Mesh Appearance</h3>
+      <div className="flex items-center justify-between gap-2 border-t border-gray-700 pt-2">
+        <h3 id="mesh2d-texture-heading" className="text-[10px] font-bold uppercase tracking-widest text-gray-500">Mesh Appearance</h3>
+        <DocumentationHelp topic="editor/canvas/mesh2d#map-a-texture-to-the-mesh" compact />
+      </div>
       <label onDragOver={acceptTextureDrag} onDrop={event => {
         const asset = droppedTexture(event, allAssets)
         if (asset && asset.id !== textureAssetId) {

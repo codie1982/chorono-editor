@@ -10,19 +10,24 @@ Contributions to the editor, MCP bridge, CLI, agent skills, documentation and ex
 - Ask questions and share animations in [Discussions](https://github.com/codie1982/chorono-editor/discussions). Discuss larger architectural changes before implementing them.
 - Report suspected vulnerabilities privately using [SECURITY.md](SECURITY.md).
 
+## Version branches and releases
+
+Each editor version has an integration branch named `codex/editor-vX.Y.Z`. The v0.6.0 branch is `codex/editor-v0.6.0`. Use the version branch identified in the release plan as your starting point. When you work in a temporary feature or fix branch, merge it back into the target version branch after validation. Open feature PRs against that same version branch.
+
+Run the combined regression suite on the integrated version branch and record which commit passed. Apply release fixes there and recheck the updated candidate. At release time, merge the accepted version branch into `main` through the release PR. Direct pushes, force pushes and deletion of `main` are blocked.
+
 ## Prepare a development checkout
 
 Use Git, Node.js 22.x (22.12 or later), npm and a modern browser. CI uses Node.js 22 on Ubuntu; report other platforms you actually test.
 
-Fork the repository if you do not have write access, then clone your fork. From the checkout:
+Fork the repository if you do not have write access, then clone your fork. This example starts a focused change for v0.6.0 from the version branch on `origin`. Use your upstream remote if the branch lives there.
 
 ```sh
-git switch -c codex/describe-your-change
+git fetch origin
+git switch -c codex/describe-your-change origin/codex/editor-v0.6.0
 npm ci
 npm run cli:build
 ```
-
-Use a focused feature branch and open a pull request targeting `main`. Direct pushes, force pushes and deletion of `main` are blocked.
 
 For the visual editor, run `npm run dev` and open the printed URL. For MCP development, follow the [installation and connection guide](docs/en/installation.md). A running HTTP server alone does not mean the editor tab is connected; pair it through **MCP → Connect this editor** and check `npm run chorono -- doctor`.
 
@@ -62,6 +67,6 @@ Documentation-only changes should have working links, valid template YAML where 
 
 Explain the problem, resulting behavior and validation in the [PR template](.github/PULL_REQUEST_TEMPLATE.md). Link the relevant issue when one exists and include a minimal example for animation or MCP problems.
 
-The required **Tests and builds** check must pass against the latest `main` before merge. Resolve review conversations and rerun relevant checks when you update the PR. Do not claim platform compatibility or test results that you have not verified.
+The **Tests and builds** check must pass against the current PR target. For feature PRs, the target is the version branch. For release PRs, the target is `main`. Resolve review conversations and rerun relevant checks when you update the PR. Do not claim platform compatibility or test results that you have not verified.
 
 Contributions are made under the repository's [MIT license](LICENSE). Submit only code, media and examples that you have permission to share.

@@ -1,5 +1,12 @@
 # Chorono repository instructions
 
+## Version branches and release flow
+
+- Keep one integration branch per editor version, named `codex/editor-vX.Y.Z`. Work on the target version's branch by default. The v0.6.0 branch is `codex/editor-v0.6.0`.
+- Create temporary feature or fix branches from the target version branch when isolation is useful. Merge completed work into that version branch after its checks pass. Use the same version branch as the base for feature PRs.
+- Run the combined regression suite on the integrated version branch and record the acceptance results against its commit. Apply release fixes there and rerun the affected checks on the updated candidate.
+- During the authorized release, merge the accepted version branch into `main` through the release PR. If the target changes the combined result, validate the updated release candidate before merging. Tagging and publishing follow the release instructions.
+
 ## Software engineering standards
 
 These are the repository's canonical coding rules, agreed on 6 November 2026. They apply to new work and relevant changes to existing code. Keep Claude/Codex instructions and technical documentation consistent with this section. A future maintainer must be able to understand the implementation from the repository without private chat history or agent memory.
@@ -71,6 +78,7 @@ For sorting, reuse the language/library operation or existing sorting utility wh
 - Verify shared algorithms with meaningful invariants and edge cases; test affected adapters/old callers when changing contracts. Follow the implementation checks below and inspect real rendered output for rendering changes.
 - Finish a new layer end to end: schema/defaults, commands, property controls, clone/instance, selection/bounds, renderer, portable save/load and supported runtime/export capabilities. A registry entry alone is not a completed layer.
 - Keep code, examples, migration notes and public API/skill documentation synchronized. Repository files are the source of truth; agent memory is supplementary.
+- Record Player, runtime and SDK compatibility by package version in [compatibility/playback.json](compatibility/playback.json). When a release changes playback support, update its feature entries and run `npm run compat:check -- --workspace ..` to check the sibling repositories together. Follow the [Player and SDK versioning guide](docs/tr/player-sdk-uyumlulugu.md) for scene requirements and feature status definitions.
 
 ## Chorono MCP animation authoring
 

@@ -6,7 +6,7 @@ import type { HistoryState } from '../../editor/history'
 /** Existing serialization workflows retain their distinct schemas; canonical
  * export schema/parity is a later phase. Source-only editor-json/html retain their former source-URL policy. An
  * editor-json session option explicitly prepares a portable history envelope. */
-export type SceneTextKind='editor-json'|'runtime-json'|'legacy-runtime-json'|'html'|'svg'
+export type SceneTextKind='editor-json'|'runtime-json'|'legacy-runtime-json'|'web-player-json'|'html'|'svg'
 export interface SceneTextOptions{html?:HTMLExportOptions;svg?:SVGExportOptions;runtime?:RuntimeExportOptions;session?:{sessionId:string;history:HistoryState}}
 export interface TextOutputResult{
   readonly text:string

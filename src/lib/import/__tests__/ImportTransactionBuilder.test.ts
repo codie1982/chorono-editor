@@ -101,6 +101,11 @@ describe('ImportTransactionBuilder', () => {
       expect(next.layers.map(l => l.id)).toEqual(['l1', 'l2'])
     })
 
+    it('rejects duplicate layer IDs within the incoming result', () => {
+      const command = builder.build(importResult({ layers: [layer('duplicate'), layer('duplicate')] }))
+      expect(() => command.execute(emptyScene())).toThrow(/duplicate layer IDs/)
+    })
+
     it('dedupes assets already present by id', () => {
       const cmd = builder.build(importResult({ assets: [asset('a1')] }))
       const next = cmd.execute(emptyScene({ assets: [asset('a1')] }))

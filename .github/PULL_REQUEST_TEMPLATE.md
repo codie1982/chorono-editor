@@ -23,4 +23,4 @@
 - [ ] I updated documentation and canonical `skills/` instructions for affected MCP/API/workflow changes, or marked them not applicable.
 - [ ] I removed credentials, private assets and unrelated changes from the diff and attachments.
 
-<!-- The Tests and builds check must pass against current main. Resolve review conversations before merging. Report vulnerabilities privately using SECURITY.md. -->
+<!-- Base feature and fix PRs on the target version branch. Release PRs merge the accepted version branch into main. Tests and builds must pass against the current PR base. Resolve review conversations before merging. Report vulnerabilities privately using SECURITY.md. -->

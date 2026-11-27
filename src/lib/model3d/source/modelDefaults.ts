@@ -25,6 +25,8 @@ export function newModelLayer(id: string, assetId = '', name = '3D Model'): Laye
 export function validateModel(data: Model3DData): void {
   validateModelPlacement(data)
   if (data.render) assertModelRenderSettings(data.render)
+  if (data.realtimeEngine !== undefined && data.realtimeEngine !== 'gpu-webgl2' && data.realtimeEngine !== 'gpu-webgpu-clustered')
+    throw new Error('Invalid real-time 3D engine preference.')
   if (data.sceneObjects) assertSceneObjects(data.sceneObjects)
   if (data.version === 3 || data.version === 4) {
     if (!data.content) throw new Error('A v3/v4 model requires versioned content.')

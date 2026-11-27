@@ -8,6 +8,9 @@ import {OutputResources,editorOutputResources,outputJson,type OutputScope} from 
 import {renderHTMLDocument} from '../html/htmlExport'
 import {runtimePackageInScope} from '../runtime/RuntimeOutput'
 import {legacyRuntimeInScope} from '../runtime/LegacyRuntimeOutput'
+import {defaultRuntimeSceneCompiler} from '../runtime/RuntimeSceneCompiler'
+import {portableSceneInScope} from '../portable'
+import {webPlaybackRequirements} from '../../player/PlaybackCompatibility'
 import {svgInScope} from '../vector/SVGOutput'
 import type {ResourceLease} from '../../resources/residency'
 import type {SceneTextKind,SceneTextOptions,TextOutputResult,TextDownloadResult} from './types'
@@ -58,13 +61,16 @@ export async function sceneTextInScope(scene:ChronoScene,kind:SceneTextKind,scop
   if(kind==='html')return htmlInScope(scene,scope,signal,options)
   const temporary=scope.child()
   try{
-    const value=kind==='runtime-json'?runtimePackageInScope(scene,temporary)
+    const value=kind==='web-player-json'?await portableSceneInScope(defaultRuntimeSceneCompiler.compile(scene),temporary,signal)
+      .then(webScene=>({...webScene,playbackRequirements:webPlaybackRequirements(webScene)}))
+      :kind==='runtime-json'?runtimePackageInScope(scene,temporary)
       :kind==='legacy-runtime-json'?legacyRuntimeInScope(scene,temporary,options.runtime)
       :options.session?await sessionProjectInScope(options.session.history,options.session.sessionId,temporary,signal):scene
     const text=outputJson(scope,value,{maxBytes:TEXT_BYTES,maxChars:TEXT_BYTES,space:2})
     const warnings=kind==='runtime-json'&&'warnings' in value?
       scope.own(Math.max(1,value.warnings.reduce((sum,warning)=>sum+warning.message.length*2+64,0)),()=>value.warnings.map(warning=>warning.message)).value:[]
-    const filename=kind==='runtime-json'?`${name}.runtime.json`:kind==='legacy-runtime-json'?`${name}.runtime.json`:`${name}.json`
+    const filename=kind==='web-player-json'?`${name}.web-player.json`
+      :kind==='runtime-json'||kind==='legacy-runtime-json'?`${name}.runtime.json`:`${name}.json`
     scope.check(signal);return describeText(text.value,filename,'application/json',warnings)
   }finally{temporary.dispose()}
 }

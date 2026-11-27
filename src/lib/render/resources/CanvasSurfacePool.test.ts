@@ -39,6 +39,25 @@ describe('CanvasSurfacePool ownership and admission', () => {
     expect(instance.getSnapshot()).toMatchObject({maxBytes:128*1024**2,activeBytes:4*3840*2160*4})
     leases.forEach(lease=>lease.release())
   })
+
+  it('charges eight bytes per HDR scratch pixel and rejects a silently downgraded context', () => {
+    const stub = canvasStub(2, 2)
+    const attributes = vi.fn(() => ({ colorType: 'float16' }))
+    Object.assign(stub.context, { getContextAttributes: attributes })
+    const instance = new CanvasSurfacePool({ extendedRange: true, maxBytes: 32, createCanvas: () => stub.canvas })
+    pools.push(instance)
+
+    const lease = instance.acquire(2, 2)
+    expect(stub.canvas.getContext).toHaveBeenCalledWith('2d', { colorSpace: 'srgb', colorType: 'float16' })
+    expect(instance.getSnapshot().activeBytes).toBe(32)
+    expect(() => instance.acquire(1, 1)).toThrow(/budget exceeded/)
+    lease.release()
+    instance.clearIdle()
+
+    attributes.mockReturnValue({ colorType: 'unorm8' })
+    expect(() => instance.acquire(2, 2)).toThrow(/float16/)
+    expect(instance.getSnapshot().residentBytes).toBe(0)
+  })
   it.each([
     { maxBytes: -1 }, { maxBytes: Infinity }, { maxBytes: 1.5 },
     { maxIdleMs: -1 }, { maxIdleMs: NaN }, { maxIdleMs: 2_147_483_648 },

@@ -50,6 +50,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   const canvas = useRef<HTMLCanvasElement>(null), host = useRef<HTMLDivElement>(null), area = useRef<HTMLDivElement>(null), addHost = useRef<HTMLDivElement>(null), latest = useRef(model)
   latest.current = model
   const [areaSize, setAreaSize] = useState({ width: 600, height: 400 }), [gizmo, setGizmo] = useState<ModelGizmo | null>(null), [error, setError] = useState<string | null>(null)
+  const [renderRevision, setRenderRevision] = useState(0)
   const [showSettings, setShowSettings] = useState(false), [showAdd, setShowAdd] = useState(false), [showGrid, setShowGrid] = useState(true)
   const [cameraPreview, setCameraPreview] = useState('inspection')
   const [safeArea, setSafeArea] = useState(false), [frameShape, setFrameShape] = useState<ViewportFrame>('fill')
@@ -114,6 +115,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
     element.addEventListener('wheel', wheel, { passive: false })
     return () => { element.removeEventListener('gesturestart', start); element.removeEventListener('gesturechange', change); element.removeEventListener('gestureend', end); element.removeEventListener('wheel', wheel) }
   }, [resource, size.height])
+  useEffect(() => resource?.subscribeRealtime?.(() => setRenderRevision(value => value + 1)), [resource])
   useEffect(() => {
     const element = canvas.current, ctx = element?.getContext('2d')
     if (!element || !ctx || !resource) return
@@ -121,13 +123,13 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
     element.width = Math.ceil(size.width * ratio); element.height = Math.ceil(size.height * ratio)
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0); ctx.clearRect(0, 0, size.width, size.height)
     try {
-      resource.draw(ctx, data, size.width, size.height, lookup, view)
+      resource.draw(ctx, data, size.width, size.height, lookup, view, workspace === 'render')
       setGizmo(editSelection?.mode !== 'object' && editSelection ? null : resource.inspector?.gizmo(data, size.width, size.height, view, lookup) ?? null)
       setPolyProjection(editSelection ? resource.inspector?.poly?.project(data, editSelection.objectId, size.width, size.height, view, lookup) ?? null : null)
       setError(null)
     }
     catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)); setGizmo(null); setPolyProjection(null) }
-  }, [resource, data, size.width, size.height, viewedCamera, selection, selections, isolated, lookup, workspace, showGrid, clipNear, clipFar, editSelection?.objectId, editSelection?.mode])
+  }, [resource, data, size.width, size.height, viewedCamera, selection, selections, isolated, lookup, workspace, showGrid, clipNear, clipFar, editSelection?.objectId, editSelection?.mode, renderRevision])
   const frame = () => {
     try { const result = resource?.inspector?.frame(data, view, lookup); if (result) emitCamera({ ...viewedCamera, targetX: result.target.x, targetY: result.target.y, targetZ: result.target.z, distance: result.distance, orthoHeight: result.orthoHeight }) }
     catch (failure) { setError(String(failure)) }

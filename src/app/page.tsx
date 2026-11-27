@@ -1378,7 +1378,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   const [showRenderSettings, setShowRenderSettings] = useState(false)
 
   // ── Scene JSON helpers (used by FileMenu) ────────────────────────────────
-  const {saveSceneJson,copySceneJson,exportSceneHtml,exportRuntimeJson}=useSceneOutputActions(editor.committedScene,importDocument,editor.getCommittedHistory)
+  const {saveSceneJson,copySceneJson,exportSceneHtml,exportRuntimeJson,exportWebPlayerJson}=useSceneOutputActions(editor.committedScene,importDocument,editor.getCommittedHistory)
 
   const openSceneJson = useCallback(() => {
     openDocumentFilePicker({ accept: '.json,application/json', getDocumentSignal: editor.getDocumentSignal,
@@ -1617,6 +1617,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
     onExportSequence: () => setShowSequenceExport(true),
     onRender: () => setShowRenderSettings(true),
     onExportHtml: exportSceneHtml,
+    onExportWebPlayer: exportWebPlayerJson,
     onCopySceneJson: copySceneJson,
     onShowShortcuts: () => setShowHelp(true),
     onShowReleaseNotes: releaseNotes.open,
@@ -1710,7 +1711,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
             onExportSvg: () => setShowSvgExport(true),
             onExportSequence: () => setShowSequenceExport(true),
             onRender: () => setShowRenderSettings(true),
-            onExportHtml: exportSceneHtml }}
+            onExportHtml: exportSceneHtml, onExportWebPlayer: exportWebPlayerJson }}
         />
 
         <InteractivePreviewButton layers={scene.layers} active={manualPreview}

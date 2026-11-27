@@ -1,0 +1,11 @@
+{
+  "name": "@chorono/blend-reader",
+  "version": "0.1.1",
+  "type": "module",
+  "exports": {
+    ".": "./BlendImporter.ts",
+    "./graph": "./BlendGraph.ts"
+  },
+  "files": ["BlendImporter.ts", "BlendGraph.ts", "BlendSceneReader.ts", "core/*.ts", "!core/*.test.ts"],
+  "dependencies": { "fflate": "^0.8.3", "fzstd": "^0.1.1" }
+}

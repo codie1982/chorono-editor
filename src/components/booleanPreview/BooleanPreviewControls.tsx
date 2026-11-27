@@ -1,4 +1,5 @@
 'use client'
+import { DocumentationHelp } from '@/components/help/DocumentationHelp'
 import type { BooleanOperation } from '@/lib/geometry/boolean'
 import type { BooleanPreviewController } from './useBooleanPreview'
 
@@ -10,7 +11,11 @@ const input = 'rounded border border-gray-600 bg-gray-800 px-2 py-1.5 text-xs te
 export function BooleanPreviewControls({ controller: c }: { controller: BooleanPreviewController }) {
   if (c.targets.length < 2) return null
   return <section aria-label="Boolean preview" className="shrink-0 border-b border-gray-700 p-3 space-y-2 text-xs text-gray-300">
-    <div className="flex items-center justify-between gap-2"><span className="font-semibold">{c.selectedOperationId ? 'Boolean operation' : 'Boolean preview'}</span>
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex items-center gap-2">
+        <span className="font-semibold">{c.selectedOperationId ? 'Boolean operation' : 'Boolean preview'}</span>
+        <DocumentationHelp topic="editor/canvas/compound-splines#combine-shapes-with-boolean-operations" compact />
+      </div>
       <button type="button" className={input} disabled={c.disabled || c.targets.length > 8} onClick={c.active ? c.close : c.open}>{c.active ? 'Close preview' : c.selectedOperationId ? 'Edit Operation' : 'Preview Boolean'}</button></div>
     {!c.active ? <p className="text-gray-400">Select 2–8 closed shapes, splines or spline Objects. Source geometry stays editable.</p> : <>
       <label className="flex items-center gap-2">Operation<select aria-label="Boolean operation" className={input + ' flex-1'} value={c.operation} onChange={event => c.setOperation(event.target.value as BooleanOperation)}>

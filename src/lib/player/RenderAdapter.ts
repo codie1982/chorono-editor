@@ -11,9 +11,10 @@ import type { ChronoScene } from '@/lib/types'
 import type { AssetElementMap } from '@/lib/renderer'
 import type { OverrideMap } from '@/lib/evaluator'
 import type { ParamValueMap } from '@/lib/runtime/paramResolver'
-import { canvasRenderer } from '@/lib/render/CanvasRenderer'
+import { canvasRenderer, type CanvasRenderer } from '@/lib/render/CanvasRenderer'
 import { VisualMediaSession } from '@/lib/render/media/VisualMediaSession'
 import { syncVideoFrame } from '@/lib/render/media/syncVideoFrame'
+import { HdrPlayerOutput } from './HdrPlayerOutput'
 
 export interface RenderFrame {
   scene: ChronoScene
@@ -30,6 +31,14 @@ export abstract class RenderAdapter {
   dispose?(): void {}
 }
 
+/** Optional, paired web presentation surfaces. The caller owns both DOM
+ * canvases and may observe the range actually presented. */
+export interface CanvasRenderAdapterOptions {
+  hdrCanvas?: HTMLCanvasElement
+  hdrEnabled?: boolean
+  onDynamicRangeChange?: (range: 'sdr' | 'hdr') => void
+}
+
 /**
  * Web preview adapter with independent media consumer ownership. Readiness
  * redraws the latest evaluated snapshot without ticking the runtime again.
@@ -37,24 +46,32 @@ export abstract class RenderAdapter {
  * redraw and releases this adapter's pins; it never disposes the shared service.
  */
 export class CanvasRenderAdapter extends RenderAdapter {
-  private _ctx: CanvasRenderingContext2D
+  private readonly _ctx: CanvasRenderingContext2D
   private readonly media = new VisualMediaSession()
+  private readonly hdr?: HdrPlayerOutput
   private current: RenderFrame | null = null
   private redraw: number | null = null
+  private range: 'sdr' | 'hdr' = 'sdr'
 
-  /** Borrow the canvas context and start a resource-only invalidation listener. */
-  constructor(ctx: CanvasRenderingContext2D) {
+  /** Borrow the SDR context and optional WebGPU display. Readiness schedules
+   * one draw of the latest evaluated frame, including while paused. */
+  constructor(ctx: CanvasRenderingContext2D, private readonly options: CanvasRenderAdapterOptions = {}) {
     super()
     this._ctx = ctx
-    this.media.start(() => {
-      if (this.redraw !== null || !this.current) return
-      this.redraw = requestAnimationFrame(() => { this.redraw = null; if (this.current) this.render(this.current) })
-    })
+    const { hdrCanvas } = options
+    if (hdrCanvas && hdrCanvas !== ctx.canvas && typeof matchMedia === 'function') {
+      hdrCanvas.hidden = true
+      this.hdr = new HdrPlayerOutput(hdrCanvas, ctx.canvas, this.invalidate, options.hdrEnabled ?? true)
+    }
+    this.media.start(this.invalidate)
   }
 
   get ctx(): CanvasRenderingContext2D {
     return this._ctx
   }
+
+  /** Enable automatic HDR negotiation or select standard output. */
+  setHdrEnabled(enabled: boolean): void { this.hdr?.setEnabled(enabled) }
 
   /** Draw the latest borrowed frame, preparing this player's own scoped clips. */
   render(frame: RenderFrame): void {
@@ -63,22 +80,40 @@ export class CanvasRenderAdapter extends RenderAdapter {
     // Explicit legacy ready maps remain borrowed from their external owner.
     const assets = !frame.assets.media && frame.assets.size ? frame.assets : this.media.elements()
     syncVideoFrame(frame.scene, assets, frame.timeMs, { playing: false, speed: 1, overrides: frame.overrides })
-    canvasRenderer.render(
-      this._ctx,
-      frame.scene,
-      frame.timeMs,
-      null,
-      assets,
-      {
-        overrides: frame.overrides,
-        paramValues: frame.paramValues,
-        renderMode: 'preview',
-      },
-    )
+    const paint = (renderer: CanvasRenderer, context: CanvasRenderingContext2D) =>
+      renderer.render(context, frame.scene, frame.timeMs, null, assets,
+        { overrides: frame.overrides, paramValues: frame.paramValues, renderMode: 'preview' })
+    // These passes contain RGBA8 intermediates. Present such scenes with their
+    // existing SDR effect pipeline until those intermediates can retain HDR.
+    const range = this.hdr && !frame.scene.layers.some(layer =>
+      layer.model3d?.realtimeEngine === 'gpu-webgpu-clustered' ||
+      layer.effectsChain?.some(effect => effect.enabled) || (layer.motionBlur?.enabled && !layer.motionBlur.baked))
+      && this.hdr.present(paint) ? 'hdr' : 'sdr'
+    if (range === 'sdr') paint(canvasRenderer, this._ctx)
+    this.show(range)
   }
+
+  /** Redraw the latest frame after resources or the display configuration change. */
+  private invalidate = (): void => {
+    if (this.redraw !== null || !this.current) return
+    this.redraw = requestAnimationFrame(() => { this.redraw = null; if (this.current) this.render(this.current) })
+  }
+
+  /** Only switch DOM surfaces and notify the host after a frame was presented. */
+  private show(range: 'sdr' | 'hdr'): void {
+    if (this.range === range || !this.options.hdrCanvas) return
+    this.range = range
+    this._ctx.canvas.hidden = range === 'hdr'
+    this.options.hdrCanvas.hidden = range === 'sdr'
+    this.options.onDynamicRangeChange?.(range)
+  }
+
   /** Cancel redraw and release only this player's independent media consumer. */
   dispose(): void {
     if (this.redraw !== null) cancelAnimationFrame(this.redraw)
-    this.redraw = null; this.current = null; this.media.stop()
+    this.redraw = null; this.current = null
+    this.hdr?.dispose()
+    this.show('sdr')
+    this.media.stop()
   }
 }

@@ -57,6 +57,17 @@ describe('ChronoPlayer — timeline evaluation parity', () => {
 })
 
 describe('ChronoPlayer — playback control', () => {
+  it('reports an unsupported feature before replacing the playing scene', () => {
+    const current = scene({ layers: [layer({ id: 'current' })] })
+    const future = { ...scene(), playbackRequirements: { version: 1, features: ['future-renderer'] } }
+    const adapter = { render: vi.fn() }
+    const player = new ChronoPlayer(current, adapter)
+    expect(() => new ChronoPlayer(future)).toThrow(/future-renderer/)
+    expect(() => player.load(future)).toThrow(/future-renderer/)
+    player.tick(0)
+    expect(adapter.render.mock.calls[0]?.[0].scene).toBe(current)
+  })
+
   it('seek updates currentTimeMs', () => {
     const player = new ChronoPlayer(scene())
     player.seek(500)

@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
+import { DocumentationHelp } from '@/components/help/DocumentationHelp'
 import ScrubInput from '@/components/inputs/ScrubInput'
 import {
   isShapeBoundaryMesh2DCurrent,
@@ -188,7 +189,10 @@ export default function Mesh2DSourcePanel({ layer, allLayers, allAssets = [], on
       {(!section || section === 'texture') && <Mesh2DTextureControls layer={layer} allAssets={allAssets} onLayerChange={onLayerChange} onDiagnostic={setError} />}
 
       {(!section || section === 'deformation') && <section aria-labelledby="mesh2d-deformation-heading" className="flex flex-col gap-2">
-        <h3 id="mesh2d-deformation-heading" className="border-t border-gray-700 pt-2 text-[10px] font-bold uppercase tracking-widest text-gray-500">Deformation Clip</h3>
+        <div className="flex items-center justify-between gap-2 border-t border-gray-700 pt-2">
+          <h3 id="mesh2d-deformation-heading" className="text-[10px] font-bold uppercase tracking-widest text-gray-500">Deformation Clip</h3>
+          <DocumentationHelp topic="editor/canvas/mesh2d#play-a-deformation-clip" compact />
+        </div>
         <label className="flex flex-col gap-1 text-[10px] uppercase tracking-wide text-gray-500">
           Binary clip asset
           <select aria-label="Deformation clip asset" value={deformationAssetId ?? ''} onChange={event => chooseDeformation(event.target.value)}
@@ -226,11 +230,14 @@ export default function Mesh2DSourcePanel({ layer, allLayers, allAssets = [], on
       </section>}
 
       {(!section || section === 'pins') && <section aria-labelledby="mesh2d-pins-heading" className="flex flex-col gap-2">
-        <div className="flex items-center justify-between border-t border-gray-700 pt-2">
+        <div className="flex items-center justify-between gap-2 border-t border-gray-700 pt-2">
           <h3 id="mesh2d-pins-heading" className="text-[10px] font-bold uppercase tracking-widest text-gray-500">Pins</h3>
-          <span role="status" aria-live="polite" className={`text-[10px] ${pinsCurrent ? 'text-emerald-400' : 'text-amber-300'}`}>
-            {pinsCurrent ? `${pinCount} selected` : `${pinCount} stale`}
-          </span>
+          <div className="flex items-center gap-2">
+            <span role="status" aria-live="polite" className={`text-[10px] ${pinsCurrent ? 'text-emerald-400' : 'text-amber-300'}`}>
+              {pinsCurrent ? `${pinCount} selected` : `${pinCount} stale`}
+            </span>
+            <DocumentationHelp topic="editor/canvas/mesh2d#set-deformation-pins" compact />
+          </div>
         </div>
         <div className="grid grid-cols-2 gap-1.5" aria-label="Pin selection presets">
           {([['topEdge', 'Top edge'], ['corners', 'Corners'], ['boundary', 'Boundary']] as const).map(([preset, label]) => (

@@ -34,6 +34,7 @@ interface FileMenuProps {
   onRender?: () => void
   /** Standalone self-playing HTML (CDN runtime + embedded scene). */
   onExportHtml?:   () => void
+  onExportWebPlayer?: () => void
   onCopySceneJson: () => void
   onShowShortcuts: () => void
   /** Manually reopens the current release notes; startup display remains one-time. */

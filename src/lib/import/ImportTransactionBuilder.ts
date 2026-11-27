@@ -20,8 +20,9 @@ export class ImportTransactionBuilder {
 
   /**
    * Build an atomic EditorCommand from a completed ImportResult.
-   * The command adds all layers + assets to the scene.
-   * Undo removes all of them.
+   * Layer IDs are kept verbatim to preserve source references. Execution
+   * rejects duplicate incoming IDs or a collision with the current scene
+   * before adding assets, layers or tracks.
    */
   build(result: ImportResult, options: BaseImportOptions = {}): EditorCommand {
     const { assets, layers, tracks, timelines } = result
@@ -38,6 +39,9 @@ export class ImportTransactionBuilder {
       authoring: { mode: 'import' },
 
       execute(scene: ChronoScene): ChronoScene {
+        if (layerIds.size !== layers.length) throw new Error('The imported file contains duplicate layer IDs.')
+        const collision = scene.layers.find(layer => layerIds.has(layer.id))
+        if (collision) throw new Error(`Layer "${collision.name}" already uses the imported ID "${collision.id}".`)
         beforeAudioImport = scene
         // 1. Add assets
         const newAssets = dedup(scene.assets, assets, a => a.id) as Asset[]

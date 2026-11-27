@@ -19,3 +19,6 @@ Regenerate from the repository root with
 `node scripts/model3d/create-demo-robot.mjs`. It uses the installed Three.js
 primitive builders and GLTFExporter, with no network or third-party asset.
 The sample and generator follow this repository's MIT license.
+
+For an interactive browser demo with a radar model and directional controls,
+see [Kıyı radarı](coastal-turntable/README.md).
