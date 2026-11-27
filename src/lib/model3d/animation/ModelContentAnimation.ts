@@ -27,7 +27,7 @@ export function assertModelContentAnimation(value: ModelContentAnimation, data?:
   measureJson(value, { maxBytes: 4 * 1024 ** 2, maxChars: 4 * 1024 ** 2, maxNodes: 100000 })
   if (!value || ![1, 2].includes(value.version) || !Array.isArray(value.clips) || value.clips.length > MAX_MODEL_CLIPS) throw new Error('Invalid or oversized model clips.')
   const allowed = new Set(modelChannels(data))
-  const v1 = new Set([...modelChannels(data).filter(path => !isPrimitiveChannel(path) && !path.startsWith('model3d.lighting.')
+  const v1 = new Set([...modelChannels(data).filter(path => !isPrimitiveChannel(path) && !path.startsWith('model3d.sceneObjects.') && !path.startsWith('model3d.lighting.')
     && !path.includes('.materials.') && !path.includes('.light.') && !path.includes('.environment.'))])
   const clips = new Set<string>(), keys = new Set<string>()
   for (const clip of value.clips) {

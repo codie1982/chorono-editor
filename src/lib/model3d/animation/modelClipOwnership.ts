@@ -2,7 +2,7 @@ import type { ChronoScene, Layer } from '../../types'
 import { resolveInstanceLayer } from '../../clone/InstanceResolver'
 import { parseTrackTarget } from '../../timeline/TrackTargetParser'
 import { propertyPathsOverlap } from '../../scene/properties/propertyPathsOverlap'
-import { readPropertyPath } from '../../scene/properties/readPropertyPath'
+import { readModelChannelValue } from './modelChannels'
 
 /** Declared source channel union across all alternative clips, not only the
  * playing one. Stopping a clip does not silently release its owned channels. */
@@ -39,7 +39,7 @@ export function assertModelContentPatch(before: Layer, after: Layer, contentOwne
     if (JSON.stringify(normalized) !== JSON.stringify(before.model3d?.content)) throw new Error('3D structure can only be changed in its owning content editor.')
   }
   if (JSON.stringify(before.model3d?.modeling) !== JSON.stringify(after.model3d?.modeling)) throw new Error('3D modeling can only be changed in its owning content editor.')
-  for (const path of Array.from(modelOwnedChannels(before))) if (readPropertyPath(before, path) !== readPropertyPath(after, path)) {
+  for (const path of Array.from(modelOwnedChannels(before))) if (readModelChannelValue(before, path) !== readModelChannelValue(after, path)) {
     throw new Error(modelClipReadOnlyReason(before, path)!)
   }
 }

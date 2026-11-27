@@ -1,6 +1,7 @@
 import type { Model3DData, Model3DResource } from '../types'
 import type { ModelResourceLookup } from '../inspection/types'
 import { modelMeasurement } from '../measurement/modelMeasurement'
+import { modelBoxCamera } from '../source/modelBoxView'
 
 /** True only for the explicit empty-scene asset while its authored 3D world
  * still has no primitives or secondary models. An empty imported asset is not
@@ -22,7 +23,7 @@ export function drawEmptyModelScenePreview(ctx: CanvasRenderingContext2D, data: 
     ctx.fillStyle = '#111827'
     ctx.fillRect(0, 0, width, height)
     resource.draw(ctx, data, width, height, lookup, {
-      camera: { ...data.camera, projection: data.content?.view.projection ?? 'perspective', orthoHeight: data.content?.view.orthoHeight ?? 2.8 },
+      camera: modelBoxCamera(data),
       showGrid: true, grid: modelMeasurement(data),
     })
     if (width >= 180 && height >= 62) {

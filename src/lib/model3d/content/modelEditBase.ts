@@ -1,6 +1,7 @@
 import type { Layer } from '../../types'
 import { readPropertyPath } from '../../scene/properties/readPropertyPath'
 import { isPrimitiveChannel } from '../animation/modelPrimitiveChannels'
+import { isSceneCameraChannel } from '../animation/modelSceneCameraChannels'
 import { modelChannelPaths, modelChannels, readModelChannelValue, writeModelChannelValue } from '../animation/modelChannels'
 /** Separate an explicit inspector/gizmo edit from sampled sibling values. Every
  * unchanged typed channel returns to its authored fallback, including
@@ -16,7 +17,7 @@ export function modelEditBase(next: Layer, base: Layer, sampled: Layer, withClip
     const unchanged = readModelChannelValue(next, path) === readModelChannelValue(sampled, path)
     if (!unchanged && !keyable.has(path)) throw new Error('This 3D channel is driven. Edit its exposed input or native clip instead.')
     if (unchanged || withClip && keyable.has(path)) result = writeModelChannelValue(result, path,
-      isPrimitiveChannel(path) ? readModelChannelValue(base, path) : readPropertyPath(base, path))
+      isPrimitiveChannel(path) || isSceneCameraChannel(path) ? readModelChannelValue(base, path) : readPropertyPath(base, path))
   }
   if (result.model3d?.content) {
     const { timeMs: _sample, ...content } = result.model3d.content

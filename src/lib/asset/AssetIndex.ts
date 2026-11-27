@@ -129,6 +129,7 @@ export class AssetIndex {
   private extractAssetIds(layer: Layer): string[] {
     const ids: string[] = []
     ids.push(...modelAssetIds(layer.model3d), ...modifierAssetIds(layer))
+    if (layer.model3d?.boxView?.kind === 'image' || layer.model3d?.boxView?.kind === 'video') ids.push(layer.model3d.boxView.assetId)
     const styles = [...layerPaintStyles(layer), ...Object.values(layer.modifierStack?.source.kind === 'spline' ? layer.modifierStack.source.spline.subShapes : {}).flatMap(o => o.paint?.style ? [o.paint.style] : [])]
     for (const style of styles) {
       if (style.fill?.image?.assetId) ids.push(style.fill.image.assetId)

@@ -37,6 +37,8 @@
     "cdt2d": "1.0.0",
     "d3-delaunay": "6.0.4",
     "earcut": "^3.2.4",
+    "fflate": "^0.8.3",
+    "fzstd": "^0.1.1",
     "jsonwebtoken": "^9.0.0",
     "matter-js": "0.20.0",
     "mongodb": "^6.0.0",

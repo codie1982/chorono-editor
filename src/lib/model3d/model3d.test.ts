@@ -76,6 +76,8 @@ describe('native 3D integration', () => {
     const cameraKeys: ChronoScene = { ...animated, timelines: animated.timelines.map(timeline => ({ ...timeline,
       tracks: timeline.tracks.map(track => ({ ...track, target: 'layers.model.model3d.camera.yaw' })) })) }
     expect(cameraIsDriven(cameraKeys, layer)).toBe(true)
+    expect(cameraIsDriven(cameraKeys, layer, null)).toBe(true)
+    expect(cameraIsDriven(cameraKeys, layer, 'cameraA')).toBe(false)
     expect(JSON.stringify(animated)).toBe(before)
   })
 })

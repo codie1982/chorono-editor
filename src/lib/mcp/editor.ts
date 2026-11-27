@@ -32,6 +32,8 @@ import {acquirePortableScene,portableSceneInScope} from '../export/portable'
 import {editorOutputResources,outputBase64,outputBlobBase64,outputUtf8,outputJson,type OutputScope} from '../export/resources'
 import {previewOutput} from './output/PreviewOutput'
 import {runtimePackageInScope} from '../export/runtime/RuntimeOutput'
+import {prepareModelRenderGlb} from './model3d/prepareModelRenderGlb'
+import {assertModelRenderSettings,defaultModelRenderSettings} from '../model3d/renderSettings/modelRenderSettings'
 import {implementationToolName} from './tools/ToolCatalogPolicy'
 import {editorDocumentEpoch, assertEditorSourceAuthorization} from './source/EditorSourceIdentity'
 import {isSourceMutation} from './source/ToolSourcePolicy'
@@ -142,7 +144,7 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
       return {...snapshot(),scene}
     }
     if (method === 'apply_scene') return commit(args.scene, args.label ?? 'MCP change', args.authoringHints ?? {})
-    await validateToolCall(requestedMethod, args)
+    await validateToolCall(method === 'prepare_model3d_render' ? 'start_model3d_render' : requestedMethod, args)
     if (RIG_WRITE_NAMES.has(method) || method === RIG_DIAGNOSTICS.name) {
       const live = host.getDisplayedRig?.()
       if (!live) throw new Error('This editor host does not expose the displayed Link & IK frame.')
@@ -189,6 +191,17 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
     if (method === 'get_runtime') return { revision, currentTimeMs: host.currentTimeMs, isPlaying: host.isPlaying, selectedTimelineId: host.selectedTimelineId, ...host.getRuntimeState() }
     if (method === 'get_audio_state') return { revision, currentTimeMs: host.currentTimeMs, isPlaying: host.isPlaying,
       audio: host.getAudioState?.() ?? { available: false } }
+    if (method === 'prepare_model3d_render') {
+      const layer = before.layers.find(item => item.id === args.layerId)
+      if (layer?.type !== 'model3d' || !layer.model3d) throw new Error('Choose an existing 3D scene layer.')
+      const settings = args.settings ?? layer.model3d.render ?? defaultModelRenderSettings()
+      assertModelRenderSettings(settings)
+      const timeMs = args.timeMs ?? host.currentTimeMs
+      if (!Number.isFinite(timeMs) || timeMs < 0 || timeMs > before.composition.durationMs) throw new Error('3D render time is outside the composition.')
+      const glb = await prepareModelRenderGlb(before, layer.id, timeMs, settings, signal)
+      if (editor.getRevision() !== revision || editorDocumentEpoch(editor) !== documentEpoch) throw new Error('Scene changed while preparing 3D render; read it and retry.')
+      return { revision, timeMs, settings, data: outputBase64(scope, glb, 16 * 1024 * 1024, signal).value }
+    }
     if (method === 'render_audio_preview' || method === 'export_audio') {
       if (args.expectedRevision !== undefined && args.expectedRevision !== revision) throw new Error(`Scene revision conflict: expected ${args.expectedRevision}, actual ${revision}`)
       const maxDurationMs = method === 'render_audio_preview' ? 10000 : 120000
