@@ -5,6 +5,7 @@ import type { ModelContentInstance } from '../content/types'
 import { boundMaterialId, importedMaterialSourceId, importedMaterialSurface } from '../material/importedMaterialBindings'
 import { MODEL_TEXTURE_INPUTS } from '../material/materialTextureInputs'
 import { evaluateMaterialTextureGraph } from '../material/evaluateMaterialTextureGraph'
+import { evaluateMaterialGraph } from '../material/evaluateMaterialGraph'
 import type { MaterialTexturePortId } from '../material/materialGraph'
 import { applyPbrSurface, cloneMaterialForPose } from '../material/pbrSurface'
 import type { ModelMeshMaterialSlots } from '../resources/indexModelMaterialSlots'
@@ -91,7 +92,8 @@ export class ModelPoseMaterials {
     if (!surface) return
     if (!(material instanceof MeshStandardMaterial)) throw new Error('Material override requires an imported PBR material.')
     applyPbrSurface(material, surface, baseline)
-    const graph = evaluateMaterialTextureGraph(surface.graph).output
+    const uniform = surface.graph?.nodes.some(node => node.kind === 'mix') ? evaluateMaterialGraph(surface).input : undefined
+    const graph = evaluateMaterialTextureGraph(surface.graph, uniform).output
     material.userData.choronoTextureGraph = Object.keys(graph).length > 0
     for (const [slot, , colorSpace] of MODEL_TEXTURE_INPUTS) {
       const sample = graph[slot as MaterialTexturePortId]

@@ -3,8 +3,9 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { encodeMaterialColor } from '@/lib/model3d/material/materialColor'
 import type { evaluateMaterialGraph } from '@/lib/model3d/material/evaluateMaterialGraph'
-import type { evaluateMaterialTextureGraph } from '@/lib/model3d/material/evaluateMaterialTextureGraph'
-import { connectMaterialPorts, MATERIAL_GRAPH_POSITION_LIMIT, MAX_MATERIAL_GRAPH_NODES, materialGraphPorts, materialNodeKind, sameMaterialPort, type MaterialGraph, type MaterialGraphKind, type MaterialGraphNode, type MaterialGraphPoint, type MaterialImageChannel, type MaterialPort, type MaterialPortRef } from '@/lib/model3d/material/materialGraph'
+import type { evaluateMaterialTextureGraph, MaterialTextureInput, MaterialTextureSample } from '@/lib/model3d/material/evaluateMaterialTextureGraph'
+import { blendMaterialImagePixels, type MaterialImagePixels } from '@/lib/model3d/material/materialImageBlend'
+import { connectMaterialPorts, MATERIAL_GRAPH_POSITION_LIMIT, MAX_MATERIAL_GRAPH_NODES, materialGraphPorts, materialNodeKind, sameMaterialPort, type MaterialGraph, type MaterialGraphKind, type MaterialGraphNode, type MaterialGraphPoint, type MaterialPort, type MaterialPortRef } from '@/lib/model3d/material/materialGraph'
 import type { Model3DResource } from '@/lib/model3d/types'
 import ContextMenu, { type MenuItem } from '@/components/ui/ContextMenu'
 import type { ModelTextureInputSpec } from '../texture/ModelTextureInput'
@@ -143,7 +144,7 @@ export function MaterialGraphCanvas({ graph, sample, textures, hasBitmaps, image
   const links = [
     ...graph.links.map(({ from, to }) => {
       const kind = materialNodeKind(graph, to.node)
-      const port = kind && materialGraphPorts(kind, 'input').find(port => port.id === to.port)
+      const port = kind && materialGraphPorts(kind, 'input', graph.version).find(port => port.id === to.port)
       return { from: socketKey('out', from), to: socketKey('in', to), color: port?.type }
     }),
     ...images.map(({ input: [slot] }) => ({ from: `image:out:${slot}`, to: `image:in:${slot}`, color: 'image' })),
@@ -183,15 +184,15 @@ export function MaterialGraphCanvas({ graph, sample, textures, hasBitmaps, image
     const preview = id === 'output' ? sample.output.color : sample.value({ node: id, port: kind === 'number' ? 'value' : 'color' })
     const texture = textures.preview(id)
     return renderCard(id, title, kind, <>
-      {texture ? <TexturePreview index={texture.image} channel={texture.channel} draw={drawTexture} />
+      {texture ? <TexturePreview texture={texture} draw={drawTexture} />
         : <div className={styles.preview} style={{ backgroundColor: typeof preview === 'string' ? preview
         : typeof preview === 'number' ? `hsl(0 0% ${preview * 100}%)` : preview ? encodeMaterialColor(preview) : undefined }}>
         <output>{node?.kind === 'uvTransform' ? `UV${node.transform.set}` : typeof preview === 'number' ? preview.toFixed(2)
           : typeof preview === 'string' ? preview : preview && encodeMaterialColor(preview)}</output>
       </div>}
       <div className={styles.sockets}>
-        {materialGraphPorts(kind, 'input').filter(port => graph.version === 2 || !port.type.startsWith('texture-')).map(port => socket(id, title, port, 'in'))}
-        {materialGraphPorts(kind, 'output').map(port => socket(id, title, port, 'out'))}
+        {materialGraphPorts(kind, 'input', graph.version).map(port => socket(id, title, port, 'in'))}
+        {materialGraphPorts(kind, 'output', graph.version).map(port => socket(id, title, port, 'out'))}
         {kind === 'output' && images.map(({ input: [field, label] }) =>
           <button key={field} type="button" className={styles.socket} data-direction="in" data-type="image" data-linked="true"
             onClick={() => onSelect(`image:${field}`)}><i data-socket={`image:in:${field}`} aria-hidden="true" /><span>{label} Texture</span></button>)}
@@ -245,7 +246,8 @@ export function MaterialGraphCanvas({ graph, sample, textures, hasBitmaps, image
         else return
         event.preventDefault(); event.stopPropagation()
       }}>
-      <div ref={canvas} data-graph-canvas="" className={styles.canvas} style={{ transform: `translate(${nav.camera.x}px, ${nav.camera.y}px) scale(${nav.camera.zoom})` }}>
+      <div ref={canvas} data-graph-canvas="" data-graph-version={graph.version} className={styles.canvas}
+        style={{ transform: `translate(${nav.camera.x}px, ${nav.camera.y}px) scale(${nav.camera.zoom})` }}>
         <svg aria-hidden="true" className={styles.wires}>
           {links.map(({ from, to, color }) => {
             const start = point(from), end = point(to)
@@ -256,10 +258,14 @@ export function MaterialGraphCanvas({ graph, sample, textures, hasBitmaps, image
         </svg>
         <div className={styles.column}>
           {card('base', 'Base Material', 'base')}
-          {graph.nodes.filter(node => !['mix', 'channelExtract'].includes(node.kind)).map(node => card(node.id, materialNodeTitle(node, graph.nodes), node.kind, node))}
+          {graph.nodes.filter(node => !['bitmap', 'mix', 'channelExtract', 'compositeColor'].includes(node.kind))
+            .map(node => card(node.id, materialNodeTitle(node, graph.nodes), node.kind, node))}
         </div>
+        {graph.version === 2 && <div className={styles.column}>
+          {graph.nodes.filter(node => node.kind === 'bitmap').map(node => card(node.id, materialNodeTitle(node, graph.nodes), node.kind, node))}
+        </div>}
         <div className={styles.column}>
-          {graph.nodes.filter(node => ['mix', 'channelExtract'].includes(node.kind)).map(node => card(node.id, materialNodeTitle(node, graph.nodes), node.kind, node))}
+          {graph.nodes.filter(node => ['mix', 'channelExtract', 'compositeColor'].includes(node.kind)).map(node => card(node.id, materialNodeTitle(node, graph.nodes), node.kind, node))}
           {images.map(({ input: [slot, label], name, index }) =>
             renderCard(`image:${slot}`, `Image Texture · ${label}`, 'image', <>
               <TexturePreview index={index} draw={drawTexture} />
@@ -291,21 +297,40 @@ function NodeCard({ id, title, kind, selected, moving, style, onPointerDown, onK
 }
 
 /** Draw a borrowed embedded image at thumbnail size without keeping a bitmap copy. */
-function TexturePreview({ index, channel, draw }: { index: number; channel?: MaterialImageChannel; draw?: Model3DResource['drawTexturePreview'] }) {
+function TexturePreview({ index, texture, draw }: { index?: number; texture?: MaterialTextureSample; draw?: Model3DResource['drawTexturePreview'] }) {
   const ref = useRef<HTMLCanvasElement>(null)
   useLayoutEffect(() => {
     const ctx = ref.current?.getContext('2d')
     if (!ctx || !draw) return
-    ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height)
-    if (!draw(ctx, index, ctx.canvas.width, ctx.canvas.height) || !channel) return
-    const offset = 'rgba'.indexOf(channel)
-    const image = ctx.getImageData(0, 0, ctx.canvas.width, ctx.canvas.height)
-    for (let i = 0; i < image.data.length; i += 4) {
-      const value = image.data[i + offset]
-      image.data[i] = image.data[i + 1] = image.data[i + 2] = value
+    const { width, height } = ctx.canvas
+    ctx.clearRect(0, 0, width, height)
+    if (!texture) {
+      if (index !== undefined) draw(ctx, index, width, height)
+      return
     }
+    const cache = new Map<MaterialTextureSample, Uint8ClampedArray>()
+    const pixels = (sample: MaterialTextureInput): MaterialImagePixels => {
+      if (!('image' in sample) && !('operation' in sample)) return sample
+      const existing = cache.get(sample)
+      if (existing) return existing
+      const image = ctx.createImageData(width, height)
+      if ('operation' in sample) {
+        blendMaterialImagePixels(image.data, pixels(sample.first), pixels(sample.second), sample.amount, sample.operation)
+      } else {
+        ctx.clearRect(0, 0, width, height)
+        draw(ctx, sample.image, width, height)
+        image.data.set(ctx.getImageData(0, 0, width, height).data)
+        if (sample.channel) for (let i = 0, offset = 'rgba'.indexOf(sample.channel); i < image.data.length; i += 4) {
+          const value = image.data[i + offset]
+          image.data[i] = image.data[i + 1] = image.data[i + 2] = value
+        }
+      }
+      cache.set(sample, image.data)
+      return image.data
+    }
+    const image = ctx.createImageData(width, height)
+    image.data.set(pixels(texture))
     ctx.putImageData(image, 0, 0)
-  }, [index, channel, draw])
-  return <canvas ref={ref} width={120} height={56} className={styles.texturePreview}
-    aria-label={channel ? `Image ${channel.toUpperCase()} channel preview` : 'Embedded image preview'} />
+  }, [index, texture, draw])
+  return <canvas ref={ref} width={120} height={56} className={styles.texturePreview} aria-label="Texture preview" />
 }

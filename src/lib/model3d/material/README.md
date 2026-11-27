@@ -89,6 +89,12 @@ view and GLB share evaluated sampling. UV ranges, image availability
 and the exporter’s shared metal/rough sampler requirement are checked.
 The editable recipe stays in the Chorono project.
 
+Mix Color's v2 texture inputs can use its uniform colors as fallbacks.
+Composite Color mixes foreground and background with adjustable source-over
+opacity. Image inputs share UV mapping, sampler, and pixel dimensions.
+Both use premultiplied linear-light math and export the resulting straight
+RGBA texture. The renderer caches its derived textures for the live pose.
+
 `evaluateMaterialGraph.ts` evaluates the serialized graph for both node
 previews and `applyPbrSurface`. Pose-owned physical materials consume the
 evaluated factors. Specular uses a unitless intensity from 0 to 1. The

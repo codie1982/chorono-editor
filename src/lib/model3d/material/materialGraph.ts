@@ -3,7 +3,7 @@ import { MODEL_TEXTURE_INPUTS } from './materialTextureInputs'
 export const MAX_MATERIAL_GRAPH_NODES = 24
 export const MATERIAL_GRAPH_POSITION_LIMIT = 16_384
 
-export type MaterialGraphKind = 'base' | 'output' | 'color' | 'mix' | 'number' | 'material' | 'bitmap' | 'uvTransform' | 'channelExtract'
+export type MaterialGraphKind = 'base' | 'output' | 'color' | 'mix' | 'number' | 'material' | 'bitmap' | 'uvTransform' | 'channelExtract' | 'compositeColor'
 export const MATERIAL_IMAGE_CHANNELS = ['r', 'g', 'b', 'a'] as const
 export type MaterialImageChannel = typeof MATERIAL_IMAGE_CHANNELS[number]
 /** glTF UV convention. Offsets and pivots are in UV units, rotation in degrees. */
@@ -19,6 +19,7 @@ export type MaterialGraphNode = { id: string } & (
   | { kind: 'bitmap'; image: number }
   | { kind: 'uvTransform'; transform: MaterialUvTransform }
   | { kind: 'channelExtract'; channel: MaterialImageChannel }
+  | { kind: 'compositeColor'; opacity: number }
 )
 export interface MaterialPort { id: string; label: string; type: 'color' | 'number' | 'uv' | 'texture-color' | 'texture-data' | 'texture-scalar' }
 export interface MaterialPortRef { node: string; port: string }
@@ -55,20 +56,24 @@ export const MATERIAL_TEXTURE_PORTS = [
 export type MaterialTexturePortId = typeof MATERIAL_TEXTURE_PORTS[number]['id']
 const inputPorts = {
   base: [], color: [], number: [], material: [], output: [...SURFACE_PORTS, ...MATERIAL_TEXTURE_PORTS],
-  mix: [{ ...color, id: 'color1', label: 'Color 1' }, { ...color, id: 'color2', label: 'Color 2' }],
+  mix: [{ ...color, id: 'color1', label: 'Color 1' }, { ...color, id: 'color2', label: 'Color 2' },
+    { ...image, id: 'image1', label: 'Texture 1' }, { ...image, id: 'image2', label: 'Texture 2' }],
+  compositeColor: [{ ...image, id: 'background', label: 'Background' }, { ...image, id: 'foreground', label: 'Foreground' }],
   bitmap: [uv], uvTransform: [], channelExtract: [data],
 } satisfies Record<MaterialGraphKind, readonly MaterialPort[]>
-const outputPorts = { base: SURFACE_PORTS, color: [color], number: [number], material: SURFACE_PORTS, output: [], mix: [color],
-  bitmap: [image, data], uvTransform: [uv], channelExtract: [scalar] }
+const outputPorts = { base: SURFACE_PORTS, color: [color], number: [number], material: SURFACE_PORTS, output: [], mix: [color, image],
+  bitmap: [image, data], uvTransform: [uv], channelExtract: [scalar], compositeColor: [image] }
 
 export const DEFAULT_MATERIAL_GRAPH: MaterialGraph = {
   version: 1, nodes: [],
   links: SURFACE_PORTS.map(({ id }) => ({ from: { node: 'base', port: id }, to: { node: 'output', port: id } })),
 }
 
-/** Return the stable typed socket declarations for a node; ordering is also UI tab ordering. */
-export function materialGraphPorts(kind: MaterialGraphKind, direction: 'input' | 'output'): readonly MaterialPort[] {
-  return direction === 'input' ? inputPorts[kind] : outputPorts[kind]
+/** Return typed sockets in UI tab order. The original two-argument contract
+ * returns v1 sockets, including the two uniform inputs on Mix Color. */
+export function materialGraphPorts(kind: MaterialGraphKind, direction: 'input' | 'output', version: MaterialGraph['version'] = 1): readonly MaterialPort[] {
+  const ports = direction === 'input' ? inputPorts[kind] : outputPorts[kind]
+  return version === 2 ? ports : ports.filter(port => port.type === 'number' || port.type === 'color')
 }
 
 /** Resolve the two built-in nodes and the authored node kinds by stable ID. */
@@ -92,7 +97,7 @@ export function connectMaterialPorts(graph: MaterialGraph, from: MaterialPortRef
 export function validMaterialGraph(value: unknown): value is MaterialGraph {
   const graph = value as MaterialGraph | undefined
   if (!graph || graph.version !== 1 && graph.version !== 2 || !Array.isArray(graph.nodes) || graph.nodes.length > MAX_MATERIAL_GRAPH_NODES
-    || !Array.isArray(graph.links) || graph.links.length > MAX_MATERIAL_GRAPH_NODES * 2 + SURFACE_PORTS.length + MATERIAL_TEXTURE_PORTS.length) return false
+    || !Array.isArray(graph.links) || graph.links.length > MAX_MATERIAL_GRAPH_NODES * (graph.version === 2 ? 4 : 2) + SURFACE_PORTS.length + MATERIAL_TEXTURE_PORTS.length) return false
   const ids = new Set(['base', 'output'])
   for (const node of graph.nodes) {
     if (!node || typeof node.id !== 'string' || !/^[a-z][a-z0-9_]{0,63}$/i.test(node.id) || ids.has(node.id) || !validNode(node, graph.version)) return false
@@ -105,8 +110,8 @@ export function validMaterialGraph(value: unknown): value is MaterialGraph {
     const source = link?.from && materialNodeKind(graph, link.from.node)
     const target = link?.to && materialNodeKind(graph, link.to.node)
     if (!source || !target) return false
-    const from = materialGraphPorts(source, 'output').find(port => port.id === link.from.port)
-    const to = materialGraphPorts(target, 'input').find(port => port.id === link.to.port)
+    const from = materialGraphPorts(source, 'output', graph.version).find(port => port.id === link.from.port)
+    const to = materialGraphPorts(target, 'input', graph.version).find(port => port.id === link.to.port)
     const key = `${link.to.node}.${link.to.port}`
     if (!from || !to || from.type !== to.type || inputs.has(key)) return false
     inputs.add(key)
@@ -146,6 +151,7 @@ function validNode(node: MaterialGraphNode, version: MaterialGraph['version']): 
     case 'material': return hex(node.color) && unit(node.roughness) && unit(node.metalness) && unit(node.specular)
     case 'bitmap': return version === 2 && Number.isInteger(node.image) && node.image >= -1 && node.image < 2048
     case 'channelExtract': return version === 2 && MATERIAL_IMAGE_CHANNELS.includes(node.channel)
+    case 'compositeColor': return version === 2 && unit(node.opacity)
     case 'uvTransform': {
       const t = node.transform
       return version === 2 && !!t && [0, 1, 2, 3].includes(t.set)

@@ -13,6 +13,7 @@ export const MATERIAL_NODE_CATALOG = [
   ['bitmap', 'Bitmap', 'Sample an embedded image'],
   ['uvTransform', 'UV Transform', 'Choose a UV set and place the texture'],
   ['channelExtract', 'Channel Extract', 'Separate one raw image channel'],
+  ['compositeColor', 'Composite Color', 'Place a foreground texture over a background'],
   ['roughness', 'Roughness', 'Surface finish'],
   ['metalness', 'Metallic', 'Metallic response'],
   ['specular', 'Specular', 'Reflection intensity'],
@@ -72,9 +73,10 @@ export function createMaterialNode(target: ModelMaterialTarget, request: Materia
     }
     case 'uvTransform': node = { id, kind, transform: { ...DEFAULT_MATERIAL_UV } }; break
     case 'channelExtract': node = { id, kind, channel: 'r' }; break
+    case 'compositeColor': node = { id, kind, opacity: 1 }; break
     default: node = { id, kind: 'number', channel: kind, value: output[kind] }
   }
-  const version = ['bitmap', 'uvTransform', 'channelExtract'].includes(kind) ? 2 : graph.version
+  const version = ['bitmap', 'uvTransform', 'channelExtract', 'compositeColor'].includes(kind) ? 2 : graph.version
   const layout = position ? { positions: { ...graph.positions, [id]: position } } : {}
   return { patch: { graph: { ...graph, version, nodes: [...graph.nodes, node], ...layout } }, selection: { kind: 'node', id } }
 }

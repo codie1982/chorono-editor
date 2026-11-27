@@ -28,7 +28,7 @@ export function ModelMaterialNodes({ target, active, onSelect, disabled, onChang
   if (!target) return <section aria-label="Material graph" className={styles.panel}><p className={styles.empty}>Select an editable PBR material in Material Slots.</p></section>
   const graph = target.surface.graph ?? DEFAULT_MATERIAL_GRAPH
   const sample = evaluateMaterialGraph(target.surface)
-  const textures = evaluateMaterialTextureGraph(graph)
+  const textures = evaluateMaterialTextureGraph(graph, sample.input)
   const images = MODEL_TEXTURE_INPUTS.flatMap(input => {
     if (textures.output[input[0] as keyof typeof textures.output]) return []
     const index = target.surface[input[0]] ?? -1, name = target.textures?.names[index]
@@ -85,6 +85,8 @@ export function ModelMaterialNodes({ target, active, onSelect, disabled, onChang
           <ModelTextureNodeSettings node={selected} names={target.textures?.names} onChange={update} />
           {'color' in selected && <label className={styles.color}>Color value<input type="color" value={selected.color} onChange={event => update({ color: event.target.value })} /></label>}
           {selected.kind === 'mix' && <ModelNumber label="Factor" min={0} max={1} step={.01} value={selected.factor} onChange={factor => update({ factor })} />}
+          {selected.kind === 'compositeColor' && <ModelNumber label="Foreground opacity" min={0} max={1} step={.01}
+            value={selected.opacity} onChange={opacity => update({ opacity })} />}
           {selected.kind === 'number' && <ModelNumber label="Value" min={0} max={1} step={.01} value={selected.value} onChange={value => update({ value })} />}
           {selected.kind === 'material' && <>
             <ModelNumber label="Specular" min={0} max={1} step={.01} value={selected.specular} onChange={specular => update({ specular })} />

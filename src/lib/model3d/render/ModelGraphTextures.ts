@@ -1,6 +1,7 @@
-import { MathUtils, NoColorSpace, Source, SRGBColorSpace, type BufferGeometry, type Texture } from 'three'
+import { MathUtils, NoColorSpace, Source, SRGBColorSpace, Texture, type BufferGeometry } from 'three'
 import { editorResourceBudget, type ResourceReservation } from '../../resources/budget'
-import { materialUvAffine, type BitmapSample } from '../material/evaluateMaterialTextureGraph'
+import { materialUvAffine, type BlendTextureSample, type MaterialTextureInput, type MaterialTextureSample } from '../material/evaluateMaterialTextureGraph'
+import { blendMaterialImagePixels, type LinearMaterialRgba, type MaterialImageOperation } from '../material/materialImageBlend'
 import type { MaterialImageChannel, MaterialTexturePortId } from '../material/materialGraph'
 import { modelTextureImage } from './modelTextureImage'
 
@@ -15,29 +16,34 @@ export class ModelGraphTextures {
   private readonly entries = new Map<string, Entry>()
   private readonly used = new Set<string>()
   private readonly staged = new Set<string>()
+  private sampled = new WeakMap<MaterialTextureSample, Map<MaterialTexturePortId, Texture>>()
 
   constructor(private readonly sources: readonly Texture[]) {}
 
   /** Resolve one recipe against the owning model's immutable image table.
    * Color consumers use sRGB, scalar consumers sample undecoded bytes. */
-  resolve(sample: BitmapSample, slot: MaterialTexturePortId): Texture {
+  resolve(sample: MaterialTextureSample, slot: MaterialTexturePortId): Texture {
+    const bySlot = this.sampled.get(sample) ?? new Map<MaterialTexturePortId, Texture>()
+    const existing = bySlot.get(slot)
+    if (existing) return existing
+    const texture = this.resolveRecipe(sample, slot)
+    bySlot.set(slot, texture)
+    this.sampled.set(sample, bySlot)
+    return texture
+  }
+
+  private resolveRecipe(sample: MaterialTextureSample, slot: MaterialTexturePortId): Texture {
+    if ('operation' in sample) return this.resolveBlend(sample)
     const source = this.sources[sample.image]
     if (!source) throw new Error('A Bitmap node refers to a missing embedded texture.')
     const role = sample.channel ? NoColorSpace : SRGBColorSpace
     const extract = sample.channel && sample.channel !== nativeChannel[slot] ? sample.channel : undefined
     const key = JSON.stringify([sample.image, sample.uv, role, extract])
-    this.used.add(key)
-    const existing = this.entries.get(key)
-    if (existing) return existing.texture
     const image = extract ? modelTextureImage(source.image) : undefined
     const pixelCount = image ? image.width * image.height : 0
     if (extract && (!image || pixelCount > 4096 * 4096))
       throw new Error('Channel Extract requires a decoded image of at most 16 megapixels.')
-    const reservation = editorResourceBudget.reserve('derived', 2048 + pixelCount * 12)
-    if (!reservation) throw new Error('Material graph maps exceed the managed texture budget.')
-    let texture: Texture | undefined
-    try {
-      texture = source.clone()
+    return this.acquire(key, source, pixelCount * 12, texture => {
       texture.colorSpace = role
       if (extract && image) texture.source = new Source(extractChannelImage(image.image, image.width, image.height, extract))
       if (sample.uv) {
@@ -50,6 +56,44 @@ export class ModelGraphTextures {
         texture.matrix.set(a, b, tx, d, e, ty, 0, 0, 1)
         texture.matrixAutoUpdate = false
       }
+    })
+  }
+
+  /** Evaluate an image blend once per source/parameter combination. Both image
+   * inputs must share dimensions and sampling space for an exact texel pairing. */
+  private resolveBlend(sample: BlendTextureSample): Texture {
+    const input = (value: MaterialTextureInput) => 'image' in value || 'operation' in value ? this.resolve(value, 'map') : value
+    const a = input(sample.first), b = input(sample.second)
+    const template = a instanceof Texture ? a : b instanceof Texture ? b : undefined
+    const first = a instanceof Texture ? modelTextureImage(a.image) : undefined
+    const second = b instanceof Texture ? modelTextureImage(b.image) : undefined
+    const dimensions = first ?? second
+    if (!template || !dimensions || a instanceof Texture && !first || b instanceof Texture && !second)
+      throw new Error('Texture blending requires decoded images.')
+    if (a instanceof Texture && b instanceof Texture && (!sameSampling(a, b)
+      || first!.width !== second!.width || first!.height !== second!.height))
+      throw new Error('Connect textures with the same dimensions, UV mapping and sampler for this blend.')
+    const count = dimensions.width * dimensions.height
+    if (count > 4096 * 1024) throw new Error('Texture blending supports up to four megapixels per input.')
+    const key = JSON.stringify([sample.operation, sample.amount, a instanceof Texture ? a.id : a, b instanceof Texture ? b.id : b])
+    return this.acquire(key, template, count * 16, texture => {
+      texture.source = new Source(blendImages(first?.image ?? a as LinearMaterialRgba, second?.image ?? b as LinearMaterialRgba,
+        dimensions.width, dimensions.height, sample.amount, sample.operation))
+      texture.colorSpace = SRGBColorSpace
+    })
+  }
+
+  /** Reuse current native samples; reserve memory before decoding or baking. */
+  private acquire(key: string, source: Texture, bytes: number, prepare: (texture: Texture) => void): Texture {
+    this.used.add(key)
+    const existing = this.entries.get(key)
+    if (existing) return existing.texture
+    const reservation = editorResourceBudget.reserve('derived', 2048 + bytes)
+    if (!reservation) throw new Error('Material graph maps exceed the managed texture budget.')
+    let texture: Texture | undefined
+    try {
+      texture = source.clone()
+      prepare(texture)
       texture.userData.choronoGraphTexture = true
       texture.needsUpdate = true
       reservation.commit()
@@ -65,6 +109,7 @@ export class ModelGraphTextures {
       if (committed ? !this.used.has(key) : this.staged.has(key)) this.release(key, entry)
     this.used.clear()
     this.staged.clear()
+    this.sampled = new WeakMap()
   }
 
   /** Release pose-owned objects without disposing borrowed decoded images. */
@@ -80,10 +125,7 @@ export class ModelGraphTextures {
 /** Generate an opaque gray data image so any PBR slot can sample its fixed
  * channel. Input samples are decoded image bytes and receive no sRGB curve. */
 function extractChannelImage(image: CanvasImageSource, width: number, height: number, channel: MaterialImageChannel) {
-  const canvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(width, height) : document.createElement('canvas')
-  canvas.width = width; canvas.height = height
-  const context = canvas.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null
-  if (!context) throw new Error('Channel Extract could not read the image.')
+  const { canvas, context } = imageCanvas(width, height)
   context.drawImage(image, 0, 0)
   const pixels = context.getImageData(0, 0, width, height)
   const offset = 'rgba'.indexOf(channel)
@@ -96,6 +138,31 @@ function extractChannelImage(image: CanvasImageSource, width: number, height: nu
   return canvas
 }
 
+/** A short-lived pixel workspace whose result becomes the generated texture. */
+function imageCanvas(width: number, height: number) {
+  const canvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(width, height) : document.createElement('canvas')
+  canvas.width = width; canvas.height = height
+  const context = canvas.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null
+  if (!context) throw new Error('The material graph could not read the image.')
+  return { canvas, context }
+}
+
+/** Bake two aligned input images or uniform linear colors to sRGB RGBA8. */
+function blendImages(a: CanvasImageSource | LinearMaterialRgba, b: CanvasImageSource | LinearMaterialRgba,
+  width: number, height: number, amount: number, operation: MaterialImageOperation) {
+  const { canvas, context } = imageCanvas(width, height)
+  const pixels = (input: CanvasImageSource | LinearMaterialRgba) => {
+    if (Array.isArray(input)) return input as LinearMaterialRgba
+    context.clearRect(0, 0, width, height)
+    context.drawImage(input as CanvasImageSource, 0, 0)
+    return context.getImageData(0, 0, width, height).data
+  }
+  const out = context.createImageData(width, height)
+  blendMaterialImagePixels(out.data, pixels(a), pixels(b), amount, operation)
+  context.putImageData(out, 0, 0)
+  return canvas
+}
+
 /** Fail explicitly when a graph samples a UV set absent from this mesh. */
 export function assertGraphTextureUv(texture: Texture | null, geometry: BufferGeometry): void {
   if (texture?.userData.choronoGraphTexture && !geometry.getAttribute(uvAttributes[texture.channel]))
@@ -105,9 +172,14 @@ export function assertGraphTextureUv(texture: Texture | null, geometry: BufferGe
 /** glTF packs roughness and metalness under one sampler and UV transform. */
 export function assertGraphMetalRoughExport(metal: Texture | null, rough: Texture | null): void {
   if (!metal || !rough || !(metal.userData.choronoGraphTexture || rough.userData.choronoGraphTexture)) return
-  if (metal.matrixAutoUpdate) metal.updateMatrix()
-  if (rough.matrixAutoUpdate) rough.updateMatrix()
-  if (metal.channel !== rough.channel || !metal.matrix.equals(rough.matrix) || metal.wrapS !== rough.wrapS
-    || metal.wrapT !== rough.wrapT || metal.minFilter !== rough.minFilter || metal.magFilter !== rough.magFilter)
+  if (!sameSampling(metal, rough))
     throw new Error('GLB requires matching UV transforms and samplers for Roughness and Metallic Maps. Use the same UV Transform or bake the maps first.')
+}
+
+/** Compare image sampling independently of pixel contents. */
+function sameSampling(a: Texture, b: Texture): boolean {
+  if (a.matrixAutoUpdate) a.updateMatrix()
+  if (b.matrixAutoUpdate) b.updateMatrix()
+  return a.channel === b.channel && a.matrix.equals(b.matrix) && a.wrapS === b.wrapS && a.wrapT === b.wrapT
+    && a.minFilter === b.minFilter && a.magFilter === b.magFilter && a.flipY === b.flipY
 }
