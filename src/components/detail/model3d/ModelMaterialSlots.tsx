@@ -2,7 +2,7 @@
 
 import styles from './ModelTaskWorkspace.module.css'
 
-/** Select the PBR slot in the adjacent Inspector while keeping object selection independent. */
+/** Select the PBR slot being edited in Material Graph, independently of object selection. */
 export function ModelMaterialSlots({ target, slots, active, onSelect }: {
   target?: string; slots: readonly { id: string; name: string; color?: string }[]; active?: string; onSelect(id: string): void
 }) {

@@ -1,54 +1,55 @@
 'use client'
 
-import { Fragment, useState } from 'react'
-import { evaluateMaterialStack, MAX_MATERIAL_NODES, type MaterialNode } from '@/lib/model3d/material/materialStack'
+import { Fragment } from 'react'
+import type { ModelMaterial } from '@/lib/model3d/content/types'
+import { evaluateMaterialStack, type MaterialNode } from '@/lib/model3d/material/materialStack'
 import { MODEL_TEXTURE_INPUTS } from '../texture/ModelTextureWorkspace'
+import { ModelTextureInput, type ModelTextureInputSpec } from '../texture/ModelTextureInput'
+import { ModelMaterialPanel } from '../ModelMaterialPanel'
 import { ModelNumber } from '../ModelNumber'
 import type { ModelMaterialTarget } from './modelMaterialTarget'
 import styles from './ModelMaterialNodes.module.css'
 
 export type MaterialNodeView = 'nodes' | 'stack'
+export type MaterialNodeSelection = { kind: 'base' } | { kind: 'image'; slot: ModelTextureInputSpec[0] } | { kind: 'layer'; id: string }
 const nodeNames = { surface: 'Surface Layer', color: 'Color Layer', roughness: 'Roughness Layer', metalness: 'Metallic Layer' } as const
-const nodeKinds = ['surface', 'color', 'roughness', 'metalness'] as const
 const noNodes: readonly MaterialNode[] = []
 
-/** Two views of one source stack. Adding, ordering and bypassing a layer
- * reconnects the sequence and commits exactly one material edit. */
+/** Edit a selected surface, image binding or layer in either view of the same material. */
 export function ModelMaterialNodes({ target, view, onView, active, onSelect, disabled, onChange }: {
   target?: ModelMaterialTarget; view: MaterialNodeView; onView(view: MaterialNodeView): void
-  active?: string; onSelect(id?: string): void; disabled?: boolean; onChange(stack: readonly MaterialNode[]): void
+  active?: MaterialNodeSelection; onSelect(node?: MaterialNodeSelection): void; disabled?: boolean; onChange(patch: Partial<ModelMaterial>): void
 }) {
-  const [kind, setKind] = useState<MaterialNode['kind']>('surface')
   const stack = target?.surface.stack ?? noNodes
-  const index = stack.findIndex(node => node.id === active), selected = stack[index]
+  const index = active?.kind === 'layer' ? stack.findIndex(node => node.id === active.id) : -1
+  const selected = stack[index]
   const output = target && evaluateMaterialStack(target.surface)
-  /** Add a visible layer seeded from current output factors with a neutral mix. */
-  const add = () => {
-    if (!output || stack.length >= MAX_MATERIAL_NODES) return
-    const common = { id: `node_${crypto.randomUUID().replaceAll('-', '')}`, enabled: true, mix: .5 }
-    const { color, roughness, metalness } = output
-    const node: MaterialNode = kind === 'surface' ? { ...common, kind, color, roughness, metalness }
-      : kind === 'color' ? { ...common, kind, color } : kind === 'roughness' ? { ...common, kind, roughness } : { ...common, kind, metalness }
-    onChange([...stack, node]); onSelect(node.id)
-  }
   /** Rewire the selected stage to the adjacent position without changing its identity. */
   const move = (offset: number) => {
     const next = [...stack], position = index + offset
     if (!selected || position < 0 || position >= stack.length) return
-    next[index] = next[position]; next[position] = selected; onChange(next)
+    next[index] = next[position]; next[position] = selected; onChange({ stack: next })
   }
   /** Update only editable parameters, preserving the node's type and identity. */
   const changeNode = (values: { enabled?: boolean; mix?: number; color?: string; roughness?: number; metalness?: number }) =>
-    onChange(stack.map(node => node.id === active ? { ...node, ...values } : node))
+    onChange({ stack: stack.map(node => node.id === selected?.id ? { ...node, ...values } : node) })
   const chooseNode = (node: MaterialNode, index: number) => <button type="button" className={styles.nodeButton}
-    aria-pressed={selected?.id === node.id} data-enabled={node.enabled} onClick={() => onSelect(node.id)}>
+    aria-pressed={selected?.id === node.id} data-enabled={node.enabled} onClick={() => onSelect({ kind: 'layer', id: node.id })}>
     <strong>{nodeNames[node.kind]}</strong>
     <span>{index + 1} · {node.enabled ? `${Math.round(node.mix * 100)}% mix` : 'Bypassed'}</span>
   </button>
-  const connectedInputs = target ? MODEL_TEXTURE_INPUTS.flatMap(([field, name]) => {
+  const connectedInputs = target ? MODEL_TEXTURE_INPUTS.flatMap(input => {
+    const [field] = input
     const index = target.surface[field] ?? -1, image = target.textures?.names[index]
-    return image ? [{ name, image }] : []
+    return image ? [{ input, image }] : []
   }) : []
+  const selectedInput = active?.kind === 'image' ? connectedInputs.find(({ input }) => input[0] === active.slot)?.input : undefined
+  const base = target && <SurfaceCard title="Base Surface" surface={target.surface} pressed={active?.kind === 'base'} onSelect={() => onSelect({ kind: 'base' })} />
+  const imageNodes = connectedInputs.map(({ input: [field, label], image }) => <button key={field} type="button" className={styles.nodeButton}
+    aria-pressed={selectedInput?.[0] === field} onClick={() => onSelect({ kind: 'image', slot: field })}>
+    <strong>Image Texture</strong>
+    <span title={image}>{label} · {image}</span>
+  </button>)
   return <section aria-label="Material graph" className={styles.panel}>
     <header className={styles.bar}>
       <div role="group" aria-label="Material graph view" className={styles.tabs}>
@@ -56,31 +57,32 @@ export function ModelMaterialNodes({ target, view, onView, active, onSelect, dis
         <button type="button" aria-pressed={view === 'stack'} onClick={() => onView('stack')}>Stack</button>
       </div>
       {target && <span className={styles.target} title={target.title}>{target.title}</span>}
-      <fieldset className={styles.add} disabled={!target || disabled || stack.length >= MAX_MATERIAL_NODES}>
-        <select aria-label="Node type" value={kind} onChange={event => {
-          const next = nodeKinds.find(nodeKind => nodeKind === event.target.value)
-          if (next) setKind(next)
-        }}>{nodeKinds.map(value => <option key={value} value={value}>{nodeNames[value]}</option>)}</select>
-        <button type="button" onClick={add}>Add node</button>
-      </fieldset>
     </header>
     {target && output ? <div className={styles.body}>
       {view === 'nodes' ? <div className={styles.graph} role="region" aria-label="Node connections" tabIndex={0}>
         <div className={styles.chain}>
-          {connectedInputs.length > 0 && <><div className={styles.inputs}>
-            <strong>Texture Inputs</strong>{connectedInputs.map(({ name, image }) => <span key={name} title={image}>{name} · {image}</span>)}
-          </div><Connector /></>}
-          <SurfaceCard title="Base Surface" surface={target.surface} />
+          {imageNodes.length > 0 && <><div className={styles.textureNodes}>{imageNodes}</div><Connector /></>}
+          {base}
           {stack.map((node, i) => <Fragment key={node.id}><Connector bypassed={!node.enabled} />{chooseNode(node, i)}</Fragment>)}
           <Connector /><SurfaceCard title="Material Output" surface={output} />
         </div>
       </div> : <ol className={styles.stack} aria-label="Material stack">
-        <li><SurfaceCard title="Base Surface" surface={target.surface} /></li>
+        {imageNodes.map((node, i) => <li key={connectedInputs[i].input[0]}>{node}</li>)}
+        <li>{base}</li>
         {stack.map((node, i) => <li key={node.id}>{chooseNode(node, i)}</li>)}
         <li><SurfaceCard title="Material Output" surface={output} /></li>
       </ol>}
       <aside aria-label="Material node settings" className={styles.settings}>
-        {selected ? <fieldset disabled={disabled}>
+        {active?.kind === 'base' ? <fieldset disabled={disabled}>
+          <ModelMaterialPanel title="Base Surface" surface={target.surface} textures={target.textures} keyRoot={target.keyRoot} onChange={onChange} />
+        </fieldset> : selectedInput && target.textures ? <fieldset disabled={disabled}>
+          <legend>Image Texture</legend>
+          <ModelTextureInput input={selectedInput} textures={target.textures} value={target.surface[selectedInput[0]] ?? -1}
+            onChange={texture => onChange({ [selectedInput[0]]: texture })} />
+          <div className={styles.actions}><button type="button" onClick={() => {
+            onChange({ [selectedInput[0]]: -1 }); onSelect(undefined)
+          }}>Disconnect image</button></div>
+        </fieldset> : selected ? <fieldset disabled={disabled}>
           <legend>{nodeNames[selected.kind]}</legend>
           <label className={styles.enabled}><input type="checkbox" checked={selected.enabled} onChange={event => changeNode({ enabled: event.target.checked })} />Enabled</label>
           <ModelNumber label="Mix (%)" min={0} max={100} step={1} value={selected.mix * 100} onChange={mix => changeNode({ mix: mix / 100 })} />
@@ -90,21 +92,25 @@ export function ModelMaterialNodes({ target, view, onView, active, onSelect, dis
           <div className={styles.actions}>
             <button type="button" disabled={index === 0} onClick={() => move(-1)}>Move earlier</button>
             <button type="button" disabled={index === stack.length - 1} onClick={() => move(1)}>Move later</button>
-            <button type="button" onClick={() => { onChange(stack.filter(node => node.id !== active)); onSelect(undefined) }}>Remove node</button>
+            <button type="button" onClick={() => { onChange({ stack: stack.filter(node => node.id !== selected.id) }); onSelect(undefined) }}>Remove node</button>
           </div>
-        </fieldset> : <p>{stack.length ? 'Select a node to change its settings.' : 'Add a layer to mix color, roughness or metallic into the base surface.'}</p>}
+        </fieldset> : <p>Select a node to edit its settings.</p>}
       </aside>
     </div> : <p className={styles.empty}>Select an editable PBR material in Material Slots.</p>}
   </section>
 }
 
 /** Display the material factors at the base and at the end of evaluation. */
-function SurfaceCard({ title, surface }: { title: string; surface: Pick<ModelMaterialTarget['surface'], 'color' | 'roughness' | 'metalness'> }) {
-  return <div className={styles.surface}>
+function SurfaceCard({ title, surface, pressed, onSelect }: {
+  title: string; surface: Pick<ModelMaterialTarget['surface'], 'color' | 'roughness' | 'metalness'>; pressed?: boolean; onSelect?(): void
+}) {
+  const values = <>
     <strong>{title}</strong>
     <span><i aria-hidden="true" style={{ backgroundColor: surface.color }} />{surface.color}</span>
     <span>Roughness {Number(surface.roughness.toFixed(3))} · Metallic {Number(surface.metalness.toFixed(3))}</span>
-  </div>
+  </>
+  return onSelect ? <button type="button" className={styles.surface} aria-pressed={pressed} onClick={onSelect}>{values}</button>
+    : <div className={styles.surface}>{values}</div>
 }
 
 /** A socket link for one stage in the same ordering shown by Stack. */

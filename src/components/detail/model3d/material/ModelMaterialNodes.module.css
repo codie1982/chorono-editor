@@ -1,26 +1,25 @@
 .panel { display:flex; height:100%; min-width:0; min-height:0; flex-direction:column; container-type:inline-size; background:var(--desktop-bg,#0b1220); color:var(--desktop-text,#f1f5fa); font-size:12px; }
 .bar { display:flex; flex-wrap:wrap; flex:none; gap:7px 12px; align-items:center; padding:6px 10px; border-bottom:1px solid var(--desktop-line,#32445d); background:var(--desktop-panel,#111c2c); }
-.tabs,.add,.actions { display:flex; gap:5px; align-items:center; }
-.tabs button,.add button,.add select,.actions button { min-height:30px; border:1px solid var(--desktop-line,#32445d); border-radius:4px; padding:3px 8px; background-color:var(--desktop-raised,#19283c); }
+.tabs,.actions { display:flex; gap:5px; align-items:center; }
+.tabs button,.actions button,.library :is(button,.inputSelect) { min-height:30px; border:1px solid var(--desktop-line,#32445d); border-radius:4px; padding:3px 8px; background-color:var(--desktop-raised,#19283c); }
 .tabs button[aria-pressed='true'] { background:var(--desktop-accent,#1e55d6); border-color:var(--desktop-focus,#84c1ff); }
-.add { margin-inline-start:auto; }
-.add select { padding-inline-end:23px; }
-.add button:disabled,.add select:disabled,.actions button:disabled { opacity:.56; }
+.library :disabled,.actions button:disabled { opacity:.56; }
 .target { overflow:hidden; max-width:30ch; color:var(--desktop-muted,#a9b8cc); text-overflow:ellipsis; white-space:nowrap; }
 .body { display:grid; grid-template-columns:minmax(0,1fr) minmax(220px,270px); flex:1; min-height:0; }
 .graph { min-width:0; overflow:auto; background-image:radial-gradient(#2b405a 1px,transparent 1px); background-size:18px 18px; }
 .chain { display:flex; align-items:center; min-width:max-content; min-height:100%; padding:16px; }
-.surface,.inputs,.nodeButton { display:grid; flex:none; align-content:center; width:178px; min-height:76px; gap:5px; padding:9px 10px; border:1px solid var(--desktop-line,#32445d); border-radius:5px; background:var(--desktop-panel,#111c2c); text-align:left; }
-.surface strong,.inputs strong,.nodeButton strong { font-weight:600; }
-.surface span,.inputs span,.nodeButton span,.empty,.settings > p { color:var(--desktop-muted,#a9b8cc); }
-.surface span,.inputs span { display:flex; align-items:center; gap:5px; font-variant-numeric:tabular-nums; }
+.surface,.nodeButton { display:grid; flex:none; align-content:center; width:178px; min-height:76px; gap:5px; padding:9px 10px; border:1px solid var(--desktop-line,#32445d); border-radius:5px; background:var(--desktop-panel,#111c2c); text-align:left; }
+.surface strong,.nodeButton strong,.library strong { font-weight:600; }
+.surface span,.nodeButton span,.empty,.settings > p,.library :is(small,p) { color:var(--desktop-muted,#a9b8cc); }
+.surface span { display:flex; align-items:center; gap:5px; font-variant-numeric:tabular-nums; }
 .surface > span:last-child { font-size:11px; }
 .surface i { width:13px; height:13px; border:1px solid var(--desktop-line,#32445d); border-radius:3px; }
-.inputs span { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.textureNodes { display:grid; gap:6px; }
+.textureNodes span,.nodeButton span[title] { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .nodeButton { width:146px; background:var(--desktop-raised,#19283c); }
 .nodeButton[data-enabled='false'] > strong { color:var(--desktop-muted,#a9b8cc); }
-.nodeButton[aria-pressed='true'] { border-color:var(--desktop-focus,#84c1ff); box-shadow:inset 0 2px var(--desktop-focus,#84c1ff); }
-.nodeButton:hover,.actions button:hover:not(:disabled),.add button:hover:not(:disabled) { border-color:var(--desktop-focus,#84c1ff); }
+:is(.nodeButton,.surface)[aria-pressed='true'] { border-color:var(--desktop-focus,#84c1ff); box-shadow:inset 0 2px var(--desktop-focus,#84c1ff); }
+:is(.nodeButton,button.surface):hover,.actions button:hover:not(:disabled),.library button:hover:not(:disabled) { border-color:var(--desktop-focus,#84c1ff); }
 .connector { flex:none; width:32px; height:16px; color:#82b3dc; }
 .stack { display:grid; align-content:start; gap:4px; min-width:0; overflow:auto; padding:8px 12px; }
 .stack :is(.surface,.nodeButton) { width:100%; min-height:43px; grid-template-columns:minmax(0,1fr) auto; align-items:center; }
@@ -35,11 +34,23 @@
 .actions { flex-wrap:wrap; padding-top:4px; }
 .actions button { min-height:28px; font-size:11px; }
 .empty { padding:12px; }
-.panel :is(button,select,input,.graph):focus-visible { outline:2px solid var(--desktop-focus,#84c1ff); outline-offset:-2px; }
+.library { display:grid; gap:10px; min-width:0; font-size:12px; }
+.libraryLayers { display:grid; gap:6px; min-width:0; }
+.libraryLayers button,.libraryImage summary { display:flex; min-height:46px; align-items:center; justify-content:space-between; gap:8px; padding:6px 9px; text-align:left; }
+.library :is(strong,small) { display:block; }
+.library small { margin-top:2px; font-size:11px; }
+.libraryImage { min-width:0; overflow:hidden; border:1px solid var(--desktop-line,#32445d); border-radius:4px; background:var(--desktop-panel,#111c2c); }
+.libraryImage summary { background:var(--desktop-raised,#19283c); cursor:pointer; list-style:none; }
+.libraryImage summary::-webkit-details-marker { display:none; }
+.libraryImage summary::after { content:'+'; }
+.libraryImage[open] summary::after { content:'−'; }
+.libraryImage fieldset,.libraryImage p { display:grid; gap:8px; min-width:0; padding:9px; }
+.inputSelect { display:block; width:100%; max-width:100%; }
+.panel :is(button,select,input,.graph):focus-visible,.library :is(button,summary,select):focus-visible { outline:2px solid var(--desktop-focus,#84c1ff); outline-offset:-2px; }
 @container (max-width: 1100px) {
   .body { grid-template-columns:minmax(0,1fr) minmax(168px,35%); }
   .chain { flex-direction:column; align-items:stretch; min-width:0; max-width:260px; margin-inline:auto; padding:12px; }
-  .chain :is(.surface,.inputs,.nodeButton) { width:auto; min-height:54px; gap:4px; padding:7px 9px; }
+  .chain :is(.surface,.nodeButton) { width:auto; min-height:54px; gap:4px; padding:7px 9px; }
   .chain .connector { align-self:center; width:20px; height:19px; transform:rotate(90deg); }
   .stack .surface { grid-template-columns:minmax(0,1fr) auto; }
   .stack .surface > span:last-child { grid-column:1/-1; }

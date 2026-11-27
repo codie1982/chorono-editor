@@ -12,7 +12,7 @@ export interface ModelMaterialTarget {
   apply(patch: Partial<ModelMaterial>): Model3DData
 }
 
-/** Resolve one editable PBR source for both the Inspector and node workspace.
+/** Resolve one editable PBR source for the graph, stack and node library.
  * The supplied draft may include a read-only baseline for a legacy import.
  * Applying a patch returns owned scene data through the same command path. */
 export function modelMaterialTarget(data: Model3DData, selection: ModelSelection | undefined, primitive: PrimitiveObject | undefined,
