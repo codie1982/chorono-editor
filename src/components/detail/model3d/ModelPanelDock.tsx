@@ -9,7 +9,8 @@ import { DesktopMenuSlot } from '@/components/desktop/DesktopMenuBar'
 import { useInactiveSurface } from '@/components/ui/useInactiveSurface'
 import type { PanelRegistry } from '@/components/dock/registry'
 import { useDockLayout } from '@/components/dock/useDockLayout'
-import { createModelPanelLayout, migrateMaterialDock, modelPanelOrder, MODEL_PANEL_STORAGE_KEY, REQUIRED_MATERIAL_PANELS, REQUIRED_MODEL_PANELS } from './modelPanelLayout'
+import { createMaterialPair, createModelPanelLayout, findMaterialPair, migrateMaterialDock, modelPanelOrder,
+  MATERIAL_PREVIEW_RATIO, MODEL_PANEL_STORAGE_KEY, REQUIRED_MATERIAL_PANELS, REQUIRED_MODEL_PANELS } from './modelPanelLayout'
 import type { ModelWorkspace } from './modelWorkspaces'
 import styles from '../ItemDetailWorkspace.module.css'
 
@@ -17,16 +18,18 @@ import styles from '../ItemDetailWorkspace.module.css'
  * live in the model detail workspace; layout changes never enter scene Undo. */
 export function ModelPanelDock({ registry, focused, workspace, desktop }: { registry: PanelRegistry; focused: boolean; workspace: ModelWorkspace; desktop?: boolean }) {
   const ids = modelPanelOrder(workspace)
-  const required: readonly string[] = workspace === 'material' ? REQUIRED_MATERIAL_PANELS : REQUIRED_MODEL_PANELS
+  const material = workspace === 'material'
+  const required: readonly string[] = material ? REQUIRED_MATERIAL_PANELS : REQUIRED_MODEL_PANELS
   const createDefault = useCallback(() => createModelPanelLayout(workspace), [workspace])
   const dock = useDockLayout(ids, {
     storageKey: `${MODEL_PANEL_STORAGE_KEY}.${workspace}`, createDefault,
-    requiredPanelIds: required, migrateSaved: workspace === 'material' ? migrateMaterialDock : undefined,
+    requiredPanelIds: required, migrateSaved: material ? migrateMaterialDock : undefined,
   })
   const ref = useRef<HTMLDivElement>(null)
   const compactId = useId()
   const [compact, setCompact] = useState(false)
   const [compactPanel, setCompactPanel] = useState<string>('viewport')
+  const [compactMaterialRatio, setCompactMaterialRatio] = useState(MATERIAL_PREVIEW_RATIO)
   useEffect(() => {
     const host = ref.current
     if (!host) return
@@ -37,24 +40,41 @@ export function ModelPanelDock({ registry, focused, workspace, desktop }: { regi
   const windows = useDockPanelWindows(`model-${workspace}`, !!desktop && !focused)
   const dockedLayout = dockedPanelLayout(dock.layout, windows)
   const visiblePanels = ids.filter(id => !!findLeafOfPanel(dockedLayout, id))
-  const activeCompactPanel = visiblePanels.includes(compactPanel) ? compactPanel : 'viewport'
+  const compactPanels = material ? visiblePanels.filter(id => id !== 'material-graph') : visiblePanels
+  const activeCompactPanel = compactPanels.includes(compactPanel) ? compactPanel : 'viewport'
   const compactViewportHidden = activeCompactPanel !== 'viewport'
   const compactViewport = useInactiveSurface<HTMLDivElement>(compactViewportHidden)
   /** Move focus and activate the adjacent visible panel, wrapping at the ends. */
   const navigateCompactPanels = (event: KeyboardEvent<HTMLDivElement>) => {
-    const index = visiblePanels.findIndex(id => id === activeCompactPanel)
-    const count = visiblePanels.length
+    const index = compactPanels.findIndex(id => id === activeCompactPanel)
+    const count = compactPanels.length
     const indices: Record<string, number> = { ArrowLeft: (index + count - 1) % count, ArrowRight: (index + 1) % count,
       Home: 0, End: count - 1 }
     const next = Object.hasOwn(indices, event.key) ? indices[event.key] : undefined
     if (next === undefined || !count || event.altKey || event.ctrlKey || event.metaKey) return
     event.preventDefault()
-    setCompactPanel(visiblePanels[next])
+    setCompactPanel(compactPanels[next])
     event.currentTarget.querySelectorAll<HTMLButtonElement>('button')[next]?.focus()
   }
   /** Restore a missing panel near its relevant 3D work surface. */
   const showPanel = (id: string) => dock.dispatchRestorePanel(id, id === 'properties' || id === 'timeline' ? 'viewport' : 'explorer')
   const menuRegistry = new Map(Array.from(registry).filter(([id]) => ids.some(candidate => candidate === id)))
+  /** Keep both Material surfaces visible in the compact primary tab, using the saved workspace divider when available. */
+  const renderCompactViewport = () => {
+    if (!material) return registry.get('viewport')?.render()
+    const pair = findMaterialPair(dockedLayout)
+    return <DockLayout node={createMaterialPair(pair?.ratio ?? compactMaterialRatio, pair?.id)} registry={registry} theme="model3d"
+      onTabSelect={() => {}} onResize={(splitId, ratio) => {
+        if (pair) dock.dispatchResize(splitId, ratio)
+        else setCompactMaterialRatio(Math.max(.1, Math.min(.9, ratio)))
+      }} renderLeaf={leaf => {
+        const panel = registry.get(leaf.panels[leaf.activeIndex])
+        return <div className={styles.modelCompactPane}>
+          <h3>{panel?.title}</h3>
+          <div className="min-h-0 flex-1">{panel?.render()}</div>
+        </div>
+      }} />
+  }
   return <section className={styles.modelDock} aria-label="3D panel workspace" ref={ref}>
     {desktop && <>
       <DesktopMenuSlot name="Window" sections={dockWindowSections({
@@ -83,21 +103,23 @@ export function ModelPanelDock({ registry, focused, workspace, desktop }: { regi
     {focused ? <div className="min-h-0 flex-1">{registry.get('viewport')?.render()}</div>
       : compact ? <>
         <div className={styles.modelCompactTabs} data-dock-tabs="" role="tablist" aria-label="3D panels" onKeyDown={navigateCompactPanels}>
-          {visiblePanels.map(id => <button key={id} type="button" role="tab" aria-selected={id === activeCompactPanel}
+          {compactPanels.map(id => <button key={id} type="button" role="tab" aria-selected={id === activeCompactPanel}
             id={`${compactId}-${id}-tab`} aria-controls={id === activeCompactPanel || desktop && id === 'viewport' ? `${compactId}-${id}-panel` : undefined}
             tabIndex={id === activeCompactPanel ? 0 : -1}
-            className={id === activeCompactPanel ? styles.modelCompactTabActive : ''} onClick={() => setCompactPanel(id)}>{registry.get(id)?.title ?? id}</button>)}
+            className={id === activeCompactPanel ? styles.modelCompactTabActive : ''} onClick={() => setCompactPanel(id)}>
+            {material && id === 'viewport' ? 'Viewport & Editor' : registry.get(id)?.title ?? id}
+          </button>)}
         </div>
         {desktop ? <div className="relative min-h-0 flex-1 overflow-hidden">
           <div ref={compactViewport} className="absolute inset-0 overflow-hidden" role="tabpanel" id={`${compactId}-viewport-panel`} aria-labelledby={`${compactId}-viewport-tab`}
             aria-hidden={compactViewportHidden || undefined} hidden={compactViewportHidden}>
-            {registry.get('viewport')?.render()}
+            {renderCompactViewport()}
           </div>
           {compactViewportHidden && <div className="absolute inset-0 overflow-hidden" role="tabpanel" id={`${compactId}-${activeCompactPanel}-panel`} aria-labelledby={`${compactId}-${activeCompactPanel}-tab`}>
             {registry.get(activeCompactPanel)?.render()}
           </div>}
         </div> : <div className="min-h-0 flex-1 overflow-hidden" role="tabpanel" id={`${compactId}-${activeCompactPanel}-panel`} aria-labelledby={`${compactId}-${activeCompactPanel}-tab`}>
-          {registry.get(activeCompactPanel)?.render()}
+          {activeCompactPanel === 'viewport' ? renderCompactViewport() : registry.get(activeCompactPanel)?.render()}
         </div>}
       </> : <DockDragProvider onDrop={dock.dispatchDrop} theme="model3d">
         <div className="relative min-h-0 flex-1 h-full">

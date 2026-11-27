@@ -1,4 +1,4 @@
-.panel { display:flex; height:100%; min-width:0; min-height:0; flex-direction:column; background:var(--desktop-bg,#0b1220); color:var(--desktop-text,#f1f5fa); font-size:12px; }
+.panel { display:flex; height:100%; min-width:0; min-height:0; flex-direction:column; container-type:inline-size; background:var(--desktop-bg,#0b1220); color:var(--desktop-text,#f1f5fa); font-size:12px; }
 .bar { display:flex; flex-wrap:wrap; flex:none; gap:7px 12px; align-items:center; padding:6px 10px; border-bottom:1px solid var(--desktop-line,#32445d); background:var(--desktop-panel,#111c2c); }
 .tabs,.add,.actions { display:flex; gap:5px; align-items:center; }
 .tabs button,.add button,.add select,.actions button { min-height:30px; border:1px solid var(--desktop-line,#32445d); border-radius:4px; padding:3px 8px; background-color:var(--desktop-raised,#19283c); }
@@ -36,10 +36,19 @@
 .actions button { min-height:28px; font-size:11px; }
 .empty { padding:12px; }
 .panel :is(button,select,input,.graph):focus-visible { outline:2px solid var(--desktop-focus,#84c1ff); outline-offset:-2px; }
-@media(max-width:580px) {
+@container (max-width: 1100px) {
+  .body { grid-template-columns:minmax(0,1fr) minmax(168px,35%); }
+  .chain { flex-direction:column; align-items:stretch; min-width:0; max-width:260px; margin-inline:auto; padding:12px; }
+  .chain :is(.surface,.inputs,.nodeButton) { width:auto; min-height:54px; gap:4px; padding:7px 9px; }
+  .chain .connector { align-self:center; width:20px; height:19px; transform:rotate(90deg); }
+  .stack .surface { grid-template-columns:minmax(0,1fr) auto; }
+  .stack .surface > span:last-child { grid-column:1/-1; }
+}
+@container (max-width: 620px) {
+  .target { order:1; flex-basis:100%; }
+}
+@container (max-width: 380px) {
   .body { display:flex; flex-direction:column; overflow:auto; }
   .graph,.stack { flex:none; }
   .settings { flex:none; border-left:0; border-top:1px solid var(--desktop-line,#32445d); }
-  .stack .surface { grid-template-columns:minmax(0,1fr) auto; }
-  .stack .surface > span:last-child { grid-column:1/-1; }
 }

@@ -1,6 +1,6 @@
 'use client'
-import { useRef, useCallback, useState } from 'react'
-import type { DockNode, DockSplit, DockTheme } from './types'
+import { useRef, useCallback, useState, type ReactNode } from 'react'
+import type { DockLeaf, DockNode, DockSplit, DockTheme } from './types'
 import type { PanelRegistry } from './registry'
 import DockLeafComponent from './DockLeaf'
 
@@ -14,6 +14,8 @@ interface Props {
   /** Forwarded by parent split so leaves know which side they're on. */
   collapseSide?: 'h-right' | 'h-left' | 'v-bottom' | 'v-top'
   theme?: DockTheme
+  /** Supply static leaf chrome while retaining normal pointer and keyboard resizing. */
+  renderLeaf?: (leaf: DockLeaf) => ReactNode
 }
 
 /**
@@ -22,9 +24,10 @@ interface Props {
  *  - Leaf nodes  → DockLeafComponent (tabs + body + drop overlay)
  */
 export default function DockLayout({
-  node, registry, onTabSelect, onClosePanel, onResize, onCollapse, collapseSide, theme = 'default',
+  node, registry, onTabSelect, onClosePanel, onResize, onCollapse, collapseSide, theme = 'default', renderLeaf,
 }: Props) {
   if (node.kind === 'leaf') {
+    if (renderLeaf) return renderLeaf(node)
     return (
       <DockLeafComponent
         leaf={node}
@@ -47,6 +50,7 @@ export default function DockLayout({
       onClosePanel={onClosePanel}
       onResize={onResize}
       onCollapse={onCollapse}
+      renderLeaf={renderLeaf}
       theme={theme}
     />
   )
@@ -60,11 +64,12 @@ interface SplitProps {
   onResize:    (splitId: string, ratio: number) => void
   onCollapse?: (leafId: string, collapsed: boolean) => void
   theme: DockTheme
+  renderLeaf?: Props['renderLeaf']
 }
 
 const COLLAPSED_PX = 24
 
-function DockSplitComponent({ split, registry, onTabSelect, onClosePanel, onResize, onCollapse, theme }: SplitProps) {
+function DockSplitComponent({ split, registry, onTabSelect, onClosePanel, onResize, onCollapse, theme, renderLeaf }: SplitProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   /** Suspends the size CSS transition while the user is actively dragging
    *  the splitter so the panel tracks the cursor with zero lag. */
@@ -140,6 +145,7 @@ function DockSplitComponent({ split, registry, onTabSelect, onClosePanel, onResi
           onClosePanel={onClosePanel}
           onResize={onResize}
           onCollapse={onCollapse}
+          renderLeaf={renderLeaf}
           theme={theme}
           collapseSide={aSide}
         />
@@ -179,6 +185,7 @@ function DockSplitComponent({ split, registry, onTabSelect, onClosePanel, onResi
           onClosePanel={onClosePanel}
           onResize={onResize}
           onCollapse={onCollapse}
+          renderLeaf={renderLeaf}
           theme={theme}
           collapseSide={bSide}
         />
