@@ -42,7 +42,8 @@ export function removeModelSceneObjects(data: Model3DData, targets: ModelSceneDe
   if (Array.from(sceneObjectIds).some(id => !data.sceneObjects?.objects.some(object => object.id === id))) throw new Error('A selected 3D scene object no longer exists.')
   const base = sceneObjectIds.size ? { ...data, sceneObjects: { ...data.sceneObjects!, objects: data.sceneObjects!.objects.filter(object => !sceneObjectIds.has(object.id)),
     activeCameraId: sceneObjectIds.has(data.sceneObjects!.activeCameraId ?? '')
-      ? data.sceneObjects!.objects.find(object => object.kind === 'camera' && !sceneObjectIds.has(object.id))?.id : data.sceneObjects!.activeCameraId } } : data
+      ? data.sceneObjects!.objects.find(object => object.kind === 'camera' && !sceneObjectIds.has(object.id))?.id : data.sceneObjects!.activeCameraId },
+    ...(data.boxView?.kind === 'scene-camera' && sceneObjectIds.has(data.boxView.cameraId) ? { boxView: undefined } : {}) } : data
   const source = primitiveIds.size ? { ...base, modeling: { ...base.modeling!, objects: base.modeling!.objects.filter(object => !primitiveIds.has(object.id)) } } : base
   if (!instanceIds.size) return source
   const content = data.content!

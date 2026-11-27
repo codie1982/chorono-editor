@@ -16,6 +16,8 @@ export interface Model3DData {
   realtimeEngine?: import('./renderSettings/modelRenderSettings').ModelRealtimeEngine
   /** Authored cameras and lights; absent in older files. */
   sceneObjects?: import('./source/modelSceneObjects').ModelSceneObjects
+  /** Optional 2D box picture source. Legacy absence uses the active output camera. */
+  boxView?: import('./source/modelBoxView').ModelBoxView
   assetId: string
   position: { x: number; y: number; z: number }
   rotation: { x: number; y: number; z: number }

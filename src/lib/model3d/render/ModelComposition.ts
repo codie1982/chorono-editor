@@ -13,9 +13,10 @@ import { PrimitiveScene } from '../modeling/poly/PrimitiveScene'
 import { PRIMITIVE_SELECTION_INSTANCE } from '../modeling/poly/primitiveSource'
 import { PrimitivePolyView } from '../modeling/poly/PrimitivePolyView'
 import type { PolyProjection, PolySelectionMode } from '../modeling/poly/editSelection'
-import { activeSceneCamera, SCENE_OBJECT_SELECTION_INSTANCE, sceneShadowsEnabled, viewFromCamera } from '../source/modelSceneObjects'
+import { SCENE_OBJECT_SELECTION_INSTANCE, sceneShadowsEnabled } from '../source/modelSceneObjects'
 import { ModelSceneObjectView } from './ModelSceneObjectView'
 import { balancedPbrLighting, type LiveGpuPbrSettings } from '../renderSettings/modelRenderSettings'
+import { modelBoxCamera } from '../source/modelBoxView'
 
 /** A bounded 3D world for one prepared owner. Up to eight imported source
  * slots and 16 authored primitives share a camera/light/depth buffer. Slots
@@ -71,8 +72,7 @@ export class ModelComposition {
     this.placement.scale.setScalar(data.scale)
     this.sceneObjects.configure(data.sceneObjects?.objects ?? [], !!inspection,
       inspection?.isolated && new Set(inspection.isolated.filter(s => s.instanceId === SCENE_OBJECT_SELECTION_INSTANCE).map(s => s.nodeId)))
-    const c = inspection?.camera ?? (activeSceneCamera(data) && viewFromCamera(activeSceneCamera(data)!))
-      ?? { ...data.camera, projection: data.content?.view.projection ?? 'perspective', orthoHeight: data.content?.view.orthoHeight ?? 2.8 }
+    const c = inspection?.camera ?? modelBoxCamera(data)
     this.camera = c.projection === 'orthographic' ? this.orthographic : this.perspective
     const yaw = MathUtils.degToRad(c.yaw), pitch = MathUtils.degToRad(c.pitch), target = new Vector3(c.targetX, c.targetY, c.targetZ)
     this.camera.position.set(c.distance * Math.sin(yaw) * Math.cos(pitch), c.distance * Math.sin(pitch), c.distance * Math.cos(yaw) * Math.cos(pitch)).add(target)

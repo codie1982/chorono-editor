@@ -58,7 +58,9 @@ The outer `Layer.transform` remains 2D composition pixels. `model3d.position/rot
 
 The native Modeling detail view now separates **Polygon / Primitive** and **Spline Extrusion**. Polygon mode can add, select, edit and remove Box, Sphere, Cylinder and Cone objects within the same 3D scene. Their authored source is `model3d.version:4` / `modeling.version:1`; local Undo/Redo, Apply/Cancel, portable save/load and raster output use the existing model detail lifecycle. Spline Extrusion is a visible future mode without mesh creation. Editable-poly topology and modifier stacks are not available yet. MCP/scripts cannot add or change primitive structure; use the native editor and do not invent a structural MCP method.
 
-Use prepared raster previews/image sequences and portable source. Basic/native runtime and standalone HTML exports reject boxed 3D; SVG reports unsupported-layer warnings. Internal surfaces cap the long side at 2048 pixels in this first slice. Never promise imported camera selection, full rig/IK editing, 3D physics or a separate full 3D workspace. Native clip playback and scoped private key editing do not imply bone-curve import to the main Timeline.
+Use prepared raster previews/image sequences and portable source. Basic/native runtime and standalone HTML exports reject boxed 3D; SVG reports unsupported-layer warnings. Internal surfaces cap the long side at 2048 pixels in this first slice. A boxed scene can display its active output camera, a chosen scene camera, a movable box camera, or an imported image/video in the same 2D layer. Full rig/IK editing, 3D physics and a separate full 3D workspace remain outside this scope. Native clip playback and scoped private key editing do not imply bone-curve import to the main Timeline.
+
+For final inner-scene pixels, `start_model3d_render` exports one evaluated 3D frame through its enabled output camera to the local Chorono Render service. Poll `get_model3d_render_job` for the completed image path or failure; `cancel_model3d_render` aborts an active job. This works even when the 2D box is displaying pre-rendered media. These tools do not render the surrounding 2D motion graphics, create a video or add the output as an asset. See `docs/tr/model3d-mcp-render.md` for limits and lifecycle.
 
 ## Save and export
 
@@ -67,6 +69,7 @@ Use prepared raster previews/image sequences and portable source. Basic/native r
 | Editable portable project | `save_project`; local blob media is embedded and the scene remains editable |
 | Reopen existing work | `list_projects`, then `load_project` by project name |
 | Clean frame for inspection | `render_preview`; returns actual PNG image content |
+| Final 3D scene frame | `start_model3d_render`, then `get_model3d_render_job`; PNG/JPEG/WebP from Chorono Render |
 | Runtime playback data | `export_runtime`; preserves visual layers/visibility, embedded assets, timelines, parameters, wires, state machines and initial state. Physics ownership/recipes stay source-only because committed bake playback is carried by ordinary tracks. Inspect optimization and validation diagnostics. |
 | Vector still | `export_svg`; report unsupported-feature/export warnings |
 | Frame sequence | `export_sequence`; ZIP of images, bounded workload, no audio |
