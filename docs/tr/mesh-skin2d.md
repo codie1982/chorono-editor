@@ -17,12 +17,36 @@ v0.6.0 ve v0.7.0–v0.9.0 kapsamları bu çalışmayla değiştirilmez.
 | S6 — esnek zincirler | Bekliyor | Rüzgârla sürülen açısal esneklik, sönüm, hareketli kök, collider ve deterministik bake. Bütün kumaş solver'ına bağımlı değildir. |
 | S7 — birleşik üretim kabulü | Bekliyor | Ada/Piko rig'leri, çim/saç/kol örnekleri, paket sürümlü Player/SDK kabulü ve final render kanıtı. |
 
-Son skin adayında 604 test dosyası / 4.315 test geçti. Production build (lint ve
+Son skin adayında 604 test dosyası / 4.316 test geçti. Production build (lint ve
 TypeScript dahil), MCP build ve workspace compatibility kontrolü de geçti.
 Özel tarayıcı fixture'ında 0/1000/2000/4000 ms dokulu çiçek, sayısal ağırlık
 değişimi, tek stroke/tek Undo ve portable round-trip gözlendi. Animasyon
 anahtarlı kemik pozlarıdır; rüzgâr fiziği veya iki hikâyenin üretim kabulü olarak
 sunulmaz. S0–S2 dışındaki programın tamamlandığı anlamına gelmez.
+
+### Aday kabul kaydı — 28 Kasım 2026
+
+Kaynak aday: `976166f614090e0a145642f5ef2664779bf2e6c9`,
+`codex/editor-v0.10.0`. İlk uygulama: `246af19f`; sonraki düzeltme çıktı
+karelerindeki animasyonlu singular kemik/mesh matrislerini de reddeder.
+Aşağıdaki kontroller bu adayın kaynak ağacında çalıştırıldı; bu kaydı ekleyen
+sonraki commit yalnız bu belgeyi değiştirir.
+
+| Kontrol | Sonuç |
+| --- | --- |
+| `npm test -- --maxWorkers=4` | 604 dosya / 4.316 test geçti, 61.39 s. |
+| `npm run build` | Geçti; lint, TypeScript ve production çıktı tamamlandı. |
+| `npm run mcp:build` | Geçti. |
+| `npm run compat:check -- --workspace ..` | Geçti; yayınlanmış paketlerde skin desteği `unsupported`, kayıt dışı sibling'lar `unverified`. |
+| `git diff --check` | Geçti. |
+| Production renderer/panel/fırça fixture | 0/1000/2000/4000 ms, numeric edit, paint/Undo, portable round-trip ve console kontrol edildi. |
+
+Build uyarıları: bu dilimde değiştirilmemiş `applicationBuildInfo.ts` named
+JSON import uyarısı; MCP CJS bundle'da Chamfer/Fillet/Outline worker'larının
+`import.meta` uyarıları. Bunlar giderilmiş gibi raporlanmaz.
+Bağlı kullanıcı projesinde canlı MCP/ana dock kabulü, gerçek final-film render'ı,
+SDK paket kabulü ve S3–S7 tamamlanmış değildir. Özel test sunucusu/sekmesi kabul
+sonunda kapatıldı; tekrar üretim komutu aşağıdadır.
 
 ## Skin sözleşmesi ve girişler
 
@@ -54,6 +78,9 @@ Bone bind matrisi `Cj = inverse(Bj_bind) × M_bind`; current mesh-local palette
 Bağsız vertex rest pozunda kalır. Göreli ağırlıklar 0..1 ve toplamları 1'dir
 (kaynak doğrulama toleransı 1e-6). Envelope, tek kemiğe %30 göreli ağırlık
 yazıp normalize etmeyi beklemenin yerine kullanılan bağımsız etkidir.
+Doğrusal karışım büyük eklem açılarında hacmi otomatik korumaz; sonuç ağırlık
+dağılımına ve topolojiye bağlıdır. Dirsek/yanak için corrective morph ve derinlik
+boyunca gerçek Twist bu dilimin uygulanmış yetenekleri değildir.
 
 Sıra: statik geometry modifier stack → typed Timeline/parametre/link/IK
 materyalizasyonu → live skin → mevcut object/parent render dönüşümü.
