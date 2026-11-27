@@ -620,14 +620,17 @@ async function exerciseProductionDesigns(application, page, profile, screenshot)
   }, output)
   await exportButton.click()
   await exporter.getByText('GLB ready to save.', { exact: true }).waitFor()
+  let bytes
   for (let attempt = 0; attempt < 80; attempt += 1) {
-    try { await realpath(output); break }
+    try {
+      const partial = await readFile(output)
+      if (partial.length >= 12 && partial.readUInt32LE(8) === partial.length) { bytes = partial; break }
+    }
     catch (error) { if (error.code !== 'ENOENT') throw error }
     await delay(100)
   }
-  const bytes = await readFile(output)
+  assert.ok(bytes, 'The GLB download completed with its declared byte length.')
   assert.equal(bytes.toString('ascii', 0, 4), 'glTF')
-  assert.equal(bytes.readUInt32LE(8), bytes.length)
 
   await page.getByRole('button', { name: 'Cancel', exact: true }).click()
   await page.getByRole('button', { name: 'Discard & return', exact: true }).click()
