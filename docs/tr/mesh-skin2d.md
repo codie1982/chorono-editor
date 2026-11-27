@@ -4,6 +4,17 @@
 Entegrasyon dalı: `codex/editor-v0.10.0`; başlangıç: `7d0bebe0`.
 v0.6.0 ve v0.7.0–v0.9.0 kapsamları bu çalışmayla değiştirilmez.
 
+## 28 Kasım kapsam düzeltmesi — sprite/skin ve üretim araçları
+
+Kalan yazılım işleri ve yeni Texture/Image/Sprite, Video Editor, ayak teması,
+otomatik rüzgâr, vertex Z ve kalıcı yüzey maskesi/deformasyon teslimlerinin
+**güncel uygulama sırası** [birleşik üretim ve yüzey planındadır](production-authoring-and-surface-plan.md).
+Aşağıdaki S0–S7 kimlikleri tarihsel dilimleri izler; yeni sırayla karıştırılmaz.
+Sprite veya mevcut skin/key ile yapılabilen baş/yüz/saç/eklem hareketleri
+motor eksiği değildir. Karakter çizimleri ve ağırlık/poz hazırlığı üretim işidir.
+Corrective/pose authoring ve genel full-body araçları, bu üretim yönteminin
+zorunlu önkoşulu olarak tutulmaz.
+
 ## Durum ve teslim sırası
 
 | Dilim | Durum | Kabul / kalan iş |
@@ -13,9 +24,9 @@ v0.6.0 ve v0.7.0–v0.9.0 kapsamları bu çalışmayla değiştirilmez.
 | S2 — ağırlık authoring | Uygulandı; skin dilimi kabulü geçti | Sayısal vertex ağırlıkları, Add/Subtract/Replace/Smooth viewport fırçası, kilitler, otomatik başlangıç dağılımı, tek Undo ve native MCP/Script. |
 | S3 — 2.5D | Paralel Z + eğimli kart/kamera uygulandı; vertex XYZ/Bend/Twist bekliyor | [Görünüm/çıktı ayrımı, depth kilidi, X/Y eğim ve kamera pozu](depth25d.md). Kart renderer perspektif UV/depth test kullanır; per-vertex hacim üretmez. |
 | S4 — kumaş ve sıvı | Mevcut V10-3/V10-4/V10-5 planları | Solver/backend kapıları, pin/field/collider, farklı typed cache'ler ve uçtan uca bake. |
-| S5 — ileri karakter | Bekliyor | Corrective morph, yüzey soketleri, el kavrama ve ayak temas aralıkları. |
+| S5 — karakter/temas | F1 bekliyor; genel ileri rig ayrı | Mevcut IK korunur. Ayak plant/lock/release ve sınırlı pelvis telafisi geliştirmedir. Sprite/skin ile yüz/poz hazırlığı üretim işidir; corrective/ileri full-body ayrı isteğe bağlı araçtır. |
 | S6 — esnek zincirler | Bekliyor | Rüzgârla sürülen açısal esneklik, sönüm, hareketli kök, collider ve deterministik bake. Bütün kumaş solver'ına bağımlı değildir. |
-| S7 — birleşik üretim kabulü | Bekliyor | Ada/Piko rig'leri, çim/saç/kol örnekleri, paket sürümlü Player/SDK kabulü ve final render kanıtı. |
+| S7 — birleşik üretim kabulü | Bekliyor | Ada/Piko sprite+skin üretimi, çim/saç/kol, temas/iz, Texture/Sprite ve Video Editor iş akışı, paket sürümlü Player/SDK ve final render kanıtı. |
 
 Son skin adayında 604 test dosyası / 4.316 test geçti. Production build (lint ve
 TypeScript dahil), MCP build ve workspace compatibility kontrolü de geçti.
@@ -175,6 +186,6 @@ uygulandı. O ilk dilimde kamera yalnız Z'de hareket ediyordu. Güncel kart/kam
 dilimi ayrıca X/Y eğim, optik kamera XY/XYZ dönüş animasyonu ve ayrı inceleme/çıktı
 sunar; v1 sahnelerin kardeş sırası/çerçevesi korunur.
 Eğimli kartlar perspektif UV/GPU depth kullanır; yerel XYZ yüzey ve Bend/Twist hâlâ ayrı kabul kapısındadır.
-S5/S6'da corrective morph, yüzey soketi, temas ve gerçek esnek zincir hesabı
-tamamlanır; skin ağırlığı fiziksel sertlik olarak yeniden yorumlanmaz.
+Yeni F1/D1–D3/W1 dilimlerinde ayak teması, yüzey izi ve gerçek esnek zincir
+hesabı geliştirilir. Corrective/ileri yüz rig'i ayrı authoring kapsamıdır; skin ağırlığı fiziksel sertlik olarak yeniden yorumlanmaz.
 Çiçek/16 çim/kol/saç ile Ada/Piko provaları birleşik kabulün zorunlu parçalarıdır.
