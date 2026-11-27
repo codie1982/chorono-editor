@@ -8,6 +8,8 @@
   "scripts": {
     "dev": "next dev -p 2000",
     "build": "next build",
+    "desktop:build": "node packages/desktop/build.mjs",
+    "desktop:smoke": "node packages/desktop/smoke.mjs",
     "start": "next start -p 2000",
     "lint": "next lint",
     "test": "vitest run",
@@ -15,6 +17,8 @@
     "perf:prepare": "node scripts/perf/prepare.mjs",
     "perf:serve": "node scripts/perf/serve.mjs",
     "build:runtime": "tsup",
+    "build:runtime:render3d": "node scripts/build-runtime-render3d.mjs",
+    "compat:check": "node scripts/check-playback-compatibility.mjs",
     "dev:mcp": "CHORONO_MCP_ENABLED=1 next dev -H 127.0.0.1 -p 2000",
     "start:mcp": "CHORONO_MCP_ENABLED=1 next start -H 127.0.0.1 -p 2000",
     "mcp:build": "node scripts/build-mcp.mjs",

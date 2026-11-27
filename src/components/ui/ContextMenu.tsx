@@ -3,6 +3,7 @@ import {
   useEffect, useRef, useState, useCallback, type ReactNode,
 } from 'react'
 import { createPortal } from 'react-dom'
+import { usePanelOwnerDocument } from './panelOwnerDocument'
 import { placeContextMenu } from './ContextMenuPlacement'
 
 // ── Menu item types ─────────────────────────────────────────────────────────
@@ -62,11 +63,11 @@ interface ContextMenuProps {
  *     reach the submenu without it closing on transit) and on click
  */
 export default function ContextMenu({ x, y, items, onClose }: ContextMenuProps) {
-  // Render nothing during SSR / before document is available
-  if (typeof document === 'undefined') return null
+  const doc = usePanelOwnerDocument()
+  if (!doc) return null
   return createPortal(
     <MenuLayer x={x} y={y} items={items} onClose={onClose} root />,
-    document.body,
+    doc.body,
   )
 }
 
@@ -133,14 +134,17 @@ function MenuLayer({
   useEffect(() => {
     const el = ref.current
     if (!el) return
-    const r  = el.getBoundingClientRect()
+    const r = el.getBoundingClientRect()
+    const viewport = el.ownerDocument.defaultView
+    if (!viewport) return
     setPos(placeContextMenu({ x, y, parentLeft, width: r.width, height: r.height,
-      viewportWidth: window.innerWidth, viewportHeight: window.innerHeight }))
+      viewportWidth: viewport.innerWidth, viewportHeight: viewport.innerHeight }))
   }, [x, y, parentLeft])
 
   // ── Global listeners (root only): click-outside + Escape ─────────────────
   useEffect(() => {
-    if (!root) return
+    const viewport = ref.current?.ownerDocument.defaultView
+    if (!root || !viewport) return
     const onDown = (e: MouseEvent) => {
       // Walk both the parent menu DOM and any open submenu's DOM. Because
       // submenus are sibling MenuLayers we can't use ref.contains alone —
@@ -148,13 +152,13 @@ function MenuLayer({
       if (!isInsideAnyMenu(e.target as Node)) onClose()
     }
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
-    window.addEventListener('mousedown', onDown, true)
-    window.addEventListener('contextmenu', onDown, true)
-    window.addEventListener('keydown', onKey)
+    viewport.addEventListener('mousedown', onDown, true)
+    viewport.addEventListener('contextmenu', onDown, true)
+    viewport.addEventListener('keydown', onKey)
     return () => {
-      window.removeEventListener('mousedown', onDown, true)
-      window.removeEventListener('contextmenu', onDown, true)
-      window.removeEventListener('keydown', onKey)
+      viewport.removeEventListener('mousedown', onDown, true)
+      viewport.removeEventListener('contextmenu', onDown, true)
+      viewport.removeEventListener('keydown', onKey)
     }
   }, [root, onClose])
 

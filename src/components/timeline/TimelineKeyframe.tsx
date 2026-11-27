@@ -4,6 +4,8 @@ import type { KeyGlyphAccessibility } from './glyphs'
 
 const EASING_OPTS: EasingType[] = ['linear', 'easeOut', 'easeIn', 'easeInOut', 'hold']
 
+import type { KeyGlyphShape } from '@/lib/timeline/glyphs/KeyGlyphLayout'
+
 interface Props {
   kf: Keyframe
   /** Screen-px X position — caller already applied previewMs override if dragging */
@@ -21,10 +23,11 @@ interface Props {
   /** Double-click — opens inline value editor in TimelinePanel. */
   onDoubleClick?: (e: React.MouseEvent<HTMLDivElement>) => void
   glyphAccessibility?: KeyGlyphAccessibility
+  shape?: KeyGlyphShape
 }
 
 /**
- * Single diamond on a track.
+ * Native key control with the lane’s glyph and a full-size pointer target.
  *
  * Behaviour:
  *   • click            → replace selection with this kf
@@ -34,7 +37,7 @@ interface Props {
  */
 export default function TimelineKeyframe({
   kf, x, y, isSelected, isDragging,
-  onSelect, onDelete, onSetEasing, onPointerDown, onContextMenu, onDoubleClick, glyphAccessibility,
+  onSelect, onDelete, onSetEasing, onPointerDown, onContextMenu, onDoubleClick, glyphAccessibility, shape,
 }: Props) {
 
   const colorClass = isSelected
@@ -48,7 +51,7 @@ export default function TimelineKeyframe({
 
   return (
     <div
-      className="absolute group z-10"
+      className={`absolute group z-10 ${shape === 'rectangle' ? 'flex h-[14px] w-[14px] items-center justify-center rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-300' : ''}`}
       data-kf-id={kf.id}
       data-glyph-control=""
       tabIndex={0}
@@ -73,7 +76,7 @@ export default function TimelineKeyframe({
       onContextMenu={onContextMenu}
       onDoubleClick={onDoubleClick}
     >
-      <div className={`w-3 h-3 rotate-45 cursor-ew-resize border transition-transform
+      <div className={`${shape === 'rectangle' ? 'w-[5px] h-2 rounded-[1px]' : 'w-3 h-3 rotate-45'} cursor-ew-resize border transition-transform
         ${colorClass}
         ${isDragging || isSelected ? 'scale-125' : 'hover:scale-125'}`} />
 

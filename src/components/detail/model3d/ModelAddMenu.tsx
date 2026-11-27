@@ -9,8 +9,8 @@ export interface ModelAddAsset { id: string; name: string; ready: boolean }
  * beside their rows; activation creates and selects a source object. The
  * disabled spline row records the future modeling path. Hold timers are
  * instance-local and released on unmount. */
-export function ModelAddMenu({ assets, candidate, onCandidate, canAddPrimitive, canAddModel, canAddSceneObject, viewportWidth, onAddPrimitive, onAddModel, onAddCamera, onAddLight }: {
-  assets: readonly ModelAddAsset[]; canAddPrimitive: boolean; canAddModel: boolean; canAddSceneObject: boolean; viewportWidth: number
+export function ModelAddMenu({ assets, candidate, onCandidate, canAddPrimitive, canAddModel, canAddSceneObject, viewportWidth, onAddPrimitive, onAddModel, onAddCamera, onAddLight, openLeft }: {
+  assets: readonly ModelAddAsset[]; canAddPrimitive: boolean; canAddModel: boolean; canAddSceneObject: boolean; viewportWidth: number; openLeft?: boolean
   candidate: string; onCandidate(id: string): void
   onAddPrimitive(kind: PrimitiveKind): void; onAddModel(assetId: string): void
   onAddCamera(projection: 'perspective' | 'orthographic'): void
@@ -28,7 +28,8 @@ export function ModelAddMenu({ assets, candidate, onCandidate, canAddPrimitive, 
   }
   const add = (kind: PrimitiveKind) => { cancelHold(); onAddPrimitive(kind) }
   const chosenAsset = assets.find(asset => asset.id === candidate)
-  return <section aria-label="Add 3D object" className="absolute left-10 top-0 z-30 w-48 rounded border border-slate-600 bg-[#111827] p-2 text-xs text-slate-100 shadow-2xl">
+  const flyoutPosition = openLeft ? 'right-full top-0' : viewportWidth < 440 ? 'left-0 top-full' : 'left-full top-0'
+  return <section aria-label="Add 3D object" className={`p-2 text-xs ${openLeft ? '' : 'absolute left-10 top-0 z-30 w-48 rounded border border-slate-600 bg-[#111827] text-slate-100 shadow-2xl'}`}>
     <h2 className="mb-1 px-1 text-[11px] font-semibold uppercase tracking-wide text-cyan-300">Add object</h2>
     <div className="relative" onPointerLeave={() => { cancelHold(); setExpanded(false) }}>
       <button type="button" aria-label="Add Box; hover or hold for polygon shapes" title="Add Box · hover or hold for more shapes"
@@ -41,7 +42,7 @@ export function ModelAddMenu({ assets, candidate, onCandidate, canAddPrimitive, 
         <PrimitiveIcon kind="box" /><span className="min-w-0 flex-1 truncate">Polygon / Primitive</span><span aria-hidden="true" className="text-slate-400">›</span>
       </button>
       {expanded && <div role="group" aria-label="Polygon primitive shapes"
-        className={`absolute z-40 flex w-max max-w-[min(12rem,calc(100vw-2rem))] items-center gap-1 overflow-x-auto rounded border border-slate-600 bg-[#172235] p-1 shadow-2xl ${viewportWidth < 440 ? 'left-0 top-full' : 'left-full top-0'}`}>
+        className={`absolute z-40 flex w-max max-w-[min(12rem,calc(100vw-2rem))] items-center gap-1 overflow-x-auto rounded border border-slate-600 bg-[#172235] p-1 shadow-2xl ${flyoutPosition}`}>
         {kinds.map(kind => <button key={kind} type="button" aria-label={`Add ${kind}`} title={`Add ${kind}`}
           disabled={!canAddPrimitive} onClick={() => add(kind)}
           className="flex h-8 w-8 shrink-0 items-center justify-center rounded border border-slate-600 bg-slate-800 text-slate-100 hover:border-cyan-400 hover:bg-sky-800 focus-visible:outline-2 focus-visible:outline-cyan-300 disabled:opacity-40">
@@ -63,7 +64,7 @@ export function ModelAddMenu({ assets, candidate, onCandidate, canAddPrimitive, 
           {kind === 'camera' ? <CameraIcon /> : <LightIcon />}<span className="flex-1 capitalize">{kind}</span><span aria-hidden="true">›</span>
         </button>
         {flyout === kind && <div role="group" aria-label={`${kind} types`}
-          className={`absolute z-40 min-w-36 rounded border border-slate-600 bg-[#172235] p-1 shadow-2xl ${viewportWidth < 440 ? 'left-0 top-full' : 'left-full top-0'}`}>
+          className={`absolute z-40 min-w-36 rounded border border-slate-600 bg-[#172235] p-1 shadow-2xl ${flyoutPosition}`}>
           {(kind === 'camera' ? ['perspective', 'orthographic'] as const : ['directional', 'point', 'spot'] as const).map(option =>
             <button key={option} type="button" disabled={!canAddSceneObject} onClick={() => kind === 'camera'
               ? onAddCamera(option as 'perspective' | 'orthographic') : onAddLight(option as 'directional' | 'point' | 'spot')}

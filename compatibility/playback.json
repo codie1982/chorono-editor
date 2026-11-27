@@ -1,0 +1,47 @@
+{
+  "contractVersion": 1,
+  "features": {
+    "web-player-json": "Web Player Scene JSON",
+    "boxed-3d": "GLB/glTF model layers with PBR",
+    "web-hdr": "HDR display output"
+  },
+  "targets": {
+    "player": {
+      "repo": "chorono-embed",
+      "current": "0.2.0",
+      "releases": {
+        "0.1.0": { "web-player-json": "unsupported", "boxed-3d": "unsupported", "web-hdr": "unsupported" },
+        "0.2.0": { "web-player-json": "supported", "boxed-3d": "conditional", "web-hdr": "conditional" }
+      }
+    },
+    "runtime": {
+      "repo": "chorono-runtime",
+      "current": "0.2.0",
+      "releases": {
+        "0.1.0": { "web-player-json": "unsupported", "boxed-3d": "unsupported", "web-hdr": "unsupported" },
+        "0.2.0": { "web-player-json": "supported", "boxed-3d": "conditional", "web-hdr": "conditional" }
+      }
+    },
+    "android": {
+      "repo": "chorono-android-sdk",
+      "current": "1.0.0",
+      "releases": {
+        "1.0.0": { "web-player-json": "unsupported", "boxed-3d": "unsupported", "web-hdr": "unsupported" }
+      }
+    },
+    "ios": {
+      "repo": "chorono-ios-sdk",
+      "current": "0.1.0",
+      "releases": {
+        "0.1.0": { "web-player-json": "unsupported", "boxed-3d": "unsupported", "web-hdr": "unsupported" }
+      }
+    },
+    "wordpress": {
+      "repo": "chorono-wordpress-plugin",
+      "current": "1.0.6",
+      "releases": {
+        "1.0.6": { "web-player-json": "unsupported", "boxed-3d": "unsupported", "web-hdr": "unsupported" }
+      }
+    }
+  }
+}

@@ -66,16 +66,21 @@ export class RuntimeOptimizer {
         ...tl,
         tracks: tl.tracks.map(track => {
           if (track.keyframes.length < 3) return track
+          if (track.controller || track.modifiers?.length || track.easeCurve || track.timeWarp || track.multiplierCurve
+            || track.outOfRange || track.keyframes.some(key => key.segmentModifiers?.length)) return track
           const kept = [track.keyframes[0]]
           for (let i = 1; i < track.keyframes.length - 1; i++) {
             const prev = track.keyframes[i - 1]
             const curr = track.keyframes[i]
             const next = track.keyframes[i + 1]
-            // Drop middle if all three values are identical AND easing is constant ('hold' or 'linear')
+            // Only strictly ordered, constant-valued linear/hold spans are
+            // invariant. Cubic tangents and tied keys can affect either span.
             if (
+              prev.timeMs < curr.timeMs && curr.timeMs < next.timeMs &&
               prev.value === curr.value &&
               curr.value === next.value &&
-              prev.easing.type === curr.easing.type
+              (prev.easing.type === 'linear' || prev.easing.type === 'hold') &&
+              (curr.easing.type === 'linear' || curr.easing.type === 'hold')
             ) {
               continue
             }

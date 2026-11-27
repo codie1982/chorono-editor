@@ -30,20 +30,20 @@ function SettingsSection({ id, title, expanded, onToggle, children }: {
  * Sections expose only capabilities with real consumers; unavailable geometry
  * LOD is described as status rather than an inert select. */
 export function ModelViewportSettings({ settings, showGrid, gridAvailable, onShowGrid, onChange, disabled, cameraPreview, onCameraPreview,
-  cameras, safeArea, onSafeArea, clipNear, clipFar, onClipNear, onClipFar, frame, onFrame, onUseView, onFrameSelection }: {
+  cameras, safeArea, onSafeArea, clipNear, clipFar, onClipNear, onClipFar, frame, onFrame, onUseView, onFrameSelection, embedded }: {
   settings: ModelMeasurementSettings; showGrid: boolean; gridAvailable: boolean; onShowGrid(value: boolean): void
   onChange(patch: Partial<ModelMeasurementSettings>): void; disabled: boolean
   cameraPreview: string; onCameraPreview(value: string): void; cameras: readonly ModelSceneCamera[]
   safeArea: boolean; onSafeArea(value: boolean): void
   clipNear: number; clipFar: number; onClipNear(value: number): void; onClipFar(value: number): void
   frame: ViewportFrame; onFrame(value: ViewportFrame): void
-  onUseView(): void; onFrameSelection(): void
+  onUseView(): void; onFrameSelection(): void; embedded?: boolean
 }) {
   const [open, setOpen] = useState<ReadonlySet<SectionId>>(() => new Set(initialOpen))
   const section = (id: SectionId, title: string, children: ReactNode) => <SettingsSection id={id} title={title} expanded={open.has(id)}
     onToggle={() => setOpen(current => { const next = new Set(current); next.has(id) ? next.delete(id) : next.add(id); return next })}>{children}</SettingsSection>
   const grid = fromModelMeters(settings.gridBaseMeters, settings)
-  return <section aria-label="3D viewport settings" className="absolute left-12 top-2 z-20 max-h-[min(33rem,calc(100%-1rem))] w-[min(19rem,calc(100%-3.5rem))] overflow-y-auto rounded border border-slate-600 bg-[#111827] p-2 text-xs text-slate-200 shadow-2xl">
+  return <section aria-label="3D viewport settings" className={`p-2 text-xs ${embedded ? '' : 'absolute left-12 top-2 z-20 max-h-[min(33rem,calc(100%-1rem))] w-[min(19rem,calc(100%-3.5rem))] overflow-y-auto rounded border border-slate-600 bg-[#111827] text-slate-200 shadow-2xl'}`}>
     <h2 className="px-1 pb-2 text-xs font-semibold text-cyan-300">Viewport settings</h2>
     {section('camera', 'Camera', <>
       <label className="block space-y-1"><span>Preview camera</span>

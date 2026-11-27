@@ -54,8 +54,8 @@ import styles from './ItemDetailWorkspace.module.css'
  * feed inspection/rendering; edits go through validated native key commands.
  * Imported GLB skeleton/animation data remains outside this numeric clip editor.
  */
-export function ModelDetailWorkspace({ session, editor: main, onClose }: {
-  session: ItemDetailSession; editor: EditorStateReturn; timeMs: number; onClose(): void
+export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, toolHost }: {
+  session: ItemDetailSession; editor: EditorStateReturn; timeMs: number; onClose(): void; desktop?: boolean; toolHost?: HTMLDivElement | null
 }) {
   const content = session.animation!
   const draft = useEditorState(content.initial, undefined, DRAFT_HISTORY)
@@ -224,7 +224,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose }: {
         onChange={change} onRemove={remove} disabled={stale} />
     </div> },
     { id: 'viewport', title: '3D Viewport', closable: false, render: () => <div className={styles.preview} style={{ height: '100%' }}>
-      <ModelViewport model={model} resource={primary} lookup={lookup} selection={selection} selections={selections} isolated={isolated}
+      <ModelViewport desktop={desktop} toolHost={toolHost} model={model} resource={primary} lookup={lookup} selection={selection} selections={selections} isolated={isolated}
         onSelect={select} onSelectMany={selectMany} onSelectAll={selectAll} onDeleteSelected={deleteSelected}
         editSelection={editSelection ?? undefined} onEditPick={selectPoly} onExitEditMode={() => setEditSelection(null)}
         onOpenContextMenu={(target, x, y) => openContextMenu(target, undefined, x, y)}
@@ -312,10 +312,10 @@ export function ModelDetailWorkspace({ session, editor: main, onClose }: {
       <ModelContentTimeline content={content} model={model} selection={selection} onSelectObject={target => select(target)} />
     </fieldset> },
   ])
-  return <DetailWorkspaceShell session={session} main={main} draft={draft} dirty={model.dirty} draftError={model.error} clipMode
+  return <DetailWorkspaceShell desktop={desktop} session={session} main={main} draft={draft} dirty={model.dirty} draftError={model.error} clipMode
     focus={focused} onFocusChange={setFocused} onEscape={() => { if (!editSelection) return false; setEditSelection(null); return true }} onClose={onClose}>
     <ModelWorkspaceNavigation workspace={workspace} onWorkspace={next => { if (next !== 'modeling') setEditSelection(null); setWorkspace(next) }} />
-    <ModelPanelDock key={workspace} registry={registry} focused={focused} workspace={workspace} />
+    <ModelPanelDock key={workspace} registry={registry} focused={focused} workspace={workspace} desktop={desktop} />
     {contextMenu && <ContextMenu x={contextMenu.x} y={contextMenu.y} onClose={() => setContextMenu(null)}
       items={buildModelSceneContextMenu({
         selectionCount: contextSelections.length, selectableCount: visibleTargets.length,

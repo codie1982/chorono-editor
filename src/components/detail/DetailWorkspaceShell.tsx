@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { EditorStateReturn } from '@/app/hooks/useEditorState'
 import type { ItemDetailSession } from '@/lib/editor/detail'
+import { DesktopMenuSlot, editorMenuAction } from '@/components/desktop/DesktopMenuBar'
 import styles from './ItemDetailWorkspace.module.css'
 
 export const DRAFT_HISTORY = Object.freeze({ maxSteps: 20, maxBytes: 16 * 1024 ** 2, maxNodes: 100000 })
@@ -12,8 +13,8 @@ const button = detailButton
  * draft; this shell owns Back/Cancel confirmation and the single atomic main
  * commit. No source history or camera state leaks across editor contexts.
  */
-export function DetailWorkspaceShell({ session, main, draft, dirty, draftError, clipMode = false, focus: controlledFocus, onFocusChange, onEscape, onClose, children }: {
-  session: ItemDetailSession; main: EditorStateReturn; draft: EditorStateReturn; dirty: boolean;
+export function DetailWorkspaceShell({ session, main, draft, dirty, draftError, clipMode = false, focus: controlledFocus, onFocusChange, onEscape, onClose, children, desktop }: {
+  session: ItemDetailSession; main: EditorStateReturn; draft: EditorStateReturn; dirty: boolean; desktop?: boolean
   draftError?: string | null; clipMode?: boolean; focus?: boolean; onFocusChange?(focused: boolean): void;
   /** Return true after consuming Escape for a nested view-only mode. */
   onEscape?(): boolean; onClose(): void; children: ReactNode
@@ -56,10 +57,14 @@ export function DetailWorkspaceShell({ session, main, draft, dirty, draftError, 
       }
       if (!draft.isTransactionActive()) event.stopPropagation()
     }}>
-    <header className={styles.header}>
+    {desktop && <DesktopMenuSlot name="Edit" sections={[{ label: 'Detail history', items: [
+      editorMenuAction('Undo', draft.undo, !draft.canUndo || draft.isTransactionActive()),
+      editorMenuAction('Redo', draft.redo, !draft.canRedo || draft.isTransactionActive()),
+    ] }]} />}
+    <header className={`${styles.header} ${desktop ? 'desktop-surface' : ''}`}>
       <button ref={backRef} type="button" className={button} onClick={requestExit}>← Back</button>
       <nav className={styles.crumbs} aria-label="Detail breadcrumb">
-        <button type="button" className={button} onClick={requestExit}>Scene</button><span aria-hidden="true">›</span>
+        <button type="button" className={button} onClick={requestExit}>{session.projectModel ? '3D Scenes' : 'Scene'}</button><span aria-hidden="true">›</span>
         <span aria-current="page" className={styles.name}>{session.layer.name}</span>
       </nav>
       <div className={styles.actions}>
@@ -68,7 +73,7 @@ export function DetailWorkspaceShell({ session, main, draft, dirty, draftError, 
         <button type="button" className={button} disabled={!draft.canRedo || draft.isTransactionActive()} onClick={draft.redo}>Redo</button>
         <button type="button" className={button} aria-pressed={focus} onClick={() => onFocusChange ? onFocusChange(!focus) : setLocalFocus(!focus)}>Focus view</button>
         <button type="button" className={button} onClick={requestExit}>Cancel</button>
-        <button type="button" className={`${button} !bg-sky-700`} disabled={stale || draft.isTransactionActive()} onClick={apply}>Apply &amp; return</button>
+        <button type="button" className={`${button} ${desktop ? 'desktop-primary' : '!bg-sky-700'}`} disabled={stale || draft.isTransactionActive()} onClick={apply}>Apply &amp; return</button>
       </div>
     </header>
     {confirmExit && <div role="group" aria-label="Unsaved detail changes" className={styles.decision}>
@@ -81,7 +86,7 @@ export function DetailWorkspaceShell({ session, main, draft, dirty, draftError, 
     {(error || draftError) && <div role="alert" className={styles.notice}>{error || draftError}</div>}
     {children}
     <footer className={styles.footer}><span>Draft only · Apply creates one main Undo step</span>
-      <span>{clipMode ? 'Private content Timeline · outer keys remain in the scene' : 'Static content controls · existing keys are preserved'}</span>
+      <span>{session.projectModel ? 'Project 3D scene · private Timeline' : clipMode ? 'Private content Timeline · outer keys remain in the scene' : 'Static content controls · existing keys are preserved'}</span>
       <span>History: up to 20 steps / 16 MiB policy · {draft.historyBudget.retainedSteps} retained</span></footer>
   </section>
 }

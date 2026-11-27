@@ -1,3 +1,4 @@
+import { withoutProjectModelScenes } from '../../model3d/source/projectModelScenes'
 import { flattenBooleanOperationsForOutput } from '../../booleanOperations/projectOperations'
 import { compositionForOutput } from '../../paint/paintSource'
 import { assertModelPlaybackExport } from '../../model3d/source/modelCapabilities'
@@ -8,11 +9,16 @@ import {OutputResources,editorOutputResources,outputJson,type OutputScope} from 
 import {renderHTMLDocument} from '../html/htmlExport'
 import {runtimePackageInScope} from '../runtime/RuntimeOutput'
 import {legacyRuntimeInScope} from '../runtime/LegacyRuntimeOutput'
+import {defaultRuntimeSceneCompiler} from '../runtime/RuntimeSceneCompiler'
+import {portableSceneInScope} from '../portable'
+import {webPlaybackRequirements} from '../../player/PlaybackCompatibility'
 import {svgInScope} from '../vector/SVGOutput'
 import type {ResourceLease} from '../../resources/residency'
 import type {SceneTextKind,SceneTextOptions,TextOutputResult,TextDownloadResult} from './types'
 import { historyAssets } from '../../editor/session/SessionProject'
 import { sessionProjectInScope } from '../../editor/session/SessionProjectOutput'
+import { exportEditableLottie } from '../../format/lottie/LottieExporter'
+import { sceneSourceData } from '../../format/scene/sceneSourceData'
 
 export interface TextOutputExecution{signal?:AbortSignal;resources?:OutputResources}
 const TEXT_BYTES=64*1024**2
@@ -58,13 +64,23 @@ export async function sceneTextInScope(scene:ChronoScene,kind:SceneTextKind,scop
   if(kind==='html')return htmlInScope(scene,scope,signal,options)
   const temporary=scope.child()
   try{
-    const value=kind==='runtime-json'?runtimePackageInScope(scene,temporary)
+    if(kind==='lottie-json'){
+      const measured=measureJson(sceneSourceData(scene),{maxBytes:TEXT_BYTES})
+      const value=temporary.own(Math.max(1,measured.nodes*256),()=>exportEditableLottie(scene,options.lottie)).value
+      const text=outputJson(scope,value,{maxBytes:TEXT_BYTES,maxChars:TEXT_BYTES,space:2})
+      scope.check(signal)
+      return describeText(text.value,`${name}.lottie.json`,'application/json')
+    }
+    const value=kind==='web-player-json'?await portableSceneInScope(defaultRuntimeSceneCompiler.compile(scene),temporary,signal)
+      .then(webScene=>({...webScene,playbackRequirements:webPlaybackRequirements(webScene)}))
+      :kind==='runtime-json'?await runtimePackageInScope(scene,temporary,signal)
       :kind==='legacy-runtime-json'?legacyRuntimeInScope(scene,temporary,options.runtime)
       :options.session?await sessionProjectInScope(options.session.history,options.session.sessionId,temporary,signal):scene
     const text=outputJson(scope,value,{maxBytes:TEXT_BYTES,maxChars:TEXT_BYTES,space:2})
     const warnings=kind==='runtime-json'&&'warnings' in value?
       scope.own(Math.max(1,value.warnings.reduce((sum,warning)=>sum+warning.message.length*2+64,0)),()=>value.warnings.map(warning=>warning.message)).value:[]
-    const filename=kind==='runtime-json'?`${name}.runtime.json`:kind==='legacy-runtime-json'?`${name}.runtime.json`:`${name}.json`
+    const filename=kind==='web-player-json'?`${name}.web-player.json`
+      :kind==='runtime-json'||kind==='legacy-runtime-json'?`${name}.runtime.json`:`${name}.json`
     scope.check(signal);return describeText(text.value,filename,'application/json',warnings)
   }finally{temporary.dispose()}
 }
@@ -75,7 +91,7 @@ export async function sceneTextInScope(scene:ChronoScene,kind:SceneTextKind,scop
  * Optional strings are bounded to 4096 UTF-16 units before native replacement.
  */
 async function htmlInScope(scene:ChronoScene,scope:OutputScope,signal:AbortSignal|undefined,options:SceneTextOptions):Promise<TextOutputResult>{
-  scene = flattenBooleanOperationsForOutput(scene)
+  scene = flattenBooleanOperationsForOutput(withoutProjectModelScenes(scene))
   scene = { ...scene, composition: compositionForOutput(scene.composition) }
   const temporary=scope.child()
   try{

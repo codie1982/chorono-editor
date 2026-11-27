@@ -22,6 +22,9 @@ export interface BlurEffectDefinition extends EffectDefinition {
 export const blurEffect: EffectPlugin<BlurEffectDefinition> = {
   type: 'blur',
   alphaSafe: true,
+  toBacking: (effect, backing) => ({ ...effect, params: { ...effect.params,
+    radius: (effect.params.radius ?? 0) * (backing.scaleX + backing.scaleY) / 2,
+  } }),
   regionPadding: effect => (effect.params.radius ?? 0) > 0 && !gpuImageEffects.supportsRegionBlur()
     ? null : gaussianRegionPadding(effect.params.radius ?? 0),
   apply: withEffectSurfaces<BlurEffectDefinition>((input, effect, surfaces) => {

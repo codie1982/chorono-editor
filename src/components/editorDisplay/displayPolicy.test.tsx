@@ -14,6 +14,12 @@ describe('editor display capability policy', () => {
       expect(editorDisplayState({ width, height, finePointer: true })).toBe('too-small')
     }
   })
+  it('admits the compact packaged editor at its minimum without lowering the web minimum', () => {
+    const compact = { width: 820, height: 560, finePointer: true }
+    expect(editorDisplayState(compact, true)).toBe('supported')
+    expect(editorDisplayState(compact)).toBe('too-small')
+    expect(editorDisplayState({ ...compact, height: 559 }, true)).toBe('too-small')
+  })
   it('uses pointer capabilities instead of user-agent names or screen width alone', () => {
     expect(editorDisplayState({ width: 1920, height: 1080, finePointer: false })).toBe('pointer-required')
     expect(editorDisplayState({ width: 1024, height: 768, finePointer: false })).toBe('too-small')

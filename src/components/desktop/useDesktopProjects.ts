@@ -1,0 +1,214 @@
+'use client'
+
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useOutputOperation } from '@/components/export/hooks/useOutputOperation'
+import { acquireSceneText } from '@/lib/export/text'
+import { createWelcomeProject, type WelcomeProjectSettings } from '@/lib/editor/welcomeProject'
+import type { HistoryState } from '@/lib/editor/history'
+import { toast } from '@/lib/toast/toast'
+import type { ChronoScene } from '@/lib/types'
+import { desktopProjects, type DesktopProject, type LoadProjectScene, type OpenedDesktopProject, type ProjectFile } from './desktopProjects'
+
+type ProjectSettings = WelcomeProjectSettings & { custom: boolean; copy: boolean }
+
+/** Owns the association between one live editor document and its folder.
+ * All scene reads use the normal portable loader. Disk operations serialize
+ * committed source and never change the saved revision on a stale result. */
+export function useDesktopProjects({ scene, documentSignal, getRevision, getHistory, sessionId, recoveredId, load, adopt, canSwitch, onProjectReady }: {
+  scene: ChronoScene
+  documentSignal: AbortSignal
+  getRevision(): number
+  getHistory(): HistoryState
+  sessionId: string
+  recoveredId?: string
+  load: LoadProjectScene
+  adopt(scene: ChronoScene, id?: string): void
+  canSwitch(): boolean
+  onProjectReady(): void
+}) {
+  const api = desktopProjects()
+  const operation = useOutputOperation(documentSignal)
+  const [project, setProject] = useState<DesktopProject | null>(null)
+  const [recent, setRecent] = useState<DesktopProject[]>([])
+  const [defaultFolder, setDefaultFolder] = useState('')
+  const [location, setLocation] = useState('')
+  const [tree, setTree] = useState<ProjectFile[]>([])
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [savedRevision, setSavedRevision] = useState<number | null>(null)
+  const locked = useRef(false)
+  const active = useRef<DesktopProject | null>(null)
+
+  const refreshRecent = useCallback(async () => {
+    if (!api) return []
+    const result = await api.list()
+    setRecent(result.projects)
+    setDefaultFolder(result.defaultFolder)
+    return result.projects
+  }, [api])
+
+  useEffect(() => {
+    if (!api) return
+    let valid = true
+    refreshRecent().then(async cards => {
+      const matches = cards.filter(card => card.available && card.id === recoveredId)
+      if (matches.length !== 1 || !valid || locked.current || active.current) return
+      locked.current = true
+      setBusy(true)
+      try {
+        const opened = await api.openRecent(matches[0].key)
+        if (!valid) return
+        await api.activate(opened.project.key)
+        if (!valid) return
+        active.current = opened.project
+        setProject(opened.project)
+        // Recovered edits may be newer than the copy currently on disk.
+        setSavedRevision(null)
+      } finally {
+        locked.current = false
+        if (valid) setBusy(false)
+      }
+    }).catch(failure => { if (valid) setError((failure as Error).message) })
+    return () => { valid = false }
+  }, [api, recoveredId, refreshRecent])
+
+  const refreshTree = useCallback(async () => {
+    const current = active.current
+    const files = api && current ? await api.tree(current.key) : []
+    if (current === active.current) setTree(files)
+  }, [api])
+
+  useEffect(() => {
+    if (!api || !project) { setTree([]); return }
+    const refresh = () => void refreshTree().catch(failure => setError((failure as Error).message))
+    refresh()
+    return api.onFilesChanged(message => {
+      if (message) toast.warning('Could not use the project output folder', { detail: message })
+      refresh()
+    })
+  }, [api, project, refreshTree])
+
+  /** Replacing the live workspace is explicit whenever disk state is older. */
+  const allowReplacement = () => {
+    if (locked.current || !canSwitch()) return false
+    const dirty = active.current ? savedRevision !== getRevision() : recoveredId || getRevision() > 0
+    return !dirty || window.confirm('Replace the current workspace? Save a copy first if you want to keep your changes.')
+  }
+
+  /** Present native command errors in the project center and editor. */
+  const run = async (work: () => Promise<void>) => {
+    if (!api || locked.current) return
+    locked.current = true
+    setBusy(true)
+    setError('')
+    try { await work() }
+    catch (failure) {
+      const message = (failure as Error).message
+      setError(message)
+      toast.error('Project operation failed', { detail: message })
+    } finally {
+      locked.current = false
+      setBusy(false)
+    }
+  }
+
+  const read = async (text: string, name: string, id?: string) => {
+    let failure: Error | undefined
+    const loaded = await load(new File([text], name, { type: 'application/json' }),
+      parsed => adopt(parsed, id), error => { failure = error })
+    if (failure) throw failure
+    return loaded
+  }
+
+  /** The native target becomes active only after successful scene adoption. */
+  const open = async (opened: OpenedDesktopProject | null, expectedRevision = getRevision()) => {
+    if (!api || !opened || documentSignal.aborted || !canSwitch()) return
+    if (expectedRevision !== getRevision()) { await refreshRecent(); throw new Error('The workspace changed while the project was opening. Open it again from Recent Projects.') }
+    if (!await read(opened.scene, opened.project.name + '.chorono.json', opened.project.id)) return
+    await api.activate(opened.project.key)
+    active.current = opened.project
+    setProject(opened.project)
+    setSavedRevision(getRevision())
+    setLocation('')
+    onProjectReady()
+    await refreshRecent()
+  }
+
+  const create = (settings: ProjectSettings) => {
+    if (!api || (!settings.copy && !allowReplacement()) || !canSwitch()) return
+    void run(async () => {
+      const { name, custom } = settings
+      const revision = getRevision()
+      if (!settings.copy) {
+        const initial = createWelcomeProject({ ...settings, name: name.trim() || 'Untitled Project' })
+        await open(await api.create({ name, custom, scene: JSON.stringify(initial) }), revision)
+        return
+      }
+      await operation.run(signal => acquireSceneText(scene, 'editor-json', { session: { sessionId, history: getHistory() } }, { signal }),
+        async (lease, context) => {
+          const created = await api.create({ name, custom, scene: lease.value.text, preserveComposition: true })
+          if (!context.isCurrent()) return
+          await open(created, revision)
+        }, message => { setError(message); toast.error('Could not create project copy', { detail: message }) })
+    })
+  }
+
+  const save = (checkpoint = false) => {
+    if (!api || !project || !canSwitch()) return
+    const revision = getRevision()
+    void run(async () => {
+      await operation.run(signal => acquireSceneText(scene, 'editor-json', { session: { sessionId, history: getHistory() } }, { signal }),
+        async (lease, context) => {
+          await api.save(project.key, lease.value.text, checkpoint)
+          if (!context.isCurrent()) return
+          setSavedRevision(revision)
+          await refreshTree()
+          toast.success(checkpoint ? 'Project version saved' : 'Project saved', { detail: project.folder })
+        }, message => { setError(message); toast.error('Could not save project', { detail: message }) })
+    })
+  }
+
+  const restore = (file: ProjectFile) => {
+    if (!api || !project || locked.current || !canSwitch() || !window.confirm('Replace the current workspace with this version? Its disk file will change only when you select Save Project.')) return
+    void run(async () => {
+      const text = await api.readVersion(project.key, file.path)
+      if (!documentSignal.aborted && canSwitch() && await read(text, file.name, project.id)) {
+        setSavedRevision(null)
+        onProjectReady()
+        toast.success('Project version opened')
+      }
+    })
+  }
+
+  const clear = () => {
+    active.current = null
+    setProject(null)
+    setSavedRevision(null)
+    void api?.activate(null).catch(failure => setError((failure as Error).message))
+  }
+
+  return {
+    project, recent, defaultFolder, location, tree, error, busy, dirty: savedRevision !== getRevision(),
+    allowReplacement, create, save, restore, clear,
+    openFolder: () => {
+      const revision = getRevision()
+      if (api && allowReplacement()) void run(async () => open(await api.open(), revision))
+    },
+    openRecent: (key: string) => {
+      const revision = getRevision()
+      if (api && allowReplacement()) void run(async () => open(await api.openRecent(key), revision))
+    },
+    chooseDestination: () => { if (api) void run(async () => { const folder = await api.chooseDestination(); if (folder) setLocation(folder) }) },
+    useDefault: () => setLocation(''),
+    refreshTree: () => void run(refreshTree),
+    reveal: (path: string) => { if (api && project) void run(() => api.reveal(project.key, path)) },
+    importAsset: (file: ProjectFile, onImport: (file: File) => unknown) => {
+      if (api && project && canSwitch()) void run(async () => {
+        const data = await api.readAsset(project.key, file.path)
+        if (!documentSignal.aborted && canSwitch()) await onImport(new File([new Uint8Array(data)], file.name))
+      })
+    },
+  }
+}
+
+export type DesktopProjectController = ReturnType<typeof useDesktopProjects>

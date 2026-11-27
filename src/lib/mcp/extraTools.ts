@@ -18,6 +18,8 @@ const projectName = {
   type: 'string',
   description: 'Project basename, optionally ending in .chorono.json. Starts with a letter/digit; at most 100 characters before extension, using letters, digits, dots, underscores or hyphens. No paths or "..".',
 }
+const renderProfile = { type:'string', enum:['final-native','final-high'],
+  description:'Final Native draws at delivery resolution. Final High draws at 2× per axis before downsampling.' }
 const rigidMaterial = {
   type: 'object', additionalProperties: false,
   description: 'Optional physical material. Omitted fields use density 1, friction 0.2, restitution 0.2 and airFriction 0.01.',
@@ -250,7 +252,7 @@ export const EXTRA_TOOLS: ToolDefinition[] = [
     'Inspect an actual PNG frame from a connected editor without changing the scene. Returns an MCP image plus JSON text with revision, width, height and timeMs. With no time/timelines/parameters, captures the live runtime state. For a timed or parameter-overridden state-machine frame specify timelineIds. Use evaluate_frame for values; it cannot prove visual quality. Oversized previews fail.', {
       timeMs, timelineIds,
       width: { type: 'integer', minimum: 16, maximum: 2048, description: 'Output width in pixels; aspect ratio is preserved. Default min(1280, composition.width). Output is limited to 4,194,304 pixels; source composition to 16,777,216 pixels.' },
-      parameters,
+      parameters, profile:renderProfile,
     }, [], true),
   extra('render_audio_preview', 'Render an actual stereo WAV preview (up to 10 seconds) through the shared audio mixer. Saves a playable WAV and returns measured peak/RMS/clipping. PNG/evaluate_frame cannot verify audio. Specify timelineIds for state-machine scenes.', { name: exportName, startMs: { type: 'number', minimum: 0, description: 'Mix start time in milliseconds; defaults to zero.' }, durationMs: { type: 'number', exclusiveMinimum: 0, maximum: 10000, description: 'Preview duration in milliseconds; defaults to remaining composition duration capped at 10000.' }, timelineIds, sampleRate: { type: 'integer', enum: [44100, 48000], description: 'Output sample rate in Hz: 44100 or 48000.' } }, [], true),
   extra('export_audio', 'Mix the selected timeline audio to an actual stereo PCM WAV (up to 120 seconds, 24 MB). Applies gain automation, fades, pan and saved master gain. Specify timelineIds for state-machine scenes.', { name: exportName, startMs: { type: 'number', minimum: 0, description: 'Mix start time in milliseconds; defaults to zero.' }, durationMs: { type: 'number', exclusiveMinimum: 0, maximum: 120000, description: 'Export duration in milliseconds; defaults to remaining composition duration capped at 120000.' }, timelineIds, sampleRate: { type: 'integer', enum: [44100, 48000], description: 'Output sample rate in Hz: 44100 or 48000.' } }),
@@ -299,7 +301,7 @@ export const EXTRA_TOOLS: ToolDefinition[] = [
     'Render PNG animation frames into a ZIP from the connected scene, using composition duration/resolution. Writes .zip in the configured project directory/exports without overwriting. Returns JSON text with path, bytes, sha256, revision and warnings. Limited to 300 frames, 4,194,304 pixels/frame and a 24 MiB ZIP; exceeding limits fails. No audio or MP4 encoding. Use render_preview for one frame or save_project for editable source.', {
       name: exportName,
       fps: { type: 'number', minimum: 1, maximum: 60, description: 'Frames per second; defaults to composition.frameRate. Reduce duration, resolution or FPS if export limits are exceeded.' },
-      timelineIds,
+      timelineIds, profile:renderProfile,
     }),
   extra('bake_rigid_bodies',
     'Run the deterministic Matter.js fixed-step solver for supported root rectangle layers and publish ordinary transform tracks plus a versioned rigid-bake ownership record as one undoable scene transaction. Dense solver samples and runtime objects are not stored in scene JSON. Prefer prepare_rigid_body_bake plus status/preview/commit when the result must be reviewed or cancelled.',
@@ -339,15 +341,15 @@ export const EXTRA_TOOLS: ToolDefinition[] = [
     'Publish one ready, reviewed bake preview as ordinary editable tracks and provenance in a single undoable source edit. A replacement defaults to preserving edited output and refuses hash conflicts; set replaceEdited:true only for an explicit destructive Replace choice. Read get_scene immediately before commit and pass its expectedRevision/readToken.',
     { jobId: bakeJobId, replaceEdited: { type: 'boolean', description: 'Default false. True explicitly replaces edited/legacy output for a job prepared with replaceRecordId.' } }, ['jobId']),
   extra('render_2d',
-    'Render one PNG still or a complete 2D video source from the connected scene. auto prefers a running Chorono Render service and transfers frames there for final PNG/MP4 output; when unavailable it falls back to a local PNG or PNG-sequence ZIP written under the configured exports directory. This does not mutate the editable scene.', {
+    'Render one PNG still or a complete 2D video from the connected scene. The installed editor writes MP4 through integrated Chorono Render, with an explicit PNG-sequence fallback. A web editor connected to the legacy companion can transfer PNG frames. Local files are written under the configured exports directory. Source is unchanged.', {
       name: { ...exportName, description: 'Optional local output basename and Chorono Render title. No path components; existing local files are never overwritten.' },
       intent: { type: 'string', enum: ['still', 'video'], description: 'still renders one frame at timeMs; video samples the complete composition duration.' },
-      backend: { type: 'string', enum: ['auto', 'chorono', 'builtin'], description: 'auto (default) prefers Chorono Render and falls back to the built-in renderer. chorono refuses when the service is unavailable; builtin never contacts it.' },
+      backend: { type: 'string', enum: ['auto', 'chorono', 'builtin'], description: 'auto (default) uses the available render backend by intent. builtin requests local PNG/ZIP. chorono requires the legacy companion on the web and uses the installed encoder in desktop.' },
       timeMs: { type: 'number', minimum: 0, description: 'Still-frame composition time in milliseconds; defaults to the current editor playhead. Ignored for video.' },
       fps: { type: 'number', minimum: 1, maximum: 60, description: 'Sampling frame rate; defaults to composition.frameRate. Used for video and recorded with transferred stills.' },
       scale: { type: 'number', minimum: 1, maximum: 4, description: 'Integer-like output resolution multiplier from 1 to 4; dimensions and memory limits still apply.' },
       background: { type: 'string', enum: ['scene', 'transparent'], description: 'Use the saved scene background or preserve PNG alpha. MP4 finishing composites transparent pixels on black.' },
-      timelineIds,
+      timelineIds, profile:renderProfile,
     }, ['intent']),
   extra('import_asset',
     'Import supplied base64 file bytes through the editor import pipeline as one undoable scene edit, including a self-contained GLB 2 or glTF 2 model. Returns JSON text with revision, scene summaries and addedLayerIds; parser/validation errors do not commit. No arbitrary local path or server-side URL fetch is accepted. Use list_assets to reuse existing assets; load_project restores a saved Chorono project.', {

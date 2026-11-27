@@ -30,6 +30,9 @@
  */
 
 /** @type {import('next').NextConfig} */
-const nextConfig = { experimental: { serverComponentsExternalPackages: ['quickjs-emscripten'] } };
+const nextConfig = {
+  ...(process.env.CHORONO_DESKTOP_BUILD === '1' ? { output: 'standalone' } : {}),
+  experimental: { serverComponentsExternalPackages: ['quickjs-emscripten'] },
+};
 
 export default nextConfig;

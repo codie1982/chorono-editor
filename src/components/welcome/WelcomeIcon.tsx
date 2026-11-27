@@ -1,6 +1,10 @@
 import type { CSSProperties } from 'react'
 
 const paths = {
+  home: 'm3 10 9-7 9 7v10h-6v-6H9v6H3V10Z',
+  box: 'm12 2 9 5v10l-9 5-9-5V7l9-5ZM3 7l9 5 9-5m-9 5v10',
+  film: 'M3 5h18v14H3zM7 5v14M17 5v14M3 12h4m10 0h4',
+  game: 'M8 8h8c3 0 4 2 5 6s-1 5-3 3l-2-2H8l-2 2c-2 2-4 1-3-3s2-6 5-6Zm0 2v4m-2-2h4m6 0h.01m2 2h.01',
   arrow: 'M5 12h14m-6-6 6 6-6 6',
   folder: 'M3 7V5h6l2 2h10v12H3V7Zm0 0h18',
   plus: 'M12 5v14M5 12h14',

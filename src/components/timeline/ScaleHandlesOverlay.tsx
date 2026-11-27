@@ -1,213 +1,123 @@
 'use client'
-// ── ScaleHandlesOverlay (BL-07) ───────────────────────────────────────────────
-// On-canvas drag handles for proportionally scaling a multi-keyframe
-// selection's timing. Two grippers — at the selection's earliest and latest
-// keyframe times — sit just below the ruler. Dragging either edge changes the
-// span: the opposite end stays anchored (the pivot), and every selected kf
-// is repositioned via pivot + (oldOffset × scaleFactor).
-//
-// Visual + commit handled here; the scaling math lives in makeScaleKeysCmd.
 
 import { useRef, useState, useCallback, useEffect } from 'react'
 
+type Edge = 'start' | 'end'
+type Gesture = { pointerId: number; edge: Edge; pivot: number; original: number; pointerStart: number; handle: HTMLButtonElement; onBlur(): void }
+
 interface Props {
-  onBegin?: () => void
-  onCancel?: () => void
-  /** Selection's earliest keyframe time (ms). */
   minMs: number
-  /** Selection's latest keyframe time (ms). */
   maxMs: number
-  /** Time → x pixel within the timeline scroll container. */
-  msToScreenPx: (timeMs: number) => number
-  /** x pixel → time (used during drag to read the cursor's new time). */
-  clientXToMs: (clientX: number) => number
-  /** Composition duration (clamp). */
+  msToScreenPx(timeMs: number): number
+  clientXToMs(clientX: number): number
   durationMs: number
-  /** Commit the scale: pivotMs is the opposite-end anchor, factor is the
-   *  multiplier applied to every kf's offset from pivot. */
-  onApply: (pivotMs: number, scaleFactor: number) => void
+  /** Group labels also distinguish the lane control from the selection above the ruler. */
+  group?: string
+  groupWidth?: number
+  onBegin(): boolean
+  onCancel(): void
+  onPreview(pivotMs: number, factor: number): void
+  onApply(pivotMs: number, factor: number): void
 }
 
-const HANDLE_W = 8
-const TOP = 24 // sit just under the 24px ruler
-
-/** Timing-only selection handles. The owner holds the source transaction;
- * this component owns pointer preview and cancels it on Escape, focus loss,
- * selection replacement or unmount. Release samples its final pointer event.
- * Arrow keys scale around the opposite edge by one percent per activation. */
+/** Resize a time span around its opposite edge. Pointer deltas are measured in
+ * milliseconds so offset grip visuals and initial hit position never jump.
+ * The caller owns the source transaction. Escape, blur, lost capture and
+ * unmount roll back the preview. Arrow keys move the edge by 1% of the span. */
 export default function ScaleHandlesOverlay({
-  minMs, maxMs, msToScreenPx, clientXToMs, durationMs, onApply, onBegin, onCancel,
+  minMs, maxMs, msToScreenPx, clientXToMs, durationMs, group, groupWidth, onBegin, onCancel, onPreview, onApply,
 }: Props) {
-  // Preview state while dragging so the handle visually follows the cursor
-  // before the scaled keyframes update on release.
-  const [previewMin, setPreviewMin] = useState<number | null>(null)
-  const [previewMax, setPreviewMax] = useState<number | null>(null)
-  const dragRef = useRef<{
-    edge: 'left' | 'right'
-    pivotMs: number
-    origMs: number
-    origSpan: number
-  } | null>(null)
+  const drag = useRef<Gesture | null>(null)
+  const [preview, setPreview] = useState<{ edge: Edge; ms: number; factor: number } | null>(null)
+  /** Release the pointer and the current window's blur listener together. */
+  const finish = useCallback(() => {
+    const active = drag.current
+    if (!active) return null
+    drag.current = null
+    active.handle.ownerDocument.defaultView?.removeEventListener('blur', active.onBlur)
+    if (active.handle.hasPointerCapture(active.pointerId)) active.handle.releasePointerCapture(active.pointerId)
+    setPreview(null)
+    return active
+  }, [])
+  const cancel = useCallback(() => { if (finish()) onCancel() }, [finish, onCancel])
+  useEffect(() => cancel, [minMs, maxMs, cancel])
 
-  const effectiveMin = previewMin ?? minMs
-  const effectiveMax = previewMax ?? maxMs
-  const xMin = msToScreenPx(effectiveMin)
-  const xMax = msToScreenPx(effectiveMax)
-  const xMid = (xMin + xMax) / 2
+  if (maxMs <= minMs) return null
+  const span = maxMs - minMs
+  const minX = msToScreenPx(preview?.edge === 'start' ? preview.ms : minMs)
+  const maxX = msToScreenPx(preview?.edge === 'end' ? preview.ms : maxMs)
+  const top = group ? 1 : 20
 
-  const cancel = useCallback(() => { if (dragRef.current) onCancel?.(); dragRef.current = null; setPreviewMin(null); setPreviewMax(null) }, [onCancel])
-  useEffect(() => { cancel() }, [minMs, maxMs, cancel])
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape' && dragRef.current) { event.preventDefault(); event.stopPropagation(); cancel() } }
-    window.addEventListener('keydown', onKey, true); window.addEventListener('blur', cancel)
-    return () => { window.removeEventListener('keydown', onKey, true); window.removeEventListener('blur', cancel); if (dragRef.current) onCancel?.(); dragRef.current = null }
-  }, [cancel])
-  const onPointerDown = useCallback((edge: 'left' | 'right') => (e: React.PointerEvent) => {
-    if (e.button !== 0) return
-    e.preventDefault()
-    e.stopPropagation()
-    ;(e.currentTarget as HTMLDivElement).setPointerCapture(e.pointerId)
-    const origSpan = maxMs - minMs
-    // Pivot = opposite end. Right edge drag pivots on minMs and vice versa.
-    const pivotMs = edge === 'right' ? minMs : maxMs
-    const origMs  = edge === 'right' ? maxMs : minMs
-    onBegin?.()
-    dragRef.current = { edge, pivotMs, origMs, origSpan }
-    if (edge === 'right') setPreviewMax(origMs)
-    else                  setPreviewMin(origMs)
-  }, [minMs, maxMs, onBegin])
-
-  const onPointerMove = useCallback((e: React.PointerEvent) => {
-    if (!dragRef.current) return
-    const { edge, pivotMs } = dragRef.current
-    const ms = Math.max(0, Math.min(durationMs, clientXToMs(e.clientX)))
-    if (edge === 'right') {
-      // Prevent collapsing past pivot (would invert order)
-      setPreviewMax(Math.max(pivotMs + 1, ms))
-    } else {
-      setPreviewMin(Math.min(pivotMs - 1, ms))
-    }
-  }, [clientXToMs, durationMs])
-
-  const onPointerUp = useCallback((e: React.PointerEvent) => {
-    const drag = dragRef.current
-    if (!drag) return
-    const { edge, pivotMs, origMs, origSpan } = drag
-    dragRef.current = null
-    if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId)
-    const bounded = Math.max(0, Math.min(durationMs, clientXToMs(e.clientX)))
-    const newMs = edge === 'right' ? Math.max(pivotMs + 1, bounded) : Math.min(pivotMs - 1, bounded)
-    const newSpan = Math.abs(newMs - pivotMs)
-    if (origSpan > 0 && Math.abs(newSpan - origSpan) > 0.5) {
-      const factor = newSpan / origSpan
-      onApply(pivotMs, factor)
-    } else onCancel?.()
-    dragRef.current = null
-    setPreviewMin(null)
-    setPreviewMax(null)
-  }, [durationMs, clientXToMs, onApply, onCancel])
-
-  /** Keyboard equivalent of a completed handle gesture; normal batch policy
-   * validates bounds/collisions and the owner commits a single undo step. */
-  const keyboardScale = (edge: 'left' | 'right') => (event: React.KeyboardEvent) => {
-    if (!['ArrowLeft', 'ArrowRight'].includes(event.key) || dragRef.current) return
-    event.preventDefault(); event.stopPropagation()
-    const grows = (event.key === 'ArrowRight') === (edge === 'right')
-    onBegin?.(); onApply(edge === 'right' ? minMs : maxMs, grows ? 1.01 : 0.99)
+  /** Keep the moving edge in the timeline without passing the fixed edge. */
+  const boundEdge = (edge: Edge, pivot: number, time: number) => {
+    const minSpan = Math.min(span, 1)
+    return edge === 'start' ? Math.max(0, Math.min(pivot - minSpan, time))
+      : Math.min(durationMs, Math.max(pivot + minSpan, time))
   }
 
-  // Don't render if selection span is degenerate (single keyframe).
-  if (maxMs <= minMs) return null
-
-  const factor = (() => {
-    const drag = dragRef.current
-    if (!drag) return null
-    const newSpan = edgeSpan(drag.edge, drag.pivotMs, previewMin, previewMax, drag.origMs)
-    return drag.origSpan > 0 ? newSpan / drag.origSpan : null
-  })()
-
-  return (
-    <>
-      {/* Connecting bar between handles — visible reminder of the active span */}
-      <div
-        className="absolute h-1.5 bg-amber-500/30 border-y border-amber-400/40 pointer-events-none z-20"
-        style={{ left: `${xMin}px`, width: `${Math.max(0, xMax - xMin)}px`, top: TOP }}
-      />
-
-      {/* Left handle */}
-      <Handle
-        x={xMin - HANDLE_W / 2}
-        onPointerDown={onPointerDown('left')}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-        onPointerCancel={cancel}
-        onKeyDown={keyboardScale('left')}
-        label="◀"
-        tooltip={`Drag to scale selection · pivot = ${maxMs.toFixed(0)}ms`}
-      />
-
-      {/* Right handle */}
-      <Handle
-        x={xMax - HANDLE_W / 2}
-        onPointerDown={onPointerDown('right')}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-        onPointerCancel={cancel}
-        onKeyDown={keyboardScale('right')}
-        label="▶"
-        tooltip={`Drag to scale selection · pivot = ${minMs.toFixed(0)}ms`}
-      />
-
-      {/* Live factor indicator above the midpoint when dragging */}
-      {factor != null && (
-        <div
-          className="absolute text-[9px] font-mono text-amber-300 bg-gray-900/90 border border-amber-600 px-1 rounded pointer-events-none z-30 whitespace-nowrap"
-          style={{ left: `${xMid - 24}px`, top: TOP - 14 }}
-        >
-          {(factor * 100).toFixed(0)}%
-        </div>
-      )}
-    </>
-  )
-}
-
-function edgeSpan(
-  edge: 'left' | 'right',
-  pivotMs: number,
-  previewMin: number | null,
-  previewMax: number | null,
-  origMs: number,
-): number {
-  const ms = edge === 'right' ? (previewMax ?? origMs) : (previewMin ?? origMs)
-  return Math.abs(ms - pivotMs)
-}
-
-function Handle({
-  x, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onKeyDown, label, tooltip,
-}: {
-  x: number
-  onPointerDown: (e: React.PointerEvent) => void
-  onPointerMove: (e: React.PointerEvent) => void
-  onPointerCancel: () => void
-  onPointerUp:   (e: React.PointerEvent) => void
-  onKeyDown: (event: React.KeyboardEvent) => void
-  label: string
-  tooltip: string
-}) {
-  return (
-    <div
-      role="button" tabIndex={0} aria-label={`${tooltip}. Arrow keys scale by 1 percent.`}
-      className="absolute bg-amber-500 hover:bg-amber-400 border border-amber-700 text-gray-900 text-[8px] font-bold leading-none flex items-center justify-center cursor-ew-resize z-30 rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
-      style={{ left: `${x}px`, width: `${HANDLE_W}px`, height: 14, top: TOP - 4 }}
-      onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerUp={onPointerUp}
-      onPointerCancel={onPointerCancel}
-      onLostPointerCapture={onPointerCancel}
-      onKeyDown={onKeyDown}
-      title={tooltip}
-    >
-      {label}
-    </div>
-  )
+  /** Both grips share the same screen projection and source lifecycle. */
+  const grip = (edge: Edge, x: number) => {
+    const pivot = edge === 'start' ? maxMs : minMs, original = edge === 'start' ? minMs : maxMs
+    const label = `Scale ${group ?? 'selection'} ${edge}`
+    if (groupWidth != null && (x < -6 || x > groupWidth + 6)) return null
+    const offset = x + (group ? edge === 'start' ? -6 : 6 : 0) - 4
+    const left = groupWidth == null ? offset : Math.max(0, Math.min(groupWidth - 8, offset))
+    return <button type="button" data-key-scale-edge={edge} aria-label={label}
+      title={`${label} · drag or use the arrow keys`}
+      className={`absolute z-30 flex cursor-ew-resize touch-none items-center justify-center rounded-sm border
+        focus-visible:outline focus-visible:outline-2 focus-visible:outline-white
+        ${group ? 'pointer-events-auto border-sky-200 bg-blue-800 text-sky-100 hover:bg-blue-500' : 'border-amber-700 bg-amber-500 text-gray-900 hover:bg-amber-400'} text-[8px] leading-none`}
+      style={{ left, width: 8, height: group ? 10 : 14, top }}
+      onClick={event => event.stopPropagation()}
+      onDoubleClick={event => event.stopPropagation()}
+      onPointerDown={event => {
+        if (event.button !== 0 || drag.current) return
+        event.preventDefault(); event.stopPropagation()
+        if (!onBegin()) return
+        event.currentTarget.focus({ preventScroll: true })
+        event.currentTarget.setPointerCapture(event.pointerId)
+        drag.current = { edge, pivot, original, pointerId: event.pointerId,
+          pointerStart: clientXToMs(event.clientX), handle: event.currentTarget, onBlur: cancel }
+        event.currentTarget.ownerDocument.defaultView?.addEventListener('blur', cancel)
+      }}
+      onPointerMove={event => {
+        const active = drag.current
+        if (active?.pointerId !== event.pointerId) return
+        const ms = boundEdge(active.edge, active.pivot, active.original + clientXToMs(event.clientX) - active.pointerStart)
+        const factor = Math.abs(ms - active.pivot) / span
+        setPreview({ edge: active.edge, ms, factor })
+        onPreview(active.pivot, factor)
+      }}
+      onPointerUp={event => {
+        const active = drag.current
+        if (active?.pointerId !== event.pointerId) return
+        event.stopPropagation()
+        const ms = boundEdge(active.edge, active.pivot, active.original + clientXToMs(event.clientX) - active.pointerStart)
+        finish()
+        if (Math.abs(ms - active.original) > .001) onApply(active.pivot, Math.abs(ms - active.pivot) / span)
+        else onCancel()
+      }}
+      onPointerCancel={cancel}
+      onLostPointerCapture={cancel}
+      onKeyDown={event => {
+        if (event.key === 'Escape' && drag.current) {
+          event.preventDefault(); event.stopPropagation(); cancel()
+          return
+        }
+        if (!['ArrowLeft', 'ArrowRight'].includes(event.key) || drag.current) return
+        event.preventDefault(); event.stopPropagation()
+        const ms = boundEdge(edge, pivot, original + span * (event.key === 'ArrowRight' ? .01 : -.01))
+        if (ms !== original && onBegin()) onApply(pivot, Math.abs(ms - pivot) / span)
+      }}>
+      {group ? '│' : edge === 'start' ? '◀' : '▶'}
+    </button>
+  }
+  return <>
+    {!group && <div className="pointer-events-none absolute top-6 z-20 h-1.5 border-y border-amber-400/40 bg-amber-500/30"
+      style={{ left: minX, width: Math.max(0, maxX - minX) }} />}
+    {grip('start', minX)}
+    {grip('end', maxX)}
+    {preview && <output className="pointer-events-none absolute z-30 whitespace-nowrap rounded border border-slate-500 bg-slate-900 px-1 font-mono text-[9px] text-slate-100"
+      style={{ left: (minX + maxX) / 2, top: group ? 0 : 10, transform: 'translateX(-50%)' }}>{(preview.factor * 100).toFixed(0)}%</output>}
+  </>
 }

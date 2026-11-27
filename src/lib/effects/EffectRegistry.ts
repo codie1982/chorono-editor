@@ -11,6 +11,7 @@
 
 import type { CanvasSurfaceAllocator } from '@/lib/render/resources/CanvasSurfaceScope'
 import type { PathBounds } from '@/lib/geometry/computePathBounds'
+import type { RenderBacking } from '@/lib/render/RenderBacking'
 
 export interface EffectDefinition {
   id:      string
@@ -24,6 +25,9 @@ export interface EffectPlugin<T extends EffectDefinition = EffectDefinition> {
   /** Pure visual effect maps fully transparent input to transparent output.
    * Opt-in permits zero-alpha paint culling, never spatial/temporal culling. */
   readonly alphaSafe?: boolean
+  /** Project absolute pixel parameters into a scaled offscreen surface. Effects
+   * with only normalized parameters can use their original definition. */
+  toBacking?(effect: T, backing: RenderBacking): T
   /** Translation-invariant support + input-neighbourhood margin in composition
    * pixels. Null/absent means canvas-domain dependent or unproven: keep full
    * composition. Ordered chain margins accumulate; never infer from type names. */

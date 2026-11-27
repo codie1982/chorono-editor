@@ -1,0 +1,822 @@
+import assert from 'node:assert/strict'
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises'
+import { createServer } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
+import { fileURLToPath } from 'node:url'
+import { _electron as electron } from 'playwright'
+
+const root = fileURLToPath(new URL('../../', import.meta.url))
+const desktopOutput = process.env.CHORONO_DESKTOP_OUTPUT_ROOT ?? join(root, 'build', 'desktop')
+const executablePath = join(desktopOutput, 'mac-arm64/Chorono Editor.app/Contents/MacOS/Chorono Editor')
+const fixture = join(root, 'examples/first-animation/first-animation.chorono.json')
+
+/** Addresses the visible window command bar and its anchored command menu. */
+function commandMenu(page, name) {
+  const trigger = page.getByRole('navigation', { name: 'Application menu' }).getByRole('button', { name, exact: true })
+  return { trigger, menu: page.getByRole('menu', { name: `${name} actions` }) }
+}
+
+/** Execute a command through the same user-facing menu as a pointer user. */
+async function chooseCommand(page, name, command) {
+  const { trigger, menu } = commandMenu(page, name)
+  await trigger.click()
+  await menu.getByRole('menuitem', { name: command, exact: true }).click()
+}
+
+/** Resize the real Electron window rather than emulating a browser viewport. */
+async function resizeWindow(application, page, width, height) {
+  await application.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setContentSize(...size), [width, height])
+  await page.waitForFunction(([w, h]) => innerWidth === w && innerHeight === h, [width, height])
+}
+
+/** The dock and tools occupy distinct columns, even at the minimum width. */
+async function assertRightRail(page, toolName) {
+  const rail = page.getByRole('complementary', { name: 'Viewport tool rail' })
+  await rail.getByRole('toolbar', { name: toolName, exact: true }).waitFor()
+  const bounds = await rail.boundingBox()
+  assert.equal(bounds.width, 44)
+  assert.equal(Math.round(bounds.x + bounds.width), await page.evaluate(() => innerWidth))
+  return rail
+}
+
+/** Exercise the normal renderer download and redirect its native save dialog
+ * to a test file. Playwright's default browser context does not own the app's
+ * persistent Electron partition. */
+async function saveProject(application, page, filename) {
+  await application.evaluate(({ BrowserWindow }, path) => {
+    const contents = BrowserWindow.getAllWindows()[0].webContents
+    contents.session.once('will-download', (_event, item) => item.setSavePath(path))
+  }, filename)
+  await chooseCommand(page, 'File', 'Save Scene JSON')
+  for (let attempt = 0; attempt < 80; attempt += 1) {
+    try { return JSON.parse(await readFile(filename, 'utf8')) }
+    catch (error) { if (error.code !== 'ENOENT') throw error }
+    await delay(100)
+  }
+  throw new Error('The packaged editor did not complete its file download.')
+}
+
+/** Capture a Final High frame and finish a short real video in the packaged
+ * app. The renderer drives the normal menu, preview and download paths. */
+async function exerciseIntegratedVideo(application, page, profile) {
+  await chooseCommand(page, 'File', 'Render…')
+  const dialog = page.getByRole('dialog', { name: 'Render Settings' })
+  await dialog.getByText(/Chorono Render · Integrated .*AVFoundation H\.264/).waitFor()
+  await dialog.getByRole('combobox', { name: 'Render quality' }).selectOption('final-high')
+  await dialog.getByRole('button', { name: 'Preview final' }).click()
+  await dialog.getByRole('img', { name: 'Final output frame' }).waitFor()
+  await dialog.getByRole('combobox', { name: 'Render quality' }).selectOption('final-native')
+  const fps=dialog.getByRole('spinbutton',{name:'Video frame rate',exact:true})
+  await fps.fill('1')
+  await fps.press('Tab')
+  const output = join(profile, 'integrated-smoke.mp4')
+  await application.evaluate(({ BrowserWindow }, path) => {
+    const contents = BrowserWindow.getAllWindows()[0].webContents
+    contents.session.once('will-download', (_event, item) => item.setSavePath(path))
+  }, output)
+  await dialog.getByRole('button', { name: 'Render MP4' }).click()
+  const result=await Promise.race([
+    dialog.waitFor({state:'hidden',timeout:60_000}).then(()=>null),
+    dialog.getByText('Render details',{exact:true}).waitFor({timeout:60_000}).then(()=>dialog.locator('details').textContent()),
+  ])
+  assert.equal(result,null)
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    try {
+      const bytes = await readFile(output)
+      if (bytes.length > 32) { assert.equal(bytes.toString('ascii', 4, 8), 'ftyp'); return }
+    } catch (error) { if (error.code !== 'ENOENT') throw error }
+    await delay(100)
+  }
+  throw new Error('Integrated Render did not download an MP4.')
+}
+
+/** Import an editable path with animation, then export only the imported clip. */
+async function exerciseLottie(application,page,profile){
+  const [picker]=await Promise.all([page.waitForEvent('filechooser'),chooseCommand(page,'File','From File…')])
+  await picker.setFiles(join(root,'examples/lottie/editable-path.json'))
+  await page.getByRole('heading',{name:'Import editable-path.json',exact:true}).waitFor()
+  await page.getByRole('button',{name:'Import',exact:true}).click()
+  await page.getByText('Imported editable-path.json',{exact:true}).waitFor()
+  await chooseCommand(page,'File','Lottie JSON…')
+  const dialog=page.getByRole('dialog',{name:'Lottie JSON'})
+  assert.match(await dialog.getByRole('combobox').inputValue(),/^editable-path-/)
+  const output=join(profile,'lottie-smoke.json')
+  await application.evaluate(({BrowserWindow},path)=>{
+    BrowserWindow.getAllWindows()[0].webContents.session.once('will-download',(_event,item)=>item.setSavePath(path))
+  },output)
+  await dialog.getByRole('button',{name:'Export JSON',exact:true}).click()
+  const result=await Promise.race([
+    dialog.waitFor({state:'hidden'}).then(()=>null),
+    dialog.getByRole('alert').waitFor().then(()=>dialog.getByRole('alert').textContent()),
+  ])
+  assert.equal(result,null)
+  for(let attempt=0;attempt<80;attempt+=1){
+    try{
+      const payload=JSON.parse(await readFile(output,'utf8'))
+      assert.equal(payload.fr,30)
+      assert.equal(payload.w,96)
+      assert.ok(payload.layers.some(layer=>layer.shapes?.some(shape=>shape.ty==='sh')))
+      await chooseCommand(page,'Edit','Undo')
+      return
+    }catch(error){if(error.code!=='ENOENT')throw error}
+    await delay(100)
+  }
+  throw new Error('Lottie JSON file was not downloaded.')
+}
+
+/** Choose an animation in the native File flow and wait for the atomic import. */
+async function importDotLottie(page, path, filename, selection, initial) {
+  const [picker] = await Promise.all([page.waitForEvent('filechooser'), chooseCommand(page, 'File', 'From File…')])
+  await picker.setFiles(path)
+  await page.getByRole('heading', { name: `Import ${filename}`, exact: true }).waitFor()
+  const animations = page.getByRole('combobox', { name: 'Animation', exact: true })
+  assert.equal(await animations.inputValue(), initial)
+  if (selection !== initial) await animations.selectOption(selection)
+  await page.getByRole('button', { name: 'Import', exact: true }).click()
+  await page.getByText(`Imported ${filename}`, { exact: true }).waitFor()
+}
+
+/** Inspect pixels in the live editor canvas after a linked bitmap decodes. */
+async function assertLinkedImagePixels(page, color) {
+  await page.waitForFunction(expected => {
+    const canvas = document.querySelector('[data-testid="canvas-workspace"] canvas')
+    const data = canvas?.getContext('2d')?.getImageData(0, 0, canvas.width, canvas.height).data
+    if (!data) return false
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 3] > 240 && expected.every((value, channel) => Math.abs(data[i + channel] - value) < 12))
+        return true
+    }
+    return false
+  }, color)
+}
+
+/** Validate v1/v2 selection, rendition, v2 downloads and reimport in packaged
+ * Electron. Source files and downloaded packages both go through the real picker. */
+async function exerciseDotLottie(application, page, profile, saveArtifacts) {
+  await page.getByTitle('View / fit options').click()
+  await page.getByRole('button', { name: /^Fit to view/ }).click()
+  for (const { version, selection, initial, color, mime } of [
+    { version: 1, selection: 'copper', initial: 'cobalt', color: [238, 74, 33], mime: 'jpeg' },
+    { version: 2, selection: 'cobalt', initial: 'copper', color: [26, 83, 240], mime: 'webp' },
+  ]) {
+    const filename = `linked-images-v${version}.lottie`
+    await importDotLottie(page, join(root, 'examples/lottie', filename), filename, selection, initial)
+    await assertLinkedImagePixels(page, color)
+    if (saveArtifacts) await page.screenshot({ path: join(desktopOutput, `dotlottie-v${version}-import.png`) })
+    await chooseCommand(page, 'File', 'dotLottie (.lottie)…')
+    const dialog = page.getByRole('dialog', { name: 'dotLottie v2' })
+    assert.ok((await dialog.getByRole('combobox', { name: 'Timeline' }).inputValue()).startsWith(`${selection}-`))
+    const exportedName = `dotlottie-v${version}-reexport.lottie`
+    const exportedPath = join(profile, exportedName)
+    await application.evaluate(({ BrowserWindow }, path) => {
+      BrowserWindow.getAllWindows()[0].webContents.session.once('will-download', (_event, item) => item.setSavePath(path))
+    }, exportedPath)
+    await dialog.getByRole('button', { name: 'Export .lottie', exact: true }).click()
+    const error = await Promise.race([
+      dialog.waitFor({ state: 'hidden' }).then(() => null),
+      dialog.getByRole('alert').waitFor().then(() => dialog.getByRole('alert').textContent()),
+    ])
+    assert.equal(error, null)
+    await page.getByText(/Exported .*\.lottie$/).first().waitFor()
+    let bytes
+    for (let attempt = 0; attempt < 80; attempt += 1) {
+      try { bytes = await readFile(exportedPath); if (bytes.length > 30) break }
+      catch (error) { if (error.code !== 'ENOENT') throw error }
+      await delay(100)
+    }
+    assert.equal(bytes?.readUInt32LE(0), 0x04034b50)
+    if (saveArtifacts) await writeFile(join(desktopOutput, exportedName), bytes)
+    await chooseCommand(page, 'Edit', 'Undo')
+    await importDotLottie(page, exportedPath, exportedName, selection, selection)
+    await assertLinkedImagePixels(page, color)
+    const project = await saveProject(application, page, join(profile, `dotlottie-v${version}-portable.json`))
+    const images = project.layers.filter(layer => layer.type === 'image' && layer.name.toLowerCase().startsWith(selection))
+    assert.equal(images.length, 2)
+    assert.equal(images[0].image.assetId, images[1].image.assetId)
+    assert.ok(project.assets.find(asset => asset.id === images[0].image.assetId)?.url.startsWith(`data:image/${mime};base64,`))
+    await chooseCommand(page, 'Edit', 'Undo')
+  }
+}
+
+/** Exercise both packaged-editor menu directions with an actual AE envelope.
+ * Live After Effects creates the .aep separately from this editor smoke. */
+async function exerciseAfterEffects(application, page, profile, saveArtifacts) {
+  const inputName = 'editable-media.chorono-ae.json'
+  const outputName = 'after-effects-smoke.chorono-ae.json'
+  const output = join(profile, outputName)
+  const importPackage = async (path, filename) => {
+    const [picker] = await Promise.all([page.waitForEvent('filechooser'), chooseCommand(page, 'File', 'From File…')])
+    await picker.setFiles(path)
+    await page.getByRole('heading', { name: `Import ${filename}`, exact: true }).waitFor()
+    await page.getByText('96×64 px', { exact: true }).waitFor()
+    await page.getByRole('button', { name: 'Import', exact: true }).click()
+    await page.getByText(`Imported ${filename}`, { exact: true }).waitFor()
+    await assertLinkedImagePixels(page, [238, 74, 33])
+  }
+  const input = join(root, 'examples/after-effects', inputName)
+  const source = JSON.parse(await readFile(input, 'utf8'))
+  await importPackage(input, inputName)
+  await chooseCommand(page, 'File', 'After Effects Project…')
+  const dialog = page.getByRole('dialog', { name: 'After Effects Project' })
+  assert.match(await dialog.getByRole('combobox', { name: 'Timeline' }).inputValue(), /^bridge-example-/)
+  const downloadBridge = dialog.getByRole('link', { name: 'Download Chorono Bridge for After Effects' })
+  assert.equal(await downloadBridge.evaluate(async link => {
+    const response = await fetch(link.href)
+    return response.ok && (await response.text()).includes('ChoronoAfterEffectsBridge')
+  }), true)
+  if (saveArtifacts) await page.screenshot({ path: join(desktopOutput, 'after-effects-export.png') })
+  await application.evaluate(({ BrowserWindow }, path) => {
+    BrowserWindow.getAllWindows()[0].webContents.session.once('will-download', (_event, item) => item.setSavePath(path))
+  }, output)
+  await dialog.getByRole('button', { name: 'Export package', exact: true }).click()
+  const error = await Promise.race([
+    dialog.waitFor({ state: 'hidden' }).then(() => null),
+    dialog.getByRole('alert').waitFor().then(() => dialog.getByRole('alert').textContent()),
+  ])
+  assert.equal(error, null)
+  let payload
+  for (let attempt = 0; attempt < 80; attempt += 1) {
+    try { payload = JSON.parse(await readFile(output, 'utf8')); break }
+    catch (error) { if (error.code !== 'ENOENT') throw error }
+    await delay(100)
+  }
+  assert.equal(payload?.format, 'chorono-after-effects')
+  assert.equal(payload?.version, 1)
+  assert.equal(payload?.composition.fr, 30)
+  assert.equal(payload?.composition.assets[0].p, source.composition.assets[0].p)
+  assert.ok(payload?.composition.layers.some(layer => layer.shapes?.some(shape => shape.ty === 'sh')))
+  if (saveArtifacts) await writeFile(join(desktopOutput, outputName), await readFile(output))
+  await chooseCommand(page, 'Edit', 'Undo')
+  await importPackage(output, outputName)
+  await chooseCommand(page, 'Edit', 'Undo')
+}
+
+/** Create a named standalone scene through the same dialog as an editor user. */
+async function createNamedScene(page, name) {
+  await page.getByRole('button', { name: 'New 3D scene', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'New 3D scene' })
+  await dialog.getByRole('textbox', { name: 'Scene name' }).fill(name)
+  await dialog.getByRole('button', { name: 'Create scene', exact: true }).click()
+  await dialog.waitFor({ state: 'hidden' })
+}
+
+/** Verify standalone scene creation without adding a 2D layer, and the Render workspace. */
+async function exerciseModes(application, page, screenshot) {
+  const nav = page.getByRole('navigation', { name: 'Editor mode' })
+  assert.deepEqual(await nav.getByRole('button').allTextContents(), ['Home', '2D Graphics', '3D Modeling'])
+  const mode = name => nav.getByRole('button', { name, exact: true })
+  assert.equal(await mode('2D Graphics').getAttribute('aria-pressed'), 'true')
+
+  await mode('3D Modeling').click()
+  await createNamedScene(page, 'Studio opener')
+  const workspace = page.getByRole('navigation', { name: '3D workspace · Beta' })
+  await workspace.getByRole('button', { name: 'Modeling', exact: true }).waitFor()
+  assert.ok(await mode('2D Graphics').isDisabled())
+  const rail = await assertRightRail(page, '3D viewport tools')
+  await chooseCommand(page, 'Create', 'Add 3D object…')
+  await page.getByRole('button', { name: /^Add Box/ }).click()
+  await page.getByRole('button', { name: 'Add 3D object' }).click()
+  await page.getByRole('button', { name: 'Add camera', exact: true }).click()
+  await page.getByRole('button', { name: /^perspective$/i }).click()
+  await page.getByRole('treeitem', { name: 'Box', exact: true }).click()
+  await workspace.getByRole('button', { name: 'Render', exact: true }).click()
+  const render = page.getByRole('region', { name: 'Chorono Render settings' })
+  assert.notEqual(await render.getByRole('combobox', { name: 'Render camera' }).inputValue(), '')
+  const renderWindow = await openPanelWindow(application, page, 'Properties')
+  const detachedRender = renderWindow.getByRole('region', { name: 'Chorono Render settings' })
+  await detachedRender.waitFor()
+  assert.notEqual(await detachedRender.getByRole('combobox', { name: 'Render camera' }).inputValue(), '')
+  await Promise.all([renderWindow.waitForEvent('close'), renderWindow.getByRole('button', { name: 'Dock panel' }).click()])
+  await render.waitFor()
+  if (screenshot) await page.screenshot({ path: join(root, 'build/desktop/3d-render-smoke.png') })
+  await resizeWindow(application, page, 820, 560)
+  await page.getByRole('tab', { name: 'Properties', exact: true }).click()
+  await render.waitFor()
+  const settings = rail.getByRole('button', { name: 'Viewport settings', exact: true })
+  await settings.click()
+  const settingsPanel = page.getByRole('region', { name: '3D viewport settings' })
+  assert.ok((await settingsPanel.boundingBox()).x < (await settings.boundingBox()).x)
+  if (screenshot) await page.screenshot({ path: join(root, 'build/desktop/3d-compact-smoke.png') })
+  await page.keyboard.press('Escape')
+  assert.equal(await settings.evaluate(element => element === document.activeElement), true)
+  await resizeWindow(application, page, 1440, 900)
+  await workspace.getByRole('button', { name: 'Modeling', exact: true }).click()
+  await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
+  await createNamedScene(page, 'Orbit study')
+  await workspace.getByRole('button', { name: 'Modeling', exact: true }).waitFor()
+  assert.equal(await page.getByRole('treeitem', { name: 'Box', exact: true }).count(), 0)
+  await chooseCommand(page, 'Create', 'Add 3D object…')
+  await page.getByRole('button', { name: /^Add Box/ }).press('ArrowDown')
+  await page.getByRole('button', { name: 'Add sphere', exact: true }).click()
+  await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
+  const scenes = page.getByRole('list', { name: 'Project 3D scenes' })
+  const tree = page.getByRole('region', { name: 'Project tree' })
+  const original = tree.getByRole('button', { name: 'Studio opener', exact: true })
+  const sceneId = await original.getAttribute('data-project-scene')
+  await original.press('F2')
+  const nameDialog = page.getByRole('dialog', { name: 'Rename 3D scene' })
+  const nameField = nameDialog.getByRole('textbox', { name: 'Scene name' })
+  const rename = nameDialog.getByRole('button', { name: 'Rename scene', exact: true })
+  await nameField.fill('ORBIT STUDY')
+  await rename.click()
+  await nameDialog.getByRole('alert').filter({ hasText: 'already uses this name' }).waitFor()
+  await nameField.fill('Stüdyo')
+  await rename.click()
+  await nameDialog.waitFor({ state: 'hidden' })
+  const renamed = tree.getByRole('button', { name: 'Stüdyo', exact: true })
+  assert.equal(await renamed.getAttribute('data-project-scene'), sceneId)
+  assert.deepEqual(await scenes.locator('li > button:first-child').allTextContents(), ['Stüdyo', 'Orbit study'])
+  assert.equal(await page.getByRole('list', { name: '2D composition models' }).count(), 0)
+  await tree.getByRole('button', { name: 'Expand Stüdyo', exact: true }).click()
+  await tree.locator('[data-project-model-group="models"]').waitFor()
+  if (screenshot) await page.screenshot({ path: join(root, 'build/desktop/3d-scenes-smoke.png') })
+
+  await mode('2D Graphics').click()
+  await page.getByRole('tab', { name: 'Project', exact: true }).click()
+  await page.getByRole('region', { name: 'Project tree' }).getByRole('button', { name: 'Stüdyo', exact: true }).dblclick()
+  await page.getByRole('treeitem', { name: 'Box', exact: true }).waitFor()
+  assert.equal(await mode('3D Modeling').getAttribute('aria-pressed'), 'true')
+  assert.equal(await page.getByRole('treeitem', { name: 'Sphere', exact: true }).count(), 0)
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+
+  const [modelPicker] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Open GLB / glTF', exact: true }).click()])
+  await modelPicker.setFiles(join(root, 'examples/3d/chorono-robot.glb'))
+  await workspace.getByRole('button', { name: 'Modeling', exact: true }).waitFor()
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await scenes.getByRole('button', { name: 'chorono-robot', exact: true }).waitFor()
+  assert.equal(await page.getByRole('list', { name: '2D composition models' }).count(), 0)
+  await chooseCommand(page, 'Edit', 'Undo')
+  await scenes.getByRole('button', { name: 'chorono-robot', exact: true }).waitFor({ state: 'hidden' })
+  await mode('2D Graphics').click()
+  await page.getByTestId('editor-toolbar').waitFor()
+}
+
+/** Verify the 2D rail's keyboard navigation, menu parity and left popover. */
+async function exerciseDesktopChrome(application, page, screenshot) {
+  const menuBar = page.getByRole('navigation', { name: 'Application menu' })
+  assert.deepEqual(await menuBar.getByRole('button').allTextContents(), ['File', 'Edit', 'Create', 'Tools', 'Window', 'Help'])
+  await resizeWindow(application, page, 1280, 800)
+  const rail = await assertRightRail(page, '2D viewport tools')
+  const modes = page.getByRole('navigation', { name: 'Editor mode' })
+  const menuBounds = await menuBar.boundingBox()
+  const modeBounds = await modes.boundingBox()
+  assert.ok(modeBounds.x >= menuBounds.x + menuBounds.width && Math.abs(modeBounds.y - menuBounds.y) <= 1)
+  const select = rail.getByRole('button', { name: 'Select tool', exact: true })
+  const pan = rail.getByRole('button', { name: 'Pan tool', exact: true })
+  await select.focus()
+  await page.keyboard.press('Tab')
+  assert.equal(await pan.evaluate(element => element === document.activeElement), true)
+  await select.focus()
+  await page.keyboard.press('ArrowDown')
+  assert.equal(await pan.evaluate(element => element === document.activeElement), true)
+  await chooseCommand(page, 'Tools', 'Move')
+  assert.equal(await rail.getByRole('button', { name: 'Move tool', exact: true }).getAttribute('aria-pressed'), 'true')
+  if (screenshot) {
+    const ruler = page.locator('[title^="Click/drag: scrub playhead"]')
+    await ruler.click({ position: { x: Math.round((await ruler.boundingBox()).width * .4), y: 10 } })
+    await page.getByTitle('View / fit options').click()
+    await page.getByRole('button', { name: /^Fit to view/ }).click()
+    await page.screenshot({ path: join(root, 'build/desktop/editor-1280-smoke.png') })
+  }
+  await resizeWindow(application, page, 820, 560)
+  await assertRightRail(page, '2D viewport tools')
+  const { trigger, menu } = commandMenu(page, 'File')
+  await trigger.focus()
+  await page.keyboard.press('ArrowDown')
+  assert.equal(await menu.getByRole('menuitem', { name: 'New Project…' }).evaluate(element => element === document.activeElement), true)
+  await page.keyboard.press('Escape')
+  assert.equal(await trigger.evaluate(element => element === document.activeElement), true)
+  const modelButton = await modes.getByRole('button', { name: '3D Modeling' }).boundingBox()
+  assert.ok(modelButton.x + modelButton.width <= 820)
+  const axes = rail.getByRole('button', { name: 'Transform axes', exact: true })
+  await axes.click()
+  const axesPanel = await page.getByRole('menu', { name: 'Transform axes actions' }).boundingBox()
+  assert.ok(axesPanel.x + axesPanel.width < (await axes.boundingBox()).x)
+  if (screenshot) await page.screenshot({ path: join(root, 'build/desktop/editor-820-smoke.png') })
+  await page.keyboard.press('Escape')
+  assert.equal(await axes.evaluate(element => element === document.activeElement), true)
+  await resizeWindow(application, page, 1440, 900)
+  await chooseCommand(page, 'Tools', 'Select')
+}
+
+/** Open a native child and verify it retains the sandbox. */
+async function openPanelWindow(application, page, label) {
+  const [child] = await Promise.all([application.waitForEvent('window'), chooseCommand(page, 'Window', `Open ${label} in Window`)])
+  const native = await application.browserWindow(child)
+  assert.ok(await native.evaluate(window => window.getTitle().includes('Chorono')))
+  assert.equal(await child.evaluate(() => typeof require), 'undefined')
+  return child
+}
+
+/** Verify both 2D layouts, tab docking, live native panels and docs. */
+async function exercisePanelWindows(application, page, screenshot) {
+  const modes = page.getByRole('navigation', { name: 'Editor mode' })
+  await modes.getByRole('button', { name: 'Home' }).click()
+  await page.getByRole('button', { name: 'Open editor', exact: true }).click()
+  await modes.getByRole('button', { name: '2D Graphics' }).click()
+  await page.getByRole('tab', { name: 'Timeline', exact: true }).waitFor()
+  assert.equal(await page.getByRole('tab', { name: 'Layers', exact: true }).count(), 0)
+
+  await chooseCommand(page, 'Window', 'Hide Properties')
+  assert.equal(await page.getByRole('tab', { name: 'Properties', exact: true }).count(), 0)
+  await chooseCommand(page, 'Window', 'Show Properties')
+  await page.getByRole('tab', { name: 'Properties', exact: true }).waitFor()
+  await chooseCommand(page, 'Window', 'Reset Panel Layout')
+
+  await chooseCommand(page, 'Window', 'Show Assets')
+  const assetTab = page.getByRole('tab', { name: 'Assets', exact: true })
+  await assetTab.scrollIntoViewIfNeeded()
+  const asset = await assetTab.boundingBox()
+  const target = await page.locator('[data-dock-leaf][data-panel="properties"]').boundingBox()
+  await page.mouse.move(asset.x + asset.width / 2, asset.y + asset.height / 2)
+  await page.mouse.down()
+  try {
+    await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2, { steps: 12 })
+    await page.getByText('+ Add tab', { exact: true }).waitFor({ timeout: 5000 })
+  } finally { await page.mouse.up() }
+  await page.locator('[data-dock-leaf][data-panel="assets"]').getByRole('tab', { name: 'Properties', exact: true }).waitFor()
+  await chooseCommand(page, 'Window', 'Reset Panel Layout')
+
+  const child = await openPanelWindow(application, page, 'Timeline')
+  const detachedLayers = child.getByRole('tree', { name: 'Timeline layer hierarchy' })
+  await detachedLayers.getByRole('treeitem', { name: 'Desktop smoke headline', exact: true }).dblclick()
+  await detachedLayers.getByRole('textbox', { name: 'Rename layer' }).fill('Headline from a panel window')
+  await detachedLayers.getByRole('textbox', { name: 'Rename layer' }).press('Enter')
+  await detachedLayers.getByRole('treeitem', { name: 'Headline from a panel window', exact: true }).waitFor()
+  assert.equal(await page.getByRole('tab', { name: 'Timeline', exact: true }).count(), 0)
+  if (screenshot) await child.screenshot({ path: join(root, 'build/desktop/detached-timeline-smoke.png') })
+  const native = await application.browserWindow(child)
+  await Promise.all([child.waitForEvent('close'), native.evaluate(window => window.close())])
+  const layers = page.getByRole('tree', { name: 'Timeline layer hierarchy' })
+  await layers.getByRole('treeitem', { name: 'Headline from a panel window', exact: true }).waitFor()
+  await chooseCommand(page, 'Edit', 'Undo')
+  await layers.getByRole('treeitem', { name: 'Desktop smoke headline', exact: true }).waitFor()
+
+  await chooseCommand(page, 'Help', 'Helper Docs')
+  const docs = page.getByRole('complementary', { name: 'Helper Docs' })
+  const search = docs.getByRole('searchbox')
+  await search.fill('keyframe spreadsheet')
+  await docs.getByRole('button', { name: 'Keyframe Spreadsheet', exact: true }).click()
+  const url = new URL(await docs.getByRole('link', { name: /^Read full guide/ }).getAttribute('href'))
+  assert.equal(url.pathname, '/docs/editor/keyframes/spreadsheet')
+  await search.fill('timeline')
+  await docs.getByRole('button', { name: 'Timeline', exact: true }).click()
+  await docs.getByText(/^Open the Timeline in 2D Graphics/).waitFor()
+  if (screenshot) await page.screenshot({ path: join(root, 'build/desktop/helper-docs-smoke.png') })
+  const [helpWindow] = await Promise.all([application.waitForEvent('window'),
+    docs.getByRole('button', { name: 'Open in Window', exact: true }).click()])
+  assert.equal(await helpWindow.getByRole('searchbox').inputValue(), 'timeline')
+  await Promise.all([helpWindow.waitForEvent('close'), helpWindow.getByRole('button', { name: 'Dock panel' }).click()])
+  await search.press('Escape')
+  await docs.waitFor({ state: 'hidden' })
+}
+
+/** Chromium can rename provisional download files before completion. Read
+ * the finished artifact rather than retaining an in-flight directory entry. */
+async function waitForArtifact(folder, matches, decode) {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    for (const name of await readdir(folder)) {
+      if (!matches.test(name)) continue
+      try {
+        const artifact = decode(await readFile(join(folder, name)))
+        if (artifact) return artifact
+      } catch (error) { if (!(error instanceof SyntaxError) && error.code !== 'ENOENT') throw error }
+    }
+    await delay(100)
+  }
+  throw new Error("No finished artifact in " + folder)
+}
+
+ /** Produce a half-second PCM fixture and a small VP9 preview without external tools. */
+async function addTimelineMediaFixtures(folder) {
+  const video = Buffer.from('GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQJChYECGFOAZwEAAAAAAAJrEU2bdLpNu4tTq4QVSalmU6yBoU27i1OrhBZUrmtTrIHWTbuMU6uEElTDZ1OsggEyTbuMU6uEHFO7a1OsggJV7AEAAAAAAABZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmsCrXsYMPQkBNgIxMYXZmNjMuMS4xMDJXQYxMYXZmNjMuMS4xMDJEiYhAf0AAAAAAABZUrmvXrgEAAAAAAABO14EBc8WIPCh/aFv7v7acgQAitZyDdW5kiIEAhoVWX1ZQOYOBASPjg4QE95DV4JCwgSC6gSCagQJVsIRVuYEBVe6BAOwBAAAAAAAAAgAAElTDZ/5zc59jwIBnyJlFo4dFTkNPREVSRIeMTGF2ZjYzLjEuMTAyc3PZY8CLY8WIPCh/aFv7v7ZnyKRFo4dFTkNPREVSRIeXTGF2YzYzLjEuMTAyIGxpYnZweC12cDlnyKFFo4hEVVJBVElPTkSHkzAwOjAwOjAwLjUwMDAwMDAwMAAfQ7Z1QJrngQCjrIEAAICCSYNCAAHwAfYAOCQcGEoAADBgAABw+f/9OAZ///79iD//9HZlgwwAo5OBAFMAhgBAkpwAUAAAAyAAAENAo5OBAKcAhgBAkpwATuAAAyAAAENAo5OBAPoAhgBAkpwAUAAAAyAAAENAo5OBAU0AhgBAkpwATUAAAyAAAENAo5OBAaEAhgBAkpwAUAAAAyAAAENAHFO7a5G7j7OBALeK94EB8YIBtfCBAw==', 'base64')
+  const samples = 4000
+  const wave = Buffer.alloc(44 + 2 * samples)
+  wave.write('RIFF', 0); wave.writeUInt32LE(wave.length - 8, 4); wave.write('WAVEfmt ', 8)
+  wave.writeUInt32LE(16, 16); wave.writeUInt16LE(1, 20); wave.writeUInt16LE(1, 22)
+  wave.writeUInt32LE(8000, 24); wave.writeUInt32LE(16000, 28); wave.writeUInt16LE(2, 32)
+  wave.writeUInt16LE(16, 34); wave.write('data', 36); wave.writeUInt32LE(2 * samples, 40)
+  for (let i = 0; i < samples; i++) wave.writeInt16LE(Math.round(12000 * Math.sin(i * .31)), 44 + 2 * i)
+  await Promise.all([
+    writeFile(join(folder, 'assets/videos/Timeline preview.webm'), video),
+    writeFile(join(folder, 'assets/audio/Timeline waveform.wav'), wave),
+  ])
+}
+
+/** Exercise the native directory picker, saved source, asset mirror,
+ * checkpoint and outputs. The sandbox uses the same IPC as the real UI. */
+async function exerciseFolderProject(application, page, profile, screenshot) {
+  const home = page.getByRole('navigation', { name: 'Editor mode' }).getByRole('button', { name: 'Home' })
+  await home.click()
+  const center = page.getByRole('dialog', { name: 'Chorono Projects' })
+  await mkdir(join(profile, 'work'))
+  const destination = await realpath(join(profile, 'work'))
+  await application.evaluate(({ dialog }, folder) => {
+    const show = dialog.showOpenDialog
+    dialog.showOpenDialog = async (_owner, options) => {
+      dialog.showOpenDialog = show
+      if (!options.properties.includes('openDirectory')) throw new Error('Expected the native folder picker.')
+      return { canceled: false, filePaths: [folder] }
+    }
+  }, destination)
+  await center.getByRole('button', { name: 'Choose Folder…' }).click()
+  await center.getByText(destination, { exact: true }).waitFor()
+  page.once('dialog', dialog => dialog.accept())
+  await center.getByRole('button', { name: 'Create Project', exact: true }).click()
+  await center.waitFor({ state: 'hidden' })
+  const tree = page.getByRole('region', { name: 'Project tree' })
+  await tree.getByRole('button', { name: 'main.chorono.json', exact: true }).waitFor()
+  const folder = join(destination, 'Untitled Project')
+  const manifest = JSON.parse(await readFile(join(folder, 'project.chorono.json'), 'utf8'))
+  assert.equal(manifest.name, 'Untitled Project')
+  assert.equal(manifest.entry, 'content/main.chorono.json')
+  const content = join(folder, manifest.entry)
+  const initial = JSON.parse(await readFile(content, 'utf8'))
+  assert.equal(initial.composition.id, 'Untitled Project')
+
+  const [assetPicker] = await Promise.all([page.waitForEvent('filechooser'), chooseCommand(page, 'File', 'From File…')])
+  await assetPicker.setFiles(join(root, 'public/desktop/chorono-icon.png'))
+  await page.getByRole('button', { name: /^Import(?: and Add)?$/, exact: true }).click()
+  await chooseCommand(page, 'Window', 'Show Assets')
+  const filter = page.getByRole('combobox', { name: 'Asset category' })
+  await filter.selectOption('Images')
+  await page.getByRole('searchbox', { name: 'Search assets' }).fill('chorono')
+  await page.getByText('chorono-icon.png', { exact: true }).waitFor()
+  await chooseCommand(page, 'File', 'Save Project Version')
+  const versions = join(folder, 'versions')
+  for (let count = 0; count < 60 && !(await readdir(versions)).length; count++) await delay(100)
+  const [version] = await readdir(versions)
+  assert.ok(version)
+  const stored = JSON.parse(await readFile(join(versions, version), 'utf8'))
+  assert.equal(stored.assets.length, 1)
+  const png = await readdir(join(folder, 'assets/images'))
+  assert.match(png[0], /^chorono-icon-.*[.]png$/)
+  assert.deepEqual(await readFile(join(folder, 'assets/images', png[0])), await readFile(join(root, 'public/desktop/chorono-icon.png')))
+
+  await chooseCommand(page, 'File', 'Runtime JSON (lean)')
+  await waitForArtifact(join(folder, 'runtime'), /^chorono-runtime-.*[.]json$/, data => JSON.parse(data.toString()))
+
+  await chooseCommand(page, 'File', 'Image (PNG / WEBP / JPEG)…')
+  await page.getByRole('button', { name: 'Export', exact: true }).click()
+  await waitForArtifact(join(folder, 'output/render'), /[.]png$/, data => data.subarray(1, 4).toString() === 'PNG')
+
+
+  await addTimelineMediaFixtures(folder)
+  await page.getByRole('tab', { name: 'Project', exact: true }).click()
+  await tree.getByRole('button', { name: 'Refresh', exact: true }).click()
+  await tree.getByRole('button', { name: 'videos', exact: true }).click()
+  await page.getByTitle('View / fit options').click()
+  await page.getByRole('button', { name: /^Fit to view/ }).click()
+  const viewport = page.getByTestId('canvas-viewport')
+  await tree.getByRole('button', { name: 'Timeline preview.webm', exact: true }).dragTo(viewport)
+  const video = page.locator('[data-video-preview] video')
+  await video.waitFor()
+  await page.waitForFunction(() => document.querySelector('[data-video-preview] video')?.readyState >= 2)
+  await tree.getByRole('button', { name: 'audio', exact: true }).click()
+  await tree.getByRole('button', { name: 'Timeline waveform.wav', exact: true }).dragTo(viewport)
+  await page.waitForFunction(() => {
+    const waveform = document.querySelector('[aria-label="Audio waveform"] canvas')
+    const context = waveform?.getContext('2d')
+    if (!context || !waveform.width) return false
+    const pixels = context.getImageData(0, 0, waveform.width, waveform.height).data
+    for (let i = 0; i < pixels.length; i += 4) {
+      if (pixels[i + 2] > 180 && pixels[i + 3] > 120) return true
+    }
+    return false
+  })
+  if (screenshot) {
+    await page.locator('[data-layer-timeline]').screenshot({ path: join(root, 'build/desktop/layer-timeline-smoke.png') })
+  }
+  await page.getByRole('textbox', { name: 'Composition name' }).fill('Before restore')
+  await chooseCommand(page, 'File', 'Save Project')
+  for (let count = 0; count < 60 && JSON.parse(await readFile(content, 'utf8')).composition.id !== 'Before restore'; count++) await delay(100)
+  const mediaScene = JSON.parse(await readFile(content, 'utf8'))
+  assert.equal(mediaScene.composition.id, 'Before restore')
+  const videoLayer = mediaScene.layers.find(layer => layer.type === 'video')
+  assert.ok(videoLayer?.transform.x > 400 && videoLayer.transform.y > 250)
+  assert.ok(mediaScene.layers.some(layer => layer.type === 'audio'))
+  await page.getByRole('tab', { name: 'Project', exact: true }).click()
+  await tree.getByRole('button', { name: 'versions', exact: true }).click()
+  await tree.getByRole('button', { name: version, exact: true }).click()
+  if (screenshot) {
+    await tree.getByRole('button', { name: 'images', exact: true }).click()
+    await tree.getByRole('button', { name: 'output', exact: true }).click()
+    await tree.getByRole('button', { name: 'render', exact: true }).click()
+    await tree.getByRole('button', { name: version, exact: true }).click()
+    await page.getByTitle('View / fit options').click()
+    await page.getByRole('button', { name: /^Fit to view/ }).click()
+    await page.screenshot({ path: join(root, 'build/desktop/project-tree-smoke.png') })
+  }
+  page.once('dialog', dialog => dialog.accept())
+  await tree.getByRole('button', { name: 'Open Version', exact: true }).click()
+  await page.waitForFunction(() => document.querySelector('[aria-label="Composition name"]')?.value === 'Untitled Project')
+  assert.equal(JSON.parse(await readFile(content, 'utf8')).composition.id, 'Before restore')
+  await chooseCommand(page, 'File', 'Save Project')
+  for (let count = 0; count < 60 && JSON.parse(await readFile(content, 'utf8')).composition.id !== 'Untitled Project'; count++) await delay(100)
+  assert.equal(JSON.parse(await readFile(content, 'utf8')).composition.id, 'Untitled Project')
+
+  const modes = page.getByRole('navigation', { name: 'Editor mode' })
+  await modes.getByRole('button', { name: '3D Modeling', exact: true }).click()
+  await createNamedScene(page, 'Folder studio')
+  await chooseCommand(page, 'Create', 'Add 3D object…')
+  await page.getByRole('button', { name: /^Add Box/ }).click()
+  await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
+
+  await tree.getByRole('button', { name: 'Expand Folder studio', exact: true }).click()
+  await tree.locator('[data-project-model-group="textures"]').click()
+  const addExisting = tree.getByRole('combobox', { name: 'Add existing project asset' })
+  await addExisting.selectOption({ label: 'chorono-icon.png' })
+  await tree.getByRole('button', { name: 'chorono-icon.png', exact: true }).waitFor()
+  await tree.locator('[data-project-model-group="images"]').click()
+  const [folderAssetPicker] = await Promise.all([page.waitForEvent('filechooser'), tree.getByRole('button', { name: 'Add files…', exact: true }).click()])
+  await folderAssetPicker.setFiles({
+    name: 'studio-reference.png',
+    mimeType: 'image/png',
+    buffer: await readFile(join(root, 'public/desktop/chorono-icon.png')),
+  })
+  await tree.getByRole('button', { name: 'studio-reference.png', exact: true }).waitFor()
+  await chooseCommand(page, 'File', 'Save Project')
+  for (let count = 0; count < 60 && !JSON.parse(await readFile(content, 'utf8')).projectModelScenes?.length; count++) await delay(100)
+  const saved3D = JSON.parse(await readFile(content, 'utf8'))
+  const savedStudio = saved3D.projectModelScenes?.[0]
+  assert.equal(savedStudio.name, 'Folder studio')
+  assert.equal(savedStudio.model3d.modeling.objects[0].name, 'Box')
+  assert.equal(saved3D.layers.some(layer => layer.type === 'model3d'), false)
+  assert.deepEqual(Object.keys(savedStudio.assetGroups).sort(), ['images', 'textures'])
+  const [sceneDirectory] = await readdir(join(folder, 'scenes'))
+  const path = join(folder, 'scenes', sceneDirectory)
+  assert.deepEqual((await readdir(path)).sort(), ['images', 'models', 'scene.chorono.json', 'textures'])
+  assert.match((await readdir(join(path, 'images')))[0], /^studio-reference-.*[.]png$/)
+  assert.match((await readdir(join(path, 'textures')))[0], /^chorono-icon-.*[.]png$/)
+  if (screenshot) {
+    await tree.locator('[data-project-model-group="models"]').click()
+    const notices = page.getByTitle('Dismiss', { exact: true })
+    for (let count = 0; count < 20 && await notices.count(); count++) {
+      await notices.first().click({ timeout: 1000 }).catch(() => {})
+    }
+    await page.screenshot({ path: join(root, 'build/desktop/scene-organizer-smoke.png') })
+  }
+  await home.click()
+  await center.getByRole('button', { name: /Untitled Project/ }).waitFor()
+  console.log('Folder project, asset library, render/runtime output and local version restore verified.')
+}
+
+/** Reserve an OS-assigned loopback port until launching the isolated test app. */
+async function smokePort() {
+  const server = createServer()
+  await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve))
+  const { port } = server.address()
+  await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
+  return String(port)
+}
+
+/** Exercise the packaged executable with an isolated profile and an actual
+ * portable project. The smoke test checks both the app and its process cleanup.
+ */
+async function smoke() {
+  const profile = await mkdtemp(join(tmpdir(), 'chorono-electron-smoke-'))
+  const start = performance.now()
+  const launchOptions = { executablePath, timeout: 30_000, args: [`--user-data-dir=${profile}`],
+    env: { ...process.env, CHORONO_DESKTOP_SMOKE_PORT: await smokePort() } }
+  let application
+  let origin
+  try {
+    application = await electron.launch(launchOptions)
+    const page = await application.firstWindow({ timeout: 30_000 })
+    page.setDefaultTimeout(12_000)
+    assert.equal(await application.evaluate(({ app }) => app.isPackaged), true)
+    assert.equal(await application.evaluate(({ app }) => app.getVersion()), '0.6.0')
+    assert.equal(await realpath(await application.evaluate(({ app }) => app.getPath('userData'))), await realpath(profile))
+    await page.waitForFunction(() => window.choronoDesktop === true)
+    assert.equal(await page.evaluate(() => typeof require), 'undefined')
+    origin = new URL(page.url()).origin
+    assert.equal((await fetch(origin)).status, 403)
+
+    await page.getByRole('button', { name: 'Open editor', exact: true }).click()
+    const [picker] = await Promise.all([page.waitForEvent('filechooser'), chooseCommand(page, 'File', 'Open Scene JSON…')])
+    await picker.setFiles(fixture)
+    const layers = page.getByRole('tree', { name: 'Timeline layer hierarchy' })
+    const headline = layers.getByRole('treeitem', { name: 'Editable headline', exact: true })
+    await headline.waitFor()
+    await exerciseIntegratedVideo(application, page, profile)
+    await exerciseLottie(application,page,profile)
+    await exerciseDotLottie(application, page, profile, process.argv.includes('--screenshot'))
+    await exerciseAfterEffects(application, page, profile, process.argv.includes('--screenshot'))
+    await headline.dblclick()
+    await layers.getByRole('textbox', { name: 'Rename layer' }).fill('Desktop smoke headline')
+    await layers.getByRole('textbox', { name: 'Rename layer' }).press('Enter')
+    const renamed = layers.getByRole('treeitem', { name: 'Desktop smoke headline', exact: true })
+    await renamed.waitFor()
+    await chooseCommand(page, 'Edit', 'Undo')
+    await headline.waitFor()
+    await chooseCommand(page, 'Edit', 'Redo')
+    await renamed.waitFor()
+    const row = page.locator('[data-timeline-layer="text_3"]')
+    const lane = row.locator('..')
+    assert.equal(Math.round((await row.boundingBox()).height), 32)
+    assert.ok(await row.locator('[data-key-range]').count())
+    const key = row.getByRole('button', { name: 'Keyframe at 950 milliseconds', exact: true })
+    await key.click()
+    assert.equal(await key.getAttribute('aria-pressed'), 'true')
+    assert.equal(await row.locator('[data-key-shape="rectangle"]').count(), 1)
+    const end = row.getByRole('button', { name: 'Scale transform.y end', exact: true })
+    await end.press('ArrowRight')
+    await row.getByRole('button', { name: 'Keyframe at 958 milliseconds', exact: true }).waitFor()
+    await row.getByRole('button', { name: 'Keyframe at 900 milliseconds', exact: true }).waitFor()
+    await chooseCommand(page, 'Edit', 'Undo')
+    await key.waitFor()
+    const firstKeyControl = row.getByRole('button', { name: 'Keyframe at 150 milliseconds', exact: true })
+    const [grip, firstKey, lastKey] = await Promise.all([end.boundingBox(), firstKeyControl.boundingBox(), key.boundingBox()])
+    const x = grip.x + grip.width / 2, y = grip.y + grip.height / 2
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x - (lastKey.x - firstKey.x) / 4, y, { steps: 6 })
+    await row.getByText('75%', { exact: true }).waitFor()
+    await page.keyboard.press('Escape')
+    await page.mouse.up()
+    await key.waitFor()
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x - (lastKey.x - firstKey.x) / 4, y, { steps: 6 })
+    await page.mouse.up()
+    await row.getByRole('button', { name: /^Keyframe at 7(?:4[5-9]|5[0-5]) milliseconds$/ }).waitFor()
+    await firstKeyControl.waitFor()
+    await chooseCommand(page, 'Edit', 'Undo')
+    await key.waitFor()
+    await row.getByRole('button', { name: 'Expand properties of Desktop smoke headline' }).click()
+    const opacity = page.getByRole('group', { name: 'layers.text_3.opacity keyframes', exact: true })
+    await opacity.locator('..').getByRole('button', { name: 'Scale opacity start', exact: true }).press('ArrowRight')
+    await opacity.getByRole('button', { name: 'Keyframe at 931 milliseconds', exact: true }).waitFor()
+    await opacity.getByRole('button', { name: 'Keyframe at 4000 milliseconds', exact: true }).waitFor()
+    await chooseCommand(page, 'Edit', 'Undo')
+    await row.getByRole('button', { name: 'Collapse properties of Desktop smoke headline' }).click()
+    await renamed.click()
+    const motionPath = page.getByTestId('motion-path-preview')
+    await motionPath.waitFor()
+    await page.getByTitle('View / fit options').click()
+    await page.getByRole('button', { name: 'Hide motion path', exact: true }).click()
+    await motionPath.waitFor({ state: 'hidden' })
+    await page.getByTitle('View / fit options').click()
+    await page.getByRole('button', { name: 'Show motion path', exact: true }).click()
+    await motionPath.waitFor()
+    if (process.argv.includes('--screenshot')) await page.screenshot({ path: join(root, 'build/desktop/key-groups-motion-smoke.png') })
+    await row.getByRole('combobox', { name: 'Add animation to Desktop smoke headline' }).selectOption('transform.rotationDeg')
+    assert.equal(Math.round((await lane.boundingBox()).height), 32)
+    await chooseCommand(page, 'Edit', 'Undo')
+    const sourceRow = layers.getByRole('treeitem', { name: 'Workflow caption', exact: true })
+    await sourceRow.dragTo(renamed, { targetPosition: { x: 25, y: 3 } })
+    assert.deepEqual(await layers.getByRole('treeitem').evaluateAll(rows => rows.map(row => row.getAttribute('aria-label')).slice(0, 5)),
+      ['Motion card', 'Chorono label', 'Workflow caption', 'Desktop smoke headline', 'Motion dot 1'])
+    await chooseCommand(page, 'Edit', 'Undo')
+    const screenshot = process.argv.includes('--screenshot')
+    await exerciseDesktopChrome(application, page, screenshot)
+    await exercisePanelWindows(application, page, screenshot)
+    await exerciseModes(application, page, screenshot)
+    const output = await saveProject(application, page, join(profile, 'saved.chorono.json'))
+    assert.ok(output.layers.some(layer => layer.name === 'Desktop smoke headline'))
+    assert.equal(output.layers.some(layer => layer.type === 'model3d'), false)
+    assert.deepEqual(output.projectModelScenes.map(model => model.model3d.modeling.objects[0].name), ['Box', 'Sphere'])
+
+    if (screenshot) {
+      await page.screenshot({ path: join(root, 'build/desktop/editor-smoke.png') })
+    }
+    await page.getByRole('status', { name: 'Local recovery' }).filter({ hasText: 'Saved locally' }).waitFor()
+    await application.close()
+    application = undefined
+    await assert.rejects(fetch(origin, { signal: AbortSignal.timeout(2000) }))
+
+    application = await electron.launch(launchOptions)
+    const restored = await application.firstWindow({ timeout: 30_000 })
+    await restored.getByRole('button', { name: 'Open editor', exact: true }).click()
+    await restored.getByRole('tree', { name: 'Timeline layer hierarchy' }).getByRole('treeitem', { name: 'Desktop smoke headline', exact: true }).waitFor()
+    await exerciseFolderProject(application, restored, profile, screenshot)
+    // The Project Center is modal; its underlying recovery status remains in
+    // the DOM while the active project's final checkpoint settles.
+    await restored.locator('[aria-label="Local recovery"]').filter({hasText:'Saved locally'}).waitFor({state:'attached',timeout:15_000})
+    await application.close()
+    application = await electron.launch(launchOptions)
+    const reopened = await application.firstWindow({ timeout: 30_000 })
+    const recentProject = reopened.getByRole('dialog', { name: 'Chorono Projects' }).getByRole('button', { name: /Untitled Project/ })
+    await recentProject.waitFor()
+    if (screenshot) await reopened.screenshot({ path: join(root, 'build/desktop/project-center-smoke.png') })
+    reopened.once('dialog', dialog => dialog.accept())
+    await recentProject.click()
+    await reopened.getByRole('region', { name: 'Project tree' }).getByRole('button', { name: 'main.chorono.json', exact: true }).waitFor()
+    const organizer = reopened.getByRole('region', { name: 'Project tree' })
+    await organizer.getByRole('button', { name: 'Expand Folder studio', exact: true }).click()
+    await organizer.locator('[data-project-model-group="images"]').click()
+    await organizer.getByRole('button', { name: 'studio-reference.png', exact: true }).waitFor()
+    await organizer.getByRole('button', { name: 'Folder studio', exact: true }).dblclick()
+    await reopened.getByRole('treeitem', { name: 'Box', exact: true }).waitFor()
+    console.log(`Packaged editor edited, saved and recovered a portable project in ${Math.round(performance.now() - start)} ms.`)
+  } finally {
+    try { await application?.close() }
+    finally { await rm(profile, { recursive: true, force: true }) }
+  }
+  await assert.rejects(fetch(origin, { signal: AbortSignal.timeout(2000) }))
+  console.log('The packaged loopback service stopped with the editor.')
+}
+
+await smoke()

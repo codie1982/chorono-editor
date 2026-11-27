@@ -4,6 +4,8 @@ import { GifImportService } from './gif'
 import { editorMediaPreparation } from '../resources/jobs'
 import { editorResourceBudget } from '../resources/budget'
 import { LottieMetadataReader } from './handlers/document/lottie/LottieMetadataReader'
+import { DotLottieArchive } from '../format/dotlottie/DotLottieArchive'
+import { AE_PACKAGE_BYTES } from '../format/afterEffects/AePackage'
 // ── initImportPipeline ────────────────────────────────────────────────────────
 //
 // Registers all built-in import handlers into the ImportManager singleton.
@@ -31,6 +33,8 @@ import { MeshDeformationHandler }   from './handlers/asset/MeshDeformationHandle
 // Document handlers
 import { SvgDocumentHandler }       from './handlers/document/SvgDocumentHandler'
 import { LottieDocumentHandler }    from './handlers/document/LottieDocumentHandler'
+import { DotLottieDocumentHandler } from './handlers/document/DotLottieDocumentHandler'
+import { AeDocumentHandler }        from './handlers/document/AeDocumentHandler'
 import { ChoronoSceneHandler }      from './handlers/document/ChoronoSceneHandler'
 
 let _initialized = false
@@ -58,7 +62,10 @@ export function initImportPipeline(): void {
 
   // ── Document handlers ───────────────────────────────────────────────────────
   importManager.registerHandler(new SvgDocumentHandler(new BoundedTextReader({ budget: editorResourceBudget, maxInputBytes: 16 * 1024 ** 2 })))
-  importManager.registerHandler(new LottieDocumentHandler(new LottieMetadataReader({ budget: editorResourceBudget })))
+  importManager.registerHandler(new DotLottieDocumentHandler(new DotLottieArchive(editorResourceBudget)))
+  importManager.registerHandler(new AeDocumentHandler(new BoundedTextReader({ budget: editorResourceBudget, maxInputBytes: AE_PACKAGE_BYTES })))
+  importManager.registerHandler(new LottieDocumentHandler(new LottieMetadataReader({ budget: editorResourceBudget }),
+    new BoundedTextReader({budget:editorResourceBudget,maxInputBytes:16*1024**2})))
   importManager.registerHandler(new ChoronoSceneHandler(new BoundedTextReader({ budget: editorResourceBudget })))
 }
 

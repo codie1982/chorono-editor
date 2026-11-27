@@ -9,25 +9,17 @@ import { assetSourcePool } from '../../asset/sources'
 import { VisualMediaSession } from '../../render/media/VisualMediaSession'
 import type { ChronoScene } from '@/lib/types'
 import type { AssetElementMap } from '@/lib/renderer'
-import type { RasterBackground } from '../raster/RasterExportEngine'
+import type { RasterExportOptions } from '../raster/RasterExportEngine'
 import {renderRasterFrame} from '../raster/renderRasterFrame'
 import {editorOutputResources,type OutputResources,type OutputScope} from '../resources'
 import type {ResourceLease} from '../../resources/residency'
-import { RASTER_EXTENSION, type RasterFormat } from '../raster/ImageEncoders'
+import { RASTER_EXTENSION } from '../raster/ImageEncoders'
 import { ZipWriter } from './ZipWriter'
 import { resolveSequenceFramePlan, sequenceFrameTimeMs, type SequenceFrameRange } from './SequenceFramePlan'
 
-export interface SequenceExportOptions extends SequenceFrameRange {
-  /** Per-frame image codec. */
-  format: RasterFormat
+export interface SequenceExportOptions extends SequenceFrameRange, Omit<RasterExportOptions,'timeMs'> {
   /** Frames per second to sample the timeline at. Default = composition.frameRate. */
   fps?: number
-  /** Resolution multiplier per frame. Default 1. */
-  scale?: number
-  /** Background fill. Default 'scene'. */
-  background?: RasterBackground
-  /** Lossy quality 0–1 (webp/jpeg). Default 0.92. */
-  quality?: number
   /**
    * Frame filename pattern. `#` runs are replaced by the zero-padded frame
    * index (1-based). Default 'frame_####'. The extension is appended
@@ -72,7 +64,7 @@ export async function renderSequenceOutput(scene:ChronoScene,opts:SequenceExport
   signal?:AbortSignal,onProgress?:SequenceProgress,maxArchiveBytes=128*1024**2):Promise<SequenceExportResult>{
   scope.check(signal)
   const plan=resolveSequenceFramePlan(scene.composition.durationMs,opts.fps??scene.composition.frameRate??30,
-    {startTimeMs:opts.startTimeMs,frameCount:opts.frameCount})
+    {startTimeMs:opts.startTimeMs,frameCount:opts.frameCount,endTimeMs:opts.endTimeMs})
   const {frameCount}=plan,pattern=opts.pattern??'frame_####'
   if(pattern.length>256)throw new RangeError('Sequence filename pattern exceeds 256 characters.')
   const ext=RASTER_EXTENSION[opts.format],minPad=String(frameCount).length
@@ -84,8 +76,7 @@ export async function renderSequenceOutput(scene:ChronoScene,opts:SequenceExport
       scope.check(signal)
       const frame=scope.child()
       try{
-        const result=await renderRasterFrame(scene,{format:opts.format,timeMs:sequenceFrameTimeMs(plan,i),scale:opts.scale,
-          background:opts.background,quality:opts.quality},frame,signal,media)
+        const result=await renderRasterFrame(scene,{...opts,timeMs:sequenceFrameTimeMs(plan,i)},frame,signal,media)
         if(i===0)warnings=result.warnings
         await zip.addBlob(`${formatFrameName(pattern,i+1,minPad)}.${ext}`,result.blob,signal)
       }finally{frame.dispose()}

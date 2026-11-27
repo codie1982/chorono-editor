@@ -122,11 +122,16 @@ import { makeTransformMeshGeometryCmd } from '@/lib/editor/modifiers/commands'
 import { evaluateTimelines, type OverrideMap } from '@/lib/evaluator'
 import { canvasOwnsPointDeletion } from '@/lib/editor/keyboardContext'
 import type { ShortcutContext } from '@/lib/shortcuts'
+import { getProjectAssetDrag, hasProjectAssetDrag, type ProjectAssetDrag } from './desktop/projectAssetDrag'
+import { acceptTextureDrag, droppedTexture } from './panels/assets/textureAssetDrag'
+import { setMesh2DTexture } from '@/lib/mesh2d'
 import { Mesh2DTextureOverlay } from './canvas/mesh2d/Mesh2DTextureOverlay'
 import { PhysicsViewportOverlay } from './physics/PhysicsViewportOverlay'
 import type { PhysicsViewportOverlaySettings } from './physics/PhysicsViewportOverlayState'
 
 interface Props {
+  /** Desktop project drops are resolved by the current document owner. */
+  onProjectAssetDrop?: (item: ProjectAssetDrag, position: { x: number; y: number }) => void
   /** Content host owns source controls: retain pan/zoom and model camera, but
    * hide/disable outer guides, motion-key authoring and layer context commands. */
   contentInspection?: boolean
@@ -256,6 +261,8 @@ interface Props {
   onAfterLayerCommit?: (prev: Layer, next: Layer) => void
   /** Optional key commands composed with the gesture into one history entry. */
   buildLayerCommitCommands?: (changes: readonly ViewportLayerChange[]) => EditorCommand[]
+  /** Initial visibility of the paused selection’s read-only motion path. */
+  showMotionPathByDefault?: boolean
   /** Fullscreen toggle — when provided, FitMenu shows an "⛶ Fullscreen
    *  canvas" item and reflects the current state. */
   fullscreen?: boolean
@@ -347,12 +354,13 @@ const PADDING   = 24
 const NO_MOTION_KEYS: ReadonlySet<string> = new Set()
 
 export default function SceneCanvas({
+  onProjectAssetDrop,
   scene, displayScene = scene, pivotPicking, ikDiagnostics, onRigDragPreview, editor, getShortcutContext, timeMs, selectedLayerId, selectedLayerIds, selectionToolMode, assets, onSelectLayer, onSelectLayers, onAgentHandoff, onAgentConnections,
   textEditRequestId, onTextEditRequestDone,
   overrides: runtimeOverrides, paramValues, previewMode, isPlaying, onLayerClickInPreview, onLayerDragInPreview,
   panMode: controlledPanMode, onPanModeChange, toolMode, onToolModeChange, snap,
   onSelectByGeometry, selectionContainMode = 'touching', selectionStyle = 'box', transformSpace = 'scene',
-  fullscreen, onToggleFullscreen,
+  fullscreen, showMotionPathByDefault, onToggleFullscreen,
   menuHandlers, onAfterLayerCommit, onAfterCloneDrag, buildLayerCommitCommands,
   contentInspection = false,
   onEditContent, onIsolateContent,
@@ -381,6 +389,7 @@ export default function SceneCanvas({
   const [transformWarning, setTransformWarning] = useState<string | null>(null)
   const [offArtboardDiagnostic, setOffArtboardDiagnostic] = useState('')
   const [pivotMode, setPivotMode] = useState<'selectionCenter' | 'active'>('selectionCenter')
+  const [showMotionPath, setShowMotionPath] = useState(showMotionPathByDefault ?? false)
   const [motionMode, setMotionMode] = useState<'off' | 'select' | 'add' | 'draw'>('off')
   const motionEditing = motionMode !== 'off'
   const arrayEditing = !!arrayAuthoring?.active
@@ -541,14 +550,23 @@ export default function SceneCanvas({
 
   // ── Fit menu (dropdown opens above the Fit button) ──────────────────────
   const [fitMenuOpen, setFitMenuOpen] = useState(false)
+  const [fitMenuHeight, setFitMenuHeight] = useState<number>()
   const fitMenuRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!fitMenuOpen) return
+    const viewport = containerRef.current, anchor = fitMenuRef.current
+    if (!viewport || !anchor) return
+    const fitInsideViewport = () => {
+      setFitMenuHeight(Math.max(36, anchor.getBoundingClientRect().top - viewport.getBoundingClientRect().top - 8))
+    }
+    fitInsideViewport()
+    const observer = new ResizeObserver(fitInsideViewport)
+    observer.observe(viewport)
     const close = (e: MouseEvent) => {
-      if (fitMenuRef.current && !fitMenuRef.current.contains(e.target as Node)) setFitMenuOpen(false)
+      if (!anchor.contains(e.target as Node)) setFitMenuOpen(false)
     }
     document.addEventListener('mousedown', close)
-    return () => document.removeEventListener('mousedown', close)
+    return () => { observer.disconnect(); document.removeEventListener('mousedown', close) }
   }, [fitMenuOpen])
 
   // ── Refs for live values inside window-level pointer listeners ───────────
@@ -1230,6 +1248,35 @@ export default function SceneCanvas({
     <div
       ref={containerRef}
       data-testid="canvas-viewport"
+      onDragOver={event => {
+        if (onProjectAssetDrop && hasProjectAssetDrag(event.dataTransfer) && !contentInspection && !motionEditing && !arrayEditing && !placingShape) {
+          event.preventDefault()
+          event.dataTransfer.dropEffect = 'copy'
+        } else acceptTextureDrag(event)
+      }}
+      onDrop={event => {
+        if (hideEditorUI || motionEditing || arrayEditing || placingShape || contentInspection || editor.isTransactionActive()) return
+        const rect = canvasRef.current?.getBoundingClientRect()
+        if (!rect?.width || !rect.height) return
+        const x = (event.clientX - rect.left) * width / rect.width
+        const y = (event.clientY - rect.top) * height / rect.height
+        if (x < 0 || y < 0 || x > width || y > height) return
+        if (onProjectAssetDrop && hasProjectAssetDrag(event.dataTransfer)) {
+          event.preventDefault()
+          const item = getProjectAssetDrag(event.dataTransfer)
+          if (item) onProjectAssetDrop(item, { x, y })
+          return
+        }
+        const source = editor.getScene()
+        const asset = droppedTexture(event, source.assets)
+        if (!asset) return
+        const id = hitTestLayer(geometryScene, timeMs, x, y, geometryOverrides, meshFrameQuery)
+        const layer = source.layers.find(item => item.id === id)
+        if (layer?.type !== 'mesh2d' || layer.instanceOf || !new CanvasSelectionEligibility(source.layers, timeMs, geometryOverrides).accepts(layer)) return
+        if (layer.mesh2d?.appearance?.textureAssetId === asset.id) return
+        editor.dispatchCommand(makeUpdateLayerCmd(layer.id, setMesh2DTexture(layer, asset.id), layer))
+        onSelectLayer(layer.id)
+      }}
       className={`min-h-0 flex-1 flex items-center justify-center bg-neutral-800 overflow-hidden relative ${
         isPanning ? 'cursor-grabbing' : panMode ? 'cursor-grab' : placingShape ? 'cursor-crosshair' : ''
       }`}
@@ -1463,7 +1510,6 @@ export default function SceneCanvas({
             style={{
               width:  `${width  * zoom}px`,
               height: `${height * zoom}px`,
-              imageRendering: 'pixelated',
               touchAction: 'none',
             }}
           />
@@ -1540,7 +1586,7 @@ export default function SceneCanvas({
               sampled from the position-keyframe interpolation. Drawn UNDER
               the selection frame so handles stay clickable. */}
           {selectedLayer && !selectedLayer.hidden && (!selectedLayerIds || selectedLayerIds.has(selectedLayer.id))
-            && !contentInspection && !hideEditorUI && !arrayEditing && !placingShape && toolMode !== 'spline-draw' && toolMode !== 'pen' && toolMode !== 'texture' && (
+            && (motionEditing || showMotionPath) && !contentInspection && !hideEditorUI && !arrayEditing && !placingShape && toolMode !== 'spline-draw' && toolMode !== 'pen' && toolMode !== 'texture' && (
             <MotionPathOverlay
               layer={selectedLayer}
               scene={scene}
@@ -1557,6 +1603,7 @@ export default function SceneCanvas({
               controlsHost={motionControlsHost}
               interactionDisabled={panMode}
               mode={motionMode}
+              showPassivePath={showMotionPath}
               onModeChange={mode => { if (mode !== 'off') setPanMode(false); setMotionMode(mode) }}
               snapWorldPoint={point => resolvePointerSnap(point).point}
               onEditPathSource={sourceId => {
@@ -1933,6 +1980,8 @@ export default function SceneCanvas({
               <FitMenu
                 hasSelection={!!selectedLayer && !selectedLayer.hidden}
                 fullscreen={!!fullscreen}
+                motionPathVisible={showMotionPath}
+                maxHeight={fitMenuHeight}
                 onPick={(action) => { setFitMenuOpen(false); action() }}
                 actions={{
                   fitAll, fitWidth, fitHeight, actualSize,
@@ -1941,6 +1990,7 @@ export default function SceneCanvas({
                   zoom200: () => zoomTo(2),
                   zoom400: () => zoomTo(4),
                   toggleFullscreen: onToggleFullscreen,
+                  toggleMotionPath: () => setShowMotionPath(visible => !visible),
                 }}
               />
             )}

@@ -11,6 +11,9 @@ import { prepareClearKeyframes, type ClearKeyScope } from '@/lib/timeline/author
 import { applyKeyframeBatch } from '@/lib/timeline/authoring/keyframeBatch'
 import { registerScopedActions } from '@/lib/shortcuts/scopedActions'
 import { useTimelineAuthoring, type TimelineAuthoringControls } from './timeline/authoring/useTimelineAuthoring'
+import { buildAddLayerMenu } from '@/components/layers/add/buildAddLayerMenu'
+import { LayerPresetStagger } from './timeline/LayerPresetStagger'
+import type { TimelineLayerEditing } from './timeline/TimelineLayerEditing'
 import { TimelineTools } from './timeline/TimelineTools'
 import { BulkEditPolicyControl } from './timeline/authoring/BulkEditPolicyControl'
 import { SetKeyReview } from './timeline/authoring/SetKeyControls'
@@ -22,7 +25,7 @@ import {
   makeUpdateKfValueCmd, makePasteKfCmd,
   makeMirrorTimingCmd, makeAlignToFrameCmd, makeBulkDeleteKfCmd,
   makeStaggerKeysCmd, makeScaleKeysCmd,
-  type KfDeletion, type KfMove, type StaggerKfItem, type ScaleKfItem,
+  type KfDeletion, type KfMove, type StaggerKfItem,
 } from '@/lib/editor/commands-keyframe'
 import {
   makeAddTimelineCmd, makeDeleteTimelineCmd,
@@ -64,6 +67,7 @@ import SegmentStrip            from './timeline/SegmentStrip'
 import EventStrip              from './timeline/EventStrip'
 import SegmentModal            from './modals/SegmentModal'
 import StaggerKeysModal, { type StaggerPreviewItem } from './modals/StaggerKeysModal'
+import { useTimelineKeyScale } from './timeline/hooks/useTimelineKeyScale'
 import ScaleHandlesOverlay     from './timeline/ScaleHandlesOverlay'
 import KeyframeSpreadsheet, { type KeyframeSheetRow } from './timeline/KeyframeSpreadsheet'
 import MarkerOverlay              from './timeline/MarkerOverlay'
@@ -135,6 +139,7 @@ const LAYER_COLOR_LABELS: { label: string; hex: string | null }[] = [
 ]
 
 interface Props {
+  layerEditing?: TimelineLayerEditing
   /** Hard isolation for rows, keys, range/marquee selection and bulk actions. */
   layerScope?: ReadonlySet<string> | null
   revealRequest?: TimelineRevealRequest | null
@@ -186,8 +191,9 @@ export default function TimelinePanel({
   onToggleLayerFlag, onPlaybackSpeedChange, onPlaySegment, activeSegmentId,
   ghostSettings, onGhostUpdate, onGhostToggle, onGhostPreset,
   onEditWire, onWireRequest, revealProperty, authoring: sharedAuthoring,
-  audioControls, revealRequest, layerScope,
+  audioControls, revealRequest, layerScope, layerEditing,
 }: Props) {
+  const compact = !!layerEditing
   const { dispatchCommand, beginTransaction, previewTransaction, commitTransaction, cancelTransaction } = editor
 
   const timeline = scene.timelines.find((t) => t.id === selectedTimelineId) ?? null
@@ -207,7 +213,7 @@ export default function TimelinePanel({
   // Width of the left column (layer names / track headers). Dragged via the
   // divider between the label column and the track area. Clamped to a sane
   // range; the track viewport measures its own width so it adapts for free.
-  const [labelColWidth, setLabelColWidth] = useState(240)
+  const [labelColWidth, setLabelColWidth] = useState(compact ? 250 : 240)
   const beginColResize = useCallback((e: React.PointerEvent) => {
     e.preventDefault()
     const startX = e.clientX
@@ -238,7 +244,17 @@ export default function TimelinePanel({
     try { if (gesture) editor.commitTransaction(command); else editor.dispatchCommand(command); return true }
     catch (error) { editor.cancelTransaction(); authoringToast.warning('Key edit cancelled', { detail: (error as Error).message }); return false }
   }, [editor.commitTransaction, editor.dispatchCommand, editor.cancelTransaction])
-  const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() => new Set())
+  const [propertyOverrides, setPropertyOverrides] = useState<Set<string>>(() => new Set())
+  const [renamingId, setRenamingId] = useState<string | null>(null)
+  const addLayerMenu = useContextMenu()
+  /** Open explicit property rows while retaining the compact default. */
+  const revealRows = useCallback((ids: ReadonlySet<string>) => {
+    setPropertyOverrides(previous => {
+      const next = new Set(previous)
+      ids.forEach(id => { if (compact) next.add(id); else next.delete(id) })
+      return next
+    })
+  }, [compact])
   const [bakeTarget, setBakeTarget] = useState<string | null>(null)
   // ── Layer filter (BL-38) — substring match on layer name + tracked properties
   const [layerFilter, setLayerFilter] = useState('')
@@ -255,11 +271,8 @@ export default function TimelinePanel({
     setPropFilter((prev) => (prev === revealProperty.prop ? null : revealProperty.prop))
     // Reveal properties for every selected branch, including collapsed children.
     const ids = selectedBranchIds(scene.layers, selectedLayerId, selectedLayerIds)
-    setCollapsedIds(previous => {
-      if (!Array.from(ids).some(id => previous.has(id))) return previous
-      const next = new Set(previous); ids.forEach(id => next.delete(id)); return next
-    })
-  }, [revealProperty, selectedLayerId, selectedLayerIds, scene.layers])
+    revealRows(ids)
+  }, [revealProperty, selectedLayerId, selectedLayerIds, scene.layers, revealRows])
 
   const PROP_SUFFIXES: Record<'position' | 'scale' | 'rotation' | 'opacity', string[]> = {
     position: ['.transform.x', '.transform.y'],
@@ -331,7 +344,7 @@ export default function TimelinePanel({
     ...Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`timeline.bookmark.${i + 1}`, () => jumpToBookmark(i)])),
   }, () => !!keyboardPanelRef.current?.getClientRects().length), [jumpToAdjacentMarker, saveBookmark, jumpToBookmark])
   const hierarchy = useTimelineHierarchy({ scene, editor, timeline, trackIndex: layerTracks,
-    layerScope, filter: layerFilter, selectedId: selectedLayerId, selectedIds: selectedLayerIds })
+    layerScope, showUnassigned: compact, filter: layerFilter, selectedId: selectedLayerId, selectedIds: selectedLayerIds })
   /** Find opens selected branches and animation rows, including requests from
    * the post-gesture selection synchronizer. Hard isolation remains authoritative. */
   const findInTimeline = useCallback((ids?: readonly string[]) => {
@@ -339,9 +352,9 @@ export default function TimelinePanel({
     const scope = new LayerIndex(scene.layers).subtreeIds(roots)
     hierarchy.find.find(Array.from(scope))
     hierarchy.branches.setExpanded(roots, true)
-    setCollapsedIds(previous => new Set(Array.from(previous).filter(id => !scope.has(id))))
+    if (!compact) revealRows(scope)
     setPropFilter(null)
-  }, [scene.layers, selectedLayerId, selectedLayerIds, hierarchy.find.find, hierarchy.branches.setExpanded])
+  }, [scene.layers, selectedLayerId, selectedLayerIds, hierarchy.find.find, hierarchy.branches.setExpanded, revealRows, compact])
   const appliedReveal = useRef<TimelineRevealRequest | null>(null)
   useEffect(() => {
     if (!revealRequest || revealRequest === appliedReveal.current || revealRequest.timelineId !== selectedTimelineId) return
@@ -364,12 +377,12 @@ export default function TimelinePanel({
     for (const row of hierarchy.rows) if (row.layer.pinned && row.depth === 0) {
       const layer = row.layer
       tops.set(layer.id, top)
-      top += layer.type === 'audio' ? 64 : 32
+      top += headerHeight(layer)
     }
     return tops
   }, [hierarchy.rows])
   const toggleLayerExpand = useCallback((id: string) => {
-    setCollapsedIds((prev) => {
+    setPropertyOverrides((prev) => {
       const next = new Set(prev)
       if (next.has(id)) next.delete(id); else next.add(id)
       return next
@@ -651,26 +664,11 @@ export default function TimelinePanel({
     return count >= 2 && hi > lo ? { minMs: lo, maxMs: hi } : null
   }, [timeline, selectedKfIds])
 
-  // BL-07: Apply Scale Keys command from on-canvas drag handles. Pivot is the
-  // anchored end (opposite the dragged handle); scaleFactor is new/old span.
-  const applyScale = useCallback((pivotMs: number, scaleFactor: number) => {
-    if (!selectedTimelineId || !timeline || selectedKfIds.size < 2) return
-    const items: ScaleKfItem[] = []
-    for (const track of timeline.tracks) {
-      for (const kf of track.keyframes) {
-        if (!selectedKfIds.has(kf.id)) continue
-        items.push({
-          timelineId: selectedTimelineId,
-          target:     track.target,
-          kfId:       kf.id,
-          fromMs:     kf.timeMs,
-        })
-      }
-    }
-    if (items.length >= 2) {
-      commitKeys(makeScaleKeysCmd(items, pivotMs, scaleFactor, { collisionPolicy: authoring.collisionPolicy }), true)
-    }
-  }, [timeline, selectedTimelineId, selectedKfIds, dispatchCommand, commitKeys, authoring.collisionPolicy])
+  const scale = useTimelineKeyScale({ editor, timelineId: selectedTimelineId, selection: selectedKfIds, playing: isPlaying,
+    command: (items, pivot, factor) => makeScaleKeysCmd(items, pivot, factor, { collisionPolicy: authoring.collisionPolicy }),
+    commit: command => { commitKeys(command, true) },
+  })
+  const keyPreviewMs = scale.previewMs ?? drag.previewMs
 
   // BL-07: Build the StaggerKeysModal's preview list from the current selection.
   // Items are passed in selection-order; the modal sorts by time for indexing.
@@ -845,7 +843,10 @@ export default function TimelinePanel({
     e.stopPropagation()
     setCtxKf(null); setCtxTrackArea(null); setCtxTrackHeader(null); setCtxMarker(null)
     setCtxLayerBar({ layerId })
-    ctxMenu.open(e)
+    if (e.detail === 0 && e.type === 'click') {
+      const rect = e.currentTarget.getBoundingClientRect()
+      ctxMenu.open({ clientX: rect.left, clientY: rect.bottom })
+    } else ctxMenu.open(e)
   }, [ctxMenu])
 
   const openKfMenu = useCallback((trackTarget: string, kfId: string, e: React.MouseEvent) => {
@@ -946,7 +947,8 @@ export default function TimelinePanel({
     return [layer.id, tracks] as const
   })), [hierarchy.rows, propFilter])
   const sectionRows = useMemo(() => hierarchy.rows.map(row => ({ ...row,
-    tracks: tracksForLayer.get(row.layer.id) ?? [], expanded: row.showTracks && !collapsedIds.has(row.layer.id) })), [hierarchy.rows, tracksForLayer, collapsedIds])
+    tracks: tracksForLayer.get(row.layer.id) ?? [], compact, contextOnly: !row.timelineEligible,
+    expanded: row.showTracks && propertyOverrides.has(row.layer.id) === compact })), [hierarchy.rows, tracksForLayer, propertyOverrides, compact])
   const sectionKeys = useMemo(() => sectionRows.map(row => row.layer.id), [sectionRows])
   const sectionLayout = useMemo(() => new RowLayout(sectionRows.map(row => timelineSectionHeight(row, settings.timelineMode === 'curve'))),
     [sectionRows, settings.timelineMode])
@@ -963,6 +965,8 @@ export default function TimelinePanel({
   return (
     <div
       className={`flex flex-col h-full bg-gray-900 relative overflow-hidden ${isDragOver ? 'ring-2 ring-blue-500/60 ring-inset' : ''}`}
+      data-layer-timeline={compact || undefined}
+      aria-label={compact ? "Layer Timeline" : undefined}
       onContextMenu={(e) => e.preventDefault()}
       ref={keyboardPanelRef}
       onDragOver={onTrackAreaDragOver}
@@ -1012,10 +1016,11 @@ export default function TimelinePanel({
         workAreaActive={timeline?.workAreaInMs != null && timeline?.workAreaOutMs != null}
       />
 
-      {audioControls}
+      {!compact && audioControls}
       <SetKeyReview controls={authoring} />
       <TimelineTools selectedLayers={selectedLayerIds.size || (selectedLayerId ? 1 : 0)} selectedKeys={selectedKfIds.size}
         revealed={hierarchy.find.revealIds.length > 0}>
+      {compact && audioControls}
       <TrackToolBar
         hasKeyframes={editorTracks.some((t) => t.keyframes.length > 0)}
         selectedCount={selectedKfIds.size}
@@ -1028,6 +1033,7 @@ export default function TimelinePanel({
         onOpenKeySpreadsheet={() => setKeySheetOpen((o) => !o)}
       />
 
+      {layerEditing && selectedLayerIds.size > 1 && <LayerPresetStagger count={selectedLayerIds.size} onApply={layerEditing.applyStagger} />}
       <div className="flex flex-wrap items-center gap-2 px-2 py-1 border-b border-gray-700 shrink-0">
         <BulkEditPolicyControl policy={authoring.collisionPolicy} onChange={authoring.setCollisionPolicy} />
         <FindSelectedButton disabled={!selectedLayerId && !selectedLayerIds.size} onFind={() => findInTimeline()} />
@@ -1047,7 +1053,12 @@ export default function TimelinePanel({
       <div className="flex border-b border-gray-700 shrink-0">
         <div className="shrink-0 border-r border-gray-700 bg-gray-900 flex items-center px-2 gap-1.5"
              style={{ width: labelColWidth }}>
-          <span className="text-[10px] text-gray-500 shrink-0">🔍</span>
+          {layerEditing ? <button type="button" className="compact-layer-add" aria-label="Add Layer" aria-haspopup="menu"
+            aria-expanded={addLayerMenu.isOpen} onClick={event => {
+              if (addLayerMenu.isOpen) { addLayerMenu.close(); return }
+              const rect = event.currentTarget.getBoundingClientRect()
+              addLayerMenu.open({ clientX: rect.left, clientY: rect.bottom })
+            }}>+ Layer</button> : <span className="text-[10px] text-gray-500 shrink-0">🔍</span>}
           <input
             type="text"
             value={layerFilter}
@@ -1067,6 +1078,9 @@ export default function TimelinePanel({
             {layerFilter ? `${visibleLayers.length}/${scene.layers.length}` : scene.layers.length}
           </span>
         </div>
+        {layerEditing && addLayerMenu.state && <ContextMenu x={addLayerMenu.state.x} y={addLayerMenu.state.y}
+          items={buildAddLayerMenu(layerEditing.add).flatMap(item => item.kind === 'submenu' ? item.items : [item])}
+          onClose={addLayerMenu.close} />}
         <div
           onPointerDown={beginColResize}
           className="w-1 shrink-0 cursor-col-resize bg-gray-700 hover:bg-blue-500 transition-colors"
@@ -1119,13 +1133,13 @@ export default function TimelinePanel({
           )}
           {/* BL-07: Scale Handles overlay — only when 2+ kfs span a real range */}
           {selectionTimeBounds && (
-            <ScaleHandlesOverlay key={selectedTimelineId} onBegin={beginTransaction} onCancel={cancelTransaction}
+            <ScaleHandlesOverlay key={selectedTimelineId} onBegin={() => scale.controls.begin()} onCancel={scale.controls.cancel}
               minMs={selectionTimeBounds.minMs}
               maxMs={selectionTimeBounds.maxMs}
               msToScreenPx={vp.msToScreenPx}
               clientXToMs={vp.clientXToMs}
               durationMs={duration}
-              onApply={applyScale}
+              onApply={scale.controls.apply} onPreview={scale.controls.preview}
             />
           )}
           {/* Bookmark flags — overlayed on top of the ruler */}
@@ -1146,7 +1160,7 @@ export default function TimelinePanel({
               <span className="relative bg-purple-700 px-1 rounded-sm leading-none">{i + 1}</span>
             </div>
           ))}
-          {timeline && (
+          {timeline && (!compact || settings.timelineMode === 'segments' || !!timeline.segments?.length) && (
             <SegmentStrip
               segments={timeline.segments ?? []}
               durationMs={duration}
@@ -1169,7 +1183,7 @@ export default function TimelinePanel({
             />
           )}
           {/* ── EventStrip (BL-36) ───────────────────────────────────────── */}
-          {timeline && (
+          {timeline && (!compact || settings.timelineMode === 'segments' || !!timeline.events?.length) && (
             <EventStrip
               events={timeline.events ?? []}
               durationMs={duration}
@@ -1257,6 +1271,11 @@ export default function TimelinePanel({
           <LayerTimelineSection
             attributes={attributes}
             scrollRef={lassoContainerRef}
+            layerEditing={layerEditing}
+            requestRename={renamingId === layer.id}
+            onRenameFinished={() => setRenamingId(null)}
+            allTracks={compact && showTracks ? layerTracks.forLayer(layer.id) : undefined}
+            videoAsset={compact && layer.type === 'video' ? assetById.get(layer.video?.assetId ?? '') : undefined}
             layer={layer}
             tracks={tracks}
             expanded={expanded}
@@ -1276,7 +1295,8 @@ export default function TimelinePanel({
             visibleStartMs={vp.visibleStartMs}
             visibleEndMs={vp.visibleEndMs}
             selectedKfIds={selectedKfIds}
-            previewMs={drag.previewMs}
+            previewMs={keyPreviewMs}
+            keyGroupScale={compact ? { gestures: scale.controls, durationMs: duration, clientXToMs: vp.clientXToMs } : undefined}
             durationMs={duration}
             currentTimeMs={currentTimeMs}
             frameRate={scene.composition.frameRate}
@@ -1289,9 +1309,12 @@ export default function TimelinePanel({
               ? scene.assets?.find((a) => a.id === layer.audio!.assetId)?.url
               : undefined}
             onToggleExpand={() => toggleLayerExpand(layer.id)}
-            onSelectLayer={(shift) => onSelectLayer(layer.id, shift)}
+            onSelectLayer={(shift) => {
+              if (compact) onSelectKeyframes(new Set())
+              onSelectLayer(layer.id, shift)
+            }}
             onToggleFlag={(field) => onToggleLayerFlag(layer.id, field)}
-            onAddTrack={(prop) => addTrack(layer.id, prop)}
+            onAddTrack={(prop) => addTrack(layer.id, prop, compact ? currentTimeMs : undefined)}
             onRemoveTrack={removeTrack}
             onAddKeyframeAtPlayhead={addKeyframeAtPlayhead}
             onDeleteKf={deleteKf}
@@ -1533,14 +1556,19 @@ export default function TimelinePanel({
           arr.push(p)
           propsByGroup.set(p.group, arr)
         }
+        const assigned = hierarchy.eligible.has(layer.id)
+        const layerItems = layerEditing?.menu(layer, () => setRenamingId(layer.id)) ?? []
         const items = [
+          ...layerItems,
+          ...(layerItems.length ? [{ kind: 'separator' as const }] : []),
+          ...(assigned ? [
           { kind: 'action' as const, label: 'Clear all keyframes', disabled: !clearPlan?.command || editor.isTransactionActive(),
             shortcut: undefined, onSelect: () => clearKeys({ kind: 'layer', layerId: layer.id }) },
           { kind: 'separator' as const },
           {
             kind: 'submenu' as const,
             label: '+ Add Animation',
-            disabled: addableProps.length === 0,
+            disabled: addableProps.length === 0 || !!layer.locked,
             items: Array.from(propsByGroup.entries()).flatMap(([groupName, list], i) => [
               ...(i > 0 ? [{ kind: 'separator' as const }] : []),
               {
@@ -1602,6 +1630,8 @@ export default function TimelinePanel({
             { kind: 'action' as const, label: 'Clear Audio Fades', disabled: !!layer.locked,
               onSelect: () => dispatchCommand(makePatchAudioClipCmd(layer.id, { fadeInMs: 0, fadeOutMs: 0 }, audioOptions)) },
           ] : []),
+          ] : []),
+          ...(!compact ? [
           { kind: 'separator' as const },
           {
             kind: 'action' as const,
@@ -1633,14 +1663,17 @@ export default function TimelinePanel({
               ),
             })),
           },
-          ...(timeline?.layerIds !== undefined ? [
+          ] : []),
+          ...(timeline?.layerIds !== undefined && (layer.type !== 'audio' || !layer.audio?.timelineId || layer.audio.timelineId === timeline.id) ? [
             { kind: 'separator' as const },
             {
               kind: 'action' as const,
-              label: 'Remove from Timeline',
+              label: assigned ? 'Remove from Timeline' : 'Add to Timeline',
               shortcut: undefined, disabled: false,
               onSelect: () => {
-                if (selectedTimelineId) dispatchCommand(makeRemoveLayerFromTimelineCmd(selectedTimelineId, layer.id))
+                if (selectedTimelineId) dispatchCommand(assigned
+                  ? makeRemoveLayerFromTimelineCmd(selectedTimelineId, layer.id)
+                  : makeAddLayerToTimelineCmd(selectedTimelineId, layer.id))
                 ctxMenu.close(); setCtxLayerBar(null)
               },
             },

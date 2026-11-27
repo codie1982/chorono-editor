@@ -11,9 +11,13 @@ export interface ZipWriterOptions{
   resources?:OutputResources
   maxBytes?:number
   maxEntries?:number
+  /** Opt in for addBlob; the synchronous add API always stores original bytes. */
+  compression?:'store'|'deflate'
+  mimeType?:string
 }
 
-/** Bounded STORE ZIP32 writer, preserving the existing headers/CRC/order.
+/** Bounded ZIP32 writer. STORE remains the default with identical headers,
+ * CRC and order. Consumers can opt into raw DEFLATE for Blob input.
  * Inputs are borrowed only during add; stored data is immutable Blob content,
  * not mutable/untracked caller Uint8Array references. addBlob computes CRC with
  * the authoritative bounded reader and keeps one Blob reference, avoiding a
@@ -38,6 +42,8 @@ export class ZipWriter{
   private pending=false
   private closing=false
   private readonly ownsResources:boolean
+  private readonly compression:'store'|'deflate'
+  private readonly mimeType:string
 
   /** Defaults:128 MiB archive,4096 entries,1024 UTF-16 name units. No native
    * allocation occurs until add/finish; no archive-wide Uint8Array is created. */
@@ -46,6 +52,7 @@ export class ZipWriter{
     if(!Number.isSafeInteger(this.maxBytes)||this.maxBytes<22||this.maxBytes>0xffffffff
       ||!Number.isSafeInteger(this.maxEntries)||this.maxEntries<1||this.maxEntries>65535)throw new RangeError('Invalid ZIP32 output limits.')
     this.ownsResources=!options.resources&&!options.scope
+    this.compression=options.compression??'store';this.mimeType=options.mimeType??'application/zip'
     this.resources=options.scope?undefined:options.resources??new OutputResources()
     this.scope=options.scope?.child()??new OutputScope(this.resources!)
     this.reader=new BoundedBinaryReader({maxBytes:Math.min(this.maxBytes,0x7fffffff),budget:this.scope.budget})
@@ -72,19 +79,29 @@ export class ZipWriter{
    * Calls are sequential: overlapping adds fail explicitly rather than corrupt
    * offsets or accumulate an unbounded internal promise queue. */
   async addBlob(name:string,blob:Blob,signal?:AbortSignal):Promise<void>{
-    this.check();this.entry(name,blob.size,0).metadata.release();this.pending=true
+    this.check();this.entry(name,this.compression==='deflate'?0:blob.size,0).metadata.release();this.pending=true
     let data:Awaited<ReturnType<BoundedBinaryReader['readResponse']>>|undefined
+    let compressed:typeof data
     try{
       data=await this.reader.readResponse(new Response(blob.stream()),{signal});this.scope.check(signal)
       if(this.closing)throw new Error('ZIP writer is disposed.')
       if(data.byteLength!==blob.size)throw new Error('ZIP Blob size differs from actual bytes.')
-      const prepared=this.entry(name,blob.size,crc32(new Uint8Array(data.buffer)))
+      const crc=crc32(new Uint8Array(data.buffer))
+      data.release();data=undefined
+      if(this.compression==='deflate'){
+        const stream=blob.stream().pipeThrough(new CompressionStream('deflate-raw'))
+        compressed=await this.reader.readResponse(new Response(stream),{signal})
+        this.scope.check(signal)
+        if(this.closing)throw new Error('ZIP writer is disposed.')
+      }
+      const size=compressed?.byteLength??blob.size
+      const prepared=this.entry(name,size,crc,blob.size,compressed?8:0)
       let stored=false
       try{
-        const held=this.scope.own(blob.size||1,()=>blob)
+        const held=this.scope.own(size||1,()=>compressed?new Blob([compressed.buffer]):blob)
         try{this.store(prepared.entry,held.value);stored=true}catch(error){held.release();throw error}
       }finally{if(!stored)prepared.metadata.release()}
-    }finally{data?.release();this.pending=false;if(this.closing)this.dispose()}
+    }finally{compressed?.release();data?.release();this.pending=false;if(this.closing)this.dispose()}
   }
 
   /** New owned handoff for application callers. Requires the caller's output
@@ -112,14 +129,14 @@ export class ZipWriter{
   }
 
   /** Encode bounded filename metadata before any data/native allocation. */
-  private entry(name:string,size:number,crc:number){
+  private entry(name:string,size:number,crc:number,rawSize=size,method:0|8=0){
     if(typeof name!=='string'||!name.length||name.length>1024||!Number.isSafeInteger(size)||size<0)throw new RangeError('Invalid ZIP entry name/size.')
     if(this.entries.length>=this.maxEntries)throw new RangeError('ZIP entry limit exceeded.')
     const metadata=this.scope.own(name.length*6+128,()=>new TextEncoder().encode(name))
     try{
       const nameBytes=metadata.value
       if(this.offset+30+nameBytes.length+size+this.centralSize+46+nameBytes.length+22>this.maxBytes)throw new RangeError('ZIP archive byte limit exceeded.')
-      const entry:ZipEntry={nameBytes,crc,size,offset:this.offset}
+      const entry:ZipEntry={nameBytes,crc,size,rawSize,method,offset:this.offset}
       return {entry,metadata}
     }catch(error){metadata.release();throw error}
   }
@@ -144,7 +161,7 @@ export class ZipWriter{
         const central=temporary.own(46+entry.nameBytes.length,()=>centralZipHeader(entry));parts.push(central.value)
       }
       parts.push(temporary.own(22,()=>zipEndRecord(this.entries.length,this.centralSize,this.offset)).value)
-      return this.scope.budget.own(total,()=>new Blob(parts,{type:'application/zip'}),()=>{})
+      return this.scope.budget.own(total,()=>new Blob(parts,{type:this.mimeType}),()=>{})
     }finally{temporary.dispose()}
   }
   /** No data/finalization can race an active add or revive a consumed writer. */

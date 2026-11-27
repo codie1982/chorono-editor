@@ -12,8 +12,8 @@
 //   • Merge a scene package exported from another Chorono instance
 //   • Programmatic scene composition (combine sub-scenes)
 //
-// IDs preserve the existing merge semantics; comprehensive collision remapping
-// is a separate capability and is not introduced by bounded input reading.
+// Layer IDs are preserved. The merge transaction rejects ID collisions against
+// the live destination before it publishes any imported content.
 
 import { BoundedTextReader, type TextInputReader } from '../../../resources/io'
 import { isChoronoScene, parseSceneJson } from '../../../format/scene/SceneJsonConverter'
@@ -165,15 +165,7 @@ export class ChoronoSceneHandler extends BaseImportHandler {
       })
 
       // ── Normalise layers ──────────────────────────────────────────────────────
-      const layerRemap = new Map<string, string>()
-      const layers: Layer[] = scene.layers.map(layer => {
-        let patched = assetRemap.size > 0 ? patchLayerIds(layer, assetRemap) : layer
-
-        // Check if layer ID needs remapping (will be done at transaction level,
-        // but we track it here for the report)
-        layerRemap.set(layer.id, patched.id)
-        return patched
-      })
+      const layers = assetRemap.size ? scene.layers.map(layer => patchLayerIds(layer, assetRemap)) : scene.layers
 
       this.reportProgress(onProgress, 'complete', 'Done', 1)
       checkImportExecution(execution)

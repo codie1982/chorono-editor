@@ -7,13 +7,16 @@ import { inspectionPointerMode, modelViewPreset, modelViewPresetForKey, type Mod
 import { PointerGestureSession } from '@/components/canvas/interactions/PointerGestureSession'
 import { ModelGizmoSession } from './ModelGizmoSession'
 import { ModelViewportTools } from './ModelViewportTools'
+import { createPortal } from 'react-dom'
+import { DesktopMenuSlot, editorMenuAction } from '@/components/desktop/DesktopMenuBar'
+import { DesktopToolPopover } from '@/components/desktop/DesktopToolPopover'
 import { ModelSelectionControls, ModelSelectionRegion, type ModelSelectionStyle } from './ModelSelectionControls'
 import { SelectionRegionSession } from '@/components/canvas/interactions/SelectionRegionSession'
 import { selectionModeForModifiers, type SelectionMode, type SelectionRegion } from '@/lib/selection/selectionGesture'
 import type { SelectionContainMode } from '@/lib/selection/canvasShapes'
 import { modelSelectionFromKey, modelSelectionKey } from '@/lib/model3d/inspection/modelSelection'
 import { ModelViewCube } from './ModelViewCube'
-import { modelViewportToolForKey, type ModelViewportTool } from '@/lib/model3d/inspection/viewportTools'
+import { MODEL_VIEWPORT_TOOLS, modelViewportToolForKey, type ModelViewportTool } from '@/lib/model3d/inspection/viewportTools'
 import { transformSelection, type ModelAxis, type ModelTransformTool } from '@/lib/model3d/inspection/transformSelection'
 import { PRIMITIVE_SELECTION_INSTANCE, type PrimitiveKind } from '@/lib/model3d/modeling/poly/primitiveSource'
 import type { ModelWorkspace } from './modelWorkspaces'
@@ -34,7 +37,9 @@ import { SCENE_OBJECT_SELECTION_INSTANCE, viewFromCamera } from '@/lib/model3d/s
  * All pointer owners are disposed on scope change/unmount; no playback rAF here. */
 export function ModelViewport({ model, resource, lookup, selection, selections, isolated, onSelect, onSelectMany, camera, onCamera, onUseView, workspace,
   onMeasurementChange, sourceDisabled, onSelectAll, onDeleteSelected, onOpenContextMenu,
-  addAssets, candidate, onCandidate, canAddPrimitive, canAddModel, canAddSceneObject, onAddPrimitive, onAddModel, onAddCamera, onAddLight, editSelection, onEditPick, onExitEditMode, outputAspect = 1 }: {
+  addAssets, candidate, onCandidate, canAddPrimitive, canAddModel, canAddSceneObject, onAddPrimitive, onAddModel, onAddCamera, onAddLight, editSelection, onEditPick, onExitEditMode, outputAspect = 1,
+  desktop, toolHost }: {
+  desktop?: boolean; toolHost?: HTMLElement | null
   model: ModelClipEditor; resource?: Model3DResource; lookup: ModelResourceLookup; selection?: ModelSelection; selections: readonly ModelSelection[]; isolated?: readonly ModelSelection[];
   onSelect(s?: ModelSelection, mode?: SelectionMode): void; onSelectMany(s: readonly ModelSelection[], mode: SelectionMode): void;
   camera: ModelViewCamera; onCamera(c: ModelViewCamera): void; onUseView(camera: ModelViewCamera): void; workspace: ModelWorkspace
@@ -50,6 +55,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   const canvas = useRef<HTMLCanvasElement>(null), host = useRef<HTMLDivElement>(null), area = useRef<HTMLDivElement>(null), addHost = useRef<HTMLDivElement>(null), latest = useRef(model)
   latest.current = model
   const [areaSize, setAreaSize] = useState({ width: 600, height: 400 }), [gizmo, setGizmo] = useState<ModelGizmo | null>(null), [error, setError] = useState<string | null>(null)
+  const [renderRevision, setRenderRevision] = useState(0)
   const [showSettings, setShowSettings] = useState(false), [showAdd, setShowAdd] = useState(false), [showGrid, setShowGrid] = useState(true)
   const [cameraPreview, setCameraPreview] = useState('inspection')
   const [safeArea, setSafeArea] = useState(false), [frameShape, setFrameShape] = useState<ViewportFrame>('fill')
@@ -71,12 +77,12 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   const gridVisible = workspace !== 'render' && showGrid
   const view: ModelInspection = { camera: viewedCamera, selection, selections, isolated, showGrid: gridVisible, grid: measurement, clipNear, clipFar }
   useEffect(() => {
-    if (!showAdd) return
+    if (!showAdd || desktop) return
     const outside = (event: globalThis.PointerEvent) => { if (!addHost.current?.contains(event.target as Node)) setShowAdd(false) }
     const escape = (event: globalThis.KeyboardEvent) => { if (event.key === 'Escape') { setShowAdd(false); addHost.current?.querySelector<HTMLButtonElement>('[aria-label="Add 3D object"]')?.focus() } }
     document.addEventListener('pointerdown', outside); document.addEventListener('keydown', escape)
     return () => { document.removeEventListener('pointerdown', outside); document.removeEventListener('keydown', escape) }
-  }, [showAdd])
+  }, [showAdd, desktop])
   useEffect(() => {
     const observer = new ResizeObserver(entries => { const r = entries[0].contentRect; setAreaSize({ width: Math.max(1, r.width), height: Math.max(1, r.height) }) })
     if (area.current) observer.observe(area.current)
@@ -114,6 +120,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
     element.addEventListener('wheel', wheel, { passive: false })
     return () => { element.removeEventListener('gesturestart', start); element.removeEventListener('gesturechange', change); element.removeEventListener('gestureend', end); element.removeEventListener('wheel', wheel) }
   }, [resource, size.height])
+  useEffect(() => resource?.subscribeRealtime?.(() => setRenderRevision(value => value + 1)), [resource])
   useEffect(() => {
     const element = canvas.current, ctx = element?.getContext('2d')
     if (!element || !ctx || !resource) return
@@ -121,13 +128,13 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
     element.width = Math.ceil(size.width * ratio); element.height = Math.ceil(size.height * ratio)
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0); ctx.clearRect(0, 0, size.width, size.height)
     try {
-      resource.draw(ctx, data, size.width, size.height, lookup, view)
+      resource.draw(ctx, data, size.width, size.height, lookup, view, workspace === 'render')
       setGizmo(editSelection?.mode !== 'object' && editSelection ? null : resource.inspector?.gizmo(data, size.width, size.height, view, lookup) ?? null)
       setPolyProjection(editSelection ? resource.inspector?.poly?.project(data, editSelection.objectId, size.width, size.height, view, lookup) ?? null : null)
       setError(null)
     }
     catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)); setGizmo(null); setPolyProjection(null) }
-  }, [resource, data, size.width, size.height, viewedCamera, selection, selections, isolated, lookup, workspace, showGrid, clipNear, clipFar, editSelection?.objectId, editSelection?.mode])
+  }, [resource, data, size.width, size.height, viewedCamera, selection, selections, isolated, lookup, workspace, showGrid, clipNear, clipFar, editSelection?.objectId, editSelection?.mode, renderRevision])
   const frame = () => {
     try { const result = resource?.inspector?.frame(data, view, lookup); if (result) emitCamera({ ...viewedCamera, targetX: result.target.x, targetY: result.target.y, targetZ: result.target.z, distance: result.distance, orthoHeight: result.orthoHeight }) }
     catch (failure) { setError(String(failure)) }
@@ -151,10 +158,37 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
     gesture.current = new ModelGizmoSession({ pointerId: event.pointerId, currentTarget: event.currentTarget, clientX: event.clientX, clientY: event.clientY },
       model, () => latest.current, selection, transformTool, axis, projected, () => { gesture.current = null; setActiveAxis(null) })
   }
+  /** Use the same view-local state when opening from the rail or menu bar. */
+  const openAdd = (open: boolean) => { setShowSettings(false); setShowAdd(open) }
+  const openSettings = (open: boolean) => { setShowAdd(false); setShowSettings(open) }
+  const addMenu = <ModelAddMenu assets={addAssets} candidate={candidate} onCandidate={onCandidate} openLeft={desktop}
+    canAddPrimitive={canAddPrimitive} canAddModel={canAddModel} canAddSceneObject={canAddSceneObject} viewportWidth={size.width}
+    onAddPrimitive={kind => { try { onAddPrimitive(kind); setShowAdd(false); setError(null) } catch (failure) { setError(String(failure)) } }}
+    onAddModel={id => { try { onAddModel(id); setShowAdd(false); setError(null) } catch (failure) { setError(String(failure)) } }}
+    onAddCamera={projection => { try { onAddCamera(projection); setShowAdd(false); setError(null) } catch (failure) { setError(String(failure)) } }}
+    onAddLight={kind => { try { onAddLight(kind); setShowAdd(false); setError(null) } catch (failure) { setError(String(failure)) } }} />
+  const settingsPanel = <ModelViewportSettings embedded={desktop} settings={measurement} showGrid={showGrid} gridAvailable={workspace !== 'render'} onShowGrid={setShowGrid}
+    onChange={onMeasurementChange} disabled={sourceDisabled || !resource?.inventory}
+    cameraPreview={cameraPreview} onCameraPreview={setCameraPreview} cameras={data.sceneObjects?.objects.filter(object => object.kind === 'camera') ?? []}
+    safeArea={safeArea} onSafeArea={setSafeArea}
+    clipNear={clipNear} clipFar={clipFar} onClipNear={setClipNear} onClipFar={setClipFar}
+    frame={frameShape} onFrame={setFrameShape} onUseView={() => onUseView(viewedCamera)} onFrameSelection={frame} />
+  const tools = <ModelViewportTools tool={tool} onChange={chooseTool} vertical={desktop}>
+    {desktop && <>
+      <DesktopToolPopover label="Add 3D object" icon={<AddObjectIcon />} open={showAdd} onOpenChange={openAdd}>{addMenu}</DesktopToolPopover>
+      <DesktopToolPopover label="Viewport settings" icon={<SettingsIcon />} open={showSettings} onOpenChange={openSettings} wide>{settingsPanel}</DesktopToolPopover>
+    </>}
+    {tool === 'select' && <ModelSelectionControls style={selectionStyle} onStyle={setSelectionStyle} containment={containment} onContainment={setContainment} />}
+  </ModelViewportTools>
   return <div className="flex flex-col flex-1 min-h-0 min-w-0">
-    <ModelViewportTools tool={tool} onChange={chooseTool}>
-      {tool === 'select' && <ModelSelectionControls style={selectionStyle} onStyle={setSelectionStyle} containment={containment} onContainment={setContainment} />}
-    </ModelViewportTools>
+    {desktop ? toolHost && createPortal(tools, toolHost) : tools}
+    {desktop && toolHost && <>
+      <DesktopMenuSlot name="Create" sections={[{ label: '3D objects', items: [editorMenuAction('Add 3D object…', () => openAdd(true))] }]} />
+      <DesktopMenuSlot name="Tools" sections={[{ label: 'Viewport', items: [
+        ...MODEL_VIEWPORT_TOOLS.map(item => editorMenuAction(item.label, () => chooseTool(item.id))),
+        editorMenuAction('Viewport settings…', () => openSettings(true)),
+      ] }]} />
+    </>}
     <div ref={area} className="relative flex-1 min-h-48 min-w-0 overflow-hidden bg-[#080f1c]">
     <div ref={host} className="absolute overflow-hidden bg-gray-900 outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
       style={{ width: size.width, height: size.height, left: (areaSize.width - size.width) / 2, top: (areaSize.height - size.height) / 2 }}
@@ -234,26 +268,16 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
         onHover={setHoveredAxis} onBegin={beginGizmo} onNudge={nudge} />}
       {safeArea && <div className="pointer-events-none absolute z-[5] inset-[5%] border border-dashed border-slate-100/70" aria-label="90 percent camera safe area" />}
       <ModelViewCube camera={viewedCamera} onCamera={emitCamera} />
-      <div ref={addHost} className="absolute left-2 top-2 z-20 flex flex-col gap-1" role="toolbar" aria-label="Viewport menu">
+      {!desktop && <div ref={addHost} className="absolute left-2 top-2 z-20 flex flex-col gap-1" role="toolbar" aria-label="Viewport menu">
         <button type="button" aria-label="Add 3D object" title="Add 3D object" aria-expanded={showAdd} aria-controls="model3d-add-menu"
           className="flex h-8 w-8 items-center justify-center rounded border border-slate-500 bg-slate-900/90 text-white hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-cyan-300"
-          onClick={() => { setShowSettings(false); setShowAdd(value => !value) }}><AddObjectIcon /></button>
+          onClick={() => openAdd(!showAdd)}><AddObjectIcon /></button>
         <button type="button" aria-label="Viewport settings" title="Viewport settings" aria-expanded={showSettings} aria-controls="model3d-viewport-settings"
           className="flex h-8 w-8 items-center justify-center rounded border border-slate-500 bg-slate-900/90 text-white hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-cyan-300"
-          onClick={() => { setShowAdd(false); setShowSettings(value => !value) }}><SettingsIcon /></button>
-        {showAdd && <div id="model3d-add-menu"><ModelAddMenu assets={addAssets} candidate={candidate} onCandidate={onCandidate}
-          canAddPrimitive={canAddPrimitive} canAddModel={canAddModel} canAddSceneObject={canAddSceneObject} viewportWidth={size.width}
-          onAddPrimitive={kind => { try { onAddPrimitive(kind); setShowAdd(false); setError(null) } catch (failure) { setError(String(failure)) } }}
-          onAddModel={id => { try { onAddModel(id); setShowAdd(false); setError(null) } catch (failure) { setError(String(failure)) } }}
-          onAddCamera={projection => { try { onAddCamera(projection); setShowAdd(false); setError(null) } catch (failure) { setError(String(failure)) } }}
-          onAddLight={kind => { try { onAddLight(kind); setShowAdd(false); setError(null) } catch (failure) { setError(String(failure)) } }} /></div>}
-      </div>
-      {showSettings && <div id="model3d-viewport-settings"><ModelViewportSettings settings={measurement} showGrid={showGrid} gridAvailable={workspace !== 'render'} onShowGrid={setShowGrid}
-        onChange={onMeasurementChange} disabled={sourceDisabled || !resource?.inventory}
-        cameraPreview={cameraPreview} onCameraPreview={setCameraPreview} cameras={data.sceneObjects?.objects.filter(object => object.kind === 'camera') ?? []}
-        safeArea={safeArea} onSafeArea={setSafeArea}
-        clipNear={clipNear} clipFar={clipFar} onClipNear={setClipNear} onClipFar={setClipFar}
-        frame={frameShape} onFrame={setFrameShape} onUseView={() => onUseView(viewedCamera)} onFrameSelection={frame} /></div>}
+          onClick={() => openSettings(!showSettings)}><SettingsIcon /></button>
+        {showAdd && <div id="model3d-add-menu">{addMenu}</div>}
+      </div>}
+      {!desktop && showSettings && <div id="model3d-viewport-settings">{settingsPanel}</div>}
       {gridVisible && <p aria-label="Visible grid spacing" className="pointer-events-none absolute bottom-2 left-2 rounded bg-gray-950/85 px-2 py-1 text-xs text-slate-200">
         1 major square = {formatModelLength(visibleGridStep(viewedCamera, size.width, size.height, measurement.gridBaseMeters), measurement)}
       </p>}

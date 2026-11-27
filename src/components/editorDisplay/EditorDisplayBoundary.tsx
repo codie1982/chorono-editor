@@ -2,7 +2,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useInactiveSurface } from '@/components/ui/useInactiveSurface'
 import { documentationUrl } from '@/components/help/documentation'
-import { EDITOR_DISPLAY, editorDisplayState } from './displayPolicy'
+import { DESKTOP_EDITOR_DISPLAY, EDITOR_DISPLAY, editorDisplayState } from './displayPolicy'
+import { isDesktopEditor } from '@/components/desktop/desktopEnvironment'
 import { EditorDisplayContext, useEditorDisplay } from './useEditorDisplay'
 
 /** Mount recovery/editor/resource owners only on a supported display. After
@@ -13,7 +14,9 @@ import { EditorDisplayContext, useEditorDisplay } from './useEditorDisplay'
  * The notice is modal and focusable; users can resize/hot-plug without reload.
  */
 export function EditorDisplayBoundary({ children }: { children: ReactNode }) {
-  const snapshot = useEditorDisplay(), state = snapshot && editorDisplayState(snapshot)
+  const desktop = isDesktopEditor()
+  const minimum = desktop ? DESKTOP_EDITOR_DISPLAY : EDITOR_DISPLAY
+  const snapshot = useEditorDisplay(), state = snapshot && editorDisplayState(snapshot, desktop)
   const available = state === 'supported', blocked = !available
   const [started, setStarted] = useState(false)
   const size = useRef<{ width: number; height: number } | null>(null)
@@ -55,11 +58,11 @@ export function EditorDisplayBoundary({ children }: { children: ReactNode }) {
           <p className="mb-3 text-xs font-semibold uppercase tracking-widest text-blue-300">Chorono Editor</p>
           <h1 id="display-title" className="text-3xl font-semibold leading-tight tracking-tight">A desktop workspace is required</h1>
           <p id="display-description" className="mt-4 text-base leading-relaxed text-gray-300">{state === 'too-small'
-            ? `Use a browser window at least ${EDITOR_DISPLAY.minWidth} × ${EDITOR_DISPLAY.minHeight} pixels to keep the canvas, panels and Timeline usable.`
+            ? `Use ${desktop ? 'an editor' : 'a browser'} window at least ${minimum.minWidth} × ${minimum.minHeight} pixels to keep the canvas, panels and Timeline usable.`
             : 'Connect a mouse or trackpad to use the editor’s precise handles and context menus. Touch-only editing is not supported yet.'}</p>
           <dl className="my-6 grid grid-cols-2 gap-x-4 gap-y-2 rounded-lg border border-gray-700 bg-gray-900 p-4 text-sm">
             <dt className="text-gray-400">Current window</dt><dd className="text-right tabular-nums">{snapshot.width} × {snapshot.height} px</dd>
-            <dt className="text-gray-400">Minimum window</dt><dd className="text-right tabular-nums">{EDITOR_DISPLAY.minWidth} × {EDITOR_DISPLAY.minHeight} px</dd>
+            <dt className="text-gray-400">Minimum window</dt><dd className="text-right tabular-nums">{minimum.minWidth} × {minimum.minHeight} px</dd>
             <dt className="text-gray-400">Input</dt><dd className="text-right">Mouse or trackpad</dd>
           </dl>
           <p className="text-sm leading-relaxed text-gray-400">{started

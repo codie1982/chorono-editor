@@ -8,6 +8,7 @@
 //   dispatchCommand(cmd)
 
 import type { ChronoScene } from '../types'
+import { isProjectModelAsset } from '../model3d/source/projectModelScenes'
 import type { EditorCommand } from './commands-keyframe'
 import type { Asset }   from '../asset/types'
 import type { Layer }   from '../types/core'
@@ -145,6 +146,7 @@ export function makeDeleteAssetCmd(
   return {
     label: `Delete asset${assetToDelete ? ` "${assetToDelete.name}"` : ''}`,
     execute(scene: ChronoScene): ChronoScene {
+      if (isProjectModelAsset(scene, assetId)) throw new Error('This asset is used in a project 3D scene.')
       return {
         ...scene,
         assets: scene.assets.filter(a => a.id !== assetId),

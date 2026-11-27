@@ -1,6 +1,7 @@
 import { modelAssetIds } from '../content/modelContent'
 import type { LayerRendererPlugin } from '../../registry/LayerRendererRegistry'
 import { drawEmptyModelScenePreview, isEmptyModelScene } from './EmptyModelScenePreview'
+import { isExtendedCanvasContext } from '../../render/color/ExtendedCanvas'
 /** Composite a prepared transparent 3D surface through the ordinary 2D paint
  * pipeline (affine, opacity, masks, effects and stacking). Preparation ownership
  * is the same media session used by viewport/final jobs. No lazy async work or
@@ -18,10 +19,13 @@ export const modelRendererPlugin: LayerRendererPlugin = {
       try {
         if (ctx.renderMode === 'editor' && !ctx.assets.finalOutput && isEmptyModelScene(data, model))
           drawEmptyModelScenePreview(ctx.canvas, data, model, size.width, size.height, ctx.assets.modelForAsset)
-        else model.draw(ctx.canvas, data, size.width, size.height, ctx.assets.modelForAsset)
+        else model.draw(ctx.canvas, data, size.width, size.height, ctx.assets.modelForAsset, undefined, !ctx.assets.finalOutput)
         return
       }
-      catch (error) { if (ctx.assets.finalOutput) throw error; renderError = error instanceof Error ? error.message : String(error) }
+      catch (error) {
+        if (ctx.assets.finalOutput || isExtendedCanvasContext(ctx.canvas)) throw error
+        renderError = error instanceof Error ? error.message : String(error)
+      }
     }
     if (ctx.assets.finalOutput) throw new Error(`3D model '${layer.name}' is not prepared; use the media-frame output pipeline.`)
     ctx.canvas.fillStyle = '#334155'; ctx.canvas.fillRect(0, 0, size?.width ?? 400, size?.height ?? 400)

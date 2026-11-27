@@ -3,6 +3,9 @@ export type ChoronoRenderIntent = 'still' | 'mp4'
 export interface ChoronoRenderStatus {
   available: boolean
   message: string
+  integrated?: boolean
+  version?: string
+  encoder?: string
 }
 
 export interface ChoronoRenderTransferResult {
@@ -23,10 +26,12 @@ export interface ChoronoRenderTransferResult {
 export async function probeChoronoRender(signal?: AbortSignal): Promise<ChoronoRenderStatus> {
   try {
     const response = await fetch('/api/render/2d-sequence', { cache: 'no-store', signal })
-    const body = await response.json() as { available?: boolean; error?: string }
+    const body = await response.json() as { available?: boolean; error?: string; integrated?: boolean; version?: string; encoder?: string }
     if (!response.ok || !body.available) {
-      return { available: false, message: body.error ?? 'Start Chorono Render and try again.' }
+      return { available: false, message: body.error ?? 'Start Chorono Render and try again.', ...(body.integrated ? { integrated: true } : {}) }
     }
+    if (body.integrated) return { available: true, integrated: true, version: body.version, encoder: body.encoder,
+      message: 'Integrated Chorono Render is ready.' }
     return { available: true, message: 'Chorono Render is connected.' }
   } catch (error) {
     if (error instanceof Error && error.name === 'AbortError') throw error
@@ -44,7 +49,15 @@ export async function transferToChoronoRender(
   options: { title: string; fps: number; intent: ChoronoRenderIntent },
   signal?: AbortSignal,
 ): Promise<ChoronoRenderTransferResult> {
-  const response = await fetch('/api/render/2d-sequence', {
+  const response = await postSequence(archive, options, signal)
+  const body = await response.json() as Partial<ChoronoRenderTransferResult> & { error?: string }
+  if (!response.ok) throw new Error(body.error ?? 'Chorono Render could not import the rendered frames.')
+  return body as ChoronoRenderTransferResult
+}
+
+/** Same-origin transport for the bundled encoder and legacy companion adapter. */
+export function postSequence(archive: Blob, options: { title: string; fps: number; intent: ChoronoRenderIntent }, signal?: AbortSignal): Promise<Response> {
+  return fetch('/api/render/2d-sequence', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/zip',
@@ -55,7 +68,4 @@ export async function transferToChoronoRender(
     body: archive,
     signal,
   })
-  const body = await response.json() as Partial<ChoronoRenderTransferResult> & { error?: string }
-  if (!response.ok) throw new Error(body.error ?? 'Chorono Render could not import the rendered frames.')
-  return body as ChoronoRenderTransferResult
 }

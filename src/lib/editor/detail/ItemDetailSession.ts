@@ -4,6 +4,7 @@ import { makeUpdateLayerCmd } from '../commands-layer'
 import { itemDetailRegistry, detailUnavailableReason, detailDrivenReason } from './detailAdapters'
 import type { ItemDetailAdapter, ItemDetailRegistry } from './ItemDetailRegistry'
 import { assertModelSourceDrivers } from './ModelSourceDrivers'
+import { projectModelDraftOwner, type ProjectModelScene } from '../../model3d/source/projectModelScenes'
 import { ModelClipDraft } from './ModelClipDraft'
 
 /** One ephemeral draft authorization. Borrows immutable source references;
@@ -17,11 +18,13 @@ export class ItemDetailSession {
   readonly adapter: ItemDetailAdapter
   readonly layer: Layer
   readonly animation?: ModelClipDraft
+  readonly projectModel?: ProjectModelScene
   private closed = false
 
   constructor(readonly source: ChronoScene, readonly revision: number, readonly document: AbortSignal,
     layerId: string, registry: ItemDetailRegistry = itemDetailRegistry) {
-    const layer = source.layers.find(item => item.id === layerId)
+    this.projectModel = source.projectModelScenes?.find(item => item.id === layerId)
+    const layer = this.projectModel ? projectModelDraftOwner(this.projectModel) : source.layers.find(item => item.id === layerId)
     const reason = detailUnavailableReason(layer, registry)
     if (reason || !layer) throw new Error(reason ?? 'Missing detail target.')
     this.layer = layer
@@ -89,11 +92,19 @@ export class ItemDetailSession {
   prepareClipApply(draft: ChronoScene, current: ChronoScene, revision: number, document: AbortSignal): EditorCommand | null {
     this.assertCurrent(revision, document)
     if (!this.animation) throw new Error('This item does not support private model clips.')
-    if (current.layers.find(layer => layer.id === this.layer.id) !== this.layer) throw new Error('The detail source changed or was removed.')
+    const original = this.projectModel
+    const sameOwner = original ? current.projectModelScenes?.includes(original) : current.layers.find(layer => layer.id === this.layer.id) === this.layer
+    if (!sameOwner) throw new Error('The detail source changed or was removed.')
     const model = this.animation!.model(draft)
     this.animation!.assertPrepared(model)
     const next = { ...this.layer, model3d: model }, patch = this.validate(next)
     if (!Object.keys(patch).length) return null
+    if (original) {
+      return { label: `Edit ${original.name}`, execute: scene => {
+        if (scene !== current || this.document.aborted || this.closed) throw new Error('The 3D scene is stale.')
+        return { ...scene, projectModelScenes: scene.projectModelScenes!.map(item => item === original ? { ...original, model3d: model } : item) }
+      }, undo: scene => ({ ...scene, projectModelScenes: scene.projectModelScenes?.map(item => item.id === original.id ? original : item) }) }
+    }
     const native = makeUpdateLayerCmd(this.layer.id, patch, this.layer, { contentOwnerId: this.layer.id })
     return { label: `Edit ${this.layer.name} content`, execute: scene => {
       if (scene !== current || this.document.aborted || this.closed) throw new Error('The detail source is stale.')

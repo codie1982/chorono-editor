@@ -30,10 +30,11 @@ export function useSceneOutputActions(scene:ChronoScene,documentSignal:AbortSign
   const saveSceneJson=useCallback(()=>save('editor-json'),[save])
   const exportSceneHtml=useCallback(()=>save('html'),[save])
   const exportRuntimeJson=useCallback(()=>save('runtime-json'),[save])
+  const exportWebPlayerJson=useCallback(()=>save('web-player-json'),[save])
   const copySceneJson=useCallback(()=>operation.run(
     signal=>acquireSceneText(scene,'editor-json',{}, {signal}),async(lease,context)=>{
       await navigator.clipboard.writeText(lease.value.text)
       if(context.isCurrent())toast.success('Scene JSON copied to clipboard')
     },message=>toast.error('Clipboard write failed',{detail:message})),[scene,operation.run])
-  return {saveSceneJson,copySceneJson,exportSceneHtml,exportRuntimeJson,busy:operation.busy}
+  return {saveSceneJson,copySceneJson,exportSceneHtml,exportRuntimeJson,exportWebPlayerJson,busy:operation.busy}
 }

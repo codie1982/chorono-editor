@@ -88,12 +88,12 @@ export function removePanel(tree: DockNode, panelId: string): DockNode {
   const stepOne = mapNode(tree, (n) => {
     if (n.kind !== 'leaf' || !n.panels.includes(panelId)) return n
     const nextPanels = n.panels.filter((p) => p !== panelId)
+    const activePanel = n.panels[n.activeIndex]
+    const retainedIndex = nextPanels.indexOf(activePanel)
     return {
       ...n,
       panels: nextPanels,
-      activeIndex: nextPanels.length === 0
-        ? 0
-        : Math.min(n.activeIndex, nextPanels.length - 1),
+      activeIndex: retainedIndex < 0 ? Math.max(0, Math.min(n.activeIndex, nextPanels.length - 1)) : retainedIndex,
     }
   })
   // Step 2: collapse empty leaves
@@ -303,18 +303,19 @@ export function addPanelToLayout(tree: DockNode, panelId: string, nearPanelId?: 
   return { kind: 'leaf', id: nextId('leaf'), panels: [panelId], activeIndex: 0 }
 }
 
-/** Build the editor's default layout: LayerPanel | (Canvas | Properties) / Timeline. */
-export function defaultLayout(): DockNode {
-  return {
+/** Desktop Graphics gives more height to the canvas while retaining Layer
+ * Timeline. The web layout keeps its pre-existing Layers placement. */
+export function defaultLayout({ assetsOnLeft = false, graphics = false }: { assetsOnLeft?: boolean; graphics?: boolean } = {}): DockNode {
+  const animation: DockSplit = {
     kind: 'split', id: 'root',
-    direction: 'v', ratio: 0.65,
+    direction: 'v', ratio: assetsOnLeft && !graphics ? 0.53 : 0.65,
     children: [
       // Top row: layers | canvas | properties
       {
         kind: 'split', id: 'top',
         direction: 'h', ratio: 0.18,
         children: [
-          { kind: 'leaf', id: 'layers-leaf',  panels: ['layers', 'sceneExplorer'], activeIndex: 0 },
+          { kind: 'leaf', id: 'layers-leaf', panels: assetsOnLeft ? ['sceneExplorer', 'projectTree'] : ['layers', 'sceneExplorer'], activeIndex: 0 },
           {
             kind: 'split', id: 'mid',
             direction: 'h', ratio: 0.72,
@@ -322,7 +323,7 @@ export function defaultLayout(): DockNode {
               { kind: 'leaf', id: 'canvas-leaf',     panels: ['canvas', 'stateMachine'], activeIndex: 0 },
               {
                 kind: 'leaf', id: 'properties-leaf',
-                panels: ['properties', 'geometryEdit', 'physicsSimulations', 'jobsBake', 'resourceMonitor', 'particles', 'assets', 'parameters', 'events', 'motionBinding', 'wiring', 'selection', 'runtimePreview'],
+                panels: ['properties', 'geometryEdit', 'physicsSimulations', 'jobsBake', 'resourceMonitor', 'particles', ...(assetsOnLeft ? [] : ['assets']), 'parameters', 'events', 'motionBinding', 'wiring', 'selection', 'runtimePreview'],
                 activeIndex: 0,
               },
             ],
@@ -333,4 +334,5 @@ export function defaultLayout(): DockNode {
       { kind: 'leaf', id: 'timeline-leaf', panels: ['timeline', 'curveEditor', 'dopeSheet'], activeIndex: 0 },
     ],
   }
+  return graphics && !assetsOnLeft ? animation.children[0] : animation
 }

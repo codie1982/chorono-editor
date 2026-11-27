@@ -46,7 +46,7 @@ export default function BaseExportDialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className={`bg-gray-900 border border-gray-700 rounded-lg shadow-2xl ${maxWidth} w-full mx-4 p-5`}
+        className={`max-h-[calc(100dvh-2rem)] overflow-y-auto bg-gray-900 border border-gray-700 rounded-lg shadow-2xl ${maxWidth} w-full mx-4 p-5`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between mb-4">

@@ -1,0 +1,24 @@
+const { contextBridge, ipcRenderer } = require('electron')
+
+// Keep desktop detection compatible with the editor and detached panels.
+contextBridge.exposeInMainWorld('choronoDesktop', true)
+
+/** Expose dedicated commands instead of generic IPC or filesystem access. */
+contextBridge.exposeInMainWorld('choronoProjects', {
+  list: () => ipcRenderer.invoke('chorono:projects', 'list'),
+  chooseDestination: () => ipcRenderer.invoke('chorono:projects', 'chooseDestination'),
+  create: input => ipcRenderer.invoke('chorono:projects', 'create', input),
+  open: () => ipcRenderer.invoke('chorono:projects', 'open'),
+  openRecent: key => ipcRenderer.invoke('chorono:projects', 'openRecent', key),
+  activate: key => ipcRenderer.invoke('chorono:projects', 'activate', key),
+  save: (key, scene, checkpoint) => ipcRenderer.invoke('chorono:projects', 'save', key, scene, checkpoint),
+  tree: key => ipcRenderer.invoke('chorono:projects', 'tree', key),
+  readVersion: (key, path) => ipcRenderer.invoke('chorono:projects', 'readVersion', key, path),
+  readAsset: (key, path) => ipcRenderer.invoke('chorono:projects', 'readAsset', key, path),
+  reveal: (key, path) => ipcRenderer.invoke('chorono:projects', 'reveal', key, path),
+  onFilesChanged: callback => {
+    const receive = (_event, error) => callback(error)
+    ipcRenderer.on('chorono:project-files-changed', receive)
+    return () => ipcRenderer.removeListener('chorono:project-files-changed', receive)
+  },
+})

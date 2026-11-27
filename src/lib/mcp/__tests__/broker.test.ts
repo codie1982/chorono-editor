@@ -4,7 +4,8 @@ import path from 'node:path'
 import os from 'node:os'
 import { pollEditor, callEditorTool } from '../broker'
 import { fakeEditor } from './support/fakeEditor'
-import { emptyScene, newImageLayer } from '../../defaults'
+import { emptyScene, newAudioLayer, newImageLayer } from '../../defaults'
+import { acquireSceneText, acquireTextDownload } from '../../export/text'
 
 describe('live editor broker', () => {
   it('keeps empty history unchanged and clears redo after a new scene edit', async () => {
@@ -173,36 +174,48 @@ describe('live editor broker', () => {
   it('exports a complete player scene while excluding physics ownership', async () => {
     const editor = fakeEditor()
     const root = await mkdtemp(path.join(os.tmpdir(), 'chorono-runtime-export-'))
+    const imageUrl = URL.createObjectURL(new Blob([new Uint8Array([1, 2])], { type: 'image/png' }))
     vi.stubEnv('CHORONO_MCP_PROJECT_DIR', root)
     try {
       const source = emptyScene(), image = { ...newImageLayer('poster'), id: 'poster-layer', hidden: true, locked: true }
-      editor.replaceDocument({
+      const audio = newAudioLayer('sound')
+      const fixture = {
         ...source,
-        assets: [{ id: 'poster', name: 'Poster', type: 'image', url: 'data:image/png;base64,AA==' }],
-        layers: [image],
+        assets: [{ id: 'poster', name: 'Poster', type: 'image' as const, url: imageUrl },
+          { id: 'sound', name: 'Sound', type: 'audio' as const, url: 'blob:unneeded-audio' }],
+        layers: [image, audio],
         timelines: [{ id: 'main', durationMs: 1000, loop: false, autoplay: false, layerIds: [image.id], tracks: [{
           target: `layers.${image.id}.opacity`,
-          keyframes: [{ id: 'visible', timeMs: 0, value: 1, easing: { type: 'linear' } }],
+          keyframes: [{ id: 'visible', timeMs: 0, value: 1, easing: { type: 'linear' as const } }],
         }] }],
         parameterWires: [{
           id: 'wire', enabled: true, source: { propertyPath: 'strength', valueType: 'number' },
           target: { layerId: image.id, propertyPath: 'opacity', valueType: 'number' },
           expression: 'source', blendMode: 'override', createdAt: 1, updatedAt: 1,
-        }],
+        }] as NonNullable<typeof source.parameterWires>,
         initialState: { variant: 'hero' },
-        physics: { schemaVersion: 1, rigidBakes: [], fractureGenerations: [] },
-      })
+        physics: { schemaVersion: 1 as const, rigidBakes: [], fractureGenerations: [] },
+      }
+      editor.replaceDocument(fixture)
 
       const output = await editor.call('export_runtime', { name: 'runtime-parity' })
-      const packaged = JSON.parse(await readFile(output.path, 'utf8'))
+      const savedText = await readFile(output.path, 'utf8')
+      const preview = await acquireSceneText(fixture, 'runtime-json')
+      try { expect(preview.value.text).toBe(savedText) } finally { preview.release() }
+      const download = await acquireTextDownload(fixture, 'runtime-json')
+      try { expect(await download.value.blob.text()).toBe(savedText) } finally { download.release() }
+      const packaged = JSON.parse(savedText)
 
-      expect(packaged.runtime.assets).toEqual([{ id: 'poster', name: 'Poster', type: 'image', url: 'data:image/png;base64,AA==' }])
+      expect(packaged.runtime.assets).toEqual([{ id: 'poster', name: 'Poster', type: 'image', url: 'data:image/png;base64,AQI=', storage: { mode: 'embedded' } }])
+      expect(packaged.dependencies).toEqual({ audio: 'separate', assets: [{ id: 'poster', type: 'image', storage: 'embedded' }] })
+      expect(packaged.warnings).toContainEqual(expect.objectContaining({ code: 'AUDIO_SEPARATE_OUTPUT' }))
       expect(packaged.runtime.layers[0]).toMatchObject({ id: image.id, hidden: true })
       expect(packaged.runtime.layers[0]).not.toHaveProperty('locked')
       expect(packaged.runtime.parameterWires).toHaveLength(1)
       expect(packaged.runtime.initialState).toEqual({ variant: 'hero' })
       expect(packaged.runtime).not.toHaveProperty('physics')
     } finally {
+      URL.revokeObjectURL(imageUrl)
       vi.unstubAllEnvs()
       await editor.close()
       await rm(root, { recursive: true, force: true })

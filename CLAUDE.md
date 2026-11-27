@@ -69,8 +69,7 @@ When delegating planning/exploration tasks, see **[[agent_prompt_quality]]** in 
 
 ## 📁 Structure
 
-- Feature branches: `codex/*` for Codex work; follow an explicit branch convention requested for the task
-- Main branch: `main`
+- Follow [the version branch and release flow](AGENTS.md#version-branches-and-release-flow). Work on the target version branch, merge completed feature work into it, and run combined regression there. The release PR merges the accepted version into `main`.
 - Commits: Use existing git user (codie1982)
 - Memory: Supplementary context may be read from `~/.claude/projects/.../memory/MEMORY.md`; keep actionable standards and handoff details in repository documentation
 

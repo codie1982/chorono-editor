@@ -7,6 +7,7 @@ import TimelineKeyframe from '../TimelineKeyframe'
 import { KeyGlyphLayer } from './KeyGlyphLayer'
 
 interface Props {
+  rectangle?: boolean
   track: Track; width: number; height: number; graph: boolean; locked: boolean
   msToX: (ms: number) => number; previewMs: Record<string, number>; selected: Set<string>
   onSelect(id: string, shift: boolean): void
@@ -35,14 +36,15 @@ export default function TrackKeyframes(props: Props) {
     props.onBeginDrag({ kfId: key.id, trackTarget: track.target, timelineId: '', originalMs: key.timeMs },
       !props.selected.has(key.id) && !event.shiftKey, event.shiftKey)(event)
   }
-  return <KeyGlyphLayer pointerCursor={props.locked ? 'not-allowed' : 'ew-resize'} points={points} width={props.width} height={height} label={track.target} selected={props.selected}
+  const shape = props.rectangle && !graph ? 'rectangle' : undefined
+  return <KeyGlyphLayer shape={shape} pointerCursor={props.locked ? 'not-allowed' : 'ew-resize'} points={points} width={props.width} height={height} label={track.target} selected={props.selected}
     onPointerDown={(point, event) => pointerDown(point.sourceIndex, event)}
     onSelect={(point, event) => props.onSelect(point.id, event.shiftKey)}
     onContextMenu={props.onContextMenu ? (point, event) => props.onContextMenu!(track.target, point.id, event) : undefined}
     onDoubleClick={!props.locked && props.onDoubleClick ? (point, event) => props.onDoubleClick!(track.target, point.id, event) : undefined}
     renderKey={(point, glyphAccessibility) => {
       const key = track.keyframes[point.sourceIndex]
-      return <TimelineKeyframe kf={key} x={point.x} y={point.y} glyphAccessibility={glyphAccessibility}
+      return <TimelineKeyframe shape={shape} kf={key} x={point.x} y={point.y} glyphAccessibility={glyphAccessibility}
         isSelected={props.selected.has(key.id)} isDragging={previewMs[key.id] != null}
         onSelect={shift => props.onSelect(key.id, shift)}
         onDelete={() => { if (!props.locked) props.onDelete(track.target, key.id) }}

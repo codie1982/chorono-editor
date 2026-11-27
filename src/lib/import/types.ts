@@ -88,6 +88,8 @@ export interface BaseImportOptions {
   /** Audio clip placement captured when the import starts. */
   timelineId?: string
   startMs?: number
+  /** Optional composition-pixel pivot for a document-scoped viewport drop. */
+  viewportDrop?: { x: number; y: number }
   /** Target asset collection id */
   collection?: string
   /** Scale factor applied to imported dimensions */
@@ -110,6 +112,8 @@ export interface SvgImportOptions extends BaseImportOptions {
 
 /** Lottie-specific import options */
 export interface LottieImportOptions extends BaseImportOptions {
+  /** Exact manifest id for a dotLottie package. Omit for its default animation. */
+  dotLottieAnimationId?: string
   importMode?: 'editable' | 'flattened' | 'hybrid'
   preserveKeyframes?: boolean
   bakeExpressions?: boolean
@@ -293,6 +297,11 @@ export interface ImportPreflight {
   /** Options relevant for this format */
   availableOptions: Partial<Record<string, unknown>>
   defaultOptions: ImportOptions
+  /** Ordered choices from the validated dotLottie manifest. */
+  animationSelection?: {
+    animations: readonly { id: string; name?: string }[]
+    defaultId: string
+  }
   warnings: string[]
 }
 

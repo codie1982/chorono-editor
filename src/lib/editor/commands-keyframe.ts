@@ -384,10 +384,15 @@ export interface ScaleKfItem {
   fromMs: number
 }
 
+/** Project elapsed milliseconds around a fixed edge for preview and commit. */
+export function scaledKeyTime(timeMs: number, pivotMs: number, factor: number): number {
+  return pivotMs + (timeMs - pivotMs) * factor
+}
+
 /** Scale selected times together; no per-key clamp or implicit overwrite. */
 export function makeScaleKeysCmd(items: ScaleKfItem[], pivotMs: number, scaleFactor: number,
   options: KeyframeBatchOptions = {}): EditorCommand {
-  const moves = items.map(item => ({ ...item, toMs: pivotMs + (item.fromMs - pivotMs) * scaleFactor }))
+  const moves = items.map(item => ({ ...item, toMs: scaledKeyTime(item.fromMs, pivotMs, scaleFactor) }))
   return makeKeyframeBatchCmd(`Scale ${items.length} Keyframes`, { moves }, options)
 }
 

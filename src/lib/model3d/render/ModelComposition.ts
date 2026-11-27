@@ -1,4 +1,4 @@
-import { AmbientLight, Box3, Box3Helper, Color, DirectionalLight, Group, Line, MathUtils, Mesh, OrthographicCamera, PerspectiveCamera, Points, Raycaster, Scene, Vector2, Vector3, SkinnedMesh, WebGLRenderer, type Material, type Object3D } from 'three'
+import { AmbientLight, Box3, Box3Helper, Color, DirectionalLight, Group, Line, MathUtils, Mesh, OrthographicCamera, PerspectiveCamera, Points, Raycaster, Scene, Vector2, Vector3, SkinnedMesh, WebGLRenderer, type Camera, type Material, type Object3D, type Texture } from 'three'
 import { clone as cloneSkeleton } from 'three/addons/utils/SkeletonUtils.js'
 import { editorResourceBudget, type ResourceReservation } from '../../resources/budget'
 import { rectInsideRect, rectIntersectsRect, rectInsideCircle, rectIntersectsCircle, rectInsidePolygon, rectIntersectsPolygon, type SelectionContainMode } from '../../selection/canvasShapes'
@@ -15,6 +15,7 @@ import { PrimitivePolyView } from '../modeling/poly/PrimitivePolyView'
 import type { PolyProjection, PolySelectionMode } from '../modeling/poly/editSelection'
 import { activeSceneCamera, SCENE_OBJECT_SELECTION_INSTANCE, sceneShadowsEnabled, viewFromCamera } from '../source/modelSceneObjects'
 import { ModelSceneObjectView } from './ModelSceneObjectView'
+import { balancedPbrLighting, type LiveGpuPbrSettings } from '../renderSettings/modelRenderSettings'
 
 /** A bounded 3D world for one prepared owner. Up to eight imported source
  * slots and 16 authored primitives share a camera/light/depth buffer. Slots
@@ -115,8 +116,36 @@ export class ModelComposition {
       refreshSkinBounds(node); helper.box.setFromObject(node); helper.visible = !helper.box.isEmpty()
     })
   }
-  /** Render the configured private world without leaking native graph handles. */
-  draw(renderer: WebGLRenderer): void { renderer.render(this.scene, this.camera) }
+  /** Borrow studio lighting for one synchronous draw. Scale directional lights
+   * as a group and restore their authored intensities before inspection/export. */
+  draw(renderer: WebGLRenderer, studio?: Texture, intensity = 0,
+    lighting: Pick<LiveGpuPbrSettings, 'pbrAmbient' | 'pbrDirectional'> = balancedPbrLighting): void {
+    this.withRenderView((scene, camera) => renderer.render(scene, camera), lighting, studio, intensity)
+  }
+  /** Borrow the configured Three scene/camera and lighting for one synchronous submission.
+   * The callback may start preparing native GPU resources for that scene. The
+   * authored light intensities are restored before this method returns. */
+  withRenderView<T>(paint: (scene: Scene, camera: Camera) => T,
+    lighting: Pick<LiveGpuPbrSettings, 'pbrAmbient' | 'pbrDirectional'>, studio?: Texture, intensity = 0): T {
+    const ambient = this.ambient.intensity, key = this.key.intensity
+    const directional = this.sceneObjects.lights.children.filter((object): object is DirectionalLight => object instanceof DirectionalLight)
+    this.ambient.intensity = ambient * lighting.pbrAmbient
+    this.key.intensity = key * lighting.pbrDirectional
+    const intensities = directional.map(light => {
+      const original = light.intensity
+      light.intensity = original * lighting.pbrDirectional
+      return original
+    })
+    this.scene.environment = studio ?? null
+    this.scene.environmentIntensity = intensity
+    try { return paint(this.scene, this.camera) }
+    finally {
+      this.ambient.intensity = ambient
+      this.key.intensity = key
+      directional.forEach((light, index) => { light.intensity = intensities[index] })
+      this.scene.environment = null
+    }
+  }
   /** Export authored output meshes, lights and the configured active camera.
    * Editor grid, selection and gizmos are excluded. Deep geometry
    * and material copies freeze the asynchronous exporter against later edits;

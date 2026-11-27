@@ -10,8 +10,10 @@ export interface Model3DData {
   modeling?: import('./modeling/poly/primitiveSource').ModelModelingSource
   /** Optional on older v4 files; first settings edit writes canonical metres. */
   measurement?: import('./measurement/modelMeasurement').ModelMeasurementSettings
-  /** Optional local companion render preset. Old scenes retain the defaults. */
+  /** Optional render preset. Its GPU PBR appearance also travels with web scenes. */
   render?: import('./renderSettings/modelRenderSettings').ModelRenderSettings
+  /** Optional live preference. Old scenes use GPU WebGL2. */
+  realtimeEngine?: import('./renderSettings/modelRenderSettings').ModelRealtimeEngine
   /** Authored cameras and lights; absent in older files. */
   sceneObjects?: import('./source/modelSceneObjects').ModelSceneObjects
   assetId: string
@@ -32,7 +34,10 @@ export interface Model3DResource {
    * from an import that merely happens to have no inventory nodes. */
   readonly isExplicitEmptyScene?: boolean
   readonly inspector?: import('./inspection/types').ModelInspector
-  draw(context: CanvasRenderingContext2D, data: Model3DData, width: number, height: number, resources?: import('./inspection/types').ModelResourceLookup, inspection?: import('./inspection/types').ModelInspection): void
+  /** Only callers providing live presentation may opt into the authored live engine. */
+  draw(context: CanvasRenderingContext2D, data: Model3DData, width: number, height: number, resources?: import('./inspection/types').ModelResourceLookup, inspection?: import('./inspection/types').ModelInspection, allowClustered?: boolean): void
+  realtimeStatus?(): import('./renderSettings/modelRenderSettings').ModelRealtimeStatus
+  subscribeRealtime?(listener: () => void): () => void
   /** Freeze the current authored output pose as a portable GLB for the local
    * Chorono Render CLI. The caller keeps all source leases until it resolves. */
   exportGlb?(data: Model3DData, width: number, height: number, resources?: import('./inspection/types').ModelResourceLookup): Promise<Uint8Array>

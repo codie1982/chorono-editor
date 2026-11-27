@@ -11,7 +11,6 @@ import { layerPaintAssetIds, imagePaintAssetIds, compositionFill, compositionFor
 import { assertScenePaint } from '../paint/validatePaint'
 import type { ChronoScene, Layer } from '../types'
 import type { RuntimeValidationResult, RuntimeError, RuntimeWarning } from '../types/runtime'
-import { SceneTraversal } from '../scene/SceneTraversal'
 import { assertScenePropertyExpressions } from '../expression/properties/PropertyExpression'
 
 export interface ValidatorOptions {
@@ -22,6 +21,8 @@ export interface ValidatorOptions {
 export class RuntimeValidator {
   constructor(private opts: ValidatorOptions = {}) {}
 
+  /** Check declared references before packaging. Font families can resolve to
+   * installed or host-provided fonts; only explicit asset IDs are mandatory. */
   validate(scene: ChronoScene): RuntimeValidationResult {
     const errors:   RuntimeError[]   = []
     const warnings: RuntimeWarning[] = []
@@ -46,6 +47,7 @@ export class RuntimeValidator {
 
     // ── Asset references ────────────────────────────────────────────────────
     const assetIds = new Set(scene.assets.map(a => a.id))
+    const layerIds = new Set(scene.layers.map(layer => layer.id))
     for (const layer of scene.layers) {
       if (Object.keys(layer.propertyExpressions?.fields ?? {}).length) warnings.push({
         code: 'REQUIRES_LIVE_EXPRESSIONS', layerId: layer.id,
@@ -58,6 +60,8 @@ export class RuntimeValidator {
         ...layerPaintAssetIds(layer).map(id => ({ kind: 'image paint', id })),
         { kind: 'video', id: layer.video?.assetId },
         { kind: 'audio', id: layer.audio?.assetId },
+        { kind: 'sprite sheet', id: layer.frameSequence?.assetId },
+        { kind: 'mesh deformation', id: layer.mesh2d?.deformation?.assetId },
       ]
       for (const r of refs) {
         if (r.id && !assetIds.has(r.id)) {
@@ -68,6 +72,11 @@ export class RuntimeValidator {
           })
         }
       }
+      const layerRefs = [layer.parentId, layer.instanceOf, ...layer.masks?.map(mask => mask.maskLayerId) ?? []]
+      for (const id of layerRefs) if (id && !layerIds.has(id)) errors.push({
+        code: 'MISSING_LAYER', layerId: layer.id,
+        message: `Layer "${layer.name}" references missing layer "${id}"`,
+      })
     }
 
     for (const id of imagePaintAssetIds(compositionFill(compositionForOutput(scene.composition)))) if (!assetIds.has(id)) errors.push({ code: 'MISSING_ASSET', message: `Composition background references missing image asset "${id}"` })

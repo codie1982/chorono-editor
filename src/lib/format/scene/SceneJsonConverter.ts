@@ -1,4 +1,5 @@
 import { assertScenePaint } from '../../paint/validatePaint'
+import { assertProjectModelScenes } from '../../model3d/source/projectModelScenes'
 import { assertModelLayer } from '../../model3d/source/modelCapabilities'
 import { assertModelClipOwnership } from '../../model3d/animation/modelClipOwnership'
 import { assertNumericInputExpressions } from '../../editor/inputExpressions/NumericInputExpression'
@@ -31,11 +32,18 @@ export function isChoronoScene(value: unknown, complete = false): value is Chron
  * not represented by the text reservation. MCP has stricter protocol limits and
  * deep validation; that protocol migration is intentionally outside this change. */
 export function parseSceneJson(text: string, complete = false): ChronoScene {
-  const scene: unknown = JSON.parse(text)
+  return validateSceneJsonValue(JSON.parse(text), complete)
+}
+
+/** Validate a decoded JSON value with the same rules as source-file opening.
+ * Returns the original scene value so callers can unwrap transport envelopes
+ * without a second serialization or parse. */
+export function validateSceneJsonValue(scene: unknown, complete = false): ChronoScene {
   if (!isChoronoScene(scene, complete)) throw new Error(complete
     ? 'Not a complete Chorono scene: expected version 1.x, composition, layers, assets, timelines, parameters, bindings and triggers.'
     : 'Not a valid Chorono scene: expected version 1.x, a composition object and a layers array.')
   scene.layers.forEach(layer => assertModelLayer(layer, scene.layers))
+  assertProjectModelScenes(scene)
   scene.layers.forEach(layer => { for (const object of Object.values(layer.spline?.subShapes ?? {})) if (object.interpolation !== undefined) assertSplineInterpolation(object.interpolation) })
   scene.layers.forEach(layer => assertModelClipOwnership(scene, layer))
   scene.layers.forEach(assertNumericInputExpressions)

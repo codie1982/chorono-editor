@@ -38,6 +38,8 @@ export interface MotionPathOverlayProps {
    * unmounted; geometry/drafts stay in this owner. Undefined keeps legacy hosts. */
   controlsHost?: HTMLElement | null
   mode?: MotionEditorMode
+  /** Draw only the moving trajectory when no motion-key tool is active. */
+  showPassivePath?: boolean
   onModeChange?: (mode: MotionEditorMode) => void
   onEditingChange?: (editing: boolean) => void
   onEditPathSource?: (sourceId: string) => void
@@ -75,12 +77,17 @@ export default function MotionPathOverlay(props: MotionPathOverlayProps) {
   const dragging = editor.isTransactionActive()
   const model = useMemo<TrajectoryModel>(() => {
     if (mode !== 'off') return buildTrajectoryModel(scene, timelineId, layer.id, { maxSamples: dragging ? 64 : 256 })
+    if (props.showPassivePath && (layer.followPath || layer.motionPath || scene.timelines.find(item => item.id === timelineId)?.tracks.some(track =>
+      (track.target === `layers.${layer.id}.transform.x` || track.target === `layers.${layer.id}.transform.y`)
+        && (track.keyframes.length || track.controller)))) {
+      return buildTrajectoryModel(scene, timelineId, layer.id, { maxNodes: 1, maxSamples: 96 })
+    }
     const prepared = prepareTrajectoryContext(scene, timelineId, layer.id)
     return { context: prepared.ok ? prepared.context : null, timelineId, layerId: layer.id,
       durationMs: prepared.ok ? prepared.context.timeline.durationMs : 0,
       capability: prepared.ok ? prepared.context.capability : { editable: false, kind: 'none', diagnostics: prepared.diagnostics },
       nodes: [], segments: [] }
-  }, [scene, timelineId, layer.id, mode, dragging])
+  }, [scene, timelineId, layer.id, layer.followPath, layer.motionPath, mode, dragging, props.showPassivePath])
   const selectedNodes = useMemo(() => model.nodes.filter(node => isMotionNodeSelected(node, selection)), [model.nodes, selection])
   const changeMode = useCallback((next: MotionEditorMode) => {
     if (props.mode === undefined) setInternalMode(next)
@@ -145,6 +152,8 @@ export default function MotionPathOverlay(props: MotionPathOverlayProps) {
   const active = mode !== 'off', editable = model.capability.editable && !!canvasRef?.current && !props.interactionDisabled
   const diagnostics = model.capability.diagnostics.map(item => item.message)
   const lines = preview?.segments ?? model.segments
+  const movingLines = !active && props.showPassivePath ? lines.filter(samples => samples.some(sample =>
+    Math.abs(sample.world.x - samples[0].world.x) > .01 || Math.abs(sample.world.y - samples[0].world.y) > .01)) : []
   const docked = props.controlsHost !== undefined
   const targetHost = docked ? props.controlsHost : controlsHost
   const controls = <div className={docked ? 'p-3 text-white pointer-events-auto' : 'absolute left-2 top-2 z-[65] overflow-y-auto rounded-md border border-slate-600 bg-slate-900/95 p-2 text-white shadow-xl pointer-events-auto'}
@@ -183,6 +192,11 @@ export default function MotionPathOverlay(props: MotionPathOverlayProps) {
     </div>
   return <>
     {active && (targetHost ? createPortal(controls, targetHost) : !docked ? controls : null)}
+    {!!movingLines.length && <svg aria-hidden="true" data-testid="motion-path-preview"
+      className="pointer-events-none absolute inset-0 z-[2] h-full w-full overflow-visible">
+      {movingLines.map((samples, index) => <polyline key={index} points={samples.map(({ world }) => `${world.x * zoom},${world.y * zoom}`).join(' ')}
+        fill="none" stroke="#2681f4" strokeWidth={2} strokeLinejoin="round" />)}
+    </svg>}
     {active && <svg className="absolute inset-0 z-40 overflow-visible" style={{ width: '100%', height: '100%',
       pointerEvents: !props.interactionDisabled && (mode === 'add' || mode === 'draw') ? 'auto' : 'none', cursor: !props.interactionDisabled && (mode === 'add' || mode === 'draw') ? 'crosshair' : undefined }}
       aria-label="Motion trajectory" data-testid="motion-input-surface" onPointerDown={place}>

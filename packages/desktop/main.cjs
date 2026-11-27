@@ -1,0 +1,89 @@
+const { join } = require('node:path')
+const { app, BrowserWindow, dialog, Menu, session, shell } = require('electron')
+const { registerProjects } = require('./project/ipc.cjs')
+const { startEditorHost } = require('./editorHost.cjs')
+
+let host
+let editorWindow
+let quitting = false
+
+/** Only the editor opens blank panel windows. Official guide links are sent
+ * to the system browser, and a child cannot navigate or spawn another panel. */
+function handleWindowOpen({ url, frameName }, allowPanels) {
+  const target = new URL(url)
+  if (allowPanels && target.href === 'about:blank' && /^chorono-panel-[a-z][a-z0-9-]{0,63}$/i.test(frameName)) {
+    return { action: 'allow', overrideBrowserWindowOptions: {
+      width: 500, height: 640, minWidth: 320, minHeight: 280, useContentSize: true,
+      backgroundColor: '#0b1220', title: 'Chorono Panel', autoHideMenuBar: true,
+      fullscreenable: false, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
+    } }
+  }
+  if (target.origin === 'https://www.chorono.com' && target.pathname.startsWith('/docs/')) {
+    void shell.openExternal(target.href).catch(error => console.error('Could not open Chorono documentation:', error))
+  }
+  return { action: 'deny' }
+}
+
+/** Opens the installed editor in a sandboxed renderer, restricted to the
+ * authenticated bundled origin. Folder projects and their managed downloads
+ * use a separate command boundary owned by the main process.
+ */
+async function launchEditor() {
+  const partition = session.fromPartition('persist:chorono-editor')
+  host = startEditorHost(process.resourcesPath, error => {
+    if (editorWindow && !quitting) fail(error)
+  })
+  host.connect(partition)
+  await host.ready()
+  if (quitting) return
+
+  partition.setPermissionRequestHandler((_contents, _permission, decide) => decide(false))
+  partition.setPermissionCheckHandler(() => false)
+  editorWindow = new BrowserWindow({
+    width: 1440, height: 900, minWidth: 820, minHeight: 560, useContentSize: true,
+    show: false, backgroundColor: '#0b1220', title: 'Chorono Editor',
+    webPreferences: {
+      session: partition, sandbox: true, contextIsolation: true, nodeIntegration: false,
+      preload: join(__dirname, 'preload.cjs'),
+    },
+  })
+  registerProjects({ window: editorWindow, origin: host.origin, profile: app.getPath('userData'), documents: app.getPath('documents') })
+  const allowed = url => new URL(url).origin === host.origin
+  editorWindow.webContents.on('will-frame-navigate', event => {
+    if (!allowed(event.url)) event.preventDefault()
+  })
+  editorWindow.webContents.on('will-redirect', (event, url) => {
+    if (!allowed(url)) event.preventDefault()
+  })
+  editorWindow.webContents.setWindowOpenHandler(details => handleWindowOpen(details, true))
+  editorWindow.webContents.on('did-create-window', child => {
+    child.webContents.on('will-frame-navigate', event => event.preventDefault())
+    child.webContents.on('will-redirect', event => event.preventDefault())
+    child.webContents.setWindowOpenHandler(details => handleWindowOpen(details, false))
+  })
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    { role: 'appMenu' }, { role: 'editMenu' }, { role: 'viewMenu' }, { role: 'windowMenu' },
+  ]))
+  editorWindow.once('ready-to-show', () => editorWindow?.show())
+  editorWindow.once('closed', () => { editorWindow = undefined })
+  await editorWindow.loadURL(host.origin)
+}
+
+/** Report a startup or runtime service error before releasing the process. */
+function fail(error) {
+  if (quitting) return
+  console.error(error)
+  dialog.showErrorBox('Chorono Editor', error.message)
+  app.quit()
+}
+
+if (!app.requestSingleInstanceLock()) app.quit()
+else {
+  app.on('second-instance', () => {
+    if (editorWindow?.isMinimized()) editorWindow.restore()
+    editorWindow?.focus()
+  })
+  app.on('before-quit', () => { quitting = true; host?.stop() })
+  app.on('window-all-closed', () => app.quit())
+  app.whenReady().then(launchEditor).catch(fail)
+}

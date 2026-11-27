@@ -1,21 +1,23 @@
 import { modelFraming } from './modelFraming'
-import { WebGLRenderer, BufferGeometry, Material, Texture, Mesh, Line, Points, Object3D, AnimationClip, SRGBColorSpace, ACESFilmicToneMapping, Box3, Vector3 } from 'three'
+import { BufferGeometry, Material, Texture, Mesh, Line, Points, Object3D, AnimationClip } from 'three'
 import type { GLTFParser } from 'three/addons/loaders/GLTFLoader.js'
-import { editorResourceBudget, type ResourceReservation } from '../../resources/budget'
 import type { Model3DData, Model3DResource } from '../types'
 import type { ModelInspection, ModelResourceLookup } from '../inspection/types'
 import { MAX_MODEL_BOX_SIDE, validateModelPlacement } from '../source/modelDefaults'
 import { prepareModelSource, type ModelPreparedSource } from '../resources/modelInventory'
 import { ModelComposition } from './ModelComposition'
 import { sceneShadowsEnabled } from '../source/modelSceneObjects'
+import { liveGpuPbrSettings } from '../renderSettings/modelRenderSettings'
+import { ModelGpuSurface } from './ModelGpuSurface'
+import { ModelClusteredPreview } from './ModelClusteredPreview'
+import { isExtendedCanvasContext } from '../../render/color/ExtendedCanvas'
 
 /** One lazy bounded WebGL2 renderer shared by prepared models. Each resource
  * owns a mutable composition; source geometry/textures remain immutable and shared.
  * Draws settle synchronously. No playback timer or inspection state enters source.
  */
 export class ThreeModelBackend {
-  private renderer?: WebGLRenderer
-  private storage?: ResourceReservation
+  private surface?: ModelGpuSurface
   private users = 0
   private readonly worlds = new Set<ModelComposition>()
   private readonly sources = new WeakMap<Model3DResource, ModelPreparedSource>()
@@ -26,6 +28,7 @@ export class ThreeModelBackend {
     const { radius } = modelFraming(root)
     const source = prepareModelSource(root, options.clips ?? [], options.parser, options.revision ?? '0'.repeat(64))
     const world = new ModelComposition(source, r => this.sources.get(r))
+    const clustered = new ModelClusteredPreview()
     this.users++; this.worlds.add(world)
     let disposed = false
     const configure = (data: Model3DData, width: number, height: number, resources?: ModelResourceLookup, inspection?: ModelInspection) => {
@@ -46,17 +49,33 @@ export class ThreeModelBackend {
           pick: (data, id, mode, x, y, w, h, view, lookup) => { configure(data, w, h, lookup, view); return world.pickPoly(id, mode, x, y, w, h) },
         },
       },
-      draw: (context, data, width, height, resources, inspection) => {
+      realtimeStatus: clustered.getStatus,
+      subscribeRealtime: clustered.subscribe,
+      draw: (context, data, width, height, resources, inspection, allowClustered) => {
         configure(data, width, height, resources, inspection)
-        const matrix = context.getTransform(), scale = Math.max(Math.hypot(matrix.a, matrix.b), Math.hypot(matrix.c, matrix.d))
+        const lighting = liveGpuPbrSettings(data.render)
+        const matrix = context.getTransform()
+        const highQuality = lighting.antiAliasing === 'high'
+        const scale = Math.max(Math.hypot(matrix.a, matrix.b), Math.hypot(matrix.c, matrix.d)) * (highQuality ? 2 : 1)
         const ratio = Math.min(1, 2048 / Math.max(width * scale, height * scale))
         const w = Math.max(1, Math.ceil(width * scale * ratio)), h = Math.max(1, Math.ceil(height * scale * ratio))
-        const renderer = this.prepare(w, h)
-        renderer.shadowMap.enabled = sceneShadowsEnabled(data, !!inspection)
-        renderer.toneMapping = data.content ? ACESFilmicToneMapping : 0
-        renderer.toneMappingExposure = data.content?.environment.exposure ?? 1
-        if (renderer.getContext().isContextLost()) throw new Error('3D WebGL context was lost. Reload the model view before exporting.')
-        world.draw(renderer); context.drawImage(renderer.domElement, 0, 0, width, height)
+        const environment = data.content?.environment
+        const intensity = lighting.pbrEnvironment * (environment?.intensity ?? 1)
+        const exposure = 2 ** lighting.pbrExposure * (environment?.exposure ?? 1)
+        const shadows = sceneShadowsEnabled(data, !!inspection)
+        const extendedRange = isExtendedCanvasContext(context)
+        const live = allowClustered && data.realtimeEngine === 'gpu-webgpu-clustered' && !extendedRange
+        const livePixels = live ? world.withRenderView((scene, camera) =>
+          clustered.draw(scene, camera, w, h, { exposure, shadows, environment: intensity }), lighting) : null
+        const pixels = livePixels ?? (this.surface ??= new ModelGpuSurface()).draw(w, h, exposure, intensity > 0, (renderer, studio) => {
+          renderer.shadowMap.enabled = shadows
+          world.draw(renderer, studio, intensity, lighting)
+        }, extendedRange)
+        const smoothing = context.imageSmoothingQuality
+        try {
+          if (highQuality) context.imageSmoothingQuality = 'high'
+          context.drawImage(pixels, 0, 0, width, height)
+        } finally { if (highQuality) context.imageSmoothingQuality = smoothing }
       },
       exportGlb: async (data, width, height, resources) => {
         configure(data, width, height, resources)
@@ -64,31 +83,14 @@ export class ThreeModelBackend {
       },
       dispose: () => {
         if (disposed) return
-        disposed = true; world.dispose(); this.worlds.delete(world); this.worlds.forEach(w => w.releaseSource(source)); this.sources.delete(resource); disposeModelTrees(allScenes, extras)
-        if (--this.users === 0) this.dispose()
+        disposed = true; clustered.dispose(); world.dispose(); this.worlds.delete(world); this.worlds.forEach(w => w.releaseSource(source)); this.sources.delete(resource); disposeModelTrees(allScenes, extras)
+        if (--this.users === 0) {
+          this.surface?.dispose()
+          this.surface = undefined
+        }
       },
     }
     this.sources.set(resource, source); return resource
-  }
-  /** Resize admission precedes GPU allocation. Compositions admit their own bounded shadow maps;
-   * driver totals remain outside this managed estimate. */
-  private prepare(width: number, height: number): WebGLRenderer {
-    const bytes = width * height * 16
-    if (!this.storage) this.storage = editorResourceBudget.reserve('gpu', bytes) ?? undefined
-    if (!this.storage || !this.storage.resize(bytes)) throw new Error('3D render surface exceeds the managed resource budget.')
-    try {
-      if (!this.renderer) {
-        this.renderer = new WebGLRenderer({ alpha: true, antialias: true }); this.renderer.outputColorSpace = SRGBColorSpace
-        this.renderer.setClearColor(0, 0); this.renderer.setPixelRatio(1); this.storage.commit()
-      }
-      this.renderer.setSize(width, height, false); return this.renderer
-    } catch (error) { this.dispose(); throw error }
-  }
-  /** Native destruction precedes budget release; final resource closes context. */
-  private dispose(): void {
-    this.renderer?.dispose(); this.renderer?.forceContextLoss()
-    if (this.renderer) { this.renderer.domElement.width = 0; this.renderer.domElement.height = 0 }
-    this.renderer = undefined; this.storage?.release(); this.storage = undefined
   }
 }
 

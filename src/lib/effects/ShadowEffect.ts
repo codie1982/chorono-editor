@@ -76,6 +76,11 @@ function renderShadow(input: HTMLCanvasElement, effect: ShadowEffectDefinition,
 export const shadowEffect: EffectPlugin<ShadowEffectDefinition> = {
   type: 'shadow',
   alphaSafe: true,
+  toBacking: (effect, backing) => ({ ...effect, params: { ...effect.params,
+    blur: (effect.params.blur ?? 4) * (backing.scaleX + backing.scaleY) / 2,
+    offsetX: (effect.params.offsetX ?? 2) * backing.scaleX,
+    offsetY: (effect.params.offsetY ?? 2) * backing.scaleY,
+  } }),
   regionPadding: effect => (effect.params.blur ?? 4) > 0 && !gpuImageEffects.supportsRegionBlur()
     ? null : shadowRegionPadding(effect.params.blur ?? 4, effect.params.offsetX ?? 2, effect.params.offsetY ?? 2),
   apply: withEffectSurfaces<ShadowEffectDefinition>(renderShadow),

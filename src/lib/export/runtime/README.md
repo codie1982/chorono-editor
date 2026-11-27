@@ -33,6 +33,8 @@ const runtimeScene = defaultRuntimeSceneCompiler.compile(sourceScene)
 player.load(runtimeScene)
 ```
 
-MCP first converts local media to portable URLs and then runs
-`RuntimeExporter`, so exported runtime JSON contains usable embedded media but
-does not expose editable bake ownership or solver recipes.
+File, JSON Inspector and MCP call `runtimePackageInScope`. It validates and
+compiles the same runtime package, then embeds only retained local media.
+The package records embedded/external dependencies and the separate audio
+policy. `fetchPlaybackScene` accepts the v1.0 package and bare legacy scenes,
+and resolves external asset URLs against the final response URL.

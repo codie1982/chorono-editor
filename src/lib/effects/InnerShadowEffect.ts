@@ -31,6 +31,11 @@ export interface InnerShadowEffectDefinition extends EffectDefinition {
 export const innerShadowEffect: EffectPlugin<InnerShadowEffectDefinition> = {
   type: 'innerShadow',
   alphaSafe: true,
+  toBacking: (effect, backing) => ({ ...effect, params: { ...effect.params,
+    blur: (effect.params.blur ?? 4) * (backing.scaleX + backing.scaleY) / 2,
+    offsetX: (effect.params.offsetX ?? 2) * backing.scaleX,
+    offsetY: (effect.params.offsetY ?? 2) * backing.scaleY,
+  } }),
   apply: withEffectSurfaces<InnerShadowEffectDefinition>((input, effect, surfaces) => {
     const {
       color = '#000000', blur = 4, offsetX = 2, offsetY = 2, opacity = 0.5,

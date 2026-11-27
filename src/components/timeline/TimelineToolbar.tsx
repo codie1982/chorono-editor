@@ -90,7 +90,7 @@ export default function TimelineToolbar(props: Props) {
   }, [onPlayToggle])
 
   return (
-    <div className="flex flex-wrap items-center gap-2 px-3 py-1.5 border-b border-gray-700 shrink-0">
+    <div data-timeline-toolbar="" className="flex flex-wrap items-center gap-2 px-3 py-1.5 border-b border-gray-700 shrink-0">
 
       <DocumentationHelp topic="editor/timeline" compact />
       <div role="group" aria-label="Playback controls" className="flex items-center gap-1 shrink-0">

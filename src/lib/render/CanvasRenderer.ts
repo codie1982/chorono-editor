@@ -42,6 +42,7 @@ import { LayerIndex, type LayerLookup, type LayerRelations } from '@/lib/scene/L
 
 import { PaintFrame, directPaint, type PaintStatistics } from './visibility/PaintFrame'
 import type { PathBounds } from '@/lib/geometry/computePathBounds'
+import type { RenderBacking } from './RenderBacking'
 
 
 export interface CanvasRenderOptions {
@@ -83,6 +84,9 @@ export interface CanvasRenderOptions {
   background?: 'scene' | 'transparent' | { color: string }
   /** Preview mode is also used in-editor; only output hosts apply export visibility. */
   output?: boolean
+  /** Full composition at a different backing size. The caller installs the
+   * logical-to-backing scale before preparing media and calling render. */
+  backing?: RenderBacking
 }
 
 /**
@@ -162,7 +166,7 @@ export class CanvasRenderer {
       rendererRegistry, this.lodCache, options.lod, area, paint) : undefined
     let completed = false
     try {
-    drawCompositionBackground(ctx, composition, options.background ?? 'scene', assets, options.output === true)
+    drawCompositionBackground(ctx, composition, options.background ?? 'scene', assets, options.output === true, options.backing)
     if (editorChrome && options.grid?.inFront === false) this.drawGrid(ctx, composition.width, composition.height, options.grid.size)
 
     const visibility = new LayerDrawVisibility(layers, timeMs, layerIndex)
@@ -178,7 +182,7 @@ export class CanvasRenderer {
       editorChrome && (id === selectedLayerId || !!options.selectedLayerIds?.has(id))
     for (const layer of layerIndex.roots) {
       if (!visibility.root(layer)) continue
-      this.renderLayer(ctx, layer, overrides, paramValues, assets, scene, layerIndex, timeMs, isSelected(layer.id), renderMode, options.selectionOutline ?? true, options.editorOverlays ?? {}, boundsForFrame, sourceScene, paint, true, lod, visibility)
+      this.renderLayer(ctx, layer, overrides, paramValues, assets, scene, layerIndex, timeMs, isSelected(layer.id), renderMode, options.selectionOutline ?? true, options.editorOverlays ?? {}, boundsForFrame, sourceScene, paint, true, lod, visibility, options.backing, options.output)
     }
 
     // A mask source is omitted from the final composition. Show its ink faintly
@@ -224,6 +228,8 @@ export class CanvasRenderer {
     allowCulling = true,
     lod?: GroupLodFrame,
     visibility?: LayerDrawVisibility,
+    backing?: RenderBacking,
+    output = false,
   ): void {
     // Nested repeaters/groups remain bounded even when animated counts exceed
     // the static scene's workload. No authored data is changed by this budget.
@@ -242,11 +248,11 @@ export class CanvasRenderer {
         // Prefer GPU accumulation (After Effects-quality smooth smear). Falls
         // back to the CPU opacity-decay trails when GPU is unavailable.
         mbHandled = renderMotionBlurAccumulated(
-          this, ctx, layer, overrides, paramValues, assets, sourceScene, timeMs, this._mbRenderingSet,
+          this, ctx, layer, overrides, paramValues, assets, sourceScene, timeMs, this._mbRenderingSet, backing, output,
         )
         if (!mbHandled) {
           renderMotionBlurTrails(
-            this, ctx, layer, overrides, paramValues, assets, sourceScene, timeMs, this._mbRenderingSet,
+            this, ctx, layer, overrides, paramValues, assets, sourceScene, timeMs, this._mbRenderingSet, backing, output,
           )
         }
       } finally {
@@ -270,10 +276,11 @@ export class CanvasRenderer {
     try {
       // BL-55 — Frozen layers render translucent so the user can see they're
       // present but inactive. Half-opacity is the 3ds Max default.
-      const frozenMultiplier = layer.frozen ? 0.4 : 1
+      const frozenMultiplier = layer.frozen && !output ? 0.4 : 1
+      const pixelScale = backing ? (backing.scaleX + backing.scaleY) / 2 : 1
       ctx.globalAlpha             *= Math.max(0, Math.min(1, opacity)) * frozenMultiplier
       ctx.globalCompositeOperation = (layer.blendMode as GlobalCompositeOperation) ?? 'source-over'
-      ctx.filter                   = buildEffectsFilter(layer.effects)
+      ctx.filter                   = buildEffectsFilter(layer.effects, pixelScale)
 
       const { anchorX, anchorY } = layer.transform
       ctx.translate(x + anchorX, y + anchorY)
@@ -307,7 +314,7 @@ export class CanvasRenderer {
           if (!layerDrawActive(child, timeMs)) return
           const childVisibility = plugin?.paint?.sceneChildren ? sceneVisibility ?? undefined : undefined
           if (childVisibility && !childVisibility.sceneChild(child)) return
-          this.renderLayer(canvas, child, overrides, paramValues, assets, scene, layerIndex, timeMs, false, renderMode, selectionOutline, editorOverlays, boundsForFrame, sourceScene, diagnostics ? paint : undefined, childCulling, diagnostics && childCulling ? lod : undefined, childVisibility)
+          this.renderLayer(canvas, child, overrides, paramValues, assets, scene, layerIndex, timeMs, false, renderMode, selectionOutline, editorOverlays, boundsForFrame, sourceScene, diagnostics ? paint : undefined, childCulling, diagnostics && childCulling ? lod : undefined, childVisibility, backing, output)
         },
       })
       const renderContext = renderContextFor(ctx)
@@ -325,13 +332,14 @@ export class CanvasRenderer {
           // 4. Draw final result to main canvas
           ctx.restore()                                  // exit per-layer xform
           layerContextSaved = false
-          const compW = scene.composition.width
-          const compH = scene.composition.height
+          const compW = backing?.width ?? scene.composition.width
+          const compH = backing?.height ?? scene.composition.height
 
           // Helper to render any layer in the proper transformed offscreen
           const renderLayerToCanvas = (target: Layer, offCtx: CanvasRenderingContext2D) => {
             offCtx.save()
             try {
+              if (backing) offCtx.scale(backing.scaleX, backing.scaleY)
               resolveLayerWorldMatrix(target, scene, timeMs, overrides, layerIndex).applyToCanvas(offCtx)
               offCtx.globalAlpha *= Math.max(0, Math.min(1, target.opacity))
               const p = rendererRegistry.find(target)
@@ -341,13 +349,15 @@ export class CanvasRenderer {
 
           this.surfacePipeline.render({
             width: compW, height: compH, layer,
-            region: this.optimizeSurfaceRegions ? planLayerSurfaceRegion({ layer, scene, index: layerIndex, overrides, timeMs,
+            region: !backing && this.optimizeSurfaceRegions ? planLayerSurfaceRegion({ layer, scene, index: layerIndex, overrides, timeMs,
               context: ctx, find: item => rendererRegistry.find(item), effects: effectRegistry }) ?? undefined : undefined,
-            effects: layer.effectsChain ?? [], masks: layer.masks ?? [],
+            effects: backing ? (layer.effectsChain ?? []).map(effect => effectRegistry.get(effect.type)?.toBacking?.(effect, backing) ?? effect) : layer.effectsChain ?? [],
+            masks: backing ? (layer.masks ?? []).map(mask => ({ ...mask, feather: (mask.feather ?? 0) * pixelScale })) : layer.masks ?? [],
             drawContent: cctx => {
               cctx.globalAlpha = Math.max(0, Math.min(1, opacity))
               cctx.globalCompositeOperation = (layer.blendMode as GlobalCompositeOperation) ?? 'source-over'
-              cctx.filter = buildEffectsFilter(layer.effects)
+              cctx.filter = buildEffectsFilter(layer.effects, pixelScale)
+              if (backing) cctx.scale(backing.scaleX, backing.scaleY)
               resolveLayerWorldMatrix(layer, scene, timeMs, overrides, layerIndex).applyToCanvas(cctx)
               plugin.render(renderContextFor(cctx, false), layer)
             },
@@ -361,6 +371,7 @@ export class CanvasRenderer {
                   const matrix = resolveLayerWorldMatrix(parent, scene, timeMs, overrides, layerIndex)
                   if (Math.abs(matrix.determinant()) >= 1e-9) matrix.invert().applyToCanvas(ctx)
                 }
+                if (backing) ctx.scale(1 / backing.scaleX, 1 / backing.scaleY)
                 ctx.drawImage(contentCanvas, region.x, region.y)
               } finally { ctx.restore() }
             },
@@ -445,6 +456,8 @@ export class CanvasRenderer {
       overrides?:   OverrideMap
       paramValues?: ParamValueMap
       timeMs:       number
+      backing?:     RenderBacking
+      output?:      boolean
     },
   ): void {
     if (this._mbRenderingSet.size === 0) this._renderedLayerCount = 0
@@ -478,6 +491,7 @@ export class CanvasRenderer {
       {},
       undefined,
       sourceScene,
+      undefined, true, undefined, undefined, options.backing, options.output,
     )
   }
 }

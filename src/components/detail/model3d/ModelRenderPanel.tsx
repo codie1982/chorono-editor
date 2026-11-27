@@ -1,25 +1,29 @@
 'use client'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { Model3DData, Model3DResource } from '@/lib/model3d/types'
 import type { ModelResourceLookup } from '@/lib/model3d/inspection/types'
-import { defaultModelRenderSettings, type ModelRenderSettings } from '@/lib/model3d/renderSettings/modelRenderSettings'
+import { balancedPbrLighting, defaultModelRealtimeStatus, defaultModelRenderSettings, legacyPbrLighting, type ModelRealtimeEngine, type ModelRenderSettings } from '@/lib/model3d/renderSettings/modelRenderSettings'
+import { canProbeModelClustered } from '@/lib/model3d/render/ModelClusteredPreview'
 import { ModelNumber } from './ModelNumber'
 import { activeSceneCamera } from '@/lib/model3d/source/modelSceneObjects'
 
 const control = 'w-full rounded border border-slate-600 bg-[#1d293b] px-2 py-1.5 text-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-400'
 const card = 'rounded-lg border border-slate-700 bg-[#101a2a] px-3 py-2'
-const balanced = { pbrExposure: -.35, pbrAmbient: .5, pbrDirectional: .9, pbrEnvironment: .3 }
-const legacy = { pbrExposure: 0, pbrAmbient: 1, pbrDirectional: 1, pbrEnvironment: .5 }
-
-/** Render-only controls for the independent Chorono Render CLI. The panel
- * persists a validated request preset through the model draft, but the preview
- * URL and process status are transient. Exports use the authored output camera
- * and exclude editor overlays. No result is inserted into the 2D composition. */
+const staticRealtimeStatus = () => defaultModelRealtimeStatus
+const noRealtimeSubscription = () => () => {}
+/** GPU PBR appearance and Chorono Render output controls. The panel stores
+ * settings through the model draft. The frame URL and process status are
+ * transient. Frame export uses the authored output camera without editor overlays. */
 export function ModelRenderPanel({ data, resource, lookup, onChange, disabled }: {
   data: Model3DData; resource?: Model3DResource; lookup: ModelResourceLookup
   onChange(data: Model3DData): void; disabled?: boolean
 }) {
   const value = data.render ?? defaultModelRenderSettings()
+  const [intent, setIntent] = useState<'realtime' | 'image'>('image')
+  const [canTryWebGpu, setCanTryWebGpu] = useState(false)
+  const realtimeEngine = data.realtimeEngine ?? 'gpu-webgl2'
+  const activeEngine = useSyncExternalStore(resource?.subscribeRealtime ?? noRealtimeSubscription,
+    resource?.realtimeStatus ?? staticRealtimeStatus, staticRealtimeStatus)
   const cameras = data.sceneObjects?.objects.filter(object => object.kind === 'camera') ?? []
   const activeCamera = activeSceneCamera(data)
   const [available, setAvailable] = useState<boolean | null>(null)
@@ -42,6 +46,7 @@ export function ModelRenderPanel({ data, resource, lookup, onChange, disabled }:
     window.addEventListener('focus', checkConnection)
     return () => { window.removeEventListener('focus', checkConnection); abort.current?.abort(); if (resultUrl.current) URL.revokeObjectURL(resultUrl.current) }
   }, [checkConnection])
+  useEffect(() => { setCanTryWebGpu(canProbeModelClustered()) }, [])
   const render = async () => {
     if (!resource?.exportGlb || !activeCamera || busy || disabled) return
     const controller = new AbortController(); abort.current = controller; setBusy(true); setReason('Preparing a portable 3D frame…')
@@ -69,6 +74,26 @@ export function ModelRenderPanel({ data, resource, lookup, onChange, disabled }:
       </select>
     </label>
   return <section aria-label="Chorono Render settings" className="space-y-3 text-xs text-slate-300">
+    <div role="group" aria-label="Render mode" className="grid grid-cols-2 gap-2">
+      {(['realtime', 'image'] as const).map(mode => <button key={mode} type="button" aria-pressed={intent === mode} onClick={() => setIntent(mode)}
+        className={`rounded border px-2 py-2 font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-400 ${intent === mode ? 'border-cyan-500 bg-cyan-950 text-cyan-100' : 'border-slate-700 text-slate-300 hover:bg-slate-800'}`}>
+        {mode === 'realtime' ? 'Real-time' : 'Image Render'}
+      </button>)}
+    </div>
+    {intent === 'realtime' ? <div className={`${card} space-y-2`}>
+      <label className="block space-y-1"><span className="text-slate-400">Real-time engine</span>
+        <select aria-label="Real-time engine" className={control} value={realtimeEngine} disabled={disabled}
+          onChange={event => onChange({ ...data, realtimeEngine: event.target.value as ModelRealtimeEngine })}>
+          <option value="gpu-webgl2">GPU · WebGL2</option>
+          <option value="gpu-webgpu-clustered" disabled={!canTryWebGpu && realtimeEngine !== 'gpu-webgpu-clustered'}>GPU · WebGPU Clustered (Experimental)</option>
+        </select>
+      </label>
+      <p role="status" className="text-slate-400">{realtimeEngine === 'gpu-webgl2' ? 'GPU · WebGL2 active.'
+        : activeEngine.engine === 'gpu-webgpu-clustered' ? 'GPU · WebGPU Clustered active.'
+          : activeEngine.reason ? `GPU · WebGL2 active. ${activeEngine.reason}`
+            : 'GPU · WebGL2 active while WebGPU prepares.'}</p>
+      {!canTryWebGpu && realtimeEngine === 'gpu-webgl2' && <p className="text-slate-400">WebGPU is unavailable in this browser.</p>}
+    </div> : <>
     <div className={card}><label className="block space-y-1"><span className="font-medium text-cyan-300">Scene camera</span>
       <select aria-label="Render camera" className={control} value={data.sceneObjects?.activeCameraId ?? ''}
         onChange={event => onChange({ ...data, sceneObjects: { ...data.sceneObjects!, activeCameraId: event.target.value || undefined } })}>
@@ -83,7 +108,7 @@ export function ModelRenderPanel({ data, resource, lookup, onChange, disabled }:
     {available === false && <div className={`${card} space-y-2`}><p className="leading-5 text-slate-300">{serviceState === 'not-running' ? 'Open Chorono Render on this computer to create a frame. Your scene stays in the editor until you choose Render frame.' : reason}</p>
       <button type="button" onClick={checkConnection} className="rounded border border-slate-600 px-3 py-1.5 text-slate-100 hover:bg-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-400">Check connection</button></div>}
     <div className={card}><h3 className="mb-2 font-medium text-cyan-300">Engine & quality</h3><div className="space-y-2">
-      {choice('Device', 'device', [['gpu', 'GPU · WebGL'], ['cpu', 'CPU · Embree']], value.device)}
+      {choice('Image engine', 'device', [['gpu', 'GPU · WebGL2'], ['cpu', 'CPU · Embree']], value.device)}
       {choice('Shader', 'shader', [['pbr', 'PBR'], ['toon', 'Toon']], value.shader)}
       {choice('Anti-aliasing', 'antiAliasing', [['standard', 'Standard'], ['high', 'High']], value.antiAliasing)}
       {value.device === 'cpu' && <><ModelNumber label="Samples per pixel" value={value.samples} min={1} max={256} step={1} onChange={samples => set({ samples })} />
@@ -93,14 +118,14 @@ export function ModelRenderPanel({ data, resource, lookup, onChange, disabled }:
     {value.device === 'gpu' && value.shader === 'pbr' && <details open className={card}><summary className="cursor-pointer py-1 font-medium text-cyan-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-400">PBR studio lighting</summary>
       <div className="space-y-2 border-t border-slate-700 pt-2">
         <label className="block space-y-1"><span>Preset base</span><select aria-label="PBR lighting preset" className={control} value={value.pbrProfile}
-          onChange={event => set({ pbrProfile: event.target.value as ModelRenderSettings['pbrProfile'], ...(event.target.value === 'legacy' ? legacy : balanced) })}>
+          onChange={event => set({ pbrProfile: event.target.value as ModelRenderSettings['pbrProfile'], ...(event.target.value === 'legacy' ? legacyPbrLighting : balancedPbrLighting) })}>
           <option value="balanced">Balanced</option><option value="legacy">Legacy studio</option></select></label>
-        <button type="button" onClick={() => set({ pbrProfile: 'balanced', ...balanced })} className="rounded border border-slate-600 px-2 py-1 text-slate-200 hover:bg-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-400">Reset to balanced</button>
+        <button type="button" onClick={() => set({ pbrProfile: 'balanced', ...balancedPbrLighting })} className="rounded border border-slate-600 px-2 py-1 text-slate-200 hover:bg-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-400">Reset to balanced</button>
         <ModelNumber label="Exposure (EV)" value={value.pbrExposure} min={-6} max={6} onChange={pbrExposure => set({ pbrExposure })} />
         <ModelNumber label="Ambient multiplier" value={value.pbrAmbient} min={0} max={4} onChange={pbrAmbient => set({ pbrAmbient })} />
         <ModelNumber label="Directional multiplier" value={value.pbrDirectional} min={0} max={4} onChange={pbrDirectional => set({ pbrDirectional })} />
         <ModelNumber label="Environment strength" value={value.pbrEnvironment} min={0} max={4} onChange={pbrEnvironment => set({ pbrEnvironment })} />
-        <p className="text-[11px] leading-4 text-slate-400">Values override the preset base. These controls affect GPU PBR; CPU and Toon use their scene lighting.</p>
+        <p className="text-[11px] leading-4 text-slate-400">Lighting, exposure and anti-aliasing apply to GPU PBR in the viewport, Web Player and rendered frames.</p>
       </div>
     </details>}
     <details open className={card}><summary className="cursor-pointer py-1 font-medium text-cyan-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-400">Output image</summary>
@@ -119,5 +144,6 @@ export function ModelRenderPanel({ data, resource, lookup, onChange, disabled }:
     {reason && available !== false && <p role="status" className="text-slate-400">{reason}</p>}
     {result && <div className={card}><img src={result.url} alt="Rendered 3D frame" className="w-full rounded border border-slate-700" />
       <a href={result.url} download={result.name} className="mt-2 inline-block rounded bg-slate-700 px-3 py-1.5 text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-400">Download {result.name}</a></div>}
+    </>}
   </section>
 }

@@ -1,0 +1,39 @@
+import manifest from '../../../compatibility/playback.json'
+import type { ChronoScene } from '../types'
+
+type PlaybackFeature = keyof typeof manifest.features
+type PlaybackRequirement = { version: number; features: PlaybackFeature[] }
+
+const runtime: { current: string; releases: Readonly<Record<string, Readonly<Record<string, string>>>> } = manifest.targets.runtime
+export const playbackRuntimeVersion = runtime.current
+
+/** Add the playback contract to portable web exports. HDR is a display option,
+ * so the same exported scene can still play on an SDR display. */
+export function webPlaybackRequirements(scene: Pick<ChronoScene, 'layers'>): PlaybackRequirement {
+  const features: PlaybackFeature[] = ['web-player-json']
+  if (scene.layers.some(layer => layer.type === 'model3d')) features.push('boxed-3d')
+  return { version: manifest.contractVersion, features }
+}
+
+/** Validate declared requirements before replacing a loaded scene. Scenes
+ * exported before the playback contract was introduced retain their old path.
+ * Conditional features are admitted here and checked by the drawing backend. */
+export function assertPlaybackCompatibility(scene: { playbackRequirements?: unknown } | ChronoScene): void {
+  if (!('playbackRequirements' in scene)) return
+  const requirement = scene.playbackRequirements
+  if (typeof requirement !== 'object' || requirement === null
+    || !('version' in requirement) || requirement.version !== manifest.contractVersion
+    || !('features' in requirement) || !Array.isArray(requirement.features)
+    || !requirement.features.every(feature => typeof feature === 'string')) {
+    throw new Error(`Unsupported Chorono playback contract (runtime ${playbackRuntimeVersion}).`)
+  }
+  const support = runtime.releases[playbackRuntimeVersion]
+  const unavailable = requirement.features.filter(feature => {
+    if (!Object.prototype.hasOwnProperty.call(support, feature)) return true
+    const state = support[feature]
+    return state !== 'supported' && state !== 'conditional'
+  })
+  if (unavailable.length) {
+    throw new Error(`Chorono runtime ${playbackRuntimeVersion} does not support: ${unavailable.join(', ')}.`)
+  }
+}

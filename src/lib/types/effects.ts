@@ -80,10 +80,11 @@ export interface FollowPath {
 
 // ── Canvas filter builder (used by renderer) ──────────────────────────────────
 // Pure function — no side effects, safe to call every frame.
-export function buildEffectsFilter(e?: LayerEffects): string {
+/** Convert composition-pixel blur to backing pixels. Percentage filters retain their units. */
+export function buildEffectsFilter(e?: LayerEffects, pixelScale = 1): string {
   if (!e) return 'none'
   const parts: string[] = []
-  if (e.blur       != null) parts.push(`blur(${e.blur}px)`)
+  if (e.blur       != null) parts.push(`blur(${e.blur * pixelScale}px)`)
   if (e.brightness != null) parts.push(`brightness(${e.brightness}%)`)
   if (e.contrast   != null) parts.push(`contrast(${e.contrast}%)`)
   if (e.saturate   != null) parts.push(`saturate(${e.saturate}%)`)

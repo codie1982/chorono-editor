@@ -35,6 +35,19 @@ describe('timeline row layout / marquee', () => {
     expect(timelineKeysInBox({ ...request, trackWidth: 5 }).size).toBe(0)
   })
 
+  it('hits collapsed desktop summary keys and omits the extra add-animation row', () => {
+    const layer = newRectLayer()
+    const row = { layer, compact: true, expanded: false,
+      tracks: [{ target: 'layers.' + layer.id + '.opacity', keyframes: [key('summary', 20)] }] }
+    expect(timelineSectionHeight(row, false)).toBe(32)
+    expect(timelineSectionHeight({ ...row, expanded: true }, false)).toBe(60)
+    const request = { rows: [row], layout: new RowLayout([32]), graph: false, box: { x: 259, y: 15, w: 2, h: 2 },
+      labelWidth: 240, trackWidth: 500, offset: 0, msToX: (time: number) => time, previewMs: {},
+      headerTop: () => 0, audioKeys: () => [] }
+    expect(Array.from(timelineKeysInBox(request))).toEqual(['summary'])
+    expect(timelineKeysInBox({ ...request, rows: [{ ...row, contextOnly: true }] }).size).toBe(0)
+  })
+
   it('includes gain keys at a sticky audio header independently of collapsed properties', () => {
     const layer = { ...newRectLayer(), type: 'audio' as const }, rows = [{ layer, expanded: false, tracks: [] }]
     const layout = new RowLayout([64])

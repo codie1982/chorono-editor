@@ -1,0 +1,66 @@
+const { dialog, ipcMain, shell } = require('electron')
+const { ProjectStore } = require('./store.cjs')
+
+/** The sandbox gets only project commands. File access is brokered through
+ * native folder pickers or the app-owned Recent Projects index. */
+function registerProjects({ window, origin, profile, documents }) {
+  const store = new ProjectStore(profile, documents)
+  const contents = window.webContents
+
+  async function pickFolder(title, defaultPath, createDirectory = false) {
+    const result = await dialog.showOpenDialog(window, {
+      title, defaultPath, properties: createDirectory ? ['openDirectory', 'createDirectory'] : ['openDirectory'],
+    })
+    return result.canceled ? null : result.filePaths[0] ?? null
+  }
+
+  const handlers = {
+    list: async () => ({ defaultFolder: store.defaultFolder, projects: await store.cards() }),
+    chooseDestination: async () => {
+      const folder = await pickFolder('Choose a location for the new project', undefined, true)
+      return folder ? store.chooseDestination(folder) : null
+    },
+    create: input => store.create(input),
+    open: async () => {
+      const folder = await pickFolder('Open a Chorono project folder')
+      return folder ? store.openFolder(folder) : null
+    },
+    openRecent: key => store.openRecent(key),
+    activate: key => store.activate(key),
+    save: (key, scene, checkpoint) => store.save(key, scene, checkpoint === true),
+    tree: key => store.tree(key),
+    readVersion: (key, relative) => store.readVersion(key, relative),
+    readAsset: (key, relative) => store.readAsset(key, relative),
+    reveal: (key, relative) => shell.showItemInFolder(store.reveal(key, relative)),
+  }
+
+  ipcMain.handle('chorono:projects', (event, command, ...args) => {
+    if (event.sender !== contents || event.senderFrame !== contents.mainFrame ||
+        new URL(event.senderFrame.url).origin !== origin || !Object.hasOwn(handlers, command)) {
+      throw new Error('Unknown project command.')
+    }
+    return store.run(() => handlers[command](...args))
+  })
+
+  const projectDownload = (_event, item, sender) => {
+    if (sender !== contents || !item.getURL().startsWith('blob:') || new URL(item.getURL()).origin !== origin) return
+    try {
+      const filename = store.reserveDownload(item.getFilename())
+      if (!filename) return
+      item.setSavePath(filename)
+      item.once('done', () => {
+        if (!contents.isDestroyed()) contents.send('chorono:project-files-changed')
+      })
+    } catch (error) {
+      if (!contents.isDestroyed()) contents.send('chorono:project-files-changed', error.message)
+    }
+  }
+  const partition = contents.session
+  partition.on('will-download', projectDownload)
+  window.once('closed', () => {
+    partition.removeListener('will-download', projectDownload)
+    ipcMain.removeHandler('chorono:projects')
+  })
+}
+
+module.exports = { registerProjects }

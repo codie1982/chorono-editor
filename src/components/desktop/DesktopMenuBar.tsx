@@ -1,0 +1,57 @@
+'use client'
+
+import { useEffect, useState, type ComponentProps } from 'react'
+import { createPortal } from 'react-dom'
+import type FileMenu from '@/components/TopToolbar/FileMenu'
+import DropdownButton, { type ToolbarMenuSection } from '@/components/TopToolbar/DropdownButton'
+import { exportMenuItems } from '@/components/TopToolbar/exportMenuItems'
+import type { MenuActionItem } from '@/components/ui/ContextMenu'
+
+type ScopedMenu = 'Edit' | 'Create' | 'Tools' | 'Window'
+
+/** Bind a visible menu item to the same synchronous command used by the editor. */
+export function editorMenuAction(label: string, onSelect: () => void, disabled = false): MenuActionItem {
+  return { kind: 'action', label, onSelect, disabled }
+}
+
+/** The draft or viewport that owns a command supplies its menu in place. */
+export function DesktopMenuSlot({ name, sections }: { name: ScopedMenu; sections: readonly ToolbarMenuSection[] }) {
+  const [host, setHost] = useState<HTMLElement | null>(null)
+  useEffect(() => { setHost(document.getElementById(`desktop-menu-${name}`)) }, [name])
+  return host && createPortal(<DropdownButton label={name} sections={sections} appearance="desktop-menu" />, host)
+}
+
+/** Visible Electron command bar. It consumes editor callbacks and gives live
+ * detail workspaces slots for their own history, tools and panel commands. */
+export function DesktopMenuBar({ file, edit, create, tools, windows, detailOpen, compositionOpen, onShowDocs, projectItems }: {
+  file: ComponentProps<typeof FileMenu>; edit: readonly MenuActionItem[]; create: readonly MenuActionItem[]
+  projectItems: readonly MenuActionItem[]; tools: readonly MenuActionItem[]; windows: readonly ToolbarMenuSection[]; detailOpen: boolean; compositionOpen: boolean; onShowDocs(): void
+}) {
+  const action = editorMenuAction
+  const available = (label: string, run?: () => void) => run ? [action(label, run)] : []
+  const scoped = (name: ScopedMenu, sections: readonly ToolbarMenuSection[]) => detailOpen
+    ? <div className="flex"><div id={`desktop-menu-${name}`} className="desktop-menu-slot" />
+      <button type="button" className="desktop-menu-trigger" disabled>{name}</button></div>
+    : <DropdownButton label={name} sections={sections} appearance="desktop-menu" disabled={!sections.some(section => section.items.length)} />
+  const menu = (name: ScopedMenu, items: readonly MenuActionItem[]) => scoped(name, [{ label: name, items }])
+
+  return <nav aria-label="Application menu" className="desktop-menu-bar">
+    <DropdownButton label="File" appearance="desktop-menu" disabled={detailOpen} sections={[
+      { label: 'Project', items: projectItems },
+      { label: 'Portable Scene', items: [action('Open Scene JSON…', file.onOpenSceneJson), action('Save Scene JSON', file.onSaveSceneJson)] },
+      { label: 'Import', items: compositionOpen ? [...available('From File…', file.onImportFile), ...available('From URL…', file.onImportUrl),
+        ...available('Paste from Clipboard', file.onImportClipboard), ...available('Sprite Sheet…', file.onImportSpriteSheet)] : [] },
+      { label: 'Export', items: [...exportMenuItems(file), action('Copy Scene JSON', file.onCopySceneJson)] },
+    ]} />
+    {menu('Edit', edit)}
+    {menu('Create', create)}
+    {menu('Tools', tools)}
+    {scoped('Window', windows)}
+    <DropdownButton label="Help" appearance="desktop-menu" sections={[{ label: 'Help', items: [
+      action('Helper Docs', onShowDocs),
+      action('Keyboard Shortcuts…', file.onShowShortcuts),
+      ...available('Project Center', detailOpen ? undefined : file.onShowWelcome),
+      ...available('What’s New', file.onShowReleaseNotes),
+    ] }]} />
+  </nav>
+}

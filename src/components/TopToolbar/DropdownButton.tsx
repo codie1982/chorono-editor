@@ -1,6 +1,7 @@
 'use client'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { usePanelOwnerDocument } from '@/components/ui/panelOwnerDocument'
 import type { MenuActionItem } from '@/components/ui/ContextMenu'
 
 export interface ToolbarMenuSection { label: string; items: readonly MenuActionItem[] }
@@ -23,12 +24,15 @@ interface PrimaryAction {
  * Shift+F10 provide the same menu without a pointer. The portal flips above
  * low triggers and escapes dock clipping. Listeners exist only while needed.
  */
-export default function DropdownButton({ label, sections, status, primaryAction, ariaLabel }: {
+export default function DropdownButton({ label, sections, status, primaryAction, ariaLabel, appearance, disabled }: {
   /** Accessible name for compact symbolic triggers; visible label stays short. */
   ariaLabel?: string
   label: string; sections: readonly ToolbarMenuSection[]; status?: string; primaryAction?: PrimaryAction
+  appearance?: 'desktop-menu' | 'desktop-tool'; disabled?: boolean
 }) {
   const [open, setOpen] = useState(false)
+  const doc = usePanelOwnerDocument()
+  const viewport = doc?.defaultView
   const root = useRef<HTMLDivElement>(null), trigger = useRef<HTMLButtonElement>(null)
   const menu = useRef<HTMLDivElement>(null), initial = useRef<'first' | 'last'>('first')
   const id = useId()
@@ -38,36 +42,39 @@ export default function DropdownButton({ label, sections, status, primaryAction,
   /** Cancels only a pending hold; the click suppression survives pointerup. */
   const cancelHold = () => { if (timer.current) clearTimeout(timer.current); timer.current = null; origin.current = null }
   useEffect(() => {
-    if (!primaryAction) return
+    if (!primaryAction || !doc || !viewport) return
     const cancel = () => { if (origin.current) suppressClick.current = true; cancelHold() }
-    window.addEventListener('blur', cancel)
-    document.addEventListener('visibilitychange', cancel)
-    return () => { cancelHold(); window.removeEventListener('blur', cancel); document.removeEventListener('visibilitychange', cancel) }
-  }, [!!primaryAction])
+    viewport.addEventListener('blur', cancel)
+    doc.addEventListener('visibilitychange', cancel)
+    return () => { cancelHold(); viewport.removeEventListener('blur', cancel); doc.removeEventListener('visibilitychange', cancel) }
+  }, [!!primaryAction, doc, viewport])
   useEffect(() => { if (primaryAction?.disabled) { cancelHold(); setOpen(false) } }, [primaryAction?.disabled])
   useLayoutEffect(() => {
-    if (!open || !trigger.current || !menu.current) return
+    if (!open || !viewport || !trigger.current || !menu.current) return
     const anchor = trigger.current.getBoundingClientRect(), bounds = menu.current.getBoundingClientRect()
-    const left = Math.max(8, Math.min(anchor.right - bounds.width, window.innerWidth - bounds.width - 8))
-    const top = anchor.bottom + bounds.height + 4 <= window.innerHeight - 8 ? anchor.bottom + 4 : Math.max(8, anchor.top - bounds.height - 4)
+    const start = appearance === 'desktop-tool' ? anchor.left - bounds.width - 6 : appearance === 'desktop-menu' ? anchor.left : anchor.right - bounds.width
+    const left = Math.max(8, Math.min(start, viewport.innerWidth - bounds.width - 8))
+    const top = appearance === 'desktop-menu' ? anchor.bottom + 4
+      : appearance === 'desktop-tool' ? Math.max(8, Math.min(anchor.top, viewport.innerHeight - bounds.height - 8))
+      : anchor.bottom + bounds.height + 4 <= viewport.innerHeight - 8 ? anchor.bottom + 4 : Math.max(8, anchor.top - bounds.height - 4)
     setPosition({ left, top })
-  }, [open])
+  }, [open, appearance, viewport])
   useEffect(() => {
-    if (!open) return
+    if (!open || !doc || !viewport) return
     const buttons = menu.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')
     buttons?.[initial.current === 'first' ? 0 : buttons.length - 1]?.focus()
     const outside = (event: PointerEvent) => {
       if (!root.current?.contains(event.target as Node) && !menu.current?.contains(event.target as Node)) setOpen(false)
     }
     const dismiss = () => setOpen(false)
-    document.addEventListener('pointerdown', outside, true)
-    window.addEventListener('resize', dismiss)
-    return () => { document.removeEventListener('pointerdown', outside, true); window.removeEventListener('resize', dismiss) }
-  }, [open])
+    doc.addEventListener('pointerdown', outside, true)
+    viewport.addEventListener('resize', dismiss)
+    return () => { doc.removeEventListener('pointerdown', outside, true); viewport.removeEventListener('resize', dismiss) }
+  }, [open, doc, viewport])
   return <div ref={root} className="relative shrink-0">
     <button ref={trigger} type="button" aria-label={ariaLabel} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined}
-      disabled={primaryAction?.disabled} title={primaryAction?.title}
-      className={primaryAction?.className ?? 'h-9 px-3 inline-flex items-center gap-2 whitespace-nowrap rounded bg-gray-700 text-xs font-medium text-gray-100 hover:bg-gray-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400'}
+      disabled={disabled || primaryAction?.disabled} title={primaryAction?.title}
+      className={primaryAction?.className ?? (appearance ? `desktop-menu-trigger ${appearance}` : 'h-9 px-3 inline-flex items-center gap-2 whitespace-nowrap rounded bg-gray-700 text-xs font-medium text-gray-100 hover:bg-gray-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400')}
       onPointerDown={event => {
         if (!primaryAction || event.button !== 0) return
         cancelHold(); suppressClick.current = false; origin.current = { x: event.clientX, y: event.clientY }
@@ -93,15 +100,16 @@ export default function DropdownButton({ label, sections, status, primaryAction,
         if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'F10' && event.shiftKey) {
           event.preventDefault(); event.stopPropagation(); initial.current = event.key === 'ArrowUp' ? 'last' : 'first'; setOpen(true)
         }
-      }}>{label}<svg className="inline ml-1" aria-hidden="true" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor"><path d="m2 4 3 3 3-3" /></svg></button>
-    {open && createPortal(<div id={id} ref={menu} role="menu" aria-label={`${label} actions`} style={position}
-      className="fixed z-[9999] w-72 max-w-[calc(100vw-16px)] max-h-[calc(100vh-16px)] overflow-y-auto rounded-lg border border-gray-600 bg-gray-900 py-1.5 shadow-2xl"
+      }}>{label}{!appearance && <svg className="inline ml-1" aria-hidden="true" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor"><path d="m2 4 3 3 3-3" /></svg>}</button>
+    {open && doc && createPortal(<div id={id} ref={menu} role="menu" aria-label={`${ariaLabel ?? label} actions`} style={position}
+      data-desktop-ui={appearance ? '' : undefined}
+      className={`fixed z-[9999] w-72 max-w-[calc(100vw-16px)] max-h-[calc(100vh-16px)] overflow-y-auto rounded-lg border border-gray-600 bg-gray-900 py-1.5 shadow-2xl ${appearance ? 'desktop-action-menu' : ''}`}
       onKeyDown={event => {
         event.stopPropagation()
         if (event.key === 'Escape') { event.preventDefault(); setOpen(false); trigger.current?.focus(); return }
-        if (event.key === 'Tab') { setOpen(false); return }
+        if (event.key === 'Tab') { if (appearance) trigger.current?.focus(); setOpen(false); return }
         const buttons = Array.from(menu.current!.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'))
-        const index = buttons.indexOf(document.activeElement as HTMLButtonElement)
+        const index = buttons.indexOf(doc.activeElement as HTMLButtonElement)
         let next: number | undefined
         if (event.key === 'ArrowDown') next = (index + 1) % buttons.length
         if (event.key === 'ArrowUp') next = (index - 1 + buttons.length) % buttons.length
@@ -116,6 +124,6 @@ export default function DropdownButton({ label, sections, status, primaryAction,
           onClick={() => { setOpen(false); trigger.current?.focus(); item.onSelect() }}>{item.label}</button>)}
       </div>)}
       {status && <p className="mx-3 mt-2 border-t border-gray-700 pt-2 pb-1 text-[11px] leading-relaxed text-gray-400 whitespace-pre-line break-words" role="status">{status}</p>}
-    </div>, document.body)}
+    </div>, doc.body)}
   </div>
 }

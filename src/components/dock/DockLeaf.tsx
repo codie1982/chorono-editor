@@ -97,6 +97,7 @@ export default function DockLeafComponent({
     return (
       <div
         key={leaf.id}
+        data-dock-leaf=""
         className={`relative flex flex-col items-center justify-start border ${theme === 'model3d' ? 'bg-[#0b1220] border-[#263244]' : 'bg-gray-900 border-gray-800'} ${railAnim}`}
         style={{
           width:  (collapseSide?.startsWith('h')) ? '24px'  : '100%',
@@ -126,6 +127,7 @@ export default function DockLeafComponent({
       ref={containerRef}
       key={leaf.id}
       data-panel={activePanelId}
+      data-dock-leaf=""
       className={`relative flex flex-col h-full overflow-hidden dock-leaf-in border ${theme === 'model3d' ? 'bg-[#0b1220] border-[#263244]' : 'bg-gray-900 border-gray-800'}`}
     >
       {/* Tab strip — also the drag handle. Collapse button sits on the
@@ -137,7 +139,7 @@ export default function DockLeafComponent({
             · bottom panel→ button on the right (top edge — fine)
           Only horizontal splits get the mirrored placement; vertical splits
           keep the conventional far-right position. */}
-      <div role="tablist" className={`flex min-w-0 items-center overflow-x-auto border-b shrink-0 h-7 [&::-webkit-scrollbar]:h-1 ${theme === 'model3d' ? 'bg-[#141e2e] border-[#263244]' : 'bg-gray-800/80 border-gray-700'}`}>
+      <div role="tablist" data-dock-tabs="" className={`flex min-w-0 items-center overflow-x-auto border-b shrink-0 h-7 [&::-webkit-scrollbar]:h-1 ${theme === 'model3d' ? 'bg-[#141e2e] border-[#263244]' : 'bg-gray-800/80 border-gray-700'}`}>
         {collapseSide === 'h-left' && onToggleCollapse && (
           <button
             onClick={() => onToggleCollapse(true)}

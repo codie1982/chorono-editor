@@ -1,6 +1,8 @@
 import '../../registry/bootstrap'
 import {emptyScene,newRectLayer} from '../../defaults'
 import {acquireRasterImage} from '../raster/RasterExportEngine'
+import {acquireSequence} from '../sequence/SequenceExportEngine'
+import {ZipReader} from '../../import/zip'
 import {OutputResources} from '../resources'
 import {renderSurfacePool} from '../../render/resources/CanvasSurfacePool'
 import {editorResourceBudget} from '../../resources/budget'
@@ -47,10 +49,44 @@ async function run(){
     try{
       check('JPEG reports alpha fallback and actually composites onto opaque white',jpeg.value.warnings.length===1&&(await pixel(jpeg.value.blob,24,6))[3]===255)
     }finally{jpeg.release()}
+    const fine=emptyScene(),line={...newRectLayer(),id:'fine-path'}
+    fine.composition={...scene.composition,backgroundColor:'#0000ff',backgroundInExport:false}
+    line.size={width:0.25,height:12}
+    line.transform={x:4.25,y:2,anchorX:0,anchorY:0,scaleX:1,scaleY:1,rotationDeg:0}
+    line.style={fill:{type:'solid',color:'#ff0000'}}
+    fine.layers=[line]
+    const legacy=await acquireRasterImage(fine,new Map(),{format:'png',scale:4},{resources})
+    const native=await acquireRasterImage(fine,new Map(),{format:'png',scale:4,profile:'final-native'},{resources})
+    try{
+      check('native redraw resolves an opaque 0.25 composition-pixel path',(await pixel(native.value.blob,17,12))[3]===255)
+      check('legacy upscale preserves antialiasing from the low-resolution source',(await pixel(legacy.value.blob,17,12))[3]<128)
+      check('scaled renderer clears the full export backing',(await pixel(native.value.blob,124,90))[3]===0)
+    }finally{native.release();legacy.release()}
+
+    const shape={...newRectLayer(),id:'masked-fill'},mask={...newRectLayer(),id:'mask'}
+    shape.size={width:20,height:16};shape.transform={...line.transform,x:2,y:2}
+    shape.style={fill:{type:'solid',color:'#ff0000'}}
+    mask.size={width:7,height:8};mask.transform={...line.transform,x:8,y:4}
+    shape.masks=[{id:'test-mask',maskLayerId:mask.id,mode:'intersect',feather:0}]
+    shape.effectsChain=[{id:'tone',type:'tint',enabled:true,params:{color:'#00ff00',strength:0.5}}]
+    fine.layers=[shape,mask]
+    const highOptions={format:'png',profile:'final-high',scale:2} as const
+    const high=await acquireRasterImage(fine,new Map(),highOptions,{resources})
+    const zip=await acquireSequence(fine,new Map(),{...highOptions,fps:2,frameCount:1},{resources})
+    try{
+      const inside=await pixel(high.value.blob,20,12),outside=await pixel(high.value.blob,6,10)
+      check('Final High composites masks and effects in the scaled backing',inside[3]===255&&outside[3]===0,{inside,outside})
+      const archive=await zip.value.blob.arrayBuffer(),reader=new ZipReader(),frame=reader.readEntries(archive)[0]
+      const expected=new Uint8Array(await high.value.blob.arrayBuffer())
+      await reader.withEntry(archive,frame,data=>check('Final High PNG matches the corresponding sequence frame',
+        data.length===expected.length&&data.every((byte,index)=>byte===expected[index])))
+      const image=document.createElement('img');image.src=URL.createObjectURL(high.value.blob);await image.decode();URL.revokeObjectURL(image.src)
+      document.getElementById('pictures')!.append(image)
+    }finally{zip.release();high.release()}
     check('source recipes, defaults and caller parameter map remain unchanged',JSON.stringify(scene)===source&&params.get('amount')===12)
   }finally{resources.dispose();renderSurfacePool.clearIdle()}
   check('native jobs and managed output return to baseline',resources.getSnapshot().jobs.active===0&&resources.getSnapshot().residency.chargedBytes===0&&editorResourceBudget.getSnapshot().chargedBytes===baseline)
-  return {passed:true,checks,environment:{userAgent:navigator.userAgent,dpr:devicePixelRatio},policy:editorResourceBudget.getSnapshot(),scope:'Native Canvas2D RGBA8/default sRGB, actual codecs; legacy bitmap upscale retained. No FP16, color-profile conversion or full Export E0 parity claim.'}
+  return {passed:true,checks,environment:{userAgent:navigator.userAgent,dpr:devicePixelRatio},policy:editorResourceBudget.getSnapshot(),scope:'Native Canvas2D RGBA8/default sRGB, actual codecs, final-target redraw and scaled compositing.'}
 }
 
 document.getElementById('app')!.innerHTML='<style>body{background:#0b1220;color:#e2e8f0;font:14px system-ui;margin:24px}pre{white-space:pre-wrap}button{padding:12px}img{image-rendering:pixelated;width:256px;border:1px solid #94a3b8;margin:12px}</style><h1>Pre-3D frame contract</h1><button id="run">Run frame contract checks</button><p id="status">Ready</p><div id="pictures"></div><pre id="report"></pre>'

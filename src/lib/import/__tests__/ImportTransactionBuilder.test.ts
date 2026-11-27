@@ -84,6 +84,17 @@ describe('ImportTransactionBuilder', () => {
       const after = builder.build(importResult({ assets: [source], layers: [audio], kind: 'document' })).execute(emptyScene())
       expect(after.layers[0]).toBe(audio)
     })
+    it('places a dropped asset at the viewport pivot and undoes its timeline membership atomically', () => {
+      const source = emptyScene({ timelines: [{ ...timeline('active'), layerIds: [] }] })
+      const root = layer('drop-root'), child = { ...layer('drop-child'), parentId: root.id }
+      const command = builder.build(importResult({ layers: [root, child] }), { timelineId: 'active', viewportDrop: { x: 210, y: 180 } })
+      const next = command.execute(source)
+      expect(next.layers[0].transform).toMatchObject({ x: 210, y: 180 })
+      expect(next.layers[1]).toBe(child)
+      expect(next.timelines[0].layerIds).toEqual([root.id, child.id])
+      expect(command.undo(next)).toBe(source)
+    })
+
     it('adds assets and layers to the scene', () => {
       const cmd = builder.build(importResult({
         assets: [asset('a1')],
@@ -99,6 +110,11 @@ describe('ImportTransactionBuilder', () => {
       const next = cmd.execute(emptyScene({ assets: [asset('a1')], layers: [layer('l1')] }))
       expect(next.assets.map(a => a.id)).toEqual(['a1', 'a2'])
       expect(next.layers.map(l => l.id)).toEqual(['l1', 'l2'])
+    })
+
+    it('rejects duplicate layer IDs within the incoming result', () => {
+      const command = builder.build(importResult({ layers: [layer('duplicate'), layer('duplicate')] }))
+      expect(() => command.execute(emptyScene())).toThrow(/duplicate layer IDs/)
     })
 
     it('dedupes assets already present by id', () => {

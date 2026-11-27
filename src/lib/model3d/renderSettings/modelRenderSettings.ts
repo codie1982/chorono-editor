@@ -1,6 +1,5 @@
-/** Serializable single-frame Chorono Render options. These values describe a
- * renderer request, not the editor's realtime Three viewport. The renderer CLI
- * is the authority for final pixels and rejects unavailable hardware/codecs. */
+/** Serializable Chorono Render request. The GPU PBR lighting and anti-aliasing
+ * values also drive the live WebGL renderer in the editor and web player. */
 export interface ModelRenderSettings {
   device: 'cpu' | 'gpu'
   shader: 'pbr' | 'toon'
@@ -18,14 +17,40 @@ export interface ModelRenderSettings {
   toonProfile: 'ramp' | 'material' | 'legacy'
 }
 
+/** Authored live preference. The output request to the desktop service is independent. */
+export type ModelRealtimeEngine = 'gpu-webgl2' | 'gpu-webgpu-clustered'
+
+/** The actual live engine, plus any reason it differs from the requested engine. */
+export interface ModelRealtimeStatus {
+  readonly engine: ModelRealtimeEngine
+  readonly state: 'ready' | 'preparing' | 'fallback'
+  readonly reason?: string
+}
+
+export const defaultModelRealtimeStatus: ModelRealtimeStatus = { engine: 'gpu-webgl2', state: 'ready' }
+
+export const balancedPbrLighting = { pbrExposure: -.35, pbrAmbient: .5, pbrDirectional: .9, pbrEnvironment: .3 } as const
+export const legacyPbrLighting = { pbrExposure: 0, pbrAmbient: 1, pbrDirectional: 1, pbrEnvironment: .5 } as const
+
 /** Detached defaults match the renderer's GPU PBR balanced profile. The frame
  * size is explicit and independent of the 2D canvas dimensions. */
 export const defaultModelRenderSettings = (): ModelRenderSettings => ({
   device: 'gpu', shader: 'pbr', antiAliasing: 'standard', width: 1080, height: 1080,
   format: 'png', samples: 32, threads: 0, pbrProfile: 'balanced',
-  pbrExposure: -.35, pbrAmbient: .5, pbrDirectional: .9, pbrEnvironment: .3,
+  ...balancedPbrLighting,
   toonProfile: 'ramp',
 })
+
+export type LiveGpuPbrSettings = Readonly<Pick<ModelRenderSettings,
+  'antiAliasing' | 'pbrExposure' | 'pbrAmbient' | 'pbrDirectional' | 'pbrEnvironment'>>
+
+const defaultLivePbr = { antiAliasing: 'standard', ...balancedPbrLighting } as const
+
+/** Read the authored GPU PBR controls for a live draw. Older scenes and jobs
+ * targeting a different renderer use the established live defaults. */
+export function liveGpuPbrSettings(settings?: ModelRenderSettings): LiveGpuPbrSettings {
+  return settings?.device === 'gpu' && settings.shader === 'pbr' ? settings : defaultLivePbr
+}
 
 /** Validate the exact CLI-exposed subset before persistence and again at the
  * server boundary. Unknown keys are rejected so a scene cannot add CLI flags. */

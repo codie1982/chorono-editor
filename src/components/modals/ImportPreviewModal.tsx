@@ -5,11 +5,12 @@
 
 import { FileTypeDetector } from '@/lib/import/FileTypeDetector'
 import type { ImportPreflight } from '@/lib/import/types'
+import { useState } from 'react'
 
 interface Props {
   fileName:  string
   preflight: ImportPreflight
-  onConfirm: () => void
+  onConfirm: (animationId?: string) => void
   onCancel:  () => void
 }
 
@@ -21,6 +22,8 @@ function bytes(n: number): string {
 }
 
 export default function ImportPreviewModal({ fileName, preflight, onConfirm, onCancel }: Props) {
+  const selection = preflight.animationSelection
+  const [animationId, setAnimationId] = useState(selection?.defaultId)
   const s = preflight.summary
   const createdAll: Array<[string, number]> = [
     ['Layers', s.estimatedLayers],
@@ -44,6 +47,16 @@ export default function ImportPreviewModal({ fileName, preflight, onConfirm, onC
           {FileTypeDetector.label(preflight.format)} · {preflight.kind}
         </div>
 
+        {selection && (
+          <label className="mb-3 flex flex-col gap-1 text-xs text-gray-200">
+            Animation
+            <select value={animationId} onChange={event => setAnimationId(event.target.value)}
+              className="min-h-11 rounded border border-gray-600 bg-gray-800 px-2 focus-visible:outline focus-visible:outline-blue-400">
+              {selection.animations.map(({ id, name }) => <option key={id} value={id}>{name ? `${name} (${id})` : id}</option>)}
+            </select>
+          </label>
+        )}
+
         {/* Will create */}
         <div className="mb-3">
           <div className="text-[10px] uppercase tracking-wider text-gray-500 mb-1">Will create</div>
@@ -55,6 +68,8 @@ export default function ImportPreviewModal({ fileName, preflight, onConfirm, onC
                 </span>
               ))}
             </div>
+          ) : selection ? (
+            <div className="text-[11px] text-gray-300">Editable layers, a timeline and its linked images</div>
           ) : (
             <div className="text-[11px] text-gray-500">No editable layers (asset stored in library)</div>
           )}
@@ -105,7 +120,7 @@ export default function ImportPreviewModal({ fileName, preflight, onConfirm, onC
             Cancel
           </button>
           <button
-            onClick={onConfirm}
+            onClick={() => onConfirm(animationId)}
             className="text-[11px] px-3 py-1 rounded bg-blue-600 hover:bg-blue-500 text-white"
           >
             Import

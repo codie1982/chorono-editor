@@ -180,6 +180,7 @@ export class VisualMediaSession implements MediaFrameBridge {
           element.addEventListener?.('seeked', redraw)
           consumer.detach = () => element.removeEventListener?.('seeked', redraw)
         }
+        if ('draw' in lease.value) consumer.detach = lease.value.subscribeRealtime?.(() => this.notify())
       }, error => {
         if (this.consumers.get(key) !== consumer || consumer.controller.signal.aborted) return
         consumer.error = error instanceof Error ? error.message : String(error); consumer.state = 'error'

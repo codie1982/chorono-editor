@@ -53,6 +53,10 @@ it('scene merge preserves editable data and preflight syntax warnings while IO/c
   const handler = new ChoronoSceneHandler(new BoundedTextReader({ budget })), manager = new ImportManager(); manager.registerHandler(handler)
   const preflight = await handler.preflight(file); expect(preflight.summary.estimatedLayers).toBe(1)
   const result = await manager.importFileAs(file, 'application/chorono+json')
+  const existing = { ...scene, layers: [{ ...scene.layers[0], name: 'Existing layer' }] }
+  expect(() => result.commands[0].execute(existing)).toThrow(/Layer "Existing layer" already uses/)
+  expect(existing.layers).toHaveLength(1)
+  expect(existing.layers[0].name).toBe('Existing layer')
   expect(result.commands[0].execute(emptyScene()).layers).toEqual(scene.layers); expect(text).not.toHaveBeenCalled(); expect(budget.getSnapshot().chargedBytes).toBe(0)
   expect((await handler.preflight(new File(['{broken'], 'scene.json'))).warnings[0]).toContain('Cannot parse JSON')
   const denied = new ChoronoSceneHandler(new BoundedTextReader({ maxInputBytes: 1 }))

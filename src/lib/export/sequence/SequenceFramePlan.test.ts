@@ -13,6 +13,14 @@ describe('sequence frame planning', () => {
     expect(sequenceFrameTimeMs(plan, 0)).toBe(2345)
   })
 
+  it.each([24,25,30,60])('samples the exclusive work-area end at %i FPS',fps=>{
+    const startTimeMs=250,endTimeMs=1250
+    const plan=resolveSequenceFramePlan(2000,fps,{startTimeMs,endTimeMs})
+    expect(plan.frameCount).toBe(fps)
+    expect(sequenceFrameTimeMs(plan,fps-1)).toBeLessThan(endTimeMs)
+    expect(resolveSequenceFramePlan(2000,fps,{startTimeMs,endTimeMs:endTimeMs+1}).frameCount).toBe(fps+1)
+  })
+
   it('rejects invalid ranges before allocating output resources', () => {
     expect(() => resolveSequenceFramePlan(1000, 30, { startTimeMs: -1, frameCount: 1 })).toThrow('start time')
     expect(() => resolveSequenceFramePlan(1000, 30, { frameCount: 4097 })).toThrow('4096-frame')

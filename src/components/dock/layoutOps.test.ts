@@ -61,6 +61,13 @@ describe('resource panel dock integration', () => {
     expect(isValidLayout(opened, registeredPanels())).toBe(true)
   })
 
+  it('preserves the active tab when a tab before it is hidden or detached', () => {
+    const tree: DockLeaf = { kind: 'leaf', id: 'saved', panels: ['assets', 'properties', 'geometryEdit'], activeIndex: 1 }
+    const detached = removePanel(tree, 'assets') as DockLeaf
+    expect(detached.panels[detached.activeIndex]).toBe('properties')
+    expect(tree.panels).toEqual(['assets', 'properties', 'geometryEdit'])
+  })
+
   it('restores a closed panel once, including into the last empty collapsed leaf', () => {
     const empty: DockLeaf = { kind: 'leaf', id: 'empty', panels: [], activeIndex: 0, collapsed: true }
     expect(isValidLayout(empty, registeredPanels())).toBe(true)

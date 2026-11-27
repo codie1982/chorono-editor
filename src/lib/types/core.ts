@@ -236,6 +236,9 @@ export interface Timeline {
   tracks: Track[]
   workAreaInMs?: number
   workAreaOutMs?: number
+  /** Original composition geometry and clock for imported editable Lottie.
+   * Existing authoring compositions keep their own canvas and display FPS. */
+  lottieSource?: { width:number; height:number; frameRate:number; rootLayerId:string }
   /** Editor playback only: derive the play span from this Timeline's first and
    * last finite in-duration keys. Overrides Work Area without modifying it;
    * runtime/export duration and key data remain unchanged. Default false. */
@@ -749,6 +752,8 @@ export interface ChronoScene {
   mode?: EditorMode
   composition: Composition
   assets: Asset[]
+  /** Standalone editable 3D scenes owned by the project, outside its 2D layers. */
+  projectModelScenes?: import('../model3d/source/projectModelScenes').ProjectModelScene[]
   /** Asset collections (folders) for organizing imported materials.
    *  Optional for backward compat — legacy scenes without this field
    *  treat all assets as uncategorized. Added by BL-04 import pipeline. */

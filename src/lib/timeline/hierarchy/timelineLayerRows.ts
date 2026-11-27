@@ -20,6 +20,8 @@ export interface TimelineLayerRowsOptions {
   readonly selectedIds?: ReadonlySet<string>
   readonly animatedOnly?: boolean
   readonly revealIds?: readonly string[]
+  /** Desktop uses the timeline for layer management even outside membership. */
+  readonly showUnassigned?: boolean
   readonly trackIndex?: LayerTrackIndex
   /** Active host scope; structural ancestors never gain content edit authority. */
   readonly context?: TimelineAuthoringContext
@@ -48,7 +50,8 @@ export function buildTimelineLayerRows(layers: readonly Layer[], timeline: Timel
     (!membership || membership.has(layer.id) || layer.type === 'audio' && !layer.audio?.timelineId)).map(layer => layer.id))
   const solo = options.layerScope ? null : editorSoloScope(layers), query = (options.filter ?? '').trim().toLowerCase()
   const selected = options.selectedOnly ? selectedBranchIds(layers, options.selectedId ?? null, options.selectedIds) : null
-  const matches = new Set(layers.filter(layer => eligible.has(layer.id) && (!solo || solo.has(layer.id)) &&
+  const matches = new Set(layers.filter(layer =>
+    (eligible.has(layer.id) || options.showUnassigned) && (options.showUnassigned || !solo || solo.has(layer.id)) &&
     (!selected || selected.has(layer.id)) &&
     (!options.animatedOnly || visibleTracks.get(layer.id)!.some(track => track.keyframes.length > 0)) &&
     (!query || layer.name.toLowerCase().includes(query) || layer.type.toLowerCase().includes(query) || visibleTracks.get(layer.id)!.some(track => track.target.toLowerCase().includes(query))))

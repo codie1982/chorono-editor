@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Kıyı gözlem radarını iki yönde döndürerek incele.">
+    <title>Kıyı Radarı · Açık Kıyı</title>
+    <!-- styles -->
+  </head>
+  <body>
+    <header class="masthead">
+      <div class="shell masthead-inner">
+        <span class="wordmark"><span class="brand-mark" aria-hidden="true"></span>Açık Kıyı</span>
+        <span class="masthead-label">Saha ekipmanı</span>
+      </div>
+    </header>
+
+    <main class="shell layout" aria-labelledby="title">
+      <section class="intro">
+        <p class="eyebrow"><span aria-hidden="true"></span>KR–01 <span class="separator" aria-hidden="true">/</span> 3D model</p>
+        <h1 id="title">Kıyı<br class="desktop-break"> radarı</h1>
+        <p class="description">Anten yüzeyini, taşıyıcı gövdeyi ve arka bağlantıları farklı açılardan incele.</p>
+      </section>
+
+      <figure class="stage" aria-label="Kıyı radarının üç boyutlu görünümü">
+        <div class="viewport" id="viewport">
+          <canvas id="radar" aria-hidden="true"></canvas>
+          <p id="stage-message" class="stage-message" role="status">3D sahne hazırlanıyor…</p>
+          <noscript><p class="stage-message">Modeli döndürmek için JavaScript’i etkinleştir.</p></noscript>
+          <span class="stage-cross" aria-hidden="true"></span>
+        </div>
+        <figcaption class="stage-caption">
+          <div class="heading-label"><span class="axis-icon" aria-hidden="true"></span>Dönüş açısı</div>
+          <div class="dial" id="dial" aria-hidden="true"><span class="dial-track"></span><span class="dial-pointer"></span></div>
+          <output id="angle" aria-label="Dönüş açısı" aria-live="off">000°</output>
+        </figcaption>
+      </figure>
+
+      <section class="control-panel" aria-label="Modeli döndür">
+        <div class="buttons" aria-describedby="turn-hint">
+          <button type="button" data-turn="-1" aria-keyshortcuts="ArrowLeft" disabled><span aria-hidden="true">←</span> Sola dön</button>
+          <button type="button" data-turn="1" aria-keyshortcuts="ArrowRight" disabled>Sağa dön <span aria-hidden="true">→</span></button>
+        </div>
+        <p class="hint" id="turn-hint"><span>Her basışta <span id="turn-step">45°</span></span> <span aria-hidden="true">·</span> <span class="keyboard"><kbd aria-label="Sol ok">←</kbd> <kbd aria-label="Sağ ok">→</kbd></span></p>
+        <p class="screen-reader" id="turn-status" role="status"></p>
+      </section>
+    </main>
+    <!-- script -->
+  </body>
+</html>

@@ -1,12 +1,11 @@
 'use client'
-import { CalculationNumberInput } from '@/components/inputs/CalculationNumberInput'
+import { LayerPresetStagger } from './timeline/LayerPresetStagger'
 import { DocumentationHelp } from '@/components/help/DocumentationHelp'
 import { layerHelpTopic } from '@/components/help/documentation'
 import { activateAddLayerItem } from '@/components/layers/add/activateAddLayerItem'
 import { buildAddLayerMenu } from '@/components/layers/add/buildAddLayerMenu'
 import { useMemo, useRef, useState } from 'react'
 import type { Layer } from '@/lib/types'
-import { ANIMATION_PRESETS } from '@/lib/timeline/presets'
 import ChoronoIcon from '@/components/ui/ChoronoIcon'
 import ContextMenu, { useContextMenu } from '@/components/ui/ContextMenu'
 import { agentHandoffMenu } from '@/components/agentHandoff/menu'
@@ -520,7 +519,7 @@ export default function LayerPanel({
 
       {/* ── Stagger picker ── */}
       {selectedIds.size > 1 && onApplyStagger && (
-        <StaggerPicker count={selectedIds.size} onApply={onApplyStagger} />
+        <LayerPresetStagger count={selectedIds.size} onApply={onApplyStagger} />
       )}
 
       {layers.length > 0 && (
@@ -590,36 +589,6 @@ export default function LayerPanel({
     </aside>
   )
 }
-
-// ── Stagger picker ────────────────────────────────────────────────────────────
-
-function StaggerPicker({ count, onApply }: { count: number; onApply: (presetId: string, stepMs: number) => void }) {
-  const [stepMs, setStepMs] = useState(80)
-  return (
-    <div className="border-t border-gray-700 p-2 space-y-1.5 bg-gray-900/70">
-      <div className="text-[10px] text-gray-500 uppercase tracking-wider">
-        Stagger ({count} layers)
-      </div>
-      <div className="flex items-center gap-1.5">
-        <CalculationNumberInput aria-label="step Ms" value={stepMs} min={0} step={10}
-          onChange={(e) => setStepMs(Number(e.target.value))}
-          className="w-14 bg-gray-800 border border-gray-600 rounded px-1.5 py-0.5 text-[11px] text-gray-200
-                     [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none" onCalculate={calculated => setStepMs(calculated)} />
-        <span className="text-[10px] text-gray-500">ms / layer</span>
-      </div>
-      <select
-        defaultValue=""
-        onChange={(e) => { if (e.target.value) { onApply(e.target.value, stepMs); e.target.value = '' } }}
-        className="w-full text-[11px] bg-gray-800 border border-gray-600 rounded px-1.5 py-1 text-purple-300
-                   focus:outline-none focus:border-purple-500"
-      >
-        <option value="" disabled>✨ Apply preset (staggered)…</option>
-        {ANIMATION_PRESETS.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-      </select>
-    </div>
-  )
-}
-
 // ── Layer flag toggle ─────────────────────────────────────────────────────────
 
 function LayerFlag(props: {

@@ -1,4 +1,6 @@
 'use client'
+import { isProjectModelAsset, projectModelGroupAssets } from '@/lib/model3d/source/projectModelScenes'
+import { isTextureAsset, startTextureDrag } from './assets/textureAssetDrag'
 import { AssetIndex } from '@/lib/asset/AssetIndex'
 import { newModelLayer } from '@/lib/model3d/source/modelDefaults'
 import { DocumentationHelp } from '@/components/help/DocumentationHelp'
@@ -37,6 +39,8 @@ interface Props {
   editor: EditorStateReturn
   /** Called with the new layer's id after "Add layer" so it can be selected. */
   onSelectLayer?: (id: string) => void
+  desktop?: boolean
+  onBrowseProject?(): void
   selectedTimelineId?: string | null
   currentTimeMs?: number
   /**
@@ -61,7 +65,13 @@ const TYPE_BADGES: Record<AssetType, { bg: string; fg: string; icon: string }> =
   meshDeformation: { bg: 'bg-cyan-900/50', fg: 'text-cyan-300', icon: '⌁' },
 }
 
-export default function AssetsPanel({ scene, editor, onSelectLayer, onImportFiles, selectedTimelineId, currentTimeMs = 0 }: Props) {
+const MEDIA_FILTERS: Record<string, readonly Asset['type'][]> = {
+  Images: ['image', 'svg', 'gif', 'spriteSheet'], Videos: ['video'], Audio: ['audio'],
+  Models: ['model3d'], Fonts: ['font'], Other: ['lottie', 'meshDeformation'],
+}
+
+/** Browse assets used by the document or jump to the wider folder library. */
+export default function AssetsPanel({ scene, editor, onSelectLayer, onImportFiles, selectedTimelineId, currentTimeMs = 0, desktop, onBrowseProject }: Props) {
   const importInputRef = useRef<HTMLInputElement>(null)
   const ctxMenu = useContextMenu()
   const [ctxAssetId, setCtxAssetId] = useState<string | null>(null)
@@ -70,9 +80,17 @@ export default function AssetsPanel({ scene, editor, onSelectLayer, onImportFile
   // Fixed two-column rows retain the existing square thumbnail grid. Resize
   // changes the CSS-pixel row layout, never the original media resolution.
   const [gridWidth, setGridWidth] = useState(280)
+  const [query, setQuery] = useState('')
+  const [category, setCategory] = useState('All assets')
+  const visibleAssets = useMemo(() => {
+    if (!desktop) return scene.assets
+    const search = query.trim().toLowerCase()
+    const media = MEDIA_FILTERS[category]
+    return scene.assets.filter(asset => (!media || media.includes(asset.type)) && asset.name.toLowerCase().includes(search))
+  }, [scene.assets, category, query, desktop])
   const rowHeight = Math.max(1, (gridWidth - 24) / 2) + 84
-  const layout = useMemo(() => RowLayout.fixed(Math.ceil(scene.assets.length / 2), rowHeight), [scene.assets.length, rowHeight])
-  const rowKeys = useMemo(() => scene.assets.filter((_, index) => index % 2 === 0).map(asset => asset.id), [scene.assets])
+  const layout = useMemo(() => RowLayout.fixed(Math.ceil(visibleAssets.length / 2), rowHeight), [visibleAssets.length, rowHeight])
+  const rowKeys = useMemo(() => visibleAssets.filter((_, index) => index % 2 === 0).map(asset => asset.id), [visibleAssets])
   const windowed = useRowWindow(layout, rowKeys, scrollRef, contentRef)
   // Width comes from the shared ResizeObserver; it does not follow playback.
   useEffect(() => { setGridWidth(windowed.viewport.width) }, [windowed.viewport.width])
@@ -80,16 +98,19 @@ export default function AssetsPanel({ scene, editor, onSelectLayer, onImportFile
   const assetIndex = useMemo(() => { const index = new AssetIndex(); index.build(scene.layers, scene.composition); return index }, [scene.layers, scene.composition])
   const layersByAsset = useMemo(() => new Map(scene.assets.map(asset => [asset.id, assetIndex.getLayerIds(asset.id)])), [scene.assets, assetIndex])
 
+  const projectAssetIds = useMemo(() => new Set(scene.projectModelScenes?.flatMap(model =>
+    (['models', 'textures', 'images'] as const).flatMap(group => projectModelGroupAssets(model, group)))), [scene.projectModelScenes])
+
   // Inventory summary: total bytes + count of assets no layer references.
   const inventory = useMemo(() => {
     let totalBytes = 0
     let unused = 0
     for (const a of scene.assets) {
       totalBytes += a.metadata?.filesize ?? 0
-      if (assetIndex.isOrphan(a.id)) unused++
+      if (assetIndex.isOrphan(a.id) && !projectAssetIds.has(a.id)) unused++
     }
     return { totalBytes, unused }
-  }, [scene.assets, assetIndex])
+  }, [scene.assets, assetIndex, projectAssetIds])
 
   // ── Import via the universal pipeline ────────────────────────────────────
   const handleImportClick = () => importInputRef.current?.click()
@@ -121,6 +142,10 @@ export default function AssetsPanel({ scene, editor, onSelectLayer, onImportFile
 
   // ── Delete asset + cascade-delete referencing layers ───────────────────
   const deleteAsset = (a: Asset) => {
+    if (isProjectModelAsset(editor.getCommittedScene(), a.id)) {
+      toast.warning('This asset is used in a project 3D scene.')
+      return
+    }
     const refLayerIds = layersByAsset.get(a.id) ?? []
     const refLayers   = scene.layers.filter(l => refLayerIds.includes(l.id))
     const layerCount  = refLayers.length
@@ -137,7 +162,10 @@ export default function AssetsPanel({ scene, editor, onSelectLayer, onImportFile
       ...refLayers.map(l => makeDeleteLayerCmd(l)),
       {
         label: `Delete asset ${a.name}`,
-        execute: (s: ChronoScene) => ({ ...s, assets: s.assets.filter(x => x.id !== a.id) }),
+        execute: (s: ChronoScene) => {
+          if (isProjectModelAsset(s, a.id)) throw new Error('This asset is used in a project 3D scene.')
+          return { ...s, assets: s.assets.filter(x => x.id !== a.id) }
+        },
         undo:    (s: ChronoScene) => ({ ...s, assets: [...s.assets, a] }),
       },
     ]
@@ -217,6 +245,19 @@ export default function AssetsPanel({ scene, editor, onSelectLayer, onImportFile
         </div>
       </div>
 
+      {desktop && <div className="grid gap-1 border-b border-gray-700 p-2">
+        <input type="search" aria-label="Search assets" placeholder="Search assets" value={query}
+          className="min-w-0 rounded border border-gray-600 bg-gray-950 px-2 py-1" onChange={event => setQuery(event.target.value)} />
+        <div className="flex flex-wrap gap-1">
+          <select aria-label="Asset category" className="max-w-full rounded border border-gray-600 bg-gray-950 px-1 py-1"
+            value={category} onChange={event => setCategory(event.target.value)}>
+            {['All assets', ...Object.keys(MEDIA_FILTERS)].map(label => <option key={label}>{label}</option>)}
+          </select>
+          {onBrowseProject && <button type="button" className="desktop-project-button" onClick={onBrowseProject}>Project Files</button>}
+        </div>
+      </div>}
+      {desktop && scene.assets.length > 0 && visibleAssets.length === 0 && <p className="p-2 text-gray-400" role="status">No matching assets.</p>}
+
       {/* ── Empty state ── */}
       {scene.assets.length === 0 && (
         <div className="flex-1 flex items-center justify-center p-4 text-center text-[11px] text-gray-500 leading-relaxed">
@@ -233,13 +274,16 @@ export default function AssetsPanel({ scene, editor, onSelectLayer, onImportFile
         <WindowedRows layout={layout} indices={windowed.indices} rowKey={index => rowKeys[index]}
           renderRow={(index, attributes) => <div {...attributes} className="grid grid-cols-2 gap-2 items-start"
             style={{ height: rowHeight, paddingBottom: 8 }}>
-        {scene.assets.slice(index * 2, index * 2 + 2).map(a => {
+        {visibleAssets.slice(index * 2, index * 2 + 2).map(a => {
           const refCount = assetIndex.getRefCount(a.id)
           const badge    = TYPE_BADGES[a.type]
           return (
             <div
               key={a.id}
               data-asset-id={a.id}
+              draggable={isTextureAsset(a)}
+              onDragStart={event => startTextureDrag(event, a)}
+              title={isTextureAsset(a) ? 'Drag onto a 2D mesh to assign its texture' : undefined}
               className="border border-gray-700 rounded overflow-hidden bg-gray-900/50 group hover:border-blue-500/60 transition-colors"
               onContextMenu={(e) => {
                 e.preventDefault()

@@ -398,7 +398,8 @@ player.setPlaybackRate(1.5)
 | [`chorono-flutter`](https://github.com/codie1982/chorono-flutter) | iOS + Android | Flutter/Dart |
 | [`chorono-react-native`](https://github.com/codie1982/chorono-react-native) | iOS + Android | React Native |
 | [`chorono-kmp`](https://github.com/codie1982/chorono-kmp) | iOS + Android | Kotlin Multiplatform |
-| [`chorono-desktop`](https://github.com/codie1982/chorono-desktop) | Windows / Linux / macOS | Electron |
+| [`chorono-desktop`](https://github.com/codie1982/chorono-desktop) | Desktop player prototype | C++ / SDL2 |
+| [Chorono Editor v0.6.0 desktop plan](docs/tr/plans/v0.6.0-master-plan.md) | Desktop editor (planned) | Electron |
 | [`chorono-qt`](https://github.com/codie1982/chorono-qt) | Embedded / Desktop | Qt / C++ |
 | [`chorono-python`](https://github.com/codie1982/chorono-python) | Server / scripting | Python |
 | [`chorono-node`](https://github.com/codie1982/chorono-node) | Server / CLI | Node.js |

@@ -1,5 +1,6 @@
 'use client'
 import type { SplineEditController } from './useSplineEditSelection'
+import { DocumentationHelp } from '@/components/help/DocumentationHelp'
 import type { BooleanOperationActions } from '../booleanPreview/useBooleanOperationActions'
 
 const operations = [
@@ -19,7 +20,10 @@ export function SplineAttachControls({ controller, disabled, onBegin, booleanAct
   const operation = recipe?.operation ?? controller.attachOperation
   return <section aria-label="Add to this Spline" className="space-y-2 rounded border border-gray-700 p-2">
     <div className="flex items-center justify-between gap-2">
-      <h4 className="font-medium">Spline Boolean &amp; Paths</h4>
+      <div className="flex items-center justify-between gap-2">
+        <h4 className="font-medium">Spline Boolean &amp; Paths</h4>
+        <DocumentationHelp topic="editor/canvas/compound-splines#make-a-compound-path-with-a-hole" compact />
+      </div>
       <button type="button" aria-label="Add existing splines" aria-pressed={controller.attaching}
         title="Pick existing spline objects to attach"
         disabled={disabled} onClick={() => { if (!controller.attaching) onBegin?.(); controller.setAttaching(!controller.attaching) }}

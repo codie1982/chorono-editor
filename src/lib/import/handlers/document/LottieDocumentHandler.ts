@@ -2,14 +2,8 @@
 //
 // Handles Lottie JSON + dotLottie package imports.
 //
-// Phase 1 (current): Reads metadata (w/h/fps/duration), creates a LottieAsset.
-//   No editable layers yet — placeholder layer with "Lottie (not yet editable)" note.
-//
-// Phase 3 (planned): Full keyframe conversion — Lottie shape layers → Chorono
-//   path/shape layers, transform tracks → Chorono animation tracks.
-//
-// Why import even partially now? So the file goes into the Asset Library and
-// becomes available for Phase 3 without a re-import step.
+// The editor registers DotLottieDocumentHandler first for editable packages.
+// Direct consumers may still use the metadata-only package adapter here.
 
 import { withImportSource } from '../../resources/importSources'
 import { BaseImportHandler } from '../BaseHandler'
@@ -24,13 +18,15 @@ import type {
   ImportWarning,
 } from '../../types'
 import type { Asset } from '../../../asset/types'
+import type { TextInputReader } from '../../../resources/io'
+import { importEditableLottie } from '../../../format/lottie/LottieImporter'
+import { lottieRecord } from '../../../format/lottie/LottieProperties'
 
 // ── Handler ────────────────────────────────────────────────────────────────────
 
-/** Lottie asset import orchestration. Borrows a bounded metadata port, then
- * transfers the unchanged original source through withImportSource. No decoded
- * buffers/cache are retained; editable layer conversion remains a separate
- * capability. Runtime cancellation is never serialized into results/commands. */
+/** Prepares editable plain JSON through the production text reader; packaged
+ * input uses the existing bounded metadata port. Both retain the original
+ * source through withImportSource. Decoder scopes settle before publication. */
 export class LottieDocumentHandler extends BaseImportHandler {
   readonly kind = 'document' as const
   readonly supportedFormats: ImportFormat[] = [
@@ -39,7 +35,8 @@ export class LottieDocumentHandler extends BaseImportHandler {
   ]
 
   /** Borrow a metadata port; default owns local limits, app injects its ledger. */
-  constructor(private readonly metadata: LottieMetadataLoader = new LottieMetadataReader()) { super() }
+  constructor(private readonly metadata: LottieMetadataLoader = new LottieMetadataReader(),
+    private readonly editableReader?:TextInputReader) { super() }
 
   /** Bounded preflight; resource/container failures reject instead of returning
    * a misleading empty summary. Missing/invalid JSON remains nullable metadata. */
@@ -48,7 +45,8 @@ export class LottieDocumentHandler extends BaseImportHandler {
     const source = this.makeSource(file)
     const format = this.getFormat(file)
 
-    const manifest = await this.metadata.read(file, format === 'application/dotlottie' ? 'dotlottie' : 'json', execution)
+    const editable=format==='application/lottie+json'?await this.readEditable(file,execution):undefined
+    const manifest=editable?.manifest??await this.metadata.read(file,format==='application/dotlottie'?'dotlottie':'json',execution)
     checkImportExecution(execution)
 
     const features: string[] = []
@@ -65,24 +63,21 @@ export class LottieDocumentHandler extends BaseImportHandler {
       format,
       kind:    'document',
       summary: {
-        estimatedLayers:      0,   // Phase 3 will produce real layers
+        estimatedLayers:      editable?.layers.length??0,
         estimatedAssets:      1,
-        estimatedGroups:      0,
-        estimatedTracks:      0,
+        estimatedGroups:      editable?.layers.filter(layer=>layer.type==='group').length??0,
+        estimatedTracks:      editable?.timeline.tracks.length??0,
         estimatedMemoryBytes: file.size * 2,
         detectedFeatures:     features,
-        unsupportedFeatures:  ['Editable layer conversion (Phase 3)'],
+        unsupportedFeatures:  editable?.warnings??['Editable layer conversion'],
       },
       availableOptions: { collection: true },
       defaultOptions:   {},
-      warnings: [
-        'Full editable Lottie import is planned for Phase 3. '
-        + 'This import stores the asset for future use.',
-      ],
+      warnings: editable?.warnings??['This import stores the original asset and its metadata.'],
     }
   }
 
-  /** Store the original editable-source asset after bounded metadata parsing.
+  /** Prepare the timeline/geometry and store the original asset as one import.
    * Abort/resource failures create no source or successful import result. */
   async handle(
     file: File,
@@ -97,7 +92,8 @@ export class LottieDocumentHandler extends BaseImportHandler {
 
     if (format === 'application/dotlottie') this.reportProgress(onProgress, 'parsing', 'Unpacking dotLottie…', 0.4)
     checkImportExecution(execution)
-    const manifest = await this.metadata.read(file, format === 'application/dotlottie' ? 'dotlottie' : 'json', execution)
+    const editable=format==='application/lottie+json'?await this.readEditable(file,execution):undefined
+    const manifest=editable?.manifest??await this.metadata.read(file,format==='application/dotlottie'?'dotlottie':'json',execution)
     checkImportExecution(execution)
 
     this.reportProgress(onProgress, 'converting', 'Creating asset…', 0.7)
@@ -128,11 +124,10 @@ export class LottieDocumentHandler extends BaseImportHandler {
         runtime: { objectUrl: url },
       }
 
-      const warnings: ImportWarning[] = [{
-        code:     'unsupported_feature',
-        severity: 'info',
-        message:  'Lottie stored as asset. Editable layer conversion is planned for Phase 3.',
-      }]
+      const messages=editable?.warnings??['Lottie package stored as an asset with metadata.']
+      const warnings:ImportWarning[]=messages.map(message=>({code:'unsupported_feature',severity:editable?'warning':'info',message}))
+      const unsupportedFeatures=messages.map(description=>({feature:'Lottie conversion',description,fallback:'warning' as const}))
+      const layers=editable?.layers??[]
 
       this.reportProgress(onProgress, 'complete', 'Done', 1)
       checkImportExecution(execution)
@@ -143,33 +138,24 @@ export class LottieDocumentHandler extends BaseImportHandler {
         format,
         kind:    'document',
         assets:  [asset],
-        layers:  [],    // Phase 3: convert Lottie layers → Chorono layers
+        layers,
         groups:  [],
         tracks:  [],
-        timelines: [],
+        timelines: editable?[editable.timeline]:[],
         commands:  [],
         warnings,
         errors:             [],
-        unsupportedFeatures: [{
-          feature:     'Lottie layer conversion',
-          description: 'Shape layers, transforms and keyframes will be importable as editable Chorono layers in Phase 3',
-          fallback:    'placeholder',
-        }],
+        unsupportedFeatures,
         report: {
           title:          'Lottie Import',
           sourceFileName: file.name,
           format,
-          created: { assets: 1, layers: 0, groups: 0, tracks: 0, compositions: 0 },
+          created: { assets:1,layers:layers.length,groups:layers.filter(layer=>layer.type==='group').length,
+            tracks:editable?.timeline.tracks.length??0,compositions:0 },
           warnings,
           errors:  [],
-          unsupportedFeatures: [{
-            feature:     'Lottie layer conversion',
-            description: 'Phase 3 — full editable import planned',
-            fallback:    'placeholder',
-          }],
-          suggestions: [
-            'Once Phase 3 is available, re-import this file to get editable layers and keyframes.',
-          ],
+          unsupportedFeatures,
+          suggestions:[],
           durationMs: Date.now() - startMs,
         },
       }
@@ -177,6 +163,18 @@ export class LottieDocumentHandler extends BaseImportHandler {
   }
 
   // ── Private ────────────────────────────────────────────────────────────────
+
+  /** Keep decoded input inside the text lease; return only authoring records and
+   * scalar metadata. Abort or malformed JSON propagates before any asset URL. */
+  private async readEditable(file:File,execution?:ImportExecution){
+    return this.editableReader?.withBlob(file,text=>{
+      const source=lottieRecord(JSON.parse(text))
+      const editable=importEditableLottie(source,()=>`lottie_${crypto.randomUUID()}`,file.name.replace(/\.json$/i,''))
+      const {width,height,frameRate}=editable.timeline.lottieSource!
+      return {...editable,manifest:{w:width,h:height,fr:frameRate,durationMs:editable.timeline.durationMs,
+        v:typeof source.v==='string'?source.v:undefined,layerCount:Array.isArray(source.layers)?source.layers.length:0}}
+    },{...execution,label:'Editable Lottie JSON'})
+  }
 
   private getFormat(file: File): ImportFormat {
     if (file.name.toLowerCase().endsWith('.lottie')) return 'application/dotlottie'
