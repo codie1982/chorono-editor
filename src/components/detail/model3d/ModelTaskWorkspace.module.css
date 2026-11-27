@@ -35,3 +35,10 @@
 .exportActions { display:grid; grid-template-columns:minmax(0,1fr) auto; flex:none; gap:8px; align-items:end; padding-top:6px; }
 .exportActions p { grid-column:1/-1; overflow-wrap:anywhere; }
 :is(.listButton,.primary,.transport button,.transport input,.panel select,.panel input):focus-visible { outline:2px solid var(--desktop-focus,#84c1ff); outline-offset:1px; }
+
+.presetPicker { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:6px 8px; align-items:end; }
+.presetPicker select { width:100%; min-width:0; min-height:32px; padding:3px 6px; border:1px solid var(--desktop-line,#32445d); border-radius:4px; background:var(--desktop-raised,#19283c); color:var(--desktop-text,#f1f5fa); }
+.presetPicker select:focus-visible { outline:2px solid var(--desktop-focus,#84c1ff); outline-offset:1px; }
+.presetPicker button:disabled { opacity:.55; }
+.presetPicker p { grid-column:1/-1; }
+.presetPicker p:empty { display:none; }

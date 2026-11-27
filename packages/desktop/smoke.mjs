@@ -1470,6 +1470,108 @@ async function exerciseProceduralMaps(application, page, profile, screenshot) {
   await modes.getByRole('button', { name: '2D Graphics', exact: true }).click()
 }
 
+/** Apply each preset through the live PBR inspector and read the exact
+ * materials saved for both doors. Existing image alpha drives Cutout. */
+async function exerciseMaterialPresets(application, page, profile, screenshot) {
+  const presets = [
+    { id: 'matte-paint', label: 'Matte Paint', color: '#b05238', roughness: .86, metallic: 0, specular: .48 },
+    { id: 'painted-metal', label: 'Painted Metal', color: '#285980', roughness: .36, metallic: .22, specular: .8 },
+    { id: 'polished-metal', label: 'Polished Metal', color: '#d7dce4', roughness: .12, metallic: 1, specular: 1 },
+    { id: 'glossy-plastic', label: 'Glossy Plastic', color: '#cb3549', roughness: .16, metallic: 0, specular: .9 },
+    { id: 'emissive', label: 'Emissive', color: '#424754', roughness: .42, metallic: 0, specular: .5, emission: '#37aefa' },
+    { id: 'alpha-cutout', label: 'Alpha Cutout', color: '#ffffff', roughness: .65, metallic: 0, specular: .5, cutoff: .55 },
+  ]
+  const modes = page.getByRole('navigation', { name: 'Editor mode' })
+  await modes.getByRole('button', { name: '3D Modeling', exact: true }).click()
+  const source = join(profile, 'PBR preset doors.gltf')
+  const fixture = JSON.parse(textureGraphFixture(await readFile(join(root, 'examples/3d/chorono-door-material-study.glb'))))
+  fixture.images[0].uri = await page.evaluate(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 64
+    const ctx = canvas.getContext('2d')
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(0, 0, 64, 64)
+    for (let y = 0; y < 64; y += 16) for (let x = 0; x < 64; x += 16)
+      if ((x + y) % 32 === 0) ctx.clearRect(x, y, 16, 16)
+    return canvas.toDataURL()
+  })
+  await writeFile(source, JSON.stringify(fixture))
+  const [picker] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Open GLB / glTF', exact: true }).click()])
+  await picker.setFiles(source)
+  const search = page.getByRole('searchbox', { name: 'Search 3D scene' })
+  await search.fill('Door A')
+  await page.getByRole('treeitem', { name: 'Door A', exact: true }).click()
+  await page.getByRole('button', { name: 'Edit material', exact: true }).click()
+  const notices = page.getByRole('alert').getByTitle('Dismiss')
+  while (await notices.count()) await notices.last().click()
+  const go = name => page.getByRole('navigation', { name: '3D workspace · Beta' }).getByRole('button', { name, exact: true }).click()
+  const graph = page.getByRole('region', { name: 'Material graph', exact: true })
+  const node = graph.getByRole('region', { name: 'Node connections', exact: true }).getByRole('button', { name: 'Base Material', exact: true })
+  const settings = graph.getByRole('complementary', { name: 'Material node settings' })
+  const selector = settings.getByRole('combobox', { name: 'PBR preset', exact: true })
+  const apply = settings.getByRole('button', { name: 'Apply preset', exact: true })
+  const colorInput = settings.getByLabel('Base color', { exact: true })
+  const linear = hex => [1, 3, 5].map(start => {
+    const channel = Number.parseInt(hex.slice(start, start + 2), 16) / 255
+    return channel <= .04045 ? channel / 12.92 : ((channel + .055) / 1.055) ** 2.4
+  })
+  await node.press('Enter')
+  assert.equal(await selector.getByRole('option').count(), 7)
+  for (const preset of presets) {
+    await selector.selectOption(preset.id)
+    const canvas = await page.getByRole('region', { name: '3D viewport 1', exact: true }).locator('canvas').elementHandle()
+    try {
+      const previous = await canvas.evaluate(canvas => canvas.toDataURL())
+      await apply.press('Enter')
+      await settings.getByText(`${preset.label} values applied.`, { exact: true }).waitFor()
+      await page.waitForFunction(({ canvas, previous }) => canvas.toDataURL() !== previous, { canvas, previous })
+    } finally { await canvas.dispose() }
+    assert.equal(await colorInput.inputValue(), preset.color)
+    if (screenshot && (preset.emission || preset.cutoff))
+      await page.screenshot({ path: join(desktopOutput, `3d-preset-${preset.id}.png`), animations: 'disabled' })
+    await go('Export')
+    const output = join(profile, `preset-${preset.id}-doors.glb`)
+    const glb = await saveModelGlb(application, page, output)
+    for (const material of doorPaintMaterials(glb, 0)) {
+      const pbr = material.pbrMetallicRoughness
+      assert.equal(pbr.roughnessFactor, preset.roughness)
+      assert.equal(pbr.metallicFactor, preset.metallic)
+      assert.equal(pbr.baseColorTexture.texCoord ?? 0, 0)
+      assert.equal(material.extensions?.KHR_materials_specular?.specularFactor ?? 1, preset.specular)
+      const rgba = pbr.baseColorFactor ?? [1, 1, 1, 1]
+      assert.equal(rgba[3], 1)
+      assert.ok(linear(preset.color).every((value, channel) => Math.abs(value - rgba[channel]) < 1e-5))
+      if (preset.emission) {
+        assert.ok(linear(preset.emission).every((value, channel) => Math.abs(value - material.emissiveFactor[channel]) < 1e-5))
+        assert.equal(material.extensions.KHR_materials_emissive_strength.emissiveStrength, 3)
+      } else assert.deepEqual(material.emissiveFactor ?? [0, 0, 0], [0, 0, 0])
+      assert.equal(material.alphaMode ?? 'OPAQUE', preset.cutoff ? 'MASK' : 'OPAQUE')
+      if (preset.cutoff) {
+        assert.equal(material.alphaCutoff, preset.cutoff)
+        const alpha = await readGlbImagePixels(page, output, glb, pbr.baseColorTexture, [[8, 8], [24, 8]])
+        assert.deepEqual(alpha.map(pixel => pixel[3]), [0, 255])
+      }
+    }
+    if (screenshot) await writeFile(join(desktopOutput, `preset-${preset.id}-doors.glb`), await readFile(output))
+    await go('Material')
+    await node.press('Enter')
+  }
+  const detail = page.getByRole('button', { name: 'Apply & return', exact: true })
+  await colorInput.fill('#e3e6ea')
+  await detail.click()
+  const scene = page.getByRole('list', { name: 'Project 3D scenes' }).getByRole('button', { name: 'PBR preset doors', exact: true })
+  await scene.waitFor()
+  const saved = await saveProject(application, page, join(profile, 'pbr-preset-doors.chorono.json'))
+  const material = saved.projectModelScenes.find(item => item.name === 'PBR preset doors').model3d.content.instances.primary.materials.m0
+  assert.equal(material.color, '#e3e6ea')
+  assert.equal(material.alphaMode, 'mask')
+  assert.equal(material.alphaCutoff, .55)
+  await chooseCommand(page, 'Edit', 'Undo')
+  await chooseCommand(page, 'Edit', 'Undo')
+  await scene.waitFor({ state: 'hidden' })
+  await modes.getByRole('button', { name: '2D Graphics', exact: true }).click()
+}
+
 /** Verify the 2D rail's keyboard navigation, menu parity and left popover. */
 async function exerciseDesktopChrome(application, page, screenshot) {
   const menuBar = page.getByRole('navigation', { name: 'Application menu' })
@@ -1900,6 +2002,7 @@ async function smoke() {
     await exerciseTextureGraph(application, page, profile, screenshot)
     await exerciseMaskAndNormal(application, page, profile, screenshot)
     await exerciseProceduralMaps(application, page, profile, screenshot)
+    await exerciseMaterialPresets(application, page, profile, screenshot)
     const output = await saveProject(application, page, join(profile, 'saved.chorono.json'))
     assert.ok(output.layers.some(layer => layer.name === 'Desktop smoke headline'))
     assert.equal(output.layers.some(layer => layer.type === 'model3d'), false)
