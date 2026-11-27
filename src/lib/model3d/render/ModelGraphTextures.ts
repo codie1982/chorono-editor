@@ -4,10 +4,11 @@ import { isMaterialTextureSample, materialUvAffine, type MaterialPatternSample, 
 import { applyMaterialImageMask, blendMaterialImagePixels, fillMaterialImageChannel, type LinearMaterialRgba, type MaterialImageOperation } from '../material/materialImageBlend'
 import type { MaterialImageChannel, MaterialTexturePortId, MaterialUvTransform } from '../material/materialGraph'
 import { MATERIAL_PATTERN_SIZE, rasterizeMaterialPattern } from '../material/materialPattern'
+import { MODEL_UV_ATTRIBUTES } from '../uv/primitiveUvChannels'
 import { modelTextureImage } from './modelTextureImage'
 
 const nativeChannel: Partial<Record<MaterialTexturePortId, MaterialImageChannel>> = { aoMap: 'r', roughnessMap: 'g', metalnessMap: 'b' }
-const uvAttributes = ['uv', 'uv1', 'uv2', 'uv3']
+
 interface Entry { texture: Texture; reservation: ResourceReservation }
 
 /** Owns graph-created sampler clones and generated channel pixels for one
@@ -211,7 +212,7 @@ function alignedImages(a: Texture | undefined, b: Texture | undefined, resizeCov
 
 /** Fail explicitly when a graph samples a UV set absent from this mesh. */
 export function assertGraphTextureUv(texture: Texture | null, geometry: BufferGeometry): void {
-  if (texture?.userData.choronoGraphTexture && !geometry.getAttribute(uvAttributes[texture.channel]))
+  if (texture?.userData.choronoGraphTexture && !geometry.getAttribute(MODEL_UV_ATTRIBUTES[texture.channel]))
     throw new Error(`Texture graph requires UV${texture.channel}, which this mesh does not have.`)
 }
 

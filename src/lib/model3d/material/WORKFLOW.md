@@ -123,6 +123,8 @@ Bitmap kaynak indeksini modelin glTF revizyonuna bağlı saklar. Aynı görsel r
 | GLB · mevcut temel profil | O karede değerlendirilmiş yüzey faktörleri, bağlı dokular ve örneğin `KHR_materials_specular` uzantısı. | Yeniden içe aktarılan yüzey, izin verilen toleransta aynı. İleri graph ve özgün materyal kimlikleri için düzenleme kaynağı olarak Chorono projesi kullanılır. |
 | Doku bake · plan | Seçilmiş UV kanalı, çözünürlük, zaman, renk rolü ve renderer profiline göre üretilmiş doku. | Üretim raporunda örnekleme bilgisi ve beklenen kayıplar. Aynı kaynak revizyonu ve ayarlarla yeniden üretilebilir. |
 
+Mesh UV düzenleme, Texture Paint ve bake işleri [UV ve Texture uygulama planında](../uv/WORKFLOW.md) izlenir. Material Graph'ın mevcut UV portları ilk UV tesliminde Checker ve GLB doğrulamasını sağlar.
+
 ## Referans kataloğu · 14 materyal ailesi, 27 map/işlem node’u
 
 PDF §3–4'teki ayrıntılı katalog Chorono'nun hedef kapsamını tanımlar. Aile, node, hazır ayar ve Browser kategorisi kendi sayımına sahiptir. Destek, G3D2 çekirdeğinden başlayarak renderer ve veri sözleşmesi doğrulanan dilimlerde açılır.

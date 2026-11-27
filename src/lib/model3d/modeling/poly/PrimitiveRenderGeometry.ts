@@ -1,4 +1,5 @@
 import { BufferGeometry, Float32BufferAttribute } from 'three'
+import { MODEL_UV_ATTRIBUTES, type PrimitiveUvSource } from '../../uv/primitiveUvChannels'
 import type { MeshSnapshot } from './meshSnapshot'
 import { triangulateConvexMesh } from './meshTriangulation'
 
@@ -6,9 +7,11 @@ import { triangulateConvexMesh } from './meshTriangulation'
  * deliberately duplicated at UV/normal boundaries while corner.vertexId
  * continues to identify the same geometric point across those boundaries.
  * Returned geometry is owned and disposed by PrimitiveScene. */
-export function primitiveRenderGeometry(mesh: MeshSnapshot): BufferGeometry {
+export function primitiveRenderGeometry(mesh: MeshSnapshot, sourceUv?: PrimitiveUvSource): BufferGeometry {
   const positionById = new Map(mesh.vertices.map(vertex => [vertex.id, vertex.position]))
-  const positions: number[] = [], normals: number[] = [], uvs: number[] = [], faceIds: string[] = []
+  const positions: number[] = [], normals: number[] = [], faceIds: string[] = []
+  const uvs = (sourceUv?.channels ?? []).map(channel => ({ channel, values: [] as number[] }))
+  const legacyUvs: number[] = []
   for (const triangle of triangulateConvexMesh(mesh)) {
     faceIds.push(triangle.faceId)
     for (const corner of triangle.corners) {
@@ -16,13 +19,19 @@ export function primitiveRenderGeometry(mesh: MeshSnapshot): BufferGeometry {
       if (!point) throw new Error(`Missing logical vertex ${corner.vertexId}.`)
       positions.push(point.x, point.y, point.z)
       normals.push(corner.normal.x, corner.normal.y, corner.normal.z)
-      uvs.push(corner.uv[0], corner.uv[1])
+      if (!sourceUv) legacyUvs.push(corner.uv[0], corner.uv[1])
+      for (const { channel, values } of uvs) {
+        const point = channel.points[channel.corners[corner.halfEdgeId]]
+        values.push(point[0], 1 - point[1])
+      }
     }
   }
   const geometry = new BufferGeometry()
   geometry.setAttribute('position', new Float32BufferAttribute(positions, 3))
   geometry.setAttribute('normal', new Float32BufferAttribute(normals, 3))
-  geometry.setAttribute('uv', new Float32BufferAttribute(uvs, 2))
+  if (!sourceUv) geometry.setAttribute('uv', new Float32BufferAttribute(legacyUvs, 2))
+  for (const { channel, values } of uvs)
+    geometry.setAttribute(MODEL_UV_ATTRIBUTES[channel.set], new Float32BufferAttribute(values, 2))
   geometry.userData.choronoFaceIds = faceIds
   geometry.computeBoundingBox(); geometry.computeBoundingSphere()
   return geometry

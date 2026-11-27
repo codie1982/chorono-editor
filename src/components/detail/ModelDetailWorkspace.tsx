@@ -14,7 +14,7 @@ import { ModelSceneExplorer } from './model3d/ModelSceneExplorer'
 import { ModelNodeInspector } from './model3d/ModelNodeInspector'
 import { ModelSceneControls } from './model3d/ModelSceneControls'
 import { ModelPrimitiveInspector } from './model3d/ModelPrimitiveInspector'
-import { addPrimitive, MAX_PRIMITIVE_OBJECTS, PRIMITIVE_SELECTION_INSTANCE, type PrimitiveObject } from '@/lib/model3d/modeling/poly/primitiveSource'
+import { addPrimitive, MAX_PRIMITIVE_OBJECTS, PRIMITIVE_SELECTION_INSTANCE, updatePrimitive, type PrimitiveObject } from '@/lib/model3d/modeling/poly/primitiveSource'
 import type { ModelSceneTreeItem, ModelTreeVisibility } from '@/lib/model3d/inspection/modelSceneTree'
 import { modelSceneDeletionTargets, removeModelSceneObjects, type ModelSceneDeletionTargets } from '@/lib/model3d/source/modelSceneDeletion'
 import { renameModelSceneObject } from '@/lib/model3d/source/modelSceneRename'
@@ -50,6 +50,8 @@ import { makeRegistry } from '@/components/dock/registry'
 import { addSceneObject, cameraFromView, SCENE_OBJECT_SELECTION_INSTANCE, updateSceneObject, withSceneLightType } from '@/lib/model3d/source/modelSceneObjects'
 import { defaultModelRenderSettings } from '@/lib/model3d/renderSettings/modelRenderSettings'
 import { ModelSceneObjectInspector } from './model3d/ModelSceneObjectInspector'
+import { editPrimitiveUv, primitiveUvSource, type PrimitiveUvEdit } from '@/lib/model3d/uv/primitiveUvChannels'
+import { ModelPrimitiveUvControls } from './model3d/uv/ModelPrimitiveUvControls'
 import { ModelUvAtlas, ModelUvInspector } from './model3d/uv/ModelUvWorkspace'
 import { ModelTextureInspector, ModelTexturePreview } from './model3d/texture/ModelTextureWorkspace'
 import { ModelMaterialSlots } from './model3d/ModelMaterialSlots'
@@ -102,6 +104,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
   const toggleIsolation = () => setIsolatedKeys(current => current ? undefined : Array.from(selected.selectedIds))
   const [workspace, setWorkspace] = useState<ModelWorkspace>('modeling')
   const [uvSet, setUvSet] = useState('UV0')
+  const [uvEditTarget, setUvEditTarget] = useState<{ objectId: string; channelId: string; pointId?: string }>()
   const [textureIndex, setTextureIndex] = useState(0)
   const [materialId, setMaterialId] = useState<string>()
   const [materialNode, setMaterialNode] = useState<{ target: string; node: MaterialNodeSelection }>()
@@ -140,6 +143,14 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
   const uvNodeId = workspace === 'uv' ? selectedNode?.id : undefined
   const uvLayouts = useMemo(() => uvNodeId ? selectedResource?.readUvLayouts?.(uvNodeId) ?? [] : [], [selectedResource, uvNodeId])
   const uvLayout = uvLayouts.find(layout => layout.name === uvSet) ?? uvLayouts[0]
+  const uvGeometry = workspace === 'uv' ? selectedPrimitive?.geometry : undefined
+  const uvMesh = useMemo(() => uvGeometry && primitiveMeshSnapshot(uvGeometry), [uvGeometry])
+  const nativeUv = useMemo(() => uvMesh && selectedPrimitive && primitiveUvSource(selectedPrimitive, uvMesh),
+    [selectedPrimitive, uvMesh])
+  const localUvTarget = uvEditTarget?.objectId === selectedPrimitive?.id ? uvEditTarget : undefined
+  const uvChannel = nativeUv?.channels.find(channel => channel.id === localUvTarget?.channelId) ?? nativeUv?.channels[0]
+  const uvPointId = uvChannel && (localUvTarget?.pointId && Object.hasOwn(uvChannel.points, localUvTarget.pointId)
+    ? localUvTarget.pointId : Object.keys(uvChannel.points)[0])
   const instanceId = selectedNode && selection ? selection.instanceId : 'primary'
   const instance = inspectorData.content?.instances[instanceId]
   const textureNames = selectedResource?.inventory?.textures
@@ -330,8 +341,26 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
     updateMaterial(next.patch)
     if (!position) selectMaterialNode(next.selection)
   }
+  /** Change the UV editor's target independently of the preview material. */
+  const selectUvChannel = (channelId: string, pointId?: string) => {
+    if (selectedPrimitive) setUvEditTarget({ objectId: selectedPrimitive.id, channelId, pointId })
+  }
+  /** Publish an authored UV command through the private model draft's Undo path. */
+  const applyUvEdit = (edit: PrimitiveUvEdit) => {
+    if (!selectedPrimitive || !nativeUv || stale || selections.length !== 1 || draft.isTransactionActive()) return
+    try {
+      const result = editPrimitiveUv(selectedPrimitive, nativeUv, edit)
+      if (result.object !== selectedPrimitive) change(updatePrimitive(data, selectedPrimitive.id, () => result.object))
+      selectUvChannel(result.selected, uvPointId)
+    } catch (failure) { model.setError(failure instanceof Error ? failure.message : String(failure)) }
+  }
   const taskInspector = {
-    uv: () => <ModelUvInspector target={activeObject} layouts={uvLayouts} layout={uvLayout} primitive={selectedPrimitive} onSelect={setUvSet} />,
+    uv: () => <ModelUvInspector target={activeObject} layouts={uvLayouts} layout={uvLayout} onSelect={setUvSet}>
+      {selectedPrimitive && nativeUv && uvChannel && uvPointId && <ModelPrimitiveUvControls key={selectedPrimitive.id}
+        channels={nativeUv.channels} channel={uvChannel} pointId={uvPointId}
+        disabled={stale || selectedPrimitive.frozen || selections.length !== 1}
+        onChannel={selectUvChannel} onPoint={id => selectUvChannel(uvChannel.id, id)} onEdit={applyUvEdit} />}
+    </ModelUvInspector>,
     texture: () => <ModelTextureInspector target={activeObject ?? session.layer.name} resource={selectedResource} index={selectedTexture}
       instances={Object.values(inspectorData.content?.instances ?? {}).filter(part => part.assetId === (instance?.assetId ?? data.assetId))} onSelect={setTextureIndex} />,
     rig: () => <ModelRigInspector joint={selectedJoint} parent={rigNodes.find(node => node.id === selectedJoint?.parentId)?.name}
@@ -350,7 +379,8 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
   }
   const renderTaskInspector = (workspace === 'uv' || workspace === 'texture' || workspace === 'rig' || workspace === 'export' || workspace === 'material') ? taskInspector[workspace] : undefined
   const registry = makeRegistry([
-    { id: 'atlas', title: 'UV Layout', render: () => <ModelUvAtlas layout={uvLayout} primitive={selectedPrimitive} /> },
+    { id: 'atlas', title: 'UV Layout', render: () => <ModelUvAtlas layout={uvLayout} mesh={uvMesh} channel={uvChannel} pointId={uvPointId}
+      onPoint={id => uvChannel && selectUvChannel(uvChannel.id, id)} /> },
     { id: 'texture-image', title: 'Texture Preview', render: () => <ModelTexturePreview resource={selectedResource} index={selectedTexture} /> },
     { id: 'materials', title: 'Material Slots', render: () => <div className={styles.modelPanelScroll}>
       <ModelMaterialSlots target={activeObject} slots={materialSlots} active={activeSlot?.id} users={materialUsers}

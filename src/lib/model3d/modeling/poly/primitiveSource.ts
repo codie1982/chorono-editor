@@ -1,3 +1,4 @@
+import { assertPrimitiveUvSource, type PrimitiveUvSource } from '../../uv/primitiveUvChannels'
 import type { Model3DData } from '../../types'
 import type { ModelInventory, ModelVector } from '../../content/types'
 import { withModelContent } from '../../content/modelContent'
@@ -35,6 +36,8 @@ export interface PrimitiveObject {
   materialSlots?: Record<string, string>
   /** Logical face ID to local slot key. Missing faces use base. */
   faceSlots?: Record<string, string>
+  /** Mesh-local UV data promoted on the first authored channel edit. */
+  uv?: PrimitiveUvSource
 }
 
 /** v4's first Modeling source. Only primitive objects are authored in this
@@ -63,12 +66,13 @@ const vector = (value: ModelVector): boolean => !!value && only(value, ['x', 'y'
  * allocation. IDs are unique and stable across reorder, clone and Undo. */
 export function assertModelingSource(source: ModelModelingSource): void {
   if (!source || source.version !== 1 || !only(source, ['version', 'objects', 'materials']) || !Array.isArray(source.objects) || source.objects.length > MAX_PRIMITIVE_OBJECTS) throw new Error('Invalid 3D modeling source.')
-  const limit = source.materials ? 512 * 1024 : 64 * 1024
-  measureJson(source, { maxBytes: limit, maxChars: limit, maxNodes: source.materials ? 24_000 : 2000 })
+  const hasUv = source.objects.some(object => object?.uv !== undefined)
+  const limit = hasUv ? 1024 * 1024 : source.materials ? 512 * 1024 : 64 * 1024
+  measureJson(source, { maxBytes: limit, maxChars: limit, maxNodes: hasUv ? 160_000 : source.materials ? 24_000 : 2000 })
   assertPrimitiveMaterials(source.materials)
   const ids = new Set<string>()
   for (const object of source.objects) {
-    if (!object || !only(object, ['id', 'name', 'visible', 'frozen', 'renderable', 'geometry', 'position', 'rotation', 'scale', 'color', 'material', 'materialSlots', 'faceSlots'])
+    if (!object || !only(object, ['id', 'name', 'visible', 'frozen', 'renderable', 'geometry', 'position', 'rotation', 'scale', 'color', 'material', 'materialSlots', 'faceSlots', 'uv'])
       || !/^[a-zA-Z][a-zA-Z0-9_]{0,79}$/.test(object.id) || ids.has(object.id)
       || object.visible !== undefined && typeof object.visible !== 'boolean'
       || object.frozen !== undefined && typeof object.frozen !== 'boolean'
@@ -84,6 +88,7 @@ export function assertModelingSource(source: ModelModelingSource): void {
       : geometry.kind === 'plane' ? !only(geometry, ['kind', 'width', 'depth']) || !finite(geometry.width, .001, 1000) || !finite(geometry.depth, .001, 1000)
       : geometry.kind === 'sphere' ? !only(geometry, ['kind', 'radius']) || !finite(geometry.radius, .001, 500)
       : !only(geometry, ['kind', 'radius', 'height']) || !finite(geometry.radius, .001, 500) || !finite(geometry.height, .001, 1000)) throw new Error('Invalid 3D primitive dimensions.')
+    if (object.uv !== undefined) assertPrimitiveUvSource(object.uv, geometry.kind)
     assertPrimitiveSlots(object, source.materials)
     ids.add(object.id)
   }
