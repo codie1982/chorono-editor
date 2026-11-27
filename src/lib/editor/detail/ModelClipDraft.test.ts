@@ -14,6 +14,7 @@ import { makeUpdateLayerCmd } from '../commands-layer'
 import { makeCurveKeyframeChangesCmd, makeReplaceCurveKeysCmd, insertCurveKeyframe } from '../../timeline/curveEditing'
 import '../../registry/bootstrap'
 import type { ChronoScene } from '../../types'
+import type { ModelInventory } from '../../model3d/content/types'
 
 /** Sentinels cover independent outer keys, hierarchy and unrelated manual work. */
 function fixture(): ChronoScene {
@@ -93,6 +94,22 @@ describe('private model detail clip draft', () => {
     const create = addModelClip(content), created = create.execute(draft)
     expect(create.undo(created)).toBe(draft)
     expect(create.execute(draft).timelines[1].id).toBe(created.timelines[1].id)
+  })
+  it('creates a clip and promotes prepared legacy node channels in one undo step', () => {
+    const content = open().animation!
+    const zero = { x: 0, y: 0, z: 0 }, one = { x: 1, y: 1, z: 1 }
+    const inventory: ModelInventory = { revision: 'a'.repeat(64), nodes: [
+      { id: 'n0', name: 'Mesh', parentId: null, kind: 'Mesh', materialIds: [], position: zero, rotation: zero, scale: one, visible: true },
+    ], clips: [], materials: {}, textures: [], textureColorSpaces: [] }
+    content.registerInventory('asset', inventory)
+    const command = addModelClip(content, inventory), draft = command.execute(content.initial)
+    expect(draft.layers[0].model3d).toMatchObject({ version: 3, content: { instances: { primary: { nodes: { n0: { position: zero } } } } } })
+    const channel = 'model3d.content.instances.primary.nodes.n0.position.x'
+    const context = contentTimelineContext(draft, 'model', command.clipId)
+    const keyed = makeKeyframeLayerSnapshotCmd(command.clipId, draft.layers[0], 0, [channel], context).execute(draft)
+    expect(keyed.timelines[0].tracks[0].target).toBe(`layers.model.${channel}`)
+    expect(command.undo(draft)).toBe(content.initial)
+    expect(content.initial.layers[0].model3d).toMatchObject({ version: 1 })
   })
   it('keeps version 1 opaque animation metadata unchanged and refuses an implicit conversion', () => {
     const source = fixture()

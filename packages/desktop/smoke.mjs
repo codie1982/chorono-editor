@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { _electron as electron } from 'playwright'
+import { workspaceFixture } from './workspace-fixture.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const desktopOutput = process.env.CHORONO_DESKTOP_OUTPUT_ROOT ?? join(root, 'build', 'desktop')
@@ -392,6 +393,7 @@ async function exerciseSceneCameraLights(page, viewport, screenshot) {
   await chooseView('Perspective')
 }
 
+/** Verify standalone scene creation without adding a 2D layer, and the Render workspace. */
 /** Check the same native mesh session across the wide dock and compact panels. */
 async function exerciseModelingDesign(application, page, viewport, screenshot) {
   await resizeWindow(application, page, 1440, 900)
@@ -435,70 +437,6 @@ async function exerciseModelingDesign(application, page, viewport, screenshot) {
   await mode.selectOption('object')
 }
 
-/** Capture the real sculpt surface and ensure its preview settings never enter source history. */
-async function exerciseSculptDesign(application, page, workspace, viewport, screenshot) {
-  const names = await workspace.getByRole('button').allTextContents()
-  assert.deepEqual(names, ['Modeling', 'Sculpt', 'Texture / Material', 'Animation', 'Render'])
-  const history = page.getByText(/^History: up to 20 steps/)
-  const initialHistory = await history.textContent()
-  await workspace.getByRole('button', { name: 'Sculpt', exact: true }).click()
-  const inspector = page.getByRole('region', { name: 'Sculpt surface' })
-  await inspector.getByRole('heading', { name: 'Sphere', exact: true }).waitFor()
-  await inspector.getByRole('heading', { name: 'Base Mesh', exact: true }).waitFor()
-  const brushes = page.getByRole('region', { name: 'Sculpt brush presets' })
-  await brushes.getByRole('button', { name: 'Soft', exact: true }).click()
-  const brushBar = viewport.getByRole('group', { name: 'Sculpt brush controls' })
-  const falloff = brushBar.getByRole('combobox', { name: 'Falloff' })
-  assert.equal(await falloff.inputValue(), 'soft')
-  const radius = brushBar.getByRole('slider', { name: 'Radius' })
-  const strength = brushBar.getByRole('slider', { name: 'Strength' })
-  await radius.press('ArrowRight')
-  await strength.press('ArrowRight')
-  const canvas = viewport.locator('canvas')
-  const footprint = viewport.locator('[data-sculpt-footprint]')
-  /** Hover at the framed sphere centre, in the active viewport's pixel box. */
-  const showFootprint = async (offsetX = 0) => {
-    await footprint.waitFor({ state: 'attached' })
-    const surface = await canvas.elementHandle()
-    await page.waitForFunction(element => element.clientWidth > 300 && element.clientHeight > 180 && element.width > 300, surface)
-    const { width, height } = await canvas.boundingBox()
-    await canvas.hover({ position: { x: width / 2 + offsetX, y: height / 2 } })
-    await footprint.waitFor({ state: 'visible' })
-    assert.equal((await footprint.boundingBox()).width, 2 * Number(await radius.inputValue()))
-  }
-  await viewport.getByRole('button', { name: 'Frame selection', exact: true }).click()
-  await showFootprint()
-  if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-sculpt-wide.png') })
-  await canvas.hover({ position: { x: 12, y: (await canvas.boundingBox()).height - 12 } })
-  await footprint.waitFor({ state: 'hidden' })
-
-  await resizeWindow(application, page, 820, 560)
-  const panels = page.getByRole('tablist', { name: '3D panels', exact: true })
-  const view = panels.getByRole('tab', { name: '3D Viewport', exact: true })
-  await view.waitFor()
-  assert.deepEqual(await panels.getByRole('tab').allTextContents(), ['3D Viewport', 'Brushes', 'Scene Explorer', 'Inspector'])
-  assert.equal(await radius.inputValue(), '65')
-  assert.equal(await strength.inputValue(), '51')
-  await view.press('ArrowRight')
-  await brushes.getByRole('button', { name: 'Smooth', exact: true }).click()
-  await panels.getByRole('tab', { name: 'Scene Explorer', exact: true }).click()
-  await page.getByRole('treeitem', { name: 'Sphere', exact: true }).waitFor()
-  await panels.getByRole('tab', { name: 'Inspector', exact: true }).click()
-  await inspector.getByRole('heading', { name: 'Sphere', exact: true }).waitFor()
-  await view.click()
-  assert.equal(await falloff.inputValue(), 'smooth')
-  await showFootprint()
-  if (screenshot) {
-    await page.mouse.wheel(0, -350)
-    await footprint.waitFor({ state: 'hidden' })
-    await showFootprint(12)
-    await page.screenshot({ path: join(desktopOutput, '3d-sculpt-compact.png') })
-  }
-  assert.equal(await history.textContent(), initialHistory)
-  await resizeWindow(application, page, 1440, 900)
-}
-
-/** Verify standalone scene creation without adding a 2D layer, along with the 3D workspaces. */
 async function exerciseModes(application, page, screenshot) {
   const nav = page.getByRole('navigation', { name: 'Editor mode' })
   assert.deepEqual(await nav.getByRole('button').allTextContents(), ['Home', '2D Graphics', '3D Modeling'])
@@ -555,7 +493,6 @@ async function exerciseModes(application, page, screenshot) {
   await chooseCommand(page, 'Create', 'Add 3D object…')
   await page.getByRole('button', { name: /^Add Box/ }).press('ArrowDown')
   await page.getByRole('button', { name: 'Add sphere', exact: true }).click()
-  await exerciseSculptDesign(application, page, workspace, firstViewport, screenshot)
   await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
   const scenes = page.getByRole('list', { name: 'Project 3D scenes' })
   const tree = page.getByRole('region', { name: 'Project tree' })
@@ -602,6 +539,103 @@ async function exerciseModes(application, page, screenshot) {
   await scenes.getByRole('button', { name: 'chorono-robot', exact: true }).waitFor({ state: 'hidden' })
   await mode('2D Graphics').click()
   await page.getByTestId('editor-toolbar').waitFor()
+}
+
+/** Exercise active 3D design workspaces on a textured and rigged model.
+ * Each compact capture uses the task panel that best shows its controls. */
+async function exerciseProductionDesigns(application, page, profile, screenshot) {
+  const file = join(profile, 'Assembly study.gltf')
+  await writeFile(file, workspaceFixture(await readFile(join(root, 'examples/3d/chorono-robot.glb'))))
+  const modes = page.getByRole('navigation', { name: 'Editor mode' })
+  await modes.getByRole('button', { name: '3D Modeling', exact: true }).click()
+  const [picker] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Open GLB / glTF', exact: true }).click()])
+  await picker.setFiles(file)
+  const nav = page.getByRole('navigation', { name: '3D workspace · Beta' })
+  const go = name => nav.getByRole('button', { name, exact: true }).click()
+  await nav.getByRole('button', { name: 'Modeling', exact: true }).waitFor()
+  const imports = page.getByRole('alert').filter({ hasText: 'Imported ' }).getByTitle('Dismiss')
+  while (await imports.count()) await imports.last().click()
+  assert.deepEqual(await nav.getByRole('button').allTextContents(), ['Modeling', 'UV', 'Texture', 'Material', 'Rig Setup', 'Animation', 'Export', 'Render'])
+  const pickChest = async () => {
+    await page.getByRole('searchbox', { name: 'Search 3D scene' }).fill('Body / blue chest')
+    await page.getByRole('treeitem', { name: 'Body / blue chest', exact: true }).click()
+  }
+  await pickChest()
+  /** Show the same selected model across a desktop resize and dock change. */
+  const capture = async (id, panel, requireTask) => {
+    await requireTask()
+    if (screenshot) await page.screenshot({ path: join(desktopOutput, `3d-${id}-wide.png`), animations: 'disabled' })
+    await resizeWindow(application, page, 820, 560)
+    const tabs = page.getByRole('tablist', { name: '3D panels', exact: true })
+    await tabs.getByRole('tab', { name: panel, exact: true }).click()
+    await requireTask()
+    if (screenshot) await page.screenshot({ path: join(desktopOutput, `3d-${id}-compact.png`), animations: 'disabled' })
+    await resizeWindow(application, page, 1440, 900)
+  }
+
+  await go('UV')
+  const atlas = page.getByRole('region', { name: 'UV layout', exact: true })
+  await capture('uv', 'UV Layout', () => atlas.getByRole('img', { name: 'Source UV outlines', exact: true }).waitFor())
+
+  await go('Texture')
+  const image = page.getByRole('region', { name: 'Texture preview', exact: true })
+  await page.getByRole('heading', { name: 'Material Inputs', exact: true }).waitFor()
+  await capture('texture', 'Texture Preview', () => image.getByText('64 × 64 px', { exact: true }).waitFor())
+
+  await go('Material')
+  const slots = page.getByRole('region', { name: 'Material slots', exact: true })
+  await slots.getByRole('button', { name: 'Material 0', exact: true }).click()
+  const material = page.getByRole('region', { name: 'PBR material', exact: true })
+  await capture('material', 'Inspector', () => material.getByRole('combobox', { name: 'Base color texture', exact: true }).waitFor())
+
+  await go('Rig Setup')
+  const skeleton = page.getByRole('region', { name: 'Rig skeleton', exact: true })
+  await skeleton.getByRole('button', { name: 'Spine joint', exact: true }).click()
+  await page.getByRole('img', { name: 'Projected skeleton', exact: true }).waitFor()
+  const rigInspector = page.getByRole('region', { name: 'Rig inspector', exact: true })
+  await capture('rig', 'Inspector', () => rigInspector.getByRole('heading', { name: 'Spine joint', exact: true }).waitFor())
+
+  await go('Animation')
+  await pickChest()
+  const timeline = page.getByRole('region', { name: 'Content Timeline', exact: true })
+  await timeline.getByRole('button', { name: '+ Clip', exact: true }).click()
+  const key = timeline.getByRole('button', { name: '◆ Set Key', exact: true })
+  await key.click()
+  const playhead = page.getByRole('slider', { name: 'Viewport playhead', exact: true })
+  await playhead.press('End')
+  assert.ok(Number(await playhead.inputValue()) > 0)
+  await key.click()
+  await capture('animation', '3D Viewport', async () => {
+    await playhead.waitFor()
+    assert.ok(Number(await playhead.inputValue()) > 0)
+  })
+
+  await go('Export')
+  const exporter = page.getByRole('region', { name: '3D export', exact: true })
+  const exportButton = exporter.getByRole('button', { name: 'Export GLB', exact: true })
+  await capture('export', 'Inspector', () => exportButton.waitFor())
+  const output = join(profile, 'workspace-test.glb')
+  await application.evaluate(({ BrowserWindow }, path) => {
+    BrowserWindow.getAllWindows()[0].webContents.session.once('will-download', (_event, item) => item.setSavePath(path))
+  }, output)
+  await exportButton.click()
+  await exporter.getByText('GLB ready to save.', { exact: true }).waitFor()
+  for (let attempt = 0; attempt < 80; attempt += 1) {
+    try { await realpath(output); break }
+    catch (error) { if (error.code !== 'ENOENT') throw error }
+    await delay(100)
+  }
+  const bytes = await readFile(output)
+  assert.equal(bytes.toString('ascii', 0, 4), 'glTF')
+  assert.equal(bytes.readUInt32LE(8), bytes.length)
+
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await page.getByRole('button', { name: 'Discard & return', exact: true }).click()
+  const scene = page.getByRole('list', { name: 'Project 3D scenes' }).getByRole('button', { name: 'Assembly study', exact: true })
+  await scene.waitFor()
+  await chooseCommand(page, 'Edit', 'Undo')
+  await scene.waitFor({ state: 'hidden' })
+  await modes.getByRole('button', { name: '2D Graphics', exact: true }).click()
 }
 
 /** Verify the 2D rail's keyboard navigation, menu parity and left popover. */
@@ -1029,6 +1063,7 @@ async function smoke() {
     await exerciseDesktopChrome(application, page, screenshot)
     await exercisePanelWindows(application, page, screenshot)
     await exerciseModes(application, page, screenshot)
+    await exerciseProductionDesigns(application, page, profile, screenshot)
     const output = await saveProject(application, page, join(profile, 'saved.chorono.json'))
     assert.ok(output.layers.some(layer => layer.name === 'Desktop smoke headline'))
     assert.equal(output.layers.some(layer => layer.type === 'model3d'), false)

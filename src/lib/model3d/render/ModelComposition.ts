@@ -4,7 +4,7 @@ import { editorResourceBudget, type ResourceReservation } from '../../resources/
 import { rectInsideRect, rectIntersectsRect, rectInsideCircle, rectIntersectsCircle, rectInsidePolygon, rectIntersectsPolygon, type SelectionContainMode } from '../../selection/canvasShapes'
 import type { SelectionRegion } from '../../selection/selectionGesture'
 import type { Model3DData, Model3DResource } from '../types'
-import type { ModelGizmo, ModelInspection, ModelResourceLookup, ModelSelection, ModelWorldBounds, ModelWorldMeasurement } from '../inspection/types'
+import type { ModelGizmo, ModelInspection, ModelJointPoint, ModelResourceLookup, ModelSelection, ModelWorldBounds, ModelWorldMeasurement } from '../inspection/types'
 import type { ModelPreparedSource } from '../resources/modelInventory'
 import { ModelPose } from './ModelPose'
 import { ModelInspectionGrid } from './ModelInspectionGrid'
@@ -195,6 +195,20 @@ export class ModelComposition {
     : s.instanceId === PRIMITIVE_SELECTION_INSTANCE
     ? this.primitives.getNode(s.nodeId) : this.poses.get(s.instanceId)?.pose.getNode(s.nodeId) }
   private selected() { const s = this.currentInspection?.selection; return s ? this.nodeFor(s) : undefined }
+  /** Project the prepared pose's visible imported bones. The 2D guide stays out of rendered/exported geometry. */
+  projectSkeleton(instanceId: string, width: number, height: number): readonly ModelJointPoint[] {
+    const points: ModelJointPoint[] = [], position = new Vector3()
+    this.poses.get(instanceId)?.pose.root.traverse(node => {
+      const id: unknown = node.userData.choronoNode
+      if (node.type !== 'Bone' || typeof id !== 'string' || !visibleInHierarchy(node)) return
+      node.getWorldPosition(position).project(this.camera)
+      if (!Number.isFinite(position.z) || position.z < -1 || position.z > 1) return
+      let parent = node.parent
+      while (parent && parent.type !== 'Bone') parent = parent.parent
+      points.push({ id, parentId: parent?.userData.choronoNode, x: (position.x + 1) * width / 2, y: (1 - position.y) * height / 2 })
+    })
+    return points
+  }
   /** Ray hit returns the closest imported ancestor, including meshes nested in
    * a multi-primitive node. Helpers and invisible branches are excluded. */
   pick(x: number, y: number, width: number, height: number): ModelSelection | null {

@@ -19,6 +19,7 @@ export interface ModelGizmo { origin: { x: number; y: number }; axes: Record<'x'
  * metres only for authored primitives or calibrated imported instances. */
 export interface ModelWorldBounds { width: number; length: number; height: number; center: ModelVector }
 export interface ModelWorldMeasurement { selected: ModelWorldBounds; instance?: ModelWorldBounds }
+export interface ModelJointPoint { id: string; parentId?: string; x: number; y: number }
 /** No browser or Three ownership escapes this interface. Coordinates for pick
  * and gizmo use CSS box pixels, y down; model positions use glTF local units. */
 export interface ModelInspector {
@@ -29,6 +30,8 @@ export interface ModelInspector {
   gizmo(data: Model3DData, width: number, height: number, view: ModelInspection, resources?: ModelResourceLookup): ModelGizmo | null
   measure(data: Model3DData, selection: ModelSelection, view: ModelInspection, resources?: ModelResourceLookup): ModelWorldMeasurement | null
   frame(data: Model3DData, view: ModelInspection, resources?: ModelResourceLookup): { target: ModelVector; distance: number; orthoHeight: number } | null
+  /** Project visible joint origins of one imported instance into viewport CSS pixels. */
+  projectSkeleton?(data: Model3DData, instanceId: string, width: number, height: number, view: ModelInspection, resources?: ModelResourceLookup): readonly ModelJointPoint[]
   /** Optional authored-mesh edit capability; imported assets do not provide it. */
   poly?: {
     project(data: Model3DData, objectId: string, width: number, height: number, view: ModelInspection, resources?: ModelResourceLookup): PolyProjection | null

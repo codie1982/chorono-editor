@@ -24,7 +24,7 @@ type KeyRow = { kind: 'group' | 'section'; id: string; label: string; tracks: Tr
  * can be edited. Previews are cancelled on unmount; one gesture is one local
  * history step and never publishes a main-scene mutation.
  */
-export function ModelContentKeys({ model, view = 'timeline', selection, onSelectObject }: { model: ModelClipEditor; view?: 'timeline' | 'dope'; selection?: ModelSelection; onSelectObject?(selection: ModelSelection): void }) {
+export function ModelContentKeys({ model, view = 'timeline', selection, selectionName, onSelectObject }: { model: ModelClipEditor; view?: 'timeline' | 'dope'; selection?: ModelSelection; selectionName?: string; onSelectObject?(selection: ModelSelection): void }) {
   const { editor, timeline: clip, context, selectedKeys, setSelectedKeys, playback } = model
   const timeline = clip!, durationMs = timeline.durationMs
   const viewport = useTimelineViewport(durationMs)
@@ -36,14 +36,15 @@ export function ModelContentKeys({ model, view = 'timeline', selection, onSelect
   const [query, setQuery] = useState('')
   const scopedTracks = timeline.tracks.filter(track => modelTrackBelongsToSelection(track.target, selection))
   const all = scopedTracks.flatMap(track => track.keyframes.map(kf => ({ track, kf })))
+  const selectedName = selectionName ?? modelSelectionName(model.previewLayer.model3d, selection)
   const groups = new Map<string, Map<string, Track[]>>()
   for (const track of scopedTracks) {
     const path = modelPathFromTrack(track.target)!, label = modelTrackPresentation(model.previewLayer.model3d, path)
-    if (query && !`${label.group} ${label.section} ${label.label}`.toLowerCase().includes(query.toLowerCase())) continue
-    const sections = groups.get(label.group) ?? new Map<string, Track[]>()
-    sections.set(label.section, [...(sections.get(label.section) ?? []), track]); groups.set(label.group, sections)
+    const group = selectedName ?? label.group
+    if (query && !`${group} ${label.section} ${label.label}`.toLowerCase().includes(query.toLowerCase())) continue
+    const sections = groups.get(group) ?? new Map<string, Track[]>()
+    sections.set(label.section, [...(sections.get(label.section) ?? []), track]); groups.set(group, sections)
   }
-  const selectedName = modelSelectionName(model.previewLayer.model3d, selection)
   if (selectedName && !groups.size) groups.set(selectedName, new Map())
   const rows: KeyRow[] = []
   for (const [group, sections] of Array.from(groups.entries())) {

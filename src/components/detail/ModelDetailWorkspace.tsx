@@ -50,7 +50,12 @@ import { makeRegistry } from '@/components/dock/registry'
 import { addSceneObject, cameraFromView, SCENE_OBJECT_SELECTION_INSTANCE, updateSceneObject, withSceneLightType } from '@/lib/model3d/source/modelSceneObjects'
 import { defaultModelRenderSettings } from '@/lib/model3d/renderSettings/modelRenderSettings'
 import { ModelSceneObjectInspector } from './model3d/ModelSceneObjectInspector'
-import { DEFAULT_SCULPT_BRUSH, SculptBrushShelf, SculptInspector, type SculptPreviewControls } from './model3d/sculpt/SculptControls'
+import { ModelUvAtlas, ModelUvInspector } from './model3d/uv/ModelUvWorkspace'
+import { ModelTextureInspector, ModelTexturePreview } from './model3d/texture/ModelTextureWorkspace'
+import { ModelMaterialSlots } from './model3d/ModelMaterialSlots'
+import { ModelRigInspector, ModelRigSkeleton } from './model3d/rig/ModelRigWorkspace'
+import { ModelAnimationTransport } from './model3d/ModelAnimationTransport'
+import { ModelExportWorkspace } from './model3d/ModelExportWorkspace'
 import styles from './ItemDetailWorkspace.module.css'
 
 /** Model-specific content adapter inside the common detail shell. Only the
@@ -85,7 +90,9 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
   }
   const toggleIsolation = () => setIsolatedKeys(current => current ? undefined : Array.from(selected.selectedIds))
   const [workspace, setWorkspace] = useState<ModelWorkspace>('modeling')
-  const [sculptBrush, setSculptBrush] = useState(DEFAULT_SCULPT_BRUSH)
+  const [uvSet, setUvSet] = useState('UV0')
+  const [textureIndex, setTextureIndex] = useState(0)
+  const [materialId, setMaterialId] = useState<string>()
   const [initialCamera] = useState<ModelViewCamera>(() => ({ ...content.owner.model3d!.camera, roll: content.owner.model3d!.camera.roll ?? 0,
     projection: content.owner.model3d!.content?.view.projection ?? 'perspective', orthoHeight: content.owner.model3d!.content?.view.orthoHeight ?? 2.8 }))
   const viewportMemory = useRef(new Map<string, ModelViewportPreferences>())
@@ -112,6 +119,22 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
     ? data.sceneObjects?.objects.find(object => object.id === selection.nodeId) : undefined
   const selectedNode = selectedResource?.inventory?.nodes.find(node => node.id === selection?.nodeId)
   const activeObject = selectedPrimitive?.name ?? selectedSceneObject?.name ?? selectedNode?.name
+  const inspectImportedSource = workspace === 'material' || workspace === 'texture' || workspace === 'animation'
+  const inspectorData = useMemo(() => inspectImportedSource && primary?.inventory && !primary.isExplicitEmptyScene
+    ? withModelContent(data, primary.inventory) : data, [inspectImportedSource, primary, data])
+  const uvNodeId = workspace === 'uv' ? selectedNode?.id : undefined
+  const uvLayouts = useMemo(() => uvNodeId ? selectedResource?.readUvLayouts?.(uvNodeId) ?? [] : [], [selectedResource, uvNodeId])
+  const uvLayout = uvLayouts.find(layout => layout.name === uvSet) ?? uvLayouts[0]
+  const instanceId = selectedNode && selection ? selection.instanceId : 'primary'
+  const instance = inspectorData.content?.instances[instanceId]
+  const textureNames = selectedResource?.inventory?.textures
+  const firstTexture = textureNames?.findIndex(Boolean) ?? -1
+  const selectedTexture = textureNames?.[textureIndex] ? textureIndex : firstTexture >= 0 ? firstTexture : undefined
+  const materialSlots = selectedPrimitive ? [{ id: 'base', name: 'Surface', color: selectedPrimitive.color }]
+    : selectedNode?.materialIds.map(id => ({ id, name: `Material ${id.slice(1)}`, color: instance?.materials[id]?.color })) ?? []
+  const activeMaterial = materialSlots.find(slot => slot.id === materialId)?.id ?? materialSlots[0]?.id
+  const rigNodes = selectedResource?.inventory?.nodes ?? []
+  const selectedJoint = selectedNode?.kind === 'Bone' ? selectedNode : undefined
   useEffect(() => {
     if (!editSelection) return
     const object = data.modeling?.objects.find(value => value.id === editSelection.objectId)
@@ -230,20 +253,25 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
     const expanded = ids.flatMap(id => expandPolySelection(mesh, current.mode, id))
     return { ...current, ids: updatePolySelection(current.ids, expanded, mode) }
   })
-  const sculptPreview: SculptPreviewControls | undefined = workspace === 'sculpt' ? {
-    brush: sculptBrush,
-    onChange: patch => setSculptBrush(current => ({ ...current, ...patch })),
-  } : undefined
-  if (sculptPreview && selections.length === 1 && selection && activeObject &&
-    (selectedPrimitive || selectedNode?.kind === 'Mesh' || selectedNode?.kind === 'SkinnedMesh')) {
-    const flags = visibilityFor(selection)
-    if (flags?.visible && !flags.frozen && (!isolatedKeySet || isolatedKeySet.has(modelSelectionKey(selection))))
-      sculptPreview.target = { selection, name: activeObject, primitive: selectedPrimitive }
+  const taskInspector = {
+    uv: () => <ModelUvInspector target={activeObject} layouts={uvLayouts} layout={uvLayout} primitive={selectedPrimitive} onSelect={setUvSet} />,
+    texture: () => <ModelTextureInspector target={activeObject ?? session.layer.name} resource={selectedResource} index={selectedTexture}
+      instances={Object.values(inspectorData.content?.instances ?? {}).filter(part => part.assetId === (instance?.assetId ?? data.assetId))} onSelect={setTextureIndex} />,
+    rig: () => <ModelRigInspector joint={selectedJoint} parent={rigNodes.find(node => node.id === selectedJoint?.parentId)?.name}
+      joints={rigNodes.filter(node => node.kind === 'Bone').length} />,
+    export: () => <ModelExportWorkspace data={data} resource={primary} lookup={lookup} name={session.layer.name} width={outputWidth} height={outputHeight} disabled={stale} />,
   }
+  const renderTaskInspector = (workspace === 'uv' || workspace === 'texture' || workspace === 'rig' || workspace === 'export') ? taskInspector[workspace] : undefined
   const registry = makeRegistry([
-    ...(sculptPreview ? [{ id: 'brushes', title: 'Brushes', render: () => <div className={styles.modelPanelScroll}>
-      <SculptBrushShelf {...sculptPreview} />
-    </div> }] : []),
+    { id: 'atlas', title: 'UV Layout', render: () => <ModelUvAtlas layout={uvLayout} primitive={selectedPrimitive} /> },
+    { id: 'texture-image', title: 'Texture Preview', render: () => <ModelTexturePreview resource={selectedResource} index={selectedTexture} /> },
+    { id: 'materials', title: 'Material Slots', render: () => <div className={styles.modelPanelScroll}>
+      <ModelMaterialSlots target={activeObject} slots={materialSlots} active={activeMaterial} onSelect={setMaterialId} />
+    </div> },
+    { id: 'skeleton', title: 'Skeleton', render: () => <div className={styles.modelPanelScroll}>
+      <ModelRigSkeleton target={instance?.name ?? session.layer.name} nodes={rigNodes} active={selectedJoint?.id}
+        onSelect={nodeId => select({ instanceId, nodeId })} />
+    </div> },
     { id: 'explorer', title: 'Scene Explorer', render: () => <div className={styles.modelPanelScroll}>
       <ModelSceneExplorer name={session.layer.name} data={data} primary={primary} lookup={lookup}
         selectedKeys={selected.selectedIds} isolatedKeys={isolatedKeySet} isolationActive={isolatedKeys !== undefined}
@@ -258,7 +286,8 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
         onMaterial={() => { setEditSelection(null); setWorkspace('material') }} onToggleIsolation={toggleIsolation}
         onChange={change} onRemove={remove} disabled={stale} />
     </div> },
-    { id: 'viewport', title: '3D Viewport', closable: false, render: () => <ModelViewportLayout key={viewportStorageKey}
+    { id: 'viewport', title: '3D Viewport', closable: false, render: () => <div className="flex h-full min-h-0 min-w-0 flex-col">
+      <div className="min-h-0 min-w-0 flex-1"><ModelViewportLayout key={viewportStorageKey}
       storageKey={viewportStorageKey} initialCamera={initialCamera} memory={viewportMemory.current}>
       {(pane, onPaneChange, controls, index) => <ModelViewport desktop={desktop} model={model} resource={primary} lookup={lookup} selection={selection} selections={selections} isolated={isolated}
         onSelect={select} onSelectMany={selectMany} onSelectAll={selectAll} onDeleteSelected={deleteSelected}
@@ -267,9 +296,10 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
           activeObject, unavailable: meshEditReason(selectedPrimitive, selections.length), onSelectComponent: changeEditMode,
           onEdit: editing => editing ? enterMeshEdit(selectedPrimitive, selections.length) : setEditSelection(null),
         } : undefined}
-        sculptPreview={sculptPreview}
         onOpenContextMenu={(target, x, y) => openContextMenu(target, undefined, x, y)}
         pane={pane} onPaneChange={onPaneChange} controls={controls} index={index} workspace={workspace} sourceDisabled={stale}
+        contextLabel={workspace === 'render' ? undefined : activeObject}
+        rigInstanceId={workspace === 'rig' && rigNodes.some(node => node.kind === 'Bone') ? instanceId : undefined}
         addAssets={addAssets} candidate={candidate} onCandidate={setCandidate}
         canAddPrimitive={!stale && !!primary?.inventory && (data.modeling?.objects.length ?? 0) < MAX_PRIMITIVE_OBJECTS}
         canAddModel={!stale && !!primary?.inventory && Object.keys(data.content?.instances ?? { primary: true }).length < 8}
@@ -313,14 +343,16 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
             change(addSceneObject(data, cameraFromView(id, selectedView))); select({ instanceId: SCENE_OBJECT_SELECTION_INSTANCE, nodeId: id })
           }
         }} />}
-    </ModelViewportLayout> },
-    { id: 'properties', title: workspace === 'modeling' || sculptPreview ? 'Inspector' : 'Properties', render: () => <div className={styles.modelPanelScroll}>
-      {sculptPreview ? <SculptInspector target={sculptPreview.target} /> : <>
+      </ModelViewportLayout></div>
+      {workspace === 'animation' && <ModelAnimationTransport model={model} />}
+    </div> },
+    { id: 'properties', title: workspace === 'render' ? 'Properties' : 'Inspector', render: () => <div className={styles.modelPanelScroll}>
+      {renderTaskInspector ? renderTaskInspector() : <>
       {workspace === 'modeling' ? <header className={styles.modelInspectorTarget}>
         <h2>{activeObject ?? 'No object selected'}</h2>
         {selections.length > 1 && <p>{selections.length} objects selected</p>}
         {selection && <p>{editSelection ? 'Edit Mesh' : selectedSceneObject?.kind === 'camera' ? 'Camera' : selectedSceneObject?.kind === 'light' ? 'Light' : selectedPrimitive ? 'Primitive' : 'Model node'}</p>}
-      </header> : <h2 className="mb-3 text-sm">{modelWorkspaces.find(item => item.id === workspace)!.label}</h2>}
+      </header> : <h2 className="mb-3 text-sm">{workspace === 'animation' && activeObject ? activeObject : modelWorkspaces.find(item => item.id === workspace)!.label}</h2>}
       {workspace === 'modeling' && selectedPrimitive && <div role="tablist" aria-label="3D properties" className={styles.modelInspectorTabs}>
         {(['object', 'modifiers'] as const).map(tab => <button key={tab} type="button" role="tab" aria-selected={propertiesTab === tab}
           onClick={() => setPropertiesTab(tab)}>{tab === 'object' ? 'Object' : 'Modifiers'}</button>)}
@@ -345,7 +377,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
         {selectedSceneObject && <ModelSceneObjectInspector data={data} object={selectedSceneObject} onChange={change} />}
         {selectedPrimitive && (workspace === 'material' || workspace === 'modeling' || workspace === 'animation')
           ? <ModelPrimitiveInspector data={data} object={selectedPrimitive} onChange={change} workspace={workspace === 'material' ? 'material' : 'modeling'} />
-          : !selectedSceneObject && workspace !== 'render' && <ModelNodeInspector data={data} resource={selectedResource} selection={selection} onChange={change} workspace={workspace} />}
+          : !selectedSceneObject && workspace !== 'render' && <ModelNodeInspector data={inspectorData} resource={selectedResource} selection={selection} onChange={change} workspace={workspace} materialId={activeMaterial} />}
         {selection && !selectedSceneObject && workspace !== 'material' && <ModelWorldDimensions data={data} selection={selection}
           measurement={worldMeasurement?.source === data && worldMeasurement.key === modelSelectionKey(selection) ? worldMeasurement.value : null}
           inventory={primary?.inventory} onChange={change} />}
@@ -359,7 +391,8 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
       </>}
     </div> },
     { id: 'timeline', title: '3D Animation', render: () => <fieldset disabled={stale} className="h-full min-h-0 overflow-hidden bg-[#0b1220]">
-      <ModelContentTimeline content={content} model={model} selection={selection} onSelectObject={target => select(target)} />
+      <ModelContentTimeline content={content} model={model} selection={selection} selectionName={activeObject} onSelectObject={target => select(target)}
+        inventory={primary?.isExplicitEmptyScene ? undefined : primary?.inventory} />
     </fieldset> },
   ])
   return <DetailWorkspaceShell desktop={desktop} session={session} main={main} draft={draft} dirty={model.dirty} draftError={model.error} clipMode

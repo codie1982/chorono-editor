@@ -29,5 +29,5 @@ export function modelSelectionName(data: Model3DData | undefined, selection?: Mo
     return data?.modeling?.objects.find(item => item.id === selection.nodeId)?.name ?? null
   const instance = data?.content?.instances[selection.instanceId]
   const node = instance?.nodes[selection.nodeId]
-  return node ? `${instance.name} / ${node.name}` : null
+  return node ? `${instance.name} / ${node.name ?? selection.nodeId}` : null
 }

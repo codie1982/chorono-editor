@@ -7,6 +7,7 @@ import { MODEL_CONTENT_PATHS } from '@/lib/model3d/animation/modelChannels'
 import { modelTrackPresentation } from '@/lib/model3d/animation/modelTrackPresentation'
 import { PRIMITIVE_SELECTION_INSTANCE } from '@/lib/model3d/modeling/poly/primitiveSource'
 import type { ModelSelection } from '@/lib/model3d/inspection/types'
+import type { ModelInventory } from '@/lib/model3d/content/types'
 import { MAX_MODEL_CLIPS } from '@/lib/model3d/animation/ModelContentAnimation'
 import { makeKeyframeLayerSnapshotCmd } from '@/lib/editor/commands-keyframe'
 import ScrubInput from '@/components/inputs/ScrubInput'
@@ -24,10 +25,11 @@ const compactButton = `${detailButton} !px-2 !py-1`
  * history as keys; shortening a clip never silently trims existing keys. Clip
  * selection is a preview choice; only Use in scene changes the saved default.
  */
-export function ModelContentTimeline({ content, model, selection, onSelectObject }: { content: ModelClipDraft; model: ModelClipEditor; selection?: ModelSelection; onSelectObject?(selection: ModelSelection): void }) {
+export function ModelContentTimeline({ content, model, selection, selectionName, onSelectObject, inventory }: { content: ModelClipDraft; model: ModelClipEditor; selection?: ModelSelection; selectionName?: string; onSelectObject?(selection: ModelSelection): void; inventory?: ModelInventory }) {
   const { editor, timeline, playback, context } = model
   const channels = modelChannels(model.previewLayer.model3d)
   const data = model.previewLayer.model3d
+  const targetName = selectionName ?? modelSelectionName(data, selection) ?? '3D scene'
   const [channel, setChannel] = useState('selected')
   const [view, setView] = useState<'timeline' | 'dope' | 'curve'>('timeline')
   const { setSelectedKeys } = model
@@ -51,7 +53,7 @@ export function ModelContentTimeline({ content, model, selection, onSelectObject
         {editor.scene.timelines.map(clip => <option key={clip.id} value={clip.id}>{(clip as Timeline & { name: string }).name}</option>)}
       </select>
       <button className={compactButton} disabled={editor.scene.timelines.length >= MAX_MODEL_CLIPS} onClick={() => {
-        playback.handlePause(); const command = addModelClip(content); editor.dispatchCommand(command); model.select(command.clipId)
+        playback.handlePause(); const command = addModelClip(content, inventory); editor.dispatchCommand(command); model.select(command.clipId)
       }}>+ Clip</button>
       {timeline && <>
         <input key={`${timeline.id}:${(timeline as Timeline & { name: string }).name}`} aria-label="Clip name" className={`${input} w-28`} maxLength={120} defaultValue={(timeline as Timeline & { name: string }).name}
@@ -79,7 +81,7 @@ export function ModelContentTimeline({ content, model, selection, onSelectObject
         <span className="w-20"><ScrubInput disableScrub fieldLabel="Content time (ms)" value={playback.currentTimeMs} min={0} max={timeline.durationMs} onChange={playback.handleSeek} /></span>
         <span className="text-slate-400">/ {timeline.durationMs} ms</span>
         <span className="h-5 w-px bg-slate-700" aria-hidden="true" />
-        <span className="max-w-44 truncate font-medium text-cyan-200" title={modelSelectionName(data, selection) ?? '3D scene'}>{modelSelectionName(data, selection) ?? '3D scene'}</span>
+        <span className="max-w-44 truncate font-medium text-cyan-200" title={targetName}>{targetName}</span>
         <select aria-label="3D key channels" className={`${input} max-w-56`} value={effectiveChannel} onChange={e => setChannel(e.target.value)}>
           <option value="selected">{selection ? 'All selected object properties' : 'Scene & camera properties'}</option>
           {(selection ? selectedChannels : channels).map(path => { const item = modelTrackPresentation(data, path); return <option key={path} value={path}>{item.section} · {item.label}</option> })}
@@ -94,7 +96,7 @@ export function ModelContentTimeline({ content, model, selection, onSelectObject
           className={`rounded px-3 py-1.5 text-xs focus-visible:outline-2 focus-visible:outline-cyan-300 ${view === item ? 'bg-cyan-800 text-white' : 'text-slate-200 hover:bg-slate-700'}`}
           onClick={() => setView(item)}>{item === 'dope' ? 'Dope Sheet' : item === 'curve' ? 'Curve Editor' : 'Timeline'}</button>)}
       </div>
-      {view !== 'curve' ? <div role="tabpanel" className="min-h-0 flex-1" aria-label={view === 'dope' ? '3D Dope Sheet' : '3D Timeline'}><ModelContentKeys key={`${timeline.id}:${view}`} model={model} view={view} selection={selection} onSelectObject={onSelectObject} /></div> : <div role="tabpanel" className="min-h-0 flex-1" aria-label="3D Curve Editor">
+      {view !== 'curve' ? <div role="tabpanel" className="min-h-0 flex-1" aria-label={view === 'dope' ? '3D Dope Sheet' : '3D Timeline'}><ModelContentKeys key={`${timeline.id}:${view}`} model={model} view={view} selection={selection} selectionName={selectionName} onSelectObject={onSelectObject} /></div> : <div role="tabpanel" className="min-h-0 flex-1" aria-label="3D Curve Editor">
         <ModelCurveEditor model={model} selection={selection} />
       </div>}
     </> : <div className="flex min-h-0 flex-1 items-center justify-center px-6 text-center text-slate-400">Create a 3D clip to animate the selected object. Its keyed properties appear here and in the Dope Sheet and Curve Editor.</div>}

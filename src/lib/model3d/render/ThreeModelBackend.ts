@@ -5,6 +5,7 @@ import type { Model3DData, Model3DResource } from '../types'
 import type { ModelInspection, ModelResourceLookup } from '../inspection/types'
 import { MAX_MODEL_BOX_SIDE, validateModelPlacement } from '../source/modelDefaults'
 import { prepareModelSource, type ModelPreparedSource } from '../resources/modelInventory'
+import { readModelUvLayouts } from '../resources/readModelUvLayouts'
 import { ModelComposition } from './ModelComposition'
 import { sceneShadowsEnabled } from '../source/modelSceneObjects'
 import { liveGpuPbrSettings } from '../renderSettings/modelRenderSettings'
@@ -39,6 +40,7 @@ export class ThreeModelBackend {
     }
     const resource: Model3DResource = { bytes, inventory: source.inventory, isExplicitEmptyScene: source.root.userData.choronoEmptyScene === true,
       inspector: {
+        projectSkeleton: (data, id, w, h, view, lookup) => { configure(data, w, h, lookup, view); return world.projectSkeleton(id, w, h) },
         pick: (data, x, y, w, h, view, lookup) => { configure(data, w, h, lookup, view); return world.pick(x, y, w, h) },
         selectRegion: (data, region, containment, w, h, view, lookup) => { configure(data, w, h, lookup, view); return world.selectRegion(region, containment, w, h) },
         gizmo: (data, w, h, view, lookup) => { configure(data, w, h, lookup, view); return world.gizmo(w, h) },
@@ -51,6 +53,20 @@ export class ThreeModelBackend {
       },
       realtimeStatus: clustered.getStatus,
       subscribeRealtime: clustered.subscribe,
+      readUvLayouts: nodeId => disposed ? [] : readModelUvLayouts(root, nodeId),
+      drawTexturePreview: (context, textureIndex, width, height) => {
+        if (disposed) return undefined
+        const image: unknown = source.textures[textureIndex]?.image
+        if (!(typeof ImageBitmap !== 'undefined' && image instanceof ImageBitmap) &&
+          !(typeof HTMLImageElement !== 'undefined' && image instanceof HTMLImageElement) &&
+          !(typeof HTMLCanvasElement !== 'undefined' && image instanceof HTMLCanvasElement)) return undefined
+        const w = 'naturalWidth' in image ? image.naturalWidth : image.width
+        const h = 'naturalHeight' in image ? image.naturalHeight : image.height
+        if (!w || !h) return undefined
+        const scale = Math.min(width / w, height / h)
+        context.drawImage(image, (width - w * scale) / 2, (height - h * scale) / 2, w * scale, h * scale)
+        return { width: w, height: h }
+      },
       draw: (context, data, width, height, resources, inspection, allowClustered) => {
         configure(data, width, height, resources, inspection)
         const lighting = liveGpuPbrSettings(data.render)

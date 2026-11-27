@@ -3,12 +3,7 @@ import type { PbrSurface } from '@/lib/model3d/material/pbrSurface'
 import type { ModelMaterial } from '@/lib/model3d/content/types'
 import { ModelNumber } from './ModelNumber'
 import { ModelKeyButton } from './ModelAnimationKeyContext'
-
-const textureSlots = [
-  ['map', 'Base color', 'srgb'], ['normalMap', 'Normal', 'linear'],
-  ['roughnessMap', 'Roughness', 'linear'], ['metalnessMap', 'Metallic', 'linear'],
-  ['aoMap', 'Occlusion', 'linear'], ['emissiveMap', 'Emission', 'srgb'],
-] as const
+import { MODEL_TEXTURE_INPUTS } from './texture/ModelTextureWorkspace'
 
 /** Compact, keyboard-accessible dark inspector for the shared metallic/roughness
  * surface contract. The owner performs the actual source edit and Undo step;
@@ -77,7 +72,7 @@ export function ModelMaterialPanel({ title, surface, onChange, keyRoot, textures
       <div className="space-y-2 border-t border-slate-700 pt-2">
         {!textures ? <p className="text-slate-400">This primitive has no image texture asset. Surface factors above are available.</p>
           : textures.names.length === 0 ? <p className="text-slate-400">No embedded textures in this model.</p>
-          : textureSlots.map(([slot, label, space]) => <label key={slot} className="block space-y-1">
+          : MODEL_TEXTURE_INPUTS.map(([slot, label, space]) => <label key={slot} className="block space-y-1">
               <span className="text-slate-400">{label} <span className="text-[10px] uppercase">{space}</span></span>
               <select aria-label={`${label} texture`} value={surface[slot] ?? -1} onChange={event => update(slot, Number(event.target.value))}
                 className="w-full rounded border border-slate-600 bg-slate-800 px-2 py-1.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-400">

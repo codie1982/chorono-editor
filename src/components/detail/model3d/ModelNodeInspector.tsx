@@ -8,7 +8,7 @@ import { fromModelMeters, modelMeasurement, toModelMeters } from '@/lib/model3d/
 import { ModelMaterialPanel } from './ModelMaterialPanel'
 /** Local node/material/instance values. Native clip-owned TRS controls are
  * disabled explicitly; editing another part or visibility remains independent. */
-export function ModelNodeInspector({ data, selection, resource, onChange, workspace = 'modeling' }: { data: Model3DData; selection?: ModelSelection; resource?: Model3DResource; onChange(data: Model3DData): void; workspace?: Exclude<ModelWorkspace, 'render'> }) {
+export function ModelNodeInspector({ data, selection, resource, onChange, workspace = 'modeling', materialId }: { data: Model3DData; selection?: ModelSelection; resource?: Model3DResource; onChange(data: Model3DData): void; workspace?: Exclude<ModelWorkspace, 'render'>; materialId?: string }) {
   const instance = selection && data.content?.instances[selection.instanceId], pose = instance && instance.nodes[selection.nodeId], inventory = resource?.inventory
   if (!instance || !pose || !selection || !inventory) return <p className="text-xs text-gray-400">Select a part to edit its {workspace === 'material' ? 'PBR materials' : 'local transform'}.</p>
   const native = instance.native && inventory.clips.find(c => c.id === instance.native!.clipId)
@@ -17,7 +17,7 @@ export function ModelNodeInspector({ data, selection, resource, onChange, worksp
   const change = (fn: (next: Model3DData) => void) => { const next = structuredClone(data); fn(next); onChange(next) }
   const root = `model3d.content.instances.${selection.instanceId}`
   return <div className="space-y-3 text-xs">
-    <h3 className="text-cyan-300">{pose.name ?? info?.name} · local glTF units</h3>
+    {workspace !== 'material' && <h3 className="text-cyan-300">{pose.name ?? info?.name} · local glTF units</h3>}
     {workspace !== 'material' && <>
     <div className="flex items-center gap-2"><label className="flex gap-2"><input type="checkbox" checked={pose.visible} onChange={e => change(next => { next.content!.instances[selection.instanceId].nodes[selection.nodeId].visible = e.target.checked })} />Visible</label><ModelKeyButton path={`${root}.nodes.${selection.nodeId}.visible`} /></div>
     {(['position', 'rotation', 'scale'] as const).map(field => <fieldset key={field} className="space-y-1 border-t border-gray-700 pt-2">
@@ -34,7 +34,7 @@ export function ModelNodeInspector({ data, selection, resource, onChange, worksp
         onChange={v => change(next => { next.content!.instances[selection.instanceId][field][axis] = field === 'position' ? toModelMeters(v, settings) : v })} />))}
       <ModelNumber label="Instance scale" keyPath={`${root}.scale`} value={instance.scale} onChange={v => change(next => { next.content!.instances[selection.instanceId].scale = v })} />
     </details></>}
-    {(workspace === 'material' || workspace === 'animation') && info?.materialIds.map(id => {
+    {(workspace === 'material' || workspace === 'animation') && info?.materialIds.filter(id => workspace !== 'material' || !materialId || id === materialId).map(id => {
       const m = instance.materials[id]
       return m && workspace === 'material' ? <ModelMaterialPanel key={id} title={`${pose.name ?? info?.name} · ${id}`} surface={{ ...inventory.materials[id], ...m }}
         keyRoot={`${root}.materials.${id}`} textures={{ names: inventory.textures, colorSpaces: inventory.textureColorSpaces }}

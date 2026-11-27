@@ -38,10 +38,15 @@ export interface Model3DResource {
   readonly inspector?: import('./inspection/types').ModelInspector
   /** Only callers providing live presentation may opt into the authored live engine. */
   draw(context: CanvasRenderingContext2D, data: Model3DData, width: number, height: number, resources?: import('./inspection/types').ModelResourceLookup, inspection?: import('./inspection/types').ModelInspection, allowClustered?: boolean): void
+  /** Draw one decoded embedded image into the caller's pixel box, preserving aspect ratio.
+   * Returns source dimensions for supported images. No image or texture ownership transfers. */
+  drawTexturePreview?(context: CanvasRenderingContext2D, textureIndex: number, width: number, height: number): { width: number; height: number } | undefined
+  /** Read bounded copies of the selected glTF node's UV sets in source UV coordinates. */
+  readUvLayouts?(nodeId: string): readonly import('./inspection/modelUvLayout').ModelUvLayout[]
   realtimeStatus?(): import('./renderSettings/modelRenderSettings').ModelRealtimeStatus
   subscribeRealtime?(listener: () => void): () => void
-  /** Freeze the current authored output pose as a portable GLB for the local
-   * Chorono Render CLI. The caller keeps all source leases until it resolves. */
+  /** Freeze the current authored output pose as a GLB. The caller keeps all
+   * source leases until the operation resolves. */
   exportGlb?(data: Model3DData, width: number, height: number, resources?: import('./inspection/types').ModelResourceLookup): Promise<Uint8Array>
   dispose(): void
 }

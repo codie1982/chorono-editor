@@ -3,27 +3,37 @@ import type { ModelWorkspace } from './modelWorkspaces'
 
 export const MODEL_PANEL_STORAGE_KEY = 'chorono.model3d.panels.v2'
 export const REQUIRED_MODEL_PANELS = ['explorer', 'viewport'] as const
+const shelves: Partial<Record<ModelWorkspace, string>> = { material: 'materials', rig: 'skeleton' }
+const secondary: Partial<Record<ModelWorkspace, string>> = { uv: 'atlas', texture: 'texture-image' }
 
 /** List openable panels in compact navigation order for the active workspace. */
 export function modelPanelOrder(workspace: ModelWorkspace): string[] {
-  if (workspace === 'sculpt') return ['viewport', 'brushes', 'explorer', 'properties']
-  if (workspace === 'modeling') return ['viewport', 'explorer', 'properties']
-  if (workspace === 'animation') return ['explorer', 'viewport', 'properties', 'timeline']
-  return ['explorer', 'viewport', 'properties']
+  if (workspace === 'render') return ['explorer', 'viewport', 'properties']
+  const dock = ['viewport']
+  const task = secondary[workspace] ?? shelves[workspace]
+  if (task) dock.push(task)
+  dock.push('explorer', 'properties')
+  if (workspace === 'animation') dock.push('timeline')
+  return dock
 }
 
 /** Initial 3D arrangement: one object tree at left, viewport in the middle,
  * and object properties at right. This is view state, not scene data. */
 export function createModelPanelLayout(workspace: ModelWorkspace = 'modeling'): DockNode {
+  const shelf = shelves[workspace], companion = secondary[workspace]
+  const viewport: DockNode = { kind: 'leaf', id: 'model-viewport', panels: ['viewport'], activeIndex: 0 }
+  const stage: DockNode = companion ? { kind: 'split', id: 'model-preview-pair', direction: 'h', ratio: .52, children: [
+    viewport, { kind: 'leaf', id: 'model-companion', panels: [companion], activeIndex: 0 },
+  ] } : viewport
   const main: DockNode = { kind: 'split', id: 'model-root', direction: 'h', ratio: .19, children: [
-    { kind: 'leaf', id: 'model-explorer', panels: workspace === 'sculpt' ? ['brushes', 'explorer'] : ['explorer'], activeIndex: 0 },
+    { kind: 'leaf', id: 'model-explorer', panels: shelf ? [shelf, 'explorer'] : ['explorer'], activeIndex: 0 },
     { kind: 'split', id: 'model-center', direction: 'h', ratio: .72, children: [
-      { kind: 'leaf', id: 'model-viewport', panels: ['viewport'], activeIndex: 0 },
+      stage,
       { kind: 'leaf', id: 'model-properties', panels: ['properties'], activeIndex: 0 },
     ] },
   ] }
   return workspace === 'animation'
-    ? { kind: 'split', id: 'model-animation-root', direction: 'v', ratio: .4, children: [
+    ? { kind: 'split', id: 'model-animation-root', direction: 'v', ratio: .6, children: [
       main, { kind: 'leaf', id: 'model-timeline', panels: ['timeline'], activeIndex: 0 },
     ] }
     : main

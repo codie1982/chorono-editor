@@ -1,0 +1,36 @@
+.panel { display:flex; flex-direction:column; gap:12px; min-width:0; font-size:12px; }
+.panelHeader { display:grid; gap:3px; margin:-12px -12px 0; padding:12px; border-bottom:1px solid var(--desktop-line,#32445d); background:var(--desktop-raised,#19283c); overflow-wrap:anywhere; }
+.panelHeader h2 { color:var(--desktop-text,#f1f5fa); font-size:14px; font-weight:600; }
+.section { display:grid; gap:8px; padding:0 0 10px; border-bottom:1px solid var(--desktop-line,#32445d); min-width:0; }
+.section h3 { font-weight:600; color:var(--desktop-text,#f1f5fa); }
+.panelHeader p,.muted,.facts dt { color:var(--desktop-muted,#a9b8cc); }
+.facts { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:7px 8px; align-items:baseline; overflow-wrap:anywhere; }
+.facts dd { text-align:right; font-variant-numeric:tabular-nums; }
+.panel :is(select,input:not([type='checkbox'],[type='color'])) { min-height:29px; max-width:100%; border:1px solid var(--desktop-line,#32445d); border-radius:4px; padding:3px 7px; background-color:var(--desktop-raised,#19283c); color:var(--desktop-text,#f1f5fa); }
+.panel select { padding-inline-end:22px; }
+.field { display:grid; gap:5px; min-width:0; }
+.list { display:grid; gap:4px; }
+.listButton,.primary { display:flex; align-items:center; gap:8px; min-width:0; min-height:32px; padding:5px 8px; border:1px solid var(--desktop-line,#32445d); border-radius:4px; background:var(--desktop-panel,#111c2c); text-align:left; overflow-wrap:anywhere; }
+.listButton[aria-pressed='true'] { border-color:var(--desktop-focus,#84c1ff); background:var(--desktop-raised,#19283c); }
+.listButton:hover,.primary:not(:disabled):hover { border-color:var(--desktop-focus,#84c1ff); }
+.swatch { flex:none; width:15px; height:15px; border:1px solid var(--desktop-line,#32445d); border-radius:4px; }
+.primary { justify-content:center; background:var(--desktop-accent,#1e55d6); font-weight:600; }
+.primary:disabled { cursor:default; opacity:.6; }
+.preview { display:flex; height:100%; min-width:0; min-height:0; flex-direction:column; background:var(--desktop-bg,#0b1220); color:var(--desktop-text,#f1f5fa); font-size:12px; }
+.previewBar { display:flex; flex:none; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px; padding:8px 10px; background:var(--desktop-panel,#111c2c); border-bottom:1px solid var(--desktop-line,#32445d); }
+.previewBar strong { font-weight:600; overflow-wrap:anywhere; }
+.previewStage { flex:1; min-height:0; min-width:0; display:flex; align-items:center; justify-content:center; padding:16px; container-type:size; }
+.previewStage canvas,.previewStage svg { width:min(100cqw,100cqh,480px); height:auto; max-width:100%; max-height:100%; }
+.previewStage canvas { border:1px solid var(--desktop-line,#32445d); background-color:#142136; background-image:conic-gradient(#1c2b43 25%,#142136 0 50%,#1c2b43 0 75%,#142136 0); background-size:24px 24px; }
+.previewStage p { max-width:34ch; text-align:center; color:var(--desktop-muted,#a9b8cc); }
+.previewFooter { flex:none; padding:6px 10px; border-top:1px solid var(--desktop-line,#32445d); color:var(--desktop-muted,#a9b8cc); }
+.transport { display:flex; flex:none; flex-wrap:wrap; align-items:center; gap:8px; font-size:12px; padding:5px 8px; border-top:1px solid var(--desktop-line,#32445d); background:var(--desktop-panel,#111c2c); }
+.transport input { flex:1; min-width:64px; }
+.transport output { color:var(--desktop-muted,#a9b8cc); font-variant-numeric:tabular-nums; }
+.transport span { max-width:32ch; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.transport button { min-height:28px; }
+.exportPanel { height:100%; min-height:0; }
+.exportInfo { display:grid; flex:1; align-content:start; gap:12px; min-height:0; overflow:auto; }
+.exportActions { display:grid; grid-template-columns:minmax(0,1fr) auto; flex:none; gap:8px; align-items:end; padding-top:6px; }
+.exportActions p { grid-column:1/-1; overflow-wrap:anywhere; }
+:is(.listButton,.primary,.transport button,.transport input,.panel select,.panel input):focus-visible { outline:2px solid var(--desktop-focus,#84c1ff); outline-offset:1px; }

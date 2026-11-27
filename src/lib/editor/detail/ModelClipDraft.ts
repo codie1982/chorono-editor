@@ -2,7 +2,7 @@ import type { ChronoScene, Layer } from '../../types'
 import type { Model3DData } from '../../model3d/types'
 import type { ModelInventory } from '../../model3d/content/types'
 import { assertInstanceInventory } from '../../model3d/content/assertInstanceInventory'
-import { modelAssetIds } from '../../model3d/content/modelContent'
+import { modelAssetIds, withModelContent } from '../../model3d/content/modelContent'
 import { emptyScene, newTimeline } from '../../defaults'
 import { newModelLayer, validateModel } from '../../model3d/source/modelDefaults'
 import { assertModelContentAnimation, MODEL_CONTENT_ROOT, type ModelContentAnimation, type ModelContentClip } from '../../model3d/animation/ModelContentAnimation'
@@ -99,11 +99,16 @@ export function modelClipCommand(session: ModelClipDraft, label: string, change:
   return { label, execute(scene) { const next = change(scene); session.model(next); before = scene; return next }, undo: scene => before ?? scene }
 }
 
-/** Prepare a new empty local clip. Creation is explicit and activates this clip;
- * merely opening a model never changes its version or main source/history.
+/** Create and activate a private clip. When passed a prepared import inventory,
+ * promote a legacy model and expose its node channels in the same undo step.
+ * Opening or inspecting the model never changes its version or source.
  */
-export function addModelClip(session: ModelClipDraft): EditorCommand & { clipId: string } {
+export function addModelClip(session: ModelClipDraft, inventory?: ModelInventory): EditorCommand & { clipId: string } {
   const clip = { ...newTimeline(), id: `clip_${crypto.randomUUID()}`, name: 'Clip',
     durationMs: 1000, autoplay: false, layerIds: [session.owner.id], tracks: [] }
-  return { ...modelClipCommand(session, 'Create content clip', scene => ({ ...scene, timelines: [...scene.timelines, { ...clip, name: `Clip ${scene.timelines.length + 1}` }], initialState: { activeClipId: clip.id } })), clipId: clip.id }
+  return { ...modelClipCommand(session, 'Create content clip', scene => ({ ...scene,
+    layers: inventory ? scene.layers.map(layer => layer.model3d && !layer.model3d.content
+      ? { ...layer, model3d: withModelContent(layer.model3d, inventory) } : layer) : scene.layers,
+    timelines: [...scene.timelines, { ...clip, name: `Clip ${scene.timelines.length + 1}` }], initialState: { activeClipId: clip.id },
+  })), clipId: clip.id }
 }
