@@ -12,6 +12,7 @@ export const playbackRuntimeVersion = runtime.current
 export function webPlaybackRequirements(scene: Pick<ChronoScene, 'layers'>): PlaybackRequirement {
   const features: PlaybackFeature[] = ['web-player-json']
   if (scene.layers.some(layer => layer.type === 'model3d')) features.push('boxed-3d')
+  if (scene.layers.some(layer => layer.mesh2d?.skin)) features.push('mesh-skin-2d')
   return { version: manifest.contractVersion, features }
 }
 

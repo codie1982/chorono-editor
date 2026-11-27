@@ -30,7 +30,7 @@ export const STANDARD_TOOL_NAMES: readonly string[] = Object.freeze([
   'resolve_spline_boolean', 'transform_mesh2d_vertices', 'convert_layer_to_spline', 'edit_mesh2d_topology', 'edit_2d_modifier_stack',
   'convert_layer_to_mesh2d', 'split_mesh2d_edge', 'apply_mesh2d_subdivision',
   'create_mesh2d_from_source', 'regenerate_mesh2d', 'set_mesh2d_texture',
-  'set_mesh2d_pins', 'set_mesh2d_deformation',
+  'set_mesh2d_pins', 'set_mesh2d_deformation', 'bind_mesh2d_skin', 'edit_mesh2d_skin', 'get_mesh2d_skin',
   'bake_rigid_bodies', 'bake_voronoi_fracture',
   'prepare_rigid_body_bake', 'prepare_voronoi_fracture_bake', 'get_bake_job',
   'preview_bake_job', 'cancel_bake_job', 'discard_bake_job', 'commit_bake_job',

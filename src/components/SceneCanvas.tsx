@@ -68,6 +68,8 @@ import { GeometryEditGhost } from './canvas/overlays/GeometryEditGhost'
 import { useGeometryEditKeyboard } from './canvas/mesh2d/useGeometryEditKeyboard'
 import { useMeshViewportEditing } from './canvas/mesh2d/useMeshViewportEditing'
 import { MeshComponentOverlay } from './canvas/mesh2d/MeshComponentOverlay'
+import { SkinWeightOverlay } from './skin2d/SkinWeightOverlay'
+import type { SkinPaintSettings } from './skin2d/SkinPaintSettings'
 import { meshTopologyActions } from './canvas/mesh2d/topologyActions'
 import { distToSegmentSq as meshEdgeDistance } from '@/lib/geometry/segmentDistance'
 import { MESH_EDIT_LEVELS, type MeshSelectionSummary } from './canvas/mesh2d/meshEditSelection'
@@ -229,6 +231,7 @@ interface Props {
   onExitGeometryEdit?: () => void
   onEnterGeometryEdit?: (mode: 'point' | 'edge' | 'face') => void
   onMeshSelectionChange?: (summary: MeshSelectionSummary | null) => void
+  skinPaint?: SkinPaintSettings | null
   onOpenSplineTools?: () => void
   booleanPreview?: import('@/lib/geometry/boolean').BooleanResult | null
   splineTangentClipboard?: import('./splineEdit/useSplineTangentClipboard').SplineTangentClipboard
@@ -363,7 +366,7 @@ export default function SceneCanvas({
   arrayAuthoring, shapePlacementLayer = null, shapePlacementHint, onShapePlacementComplete,
   physicsOverlay, onPhysicsBondSelect,
   pathPickMode = null, onAssignPath, onExitPathPickMode,
-  splineDrawKind = null, splineAppendTargetId = null, splineContinuationPointId = null, splineAutoClose = false, onSplineDrawCommit, onDrawSplineLine, onSplinePointSelected, splineEdit: suppliedSplineEdit, editPivot, geometryEditActive = false, geometryEditMode = 'object', onExitGeometryEdit, onEnterGeometryEdit, onMeshSelectionChange, onOpenSplineTools, splineToolActions, splineTangentClipboard, booleanPreview, outlinePreview, chamferPreview, filletPreview, onEditOperation, onBooleanPreview,
+  splineDrawKind = null, splineAppendTargetId = null, splineContinuationPointId = null, splineAutoClose = false, onSplineDrawCommit, onDrawSplineLine, onSplinePointSelected, splineEdit: suppliedSplineEdit, editPivot, geometryEditActive = false, geometryEditMode = 'object', onExitGeometryEdit, onEnterGeometryEdit, onMeshSelectionChange, skinPaint, onOpenSplineTools, splineToolActions, splineTangentClipboard, booleanPreview, outlinePreview, chamferPreview, filletPreview, onEditOperation, onBooleanPreview,
 }: Props) {
   const [hoveredPickPathId, setHoveredPickPathId] = useState<string | null>(null)
   const canvasRef    = useRef<HTMLCanvasElement>(null)
@@ -1631,6 +1634,10 @@ export default function SceneCanvas({
 
           {booleanSourceEditing && selectedBooleanOwner && !hideEditorUI && !motionEditing && !arrayEditing && !placingShape && <BooleanEditOverlay
             scene={scene} owner={selectedBooleanOwner} result={booleanEditResult} timeMs={timeMs} overrides={displayOverrides} zoom={zoom} />}
+
+          {skinPaint?.active && skinPaint.layerId === selectedLayerId && !hideEditorUI && !panMode && !motionEditing && !arrayEditing && !placingShape && !contentInspection && <SkinWeightOverlay
+            key={skinPaint.layerId} scene={scene} timeMs={timeMs} overrides={displayOverrides} zoom={zoom} width={width} height={height}
+            settings={skinPaint} getScene={editor.getScene} dispatch={editor.dispatchCommand} warning={setTransformWarning} />}
 
           {meshComponents.active && meshComponents.model && <MeshComponentOverlay model={meshComponents.model}
             mode={meshComponents.mode} ids={meshComponents.ids} zoom={zoom} pivot={meshComponents.pivotWorld} />}

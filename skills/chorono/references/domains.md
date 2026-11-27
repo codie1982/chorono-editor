@@ -234,3 +234,25 @@ scene.log(systemId,scene.explorer.children(systemId),scene.explorer.query({searc
 ```
 
 Inspect actual `render_preview` images with `timelineIds:['domain_demo']` around 500, 1500 and 2500 ms. Check both the particle distribution and editable guide shape. Validate and save the portable project after inspection.
+
+
+## Weighted Mesh2D skin
+
+`bind_mesh2d_skin` captures inverse binds for ordinary sibling rig layers at
+explicit composition `timeMs` (default 0, all authored timelines/default inputs).
+`autoWeight:true` initializes nearest-segment weights. `edit_mesh2d_skin` supports
+`configure` (envelope/lockedBoneIds), `replaceVertices`, `paint`, `autoWeight` and
+`clear`. `get_mesh2d_skin` reads binding and stale/missing-bone diagnostics.
+Discover exact schemas; writes use the normal fresh get_scene revision/readToken.
+The two write tools also work through `layer.geometry2d` in isolated scripts.
+
+Vertex records use stable `vertexId`, `envelope` and up to four normalized
+`influences:[{boneId,weight}]`. An empty influence list leaves a vertex unbound.
+Bones and mesh share a parent. Relative skin weights differ from IK/FK weight,
+physics stiffness and the separate deformation envelope. Auto weights are a
+starting distribution; fixed roots require explicit weights. Rebind after rest
+or topology edits. Clear an absolute deformation clip before using live skin.
+Full Copy remaps a rig's references; live skin instances are unsupported.
+Portable source/raster preserve the result; basic runtime export is refused.
+Web output declares `mesh-skin-2d`; published Player/SDK versions are not yet
+verified. A skin rig does not imply wind/cloth simulation or a 2.5D camera.

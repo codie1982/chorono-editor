@@ -20,6 +20,8 @@ export interface RuntimePackage {
 }
 
 export type RuntimeWarningCode =
+  | 'REQUIRES_MESH_SKIN'
+  | 'INVALID_MESH_SKIN'
   | 'UNSUPPORTED_3D'
   | 'REQUIRES_LIVE_EXPRESSIONS'
   | 'INVALID_EXPRESSION'

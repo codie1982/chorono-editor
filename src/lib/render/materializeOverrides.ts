@@ -6,6 +6,7 @@ import type { PropertySchema } from '@/lib/registry/PropertySchema'
 import { LayerIndex } from '@/lib/scene/LayerIndex'
 import { projectBooleanOperations, isBooleanProjection, markBooleanProjection } from '../booleanOperations/projectOperations'
 import { projectModifierStacks, projectModifierLayer } from '../modifiers'
+import { projectMeshSkins } from '../mesh2d/skin2d'
 
 type PropertyOverride = { path: string[]; value: AnimatableValue }
 type LayerOverrideIndex = Map<string, PropertyOverride[]>
@@ -85,7 +86,7 @@ function setProperty(object: unknown, path: string[], value: unknown, copies: Ar
 
 // Optional numeric fields may be absent in authored data. Their broad families
 // still have fixed numeric types even when no schema provider was supplied.
-const numericPath = /^(?:opacity|transform\.[^.]+|size\.(?:width|height)|effects\.[^.]+|shapeParams\.(?!kind$)[^.]+|style\.(?:cornerRadius|(?:fill|stroke)\.(?:opacity|width)|stroke\.trim\.(?:start|end|offset))|text\.(?:fontSize|letterSpacing|lineHeight)|followPath\.(?:progress|rotationOffset|perpendicularOffset))$/
+const numericPath = /^(?:opacity|transform\.[^.]+|size\.(?:width|height)|effects\.[^.]+|shapeParams\.(?!kind$)[^.]+|style\.(?:cornerRadius|(?:fill|stroke)\.(?:opacity|width)|stroke\.trim\.(?:start|end|offset))|text\.(?:fontSize|letterSpacing|lineHeight)|followPath\.(?:progress|rotationOffset|perpendicularOffset)|mesh2d\.skin\.envelope)$/
 
 /** Validate and project one layer through the per-call private container scratch. The
  * schema provider is read-only and receives the authored/resolved layer. */
@@ -103,7 +104,7 @@ function applyLayerOverrides(layer: Layer, entries: PropertyOverride[] | undefin
     if (schema?.valueType === 'boolean' && typeof value !== 'boolean') continue
     if (schema && ['string', 'select'].includes(schema.valueType) && typeof value !== 'string') continue
     const bounded = expectsNumber && typeof value === 'number'
-      ? Math.max(schema?.min ?? -Infinity, Math.min(schema?.max ?? Infinity, value)) : value
+      ? Math.max(schema?.min ?? (property === 'mesh2d.skin.envelope' ? 0 : -Infinity), Math.min(schema?.max ?? (property === 'mesh2d.skin.envelope' ? 1 : Infinity), value)) : value
     // Particle lifetime gradients intentionally store ColorValue objects;
     // their stop `value` is distinct from CSS `color` fields.
     const color = isColorTarget(property)
@@ -168,7 +169,7 @@ export function materializeRenderScene(scene: ChronoScene, overrides: OverrideMa
     if (projected !== layer) layers ??= scene.layers.slice(0, position)
     layers?.push(projected)
   }
-  const result = layers ? { ...scene, layers } : scene
+  const result = projectMeshSkins(layers ? { ...scene, layers } : scene)
   if (isBooleanProjection(scene)) markBooleanProjection(result)
   return result
 }

@@ -13,6 +13,8 @@ import { assertTimelineContext, SCENE_TIMELINE_CONTEXT, type TimelineAuthoringCo
  * query does not validate Timeline identity or mutate source/runtime state.
  */
 export function isLayerTimelineProperty(layer: Layer, path: string, context: TimelineAuthoringContext = SCENE_TIMELINE_CONTEXT): boolean {
+  if (layer.mesh2d?.skin && (propertyPathsOverlap('mesh2d.geometry', path) || propertyPathsOverlap('mesh2d.source', path)
+    || propertyPathsOverlap('mesh2d.skin', path) && path !== 'mesh2d.skin.envelope')) return false
   if (propertyPathsOverlap('modifierStack', path) || propertyPathsOverlap('geometryConversion', path) || layer.modifierStack && isModifierControlledPath(path)) return false
   const definition = layerRegistry.findForLayer(layer), excluded = definition?.timelineExcludedPaths
   if (context.kind === 'content') return layer.id === context.ownerLayerId

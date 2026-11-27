@@ -12,6 +12,7 @@ import { assertScenePropertyExpressions } from '../expression/properties/Propert
 import { assertNumericInputExpressions } from '../editor/inputExpressions/NumericInputExpression'
 import type { SceneSelection } from './selection/SceneSelection'
 import { compositionSettingsValid } from '../scene/compositionSettings'
+import { assertSceneSkinData } from '../mesh2d/skin2d'
 
 export const MCP_VERSION = '2.1.0'
 export const LIMITS = { layers: CLONE_WORKLOAD_LIMITS.layers, timelines: 100, keyframes: CLONE_WORKLOAD_LIMITS.keyframes, sceneBytes: 32 * 1024 * 1024, scriptBytes: 128 * 1024, scriptMs: 2000, scriptMemory: 32 * 1024 * 1024, commands: 20000, previewPixels: 4_194_304, requestBytes: 48 * 1024 * 1024 }
@@ -45,6 +46,7 @@ export function assertScene(value: unknown): asserts value is ChronoScene {
   if (!scene || !scene.composition || !Array.isArray(scene.layers) || !Array.isArray(scene.timelines) || !Array.isArray(scene.assets) || !Array.isArray(scene.parameters) || !Array.isArray(scene.bindings) || !Array.isArray(scene.triggers)) throw new Error('Invalid Chorono scene')
   if (!String(scene.formatVersion).startsWith('1.')) throw new Error('Unsupported scene version')
   assertScenePaint(scene)
+  assertSceneSkinData(scene)
   assertSceneGuides(scene.editorGuides)
   assertAuthoringData(scene.authoring)
   assertScenePropertyExpressions(scene)

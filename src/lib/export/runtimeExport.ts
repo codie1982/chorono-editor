@@ -43,6 +43,7 @@ export type RuntimeScene = RuntimeAnimation
  *  - Optionally collapses redundant consecutive identical keyframes
  */
 export function exportToRuntime(scene: ChronoScene, opts: RuntimeExportOptions = {}): RuntimeScene {
+  if (scene.layers.some(layer => layer.mesh2d?.skin)) throw new Error('Basic runtime export cannot evaluate weighted Mesh2D skin. Use the editor raster output or bake the geometry first.')
   scene = flattenBooleanOperationsForOutput(scene)
   assertModelPlaybackExport(scene)
   if (scene.layers.some(layer => Object.keys(layer.propertyExpressions?.fields ?? {}).length)) throw new Error('Basic runtime export cannot evaluate live property expressions. Bake them to keyframes first, or use the Chorono Web runtime package.')

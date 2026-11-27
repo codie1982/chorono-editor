@@ -9,6 +9,11 @@ export function remapCloneLayerReferences(layer: Layer, ids: Readonly<Record<str
   const ref = (id: string) => ids[id] ?? id
   const area = layer.particleEmitter?.emitter.area
   return { ...layer,
+    ...(layer.mesh2d?.skin ? { mesh2d: { ...layer.mesh2d, skin: { ...layer.mesh2d.skin,
+      bones: layer.mesh2d.skin.bones.map(bone => ({ ...bone, layerId: ref(bone.layerId) })),
+      vertices: layer.mesh2d.skin.vertices.map(vertex => ({ ...vertex, influences: vertex.influences.map(weight => ({ ...weight, boneId: ref(weight.boneId) })) })),
+      lockedBoneIds: layer.mesh2d.skin.lockedBoneIds.map(ref),
+    } } } : {}),
     ...(layer.booleanOperation ? { booleanOperation: { ...layer.booleanOperation, resultLayerId: ref(layer.booleanOperation.resultLayerId),
       inputs: layer.booleanOperation.inputs.map(input => ({ ...input, layerId: ref(input.layerId) })) } } : {}),
     ...(layer.booleanResultFor ? { booleanResultFor: ref(layer.booleanResultFor) } : {}),

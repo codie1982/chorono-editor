@@ -144,3 +144,14 @@ scene.log(JSON.stringify(upper.rig2d({kind:'diagnostics'}, frame)));
 ```
 
 Örnek üç bağımsız kardeş katman, ayrı pivot konumları ve mevcut bir `walk` timeline’ı kullanır. `unlinkKeepPose` takipçi katmana uygulanır. Ağırlık kanalı `twoBoneIK2d.weight` olarak anahtarlanır. Tam işlem listeleri `get_capabilities({summary:true}).scriptAuthoring` altında bulunur.
+
+
+## Ağırlıklı Mesh2D skin
+
+`layer.geometry2d('bind_mesh2d_skin', {boneIds, timeMs:0, autoWeight:true})`
+ordinary kardeş kontrol katmanlarına inverse bind ve vertex ağırlıkları ekler.
+`edit_mesh2d_skin` configure/replaceVertices/paint/autoWeight/clear işlemlerini,
+`get_mesh2d_skin` native salt-okunur tanıyı sunar. Bunlar rijit `pivotLink2d`
+veya IK/FK ağırlığıyla aynı şey değildir. Script bind zamanı composition-ms;
+örnekleme bütün authored timeline'lar ve authored parametre varsayılanlarıdır.
+Şemalar capabilities'ten okunur; [kontrat ve örnekler](mesh-skin2d.md).

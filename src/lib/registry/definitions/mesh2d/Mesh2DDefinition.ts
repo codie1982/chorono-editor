@@ -61,7 +61,7 @@ export function regenerateStructuredGridMesh2DLayer(
       anchorX: centeredX ? source.width / 2 : layer.transform.anchorX,
       anchorY: centeredY ? source.height / 2 : layer.transform.anchorY,
     },
-    mesh2d,
+    mesh2d: { ...mesh2d, skin: layer.mesh2d.skin },
   }
 }
 
@@ -116,7 +116,7 @@ export function regenerateSplineBoundaryMesh2DLayer(
   })
   const bounds = computeMesh2DLocalBounds(mesh2d.geometry)
   if (!bounds) throw new Error('Spline boundary produced no finite Mesh2D bounds')
-  return { ...layer, size: { width: bounds.width, height: bounds.height }, mesh2d }
+  return { ...layer, size: { width: bounds.width, height: bounds.height }, mesh2d: { ...mesh2d, skin: layer.mesh2d.skin } }
 }
 
 /** Returns false for a missing, invalid or changed bound spline. */
@@ -182,7 +182,7 @@ export function regenerateShapeBoundaryMesh2DLayer(
   })
   const bounds = computeMesh2DLocalBounds(mesh2d.geometry)
   if (!bounds) throw new Error('Shape boundary produced no finite Mesh2D bounds')
-  return { ...layer, size: { width: bounds.width, height: bounds.height }, mesh2d }
+  return { ...layer, size: { width: bounds.width, height: bounds.height }, mesh2d: { ...mesh2d, skin: layer.mesh2d.skin } }
 }
 
 /** Returns false for a missing, open, invalid or changed bound shape. */
@@ -260,9 +260,10 @@ export const mesh2DDefinition: LayerDefinition = {
   iconKey: 'box3d',
   category: 'Mesh & Surface',
   createDefault: newStructuredGridMesh2DLayer,
-  getPropertyGroups: layer => layer.mesh2d?.source.kind === 'structuredGrid'
-    ? [transformGroup(), appearanceGroup(), meshGeometryGroup(), fillGroup()]
-    : [transformGroup(), appearanceGroup(), fillGroup()],
+  getPropertyGroups: layer => [transformGroup(), appearanceGroup(),
+    ...(layer.mesh2d?.source.kind === 'structuredGrid' ? [meshGeometryGroup()] : []), fillGroup(),
+    ...(layer.mesh2d?.skin ? [{ title: 'Skin', schemas: [{ id: 'skinEnvelope', path: 'mesh2d.skin.envelope', group: 'Skin',
+      label: 'Deformation influence', valueType: 'number' as const, animatable: true, defaultValue: 1, min: 0, max: 1, step: .01 }] }] : [])],
   applyPropertyChange(layer, path, value) {
     const updated = writePropertyPath(layer, path, value, true)
     if (!regeneratedPaths.has(path)) return updated

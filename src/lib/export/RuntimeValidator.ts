@@ -13,6 +13,8 @@ import type { ChronoScene, Layer } from '../types'
 import type { RuntimeValidationResult, RuntimeError, RuntimeWarning } from '../types/runtime'
 import { SceneTraversal } from '../scene/SceneTraversal'
 import { assertScenePropertyExpressions } from '../expression/properties/PropertyExpression'
+import { inspectMeshSkin } from '../mesh2d/skin2d'
+import { projectModifierLayer } from '../modifiers'
 
 export interface ValidatorOptions {
   /** Warn if scene has more than this many layers. Default 500. */
@@ -47,6 +49,13 @@ export class RuntimeValidator {
     // ── Asset references ────────────────────────────────────────────────────
     const assetIds = new Set(scene.assets.map(a => a.id))
     for (const layer of scene.layers) {
+      if (layer.mesh2d?.skin) {
+        const diagnostic = inspectMeshSkin(projectModifierLayer(layer), scene.layers)
+        if (diagnostic.status !== 'ready') errors.push({ code: 'INVALID_MESH_SKIN', layerId: layer.id,
+          message: diagnostic.message ?? 'Invalid weighted skin binding.' })
+        else warnings.push({ code: 'REQUIRES_MESH_SKIN', layerId: layer.id,
+          message: 'Weighted skin requires the updated scene renderer; basic/native runtime export is unsupported. Use raster output.' })
+      }
       if (Object.keys(layer.propertyExpressions?.fields ?? {}).length) warnings.push({
         code: 'REQUIRES_LIVE_EXPRESSIONS', layerId: layer.id,
         message: 'Live property expressions require the current Chorono Web runtime. Bake to keyframes for basic/native players or animated SVG.',
