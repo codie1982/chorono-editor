@@ -88,8 +88,8 @@ Extrude gibi yeni yüz üreten araçta kapak ve yan ataması önceden belirlenir
 | 1 · Mevcut | Modeling → Edit material, kaynak adları, slot ve gerçek kullanıcı listesi, orijinal iki kapılı GLB. | Çok primitive'li bir glTF nesnesinde üç slot, iki paylaşan kapı ve her iki dock boyutu. |
 | 2 · Plan | Kararlı materyal varlığı, nesne/primitive slot bağı, atama ve Make Unique. | Mevcut tek yüzey ve glTF revizyonu korunur. Door B'nin boya bağı bağımsız olur. Kaydet/aç ve Undo/Redo aynı kimlikleri korur. |
 | 3 · Plan | Edit Mesh yüz materyali, paylaşılmış mesh kapsamı, modifier aktarımı. | Q1 topoloji/kalıcı yüz sözleşmesi. Seyrek kaynak ID, yeni yüz, alt bölme, silinen slot ve yeniden bağlama testleri. |
-| 4 · Plan | TextureSource/Sampler/UV/channel ve maskeli texture composite. | G3D2 UV0/UV1 ve köşe UV'leri. İlk dilimde normal, ORM ve etiket; eksik kaynak ve UV için tanı. |
-| 5 · Plan | Önizleme profili, proje/GLB çevrimi ve bake yetenek raporu. | Aynı kare, revizyon ve profil kaydedilir. Inline grafik kaynakları ve dosya varlıkları kaydet/aç ile korunur. |
+| 4 · Plan | İlk paketin 6 çekirdek Map kartı, 4 Mask kartı ve maskeli texture composite. | G3D2 UV0/UV1 ve köşe UV'leri. İlk dilimde normal, ORM ve etiket; eksik kaynak ve UV için tanı. |
+| 5 · Plan | Checker ve Noise, 6 PBR hazır materyali, önizleme, proje/GLB çevrimi ve bake yetenek raporu. | Aynı kare, revizyon ve profil kaydedilir. Grafik kaynakları ve dosya varlıkları kaydet/aç ile korunur. Checker ve Noise için GLB çıktı yeteneği ayrıca sınanır. |
 | Sonraki 3D dilimleri | Fiziksel Surface Mix/Coat, OpenPBR grupları, Normal/Height türetimleri, gerektikçe UDIM ve sağlayıcı düğümleri. | Her hedef için `native`, `approximate`, `needs bake` veya `unsupported` gösterilir. Başka bir hedefe bake edilecek çıktı seçimi kaynak grafiğini korur. |
 
 G3D2'de önizleme ve GLB mevcut editör yolları üzerinden geliştirilir. 3D alanlarının ardından Render çalışma alanı ve sunucu köprüsü üzerinden `chorono-render` bağlantısı gelir. `.max` ve `.mat` içe aktarımı bu sıra içinde açılmaz. İlk ölçümler mevcut 24 kullanıcı düğümü sınırında yapılır. PDF'deki büyük grafik performans bütçeleri ileri graph profili için ayrıca ölçülür.
@@ -100,6 +100,20 @@ G3D2'de önizleme ve GLB mevcut editör yolları üzerinden geliştirilir. 3D al
 | Viewport · mevcut | Desteklenen PBR kontrolleri, kaynak dokular ve değerlendirilen color/number graph portları. | Sabit poz ve ışıkla görünür değişiklik, etkilenmesi gereken parçalar ve etkilenmeyen slotlar. |
 | GLB · mevcut temel profil | O karede değerlendirilmiş yüzey faktörleri, bağlı dokular ve örneğin `KHR_materials_specular` uzantısı. | Yeniden içe aktarılan yüzey, izin verilen toleransta aynı. İleri graph ve özgün materyal kimlikleri için düzenleme kaynağı olarak Chorono projesi kullanılır. |
 | Doku bake · plan | Seçilmiş UV kanalı, çözünürlük, zaman, renk rolü ve renderer profiline göre üretilmiş doku. | Üretim raporunda örnekleme bilgisi ve beklenen kayıplar. Aynı kaynak revizyonu ve ayarlarla yeniden üretilebilir. |
+
+## İlk G3D2 kataloğu · 8 Map, 4 Mask, 6 hazır Material
+
+18 katalog öğesi planlanıyor. Image Texture ve Mix Color mevcut editörde kullanılabiliyor ve bu pakette genişletilecek. Altı hazır materyal, tek metalik–pürüzlülük PBR profilini temel alan düzenlenebilir başlangıç ayarlarıdır. Base Material, Material Output, Color ve mevcut sayısal kartlar graph'ın ortak araçları olarak kalır.
+
+| Uygulama sırası | Map ve Mask | Modelde kabul |
+| --- | --- | --- |
+| 1 · Doku kaynağı ve koordinatı | **Map 1–3** Image Texture, UV Transform, Channel Extract | Aynı görsel iki UV setine bağlanır. Ham ORM kanalları doğru hedeflere gider. |
+| 2 · Renk ve normal | **Map 4–6** Mix Color, Composite Color, Normal Map (Normal Decode) | Boyalı panel ve alfa etiket farklı UV setlerinde doğrulanır. Normal map aynalanmış UV'lerde yönünü korur. |
+| 3 · Maskeler | **Mask 1–4** Image Mask, Threshold, Invert, Combine | Image Mask mevcut kanal okumayı kullanır. Threshold 0–1 girdiden ikili maske üretir. Invert `1−m` hesaplar. Combine kesişim ve birleşim için `min` ve `max` sunar. Maskeler Mix Color ve Composite Color'a bağlanır. Kesikli alfa kendi cutoff değerini kullanır. |
+| 4 · Prosedürel map | **Map 7–8** Checker ve Noise | Checker UV boyutu ve dikişi görünür kılar. Noise ölçek ve seed ile tekrarlanabilir renk/maske girdisi üretir. |
+| 5 · Hazır materyaller | **Material 1–6** Mat Boya, Boyalı Metal, Parlak Metal, Parlak Plastik, Emissive, Alpha Cutout | Her hazır materyal düzenlenebilir varlık olarak atanabilir ve kaydet/aç ile ayarlarını korur. Boyalı Metal ve Parlak Metal kapı örneğinde, Alpha Cutout dokulu kartta sınanır. |
+
+Her katalog öğesi ilgili tipli portlar, viewport sonucu ve proje kaydet/aç akışıyla birlikte teslim edilir. GLB'de desteklenen faktörler ve görseller yerel eşlenir. Prosedürel grafikler için bake gereksinimi çıktı raporunda gösterilir. Fiziksel cam, yönlü fırçalı metal, Coat ve ten/SSS sonraki renderer yetenek dilimini izler. Örnek GLB'deki içe aktarılmış cam kendi kaynak ayarlarıyla korunur.
 
 ## Doğrulama sahneleri
 
