@@ -54,6 +54,7 @@ import { ModelUvAtlas, ModelUvInspector } from './model3d/uv/ModelUvWorkspace'
 import { ModelTextureInspector, ModelTexturePreview } from './model3d/texture/ModelTextureWorkspace'
 import { ModelMaterialSlots } from './model3d/ModelMaterialSlots'
 import { ModelMaterialNodes, type MaterialNodeSelection } from './model3d/material/ModelMaterialNodes'
+import { createMaterialNode, type AddMaterialNode } from './model3d/material/materialNodeCreation'
 import type { MaterialGraphCamera } from './model3d/material/useMaterialGraphNavigation'
 import { ModelMaterialNodeLibrary } from './model3d/material/ModelMaterialNodeLibrary'
 import { modelMaterialTarget } from './model3d/material/modelMaterialTarget'
@@ -283,6 +284,15 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
   /** Remember node selection only for its owning material slot. */
   const selectMaterialNode = (node?: MaterialNodeSelection) =>
     setMaterialNode(node && materialTarget ? { target: materialTarget.keyRoot, node } : undefined)
+  /** Commit node creation and its optional position as one edit. Positioned
+   * insertion keeps the settings pane height stable around the pointer. */
+  const addMaterialNode: AddMaterialNode = (request, position) => {
+    if (!materialTarget || stale) return
+    const next = createMaterialNode(materialTarget, request, position)
+    if (!next) return
+    updateMaterial(next.patch)
+    if (!position) selectMaterialNode(next.selection)
+  }
   const taskInspector = {
     uv: () => <ModelUvInspector target={activeObject} layouts={uvLayouts} layout={uvLayout} primitive={selectedPrimitive} onSelect={setUvSet} />,
     texture: () => <ModelTextureInspector target={activeObject ?? session.layer.name} resource={selectedResource} index={selectedTexture}
@@ -298,7 +308,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
         }} />
     </ModelRigInspector>,
     material: () => <ModelMaterialNodeLibrary key={materialTarget?.keyRoot} target={materialTarget} disabled={stale}
-      onChange={updateMaterial} onSelect={selectMaterialNode} />,
+      onAdd={addMaterialNode} />,
     export: () => <ModelExportWorkspace data={data} resource={primary} lookup={lookup} name={session.layer.name} width={outputWidth} height={outputHeight} disabled={stale} />,
   }
   const renderTaskInspector = (workspace === 'uv' || workspace === 'texture' || workspace === 'rig' || workspace === 'export' || workspace === 'material') ? taskInspector[workspace] : undefined
@@ -311,7 +321,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
     { id: 'material-graph', title: 'Material Graph', closable: false, render: () => <ModelMaterialNodes target={materialTarget}
       drawTexture={selectedResource?.drawTexturePreview} cameraMemory={materialGraphCameras.current}
       active={materialNode?.target === materialTarget?.keyRoot ? materialNode?.node : undefined}
-      onSelect={selectMaterialNode} disabled={stale} onChange={updateMaterial} /> },
+      onSelect={selectMaterialNode} disabled={stale} onChange={updateMaterial} onAdd={addMaterialNode} /> },
     { id: 'skeleton', title: 'Skeleton', render: () => <div className={styles.modelPanelScroll}>
       <ModelRigSkeleton target={instance?.name ?? session.layer.name} nodes={rigNodes} active={selectedJoint?.id}
         onSelect={nodeId => select({ instanceId, nodeId })} />

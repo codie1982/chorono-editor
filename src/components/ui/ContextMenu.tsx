@@ -48,6 +48,8 @@ interface ContextMenuProps {
   y: number
   items: MenuItem[]
   onClose: () => void
+  /** Focus the first enabled action when invoked from the keyboard. */
+  autoFocus?: boolean
 }
 
 /**
@@ -62,11 +64,11 @@ interface ContextMenuProps {
  *   • Submenus open on hover (with a short close-delay so the user can
  *     reach the submenu without it closing on transit) and on click
  */
-export default function ContextMenu({ x, y, items, onClose }: ContextMenuProps) {
+export default function ContextMenu({ x, y, items, onClose, autoFocus }: ContextMenuProps) {
   const doc = usePanelOwnerDocument()
   if (!doc) return null
   return createPortal(
-    <MenuLayer x={x} y={y} items={items} onClose={onClose} root />,
+    <MenuLayer x={x} y={y} items={items} onClose={onClose} autoFocus={autoFocus} root />,
     doc.body,
   )
 }
@@ -80,6 +82,7 @@ interface LayerProps {
   parentLeft?: number
   items: MenuItem[]
   onClose: () => void
+  autoFocus?: boolean
   /** True only for the outermost menu — drives the global click/escape listeners. */
   root?: boolean
   /** Provided by a parent MenuLayer to its child submenu. The child invokes
@@ -92,7 +95,7 @@ interface LayerProps {
 const SUBMENU_CLOSE_DELAY_MS = 220   // grace window after losing hover
 
 function MenuLayer({
-  x, y, parentLeft, items, onClose, root, reportHover,
+  x, y, parentLeft, items, onClose, autoFocus, root, reportHover,
 }: LayerProps) {
   const ref = useRef<HTMLDivElement>(null)
   /** Which submenu item is currently expanded (by index in `items`). */
@@ -107,6 +110,9 @@ function MenuLayer({
   const [childHovered, setChildHovered] = useState(false)
   /** Adjusted position after flip-on-overflow measurement. */
   const [pos, setPos] = useState<{ left: number; top: number }>({ left: x, top: y })
+  useEffect(() => {
+    if (autoFocus) ref.current?.querySelector<HTMLButtonElement>('button[role="menuitem"]:not(:disabled)')?.focus({ preventScroll: true })
+  }, [autoFocus])
 
   // ── Hover-driven submenu auto-close ────────────────────────────────────
   // Replaces the prior timer-juggling between parent/child layers. The new
@@ -151,14 +157,20 @@ function MenuLayer({
       // delegate to the data-attribute walk.
       if (!isInsideAnyMenu(e.target as Node)) onClose()
     }
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    // The detail workspace stops bubbling keys. Consume Escape before it can
+    // act on the underlying draft, including when the mouse-opened menu lacks focus.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return
+      e.preventDefault()
+      onClose()
+    }
     viewport.addEventListener('mousedown', onDown, true)
     viewport.addEventListener('contextmenu', onDown, true)
-    viewport.addEventListener('keydown', onKey)
+    viewport.addEventListener('keydown', onKey, true)
     return () => {
       viewport.removeEventListener('mousedown', onDown, true)
       viewport.removeEventListener('contextmenu', onDown, true)
-      viewport.removeEventListener('keydown', onKey)
+      viewport.removeEventListener('keydown', onKey, true)
     }
   }, [root, onClose])
 

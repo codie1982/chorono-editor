@@ -6,6 +6,15 @@ to an input by dragging or by selecting both socket buttons. Selecting a
 connected input exposes Disconnect. Delete also disconnects a focused
 input. Apply commits the draft to the project.
 
+Drag a library entry onto the graph to place its upper-left corner at the
+drop point. In the compact panel, right-click the graph and choose a node
+type to place it at the original click. With the graph focused, Shift+F10
+opens the same menu at the viewport center. An Image Texture request binds
+or positions the matching texture slot. Right-click placement offers each
+compatible slot's current image or the first compatible embedded image.
+Choose another image from that card's settings. The current node settings
+pane stays stable during placement to keep the new card under the pointer.
+
 Drag any node header to place it anywhere on the graph canvas. A focused
 header also moves with the arrow keys. Hold Shift for a larger step. The
 graph stores the new position on release as one undoable edit. Press

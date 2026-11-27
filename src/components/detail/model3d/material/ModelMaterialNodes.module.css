@@ -50,6 +50,7 @@
 .library { display:grid; gap:10px; min-width:0; font-size:12px; }
 .libraryLayers { display:grid; gap:6px; min-width:0; }
 .libraryLayers button,.libraryImage summary { display:flex; min-height:46px; align-items:center; justify-content:space-between; gap:8px; padding:6px 9px; text-align:left; }
+.library [draggable='true'] { cursor:grab; }
 .library :is(strong,small) { display:block; }
 .library small,.library p { color:var(--desktop-muted,#a9b8cc); }
 .library small { margin-top:2px; font-size:11px; }

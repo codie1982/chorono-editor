@@ -10,6 +10,7 @@ import { ModelMaterialPanel } from '../ModelMaterialPanel'
 import { ModelNumber } from '../ModelNumber'
 import { MaterialGraphCanvas, materialNodeTitle } from './MaterialGraphCanvas'
 import { ModelLegacyMaterialLayers } from './ModelLegacyMaterialLayers'
+import { defaultMaterialImage, type AddMaterialNode } from './materialNodeCreation'
 import type { MaterialGraphCamera } from './useMaterialGraphNavigation'
 import type { ModelMaterialTarget } from './modelMaterialTarget'
 import styles from './ModelMaterialNodes.module.css'
@@ -17,16 +18,20 @@ import styles from './ModelMaterialNodes.module.css'
 export type MaterialNodeSelection = { kind: 'base' | 'output' } | { kind: 'image'; slot: ModelTextureInputSpec[0] } | { kind: 'node'; id: string }
 
 /** Own the material editor's selected controls and publish one patch per graph or PBR edit. */
-export function ModelMaterialNodes({ target, active, onSelect, disabled, onChange, drawTexture, cameraMemory }: {
+export function ModelMaterialNodes({ target, active, onSelect, disabled, onChange, onAdd, drawTexture, cameraMemory }: {
   target?: ModelMaterialTarget; active?: MaterialNodeSelection; onSelect(node?: MaterialNodeSelection): void
   disabled?: boolean; onChange(patch: Partial<ModelMaterial>): void; drawTexture?: Model3DResource['drawTexturePreview']
-  cameraMemory: Map<string, MaterialGraphCamera>
+  cameraMemory: Map<string, MaterialGraphCamera>; onAdd: AddMaterialNode
 }) {
   if (!target) return <section aria-label="Material graph" className={styles.panel}><p className={styles.empty}>Select an editable PBR material in Material Slots.</p></section>
   const graph = target.surface.graph ?? DEFAULT_MATERIAL_GRAPH
   const sample = evaluateMaterialGraph(target.surface)
   const images = MODEL_TEXTURE_INPUTS.flatMap(input => {
     const index = target.surface[input[0]] ?? -1, name = target.textures?.names[index]
+    return name ? [{ input, index, name }] : []
+  })
+  const imageOptions = MODEL_TEXTURE_INPUTS.flatMap(input => {
+    const index = defaultMaterialImage(target, input), name = target.textures?.names[index]
     return name ? [{ input, index, name }] : []
   })
   const selected = active?.kind === 'node' ? graph.nodes.find(node => node.id === active.id) : undefined
@@ -56,7 +61,7 @@ export function ModelMaterialNodes({ target, active, onSelect, disabled, onChang
     <header className={styles.bar} title={target.title}>{target.title}</header>
     <MaterialGraphCanvas key={target.keyRoot} materialKey={target.keyRoot} cameraMemory={cameraMemory} graph={graph} sample={sample} images={images} drawTexture={drawTexture}
       selected={selected?.id ?? (image ? `image:${image.input[0]}` : active?.kind)} disabled={disabled}
-      onSelect={select} onChange={next => onChange({ graph: next })} />
+      onSelect={select} onChange={next => onChange({ graph: next })} imageOptions={imageOptions} onAdd={onAdd} />
     {(active?.kind === 'base' || image || selected) && <aside aria-label="Material node settings" className={styles.settings}>
       <fieldset disabled={disabled}>
         {active?.kind === 'base' && <>

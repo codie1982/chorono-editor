@@ -81,7 +81,7 @@ export function useMaterialGraphNavigation(memory: Map<string, MaterialGraphCame
 
   /** Pan from empty space or with the middle button over any graph content. */
   const startPan = (event: PointerEvent<HTMLDivElement>) => {
-    if (event.button !== 1 && (event.button !== 0 || (event.target as Element).closest('article'))) return
+    if (event.button !== 1 && (event.button !== 0 || event.ctrlKey || (event.target as Element).closest('article'))) return
     const origin = current.current
     /** Apply a screen-pixel pan relative to the captured view. */
     const update = (delta: MaterialGraphPoint) => change({ ...origin, x: origin.x + delta.x, y: origin.y + delta.y })

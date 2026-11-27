@@ -1,0 +1,63 @@
+import type { ModelMaterial } from '@/lib/model3d/content/types'
+import { evaluateMaterialGraph } from '@/lib/model3d/material/evaluateMaterialGraph'
+import { DEFAULT_MATERIAL_GRAPH, MAX_MATERIAL_GRAPH_NODES, type MaterialGraphNode, type MaterialGraphPoint } from '@/lib/model3d/material/materialGraph'
+import { MODEL_TEXTURE_INPUTS } from '@/lib/model3d/material/materialTextureInputs'
+import type { ModelTextureInputSpec } from '../texture/ModelTextureInput'
+import type { ModelMaterialTarget } from './modelMaterialTarget'
+import type { MaterialNodeSelection } from './ModelMaterialNodes'
+
+export const MATERIAL_NODE_CATALOG = [
+  ['material', 'Material', 'Base Color, Specular, Roughness, Metallic'],
+  ['color', 'Color', 'One color output'],
+  ['mix', 'Mix Color', 'Blend two color inputs'],
+  ['roughness', 'Roughness', 'Surface finish'],
+  ['metalness', 'Metallic', 'Metallic response'],
+  ['specular', 'Specular', 'Reflection intensity'],
+] as const
+type LibraryKind = (typeof MATERIAL_NODE_CATALOG)[number][0]
+export type MaterialNodeRequest = { kind: LibraryKind } | { kind: 'image'; slot: ModelTextureInputSpec[0]; image: number }
+export type AddMaterialNode = (request: MaterialNodeRequest, position?: MaterialGraphPoint) => void
+export const MATERIAL_NODE_TRANSFER = 'text/x-chorono-material-node'
+
+/** Decode only the bounded node request. Image indices are checked again against the receiving material. */
+export function readMaterialNodeRequest(value: string): MaterialNodeRequest | undefined {
+  if (!value || value.length > 160) return
+  try {
+    const request = JSON.parse(value) as MaterialNodeRequest | null
+    if (request?.kind === 'image' && Number.isInteger(request.image) && request.image >= 0
+      && MODEL_TEXTURE_INPUTS.some(([slot]) => slot === request.slot)) return request
+    if (request && MATERIAL_NODE_CATALOG.some(([kind]) => kind === request.kind)) return request
+  } catch { /* Ignore foreign or malformed drags. */ }
+}
+
+/** Identify a compatible default image for a slot, preferring its current binding. */
+export function defaultMaterialImage(target: ModelMaterialTarget, [slot, , space]: ModelTextureInputSpec): number {
+  const current = target.surface[slot] ?? -1
+  const textures = target.textures
+  if (!textures) return -1
+  return textures.colorSpaces[current] === space && textures.names[current]
+    ? current : textures.colorSpaces.findIndex((candidate, index) => candidate === space && !!textures.names[index])
+}
+
+/** Build a single draft patch for a library click, graph drop or context menu.
+ * Position is the optional upper-left card origin in unzoomed graph pixels.
+ * Image cards address the existing PBR slot and reuse its color-space contract. */
+export function createMaterialNode(target: ModelMaterialTarget, request: MaterialNodeRequest, position?: MaterialGraphPoint):
+  { patch: Partial<ModelMaterial>; selection: MaterialNodeSelection } | undefined {
+  const graph = target.surface.graph ?? DEFAULT_MATERIAL_GRAPH
+  if (request.kind === 'image') {
+    const input = MODEL_TEXTURE_INPUTS.find(([slot]) => slot === request.slot)
+    if (!input || !target.textures?.names[request.image] || target.textures.colorSpaces[request.image] !== input[2]) return
+    const layout = position ? { graph: { ...graph, positions: { ...graph.positions, [`image:${request.slot}`]: position } } } : {}
+    return { patch: { [request.slot]: request.image, ...layout }, selection: { kind: 'image', slot: request.slot } }
+  }
+  if (graph.nodes.length >= MAX_MATERIAL_GRAPH_NODES) return
+  const output = evaluateMaterialGraph(target.surface).output
+  const { kind } = request
+  const id = `node_${crypto.randomUUID().replaceAll('-', '')}`
+  const node: MaterialGraphNode = kind === 'material' ? { id, kind, ...output }
+    : kind === 'color' ? { id, kind, color: output.color } : kind === 'mix' ? { id, kind, factor: .5 }
+      : { id, kind: 'number', channel: kind, value: output[kind] }
+  const layout = position ? { positions: { ...graph.positions, [id]: position } } : {}
+  return { patch: { graph: { ...graph, nodes: [...graph.nodes, node], ...layout } }, selection: { kind: 'node', id } }
+}

@@ -3,9 +3,11 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { encodeMaterialColor } from '@/lib/model3d/material/materialColor'
 import type { evaluateMaterialGraph } from '@/lib/model3d/material/evaluateMaterialGraph'
-import { connectMaterialPorts, MATERIAL_GRAPH_POSITION_LIMIT, materialGraphPorts, sameMaterialPort, type MaterialGraph, type MaterialGraphKind, type MaterialGraphNode, type MaterialGraphPoint, type MaterialPort, type MaterialPortRef } from '@/lib/model3d/material/materialGraph'
+import { connectMaterialPorts, MATERIAL_GRAPH_POSITION_LIMIT, MAX_MATERIAL_GRAPH_NODES, materialGraphPorts, sameMaterialPort, type MaterialGraph, type MaterialGraphKind, type MaterialGraphNode, type MaterialGraphPoint, type MaterialPort, type MaterialPortRef } from '@/lib/model3d/material/materialGraph'
 import type { Model3DResource } from '@/lib/model3d/types'
+import ContextMenu, { type MenuItem } from '@/components/ui/ContextMenu'
 import type { ModelTextureInputSpec } from '../texture/ModelTextureInput'
+import { MATERIAL_NODE_CATALOG, MATERIAL_NODE_TRANSFER, readMaterialNodeRequest, type AddMaterialNode } from './materialNodeCreation'
 import { useMaterialGraphGeometry } from './useMaterialGraphGeometry'
 import { useMaterialGraphNavigation, type MaterialGraphCamera } from './useMaterialGraphNavigation'
 import styles from './ModelMaterialNodes.module.css'
@@ -26,13 +28,14 @@ export function materialNodeTitle(node: MaterialGraphNode, nodes: readonly Mater
 
 /** Display the saved graph layout and actual port links. Camera and in-flight
  * drag state stay local. Releasing a node commits one position patch to the material. */
-export function MaterialGraphCanvas({ graph, sample, images, drawTexture, selected, disabled, onSelect, onChange, cameraMemory, materialKey }: {
+export function MaterialGraphCanvas({ graph, sample, images, imageOptions, drawTexture, selected, disabled, onSelect, onChange, onAdd, cameraMemory, materialKey }: {
   graph: MaterialGraph; sample: MaterialSample; images: readonly MaterialImageNode[]; drawTexture?: Model3DResource['drawTexturePreview']
   selected?: string; disabled?: boolean; onSelect(id: string): void; onChange(next: MaterialGraph): void
-  cameraMemory: Map<string, MaterialGraphCamera>; materialKey: string
+  cameraMemory: Map<string, MaterialGraphCamera>; materialKey: string; imageOptions: readonly MaterialImageNode[]; onAdd: AddMaterialNode
 }) {
   const [pending, setPending] = useState<MaterialPortRef>(), [input, setInput] = useState<MaterialPortRef>()
   const [message, setMessage] = useState('')
+  const [addMenu, setAddMenu] = useState<{ x: number; y: number; position: MaterialGraphPoint; keyboard: boolean }>()
   const canvas = useRef<HTMLDivElement>(null)
   const nav = useMaterialGraphNavigation(cameraMemory, materialKey)
   const geometry = useMaterialGraphGeometry(canvas, nav.current, JSON.stringify([
@@ -64,10 +67,30 @@ export function MaterialGraphCanvas({ graph, sample, images, drawTexture, select
     const limit = (value: number) => Math.max(-MATERIAL_GRAPH_POSITION_LIMIT, Math.min(MATERIAL_GRAPH_POSITION_LIMIT, Math.round(value)))
     return { x: limit(start.x + x), y: limit(start.y + y) }
   }
+  /** Undo the current camera transform so a viewport pointer maps to a saved card origin. */
+  const graphPointAt = (clientX: number, clientY: number, bounds: DOMRect) => {
+    const { x, y, zoom } = nav.current.current
+    return offset({ x: 0, y: 0 }, (clientX - bounds.left - x) / zoom, (clientY - bounds.top - y) / zoom)
+  }
+  /** Keep the graph point fixed while the shared context menu adjusts its screen position. */
+  const openAddMenu = (x: number, y: number, bounds: DOMRect, keyboard = false) => {
+    setPending(undefined)
+    setInput(undefined)
+    setMessage('')
+    setAddMenu({ x, y, position: graphPointAt(x, y, bounds), keyboard })
+  }
+  const addItems: MenuItem[] = addMenu ? MATERIAL_NODE_CATALOG.map(([kind, title]) => ({
+    kind: 'action', label: `Add ${title}`, disabled: disabled || graph.nodes.length >= MAX_MATERIAL_GRAPH_NODES,
+    onSelect: () => onAdd({ kind }, addMenu.position),
+  })) : []
+  if (addMenu && imageOptions.length) addItems.push({ kind: 'submenu', label: 'Add Image Texture', disabled,
+    items: imageOptions.map(({ input: [slot, label], name, index }) => ({
+      kind: 'action', label: `${label} · ${name}`, onSelect: () => onAdd({ kind: 'image', slot, image: index }, addMenu.position),
+    })) })
   /** Keep edits temporary until the captured node drag ends. */
   const startNode = (id: string, event: PointerEvent<HTMLButtonElement>) => {
     const before = position(id)
-    if (event.button !== 0 || disabled || !before) return
+    if (event.button !== 0 || event.ctrlKey || disabled || !before) return
     swallowClick.current = false
     const scale = nav.current.current.zoom
     nav.start(event, delta => setDrag({ id, position: offset(before, delta.x / scale, delta.y / scale) }), delta => {
@@ -170,7 +193,9 @@ export function MaterialGraphCanvas({ graph, sample, images, drawTexture, select
     if (event.key === 'Escape' && (pending || input)) { setPending(undefined); setInput(undefined); setMessage(''); event.stopPropagation() }
   }}>
     <div className={styles.graphStatus}>
-      <span role="status" title={message || undefined}>{message || (pending ? 'Choose an input port' : 'Drag to pan · Scroll to zoom')}</span>
+      <span role="status" title={message || 'Right-click to add a node. Drag to pan. Scroll to zoom.'}>
+        {message || (pending ? 'Choose an input port' : 'Right-click to add · Scroll to zoom')}
+      </span>
       {selectedLink && <button type="button" disabled={disabled} onClick={() => disconnect(selectedLink.to)}>Disconnect</button>}
       <div className={styles.zoomControls} role="group" aria-label="Graph navigation">
         <button type="button" aria-label="Zoom graph out" title="Zoom out" onClick={() => nav.zoom(1 / 1.2)}>−</button>
@@ -181,11 +206,30 @@ export function MaterialGraphCanvas({ graph, sample, images, drawTexture, select
     </div>
     <div ref={nav.viewport} className={styles.graph} role="region" aria-label="Node connections" tabIndex={0} data-panning={nav.panning}
       onPointerDown={nav.startPan} onAuxClick={event => { if (event.button === 1) event.preventDefault() }}
+      onContextMenu={event => {
+        event.preventDefault(); event.stopPropagation()
+        if (!disabled) openAddMenu(event.clientX, event.clientY, event.currentTarget.getBoundingClientRect())
+      }}
+      onDragOverCapture={event => {
+        if (!event.dataTransfer.types.includes(MATERIAL_NODE_TRANSFER)) return
+        event.preventDefault(); event.stopPropagation()
+        event.dataTransfer.dropEffect = disabled ? 'none' : 'copy'
+      }}
+      onDropCapture={event => {
+        if (!event.dataTransfer.types.includes(MATERIAL_NODE_TRANSFER)) return
+        event.preventDefault(); event.stopPropagation()
+        if (disabled) return
+        const request = readMaterialNodeRequest(event.dataTransfer.getData(MATERIAL_NODE_TRANSFER))
+        if (request) onAdd(request, graphPointAt(event.clientX, event.clientY, event.currentTarget.getBoundingClientRect()))
+      }}
       onFocusCapture={event => nav.reveal(event.target)}
       onKeyDown={event => {
         if (event.target !== event.currentTarget) return
         const direction = directionFor(event.key)
-        if (direction) nav.pan(-48 * direction[0], -48 * direction[1])
+        if (!disabled && (event.key === 'ContextMenu' || event.shiftKey && event.key === 'F10')) {
+          const bounds = event.currentTarget.getBoundingClientRect()
+          openAddMenu(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2, bounds, true)
+        } else if (direction) nav.pan(-48 * direction[0], -48 * direction[1])
         else if (event.key === 'f' || event.key === 'F') fit()
         else if (event.key === '+' || event.key === '=') nav.zoom(1.2)
         else if (event.key === '-') nav.zoom(1 / 1.2)
@@ -217,6 +261,10 @@ export function MaterialGraphCanvas({ graph, sample, images, drawTexture, select
         <div className={styles.column}>{card('output', 'Material Output', 'output')}</div>
       </div>
     </div>
+    {addMenu && <ContextMenu x={addMenu.x} y={addMenu.y} items={addItems} autoFocus={addMenu.keyboard} onClose={() => {
+      setAddMenu(undefined)
+      if (addMenu.keyboard) nav.viewport.current?.focus({ preventScroll: true })
+    }} />}
   </div>
 }
 
