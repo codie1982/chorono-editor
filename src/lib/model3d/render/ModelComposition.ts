@@ -197,16 +197,19 @@ export class ModelComposition {
   private selected() { const s = this.currentInspection?.selection; return s ? this.nodeFor(s) : undefined }
   /** Project the prepared pose's visible imported bones. The 2D guide stays out of rendered/exported geometry. */
   projectSkeleton(instanceId: string, width: number, height: number): readonly ModelJointPoint[] {
+    const instance = this.poses.get(instanceId)
+    if (!instance) return []
     const points: ModelJointPoint[] = [], position = new Vector3()
-    this.poses.get(instanceId)?.pose.root.traverse(node => {
-      const id: unknown = node.userData.choronoNode
-      if (node.type !== 'Bone' || typeof id !== 'string' || !visibleInHierarchy(node)) return
+    for (const { id, kind } of instance.source.inventory.nodes) {
+      if (kind !== 'Bone') continue
+      const node = instance.pose.getNode(id)
+      if (!node || !visibleInHierarchy(node)) continue
       node.getWorldPosition(position).project(this.camera)
-      if (!Number.isFinite(position.z) || position.z < -1 || position.z > 1) return
+      if (!Number.isFinite(position.z) || position.z < -1 || position.z > 1) continue
       let parent = node.parent
       while (parent && parent.type !== 'Bone') parent = parent.parent
       points.push({ id, parentId: parent?.userData.choronoNode, x: (position.x + 1) * width / 2, y: (1 - position.y) * height / 2 })
-    })
+    }
     return points
   }
   /** Ray hit returns the closest imported ancestor, including meshes nested in
