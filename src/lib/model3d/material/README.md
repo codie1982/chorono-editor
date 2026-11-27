@@ -95,6 +95,13 @@ opacity. Image inputs share UV mapping, sampler, and pixel dimensions.
 Both use premultiplied linear-light math and export the resulting straight
 RGBA texture. The renderer caches its derived textures for the live pose.
 
+Mask multiplies a color texture's alpha by a Bitmap Alpha or Channel Extract
+sample. The PBR surface's Mask/Blend mode controls how Base Color coverage is
+displayed. Normal Decode consumes raw RGB, handles OpenGL and DirectX tangent
+space conventions, and sends tangent normals with a scalar strength to
+Normal Map. GLB receives the baked alpha and a glTF-compatible OpenGL normal
+texture. The project keeps the editable graph and its normal convention.
+
 `evaluateMaterialGraph.ts` evaluates the serialized graph for both node
 previews and `applyPbrSurface`. Pose-owned physical materials consume the
 evaluated factors. Specular uses a unitless intensity from 0 to 1. The

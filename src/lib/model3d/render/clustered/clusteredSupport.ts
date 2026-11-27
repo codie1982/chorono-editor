@@ -46,7 +46,7 @@ export function clusteredSceneSupport(scene: Scene): string | null {
       const pbr = material as MeshStandardMaterial
       if (pbr instanceof MeshPhysicalMaterial && (pbr.specularIntensity !== 1 || pbr.specularIntensityMap
         || pbr.specularColorMap || pbr.specularColor.getHex() !== 0xffffff)) return true
-      return pbr.transparent || pbr.alphaTest > 0 || pbr.alphaHash || pbr.alphaToCoverage || pbr.opacity < 1
+      return pbr.userData.choronoGraphNormal === true || pbr.transparent || pbr.alphaTest > 0 || pbr.alphaHash || pbr.alphaToCoverage || pbr.opacity < 1
         || pbr.side !== FrontSide || pbr.flatShading || pbr.wireframe || pbr.vertexColors
         || pbr.displacementMap || !pbr.depthTest || !pbr.depthWrite || !pbr.colorWrite || pbr.polygonOffset
         || pbr.clippingPlanes?.length || ('transmission' in pbr && Number(pbr.transmission) > 0)

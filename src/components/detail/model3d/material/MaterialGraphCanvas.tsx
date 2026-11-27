@@ -4,7 +4,7 @@ import { useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEve
 import { encodeMaterialColor } from '@/lib/model3d/material/materialColor'
 import type { evaluateMaterialGraph } from '@/lib/model3d/material/evaluateMaterialGraph'
 import type { evaluateMaterialTextureGraph, MaterialTextureInput, MaterialTextureSample } from '@/lib/model3d/material/evaluateMaterialTextureGraph'
-import { blendMaterialImagePixels, type MaterialImagePixels } from '@/lib/model3d/material/materialImageBlend'
+import { applyMaterialImageMask, blendMaterialImagePixels, fillMaterialImageChannel, type MaterialImagePixels } from '@/lib/model3d/material/materialImageBlend'
 import { connectMaterialPorts, MATERIAL_GRAPH_POSITION_LIMIT, MAX_MATERIAL_GRAPH_NODES, materialGraphPorts, materialNodeKind, sameMaterialPort, type MaterialGraph, type MaterialGraphKind, type MaterialGraphNode, type MaterialGraphPoint, type MaterialPort, type MaterialPortRef } from '@/lib/model3d/material/materialGraph'
 import type { Model3DResource } from '@/lib/model3d/types'
 import ContextMenu, { type MenuItem } from '@/components/ui/ContextMenu'
@@ -19,6 +19,7 @@ type MaterialSample = ReturnType<typeof evaluateMaterialGraph>
 const socketKey = (direction: 'in' | 'out', { node, port }: MaterialPortRef) => `${direction}:${node}.${port}`
 const arrows = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as const
 const directionFor = (key: string) => arrows[key as keyof typeof arrows]
+const processingKinds = new Set<MaterialGraphKind>(['mix', 'channelExtract', 'compositeColor', 'mask', 'normalDecode'])
 
 /** Use stable IDs internally and readable local ordinals for duplicate node types. */
 export function materialNodeTitle(node: MaterialGraphNode, nodes: readonly MaterialGraphNode[]): string {
@@ -258,14 +259,14 @@ export function MaterialGraphCanvas({ graph, sample, textures, hasBitmaps, image
         </svg>
         <div className={styles.column}>
           {card('base', 'Base Material', 'base')}
-          {graph.nodes.filter(node => !['bitmap', 'mix', 'channelExtract', 'compositeColor'].includes(node.kind))
+          {graph.nodes.filter(node => node.kind !== 'bitmap' && !processingKinds.has(node.kind))
             .map(node => card(node.id, materialNodeTitle(node, graph.nodes), node.kind, node))}
         </div>
         {graph.version === 2 && <div className={styles.column}>
           {graph.nodes.filter(node => node.kind === 'bitmap').map(node => card(node.id, materialNodeTitle(node, graph.nodes), node.kind, node))}
         </div>}
         <div className={styles.column}>
-          {graph.nodes.filter(node => ['mix', 'channelExtract', 'compositeColor'].includes(node.kind)).map(node => card(node.id, materialNodeTitle(node, graph.nodes), node.kind, node))}
+          {graph.nodes.filter(node => processingKinds.has(node.kind)).map(node => card(node.id, materialNodeTitle(node, graph.nodes), node.kind, node))}
           {images.map(({ input: [slot, label], name, index }) =>
             renderCard(`image:${slot}`, `Image Texture · ${label}`, 'image', <>
               <TexturePreview index={index} draw={drawTexture} />
@@ -309,21 +310,23 @@ function TexturePreview({ index, texture, draw }: { index?: number; texture?: Ma
       return
     }
     const cache = new Map<MaterialTextureSample, Uint8ClampedArray>()
-    const pixels = (sample: MaterialTextureInput): MaterialImagePixels => {
-      if (!('image' in sample) && !('operation' in sample)) return sample
+    const inputPixels = (sample: MaterialTextureInput): MaterialImagePixels => 'image' in sample || 'operation' in sample ? pixels(sample) : sample
+    const pixels = (sample: MaterialTextureSample): Uint8ClampedArray => {
       const existing = cache.get(sample)
       if (existing) return existing
       const image = ctx.createImageData(width, height)
       if ('operation' in sample) {
-        blendMaterialImagePixels(image.data, pixels(sample.first), pixels(sample.second), sample.amount, sample.operation)
+        if (sample.operation === 'mask') {
+          image.data.set(pixels(sample.color))
+          applyMaterialImageMask(image.data, pixels(sample.coverage))
+        } else blendMaterialImagePixels(image.data, inputPixels(sample.first), inputPixels(sample.second), sample.amount, sample.operation)
       } else {
         ctx.clearRect(0, 0, width, height)
         draw(ctx, sample.image, width, height)
         image.data.set(ctx.getImageData(0, 0, width, height).data)
-        if (sample.channel) for (let i = 0, offset = 'rgba'.indexOf(sample.channel); i < image.data.length; i += 4) {
-          const value = image.data[i + offset]
-          image.data[i] = image.data[i + 1] = image.data[i + 2] = value
-        }
+        if (sample.channel) fillMaterialImageChannel(image.data, 'rgba'.indexOf(sample.channel))
+        if (sample.normal?.convention === 'directx')
+          for (let i = 1; i < image.data.length; i += 4) image.data[i] = 255 - image.data[i]
       }
       cache.set(sample, image.data)
       return image.data

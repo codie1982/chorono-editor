@@ -26,3 +26,19 @@ export function blendMaterialImagePixels(out: Uint8ClampedArray, first: Material
     out[i + 3] = Math.round(alpha * 255)
   }
 }
+
+/** Multiply straight color alpha by a scalar coverage map's raw red byte.
+ * The aligned color and mask buffers have four bytes per texel. Color RGB
+ * and the coverage source remain unchanged. */
+export function applyMaterialImageMask(color: Uint8ClampedArray, coverage: Uint8ClampedArray): void {
+  for (let i = 0; i < color.length; i += 4) color[i + 3] = Math.round(color[i + 3] * coverage[i] / 255)
+}
+
+/** Replicate a raw channel into RGB on an opaque preview or scalar map. */
+export function fillMaterialImageChannel(pixels: Uint8ClampedArray, offset: number): void {
+  for (let i = 0; i < pixels.length; i += 4) {
+    const value = pixels[i + offset]
+    pixels[i] = pixels[i + 1] = pixels[i + 2] = value
+    pixels[i + 3] = 255
+  }
+}

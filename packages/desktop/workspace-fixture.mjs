@@ -65,7 +65,7 @@ export function workspaceFixture(glb) {
 
 /** Give the paint on the two-door reference an embedded image and a distinct
  * second UV set. Both objects still share the source mesh and materials. */
-export function textureGraphFixture(glb) {
+export function textureGraphFixture(glb, mapSamples) {
   const { model, accessor, binaryStart } = inlineGlb(glb)
   const paint = model.meshes[0].primitives.find(primitive => primitive.material === 0)
   const uv = model.accessors[paint.attributes.TEXCOORD_0], view = model.bufferViews[uv.bufferView]
@@ -81,5 +81,21 @@ export function textureGraphFixture(glb) {
   model.textures = [{ name: 'Azure Grid', source: 0 }]
   model.materials[0].pbrMetallicRoughness.baseColorTexture = { index: 0 }
   model.materials[0].pbrMetallicRoughness.baseColorFactor = [.9, .9, .9, 1]
+  if (mapSamples) {
+    model.images = [...gridImages, { uri: mapSamples.coverage }, { uri: mapSamples.normal }]
+    model.textures.push({ name: 'Coverage Study', source: 1 }, { name: 'Relief Normals', source: 2 })
+    model.materials[1].emissiveTexture = { index: 1 }
+    model.materials[1].normalTexture = { index: 2, scale: 0 }
+    // Include a source UV0 tangent on the paint so selecting UV1 exercises
+    // the renderer's alternate tangent basis and the GLB stores clean normals.
+    const normal = model.accessors[paint.attributes.NORMAL], normalView = model.bufferViews[normal.bufferView]
+    const normalStart = binaryStart + (normal.byteOffset ?? 0) + (normalView.byteOffset ?? 0)
+    const tangents = new Float32Array(normal.count * 4)
+    for (let i = 0; i < normal.count; i++) {
+      const x = glb.readFloatLE(normalStart + i * (normalView.byteStride ?? 12))
+      tangents.set(Math.abs(x) > .5 ? [0, 0, 1, 1] : [1, 0, 0, 1], i * 4)
+    }
+    paint.attributes.TANGENT = accessor(tangents, 5126, normal.count, 'VEC4')
+  }
   return JSON.stringify(model)
 }

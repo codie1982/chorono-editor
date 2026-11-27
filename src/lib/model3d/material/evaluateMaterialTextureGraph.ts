@@ -1,14 +1,18 @@
-import { MATERIAL_TEXTURE_PORTS, type MaterialGraph, type MaterialImageChannel, type MaterialPortRef, type MaterialTexturePortId, type MaterialUvTransform } from './materialGraph'
+import { MATERIAL_TEXTURE_PORTS, type MaterialGraph, type MaterialImageChannel, type MaterialNormalConvention, type MaterialPortRef, type MaterialTexturePortId, type MaterialUvTransform } from './materialGraph'
 import type { evaluateMaterialGraph } from './evaluateMaterialGraph'
 import type { LinearMaterialRgba, MaterialImageOperation } from './materialImageBlend'
 
 /** One sampled image from the owning model revision. A missing UV link
  * preserves the texture's original coordinates and sampler. */
-export interface BitmapSample { image: number; uv?: MaterialUvTransform; channel?: MaterialImageChannel }
+export interface BitmapSample {
+  image: number; uv?: MaterialUvTransform; channel?: MaterialImageChannel
+  normal?: { convention: MaterialNormalConvention; strength: number }
+}
 export interface BlendTextureSample {
   operation: MaterialImageOperation; first: MaterialTextureInput; second: MaterialTextureInput; amount: number
 }
-export type MaterialTextureSample = BitmapSample | BlendTextureSample
+export interface MaskTextureSample { operation: 'mask'; color: MaterialTextureSample; coverage: BitmapSample }
+export type MaterialTextureSample = BitmapSample | BlendTextureSample | MaskTextureSample
 export type MaterialTextureInput = MaterialTextureSample | LinearMaterialRgba
 const transparent: LinearMaterialRgba = [0, 0, 0, 0]
 const black: LinearMaterialRgba = [0, 0, 0, 1], white: LinearMaterialRgba = [1, 1, 1, 1]
@@ -21,16 +25,25 @@ export function evaluateMaterialTextureGraph(graph?: MaterialGraph, uniform?: Re
   const nodes = new Map(graph?.version === 2 ? graph.nodes.map(node => [node.id, node]) : [])
   const links = new Map(graph?.version === 2 ? graph.links.map(link => [`${link.to.node}.${link.to.port}`, link.from]) : [])
   const cache = new Map<string, MaterialTextureSample | undefined>()
-  const value = (id: string): MaterialTextureSample | undefined => {
+  const value = ({ node: id, port }: MaterialPortRef): MaterialTextureSample | undefined => {
     const node = nodes.get(id)
     if (node?.kind === 'bitmap' && node.image >= 0) {
       const uvSource = links.get(`${node.id}.uv`)
       const uv = uvSource && nodes.get(uvSource.node)
-      return { image: node.image, ...(uv?.kind === 'uvTransform' ? { uv: uv.transform } : {}) }
+      return { image: node.image, ...(uv?.kind === 'uvTransform' ? { uv: uv.transform } : {}), ...(port === 'alpha' ? { channel: 'a' } : {}) }
     }
     if (node?.kind === 'channelExtract') {
       const source = result(links.get(`${node.id}.data`))
       if (source && 'image' in source) return { ...source, channel: node.channel }
+    }
+    if (node?.kind === 'normalDecode') {
+      const source = result(links.get(`${id}.data`))
+      if (source && 'image' in source) return { ...source, normal: { convention: node.convention, strength: node.strength } }
+    }
+    if (node?.kind === 'mask') {
+      const color = result(links.get(`${id}.image`))
+      const coverage = result(links.get(`${id}.coverage`))
+      if (color) return coverage && 'image' in coverage ? { operation: 'mask', color, coverage } : color
     }
     if (node?.kind === 'mix' || node?.kind === 'compositeColor') {
       const mix = node.kind === 'mix'
@@ -46,8 +59,10 @@ export function evaluateMaterialTextureGraph(graph?: MaterialGraph, uniform?: Re
   }
   const result = (from: MaterialPortRef | undefined): MaterialTextureSample | undefined => {
     if (!from) return
-    if (!cache.has(from.node)) cache.set(from.node, value(from.node))
-    return cache.get(from.node)
+    // Bitmap color and raw RGBA share one image recipe. Its scalar alpha is distinct.
+    const key = from.port === 'alpha' ? `${from.node}.alpha` : from.node
+    if (!cache.has(key)) cache.set(key, value(from))
+    return cache.get(key)
   }
   for (const { id } of MATERIAL_TEXTURE_PORTS) {
     const sample = result(links.get(`output.${id}`))

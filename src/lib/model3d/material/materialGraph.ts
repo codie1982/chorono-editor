@@ -3,9 +3,10 @@ import { MODEL_TEXTURE_INPUTS } from './materialTextureInputs'
 export const MAX_MATERIAL_GRAPH_NODES = 24
 export const MATERIAL_GRAPH_POSITION_LIMIT = 16_384
 
-export type MaterialGraphKind = 'base' | 'output' | 'color' | 'mix' | 'number' | 'material' | 'bitmap' | 'uvTransform' | 'channelExtract' | 'compositeColor'
+export type MaterialGraphKind = 'base' | 'output' | 'color' | 'mix' | 'number' | 'material' | 'bitmap' | 'uvTransform' | 'channelExtract' | 'compositeColor' | 'mask' | 'normalDecode'
 export const MATERIAL_IMAGE_CHANNELS = ['r', 'g', 'b', 'a'] as const
 export type MaterialImageChannel = typeof MATERIAL_IMAGE_CHANNELS[number]
+export type MaterialNormalConvention = 'opengl' | 'directx'
 /** glTF UV convention. Offsets and pivots are in UV units, rotation in degrees. */
 export interface MaterialUvTransform {
   set: number; offsetU: number; offsetV: number; scaleU: number; scaleV: number; rotation: number; pivotU: number; pivotV: number
@@ -20,8 +21,10 @@ export type MaterialGraphNode = { id: string } & (
   | { kind: 'uvTransform'; transform: MaterialUvTransform }
   | { kind: 'channelExtract'; channel: MaterialImageChannel }
   | { kind: 'compositeColor'; opacity: number }
+  | { kind: 'mask' }
+  | { kind: 'normalDecode'; convention: MaterialNormalConvention; strength: number }
 )
-export interface MaterialPort { id: string; label: string; type: 'color' | 'number' | 'uv' | 'texture-color' | 'texture-data' | 'texture-scalar' }
+export interface MaterialPort { id: string; label: string; type: 'color' | 'number' | 'uv' | 'texture-color' | 'texture-data' | 'texture-scalar' | 'texture-normal' }
 export interface MaterialPortRef { node: string; port: string }
 export interface MaterialGraphLink { from: MaterialPortRef; to: MaterialPortRef }
 /** Logical canvas pixels before the editor's pan and zoom. Both axes can be negative. */
@@ -39,6 +42,7 @@ const uv = { id: 'uv', label: 'UV', type: 'uv' } as const
 const image = { id: 'image', label: 'Color Texture', type: 'texture-color' } as const
 const data = { id: 'data', label: 'Raw RGBA', type: 'texture-data' } as const
 const scalar = { id: 'scalar', label: 'Channel Texture', type: 'texture-scalar' } as const
+const normal = { id: 'normal', label: 'Tangent Normal', type: 'texture-normal' } as const
 export const SURFACE_PORTS = [
   { id: 'color', label: 'Base Color', type: 'color' },
   { id: 'specular', label: 'Specular', type: 'number' },
@@ -52,6 +56,7 @@ export const MATERIAL_TEXTURE_PORTS = [
   { id: 'aoMap', label: 'Occlusion Map', type: 'texture-scalar' },
   { id: 'roughnessMap', label: 'Roughness Map', type: 'texture-scalar' },
   { id: 'metalnessMap', label: 'Metallic Map', type: 'texture-scalar' },
+  { id: 'normalMap', label: 'Normal Map', type: 'texture-normal' },
 ] as const satisfies readonly MaterialPort[]
 export type MaterialTexturePortId = typeof MATERIAL_TEXTURE_PORTS[number]['id']
 const inputPorts = {
@@ -59,10 +64,13 @@ const inputPorts = {
   mix: [{ ...color, id: 'color1', label: 'Color 1' }, { ...color, id: 'color2', label: 'Color 2' },
     { ...image, id: 'image1', label: 'Texture 1' }, { ...image, id: 'image2', label: 'Texture 2' }],
   compositeColor: [{ ...image, id: 'background', label: 'Background' }, { ...image, id: 'foreground', label: 'Foreground' }],
+  mask: [image, { ...scalar, id: 'coverage', label: 'Coverage' }],
+  normalDecode: [data],
   bitmap: [uv], uvTransform: [], channelExtract: [data],
 } satisfies Record<MaterialGraphKind, readonly MaterialPort[]>
 const outputPorts = { base: SURFACE_PORTS, color: [color], number: [number], material: SURFACE_PORTS, output: [], mix: [color, image],
-  bitmap: [image, data], uvTransform: [uv], channelExtract: [scalar], compositeColor: [image] }
+  bitmap: [image, data, { ...scalar, id: 'alpha', label: 'Alpha' }], uvTransform: [uv], channelExtract: [scalar],
+  compositeColor: [image], mask: [image], normalDecode: [normal] }
 
 export const DEFAULT_MATERIAL_GRAPH: MaterialGraph = {
   version: 1, nodes: [],
@@ -152,6 +160,9 @@ function validNode(node: MaterialGraphNode, version: MaterialGraph['version']): 
     case 'bitmap': return version === 2 && Number.isInteger(node.image) && node.image >= -1 && node.image < 2048
     case 'channelExtract': return version === 2 && MATERIAL_IMAGE_CHANNELS.includes(node.channel)
     case 'compositeColor': return version === 2 && unit(node.opacity)
+    case 'mask': return version === 2
+    case 'normalDecode': return version === 2 && (node.convention === 'opengl' || node.convention === 'directx')
+      && Number.isFinite(node.strength) && node.strength >= 0 && node.strength <= 4
     case 'uvTransform': {
       const t = node.transform
       return version === 2 && !!t && [0, 1, 2, 3].includes(t.set)

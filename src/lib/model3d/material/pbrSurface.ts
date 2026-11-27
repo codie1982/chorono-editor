@@ -85,7 +85,9 @@ export function applyPbrSurface(material: MeshStandardMaterial, surface: PbrSurf
   material.opacity = surface.opacity
   material.emissive.set(surface.emissiveColor ?? baseline?.emissive ?? '#000000')
   material.emissiveIntensity = surface.emissiveIntensity ?? baseline?.emissiveIntensity ?? 1
-  material.normalScale.setScalar(surface.normalStrength ?? baseline?.normalScale.x ?? 1)
+  const normalStrength = surface.normalStrength ?? baseline?.normalScale.x ?? 1
+  // GLTFLoader supplies a signed Y scale for meshes that derive tangents.
+  material.normalScale.set(normalStrength, (baseline?.normalScale.y ?? 1) < 0 ? -normalStrength : normalStrength)
   material.aoMapIntensity = surface.aoStrength ?? baseline?.aoMapIntensity ?? 1
   material.transparent = transparent
   material.alphaTest = alphaTest

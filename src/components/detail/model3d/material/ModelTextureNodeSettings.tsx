@@ -1,6 +1,6 @@
 'use client'
 
-import { MATERIAL_IMAGE_CHANNELS, type MaterialGraphNode, type MaterialImageChannel, type MaterialUvTransform } from '@/lib/model3d/material/materialGraph'
+import { MATERIAL_IMAGE_CHANNELS, type MaterialGraphNode, type MaterialImageChannel, type MaterialNormalConvention, type MaterialUvTransform } from '@/lib/model3d/material/materialGraph'
 import { ModelNumber } from '../ModelNumber'
 import styles from './ModelMaterialNodes.module.css'
 
@@ -28,6 +28,20 @@ export function ModelTextureNodeSettings({ node, names, onChange }: {
       {MATERIAL_IMAGE_CHANNELS.map(channel => <option key={channel} value={channel}>{channelNames[channel]}</option>)}
     </select>
   </label>
+  if (node.kind === 'mask') return <p className="text-xs text-slate-300">
+    Connect a color texture and a coverage map. Use the material’s Mask or Blend alpha mode to show coverage on the surface.
+  </p>
+  if (node.kind === 'normalDecode') return <div className="space-y-2">
+    <label className="block space-y-1">
+      <span>Normal convention</span>
+      <select className={styles.inputSelect} value={node.convention}
+        onChange={event => onChange({ convention: event.target.value as MaterialNormalConvention })}>
+        <option value="opengl">OpenGL (+Y)</option>
+        <option value="directx">DirectX (−Y)</option>
+      </select>
+    </label>
+    <ModelNumber label="Normal strength" min={0} max={4} step={.05} value={node.strength} onChange={strength => onChange({ strength })} />
+  </div>
   if (node.kind !== 'uvTransform') return null
   const transform = node.transform
   return <div className="space-y-2">

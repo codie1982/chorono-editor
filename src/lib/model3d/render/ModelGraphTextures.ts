@@ -1,7 +1,7 @@
 import { MathUtils, NoColorSpace, Source, SRGBColorSpace, Texture, type BufferGeometry } from 'three'
 import { editorResourceBudget, type ResourceReservation } from '../../resources/budget'
-import { materialUvAffine, type BlendTextureSample, type MaterialTextureInput, type MaterialTextureSample } from '../material/evaluateMaterialTextureGraph'
-import { blendMaterialImagePixels, type LinearMaterialRgba, type MaterialImageOperation } from '../material/materialImageBlend'
+import { materialUvAffine, type BlendTextureSample, type MaskTextureSample, type MaterialTextureInput, type MaterialTextureSample } from '../material/evaluateMaterialTextureGraph'
+import { applyMaterialImageMask, blendMaterialImagePixels, fillMaterialImageChannel, type LinearMaterialRgba, type MaterialImageOperation } from '../material/materialImageBlend'
 import type { MaterialImageChannel, MaterialTexturePortId } from '../material/materialGraph'
 import { modelTextureImage } from './modelTextureImage'
 
@@ -33,10 +33,10 @@ export class ModelGraphTextures {
   }
 
   private resolveRecipe(sample: MaterialTextureSample, slot: MaterialTexturePortId): Texture {
-    if ('operation' in sample) return this.resolveBlend(sample)
+    if ('operation' in sample) return sample.operation === 'mask' ? this.resolveMask(sample) : this.resolveBlend(sample)
     const source = this.sources[sample.image]
     if (!source) throw new Error('A Bitmap node refers to a missing embedded texture.')
-    const role = sample.channel ? NoColorSpace : SRGBColorSpace
+    const role = sample.channel || sample.normal ? NoColorSpace : SRGBColorSpace
     const extract = sample.channel && sample.channel !== nativeChannel[slot] ? sample.channel : undefined
     const key = JSON.stringify([sample.image, sample.uv, role, extract])
     const image = extract ? modelTextureImage(source.image) : undefined
@@ -59,24 +59,35 @@ export class ModelGraphTextures {
     })
   }
 
+  /** Bake coverage into color alpha using the same red scalar layout as AO.
+   * The two images use the same dimensions and normalized sampling space. */
+  private resolveMask(sample: MaskTextureSample): Texture {
+    const color = this.resolve(sample.color, 'map')
+    const mask = this.resolve(sample.coverage, 'aoMap')
+    const { first, second, dimensions, count } = alignedImages(color, mask)
+    return this.acquire(JSON.stringify(['mask', color.id, mask.id]), color, count * 16, texture => {
+      const { width, height } = dimensions
+      const { canvas, context } = imageCanvas(width, height)
+      context.drawImage(first!.image, 0, 0)
+      const pixels = context.getImageData(0, 0, width, height)
+      context.clearRect(0, 0, width, height)
+      context.drawImage(second!.image, 0, 0)
+      applyMaterialImageMask(pixels.data, context.getImageData(0, 0, width, height).data)
+      context.putImageData(pixels, 0, 0)
+      texture.source = new Source(canvas)
+      texture.colorSpace = SRGBColorSpace
+    })
+  }
+
   /** Evaluate an image blend once per source/parameter combination. Both image
    * inputs must share dimensions and sampling space for an exact texel pairing. */
   private resolveBlend(sample: BlendTextureSample): Texture {
     const input = (value: MaterialTextureInput) => 'image' in value || 'operation' in value ? this.resolve(value, 'map') : value
     const a = input(sample.first), b = input(sample.second)
     const template = a instanceof Texture ? a : b instanceof Texture ? b : undefined
-    const first = a instanceof Texture ? modelTextureImage(a.image) : undefined
-    const second = b instanceof Texture ? modelTextureImage(b.image) : undefined
-    const dimensions = first ?? second
-    if (!template || !dimensions || a instanceof Texture && !first || b instanceof Texture && !second)
-      throw new Error('Texture blending requires decoded images.')
-    if (a instanceof Texture && b instanceof Texture && (!sameSampling(a, b)
-      || first!.width !== second!.width || first!.height !== second!.height))
-      throw new Error('Connect textures with the same dimensions, UV mapping and sampler for this blend.')
-    const count = dimensions.width * dimensions.height
-    if (count > 4096 * 1024) throw new Error('Texture blending supports up to four megapixels per input.')
+    const { first, second, dimensions, count } = alignedImages(a instanceof Texture ? a : undefined, b instanceof Texture ? b : undefined)
     const key = JSON.stringify([sample.operation, sample.amount, a instanceof Texture ? a.id : a, b instanceof Texture ? b.id : b])
-    return this.acquire(key, template, count * 16, texture => {
+    return this.acquire(key, template!, count * 16, texture => {
       texture.source = new Source(blendImages(first?.image ?? a as LinearMaterialRgba, second?.image ?? b as LinearMaterialRgba,
         dimensions.width, dimensions.height, sample.amount, sample.operation))
       texture.colorSpace = SRGBColorSpace
@@ -128,12 +139,7 @@ function extractChannelImage(image: CanvasImageSource, width: number, height: nu
   const { canvas, context } = imageCanvas(width, height)
   context.drawImage(image, 0, 0)
   const pixels = context.getImageData(0, 0, width, height)
-  const offset = 'rgba'.indexOf(channel)
-  for (let i = 0; i < pixels.data.length; i += 4) {
-    const value = pixels.data[i + offset]
-    pixels.data[i] = pixels.data[i + 1] = pixels.data[i + 2] = value
-    pixels.data[i + 3] = 255
-  }
+  fillMaterialImageChannel(pixels.data, 'rgba'.indexOf(channel))
   context.putImageData(pixels, 0, 0)
   return canvas
 }
@@ -161,6 +167,18 @@ function blendImages(a: CanvasImageSource | LinearMaterialRgba, b: CanvasImageSo
   blendMaterialImagePixels(out.data, pixels(a), pixels(b), amount, operation)
   context.putImageData(out, 0, 0)
   return canvas
+}
+
+/** Validate aligned image operations before allocating their pixel buffers. */
+function alignedImages(a: Texture | undefined, b: Texture | undefined) {
+  const first = modelTextureImage(a?.image), second = modelTextureImage(b?.image)
+  const dimensions = first ?? second
+  if (!dimensions || a && !first || b && !second) throw new Error('Texture operations require decoded images.')
+  if (a && b && (!sameSampling(a, b) || first!.width !== second!.width || first!.height !== second!.height))
+    throw new Error('Connect textures with the same dimensions, UV mapping and sampler for this operation.')
+  const count = dimensions.width * dimensions.height
+  if (count > 4096 * 1024) throw new Error('Texture operations support up to four megapixels per input.')
+  return { first, second, dimensions, count }
 }
 
 /** Fail explicitly when a graph samples a UV set absent from this mesh. */

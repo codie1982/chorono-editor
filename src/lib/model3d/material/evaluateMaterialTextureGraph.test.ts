@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { DEFAULT_MATERIAL_GRAPH, DEFAULT_MATERIAL_UV, connectMaterialPorts, validMaterialGraph, type MaterialGraph } from './materialGraph'
 import { evaluateMaterialTextureGraph, materialUvAffine } from './evaluateMaterialTextureGraph'
-import { blendMaterialImagePixels } from './materialImageBlend'
+import { applyMaterialImageMask, blendMaterialImagePixels, fillMaterialImageChannel } from './materialImageBlend'
 import { evaluateMaterialGraph } from './evaluateMaterialGraph'
 
 it('evaluates typed image, UV and data-channel links independently of legacy colors', () => {
@@ -64,4 +64,38 @@ it('mixes images in linear light and composites straight alpha across layers', (
   expect(Array.from(out)).toEqual([213, 0, 156, 191])
   blendMaterialImagePixels(out, [1, 0, 0, 0], [1, 1, 1, 0], 1, 'composite')
   expect(Array.from(out)).toEqual([0, 0, 0, 0])
+})
+
+it('accepts bitmap alpha or an extracted channel as coverage and keeps normal data on its own typed port', () => {
+  let graph: MaterialGraph = { ...DEFAULT_MATERIAL_GRAPH, version: 2, nodes: [
+    { id: 'picture', kind: 'bitmap', image: 1 },
+    { id: 'reader', kind: 'channelExtract', channel: 'g' },
+    { id: 'mask', kind: 'mask' },
+    { id: 'normal', kind: 'normalDecode', convention: 'directx', strength: 1.6 },
+  ] }
+  const link = (node: string, port: string, target: string, input: string) =>
+    { graph = connectMaterialPorts(graph, { node, port }, { node: target, port: input })! }
+  link('picture', 'image', 'mask', 'image')
+  link('picture', 'alpha', 'mask', 'coverage')
+  link('mask', 'image', 'output', 'map')
+  link('picture', 'data', 'normal', 'data')
+  link('normal', 'normal', 'output', 'normalMap')
+  const first = evaluateMaterialTextureGraph(graph)
+  expect(first.output.map).toEqual({ operation: 'mask', color: { image: 1 }, coverage: { image: 1, channel: 'a' } })
+  expect(first.output.normalMap).toEqual({ image: 1, normal: { convention: 'directx', strength: 1.6 } })
+  link('picture', 'data', 'reader', 'data')
+  link('reader', 'scalar', 'mask', 'coverage')
+  expect(evaluateMaterialTextureGraph(graph).output.map).toMatchObject({ coverage: { image: 1, channel: 'g' } })
+  expect(connectMaterialPorts(graph, { node: 'normal', port: 'normal' }, { node: 'mask', port: 'coverage' })).toBeUndefined()
+  expect(connectMaterialPorts(graph, { node: 'picture', port: 'image' }, { node: 'output', port: 'normalMap' })).toBeUndefined()
+})
+
+it('multiplies existing alpha by raw coverage without changing straight RGB or the source mask', () => {
+  const source = Uint8ClampedArray.of(200, 120, 40, 128, 11, 22, 33, 0, 8, 9, 10, 255)
+  const bitmap = Uint8ClampedArray.of(55, 12, 230, 128, 244, 0, 33, 255, 11, 12, 13, 0)
+  const coverage = bitmap.slice()
+  fillMaterialImageChannel(coverage, 3)
+  applyMaterialImageMask(source, coverage)
+  expect(Array.from(source)).toEqual([200, 120, 40, 64, 11, 22, 33, 0, 8, 9, 10, 0])
+  expect(Array.from(bitmap)).toEqual([55, 12, 230, 128, 244, 0, 33, 255, 11, 12, 13, 0])
 })
