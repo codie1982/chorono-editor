@@ -2390,6 +2390,148 @@ async function exerciseUvProjectionFrames(application, page, profile, screenshot
   console.log('World axes, rectangular aspect, gizmo drag, reproject and GLB texture coordinates verified.')
 }
 
+/** Verify Worker LSCM on a real Checker plane, two hard pins, an atomic
+ * preview/Cancel/Undo lifecycle and exported UVs in original corner order. */
+async function exerciseUvLscm(application, page, profile, screenshot) {
+  const name = 'Pinned LSCM plane'
+  const modes = page.getByRole('navigation', { name: 'Editor mode' })
+  await modes.getByRole('button', { name: '3D Modeling', exact: true }).click()
+  await createNamedScene(page, name)
+  const workspaces = page.getByRole('navigation', { name: '3D workspace · Beta' })
+  const go = label => workspaces.getByRole('button', { name: label, exact: true }).click()
+  const viewport = page.getByRole('region', { name: '3D viewport 1', exact: true })
+  await viewport.getByRole('button', { name: 'Add 3D object', exact: true }).click()
+  await page.getByRole('button', { name: /^Add Box/ }).press('ArrowDown')
+  await page.getByRole('button', { name: 'Add plane', exact: true }).press('Enter')
+  await go('Material')
+  const graph = page.getByRole('region', { name: 'Material graph', exact: true })
+  const connections = graph.getByRole('region', { name: 'Node connections', exact: true })
+  await page.getByRole('region', { name: 'Material node library', exact: true }).getByRole('button', { name: 'Add Checker', exact: true }).click()
+  await connectMaterialGraphPorts(connections, 'Color Texture on Checker 1', 'Base Color Map on Material Output')
+
+  await go('UV')
+  const uv = page.getByRole('region', { name: 'UV inspector', exact: true })
+  const selection = uv.getByRole('region', { name: 'UV selection', exact: true })
+  const mode = selection.getByRole('combobox', { name: 'UV component', exact: true })
+  const unwrap = uv.getByRole('region', { name: 'UV Unwrap', exact: true })
+  const button = label => unwrap.getByRole('button', { name: label, exact: true })
+  const atlas = page.getByRole('region', { name: 'UV layout', exact: true })
+  const point = uv.getByRole('combobox', { name: 'Point', exact: true })
+  await viewport.getByRole('button', { name: 'Frame selection', exact: true }).click()
+  await mode.selectOption('point')
+  for (const [id, u] of [['p0', .125], ['p1', .625]]) {
+    await point.selectOption(id)
+    await enterNumber(uv.getByRole('textbox', { name: 'U', exact: true }), u)
+    await enterNumber(uv.getByRole('textbox', { name: 'V', exact: true }), .25)
+    await uv.getByRole('button', { name: 'Apply UV point', exact: true }).press('Enter')
+  }
+  await selection.getByRole('listbox', { name: 'UV points', exact: true }).selectOption(['p0', 'p1'])
+  await button('Pin selected UVs').click()
+  assert.equal(await atlas.locator('[data-uv-pin="hard"]').count(), 2)
+  await mode.selectOption('face')
+  await selection.getByRole('listbox', { name: 'Projection faces', exact: true }).selectOption('f0')
+  const canvas = await viewport.locator('canvas').elementHandle()
+  const read = () => canvas.evaluate(el => el.toDataURL())
+  const waitForImage = (original, equals) => page.waitForFunction(({ canvas, original, equals }) =>
+    (canvas.toDataURL() === original) === equals, { canvas, original, equals })
+  const before = await read()
+  const preview = button('Preview LSCM unwrap'), apply = button('Apply unwrap'), cancel = button('Cancel unwrap')
+  await preview.click()
+  await unwrap.getByRole('status').filter({ hasText: /1 chart · 0 cuts/ }).waitFor()
+  await waitForImage(before, false)
+  if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-uv-lscm-preview.png'), animations: 'disabled' })
+  await cancel.click()
+  await waitForImage(before, true)
+  await preview.click()
+  await waitForImage(before, false)
+  const solved = await read()
+  await apply.click()
+  await apply.waitFor({ state: 'hidden' })
+  await waitForImage(solved, true)
+  await page.getByRole('button', { name: 'Undo', exact: true }).last().press('Enter')
+  await waitForImage(before, true)
+  await page.getByRole('button', { name: 'Redo', exact: true }).last().press('Enter')
+  await waitForImage(solved, true)
+  await canvas.dispose()
+
+  await go('Export')
+  const file = join(profile, 'pinned-lscm-checker.glb')
+  const glb = await saveModelGlb(application, page, file), bytes = await readFile(file)
+  const primitive = glb.meshes[glb.nodes.find(node => node.name === 'Plane').mesh].primitives[0]
+  const stream = glbUvDrawStream(bytes, glb, primitive, 0)
+  const expected = [[.125, .75], [.625, .75], [.625, .25], [.125, .75], [.625, .25], [.125, .25]]
+  assert.equal(stream.length, expected.length)
+  stream.forEach(({ uv }, i) => uv.forEach((value, axis) => assert.ok(Math.abs(value - expected[i][axis]) < 1e-6)))
+  const map = glb.materials[primitive.material].pbrMetallicRoughness.baseColorTexture
+  assert.deepEqual(await readGlbImagePixels(page, file, glb, map, [[16, 16], [48, 16]]),
+    [[19, 52, 74, 255], [242, 241, 208, 255]])
+  if (screenshot) await writeFile(join(desktopOutput, 'pinned-lscm-checker.glb'), bytes)
+
+  await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
+  const scene = page.getByRole('list', { name: 'Project 3D scenes' }).getByRole('button', { name, exact: true })
+  await scene.waitFor()
+  const document = await saveProject(application, page, join(profile, 'pinned-lscm.chorono.json'))
+  const saved = document.projectModelScenes.find(item => item.name === name).model3d.modeling.objects[0].uv.channels[0]
+  assert.deepEqual(saved.pins, { h0: { uv: [.125, .25] }, h1: { uv: [.625, .25] } })
+  await scene.click()
+  await page.getByRole('treeitem', { name: 'Plane', exact: true }).click()
+  await go('UV')
+  assert.equal(await atlas.locator('[data-uv-pin="hard"]').count(), 2)
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await chooseCommand(page, 'Edit', 'Undo')
+  await chooseCommand(page, 'Edit', 'Undo')
+  await scene.waitFor({ state: 'hidden' })
+  await modes.getByRole('button', { name: '2D Graphics', exact: true }).click()
+  console.log('Pinned LSCM: Worker Preview, Cancel, Undo/Redo, project pins and Checker GLB verified.')
+}
+
+/** Solve one indexed door triangle and compare every draw corner through the
+ * actual GLB exporter. The adjacent triangle shares source vertices. */
+async function exerciseImportedUvLscm(application, page, profile, screenshot) {
+  const name = 'LSCM imported doors'
+  const { fixture, modes, go, uv } = await prepareImportedUvDoors(page, profile, name)
+  const source = await readFile(fixture)
+  const sourceGlb = JSON.parse(source.subarray(20, 20 + source.readUInt32LE(12)).toString())
+  const original = glbUvDrawStream(source, sourceGlb, doorPaintPrimitive(sourceGlb, 'Door B'), 0)
+  const faces = uv.getByRole('listbox', { name: 'Projection faces', exact: true })
+  const unwrap = uv.getByRole('region', { name: 'UV Unwrap', exact: true })
+  await faces.selectOption('f44')
+  await unwrap.getByRole('button', { name: 'Preview LSCM unwrap', exact: true }).click()
+  await unwrap.getByRole('status').filter({ hasText: /1 chart · 0 cuts/ }).waitFor()
+  await unwrap.getByRole('button', { name: 'Apply unwrap', exact: true }).click()
+  await go('Export')
+  const file = join(profile, 'lscm-selected-door-face.glb')
+  const glb = await saveModelGlb(application, page, file), bytes = await readFile(file)
+  const a = doorPaintPrimitive(glb, 'Door A'), b = doorPaintPrimitive(glb, 'Door B')
+  assert.deepEqual(glbUvDrawStream(bytes, glb, a, 0), original)
+  assert.deepEqual(glbUvDrawStream(bytes, glb, b, 0), original)
+  const b1 = glbUvDrawStream(bytes, glb, b, 1)
+  assert.equal(b1.length, original.length)
+  const cut = b1.slice(132, 135)
+  b1.forEach(({ position, uv }, i) => {
+    assert.deepEqual(position, original[i].position)
+    if (i < 132 || i >= 135) assert.deepEqual(uv, original[i].uv)
+  })
+  const length = (a, b) => Math.hypot(...a.map((coordinate, i) => coordinate - b[i]))
+  const scales = cut.map((point, i) => {
+    const next = cut[(i + 1) % 3]
+    return length(point.uv, next.uv) / length(point.position, next.position)
+  })
+  assert.ok(scales.every(scale => scale > 0 && Math.abs(scale - scales[0]) < 1e-6))
+  const maps = [a, b].map(primitive => glb.materials[primitive.material].pbrMetallicRoughness.baseColorTexture)
+  assert.deepEqual(maps.map(map => map.texCoord ?? 0), [0, 1])
+  assert.equal(glb.textures[maps[0].index].source, glb.textures[maps[1].index].source)
+  if (screenshot) await writeFile(join(desktopOutput, 'lscm-selected-door-face.glb'), bytes)
+  await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
+  const scene = page.getByRole('list', { name: 'Project 3D scenes' }).getByRole('button', { name, exact: true })
+  await scene.waitFor()
+  await chooseCommand(page, 'Edit', 'Undo')
+  await chooseCommand(page, 'Edit', 'Undo')
+  await scene.waitFor({ state: 'hidden' })
+  await modes.getByRole('button', { name: '2D Graphics', exact: true }).click()
+  console.log('Imported LSCM: selected GLB triangle is conformal and shared unselected corners keep their source UVs.')
+}
+
 /** Verify the 2D rail's keyboard navigation, menu parity and left popover. */
 async function exerciseDesktopChrome(application, page, screenshot) {
   const menuBar = page.getByRole('navigation', { name: 'Application menu' })
@@ -2840,6 +2982,8 @@ async function smoke() {
     await exerciseAngularUvProjection(application, page, profile, screenshot)
     await exerciseUvSeams(application, page, profile, screenshot)
     await exerciseUvProjectionFrames(application, page, profile, screenshot)
+    await exerciseUvLscm(application, page, profile, screenshot)
+    await exerciseImportedUvLscm(application, page, profile, screenshot)
     const output = await saveProject(application, page, join(profile, 'saved.chorono.json'))
     assert.ok(output.layers.some(layer => layer.name === 'Desktop smoke headline'))
     assert.equal(output.layers.some(layer => layer.type === 'model3d'), false)

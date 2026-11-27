@@ -70,6 +70,8 @@ export function assertImportedUvSource(instance: ModelContentInstance): void {
           throw new Error('Invalid imported UV channel.')
         for (const [point, uv] of Object.entries(channel.points))
           if (importedUvPointIndex(point) < 0 || !validUvPoint(uv)) throw new Error('Invalid imported UV point.')
+        if (Object.keys(channel.pins ?? {}).some(id => importedUvCornerIndex(id) < 0))
+          throw new Error('Invalid imported UV pin corner.')
         if (channel.corners !== undefined) {
           if (!isRecord(channel.corners)) throw new Error('Invalid imported UV corners.')
           for (const [id, uv] of Object.entries(channel.corners))
@@ -105,6 +107,8 @@ export function assertImportedUvInventory(instance: ModelContentInstance, invent
           throw new Error('Imported UV point or attribute is missing from this mesh.')
         if ([...(channel.seams ?? []), ...(channel.cuts ?? [])].some(id => !mesh.edgeIds?.has(id)))
           throw new Error('A UV edge is missing from this mesh revision.')
+        if (Object.keys(channel.pins ?? {}).some(id => mesh.triangleCount > IMPORTED_UV_FACE_LIMIT
+          || importedUvCornerIndex(id) >= mesh.triangleCount * 3)) throw new Error('A UV pin is missing from this mesh revision.')
         if (channel.corners && (mesh.triangleCount > IMPORTED_UV_FACE_LIMIT
           || Object.keys(channel.corners).some(id => importedUvCornerIndex(id) >= mesh.triangleCount * 3)))
           throw new Error('Imported UV corner is missing or exceeds the supported face count.')
@@ -156,12 +160,12 @@ export function editImportedUv(instance: ModelContentInstance, inventory: ModelI
 /** Install a projected corner patch. Unselected corners keep both their
  * explicit values and original shared-vertex mappings. */
 export function projectImportedUv(instance: ModelContentInstance, inventory: ModelInventory, owner: string, meshId: string,
-  channelId: string, projected: Readonly<Record<string, UvPoint>>): ModelContentInstance {
+  channelId: string, projected: Readonly<Record<string, UvPoint>>, cuts: readonly string[] = []): ModelContentInstance {
   const mesh = editableUvMesh(instance, inventory, owner, meshId)
   const channels = importedUvChannels(mesh, instance.meshUvs?.[owner]?.[meshId])
   if (!channels.some(channel => channel.id === channelId)) throw new Error('The UV channel no longer exists.')
   return putUvChannels(instance, inventory, owner, meshId, channels.map(channel =>
-    channel.id === channelId ? { ...channel, corners: { ...channel.corners, ...projected } } : channel))
+    channel.id === channelId ? { ...patchUvEdges(channel, 'cut', cuts), corners: { ...channel.corners, ...projected } } : channel))
 }
 
 /** Author channel-local seam or cut metadata. A cut also takes ownership of

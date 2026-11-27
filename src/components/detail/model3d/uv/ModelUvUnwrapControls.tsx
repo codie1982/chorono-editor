@@ -1,0 +1,67 @@
+'use client'
+
+import { useMemo, useState } from 'react'
+import type { ModelUvChannel, ModelUvEdit, UvPin } from '@/lib/model3d/uv/modelUvChannels'
+import type { UvTopology } from '@/lib/model3d/uv/uvTopology'
+import type { useModelUvProjection } from './useModelUvProjection'
+import type { useModelUvSelection } from './useModelUvSelection'
+import { ModelNumber } from '../ModelNumber'
+import styles from '../ModelTaskWorkspace.module.css'
+
+/** Author exact or weighted targets for selected UV copies and run the LSCM
+ * job in the same private preview lifecycle as the projection controls. */
+export function ModelUvUnwrapControls({ topology, channel, selection, projection, disabled, onEdit }: {
+  topology: UvTopology
+  channel: ModelUvChannel
+  selection: ReturnType<typeof useModelUvSelection>
+  projection: ReturnType<typeof useModelUvProjection>
+  disabled: boolean
+  onEdit(edit: ModelUvEdit): void
+}) {
+  const [soft, setSoft] = useState(false), [weight, setWeight] = useState(10)
+  const { unwrap, data } = projection
+  const locked = disabled || !!data || unwrap.solving
+  const points = useMemo(() => {
+    if (selection.mode !== 'point') return []
+    const selected = new Set(selection.atlas)
+    return Array.from(topology.faces.values()).flatMap(face => face.corners.filter(corner => selected.has(corner.pointId)))
+  }, [topology, selection.mode, selection.atlas])
+  /** Pin to the currently displayed UV samples. Repeating Pin updates targets. */
+  const edit = (remove: boolean) => {
+    const values: Record<string, UvPin | null> = {}
+    for (const { id, uv } of points) values[id] = remove ? null : soft ? { uv, weight } : { uv }
+    onEdit({ kind: 'pins', channelId: channel.id, values })
+  }
+  return <section aria-label="UV Unwrap" className={styles.section}>
+    <h3>UV Unwrap</h3>
+    <label className="flex items-center gap-2"><input type="checkbox" checked={unwrap.autoCut} disabled={locked}
+      onChange={event => unwrap.setAutoCut(event.target.checked)} />Suggest cuts for closed charts</label>
+    <details open={selection.mode === 'point'}>
+      <summary className={styles.muted}>Pins</summary>
+      <label className={styles.field}>UV pin constraint
+        <select value={soft ? 'soft' : 'hard'} disabled={locked} onChange={event => setSoft(event.target.value === 'soft')}>
+          <option value="hard">Hard</option><option value="soft">Soft</option>
+        </select>
+      </label>
+      {soft && <ModelNumber label="UV pin weight" value={weight} step={1} min={.0001} max={10000} disabled={locked} onChange={setWeight} />}
+      <div className={styles.uvActions}>
+        <button type="button" className={styles.listButton} disabled={locked || !points.length} onClick={() => edit(false)}>Pin selected UVs</button>
+        <button type="button" className={styles.listButton} disabled={locked || !points.some(point => channel.pins?.[point.id])}
+          onClick={() => edit(true)}>Unpin selected UVs</button>
+      </div>
+    </details>
+    {unwrap.error && <p role="alert">{unwrap.error}</p>}
+    {unwrap.solving && <div role="status" className={styles.muted}>Solving LSCM…</div>}
+    {unwrap.result && <div role="status" className={styles.muted}>
+      {unwrap.result.chartCount} {unwrap.result.chartCount === 1 ? 'chart' : 'charts'} · {unwrap.result.cuts.length} cuts · {unwrap.result.iterations} iterations
+    </div>}
+    <div className={styles.uvActions}>
+      {unwrap.result ? <>
+        <button type="button" className={styles.primary} onClick={projection.apply}>Apply unwrap</button>
+        <button type="button" className={styles.listButton} onClick={projection.cancel}>Cancel unwrap</button>
+      </> : unwrap.solving ? <button type="button" className={styles.listButton} onClick={unwrap.stop}>Stop unwrap</button>
+        : <button type="button" className={styles.primary} disabled={locked || !projection.selected.size}
+          onClick={unwrap.preview}>Preview LSCM unwrap</button>}
+    </div>
+  </section>
+}

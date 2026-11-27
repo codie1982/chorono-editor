@@ -1,5 +1,8 @@
 export type UvPoint = readonly [u: number, v: number]
 
+/** A corner-owned target in UV units. Omitting weight makes it exact. */
+export interface UvPin { readonly uv: UvPoint; readonly weight?: number }
+
 export const MODEL_UV_ATTRIBUTES = ['uv', 'uv1', 'uv2', 'uv3'] as const
 export const MAX_UV_COORDINATE = 4096
 
@@ -13,6 +16,7 @@ export interface ModelUvChannel {
   /** Seam intent and applied cuts are independent of UV coordinates. */
   seams?: readonly string[]
   cuts?: readonly string[]
+  pins?: Readonly<Record<string, UvPin>>
 }
 
 export type ModelUvEdit =
@@ -20,13 +24,14 @@ export type ModelUvEdit =
   | { kind: 'rename'; channelId: string; name: string }
   | { kind: 'reorder'; channelId: string; offset: -1 | 1 }
   | { kind: 'point'; channelId: string; pointId: string; uv: UvPoint }
+  | { kind: 'pins'; channelId: string; values: Readonly<Record<string, UvPin | null>> }
 
 /** Validate the fields shared by native and imported channel records. */
 export function validUvChannelHeader(channel: ModelUvChannel, ids: ReadonlySet<string>, sets: ReadonlySet<number>): boolean {
   return !!channel && typeof channel.id === 'string' && /^uv_[a-zA-Z0-9_]{1,60}$/.test(channel.id) && !ids.has(channel.id)
     && typeof channel.name === 'string' && !!channel.name.trim() && channel.name.length <= 60
     && Number.isInteger(channel.set) && !!MODEL_UV_ATTRIBUTES[channel.set] && !sets.has(channel.set)
-    && validUvEdges(channel.seams) && validUvEdges(channel.cuts)
+    && validUvEdges(channel.seams) && validUvEdges(channel.cuts) && validUvPins(channel.pins)
     && !!channel.points && typeof channel.points === 'object' && !Array.isArray(channel.points)
 }
 
@@ -58,6 +63,20 @@ export function validUvPoint(point: unknown): point is UvPoint {
     typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= MAX_UV_COORDINATE)
 }
 
+/** Check a hard target or a positive, bounded soft constraint. */
+export function validUvPin(pin: unknown): pin is UvPin {
+  if (!pin || typeof pin !== 'object' || Array.isArray(pin)) return false
+  const { uv, weight } = pin as UvPin
+  return validUvPoint(uv) && (weight === undefined || Number.isFinite(weight) && weight >= .0001 && weight <= 10000)
+}
+
+/** Validate portable corner IDs before validating ownership on the mesh. */
+function validUvPins(pins: ModelUvChannel['pins']): boolean {
+  return pins === undefined || !!pins && typeof pins === 'object' && !Array.isArray(pins)
+    && Object.keys(pins).length <= 24576
+    && Object.entries(pins).every(([id, pin]) => /^[ch](?:0|[1-9]\d{0,5})$/.test(id) && validUvPin(pin))
+}
+
 /** Apply one fixed-topology channel command. Callers supply point ownership
  * and validate the new data against the mesh before publishing the draft. */
 export function applyUvChannelEdit<T extends ModelUvChannel>(source: readonly T[], edit: ModelUvEdit,
@@ -83,6 +102,16 @@ export function applyUvChannelEdit<T extends ModelUvChannel>(source: readonly T[
         channels[index + edit.offset] = channel
         channels[index] = target
       }
+      break
+    }
+    case 'pins': {
+      const pins = { ...channel.pins }
+      for (const [id, pin] of Object.entries(edit.values)) {
+        if (!/^[ch](?:0|[1-9]\d{0,5})$/.test(id) || pin !== null && !validUvPin(pin)) throw new Error('Invalid UV pin.')
+        if (pin) pins[id] = pin
+        else delete pins[id]
+      }
+      channels[index] = { ...channel, pins }
       break
     }
     case 'point':

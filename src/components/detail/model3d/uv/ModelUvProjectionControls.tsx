@@ -18,8 +18,8 @@ export function ModelUvProjectionControls({ projection, disabled }: {
   projection: ReturnType<typeof useModelUvProjection>
   disabled: boolean
 }) {
-  const { selected, options, onOptions, frame, onFrame, data, error, preview, apply, cancel, canReproject, reproject } = projection
-  const locked = disabled || !!data
+  const { selected, options, onOptions, frame, onFrame, projectionPreview, blocked, error, preview, apply, cancel, canReproject, reproject } = projection
+  const locked = disabled || projectionPreview || blocked
   return <div className={styles.section}>
     <h3>UV Projection</h3>
     <label className={styles.field}>Projection
@@ -64,10 +64,10 @@ export function ModelUvProjectionControls({ projection, disabled }: {
       <ModelNumber label="Texture height" value={frame.aspect[1]} step={1} disabled={locked} min={1} max={32768}
         onChange={value => onFrame({ ...frame, aspect: [frame.aspect![0], Math.round(value)] })} />
     </div>}
-    <div role="status" className={styles.muted}>{data ? 'Projection preview · ' : ''}{selected.size} {selected.size === 1 ? 'face' : 'faces'}</div>
+    <div role="status" className={styles.muted}>{projectionPreview ? 'Projection preview · ' : ''}{selected.size} {selected.size === 1 ? 'face' : 'faces'}</div>
     {error && <p role="alert">{error}</p>}
     <div className={styles.uvActions}>
-      {data ? <>
+      {projectionPreview ? <>
         <button type="button" className={styles.primary} onClick={apply}>Apply projection</button>
         <button type="button" className={styles.listButton} onClick={cancel}>Cancel projection</button>
       </> : <>

@@ -40,6 +40,7 @@ export function assertPrimitiveUvSource(source: PrimitiveUvSource, kind: Primiti
       || !channel.corners || typeof channel.corners !== 'object' || Array.isArray(channel.corners))
       throw new Error('Invalid primitive UV channel.')
     if ([...(channel.seams ?? []), ...(channel.cuts ?? [])].some(id => !edges.has(id))) throw new Error('A UV edge is missing from this primitive.')
+    if (Object.keys(channel.pins ?? {}).some(id => !owners.has(id))) throw new Error('A UV pin is missing from this primitive.')
     const pointOwners = new Map<string, string>()
     const bindings = Object.entries(channel.corners)
     if (bindings.length !== owners.size) throw new Error('A primitive UV channel must cover every source corner.')
@@ -97,7 +98,7 @@ export function primitiveUvProjectionFaces(mesh: MeshSnapshot): readonly UvMeshF
 /** Write selected native corner UVs. Split from any point that still has
  * an unselected owner. Preserve IDs for ordinary one-corner points. */
 export function projectPrimitiveUv(object: PrimitiveObject, source: PrimitiveUvSource, channelId: string,
-  projected: Readonly<Record<string, UvPoint>>): PrimitiveObject {
+  projected: Readonly<Record<string, UvPoint>>, cuts: readonly string[] = []): PrimitiveObject {
   const channel = source.channels.find(item => item.id === channelId)
   if (!channel || object.frozen) throw new Error('Select an editable primitive UV channel.')
   const corners = { ...channel.corners }, points = { ...channel.points }
@@ -112,7 +113,7 @@ export function projectPrimitiveUv(object: PrimitiveObject, source: PrimitiveUvS
     corners[id] = pointId
     points[pointId] = uv
   }
-  const uv = { ...source, channels: source.channels.map(item => item === channel ? { ...item, corners, points } : item) }
+  const uv = { ...source, channels: source.channels.map(item => item === channel ? { ...patchUvEdges(item, 'cut', cuts), corners, points } : item) }
   assertPrimitiveUvSource(uv, object.geometry.kind)
   return { ...object, uv }
 }

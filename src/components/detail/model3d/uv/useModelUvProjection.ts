@@ -1,78 +1,140 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { EditorStateReturn } from '@/app/hooks/useEditorState'
 import type { ChronoScene } from '@/lib/types'
 import type { Model3DData } from '@/lib/model3d/types'
-import type { UvPoint } from '@/lib/model3d/uv/modelUvChannels'
+import type { UvPin, UvPoint } from '@/lib/model3d/uv/modelUvChannels'
 import type { UvProjectionFace, UvProjectionOptions } from '@/lib/model3d/uv/uvProjection'
 import { defaultUvProjectionFrame, projectUvInFrame, type UvProjectionFrame } from '@/lib/model3d/uv/uvProjectionFrame'
+import type { UvTopology } from '@/lib/model3d/uv/uvTopology'
+import { uvUnwrapWorker } from '@/lib/model3d/uv/unwrap/UvUnwrapWorkerClient'
+import type { UvUnwrapResult } from '@/lib/model3d/uv/unwrap/unwrapModelUv'
 import type { ModelClipEditor } from '../../ModelContentTimeline'
 
-type WriteProjection = (source: Model3DData, projected: Readonly<Record<string, UvPoint>>) => Model3DData
+type WriteUv = (source: Model3DData, projected: Readonly<Record<string, UvPoint>>, cuts?: readonly string[]) => Model3DData
 interface Recipe {
   scope: string
   ids: readonly string[]
   options: UvProjectionOptions
   frame: UvProjectionFrame
 }
-interface PendingProjection {
-  recipe: Recipe
+type Result = { kind: 'projection'; recipe: Recipe } | { kind: 'unwrap'; solve: UvUnwrapResult }
+interface PendingUv {
+  scope: string
   basis: ChronoScene
   applied: Model3DData
   draw: Model3DData
+  result: Result
+}
+interface SolveOwner {
+  controller: AbortController
+  basis: ChronoScene
+  scope: string
+  selected: ReadonlySet<string>
+  aspect: UvProjectionFrame['aspect']
 }
 
-/** Own a projection preview and the last applied recipe in this detail
- * session. Only Apply publishes source. The viewport gets an evaluated copy
- * so an active animation cannot bake transforms into the projection command. */
+/** Own the exclusive draft preview for projection and LSCM. The worker is
+ * private to its source/selection snapshot and terminates when superseded.
+ * Both operations use the same atomic Apply and isolated playhead draw copy. */
 export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipEditor, scope: string,
-  faces: readonly UvProjectionFace[] | undefined, selected: ReadonlySet<string>, disabled: boolean, write: WriteProjection,
-  query: { world(source: Model3DData): readonly number[] | undefined; selectFaces(ids: readonly string[]): void }) {
+  faces: readonly UvProjectionFace[] | undefined, selected: ReadonlySet<string>, disabled: boolean, write: WriteUv,
+  query: {
+    world(source: Model3DData): readonly number[] | undefined
+    selectFaces(ids: readonly string[]): void
+    topology?: UvTopology
+    pins?: Readonly<Record<string, UvPin>>
+  }) {
   const [options, setOptions] = useState<UvProjectionOptions>({ kind: 'planar', axis: 'auto' })
   const [frame, setFrame] = useState(defaultUvProjectionFrame)
-  const [pending, setPending] = useState<PendingProjection>()
+  const [pending, setPending] = useState<PendingUv>()
   const [recipes, setRecipes] = useState(() => new Map<string, Recipe>())
+  const [failure, setFailure] = useState<{ scope: string; kind: Result['kind']; message: string }>()
+  const [autoCut, setAutoCut] = useState(true)
+  const [solving, setSolving] = useState(false)
+  const job = useRef<SolveOwner>()
   const last = recipes.get(scope)
-  const [failure, setFailure] = useState<{ scope: string; message: string }>()
   const basis = draft.getCommittedScene()
-  const active = pending?.recipe.scope === scope && pending.basis === basis && !disabled ? pending : undefined
+  const drawSource = model.previewLayer.model3d!
+  const current = useRef({ scope, selected, disabled, aspect: frame.aspect, drawSource })
+  current.current = { scope, selected, disabled, aspect: frame.aspect, drawSource }
+  const active = pending?.scope === scope && pending.basis === basis && !disabled ? pending : undefined
 
   useEffect(() => { if (pending && !active) setPending(undefined) }, [pending, active])
+  useEffect(() => {
+    const owner = job.current
+    if (owner && (owner.basis !== basis || owner.scope !== scope || owner.selected !== selected || owner.aspect !== frame.aspect || disabled)) {
+      owner.controller.abort()
+      job.current = undefined
+      setSolving(false)
+    }
+  }, [basis, scope, selected, frame.aspect, disabled])
+  useEffect(() => () => { job.current?.controller.abort() }, [])
 
-  /** Prepare independent rest-source and playhead render copies for inspection. */
+  /** Prepare rest-source and evaluated playhead copies without dispatching. */
+  const stage = (result: Result, source: Model3DData, corners: Readonly<Record<string, UvPoint>>, cuts?: readonly string[]) => {
+    const applied = write(source, corners, cuts)
+    const drawn = current.current.drawSource
+    const draw = source === drawn ? applied : write(drawn, corners, cuts)
+    model.playback.handlePause()
+    setPending({ scope, basis, applied, draw, result })
+  }
+  /** Publish a diagnostic only for the owning tool and scoped mesh. */
+  const report = (kind: Result['kind'], error: unknown) => setFailure({
+    scope, kind, message: error instanceof Error ? error.message : String(error),
+  })
+  /** Compute a synchronous projection for the current private draft. */
   const previewRecipe = (recipe: Recipe) => {
-    if (!faces || disabled || active || draft.isTransactionActive()) return
+    if (!faces || disabled || active || job.current || draft.isTransactionActive()) return
     setFailure(undefined)
     try {
       const source = basis.layers[0].model3d!
       const world = recipe.frame.space === 'local' ? undefined : query.world(source)
       const projected = projectUvInFrame(faces, new Set(recipe.ids), recipe.options, recipe.frame, world)
-      const applied = write(source, projected)
-      const drawn = model.previewLayer.model3d!
-      const draw = source === drawn ? applied : write(drawn, projected)
-      model.playback.handlePause()
-      setPending({ recipe, basis, applied, draw })
+      stage({ kind: 'projection', recipe }, source, projected)
+    } catch (error) { report('projection', error) }
+  }
+  /** Run a cancellable solve and discard worker results from a stale source. */
+  const previewUnwrap = async () => {
+    if (!query.topology || !selected.size || disabled || active || job.current || draft.isTransactionActive()) return
+    const owner = { controller: new AbortController(), basis, scope, selected, aspect: frame.aspect }
+    job.current = owner
+    setFailure(undefined)
+    setSolving(true)
+    try {
+      const result = await uvUnwrapWorker.execute({ topology: query.topology, faceIds: Array.from(selected),
+        pins: query.pins ?? {}, autoCut, aspect: frame.aspect }, owner.controller.signal)
+      const latest = current.current
+      if (job.current !== owner || owner.controller.signal.aborted || latest.scope !== scope || latest.selected !== selected
+        || latest.disabled || latest.aspect !== owner.aspect || draft.getCommittedScene() !== basis || draft.isTransactionActive()) return
+      stage({ kind: 'unwrap', solve: result }, basis.layers[0].model3d!, result.corners, result.cuts)
     } catch (error) {
-      setFailure({ scope, message: error instanceof Error ? error.message : String(error) })
+      if (job.current === owner && !owner.controller.signal.aborted) report('unwrap', error)
+    } finally {
+      if (job.current === owner) {
+        job.current = undefined
+        setSolving(false)
+      }
     }
   }
-  /** Commit through draft history once, guarded by the rest-source snapshot. */
+  /** Commit once, guarded by the rest-source snapshot. */
   const apply = () => {
-    if (!active || draft.isTransactionActive()) return
-    model.change('Project UV faces', scene => {
-      if (scene !== active.basis) throw new Error('The model changed. Preview the projection again.')
+    if (!active || draft.isTransactionActive() || draft.getCommittedScene() !== active.basis) return
+    const { result } = active
+    model.change(result.kind === 'projection' ? 'Project UV faces' : 'Unwrap UV faces', scene => {
+      if (scene !== active.basis) throw new Error('The model changed. Preview the UV edit again.')
       return { ...scene, layers: [{ ...scene.layers[0], model3d: active.applied }] }
     })
-    setRecipes(current => new Map(current).set(scope, active.recipe))
+    if (result.kind === 'projection') setRecipes(current => new Map(current).set(scope, result.recipe))
     setPending(undefined)
   }
-  /** Restore the last face scope and parameters, then recompute on this revision. */
+  /** Restore the last projection settings, then recompute on this revision. */
   const reproject = () => {
     if (!last || !faces) return
     const available = new Set(faces.map(face => face.id))
     if (last.ids.some(id => !available.has(id))) {
-      setFailure({ scope, message: 'The faces used by the last projection are unavailable.' })
+      report('projection', 'The faces used by the last projection are unavailable.')
       return
     }
     query.selectFaces(last.ids)
@@ -85,6 +147,13 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
     frame, onFrame: (next: UvProjectionFrame) => { setFrame(next); setFailure(undefined) },
     selected, preview: () => previewRecipe({ scope, ids: Array.from(selected), frame, options }), apply,
     canReproject: !!last, reproject, cancel: () => setPending(undefined), data: active?.draw,
-    error: failure?.scope === scope ? failure.message : undefined,
+    blocked: solving || active?.result.kind === 'unwrap',
+    projectionPreview: active?.result.kind === 'projection',
+    error: failure?.scope === scope && failure.kind === 'projection' ? failure.message : undefined,
+    unwrap: {
+      preview: previewUnwrap, solving, stop: () => job.current?.controller.abort(), autoCut, setAutoCut,
+      result: active?.result.kind === 'unwrap' ? active.result.solve : undefined,
+      error: failure?.scope === scope && failure.kind === 'unwrap' ? failure.message : undefined,
+    },
   }
 }

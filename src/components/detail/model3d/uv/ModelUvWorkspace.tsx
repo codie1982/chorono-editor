@@ -51,6 +51,15 @@ export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selecte
   const outlines = useMemo(() => paths.map(face => face.path).join(''), [paths])
   const highlighted = useMemo(() => mode === 'face' || mode === 'island'
     ? paths.filter(face => selectedFaces?.has(face.id)).map(face => face.path).join('') : '', [paths, selectedFaces, mode])
+  const pinHandles = useMemo(() => {
+    const pinned = new Map<string, 'hard' | 'soft'>()
+    if (!channel?.pins || !topology) return pinned
+    for (const face of Array.from(topology.faces.values())) for (const corner of face.corners) {
+      const pin = channel.pins[corner.id]
+      if (pin && pinned.get(corner.pointId) !== 'hard') pinned.set(corner.pointId, pin.weight === undefined ? 'hard' : 'soft')
+    }
+    return pinned
+  }, [channel, topology])
   const edges = useMemo(() => topology && Array.from(topology.edges.values(), edge => ({
     id: edge.id,
     path: edge.uses.map(use => {
@@ -120,10 +129,11 @@ export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selecte
         {channel && Object.entries(channel.points).map(([id, [u, v]]) => {
           const highlighted = mode === 'point' && selected.has(id) || id === pointId
           if (mode === 'point' && topology && !topology.points.has(id)) return null
-          return <circle key={id} data-uv-point={id} cx={atlasX(u)} cy={atlasY(v)} r={highlighted ? 5 : 3}
-            fill={highlighted ? '#fbbf24' : '#82ccff'} className={styles.uvPoint}
+          const pin = pinHandles.get(id)
+          return <circle key={id} data-uv-point={id} data-uv-pin={pin} cx={atlasX(u)} cy={atlasY(v)} r={highlighted ? 5 : 3}
+            fill={highlighted ? '#fbbf24' : pin === 'hard' ? '#fb7185' : pin ? '#c084fc' : '#82ccff'} className={styles.uvPoint}
             pointerEvents={boxSelect || mode !== 'point' && !!onSelect ? 'none' : undefined}
-            onClick={event => mode === 'point' && onSelect ? onSelect([id], selectionModeForModifiers(event)) : onPoint(id)}><title>{id}</title></circle>
+            onClick={event => mode === 'point' && onSelect ? onSelect([id], selectionModeForModifiers(event)) : onPoint(id)}><title>{pin ? `${id} · ${pin} pin` : id}</title></circle>
         })}
       </svg>
       {bounds && <rect x={bounds.x} y={bounds.y} width={bounds.w} height={bounds.h} fill="#38bdf828" stroke="#38bdf8" pointerEvents="none" />}

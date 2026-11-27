@@ -1,0 +1,113 @@
+import { describe, expect, it } from 'vitest'
+import { primitiveMeshSnapshot } from '../../modeling/poly/meshSnapshot'
+import { primitiveUvProjectionFaces } from '../primitiveUvChannels'
+import { buildUvTopology, uvEdgeId, type UvMeshFace } from '../uvTopology'
+import type { UvPoint } from '../modelUvChannels'
+import type { UvPosition } from '../uvProjection'
+import { extractUvDiskCharts } from './uvDiskCharts'
+import { unwrapModelUv } from './unwrapModelUv'
+import { validateUnwrappedUv } from './validateUvLayout'
+
+const positions: readonly UvPosition[] = [[0, 0, 0], [2, 0, 0], [2, 1, 0], [0, 1, 0]]
+const points: readonly UvPoint[] = [[0, 0], [1, .1], [1, 1], [.2, .75]]
+
+/** Build numbered face-corner fixtures with source mesh vertex ownership. */
+function meshFaces(positions: readonly UvPosition[], polygons: readonly (readonly number[])[]): UvMeshFace[] {
+  let corner = 0
+  return polygons.map((indices, face) => ({
+    id: `f${face}`,
+    corners: indices.map(index => ({ id: `c${corner++}`, vertexId: `v${index}`, position: positions[index] })),
+  }))
+}
+
+/** Build the same mesh-local selection graph used by the editor. */
+function topology(mesh: readonly UvMeshFace[], seams: readonly string[] = []) {
+  const source = Object.fromEntries(mesh.flatMap(face => face.corners.map(corner =>
+    [corner.id, points[Number(corner.vertexId.slice(1))] ?? [0, 0]])))
+  return buildUvTopology(mesh, { id: 'uv_test', set: 0, name: 'UV0', points: source, seams }, corner => corner.id)
+}
+
+describe('pinned LSCM unwrap', () => {
+  it('matches the affine reference of a planar quad in rectangular texels', () => {
+    const source = topology(meshFaces(positions, [[0, 1, 2, 3]]))
+    const result = unwrapModelUv({
+      topology: source, faceIds: ['f0'], autoCut: false, aspect: [2048, 1024],
+      pins: { c0: { uv: [.125, .25] }, c1: { uv: [.625, .25] } },
+    })
+    expect(result.chartCount).toBe(1)
+    expect(result.corners.c0).toEqual([.125, .25])
+    expect(result.corners.c1).toEqual([.625, .25])
+    expect(result.corners.c2[0]).toBeCloseTo(.625, 9)
+    expect(result.corners.c2[1]).toBeCloseTo(.75, 9)
+    expect(result.corners.c3[0]).toBeCloseTo(.125, 9)
+    expect(result.corners.c3[1]).toBeCloseTo(.75, 9)
+    expect(source.faces.get('f0')?.corners[2].uv).toEqual([1, 1])
+  })
+
+  it('rejects coincident hard pins and incompatible targets within a welded chart vertex', () => {
+    const source = topology(meshFaces(positions, [[0, 1, 2], [0, 2, 3]]))
+    const args = { topology: source, faceIds: ['f0', 'f1'], autoCut: false }
+    expect(() => unwrapModelUv({ ...args, pins: { c0: { uv: [0, 0] }, c1: { uv: [0, 0] } } })).toThrow('coincident hard pins')
+    expect(() => unwrapModelUv({ ...args, pins: { c0: { uv: [0, 0] }, c3: { uv: [.1, 0] } } })).toThrow('Conflicting hard pins')
+  })
+
+  it('uses weighted targets without moving exact pins', () => {
+    const source = topology(meshFaces(positions, [[0, 1, 2, 3]]))
+    const result = unwrapModelUv({ topology: source, faceIds: ['f0'], autoCut: false,
+      pins: { c0: { uv: [0, 0] }, c1: { uv: [1, 0] }, c2: { uv: [1, .9], weight: 1 } } })
+    expect(result.corners.c0).toEqual([0, 0])
+    expect(result.corners.c1).toEqual([1, 0])
+    expect(result.corners.c2[1]).toBeGreaterThan(.5)
+    expect(result.corners.c2[1]).toBeLessThan(.9)
+  })
+
+  it('separates marked chart edges and emits only selected corners', () => {
+    const source = topology(meshFaces(positions, [[0, 1, 2], [0, 2, 3]]), [uvEdgeId('v0', 'v2')])
+    const both = unwrapModelUv({ topology: source, faceIds: ['f0', 'f1'], autoCut: false, pins: {} })
+    expect(both.cuts).toEqual(['v0_v2'])
+    expect(both.chartCount).toBe(2)
+    const one = unwrapModelUv({ topology: source, faceIds: ['f1'], autoCut: false, pins: {} })
+    expect(Object.keys(one.corners)).toEqual(['c3', 'c4', 'c5'])
+    expect(one.cuts).toEqual([])
+  })
+
+  it('proposes a disk boundary on a closed box before Apply', () => {
+    const source = topology(primitiveUvProjectionFaces(primitiveMeshSnapshot({ kind: 'box', width: 1, height: 1, depth: 1 })))
+    const request = { topology: source, faceIds: Array.from(source.faces.keys()), pins: {} }
+    expect(() => unwrapModelUv({ ...request, autoCut: false })).toThrow('requires a disk boundary')
+    const opened = unwrapModelUv({ ...request, autoCut: true })
+    expect(opened.chartCount).toBe(1)
+    expect(opened.cuts).toHaveLength(7)
+    expect(Object.keys(opened.corners)).toHaveLength(24)
+    expect(source.cuts.size).toBe(0)
+  })
+
+  it('finds explicit virtual boundaries on a closed torus', () => {
+    const rings = 8, sides = 6, vertices: UvPosition[] = [], polygons: number[][] = []
+    const id = (i: number, j: number) => (i % rings) * sides + j % sides
+    for (let i = 0; i < rings; i++) for (let j = 0; j < sides; j++) {
+      const u = i * 2 * Math.PI / rings, v = j * 2 * Math.PI / sides
+      vertices.push([(2 + .5 * Math.cos(v)) * Math.cos(u), (2 + .5 * Math.cos(v)) * Math.sin(u), .5 * Math.sin(v)])
+      polygons.push([id(i, j), id(i + 1, j), id(i + 1, j + 1), id(i, j + 1)])
+    }
+    const source = topology(meshFaces(vertices, polygons))
+    expect(() => extractUvDiskCharts(source, Array.from(source.faces.keys()), false)).toThrow('disk boundary')
+    const result = extractUvDiskCharts(source, Array.from(source.faces.keys()), true)
+    expect(result.charts).toHaveLength(1)
+    expect(result.charts[0].boundary.length).toBeGreaterThan(3)
+    expect(result.cuts.length).toBeGreaterThan(0)
+  })
+
+  it('diagnoses a bow tie in the source rather than welding its disconnected fans', () => {
+    const source = topology(meshFaces([...positions, [-1, 0, 0], [0, -1, 0]], [[0, 1, 2], [0, 4, 5]]))
+    expect(() => extractUvDiskCharts(source, ['f0'], true)).toThrow('bow tie')
+  })
+
+  it('rejects global overlaps and flipped triangles while allowing shared edges', () => {
+    const a = { faceId: 'f0', uv: [[0, 0], [1, 0], [1, 1]] as const }
+    const b = { faceId: 'f1', uv: [[0, 0], [1, 1], [0, 1]] as const }
+    expect(() => validateUnwrappedUv([a, b])).not.toThrow()
+    expect(() => validateUnwrappedUv([a, { ...a, faceId: 'other' }])).toThrow('overlap')
+    expect(() => validateUnwrappedUv([{ ...a, uv: [a.uv[0], a.uv[2], a.uv[1]] }])).toThrow('flip or collapse')
+  })
+})

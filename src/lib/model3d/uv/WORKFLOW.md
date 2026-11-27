@@ -180,3 +180,34 @@ Kabul akışı T06–T10 için iki kapılı indexed GLB, döndürülmüş Box,
 kapaklı Cylinder ve kutuplu Sphere kullanır. Seçimi iki yönde ve
 bağımsız modda doğrular. Dikiş niyeti, kesik, Undo/Redo, yeniden açma,
 dikdörtgen piksel oranı ve kaynak yüz sırası ayrı denetlenir.
+
+## P1 ilk teslim · Disk adaları ve pinli LSCM
+
+**UV → UV Unwrap** altında seçili yüzlerle **Preview LSCM unwrap**
+çalışır. Açılım, mevcut UV koordinatlarının komşuluğu yerine kaynaktaki
+yüz bağlantılarını, seçimin sınırını, işaretli seam'leri ve UV kesiklerini
+kullanır. Disk olmayan bileşenlerde otomatik seçenek, yüz komşuluk
+ağacının dış kenarlarını kesik adayı olarak getirir. Bu başlangıç, kesik
+sayısını veya UV doluluğunu optimize etmez. Nonmanifold bağlantılar,
+yön hataları ve bow-tie vertex'ler için kaynak kimliğiyle tanı üretilir.
+
+**Point** modunda **Pin selected UVs**, seçilen UV kopyalarının mevcut
+koordinatlarını aktif kanalın köşe pinlerine yazar. **Hard** hedef kesin
+kısıt, **Soft** hedef ağırlıklı terimdir. Noktanın UV'si değiştikten
+sonra tekrar **Pin selected UVs** ile hedef güncellenebilir.
+**Unpin selected UVs** kısıtı kaldırır. Pinler Chorono proje kaydında
+kalır. GLB, çözülen UV koordinatlarını yazar.
+
+Çözücü alan ağırlıklı LSCM kullanır. **Correct texture aspect** açıksa
+aynı kare piksel metriği açılıma da uygulanır. Pini olmayan adalar temel
+bir tile ızgarasına sığdırılır. Pinli adalar hedef konumlarını korur.
+Seçili sonuçta ters veya çökmüş üçgen ve iç kesişme varsa Apply açılmaz.
+İş özel Worker'da yürür. Kapsam, kaynak veya seçim değişirse eski sonuç
+geçersiz olur. **Apply unwrap**, koordinatları ve önizlenen kesikleri
+tek Undo adımında yazar. **Cancel unwrap** önceki örneklemeyi geri getirir.
+[LSCM yöntemi ve gradyan denklemleri](https://brunolevy.github.io/papers/LSCM_SIGGRAPH_2002.pdf)
+
+Bu teslim P1'in açılım temelidir. Pin sürüklerken Live Unwrap, güvenli
+alternatif başlangıç, Relax, Stitch/Weld, Align/Mirror/snap ve bozulma,
+çakışma ve texel yoğunluğu araçları P1 kapsamında ilerler. P2–P5'in
+teslim ve kabul koşulları yukarıdaki sırada devam eder.
