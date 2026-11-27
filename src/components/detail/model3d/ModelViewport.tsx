@@ -36,6 +36,8 @@ import { moveScenePointInView, projectScenePoint } from '@/lib/model3d/inspectio
 import { dragCameraTarget } from '@/lib/model3d/source/modelCameraAim'
 import { ModelCameraTargetHandle } from './ModelCameraTargetHandle'
 import { ModelingViewportControls, type ModelingContextControls } from './ModelingViewportControls'
+import { SculptViewportControls, type SculptPreviewControls } from './sculpt/SculptControls'
+import { SculptBrushCursor } from './sculpt/SculptBrushCursor'
 import styles from './ModelViewport.module.css'
 
 const componentSelectionTools = MODEL_VIEWPORT_TOOLS.filter(({ id }) => id === 'select' || id === 'pan' || id === 'orbit')
@@ -46,7 +48,7 @@ const componentSelectionTools = MODEL_VIEWPORT_TOOLS.filter(({ id }) => id === '
 export function ModelViewport({ model, resource, lookup, selection, selections, isolated, onSelect, onSelectMany, pane, onPaneChange, controls, index, onUseView, workspace,
   onMeasurementChange, sourceDisabled, onSelectAll, onDeleteSelected, onOpenContextMenu,
   addAssets, candidate, onCandidate, canAddPrimitive, canAddModel, canAddSceneObject, onAddPrimitive, onAddModel, onAddCamera, onAddLight, editSelection, onEditPick, onExitEditMode, outputAspect = 1,
-  desktop, modelingContext }: {
+  desktop, modelingContext, sculptPreview }: {
   desktop?: boolean; pane: ModelViewportPanePreferences; onPaneChange(patch: Partial<ModelViewportPanePreferences>): void
   controls: ModelViewportLayoutControls; index: number
   model: ModelClipEditor; resource?: Model3DResource; lookup: ModelResourceLookup; selection?: ModelSelection; selections: readonly ModelSelection[]; isolated?: readonly ModelSelection[];
@@ -62,19 +64,20 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   editSelection?: PolyEditSelection; onEditPick?(ids: readonly string[], mode: SelectionMode): void
   onExitEditMode?(): void
   modelingContext?: ModelingContextControls
+  sculptPreview?: SculptPreviewControls
 }) {
   const canvas = useRef<HTMLCanvasElement>(null), host = useRef<HTMLDivElement>(null), area = useRef<HTMLDivElement>(null), latest = useRef(model)
   latest.current = model
   const [areaSize, setAreaSize] = useState({ width: 600, height: 400 }), [gizmo, setGizmo] = useState<ModelGizmo | null>(null), [error, setError] = useState<string | null>(null)
   const [renderRevision, setRenderRevision] = useState(0)
-  const [menu, setMenu] = useState<ModelViewportMenu | null>(null), [showGrid, setShowGrid] = useState(true)
+  const [menu, setMenu] = useState<ModelViewportMenu | null>(null), [showGrid, setShowGrid] = useState(workspace !== 'sculpt')
   const [sourceRemoved, setSourceRemoved] = useState(false)
   const [safeArea, setSafeArea] = useState(false), [frameShape, setFrameShape] = useState<ViewportFrame>('fill')
   const [clipNear, setClipNear] = useState(.001), [clipFar, setClipFar] = useState(10000)
   const [hoveredAxis, setHoveredAxis] = useState<ModelAxis | null>(null), [activeAxis, setActiveAxis] = useState<ModelAxis | null>(null)
   const size = viewportFrameSize(areaSize.width, areaSize.height, frameShape, outputAspect)
   const [requestedTool, setTool] = useState<ModelViewportTool>('select')
-  const tools = editSelection && editSelection.mode !== 'object' ? componentSelectionTools : MODEL_VIEWPORT_TOOLS
+  const tools = sculptPreview || editSelection && editSelection.mode !== 'object' ? componentSelectionTools : MODEL_VIEWPORT_TOOLS
   const tool = tools.some(item => item.id === requestedTool) ? requestedTool : 'select'
   const [selectionStyle, setSelectionStyle] = useState<ModelSelectionStyle>('box'), [containment, setContainment] = useState<SelectionContainMode>('touching')
   const [selectionRegion, setSelectionRegion] = useState<SelectionRegion | null>(null)
@@ -157,13 +160,13 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0); ctx.clearRect(0, 0, size.width, size.height)
     try {
       resource.draw(ctx, data, size.width, size.height, lookup, view, allowClustered)
-      setGizmo(editSelection?.mode !== 'object' && editSelection ? null : resource.inspector?.gizmo(data, size.width, size.height, view, lookup) ?? null)
+      setGizmo(workspace === 'sculpt' || editSelection && editSelection.mode !== 'object' ? null : resource.inspector?.gizmo(data, size.width, size.height, view, lookup) ?? null)
       setPolyProjection(editSelection ? resource.inspector?.poly?.project(data, editSelection.objectId, size.width, size.height, view, lookup) ?? null : null)
       setError(null)
     }
     catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)); setGizmo(null); setPolyProjection(null) }
   }, [resource, data, size.width, size.height, viewedCamera, selection, selections, isolated, lookup, gridVisible, clipNear, clipFar, outputAspect, previewSource?.id,
-    editSelection?.objectId, editSelection?.mode, renderRevision, controls.visible, allowClustered])
+    workspace, editSelection?.objectId, editSelection?.mode, renderRevision, controls.visible, allowClustered])
   const frame = () => {
     try { const result = resource?.inspector?.frame(data, view, lookup); if (result) emitCamera({ ...viewedCamera, targetX: result.target.x, targetY: result.target.y, targetZ: result.target.z, distance: result.distance, orthoHeight: result.orthoHeight }) }
     catch (failure) { setError(String(failure)) }
@@ -234,9 +237,9 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   return <section aria-label={`3D viewport ${index + 1}`} className={styles.viewport} data-edge={pane.toolbar} data-active={controls.active}>
     <ModelViewportToolbar menu={menu} onMenu={setMenu} edge={pane.toolbar} tool={tool} tools={tools} onTool={chooseTool} add={addMenu} settings={settingsPanel}
       desktopCommands={!!desktop && controls.active && controls.visible}
-      onFrame={modelingContext && resource?.inspector ? frame : undefined}
-      selectionControls={!editSelection && tool === 'select' && <ModelSelectionControls style={selectionStyle} onStyle={setSelectionStyle} containment={containment} onContainment={setContainment} />} />
-    <div ref={area} className={`relative flex-1 min-h-0 min-w-0 overflow-hidden ${modelingContext ? styles.modelingSurface : ''}`}>
+      onFrame={(modelingContext || sculptPreview) && resource?.inspector ? frame : undefined}
+      selectionControls={!sculptPreview && !editSelection && tool === 'select' && <ModelSelectionControls style={selectionStyle} onStyle={setSelectionStyle} containment={containment} onContainment={setContainment} />} />
+    <div ref={area} className={`relative flex-1 min-h-0 min-w-0 overflow-hidden ${modelingContext || sculptPreview ? styles.viewportSurface : ''}`}>
     <div ref={host} className="absolute overflow-hidden bg-gray-900 outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
       style={{ width: size.width, height: size.height, left: (areaSize.width - size.width) / 2, top: (areaSize.height - size.height) / 2 }}
       onContextMenu={e => e.preventDefault()} tabIndex={0}
@@ -324,8 +327,16 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
         }} />}
       {safeArea && <div className="pointer-events-none absolute z-[5] inset-[5%] border border-dashed border-slate-100/70" aria-label="90 percent camera safe area" />}
       {size.width >= 220 && size.height >= 165 && <ModelViewCube camera={viewedCamera} onCamera={emitCamera}
-        compact={controls.layout !== 'single' || size.width < 360 || size.height < 250} />}
-      {!modelingContext && <p aria-label="Current viewport view" title={viewName} className="pointer-events-none absolute left-2 top-2 max-w-[calc(100%-1rem)] truncate rounded bg-gray-950/85 px-2 py-1 text-xs text-slate-100">{viewName}</p>}
+        compact={!!sculptPreview || controls.layout !== 'single' || size.width < 360 || size.height < 250} />}
+      {!modelingContext && !sculptPreview && <p aria-label="Current viewport view" title={viewName} className="pointer-events-none absolute left-2 top-2 max-w-[calc(100%-1rem)] truncate rounded bg-gray-950/85 px-2 py-1 text-xs text-slate-100">{viewName}</p>}
+      {sculptPreview?.target && controls.active && controls.visible && tool === 'select' && !menu && !sourceDisabled && resource?.inspector &&
+        <SculptBrushCursor key={modelSelectionKey(sculptPreview.target.selection)} canvas={canvas} brush={sculptPreview.brush} hitsSurface={(x, y) => {
+          if (gesture.current || nativeGesture.current || x < 0 || x > size.width || y < 0 || y > size.height) return false
+          try {
+            const hit = resource.inspector?.pick(data, x, y, size.width, size.height, view, lookup)
+            return !!hit && hit.instanceId === sculptPreview.target?.selection.instanceId && hit.nodeId === sculptPreview.target.selection.nodeId
+          } catch { return false }
+        }} />}
       {sourceRemoved && <p role="status" className="pointer-events-none absolute bottom-8 left-2 right-2 text-xs text-amber-200">View source is unavailable. Showing the perspective view.</p>}
       {gridVisible && <p aria-label="Visible grid spacing" className="pointer-events-none absolute bottom-2 left-2 rounded bg-gray-950/85 px-2 py-1 text-xs text-slate-200">
         1 major square = {formatModelLength(visibleGridStep(viewedCamera, size.width, size.height, measurement.gridBaseMeters), measurement)}
@@ -334,6 +345,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
       {error && <p role="alert" className="absolute bottom-2 left-2 right-2 text-xs text-amber-200 bg-gray-950 p-2">{error}</p>}
     </div>
     {modelingContext && <ModelingViewportControls context={modelingContext} selection={editSelection} viewName={viewName} />}
+    {sculptPreview && <SculptViewportControls preview={sculptPreview} viewName={viewName} />}
     </div>
   </section>
 }

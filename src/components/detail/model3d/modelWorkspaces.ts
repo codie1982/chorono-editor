@@ -3,9 +3,10 @@
  * This UI choice is deliberately absent from portable scene data. */
 export const modelWorkspaces = [
   { id: 'modeling', label: 'Modeling' },
-  { id: 'render', label: 'Render' },
+  { id: 'sculpt', label: 'Sculpt' },
   { id: 'material', label: 'Texture / Material' },
   { id: 'animation', label: 'Animation' },
+  { id: 'render', label: 'Render' },
 ] as const
 
 export type ModelWorkspace = (typeof modelWorkspaces)[number]['id']

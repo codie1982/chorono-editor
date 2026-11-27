@@ -50,6 +50,7 @@ import { makeRegistry } from '@/components/dock/registry'
 import { addSceneObject, cameraFromView, SCENE_OBJECT_SELECTION_INSTANCE, updateSceneObject, withSceneLightType } from '@/lib/model3d/source/modelSceneObjects'
 import { defaultModelRenderSettings } from '@/lib/model3d/renderSettings/modelRenderSettings'
 import { ModelSceneObjectInspector } from './model3d/ModelSceneObjectInspector'
+import { DEFAULT_SCULPT_BRUSH, SculptBrushShelf, SculptInspector, type SculptPreviewControls } from './model3d/sculpt/SculptControls'
 import styles from './ItemDetailWorkspace.module.css'
 
 /** Model-specific content adapter inside the common detail shell. Only the
@@ -84,6 +85,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
   }
   const toggleIsolation = () => setIsolatedKeys(current => current ? undefined : Array.from(selected.selectedIds))
   const [workspace, setWorkspace] = useState<ModelWorkspace>('modeling')
+  const [sculptBrush, setSculptBrush] = useState(DEFAULT_SCULPT_BRUSH)
   const [initialCamera] = useState<ModelViewCamera>(() => ({ ...content.owner.model3d!.camera, roll: content.owner.model3d!.camera.roll ?? 0,
     projection: content.owner.model3d!.content?.view.projection ?? 'perspective', orthoHeight: content.owner.model3d!.content?.view.orthoHeight ?? 2.8 }))
   const viewportMemory = useRef(new Map<string, ModelViewportPreferences>())
@@ -228,7 +230,20 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
     const expanded = ids.flatMap(id => expandPolySelection(mesh, current.mode, id))
     return { ...current, ids: updatePolySelection(current.ids, expanded, mode) }
   })
+  const sculptPreview: SculptPreviewControls | undefined = workspace === 'sculpt' ? {
+    brush: sculptBrush,
+    onChange: patch => setSculptBrush(current => ({ ...current, ...patch })),
+  } : undefined
+  if (sculptPreview && selections.length === 1 && selection && activeObject &&
+    (selectedPrimitive || selectedNode?.kind === 'Mesh' || selectedNode?.kind === 'SkinnedMesh')) {
+    const flags = visibilityFor(selection)
+    if (flags?.visible && !flags.frozen && (!isolatedKeySet || isolatedKeySet.has(modelSelectionKey(selection))))
+      sculptPreview.target = { selection, name: activeObject, primitive: selectedPrimitive }
+  }
   const registry = makeRegistry([
+    ...(sculptPreview ? [{ id: 'brushes', title: 'Brushes', render: () => <div className={styles.modelPanelScroll}>
+      <SculptBrushShelf {...sculptPreview} />
+    </div> }] : []),
     { id: 'explorer', title: 'Scene Explorer', render: () => <div className={styles.modelPanelScroll}>
       <ModelSceneExplorer name={session.layer.name} data={data} primary={primary} lookup={lookup}
         selectedKeys={selected.selectedIds} isolatedKeys={isolatedKeySet} isolationActive={isolatedKeys !== undefined}
@@ -252,6 +267,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
           activeObject, unavailable: meshEditReason(selectedPrimitive, selections.length), onSelectComponent: changeEditMode,
           onEdit: editing => editing ? enterMeshEdit(selectedPrimitive, selections.length) : setEditSelection(null),
         } : undefined}
+        sculptPreview={sculptPreview}
         onOpenContextMenu={(target, x, y) => openContextMenu(target, undefined, x, y)}
         pane={pane} onPaneChange={onPaneChange} controls={controls} index={index} workspace={workspace} sourceDisabled={stale}
         addAssets={addAssets} candidate={candidate} onCandidate={setCandidate}
@@ -298,7 +314,8 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
           }
         }} />}
     </ModelViewportLayout> },
-    { id: 'properties', title: workspace === 'modeling' ? 'Inspector' : 'Properties', render: () => <div className={styles.modelPanelScroll}>
+    { id: 'properties', title: workspace === 'modeling' || sculptPreview ? 'Inspector' : 'Properties', render: () => <div className={styles.modelPanelScroll}>
+      {sculptPreview ? <SculptInspector target={sculptPreview.target} /> : <>
       {workspace === 'modeling' ? <header className={styles.modelInspectorTarget}>
         <h2>{activeObject ?? 'No object selected'}</h2>
         {selections.length > 1 && <p>{selections.length} objects selected</p>}
@@ -339,6 +356,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
         </details>}
         </>}
       </fieldset></ModelAnimationKeyProvider>
+      </>}
     </div> },
     { id: 'timeline', title: '3D Animation', render: () => <fieldset disabled={stale} className="h-full min-h-0 overflow-hidden bg-[#0b1220]">
       <ModelContentTimeline content={content} model={model} selection={selection} onSelectObject={target => select(target)} />

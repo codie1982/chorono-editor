@@ -9,14 +9,14 @@ import { DesktopMenuSlot } from '@/components/desktop/DesktopMenuBar'
 import { useInactiveSurface } from '@/components/ui/useInactiveSurface'
 import type { PanelRegistry } from '@/components/dock/registry'
 import { useDockLayout } from '@/components/dock/useDockLayout'
-import { createModelPanelLayout, MODEL_PANEL_IDS, MODEL_PANEL_STORAGE_KEY, REQUIRED_MODEL_PANELS } from './modelPanelLayout'
+import { createModelPanelLayout, modelPanelOrder, MODEL_PANEL_STORAGE_KEY, REQUIRED_MODEL_PANELS } from './modelPanelLayout'
 import type { ModelWorkspace } from './modelWorkspaces'
 import styles from '../ItemDetailWorkspace.module.css'
 
 /** Owns only the 3D editor's local arrangement. Source edits and selections
  * live in the model detail workspace; layout changes never enter scene Undo. */
 export function ModelPanelDock({ registry, focused, workspace, desktop }: { registry: PanelRegistry; focused: boolean; workspace: ModelWorkspace; desktop?: boolean }) {
-  const ids = workspace === 'animation' ? [...MODEL_PANEL_IDS] : MODEL_PANEL_IDS.filter(id => id !== 'timeline')
+  const ids = modelPanelOrder(workspace)
   const createDefault = useCallback(() => createModelPanelLayout(workspace), [workspace])
   const dock = useDockLayout(ids, {
     storageKey: `${MODEL_PANEL_STORAGE_KEY}.${workspace}`, createDefault,
@@ -35,9 +35,8 @@ export function ModelPanelDock({ registry, focused, workspace, desktop }: { regi
   }, [])
   const windows = useDockPanelWindows(`model-${workspace}`, !!desktop && !focused)
   const dockedLayout = dockedPanelLayout(dock.layout, windows)
-  const compactOrder = workspace === 'modeling' ? ['viewport', 'explorer', 'properties'] as const : ids
-  const visiblePanels = compactOrder.filter(id => !!findLeafOfPanel(dockedLayout, id))
-  const activeCompactPanel = visiblePanels.includes(compactPanel as typeof MODEL_PANEL_IDS[number]) ? compactPanel : 'viewport'
+  const visiblePanels = ids.filter(id => !!findLeafOfPanel(dockedLayout, id))
+  const activeCompactPanel = visiblePanels.includes(compactPanel) ? compactPanel : 'viewport'
   const compactViewportHidden = activeCompactPanel !== 'viewport'
   const compactViewport = useInactiveSurface<HTMLDivElement>(compactViewportHidden)
   /** Move focus and activate the adjacent visible panel, wrapping at the ends. */

@@ -16,7 +16,7 @@
 .viewport[data-edge='left'] .popup { left:46px; }
 .viewport[data-edge='right'] .popup { left:auto; right:46px; }
 
-.modelingSurface { container-type:inline-size; }
+.viewportSurface { container-type:inline-size; }
 .modelingContext { position:absolute; inset-block-start:8px; inset-inline-start:8px; z-index:11; display:flex; flex-wrap:wrap; align-items:center; gap:5px; max-width:calc(100% - 16px); pointer-events:none; }
 .modelingModeGroup,.modelingComponentGroup { display:flex; align-items:center; min-width:0; max-width:100%; min-height:30px; border:1px solid var(--desktop-line,#32445d); border-radius:5px; background:var(--desktop-bg,#0b1220); box-shadow:0 2px 8px #0005; }
 .modelingMode { min-height:28px; padding:0 22px 0 7px; border:0; border-radius:4px; background-color:var(--desktop-raised,#19283c); color:var(--desktop-text,#f1f5fa); font:inherit; font-size:12px; font-weight:600; pointer-events:auto; }

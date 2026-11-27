@@ -392,7 +392,6 @@ async function exerciseSceneCameraLights(page, viewport, screenshot) {
   await chooseView('Perspective')
 }
 
-/** Verify standalone scene creation without adding a 2D layer, and the Render workspace. */
 /** Check the same native mesh session across the wide dock and compact panels. */
 async function exerciseModelingDesign(application, page, viewport, screenshot) {
   await resizeWindow(application, page, 1440, 900)
@@ -436,6 +435,70 @@ async function exerciseModelingDesign(application, page, viewport, screenshot) {
   await mode.selectOption('object')
 }
 
+/** Capture the real sculpt surface and ensure its preview settings never enter source history. */
+async function exerciseSculptDesign(application, page, workspace, viewport, screenshot) {
+  const names = await workspace.getByRole('button').allTextContents()
+  assert.deepEqual(names, ['Modeling', 'Sculpt', 'Texture / Material', 'Animation', 'Render'])
+  const history = page.getByText(/^History: up to 20 steps/)
+  const initialHistory = await history.textContent()
+  await workspace.getByRole('button', { name: 'Sculpt', exact: true }).click()
+  const inspector = page.getByRole('region', { name: 'Sculpt surface' })
+  await inspector.getByRole('heading', { name: 'Sphere', exact: true }).waitFor()
+  await inspector.getByRole('heading', { name: 'Base Mesh', exact: true }).waitFor()
+  const brushes = page.getByRole('region', { name: 'Sculpt brush presets' })
+  await brushes.getByRole('button', { name: 'Soft', exact: true }).click()
+  const brushBar = viewport.getByRole('group', { name: 'Sculpt brush controls' })
+  const falloff = brushBar.getByRole('combobox', { name: 'Falloff' })
+  assert.equal(await falloff.inputValue(), 'soft')
+  const radius = brushBar.getByRole('slider', { name: 'Radius' })
+  const strength = brushBar.getByRole('slider', { name: 'Strength' })
+  await radius.press('ArrowRight')
+  await strength.press('ArrowRight')
+  const canvas = viewport.locator('canvas')
+  const footprint = viewport.locator('[data-sculpt-footprint]')
+  /** Hover at the framed sphere centre, in the active viewport's pixel box. */
+  const showFootprint = async (offsetX = 0) => {
+    await footprint.waitFor({ state: 'attached' })
+    const surface = await canvas.elementHandle()
+    await page.waitForFunction(element => element.clientWidth > 300 && element.clientHeight > 180 && element.width > 300, surface)
+    const { width, height } = await canvas.boundingBox()
+    await canvas.hover({ position: { x: width / 2 + offsetX, y: height / 2 } })
+    await footprint.waitFor({ state: 'visible' })
+    assert.equal((await footprint.boundingBox()).width, 2 * Number(await radius.inputValue()))
+  }
+  await viewport.getByRole('button', { name: 'Frame selection', exact: true }).click()
+  await showFootprint()
+  if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-sculpt-wide.png') })
+  await canvas.hover({ position: { x: 12, y: (await canvas.boundingBox()).height - 12 } })
+  await footprint.waitFor({ state: 'hidden' })
+
+  await resizeWindow(application, page, 820, 560)
+  const panels = page.getByRole('tablist', { name: '3D panels', exact: true })
+  const view = panels.getByRole('tab', { name: '3D Viewport', exact: true })
+  await view.waitFor()
+  assert.deepEqual(await panels.getByRole('tab').allTextContents(), ['3D Viewport', 'Brushes', 'Scene Explorer', 'Inspector'])
+  assert.equal(await radius.inputValue(), '65')
+  assert.equal(await strength.inputValue(), '51')
+  await view.press('ArrowRight')
+  await brushes.getByRole('button', { name: 'Smooth', exact: true }).click()
+  await panels.getByRole('tab', { name: 'Scene Explorer', exact: true }).click()
+  await page.getByRole('treeitem', { name: 'Sphere', exact: true }).waitFor()
+  await panels.getByRole('tab', { name: 'Inspector', exact: true }).click()
+  await inspector.getByRole('heading', { name: 'Sphere', exact: true }).waitFor()
+  await view.click()
+  assert.equal(await falloff.inputValue(), 'smooth')
+  await showFootprint()
+  if (screenshot) {
+    await page.mouse.wheel(0, -350)
+    await footprint.waitFor({ state: 'hidden' })
+    await showFootprint(12)
+    await page.screenshot({ path: join(desktopOutput, '3d-sculpt-compact.png') })
+  }
+  assert.equal(await history.textContent(), initialHistory)
+  await resizeWindow(application, page, 1440, 900)
+}
+
+/** Verify standalone scene creation without adding a 2D layer, along with the 3D workspaces. */
 async function exerciseModes(application, page, screenshot) {
   const nav = page.getByRole('navigation', { name: 'Editor mode' })
   assert.deepEqual(await nav.getByRole('button').allTextContents(), ['Home', '2D Graphics', '3D Modeling'])
@@ -492,6 +555,7 @@ async function exerciseModes(application, page, screenshot) {
   await chooseCommand(page, 'Create', 'Add 3D object…')
   await page.getByRole('button', { name: /^Add Box/ }).press('ArrowDown')
   await page.getByRole('button', { name: 'Add sphere', exact: true }).click()
+  await exerciseSculptDesign(application, page, workspace, firstViewport, screenshot)
   await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
   const scenes = page.getByRole('list', { name: 'Project 3D scenes' })
   const tree = page.getByRole('region', { name: 'Project tree' })
