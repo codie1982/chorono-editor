@@ -6,6 +6,9 @@
     "packages/*"
   ],
   "scripts": {
+    "branch:check": "node scripts/git/check-development-branch.mjs",
+    "branch:setup": "node scripts/git/install-branch-hooks.mjs",
+    "branch:test": "node --test scripts/git/*.test.mjs",
     "dev": "next dev -p 2000",
     "build": "next build",
     "desktop:build": "node packages/desktop/build.mjs",

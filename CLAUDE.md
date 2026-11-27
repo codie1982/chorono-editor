@@ -1,5 +1,7 @@
 # Chorono NextJS — Claude Code Guidelines
 
+Before any implementation, follow [AGENTS.md — Mandatory branch and worktree preflight](AGENTS.md#mandatory-branch-and-worktree-preflight). The active version comes from `.development-branch`; use its existing worktree and run `npm run branch:check`. Ordinary development inherits this choice without asking the user again.
+
 Repository-wide engineering rules are defined in [AGENTS.md — Software engineering standards](AGENTS.md#software-engineering-standards). Read them before implementation. They are the single source of truth for SOLID, ownership/directories, reuse, the 300-line class target, documentation and shared-mode boundaries. The notes below supplement those rules.
 
 ---

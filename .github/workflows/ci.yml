@@ -43,6 +43,9 @@ jobs:
       - name: Run unit tests
         run: npm test
 
+      - name: Test development branch guard
+        run: npm run branch:test
+
       - name: Check playback compatibility registry
         run: npm run compat:check
 
