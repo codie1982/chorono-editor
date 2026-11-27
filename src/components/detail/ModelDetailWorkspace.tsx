@@ -57,7 +57,7 @@ import { ModelMaterialNodes, type MaterialNodeSelection } from './model3d/materi
 import { createMaterialNode, type AddMaterialNode } from './model3d/material/materialNodeCreation'
 import type { MaterialGraphCamera } from './model3d/material/useMaterialGraphNavigation'
 import { ModelMaterialNodeLibrary } from './model3d/material/ModelMaterialNodeLibrary'
-import { modelMaterialTarget } from './model3d/material/modelMaterialTarget'
+import { modelMaterialName, modelMaterialTarget } from './model3d/material/modelMaterialTarget'
 import type { ModelMaterial } from '@/lib/model3d/content/types'
 import { ModelRigInspector, ModelRigSkeleton } from './model3d/rig/ModelRigWorkspace'
 import { ModelRigTools, type RigTool } from './model3d/rig/ModelRigTools'
@@ -142,10 +142,21 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
   const textureNames = selectedResource?.inventory?.textures
   const firstTexture = textureNames?.findIndex(Boolean) ?? -1
   const selectedTexture = textureNames?.[textureIndex] ? textureIndex : firstTexture >= 0 ? firstTexture : undefined
+  const materialInventory = selectedResource?.inventory
   const materialSlots = selectedPrimitive ? [{ id: 'base', name: 'Surface', color: selectedPrimitive.color }]
-    : selectedNode?.materialIds.map(id => ({ id, name: `Material ${id.slice(1)}`, color: instance?.materials[id]?.color })) ?? []
+    : selectedNode?.materialIds.flatMap(id => {
+      const surface = materialInventory?.materials[id]
+      return surface ? [{ id, name: modelMaterialName(materialInventory, id), color: instance?.materials[id]?.color ?? surface.color }] : []
+    }) ?? []
   const activeMaterial = materialSlots.find(slot => slot.id === materialId)?.id ?? materialSlots[0]?.id
-  const materialTarget = workspace === 'material' ? modelMaterialTarget(inspectorData, selection, selectedPrimitive, selectedResource?.inventory, activeMaterial) : undefined
+  const materialTarget = workspace === 'material' ? modelMaterialTarget(inspectorData, selection, selectedPrimitive, materialInventory, activeMaterial) : undefined
+  const materialUsers = useMemo(() => {
+    const ids = activeMaterial && materialInventory?.materialUsers?.[activeMaterial]
+    if (workspace !== 'material' || !materialInventory || !ids || !instance) return undefined
+    const users = new Set(ids)
+    return materialInventory.nodes.flatMap(node => users.has(node.id) && instance.nodes[node.id]
+      ? [{ id: node.id, name: instance.nodes[node.id]?.name ?? node.name }] : [])
+  }, [workspace, activeMaterial, materialInventory, instance])
   const rigNodes = selectedResource?.inventory?.nodes ?? []
   const selectedJoint = selectedNode?.kind === 'Bone' ? selectedNode : undefined
   const rigRevision = selectedResource?.inventory?.revision
@@ -316,7 +327,8 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
     { id: 'atlas', title: 'UV Layout', render: () => <ModelUvAtlas layout={uvLayout} primitive={selectedPrimitive} /> },
     { id: 'texture-image', title: 'Texture Preview', render: () => <ModelTexturePreview resource={selectedResource} index={selectedTexture} /> },
     { id: 'materials', title: 'Material Slots', render: () => <div className={styles.modelPanelScroll}>
-      <ModelMaterialSlots target={activeObject} slots={materialSlots} active={activeMaterial} onSelect={setMaterialId} />
+      <ModelMaterialSlots target={activeObject} slots={materialSlots} active={activeMaterial} users={materialUsers}
+        onSelect={setMaterialId} onPickUser={nodeId => select({ instanceId, nodeId })} />
     </div> },
     { id: 'material-graph', title: 'Material Graph', closable: false, render: () => <ModelMaterialNodes target={materialTarget}
       drawTexture={selectedResource?.drawTexturePreview} cameraMemory={materialGraphCameras.current}
@@ -407,6 +419,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
         <h2>{activeObject ?? 'No object selected'}</h2>
         {selections.length > 1 && <p>{selections.length} objects selected</p>}
         {selection && <p>{editSelection ? 'Edit Mesh' : selectedSceneObject?.kind === 'camera' ? 'Camera' : selectedSceneObject?.kind === 'light' ? 'Light' : selectedPrimitive ? 'Primitive' : 'Model node'}</p>}
+        {selections.length === 1 && activeMaterial && <button type="button" className={`${styles.workspaceTab} mt-1 w-fit`} onClick={() => setWorkspace('material')}>Edit material</button>}
       </header> : <h2 className="mb-3 text-sm">{workspace === 'animation' && activeObject ? activeObject : modelWorkspaces.find(item => item.id === workspace)!.label}</h2>}
       {workspace === 'modeling' && selectedPrimitive && <div role="tablist" aria-label="3D properties" className={styles.modelInspectorTabs}>
         {(['object', 'modifiers'] as const).map(tab => <button key={tab} type="button" role="tab" aria-selected={propertiesTab === tab}

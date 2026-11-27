@@ -12,6 +12,11 @@ export interface ModelMaterialTarget {
   apply(patch: Partial<ModelMaterial>): Model3DData
 }
 
+/** Prefer a source material's label while retaining the stable asset index as the fallback. */
+export function modelMaterialName(inventory: ModelInventory | undefined, id: string): string {
+  return inventory?.materialNames?.[id] ?? `Material ${id.slice(1)}`
+}
+
 /** Resolve one editable PBR source for the graph and node library.
  * The supplied draft may include a read-only baseline for a legacy import.
  * Applying a patch returns owned scene data through the same command path. */
@@ -34,7 +39,7 @@ export function modelMaterialTarget(data: Model3DData, selection: ModelSelection
   const node = instance.nodes[selection.nodeId]
   const name = node?.name ?? inventory.nodes.find(value => value.id === selection.nodeId)?.name ?? instance.name
   return {
-    title: `${name} · Material ${slot.slice(1)}`,
+    title: `${name} · ${modelMaterialName(inventory, slot)}`,
     surface: { ...baseline, ...surface },
     keyRoot: `model3d.content.instances.${selection.instanceId}.materials.${slot}`,
     textures: { names: inventory.textures, colorSpaces: inventory.textureColorSpaces },

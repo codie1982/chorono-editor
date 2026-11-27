@@ -1,5 +1,9 @@
 # 3D material graph
 
+[Chorono 3D materyal çalışma kılavuzu](WORKFLOW.md) covers Modeling,
+Material, Texture and Export, with a two-door GLB for checking material
+slots and sharing.
+
 Material Graph edits the selected primitive or imported material in its
 owning model draft. Add nodes from Node Library and connect a named output
 to an input by dragging or by selecting both socket buttons. Selecting a

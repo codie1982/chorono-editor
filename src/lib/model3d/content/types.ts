@@ -61,4 +61,8 @@ export interface ModelClipInfo { id: string; name: string; durationMs: number; c
 export interface ModelInventory {
   revision: string; nodes: readonly ModelNodeInfo[]; clips: readonly ModelClipInfo[]
   materials: Readonly<Record<string, ModelMaterial>>; textures: readonly string[]; textureColorSpaces: readonly ('srgb' | 'linear')[]
+  /** Display names supplied by the import. Stable revision-bound IDs still identify the material. */
+  materialNames?: Readonly<Record<string, string>>
+  /** Direct owning glTF node IDs for each material, deduplicated across primitives. */
+  materialUsers?: Readonly<Record<string, readonly string[]>>
 }

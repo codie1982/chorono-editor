@@ -1,6 +1,7 @@
 import { AnimationClip, DoubleSide, Material, MathUtils, Mesh, MeshPhysicalMaterial, MeshStandardMaterial, Object3D, Texture, SRGBColorSpace } from 'three'
 import type { GLTFParser } from 'three/addons/loaders/GLTFLoader.js'
 import type { ModelInventory, ModelMaterial, ModelNodeInfo } from '../content/types'
+import { readModelMaterialUsers } from './readModelMaterialUsers'
 export interface ModelPreparedSource {
   root: Object3D; clips: readonly AnimationClip[]; inventory: ModelInventory
   materials: ReadonlyMap<string, Material>; textures: readonly Texture[]
@@ -53,6 +54,11 @@ export function prepareModelSource(root: Object3D, clips: readonly AnimationClip
   })
   nodes.forEach(n => { Object.freeze(n.position); Object.freeze(n.rotation); Object.freeze(n.scale); Object.freeze(n.materialIds); Object.freeze(n) })
   Object.values(defaults).forEach(Object.freeze)
+  const materialNames: Readonly<Record<string, string>> = Object.freeze(Object.fromEntries(Array.from(materials).flatMap(([id, material]) => {
+    const sourceName: unknown = parser?.json.materials?.[Number(id.slice(1))]?.name ?? material.name
+    return typeof sourceName === 'string' && sourceName.trim() ? [[id, sourceName.trim().slice(0, 120)]] : []
+  })))
   return { root, clips, materials, textures, inventory: { revision, nodes, materials: Object.freeze(defaults),
+    materialNames, materialUsers: readModelMaterialUsers(root),
     textures: textures.map((t, i) => t?.name || `Texture ${i}`), textureColorSpaces: textures.map(t => t.colorSpace === SRGBColorSpace ? 'srgb' : 'linear'), clips: clips.map((clip, i) => ({ id: `c${i}`, name: clip.name || `Clip ${i + 1}`, durationMs: clip.duration * 1000, channels: (parser?.json.animations?.[i]?.channels ?? []).map((c: { target: { node: number; path: string } }) => ({ nodeId: `n${c.target.node}`, field: c.target.path === 'translation' ? 'position' : c.target.path })) })) } }
 }

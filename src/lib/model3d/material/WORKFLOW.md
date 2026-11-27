@@ -1,0 +1,114 @@
+# Chorono 3D materyal çalışma kılavuzu
+
+Bu kılavuz, *3ds Max Material Editor Teknik Sözleşme ve UI Tasarımı v1* belgesinin 53 sayfasını Chorono'nun Modeling, Material, UV, Texture ve Export akışlarına uyarlar. Sayfa numaraları PDF sırasını gösterir. **Mevcut** ifadesi editörde kullanılabilen davranışı, **plan** ifadesi sonraki uygulama sözleşmesini gösterir. PDF'deki ürün davranışlarını Autodesk yardımıyla, alışveriş biçimini glTF belirtimiyle karşılaştırdık.
+
+## Referansı nerede kullanıyoruz
+
+| PDF | Chorono kararı |
+| --- | --- |
+| §1–4 · s. 3–10 | Dosya, doku örneklemesi, materyal ve geometri bağını ayrı tut. Slate'teki kaynak kütüphanesi, grafik ve parametre ayrımını Chorono'nun dock düzenine uyarla. |
+| §5–7 · s. 11–17 | Port kimliği ve veri tipi kararlı olsun. Bağlantı işlemi tip, yön, giriş sayısı ve döngü doğrulamasından sonra tek Undo adımı olarak işlensin. Parametre değeri, animasyon ve bağlı map'in etkinliği ayrı yönetilsin. |
+| §8–9 · s. 18–23 | Renk karışımı, dokuda alfa kompoziti, tam yüzey karışımı ve kaplama ayrı operatörler. Eski doğrusal PBR katmanları Base Material'dan düzenlenebilir kalsın. |
+| §10 · s. 24–26 | Yüzün slot anahtarı mesh'e, slotun hangi materyali kullandığı nesne örneğine ait. Kaynak materyal adı gösterilir, kimlikler ad veya listede bulunduğu sıra üzerinden çözülmez. |
+| §11–12 · s. 27–32 | Modeldeki seçimden grafiğe tek adım, kullanım kapsamı görünür ve kart ayarları grafiğe yakın. Node Library ile sahnede kullanılan materyal listesi ayrı görevleri karşılar. |
+| §13–16 · s. 33–42 | Görsel dosya, renk rolü, UV seti, sampler, normal/height ve çıktı yeteneği ayrı. Geçici önizleme sonuçları kaynak revizyonuna ve renderer profiline bağlı. |
+| §17–21 · s. 43–53 | Boyalı metal kapı, kol ve cam ile modeli uçtan uca doğrula. Ardından UV/packed-channel, miks, paylaşım, Undo ve dosya çevrimi arızalarını kapsayan küçük doğrulama sahneleri kullan. |
+
+3ds Max'te Multi/Sub-Object tablosunda satır sırası ile yüzün Material ID'si bağımsızdır. Kaynak adaptörü yalnızca veriyle kanıtlanan kimlikleri saklar. Seyrek MAXScript `materialIDList` değerleri sıralanarak yeniden numaralandırılmaz. glTF primitive'inin `material` indeksi yalnızca o glTF içindeki materyal adresidir. [Autodesk Multi/Sub-Object](https://help.autodesk.com/cloudhelp/2022/ENU/3DSMax-Lighting-Shading/files/GUID-D968CDD9-4C5D-489D-A311-ED7486FCD4AA.htm), [MAXScript MultiMaterial](https://help.autodesk.com/cloudhelp/2026/ENU/MAXScript-Help/files/3ds-Max-Objects-and-Interfaces/Material-MAXWrapper/Material-Types/GUID-7ECB1E85-6199-4143-BEDA-3B26DD35E0C3.html), [glTF 2.0](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html)
+
+3ds Max 2026'nın yeni sahne materyali OpenPBR'dır. Chorono'nun ilk profili mevcut metalik–pürüzlülük PBR, specular intensity ve desteklenen alfa/doku kontrollerini korur. OpenPBR'daki Base, Specular, Transmission, Subsurface ve Coat gibi gruplar sonraki taşıyıcılar için bir sözlük sağlar. Her ileri parametre, hedef renderer'da sonuç ürettiği ve dosya aktarım sınırı belgelendiği aşamada açılır. [Autodesk OpenPBR varsayılanı](https://help.autodesk.com/cloudhelp/2026/ENU/3DSMax-What-s-New/files/GUID-450AF743-2E88-4E4B-83EF-5D31A614067A.htm), [ASWF OpenPBR Surface](https://academysoftwarefoundation.github.io/OpenPBR/)
+
+## Kaynak sınırları ve sahiplik
+
+| Sorumluluk | Mevcut | Planlanan sözleşme |
+| --- | --- | --- |
+| Model geometrisi | Yerel primitive tek yüzey kullanır. İçe aktarılan mesh primitive'leri kaynak slotlarını korur. | Mesh yüzü kararlı bir `slotKey` taşır. Slot listesi yeniden sıralansa da yüz ataması değişmez. Doğru UV seti yüz köşelerine ait olabilir. |
+| Nesne ve materyal bağı | Bir glTF model örneği kendi `materials[mId]` değerlerine sahiptir. İçindeki aynı kaynak materyali kullanan parçalar aynı değeri görür. | Nesne örneğinde `slotKey → materialAssetId` bağı. Farklı nesneler aynı mesh ile farklı materyal kullanabilir. Farklı mesh'ler aynı materyali paylaşabilir. |
+| Materyal | Yerel PBR/ithal PBR override, isteğe bağlı `graph` v1 ve eski `stack`. | Kararlı kimlikli materyal varlığı, profil ve grafik sürümüyle saklanır. Slot seçimi, aktif port, pan ve zoom editör oturumuna aittir. |
+| Doku bağlantısı | Mevcut gömülü doku slotları, kaynak revizyonuna göre indekslenir. Doku örneklemesi glTF'deki UV/sampler davranışını kullanır. | Dosya varlığı, örnekleyici ve kullanım rolü ayrı. Bir görseli farklı slotlara farklı UV/kanal ile bağlamak görseli çoğaltmaz. |
+| GPU ve dışa aktarım | Kaynak PBR ve graph v1 değerlendirmesini viewport ile GLB kullanır. | Değerlendirme girdileri için kaynak revizyonu, zaman, renderer profili ve bağlı görsel revizyonları cache anahtarına girer. Sadece kartı taşımak sonuçları geçersiz kılmaz. |
+
+`modelInventory` kaynak adlarını, kimliklerini ve kullanımları çözer. `readModelMaterialUsers`, çok primitive'li glTF nesnesinde adsız mesh çocuklarını en yakın seçilebilir düğüm altında bir kez sayar. Yalnızca alt öğeleri listeleyen üst grup materyalin kullanıcısı olarak sayılmaz. `modelMaterialTarget` aktif materyal verisini ve draft komut yolunu çözer. `materialGraph` link doğrulamasını, `evaluateMaterialGraph` yüzey değerlerini, `pbrSurface` uygulamayı sahiplenir. Kullanım indeksi yalnızca kaynak yüklemede üretilir ve proje JSON'una yazılmaz.
+
+Yeni kaynak biçimi eklenirken yerel primitive'in Surface kaydı, bağlı ve dokulu glTF override'ları, eski stack ve graph v1 alanları örneklerle korunur. İçe aktarılan kaynak kimlikleri revizyona bağlı kalır. Kaynağın değiştirilmesi eşlenemeyen bağları görünür tanıya dönüştürür. Silinen slot için yeniden bağlama veya tanılı yüzey gerekir. Aralık dışındaki kaynak ID başka slotla otomatik eşlenmez. Kullanılabilirliği bilinmeyen düğümlerin ham verisini saklama ve görünür kılma ayrı sürüm işidir. Graph v1 bilmediği düğüm tipini reddeder.
+
+Aşağıdaki örnek gelecekteki kimlik akışını gösterir. Yerel primitive için varsayılan Surface slotuna, alınan glTF için her primitive'in özgün atamasına karşılık gelen kararlı slot üretilir. Kaynak mesh+primitive ve varsa gerçek kaynak yüz ID'si köken bilgisi olarak saklanabilir. Slot anahtarı, gelecekteki UV seti ID'si ve renderer efekt/AOV kanalı birbirine dönüştürülmez.
+
+```text
+Door mesh
+  panel faces  → slot.paint
+  handle faces → slot.handle
+  window faces → slot.glass
+
+Door A and Door B bindings
+  slot.paint  → material.terracotta
+  slot.handle → material.brushedMetal
+  slot.glass  → material.windowGlass
+
+After Make Unique on Door B → slot.paint
+  Door B → slot.paint → material.terracottaB
+```
+
+Kaynak sürümüyle birlikte kayıt, bağlantı doğrulaması ve migration testleri veri biçimleriyle aynı değişiklikte gelir. Var olan PBR alanları ve geçerli grafik orijinal görünümlerini korur. Yeni varlıklar, slot bağları ve gerekli referanslar tek işlemde doğrulanır. Sahnede başka bir komut kaydı değiştirmişse eskimiş düzenleme güncel kaynağa tekrar çözülür veya reddedilir. Kullanım indeksi ve shader önizleme cache'i açılışta yeniden türetilir.
+
+## Model üstünde kullanılan yollar
+
+**Mevcut GLB akışı.** 3D Modeling'de [kapı modelini](../../../../examples/3d/chorono-door-material-study.glb) **Open GLB / glTF** ile aç. Scene Explorer'da **Door A** öğesini seçip **Edit material** ile Material'a geç. **Material Slots** panelinde *Terracotta paint*, *Brushed metal handle* ve *Window glass* kaynak adlarıyla görünür. Boyanın kullanım listesinden Door B'ye geç. Base Material rengindeki değişiklik iki kapının da boyasına ulaşır. Metal ve cam kendi slotlarını kullanır. **Apply & return** taslağı projeye işler. **Cancel** taslağı bırakır. Kompakt yerleşimde kullanım listesi **Material Slots**, viewport ve grafik birlikte **Viewport & Editor** sekmesinden açılır.
+
+**Mevcut yerel model akışı.** Modeling'de Box ekle ve **Edit material** ile Surface grafiğine geç. Node Library'den iki Color ve bir Mix Color oluştur. Color çıkışlarını Mix Color'ın iki girişine, Mix Color çıkışını Material Output'un Base Color girişine bağla. Geniş düzende Node Library'den bırakma konumu, kompakt görünümde sağ tık konumu yeni kartın başlangıcıdır. Grafikte pan ve zoom ile bir sonraki bağlantıya geç.
+
+| Planlanan komut | Kullanıcı akışı | Kaynak ve Undo kapsamı |
+| --- | --- | --- |
+| Nesneye materyal ata | Modeling'de nesneyi seç. Material Slots'tan var olan bir materyali bağla ya da yeni materyal oluştur. İşlemden önce hangi slot değişeceği görünür. | Yalnız o nesnenin slot bağı değişir. Çok slotlu nesnede bütün slotları değiştirmek ayrı, kapsamı açık komuttur. |
+| Seçili yüzlere ata | Edit Mesh Face modunda yüzleri seç. Hedef slotu seçebilir, gerekirse yeni slot açabilirsin. Sonuç viewport'ta seçili yüzlerle doğrulanır. | Yüzlerin `slotKey` kaydı değişir. Mesh başka nesneler tarafından kullanılıyorsa kapsam açıkça **Edit shared mesh** veya **Make mesh unique** olur. Slot ekleme ve yüz ataması tek Undo. |
+| Modelden materyal al | Viewport'tan bir yüz/slot seç, grafiği aç veya seçili hedef slotuna bağla. Kullanım listesinden aynı materyali kullanan nesnelere git. | Al ve görüntüle seçim işlemidir. Bağla hedef slotu değiştirir. |
+| Paylaşılanı düzenle | Material Graph'ta materyal adının yanında kapsamı ve kullanan nesneleri gör. | Aynı varlık kimliğini kullanan bağlar yeni yüzeyi görür. |
+| Make Unique | Door B'nin yalnızca boya slotunda **Make Unique** seç, ardından renk düzenle. | Yeni materyal kimliği, kopyalanan kaynak graph ve seçilen slotun tek yeniden bağı aynı Undo işleminde. Ortak görsel dosyaları kimliklerini korur. |
+| Make Node Unique / Make Branch Unique | İleride paylaşılan grafik alt dallarında kopya kapsamını seç. | Grafiğin alt yapısı değişir. Materyali ya da mesh'i çoğaltmak ayrı komut. |
+| Kullanım kapsamını göster | Material Slots'tan bu materyalin gerçek kullanıcılarını gör. Gelecekte sahne geneli için örnek, nesne ve slot kapsamı belirtilir. | Gezinti kaynak veriyi değiştirmez. |
+
+Extrude gibi yeni yüz üreten araçta kapak ve yan ataması önceden belirlenir. Subdivision çocuk yüzleri ebeveyn slotunu alır. Boolean yüz kaynağı izlenebiliyorsa atama korunur. Remesh veya belirsiz Boolean değişiminde kayıp ve eşleme raporlanır. Takip eden materyal aşaması topoloji aracının bu sözleşmesini tüketir.
+
+## Graph, Texture ve önizleme
+
+- **Yerleşim.** Viewport solda, Material Graph sağda ve ayırıcı boyutlandırılabilir. Geniş görünümde Material Slots ve Node Library yan dock'lardadır. Kompakt görünümde aynı viewport/graph çifti ve erişilebilir panel sekmeleri kullanılır. Kart önizlemeleri ve seçili kartın ayarları grafiğe aittir. Ayrı Stack ekranı açılmaz. İleride pinlenen kart ayarı, viewport'ta nesne seçimi değişse de kendi bağlamını gösterir. [Autodesk Slate bileşenleri](https://help.autodesk.com/cloudhelp/2022/ENU/3DSMax-Lighting-Shading/files/GUID-7B51EF9F-E660-4C10-886C-6F6ADE9E8F56.htm)
+- **Kart ve portlar.** Graph v1'de Base Material ve Material birden fazla yüzey değeri verir. Color'ın tek renk çıkışı vardır. Mix Color iki renk alır ve bir renk verir. Bir giriş bir bağlantı alır, çıkış birden fazla girişe bağlanabilir. Planlanan genişleme uniform float, lineer renk, ham kanal, UV, tangent-space normal, görsel referansı ve yüzey tipi arasında ayrım yapar. Ayrıca bir değerin yüzey boyunca sabit ya da UV başına örneklenmiş olduğu belirtilir. Uyumlu olmayan port için açıklama ve açık dönüştürücü sunulur.
+- **Bağlantı düzenleme.** `links` tek kaynaktır. Gelen bağlantı indeksleri türetilir. Node ve port sayısı, kimlikler ve döngüsüzlük doğrulanmadan bağlantı değişmez. Kabloya düğüm ekleme işi iki ucu birlikte doğrular ve tek Undo ile geri döner. Harici alt grafik evresinde belge bağımlılıklarında da aynı döngü kuralı geçerli olur.
+- **Parametre.** Kaynak değer, animasyon örneği ve etkin map ayrı görünür. Aşamalı olarak parametreye göre `replace`, `multiply` veya `lerp` sözleşmesi ilan edilir. Bypass bağlı varlığı korur. Normalleştirilmiş değerler için sert sınır 0–1, kullanıcıya gösterilen slider aralığı ayrı olabilir.
+- **Mix Color.** Chorono'nun mevcut kuralı lineer sRGB'de `(1−f) × A + f × B`. 0 A, 1 B; saf kırmızı/mavide 0,25 için lineer sonuç `[0.75, 0, 0.25]`. 0,5'in sRGB önizlemesi `#bc00bc`. PDF'nin Max Blend Material beyaz maskesi Materyal 1'i, siyah maskesi Materyal 2'yi gösterir. Max Mix Map siyah maskede Color 1, beyaz maskede Color 2'yi gösterir. Her iki kaynakta sayısal 0 birinci girdi, 100 ikinci girdidir. İleride adaptör maskenin yönünü açıkça eşler ve kaynak renderer'daki küçük testle doğrular. [Autodesk Blend](https://help.autodesk.com/cloudhelp/2025/ENU/MAXScript-Help/files/3ds-Max-Objects-and-Interfaces/Material-MAXWrapper/Material-Types/GUID-C6ADF6CA-FDAE-4882-8C75-B69D1C679E7E.html), [Autodesk Mix Map](https://help.autodesk.com/cloudhelp/2026/ENU/3DSMax-Lighting-Shading/files/GUID-824EF321-B018-45DF-954A-93BDD0A6A696.htm)
+- **Texture Composite ve Surface Mix.** Katmanlı görüntülerde lineer RGB ve alfa üzerinden source-over profili kullanılır. Üst kırmızı alfa 0,5 ve alt mavi alfa 0,5 için sonuç alfa 0,75, straight RGB `[2/3, 0, 1/3]`. Surface Mix iki yüzey fonksiyonunu renderer'ın desteklediği şekilde birleştirir. Coat, taban ve üst katman arasındaki fiziksel etkileşim için ayrı özellik. Malzeme preset'i varsayılan kaynak değerlerini kurar. Bu operatörlerin kontrolleri destek geldikçe kendi kartlarında görünür. İsteğe bağlı sıralı katman kontrolü, yönetilen tek düğümün ayarlarında açılabilir. Serbest grafiğin dalları ve bağlantıları olduğu gibi saklanır. Modeling'deki Modifier Stack ise geometri girdisini ve çıktı yüzlerini yönetir.
+- **Doku ve UV.** Görsel kaynak kimliği, içerik revizyonu ve dosya bilgisi varlıkta. Örnekleme UV seti, offset/rotation/scale, sarma, filtre ve kanal seçimini taşır. Vektör dönüşümü pivot çevresinde `p + R S (uv−p) + t` olarak tanımlanır ve alışveriş biçimindeki birebir eşlenebilirliği ayrıca doğrulanır. Base Color ve Emissive renk olarak örneklenir. Normal, AO, roughness ve metallic veri olarak okunur. Bir glTF ORM görselinde AO R, roughness G ve metallic B'dir. Eksik UV seti geri bildirim verir. Mirrored UV'lerde tangent yönü korunur.
+- **Cam ve kabartı.** Opaque/mask/blend yüzey opaklığı, transmission ışık geçirimi, thickness optik kalınlık/mesafe girdisidir. Kapı GLB'sindeki cam kaynak transmission/volume uzantılarını taşır. İleri cam kontrolleri için renderer ve çıktı desteği planlanır. Normal ve bump aydınlatma girdileri, displacement geometri davranışıdır.
+- **Önizleme.** Nesne viewport'u seçim ve bağlama bağlamını gösterir. Malzeme kartı için sabit ışık, pozlama, kamera ve örnek küre/küp profili sonraki dilimde tanımlanır. Eski async sonuç kaynak revizyonu değişince atılır. Eksik dosya, UV, tanınmayan düğüm ve renderer yeteneği ilgili kartta ve çıktı raporunda görünür. Taşınabilir proje kaynak grafiğini taşır. GLB desteklenen değerlendirilmiş faktör, doku ve uzantıları yazar.
+
+## Uygulama sırası · 3D4/Q2 ve G3D2
+
+| Sıra | Teslim | Bağımlılık ve kabul |
+| --- | --- | --- |
+| 1 · Mevcut | Modeling → Edit material, kaynak adları, slot ve gerçek kullanıcı listesi, orijinal iki kapılı GLB. | Çok primitive'li bir glTF nesnesinde üç slot, iki paylaşan kapı ve her iki dock boyutu. |
+| 2 · Plan | Kararlı materyal varlığı, nesne/primitive slot bağı, atama ve Make Unique. | Mevcut tek yüzey ve glTF revizyonu korunur. Door B'nin boya bağı bağımsız olur. Kaydet/aç ve Undo/Redo aynı kimlikleri korur. |
+| 3 · Plan | Edit Mesh yüz materyali, paylaşılmış mesh kapsamı, modifier aktarımı. | Q1 topoloji/kalıcı yüz sözleşmesi. Seyrek kaynak ID, yeni yüz, alt bölme, silinen slot ve yeniden bağlama testleri. |
+| 4 · Plan | TextureSource/Sampler/UV/channel ve maskeli texture composite. | G3D2 UV0/UV1 ve köşe UV'leri. İlk dilimde normal, ORM ve etiket; eksik kaynak ve UV için tanı. |
+| 5 · Plan | Önizleme profili, proje/GLB çevrimi ve bake yetenek raporu. | Aynı kare, revizyon ve profil kaydedilir. Inline grafik kaynakları ve dosya varlıkları kaydet/aç ile korunur. |
+| Sonraki 3D dilimleri | Fiziksel Surface Mix/Coat, OpenPBR grupları, Normal/Height türetimleri, gerektikçe UDIM ve sağlayıcı düğümleri. | Her hedef için `native`, `approximate`, `needs bake` veya `unsupported` gösterilir. Başka bir hedefe bake edilecek çıktı seçimi kaynak grafiğini korur. |
+
+G3D2'de önizleme ve GLB mevcut editör yolları üzerinden geliştirilir. 3D alanlarının ardından Render çalışma alanı ve sunucu köprüsü üzerinden `chorono-render` bağlantısı gelir. `.max` ve `.mat` içe aktarımı bu sıra içinde açılmaz. İlk ölçümler mevcut 24 kullanıcı düğümü sınırında yapılır. PDF'deki büyük grafik performans bütçeleri ileri graph profili için ayrıca ölçülür.
+
+| Çıktı hedefi | Kaynak veya değerlendirilen veri | Kabul ölçütü |
+| --- | --- | --- |
+| Chorono projesi | Düzenlenebilir PBR/graph, model/doku verileri, kimlikler ve yerleşim. | Dosya saklanıp açıldığında aynı slot bağları, grafik ve viewport görünümü. Yükleme sırasında cache yeniden üretilir. |
+| Viewport · mevcut | Desteklenen PBR kontrolleri, kaynak dokular ve değerlendirilen color/number graph portları. | Sabit poz ve ışıkla görünür değişiklik, etkilenmesi gereken parçalar ve etkilenmeyen slotlar. |
+| GLB · mevcut temel profil | O karede değerlendirilmiş yüzey faktörleri, bağlı dokular ve örneğin `KHR_materials_specular` uzantısı. | Yeniden içe aktarılan yüzey, izin verilen toleransta aynı. İleri graph ve özgün materyal kimlikleri için düzenleme kaynağı olarak Chorono projesi kullanılır. |
+| Doku bake · plan | Seçilmiş UV kanalı, çözünürlük, zaman, renk rolü ve renderer profiline göre üretilmiş doku. | Üretim raporunda örnekleme bilgisi ve beklenen kayıplar. Aynı kaynak revizyonu ve ayarlarla yeniden üretilebilir. |
+
+## Doğrulama sahneleri
+
+| Sahne | Beklenen davranış |
+| --- | --- |
+| Kapı · PDF §17 ve §18 | Gerçek GLB'de Door A ve Door B aynı mesh'i ve üç materyali kullanır. Metal ve cam etiketleri korunur, boya düzenlemesi ortak kaynak kullanımlarında görünür. Bu dilimde geniş/kompakt kullanım listesi ve mevcut Graph → GLB regresyonu doğrulanır. İleride Door B Make Unique sonrası yalnız B değişir. |
+| Sert yüzey · PDF §10 ve §18 | Planlanan testte slot 1/2/7 sırası değiştirilir. Yüzlerin ataması korunur. Bir slot silinince tanı veya yeniden bağlama gerekir. Extrude ve Subdivision sonrası kaynak yüz dağılımı kontrol edilir. |
+| Etiket/ORM · PDF §13 ve §18 | Planlanan testte taban UV0, etiket UV1, ortak ORM ham kanallarla örneklenir. UV1 yoksa uyarı görünür. Kaydet/aç ve glTF çevriminde seçimler aynı sonucu verir. |
+| Kart örneği · PDF §8/9 ve §18 | Mevcut iki uniform Color kartı 0,5'te `#bc00bc` üretir. İleri testlerde fotoğraf alfa bileşimi, Blend yön eşlemesi, birden çok port ve maskenin kanal seçimi doğrulanır. |
+| Cam · PDF §14 ve §18 | Açık, kesikli ve blend alfa örnekleri temel profilde doğrulanır. Transmission ile kalınlığın etkisi ilgili ileri renderer ve çıktı profili açıldığında ayrı örnekle ölçülür. |
+
+Kapı kaynağı yaklaşık 2,05 m boyunda, Y-up ve +Z yönüne bakar. Harici dosyası yoktur. [Örnek kullanım ve yeniden üretim](../../../../examples/3d/README.md)
