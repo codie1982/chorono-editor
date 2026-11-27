@@ -234,7 +234,6 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   useEffect(() => ensureInteractionTracePersistence(), [])
   // Recovery mounts this workspace in the renderer, after the desktop preload.
   const desktop = isDesktopEditor()
-  const [desktopToolHost, setDesktopToolHost] = useState<HTMLDivElement | null>(null)
   const [desktopMode, setDesktopMode] = useState<DesktopMode>('2d')
   const [showHelperDocs, setShowHelperDocs] = useState(false)
   const [showProjectDrawer, setShowProjectDrawer] = useState(false)
@@ -1887,7 +1886,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
       moveLayerInTree(sourceId, target.parentId, targetIndex + (zone === 'after' ? 1 : 0))
     },
   }
-  const showDesktopTools = desktop && (detail.session ? !!detail.session.animation : editing2d)
+  const showDesktopTools = desktop && !detail.session && editing2d
   // ── Render ───────────────────────────────────────────────────────────────
   return (
     <div data-desktop-ui={desktop ? '' : undefined} className={`flex min-w-0 flex-col h-dvh text-gray-200 overflow-hidden ${desktop ? 'desktop-shell' : 'bg-gray-950'}`}>
@@ -2676,10 +2675,10 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
           </div>}
           {desktop && <DesktopHelperDocs open={showHelperDocs} onClose={() => setShowHelperDocs(false)} />}
           {detail.session && <ItemDetailWorkspace key={detail.session.id} session={detail.session} editor={editor}
-            timeMs={detailTimeMs} onClose={detail.close} desktop={desktop} toolHost={desktopToolHost} />}
+            timeMs={detailTimeMs} onClose={detail.close} desktop={desktop} />}
         </div>
-        {showDesktopTools && <aside className="desktop-tool-rail" aria-label="Viewport tool rail" data-panel={detail.session ? 'itemDetail' : 'canvas'}>
-          <div ref={setDesktopToolHost}>{!detail.session && <ToolGroup {...viewportTools} vertical />}</div>
+        {showDesktopTools && <aside className="desktop-tool-rail" aria-label="Viewport tool rail" data-panel="canvas">
+          <ToolGroup {...viewportTools} vertical />
         </aside>}
         </div>
       </DockDragProvider>

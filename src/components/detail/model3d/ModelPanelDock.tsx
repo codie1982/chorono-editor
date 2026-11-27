@@ -74,7 +74,7 @@ export function ModelPanelDock({ registry, focused, workspace, desktop }: { regi
         </div>
         {desktop ? <div className="relative min-h-0 flex-1 overflow-hidden">
           <div ref={compactViewport} className="absolute inset-0 overflow-hidden" role="tabpanel" aria-label="3D Viewport"
-            aria-hidden={compactViewportHidden || undefined} style={{ visibility: compactViewportHidden ? 'hidden' : undefined }}>
+            aria-hidden={compactViewportHidden || undefined} hidden={compactViewportHidden}>
             {registry.get('viewport')?.render()}
           </div>
           {compactViewportHidden && <div className="absolute inset-0 overflow-hidden" role="tabpanel" aria-label={registry.get(activeCompactPanel)?.title}>

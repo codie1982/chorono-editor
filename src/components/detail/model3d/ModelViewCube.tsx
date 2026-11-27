@@ -36,7 +36,7 @@ interface Drag { pointerId: number; x: number; y: number; start: ModelViewCamera
  * unobtrusive edge hit regions retain the 26 canonical directions without a
  * drawn 3×3 face grid. Pointer drag orbits with the existing camera gesture;
  * no GPU context, scene source, history entry or global listener is owned. */
-export function ModelViewCube({ camera, onCamera }: { camera: ModelViewCamera; onCamera(camera: ModelViewCamera): void }) {
+export function ModelViewCube({ camera, onCamera, compact }: { camera: ModelViewCamera; onCamera(camera: ModelViewCamera): void; compact?: boolean }) {
   const drag = useRef<Drag | null>(null), animation = useRef<number | null>(null), latestCamera = useRef(camera), latestCallback = useRef(onCamera)
   latestCamera.current = camera; latestCallback.current = onCamera
   useEffect(() => () => { if (animation.current !== null) cancelAnimationFrame(animation.current) }, [])
@@ -94,8 +94,8 @@ export function ModelViewCube({ camera, onCamera }: { camera: ModelViewCamera; o
   const compass = camera.yaw * Math.PI / 180
   const roll = (camera.roll ?? 0) * Math.PI / 180
   const compassPoint = (x: number, y: number) => ({ x: x * Math.cos(roll) - y * Math.sin(roll), y: x * Math.sin(roll) + y * Math.cos(roll) })
-  return <div className="absolute top-3 right-3 z-10 w-44 rounded-lg border border-slate-500/70 bg-slate-950/85 p-1 shadow-lg select-none" aria-label="3D view navigation">
-    <svg viewBox="-88 -88 176 176" className="block h-40 w-full touch-none cursor-grab active:cursor-grabbing focus-visible:outline focus-visible:outline-cyan-300" role="group" tabIndex={0}
+  return <div className={`absolute top-3 right-3 z-10 ${compact ? 'w-28' : 'w-44'} rounded-lg border border-slate-500/70 bg-slate-950/85 p-1 shadow-lg select-none`} aria-label="3D view navigation">
+    <svg viewBox="-88 -88 176 176" className={`block ${compact ? 'h-24' : 'h-40'} w-full touch-none cursor-grab active:cursor-grabbing focus-visible:outline focus-visible:outline-cyan-300`} role="group" tabIndex={0}
       aria-label="View cube; click a face, edge or corner, drag to orbit, or use arrow keys"
       onKeyDown={event => {
         if (event.target !== event.currentTarget) return
@@ -150,7 +150,7 @@ export function ModelViewCube({ camera, onCamera }: { camera: ModelViewCamera; o
     <div className="mt-1 flex justify-center gap-1 border-t border-slate-700 pt-1" role="group" aria-label="3D projection">
       {([['perspective', 'Perspective'], ['orthographic', 'Orthographic'], ['isometric', 'Isometric']] as const).map(([preset, label]) =>
         <button key={preset} type="button" aria-label={`${label} view`} title={`${label} view`} aria-pressed={preset === 'isometric' ? isIsometric : preset === camera.projection && !isIsometric}
-          className="flex h-7 min-w-8 items-center justify-center rounded border border-slate-600 bg-slate-800 text-slate-100 hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-cyan-300 aria-pressed:bg-sky-700"
+          className={`flex h-7 ${compact ? 'min-w-7' : 'min-w-8'} items-center justify-center rounded border border-slate-600 bg-slate-800 text-slate-100 hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-cyan-300 aria-pressed:bg-sky-700`}
           onClick={() => onCamera(modelViewPreset(camera, preset))}><ProjectionIcon kind={preset} /></button>)}
     </div>
   </div>

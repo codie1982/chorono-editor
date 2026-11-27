@@ -1,22 +1,21 @@
 'use client'
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import type { Model3DData, Model3DResource } from '@/lib/model3d/types'
 import type { ModelGizmo, ModelInspection, ModelResourceLookup, ModelSelection, ModelViewCamera } from '@/lib/model3d/inspection/types'
 import { cameraGesture } from '@/lib/model3d/source/cameraGesture'
-import { inspectionPointerMode, modelViewPreset, modelViewPresetForKey, type ModelViewPreset } from '@/lib/model3d/inspection/viewPresets'
+import { inspectionPointerMode, MODEL_VIEW_LABELS, modelViewPreset, modelViewPresetForKey, type ModelViewPreset } from '@/lib/model3d/inspection/viewPresets'
 import { PointerGestureSession } from '@/components/canvas/interactions/PointerGestureSession'
 import { ModelGizmoSession } from './ModelGizmoSession'
-import { ModelViewportTools } from './ModelViewportTools'
-import { createPortal } from 'react-dom'
-import { DesktopMenuSlot, editorMenuAction } from '@/components/desktop/DesktopMenuBar'
-import { DesktopToolPopover } from '@/components/desktop/DesktopToolPopover'
+import { ModelViewportToolbar, type ModelViewportMenu } from './ModelViewportToolbar'
+import type { ModelViewportLayoutControls } from './ModelViewportLayout'
+import type { ModelViewportPanePreferences } from './modelViewportPreferences'
 import { ModelSelectionControls, ModelSelectionRegion, type ModelSelectionStyle } from './ModelSelectionControls'
 import { SelectionRegionSession } from '@/components/canvas/interactions/SelectionRegionSession'
 import { selectionModeForModifiers, type SelectionMode, type SelectionRegion } from '@/lib/selection/selectionGesture'
 import type { SelectionContainMode } from '@/lib/selection/canvasShapes'
 import { modelSelectionFromKey, modelSelectionKey } from '@/lib/model3d/inspection/modelSelection'
 import { ModelViewCube } from './ModelViewCube'
-import { MODEL_VIEWPORT_TOOLS, modelViewportToolForKey, type ModelViewportTool } from '@/lib/model3d/inspection/viewportTools'
+import { modelViewportToolForKey, type ModelViewportTool } from '@/lib/model3d/inspection/viewportTools'
 import { transformSelection, type ModelAxis, type ModelTransformTool } from '@/lib/model3d/inspection/transformSelection'
 import { PRIMITIVE_SELECTION_INSTANCE, type PrimitiveKind } from '@/lib/model3d/modeling/poly/primitiveSource'
 import type { ModelWorkspace } from './modelWorkspaces'
@@ -32,32 +31,37 @@ import type { PolyEditSelection, PolyProjection } from '@/lib/model3d/modeling/p
 import { primitiveMeshSnapshot } from '@/lib/model3d/modeling/poly/meshSnapshot'
 import { ModelPolyOverlay } from './ModelPolyOverlay'
 import { SCENE_OBJECT_SELECTION_INSTANCE, viewFromCamera } from '@/lib/model3d/source/modelSceneObjects'
-/** Model-only inspection surface inside the common shell. View camera/selection
- * are ephemeral. Only the explicit Use view action commits an authored camera.
- * All pointer owners are disposed on scope change/unmount; no playback rAF here. */
-export function ModelViewport({ model, resource, lookup, selection, selections, isolated, onSelect, onSelectMany, camera, onCamera, onUseView, workspace,
+import { viewFromSceneLight } from '@/lib/model3d/inspection/sceneLightView'
+import styles from './ModelViewport.module.css'
+
+/** One inspection pane over a shared model resource. Its local view and source
+ * preview borrow the authored scene without writing it. Source operations use
+ * explicit commands. Hidden panes suspend drawing and release pointer owners. */
+export function ModelViewport({ model, resource, lookup, selection, selections, isolated, onSelect, onSelectMany, pane, onPaneChange, controls, index, onUseView, workspace,
   onMeasurementChange, sourceDisabled, onSelectAll, onDeleteSelected, onOpenContextMenu,
   addAssets, candidate, onCandidate, canAddPrimitive, canAddModel, canAddSceneObject, onAddPrimitive, onAddModel, onAddCamera, onAddLight, editSelection, onEditPick, onExitEditMode, outputAspect = 1,
-  desktop, toolHost }: {
-  desktop?: boolean; toolHost?: HTMLElement | null
+  desktop }: {
+  desktop?: boolean; pane: ModelViewportPanePreferences; onPaneChange(patch: Partial<ModelViewportPanePreferences>): void
+  controls: ModelViewportLayoutControls; index: number
   model: ModelClipEditor; resource?: Model3DResource; lookup: ModelResourceLookup; selection?: ModelSelection; selections: readonly ModelSelection[]; isolated?: readonly ModelSelection[];
   onSelect(s?: ModelSelection, mode?: SelectionMode): void; onSelectMany(s: readonly ModelSelection[], mode: SelectionMode): void;
-  camera: ModelViewCamera; onCamera(c: ModelViewCamera): void; onUseView(camera: ModelViewCamera): void; workspace: ModelWorkspace
+  onUseView(camera: ModelViewCamera): void; workspace: ModelWorkspace
   onMeasurementChange(patch: Partial<ModelMeasurementSettings>): void; sourceDisabled: boolean; outputAspect?: number
   onSelectAll(): void; onDeleteSelected(): void; onOpenContextMenu(target: ModelSelection | undefined, x: number, y: number): void
   addAssets: readonly ModelAddAsset[]; canAddPrimitive: boolean; canAddModel: boolean; canAddSceneObject: boolean
   candidate: string; onCandidate(id: string): void
   onAddPrimitive(kind: PrimitiveKind): void; onAddModel(assetId: string): void
-  onAddCamera(projection: 'perspective' | 'orthographic'): void; onAddLight(kind: 'directional' | 'point' | 'spot'): void
+  onAddCamera(projection: 'perspective' | 'orthographic', view: ModelViewCamera): void
+  onAddLight(kind: 'directional' | 'point' | 'spot', view: ModelViewCamera): void
   editSelection?: PolyEditSelection; onEditPick?(ids: readonly string[], mode: SelectionMode): void
   onExitEditMode?(): void
 }) {
-  const canvas = useRef<HTMLCanvasElement>(null), host = useRef<HTMLDivElement>(null), area = useRef<HTMLDivElement>(null), addHost = useRef<HTMLDivElement>(null), latest = useRef(model)
+  const canvas = useRef<HTMLCanvasElement>(null), host = useRef<HTMLDivElement>(null), area = useRef<HTMLDivElement>(null), latest = useRef(model)
   latest.current = model
   const [areaSize, setAreaSize] = useState({ width: 600, height: 400 }), [gizmo, setGizmo] = useState<ModelGizmo | null>(null), [error, setError] = useState<string | null>(null)
   const [renderRevision, setRenderRevision] = useState(0)
-  const [showSettings, setShowSettings] = useState(false), [showAdd, setShowAdd] = useState(false), [showGrid, setShowGrid] = useState(true)
-  const [cameraPreview, setCameraPreview] = useState('inspection')
+  const [menu, setMenu] = useState<ModelViewportMenu | null>(null), [showGrid, setShowGrid] = useState(true)
+  const [sourceRemoved, setSourceRemoved] = useState(false)
   const [safeArea, setSafeArea] = useState(false), [frameShape, setFrameShape] = useState<ViewportFrame>('fill')
   const [clipNear, setClipNear] = useState(.001), [clipFar, setClipFar] = useState(10000)
   const [hoveredAxis, setHoveredAxis] = useState<ModelAxis | null>(null), [activeAxis, setActiveAxis] = useState<ModelAxis | null>(null)
@@ -68,21 +72,34 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   const [polyProjection, setPolyProjection] = useState<PolyProjection | null>(null)
   const gesture = useRef<{ dispose?(): void; cancel(...args: never[]): void } | null>(null)
   const nativeGesture = useRef<{ start: ModelViewCamera } | null>(null)
-  const currentCamera = useRef(camera), currentOnCamera = useRef(onCamera)
+  const currentCamera = useRef(pane.camera), changePane = useRef(onPaneChange)
+  changePane.current = onPaneChange
   const data = model.previewLayer.model3d!, measurement = modelMeasurement(data)
-  const previewSource = data.sceneObjects?.objects.find(object => object.kind === 'camera' && object.id === cameraPreview)
-  const viewedCamera = previewSource?.kind === 'camera' ? viewFromCamera(previewSource) : camera
-  currentCamera.current = viewedCamera; currentOnCamera.current = onCamera
-  const emitCamera = (next: ModelViewCamera) => { currentCamera.current = next; setCameraPreview('inspection'); currentOnCamera.current(next) }
+  const sources = data.sceneObjects?.objects ?? []
+  const previewSource = sources.find(object => object.id === pane.sourceId)
+  const viewedCamera = useMemo(() => previewSource?.kind === 'camera' ? viewFromCamera(previewSource) : previewSource?.kind === 'light'
+    ? viewFromSceneLight(previewSource, pane.camera, pane.pointDirection && modelViewPreset(pane.camera, pane.pointDirection)) : pane.camera,
+  [previewSource, pane.camera, pane.pointDirection])
+  const viewName = previewSource?.name ?? MODEL_VIEW_LABELS[pane.preset ?? viewedCamera.projection]
+  currentCamera.current = viewedCamera
+  const emitCamera = (next: ModelViewCamera, preset?: ModelViewPreset) => {
+    currentCamera.current = next; setSourceRemoved(false)
+    changePane.current({ camera: next, sourceId: undefined, preset, pointDirection: undefined })
+  }
   const gridVisible = workspace !== 'render' && showGrid
+  // A shared clustered surface warms one camera configuration at a time.
+  // Other panes draw synchronously so mixed projections cannot restart it.
+  const allowClustered = workspace === 'render' && controls.active && controls.visible
   const view: ModelInspection = { camera: viewedCamera, selection, selections, isolated, showGrid: gridVisible, grid: measurement, clipNear, clipFar }
   useEffect(() => {
-    if (!showAdd || desktop) return
-    const outside = (event: globalThis.PointerEvent) => { if (!addHost.current?.contains(event.target as Node)) setShowAdd(false) }
-    const escape = (event: globalThis.KeyboardEvent) => { if (event.key === 'Escape') { setShowAdd(false); addHost.current?.querySelector<HTMLButtonElement>('[aria-label="Add 3D object"]')?.focus() } }
-    document.addEventListener('pointerdown', outside); document.addEventListener('keydown', escape)
-    return () => { document.removeEventListener('pointerdown', outside); document.removeEventListener('keydown', escape) }
-  }, [showAdd, desktop])
+    if (!pane.sourceId || previewSource) return
+    setSourceRemoved(true)
+    changePane.current({ sourceId: undefined, pointDirection: undefined, camera: modelViewPreset(pane.camera, 'perspective'), preset: 'perspective' })
+  }, [pane.sourceId, pane.camera, previewSource])
+  useEffect(() => {
+    if (controls.active && controls.visible) return
+    gesture.current?.cancel(); nativeGesture.current = null; setMenu(null)
+  }, [controls.active, controls.visible])
   useEffect(() => {
     const observer = new ResizeObserver(entries => { const r = entries[0].contentRect; setAreaSize({ width: Math.max(1, r.width), height: Math.max(1, r.height) }) })
     if (area.current) observer.observe(area.current)
@@ -120,26 +137,35 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
     element.addEventListener('wheel', wheel, { passive: false })
     return () => { element.removeEventListener('gesturestart', start); element.removeEventListener('gesturechange', change); element.removeEventListener('gestureend', end); element.removeEventListener('wheel', wheel) }
   }, [resource, size.height])
-  useEffect(() => resource?.subscribeRealtime?.(() => setRenderRevision(value => value + 1)), [resource])
+  useEffect(() => allowClustered ? resource?.subscribeRealtime?.(() => setRenderRevision(value => value + 1)) : undefined, [resource, allowClustered])
   useEffect(() => {
     const element = canvas.current, ctx = element?.getContext('2d')
-    if (!element || !ctx || !resource) return
+    if (!controls.visible || !element || !ctx || !resource) return
     const ratio = Math.min(devicePixelRatio || 1, 2048 / Math.max(size.width, size.height))
     element.width = Math.ceil(size.width * ratio); element.height = Math.ceil(size.height * ratio)
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0); ctx.clearRect(0, 0, size.width, size.height)
     try {
-      resource.draw(ctx, data, size.width, size.height, lookup, view, workspace === 'render')
+      resource.draw(ctx, data, size.width, size.height, lookup, view, allowClustered)
       setGizmo(editSelection?.mode !== 'object' && editSelection ? null : resource.inspector?.gizmo(data, size.width, size.height, view, lookup) ?? null)
       setPolyProjection(editSelection ? resource.inspector?.poly?.project(data, editSelection.objectId, size.width, size.height, view, lookup) ?? null : null)
       setError(null)
     }
     catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)); setGizmo(null); setPolyProjection(null) }
-  }, [resource, data, size.width, size.height, viewedCamera, selection, selections, isolated, lookup, workspace, showGrid, clipNear, clipFar, editSelection?.objectId, editSelection?.mode, renderRevision])
+  }, [resource, data, size.width, size.height, viewedCamera, selection, selections, isolated, lookup, gridVisible, clipNear, clipFar, editSelection?.objectId, editSelection?.mode, renderRevision, controls.visible, allowClustered])
   const frame = () => {
     try { const result = resource?.inspector?.frame(data, view, lookup); if (result) emitCamera({ ...viewedCamera, targetX: result.target.x, targetY: result.target.y, targetZ: result.target.z, distance: result.distance, orthoHeight: result.orthoHeight }) }
     catch (failure) { setError(String(failure)) }
   }
-  const preset = (name: ModelViewPreset) => emitCamera(modelViewPreset(viewedCamera, name))
+  const preset = (name: ModelViewPreset) => emitCamera(modelViewPreset(pane.camera, name), name)
+  /** A menu selection changes only this pane. Source IDs are resolved from
+   * the same scene even when two source objects share a name. */
+  const chooseView = (value: string) => {
+    setSourceRemoved(false)
+    if (value === 'inspection') { onPaneChange({ sourceId: undefined, pointDirection: undefined }); return }
+    if (value.startsWith('preset:')) { preset(value.slice(7) as ModelViewPreset); return }
+    const source = sources.find(item => value === `source:${item.id}`)
+    if (source) onPaneChange({ sourceId: source.id, pointDirection: undefined })
+  }
   const chooseTool = (next: ModelViewportTool) => { gesture.current?.cancel(); gesture.current = null; setTool(next); host.current?.focus({ preventScroll: true }) }
   const transformTool: ModelTransformTool | null = tool === 'move' || tool === 'rotate' || tool === 'scale' ? tool : tool === 'select' ? 'move' : null
   const primitive = selection?.instanceId === PRIMITIVE_SELECTION_INSTANCE
@@ -158,38 +184,28 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
     gesture.current = new ModelGizmoSession({ pointerId: event.pointerId, currentTarget: event.currentTarget, clientX: event.clientX, clientY: event.clientY },
       model, () => latest.current, selection, transformTool, axis, projected, () => { gesture.current = null; setActiveAxis(null) })
   }
-  /** Use the same view-local state when opening from the rail or menu bar. */
-  const openAdd = (open: boolean) => { setShowSettings(false); setShowAdd(open) }
-  const openSettings = (open: boolean) => { setShowAdd(false); setShowSettings(open) }
-  const addMenu = <ModelAddMenu assets={addAssets} candidate={candidate} onCandidate={onCandidate} openLeft={desktop}
-    canAddPrimitive={canAddPrimitive} canAddModel={canAddModel} canAddSceneObject={canAddSceneObject} viewportWidth={size.width}
-    onAddPrimitive={kind => { try { onAddPrimitive(kind); setShowAdd(false); setError(null) } catch (failure) { setError(String(failure)) } }}
-    onAddModel={id => { try { onAddModel(id); setShowAdd(false); setError(null) } catch (failure) { setError(String(failure)) } }}
-    onAddCamera={projection => { try { onAddCamera(projection); setShowAdd(false); setError(null) } catch (failure) { setError(String(failure)) } }}
-    onAddLight={kind => { try { onAddLight(kind); setShowAdd(false); setError(null) } catch (failure) { setError(String(failure)) } }} />
-  const settingsPanel = <ModelViewportSettings embedded={desktop} settings={measurement} showGrid={showGrid} gridAvailable={workspace !== 'render'} onShowGrid={setShowGrid}
+  /** Finish one source command through either the pane trigger or the
+   * desktop Create menu. A failure leaves its controls available for retry. */
+  const addObject = (action: () => void) => {
+    try { action(); setMenu(null); setError(null); host.current?.focus({ preventScroll: true }) }
+    catch (failure) { setError(String(failure)) }
+  }
+  const addMenu = <ModelAddMenu assets={addAssets} candidate={candidate} onCandidate={onCandidate}
+    canAddPrimitive={canAddPrimitive} canAddModel={canAddModel} canAddSceneObject={canAddSceneObject}
+    onAddPrimitive={kind => addObject(() => onAddPrimitive(kind))} onAddModel={id => addObject(() => onAddModel(id))}
+    onAddCamera={projection => addObject(() => onAddCamera(projection, viewedCamera))} onAddLight={kind => addObject(() => onAddLight(kind, viewedCamera))} />
+  const settingsPanel = <ModelViewportSettings settings={measurement} showGrid={showGrid} gridAvailable={workspace !== 'render'} onShowGrid={setShowGrid}
     onChange={onMeasurementChange} disabled={sourceDisabled || !resource?.inventory}
-    cameraPreview={cameraPreview} onCameraPreview={setCameraPreview} cameras={data.sceneObjects?.objects.filter(object => object.kind === 'camera') ?? []}
+    pane={pane} sources={sources} onView={chooseView} layout={controls.layout} onLayout={controls.onLayout}
+    onToolbar={toolbar => onPaneChange({ toolbar })} onPointDirection={pointDirection => onPaneChange({ pointDirection })}
     safeArea={safeArea} onSafeArea={setSafeArea}
     clipNear={clipNear} clipFar={clipFar} onClipNear={setClipNear} onClipFar={setClipFar}
     frame={frameShape} onFrame={setFrameShape} onUseView={() => onUseView(viewedCamera)} onFrameSelection={frame} />
-  const tools = <ModelViewportTools tool={tool} onChange={chooseTool} vertical={desktop}>
-    {desktop && <>
-      <DesktopToolPopover label="Add 3D object" icon={<AddObjectIcon />} open={showAdd} onOpenChange={openAdd}>{addMenu}</DesktopToolPopover>
-      <DesktopToolPopover label="Viewport settings" icon={<SettingsIcon />} open={showSettings} onOpenChange={openSettings} wide>{settingsPanel}</DesktopToolPopover>
-    </>}
-    {tool === 'select' && <ModelSelectionControls style={selectionStyle} onStyle={setSelectionStyle} containment={containment} onContainment={setContainment} />}
-  </ModelViewportTools>
-  return <div className="flex flex-col flex-1 min-h-0 min-w-0">
-    {desktop ? toolHost && createPortal(tools, toolHost) : tools}
-    {desktop && toolHost && <>
-      <DesktopMenuSlot name="Create" sections={[{ label: '3D objects', items: [editorMenuAction('Add 3D object…', () => openAdd(true))] }]} />
-      <DesktopMenuSlot name="Tools" sections={[{ label: 'Viewport', items: [
-        ...MODEL_VIEWPORT_TOOLS.map(item => editorMenuAction(item.label, () => chooseTool(item.id))),
-        editorMenuAction('Viewport settings…', () => openSettings(true)),
-      ] }]} />
-    </>}
-    <div ref={area} className="relative flex-1 min-h-48 min-w-0 overflow-hidden bg-[#080f1c]">
+  return <section aria-label={`3D viewport ${index + 1}`} className={styles.viewport} data-edge={pane.toolbar} data-active={controls.active}>
+    <ModelViewportToolbar menu={menu} onMenu={setMenu} edge={pane.toolbar} tool={tool} onTool={chooseTool} add={addMenu} settings={settingsPanel}
+      desktopCommands={!!desktop && controls.active && controls.visible}
+      selectionControls={tool === 'select' && <ModelSelectionControls style={selectionStyle} onStyle={setSelectionStyle} containment={containment} onContainment={setContainment} />} />
+    <div ref={area} className="relative flex-1 min-h-0 min-w-0 overflow-hidden">
     <div ref={host} className="absolute overflow-hidden bg-gray-900 outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
       style={{ width: size.width, height: size.height, left: (areaSize.width - size.width) / 2, top: (areaSize.height - size.height) / 2 }}
       onContextMenu={e => e.preventDefault()} tabIndex={0}
@@ -214,7 +230,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
         if (!action) return
         e.preventDefault(); e.stopPropagation(); action === 'frame' ? frame() : preset(action)
       }}>
-      <canvas ref={canvas} id="model-detail-canvas" aria-label="3D model view" className={`absolute inset-0 w-full h-full touch-none ${tool === 'pan' ? 'cursor-grab' : tool === 'orbit' ? 'cursor-move' : 'cursor-default'}`} onPointerDown={e => {
+      <canvas ref={canvas} id={index === 0 ? 'model-detail-canvas' : `model-detail-canvas-${index + 1}`} aria-label="3D model view" className={`absolute inset-0 w-full h-full touch-none ${tool === 'pan' ? 'cursor-grab' : tool === 'orbit' ? 'cursor-move' : 'cursor-default'}`} onPointerDown={e => {
         if (!resource || gesture.current) return
         e.preventDefault(); host.current?.focus({ preventScroll: true })
         const start = { x: e.clientX, y: e.clientY }, bounds = e.currentTarget.getBoundingClientRect(), original = currentCamera.current
@@ -256,7 +272,8 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
             if (!moved && e.button === 2) onOpenContextMenu(resource.inspector?.pick(data, p.clientX - bounds.left, p.clientY - bounds.top, size.width, size.height, view, lookup) ?? undefined, p.clientX, p.clientY)
             gesture.current = null
           },
-          cancel: () => { emitCamera(original); gesture.current = null }, error: failure => setError(String(failure)), diagnostics: { owner: 'model3d.inspection' },
+          cancel: () => { currentCamera.current = original; changePane.current(pane); gesture.current = null },
+          error: failure => setError(String(failure)), diagnostics: { owner: 'model3d.inspection' },
         }, { pointerId: e.pointerId, currentTarget: e.currentTarget, button: e.button })
       }} />
       <ModelSelectionRegion region={selectionRegion} width={size.width} height={size.height} />
@@ -267,39 +284,16 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
         canTransform={!!transformTool && (!!data.content || selection.instanceId === SCENE_OBJECT_SELECTION_INSTANCE)} width={size.width} height={size.height} hoveredAxis={hoveredAxis} activeAxis={activeAxis}
         onHover={setHoveredAxis} onBegin={beginGizmo} onNudge={nudge} />}
       {safeArea && <div className="pointer-events-none absolute z-[5] inset-[5%] border border-dashed border-slate-100/70" aria-label="90 percent camera safe area" />}
-      <ModelViewCube camera={viewedCamera} onCamera={emitCamera} />
-      {!desktop && <div ref={addHost} className="absolute left-2 top-2 z-20 flex flex-col gap-1" role="toolbar" aria-label="Viewport menu">
-        <button type="button" aria-label="Add 3D object" title="Add 3D object" aria-expanded={showAdd} aria-controls="model3d-add-menu"
-          className="flex h-8 w-8 items-center justify-center rounded border border-slate-500 bg-slate-900/90 text-white hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-cyan-300"
-          onClick={() => openAdd(!showAdd)}><AddObjectIcon /></button>
-        <button type="button" aria-label="Viewport settings" title="Viewport settings" aria-expanded={showSettings} aria-controls="model3d-viewport-settings"
-          className="flex h-8 w-8 items-center justify-center rounded border border-slate-500 bg-slate-900/90 text-white hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-cyan-300"
-          onClick={() => openSettings(!showSettings)}><SettingsIcon /></button>
-        {showAdd && <div id="model3d-add-menu">{addMenu}</div>}
-      </div>}
-      {!desktop && showSettings && <div id="model3d-viewport-settings">{settingsPanel}</div>}
+      {size.width >= 220 && size.height >= 165 && <ModelViewCube camera={viewedCamera} onCamera={emitCamera}
+        compact={controls.layout !== 'single' || size.width < 360 || size.height < 250} />}
+      <p aria-label="Current viewport view" title={viewName} className="pointer-events-none absolute left-2 top-2 max-w-[calc(100%-1rem)] truncate rounded bg-gray-950/85 px-2 py-1 text-xs text-slate-100">{viewName}</p>
+      {sourceRemoved && <p role="status" className="pointer-events-none absolute bottom-8 left-2 right-2 text-xs text-amber-200">View source is unavailable. Showing the perspective view.</p>}
       {gridVisible && <p aria-label="Visible grid spacing" className="pointer-events-none absolute bottom-2 left-2 rounded bg-gray-950/85 px-2 py-1 text-xs text-slate-200">
         1 major square = {formatModelLength(visibleGridStep(viewedCamera, size.width, size.height, measurement.gridBaseMeters), measurement)}
       </p>}
-      {!resource && <p className="absolute top-4 left-4 text-sm text-gray-400">Preparing 3D source…</p>}
+      {!resource && <p className="absolute top-10 left-2 text-sm text-gray-400">Preparing 3D source…</p>}
       {error && <p role="alert" className="absolute bottom-2 left-2 right-2 text-xs text-amber-200 bg-gray-950 p-2">{error}</p>}
     </div>
     </div>
-  </div>
-}
-
-/** Cube with a small plus marks creation of a scene object. */
-function AddObjectIcon() {
-  return <svg aria-hidden="true" width="19" height="19" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-    <path d="m9 2 7 4v6M9 2 2 6v8l7 4 4-2M2 6l7 4 7-4M9 10v8" />
-    <path d="M16 13v6m-3-3h6" stroke="#67e8f9" strokeWidth="1.8" />
-  </svg>
-}
-
-/** Compact settings glyph below the viewport's Add object control. */
-function SettingsIcon() {
-  return <svg aria-hidden="true" width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M8.5 2h3l.5 2 1.6.7 1.8-1 2.1 2.1-1 1.8.7 1.6 2 .5v3l-2 .5-.7 1.6 1 1.8-2.1 2.1-1.8-1-1.6.7-.5 2h-3l-.5-2-1.6-.7-1.8 1-2.1-2.1 1-1.8-.7-1.6-2-.5v-3l2-.5.7-1.6-1-1.8 2.1-2.1 1.8 1L8 4l.5-2Z" />
-    <circle cx="10" cy="10" r="2.5" />
-  </svg>
+  </section>
 }

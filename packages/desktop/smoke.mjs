@@ -31,7 +31,7 @@ async function resizeWindow(application, page, width, height) {
   await page.waitForFunction(([w, h]) => innerWidth === w && innerHeight === h, [width, height])
 }
 
-/** The dock and tools occupy distinct columns, even at the minimum width. */
+/** The 2D dock and tools occupy distinct columns, even at the minimum width. */
 async function assertRightRail(page, toolName) {
   const rail = page.getByRole('complementary', { name: 'Viewport tool rail' })
   await rail.getByRole('toolbar', { name: toolName, exact: true }).waitFor()
@@ -262,6 +262,66 @@ async function createNamedScene(page, name) {
   await dialog.waitFor({ state: 'hidden' })
 }
 
+/** Open the settings of one pane through its own reachable tool button. */
+async function openViewportSettings(pane) {
+  const trigger = pane.getByRole('button', { name: 'Viewport settings', exact: true })
+  if (await trigger.getAttribute('aria-expanded') !== 'true') await trigger.click()
+  const settings = pane.getByRole('region', { name: '3D viewport settings' })
+  await settings.waitFor()
+  return settings
+}
+
+/** Exercise shared scene state over all viewport presets, including mouse
+ * and keyboard resizing, pane-local camera/light choices and toolbar edges. */
+async function exerciseViewportLayout(page, screenshot) {
+  const pane = index => page.getByRole('region', { name: `3D viewport ${index}`, exact: true })
+  const count = page.getByRole('region', { name: /^3D viewport \d$/ })
+  const paneView = (index, name) => pane(index).locator('[aria-label="Current viewport view"]').filter({ hasText: name }).waitFor()
+  assert.equal(await page.getByRole('complementary', { name: 'Viewport tool rail' }).count(), 0)
+  await pane(1).getByRole('toolbar', { name: '3D viewport tools' }).waitFor()
+
+  for (const [layout, panes] of [['columns', 2], ['rows', 2], ['three', 3], ['four', 4]]) {
+    const settings = await openViewportSettings(pane(1))
+    await settings.getByRole('combobox', { name: 'Layout', exact: true }).selectOption(layout)
+    await pane(panes).waitFor()
+    assert.equal(await count.count(), panes)
+  }
+  await page.keyboard.press('Escape')
+  for (const [index, label] of [[2, 'Top'], [3, 'Camera 1'], [4, 'Point Light']]) {
+    const settings = await openViewportSettings(pane(index))
+    await settings.getByRole('combobox', { name: 'View source' }).selectOption({ label })
+    await page.keyboard.press('Escape')
+  }
+  await paneView(1, 'Perspective')
+  await paneView(2, 'Top')
+  await paneView(3, 'Camera 1')
+  await paneView(4, 'Point Light')
+  const columnHandle = page.getByRole('separator', { name: 'Resize viewport columns' })
+  const rowHandle = page.getByRole('separator', { name: 'Resize viewport rows' })
+  let previous = Number(await columnHandle.getAttribute('aria-valuenow'))
+  const handle = await columnHandle.boundingBox()
+  await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 4)
+  await page.mouse.down()
+  await page.mouse.move(handle.x + 40, handle.y + handle.height / 4, { steps: 4 })
+  await page.mouse.up()
+  assert.ok(Number(await columnHandle.getAttribute('aria-valuenow')) > previous)
+  previous = Number(await rowHandle.getAttribute('aria-valuenow'))
+  await rowHandle.press('ArrowDown')
+  assert.ok(Number(await rowHandle.getAttribute('aria-valuenow')) > previous)
+
+  const settings = await openViewportSettings(pane(2))
+  const position = settings.getByRole('combobox', { name: 'Toolbar position' })
+  for (const edge of ['right', 'bottom', 'left', 'top']) {
+    await position.selectOption(edge)
+    assert.equal(await pane(2).getAttribute('data-edge'), edge)
+    const viewport = await pane(2).boundingBox(), menu = await settings.boundingBox()
+    assert.ok(menu.x >= viewport.x && menu.x + menu.width <= viewport.x + viewport.width + 1)
+    assert.ok(menu.y >= viewport.y && menu.y + menu.height <= viewport.y + viewport.height + 1)
+  }
+  await page.keyboard.press('Escape')
+  if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-multi-viewport-smoke.png') })
+}
+
 /** Verify standalone scene creation without adding a 2D layer, and the Render workspace. */
 async function exerciseModes(application, page, screenshot) {
   const nav = page.getByRole('navigation', { name: 'Editor mode' })
@@ -274,13 +334,18 @@ async function exerciseModes(application, page, screenshot) {
   const workspace = page.getByRole('navigation', { name: '3D workspace · Beta' })
   await workspace.getByRole('button', { name: 'Modeling', exact: true }).waitFor()
   assert.ok(await mode('2D Graphics').isDisabled())
-  const rail = await assertRightRail(page, '3D viewport tools')
+  const firstViewport = page.getByRole('region', { name: '3D viewport 1', exact: true })
   await chooseCommand(page, 'Create', 'Add 3D object…')
   await page.getByRole('button', { name: /^Add Box/ }).click()
   await page.getByRole('button', { name: 'Add 3D object' }).click()
   await page.getByRole('button', { name: 'Add camera', exact: true }).click()
   await page.getByRole('button', { name: /^perspective$/i }).click()
+  await firstViewport.getByRole('button', { name: 'Add 3D object' }).click()
+  await page.getByRole('button', { name: 'Add light', exact: true }).click()
+  await page.getByRole('button', { name: /^point$/i }).click()
   await page.getByRole('treeitem', { name: 'Box', exact: true }).click()
+  await resizeWindow(application, page, 1440, 900)
+  await exerciseViewportLayout(page, screenshot)
   await workspace.getByRole('button', { name: 'Render', exact: true }).click()
   const render = page.getByRole('region', { name: 'Chorono Render settings' })
   assert.notEqual(await render.getByRole('combobox', { name: 'Render camera' }).inputValue(), '')
@@ -294,15 +359,17 @@ async function exerciseModes(application, page, screenshot) {
   await resizeWindow(application, page, 820, 560)
   await page.getByRole('tab', { name: 'Properties', exact: true }).click()
   await render.waitFor()
-  const settings = rail.getByRole('button', { name: 'Viewport settings', exact: true })
-  await settings.click()
-  const settingsPanel = page.getByRole('region', { name: '3D viewport settings' })
-  assert.ok((await settingsPanel.boundingBox()).x < (await settings.boundingBox()).x)
+  await page.getByRole('tab', { name: '3D Viewport', exact: true }).click()
+  const settings = firstViewport.getByRole('button', { name: 'Viewport settings', exact: true })
+  const settingsPanel = await openViewportSettings(firstViewport)
+  assert.ok((await settingsPanel.boundingBox()).y > (await settings.boundingBox()).y)
   if (screenshot) await page.screenshot({ path: join(root, 'build/desktop/3d-compact-smoke.png') })
   await page.keyboard.press('Escape')
   assert.equal(await settings.evaluate(element => element === document.activeElement), true)
   await resizeWindow(application, page, 1440, 900)
   await workspace.getByRole('button', { name: 'Modeling', exact: true }).click()
+  const restoredLight = page.getByRole('region', { name: '3D viewport 4', exact: true }).getByText('Point Light', { exact: true })
+  await restoredLight.waitFor()
   await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
   await createNamedScene(page, 'Orbit study')
   await workspace.getByRole('button', { name: 'Modeling', exact: true }).waitFor()
@@ -337,6 +404,7 @@ async function exerciseModes(application, page, screenshot) {
   await page.getByRole('tab', { name: 'Project', exact: true }).click()
   await page.getByRole('region', { name: 'Project tree' }).getByRole('button', { name: 'Stüdyo', exact: true }).dblclick()
   await page.getByRole('treeitem', { name: 'Box', exact: true }).waitFor()
+  await restoredLight.waitFor()
   assert.equal(await mode('3D Modeling').getAttribute('aria-pressed'), 'true')
   assert.equal(await page.getByRole('treeitem', { name: 'Sphere', exact: true }).count(), 0)
   await page.getByRole('button', { name: 'Cancel', exact: true }).click()

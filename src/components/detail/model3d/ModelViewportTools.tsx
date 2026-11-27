@@ -9,7 +9,7 @@ import { handleDesktopToolKeys } from '@/components/desktop/desktopToolKeys'
 export function ModelViewportTools({ tool, onChange, children, vertical }: { tool: ModelViewportTool; onChange(tool: ModelViewportTool): void; children?: ReactNode; vertical?: boolean }) {
   return <div role="toolbar" aria-label="3D viewport tools" aria-orientation={vertical ? 'vertical' : undefined}
     onKeyDown={vertical ? handleDesktopToolKeys : undefined}
-    className={`flex min-w-0 flex-nowrap items-center gap-1 ${vertical ? 'desktop-vertical-tools flex-col py-1' : 'overflow-x-auto border-b border-gray-700 bg-gray-900 px-2 py-1.5'}`}>
+    className={`flex flex-nowrap items-center gap-1 ${vertical ? 'desktop-vertical-tools flex-col' : 'w-max'}`}>
     {MODEL_VIEWPORT_TOOLS.map((item, index) => <button key={item.id} type="button" aria-pressed={tool === item.id}
       aria-label={item.label} title={`${item.label} · ${item.key}`} onClick={() => onChange(item.id)}
       className={`flex h-8 w-8 shrink-0 items-center justify-center rounded border focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-400 ${index === 4 && !vertical ? 'ml-2 ' : ''}${tool === item.id ? 'border-sky-500 bg-sky-800 text-white' : 'border-gray-700 bg-gray-800 text-slate-300 hover:bg-gray-700'}`}>

@@ -1,24 +1,27 @@
 'use client'
-import { useState, type ReactNode } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import type { ModelMeasurementSettings } from '@/lib/model3d/measurement/modelMeasurement'
 import { fromModelMeters, toModelMeters } from '@/lib/model3d/measurement/modelMeasurement'
 import type { ViewportFrame } from '@/lib/model3d/inspection/viewportFrame'
 import { ModelNumber } from './ModelNumber'
-import type { ModelSceneCamera } from '@/lib/model3d/source/modelSceneObjects'
+import type { ModelSceneObject } from '@/lib/model3d/source/modelSceneObjects'
+import { MODEL_VIEW_LABELS, type ModelViewPreset } from '@/lib/model3d/inspection/viewPresets'
+import { AXIS_VIEW_PRESETS, MODEL_VIEWPORT_LAYOUTS, VIEWPORT_TOOLBAR_EDGES,
+  type AxisViewPreset, type ModelViewportLayoutId, type ModelViewportPanePreferences, type ViewportToolbarEdge } from './modelViewportPreferences'
 
-type SectionId = 'camera' | 'guides' | 'frame' | 'depth' | 'units' | 'geometry'
-const initialOpen = new Set<SectionId>(['camera', 'guides'])
+type SectionId = 'view' | 'guides' | 'frame' | 'depth' | 'units' | 'geometry'
+const initialOpen = new Set<SectionId>(['view', 'guides'])
 const selectClass = 'w-full min-w-0 rounded border border-slate-600 bg-slate-800 px-2 py-1.5 text-xs text-slate-100 focus-visible:outline-2 focus-visible:outline-cyan-300'
 const actionClass = 'w-full rounded border border-slate-600 bg-slate-800 px-2 py-1.5 text-left text-xs text-slate-100 hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-cyan-300 disabled:opacity-40'
 
 /** A keyboard-accessible collapsible group. Mounting only expanded controls
  * keeps focus order aligned with the visible compact overlay menu. */
-function SettingsSection({ id, title, expanded, onToggle, children }: {
-  id: SectionId; title: string; expanded: boolean; onToggle(): void; children: ReactNode
+function SettingsSection({ title, expanded, onToggle, children }: {
+  title: string; expanded: boolean; onToggle(): void; children: ReactNode
 }) {
-  const contentId = `model3d-settings-${id}`
+  const contentId = useId()
   return <div className="border-t border-slate-700 pt-1">
-    <h3><button type="button" aria-expanded={expanded} aria-controls={contentId} onClick={onToggle}
+    <h3><button type="button" aria-expanded={expanded} aria-controls={expanded ? contentId : undefined} onClick={onToggle}
       className="flex min-h-7 w-full items-center gap-2 rounded px-1 text-left text-xs font-semibold text-slate-200 hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-cyan-300">
       <span aria-hidden="true" className="w-3 text-slate-400">{expanded ? '⌄' : '›'}</span>{title}
     </button></h3>
@@ -26,31 +29,54 @@ function SettingsSection({ id, title, expanded, onToggle, children }: {
   </div>
 }
 
-/** View-local camera/overlay controls and source-owned measurement controls.
+/** View-local projection, source preview, toolbar and overlay controls.
  * Sections expose only capabilities with real consumers; unavailable geometry
  * LOD is described as status rather than an inert select. */
-export function ModelViewportSettings({ settings, showGrid, gridAvailable, onShowGrid, onChange, disabled, cameraPreview, onCameraPreview,
-  cameras, safeArea, onSafeArea, clipNear, clipFar, onClipNear, onClipFar, frame, onFrame, onUseView, onFrameSelection, embedded }: {
+export function ModelViewportSettings({ settings, showGrid, gridAvailable, onShowGrid, onChange, disabled, pane, sources, onView,
+  layout, onLayout, onToolbar, onPointDirection, safeArea, onSafeArea, clipNear, clipFar, onClipNear, onClipFar, frame, onFrame, onUseView, onFrameSelection }: {
   settings: ModelMeasurementSettings; showGrid: boolean; gridAvailable: boolean; onShowGrid(value: boolean): void
   onChange(patch: Partial<ModelMeasurementSettings>): void; disabled: boolean
-  cameraPreview: string; onCameraPreview(value: string): void; cameras: readonly ModelSceneCamera[]
+  pane: ModelViewportPanePreferences; sources: readonly ModelSceneObject[]; onView(value: string): void
+  layout: ModelViewportLayoutId; onLayout(value: ModelViewportLayoutId): void; onToolbar(value: ViewportToolbarEdge): void
+  onPointDirection(value?: AxisViewPreset): void
   safeArea: boolean; onSafeArea(value: boolean): void
   clipNear: number; clipFar: number; onClipNear(value: number): void; onClipFar(value: number): void
   frame: ViewportFrame; onFrame(value: ViewportFrame): void
-  onUseView(): void; onFrameSelection(): void; embedded?: boolean
+  onUseView(): void; onFrameSelection(): void
 }) {
   const [open, setOpen] = useState<ReadonlySet<SectionId>>(() => new Set(initialOpen))
-  const section = (id: SectionId, title: string, children: ReactNode) => <SettingsSection id={id} title={title} expanded={open.has(id)}
+  const section = (id: SectionId, title: string, children: ReactNode) => <SettingsSection title={title} expanded={open.has(id)}
     onToggle={() => setOpen(current => { const next = new Set(current); next.has(id) ? next.delete(id) : next.add(id); return next })}>{children}</SettingsSection>
   const grid = fromModelMeters(settings.gridBaseMeters, settings)
-  return <section aria-label="3D viewport settings" className={`p-2 text-xs ${embedded ? '' : 'absolute left-12 top-2 z-20 max-h-[min(33rem,calc(100%-1rem))] w-[min(19rem,calc(100%-3.5rem))] overflow-y-auto rounded border border-slate-600 bg-[#111827] text-slate-200 shadow-2xl'}`}>
+  const source = sources.find(entry => entry.id === pane.sourceId)
+  return <div className="p-2 text-xs">
     <h2 className="px-1 pb-2 text-xs font-semibold text-cyan-300">Viewport settings</h2>
-    {section('camera', 'Camera', <>
-      <label className="block space-y-1"><span>Preview camera</span>
-        <select className={selectClass} aria-label="Camera preview" value={cameraPreview} onChange={event => onCameraPreview(event.target.value as 'inspection' | 'output')}>
-          <option value="inspection">Inspection camera</option>{cameras.map(camera => <option key={camera.id} value={camera.id}>{camera.name}</option>)}
+    <div className="space-y-2 px-2 pb-3">
+      <label className="block space-y-1"><span>Layout</span>
+        <select className={selectClass} value={layout} onChange={event => onLayout(event.target.value as ModelViewportLayoutId)}>
+          {(Object.keys(MODEL_VIEWPORT_LAYOUTS) as ModelViewportLayoutId[]).map(key => <option key={key} value={key}>{MODEL_VIEWPORT_LAYOUTS[key].label}</option>)}
         </select></label>
-      <p className="text-[11px] leading-4 text-slate-400">Choose a scene camera for preview. Orbiting its preview returns to the inspection camera.</p>
+      <label className="block space-y-1"><span>Toolbar position</span>
+        <select className={selectClass} value={pane.toolbar} onChange={event => onToolbar(event.target.value as ViewportToolbarEdge)}>
+          {VIEWPORT_TOOLBAR_EDGES.map(edge => <option key={edge} value={edge}>{edge[0].toUpperCase() + edge.slice(1)}</option>)}
+        </select></label>
+    </div>
+    {section('view', 'View', <>
+      <label className="block space-y-1"><span>View source</span>
+        <select className={selectClass} value={source ? `source:${source.id}` : pane.preset ? `preset:${pane.preset}` : 'inspection'} onChange={event => onView(event.target.value)}>
+          <option value="inspection">Inspection view</option>
+          <optgroup label="Inspection presets">
+            {(Object.keys(MODEL_VIEW_LABELS) as ModelViewPreset[]).map(key => <option key={key} value={`preset:${key}`}>{MODEL_VIEW_LABELS[key]}</option>)}
+          </optgroup>
+          {(['camera', 'light'] as const).map(kind => <optgroup key={kind} label={kind === 'camera' ? 'Scene cameras' : 'Light views'}>
+            {sources.filter(entry => entry.kind === kind).map(entry => <option key={entry.id} value={`source:${entry.id}`}>{entry.name}</option>)}
+          </optgroup>)}
+        </select></label>
+      {source?.kind === 'light' && source.lightType === 'point' && <label className="block space-y-1"><span>Point light direction</span>
+        <select className={selectClass} value={pane.pointDirection ?? ''} onChange={event => onPointDirection((event.target.value || undefined) as AxisViewPreset | undefined)}>
+          <option value="">Scene target</option>
+          {AXIS_VIEW_PRESETS.map(key => <option key={key} value={key}>{MODEL_VIEW_LABELS[key]}</option>)}
+        </select></label>}
       <button type="button" disabled={disabled} className={actionClass} onClick={onUseView}>Use view for output</button>
       <button type="button" className={actionClass} onClick={onFrameSelection}>Frame selection · Z</button>
     </>)}
@@ -94,5 +120,5 @@ export function ModelViewportSettings({ settings, showGrid, gridAvailable, onSho
       <p className="text-[11px] leading-4 text-slate-400">1 scene unit = 1 m. Unit changes affect displayed values; design px uses the density above.</p>
     </>)}
     {section('geometry', 'Geometry', <p className="text-[11px] leading-4 text-slate-400">Full detail is shown. LOD selection will be available when models contain generated LOD meshes.</p>)}
-  </section>
+  </div>
 }

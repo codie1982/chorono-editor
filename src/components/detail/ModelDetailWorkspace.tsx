@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ModelSelection, ModelViewCamera, ModelWorldMeasurement } from '@/lib/model3d/inspection/types'
 import type { Model3DData } from '@/lib/model3d/types'
 import { modelSelectionFromKey, modelSelectionKey } from '@/lib/model3d/inspection/modelSelection'
@@ -8,6 +8,8 @@ import { combineLayerSelection, createLayerSelection, retainLayerSelection } fro
 import type { SelectionMode } from '@/lib/selection/selectionGesture'
 import { contentInstance, modelAssetIds, withModelContent } from '@/lib/model3d/content/modelContent'
 import { ModelViewport } from './model3d/ModelViewport'
+import { ModelViewportLayout } from './model3d/ModelViewportLayout'
+import type { ModelViewportPreferences } from './model3d/modelViewportPreferences'
 import { ModelSceneExplorer } from './model3d/ModelSceneExplorer'
 import { ModelNodeInspector } from './model3d/ModelNodeInspector'
 import { ModelSceneControls } from './model3d/ModelSceneControls'
@@ -54,8 +56,8 @@ import styles from './ItemDetailWorkspace.module.css'
  * feed inspection/rendering; edits go through validated native key commands.
  * Imported GLB skeleton/animation data remains outside this numeric clip editor.
  */
-export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, toolHost }: {
-  session: ItemDetailSession; editor: EditorStateReturn; timeMs: number; onClose(): void; desktop?: boolean; toolHost?: HTMLDivElement | null
+export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }: {
+  session: ItemDetailSession; editor: EditorStateReturn; timeMs: number; onClose(): void; desktop?: boolean
 }) {
   const content = session.animation!
   const draft = useEditorState(content.initial, undefined, DRAFT_HISTORY)
@@ -81,8 +83,10 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
   }
   const toggleIsolation = () => setIsolatedKeys(current => current ? undefined : Array.from(selected.selectedIds))
   const [workspace, setWorkspace] = useState<ModelWorkspace>('modeling')
-  const [camera, setCamera] = useState<ModelViewCamera>(() => ({ ...content.owner.model3d!.camera, roll: content.owner.model3d!.camera.roll ?? 0,
+  const [initialCamera] = useState<ModelViewCamera>(() => ({ ...content.owner.model3d!.camera, roll: content.owner.model3d!.camera.roll ?? 0,
     projection: content.owner.model3d!.content?.view.projection ?? 'perspective', orthoHeight: content.owner.model3d!.content?.view.orthoHeight ?? 2.8 }))
+  const viewportMemory = useRef(new Map<string, ModelViewportPreferences>())
+  const viewportStorageKey = `chorono.modelViewport.v1.${JSON.stringify([session.source.composition.id, content.owner.id, workspace])}`
   const data = model.previewLayer.model3d!, assetKey = [...modelAssetIds(data), candidate].join('|')
   const keyActions = workspace === 'animation' && model.timeline && model.context ? {
     canKey: new Set(modelChannels(data)),
@@ -113,9 +117,9 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
   }, [data, editSelection?.objectId, selection?.instanceId, selection?.nodeId, isolatedKeySet, workspace, stale])
   useEffect(() => {
     if (!selection || !primary?.inspector) { setWorldMeasurement(null); return }
-    try { setWorldMeasurement({ source: data, key: modelSelectionKey(selection), value: primary.inspector.measure(data, selection, { camera, showGrid: false }, lookup) }) }
+    try { setWorldMeasurement({ source: data, key: modelSelectionKey(selection), value: primary.inspector.measure(data, selection, { camera: initialCamera, showGrid: false }, lookup) }) }
     catch { setWorldMeasurement(null) }
-  }, [primary, data, selection?.instanceId, selection?.nodeId, camera, lookup])
+  }, [primary, data, selection?.instanceId, selection?.nodeId, initialCamera, lookup])
   useEffect(() => { for (const asset of demanded) { const inventory = lookup(asset.id)?.inventory; if (inventory) content.registerInventory(asset.id, inventory) } }, [content, demanded, assets, lookup])
   useEffect(() => {
     const available = new Set<string>()
@@ -223,23 +227,24 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
         onMaterial={() => { setEditSelection(null); setWorkspace('material') }} onToggleIsolation={toggleIsolation}
         onChange={change} onRemove={remove} disabled={stale} />
     </div> },
-    { id: 'viewport', title: '3D Viewport', closable: false, render: () => <div className={styles.preview} style={{ height: '100%' }}>
-      <ModelViewport desktop={desktop} toolHost={toolHost} model={model} resource={primary} lookup={lookup} selection={selection} selections={selections} isolated={isolated}
+    { id: 'viewport', title: '3D Viewport', closable: false, render: () => <ModelViewportLayout key={viewportStorageKey}
+      storageKey={viewportStorageKey} initialCamera={initialCamera} memory={viewportMemory.current}>
+      {(pane, onPaneChange, controls, index) => <ModelViewport desktop={desktop} model={model} resource={primary} lookup={lookup} selection={selection} selections={selections} isolated={isolated}
         onSelect={select} onSelectMany={selectMany} onSelectAll={selectAll} onDeleteSelected={deleteSelected}
         editSelection={editSelection ?? undefined} onEditPick={selectPoly} onExitEditMode={() => setEditSelection(null)}
         onOpenContextMenu={(target, x, y) => openContextMenu(target, undefined, x, y)}
-        camera={camera} onCamera={setCamera} workspace={workspace} sourceDisabled={stale}
+        pane={pane} onPaneChange={onPaneChange} controls={controls} index={index} workspace={workspace} sourceDisabled={stale}
         addAssets={addAssets} candidate={candidate} onCandidate={setCandidate}
         canAddPrimitive={!stale && !!primary?.inventory && (data.modeling?.objects.length ?? 0) < MAX_PRIMITIVE_OBJECTS}
         canAddModel={!stale && !!primary?.inventory && Object.keys(data.content?.instances ?? { primary: true }).length < 8}
         canAddSceneObject={!stale && (data.sceneObjects?.objects.length ?? 0) < 64}
-        onAddCamera={projection => {
+        onAddCamera={(projection, camera) => {
           const id = `camera_${crypto.randomUUID().replaceAll('-', '')}`
           const count = data.sceneObjects?.objects.filter(object => object.kind === 'camera').length ?? 0
           change(addSceneObject(data, cameraFromView(id, { ...camera, projection }, `Camera ${count + 1}`)))
           select({ instanceId: SCENE_OBJECT_SELECTION_INSTANCE, nodeId: id }); setWorkspace('modeling')
         }}
-        onAddLight={lightType => {
+        onAddLight={(lightType, camera) => {
           const id = `light_${crypto.randomUUID().replaceAll('-', '')}`
           const light: ModelSceneLight = { id, name: `${lightType[0].toUpperCase()}${lightType.slice(1)} Light`, kind: 'light', lightType,
             position: { x: camera.targetX + 3, y: camera.targetY + 5, z: camera.targetZ + 4 },
@@ -271,8 +276,8 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
             const id = `camera_${crypto.randomUUID().replaceAll('-', '')}`
             change(addSceneObject(data, cameraFromView(id, selectedView))); select({ instanceId: SCENE_OBJECT_SELECTION_INSTANCE, nodeId: id })
           }
-        }} />
-    </div> },
+        }} />}
+    </ModelViewportLayout> },
     { id: 'properties', title: 'Properties', render: () => <div className={styles.modelPanelScroll}>
       <h2 className="mb-3 text-sm">{modelWorkspaces.find(item => item.id === workspace)!.label}</h2>
       {workspace === 'modeling' && selectedPrimitive && <div role="tablist" aria-label="3D properties" className="mb-3 flex gap-1 border-b border-slate-700 pb-2">

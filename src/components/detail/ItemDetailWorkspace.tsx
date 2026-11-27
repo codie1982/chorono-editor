@@ -24,7 +24,7 @@ import { ModelDetailWorkspace } from './ModelDetailWorkspace'
  * The mounted main dock remains untouched underneath this temporary surface.
  */
 function StaticDetailWorkspace({ session, editor: main, timeMs, onClose, desktop }: {
-  session: ItemDetailSession; editor: EditorStateReturn; timeMs: number; onClose(): void; desktop?: boolean; toolHost?: HTMLDivElement | null
+  session: ItemDetailSession; editor: EditorStateReturn; timeMs: number; onClose(): void; desktop?: boolean
 }) {
   const draft = useEditorState(session.source, undefined, DRAFT_HISTORY)
   const assets = useAssetCache(draft.scene.assets, { managed: true }), snap = useSnapSettings()
