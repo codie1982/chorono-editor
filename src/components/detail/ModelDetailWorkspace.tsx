@@ -14,7 +14,7 @@ import { ModelSceneExplorer } from './model3d/ModelSceneExplorer'
 import { ModelNodeInspector } from './model3d/ModelNodeInspector'
 import { ModelSceneControls } from './model3d/ModelSceneControls'
 import { ModelPrimitiveInspector } from './model3d/ModelPrimitiveInspector'
-import { addPrimitive, MAX_PRIMITIVE_OBJECTS, PRIMITIVE_SELECTION_INSTANCE } from '@/lib/model3d/modeling/poly/primitiveSource'
+import { addPrimitive, MAX_PRIMITIVE_OBJECTS, PRIMITIVE_SELECTION_INSTANCE, type PrimitiveObject } from '@/lib/model3d/modeling/poly/primitiveSource'
 import type { ModelSceneTreeItem, ModelTreeVisibility } from '@/lib/model3d/inspection/modelSceneTree'
 import { modelSceneDeletionTargets, removeModelSceneObjects, type ModelSceneDeletionTargets } from '@/lib/model3d/source/modelSceneDeletion'
 import { renameModelSceneObject } from '@/lib/model3d/source/modelSceneRename'
@@ -108,15 +108,17 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
     ? data.modeling?.objects.find(object => object.id === selection.nodeId) : undefined
   const selectedSceneObject = selection?.instanceId === SCENE_OBJECT_SELECTION_INSTANCE
     ? data.sceneObjects?.objects.find(object => object.id === selection.nodeId) : undefined
+  const selectedNode = selectedResource?.inventory?.nodes.find(node => node.id === selection?.nodeId)
+  const activeObject = selectedPrimitive?.name ?? selectedSceneObject?.name ?? selectedNode?.name
   useEffect(() => {
     if (!editSelection) return
     const object = data.modeling?.objects.find(value => value.id === editSelection.objectId)
     if (!object || stale || workspace !== 'modeling' || object.visible === false || object.frozen === true
       || topologyFingerprint(primitiveMeshSnapshot(object.geometry)) !== editSelection.sourceFingerprint
       || isolatedKeySet && !isolatedKeySet.has(modelSelectionKey({ instanceId: PRIMITIVE_SELECTION_INSTANCE, nodeId: object.id }))
-      || selection?.instanceId !== PRIMITIVE_SELECTION_INSTANCE || selection.nodeId !== object.id)
+      || selections.length !== 1 || selection?.instanceId !== PRIMITIVE_SELECTION_INSTANCE || selection.nodeId !== object.id)
       setEditSelection(null)
-  }, [data, editSelection?.objectId, selection?.instanceId, selection?.nodeId, isolatedKeySet, workspace, stale])
+  }, [data, editSelection?.objectId, selection?.instanceId, selection?.nodeId, selections.length, isolatedKeySet, workspace, stale])
   useEffect(() => {
     if (!selection || !primary?.inspector) { setWorldMeasurement(null); return }
     try { setWorldMeasurement({ source: data, key: modelSelectionKey(selection), value: primary.inspector.measure(data, selection, { camera: initialCamera, showGrid: false }, lookup) }) }
@@ -199,14 +201,26 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
     ? { ...contextTargetSelections, instanceIds: [contextMenu.visibility.instanceId] } : contextTargetSelections
   const editTarget = contextSelections.length === 1 && contextSelections[0].instanceId === PRIMITIVE_SELECTION_INSTANCE
     ? data.modeling?.objects.find(object => object.id === contextSelections[0].nodeId) : undefined
-  const editModeReason = stale ? 'The 3D source changed while this editor was open.'
-    : contextSelections.length !== 1 ? 'Select exactly one primitive to enter Edit Mode.'
-      : !editTarget ? 'Edit Mode currently supports authored Box, Sphere, Cylinder, Cone and Plane primitives.'
-        : editTarget.visible === false ? 'Show this primitive in the viewport before editing.'
-          : isolatedKeySet && !isolatedKeySet.has(modelSelectionKey({ instanceId: PRIMITIVE_SELECTION_INSTANCE, nodeId: editTarget.id }))
-            ? 'Exit isolation or include this primitive before editing.'
-          : editTarget.frozen === true ? 'Unfreeze this primitive before editing.' : undefined
-  const changeEditMode = (mode: PolySelectionMode) => setEditSelection(current => current && ({ ...current, mode, ids: [] }))
+  /** Share mesh eligibility between both entry points. Only one visible, editable native primitive can own the session. */
+  const meshEditReason = (target: PrimitiveObject | undefined, count: number) => {
+    if (stale) return 'The 3D source changed while this editor was open.'
+    if (count !== 1) return 'Select one primitive to enter Edit Mesh.'
+    if (!target) return 'Edit Mesh supports authored Box, Sphere, Cylinder, Cone and Plane primitives.'
+    if (target.visible === false) return 'Show this primitive in the viewport before editing.'
+    if (target.frozen) return 'Unfreeze this primitive before editing.'
+    if (isolatedKeySet && !isolatedKeySet.has(modelSelectionKey({ instanceId: PRIMITIVE_SELECTION_INSTANCE, nodeId: target.id })))
+      return 'Exit isolation or include this primitive before editing.'
+  }
+  /** Open a component-selection session against the primitive's current topology, without editing the source. */
+  const enterMeshEdit = (target: PrimitiveObject | undefined, count: number) => {
+    if (!target || meshEditReason(target, count) || draft.isTransactionActive()) return
+    select({ instanceId: PRIMITIVE_SELECTION_INSTANCE, nodeId: target.id })
+    setEditSelection({ objectId: target.id, sourceFingerprint: topologyFingerprint(primitiveMeshSnapshot(target.geometry)), mode: 'vertex', ids: [] })
+    setPropertiesTab('object')
+    setWorkspace('modeling')
+  }
+  /** Keep the current selection when its component mode is reselected. */
+  const changeEditMode = (mode: PolySelectionMode) => setEditSelection(current => current && current.mode !== mode ? { ...current, mode, ids: [] } : current)
   const selectPoly = (ids: readonly string[], mode: SelectionMode) => setEditSelection(current => {
     const object = data.modeling?.objects.find(value => value.id === current?.objectId)
     if (!current || !object) return current
@@ -234,6 +248,10 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
       {(pane, onPaneChange, controls, index) => <ModelViewport desktop={desktop} model={model} resource={primary} lookup={lookup} selection={selection} selections={selections} isolated={isolated}
         onSelect={select} onSelectMany={selectMany} onSelectAll={selectAll} onDeleteSelected={deleteSelected}
         editSelection={editSelection ?? undefined} onEditPick={selectPoly} onExitEditMode={() => setEditSelection(null)}
+        modelingContext={workspace === 'modeling' ? {
+          activeObject, unavailable: meshEditReason(selectedPrimitive, selections.length), onSelectComponent: changeEditMode,
+          onEdit: editing => editing ? enterMeshEdit(selectedPrimitive, selections.length) : setEditSelection(null),
+        } : undefined}
         onOpenContextMenu={(target, x, y) => openContextMenu(target, undefined, x, y)}
         pane={pane} onPaneChange={onPaneChange} controls={controls} index={index} workspace={workspace} sourceDisabled={stale}
         addAssets={addAssets} candidate={candidate} onCandidate={setCandidate}
@@ -280,11 +298,14 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
           }
         }} />}
     </ModelViewportLayout> },
-    { id: 'properties', title: 'Properties', render: () => <div className={styles.modelPanelScroll}>
-      <h2 className="mb-3 text-sm">{modelWorkspaces.find(item => item.id === workspace)!.label}</h2>
-      {workspace === 'modeling' && selectedPrimitive && <div role="tablist" aria-label="3D properties" className="mb-3 flex gap-1 border-b border-slate-700 pb-2">
+    { id: 'properties', title: workspace === 'modeling' ? 'Inspector' : 'Properties', render: () => <div className={styles.modelPanelScroll}>
+      {workspace === 'modeling' ? <header className={styles.modelInspectorTarget}>
+        <h2>{activeObject ?? 'No object selected'}</h2>
+        {selections.length > 1 && <p>{selections.length} objects selected</p>}
+        {selection && <p>{editSelection ? 'Edit Mesh' : selectedSceneObject?.kind === 'camera' ? 'Camera' : selectedSceneObject?.kind === 'light' ? 'Light' : selectedPrimitive ? 'Primitive' : 'Model node'}</p>}
+      </header> : <h2 className="mb-3 text-sm">{modelWorkspaces.find(item => item.id === workspace)!.label}</h2>}
+      {workspace === 'modeling' && selectedPrimitive && <div role="tablist" aria-label="3D properties" className={styles.modelInspectorTabs}>
         {(['object', 'modifiers'] as const).map(tab => <button key={tab} type="button" role="tab" aria-selected={propertiesTab === tab}
-          className={`rounded px-3 py-1.5 text-xs ${propertiesTab === tab ? 'bg-cyan-900 text-white' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}`}
           onClick={() => setPropertiesTab(tab)}>{tab === 'object' ? 'Object' : 'Modifiers'}</button>)}
       </div>}
       <ModelAnimationKeyProvider value={keyActions}><fieldset disabled={stale} className="flex flex-col gap-3 min-w-0">
@@ -294,14 +315,14 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
             <div className="rounded border border-slate-600 bg-[#101b2d] px-2 py-2">{selectedPrimitive.geometry.kind[0].toUpperCase() + selectedPrimitive.geometry.kind.slice(1)} · parametric base</div>
             <p className="text-slate-400">No committed modifiers.</p>
           </section>
-          {editSelection?.objectId === selectedPrimitive.id ? <ModelEditPolyPanel data={data} object={selectedPrimitive} selection={editSelection}
+        </> : workspace === 'modeling' && selectedPrimitive && editSelection?.objectId === selectedPrimitive.id ? <>
+          <ModelEditPolyPanel data={data} object={selectedPrimitive} selection={editSelection}
             onMode={changeEditMode} onExit={() => setEditSelection(null)} />
-            : <p className="text-xs text-slate-400">Use the object context menu to enter Edit Mode.</p>}
         </> : <>
         {workspace === 'render' && <ModelRenderPanel data={data} resource={primary} lookup={lookup} onChange={change} disabled={stale} />}
         {!!groups.length && <SchemaPanel layer={model.previewLayer} groups={groups} onLayerChange={model.updateLayer}
           disabledReason={schema => detailDrivenReason(session.source, session.layer, schema.path)} />}
-        {(workspace === 'modeling' || workspace === 'animation') && <ModelScenePlacementInspector data={data} onChange={change} />}
+        {workspace === 'animation' && <ModelScenePlacementInspector data={data} onChange={change} />}
         {workspace === 'animation' && !data.sceneObjects?.objects.some(object => object.kind === 'camera') && <ModelCameraInspector data={data} onChange={change} />}
         {workspace === 'animation' && <ModelBaseLightingInspector data={data} onChange={change} />}
         {selectedSceneObject && <ModelSceneObjectInspector data={data} object={selectedSceneObject} onChange={change} />}
@@ -312,6 +333,10 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
           measurement={worldMeasurement?.source === data && worldMeasurement.key === modelSelectionKey(selection) ? worldMeasurement.value : null}
           inventory={primary?.inventory} onChange={change} />}
         {workspace !== 'material' && !selectedSceneObject && <ModelSceneControls data={data} resource={selectedResource} selection={selection} onChange={change} workspace={workspace} />}
+        {workspace === 'modeling' && <details className={styles.modelInspectorSection}>
+          <summary>Scene placement</summary>
+          <ModelScenePlacementInspector data={data} onChange={change} />
+        </details>}
         </>}
       </fieldset></ModelAnimationKeyProvider>
     </div> },
@@ -328,12 +353,10 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
         selectionCount: contextSelections.length, selectableCount: visibleTargets.length,
         removableCount: contextTargets.primitiveIds.length + contextTargets.instanceIds.length + (contextTargets.sceneObjectIds?.length ?? 0),
         isolationActive: isolatedKeys !== undefined, sourceDisabled: stale, visibility: contextMenu.visibility,
-        editModeReason, editing: !!editSelection && editSelection.objectId === editTarget?.id,
+        editModeReason: meshEditReason(editTarget, contextSelections.length), editing: !!editSelection && editSelection.objectId === editTarget?.id,
         onEditMode: () => {
           if (editSelection && editSelection.objectId === editTarget?.id) { setEditSelection(null); return }
-          if (!editTarget || editModeReason) return
-          setSelected(createLayerSelection([modelSelectionKey({ instanceId: PRIMITIVE_SELECTION_INSTANCE, nodeId: editTarget.id })]))
-          setEditSelection({ objectId: editTarget.id, sourceFingerprint: topologyFingerprint(primitiveMeshSnapshot(editTarget.geometry)), mode: 'vertex', ids: [] }); setPropertiesTab('modifiers'); setWorkspace('modeling')
+          enterMeshEdit(editTarget, contextSelections.length)
         },
         onRename: contextMenu.rename ? () => setRenameRequest({ id: contextMenu.rename!.id, name: contextMenu.rename!.name }) : undefined,
         onSelectAll: selectAll, onClearSelection: () => setSelected(createLayerSelection([])), onToggleIsolation: toggleIsolation,

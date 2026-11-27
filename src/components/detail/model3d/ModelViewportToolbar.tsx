@@ -12,10 +12,10 @@ export type ModelViewportMenu = 'add' | 'settings'
 /** Keep menu triggers and overlays inside their own viewport. The active
  * visible pane supplies the desktop command slots and retains keyboard focus
  * when its popup is dismissed with Escape. */
-export function ModelViewportToolbar({ menu, onMenu, edge, tool, onTool, selectionControls, add, settings, desktopCommands }: {
+export function ModelViewportToolbar({ menu, onMenu, edge, tool, tools, onTool, selectionControls, add, settings, desktopCommands, onFrame }: {
   menu: ModelViewportMenu | null; onMenu(menu: ModelViewportMenu | null): void
   edge: ViewportToolbarEdge; tool: ModelViewportTool; onTool(tool: ModelViewportTool): void; selectionControls?: ReactNode
-  add: ReactNode; settings: ReactNode; desktopCommands: boolean
+  add: ReactNode; settings: ReactNode; desktopCommands: boolean; tools: typeof MODEL_VIEWPORT_TOOLS; onFrame?(): void
 }) {
   const id = useId()
   const addTrigger = useRef<HTMLButtonElement>(null), settingsTrigger = useRef<HTMLButtonElement>(null), panel = useRef<HTMLElement>(null)
@@ -53,7 +53,12 @@ export function ModelViewportToolbar({ menu, onMenu, edge, tool, onTool, selecti
           <path d="M16 13v6m-3-3h6" stroke="#67e8f9" strokeWidth="1.8" />
         </svg>
       </button>
-      <div className={styles.tools}><ModelViewportTools tool={tool} onChange={onTool} vertical={vertical}>{selectionControls}</ModelViewportTools></div>
+      <div className={styles.tools}><ModelViewportTools tool={tool} tools={tools} onChange={onTool} vertical={vertical}>{selectionControls}</ModelViewportTools></div>
+      {onFrame && <button type="button" className={styles.trigger} aria-label="Frame selection" title="Frame selection · Z" onClick={onFrame}>
+        <svg aria-hidden="true" width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M3 7V3h4m6 0h4v4m0 6v4h-4m-6 0H3v-4M8 8h4v4H8z" />
+        </svg>
+      </button>}
     </div>
     {menu && <section className={styles.popup} id={id} ref={panel} data-popup={menu} aria-label={menu === 'add' ? 'Add 3D object' : '3D viewport settings'}>
       {menu === 'add' ? add : settings}
@@ -61,7 +66,7 @@ export function ModelViewportToolbar({ menu, onMenu, edge, tool, onTool, selecti
     {desktopCommands && <>
       <DesktopMenuSlot name="Create" sections={[{ label: '3D objects', items: [editorMenuAction('Add 3D object…', () => onMenu('add'))] }]} />
       <DesktopMenuSlot name="Tools" sections={[{ label: 'Viewport', items: [
-        ...MODEL_VIEWPORT_TOOLS.map(item => editorMenuAction(item.label, () => onTool(item.id))),
+        ...tools.map(item => editorMenuAction(item.label, () => onTool(item.id))),
         editorMenuAction('Viewport settings…', () => onMenu('settings')),
       ] }]} />
     </>}

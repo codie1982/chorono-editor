@@ -6,13 +6,15 @@ import { handleDesktopToolKeys } from '@/components/desktop/desktopToolKeys'
 /** Compact, keyboard-accessible counterpart of the 2D Select/transform/Pan
  * group. These are view-local modes, independent of scene history and the
  * Polygon/Spline modeling mode. */
-export function ModelViewportTools({ tool, onChange, children, vertical }: { tool: ModelViewportTool; onChange(tool: ModelViewportTool): void; children?: ReactNode; vertical?: boolean }) {
+export function ModelViewportTools({ tool, tools, onChange, children, vertical }: {
+  tool: ModelViewportTool; tools: typeof MODEL_VIEWPORT_TOOLS; onChange(tool: ModelViewportTool): void; children?: ReactNode; vertical?: boolean
+}) {
   return <div role="toolbar" aria-label="3D viewport tools" aria-orientation={vertical ? 'vertical' : undefined}
     onKeyDown={vertical ? handleDesktopToolKeys : undefined}
     className={`flex flex-nowrap items-center gap-1 ${vertical ? 'desktop-vertical-tools flex-col' : 'w-max'}`}>
-    {MODEL_VIEWPORT_TOOLS.map((item, index) => <button key={item.id} type="button" aria-pressed={tool === item.id}
+    {tools.map(item => <button key={item.id} type="button" aria-pressed={tool === item.id}
       aria-label={item.label} title={`${item.label} · ${item.key}`} onClick={() => onChange(item.id)}
-      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded border focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-400 ${index === 4 && !vertical ? 'ml-2 ' : ''}${tool === item.id ? 'border-sky-500 bg-sky-800 text-white' : 'border-gray-700 bg-gray-800 text-slate-300 hover:bg-gray-700'}`}>
+      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded border focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-400 ${item.id === 'pan' && !vertical ? 'ml-2 ' : ''}${tool === item.id ? 'border-sky-500 bg-sky-800 text-white' : 'border-gray-700 bg-gray-800 text-slate-300 hover:bg-gray-700'}`}>
       <ModelToolIcon kind={item.id} />
     </button>)}
     {children}

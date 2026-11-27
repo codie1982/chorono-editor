@@ -43,3 +43,19 @@
 .modelCompactTabs button { flex:1; min-width:max-content; padding:7px 10px; border-bottom:2px solid transparent; font-size:12px; color:#94a3b8; }
 .modelCompactTabs button:focus-visible { outline:2px solid #0891b2; outline-offset:-2px; }
 .modelCompactTabs .modelCompactTabActive { color:#e2e8f0; border-bottom-color:#06b6d4; background:#0b1220; }
+.modelWorkspaceChooser { display:none; min-height:28px; max-width:170px; padding:2px 22px 2px 7px; border:1px solid var(--desktop-line, #4b5563); border-radius:4px; background-color:var(--desktop-raised, #1e293b); color:var(--desktop-text, #e2e8f0); font-size:12px; color-scheme:dark; }
+.modelInspectorTarget { display:grid; gap:3px; margin:-12px -12px 0; padding:12px; border-bottom:1px solid var(--desktop-line, #263244); background:var(--desktop-raised, #141e2e); }
+.modelInspectorTarget h2 { min-width:0; overflow-wrap:anywhere; font-size:14px; font-weight:600; }
+.modelInspectorTarget p { color:var(--desktop-muted, #94a3b8); font-size:11px; }
+.modelInspectorTarget + fieldset { margin-top:12px; }
+.modelInspectorTabs { display:flex; gap:10px; margin:0 0 12px; border-bottom:1px solid var(--desktop-line, #263244); }
+.modelInspectorTabs button { padding:7px 6px; border-bottom:2px solid transparent; color:var(--desktop-muted, #94a3b8); font-size:12px; }
+.modelInspectorTabs button[aria-selected='true'] { border-color:var(--desktop-focus, #38bdf8); color:var(--desktop-text, #e2e8f0); }
+.modelInspectorSection { border-top:1px solid var(--desktop-line, #263244); padding:7px 0; font-size:12px; }
+.modelInspectorSection > summary { cursor:pointer; padding:4px 0; }
+.modelInspectorSection[open] > summary { margin-bottom:8px; }
+.modelWorkspaceChooser:focus-visible, .modelInspectorTabs button:focus-visible, .modelInspectorSection > summary:focus-visible { outline:2px solid var(--desktop-focus, #38bdf8); outline-offset:-2px; }
+@media(max-width:899px) {
+  .modelHeaderNavigation .workspaceTab, .modelInlineNavigation .workspaceTab { display:none; }
+  .modelWorkspaceChooser { display:block; }
+}

@@ -15,7 +15,7 @@ import { selectionModeForModifiers, type SelectionMode, type SelectionRegion } f
 import type { SelectionContainMode } from '@/lib/selection/canvasShapes'
 import { modelSelectionFromKey, modelSelectionKey } from '@/lib/model3d/inspection/modelSelection'
 import { ModelViewCube } from './ModelViewCube'
-import { modelViewportToolForKey, type ModelViewportTool } from '@/lib/model3d/inspection/viewportTools'
+import { MODEL_VIEWPORT_TOOLS, modelViewportToolForKey, type ModelViewportTool } from '@/lib/model3d/inspection/viewportTools'
 import { transformSelection, type ModelAxis, type ModelTransformTool } from '@/lib/model3d/inspection/transformSelection'
 import { PRIMITIVE_SELECTION_INSTANCE, type PrimitiveKind } from '@/lib/model3d/modeling/poly/primitiveSource'
 import type { ModelWorkspace } from './modelWorkspaces'
@@ -35,7 +35,10 @@ import { viewFromSceneLight } from '@/lib/model3d/inspection/sceneLightView'
 import { moveScenePointInView, projectScenePoint } from '@/lib/model3d/inspection/sceneTargetProjection'
 import { dragCameraTarget } from '@/lib/model3d/source/modelCameraAim'
 import { ModelCameraTargetHandle } from './ModelCameraTargetHandle'
+import { ModelingViewportControls, type ModelingContextControls } from './ModelingViewportControls'
 import styles from './ModelViewport.module.css'
+
+const componentSelectionTools = MODEL_VIEWPORT_TOOLS.filter(({ id }) => id === 'select' || id === 'pan' || id === 'orbit')
 
 /** One inspection pane over a shared model resource. Its local view and source
  * preview borrow the authored scene without writing it. Source operations use
@@ -43,7 +46,7 @@ import styles from './ModelViewport.module.css'
 export function ModelViewport({ model, resource, lookup, selection, selections, isolated, onSelect, onSelectMany, pane, onPaneChange, controls, index, onUseView, workspace,
   onMeasurementChange, sourceDisabled, onSelectAll, onDeleteSelected, onOpenContextMenu,
   addAssets, candidate, onCandidate, canAddPrimitive, canAddModel, canAddSceneObject, onAddPrimitive, onAddModel, onAddCamera, onAddLight, editSelection, onEditPick, onExitEditMode, outputAspect = 1,
-  desktop }: {
+  desktop, modelingContext }: {
   desktop?: boolean; pane: ModelViewportPanePreferences; onPaneChange(patch: Partial<ModelViewportPanePreferences>): void
   controls: ModelViewportLayoutControls; index: number
   model: ModelClipEditor; resource?: Model3DResource; lookup: ModelResourceLookup; selection?: ModelSelection; selections: readonly ModelSelection[]; isolated?: readonly ModelSelection[];
@@ -58,6 +61,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   onAddLight(kind: ModelLightType, view: ModelViewCamera): void
   editSelection?: PolyEditSelection; onEditPick?(ids: readonly string[], mode: SelectionMode): void
   onExitEditMode?(): void
+  modelingContext?: ModelingContextControls
 }) {
   const canvas = useRef<HTMLCanvasElement>(null), host = useRef<HTMLDivElement>(null), area = useRef<HTMLDivElement>(null), latest = useRef(model)
   latest.current = model
@@ -69,7 +73,9 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   const [clipNear, setClipNear] = useState(.001), [clipFar, setClipFar] = useState(10000)
   const [hoveredAxis, setHoveredAxis] = useState<ModelAxis | null>(null), [activeAxis, setActiveAxis] = useState<ModelAxis | null>(null)
   const size = viewportFrameSize(areaSize.width, areaSize.height, frameShape, outputAspect)
-  const [tool, setTool] = useState<ModelViewportTool>('select')
+  const [requestedTool, setTool] = useState<ModelViewportTool>('select')
+  const tools = editSelection && editSelection.mode !== 'object' ? componentSelectionTools : MODEL_VIEWPORT_TOOLS
+  const tool = tools.some(item => item.id === requestedTool) ? requestedTool : 'select'
   const [selectionStyle, setSelectionStyle] = useState<ModelSelectionStyle>('box'), [containment, setContainment] = useState<SelectionContainMode>('touching')
   const [selectionRegion, setSelectionRegion] = useState<SelectionRegion | null>(null)
   const [polyProjection, setPolyProjection] = useState<PolyProjection | null>(null)
@@ -172,7 +178,10 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
     const source = sources.find(item => value === `source:${item.id}`)
     if (source) onPaneChange({ sourceId: source.id, pointDirection: undefined })
   }
-  const chooseTool = (next: ModelViewportTool) => { gesture.current?.cancel(); gesture.current = null; setTool(next); host.current?.focus({ preventScroll: true }) }
+  const chooseTool = (next: ModelViewportTool) => {
+    if (!tools.some(item => item.id === next)) return
+    gesture.current?.cancel(); gesture.current = null; setTool(next); host.current?.focus({ preventScroll: true })
+  }
   const transformTool: ModelTransformTool | null = tool === 'move' || tool === 'rotate' ? tool : tool === 'scale'
     ? selectedSceneObject?.kind === 'camera' && selectedSceneObject.aim === 'free' ? null : 'scale' : tool === 'select' ? 'move' : null
   const primitive = selection?.instanceId === PRIMITIVE_SELECTION_INSTANCE
@@ -223,10 +232,11 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
     clipNear={clipNear} clipFar={clipFar} onClipNear={setClipNear} onClipFar={setClipFar}
     frame={frameShape} onFrame={setFrameShape} onUseView={() => onUseView(viewedCamera)} onFrameSelection={frame} />
   return <section aria-label={`3D viewport ${index + 1}`} className={styles.viewport} data-edge={pane.toolbar} data-active={controls.active}>
-    <ModelViewportToolbar menu={menu} onMenu={setMenu} edge={pane.toolbar} tool={tool} onTool={chooseTool} add={addMenu} settings={settingsPanel}
+    <ModelViewportToolbar menu={menu} onMenu={setMenu} edge={pane.toolbar} tool={tool} tools={tools} onTool={chooseTool} add={addMenu} settings={settingsPanel}
       desktopCommands={!!desktop && controls.active && controls.visible}
-      selectionControls={tool === 'select' && <ModelSelectionControls style={selectionStyle} onStyle={setSelectionStyle} containment={containment} onContainment={setContainment} />} />
-    <div ref={area} className="relative flex-1 min-h-0 min-w-0 overflow-hidden">
+      onFrame={modelingContext && resource?.inspector ? frame : undefined}
+      selectionControls={!editSelection && tool === 'select' && <ModelSelectionControls style={selectionStyle} onStyle={setSelectionStyle} containment={containment} onContainment={setContainment} />} />
+    <div ref={area} className={`relative flex-1 min-h-0 min-w-0 overflow-hidden ${modelingContext ? styles.modelingSurface : ''}`}>
     <div ref={host} className="absolute overflow-hidden bg-gray-900 outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
       style={{ width: size.width, height: size.height, left: (areaSize.width - size.width) / 2, top: (areaSize.height - size.height) / 2 }}
       onContextMenu={e => e.preventDefault()} tabIndex={0}
@@ -315,7 +325,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
       {safeArea && <div className="pointer-events-none absolute z-[5] inset-[5%] border border-dashed border-slate-100/70" aria-label="90 percent camera safe area" />}
       {size.width >= 220 && size.height >= 165 && <ModelViewCube camera={viewedCamera} onCamera={emitCamera}
         compact={controls.layout !== 'single' || size.width < 360 || size.height < 250} />}
-      <p aria-label="Current viewport view" title={viewName} className="pointer-events-none absolute left-2 top-2 max-w-[calc(100%-1rem)] truncate rounded bg-gray-950/85 px-2 py-1 text-xs text-slate-100">{viewName}</p>
+      {!modelingContext && <p aria-label="Current viewport view" title={viewName} className="pointer-events-none absolute left-2 top-2 max-w-[calc(100%-1rem)] truncate rounded bg-gray-950/85 px-2 py-1 text-xs text-slate-100">{viewName}</p>}
       {sourceRemoved && <p role="status" className="pointer-events-none absolute bottom-8 left-2 right-2 text-xs text-amber-200">View source is unavailable. Showing the perspective view.</p>}
       {gridVisible && <p aria-label="Visible grid spacing" className="pointer-events-none absolute bottom-2 left-2 rounded bg-gray-950/85 px-2 py-1 text-xs text-slate-200">
         1 major square = {formatModelLength(visibleGridStep(viewedCamera, size.width, size.height, measurement.gridBaseMeters), measurement)}
@@ -323,6 +333,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
       {!resource && <p className="absolute top-10 left-2 text-sm text-gray-400">Preparing 3D source…</p>}
       {error && <p role="alert" className="absolute bottom-2 left-2 right-2 text-xs text-amber-200 bg-gray-950 p-2">{error}</p>}
     </div>
+    {modelingContext && <ModelingViewportControls context={modelingContext} selection={editSelection} viewName={viewName} />}
     </div>
   </section>
 }

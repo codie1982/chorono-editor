@@ -7,8 +7,7 @@ const kinds: readonly PrimitiveKind[] = ['box', 'sphere', 'cylinder', 'cone', 'p
 export interface ModelAddAsset { id: string; name: string; ready: boolean }
 
 /** Vertical viewport Add menu. Subtype controls expand in the scrollable
- * pane-local menu; activation creates and selects a source object. The
- * disabled spline row records the future modeling path. Hold timers are
+ * pane-local menu; activation creates and selects a source object. Hold timers are
  * instance-local and released on unmount. */
 export function ModelAddMenu({ assets, candidate, onCandidate, canAddPrimitive, canAddModel, canAddSceneObject, onAddPrimitive, onAddModel, onAddCamera, onAddLight }: {
   assets: readonly ModelAddAsset[]; canAddPrimitive: boolean; canAddModel: boolean; canAddSceneObject: boolean
@@ -50,10 +49,6 @@ export function ModelAddMenu({ assets, candidate, onCandidate, canAddPrimitive, 
         </button>)}
       </div>}
     </div>
-    <button type="button" disabled aria-label="Spline extrusion unavailable" title="Spline extrusion will be added later"
-      className="mt-1 flex h-9 w-full items-center gap-2 rounded border border-slate-700 bg-slate-900 px-2 text-left text-slate-500">
-      <SplineIcon /><span>Spline Extrusion</span>
-    </button>
     <div className="mt-2 border-t border-slate-700 pt-2 space-y-1">
       {(['camera', 'light'] as const).map(kind => <div key={kind} className="relative"
         onPointerEnter={event => { if (event.pointerType === 'mouse') setFlyout(kind) }} onPointerLeave={() => setFlyout(null)}>
@@ -95,9 +90,6 @@ function PrimitiveIcon({ kind }: { kind: PrimitiveKind }) {
       : kind === 'cone' ? <><path d="M10 2 3 15c0 3.4 14 3.4 14 0L10 2Z" /><path d="M3 15c0 3.4 14 3.4 14 0" /></>
       : <><path d="m2 7 12-4 4 10-12 4L2 7Z" /><path d="m2 7 4 10M14 3l4 10" /></>}
   </svg>
-}
-function SplineIcon() {
-  return <svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.4"><path d="M3 15c5-15 7 8 14-10" /><circle cx="3" cy="15" r="1.5" /><circle cx="17" cy="5" r="1.5" /></svg>
 }
 function CameraIcon() {
   return <svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round"><path d="M2 5h11v10H2zM13 8l5-3v10l-5-3" /><circle cx="7.5" cy="10" r="2" /></svg>

@@ -14,6 +14,10 @@ export function ModelWorkspaceNavigation({ workspace, onWorkspace }: { workspace
     <span className={styles.modelBetaLabel}>3D <span>Beta</span></span>
     {modelWorkspaces.map(item => <button key={item.id} type="button" className={`${styles.workspaceTab} ${workspace === item.id ? styles.activeWorkspaceTab : ''}`}
       aria-current={workspace === item.id ? 'page' : undefined} onClick={() => onWorkspace(item.id)}>{item.label}</button>)}
+    <select aria-label="3D workspace" className={styles.modelWorkspaceChooser} value={workspace}
+      onChange={event => { const next = modelWorkspaces.find(item => item.id === event.target.value); if (next) onWorkspace(next.id) }}>
+      {modelWorkspaces.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+    </select>
   </nav>
   return host ? createPortal(navigation, host) : navigation
 }

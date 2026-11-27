@@ -393,6 +393,49 @@ async function exerciseSceneCameraLights(page, viewport, screenshot) {
 }
 
 /** Verify standalone scene creation without adding a 2D layer, and the Render workspace. */
+/** Check the same native mesh session across the wide dock and compact panels. */
+async function exerciseModelingDesign(application, page, viewport, screenshot) {
+  await resizeWindow(application, page, 1440, 900)
+  const mode = viewport.getByRole('combobox', { name: 'Modeling mode' })
+  const vertex = viewport.getByRole('button', { name: 'Vertex', exact: true })
+  const face = viewport.getByRole('button', { name: 'Face', exact: true })
+  const canvas = viewport.locator('canvas')
+  await viewport.getByRole('button', { name: 'Frame selection', exact: true }).click()
+  await mode.selectOption('mesh')
+  assert.equal(await vertex.getAttribute('aria-pressed'), 'true')
+  await face.click()
+  const { width, height } = await canvas.boundingBox()
+  await canvas.click({ position: { x: width / 2, y: height / 2 } })
+  const mesh = page.getByRole('region', { name: 'Mesh selection', exact: true })
+  await mesh.getByText('1 face selected', { exact: true }).waitFor()
+  await face.click()
+  await mesh.getByText('1 face selected', { exact: true }).waitFor()
+  if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-modeling-wide.png') })
+
+  await resizeWindow(application, page, 820, 560)
+  const panels = page.getByRole('tablist', { name: '3D panels', exact: true })
+  const viewTab = panels.getByRole('tab', { name: '3D Viewport', exact: true })
+  await viewTab.waitFor()
+  assert.deepEqual(await panels.getByRole('tab').allTextContents(), ['3D Viewport', 'Scene Explorer', 'Inspector'])
+  assert.equal(await viewTab.getAttribute('aria-selected'), 'true')
+  assert.equal(await face.getAttribute('aria-pressed'), 'true')
+  assert.equal(await viewport.getByLabel('Active object').textContent(), 'Box')
+  assert.equal(await page.getByRole('combobox', { name: '3D workspace', exact: true }).inputValue(), 'modeling')
+  if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-modeling-compact.png') })
+
+  await viewTab.press('ArrowRight')
+  const explorer = panels.getByRole('tab', { name: 'Scene Explorer', exact: true })
+  assert.equal(await explorer.getAttribute('aria-selected'), 'true')
+  await page.getByRole('treeitem', { name: 'Box', exact: true }).waitFor()
+  await explorer.press('ArrowRight')
+  await mesh.getByText('1 face selected', { exact: true }).waitFor()
+  if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-modeling-compact-inspector.png') })
+  await panels.getByRole('tab', { name: 'Inspector', exact: true }).press('Home')
+  assert.equal(await viewTab.getAttribute('aria-selected'), 'true')
+  await resizeWindow(application, page, 1440, 900)
+  await mode.selectOption('object')
+}
+
 async function exerciseModes(application, page, screenshot) {
   const nav = page.getByRole('navigation', { name: 'Editor mode' })
   assert.deepEqual(await nav.getByRole('button').allTextContents(), ['Home', '2D Graphics', '3D Modeling'])
@@ -407,6 +450,7 @@ async function exerciseModes(application, page, screenshot) {
   const firstViewport = page.getByRole('region', { name: '3D viewport 1', exact: true })
   await chooseCommand(page, 'Create', 'Add 3D object…')
   await page.getByRole('button', { name: /^Add Box/ }).click()
+  await exerciseModelingDesign(application, page, firstViewport, screenshot)
   await page.getByRole('button', { name: 'Add 3D object' }).click()
   await page.getByRole('button', { name: 'Add camera', exact: true }).click()
   await page.getByRole('button', { name: /^perspective$/i }).click()
