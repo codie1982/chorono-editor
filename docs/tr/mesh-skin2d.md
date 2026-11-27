@@ -171,7 +171,9 @@ otomasyonu bu kabulde ayrıca ölçülmedi. Bu fixture karakter filmi kalitesi i
 değildir; gerçek ana editor dock etkileşimi ve Ada/Piko sahneleri S7'de kalır.
 
 S3A'da 2.5D, eski Transform/Matrix2D'ye Z eklemeden [ayrı projeksiyon sözleşmesiyle](depth25d.md)
-uygulandı. Kamera yalnız Z'de hareket eder; aynı depth'te eski kardeş layer sırası korunur.
+uygulandı. O ilk dilimde kamera yalnız Z'de hareket ediyordu. Güncel kart/kamera
+dilimi ayrıca X/Y eğim, optik kamera XY/XYZ dönüş animasyonu ve ayrı inceleme/çıktı
+sunar; v1 sahnelerin kardeş sırası/çerçevesi korunur.
 Eğimli kartlar perspektif UV/GPU depth kullanır; yerel XYZ yüzey ve Bend/Twist hâlâ ayrı kabul kapısındadır.
 S5/S6'da corrective morph, yüzey soketi, temas ve gerçek esnek zincir hesabı
 tamamlanır; skin ağırlığı fiziksel sertlik olarak yeniden yorumlanmaz.

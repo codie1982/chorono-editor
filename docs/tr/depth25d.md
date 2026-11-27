@@ -146,3 +146,32 @@ S3A geçmiş adayı: `8262841f9e13a62c3c61acdd8c8986e3404acba8`;
 605 dosya / 4.328 test, build, MCP build ve uyumluluk kontrolü geçmişti.
 Güncel kart/kamera adayının kabulü aşağıya commit'e bağlı olarak eklenir.
 Kaynak fixture kabulü paketli Electron/SDK dağıtım kabulü değildir.
+
+### Kart/kamera kabulü — 28 Kasım 2026
+
+Uygulama adayı: `bc710e82d64708268f689dfbda956e68a5eb95c7`.
+Bu kaydı ekleyen sonraki commit yalnız dokümantasyonu değiştirir.
+
+| Kontrol | Sonuç |
+| --- | --- |
+| `npm test -- --maxWorkers=4` | 607 dosya / 4.338 test geçti; 70.28 s. |
+| `npm run build` | Geçti; production çıktı, lint ve TypeScript tamamlandı. |
+| `npm run mcp:build` | Geçti. |
+| `npm run compat:check -- --workspace ..` | Geçti; `spatial-cards-25d` yayınlanmış paketlerde `unsupported`. |
+| `npx tsc --noEmit --pretty false` | Geçti. |
+| `git diff --check` | Geçti. |
+| Gerçek SceneCanvas / native PNG | X/Y kart eğimleri, optik kamera XY ve XYZ dönüş anahtarları; 0/1000/2000 ms; gövde seçimi, sürükleme ve Undo; portable round-trip; flat panel kilidi kontrol edildi. |
+| Görünüm/çıktı karşıt durumları | Flat incelemeden perspektif PNG ve perspektif incelemeden flat PNG: 800×500, iki çıktı da 0 exporter uyarısı. |
+
+Birim kontrolleri v1→v2 paralel çerçeve eşitliği, homografi tersi, near geçişi,
+edge-on ret, nonuniform/eğimli ebeveynde tam ekran delta'sı, eksik optional
+kanala key, enterpolasyon, kaynak/anahtar round-trip, clone ve komut/transaction
+kilidini kapsar. Native batched kamera oluşturma, salt görünüm komutunun
+revision/history değiştirmemesi ve flat görünümde değişmeden kopyalanan depth
+kabulü de doğrulandı. Testler tam karakter/yüz/saç filmi üretim kabulü değildir.
+
+Production build'deki mevcut `applicationBuildInfo.ts` named JSON import ve
+MCP build'deki Chamfer/Fillet/Outline worker CJS `import.meta` uyarıları sürer.
+Yeni production/MCP hata yoktur. Paketli Electron smoke komutu bu checkout'ta
+bulunmadığından paketli masaüstü kabulü iddia edilmez. Yayınlanmış SDK/Player
+kabulü de yapılmadı. Özel fixture sekmeleri ve HTTP sunucusu kapatıldı.
