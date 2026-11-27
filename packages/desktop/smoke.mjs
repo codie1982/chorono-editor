@@ -2435,7 +2435,7 @@ async function exerciseUvLscm(application, page, profile, screenshot) {
   const waitForImage = (original, equals) => page.waitForFunction(({ canvas, original, equals }) =>
     (canvas.toDataURL() === original) === equals, { canvas, original, equals })
   const before = await read()
-  const preview = button('Preview LSCM unwrap'), apply = button('Apply unwrap'), cancel = button('Cancel unwrap')
+  const preview = button('Preview unwrap'), apply = button('Apply unwrap'), cancel = button('Cancel unwrap')
   await preview.click()
   await unwrap.getByRole('status').filter({ hasText: /1 chart · 0 cuts/ }).waitFor()
   await waitForImage(before, false)
@@ -2496,7 +2496,7 @@ async function exerciseImportedUvLscm(application, page, profile, screenshot) {
   const faces = uv.getByRole('listbox', { name: 'Projection faces', exact: true })
   const unwrap = uv.getByRole('region', { name: 'UV Unwrap', exact: true })
   await faces.selectOption('f44')
-  await unwrap.getByRole('button', { name: 'Preview LSCM unwrap', exact: true }).click()
+  await unwrap.getByRole('button', { name: 'Preview unwrap', exact: true }).click()
   await unwrap.getByRole('status').filter({ hasText: /1 chart · 0 cuts/ }).waitFor()
   await unwrap.getByRole('button', { name: 'Apply unwrap', exact: true }).click()
   await go('Export')
@@ -2669,6 +2669,7 @@ async function exerciseUvLiveUnwrap(application, page, profile, screenshot) {
     [[19, 52, 74, 255], [242, 241, 208, 255]])
   if (screenshot) await writeFile(join(desktopOutput, 'live-unwrap-bent-patch.glb'), out.bytes)
 
+  await exerciseUvConvexAndRelax(page, go, exportPatch, out, screenshot)
   await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
   const scene = page.getByRole('list', { name: 'Project 3D scenes' }).getByRole('button', { name, exact: true })
   await scene.waitFor()
@@ -2681,6 +2682,107 @@ async function exerciseUvLiveUnwrap(application, page, profile, screenshot) {
   await scene.waitFor({ state: 'hidden' })
   await modes.getByRole('button', { name: '2D Graphics', exact: true }).click()
   console.log('Live Unwrap: curved patch drag, final pin targets, rejected candidate, Cancel, stale revision, single Undo and GLB verified.')
+}
+
+/** Verify the alternate unwrap and local Relax on the same imported patch.
+ * Round-trip immutable boundaries, shared UV corners, pins and Checker. */
+async function exerciseUvConvexAndRelax(page, go, exportPatch, before, screenshot) {
+  const uv = page.getByRole('region', { name: 'UV inspector', exact: true })
+  const selection = uv.getByRole('region', { name: 'UV selection', exact: true })
+  const unwrap = uv.getByRole('region', { name: 'UV Unwrap', exact: true })
+  const relax = uv.getByRole('region', { name: 'UV Relax', exact: true })
+  const atlas = page.getByRole('region', { name: 'UV layout', exact: true })
+  const viewport = page.getByRole('region', { name: '3D viewport 1', exact: true })
+  const button = (panel, name) => panel.getByRole('button', { name, exact: true })
+  const undo = page.getByRole('button', { name: 'Undo', exact: true }).last()
+  const redo = page.getByRole('button', { name: 'Redo', exact: true }).last()
+  const selectPatch = async () => {
+    await go('UV')
+    await selection.getByRole('combobox', { name: 'UV component', exact: true }).selectOption('face')
+    await selection.getByRole('listbox', { name: 'Projection faces', exact: true })
+      .selectOption(Array.from({ length: 8 }, (_, i) => `f${i}`))
+  }
+  const screenshotUv = async name => {
+    if (screenshot) await page.screenshot({ path: join(desktopOutput, name), animations: 'disabled' })
+  }
+  const waitForImage = (canvas, before, equals) => page.waitForFunction(({ canvas, before, equals }) =>
+    (canvas.toDataURL() === before) === equals, { canvas, before, equals })
+
+  await selectPatch()
+  const live = unwrap.getByRole('checkbox', { name: 'Live Unwrap', exact: true })
+  if (await live.isChecked()) await live.uncheck()
+  await unwrap.getByRole('combobox', { name: 'Unwrap method', exact: true }).selectOption('convex')
+  const unwrapCanvas = await viewport.locator('canvas').elementHandle()
+  const conformalImage = await unwrapCanvas.evaluate(el => el.toDataURL())
+  await button(unwrap, 'Preview unwrap').click()
+  await unwrap.getByRole('status').filter({ hasText: '1 convex' }).waitFor()
+  await waitForImage(unwrapCanvas, conformalImage, false)
+  assert.equal(await atlas.locator('[data-uv-point="p0"]').count(), 0)
+  await atlas.locator('[data-uv-point="c0"][data-uv-pin="hard"]').waitFor()
+  await screenshotUv('3d-convex-unwrap-preview.png')
+  await button(unwrap, 'Cancel unwrap').click()
+  await waitForImage(unwrapCanvas, conformalImage, true)
+  await button(unwrap, 'Preview unwrap').click()
+  await button(unwrap, 'Apply unwrap').click()
+  await unwrapCanvas.dispose()
+
+  const convex = await exportPatch('convex-unwrap-bent-patch.glb')
+  assert.deepEqual(convex.stream.map(entry => entry.position), before.stream.map(entry => entry.position))
+  assert.deepEqual(convex.stream[0].uv, before.stream[0].uv)
+  assert.deepEqual(convex.stream.at(-2).uv, before.stream.at(-2).uv)
+  assert.notDeepEqual(convex.stream.map(entry => entry.uv), before.stream.map(entry => entry.uv))
+  if (screenshot) await writeFile(join(desktopOutput, 'convex-unwrap-bent-patch.glb'), convex.bytes)
+
+  await selectPatch()
+  await relax.locator('summary').click()
+  const relaxCanvas = await viewport.locator('canvas').elementHandle()
+  const convexImage = await relaxCanvas.evaluate(el => el.toDataURL())
+  await button(relax, 'Preview Relax').click()
+  const applyRelax = button(relax, 'Apply Relax')
+  await applyRelax.waitFor()
+  await waitForImage(relaxCanvas, convexImage, false)
+  await screenshotUv('3d-relax-preview.png')
+  await button(relax, 'Cancel Relax').click()
+  await waitForImage(relaxCanvas, convexImage, true)
+  await button(relax, 'Preview Relax').click()
+  await waitForImage(relaxCanvas, convexImage, false)
+  const relaxedImage = await relaxCanvas.evaluate(el => el.toDataURL())
+  await applyRelax.click()
+  await waitForImage(relaxCanvas, relaxedImage, true)
+  await undo.press('Enter')
+  await waitForImage(relaxCanvas, convexImage, true)
+  await redo.press('Enter')
+  await waitForImage(relaxCanvas, relaxedImage, true)
+  await relaxCanvas.dispose()
+
+  const relaxed = await exportPatch('relaxed-bent-patch.glb')
+  assert.deepEqual(relaxed.stream.map(entry => entry.position), convex.stream.map(entry => entry.position))
+  const center = convex.stream[2].position
+  let moved = 0
+  for (const [i, entry] of convex.stream.entries()) {
+    if (entry.position.every((value, axis) => value === center[axis])) {
+      assert.notDeepEqual(relaxed.stream[i].uv, entry.uv)
+      assert.deepEqual(relaxed.stream[i].uv, relaxed.stream[2].uv)
+      moved++
+    } else {
+      assert.deepEqual(relaxed.stream[i].uv, entry.uv)
+    }
+  }
+  assert.equal(moved, 6)
+  const map = relaxed.glb.materials[relaxed.primitive.material].pbrMetallicRoughness.baseColorTexture
+  assert.deepEqual(await readGlbImagePixels(page, relaxed.file, relaxed.glb, map, [[16, 16], [48, 16]]),
+    [[19, 52, 74, 255], [242, 241, 208, 255]])
+  if (screenshot) await writeFile(join(desktopOutput, 'relaxed-bent-patch.glb'), relaxed.bytes)
+  await selectPatch()
+  const previewDensity = button(relax, 'Preview Relax')
+  if (!(await previewDensity.isVisible())) await relax.locator('summary').click()
+  await relax.getByRole('checkbox', { name: 'Keep island boundaries', exact: true }).uncheck()
+  await relax.getByRole('checkbox', { name: 'Set target density', exact: true }).check()
+  await enterNumber(relax.getByRole('textbox', { name: 'Target density (px/m)', exact: true }), 180)
+  await previewDensity.click()
+  await relax.getByRole('status').filter({ hasText: /[1-9][\d.]* px\/m achieved/ }).waitFor()
+  await button(relax, 'Cancel Relax').click()
+  console.log('Convex unwrap and local Relax: Checker Preview/Cancel, hard pins, fixed boundary, measured density, Undo/Redo and GLB verified.')
 }
 
 /** Verify the 2D rail's keyboard navigation, menu parity and left popover. */

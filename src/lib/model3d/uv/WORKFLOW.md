@@ -183,8 +183,8 @@ dikdörtgen piksel oranı ve kaynak yüz sırası ayrı denetlenir.
 
 ## P1 ilk teslim · Disk adaları ve pinli LSCM
 
-**UV → UV Unwrap** altında seçili yüzlerle **Preview LSCM unwrap**
-çalışır. Açılım, mevcut UV koordinatlarının komşuluğu yerine kaynaktaki
+**UV → UV Unwrap** altında seçili yüzlerle **Unwrap method → LSCM**
+seç ve **Preview unwrap**'ı çalıştır. Açılım, mevcut UV koordinatlarının komşuluğu yerine kaynaktaki
 yüz bağlantılarını, seçimin sınırını, işaretli seam'leri ve UV kesiklerini
 kullanır. Disk olmayan bileşenlerde otomatik seçenek, yüz komşuluk
 ağacının dış kenarlarını kesik adayı olarak getirir. Bu başlangıç, kesik
@@ -229,6 +229,42 @@ değişikliği veya etkin mesh ve kanalın değişmesi işi kapatır ve taslak
 yamasında Checker önizlemesi, geçersiz pin, iptal, değişen revizyon, tek
 Undo/Redo ve dışa aktarılan GLB koordinatları doğrulanır.
 
-P1'de güvenli alternatif başlangıç, Relax, Stitch/Weld, Align/Mirror/Snap
-ve bozulma, çakışma, alan ve texel yoğunluğu araçları kalır. P2–P5'in
+## P1 üçüncü teslim · Convex açılım ve Relax
+
+**Unwrap method → Automatic (LSCM + convex)**, LSCM'yi dener ve geçersiz
+ada sonuçlarını pozitif eşit ağırlıklı Tutte açılımıyla yeniler. Birleşik
+yerleşimde çakışma sürerse tüm adalar için convex aday sınanır.
+**Convex (Tutte)** ile bu yöntemi doğrudan seçebilirsin. Çözücü, disk
+sınırını kare piksel uzayında dışbükey bir çembere dizer, iç noktaları
+komşularının ağırlıklı ortalamasından hesaplar. İki hard pin varsa başlangıcı
+hedeflere göre döndürür ve ölçekler. Ek pinlerin kısıtlı çözümü ayrıca
+yön ve çakışma testlerinden geçer. Çelişkili kısıtlar hata verir.
+Live Unwrap aynı oturumdaki LSCM çözümünü güncellemeye devam eder.
+Kapalı torus fixture'ı, sanal kesiklerden sonra çakışan LSCM adayını ve
+geçerli convex sonucu karşılaştırır. [CGAL ve Tutte yöntemi](https://doc.cgal.org/latest/Surface_mesh_parameterization/index.html)
+
+**UV → UV Relax** altında seçili UV yüzlerini **Shape and scale**
+veya **Angles** hedefiyle düzelt. Shape, alan ağırlıklı yerel döndürme ile
+ortak ölçeği kullanır. Angles, her üçgen için yerel ölçeği de çözerek açı
+bozulmasını azaltır. Varsayılan Shape ölçeği başlangıçtaki UV alanından
+hesaplanır. **Set target density**, çözümün hedefini px/m cinsinden
+belirler. Ölçüm, sahnenin kayıtlı dünya dönüşümünü ve **Correct texture
+aspect** altındaki çözünürlüğü kullanır. Varsayılan çözünürlük 1024 × 1024.
+Önizleme sonucun eriştiği yoğunluğu gösterir. Sabit sınırlar ve pinler
+erişilebilen yoğunluğu kısıtlayabilir.
+[Mesh parametrelemede yerel/global yöntem](https://diglib.eg.org/items/1c7f0781-b0b2-4934-9ebb-cb558c399221)
+
+**Keep island boundaries** ada sınırlarını korur. Seçilmeyen bağlı
+yüzlerin sınırı ve uygulanmış hard pinler bu seçenek kapansa da sabit
+kalır. Soft pinler ağırlıklı hedeflerdir. Relax delikli adalar üzerinde
+çalışır, var olan kesikleri korur ve seam işaretinden yeni kesik üretmez.
+Worker daha düşük enerji ve geçerli yön ile çakışma koşullarını sağlayana
+kadar adımı küçültür. Geçerli adım bulunamazsa son geçerli UV'ler korunur.
+**Apply Relax** tek Undo adımıdır. **Cancel Relax** kaynak UV'leri geri
+gösterir. T20 için tam adımda katlanma üreten içbükey bir bölge kullanılır.
+Paketli editörde Checker, hard pin, sınır UV'si, bağlı iç köşeler ve GLB
+çıktısı birlikte doğrulanır.
+
+P1'de Stitch/Weld, Align/Mirror/Snap, bozulma ve çakışma tanıları,
+alan ve texel yoğunluğu ölçümü ile düzenleme araçları kalır. P2–P5'in
 teslim ve kabul koşulları yukarıdaki sırada devam eder.

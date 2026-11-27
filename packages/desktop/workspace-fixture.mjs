@@ -106,8 +106,8 @@ export function liveUnwrapFixture() {
   const positions = [], normals = [], uvs = [], indices = []
   for (let row = 0; row < 3; row++) for (let column = 0; column < 3; column++) {
     const x = (column - 1) * .6, y = (row - 1) * .6
-    positions.push(x, y, .32 * x * x + .18 * y * y + .21 * x * y)
-    const nx = -.64 * x - .21 * y, ny = -.36 * y - .21 * x, length = Math.hypot(nx, ny, 1)
+    positions.push(x, y, .32 * x * x + .18 * y * y + .21 * x * y + .12 * x)
+    const nx = -.64 * x - .21 * y - .12, ny = -.36 * y - .21 * x, length = Math.hypot(nx, ny, 1)
     normals.push(nx / length, ny / length, 1 / length)
     uvs.push(.125 + .375 * column, .875 - .375 * row)
     if (row < 2 && column < 2) {

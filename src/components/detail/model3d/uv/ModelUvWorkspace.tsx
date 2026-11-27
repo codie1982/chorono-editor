@@ -138,7 +138,7 @@ export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selecte
       diagnostics: { owner: 'uv-live-pin' },
     }, { pointerId: event.pointerId, currentTarget: root, button: event.button, pointerType: event.pointerType })
   }
-  const active = pointId && channel?.points[pointId]
+  const active = pointId && (!topology || topology.points.has(pointId)) && channel?.points[pointId]
   return <section aria-label="UV layout" data-uv-selection={selection?.atlas.join(' ')} className={styles.preview}>
     <div className={styles.previewBar}><strong>{channel?.name ?? layout?.name ?? 'UV layout'}</strong>{onSelect && <button type="button" className={styles.listButton}
       aria-pressed={boxSelect} onClick={() => setBoxSelect(value => !value)}>Box select UV</button>}<span className={styles.muted}>U / V</span></div>
@@ -167,7 +167,9 @@ export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selecte
           onClick={event => onSelect([id], selectionModeForModifiers(event))}><title>{id}</title></path>)}
         {channel && Object.entries(channel.points).map(([id, [u, v]]) => {
           const highlighted = mode === 'point' && selected.has(id) || id === pointId
-          if (mode === 'point' && topology && !topology.points.has(id)) return null
+          // Imported channels retain backing vertices for untouched corners.
+          // Draw only points referenced by the displayed topology.
+          if (topology && !topology.points.has(id)) return null
           const pin = pinHandles.get(id)
           return <circle key={id} data-uv-point={id} data-uv-pin={pin} cx={atlasX(u)} cy={atlasY(v)} r={highlighted ? 5 : 3}
             fill={highlighted ? '#fbbf24' : pin === 'hard' ? '#fb7185' : pin ? '#c084fc' : '#82ccff'} className={styles.uvPoint}

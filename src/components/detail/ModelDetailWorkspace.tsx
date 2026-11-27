@@ -58,6 +58,7 @@ import { MODEL_TEXTURE_INPUTS } from '@/lib/model3d/material/materialTextureInpu
 import type { MaterialTexturePortId } from '@/lib/model3d/material/materialGraph'
 import { ModelUvControls } from './model3d/uv/ModelUvControls'
 import { ModelUvUnwrapControls } from './model3d/uv/ModelUvUnwrapControls'
+import { ModelUvRelaxControls } from './model3d/uv/ModelUvRelaxControls'
 import { ModelUvProjectionControls } from './model3d/uv/ModelUvProjectionControls'
 import { buildUvTopology, uvComponentFaces, uvCutCorners, uvCornerPointId } from '@/lib/model3d/uv/uvTopology'
 import { useModelUvSelection } from './model3d/uv/useModelUvSelection'
@@ -504,6 +505,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
           onPicking={primary?.inspector?.pickUvFace ? () => setUvPick(value => !value) : undefined} onEdgeEdit={applyUvEdges} />}
         {uvTopology && uvChannel && <ModelUvUnwrapControls topology={uvTopology} channel={uvChannel}
           selection={uvSelection} projection={projection} disabled={uvDisabled} onEdit={applyUvEdit} />}
+        {uvTopology && uvChannel && <ModelUvRelaxControls projection={projection} disabled={uvDisabled} />}
         {projectionFaces?.length ? <ModelUvProjectionControls projection={projection} disabled={uvDisabled} />
           : importedUv && importedUv.triangleCount > IMPORTED_UV_FACE_LIMIT
             ? <p className={taskStyles.muted}>Projection supports up to {IMPORTED_UV_FACE_LIMIT.toLocaleString()} triangles per mesh.</p> : null}

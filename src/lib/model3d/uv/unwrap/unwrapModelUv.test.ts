@@ -84,7 +84,7 @@ describe('pinned LSCM unwrap', () => {
     expect(source.cuts.size).toBe(0)
   })
 
-  it('finds explicit virtual boundaries on a closed torus', () => {
+  it('opens a closed torus with proposed cuts and recovers from overlapping LSCM', () => {
     const rings = 8, sides = 6, vertices: UvPosition[] = [], polygons: number[][] = []
     const id = (i: number, j: number) => (i % rings) * sides + j % sides
     for (let i = 0; i < rings; i++) for (let j = 0; j < sides; j++) {
@@ -98,6 +98,30 @@ describe('pinned LSCM unwrap', () => {
     expect(result.charts).toHaveLength(1)
     expect(result.charts[0].boundary.length).toBeGreaterThan(3)
     expect(result.cuts.length).toBeGreaterThan(0)
+    const options = { topology: source, faceIds: Array.from(source.faces.keys()), autoCut: true, pins: {} }
+    expect(() => unwrapModelUv({ ...options, method: 'lscm' })).toThrow('would overlap')
+    const opened = unwrapModelUv(options)
+    expect(opened.convexCharts).toBe(1)
+    expect(opened).toEqual(unwrapModelUv({ ...options, method: 'convex' }))
+    expect(opened.cuts).toEqual(result.cuts)
+    expect(Object.keys(opened.corners)).toHaveLength(rings * sides * 4)
+  })
+
+  it('keeps hard and soft pins in the convex square-texel solve', () => {
+    const center: UvPosition = [1, .5, .6]
+    const source = topology(meshFaces([...positions, center], [[0, 1, 4], [1, 2, 4], [2, 3, 4], [3, 0, 4]]))
+    const request = { topology: source, faceIds: Array.from(source.faces.keys()), method: 'convex' as const,
+      autoCut: false, aspect: [2048, 1024] as const, pins: { c0: { uv: [.2, .2] as const }, c4: { uv: [.8, .6] as const } } }
+    const result = unwrapModelUv(request)
+    expect(result.convexCharts).toBe(1)
+    expect(result.corners.c0).toEqual([.2, .2])
+    expect(result.corners.c4).toEqual([.8, .6])
+    expect(result.corners.c2).toEqual(result.corners.c5)
+    const weighted = unwrapModelUv({ ...request, pins: { ...request.pins, c2: { uv: [.51, .4], weight: 2 } } })
+    expect(weighted.corners.c0).toEqual(result.corners.c0)
+    expect(weighted.corners.c4).toEqual(result.corners.c4)
+    expect(weighted.corners.c2[0]).toBeGreaterThan(result.corners.c2[0])
+    expect(weighted.corners.c2[0]).toBeLessThan(.51)
   })
 
   it('diagnoses a bow tie in the source rather than welding its disconnected fans', () => {

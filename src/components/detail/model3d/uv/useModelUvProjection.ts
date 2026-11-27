@@ -8,8 +8,10 @@ import type { UvPin, UvPoint } from '@/lib/model3d/uv/modelUvChannels'
 import type { UvProjectionFace, UvProjectionOptions } from '@/lib/model3d/uv/uvProjection'
 import { defaultUvProjectionFrame, projectUvInFrame, type UvProjectionFrame } from '@/lib/model3d/uv/uvProjectionFrame'
 import type { UvTopology } from '@/lib/model3d/uv/uvTopology'
-import { uvUnwrapWorker } from '@/lib/model3d/uv/unwrap/UvUnwrapWorkerClient'
-import type { UvUnwrapResult } from '@/lib/model3d/uv/unwrap/unwrapModelUv'
+import { uvSolverWorker } from '@/lib/model3d/uv/unwrap/UvSolverWorkerClient'
+import type { UvRelaxOptions } from '@/lib/model3d/uv/unwrap/relaxModelUv'
+import type { UvSolverRequest, UvSolverResult } from '@/lib/model3d/uv/unwrap/uvSolverTask'
+import type { UvUnwrapMethod, UvUnwrapResult } from '@/lib/model3d/uv/unwrap/unwrapModelUv'
 import { useModelUvLiveUnwrap } from './useModelUvLiveUnwrap'
 import type { ModelClipEditor } from '../../ModelContentTimeline'
 
@@ -20,7 +22,7 @@ interface Recipe {
   options: UvProjectionOptions
   frame: UvProjectionFrame
 }
-type Result = { kind: 'projection'; recipe: Recipe } | { kind: 'unwrap' | 'live-unwrap'; solve: UvUnwrapResult }
+type Result = UvSolverResult | { kind: 'projection'; recipe: Recipe } | { kind: 'live-unwrap'; solve: UvUnwrapResult }
 interface PendingUv {
   scope: string
   basis: ChronoScene
@@ -36,7 +38,7 @@ interface SolveOwner {
   aspect: UvProjectionFrame['aspect']
 }
 
-/** Own the exclusive draft preview for projection and LSCM. The worker is
+/** Own the exclusive draft preview for projection and UV solvers. The worker is
  * private to its source/selection snapshot and terminates when superseded.
  * Both operations use the same atomic Apply and isolated playhead draw copy. */
 export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipEditor, scope: string,
@@ -53,7 +55,8 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
   const [recipes, setRecipes] = useState(() => new Map<string, Recipe>())
   const [failure, setFailure] = useState<{ scope: string; kind: Result['kind']; message: string }>()
   const [autoCut, setAutoCut] = useState(true)
-  const [solving, setSolving] = useState(false)
+  const [method, setMethod] = useState<UvUnwrapMethod>('automatic')
+  const [solving, setSolving] = useState<UvSolverRequest['kind']>()
   const [liveEnabled, setLiveEnabled] = useState(false)
   const job = useRef<SolveOwner>()
   const last = recipes.get(scope)
@@ -69,7 +72,7 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
     if (owner && (owner.basis !== basis || owner.scope !== scope || owner.selected !== selected || owner.aspect !== frame.aspect || disabled)) {
       owner.controller.abort()
       job.current = undefined
-      setSolving(false)
+      setSolving(undefined)
     }
   }, [basis, scope, selected, frame.aspect, disabled])
   useEffect(() => () => { job.current?.controller.abort() }, [])
@@ -83,7 +86,7 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
     setPending({ scope, basis, applied, draw, result })
   }
   const live = useModelUvLiveUnwrap({
-    draft, basis, scope, enabled: liveEnabled, disabled: disabled || solving || !!active && active.result.kind !== 'live-unwrap',
+    draft, basis, scope, enabled: liveEnabled, disabled: disabled || !!solving || !!active && active.result.kind !== 'live-unwrap',
     topology: query.topology, pins: query.pins, autoCut, aspect: frame.aspect, onBegin: model.playback.handlePause,
     onPreview: (solve, nextPins) => stage({ kind: 'live-unwrap', solve }, basis.layers[0].model3d!, solve.corners, solve.cuts, nextPins),
     onCancel: () => setPending(current => current?.result.kind === 'live-unwrap' ? undefined : current),
@@ -104,25 +107,31 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
     } catch (error) { report('projection', error) }
   }
   /** Run a cancellable solve and discard worker results from a stale source. */
-  const previewUnwrap = async () => {
+  const previewSolve = async (settings?: UvRelaxOptions) => {
     if (!query.topology || !selected.size || disabled || active || live.state || job.current || draft.isTransactionActive()) return
     const owner = { controller: new AbortController(), basis, scope, selected, aspect: frame.aspect }
     job.current = owner
     setFailure(undefined)
-    setSolving(true)
+    const kind = settings ? 'relax' : 'unwrap'
+    setSolving(kind)
+    const request = { topology: query.topology, faceIds: Array.from(selected), pins: query.pins ?? {}, aspect: frame.aspect }
     try {
-      const result = await uvUnwrapWorker.execute({ topology: query.topology, faceIds: Array.from(selected),
-        pins: query.pins ?? {}, autoCut, aspect: frame.aspect }, owner.controller.signal)
+      const task: UvSolverRequest = settings
+        ? { kind: 'relax', request: { ...request, options: settings, world: settings.density === undefined ? undefined : query.world(basis.layers[0].model3d!) } }
+        : { kind: 'unwrap', request: { ...request, autoCut, method } }
+      const result = await uvSolverWorker.execute(task, owner.controller.signal)
       const latest = current.current
       if (job.current !== owner || owner.controller.signal.aborted || latest.scope !== scope || latest.selected !== selected
         || latest.disabled || latest.aspect !== owner.aspect || draft.getCommittedScene() !== basis || draft.isTransactionActive()) return
-      stage({ kind: 'unwrap', solve: result }, basis.layers[0].model3d!, result.corners, result.cuts)
+      if (result.kind === 'relax' && !Object.keys(result.solve.corners).length)
+        throw new Error(result.solve.limited ? 'No valid Relax step could improve the UVs.' : 'No movable UVs can improve with these settings.')
+      stage(result, basis.layers[0].model3d!, result.solve.corners, result.kind === 'unwrap' ? result.solve.cuts : undefined)
     } catch (error) {
-      if (job.current === owner && !owner.controller.signal.aborted) report('unwrap', error)
+      if (job.current === owner && !owner.controller.signal.aborted) report(kind, error)
     } finally {
       if (job.current === owner) {
         job.current = undefined
-        setSolving(false)
+        setSolving(undefined)
       }
     }
   }
@@ -131,7 +140,8 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
     if (!active || draft.isTransactionActive() || draft.getCommittedScene() !== active.basis) return
     const { result } = active
     if (result.kind === 'live-unwrap' && !live.state?.canApply) return
-    model.change(result.kind === 'projection' ? 'Project UV faces' : result.kind === 'live-unwrap' ? 'Move UV pin and unwrap' : 'Unwrap UV faces', scene => {
+    const label = { projection: 'Project UV faces', unwrap: 'Unwrap UV faces', relax: 'Relax UV faces', 'live-unwrap': 'Move UV pin and unwrap' }
+    model.change(label[result.kind], scene => {
       if (scene !== active.basis) throw new Error('The model changed. Preview the UV edit again.')
       return { ...scene, layers: [{ ...scene.layers[0], model3d: active.applied }] }
     })
@@ -157,7 +167,7 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
     frame, onFrame: (next: UvProjectionFrame) => { setFrame(next); setFailure(undefined) },
     selected, preview: () => previewRecipe({ scope, ids: Array.from(selected), frame, options }), apply,
     canReproject: !!last, reproject, cancel: () => setPending(undefined), data: active?.draw,
-    blocked: solving || !!live.state || active?.result.kind === 'unwrap' || active?.result.kind === 'live-unwrap',
+    blocked: !!solving || !!live.state || !!active && active.result.kind !== 'projection',
     projectionPreview: active?.result.kind === 'projection',
     error: failure?.scope === scope && failure.kind === 'projection' ? failure.message : undefined,
     live: { ...live, scope, enabled: liveEnabled, setEnabled: (enabled: boolean) => {
@@ -165,9 +175,15 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
       setLiveEnabled(enabled)
     } },
     unwrap: {
-      preview: previewUnwrap, solving, stop: () => job.current?.controller.abort(), autoCut, setAutoCut,
+      preview: () => previewSolve(), solving: solving === 'unwrap', stop: () => job.current?.controller.abort(),
+      autoCut, setAutoCut, method, setMethod,
       result: active?.result.kind === 'unwrap' ? active.result.solve : undefined,
       error: failure?.scope === scope && failure.kind === 'unwrap' ? failure.message : undefined,
+    },
+    relax: {
+      preview: previewSolve, solving: solving === 'relax', stop: () => job.current?.controller.abort(),
+      result: active?.result.kind === 'relax' ? active.result.solve : undefined,
+      error: failure?.scope === scope && failure.kind === 'relax' ? failure.message : undefined,
     },
   }
 }

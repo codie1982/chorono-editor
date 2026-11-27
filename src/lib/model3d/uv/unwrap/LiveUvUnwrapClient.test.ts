@@ -20,7 +20,7 @@ function harness() {
   }, event => received.push(event), () => worker)
   return { client, worker, sent, received, reply: (data: LiveUvWorkerReply) => worker.onmessage?.(new MessageEvent('message', { data })) }
 }
-const result: UvUnwrapResult = { corners: {}, cuts: [], chartCount: 1, iterations: 0, converged: true }
+const result: UvUnwrapResult = { corners: {}, cuts: [], chartCount: 1, convexCharts: 0, iterations: 0, converged: true }
 
 describe('Live UV worker ownership', () => {
   it('coalesces movements and publishes only the latest final result', () => {

@@ -22,9 +22,10 @@ export function ModelUvUnwrapControls({ topology, channel, selection, projection
   const [soft, setSoft] = useState(false), [weight, setWeight] = useState(10)
   const { unwrap, data, live } = projection
   const [pinId, setPinId] = useState('')
-  const locked = disabled || !!data || unwrap.solving || !!live.state
+  const locked = disabled || !!data || projection.blocked
   const handle = live.handles.find(item => item.id === (live.state?.handle.id ?? pinId)) ?? live.handles[0]
   const target = live.state?.target ?? handle?.target
+  const pinMoveDisabled = disabled || !live.state && projection.blocked || !!live.state?.busy
   const points = useMemo(() => {
     if (selection.mode !== 'point') return []
     const selected = new Set(selection.atlas)
@@ -38,6 +39,13 @@ export function ModelUvUnwrapControls({ topology, channel, selection, projection
   }
   return <section aria-label="UV Unwrap" className={styles.section}>
     <h3>UV Unwrap</h3>
+    <label className={styles.field}>Unwrap method
+      <select value={unwrap.method} disabled={locked} onChange={event => unwrap.setMethod(event.target.value as typeof unwrap.method)}>
+        <option value="automatic">Automatic (LSCM + convex)</option>
+        <option value="lscm">LSCM</option>
+        <option value="convex">Convex (Tutte)</option>
+      </select>
+    </label>
     <label className="flex items-center gap-2"><input type="checkbox" checked={unwrap.autoCut} disabled={locked}
       onChange={event => unwrap.setAutoCut(event.target.checked)} />Suggest cuts for closed charts</label>
     <details open={selection.mode === 'point'}>
@@ -55,11 +63,11 @@ export function ModelUvUnwrapControls({ topology, channel, selection, projection
       </div>
     </details>
     <label className="flex items-center gap-2"><input type="checkbox" checked={live.enabled}
-      disabled={disabled || unwrap.solving || !!data && !live.state}
+      disabled={disabled || projection.blocked && !live.state || !!data && !live.state}
       onChange={event => live.setEnabled(event.target.checked)} />Live Unwrap</label>
     {live.enabled && selection.mode === 'point' && handle && target && <>
       <label className={styles.field}>Live pin
-        <select value={handle.id} disabled={disabled || live.state?.busy} onChange={event => {
+        <select value={handle.id} disabled={pinMoveDisabled} onChange={event => {
           live.cancel()
           setPinId(event.target.value)
         }}>
@@ -67,7 +75,7 @@ export function ModelUvUnwrapControls({ topology, channel, selection, projection
         </select>
       </label>
       <ModelUvLivePinInput key={`${live.scope}/${handle.id}/${target.join('/')}`} handle={handle} target={target}
-        disabled={disabled || !!live.state?.busy} onMove={(id, point) => live.move(id, point, 'final')} />
+        disabled={pinMoveDisabled} onMove={(id, point) => live.move(id, point, 'final')} />
     </>}
     {live.error && <p role="alert">{live.error}</p>}
     {live.state?.error && <p role="alert">{live.state.error}</p>}
@@ -75,9 +83,10 @@ export function ModelUvUnwrapControls({ topology, channel, selection, projection
       {live.state.busy ? 'Solving pin move…' : live.state.canApply ? 'Pin move ready' : live.state.error ? 'Last valid UVs' : 'Live pin preview'}
     </div>}
     {unwrap.error && <p role="alert">{unwrap.error}</p>}
-    {unwrap.solving && <div role="status" className={styles.muted}>Solving LSCM…</div>}
+    {unwrap.solving && <div role="status" className={styles.muted}>Solving unwrap…</div>}
     {unwrap.result && <div role="status" className={styles.muted}>
       {unwrap.result.chartCount} {unwrap.result.chartCount === 1 ? 'chart' : 'charts'} · {unwrap.result.cuts.length} cuts · {unwrap.result.iterations} iterations
+      {unwrap.result.convexCharts > 0 && <> · {unwrap.result.convexCharts} convex</>}
     </div>}
     <div className={styles.uvActions}>
       {live.state ? <>
@@ -88,7 +97,7 @@ export function ModelUvUnwrapControls({ topology, channel, selection, projection
         <button type="button" className={styles.listButton} onClick={projection.cancel}>Cancel unwrap</button>
       </> : unwrap.solving ? <button type="button" className={styles.listButton} onClick={unwrap.stop}>Stop unwrap</button>
         : <button type="button" className={styles.primary} disabled={locked || !projection.selected.size}
-          onClick={unwrap.preview}>Preview LSCM unwrap</button>}
+          onClick={unwrap.preview}>Preview unwrap</button>}
     </div>
   </section>
 }
