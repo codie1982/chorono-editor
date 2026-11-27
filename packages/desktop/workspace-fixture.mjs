@@ -115,8 +115,24 @@ export function liveUnwrapFixture() {
       indices.push(a, a + 1, a + 4, a, a + 4, a + 3)
     }
   }
+  return indexedUvFixture('BentPatch', positions, normals, uvs, indices)
+}
+
+/** An indexed two-triangle patch with a continuous source seam. The smoke
+ * opens a seam in the editor before testing stitched placement and ownership. */
+export function uvJoinFixture() {
+  return indexedUvFixture('JoinPatch',
+    [0, 0, 0, 1, 0, 0, 0, .9, 0, 1, -.9, .15],
+    [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1],
+    [.125, .5, .5, .5, .125, .125, .5, .875],
+    [0, 1, 2, 1, 0, 3])
+}
+
+/** Encode a deterministic portable glTF with exact source accessor bounds. */
+function indexedUvFixture(name, positions, normals, uvs, indices) {
+  const count = positions.length / 3
   const arrays = [Float32Array.from(positions), Float32Array.from(normals), Float32Array.from(uvs), Uint16Array.from(indices)]
-  const axes = [0, 1, 2].map(axis => Array.from({ length: 9 }, (_, index) => arrays[0][index * 3 + axis]))
+  const axes = [0, 1, 2].map(axis => Array.from({ length: count }, (_, index) => arrays[0][index * 3 + axis]))
   const bytes = Buffer.concat(arrays.map(array => Buffer.from(array.buffer)))
   let offset = 0
   const bufferViews = arrays.map(array => {
@@ -126,15 +142,15 @@ export function liveUnwrapFixture() {
   })
   return JSON.stringify({
     asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: [0] }],
-    nodes: [{ name: 'BentPatch', mesh: 0 }],
+    nodes: [{ name, mesh: 0 }],
     meshes: [{ primitives: [{ attributes: { POSITION: 0, NORMAL: 1, TEXCOORD_0: 2 }, indices: 3, material: 0 }] }],
     materials: [{ name: 'Patch surface', pbrMetallicRoughness: { baseColorFactor: [.85, .85, .85, 1], metallicFactor: 0, roughnessFactor: .8 } }],
     buffers: [{ byteLength: bytes.length, uri: `data:application/octet-stream;base64,${bytes.toString('base64')}` }],
     bufferViews,
     accessors: [
-      { bufferView: 0, componentType: 5126, count: 9, type: 'VEC3', min: axes.map(axis => Math.min(...axis)), max: axes.map(axis => Math.max(...axis)) },
-      { bufferView: 1, componentType: 5126, count: 9, type: 'VEC3' },
-      { bufferView: 2, componentType: 5126, count: 9, type: 'VEC2' },
+      { bufferView: 0, componentType: 5126, count, type: 'VEC3', min: axes.map(axis => Math.min(...axis)), max: axes.map(axis => Math.max(...axis)) },
+      { bufferView: 1, componentType: 5126, count, type: 'VEC3' },
+      { bufferView: 2, componentType: 5126, count, type: 'VEC2' },
       { bufferView: 3, componentType: 5123, count: indices.length, type: 'SCALAR' },
     ],
   })

@@ -8,14 +8,23 @@ import type { UvPin, UvPoint } from '@/lib/model3d/uv/modelUvChannels'
 import type { UvProjectionFace, UvProjectionOptions } from '@/lib/model3d/uv/uvProjection'
 import { defaultUvProjectionFrame, projectUvInFrame, type UvProjectionFrame } from '@/lib/model3d/uv/uvProjectionFrame'
 import type { UvTopology } from '@/lib/model3d/uv/uvTopology'
-import { uvSolverWorker } from '@/lib/model3d/uv/unwrap/UvSolverWorkerClient'
+import { uvSolverWorker } from '@/lib/model3d/uv/UvSolverWorkerClient'
 import type { UvRelaxOptions } from '@/lib/model3d/uv/unwrap/relaxModelUv'
-import type { UvSolverRequest, UvSolverResult } from '@/lib/model3d/uv/unwrap/uvSolverTask'
+import type { UvSolverRequest, UvSolverResult } from '@/lib/model3d/uv/uvSolverTask'
 import type { UvUnwrapMethod, UvUnwrapResult } from '@/lib/model3d/uv/unwrap/unwrapModelUv'
+import type { UvCornerJoin } from '@/lib/model3d/uv/uvCornerEdit'
+import type { UvStitchOptions } from '@/lib/model3d/uv/join/uvStitch'
+import type { UvWeldPlacement, UvWeldSelection } from '@/lib/model3d/uv/join/uvWeld'
 import { useModelUvLiveUnwrap } from './useModelUvLiveUnwrap'
 import type { ModelClipEditor } from '../../ModelContentTimeline'
 
-type WriteUv = (source: Model3DData, projected: Readonly<Record<string, UvPoint>>, cuts?: readonly string[], pins?: Readonly<Record<string, UvPin>>) => Model3DData
+type WriteUv = (source: Model3DData, projected: Readonly<Record<string, UvPoint>>, cuts?: readonly string[],
+  pins?: Readonly<Record<string, UvPin>>, join?: UvCornerJoin) => Model3DData
+type SolveSettings =
+  | { kind: 'unwrap' }
+  | { kind: 'relax'; options: UvRelaxOptions }
+  | { kind: 'stitch'; edges: readonly string[]; options: UvStitchOptions }
+  | { kind: 'weld'; selection: UvWeldSelection; placement: UvWeldPlacement; bias: number }
 interface Recipe {
   scope: string
   ids: readonly string[]
@@ -78,10 +87,11 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
   useEffect(() => () => { job.current?.controller.abort() }, [])
 
   /** Prepare rest-source and evaluated playhead copies without dispatching. */
-  const stage = (result: Result, source: Model3DData, corners: Readonly<Record<string, UvPoint>>, cuts?: readonly string[], pins?: Readonly<Record<string, UvPin>>) => {
-    const applied = write(source, corners, cuts, pins)
+  const stage = (result: Result, source: Model3DData, corners: Readonly<Record<string, UvPoint>>, cuts?: readonly string[],
+    pins?: Readonly<Record<string, UvPin>>, join?: UvCornerJoin) => {
+    const applied = write(source, corners, cuts, pins, join)
     const drawn = current.current.drawSource
-    const draw = source === drawn ? applied : write(drawn, corners, cuts, pins)
+    const draw = source === drawn ? applied : write(drawn, corners, cuts, pins, join)
     model.playback.handlePause()
     setPending({ scope, basis, applied, draw, result })
   }
@@ -107,25 +117,31 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
     } catch (error) { report('projection', error) }
   }
   /** Run a cancellable solve and discard worker results from a stale source. */
-  const previewSolve = async (settings?: UvRelaxOptions) => {
+  const previewSolve = async (settings: SolveSettings) => {
     if (!query.topology || !selected.size || disabled || active || live.state || job.current || draft.isTransactionActive()) return
     const owner = { controller: new AbortController(), basis, scope, selected, aspect: frame.aspect }
     job.current = owner
     setFailure(undefined)
-    const kind = settings ? 'relax' : 'unwrap'
+    const { kind } = settings
     setSolving(kind)
     const request = { topology: query.topology, faceIds: Array.from(selected), pins: query.pins ?? {}, aspect: frame.aspect }
     try {
-      const task: UvSolverRequest = settings
-        ? { kind: 'relax', request: { ...request, options: settings, world: settings.density === undefined ? undefined : query.world(basis.layers[0].model3d!) } }
-        : { kind: 'unwrap', request: { ...request, autoCut, method } }
+      let task: UvSolverRequest
+      switch (kind) {
+        case 'unwrap': task = { kind, request: { ...request, autoCut, method } }; break
+        case 'relax': task = { kind, request: { ...request, options: settings.options,
+          world: settings.options.density === undefined ? undefined : query.world(basis.layers[0].model3d!) } }; break
+        case 'stitch': task = { kind, request: { ...request, edges: settings.edges, options: settings.options } }; break
+        case 'weld': task = { kind, request: { ...request, selection: settings.selection, placement: settings.placement, bias: settings.bias } }; break
+      }
       const result = await uvSolverWorker.execute(task, owner.controller.signal)
       const latest = current.current
       if (job.current !== owner || owner.controller.signal.aborted || latest.scope !== scope || latest.selected !== selected
         || latest.disabled || latest.aspect !== owner.aspect || draft.getCommittedScene() !== basis || draft.isTransactionActive()) return
       if (result.kind === 'relax' && !Object.keys(result.solve.corners).length)
         throw new Error(result.solve.limited ? 'No valid Relax step could improve the UVs.' : 'No movable UVs can improve with these settings.')
-      stage(result, basis.layers[0].model3d!, result.solve.corners, result.kind === 'unwrap' ? result.solve.cuts : undefined)
+      stage(result, basis.layers[0].model3d!, result.solve.corners,
+        'cuts' in result.solve ? result.solve.cuts : undefined, undefined, 'join' in result.solve ? result.solve.join : undefined)
     } catch (error) {
       if (job.current === owner && !owner.controller.signal.aborted) report(kind, error)
     } finally {
@@ -140,7 +156,7 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
     if (!active || draft.isTransactionActive() || draft.getCommittedScene() !== active.basis) return
     const { result } = active
     if (result.kind === 'live-unwrap' && !live.state?.canApply) return
-    const label = { projection: 'Project UV faces', unwrap: 'Unwrap UV faces', relax: 'Relax UV faces', 'live-unwrap': 'Move UV pin and unwrap' }
+    const label = { projection: 'Project UV faces', unwrap: 'Unwrap UV faces', relax: 'Relax UV faces', stitch: 'Stitch UV edges', weld: 'Weld UV points', 'live-unwrap': 'Move UV pin and unwrap' }
     model.change(label[result.kind], scene => {
       if (scene !== active.basis) throw new Error('The model changed. Preview the UV edit again.')
       return { ...scene, layers: [{ ...scene.layers[0], model3d: active.applied }] }
@@ -175,15 +191,23 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
       setLiveEnabled(enabled)
     } },
     unwrap: {
-      preview: () => previewSolve(), solving: solving === 'unwrap', stop: () => job.current?.controller.abort(),
+      preview: () => previewSolve({ kind: 'unwrap' }), solving: solving === 'unwrap', stop: () => job.current?.controller.abort(),
       autoCut, setAutoCut, method, setMethod,
       result: active?.result.kind === 'unwrap' ? active.result.solve : undefined,
       error: failure?.scope === scope && failure.kind === 'unwrap' ? failure.message : undefined,
     },
     relax: {
-      preview: previewSolve, solving: solving === 'relax', stop: () => job.current?.controller.abort(),
+      preview: (options: UvRelaxOptions) => previewSolve({ kind: 'relax', options }), solving: solving === 'relax', stop: () => job.current?.controller.abort(),
       result: active?.result.kind === 'relax' ? active.result.solve : undefined,
       error: failure?.scope === scope && failure.kind === 'relax' ? failure.message : undefined,
+    },
+    join: {
+      stitch: (edges: readonly string[], options: UvStitchOptions) => previewSolve({ kind: 'stitch', edges, options }),
+      weld: (selection: UvWeldSelection, placement: UvWeldPlacement, bias: number) => previewSolve({ kind: 'weld', selection, placement, bias }),
+      solving: solving === 'stitch' || solving === 'weld',
+      stop: () => job.current?.controller.abort(),
+      pending: active?.result.kind === 'stitch' || active?.result.kind === 'weld' ? active.result : undefined,
+      error: failure?.scope === scope && (failure.kind === 'stitch' || failure.kind === 'weld') ? failure.message : undefined,
     },
   }
 }

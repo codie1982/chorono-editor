@@ -1,4 +1,6 @@
 import type { ModelContentInstance, ModelInventory } from '../content/types'
+import { patchImportedCornerPoints } from './importedUvCornerPatch'
+import type { UvCornerJoin } from './uvCornerEdit'
 import { MATERIAL_TEXTURE_PORTS, type MaterialTexturePortId } from '../material/materialGraph'
 import { applyUvChannelEdit, patchUvEdges, MODEL_UV_ATTRIBUTES, validUvChannelHeader, validUvPoint, type ModelUvChannel, type ModelUvEdit, type UvEdgeEdit, type UvPin, type UvPoint } from './modelUvChannels'
 
@@ -14,6 +16,8 @@ export interface ImportedUvMesh {
   uvSets: readonly number[]
   /** Edges of the decoded primitive within the UV editing budget. */
   edgeIds?: ReadonlySet<string>
+  /** Exact source vertex ownership in decoded triangle-corner order. */
+  cornerVertices?: Readonly<Uint16Array>
   /** Optional bitset when an indexed primitive uses only part of its accessor. */
   drawVertices?: Readonly<Uint32Array>
 }
@@ -23,6 +27,9 @@ export interface ImportedUvChannel extends ModelUvChannel {
   sourceSet: number
   /** Face-corner seams keyed by c followed by the source triangle-corner ordinal. */
   corners?: Readonly<Record<string, UvPoint>>
+  /** Explicit shared point ownership. Each alias refers directly to a
+   * coordinate in corners with the same backing vertex index. */
+  welds?: Readonly<Record<string, string>>
 }
 
 export interface ImportedUvSource {
@@ -77,6 +84,15 @@ export function assertImportedUvSource(instance: ModelContentInstance): void {
           for (const [id, uv] of Object.entries(channel.corners))
             if (importedUvCornerIndex(id) < 0 || !validUvPoint(uv)) throw new Error('Invalid imported UV corner.')
         }
+        if (channel.welds !== undefined) {
+          if (!isRecord(channel.welds) || Object.keys(channel.welds).length > IMPORTED_UV_FACE_LIMIT * 3)
+            throw new Error('Invalid imported UV welds.')
+          for (const [corner, point] of Object.entries(channel.welds)) {
+            if (importedUvCornerIndex(corner) < 0 || typeof point !== 'string' || importedUvCornerIndex(point) < 0
+              || !channel.corners || !Object.hasOwn(channel.corners, point) || Object.hasOwn(channel.corners, corner))
+              throw new Error('Invalid imported UV weld ownership.')
+          }
+        }
         ids.add(channel.id); sets.add(channel.set)
       }
     }
@@ -112,6 +128,12 @@ export function assertImportedUvInventory(instance: ModelContentInstance, invent
         if (channel.corners && (mesh.triangleCount > IMPORTED_UV_FACE_LIMIT
           || Object.keys(channel.corners).some(id => importedUvCornerIndex(id) >= mesh.triangleCount * 3)))
           throw new Error('Imported UV corner is missing or exceeds the supported face count.')
+        for (const [corner, point] of Object.entries(channel.welds ?? {})) {
+          const vertices = mesh.cornerVertices
+          const a = importedUvCornerIndex(corner), b = importedUvCornerIndex(point)
+          if (!vertices || a < 0 || b < 0 || a >= vertices.length || b >= vertices.length || vertices[a] !== vertices[b])
+            throw new Error('Imported UV weld crosses source vertex ownership.')
+        }
       }
     }
   }
@@ -160,12 +182,16 @@ export function editImportedUv(instance: ModelContentInstance, inventory: ModelI
 /** Install a projected corner patch. Unselected corners keep both their
  * explicit values and original shared-vertex mappings. */
 export function projectImportedUv(instance: ModelContentInstance, inventory: ModelInventory, owner: string, meshId: string,
-  channelId: string, projected: Readonly<Record<string, UvPoint>>, cuts: readonly string[] = [], pins?: Readonly<Record<string, UvPin>>): ModelContentInstance {
+  channelId: string, projected: Readonly<Record<string, UvPoint>>, cuts: readonly string[] = [], pins?: Readonly<Record<string, UvPin>>,
+  join?: UvCornerJoin): ModelContentInstance {
   const mesh = editableUvMesh(instance, inventory, owner, meshId)
   const channels = importedUvChannels(mesh, instance.meshUvs?.[owner]?.[meshId])
   if (!channels.some(channel => channel.id === channelId)) throw new Error('The UV channel no longer exists.')
-  return putUvChannels(instance, inventory, owner, meshId, channels.map(channel =>
-    channel.id === channelId ? { ...patchUvEdges(channel, 'cut', cuts), corners: { ...channel.corners, ...projected }, ...(pins && { pins }) } : channel))
+  return putUvChannels(instance, inventory, owner, meshId, channels.map(channel => {
+    if (channel.id !== channelId) return channel
+    const edges = patchUvEdges(patchUvEdges(channel, 'cut', cuts), 'close', join?.closeEdges ?? [])
+    return { ...patchImportedCornerPoints(edges, projected, join), ...(pins && { pins }) }
+  }))
 }
 
 /** Author channel-local seam or cut metadata. A cut also takes ownership of
@@ -178,7 +204,7 @@ export function editImportedUvEdges(instance: ModelContentInstance, inventory: M
   if (!channel) throw new Error('The UV channel no longer exists.')
   const next = patchUvEdges(channel, operation, edges)
   if (next === channel) return instance
-  const patched = operation === 'cut' ? { ...next, corners: { ...next.corners, ...corners } } : next
+  const patched = operation === 'cut' ? patchImportedCornerPoints(next, corners, undefined, true) : next
   return putUvChannels(instance, inventory, owner, meshId, channels.map(item => item === channel ? patched : item))
 }
 

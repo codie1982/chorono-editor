@@ -45,7 +45,14 @@ export type UvEdgeEdit = 'mark' | 'clear' | 'cut'
 
 /** Edit seam intent or mark an applied cut without overwriting either of the
  * other command states. Explicit cut corner handles are written separately. */
-export function patchUvEdges<T extends ModelUvChannel>(channel: T, operation: UvEdgeEdit, edges: readonly string[]): T {
+export function patchUvEdges<T extends ModelUvChannel>(channel: T, operation: UvEdgeEdit | 'close', edges: readonly string[]): T {
+  if (operation === 'close') {
+    const closed = new Set(edges)
+    if (!closed.size) return channel
+    const seams = channel.seams?.filter(id => !closed.has(id))
+    const cuts = channel.cuts?.filter(id => !closed.has(id))
+    return { ...channel, seams, cuts }
+  }
   const field = operation === 'cut' ? 'cuts' : 'seams'
   const previous = channel[field] ?? []
   const next = new Set(previous)

@@ -2,11 +2,11 @@ import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { _electron as electron } from 'playwright'
-import { liveUnwrapFixture, textureGraphFixture, workspaceFixture } from './workspace-fixture.mjs'
+import { liveUnwrapFixture, textureGraphFixture, uvJoinFixture, workspaceFixture } from './workspace-fixture.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const desktopOutput = process.env.CHORONO_DESKTOP_OUTPUT_ROOT ?? join(root, 'build', 'desktop')
@@ -2785,6 +2785,142 @@ async function exerciseUvConvexAndRelax(page, go, exportPatch, before, screensho
   console.log('Convex unwrap and local Relax: Checker Preview/Cancel, hard pins, fixed boundary, measured density, Undo/Redo and GLB verified.')
 }
 
+/** Exercise distinct alignment and durable ownership in the real imported
+ * material/UV/editor pipeline. Reload the portable project and cut again. */
+async function exerciseUvJoining(application, page, profile, screenshot, previousProject) {
+  const name = 'UV join patch'
+  const modes = page.getByRole('navigation', { name: 'Editor mode' })
+  const mode = label => modes.getByRole('button', { name: label, exact: true }).click()
+  await mode('3D Modeling')
+  const fixture = join(profile, `${name}.gltf`)
+  await writeFile(fixture, uvJoinFixture())
+  const [picker] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Open GLB / glTF', exact: true }).click()])
+  await picker.setFiles(fixture)
+  const pickPatch = async () => {
+    await page.getByRole('searchbox', { name: 'Search 3D scene' }).fill('JoinPatch')
+    await page.getByRole('treeitem', { name: 'JoinPatch', exact: true }).click()
+  }
+  await pickPatch()
+  const workspaces = page.getByRole('navigation', { name: '3D workspace · Beta' })
+  const go = label => workspaces.getByRole('button', { name: label, exact: true }).click()
+  await go('Material')
+  const connections = page.getByRole('region', { name: 'Node connections', exact: true })
+  await page.getByRole('region', { name: 'Material node library', exact: true }).getByRole('button', { name: 'Add Checker', exact: true }).click()
+  await connectMaterialGraphPorts(connections, 'Color Texture on Checker 1', 'Base Color Map on Material Output')
+  const exportPatch = async filename => {
+    await go('Export')
+    const path = join(profile, filename), glb = await saveModelGlb(application, page, path), bytes = await readFile(path)
+    const primitive = glb.meshes[glb.nodes.find(node => node.name === 'JoinPatch').mesh].primitives[0]
+    return { path, glb, bytes, primitive, stream: glbUvDrawStream(bytes, glb, primitive, 0) }
+  }
+  const original = await exportPatch('uv-join-original.glb')
+  await go('UV')
+  const uv = page.getByRole('region', { name: 'UV inspector', exact: true })
+  const selection = uv.getByRole('region', { name: 'UV selection', exact: true })
+  const joinPanel = uv.getByRole('region', { name: 'UV Join', exact: true })
+  const atlas = page.getByRole('region', { name: 'UV layout', exact: true })
+  const viewport = page.getByRole('region', { name: '3D viewport 1', exact: true })
+  const button = (panel, label) => panel.getByRole('button', { name: label, exact: true })
+  const point = id => atlas.locator(`[data-uv-point="${id}"]`)
+  const select = (mode, label, ids) => selection.getByRole('combobox', { name: 'UV component', exact: true }).selectOption(mode)
+    .then(() => selection.getByRole('listbox', { name: label, exact: true }).selectOption(ids))
+  const selectEdge = () => select('edge', 'UV edges', 'v0_v1')
+  const setUv = async (id, u, v) => {
+    await uv.getByRole('combobox', { name: 'Point', exact: true }).selectOption(id)
+    await enterNumber(uv.getByRole('textbox', { name: 'U', exact: true }), u)
+    await enterNumber(uv.getByRole('textbox', { name: 'V', exact: true }), v)
+    await button(uv, 'Apply UV point').click()
+  }
+  const reopenJoin = async label => {
+    if (!(await button(joinPanel, label).isVisible())) await joinPanel.locator('summary').click()
+  }
+  await viewport.getByRole('button', { name: 'Frame selection', exact: true }).click()
+  await selectEdge()
+  await button(selection, 'Mark Seam').click()
+  await button(selection, 'Cut UV').click()
+  await setUv('c3', .75, .375)
+  await setUv('c4', .75, .1875)
+  await setUv('p3', .9375, .375)
+
+  await reopenJoin('Preview Stitch')
+  const canvas = await viewport.locator('canvas').elementHandle()
+  const read = () => canvas.evaluate(el => el.toDataURL())
+  const waitImage = (before, equal) => page.waitForFunction(({ canvas, before, equal }) =>
+    (canvas.toDataURL() === before) === equal, { canvas, before, equal })
+  const separated = await read()
+  await button(joinPanel, 'Preview Stitch').click()
+  await joinPanel.getByRole('status').filter({ hasText: '2 welded points' }).waitFor()
+  await waitImage(separated, false)
+  if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-stitch-preview.png'), animations: 'disabled' })
+  await button(joinPanel, 'Cancel Stitch').click()
+  await waitImage(separated, true)
+  await joinPanel.getByRole('checkbox', { name: 'Weld stitched points', exact: true }).uncheck()
+  await button(joinPanel, 'Preview Stitch').click()
+  await button(joinPanel, 'Apply Stitch').click()
+  await point('c3').waitFor()
+  await point('c4').waitFor()
+  await waitImage(separated, false)
+  await canvas.dispose()
+
+  await select('point', 'UV points', ['p0', 'p1', 'c3', 'c4'])
+  await reopenJoin('Preview Weld')
+  await button(joinPanel, 'Preview Weld').click()
+  await button(joinPanel, 'Apply Weld').click()
+  const undo = page.getByRole('button', { name: 'Undo', exact: true }).last()
+  const redo = page.getByRole('button', { name: 'Redo', exact: true }).last()
+  await point('c4').waitFor({ state: 'hidden' })
+  await point('c0').waitFor()
+  await undo.press('Enter')
+  await point('c4').waitFor()
+  await redo.press('Enter')
+  await point('c4').waitFor({ state: 'hidden' })
+  await setUv('c0', .1875, .5)
+
+  const welded = await exportPatch('uv-welded.glb')
+  assert.deepEqual(welded.stream.map(entry => entry.position), original.stream.map(entry => entry.position))
+  assert.deepEqual(welded.stream.map(entry => entry.uv), [[.1875, .5], [.5, .5], [.125,.125], [.5,.5], [.1875,.5], [.5,.875]])
+  const map = welded.glb.materials[welded.primitive.material].pbrMetallicRoughness.baseColorTexture
+  assert.deepEqual(await readGlbImagePixels(page, welded.path, welded.glb, map, [[16, 16], [48, 16]]),
+    [[19, 52, 74, 255], [242, 241, 208, 255]])
+  if (screenshot) await writeFile(join(desktopOutput, 'uv-welded.glb'), welded.bytes)
+  await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
+  const scene = page.getByRole('list', { name: 'Project 3D scenes' }).getByRole('button', { name, exact: true })
+  await scene.waitFor()
+  const saved = join(profile, 'uv-welded.chorono.json')
+  const project = await saveProject(application, page, saved)
+  const instance = project.projectModelScenes.find(item => item.name === name).model3d.content.instances.primary
+  const channel = Object.values(instance.meshUvs)[0].g0.channels[0]
+  assert.deepEqual(channel.welds, { c4: 'c0', c3: 'c1' })
+  assert.deepEqual(channel.corners.c0, [.1875, .5])
+  assert.equal(channel.cuts.length, 0)
+  assert.equal(channel.seams.length, 0)
+
+  const openProject = async path => {
+    const [dialog] = await Promise.all([page.waitForEvent('filechooser'), chooseCommand(page, 'File', 'Open Scene JSON…')])
+    await dialog.setFiles(path)
+    await page.getByText(`Loaded scene from ${basename(path)}`, { exact: true }).waitFor()
+  }
+  await mode('2D Graphics')
+  await openProject(saved)
+  await mode('3D Modeling')
+  await scene.dblclick()
+  await pickPatch()
+  await go('UV')
+  await point('c0').waitFor()
+  assert.equal(await point('c4').count(), 0)
+  await selectEdge()
+  await button(selection, 'Cut UV').click()
+  await point('c4').waitFor()
+  assert.equal(await point('c4').getAttribute('cx'), await point('c0').getAttribute('cx'))
+  await undo.press('Enter')
+  await point('c4').waitFor({ state: 'hidden' })
+  if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-welded-project-reopened.png'), animations: 'disabled' })
+  await page.getByRole('button', { name: /Back$/ }).click()
+  await mode('2D Graphics')
+  await openProject(previousProject)
+  console.log('UV Stitch/Weld: imported Checker, alignment without welding, shared point edits, Undo/Redo, GLB, portable reopen and Cut verified.')
+}
+
 /** Verify the 2D rail's keyboard navigation, menu parity and left popover. */
 async function exerciseDesktopChrome(application, page, screenshot) {
   const menuBar = page.getByRole('navigation', { name: 'Application menu' })
@@ -3254,6 +3390,7 @@ async function smoke() {
     if (screenshot) {
       await page.screenshot({ path: join(root, 'build/desktop/editor-smoke.png') })
     }
+    await exerciseUvJoining(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
     await page.getByRole('status', { name: 'Local recovery' }).filter({ hasText: 'Saved locally' }).waitFor()
     await application.close()
     application = undefined

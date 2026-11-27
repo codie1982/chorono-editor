@@ -3,7 +3,7 @@ import type { UvTopology } from '../uvTopology'
 import { extractUvDiskCharts, type UvDiskChart } from './uvDiskCharts'
 import { PreparedLscmChart } from './solveLscm'
 import { solveConvexUv } from './solveConvexUv'
-import { squareUvMetric } from './squareUvMetric'
+import { squareUvMetric } from '../squareUvMetric'
 import type { UvSolveQuality } from './sparseLeastSquares'
 import { validateUnwrappedUv, type UvLayoutTriangle } from './validateUvLayout'
 

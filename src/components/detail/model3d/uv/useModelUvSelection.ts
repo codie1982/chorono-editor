@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { combineLayerSelection, createLayerSelection } from '@/lib/selection/layerSelection'
 import type { SelectionMode } from '@/lib/selection/selectionGesture'
 import { uvComponentFaces, uvComponentIds, type UvComponentMode, type UvTopology } from '@/lib/model3d/uv/uvTopology'
@@ -25,6 +25,38 @@ export function useModelUvSelection(scope: string, topology?: UvTopology) {
   const ids = useMemo(() => topology ? uvComponentIds(topology, mode) : [], [topology, mode])
   const atlasFaces = useMemo(() => topology ? uvComponentFaces(topology, mode, atlas) : new Set<string>(), [topology, mode, atlas])
   useEffect(() => { setState(current => current.scope === scope ? current : { ...empty, scope }) }, [scope])
+  const previous = useRef({ scope, topology })
+  useEffect(() => {
+    const from = previous.current
+    previous.current = { scope, topology }
+    if (from.scope !== scope || !from.topology || !topology || from.topology === topology) return
+    setState(current => {
+      if (current.scope !== scope || current.mode !== 'point') return current
+      const remap = (ids: readonly string[]) => {
+        if (ids.every(id => topology.points.has(id))) return ids
+        const result = new Set<string>()
+        for (const id of ids) {
+          if (topology.points.has(id)) {
+            result.add(id)
+            continue
+          }
+          for (const faceId of from.topology!.points.get(id) ?? []) {
+            const old = from.topology!.faces.get(faceId)!
+            const next = topology.faces.get(faceId)?.corners ?? []
+            for (const corner of old.corners) {
+              if (corner.pointId !== id) continue
+              const active = next.find(sample => sample.id === corner.id)
+              if (active) result.add(active.pointId)
+            }
+          }
+        }
+        return Array.from(result)
+      }
+      const atlas = remap(current.atlas), viewport = remap(current.viewport)
+      return atlas === current.atlas && viewport === current.viewport ? current : { ...current, atlas, viewport }
+    })
+  }, [scope, topology])
+
 
   /** Replace or modify one surface selection using the shared editor chords. */
   const select = (surface: Surface, values: readonly string[], operation: SelectionMode = 'replace') => {

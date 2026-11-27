@@ -59,6 +59,7 @@ import type { MaterialTexturePortId } from '@/lib/model3d/material/materialGraph
 import { ModelUvControls } from './model3d/uv/ModelUvControls'
 import { ModelUvUnwrapControls } from './model3d/uv/ModelUvUnwrapControls'
 import { ModelUvRelaxControls } from './model3d/uv/ModelUvRelaxControls'
+import { ModelUvJoinControls } from './model3d/uv/ModelUvJoinControls'
 import { ModelUvProjectionControls } from './model3d/uv/ModelUvProjectionControls'
 import { buildUvTopology, uvComponentFaces, uvCutCorners, uvCornerPointId } from '@/lib/model3d/uv/uvTopology'
 import { useModelUvSelection } from './model3d/uv/useModelUvSelection'
@@ -188,17 +189,17 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
   }, [projectionFaces, uvChannel])
   const uvSelection = useModelUvSelection(projectionScope, uvTopology)
   const projection = useModelUvProjection(draft, model, projectionScope, projectionFaces, uvSelection.atlasFaces, uvDisabled || !projectionScope,
-    (source: Model3DData, projected: Readonly<Record<string, UvPoint>>, cuts, pins) => {
+    (source: Model3DData, projected: Readonly<Record<string, UvPoint>>, cuts, pins, join) => {
       if (!uvChannel) throw new Error('Select a UV channel.')
       if (selectedPrimitive && restUvGeometry) {
         return updatePrimitive(source, selectedPrimitive.id, object =>
-          projectPrimitiveUv(object, primitiveUvSource(object, primitiveMeshSnapshot(object.geometry)), uvChannel.id, projected, cuts, pins))
+          projectPrimitiveUv(object, primitiveUvSource(object, primitiveMeshSnapshot(object.geometry)), uvChannel.id, projected, cuts, pins, join))
       }
       const inventory = selectedResource?.inventory
       if (!uvNodeId || !importedMesh || !inventory || !primary?.inventory) throw new Error('Select an editable imported mesh.')
       const base = withModelContent(source, primary.inventory)
       const content = base.content!
-      const next = projectImportedUv(content.instances[instanceId], inventory, uvNodeId, importedMesh.id, uvChannel.id, projected, cuts, pins)
+      const next = projectImportedUv(content.instances[instanceId], inventory, uvNodeId, importedMesh.id, uvChannel.id, projected, cuts, pins, join)
       return { ...base, content: { ...content, instances: { ...content.instances, [instanceId]: next } } }
     }, {
       world: source => selection && primary?.inspector?.uvWorldMatrix?.(source, { ...selection, meshId: importedMesh?.id }, lookup),
@@ -229,8 +230,8 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
     if (!projection.data || !projectionFaces || !displayedChannel) return uvTopology
     return buildUvTopology(projectionFaces, displayedChannel, corner => uvCornerPointId(displayedChannel, corner))
   }, [projection.data, projectionFaces, displayedChannel, uvTopology])
-  const uvPointId = uvChannel && (uvLocal?.pointId && Object.hasOwn(uvChannel.points, uvLocal.pointId)
-    ? uvLocal.pointId : Object.keys(uvChannel.points)[0])
+  const uvPoints = useMemo(() => uvTopology ? Array.from(uvTopology.points.keys()) : Object.keys(uvChannel?.points ?? {}), [uvTopology, uvChannel])
+  const uvPointId = uvLocal?.pointId && uvPoints.includes(uvLocal.pointId) ? uvLocal.pointId : uvPoints[0]
   const textureNames = selectedResource?.inventory?.textures
   const firstTexture = textureNames?.findIndex(Boolean) ?? -1
   const selectedTexture = textureNames?.[textureIndex] ? textureIndex : firstTexture >= 0 ? firstTexture : undefined
@@ -505,12 +506,13 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
           onPicking={primary?.inspector?.pickUvFace ? () => setUvPick(value => !value) : undefined} onEdgeEdit={applyUvEdges} />}
         {uvTopology && uvChannel && <ModelUvUnwrapControls topology={uvTopology} channel={uvChannel}
           selection={uvSelection} projection={projection} disabled={uvDisabled} onEdit={applyUvEdit} />}
+        {uvTopology && uvChannel && <ModelUvJoinControls topology={uvTopology} selection={uvSelection} projection={projection} disabled={uvDisabled} />}
         {uvTopology && uvChannel && <ModelUvRelaxControls projection={projection} disabled={uvDisabled} />}
         {projectionFaces?.length ? <ModelUvProjectionControls projection={projection} disabled={uvDisabled} />
           : importedUv && importedUv.triangleCount > IMPORTED_UV_FACE_LIMIT
             ? <p className={taskStyles.muted}>Projection supports up to {IMPORTED_UV_FACE_LIMIT.toLocaleString()} triangles per mesh.</p> : null}
         {activeUv && uvChannel && uvPointId && <ModelUvControls key={`${uvScope}:${importedMesh?.id ?? ''}`}
-          channels={activeUv.channels} channel={uvChannel} pointId={uvPointId}
+          channels={activeUv.channels} channel={uvChannel} pointId={uvPointId} pointIds={uvPoints}
           disabled={uvDisabled || !!projection.data} previewing={!!projection.data}
           onChannel={id => selectUvChannel(id, uvPointId)} onPoint={id => selectUvChannel(uvChannel.id, id)} onEdit={applyUvEdit} />}
       </> : undefined}

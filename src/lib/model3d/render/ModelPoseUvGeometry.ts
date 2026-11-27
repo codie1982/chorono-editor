@@ -1,6 +1,7 @@
 import { BufferAttribute, type BufferGeometry } from 'three'
 import { editorResourceBudget, type ResourceReservation } from '../../resources/budget'
-import { type ImportedUvChannel } from '../uv/importedUvChannels'
+import { importedCornerPoint } from '../uv/importedUvCornerPatch'
+import type { ImportedUvChannel } from '../uv/importedUvChannels'
 import { MODEL_UV_ATTRIBUTES } from '../uv/modelUvChannels'
 
 interface GeometryEntry {
@@ -22,7 +23,7 @@ export class ModelPoseUvGeometry {
   resolve(source: BufferGeometry, channels: readonly ImportedUvChannel[], deriveTangents: boolean): BufferGeometry {
     if (!channels.length && !deriveTangents) return source
     const changes = channels.slice().sort((a, b) => a.set - b.set)
-    const key = JSON.stringify([source.uuid, deriveTangents, changes.map(({ set, sourceSet, points, corners }) => ({ set, sourceSet, points, corners }))])
+    const key = JSON.stringify([source.uuid, deriveTangents, changes.map(({ set, sourceSet, points, corners, welds }) => ({ set, sourceSet, points, corners, welds }))])
     this.used.add(key)
     const cached = this.entries.get(key)
     if (cached) return cached.geometry
@@ -49,7 +50,8 @@ export class ModelPoseUvGeometry {
         const coordinates = new Float32Array(count * 2)
         for (let i = 0; i < count; i++) {
           const vertex = split ? index.getX(i) : i
-          const uv = channel.corners?.[`c${i}`] ?? channel.points[`p${vertex}`]
+          const point = importedCornerPoint(channel, `c${i}`)
+          const uv = point === undefined ? channel.points[`p${vertex}`] : channel.corners?.[point]
           coordinates[2 * i] = uv ? uv[0] : baseline.getX(vertex)
           coordinates[2 * i + 1] = uv ? 1 - uv[1] : baseline.getY(vertex)
         }

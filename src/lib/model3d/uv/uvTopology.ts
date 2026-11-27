@@ -1,5 +1,6 @@
 import type { ModelUvChannel, UvPoint } from './modelUvChannels'
 import type { ImportedUvChannel } from './importedUvChannels'
+import { importedCornerPoint } from './importedUvCornerPatch'
 import type { PrimitiveUvChannel } from './primitiveUvChannels'
 import type { UvProjectionFace, UvPosition } from './uvProjection'
 
@@ -32,7 +33,8 @@ export function uvEdgeId(a: string, b: string): string {
 /** Resolve the portable UV handle for either a logical or decoded corner. */
 export function uvCornerPointId(channel: ModelUvChannel, corner: UvMeshCorner): string {
   const override = (channel as PrimitiveUvChannel | ImportedUvChannel).corners?.[corner.id]
-  return typeof override === 'string' ? override : override ? corner.id : `p${corner.vertexId.slice(1)}`
+  if (typeof override === 'string') return override
+  return importedCornerPoint(channel as ImportedUvChannel, corner.id) ?? `p${corner.vertexId.slice(1)}`
 }
 
 /** Build one channel's selection graph from stable geometry corners. A marked

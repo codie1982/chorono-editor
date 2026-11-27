@@ -1,6 +1,7 @@
 import type { PrimitiveGeometry, PrimitiveObject } from '../modeling/poly/primitiveSource'
 import { primitiveMeshSnapshot, type MeshSnapshot } from '../modeling/poly/meshSnapshot'
 import { uvEdgeId, type UvMeshFace } from './uvTopology'
+import { partitionUvCorners, type UvCornerJoin } from './uvCornerEdit'
 
 import { applyUvChannelEdit, patchUvEdges, MODEL_UV_ATTRIBUTES, validUvChannelHeader, validUvPoint, type ModelUvChannel, type ModelUvEdit, type UvEdgeEdit, type UvPin, type UvPoint } from './modelUvChannels'
 
@@ -95,25 +96,47 @@ export function primitiveUvProjectionFaces(mesh: MeshSnapshot): readonly UvMeshF
   }))
 }
 
-/** Write selected native corner UVs. Split from any point that still has
- * an unselected owner. Preserve IDs for ordinary one-corner points. */
+/** Write a detached coordinate/ownership patch to one native UV channel.
+ * Shared points stay linked when all their corners move together. Partial
+ * coordinate changes split only affected owners. The corner patch must cover
+ * every member of an explicitly joined group. Source geometry is immutable. */
 export function projectPrimitiveUv(object: PrimitiveObject, source: PrimitiveUvSource, channelId: string,
-  projected: Readonly<Record<string, UvPoint>>, cuts: readonly string[] = [], pins?: Readonly<Record<string, UvPin>>): PrimitiveObject {
+  projected: Readonly<Record<string, UvPoint>>, cuts: readonly string[] = [], pins?: Readonly<Record<string, UvPin>>,
+  join?: UvCornerJoin, detach = false): PrimitiveObject {
   const channel = source.channels.find(item => item.id === channelId)
   if (!channel || object.frozen) throw new Error('Select an editable primitive UV channel.')
   const corners = { ...channel.corners }, points = { ...channel.points }
-  const unselected = new Set(Object.keys(corners).filter(id => !Object.hasOwn(projected, id)).map(id => corners[id]))
-  const assigned = new Set<string>()
-  let nextId = Math.max(-1, ...Object.keys(points).map(id => Number(id.slice(1)))) + 1
-  for (const [id, uv] of Object.entries(projected)) {
-    const oldId = corners[id]
-    if (!oldId) throw new Error('The selected UV face is no longer available.')
-    const pointId = unselected.has(oldId) || assigned.has(oldId) ? `p${nextId++}` : oldId
-    assigned.add(oldId)
-    corners[id] = pointId
-    points[pointId] = uv
+  const ids = Object.keys(projected)
+  if (ids.some(id => !Object.hasOwn(corners, id))) throw new Error('The selected UV face is no longer available.')
+  const changed = new Set(ids.map(id => corners[id]))
+  const groups = new Map<string, string[]>()
+  for (const [corner, point] of Object.entries(corners)) {
+    if (!changed.has(point)) continue
+    const list = groups.get(point) ?? []
+    if (!groups.has(point)) groups.set(point, list)
+    list.push(corner)
   }
-  const uv = { ...source, channels: source.channels.map(item => item === channel ? { ...patchUvEdges(item, 'cut', cuts), corners, points, ...(pins && { pins }) } : item) }
+  let nextId = Object.keys(points).reduce((largest, id) => Math.max(largest, Number(id.slice(1))), -1) + 1
+  groups.forEach((members, id) => {
+    partitionUvCorners(members, points[id], projected, detach).forEach((part, index) => {
+      const pointId = index === 0 ? id : `p${nextId++}`
+      for (const corner of part.corners) corners[corner] = pointId
+      points[pointId] = part.uv
+    })
+  })
+  if (join?.groups.length) {
+    for (const group of join.groups) {
+      const point = corners[group[0]], uv = projected[group[0]]
+      if (!point || !uv || group.some(id => !projected[id] || !corners[id])) throw new Error('A welded UV corner is unavailable.')
+      for (const id of group) corners[id] = point
+      points[point] = uv
+    }
+    const activePoints = new Set(Object.values(corners))
+    for (const id of Object.keys(points)) if (!activePoints.has(id)) delete points[id]
+  }
+  const patched = patchUvEdges(patchUvEdges(channel, 'cut', cuts), 'close', join?.closeEdges ?? [])
+  const entry = { ...patched, corners, points, ...(pins && { pins }) }
+  const uv = { ...source, channels: source.channels.map(item => item === channel ? entry : item) }
   assertPrimitiveUvSource(uv, object.geometry.kind)
   return { ...object, uv }
 }
@@ -128,7 +151,7 @@ export function editPrimitiveUvEdges(object: PrimitiveObject, source: PrimitiveU
   const patched = patchUvEdges(channel, operation, edges)
   if (patched === channel) return object
   const uv = { ...source, channels: source.channels.map(item => item === channel ? patched : item) }
-  if (operation === 'cut') return projectPrimitiveUv(object, uv, channelId, corners)
+  if (operation === 'cut') return projectPrimitiveUv(object, uv, channelId, corners, [], undefined, undefined, true)
   assertPrimitiveUvSource(uv, object.geometry.kind)
   return { ...object, uv }
 }

@@ -6,8 +6,9 @@ import { newModelLayer } from '../source/modelDefaults'
 import { addPrimitive, newPrimitive } from '../modeling/poly/primitiveSource'
 import { primitiveMeshSnapshot } from '../modeling/poly/meshSnapshot'
 import { primitiveRenderGeometry } from '../modeling/poly/PrimitiveRenderGeometry'
-import { assertPrimitiveUvSource, editPrimitiveUv, primitiveUvProjectionFaces, primitiveUvSource, projectPrimitiveUv } from './primitiveUvChannels'
+import { assertPrimitiveUvSource, editPrimitiveUv, editPrimitiveUvEdges, primitiveUvProjectionFaces, primitiveUvSource, projectPrimitiveUv } from './primitiveUvChannels'
 import { projectUvFaces } from './uvProjection'
+import { buildUvTopology, uvCornerPointId, uvCutCorners } from './uvTopology'
 
 it('promotes legacy UVs without changing uploaded coordinates and writes an independent second attribute', () => {
   const box = newPrimitive('box', 'boxA'), mesh = primitiveMeshSnapshot(box.geometry)
@@ -63,4 +64,28 @@ it('projects only one logical box face after splitting its shared UV corner', ()
   expect(projected.points[projected.corners[selected.halfEdgeId]]).toEqual(uv[selected.halfEdgeId])
   expect(projected.corners[shared.halfEdgeId]).toBe(keep)
   expect(projected.points[keep]).toEqual(points[keep])
+})
+
+
+it('welds native corner ownership, keeps it through a projected group edit and can cut it again', () => {
+  const object = newPrimitive('box', 'boxA'), mesh = primitiveMeshSnapshot(object.geometry)
+  const source = primitiveUvSource(object, mesh), channel = source.channels[0]
+  const faces = primitiveUvProjectionFaces(mesh)
+  const topology = buildUvTopology(faces, channel, corner => uvCornerPointId(channel, corner))
+  const edge = Array.from(topology.edges.values()).find(edge => edge.uses.length === 2)!
+  const [a, b] = edge.uses
+  const groups = [[a.from.id, b.to.id], [a.to.id, b.from.id]]
+  const joined = projectPrimitiveUv(object, source, channel.id, {
+    [a.from.id]: a.from.uv, [b.to.id]: a.from.uv, [a.to.id]: a.to.uv, [b.from.id]: a.to.uv,
+  }, [], undefined, { groups, closeEdges: [edge.id] })
+  const welded = joined.uv!.channels[0], owner = welded.corners[a.from.id]
+  expect(welded.corners[b.to.id]).toBe(owner)
+  expect(Object.keys(welded.points)).toHaveLength(Object.keys(channel.points).length - 2)
+  const moved = projectPrimitiveUv(joined, joined.uv!, channel.id, { [a.from.id]: [.2, .3], [b.to.id]: [.2, .3] })
+  const current = moved.uv!.channels[0]
+  expect(current.corners[b.to.id]).toBe(owner)
+  const graph = buildUvTopology(faces, current, corner => uvCornerPointId(current, corner))
+  const cut = editPrimitiveUvEdges(moved, moved.uv!, channel.id, 'cut', [edge.id], uvCutCorners(graph, [edge.id])).uv!.channels[0]
+  expect(cut.corners[b.to.id]).not.toBe(owner)
+  expect(cut.points[cut.corners[b.to.id]]).toEqual(cut.points[owner])
 })

@@ -265,6 +265,41 @@ gösterir. T20 için tam adımda katlanma üreten içbükey bir bölge kullanıl
 Paketli editörde Checker, hard pin, sınır UV'si, bağlı iç köşeler ve GLB
 çıktısı birlikte doğrulanır.
 
-P1'de Stitch/Weld, Align/Mirror/Snap, bozulma ve çakışma tanıları,
-alan ve texel yoğunluğu ölçümü ile düzenleme araçları kalır. P2–P5'in
-teslim ve kabul koşulları yukarıdaki sırada devam eder.
+## P1 dördüncü teslim · Stitch ve Weld
+
+**UV Selection → Edge** modunda iki yüzün paylaştığı seam kenarını veya
+aynı iki UV adası arasındaki karşılık gelen kenar zincirini seç.
+**Stitch and Weld → Stitch** altında referans yüzünü ve **Stitch bias**
+değerini seç. Bias 0 referans sınırını, 1 karşı sınırı sabitler.
+**Align UV islands**, seçilen sınırın karşılıklarına göre kare piksel
+uzayında öteleme ve döndürme yapar. **Scale UV islands** eş ölçek ekler.
+Aynı adanın iki tarafında düzenleme seçilen sınır noktalarıyla sınırlıdır.
+**Weld stitched points** kapalıyken hizalanan sınırın iki tarafı ayrı
+UV noktaları ve açık bir UV kesiti olarak kalır.
+[Stitch ayarları ve adaların hizalanması](https://help.autodesk.com/cloudhelp/2026/ENU/3DSMax-Modifiers/files/GUID-24EF7F46-6E18-4400-81CE-432BF001884B.htm)
+
+**Weld**, eşleşen kenar uçlarını veya **Point** modunda seçilen uyumlu UV
+noktalarını tek kaynak UV noktasına bağlar. Yerleşim seçenekleri **First
+point**, **Last point**, **Weighted** ve **Coincident only**. Weighted,
+birinci nokta ile diğer seçili noktaların ortalamasını harmanlar.
+Coincident için U/V toleransı 1e-7. Birleştirilen her grup tek bir kaynak
+geometri vertex'ine ait olmalıdır. Tamamlanan sınırın kesik ve seam bilgisi
+temizlenir. İşlem, sabit tarafı veya hard pini bozan sonuçları, kopuk UV
+fanlarını, yüz katlanmasını ve etkilenen adalar arasındaki iç çakışmayı reddeder.
+
+Her aracın **Preview**, **Apply** ve **Cancel** akışı vardır. Apply tek Undo
+adımıdır. Yerel primitive köşeleri ortak nokta kimliğini kullanır. İçe
+aktarılan indexed mesh, proje JSON'unda bir köşe numunesi ile aynı kaynak
+vertex'e ait diğer köşelerin bu numuneye doğrudan bağını saklar.
+Birleştirilmiş noktayı düzenlemek bağlı köşeleri birlikte taşır. **Cut UV**
+koordinatı değiştirmeden sahipliği ayırır. Viewport ve GLB aynı çözülmüş UV
+akışını kullanır. Kaynak konumları, üçgen sırası ve materyal slotları korunur.
+
+T25 için gerçek indexed glTF üzerinde Checker bağlanır. Önce iki UV sınırı
+kesilip farklı yön ve ölçeğe taşınır. Stitch önizleme ve iptal, ayrı sınır
+olarak uygulama, ardından Weld, tek noktayla iki tarafı düzenleme, Undo/Redo,
+proje yeniden açılışı ve GLB köşe koordinatları doğrulanır.
+
+P1'de Align, Mirror, Snap ve sayısal dönüşümler ile UV bozulması, çakışma,
+alan ve texel yoğunluğu araçları kalır. P2–P5'in teslim ve kabul koşulları
+yukarıdaki sırada devam eder.

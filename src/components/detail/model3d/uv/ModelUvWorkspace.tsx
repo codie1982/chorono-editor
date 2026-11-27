@@ -5,6 +5,7 @@ import type { ModelUvEditableMesh, ModelUvLayout } from '@/lib/model3d/inspectio
 import type { ReactNode } from 'react'
 import type { MeshSnapshot } from '@/lib/model3d/modeling/poly/meshSnapshot'
 import { MAX_UV_COORDINATE, type ModelUvChannel, type UvPoint } from '@/lib/model3d/uv/modelUvChannels'
+import { importedCornerPoint } from '@/lib/model3d/uv/importedUvCornerPatch'
 import type { ImportedUvChannel } from '@/lib/model3d/uv/importedUvChannels'
 import type { PrimitiveUvChannel } from '@/lib/model3d/uv/primitiveUvChannels'
 import { selectionModeForModifiers, type SelectionMode } from '@/lib/selection/selectionGesture'
@@ -39,10 +40,10 @@ export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selecte
   const paths = useMemo(() => {
     if (imported && channel) {
       const result: { id: string; path: string }[] = [], vertices = imported.triangles, points = channel.points
-      const corners = (channel as ImportedUvChannel).corners
+      const source = channel as ImportedUvChannel
       for (let i = 0; i < vertices.length; i += 3) {
         const ordinal = i * imported.triangleStride
-        const uv = [0, 1, 2].map(j => corners?.[`c${ordinal + j}`] ?? points[`p${vertices[i + j]}`])
+        const uv = [0, 1, 2].map(j => points[importedCornerPoint(source, `c${ordinal + j}`) ?? `p${vertices[i + j]}`])
         if (uv.every(Boolean)) result.push({ id: `f${ordinal / 3}`, path: `M${uv.map(value => point(...value)).join('L')}Z` })
       }
       return result

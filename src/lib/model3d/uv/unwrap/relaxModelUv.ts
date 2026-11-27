@@ -4,7 +4,7 @@ import type { UvPosition } from '../uvProjection'
 import { RelaxUvRegion, type UvRelaxGoal } from './RelaxUvRegion'
 import { extractUvEditRegions } from './uvDiskCharts'
 import { sameUvPoint } from './uvPinTargets'
-import { squareUvMetric } from './squareUvMetric'
+import { squareUvMetric } from '../squareUvMetric'
 import type { UvUnwrapScope } from './unwrapModelUv'
 import { validateUnwrappedUv, type UvLayoutTriangle } from './validateUvLayout'
 

@@ -1,4 +1,4 @@
-import type { UvPoint } from '../modelUvChannels'
+import type { UvPoint } from './modelUvChannels'
 
 /** Convert UV units to square texels normalized by the shortest texture side. */
 export function squareUvMetric(aspect: readonly [width: number, height: number] = [1, 1]): UvPoint {

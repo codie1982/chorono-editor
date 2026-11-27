@@ -1,4 +1,4 @@
-import { OneShotWorkerClient } from '../../../resources/jobs'
+import { OneShotWorkerClient } from '../../resources/jobs'
 import type { UvSolverRequest, UvSolverResult } from './uvSolverTask'
 
 /** Runs each UV tool off the UI thread. The worker and its scratch memory
