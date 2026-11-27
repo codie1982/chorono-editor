@@ -120,6 +120,30 @@ development/smoke/browser localhost dışlaması ve revoke buradan incelenebilir
 `npm run desktop:smoke` gerçek paket preload'unun test olarak işaretlendiğini,
 Google scripti ve kullanım izni sorusu açılmadığını ayrıca doğrular.
 
+### Kabul kaydı — 27 Kasım 2026
+
+Dal: `codex/editor-v0.6.0`. Editör uygulama/test kaynak adayı `ac50e693`;
+yerel paket adayı `9bc741ea`. İkinci commit yalnız standalone paketine
+geliştirme `.bin` bağlantılarının alınmasını engeller; editör kodu aynıdır.
+
+| Kontrol | Sonuç |
+| --- | --- |
+| `npm test` | 614 dosya, 4.360 test geçti; analitik/çıktı için 31 yeni test |
+| `npm exec -- tsc --noEmit --pretty false` | Geçti |
+| `npm run mcp:build` | Geçti; mevcut esbuild CJS/import.meta uyarıları sürüyor |
+| Masaüstü girdileriyle `npm run build` | Standalone production build geçti |
+| `packageMacApp()` / `codesign --verify --deep --strict` | Yerel macOS ARM64 paketi ve imza doğrulaması geçti |
+| `npm run desktop:smoke` | Gerçek pakette proje/düzenleme/save/recovery/render akışları geçti; test ortamı ve sıfır Google scripti doğrulandı |
+| Gerçek Chrome/native dialog kabulü | İzin öncesi 0 tag/0 olay; Escape/dismiss; allow sonrası open/project/output başarı+hata; development/smoke/browser loopback ve revoke sonrası sayaç sabit |
+
+Test paketi `build/desktop/mac-arm64/Chorono Editor.app` konumunda üretildi.
+Kurulu uygulama kopyası değiştirilmedi, dağıtım/publish yapılmadı. Paylaşılan
+node_modules symlink'i Next tracing sırasında tüm geliştirme bağımlılıklarını
+taşıdığı için son build gerçek yerel bağımlılık diziniyle tekrar üretildi;
+standalone 45 MiB, uygulama yaklaşık 312 MiB oldu.
+Canlı GA4 ingestion bu kabulün dışında: mevcut bağlantı zaten IP filtresinde;
+yerel UI kabulü tamamen bellekte çalışan ve Google'a erişmeyen transport kullandı.
+
 Referanslar: [Google tag kurulum](https://developers.google.com/tag-platform/gtagjs),
 [gizlilik ayarları](https://developers.google.com/tag-platform/security/guides/privacy),
 [dahili trafik](https://support.google.com/analytics/answer/10104470).
