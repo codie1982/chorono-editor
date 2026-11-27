@@ -1,14 +1,16 @@
 import type { ModelContentInstance, ModelInventory } from '../content/types'
 import { MATERIAL_TEXTURE_PORTS, type MaterialTexturePortId } from '../material/materialGraph'
-import { applyUvChannelEdit, MODEL_UV_ATTRIBUTES, validUvChannelHeader, validUvPoint, type ModelUvChannel, type ModelUvEdit } from './modelUvChannels'
+import { applyUvChannelEdit, MODEL_UV_ATTRIBUTES, validUvChannelHeader, validUvPoint, type ModelUvChannel, type ModelUvEdit, type UvPoint } from './modelUvChannels'
 
 export const IMPORTED_UV_POINT_LIMIT = 8192
+export const IMPORTED_UV_FACE_LIMIT = 8192
 
 /** Owner-scoped decoded mesh identity. Vertex indices already encode source
  * attribute seams and never weld geometrically coincident vertices here. */
 export interface ImportedUvMesh {
   id: string
   vertexCount: number
+  triangleCount: number
   uvSets: readonly number[]
   /** Optional bitset when an indexed primitive uses only part of its accessor. */
   drawVertices?: Readonly<Uint32Array>
@@ -17,6 +19,8 @@ export interface ImportedUvMesh {
 export interface ImportedUvChannel extends ModelUvChannel {
   /** Borrow this source attribute for all unedited vertices, including copies. */
   sourceSet: number
+  /** Face-corner seams keyed by c followed by the source triangle-corner ordinal. */
+  corners?: Readonly<Record<string, UvPoint>>
 }
 
 export interface ImportedUvSource {
@@ -29,6 +33,11 @@ export type MaterialUvBindings = Partial<Record<MaterialTexturePortId, string>>
 /** Resolve a source vertex index encoded as a stable point ID. */
 export function importedUvPointIndex(id: string): number {
   return /^p(?:0|[1-9]\d{0,5})$/.test(id) ? Number(id.slice(1)) : -1
+}
+
+/** Decode a corner ordinal independently of its shared vertex index. */
+export function importedUvCornerIndex(id: string): number {
+  return /^c(?:0|[1-9]\d{0,5})$/.test(id) ? Number(id.slice(1)) : -1
 }
 
 /** A point belongs to one decoded mesh's drawn vertex set. */
@@ -59,6 +68,11 @@ export function assertImportedUvSource(instance: ModelContentInstance): void {
           throw new Error('Invalid imported UV channel.')
         for (const [point, uv] of Object.entries(channel.points))
           if (importedUvPointIndex(point) < 0 || !validUvPoint(uv)) throw new Error('Invalid imported UV point.')
+        if (channel.corners !== undefined) {
+          if (!isRecord(channel.corners)) throw new Error('Invalid imported UV corners.')
+          for (const [id, uv] of Object.entries(channel.corners))
+            if (importedUvCornerIndex(id) < 0 || !validUvPoint(uv)) throw new Error('Invalid imported UV corner.')
+        }
         ids.add(channel.id); sets.add(channel.set)
       }
     }
@@ -84,9 +98,13 @@ export function assertImportedUvInventory(instance: ModelContentInstance, invent
       const channels = source.channels
       if (!mesh.uvSets.every(set => channels.some(channel => channel.id === `uv_source${set}` && channel.set === set && channel.sourceSet === set)))
         throw new Error('Imported UV source attributes cannot be removed or reassigned.')
-      for (const channel of channels)
+      for (const channel of channels) {
         if (!mesh.uvSets.includes(channel.sourceSet) || Object.keys(channel.points).some(id => !importedUvOwnsVertex(mesh, importedUvPointIndex(id))))
           throw new Error('Imported UV point or attribute is missing from this mesh.')
+        if (channel.corners && (mesh.triangleCount > IMPORTED_UV_FACE_LIMIT
+          || Object.keys(channel.corners).some(id => importedUvCornerIndex(id) >= mesh.triangleCount * 3)))
+          throw new Error('Imported UV corner is missing or exceeds the supported face count.')
+      }
     }
   }
   for (const [owner, slots] of Object.entries(instance.materialUvBindings ?? {}))
@@ -98,20 +116,48 @@ export function assertImportedUvInventory(instance: ModelContentInstance, invent
     }
 }
 
-/** Apply one UV edit to a selected, unlocked imported mesh. Store only changed
- * coordinates and channel metadata. A separately placed node keeps its own fit. */
-export function editImportedUv(instance: ModelContentInstance, inventory: ModelInventory, owner: string, meshId: string, edit: ModelUvEdit) {
+/** Resolve an unlocked, supported direct mesh for source edits. */
+function editableUvMesh(instance: ModelContentInstance, inventory: ModelInventory, owner: string, meshId: string): ImportedUvMesh {
   const mesh = inventory.uvMeshes?.[owner]?.find(mesh => mesh.id === meshId)
   if (!mesh || !mesh.uvSets.length || mesh.vertexCount > IMPORTED_UV_POINT_LIMIT || instance.revision !== inventory.revision
     || instance.frozen || !instance.nodes[owner] || instance.nodes[owner].frozen) throw new Error('Select a supported editable imported mesh.')
+  return mesh
+}
+
+/** Validate and publish only the selected mesh's edited channel records. */
+function putUvChannels(instance: ModelContentInstance, inventory: ModelInventory, owner: string, meshId: string,
+  channels: readonly ImportedUvChannel[]): ModelContentInstance {
   const meshes = instance.meshUvs?.[owner]
-  const { channels, selected } = applyUvChannelEdit(importedUvChannels(mesh, meshes?.[meshId]), edit,
-    (_, point) => importedUvOwnsVertex(mesh, importedUvPointIndex(point)))
   const source: ImportedUvSource = { version: 1, channels }
   const next = { ...instance, meshUvs: { ...instance.meshUvs, [owner]: { ...meshes, [meshId]: source } } }
   assertImportedUvSource(next)
   assertImportedUvInventory(next, inventory)
-  return { instance: next, selected }
+  return next
+}
+
+/** Apply one fixed-topology edit to an imported channel or a split corner. */
+export function editImportedUv(instance: ModelContentInstance, inventory: ModelInventory, owner: string, meshId: string, edit: ModelUvEdit) {
+  const mesh = editableUvMesh(instance, inventory, owner, meshId)
+  const basis = importedUvChannels(mesh, instance.meshUvs?.[owner]?.[meshId])
+  if (edit.kind === 'point' && importedUvCornerIndex(edit.pointId) >= 0) {
+    const channel = basis.find(channel => channel.id === edit.channelId)
+    if (!channel?.corners?.[edit.pointId]) throw new Error('The UV corner no longer exists.')
+    const channels = basis.map(entry => entry === channel ? { ...entry, corners: { ...entry.corners, [edit.pointId]: edit.uv } } : entry)
+    return { instance: putUvChannels(instance, inventory, owner, meshId, channels), selected: edit.channelId }
+  }
+  const { channels, selected } = applyUvChannelEdit(basis, edit, (_, point) => importedUvOwnsVertex(mesh, importedUvPointIndex(point)))
+  return { instance: putUvChannels(instance, inventory, owner, meshId, channels), selected }
+}
+
+/** Install a projected corner patch. Unselected corners keep both their
+ * explicit values and original shared-vertex mappings. */
+export function projectImportedUv(instance: ModelContentInstance, inventory: ModelInventory, owner: string, meshId: string,
+  channelId: string, projected: Readonly<Record<string, UvPoint>>): ModelContentInstance {
+  const mesh = editableUvMesh(instance, inventory, owner, meshId)
+  const channels = importedUvChannels(mesh, instance.meshUvs?.[owner]?.[meshId])
+  if (!channels.some(channel => channel.id === channelId)) throw new Error('The UV channel no longer exists.')
+  return putUvChannels(instance, inventory, owner, meshId, channels.map(channel =>
+    channel.id === channelId ? { ...channel, corners: { ...channel.corners, ...projected } } : channel))
 }
 
 /** Bind one PBR texture input to the direct primitive's local channel. Empty

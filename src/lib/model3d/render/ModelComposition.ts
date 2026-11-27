@@ -5,7 +5,7 @@ import { editorResourceBudget, type ResourceReservation } from '../../resources/
 import { rectInsideRect, rectIntersectsRect, rectInsideCircle, rectIntersectsCircle, rectInsidePolygon, rectIntersectsPolygon, type SelectionContainMode } from '../../selection/canvasShapes'
 import type { SelectionRegion } from '../../selection/selectionGesture'
 import type { Model3DData, Model3DResource } from '../types'
-import type { ModelGizmo, ModelInspection, ModelJointPoint, ModelResourceLookup, ModelRigProjection, ModelSelection, ModelWorldBounds, ModelWorldMeasurement } from '../inspection/types'
+import type { ModelGizmo, ModelInspection, ModelJointPoint, ModelResourceLookup, ModelRigProjection, ModelSelection, ModelUvFaceTarget, ModelWorldBounds, ModelWorldMeasurement } from '../inspection/types'
 import type { ModelRigGuidePoints } from './applyModelRigPreview'
 import type { ModelPreparedSource } from '../resources/modelInventory'
 import { ModelPose } from './ModelPose'
@@ -257,6 +257,24 @@ export class ModelComposition {
       while (!n.userData.choronoNode && n.parent) n = n.parent
       for (const [id, { pose }] of Array.from(this.poses)) if (pose.getNode(n.userData.choronoNode) === n) return { instanceId: id, nodeId: n.userData.choronoNode }
     }
+    return null
+  }
+  /** Pick the first visible surface. Imported face ordinals survive UV
+   * expansion; native render triangles resolve to their logical polygon IDs. */
+  pickUvFace(target: ModelUvFaceTarget, x: number, y: number, width: number, height: number): string | null {
+    const node = this.nodeFor(target)
+    if (!node || frozenInHierarchy(node)) return null
+    refreshSkinBounds(this.placement)
+    const ray = new Raycaster()
+    ray.setFromCamera(new Vector2(x / width * 2 - 1, 1 - y / height * 2), this.camera)
+    const hit = ray.intersectObject(this.placement, true).find(item => item.object instanceof Mesh && visibleInHierarchy(item.object))
+    if (!(hit?.object instanceof Mesh) || hit.faceIndex == null) return null
+    if (target.instanceId === PRIMITIVE_SELECTION_INSTANCE)
+      return hit.object === node ? hit.object.geometry.userData.choronoFaceIds?.[hit.faceIndex] ?? null : null
+    const binding = hit.object.userData.choronoMaterialSlots
+    if (binding?.ownerId !== target.nodeId || binding.meshId !== target.meshId) return null
+    for (let ancestor: Object3D | null = hit.object; ancestor; ancestor = ancestor.parent)
+      if (ancestor === node) return `f${hit.faceIndex}`
     return null
   }
   /** Select visible 3D objects by their projected screen-space bounds. Region

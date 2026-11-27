@@ -31,12 +31,13 @@ export function indexModelMaterialSlots(root: Object3D): Pick<ModelInventory, 'm
       return attribute?.itemSize === 2 && attribute.count === vertexCount ? [set] : []
     })
     const index = mesh.geometry.index
+    const triangleCount = Math.floor((index?.count ?? vertexCount) / 3)
     const drawVertices = index && uvSets.length && vertexCount <= IMPORTED_UV_POINT_LIMIT ? new Uint32Array(Math.ceil(vertexCount / 32)) : undefined
     if (index && drawVertices) for (let i = 0; i < index.count; i++) {
       const vertex = index.getX(i)
       drawVertices[vertex >>> 5] |= 1 << (vertex & 31)
     }
-    meshes.push(Object.freeze({ id: meshId, vertexCount, uvSets: Object.freeze(uvSets), ...(drawVertices && { drawVertices }) }))
+    meshes.push(Object.freeze({ id: meshId, vertexCount, triangleCount, uvSets: Object.freeze(uvSets), ...(drawVertices && { drawVertices }) }))
     uvMeshes.set(ownerId, meshes)
     const slots = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).map(material => {
       const materialId: string | undefined = material.userData.choronoMaterial

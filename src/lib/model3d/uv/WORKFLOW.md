@@ -86,3 +86,29 @@ değiştirmek bağı değiştirmez. Export'ta iki boya primitive'inin
 
 Boş/kısmi kanal üretimi, kanal silme ve yeniden bağlama işlemi, arka plan
 resmi seçimi ve seam/topoloji aktarımı kalan UV teslimlerinde izlenir.
+
+## P0-C ilk teslim · Planar ve Box
+
+**UV → UV Projection** bölümünde aktif mesh ve düzenleme kanalı için yüzleri
+atlasta, **Projection faces** listesinden veya **Pick faces in viewport**
+ile seç. Viewport'ta Shift seçime ekler, Alt seçimden çıkarır. GLB için
+yüzler kaynak üçgenleridir. Yerel primitive'lerde mantıksal poligonlar
+seçilir. **Planar** için **Auto** veya yerel X/Y/Z eksenini seç. **Box**
+her yüzü baskın işaretli eksenine göre gruplar. Seçimin mesh-local rest
+koordinatları kare tile'a en-boy oranı korunarak sığdırılır. Box yön
+grupları ortak ölçek kullanır ve aynı tile içinde üst üste gelebilir.
+
+**Preview projection** atlası ve 3D Checker örneklemesini günceller.
+**Cancel projection** taslağa ve Undo geçmişine yazmadan önizlemeyi kaldırır.
+**Apply projection** aktif kanalı tek Undo adımında günceller. Kaynak revizyonu
+değişirse eski önizleme kapanır. Düzenleme kanalı ile materyalin örneklediği
+kanal bağımsızdır. Checker'ı görmek için seçilen mesh'in Base color UV
+bağını düzenlenen kanala ayarla.
+
+GLB'nin seyrek `corners` kaydı, üçgen sırasındaki `cN` kimlikleriyle
+yeni UV'leri saklar. Seçilmeyen köşeler mevcut UV'lerini korur. Geometri
+hazırlığında gerekli indexed akış açılır. Konum, sıralama, öznitelikler,
+skin, morph ve materyal grupları korunur. WebGL viewport ve GLB export
+aynı hazırlanmış UV akışını kullanır. Destek sınırı mesh başına 8.192
+kaynak vertex ve 8.192 üçgendir. Edge/seam/ada araçları, Cylinder/Sphere ve
+world/gizmo projeksiyonu P0-C'nin sonraki adımlarında yer alır.

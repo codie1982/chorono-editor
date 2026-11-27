@@ -1,6 +1,6 @@
-import { Float32BufferAttribute, type BufferGeometry } from 'three'
+import { BufferAttribute, type BufferGeometry } from 'three'
 import { editorResourceBudget, type ResourceReservation } from '../../resources/budget'
-import { importedUvPointIndex, type ImportedUvChannel } from '../uv/importedUvChannels'
+import { type ImportedUvChannel } from '../uv/importedUvChannels'
 import { MODEL_UV_ATTRIBUTES } from '../uv/modelUvChannels'
 
 interface GeometryEntry {
@@ -8,7 +8,7 @@ interface GeometryEntry {
   reservation: ResourceReservation
 }
 
-/** Owns one pose's optional topology-preserving geometry copies. UV edits are
+/** Owns one pose's optional geometry copies with stable face order. UV edits are
  * keyed by decoded geometry and actual coordinate patches, independent of
  * channel labels and UI order. A failed sample releases only staged copies. */
 export class ModelPoseUvGeometry {
@@ -17,35 +17,43 @@ export class ModelPoseUvGeometry {
   private readonly staged = new Set<string>()
 
   /** Prepare UVs and, when needed, reject source tangents tied to an outdated
-   * sampling basis. Other attributes, topology, skin and morph data are cloned. */
+   * sampling basis. Corner overrides expand indexed streams in source order
+   * while preserving groups, skinning and morph data. */
   resolve(source: BufferGeometry, channels: readonly ImportedUvChannel[], deriveTangents: boolean): BufferGeometry {
     if (!channels.length && !deriveTangents) return source
     const changes = channels.slice().sort((a, b) => a.set - b.set)
-    const key = JSON.stringify([source.uuid, deriveTangents, changes.map(({ set, sourceSet, points }) => ({ set, sourceSet, points }))])
+    const key = JSON.stringify([source.uuid, deriveTangents, changes.map(({ set, sourceSet, points, corners }) => ({ set, sourceSet, points, corners }))])
     this.used.add(key)
     const cached = this.entries.get(key)
     if (cached) return cached.geometry
+    const index = source.index
+    const split = !!index && changes.some(channel => Object.keys(channel.corners ?? {}).length > 0)
+    const count = split ? index.count : source.getAttribute('position').count
     const attributes = [...Object.values(source.attributes), ...Object.values(source.morphAttributes).flat()]
-    const uvBytes = changes.length * source.getAttribute('position').count * 8
-    const bytes = 2048 + (source.index?.array.byteLength ?? 0) + uvBytes + attributes.reduce((total, attr) => total + attr.array.byteLength, 0)
+    const attributeBytes = attributes.reduce((total, attr) => total + (split ? count * attr.itemSize * attr.array.BYTES_PER_ELEMENT : attr.array.byteLength), 0)
+    const bytes = 2048 + (split ? 0 : index?.array.byteLength ?? 0) + changes.length * count * 8 + attributeBytes
     const reservation = editorResourceBudget.reserve('derived', bytes)
     if (!reservation) throw new Error('Imported UV edits exceed the managed geometry budget.')
     let geometry: BufferGeometry | undefined
     try {
-      geometry = source.clone()
+      geometry = split ? source.toNonIndexed() : source.clone()
+      if (split) {
+        geometry.name = source.name
+        geometry.userData = source.userData
+        geometry.setDrawRange(source.drawRange.start, source.drawRange.count)
+        geometry.boundingBox = source.boundingBox?.clone() ?? null
+        geometry.boundingSphere = source.boundingSphere?.clone() ?? null
+      }
       for (const channel of changes) {
         const baseline = source.getAttribute(MODEL_UV_ATTRIBUTES[channel.sourceSet])
-        const coordinates = new Float32Array(baseline.count * 2)
-        for (let i = 0; i < baseline.count; i++) {
-          coordinates[2 * i] = baseline.getX(i)
-          coordinates[2 * i + 1] = baseline.getY(i)
+        const coordinates = new Float32Array(count * 2)
+        for (let i = 0; i < count; i++) {
+          const vertex = split ? index.getX(i) : i
+          const uv = channel.corners?.[`c${i}`] ?? channel.points[`p${vertex}`]
+          coordinates[2 * i] = uv ? uv[0] : baseline.getX(vertex)
+          coordinates[2 * i + 1] = uv ? 1 - uv[1] : baseline.getY(vertex)
         }
-        for (const [id, [u, v]] of Object.entries(channel.points)) {
-          const index = 2 * importedUvPointIndex(id)
-          coordinates[index] = u
-          coordinates[index + 1] = 1 - v
-        }
-        geometry.setAttribute(MODEL_UV_ATTRIBUTES[channel.set], new Float32BufferAttribute(coordinates, 2))
+        geometry.setAttribute(MODEL_UV_ATTRIBUTES[channel.set], new BufferAttribute(coordinates, 2))
       }
       if (deriveTangents) geometry.deleteAttribute('tangent')
       reservation.commit()

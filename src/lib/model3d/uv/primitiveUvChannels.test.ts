@@ -6,7 +6,8 @@ import { newModelLayer } from '../source/modelDefaults'
 import { addPrimitive, newPrimitive } from '../modeling/poly/primitiveSource'
 import { primitiveMeshSnapshot } from '../modeling/poly/meshSnapshot'
 import { primitiveRenderGeometry } from '../modeling/poly/PrimitiveRenderGeometry'
-import { assertPrimitiveUvSource, editPrimitiveUv, primitiveUvSource } from './primitiveUvChannels'
+import { assertPrimitiveUvSource, editPrimitiveUv, primitiveUvProjectionFaces, primitiveUvSource, projectPrimitiveUv } from './primitiveUvChannels'
+import { projectUvFaces } from './uvProjection'
 
 it('promotes legacy UVs without changing uploaded coordinates and writes an independent second attribute', () => {
   const box = newPrimitive('box', 'boxA'), mesh = primitiveMeshSnapshot(box.geometry)
@@ -45,4 +46,21 @@ it('keeps coincident UV points independent and rejects cross-vertex ownership an
   expect(() => assertPrimitiveUvSource({ ...source, channels: [{ ...channel, corners: missing }] }, 'box')).toThrow('cover')
   expect(() => assertPrimitiveUvSource({ ...source, channels: [{ ...channel, corners: { ...channel.corners, h1: h0 } }] }, 'box')).toThrow('ownership')
   expect(() => editPrimitiveUv(box, source, { kind: 'point', channelId: channel.id, pointId: 'p0', uv: [NaN, 0] })).toThrow('point')
+})
+
+it('projects only one logical box face after splitting its shared UV corner', () => {
+  const box = newPrimitive('box', 'boxA'), mesh = primitiveMeshSnapshot(box.geometry)
+  const source = primitiveUvSource(box, mesh)
+  const channel = source.channels[0]
+  const selected = mesh.faces[0].corners[0]
+  const shared = mesh.faces.slice(1).flatMap(face => face.corners).find(corner => corner.vertexId === selected.vertexId)!
+  const keep = channel.corners[shared.halfEdgeId]
+  const { [channel.corners[selected.halfEdgeId]]: unused, ...points } = channel.points
+  const welded = { ...source, channels: [{ ...channel, points, corners: { ...channel.corners, [selected.halfEdgeId]: keep } }] }
+  const uv = projectUvFaces(primitiveUvProjectionFaces(mesh).slice(0, 1), { kind: 'planar', axis: 'z' })
+  const [projected] = projectPrimitiveUv(box, welded, channel.id, uv).uv!.channels
+  expect(projected.corners[selected.halfEdgeId]).not.toBe(keep)
+  expect(projected.points[projected.corners[selected.halfEdgeId]]).toEqual(uv[selected.halfEdgeId])
+  expect(projected.corners[shared.halfEdgeId]).toBe(keep)
+  expect(projected.points[keep]).toEqual(points[keep])
 })

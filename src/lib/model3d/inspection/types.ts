@@ -3,6 +3,8 @@ import type { ModelVector } from '../content/types'
 import type { PolyProjection, PolySelectionMode } from '../modeling/poly/editSelection'
 import type { ModelRigPreview } from '../rig/modelRigPreview'
 export interface ModelSelection { instanceId: string; nodeId: string }
+/** Exact editable mesh within a selected imported node, or a native primitive. */
+export interface ModelUvFaceTarget extends ModelSelection { meshId?: string }
 /** Detached inspection camera. Roll is clockwise in screen space and defaults
  * to zero for old source; projection and orthographic height are view-local. */
 export interface ModelViewCamera { yaw: number; pitch: number; roll?: number; distance: number; targetX: number; targetY: number; targetZ: number; fov: number; projection: 'perspective' | 'orthographic'; orthoHeight: number }
@@ -35,6 +37,9 @@ export interface ModelInspector {
   frame(data: Model3DData, view: ModelInspection, resources?: ModelResourceLookup): { target: ModelVector; distance: number; orthoHeight: number } | null
   /** Project visible joint origins of one imported instance into viewport CSS pixels. */
   projectSkeleton?(data: Model3DData, instanceId: string, width: number, height: number, view: ModelInspection, resources?: ModelResourceLookup): ModelRigProjection
+  /** Return the frontmost visible UV face of the active mesh under a CSS pixel. */
+  pickUvFace?(data: Model3DData, target: ModelUvFaceTarget, x: number, y: number, width: number, height: number,
+    view: ModelInspection, resources?: ModelResourceLookup): string | null
   /** Optional authored-mesh edit capability; imported assets do not provide it. */
   poly?: {
     project(data: Model3DData, objectId: string, width: number, height: number, view: ModelInspection, resources?: ModelResourceLookup): PolyProjection | null

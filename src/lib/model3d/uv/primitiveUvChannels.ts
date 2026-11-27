@@ -1,5 +1,6 @@
 import type { PrimitiveGeometry, PrimitiveObject } from '../modeling/poly/primitiveSource'
 import { primitiveMeshSnapshot, type MeshSnapshot } from '../modeling/poly/meshSnapshot'
+import type { UvProjectionFace } from './uvProjection'
 
 import { applyUvChannelEdit, MODEL_UV_ATTRIBUTES, validUvChannelHeader, validUvPoint, type ModelUvChannel, type ModelUvEdit, type UvPoint } from './modelUvChannels'
 
@@ -76,4 +77,39 @@ export function editPrimitiveUv(object: PrimitiveObject, source: PrimitiveUvSour
   const uv = { ...source, channels }
   assertPrimitiveUvSource(uv, object.geometry.kind)
   return { object: { ...object, uv }, selected }
+}
+
+/** Convert the native generator's logical polygons to rest-space projection inputs. */
+export function primitiveUvProjectionFaces(mesh: MeshSnapshot): readonly UvProjectionFace[] {
+  const vertices = new Map(mesh.vertices.map(vertex => [vertex.id, vertex.position]))
+  return mesh.faces.map(face => ({
+    id: face.id,
+    corners: face.corners.map(corner => {
+      const { x, y, z } = vertices.get(corner.vertexId)!
+      return { id: corner.halfEdgeId, position: [x, y, z] }
+    }),
+  }))
+}
+
+/** Write selected native corner UVs. Split from any point that still has
+ * an unselected owner. Preserve IDs for ordinary one-corner points. */
+export function projectPrimitiveUv(object: PrimitiveObject, source: PrimitiveUvSource, channelId: string,
+  projected: Readonly<Record<string, UvPoint>>): PrimitiveObject {
+  const channel = source.channels.find(item => item.id === channelId)
+  if (!channel || object.frozen) throw new Error('Select an editable primitive UV channel.')
+  const corners = { ...channel.corners }, points = { ...channel.points }
+  const unselected = new Set(Object.keys(corners).filter(id => !Object.hasOwn(projected, id)).map(id => corners[id]))
+  const assigned = new Set<string>()
+  let nextId = Math.max(-1, ...Object.keys(points).map(id => Number(id.slice(1)))) + 1
+  for (const [id, uv] of Object.entries(projected)) {
+    const oldId = corners[id]
+    if (!oldId) throw new Error('The selected UV face is no longer available.')
+    const pointId = unselected.has(oldId) || assigned.has(oldId) ? `p${nextId++}` : oldId
+    assigned.add(oldId)
+    corners[id] = pointId
+    points[pointId] = uv
+  }
+  const uv = { ...source, channels: source.channels.map(item => item === channel ? { ...item, corners, points } : item) }
+  assertPrimitiveUvSource(uv, object.geometry.kind)
+  return { ...object, uv }
 }

@@ -7,11 +7,12 @@ import styles from '../ModelTaskWorkspace.module.css'
 
 /** Present stable mesh-local channels. Selection of an edit target is view
  * state. Only the explicit channel and coordinate actions emit source patches. */
-export function ModelUvControls({ channels, channel, pointId, disabled, onChannel, onPoint, onEdit }: {
+export function ModelUvControls({ channels, channel, pointId, disabled, previewing, onChannel, onPoint, onEdit }: {
   channels: readonly ModelUvChannel[]
   channel: ModelUvChannel
   pointId: string
   disabled?: boolean
+  previewing?: boolean
   onChannel(id: string): void
   onPoint(id: string): void
   onEdit(edit: ModelUvEdit): void
@@ -22,7 +23,7 @@ export function ModelUvControls({ channels, channel, pointId, disabled, onChanne
     <div className={styles.section}>
       <h3>UV channels</h3>
       <label className={styles.field}>Edit channel
-        <select value={channel.id} onChange={event => onChannel(event.target.value)}>
+        <select value={channel.id} disabled={previewing} onChange={event => onChannel(event.target.value)}>
           {channels.map(item => <option key={item.id} value={item.id}>
             {item.name === `UV${item.set}` ? item.name : `UV${item.set} · ${item.name}`}
           </option>)}

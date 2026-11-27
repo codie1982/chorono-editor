@@ -61,7 +61,7 @@ export class ModelPoseMaterials {
         const descriptor = binding && this.source.inventory.uvMeshes?.[binding.ownerId]?.find(mesh => mesh.id === binding.meshId)
         const authored = binding && instance?.meshUvs?.[binding.ownerId]?.[binding.meshId]
         const channels = descriptor ? importedUvChannels(descriptor, authored) : []
-        const changes = authored?.channels.filter(channel => channel.set !== channel.sourceSet || Object.keys(channel.points).length) ?? []
+        const changes = authored?.channels.filter(channel => channel.set !== channel.sourceSet || Object.keys(channel.points).length || Object.keys(channel.corners ?? {}).length) ?? []
         const requests = originals.map((original, i) => {
           const slot = binding?.slots[i]
           const originalId: string = original.userData.choronoMaterial ?? ''

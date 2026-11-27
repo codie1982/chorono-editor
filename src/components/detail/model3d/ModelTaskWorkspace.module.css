@@ -57,6 +57,7 @@
 .reportMaterials [data-capability='needs-bake'],.reportMaterials [data-capability='approximate'],.reportMaterials [data-capability='unsupported'] { color:#ffd2a3; }
 
 .uvControls { display:grid; gap:8px; min-width:0; }
+.field select[multiple] { background-image:none; }
 .uvActions { display:flex; gap:5px; flex-wrap:wrap; }
 .uvControls input,.uvControls select { width:100%; min-width:0; }
 .uvControls button:disabled { opacity:.55; cursor:default; }

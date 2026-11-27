@@ -1,7 +1,8 @@
 import { Mesh, type Object3D } from 'three'
-import { importedUvChannels, importedUvOwnsVertex, IMPORTED_UV_POINT_LIMIT, type ImportedUvMesh, type ImportedUvSource } from '../uv/importedUvChannels'
+import { importedUvChannels, importedUvOwnsVertex, IMPORTED_UV_FACE_LIMIT, IMPORTED_UV_POINT_LIMIT, type ImportedUvMesh, type ImportedUvSource } from '../uv/importedUvChannels'
 import type { ModelMeshMaterialSlots } from './indexModelMaterialSlots'
 import { MODEL_UV_ATTRIBUTES, type UvPoint } from '../uv/modelUvChannels'
+import type { UvProjectionFace, UvPosition } from '../uv/uvProjection'
 import type { ModelUvEditableMesh, ModelUvLayout } from '../inspection/modelUvLayout'
 
 const previewTriangleLimit = 8192
@@ -59,17 +60,26 @@ export function readModelUvMesh(root: Object3D, ownerId: string, descriptor: Imp
       const id = `p${i}`
       points[id] = channel.points[id] ?? [uv.getX(i), 1 - uv.getY(i)]
     }
-    return { ...channel, points }
+    return { ...channel, points: { ...points, ...channel.corners } }
   })
   const triangleCount = Math.floor((geometry.index?.count ?? descriptor.vertexCount) / 3)
   const stride = Math.max(1, Math.ceil(triangleCount / previewTriangleLimit))
   const triangles = new Uint32Array(Math.ceil(triangleCount / stride) * 3)
+  const projectionFaces: UvProjectionFace[] | undefined = triangleCount <= IMPORTED_UV_FACE_LIMIT ? [] : undefined
+  const positions = geometry.getAttribute('position')
   let offset = 0
   for (let triangle = 0; triangle < triangleCount; triangle += stride) {
+    const corners = []
     for (let corner = 0; corner < 3; corner++) {
       const index = triangle * 3 + corner
-      triangles[offset++] = geometry.index?.getX(index) ?? index
+      const vertex = geometry.index?.getX(index) ?? index
+      triangles[offset++] = vertex
+      if (projectionFaces) {
+        const position: UvPosition = [positions.getX(vertex), positions.getY(vertex), positions.getZ(vertex)]
+        corners.push({ id: `c${index}`, position })
+      }
     }
+    projectionFaces?.push({ id: `f${triangle}`, corners })
   }
-  return { channels, triangles, triangleCount }
+  return { channels, triangles, triangleCount, triangleStride: stride, projectionFaces }
 }
