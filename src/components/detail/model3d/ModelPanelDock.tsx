@@ -9,7 +9,7 @@ import { DesktopMenuSlot } from '@/components/desktop/DesktopMenuBar'
 import { useInactiveSurface } from '@/components/ui/useInactiveSurface'
 import type { PanelRegistry } from '@/components/dock/registry'
 import { useDockLayout } from '@/components/dock/useDockLayout'
-import { createModelPanelLayout, modelPanelOrder, MODEL_PANEL_STORAGE_KEY, REQUIRED_MODEL_PANELS } from './modelPanelLayout'
+import { createModelPanelLayout, migrateMaterialDock, modelPanelOrder, MODEL_PANEL_STORAGE_KEY, REQUIRED_MATERIAL_PANELS, REQUIRED_MODEL_PANELS } from './modelPanelLayout'
 import type { ModelWorkspace } from './modelWorkspaces'
 import styles from '../ItemDetailWorkspace.module.css'
 
@@ -17,10 +17,11 @@ import styles from '../ItemDetailWorkspace.module.css'
  * live in the model detail workspace; layout changes never enter scene Undo. */
 export function ModelPanelDock({ registry, focused, workspace, desktop }: { registry: PanelRegistry; focused: boolean; workspace: ModelWorkspace; desktop?: boolean }) {
   const ids = modelPanelOrder(workspace)
+  const required: readonly string[] = workspace === 'material' ? REQUIRED_MATERIAL_PANELS : REQUIRED_MODEL_PANELS
   const createDefault = useCallback(() => createModelPanelLayout(workspace), [workspace])
   const dock = useDockLayout(ids, {
     storageKey: `${MODEL_PANEL_STORAGE_KEY}.${workspace}`, createDefault,
-    requiredPanelIds: REQUIRED_MODEL_PANELS,
+    requiredPanelIds: required, migrateSaved: workspace === 'material' ? migrateMaterialDock : undefined,
   })
   const ref = useRef<HTMLDivElement>(null)
   const compactId = useId()
@@ -58,7 +59,7 @@ export function ModelPanelDock({ registry, focused, workspace, desktop }: { regi
     {desktop && <>
       <DesktopMenuSlot name="Window" sections={dockWindowSections({
         layout: dock.layout, registry: menuRegistry, panels: windows,
-        show: showPanel, hide: dock.dispatchClosePanel, reset: dock.resetLayout, required: REQUIRED_MODEL_PANELS,
+        show: showPanel, hide: dock.dispatchClosePanel, reset: dock.resetLayout, required,
       })} />
       <DockPanelWindowPortals panels={windows} registry={menuRegistry} onDock={showPanel} />
     </>}
@@ -70,7 +71,7 @@ export function ModelPanelDock({ registry, focused, workspace, desktop }: { regi
         <div className={styles.modelPanelMenuBody}>
           {ids.map(id => {
             const present = visiblePanels.includes(id)
-            return <button type="button" key={id} aria-label={`${present ? 'Hide' : 'Show'} ${registry.get(id)?.title ?? id}`} aria-pressed={present} disabled={id === 'viewport' || id === 'explorer'}
+            return <button type="button" key={id} aria-label={`${present ? 'Hide' : 'Show'} ${registry.get(id)?.title ?? id}`} aria-pressed={present} disabled={required.includes(id)}
               onClick={() => present ? dock.dispatchClosePanel(id) : showPanel(id)}>
               <span aria-hidden="true">{present ? '☑' : '☐'}</span> {registry.get(id)?.title ?? id}
             </button>

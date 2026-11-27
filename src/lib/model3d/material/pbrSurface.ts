@@ -1,4 +1,5 @@
 import { DoubleSide, FrontSide, MeshStandardMaterial } from 'three'
+import { evaluateMaterialStack, validMaterialStack, type MaterialNode } from './materialStack'
 
 /** Portable, sparse surface options shared by imported and authored meshes.
  * Missing fields preserve the pre-material appearance of older scenes. Texture
@@ -11,6 +12,8 @@ export interface PbrSurfaceOptions {
   doubleSided?: boolean
   normalStrength?: number
   aoStrength?: number
+  /** Optional ordered surface composition. Older materials have only a base. */
+  stack?: readonly MaterialNode[]
 }
 
 export interface PbrSurface extends PbrSurfaceOptions {
@@ -34,6 +37,7 @@ export function validPbrSurface(surface: PbrSurface): boolean {
     && (surface.doubleSided === undefined || typeof surface.doubleSided === 'boolean')
     && (surface.normalStrength === undefined || range(surface.normalStrength, 0, 4))
     && (surface.aoStrength === undefined || range(surface.aoStrength, 0, 4))
+    && (surface.stack === undefined || validMaterialStack(surface.stack))
 }
 
 /** Apply one validated, metre-independent surface to a pose-owned Three
@@ -49,9 +53,10 @@ export function applyPbrSurface(material: MeshStandardMaterial, surface: PbrSurf
   const transparent = alphaMode === 'blend', alphaTest = alphaMode === 'mask' ? surface.alphaCutoff ?? baseline?.alphaTest ?? .5 : 0
   const side = doubleSided ? DoubleSide : FrontSide
   if (material.transparent !== transparent || material.alphaTest !== alphaTest || material.side !== side) material.needsUpdate = true
-  material.color.set(surface.color)
-  material.roughness = surface.roughness
-  material.metalness = surface.metalness
+  const composed = evaluateMaterialStack(surface)
+  material.color.set(composed.color)
+  material.roughness = composed.roughness
+  material.metalness = composed.metalness
   material.opacity = surface.opacity
   material.emissive.set(surface.emissiveColor ?? baseline?.emissive ?? '#000000')
   material.emissiveIntensity = surface.emissiveIntensity ?? baseline?.emissiveIntensity ?? 1

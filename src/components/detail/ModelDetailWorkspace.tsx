@@ -53,6 +53,10 @@ import { ModelSceneObjectInspector } from './model3d/ModelSceneObjectInspector'
 import { ModelUvAtlas, ModelUvInspector } from './model3d/uv/ModelUvWorkspace'
 import { ModelTextureInspector, ModelTexturePreview } from './model3d/texture/ModelTextureWorkspace'
 import { ModelMaterialSlots } from './model3d/ModelMaterialSlots'
+import { ModelMaterialPanel } from './model3d/ModelMaterialPanel'
+import { ModelMaterialNodes, type MaterialNodeView } from './model3d/material/ModelMaterialNodes'
+import { modelMaterialTarget } from './model3d/material/modelMaterialTarget'
+import type { ModelMaterial } from '@/lib/model3d/content/types'
 import { ModelRigInspector, ModelRigSkeleton } from './model3d/rig/ModelRigWorkspace'
 import { ModelAnimationTransport } from './model3d/ModelAnimationTransport'
 import { ModelExportWorkspace } from './model3d/ModelExportWorkspace'
@@ -93,6 +97,8 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
   const [uvSet, setUvSet] = useState('UV0')
   const [textureIndex, setTextureIndex] = useState(0)
   const [materialId, setMaterialId] = useState<string>()
+  const [materialView, setMaterialView] = useState<MaterialNodeView>('nodes')
+  const [materialNode, setMaterialNode] = useState<string>()
   const [initialCamera] = useState<ModelViewCamera>(() => ({ ...content.owner.model3d!.camera, roll: content.owner.model3d!.camera.roll ?? 0,
     projection: content.owner.model3d!.content?.view.projection ?? 'perspective', orthoHeight: content.owner.model3d!.content?.view.orthoHeight ?? 2.8 }))
   const viewportMemory = useRef(new Map<string, ModelViewportPreferences>())
@@ -133,6 +139,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
   const materialSlots = selectedPrimitive ? [{ id: 'base', name: 'Surface', color: selectedPrimitive.color }]
     : selectedNode?.materialIds.map(id => ({ id, name: `Material ${id.slice(1)}`, color: instance?.materials[id]?.color })) ?? []
   const activeMaterial = materialSlots.find(slot => slot.id === materialId)?.id ?? materialSlots[0]?.id
+  const materialTarget = workspace === 'material' ? modelMaterialTarget(inspectorData, selection, selectedPrimitive, selectedResource?.inventory, activeMaterial) : undefined
   const rigNodes = selectedResource?.inventory?.nodes ?? []
   const selectedJoint = selectedNode?.kind === 'Bone' ? selectedNode : undefined
   useEffect(() => {
@@ -253,21 +260,34 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
     const expanded = ids.flatMap(id => expandPolySelection(mesh, current.mode, id))
     return { ...current, ids: updatePolySelection(current.ids, expanded, mode) }
   })
+  /** Both material views commit one validated patch to the same detail draft. */
+  const updateMaterial = (patch: Partial<ModelMaterial>) => {
+    if (!materialTarget || stale) return
+    try { change(materialTarget.apply(patch)) }
+    catch (failure) { model.setError(failure instanceof Error ? failure.message : String(failure)) }
+  }
   const taskInspector = {
     uv: () => <ModelUvInspector target={activeObject} layouts={uvLayouts} layout={uvLayout} primitive={selectedPrimitive} onSelect={setUvSet} />,
     texture: () => <ModelTextureInspector target={activeObject ?? session.layer.name} resource={selectedResource} index={selectedTexture}
       instances={Object.values(inspectorData.content?.instances ?? {}).filter(part => part.assetId === (instance?.assetId ?? data.assetId))} onSelect={setTextureIndex} />,
     rig: () => <ModelRigInspector joint={selectedJoint} parent={rigNodes.find(node => node.id === selectedJoint?.parentId)?.name}
       joints={rigNodes.filter(node => node.kind === 'Bone').length} />,
+    material: () => materialTarget ? <fieldset disabled={stale} className="min-w-0">
+      <ModelMaterialPanel title={materialTarget.title} surface={materialTarget.surface} textures={materialTarget.textures}
+        keyRoot={materialTarget.keyRoot} onChange={updateMaterial} />
+    </fieldset> : <p className="text-xs text-slate-400">Select an editable PBR material in Material Slots.</p>,
     export: () => <ModelExportWorkspace data={data} resource={primary} lookup={lookup} name={session.layer.name} width={outputWidth} height={outputHeight} disabled={stale} />,
   }
-  const renderTaskInspector = (workspace === 'uv' || workspace === 'texture' || workspace === 'rig' || workspace === 'export') ? taskInspector[workspace] : undefined
+  const renderTaskInspector = (workspace === 'uv' || workspace === 'texture' || workspace === 'rig' || workspace === 'export' || workspace === 'material') ? taskInspector[workspace] : undefined
   const registry = makeRegistry([
     { id: 'atlas', title: 'UV Layout', render: () => <ModelUvAtlas layout={uvLayout} primitive={selectedPrimitive} /> },
     { id: 'texture-image', title: 'Texture Preview', render: () => <ModelTexturePreview resource={selectedResource} index={selectedTexture} /> },
     { id: 'materials', title: 'Material Slots', render: () => <div className={styles.modelPanelScroll}>
       <ModelMaterialSlots target={activeObject} slots={materialSlots} active={activeMaterial} onSelect={setMaterialId} />
     </div> },
+    { id: 'material-graph', title: 'Material Graph', closable: false, render: () => <ModelMaterialNodes target={materialTarget}
+      view={materialView} onView={setMaterialView} active={materialNode} onSelect={setMaterialNode} disabled={stale}
+      onChange={stack => updateMaterial({ stack })} /> },
     { id: 'skeleton', title: 'Skeleton', render: () => <div className={styles.modelPanelScroll}>
       <ModelRigSkeleton target={instance?.name ?? session.layer.name} nodes={rigNodes} active={selectedJoint?.id}
         onSelect={nodeId => select({ instanceId, nodeId })} />
@@ -375,9 +395,9 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
         {workspace === 'animation' && !data.sceneObjects?.objects.some(object => object.kind === 'camera') && <ModelCameraInspector data={data} onChange={change} />}
         {workspace === 'animation' && <ModelBaseLightingInspector data={data} onChange={change} />}
         {selectedSceneObject && <ModelSceneObjectInspector data={data} object={selectedSceneObject} onChange={change} />}
-        {selectedPrimitive && (workspace === 'material' || workspace === 'modeling' || workspace === 'animation')
-          ? <ModelPrimitiveInspector data={data} object={selectedPrimitive} onChange={change} workspace={workspace === 'material' ? 'material' : 'modeling'} />
-          : !selectedSceneObject && workspace !== 'render' && <ModelNodeInspector data={inspectorData} resource={selectedResource} selection={selection} onChange={change} workspace={workspace} materialId={activeMaterial} />}
+        {selectedPrimitive && (workspace === 'modeling' || workspace === 'animation')
+          ? <ModelPrimitiveInspector data={data} object={selectedPrimitive} onChange={change} />
+          : !selectedSceneObject && workspace !== 'render' && <ModelNodeInspector data={inspectorData} resource={selectedResource} selection={selection} onChange={change} workspace={workspace === 'animation' ? 'animation' : 'modeling'} />}
         {selection && !selectedSceneObject && workspace !== 'material' && <ModelWorldDimensions data={data} selection={selection}
           measurement={worldMeasurement?.source === data && worldMeasurement.key === modelSelectionKey(selection) ? worldMeasurement.value : null}
           inventory={primary?.inventory} onChange={change} />}

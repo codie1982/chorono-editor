@@ -6,13 +6,11 @@ import { updatePrimitive } from '@/lib/model3d/modeling/poly/primitiveSource'
 import { ModelNumber } from './ModelNumber'
 import { ModelKeyButton } from './ModelAnimationKeyContext'
 import { fromModelMeters, modelMeasurement, toModelMeters } from '@/lib/model3d/measurement/modelMeasurement'
-import { primitiveSurfaceDefaults } from '@/lib/model3d/material/pbrSurface'
-import { ModelMaterialPanel } from './ModelMaterialPanel'
 
 /** Typed polygon primitive controls. All edits replace one serializable object
  * and pass through the host's validation and local history. Transient name
  * typing remains local until blur/Enter to avoid one Undo per keystroke. */
-export function ModelPrimitiveInspector({ data, object, onChange, workspace = 'modeling' }: { data: Model3DData; object: PrimitiveObject; onChange(data: Model3DData): void; workspace?: 'modeling' | 'material' }) {
+export function ModelPrimitiveInspector({ data, object, onChange }: { data: Model3DData; object: PrimitiveObject; onChange(data: Model3DData): void }) {
   const [name, setName] = useState(object.name)
   useEffect(() => setName(object.name), [object.id, object.name])
   const change = (update: (value: PrimitiveObject) => PrimitiveObject) => onChange(updatePrimitive(data, object.id, update))
@@ -38,12 +36,6 @@ export function ModelPrimitiveInspector({ data, object, onChange, workspace = 'm
     <ModelKeyButton path={`${keyRoot}.color`} />
     <input aria-label="Primitive color" type="color" value={object.color} onChange={event => change(value => ({ ...value, color: event.target.value }))} />
   </label>
-  if (workspace === 'material') return <ModelMaterialPanel title={object.name}
-    surface={{ ...primitiveSurfaceDefaults, doubleSided: object.geometry.kind === 'plane', ...object.material, color: object.color }} keyRoot={keyRoot}
-    onChange={patch => change(value => {
-      const { color: nextColor, ...material } = patch
-      return { ...value, color: nextColor ?? value.color, material: { ...value.material, ...material } }
-    })} />
   return <section className="space-y-3 text-xs" aria-label="Primitive properties">
     <h3 className="text-cyan-300">{geometry.kind[0].toUpperCase() + geometry.kind.slice(1)} · primitive</h3>
     <label className="flex items-center justify-between gap-2">Name
