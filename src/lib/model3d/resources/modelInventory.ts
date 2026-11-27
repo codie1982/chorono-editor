@@ -68,6 +68,6 @@ export function prepareModelSource(root: Object3D, clips: readonly AnimationClip
     return typeof sourceName === 'string' && sourceName.trim() ? [[id, sourceName.trim().slice(0, 120)]] : []
   })))
   return { root, clips, materials, textures, inventory: { revision, nodes, materials: Object.freeze(defaults),
-    materialNames, materialSlots: indexModelMaterialSlots(root),
+    materialNames, ...indexModelMaterialSlots(root),
     textures: textures.map((t, i) => t?.name || `Texture ${i}`), textureColorSpaces: textures.map(t => t.colorSpace === SRGBColorSpace ? 'srgb' : 'linear'), clips: clips.map((clip, i) => ({ id: `c${i}`, name: clip.name || `Clip ${i + 1}`, durationMs: clip.duration * 1000, channels: (parser?.json.animations?.[i]?.channels ?? []).map((c: { target: { node: number; path: string } }) => ({ nodeId: `n${c.target.node}`, field: c.target.path === 'translation' ? 'position' : c.target.path })) })) } }
 }

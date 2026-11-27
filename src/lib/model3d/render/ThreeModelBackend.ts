@@ -5,7 +5,7 @@ import type { Model3DData, Model3DResource } from '../types'
 import type { ModelInspection, ModelResourceLookup } from '../inspection/types'
 import { MAX_MODEL_BOX_SIDE, validateModelPlacement } from '../source/modelDefaults'
 import { prepareModelSource, type ModelPreparedSource } from '../resources/modelInventory'
-import { readModelUvLayouts } from '../resources/readModelUvLayouts'
+import { readModelUvLayouts, readModelUvMesh } from '../resources/readModelUvLayouts'
 import { ModelComposition } from './ModelComposition'
 import { sceneShadowsEnabled } from '../source/modelSceneObjects'
 import { liveGpuPbrSettings } from '../renderSettings/modelRenderSettings'
@@ -55,6 +55,7 @@ export class ThreeModelBackend {
       realtimeStatus: clustered.getStatus,
       subscribeRealtime: clustered.subscribe,
       readUvLayouts: nodeId => disposed ? [] : readModelUvLayouts(root, nodeId),
+      readUvMesh: (nodeId, mesh, source) => disposed ? undefined : readModelUvMesh(root, nodeId, mesh, source),
       drawTexturePreview: (context, textureIndex, width, height) => {
         if (disposed) return undefined
         const drawable = modelTextureImage(source.textures[textureIndex]?.image)

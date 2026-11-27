@@ -41,6 +41,11 @@ name and optional glTF shading template in `materialAssets`, and their
 editable PBR values and graph in `materials`. Make Unique snapshots the
 current values and replaces one binding in one draft operation.
 
+A direct imported primitive can override the UV channel of an individual
+PBR texture input via `materialUvBindings`. These links select the mesh's
+local channel on the final sampler while preserving the shared material and
+its evaluated texture pixels and transforms. See the [UV workflow](../uv/WORKFLOW.md).
+
 Authored primitives use scene-owned PBR records in `modeling.materials`.
 `materialSlots` binds local slots to those records, and `faceSlots` maps
 logical polygon faces to slots. The implicit base continues to use the

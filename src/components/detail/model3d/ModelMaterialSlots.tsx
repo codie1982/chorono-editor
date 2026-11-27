@@ -1,10 +1,14 @@
 'use client'
 
+import type { MaterialTexturePortId } from '@/lib/model3d/material/materialGraph'
+import type { ModelUvChannel } from '@/lib/model3d/uv/modelUvChannels'
 import styles from './ModelTaskWorkspace.module.css'
 
 /** Select the current material and inspect the model parts affected by editing it. */
-export function ModelMaterialSlots({ target, slots, active, users, assignment, onSelect, onPickUser }: {
+export function ModelMaterialSlots({ target, slots, active, users, assignment, uv, onSelect, onPickUser }: {
   target?: string; slots: readonly { id: string; name: string; color?: string }[]; active?: string; onSelect(id: string): void
+  uv?: { channels: readonly ModelUvChannel[]; fields: readonly { id: MaterialTexturePortId; label: string; value: string }[];
+    disabled?: boolean; bind(field: MaterialTexturePortId, channel: string): void }
   users?: readonly { id: string; name: string }[]; onPickUser(id: string): void
   assignment?: { name: string; choices: readonly { id: string; name: string }[]; disabled?: boolean
     assign(id: string): void; create(): void; makeUnique(): void }
@@ -25,6 +29,17 @@ export function ModelMaterialSlots({ target, slots, active, users, assignment, o
       </label>
       <button type="button" className={styles.listButton} onClick={assignment.create}>New material</button>
       <button type="button" className={styles.listButton} onClick={assignment.makeUnique}>Make Unique</button>
+    </fieldset>}
+    {uv && <fieldset className={styles.section} disabled={uv.disabled}>
+      <legend className="mb-2 font-medium">Mesh texture UVs</legend>
+      {uv.fields.map(field => <label key={field.id} className={styles.field}>{field.label} UV
+        <select value={field.value} onChange={event => uv.bind(field.id, event.target.value)}>
+          <option value="">Material default</option>
+          {uv.channels.map(channel => <option key={channel.id} value={channel.id}>
+            {channel.name === `UV${channel.set}` ? channel.name : `UV${channel.set} · ${channel.name}`}
+          </option>)}
+        </select>
+      </label>)}
     </fieldset>}
     {users && users.length > 0 && <details className={styles.section}>
       <summary className="cursor-pointer focus-visible:outline focus-visible:outline-cyan-400">

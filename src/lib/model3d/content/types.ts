@@ -8,6 +8,7 @@ export interface ModelNodePose { position: ModelVector; rotation: ModelVector; s
   name?: string
   /** Optional editor locks and output visibility; old files remain selectable and renderable. */
   frozen?: boolean; renderable?: boolean }
+import type { ImportedUvMesh, ImportedUvSource, MaterialUvBindings } from '../uv/importedUvChannels'
 import type { PbrSurface } from '../material/pbrSurface'
 
 export interface ModelMaterial extends PbrSurface {
@@ -35,6 +36,10 @@ export interface ModelContentInstance {
   materialAssets?: Record<string, { name: string; sourceId?: string }>
   /** Overrides keyed by owning glTF node and revision-bound primitive slot. */
   materialBindings?: Record<string, Record<string, string>>
+  /** UV edits belong to one node and its decoded mesh of this exact revision. */
+  meshUvs?: Record<string, Record<string, ImportedUvSource>>
+  /** Per-primitive PBR UV requirements resolve to mesh-local channel IDs. */
+  materialUvBindings?: Record<string, Record<string, MaterialUvBindings>>
   /** Asset-revision-bound scale from normalized import space to metres. The
    * ordinary instance scale remains independent and composes afterward. */
   calibration?: { revision: string; metersPerNormalizedUnit: number }
@@ -69,6 +74,7 @@ export interface ModelInventory {
   materialNames?: Readonly<Record<string, string>>
   /** Direct geometry slots by owning glTF node, in decoded primitive order. */
   materialSlots?: Readonly<Record<string, readonly ModelImportedMaterialSlot[]>>
+  uvMeshes?: Readonly<Record<string, readonly ImportedUvMesh[]>>
 }
 
-export interface ModelImportedMaterialSlot { id: string; materialId: string }
+export interface ModelImportedMaterialSlot { id: string; materialId: string; meshId?: string }

@@ -1,4 +1,5 @@
 import type { ModelContentInstance, ModelInventory } from './types'
+import { assertImportedUvInventory } from '../uv/importedUvChannels'
 import { importedMaterialId, importedMaterialSurface } from '../material/importedMaterialBindings'
 /** Validate revision-scoped references and competing node/native authors before
  * publication or drawing. Missing IDs never fall back to name matching. Imported
@@ -28,6 +29,7 @@ export function assertInstanceInventory(instance: ModelContentInstance, inventor
     }
   }
   assertImportedMaterialBindings(instance, inventory)
+  assertImportedUvInventory(instance, inventory)
 }
 
 /** Match saved bindings to current decoded editable geometry and materials. */

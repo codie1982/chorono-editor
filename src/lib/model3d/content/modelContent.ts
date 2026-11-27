@@ -3,6 +3,7 @@ import type { ModelContent, ModelContentInstance, ModelInventory } from './types
 import { MODEL_CONTENT_PATHS } from '../animation/modelBaseChannels'
 import { measureJson } from '../../format/json'
 import { validPbrSurface } from '../material/pbrSurface'
+import { assertImportedUvSource } from '../uv/importedUvChannels'
 import { orderedModelRigParameters } from '../rig/modelRigWires'
 import { authoredMaterialId, importedMaterialId } from '../material/importedMaterialBindings'
 const safe = /^[a-zA-Z][a-zA-Z0-9_]{0,79}$/
@@ -49,6 +50,7 @@ export function assertModelContent(c: ModelContent): void {
       || !['map', 'normalMap', 'roughnessMap', 'metalnessMap'].every(k => Number.isInteger(m[k as keyof typeof m]) && finite(m[k as keyof typeof m], -1, 2047))
       || !['aoMap', 'emissiveMap'].every(k => m[k as 'aoMap' | 'emissiveMap'] === undefined || Number.isInteger(m[k as 'aoMap' | 'emissiveMap']) && finite(m[k as 'aoMap' | 'emissiveMap'], -1, 2047))) throw new Error('Invalid 3D material override.')
     assertMaterialBindingSource(i)
+    assertImportedUvSource(i)
     const n = i.native
     if (n && (!/^c\d+$/.test(n.clipId) || !finite(n.inMs, 0) || !finite(n.outMs, 0) || n.outMs <= n.inMs || !finite(n.speed, .01, 100) || typeof n.loop !== 'boolean'
       || !Array.isArray(n.channels) || n.channels.length > 8192 || n.channels.some(c => !/^n\d+$/.test(c.nodeId) || !['position', 'rotation', 'scale', 'weights'].includes(c.field)) || !['play', 'scrub'].includes(n.mode) || !finite(n.timeMs, 0, n.outMs))) throw new Error('Invalid native 3D clip range/playback.')

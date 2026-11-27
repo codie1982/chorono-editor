@@ -1,5 +1,6 @@
 import { BufferGeometry, Float32BufferAttribute } from 'three'
-import { MODEL_UV_ATTRIBUTES, type PrimitiveUvSource } from '../../uv/primitiveUvChannels'
+import { MODEL_UV_ATTRIBUTES } from '../../uv/modelUvChannels'
+import type { PrimitiveUvSource } from '../../uv/primitiveUvChannels'
 import type { MeshSnapshot } from './meshSnapshot'
 import { triangulateConvexMesh } from './meshTriangulation'
 

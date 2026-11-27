@@ -1,15 +1,19 @@
 import { Mesh, type Object3D } from 'three'
-import type { ModelImportedMaterialSlot } from '../content/types'
+import { MODEL_UV_ATTRIBUTES } from '../uv/modelUvChannels'
+import { IMPORTED_UV_POINT_LIMIT, type ImportedUvMesh } from '../uv/importedUvChannels'
+import type { ModelImportedMaterialSlot, ModelInventory } from '../content/types'
 
 export interface ModelMeshMaterialSlots {
   ownerId: string
+  meshId: string
   slots: readonly (ModelImportedMaterialSlot | null)[]
 }
 
 /** Tag decoded meshes with their direct glTF owner and slot per Three material
  * index. Slot IDs follow decoded primitive order within that owner and are valid
  * only for the exact asset revision. Geometry and material indices are preserved. */
-export function indexModelMaterialSlots(root: Object3D): Readonly<Record<string, readonly ModelImportedMaterialSlot[]>> {
+export function indexModelMaterialSlots(root: Object3D): Pick<ModelInventory, 'materialSlots' | 'uvMeshes'> {
+  const uvMeshes = new Map<string, ImportedUvMesh[]>()
   const owners = new Map<string, ModelImportedMaterialSlot[]>()
   root.traverse(mesh => {
     if (!(mesh instanceof Mesh)) return
@@ -19,15 +23,33 @@ export function indexModelMaterialSlots(root: Object3D): Readonly<Record<string,
     const ownerId: string | undefined = owner?.userData.choronoNode
     if (!ownerId) return
     const direct = owners.get(ownerId) ?? []
+    const meshes = uvMeshes.get(ownerId) ?? []
+    const meshId = `g${meshes.length}`
+    const vertexCount = mesh.geometry.getAttribute('position')?.count ?? 0
+    const uvSets = MODEL_UV_ATTRIBUTES.flatMap((name, set) => {
+      const attribute = mesh.geometry.getAttribute(name)
+      return attribute?.itemSize === 2 && attribute.count === vertexCount ? [set] : []
+    })
+    const index = mesh.geometry.index
+    const drawVertices = index && uvSets.length && vertexCount <= IMPORTED_UV_POINT_LIMIT ? new Uint32Array(Math.ceil(vertexCount / 32)) : undefined
+    if (index && drawVertices) for (let i = 0; i < index.count; i++) {
+      const vertex = index.getX(i)
+      drawVertices[vertex >>> 5] |= 1 << (vertex & 31)
+    }
+    meshes.push(Object.freeze({ id: meshId, vertexCount, uvSets: Object.freeze(uvSets), ...(drawVertices && { drawVertices }) }))
+    uvMeshes.set(ownerId, meshes)
     const slots = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).map(material => {
       const materialId: string | undefined = material.userData.choronoMaterial
       if (!materialId) return null
-      const slot = Object.freeze({ id: `p${direct.length}`, materialId })
+      const slot = Object.freeze({ id: `p${direct.length}`, materialId, meshId })
       direct.push(slot)
       return slot
     })
     if (direct.length) owners.set(ownerId, direct)
-    mesh.userData.choronoMaterialSlots = { ownerId, slots } satisfies ModelMeshMaterialSlots
+    mesh.userData.choronoMaterialSlots = { ownerId, meshId, slots } satisfies ModelMeshMaterialSlots
   })
-  return Object.freeze(Object.fromEntries(Array.from(owners, ([id, slots]) => [id, Object.freeze(slots)])))
+  return {
+    materialSlots: Object.freeze(Object.fromEntries(Array.from(owners, ([id, slots]) => [id, Object.freeze(slots)]))),
+    uvMeshes: Object.freeze(Object.fromEntries(Array.from(uvMeshes, ([id, meshes]) => [id, Object.freeze(meshes)]))),
+  }
 }

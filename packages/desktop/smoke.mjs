@@ -1196,20 +1196,26 @@ async function exerciseTextureGraph(application, page, profile, screenshot) {
   await modes.getByRole('button', { name: '2D Graphics', exact: true }).click()
 }
 
-/** Verify each named door still binds its paint primitive and the exported UV set. */
-function doorPaintMaterials(glb, uvSet) {
+/** Find the named door's exported paint primitive through its child meshes. */
+function doorPaintPrimitive(glb, name) {
   const branchPrimitives = node => [
     ...(glb.meshes[node.mesh]?.primitives ?? []),
     ...(node.children ?? []).flatMap(id => branchPrimitives(glb.nodes[id])),
   ]
+  const door = glb.nodes.find(node => node.name?.replaceAll('_', ' ') === name)
+  assert.ok(door, `${name} exists in the GLB.`)
+  const paint = branchPrimitives(door).filter(primitive => glb.materials[primitive.material]?.name === 'Terracotta paint')
+  assert.equal(paint.length, 1)
+  return paint[0]
+}
+
+/** Verify the two door primitives have the expected exported UV attribute. */
+function doorPaintMaterials(glb, uvSet) {
   const paintIds = new Set()
   for (const name of ['Door A', 'Door B']) {
-    const door = glb.nodes.find(node => node.name?.replaceAll('_', ' ') === name)
-    assert.ok(door, `${name} exists in the GLB.`)
-    const paint = branchPrimitives(door).filter(primitive => glb.materials[primitive.material]?.name === 'Terracotta paint')
-    assert.equal(paint.length, 1)
-    assert.ok(paint[0].attributes[`TEXCOORD_${uvSet}`] !== undefined)
-    paintIds.add(paint[0].material)
+    const paint = doorPaintPrimitive(glb, name)
+    assert.ok(paint.attributes[`TEXCOORD_${uvSet}`] !== undefined)
+    paintIds.add(paint.material)
   }
   return Array.from(paintIds, id => glb.materials[id])
 }
@@ -1722,6 +1728,132 @@ async function exercisePrimitiveUv(application, page, profile, screenshot) {
   await modes.getByRole('button', { name: '2D Graphics', exact: true }).click()
 }
 
+/** Edit the original two-door GLB, bind the shared paint independently,
+ * and check both the live pixels and the binary export's sampled UVs. */
+async function exerciseImportedUv(application, page, profile, screenshot) {
+  const modes = page.getByRole('navigation', { name: 'Editor mode' })
+  await modes.getByRole('button', { name: '3D Modeling', exact: true }).click()
+  const fixture = join(profile, 'Imported UV doors.glb')
+  await writeFile(fixture, await readFile(join(root, 'examples/3d/chorono-door-material-study.glb')))
+  const [picker] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Open GLB / glTF', exact: true }).click()])
+  await picker.setFiles(fixture)
+  const workspaces = page.getByRole('navigation', { name: '3D workspace · Beta' })
+  const go = name => workspaces.getByRole('button', { name, exact: true }).click()
+  const search = page.getByRole('searchbox', { name: 'Search 3D scene' })
+  const pickDoor = async name => {
+    await search.fill(name)
+    await page.getByRole('treeitem', { name, exact: true }).click()
+  }
+  await pickDoor('Door A')
+  const imports = page.getByRole('alert').getByTitle('Dismiss')
+  while (await imports.count()) await imports.last().click()
+  await page.getByRole('button', { name: 'Edit material', exact: true }).click()
+  const library = page.getByRole('region', { name: 'Material node library' })
+  const graph = page.getByRole('region', { name: 'Material graph', exact: true })
+  const connections = graph.getByRole('region', { name: 'Node connections', exact: true })
+  const graphNode = name => connections.getByRole('button', { name, exact: true }).press('Enter')
+  const slots = page.getByRole('region', { name: 'Material slots', exact: true })
+  const baseUv = slots.getByRole('combobox', { name: 'Base color UV', exact: true })
+  const users = slots.getByRole('group', { name: 'Material users' })
+  await graphNode('Base Material')
+  await graph.getByLabel('Base color', { exact: true }).fill('#f8f5ef')
+  await library.getByRole('button', { name: 'Add Checker', exact: true }).click()
+  await connectMaterialGraphPorts(connections, 'Color Texture on Checker 1', 'Base Color Map on Material Output')
+  await baseUv.selectOption('uv_source0')
+  if (!(await users.isVisible())) await slots.getByText('2 parts use this material', { exact: true }).click()
+  await users.getByRole('button', { name: 'Door B', exact: true }).click()
+  assert.equal(await baseUv.inputValue(), '')
+
+  const uv = page.getByRole('region', { name: 'UV inspector', exact: true })
+  const atlas = page.getByRole('region', { name: 'UV layout', exact: true })
+  const editChannel = uv.getByRole('combobox', { name: 'Edit channel', exact: true })
+  const field = name => uv.getByRole('textbox', { name, exact: true })
+  await go('UV')
+  await uv.getByRole('combobox', { name: 'Mesh', exact: true }).selectOption('g0')
+  await uv.getByRole('button', { name: 'Duplicate UV channel', exact: true }).press('Enter')
+  const detail = await editChannel.inputValue()
+  assert.match(detail, /^uv_[a-z0-9]+$/)
+  await field('Channel name').fill('Door B detail')
+  await uv.getByRole('button', { name: 'Rename channel', exact: true }).press('Enter')
+  await go('Material')
+  await baseUv.selectOption(detail)
+  await slots.getByText('2 parts use this material', { exact: true }).waitFor()
+
+  await go('UV')
+  await uv.getByRole('combobox', { name: 'Point', exact: true }).selectOption('p88')
+  const canvas = await page.getByRole('region', { name: '3D viewport 1', exact: true }).locator('canvas').elementHandle()
+  const read = () => canvas.evaluate(element => element.toDataURL())
+  const before = await read()
+  await enterNumber(field('U'), .42)
+  await enterNumber(field('V'), .58)
+  await uv.getByRole('button', { name: 'Apply UV point', exact: true }).press('Enter')
+  await atlas.getByText(/p88 · U 0\.420 · V 0\.580/).waitFor()
+  await page.waitForFunction(({ canvas, before }) => canvas.toDataURL() !== before, { canvas, before })
+  const edited = await read()
+  await editChannel.selectOption('uv_source0')
+  await atlas.getByText(/p88 · U 0\.000 · V 0\.000/).waitFor()
+  assert.equal(await read(), edited)
+  await editChannel.selectOption(detail)
+  await page.getByRole('button', { name: 'Undo', exact: true }).last().press('Enter')
+  await atlas.getByText(/p88 · U 0\.000 · V 0\.000/).waitFor()
+  await page.getByRole('button', { name: 'Redo', exact: true }).last().press('Enter')
+  await atlas.getByText(/p88 · U 0\.420 · V 0\.580/).waitFor()
+  await canvas.dispose()
+  if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-imported-door-uv.png'), animations: 'disabled' })
+  await resizeWindow(application, page, 820, 560)
+  await page.getByRole('tablist', { name: '3D panels', exact: true }).getByRole('tab', { name: 'Inspector', exact: true }).click()
+  assert.equal(await editChannel.inputValue(), detail)
+  if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-imported-door-uv-compact.png'), animations: 'disabled' })
+  await resizeWindow(application, page, 1440, 900)
+  await go('Material')
+  assert.equal(await baseUv.inputValue(), detail)
+  if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-imported-door-material-binding.png'), animations: 'disabled' })
+
+  await go('Export')
+  const file = join(profile, 'two-door-mesh-uv-bindings.glb')
+  const glb = await saveModelGlb(application, page, file)
+  const bytes = await readFile(file)
+  const a = doorPaintPrimitive(glb, 'Door A'), b = doorPaintPrimitive(glb, 'Door B')
+  const maps = [a, b].map(primitive => glb.materials[primitive.material].pbrMetallicRoughness.baseColorTexture)
+  assert.deepEqual(maps.map(map => map.texCoord ?? 0), [0, 1])
+  assert.equal(glb.textures[maps[0].index].source, glb.textures[maps[1].index].source)
+  assert.deepEqual(glb.materials[a.material].pbrMetallicRoughness.baseColorFactor, glb.materials[b.material].pbrMetallicRoughness.baseColorFactor)
+  const uvAt = (attribute, vertex) => {
+    const accessor = glb.accessors[attribute], view = glb.bufferViews[accessor.bufferView]
+    const start = 28 + bytes.readUInt32LE(12) + (view.byteOffset ?? 0) + (accessor.byteOffset ?? 0) + (view.byteStride ?? 8) * vertex
+    return [bytes.readFloatLE(start), bytes.readFloatLE(start + 4)]
+  }
+  assert.deepEqual(uvAt(a.attributes.TEXCOORD_0, 88), [0, 1])
+  assert.deepEqual(uvAt(b.attributes.TEXCOORD_0, 88), [0, 1])
+  assert.deepEqual(uvAt(b.attributes.TEXCOORD_1, 88), [Math.fround(.42), Math.fround(1 - .58)])
+  assert.equal(a.attributes.TEXCOORD_1, undefined)
+  assert.deepEqual(await readGlbImagePixels(page, file, glb, maps[1], [[16, 16], [48, 16]]), [[19, 52, 74, 255], [242, 241, 208, 255]])
+  if (screenshot) await writeFile(join(desktopOutput, 'two-door-mesh-uv-bindings.glb'), bytes)
+
+  await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
+  const scene = page.getByRole('list', { name: 'Project 3D scenes' }).getByRole('button', { name: 'Imported UV doors', exact: true })
+  await scene.waitFor()
+  const saved = await saveProject(application, page, join(profile, 'imported-uv-doors.chorono.json'))
+  const instance = saved.projectModelScenes.find(item => item.name === 'Imported UV doors').model3d.content.instances.primary
+  assert.deepEqual(instance.materialUvBindings, { n1: { p0: { map: 'uv_source0' } }, n2: { p0: { map: detail } } })
+  assert.equal(instance.meshUvs.n1, undefined)
+  assert.deepEqual(instance.meshUvs.n2.g0.channels.find(channel => channel.id === detail).points, { p88: [.42, .58] })
+  assert.equal(instance.materialBindings, undefined)
+  assert.equal(instance.materialAssets, undefined)
+  assert.equal(instance.materials.m0.graph.nodes.find(node => node.kind === 'checker').tilesU, 8)
+  await scene.click()
+  await pickDoor('Door B')
+  await go('UV')
+  await editChannel.selectOption(detail)
+  await uv.getByRole('combobox', { name: 'Point', exact: true }).selectOption('p88')
+  await atlas.getByText(/p88 · U 0\.420 · V 0\.580/).waitFor()
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await chooseCommand(page, 'Edit', 'Undo')
+  await chooseCommand(page, 'Edit', 'Undo')
+  await scene.waitFor({ state: 'hidden' })
+  await modes.getByRole('button', { name: '2D Graphics', exact: true }).click()
+}
+
 /** Verify the 2D rail's keyboard navigation, menu parity and left popover. */
 async function exerciseDesktopChrome(application, page, screenshot) {
   const menuBar = page.getByRole('navigation', { name: 'Application menu' })
@@ -2154,6 +2286,7 @@ async function smoke() {
     await exerciseProceduralMaps(application, page, profile, screenshot)
     await exerciseMaterialPresets(application, page, profile, screenshot)
     await exercisePrimitiveUv(application, page, profile, screenshot)
+    await exerciseImportedUv(application, page, profile, screenshot)
     const output = await saveProject(application, page, join(profile, 'saved.chorono.json'))
     assert.ok(output.layers.some(layer => layer.name === 'Desktop smoke headline'))
     assert.equal(output.layers.some(layer => layer.type === 'model3d'), false)

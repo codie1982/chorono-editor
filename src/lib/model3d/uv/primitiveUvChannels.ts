@@ -1,19 +1,11 @@
 import type { PrimitiveGeometry, PrimitiveObject } from '../modeling/poly/primitiveSource'
 import { primitiveMeshSnapshot, type MeshSnapshot } from '../modeling/poly/meshSnapshot'
 
-export type UvPoint = readonly [u: number, v: number]
+import { applyUvChannelEdit, MODEL_UV_ATTRIBUTES, validUvChannelHeader, validUvPoint, type ModelUvChannel, type ModelUvEdit, type UvPoint } from './modelUvChannels'
 
-export const MODEL_UV_ATTRIBUTES = ['uv', 'uv1', 'uv2', 'uv3'] as const
-export const MAX_UV_COORDINATE = 4096
-
-/** A mesh-local channel uses U-right/V-up coordinates. The stable set number
- * selects a render attribute independently of display order and channel name. */
-export interface PrimitiveUvChannel {
-  id: string
-  name: string
-  set: number
+/** Explicit face-corner ownership of a native primitive UV channel. */
+export interface PrimitiveUvChannel extends ModelUvChannel {
   corners: Readonly<Record<string, string>>
-  points: Readonly<Record<string, UvPoint>>
 }
 
 export interface PrimitiveUvSource {
@@ -41,11 +33,8 @@ export function assertPrimitiveUvSource(source: PrimitiveUvSource, kind: Primiti
     || source.channels.length > MODEL_UV_ATTRIBUTES.length) throw new Error('Invalid primitive UV source.')
   const owners = cornerOwners(kind), channelIds = new Set<string>(), sets = new Set<number>()
   for (const channel of source.channels) {
-    if (!channel || typeof channel.id !== 'string' || !/^uv_[a-zA-Z0-9_]{1,60}$/.test(channel.id) || channelIds.has(channel.id)
-      || typeof channel.name !== 'string' || !channel.name.trim() || channel.name.length > 60
-      || !Number.isInteger(channel.set) || !MODEL_UV_ATTRIBUTES[channel.set] || sets.has(channel.set)
-      || !channel.corners || typeof channel.corners !== 'object' || Array.isArray(channel.corners)
-      || !channel.points || typeof channel.points !== 'object' || Array.isArray(channel.points))
+    if (!validUvChannelHeader(channel, channelIds, sets)
+      || !channel.corners || typeof channel.corners !== 'object' || Array.isArray(channel.corners))
       throw new Error('Invalid primitive UV channel.')
     const pointOwners = new Map<string, string>()
     const bindings = Object.entries(channel.corners)
@@ -58,8 +47,7 @@ export function assertPrimitiveUvSource(source: PrimitiveUvSource, kind: Primiti
       pointOwners.set(point, owner)
     }
     for (const [id, point] of Object.entries(channel.points)) {
-      if (!/^p[0-9]+$/.test(id) || !pointOwners.has(id) || !Array.isArray(point) || point.length !== 2
-        || !point.every(value => typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= MAX_UV_COORDINATE))
+      if (!/^p[0-9]+$/.test(id) || !pointOwners.has(id) || !validUvPoint(point))
         throw new Error('Invalid primitive UV point.')
     }
     channelIds.add(channel.id); sets.add(channel.set)
@@ -81,43 +69,10 @@ export function primitiveUvSource(object: PrimitiveObject, mesh: MeshSnapshot): 
   return { version: 1, channels: [{ id: 'uv_default', name: 'UV0', set: 0, corners, points }] }
 }
 
-export type PrimitiveUvEdit =
-  | { kind: 'duplicate'; channelId: string; id: string }
-  | { kind: 'rename'; channelId: string; name: string }
-  | { kind: 'reorder'; channelId: string; offset: -1 | 1 }
-  | { kind: 'point'; channelId: string; pointId: string; uv: UvPoint }
-
-/** Run one fixed-topology UV command. The returned object is a new draft
- * value and the selected channel ID is local to the caller's inspector. */
-export function editPrimitiveUv(object: PrimitiveObject, source: PrimitiveUvSource, edit: PrimitiveUvEdit) {
+/** Apply and validate a fixed-topology UV command for a native primitive. */
+export function editPrimitiveUv(object: PrimitiveObject, source: PrimitiveUvSource, edit: ModelUvEdit) {
   if (object.frozen) throw new Error('Select an editable primitive.')
-  const channels = source.channels.slice(), index = channels.findIndex(channel => channel.id === edit.channelId)
-  const channel = channels[index]
-  if (!channel) throw new Error('The UV channel no longer exists.')
-  let selected = channel.id
-  switch (edit.kind) {
-    case 'duplicate': {
-      const set = MODEL_UV_ATTRIBUTES.findIndex((_, slot) => channels.every(channel => channel.set !== slot))
-      if (set < 0) throw new Error('All four UV attribute slots are in use.')
-      channels.push({ ...structuredClone(channel), id: edit.id, name: `UV${set}`, set })
-      selected = edit.id
-      break
-    }
-    case 'rename':
-      channels[index] = { ...channel, name: edit.name.trim() }
-      break
-    case 'reorder': {
-      const target = channels[index + edit.offset]
-      if (!target) return { object, selected }
-      channels[index + edit.offset] = channel
-      channels[index] = target
-      break
-    }
-    case 'point':
-      if (!Object.hasOwn(channel.points, edit.pointId)) throw new Error('The UV point no longer exists.')
-      channels[index] = { ...channel, points: { ...channel.points, [edit.pointId]: [...edit.uv] } }
-      break
-  }
+  const { channels, selected } = applyUvChannelEdit(source.channels, edit)
   const uv = { ...source, channels }
   assertPrimitiveUvSource(uv, object.geometry.kind)
   return { object: { ...object, uv }, selected }

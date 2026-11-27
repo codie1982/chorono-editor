@@ -1,6 +1,8 @@
 import { Mesh, type Object3D } from 'three'
-import { MODEL_UV_ATTRIBUTES } from '../uv/primitiveUvChannels'
-import type { ModelUvLayout } from '../inspection/modelUvLayout'
+import { importedUvChannels, importedUvOwnsVertex, IMPORTED_UV_POINT_LIMIT, type ImportedUvMesh, type ImportedUvSource } from '../uv/importedUvChannels'
+import type { ModelMeshMaterialSlots } from './indexModelMaterialSlots'
+import { MODEL_UV_ATTRIBUTES, type UvPoint } from '../uv/modelUvChannels'
+import type { ModelUvEditableMesh, ModelUvLayout } from '../inspection/modelUvLayout'
 
 const previewTriangleLimit = 8192
 
@@ -34,4 +36,40 @@ export function readModelUvLayouts(root: Object3D, nodeId: string): readonly Mod
     }
     return [{ name: `UV${channel}`, triangleCount, triangles }]
   })
+}
+
+/** Read bounded editable UV coordinates and triangle provenance for one
+ * direct mesh. The displayed triangulation is sampled, never used for writes. */
+export function readModelUvMesh(root: Object3D, ownerId: string, descriptor: ImportedUvMesh,
+  source?: ImportedUvSource): ModelUvEditableMesh | undefined {
+  if (!descriptor.uvSets.length || descriptor.vertexCount > IMPORTED_UV_POINT_LIMIT) return
+  let mesh: Mesh | undefined
+  root.traverse(node => {
+    if (!(node instanceof Mesh)) return
+    const binding: ModelMeshMaterialSlots | undefined = node.userData.choronoMaterialSlots
+    if (binding?.ownerId === ownerId && binding.meshId === descriptor.id) mesh = node
+  })
+  if (!mesh) return
+  const { geometry } = mesh
+  const channels = importedUvChannels(descriptor, source).map(channel => {
+    const uv = geometry.getAttribute(MODEL_UV_ATTRIBUTES[channel.sourceSet])
+    const points: Record<string, UvPoint> = {}
+    for (let i = 0; i < descriptor.vertexCount; i++) {
+      if (!importedUvOwnsVertex(descriptor, i)) continue
+      const id = `p${i}`
+      points[id] = channel.points[id] ?? [uv.getX(i), 1 - uv.getY(i)]
+    }
+    return { ...channel, points }
+  })
+  const triangleCount = Math.floor((geometry.index?.count ?? descriptor.vertexCount) / 3)
+  const stride = Math.max(1, Math.ceil(triangleCount / previewTriangleLimit))
+  const triangles = new Uint32Array(Math.ceil(triangleCount / stride) * 3)
+  let offset = 0
+  for (let triangle = 0; triangle < triangleCount; triangle += stride) {
+    for (let corner = 0; corner < 3; corner++) {
+      const index = triangle * 3 + corner
+      triangles[offset++] = geometry.index?.getX(index) ?? index
+    }
+  }
+  return { channels, triangles, triangleCount }
 }

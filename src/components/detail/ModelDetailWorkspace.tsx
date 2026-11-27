@@ -50,8 +50,14 @@ import { makeRegistry } from '@/components/dock/registry'
 import { addSceneObject, cameraFromView, SCENE_OBJECT_SELECTION_INSTANCE, updateSceneObject, withSceneLightType } from '@/lib/model3d/source/modelSceneObjects'
 import { defaultModelRenderSettings } from '@/lib/model3d/renderSettings/modelRenderSettings'
 import { ModelSceneObjectInspector } from './model3d/ModelSceneObjectInspector'
-import { editPrimitiveUv, primitiveUvSource, type PrimitiveUvEdit } from '@/lib/model3d/uv/primitiveUvChannels'
-import { ModelPrimitiveUvControls } from './model3d/uv/ModelPrimitiveUvControls'
+import { editPrimitiveUv, primitiveUvSource } from '@/lib/model3d/uv/primitiveUvChannels'
+import { bindImportedMaterialUv, editImportedUv, importedUvChannels, IMPORTED_UV_POINT_LIMIT } from '@/lib/model3d/uv/importedUvChannels'
+import type { ModelUvEdit } from '@/lib/model3d/uv/modelUvChannels'
+import { evaluateMaterialTextureGraph } from '@/lib/model3d/material/evaluateMaterialTextureGraph'
+import { MODEL_TEXTURE_INPUTS } from '@/lib/model3d/material/materialTextureInputs'
+import type { MaterialTexturePortId } from '@/lib/model3d/material/materialGraph'
+import { ModelUvControls } from './model3d/uv/ModelUvControls'
+import taskStyles from './model3d/ModelTaskWorkspace.module.css'
 import { ModelUvAtlas, ModelUvInspector } from './model3d/uv/ModelUvWorkspace'
 import { ModelTextureInspector, ModelTexturePreview } from './model3d/texture/ModelTextureWorkspace'
 import { ModelMaterialSlots } from './model3d/ModelMaterialSlots'
@@ -104,7 +110,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
   const toggleIsolation = () => setIsolatedKeys(current => current ? undefined : Array.from(selected.selectedIds))
   const [workspace, setWorkspace] = useState<ModelWorkspace>('modeling')
   const [uvSet, setUvSet] = useState('UV0')
-  const [uvEditTarget, setUvEditTarget] = useState<{ objectId: string; channelId: string; pointId?: string }>()
+  const [uvEditTarget, setUvEditTarget] = useState<{ objectId: string; meshId?: string; channelId: string; pointId?: string }>()
   const [textureIndex, setTextureIndex] = useState(0)
   const [materialId, setMaterialId] = useState<string>()
   const [materialNode, setMaterialNode] = useState<{ target: string; node: MaterialNodeSelection }>()
@@ -137,22 +143,31 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
     ? data.sceneObjects?.objects.find(object => object.id === selection.nodeId) : undefined
   const selectedNode = selectedResource?.inventory?.nodes.find(node => node.id === selection?.nodeId)
   const activeObject = selectedPrimitive?.name ?? selectedSceneObject?.name ?? selectedNode?.name
-  const inspectImportedSource = workspace === 'material' || workspace === 'texture' || workspace === 'animation' || workspace === 'rig'
+  const inspectImportedSource = workspace === 'material' || workspace === 'texture' || workspace === 'animation' || workspace === 'rig' || workspace === 'uv'
   const inspectorData = useMemo(() => inspectImportedSource && primary?.inventory && !primary.isExplicitEmptyScene
     ? withModelContent(data, primary.inventory) : data, [inspectImportedSource, primary, data])
+  const instanceId = selectedNode && selection ? selection.instanceId : 'primary'
+  const instance = inspectorData.content?.instances[instanceId]
   const uvNodeId = workspace === 'uv' ? selectedNode?.id : undefined
-  const uvLayouts = useMemo(() => uvNodeId ? selectedResource?.readUvLayouts?.(uvNodeId) ?? [] : [], [selectedResource, uvNodeId])
+  const uvScope = selectedPrimitive?.id ?? (uvNodeId && `${instanceId}:${uvNodeId}`)
+  const uvLocal = uvEditTarget?.objectId === uvScope ? uvEditTarget : undefined
+  const importedMeshes = uvNodeId ? selectedResource?.inventory?.uvMeshes?.[uvNodeId] : undefined
+  const importedMesh = importedMeshes?.find(mesh => mesh.id === uvLocal?.meshId)
+    ?? importedMeshes?.find(mesh => mesh.uvSets.length > 0) ?? importedMeshes?.[0]
+  const importedSourceUv = uvNodeId && importedMesh ? instance?.meshUvs?.[uvNodeId]?.[importedMesh.id] : undefined
+  const importedUv = useMemo(() => uvNodeId && importedMesh ? selectedResource?.readUvMesh?.(uvNodeId, importedMesh, importedSourceUv) : undefined,
+    [selectedResource, uvNodeId, importedMesh, importedSourceUv])
+  const uvLayouts = useMemo(() => uvNodeId && !importedUv ? selectedResource?.readUvLayouts?.(uvNodeId) ?? [] : [],
+    [selectedResource, uvNodeId, importedUv])
   const uvLayout = uvLayouts.find(layout => layout.name === uvSet) ?? uvLayouts[0]
   const uvGeometry = workspace === 'uv' ? selectedPrimitive?.geometry : undefined
   const uvMesh = useMemo(() => uvGeometry && primitiveMeshSnapshot(uvGeometry), [uvGeometry])
   const nativeUv = useMemo(() => uvMesh && selectedPrimitive && primitiveUvSource(selectedPrimitive, uvMesh),
     [selectedPrimitive, uvMesh])
-  const localUvTarget = uvEditTarget?.objectId === selectedPrimitive?.id ? uvEditTarget : undefined
-  const uvChannel = nativeUv?.channels.find(channel => channel.id === localUvTarget?.channelId) ?? nativeUv?.channels[0]
-  const uvPointId = uvChannel && (localUvTarget?.pointId && Object.hasOwn(uvChannel.points, localUvTarget.pointId)
-    ? localUvTarget.pointId : Object.keys(uvChannel.points)[0])
-  const instanceId = selectedNode && selection ? selection.instanceId : 'primary'
-  const instance = inspectorData.content?.instances[instanceId]
+  const activeUv = nativeUv ?? importedUv
+  const uvChannel = activeUv?.channels.find(channel => channel.id === uvLocal?.channelId) ?? activeUv?.channels[0]
+  const uvPointId = uvChannel && (uvLocal?.pointId && Object.hasOwn(uvChannel.points, uvLocal.pointId)
+    ? uvLocal.pointId : Object.keys(uvChannel.points)[0])
   const textureNames = selectedResource?.inventory?.textures
   const firstTexture = textureNames?.findIndex(Boolean) ?? -1
   const selectedTexture = textureNames?.[textureIndex] ? textureIndex : firstTexture >= 0 ? firstTexture : undefined
@@ -167,6 +182,18 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
   const activeSlot = materialSlots.find(slot => slot.id === materialId) ?? materialSlots[0]
   const activeMaterial = activeSlot?.materialId
   const materialTarget = workspace === 'material' ? modelMaterialTarget(inspectorData, selection, selectedPrimitive, materialInventory, activeMaterial) : undefined
+  const activeImportedSlot = selectedNode && materialInventory?.materialSlots?.[selectedNode.id]?.find(slot => slot.id === activeSlot?.id)
+  const materialUvMesh = selectedNode && activeImportedSlot && materialInventory?.uvMeshes?.[selectedNode.id]
+    ?.find(mesh => mesh.id === activeImportedSlot.meshId)
+  const materialUvChannels = materialUvMesh && selectedNode
+    ? importedUvChannels(materialUvMesh, instance?.meshUvs?.[selectedNode.id]?.[materialUvMesh.id]) : []
+  const materialUvMaps = materialTarget && evaluateMaterialTextureGraph(materialTarget.surface.graph).output
+  const materialUvFields = materialUvChannels.length && materialTarget && selectedNode && activeImportedSlot
+    ? MODEL_TEXTURE_INPUTS.flatMap(([id, label]) => {
+      const map = materialUvMaps?.[id]
+      const image = materialTarget.surface[id] ?? -1
+      return map || image >= 0 ? [{ id, label, value: instance?.materialUvBindings?.[selectedNode.id]?.[activeImportedSlot.id]?.[id] ?? '' }] : []
+    }) : []
   const materialUsers = useMemo(() => workspace === 'material' && materialInventory && instance && activeMaterial
     ? importedMaterialUsers(materialInventory, instance, activeMaterial) : undefined, [workspace, activeMaterial, materialInventory, instance])
   const rigNodes = selectedResource?.inventory?.nodes ?? []
@@ -343,23 +370,56 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
   }
   /** Change the UV editor's target independently of the preview material. */
   const selectUvChannel = (channelId: string, pointId?: string) => {
-    if (selectedPrimitive) setUvEditTarget({ objectId: selectedPrimitive.id, channelId, pointId })
+    if (uvScope) setUvEditTarget({ objectId: uvScope, meshId: importedMesh?.id, channelId, pointId })
   }
   /** Publish an authored UV command through the private model draft's Undo path. */
-  const applyUvEdit = (edit: PrimitiveUvEdit) => {
-    if (!selectedPrimitive || !nativeUv || stale || selections.length !== 1 || draft.isTransactionActive()) return
+  const applyUvEdit = (edit: ModelUvEdit) => {
+    if (stale || selections.length !== 1 || draft.isTransactionActive()) return
     try {
-      const result = editPrimitiveUv(selectedPrimitive, nativeUv, edit)
-      if (result.object !== selectedPrimitive) change(updatePrimitive(data, selectedPrimitive.id, () => result.object))
-      selectUvChannel(result.selected, uvPointId)
+      if (selectedPrimitive && nativeUv) {
+        const result = editPrimitiveUv(selectedPrimitive, nativeUv, edit)
+        if (result.object !== selectedPrimitive) change(updatePrimitive(data, selectedPrimitive.id, () => result.object))
+        selectUvChannel(result.selected, uvPointId)
+      } else if (uvNodeId && importedMesh && instance && materialInventory) {
+        const result = editImportedUv(instance, materialInventory, uvNodeId, importedMesh.id, edit)
+        const content = inspectorData.content!
+        change({ ...inspectorData, content: { ...content, instances: { ...content.instances, [instanceId]: result.instance } } })
+        selectUvChannel(result.selected, uvPointId)
+      }
+    } catch (failure) { model.setError(failure instanceof Error ? failure.message : String(failure)) }
+  }
+  /** Rebind the selected mesh's input without editing its shared PBR material. */
+  const updateMaterialUv = (port: MaterialTexturePortId, channel: string) => {
+    if (!instance || !materialInventory || !selectedNode || !activeImportedSlot || stale || selections.length !== 1 || draft.isTransactionActive()) return
+    try {
+      const next = bindImportedMaterialUv(instance, materialInventory, selectedNode.id, activeImportedSlot.id, port, channel)
+      const content = inspectorData.content!
+      change({ ...inspectorData, content: { ...content, instances: { ...content.instances, [instanceId]: next } } })
     } catch (failure) { model.setError(failure instanceof Error ? failure.message : String(failure)) }
   }
   const taskInspector = {
     uv: () => <ModelUvInspector target={activeObject} layouts={uvLayouts} layout={uvLayout} onSelect={setUvSet}>
-      {selectedPrimitive && nativeUv && uvChannel && uvPointId && <ModelPrimitiveUvControls key={selectedPrimitive.id}
-        channels={nativeUv.channels} channel={uvChannel} pointId={uvPointId}
-        disabled={stale || selectedPrimitive.frozen || selections.length !== 1}
-        onChannel={selectUvChannel} onPoint={id => selectUvChannel(uvChannel.id, id)} onEdit={applyUvEdit} />}
+      {(importedMeshes?.length || activeUv && uvChannel && uvPointId) ? <>
+        {importedMeshes && importedMesh && <div className={taskStyles.section}>
+          <label className={taskStyles.field}>Mesh
+            <select value={importedMesh.id} onChange={event => {
+              if (uvScope) setUvEditTarget({ objectId: uvScope, meshId: event.target.value, channelId: '' })
+            }}>
+              {importedMeshes.map((mesh, index) => {
+                const slot = materialInventory?.materialSlots?.[uvNodeId!]?.find(slot => slot.meshId === mesh.id)
+                return <option key={mesh.id} value={mesh.id}>{slot && materialInventory
+                  ? `Mesh ${index + 1} · ${modelMaterialName(materialInventory, slot.materialId, instance)}` : `Mesh ${index + 1}`}</option>
+              })}
+            </select>
+          </label>
+          {!importedUv && <p className={taskStyles.muted}>{importedMesh.vertexCount > IMPORTED_UV_POINT_LIMIT
+            ? `UV inspection only · more than ${IMPORTED_UV_POINT_LIMIT} vertices` : 'This mesh has no editable UV attribute.'}</p>}
+        </div>}
+        {activeUv && uvChannel && uvPointId && <ModelUvControls key={`${uvScope}:${importedMesh?.id ?? ''}`}
+          channels={activeUv.channels} channel={uvChannel} pointId={uvPointId}
+          disabled={stale || selectedPrimitive?.frozen || instance?.frozen || selectedNode && instance?.nodes[selectedNode.id]?.frozen || selections.length !== 1}
+          onChannel={id => selectUvChannel(id, uvPointId)} onPoint={id => selectUvChannel(uvChannel.id, id)} onEdit={applyUvEdit} />}
+      </> : undefined}
     </ModelUvInspector>,
     texture: () => <ModelTextureInspector target={activeObject ?? session.layer.name} resource={selectedResource} index={selectedTexture}
       instances={Object.values(inspectorData.content?.instances ?? {}).filter(part => part.assetId === (instance?.assetId ?? data.assetId))} onSelect={setTextureIndex} />,
@@ -379,11 +439,13 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
   }
   const renderTaskInspector = (workspace === 'uv' || workspace === 'texture' || workspace === 'rig' || workspace === 'export' || workspace === 'material') ? taskInspector[workspace] : undefined
   const registry = makeRegistry([
-    { id: 'atlas', title: 'UV Layout', render: () => <ModelUvAtlas layout={uvLayout} mesh={uvMesh} channel={uvChannel} pointId={uvPointId}
+    { id: 'atlas', title: 'UV Layout', render: () => <ModelUvAtlas layout={uvLayout} mesh={uvMesh} imported={importedUv} channel={uvChannel} pointId={uvPointId}
       onPoint={id => uvChannel && selectUvChannel(uvChannel.id, id)} /> },
     { id: 'texture-image', title: 'Texture Preview', render: () => <ModelTexturePreview resource={selectedResource} index={selectedTexture} /> },
     { id: 'materials', title: 'Material Slots', render: () => <div className={styles.modelPanelScroll}>
       <ModelMaterialSlots target={activeObject} slots={materialSlots} active={activeSlot?.id} users={materialUsers}
+        uv={materialUvFields.length && selectedNode && selections.length === 1 ? { fields: materialUvFields, channels: materialUvChannels,
+          disabled: stale || instance?.frozen || instance?.nodes[selectedNode.id]?.frozen, bind: updateMaterialUv } : undefined}
         assignment={selectedPrimitive && activeSlot && selections.length === 1 ? {
           name: activeSlot.name, disabled: stale || selectedPrimitive.frozen,
           choices: [

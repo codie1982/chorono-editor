@@ -7,7 +7,7 @@ Bu plan G3D2 ve 3D4/Q2 içindeki UV, Texture ve materyal bağlantısı işlerini
 | Teslim | Yapılacaklar | Çıkış koşulu |
 | --- | --- | --- |
 | P0-A · Yerel UV kaynağı | Primitive'in köşe kimliği, açık UV nokta bağı, kalıcı kanal kimliği, UV0'dan kopya, adlandırma, sıralama, nokta düzenleme ve 3D yanında atlas. Düzenlenen kanal ve örneklenen UV slotu ayrı. | T01, T03 ve T05'in yerel primitive senaryoları. v4 portable belge, Undo/Redo ve GLB `TEXCOORD_0/1` piksel yönü karşılaştırması. |
-| P0-B · İthalat ve mesh bağı | GLB arşivinin köşe/yüz provenance'ını kaydet. Kaynak mesh paylaşımını ve Make Unique'i açık göster. Mesh/material atamasında `requirementId → channelId` çöz. Empty/Partial, Delete/Reassign, gerçek kapsam doğrulaması, checker ve arka plan hedefleri. | T02, T04, T11, T12. Kapılarda ortak materyal iki farklı mesh kanalına çözülebilir. Eksik bağ, taşınamaz seçim ve format yönü tanıları görünür. |
+| P0-B · İthalat ve mesh bağı | GLB düğüm/mesh adresleri, kullanılan vertex kapsamı, seyrek UV düzenlemesi ve materyal slotu başına `PBR giriş → channelId` bağı. | İki kapı aynı materyal kaynağını örnekler. Door A UV0, Door B değiştirilen UV1 ile görünür. GLB, aynı resmi ve ayrı `texCoord` değerlerini yazar. |
 | P0-C · Seçim ve üretme | Point/Edge/Face/Island ve 2D/3D Sync politikası. Mark/Clear Seam, Cut UV. UVW Map davranışıyla Planar/Box, ardından Cylinder/Sphere. Yüz kapsamı, local/world/gizmo, aspect ve yeniden projeksiyon için Apply/Cancel. | T06–T10. Şekil, kutu, kapaklı silindir ve kutuplu kürede kaynak köşe ve material slotu korunur. |
 | P1 · Unwrap ve düzenleme | Disk chart çıkarımı, pinli LSCM, güvenli başlangıç. Yerel Relax ve Live Unwrap, Stitch/Weld, Align, Mirror, snap, yön ve çakışma denetimi. Stretch, alan ve px/m yoğunluk ölçümü. Ortak solver sözleşmesinde diğer yöntemler için aynı tanılar. | T13–T29. Solver, chart ve örtüşme denetimleri ayrı geçer. Sabit pin, U/V ve piksel aspect ölçülür, eski worker sonucu Apply alamaz. |
 | P2 · Kontur Pack ve UDIM | Dikdörtgen tabanını kontur/raster doluluk paketleyicisiyle karşılaştır. Gerçek kontur, çözünürlüğe göre piksel boşluğu, mip, bağımsız konum/dönüş/ölçek/tile kilitleri, rigid grup ve stack, tile sınırları ve en iyi geçerli checkpoint. | T30–T42. Yoğunluk ve padding doğrulanır. Başarılı bir çözümden sonra iptal ya da süre limiti en iyi geçerli adayın önizlemesini sunar. |
@@ -44,6 +44,45 @@ eski UV0'ın korunmasını ve portable JSON yüklemeyi denetler.
 
 `PrimitiveObject.uv`, sürüm 1 içeren bağımsız bir kaynak kaydıdır. Her kanal kalıcı bir ID, ad, sabit GPU set numarası, köşe → nokta eşlemesi ve UV koordinatları taşır. Editör sıralaması kanal dizisini, materyal ise mevcut UV slot numarasını kullanır. Set sınırı mevcut WebGL2/glTF entegrasyonu ile UV0–UV3'tür. Daha eski primitive, ilk UV komutuna kadar jeneratör UV'siyle çalışır. Terfi sırasında yüz köşeleri ayrı kimlik alır. Boyutlar değiştiğinde mevcut authored koordinatlar ve mantıksal köşe bağlantıları korunur. Portatif sahne JSON'unda sadece kaynak verisi saklanır.
 
-UI, `editPrimitiveUv` komutunu mevcut detay taslağında uygular. Seçilen kanal ve nokta UI durumudur. `primitiveRenderGeometry`, mevcut üçgen/köşe akışından dört seti GLB yazıcısıyla aynı GPU geometrisine verir. Nokta Apply işlemi derived geometriyi yeniler. Canlı sürüklemede konum tamponunu yeniden kullanacak artımlı güncelleme P1 işidir. İthal edilen chart'lar ilk dilimde kaynak incelemesi olarak açılır. Mesh bazında mantıksal materyal gereksinimi ve aktarım adaptörü P0-B'ye aittir.
+UI, `editPrimitiveUv` komutunu mevcut detay taslağında uygular. Seçilen kanal ve nokta UI durumudur. `primitiveRenderGeometry`, mevcut üçgen/köşe akışından dört seti GLB yazıcısıyla aynı GPU geometrisine verir. Nokta Apply işlemi derived geometriyi yeniler. Canlı sürüklemede konum tamponunu yeniden kullanacak artımlı güncelleme P1 işidir. İthal mesh kaynağı ve materyal UV bağları P0-B'de ayrı kayıtlar kullanır.
 
 Kullanım. 3D Modeling'de bir Plane veya Box seç, **UV → Inspector** içinde **Duplicate UV channel** ile UV1 oluştur. Adını değiştir ve **Move up** ile gösterim sırasını değiştir. Atlas veya **Point** listesinden bir nokta seç. U/V değerleri için **Apply UV point** kullan. Material içindeki UV Transform ile Checker'ı UV1'e bağla. UV editöründe UV0'ı seçerken Checker UV1'i örnekler. **Export → GLB** ile iki UV attribute'u, **Apply & return → Save Scene JSON** ile editable kanal verisi çıkar.
+
+
+## P0-B ithal GLB mesh ve materyal bağı
+
+`indexModelMaterialSlots` her glTF düğümünün doğrudan mesh ve primitive
+slotunu kaynak revizyonuna bağlar. Mesh kimliği ve vertex indeksi,
+Three üçgen sırası korunarak UV noktasına çözülür. Aynı accessor'ı
+kullanan diğer primitive'lerin vertex'leri seçilebilir alanın dışındadır.
+Örtüşen koordinatlar ayrı kaynak vertex'lere aitse ayrı noktalardır.
+
+`instance.meshUvs[node][mesh]` sürüm 1 kanal kaydıdır. Kanal kopyası
+çözülmüş UV tamponunu çoğaltmak yerine `sourceSet` ve seyrek nokta
+değişiklikleri taşır. Koordinatlar U-sağ / V-yukarı saklanır. Hazırlıkta
+GPU ve GLB için V dönüşümü yalnız bir kez uygulanır. Aynı GLB mesh'i
+iki düğüm kullanabilir. Düzenleme seçilen düğüm için bağımsızdır ve
+orijinal GLB baytlarına yazmaz. Bu profil UV0–UV3 arasında, mevcut
+koordinatı olan ve en fazla 8.192 vertex'li mesh'lerde düzenleme açar.
+Daha büyük mesh'ler kaynak atlası üzerinden incelenebilir.
+
+`instance.materialUvBindings[node][primitiveSlot][input]`, Base color,
+Normal ve diğer PBR doku girişlerinin yerel kanal kimliğini tutar. **Material
+default** seçimi atama düzeyindeki UV tercihini kaldırır. Materyal grafının
+doku, dönüşüm ve renk alanı ayarları kaynak materyalden gelir. Renderer farklı
+UV setleri isteyen atamalar için pose-local materyal ve sampler varyantları
+hazırlar. GLB bu varyantları ayrı `texCoord` ile yazar ve aynı bake edilmiş
+görseli paylaşabilir. Chorono projesi ortak materyal kimliğini, yerel UV
+kaynağını ve bağı düzenlenebilir olarak saklar. Normal kullanan UV değişirse
+geçersiz kaynak tangent kaldırılır ve örnekleme bazından türetilir.
+
+Kullanım. İki kapılı GLB'yi aç, Door B'yi seç ve **UV → Mesh** içinden
+boya primitive'ini aç. UV0'ı kopyala ve UV1'de bir nokta düzenle.
+**Material → Material Slots → Mesh texture UVs** içinde Door B'nin
+**Base color UV** değerini UV1'e bağla. Door A'da UV0 seç. Aynı boya
+materyalinde Checker iki farklı yerleşimi gösterir. Önizleme kanalını
+değiştirmek bağı değiştirmez. Export'ta iki boya primitive'inin
+`TEXCOORD_0/1` tamponları ve texture `texCoord` alanları doğrulanır.
+
+Boş/kısmi kanal üretimi, kanal silme ve yeniden bağlama işlemi, arka plan
+resmi seçimi ve seam/topoloji aktarımı kalan UV teslimlerinde izlenir.

@@ -4,7 +4,7 @@ import { isMaterialTextureSample, materialUvAffine, type MaterialPatternSample, 
 import { applyMaterialImageMask, blendMaterialImagePixels, fillMaterialImageChannel, type LinearMaterialRgba, type MaterialImageOperation } from '../material/materialImageBlend'
 import type { MaterialImageChannel, MaterialTexturePortId, MaterialUvTransform } from '../material/materialGraph'
 import { MATERIAL_PATTERN_SIZE, rasterizeMaterialPattern } from '../material/materialPattern'
-import { MODEL_UV_ATTRIBUTES } from '../uv/primitiveUvChannels'
+import { MODEL_UV_ATTRIBUTES } from '../uv/modelUvChannels'
 import { modelTextureImage } from './modelTextureImage'
 
 const nativeChannel: Partial<Record<MaterialTexturePortId, MaterialImageChannel>> = { aoMap: 'r', roughnessMap: 'g', metalnessMap: 'b' }
@@ -32,6 +32,15 @@ export class ModelGraphTextures {
     bySlot.set(slot, texture)
     this.sampled.set(sample, bySlot)
     return texture
+  }
+
+  /** Borrow the sampled image in an assignment-local sampler. Keep the
+   * image encoding, transform and wrap while changing only its UV attribute. */
+  remapUv(texture: Texture, set: number): Texture {
+    if (texture.channel === set) return texture
+    return this.acquire(JSON.stringify(['binding', texture.id, set]), texture, 0, result => {
+      result.channel = set
+    })
   }
 
   private resolveRecipe(sample: MaterialTextureSample, slot: MaterialTexturePortId): Texture {

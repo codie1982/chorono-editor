@@ -1,20 +1,20 @@
 'use client'
 
 import { useState } from 'react'
-import { MAX_UV_COORDINATE, MODEL_UV_ATTRIBUTES, type PrimitiveUvChannel, type PrimitiveUvEdit, type UvPoint } from '@/lib/model3d/uv/primitiveUvChannels'
+import { MAX_UV_COORDINATE, MODEL_UV_ATTRIBUTES, type ModelUvChannel, type ModelUvEdit, type UvPoint } from '@/lib/model3d/uv/modelUvChannels'
 import { ModelNumber } from '../ModelNumber'
 import styles from '../ModelTaskWorkspace.module.css'
 
 /** Present stable mesh-local channels. Selection of an edit target is view
  * state. Only the explicit channel and coordinate actions emit source patches. */
-export function ModelPrimitiveUvControls({ channels, channel, pointId, disabled, onChannel, onPoint, onEdit }: {
-  channels: readonly PrimitiveUvChannel[]
-  channel: PrimitiveUvChannel
+export function ModelUvControls({ channels, channel, pointId, disabled, onChannel, onPoint, onEdit }: {
+  channels: readonly ModelUvChannel[]
+  channel: ModelUvChannel
   pointId: string
   disabled?: boolean
   onChannel(id: string): void
   onPoint(id: string): void
-  onEdit(edit: PrimitiveUvEdit): void
+  onEdit(edit: ModelUvEdit): void
 }) {
   const index = channels.indexOf(channel)
   const point = channel.points[pointId]
@@ -54,7 +54,7 @@ export function ModelPrimitiveUvControls({ channels, channel, pointId, disabled,
 
 /** Keep a pending name local until the user confirms it. */
 function ChannelName({ channel, disabled, onEdit }: {
-  channel: PrimitiveUvChannel; disabled?: boolean; onEdit(edit: PrimitiveUvEdit): void
+  channel: ModelUvChannel; disabled?: boolean; onEdit(edit: ModelUvEdit): void
 }) {
   const [name, setName] = useState(channel.name)
   return <form className={styles.uvControls} onSubmit={event => {

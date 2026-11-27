@@ -43,6 +43,10 @@ export interface Model3DResource {
   drawTexturePreview?(context: CanvasRenderingContext2D, textureIndex: number, width: number, height: number): { width: number; height: number } | undefined
   /** Read bounded copies of the selected glTF node's UV sets in source UV coordinates. */
   readUvLayouts?(nodeId: string): readonly import('./inspection/modelUvLayout').ModelUvLayout[]
+  /** Read one revision-scoped mesh UV editor snapshot. The renderer keeps
+   * ownership of original attributes and applies only the supplied UV edits. */
+  readUvMesh?(nodeId: string, mesh: import('./uv/importedUvChannels').ImportedUvMesh,
+    source?: import('./uv/importedUvChannels').ImportedUvSource): import('./inspection/modelUvLayout').ModelUvEditableMesh | undefined
   realtimeStatus?(): import('./renderSettings/modelRenderSettings').ModelRealtimeStatus
   subscribeRealtime?(listener: () => void): () => void
   /** Inspect the same current output pose and material profile used by GLB. */
