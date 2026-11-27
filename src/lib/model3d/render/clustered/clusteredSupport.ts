@@ -52,7 +52,8 @@ export function clusteredSceneSupport(scene: Scene): string | null {
         || pbr.clippingPlanes?.length || ('transmission' in pbr && Number(pbr.transmission) > 0)
         || Object.values(pbr).some((value: unknown) => {
           if (!value || typeof value !== 'object' || !('isTexture' in value) || value.isTexture !== true) return false
-          return (value as Texture).channel !== 0
+          const texture = value as Texture
+          return texture.channel !== 0 || texture.userData.choronoGraphTexture && !texture.matrixAutoUpdate
         })
     })) {
       reason = 'Clustered WebGPU requires opaque, front-sided PBR materials with standard texture coordinates.'

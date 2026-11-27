@@ -2,6 +2,7 @@ import { AnimationClip, DoubleSide, Material, MathUtils, Mesh, MeshPhysicalMater
 import type { GLTFParser } from 'three/addons/loaders/GLTFLoader.js'
 import type { ModelInventory, ModelMaterial, ModelNodeInfo } from '../content/types'
 import { indexModelMaterialSlots } from './indexModelMaterialSlots'
+import { materialUvAffine } from '../material/evaluateMaterialTextureGraph'
 export interface ModelPreparedSource {
   root: Object3D; clips: readonly AnimationClip[]; inventory: ModelInventory
   materials: ReadonlyMap<string, Material>; textures: readonly Texture[]
@@ -15,6 +16,13 @@ export function prepareModelSource(root: Object3D, clips: readonly AnimationClip
   const associations = parser?.associations, materials = new Map<string, Material>(), textures: Texture[] = [], textureIds = new Map<Texture, number>()
   for (const [object, ref] of Array.from(associations ?? [])) if (object instanceof Texture) {
     const index = (ref as { textures?: number }).textures
+    if (!object.matrixAutoUpdate && object.rotation) {
+      // Apply Khronos's positive UV rotation for GLTFLoader's explicit KHR matrix.
+      const [a, b, tx, d, e, ty] = materialUvAffine({ set: object.channel,
+        offsetU: object.offset.x, offsetV: object.offset.y, scaleU: object.repeat.x, scaleV: object.repeat.y,
+        rotation: MathUtils.radToDeg(object.rotation), pivotU: 0, pivotV: 0 })
+      object.matrix.set(a, b, tx, d, e, ty, 0, 0, 1)
+    }
     if (index !== undefined) { textures[index] = object; textureIds.set(object, index) }
   }
   root.traverse(node => {

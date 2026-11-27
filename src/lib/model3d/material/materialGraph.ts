@@ -3,20 +3,30 @@ import { MODEL_TEXTURE_INPUTS } from './materialTextureInputs'
 export const MAX_MATERIAL_GRAPH_NODES = 24
 export const MATERIAL_GRAPH_POSITION_LIMIT = 16_384
 
-export type MaterialGraphKind = 'base' | 'output' | 'color' | 'mix' | 'number' | 'material'
+export type MaterialGraphKind = 'base' | 'output' | 'color' | 'mix' | 'number' | 'material' | 'bitmap' | 'uvTransform' | 'channelExtract'
+export const MATERIAL_IMAGE_CHANNELS = ['r', 'g', 'b', 'a'] as const
+export type MaterialImageChannel = typeof MATERIAL_IMAGE_CHANNELS[number]
+/** glTF UV convention. Offsets and pivots are in UV units, rotation in degrees. */
+export interface MaterialUvTransform {
+  set: number; offsetU: number; offsetV: number; scaleU: number; scaleV: number; rotation: number; pivotU: number; pivotV: number
+}
+export const DEFAULT_MATERIAL_UV: MaterialUvTransform = { set: 0, offsetU: 0, offsetV: 0, scaleU: 1, scaleV: 1, rotation: 0, pivotU: 0, pivotV: 0 }
 export type MaterialGraphNode = { id: string } & (
   | { kind: 'color'; color: string }
   | { kind: 'mix'; factor: number }
   | { kind: 'number'; value: number; channel: 'roughness' | 'metalness' | 'specular' }
   | { kind: 'material'; color: string; roughness: number; metalness: number; specular: number }
+  | { kind: 'bitmap'; image: number }
+  | { kind: 'uvTransform'; transform: MaterialUvTransform }
+  | { kind: 'channelExtract'; channel: MaterialImageChannel }
 )
-export interface MaterialPort { id: string; label: string; type: 'color' | 'number' }
+export interface MaterialPort { id: string; label: string; type: 'color' | 'number' | 'uv' | 'texture-color' | 'texture-data' | 'texture-scalar' }
 export interface MaterialPortRef { node: string; port: string }
 export interface MaterialGraphLink { from: MaterialPortRef; to: MaterialPortRef }
 /** Logical canvas pixels before the editor's pan and zoom. Both axes can be negative. */
 export interface MaterialGraphPoint { x: number; y: number }
 export interface MaterialGraph {
-  version: 1; nodes: readonly MaterialGraphNode[]; links: readonly MaterialGraphLink[]
+  version: 1 | 2; nodes: readonly MaterialGraphNode[]; links: readonly MaterialGraphLink[]
   /** Optional positions keyed by stable card IDs. Unplaced cards use the automatic layout. */
   positions?: Readonly<Record<string, MaterialGraphPoint>>
 }
@@ -24,17 +34,32 @@ const imageCards = new Set(MODEL_TEXTURE_INPUTS.map(([slot]) => `image:${slot}` 
 
 const color: MaterialPort = { id: 'color', label: 'Color', type: 'color' }
 const number: MaterialPort = { id: 'value', label: 'Value', type: 'number' }
+const uv = { id: 'uv', label: 'UV', type: 'uv' } as const
+const image = { id: 'image', label: 'Color Texture', type: 'texture-color' } as const
+const data = { id: 'data', label: 'Raw RGBA', type: 'texture-data' } as const
+const scalar = { id: 'scalar', label: 'Channel Texture', type: 'texture-scalar' } as const
 export const SURFACE_PORTS = [
   { id: 'color', label: 'Base Color', type: 'color' },
   { id: 'specular', label: 'Specular', type: 'number' },
   { id: 'roughness', label: 'Roughness', type: 'number' },
   { id: 'metalness', label: 'Metallic', type: 'number' },
 ] as const satisfies readonly MaterialPort[]
+/** Real PBR texture links coexist with the legacy image binding cards. */
+export const MATERIAL_TEXTURE_PORTS = [
+  { id: 'map', label: 'Base Color Map', type: 'texture-color' },
+  { id: 'emissiveMap', label: 'Emission Map', type: 'texture-color' },
+  { id: 'aoMap', label: 'Occlusion Map', type: 'texture-scalar' },
+  { id: 'roughnessMap', label: 'Roughness Map', type: 'texture-scalar' },
+  { id: 'metalnessMap', label: 'Metallic Map', type: 'texture-scalar' },
+] as const satisfies readonly MaterialPort[]
+export type MaterialTexturePortId = typeof MATERIAL_TEXTURE_PORTS[number]['id']
 const inputPorts = {
-  base: [], color: [], number: [], material: [], output: SURFACE_PORTS,
+  base: [], color: [], number: [], material: [], output: [...SURFACE_PORTS, ...MATERIAL_TEXTURE_PORTS],
   mix: [{ ...color, id: 'color1', label: 'Color 1' }, { ...color, id: 'color2', label: 'Color 2' }],
+  bitmap: [uv], uvTransform: [], channelExtract: [data],
 } satisfies Record<MaterialGraphKind, readonly MaterialPort[]>
-const outputPorts = { base: SURFACE_PORTS, color: [color], number: [number], material: SURFACE_PORTS, output: [], mix: [color] }
+const outputPorts = { base: SURFACE_PORTS, color: [color], number: [number], material: SURFACE_PORTS, output: [], mix: [color],
+  bitmap: [image, data], uvTransform: [uv], channelExtract: [scalar] }
 
 export const DEFAULT_MATERIAL_GRAPH: MaterialGraph = {
   version: 1, nodes: [],
@@ -66,11 +91,11 @@ export function connectMaterialPorts(graph: MaterialGraph, from: MaterialPortRef
 /** Validate finite factors, endpoint direction and types, unique inputs and a bounded acyclic graph. */
 export function validMaterialGraph(value: unknown): value is MaterialGraph {
   const graph = value as MaterialGraph | undefined
-  if (!graph || graph.version !== 1 || !Array.isArray(graph.nodes) || graph.nodes.length > MAX_MATERIAL_GRAPH_NODES
-    || !Array.isArray(graph.links) || graph.links.length > MAX_MATERIAL_GRAPH_NODES * 2 + SURFACE_PORTS.length) return false
+  if (!graph || graph.version !== 1 && graph.version !== 2 || !Array.isArray(graph.nodes) || graph.nodes.length > MAX_MATERIAL_GRAPH_NODES
+    || !Array.isArray(graph.links) || graph.links.length > MAX_MATERIAL_GRAPH_NODES * 2 + SURFACE_PORTS.length + MATERIAL_TEXTURE_PORTS.length) return false
   const ids = new Set(['base', 'output'])
   for (const node of graph.nodes) {
-    if (!node || typeof node.id !== 'string' || !/^[a-z][a-z0-9_]{0,63}$/i.test(node.id) || ids.has(node.id) || !validNode(node)) return false
+    if (!node || typeof node.id !== 'string' || !/^[a-z][a-z0-9_]{0,63}$/i.test(node.id) || ids.has(node.id) || !validNode(node, graph.version)) return false
     ids.add(node.id)
   }
   if (graph.positions !== undefined && !validPositions(graph.positions, ids)) return false
@@ -111,7 +136,7 @@ function validPositions(positions: NonNullable<MaterialGraph['positions']>, ids:
 }
 
 /** Check typed authored controls. Built-in base and output identities are reserved. */
-function validNode(node: MaterialGraphNode): boolean {
+function validNode(node: MaterialGraphNode, version: MaterialGraph['version']): boolean {
   const unit = (value: number) => Number.isFinite(value) && value >= 0 && value <= 1
   const hex = (value: string) => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)
   switch (node.kind) {
@@ -119,6 +144,15 @@ function validNode(node: MaterialGraphNode): boolean {
     case 'mix': return unit(node.factor)
     case 'number': return unit(node.value) && ['roughness', 'metalness', 'specular'].includes(node.channel)
     case 'material': return hex(node.color) && unit(node.roughness) && unit(node.metalness) && unit(node.specular)
+    case 'bitmap': return version === 2 && Number.isInteger(node.image) && node.image >= -1 && node.image < 2048
+    case 'channelExtract': return version === 2 && MATERIAL_IMAGE_CHANNELS.includes(node.channel)
+    case 'uvTransform': {
+      const t = node.transform
+      return version === 2 && !!t && [0, 1, 2, 3].includes(t.set)
+        && [t.offsetU, t.offsetV, t.pivotU, t.pivotV].every(v => Number.isFinite(v) && Math.abs(v) <= 64)
+        && [t.scaleU, t.scaleV].every(v => Number.isFinite(v) && Math.abs(v) >= .001 && Math.abs(v) <= 64)
+        && Number.isFinite(t.rotation) && Math.abs(t.rotation) <= 360
+    }
     default: return false
   }
 }

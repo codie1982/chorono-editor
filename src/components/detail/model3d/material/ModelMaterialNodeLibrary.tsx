@@ -28,7 +28,8 @@ export function ModelMaterialNodeLibrary({ target, disabled, onAdd }: {
     {target ? <>
       <fieldset disabled={disabled || full} className={styles.libraryLayers}>
         {MATERIAL_NODE_CATALOG.map(([kind, title, description]) => <button key={kind} type="button" aria-label={`Add ${title}`}
-          draggable={!disabled && !full} onDragStart={event => beginDrag(event, { kind })} onClick={() => onAdd({ kind })}>
+          disabled={kind === 'bitmap' && !textures?.names.some(Boolean)} draggable={!disabled && !full && (kind !== 'bitmap' || !!textures?.names.some(Boolean))}
+          onDragStart={event => beginDrag(event, { kind })} onClick={() => onAdd({ kind })}>
           <span><strong>{title}</strong><small>{description}</small></span><span aria-hidden="true">+</span>
         </button>)}
       </fieldset>

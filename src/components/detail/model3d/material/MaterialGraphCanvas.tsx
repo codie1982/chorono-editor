@@ -3,7 +3,8 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { encodeMaterialColor } from '@/lib/model3d/material/materialColor'
 import type { evaluateMaterialGraph } from '@/lib/model3d/material/evaluateMaterialGraph'
-import { connectMaterialPorts, MATERIAL_GRAPH_POSITION_LIMIT, MAX_MATERIAL_GRAPH_NODES, materialGraphPorts, sameMaterialPort, type MaterialGraph, type MaterialGraphKind, type MaterialGraphNode, type MaterialGraphPoint, type MaterialPort, type MaterialPortRef } from '@/lib/model3d/material/materialGraph'
+import type { evaluateMaterialTextureGraph } from '@/lib/model3d/material/evaluateMaterialTextureGraph'
+import { connectMaterialPorts, MATERIAL_GRAPH_POSITION_LIMIT, MAX_MATERIAL_GRAPH_NODES, materialGraphPorts, materialNodeKind, sameMaterialPort, type MaterialGraph, type MaterialGraphKind, type MaterialGraphNode, type MaterialGraphPoint, type MaterialImageChannel, type MaterialPort, type MaterialPortRef } from '@/lib/model3d/material/materialGraph'
 import type { Model3DResource } from '@/lib/model3d/types'
 import ContextMenu, { type MenuItem } from '@/components/ui/ContextMenu'
 import type { ModelTextureInputSpec } from '../texture/ModelTextureInput'
@@ -20,16 +21,17 @@ const directionFor = (key: string) => arrows[key as keyof typeof arrows]
 
 /** Use stable IDs internally and readable local ordinals for duplicate node types. */
 export function materialNodeTitle(node: MaterialGraphNode, nodes: readonly MaterialGraphNode[]): string {
-  const name = node.kind === 'color' ? 'Color' : node.kind === 'mix' ? 'Mix Color' : node.kind === 'material' ? 'Material'
-    : { roughness: 'Roughness', metalness: 'Metallic', specular: 'Specular' }[node.channel]
+  const kind = node.kind === 'number' ? node.channel : node.kind
+  const name = MATERIAL_NODE_CATALOG.find(([entry]) => entry === kind)?.[1]
   const matching = nodes.filter(other => other.kind === node.kind && (node.kind !== 'number' || other.kind === 'number' && other.channel === node.channel))
   return `${name} ${matching.indexOf(node) + 1}`
 }
 
 /** Display the saved graph layout and actual port links. Camera and in-flight
  * drag state stay local. Releasing a node commits one position patch to the material. */
-export function MaterialGraphCanvas({ graph, sample, images, imageOptions, drawTexture, selected, disabled, onSelect, onChange, onAdd, cameraMemory, materialKey }: {
+export function MaterialGraphCanvas({ graph, sample, textures, hasBitmaps, images, imageOptions, drawTexture, selected, disabled, onSelect, onChange, onAdd, cameraMemory, materialKey }: {
   graph: MaterialGraph; sample: MaterialSample; images: readonly MaterialImageNode[]; drawTexture?: Model3DResource['drawTexturePreview']
+  textures: ReturnType<typeof evaluateMaterialTextureGraph>; hasBitmaps: boolean
   selected?: string; disabled?: boolean; onSelect(id: string): void; onChange(next: MaterialGraph): void
   cameraMemory: Map<string, MaterialGraphCamera>; materialKey: string; imageOptions: readonly MaterialImageNode[]; onAdd: AddMaterialNode
 }) {
@@ -80,7 +82,7 @@ export function MaterialGraphCanvas({ graph, sample, images, imageOptions, drawT
     setAddMenu({ x, y, position: graphPointAt(x, y, bounds), keyboard })
   }
   const addItems: MenuItem[] = addMenu ? MATERIAL_NODE_CATALOG.map(([kind, title]) => ({
-    kind: 'action', label: `Add ${title}`, disabled: disabled || graph.nodes.length >= MAX_MATERIAL_GRAPH_NODES,
+    kind: 'action', label: `Add ${title}`, disabled: disabled || graph.nodes.length >= MAX_MATERIAL_GRAPH_NODES || kind === 'bitmap' && !hasBitmaps,
     onSelect: () => onAdd({ kind }, addMenu.position),
   })) : []
   if (addMenu && imageOptions.length) addItems.push({ kind: 'submenu', label: 'Add Image Texture', disabled,
@@ -139,7 +141,11 @@ export function MaterialGraphCanvas({ graph, sample, images, imageOptions, drawT
   }
   const selectedLink = input && graph.links.find(link => sameMaterialPort(link.to, input))
   const links = [
-    ...graph.links.map(({ from, to }) => ({ from: socketKey('out', from), to: socketKey('in', to), color: ['color', 'color1', 'color2'].includes(to.port) ? 'color' : 'number' })),
+    ...graph.links.map(({ from, to }) => {
+      const kind = materialNodeKind(graph, to.node)
+      const port = kind && materialGraphPorts(kind, 'input').find(port => port.id === to.port)
+      return { from: socketKey('out', from), to: socketKey('in', to), color: port?.type }
+    }),
     ...images.map(({ input: [slot] }) => ({ from: `image:out:${slot}`, to: `image:in:${slot}`, color: 'image' })),
   ]
   /** A socket button can pick a cable end, complete a pending link or select an input for removal. */
@@ -173,15 +179,18 @@ export function MaterialGraphCanvas({ graph, sample, images, imageOptions, drawT
     </button>
   }
   /** Render one node with its real evaluated swatch and independent input/output rows. */
-  const card = (id: string, title: string, kind: MaterialGraphKind) => {
+  const card = (id: string, title: string, kind: MaterialGraphKind, node?: MaterialGraphNode) => {
     const preview = id === 'output' ? sample.output.color : sample.value({ node: id, port: kind === 'number' ? 'value' : 'color' })
+    const texture = textures.preview(id)
     return renderCard(id, title, kind, <>
-      <div className={styles.preview} style={{ backgroundColor: typeof preview === 'string' ? preview
+      {texture ? <TexturePreview index={texture.image} channel={texture.channel} draw={drawTexture} />
+        : <div className={styles.preview} style={{ backgroundColor: typeof preview === 'string' ? preview
         : typeof preview === 'number' ? `hsl(0 0% ${preview * 100}%)` : preview ? encodeMaterialColor(preview) : undefined }}>
-        <output>{typeof preview === 'number' ? preview.toFixed(2) : typeof preview === 'string' ? preview : preview && encodeMaterialColor(preview)}</output>
-      </div>
+        <output>{node?.kind === 'uvTransform' ? `UV${node.transform.set}` : typeof preview === 'number' ? preview.toFixed(2)
+          : typeof preview === 'string' ? preview : preview && encodeMaterialColor(preview)}</output>
+      </div>}
       <div className={styles.sockets}>
-        {materialGraphPorts(kind, 'input').map(port => socket(id, title, port, 'in'))}
+        {materialGraphPorts(kind, 'input').filter(port => graph.version === 2 || !port.type.startsWith('texture-')).map(port => socket(id, title, port, 'in'))}
         {materialGraphPorts(kind, 'output').map(port => socket(id, title, port, 'out'))}
         {kind === 'output' && images.map(({ input: [field, label] }) =>
           <button key={field} type="button" className={styles.socket} data-direction="in" data-type="image" data-linked="true"
@@ -247,10 +256,10 @@ export function MaterialGraphCanvas({ graph, sample, images, imageOptions, drawT
         </svg>
         <div className={styles.column}>
           {card('base', 'Base Material', 'base')}
-          {graph.nodes.filter(node => node.kind !== 'mix').map(node => card(node.id, materialNodeTitle(node, graph.nodes), node.kind))}
+          {graph.nodes.filter(node => !['mix', 'channelExtract'].includes(node.kind)).map(node => card(node.id, materialNodeTitle(node, graph.nodes), node.kind, node))}
         </div>
         <div className={styles.column}>
-          {graph.nodes.filter(node => node.kind === 'mix').map(node => card(node.id, materialNodeTitle(node, graph.nodes), node.kind))}
+          {graph.nodes.filter(node => ['mix', 'channelExtract'].includes(node.kind)).map(node => card(node.id, materialNodeTitle(node, graph.nodes), node.kind, node))}
           {images.map(({ input: [slot, label], name, index }) =>
             renderCard(`image:${slot}`, `Image Texture · ${label}`, 'image', <>
               <TexturePreview index={index} draw={drawTexture} />
@@ -282,11 +291,21 @@ function NodeCard({ id, title, kind, selected, moving, style, onPointerDown, onK
 }
 
 /** Draw a borrowed embedded image at thumbnail size without keeping a bitmap copy. */
-function TexturePreview({ index, draw }: { index: number; draw?: Model3DResource['drawTexturePreview'] }) {
+function TexturePreview({ index, channel, draw }: { index: number; channel?: MaterialImageChannel; draw?: Model3DResource['drawTexturePreview'] }) {
   const ref = useRef<HTMLCanvasElement>(null)
   useLayoutEffect(() => {
     const ctx = ref.current?.getContext('2d')
-    if (ctx && draw) draw(ctx, index, ctx.canvas.width, ctx.canvas.height)
-  }, [index, draw])
-  return <canvas ref={ref} width={120} height={56} className={styles.texturePreview} aria-label="Embedded image preview" />
+    if (!ctx || !draw) return
+    ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height)
+    if (!draw(ctx, index, ctx.canvas.width, ctx.canvas.height) || !channel) return
+    const offset = 'rgba'.indexOf(channel)
+    const image = ctx.getImageData(0, 0, ctx.canvas.width, ctx.canvas.height)
+    for (let i = 0; i < image.data.length; i += 4) {
+      const value = image.data[i + offset]
+      image.data[i] = image.data[i + 1] = image.data[i + 2] = value
+    }
+    ctx.putImageData(image, 0, 0)
+  }, [index, channel, draw])
+  return <canvas ref={ref} width={120} height={56} className={styles.texturePreview}
+    aria-label={channel ? `Image ${channel.toUpperCase()} channel preview` : 'Embedded image preview'} />
 }

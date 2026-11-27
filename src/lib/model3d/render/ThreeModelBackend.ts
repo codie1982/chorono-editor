@@ -11,6 +11,7 @@ import { sceneShadowsEnabled } from '../source/modelSceneObjects'
 import { liveGpuPbrSettings } from '../renderSettings/modelRenderSettings'
 import { ModelGpuSurface } from './ModelGpuSurface'
 import { ModelClusteredPreview } from './ModelClusteredPreview'
+import { modelTextureImage } from './modelTextureImage'
 import { isExtendedCanvasContext } from '../../render/color/ExtendedCanvas'
 
 /** One lazy bounded WebGL2 renderer shared by prepared models. Each resource
@@ -56,13 +57,9 @@ export class ThreeModelBackend {
       readUvLayouts: nodeId => disposed ? [] : readModelUvLayouts(root, nodeId),
       drawTexturePreview: (context, textureIndex, width, height) => {
         if (disposed) return undefined
-        const image: unknown = source.textures[textureIndex]?.image
-        if (!(typeof ImageBitmap !== 'undefined' && image instanceof ImageBitmap) &&
-          !(typeof HTMLImageElement !== 'undefined' && image instanceof HTMLImageElement) &&
-          !(typeof HTMLCanvasElement !== 'undefined' && image instanceof HTMLCanvasElement)) return undefined
-        const w = 'naturalWidth' in image ? image.naturalWidth : image.width
-        const h = 'naturalHeight' in image ? image.naturalHeight : image.height
-        if (!w || !h) return undefined
+        const drawable = modelTextureImage(source.textures[textureIndex]?.image)
+        if (!drawable) return undefined
+        const { image, width: w, height: h } = drawable
         const scale = Math.min(width / w, height / h)
         context.drawImage(image, (width - w * scale) / 2, (height - h * scale) / 2, w * scale, h * scale)
         return { width: w, height: h }

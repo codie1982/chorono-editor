@@ -19,6 +19,8 @@ export function assertInstanceInventory(instance: ModelContentInstance, inventor
   for (const [id, m] of Object.entries(instance.materials)) {
     const source = importedMaterialId.test(id) ? id : instance.materialAssets?.[id]?.sourceId
     if (source && !inventory.materials[source]) throw new Error('A 3D material reference is missing or is not editable PBR.')
+    for (const node of m.graph?.nodes ?? []) if (node.kind === 'bitmap' && node.image >= 0 && !inventory.textures[node.image])
+      throw new Error('A Bitmap node refers to a missing embedded texture.')
     for (const slot of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap'] as const) if ((m[slot] ?? -1) >= 0) {
       const index = m[slot]!
       if (!inventory.textures[index]) throw new Error('Embedded 3D texture index is missing.')

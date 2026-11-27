@@ -4,9 +4,12 @@ import { assertImportedMaterialBindings } from '../content/assertInstanceInvento
 import type { ModelContentInstance } from '../content/types'
 import { boundMaterialId, importedMaterialSourceId, importedMaterialSurface } from '../material/importedMaterialBindings'
 import { MODEL_TEXTURE_INPUTS } from '../material/materialTextureInputs'
+import { evaluateMaterialTextureGraph } from '../material/evaluateMaterialTextureGraph'
+import type { MaterialTexturePortId } from '../material/materialGraph'
 import { applyPbrSurface, cloneMaterialForPose } from '../material/pbrSurface'
 import type { ModelMeshMaterialSlots } from '../resources/indexModelMaterialSlots'
 import type { ModelPreparedSource } from '../resources/modelInventory'
+import { assertGraphTextureUv, ModelGraphTextures } from './ModelGraphTextures'
 
 interface MaterialCopy { material: Material; id: string; baseline?: MeshStandardMaterial; reservation?: ResourceReservation }
 interface MeshBinding { mesh: Mesh; originals: readonly Material[]; wasArray: boolean; binding?: ModelMeshMaterialSlots }
@@ -17,8 +20,10 @@ interface MeshBinding { mesh: Mesh; originals: readonly Material[]; wasArray: bo
 export class ModelPoseMaterials {
   private readonly meshes: MeshBinding[] = []
   private copies = new Map<Material, Map<string, MaterialCopy>>()
+  private readonly graphTextures: ModelGraphTextures
 
   constructor(private readonly source: ModelPreparedSource, root: Object3D) {
+    this.graphTextures = new ModelGraphTextures(source.textures)
     root.traverse(mesh => {
       if (!(mesh instanceof Mesh)) return
       const wasArray = Array.isArray(mesh.material)
@@ -49,16 +54,20 @@ export class ModelPoseMaterials {
           next.set(original, byId)
           return copy.material
         })
+        for (const material of resolved) if (material instanceof MeshStandardMaterial && material.userData.choronoTextureGraph)
+          for (const [slot] of MODEL_TEXTURE_INPUTS) assertGraphTextureUv(material[slot], mesh.geometry)
         return { mesh, material: wasArray ? resolved : resolved[0] }
       })
       for (const { mesh, material } of updates) mesh.material = material
     } catch (error) {
       for (const copy of Array.from(staged)) this.release(copy)
+      this.graphTextures.finishSample(false)
       throw error
     }
     for (const [original, byId] of Array.from(this.copies))
       for (const [id, copy] of Array.from(byId)) if (!next.get(original)?.has(id)) this.release(copy)
     this.copies = next
+    this.graphTextures.finishSample(true)
   }
 
   private makeCopy(instance: ModelContentInstance | undefined, original: Material, originalId: string, id: string): MaterialCopy {
@@ -82,8 +91,12 @@ export class ModelPoseMaterials {
     if (!surface) return
     if (!(material instanceof MeshStandardMaterial)) throw new Error('Material override requires an imported PBR material.')
     applyPbrSurface(material, surface, baseline)
+    const graph = evaluateMaterialTextureGraph(surface.graph).output
+    material.userData.choronoTextureGraph = Object.keys(graph).length > 0
     for (const [slot, , colorSpace] of MODEL_TEXTURE_INPUTS) {
-      const index = surface[slot] ?? -1, texture = index < 0 ? null : this.source.textures[index]
+      const sample = graph[slot as MaterialTexturePortId]
+      const index = surface[slot] ?? -1
+      const texture = sample ? this.graphTextures.resolve(sample, slot as MaterialTexturePortId) : index < 0 ? null : this.source.textures[index]
       if (index >= 0 && !texture) throw new Error('Embedded 3D texture index is missing.')
       if (texture && (texture.colorSpace === SRGBColorSpace) !== (colorSpace === 'srgb')) throw new Error('Texture color space does not match this material slot.')
       if (material[slot] !== texture) { material[slot] = texture; material.needsUpdate = true }
@@ -96,5 +109,6 @@ export class ModelPoseMaterials {
   dispose(): void {
     for (const byId of Array.from(this.copies.values())) for (const copy of Array.from(byId.values())) this.release(copy)
     this.copies.clear()
+    this.graphTextures.dispose()
   }
 }

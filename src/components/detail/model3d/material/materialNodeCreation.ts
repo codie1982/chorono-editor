@@ -1,6 +1,6 @@
 import type { ModelMaterial } from '@/lib/model3d/content/types'
 import { evaluateMaterialGraph } from '@/lib/model3d/material/evaluateMaterialGraph'
-import { DEFAULT_MATERIAL_GRAPH, MAX_MATERIAL_GRAPH_NODES, type MaterialGraphNode, type MaterialGraphPoint } from '@/lib/model3d/material/materialGraph'
+import { DEFAULT_MATERIAL_GRAPH, DEFAULT_MATERIAL_UV, MAX_MATERIAL_GRAPH_NODES, type MaterialGraphNode, type MaterialGraphPoint } from '@/lib/model3d/material/materialGraph'
 import { MODEL_TEXTURE_INPUTS } from '@/lib/model3d/material/materialTextureInputs'
 import type { ModelTextureInputSpec } from '../texture/ModelTextureInput'
 import type { ModelMaterialTarget } from './modelMaterialTarget'
@@ -10,6 +10,9 @@ export const MATERIAL_NODE_CATALOG = [
   ['material', 'Material', 'Base Color, Specular, Roughness, Metallic'],
   ['color', 'Color', 'One color output'],
   ['mix', 'Mix Color', 'Blend two color inputs'],
+  ['bitmap', 'Bitmap', 'Sample an embedded image'],
+  ['uvTransform', 'UV Transform', 'Choose a UV set and place the texture'],
+  ['channelExtract', 'Channel Extract', 'Separate one raw image channel'],
   ['roughness', 'Roughness', 'Surface finish'],
   ['metalness', 'Metallic', 'Metallic response'],
   ['specular', 'Specular', 'Reflection intensity'],
@@ -55,9 +58,23 @@ export function createMaterialNode(target: ModelMaterialTarget, request: Materia
   const output = evaluateMaterialGraph(target.surface).output
   const { kind } = request
   const id = `node_${crypto.randomUUID().replaceAll('-', '')}`
-  const node: MaterialGraphNode = kind === 'material' ? { id, kind, ...output }
-    : kind === 'color' ? { id, kind, color: output.color } : kind === 'mix' ? { id, kind, factor: .5 }
-      : { id, kind: 'number', channel: kind, value: output[kind] }
+  let node: MaterialGraphNode
+  switch (kind) {
+    case 'material': node = { id, kind, ...output }; break
+    case 'color': node = { id, kind, color: output.color }; break
+    case 'mix': node = { id, kind, factor: .5 }; break
+    case 'bitmap': {
+      const image = target.surface.map ?? -1
+      const names = target.textures?.names
+      if (!names?.some(Boolean)) return
+      node = { id, kind, image: names[image] ? image : names.findIndex(Boolean) }
+      break
+    }
+    case 'uvTransform': node = { id, kind, transform: { ...DEFAULT_MATERIAL_UV } }; break
+    case 'channelExtract': node = { id, kind, channel: 'r' }; break
+    default: node = { id, kind: 'number', channel: kind, value: output[kind] }
+  }
+  const version = ['bitmap', 'uvTransform', 'channelExtract'].includes(kind) ? 2 : graph.version
   const layout = position ? { positions: { ...graph.positions, [id]: position } } : {}
-  return { patch: { graph: { ...graph, nodes: [...graph.nodes, node], ...layout } }, selection: { kind: 'node', id } }
+  return { patch: { graph: { ...graph, version, nodes: [...graph.nodes, node], ...layout } }, selection: { kind: 'node', id } }
 }

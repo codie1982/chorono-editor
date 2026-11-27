@@ -1,4 +1,5 @@
-import { AmbientLight, Box3, Box3Helper, Color, DirectionalLight, Group, Line, MathUtils, Mesh, OrthographicCamera, PerspectiveCamera, Points, Raycaster, Scene, Vector2, Vector3, SkinnedMesh, WebGLRenderer, type Camera, type Material, type Object3D, type Texture } from 'three'
+import { AmbientLight, Box3, Box3Helper, Color, DirectionalLight, Group, Line, MathUtils, Mesh, MeshStandardMaterial, OrthographicCamera, PerspectiveCamera, Points, Raycaster, Scene, Vector2, Vector3, SkinnedMesh, WebGLRenderer, type Camera, type Material, type Object3D, type Texture } from 'three'
+import { assertGraphMetalRoughExport } from './ModelGraphTextures'
 import { clone as cloneSkeleton } from 'three/addons/utils/SkeletonUtils.js'
 import { editorResourceBudget, type ResourceReservation } from '../../resources/budget'
 import { rectInsideRect, rectIntersectsRect, rectInsideCircle, rectIntersectsCircle, rectInsidePolygon, rectIntersectsPolygon, type SelectionContainMode } from '../../selection/canvasShapes'
@@ -159,6 +160,10 @@ export class ModelComposition {
    * and material copies freeze the asynchronous exporter against later edits;
    * shared texture image bytes remain borrowed until the operation resolves. */
   async exportGlb(): Promise<Uint8Array> {
+    this.placement.traverseVisible(node => {
+      if (node instanceof Mesh) for (const material of Array.isArray(node.material) ? node.material : [node.material])
+        if (material instanceof MeshStandardMaterial) assertGraphMetalRoughExport(material.metalnessMap, material.roughnessMap)
+    })
     const exportScene = new Scene(), placement = cloneSkeleton(this.placement), light = this.key.clone(), camera = this.camera.clone()
     const geometries = new Set<Mesh['geometry']>(), materials = new Set<Material>()
     placement.traverse(node => {

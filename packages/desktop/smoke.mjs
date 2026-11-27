@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { _electron as electron } from 'playwright'
-import { workspaceFixture } from './workspace-fixture.mjs'
+import { textureGraphFixture, workspaceFixture } from './workspace-fixture.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const desktopOutput = process.env.CHORONO_DESKTOP_OUTPUT_ROOT ?? join(root, 'build', 'desktop')
@@ -1071,6 +1071,90 @@ async function exerciseMaterialReference(application, page, profile, screenshot)
   await modes.getByRole('button', { name: '2D Graphics', exact: true }).click()
 }
 
+/** Connect a UV set and a packed image channel to a real textured assembly,
+ * then check rendered changes, portable graph data and GLB UV metadata. */
+async function exerciseTextureGraph(application, page, profile, screenshot) {
+  const modes = page.getByRole('navigation', { name: 'Editor mode' })
+  await modes.getByRole('button', { name: '3D Modeling', exact: true }).click()
+  const file = join(profile, 'Texture graph doors.gltf')
+  await writeFile(file, textureGraphFixture(await readFile(join(root, 'examples/3d/chorono-door-material-study.glb'))))
+  const [picker] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Open GLB / glTF', exact: true }).click()])
+  await picker.setFiles(file)
+  await page.getByRole('searchbox', { name: 'Search 3D scene' }).fill('Door A')
+  await page.getByRole('treeitem', { name: 'Door A', exact: true }).click()
+  const imports = page.getByRole('alert').filter({ hasText: 'Imported ' }).getByTitle('Dismiss')
+  while (await imports.count()) await imports.last().click()
+  await page.getByRole('button', { name: 'Edit material', exact: true }).click()
+  const library = page.getByRole('region', { name: 'Material node library', exact: true })
+  const graph = page.getByRole('region', { name: 'Material graph', exact: true })
+  const settings = graph.getByRole('complementary', { name: 'Material node settings' })
+  const connections = graph.getByRole('region', { name: 'Node connections', exact: true })
+  const port = name => connections.getByRole('button', { name, exact: true })
+  const connect = async (from, to) => {
+    await port(`Output ${from}`).press('Enter')
+    await port(`Input ${to}`).press('Enter')
+    assert.equal(await port(`Input ${to}`).getAttribute('data-linked'), 'true')
+  }
+  for (const name of ['Bitmap', 'UV Transform', 'Channel Extract'])
+    await library.getByRole('button', { name: `Add ${name}`, exact: true }).click()
+  await graph.getByRole('button', { name: 'Fit graph nodes', exact: true }).click()
+  await connect('UV on UV Transform 1', 'UV on Bitmap 1')
+  await connect('Color Texture on Bitmap 1', 'Base Color Map on Material Output')
+  await connect('Raw RGBA on Bitmap 1', 'Raw RGBA on Channel Extract 1')
+  await connect('Channel Texture on Channel Extract 1', 'Roughness Map on Material Output')
+  const canvas = await page.getByRole('region', { name: '3D viewport 1', exact: true }).locator('canvas').elementHandle()
+  const pixels = () => canvas.evaluate(element => element.toDataURL())
+  const expectChanged = before => page.waitForFunction(({ canvas, before }) => canvas.toDataURL() !== before, { canvas, before })
+  await connections.getByRole('button', { name: 'UV Transform 1', exact: true }).click()
+  const beforeUv = await pixels()
+  await settings.getByRole('combobox', { name: 'UV set', exact: true }).selectOption('1')
+  await expectChanged(beforeUv)
+  await enterNumber(settings.getByRole('textbox', { name: 'Offset U', exact: true }), .18)
+  await enterNumber(settings.getByRole('textbox', { name: 'Scale V', exact: true }), .65)
+  await enterNumber(settings.getByRole('textbox', { name: 'UV rotation (°)', exact: true }), 22)
+  await connections.getByRole('button', { name: 'Channel Extract 1', exact: true }).click()
+  const beforeChannel = await pixels()
+  await settings.getByRole('combobox', { name: 'Image channel', exact: true }).selectOption('b')
+  await expectChanged(beforeChannel)
+  await graph.getByRole('button', { name: 'Fit graph nodes', exact: true }).click()
+  if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-texture-graph-wide.png'), animations: 'disabled' })
+  await resizeWindow(application, page, 820, 560)
+  await graph.getByRole('button', { name: 'Fit graph nodes', exact: true }).click()
+  await port('Input Roughness Map on Material Output').waitFor()
+  if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-texture-graph-compact.png'), animations: 'disabled' })
+  await resizeWindow(application, page, 1440, 900)
+
+  await page.getByRole('navigation', { name: '3D workspace · Beta' }).getByRole('button', { name: 'Export', exact: true }).click()
+  const glb = await saveModelGlb(application, page, join(profile, 'texture-graph-doors.glb'))
+  const paint = glb.materials.find(material => material.name === 'Terracotta paint').pbrMetallicRoughness
+  for (const map of [paint.baseColorTexture, paint.metallicRoughnessTexture]) {
+    assert.equal(map.texCoord, 1)
+    const uv = map.extensions.KHR_texture_transform
+    assert.ok(Math.abs(uv.offset[0] - .18) < 1e-5 && Math.abs(uv.rotation - 22 * Math.PI / 180) < 1e-5)
+    assert.deepEqual(uv.scale, [1, .65])
+  }
+  assert.notEqual(glb.textures[paint.baseColorTexture.index].source, glb.textures[paint.metallicRoughnessTexture.index].source)
+  await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
+  const scene = page.getByRole('list', { name: 'Project 3D scenes' }).getByRole('button', { name: 'Texture graph doors', exact: true })
+  await scene.waitFor()
+  const saved = await saveProject(application, page, join(profile, 'texture-graph-doors.chorono.json'))
+  const material = saved.projectModelScenes.find(item => item.name === 'Texture graph doors').model3d.content.instances.primary.materials.m0
+  assert.deepEqual(material.graph.nodes.map(node => node.kind), ['bitmap', 'uvTransform', 'channelExtract'])
+  assert.equal(material.graph.nodes[2].channel, 'b')
+  await scene.click()
+  await page.getByRole('searchbox', { name: 'Search 3D scene' }).fill('Door A')
+  await page.getByRole('treeitem', { name: 'Door A', exact: true }).click()
+  await page.getByRole('button', { name: 'Edit material', exact: true }).click()
+  await connections.getByRole('button', { name: 'Channel Extract 1', exact: true }).click()
+  assert.equal(await settings.getByRole('combobox', { name: 'Image channel', exact: true }).inputValue(), 'b')
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await scene.waitFor()
+  await chooseCommand(page, 'Edit', 'Undo')
+  await chooseCommand(page, 'Edit', 'Undo')
+  await scene.waitFor({ state: 'hidden' })
+  await modes.getByRole('button', { name: '2D Graphics', exact: true }).click()
+}
+
 /** Verify the 2D rail's keyboard navigation, menu parity and left popover. */
 async function exerciseDesktopChrome(application, page, screenshot) {
   const menuBar = page.getByRole('navigation', { name: 'Application menu' })
@@ -1498,6 +1582,7 @@ async function smoke() {
     await exerciseModes(application, page, profile, screenshot)
     await exerciseProductionDesigns(application, page, profile, screenshot)
     await exerciseMaterialReference(application, page, profile, screenshot)
+    await exerciseTextureGraph(application, page, profile, screenshot)
     const output = await saveProject(application, page, join(profile, 'saved.chorono.json'))
     assert.ok(output.layers.some(layer => layer.name === 'Desktop smoke headline'))
     assert.equal(output.layers.some(layer => layer.type === 'model3d'), false)

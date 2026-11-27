@@ -24,6 +24,9 @@
 .socket { --socket-color:#7ab5f2; position:relative; display:flex; min-width:0; width:100%; min-height:24px; align-items:center; padding:2px 8px; text-align:start; color:var(--desktop-text,#f1f5fa); font-size:11px; }
 .socket[data-type='color'] { --socket-color:#f8c66c; }
 .socket[data-type='image'] { --socket-color:#9dd8a1; }
+.socket[data-type='texture-color'] { --socket-color:#9dd8a1; }
+.socket[data-type='texture-data'],.socket[data-type='texture-scalar'] { --socket-color:#76d0d7; }
+.socket[data-type='uv'] { --socket-color:#c3a0f5; }
 .socket[data-direction='out'] { justify-content:end; text-align:end; }
 .socket span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .socket i { position:absolute; inset-inline-start:-5px; width:9px; height:9px; border:1px solid var(--socket-color); border-radius:50%; background:var(--desktop-bg,#0b1220); }
@@ -35,6 +38,9 @@
 .wires path { stroke:#7ab5f2; stroke-width:1.4; stroke-opacity:.78; fill:none; }
 .wires path[data-type='color'] { stroke:#f8c66c; stroke-width:2; }
 .wires path[data-type='image'] { stroke:#9dd8a1; }
+.wires path[data-type='texture-color'] { stroke:#9dd8a1; }
+.wires path[data-type='texture-data'],.wires path[data-type='texture-scalar'] { stroke:#76d0d7; }
+.wires path[data-type='uv'] { stroke:#c3a0f5; }
 .settings { flex:none; min-width:0; max-height:32%; overflow:auto; padding:7px 10px; border-top:1px solid var(--desktop-line,#32445d); background:var(--desktop-panel,#111c2c); }
 .settings fieldset { display:grid; gap:5px; min-width:0; }
 .settings legend { margin-bottom:3px; font-weight:600; }

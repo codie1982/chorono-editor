@@ -2,6 +2,7 @@
 
 import type { ModelMaterial } from '@/lib/model3d/content/types'
 import { evaluateMaterialGraph } from '@/lib/model3d/material/evaluateMaterialGraph'
+import { evaluateMaterialTextureGraph } from '@/lib/model3d/material/evaluateMaterialTextureGraph'
 import { DEFAULT_MATERIAL_GRAPH, type MaterialGraphNode } from '@/lib/model3d/material/materialGraph'
 import type { Model3DResource } from '@/lib/model3d/types'
 import { MODEL_TEXTURE_INPUTS } from '@/lib/model3d/material/materialTextureInputs'
@@ -10,6 +11,7 @@ import { ModelMaterialPanel } from '../ModelMaterialPanel'
 import { ModelNumber } from '../ModelNumber'
 import { MaterialGraphCanvas, materialNodeTitle } from './MaterialGraphCanvas'
 import { ModelLegacyMaterialLayers } from './ModelLegacyMaterialLayers'
+import { ModelTextureNodeSettings } from './ModelTextureNodeSettings'
 import { defaultMaterialImage, type AddMaterialNode } from './materialNodeCreation'
 import type { MaterialGraphCamera } from './useMaterialGraphNavigation'
 import type { ModelMaterialTarget } from './modelMaterialTarget'
@@ -26,7 +28,9 @@ export function ModelMaterialNodes({ target, active, onSelect, disabled, onChang
   if (!target) return <section aria-label="Material graph" className={styles.panel}><p className={styles.empty}>Select an editable PBR material in Material Slots.</p></section>
   const graph = target.surface.graph ?? DEFAULT_MATERIAL_GRAPH
   const sample = evaluateMaterialGraph(target.surface)
+  const textures = evaluateMaterialTextureGraph(graph)
   const images = MODEL_TEXTURE_INPUTS.flatMap(input => {
+    if (textures.output[input[0] as keyof typeof textures.output]) return []
     const index = target.surface[input[0]] ?? -1, name = target.textures?.names[index]
     return name ? [{ input, index, name }] : []
   })
@@ -59,7 +63,8 @@ export function ModelMaterialNodes({ target, active, onSelect, disabled, onChang
   }
   return <section aria-label="Material graph" className={styles.panel}>
     <header className={styles.bar} title={target.title}>{target.title}</header>
-    <MaterialGraphCanvas key={target.keyRoot} materialKey={target.keyRoot} cameraMemory={cameraMemory} graph={graph} sample={sample} images={images} drawTexture={drawTexture}
+    <MaterialGraphCanvas key={target.keyRoot} materialKey={target.keyRoot} cameraMemory={cameraMemory} graph={graph} sample={sample} textures={textures}
+      hasBitmaps={!!target.textures?.names.some(Boolean)} images={images} drawTexture={drawTexture}
       selected={selected?.id ?? (image ? `image:${image.input[0]}` : active?.kind)} disabled={disabled}
       onSelect={select} onChange={next => onChange({ graph: next })} imageOptions={imageOptions} onAdd={onAdd} />
     {(active?.kind === 'base' || image || selected) && <aside aria-label="Material node settings" className={styles.settings}>
@@ -77,6 +82,7 @@ export function ModelMaterialNodes({ target, active, onSelect, disabled, onChang
         </>}
         {selected && <>
           <legend>{materialNodeTitle(selected, graph.nodes)}</legend>
+          <ModelTextureNodeSettings node={selected} names={target.textures?.names} onChange={update} />
           {'color' in selected && <label className={styles.color}>Color value<input type="color" value={selected.color} onChange={event => update({ color: event.target.value })} /></label>}
           {selected.kind === 'mix' && <ModelNumber label="Factor" min={0} max={1} step={.01} value={selected.factor} onChange={factor => update({ factor })} />}
           {selected.kind === 'number' && <ModelNumber label="Value" min={0} max={1} step={.01} value={selected.value} onChange={value => update({ value })} />}

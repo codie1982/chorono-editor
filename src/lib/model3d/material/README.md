@@ -81,6 +81,14 @@ embedded asset revision. Color and Mix Color ports carry uniform color
 values. An Image Texture drives its texture input independently of the
 uniform Base Color multiplier.
 
+Graph v2 also saves Bitmap, UV Transform and Channel Extract as typed,
+connectable cards. Bitmap references an image in the model revision and
+offers both sRGB color and raw RGBA sampling. Connect an optional UV
+Transform and route a raw channel to the PBR scalar texture port. The
+view and GLB share evaluated sampling. UV ranges, image availability
+and the exporter’s shared metal/rough sampler requirement are checked.
+The editable recipe stays in the Chorono project.
+
 `evaluateMaterialGraph.ts` evaluates the serialized graph for both node
 previews and `applyPbrSurface`. Pose-owned physical materials consume the
 evaluated factors. Specular uses a unitless intensity from 0 to 1. The
