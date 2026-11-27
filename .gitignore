@@ -90,6 +90,7 @@ storybook-static/
 
 # Local renders, recordings, investigation evidence and design exports.
 # Keep source assets in public/ and curated examples in examples/ versioned.
+/.worktrees/
 /artifacts/
 /outputs/
 /design-mockups/
