@@ -1,6 +1,6 @@
 import type { ModelMaterial } from '@/lib/model3d/content/types'
 import { evaluateMaterialGraph } from '@/lib/model3d/material/evaluateMaterialGraph'
-import { DEFAULT_MATERIAL_GRAPH, DEFAULT_MATERIAL_UV, MAX_MATERIAL_GRAPH_NODES, type MaterialGraphNode, type MaterialGraphPoint } from '@/lib/model3d/material/materialGraph'
+import { DEFAULT_MATERIAL_CHECKER, DEFAULT_MATERIAL_NOISE, DEFAULT_MATERIAL_GRAPH, DEFAULT_MATERIAL_UV, MAX_MATERIAL_GRAPH_NODES, type MaterialGraphNode, type MaterialGraphPoint } from '@/lib/model3d/material/materialGraph'
 import { MODEL_TEXTURE_INPUTS } from '@/lib/model3d/material/materialTextureInputs'
 import type { ModelTextureInputSpec } from '../texture/ModelTextureInput'
 import type { ModelMaterialTarget } from './modelMaterialTarget'
@@ -11,6 +11,8 @@ export const MATERIAL_NODE_CATALOG = [
   ['color', 'Color', 'One color output'],
   ['mix', 'Mix Color', 'Blend two color inputs'],
   ['bitmap', 'Bitmap', 'Sample an embedded image'],
+  ['checker', 'Checker', 'Repeat a two-color grid over the mesh UVs'],
+  ['noise', 'Noise', 'Generate a grayscale texture or coverage map'],
   ['uvTransform', 'UV Transform', 'Choose a UV set and place the texture'],
   ['channelExtract', 'Channel Extract', 'Separate one raw image channel'],
   ['compositeColor', 'Composite Color', 'Place a foreground texture over a background'],
@@ -73,6 +75,8 @@ export function createMaterialNode(target: ModelMaterialTarget, request: Materia
       node = { id, kind, image: names[image] ? image : names.findIndex(Boolean) }
       break
     }
+    case 'checker': node = { id, kind, ...DEFAULT_MATERIAL_CHECKER }; break
+    case 'noise': node = { id, kind, ...DEFAULT_MATERIAL_NOISE }; break
     case 'uvTransform': node = { id, kind, transform: { ...DEFAULT_MATERIAL_UV } }; break
     case 'channelExtract': node = { id, kind, channel: 'r' }; break
     case 'compositeColor': node = { id, kind, opacity: 1 }; break
@@ -80,7 +84,7 @@ export function createMaterialNode(target: ModelMaterialTarget, request: Materia
     case 'normalDecode': node = { id, kind, convention: 'opengl', strength: 1 }; break
     default: node = { id, kind: 'number', channel: kind, value: output[kind] }
   }
-  const version = ['bitmap', 'uvTransform', 'channelExtract', 'compositeColor', 'mask', 'normalDecode'].includes(kind) ? 2 : graph.version
+  const version = ['bitmap', 'checker', 'noise', 'uvTransform', 'channelExtract', 'compositeColor', 'mask', 'normalDecode'].includes(kind) ? 2 : graph.version
   const layout = position ? { positions: { ...graph.positions, [id]: position } } : {}
   return { patch: { graph: { ...graph, version, nodes: [...graph.nodes, node], ...layout } }, selection: { kind: 'node', id } }
 }

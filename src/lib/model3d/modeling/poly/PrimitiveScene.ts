@@ -1,11 +1,17 @@
-import { Group, MathUtils, Mesh, MeshPhysicalMaterial, type BufferGeometry } from 'three'
+import { Group, MathUtils, Mesh, MeshPhysicalMaterial, type BufferGeometry, type Texture } from 'three'
 import { editorResourceBudget, type ResourceReservation } from '../../../resources/budget'
 import type { ModelModelingSource, PrimitiveObject } from './primitiveSource'
 import { assertModelingSource } from './primitiveSource'
 import { primitiveMeshSnapshot, type MeshSnapshot } from './meshSnapshot'
 import { primitiveMaterialGroups, primitiveRenderGeometry } from './PrimitiveRenderGeometry'
+import { evaluateMaterialGraph } from '../../material/evaluateMaterialGraph'
+import { evaluateMaterialTextureGraph } from '../../material/evaluateMaterialTextureGraph'
+import { MATERIAL_TEXTURE_PORTS, type MaterialTexturePortId } from '../../material/materialGraph'
+import { assertGraphTextureUv, ModelGraphTextures } from '../../render/ModelGraphTextures'
 import { applyPbrSurface } from '../../material/pbrSurface'
 import { primitiveSlotSurface } from './primitiveMaterialSlots'
+
+type TextureBindings = ReadonlyMap<MaterialTexturePortId, Texture>
 
 interface PrimitiveEntry {
   mesh: Mesh<BufferGeometry, MeshPhysicalMaterial | MeshPhysicalMaterial[]>
@@ -20,6 +26,7 @@ interface PrimitiveEntry {
  * replacement or composition teardown. Instances hold separate mutable state. */
 export class PrimitiveScene {
   readonly root = new Group()
+  private readonly graphTextures = new ModelGraphTextures([])
   private readonly entries = new Map<string, PrimitiveEntry>()
 
   /** Sync one validated source into the private scene. Inspection retains
@@ -30,21 +37,30 @@ export class PrimitiveScene {
     if (source) assertModelingSource(source)
     const objects = source?.objects ?? [], keep = new Set(objects.map(object => object.id))
     const staged = new Map<string, PrimitiveEntry>()
+    const maps = new Map<string, Map<string, TextureBindings>>()
     try {
       for (const object of objects) {
         const signature = JSON.stringify(object.geometry)
         if (this.entries.get(object.id)?.signature !== signature) staged.set(object.id, this.createEntry(object, signature))
+        const entry = staged.get(object.id) ?? this.entries.get(object.id)!
+        maps.set(object.id, this.resolveTextures(object, source!, entry.mesh.geometry))
+      }
+      for (const object of objects) {
+        const entry = staged.get(object.id) ?? this.entries.get(object.id)!
+        this.configureMaterialGroups(entry, object.faceSlots)
       }
     } catch (error) {
+      this.graphTextures.finishSample(false)
       for (const entry of Array.from(staged.values())) this.release(entry)
       throw error
     }
     for (const object of objects) {
       const next = staged.get(object.id), old = this.entries.get(object.id)
       if (next) { this.root.add(next.mesh); if (old) this.release(old); this.entries.set(object.id, next) }
-      this.applyObject(this.entries.get(object.id)!, object, source!, shadows, inspection)
+      this.applyObject(this.entries.get(object.id)!, object, source!, shadows, inspection, maps.get(object.id)!)
     }
     for (const [id, old] of Array.from(this.entries)) if (!keep.has(id)) { this.release(old); this.entries.delete(id) }
+    this.graphTextures.finishSample(true)
   }
 
   /** Borrow a mesh only for adjacent pick, bounds and selection queries. */
@@ -72,7 +88,30 @@ export class PrimitiveScene {
       surfaces: new Map([['base', material]]), surfaceSignature: '' }
   }
 
-  private applyObject(entry: PrimitiveEntry, object: PrimitiveObject, source: ModelModelingSource, shadows: boolean, inspection: boolean): void {
+  /** Resolve graph maps before committing material changes. Native models own
+   * their UV0 geometry and use procedural recipes without an embedded image table. */
+  private resolveTextures(object: PrimitiveObject, source: ModelModelingSource, geometry: BufferGeometry): Map<string, TextureBindings> {
+    const maps = new Map<string, TextureBindings>()
+    for (const slot of Array.from(new Set(['base', ...Object.values(object.faceSlots ?? {})]))) {
+      const surface = primitiveSlotSurface(source, object, slot)
+      if (surface.graph?.version !== 2) continue
+      const graph = evaluateMaterialTextureGraph(surface.graph, evaluateMaterialGraph(surface).input).output
+      const textures = new Map<MaterialTexturePortId, Texture>()
+      for (const { id } of MATERIAL_TEXTURE_PORTS) {
+        const sample = graph[id]
+        if (!sample) continue
+        const texture = this.graphTextures.resolve(sample, id)
+        assertGraphTextureUv(texture, geometry)
+        textures.set(id, texture)
+      }
+      maps.set(slot, textures)
+    }
+    return maps
+  }
+
+  /** Apply placement, visibility and the staged per-slot surface bindings. */
+  private applyObject(entry: PrimitiveEntry, object: PrimitiveObject, source: ModelModelingSource, shadows: boolean, inspection: boolean,
+    maps: ReadonlyMap<string, TextureBindings>): void {
     const mesh = entry.mesh
     entry.visible = object.visible !== false && (inspection || object.renderable !== false)
     mesh.visible = entry.visible
@@ -81,11 +120,15 @@ export class PrimitiveScene {
     mesh.position.set(object.position.x, object.position.y, object.position.z)
     mesh.rotation.set(MathUtils.degToRad(object.rotation.x), MathUtils.degToRad(object.rotation.y), MathUtils.degToRad(object.rotation.z))
     mesh.scale.setScalar(object.scale)
-    this.configureMaterialGroups(entry, object.faceSlots)
     for (const [slot, material] of Array.from(entry.surfaces)) {
       const id = object.materialSlots?.[slot]
       material.name = id ? source.materials?.[id]?.name ?? '' : ''
       applyPbrSurface(material, primitiveSlotSurface(source, object, slot))
+      const textures = maps.get(slot)
+      for (const { id } of MATERIAL_TEXTURE_PORTS) {
+        const texture = textures?.get(id) ?? null
+        if (material[id] !== texture) { material[id] = texture; material.needsUpdate = true }
+      }
     }
     mesh.castShadow = shadows; mesh.receiveShadow = shadows
   }
@@ -113,5 +156,10 @@ export class PrimitiveScene {
   }
 
   /** Idempotently release all geometry, materials and managed leases. */
-  dispose(): void { for (const entry of Array.from(this.entries.values())) this.release(entry); this.entries.clear(); this.root.clear() }
+  dispose(): void {
+    for (const entry of Array.from(this.entries.values())) this.release(entry)
+    this.entries.clear()
+    this.graphTextures.dispose()
+    this.root.clear()
+  }
 }

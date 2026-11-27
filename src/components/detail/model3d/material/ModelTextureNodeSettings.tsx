@@ -1,6 +1,6 @@
 'use client'
 
-import { MATERIAL_IMAGE_CHANNELS, type MaterialGraphNode, type MaterialImageChannel, type MaterialNormalConvention, type MaterialUvTransform } from '@/lib/model3d/material/materialGraph'
+import { MATERIAL_IMAGE_CHANNELS, MATERIAL_PATTERN_LIMITS, type MaterialGraphNode, type MaterialImageChannel, type MaterialNormalConvention, type MaterialUvTransform } from '@/lib/model3d/material/materialGraph'
 import { ModelNumber } from '../ModelNumber'
 import styles from './ModelMaterialNodes.module.css'
 
@@ -22,6 +22,24 @@ export function ModelTextureNodeSettings({ node, names, onChange }: {
       {names?.map((name, index) => name ? <option key={index} value={index}>{name}</option> : null)}
     </select>
   </label>
+  if (node.kind === 'checker') return <div className="space-y-2">
+    <label className={styles.color}>Color A<input type="color" value={node.colorA}
+      onChange={event => onChange({ colorA: event.target.value })} /></label>
+    <label className={styles.color}>Color B<input type="color" value={node.colorB}
+      onChange={event => onChange({ colorB: event.target.value })} /></label>
+    <ModelNumber label="Tiles U" min={1} max={MATERIAL_PATTERN_LIMITS.tiles} step={1} value={node.tilesU}
+      onChange={value => onChange({ tilesU: Math.round(value) })} />
+    <ModelNumber label="Tiles V" min={1} max={MATERIAL_PATTERN_LIMITS.tiles} step={1} value={node.tilesV}
+      onChange={value => onChange({ tilesV: Math.round(value) })} />
+  </div>
+  if (node.kind === 'noise') return <div className="space-y-2">
+    <ModelNumber label="Seed" min={0} max={MATERIAL_PATTERN_LIMITS.seed} step={1} value={node.seed}
+      onChange={value => onChange({ seed: Math.round(value) })} />
+    <ModelNumber label="Scale" min={1} max={MATERIAL_PATTERN_LIMITS.scale} step={1} value={node.scale}
+      onChange={value => onChange({ scale: Math.round(value) })} />
+    <ModelNumber label="Octaves" min={1} max={MATERIAL_PATTERN_LIMITS.octaves} step={1} value={node.octaves}
+      onChange={value => onChange({ octaves: Math.round(value) })} />
+  </div>
   if (node.kind === 'channelExtract') return <label className="block space-y-1">
     <span>Image channel</span>
     <select className={styles.inputSelect} value={node.channel} onChange={event => onChange({ channel: event.target.value as MaterialImageChannel })}>

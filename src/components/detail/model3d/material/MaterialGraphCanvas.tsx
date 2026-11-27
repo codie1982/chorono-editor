@@ -3,9 +3,10 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { encodeMaterialColor } from '@/lib/model3d/material/materialColor'
 import type { evaluateMaterialGraph } from '@/lib/model3d/material/evaluateMaterialGraph'
-import type { evaluateMaterialTextureGraph, MaterialTextureInput, MaterialTextureSample } from '@/lib/model3d/material/evaluateMaterialTextureGraph'
+import { isMaterialTextureSample, type evaluateMaterialTextureGraph, type MaterialTextureInput, type MaterialTextureSample } from '@/lib/model3d/material/evaluateMaterialTextureGraph'
 import { applyMaterialImageMask, blendMaterialImagePixels, fillMaterialImageChannel, type MaterialImagePixels } from '@/lib/model3d/material/materialImageBlend'
 import { connectMaterialPorts, MATERIAL_GRAPH_POSITION_LIMIT, MAX_MATERIAL_GRAPH_NODES, materialGraphPorts, materialNodeKind, sameMaterialPort, type MaterialGraph, type MaterialGraphKind, type MaterialGraphNode, type MaterialGraphPoint, type MaterialPort, type MaterialPortRef } from '@/lib/model3d/material/materialGraph'
+import { rasterizeMaterialPattern } from '@/lib/model3d/material/materialPattern'
 import type { Model3DResource } from '@/lib/model3d/types'
 import ContextMenu, { type MenuItem } from '@/components/ui/ContextMenu'
 import type { ModelTextureInputSpec } from '../texture/ModelTextureInput'
@@ -19,6 +20,7 @@ type MaterialSample = ReturnType<typeof evaluateMaterialGraph>
 const socketKey = (direction: 'in' | 'out', { node, port }: MaterialPortRef) => `${direction}:${node}.${port}`
 const arrows = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as const
 const directionFor = (key: string) => arrows[key as keyof typeof arrows]
+const textureSourceKinds = new Set<MaterialGraphKind>(['bitmap', 'checker', 'noise'])
 const processingKinds = new Set<MaterialGraphKind>(['mix', 'channelExtract', 'compositeColor', 'mask', 'normalDecode'])
 
 /** Use stable IDs internally and readable local ordinals for duplicate node types. */
@@ -259,11 +261,11 @@ export function MaterialGraphCanvas({ graph, sample, textures, hasBitmaps, image
         </svg>
         <div className={styles.column}>
           {card('base', 'Base Material', 'base')}
-          {graph.nodes.filter(node => node.kind !== 'bitmap' && !processingKinds.has(node.kind))
+          {graph.nodes.filter(node => !textureSourceKinds.has(node.kind) && !processingKinds.has(node.kind))
             .map(node => card(node.id, materialNodeTitle(node, graph.nodes), node.kind, node))}
         </div>
         {graph.version === 2 && <div className={styles.column}>
-          {graph.nodes.filter(node => node.kind === 'bitmap').map(node => card(node.id, materialNodeTitle(node, graph.nodes), node.kind, node))}
+          {graph.nodes.filter(node => textureSourceKinds.has(node.kind)).map(node => card(node.id, materialNodeTitle(node, graph.nodes), node.kind, node))}
         </div>}
         <div className={styles.column}>
           {graph.nodes.filter(node => processingKinds.has(node.kind)).map(node => card(node.id, materialNodeTitle(node, graph.nodes), node.kind, node))}
@@ -297,20 +299,20 @@ function NodeCard({ id, title, kind, selected, moving, style, onPointerDown, onK
   </article>
 }
 
-/** Draw a borrowed embedded image at thumbnail size without keeping a bitmap copy. */
+/** Draw a recipe over one UV tile at thumbnail size, borrowing any embedded images. */
 function TexturePreview({ index, texture, draw }: { index?: number; texture?: MaterialTextureSample; draw?: Model3DResource['drawTexturePreview'] }) {
   const ref = useRef<HTMLCanvasElement>(null)
   useLayoutEffect(() => {
     const ctx = ref.current?.getContext('2d')
-    if (!ctx || !draw) return
+    if (!ctx) return
     const { width, height } = ctx.canvas
     ctx.clearRect(0, 0, width, height)
     if (!texture) {
-      if (index !== undefined) draw(ctx, index, width, height)
+      if (index !== undefined) draw?.(ctx, index, width, height)
       return
     }
     const cache = new Map<MaterialTextureSample, Uint8ClampedArray>()
-    const inputPixels = (sample: MaterialTextureInput): MaterialImagePixels => 'image' in sample || 'operation' in sample ? pixels(sample) : sample
+    const inputPixels = (sample: MaterialTextureInput): MaterialImagePixels => isMaterialTextureSample(sample) ? pixels(sample) : sample
     const pixels = (sample: MaterialTextureSample): Uint8ClampedArray => {
       const existing = cache.get(sample)
       if (existing) return existing
@@ -320,9 +322,11 @@ function TexturePreview({ index, texture, draw }: { index?: number; texture?: Ma
           image.data.set(pixels(sample.color))
           applyMaterialImageMask(image.data, pixels(sample.coverage))
         } else blendMaterialImagePixels(image.data, inputPixels(sample.first), inputPixels(sample.second), sample.amount, sample.operation)
+      } else if ('pattern' in sample) {
+        rasterizeMaterialPattern(sample, image.data, width, height)
       } else {
         ctx.clearRect(0, 0, width, height)
-        draw(ctx, sample.image, width, height)
+        draw?.(ctx, sample.image, width, height)
         image.data.set(ctx.getImageData(0, 0, width, height).data)
         if (sample.channel) fillMaterialImageChannel(image.data, 'rgba'.indexOf(sample.channel))
         if (sample.normal?.convention === 'directx')

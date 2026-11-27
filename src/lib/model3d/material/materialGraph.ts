@@ -3,7 +3,7 @@ import { MODEL_TEXTURE_INPUTS } from './materialTextureInputs'
 export const MAX_MATERIAL_GRAPH_NODES = 24
 export const MATERIAL_GRAPH_POSITION_LIMIT = 16_384
 
-export type MaterialGraphKind = 'base' | 'output' | 'color' | 'mix' | 'number' | 'material' | 'bitmap' | 'uvTransform' | 'channelExtract' | 'compositeColor' | 'mask' | 'normalDecode'
+export type MaterialGraphKind = 'base' | 'output' | 'color' | 'mix' | 'number' | 'material' | 'bitmap' | 'uvTransform' | 'channelExtract' | 'compositeColor' | 'mask' | 'normalDecode' | 'checker' | 'noise'
 export const MATERIAL_IMAGE_CHANNELS = ['r', 'g', 'b', 'a'] as const
 export type MaterialImageChannel = typeof MATERIAL_IMAGE_CHANNELS[number]
 export type MaterialNormalConvention = 'opengl' | 'directx'
@@ -12,6 +12,12 @@ export interface MaterialUvTransform {
   set: number; offsetU: number; offsetV: number; scaleU: number; scaleV: number; rotation: number; pivotU: number; pivotV: number
 }
 export const DEFAULT_MATERIAL_UV: MaterialUvTransform = { set: 0, offsetU: 0, offsetV: 0, scaleU: 1, scaleV: 1, rotation: 0, pivotU: 0, pivotV: 0 }
+/** Authored patterns repeat over one UV tile. The algorithm number fixes the Noise bake across project reloads. */
+export interface MaterialCheckerSettings { colorA: string; colorB: string; tilesU: number; tilesV: number }
+export interface MaterialNoiseSettings { algorithm: 1; seed: number; scale: number; octaves: number }
+export const MATERIAL_PATTERN_LIMITS = { tiles: 64, seed: 0xffffffff, scale: 32, octaves: 4 } as const
+export const DEFAULT_MATERIAL_CHECKER: MaterialCheckerSettings = { colorA: '#13344a', colorB: '#f2f1d0', tilesU: 8, tilesV: 8 }
+export const DEFAULT_MATERIAL_NOISE: MaterialNoiseSettings = { algorithm: 1, seed: 7, scale: 6, octaves: 3 }
 export type MaterialGraphNode = { id: string } & (
   | { kind: 'color'; color: string }
   | { kind: 'mix'; factor: number }
@@ -22,6 +28,8 @@ export type MaterialGraphNode = { id: string } & (
   | { kind: 'channelExtract'; channel: MaterialImageChannel }
   | { kind: 'compositeColor'; opacity: number }
   | { kind: 'mask' }
+  | ({ kind: 'checker' } & MaterialCheckerSettings)
+  | ({ kind: 'noise' } & MaterialNoiseSettings)
   | { kind: 'normalDecode'; convention: MaterialNormalConvention; strength: number }
 )
 export interface MaterialPort { id: string; label: string; type: 'color' | 'number' | 'uv' | 'texture-color' | 'texture-data' | 'texture-scalar' | 'texture-normal' }
@@ -66,10 +74,11 @@ const inputPorts = {
   compositeColor: [{ ...image, id: 'background', label: 'Background' }, { ...image, id: 'foreground', label: 'Foreground' }],
   mask: [image, { ...scalar, id: 'coverage', label: 'Coverage' }],
   normalDecode: [data],
-  bitmap: [uv], uvTransform: [], channelExtract: [data],
+  checker: [uv], noise: [uv], bitmap: [uv], uvTransform: [], channelExtract: [data],
 } satisfies Record<MaterialGraphKind, readonly MaterialPort[]>
 const outputPorts = { base: SURFACE_PORTS, color: [color], number: [number], material: SURFACE_PORTS, output: [], mix: [color, image],
   bitmap: [image, data, { ...scalar, id: 'alpha', label: 'Alpha' }], uvTransform: [uv], channelExtract: [scalar],
+  checker: [image], noise: [image, { ...scalar, label: 'Noise Texture' }],
   compositeColor: [image], mask: [image], normalDecode: [normal] }
 
 export const DEFAULT_MATERIAL_GRAPH: MaterialGraph = {
@@ -152,6 +161,7 @@ function validPositions(positions: NonNullable<MaterialGraph['positions']>, ids:
 function validNode(node: MaterialGraphNode, version: MaterialGraph['version']): boolean {
   const unit = (value: number) => Number.isFinite(value) && value >= 0 && value <= 1
   const hex = (value: string) => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)
+  const integer = (value: number, min: number, max: number) => Number.isInteger(value) && value >= min && value <= max
   switch (node.kind) {
     case 'color': return hex(node.color)
     case 'mix': return unit(node.factor)
@@ -161,6 +171,10 @@ function validNode(node: MaterialGraphNode, version: MaterialGraph['version']): 
     case 'channelExtract': return version === 2 && MATERIAL_IMAGE_CHANNELS.includes(node.channel)
     case 'compositeColor': return version === 2 && unit(node.opacity)
     case 'mask': return version === 2
+    case 'checker': return version === 2 && hex(node.colorA) && hex(node.colorB)
+      && integer(node.tilesU, 1, MATERIAL_PATTERN_LIMITS.tiles) && integer(node.tilesV, 1, MATERIAL_PATTERN_LIMITS.tiles)
+    case 'noise': return version === 2 && node.algorithm === 1 && integer(node.seed, 0, MATERIAL_PATTERN_LIMITS.seed)
+      && integer(node.scale, 1, MATERIAL_PATTERN_LIMITS.scale) && integer(node.octaves, 1, MATERIAL_PATTERN_LIMITS.octaves)
     case 'normalDecode': return version === 2 && (node.convention === 'opengl' || node.convention === 'directx')
       && Number.isFinite(node.strength) && node.strength >= 0 && node.strength <= 4
     case 'uvTransform': {

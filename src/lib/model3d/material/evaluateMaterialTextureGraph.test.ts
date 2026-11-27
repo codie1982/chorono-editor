@@ -1,7 +1,8 @@
 import { expect, it } from 'vitest'
-import { DEFAULT_MATERIAL_GRAPH, DEFAULT_MATERIAL_UV, connectMaterialPorts, validMaterialGraph, type MaterialGraph } from './materialGraph'
+import { DEFAULT_MATERIAL_CHECKER, DEFAULT_MATERIAL_GRAPH, DEFAULT_MATERIAL_NOISE, DEFAULT_MATERIAL_UV, connectMaterialPorts, validMaterialGraph, type MaterialGraph } from './materialGraph'
 import { evaluateMaterialTextureGraph, materialUvAffine } from './evaluateMaterialTextureGraph'
 import { applyMaterialImageMask, blendMaterialImagePixels, fillMaterialImageChannel } from './materialImageBlend'
+import { rasterizeMaterialPattern } from './materialPattern'
 import { evaluateMaterialGraph } from './evaluateMaterialGraph'
 
 it('evaluates typed image, UV and data-channel links independently of legacy colors', () => {
@@ -98,4 +99,52 @@ it('multiplies existing alpha by raw coverage without changing straight RGB or t
   applyMaterialImageMask(source, coverage)
   expect(Array.from(source)).toEqual([200, 120, 40, 64, 11, 22, 33, 0, 8, 9, 10, 0])
   expect(Array.from(bitmap)).toEqual([55, 12, 230, 128, 244, 0, 33, 255, 11, 12, 13, 0])
+})
+
+it('resolves the editable UV tile and separates Noise color from linear mask coverage', () => {
+  const uv = { ...DEFAULT_MATERIAL_UV, set: 1, offsetU: -.25 }
+  let graph: MaterialGraph = { ...DEFAULT_MATERIAL_GRAPH, version: 2, nodes: [
+    { id: 'uv', kind: 'uvTransform', transform: uv },
+    { id: 'check', kind: 'checker', ...DEFAULT_MATERIAL_CHECKER },
+    { id: 'cloud', kind: 'noise', ...DEFAULT_MATERIAL_NOISE },
+    { id: 'mask', kind: 'mask' },
+  ] }
+  const link = (node: string, port: string, target: string, input: string) =>
+    { graph = connectMaterialPorts(graph, { node, port }, { node: target, port: input })! }
+  link('uv', 'uv', 'check', 'uv')
+  link('uv', 'uv', 'cloud', 'uv')
+  link('check', 'image', 'mask', 'image')
+  link('cloud', 'scalar', 'mask', 'coverage')
+  link('cloud', 'image', 'output', 'emissiveMap')
+  link('mask', 'image', 'output', 'map')
+  const baked = evaluateMaterialTextureGraph(graph)
+  expect(baked.output.map).toEqual({ operation: 'mask', color: { pattern: 'checker', uv, ...DEFAULT_MATERIAL_CHECKER },
+    coverage: { pattern: 'noise', uv, scalar: true, ...DEFAULT_MATERIAL_NOISE } })
+  expect(baked.output.emissiveMap).toBe(baked.preview('cloud'))
+  expect(baked.preview('cloud')).toMatchObject({ scalar: false })
+  expect(connectMaterialPorts(graph, { node: 'cloud', port: 'image' }, { node: 'mask', port: 'coverage' })).toBeUndefined()
+  expect(validMaterialGraph({ ...graph, version: 1 })).toBe(false)
+  for (const patch of [{ seed: -1 }, { seed: 1.5 }, { octaves: 5 }, { scale: 0 }, { algorithm: 2 }]) {
+    expect(validMaterialGraph({ ...graph, nodes: graph.nodes.map(node => node.kind === 'noise' ? { ...node, ...patch } : node) })).toBe(false)
+  }
+})
+
+it('bakes the two checker colors at texel centers and preserves the raw scalar range in Noise', () => {
+  const colors = new Uint8ClampedArray(16)
+  rasterizeMaterialPattern({ pattern: 'checker', colorA: '#123456', colorB: '#fedcba', tilesU: 2, tilesV: 2 }, colors, 2, 2)
+  expect(Array.from(colors)).toEqual([18, 52, 86, 255, 254, 220, 186, 255, 254, 220, 186, 255, 18, 52, 86, 255])
+
+  const sample = { pattern: 'noise', ...DEFAULT_MATERIAL_NOISE, seed: 0, scalar: true } as const
+  const first = new Uint8ClampedArray(16 * 16 * 4), repeated = first.slice(), different = first.slice(), color = first.slice()
+  rasterizeMaterialPattern(sample, first, 16, 16)
+  rasterizeMaterialPattern(sample, repeated, 16, 16)
+  rasterizeMaterialPattern({ ...sample, seed: 37 }, different, 16, 16)
+  rasterizeMaterialPattern({ ...sample, scalar: false }, color, 16, 16)
+  expect(repeated).toEqual(first)
+  expect(different).not.toEqual(first)
+  expect(new Set(first.filter((_, index) => index % 4 === 0)).size).toBeGreaterThan(64)
+  expect(color[0]).toBeGreaterThan(first[0])
+  expect(first[0]).toBe(first[1])
+  expect(first[1]).toBe(first[2])
+  expect(first[3]).toBe(255)
 })

@@ -48,7 +48,7 @@ primitive's original surface until it is assigned a scene material. The
 renderer turns the face mapping into material draw groups while preserving
 vertex, UV and picking order. The same evaluated draw groups reach GLB.
 
-`materialGraph.ts` owns the version 1 node, port and link contracts. Base
+`materialGraph.ts` owns the version 1 and 2 node, port and link contracts. Base
 Material and Material Output are built-in nodes. A link stores source and
 destination node IDs plus their local port IDs. Each input accepts one link
 of its own type. An output can feed multiple inputs. Edits reject cycles,
@@ -101,6 +101,23 @@ displayed. Normal Decode consumes raw RGB, handles OpenGL and DirectX tangent
 space conventions, and sends tangent normals with a scalar strength to
 Normal Map. GLB receives the baked alpha and a glTF-compatible OpenGL normal
 texture. The project keeps the editable graph and its normal convention.
+
+Checker and Noise are graph v2 procedural sources. Checker repeats two
+sRGB colors across editable U and V cell counts. Noise evaluates a
+seeded tileable value-noise lattice with octave falloff. Its Color
+Texture output is sRGB and its Noise Texture output is linear scalar
+coverage. Connect one UV Transform to Checker and Noise, Checker Color
+Texture to Mask Color Texture, Noise Texture to Mask Coverage, and
+Mask Color Texture to Material Output Base Color Map. Use Mask or Blend
+on the surface. With UV disconnected, each source samples UV0.
+
+The graph stores only settings, links and the Noise algorithm version.
+The preview and scene evaluate the same pattern algorithm. The scene
+prepares a 256 × 256 repeat tile in the pose texture cache, and GLB
+embeds the evaluated map with its UV set and transform. Native primitives
+use their generated UV0. Procedural coverage can resize to a color map's
+pixel dimensions while sharing its UV mapping and sampler. Large repeat
+counts and more octaves share the same fixed bake resolution.
 
 `evaluateMaterialGraph.ts` evaluates the serialized graph for both node
 previews and `applyPbrSurface`. Pose-owned physical materials consume the

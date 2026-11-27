@@ -1196,6 +1196,24 @@ async function exerciseTextureGraph(application, page, profile, screenshot) {
   await modes.getByRole('button', { name: '2D Graphics', exact: true }).click()
 }
 
+/** Verify each named door still binds its paint primitive and the exported UV set. */
+function doorPaintMaterials(glb, uvSet) {
+  const branchPrimitives = node => [
+    ...(glb.meshes[node.mesh]?.primitives ?? []),
+    ...(node.children ?? []).flatMap(id => branchPrimitives(glb.nodes[id])),
+  ]
+  const paintIds = new Set()
+  for (const name of ['Door A', 'Door B']) {
+    const door = glb.nodes.find(node => node.name?.replaceAll('_', ' ') === name)
+    assert.ok(door, `${name} exists in the GLB.`)
+    const paint = branchPrimitives(door).filter(primitive => glb.materials[primitive.material]?.name === 'Terracotta paint')
+    assert.equal(paint.length, 1)
+    assert.ok(paint[0].attributes[`TEXCOORD_${uvSet}`] !== undefined)
+    paintIds.add(paint[0].material)
+  }
+  return Array.from(paintIds, id => glb.materials[id])
+}
+
 /** Check Bitmap alpha and extracted red independently, and verify the normal
  * direction, strength and UV set through both the viewport and real GLB bytes. */
 async function exerciseMaskAndNormal(application, page, profile, screenshot) {
@@ -1277,23 +1295,9 @@ async function exerciseMaskAndNormal(application, page, profile, screenshot) {
     await go('Export')
     const file = join(profile, `${name}.glb`)
     const glb = await saveModelGlb(application, page, file)
-    const branchPrimitives = node => [
-      ...(glb.meshes[node.mesh]?.primitives ?? []),
-      ...(node.children ?? []).flatMap(id => branchPrimitives(glb.nodes[id])),
-    ]
-    const paintIds = new Set()
-    for (const name of ['Door A', 'Door B']) {
-      const door = glb.nodes.find(node => node.name?.replaceAll('_', ' ') === name)
-      assert.ok(door, `${name} exists in the GLB.`)
-      const paint = branchPrimitives(door).filter(primitive => glb.materials[primitive.material]?.name === 'Terracotta paint')
-      assert.equal(paint.length, 1)
-      const [primitive] = paint
-      assert.ok(primitive.attributes.TEXCOORD_1 !== undefined)
-      assert.equal(primitive.attributes.TANGENT, undefined)
-      paintIds.add(primitive.material)
-    }
-    for (const index of paintIds) {
-      const material = glb.materials[index]
+    for (const mesh of glb.meshes) for (const primitive of mesh.primitives)
+      if (glb.materials[primitive.material]?.name === 'Terracotta paint') assert.equal(primitive.attributes.TANGENT, undefined)
+    for (const material of doorPaintMaterials(glb, 1)) {
       assert.equal(material.alphaMode, 'MASK')
       assert.equal(material.alphaCutoff ?? .5, .5)
       assert.equal(material.normalTexture.texCoord, 1)
@@ -1333,6 +1337,131 @@ async function exerciseMaskAndNormal(application, page, profile, screenshot) {
   await page.getByRole('button', { name: 'Edit material', exact: true }).click()
   await node('Normal Decode 1')
   assert.equal(await settings.getByRole('combobox', { name: 'Normal convention', exact: true }).inputValue(), 'directx')
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await scene.waitFor()
+  await chooseCommand(page, 'Edit', 'Undo')
+  await chooseCommand(page, 'Edit', 'Undo')
+  await scene.waitFor({ state: 'hidden' })
+  await modes.getByRole('button', { name: '2D Graphics', exact: true }).click()
+}
+
+/** Author the two procedural sources through the packaged editor, inspect both
+ * doors in WebGL, and decode the baked Checker texels and Noise alpha in GLB. */
+async function exerciseProceduralMaps(application, page, profile, screenshot) {
+  const modes = page.getByRole('navigation', { name: 'Editor mode' })
+  await modes.getByRole('button', { name: '3D Modeling', exact: true }).click()
+  const source = join(profile, 'Procedural study doors.gltf')
+  await writeFile(source, textureGraphFixture(await readFile(join(root, 'examples/3d/chorono-door-material-study.glb'))))
+  const [picker] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Open GLB / glTF', exact: true }).click()])
+  await picker.setFiles(source)
+  const search = page.getByRole('searchbox', { name: 'Search 3D scene' })
+  const selectDoor = async () => {
+    await search.fill('Door A')
+    await page.getByRole('treeitem', { name: 'Door A', exact: true }).click()
+  }
+  await selectDoor()
+  const notices = page.getByRole('alert').getByTitle('Dismiss')
+  while (await notices.count()) await notices.last().click()
+  const editMaterial = () => page.getByRole('button', { name: 'Edit material', exact: true }).click()
+  await editMaterial()
+  const workspace = page.getByRole('navigation', { name: '3D workspace · Beta' })
+  const go = name => workspace.getByRole('button', { name, exact: true }).click()
+  const library = page.getByRole('region', { name: 'Material node library', exact: true })
+  const add = name => library.getByRole('button', { name: `Add ${name}`, exact: true }).click()
+  const graph = page.getByRole('region', { name: 'Material graph', exact: true })
+  const settings = graph.getByRole('complementary', { name: 'Material node settings' })
+  const connections = graph.getByRole('region', { name: 'Node connections', exact: true })
+  const node = name => connections.getByRole('button', { name, exact: true }).press('Enter')
+  const connect = (from, to) => connectMaterialGraphPorts(connections, from, to)
+  const fit = () => graph.getByRole('button', { name: 'Fit graph nodes', exact: true }).click()
+  const field = name => settings.getByRole('textbox', { name, exact: true })
+  const uv = () => settings.getByRole('combobox', { name: 'UV set', exact: true })
+  const capture = async name => {
+    if (screenshot) await page.screenshot({ path: join(desktopOutput, `${name}.png`), animations: 'disabled' })
+  }
+  const compareViewport = async change => {
+    const canvas = await page.getByRole('region', { name: '3D viewport 1', exact: true }).locator('canvas').elementHandle()
+    try {
+      const before = await canvas.evaluate(canvas => canvas.toDataURL())
+      await change()
+      await page.waitForFunction(({ canvas, before }) => canvas.toDataURL() !== before, { canvas, before })
+    } finally { await canvas.dispose() }
+  }
+  async function inspectExport(name, check) {
+    await go('Export')
+    const file = join(profile, `${name}.glb`)
+    const glb = await saveModelGlb(application, page, file)
+    for (const material of doorPaintMaterials(glb, 1)) {
+      const texture = material.pbrMetallicRoughness.baseColorTexture
+      assert.equal(texture.texCoord, 1)
+      await check(material, points => readGlbImagePixels(page, file, glb, texture, points))
+    }
+    if (screenshot) await writeFile(join(desktopOutput, `${name}.glb`), await readFile(file))
+    await go('Material')
+  }
+
+  await add('Checker')
+  await settings.getByLabel('Color A', { exact: true }).fill('#183448')
+  await enterNumber(field('Tiles U'), 6)
+  await add('UV Transform')
+  await connect('UV on UV Transform 1', 'UV on Checker 1')
+  await compareViewport(() => connect('Color Texture on Checker 1', 'Base Color Map on Material Output'))
+  await node('UV Transform 1')
+  await fit()
+  await capture('3d-checker-uv0')
+  await compareViewport(() => uv().selectOption('1'))
+  await capture('3d-checker-uv1')
+  await inspectExport('checker-uv1-doors', async (_material, sample) => {
+    const a = [24, 52, 72, 255], b = [242, 241, 208, 255]
+    assert.deepEqual(await sample([[21, 16], [63, 16], [21, 48], [63, 48]]), [a, b, b, a])
+  })
+
+  await node('Base Material')
+  await settings.getByText('Transparency & faces', { exact: true }).click()
+  await settings.getByRole('combobox', { name: 'Alpha mode', exact: true }).selectOption('mask')
+  await add('Noise')
+  await add('Mask')
+  await connect('UV on UV Transform 1', 'UV on Noise 1')
+  await connect('Color Texture on Checker 1', 'Color Texture on Mask 1')
+  await connect('Noise Texture on Noise 1', 'Coverage on Mask 1')
+  await compareViewport(() => connect('Color Texture on Mask 1', 'Base Color Map on Material Output'))
+  await node('Noise 1')
+  await compareViewport(() => enterNumber(field('Seed'), 37))
+  await compareViewport(() => enterNumber(field('Scale'), 7))
+  await enterNumber(field('Octaves'), 4)
+  await fit()
+  await capture('3d-noise-mask')
+  await inspectExport('noise-mask-doors', async (material, sample) => {
+    assert.equal(material.alphaMode, 'MASK')
+    assert.equal(material.alphaCutoff ?? .5, .5)
+    const coordinates = Array.from({ length: 8 }, (_, index) => 16 + index * 32)
+    const alpha = (await sample(coordinates.flatMap(y => coordinates.map(x => [x, y])))).map(pixel => pixel[3])
+    assert.ok(Math.min(...alpha) < 85 && Math.max(...alpha) > 170, `Expected cutout coverage, got ${alpha}.`)
+    assert.ok(new Set(alpha).size > 30, 'GLB stores graduated linear coverage.')
+  })
+
+  // The same normalized UV tile also masks a lower-resolution embedded bitmap.
+  await add('Bitmap')
+  await connect('UV on UV Transform 1', 'UV on Bitmap 1')
+  await compareViewport(() => connect('Color Texture on Bitmap 1', 'Color Texture on Mask 1'))
+  await compareViewport(() => connect('Color Texture on Checker 1', 'Color Texture on Mask 1'))
+
+  await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
+  const scene = page.getByRole('list', { name: 'Project 3D scenes' }).getByRole('button', { name: 'Procedural study doors', exact: true })
+  await scene.waitFor()
+  const saved = await saveProject(application, page, join(profile, 'procedural-study-doors.chorono.json'))
+  const material = saved.projectModelScenes.find(item => item.name === 'Procedural study doors').model3d.content.instances.primary.materials.m0
+  const { graph: data } = material
+  const noise = data.nodes.find(node => node.kind === 'noise')
+  assert.deepEqual(noise, { id: noise.id, kind: 'noise', algorithm: 1, seed: 37, scale: 7, octaves: 4 })
+  assert.equal(data.nodes.find(node => node.kind === 'checker').colorA, '#183448')
+  assert.equal(data.nodes.find(node => node.kind === 'uvTransform').transform.set, 1)
+  assert.deepEqual(data.links.find(link => link.to.port === 'coverage').from, { node: noise.id, port: 'scalar' })
+  await scene.click()
+  await selectDoor()
+  await editMaterial()
+  await node('Noise 1')
+  assert.equal(await field('Seed').inputValue(), '37')
   await page.getByRole('button', { name: 'Cancel', exact: true }).click()
   await scene.waitFor()
   await chooseCommand(page, 'Edit', 'Undo')
@@ -1770,6 +1899,7 @@ async function smoke() {
     await exerciseMaterialReference(application, page, profile, screenshot)
     await exerciseTextureGraph(application, page, profile, screenshot)
     await exerciseMaskAndNormal(application, page, profile, screenshot)
+    await exerciseProceduralMaps(application, page, profile, screenshot)
     const output = await saveProject(application, page, join(profile, 'saved.chorono.json'))
     assert.ok(output.layers.some(layer => layer.name === 'Desktop smoke headline'))
     assert.equal(output.layers.some(layer => layer.type === 'model3d'), false)

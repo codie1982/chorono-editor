@@ -1,4 +1,4 @@
-import { MATERIAL_TEXTURE_PORTS, type MaterialGraph, type MaterialImageChannel, type MaterialNormalConvention, type MaterialPortRef, type MaterialTexturePortId, type MaterialUvTransform } from './materialGraph'
+import { MATERIAL_TEXTURE_PORTS, type MaterialCheckerSettings, type MaterialNoiseSettings, type MaterialGraph, type MaterialImageChannel, type MaterialNormalConvention, type MaterialPortRef, type MaterialTexturePortId, type MaterialUvTransform } from './materialGraph'
 import type { evaluateMaterialGraph } from './evaluateMaterialGraph'
 import type { LinearMaterialRgba, MaterialImageOperation } from './materialImageBlend'
 
@@ -11,9 +11,17 @@ export interface BitmapSample {
 export interface BlendTextureSample {
   operation: MaterialImageOperation; first: MaterialTextureInput; second: MaterialTextureInput; amount: number
 }
-export interface MaskTextureSample { operation: 'mask'; color: MaterialTextureSample; coverage: BitmapSample }
-export type MaterialTextureSample = BitmapSample | BlendTextureSample | MaskTextureSample
+export type CheckerTextureSample = { pattern: 'checker'; uv?: MaterialUvTransform } & MaterialCheckerSettings
+export type NoiseTextureSample = { pattern: 'noise'; uv?: MaterialUvTransform; scalar: boolean } & MaterialNoiseSettings
+export type MaterialPatternSample = CheckerTextureSample | NoiseTextureSample
+export interface MaskTextureSample { operation: 'mask'; color: MaterialTextureSample; coverage: BitmapSample | NoiseTextureSample }
+export type MaterialTextureSample = BitmapSample | BlendTextureSample | MaskTextureSample | MaterialPatternSample
 export type MaterialTextureInput = MaterialTextureSample | LinearMaterialRgba
+/** Separate a texture recipe from a uniform linear RGBA tuple. */
+export function isMaterialTextureSample(value: MaterialTextureInput): value is MaterialTextureSample {
+  return !Array.isArray(value)
+}
+
 const transparent: LinearMaterialRgba = [0, 0, 0, 0]
 const black: LinearMaterialRgba = [0, 0, 0, 1], white: LinearMaterialRgba = [1, 1, 1, 1]
 
@@ -27,11 +35,15 @@ export function evaluateMaterialTextureGraph(graph?: MaterialGraph, uniform?: Re
   const cache = new Map<string, MaterialTextureSample | undefined>()
   const value = ({ node: id, port }: MaterialPortRef): MaterialTextureSample | undefined => {
     const node = nodes.get(id)
-    if (node?.kind === 'bitmap' && node.image >= 0) {
-      const uvSource = links.get(`${node.id}.uv`)
-      const uv = uvSource && nodes.get(uvSource.node)
-      return { image: node.image, ...(uv?.kind === 'uvTransform' ? { uv: uv.transform } : {}), ...(port === 'alpha' ? { channel: 'a' } : {}) }
-    }
+    const uvSource = links.get(`${id}.uv`)
+    const uvNode = uvSource && nodes.get(uvSource.node)
+    const uv = uvNode?.kind === 'uvTransform' ? uvNode.transform : undefined
+    if (node?.kind === 'bitmap' && node.image >= 0)
+      return { image: node.image, ...(uv ? { uv } : {}), ...(port === 'alpha' ? { channel: 'a' } : {}) }
+    if (node?.kind === 'checker')
+      return { pattern: 'checker', uv, colorA: node.colorA, colorB: node.colorB, tilesU: node.tilesU, tilesV: node.tilesV }
+    if (node?.kind === 'noise')
+      return { pattern: 'noise', uv, algorithm: node.algorithm, seed: node.seed, scale: node.scale, octaves: node.octaves, scalar: port === 'scalar' }
     if (node?.kind === 'channelExtract') {
       const source = result(links.get(`${node.id}.data`))
       if (source && 'image' in source) return { ...source, channel: node.channel }
@@ -43,7 +55,7 @@ export function evaluateMaterialTextureGraph(graph?: MaterialGraph, uniform?: Re
     if (node?.kind === 'mask') {
       const color = result(links.get(`${id}.image`))
       const coverage = result(links.get(`${id}.coverage`))
-      if (color) return coverage && 'image' in coverage ? { operation: 'mask', color, coverage } : color
+      if (color) return coverage && ('image' in coverage || 'pattern' in coverage && coverage.pattern === 'noise' && coverage.scalar) ? { operation: 'mask', color, coverage } : color
     }
     if (node?.kind === 'mix' || node?.kind === 'compositeColor') {
       const mix = node.kind === 'mix'
@@ -59,8 +71,9 @@ export function evaluateMaterialTextureGraph(graph?: MaterialGraph, uniform?: Re
   }
   const result = (from: MaterialPortRef | undefined): MaterialTextureSample | undefined => {
     if (!from) return
-    // Bitmap color and raw RGBA share one image recipe. Its scalar alpha is distinct.
-    const key = from.port === 'alpha' ? `${from.node}.alpha` : from.node
+    // Store a separate recipe for the linear scalar output when the node also emits color.
+    const key = from.port === 'alpha' || from.port === 'scalar' && nodes.get(from.node)?.kind === 'noise'
+      ? `${from.node}.${from.port}` : from.node
     if (!cache.has(key)) cache.set(key, value(from))
     return cache.get(key)
   }
