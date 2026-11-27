@@ -1,4 +1,5 @@
 import type { ChronoScene, Layer } from '../../types'
+import type { OverrideMap } from '../../evaluator'
 import { Matrix2D } from '../../geometry/Matrix2D'
 import { meshModifierRestIdentity } from '../../modifiers'
 import { assertMeshSkin2D } from './SkinWeights'
@@ -11,9 +12,11 @@ export interface MeshSkinDiagnostic {
   readonly unweighted?: number
 }
 
-/** Diagnose evaluated or authored data without mutation. Missing bones and
- * stale rest geometry remain saveable; invalid records fail source admission. */
-export function inspectMeshSkin(layer: Layer, layers: readonly Layer[]): MeshSkinDiagnostic {
+/** Diagnose evaluated or authored data without mutation. Optional frame
+ * overrides inspect animated bone/mesh transforms before live deformation;
+ * this catches singular output frames even when the source pose is valid.
+ * Missing bones/stale rest remain saveable; invalid records fail admission. */
+export function inspectMeshSkin(layer: Layer, layers: readonly Layer[], overrides?: OverrideMap): MeshSkinDiagnostic {
   const mesh = layer.mesh2d, skin = mesh?.skin
   if (!mesh || !skin) return { status: 'unbound' }
   try { assertMeshSkin2D(skin) } catch (error) { return { status: 'invalid', message: String(error) } }
@@ -22,8 +25,8 @@ export function inspectMeshSkin(layer: Layer, layers: readonly Layer[]): MeshSki
     || mesh.geometry.topology.vertexIds.length !== skin.vertices.length
     || skin.vertices.some((vertex, i) => vertex.vertexId !== mesh.geometry.topology.vertexIds[i])) return { status: 'stale', message: 'Mesh rest geometry changed. Rebind skin.' }
   try { requireSkinBones(layer, layers, skin.bones.map(b => b.layerId)) } catch (error) { return { status: 'missingBone', message: String(error) } }
-  if (Math.abs(skinLayerMatrix(layer).determinant()) < 1e-9 || skin.bones.some(bone => {
-    const m = skinLayerMatrix(layers.find(l => l.id === bone.layerId)!)
+  if (Math.abs(skinLayerMatrix(layer, overrides).determinant()) < 1e-9 || skin.bones.some(bone => {
+    const m = skinLayerMatrix(layers.find(l => l.id === bone.layerId)!, overrides)
     return Math.abs(m.determinant()) < 1e-9
   })) return { status: 'singular', message: 'Mesh or bone has a singular transform.' }
   return { status: 'ready', unweighted: skin.vertices.filter(v => !v.influences.length).length }

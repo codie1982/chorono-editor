@@ -3,6 +3,7 @@ import {rendererRegistry,type LayerRendererRegistry} from '../../registry'
 import { assertBooleanOutput } from '../../booleanOperations/projectOperations'
 import { inspectMeshSkin } from '../../mesh2d/skin2d'
 import { projectModifierLayer } from '../../modifiers'
+import type { OverrideMap } from '../../evaluator'
 
 /** Refuse a final raster/preview with an unregistered visual source instead of
  * successfully encoding a silently missing layer. The complete source tree is
@@ -11,11 +12,13 @@ import { projectModifierLayer } from '../../modifiers'
  * of parity for every effect/codec; media readiness is checked by withMediaFrame.
  * New backends satisfy the existing registry contract rather than extending a
  * second hardcoded list. No source mutation or native resource acquisition.
+ * Optional overrides are the borrowed evaluated output frame; skin transforms
+ * are checked again there to reject animated singularities before encoding.
  */
-export function assertRasterLayerSupport(scene:ChronoScene,registry:Pick<LayerRendererRegistry,'find'>=rendererRegistry):void{
+export function assertRasterLayerSupport(scene:ChronoScene,registry:Pick<LayerRendererRegistry,'find'>=rendererRegistry,overrides?:OverrideMap):void{
   assertBooleanOutput(scene)
   for (const layer of scene.layers) if (layer.mesh2d?.skin) {
-    const diagnostic = inspectMeshSkin(projectModifierLayer(layer), scene.layers)
+    const diagnostic = inspectMeshSkin(projectModifierLayer(layer), scene.layers, overrides)
     if (diagnostic.status !== 'ready') throw new Error(diagnostic.message ?? `Invalid weighted skin: ${layer.name}`)
   }
   const missing=scene.layers.find(layer=>layer.type!=='audio'&&!registry.find(layer))

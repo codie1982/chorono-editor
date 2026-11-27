@@ -85,6 +85,15 @@ describe('skin authoring boundaries', () => {
     expect(() => assertRasterLayerSupport(missing)).toThrow(/siblings/)
   })
 
+  it('checks each output frame for singular animated bones, beyond the valid source pose', () => {
+    const scene = source(), weighted = autoWeightSkin(bindMeshSkin(scene.layers[2], scene.layers, ['a', 'b']))
+    const bound = { ...scene, layers: [scene.layers[0], scene.layers[1], weighted] }
+    expect(() => assertRasterLayerSupport(bound)).not.toThrow()
+    expect(() => assertRasterLayerSupport(bound, undefined, new Map([['layers.a.transform.scaleX', 0]]))).toThrow(/singular/)
+    expect(() => assertRasterLayerSupport(bound, undefined, new Map([['layers.surface.transform.scaleY', 0]]))).toThrow(/singular/)
+    expect(() => assertRasterLayerSupport(bound, undefined, new Map([['layers.a.transform.rotationDeg', 40]]))).not.toThrow()
+  })
+
   it('smooths from a snapshot, preserves total weight and leaves geometry/UV immutable', () => {
     const scene = source(), mesh = autoWeightSkin(bindMeshSkin(scene.layers[2], scene.layers, ['a', 'b']))
     const ids = mesh.mesh2d!.geometry.topology.vertexIds
