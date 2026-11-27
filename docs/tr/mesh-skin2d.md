@@ -170,9 +170,9 @@ console error kaydı boştu. Escape handler uygulanmıştır; stroke ortasında 
 otomasyonu bu kabulde ayrıca ölçülmedi. Bu fixture karakter filmi kalitesi iddiası
 değildir; gerçek ana editor dock etkileşimi ve Ada/Piko sahneleri S7'de kalır.
 
-S3'te 2.5D, eski Transform/Matrix2D'ye Z eklemeden ayrı projeksiyon sözleşmesiyle
-kurulur. Kamera yalnız Z'de hareket eder; aynı depth'te eski layer sırası korunur.
-Yerel XYZ yüzey, perspektif UV ve açık depth scope ikinci kabul kapısıdır.
+S3A'da 2.5D, eski Transform/Matrix2D'ye Z eklemeden [ayrı projeksiyon sözleşmesiyle](depth25d.md)
+uygulandı. Kamera yalnız Z'de hareket eder; aynı depth'te eski kardeş layer sırası korunur.
+Yerel XYZ yüzey, perspektif UV ve GPU depth S3B kabul kapısında bekler.
 S5/S6'da corrective morph, yüzey soketi, temas ve gerçek esnek zincir hesabı
 tamamlanır; skin ağırlığı fiziksel sertlik olarak yeniden yorumlanmaz.
 Çiçek/16 çim/kol/saç ile Ada/Piko provaları birleşik kabulün zorunlu parçalarıdır.

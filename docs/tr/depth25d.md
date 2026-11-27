@@ -5,6 +5,26 @@ Bu dilim S3'ün paralel 2D katmanlar + yalnız Z kamera bölümüdür. Bağıms�
 3D Modeling çalışma alanını açmaz, `scene.mode` değiştirmez ve eski
 `Transform`/`Matrix2D` veri sözleşmesine z eklemez.
 
+## Aday kabul kaydı
+
+Uygulama adayı: `8262841f9e13a62c3c61acdd8c8986e3404acba8`.
+Bu kaydı ekleyen sonraki commit yalnız dokümantasyon değiştirir.
+
+| Kontrol | Sonuç |
+| --- | --- |
+| `npm test -- --maxWorkers=4` | 605 dosya / 4.328 test geçti, 79.48 s. |
+| `npm run build` | Geçti; production çıktı, lint ve TypeScript tamamlandı. |
+| `npm run mcp:build` | Geçti. |
+| `npm run compat:check -- --workspace ..` | Geçti; yeni `depth-25d` özelliği yayınlanmış paketlerde `unsupported`. |
+| `git diff --check` | Geçti. |
+| Gerçek SceneCanvas + native raster | Opt-in/off, camera Apply/Key, layer Z, sürükleme/Undo, yakın düzlem/gizmo, portable round-trip, 1000/2000 ms PNG ve dar popover/Escape kontrol edildi. |
+
+MCP build, değiştirilmemiş Chamfer/Fillet/Outline worker CJS `import.meta`
+uyarılarını; production build, değiştirilmemiş `applicationBuildInfo.ts` named
+JSON import uyarısını içeriyor. Bu uyarılar giderilmiş gibi raporlanmaz.
+Kabul özel kaynak fixture'ında yapıldı; paketli Electron ve yayınlanmış SDK
+kabulü değildir. Geçici HTTP sunucusu ve test sekmesi kapatıldı.
+
 ## Kullanım
 
 1. 2D viewport'un sağ üstünde **Viewport projection → 2.5D · Z camera** seç.
