@@ -1,7 +1,7 @@
 import { MeshPhysicalMaterial, MeshStandardMaterial, Texture } from 'three'
 import { describe, expect, it } from 'vitest'
 import { evaluateMaterialGraph } from './evaluateMaterialGraph'
-import { connectMaterialPorts, DEFAULT_MATERIAL_GRAPH, materialGraphPorts, validMaterialGraph, type MaterialGraph } from './materialGraph'
+import { connectMaterialPorts, DEFAULT_MATERIAL_GRAPH, MATERIAL_GRAPH_POSITION_LIMIT, materialGraphPorts, validMaterialGraph, type MaterialGraph } from './materialGraph'
 import { applyPbrSurface, cloneMaterialForPose, validPbrSurface } from './pbrSurface'
 
 const base = { color: '#404040', roughness: .37, metalness: .2, opacity: 1 }
@@ -34,6 +34,15 @@ describe('typed material graph', () => {
     expect(connectMaterialPorts(first, { node: 'base', port: 'specular' }, { node: 'blend', port: 'color2' })).toBeUndefined()
     expect(connectMaterialPorts(first, { node: 'blend', port: 'color' }, { node: 'blend', port: 'color2' })).toBeUndefined()
     expect(validMaterialGraph({ ...first, links: [...first.links, first.links[0]] })).toBe(false)
+  })
+
+  it('preserves card placement in portable source without changing material evaluation', () => {
+    const wired = wiredGraph()
+    const graph = { ...wired, positions: { base: { x: -40, y: 0 }, blend: { x: 320, y: 150 }, 'image:map': { x: 50, y: 490 } } }
+    expect(validMaterialGraph(JSON.parse(JSON.stringify(graph)))).toBe(true)
+    expect(evaluateMaterialGraph({ ...base, graph }).output).toEqual(evaluateMaterialGraph({ ...base, graph: wired }).output)
+    expect(validMaterialGraph({ ...graph, positions: { deleted: { x: 0, y: 0 } } })).toBe(false)
+    expect(validMaterialGraph({ ...graph, positions: { blend: { x: MATERIAL_GRAPH_POSITION_LIMIT + 1, y: 0 } } })).toBe(false)
   })
 
   it('preserves legacy layer evaluation and passes graph output to physical materials', () => {

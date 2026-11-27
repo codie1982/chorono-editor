@@ -1,15 +1,10 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import type { ModelContentInstance, ModelMaterial } from '@/lib/model3d/content/types'
+import type { ModelContentInstance } from '@/lib/model3d/content/types'
+import { MODEL_TEXTURE_INPUTS } from '@/lib/model3d/material/materialTextureInputs'
 import type { Model3DResource } from '@/lib/model3d/types'
 import styles from '../ModelTaskWorkspace.module.css'
-
-export const MODEL_TEXTURE_INPUTS = [
-  ['map', 'Base color', 'srgb'], ['normalMap', 'Normal', 'linear'],
-  ['roughnessMap', 'Roughness', 'linear'], ['metalnessMap', 'Metallic', 'linear'],
-  ['aoMap', 'Occlusion', 'linear'], ['emissiveMap', 'Emission', 'srgb'],
-] as const satisfies readonly (readonly [keyof ModelMaterial, string, string])[]
 
 /** Show a decoded embedded image on a checkerboard. Drawing is synchronous
  * and the imported texture remains owned by the model resource. */

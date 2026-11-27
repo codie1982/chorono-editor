@@ -1,17 +1,20 @@
 'use client'
 
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { encodeMaterialColor } from '@/lib/model3d/material/materialColor'
 import type { evaluateMaterialGraph } from '@/lib/model3d/material/evaluateMaterialGraph'
-import { connectMaterialPorts, materialGraphPorts, sameMaterialPort, type MaterialGraph, type MaterialGraphKind, type MaterialGraphNode, type MaterialPort, type MaterialPortRef } from '@/lib/model3d/material/materialGraph'
+import { connectMaterialPorts, MATERIAL_GRAPH_POSITION_LIMIT, materialGraphPorts, sameMaterialPort, type MaterialGraph, type MaterialGraphKind, type MaterialGraphNode, type MaterialGraphPoint, type MaterialPort, type MaterialPortRef } from '@/lib/model3d/material/materialGraph'
 import type { Model3DResource } from '@/lib/model3d/types'
 import type { ModelTextureInputSpec } from '../texture/ModelTextureInput'
+import { useMaterialGraphGeometry } from './useMaterialGraphGeometry'
+import { useMaterialGraphNavigation, type MaterialGraphCamera } from './useMaterialGraphNavigation'
 import styles from './ModelMaterialNodes.module.css'
 
 export interface MaterialImageNode { input: ModelTextureInputSpec; name: string; index: number }
 type MaterialSample = ReturnType<typeof evaluateMaterialGraph>
-type Point = { x: number; y: number }
 const socketKey = (direction: 'in' | 'out', { node, port }: MaterialPortRef) => `${direction}:${node}.${port}`
+const arrows = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as const
+const directionFor = (key: string) => arrows[key as keyof typeof arrows]
 
 /** Use stable IDs internally and readable local ordinals for duplicate node types. */
 export function materialNodeTitle(node: MaterialGraphNode, nodes: readonly MaterialGraphNode[]): string {
@@ -21,34 +24,80 @@ export function materialNodeTitle(node: MaterialGraphNode, nodes: readonly Mater
   return `${name} ${matching.indexOf(node) + 1}`
 }
 
-/** Lay out graph cards in source, mix and output columns and draw the actual links
- * between their DOM sockets. Mouse drag and two keyboard-accessible button presses
- * share one validated source edit. Positions and pending connections are view state. */
-export function MaterialGraphCanvas({ graph, sample, images, drawTexture, selected, disabled, onSelect, onChange }: {
+/** Display the saved graph layout and actual port links. Camera and in-flight
+ * drag state stay local. Releasing a node commits one position patch to the material. */
+export function MaterialGraphCanvas({ graph, sample, images, drawTexture, selected, disabled, onSelect, onChange, cameraMemory, materialKey }: {
   graph: MaterialGraph; sample: MaterialSample; images: readonly MaterialImageNode[]; drawTexture?: Model3DResource['drawTexturePreview']
   selected?: string; disabled?: boolean; onSelect(id: string): void; onChange(next: MaterialGraph): void
+  cameraMemory: Map<string, MaterialGraphCamera>; materialKey: string
 }) {
   const [pending, setPending] = useState<MaterialPortRef>(), [input, setInput] = useState<MaterialPortRef>()
   const [message, setMessage] = useState('')
   const canvas = useRef<HTMLDivElement>(null)
-  const [points, setPoints] = useState<ReadonlyMap<string, Point>>(new Map())
-  useLayoutEffect(() => {
-    const host = canvas.current
-    if (!host) return
-    /** Measure port dots in the scrollable canvas coordinate space. */
-    const measure = () => {
-      const origin = host.getBoundingClientRect()
-      setPoints(new Map(Array.from(host.querySelectorAll<HTMLElement>('[data-socket]'), dot => {
-        const rect = dot.getBoundingClientRect()
-        return [dot.dataset.socket!, { x: rect.left - origin.left + rect.width / 2, y: rect.top - origin.top + rect.height / 2 }]
-      })))
-    }
-    measure()
-    const observer = new ResizeObserver(measure)
-    observer.observe(host)
-    host.querySelectorAll('article').forEach(card => observer.observe(card))
-    return () => observer.disconnect()
-  }, [graph, images.length])
+  const nav = useMaterialGraphNavigation(cameraMemory, materialKey)
+  const geometry = useMaterialGraphGeometry(canvas, nav.current, JSON.stringify([
+    graph.nodes.map(node => node.id), images.map(({ input }) => input[0]),
+  ]))
+  const [drag, setDrag] = useState<{ id: string; position: MaterialGraphPoint }>()
+  const swallowClick = useRef(false)
+  const lastGraph = useRef({ graph, onChange, disabled })
+  lastGraph.current = { graph, onChange, disabled }
+
+  /** Resolve the position currently used by both a card and its cable endpoints. */
+  const position = (id: string) => drag?.id === id ? drag.position : graph.positions?.[id] ?? geometry.cards.get(id)
+  /** Translate a measured local socket center into graph space, before pan and zoom. */
+  const point = (key: string) => {
+    const dot = geometry.ports.get(key), at = dot && position(dot.node)
+    return dot && at ? { x: dot.x + at.x, y: dot.y + at.y } : undefined
+  }
+  /** Fit visible cards, including repositioned built-ins and image cards. */
+  const fit = () => nav.fit(Array.from(geometry.cards, ([id, bounds]) => ({ ...bounds, ...position(id) })))
+  /** Commit only card coordinates on the latest graph so other source edits are preserved. */
+  const moveTo = (id: string, next: MaterialGraphPoint) => {
+    const latest = lastGraph.current
+    if (latest.disabled || !geometry.cards.has(id)) return
+    if (id !== 'base' && id !== 'output' && !id.startsWith('image:') && !latest.graph.nodes.some(node => node.id === id)) return
+    latest.onChange({ ...latest.graph, positions: { ...latest.graph.positions, [id]: next } })
+  }
+  /** Apply graph-space movement at any zoom, clamped to the portable coordinate range. */
+  const offset = (start: MaterialGraphPoint, x: number, y: number) => {
+    const limit = (value: number) => Math.max(-MATERIAL_GRAPH_POSITION_LIMIT, Math.min(MATERIAL_GRAPH_POSITION_LIMIT, Math.round(value)))
+    return { x: limit(start.x + x), y: limit(start.y + y) }
+  }
+  /** Keep edits temporary until the captured node drag ends. */
+  const startNode = (id: string, event: PointerEvent<HTMLButtonElement>) => {
+    const before = position(id)
+    if (event.button !== 0 || disabled || !before) return
+    swallowClick.current = false
+    const scale = nav.current.current.zoom
+    nav.start(event, delta => setDrag({ id, position: offset(before, delta.x / scale, delta.y / scale) }), delta => {
+      setDrag(undefined)
+      if (!delta) return
+      swallowClick.current = true
+      const next = offset(before, delta.x / scale, delta.y / scale)
+      if (next.x !== before.x || next.y !== before.y) moveTo(id, next)
+    }, () => { swallowClick.current = true; setDrag(undefined) })
+  }
+  /** Arrow keys move a focused node independently from graph background panning. */
+  const nudgeNode = (id: string, event: KeyboardEvent<HTMLButtonElement>) => {
+    const direction = directionFor(event.key), before = position(id)
+    if (!direction || !before || disabled) return
+    event.preventDefault(); event.stopPropagation()
+    const step = event.shiftKey ? 32 : 8
+    moveTo(id, offset(before, direction[0] * step, direction[1] * step))
+  }
+  /** Move a card and its ports without altering its automatic flow slot or the other cards. */
+  const renderCard = (id: string, title: string, kind: string, children: ReactNode) => {
+    const base = geometry.cards.get(id), at = position(id)
+    const style = base && at && (at.x !== base.x || at.y !== base.y)
+      ? { transform: `translate(${at.x - base.x}px, ${at.y - base.y}px)` } : undefined
+    return <NodeCard key={id} id={id} title={title} kind={kind} selected={selected === id} moving={drag?.id === id} style={style}
+      onPointerDown={event => startNode(id, event)} onKeyDown={event => nudgeNode(id, event)}
+      onSelect={event => {
+        if (!swallowClick.current || event.detail === 0) onSelect(id)
+        swallowClick.current = false
+      }}>{children}</NodeCard>
+  }
 
   /** Complete one pending connection. A replaced input and its new link share one Undo step. */
   const connect = (to: MaterialPortRef) => {
@@ -103,7 +152,7 @@ export function MaterialGraphCanvas({ graph, sample, images, drawTexture, select
   /** Render one node with its real evaluated swatch and independent input/output rows. */
   const card = (id: string, title: string, kind: MaterialGraphKind) => {
     const preview = id === 'output' ? sample.output.color : sample.value({ node: id, port: kind === 'number' ? 'value' : 'color' })
-    return <NodeCard key={id} id={id} title={title} kind={kind} selected={selected === id} onSelect={onSelect}>
+    return renderCard(id, title, kind, <>
       <div className={styles.preview} style={{ backgroundColor: typeof preview === 'string' ? preview
         : typeof preview === 'number' ? `hsl(0 0% ${preview * 100}%)` : preview ? encodeMaterialColor(preview) : undefined }}>
         <output>{typeof preview === 'number' ? preview.toFixed(2) : typeof preview === 'string' ? preview : preview && encodeMaterialColor(preview)}</output>
@@ -115,20 +164,38 @@ export function MaterialGraphCanvas({ graph, sample, images, drawTexture, select
           <button key={field} type="button" className={styles.socket} data-direction="in" data-type="image" data-linked="true"
             onClick={() => onSelect(`image:${field}`)}><i data-socket={`image:in:${field}`} aria-hidden="true" /><span>{label} Texture</span></button>)}
       </div>
-    </NodeCard>
+    </>)
   }
   return <div className={styles.graphArea} onKeyDown={event => {
     if (event.key === 'Escape' && (pending || input)) { setPending(undefined); setInput(undefined); setMessage(''); event.stopPropagation() }
   }}>
     <div className={styles.graphStatus}>
-      <span role="status">{message || (pending ? 'Choose an input port' : 'Connect an output to an input')}</span>
+      <span role="status" title={message || undefined}>{message || (pending ? 'Choose an input port' : 'Drag to pan · Scroll to zoom')}</span>
       {selectedLink && <button type="button" disabled={disabled} onClick={() => disconnect(selectedLink.to)}>Disconnect</button>}
+      <div className={styles.zoomControls} role="group" aria-label="Graph navigation">
+        <button type="button" aria-label="Zoom graph out" title="Zoom out" onClick={() => nav.zoom(1 / 1.2)}>−</button>
+        <button type="button" aria-label="Reset graph zoom" title="Reset pan and zoom" onClick={nav.reset}>{Math.round(nav.camera.zoom * 100)}%</button>
+        <button type="button" aria-label="Zoom graph in" title="Zoom in" onClick={() => nav.zoom(1.2)}>+</button>
+        <button type="button" aria-label="Fit graph nodes" title="Fit all nodes" onClick={fit}>Fit</button>
+      </div>
     </div>
-    <div className={styles.graph} role="region" aria-label="Node connections" tabIndex={0}>
-      <div ref={canvas} className={styles.canvas}>
+    <div ref={nav.viewport} className={styles.graph} role="region" aria-label="Node connections" tabIndex={0} data-panning={nav.panning}
+      onPointerDown={nav.startPan} onAuxClick={event => { if (event.button === 1) event.preventDefault() }}
+      onFocusCapture={event => nav.reveal(event.target)}
+      onKeyDown={event => {
+        if (event.target !== event.currentTarget) return
+        const direction = directionFor(event.key)
+        if (direction) nav.pan(-48 * direction[0], -48 * direction[1])
+        else if (event.key === 'f' || event.key === 'F') fit()
+        else if (event.key === '+' || event.key === '=') nav.zoom(1.2)
+        else if (event.key === '-') nav.zoom(1 / 1.2)
+        else return
+        event.preventDefault(); event.stopPropagation()
+      }}>
+      <div ref={canvas} data-graph-canvas="" className={styles.canvas} style={{ transform: `translate(${nav.camera.x}px, ${nav.camera.y}px) scale(${nav.camera.zoom})` }}>
         <svg aria-hidden="true" className={styles.wires}>
           {links.map(({ from, to, color }) => {
-            const start = points.get(from), end = points.get(to)
+            const start = point(from), end = point(to)
             if (!start || !end) return null
             const handle = Math.max(14, Math.min(72, Math.abs(end.x - start.x) * .45))
             return <path key={to} data-link={to} data-type={color} d={`M ${start.x} ${start.y} C ${start.x + handle} ${start.y}, ${end.x - handle} ${end.y}, ${end.x} ${end.y}`} />
@@ -141,11 +208,11 @@ export function MaterialGraphCanvas({ graph, sample, images, drawTexture, select
         <div className={styles.column}>
           {graph.nodes.filter(node => node.kind === 'mix').map(node => card(node.id, materialNodeTitle(node, graph.nodes), node.kind))}
           {images.map(({ input: [slot, label], name, index }) =>
-            <NodeCard key={slot} id={`image:${slot}`} title={`Image Texture · ${label}`} kind="image" selected={selected === `image:${slot}`} onSelect={onSelect}>
+            renderCard(`image:${slot}`, `Image Texture · ${label}`, 'image', <>
               <TexturePreview index={index} draw={drawTexture} />
               <button type="button" className={styles.socket} data-direction="out" data-type="image" data-linked="true"
                 title={name} onClick={() => onSelect(`image:${slot}`)}><i data-socket={`image:out:${slot}`} aria-hidden="true" /><span>{name}</span></button>
-            </NodeCard>)}
+            </>))}
         </div>
         <div className={styles.column}>{card('output', 'Material Output', 'output')}</div>
       </div>
@@ -154,11 +221,14 @@ export function MaterialGraphCanvas({ graph, sample, images, drawTexture, select
 }
 
 /** A graph card owns its selectable header and measured preview and socket elements. */
-function NodeCard({ id, title, kind, selected, onSelect, children }: {
-  id: string; title: string; kind: string; selected: boolean; onSelect(id: string): void; children: ReactNode
+function NodeCard({ id, title, kind, selected, moving, style, onPointerDown, onKeyDown, onSelect, children }: {
+  id: string; title: string; kind: string; selected: boolean; moving: boolean; style?: CSSProperties; children: ReactNode
+  onPointerDown(event: PointerEvent<HTMLButtonElement>): void; onKeyDown(event: KeyboardEvent<HTMLButtonElement>): void
+  onSelect(event: React.MouseEvent<HTMLButtonElement>): void
 }) {
-  return <article aria-label={title} data-node={id} data-kind={kind} className={styles.card}>
-    <button type="button" className={styles.cardTitle} aria-pressed={selected} onClick={() => onSelect(id)}>{title}</button>
+  return <article aria-label={title} data-node={id} data-kind={kind} data-moving={moving} className={styles.card} style={style}>
+    <button type="button" className={styles.cardTitle} aria-pressed={selected} title="Drag or use arrow keys to move"
+      onPointerDown={onPointerDown} onKeyDown={onKeyDown} onClick={onSelect}>{title}</button>
     {children}
   </article>
 }

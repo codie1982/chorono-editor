@@ -54,6 +54,7 @@ import { ModelUvAtlas, ModelUvInspector } from './model3d/uv/ModelUvWorkspace'
 import { ModelTextureInspector, ModelTexturePreview } from './model3d/texture/ModelTextureWorkspace'
 import { ModelMaterialSlots } from './model3d/ModelMaterialSlots'
 import { ModelMaterialNodes, type MaterialNodeSelection } from './model3d/material/ModelMaterialNodes'
+import type { MaterialGraphCamera } from './model3d/material/useMaterialGraphNavigation'
 import { ModelMaterialNodeLibrary } from './model3d/material/ModelMaterialNodeLibrary'
 import { modelMaterialTarget } from './model3d/material/modelMaterialTarget'
 import type { ModelMaterial } from '@/lib/model3d/content/types'
@@ -100,6 +101,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
   const [textureIndex, setTextureIndex] = useState(0)
   const [materialId, setMaterialId] = useState<string>()
   const [materialNode, setMaterialNode] = useState<{ target: string; node: MaterialNodeSelection }>()
+  const materialGraphCameras = useRef(new Map<string, MaterialGraphCamera>())
   const [rigTool, setRigTool] = useState<RigTool>('motion')
   const [rigPreview, setRigPreview] = useState<ModelRigPreview>()
   const [initialCamera] = useState<ModelViewCamera>(() => ({ ...content.owner.model3d!.camera, roll: content.owner.model3d!.camera.roll ?? 0,
@@ -306,7 +308,8 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
     { id: 'materials', title: 'Material Slots', render: () => <div className={styles.modelPanelScroll}>
       <ModelMaterialSlots target={activeObject} slots={materialSlots} active={activeMaterial} onSelect={setMaterialId} />
     </div> },
-    { id: 'material-graph', title: 'Material Graph', closable: false, render: () => <ModelMaterialNodes target={materialTarget} drawTexture={selectedResource?.drawTexturePreview}
+    { id: 'material-graph', title: 'Material Graph', closable: false, render: () => <ModelMaterialNodes target={materialTarget}
+      drawTexture={selectedResource?.drawTexturePreview} cameraMemory={materialGraphCameras.current}
       active={materialNode?.target === materialTarget?.keyRoot ? materialNode?.node : undefined}
       onSelect={selectMaterialNode} disabled={stale} onChange={updateMaterial} /> },
     { id: 'skeleton', title: 'Skeleton', render: () => <div className={styles.modelPanelScroll}>

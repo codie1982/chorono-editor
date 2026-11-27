@@ -1,4 +1,7 @@
+import { MODEL_TEXTURE_INPUTS } from './materialTextureInputs'
+
 export const MAX_MATERIAL_GRAPH_NODES = 24
+export const MATERIAL_GRAPH_POSITION_LIMIT = 16_384
 
 export type MaterialGraphKind = 'base' | 'output' | 'color' | 'mix' | 'number' | 'material'
 export type MaterialGraphNode = { id: string } & (
@@ -10,7 +13,14 @@ export type MaterialGraphNode = { id: string } & (
 export interface MaterialPort { id: string; label: string; type: 'color' | 'number' }
 export interface MaterialPortRef { node: string; port: string }
 export interface MaterialGraphLink { from: MaterialPortRef; to: MaterialPortRef }
-export interface MaterialGraph { version: 1; nodes: readonly MaterialGraphNode[]; links: readonly MaterialGraphLink[] }
+/** Logical canvas pixels before the editor's pan and zoom. Both axes can be negative. */
+export interface MaterialGraphPoint { x: number; y: number }
+export interface MaterialGraph {
+  version: 1; nodes: readonly MaterialGraphNode[]; links: readonly MaterialGraphLink[]
+  /** Optional positions keyed by stable card IDs. Unplaced cards use the automatic layout. */
+  positions?: Readonly<Record<string, MaterialGraphPoint>>
+}
+const imageCards = new Set(MODEL_TEXTURE_INPUTS.map(([slot]) => `image:${slot}` as string))
 
 const color: MaterialPort = { id: 'color', label: 'Color', type: 'color' }
 const number: MaterialPort = { id: 'value', label: 'Value', type: 'number' }
@@ -63,6 +73,7 @@ export function validMaterialGraph(value: unknown): value is MaterialGraph {
     if (!node || typeof node.id !== 'string' || !/^[a-z][a-z0-9_]{0,63}$/i.test(node.id) || ids.has(node.id) || !validNode(node)) return false
     ids.add(node.id)
   }
+  if (graph.positions !== undefined && !validPositions(graph.positions, ids)) return false
   const inputs = new Set<string>()
   const parents = new Map<string, string[]>()
   for (const link of graph.links) {
@@ -88,6 +99,15 @@ export function validMaterialGraph(value: unknown): value is MaterialGraph {
     return true
   }
   return Array.from(ids).every(visit)
+}
+
+/** Accept bounded coordinates for built-ins, live authored nodes and revision-bound image slots. */
+function validPositions(positions: NonNullable<MaterialGraph['positions']>, ids: ReadonlySet<string>): boolean {
+  if (!positions || typeof positions !== 'object' || Array.isArray(positions)) return false
+  const entries = Object.entries(positions)
+  const coordinate = (value: number) => Number.isFinite(value) && Math.abs(value) <= MATERIAL_GRAPH_POSITION_LIMIT
+  return entries.length <= ids.size + imageCards.size && entries.every(([id, point]) =>
+    (ids.has(id) || imageCards.has(id)) && point && coordinate(point.x) && coordinate(point.y))
 }
 
 /** Check typed authored controls. Built-in base and output identities are reserved. */

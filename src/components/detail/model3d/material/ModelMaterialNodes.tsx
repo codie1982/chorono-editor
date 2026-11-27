@@ -4,21 +4,23 @@ import type { ModelMaterial } from '@/lib/model3d/content/types'
 import { evaluateMaterialGraph } from '@/lib/model3d/material/evaluateMaterialGraph'
 import { DEFAULT_MATERIAL_GRAPH, type MaterialGraphNode } from '@/lib/model3d/material/materialGraph'
 import type { Model3DResource } from '@/lib/model3d/types'
-import { MODEL_TEXTURE_INPUTS } from '../texture/ModelTextureWorkspace'
+import { MODEL_TEXTURE_INPUTS } from '@/lib/model3d/material/materialTextureInputs'
 import { ModelTextureInput, type ModelTextureInputSpec } from '../texture/ModelTextureInput'
 import { ModelMaterialPanel } from '../ModelMaterialPanel'
 import { ModelNumber } from '../ModelNumber'
 import { MaterialGraphCanvas, materialNodeTitle } from './MaterialGraphCanvas'
 import { ModelLegacyMaterialLayers } from './ModelLegacyMaterialLayers'
+import type { MaterialGraphCamera } from './useMaterialGraphNavigation'
 import type { ModelMaterialTarget } from './modelMaterialTarget'
 import styles from './ModelMaterialNodes.module.css'
 
 export type MaterialNodeSelection = { kind: 'base' | 'output' } | { kind: 'image'; slot: ModelTextureInputSpec[0] } | { kind: 'node'; id: string }
 
 /** Own the material editor's selected controls and publish one patch per graph or PBR edit. */
-export function ModelMaterialNodes({ target, active, onSelect, disabled, onChange, drawTexture }: {
+export function ModelMaterialNodes({ target, active, onSelect, disabled, onChange, drawTexture, cameraMemory }: {
   target?: ModelMaterialTarget; active?: MaterialNodeSelection; onSelect(node?: MaterialNodeSelection): void
   disabled?: boolean; onChange(patch: Partial<ModelMaterial>): void; drawTexture?: Model3DResource['drawTexturePreview']
+  cameraMemory: Map<string, MaterialGraphCamera>
 }) {
   if (!target) return <section aria-label="Material graph" className={styles.panel}><p className={styles.empty}>Select an editable PBR material in Material Slots.</p></section>
   const graph = target.surface.graph ?? DEFAULT_MATERIAL_GRAPH
@@ -41,9 +43,18 @@ export function ModelMaterialNodes({ target, active, onSelect, disabled, onChang
   const update = (changes: Partial<MaterialGraphNode>) => onChange({ graph: {
     ...graph, nodes: graph.nodes.map(node => node.id === selected?.id ? { ...node, ...changes } as MaterialGraphNode : node),
   } })
+  /** Remove a node, its incident links and its saved placement in one edit. */
+  const remove = (id: string) => {
+    const positions = { ...graph.positions }
+    delete positions[id]
+    onChange({ graph: { ...graph, nodes: graph.nodes.filter(node => node.id !== id),
+      links: graph.links.filter(link => link.from.node !== id && link.to.node !== id),
+      ...(graph.positions ? { positions } : {}) } })
+    onSelect(undefined)
+  }
   return <section aria-label="Material graph" className={styles.panel}>
     <header className={styles.bar} title={target.title}>{target.title}</header>
-    <MaterialGraphCanvas key={target.keyRoot} graph={graph} sample={sample} images={images} drawTexture={drawTexture}
+    <MaterialGraphCanvas key={target.keyRoot} materialKey={target.keyRoot} cameraMemory={cameraMemory} graph={graph} sample={sample} images={images} drawTexture={drawTexture}
       selected={selected?.id ?? (image ? `image:${image.input[0]}` : active?.kind)} disabled={disabled}
       onSelect={select} onChange={next => onChange({ graph: next })} />
     {(active?.kind === 'base' || image || selected) && <aside aria-label="Material node settings" className={styles.settings}>
@@ -69,11 +80,7 @@ export function ModelMaterialNodes({ target, active, onSelect, disabled, onChang
             <ModelNumber label="Roughness" min={0} max={1} step={.01} value={selected.roughness} onChange={roughness => update({ roughness })} />
             <ModelNumber label="Metallic" min={0} max={1} step={.01} value={selected.metalness} onChange={metalness => update({ metalness })} />
           </>}
-          <div className={styles.actions}><button type="button" onClick={() => {
-            onChange({ graph: { ...graph, nodes: graph.nodes.filter(node => node.id !== selected.id),
-              links: graph.links.filter(link => link.from.node !== selected.id && link.to.node !== selected.id) } })
-            onSelect(undefined)
-          }}>Remove node</button></div>
+          <div className={styles.actions}><button type="button" onClick={() => remove(selected.id)}>Remove node</button></div>
         </>}
       </fieldset>
     </aside>}

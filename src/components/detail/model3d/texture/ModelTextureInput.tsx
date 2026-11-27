@@ -1,6 +1,6 @@
 'use client'
 
-import type { MODEL_TEXTURE_INPUTS } from './ModelTextureWorkspace'
+import type { MODEL_TEXTURE_INPUTS } from '@/lib/model3d/material/materialTextureInputs'
 
 export type ModelTextureInputSpec = (typeof MODEL_TEXTURE_INPUTS)[number]
 export interface ModelTextureChoices {

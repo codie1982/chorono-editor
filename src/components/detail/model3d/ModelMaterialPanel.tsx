@@ -3,7 +3,7 @@ import type { PbrSurface } from '@/lib/model3d/material/pbrSurface'
 import type { ModelMaterial } from '@/lib/model3d/content/types'
 import { ModelNumber } from './ModelNumber'
 import { ModelKeyButton } from './ModelAnimationKeyContext'
-import { MODEL_TEXTURE_INPUTS } from './texture/ModelTextureWorkspace'
+import { MODEL_TEXTURE_INPUTS } from '@/lib/model3d/material/materialTextureInputs'
 import { ModelTextureInput, type ModelTextureChoices } from './texture/ModelTextureInput'
 
 /** Compact, keyboard-accessible dark inspector for the shared metallic/roughness

@@ -6,6 +6,19 @@ to an input by dragging or by selecting both socket buttons. Selecting a
 connected input exposes Disconnect. Delete also disconnects a focused
 input. Apply commits the draft to the project.
 
+Drag any node header to place it anywhere on the graph canvas. A focused
+header also moves with the arrow keys. Hold Shift for a larger step. The
+graph stores the new position on release as one undoable edit. Press
+Escape during the drag to restore the original position.
+
+Drag the background or hold the middle mouse button to pan. Scroll to
+zoom around the pointer, or use the zoom buttons to zoom around the
+graph center. Fit frames all visible cards. Click the zoom percentage to
+return to the default origin and 100% scale. With the graph background
+focused, arrow keys pan, + and − zoom, and F fits the cards. The camera
+is local to the material editing session and is shared by wide and
+compact layouts.
+
 ## Source and evaluation
 
 `materialGraph.ts` owns the version 1 node, port and link contracts. Base
@@ -13,6 +26,14 @@ Material and Material Output are built-in nodes. A link stores source and
 destination node IDs plus their local port IDs. Each input accepts one link
 of its own type. An output can feed multiple inputs. Edits reject cycles,
 invalid port directions and incompatible types before committing.
+
+Optional `positions` are keyed by stable card IDs and stored in logical
+graph pixels before the viewport transform. Built-in cards, editable nodes
+and image bindings can all have positions. Files without positions open in
+the automatic layout. Positions do not enter material evaluation or GLB.
+Socket centers are measured relative to their cards. Cables and cards
+share the same graph positions and camera transform, so a move does not
+require remeasuring the DOM at every pointer event.
 
 Base Material exposes Base Color, Specular, Roughness and Metallic. Its
 values come from the current sampled base surface, including existing
