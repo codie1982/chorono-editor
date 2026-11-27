@@ -1,6 +1,9 @@
 import { modelAssetIds } from '../content/modelContent'
 import type { LayerRendererPlugin } from '../../registry/LayerRendererRegistry'
 import { drawEmptyModelScenePreview, isEmptyModelScene } from './EmptyModelScenePreview'
+import { drawImageLayer, drawVideoLayer } from '../../renderer'
+import { videoForLayer } from '../../asset/visual/AssetElementMap'
+import { modelBoxVideoLayer } from '../source/modelBoxView'
 /** Composite a prepared transparent 3D surface through the ordinary 2D paint
  * pipeline (affine, opacity, masks, effects and stacking). Preparation ownership
  * is the same media session used by viewport/final jobs. No lazy async work or
@@ -8,13 +11,24 @@ import { drawEmptyModelScenePreview, isEmptyModelScene } from './EmptyModelScene
 export const modelRendererPlugin: LayerRendererPlugin = {
   id: 'model3d',
   supports: layer => layer.type === 'model3d',
-  mediaDependencies: layer => ({ assetIds: modelAssetIds(layer.model3d) }),
+  mediaDependencies: layer => ({ assetIds: layer.model3d?.boxView?.kind === 'image' || layer.model3d?.boxView?.kind === 'video'
+    ? [layer.model3d.boxView.assetId] : modelAssetIds(layer.model3d) }),
   paint: { alphaSafe: true, regionSafe: true, localBounds: layer => layer.size ? { x: 0, y: 0, width: layer.size.width, height: layer.size.height } : null },
   render: (ctx, layer) => {
     const data = layer.model3d, size = layer.size
+    const boxView = data?.boxView
+    if (size && (boxView?.kind === 'image' || boxView?.kind === 'video')) {
+      const element = boxView.kind === 'image' ? ctx.assets.get(boxView.assetId) : videoForLayer(ctx.assets, layer.id, boxView.assetId)
+      if (element) {
+        if (boxView.kind === 'image') drawImageLayer(ctx.canvas, { ...layer, image: { assetId: boxView.assetId, objectFit: 'cover' } }, ctx.assets)
+        else drawVideoLayer(ctx.canvas, modelBoxVideoLayer(layer)!, ctx.assets)
+        return
+      }
+      if (ctx.assets.finalOutput) throw new Error(`3D box media '${boxView.assetId}' is not prepared.`)
+    }
     const model = data && ctx.assets.modelForAsset?.(data.assetId)
     let renderError: string | undefined
-    if (model && data && size) {
+    if (boxView?.kind !== 'image' && boxView?.kind !== 'video' && model && data && size) {
       try {
         if (ctx.renderMode === 'editor' && !ctx.assets.finalOutput && isEmptyModelScene(data, model))
           drawEmptyModelScenePreview(ctx.canvas, data, model, size.width, size.height, ctx.assets.modelForAsset)
@@ -26,7 +40,8 @@ export const modelRendererPlugin: LayerRendererPlugin = {
     if (ctx.assets.finalOutput) throw new Error(`3D model '${layer.name}' is not prepared; use the media-frame output pipeline.`)
     ctx.canvas.fillStyle = '#334155'; ctx.canvas.fillRect(0, 0, size?.width ?? 400, size?.height ?? 400)
     ctx.canvas.fillStyle = '#e2e8f0'; ctx.canvas.font = '14px sans-serif'
-    const error = renderError || (data && ctx.assets.media?.snapshot().errors[data.assetId])
-    ctx.canvas.fillText(error ? '3D model unavailable — check import/resources' : data?.assetId ? 'Preparing 3D model…' : 'Import a GLB/glTF model', 12, 28)
+    const assetId = boxView?.kind === 'image' || boxView?.kind === 'video' ? boxView.assetId : data?.assetId
+    const error = renderError || (assetId && ctx.assets.media?.snapshot().errors[assetId])
+    ctx.canvas.fillText(error ? '3D box source unavailable — check resources' : assetId ? 'Preparing 3D box…' : 'Import a GLB/glTF model', 12, 28)
   },
 }

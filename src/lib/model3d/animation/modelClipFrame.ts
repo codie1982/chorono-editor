@@ -6,6 +6,7 @@ import { parseTrackTarget } from '../../timeline/TrackTargetParser'
 import { assertModelClipOwnership } from './modelClipOwnership'
 import { sampleModelChannel } from './modelChannels'
 import { primitiveRenderPath } from './modelPrimitiveChannels'
+import { sceneCameraRenderPath } from './modelSceneCameraChannels'
 
 /** Sample private authored placement/camera keys at composition time in ms.
  * Owner startMs anchors the local clock; native Timeline loop/hold interpolation
@@ -28,7 +29,7 @@ export function modelContentFrame(scene: ChronoScene, timeMs: number, base: Over
     for (const track of clip.tracks) {
       const value = evaluateTrack(track, localMs)
       if (value === null) continue
-      const target = parseTrackTarget(track.target)!, renderPath = primitiveRenderPath(data!, target.propertyPath)
+      const target = parseTrackTarget(track.target)!, renderPath = sceneCameraRenderPath(data!, primitiveRenderPath(data!, target.propertyPath))
       const address = `layers.${layer.id}.${renderPath}`
       if (base.has(address)) throw new Error('A supplied root frame conflicts with an internal model clip channel.')
       if (result === base) result = new Map(base)

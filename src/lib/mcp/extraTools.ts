@@ -67,6 +67,24 @@ export const EXTRA_TOOLS: ToolDefinition[] = [
       width: { type: 'integer', minimum: 16, maximum: 2048, description: 'Output width in pixels; aspect ratio is preserved. Default min(1280, composition.width). Output is limited to 4,194,304 pixels; source composition to 16,777,216 pixels.' },
       parameters,
     }, [], true),
+  extra('start_model3d_render',
+    'Start a Chorono Render job for one 3D scene layer at a composition time. The inner scene is exported through its active output camera, even when its 2D box currently displays an image or video. Uses saved Render settings unless a complete settings object is supplied. Returns a jobId immediately after GLB preparation; poll get_model3d_render_job for the image path or error. Does not change scene source. The local Chorono Render service must be running. render_preview and export_sequence remain the editor composition raster tools.', {
+      layerId: { type: 'string', minLength: 1, description: 'Existing model3d layer id, as returned by get_scene.' },
+      timeMs: { type: 'number', minimum: 0, description: 'Composition time in milliseconds; defaults to the current playhead.' },
+      name: exportName,
+      settings: { type: 'object', description: 'Optional complete Chorono Render settings object. Omit to use this 3D layer’s saved Render panel settings or defaults.', additionalProperties: false, required: ['device', 'shader', 'antiAliasing', 'width', 'height', 'format', 'samples', 'threads', 'pbrProfile', 'pbrExposure', 'pbrAmbient', 'pbrDirectional', 'pbrEnvironment', 'toonProfile'], properties: {
+        device: { type: 'string', enum: ['cpu', 'gpu'] }, shader: { type: 'string', enum: ['pbr', 'toon'] }, antiAliasing: { type: 'string', enum: ['standard', 'high'] },
+        width: { type: 'integer', minimum: 32, maximum: 2048 }, height: { type: 'integer', minimum: 32, maximum: 2048 }, format: { type: 'string', enum: ['png', 'jpeg', 'webp'] },
+        samples: { type: 'integer', minimum: 1, maximum: 256 }, threads: { type: 'integer', minimum: 0, maximum: 256 }, pbrProfile: { type: 'string', enum: ['balanced', 'legacy'] },
+        pbrExposure: { type: 'number', minimum: -6, maximum: 6 }, pbrAmbient: { type: 'number', minimum: 0, maximum: 4 }, pbrDirectional: { type: 'number', minimum: 0, maximum: 4 }, pbrEnvironment: { type: 'number', minimum: 0, maximum: 4 }, toonProfile: { type: 'string', enum: ['ramp', 'material', 'legacy'] },
+      } },
+    }, ['layerId']),
+  extra('get_model3d_render_job', 'Read the status of a Chorono Render job started by this MCP connection. A completed job returns its path, size, SHA-256 and warnings; failed jobs return an error. This does not modify the scene.', {
+    jobId: { type: 'string', pattern: '^[a-f0-9-]{36}$', description: 'Job id from start_model3d_render.' },
+  }, ['jobId'], true),
+  extra('cancel_model3d_render', 'Cancel a Chorono Render job started by this MCP connection. A finished job remains finished; an active renderer request is aborted. Does not change the scene or remove completed files.', {
+    jobId: { type: 'string', pattern: '^[a-f0-9-]{36}$', description: 'Job id from start_model3d_render.' },
+  }, ['jobId']),
   extra('render_audio_preview', 'Render an actual stereo WAV preview (up to 10 seconds) through the shared audio mixer. Saves a playable WAV and returns measured peak/RMS/clipping. PNG/evaluate_frame cannot verify audio. Specify timelineIds for state-machine scenes.', { name: exportName, startMs: { type: 'number', minimum: 0, description: 'Mix start time in milliseconds; defaults to zero.' }, durationMs: { type: 'number', exclusiveMinimum: 0, maximum: 10000, description: 'Preview duration in milliseconds; defaults to remaining composition duration capped at 10000.' }, timelineIds, sampleRate: { type: 'integer', enum: [44100, 48000], description: 'Output sample rate in Hz: 44100 or 48000.' } }, [], true),
   extra('export_audio', 'Mix the selected timeline audio to an actual stereo PCM WAV (up to 120 seconds, 24 MB). Applies gain automation, fades, pan and saved master gain. Specify timelineIds for state-machine scenes.', { name: exportName, startMs: { type: 'number', minimum: 0, description: 'Mix start time in milliseconds; defaults to zero.' }, durationMs: { type: 'number', exclusiveMinimum: 0, maximum: 120000, description: 'Export duration in milliseconds; defaults to remaining composition duration capped at 120000.' }, timelineIds, sampleRate: { type: 'integer', enum: [44100, 48000], description: 'Output sample rate in Hz: 44100 or 48000.' } }),
   extra('get_audio_state', 'Read live audio transport, decoded source status, effective source/gain/pan/rate and master meters. Does not mutate playback.', {}, [], true),

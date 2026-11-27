@@ -127,6 +127,7 @@ export class AssetIndex {
   private extractAssetIds(layer: Layer): string[] {
     const ids: string[] = []
     ids.push(...modelAssetIds(layer.model3d))
+    if (layer.model3d?.boxView?.kind === 'image' || layer.model3d?.boxView?.kind === 'video') ids.push(layer.model3d.boxView.assetId)
     if (layer.style?.fill?.image?.assetId) ids.push(layer.style.fill.image.assetId)
     if (layer.image?.assetId)  ids.push(layer.image.assetId)
     if (layer.video?.assetId)  ids.push(layer.video.assetId)

@@ -2,12 +2,12 @@ import type { ToolDefinition } from '../../protocol'
 
 const READERS = new Set(['list_layers', 'list_assets', 'describe_layer', 'describe_timeline', 'get_scene_json',
   'evaluate_at_time', 'list_timelines', 'list_sessions', 'get_capabilities', 'get_scene', 'render_preview',
-  'discard_spline_edit', 'evaluate_frame', 'get_runtime', 'get_audio_state', 'validate_scene'])
+  'discard_spline_edit', 'evaluate_frame', 'get_runtime', 'get_audio_state', 'validate_scene', 'get_model3d_render_job'])
 const APPEND_ONLY = new Set(['add_layer', 'create_object', 'create_timeline', 'clone_timeline', 'add_particle_emitter',
   'create_state_machine', 'add_sm_state', 'add_sm_transition', 'add_parameter', 'add_trigger', 'add_binding',
   'add_parameter_wire', 'clone_layer', 'array_layer', 'add_path', 'add_spline', 'add_audio_clip', 'add_modifier', 'import_asset'])
-const NEW_FILES = new Set(['render_audio_preview', 'export_audio', 'export_runtime', 'export_svg', 'export_sequence'])
-const REMOTE_ASSETS = new Set(['render_preview', 'export_sequence', 'render_audio_preview', 'export_audio', 'normalize_audio_clip', 'prepare_spline_edit'])
+const NEW_FILES = new Set(['render_audio_preview', 'export_audio', 'export_runtime', 'export_svg', 'export_sequence', 'start_model3d_render'])
+const REMOTE_ASSETS = new Set(['render_preview', 'export_sequence', 'render_audio_preview', 'export_audio', 'normalize_audio_clip', 'prepare_spline_edit', 'start_model3d_render'])
 
 /** Conservative behavioral hints for the actual implementation, not the public
  * spelling. Unknown mutators/scripts/batches do not claim idempotency or safety.
@@ -23,7 +23,7 @@ export function toolBehavior(implementationName: string, original?: ToolDefiniti
   const readOnly = READERS.has(implementationName)
   const localNonDestructive = NEW_FILES.has(implementationName) || APPEND_ONLY.has(implementationName)
     || implementationName === 'list_projects' || implementationName === 'prepare_spline_edit'
-  const transport = implementationName === 'control_playback' || implementationName === 'control_runtime'
+  const transport = implementationName === 'control_playback' || implementationName === 'control_runtime' || implementationName === 'cancel_model3d_render'
   return {
     ...original,
     readOnlyHint: readOnly,

@@ -7,6 +7,7 @@ import { assertModelingSource } from '../modeling/poly/primitiveSource'
 import { assertModelMeasurement } from '../measurement/modelMeasurement'
 import { assertModelRenderSettings } from '../renderSettings/modelRenderSettings'
 import { assertSceneObjects } from './modelSceneObjects'
+import { assertModelBoxView } from './modelBoxView'
 /** Source box dimensions in composition pixels, independently of GPU surface resolution. */
 export const MAX_MODEL_BOX_SIDE = 4096
 /** Fresh owned source defaults; camera points at the imported framing center. */
@@ -24,6 +25,7 @@ export function newModelLayer(id: string, assetId = '', name = '3D Model'): Laye
  * presentation size prevents runaway allocations. */
 export function validateModel(data: Model3DData): void {
   validateModelPlacement(data)
+  if (data.boxView) assertModelBoxView(data.boxView)
   if (data.render) assertModelRenderSettings(data.render)
   if (data.sceneObjects) assertSceneObjects(data.sceneObjects)
   if (data.version === 3 || data.version === 4) {
