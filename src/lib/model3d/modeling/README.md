@@ -399,3 +399,14 @@ Sayısal kabul `stack/polyStack.test.ts`, MCP kabulü
 Sabit output kamerası yükseltilmiş mesh'i de kadraja alır. Gerçek UI'da üç
 modifier, sayısal Commit/Cancel, local/main Undo/Redo, geçersiz sıra,
 Apply Through, Collapse/Undo, portable yeniden açma ve raster incelendi.
+
+Fingerprint corner winding'i de içerir. Bu yüzden bağlı bir downstream aşamanın
+önündeki XForm yansımasını değiştirmek explicit yeniden bağlama gerektirebilir;
+kimlikler aynı kalsa da fingerprint sessizce yenilenmez. İlk Select profilinde
+kullanıcı Capture/Select all/none ile mevcut input'a açıkça bağlanır.
+
+Q1-E birleşik kabulü `4e76963b` kaynak commit'ine bağlandı. Tam 653 dosya /
+4554 test, TypeScript, MCP build, production build ve kardeş paket compatibility
+kontrolü geçti. Browser üretim bileşenleriyle UI/Undo/portable/raster kabulü
+geçti. Electron smoke bu checkout'ta Playwright ve paket uygulama bulunmadığı
+için çalışmadı. Ayrıntılar [Q1-E kabul kaydında](../../../../docs/acceptance/model3d-q1-e.json).

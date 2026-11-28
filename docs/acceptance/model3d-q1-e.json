@@ -1,0 +1,151 @@
+{
+  "date": "2026-11-28",
+  "branch": "codex/editor-v0.6.3",
+  "sourceCommit": "4e76963b7f476747ee50a79f03b02ffcb549cde3",
+  "implementationCommit": "57381f442f4160c2e7a60723c5559cece6ae35b6",
+  "status": "accepted-static-native-profile",
+  "scope": "Q1-E static retained-base Edit Poly, hard vertex Select and local XForm modifier stack",
+  "references": [
+    {
+      "file": "docs/tr/references/chorono-3d-teknik-el-kitabi-v1.pdf",
+      "sections": [
+        "8.1",
+        "9.1"
+      ],
+      "pages": [
+        30,
+        31,
+        35
+      ]
+    },
+    {
+      "file": "docs/tr/references/chorono-3d-model-edit-modifier-teknik-el-kitabi-v1.pdf",
+      "sections": [
+        "9",
+        "10",
+        "M04",
+        "M47",
+        "M48"
+      ],
+      "pages": [
+        11,
+        12,
+        13,
+        24
+      ]
+    }
+  ],
+  "architecture": {
+    "owningDomain": "src/lib/model3d/modeling/stack",
+    "sharedRunner": [
+      "src/lib/modifiers/Modifier.ts",
+      "src/lib/modifiers/ModifierRegistry.ts",
+      "src/lib/modifiers/ModifierStack.ts"
+    ],
+    "source": "PrimitiveObject.modifierStack v1 with existing retained geometry/editableMesh base",
+    "legacy": "Standalone Q1-C M48 is adapted without mutation on read; explicit stack mutations adopt the same IDs and operations",
+    "order": "source-to-output storage, reversed visible list",
+    "cache": "Eight entries and conservative 16 MiB CPU payload estimate; immutable base field references and canonical record/output signatures; invalidate changed stage and downstream",
+    "commands": [
+      "Model3DContentCommand",
+      "Model3DStackActions",
+      "Model3DExtrudeActions"
+    ],
+    "preview": "useModelCommandPreview shared by Extrude and stack numeric controls, exclusive transaction lease and last-good output"
+  },
+  "automated": [
+    {
+      "command": "npm test -- --maxWorkers=4",
+      "result": "passed",
+      "files": 653,
+      "tests": 4554,
+      "seconds": 49.92,
+      "loopbackTestAccess": true
+    },
+    {
+      "command": "npm run mcp:build",
+      "result": "passed",
+      "existingWarnings": "Three spline worker import.meta warnings in the CommonJS bundle"
+    },
+    {
+      "command": "npm run build",
+      "result": "passed"
+    },
+    {
+      "command": "npx tsc --noEmit --pretty false",
+      "result": "passed"
+    },
+    {
+      "command": "npm run compat:check -- --workspace /Users/nilayerol/developer/caamtscr",
+      "result": "passed",
+      "unregisteredPackages": "unverified"
+    },
+    {
+      "command": "npm run desktop:smoke",
+      "result": "unavailable",
+      "reason": "The checkout has no playwright dependency or build/desktop packaged Electron application; the script stops at ERR_MODULE_NOT_FOUND before launching an app"
+    }
+  ],
+  "fixtures": [
+    "Legacy M48 read leaves source unchanged, explicit general stack adoption retains operations and cap IDs",
+    "Extrude appends to an enabled tail Edit Poly or creates a new output Edit Poly; empty M48 can be added",
+    "Hard mask leaves unselected vertices fixed; empty Select selects none; disabled Select restores the incoming mask",
+    "Pivot/gizmo conjugation maps local translation through the rotated frame; transform followed by inverse returns base positions within 1e-10 m",
+    "Inverse-transpose normals remain unit length; mixed planar faces recompute normals perpendicular to deformed edges",
+    "Negative determinant reverses loops with stable entity/corner IDs, preserves UV coordinates and reverses generated Mikk tangent handedness",
+    "Authored UV winding intent reverses with the loop; UV quality does not falsely classify reflected faces as folded",
+    "Scaling after Extrude produces cap Y=4 m while scaling before Extrude produces Y=2 m; upstream primitive dimensions replay",
+    "Invalid reorder/remove reports Needs Rebind without mutating source; singular, partial reflected mask and nonplanar outputs refuse",
+    "Unknown strategies, duplicate IDs, ambiguous legacy/general recipes, dormant malformed UV overrides and null legacy M48 refuse",
+    "UV0/UV1 and material overrides survive appended stages; Apply Through preserves prefix mask, UV/slots and IDs for the suffix; Collapse bakes full output",
+    "Unchanged evaluator prefixes retain checkpoint identity; repeated evaluations do not accumulate transforms",
+    "Native commands restore exact Undo/Redo source, portable JSON reopens in ModelClipDraft and detached clones preserve evaluated output",
+    "MCP catalog, fresh source-read gate, typed stack schema, native action dispatch and stale layer CAS rejection",
+    "First numeric Enter flushes blur and commits once; Esc cancels; invalid singular preview keeps history/source and blocks Commit"
+  ],
+  "manualBrowser": {
+    "fixtureEntry": "src/lib/model3d/modeling/poly/browser-editable-mesh.tsx",
+    "prepare": "node scripts/model3d/prepare-mesh-browser.mjs /private/tmp/chorono-q1e-browser",
+    "browser": "Chrome",
+    "query": "?shape=plane&framed=1",
+    "compositionPixels": [
+      480,
+      360
+    ],
+    "productionComponents": [
+      "ItemDetailWorkspace",
+      "ModelDetailWorkspace",
+      "ModelViewport",
+      "ModelModifierStackPanel",
+      "ModelEditPolyPanel"
+    ],
+    "observed": [
+      "Existing Extrude is displayed as an Edit Poly row and its amount supports local preview/Cancel",
+      "Select none and Select all alter the downstream XForm mask; XForm translation of 100 cm is persisted as 1 local metre",
+      "A first numeric Enter commits directly with one local Undo entry after the Enter/blur regression fix",
+      "Local Undo restores Translation Y=0 and Redo restores 100 cm",
+      "Scale X=0 shows Singular XForm scale, blocks Commit and main Apply, and Esc preserves previous source/history",
+      "Edit Poly, Select and XForm can be added; visible list is reversed from evaluation order",
+      "Moving Select after topology-changing Extrude fails with Needs Rebind and retains the original order",
+      "XForm enable/disable succeeds; Apply Through bakes its prefix while preserving Select and Edit Poly; Undo restores all three rows",
+      "Collapse All produces Editable Mesh base with no rows; Undo restores the complete stack",
+      "Apply & Return creates one main Undo entry; Main Undo restores original v4 Plane, Main Redo restores v5 stack and 8/12/5 output",
+      "Save & reopen source serializes/parses into a new editor document; reopening detail displays all three rows and their values",
+      "Final XForm -> Select -> Edit Poly output retains 8 vertices, 12 edges, 5 faces, four border edges and Y range 1..3 metres",
+      "Production raster from the reopened portable source yields a warning-free 6767-byte PNG with the full prism visibly in frame",
+      "Frame selection fits the final mesh in the viewport; stack rows and source base were visually inspected"
+    ]
+  },
+  "profileLimits": [
+    "Static object-local 3D stack with at most 32 rows and at most 32 operations per Edit Poly",
+    "Select uses explicit vertex IDs and binary weights; volume/soft masks and animated modifier parameters remain later profiles",
+    "One enabled flag applies to both viewport and raster; separate viewport/render toggles and quality levels remain later profiles",
+    "XForm inputs use local metres, XYZ degrees and signed scale of magnitude 1e-6..1000; other vectors are finite and bounded to +/-1e5",
+    "Partial-mask negative determinant is rejected; mixed faces must remain valid planar polygons, and general cross-face collision auditing is outside this XForm profile",
+    "Topology fingerprints include corner winding; a reflected upstream row may require explicit rebinding of previously bound downstream stages",
+    "No implicit rebind, guessed vertex indices, async workers, cross-object dependencies or stateful modifier clocks",
+    "Released Player/runtime packages retain editable-poly-3d unsupported status; native portable and raster accept the source",
+    "Packaged Electron smoke could not run in this checkout; browser production-component acceptance passed",
+    "Preview latency and peak heap were not benchmarked; cache limits are conservative payload estimates"
+  ]
+}
