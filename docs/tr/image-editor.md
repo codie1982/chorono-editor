@@ -128,9 +128,23 @@ Kaydedilen tarif, seçili bölgenin halkalarını saklar. Magic Wand seçimi ve
 Yatay ve dikey cetveller belge pikselini gösterir. Cetvel şeritleri viewport
 kenarında sabittir. Zoom, Pan ve kaydırma tuvali hareket ettirdiğinde işaretler
 tuvalin ekrandaki konumunu izler. **Fit** yakınlaştırmayı sığdırır ve kaydırma
-konumunu tuvalin başlangıcına getirir. Texture Mode, 2D'nin `Rulers` bileşeni
-ve `useCanvasViewportMetrics` konum hesabını kullanır. Cetveller salt okunur
-görünüm kontrolleridir.
+konumunu tuvalin başlangıcına getirir.
+
+- Üst cetvelden dikey, sol cetvelden yatay kılavuz çek. Kılavuz konumu tam
+  belge pikseline yuvarlanır. Sürüklerken Escape işlemi iptal eder. Bırakılan
+  kılavuz tek Undo adımı olarak kaydedilir.
+- Cetvel köşesindeki **+**, ortak Guide controls panelini açar. Buradan
+  konum, görünürlük ve kilidi düzenle veya bir kılavuzu sil. Panel açıkken
+  kilitsiz çizgiyi doğrudan sürükleyebilirsin.
+- **Snap to guides**, dikdörtgen seçim uçlarını, Lasso örneklerini ve
+  sürüklenen piksel seçiminin kenarlarını görünür kılavuzlara yaklaştırır.
+  Ortak 2D snap motoru 12 CSS pikseli tolerans olarak kullanır. Kilitli
+  kılavuz yakalama hedefi olarak kalır. Yakalanan çizgi sarı görünür.
+- Kılavuzlar `editorGuides` alanında Texture Mode belgesine kaydedilir.
+  Sprite kareleri aynı kılavuzları paylaşır. PNG ve sprite sheet çıktıları
+  belgenin raster içeriğinden üretilir.
+  2D ve Texture Mode cetveli, çizgi ve yönetim bileşenlerini, native
+  pointer sahipliğini ve snap çözümünü paylaşır.
 
 Standalone `/texture` aynı oluştur/aç/çiz/kaydet/export ekranıdır; ana sahnenin
 asset listesini veya Apply'ını taşımaz. Taslaklar otomatik diske kaydedilmez.

@@ -1,4 +1,5 @@
 'use client'
+import { DEFAULT_SNAP_RADIUS_PX } from '@/lib/snap/SnapEngine'
 import { useState, useMemo, useEffect } from 'react'
 import { validGridSpacing } from '@/lib/snap/gridSettings'
 import { readViewportGrid, writeViewportGrid, VIEWPORT_GRID_STORAGE_KEY } from '@/lib/snap/ViewportGridPreferences'
@@ -57,7 +58,7 @@ export interface SnapSettings {
 
 const DEFAULTS: SnapSettings = {
   enabled:  true,
-  radiusPx: 12,
+  radiusPx: DEFAULT_SNAP_RADIUS_PX,
   targets: {
     grid:    false,
     objects: true,

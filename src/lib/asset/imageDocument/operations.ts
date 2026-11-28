@@ -1,4 +1,6 @@
 import type { ImageDocumentLayer, LayeredImageDocument, ImageOperation } from './types'
+import type { SceneGuide } from '../../geometry/guides/SceneGuide'
+import { makeGuideData } from '../../geometry/guides/sceneGuideData'
 import { assertImageDocument } from './validation'
 import { Matrix2D } from '../../geometry/Matrix2D'
 import { layerTransformMatrix } from '../../geometry/layerTransformMatrix'
@@ -21,6 +23,7 @@ export type ImageEdit =
   |{kind:'removeFrame';id:string}
   |{kind:'moveFrame';id:string;direction:-1|1}
   |{kind:'metadata';name?:string;fps?:number}
+  |{kind:'guides';guides:readonly SceneGuide[]}
 /** Immutable native image command calculation. Source/frame order is authored
  * back-to-front; a frame copy deep-copies recipe IDs. Locks protect content,
  * mask and structure edits; visibility/name/unlock remain deliberate controls.
@@ -60,6 +63,7 @@ export function editImageDocument(source:LayeredImageDocument,edit:ImageEdit):La
     case 'removeFrame':{if(source.frames.length===1)throw new Error('Keep at least one frame.');const clean=(cels:ImageDocumentLayer['cels'])=>Object.fromEntries(Object.entries(cels).filter(([id])=>id!==edit.id))
       next={...source,frames:source.frames.filter(id=>id!==edit.id),layers:source.layers.map(l=>({...l,cels:clean(l.cels),...(l.mask?{mask:{...l.mask,cels:clean(l.mask.cels)}}:{})}))};break}
     case 'moveFrame':{const frames=[...source.frames],a=frames.indexOf(edit.id),b=a+edit.direction;if(a<0||b<0||b>=frames.length)return source;[frames[a],frames[b]]=[frames[b],frames[a]];next={...source,frames};break}
+    case 'guides':next={...source,editorGuides:makeGuideData(source.editorGuides,edit.guides)};break
     case 'metadata':next={...source,...(edit.name!==undefined?{name:edit.name}:{}),...(edit.fps!==undefined?{fps:edit.fps}:{})};break
   }
   assertImageDocument(next);return next

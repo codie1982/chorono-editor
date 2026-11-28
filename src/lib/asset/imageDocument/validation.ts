@@ -1,3 +1,4 @@
+import { assertSceneGuides } from '../../geometry/guides/sceneGuideData'
 import type { Asset } from '../../types'
 import { IMAGE_CLIP_VERTEX_LIMIT,type LayeredImageDocument } from './types'
 export const IMAGE_DOCUMENT_LIMITS = Object.freeze({dimension:2048,layers:64,frames:64,operations:10000,points:100000,sourceChars:12*1024**2})
@@ -22,6 +23,8 @@ export function assertImageDocument(value:unknown):asserts value is LayeredImage
     ||!finite(value.width,1,2048)||!Number.isInteger(value.width)||!finite(value.height,1,2048)||!Number.isInteger(value.height)
     ||!finite(value.fps,1,60)||!Array.isArray(value.frames)||!value.frames.length||value.frames.length>64||!value.frames.every(id)
     ||new Set(value.frames).size!==value.frames.length||!Array.isArray(value.layers)||value.layers.length>64)fail()
+  assertSceneGuides(value.editorGuides)
+  if(value.editorGuides?.guides.some(guide=>!Number.isInteger(guide.position)))throw new Error('Texture guides require integer document-pixel positions.')
   const frames=new Set(value.frames as string[]),layers=new Map<string,Record<string,unknown>>(),ids=new Set<string>();let operations=0,points=0,clipVertices=0
   const cels=(input:unknown,mask=false)=>{
     if(!record(input))fail()

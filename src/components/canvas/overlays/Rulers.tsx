@@ -58,7 +58,7 @@ export function Rulers({ composition, zoom, pan, containerEl, canvasEl, metrics,
         title={onBeginGuide ? `Click or drag the ${track.horizontal ? 'x' : 'y'} ruler to add a ${track.horizontal ? 'vertical' : 'horizontal'} guide. Enter adds at the ruler center.` : undefined}
         className={`absolute top-0 left-0 bg-gray-900/95 border-gray-700 z-20 outline-none focus-visible:ring-2 focus-visible:ring-cyan-300 ${track.horizontal ? 'right-0 border-b' : 'bottom-0 border-r'}`}
         style={{ height: track.horizontal ? THICK : undefined, width: track.horizontal ? undefined : THICK,
-          pointerEvents: onBeginGuide ? 'auto' : 'none', cursor: onBeginGuide ? track.horizontal ? 'col-resize' : 'row-resize' : undefined }}
+          pointerEvents: onBeginGuide ? 'auto' : 'none', touchAction: onBeginGuide ? 'none' : undefined, cursor: onBeginGuide ? track.horizontal ? 'col-resize' : 'row-resize' : undefined }}
         onPointerDown={event => { if (event.button === 0) onBeginGuide?.(track.axis, event) }}
         onKeyDown={event => {
           event.stopPropagation()
@@ -83,7 +83,7 @@ export function Rulers({ composition, zoom, pan, containerEl, canvasEl, metrics,
     })}
     {onManageGuides && <button aria-label="Manage guides" title="Add and manage guides" onPointerDown={event => event.stopPropagation()}
       onClick={onManageGuides} className="absolute top-0 left-0 z-30 bg-gray-800 text-cyan-200 text-[10px] focus-visible:ring-2 focus-visible:ring-cyan-300"
-      style={{ width: THICK, height: THICK }}>+</button>}
+      style={{ width: THICK, height: THICK, minHeight: 0, padding: 0, border: 0, borderRadius: 0 }}>+</button>}
     {!!selectedLines.length && <div className="absolute inset-0 pointer-events-none z-10">
       {selectedLines.map((position, index) => position >= THICK && position <= (index < 2 ? frame.width : frame.height)
         ? <div key={index} className="absolute border-dashed border-blue-400/30" style={index < 2

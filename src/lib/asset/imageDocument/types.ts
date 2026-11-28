@@ -1,4 +1,5 @@
 import type { Vec2 } from '../../geometry/CoordinateSystem'
+import type { SceneGuideData } from '../../geometry/guides/SceneGuide'
 import type { Transform } from '../../types/core'
 /** Image-document source uses canvas pixels, Y down; UV adapters remain separate.
  * Only recipes/asset IDs are serialized. No decoded pixels, DOM or GPU handles. */
@@ -38,5 +39,7 @@ export interface LayeredImageDocument {
   schemaVersion:1|2|3|4; id:string; name:string; width:number; height:number; fps:number
   /** Stable ordered frame IDs; every frame shares canvas size and registration. */
   frames:readonly string[]; layers:readonly ImageDocumentLayer[]
+  /** Editor-only lines at integer document-pixel edges, shared by all frames. */
+  editorGuides?:SceneGuideData
 }
 export interface ImageDocumentPackage { format:'chorono-image'; version:1; document:LayeredImageDocument; assets:import('../../types').Asset[] }

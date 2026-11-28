@@ -1,5 +1,7 @@
-import { useEffect,useImperativeHandle,useMemo,useRef,useState,useSyncExternalStore,type Ref } from 'react'
+import { useCallback,useEffect,useImperativeHandle,useMemo,useRef,useState,useSyncExternalStore,type Ref } from 'react'
 import { ImageDocumentRenderer,ImageDocumentStore,editImageDocument,imageLayerMatrix,imageId,imageSelectionFromDrag,imagePixelMoveEdit,type ImageSelection,type ImageStroke,type ImagePoint,type ImageEdit,type ImageDocumentSnapshot } from '@/lib/asset/imageDocument'
+import type { Guide } from '@/lib/snap/AlignmentGuides'
+import { snapImageGuideRect } from '@/lib/asset/imageDocument/guideSnap'
 import { imageLassoSelection,imagePixelTransformEdit,imageSelectionClip,imageSelectionContains,imageSelectionFromRings,translateImageSelection } from '@/lib/asset/imageDocument/selection'
 import { sampleRasterRegion } from '@/lib/asset/imageDocument/sampleRasterRegion'
 import { captureImageSelection,imageClipboard } from '@/lib/asset/imageDocument/clipboard'
@@ -20,16 +22,18 @@ interface PixelTransformDraft {
   scaleX:string
   scaleY:string
 }
-interface Gesture { pointer:number; source:ImageDocumentSnapshot; frame:string; layer:string; mask:boolean; start:ImagePoint; matrix:Matrix2D; tool:ImageTool; stroke?:ImageStroke; lasso?:LassoPath; delta?:{x:number;y:number}; selection?:ImageSelection;copy?:boolean;scroll?:{x:number;y:number};client:{x:number;y:number} }
+interface Gesture { pointer:number; source:ImageDocumentSnapshot; frame:string; layer:string; mask:boolean; start:ImagePoint; end?:ImagePoint; snaps?:readonly Guide[]; matrix:Matrix2D; tool:ImageTool; stroke?:ImageStroke; lasso?:LassoPath; delta?:{x:number;y:number}; selection?:ImageSelection;copy?:boolean;scroll?:{x:number;y:number};client:{x:number;y:number} }
 /** One pointer capture owns a transient recipe/move preview. Commit is one
  * source command on pointer-up; Escape/cancel/source changes discard it. Draw
  * is RAF-coalesced, independent of event frequency and ordinary scene history.
  * Native painting stays fixed-resolution; pan/zoom changes only CSS inspection. */
-export function ImageCanvas({store,frame,selected,target,tool,brush,tolerance,images,zoom,onZoom,onion,maskView,onBusy,onError,clipboardShortcut,disabled=false}:{store:ImageDocumentStore;frame:string;selected:string;target:'paint'|'mask';tool:ImageTool;brush:ImageBrushSettings;tolerance:number;images:ReadonlyMap<string,CanvasImageSource>;zoom:number;onZoom:(n:number)=>void;onion:boolean;maskView:boolean;onBusy:(b:boolean)=>void;onError:(s:string)=>void;clipboardShortcut:Ref<ImageClipboardShortcut>;disabled?:boolean}){
+export function ImageCanvas({store,frame,selected,target,tool,brush,tolerance,snapGuides,images,zoom,onZoom,onion,maskView,onBusy,onError,clipboardShortcut,disabled=false}:{store:ImageDocumentStore;frame:string;selected:string;target:'paint'|'mask';tool:ImageTool;brush:ImageBrushSettings;tolerance:number;snapGuides:boolean;images:ReadonlyMap<string,CanvasImageSource>;zoom:number;onZoom:(n:number)=>void;onion:boolean;maskView:boolean;onBusy:(b:boolean)=>void;onError:(s:string)=>void;clipboardShortcut:Ref<ImageClipboardShortcut>;disabled?:boolean}){
   const canvas=useRef<HTMLCanvasElement>(null),gesture=useRef<Gesture|null>(null),raf=useRef<number|null>(null)
   const [viewport,setViewport]=useState<HTMLDivElement|null>(null)
   const [selection,setSelection]=useState<ImageSelection|null>(null)
   const clipboardJob=useRef<AbortController|null>(null)
+  const [guideDragging,setGuideDragging]=useState(false)
+  const onGuideBusy=useCallback((value:boolean)=>{setGuideDragging(value);onBusy(value)},[onBusy])
   const [capturing,setCapturing]=useState(false)
   const [transform,setTransform]=useState<PixelTransformDraft|null>(null)
   const canPaste=useSyncExternalStore(imageClipboard.subscribe,imageClipboard.getSnapshot,()=>false)
@@ -78,14 +82,14 @@ export function ImageCanvas({store,frame,selected,target,tool,brush,tolerance,im
   const cancel=()=>{gesture.current=null;onBusy(false);redraw()}
   /** Explicit pixel edit controls share the same recipe/Undo path as dragging. */
   const movePixels=(delta:{x:number;y:number},copy=false)=>{
-    if(disabled||gesture.current||clipboardJob.current||!selection)return
+    if(disabled||guideDragging||gesture.current||clipboardJob.current||!selection)return
     try{if(target==='mask')throw new Error('Choose Paint image to move pixels. Masks retain their separate Move layer control.')
       const edit=imagePixelMoveEdit(store.getSnapshot().document,selected,frame,selection,delta,copy)
       if(edit){store.edit(edit);setSelection(translateImageSelection(selection,delta))}
     }catch(error){onError(String(error))}
   }
   const deletePixels=()=>{
-    if(disabled||gesture.current||clipboardJob.current||!selection)return
+    if(disabled||guideDragging||gesture.current||clipboardJob.current||!selection)return
     try{eraseSelection(selection)}catch(error){onError(String(error))}
   }
   /** Clear a document-space rectangle in the active cel as one source edit. */
@@ -97,7 +101,7 @@ export function ImageCanvas({store,frame,selected,target,tool,brush,tolerance,im
   /** Publish captured pixels only after a successful Cut. A stale or failed
    * capture leaves both the previous clipboard and original pixels intact. */
   const copyPixels=async(cut:boolean)=>{
-    if(disabled||transforming||gesture.current||clipboardJob.current||!clipboardTarget||!selection)return
+    if(disabled||guideDragging||transforming||gesture.current||clipboardJob.current||!clipboardTarget||!selection)return
     const controller=new AbortController(),source=store.getSnapshot()
     clipboardJob.current=controller
     setCapturing(true);onBusy(true);onError('')
@@ -119,7 +123,7 @@ export function ImageCanvas({store,frame,selected,target,tool,brush,tolerance,im
   }
   /** Paste at the stored document origin, then select the placed rectangle. */
   const pastePixels=()=>{
-    if(disabled||transforming||gesture.current||clipboardJob.current||!clipboardTarget||!canPaste)return
+    if(disabled||guideDragging||transforming||gesture.current||clipboardJob.current||!clipboardTarget||!canPaste)return
     try{
       onError('')
       const placed=imageClipboard.paste(store,selected,frame)
@@ -137,7 +141,7 @@ export function ImageCanvas({store,frame,selected,target,tool,brush,tolerance,im
   useEffect(()=>{if(gesture.current&&(gesture.current.source!==store.getSnapshot()||gesture.current.frame!==frame))cancel()},[document,frame])
   const preview=():typeof document=>{
     if(transformPreview?.document)return transformPreview.document
-    const g=gesture.current;if(!g||g.tool==='pan')return document
+    const g=gesture.current;if(!g||g.tool==='pan'||g.tool==='select'||g.tool==='lasso')return document
     if(g.stroke)return editImageDocument(g.source.document,{kind:'operation',id:g.layer,frame:g.frame,mask:g.mask,operation:g.stroke})
     const change=moveEdit(g);return change?editImageDocument(g.source.document,change):document
   }
@@ -159,14 +163,36 @@ export function ImageCanvas({store,frame,selected,target,tool,brush,tolerance,im
     return {x:Math.max(-document.width,Math.min(document.width*2,x)),
       y:Math.max(-document.height,Math.min(document.height*2,y)),pressure:event.pointerType==='pen'?Math.max(.01,event.pressure):1}
   }
+  /** Apply the same snapped point/edge to pointer preview and final release. */
+  const sampleSelection=(g:Gesture,p:ImagePoint,client:{x:number;y:number},final=false)=>{
+    const moving=g.tool==='pixels'?g.selection:undefined
+    if(moving&&client.x===g.client.x&&client.y===g.client.y){
+      g.delta={x:0,y:0};g.snaps=[];return
+    }
+    const raw=moving?{x:moving.x+p.x-g.start.x,y:moving.y+p.y-g.start.y,width:moving.width,height:moving.height}
+      :{x:p.x,y:p.y,width:0,height:0}
+    const snapped=snapGuides?snapImageGuideRect(g.source.document,raw,zoom):undefined
+    const position=snapped?.point??raw
+    g.snaps=snapped?.guides
+    if(moving)g.delta={x:position.x-moving.x,y:position.y-moving.y}
+    else{
+      g.end={...p,x:position.x,y:position.y}
+      g.lasso?.append(g.end,client,final)
+    }
+  }
   const finish=(event:React.PointerEvent)=>{
     const g=gesture.current;if(!g||g.pointer!==event.pointerId)return
     gesture.current=null;onBusy(false)
     try{
       if(g.source!==store.getSnapshot()||g.frame!==frame)throw new Error('Image source changed during the gesture. Stroke cancelled.')
-      if(g.tool==='select'){setSelection(imageSelectionFromDrag(g.start,{x:g.start.x+(g.delta?.x??0),y:g.start.y+(g.delta?.y??0)},document.width,document.height));redraw();return}
+      if(g.tool==='select'||g.tool==='lasso'||g.tool==='pixels'){
+        sampleSelection(g,point(event),{x:event.clientX,y:event.clientY},true)
+      }
+      if(g.tool==='select'){
+        setSelection(imageSelectionFromDrag(g.start,g.end??g.start,document.width,document.height))
+        redraw();return
+      }
       if(g.lasso){
-        g.lasso.append(point(event),{x:event.clientX,y:event.clientY},true)
         setSelection(imageLassoSelection(g.lasso.points(),document.width,document.height))
         redraw();return
       }
@@ -191,9 +217,10 @@ export function ImageCanvas({store,frame,selected,target,tool,brush,tolerance,im
         operation:{kind:'fill',id:imageId(),mode:'paint',color:brush.color,opacity:brush.opacity,clip:region}})
     }
   }
-  const active=gesture.current,blocked=disabled||capturing||transforming||!!active
+  const active=gesture.current,guideToolsDisabled=disabled||capturing||transforming||!!active
+  const blocked=guideToolsDisabled||guideDragging
   const freehand=active?.lasso?.points()
-  const outline=active?.tool==='select'?imageSelectionFromDrag(active.start,{x:active.start.x+(active.delta?.x??0),y:active.start.y+(active.delta?.y??0)},document.width,document.height)
+  const outline=active?.tool==='select'?imageSelectionFromDrag(active.start,active.end??active.start,document.width,document.height)
     :active?.tool==='pixels'&&active.selection?translateImageSelection(active.selection,active.delta??{x:0,y:0}):selection
   const rings=transformPreview?.change?.outline??outline?.path?.rings
   return <div className={styles.viewportFrame}><div className={styles.viewport} ref={setViewport} onKeyDown={e=>{
@@ -201,7 +228,7 @@ export function ImageCanvas({store,frame,selected,target,tool,brush,tolerance,im
       if(e.key==='Escape'){e.preventDefault();e.stopPropagation();finishTransform(false)}
       return
     }
-    if(capturing||(e.target as HTMLElement).closest('input,select,textarea'))return
+    if(e.defaultPrevented||guideDragging||capturing||(e.target as HTMLElement).closest('input,select,textarea'))return
     if(e.key==='Escape'&&(gesture.current||selection)){e.preventDefault();e.stopPropagation();if(gesture.current)cancel();else setSelection(null)}
     else if(!disabled&&!gesture.current&&(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='a'){e.preventDefault();e.stopPropagation();setSelection({x:0,y:0,width:document.width,height:document.height})}
     else if(!disabled&&!gesture.current&&selection&&(e.key==='Delete'||e.key==='Backspace')){e.preventDefault();e.stopPropagation();deletePixels()}
@@ -213,19 +240,23 @@ export function ImageCanvas({store,frame,selected,target,tool,brush,tolerance,im
       <canvas ref={canvas} className={styles.canvas} width={document.width} height={document.height} style={{width:document.width*zoom,height:document.height*zoom,cursor:tool==='pan'?'grab':tool==='move'||tool==='pixels'?'move':'crosshair'}}
         tabIndex={0} aria-label="Image painting canvas"
         onPointerDown={e=>{
-          if(disabled||transforming||e.button!==0&&e.button!==1||gesture.current||clipboardJob.current)return
+          if(disabled||guideDragging||transforming||e.button!==0&&e.button!==1||gesture.current||clipboardJob.current)return
           e.preventDefault();e.currentTarget.focus({preventScroll:true});onError('')
           const active=e.button===1?'pan':tool,source=store.getSnapshot(),layer=source.document.layers.find(l=>l.id===selected)
           try{
             if(active==='wand'||active==='flood'){sampleRegion(active,point(e));return}
             if(!['pan','select','lasso'].includes(active)&&(!layer||!layer.visible||layer.locked))throw new Error('Select a visible, unlocked layer.')
             if(active==='pixels'&&(target==='mask'||layer?.kind!=='raster'||!selection))throw new Error('Select image pixels on a raster layer first. Pixel moves do not move masks or group composites.')
-            const start=point(e),matrix=['pan','select','lasso'].includes(active)?Matrix2D.identity():imageLayerMatrix(document,selected,target==='mask').invert()
+            const rawStart=point(e)
+            const acquired=snapGuides&&(active==='select'||active==='lasso')
+              ?snapImageGuideRect(document,{...rawStart,width:0,height:0},zoom):undefined
+            const start=acquired?{...rawStart,...acquired.point}:rawStart
+            const matrix=['pan','select','lasso'].includes(active)?Matrix2D.identity():imageLayerMatrix(document,selected,target==='mask').invert()
             if(active==='pixels'&&selection&&!imageSelectionContains(selection,start))throw new Error('Drag inside the selected pixels.')
             const local=matrix.applyToPoint(start)
             const stroke:ImageStroke|undefined=active==='brush'||active==='erase'?{kind:'stroke',id:imageId(),mode:active==='erase'?'erase':'paint',...brush,...(selection?{clip:imageSelectionClip(selection,matrix)}:{}),points:[{...local,pressure:start.pressure}]}:undefined
             if(stroke&&target==='mask'&&!layer!.mask)throw new Error('Add a mask first.')
-            gesture.current={pointer:e.pointerId,source,frame,layer:selected,mask:target==='mask',start,matrix,tool:active,stroke,lasso:active==='lasso'?new LassoPath(start,{x:e.clientX,y:e.clientY}):undefined,selection:selection??undefined,copy:e.altKey,scroll:{x:viewport!.scrollLeft,y:viewport!.scrollTop},client:{x:e.clientX,y:e.clientY}}
+            gesture.current={pointer:e.pointerId,source,frame,layer:selected,mask:target==='mask',start,snaps:acquired?.guides,matrix,tool:active,stroke,lasso:active==='lasso'?new LassoPath(start,{x:e.clientX,y:e.clientY}):undefined,selection:selection??undefined,copy:e.altKey,scroll:{x:viewport!.scrollLeft,y:viewport!.scrollTop},client:{x:e.clientX,y:e.clientY}}
             e.currentTarget.setPointerCapture(e.pointerId);onBusy(true);redraw()
           }catch(error){onError(String(error));gesture.current=null}
         }}
@@ -237,7 +268,7 @@ export function ImageCanvas({store,frame,selected,target,tool,brush,tolerance,im
             const local=g.matrix.applyToPoint(p),last=g.stroke.points.at(-1)!
             if(Math.hypot(local.x-last.x,local.y-last.y)<.5)return
             g.stroke={...g.stroke,points:[...g.stroke.points,{...local,pressure:p.pressure}]}
-          }else if(g.lasso)g.lasso.append(p,{x:e.clientX,y:e.clientY})
+          }else if(g.tool==='select'||g.lasso||g.tool==='pixels')sampleSelection(g,p,{x:e.clientX,y:e.clientY})
           else g.delta={x:p.x-g.start.x,y:p.y-g.start.y}
           redraw()
         }} onPointerUp={finish} onPointerCancel={cancel} onLostPointerCapture={()=>{if(gesture.current)cancel()}} />
@@ -280,7 +311,8 @@ export function ImageCanvas({store,frame,selected,target,tool,brush,tolerance,im
       <button disabled={!!active} onClick={fit}>Fit</button>
     </div>}
   </div>
-    {viewport&&canvas.current&&<ImageCanvasRulers viewport={viewport} canvas={canvas.current} composition={document} zoom={zoom}/>}
+    {viewport&&canvas.current&&<ImageCanvasRulers viewport={viewport} canvas={canvas.current} document={document}
+      store={store} zoom={zoom} snaps={active?.snaps} disabled={guideToolsDisabled} onBusy={onGuideBusy}/>}
   </div>
 }
 /** Parent-space placement delta, preserving the captured source transform and

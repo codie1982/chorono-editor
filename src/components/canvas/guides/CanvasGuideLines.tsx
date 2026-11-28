@@ -1,0 +1,50 @@
+import type { SceneGuide } from '@/lib/geometry/guides/SceneGuide'
+import type { Guide } from '@/lib/snap/AlignmentGuides'
+import type { CanvasViewportMetrics } from './canvasViewportMetrics'
+import type { CanvasGuideEditing } from './useCanvasGuideEditing'
+
+interface CanvasGuideLinesProps {
+  guides: readonly SceneGuide[]
+  frame: CanvasViewportMetrics
+  selectedId: string | null
+  editing?: Pick<CanvasGuideEditing, 'begin' | 'select' | 'setOpen' | 'update' | 'remove'>
+  snaps?: readonly Guide[]
+}
+
+/** Common viewport reference lines. Persisted and transient positions arrive
+ * in document pixels; only the overlay uses CSS pixels. Without edit actions
+ * the lines pass pointer events through to the artboard. */
+export function CanvasGuideLines({ guides, frame, selectedId, editing, snaps }: CanvasGuideLinesProps) {
+  return <>{guides.filter(guide => !guide.hidden).map(guide => {
+    const vertical = guide.axis === 'v'
+    const position = vertical ? frame.originX + guide.position * frame.scaleX : frame.originY + guide.position * frame.scaleY
+    if (position < 18 || position > (vertical ? frame.width : frame.height)) return null
+    const hitArea = vertical ? { left: position - 4, width: 8, top: 18, bottom: 0 }
+      : { top: position - 4, height: 8, left: 18, right: 0 }
+    const snapped = snaps?.some(snap => snap.axis === guide.axis && snap.position === guide.position)
+    const color = snapped ? 'bg-amber-300' : selectedId === guide.id ? 'bg-cyan-200' : 'bg-cyan-400/65'
+    const mark = <span className={`absolute pointer-events-none ${color} group-hover:bg-cyan-100`}
+      style={vertical ? { left: 4, width: 1, top: 0, bottom: 0 } : { top: 4, height: 1, left: 0, right: 0 }} />
+    const attributes = { 'data-testid': `guide-line-${guide.id}`, 'data-guide-id': guide.id,
+      'data-locked': !!guide.locked, 'data-snapped': !!snapped }
+    if (!editing) return <div key={guide.id} {...attributes} aria-hidden="true"
+      className="absolute pointer-events-none z-[15]" style={hitArea}>{mark}</div>
+    return <button key={guide.id} {...attributes} type="button"
+      aria-label={`${vertical ? 'Vertical' : 'Horizontal'} guide at ${guide.position} px`}
+      title={`${vertical ? 'X' : 'Y'} ${guide.position.toFixed(2)} px${guide.locked ? ' · locked' : ' · drag to move'}`}
+      className="absolute z-[15] group outline-none focus-visible:ring-2 focus-visible:ring-cyan-300"
+      style={{ ...hitArea, padding: 0, border: 0, minHeight: 0, background: 'transparent',
+        cursor: guide.locked ? 'pointer' : vertical ? 'col-resize' : 'row-resize' }}
+      onPointerDown={event => editing.begin(guide.axis, event, guide)}
+      onClick={event => { event.stopPropagation(); editing.select(guide.id); editing.setOpen(true) }}
+      onKeyDown={event => {
+        event.stopPropagation()
+        if (event.key === 'Delete' || event.key === 'Backspace') { event.preventDefault(); editing.remove(guide) }
+        if (!guide.locked && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
+          event.preventDefault()
+          const direction = event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 1
+          editing.update(guide, { position: guide.position + direction * (event.shiftKey ? 10 : 1) })
+        }
+      }}>{mark}</button>
+  })}</>
+}
