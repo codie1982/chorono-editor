@@ -502,8 +502,9 @@ atanan yerel birim quaternion farklarıdır. Eski Euler konumu, açısı ve
 çok turlu anahtarları kendi biçiminde kalır. Yeni quaternion farkı,
 örneklenen yerel TRS’den sonra ve yüz, IK ve skin değerlendirmesinden
 önce eklenir. Native klip, kayıtlı IK veya yüz bağı tarafından yazılan
-kemik rotasyonuna quaternion farkı atanamaz. **Clear joint offset**
-seçenekten önce varsa o eklemin klipteki poz key’leri silinir.
+kemik rotasyonuna quaternion farkı atanamaz. Bir eklemin ofsetini
+temizlemek için önce kliplerdeki poz key’lerini sil, ardından **Clear
+joint offset** seç.
 
 Özel klip kaynağının v3 biçimi, mevcut Timeline key kimliği, yerel
 milisaniye süreleri ve easing davranışıyla çalışır. Bir eklem ofseti
