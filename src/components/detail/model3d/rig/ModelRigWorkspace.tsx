@@ -40,8 +40,8 @@ export function ModelRigOverlay({ projection: { joints, target, pole }, active, 
 
 /** Browse the joints from the selected asset. Parent IDs refer to the same
  * decoded GLB inventory as the viewport and never author pose keys. */
-export function ModelRigSkeleton({ target, nodes, active, onSelect }: {
-  target?: string; nodes: readonly ModelNodeInfo[]; active?: string; onSelect(nodeId: string): void
+export function ModelRigSkeleton({ target, nodes, active, emptyMessage, onSelect }: {
+  target?: string; nodes: readonly ModelNodeInfo[]; active?: string; emptyMessage?: string; onSelect(nodeId: string): void
 }) {
   const joints = nodes.filter(node => node.kind === 'Bone')
   const byId = new Map(nodes.map(node => [node.id, node]))
@@ -60,7 +60,7 @@ export function ModelRigSkeleton({ target, nodes, active, onSelect }: {
     {joints.length ? <div className={styles.list}>{joints.map(joint => <button key={joint.id} type="button" className={styles.listButton}
       aria-pressed={active === joint.id} onClick={() => onSelect(joint.id)} style={{ marginInlineStart: depth(joint) * 10 }}>
       {joint.name}
-    </button>)}</div> : <p className={styles.muted}>Select an imported model with a skeleton.</p>}
+    </button>)}</div> : <p className={styles.muted}>{emptyMessage ?? 'Select an imported model with a skeleton.'}</p>}
   </section>
 }
 

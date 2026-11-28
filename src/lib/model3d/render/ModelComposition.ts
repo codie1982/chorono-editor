@@ -1,3 +1,6 @@
+import { projectNativeSkeleton } from '../inspection/projectNativeSkeleton'
+import { nativeSkinRecord } from '../modeling/organic/nativeRigState'
+import type { NativeSkinSource } from '../modeling/organic/nativeSkinSource'
 import { inspectModelTextureOutput } from './inspectModelTextureOutput'
 import { importedUvChannels } from '../uv/importedUvChannels'
 import { DEFAULT_PRIMITIVE_UV_ID } from '../uv/primitiveUvChannels'
@@ -6,7 +9,7 @@ import { modelReprojectionKey } from './modelReprojectionBinding'
 import type { ReprojectPort, TextureReprojectionSurface } from '../texture/reproject/textureReprojection'
 import type { MeshBakeMode } from '../texture/bake/textureBakeSource'
 import { AmbientLight, Box3, Box3Helper, Color, DirectionalLight, Group, Line, MathUtils, Mesh, OrthographicCamera, PerspectiveCamera, Points, Raycaster, Scene, Vector2, Vector3, SkinnedMesh, WebGLRenderer, type Camera, type Material, type Object3D, type Texture } from 'three'
-import { inspectGlbMaterials, type GlbTextureNotice, type ModelGlbReport } from './modelGlbReport'
+import { nativeGlbGeometryNotes, inspectGlbMaterials, type GlbTextureNotice, type ModelGlbReport } from './modelGlbReport'
 import { inspectGlbUvLayouts } from '../uv/pack/glbUvLayouts'
 import { clone as cloneSkeleton } from 'three/addons/utils/SkeletonUtils.js'
 import { editorResourceBudget, type ResourceReservation } from '../../resources/budget'
@@ -60,6 +63,7 @@ export class ModelComposition {
   private camera: PerspectiveCamera | OrthographicCamera = this.perspective
   private shadowStorage?: ResourceReservation
   private currentInspection?: ModelInspection
+  private nativeRig?: { objectId: string; source: NativeSkinSource }
   constructor(private readonly primary: ModelPreparedSource, private readonly sourceFor: (r: Model3DResource) => ModelPreparedSource | undefined) {
     this.scene.add(this.placement, this.ambient, this.key, this.sceneObjects.lights, this.sceneObjects.guide.root, this.selection, this.selectionOutline.root)
     this.placement.add(this.primitives.root)
@@ -88,6 +92,9 @@ export class ModelComposition {
       working.pose.setInspectionIsolation(inspection?.isolated && new Set(inspection.isolated.filter(s => s.instanceId === id).map(s => s.nodeId)))
       working.pose.setShadows(shadows)
     }
+    const nativeObject = data.modeling?.objects.find(object => object.id === inspection?.nativeRigObjectId)
+    const nativeSource = nativeSkinRecord(nativeObject)?.settings.source
+    this.nativeRig = nativeSource && nativeObject ? { objectId: nativeObject.id, source: nativeSource } : undefined
     this.primitives.configure(data.modeling, shadows, !!inspection, stacks)
     this.primitives.setInspectionIsolation(inspection?.isolated && new Set(inspection.isolated.filter(s => s.instanceId === PRIMITIVE_SELECTION_INSTANCE).map(s => s.nodeId)))
     const selected = inspection?.selections ?? (inspection?.selection ? [inspection.selection] : [])
@@ -180,9 +187,10 @@ export class ModelComposition {
       }) }
     })
     const uvLayouts = inspectGlbUvLayouts(data)
-    const textureNotices = this.inspectTextureOutput(data)
+    const textureNotices = this.inspectTextureOutput(data), geometryNotes = nativeGlbGeometryNotes(data)
     return { profile: 'glb-current-pose', timeMs: data.content?.timeMs ?? 0, sources, ...inspectGlbMaterials(this.placement),
-      ...(uvLayouts.length ? { uvLayouts } : {}), ...(textureNotices.length ? { textureNotices } : {}) }
+      ...(uvLayouts.length ? { uvLayouts } : {}), ...(textureNotices.length ? { textureNotices } : {}),
+      ...(geometryNotes.length ? { geometryNotes } : {}) }
   }
 
   /** Collect notices for visible assignments from the current evaluated
@@ -260,6 +268,10 @@ export class ModelComposition {
   private selected() { const s = this.currentInspection?.selection; return s ? this.nodeFor(s) : undefined }
   /** Project the prepared pose's visible imported bones. The 2D guide stays out of rendered/exported geometry. */
   projectSkeleton(instanceId: string, width: number, height: number): ModelRigProjection {
+    if (instanceId === PRIMITIVE_SELECTION_INSTANCE && this.nativeRig) {
+      const node = this.primitives.getNode(this.nativeRig.objectId)
+      return node && visibleInHierarchy(node) ? projectNativeSkeleton(this.nativeRig.source, node.matrixWorld, this.camera, width, height) : { joints: [] }
+    }
     const instance = this.poses.get(instanceId)
     if (!instance) return { joints: [] }
     const points: ModelJointPoint[] = [], position = new Vector3()
@@ -508,6 +520,7 @@ export class ModelComposition {
   dispose(): void {
     this.poses.forEach(v => v.pose.dispose()); this.poses.clear()
     for (const helper of [this.selection, ...this.extraSelections]) { helper.geometry.dispose(); (Array.isArray(helper.material) ? helper.material : [helper.material]).forEach(m => m.dispose()) }
+    this.nativeRig = undefined
     this.primitives.dispose()
     this.sceneObjects.dispose()
     this.selectionOutline.dispose()

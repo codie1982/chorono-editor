@@ -2,18 +2,18 @@ import { BufferGeometry, Float32BufferAttribute } from 'three'
 import { MODEL_UV_ATTRIBUTES } from '../../uv/modelUvChannels'
 import type { PrimitiveUvSource } from '../../uv/primitiveUvChannels'
 import type { MeshSnapshot } from './meshSnapshot'
-import { triangulateConvexMesh } from './meshTriangulation'
+import { triangulateConvexMesh, triangulateMesh } from './meshTriangulation'
 
 /** Three adapter for a logical primitive snapshot. Render vertices are
  * deliberately duplicated at UV/normal boundaries while corner.vertexId
  * continues to identify the same geometric point across those boundaries.
  * Returned geometry is owned and disposed by PrimitiveScene. */
-export function primitiveRenderGeometry(mesh: MeshSnapshot, sourceUv?: PrimitiveUvSource): BufferGeometry {
+export function primitiveRenderGeometry(mesh: MeshSnapshot, sourceUv?: PrimitiveUvSource, deformed = false): BufferGeometry {
   const positionById = new Map(mesh.vertices.map(vertex => [vertex.id, vertex.position]))
   const positions: number[] = [], normals: number[] = [], faceIds: string[] = []
   const uvs = (sourceUv?.channels ?? []).map(channel => ({ channel, values: [] as number[] }))
   const legacyUvs: number[] = []
-  for (const triangle of triangulateConvexMesh(mesh)) {
+  for (const triangle of deformed ? triangulateMesh(mesh) : triangulateConvexMesh(mesh)) {
     faceIds.push(triangle.faceId)
     for (const corner of triangle.corners) {
       const point = positionById.get(corner.vertexId)

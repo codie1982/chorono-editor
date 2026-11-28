@@ -1,3 +1,5 @@
+import type { Model3DData } from '../types'
+import { nativeSkinRecord } from '../modeling/organic/nativeRigState'
 import { Mesh, MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial, ShaderMaterial, type BufferGeometry, type Material, type Object3D } from 'three'
 import type { MaterialTexturePortId } from '../material/materialGraph'
 import { MODEL_TEXTURE_INPUTS } from '../material/materialTextureInputs'
@@ -35,6 +37,7 @@ export interface ModelGlbReport {
   blockers: readonly string[]
   uvLayouts?: readonly GlbUvLayout[]
   textureNotices?: readonly GlbTextureNotice[]
+  geometryNotes?: readonly string[]
 }
 
 /** Compare prepared channels against the metallic/roughness sampler shared
@@ -118,4 +121,12 @@ function materialEntries(material: Material, convertNormal: boolean): GlbMateria
   if (material.alphaMap) entries.push({ feature: 'Separate alpha map', status: 'unsupported',
     detail: 'GLB reads coverage from the Base Color image alpha.' })
   return entries
+}
+
+
+/** Describe the static native Skin conversion before current-pose GLB export. */
+export function nativeGlbGeometryNotes(data: Model3DData): readonly string[] {
+  return (data.modeling?.objects ?? []).filter(object => object.visible !== false && object.renderable !== false
+    && nativeSkinRecord(object)).map(object =>
+    `${object.name}: Native Skin and correctives are baked into the exported mesh pose. Editable bones, weights and targets stay in the Chorono project.`)
 }

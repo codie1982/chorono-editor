@@ -403,5 +403,27 @@ saved IK eylemlerini açar. A1 MCP dilimi `inspect_model3d_ik` ve
 katmanı ya da bağımsız proje 3D sahnesinde hedefler. Okuma ID'leri gerçek
 glTF hiyerarşisinden çıkarır. Düzenleme varlık revizyonunu, sahne revizyonunu
 ve okuma yetkisini doğrular. Kayıt veya kaldırma tek Undo adımıdır.
-Yerel kemik ekleme/parent düzenleme, animasyonlu IK hedefleri ve QuickJS
-authoring sonraki iş kartlarındadır.
+Animasyonlu IK hedefleri ve QuickJS authoring sonraki iş kartlarındadır.
+
+## 12. Rig Setup araçlarının Animation’a taşınması
+
+Kaynak, v0.6.3’teki Q1-O `0cfdf0c5` yerel Skin, kemik düzenleme ve
+bind-space corrective araçlarıdır. Seçili yerel primitive için Skeleton
+kemik ekleme, parent, rest ve Rebind işlemlerini açar. Weights sayısal
+ağırlık, tek köşe bağını bırakma ve mesafeye göre otomatik dağıtım sunar.
+Pose / Face yerel FK pozunu, bind-space corrective delta ve yerel açı
+sürücüsünü düzenler. İçe aktarılan glTF için Animation görevleri mevcut
+FK, ortak 3D IK, morph ve Wire Parameters akışını kullanır.
+
+Saklanan veri, mevcut `modifierStack.version: 1` içinde tek `skin` satırı
+ve Q1-O `NativeSkinSource` sürüm 1’dir. Bone ID, inverse bind, topoloji
+fingerprint’i ve mantıksal vertex ID’leri korunur. v0.6.5 profili mevcut
+procedural primitive topolojisini kullanır. Edit Poly, Subdivision ve
+diğer Modeling stack kaynakları v0.6.3 kapsamındadır.
+
+Önizleme son geçerli mesh’i gösterir. Rest veya parent değişirse Commit
+öncesinde açık Rebind gerekir. Enter veya Commit taslak geçmişine tek
+adım yazar. Esc veya Cancel önizlemeyi bırakır. Apply ana belgeye tek Undo
+adımı yazar. Rig kaynakları portable projede düzenlenebilir kalır.
+GLB mevcut mesh pozunu aktarır ve dönüşümü export raporunda gösterir.
+Tam humanoid kabulü, native IK keyleme ve Weight Paint ayrı iş kartlarıdır.

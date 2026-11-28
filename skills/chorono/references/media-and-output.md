@@ -60,6 +60,16 @@ The native Modeling detail view now separates **Polygon / Primitive** and **Spli
 
 Use prepared raster previews/image sequences and portable source. Basic/native runtime and standalone HTML exports reject boxed 3D; SVG reports unsupported-layer warnings. Internal surfaces cap the long side at 2048 pixels in this first slice. A boxed scene can display its active output camera, a chosen scene camera, a movable box camera, or an imported image/video in the same 2D layer. Full rig/IK editing, 3D physics and a separate full 3D workspace remain outside this scope. Native clip playback and scoped private key editing do not imply bone-curve import to the main Timeline.
 
+### Native Skin on procedural objects
+
+In Animation, select a primitive and use **Skeleton → Add Skin**. Skeleton
+owns bone creation, parent and rest. **Weights** edits normalized source
+vertex weights. **Pose / Face** edits local FK deltas and bind-space
+correctives. Use **Rebind to Rest** after a rest or hierarchy edit.
+**Commit rig** validates the result and writes one native draft edit.
+Portable source retains the editable rig. Current-pose GLB exports the
+deformed mesh. Native Skin authoring is a desktop editor workflow.
+
 ### Saved IK on imported skeletons
 
 Use `inspect_model3d_ik({ownerId, instanceId})` to read the imported chains,

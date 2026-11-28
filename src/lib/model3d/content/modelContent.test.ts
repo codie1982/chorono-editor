@@ -28,6 +28,11 @@ import { cloneSingleLayer } from '../../clone/CloneSingleLayer'
 import { AssetIndex } from '../../asset/AssetIndex'
 import '../../registry/bootstrap'
 import { addSceneObject, cameraFromView } from '../source/modelSceneObjects'
+import { createNativeSkin } from '../modeling/organic/nativeSkinBinding'
+import { withNativeSkin } from '../modeling/organic/nativeSkinCommands'
+import { addPrimitive, PRIMITIVE_SELECTION_INSTANCE, updatePrimitive } from '../modeling/poly/primitiveSource'
+import { primitiveMeshSnapshot } from '../modeling/poly/meshSnapshot'
+import { primitiveUvSource } from '../uv/primitiveUvChannels'
 import { withModelIk, type ModelIkSettings } from '../rig/modelRigSource'
 import { assertModelWebPlaybackExport } from '../source/modelCapabilities'
 import { initHistory, pushHistory, undoHistory } from '../../editor/history'
@@ -86,6 +91,49 @@ describe('3D0 revision-bound node content', () => {
   })
 })
 describe('3D1–3D2 inspection and private PBR state', () => {
+  it('applies, reopens and exports a native Skin on the same authored mesh', async () => {
+    const original = scene()
+    const withBox = addPrimitive(data(), source.inventory, 'box', 'nativeBox')
+    original.layers[0].model3d = updatePrimitive(withBox, 'nativeBox', object => {
+      const resized = { ...object, name: 'Native Test Box', geometry: { kind: 'box' as const, width: 1, height: 2, depth: 1 } }
+      return { ...resized, uv: primitiveUvSource(resized, primitiveMeshSnapshot(resized.geometry)) }
+    })
+    const baseline = original.layers[0].model3d
+    const primitive = baseline.modeling!.objects[0]
+    const rest = createNativeSkin(primitiveMeshSnapshot(primitive.geometry))
+    const rig = { ...rest, bones: rest.bones.map(bone => bone.parentId ? bone : {
+      ...bone, poseDelta: { ...bone.poseDelta, rotation: { x: 0, y: 0, z: 90 } },
+    }) }
+    const authored = withNativeSkin(baseline, primitive.id, rig)
+    const session = new ItemDetailSession(original, 3, new AbortController().signal, 'box')
+    const content = session.animation!
+    content.registerInventory('asset', source.inventory)
+    const world = new ModelComposition(source, () => undefined)
+    try {
+      const command = session.prepareClipApply({ ...content.initial, layers: [{ ...content.layer, model3d: authored }] },
+        original, 3, session.document)!
+      const saved = command.execute(original)
+      const reopened = parseSceneJson(JSON.stringify(saved), true)
+      const model = reopened.layers[0].model3d!
+      expect(model.modeling!.objects[0].modifierStack).toEqual(authored.modeling!.objects[0].modifierStack)
+      expect(model.modeling!.objects[0].uv).toEqual(primitive.uv)
+      expect(command.undo(saved).layers[0]).toEqual(original.layers[0])
+      expect(() => assertModelWebPlaybackExport(reopened)).toThrow(/native Skin/)
+      const selection = { instanceId: PRIMITIVE_SELECTION_INSTANCE, nodeId: primitive.id }
+      const camera = { ...model.camera, projection: 'perspective' as const, orthoHeight: 2.8 }
+      world.configure(model, 320, 240, undefined, { camera, selection, nativeRigObjectId: primitive.id })
+      expect(world.projectSkeleton(PRIMITIVE_SELECTION_INSTANCE, 320, 240).joints).toHaveLength(4)
+      expect(world.measure(selection)!.selected.width).toBeCloseTo(2)
+      expect(world.measure(selection)!.selected.height).toBeCloseTo(1)
+      world.configure(model, 320, 240)
+      expect(world.projectSkeleton(PRIMITIVE_SELECTION_INSTANCE, 320, 240).joints).toHaveLength(0)
+      expect(world.inspectGlb(model).geometryNotes?.join()).toContain('baked into the exported mesh pose')
+      const glb = await world.exportGlb(), view = new DataView(glb.buffer, glb.byteOffset, glb.byteLength)
+      const json = JSON.parse(new TextDecoder().decode(glb.subarray(20, 20 + view.getUint32(12, true))))
+      expect(json.nodes.find((node: { name?: string }) => node.name === 'Native Test Box')).toMatchObject({ mesh: expect.any(Number) })
+      expect(json.nodes.find((node: { name?: string }) => node.name === 'Native Test Box').skin).toBeUndefined()
+    } finally { world.dispose(); session.close() }
+  })
   it('exports authored output camera and scene without editor overlays', async () => {
     const world = new ModelComposition(source, () => undefined)
     try {

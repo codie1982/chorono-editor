@@ -22,6 +22,8 @@ export interface ModelViewCamera { yaw: number; pitch: number; roll?: number; di
 export interface ModelInspection { camera: ModelViewCamera; selection?: ModelSelection; selections?: readonly ModelSelection[]; isolated?: readonly ModelSelection[]; showGrid?: boolean; grid?: import('../measurement/modelMeasurement').ModelMeasurementSettings; clipNear?: number; clipFar?: number
   /** Camera guide aspect and the scene source whose own guide is hidden. */
   outputAspect?: number; viewedSceneObjectId?: string
+  /** Native object whose posed joints are projected into this editor viewport. */
+  nativeRigObjectId?: string
   rigPreview?: ModelRigPreview
 }
 export interface ModelResourceLookup {

@@ -19,9 +19,11 @@ export function assertModelPlaybackExport(scene: Pick<ChronoScene, 'layers'>): v
   if (scene.layers.some(layer => layer.type === 'model3d')) throw new Error('Boxed 3D is not supported by basic/native runtime or standalone HTML export. Use Web Player Scene (JSON) for browser playback, or export raster output.')
 }
 
-/** Released Web Players predate saved 3D IK. Refuse a playback artifact that
+/** Released Web Players predate saved 3D IK and native Skin. Refuse a playback artifact that
  * would reopen as an unposed model. Portable editor source remains valid. */
 export function assertModelWebPlaybackExport(scene: Pick<ChronoScene, 'layers'>): void {
   const savedIk = scene.layers.some(layer => Object.values(layer.model3d?.content?.instances ?? {}).some(instance => instance.rig))
+  const nativeSkin = scene.layers.some(layer => layer.model3d?.modeling?.objects.some(object => object.modifierStack))
+  if (nativeSkin) throw new Error('Web Player Scene does not support native Skin. Save a portable editor project or export raster output.')
   if (savedIk) throw new Error('Web Player Scene does not support saved 3D IK. Save a portable editor project or export raster output.')
 }

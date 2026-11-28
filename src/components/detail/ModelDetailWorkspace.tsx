@@ -1,4 +1,9 @@
 'use client'
+import { ModelNativeRigWorkspace } from './model3d/rig/ModelNativeRigWorkspace'
+import { useModelCommandPreview } from './model3d/useModelCommandPreview'
+import { nativeBoneNodes, nativeSkinRecord, resolveNativeBone } from '@/lib/model3d/modeling/organic/nativeRigState'
+import { withNativeSkin } from '@/lib/model3d/modeling/organic/nativeSkinCommands'
+import type { NativeSkinSource } from '@/lib/model3d/modeling/organic/nativeSkinSource'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ModelTextureSurfaceTarget, ModelSelection, ModelViewCamera, ModelWorldMeasurement } from '@/lib/model3d/inspection/types'
 import type { Model3DData } from '@/lib/model3d/types'
@@ -176,6 +181,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
   const [materialId, setMaterialId] = useState<string>()
   const [materialNode, setMaterialNode] = useState<{ target: string; node: MaterialNodeSelection }>()
   const materialGraphCameras = useRef(new Map<string, MaterialGraphCamera>())
+  const [nativeBoneId, setNativeBoneId] = useState('bone_root')
   const [rigTool, setRigTool] = useState<RigTool>('motion')
   const [rigPreview, setRigPreview] = useState<ModelRigPreview>()
   const [initialCamera] = useState<ModelViewCamera>(() => ({ ...content.owner.model3d!.camera, roll: content.owner.model3d!.camera.roll ?? 0,
@@ -202,6 +208,28 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
   const selectedResource = selection ? lookup(data.content?.instances[selection.instanceId]?.assetId ?? data.assetId) : primary
   const selectedPrimitive = selection?.instanceId === PRIMITIVE_SELECTION_INSTANCE
     ? data.modeling?.objects.find(object => object.id === selection.nodeId) : undefined
+  const nativeRigObject = rigTask && selections.length === 1 ? selectedPrimitive : undefined
+  const nativeRigEnabled = !!nativeRigObject && !stale && !nativeRigObject.frozen && nativeRigObject.visible !== false
+  const nativeRigCommand = (source: NativeSkinSource | null) => modelClipCommand(content, source ? 'Edit native Skin' : 'Remove native Skin', scene => {
+    const layer = scene.layers[0]
+    const model3d = withNativeSkin(layer.model3d!, nativeRigObject!.id, source)
+    return { ...scene, layers: [{ ...layer, model3d }] }
+  })
+  const nativeRigPreview = useModelCommandPreview<NativeSkinSource>(draft, model, nativeRigEnabled, nativeRigObject?.id,
+    (_basis, source) => nativeRigCommand(source), undefined, true)
+  const previewStack = nativeRigPreview.data?.modeling?.objects.find(object => object.id === nativeRigObject?.id)?.modifierStack
+  // Sample the staged Skin on the current clip frame. The structural command
+  // is prepared from the unsampled draft, so use only its changed stack.
+  const nativeRigFrame = useMemo(() => nativeRigObject && previewStack && previewStack !== nativeRigObject.modifierStack
+    ? updatePrimitive(data, nativeRigObject.id, object => ({ ...object, modifierStack: previewStack })) : undefined,
+  [data, nativeRigObject, previewStack])
+  const nativeSkin = nativeRigPreview.value ?? nativeSkinRecord(nativeRigObject)?.settings.source
+  const activeNativeBone = nativeSkin ? resolveNativeBone(nativeSkin, nativeBoneId).id : undefined
+  const editNativeSkin = (source: NativeSkinSource | null) => {
+    if (!nativeRigEnabled || draft.isTransactionActive()) return
+    model.playback.handlePause()
+    model.editor.dispatchCommand(nativeRigCommand(source))
+  }
   const selectedSceneObject = selection?.instanceId === SCENE_OBJECT_SELECTION_INSTANCE
     ? data.sceneObjects?.objects.find(object => object.id === selection.nodeId) : undefined
   const selectedNode = selectedResource?.inventory?.nodes.find(node => node.id === selection?.nodeId)
@@ -897,7 +925,12 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
       onAdd={addMaterialNode} />,
     export: () => <ModelExportWorkspace data={data} resource={primary} lookup={lookup} name={session.layer.name} width={outputWidth} height={outputHeight} disabled={stale} />,
   }
-  const renderTaskInspector = rigTask ? () => <ModelRigInspector joint={selectedJoint} parent={rigNodes.find(node => node.id === selectedJoint?.parentId)?.name}
+  const renderTaskInspector = nativeRigObject && rigTask ? () => <ModelNativeRigWorkspace
+    data={data} object={nativeRigObject} task={rigTask} boneId={activeNativeBone ?? nativeBoneId} onBone={setNativeBoneId}
+    disabled={!nativeRigEnabled} preview={nativeRigPreview} onStage={nativeRigPreview.update} onAdd={editNativeSkin}
+    onRemove={() => editNativeSkin(null)} />
+    : rigTask === 'weights' ? () => <p className="p-3 text-xs">Select a native primitive to edit its Skin weights.</p>
+    : rigTask ? () => <ModelRigInspector joint={selectedJoint} parent={rigNodes.find(node => node.id === selectedJoint?.parentId)?.name}
     joints={rigNodes.filter(node => node.kind === 'Bone').length}>
     <ModelRigTools task={rigTask} tool={rigTool} onTool={setRigTool} data={inspectorData} instanceId={instanceId} nodes={rigNodes}
       joint={selectedJoint} preview={activeRigPreview} onReset={() => setRigPreview(undefined)} eligibleTargets={rigTargets} onChange={change}
@@ -959,8 +992,11 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
       active={materialNode?.target === materialTarget?.keyRoot ? materialNode?.node : undefined}
       onSelect={selectMaterialNode} disabled={stale} onChange={updateMaterial} onAdd={addMaterialNode} /> },
     { id: 'skeleton', title: 'Skeleton', render: () => <div className={styles.modelPanelScroll}>
-      <ModelRigSkeleton target={instance?.name ?? session.layer.name} nodes={rigNodes} active={selectedJoint?.id}
-        onSelect={nodeId => select({ instanceId, nodeId })} />
+      <ModelRigSkeleton target={nativeRigObject?.name ?? instance?.name ?? session.layer.name}
+        nodes={nativeRigObject ? nativeSkin ? nativeBoneNodes(nativeSkin) : [] : rigNodes}
+        active={nativeRigObject ? activeNativeBone : selectedJoint?.id}
+        emptyMessage={nativeRigObject ? 'Add Skin to create the rest skeleton.' : undefined}
+        onSelect={nativeRigObject ? setNativeBoneId : nodeId => select({ instanceId, nodeId })} />
     </div> },
     { id: 'explorer', title: 'Scene Explorer', render: () => <div className={styles.modelPanelScroll}>
       <ModelSceneExplorer name={session.layer.name} data={data} primary={primary} lookup={lookup}
@@ -987,7 +1023,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
           onEdit: editing => editing ? enterMeshEdit(selectedPrimitive, selections.length) : setEditSelection(null),
         } : undefined}
         onOpenContextMenu={(target, x, y) => openContextMenu(target, undefined, x, y)}
-        pane={pane} onPaneChange={onPaneChange} controls={controls} index={index} workspace={workspace} sourceDisabled={stale || !!projection.data} uvPreview={projection.data} uvSelection={uvViewportSelection}
+        pane={pane} onPaneChange={onPaneChange} controls={controls} index={index} workspace={workspace} sourceDisabled={stale || !!projection.data || nativeRigPreview.active} uvPreview={projection.data} uvSelection={uvViewportSelection}
         uvGizmo={projectionScope && projection.frame.space === 'gizmo' ? { frame: projection.frame,
           onOrigin: uvDisabled || projection.data ? undefined : origin => projection.onFrame({ ...projection.frame, origin }),
         } : undefined}
@@ -998,7 +1034,9 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
         } : undefined}
         contextLabel={workspace === 'render' ? undefined : activeObject}
         rigView={!!rigTask}
-        rigInstanceId={rigTask && rigNodes.some(node => node.kind === 'Bone') ? instanceId : undefined}
+        rigInstanceId={nativeRigObject ? nativeSkin ? PRIMITIVE_SELECTION_INSTANCE : undefined
+          : rigTask && rigNodes.some(node => node.kind === 'Bone') ? instanceId : undefined}
+        nativeRig={nativeRigObject && nativeSkin ? { objectId: nativeRigObject.id, activeBone: activeNativeBone, data: nativeRigFrame } : undefined}
         rigPreview={activeRigPreview}
         addAssets={addAssets} candidate={candidate} onCandidate={setCandidate}
         canAddPrimitive={!stale && !!primary?.inventory && (data.modeling?.objects.length ?? 0) < MAX_PRIMITIVE_OBJECTS}

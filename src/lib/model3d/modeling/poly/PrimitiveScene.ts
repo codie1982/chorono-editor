@@ -1,3 +1,5 @@
+import { nativeSkinRecord } from '../organic/nativeRigState'
+import { applyNativeSkin } from '../organic/applyNativeSkin'
 import { Group, MathUtils, Mesh, MeshPhysicalMaterial, type BufferGeometry, type Texture } from 'three'
 import { editorResourceBudget, type ResourceReservation } from '../../../resources/budget'
 import type { ModelModelingSource, PrimitiveObject } from './primitiveSource'
@@ -48,7 +50,7 @@ export class PrimitiveScene {
     try {
       for (const object of objects) {
         const uv = object.uv?.channels.map(({ set, corners, points }) => ({ set, corners, points })).sort((a, b) => a.set - b.set)
-        const signature = JSON.stringify([object.geometry, uv])
+        const signature = JSON.stringify([object.geometry, uv, nativeSkinRecord(object)?.settings.source])
         if (this.entries.get(object.id)?.signature !== signature) staged.set(object.id, this.createEntry(object, signature))
         const entry = staged.get(object.id) ?? this.entries.get(object.id)!
         maps.set(object.id, this.resolveTextures(object, source!, entry, stacks))
@@ -84,8 +86,10 @@ export class PrimitiveScene {
   }
 
   private createEntry(object: PrimitiveObject, signature: string): PrimitiveEntry {
-    const topology = primitiveMeshSnapshot(object.geometry)
-    const geometry = primitiveRenderGeometry(topology, object.uv)
+    const rest = primitiveMeshSnapshot(object.geometry)
+    const skin = nativeSkinRecord(object)?.settings.source
+    const topology = skin ? applyNativeSkin(rest, skin) : rest
+    const geometry = primitiveRenderGeometry(topology, object.uv, topology !== rest)
     const material = new MeshPhysicalMaterial()
     const bytes = 2048 + (geometry.index?.array.byteLength ?? 0) + Object.values(geometry.attributes).reduce((sum, attribute) => sum + attribute.array.byteLength, 0)
     const reservation = editorResourceBudget.reserve('derived', bytes)
