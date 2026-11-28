@@ -23,17 +23,22 @@
     },
     {
       "id": "OBJ-SNAP-3D-001",
-      "status": "in-progress",
-      "reason": "Shared placement foundation for Copy/Array per accepted plan"
+      "status": "accepted",
+      "reason": "Shared placement foundation for Copy/Array per accepted plan",
+      "sourceCommit": "145f2fb22b9db9857f7a7a9b6003723ef111fc8a",
+      "integratedValidationCommit": "75ffa6816bfbc3059dbf435a38e9ba9811892314",
+      "acceptance": "model3d-object-snap.json"
     },
     {
       "id": "Q1-F-Array",
-      "status": "pending",
-      "scope": "Object Tool plus M02 mesh adapter"
+      "status": "accepted",
+      "scope": "Object Tool plus M02 mesh adapter",
+      "sourceCommit": "75ffa6816bfbc3059dbf435a38e9ba9811892314",
+      "acceptance": "model3d-array.json"
     },
     {
       "id": "Q1-D",
-      "status": "pending",
+      "status": "in-progress",
       "scope": "Target Weld, Dissolve, Inset"
     },
     {

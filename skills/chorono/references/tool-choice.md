@@ -140,7 +140,7 @@ For one convex native 3D face, use `extrude_model3d_face` after a fresh scene re
 The signed `distanceMeters` is object-local and the operation retains its base.
 
 Use `edit_model3d_modifier_stack` for Edit Poly, hard vertex Select, local
-XForm, local-X Mirror, Catmull–Clark Subdivision, Shell, Bevel and ordered stack row operations. This targets a native modeling object
+XForm, local-X Mirror, Catmull–Clark Subdivision, Shell, Bevel, Array and ordered stack row operations. This targets a native modeling object
 inside the specified Model3D layer; the 2D modifier tool targets outer 2D layers.
 
 Use `duplicate_model3d_objects({layerId,objectIds,offset?})` for independent
