@@ -1,0 +1,66 @@
+{
+  "date": "2026-11-28",
+  "branch": "codex/editor-v0.6.3",
+  "sourceCommit": "e8ab317823a7f96521f36bbcb3a2d8f6599038f4",
+  "status": "accepted-independent-native-copy",
+  "card": "OBJ-COPY-3D-001",
+  "references": [
+    "Main handbook sections 3.1-3.3 physical page 9, 4.3 page 12, 8.5 page 33",
+    "Modifier handbook UI page 6 and M02-M03 page 13"
+  ],
+  "implementation": {
+    "owner": "src/lib/model3d/modeling/object-tools",
+    "shared2DCore": "cloneNamedRecord extracted from cloneLayerForDuplicate without changing JSON/name/ID/undefined semantics; existing typed track-target codec and nextKfId reused",
+    "entry": "makeModelObjectCopyCommand / duplicate_model3d_objects",
+    "sourceFormat": "Existing model v4/v5; native object payloads and local topology/stack IDs detach, scene material/image/document asset identities stay shared",
+    "clips": "Both embedded authored clips and draft private timelines clone selected object tracks with new key IDs and unchanged time/easing. Position offset applies once",
+    "ownership": "Fresh source/timeline CAS; one cached command owns prepared IDs across Redo; no new runtime/GPU data in source",
+    "limits": "16 native objects, 8192 native clip keys, preflight source/texture budgets, finite scene-local metre offset. Visible unfrozen native objects only; exposed-input primitives require explicit baking"
+  },
+  "automated": [
+    {
+      "command": "npm test -- --maxWorkers=4",
+      "result": "passed",
+      "files": 656,
+      "tests": 4592,
+      "seconds": 60.2
+    },
+    {
+      "command": "npx tsc --noEmit --pretty false",
+      "result": "passed"
+    },
+    {
+      "command": "npm run mcp:build",
+      "result": "passed",
+      "existingWarnings": "Three spline worker import.meta warnings"
+    },
+    {
+      "command": "npm run compat:check -- --workspace /Users/nilayerol/developer/caamtscr",
+      "result": "passed",
+      "unregisteredPackages": "unverified"
+    },
+    {
+      "command": "npm run build",
+      "result": "passed"
+    }
+  ],
+  "browser": {
+    "fixture": "src/lib/model3d/modeling/poly/browser-editable-mesh.tsx?shape=box",
+    "browser": "Chrome",
+    "observed": [
+      "Duplicate button creates one independent Box Copy and selects it; empty selection disables Duplicate",
+      "Local Undo removes the copy; Redo restores it; moving the copy to X=200 cm leaves source at zero",
+      "Cmd+A then Cmd+D copies the two-object selection in one history entry; Undo restores two objects",
+      "Apply & return creates one main history entry; main Undo/Redo restore source/copies",
+      "Save & reopen serializes/parses a fresh portable document; original Box and Box Copy remain separately selectable",
+      "Output camera (1,2,6) m looking at (1,0,0) m shows both complete cubes at X=0 and X=2 m",
+      "Warning-free 480x360 portable v4 raster is 6211 bytes and was visually inspected"
+    ]
+  },
+  "profileLimits": [
+    "Native independent Copy only; imported nodes, lights/cameras and linked object instances remain future profiles",
+    "Material and image/document assets remain shared until made unique through their owner",
+    "Browser portable save/reopen acceptance does not exercise packaged OS File dialogs",
+    "Released Player/runtime editable-poly-3d support is unchanged"
+  ]
+}

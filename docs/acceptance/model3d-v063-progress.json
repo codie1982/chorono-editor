@@ -1,0 +1,56 @@
+{
+  "date": "2026-11-28",
+  "branch": "codex/editor-v0.6.3",
+  "authorization": "User requested independent Copy first, then continued progress through all listed remaining modeling work, reusing 2D and 3D where semantics match. Ponytail full applies.",
+  "tasks": [
+    {
+      "id": "OBJ-COPY-3D-001",
+      "status": "accepted",
+      "sourceCommit": "e8ab317823a7f96521f36bbcb3a2d8f6599038f4",
+      "acceptance": "model3d-object-copy.json"
+    },
+    {
+      "id": "Q1-F-Shell",
+      "status": "in-progress"
+    },
+    {
+      "id": "Q1-F-Bevel",
+      "status": "pending"
+    },
+    {
+      "id": "OBJ-SNAP-3D-001",
+      "status": "pending",
+      "reason": "Shared placement foundation for Copy/Array per accepted plan"
+    },
+    {
+      "id": "Q1-F-Array",
+      "status": "pending",
+      "scope": "Object Tool plus M02 mesh adapter"
+    },
+    {
+      "id": "Q1-D",
+      "status": "pending",
+      "scope": "Target Weld, Dissolve, Inset"
+    },
+    {
+      "id": "Q1-G",
+      "status": "pending",
+      "scope": "Spline Extrude, Lathe, Sweep, Bend, Path Deform and shared path foundations"
+    },
+    {
+      "id": "Q1-O",
+      "status": "pending",
+      "scope": "Stable bone IDs, rest/bind/pose, LBS weights and corrective morph trial"
+    },
+    {
+      "id": "Advanced-profiles",
+      "status": "pending",
+      "scope": "Mirror bisect/weld/clipping/multi-axis; separate Subdivision viewport/render levels and advanced evaluation"
+    },
+    {
+      "id": "Combined-acceptance",
+      "status": "pending",
+      "scope": "Undo/Redo, portable, UV/material/render, performance and packaged Electron"
+    }
+  ]
+}
