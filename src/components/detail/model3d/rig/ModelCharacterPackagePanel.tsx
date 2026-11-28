@@ -81,7 +81,7 @@ export function ModelCharacterPackagePanel({ name, readSource, duplicate, disabl
     } finally { output.release() }
   })
 
-  return <section className={styles.section} aria-label="Character package">
+  return <section className={`${styles.panel} ${styles.section}`} aria-label="Character package">
     <details className={rigStyles.bindings}>
       <summary>Character Package</summary>
       <div className={rigStyles.bindingFields}>

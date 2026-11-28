@@ -27,7 +27,7 @@ export function acquireCharacterPackageDownload(scene: ChronoScene, options: Cha
       if (editable.assets.some(asset => !/^data:[^,]*;base64,/.test(asset.url)))
         throw new Error('Character Package requires embedded project assets. Import linked files locally before packaging.')
       const profile = editable.projectModelScenes![0], model = profile.model3d
-      const modelLease = await modelAssetService.acquire(characterPackageAsset(editable), { signal })
+      const modelLease = await modelAssetService.acquire(characterPackageAsset(scene), { signal })
       try {
         assertEditableCharacterInventory(model, modelLease.value.inventory)
         if (!modelLease.value.bakeCharacter) throw new Error('This model backend cannot bake animation.')
