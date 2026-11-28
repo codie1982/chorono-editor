@@ -1,0 +1,156 @@
+# v0.6.3 · 3D mesh modelleme ve modifier planı
+
+28 Kasım 2026 · **3D4/Q1 ve G3D1 için plan.** Dal `codex/editor-v0.6.3`,
+başlangıç `codex/editor-v0.6.0` / `6b1d0a0c`. İlk hedef, mevcut kutulu 3D
+detay editöründe bir primitive'in yüzünü düzenlemek, modifier sonucunu
+görmek ve aynı sahneyi portable kayıttan açıp 2D raster çıktısında üretmek.
+Bağımsız Model çalışma alanı aynı kaynak ve komutları kullanır.
+
+## Başucu kitapları ve çalışma kartı
+
+| Konu | 3D Teknik El Kitabı v1 | 3D Model Edit ve Modifier Teknik El Kitabı v1 |
+| --- | --- | --- |
+| Model ve ölçü birimleri, mesh bağlantısı, seçim | [§§2–3, s. 6–10](../../../../docs/tr/references/chorono-3d-teknik-el-kitabi-v1.pdf#page=6) · [§§5–6, s. 16–23](../../../../docs/tr/references/chorono-3d-teknik-el-kitabi-v1.pdf#page=16) | [§§2–3, s. 4–5](../../../../docs/tr/references/chorono-3d-model-edit-modifier-teknik-el-kitabi-v1.pdf#page=4) |
+| Modeling ekranı, araç ve inspector durumları | [§4, s. 11–15](../../../../docs/tr/references/chorono-3d-teknik-el-kitabi-v1.pdf#page=11) | [§4, s. 6](../../../../docs/tr/references/chorono-3d-model-edit-modifier-teknik-el-kitabi-v1.pdf#page=6) |
+| Edit Poly araçları ve sayısal tanımlar | [§7, s. 24–29](../../../../docs/tr/references/chorono-3d-teknik-el-kitabi-v1.pdf#page=24) | [§§5–8, s. 7–10](../../../../docs/tr/references/chorono-3d-model-edit-modifier-teknik-el-kitabi-v1.pdf#page=7) |
+| Stack, modifier algoritmaları ve yüzey kanalları | [§§8–10, s. 30–46](../../../../docs/tr/references/chorono-3d-teknik-el-kitabi-v1.pdf#page=30) | [§§9–10, s. 11–12](../../../../docs/tr/references/chorono-3d-model-edit-modifier-teknik-el-kitabi-v1.pdf#page=11) · [M01–M58, s. 13–26](../../../../docs/tr/references/chorono-3d-model-edit-modifier-teknik-el-kitabi-v1.pdf#page=13) |
+| Sayısal örnek, kaynak kaydı, limit ve kabul | [§§22–23, s. 84–89](../../../../docs/tr/references/chorono-3d-teknik-el-kitabi-v1.pdf#page=84) | [§§25–28, s. 27–30](../../../../docs/tr/references/chorono-3d-model-edit-modifier-teknik-el-kitabi-v1.pdf#page=27) |
+
+Sayfa bağlantıları fiziksel PDF sayfasına gider. Kitapların örnek API'leri,
+ekranları ve öncelikleri teknik başvurudur. Her değişiklikte ilgili kartı ve
+iki kaynaktaki karşılığını aç. İş kartına hedef commit, matematik ve giriş
+uzayı, birim/tolerans, algoritma ve sınır koşulları, değişen veri alanları,
+UI durumları, komut ve kayıt davranışı, sayısal fixture ve beklenen sonucu yaz.
+Kitap önerisiyle dalın sözleşmesi ayrıştığında uyarlamayı ve doğrulamasını belirt.
+
+## Mevcut taban ve yeniden kullanım
+
+- [MeshSnapshot](poly/meshSnapshot.ts) primitive'lerden mantıksal vertex,
+  edge, yüz ve köşe verisi türetir. [PrimitivePolyView](poly/PrimitivePolyView.ts)
+  seçim ve ölçümü, [PrimitiveRenderGeometry](poly/PrimitiveRenderGeometry.ts)
+  çizim tamponunu bağlar. Var olan topolojiyi ve seçim araçlarını genişlet.
+  Konveks fan üçgenlemesini, konkav yüzlerde yüz düzlemine izdüşüm ve sağlam
+  tessellation ile tamamla. Picking mantıksal kenarı seçer. Render üçgenlerinin
+  iç diyagonalleri düzenleme topolojisine girmez.
+- [Stack sözleşmesi](stack/contracts.ts) tanım, instance, uygulama,
+  operasyon ve topoloji parmak izi için başlangıçtır. V4/modeling v1
+  primitive kaynağı ve seçim katmanı çalışır. Yazılabilir Edit Poly işlemi,
+  kaynakta kalıcı stack ve stack bake bu planın işleridir.
+- Mesh2D'den kaynak üzerinde sıralı, tekrarlanabilir değerlendirme ve tek
+  komutla yayınlama davranışını al. [Ortak yığın yürütücüsünü](../../modifiers/ModifierStack.ts)
+  ilk işte saf sıralama ve prefix değerlendirmesi için incele. [Mesh2D modelleme](../../geometry/mesh2d/modeling/README.md)
+  düzlemsel piksel ve delik kısıtlarıyla çalışır. 3D, metre uzayında yüz-köşe
+  özniteliği ve hacim/yön kurallarını kendi adaptörlerinde uygular.
+- [UV kanalları](../uv/modelUvChannels.ts), [primitive UV kaynağı](../uv/primitiveUvChannels.ts),
+  [yüz materyalleri](poly/primitiveMaterialSlots.ts) ve [Texture Set](../texture/modelTextureSets.ts)
+  mevcut bağları belirler. Test en az iki kanalı kullanır. Desteklenen UV0–UV3
+  kanal/point kimliklerini, seam, slot ve kullanıcı normallerini, araç kartının
+  açık aktarım politikasına göre koru. Güvenli eşleme yoksa işlemi tanıyla durdur
+  ya da ilgili bake'i açıkça eski olarak işaretle. Yeni yüz üyeliğini üretici
+  `fN` deseninden çıkarma. Güncel mantıksal yüz kimliği kullan.
+
+## İlk teslim sırası
+
+| Yol haritası kartı | v0.6.3 kapsamı | Çıkış koşulu |
+| --- | --- | --- |
+| Q1-A/B · Kaynak ve seçim | Bağlantı, nesne-yerel pozisyon, yüz-köşe kanalları ve türetilen render verisini ayır. Revizyonlu seçim ve kaynak → render provenance. İlk profil yerel primitive ve en fazla iki incident yüzlü half-edge bağlantısı. | Box 8 vertex / 12 kenar / 6 quad. Açık küpün sınırı bir döngü. UV dikişi veya flat normal kapalı küpte sınır üretmez. Konkav yüzün çizim üçgenleri geçerli, picking mantıksal yüzü döndürür. Wire ve non-manifold kaynaklar editable dönüşümde tanıyla reddedilir. |
+| Q1-C · `POLY-EXTRUDE-001` ve M48 | Tek düzlemsel dışbükey yüz, tek segment. `p′ = p + d·n`, işaretli yerel metre. Son yüz kaynak yüz kimliğini taşır. Yan yüzlerde her UV kanalında U çevrenin normalize yay uzunluğu, V tabanda 0 ve uçta 1. | XZ birim Plane, +Y yönünde 2 m → 8 vertex, 12 kenar, 5 quad, dört kenarlı tek açık alt sınır. UV0/UV1, slot, seçim, no-op, self-intersection, stale revision, Commit/Cancel ve tekrar açma doğrulanır. Önceki aşamada konum değişirse replay çalışır. Hedef silinirse `Needs Rebind` verir. |
+| Q1-E · `MOD-STACK-001`, M47 ve M04 | Base → sıralı uygulamalar. Edit Poly kaydı, seçim maskesi ve XForm. İlk maske kararlı vertex kimliklerinde 0/1. XForm yerel pivotta `G·T·R·S·G⁻¹`, normal `normalize((A⁻¹)ᵀ n)`. | Maskede 0 değişimsiz, 1 tam dönüşüm. Disable gelen mesh ve maskeyi geçirir. Dönüşüm ve tersi konumu geri getirir. Singular matris reddedilir. Negatif determinant, winding ve tangent işaretinde doğrulanır. |
+| Q1-F · `MOD-MIRROR-001`, M01 | İlk kart yerel X ve düzlem ofseti kullanır. `p′ = p − 2n[n·(p−o)]`, `n` birim normal. Yansıyan kopyada winding, corner normal/UV ve slot aktarımını doğrula. | x=0 düzleminde (2, 3, −1) → (−2, 3, −1). İlk dikey akışta extrude edilmiş Plane, x=−1 m civarında ayrı kopya üretir. Bisect, seam weld ve çok eksen daha geniş M01 kartındadır. Orada yarım küp tek dikişli kapalı küpe dönüşür. |
+
+Çekirdek sağ elli, Y-up ve metre kullanır. Radyan hesap katmanına aittir.
+Mevcut derece alanları ve `timeMs` korunur. Uzunluk, alan ve robust predicate
+toleranslarını fixture ölçeğiyle kaydet. Weld eşiği ayrı araç parametresidir.
+Kimlikleri storage index yerine kaynak/operasyon kimliği ve üretilen öğe rolüyle
+türet. Winding, manifold, sıfır alan, tekrarlı yüz, açık sınır ve kesişmeyi
+işleme uygun düzeyde doğrula. Yanlış veya eksik girdi atomik olarak reddedilir.
+
+## Modifier yığını ve UI
+
+1. **Kaynak.** Eski `Model3DData` v1–v4 okunur. İlk başarılı geometri Commit'i
+   için öneri v5/modeling v2'dir. Parametrik base korunur, işlem seçili M48
+   uygulamasına eklenir veya ilk M48 atomik oluşturulur. Açık Convert ayrı
+   komutla editable base üretir. Ekleme, Undo, clone/instance ve portable kayıt
+   kararlı nesne/uygulama kimlikleri taşır. Runtime tamponları türetilir.
+2. **Değerlendirme.** Yürütme kaydedilen dizide base → output ilerler. Her
+   katman immutable mesh ve maske alır, mesh, kimlik eşlemesi, seçim, değişen
+   kanallar ve tanı döndürür. İnsert, sıralama, toggle ve silme en erken değişen
+   aşama ve devamını yeniden değerlendirir. XForm ile Mirror sırası değişince
+   farklı sonuç veren fixture, yürütme sırasını ve Undo'yu doğrular. Cache
+   kaynak/revizyon, araç sürümü,
+   parametre, maske, bağımlılık, zaman ve kaliteyle anahtarlanır. İptal ve geç
+   gelen sonuç yayınlanmaz. Kaybolan hedef, ilgili ve bağlı aşamalarda
+   `Needs Rebind` üretir. Editörde son geçerli preview açık tanıyla gösterilir.
+   Final render/export geçersiz zinciri reddeder.
+3. **Ekran.** Mevcut Modeling/Modifiers panelini genişlet. Solda seçime uygun
+   araçlar, ortada Edit Cage ve Output, sağda base altta/output üstte yığın ve
+   etkin satırın inspector'ı, durum alanında seçim ve V/E/P/T sayıları. Satır
+   ad, etkinlik, sıra, parametre ve hata gösterir. Viewport'ta gizmo, perspektif/
+   ortografik seçim ve X-ray görünür durumları kullanır. Inspector aynı şemadan
+   varsayılan değer, birim, aralık ve reset üretir. Boş seçim, çalışıyor ve
+   geçersiz sonuç durumları görünürdür. Triangle Inspect mantıksal yüzle
+   eşleşen salt okunur teşhistir. Üretim listesi gerçek evaluator ve kaynak
+   capability'si olan türleri sunar.
+4. **Etkileşim.** Araç Idle → Armed → Preview → Commit/Cancel ilerler.
+   Sürükleme ve sayısal giriş aynı parametreyi işlem başlangıç snapshot'ında
+   değerlendirir. Enter tek yerel Undo kaydı üretir. Esc, no-op, hata veya
+   stale commit kaynak ve Undo'yu korur. Apply & Return ana sahnede tek
+   Undo'dur. UI ve MCP aynı doğrulanmış komuta bağlanır. Önizleme ve yerel
+   seçim sahne dışında kalır. Esc önce etkin önizlemeyi iptal eder. Araç
+   kullanılmıyorsa mevcut Edit Mode çıkışı çalışır.
+5. **Apply Through ve Collapse.** Apply Through(i) sonucu yeni base olarak
+   yayınlar, uygulanan prefix'i kaldırır ve sonraki aşamaları yeniden hesaplar.
+   Collapse All tüm sonucu yeni base'e bake eder. Eski kaynak ve stack Undo
+   ile geri gelir. Yalnız seçili satırı uygulama matematiksel eşdeğerlik veya
+   ilk sıra gerektirir. Bu işlemler kaynak ve öznitelik bake desteğiyle ayrı
+   kabul alır. Satırın açılıp kapanması salt inspector durumudur.
+
+## Modifier kataloğu ve bağımlılıklar
+
+M kimlikleri kitap kartıdır. İlk teslim yukarıdaki dört türün dar profilidir.
+Q1-D'de Target Weld, Dissolve ve Inset ayrı araç olarak ilerler. Q1-F'de
+Catmull–Clark, Shell, Bevel ve Array izler. Q1-G spline Extrude/Lathe/Sweep,
+Bend ve açık yol `DEF-PATH-001` kartlarını korur. Kitaptaki P seviyesi ile
+Chorono'nun Q teslim sırası ayrı kaynaklardan gelir.
+
+- **P0 · temel:** M01, M04, M47, M48.
+- **P1 · üretim modelleme:** M02, M05–M07, M09, M11–M13, M15–M16,
+  M20–M26, M32, M40–M42, M44, M49.
+- **P2 · ileri:** M03, M08, M10, M14, M17–M19, M27–M31, M33–M38,
+  M43, M45–M46, M50, M54–M58.
+- **P3 · ayrı motor/kapsam:** M39, M51–M53.
+
+| Kart ve kitap sayfası | Türler ve uygulama bağı |
+| --- | --- |
+| [M01–M04, s. 13](../../../../docs/tr/references/chorono-3d-model-edit-modifier-teknik-el-kitabi-v1.pdf#page=13) | M01 Mirror, M02 Array, M03 Clone/Scatter, M04 XForm. Array kararlı kopya ID'si ve realize sınırı ister. Scatter seed ve bütçe ister. |
+| [M05–M08, s. 14](../../../../docs/tr/references/chorono-3d-model-edit-modifier-teknik-el-kitabi-v1.pdf#page=14) | M05 Shell, M06 Bevel, M07 Extrude, M08 Sweep. Açık sınır, junction, UV ve slot politikaları önkoşuldur. M07 üretici kartı, M48 içindeki tek yüz Extrude'dan farklı kaynak alabilir. |
+| [M09–M12, s. 15](../../../../docs/tr/references/chorono-3d-model-edit-modifier-teknik-el-kitabi-v1.pdf#page=15) | M09 Lathe, M10 Wireframe, M11 Slice/Cap, M12 Delete Mesh/Mask/Build. Profil ekseni, kesişim ve sınır onarımı ayrı kabul alır. |
+| [M13–M15, s. 16](../../../../docs/tr/references/chorono-3d-model-edit-modifier-teknik-el-kitabi-v1.pdf#page=16) | M13 Boolean, M14 Decimate, M15 Tessellate/Triangulate. Sağlam predicate, self-intersection, seam ve kayıp tanısı gerekir. |
+| [M16–M19, s. 17](../../../../docs/tr/references/chorono-3d-model-edit-modifier-teknik-el-kitabi-v1.pdf#page=17) | M16 Subdivision Surface, M17 OpenSubdiv/Multires, M18 Remesh/Retopology, M19 Mesh ↔ Volume. Crease, face-varying UV ve bellek bütçeleriyle başla. M16 ilk seviyede seam küpünde 26 vertex/24 quad ile sınanır. |
+| [M20–M23, s. 18](../../../../docs/tr/references/chorono-3d-model-edit-modifier-teknik-el-kitabi-v1.pdf#page=18) | M20 Bend, M21 Twist, M22 Taper, M23 Skew/Stretch. Gizmo ekseni, sıfırda identity, Jacobian/normal ve çöken kesit sınırları. |
+| [M24–M27, s. 19](../../../../docs/tr/references/chorono-3d-model-edit-modifier-teknik-el-kitabi-v1.pdf#page=19) | M24 Push/Displace, M25 Noise, M26 Wave/Ripple, M27 Cast/Melt. Örnekleme, seed, uzay ve deformasyon bütçesi. |
+| [M28–M31, s. 20](../../../../docs/tr/references/chorono-3d-model-edit-modifier-teknik-el-kitabi-v1.pdf#page=20) | M28 FFD, M29 Path Deform, M30 Conform/Shrinkwrap, M31 Hook/Warp. Bağ revizyonu, döngü kontrolü. M29 Sweep ile yay uzunluğu ve rotation-minimizing frame hesabını paylaşır. |
+| [M32–M35, s. 21](../../../../docs/tr/references/chorono-3d-model-edit-modifier-teknik-el-kitabi-v1.pdf#page=21) | M32 Relax/Smooth, M33 Corrective Smooth, M34 Laplacian Deform, M35 Mesh/Surface Deform. Öngörülebilir sınır davranışı ve rest/bind kontrolü. |
+| [M36–M39, s. 22](../../../../docs/tr/references/chorono-3d-model-edit-modifier-teknik-el-kitabi-v1.pdf#page=22) | M36 Skin/Armature, M37 Morpher, M38 Skin Generator, M39 Hacim Koruma. Q1-O denemesi ile Q4 bind/rig ve ileri ağırlık kapsamı ayrı teslimlerdir. |
+| [M40–M44, s. 23](../../../../docs/tr/references/chorono-3d-model-edit-modifier-teknik-el-kitabi-v1.pdf#page=23) | M40 Edit/Weighted Normal, M41 Auto Smooth/Edge Split, M42 UVW Map, M43 Unwrap UVW, M44 Material ID. Var olan UV ve materyal komutları uygun olduğunda stack adaptörüyle bağlanır. |
+| [M45–M49, s. 24](../../../../docs/tr/references/chorono-3d-model-edit-modifier-teknik-el-kitabi-v1.pdf#page=24) | M45 Data Transfer, M46 Weight Edit/Mix, M47 Select, M48 Edit Poly, M49 UV Transform/Vertex Paint. Domain maskesi, kaynak eşleme ve attribute revizyonu açık olmalıdır. |
+| [M50–M53, s. 25](../../../../docs/tr/references/chorono-3d-model-edit-modifier-teknik-el-kitabi-v1.pdf#page=25) | M50 Mesh Cache, M51 Procedural Graph, M52 Cloth/Soft Body, M53 Collision/Particle/Fluid/Muscle. İş zamanı, cache ve simülasyon bütçeleri ayrı kapsam kararı ister. |
+| [M54–M58, s. 26](../../../../docs/tr/references/chorono-3d-model-edit-modifier-teknik-el-kitabi-v1.pdf#page=26) | M54 Spline Select/Normalize, M55 CrossSection/Loft, M56 Unsubdivide/MultiRes Reduction, M57 Adaptive Tessellation, M58 Substitute. Profil, dönüşüm kaybı ve 3D asset referansları ayrı kart alır. |
+
+## Birleşik kabul
+
+- **Sayısal:** T01 açık küp, T02 konkav plaka ve delik, T03 UV dikişli küp.
+  T02'nin deliksiz konkav yüzü üçgenlenir. İç döngülü n-gon ilk editable
+  profilde açık destek tanısı alır. Delik desteği sonraki teslime bağlıdır.
+  Seed'i sabit en az 1000 geçerli edit adımında bağlantı, kararlı ID, kanal
+  uzunluğu ve değişmez giriş kontrol edilir. Reddedilen işlemler ayrı fixture
+  setinde kaynak/Undo eşitliğini doğrular.
+- **Uçtan uca:** Plane → Edit Mesh → tek yüz Extrude → Mirror → Apply & Return
+  → portable kaydet/aç → gerçek 2D raster. UI/MCP, pozitif/negatif/iptal/no-op,
+  Undo/Redo, layer bounds, clone/instance ve eski v4 kayıtları aynı sürüm
+  adayında sınanır. Çıktı profili mesh'i desteklemiyorsa açık tanı verir.
+- **Ölçüm:** Kabul kaydına aday commit, fixture/seed, cihaz/GPU, görünüm ve
+  kamera, tolerans, mesh sayıları, sıcak preview p50/p95, tepe bellek ve gerçek
+  raster kanıtı girer. Uygulama adayında Next sunucusunu durdur, `npm test`,
+  `npm run mcp:build` ve `npm run build` çalıştır. Playback desteği değişirse
+  `compatibility/playback.json` ve kardeş paket kontrolünü güncelle.
