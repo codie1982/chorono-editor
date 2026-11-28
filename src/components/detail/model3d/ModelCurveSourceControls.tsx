@@ -37,7 +37,7 @@ export function ModelCurveSourceControls({ kind, settings, sources = [], nativeS
     </details>)}
   </details>
   return <div className="space-y-2" aria-label="Spline source controls">
-    <p className="text-slate-400">{profile ? 'Profile XY · generated surface replaces the incoming mesh. Nested closed contours make holes. Apply UV and face materials after the generator.' : 'Path in gizmo-local metres · source longitudinal axis Z.'}</p>
+    <p className="text-slate-400">{kind === 'lathe' ? 'Lathe rotates around the Y axis. Use a profile with nonnegative X coordinates.' : profile ? 'Profile XY · generated surface replaces the incoming mesh. Nested closed contours make holes. Apply UV and face materials after the generator.' : 'Path in gizmo-local metres · source longitudinal axis Z.'}</p>
     {profile && <><button type="button" className={button} onClick={() => onChange({ profile: structuredClone(kind === 'lathe' ? latheProfile : squareProfile) })}>Reset profile</button>{profile.map((c, i) => renderCurve(c, i, 'profile'))}</>}
     {path && <><div className="flex gap-2"><button type="button" className={button} onClick={() => onChange({ path: structuredClone(straightPath) })}>Straight path</button>
       <button type="button" className={button} onClick={() => onChange({ path: { version: 1, id: 'path', closed: false, segments: [{ id: 's0', controls: [{ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 }, { x: 1, y: 0, z: 2 }, { x: 2, y: 0, z: 2 }] }] } })}>Curved path</button></div>{renderCurve(path, 0, 'path')}</>}

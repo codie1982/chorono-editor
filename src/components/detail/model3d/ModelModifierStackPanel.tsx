@@ -20,9 +20,15 @@ import { ModelSubdivisionSettings } from './ModelSubdivisionSettings'
 import { ModelMirrorSettings } from './ModelMirrorSettings'
 import { ModelArrayFields } from './ModelArrayFields'
 import { ModelModifierFields } from './ModelModifierFields'
+import type { PolyStackEdit } from '@/lib/model3d/modeling/stack/polyStackActions'
 import type { usePolyStackEditor } from './usePolyStackEditor'
 
-const button = 'min-h-7 rounded border border-slate-600 px-2 hover:bg-slate-700 disabled:opacity-40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-300'
+import styles from './ModelMeshInspector.module.css'
+import { ModelEditPreviewActions } from './ModelEditPreviewActions'
+
+const button = styles.button
+const choices = polyModifierRegistry.list()
+const categories = Array.from(new Set(choices.map(item => item.category)))
 type Tool = ReturnType<typeof usePolyStackEditor>
 
 /** Stack storage runs base-to-output; the visible list reverses that order.
@@ -37,42 +43,58 @@ export function ModelModifierStackPanel({ data, object, selection, tool, splineS
   const pending = tool.value?.kind === 'update' && tool.value.id === active?.id ? tool.value.settings : undefined
   const settings = pending ? { ...active!.settings, ...pending } : active?.settings
   const measure = modelMeasurement(data)
+  const index = active ? records.indexOf(active) : -1
+  const label = active ? polyModifierRegistry.get(active.type).descriptor.label : ''
+  const sourceName = object.editableMesh ? 'Editable Mesh' : object.geometry.kind[0].toUpperCase() + object.geometry.kind.slice(1)
   const patch = (changed: Readonly<Record<string, unknown>>) => tool.update({ kind: 'update', id: active!.id, settings: { ...pending, ...changed } })
-  return <section aria-label="Modifier stack" data-model-command-preview className="space-y-3 text-xs text-slate-200">
-    <h3 className="font-semibold text-cyan-200">Modifier Stack</h3>
-    <p className="text-slate-400">Evaluation ↑ · base to output</p>
-    <label className="flex items-center justify-between gap-2">Add modifier
-      <select aria-label="Add modifier" value="" disabled={tool.active || records.length >= 32} className={`${button} bg-slate-800`} onChange={event => {
-        if (!event.target.value) return
+  return <section aria-label="Modifier stack" data-model-command-preview className={styles.inspector}>
+    <label className={styles.row}>
+      <span className={styles.heading}>Modifier Stack</span>
+      <select aria-label="Add modifier" value="" disabled={tool.active || records.length >= 32} className={styles.select} onChange={event => {
+        const type = choices.find(item => item.type === event.target.value)?.type
+        if (!type) return
         const id = `mod_${crypto.randomUUID().replaceAll('-', '')}`
-        tool.execute({ kind: 'add', type: event.target.value as 'editPoly' | 'select' | 'xform' | 'mirror' | 'subdivision' | 'shell' | 'bevel' | 'array' | 'splineExtrude' | 'sweep' | 'lathe' | 'bend' | 'pathDeform' | 'skin', id }); setActiveId(id)
-      }}><option value="" disabled>Choose…</option>
-        {polyModifierRegistry.list().map(item => <option key={item.type} value={item.type}>{item.label}</option>)}
+        tool.execute({ kind: 'add', type: type as Extract<PolyStackEdit, { kind: 'add' }>['type'], id })
+        setActiveId(id)
+      }}><option value="" disabled>Add modifier…</option>
+        {categories.map(category => <optgroup key={category} label={category}>
+          {choices.filter(item => item.category === category).map(item => <option key={item.type} value={item.type}>{item.label}</option>)}
+        </optgroup>)}
       </select>
     </label>
-    <ol aria-label="Modifier evaluation order" className="space-y-2">
-      {[...records].reverse().map(record => {
-        const index = records.indexOf(record), label = polyModifierRegistry.get(record.type).descriptor.label
-        return <li key={record.id} className={`rounded border p-2 ${active?.id === record.id ? 'border-sky-400 bg-[#102238]' : 'border-slate-700'}`}>
-          <div className="flex items-center gap-2">
-            <input aria-label={`${label} enabled ${record.id}`} type="checkbox" disabled={tool.active} checked={record.enabled}
-              onChange={event => tool.execute({ kind: 'toggle', id: record.id, enabled: event.target.checked })} />
-            <button type="button" disabled={tool.active} aria-pressed={active?.id === record.id} aria-label={`Inspect ${label} ${record.id}`}
-              className={`${button} min-w-0 flex-1 text-left`} onClick={() => setActiveId(record.id)}>{index + 1} · {label}</button>
-          </div>
-          <div className="mt-2 flex flex-wrap gap-1">
-            <button type="button" className={button} disabled={tool.active || index === records.length - 1} aria-label={`Move ${label} toward output ${record.id}`} onClick={() => tool.execute({ kind: 'move', id: record.id, direction: 1 })}>↑</button>
-            <button type="button" className={button} disabled={tool.active || index === 0} aria-label={`Move ${label} toward base ${record.id}`} onClick={() => tool.execute({ kind: 'move', id: record.id, direction: -1 })}>↓</button>
-            <button type="button" className={button} disabled={tool.active} aria-label={`Remove ${label} ${record.id}`} onClick={() => tool.execute({ kind: 'remove', id: record.id })}>Remove</button>
-          </div>
-        </li>
-      })}
-    </ol>
-    <div className="rounded border border-slate-600 bg-[#101b2d] p-2">{object.editableMesh ? 'Editable Mesh · base' : `${object.geometry.kind} · parametric base`}</div>
-    {active && settings && <fieldset className="space-y-3 border-t border-slate-700 pt-3">
-      <legend className="font-semibold">{polyModifierRegistry.get(active.type).descriptor.label} settings</legend>
+    <div className={styles.card}>
+      <div className={styles.row}><span className={styles.heading}>Output</span>
+        {records.length > 0 && <span className={styles.muted}>Evaluates from base to output ↑</span>}
+      </div>
+      {records.length ? <ol aria-label="Modifier evaluation order" className={styles.stackList}>
+        {[...records].reverse().map((record, row) => {
+          const name = polyModifierRegistry.get(record.type).descriptor.label
+          return <li key={record.id} className={styles.stackRow} data-selected={active?.id === record.id}>
+            <label className={styles.stackToggle} title={record.enabled ? `Disable ${name}` : `Enable ${name}`}>
+              <input aria-label={`${name} enabled ${record.id}`} type="checkbox" disabled={tool.active} checked={record.enabled}
+                onChange={event => tool.execute({ kind: 'toggle', id: record.id, enabled: event.target.checked })} />
+            </label>
+            <button type="button" disabled={tool.active} aria-pressed={active?.id === record.id} aria-label={`Inspect ${name} ${record.id}`}
+              className={styles.stackName} onClick={() => setActiveId(record.id)}>
+              <span className={styles.stackIndex} aria-hidden="true">{records.length - row}</span><span>{name}</span>
+            </button>
+          </li>
+        })}
+      </ol> : <p className={styles.muted}>Add a modifier to change this mesh.</p>}
+      <p className={styles.stackEnd}><strong>Base</strong> {sourceName}</p>
+    </div>
+    {active && settings && <fieldset className={styles.settings}>
+      <legend>{label} settings</legend>
+      <div className={styles.actions}>
+        <button type="button" className={button} disabled={tool.active || index === records.length - 1} aria-label={`Move ${label} toward output ${active.id}`}
+          onClick={() => tool.execute({ kind: 'move', id: active.id, direction: 1 })}>↑ Toward output</button>
+        <button type="button" className={button} disabled={tool.active || index === 0} aria-label={`Move ${label} toward base ${active.id}`}
+          onClick={() => tool.execute({ kind: 'move', id: active.id, direction: -1 })}>↓ Toward base</button>
+        <button type="button" className={button} disabled={tool.active} aria-label={`Remove ${label} ${active.id}`}
+          onClick={() => tool.execute({ kind: 'remove', id: active.id })}>Remove</button>
+      </div>
       {['shell', 'bevel', 'splineExtrude', 'sweep', 'lathe', 'bend', 'pathDeform'].includes(active.type) && <ModelModifierFields descriptor={polyModifierRegistry.get(active.type).descriptor} settings={settings} measure={measure} onChange={patch} />}
-      {['splineExtrude', 'sweep', 'lathe', 'pathDeform'].includes(active.type) && <ModelCurveSourceControls kind={active.type} settings={settings} sources={splineSources} nativeShapes={data.shapes?.objects} measure={measure} onChange={patch} />}
+      {['splineExtrude', 'sweep', 'lathe', 'pathDeform'].includes(active.type) && <ModelCurveSourceControls kind={active.type} settings={settings} sources={splineSources} nativeShapes={active.type === 'lathe' ? undefined : data.shapes?.objects} measure={measure} onChange={patch} />}
       {active.type === 'skin' && <ModelNativeSkinSettings source={settings.source as NativeSkinSource} mesh={evaluatePolyObject(object, records.indexOf(active)).mesh} measure={measure} onChange={source => patch({ source })} />}
       {active.type === 'array' && <><p>Mesh-local occurrences · source included · independent topology</p><ModelArrayFields settings={settings} measure={measure} onChange={patch} /></>}
       {active.type === 'subdivision' && <ModelSubdivisionSettings object={object} id={active.id} settings={settings} selection={selection} tool={tool} />}
@@ -88,7 +110,7 @@ export function ModelModifierStackPanel({ data, object, selection, tool, splineS
       })}
       {active.type === 'select' && <>
         <p>{(settings.vertexIds as readonly string[]).length} vertices · hard mask (0 / 1)</p>
-        <button type="button" className={button} disabled={tool.active || !selection?.ids.length} onClick={() => {
+        <div className={styles.actions}><button type="button" className={button} disabled={tool.active || !selection?.ids.length} onClick={() => {
           try { tool.execute({ kind: 'select', id: active.id, vertexIds: polySelectionVertexIds(objectMeshSnapshot(object), selection!) }) }
           catch (error) { tool.reportError(error) }
         }}>Capture mesh selection</button>
@@ -96,7 +118,7 @@ export function ModelModifierStackPanel({ data, object, selection, tool, splineS
           try { tool.execute({ kind: 'select', id: active.id, vertexIds: evaluatePolyObject(object, records.indexOf(active)).mesh.vertices.map(vertex => vertex.id) }) }
           catch (error) { tool.reportError(error) }
         }}>Select all</button>
-        <button type="button" className={`${button} ml-2`} disabled={tool.active} onClick={() => tool.execute({ kind: 'select', id: active.id, vertexIds: [] })}>Select none</button>
+        <button type="button" className={button} disabled={tool.active} onClick={() => tool.execute({ kind: 'select', id: active.id, vertexIds: [] })}>Select none</button></div>
       </>}
       {active.type === 'editPoly' && <>
         <p>{(settings.source as EditPolySource).operations.length} operations · Native mesh tools append to an enabled tail Edit Poly.</p>
@@ -104,18 +126,17 @@ export function ModelModifierStackPanel({ data, object, selection, tool, splineS
           value={fromModelMeters(operation.parameters.distance, measure)} onChange={value => {
             const source = settings.source as EditPolySource
             patch({ source: { ...source, operations: source.operations.map(item => item === operation ? { ...operation, parameters: { distance: toModelMeters(value, measure) } } : item) } })
-          }} /> : <p key={operation.id}>{operation.kind === 'target-weld' ? 'Target Weld' : 'Dissolve'} {i + 1} · {operation.selectionIds.join(' → ')}</p>)}
+          }} /> : <p key={operation.id} className="break-all">{operation.kind === 'target-weld' ? 'Target Weld' : 'Dissolve'} {i + 1} · {operation.selectionIds.join(' → ')}</p>)}
       </>}
     </fieldset>}
-    {tool.active && <div className="space-y-2 rounded border border-sky-700 p-2">
-      <p>Modifier preview · Enter commits · Esc cancels</p>
-      {tool.error && <p role="alert" className="text-red-300">{tool.error}</p>}
-      <div className="flex gap-2"><button type="button" className={button} disabled={!!tool.error} onClick={tool.commit}>Commit modifier</button>
-        <button type="button" className={button} onClick={tool.cancel}>Cancel modifier</button></div>
-    </div>}
-    <div className="flex flex-wrap gap-2 border-t border-slate-700 pt-3">
-      <button type="button" className={button} disabled={!active || tool.active} onClick={() => active && tool.execute({ kind: 'applyThrough', id: active.id })}>Apply through selected</button>
-      <button type="button" className={button} disabled={!records.length || tool.active} onClick={() => tool.execute({ kind: 'collapse' })}>Collapse all</button>
-    </div>
+    {tool.active && <ModelEditPreviewActions toolName="modifier" error={tool.error} commit={tool.commit} cancel={tool.cancel} />}
+    {active && !tool.active && <details className={styles.details}>
+      <summary>Apply to mesh</summary>
+      <p className={styles.muted}>Bake the selected modifier and all stages below it, or bake the entire stack.</p>
+      <div className={`${styles.actions} mt-2`}>
+        <button type="button" className={button} onClick={() => tool.execute({ kind: 'applyThrough', id: active.id })}>Apply through selected</button>
+        <button type="button" className={button} onClick={() => tool.execute({ kind: 'collapse' })}>Collapse all</button>
+      </div>
+    </details>}
   </section>
 }

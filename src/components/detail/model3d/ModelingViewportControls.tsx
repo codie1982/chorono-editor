@@ -12,6 +12,7 @@ const componentChoices = [
 
 export interface ModelingContextControls {
   activeObject?: string
+  editingLocked?: boolean
   unavailable?: string
   onEdit(editing: boolean): void
   onSelectComponent(mode: PolySelectionMode): void
@@ -30,7 +31,7 @@ export function ModelingViewportControls({ context, selection, viewName, childre
   return <div className={styles.modelingContext} role="group" aria-label="Modeling context">
     <div className={styles.modelingModeGroup}>
       <select aria-label="Modeling mode" title={context.unavailable ?? 'Modeling mode'} className={styles.modelingMode}
-        value={selection ? 'mesh' : 'object'} onChange={event => context.onEdit(event.target.value === 'mesh')}>
+        disabled={context.editingLocked} value={selection ? 'mesh' : 'object'} onChange={event => context.onEdit(event.target.value === 'mesh')}>
         <option value="object">Object Mode</option>
         <option value="mesh" disabled={!!context.unavailable}>Edit Mesh</option>
       </select>
@@ -38,7 +39,7 @@ export function ModelingViewportControls({ context, selection, viewName, childre
     </div>
     {selection && <div className={styles.modelingComponentGroup} role="group" aria-label="Mesh components">
       {componentChoices.map(({ mode, label, path }) => <button key={mode} type="button" title={label} aria-label={label}
-        aria-pressed={selection.mode === mode} onClick={() => context.onSelectComponent(mode)}>
+        disabled={context.editingLocked} aria-pressed={selection.mode === mode} onClick={() => context.onSelectComponent(mode)}>
         <svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" strokeLinecap="round"><path d={path} /></svg>
         <span>{label}</span>
       </button>)}

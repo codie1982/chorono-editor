@@ -115,6 +115,21 @@ işleme uygun düzeyde doğrula. Yanlış veya eksik girdi atomik olarak reddedi
    ilk sıra gerektirir. Bu işlemler kaynak ve öznitelik bake desteğiyle ayrı
    kabul alır. Satırın açılıp kapanması salt inspector durumudur.
 
+**Inspector düzeni.** Ana el kitabı §4.1–4.4 (s.11–13) ve Edit/Modifier
+kitabı §4, §9 (s.6, 11) esas alınır. Modeling Inspector seçili mesh için
+Object/Edit Mesh ve Modifiers sekmelerini gösterir. Sekmeler ok tuşları ile
+gezilebilir. Component type, X-Ray, seçim bilgisi ve vertex/edge/face sayıları
+aynı karttadır. Mesh tools seçili bileşene uyan araçları ve seçim koşulunu gösterir.
+Face material, yüz seçiminde görünür. Ayrıntılı topoloji ölçümleri açılır bölümdedir.
+
+Yığın mevcut descriptor kategorileriyle modifier ekler. Base alttadır ve sıra
+yukarı doğru değerlendirilir. Etkinlik her satırda, sıralama ve kaldırma seçili
+modifier ayarlarının yanındadır. Apply Through ve Collapse, Apply to mesh
+bölümündedir. Etkin preview sırasında Inspector sekmesi ve viewport bileşeni
+kilitlenir. Enter/Commit ve Esc/Cancel mevcut komut ve geçmiş sınırını kullanır.
+Lathe yerel X koordinatı negatif olmayan bir profil ister. Merkezli native
+Shape listesi Lathe için gösterilmez.
+
 ## Modifier kataloğu ve bağımlılıklar
 
 M kimlikleri kitap kartıdır. İlk teslim yukarıdaki türlerin dar profilidir.

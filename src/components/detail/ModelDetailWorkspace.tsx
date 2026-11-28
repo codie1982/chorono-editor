@@ -64,6 +64,7 @@ import { DRAFT_HISTORY, DetailWorkspaceShell } from './DetailWorkspaceShell'
 import { useModelClipEditor } from './useModelClipEditor'
 import { ModelContentTimeline } from './ModelContentTimeline'
 import { ModelPanelDock } from './model3d/ModelPanelDock'
+import { ModelMeshInspectorTabs, type ModelMeshInspectorTab } from './model3d/ModelMeshInspectorTabs'
 import { ModelEditPolyPanel } from './model3d/ModelEditPolyPanel'
 import { ModelAnimationKeyProvider } from './model3d/ModelAnimationKeyContext'
 import { modelChannels } from '@/lib/model3d/animation/modelChannels'
@@ -140,7 +141,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
     rename?: { id: string; name: string } } | null>(null)
   const [renameRequest, setRenameRequest] = useState<{ id: string; name: string } | null>(null)
   const [editSelection, setEditSelection] = useState<PolyEditSelection | null>(null)
-  const [propertiesTab, setPropertiesTab] = useState<'object' | 'modifiers'>('object')
+  const [propertiesTab, setPropertiesTab] = useState<ModelMeshInspectorTab>('object')
   const [candidate, setCandidate] = useState('')
   const [focused, setFocused] = useState(false)
   const [worldMeasurement, setWorldMeasurement] = useState<{ source: Model3DData; key: string; value: ModelWorldMeasurement | null } | null>(null)
@@ -703,14 +704,20 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
     setWorkspace('modeling')
   }
   /** Keep the current selection when its component mode is reselected. */
-  const changeEditMode = (mode: PolySelectionMode) => setEditSelection(current => current && current.mode !== mode ? { ...current, mode, ids: [] } : current)
-  const selectPoly = (ids: readonly string[], mode: SelectionMode) => setEditSelection(current => {
-    const object = data.modeling?.objects.find(value => value.id === current?.objectId)
-    if (!current || !object) return current
-    const mesh = objectMeshSnapshot(object)
-    const expanded = ids.flatMap(id => expandPolySelection(mesh, current.mode, id))
-    return { ...current, ids: updatePolySelection(current.ids, expanded, mode) }
-  })
+  const changeEditMode = (mode: PolySelectionMode) => {
+    if (draft.isTransactionActive()) return
+    setEditSelection(current => current && current.mode !== mode ? { ...current, mode, ids: [] } : current)
+  }
+  const selectPoly = (ids: readonly string[], mode: SelectionMode) => {
+    if (draft.isTransactionActive()) return
+    setEditSelection(current => {
+      const object = data.modeling?.objects.find(value => value.id === current?.objectId)
+      if (!current || !object) return current
+      const mesh = objectMeshSnapshot(object)
+      const expanded = ids.flatMap(id => expandPolySelection(mesh, current.mode, id))
+      return { ...current, ids: updatePolySelection(current.ids, expanded, mode) }
+    })
+  }
   /** The material graph and library commit validated patches to the same draft. */
   const updateMaterial = (patch: Partial<ModelMaterial>) => {
     if (!materialTarget || stale) return
@@ -970,7 +977,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
         onSelect={select} onSelectMany={selectMany} onSelectAll={selectAll} onDeleteSelected={deleteSelected}
         editSelection={editSelection ?? undefined} onEditPick={selectPoly} onExitEditMode={() => setEditSelection(null)}
         modelingContext={workspace === 'modeling' ? {
-          activeObject, unavailable: meshEditReason(selectedPrimitive, selections.length), onSelectComponent: changeEditMode,
+          activeObject, editingLocked: extrusion.active || polyTools.active || modifierTool.active, unavailable: meshEditReason(selectedPrimitive, selections.length), onSelectComponent: changeEditMode,
           duplicateReason: duplicateReason(selections), onDuplicate: () => duplicateObjects(selections),
           arrayObjectIds: selections.map(target => target.nodeId), onArray: arrayObjects,
           onEdit: editing => editing ? enterMeshEdit(selectedPrimitive, selections.length) : setEditSelection(null),
@@ -1032,56 +1039,63 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
       </ModelViewportLayout></div>
       {workspace === 'animation' && <ModelAnimationTransport model={model} />}
     </div> },
-    { id: 'properties', title: workspace === 'render' ? 'Properties' : workspace === 'material' ? 'Node Library' : 'Inspector', render: () => <div className={styles.modelPanelScroll}>
-      {renderTaskInspector ? renderTaskInspector() : <>
-      {workspace === 'modeling' ? <header className={styles.modelInspectorTarget}>
-        <h2>{activeObject ?? 'No object selected'}</h2>
-        {selections.length > 1 && <p>{selections.length} objects selected</p>}
-        {selection && <p>{selectedShape ? 'Shape' : editSelection ? 'Edit Mesh' : selectedSceneObject?.kind === 'camera' ? 'Camera' : selectedSceneObject?.kind === 'light' ? 'Light' : selectedPrimitive ? 'Primitive' : 'Model node'}</p>}
-        {selections.length === 1 && activeMaterial && <button type="button" className={`${styles.workspaceTab} mt-1 w-fit`} onClick={() => setWorkspace('material')}>Edit material</button>}
-      </header> : <h2 className="mb-3 text-sm">{workspace === 'animation' && activeObject ? activeObject : modelWorkspaces.find(item => item.id === workspace)!.label}</h2>}
-      {workspace === 'modeling' && selectedPrimitive && <div role="tablist" aria-label="3D properties" className={styles.modelInspectorTabs}>
-        {(['object', 'modifiers'] as const).map(tab => <button key={tab} type="button" role="tab" aria-selected={propertiesTab === tab}
-          onClick={() => setPropertiesTab(tab)}>{tab === 'object' ? 'Object' : 'Modifiers'}</button>)}
-      </div>}
-      <ModelAnimationKeyProvider value={keyActions}><fieldset disabled={stale || creationOwner !== undefined} className="flex flex-col gap-3 min-w-0">
-        {workspace === 'modeling' && selectedPrimitive && propertiesTab === 'modifiers' ? <>
-          <ModelModifierStackPanel data={data} object={selectedPrimitive} selection={editSelection} tool={modifierTool} splineSources={main.scene.layers.filter(layer => layer.type === 'spline' && !!layer.spline)} />
-        </> : workspace === 'modeling' && selectedPrimitive && editSelection?.objectId === selectedPrimitive.id ? <>
-          <ModelEditPolyPanel data={data} object={selectedPrimitive} selection={editSelection} extrusion={extrusion} polyTools={polyTools}
-            onConvert={() => {
-              try {
-                const next = convertPrimitiveToEditable(data, selectedPrimitive.id, editSelection.sourceFingerprint)
-                change(next)
-                setEditSelection({ ...editSelection, sourceFingerprint: topologyFingerprint(objectMeshSnapshot(next.modeling!.objects.find(object => object.id === selectedPrimitive.id)!)) })
-              } catch (failure) { model.setError(failure instanceof Error ? failure.message : String(failure)) }
-            }} onXray={xray => setEditSelection({ ...editSelection, xray })}
-            onMode={changeEditMode} onExit={() => setEditSelection(null)}
-            onFaceMaterial={id => assignPrimitiveMaterial({ faceIds: editSelection.ids }, id === 'base' ? 'surface' : id === 'new' ? 'new' : 'assign',
-              id === 'new' ? undefined : id)} />
-        </> : <>
-        {workspace === 'render' && <ModelRenderPanel data={data} resource={primary} lookup={lookup} onChange={change} disabled={stale} />}
-        {!!groups.length && <SchemaPanel layer={model.previewLayer} groups={groups} onLayerChange={model.updateLayer}
-          disabledReason={schema => detailDrivenReason(session.source, session.layer, schema.path)} />}
-        {workspace === 'animation' && <ModelScenePlacementInspector data={data} onChange={change} />}
-        {workspace === 'animation' && !data.sceneObjects?.objects.some(object => object.kind === 'camera') && <ModelCameraInspector data={data} onChange={change} />}
-        {workspace === 'animation' && <ModelBaseLightingInspector data={data} onChange={change} />}
-        {selectedSceneObject && <ModelSceneObjectInspector data={data} object={selectedSceneObject} onChange={change} />}
-        {selectedShape && workspace === 'modeling' ? <ModelShapeInspector data={data} object={selectedShape} onChange={change} /> : selectedPrimitive && (workspace === 'modeling' || workspace === 'animation')
-          ? <ModelPrimitiveInspector data={data} object={selectedPrimitive} onChange={change} />
-          : !selectedSceneObject && workspace !== 'render' && <ModelNodeInspector data={inspectorData} resource={selectedResource} selection={selection} onChange={change} workspace={workspace === 'animation' ? 'animation' : 'modeling'} />}
-        {selection && !selectedSceneObject && workspace !== 'material' && <ModelWorldDimensions data={data} selection={selection}
-          measurement={worldMeasurement?.source === data && worldMeasurement.key === modelSelectionKey(selection) ? worldMeasurement.value : null}
-          inventory={primary?.inventory} onChange={change} />}
-        {workspace !== 'material' && !selectedSceneObject && <ModelSceneControls data={data} resource={selectedResource} selection={selection} onChange={change} workspace={workspace} />}
-        {workspace === 'modeling' && <details className={styles.modelInspectorSection}>
-          <summary>Scene placement</summary>
-          <ModelScenePlacementInspector data={data} onChange={change} />
-        </details>}
-        </>}
+    { id: 'properties', title: workspace === 'render' ? 'Properties' : workspace === 'material' ? 'Node Library' : 'Inspector', render: () => {
+      const meshInspector = workspace === 'modeling' && !!selectedPrimitive
+      const previewActive = extrusion.active || polyTools.active || modifierTool.active
+      const controls = <ModelAnimationKeyProvider value={keyActions}><fieldset disabled={stale || creationOwner !== undefined} className="flex flex-col gap-3 min-w-0">
+          {workspace === 'modeling' && selectedPrimitive && propertiesTab === 'modifiers' ? <>
+            <ModelModifierStackPanel key={selectedPrimitive.id} data={data} object={selectedPrimitive} selection={editSelection} tool={modifierTool} splineSources={main.scene.layers.filter(layer => layer.type === 'spline' && !!layer.spline)} />
+          </> : workspace === 'modeling' && selectedPrimitive && editSelection?.objectId === selectedPrimitive.id ? <>
+            <ModelEditPolyPanel data={data} object={selectedPrimitive} selection={editSelection} extrusion={extrusion} polyTools={polyTools}
+              onConvert={() => {
+                try {
+                  const next = convertPrimitiveToEditable(data, selectedPrimitive.id, editSelection.sourceFingerprint)
+                  change(next)
+                  setEditSelection({ ...editSelection, sourceFingerprint: topologyFingerprint(objectMeshSnapshot(next.modeling!.objects.find(object => object.id === selectedPrimitive.id)!)) })
+                } catch (failure) { model.setError(failure instanceof Error ? failure.message : String(failure)) }
+              }} onXray={xray => setEditSelection({ ...editSelection, xray })}
+              onMode={changeEditMode} onExit={() => setEditSelection(null)}
+              onFaceMaterial={id => assignPrimitiveMaterial({ faceIds: editSelection.ids }, id === 'base' ? 'surface' : id === 'new' ? 'new' : 'assign',
+                id === 'new' ? undefined : id)} />
+          </> : <>
+          {workspace === 'render' && <ModelRenderPanel data={data} resource={primary} lookup={lookup} onChange={change} disabled={stale} />}
+          {!!groups.length && <SchemaPanel layer={model.previewLayer} groups={groups} onLayerChange={model.updateLayer}
+            disabledReason={schema => detailDrivenReason(session.source, session.layer, schema.path)} />}
+          {workspace === 'animation' && <ModelScenePlacementInspector data={data} onChange={change} />}
+          {workspace === 'animation' && !data.sceneObjects?.objects.some(object => object.kind === 'camera') && <ModelCameraInspector data={data} onChange={change} />}
+          {workspace === 'animation' && <ModelBaseLightingInspector data={data} onChange={change} />}
+          {selectedSceneObject && <ModelSceneObjectInspector data={data} object={selectedSceneObject} onChange={change} />}
+          {selectedShape && workspace === 'modeling' ? <ModelShapeInspector data={data} object={selectedShape} onChange={change} /> : selectedPrimitive && (workspace === 'modeling' || workspace === 'animation')
+            ? <ModelPrimitiveInspector data={data} object={selectedPrimitive} onChange={change} />
+            : !selectedSceneObject && workspace !== 'render' && <ModelNodeInspector data={inspectorData} resource={selectedResource} selection={selection} onChange={change} workspace={workspace === 'animation' ? 'animation' : 'modeling'} />}
+          {selection && !selectedSceneObject && workspace !== 'material' && <ModelWorldDimensions data={data} selection={selection}
+            measurement={worldMeasurement?.source === data && worldMeasurement.key === modelSelectionKey(selection) ? worldMeasurement.value : null}
+            inventory={primary?.inventory} onChange={change} />}
+          {workspace !== 'material' && !selectedSceneObject && <ModelSceneControls data={data} resource={selectedResource} selection={selection} onChange={change} workspace={workspace} />}
+          {workspace === 'modeling' && <details className={styles.modelInspectorSection}>
+            <summary>Scene placement</summary>
+            <ModelScenePlacementInspector data={data} onChange={change} />
+          </details>}
+          </>}
       </fieldset></ModelAnimationKeyProvider>
-      </>}
-    </div> },
+      return <div className={styles.modelPanelScroll}>
+        {renderTaskInspector ? renderTaskInspector() : <>
+          {workspace === 'modeling' ? <header className={styles.modelInspectorTarget}>
+            <h2>{activeObject ?? 'No object selected'}</h2>
+            {selections.length > 1 && <p>{selections.length} objects selected</p>}
+            {selection && <p>{selectedShape ? 'Shape' : editSelection ? 'Edit Mesh' : selectedSceneObject?.kind === 'camera' ? 'Camera' : selectedSceneObject?.kind === 'light' ? 'Light' : selectedPrimitive ? 'Primitive' : 'Model node'}</p>}
+            <div className="flex flex-wrap gap-2">
+              {selectedPrimitive && !editSelection && !meshEditReason(selectedPrimitive, selections.length) && <button type="button" className={styles.workspaceTab}
+                disabled={previewActive} onClick={() => enterMeshEdit(selectedPrimitive, selections.length)}>Edit Mesh</button>}
+              {selections.length === 1 && activeMaterial && <button type="button" className={styles.workspaceTab} disabled={previewActive}
+                onClick={() => setWorkspace('material')}>Edit material</button>}
+            </div>
+          </header> : <h2 className="mb-3 text-sm">{workspace === 'animation' && activeObject ? activeObject : modelWorkspaces.find(item => item.id === workspace)!.label}</h2>}
+          {meshInspector ? <ModelMeshInspectorTabs value={propertiesTab} onChange={setPropertiesTab} editing={!!editSelection}
+            locked={previewActive}>{controls}</ModelMeshInspectorTabs> : controls}
+        </>}
+      </div>
+    } },
     { id: 'timeline', title: '3D Animation', render: () => <fieldset disabled={stale} className="h-full min-h-0 overflow-hidden bg-[#0b1220]">
       <ModelContentTimeline content={content} model={model} selection={selection} selectionName={activeObject} onSelectObject={target => select(target)}
         inventory={primary?.isExplicitEmptyScene ? undefined : primary?.inventory} />
