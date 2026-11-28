@@ -1029,7 +1029,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
       </div>}
       <ModelAnimationKeyProvider value={keyActions}><fieldset disabled={stale} className="flex flex-col gap-3 min-w-0">
         {workspace === 'modeling' && selectedPrimitive && propertiesTab === 'modifiers' ? <>
-          <ModelModifierStackPanel data={data} object={selectedPrimitive} selection={editSelection} tool={modifierTool} />
+          <ModelModifierStackPanel data={data} object={selectedPrimitive} selection={editSelection} tool={modifierTool} splineSources={main.scene.layers.filter(layer => layer.type === 'spline' && !!layer.spline)} />
         </> : workspace === 'modeling' && selectedPrimitive && editSelection?.objectId === selectedPrimitive.id ? <>
           <ModelEditPolyPanel data={data} object={selectedPrimitive} selection={editSelection} extrusion={extrusion} polyTools={polyTools}
             onConvert={() => {

@@ -14,7 +14,7 @@ it('advertises native stack types and gates structural edits on a fresh source r
   expect((await getToolCatalog()).some(tool => tool.name === 'edit_model3d_modifier_stack')).toBe(true)
   const capabilities = await getCapabilities()
   if (!('boxed3D' in capabilities)) throw new Error('Missing boxed 3D capabilities.')
-  expect(capabilities.boxed3D.modeling.modifierStack).toMatchObject({ version: 1, types: ['editPoly', 'select', 'xform', 'mirror', 'subdivision', 'shell', 'bevel', 'array'] })
+  expect(capabilities.boxed3D.modeling.modifierStack).toMatchObject({ version: 1, types: ['editPoly', 'select', 'xform', 'mirror', 'subdivision', 'shell', 'bevel', 'array', 'splineExtrude', 'sweep', 'lathe', 'bend', 'pathDeform'] })
   const focused = await getCapabilities('standard', { toolName: 'edit_model3d_modifier_stack' })
   expect('model3dModifierStack' in focused && focused.model3dModifierStack?.mirror).toMatchObject({ axis: 'x', keepOriginal: true, weld: false, bisect: false })
   expect('model3dModifierStack' in focused && focused.model3dModifierStack?.subdivision).toMatchObject({ algorithm: 'Catmull-Clark', maxLevels: 4, sharedViewportRenderLevel: true, nonManifold: 'reject' })

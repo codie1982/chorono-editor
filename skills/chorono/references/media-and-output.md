@@ -234,3 +234,14 @@ the target ID/coordinate and separate UV corners. Dissolve accepts two coplanar
 faces and rejects UV/material/normal discontinuities. Removed pins/pack targets,
 invalid topology, collisions and budgets reject atomically. Each command is one
 Undo and persists with the Edit Poly recipe. Existing face Extrude remains valid.
+
+The native3D stack also accepts `splineExtrude`, `sweep`, `lathe`, `bend`,
+`pathDeform`. Add one row, then update settings using the actual capability
+contract. Curve3D v1 stores id/closed and segment id+2–4 XYZ metre controls;
+profile is1–8 XY contours, path is one3D curve. Generators replace incoming mesh
+with new UV0–UV3 charts; apply authored UV/material edits after them. Sweep and
+Path Deform share adaptive arc/RMF math; Bend uses gizmo-local Z limits, XZ bend,
+XYZ degrees. Topology-preserving deforms retain UV/material/IDs and rebuild
+surface normals. Source snapshots and typed rows remain editable, portable and
+Undoable. These are bounded native authoring/output profiles, not new standalone
+Player/runtime support. See the modeling README for source schema and limits.

@@ -1,5 +1,5 @@
 import type { Vec2 } from '../CoordinateSystem'
-import { splitBezier } from './curves'
+import { splitBezierControls } from './controlPolygon'
 
 export interface BezierLengthTable { length: number; samples: { t: number; length: number }[] }
 /** Adaptive length bounds: chord <= true arc <= control polygon. Distribute
@@ -12,18 +12,28 @@ export interface BezierLengthTable { length: number; samples: { t: number; lengt
 export function bezierLengthTable(points: readonly Vec2[], tolerance = .0025, maxNodes = 32768): BezierLengthTable {
   if (points.length < 2 || points.length > 4 || points.some(p => !Number.isFinite(p.x) || !Number.isFinite(p.y) || Math.max(Math.abs(p.x), Math.abs(p.y)) > 1e7)
     || !Number.isFinite(tolerance) || tolerance <= 0 || !Number.isSafeInteger(maxNodes) || maxNodes < 1) throw new Error('Invalid Bézier length input or budget.')
+  return measureBezierLength(points, (a, b) => Math.hypot(b.x - a.x, b.y - a.y),
+    (a, b, t) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }), tolerance, maxNodes)
+}
+
+/** Coordinate-neutral bounded arc metric used by both 2D and 3D adapters.
+ * Preconditions:2–4 finite controls, positive tolerance, admitted node budget,
+ * Euclidean distance and affine interpolation in matching units. Returned table
+ * is private and immutable by convention; no cache/source ownership retained. */
+export function measureBezierLength<T>(points: readonly T[], distance: (a: T, b: T) => number,
+  interpolate: (a: T, b: T, t: number) => T, tolerance: number, maxNodes = 32768): BezierLengthTable {
   const samples = [{ t: 0, length: 0 }]; let length = 0, nodes = 0
-  const visit = (controls: readonly Vec2[], lo: number, hi: number, error: number, depth: number) => {
+  const visit = (controls: readonly T[], lo: number, hi: number, error: number, depth: number) => {
     if (++nodes > maxNodes || depth > 24) throw new Error('Bézier length quality budget exceeded. Use smaller geometry or fewer points.')
-    const a = controls[0], b = controls[controls.length - 1], chord = Math.hypot(b.x - a.x, b.y - a.y)
+    const a = controls[0], b = controls[controls.length - 1], chord = distance(a, b)
     let polygon = 0, deviation = 0
     for (let i = 1; i < controls.length; i++) {
-      polygon += Math.hypot(controls[i].x - controls[i - 1].x, controls[i].y - controls[i - 1].y)
+      polygon += distance(controls[i], controls[i - 1])
       const t = i / (controls.length - 1)
-      deviation = Math.max(deviation, Math.hypot(controls[i].x - a.x - (b.x - a.x) * t, controls[i].y - a.y - (b.y - a.y) * t))
+      deviation = Math.max(deviation, distance(controls[i], interpolate(a, b, t)))
     }
     if (polygon - chord <= error && deviation <= tolerance) { length += (polygon + chord) / 2; samples.push({ t: hi, length }); return }
-    const [left, right] = splitBezier(controls, .5), mid = (lo + hi) / 2
+    const [left, right] = splitBezierControls(controls, .5, interpolate), mid = (lo + hi) / 2
     visit(left, lo, mid, error / 2, depth + 1); visit(right, mid, hi, error / 2, depth + 1)
   }
   visit(points, 0, 1, tolerance, 0)

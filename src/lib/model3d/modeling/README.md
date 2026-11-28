@@ -723,3 +723,77 @@ Edit Poly satırlarında Inset mesafesi düzenlenir; Weld/Dissolve hedefi salt o
 `editPolyTools.test.ts` ve `editPolyCommands.test.ts` iki UV, pin/pack/slot,
 kapalı küp, kimlik, giriş değişmezliği, native Undo/Redo, portable, draft, clone,
 Collapse ve tangent kabulünü içerir. Yayınlanmış Player/runtime desteği değişmedi.
+
+## Q1-G / Spline üreticileri ve deformasyon · ilk profil
+
+Başvuru: ana kitap§8.6 s.33,§9.1–9.6 s.35–39; modifier kitabı
+M07/M08 s.14,M09 s.15,M20 s.18,M29 s.20. Kaynak girişi
+`spline/spline3dSource.ts`: Curve3D v1/id/closed ve kararlı segment id'li
+2–4 XYZ kontrol noktaları. Yerel metre, sağ elli; bir segmentin sonu sonraki
+başlangıcına tam eşittir. En fazla64 segment/eğri,8 profil,256 profil örneği.
+Yoğun yay uzunluğu tablosu, frame ve mesh sahne JSON'una yazılmaz.
+
+2D'nin `geometry/bezier/curves` affine De Casteljau hesabı ve
+`arcLength` adaptive chord/control-polygon metriği ortak generic matematikte
+çalışır. Var olan2D API/birim/kalite/bütçe davranışı korunur. Curve3DSampler
+aynı metrik ve binary inverse üzerinden orijinal3D polinomu değerlendirir;
+2D Motion Path'ın tek açı/Vec2 renderer'ı3D'ye cast edilmez. Legacy animasyon
+PathSampler'ın sabit örnek politikası bu işte değiştirilmedi.
+`spline2DTo3D` normalized spline'ın segment/contour ID ve exact kontrol
+poligonunu snapshot alır; pozitif px→m ölçeği, XY/XZ/YZ düzlemi ve Y flip
+explicit'tir. Layer transform/animasyon/modifier/combine/fill görünümü bake
+edilmez. 3D kapalı profillerde nested even-odd delik politikası kullanılır.
+
+M07 `splineExtrude`, M08 `sweep`, M09 `lathe` aynı mevcut PolyModifier
+registry/komut/Undo/portable/render hattında üreticidir. Var olan native
+primitive bir taşıyıcı/provenance base'dir; üretici mesh'i değiştirir. Disable
+base'i geçirir; kaynak primitive ölçüleri eğriyi değiştirmez. Profil düzlemi XY,
+Extrude yönü Z ve işaretli amount'tur. Sıfır amount identity; negatif amount
+orijinal XY profili korur ve dış winding üretir. Kapalı nested konturların
+cap'i mevcut earcut ile ayrı triangle yüzlerdir; açık profil yalnız duvar verir.
+Sweep `P=C+xN+yB`, U profil yay uzunluğu / V path yay uzunluğu, cap ortak
+profil bbox'ında0–1 chart'tır. Generator önceki UV alanını curve kaynağı
+saymaz; bütün UV0–UV3 header'larıyla yeni chart üretir. Önceki pin/pack grubu
+ve çoklu face materyali korumasız kaybolmaz, explicit sonraki aşama/bake tanısı
+verir. Tek slot yeni yüzlere aktarılır; output UV/material override her zamanki
+stage output sahibinde kalır. Generator hard mask'i yeni all-vertex domain'e alır.
+
+Lathe Y etrafında `(r cosθ,h,r sinθ)` üretir; radius≥0. Tam±360° son ring'i
+tekrarlamaz, pozisyon seam'i ortak/UV corner ayrıdır. Axis noktaları yalnız aynı
+profil rolünde ortaklaşır, farklı yükseklikler weld olmaz. Kısmi cap ilk profilde
+açık ve iki ucu eksende olan meridian ister. Pitch/screw ve çoklu meridian
+sonraki profildir. Steps3–256, sıfır açı reddedilir. Lathe axis Y sabittir;
+sonraki XForm/nesne rotation başka eksene taşır.
+
+Frame algoritması ana kitap§9.6'daki minimal tangent quaternion dönüşümüdür;
+double-reflection yöntemi diye sunulmaz. Başlangıç N=+X'in tangent'e dik
+bileşeni, paralelse deterministik başka eksendir. B=T×N. Kapalı yolda residual
+roll yay boyunca dağıtılır; seam için tam tur twist ve tangent sürekliliği
+zorunludur. Örneklenen sıfır/ters tangent ve kaba frame tanıyla durur; exact
+polynomial cusp-root çözümü/analytic limit frame ilk profil değildir.
+
+M20 `bend`, modifier kitabının Z-longitudinal/XZ işaretini kullanır. Ana kitabın
+X-longitudinal/XY profiliyle parametre eşdeğeri sayılmaz. Rigid gizmo center/
+XYZ rotation kendi local metre/derece alanlarıdır. `k=θ/L`,
+`x′=(R+x)cos(kq)−R`, `z′=z0+(R+x)sin(kq)` sinc/cosm1 ile küçük açıda kararlıdır.
+Limit dışında endpoint tangent rigid continuation vardır; `1+k*x≤1e−6`
+fold reddedilir. Sıfır açı identity; yeni segment eklemez.
+M29 `pathDeform` aynı path sampler/frame'i kullanır; sourceZ limits ve stretch
+explicit, offset metre, closed wrap explicit; açık uç dışı tangent continuation.
+N/B interpolasyonu exact sampled tangent'e dikleştirilir; frameSteps4–256.
+`deformPolyStage` Bend/Path'te input/rest pozisyonlarını bir kez örnekler;
+IDs/topoloji/UV/slot aynıdır. Hard maske0/1, normaller deforme yüzeyden flat
+kurulur (özel normaller korunmaz); tangent/bounds/picking final mesh'i kullanır.
+Nonplanar n-gon, çöken/kesişen yüz ve2M collision bütçesi tanıyla durur.
+Daha düzgün sonuç için üretici segmentlerini veya önceki Subdivision'ı artır.
+
+UI mevcut Modifiers listesine beş türü ekler. Sayısal profile/path anchor ve
+handle kontrolleri, ortak metre gösterimi, 2D spline snapshot seçimi ve
+Enter/Esc exclusive preview kullanılır. Sürekli pozisyon değişiminde rol ID'leri
+aynıdır; sampling/steps değişimi topology rebind gerektirebilir. `SplineSurfaceBuilder`
+8192V/F,32768corner ve tam mesh/UV/collision kabulünü yayın öncesi uygular.
+`splineModeling.test.ts` kare hacim2, delikli hacim1.5, açık duvar, signed Lathe,
+axis/seam, circular closed frame/Euler0, straight identity, Sweep/Path eşdeğeri,
+mask/immutability/bütçe testlerini; `splineCommands.test.ts` bütün beş araçta iki
+UV/material, Undo/Redo, portable/draft/clone/Collapse ve tangent testlerini taşır.
+Yayınlanmış Player/runtime desteği değişmedi; native/rendered source profilidir.

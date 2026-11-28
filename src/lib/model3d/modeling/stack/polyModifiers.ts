@@ -1,3 +1,7 @@
+import { BendModifier, defaultBendSettings } from './BendModifier'
+import { PathDeformModifier, defaultPathDeformSettings } from './PathDeformModifier'
+import { SplineGeneratorModifier } from './SplineGeneratorModifier'
+import { generatorDefaults } from '../spline/splineGeneratorSettings'
 import { ModifierRegistry } from '../../../modifiers/ModifierRegistry'
 import { EditPolyModifier } from './EditPolyModifier'
 import { SelectModifier } from './SelectModifier'
@@ -31,3 +35,14 @@ export const polyModifierRegistry = new ModifierRegistry<PolyStage, PolyStackCon
 
   .register({ descriptor: new ArrayModifier({ id: 'descriptor', type: 'array', version: 1, enabled: true, settings: {} }).descriptor,
     create: record => new ArrayModifier(record), defaults: () => ({ ...defaultArraySettings }) })
+
+
+for (const type of ['splineExtrude', 'sweep', 'lathe'] as const) polyModifierRegistry.register({
+  descriptor: new SplineGeneratorModifier({ id: 'descriptor', type, version: 1, enabled: true, settings: {} }).descriptor,
+  create: record => new SplineGeneratorModifier(record), defaults: () => structuredClone(generatorDefaults[type]),
+})
+
+polyModifierRegistry.register({ descriptor: new BendModifier({ id: 'descriptor', type: 'bend', version: 1, enabled: true, settings: {} }).descriptor,
+  create: record => new BendModifier(record), defaults: () => ({ ...defaultBendSettings }) })
+polyModifierRegistry.register({ descriptor: new PathDeformModifier({ id: 'descriptor', type: 'pathDeform', version: 1, enabled: true, settings: {} }).descriptor,
+  create: record => new PathDeformModifier(record), defaults: () => structuredClone(defaultPathDeformSettings) })

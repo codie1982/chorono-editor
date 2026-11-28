@@ -1,29 +1,17 @@
 import type { Vec2 } from '../CoordinateSystem'
 
-/** One interpolation level shared by evaluation and exact subdivision. */
-function nextRow(row: readonly Vec2[], t: number): Vec2[] {
-  return row.slice(1).map((p, i) => ({ x: row[i].x + (p.x - row[i].x) * t, y: row[i].y + (p.y - row[i].y) * t }))
-}
+import { splitBezierControls, evaluateBezierControls } from './controlPolygon'
 
-/** De Casteljau subdivision for one line/quadratic/cubic control polygon.
- * Pure: returned arrays never alias mutable input arrays. t is in [0,1]; all
- * consumers use the same absolute-coordinate convention, in any affine space.
- * Zero-length curves are allowed here; geometry authoring validates them. */
+const interpolate = (a: Vec2, b: Vec2, t: number): Vec2 => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t })
+
+/** Exact private 2D control polygons; pixel/unit conventions remain caller-owned. */
 export function splitBezier(points: readonly Vec2[], t: number): [Vec2[], Vec2[]] {
-  const left = [points[0]], right = [points[points.length - 1]]
-  let row = [...points]
-  while (row.length > 1) {
-    row = nextRow(row, t)
-    left.push(row[0]); right.unshift(row[row.length - 1])
-  }
-  return [left, right]
+  return splitBezierControls(points, t, interpolate)
 }
 
-/** Evaluate the exact polynomial at t without mutating controls. */
+/** Evaluate the exact 2D polynomial without mutating controls. */
 export function evaluateBezier(points: readonly Vec2[], t: number): Vec2 {
-  let row = points
-  while (row.length > 1) row = nextRow(row, t)
-  return row[0]
+  return evaluateBezierControls(points, t, interpolate)
 }
 
 /** Exact same-degree subcurve over 0 <= from < to <= 1. Numerical arc-length
