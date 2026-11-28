@@ -1,10 +1,9 @@
 # Texture View ve Texture Mode — ilk üretim profili
 
-28 Kasım 2026 · **Entegrasyon hedefi `codex/editor-v0.6.0`; bu oturumun
-çalışma dalı `codex/editor-v0.6.2`.**
-Texture editörü ve model/UV bağlantısı bu sürümün kapsamındadır; v0.10.0 hedefi
-olarak izlenmez. Teslim sırası [v0.6.0 ana planı](plans/v0.6.0-master-plan.md)
-ve [UV/Texture planıyla](plans/uv-channel-texture-plan.md) birlikte yürütülür.
+28 Kasım 2026 · **Bağımsız Texture Mode araçları `codex/editor-v0.6.2`
+entegrasyon dalına aittir.** Model ve UV bağlantısının teslim sırası
+[v0.6.0 ana planı](plans/v0.6.0-master-plan.md) ve
+[UV/Texture planıyla](plans/uv-channel-texture-plan.md) birlikte yürütülür.
 
 Bu çalışma ağacındaki ilk kaynak uygulamasında T0/T1 ve T2'nin sabit-grid sprite
 bölümü vardır. Aşağıdaki kullanım bu uygulamaya aittir; v0.6.0 dalına entegrasyon,
@@ -62,10 +61,10 @@ tesliminde ilerler.
 - **Cut pixels**, **Copy pixels** ve **Paste pixels** düğmelerini veya Texture
   Mode içindeki Cmd/Ctrl+X, C, V kısayollarını kullan. Seçili raster cel'i
   kopyala, hedef katmana/kareye geç ya da başka bir kaynak aç ve yapıştır.
-  Pano aynı editör oturumunda belgeler arasında elde tutulur. Pano verisi tek
-  PNG parçasıdır. Kes yapmadan önce parça yakalanır ve işlem başarılı olduğunda
-  pano güncellenir. Kesme ve yapıştırma ayrı ayrı bir Undo adımıdır.
-  Yapıştırma, kaynak konumu sığıyorsa korur ve gerekirse hedef tuvale yaklaştırır.
+  Pano aynı editör oturumunda belgeler arasında tek PNG parçasını saklar.
+  Kesme önce parçayı yakalar ve işlem başarılı olduğunda panoyu günceller.
+  Kesme ve yapıştırma ayrı ayrı bir Undo adımıdır. Yapıştırma kaynak konumunu
+  korur. Parça sığmıyorsa başlangıç konumunu hedef tuvale göre ayarlar.
   Hedefte fazla kalan pikseller raster sınırında kırpılır.
 - **Transform pixels** ile seçimin merkezinden döndür veya X/Y ölçeğini yüzde
   olarak ayrı ayrı gir. Pozitif açı saat yönündedir. Önizlemeyi **Apply
@@ -286,6 +285,27 @@ const painted = editImageDocument(source, {
   tüketiciler yok sayabilir, düz preview standart asset olarak kalır.
 
 ## Kabul ve tekrar çalıştırma
+
+### v0.6.2 — pano ve dönüşüm kabulü
+
+Doğrulanan kaynak `7d2ef9e9`. Çalışma ağacı `codex/editor-v0.6.2` tabanından
+açılan `codex/editor-v0.6.2-texture-tools` dalıdır.
+
+- Üretim derlemesinin `/texture` ekranında Chrome ile bir raster cel'den
+  kopyalandı. X konumu değiştirilmiş başka katmana, boş sprite karesine ve
+  yeniden açılan ayrı belgeye yapıştırıldı. Kaynak kare, hedef konum, saydamlık,
+  kesme ve Undo/Redo örnek piksellerle denetlendi.
+- Bir seçimin saat yönünde 90° dönüşü önizlendi ve Escape ile iptal edildi.
+  X %200/Y %50 ölçek uygulandı. Tek Undo/Redo, v3 kaynak dosyasını kaydet/aç
+  ve 850 px genişlikte Apply/Cancel doğrulandı.
+- Yapıştırılan PNG kaynak paketinde gömülü olarak açıldı. İki PNG çıktısında
+  renk ve alpha örnekleri karşılaştırıldı. Aynı işlemler
+  `node scripts/perf/texture.mjs /tmp/chorono-texture-qa` ile hazırlanan gerçek
+  editör test ekranında da geçti. Önceki yerel Canvas kontrolleri 13/13 geçti.
+- `npm test -- --maxWorkers=4 --testTimeout=15000` **612 dosya ve 4371 test**
+  ile geçti. Tam koşuda yerel render köprüsü testine 127.0.0.1 erişimi verildi.
+  `npm run mcp:build` ve `npm run build` geçti. Paketli Electron ve 3D UV
+  bağlamı kendi kabul akışlarını kullanır.
 
 ### v0.6.2 — seçili piksel düzenleme kabulü
 

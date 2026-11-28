@@ -8,8 +8,8 @@ Bu belge sürüm tarihi atamaz, v0.6.0 release kapsamını geriye dönük deği�
 
 **Uygulama kaydı — 28 Kasım:** Texture View/Mode, yeni tuval, katmanlı
 çizim/maske, kaynak kaydet/aç ve T2 sabit-grid sprite authoring uygulandı.
-[Destek profili ve kabul](image-editor.md). T1'in lasso/clipboard/warp araçları,
-T2'nin 3D UV/material yüzey fırçası ve sonraki V/F/D/W/Z teslimleri bekler.
+[Destek profili ve kabul](image-editor.md). T1'in bağımsız araçları ve T2'nin
+3D UV/material yüzey fırçası ayrı kabul adımlarıyla ilerler.
 
 **Oturum ayrımı — 28 Kasım:** Bu oturum `codex/editor-v0.6.1` tabanından
 `codex/editor-v0.6.2` çalışma dalına devam eder. Materyalden Edit Texture,
@@ -23,8 +23,7 @@ seçim, seçili raster piksel taşıma/kopyalama/silme ve tek işlem Undo akış
 ilerletir. Video Editor sonraki bağımsız teslim olarak bekler. Kaynak şeması
 yeni piksel işlemiyle v2'ye yükselir; eski v1 okuma korunur.
 
-**Güncel öncelik — 28 Kasım:** Kullanıcı bağımsız Texture Mode'un kalan araçlarını
-ve Video Editor'u erteledi. `codex/editor-v0.6.2` sırası **F1 ayak teması → D1
+**Hareket ve yüzey teslimleri — 28 Kasım:** `codex/editor-v0.6.2` sırası **F1 ayak teması → D1
 dinamik ayak izi → W1 otomatik saç/rüzgâr → Z1 vertex Z** olarak değişti.
 F1'in açık duruş işaretli planar ilk profili ve D1 coverage maskesi teslim edildi.
 W1 planar kemik/skin rüzgâr profili de doğrulandı; Z1 henüz tamamlanmış sayılmaz. [Kaynak ve kabul profili](contact-motion2d.md).
