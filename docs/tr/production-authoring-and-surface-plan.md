@@ -29,6 +29,11 @@ dinamik ayak izi → W1 otomatik saç/rüzgâr → Z1 vertex Z** olarak değişt
 F1'in açık duruş işaretli planar ilk profili ve D1 coverage maskesi teslim edildi.
 W1 planar kemik/skin rüzgâr profili de doğrulandı; Z1 henüz tamamlanmış sayılmaz. [Kaynak ve kabul profili](contact-motion2d.md).
 
+**Bağımsız Texture Mode.** `codex/editor-v0.6.2` tabanından açılan Texture
+çalışma ağacının sırası pano (katman/kare/belge), seçili piksel döndürme ve
+ölçekleme, ardından Lasso/Magic Wand/Flood Fill olarak ilerler.
+[Texture Mode kullanım ve kabulü](image-editor.md#v062-seçili-piksel-düzenleme-profili).
+
 ## 1. Düzeltilmiş kapsam
 
 - Sprite/frame switching ile baş açısı, göz/ağız/kaş, yanak ve önceden çizilmiş

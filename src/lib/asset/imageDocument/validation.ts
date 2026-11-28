@@ -4,12 +4,17 @@ export const IMAGE_DOCUMENT_LIMITS = Object.freeze({dimension:2048,layers:64,fra
 const record=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v)
 const finite=(v:unknown,min:number,max:number):v is number=>typeof v==='number'&&Number.isFinite(v)&&v>=min&&v<=max
 const id=(v:unknown):v is string=>typeof v==='string'&&v.length>0&&v.length<=128&&!['__proto__','prototype','constructor'].includes(v)
+/** Validate an invertible Canvas2D affine within the image source limits. */
+function affine(value:unknown):boolean {
+  return Array.isArray(value)&&value.length===6&&value.every(v=>finite(v,-1000000,1000000))
+    &&Math.abs(value[0]*value[3]-value[1]*value[2])>=1e-9
+}
 function fail():never {throw new Error('Invalid or oversized layered image source.')}
 /** Validate untrusted document source before history, drawing or output. Limits
  * bound replay work; cyclic/missing parents, duplicate IDs and malformed masks
  * fail atomically. Empty documents/cels and transparent canvases are supported. */
 export function assertImageDocument(value:unknown):asserts value is LayeredImageDocument {
-  if(!record(value)||![1,2].includes(Number(value.schemaVersion))||typeof value.schemaVersion!=='number'||!id(value.id)||typeof value.name!=='string'||value.name.length>200
+  if(!record(value)||![1,2,3].includes(Number(value.schemaVersion))||typeof value.schemaVersion!=='number'||!id(value.id)||typeof value.name!=='string'||value.name.length>200
     ||!finite(value.width,1,2048)||!Number.isInteger(value.width)||!finite(value.height,1,2048)||!Number.isInteger(value.height)
     ||!finite(value.fps,1,60)||!Array.isArray(value.frames)||!value.frames.length||value.frames.length>64||!value.frames.every(id)
     ||new Set(value.frames).size!==value.frames.length||!Array.isArray(value.layers)||value.layers.length>64)fail()
@@ -21,9 +26,18 @@ export function assertImageDocument(value:unknown):asserts value is LayeredImage
       for(const op of cel.operations){
         if(++operations>10000||!record(op)||!id(op.id)||ids.has(op.id))fail();ids.add(op.id)
         if(op.clip!==undefined&&(!Array.isArray(op.clip)||op.clip.length!==4||!op.clip.every(p=>record(p)&&finite(p.x,-1000000,1000000)&&finite(p.y,-1000000,1000000))))fail()
-        if(op.kind==='pixels'){if(value.schemaVersion!==2||mask||!Array.isArray(op.clip)||!record(op.delta)||!finite(op.delta.x,-1000000,1000000)||!finite(op.delta.y,-1000000,1000000)||typeof op.copy!=='boolean')fail();continue}
+        if(op.kind==='pixels'){
+          if(value.schemaVersion===1||mask||!Array.isArray(op.clip)||!record(op.delta)
+            ||!finite(op.delta.x,-1000000,1000000)||!finite(op.delta.y,-1000000,1000000)||typeof op.copy!=='boolean'
+            ||op.matrix!==undefined&&(value.schemaVersion!==3||!affine(op.matrix)))fail()
+          continue
+        }
         if(op.kind==='fill'){if(!['paint','erase'].includes(String(op.mode))||!/^#[0-9a-f]{6}$/i.test(String(op.color))||!finite(op.opacity,0,1))fail();continue}
-        if(op.kind==='image'&&!mask){if(!id(op.assetId)||!finite(op.width,1,16384)||!finite(op.height,1,16384))fail();continue}
+        if(op.kind==='image'&&!mask){
+          if(!id(op.assetId)||!finite(op.width,1,16384)||!finite(op.height,1,16384)
+            ||op.matrix!==undefined&&(value.schemaVersion!==3||!affine(op.matrix)))fail()
+          continue
+        }
         if(op.kind!=='stroke'||!['paint','erase'].includes(String(op.mode))||!/^#[0-9a-f]{6}$/i.test(String(op.color))
           ||!finite(op.size,.1,1024)||!finite(op.opacity,0,1)||!finite(op.flow,.01,1)||!finite(op.hardness,0,1)||!Array.isArray(op.points)||!op.points.length||op.points.length>4096)fail()
         for(const p of op.points){if(++points>100000||!record(p)||!finite(p.x,-1000000,1000000)||!finite(p.y,-1000000,1000000)||!finite(p.pressure,.01,1))fail()}
@@ -37,7 +51,7 @@ export function assertImageDocument(value:unknown):asserts value is LayeredImage
     if(Math.abs(Number(layer.transform.scaleX)*Number(layer.transform.scaleY))<1e-9)fail()
     layers.set(layer.id,layer);cels(layer.cels)
     if(layer.mask!==undefined){const m=layer.mask;if(!record(m)||!['enabled','inverted','linked'].every(k=>typeof m[k]==='boolean')||!finite(m.feather,0,100)
-      ||!Array.isArray(m.matrix)||m.matrix.length!==6||!m.matrix.every(v=>finite(v,-1000000,1000000))||Math.abs(m.matrix[0]*m.matrix[3]-m.matrix[1]*m.matrix[2])<1e-9)fail();cels(m.cels,true)}
+      ||!affine(m.matrix))fail();cels(m.cels,true)}
   }
   for(const layer of Array.from(layers.values())){const seen=new Set<string>([String(layer.id)]);let p=layer.parentId
     while(p!==undefined){if(!id(p)||seen.has(p)||seen.size>=8||layers.get(p)?.kind!=='group')fail();seen.add(p);p=layers.get(p)!.parentId}

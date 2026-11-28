@@ -34,10 +34,9 @@ geliştirme adımları olarak tanımlanmıştır. Video editörü ayrı teslimdi
 
 ## v0.6.2 seçili piksel düzenleme profili
 
-Bu dalda önce bağımsız Texture Mode'un seçim/piksel araçları ilerletilir.
-Model/UV bağlantısı diğer oturumun işi olarak kalır. Kullanıcının sonraki kararıyla
-bu editörün kalan işleri ve Video Editor ertelendi; güncel sıra ayak teması,
-dinamik ayak izi, otomatik saç/rüzgâr ve vertex Z'dir.
+Bağımsız Texture Mode'da dikdörtgen seçim ve taşıma üzerine önce pano, sonra
+seçili pikselleri döndürme ve ölçekleme uygulanır. Model/UV bağlantısı kendi
+tesliminde ilerler.
 
 - **Select (R)** sürüklerken dikdörtgen sınırı gösterir; tuval sınırına kırpıp
   piksel kenarlarına yuvarlar. **Select all** veya tuval odaklı Cmd/Ctrl+A bütün
@@ -60,21 +59,36 @@ dinamik ayak izi, otomatik saç/rüzgâr ve vertex Z'dir.
 - Bir sürükleme tek Undo'dur; preview kaynak veriyi değiştirmez. Escape,
   pointercancel veya değişen kaynak/frame taslağı iptal eder. Undo/Redo kaynak
   görüntüyü geri getirir; seçim çerçevesi geçici UI durumudur ve Undo'ya yazılmaz.
-- Seçim dikdörtgendir. Lasso/magic wand, seçili parçayı döndürme/ölçekleme/warp ve
-  kareler/belgeler arasında clipboard cut/copy/paste henüz yoktur. Tuval dışına
-  taşan pikseller mevcut bounded raster sözleşmesiyle kırpılır.
+- **Cut pixels**, **Copy pixels** ve **Paste pixels** düğmelerini veya Texture
+  Mode içindeki Cmd/Ctrl+X, C, V kısayollarını kullan. Seçili raster cel'i
+  kopyala, hedef katmana/kareye geç ya da başka bir kaynak aç ve yapıştır.
+  Pano aynı editör oturumunda belgeler arasında elde tutulur. Pano verisi tek
+  PNG parçasıdır. Kes yapmadan önce parça yakalanır ve işlem başarılı olduğunda
+  pano güncellenir. Kesme ve yapıştırma ayrı ayrı bir Undo adımıdır.
+  Yapıştırma, kaynak konumu sığıyorsa korur ve gerekirse hedef tuvale yaklaştırır.
+  Hedefte fazla kalan pikseller raster sınırında kırpılır.
+- **Transform pixels** ile seçimin merkezinden döndür veya X/Y ölçeğini yüzde
+  olarak ayrı ayrı gir. Pozitif açı saat yönündedir. Önizlemeyi **Apply
+  transform** ile tek adımda uygula. **Cancel transform** veya Escape önizlemeyi
+  iptal eder. Dönüşümden sonra dikdörtgen seçim, dönen parçanın tuval içindeki
+  sınır kutusunu kapsar. Katman ve grup transform'ları ile maskeler korunur.
+- Seçim dikdörtgendir. Sıradaki seçim ve boyama araçları Lasso, Magic Wand ve
+  Flood Fill'dir. Tuval dışı pikseller mevcut raster sınırında kırpılır.
 
-**Kaynak sürümü ve devralma:** Yeni `pixels` işlemi kullanıldığında belge
-`schemaVersion: 2` olur. Eski v1 belgeler değişmeden açılır; yalnız boyama gibi
-eski işlemler belgeyi kendiliğinden yükseltmez. Standalone paket zarfı v1 kalır,
-container içindeki document şeması v1/v2 doğrulanır. v1-only eski editör v2 belgeyi
-reddeder; bütün kaynak okuyucu/doğrulayıcı/compositor dosyaları birlikte taşınmalıdır.
-Normal sahne playback'i için düz image/sprite preview sözleşmesi değişmez.
+**Kaynak sürümü ve devralma.** Düz seçili piksel taşıma belgeyi v2'ye, afin
+yapıştırma ve dönüşüm gerektiğinde belgeyi v3'e yükseltir. Okuyucu v1/v2/v3
+belgeleri kabul eder. Standalone paket zarfı v1'dir ve yapıştırılmış PNG'leri
+kaynak varlıkları olarak base64 ile içerir. Texture Mode panosunun kendisi
+tarayıcı sayfası yenilenince boşalır. Sahne playback'i düz image/sprite
+varlığını kullanır.
 
-`selection.ts` document seçimini local clip ve delta'ya dönüştürür;
-`renderPixelMove.ts` ortak yüzey havuzuyla capture/clear/composite yapar.
-Yoğun piksel buffer'ı kaynak veya history'ye yazılmaz. Portable save/load aynı
-sıralı tarifi taşır; maskelerle/diğer katmanlarla karışan bir snapshot üretmez.
+`selection.ts` belge seçimini local clip, delta ve gerekirse matrise
+dönüştürür. `renderPixelMove.ts` ortak yüzey havuzuyla yakalama, silme ve
+birleştirme yapar. `clipboard.ts` ham cel'i belge piksel boyutunda kesip
+kodlamak için aynı compositor ve ortak çıktı bütçesini kullanır. Yapıştırma
+PNG'yi kaynak varlığı olarak saklar. Geçmişteki tarifler PNG kimliğine bakar
+ve yoğun piksel buffer'ı saklamaz.
+
 
 ## Kullanım
 
@@ -250,8 +264,9 @@ const painted = editImageDocument(source, {
   tek embed edilen dosya ortak 16 MiB sınırındadır. Fiziksel process RAM tavanı
   iddia edilmez. Kullanılmayan geçmişler URL pinlerini bırakır.
 - Dikdörtgen seçim boyama/silme/dolgu ve seçili raster piksel taşıma/kopyalama
-  sınırıdır. Move layer bütün katmanı/maskeyi taşır. Belge/kareler arası clipboard,
-  lasso, piksel parçasını rotate/scale/warp, flood-fill ve PSD yok.
+  sınırıdır. Pano, döndürme ve ölçekleme raster cel içeriğinde çalışır. Move
+  layer bütün katmanı/maskeyi taşır. Lasso, Magic Wand, Flood Fill, warp ve
+  PSD bu profilin dışındadır.
 - Katman ve grup scratch alanı tuval boyutuyla sınırlı; dışarıdaki pikseli sonra
   geri getiren sonsuz tuval veya sınır dışı group içerik tutulmaz.
 - PNG/JPEG/WebP/AVIF içe aktarılır; alfa maskesi kıvrım çizim kaynağıdır.

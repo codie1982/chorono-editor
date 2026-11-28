@@ -10,7 +10,7 @@ import { releaseImportSources } from '@/lib/import/resources/importSources'
 import { assetSourcePool } from '@/lib/asset/sources'
 import { downloadOutput } from '@/lib/export/resources'
 import { frameAtTime } from '@/lib/frameSequence/frameMath'
-import { ImageCanvas,type ImageTool,type ImageBrushSettings } from './ImageCanvas'
+import { ImageCanvas,type ImageTool,type ImageBrushSettings,type ImageClipboardShortcut } from './ImageCanvas'
 import { ImageLayerPanel } from './ImageLayerPanel'
 import { ImageFrames } from './ImageFrames'
 import styles from './imageEditor.module.css'
@@ -21,6 +21,7 @@ import styles from './imageEditor.module.css'
  * Async jobs own source pins until settlement; unmount cancels stale publication.
  * A standalone host uses the same source/save/export path without a main scene. */
 export function ImageEditorWorkspace({asset,assets=[],editor,onClose,onApplied,initial}:{asset?:Asset;assets?:Asset[];editor?:EditorStateReturn;onClose:()=>void;onApplied?:(layerId?:string)=>void;initial?:ImageDocumentSnapshot}){
+  const clipboardShortcut=useRef<ImageClipboardShortcut>(null)
   const [store]=useState(()=>{const draft=initial??imageDocumentFromAsset(asset,assets);return new ImageDocumentStore(draft.document,draft.assets)})
   const snapshot=useSyncExternalStore(store.subscribe,store.getSnapshot,store.getSnapshot),doc=snapshot.document
   const [baseline]=useState(()=>editor?{revision:editor.getRevision(),document:editor.getDocumentSignal()}:null)
@@ -69,7 +70,8 @@ export function ImageEditorWorkspace({asset,assets=[],editor,onClose,onApplied,i
   return <section className={styles.workspace} ref={root} role="dialog" aria-modal="true" aria-label="Texture Mode editor" tabIndex={-1}
     onKeyDown={e=>{
       if((e.target as HTMLElement).closest('input,select,textarea'))return
-      if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='s'){e.preventDefault();if(!busy)save()}
+      if(!confirm&&!newDialog&&clipboardShortcut.current?.(e))e.preventDefault()
+      else if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='s'){e.preventDefault();if(!busy)save()}
       else if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='z'){e.preventDefault();if(!busy)e.shiftKey?store.redo():store.undo()}
       else if(e.key==='Escape'){e.preventDefault();if(confirm)setConfirm(null);else if(newDialog)setNewDialog(false);else requestClose()}
       else if(!busy&&!e.metaKey&&!e.ctrlKey){const tools:Record<string,ImageTool>={b:'brush',e:'erase',v:'move',h:'pan',r:'select',m:'pixels'};if(tools[e.key.toLowerCase()])setTool(tools[e.key.toLowerCase()])}
@@ -95,7 +97,7 @@ export function ImageEditorWorkspace({asset,assets=[],editor,onClose,onApplied,i
     </fieldset>
     {error&&<p role="alert" className={styles.error}>{error}</p>}
     <div className={styles.body}>
-      <ImageCanvas store={store} frame={frame} selected={selected} target={target} tool={tool} brush={brush} images={images} zoom={zoom} onZoom={setZoom} onion={onion} maskView={maskView} onBusy={setGesture} onError={report} disabled={pending||loading||playing}/>
+      <ImageCanvas store={store} frame={frame} selected={selected} target={target} tool={tool} brush={brush} images={images} zoom={zoom} onZoom={setZoom} onion={onion} maskView={maskView} onBusy={setGesture} onError={report} clipboardShortcut={clipboardShortcut} disabled={pending||loading||playing}/>
       <div style={{display:'flex',minHeight:0,flexDirection:'column',background:'var(--ie-panel)'}}>
         <ImageLayerPanel store={store} selected={selected} onSelect={setSelected} target={target} onTarget={value=>{setTarget(value);if(value==='mask')setTool('erase')}} disabled={busy} run={run}/>
         {editor&&<fieldset disabled={busy} style={{padding:12,borderTop:'1px solid var(--ie-border)'}}>

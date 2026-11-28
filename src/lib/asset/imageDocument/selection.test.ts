@@ -1,6 +1,7 @@
 import { describe,it,expect } from 'vitest'
 import { newImageDocument,editImageDocument } from './operations'
-import { imagePixelMoveEdit,imageSelectionFromDrag,imageSelectionPoints } from './selection'
+import { imagePixelMoveEdit,imagePixelTransformEdit,imageSelectionFromDrag,imageSelectionPoints } from './selection'
+import { Matrix2D } from '../../geometry/Matrix2D'
 import { imageLayerMatrix } from './coordinates'
 import { assertImageDocument } from './validation'
 import { ImageDocumentStore } from './ImageDocumentStore'
@@ -55,4 +56,48 @@ describe('image pixel selection',()=>{
     const next=editImageDocument(source,edit),lease=await acquireImageDocumentPackage(next,[])
     try{const file=new File([lease.value],'pixels.choronoimage.json'),loaded=await readImageDocumentPackage(file);expect(loaded.document).toEqual(next);expect(loaded.assets).toEqual([])}finally{lease.release()}
   })
+  it('keeps rotation and independent scales in document space through group transforms',()=>{
+    let source=newImageDocument(100,100)
+    source=editImageDocument(source,{kind:'addLayer',name:'Rotated parent',group:true})
+    const raster=source.layers[0],group=source.layers[1],frame=source.frames[0]
+    source=editImageDocument(source,{kind:'patchLayer',id:group.id,
+      patch:{transform:{...group.transform,x:21,y:8,rotationDeg:23,scaleX:.8,scaleY:1.1}}})
+    source=editImageDocument(source,{kind:'patchLayer',id:raster.id,patch:{parentId:group.id}})
+    const rect={x:20,y:32,width:20,height:12}
+    expect(imagePixelTransformEdit(source,raster.id,frame,rect,360,1,1)).toBeNull()
+    expect(()=>imagePixelTransformEdit(source,raster.id,frame,rect,0,0,1)).toThrow(/scales/)
+    const {edit,outline,bounds}=imagePixelTransformEdit(source,raster.id,frame,rect,90,2,.5)!
+    if(edit.kind!=='operation'||edit.operation.kind!=='pixels'||!edit.operation.matrix)throw new Error('Missing affine edit')
+    const layer=imageLayerMatrix(source,raster.id),local=new Matrix2D(...edit.operation.matrix)
+    const actual=layer.applyToPoint(local.applyToPoint(edit.operation.clip[0]))
+    expect(actual.x).toBeCloseTo(33,10)
+    expect(actual.y).toBeCloseTo(18,10)
+    expect(outline[0].x).toBeCloseTo(actual.x,10)
+    expect(outline[0].y).toBeCloseTo(actual.y,10)
+    expect(bounds).toEqual({x:27,y:18,width:6,height:40})
+    const next=editImageDocument(source,edit)
+    expect(next.schemaVersion).toBe(3)
+    expect(()=>assertImageDocument({...next,schemaVersion:2})).toThrow()
+    const moved=imagePixelMoveEdit(next,raster.id,frame,rect,{x:1,y:1})!
+    expect(editImageDocument(next,moved).schemaVersion).toBe(3)
+  })
+
+  it('round-trips affine image placements as version 3 with a validated asset dependency',async()=>{
+    const source=newImageDocument(64,64),id=source.layers[0].id,frame=source.frames[0]
+    const placement={kind:'image' as const,id:'placement',assetId:'embedded',width:16,height:16,
+      matrix:[1,0,0,1,20,8] as const}
+    const next=editImageDocument(source,{kind:'operation',id,frame,mask:false,operation:placement})
+    expect(next.schemaVersion).toBe(3)
+    expect(()=>assertImageDocument({...next,schemaVersion:2})).toThrow()
+    expect(()=>editImageDocument(source,{kind:'operation',id,frame,mask:false,
+      operation:{...placement,matrix:[0,0,0,0,20,8]}})).toThrow()
+    const asset={id:'embedded',type:'image' as const,name:'Pixel crop',url:'data:image/png;base64,AA=='}
+    const lease=await acquireImageDocumentPackage(next,[asset])
+    try{
+      const reopened=await readImageDocumentPackage(new File([lease.value],'clipboard.choronoimage.json'))
+      expect(reopened.document).toEqual(next)
+      expect(reopened.assets[0]).toMatchObject(asset)
+    }finally{lease.release()}
+  })
+
 })

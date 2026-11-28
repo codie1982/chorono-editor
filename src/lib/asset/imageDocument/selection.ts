@@ -1,3 +1,4 @@
+import { Matrix2D } from '../../geometry/Matrix2D'
 import type { LayeredImageDocument } from './types'
 import type { ImageEdit } from './operations'
 import { imageId } from './operations'
@@ -31,4 +32,41 @@ export function imagePixelMoveEdit(document:LayeredImageDocument,layerId:string,
   if(!offset.x&&!offset.y)return null
   const inverse=imageLayerMatrix(document,layerId).invert()
   return {kind:'operation',id:layerId,frame,mask:false,operation:{kind:'pixels',id:imageId(),clip:imageSelectionPoints(selection).map(p=>inverse.applyToPoint(p)),delta:inverse.applyToVector(offset),copy}}
+}
+
+export const IMAGE_SELECTION_SCALE_LIMITS={min:.01,max:8} as const
+
+/** Rotate clockwise in Y-down document pixels and scale about the rectangle's
+ * center. Scale factors are positive, from 0.01 through 8. Conjugate the
+ * document-space affine into raster-cel space, including parent transforms.
+ * Returns the source edit and document-space preview corners, or null for an
+ * identity transform. Source recipes and selection inputs are not mutated. */
+export function imagePixelTransformEdit(document:LayeredImageDocument,layerId:string,frame:string,
+  selection:ImageSelection,degrees:number,scaleX:number,scaleY:number):{edit:ImageEdit;outline:{x:number;y:number}[];bounds:ImageSelection|null}|null {
+  if(![selection.x,selection.y,selection.width,selection.height,degrees,scaleX,scaleY].every(Number.isFinite)
+    ||selection.width<=0||selection.height<=0||Math.abs(degrees)>360
+    ||![scaleX,scaleY].every(scale=>scale>=IMAGE_SELECTION_SCALE_LIMITS.min&&scale<=IMAGE_SELECTION_SCALE_LIMITS.max)){
+    throw new Error('Enter a rotation from −360° to 360° and scales from 1% to 800%.')
+  }
+  if(!document.layers.some(layer=>layer.id===layerId&&layer.kind==='raster')||!document.frames.includes(frame)){
+    throw new Error('Choose a raster layer and frame.')
+  }
+  const x=selection.x+selection.width/2,y=selection.y+selection.height/2
+  const transform=Matrix2D.translation(x,y).rotate(degrees).scale(scaleX,scaleY).translate(-x,-y)
+  if(transform.isIdentity())return null
+  const layer=imageLayerMatrix(document,layerId),inverse=layer.invert()
+  const corners=imageSelectionPoints(selection),outline=corners.map(point=>transform.applyToPoint(point))
+  const xs=outline.map(point=>snapPixelEdge(point.x)),ys=outline.map(point=>snapPixelEdge(point.y))
+  const bounds=imageSelectionFromDrag({x:Math.min(...xs),y:Math.min(...ys)},
+    {x:Math.max(...xs),y:Math.max(...ys)},document.width,document.height)
+  return {outline,bounds,edit:{kind:'operation',id:layerId,frame,mask:false,operation:{
+    kind:'pixels',id:imageId(),clip:corners.map(point=>inverse.applyToPoint(point)),delta:{x:0,y:0},
+    copy:false,matrix:inverse.multiply(transform).multiply(layer).toArray()
+  }}}
+}
+
+/** Remove floating-point noise at exact pixel edges of right-angle transforms. */
+function snapPixelEdge(value:number):number {
+  const rounded=Math.round(value)
+  return Math.abs(value-rounded)<1e-9?rounded:value
 }

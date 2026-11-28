@@ -40,7 +40,10 @@ export function editImageDocument(source:LayeredImageDocument,edit:ImageEdit):La
       if(edit.operation.kind==='pixels'&&edit.mask)throw new Error('Pixel moves require the image target, not a mask.')
       if(edit.mask&&!layer.mask)throw new Error('Add a layer mask first.')
       const cels=edit.mask?layer.mask!.cels:layer.cels,cel=cels[edit.frame]??{operations:[]},updated={...cels,[edit.frame]:{operations:[...cel.operations,edit.operation]}}
-      replace(edit.mask?{mask:{...layer.mask!,cels:updated}}:{cels:updated});if(edit.operation.kind==='pixels')next={...next,schemaVersion:2};break}
+      replace(edit.mask?{mask:{...layer.mask!,cels:updated}}:{cels:updated})
+      if((edit.operation.kind==='image'||edit.operation.kind==='pixels')&&edit.operation.matrix)next={...next,schemaVersion:3}
+      else if(edit.operation.kind==='pixels'&&source.schemaVersion===1)next={...next,schemaVersion:2}
+      break}
     case 'mask':{writable();if(!layer)throw new Error('Select a layer.')
       const mask=layer.mask
       if(edit.action==='add'){replace({mask:{enabled:true,inverted:false,linked:true,feather:0,matrix:[1,0,0,1,0,0],cels:{}}});break}
