@@ -1,5 +1,6 @@
 import { meshElements } from './meshSnapshot'
 import type { MeshSnapshot } from './meshSnapshot'
+import { topologyFingerprint } from '../stack/contracts'
 
 export type PolySelectionMode = 'object' | 'vertex' | 'edge' | 'border' | 'polygon' | 'element'
 /** View-local edit context. The fingerprint closes the context if Undo or a
@@ -7,6 +8,20 @@ export type PolySelectionMode = 'object' | 'vertex' | 'edge' | 'border' | 'polyg
 export interface PolyEditSelection { readonly objectId: string; readonly sourceFingerprint: string; readonly xray?: boolean; readonly mode: PolySelectionMode; readonly ids: readonly string[] }
 export interface PolyScreenPoint { readonly x: number; readonly y: number; readonly depth: number }
 export interface PolyProjection { readonly vertices: Readonly<Record<string, PolyScreenPoint>>; readonly visibleFaces: readonly string[]; readonly visibleVertices?: readonly string[] }
+
+/** Resolve view-local component IDs to explicit logical vertices for M47.
+ * Edge/border endpoints and face/element corners are deduplicated in mesh order.
+ * A stale fingerprint fails instead of capturing another stage's indices. */
+export function polySelectionVertexIds(mesh: MeshSnapshot, selection: PolyEditSelection): readonly string[] {
+  if (selection.sourceFingerprint !== topologyFingerprint(mesh)) throw new Error('Needs Rebind: component selection topology changed.')
+  const selected = new Set(selection.ids)
+  if (selection.mode === 'object') return mesh.vertices.map(vertex => vertex.id)
+  if (selection.mode === 'vertex') return mesh.vertices.filter(vertex => selected.has(vertex.id)).map(vertex => vertex.id)
+  const vertices = new Set(selection.mode === 'edge' || selection.mode === 'border'
+    ? mesh.edges.filter(edge => selected.has(edge.id)).flatMap(edge => edge.vertices)
+    : mesh.faces.filter(face => selected.has(face.id)).flatMap(face => face.corners.map(corner => corner.vertexId)))
+  return mesh.vertices.filter(vertex => vertices.has(vertex.id)).map(vertex => vertex.id)
+}
 
 /** IDs selected by a click remain view-local. Border selects a connected open
  * edge loop; Element selects the full connected face island. */

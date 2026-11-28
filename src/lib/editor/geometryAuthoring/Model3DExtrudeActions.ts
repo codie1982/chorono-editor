@@ -2,9 +2,8 @@ import type { ActionRegistry } from '../../ai/ActionRegistry'
 import type { ChronoScene } from '../../types'
 import type { EditorCommand } from '../commands-keyframe'
 import { appendFaceExtrude } from '../../model3d/modeling/poly/editPolyActions'
-import { validateModel } from '../../model3d/source/modelDefaults'
 import { uid } from '../../spline/util/uid'
-import { assertModelContentPatch } from '../../model3d/animation/modelClipOwnership'
+import { makeModel3DContentCommand } from './Model3DContentCommand'
 
 /** Shared native UI/MCP command. Prepare against one retained source layer,
  * validate before returning, and refuse a stale model at execution. Unrelated
@@ -12,17 +11,7 @@ import { assertModelContentPatch } from '../../model3d/animation/modelClipOwners
  * The caller supplies source-read authorization and dispatches the command. */
 export function makeFaceExtrudeCommand(scene: ChronoScene, layerId: string, objectId: string, faceId: string,
   distanceMeters: number, operationId = uid('ext')): EditorCommand | null {
-  const layer = scene.layers.find(item => item.id === layerId)
-  if (!layer?.model3d || layer.type !== 'model3d' || layer.instanceOf || layer.locked) throw new Error('Select an unlocked source Model3D layer.')
-  const model3d = appendFaceExtrude(layer.model3d, objectId, faceId, distanceMeters, operationId)
-  if (model3d === layer.model3d) return null
-  validateModel(model3d)
-  const next = { ...layer, model3d }
-  assertModelContentPatch(layer, next, layerId)
-  return { label: 'Extrude face', execute(current) {
-    if (current.layers.find(item => item.id === layerId) !== layer) throw new Error('The Extrude source changed. Read the scene again.')
-    return { ...current, layers: current.layers.map(item => item.id === layerId ? next : item) }
-  }, undo: current => ({ ...current, layers: current.layers.map(item => item.id === layerId ? layer : item) }) }
+  return makeModel3DContentCommand(scene, layerId, 'Extrude face', data => appendFaceExtrude(data, objectId, faceId, distanceMeters, operationId))
 }
 
 /** Publish only the first native Extrude capability. The existing MCP source

@@ -1,7 +1,7 @@
 # Choose a native tool
 
 Use the tool names actually advertised by the connected MCP client. In MCP
-2.1.0 the default `standard` catalog exposes 83 focused tools; older clients or
+2.1.0 the default `standard` catalog exposes 84 focused tools; older clients or
 the `legacy` profile may advertise the original names. The `tools` array in
 `get_capabilities({})` remains the original compatibility inventory. For the
 current discovery surface, use `get_capabilities({summary:true})` and read
@@ -138,3 +138,7 @@ Use `edit_2d_modifier_stack` for Smooth, live Outline and ordered geometry stage
 
 For one convex native 3D face, use `extrude_model3d_face` after a fresh scene read.
 The signed `distanceMeters` is object-local and the operation retains its base.
+
+Use `edit_model3d_modifier_stack` for Edit Poly, hard vertex Select, local
+XForm and ordered stack row operations. This targets a native modeling object
+inside the specified Model3D layer; the 2D modifier tool targets outer 2D layers.

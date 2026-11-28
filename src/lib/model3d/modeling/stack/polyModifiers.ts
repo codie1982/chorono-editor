@@ -1,0 +1,16 @@
+import { ModifierRegistry } from '../../../modifiers/ModifierRegistry'
+import { EditPolyModifier } from './EditPolyModifier'
+import { SelectModifier } from './SelectModifier'
+import { XFormModifier, defaultXFormSettings } from './XFormModifier'
+import { topologyFingerprint } from './contracts'
+import type { PolyStackContext, PolyStage } from './polyStackSource'
+
+/** Finite 3D strategies use the shared dimension-independent registry/runner.
+ * No 2D geometry converter or renderer is made to accept a 3D surface. */
+export const polyModifierRegistry = new ModifierRegistry<PolyStage, PolyStackContext>()
+  .register({ descriptor: new EditPolyModifier({ id: 'descriptor', type: 'editPoly', version: 1, enabled: true, settings: {} }).descriptor,
+    create: record => new EditPolyModifier(record), defaults: () => ({ source: { version: 1, id: 'pending', operations: [] } }) })
+  .register({ descriptor: new SelectModifier({ id: 'descriptor', type: 'select', version: 1, enabled: true, settings: {} }).descriptor,
+    create: record => new SelectModifier(record), defaults: input => ({ vertexIds: input.mesh.vertices.map(vertex => vertex.id), inputFingerprint: topologyFingerprint(input.mesh) }) })
+  .register({ descriptor: new XFormModifier({ id: 'descriptor', type: 'xform', version: 1, enabled: true, settings: {} }).descriptor,
+    create: record => new XFormModifier(record), defaults: () => ({ ...structuredClone(defaultXFormSettings) }) })

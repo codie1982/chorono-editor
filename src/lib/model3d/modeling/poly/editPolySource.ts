@@ -24,11 +24,11 @@ export interface EditPolySource {
 
 /** Reject unknown tools, versions, unsafe IDs and nonfinite distances before
  * replay. Full topology and attribute validation occurs at each stage. */
-export function assertEditPolySource(source: EditPolySource): void {
+export function assertEditPolySource(source: EditPolySource, allowEmpty = false): void {
   const only = (value: object, keys: string[]) => Object.keys(value).every(key => keys.includes(key))
   const validId = (value: unknown) => typeof value === 'string' && /^[a-zA-Z][a-zA-Z0-9_]{0,63}$/.test(value)
   if (!source || source.version !== 1 || !validId(source.id) || !only(source, ['version', 'id', 'operations'])
-    || !Array.isArray(source.operations) || !source.operations.length || source.operations.length > 32) throw new Error('Invalid Edit Poly source.')
+    || !Array.isArray(source.operations) || !allowEmpty && !source.operations.length || source.operations.length > 32) throw new Error('Invalid Edit Poly source.')
   const ids = new Set<string>()
   for (const operation of source.operations) {
     if (!operation || !validId(operation.id) || ids.has(operation.id)

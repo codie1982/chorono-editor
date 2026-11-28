@@ -1,5 +1,6 @@
 import { meshBorderEdges } from './meshSnapshot'
 import { evaluatePolyObject } from './evaluatePolyObject'
+import { polyModifierRecords } from '../stack/polyStackSource'
 import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { useEditorState } from '@/app/hooks/useEditorState'
@@ -43,7 +44,7 @@ function Host({ initial }: { initial: ChronoScene }) {
       <button onClick={render}>Verify portable raster</button>
       <button onClick={() => { detail.close(); editor.resetScene(parseSceneJson(JSON.stringify(editor.getCommittedScene()), true)); setReport('Reopened portable source') }}>Save & reopen source</button>
     </div>
-    <output aria-label="Committed mesh source">Source v{model.version} · {model.modeling?.objects[0].editableMesh ? 'Editable Mesh' : `Parametric ${model.modeling!.objects[0].geometry.kind}`} · Undo {editor.committedHistory.past.length} · V/E/F {evaluated.mesh.vertices.length}/{evaluated.mesh.edges.length}/{evaluated.mesh.faces.length} · Borders {meshBorderEdges(evaluated.mesh).length}</output>
+    <output aria-label="Committed mesh source">Source v{model.version} · {model.modeling?.objects[0].editableMesh ? 'Editable Mesh' : `Parametric ${model.modeling!.objects[0].geometry.kind}`} · Undo {editor.committedHistory.past.length} · V/E/F {evaluated.mesh.vertices.length}/{evaluated.mesh.edges.length}/{evaluated.mesh.faces.length} · Borders {meshBorderEdges(evaluated.mesh).length} · Y {Math.min(...evaluated.mesh.vertices.map(vertex => vertex.position.y))} to {Math.max(...evaluated.mesh.vertices.map(vertex => vertex.position.y))} · Stack {polyModifierRecords(model.modeling!.objects[0]).map(record => record.type).join(' → ')}</output>
     <div className="relative border border-slate-700 mt-2" style={{ height: 760 }}>
       {detail.session && <ItemDetailWorkspace session={detail.session} editor={editor} timeMs={0} onClose={detail.close} />}
     </div>
@@ -63,6 +64,7 @@ async function start() {
     const layer = newModelLayer('model', asset.id, `Mesh acceptance · ${kind}`)
     layer.size = { width: 400, height: 300 }; layer.transform.x = 40; layer.transform.y = 30
     layer.model3d = addPrimitive(layer.model3d!, lease.value.inventory!, kind, 'box')
+    if (new URLSearchParams(location.search).has('framed')) layer.model3d.camera = { ...layer.model3d.camera, targetY: 1.5, distance: 6 }
     scene.assets = [asset]; scene.layers = [layer]
     createRoot(document.getElementById('app')!).render(<Host initial={scene} />)
   } finally { lease.release() }

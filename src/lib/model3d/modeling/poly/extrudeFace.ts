@@ -4,7 +4,7 @@ import { assertPrimitiveUvSource } from '../../uv/primitiveUvValidation'
 import { uvEdgeId } from '../../uv/uvTopology'
 import { meshConnectivity } from './meshConnectivity'
 import { editableMeshSnapshot } from './editableMeshSource'
-import { triangulateMesh } from './meshTriangulation'
+import { meshFaceAreaVector, triangulateMesh } from './meshTriangulation'
 import { assertExtrudeCollisionFree } from './extrudeCollision'
 
 export interface PolySurface {
@@ -27,14 +27,8 @@ export function extrudeFace(input: PolySurface, faceId: string, distance: number
   if (!face) throw new Error(`Needs Rebind: Extrude face ${faceId} is missing.`)
   const positions = new Map(input.mesh.vertices.map(vertex => [vertex.id, vertex.position]))
   const points = face.corners.map(corner => positions.get(corner.vertexId)!)
-  const triangles = triangulateMesh({ ...input.mesh, faces: [face] })
-  const n = { x: 0, y: 0, z: 0 }, origin = points[0]
-  for (const triangle of triangles) {
-    const [a, b, c] = triangle.corners.map(corner => positions.get(corner.vertexId)!)
-    n.x += (b.y - a.y) * (c.z - a.z) - (b.z - a.z) * (c.y - a.y)
-    n.y += (b.z - a.z) * (c.x - a.x) - (b.x - a.x) * (c.z - a.z)
-    n.z += (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
-  }
+  triangulateMesh({ ...input.mesh, faces: [face] })
+  const n = meshFaceAreaVector(points), origin = points[0]
   const magnitude = Math.hypot(n.x, n.y, n.z)
   n.x /= magnitude; n.y /= magnitude; n.z /= magnitude
   const epsilon = Math.max(1e-9, ...points.map(p => Math.hypot(p.x - origin.x, p.y - origin.y, p.z - origin.z) * 1e-8))

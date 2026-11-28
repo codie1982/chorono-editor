@@ -1,0 +1,41 @@
+import { beforeAll, expect, it } from 'vitest'
+import { actionRegistry } from '@/lib/ai/ActionRegistry'
+import { bootstrapMCPActions } from '../actions'
+import { getCapabilities, getToolCatalog, validateToolCall } from '../catalog'
+import { emptyScene } from '@/lib/defaults'
+import { newModelLayer } from '@/lib/model3d/source/modelDefaults'
+import { addPrimitive } from '@/lib/model3d/modeling/poly/primitiveSource'
+import { evaluatePolyObject } from '@/lib/model3d/modeling/poly/evaluatePolyObject'
+import { parseSceneJson } from '@/lib/format/scene/SceneJsonConverter'
+
+beforeAll(() => bootstrapMCPActions())
+
+it('advertises native stack types and gates structural edits on a fresh source read', async () => {
+  expect((await getToolCatalog()).some(tool => tool.name === 'edit_model3d_modifier_stack')).toBe(true)
+  const capabilities = await getCapabilities()
+  if (!('boxed3D' in capabilities)) throw new Error('Missing boxed 3D capabilities.')
+  expect(capabilities.boxed3D.modeling.modifierStack).toMatchObject({ version: 1, types: ['editPoly', 'select', 'xform'] })
+  const call = { layerId: 'model', objectId: 'shape', edit: { kind: 'add', type: 'xform', id: 'xf' } }
+  await expect(validateToolCall('edit_model3d_modifier_stack', call)).rejects.toThrow()
+  await expect(validateToolCall('edit_model3d_modifier_stack', { ...call, expectedRevision: 1, readToken: 'read', edit: { kind: 'toggle', id: 'xf' } })).rejects.toThrow()
+})
+
+it('dispatches the shared stack command and preserves exact Undo/Redo and portable output', () => {
+  const layer = newModelLayer('model', 'asset'), inventory = { revision: '0'.repeat(64), nodes: [], clips: [], materials: {}, textures: [], textureColorSpaces: [] }
+  layer.model3d = addPrimitive(layer.model3d!, inventory, 'plane', 'shape')
+  const scene = { ...emptyScene(), layers: [layer], assets: [{ id: 'asset', type: 'model3d' as const, name: 'Empty', url: 'data:model/gltf+json;base64,e30=' }] }
+  const action = actionRegistry.get('edit_model3d_modifier_stack')!
+  const add = action.toCommand!({ layerId: 'model', objectId: 'shape', edit: { kind: 'add', type: 'xform', id: 'xf' } }, scene)!
+  const inserted = add.execute(scene)
+  const update = action.toCommand!({ layerId: 'model', objectId: 'shape', edit: { kind: 'update', id: 'xf', settings: { translation: { x: 2, y: 0, z: 0 } } } }, inserted)!
+  const next = update.execute(inserted)
+  expect(update.undo(next)).toEqual(inserted)
+  expect(update.execute(inserted)).toEqual(next)
+  const reopened = parseSceneJson(JSON.stringify(next), true)
+  expect(evaluatePolyObject(reopened.layers[0].model3d!.modeling!.objects[0]).mesh.vertices.every(vertex => vertex.position.x >= 1.5)).toBe(true)
+  const bake = action.toCommand!({ layerId: 'model', objectId: 'shape', edit: { kind: 'collapse' } }, next)!
+  const baked = bake.execute(next)
+  expect(baked.layers[0].model3d!.modeling!.objects[0].modifierStack).toBeUndefined()
+  expect(bake.undo(baked)).toEqual(next)
+  expect(() => update.execute({ ...inserted, layers: [{ ...inserted.layers[0] }] })).toThrow('changed')
+})

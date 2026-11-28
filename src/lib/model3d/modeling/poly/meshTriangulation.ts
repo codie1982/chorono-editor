@@ -2,8 +2,24 @@ import earcut from 'earcut'
 import { orient2d } from 'robust-predicates'
 import { closedSegmentsMeet, ringArea } from '../../../geometry/planar/contours'
 import type { MeshCorner, MeshSnapshot } from './meshSnapshot'
+import type { ModelVector } from '../../content/types'
 
 export interface MeshRenderTriangle { readonly faceId: string; readonly corners: readonly [MeshCorner, MeshCorner, MeshCorner] }
+
+/** Sum the oriented double-area vectors of a closed polygon relative to its
+ * first corner. Equivalent to area-weighted triangle normals on planar faces;
+ * translation-relative products avoid large-origin cancellation. Input is
+ * borrowed in local metres; degenerate/nonplanar admission belongs to caller. */
+export function meshFaceAreaVector(points: readonly ModelVector[]): ModelVector {
+  const origin = points[0], result = { x: 0, y: 0, z: 0 }
+  for (let i = 0; i < points.length; i++) {
+    const a = points[i], b = points[(i + 1) % points.length]
+    result.x += (a.y - origin.y) * (b.z - origin.z) - (a.z - origin.z) * (b.y - origin.y)
+    result.y += (a.z - origin.z) * (b.x - origin.x) - (a.x - origin.x) * (b.z - origin.z)
+    result.z += (a.x - origin.x) * (b.y - origin.y) - (a.y - origin.y) * (b.x - origin.x)
+  }
+  return result
+}
 
 /** Derive GPU triangles from logical convex primitive faces. Fan diagonals are
  * render-only and never inserted into MeshSnapshot.edges. This compatibility
@@ -28,13 +44,7 @@ export function triangulateMesh(mesh: MeshSnapshot): readonly MeshRenderTriangle
   for (const face of mesh.faces) {
     const points = face.corners.map(corner => positions.get(corner.vertexId)!)
     const origin = points[0]
-    let nx = 0, ny = 0, nz = 0
-    for (let i = 0; i < points.length; i++) {
-      const a = points[i], b = points[(i + 1) % points.length]
-      nx += (a.y - origin.y) * (b.z - origin.z) - (a.z - origin.z) * (b.y - origin.y)
-      ny += (a.z - origin.z) * (b.x - origin.x) - (a.x - origin.x) * (b.z - origin.z)
-      nz += (a.x - origin.x) * (b.y - origin.y) - (a.y - origin.y) * (b.x - origin.x)
-    }
+    const { x: nx, y: ny, z: nz } = meshFaceAreaVector(points)
     const diagonal = Math.hypot(...(['x', 'y', 'z'] as const).map(axis => Math.max(...points.map(p => p[axis])) - Math.min(...points.map(p => p[axis]))))
     const epsilon = Math.max(1e-9, diagonal * 1e-8), magnitude = Math.hypot(nx, ny, nz)
     if (magnitude <= epsilon ** 2) throw new Error(`DEGENERATE: face ${face.id} has negligible area.`)

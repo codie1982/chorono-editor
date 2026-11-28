@@ -140,3 +140,18 @@ and source UV values. Side UVs use normalized perimeter and 0..1 height.
 Undo restores the previous source. Other MCP topology operations remain future capabilities.
 Released Player/runtime packages require the `editable-poly-3d` feature and currently
 report it unsupported.
+
+Use `edit_model3d_modifier_stack({layerId,objectId,edit})` for a native 3D
+object's retained-base stack. Read the source and use its expectedRevision/readToken.
+`edit` supports add (`type: editPoly|select|xform`, stable new `id`), update
+(`id,settings`), select (`id,vertexIds`), toggle (`id,enabled`), move
+(`id,direction:-1|1`, toward base/output), remove, applyThrough, and collapse.
+Storage order runs base to output. A Select row produces a hard vertex mask;
+empty selects none, disabled passes the prior mask. XForm settings are complete
+XYZ vectors: translation/pivot in local metres, rotation/gizmoRotation in XYZ
+degrees, and signed scale. Query single-tool capabilities for defaults.
+Singular scale and partial-mask reflection are rejected. Edit Poly replays
+Extrude commands; new Extrude appends to an enabled tail Edit Poly or creates
+one at output. Invalid topology/dependencies fail atomically with Needs Rebind.
+Apply Through bakes a prefix while retaining its mask for remaining rows.
+Collapse bakes the evaluated mesh/UV/slots. Both are undoable source commands.

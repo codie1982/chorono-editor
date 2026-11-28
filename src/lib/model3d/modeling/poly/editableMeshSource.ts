@@ -16,6 +16,17 @@ export interface EditableMeshSource {
   readonly faces: readonly MeshFace[]
   readonly edges: readonly { readonly id: string; readonly vertices: readonly [string, string] }[]
 }
+
+/** Freeze a detached evaluated local-metre mesh as portable base data. Drops
+ * derived adjacency/generator fields; preserves vertex, face, corner and edge
+ * IDs, positions and normal/UV payloads. Invalid geometry fails before return. */
+export function meshSnapshotToEditableSource(mesh: MeshSnapshot): EditableMeshSource {
+  const source: EditableMeshSource = { version: 1, topologyRevision: 0, positionRevision: 0, attributeRevision: 0,
+    vertices: mesh.vertices.map(({ id, position }) => ({ id, position: { ...position } })), faces: structuredClone(mesh.faces),
+    edges: mesh.edges.map(({ id, vertices }) => ({ id, vertices: [...vertices] })) }
+  editableMeshSnapshot(source)
+  return source
+}
 const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
 const only = (value: object, keys: readonly string[]) => Object.keys(value).every(key => keys.includes(key))
 const id = (value: unknown): value is string => typeof value === 'string' && /^[a-zA-Z0-9_:[\]",-]{1,160}$/.test(value)

@@ -295,3 +295,105 @@ Q1-C kabulü `5100e1a7` uygulama commit'ine bağlandı. Tam regresyon
 compatibility kontrolü geçti. Gerçek UI'da preview/iptal, Enter Commit,
 yerel ve ana Undo/Redo, kaydet/aç ve yeniden açılan kayıttan uyarısız
 8812 bayt raster doğrulandı. Ayrıntılar [Q1-C kabul kaydında](../../../../docs/acceptance/model3d-q1-c.json).
+
+## Q1-E uygulama kaydı · 28 Kasım 2026
+
+`MOD-STACK-001`, M48 Edit Poly, M47 Select ve M04 XForm uygulandı.
+Ana el kitabı §8.1 s. 30–31, deformer uzayı §9.1 s. 35 ve Modifier el kitabı
+§9–10 s. 11–12, M04 s. 13, M47/M48 s. 24 incelendi. Kitabın genel katalog
+sözleşmesi ilk statik nesne-yerel profile uyarlandı. Storage sırası base →
+output, görünür panel sırası output → base'dir. `enabled` viewport/raster için
+ortaktır. Ayrı kalite/viewport/render etkinliği, animasyon, dış bağımlılık ve
+soft mask bu profilin kapsamı değildir.
+
+`PrimitiveObject.modifierStack` v1 yalnız `modifiers`, isteğe bağlı `baseMask`
+ve aşama kimliğine bağlı `outputs` UV/face-slot override'larını saklar.
+Retained base nesnenin mevcut `geometry` / `editableMesh` alanıdır. Aynı
+base iki defa saklanmaz. Her satır mevcut ortak `ModifierRecord` biçimindedir:
+`{id,type,version:1,enabled,settings}`. İlk stack Commit'i v5/modeling v2
+üretir. Q1-C `editPoly` kayıtları salt okunurken adapter ile değerlendirilir;
+yalnız açık düzenlemede aynı operasyon ve stage kimlikleri genel yığına
+alınır. İki biçimin aynı nesnede birlikte bulunması reddedilir.
+
+Ortak yürütme `src/lib/modifiers/Modifier`, `ModifierRegistry` ve
+`ModifierStack` üzerinden yeniden kullanıldı. 2D converter/renderer'ı 3D
+mesh'e zorlanmadı. 3D stratejiler `stack/polyModifiers.ts` içinde kayıtlıdır.
+`PolyModifier` ortak stage attribute sınırıdır. `evaluatePolyObject(object,
+stopBefore?)` mesh, UV, slot ve hard mask içeren `PolyStage` döndürür.
+`PolyStackEvaluator` değişmeyen prefix checkpoint'lerini tekrar kullanır.
+Base field referansları ve her satırın kanonik settings/output kaydı anahtarı
+oluşturur. Bir değişiklik o aşama ve devamını geçersiz kılar. En fazla sekiz
+base girdisi ve konservatif 16 MiB CPU payload tahmini tutulur. Büyük sonuç
+cache'e alınmaz. `clear()` referansları bırakır. Kaynak immutable kabul edilir;
+GPU, zaman örneği veya harici bağımlılık bu cache'te bulunmaz. Sonuçlar sahne
+JSON'una ve Undo snapshot'larına yazılmaz.
+
+M48 mevcut `extrudeFace` çekirdeğini kullanır. Boş Edit Poly satırı eklenebilir.
+Extrude, etkin tail M48'e eklenir veya output'a yeni M48 oluşturur. Her işlem
+input fingerprint'i ile replay edilir. Kaybolan hedefte index tahmini yapılmaz.
+Üretilen cap vertex'leri seçili parent vertex'lerin hard mask durumunu devralır;
+retained boundary ID'leri maskede kalır. Sonraki UV/material değişiklikleri
+son etkin aşamanın `outputs` alanına yazılır. Kapalı satırın override'ı da
+atlanır. JSON şekli kapalı satırlarda da doğrulanır; geometri üyeliği satır
+etkinleştiğinde denetlenir. Geçersiz sıra değişikliği atomik reddedilir.
+
+M47 ilk profili `settings: {vertexIds, inputFingerprint}` kullanır. `null`
+runtime mask tüm vertex'leri, `[]` hiçbir vertex'i seçer. Select, gelen maskeyi
+yeni kararlı vertex kümesiyle değiştirir. Disable gelen mesh ve maskeyi aynen
+geçirir. UI Capture mesh selection ile vertex, edge/border uçları veya
+face/element köşeleri yakalanır. Select all/none, seçili satırın input'una
+bağlanır. Volume select, grow/shrink ve kesirli ağırlıklar sonraki araçlardır.
+
+M04 settings alanları `translation`, `rotation`, `scale`, `pivot` ve
+`gizmoRotation` XYZ vektörleridir. Translation/pivot metre, UI mevcut sahne
+ölçü birimini kullanır. Rotation/gizmoRotation mevcut editör sözleşmesine
+uygun XYZ derecedir; hesapta quaternion'a çevrilir. `G` rijit pivot frame'i,
+`A = G·T·R·S·G⁻¹` ile nokta ve `normalize((A⁻¹)ᵀ n)` ile normal dönüştürülür.
+Installed Three yalnız saf matris/quaternion hesabı için kullanılır; renderer
+ve GPU bağı yoktur. Scale büyüklüğü 1e-6–1000 aralığındadır. Diğer vektörler
+sonlu ve ±1e5 ile sınırlıdır. Son konumlar mevcut editable kaynak sınırından
+geçer. Dejenere veya düzlemselliğini kaybeden polygon reddedilir.
+
+Maskede 0 değişmez, 1 tam dönüşüm alır. Tam seçili yüzlerin custom normalleri
+inverse transpose ile taşınır. Kısmi seçili yüzde deforme polygonun flat normali
+ortak `meshFaceAreaVector` ile yeniden hesaplanır; aynı alan vektörü mevcut
+triangulation ve Extrude tarafından da kullanılır. Tüm nesnede negatif
+determinant loop sırasını çevirir, vertex/face/corner/edge kimlikleri ve UV
+corner sahipliği korunur. Renderer Mikk tangent'larını son geometri/UV'den
+üretir; işaret testi negatife dönüşü doğrular. Kısmi maskede negatif determinant
+bu profilde açıkça reddedilir. Kısmi deformasyonda yüzler arası genel collision
+analizi ayrı geometri denetimi olarak kalır.
+
+`editPolyModifierStack(data,objectId,edit)` add/update/select/toggle/move/remove,
+Apply Through ve Collapse işlemlerini atomik hazırlar. Prefix bake aynı ID'lerle
+editable base üretir, UV/slot'ları taşır ve kalan stack için maskeyi saklar.
+Collapse tüm sonucu bake edip stack'i kaldırır. `meshSnapshotToEditableSource`
+Convert ve bake için ortak dönüştürücüdür. Private klip veya diğer source
+bağımlılıklarını geçersiz kılan bir sonuç ortak model/ownership doğrulamasından
+geçmeden Commit edilmez. Undo önceki kaynağı bire bir geri getirir.
+
+UI girişleri `ModelModifierStackPanel`, `usePolyStackEditor` ve ortak
+`useModelCommandPreview` hook'udur. Sayısal preview her seferinde işlem
+başlangıç kaynağından hazırlanır; son geçerli geometri tutulur. Commit tek yerel
+Undo, Apply & Return tek ana Undo'dur. Enter ilk sayısal girişin blur'unu da
+flush eder. Esc/Cancel ve stale/selection/workspace değişimi lease'i bırakır.
+Extrude aynı hook'a taşındı ve eski akışı yeniden sınandı. Add, reorder,
+toggle, remove ve bake doğrudan birer doğrulanmış komuttur.
+
+UI/MCP ortak `makeModel3DStackCommand` ve `makeModel3DContentCommand` kullanır.
+`edit_model3d_modifier_stack({layerId,objectId,edit})` mevcut fresh source
+readToken/expectedRevision kapısından geçer. `edit.kind` ve alanları tool
+şemasında keşfedilebilir; tek-tool capabilities XForm varsayılanlarını ve
+birimleri verir. Örnek: `edit: {kind:'add',type:'xform',id:'xf_first'}` ardından
+`edit: {kind:'update',id:'xf_first',settings:{translation:{x:1,y:0,z:0}}}`.
+`direction:-1` base'e, `+1` output'a taşır. Kayıt, clone, renderer, UV,
+Texture Set ve raster aynı değerlendirilen kaynağı tüketir. Yayınlanmış
+Player/runtime için mevcut `editable-poly-3d` unsupported sözleşmesi sürer.
+
+Sayısal kabul `stack/polyStack.test.ts`, MCP kabulü
+`model3dStackActions.test.ts`, önizleme/Enter/Esc/geçersiz Commit kabulü
+`useModelCommandPreview.test.tsx` içindedir. Gerçek üretim detay editörü için
+`prepare-mesh-browser.mjs` kabul ekranında `?shape=plane&framed=1` kullanılır.
+Sabit output kamerası yükseltilmiş mesh'i de kadraja alır. Gerçek UI'da üç
+modifier, sayısal Commit/Cancel, local/main Undo/Redo, geçersiz sıra,
+Apply Through, Collapse/Undo, portable yeniden açma ve raster incelendi.

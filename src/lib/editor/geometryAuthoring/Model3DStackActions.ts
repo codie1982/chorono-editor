@@ -1,0 +1,32 @@
+import type { ActionRegistry } from '../../ai/ActionRegistry'
+import type { ChronoScene } from '../../types'
+import type { AIToolProperty } from '../../ai/types'
+import { editPolyModifierStack, type PolyStackEdit } from '../../model3d/modeling/stack/polyStackActions'
+import { makeModel3DContentCommand } from './Model3DContentCommand'
+
+/** Native UI/MCP stack command. Complete source/clip validation and stale
+ * execution guards are shared with Extrude; successful edits form one Undo. */
+export function makeModel3DStackCommand(scene: ChronoScene, layerId: string, objectId: string, edit: PolyStackEdit) {
+  return makeModel3DContentCommand(scene, layerId, 'Edit modifier stack', data => editPolyModifierStack(data, objectId, edit))
+}
+
+/** Publish bounded 3D stack operations behind the existing source-read gate.
+ * Settings use each strategy's strict schema; Select capture uses explicit
+ * vertex IDs and records the selected stage input's topology fingerprint. */
+export function registerModel3DStackActions(registry: ActionRegistry): void {
+  const id = { type: 'string', description: 'Stable source layer, object or modifier ID from the current source read.' }, kind = (value: string) => ({ enum: [value], type: 'string', description: 'One atomic modifier stack operation.' })
+  const variant = (properties: Record<string, AIToolProperty>, required: string[]): AIToolProperty => ({ type: 'object', additionalProperties: false, properties, required: ['kind', ...required] })
+  registry.register({ id: 'model3d.modifierStack', toolName: 'edit_model3d_modifier_stack',
+    description: 'Edit a native 3D object modifier stack with Edit Poly, hard vertex Select and local XForm. Ordered source-to-output records retain the base. Supports add/update/select/toggle/move/remove/applyThrough/collapse. Requires a fresh scene read. One Undo; invalid reorder or bindings fail atomically.',
+    parameters: { type: 'object', properties: { layerId: id, objectId: id, edit: { description: 'A typed edit of one retained-base native 3D stack.', anyOf: [
+      variant({ kind: kind('add'), type: { enum: ['editPoly', 'select', 'xform'], type: 'string', description: 'Installed native 3D modifier strategy.' }, id }, ['type', 'id']),
+      variant({ kind: kind('update'), id, settings: { type: 'object', description: 'Changed complete vectors or Edit Poly source. XForm fields: translation/pivot in metres, rotation/gizmoRotation in XYZ degrees, scale as signed XYZ factors.' } }, ['id', 'settings']),
+      variant({ kind: kind('select'), id, vertexIds: { type: 'array', maxItems: 8192, uniqueItems: true, items: id, description: 'Explicit logical vertices from this Select stage input. Empty selects none.' } }, ['id', 'vertexIds']),
+      variant({ kind: kind('toggle'), id, enabled: { type: 'boolean', description: 'Disabled modifiers pass geometry and mask through unchanged.' } }, ['id', 'enabled']),
+      variant({ kind: kind('move'), id, direction: { type: 'integer', minimum: -1, maximum: 1, description: '-1 moves toward base, +1 toward output. Zero is rejected.' } }, ['id', 'direction']),
+      variant({ kind: { type: 'string', enum: ['remove', 'applyThrough'], description: 'Remove one stage or bake the prefix through that stage.' }, id }, ['id']),
+      variant({ kind: kind('collapse') }, []),
+    ] } }, required: ['layerId', 'objectId', 'edit'] },
+    toCommand: (params: { layerId: string; objectId: string; edit: PolyStackEdit }, scene) => makeModel3DStackCommand(scene, params.layerId, params.objectId, params.edit),
+  })
+}

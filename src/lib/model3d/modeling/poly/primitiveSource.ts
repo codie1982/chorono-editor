@@ -1,5 +1,6 @@
 import { evaluatePolyObject } from './evaluatePolyObject'
 import type { EditPolySource } from './editPolySource'
+import type { PolyModifierStackSource } from '../stack/polyStackSource'
 import { editableMeshSnapshot, type EditableMeshSource } from './editableMesh'
 import { assertPrimitiveUvSource, type PrimitiveUvSource } from '../../uv/primitiveUvChannels'
 import type { Model3DData } from '../../types'
@@ -32,6 +33,8 @@ export interface PrimitiveObject {
   editableMesh?: EditableMeshSource
   /** Ordered M48 operations evaluated over the retained primitive/editable base. */
   editPoly?: EditPolySource
+  /** General object-local stack; absent on unchanged Q1-C records. */
+  modifierStack?: PolyModifierStackSource
   /** Original generator parameters remain as conversion provenance. */
   geometry: PrimitiveGeometry
   position: ModelVector
@@ -74,13 +77,13 @@ const vector = (value: ModelVector): boolean => !!value && only(value, ['x', 'y'
  * allocation. IDs are unique and stable across reorder, clone and Undo. */
 export function assertModelingSource(source: ModelModelingSource): void {
   if (!source || ![1, 2].includes(source.version) || !only(source, ['version', 'objects', 'materials']) || !Array.isArray(source.objects) || source.objects.length > MAX_PRIMITIVE_OBJECTS) throw new Error('Invalid 3D modeling source.')
-  const hasUv = source.objects.some(object => object?.uv !== undefined || object?.editableMesh !== undefined)
+  const hasUv = source.objects.some(object => object?.uv !== undefined || object?.editableMesh !== undefined || object?.editPoly !== undefined || object?.modifierStack !== undefined)
   const limit = hasUv ? 8 * 1024 * 1024 : source.materials ? 512 * 1024 : 64 * 1024
   measureJson(source, { maxBytes: limit, maxChars: limit, maxNodes: hasUv ? 800_000 : source.materials ? 24_000 : 2000 })
   assertPrimitiveMaterials(source.materials)
   const ids = new Set<string>()
   for (const object of source.objects) {
-    if (!object || !only(object, ['id', 'name', 'visible', 'frozen', 'renderable', 'geometry', 'position', 'rotation', 'scale', 'color', 'material', 'materialSlots', 'faceSlots', 'uv', 'editableMesh', 'editPoly'])
+    if (!object || !only(object, ['id', 'name', 'visible', 'frozen', 'renderable', 'geometry', 'position', 'rotation', 'scale', 'color', 'material', 'materialSlots', 'faceSlots', 'uv', 'editableMesh', 'editPoly', 'modifierStack'])
       || !/^[a-zA-Z][a-zA-Z0-9_]{0,79}$/.test(object.id) || ids.has(object.id)
       || object.visible !== undefined && typeof object.visible !== 'boolean'
       || object.frozen !== undefined && typeof object.frozen !== 'boolean'
@@ -96,11 +99,11 @@ export function assertModelingSource(source: ModelModelingSource): void {
       : geometry.kind === 'plane' ? !only(geometry, ['kind', 'width', 'depth']) || !finite(geometry.width, .001, 1000) || !finite(geometry.depth, .001, 1000)
       : geometry.kind === 'sphere' ? !only(geometry, ['kind', 'radius']) || !finite(geometry.radius, .001, 500)
       : !only(geometry, ['kind', 'radius', 'height']) || !finite(geometry.radius, .001, 500) || !finite(geometry.height, .001, 1000)) throw new Error('Invalid 3D primitive dimensions.')
-    if ((object.editableMesh !== undefined || object.editPoly !== undefined) && source.version !== 2) throw new Error('Editable mesh requires modeling source version 2.')
+    if ((object.editableMesh !== undefined || object.editPoly !== undefined || object.modifierStack !== undefined) && source.version !== 2) throw new Error('Editable mesh requires modeling source version 2.')
     const mesh = object.editableMesh !== undefined ? editableMeshSnapshot(object.editableMesh) : undefined
     if (object.uv !== undefined) assertPrimitiveUvSource(object.uv, mesh || geometry.kind)
     assertPrimitiveSlots(object, source.materials)
-    if (object.editPoly !== undefined) evaluatePolyObject(object)
+    if (object.editPoly !== undefined || object.modifierStack !== undefined) evaluatePolyObject(object)
     ids.add(object.id)
   }
 }
@@ -125,7 +128,7 @@ function assertPrimitiveSlots(object: PrimitiveObject, materials?: ModelModeling
       throw new Error('A primitive material slot refers to a missing material.')
   if (faceSlots !== undefined && !record(faceSlots)) throw new Error('Invalid primitive face assignments.')
   for (const [face, slot] of Object.entries(faceSlots ?? {}))
-    if (!validPrimitiveFaceId({ ...object, editPoly: undefined }, face) || typeof slot !== 'string' || slot === 'base' || !materialSlots?.[slot])
+    if (!validPrimitiveFaceId({ ...object, editPoly: undefined, modifierStack: undefined }, face) || typeof slot !== 'string' || slot === 'base' || !materialSlots?.[slot])
       throw new Error('A face assignment refers to a missing face or material slot.')
 }
 

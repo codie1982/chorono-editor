@@ -1,7 +1,8 @@
 import { meshUvSource } from '../../uv/meshUvSource'
 import type { Model3DData } from '../../types'
 import { topologyFingerprint } from '../stack/contracts'
-import { baseMeshSnapshot, editableMeshSnapshot, objectMeshSnapshot, type EditableMeshSource } from './editableMesh'
+import { baseMeshSnapshot, objectMeshSnapshot } from './editableMesh'
+import { meshSnapshotToEditableSource } from './editableMeshSource'
 
 /** Explicit Convert freezes a detached editable base and promotes only this
  * source to v5/modeling v2. Preserves object/corner IDs, all admitted UV channels,
@@ -14,10 +15,7 @@ export function convertPrimitiveToEditable(data: Model3DData, objectId: string, 
   if (topologyFingerprint(mesh) !== expectedFingerprint) throw new Error('The mesh topology changed. Select the mesh again.')
   if (object.editableMesh) return data
   const base = baseMeshSnapshot(object)
-  const editableMesh: EditableMeshSource = { version: 1, topologyRevision: 0, positionRevision: 0, attributeRevision: 0,
-    vertices: base.vertices.map(vertex => ({ id: vertex.id, position: { ...vertex.position } })),
-    faces: structuredClone(base.faces), edges: base.edges.map(edge => ({ id: edge.id, vertices: [...edge.vertices] })) }
-  editableMeshSnapshot(editableMesh)
+  const editableMesh = meshSnapshotToEditableSource(base)
   const next = { ...object, editableMesh, uv: structuredClone(object.uv ?? meshUvSource(base)) }
   return { ...data, version: 5, modeling: { ...data.modeling!, version: 2,
     objects: data.modeling!.objects.map(value => value.id === object.id ? next : value) } }

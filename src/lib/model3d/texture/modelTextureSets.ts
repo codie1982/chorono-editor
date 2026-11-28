@@ -151,7 +151,7 @@ export function assertModelTextureSets(data: Model3DData): void {
     if (set.assignment.kind === 'primitive') {
       const objectId = set.assignment.objectId
       const object = data.modeling?.objects.find(value => value.id === objectId)!
-      const valid = object.editPoly ? evaluatePolyObject(object).uv.channels.some(channel => channel.id === set.uvChannelId)
+      const valid = (object.editPoly || object.modifierStack) ? evaluatePolyObject(object).uv.channels.some(channel => channel.id === set.uvChannelId)
         : object.uv ? object.uv.channels.some(channel => channel.id === set.uvChannelId) : set.uvChannelId === DEFAULT_PRIMITIVE_UV_ID
       if (!valid) throw new Error('The Texture Set UV channel is missing from its primitive.')
     }

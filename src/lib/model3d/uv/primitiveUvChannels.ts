@@ -24,7 +24,7 @@ export { DEFAULT_PRIMITIVE_UV_ID } from './meshUvSource'
 
 /** Resolve the final stage's explicit channels or the untouched generator UV0. */
 export function primitiveUvSource(object: PrimitiveObject, mesh: MeshSnapshot): PrimitiveUvSource {
-  return object.editPoly ? evaluatePolyObject(object).uv : object.uv ?? meshUvSource(mesh)
+  return (object.editPoly || object.modifierStack) ? evaluatePolyObject(object).uv : object.uv ?? meshUvSource(mesh)
 }
 
 /** Apply and validate a fixed-topology UV command for a native primitive. */
@@ -32,7 +32,7 @@ export function editPrimitiveUv(object: PrimitiveObject, source: PrimitiveUvSour
   if (object.frozen) throw new Error('Select an editable primitive.')
   const { channels, selected } = applyUvChannelEdit(source.channels, edit)
   const uv = { ...source, channels }
-  assertPrimitiveUvSource(uv, (object.editableMesh || object.editPoly) ? objectMeshSnapshot(object) : object.geometry.kind)
+  assertPrimitiveUvSource(uv, (object.editableMesh || object.editPoly || object.modifierStack) ? objectMeshSnapshot(object) : object.geometry.kind)
   return { object: withPolyUv(object, uv), selected }
 }
 
@@ -89,7 +89,7 @@ export function projectPrimitiveUv(object: PrimitiveObject, source: PrimitiveUvS
   const patched = patchUvEdges(patchUvEdges(channel, 'cut', cuts), 'close', join?.closeEdges ?? [])
   const entry = patchUvWinding({ ...patched, corners, points, ...(pins && { pins }), ...(options?.packing && { packing: options.packing }) }, options?.winding)
   const uv = { ...source, channels: source.channels.map(item => item === channel ? entry : item) }
-  assertPrimitiveUvSource(uv, (object.editableMesh || object.editPoly) ? objectMeshSnapshot(object) : object.geometry.kind)
+  assertPrimitiveUvSource(uv, (object.editableMesh || object.editPoly || object.modifierStack) ? objectMeshSnapshot(object) : object.geometry.kind)
   return withPolyUv(object, uv)
 }
 
@@ -104,6 +104,6 @@ export function editPrimitiveUvEdges(object: PrimitiveObject, source: PrimitiveU
   if (patched === channel) return object
   const uv = { ...source, channels: source.channels.map(item => item === channel ? patched : item) }
   if (operation === 'cut') return projectPrimitiveUv(object, uv, channelId, corners, [], undefined, undefined, { detach: true })
-  assertPrimitiveUvSource(uv, (object.editableMesh || object.editPoly) ? objectMeshSnapshot(object) : object.geometry.kind)
+  assertPrimitiveUvSource(uv, (object.editableMesh || object.editPoly || object.modifierStack) ? objectMeshSnapshot(object) : object.geometry.kind)
   return withPolyUv(object, uv)
 }
