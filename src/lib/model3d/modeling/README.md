@@ -32,7 +32,7 @@ uzayı, birim/tolerans, algoritma ve sınır koşulları, değişen veri alanlar
 UI durumları, komut ve kayıt davranışı, sayısal fixture ve beklenen sonucu yaz.
 Kitap önerisiyle dalın sözleşmesi ayrıştığında uyarlamayı ve doğrulamasını belirt.
 
-Görseldeki mesh seçim, Edit Edges ve Subdivision kontrolleri için [Inspector teknik eki](inspector-reference.md) kitap kapsamını, mevcut uygulamayı ve yeni araç sözleşmelerini kaydeder.
+Görseldeki mesh seçim, Edit Edges ve Subdivision kontrolleri için [Inspector teknik eki](inspector/README.md) kitap kapsamını, mevcut uygulamayı ve yeni araç sözleşmelerini kaydeder.
 
 ## Mevcut taban ve yeniden kullanım
 
