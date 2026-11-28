@@ -1,0 +1,74 @@
+import { describe, expect, it } from 'vitest'
+import type { MaterialTexturePortId } from '../material/materialGraph'
+import { rasterTextureLayers } from './rasterTextureLayers'
+import { reorientTextureNormal } from './textureLayerSamples'
+import { assertTextureLayers, type TextureLayer, type TextureLayerValue, type TextureStroke } from './textureLayerSource'
+
+const fill = (value: TextureLayerValue, port: MaterialTexturePortId = 'map', opacity = 1, id = 'fill'): TextureLayer =>
+  ({ id: `tl_${id}`, name: 'Fill', port, opacity, enabled: true, kind: 'fill', value })
+const paint = (...strokes: TextureStroke[]): TextureLayer =>
+  ({ id: 'tl_paint', name: 'Paint', port: 'map', opacity: 1, enabled: true, kind: 'paint', strokes })
+const stroke = (options: Partial<TextureStroke> = {}): TextureStroke => ({
+  operation: 'paint', diameter: 8, spacing: .25, flow: 1, opacity: 1, hardness: 1,
+  value: '#ffffff', resolution: [32, 16], points: [[.25, .75, 1]], ...options,
+})
+const raster = (...layers: TextureLayer[]) => rasterTextureLayers({ port: 'map', width: 32, height: 16, layers })
+const at = (image: Uint8ClampedArray, x: number, y: number) => [...image.slice((y * 32 + x) * 4, (y * 32 + x) * 4 + 4)]
+
+describe('Texture Set layers', () => {
+  it('resamples the same path and pressure field independently of pointer event density', () => {
+    const two = stroke({ flow: .45, opacity: .5, points: [[.125, .75, .25], [.875, .75, 1]] })
+    const split = stroke({ ...two, points: [[.125, .75, .25], [.375, .75, .5], [.625, .75, .75], [.875, .75, 1]] })
+    const image = raster(paint(two))
+    expect(raster(paint(split))).toEqual(image)
+    expect(at(image, 24, 4)[3]).toBeGreaterThan(at(image, 6, 4)[3])
+    expect(Math.max(...image.filter((_, index) => index % 4 === 3))).toBeLessThanOrEqual(128)
+    expect(at(image, 12, 12)).toEqual([0, 0, 0, 0])
+  })
+
+  it('applies erase inside one layer, then blends the ordered stack', () => {
+    const brush = paint(stroke(), stroke({ operation: 'erase', diameter: 2 }))
+    const image = raster(fill('#0000ff'), brush)
+    expect(at(image, 8, 4)).toEqual([0, 0, 255, 255])
+    expect(at(image, 10, 4)).toEqual([255, 255, 255, 255])
+    expect(at(raster(brush, fill('#0000ff')), 10, 4)).toEqual([0, 0, 255, 255])
+    expect(at(raster(fill('#0000ff'), { ...brush, enabled: false }), 10, 4)).toEqual([0, 0, 255, 255])
+  })
+
+  it('clamps accumulated flow to stroke opacity and composites color in linear light', () => {
+    const white = stroke({ opacity: .5, points: [[.25, .75, 1], [.75, .75, 1]] })
+    expect(at(raster(paint(white)), 16, 4)).toEqual([255, 255, 255, 128])
+    expect(at(raster(fill('#000000'), paint(white)), 16, 4)).toEqual([188, 188, 188, 255])
+  })
+
+  it('treats the same source as sRGB color or raw scalar per port', () => {
+    const source = new Uint8ClampedArray([128, 22, 44, 255])
+    expect([...rasterTextureLayers({ port: 'map', width: 1, height: 1, source, layers: [fill('#000000', 'map', .5)] })])
+      .toEqual([92, 13, 29, 255])
+    expect([...rasterTextureLayers({ port: 'roughnessMap', width: 1, height: 1, source,
+      layers: [fill(0, 'roughnessMap', .5)] })]).toEqual([64, 64, 64, 255])
+    expect([...source]).toEqual([128, 22, 44, 255])
+  })
+
+  it('combines normal layers directionally and preserves a neutral normal', () => {
+    const port = 'normalMap'
+    const compose = (...layers: TextureLayer[]) => rasterTextureLayers({ port, width: 1, height: 1, layers })
+    const tilted = fill('#cd80e5', port), flat = fill('#8080ff', port, 1, 'flat')
+    expect(compose(tilted, flat)).toEqual(compose(tilted))
+    expect(compose(flat, tilted)).toEqual(compose(tilted))
+    const bent = compose(tilted, fill('#80cce5', port, 1, 'detail'))
+    expect(bent[0]).toBeGreaterThan(128)
+    expect(bent[1]).toBeGreaterThan(128)
+    expect(reorientTextureNormal([0, 0, -1], [0, 0, 1])).toEqual([0, -0, -1])
+  })
+
+  it('validates reopened source before it reaches the raster worker', () => {
+    const layers = [fill(.25, 'roughnessMap'), paint(stroke())]
+    expect(() => assertTextureLayers(JSON.parse(JSON.stringify(layers)))).not.toThrow()
+    expect(() => assertTextureLayers([fill('#808080', 'roughnessMap')])).toThrow('layer value')
+    expect(() => assertTextureLayers([paint(stroke({ points: [[.5, Infinity, 1]] }))])).toThrow('stroke points')
+    expect(() => assertTextureLayers([paint(stroke({ spacing: 0 }))])).toThrow('stroke settings')
+    expect(() => assertTextureLayers([layers[0], layers[0]])).toThrow('layer identity')
+    expect(() => rasterTextureLayers({ port: 'map', width: 1024, height: 1024, layers })).toThrow('preview dimensions')
+  })
+})

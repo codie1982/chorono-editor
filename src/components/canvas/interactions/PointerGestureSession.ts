@@ -11,6 +11,7 @@ export interface PointerGestureSample {
   ctrlKey: boolean
   buttons?: number
   pointerType?: string
+  pressure?: number
 }
 
 /** A stable native capture element borrowed for this gesture. Mouse button
@@ -215,7 +216,8 @@ export class PointerGestureSession {
   private copy(sample: PointerGestureSample): PointerGestureSample {
     return { pointerId: sample.pointerId, clientX: sample.clientX, clientY: sample.clientY,
       shiftKey: sample.shiftKey, metaKey: sample.metaKey, ctrlKey: sample.ctrlKey,
-      buttons: sample.buttons, pointerType: sample.pointerType ?? this.pointerType }
+      buttons: sample.buttons, pointerType: sample.pointerType ?? this.pointerType,
+      ...(sample.pressure === undefined ? {} : { pressure: sample.pressure }) }
   }
 
   /** Diagnostics are optional and cannot prevent capture/listener cleanup. */

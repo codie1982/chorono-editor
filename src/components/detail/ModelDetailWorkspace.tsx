@@ -76,6 +76,9 @@ import { ModelUvAtlas, ModelUvInspector } from './model3d/uv/ModelUvWorkspace'
 import { useModelUvAtlasDisplay } from './model3d/uv/useModelUvAtlasDisplay'
 import { ModelTextureInspector, ModelTexturePreview } from './model3d/texture/ModelTextureWorkspace'
 import { ModelTextureSetControls } from './model3d/texture/ModelTextureSetControls'
+import { ModelTextureLayerControls } from './model3d/texture/ModelTextureLayerControls'
+import { ModelTexturePaintPreview } from './model3d/texture/ModelTexturePaintPreview'
+import { defaultTextureLayerValue, type TextureBrush, type TextureLayerValue } from '@/lib/model3d/texture/textureLayerSource'
 import { assertTextureSetInventory, modelTextureAssetIds, modelTextureSet, retainModelTextureSets, writeModelTextureSet,
   type ModelTextureAssignment, type ModelTextureSet } from '@/lib/model3d/texture/modelTextureSets'
 import { ModelMaterialSlots } from './model3d/ModelMaterialSlots'
@@ -133,6 +136,11 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
   const [textureIndex, setTextureIndex] = useState(0)
   const [texturePort, setTexturePort] = useState<MaterialTexturePortId>('map')
   const [textureDisplay, setTextureDisplay] = useState<'set' | 'embedded'>('set')
+  const [textureLayerId, setTextureLayerId] = useState<string>()
+  const [brushSettings, setBrushSettings] = useState<Omit<TextureBrush, 'value'>>({
+    operation: 'paint', diameter: 96, spacing: .2, flow: 1, opacity: 1, hardness: .85,
+  })
+  const [brushValues, setBrushValues] = useState<Partial<Record<MaterialTexturePortId, TextureLayerValue>>>({})
   const [materialId, setMaterialId] = useState<string>()
   const [materialNode, setMaterialNode] = useState<{ target: string; node: MaterialNodeSelection }>()
   const materialGraphCameras = useRef(new Map<string, MaterialGraphCamera>())
@@ -283,6 +291,10 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
   const textureSet = textureAssignment && modelTextureSet(inspectorData, textureAssignment)
   const projectTextures = workspace === 'texture' ? draft.scene.assets.filter(asset => asset.type === 'image') : []
   const showTextureSet = textureDisplay === 'set' && !!textureSet
+  const textureLayer = textureSet?.layers?.find(layer => layer.id === textureLayerId && layer.port === texturePort)
+  const showPaintPreview = showTextureSet && textureSet?.layers?.some(layer => layer.port === texturePort)
+  const textureBrush: TextureBrush = { ...brushSettings,
+    value: brushValues[texturePort] ?? (texturePort === 'map' ? '#ff9a58' : defaultTextureLayerValue(texturePort)) }
   const linkedTexture = showTextureSet && projectTextures.find(asset => asset.id === textureSet!.images[texturePort])
   const linkedTextureElement = linkedTexture && assets.get(linkedTexture.id)
   const linkedPreview = useMemo(() => showTextureSet ? {
@@ -342,10 +354,11 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
   const textureDisabled = stale || selections.length !== 1 || !!selectedPrimitive?.frozen || !!instance?.frozen
     || !!(selectedNode && instance?.nodes[selectedNode.id]?.frozen)
   /** Commit one assignment-scoped texture source edit to the private draft. */
-  const editTextureSet = (next?: ModelTextureSet) => {
+  const textureBasis = draft.getCommittedScene()
+  const editTextureSet = (next?: ModelTextureSet, label?: string) => {
     if (!textureAssignment || textureDisabled || draft.isTransactionActive()) return
     try {
-      model.change(next ? textureSet ? 'Edit Texture Set' : 'Create Texture Set' : 'Remove Texture Set', scene => {
+      model.change(label ?? (next ? textureSet ? 'Edit Texture Set' : 'Create Texture Set' : 'Remove Texture Set'), scene => {
         const layer = scene.layers[0], base = layer.model3d!
         const source = textureAssignment.kind === 'imported' && primary?.inventory ? withModelContent(base, primary.inventory) : base
         const model3d = writeModelTextureSet(source, textureAssignment, next)
@@ -593,6 +606,10 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
           setTextureDisplay('set')
         }}
         onUpdate={editTextureSet} onRemove={() => editTextureSet()} />
+      {textureSet && showTextureSet && <ModelTextureLayerControls layers={textureSet.layers ?? []} port={texturePort}
+        active={textureLayer} brush={textureBrush} disabled={textureDisabled} onSelect={setTextureLayerId}
+        onEdit={(layers, label) => editTextureSet({ ...textureSet, layers }, label)}
+        onBrush={({ value, ...settings }) => { setBrushSettings(settings); setBrushValues(current => ({ ...current, [texturePort]: value })) }} />}
     </ModelTextureInspector>,
     rig: () => <ModelRigInspector joint={selectedJoint} parent={rigNodes.find(node => node.id === selectedJoint?.parentId)?.name}
       joints={rigNodes.filter(node => node.kind === 'Bone').length}>
@@ -618,7 +635,17 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
         if (uvSelection.mode === 'point' && uvChannel && ids[0] && mode !== 'subtract') selectUvChannel(uvChannel.id, ids[0])
       } : undefined}
       onPoint={id => uvChannel && !projection.data && selectUvChannel(uvChannel.id, id)} /> },
-    { id: 'texture-image', title: 'Texture Preview', render: () => <ModelTexturePreview resource={selectedResource} index={selectedTexture} linked={linkedPreview} /> },
+    { id: 'texture-image', title: 'Texture Preview', render: () => showPaintPreview && textureSet
+      ? <ModelTexturePaintPreview key={`${textureSet.id}:${texturePort}`} set={textureSet} port={texturePort} linked={linkedPreview}
+        paint={!textureDisabled && textureLayer?.kind === 'paint' && textureLayer.enabled && textureLayer.opacity > 0 ? {
+          id: textureLayer.id, basis: textureBasis, brush: textureBrush, report: model.setError,
+          commit: stroke => {
+            if (textureBasis !== draft.getCommittedScene()) return
+            const layers = textureSet.layers!.map(layer => layer === textureLayer ? { ...textureLayer, strokes: [...textureLayer.strokes, stroke] } : layer)
+            editTextureSet({ ...textureSet, layers }, stroke.operation === 'erase' ? 'Erase Texture Stroke' : 'Paint Texture Stroke')
+          },
+        } : undefined} />
+      : <ModelTexturePreview resource={selectedResource} index={selectedTexture} linked={linkedPreview} /> },
     { id: 'materials', title: 'Material Slots', render: () => <div className={styles.modelPanelScroll}>
       <ModelMaterialSlots target={activeObject} slots={materialSlots} active={activeSlot?.id} users={materialUsers}
         uv={materialUvFields.length && selectedNode && selections.length === 1 ? { fields: materialUvFields, channels: materialUvChannels,

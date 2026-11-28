@@ -645,3 +645,37 @@ aynı işlemde çıkarılır. Elle eklenmiş proje görselleri kitaplıkta kalı
 Bu teslimde görseller Texture çalışma alanındaki set girdileridir.
 Set'in işlenmiş çıktısı, Paint ve Fill katmanlarıyla birlikte sonraki
 **Layer Stack Output** adımında Material Graph'a bağlanacaktır.
+
+## P3 üçüncü teslim · 2D Paint, Fill ve tipli bileşim
+
+**Texture → Layers** altında seçili PBR kanalı için **Add Fill Layer**
+veya **Add Paint Layer** kullan. Listenin üstü bileşimde en önde görünür.
+Görünürlük, sıra ve katman opaklığı ayrı Undo adımlarıdır. Paint
+katmanını seç ve Texture Preview üzerinde bir çizgi çiz. **Erase** aynı
+katmanın örtücülüğünü azaltır, alttaki katmanı veya kaynak resmi gösterir.
+Esc, bırakılmamış çizgiyi iptal eder. Kompakt görünümde Inspector'dan
+ayarlarını seç, sonra **Texture Preview** sekmesinde boya. **Apply & return**
+katmanları portatif 3D proje kaynağına yazar.
+
+`ModelTextureSet.layers` isteğe bağlıdır ve alttan üste sıralıdır. Her
+katman bir PBR portu taşır. Paint kaydı, tile 1001 için U-sağ/V-yukarı
+yol noktaları, basınç ve fırça ayarlarını saklar. Fırça çapı ve spacing
+kaydedilen çözünürlükte texel cinsindendir. Yeniden boyutlandırılan set,
+yolu ve raster ayak izini normalize edilmiş UV alanında korur. Fare tam
+basınçla çalışır. Kalemde basınç flow'u çarpar. Dab'ler yol uzunluğuyla
+örneklenir ve bir stroke'un flow birikimine opaklık bir kez uygulanır.
+Sürükleme sırasında çizgi ayak izini gösterir. Pointer bırakıldığında
+atomik taslak komutu oluşur. Kaynak revizyonu değiştiğinde önceki gesture
+sonuç yazamaz.
+
+`rasterTextureLayers` bağlı görseli başlangıç katmanı olarak kullanır.
+Renk sRGB'den lineere açılır, işlemden sonra sRGB'ye çevrilir. Scalar
+veri görselin R kanalını gamma dönüşümü olmadan kullanır. Normal
+katmanlarında +Y tangent yönü ve RNM kullanılır. Nötr normal
+RGB(128, 128, 255)'tir. [Blending in Detail](https://blog.selfshadow.com/publications/blending-in-detail/)
+
+Texture Preview çözünürlüğü en uzun kenarda 512 piksele kadar örneklenir.
+Hesap, iptal edilebilir tek işlik Worker'da tamamlanır. Piksel tamponları
+ve devam eden çizgi yalnız önizleme oturumunda tutulur. Bir set en fazla 64
+katman, 1.024 stroke ve 65.536 yol noktası saklar. 3D yüzey boyama,
+seam ve UDIM, gelişmiş katmanlar ve Material Graph çıktısı P3 kapsamındadır.

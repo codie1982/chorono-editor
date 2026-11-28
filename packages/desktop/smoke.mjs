@@ -4212,6 +4212,60 @@ async function exerciseTextureSetSources(application, page, profile, screenshot,
   await verifyImage('copper-source.png', [180, 76, 48, 255])
   await resizeWindow(application, page, 1440, 900)
 
+  const layered = preview.getByRole('img', { name: 'Layered texture preview', exact: true })
+  const layerControls = page.getByRole('region', { name: 'Texture layers', exact: true })
+  const layerButton = name => layerControls.getByRole('button', { name, exact: true })
+  const verifyPixel = async (u, v, rgba) => {
+    await layered.waitFor()
+    await page.waitForFunction(({ canvas, u, v, rgba }) => {
+      const sample = canvas.getContext('2d').getImageData(Math.floor(u * canvas.width), Math.floor(v * canvas.height), 1, 1).data
+      return rgba.every((value, i) => value === sample[i])
+    }, { canvas: await layered.elementHandle(), u, v, rgba })
+    await preview.locator('[aria-busy="false"]').waitFor()
+  }
+  const white = [255, 255, 255, 255], orange = [255, 154, 88, 255]
+  await layerButton('Add Fill Layer').click()
+  await verifyPixel(.5, .34, white)
+  await layerButton('Add Paint Layer').click()
+  await enterNumber(layerControls.getByRole('textbox', { name: 'Brush diameter', exact: true }), 256)
+  const strokeStart = async (u, v) => {
+    const bounds = await layered.boundingBox()
+    await page.mouse.move(bounds.x + bounds.width * u, bounds.y + bounds.height * v)
+    await page.mouse.down()
+    return bounds
+  }
+  const imageBounds = await strokeStart(.25, .34)
+  await page.mouse.move(imageBounds.x + .75 * imageBounds.width, imageBounds.y + .34 * imageBounds.height, { steps: 10 })
+  await page.mouse.up()
+  await verifyPixel(.5, .34, orange)
+  await verifyPixel(.5, .65, white)
+
+  await editButton('Undo').press('Enter')
+  await verifyPixel(.5, .34, white)
+  await editButton('Redo').press('Enter')
+  await verifyPixel(.5, .34, orange)
+  await layerButton('Move layer down').click()
+  await verifyPixel(.5, .34, white)
+  await editButton('Undo').press('Enter')
+  await verifyPixel(.5, .34, orange)
+
+  await strokeStart(.5, .65)
+  await page.keyboard.press('Escape')
+  await page.mouse.up()
+  await verifyPixel(.5, .65, white)
+  await layerControls.getByRole('combobox', { name: 'Brush tool', exact: true }).selectOption('erase')
+  await strokeStart(.5, .34)
+  await page.mouse.up()
+  await verifyPixel(.5, .34, white)
+  await verifyPixel(.3, .34, orange)
+  if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-texture-paint-layers.png'), animations: 'disabled' })
+
+  await resizeWindow(application, page, 820, 620)
+  await panels.getByRole('tab', { name: 'Texture Preview', exact: true }).click()
+  await verifyPixel(.3, .34, orange)
+  if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-texture-paint-compact.png'), animations: 'disabled' })
+  await resizeWindow(application, page, 1440, 900)
+
   await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
   const savedPath = join(profile, 'texture-sources.chorono.json')
   const saved = await saveProject(application, page, savedPath)
@@ -4224,6 +4278,10 @@ async function exerciseTextureSetSources(application, page, profile, screenshot,
   assert.equal(a.assignment.revision, b.assignment.revision)
   assert.deepEqual([a.uvChannelId, a.resolution, a.images], ['uv_source0', [2048, 1024], { map: assets['copper-source.png'] }])
   assert.deepEqual([b.uvChannelId, b.images], [detail, { map: assets['jade-source.png'], roughnessMap: assets['rough-source.png'] }])
+  assert.deepEqual(a.layers.map(layer => layer.kind), ['fill', 'paint'])
+  assert.deepEqual(a.layers[1].strokes.map(stroke => stroke.operation), ['paint', 'erase'])
+  assert.deepEqual(a.layers[1].strokes[0].resolution, [2048, 1024])
+  assert.equal(b.layers, undefined)
   assert.deepEqual(data(saved).content, data(before).content)
   for (const id of Object.values(assets)) assert.ok(saved.assets.find(asset => asset.id === id).url.startsWith('data:image/png;base64,'))
 
@@ -4237,10 +4295,14 @@ async function exerciseTextureSetSources(application, page, profile, screenshot,
   await verifyImage('jade-source.png', [40, 119, 90, 255])
   await combobox('Texture set channel').selectOption({ label: 'Roughness · Linear' })
   await verifyImage('rough-source.png', [109, 109, 109, 255])
+  await combobox('Texture set channel').selectOption({ label: 'Base color · sRGB' })
+  await pickDoor('Door A')
+  await verifyPixel(.3, .34, orange)
+  await verifyPixel(.5, .34, white)
   await page.getByRole('button', { name: /Back$/ }).click()
   await modes.getByRole('button', { name: '2D Graphics', exact: true }).click()
   await openUvVerificationProject(page, previousProject)
-  console.log('Texture Set sources: project PNG import, independent door assignments, UV and typed channel links, relink Undo/Redo, and portable reopen verified.')
+  console.log('Texture Set sources: project PNG import, independent door assignments, UV and typed channel links, relink Undo/Redo, Paint/Fill order, stroke Undo/Redo, Escape, erase, compact preview, and portable reopen verified.')
 }
 
 /** Verify the 2D rail's keyboard navigation, menu parity and left popover. */
