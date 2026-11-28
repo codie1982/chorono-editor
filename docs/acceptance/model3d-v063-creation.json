@@ -1,0 +1,304 @@
+{
+  "schemaVersion": 1,
+  "task": "CREATE-3D-001",
+  "dateLocal": "2026-11-28",
+  "branch": "codex/editor-v0.6.3",
+  "codeCommit": "cb097f5af04924b442842b9b915d035865d808d5",
+  "codeTree": "78157fbc54f0a652742b6031633048da1cff7cdc",
+  "planCommit": "744a151bb3c64007537815fcc5bfe535f7f38b14",
+  "status": "accepted",
+  "handbooks": {
+    "main": {
+      "path": "docs/tr/references/chorono-3d-teknik-el-kitabi-v1.pdf",
+      "sections": [
+        "2.3",
+        "3.1–3.2",
+        "4.1–4.3",
+        "5.6"
+      ],
+      "physicalPages": [
+        7,
+        9,
+        11,
+        12,
+        20
+      ]
+    },
+    "editModifier": {
+      "path": "docs/tr/references/chorono-3d-model-edit-modifier-teknik-el-kitabi-v1.pdf",
+      "sections": [
+        "2",
+        "3",
+        "4",
+        "O02"
+      ],
+      "physicalPages": [
+        4,
+        5,
+        6,
+        10
+      ]
+    }
+  },
+  "source": {
+    "meshes": [
+      "box",
+      "sphere",
+      "cylinder",
+      "cone",
+      "plane"
+    ],
+    "shapes": [
+      "rectangle",
+      "circle",
+      "ellipse"
+    ],
+    "shapeSourceVersion": 6,
+    "shapeEnvelopeVersion": 1,
+    "maxCombinedNativeObjects": 16,
+    "sourceUnits": "scene-local metres / XYZ Euler degrees / positive uniform scale",
+    "legacySourceVersionsPreserved": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "derivedDataInUndoOrJson": false
+  },
+  "checks": {
+    "regression": {
+      "command": "npm test -- --maxWorkers=4 --testTimeout=20000 --hookTimeout=20000",
+      "filesPassed": 672,
+      "testsPassed": 4870,
+      "failed": 0,
+      "skipped": 0,
+      "execution": "authorized host execution; local loopback tests require network permission"
+    },
+    "typescript": {
+      "command": "npx tsc --noEmit --pretty false",
+      "status": "passed"
+    },
+    "mcpBuild": {
+      "command": "npm run mcp:build",
+      "status": "passed"
+    },
+    "productionAndDesktopBuild": {
+      "command": "npm run desktop:build (invokes npm run build)",
+      "status": "passed",
+      "desktopVersion": "0.6.3",
+      "localBundle": "/private/tmp/chorono-v063-creation-desktop/mac-arm64/Chorono Editor.app",
+      "publishing": false
+    },
+    "canonicalSkillDistribution": {
+      "command": "npm run cli:build",
+      "status": "passed",
+      "published": false
+    },
+    "compatibility": {
+      "command": "npm run compat:check -- --workspace /Users/nilayerol/developer/caamtscr",
+      "status": "passed",
+      "nativeShapesPlayback": "unsupported for current Player/runtime/SDK versions"
+    },
+    "browser": {
+      "command": "node scripts/model3d/creation-browser.mjs http://127.0.0.1:4341 /private/tmp/chorono-creation-acceptance",
+      "cases": [
+        {
+          "kind": "box",
+          "status": "passed",
+          "objects": 2,
+          "version": 4
+        },
+        {
+          "kind": "cylinder",
+          "status": "passed",
+          "objects": 2,
+          "version": 4
+        },
+        {
+          "kind": "cone",
+          "status": "passed",
+          "objects": 2,
+          "version": 4
+        },
+        {
+          "kind": "sphere",
+          "status": "passed",
+          "objects": 2,
+          "version": 4
+        },
+        {
+          "kind": "plane",
+          "status": "passed",
+          "objects": 2,
+          "version": 4
+        },
+        {
+          "kind": "rectangle",
+          "status": "passed",
+          "objects": 3,
+          "version": 6
+        },
+        {
+          "kind": "circle",
+          "status": "passed",
+          "objects": 3,
+          "version": 6
+        },
+        {
+          "kind": "ellipse",
+          "status": "passed",
+          "objects": 3,
+          "version": 6
+        },
+        {
+          "keyboard": "Armed creation preserves Enter in other panels",
+          "status": "passed"
+        },
+        {
+          "cancel": "Escape",
+          "status": "passed",
+          "sourceUnchanged": true
+        },
+        {
+          "cancel": "right-click",
+          "status": "passed",
+          "sourceUnchanged": true
+        },
+        {
+          "cancel": "blur",
+          "status": "passed",
+          "sourceUnchanged": true
+        },
+        {
+          "cancel": "pointercancel",
+          "status": "passed",
+          "sourceUnchanged": true
+        },
+        {
+          "cancel": "Select",
+          "status": "passed",
+          "sourceUnchanged": true
+        },
+        {
+          "cancel": "workspace",
+          "status": "passed",
+          "sourceUnchanged": true
+        },
+        {
+          "cancel": "document",
+          "status": "passed",
+          "sourceUnchanged": true
+        },
+        {
+          "kind": "cone",
+          "profile": "top-view signed-height fallback",
+          "positive": 73.99467,
+          "negative": -27.40543,
+          "status": "passed"
+        }
+      ],
+      "errors": [],
+      "evidence": "/private/tmp/chorono-creation-acceptance",
+      "inspectedImages": [
+        "/private/tmp/chorono-creation-acceptance/ellipse-preview.png",
+        "/private/tmp/chorono-creation-acceptance/ellipse-raster.png"
+      ],
+      "notes": "Actual mouse-up, buttons=0 hover, final click, curve line picking, exact local/main Undo/Redo and portable JSON, source-preserving cancellation, axial perspective positive/negative height, and Enter isolation. Real raster image inspected."
+    },
+    "electron": {
+      "command": "npm run desktop:smoke:creation",
+      "cases": [
+        {
+          "kind": "box",
+          "mouse": true,
+          "undoRedo": true,
+          "glb": "UV/material export",
+          "objects": 1
+        },
+        {
+          "kind": "cylinder",
+          "mouse": true,
+          "undoRedo": true,
+          "glb": "UV/material export",
+          "objects": 1
+        },
+        {
+          "kind": "cone",
+          "mouse": true,
+          "undoRedo": true,
+          "glb": "UV/material export",
+          "objects": 1
+        },
+        {
+          "kind": "sphere",
+          "mouse": true,
+          "undoRedo": true,
+          "glb": "UV/material export",
+          "objects": 1
+        },
+        {
+          "kind": "plane",
+          "mouse": true,
+          "undoRedo": true,
+          "glb": "UV/material export",
+          "objects": 1
+        },
+        {
+          "kind": "rectangle",
+          "mouse": true,
+          "undoRedo": true,
+          "glb": "explicit curve preflight",
+          "objects": 2
+        },
+        {
+          "kind": "circle",
+          "mouse": true,
+          "undoRedo": true,
+          "glb": "explicit curve preflight",
+          "objects": 2
+        },
+        {
+          "kind": "ellipse",
+          "mouse": true,
+          "undoRedo": true,
+          "glb": "explicit curve preflight",
+          "objects": 2
+        }
+      ],
+      "numericAlternativeCentered": true,
+      "portableRoundtrip": true,
+      "errors": [],
+      "serverStopped": true,
+      "isolatedProfile": true,
+      "isPackaged": true,
+      "version": "0.6.3",
+      "protectedLoopbackHttpStatus": 403,
+      "evidence": "/private/tmp/chorono-v063-creation-desktop",
+      "inspectedImages": [
+        "/private/tmp/chorono-v063-creation-desktop/creation-box-preview.png"
+      ]
+    },
+    "performance": {
+      "record": "docs/acceptance/model3d-v063-creation-performance.json",
+      "samples": 1000,
+      "profile": "CPU source preparation + actual derived Three buffer configuration; no GPU timing",
+      "cleanup": {
+        "chargedBefore": 0,
+        "chargedAfter": 0,
+        "entriesBefore": 0,
+        "entriesAfter": 0,
+        "peakBytes": 142336
+      },
+      "gpuTimingMeasured": false
+    }
+  },
+  "materialLimits": [
+    "Native Shape curves are static and have no fabricated face UV or skin data.",
+    "Curve GLB export requires a surface snapshot; preflight and direct exporter explicitly refuse renderable native curves.",
+    "Visible native curves use Classic WebGL2; experimental clustered rendering explicitly falls back.",
+    "Curve anchors are not object Snap targets; grid and coplanar visible native mesh targets are supported.",
+    "Surface profile snapshots preserve exact local XY controls and may increase explicit tolerance up to0.1m for the256-point limit; existing surface/collision budgets remain in force."
+  ],
+  "historicalAcceptance": "Earlier modifier/combined acceptance records were not overwritten. This record accepts creation against the specified code commit."
+}

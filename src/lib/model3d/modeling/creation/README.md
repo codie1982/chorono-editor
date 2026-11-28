@@ -1,6 +1,6 @@
 # Mouse ile primitive ve Shape oluşturma
 
-28 Kasım 2026 · `codex/editor-v0.6.3` · **IC-A/B/C uygulandı; IC-D kabulü aşağıdaki kayıtta izlenir.**
+28 Kasım 2026 · `codex/editor-v0.6.3` · **IC-A/B/C/D tamamlandı; kabul adayı `cb097f5a`.**
 İş: `CREATE-3D-001`. Bu kullanıcı isteği, kabul edilmiş mesh/modifier paketine
 eklenen yeni bir etkileşim işidir. Q2 öncesinde ele alınır.
 
@@ -314,3 +314,9 @@ etkilenmez. Bu mevcut renderer sınırının bilinçli dar uyarlamasıdır.
   Önceki smoke setup’ları artık açık Numeric creation alternatifi kullanır.
 - Kabul JSON’u ve aday commit: `docs/acceptance/model3d-v063-creation.json`.
   Önceki `model3d-v063-*` modifier kabul dosyaları bu işle değiştirilmez.
+
+Kabul:672 test dosyası /4870 test; TypeScript, MCP, CLI skill dağıtımı,
+compat ve production/Electron build geçti.17 gerçek tarayıcı senaryosu ve
+paketli0.6.3’te sekiz tür + numeric/portable roundtrip geçti.1000 CPU hazırlık/
+buffer örneği sonrası managed byte/entry sayısı başlangıca(0) döndü.
+GPU süre ölçümü yapılmadı. Ayrıntı ve sınırlamalar yukarıdaki kabul JSON’undadır.
