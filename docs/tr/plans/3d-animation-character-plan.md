@@ -559,7 +559,7 @@ Açma doğrulamasından sonra `sampleBakedCharacter` mutlak yerel
 milisaniyeden tek kare üretir. `ModelPose.sampleBaked` ve Three 3D
 çizim adapter’ı kareyi doğrudan skinning’e verir. Native klip,
 eklem ofseti, Face Rig ve canlı IK bu kareye ikinci kez uygulanmaz.
-Quaternions kısa yayda, diğer sürekli kanallar doğrusal örneklenir.
+Quaternionlar kısa yayda, diğer sürekli kanallar doğrusal örneklenir.
 Görünürlük önceki örneği tutar. Hedef çalışma alanı A7’de Game
 Play/Stop yaşam döngüsüne bağlanır.
 
