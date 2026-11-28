@@ -448,7 +448,7 @@ Extrude'un artan numeric ID ayırmasına alan kalır. Konum/ofset değişimi kim
 üretimini etkilemez, input array sırası kimlik değildir. Discrete topoloji
 ve collision probe değişimi downstream yeniden bağlama gerektirebilir.
 
-`duplicateReversedUvSource` UV0–UV3 kanal kimliğini ve source koordinatlarını korur.
+`duplicateUvSource` UV0–UV3 kanal kimliğini ve source koordinatlarını korur.
 Kopya için bağımsız point/corner sahipliği ayırır. Seam/cut kenarları,
 corner pinleri, face winding niyeti, pack rule ve grupları aynı kaynak
 kimlik eşlemesiyle çoğalır. Açık winding işareti kopyada terslenir. Pack stack
@@ -625,7 +625,7 @@ sınırıdır; aşım geometriyi sessizce kırpmaz, açık tanıyla reddedilir.
 `meshBoundaryLoops` manifold half-edge fan'ından yönlü sınır döngülerini
 çıkarır. Outer orijinal ID'leri tutar, inner ve rim kimlikleri stage/parent/rol
 ile `generatedPolyIds` üzerinden üretilir. İç loop ve normal terslenir.
-`duplicateReversedUvSource`, Mirror'ın eski kimliklerini değiştirmeden ortak
+`duplicateUvSource`, Mirror'ın eski kimliklerini değiştirmeden ortak
 UV0–UV3/pin/winding/pack converter'ı olarak kullanılır. `shellRimUv`, her
 sınırda U=normalize yay uzunluğu, V=outer 1 / inner 0 olan ayrı chart üretir.
 Yüz slot'ları kategorik aktarılır. Maske geometriyi kırpmaz; inner vertex

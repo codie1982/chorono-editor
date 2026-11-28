@@ -13,6 +13,7 @@ import { evaluatePolyObject } from '@/lib/model3d/modeling/poly/evaluatePolyObje
 import { fromModelMeters, modelMeasurement, toModelMeters } from '@/lib/model3d/measurement/modelMeasurement'
 import { ModelNumber } from './ModelNumber'
 import { ModelSubdivisionSettings } from './ModelSubdivisionSettings'
+import { ModelArrayFields } from './ModelArrayFields'
 import { ModelModifierFields } from './ModelModifierFields'
 import type { usePolyStackEditor } from './usePolyStackEditor'
 
@@ -31,7 +32,7 @@ export function ModelModifierStackPanel({ data, object, selection, tool }: {
   const pending = tool.value?.kind === 'update' && tool.value.id === active?.id ? tool.value.settings : undefined
   const settings = pending ? { ...active!.settings, ...pending } : active?.settings
   const measure = modelMeasurement(data)
-  const patch = (settings: Readonly<Record<string, unknown>>) => tool.update({ kind: 'update', id: active!.id, settings })
+  const patch = (changed: Readonly<Record<string, unknown>>) => tool.update({ kind: 'update', id: active!.id, settings: { ...pending, ...changed } })
   return <section aria-label="Modifier stack" data-model-command-preview className="space-y-3 text-xs text-slate-200">
     <h3 className="font-semibold text-cyan-200">Modifier Stack</h3>
     <p className="text-slate-400">Evaluation ↑ · base to output</p>
@@ -39,7 +40,7 @@ export function ModelModifierStackPanel({ data, object, selection, tool }: {
       <select aria-label="Add modifier" value="" disabled={tool.active || records.length >= 32} className={`${button} bg-slate-800`} onChange={event => {
         if (!event.target.value) return
         const id = `mod_${crypto.randomUUID().replaceAll('-', '')}`
-        tool.execute({ kind: 'add', type: event.target.value as 'editPoly' | 'select' | 'xform' | 'mirror' | 'subdivision' | 'shell' | 'bevel', id }); setActiveId(id)
+        tool.execute({ kind: 'add', type: event.target.value as 'editPoly' | 'select' | 'xform' | 'mirror' | 'subdivision' | 'shell' | 'bevel' | 'array', id }); setActiveId(id)
       }}><option value="" disabled>Choose…</option>
         {polyModifierRegistry.list().map(item => <option key={item.type} value={item.type}>{item.label}</option>)}
       </select>
@@ -66,6 +67,7 @@ export function ModelModifierStackPanel({ data, object, selection, tool }: {
     {active && settings && <fieldset className="space-y-3 border-t border-slate-700 pt-3">
       <legend className="font-semibold">{polyModifierRegistry.get(active.type).descriptor.label} settings</legend>
       {['shell', 'bevel'].includes(active.type) && <ModelModifierFields descriptor={polyModifierRegistry.get(active.type).descriptor} settings={settings} measure={measure} onChange={patch} />}
+      {active.type === 'array' && <><p>Mesh-local occurrences · source included · independent topology</p><ModelArrayFields settings={settings} measure={measure} onChange={patch} /></>}
       {active.type === 'subdivision' && <ModelSubdivisionSettings object={object} id={active.id} settings={settings} selection={selection} tool={tool} />}
       {active.type === 'mirror' && <>
         <p>Local X plane · separate reflected copy</p>

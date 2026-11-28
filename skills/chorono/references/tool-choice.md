@@ -146,3 +146,10 @@ inside the specified Model3D layer; the 2D modifier tool targets outer 2D layers
 Use `duplicate_model3d_objects({layerId,objectIds,offset?})` for independent
 native object Copy inside a 3D source. This differs from `clone_layer`, which
 copies the outer 2D box. Requires a fresh expectedRevision/readToken.
+
+For native 3D linear/radial independent object copies use
+`array_model3d_objects`, with count including source and metre-based settings.
+Use stack type `array` for M02 geometry occurrences within one native object.
+Both use the same pattern solver; they have separate object/mesh production
+budgets and the native command returns one Undo. Native viewport wire preview
+is read-only runtime data; count1 creates no new occurrences.

@@ -17,6 +17,8 @@ export interface ModelingContextControls {
   onSelectComponent(mode: PolySelectionMode): void
   duplicateReason?: string
   onDuplicate?(): void
+  arrayObjectIds?: readonly string[]
+  onArray?(settings: Readonly<Record<string, unknown>>): boolean
 }
 
 /** Expose the shared Modeling context inside the pane using the same edit

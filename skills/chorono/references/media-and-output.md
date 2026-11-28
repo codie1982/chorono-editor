@@ -206,3 +206,19 @@ Angle15° and uniform scale5% gesture increments share 2D rounding math. Importe
 nodes/cameras/lights are not supported targets in this first native profile.
 These are UI preferences, not a new MCP source operation. Numeric position
 commands remain exact; final snapped coordinates use ordinary Undo/portable data.
+
+`array_model3d_objects({layerId,objectIds,settings?})` creates independent native
+objects in one source-read-gated Undo. Defaults: linear count3 including source,
+stepX2m, stepY/Z0, mode incremental, space world. `mode:total` treats XYZ as
+total span. `pattern:radial` uses axis x|y|z (Y default), centerX/Y/Z metres,
+angle total degrees±360 (default360), closed true divides by count. Space local
+uses the primary object's uniform TRS; world uses pinned authored scene frame.
+16 total objects/source/key budgets apply. Linear copies preserve private keys
+with offset; radial transform keys require explicit baking.
+
+Stack `array` (M02) uses the same settings except space: all coordinates are
+mesh-local. Count1–128 includes source; count1 is identity. Output has independent
+stable occurrence IDs and UV0–UV3/seam/pin/pack/material transfers. No implicit
+merge/caps/relative offsets or lazy-instance PolyStage. 8192 V/F,32768 corners
+and 2M validation work bound realization. Native Object Array's wire preview
+allocates no source copies/IDs; Apply allocates prepared copies once.

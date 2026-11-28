@@ -1,7 +1,7 @@
 # 3D Object Mode araçları ve 2D yol altyapısının kullanımı
 
 28 Kasım 2026 · `codex/editor-v0.6.3` · **Plan ve uygulama kaydı. Copy/Duplicate
-ilk profili uygulandı; diğer aşağıdaki araçlar planlıdır.** Bu kayıt Q1-F Array ve Q1-G spline/deformasyon kapsamını,
+ve Snap ilk profili, linear/radial Object Array ve M02 uygulandı; yol tüketicileri aşağıda planlıdır.** Bu kayıt Q1-F Array ve Q1-G spline/deformasyon kapsamını,
 mevcut 2D araçların kodu incelenerek ayrıntılandırır. Shell/Bevel ve diğer
 Q1 işlerinin kapsamı sürer. Buradaki iş kartı etiketleri plan etiketidir;
 yayınlanmış API veya capability değildir.
@@ -195,3 +195,57 @@ topoloji/placement, occlusion ve preflight budget. Browser fixture'ında gerçek
 X sürüklemesi 3 cm→20 cm, Y/Z=0; yerel Undo/Redo, tek ana Apply, portable
 reopen ve 8043 bayt raster gözlendi. Daha geniş çoklu eksen/düzlem sürüklemesi
 ve yüz/normal hizalama bu profile ait değildir.
+
+## OBJ-ARRAY-3D-001 ve M02 uygulaması
+
+Başvuru: ana kitap §8.5 fiziksel s.33; modifier kitabı M02/M03 s.13 ve UI s.6.
+Ortak `lib/array/ArrayDistribution.ts`, 2D'nin güncel forest akışının kullandığı
+Linear/Radial solver'larına ve native 3D `modelArrayPattern.ts` içine bağlandı.
+Açık toplam span `count−1`, kapalı arc `count` aralığına bölünür. Eski 2D
+piksel/Y-down kaynakları ve TRS davranışı değişmedi; 3D Vec3/metre ve 4×4
+matris adaptörleri sentetik Layer/Vec2 kullanmaz. Source index0'dır; count1
+no-op, radial360° son eleman başlangıcı yinelemez.
+
+Object Array, seçili native nesneleri grup olarak aynı conjugated işlemle
+yerleştirir. World frame authored scene TRS/turntable content zamanına bağlı,
+Local frame ilk seçili nesnenin uniform TRS'idir. Yerel birim/ölçek anlamı 2D
+forest yerleşim kuralıyla aynıdır. `prepareModelObjectArray` yalnız küçük
+placement/matrix planı üretir; source geometry/ID kopyalamaz. Viewport'ta cyan
+wire bounds önizlemesi vardır. Cancel/Escape ve source/selection değişimi
+planı atar. Apply `makeModelObjectArrayCommand` üzerinden tek native Undo'dur;
+kimlikler bir kez hazırlanır, Redo/portable'da aynıdır. Yeni nesneler seçilir
+ve isolation içinde görünür. Özel hareket klipleri linear ofsetle korunur;
+radial position/rotation/scale key'leri Euler/easing kaybı yaratabileceğinden
+explicit bake ister. Diğer kanallar kopyalanır. Typed Copy payload/track/texture
+helpers aynen kullanılır; kaynak/draft clip CAS ve 16 nesne/8192 native key,
+8MiB source/256 Texture Set sınırları korunur.
+
+M02 aynı solver'ı mesh-local uzayda kullanır. Object Array ayrı nesne yaratırken
+M02 tek nesnenin PolyStage mesh'inde bağımsız bileşenler üretir. Geometri IDs
+stage/index/source-rol'den türetilir; count büyüdüğünde önceki occurrence IDs
+kalır. UV0–UV3 point/seam/cut/pin/winding/packing kuralları ve grup eşlemeleri
+her occurrence'a ayrı namespace ile geçer. Eski Mirror/Shell UV converter'ı
+`duplicateUvSource` olarak genişletildi: ters yüzeyde eski winding/shift
+davranışı aynı, forward Array'de işaret/shift değişmez. Her kopya değişmeyen
+girdiden bir kez eklenir; üstel çoğaltma yoktur. Slot ve maske üyeliği ana
+öğeden gelir. Sayım/validation işi ayırmadan önce denetlenir: 8192 vertex/yüz,
+32768 corner, 2M face validation işi. Count en fazla128'dir; geometri bütçesi
+daha önce sınırlayabilir. Kopyalar isteyerek örtüşebilir; merge/weld/caps,
+relative-bounds, grid/path ve lazy PolyStage instance'ları bu ilk profilde
+sunulmaz. Mevcut mesh contract'ı bounded realization gerektirir.
+
+Parametre paneli iki akışta aynı `ModelArrayFields` kullanır. Ortak stack
+panelindeki preview patch birleşimi düzeltildi: bir lease içinde Pattern,
+Count ve Center birikir, Enter tek Commit, Cancel tüm önizlemeyi geri alır.
+Gerçek editor/history kullanan `ModelModifierStackPanel.test.tsx` regresyonu
+bunu doğrular. MCP `array_model3d_objects` aynı komuta gider; standard86 /
+legacy123 araçtır. M02 genel stack aracındaki `array` stratejisidir.
+
+Sayısal testler `stack/array.test.ts` ve `object-tools/modelObjectArray.test.ts`:
+linear0/2/4/6/8, total span eşdeğerliği, her radial eksen/arc, local/world
+conjugation, grup mesafeleri, büyüyen count'ta stable IDs, UV/pin/pack/slot/mask,
+atomik budget/red, exact Undo/Redo, private keys, portable/draft/Collapse.
+Chrome'da Object Array3 ayrı Explorer kaydı tek Undo, preview/Cancel no-op ve
+count17 red; yeniden açılan raster8416 bayt. M02 radial4, merkezX−2m:
+32/48/24, sıfır border, çok alanlı tek Undo, Collapse/Undo, main Undo/Redo,
+portable ve dört tam küpü gösteren uyarısız7234 bayt raster doğrulandı.

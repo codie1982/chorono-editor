@@ -39,6 +39,9 @@ import { ModelCameraTargetHandle } from './ModelCameraTargetHandle'
 import { ModelingViewportControls, type ModelingContextControls } from './ModelingViewportControls'
 import { ModelSnapControls, defaultModelSnap } from './ModelSnapControls'
 import { prepareModelSnapEdit } from './modelSnapEdit'
+import { ModelObjectArrayTool } from './ModelObjectArrayTool'
+import { ModelObjectArrayPreview } from './ModelObjectArrayPreview'
+import type { ModelObjectArrayPlan } from '@/lib/model3d/modeling/object-tools/modelObjectArray'
 import type { ModelAxisSnap } from '@/lib/model3d/modeling/object-tools/modelAxisSnap'
 import { ModelRigOverlay } from './rig/ModelRigWorkspace'
 import type { ModelRigProjection } from '@/lib/model3d/inspection/types'
@@ -93,6 +96,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   const [clipNear, setClipNear] = useState(.001), [clipFar, setClipFar] = useState(10000)
   const [hoveredAxis, setHoveredAxis] = useState<ModelAxis | null>(null), [activeAxis, setActiveAxis] = useState<ModelAxis | null>(null)
   const [snapSettings, setSnapSettings] = useState(defaultModelSnap), [snapHit, setSnapHit] = useState<ModelAxisSnap>()
+  const [arrayPreview, setArrayPreview] = useState<ModelObjectArrayPlan>()
   const size = viewportFrameSize(areaSize.width, areaSize.height, frameShape, outputAspect)
   const [requestedTool, setTool] = useState<ModelViewportTool>('select')
   const inspectionTask = workspace !== 'modeling' && workspace !== 'animation' && workspace !== 'render'
@@ -383,6 +387,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
         {surfaceStroke.status}
       </p>}
       {uvSelection && <ModelUvViewportOverlay selection={uvSelection} faces={uvScreenFaces} width={size.width} height={size.height} />}
+      {arrayPreview && <ModelObjectArrayPreview data={data} plan={arrayPreview} camera={viewedCamera} width={size.width} height={size.height} clipNear={clipNear} clipFar={clipFar} />}
       <ModelSelectionRegion region={selectionRegion} width={size.width} height={size.height} />
       {editSelection && data.modeling?.objects.find(object => object.id === editSelection.objectId) && <ModelPolyOverlay
         mesh={objectMeshSnapshot(data.modeling.objects.find(object => object.id === editSelection.objectId)!)}
@@ -419,6 +424,8 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
     </div>
     {modelingContext && <ModelingViewportControls context={modelingContext} selection={editSelection} viewName={viewName}>
       <ModelSnapControls settings={snapSettings} disabled={!primitive || sourceDisabled} onChange={next => { gesture.current?.cancel(); setSnapHit(undefined); setSnapSettings(next) }} />
+      {modelingContext.onArray && <ModelObjectArrayTool data={data} objectIds={modelingContext.arrayObjectIds ?? []} disabled={modelingContext.duplicateReason}
+        onPause={model.playback.handlePause} onApply={modelingContext.onArray} onPreview={setArrayPreview} />}
     </ModelingViewportControls>}
     </div>
   </section>

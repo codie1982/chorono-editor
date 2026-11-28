@@ -4,6 +4,7 @@ import { SelectModifier } from './SelectModifier'
 import { XFormModifier, defaultXFormSettings } from './XFormModifier'
 import { MirrorModifier, defaultMirrorSettings } from './MirrorModifier'
 import { SubdivisionModifier, defaultSubdivisionSettings } from './SubdivisionModifier'
+import { ArrayModifier, defaultArraySettings } from './ArrayModifier'
 import { BevelModifier, defaultBevelSettings } from './BevelModifier'
 import { ShellModifier, defaultShellSettings } from './ShellModifier'
 import { topologyFingerprint } from './contracts'
@@ -27,3 +28,6 @@ export const polyModifierRegistry = new ModifierRegistry<PolyStage, PolyStackCon
 
   .register({ descriptor: new BevelModifier({ id: 'descriptor', type: 'bevel', version: 1, enabled: true, settings: {} }).descriptor,
     create: record => new BevelModifier(record), defaults: () => ({ ...defaultBevelSettings }) })
+
+  .register({ descriptor: new ArrayModifier({ id: 'descriptor', type: 'array', version: 1, enabled: true, settings: {} }).descriptor,
+    create: record => new ArrayModifier(record), defaults: () => ({ ...defaultArraySettings }) })

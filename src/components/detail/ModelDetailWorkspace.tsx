@@ -2,6 +2,7 @@
 import { useFaceExtrude } from './model3d/useFaceExtrude'
 import { usePolyStackEditor } from './model3d/usePolyStackEditor'
 import { makeModelObjectCopyCommand } from '@/lib/editor/geometryAuthoring/Model3DObjectCopyActions'
+import { makeModelObjectArrayCommand } from '@/lib/editor/geometryAuthoring/Model3DObjectArrayActions'
 import { ModelModifierStackPanel } from './model3d/ModelModifierStackPanel'
 import { evaluatePolyObject, objectMeshSnapshot } from '@/lib/model3d/modeling/poly/editableMesh'
 import { convertPrimitiveToEditable } from '@/lib/model3d/modeling/poly/convertEditableMesh'
@@ -631,15 +632,29 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
       : !targets.length || targets.some(target => target.instanceId !== PRIMITIVE_SELECTION_INSTANCE) ? 'Select native objects to duplicate.'
         : (data.modeling?.objects.length ?? 0) + targets.length > MAX_PRIMITIVE_OBJECTS ? 'Copy exceeds the 16-object budget.'
           : targets.some(target => { const object = data.modeling?.objects.find(object => object.id === target.nodeId); return !object || object.frozen || object.visible === false }) ? 'Show and unfreeze the selected objects.' : undefined
+  /** Select new independent objects and keep them visible inside isolation. */
+  const selectCreatedObjects = (ids: readonly string[]) => {
+    selectMany(ids.map(nodeId => ({ instanceId: PRIMITIVE_SELECTION_INSTANCE, nodeId })), 'replace')
+    if (isolatedKeys) setIsolatedKeys(current => [...(current ?? []), ...ids.map(nodeId => modelSelectionKey({ instanceId: PRIMITIVE_SELECTION_INSTANCE, nodeId }))])
+  }
   const duplicateObjects = (targets: readonly ModelSelection[]) => {
     if (duplicateReason(targets) || draft.isTransactionActive()) return
     try {
       model.playback.handlePause()
       const basis = draft.getCommittedScene(), command = makeModelObjectCopyCommand(basis, basis.layers[0].id, targets.map(target => target.nodeId))
       model.editor.dispatchCommand(command)
-      selectMany(command.result.createdObjectIds.map(nodeId => ({ instanceId: PRIMITIVE_SELECTION_INSTANCE, nodeId })), 'replace')
-      if (isolatedKeys) setIsolatedKeys(current => [...(current ?? []), ...command.result.createdObjectIds.map(nodeId => modelSelectionKey({ instanceId: PRIMITIVE_SELECTION_INSTANCE, nodeId }))])
+      selectCreatedObjects(command.result.createdObjectIds)
     } catch (error) { model.setError(error instanceof Error ? error.message : String(error)) }
+  }
+  /** Apply the same source-read-gated native Array command as MCP. */
+  const arrayObjects = (settings: Readonly<Record<string, unknown>>) => {
+    if (duplicateReason(selections) || draft.isTransactionActive()) return false
+    try {
+      model.playback.handlePause()
+      const basis = draft.getCommittedScene(), command = makeModelObjectArrayCommand(basis, basis.layers[0].id, selections.map(target => target.nodeId), settings)
+      if (!command) return false
+      model.editor.dispatchCommand(command); selectCreatedObjects(command.result.createdObjectIds); return true
+    } catch (error) { model.setError(error instanceof Error ? error.message : String(error)); return false }
   }
   const contextTargetSelections = modelSceneDeletionTargets(data, contextSelections)
   const contextTargets: ModelSceneDeletionTargets = contextMenu?.visibility && !contextSelections.length
@@ -935,6 +950,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
         modelingContext={workspace === 'modeling' ? {
           activeObject, unavailable: meshEditReason(selectedPrimitive, selections.length), onSelectComponent: changeEditMode,
           duplicateReason: duplicateReason(selections), onDuplicate: () => duplicateObjects(selections),
+          arrayObjectIds: selections.map(target => target.nodeId), onArray: arrayObjects,
           onEdit: editing => editing ? enterMeshEdit(selectedPrimitive, selections.length) : setEditSelection(null),
         } : undefined}
         onOpenContextMenu={(target, x, y) => openContextMenu(target, undefined, x, y)}

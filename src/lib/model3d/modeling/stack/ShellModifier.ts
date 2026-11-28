@@ -8,7 +8,7 @@ import { meshFaceAreaVector } from '../poly/meshTriangulation'
 import { assertMeshSelfIntersectionFree } from '../poly/extrudeCollision'
 import { assertPrimitiveUvSource } from '../../uv/primitiveUvValidation'
 import { generatedPolyIds } from './generatedPolyIds'
-import { duplicateReversedUvSource } from './duplicatedUvSource'
+import { duplicateUvSource } from './duplicatedUvSource'
 import { shellOffsets } from './shell/shellOffsets'
 import { shellRimUv } from './shell/shellRimUv'
 import { assertShellOrientation } from './shell/shellOrientation'
@@ -76,7 +76,7 @@ export class ShellModifier extends PolyModifier {
     const epsilon = Math.max(1e-9, diameter * 1e-8)
     assertShellOrientation(source, mesh, ids.faces, epsilon)
     assertMeshSelfIntersectionFree(mesh, epsilon, 'Shell')
-    const duplicated = duplicateReversedUvSource(input.uv, source, ids, this.id, 'poly-shell-uv-v1')
+    const duplicated = duplicateUvSource(input.uv, source, ids, this.id, 'poly-shell-uv-v1')
     const uv = shellRimUv(duplicated, source, loops, rims, verticesId, this.id)
     assertPrimitiveUvSource(uv, mesh)
     const faceSlots = { ...input.faceSlots }
