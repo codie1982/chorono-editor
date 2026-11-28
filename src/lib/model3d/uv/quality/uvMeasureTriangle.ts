@@ -14,15 +14,17 @@ export interface UvTriangleMeasures {
   readonly issues: readonly UvTriangleIssue[]
 }
 
-export type UvTriangleIssue = 'degenerate surface' | 'collapsed UV' | 'folded UV' | 'invalid UV' | 'nonmanifold source edge' | 'inconsistent source winding'
+export type UvTileMeasureIssue = 'unconfigured UDIM tile' | 'triangle crosses a UDIM boundary'
+export type UvTriangleIssue = 'degenerate surface' | 'collapsed UV' | 'folded UV' | 'invalid UV' | 'nonmanifold source edge' | 'inconsistent source winding' | UvTileMeasureIssue
 
 /** Measure the triangle in its oriented surface tangent basis. The reused
  * gradient is scaled by the square root of double area. Divide that out and
  * multiply each UV row by its texture dimension to get pixels per unit;
  * the product of the two singular values is the pixel-area multiplier. */
 export function measureUvTriangle(triangle: UvLayoutTriangle, [a, b, c]: readonly [UvPosition, UvPosition, UvPosition],
-  [w, h]: UvPoint, orientation: UvWinding): UvTriangleMeasures {
-  const issues: UvTriangleIssue[] = []
+  resolution: UvPoint | undefined, orientation: UvWinding, tileIssue?: UvTileMeasureIssue): UvTriangleMeasures {
+  const issues: UvTriangleIssue[] = tileIssue ? [tileIssue] : []
+  const [w, h] = resolution ?? [0, 0]
   const [u0, u1, u2] = triangle.uv
   const signed = signedUvDoubleArea(triangle.uv)
   const finite = triangle.uv.every(validUvPoint) && Number.isFinite(signed)
@@ -38,7 +40,7 @@ export function measureUvTriangle(triangle: UvLayoutTriangle, [a, b, c]: readonl
   }
   const surfaceArea = gradient.doubleArea / 2
   const pixelArea = uvArea * w * h
-  const density = finite ? Math.sqrt(pixelArea / surfaceArea) : undefined
+  const density = finite && resolution ? Math.sqrt(pixelArea / surfaceArea) : undefined
   let anisotropy: number | undefined
   if (density && !issues.includes('collapsed UV')) {
     const rootArea = Math.sqrt(gradient.doubleArea)

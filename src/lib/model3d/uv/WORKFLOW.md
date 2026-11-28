@@ -455,7 +455,43 @@ P4, mevcut dokunun yeni UV düzenine yeniden yansıtılmasını ele alır.
 T30–T32, T34–T36 için içbükey L, ince diyagonal, dar 4K temas, ayrılmış
 bölge ve halka fixture'ları kullanılır. 4K'da değişken boyutlu 200
 dikdörtgenin tamamı arama bütçesinde yerleşir ve kesin denetimden geçer.
-P2'nin sonraki teslimleri
-bağımsız ada kilitlerini, grup ve UDIM ayarlarını, mip bütçesini ve
+
+## P2 ikinci teslim · Ada kilitleri ve UDIM
+
+**UV → Pack UV Islands → UDIM tile dimensions** ile tile numarası,
+genişliği ve yüksekliği girip **Save tile dimensions** seç. İlk ek tile
+ile 1001'in geçerli boyutu da proje kaydına alınır. **Atlas tile** ile
+tile'ları görüntüle. **Pack destination** bir tile'a yerleştirmeyi veya
+tüm tanımlı tile'lar içinde aramayı seçer. Her tile kendi piksel boşluğu,
+kenar payı ve ayrılmış bölgesiyle ölçülür. Bir tile içindeki sınır
+teması bitişik UDIM görüntüsünün boşluk payını tüketmez.
+
+**Island pack locks** altında bir ada seç. Konum kilidi mevcut tile'da
+adanın merkezini sabitler. Dönüş kilidi açıyı sabitler. Ölçek kilidi
+adanın mevcut piksel ölçüsünü, tile kilidi işaretlendiği tile numarasını
+korur. **Allowed island tiles** hedef listesini daraltır. Bu kurallar
+kaynak yüz kimlikleri üzerinden kanal kaydında tutulur ve ayrı ayrı
+kaldırılabilir. Kesilen yüzler kendi kurallarını taşır. Birleşen adanın
+tile gereksinimleri çatışırsa paketleme tanı gösterir.
+
+Varsayılan **Scale unlocked islands (%)** değeri 100'dür. Kaynak tile'ın
+piksel ölçeği hedef tile'ın U/V boyutlarına dönüştürülür. Örneğin 4096²
+görüntüde 600 × 400 piksel alan kaplayan ada 2048 × 1024 tile'a geçince
+240.000 px² alanı korur ve normalize UV'de sekiz kat alan tutar. Ölçek
+kilidi açık adalar ayrı bir ölçek yüzdesi seçilse de mevcut yoğunluğu
+korur. **UV Quality** her üçgeni ait olduğu tanımlı tile'ın çözünürlüğünde
+ölçer. Tek bir tile'a sığmayan üçgenler raporda işaretlenir. Paketleme
+öncesinde taşınacak adayı tile sınırından ayırmak veya eksik kaynak
+çözünürlüğünü tanımlamak gerekir.
+
+Paketli editörde T33, T37 ve T41 için 4K Checker'lı iki ada kullanılır.
+Dönüş kilidi zorunlu dönüşü reddeder. Kilit kaldırıldığında merkez,
+piksel alanı ve tile kilidi doğrulanır. Diğer ada 2048 × 1024 tile'a
+aktarılır. Kalibreli 4096 px/m değeri, Undo/Redo, proje yeniden açılışı
+ve ham GLB UV değerleri kontrol edilir. GLB raporundaki **UDIM export
+mapping**, görüntü örnekleme biçimini ve proje kayıtlarını açıklar.
+[glTF doku örnekleme kuralları](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#wrapping)
+
+P2'nin sonraki teslimleri rigid ve stack gruplarını, mip bütçesini ve
 Durdur/En İyiyi Uygula akışını kapsar. Seed kayıtlı tekrar üretim ve
 Headus ile performans karşılaştırması bu akışta doğrulanır.

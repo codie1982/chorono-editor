@@ -12,7 +12,7 @@ type AtlasBrush = ReturnType<typeof useModelUvProjection>['brush']
 /** Own the screen gesture only. Its path and hover ring are view-local. A
  * terminal sample submits one detached stroke under the same source and
  * settings snapshot. Lost scope or platform cancellation discards the path. */
-export function useModelUvAtlasBrush(brush?: AtlasBrush) {
+export function useModelUvAtlasBrush(origin: UvPoint, resolution: UvPoint, brush?: AtlasBrush) {
   const gesture = useRef<PointerGestureSession>()
   const latest = useRef(brush)
   latest.current = brush
@@ -25,7 +25,7 @@ export function useModelUvAtlasBrush(brush?: AtlasBrush) {
       gesture.current?.dispose()
       gesture.current = undefined
     }
-  }, [brush?.snapshot, brush?.canDraw])
+  }, [brush?.snapshot, brush?.canDraw, origin[0], origin[1], resolution[0], resolution[1]])
 
   /** Capture a drag on the stable SVG and keep the source-space path. */
   const begin = (event: PointerEvent<SVGSVGElement>) => {
@@ -60,7 +60,8 @@ export function useModelUvAtlasBrush(brush?: AtlasBrush) {
         setStroke([])
         gesture.current = undefined
         const current = latest.current
-        if (current?.canDraw && current.snapshot === snapshot) current.preview(samples)
+        if (current?.canDraw && current.snapshot === snapshot)
+          current.preview(samples.map(([u, v]) => [u + origin[0], v + origin[1]]), resolution)
       },
       cancel: () => { gesture.current = undefined; setStroke([]); setHover(undefined) },
     }, { pointerId: event.pointerId, button: event.button, pointerType: event.pointerType, currentTarget: svg })

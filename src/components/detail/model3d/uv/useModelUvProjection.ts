@@ -12,6 +12,7 @@ import { uvSolverWorker } from '@/lib/model3d/uv/UvSolverWorkerClient'
 import type { UvRelaxOptions } from '@/lib/model3d/uv/unwrap/relaxModelUv'
 import type { UvBrushSettings } from '@/lib/model3d/uv/unwrap/planUvBrush'
 import type { UvPackOptions } from '@/lib/model3d/uv/pack/planUvPack'
+import type { UvPackingSource } from '@/lib/model3d/uv/pack/uvPackingSource'
 import type { UvSolverRequest, UvSolverResult } from '@/lib/model3d/uv/uvSolverTask'
 import type { UvUnwrapMethod, UvUnwrapResult } from '@/lib/model3d/uv/unwrap/unwrapModelUv'
 import type { UvCornerEdit } from '@/lib/model3d/uv/uvCornerEdit'
@@ -27,7 +28,7 @@ type WriteUv = (source: Model3DData, edit: UvCornerEdit) => Model3DData
 type SolveSettings =
   | { kind: 'unwrap' }
   | { kind: 'relax'; options: UvRelaxOptions }
-  | { kind: 'brush'; settings: UvBrushSettings; samples: readonly UvPoint[] }
+  | { kind: 'brush'; settings: UvBrushSettings; samples: readonly UvPoint[]; resolution?: UvPoint }
   | { kind: 'pack'; options: UvPackOptions }
   | { kind: 'stitch'; edges: readonly string[]; options: UvStitchOptions }
   | { kind: 'weld'; selection: UvWeldSelection; placement: UvWeldPlacement; bias: number }
@@ -66,6 +67,7 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
     selectFaces(ids: readonly string[]): void
     topology?: UvTopology
     pins?: Readonly<Record<string, UvPin>>
+    packing?: UvPackingSource
     physicalUv: boolean
   }) {
   const [options, setOptions] = useState<UvProjectionOptions>({ kind: 'planar', axis: 'auto' })
@@ -170,15 +172,15 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
           task = { kind, request: { ...request, options: settings.options,
             world: settings.options.density === undefined ? undefined : query.world(basis.layers[0].model3d!) } }
           break
-        case 'brush': task = { kind, request: { ...request, resolution: frame.aspect ?? [1024, 1024],
+        case 'brush': task = { kind, request: { ...request, resolution: settings.resolution ?? frame.aspect ?? [1024, 1024],
           settings: settings.settings, samples: settings.samples } }; break
-        case 'pack': task = { kind, request: { ...request, resolution: frame.aspect ?? [1024, 1024], options: settings.options } }; break
+        case 'pack': task = { kind, request: { ...request, packing: query.packing, resolution: frame.aspect ?? [1024, 1024], options: settings.options } }; break
         case 'stitch': task = { kind, request: { ...request, edges: settings.edges, options: settings.options } }; break
         case 'weld': task = { kind, request: { ...request, selection: settings.selection, placement: settings.placement, bias: settings.bias } }; break
         case 'density':
           if (!query.physicalUv) throw new Error('Calibrate the imported instance before editing physical texel density.')
           task = { kind, request: { ...request, islands: settings.islands, method: settings.method,
-            world: query.world(basis.layers[0].model3d!), resolution: frame.aspect ?? [1024, 1024] } }
+            world: query.world(basis.layers[0].model3d!), resolution: frame.aspect ?? [1024, 1024], packing: query.packing } }
           break
         case 'transform': task = { kind, request: { ...request, scope: settings.scope,
           operation: settings.operation, resolution: frame.aspect ?? [1024, 1024] } }; break
@@ -257,7 +259,7 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
       settings: brushSettings, setSettings: (settings: UvBrushSettings) => { setBrushSettings(settings); setFailure(undefined) },
       canDraw: brushEnabled && !disabled && !active && !solving && !live.state && !!query.topology,
       snapshot: brushSnapshot, resolution: frame.aspect ?? [1024, 1024] as UvPoint,
-      preview: (samples: readonly UvPoint[]) => previewSolve({ kind: 'brush', settings: brushSettings, samples }),
+      preview: (samples: readonly UvPoint[], resolution?: UvPoint) => previewSolve({ kind: 'brush', settings: brushSettings, samples, resolution }),
       result: active?.result.kind === 'brush' ? active.result.solve : undefined,
       solving: solving === 'brush', stop: () => job.current?.controller.abort(),
       error: failure?.scope === scope && failure.kind === 'brush' ? failure.message : undefined,

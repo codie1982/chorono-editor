@@ -2,13 +2,23 @@ import type { UvPin, UvPoint } from '../modelUvChannels'
 import type { UvCorner, UvTopology } from '../uvTopology'
 import { validateUnwrappedUv, type UvLayoutTriangle } from '../validateUvLayout'
 import { expectedUvWinding, uvFaceTriangles } from '../uvWinding'
+import { BASE_UV_TILE, uvTileForPoints, uvTileOrigin } from '../uvTiles'
 import { uvPackShape, type PackShape } from './uvPackGeometry'
+import { uvPackPolicyForFaces, type UvIslandPackPolicy, type UvPackPolicyIndex } from './uvPackingSource'
+
+export interface UvPackTileSpace {
+  readonly tile: number
+  readonly origin: UvPoint
+  readonly resolution: UvPoint
+}
 
 export interface UvPackChart {
   readonly id: string
   readonly corners: readonly UvCorner[]
   readonly triangles: readonly UvLayoutTriangle[]
   readonly shape: PackShape
+  readonly source: UvPackTileSpace
+  readonly policy: UvIslandPackPolicy
   readonly fixed?: 'unselected' | 'hard pin' | 'shared UV point'
 }
 
@@ -16,7 +26,7 @@ export interface UvPackChart {
  * island, a hard-pinned island or a point explicitly shared across islands
  * remains an obstacle. Soft targets follow the rigid island transform. */
 export function buildUvPackCharts(topology: UvTopology, faceIds: readonly string[], pins: Readonly<Record<string, UvPin>>,
-  resolution: UvPoint): UvPackChart[] {
+  tiles: ReadonlyMap<number, UvPoint>, policies: UvPackPolicyIndex): UvPackChart[] {
   const chosen = new Set(faceIds.map(id => {
     const island = topology.faceIsland.get(id)
     if (!island) throw new Error(`UV face ${id} is no longer available.`)
@@ -34,8 +44,16 @@ export function buildUvPackCharts(topology: UvTopology, faceIds: readonly string
     else if (corners.some(({ pointId }) => shared.has(pointId))) fixed = 'shared UV point'
     const triangles = entries.flatMap(face => uvFaceTriangles(face, corner => corner.uv, orientations.get(face.id)))
     if (!fixed) validateUnwrappedUv(triangles)
-    const shape = uvPackShape(triangles, resolution)
-    if (shape) charts.push({ id, corners, triangles, shape, fixed })
+    const authoredTile = uvTileForPoints(corners.map(corner => corner.uv))
+    if (!fixed && tiles.size > 1 && (authoredTile === undefined || !tiles.has(authoredTile))) {
+      throw new Error(authoredTile === undefined ? `UV island ${id} crosses a tile boundary. Split it before UDIM packing.`
+        : `Set the resolution of source tile ${authoredTile} before packing UV island ${id}.`)
+    }
+    const tile = authoredTile !== undefined && tiles.has(authoredTile) ? authoredTile : BASE_UV_TILE
+    const source = { tile, origin: uvTileOrigin(tile), resolution: tiles.get(tile)! }
+    const shape = uvPackShape(triangles, source.resolution, source.origin)
+    const policy = fixed ? {} : uvPackPolicyForFaces(policies, faces)
+    if (shape) charts.push({ id, corners, triangles, shape, source, policy, fixed })
   }
   return charts
 }

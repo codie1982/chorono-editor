@@ -5,6 +5,7 @@ import type { ChronoScene } from '@/lib/types'
 import type { UvPoint } from '@/lib/model3d/uv/modelUvChannels'
 import type { UvTopology } from '@/lib/model3d/uv/uvTopology'
 import type { UvQualityReport } from '@/lib/model3d/uv/quality/inspectUvQuality'
+import type { UvPackingSource } from '@/lib/model3d/uv/pack/uvPackingSource'
 import { uvSolverWorker } from '@/lib/model3d/uv/UvSolverWorkerClient'
 
 interface UvQualitySource {
@@ -14,6 +15,7 @@ interface UvQualitySource {
   readonly selected: ReadonlySet<string>
   readonly resolution?: UvPoint
   readonly physical: boolean
+  readonly packing?: UvPackingSource
 }
 
 interface QualityState {
@@ -30,14 +32,14 @@ export function useModelUvQuality(source: UvQualitySource, world: () => readonly
   const active = useRef<{ source: UvQualitySource; controller: AbortController }>()
   const latest = useRef(source)
   latest.current = source
-  const { scope, topology, selected, resolution, basis, physical } = source
+  const { scope, topology, selected, resolution, basis, physical, packing } = source
   useEffect(() => {
     const job = active.current
     if (job && !sameQualitySource(job.source, source)) {
       job.controller.abort()
       active.current = undefined
     }
-  }, [scope, topology, selected, resolution, basis, physical])
+  }, [scope, topology, selected, resolution, basis, physical, packing])
   useEffect(() => () => active.current?.controller.abort(), [])
 
   /** Discard the report and cancel an optional in-progress read. */
@@ -57,7 +59,7 @@ export function useModelUvQuality(source: UvQualitySource, world: () => readonly
     try {
       const response = await uvSolverWorker.execute({ kind: 'inspect', request: {
         topology, faceIds: Array.from(selected), resolution: resolution ?? [1024, 1024], world: world(),
-        targetDensity, anisotropyLimit, physical,
+        targetDensity, anisotropyLimit, physical, packing,
       } }, job.controller.signal)
       if (active.current !== job || !sameQualitySource(job.source, latest.current)) return
       if (response.kind !== 'inspect') throw new Error('The UV worker returned an edit instead of a measurement.')
@@ -69,10 +71,11 @@ export function useModelUvQuality(source: UvQualitySource, world: () => readonly
       if (active.current === job) active.current = undefined
     }
   }
-  return { state: state && sameQualitySource(state.source, source) ? state : undefined, analyze, clear }
+  return { state: state && sameQualitySource(state.source, source) ? state : undefined, analyze, clear, packing }
 }
 
 /** Identity comparison deliberately binds to the retained topology snapshot. */
 function sameQualitySource(a: UvQualitySource, b: UvQualitySource): boolean {
-  return a.scope === b.scope && a.basis === b.basis && a.topology === b.topology && a.selected === b.selected && a.resolution === b.resolution && a.physical === b.physical
+  return a.scope === b.scope && a.basis === b.basis && a.topology === b.topology && a.selected === b.selected
+    && a.resolution === b.resolution && a.physical === b.physical && a.packing === b.packing
 }

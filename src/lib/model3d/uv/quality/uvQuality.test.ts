@@ -4,6 +4,7 @@ import type { UvPosition } from '../uvProjection'
 import { buildUvTopology, type UvMeshFace } from '../uvTopology'
 import { inspectUvQuality } from './inspectUvQuality'
 import { planUvDensity } from './planUvDensity'
+import { setUvPackTile } from '../pack/uvPackingSource'
 
 const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] as const
 const nonuniform = [2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1e12, -1e12, 2e12, 1] as const
@@ -32,6 +33,19 @@ const square = { origin: [.375, .375], uvSize: [.25, .25], length: 1 } as const
 const analysis = { faceIds: [], resolution: [1024, 1024] as const, world: identity, anisotropyLimit: 1.1 }
 
 describe('UV measurements and physical scale', () => {
+  it('measures heterogeneous UDIM tiles in their own texels and labels incomplete metrics', () => {
+    const source = rectangles([square, { ...square, origin: [1.25, .25], uvSize: [.125, .5] },
+      { ...square, origin: [2.25, .25] }, { ...square, origin: [.875, .125] }])
+    const topology = createTopology(source)
+    const packing = setUvPackTile(undefined, 1002, [2048, 512])
+    const result = inspectUvQuality({ ...analysis, topology, packing })
+    expect(result.islands.map(item => item.density)).toEqual([256, 256, undefined, undefined])
+    expect(result.totals.pixelArea).toBe(131072)
+    expect(result.totals.incompletePixels).toBe(true)
+    expect(result.faces.find(face => face.id === 'f4')?.issues).toContain('unconfigured UDIM tile')
+    expect(result.faces.find(face => face.id === 'f6')?.issues).toContain('triangle crosses a UDIM boundary')
+  })
+
   it('measures an isotropic world patch in rectangular texels analytically', () => {
     const source = rectangles([{ origin: [.25, .375], uvSize: [.25, .125], length: 2 }])
     const quality = inspectUvQuality({ ...analysis, topology: createTopology(source), resolution: [1024, 2048], targetDensity: 128 })

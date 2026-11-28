@@ -2,9 +2,13 @@ import type { UvPosition } from './uvProjection'
 import type { UvPoint } from './modelUvChannels'
 
 /** Pixel dimensions accepted by the atlas controls and all UV tools. */
+export function validUvResolution(resolution: unknown): resolution is UvPoint {
+  return Array.isArray(resolution) && resolution.length === 2 && resolution.every(value => Number.isInteger(value) && value >= 1 && value <= 32768)
+}
+
+/** Reject unsupported texture dimensions before doing pixel-space work. */
 export function assertUvResolution(resolution: UvPoint): void {
-  if (resolution.length !== 2 || !resolution.every(value => Number.isInteger(value) && value >= 1 && value <= 32768))
-    throw new Error('Texture dimensions must be between 1 and 32768 pixels.')
+  if (!validUvResolution(resolution)) throw new Error('Texture dimensions must be between 1 and 32768 pixels.')
 }
 
 /** Apply only the committed linear part, since tangent gradients use deltas

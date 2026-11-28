@@ -3,6 +3,7 @@ import type { UvTopology } from '../uvTopology'
 import { measureUvOverlap, type UvOverlapPair } from './uvOverlapReport'
 import { measureUvSurface, uvAreaTotals, type UvAreaTotals, type UvMeasuredTriangle } from './uvMeasuredSurface'
 import type { UvTriangleIssue } from './uvMeasureTriangle'
+import type { UvPackingSource } from '../pack/uvPackingSource'
 
 export interface UvQualityRequest {
   readonly topology: UvTopology
@@ -12,6 +13,7 @@ export interface UvQualityRequest {
   readonly physical?: boolean
   readonly targetDensity?: number
   readonly anisotropyLimit: number
+  readonly packing?: UvPackingSource
 }
 
 export interface UvFaceQuality extends UvAreaTotals {
@@ -38,13 +40,13 @@ export interface UvQualityReport {
 /** Analyze selected source faces, or the whole active channel when selection
  * is empty. Intersections include other faces as obstacles. Per-island
  * summaries and the default area reference use each complete UV island. */
-export function inspectUvQuality({ topology, faceIds, resolution, world, physical, targetDensity, anisotropyLimit }: UvQualityRequest): UvQualityReport {
+export function inspectUvQuality({ topology, faceIds, resolution, world, physical, targetDensity, anisotropyLimit, packing }: UvQualityRequest): UvQualityReport {
   if (!Number.isFinite(anisotropyLimit) || anisotropyLimit < 1) throw new Error('Anisotropy limit must be at least 1.')
   if (targetDensity !== undefined && (!world || physical === false || !Number.isFinite(targetDensity) || targetDensity <= 0))
     throw new Error('A density reference requires positive px/m and a mesh world transform.')
   const chosen = new Set(faceIds.length ? faceIds : Array.from(topology.faces.keys()))
   if (!chosen.size || Array.from(chosen).some(id => !topology.faces.has(id))) throw new Error('Select measurable UV faces.')
-  const mesh = measureUvSurface(topology, resolution, world)
+  const mesh = measureUvSurface(topology, resolution, world, packing)
   const islands = new Map(Array.from(topology.islands, ([id, ids]) => [
     id, { id, faces: ids.length, ...uvAreaTotals(ids.flatMap(face => mesh.get(face) ?? [])) },
   ]))

@@ -1,5 +1,6 @@
 import { AmbientLight, Box3, Box3Helper, Color, DirectionalLight, Group, Line, MathUtils, Mesh, OrthographicCamera, PerspectiveCamera, Points, Raycaster, Scene, Vector2, Vector3, SkinnedMesh, WebGLRenderer, type Camera, type Material, type Object3D, type Texture } from 'three'
 import { inspectGlbMaterials, type ModelGlbReport } from './modelGlbReport'
+import { inspectGlbUvLayouts } from '../uv/pack/glbUvLayouts'
 import { clone as cloneSkeleton } from 'three/addons/utils/SkeletonUtils.js'
 import { editorResourceBudget, type ResourceReservation } from '../../resources/budget'
 import { rectInsideRect, rectIntersectsRect, rectInsideCircle, rectIntersectsCircle, rectInsidePolygon, rectIntersectsPolygon, type SelectionContainMode } from '../../selection/canvasShapes'
@@ -166,7 +167,9 @@ export class ModelComposition {
         clipId: clip.clipId, clipTimeMs: Math.min(clip.outMs, Math.max(clip.inMs, clip.timeMs)),
       }) }
     })
-    return { profile: 'glb-current-pose', timeMs: data.content?.timeMs ?? 0, sources, ...inspectGlbMaterials(this.placement) }
+    const uvLayouts = inspectGlbUvLayouts(data)
+    return { profile: 'glb-current-pose', timeMs: data.content?.timeMs ?? 0, sources, ...inspectGlbMaterials(this.placement),
+      ...(uvLayouts.length ? { uvLayouts } : {}) }
   }
 
   /** Export authored output meshes, lights and the configured active camera.

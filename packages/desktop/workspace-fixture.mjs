@@ -185,6 +185,22 @@ export function uvPackFixture(hole = false) {
   return indexedUvFixture(hole ? 'PackFrame' : 'PackNotch', positions, normals, uvs, indices)
 }
 
+/** Two separate chart rectangles, with positions expressed in the 4K
+ * source metric for the calibrated and heterogeneous-UDIM smoke checks. */
+export function uvUdimFixture() {
+  const positions = [], normals = [], uvs = [], indices = []
+  for (const [width, height, u, v, x] of [[1600, 768, 1024, 1024, 0], [600, 400, 256, 256, 1.125]]) {
+    const start = positions.length / 3
+    for (const [a, b] of [[0, 0], [width, 0], [width, height], [0, height]]) {
+      positions.push(x + a / 4096, b / 4096, 0)
+      normals.push(0, 0, 1)
+      uvs.push((u + a) / 4096, 1 - (v + b) / 4096)
+    }
+    indices.push(start, start + 1, start + 2, start, start + 2, start + 3)
+  }
+  return indexedUvFixture('UdimPatch', positions, normals, uvs, indices)
+}
+
 /** Encode a deterministic portable glTF with exact source accessor bounds. */
 function indexedUvFixture(name, positions, normals, uvs, indices) {
   const count = positions.length / 3

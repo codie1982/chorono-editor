@@ -2,6 +2,7 @@ import type { PrimitiveGeometry, PrimitiveObject } from '../modeling/poly/primit
 import { primitiveMeshSnapshot, type MeshSnapshot } from '../modeling/poly/meshSnapshot'
 import { uvEdgeId, type UvMeshFace } from './uvTopology'
 import { partitionUvCorners, type UvCornerJoin, type UvCornerWriteOptions } from './uvCornerEdit'
+import { uvPackingFaces } from './pack/uvPackingSource'
 
 import { applyUvChannelEdit, patchUvEdges, patchUvWinding, MODEL_UV_ATTRIBUTES, validUvChannelHeader, validUvPoint, type ModelUvChannel, type ModelUvEdit, type UvEdgeEdit, type UvPin, type UvPoint } from './modelUvChannels'
 
@@ -43,6 +44,7 @@ export function assertPrimitiveUvSource(source: PrimitiveUvSource, kind: Primiti
     if ([...(channel.seams ?? []), ...(channel.cuts ?? [])].some(id => !edges.has(id))) throw new Error('A UV edge is missing from this primitive.')
     if (Object.keys(channel.pins ?? {}).some(id => !owners.has(id))) throw new Error('A UV pin is missing from this primitive.')
     if (Object.keys(channel.winding ?? {}).some(id => !faces.has(id))) throw new Error('A UV winding face is missing from this primitive.')
+    if (uvPackingFaces(channel.packing).some(id => !faces.has(id))) throw new Error('A pack policy face is missing from this primitive.')
     const pointOwners = new Map<string, string>()
     const bindings = Object.entries(channel.corners)
     if (bindings.length !== owners.size) throw new Error('A primitive UV channel must cover every source corner.')

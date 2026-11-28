@@ -3,19 +3,29 @@
 import { useState } from 'react'
 import type { PackRect } from '@/lib/model3d/uv/pack/uvPackGeometry'
 import type { UvPackOptions } from '@/lib/model3d/uv/pack/planUvPack'
+import type { ModelUvChannel, ModelUvEdit } from '@/lib/model3d/uv/modelUvChannels'
+import type { UvTopology } from '@/lib/model3d/uv/uvTopology'
+import { uvPackTiles, type UvPackingSource } from '@/lib/model3d/uv/pack/uvPackingSource'
+import { ModelUvPackLockControls, ModelUvPackTileControls } from './ModelUvPackPolicies'
+import { BASE_UV_TILE } from '@/lib/model3d/uv/uvTiles'
 import { ModelNumber } from '../ModelNumber'
 import styles from '../ModelTaskWorkspace.module.css'
 import type { useModelUvProjection } from './useModelUvProjection'
 
 /** Pack controls share the active channel's pixel dimensions and the draft's
  * exclusive preview owner. A fresh search never writes source coordinates. */
-export function ModelUvPackControls({ projection, disabled }: { projection: ReturnType<typeof useModelUvProjection>; disabled: boolean }) {
+export function ModelUvPackControls({ projection, channel, topology, disabled, onEdit }: {
+  projection: ReturnType<typeof useModelUvProjection>; channel: ModelUvChannel; topology: UvTopology; disabled: boolean
+  onEdit(edit: ModelUvEdit): void
+}) {
   const [profile, setProfile] = useState<UvPackOptions['profile']>('contour')
   const [rotate, setRotate] = useState(true)
   const [allowHoles, setAllowHoles] = useState(false)
   const [gap, setGap] = useState(8)
   const [border, setBorder] = useState(4)
   const [rasterCell, setRasterCell] = useState(16)
+  const [scalePercent, setScalePercent] = useState(100)
+  const [target, setTarget] = useState<number>()
   const [customRegion, setCustomRegion] = useState(false)
   const [region, setRegion] = useState<PackRect>([.125, .125, .875, .875])
   const [useReserved, setUseReserved] = useState(false)
@@ -23,6 +33,10 @@ export function ModelUvPackControls({ projection, disabled }: { projection: Retu
   const [width, height] = projection.frame.aspect ?? [1024, 1024]
   const { pack } = projection
   const locked = disabled || projection.blocked || !!projection.data
+  const tiles = uvPackTiles(channel.packing, [width, height])
+  const explicitBase = channel.packing?.tiles[BASE_UV_TILE]
+  const destination = target !== undefined && tiles.has(target) ? target : undefined
+  const onPacking = (value: UvPackingSource) => onEdit({ kind: 'packing', channelId: channel.id, value })
   return <section className={styles.section} aria-label="Pack UV Islands">
     <details>
       <summary className={styles.muted}>Pack UV Islands</summary>
@@ -30,9 +44,9 @@ export function ModelUvPackControls({ projection, disabled }: { projection: Retu
         onChange={event => setProfile(event.target.value as UvPackOptions['profile'])}>
         <option value="contour">Contour</option><option value="rectangle">Bounding rectangles</option>
       </select></label>
-      <ModelNumber label="Pack texture width" value={width} min={1} max={32768} step={1} disabled={locked}
+      <ModelNumber label="Pack texture width" value={explicitBase?.[0] ?? width} min={1} max={32768} step={1} disabled={locked || !!explicitBase}
         onChange={next => projection.onFrame({ ...projection.frame, aspect: [Math.round(next), height] })} />
-      <ModelNumber label="Pack texture height" value={height} min={1} max={32768} step={1} disabled={locked}
+      <ModelNumber label="Pack texture height" value={explicitBase?.[1] ?? height} min={1} max={32768} step={1} disabled={locked || !!explicitBase}
         onChange={next => projection.onFrame({ ...projection.frame, aspect: [width, Math.round(next)] })} />
       <ModelNumber label="Island gap (px)" value={gap} min={0} max={32768} step={1} disabled={locked} onChange={setGap} />
       <ModelNumber label="Border margin (px)" value={border} min={0} max={32768} step={1} disabled={locked} onChange={setBorder} />
@@ -40,7 +54,14 @@ export function ModelUvPackControls({ projection, disabled }: { projection: Retu
         onChange={event => setRotate(event.target.checked)} />Allow quarter turns</label>
       <label className="flex items-center gap-2"><input type="checkbox" checked={allowHoles && profile === 'contour'} disabled={locked || profile === 'rectangle'}
         onChange={event => setAllowHoles(event.target.checked)} />Allow placement inside holes</label>
-      <p className={styles.muted}>Texel density is preserved. {projection.selected.size ? 'Packs the islands touched by the selection.' : 'Packs all movable islands.'}</p>
+      <p className={styles.muted}>{scalePercent === 100 ? 'Texel density is preserved.' : `Unlocked islands use ${scalePercent}% of their current texel density.`} {projection.selected.size ? 'Packs the islands touched by the selection.' : 'Packs all movable islands.'}</p>
+      {tiles.size > 1 && <label className={styles.field}>Pack destination<select value={destination ?? ''} disabled={locked}
+        onChange={event => setTarget(event.target.value ? Number(event.target.value) : undefined)}>
+        <option value="">All configured tiles</option>
+        {Array.from(tiles, ([id, [w, h]]) => <option key={id} value={id}>{id} · {w} × {h} px</option>)}
+      </select></label>}
+      <ModelUvPackTileControls channel={channel} tiles={tiles} disabled={locked} onChange={onPacking} />
+      <ModelUvPackLockControls channel={channel} tiles={tiles} topology={topology} selected={projection.selected} disabled={locked} onChange={onPacking} />
       <details>
         <summary className={styles.muted}>Region and search</summary>
         <label className="flex items-center gap-2"><input type="checkbox" checked={customRegion} disabled={locked}
@@ -51,6 +72,7 @@ export function ModelUvPackControls({ projection, disabled }: { projection: Retu
         {useReserved && <PackRegionFields prefix="Reserved region" rect={reserved} setRect={setReserved} disabled={locked} />}
         <ModelNumber label="Raster cell (px)" value={rasterCell} min={1} max={512} step={1} disabled={locked}
           onChange={value => setRasterCell(Math.round(value))} />
+        <ModelNumber label="Scale unlocked islands (%)" value={scalePercent} min={1} max={400} step={1} disabled={locked} onChange={setScalePercent} />
       </details>
       {pack.error && <p role="alert">{pack.error}</p>}
       {pack.solving && <p role="status" className={styles.muted}>Packing UV islands…</p>}
@@ -63,6 +85,14 @@ export function ModelUvPackControls({ projection, disabled }: { projection: Retu
           <dt>Placement trials</dt><dd>{pack.result.attempts.toLocaleString()}</dd>
         </dl>
         {pack.result.minimumGap && <p className={styles.muted}>{pack.result.minimumGap.islands.join(' / ')}</p>}
+        {(pack.result.tiles.length > 1 || pack.result.transfers.length > 0) && <ul className={styles.muted} aria-label="Packed tiles">
+          {pack.result.tiles.map(({ tile, resolution: [w, h], count, edgeClearance }) => <li key={tile}>
+            {tile} · {w} × {h} px · {count} {count === 1 ? 'island' : 'islands'} · {edgeClearance.toFixed(3)} px border
+          </li>)}
+          {pack.result.transfers.map(({ id, from, to, scale }) => <li key={id}>
+            {id} · {from === to ? `Tile ${to}` : `${from} → ${to}`} · {(scale * 100).toFixed(1)}% texel density
+          </li>)}
+        </ul>}
         {!!pack.result.protected.length && <details>
           <summary className={styles.muted}>{pack.result.protected.length} protected</summary>
           <ul className={styles.muted}>{pack.result.protected.map(({ id, reason }) => <li key={id}>{id} · {reason}</li>)}</ul>
@@ -75,7 +105,8 @@ export function ModelUvPackControls({ projection, disabled }: { projection: Retu
         </> : pack.solving ? <button type="button" className={styles.listButton} onClick={pack.stop}>Stop pack search</button>
           : <button type="button" className={styles.primary} disabled={locked} onClick={() => pack.preview({ profile, rotate,
             allowHoles: profile === 'contour' && allowHoles, gap, border, rasterCell,
-            region: customRegion ? region : undefined, reserved: useReserved ? [reserved] : undefined })}>Preview pack</button>}
+            region: customRegion ? region : undefined, reserved: useReserved ? [reserved] : undefined,
+            targetTiles: destination === undefined ? undefined : [destination], scale: scalePercent / 100 })}>Preview pack</button>}
       </div>
     </details>
   </section>

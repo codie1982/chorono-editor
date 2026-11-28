@@ -3,6 +3,8 @@ import type { UvPin, UvPoint } from '../modelUvChannels'
 import type { UvCorner, UvTopology } from '../uvTopology'
 import { validateUvCoordinateEdit } from '../validateUvCoordinateEdit'
 import { measureUvSurface, uvAreaTotals } from './uvMeasuredSurface'
+import { uvPackTiles, type UvPackingSource } from '../pack/uvPackingSource'
+import { uvTileForPoints } from '../uvTiles'
 
 export type UvDensityMethod = { readonly kind: 'target'; readonly target: number }
   | { readonly kind: 'equalize'; readonly weight: 'area' | 'island' }
@@ -14,6 +16,7 @@ export interface UvDensityRequest {
   readonly world?: readonly number[]
   readonly resolution: UvPoint
   readonly method: UvDensityMethod
+  readonly packing?: UvPackingSource
 }
 
 export interface UvDensityResult extends UvCornerEdit {
@@ -26,10 +29,11 @@ export interface UvDensityResult extends UvCornerEdit {
  * changing shape or welding corners. A single hard position anchors scale.
  * Equalize skips multiply anchored islands and derives an area-preserving
  * RMS target from the movable group, with explicit weighting. */
-export function planUvDensity({ topology, islands, pins, world, resolution, method }: UvDensityRequest): UvDensityResult {
+export function planUvDensity({ topology, islands, pins, world, resolution, method, packing }: UvDensityRequest): UvDensityResult {
   if (!world) throw new Error('Texel density needs a mesh world transform in metres.')
   if (!islands.length) throw new Error('Select UV islands to scale.')
-  const measured = measureUvSurface(topology, resolution, world)
+  const measured = measureUvSurface(topology, resolution, world, packing)
+  const tiled = uvPackTiles(packing, resolution).size > 1
   const pointIsland = new Map<string, string | null>()
   for (const face of Array.from(topology.faces.values())) {
     const island = topology.faceIsland.get(face.id)!
@@ -42,6 +46,8 @@ export function planUvDensity({ topology, islands, pins, world, resolution, meth
     const faceIds = topology.islands.get(id)
     if (!faceIds) throw new Error(`UV island ${id} is no longer available.`)
     const corners = faceIds.flatMap(face => topology.faces.get(face)!.corners)
+    const tile = tiled ? uvTileForPoints(corners.map(corner => corner.uv)) : undefined
+    if (tiled && tile === undefined) throw new Error(`Split island ${id} along its UDIM boundary before scaling density.`)
     const triangles = faceIds.flatMap(face => measured.get(face) ?? [])
     if (triangles.some(value => value.issues.length)) throw new Error(`Isolate and repair invalid faces on island ${id} before scaling density.`)
     const area = uvAreaTotals(triangles)
@@ -57,7 +63,7 @@ export function planUvDensity({ topology, islands, pins, world, resolution, meth
       }
       if (pointIsland.get(corner.pointId) !== id) locked = true
     }
-    return { id, corners, density: area.density, surface: area.surfaceArea, hard, locked }
+    return { id, corners, density: area.density, surface: area.surfaceArea, hard, locked, tile }
   })
   const movable = selected.filter(island => !island.locked)
   if (!movable.length) throw new Error('The selected islands are locked by hard pins or shared point ownership.')
@@ -88,6 +94,8 @@ export function planUvDensity({ topology, islands, pins, world, resolution, meth
       corners[corner.id] = point
       points[corner.pointId] = point
     }
+    if (island.tile !== undefined && uvTileForPoints(island.corners.map(corner => corners[corner.id] ?? corner.uv)) !== island.tile)
+      throw new Error(`Scaling UV island ${island.id} would cross its UDIM boundary.`)
     moved++
     return { id: island.id, before: island.density, after: target, locked: false }
   })

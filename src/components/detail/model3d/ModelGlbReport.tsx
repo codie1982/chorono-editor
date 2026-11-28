@@ -22,6 +22,13 @@ export function ModelGlbReport({ report, error, waiting, onSave }: {
       <p className={styles.muted}>{report.materials.length
         ? `${report.materials.length} visible materials · ${report.timeMs} ms`
         : 'No visible mesh materials at this frame.'}</p>
+      {!!report.uvLayouts?.length && <details>
+        <summary>UDIM export mapping</summary>
+        <p className={styles.muted}>GLB keeps the mesh UV coordinates and applies the material texture’s wrapping mode. Tile dimensions and pack locks stay in the Chorono project.</p>
+        <ul className={styles.muted}>{report.uvLayouts.map(({ object, channel, texCoord, tiles }, index) => <li key={index}>
+          {object} · {channel} · TEXCOORD_{texCoord} · {tiles.map(({ tile, resolution }) => `${tile} ${resolution.join(' × ')} px`).join(', ')}
+        </li>)}</ul>
+      </details>}
       <div className={styles.reportMaterials}>
         {report.materials.map((material, index) => <details key={index}>
           <summary><span>{material.name}</span><span>{material.meshCount} {material.meshCount === 1 ? 'mesh' : 'meshes'}</span></summary>

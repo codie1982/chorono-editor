@@ -7,6 +7,8 @@ import { packRectangle, rotatePackShape, translatePackShape, uvPackShape } from 
 import { rasterizePackShape, UvPackRaster } from './UvPackRaster'
 import { searchUvPack } from './searchUvPack'
 import { validateUvPack } from './validateUvPack'
+import { setUvPackPolicy, setUvPackTile, uvPackPolicyForFaces, uvPackPolicyIndex, validUvPacking } from './uvPackingSource'
+import { uvTileForPoints } from '../uvTiles'
 
 const resolution = [4096, 4096] as const
 const options: UvPackOptions = { profile: 'contour', gap: 8, border: 4, rasterCell: 64, rotate: false, allowHoles: true }
@@ -73,9 +75,9 @@ describe('UV contour packing', () => {
     const mask = raster.prepare(packRectangle([0, 0, 15, 15]))
     expect(raster.nextColumn(mask, 0, 1)).toBe(6)
     expect(raster.nextColumn(mask, 6, 1)).toBe(6)
-    const moving = Array.from({ length: 200 }, (_, id) => ({ id: `i${id}`,
+    const moving = Array.from({ length: 200 }, (_, id) => ({ id: `i${id}`, tiles: [1001], turns: [0, 1, 2, 3] as const,
       shape: packRectangle([0, 0, 64 + (id * 37) % 110, 60 + (id * 53) % 114]) }))
-    const result = searchUvPack({ moving, fixed: [], resolution, usable: [4, 4, 4092, 4092], gap: 8, rasterCell: 16, rotate: true })
+    const result = searchUvPack({ moving, bins: [{ tile: 1001, fixed: [], resolution, usable: [4, 4, 4092, 4092] }], gap: 8, rasterCell: 16 })
     expect(result.placements).toHaveLength(200)
     expect(result.attempts).toBeLessThan(100_000)
     const byId = new Map(moving.map(item => [item.id, item.shape]))
@@ -122,5 +124,61 @@ describe('UV contour packing', () => {
     expect(packed.area).toBe(1800 * 400)
     expect(packed.bounds[2] - packed.bounds[0]).toBe(400)
     expect(packed.bounds[3] - packed.bounds[1]).toBe(1800)
+  })
+
+  it('conserves the center, scale and tile while independently toggling rotation', () => {
+    const source = fixture([rect(1600, 768, [1024, 1024])])
+    const faces = ['f0', 'f1']
+    const fixed = { position: true, scale: true, tile: 1001 } as const
+    const local: UvPackOptions = { ...options, rotate: true, scale: .5,
+      region: [1280 / 4096, 512 / 4096, 2304 / 4096, 2304 / 4096] }
+    const packing = setUvPackPolicy(undefined, faces, fixed)
+    const result = planUvPack({ ...source, packing, options: local })
+    expect(result.placements[0].turn).toBe(1)
+    expect(result.placements[0].tile).toBe(1001)
+    const readShape = (points: Record<string, UvPoint> | Readonly<Record<string, UvPoint>>) => uvPackShape(faces.flatMap(id =>
+      uvFaceTriangles(source.topology.faces.get(id)!, corner => points[corner.pointId] ?? corner.uv)), resolution)!
+    const placed = readShape(result.points!)
+    expect(placed.bounds).toEqual([1440, 608, 2208, 2208])
+    expect(placed.area).toBe(1600 * 768)
+    const rotationLocked = setUvPackPolicy(packing, faces, { ...fixed, rotation: true })
+    expect(() => planUvPack({ ...source, packing: rotationLocked, options: local })).toThrow('No complete contour layout')
+    const scaleUnlocked = setUvPackPolicy(rotationLocked, faces, { ...fixed, rotation: true, scale: undefined })
+    const scaled = planUvPack({ ...source, packing: scaleUnlocked, options: local })
+    expect(scaled.placements[0].turn).toBe(0)
+    expect(readShape(scaled.points!).bounds).toEqual([1424, 1216, 2224, 1600])
+  })
+
+  it('respects allowed and locked tiles while keeping area in heterogeneous image pixels', () => {
+    const source = fixture([rect(700, 600, [1024, 1024]), rect(600, 400, [256, 256])])
+    let packing = setUvPackTile(undefined, 1002, [2048, 8192])
+    packing = setUvPackPolicy(packing, ['f0', 'f1'], { tile: 1001, allowed: [1001, 1002] })
+    packing = setUvPackPolicy(packing, ['f2', 'f3'], { allowed: [1002] })
+    const result = planUvPack({ ...source, packing, options })
+    expect(result.placements.map(placement => [placement.id, placement.tile]).sort()).toEqual([['i0', 1001], ['i2', 1002]])
+    expect(result.tiles.map(({ tile, edgeClearance }) => [tile, edgeClearance])).toEqual([[1001, 4], [1002, 4]])
+    expect(result.transfers).toEqual([{ id: 'i2', from: 1001, to: 1002, scale: 1 }])
+    const triangles = ['f2', 'f3'].flatMap(id => uvFaceTriangles(source.topology.faces.get(id)!, corner => result.points![corner.pointId]))
+    const pixels = uvPackShape(triangles, [2048, 8192], [1, 0])!
+    expect(pixels.bounds).toEqual([4, 4, 604, 404])
+    expect(pixels.area).toBe(600 * 400)
+    expect(() => planUvPack({ ...source, packing, options: { ...options, targetTiles: [1002] } })).toThrow('satisfies the pack locks')
+    expect(uvTileForPoints([[1, 0], [2, 1]])).toBe(1002)
+    expect(uvTileForPoints([[.99, .1], [1.02, .2]])).toBeUndefined()
+    const spanning = fixture([rect(128, 200, [4000, 0])])
+    expect(() => planUvPack({ ...spanning, packing: setUvPackTile(undefined, 1002, [2048, 8192]), options })).toThrow('crosses a tile boundary')
+  })
+
+  it('retains rules on source faces after a split and diagnoses incompatible merged tile locks', () => {
+    const tiles = setUvPackTile(undefined, 1002, [1024, 1024])
+    let packing = setUvPackPolicy(tiles, ['f0', 'f1'], { tile: 1001, rotation: true })
+    packing = setUvPackPolicy(packing, ['f1'], { tile: 1002 })
+    const reopened = JSON.parse(JSON.stringify(packing))
+    expect(validUvPacking(reopened)).toBe(true)
+    const index = uvPackPolicyIndex(reopened)
+    expect(uvPackPolicyForFaces(index, ['f0']).rotation).toBe(true)
+    expect(uvPackPolicyForFaces(index, ['f1']).tile).toBe(1002)
+    expect(() => uvPackPolicyForFaces(index, ['f0', 'f1'])).toThrow('conflicting tile locks')
+    expect(validUvPacking({ ...packing, tiles: {} })).toBe(false)
   })
 })

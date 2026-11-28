@@ -1,24 +1,36 @@
 import type { UvPoint } from '../modelUvChannels'
-import { packBoundsDistance, rotatePackShape, translatePackShape, type PackRect, type PackShape, type PackTurn } from './uvPackGeometry'
+import { packBoundsDistance, rotatePackPoint, rotatePackShape, translatePackShape, type PackRect, type PackShape, type PackTurn } from './uvPackGeometry'
 import { packPairFits, PACK_PIXEL_TOLERANCE, type PackFootprint } from './validateUvPack'
 import { UvPackRaster } from './UvPackRaster'
 
 export interface UvPackPlacement {
   readonly id: string
+  readonly tile: number
   readonly turn: PackTurn
   /** Translation after rotation around the target pixel origin. */
   readonly offset: UvPoint
 }
 
-export interface UvPackSearchInput {
-  readonly moving: readonly PackFootprint[]
+export interface UvPackBin {
+  readonly tile: number
   readonly fixed: readonly PackFootprint[]
   readonly resolution: UvPoint
   /** Already inset by the region border margin. */
   readonly usable: PackRect
+}
+
+export interface UvPackItem extends PackFootprint {
+  readonly tiles: readonly number[]
+  readonly turns: readonly PackTurn[]
+  /** Part coordinates before rotation and the fixed pivot in the same bin. */
+  readonly anchor?: { readonly from: UvPoint; readonly at: UvPoint }
+}
+
+export interface UvPackSearchInput {
+  readonly moving: readonly UvPackItem[]
+  readonly bins: readonly UvPackBin[]
   readonly gap: number
   readonly rasterCell: number
-  readonly rotate: boolean
 }
 
 interface Candidate {
@@ -27,6 +39,7 @@ interface Candidate {
 }
 
 interface SearchBudget { attempts: number; remaining: number }
+interface PreparedBin extends UvPackBin { raster: UvPackRaster; placed: PackShape[] }
 const MAX_GRID_TRIES_PER_TURN = 4096
 const MAX_ANCHORS_PER_AXIS = 48
 const SEARCH_BUDGET = 100_000
@@ -44,9 +57,10 @@ export function searchUvPack(input: UvPackSearchInput): { placements?: readonly 
     return bw * bh - aw * ah || byId(a, b)
   }
   const bySpan = (a: PackFootprint, b: PackFootprint) => Math.max(...dimensions(b.shape)) - Math.max(...dimensions(a.shape)) || byBox(a, b)
+  const byConstraints = (a: UvPackItem, b: UvPackItem) => Number(!!b.anchor) - Number(!!a.anchor) || a.tiles.length - b.tiles.length
   for (const compare of [byBox, bySpan]) {
     if (!budget.remaining) break
-    const placements = packInOrder(input, [...input.moving].sort(compare), budget)
+    const placements = packInOrder(input, [...input.moving].sort((a, b) => byConstraints(a, b) || compare(a, b)), budget)
     if (placements) return { placements, attempts: budget.attempts }
   }
   return { attempts: budget.attempts }
@@ -54,24 +68,41 @@ export function searchUvPack(input: UvPackSearchInput): { placements?: readonly 
 
 /** Install fixed shapes once per pass. Candidate variants are prepared on
  * demand within the same tile's resolution, never rotated from a raster. */
-function packInOrder(input: UvPackSearchInput, moving: readonly PackFootprint[], budget: SearchBudget): UvPackPlacement[] | undefined {
-  const { resolution: [w, h], rasterCell } = input
-  const raster = new UvPackRaster(rasterCell, Math.ceil(w / rasterCell), Math.ceil(h / rasterCell))
-  const placed = input.fixed.map(item => item.shape), result: UvPackPlacement[] = []
-  placed.forEach(shape => raster.occupy(shape))
-  const turns: readonly PackTurn[] = input.rotate ? [0, 1, 2, 3] : [0]
+function packInOrder(input: UvPackSearchInput, moving: readonly UvPackItem[], budget: SearchBudget): UvPackPlacement[] | undefined {
+  const bins = input.bins.map((bin): PreparedBin => {
+    const [w, h] = bin.resolution
+    const raster = new UvPackRaster(input.rasterCell, Math.ceil(w / input.rasterCell), Math.ceil(h / input.rasterCell))
+    const placed = bin.fixed.map(item => item.shape)
+    placed.forEach(shape => raster.occupy(shape))
+    return { ...bin, raster, placed }
+  })
+  const result: UvPackPlacement[] = []
   for (const item of moving) {
-    let best: Candidate | undefined
-    for (const turn of turns) {
-      const next = choosePlacement(item, turn, raster, placed, input, budget)
-      if (next && (!best || comparePosition(next, best) < 0)) best = next
+    const eligible = bins.filter(bin => item.tiles.includes(bin.tile)).sort(compareBins)
+    let accepted = false
+    for (const bin of eligible) {
+      let best: Candidate | undefined
+      for (const turn of item.turns) {
+        const next = choosePlacement(item, turn, bin, input.gap, budget)
+        if (next && (!best || comparePosition(next, best) < 0)) best = next
+      }
+      if (!best) continue
+      bin.placed.push(best.shape)
+      bin.raster.occupy(best.shape)
+      result.push(best.placement)
+      accepted = true
+      break
     }
-    if (!best) return undefined
-    placed.push(best.shape)
-    raster.occupy(best.shape)
-    result.push(best.placement)
+    if (!accepted) return undefined
   }
   return result
+}
+
+/** Prefer occupied tiles, then minimize additional texture pixels. Tile
+ * number breaks ties independent of the authored metadata order. */
+function compareBins(a: PreparedBin, b: PreparedBin): number {
+  return Number(!!b.placed.length) - Number(!!a.placed.length)
+    || a.resolution[0] * a.resolution[1] - b.resolution[0] * b.resolution[1] || a.tile - b.tile
 }
 
 /** Prefer low, compact placements. Iteration order breaks exact ties and
@@ -83,8 +114,8 @@ function comparePosition(a: Candidate, b: Candidate): number {
 
 /** Search one orientation without allocating absolute contour copies where
  * the mask rejects the point or the candidate exceeds the tile bounds. */
-function choosePlacement(item: PackFootprint, turn: PackTurn, raster: UvPackRaster, placed: readonly PackShape[],
-  { usable, gap }: UvPackSearchInput, budget: SearchBudget): Candidate | undefined {
+function choosePlacement(item: UvPackItem, turn: PackTurn, { usable, raster, placed, tile }: PreparedBin,
+  gap: number, budget: SearchBudget): Candidate | undefined {
   const rotated = rotatePackShape(item.shape, turn)
   const [l, b, r, t] = rotated.bounds, width = r - l, height = t - b
   const [minX, minY, right, top] = usable, maxX = right - width, maxY = top - height
@@ -97,7 +128,16 @@ function choosePlacement(item: PackFootprint, turn: PackTurn, raster: UvPackRast
     const near = placed.filter(shape => packBoundsDistance(bounds, shape.bounds) <= gap)
     const shape = translatePackShape(local, x, y)
     if (near.every(obstacle => packPairFits(shape, obstacle, gap)))
-      return { shape, placement: { id: item.id, turn, offset: [x - l, y - b] } }
+      return { shape, placement: { id: item.id, tile, turn, offset: [x - l, y - b] } }
+  }
+
+  if (item.anchor) {
+    const [u, v] = rotatePackPoint(item.anchor.from, turn)
+    const x = l + item.anchor.at[0] - u, y = b + item.anchor.at[1] - v
+    if (x < minX - PACK_PIXEL_TOLERANCE || x > maxX + PACK_PIXEL_TOLERANCE
+      || y < minY - PACK_PIXEL_TOLERANCE || y > maxY + PACK_PIXEL_TOLERANCE) return
+    spend()
+    return candidate(x, y)
   }
 
   // Try one exact region corner even when it falls between raster lines.

@@ -1,6 +1,7 @@
 import type { ModelContentInstance, ModelInventory } from '../content/types'
 import { patchImportedCornerPoints } from './importedUvCornerPatch'
 import type { UvCornerJoin, UvCornerWriteOptions } from './uvCornerEdit'
+import { uvPackingFaces } from './pack/uvPackingSource'
 import { MATERIAL_TEXTURE_PORTS, type MaterialTexturePortId } from '../material/materialGraph'
 import { applyUvChannelEdit, patchUvEdges, patchUvWinding, MODEL_UV_ATTRIBUTES, validUvChannelHeader, validUvPoint, type ModelUvChannel, type ModelUvEdit, type UvEdgeEdit, type UvPin, type UvPoint } from './modelUvChannels'
 
@@ -125,6 +126,8 @@ export function assertImportedUvInventory(instance: ModelContentInstance, invent
           throw new Error('A UV edge is missing from this mesh revision.')
         if (Object.keys(channel.winding ?? {}).some(id => mesh.triangleCount > IMPORTED_UV_FACE_LIMIT || Number(id.slice(1)) >= mesh.triangleCount))
           throw new Error('A UV winding face is missing from this mesh revision.')
+        if (uvPackingFaces(channel.packing).some(id => mesh.triangleCount > IMPORTED_UV_FACE_LIMIT || Number(id.slice(1)) >= mesh.triangleCount))
+          throw new Error('A pack policy face is missing from this mesh revision.')
         if (Object.keys(channel.pins ?? {}).some(id => mesh.triangleCount > IMPORTED_UV_FACE_LIMIT
           || importedUvCornerIndex(id) >= mesh.triangleCount * 3)) throw new Error('A UV pin is missing from this mesh revision.')
         if (channel.corners && (mesh.triangleCount > IMPORTED_UV_FACE_LIMIT

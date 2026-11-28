@@ -214,7 +214,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
     }, {
       world: uvWorld,
       selectFaces: uvSelection.selectFaces,
-      topology: uvTopology, pins: uvChannel?.pins, physicalUv,
+      topology: uvTopology, pins: uvChannel?.pins, packing: uvChannel?.packing, physicalUv,
     })
   const uvViewportSelection = projectionScope && uvTopology && selection
     ? { target: { ...selection, meshId: importedMesh?.id }, topology: uvTopology,
@@ -243,7 +243,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
   const [qualityLayer, setQualityLayer] = useState<UvQualityLayer>('off')
   const qualityBasis = draft.getCommittedScene()
   const quality = useModelUvQuality({ scope: projectionScope, basis: qualityBasis, topology: displayedTopology,
-    selected: uvSelection.atlasFaces, resolution: projection.frame.aspect, physical: physicalUv },
+    selected: uvSelection.atlasFaces, resolution: projection.frame.aspect, physical: physicalUv, packing: displayedChannel?.packing },
     () => uvWorld(qualityBasis.layers[0].model3d!))
   const qualityColors = useMemo(() => uvQualityColors(quality.state?.report, qualityLayer), [quality.state?.report, qualityLayer])
   const uvPoints = useMemo(() => uvTopology ? Array.from(uvTopology.points.keys()) : Object.keys(uvChannel?.points ?? {}), [uvTopology, uvChannel])
@@ -524,7 +524,8 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
           selection={uvSelection} projection={projection} disabled={uvDisabled} onEdit={applyUvEdit} />}
         {displayedTopology && uvChannel && <ModelUvQualityControls projection={projection} quality={quality}
           selection={uvSelection} layer={qualityLayer} onLayer={setQualityLayer} disabled={uvDisabled} />}
-        {uvTopology && uvChannel && <ModelUvPackControls projection={projection} disabled={uvDisabled} />}
+        {uvTopology && uvChannel && <ModelUvPackControls projection={projection} channel={uvChannel} topology={uvTopology}
+          disabled={uvDisabled} onEdit={applyUvEdit} />}
         {displayedTopology && uvChannel && <ModelUvTransformControls topology={displayedTopology} selection={uvSelection}
           projection={projection} disabled={uvDisabled} />}
         {uvTopology && uvChannel && <ModelUvJoinControls topology={uvTopology} selection={uvSelection} projection={projection} disabled={uvDisabled} />}

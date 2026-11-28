@@ -89,7 +89,7 @@ function UvAreaFacts({ totals, unit, label }: { totals: UvAreaTotals; unit: stri
   return <dl className={styles.facts} aria-label={label}>
     <dt>Surface area</dt><dd>{totals.surfaceArea.toFixed(4)} {unit === 'px/m' ? 'm²' : unit === 'px/normalized unit' ? 'normalized units²' : 'local units²'}</dd>
     <dt>UV area</dt><dd>{totals.uvArea.toFixed(5)} UV²</dd>
-    <dt>Pixel area</dt><dd>{totals.pixelArea.toFixed(2)} px²</dd>
+    <dt>{totals.incompletePixels ? 'Known pixel area' : 'Pixel area'}</dt><dd>{totals.pixelArea.toFixed(2)} px²</dd>
     <dt>Texel density</dt><dd>{totals.density === undefined ? 'Unavailable' : `${totals.density.toFixed(2)} ${unit}`}</dd>
   </dl>
 }

@@ -16,11 +16,11 @@ export interface PackShape {
 /** Union real source UV triangles in target pixels, retaining internal voids.
  * Merge in a balanced order to avoid growing one contour per triangle. The
  * caller owns winding/collapse admission before asking for solid geometry. */
-export function uvPackShape(triangles: readonly UvLayoutTriangle[], [width, height]: UvPoint): PackShape | undefined {
+export function uvPackShape(triangles: readonly UvLayoutTriangle[], [width, height]: UvPoint, [originU, originV]: UvPoint = [0, 0]): PackShape | undefined {
   let level: MultiPolygon[] = []
   for (const { uv } of triangles) {
     if (!signedUvDoubleArea(uv)) continue
-    const ring = uv.map(([u, v]): Pair => [u * width, v * height])
+    const ring = uv.map(([u, v]): Pair => [(u - originU) * width, (v - originV) * height])
     level.push([[[...ring, ring[0]]]])
   }
   while (level.length > 1) {
@@ -51,6 +51,22 @@ function measurePackShape(polygons: MultiPolygon): PackShape {
 /** Rectangular comparison footprint or protected rectangular region. */
 export function packRectangle([l, b, r, t]: PackRect): PackShape {
   return { bounds: [l, b, r, t], area: (r - l) * (t - b), polygons: [[[[l, b], [r, b], [r, t], [l, t], [l, b]]]] }
+}
+
+/** Clip an obstacle to one texture image so separate UDIM tiles do not
+ * impose padding on each other. Exact tile-edge touches have no area. */
+export function clipPackShape(shape: PackShape, region: PackRect): PackShape | undefined {
+  const [l, b, r, t] = shape.bounds
+  if (l >= region[2] || b >= region[3] || r <= region[0] || t <= region[1]) return undefined
+  if (l >= region[0] && b >= region[1] && r <= region[2] && t <= region[3]) return shape
+  const polygons = polygonClipping.intersection(shape.polygons, packRectangle(region).polygons)
+  return polygons.length ? measurePackShape(polygons) : undefined
+}
+
+/** Uniform pixel-space scaling before rotation. Every caller also applies
+ * this factor to source UV corners and attached soft pin targets. */
+export function scalePackShape(shape: PackShape, factor: number): PackShape {
+  return factor === 1 ? shape : measurePackShape(shape.polygons.map(polygon => polygon.map(ring => ring.map(([x, y]) => [x * factor, y * factor]))))
 }
 
 /** Reserve the interiors of holes when nesting is disabled. The authored

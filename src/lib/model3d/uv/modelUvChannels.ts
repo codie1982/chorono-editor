@@ -1,3 +1,7 @@
+import { validUvPacking, type UvPackingSource } from './pack/uvPackingSource'
+import { MAX_UV_COORDINATE } from './uvTiles'
+
+export { MAX_UV_COORDINATE } from './uvTiles'
 export type UvPoint = readonly [u: number, v: number]
 export type UvWinding = 1 | -1
 export type UvWindingPatch = Readonly<Record<string, UvWinding | null>>
@@ -6,7 +10,6 @@ export type UvWindingPatch = Readonly<Record<string, UvWinding | null>>
 export interface UvPin { readonly uv: UvPoint; readonly weight?: number }
 
 export const MODEL_UV_ATTRIBUTES = ['uv', 'uv1', 'uv2', 'uv3'] as const
-export const MAX_UV_COORDINATE = 4096
 
 /** A U-right/V-up channel. The display name and list order are independent
  * of the mesh-local identity and stable render attribute. */
@@ -22,6 +25,7 @@ export interface ModelUvChannel {
   /** Expected winding on authored faces. Absent faces retain the legacy
    * winding inferred from their chart. Stable face IDs survive UV cuts. */
   winding?: Readonly<Record<string, UvWinding>>
+  packing?: UvPackingSource
 }
 
 export type ModelUvEdit =
@@ -30,13 +34,14 @@ export type ModelUvEdit =
   | { kind: 'reorder'; channelId: string; offset: -1 | 1 }
   | { kind: 'point'; channelId: string; pointId: string; uv: UvPoint }
   | { kind: 'pins'; channelId: string; values: Readonly<Record<string, UvPin | null>> }
+  | { kind: 'packing'; channelId: string; value: UvPackingSource }
 
 /** Validate the fields shared by native and imported channel records. */
 export function validUvChannelHeader(channel: ModelUvChannel, ids: ReadonlySet<string>, sets: ReadonlySet<number>): boolean {
   return !!channel && typeof channel.id === 'string' && /^uv_[a-zA-Z0-9_]{1,60}$/.test(channel.id) && !ids.has(channel.id)
     && typeof channel.name === 'string' && !!channel.name.trim() && channel.name.length <= 60
     && Number.isInteger(channel.set) && !!MODEL_UV_ATTRIBUTES[channel.set] && !sets.has(channel.set)
-    && validUvEdges(channel.seams) && validUvEdges(channel.cuts) && validUvPins(channel.pins) && validUvWinding(channel.winding)
+    && validUvEdges(channel.seams) && validUvEdges(channel.cuts) && validUvPins(channel.pins) && validUvWinding(channel.winding) && validUvPacking(channel.packing)
     && !!channel.points && typeof channel.points === 'object' && !Array.isArray(channel.points)
 }
 
@@ -148,6 +153,10 @@ export function applyUvChannelEdit<T extends ModelUvChannel>(source: readonly T[
     case 'point':
       if (!ownsPoint(channel, edit.pointId)) throw new Error('The UV point no longer exists.')
       channels[index] = { ...channel, points: { ...channel.points, [edit.pointId]: [...edit.uv] } }
+      break
+    case 'packing':
+      if (!validUvPacking(edit.value)) throw new Error('Invalid UV pack metadata.')
+      channels[index] = { ...channel, packing: edit.value }
       break
   }
   return { channels, selected }

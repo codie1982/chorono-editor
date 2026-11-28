@@ -2,6 +2,7 @@ import { Mesh, MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial, Sh
 import { MODEL_TEXTURE_INPUTS } from '../material/materialTextureInputs'
 import { sameModelTextureSampling } from './ModelGraphTextures'
 import { modelTextureImage } from './modelTextureImage'
+import type { GlbUvLayout } from '../uv/pack/glbUvLayouts'
 
 export type GlbMaterialCapability = 'native' | 'baked' | 'approximate' | 'needs-bake' | 'unsupported'
 
@@ -23,6 +24,7 @@ export interface ModelGlbReport {
   sources: readonly { instance: string; revision: string; clipId?: string; clipTimeMs?: number }[]
   materials: readonly GlbMaterialReport[]
   blockers: readonly string[]
+  uvLayouts?: readonly GlbUvLayout[]
 }
 
 /** Compare prepared channels against the metallic/roughness sampler shared

@@ -6,7 +6,7 @@ import { basename, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { _electron as electron } from 'playwright'
-import { liveUnwrapFixture, textureGraphFixture, uvBrushFixture, uvJoinFixture, uvPackFixture, uvQualityFixture, uvTransformFixture, workspaceFixture } from './workspace-fixture.mjs'
+import { liveUnwrapFixture, textureGraphFixture, uvBrushFixture, uvJoinFixture, uvPackFixture, uvQualityFixture, uvTransformFixture, uvUdimFixture, workspaceFixture } from './workspace-fixture.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const desktopOutput = process.env.CHORONO_DESKTOP_OUTPUT_ROOT ?? join(root, 'build', 'desktop')
@@ -3485,6 +3485,160 @@ async function exerciseUvPack(application, page, profile, screenshot, previousPr
   console.log(`UV Pack ${hole ? 'frame' : 'notch'}: 4K gap, contour admission, immutable density, Cancel/Undo/Redo, portable reopen and binary Checker verified.`)
 }
 
+/** T33/T37/T41. Prove independent locks in a region that requires rotation,
+ * then pack a second island across heterogeneous UDIM tile dimensions. */
+async function exerciseUvUdim(application, page, profile, screenshot, previousProject) {
+  const name = 'UDIM layouts'
+  const { mode, go, pickPatch, exportPatch } = await openUvVerificationPatch(application, page, profile, name, 'UdimPatch', uvUdimFixture())
+  const baseline = await exportPatch('uv-udim-source.glb')
+  await go('Modeling')
+  await calibrateUvWidth(page, 1.125 + 600 / 4096)
+  await go('UV')
+  const uv = page.getByRole('region', { name: 'UV inspector', exact: true })
+  const panel = uv.getByRole('region', { name: 'Pack UV Islands', exact: true })
+  const atlas = page.getByRole('region', { name: 'UV layout', exact: true })
+  const viewport = page.getByRole('region', { name: '3D viewport 1', exact: true })
+  const selection = uv.getByRole('region', { name: 'UV selection', exact: true })
+  const quality = uv.getByRole('region', { name: 'UV Quality', exact: true })
+  const box = name => panel.getByRole('textbox', { name, exact: true })
+  const check = name => panel.getByRole('checkbox', { name, exact: true })
+  const button = name => panel.getByRole('button', { name, exact: true })
+  const atlasTile = atlas.getByRole('combobox', { name: 'Atlas tile', exact: true })
+  const destination = panel.getByRole('combobox', { name: 'Pack destination', exact: true })
+  const allowed = panel.getByRole('listbox', { name: 'Allowed island tiles', exact: true })
+  const undo = page.getByRole('button', { name: 'Undo', exact: true }).last(), redo = page.getByRole('button', { name: 'Redo', exact: true }).last()
+  const choose = ids => selection.getByRole('listbox', { name: 'UV islands', exact: true }).selectOption(ids)
+  const useIslands = () => selection.getByRole('combobox', { name: 'UV component', exact: true }).selectOption('island')
+  const openPack = async () => { if (!(await button('Preview pack').isVisible())) await panel.locator('summary').first().click() }
+  const openLocks = async () => { if (!(await check('Lock island position').isVisible())) await panel.getByText('Island pack locks', { exact: true }).click() }
+  const snap = async label => {
+    if (screenshot) await page.screenshot({ path: join(desktopOutput, `3d-uv-udim-${label}.png`), animations: 'disabled' })
+  }
+  const point = async id => {
+    const node = atlas.locator(`[data-uv-point="${id}"]`)
+    return [Number(await node.getAttribute('cx')), Number(await node.getAttribute('cy'))]
+  }
+  const assertLocks = async rotation => {
+    for (const key of ['position', 'scale', 'tile']) assert.equal(await check(`Lock island ${key}`).isChecked(), true)
+    assert.equal(await check('Lock island rotation').isChecked(), rotation)
+  }
+  const analyzeCompanion = async () => {
+    const analyze = quality.getByRole('button', { name: 'Analyze UVs', exact: true })
+    if (!(await analyze.isVisible())) await quality.locator('summary').first().click()
+    await analyze.click()
+    await quality.getByText('240000.00 px²', { exact: true }).first().waitFor()
+    await quality.getByText('4096.00 px/m', { exact: true }).first().waitFor()
+  }
+
+  await viewport.getByRole('button', { name: 'Frame selection', exact: true }).click()
+  await openPack()
+  await enterNumber(box('Pack texture width'), 4096)
+  await enterNumber(box('Pack texture height'), 4096)
+  await panel.getByText('UDIM tile dimensions', { exact: true }).click()
+  await enterNumber(box('UDIM width (px)'), 2048)
+  await button('Save tile dimensions').click()
+  await destination.getByRole('option', { name: '1002 · 2048 × 1024 px' }).waitFor({ state: 'attached' })
+  await useIslands()
+  await choose('i0')
+  await openLocks()
+  for (const key of ['position', 'scale', 'tile', 'rotation']) await check(`Lock island ${key}`).check()
+  await assertLocks(true)
+  await panel.getByText('Region and search', { exact: true }).click()
+  await check('Pack into a custom region').check()
+  for (const [field, value] of [['min U', .3125], ['min V', .125], ['max U', .5625], ['max V', .5625]])
+    await enterNumber(box(`Pack region ${field}`), value)
+  await enterNumber(box('Scale unlocked islands (%)'), 50)
+  const unrotated = await point('p0')
+  await button('Preview pack').click()
+  await panel.getByRole('alert').filter({ hasText: 'No complete contour layout' }).waitFor()
+  assert.deepEqual(await point('p0'), unrotated)
+  await check('Lock island rotation').uncheck()
+  await assertLocks(false)
+  await button('Preview pack').click()
+  await button('Apply pack').waitFor()
+  assert.deepEqual(await point('p0'), [20 + 2208 * 280 / 4096, 300 - 608 * 280 / 4096])
+  await button('Cancel pack').click()
+  assert.deepEqual(await point('p0'), unrotated)
+  await button('Preview pack').click()
+  await button('Apply pack').click()
+  await assertLocks(false)
+
+  await check('Pack into a custom region').uncheck()
+  await enterNumber(box('Scale unlocked islands (%)'), 100)
+  await check('Allow quarter turns').uncheck()
+  await choose('i2')
+  await allowed.selectOption('1002')
+  await analyzeCompanion()
+  await choose([])
+  await destination.selectOption('1002')
+  await button('Preview pack').click()
+  await panel.getByRole('alert').filter({ hasText: 'No requested tile satisfies the pack locks for UV island i0' }).waitFor()
+  await destination.selectOption('')
+  await button('Preview pack').click()
+  await panel.getByText('i2 · 1001 → 1002 · 100.0% texel density', { exact: true }).waitFor()
+  await atlasTile.selectOption('1002')
+  const packed = [20 + 4 * 280 / 2048, 300 - 4 * 280 / 1024]
+  assert.deepEqual(await point('p4'), packed)
+  await button('Apply pack').scrollIntoViewIfNeeded()
+  await snap('preview')
+  await button('Apply pack').click()
+  await undo.press('Enter')
+  assert.notDeepEqual(await point('p4'), packed)
+  await redo.press('Enter')
+  assert.deepEqual(await point('p4'), packed)
+  await choose('i2')
+  await analyzeCompanion()
+
+  const filename = 'uv-udim-packed.glb'
+  const output = await exportPatch(filename)
+  assert.deepEqual(output.stream.map(entry => entry.position), baseline.stream.map(entry => entry.position))
+  const companion = ({ position }) => position[0] >= 1.125
+  assert.equal(glbDrawUvArea(output.stream.filter(companion)) * 2048 * 1024,
+    glbDrawUvArea(baseline.stream.filter(companion)) * 4096 ** 2)
+  assert.equal(glbDrawUvArea(output.stream.filter(entry => !companion(entry))) * 4096 ** 2, 1600 * 768)
+  assert.equal(Math.min(...output.stream.filter(companion).map(({ uv }) => uv[0])), 1 + 4 / 2048)
+  assert.equal(Math.max(...output.stream.filter(companion).map(({ uv }) => uv[1])), 1 - 4 / 1024)
+  const material = output.glb.materials[output.primitive.material].pbrMetallicRoughness
+  assert.deepEqual(await readGlbImagePixels(page, output.path, output.glb, material.baseColorTexture, [[16, 16], [48, 16]]),
+    [[19, 52, 74, 255], [242, 241, 208, 255]])
+  if (screenshot) await writeFile(join(desktopOutput, filename), output.bytes)
+  const report = page.getByRole('region', { name: 'GLB material report', exact: true })
+  await report.getByText('UDIM export mapping', { exact: true }).click()
+  await report.getByText(/TEXCOORD_0.*1002 2048 × 1024 px/).waitFor()
+  await snap('export')
+
+  await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
+  const saved = join(profile, 'uv-udim.chorono.json')
+  const project = await saveProject(application, page, saved)
+  const instance = project.projectModelScenes.find(item => item.name === name).model3d.content.instances.primary
+  const channel = Object.values(instance.meshUvs)[0].g0.channels[0]
+  assert.deepEqual(channel.packing.tiles, { 1001: [4096, 4096], 1002: [2048, 1024] })
+  assert.deepEqual(channel.packing.rules, [
+    { faces: ['f0', 'f1'], policy: { position: true, scale: true, tile: 1001 } },
+    { faces: ['f2', 'f3'], policy: { allowed: [1002] } },
+  ])
+  await mode('2D Graphics')
+  await openUvVerificationProject(page, saved)
+  await mode('3D Modeling')
+  await page.getByRole('list', { name: 'Project 3D scenes' }).getByRole('button', { name, exact: true }).dblclick()
+  await pickPatch()
+  await go('UV')
+  await openPack()
+  await atlasTile.selectOption('1002')
+  assert.deepEqual(await point('p4'), packed)
+  await useIslands()
+  await choose('i0')
+  await openLocks()
+  await assertLocks(false)
+  await choose('i2')
+  assert.equal(await allowed.inputValue(), '1002')
+  await analyzeCompanion()
+  await page.getByRole('button', { name: /Back$/ }).click()
+  await mode('2D Graphics')
+  await openUvVerificationProject(page, previousProject)
+  console.log('UV UDIM: independent locks, multi-tile atlas, calibrated density, Undo/Redo, portable reopen and raw Checker GLB coordinates verified.')
+}
+
 /** Verify the 2D rail's keyboard navigation, menu parity and left popover. */
 async function exerciseDesktopChrome(application, page, screenshot) {
   const menuBar = page.getByRole('navigation', { name: 'Application menu' })
@@ -3960,6 +4114,7 @@ async function smoke() {
     await exerciseUvBrush(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
     await exerciseUvPack(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
     await exerciseUvPack(application, page, profile, screenshot, join(profile, 'saved.chorono.json'), true)
+    await exerciseUvUdim(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
     await page.getByRole('status', { name: 'Local recovery' }).filter({ hasText: 'Saved locally' }).waitFor()
     await application.close()
     application = undefined

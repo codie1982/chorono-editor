@@ -5,6 +5,7 @@ import type { useModelUvProjection } from './useModelUvProjection'
 import type { useModelUvQuality } from './useModelUvQuality'
 import type { useModelUvSelection } from './useModelUvSelection'
 import type { UvQualityLayer } from './uvQualityColors'
+import { BASE_UV_TILE } from '@/lib/model3d/uv/uvTiles'
 import { ModelUvQualityReport } from './ModelUvQualityReport'
 import { ModelNumber } from '../ModelNumber'
 import styles from '../ModelTaskWorkspace.module.css'
@@ -24,17 +25,20 @@ export function ModelUvQualityControls({ projection, quality, selection, layer, 
   const [weight, setWeight] = useState<'area' | 'island'>('area')
   const { density, frame } = projection, { state } = quality
   const [w, h] = frame.aspect ?? [1024, 1024]
+  const explicitBase = quality.packing?.tiles[BASE_UV_TILE]
   const locked = disabled || projection.blocked || !!projection.data
   const islands = selection.mode === 'island' ? selection.atlas : []
   return <section aria-label="UV Quality" className={styles.section}>
     <details>
       <summary className={styles.muted}>UV Quality</summary>
       <div className={styles.uvActions}>
-        <ModelNumber label="Measure texture width" value={w} min={1} max={32768} step={1} disabled={locked}
+        <ModelNumber label="Measure texture width" value={explicitBase?.[0] ?? w} min={1} max={32768} step={1} disabled={locked || !!explicitBase}
           onChange={value => projection.onFrame({ ...frame, aspect: [Math.round(value), h] })} />
-        <ModelNumber label="Measure texture height" value={h} min={1} max={32768} step={1} disabled={locked}
+        <ModelNumber label="Measure texture height" value={explicitBase?.[1] ?? h} min={1} max={32768} step={1} disabled={locked || !!explicitBase}
           onChange={value => projection.onFrame({ ...frame, aspect: [w, Math.round(value)] })} />
       </div>
+      {Object.keys(quality.packing?.tiles ?? {}).some(tile => Number(tile) !== BASE_UV_TILE) &&
+        <p className={styles.muted}>Measurements use each configured UDIM tile’s resolution.</p>}
       <ModelNumber label="Anisotropy limit" value={limit} min={1} max={100} step={.1} disabled={disabled || state?.pending}
         onChange={value => { quality.clear(); setLimit(value) }} />
       <ModelNumber label="UV target density (px/m)" value={target} min={.1} max={1000000} step={1} disabled={locked || !density.physical}
