@@ -30,7 +30,7 @@ aynı değildir. T kimlikleri PDF'den korunur; yeni sınıf/şema adları öneri
 
 | Teslim | Ana plan karşılığı | Sürüm ve sınır |
 | --- | --- | --- |
-| AN-F1 temel karakter | Q0 kaynak/komut, Q1-O skin denemesi ve Q4'ün temel rig/clip dilimi; G3D4 ilk teslim | v0.6.5 / V6-A. Hazır sabit topolojili humanoid ile uçtan uca; bütün Q2/Q3 sanat üretimini beklemez. |
+| AN-F1 temel karakter | Q0 kaynak/komut, Q1-O skin denemesi ve Q4'ün temel rig/clip dilimi; G3D4 ilk teslim | v0.6.5 / V6-A editör ve paket kabulü, v0.8.0 A7 Game önizlemesi. Hazır sabit topolojili humanoid ile uçtan uca; bütün Q2/Q3 sanat üretimini beklemez. |
 | AN-F2 üretim araçları | Q4 ileri kontrol, corrective, katman ve temas | Sürüm atanmadı. Gait/Footstep ayrıca seçilen ek pakettir. |
 | AN-F3 uzmanlık paketleri | İleri karakter işleri; Game, Render ve SIM10 ile açık adapter'lar | Sürüm atanmadı. Mocap, Flow, Population ve deformasyon ayrı kapılar. |
 | Q5 final üretim | Aynı hareket kaynaklarından yüksek kaliteli render/2D bağlantısı | AN-F1 native klip bake'i bütün Q5 final kuyruk/300 kare kabulünü tamamlamaz. |
@@ -41,13 +41,12 @@ ilan edilmez. İlk fixture'ın kendi skin/morph/bind uyumluluğu zorunludur.
 Q1-O tek corrective iç denemesi ve Q2-D sınırlı kavrama fixture'ı korunur;
 bunlar genel Corrective Editor veya Contact Track teslimi değildir.
 
-AN-F1'in Game kabulü tek karakter + düz zemin + in-place idle/walk/run ve
-basit crossfade'dir. v0.6.5'te ortak component/Play/Stop üzerinde dar karakter
-önizleme adapter'ı teslim edilir; hazır yoksa A7'de geliştirilir. Bu kabul
-v0.9.0'a ertelenmez. Genel Game3D dünya/physics/query/navigasyon, iki oda,
-mobile dağıtımı ve tam state machine [v0.9.0](v0.9.0-master-plan.md) kapsamını
-korur. Mevcut gizli Game menüsü gerekçe gösterilerek kabul atlanmaz; Animation'dan
-**Game önizlemesi** girişi aynı Game oturumunu açar, ikinci runtime kurmaz.
+AN-F1'in editör ve Character Package kabulü v0.6.5 A8'dedir. Tek
+karakter, düz zemin ve in-place idle/walk/run crossfade içeren A7
+v0.8.0 Game önizlemesine taşındı. Animation girişi ortak Game Play/Stop
+oturumunu kullanır.
+Genel Game3D dünya, fizik, query, navigasyon ve dağıtım
+[v0.9.0](v0.9.0-master-plan.md) kapsamındadır.
 
 ## 3. Çalışma alanı ve kaynak sahipliği
 
@@ -155,10 +154,11 @@ bu sonuçların ürün sentezidir, veri tabanının hazır Chorono tasarımı de
 
 A0 envanteri kısmen doğrulandı. A1 kabuk dilimi v0.6.5 dalında uygulandı.
 İçe aktarılmış iskelet için A1–A2'nin ilk dilimi kayıtlı iki kemik IK'dir.
-Geniş karakter kaynak şeması ve A2–A8 ürün kabulü açık. Mevcut modüller
+A0–A6 dilimlerinin birleşik humanoid kabulü A8’de açıktır. Mevcut modüller
 ve test kanıtı [kod denetiminde](#9-v060-kod-denetimi) kayıtlıdır.
 Uygulama sırası A0 → A1 → A2/A3 → A4 → A5 →
-A6 → A7 → A8 sırası; A2 ve A3 A1'in ortak kaynağını kullanır.
+A6 → A8 olarak ilerler. A2 ve A3 A1’in ortak kaynağını kullanır.
+A7, v0.8.0’da G8-3, G8-5 ve G8-6 üzerine alınır.
 
 | Kart | İş ve modül sınırı | Bağımlılık / kabul |
 | --- | --- | --- |
@@ -169,8 +169,8 @@ A6 → A7 → A8 sırası; A2 ve A3 A1'in ortak kaynağını kullanır.
 | A4 Temel yüz | Jaw joint ve eye yönleri; aynı topolojide mesh-local blink/smile deltasını skin öncesi uygula. Yedi kanallı örnek profil. | A2/A3. v0.6.5 statik ilk dilim uygulandı. [Yüz kaynağı ve kullanım](#14-a4-temel-yüz-kontrolleri). Klip keyleme A5 kapsamında. |
 | A5 Poz ve elle klip | T03 adlandırılmış pozlar, scalar yüz ve quaternion eklem key’leri, mevcut süre/loop ve iki klip geçiş önizlemesi. | A4. [A5 kaynak ve önizleme sözleşmesi](#15-a5-poz-kaydı-ve-klip-geçişi). |
 | A6 Paket/clone/bake | T04/T24/T25: taşınabilir Character Package, doğrulama, karakter kopyası ve joint/morph bake. | A5. [Paket kaynağı ve oynatma sözleşmesi](#16-a6-character-package). |
-| A7 Dar Game önizlemesi | V6-M Play/Stop oturum sınırı içinde Character Package yükleme, tick/controller ve karakter çizim adapter'ı. Tek karakter/düz zemin, idle/walk/run in-place crossfade. | A6 ve V6-M. Mevcut `DesktopGameWorkspace` 2D kompozisyonu oynatır. Karakter paketi girişi ve Movement bağlantısı A7 işidir. Önceki tamamlanmış tick hızı, iki instance ve Stop temizliği doğrulanır. |
-| A8 Birleşik kabul | Paketlenmiş Electron, UI/MCP, destekli render, portable ve native runtime/compat kontrolü. | A0–A7. F1-01–07 ve aşağıdaki ölçümler gerçek kanıtla geçer; sürüm adayı commit'i kaydedilir. |
+| A7 Dar Game önizlemesi | v0.8.0 ana planının §3.2 bölümüne taşındı. | A6 Character Package, G8-3 önizleme, G8-5 Play/Stop ve G8-6 Movement. F1-06 ve F1-07 Game oynatma kısmı v0.8.0’da doğrulanır. |
+| A8 Birleşik kabul | v0.6.5’te ortak humanoid ile A0–A6 editör, Character Package ve destekli render kabulü. | F1-01–05 ve F1-07 paket kısmı. Paketli Electron, UI/MCP, çıktı ve uyumluluk kanıtları sürüm adayı commit’ine bağlanır. |
 
 Yeni domain işi `model3d` içindeki cohesive rig/skin/face/animation sahiplerinde;
 React/GPU/transport adapter'ları dış sınırda kalır. Önce mevcut public helpers
@@ -232,8 +232,8 @@ runtime/render profiliyle doğrulanır.
 | F1-03 | Jaw/blink/smile/bakış birlikte; nötre dönüş ve tek uygulanan joint/morph hareketi. |
 | F1-04 | Poz/clip save/open ve Undo/Redo; kimlik/revision, matris ve sampled pose korunur. |
 | F1-05 | İki instance: kontrol ve zaman bağımsız; asset/dış hedef paylaşımı doğru. |
-| F1-06 | Idle/walk/run + crossfade Game önizlemesi; actor delta bir kez, Stop sonrası kaynak değişmez. |
-| F1-07 | F2/F3 modülleri kapalı/offline paket açılır ve oynar; ileri editöre runtime bağımlılığı yok. |
+| F1-06 | v0.8.0 A7. Idle/walk/run ve crossfade, aktör yerleşiminin tek yazarı ve Stop sonrası kaynak korunumu. |
+| F1-07 | v0.6.5 A8, AN-F2/F3 kapalıyken çevrimdışı paketi açar, düzenlenebilir kaynağı çıkarır ve bake edilmiş kareyi destekli 3D çizimde doğrular. v0.8.0 A7, aynı paketin Game içinde çevrimdışı oynatılmasını doğrular. |
 
 A8 ayrıca eski Rig dock tercihini taşıma, dört görevde boş/tek/çoklu
 seçim, paint cancel, bozuk/missing asset, stale bind/bake, klavye-only,
@@ -270,8 +270,8 @@ olduğu için sürüm kararı v0.6.0 kaynakları üzerinden denetlendi.
 | A4 · Morph önizlemesi | `ModelRigTools.tsx` hazır morph ağırlıklarını test pozuna yazıyor. `ModelComposition.ts` bu pozu yalnız inspection sırasında uyguluyor. | Jaw/eye ve blink/smile bağları, yedi kanalın kalıcı kaydı, keyleme ve aynı mesh üzerinde morph/skin kabulü eksik. Mevcut desktop fixture skin ve Smile hedefini farklı mesh'lerde taşıyor. |
 | A5 · Özel 3D klip editörü | `ModelContentTimeline.tsx`, `ModelClipDraft.ts` ve `ModelContentAnimation.ts` Timeline/Dope/Curve, sınırlı key türleri ve özel klip/Undo akışı veriyor. `ModelPose.ts` bir native klibi açık zamanda örnekliyor. | Poz kütüphanesi, kayıtlı kemik/control quaternion ve yüz kanalları ile iki klip crossfade eksik. Var olan `native.timeMs` key'i klibin saatini değiştirir. Joint rotasyonu veya morph ağırlığı authoring yerine geçmez. |
 | A6 · Sahne kaydı ve model instance | `modelClipIntegration.test.ts` portable sahne yeniden açılışını, model kopyasını ve tek Undo'yu kapsıyor. `ModelComposition.exportGlb()` mevcut kareyi `animations: []` ile aktarıyor. | Character Package, rig/clip bağımlılık doğrulaması, joint/morph bake ve bake edilmiş kanalların sahipliği eksik. Basic/native runtime boxed 3D çıktısını açıkça reddediyor (`modelCapabilities.ts`). |
-| A7 · 2D oynatma kabuğu | `DesktopGameWorkspace.tsx` mevcut kompozisyonu `ChoronoView` ile oynatıyor. `DesktopModeSelector.tsx` Game'i kullanıcı menüsünde açmıyor. | Karakter paketi, Animator/Movement ve tick/render adapter'ı ile Animation'daki önizleme girişi henüz yok. v0.9.0 genel Game3D bağımlılığı kurulmadan V6-A içinde teslim edilir. |
-| A8 · Mevcut regresyon doğrulandı | Aşağıdaki birim/entegrasyon ve Chrome kare karşılaştırmaları geçti. | F1-01–07, paketli Electron, gerçek humanoid zinciri ve karakter Game oturumu kabulü açık. |
+| A7 · 2D oynatma kabuğu | `DesktopGameWorkspace.tsx` mevcut kompozisyonu `ChoronoView` ile oynatıyor. `DesktopModeSelector.tsx` Game'i kullanıcı menüsünde açmıyor. | Karakter paketi, Animator/Movement ve tick/render adapter'ı ile Animation'daki önizleme girişi henüz yok. Bu bağlantı v0.8.0 A7’ye taşındı. |
+| A8 · Mevcut regresyon doğrulandı | Aşağıdaki birim/entegrasyon ve Chrome kare karşılaştırmaları geçti. | F1-01–05 ve F1-07 paket kısmı v0.6.5 A8’de, F1-06 ve F1-07 Game oynatma kısmı v0.8.0 A7’de açık. |
 
 **Kabul kanıtı.** v0.6.0 kaynak arşivinde 73 hedefli test dosyasında 356 test
 geçti. İlk koşuda 354 test geçti. Yerel dinleme izni isteyen Render istemcisi
@@ -284,12 +284,12 @@ AN-F1 kabulü açık kalır.
 
 Kardeş depo uyumluluk kontrolü geçti. Mevcut matris, Web Player/Runtime 0.2.0
 için kutulu 3D'yi koşullu, Android/iOS için desteksiz gösteriyor. Character
-Package desteği A7–A8 ile ayrıca ölçülür.
+Package açma ve çizim A8’de, Game oynatma A7’de ayrıca ölçülür.
 
 F1-01, F1-04 ve F1-05 için IK önizleme, portable klip/Undo ve model instance
 kanıtları var. F1-02 ve F1-03 için hazır skin/morph oynatma doğrulandı. Bu
 beş kapı karakter kaynak komutları ve ortak humanoid fixture'ını bekliyor.
-F1-06 ve F1-07, Character Package ve Game oynatma yolunun kurulmasını bekliyor.
+F1-06 ve F1-07 Game oynatma kısmı v0.8.0 A7 kabulünde izlenir. F1-07 paket kısmı v0.6.5 A8’dedir.
 
 **Faz 2 ve 3.** Wire Parameters'ın bağımlılık sırası, mevcut key zamanlaması
 ve 2D araçlar teknik başvuru olarak kullanılabilir. v0.6.0 kaynaklarında 3D
@@ -384,9 +384,9 @@ Native klip ileri/geri seek, önizlemeyi kapatma, Apply/Undo ve portable
 yeniden açma karşılaştırılır. A3 için bind konum hatası kalibre edilmiş
 fixture'da en fazla 1e-6 m, toplam ağırlık hatası 1e-6 olarak alınır.
 UV dikişi, kilit, ağırlık sınırı, singular matris ve değişen topoloji ayrı
-test edilir. Tam humanoid ve yüz hedefleri F1-01–07 kabul kaydına bağlanır.
+test edilir. Humanoid ve yüz hedefleri v0.6.5 A8’in F1-01–05 kabul kaydına bağlanır.
 
-**Game paket girişi.** A7 ilk profilinde Animation'dan açılan Game Preview,
+**Game paket girişi.** v0.8.0 A7 ilk profilinde Animation’dan açılan Game Preview,
 v1 Character Package'ın çözülmüş joint/morph kliplerini ve bağlı varlık
 revizyonunu alır. A6 manifesti bu girdiyi ve gereken decoder yeteneğini
 tanımlar. Mevcut Play/Stop oturumu yaşam döngüsünü sahiplenir. Dar 3D
@@ -395,7 +395,7 @@ zeminde tek karakter, sabit 60 Hz ve in-place idle/walk/run ile iki klip
 crossfade ölçer. Movement aktör dönüşümünü yazar. Oynatıcı önceki tamamlanan
 tick'ten hız alır. Baked joint/morph klibi canlı IK'yi tekrar çalıştırmaz.
 Stop, instance ve kaynak kiralarını bırakır. Bu girişin uçtan uca denemesi
-A7 işidir.
+v0.8.0 A7 işidir.
 
 A1–A2 ilk dilimi Animation → Pose / Face → IK içindeki Save IK ve Remove
 saved IK eylemlerini açar. A1 MCP dilimi `inspect_model3d_ik` ve
@@ -518,8 +518,8 @@ Her iki klip ortak kaynak tabanından örneklenir. Geçiş ilk klibin
 sonuna yerleşir. Örtüşme iki klibin süresinden kısa olanıyla sınırlıdır.
 Skalerler karışır, eksik track taban değerine yaklaşır, quaternion kısa
 yayla döner ve ayrık değerler ortada değişir. Önizleme tek geçiştir ve
-playhead dışında saat taşımaz. Klipler projeye kaydedilir. Geçişin
-taşınabilir Character Package ve Game oynatma bağlantısı A6–A7’dedir.
+playhead dışında saat taşımaz. Klipler A6 Character Package ile taşınır.
+Game içinde crossfade v0.8.0 A7’de bağlanır.
 
 İlk profil ithal kemik ve A4 yüz kontrollerini yakalar. Yerel Skin
 iskeleti kendi FK/corrective taslağını kullanır. Taşınabilir proje,
@@ -560,7 +560,7 @@ milisaniyeden tek kare üretir. `ModelPose.sampleBaked` ve Three 3D
 çizim adapter’ı kareyi doğrudan skinning’e verir. Native klip,
 eklem ofseti, Face Rig ve canlı IK bu kareye ikinci kez uygulanmaz.
 Quaternionlar kısa yayda, diğer sürekli kanallar doğrusal örneklenir.
-Görünürlük önceki örneği tutar. Hedef çalışma alanı A7’de Game
+Görünürlük önceki örneği tutar. Hedef çalışma alanı v0.8.0 A7’de Game
 Play/Stop yaşam döngüsüne bağlanır.
 
 Oturum yalnızca bir çıktı işlemi ve bir açık paket kiralaması taşır.

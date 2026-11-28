@@ -3,8 +3,9 @@
 **28 Kasım 2026 · Birleşik Animation ve karakter kararı:** Ayrı Rig çalışma
 alanı kaldırıldı; iskelet, ağırlık, poz/yüz ve hareket **3D → Animation**
 içinde geliştirilir. [Üç fazlı ayrıntılı plan](plans/3d-animation-character-plan.md)
-AN-F1 temel karakteri **[v0.6.5 / V6-A](plans/v0.6.5-master-plan.md)** kapsamına alır. AN-F2 üretim
-araçları ve AN-F3 uzmanlık paketleri sonraki, sürümü atanmamış teslimlerdir.
+AN-F1 editör ve Character Package teslimini [v0.6.5 / V6-A](plans/v0.6.5-master-plan.md)
+kapsamına alır. Dar Game önizlemesi [v0.8.0’a](plans/3d-animation-character-plan.md#2-ana-planla-eşleme-ve-bağımlılıklar)
+taşındı. AN-F2 üretim araçları ve AN-F3 uzmanlık paketleri sonraki teslimlerdir.
 Bu kayıt uygulama/kabul ilanı değildir.
 
 **28 Kasım 2026 · Simülasyon kapsam kararı verildi.**
@@ -168,7 +169,7 @@ Aşağıdaki Q kimlikleri yalnız 3D4 içinde kullanılır; başka belgelerdeki 
 | 3D4/Q1-O — organik risk kapısı | Q1-A ve sınırlı Subdivision hazır olduğunda ortak kemik ID, rest/bind/pose, LBS, elle tanımlı ağırlık ve corrective morph ile iç deneme. | Baş kontrol kafesi ve bükülen parmakta UV/subdivision/skin birlikte doğrulanır. |
 | 3D4/Q2 — ilk birleşik kalite | Q2-A [UV düzenleme](plans/uv-channel-texture-plan.md), Q2-B PBR slotları, Q2-C katmanlı doku ve normal/AO bake, Q2-D Q1-O kaynaklı asgari el/bilek ve poz bağlantıları. Amber cam, anisotropic metal ve ten. | Sabit kameralı GPU sahnesinde kavanoz, kap ve el. UV0/UV1, dikiş/tangent, stroke Undo, bake, GLB çevrimi ve temas tanıları. |
 | 3D4/Q3 — karakter üretimi | Sabit topolojili multires sculpt, simetri/maskeler, yüz/el modelleri, saç tutamları ve kıyafet. Topoloji değişiminde açık aktarım/yeniden bağlama. | Aynı karakter çok açılı ve düzenlenebilir kalır. Sculpt Undo, bağlı UV ve bind/morph kaynakları ile model dalı doğrulanır. |
-| 3D4/Q4 — birleşik Animation | AN-F1: iskelet, LBS/ağırlık, temel yüz, FK veya analitik IK, tipli clip, clone/portable, native bake ve dar Game önizlemesi. AN-F2: pose koruyan IK/FK, corrective, katman/Mixer ve temas. | AN-F1 v0.6.5’te F1-01–07; ileri araçlar F2-01–06 ile ayrı kabul. Tek karakter, seek/Undo, kayıt ve hedef profil eşliği kanıtlanır. |
+| 3D4/Q4 — birleşik Animation | AN-F1 v0.6.5 iskelet, LBS/ağırlık, yüz, FK/IK, klip, kopya ve Character Package bake. AN-F2 ileri kontrol, corrective, katman/Mixer ve temas. | v0.6.5 A8, F1-01–05 ve F1-07 paket kısmı. v0.8.0 A7, F1-06 ve F1-07 Game oynatma kısmı. |
 | 3D4/Q5 — üretim paketi | Sürümlü tarifler, kamera/atölye, portable manifest, hedef bazında çıktı ön kontrolü, sürdürülebilir render işi ve 2D katman bağlantısı. | 1080×1920, 30 FPS, 10 saniye/300 kare. Aynı kaynaktan kare, kesinti/sürdürme, stale/re-bake ve iki 2D kutu bağımsızlığı. GLB dönüştürme/kayıp raporu. |
 
 Sıra: **Q0 → Q1 ve onun içindeki erken Q1-O → Q2 → Q3 → Q4 → Q5**.
@@ -240,16 +241,16 @@ girişi [teknik kararlarda](plans/3d-animation-character-plan.md#11-a1a2-teknik-
 | AN-F1 / A4 | Yedi statik yüz kanalı, içe aktarılan kemik/morph bağları, ortak önizleme ve kayıt | A2/A3 ve aynı mesh morph/skin sırası | İlk dilim uygulandı |
 | AN-F1 / A5 | İthal rig poz kaydı, skaler/quaternion klip key’leri ve iki klip geçiş önizlemesi | A4, mutlak seek ve tek kanal yazarı | İlk dilim uygulandı |
 | AN-F1 / A6 | Bağımsız kopya, taşınabilir Character Package ve çözümlenmiş joint/morph klipleri | A5, gömülü kaynak ve glTF revizyonu | İlk dilim uygulandı |
-| AN-F1 / A7 | Character Package ile dar Game önizlemesi | A6, idle/walk/run in-place ve Movement tek actor yazarı | Bekliyor |
-| AN-F1 / A8 | v0.6.5 V6-A birleşik kabulü | F1-01–07, gerçek Electron/UI/MCP/render/runtime; commit ve kanıt | Bekliyor |
+| AN-F1 / A7 | Character Package ile dar Game önizlemesi | A6, Game Play/Stop ve Movement. F1-06 ve F1-07 Game oynatma kısmı. | [v0.8.0’a taşındı](plans/3d-animation-character-plan.md#2-ana-planla-eşleme-ve-bağımlılıklar) |
+| AN-F1 / A8 | v0.6.5 V6-A birleşik kabulü | Ortak humanoid ile F1-01–05 ve F1-07 paket kısmı. Paketli Electron, UI/MCP, destekli render ve commit kanıtı. | Sıradaki iş |
 | AN-F2 / A–D | İleri kontrol/rest migration, maskeli poz, katman/Mixer, Contact Track ve corrective | AN-F1; F2-01–05; sürüm atanmadı | Bekliyor |
 | AN-F2 / E | Gait Designer / Footstep Planner ek paketi | Temas/klip kaynağı; F2-06 ayrı kapı | Bekliyor |
 | AN-F3 | Mocap/retarget, Motion Flow, Population, poz tabanlı kas helper ve seçilirse softbody | Her uzmanlık paketi ayrı seçilir; Game/SIM10/Render adapter'ları, sürüm atanmadı | Bekliyor |
 
-AN-F1'in Game teslimi v0.6.5'te tek karakter/düz zemin önizlemesidir; genel
-Game3D/physics/query/navigasyon/dağıtım v0.9.0'a bağlı kalır. AN-F1, tam Q5
-final çıktıyı veya Q4'ün tüm ileri araçlarını tamamlamış sayılmaz. Sonraki
-fazların kapalı olması ilk karakter paketinin açılmasını/oynatılmasını engellemez.
+A7 dar Game önizlemesi v0.8.0’a taşındı. Genel Game3D, fizik, query,
+navigasyon ve dağıtım v0.9.0 kapsamındadır. v0.6.5 A8,
+AN-F2/F3 kapalıyken Character Package’ın çevrimdışı doğrulanmasını,
+düzenlenebilir kaynağın açılmasını ve bake kare çizimini sınar.
 
 ### 3.2. İleri compositing ve kamera çözümü sınırları
 
