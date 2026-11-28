@@ -205,6 +205,46 @@ export function textureBakeCageFixture() {
   return JSON.stringify(fixture)
 }
 
+/** A raised plateau and four beveled walls over a flat low plane with
+ * mirrored TEXCOORD_1. Separate high corner normals preserve the hard edges. */
+export function textureNormalBakeFixture() {
+  const fixture = JSON.parse(rectangularUvFixture('NormalLow', [[4096, 4096, 0, 0, 0]]))
+  const append = (values, type, stride, min, max) => {
+    const bytes = Buffer.from(Float32Array.from(values).buffer)
+    const buffer = fixture.buffers.length
+    fixture.buffers.push({ byteLength: bytes.length, uri: `data:application/octet-stream;base64,${bytes.toString('base64')}` })
+    const bufferView = fixture.bufferViews.length
+    fixture.bufferViews.push({ buffer, byteOffset: 0, byteLength: bytes.length, target: 34962 })
+    const index = fixture.accessors.length
+    fixture.accessors.push({ bufferView, componentType: 5126, count: values.length / stride, type, ...(min ? { min, max } : {}) })
+    return index
+  }
+  const primitive = fixture.meshes[0].primitives[0]
+  primitive.attributes.TEXCOORD_1 = append([1, 1, 0, 1, 0, 0, 1, 0], 'VEC2', 2)
+  const ring = (low, high, z) => [[low, low, z], [high, low, z], [high, high, z], [low, high, z]]
+  const outside = ring(0, 1, .025), base = ring(.2, .8, .025), top = ring(.35, .65, .175)
+  const positions = [], normals = []
+  const quad = (a, b, c, d, normal) => {
+    positions.push(...a, ...b, ...c, ...a, ...c, ...d)
+    for (let i = 0; i < 6; i++) normals.push(...normal)
+  }
+  const up = [0, 0, 1], d = Math.SQRT1_2
+  const bevelNormals = [[0, -d, d], [d, 0, d], [0, d, d], [-d, 0, d]]
+  for (let i = 0; i < 4; i++) {
+    const next = (i + 1) % 4
+    quad(outside[i], outside[next], base[next], base[i], up)
+    quad(base[i], base[next], top[next], top[i], bevelNormals[i])
+  }
+  quad(...top, up)
+  const position = append(positions, 'VEC3', 3, [0, 0, .025], [1, 1, .175])
+  const normal = append(normals, 'VEC3', 3)
+  fixture.materials.push({ name: 'Relief surface', pbrMetallicRoughness: { baseColorFactor: [.85, .85, .85, 1], metallicFactor: 0, roughnessFactor: .8 } })
+  fixture.meshes.push({ primitives: [{ attributes: { POSITION: position, NORMAL: normal }, material: 1 }] })
+  fixture.nodes.push({ name: 'Normal High', mesh: 1 })
+  fixture.scenes[0].nodes = [0, 1]
+  return JSON.stringify(fixture)
+}
+
 /** Two congruent disconnected charts and an independent third chart. */
 export function uvGroupFixture() {
   return rectangularUvFixture('GroupPatch', [[560, 420, 256, 256, 0], [560, 420, 1152, 896, .25], [168, 156, 2600, 700, .5]])

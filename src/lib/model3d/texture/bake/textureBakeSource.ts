@@ -3,6 +3,7 @@ import type { SurfaceCorners, TextureUvTriangle } from '../textureSurfaceProject
 export const MAX_BAKE_TARGET_TRIANGLES = 8192
 export const MAX_BAKE_SOURCE_TRIANGLES = 50_000
 export const MAX_BAKE_PREVIEW_SIDE = 256
+export const MAX_BAKE_NORMAL_SIDE = 512
 export const MAX_BAKE_DISTANCE = 1000
 
 export type BakePoint = readonly [number, number, number]
@@ -12,19 +13,24 @@ export type BakePoint = readonly [number, number, number]
 export interface BakeTriangle {
   readonly ordinal: number
   readonly positions: SurfaceCorners<BakePoint>
+  readonly normals?: SurfaceCorners<BakePoint>
 }
 
 export interface BakeTargetTriangle extends BakeTriangle {
   readonly normals: SurfaceCorners<BakePoint>
   readonly uv: TextureUvTriangle
+  readonly tangents?: SurfaceCorners<BakePoint>
+  readonly bitangents?: SurfaceCorners<BakePoint>
 }
 
 export interface TextureBakeMeshes {
   readonly target: readonly BakeTargetTriangle[]
   readonly source: readonly BakeTriangle[]
+  readonly targetKey?: string
 }
 
 export interface TextureBakePreviewRequest extends TextureBakeMeshes {
+  readonly mode?: 'normal'
   readonly width: number
   readonly height: number
   readonly tile: number
@@ -43,4 +49,5 @@ export interface TextureBakePreview {
   readonly counts: BakeHitCounts
   readonly degenerateFaces: number
   readonly pixels: Uint8ClampedArray<ArrayBuffer>
+  readonly normalPixels?: Uint8ClampedArray<ArrayBuffer>
 }

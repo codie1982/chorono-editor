@@ -8,6 +8,7 @@ import { DEFAULT_PRIMITIVE_UV_ID } from '../uv/primitiveUvChannels'
 import { validUvResolution } from '../uv/uvMetricSpace'
 import { BASE_UV_TILE } from '../uv/uvTiles'
 import { assertTextureBrushPresets, type TextureBrushPreset } from './textureBrushPresets'
+import { assertNormalBakeRecords, type NormalBakeRecord } from './bake/normalBakeRecords'
 import { assertTextureLayers, type TextureLayer } from './textureLayerSource'
 
 /** Stable assignment addresses, independent of a material's display name.
@@ -27,6 +28,7 @@ export interface ModelTextureSet {
   readonly uvChannelId: string
   readonly resolution: UvPoint
   readonly images: Readonly<Partial<Record<MaterialTexturePortId, string>>>
+  readonly normalBakes?: readonly NormalBakeRecord[]
   readonly layers?: readonly TextureLayer[]
   readonly brushPresets?: readonly TextureBrushPreset[]
 }
@@ -57,7 +59,7 @@ export function modelTextureSet(data: Model3DData, target: ModelTextureAssignmen
 /** Return unique referenced project image IDs for indexing and media demand.
  * Model import IDs are deliberately kept in the existing mesh inventory API. */
 export function modelTextureAssetIds(data?: Model3DData): string[] {
-  return Array.from(new Set(data?.textureSets?.sets.flatMap(set => Object.values(set.images)) ?? []))
+  return Array.from(new Set(data?.textureSets?.sets.flatMap(set => [...Object.values(set.images), ...(set.normalBakes?.map(record => record.assetId) ?? [])]) ?? []))
 }
 
 /** Remap linked project images when a composition import assigns new asset
@@ -66,7 +68,8 @@ export function remapModelTextureImages(data: Model3DData, ids: ReadonlyMap<stri
   const source = data.textureSets
   if (!source || !modelTextureAssetIds(data).some(id => ids.has(id))) return data
   return { ...data, textureSets: { ...source, sets: source.sets.map(set => ({
-    ...set, images: Object.fromEntries(Object.entries(set.images).map(([port, id]) => [port, ids.get(id) ?? id])),
+    ...set, ...(set.normalBakes && { normalBakes: set.normalBakes.map(record => ({ ...record, assetId: ids.get(record.assetId) ?? record.assetId })) }),
+    images: Object.fromEntries(Object.entries(set.images).map(([port, id]) => [port, ids.get(id) ?? id])),
   })) } }
 }
 
@@ -126,6 +129,7 @@ export function assertModelTextureSets(data: Model3DData): void {
       const valid = object.uv ? object.uv.channels.some(channel => channel.id === set.uvChannelId) : set.uvChannelId === DEFAULT_PRIMITIVE_UV_ID
       if (!valid) throw new Error('The Texture Set UV channel is missing from its primitive.')
     }
+    assertNormalBakeRecords(set.normalBakes)
     assertTextureLayers(set.layers)
     assertTextureBrushPresets(set.brushPresets)
     ids.add(set.id)

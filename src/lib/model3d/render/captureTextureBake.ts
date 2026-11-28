@@ -1,6 +1,7 @@
 import { InstancedMesh, Matrix3, Mesh, SkinnedMesh, Vector3 } from 'three'
 import { MAX_BAKE_SOURCE_TRIANGLES, MAX_BAKE_TARGET_TRIANGLES, type BakePoint,
   type BakeTargetTriangle, type BakeTriangle, type TextureBakeMeshes } from '../texture/bake/textureBakeSource'
+import { modelBakeFrames, modelBakeTargetKey } from './modelBakeTangents'
 import { MODEL_UV_ATTRIBUTES } from '../uv/modelUvChannels'
 import type { SurfaceCorners } from '../texture/textureSurfaceProjection'
 
@@ -8,7 +9,7 @@ import type { SurfaceCorners } from '../texture/textureSurfaceProjection'
  * draw ranges respect exact low slot membership. The high mesh can be hidden.
  * Return detached world-space arrays that the preview Worker can own. */
 export function captureTextureBake(target: Mesh, source: Mesh, uvSet: number,
-  accepts: (ordinal: number, material: number) => boolean): TextureBakeMeshes {
+  accepts: (ordinal: number, material: number) => boolean, includeNormals = false): TextureBakeMeshes {
   if (target === source) throw new Error('Select a different mesh as the bake source.')
   requireStaticMesh(target)
   requireStaticMesh(source)
@@ -18,6 +19,7 @@ export function captureTextureBake(target: Mesh, source: Mesh, uvSet: number,
   const normal = target.geometry.getAttribute('normal')
   const normalMatrix = new Matrix3().getNormalMatrix(target.matrixWorld)
   const a = new Vector3(), b = new Vector3(), direction = new Vector3()
+  const frames = includeNormals ? modelBakeFrames(target.geometry, uvSet) : undefined
   visitBakeMesh(target, accepts, MAX_BAKE_TARGET_TRIANGLES, (ordinal, vertices, positions) => {
     a.set(...positions[1]).sub(b.set(...positions[0]))
     direction.set(...positions[2]).sub(b).crossVectors(a, direction).normalize()
@@ -27,11 +29,35 @@ export function captureTextureBake(target: Mesh, source: Mesh, uvSet: number,
       ? coordinates(a.fromBufferAttribute(normal, vertex).applyMatrix3(normalMatrix).normalize()) : fallback
     const pointAt = (vertex: number) => [uv.getX(vertex), 1 - uv.getY(vertex)] as const
     const [i, j, k] = vertices
-    low.push({ ordinal, positions, normals: [normalAt(i), normalAt(j), normalAt(k)], uv: [pointAt(i), pointAt(j), pointAt(k)] })
+    const normals = [normalAt(i), normalAt(j), normalAt(k)] as const
+    const record = { ordinal, positions, normals, uv: [pointAt(i), pointAt(j), pointAt(k)] as const }
+    if (!frames) { low.push(record); return }
+    const frame = (corner: number) => {
+      const index = ordinal * 3 + corner
+      const n = b.fromArray(frames.normals, index * 3).applyMatrix3(normalMatrix).normalize()
+      const t = a.fromArray(frames.tangents, index * 4).transformDirection(target.matrixWorld)
+      const tangent = coordinates(t)
+      const bitangent = coordinates(direction.crossVectors(n, t).normalize().multiplyScalar(frames.tangents[index * 4 + 3]))
+      return { tangent, bitangent }
+    }
+    const [p, q, r] = [frame(0), frame(1), frame(2)]
+    low.push({ ...record, tangents: [p.tangent, q.tangent, r.tangent], bitangents: [p.bitangent, q.bitangent, r.bitangent] })
   })
-  visitBakeMesh(source, () => true, MAX_BAKE_SOURCE_TRIANGLES, (ordinal, _vertices, positions) => high.push({ ordinal, positions }))
+  const sourceNormals = source.geometry.getAttribute('normal')
+  const sourceMatrix = new Matrix3().getNormalMatrix(source.matrixWorld)
+  const mirroredSource = source.matrixWorld.determinant() < 0
+  visitBakeMesh(source, () => true, MAX_BAKE_SOURCE_TRIANGLES, (ordinal, [i, j, k], positions) => {
+    if (!includeNormals) { high.push({ ordinal, positions }); return }
+    a.set(...positions[1]).sub(b.set(...positions[0]))
+    direction.set(...positions[2]).sub(b).crossVectors(a, direction).normalize()
+    if (mirroredSource) direction.negate()
+    const fallback = coordinates(direction)
+    const normalAt = (vertex: number): BakePoint => sourceNormals
+      ? coordinates(a.fromBufferAttribute(sourceNormals, vertex).applyMatrix3(sourceMatrix).normalize()) : fallback
+    high.push({ ordinal, positions, normals: [normalAt(i), normalAt(j), normalAt(k)] })
+  })
   if (!low.length || !high.length) throw new Error('Both bake meshes must have triangles in their draw ranges.')
-  return { target: low, source: high }
+  return { target: low, source: high, ...(includeNormals ? { targetKey: modelBakeTargetKey(target.geometry, uvSet) } : {}) }
 }
 
 /** Deformed shells need a pose-aware normal reader before they can bake. */

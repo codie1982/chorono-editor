@@ -59,7 +59,7 @@ export interface ModelInspector {
     view: ModelInspection, resources?: ModelResourceLookup): TextureFaceHit | null
   /** Borrow evaluated geometry once and detach a revision-checked cage pair. */
   captureTextureBake?(data: Model3DData, target: ModelTextureSurfaceTarget, source: ModelUvFaceTarget,
-    resources?: ModelResourceLookup): TextureBakeMeshes
+    resources?: ModelResourceLookup, includeNormals?: boolean): TextureBakeMeshes
   /** Detach target and occluding triangles from the current inspected pose. */
   captureTextureSurface?(data: Model3DData, target: ModelTextureSurfaceTarget, width: number, height: number,
     bounds: ScreenBounds, view: ModelInspection, resources?: ModelResourceLookup): TextureSurfaceFrame | undefined

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { emptyScene, newRectLayer, newTimeline } from '../../defaults'
 import { newModelLayer } from '../../model3d/source/modelDefaults'
+import { addPrimitive } from '../../model3d/modeling/poly/primitiveSource'
+import { writeModelTextureSet } from '../../model3d/texture/modelTextureSets'
 import { ItemDetailSession } from './ItemDetailSession'
 import { addModelClip, ModelClipDraft, modelClipCommand } from './ModelClipDraft'
 import { makeAddKfCmd, makeKeyframeLayerSnapshotCmd, makeMoveKfCmd, makeUpdateKfValueCmd } from '../commands-keyframe'
@@ -85,6 +87,32 @@ describe('private model detail clip draft', () => {
     expect(() => content.validateLayer({ ...content.layer, parentId: 'parent' })).toThrow('cannot change')
     const cmd = session.prepareClipApply(draft, source, 4, session.document)!
     expect(() => cmd.execute({ ...source })).toThrow('stale')
+  })
+  it('commits and undoes only a generated normal image referenced by its model draft', () => {
+    const source = fixture(), session = open(source), content = session.animation!
+    const initial = content.initial, layer = initial.layers[0]
+    const generated = { type: 'image' as const, id: `normal_bake_${'a'.repeat(32)}`, name: 'Plane-normal.png', width: 1, height: 1,
+      url: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRvoAAAAASUVORK5CYII=' }
+    const inventory: ModelInventory = { revision: 'a'.repeat(64), nodes: [], clips: [], materials: {}, textures: [], textureColorSpaces: [] }
+    content.registerInventory('asset', inventory)
+    const primitive = addPrimitive(layer.model3d!, inventory, 'plane', 'plane')
+    const assignment = { kind: 'primitive', objectId: 'plane', slotId: 'base' } as const
+    const uvChannelId = 'uv_default'
+    const model = writeModelTextureSet(primitive, assignment, {
+      id: 'texture_bake', assignment, uvChannelId, resolution: [1, 1], images: {}, normalBakes: [{
+        tile: 1001, assetId: generated.id, profile: 'mikk-gltf-v1', uvChannelId, size: [1, 1],
+        targetKey: 'c'.repeat(16), sourceName: 'High plane', outward: .2, inward: .1,
+        counts: { hit: 1, miss: 0, multiple: 0, uvOverlap: 0 },
+      }],
+    })
+    const draft = { ...initial, assets: [...initial.assets, generated], layers: [{ ...layer, model3d: model }] }
+    expect(() => content.model({ ...initial, assets: draft.assets })).toThrow('referenced')
+    const command = session.prepareClipApply(draft, source, 4, session.document)!
+    const result = command.execute(source)
+    expect(result.assets).toEqual(draft.assets)
+    expect(parseSceneJson(JSON.stringify(result), true).assets).toHaveLength(2)
+    expect(command.undo(result).assets).toBe(source.assets)
+    expect(result.layers[0]).toBe(source.layers[0])
   })
   it('reuses native scope, timing collision and bounded duration checks', () => {
     const session = open(), { draft, context, clipId } = animated(session), content = session.animation!

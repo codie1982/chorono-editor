@@ -1,3 +1,4 @@
+import type { NormalBakeRecord } from './bake/normalBakeRecords'
 import type { TextureFaceIdSource } from './textureFaceIds'
 import { textureLayersHaveContent } from './textureLayerTree'
 import type { MaterialTexturePortId } from '../material/materialGraph'
@@ -11,6 +12,7 @@ export type ModelTextureImageLookup = (id: string) => HTMLImageElement | undefin
 export interface ModelTextureStackBinding {
   readonly set: ModelTextureSet
   readonly uvSet: number
+  readonly activeBakes?: readonly NormalBakeRecord[]
   readonly faces?: TextureFaceIdSource
   readonly tiles: Readonly<Record<number, UvPoint>>
   readonly image: ModelTextureImageLookup
@@ -43,6 +45,7 @@ export function bindModelTextureStack(set: ModelTextureSet, channels: readonly M
  * Repainting over a linked image waits for the image lease before publishing. */
 export function modelTextureStackHasOutput(binding: ModelTextureStackBinding | undefined, port: MaterialTexturePortId): boolean {
   if (!binding) return false
+  if (port === 'normalMap' && binding.activeBakes?.length) return true
   const assetId = binding.set.images[port]
   if (assetId) {
     const image = binding.image(assetId)
@@ -51,4 +54,18 @@ export function modelTextureStackHasOutput(binding: ModelTextureStackBinding | u
     return ready
   }
   return textureLayersHaveContent(binding.set.layers ?? [], port)
+}
+
+
+/** Only sample images whose low UV/geometry signature still matches. Preview
+ * can wait for the asset lease while GLB reports a missing required image. */
+export function bindActiveNormalBakes(stack: ModelTextureStackBinding, targetKey: string): ModelTextureStackBinding {
+  const activeBakes = stack.set.normalBakes?.filter(bake => bake.targetKey === targetKey
+    && bake.uvChannelId === stack.set.uvChannelId && Object.hasOwn(stack.tiles, bake.tile)).filter(bake => {
+      const image = stack.image(bake.assetId)
+      const ready = !!image?.naturalWidth && !!image.naturalHeight
+      if (!ready && stack.requireImage) throw new Error('Wait for the baked normal image before exporting.')
+      return ready
+    })
+  return activeBakes?.length ? { ...stack, activeBakes } : stack
 }

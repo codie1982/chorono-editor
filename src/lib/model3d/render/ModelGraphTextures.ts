@@ -102,7 +102,11 @@ export class ModelGraphTextures {
     const assetId = stack.set.images[port]
     const image = assetId && stack.image(assetId)
     const faceKey = usesTextureFaceIds(stack.set.layers?.filter(layer => layer.port === port)) ? stack.faces?.key : undefined
-    const key = JSON.stringify(['layerStack', this.stackId(stack.set), image && this.stackId(image), port, stack.uvSet, stack.tiles, faceKey])
+    const bakeImages = port === 'normalMap' ? stack.activeBakes?.map(record => {
+      const source = stack.image(record.assetId)
+      return [record.tile, source && this.stackId(source)]
+    }) : undefined
+    const key = JSON.stringify(['layerStack', this.stackId(stack.set), image && this.stackId(image), port, stack.uvSet, stack.tiles, faceKey, bakeImages])
     const layout = textureStackAtlasLayout(stack.tiles)
     return this.acquire(key, undefined, layout.width * layout.height * 12, texture => {
       texture.source = new Source(drawTextureStackAtlas(stack, port, layout))
@@ -114,7 +118,8 @@ export class ModelGraphTextures {
       texture.generateMipmaps = false
       texture.minFilter = LinearFilter
       texture.userData.choronoLayerStack = true
-      texture.userData.choronoGraphBake = layout.tiles.length > 1 ? 'Layer Stack Output · UDIM atlas' : 'Layer Stack Output'
+      if (bakeImages?.length) texture.userData.choronoNormalBake = true
+      texture.userData.choronoGraphBake = bakeImages?.length ? 'Cage normal bake · MikkTSpace' : layout.tiles.length > 1 ? 'Layer Stack Output · UDIM atlas' : 'Layer Stack Output'
     })
   }
 

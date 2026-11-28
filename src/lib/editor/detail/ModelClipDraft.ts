@@ -3,7 +3,8 @@ import type { Model3DData } from '../../model3d/types'
 import type { ModelInventory } from '../../model3d/content/types'
 import { assertInstanceInventory } from '../../model3d/content/assertInstanceInventory'
 import { withModelContent } from '../../model3d/content/modelContent'
-import { assertModelTextureImages, assertTextureSetInventory } from '../../model3d/texture/modelTextureSets'
+import { validGeneratedNormalAsset } from '../../model3d/texture/bake/normalBakeRecords'
+import { assertModelTextureImages, assertTextureSetInventory, modelTextureAssetIds } from '../../model3d/texture/modelTextureSets'
 import { emptyScene, newTimeline } from '../../defaults'
 import { newModelLayer, validateModel } from '../../model3d/source/modelDefaults'
 import { assertModelContentAnimation, MODEL_CONTENT_ROOT, type ModelContentAnimation, type ModelContentClip } from '../../model3d/animation/ModelContentAnimation'
@@ -14,7 +15,8 @@ import type { EditorCommand } from '../commands-keyframe'
 /** Owns the projection/conversion boundary for one model detail draft. The main
  * source is borrowed, never copied into the local Timeline. Private targets use
  * a stable local root on disk and the real owner ID only while editing. Main
- * identity/parent/outer animation/assets/authoring remain outside this scope.
+ * identity, parent, outer animation and existing assets remain outside this
+ * scope. Only PNGs owned by a referenced normal bake may join the draft.
  * No GPU/decoder handles or runtime clocks are retained here.
  */
 export class ModelClipDraft {
@@ -54,13 +56,13 @@ export class ModelClipDraft {
   /** Validate only the private layer's content fields. This is distinct from
    * ItemDetailSession.validate, which continues to guard static main-layer edits.
    */
-  validateLayer(next: Layer): void {
+  validateLayer(next: Layer, assets = this.source.assets): void {
     for (const key of Array.from(new Set([...Object.keys(this.layer), ...Object.keys(next)])) as (keyof Layer)[]) {
       if (key !== 'model3d' && JSON.stringify(next[key]) !== JSON.stringify(this.layer[key])) throw new Error(`The model content draft cannot change ${key}.`)
     }
     if (!next.model3d || ![1, 3, 4].includes(next.model3d.version) || next.model3d.animation || next.model3d.assetId !== this.layer.model3d!.assetId) throw new Error('The detail draft cannot replace a model asset or embed another clip source.')
     validateModel(next.model3d)
-    assertModelTextureImages(next.model3d, this.source.assets)
+    assertModelTextureImages(next.model3d, assets)
     for (const i of Object.values(next.model3d.content?.instances ?? {})) { const inventory = this.inventories.get(i.assetId); if (inventory) assertInstanceInventory(i, inventory) }
   }
 
@@ -72,10 +74,22 @@ export class ModelClipDraft {
    */
   model(draft: ChronoScene): Model3DData {
     for (const key of Array.from(new Set([...Object.keys(this.initial), ...Object.keys(draft)])) as (keyof ChronoScene)[]) {
-      if (!['layers', 'timelines', 'initialState', 'authoring'].includes(key) && draft[key] !== this.initial[key]) throw new Error('The model draft changed data outside its content.')
+      if (!['layers', 'timelines', 'initialState', 'authoring', 'assets'].includes(key) && draft[key] !== this.initial[key]) throw new Error('The model draft changed data outside its content.')
     }
     if (draft.layers.length !== 1 || draft.layers[0].id !== this.owner.id) throw new Error('The model draft changed its owner.')
-    this.validateLayer(draft.layers[0])
+    this.validateLayer(draft.layers[0], draft.assets)
+    const generated = draft.assets.slice(this.initial.assets.length)
+    if (draft.assets.length < this.initial.assets.length || this.initial.assets.some((asset, index) => draft.assets[index] !== asset))
+      throw new Error('The model draft changed project assets outside its content.')
+    if (generated.length) {
+      const ids = new Set(this.initial.assets.map(asset => asset.id))
+      const required = new Set(modelTextureAssetIds(draft.layers[0].model3d))
+      for (const asset of generated) {
+        if (!validGeneratedNormalAsset(asset) || ids.has(asset.id) || !required.has(asset.id))
+          throw new Error('The model draft may only add its own referenced baked normal images.')
+        ids.add(asset.id)
+      }
+    }
     if (Object.keys(draft.initialState).some(key => key !== 'activeClipId')) throw new Error('The model draft changed unrelated state.')
     const hasExtendedChannels = draft.timelines.some(timeline => timeline.tracks.some(track =>
       /\.model3d\.(modeling|lighting)\./.test(track.target) || /\.model3d\.content\.(light|environment)\./.test(track.target) || track.target.includes('.materials.')))
@@ -99,7 +113,8 @@ export class ModelClipDraft {
 
 /** Scoped private clip lifecycle command; stable prepared IDs survive local
  * undo/redo. Whole source snapshots here contain only one projected owner, not
- * the main scene. Validation happens before publishing; source assets stay borrowed.
+ * the main scene. Source assets stay borrowed. Referenced bake images enter
+ * and leave with the validated draft history.
  */
 export function modelClipCommand(session: ModelClipDraft, label: string, change: (scene: ChronoScene) => ChronoScene): EditorCommand {
   let before: ChronoScene | undefined

@@ -340,10 +340,10 @@ export class ModelComposition {
 
   /** Read a single low assignment and explicitly selected high primitive in
    * scene space. Geometry lifetimes remain internal to this sample. */
-  captureTextureBake(data: Model3DData, target: ModelTextureSurfaceTarget, source: ModelUvFaceTarget) {
+  captureTextureBake(data: Model3DData, target: ModelTextureSurfaceTarget, source: ModelUvFaceTarget, includeNormals = false) {
     const low = this.textureSlot(data, target), high = this.uvMesh(source)
     if (!low || !high) throw new Error('The source or target bake mesh is unavailable.')
-    return captureTextureBake(low.mesh, high, target.uvSet, low.accepts)
+    return captureTextureBake(low.mesh, high, target.uvSet, low.accepts, includeNormals)
   }
 
   /** Snapshot the exact material assignment for the projected brush.

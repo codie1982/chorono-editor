@@ -13,7 +13,8 @@ import type { ModelPreparedSource } from '../resources/modelInventory'
 import { assertImportedUvInventory, importedUvChannels } from '../uv/importedUvChannels'
 import { MODEL_UV_ATTRIBUTES } from '../uv/modelUvChannels'
 import { assertGraphTextureUv, ModelGraphTextures } from './ModelGraphTextures'
-import { bindModelTextureStack, modelTextureStackHasOutput, type ModelTextureStackBinding, type ModelTextureStackContext } from '../texture/modelTextureStackBinding'
+import { modelBakeTargetKey } from './modelBakeTangents'
+import { bindActiveNormalBakes, bindModelTextureStack, modelTextureStackHasOutput, type ModelTextureStackBinding, type ModelTextureStackContext } from '../texture/modelTextureStackBinding'
 import { usesTextureFaceIds } from '../texture/textureFaceIds'
 import { importedTextureTopology, modelTextureFaceSource } from './modelTextureFaceSource'
 import { ModelPoseUvGeometry } from './ModelPoseUvGeometry'
@@ -29,6 +30,8 @@ interface PreparedMaterial {
   graph: SampledMaps
   textures: PoseTextures
   deriveTangents: boolean
+  explicitTangents: boolean
+  bakedNormal: boolean
 }
 
 /** Owns pose materials, sampled textures and derived UV geometry. Equivalent
@@ -83,14 +86,15 @@ export class ModelPoseMaterials {
             selected = { surface, uniform, graph: usesStack ? undefined : evaluateMaterialTextureGraph(surface?.graph, uniform).output }
             surfaces.set(id, selected)
           }
-          const set = !selected.graph && binding && slot ? stacks?.setFor({
+          const owned = binding && slot ? stacks?.setFor({
             kind: 'imported', instanceId, revision: this.source.inventory.revision, nodeId: binding.ownerId, meshId: binding.meshId, slotId: slot.id,
           }) : undefined
+          const set = !selected.graph || owned?.normalBakes?.length ? owned : undefined
           const stack = set && stacks ? bindModelTextureStack(set, channels, stacks.image, stacks.requireImage) : undefined
           const graph = selected.graph ?? evaluateMaterialTextureGraph(selected.surface?.graph, selected.uniform,
             port => modelTextureStackHasOutput(stack, port)).output
           return { original, originalId, id, sets, surface: selected.surface,
-            stack: stack && Object.values(graph).some(materialTextureUsesLayerStack) ? stack : undefined, graph }
+            stack: stack && (set?.normalBakes?.length || Object.values(graph).some(materialTextureUsesLayerStack)) ? stack : undefined, graph }
         })
         const deriveTangents = geometry.hasAttribute('tangent') && requests.some(({ surface, graph, sets }) => {
           if (graph.normalMap) return true
@@ -99,9 +103,15 @@ export class ModelPoseMaterials {
             || changes.some(channel => channel.set === (sets.normalMap ?? normal.channel)))
         })
         const evaluatedGeometry = this.geometries.resolve(geometry, changes, deriveTangents)
-        const resolved = requests.map(({ original, originalId, id, sets, surface, stack, graph }, materialIndex) => {
-          const variant = deriveTangents || !!stack || Object.keys(sets).length > 0
-          const key = variant ? JSON.stringify([id, deriveTangents, sets, stack?.set.id]) : id
+        const bakedStacks = requests.map(({ stack, surface }) => stack?.set.normalBakes?.length && surface
+          ? bindActiveNormalBakes(stack, modelBakeTargetKey(evaluatedGeometry, stack.uvSet)) : stack)
+        const explicitTangents = bakedStacks.some(stack => !!stack?.activeBakes?.length)
+        const resolved = requests.map(({ original, originalId, id, sets, surface, graph }, materialIndex) => {
+          const stack = bakedStacks[materialIndex]
+          const bakedNormal = !!stack?.activeBakes?.length
+          const output: SampledMaps = bakedNormal ? { ...graph, normalMap: { layerStack: 'normalMap' } } : graph
+          const variant = deriveTangents || explicitTangents || !!stack || Object.keys(sets).length > 0
+          const key = variant ? JSON.stringify([id, deriveTangents, explicitTangents, sets, stack?.set.id]) : id
           const byId = next.get(original) ?? new Map<string, MaterialCopy>()
           const existing = byId.get(key)
           if (existing) return existing.material
@@ -113,24 +123,26 @@ export class ModelPoseMaterials {
               importedTextureTopology(this.source.inventory.revision, binding.ownerId, binding.meshId),
               stack.set.assignment.slotId, wasArray ? materialIndex : undefined),
           } : stack
-          const textures = this.prepareTextures(surface, graph, sets, boundStack)
-          prepared.set(copy.material, { copy, surface, graph, textures, deriveTangents })
+          const textures = this.prepareTextures(surface, output, sets, boundStack)
+          prepared.set(copy.material, { copy, surface, graph: output, textures, deriveTangents, explicitTangents, bakedNormal })
           byId.set(key, copy)
           next.set(original, byId)
           return copy.material
         })
+        const renderGeometry = explicitTangents ? this.geometries.resolve(geometry, changes, deriveTangents,
+          resolved.map(material => prepared.get(material)?.textures.normalMap?.channel)) : evaluatedGeometry
         resolved.forEach((material, i) => {
           if (!(material instanceof MeshStandardMaterial)) return
           const textures = prepared.get(material)?.textures
           for (const [field] of MODEL_TEXTURE_INPUTS) {
             const texture = textures?.[field] ?? null
-            assertGraphTextureUv(texture, evaluatedGeometry)
+            assertGraphTextureUv(texture, renderGeometry)
             const set = requests[i].sets[field]
-            if (texture && set !== undefined && !evaluatedGeometry.getAttribute(MODEL_UV_ATTRIBUTES[set]))
+            if (texture && set !== undefined && !renderGeometry.getAttribute(MODEL_UV_ATTRIBUTES[set]))
               throw new Error(`Material UV binding requires UV${set} on its mesh.`)
           }
         })
-        return { mesh, material: wasArray ? resolved : resolved[0], geometry: evaluatedGeometry }
+        return { mesh, material: wasArray ? resolved : resolved[0], geometry: renderGeometry }
       })
       for (const sample of Array.from(prepared.values())) this.applyCopy(sample)
       for (const { mesh, material, geometry } of updates) { mesh.material = material; mesh.geometry = geometry }
@@ -182,7 +194,7 @@ export class ModelPoseMaterials {
 
   /** Publish a validated variant after all resources and mesh attributes
    * have passed staging, preserving the original pose on allocation failure. */
-  private applyCopy({ copy, surface, graph, textures, deriveTangents }: PreparedMaterial): void {
+  private applyCopy({ copy, surface, graph, textures, deriveTangents, explicitTangents, bakedNormal }: PreparedMaterial): void {
     const { material, baseline } = copy
     if (!surface || !(material instanceof MeshStandardMaterial)) return
     applyPbrSurface(material, surface, baseline)
@@ -192,7 +204,11 @@ export class ModelPoseMaterials {
     material.userData.choronoGraphNormal = !!normal
     const normalMapType = normal ? TangentSpaceNormalMap : baseline?.normalMapType ?? TangentSpaceNormalMap
     if (material.normalMapType !== normalMapType) { material.normalMapType = normalMapType; material.needsUpdate = true }
-    if (normal) material.normalScale.set(normal.strength, normal.convention === 'directx' ? normal.strength : -normal.strength)
+    if (normal) {
+      const strength = bakedNormal ? surface.normalStrength ?? 1 : normal.strength
+      const sign = (explicitTangents ? normal.convention !== 'directx' : normal.convention === 'directx') ? 1 : -1
+      material.normalScale.set(strength, strength * sign)
+    } else if (explicitTangents && normalMapType === TangentSpaceNormalMap) material.normalScale.y = Math.abs(material.normalScale.y)
     else if (deriveTangents && normalMapType === TangentSpaceNormalMap) material.normalScale.y *= -1
     for (const [slot] of MODEL_TEXTURE_INPUTS) {
       const texture = textures[slot] ?? null

@@ -864,3 +864,37 @@ Model veya UV değişikliği sonucu temizler. İş iptal edildiğinde veya
 inspector kapandığında Worker durur. Sonuç önizlemede kalır ve sahne
 kaynağına yazılmaz. Harita üretimi, düzenlenebilir cage ve tangent
 uyumu P4'ün sonraki adımlarıdır.
+
+## P4 ikinci teslim · Cage ile tangent-space normal haritası
+
+**Texture → Texture Bake** altında düşük detaylı hedefin Texture Set
+UV kanalını ve tile'ını seç. **Bake source mesh** listesinden yüksek
+detaylı kaynağı seç. Aynı cage mesafeleri geçerlidir. **Bake normal map**
+seçili tile için uzun kenarı en fazla 512 piksel olan bir önizleme üretir.
+**Show diagnostics** isabet, kaçırma, çoklu derinlik ve UV örtüşmesi
+bilgisini gösterir. İsabetsiz ve çakışan texeller normal haritasında
+nötr kalır. Hiç geçerli isabet bulunmadığında Apply kullanılamaz.
+
+**Apply baked normal** PNG'yi projeye gömer ve hedef materyal atamasının
+normal girişine bağlar. Atama ve görsel tek Undo adımıdır. Aynı
+materyali paylaşan diğer atamalar bağımsız kalır. Aynı tile yeniden
+bake edilebilir. **Remove baked normal** o tile bağını kaldırır.
+Hedef yerel geometri veya örneklenen UV değiştiğinde eski map etkin
+örneklemeden çıkar. Projedeki kayıt ve görsel yeniden bake için
+korunur. Yüksek kaynak sonradan değiştirildiğinde yeniden bake gerekir.
+
+Kaynak normal isabet üçgenindeki barycentric ağırlıklarla okunur.
+Hedefte MikkTSpace corner tangent'ları UV kanalından üretilir.
+Bake, viewport ve GLB aynı tangent işaretini kullanır. GLB normal
+girdisi doğrusaldır ve seçili UV kanalını referans gösterir.
+[glTF 2.0 tangent ve normal sözleşmesi](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html)
+
+Bu profil statik mesh, otomatik normal-offset cage ve tile başına
+PNG kullanır. Açık bake işlemi kaynak, cage veya UV girdisi değişince
+iptal edilir. Tam boyutlu çıktı profilleri ve kullanıcı mesh'inden
+cage alma sonraki P4 teslimleridir.
+
+Masaüstü doğrulama sahnesinde yüksek modelin dört pahlı kabartması
+düz hedef yüzeye bake edilir. Aynalı UV1 üzerindeki dört yön ve nötr
+alanlar önizlemede ve GLB'nin PNG'sinde ayrı ayrı karşılaştırılır.
+Düşük modelin GLB konumları düz kalır.

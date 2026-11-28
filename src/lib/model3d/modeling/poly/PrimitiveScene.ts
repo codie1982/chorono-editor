@@ -11,7 +11,8 @@ import { assertGraphTextureUv, ModelGraphTextures } from '../../render/ModelGrap
 import { usesTextureFaceIds } from '../../texture/textureFaceIds'
 import { modelTextureFaceSource, nativeTextureTopology } from '../../render/modelTextureFaceSource'
 import { DEFAULT_PRIMITIVE_UV_ID } from '../../uv/primitiveUvChannels'
-import { bindModelTextureStack, modelTextureStackHasOutput, type ModelTextureStackContext } from '../../texture/modelTextureStackBinding'
+import { modelBakeTargetKey, writeModelBakeTangents } from '../../render/modelBakeTangents'
+import { bindActiveNormalBakes, bindModelTextureStack, modelTextureStackHasOutput, type ModelTextureStackContext } from '../../texture/modelTextureStackBinding'
 import { applyPbrSurface } from '../../material/pbrSurface'
 import { primitiveSlotSurface } from './primitiveMaterialSlots'
 
@@ -20,7 +21,7 @@ type TextureBindings = ReadonlyMap<MaterialTexturePortId, Texture>
 interface PrimitiveEntry {
   mesh: Mesh<BufferGeometry, MeshPhysicalMaterial | MeshPhysicalMaterial[]>
   topology: MeshSnapshot; signature: string; reservation: ResourceReservation; bytes: number; visible: boolean
-  surfaceSignature: string; surfaces: Map<string, MeshPhysicalMaterial>
+  surfaceSignature: string; bakeTangentKey?: string; surfaces: Map<string, MeshPhysicalMaterial>
 }
 
 /** Owns derived Three meshes for authored primitives in one ModelComposition.
@@ -53,6 +54,7 @@ export class PrimitiveScene {
       for (const object of objects) {
         const entry = staged.get(object.id) ?? this.entries.get(object.id)!
         this.configureMaterialGroups(entry, object.faceSlots)
+        this.configureBakeTangents(entry, maps.get(object.id)!)
       }
     } catch (error) {
       this.graphTextures.finishSample(false)
@@ -100,18 +102,18 @@ export class PrimitiveScene {
     const maps = new Map<string, TextureBindings>()
     for (const slot of Array.from(new Set(['base', ...Object.values(object.faceSlots ?? {})]))) {
       const surface = primitiveSlotSurface(source, object, slot)
-      if (surface.graph?.version !== 2) continue
-      const set = surface.graph.nodes.some(node => node.kind === 'layerStack')
-        ? stacks?.setFor({ kind: 'primitive', objectId: object.id, slotId: slot }) : undefined
+      const set = stacks?.setFor({ kind: 'primitive', objectId: object.id, slotId: slot })
+      if (surface.graph?.version !== 2 && !set?.normalBakes?.length) continue
       let stack = set && stacks ? bindModelTextureStack(set,
         object.uv?.channels ?? [{ id: DEFAULT_PRIMITIVE_UV_ID, name: 'UV0', set: 0, points: {} }], stacks.image, stacks.requireImage) : undefined
       if (stack && usesTextureFaceIds(stack.set.layers)) stack = { ...stack, faces: modelTextureFaceSource(geometry, stack.uvSet,
         nativeTextureTopology(entry.topology), slot, undefined, { slotId: slot, faceSlots: object.faceSlots }) }
+      if (stack?.set.normalBakes?.length) stack = bindActiveNormalBakes(stack, modelBakeTargetKey(geometry, stack.uvSet))
       const graph = evaluateMaterialTextureGraph(surface.graph, evaluateMaterialGraph(surface).input,
         port => modelTextureStackHasOutput(stack, port)).output
       const textures = new Map<MaterialTexturePortId, Texture>()
       for (const { id } of MATERIAL_TEXTURE_PORTS) {
-        const sample = graph[id]
+        const sample = id === 'normalMap' && stack?.activeBakes?.length ? { layerStack: 'normalMap' as const } : graph[id]
         if (!sample) continue
         const texture = this.graphTextures.resolve(sample, id, stack)
         assertGraphTextureUv(texture, geometry)
@@ -152,7 +154,8 @@ export class PrimitiveScene {
     if (entry.surfaceSignature === signature) return
     const geometry = entry.mesh.geometry
     const { slots, groups } = primitiveMaterialGroups(geometry, faceSlots)
-    if (!entry.reservation.resize(entry.bytes + (slots.length - 1) * 4096 + groups.length * 32))
+    if (!entry.reservation.resize(entry.bytes + (slots.length - 1) * 4096 + groups.length * 32
+      + (entry.mesh.geometry.getAttribute('tangent')?.array.byteLength ?? 0)))
       throw new Error('3D face materials exceed the managed geometry budget.')
     const surfaces = new Map(slots.map(slot => [slot, entry.surfaces.get(slot) ?? new MeshPhysicalMaterial()]))
     geometry.clearGroups()
@@ -162,6 +165,24 @@ export class PrimitiveScene {
     for (const [slot, material] of Array.from(entry.surfaces)) if (!surfaces.has(slot)) material.dispose()
     entry.surfaces = surfaces
     entry.surfaceSignature = signature
+  }
+
+  /** Refresh explicitly baked frames only when a slot or sampler changes.
+   * Restore the previous derivative-based native profile when cleared. */
+  private configureBakeTangents(entry: PrimitiveEntry, maps: ReadonlyMap<string, TextureBindings>): void {
+    const geometry = entry.mesh.geometry
+    const sources = Array.from(entry.surfaces.keys(), slot => maps.get(slot)?.get('normalMap'))
+    const sets = sources.map(map => map?.channel)
+    const bake = sources.some(map => map?.userData.choronoNormalBake)
+    const key = bake ? JSON.stringify([entry.surfaceSignature, sets]) : undefined
+    if (entry.bakeTangentKey === key) return
+    if (!entry.reservation.resize(entry.bytes + (entry.surfaces.size - 1) * 4096 + geometry.groups.length * 32
+      + (bake ? geometry.getAttribute('position').count * 16 : 0)))
+      throw new Error('Baked normal tangent frames exceed the managed geometry budget.')
+    if (bake) writeModelBakeTangents(geometry, sets)
+    else geometry.deleteAttribute('tangent')
+    for (const material of Array.from(entry.surfaces.values())) material.needsUpdate = true
+    entry.bakeTangentKey = key
   }
 
   private release(entry: PrimitiveEntry): void {

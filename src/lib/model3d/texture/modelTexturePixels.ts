@@ -9,7 +9,7 @@ export function modelTextureCanvas(width: number, height: number) {
 }
 
 /** Resample a borrowed project image into a detached top-left RGBA8 buffer. */
-export function readModelTexturePixels(image: CanvasImageSource, width: number, height: number): Uint8ClampedArray {
+export function readModelTexturePixels(image: CanvasImageSource, width: number, height: number): Uint8ClampedArray<ArrayBuffer> {
   const { context } = modelTextureCanvas(width, height)
   context.drawImage(image, 0, 0, width, height)
   return context.getImageData(0, 0, width, height).data

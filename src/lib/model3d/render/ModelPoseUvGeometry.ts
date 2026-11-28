@@ -2,6 +2,7 @@ import { BufferAttribute, type BufferGeometry } from 'three'
 import { editorResourceBudget, type ResourceReservation } from '../../resources/budget'
 import { importedCornerPoint } from '../uv/importedUvCornerPatch'
 import type { ImportedUvChannel } from '../uv/importedUvChannels'
+import { writeModelBakeTangents } from './modelBakeTangents'
 import { MODEL_UV_ATTRIBUTES } from '../uv/modelUvChannels'
 
 interface GeometryEntry {
@@ -20,19 +21,19 @@ export class ModelPoseUvGeometry {
   /** Prepare UVs and, when needed, reject source tangents tied to an outdated
    * sampling basis. Corner overrides expand indexed streams in source order
    * while preserving groups, skinning and morph data. */
-  resolve(source: BufferGeometry, channels: readonly ImportedUvChannel[], deriveTangents: boolean): BufferGeometry {
-    if (!channels.length && !deriveTangents) return source
+  resolve(source: BufferGeometry, channels: readonly ImportedUvChannel[], deriveTangents: boolean, normalSets?: readonly (number | undefined)[]): BufferGeometry {
+    if (!channels.length && !deriveTangents && !normalSets) return source
     const changes = channels.slice().sort((a, b) => a.set - b.set)
-    const key = JSON.stringify([source.uuid, deriveTangents, changes.map(({ set, sourceSet, points, corners, welds }) => ({ set, sourceSet, points, corners, welds }))])
+    const key = JSON.stringify([source.uuid, deriveTangents, normalSets, changes.map(({ set, sourceSet, points, corners, welds }) => ({ set, sourceSet, points, corners, welds }))])
     this.used.add(key)
     const cached = this.entries.get(key)
     if (cached) return cached.geometry
     const index = source.index
-    const split = !!index && changes.some(channel => Object.keys(channel.corners ?? {}).length > 0)
+    const split = !!index && (!!normalSets || changes.some(channel => Object.keys(channel.corners ?? {}).length > 0))
     const count = split ? index.count : source.getAttribute('position').count
     const attributes = [...Object.values(source.attributes), ...Object.values(source.morphAttributes).flat()]
     const attributeBytes = attributes.reduce((total, attr) => total + (split ? count * attr.itemSize * attr.array.BYTES_PER_ELEMENT : attr.array.byteLength), 0)
-    const bytes = 2048 + (split ? 0 : index?.array.byteLength ?? 0) + changes.length * count * 8 + attributeBytes
+    const bytes = 2048 + (split ? 0 : index?.array.byteLength ?? 0) + changes.length * count * 8 + attributeBytes + (normalSets ? count * 28 : 0)
     const reservation = editorResourceBudget.reserve('derived', bytes)
     if (!reservation) throw new Error('Imported UV edits exceed the managed geometry budget.')
     let geometry: BufferGeometry | undefined
@@ -58,6 +59,7 @@ export class ModelPoseUvGeometry {
         geometry.setAttribute(MODEL_UV_ATTRIBUTES[channel.set], new BufferAttribute(coordinates, 2))
       }
       if (deriveTangents) geometry.deleteAttribute('tangent')
+      if (normalSets) writeModelBakeTangents(geometry, normalSets)
       reservation.commit()
       this.entries.set(key, { geometry, reservation })
       this.staged.add(key)

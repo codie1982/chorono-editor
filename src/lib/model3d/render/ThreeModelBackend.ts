@@ -55,9 +55,9 @@ export class ThreeModelBackend {
           configure(data, w, h, lookup, view)
           return world.pickTextureFace(data, target, x, y, w, h)
         },
-        captureTextureBake: (data, target, source, lookup) => {
+        captureTextureBake: (data, target, source, lookup, includeNormals) => {
           configure(data, 1, 1, lookup)
-          return world.captureTextureBake(data, target, source)
+          return world.captureTextureBake(data, target, source, includeNormals)
         },
         captureTextureSurface: (data, target, w, h, bounds, view, lookup) => {
           configure(data, w, h, lookup, view)

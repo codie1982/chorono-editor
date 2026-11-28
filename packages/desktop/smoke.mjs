@@ -6,7 +6,7 @@ import { basename, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { _electron as electron } from 'playwright'
-import { liveUnwrapFixture, textureBakeCageFixture, textureGraphFixture, textureSurfaceSeamFixture, uvBrushFixture, uvGroupFixture, uvJoinFixture, uvMipFixture, uvPackFixture, uvQualityFixture, uvTransformFixture, uvUdimFixture, workspaceFixture } from './workspace-fixture.mjs'
+import { liveUnwrapFixture, textureBakeCageFixture, textureGraphFixture, textureNormalBakeFixture, textureSurfaceSeamFixture, uvBrushFixture, uvGroupFixture, uvJoinFixture, uvMipFixture, uvPackFixture, uvQualityFixture, uvTransformFixture, uvUdimFixture, workspaceFixture } from './workspace-fixture.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const desktopOutput = process.env.CHORONO_DESKTOP_OUTPUT_ROOT ?? join(root, 'build', 'desktop')
@@ -2941,7 +2941,7 @@ async function exerciseUvConvexAndRelax(page, go, exportPatch, before, screensho
 
 /** Import and texture an indexed UV test patch using visible application
  * commands. Return normal viewport navigation and binary GLB verification. */
-async function openUvVerificationPatch(application, page, profile, name, nodeName, bytes) {
+async function openUvVerificationPatch(application, page, profile, name, nodeName, bytes, checker = true) {
   const modes = page.getByRole('navigation', { name: 'Editor mode' })
   const mode = label => modes.getByRole('button', { name: label, exact: true }).click()
   await mode('3D Modeling')
@@ -2956,10 +2956,12 @@ async function openUvVerificationPatch(application, page, profile, name, nodeNam
   await pickPatch()
   const workspaces = page.getByRole('navigation', { name: '3D workspace · Beta' })
   const go = label => workspaces.getByRole('button', { name: label, exact: true }).click()
-  await go('Material')
-  const connections = page.getByRole('region', { name: 'Node connections', exact: true })
-  await page.getByRole('region', { name: 'Material node library', exact: true }).getByRole('button', { name: 'Add Checker', exact: true }).click()
-  await connectMaterialGraphPorts(connections, 'Color Texture on Checker 1', 'Base Color Map on Material Output')
+  if (checker) {
+    await go('Material')
+    const connections = page.getByRole('region', { name: 'Node connections', exact: true })
+    await page.getByRole('region', { name: 'Material node library', exact: true }).getByRole('button', { name: 'Add Checker', exact: true }).click()
+    await connectMaterialGraphPorts(connections, 'Color Texture on Checker 1', 'Base Color Map on Material Output')
+  }
   const exportPatch = async filename => {
     await go('Export')
     const path = join(profile, filename), glb = await saveModelGlb(application, page, path), bytes = await readFile(path)
@@ -4817,6 +4819,111 @@ async function exerciseTextureBakeCage(application, page, profile, screenshot, p
   console.log('Texture Bake cage: real glTF mesh scoping, finite-ray misses and hits, obsolete preview invalidation and diagnostic pixels verified.')
 }
 
+/** Bake a four-sided relief into mirrored UV1, apply its material binding, and
+ * compare the exact GLB normal pixels and handedness with the edit preview. */
+async function exerciseTextureNormalBake(application, page, profile, screenshot, previousProject) {
+  const name = 'Relief normal bake'
+  const { mode, go, pickPatch, exportPatch } = await openUvVerificationPatch(application, page, profile, name, 'NormalLow', textureNormalBakeFixture(), false)
+  await go('Modeling')
+  const treeSearch = page.getByRole('searchbox', { name: 'Search 3D scene' })
+  await treeSearch.fill('Normal High')
+  const hideHigh = page.getByRole('button', { name: 'Hide Normal High', exact: true })
+  await hideHigh.waitFor()
+  if (screenshot) {
+    const notices = page.getByTitle('Dismiss', { exact: true })
+    for (let count = 0; count < 10 && await notices.count(); count++)
+      await notices.first().click({ timeout: 1000 }).catch(() => {})
+    await page.screenshot({ path: join(desktopOutput, '3d-bake-normal-high-relief.png'), animations: 'disabled' })
+  }
+  await hideHigh.click()
+  await pickPatch()
+  await go('Texture')
+  const set = page.getByRole('region', { name: 'Texture Set', exact: true })
+  await set.getByRole('button', { name: 'Create Texture Set', exact: true }).click()
+  await set.getByRole('combobox', { name: 'Texture set UV channel', exact: true }).selectOption('uv_source1')
+  const bake = page.locator('details[aria-label="Texture Bake"]')
+  await bake.locator('summary').click()
+  await bake.getByRole('combobox', { name: 'Bake source mesh', exact: true }).selectOption({ label: 'Normal High' })
+  await enterNumber(bake.getByRole('textbox', { name: 'Cage outward distance', exact: true }), .8)
+  const lowCanvas = page.locator('canvas[aria-label="3D model view"]').first()
+  const readSurface = () => lowCanvas.evaluate(canvas => canvas.toDataURL())
+  const before = await readSurface()
+  if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-bake-normal-low-before.png'), animations: 'disabled' })
+  await bake.getByRole('button', { name: 'Bake normal map', exact: true }).click()
+  const preview = page.getByRole('region', { name: 'Texture bake preview', exact: true })
+  const img = preview.getByRole('img', { name: 'Baked normal map', exact: true })
+  const samples = [
+    [[40, 40], [128, 128, 255, 255]],
+    [[256, 256], [128, 128, 255, 255]],
+    [[370, 256], [218, 128, 218, 255]],
+    [[140, 256], [37, 128, 218, 255]],
+    [[256, 140], [128, 218, 218, 255]],
+    [[256, 370], [128, 37, 218, 255]],
+  ]
+  const verifyPixel = async element => {
+    await element.waitFor()
+    await page.waitForFunction(({ canvas, samples }) => samples.every(([[x, y], expected]) =>
+      Array.from(canvas.getContext('2d').getImageData(x, y, 1, 1).data).join() === expected.join()),
+    { canvas: await element.elementHandle(), samples })
+  }
+  await preview.getByText('Hit 262144', { exact: true }).waitFor()
+  await verifyPixel(img)
+  if (screenshot) {
+    const notices = page.getByTitle('Dismiss', { exact: true })
+    for (let count = 0; count < 10 && await notices.count(); count++)
+      await notices.first().click({ timeout: 1000 }).catch(() => {})
+    await page.screenshot({ path: join(desktopOutput, '3d-bake-normal-preview.png'), animations: 'disabled' })
+  }
+  await preview.getByRole('button', { name: 'Apply baked normal', exact: true }).click()
+  const mapped = page.getByRole('img', { name: 'NormalLow-normal-1001.png preview', exact: true })
+  await verifyPixel(mapped)
+  await page.waitForFunction(({ canvas, before }) => canvas.toDataURL() !== before,
+    { canvas: await lowCanvas.elementHandle(), before })
+  await page.getByRole('button', { name: 'Undo', exact: true }).last().press('Enter')
+  await mapped.waitFor({ state: 'hidden' })
+  await page.getByRole('button', { name: 'Redo', exact: true }).last().press('Enter')
+  await mapped.waitFor()
+  if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-bake-normal-applied.png'), animations: 'disabled' })
+
+  const exported = await exportPatch('p4-cage-normal-uv1.glb')
+  const { glb, primitive, path, bytes } = exported
+  const info = glb.materials[primitive.material].normalTexture
+  assert.equal(info.texCoord, 1)
+  const position = glb.accessors[primitive.attributes.POSITION]
+  assert.equal(position.min[2], position.max[2])
+  assert.deepEqual(await readGlbImagePixels(page, path, glb, info, samples.map(([point]) => point)), samples.map(([, pixel]) => pixel))
+  const tangent = glb.accessors[primitive.attributes.TANGENT]
+  const buffer = glb.bufferViews[tangent.bufferView]
+  const base = 28 + bytes.readUInt32LE(12) + (buffer.byteOffset ?? 0) + (tangent.byteOffset ?? 0)
+  for (let i = 0; i < tangent.count; i++) {
+    const offset = base + i * (buffer.byteStride ?? 16)
+    assert.equal(bytes.readFloatLE(offset), -1)
+    assert.equal(bytes.readFloatLE(offset + 12), -1)
+  }
+  if (screenshot) await writeFile(join(desktopOutput, 'p4-cage-normal-uv1.glb'), bytes)
+
+  await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
+  const savedPath = join(profile, 'relief-normal-bake.chorono.json')
+  const saved = await saveProject(application, page, savedPath)
+  const [record] = saved.projectModelScenes.find(item => item.name === name).model3d.textureSets.sets[0].normalBakes
+  assert.deepEqual([record.profile, record.uvChannelId, record.size, record.counts.hit], ['mikk-gltf-v1', 'uv_source1', [512, 512], 262144])
+  assert.match(saved.assets.find(asset => asset.id === record.assetId).url, /^data:image\/png;base64,/)
+  if (screenshot) await writeFile(join(desktopOutput, 'relief-normal-bake.chorono.json'), await readFile(savedPath))
+
+  await mode('2D Graphics')
+  await openUvVerificationProject(page, savedPath)
+  await mode('3D Modeling')
+  await page.getByRole('list', { name: 'Project 3D scenes' }).getByRole('button', { name, exact: true }).dblclick()
+  await pickPatch()
+  await go('Texture')
+  await set.getByRole('combobox', { name: 'Texture set channel', exact: true }).selectOption('normalMap')
+  await verifyPixel(mapped)
+  await page.getByRole('button', { name: /Back$/ }).click()
+  await mode('2D Graphics')
+  await openUvVerificationProject(page, previousProject)
+  console.log('Normal bake: mirrored UV1, four beveled relief directions, viewport shading, Undo/Redo, GLB TANGENT and project reopen verified.')
+}
+
 /** Verify the 2D rail's keyboard navigation, menu parity and left popover. */
 async function exerciseDesktopChrome(application, page, screenshot) {
   const menuBar = page.getByRole('navigation', { name: 'Application menu' })
@@ -5300,6 +5407,7 @@ async function smoke() {
     await exerciseTextureSetSources(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
     await exerciseTextureSurfaceUdim(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
     await exerciseTextureBakeCage(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
+    await exerciseTextureNormalBake(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
     await page.getByRole('status', { name: 'Local recovery' }).filter({ hasText: 'Saved locally' }).waitFor()
     await application.close()
     application = undefined
