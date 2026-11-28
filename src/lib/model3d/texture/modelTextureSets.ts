@@ -8,7 +8,7 @@ import { DEFAULT_PRIMITIVE_UV_ID } from '../uv/primitiveUvChannels'
 import { validUvResolution } from '../uv/uvMetricSpace'
 import { BASE_UV_TILE } from '../uv/uvTiles'
 import { assertTextureBrushPresets, type TextureBrushPreset } from './textureBrushPresets'
-import { assertNormalBakeRecords, type NormalBakeRecord } from './bake/normalBakeRecords'
+import { assertMeshBakeRecords, type AoBakeRecord, type MeshBakeRecord, type NormalBakeRecord } from './bake/meshBakeRecords'
 import { assertTextureLayers, type TextureLayer } from './textureLayerSource'
 
 /** Stable assignment addresses, independent of a material's display name.
@@ -30,6 +30,7 @@ export interface ModelTextureSet {
   /** Explicit model-bound editable image for Base Color tile 1001. */
   readonly baseColorDocument?: string
   readonly images: Readonly<Partial<Record<MaterialTexturePortId, string>>>
+  readonly aoBakes?: readonly AoBakeRecord[]
   readonly normalBakes?: readonly NormalBakeRecord[]
   readonly layers?: readonly TextureLayer[]
   readonly brushPresets?: readonly TextureBrushPreset[]
@@ -58,10 +59,22 @@ export function modelTextureSet(data: Model3DData, target: ModelTextureAssignmen
   return data.textureSets?.sets.find(set => textureAssignmentKey(set.assignment) === key)
 }
 
+/** True if the assignment has saved mesh maps in any supported channel. */
+export function hasModelMeshBakes(set?: ModelTextureSet): boolean {
+  return !!(set?.normalBakes?.length || set?.aoBakes?.length)
+}
+
 /** Return unique referenced project image IDs for indexing and media demand.
  * Model import IDs are deliberately kept in the existing mesh inventory API. */
 export function modelTextureAssetIds(data?: Model3DData): string[] {
-  return Array.from(new Set(data?.textureSets?.sets.flatMap(set => [...Object.values(set.images), ...(set.baseColorDocument ? [set.baseColorDocument] : []), ...(set.normalBakes?.map(record => record.assetId) ?? [])]) ?? []))
+  const ids = new Set<string>()
+  for (const set of data?.textureSets?.sets ?? []) {
+    for (const id of Object.values(set.images)) ids.add(id)
+    if (set.baseColorDocument) ids.add(set.baseColorDocument)
+    for (const bake of set.normalBakes ?? []) ids.add(bake.assetId)
+    for (const bake of set.aoBakes ?? []) ids.add(bake.assetId)
+  }
+  return Array.from(ids)
 }
 
 /** Remap linked project images when a composition import assigns new asset
@@ -69,9 +82,11 @@ export function modelTextureAssetIds(data?: Model3DData): string[] {
 export function remapModelTextureImages(data: Model3DData, ids: ReadonlyMap<string, string>): Model3DData {
   const source = data.textureSets
   if (!source || !modelTextureAssetIds(data).some(id => ids.has(id))) return data
+  const remap = <T extends MeshBakeRecord>(record: T): T => ({ ...record, assetId: ids.get(record.assetId) ?? record.assetId })
   return { ...data, textureSets: { ...source, sets: source.sets.map(set => ({
     ...set, ...(set.baseColorDocument && { baseColorDocument: ids.get(set.baseColorDocument) ?? set.baseColorDocument }),
-    ...(set.normalBakes && { normalBakes: set.normalBakes.map(record => ({ ...record, assetId: ids.get(record.assetId) ?? record.assetId })) }),
+    ...(set.normalBakes && { normalBakes: set.normalBakes.map(remap) }),
+    ...(set.aoBakes && { aoBakes: set.aoBakes.map(remap) }),
     images: Object.fromEntries(Object.entries(set.images).map(([port, id]) => [port, ids.get(id) ?? id])),
   })) } }
 }
@@ -140,7 +155,8 @@ export function assertModelTextureSets(data: Model3DData): void {
     }
     if (set.baseColorDocument !== undefined && (typeof set.baseColorDocument !== 'string' || !set.baseColorDocument || set.baseColorDocument.length > 160))
       throw new Error('Invalid model Base Color document reference.')
-    assertNormalBakeRecords(set.normalBakes)
+    assertMeshBakeRecords(set.normalBakes, 'normal')
+    assertMeshBakeRecords(set.aoBakes, 'ao')
     assertTextureLayers(set.layers)
     assertTextureBrushPresets(set.brushPresets)
     ids.add(set.id)

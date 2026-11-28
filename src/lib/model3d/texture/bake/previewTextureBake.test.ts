@@ -33,6 +33,27 @@ describe('Texture Bake cage preview', () => {
     expect(result.degenerateFaces).toBe(0)
   })
 
+  it('bakes only nearby blockers and preserves neutral pixels on misses and overlap', () => {
+    const a: BakePoint = [.5, 0, .04], b: BakePoint = [.5, 1, .04]
+    const c: BakePoint = [.5, 1, .64], d: BakePoint = [.5, 0, .64]
+    const wall: BakeTriangle[] = [{ ordinal: 2, positions: [a, b, c] }, { ordinal: 3, positions: [a, c, d] }]
+    const source = [...square(.04), ...wall]
+    const settings = { mode: 'ao', aoRadius: .25 } as const
+    const result = run(source, settings)
+    const pixel = (x: number, y: number) => (y * 24 + x) * 4
+    expect(result.counts.hit).toBe(576)
+    expect(result.aoPixels![pixel(10, 12)]).toBeLessThan(210)
+    expect(result.aoPixels![pixel(0, 12)]).toBe(255)
+    expect(result.aoPixels).toEqual(run(source, settings).aoPixels)
+    expect(run(source, { ...settings, aoRadius: .01 }).aoPixels!.every(byte => byte === 255)).toBe(true)
+    expect(run(source, { ...settings, outward: .02 }).aoPixels!.every(byte => byte === 255)).toBe(true)
+    const duplicate = target.map(face => ({ ...face, ordinal: face.ordinal + 2 }))
+    const overlap = run(source, { ...settings, target: [...target, ...duplicate] })
+    expect(overlap.counts.uvOverlap).toBe(552)
+    expect(overlap.aoPixels![pixel(10, 12)]).toBe(255)
+    expect(() => run(source, { ...settings, aoRadius: Number.NaN })).toThrow('occlusion distance')
+  })
+
   it('samples only the requested UDIM tile and reports isolated degenerate coordinates', () => {
     const moved = target.map(({ uv: [[a, b], [c, d], [e, f]], ...item }): BakeTargetTriangle => ({
       ...item, uv: [[a + 1, b], [c + 1, d], [e + 1, f]],

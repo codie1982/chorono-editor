@@ -920,3 +920,32 @@ Masaüstü doğrulama sahnesinde yüksek modelin dört pahlı kabartması
 düz hedef yüzeye bake edilir. Aynalı UV1 üzerindeki dört yön ve nötr
 alanlar önizlemede ve GLB'nin PNG'sinde ayrı ayrı karşılaştırılır.
 Düşük modelin GLB konumları düz kalır.
+
+## P4 üçüncü teslim · Cage ile Ambient Occlusion haritası
+
+Düz hedef mesh'i ve **Texture → Texture Set** altında UV kanalını seç.
+**Texture Bake** bölümünde ayrı yüksek detaylı mesh'i, cage mesafelerini
+ve **AO distance** değerini ayarla. Mesafeler değerlendirilmiş sahne
+uzayındadır. **Bake AO map** aktif tile için uzun kenarı en çok 256
+piksel olan bir gri harita üretir.
+
+Cage'in tek isabet verdiği her texelde yüksek yüzeyin dış yönünde
+32 kosinüs ağırlıklı ışın örneklenir. Yalnız seçilen yüksek mesh
+içindeki, girilen mesafeye kadar olan engeller hesabı etkiler. Beyaz
+açık yüzeyi, koyu değerler çevresel gölgelenmeyi gösterir. İsabetsiz
+ve örtüşen texeller nötr beyaz kalır. **Show diagnostics** bu bölgelerin
+nedenlerini gösterir.
+
+**Apply baked AO** PNG ve materyal bağlantısını tek Undo adımında yazar.
+**Remove baked AO** aktif tile bağını kaldırır. Topoloji veya UV
+imzası değişirse eski kayıt örneklemeden çıkar. Yüksek mesh veya mesafe
+değişikliklerinde sonucu tekrar bake et. Normal ve AO bağları aynı
+Texture Set içinde kendi kanallarında saklanır.
+
+GLB, AO'yu seçili UV kanalına bağlı `occlusionTexture` olarak yazar.
+Kırmızı kanal doğrusal örneklenir. [glTF 2.0 occlusion texture](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#material-occlusiontexture)
+
+Masaüstü kabulünde düşük mesh düz kalır. Yüksek mesh'teki dört
+pahlı kabartma AO haritasında temas gölgesi üretir. Test, kısa ve uzun
+mesafelerin etkisini, UV1 üzerinde aynı pikselleri, uygulanmış 3D
+görünümü, Undo/Redo ve portable yeniden açmayı kontrol eder.

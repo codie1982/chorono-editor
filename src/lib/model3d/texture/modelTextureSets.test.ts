@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Asset } from '../../asset/types'
 import { withModelContent } from '../content/modelContent'
-import { bindModelTextureStack, modelTextureStackContext, modelTextureStackHasOutput } from './modelTextureStackBinding'
+import { bindActiveMeshBakes, bindModelTextureStack, modelTextureStackContext, modelTextureStackHasOutput } from './modelTextureStackBinding'
 import { importedUvChannels } from '../uv/importedUvChannels'
 import type { ModelInventory } from '../content/types'
 import { addPrimitive } from '../modeling/poly/primitiveSource'
@@ -74,6 +74,25 @@ describe('portable model Texture Sets', () => {
     expect(modelTextureStackHasOutput({ ...copper, requireImage: false }, 'map')).toBe(false)
     expect(modelTextureStackHasOutput(jade, 'map')).toBe(true)
     expect(modelTextureStackHasOutput(jade, 'roughnessMap')).toBe(false)
+  })
+
+  it('round-trips AO and normal maps on the same assignment and suppresses stale UV signatures', () => {
+    const { data, b, inventory } = doors()
+    const common = { tile: 1001, uvChannelId: b.uvChannelId, targetKey: '1'.repeat(16), size: [32, 32] as const,
+      sourceName: 'Relief', outward: .1, inward: .1, counts: { hit: 1024, miss: 0, multiple: 0, uvOverlap: 0 } }
+    const set: ModelTextureSet = { ...b, normalBakes: [{ ...common, assetId: 'normal', profile: 'mikk-gltf-v1' }],
+      aoBakes: [{ ...common, assetId: 'occlusion', profile: 'hemisphere-ao-v1', radius: .2 }] }
+    const source = writeModelTextureSet(data, b.assignment, set)
+    const remapped = remapModelTextureImages(source, new Map([['occlusion', 'new-occlusion']]))
+    expect(modelTextureAssetIds(remapped)).toEqual(['jade', 'normal', 'new-occlusion'])
+    expect(() => assertModelTextureSets(JSON.parse(JSON.stringify(remapped)))).not.toThrow()
+    expect(() => writeModelTextureSet(data, b.assignment, { ...set, aoBakes: [{ ...set.aoBakes![0], radius: 0 }] })).toThrow('bake metadata')
+    const image = { naturalWidth: 32, naturalHeight: 32 } as HTMLImageElement
+    const binding = bindModelTextureStack(set, importedUvChannels(inventory.uvMeshes!.n1[0]), () => image)
+    const valid = bindActiveMeshBakes(binding, common.targetKey)
+    expect(valid.activeBakes).toEqual({ aoMap: set.aoBakes, normalMap: set.normalBakes })
+    expect(modelTextureStackHasOutput(valid, 'aoMap')).toBe(true)
+    expect(modelTextureStackHasOutput(bindActiveMeshBakes(binding, '2'.repeat(16)), 'aoMap')).toBe(false)
   })
 
   it('validates portable brush snapshots and enforces their paint target and channel', () => {

@@ -2,7 +2,7 @@ import type { MaterialTexturePortId } from '../material/materialGraph'
 import { BASE_UV_TILE } from '../uv/uvTiles'
 import { modelTextureCanvas, readModelTexturePixels } from './modelTexturePixels'
 import { modelTextureInputImage } from './modelTextureSets'
-import type { ModelTextureStackBinding } from './modelTextureStackBinding'
+import { activeMeshBakeRecords, type ModelTextureStackBinding } from './modelTextureStackBinding'
 import { rasterTextureLayers } from './rasterTextureLayers'
 import type { textureStackAtlasLayout } from './textureStackAtlas'
 
@@ -14,9 +14,10 @@ export function drawTextureStackAtlas(binding: ModelTextureStackBinding, port: M
   const { canvas, context } = modelTextureCanvas(layout.width, layout.height)
   const id = modelTextureInputImage(binding.set, port), image = id ? binding.image(id) : undefined
   if (id && !image) throw new Error('The Texture Set source image is unavailable.')
-  const bake = port === 'normalMap' && binding.activeBakes
+  const bake = activeMeshBakeRecords(binding, port)
+  const neutral = port === 'normalMap' ? [128, 128, 255, 255] : [255, 255, 255, 255]
   if (bake) {
-    context.fillStyle = '#8080ff'
+    context.fillStyle = port === 'normalMap' ? '#8080ff' : '#fff'
     context.fillRect(0, 0, layout.width, layout.height)
   }
   const scratch = modelTextureCanvas(layout.cellWidth, layout.cellHeight)
@@ -33,7 +34,7 @@ export function drawTextureStackAtlas(binding: ModelTextureStackBinding, port: M
       ? source
       : rasterTextureLayers({ port, tile: tile.id, width, height, source, layers, faceIds, resolution: binding.tiles[tile.id] })
     if (bake) for (let i = 0; i < pixels.length; i += 4) {
-      if (!pixels[i + 3]) pixels.set([128, 128, 255, 255], i)
+      if (!pixels[i + 3]) pixels.set(neutral, i)
     }
     const tileImage = new ImageData(pixels, width, height)
     if (width === layout.cellWidth && height === layout.cellHeight) context.putImageData(tileImage, tile.x, tile.y)

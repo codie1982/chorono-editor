@@ -2,7 +2,7 @@ import type { Model3DData, Model3DResource } from '../types'
 import type { ModelVector } from '../content/types'
 import type { PolyProjection, PolySelectionMode } from '../modeling/poly/editSelection'
 import type { ModelUvScreenFace } from './modelUvLayout'
-import type { TextureBakeMeshes } from '../texture/bake/textureBakeSource'
+import type { MeshBakeMode, TextureBakeMeshes } from '../texture/bake/textureBakeSource'
 import type { TextureFaceHit, TextureFaceIdDomain, TextureFaceIdSource } from '../texture/textureFaceIds'
 import type { ModelTextureImageLookup } from '../texture/modelTextureStackBinding'
 import type { ModelRigPreview } from '../rig/modelRigPreview'
@@ -61,7 +61,7 @@ export interface ModelInspector {
     view: ModelInspection, resources?: ModelResourceLookup): TextureFaceHit | null
   /** Borrow evaluated geometry once and detach a revision-checked cage pair. */
   captureTextureBake?(data: Model3DData, target: ModelTextureSurfaceTarget, source: ModelUvFaceTarget,
-    resources?: ModelResourceLookup, includeNormals?: boolean): TextureBakeMeshes
+    resources?: ModelResourceLookup, mode?: MeshBakeMode): TextureBakeMeshes
   /** Detach target and occluding triangles from the current inspected pose. */
   captureTextureSurface?(data: Model3DData, target: ModelTextureSurfaceTarget, width: number, height: number,
     bounds: ScreenBounds, view: ModelInspection, resources?: ModelResourceLookup): TextureSurfaceFrame | undefined

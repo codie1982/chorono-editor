@@ -5040,6 +5040,109 @@ async function exerciseTextureNormalBake(application, page, profile, screenshot,
   console.log('Normal bake: mirrored UV1, four beveled relief directions, viewport shading, Undo/Redo, GLB TANGENT and project reopen verified.')
 }
 
+/** Verify contact AO from the beveled high fixture on a flat low mesh.
+ * Exercise the distance setting and compare linear UV1 GLB texels to the
+ * real editor's generated preview, then reopen the portable source. */
+async function exerciseTextureAoBake(application, page, profile, screenshot, previousProject) {
+  const name = 'Relief AO bake'
+  const { mode, go, pickPatch, exportPatch } = await openUvVerificationPatch(application, page, profile, name, 'NormalLow', textureNormalBakeFixture(), false)
+  await go('Modeling')
+  await page.getByRole('searchbox', { name: 'Search 3D scene' }).fill('Normal High')
+  const hide = page.getByRole('button', { name: 'Hide Normal High', exact: true })
+  await hide.waitFor()
+  if (screenshot) {
+    await page.getByTitle('Dismiss', { exact: true }).evaluateAll(buttons => buttons.forEach(button => button.click()))
+    await page.screenshot({ path: join(desktopOutput, 'p4-ao-high-relief.png'), animations: 'disabled' })
+  }
+  await hide.click()
+  await pickPatch()
+  await go('Texture')
+  const set = page.getByRole('region', { name: 'Texture Set', exact: true })
+  await set.getByRole('button', { name: 'Create Texture Set', exact: true }).click()
+  await set.getByRole('combobox', { name: 'Texture set UV channel', exact: true }).selectOption('uv_source1')
+  for (const axis of ['width', 'height'])
+    await enterNumber(set.getByRole('textbox', { name: `Texture set ${axis}`, exact: true }), 256)
+  const bake = page.locator('details[aria-label="Texture Bake"]')
+  await bake.locator('summary').click()
+  await bake.getByRole('combobox', { name: 'Bake source mesh', exact: true }).selectOption({ label: 'Normal High' })
+  await enterNumber(bake.getByRole('textbox', { name: 'Cage outward distance', exact: true }), .8)
+  const distance = bake.getByRole('textbox', { name: 'AO distance', exact: true })
+  const solve = bake.getByRole('button', { name: 'Bake AO map', exact: true })
+  const preview = page.getByRole('region', { name: 'Texture bake preview', exact: true })
+  const image = preview.getByRole('img', { name: 'Baked AO map', exact: true })
+  const points = [[224, 128], [128, 128], [12, 12]]
+  const sample = element => element.evaluate((canvas, points) => {
+    const ctx = canvas.getContext('2d')
+    return points.map(([x, y]) => [...ctx.getImageData(x, y, 1, 1).data])
+  }, points)
+  const modelView = page.locator('canvas[aria-label="3D model view"]').first()
+  const unbaked = await modelView.evaluate(canvas => canvas.toDataURL())
+  await enterNumber(distance, .01)
+  await solve.click()
+  await preview.getByText('Hit 65536', { exact: true }).waitFor()
+  assert.deepEqual(await sample(image), points.map(() => [255, 255, 255, 255]))
+  await enterNumber(distance, .65)
+  await preview.waitFor({ state: 'hidden' })
+  await solve.click()
+  await preview.getByText('Hit 65536', { exact: true }).waitFor()
+  const expected = await sample(image)
+  assert.ok(expected[0][0] < 245, `The flat foot of the bevel is occluded: ${expected[0]}.`)
+  assert.deepEqual(expected[1], [255, 255, 255, 255])
+  if (screenshot) await page.screenshot({ path: join(desktopOutput, 'p4-ao-preview.png'), animations: 'disabled' })
+  await preview.getByRole('button', { name: 'Apply baked AO', exact: true }).click()
+  const mapped = page.getByRole('img', { name: 'NormalLow-ao-1001.png preview', exact: true })
+  await mapped.waitFor()
+  await page.waitForFunction(({ canvas, before }) => canvas.toDataURL() !== before,
+    { canvas: await modelView.elementHandle(), before: unbaked })
+  await page.getByRole('button', { name: 'Undo', exact: true }).last().press('Enter')
+  await mapped.waitFor({ state: 'hidden' })
+  await page.getByRole('button', { name: 'Redo', exact: true }).last().press('Enter')
+  await mapped.waitFor()
+  await page.getByRole('button', { name: 'Remove baked AO', exact: true }).click()
+  await mapped.waitFor({ state: 'hidden' })
+  await page.getByRole('button', { name: 'Undo', exact: true }).last().press('Enter')
+  await mapped.waitFor()
+  if (screenshot) await page.screenshot({ path: join(desktopOutput, 'p4-ao-applied.png'), animations: 'disabled' })
+
+  const pathName = 'p4-cage-ao-uv1.glb'
+  const { path, glb, bytes, primitive } = await exportPatch(pathName)
+  const info = glb.materials[primitive.material].occlusionTexture
+  assert.equal(info.texCoord, 1)
+  assert.deepEqual(await readGlbImagePixels(page, path, glb, info, points), expected)
+  const positions = glb.accessors[primitive.attributes.POSITION]
+  assert.equal(positions.min[2], positions.max[2])
+
+  await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
+  const savedPath = join(profile, 'relief-ao-bake.chorono.json')
+  const saved = await saveProject(application, page, savedPath)
+  const [record] = saved.projectModelScenes.find(item => item.name === name).model3d.textureSets.sets[0].aoBakes
+  assert.deepEqual([record.profile, record.uvChannelId, record.radius, record.size, record.counts.hit],
+    ['hemisphere-ao-v1', 'uv_source1', .65, [256, 256], 65536])
+  const asset = saved.assets.find(item => item.id === record.assetId)
+  assert.match(asset.url, /^data:image\/png;base64,/)
+  const savedPixels = await readEncodedImagePixels(page, Buffer.from(asset.url.split(',')[1], 'base64'), 'image/png', points)
+  assert.deepEqual(savedPixels, expected)
+  await mode('2D Graphics')
+  await openUvVerificationProject(page, savedPath)
+  await mode('3D Modeling')
+  await page.getByRole('list', { name: 'Project 3D scenes' }).getByRole('button', { name, exact: true }).dblclick()
+  await pickPatch()
+  await go('Texture')
+  await set.getByRole('combobox', { name: 'Texture set channel', exact: true }).selectOption('aoMap')
+  await mapped.waitFor()
+  const reopened = await exportPatch('p4-cage-ao-reopened.glb')
+  const reopenedMap = reopened.glb.materials[reopened.primitive.material].occlusionTexture
+  assert.deepEqual(await readGlbImagePixels(page, reopened.path, reopened.glb, reopenedMap, points), expected)
+  await page.getByRole('button', { name: /Back$/ }).click()
+  await mode('2D Graphics')
+  if (screenshot) {
+    await writeFile(join(desktopOutput, pathName), bytes)
+    await writeFile(join(desktopOutput, 'relief-ao-bake.chorono.json'), await readFile(savedPath))
+  }
+  await openUvVerificationProject(page, previousProject)
+  console.log(`AO bake: finite scene distance, viewport contact shading, UV1 GLB samples ${expected.map(pixel => pixel[0]).join('/')}, Undo/Redo, removal and portable reopen verified.`)
+}
+
 /** Verify the 2D rail's keyboard navigation, menu parity and left popover. */
 async function exerciseDesktopChrome(application, page, screenshot) {
   const menuBar = page.getByRole('navigation', { name: 'Application menu' })
@@ -5525,6 +5628,7 @@ async function smoke() {
     await exerciseTextureSurfaceUdim(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
     await exerciseTextureBakeCage(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
     await exerciseTextureNormalBake(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
+    await exerciseTextureAoBake(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
     await page.getByRole('status', { name: 'Local recovery' }).filter({ hasText: 'Saved locally' }).waitFor()
     await application.close()
     application = undefined

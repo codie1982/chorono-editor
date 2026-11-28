@@ -5,7 +5,7 @@ import type { Model3DData } from '../../model3d/types'
 import type { ModelInventory } from '../../model3d/content/types'
 import { assertInstanceInventory } from '../../model3d/content/assertInstanceInventory'
 import { withModelContent } from '../../model3d/content/modelContent'
-import { validGeneratedNormalAsset } from '../../model3d/texture/bake/normalBakeRecords'
+import { validGeneratedMeshBakeAsset } from '../../model3d/texture/bake/meshBakeRecords'
 import { assertModelTextureImages, assertTextureSetInventory, modelTextureAssetIds } from '../../model3d/texture/modelTextureSets'
 import { emptyScene, newTimeline } from '../../defaults'
 import { newModelLayer, validateModel } from '../../model3d/source/modelDefaults'
@@ -18,7 +18,7 @@ import type { EditorCommand } from '../commands-keyframe'
  * source is borrowed, never copied into the local Timeline. Private targets use
  * a stable local root on disk and the real owner ID only while editing. Main
  * identity, parent, outer animation and existing assets remain outside this
- * scope. Referenced normal bakes and Base Color documents may add assets.
+ * scope. Referenced mesh bakes and Base Color documents may add assets.
  * No GPU/decoder handles or runtime clocks are retained here.
  */
 export class ModelClipDraft {
@@ -90,10 +90,10 @@ export class ModelClipDraft {
       const required = new Set(modelTextureAssetIds(model))
       const documentAssets = modelTextureDocumentAssetIds(model, draft.assets)
       for (const asset of generated) {
-        const bake = required.has(asset.id) && validGeneratedNormalAsset(asset)
+        const bake = required.has(asset.id) && validGeneratedMeshBakeAsset(asset)
         const image = documentAssets.has(asset.id) && ['image', 'spriteSheet', 'svg'].includes(asset.type)
         if (ids.has(asset.id) || !bake && !image)
-          throw new Error('The model draft may only add images referenced by a normal bake or Base Color document.')
+          throw new Error('The model draft may only add images referenced by a mesh bake or Base Color document.')
         ids.add(asset.id)
       }
     }

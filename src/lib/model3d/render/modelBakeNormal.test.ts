@@ -19,7 +19,7 @@ describe('cage normal transfer', () => {
     try {
       highGeometry.deleteAttribute('normal')
       low.updateMatrixWorld(true); high.updateMatrixWorld(true)
-      const meshes = captureTextureBake(low, high, 0, () => true, true)
+      const meshes = captureTextureBake(low, high, 0, () => true, 'normal')
       const result = previewTextureBake({ ...meshes, mode: 'normal', tile: 1001, width: 8, height: 8, outward: .5, inward: .01 })
       expect(result.counts).toEqual({ hit: 36, miss: 0, multiple: 0, uvOverlap: 0 })
       expect(Array.from(result.normalPixels!.slice(7 * 4, 8 * 4))).toEqual([151, 92, 247, 255])

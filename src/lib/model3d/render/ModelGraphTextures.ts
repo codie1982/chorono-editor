@@ -10,7 +10,7 @@ import { drawTextureStackAtlas } from '../texture/drawTextureStackAtlas'
 import { textureStackAtlasLayout } from '../texture/textureStackAtlas'
 import { textureLayerType } from '../texture/textureLayerSource'
 import { modelTextureInputImage } from '../texture/modelTextureSets'
-import type { ModelTextureStackBinding } from '../texture/modelTextureStackBinding'
+import { activeMeshBakeRecords, type ModelTextureStackBinding } from '../texture/modelTextureStackBinding'
 import { modelTextureImage } from './modelTextureImage'
 
 const nativeChannel: Partial<Record<MaterialTexturePortId, MaterialImageChannel>> = { aoMap: 'r', roughnessMap: 'g', metalnessMap: 'b' }
@@ -103,10 +103,10 @@ export class ModelGraphTextures {
     const assetId = modelTextureInputImage(stack.set, port)
     const image = assetId && stack.image(assetId)
     const faceKey = usesTextureFaceIds(stack.set.layers?.filter(layer => layer.port === port)) ? stack.faces?.key : undefined
-    const bakeImages = port === 'normalMap' ? stack.activeBakes?.map(record => {
+    const bakeImages = activeMeshBakeRecords(stack, port)?.map(record => {
       const source = stack.image(record.assetId)
       return [record.tile, source && this.stackId(source)]
-    }) : undefined
+    })
     const key = JSON.stringify(['layerStack', this.stackId(stack.set), image && this.stackId(image), assetId && stack.image.revision?.(assetId), port, stack.uvSet, stack.tiles, faceKey, bakeImages])
     const layout = textureStackAtlasLayout(stack.tiles)
     return this.acquire(key, undefined, layout.width * layout.height * 12, texture => {
@@ -119,8 +119,10 @@ export class ModelGraphTextures {
       texture.generateMipmaps = false
       texture.minFilter = LinearFilter
       texture.userData.choronoLayerStack = true
-      if (bakeImages?.length) texture.userData.choronoNormalBake = true
-      texture.userData.choronoGraphBake = bakeImages?.length ? 'Cage normal bake · MikkTSpace' : layout.tiles.length > 1 ? 'Layer Stack Output · UDIM atlas' : 'Layer Stack Output'
+      if (bakeImages?.length && port === 'normalMap') texture.userData.choronoNormalBake = true
+      texture.userData.choronoGraphBake = bakeImages?.length
+        ? port === 'aoMap' ? 'Cage ambient occlusion bake' : 'Cage normal bake · MikkTSpace'
+        : layout.tiles.length > 1 ? 'Layer Stack Output · UDIM atlas' : 'Layer Stack Output'
     })
   }
 

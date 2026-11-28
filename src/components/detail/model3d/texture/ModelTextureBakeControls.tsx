@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ModelBakeSourceChoice } from '@/lib/model3d/inspection/modelBakeSources'
 import type { ModelResourceLookup, ModelUvFaceTarget } from '@/lib/model3d/inspection/types'
 import { textureBakePreviewWorker } from '@/lib/model3d/texture/bake/TextureBakePreviewWorker'
-import { MAX_BAKE_DISTANCE, MAX_BAKE_NORMAL_SIDE, MAX_BAKE_PREVIEW_SIDE, type TextureBakeMeshes, type TextureBakePreview } from '@/lib/model3d/texture/bake/textureBakeSource'
+import { MAX_AO_BAKE_SIDE, MAX_BAKE_DISTANCE, MAX_BAKE_NORMAL_SIDE, MAX_BAKE_PREVIEW_SIDE, MIN_AO_RADIUS, type MeshBakeMode, type TextureBakeMeshes, type TextureBakePreview } from '@/lib/model3d/texture/bake/textureBakeSource'
 import { fitTexturePreview } from '@/lib/model3d/texture/textureStackAtlas'
 import type { UvPoint } from '@/lib/model3d/uv/modelUvChannels'
 import { ModelNumber } from '../ModelNumber'
@@ -21,6 +21,7 @@ export interface ModelBakePreviewView {
   readonly targetKey?: string
   readonly outward: number
   readonly inward: number
+  readonly aoRadius?: number
   readonly result: TextureBakePreview
 }
 
@@ -35,16 +36,17 @@ export function ModelTextureBakeControls({ sources, basis, lookup, scope, tile, 
   tile: number
   resolution: UvPoint
   disabled: boolean
-  capture(source: ModelUvFaceTarget, includeNormals: boolean): TextureBakeMeshes
+  capture(source: ModelUvFaceTarget, mode?: MeshBakeMode): TextureBakeMeshes
   onPreview(value?: ModelBakePreviewView): void
 }) {
   const [chosen, setChosen] = useState('')
   const [outward, setOutward] = useState(.1)
   const [inward, setInward] = useState(.1)
+  const [aoRadius, setAoRadius] = useState(.25)
   const source = sources.find(item => item.id === chosen)
   const [resX, resY] = resolution
-  const input = useMemo(() => ({ basis, lookup, tile, resX, resY, outward, inward, sourceId: source?.id, disabled }),
-    [basis, lookup, tile, resX, resY, outward, inward, source?.id, disabled])
+  const input = useMemo(() => ({ basis, lookup, tile, resX, resY, outward, inward, aoRadius, sourceId: source?.id, disabled }),
+    [basis, lookup, tile, resX, resY, outward, inward, aoRadius, source?.id, disabled])
   const latest = useRef(input)
   latest.current = input
   const current = useRef<AbortController | undefined>(undefined)
@@ -56,7 +58,7 @@ export function ModelTextureBakeControls({ sources, basis, lookup, scope, tile, 
   }, [input])
 
   /** Admit only the current owner and its detached result after solving. */
-  async function preview(bakeNormal = false) {
+  async function preview(mode?: MeshBakeMode) {
     if (!source || disabled || outward + inward <= 0) return
     current.current?.abort()
     const job = new AbortController()
@@ -64,14 +66,15 @@ export function ModelTextureBakeControls({ sources, basis, lookup, scope, tile, 
     onPreview()
     setState({ input, busy: true })
     try {
-      const cap = bakeNormal ? MAX_BAKE_NORMAL_SIDE : MAX_BAKE_PREVIEW_SIDE
+      const cap = mode === 'normal' ? MAX_BAKE_NORMAL_SIDE : mode === 'ao' ? MAX_AO_BAKE_SIDE : MAX_BAKE_PREVIEW_SIDE
       const [width, height] = fitTexturePreview([resX, resY], cap, cap)
-      const meshes = capture(source.mesh, bakeNormal)
-      const result = await textureBakePreviewWorker.execute({ ...meshes, mode: bakeNormal ? 'normal' : undefined,
+      const meshes = capture(source.mesh, mode)
+      const radius = mode === 'ao' ? aoRadius : undefined
+      const result = await textureBakePreviewWorker.execute({ ...meshes, mode, aoRadius: radius,
         tile, width, height, outward, inward }, job.signal)
       if (current.current === job && latest.current === input) {
         setState({ input, ready: true })
-        onPreview({ basis, lookup, scope, tile, width, height, sourceName: source.label, targetKey: meshes.targetKey, outward, inward, result })
+        onPreview({ basis, lookup, scope, tile, width, height, sourceName: source.label, targetKey: meshes.targetKey, outward, inward, aoRadius: radius, result })
       }
     } catch (error) {
       if (!job.signal.aborted && current.current === job && latest.current === input)
@@ -93,11 +96,15 @@ export function ModelTextureBakeControls({ sources, basis, lookup, scope, tile, 
       disabled={disabled} onChange={value => { onPreview(); setOutward(value) }} />
     <ModelNumber label="Cage inward distance" value={inward} min={0} max={MAX_BAKE_DISTANCE} step={.01}
       disabled={disabled} onChange={value => { onPreview(); setInward(value) }} />
+    <ModelNumber label="AO distance" value={aoRadius} min={MIN_AO_RADIUS} max={MAX_BAKE_DISTANCE} step={.01}
+      disabled={disabled} onChange={value => { onPreview(); setAoRadius(value) }} />
     <div className={styles.uvActions}>
       <button type="button" className={styles.listButton} disabled={disabled || !source || outward + inward <= 0 || data?.busy}
         onClick={() => preview()}>Preview bake cage</button>
       <button type="button" className={styles.listButton} disabled={disabled || !source || outward + inward <= 0 || data?.busy}
-        onClick={() => preview(true)}>Bake normal map</button>
+        onClick={() => preview('normal')}>Bake normal map</button>
+      <button type="button" className={styles.listButton} disabled={disabled || !source || outward + inward <= 0 || data?.busy}
+        onClick={() => preview('ao')}>Bake AO map</button>
       {data?.busy && <button type="button" className={styles.listButton} onClick={() => {
         current.current?.abort()
         current.current = undefined
@@ -121,24 +128,26 @@ export function ModelTextureBakePreview({ view, onApply, onClose }: {
   const [diagnostics, setDiagnostics] = useState(false)
   const canvas = useRef<HTMLCanvasElement>(null)
   const { result, width, height, tile } = view
-  const showNormal = !!result.normalPixels && !diagnostics
+  const map = result.normalPixels ?? result.aoPixels
+  const mapLabel = result.aoPixels ? 'AO' : 'normal'
+  const showingMap = !!map && !diagnostics
   useEffect(() => {
-    const pixels = showNormal && result.normalPixels ? result.normalPixels : result.pixels
+    const pixels = showingMap && map ? map : result.pixels
     canvas.current?.getContext('2d')?.putImageData(new ImageData(pixels, width, height), 0, 0)
-  }, [result, width, height, showNormal])
+  }, [result, width, height, showingMap, map])
   return <section aria-label="Texture bake preview" className={styles.preview}>
     <div className={styles.previewBar}>
-      <strong>{showNormal ? 'Baked normal' : 'Bake cage diagnostics'} · {view.sourceName}</strong>
-      {result.normalPixels && <>
+      <strong>{showingMap ? `Baked ${mapLabel}` : 'Bake cage diagnostics'} · {view.sourceName}</strong>
+      {map && <>
         <button type="button" className={styles.listButton} onClick={() => setDiagnostics(value => !value)}>
-          {showNormal ? 'Show diagnostics' : 'Show normal map'}
+          {showingMap ? 'Show diagnostics' : `Show ${mapLabel} map`}
         </button>
-        <button type="button" className={styles.listButton} disabled={!result.counts.hit} onClick={onApply}>Apply baked normal</button>
+        <button type="button" className={styles.listButton} disabled={!result.counts.hit} onClick={onApply}>Apply baked {mapLabel}</button>
       </>}
       <button type="button" className={styles.listButton} onClick={onClose}>Return to texture</button>
     </div>
     <div className={styles.previewStage}>
-      <canvas ref={canvas} width={width} height={height} role="img" aria-label={showNormal ? "Baked normal map" : "Bake cage diagnostics"} />
+      <canvas ref={canvas} width={width} height={height} role="img" aria-label={showingMap ? `Baked ${mapLabel} map` : "Bake cage diagnostics"} />
     </div>
     <div className={styles.previewFooter}>
       <ul aria-label="Bake diagnostic counts" role="status" className={styles.list}>

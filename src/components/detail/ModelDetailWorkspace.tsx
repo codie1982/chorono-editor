@@ -7,8 +7,8 @@ import { makeApplyImageDocumentCmd } from '@/lib/asset/imageDocument/sceneAdapte
 import { modelClipCommand } from '@/lib/editor/detail'
 import { ModelTextureDocumentEditor, textureDocumentUvGuide } from './model3d/texture/ModelTextureDocumentEditor'
 import { retainDraftTextureAssets } from '@/lib/model3d/texture/modelTextureDocument'
-import { createNormalBakeAsset } from '@/lib/model3d/texture/bake/createNormalBakeAsset'
-import type { NormalBakeRecord } from '@/lib/model3d/texture/bake/normalBakeRecords'
+import { createMeshBakeAsset } from '@/lib/model3d/texture/bake/createMeshBakeAsset'
+import { MESH_BAKE_FIELDS, MESH_BAKE_PORTS, type MeshBakePort, type MeshBakeRecordBase } from '@/lib/model3d/texture/bake/meshBakeRecords'
 import { modelBakeSources } from '@/lib/model3d/inspection/modelBakeSources'
 import { modelSelectionFromKey, modelSelectionKey } from '@/lib/model3d/inspection/modelSelection'
 import { selectableModelObjects } from '@/lib/model3d/inspection/modelSelection'
@@ -348,7 +348,8 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
   const textureBrush: TextureBrush = { ...brushSettings,
     value: editingTextureMask ? maskBrushValue
       : brushValues[texturePort] ?? (texturePort === 'map' ? '#ff9a58' : defaultTextureLayerValue(texturePort)) }
-  const selectedBake = texturePort === 'normalMap' && textureSet?.normalBakes?.find(bake => bake.tile === textureTile)
+  const selectedBake = (texturePort === 'normalMap' || texturePort === 'aoMap')
+    && textureSet?.[MESH_BAKE_FIELDS[texturePort]]?.find(bake => bake.tile === textureTile)
   const linkedTexture = showTextureSet && projectTextures.find(asset => asset.id === (selectedBake
     ? selectedBake.assetId : textureTile === BASE_UV_TILE ? modelTextureInputImage(textureSet!, texturePort) : undefined))
   const linkedTextureElement = linkedTexture && assets.get(linkedTexture.id)
@@ -458,33 +459,40 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
   }
   /** Commit the generated pixels and their tile association atomically. A
    * bake uses the exact scene/selection which owned the completed worker. */
-  const changeNormalBake = (remove = false) => {
+  const changeMeshBake = (port: MeshBakePort, remove = false) => {
     if (!textureSet || !textureAssignment || !textureUvChannel || textureDisabled || draft.isTransactionActive()
       || textureBasis !== draft.getCommittedScene()) return
     const view = activeBakePreview
-    if (!remove && (!view?.targetKey || !view.result.normalPixels || !view.result.counts.hit)) return
+    const mode = port === 'aoMap' ? 'ao' : 'normal'
+    const label = mode === 'ao' ? 'AO' : 'normal'
+    const pixels = mode === 'ao' ? view?.result.aoPixels : view?.result.normalPixels
+    if (!remove && (!view?.targetKey || !pixels || !view.result.counts.hit || mode === 'ao' && view.aoRadius === undefined)) return
     try {
-      const asset = !remove && view?.result.normalPixels
-        ? createNormalBakeAsset(view.result.normalPixels, view.width, view.height, `${activeObject ?? 'Mesh'}-normal-${view.tile}`) : undefined
-      const record: NormalBakeRecord | undefined = asset && view?.targetKey ? {
+      const asset = !remove && view && pixels
+        ? createMeshBakeAsset(mode, pixels, view.width, view.height, `${activeObject ?? 'Mesh'}-${mode}-${view.tile}`) : undefined
+      const record: MeshBakeRecordBase | undefined = asset && view?.targetKey ? {
         tile: view.tile, assetId: asset.id, uvChannelId: textureUvChannel.id, targetKey: view.targetKey,
-        size: [view.width, view.height], profile: 'mikk-gltf-v1', sourceName: view.sourceName.slice(0, 160),
+        size: [view.width, view.height], sourceName: view.sourceName.slice(0, 160),
         outward: view.outward, inward: view.inward, counts: view.result.counts,
       } : undefined
-      model.change(remove ? 'Remove baked normal' : 'Apply baked normal', scene => {
-        if (scene !== textureBasis) throw new Error('Bake inputs changed. Preview the normal map again.')
+      model.change(`${remove ? 'Remove' : 'Apply'} baked ${label}`, scene => {
+        if (scene !== textureBasis) throw new Error('Bake inputs changed. Preview the mesh map again.')
         const layer = scene.layers[0], base = layer.model3d!
         const source = textureAssignment.kind === 'imported' && primary?.inventory ? withModelContent(base, primary.inventory) : base
-        const records = (textureSet.normalBakes ?? []).filter(item => item.tile !== textureTile)
-        const normalBakes = record ? [...records, record] : records
-        const next = { ...textureSet, normalBakes: normalBakes.length ? normalBakes : undefined }
+        const field = MESH_BAKE_FIELDS[port]
+        const records = (textureSet[field] ?? []).filter(item => item.tile !== textureTile)
+        const nextRecord = !record ? undefined : mode === 'ao'
+          ? { ...record, profile: 'hemisphere-ao-v1' as const, radius: view!.aoRadius! }
+          : { ...record, profile: 'mikk-gltf-v1' as const }
+        const updated = nextRecord ? [...records, nextRecord] : records
+        const next = { ...textureSet, [field]: updated.length ? updated : undefined }
         const model3d = writeModelTextureSet(source, textureAssignment, next)
         if (textureAssignment.kind === 'imported' && materialInventory) assertTextureSetInventory(model3d, next, materialInventory)
         const assets = retainDraftTextureAssets(model3d, asset ? [...scene.assets, asset] : scene.assets, content.initial.assets)
         return { ...scene, assets, layers: [{ ...layer, model3d }] }
       })
       setBakePreview(undefined)
-      if (!remove) setTexturePort('normalMap')
+      if (!remove) setTexturePort(port)
     } catch (failure) { model.setError(failure instanceof Error ? failure.message : String(failure)) }
   }
   /** Restore or change view-local brush settings without rewriting old strokes. */
@@ -794,9 +802,11 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
         key={bakeScope} scope={bakeScope} sources={modelBakeSources(inspectorData, primary, lookup, surfaceTarget)}
         basis={inspectorData} lookup={lookup} tile={textureTile} resolution={textureTiles[textureTile]} disabled={textureDisabled}
         onPreview={setBakePreview}
-        capture={(source, normal) => primary.inspector!.captureTextureBake!(inspectorData, surfaceTarget, source, lookup, normal)} />}
-      {showTextureSet && textureSet?.normalBakes?.some(item => item.tile === textureTile) &&
-        <button type="button" className={taskStyles.listButton} disabled={textureDisabled} onClick={() => changeNormalBake(true)}>Remove baked normal</button>}
+        capture={(source, mode) => primary.inspector!.captureTextureBake!(inspectorData, surfaceTarget, source, lookup, mode)} />}
+      {showTextureSet && MESH_BAKE_PORTS.filter(port => textureSet?.[MESH_BAKE_FIELDS[port]]?.some(item => item.tile === textureTile)).map(port =>
+        <button key={port} type="button" className={taskStyles.listButton} disabled={textureDisabled} onClick={() => changeMeshBake(port, true)}>
+          Remove baked {port === 'aoMap' ? 'AO' : 'normal'}
+        </button>)}
       {textureSet && showTextureSet && <ModelTextureLayerControls layers={textureSet.layers ?? []} port={texturePort}
         active={textureLayer} brush={textureBrush} disabled={textureDisabled} onSelect={setTextureLayerId}
         surface={surfaceBrush} onSurface={setSurfaceBrush} editingMask={editingTextureMask} faceIds={faceIds}
@@ -832,7 +842,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
       } : undefined}
       onPoint={id => uvChannel && !projection.data && selectUvChannel(uvChannel.id, id)} /> },
     { id: 'texture-image', title: 'Texture Preview', render: () => activeBakePreview
-      ? <ModelTextureBakePreview view={activeBakePreview} onApply={() => changeNormalBake()} onClose={() => setBakePreview(undefined)} />
+      ? <ModelTextureBakePreview view={activeBakePreview} onApply={() => changeMeshBake(activeBakePreview.result.aoPixels ? 'aoMap' : 'normalMap')} onClose={() => setBakePreview(undefined)} />
       : showPaintPreview && textureSet
       ? <ModelTexturePaintPreview key={`${textureSet.id}:${texturePort}:${textureTile}`} set={textureSet} port={texturePort}
         tile={textureTile} resolution={textureTiles[textureTile]} linked={linkedPreview}

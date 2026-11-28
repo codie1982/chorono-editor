@@ -1,6 +1,6 @@
 import { InstancedMesh, Matrix3, Mesh, SkinnedMesh, Vector3 } from 'three'
 import { MAX_BAKE_SOURCE_TRIANGLES, MAX_BAKE_TARGET_TRIANGLES, type BakePoint,
-  type BakeTargetTriangle, type BakeTriangle, type TextureBakeMeshes } from '../texture/bake/textureBakeSource'
+  type MeshBakeMode, type BakeTargetTriangle, type BakeTriangle, type TextureBakeMeshes } from '../texture/bake/textureBakeSource'
 import { modelBakeFrames, modelBakeTargetKey } from './modelBakeTangents'
 import { MODEL_UV_ATTRIBUTES } from '../uv/modelUvChannels'
 import type { SurfaceCorners } from '../texture/textureSurfaceProjection'
@@ -9,7 +9,7 @@ import type { SurfaceCorners } from '../texture/textureSurfaceProjection'
  * draw ranges respect exact low slot membership. The high mesh can be hidden.
  * Return detached world-space arrays that the preview Worker can own. */
 export function captureTextureBake(target: Mesh, source: Mesh, uvSet: number,
-  accepts: (ordinal: number, material: number) => boolean, includeNormals = false): TextureBakeMeshes {
+  accepts: (ordinal: number, material: number) => boolean, mode?: MeshBakeMode): TextureBakeMeshes {
   if (target === source) throw new Error('Select a different mesh as the bake source.')
   requireStaticMesh(target)
   requireStaticMesh(source)
@@ -19,6 +19,7 @@ export function captureTextureBake(target: Mesh, source: Mesh, uvSet: number,
   const normal = target.geometry.getAttribute('normal')
   const normalMatrix = new Matrix3().getNormalMatrix(target.matrixWorld)
   const a = new Vector3(), b = new Vector3(), direction = new Vector3()
+  const includeNormals = mode === 'normal'
   const frames = includeNormals ? modelBakeFrames(target.geometry, uvSet) : undefined
   visitBakeMesh(target, accepts, MAX_BAKE_TARGET_TRIANGLES, (ordinal, vertices, positions) => {
     a.set(...positions[1]).sub(b.set(...positions[0]))
@@ -57,7 +58,7 @@ export function captureTextureBake(target: Mesh, source: Mesh, uvSet: number,
     high.push({ ordinal, positions, normals: [normalAt(i), normalAt(j), normalAt(k)] })
   })
   if (!low.length || !high.length) throw new Error('Both bake meshes must have triangles in their draw ranges.')
-  return { target: low, source: high, ...(includeNormals ? { targetKey: modelBakeTargetKey(target.geometry, uvSet) } : {}) }
+  return { target: low, source: high, ...(mode ? { targetKey: modelBakeTargetKey(target.geometry, uvSet) } : {}) }
 }
 
 /** Deformed shells need a pose-aware normal reader before they can bake. */

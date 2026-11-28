@@ -2,13 +2,14 @@ import { Ray, Vector3 } from 'three'
 import { validUvTile } from '../../uv/uvTiles'
 import { textureTriangleBasis } from '../textureSurfaceProjection'
 import { visitTextureUvTriangle } from '../rasterTextureUvTriangles'
+import { createAmbientOcclusionSampler } from './bakeAmbientOcclusion'
 import { encodeBakeNormal, NEUTRAL_BAKE_NORMAL } from './bakeNormalSample'
 import { buildBakeRayIndex, countCageRayHits } from './bakeSourceRayIndex'
-import { MAX_BAKE_DISTANCE, MAX_BAKE_NORMAL_SIDE, MAX_BAKE_PREVIEW_SIDE, MAX_BAKE_SOURCE_TRIANGLES, MAX_BAKE_TARGET_TRIANGLES,
+import { MAX_BAKE_DISTANCE, MAX_BAKE_NORMAL_SIDE, MAX_BAKE_PREVIEW_SIDE, MAX_BAKE_SOURCE_TRIANGLES, MAX_BAKE_TARGET_TRIANGLES, MAX_AO_BAKE_SIDE, MIN_AO_RADIUS,
   type TextureBakePreview, type TextureBakePreviewRequest } from './textureBakeSource'
 
 const MAX_BAKE_WORK = 20_000_000
-const MAX_NORMAL_BAKE_WORK = 80_000_000
+const MAX_MAP_BAKE_WORK = 80_000_000
 const PALETTE = [[0, 0, 0, 0], [36, 185, 154, 255], [220, 70, 86, 255], [232, 165, 53, 255], [160, 112, 233, 255]] as const
 
 /** Trace a normal-offset cage over registered target UV texel centers.
@@ -18,7 +19,10 @@ const PALETTE = [[0, 0, 0, 0], [36, 185, 154, 255], [220, 70, 86, 255], [232, 16
 export function previewTextureBake(request: TextureBakePreviewRequest): TextureBakePreview {
   const { target, source, width, height, tile, outward, inward } = request
   const bakeNormal = request.mode === 'normal'
-  const maxSide = bakeNormal ? MAX_BAKE_NORMAL_SIDE : MAX_BAKE_PREVIEW_SIDE
+  const aoRadius = request.mode === 'ao' ? request.aoRadius : undefined
+  const maxSide = bakeNormal ? MAX_BAKE_NORMAL_SIDE : request.mode === 'ao' ? MAX_AO_BAKE_SIDE : MAX_BAKE_PREVIEW_SIDE
+  if (request.mode === 'ao' && (aoRadius === undefined || !Number.isFinite(aoRadius) || aoRadius < MIN_AO_RADIUS || aoRadius > MAX_BAKE_DISTANCE))
+    throw new Error('Invalid ambient occlusion distance.')
   if (!Number.isInteger(width) || width < 1 || width > maxSide
     || !Number.isInteger(height) || height < 1 || height > maxSide || !validUvTile(tile)
     || ![outward, inward].every(value => Number.isFinite(value) && value >= 0 && value <= MAX_BAKE_DISTANCE)
@@ -29,12 +33,14 @@ export function previewTextureBake(request: TextureBakePreviewRequest): TextureB
   const result = new Uint8Array(ownership.length)
   const normalPixels = bakeNormal ? new Uint8ClampedArray(result.length * 4) : undefined
   if (normalPixels) for (let i = 0; i < normalPixels.length; i += 4) normalPixels.set(NEUTRAL_BAKE_NORMAL, i)
+  const aoPixels = aoRadius === undefined ? undefined : new Uint8ClampedArray(result.length * 4).fill(255)
   const point = new Vector3(), direction = new Vector3(), scratch = new Vector3(), ray = new Ray()
   let work = 0, degenerateFaces = 0
   const charge = (count: number) => {
     work += count
-    if (work > (bakeNormal ? MAX_NORMAL_BAKE_WORK : MAX_BAKE_WORK)) throw new Error('Bake preview exceeded its ray budget. Simplify the source mesh.')
+    if (work > (request.mode ? MAX_MAP_BAKE_WORK : MAX_BAKE_WORK)) throw new Error('Bake preview exceeded its ray budget. Simplify the source mesh.')
   }
+  const sampleAo = aoRadius === undefined ? undefined : createAmbientOcclusionSampler(index, aoRadius, charge)
   for (const triangle of target) {
     if (!textureTriangleBasis(triangle.uv, 1e-14)) { degenerateFaces++; continue }
     visitTextureUvTriangle(triangle.uv, tile, width, height, charge, (pixel, weights) => {
@@ -44,11 +50,13 @@ export function previewTextureBake(request: TextureBakePreviewRequest): TextureB
       if (existing === 2 && interior) {
         result[pixel] = 4
         normalPixels?.set(NEUTRAL_BAKE_NORMAL, offset)
+        aoPixels?.fill(255, offset, offset + 4)
         return
       }
       if (existing && !interior) return
       ownership[pixel] = interior ? 2 : 1
       normalPixels?.set(NEUTRAL_BAKE_NORMAL, offset)
+      aoPixels?.fill(255, offset, offset + 4)
       point.set(0, 0, 0)
       direction.set(0, 0, 0)
       for (let i = 0; i < 3; i++) {
@@ -59,9 +67,14 @@ export function previewTextureBake(request: TextureBakePreviewRequest): TextureB
       direction.normalize()
       ray.origin.copy(point).addScaledVector(direction, outward)
       ray.direction.copy(direction).negate()
-      let valid = !normalPixels
-      const hits = countCageRayHits(index, ray, outward + inward, charge, normalPixels ? (source, point) => {
-        valid = encodeBakeNormal(triangle, weights, source, point, normalPixels, offset)
+      let valid = !request.mode
+      const hits = countCageRayHits(index, ray, outward + inward, charge, request.mode ? (source, hit) => {
+        if (normalPixels) valid = encodeBakeNormal(triangle, weights, source, hit, normalPixels, offset)
+        if (aoPixels && sampleAo) {
+          const visibility = sampleAo(source, hit, direction)
+          valid = visibility !== undefined
+          if (visibility !== undefined) aoPixels.fill(visibility, offset, offset + 3)
+        }
       } : undefined)
       result[pixel] = hits === 1 && valid ? 1 : hits === 2 ? 3 : 2
     })
@@ -73,5 +86,5 @@ export function previewTextureBake(request: TextureBakePreviewRequest): TextureB
     totals[status]++
     pixels.set(PALETTE[status], i * 4)
   }
-  return { pixels, normalPixels, degenerateFaces, counts: { hit: totals[1], miss: totals[2], multiple: totals[3], uvOverlap: totals[4] } }
+  return { pixels, normalPixels, aoPixels, degenerateFaces, counts: { hit: totals[1], miss: totals[2], multiple: totals[3], uvOverlap: totals[4] } }
 }

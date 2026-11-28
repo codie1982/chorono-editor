@@ -1,4 +1,4 @@
-import type { NormalBakeRecord } from './bake/normalBakeRecords'
+import { MESH_BAKE_FIELDS, MESH_BAKE_PORTS, type MeshBakePort, type MeshBakeRecord } from './bake/meshBakeRecords'
 import type { TextureFaceIdSource } from './textureFaceIds'
 import { textureLayersHaveContent } from './textureLayerTree'
 import type { MaterialTexturePortId } from '../material/materialGraph'
@@ -22,7 +22,7 @@ function readyImage(image: ReturnType<ModelTextureImageLookup>): boolean {
 export interface ModelTextureStackBinding {
   readonly set: ModelTextureSet
   readonly uvSet: number
-  readonly activeBakes?: readonly NormalBakeRecord[]
+  readonly activeBakes?: Readonly<Partial<Record<MeshBakePort, readonly MeshBakeRecord[]>>>
   readonly faces?: TextureFaceIdSource
   readonly tiles: Readonly<Record<number, UvPoint>>
   readonly image: ModelTextureImageLookup
@@ -55,7 +55,7 @@ export function bindModelTextureStack(set: ModelTextureSet, channels: readonly M
  * Repainting over a linked image waits for the image lease before publishing. */
 export function modelTextureStackHasOutput(binding: ModelTextureStackBinding | undefined, port: MaterialTexturePortId): boolean {
   if (!binding) return false
-  if (port === 'normalMap' && binding.activeBakes?.length) return true
+  if (activeMeshBakeRecords(binding, port)?.length) return true
   const assetId = modelTextureInputImage(binding.set, port)
   if (assetId) {
     const image = binding.image(assetId)
@@ -66,17 +66,25 @@ export function modelTextureStackHasOutput(binding: ModelTextureStackBinding | u
   return textureLayersHaveContent(binding.set.layers ?? [], port)
 }
 
-/** Only sample images whose low UV/geometry signature still matches. Preview
- * can wait for the asset lease while GLB reports a missing required image. */
-export function bindActiveNormalBakes(stack: ModelTextureStackBinding, targetKey: string): ModelTextureStackBinding {
-  const activeBakes = stack.set.normalBakes?.filter(bake => bake.targetKey === targetKey
-    && bake.uvChannelId === stack.set.uvChannelId && Object.hasOwn(stack.tiles, bake.tile)).filter(bake => {
-      const image = stack.image(bake.assetId)
-      const ready = readyImage(image)
-      if (!ready && stack.requireImage) throw new Error('Wait for the baked normal image before exporting.')
-      return ready
-    })
-  return activeBakes?.length ? { ...stack, activeBakes } : stack
+/** Read active baked tiles for a layer stack port. */
+export function activeMeshBakeRecords(binding: ModelTextureStackBinding | undefined, port: MaterialTexturePortId) {
+  return port === 'normalMap' || port === 'aoMap' ? binding?.activeBakes?.[port] : undefined
+}
+
+/** Only sample maps whose low UV/geometry signature still matches. Preview
+ * waits for image leases while GLB reports a missing required image. */
+export function bindActiveMeshBakes(stack: ModelTextureStackBinding, targetKey: string): ModelTextureStackBinding {
+  const activeBakes: Partial<Record<MeshBakePort, readonly MeshBakeRecord[]>> = {}
+  for (const port of MESH_BAKE_PORTS) {
+    const records = stack.set[MESH_BAKE_FIELDS[port]]?.filter(bake => bake.targetKey === targetKey
+      && bake.uvChannelId === stack.set.uvChannelId && Object.hasOwn(stack.tiles, bake.tile)).filter(bake => {
+        const ready = readyImage(stack.image(bake.assetId))
+        if (!ready && stack.requireImage) throw new Error(`Wait for the baked ${port === 'aoMap' ? 'AO' : 'normal'} image before exporting.`)
+        return ready
+      })
+    if (records?.length) activeBakes[port] = records
+  }
+  return { ...stack, activeBakes }
 }
 
 /** Exact assignment override from Texture Mode. Legacy image links retain

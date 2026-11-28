@@ -47,33 +47,51 @@ export type CageRayHit = 0 | 1 | 2
 
 /** Count distinct intersections along a finite cage segment. Hits at the same
  * position, such as a shared source edge, count once within the ray tolerance.
- * Stops once two depths are known. Scratch vectors are local to this query. */
+ * A callback receives the deterministic hit only when the cage is unambiguous. */
 export function countCageRayHits(index: BakeRayBranch, ray: Ray, far: number, charge: (work: number) => void,
   onHit?: (source: BakeTriangle, point: Vector3) => void): CageRayHit {
-  const pending = [index]
-  const point = new Vector3()
   const epsilon = Math.max(1e-8, far * 1e-7)
   let first: number | undefined, chosen: BakeTriangle | undefined
-  const hitPoint = new Vector3()
+  const hitPoint = onHit ? new Vector3() : undefined
+  const multiple = visitRayHits(index, ray, far + epsilon, charge, (source, point, distance) => {
+    if (first !== undefined && Math.abs(first - distance) > epsilon) return true
+    if (first === undefined || onHit && source.ordinal < chosen!.ordinal) {
+      first = distance
+      chosen = source
+      hitPoint?.copy(point)
+    }
+    return false
+  })
+  if (multiple) return 2
+  if (!chosen) return 0
+  if (onHit) onHit(chosen, hitPoint!)
+  return 1
+}
+
+/** Test finite visibility in either winding. Discard hits within the surface
+ * bias and exit on the first blocker. All lengths are in scene units. */
+export function hasBakeOccluder(index: BakeRayBranch, ray: Ray, far: number, bias: number, charge: (work: number) => void): boolean {
+  return visitRayHits(index, ray, far, charge, (_source, _point, distance) => distance > bias)
+}
+
+/** Visit intersections in deterministic BVH order and charge each bound and
+ * triangle test. The callback borrows one point until its next invocation. */
+function visitRayHits(index: BakeRayBranch, ray: Ray, far: number, charge: (work: number) => void,
+  visit: (source: BakeTriangle, point: Vector3, distance: number) => boolean): boolean {
+  const pending = [index]
+  const point = new Vector3()
+  const farSquared = far ** 2
   for (let node = pending.pop(); node; node = pending.pop()) {
     charge(1)
     if (!node.box.containsPoint(ray.origin)
-      && (!ray.intersectBox(node.box, point) || ray.origin.distanceTo(point) > far + epsilon)) continue
+      && (!ray.intersectBox(node.box, point) || ray.origin.distanceToSquared(point) > farSquared)) continue
     if (node.first && node.second) { pending.push(node.first, node.second); continue }
     for (const { a, b, c, source } of node.triangles ?? []) {
       charge(1)
       if (!ray.intersectTriangle(a, b, c, false, point)) continue
-      const distance = point.distanceTo(ray.origin)
-      if (distance < -epsilon || distance > far + epsilon) continue
-      if (first !== undefined && Math.abs(first - distance) > epsilon) return 2
-      if (first === undefined || onHit && source.ordinal < chosen!.ordinal) {
-        first = distance
-        chosen = source
-        if (onHit) hitPoint.copy(point)
-      }
+      const distanceSquared = point.distanceToSquared(ray.origin)
+      if (distanceSquared <= farSquared && visit(source, point, Math.sqrt(distanceSquared))) return true
     }
   }
-  if (!chosen) return 0
-  onHit?.(chosen, hitPoint)
-  return 1
+  return false
 }

@@ -1,3 +1,4 @@
+import type { MeshBakeMode } from '../texture/bake/textureBakeSource'
 import { AmbientLight, Box3, Box3Helper, Color, DirectionalLight, Group, Line, MathUtils, Mesh, OrthographicCamera, PerspectiveCamera, Points, Raycaster, Scene, Vector2, Vector3, SkinnedMesh, WebGLRenderer, type Camera, type Material, type Object3D, type Texture } from 'three'
 import { inspectGlbMaterials, type ModelGlbReport } from './modelGlbReport'
 import { inspectGlbUvLayouts } from '../uv/pack/glbUvLayouts'
@@ -340,10 +341,10 @@ export class ModelComposition {
 
   /** Read a single low assignment and explicitly selected high primitive in
    * scene space. Geometry lifetimes remain internal to this sample. */
-  captureTextureBake(data: Model3DData, target: ModelTextureSurfaceTarget, source: ModelUvFaceTarget, includeNormals = false) {
+  captureTextureBake(data: Model3DData, target: ModelTextureSurfaceTarget, source: ModelUvFaceTarget, mode?: MeshBakeMode) {
     const low = this.textureSlot(data, target), high = this.uvMesh(source)
     if (!low || !high) throw new Error('The source or target bake mesh is unavailable.')
-    return captureTextureBake(low.mesh, high, target.uvSet, low.accepts, includeNormals)
+    return captureTextureBake(low.mesh, high, target.uvSet, low.accepts, mode)
   }
 
   /** Snapshot the exact material assignment for the projected brush.

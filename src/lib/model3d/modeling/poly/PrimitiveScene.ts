@@ -8,11 +8,12 @@ import { evaluateMaterialGraph } from '../../material/evaluateMaterialGraph'
 import { evaluateMaterialTextureGraph } from '../../material/evaluateMaterialTextureGraph'
 import { MATERIAL_TEXTURE_PORTS, type MaterialTexturePortId } from '../../material/materialGraph'
 import { assertGraphTextureUv, ModelGraphTextures } from '../../render/ModelGraphTextures'
+import { hasModelMeshBakes } from '../../texture/modelTextureSets'
 import { usesTextureFaceIds } from '../../texture/textureFaceIds'
 import { modelTextureFaceSource, nativeTextureTopology } from '../../render/modelTextureFaceSource'
 import { DEFAULT_PRIMITIVE_UV_ID } from '../../uv/primitiveUvChannels'
 import { modelBakeTargetKey, writeModelBakeTangents } from '../../render/modelBakeTangents'
-import { bindActiveNormalBakes, bindModelTextureStack, modelBaseColorDocumentReady, modelTextureStackHasOutput, type ModelTextureStackContext } from '../../texture/modelTextureStackBinding'
+import { activeMeshBakeRecords, bindActiveMeshBakes, bindModelTextureStack, modelBaseColorDocumentReady, modelTextureStackHasOutput, type ModelTextureStackContext } from '../../texture/modelTextureStackBinding'
 import { applyPbrSurface } from '../../material/pbrSurface'
 import { primitiveSlotSurface } from './primitiveMaterialSlots'
 
@@ -103,18 +104,18 @@ export class PrimitiveScene {
     for (const slot of Array.from(new Set(['base', ...Object.values(object.faceSlots ?? {})]))) {
       const surface = primitiveSlotSurface(source, object, slot)
       const set = stacks?.setFor({ kind: 'primitive', objectId: object.id, slotId: slot })
-      if (surface.graph?.version !== 2 && !set?.normalBakes?.length && !set?.baseColorDocument) continue
+      if (surface.graph?.version !== 2 && !hasModelMeshBakes(set) && !set?.baseColorDocument) continue
       let stack = set && stacks ? bindModelTextureStack(set,
         object.uv?.channels ?? [{ id: DEFAULT_PRIMITIVE_UV_ID, name: 'UV0', set: 0, points: {} }], stacks.image, stacks.requireImage) : undefined
       if (stack && usesTextureFaceIds(stack.set.layers)) stack = { ...stack, faces: modelTextureFaceSource(geometry, stack.uvSet,
         nativeTextureTopology(entry.topology), slot, undefined, { slotId: slot, faceSlots: object.faceSlots }) }
-      if (stack?.set.normalBakes?.length) stack = bindActiveNormalBakes(stack, modelBakeTargetKey(geometry, stack.uvSet))
+      if (stack && hasModelMeshBakes(stack.set)) stack = bindActiveMeshBakes(stack, modelBakeTargetKey(geometry, stack.uvSet))
       const graph = evaluateMaterialTextureGraph(surface.graph, evaluateMaterialGraph(surface).input,
         port => modelTextureStackHasOutput(stack, port)).output
       const textures = new Map<MaterialTexturePortId, Texture>()
       const baseColor = modelBaseColorDocumentReady(stack)
       for (const { id } of MATERIAL_TEXTURE_PORTS) {
-        const sample = id === 'normalMap' && stack?.activeBakes?.length ? { layerStack: 'normalMap' as const }
+        const sample = activeMeshBakeRecords(stack, id)?.length ? { layerStack: id }
           : id === 'map' && baseColor ? { layerStack: 'map' as const } : graph[id]
         if (!sample) continue
         const texture = this.graphTextures.resolve(sample, id, stack)
