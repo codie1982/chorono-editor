@@ -4,6 +4,7 @@ import { SelectModifier } from './SelectModifier'
 import { XFormModifier, defaultXFormSettings } from './XFormModifier'
 import { MirrorModifier, defaultMirrorSettings } from './MirrorModifier'
 import { SubdivisionModifier, defaultSubdivisionSettings } from './SubdivisionModifier'
+import { BevelModifier, defaultBevelSettings } from './BevelModifier'
 import { ShellModifier, defaultShellSettings } from './ShellModifier'
 import { topologyFingerprint } from './contracts'
 import type { PolyStackContext, PolyStage } from './polyStackSource'
@@ -23,3 +24,6 @@ export const polyModifierRegistry = new ModifierRegistry<PolyStage, PolyStackCon
     create: record => new SubdivisionModifier(record), defaults: () => structuredClone(defaultSubdivisionSettings) })
   .register({ descriptor: new ShellModifier({ id: 'descriptor', type: 'shell', version: 1, enabled: true, settings: {} }).descriptor,
     create: record => new ShellModifier(record), defaults: () => ({ ...defaultShellSettings }) })
+
+  .register({ descriptor: new BevelModifier({ id: 'descriptor', type: 'bevel', version: 1, enabled: true, settings: {} }).descriptor,
+    create: record => new BevelModifier(record), defaults: () => ({ ...defaultBevelSettings }) })

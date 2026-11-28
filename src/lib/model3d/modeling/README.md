@@ -647,3 +647,35 @@ Kaynak formatı ve yayınlanmış Player/runtime uyumluluk durumu değişmedi.
 `shell.test.ts` tek quad .2 m / 6 yüz / kapalı .2 m³ hacim, beş primitive,
 rank-one döndürülmüş düzlem, even corner, no-rim/no-op, maskeler, iki UV kanalı,
 pin/pack/slot, stable ID, inversion/bütçe ve Undo/portable/bake kabulünü içerir.
+
+## M06 / Bevel ilk profil · uygulandı
+
+Başvuru: ana kitap §7.4 fiziksel s. 26; modifier kitabı E03 s. 8 ve M06 s. 14.
+Giriş, dışa dönük kapalı konveks ve düzlemsel bir polyhedron'dur. İlk profil
+bütün keskin mantıksal kenarları işler; açık/konkav, coplanar kenarlı ve tam
+incident ofset çözümü olmayan köşeler tanıyla reddedilir. Karmaşık miter ve
+seçime göre kısmi pah bu profilin dışındadır.
+
+`BevelModifier`, var olan stack/preview/Undo/portable/render bağlarını kullanır.
+`bevel/bevelGeometry.ts` Shell'in incident düzlem least-squares çözümünü
+kullanır: `C_v = P_v − width*d_v`, `P_vf = C_v + width*n_f`. Width dairesel
+profilin **yarıçapıdır**, metre. Kenarlarda birim normal küresel interpolasyonu
+1–8 eşit açılı segment üretir. Tek segmentte köşe düzlemsel polygon, çok
+segmentte radyal normal taşıyan üçgen fan ile kapanır. Segment değişimi ana
+yüz temaslarını yerinden oynatmaz. Width=0 ve disable identity'dir. Komşu
+merkezlerin ters sırası, UV örnek noktasının eski yüzün dışına çıkması, geçersiz
+topoloji ve tam yüzey kesişimi yayın öncesi reddedilir; gizli clamp yapılmaz.
+
+UV0–UV3 eski yüzlerde barycentric parçalı doğrusal örneklenir. Yeni şeritler
+normalize kenar/yay uzunluğu, köşeler ayrı disk chart kullanır; bütün yeni
+kenarlar explicit seam'dir. Eski yüz/corner kimlikleriyle pin, winding ve pack
+kuralları korunur; ada sınırı değişen packing grubu UV editöründe rebind
+gerektirebilir. Kategorik slotlar incident ana yüzden gelir. Normaller yeni
+geometriye göre düz/radyal yeniden üretilir; eski özel split normal alanı
+yeniden kullanılmaz. Maske topolojiyi kırpmaz, ana vertex üyeliği alt vertexlere
+geçer. 8192 vertex/yüz, 32768 corner ve 2M collision çifti sınırı geçerlidir.
+
+Küp, tek segmentte 24/48/26 kapalı topoloji ve
+`V = 1 − 6r² + (16/3)r³` hacmi verir. İki/üç/sekiz segment, sabit temas,
+manifold/Euler, sıfır-genişlik, UV seam/pin/slot, atomik reddetme, Undo/Redo,
+portable, clone, draft ve Collapse testleri `stack/bevel.test.ts` içindedir.

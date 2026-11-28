@@ -187,3 +187,14 @@ normal mode uses averaged unit face normals. Only open boundaries get rim quads.
 Zero total thickness is identity. Collapsed/inverted shells, excessive miters,
 self-intersections and geometry/collision budgets fail atomically. Inner UVs
 retain source values with reversed winding; rim charts use boundary arclength.
+
+Bevel settings are `{width,segments}`; defaults are `.05 m` radius and one
+segment. Width is the circular rolling-ball radius, not edge-to-edge distance.
+Segments 1–8 preserve face contacts and add radial junction patches. The first
+profile includes every sharp edge of a closed outward convex planar polyhedron.
+Open, concave, coplanar-edge or incompatible corner neighborhoods require
+preparation; excessive width/overlap and budgets reject before source mutation.
+Each output face has independent UV charts; retained faces interpolate existing
+UV0–UV3 fields, new strips use normalized edge/profile arclength. Slots inherit
+parent faces. Old pins/winding/packing policies survive on retained face/corner
+IDs; changed island boundaries may require a packing-group rebind.
