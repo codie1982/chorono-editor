@@ -2,15 +2,15 @@ import type { UvPoint, UvWinding } from '../modelUvChannels'
 import type { UvPosition } from '../uvProjection'
 import { ConstrainedUvSystem } from './ConstrainedUvSystem'
 import type { UvChart } from './uvDiskCharts'
-import { uvTriangleGradient } from './uvTriangleGradient'
+import { uvJacobian, uvTriangleGradient } from './uvTriangleGradient'
 import { uvConformalRows } from './uvConformalRows'
 import type { UvLinearRow } from './sparseLeastSquares'
-import type { UvWeightedTarget } from './uvPinTargets'
+import { uvPinEnergy, type UvWeightedTarget } from './uvPinTargets'
 
 export type UvRelaxGoal = 'shape' | 'angles'
 export type UvLocalGoal = UvRelaxGoal | 'conformal'
 
-type UvGradientTriangle = UvChart['triangles'][number] & ReturnType<typeof uvTriangleGradient>
+export type UvGradientTriangle = UvChart['triangles'][number] & ReturnType<typeof uvTriangleGradient>
 
 interface UvLocalGlobalOptions {
   readonly fixed: ReadonlyMap<number, UvPoint>
@@ -66,30 +66,19 @@ export class UvLocalGlobalSystem {
       }, 0)
       energy += (value - (targets?.[row] ?? 0)) ** 2
     })
-    for (const { vertex, point, weight } of soft) {
-      const [u, v] = points[vertex]
-      energy += weight * (((u - point[0]) * mu) ** 2 + ((v - point[1]) * mv) ** 2)
-    }
-    return energy
+    return uvPinEnergy(points, soft, [mu, mv], energy)
   }
 
   /** Polar fit of the 2×2 area-weighted Jacobian. The sum and difference
    * give the closest proper rotation without an SVD. For a deliberately
    * mirrored island, flip U in the fit and then invert that reflection. */
   private triangleTargets(points: readonly UvPoint[]): Float64Array | undefined {
-    const { goal, origin, metric: [mu, mv], orientation: sign, referenceScale } = this.options
+    const { goal, origin, metric, orientation: sign, referenceScale } = this.options
     if (goal === 'conformal') return undefined
     const targets = new Float64Array(this.rows.length)
-    this.triangles.forEach(({ indices, dx, dy, doubleArea }, index) => {
-      let ux = 0, uy = 0, vx = 0, vy = 0
-      for (let corner = 0; corner < 3; corner++) {
-        const point = points[indices[corner]]
-        const u = (point[0] - origin[0]) * mu * sign, v = (point[1] - origin[1]) * mv
-        ux += dx[corner] * u
-        uy += dy[corner] * u
-        vx += dx[corner] * v
-        vy += dy[corner] * v
-      }
+    this.triangles.forEach((triangle, index) => {
+      const [ux, uy, vx, vy] = uvJacobian(triangle, points, origin, metric, sign)
+      const { doubleArea } = triangle
       const x = ux + vy, y = vx - uy, length = Math.hypot(x, y)
       const magnitude = goal === 'angles' ? length / 2 : referenceScale * Math.sqrt(doubleArea)
       const [cos, sin] = length > 0 ? [x / length, y / length] : [1, 0]

@@ -22,21 +22,22 @@ export class SparseUvLeastSquares {
   }
 
   /** Solve for the supplied right-hand side and optional last valid iterate.
-   * The initial values are copied. A final solve never returns an unfinished
-   * iterate. An interactive solve stops after at most 96 iterations. */
-  solve(targets: ArrayLike<number>, quality: UvSolveQuality = 'final', initial?: Float64Array) {
+   * The initial values are copied. Final solves require convergence unless
+   * a caller explicitly permits a limited iterate as a search direction.
+   * Interactive solves stop after at most 96 iterations. */
+  solve(targets: ArrayLike<number>, quality: UvSolveQuality = 'final', initial?: Float64Array, allowLimited = false) {
     const { count, rows } = this
     const rhs = new Float64Array(count)
     rows.forEach(({ indices, weights }, row) => {
       for (let i = 0; i < indices.length; i++) rhs[indices[i]] += weights[i] * targets[row]
     })
-    return this.solveNormal(rhs, quality, initial)
+    return this.solveNormal(rhs, quality, initial, allowLimited)
   }
 
   /** Solve AᵀA x = rhs for an already projected right-hand side. The
    * equation and initial iterate must match the prepared column count.
    * This also serves factored symmetric systems such as the ABF++ reduction. */
-  solveNormal(rhs: Float64Array, quality: UvSolveQuality = 'final', initial?: Float64Array) {
+  solveNormal(rhs: Float64Array, quality: UvSolveQuality = 'final', initial?: Float64Array, allowLimited = false) {
     const { count, diagonal } = this
     const values = initial?.slice() ?? new Float64Array(count)
     if (!count) return { values, iterations: 0, converged: true }
@@ -71,7 +72,7 @@ export class SparseUvLeastSquares {
       for (let i = 0; i < count; i++) direction[i] = residual[i] / diagonal[i] + ratio * direction[i]
       normalized = nextNormalized
     }
-    if (quality === 'interactive') return { values, iterations: budget, converged: false }
+    if (quality === 'interactive' || allowLimited) return { values, iterations: budget, converged: false }
     throw new Error('The UV system did not converge within its solve budget.')
   }
 

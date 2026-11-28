@@ -9,6 +9,8 @@ interface UvConstrainedSolve {
   readonly origin: UvPoint
   readonly quality?: UvSolveQuality
   readonly initial?: readonly UvPoint[]
+  /** Permit an approximate global direction for a caller-owned line search. */
+  readonly allowLimited?: boolean
   /** Target per geometry row, in the normalized square-texel coordinate system. */
   readonly rhs?: ArrayLike<number>
 }
@@ -62,7 +64,7 @@ export class ConstrainedUvSystem {
 
   /** Solve one UV sample set. The fixed and weighted row ownership/order must
    * match preparation. Exact targets are returned with their original values. */
-  solve({ fixed, soft, metric, origin, quality, initial, rhs }: UvConstrainedSolve) {
+  solve({ fixed, soft, metric, origin, quality, initial, rhs, allowLimited }: UvConstrainedSolve) {
     const { variables } = this
     const known = new Float64Array(variables.length)
     for (const [vertex, point] of Array.from(fixed)) {
@@ -83,7 +85,7 @@ export class ConstrainedUvSystem {
         if (variable >= 0) warm[variable] = (point[axis] - origin[axis]) * metric[axis]
       }
     })
-    const { values, iterations, converged } = this.solver.solve(targets, quality, warm)
+    const { values, iterations, converged } = this.solver.solve(targets, quality, warm, allowLimited)
     const points = Array.from({ length: this.count }, (_, id): UvPoint =>
       fixed.get(id) ?? [values[variables[2 * id]] / metric[0] + origin[0], values[variables[2 * id + 1]] / metric[1] + origin[1]])
     return { points, iterations, converged }

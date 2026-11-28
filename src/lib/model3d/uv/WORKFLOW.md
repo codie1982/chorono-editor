@@ -1146,3 +1146,50 @@ Checker önizlemesi, Apply, Cancel, Undo ve Redo üç profilde de
 doğrulandı. Üç GLB'nin üçgen konumları ve sırası aynı, UV değerleri
 profile özgü. 649 dosyada 4531 test geçti. MCP ve üretim
 derlemeleri tamamlandı.
+
+## P5 beşinci teslim · SLIM açılım profili
+
+**UV → Unwrap method → SLIM** seç. **Preview unwrap** Worker'da
+geçerli bir aday üretir. **Apply unwrap** seçili UV'leri yazar,
+**Cancel unwrap** taslağı kapatır ve **Stop unwrap** Worker'ı durdurur.
+
+SLIM'in simetrik Dirichlet profili, ARAP ile aynı doğrulanmış
+LSCM veya Tutte başlangıcını ve pin altyapısını kullanır. Her üçgenin
+kare texel uzayındaki Jacobian'ı için dönme ve tekil değerlere bağlı
+ağırlıklar hesaplanır. Seyrek global çözüm her geçişte güncellenir.
+Doğrusal çözüm bütçesine ulaşan yaklaşık yön, gerçek enerji azaldığında
+ve geçerli UV ürettiğinde kullanılabilir.
+
+Adım sınırı her üçgenin determinantının ilk pozitif kökünden
+hesaplanır. Başlangıç ve bitiş yönü pozitif olsa bile aradaki bir
+çökme noktasının üzerinden geçilmez. Geri izlemeli arama enerjiyi,
+UV yönünü ve çakışmayı kontrol eder. Sınıra ulaşılırsa
+**Last valid layout** son geçerli adayı sunar.
+[Rabinovich vd., §§4 ve 6.1](https://cims.nyu.edu/gcl/papers/SLIM2017.pdf)
+
+P5 ARAP karşılaştırmasındaki aynı 169 vertex ve 288 üçgenli portatif
+proje, Chromium'daki üretim editöründe dört profille açıldı. Sınır,
+seçim, 1024 × 1024 ölçüm çözünürlüğü ve pinsiz koşullar dört yöntemde
+eşleşti. Her sonuç tek ada ve sıfır ek kesim üretti.
+
+| Ölçüm | LSCM | ABF++ | ARAP | SLIM |
+| --- | ---: | ---: | ---: | ---: |
+| Anizotropi P95 | 1,395× | 1,349× | 1,737× | 1,782× |
+| Alan bozulması P95 | 9,367× | 9,014× | 1,916× | 1,887× |
+| Göreli açı hatası RMS | %10,012 | %9,057 | %24,177 | %24,778 |
+| Göreli kenar uzunluğu hatası RMS | %46,847 | %42,356 | %20,669 | %21,025 |
+| Simetrik Dirichlet enerjisi | 2,481 | 2,239 | 0,442 | 0,406 |
+| Yüz sorunu | 0 | 0 | 0 | 0 |
+| Çakışan yüz çifti | 0 | 0 | 0 | 0 |
+
+Alan, anizotropi ve geçerlilik UV Quality panelinden okundu. GLB
+açı ve kenar uzunluğu ölçümlerinde önceki karşılaştırmanın
+yöntemi kullanıldı. Dirichlet enerjisi aynı GLB üçgenlerinden,
+yüzey alanıyla ağırlıklandırılarak ve ada için enerjiyi asgariye
+indiren tek ölçek uygulanarak hesaplandı. Rijit eşlemenin sıfır
+olması için üçgen başına sabit 4 çıkarıldı.
+
+Checker önizlemesi, Apply, Cancel, Undo ve Redo dört profilde de
+doğrulandı. Dört GLB aynı konum ve üçgen sırasını, profile özgü UV
+koordinatlarıyla taşıdı. Regresyonda 649 dosyada 4534 test
+geçti. Tip kontrolü, MCP ve üretim derlemeleri tamamlandı.

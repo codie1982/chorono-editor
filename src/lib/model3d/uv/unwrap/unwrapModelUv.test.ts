@@ -11,6 +11,7 @@ import { moveUvPinTargets } from './liveUvUnwrapProtocol'
 import { validateUnwrappedUv } from '../validateUvLayout'
 import { inspectUvQuality } from '../quality/inspectUvQuality'
 import { solveAbfAngles } from './solveAbfAngles'
+import { firstSlimCollapse } from './SlimUvSystem'
 
 const positions: readonly UvPosition[] = [[0, 0, 0], [2, 0, 0], [2, 1, 0], [0, 1, 0]]
 const points: readonly UvPoint[] = [[0, 0], [1, .1], [1, 1], [.2, .75]]
@@ -107,10 +108,12 @@ describe('pinned LSCM unwrap', () => {
     expect(opened).toEqual(unwrapModelUv({ ...options, method: 'convex' }))
     expect(opened.cuts).toEqual(result.cuts)
     expect(Object.keys(opened.corners)).toHaveLength(rings * sides * 4)
-    const arap = unwrapModelUv({ ...options, method: 'arap' })
-    expect(arap.cuts).toEqual(opened.cuts)
-    expect(Object.keys(arap.corners)).toHaveLength(Object.keys(opened.corners).length)
-    expect(arap.corners).not.toEqual(opened.corners)
+    for (const method of ['arap', 'slim'] as const) {
+      const refined = unwrapModelUv({ ...options, method })
+      expect(refined.cuts).toEqual(opened.cuts)
+      expect(Object.keys(refined.corners)).toHaveLength(Object.keys(opened.corners).length)
+      expect(refined.corners).not.toEqual(opened.corners)
+    }
   })
 
   it('keeps hard and soft pins in the convex square-texel solve', () => {
@@ -193,7 +196,7 @@ function curvedUvDisk() {
 }
 
 describe('P5 unwrap profiles', () => {
-  it.each(['abf++', 'arap'] as const)('%s reconstructs a developable chart in rectangular texels with exact and weighted pins', method => {
+  it.each(['abf++', 'arap', 'slim'] as const)('%s reconstructs a developable chart in rectangular texels with exact and weighted pins', method => {
     const source = topology(meshFaces(positions, [[0, 1, 2, 3]]))
     const request = { topology: source, faceIds: ['f0'], autoCut: false, aspect: [2048, 1024] as const, method }
     const pins = { c0: { uv: [.125, .25] as const }, c1: { uv: [.625, .25] as const } }
@@ -245,19 +248,27 @@ describe('P5 unwrap profiles', () => {
     expect(after.anisotropy!.p95).toBeLessThan(before.anisotropy!.p95)
   })
 
-  it('ARAP reduces high-percentile area distortion without adding seams or invalid triangles', () => {
+  it('SLIM detects the first collapse even when the proposed endpoint has positive winding', () => {
+    const start = [1, 0, 0, 1] as const
+    expect(firstSlimCollapse(start, [-1, 0, 0, -1])).toBe(.5)
+    expect(firstSlimCollapse(start, [-3, 0, 0, -1])).toBe(.25)
+    expect(firstSlimCollapse(start, [-1, 0, 0, 1])).toBe(.5)
+    expect(firstSlimCollapse(start, [2, 0, 0, 2])).toBe(Infinity)
+  })
+
+  it.each(['arap', 'slim'] as const)('%s reduces high-percentile area distortion without new seams or invalid triangles', method => {
     const read = curvedUvDisk()
     const source = read(), faceIds = Array.from(source.faces.keys())
     const request = { topology: source, faceIds, autoCut: false, pins: {} }
     const lscm = unwrapModelUv({ ...request, method: 'lscm' })
-    const arap = unwrapModelUv({ ...request, method: 'arap' })
-    const report = (result: typeof arap) => inspectUvQuality({
+    const refined = unwrapModelUv({ ...request, method })
+    const report = (result: typeof refined) => inspectUvQuality({
       topology: read(result.corners), faceIds, resolution: [1024, 1024], anisotropyLimit: 1.2,
     })
-    const before = report(lscm), after = report(arap)
-    expect(arap.iterations).toBeGreaterThan(lscm.iterations)
-    expect(arap.cuts).toEqual(lscm.cuts)
-    expect(arap.chartCount).toBe(1)
+    const before = report(lscm), after = report(refined)
+    expect(refined.iterations).toBeGreaterThan(lscm.iterations)
+    expect(refined.cuts).toEqual(lscm.cuts)
+    expect(refined.chartCount).toBe(1)
     expect(after.overlap).toMatchObject({ complete: true, pairs: [] })
     expect(after.faces.every(face => !face.issues.length)).toBe(true)
     expect(after.areaDistortion!.p95).toBeLessThan(before.areaDistortion!.p95)

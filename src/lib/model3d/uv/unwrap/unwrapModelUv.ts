@@ -4,12 +4,12 @@ import { extractUvDiskCharts, uvChartLayout, type UvDiskChart } from './uvDiskCh
 import { PreparedLscmChart } from './solveLscm'
 import { solveConvexUv } from './solveConvexUv'
 import { solveAbfAngles } from './solveAbfAngles'
-import { solveArapUv } from './solveArapUv'
+import { refineUvDisk } from './refineUvDisk'
 import { squareUvMetric } from '../squareUvMetric'
 import type { UvSolveQuality } from './sparseLeastSquares'
 import { validateUnwrappedUv, type UvLayoutTriangle } from '../validateUvLayout'
 
-export type UvUnwrapMethod = 'automatic' | 'lscm' | 'abf++' | 'arap' | 'convex'
+export type UvUnwrapMethod = 'automatic' | 'lscm' | 'abf++' | 'arap' | 'slim' | 'convex'
 type ChartMethod = Exclude<UvUnwrapMethod, 'automatic'>
 interface ChartSolution {
   readonly chart: UvDiskChart
@@ -77,8 +77,8 @@ export class PreparedUvUnwrap {
       return { chart, method: 'convex', ...solveConvexUv(chart, pins, this.metric) }
     }
     if (method === 'abf++') return this.solveAbf(pins, quality)
-    if (method === 'arap') return this.accept(this.charts.map(({ chart, solver }) =>
-      ({ chart, method, ...solveArapUv(chart, solver, pins, this.metric, quality) })))
+    if (method === 'arap' || method === 'slim') return this.accept(this.charts.map(({ chart, solver }) =>
+      ({ chart, method, ...refineUvDisk(chart, solver, pins, this.metric, quality, method) })))
     if (method !== 'automatic') return this.accept(this.charts.map((_, index) => method === 'lscm' ? lscm(index) : convex(index)))
 
     const conformal = this.charts.map((_, index) => {

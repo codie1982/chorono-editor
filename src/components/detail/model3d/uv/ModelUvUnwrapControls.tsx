@@ -45,6 +45,7 @@ export function ModelUvUnwrapControls({ topology, channel, selection, projection
         <option value="lscm">LSCM</option>
         <option value="abf++">ABF++</option>
         <option value="arap">ARAP</option>
+        <option value="slim">SLIM</option>
         <option value="convex">Convex (Tutte)</option>
       </select>
     </label>

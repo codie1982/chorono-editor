@@ -44,3 +44,14 @@ export function uvPinTargets(chart: UvChartVertices, pins: Readonly<Record<strin
 
 /** Exact portable point equality. */
 export function sameUvPoint(a: UvPoint, b: UvPoint): boolean { return a[0] === b[0] && a[1] === b[1] }
+
+
+/** Add weighted square-texel pin deviations to the supplied geometric energy. */
+export function uvPinEnergy(points: readonly UvPoint[], soft: readonly UvWeightedTarget[], [mu, mv]: UvPoint, baseEnergy = 0): number {
+  let energy = baseEnergy
+  for (const { vertex, point, weight } of soft) {
+    const [u, v] = points[vertex]
+    energy += weight * (((u - point[0]) * mu) ** 2 + ((v - point[1]) * mv) ** 2)
+  }
+  return energy
+}
