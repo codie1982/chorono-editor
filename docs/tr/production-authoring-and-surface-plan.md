@@ -27,8 +27,9 @@ yeni piksel işlemiyle v2'ye yükselir; eski v1 okuma korunur.
 dinamik ayak izi → W1 otomatik saç/rüzgâr → Z1 vertex Z** olarak değişti.
 F1'in açık duruş işaretli planar ilk profili ve D1 coverage maskesi teslim edildi.
 W1 planar kemik/skin rüzgâr profili ve Z1'in dokulu XYZ yüzey profili de uygulandı.
-Z1 native görsel kabulü geçti; birleşik kontrol sonucu aynı kaynak commit'inin
-kabul kaydına yazılır. D2 deforme UV izi ve D3 fiziksel çökme ayrı geliştirmeler
+Z1 native görsel ve birleşik kabulü `1a3b702b` kaynak commit'inde geçti:
+614 dosya / 4383 test, TypeScript, MCP/Next ve sibling compatibility.
+D2 deforme UV izi ve D3 fiziksel çökme ayrı geliştirmeler
 olarak kalır. [Kaynak ve kabul profili](contact-motion2d.md).
 
 **Bağımsız Texture Mode.** `codex/editor-v0.6.2` tabanından açılan Texture

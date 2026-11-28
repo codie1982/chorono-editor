@@ -323,6 +323,16 @@ izdüşen vertex tıklama, Apply/Undo/Redo, portable roundtrip, Flat Z/recipe ki
 ve Flat inspection sürerken perspective PNG 400×300 / warning 0 doğrulandı.
 Bu fixture bütün Ada/Piko karakterlerinin üretim kalite kabulü değildir.
 
+Z1 birleşik kabulünün kaynak commit'i **`1a3b702b`** (`codex/editor-v0.6.2`):
+`npm test -- --maxWorkers=2` **614 dosya / 4383 test**, `npx tsc --noEmit`,
+`npm run mcp:build`, `npm run build` ve `npm run compat:check -- --workspace ..`
+geçti. Bunlar F1/D1/W1 ve mevcut Texture değişikliklerini içeren entegre ağaçta
+çalıştırıldı. Spatial testler eski planar modifier/UV/kamera davranışına ek olarak
+otomatik strand → skin → XYZ sırasını ve immutable kaynak korumasını doğrular.
+MCP'nin mevcut CJS `import.meta` worker uyarıları, Next'in mevcut application
+version export ve eski Browserslist veri uyarıları sürer; derlemeler exit 0'dır.
+Player/SDK'da yeni capability unsupported kaydı bir oynatma kabulü sayılmaz.
+
 ## Açık kalan kapsam
 
 - **D2:** Deforme yüzeyin UV'sine bağlı dinamik iz ve malzeme tepkisi;
