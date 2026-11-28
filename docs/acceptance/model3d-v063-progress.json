@@ -45,12 +45,14 @@
     },
     {
       "id": "Q1-G",
-      "status": "in-progress",
-      "scope": "Spline Extrude, Lathe, Sweep, Bend, Path Deform and shared path foundations"
+      "status": "accepted",
+      "scope": "Spline Extrude, Lathe, Sweep, Bend, Path Deform and shared path foundations",
+      "sourceCommit": "88bf54b62afe143b442e16e8bc03b4706e4b1af4",
+      "acceptance": "model3d-q1-g.json"
     },
     {
       "id": "Q1-O",
-      "status": "pending",
+      "status": "in-progress",
       "scope": "Stable bone IDs, rest/bind/pose, LBS weights and corrective morph trial"
     },
     {
