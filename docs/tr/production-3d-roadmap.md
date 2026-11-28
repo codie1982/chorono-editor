@@ -235,7 +235,7 @@ girişi [teknik kararlarda](plans/3d-animation-character-plan.md#11-a1a2-teknik-
 | Faz / sıra | İlerleme teslimi | Bağımlılık ve kapı | Durum |
 | --- | --- | --- | --- |
 | AN-F1 / A0 | Kod/komut/kanal envanteri, teknik kaynak ve sayısal fixture | Q0. V2 teknik kaynak ve tam humanoid fixture. | İlk sayısal profil ve Game paket girişi belirlendi. Tam humanoid fixture bekliyor. |
-| AN-F1 / A1 | Animation görevleri, Rig navigasyonunun kaldırılması, sürümlü kaynak/ortak UI–MCP | A0. Kimlik, revision, Undo ve Apply/Cancel | Animation kabuğu ve ilk kayıtlı IK komutu uygulandı. Yerel iskelet ve MCP komutları bekliyor. |
+| AN-F1 / A1 | Animation görevleri, Rig navigasyonunun kaldırılması, sürümlü kaynak/ortak UI–MCP | A0. Kimlik, revision, Undo ve Apply/Cancel | Animation kabuğu ve ortak kayıtlı IK doğrulaması editörde ve MCP'de çalışır. Yerel iskelet komutları bekliyor. |
 | AN-F1 / A2–A3 | Humanoid iskelet, FK/iki kemik IK, bind/LBS ve Weight Paint | A1 ve Q1-O temel doğrulaması. Rest/bind ve ağırlık kabulü. | A2 ortak 3D çözücünün ilk dilimi uygulandı. Humanoid kabulü ve A3 bekliyor. |
 | AN-F1 / A4–A5 | Yedi temel yüz kanalı, aynı rig'de poz, elle klip ve crossfade | A2/A3; typed scalar/quaternion, seek ve tek kanal yazarı | Bekliyor |
 | AN-F1 / A6–A7 | Clone/portable Character Package, native joint/face bake ve dar Game önizlemesi | A5; idle/walk/run in-place, Movement tek actor yazarı | Bekliyor |

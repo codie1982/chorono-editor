@@ -32,6 +32,8 @@ import {acquirePortableScene,portableSceneInScope} from '../export/portable'
 import {editorOutputResources,outputBase64,outputBlobBase64,outputUtf8,outputJson,type OutputScope} from '../export/resources'
 import {previewOutput} from './output/PreviewOutput'
 import {runtimePackageInScope} from '../export/runtime/RuntimeOutput'
+import { editModelIk, inspectModelIk } from './model3d/modelRigAuthoring'
+import { INSPECT_MODEL_IK, SET_MODEL_IK } from './model3d/modelRigTools'
 import {prepareModelRenderGlb} from './model3d/prepareModelRenderGlb'
 import {assertModelRenderSettings,defaultModelRenderSettings} from '../model3d/renderSettings/modelRenderSettings'
 import {implementationToolName} from './tools/ToolCatalogPolicy'
@@ -151,6 +153,16 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
       if (method === RIG_DIAGNOSTICS.name) return { revision, ...readRigDiagnostics(before, args, host.currentTimeMs, live) }
       const command = buildRigCommand(method, args, before, host.currentTimeMs, live)
       return commit(command.execute(before), command.label, commandAuthoringHints(command))
+    }
+    if (method === INSPECT_MODEL_IK || method === SET_MODEL_IK) {
+      const documentSignal = editor.getDocumentSignal()
+      const loadSignal = signal ? AbortSignal.any([signal, documentSignal]) : documentSignal
+      const address = { ownerId: args.ownerId, instanceId: args.instanceId }
+      if (method === INSPECT_MODEL_IK) return { revision, ...await inspectModelIk(before, address, loadSignal) }
+      const next = await editModelIk(before, { ...address, assetRevision: args.assetRevision, ik: args.ik }, loadSignal)
+      ensureWritable()
+      if (next === before) return { revision, changed: false }
+      return { ...commit(next, args.ik === null ? 'Remove 3D IK' : 'Save 3D IK'), changed: true }
     }
     if (method === 'prepare_spline_edit') {
       return { revision, documentEpoch, ...await prepareEditorSplineReply(before,

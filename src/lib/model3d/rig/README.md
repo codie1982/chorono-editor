@@ -41,3 +41,11 @@ revision, root/middle/tip IDs, target and pole offsets, and influence.
 Preview and saved playback use one 3D solve. Unsupported scale, shear and
 reflection are diagnosed in the viewport. Saved unsupported poses block
 final render. Save an editor project or use raster output for this feature.
+
+MCP's `inspect_model3d_ik` reads eligible chains by source layer or project
+scene ID and content instance ID. Use its asset revision and a fresh
+`get_scene` revision/read token with `set_model3d_ik`. Supply a full control
+or `ik: null`. The host releases the decoded-asset lease before commit and
+rechecks the scene revision and document lifetime after preparation. Both
+entry points use `withModelIk` to write the same control. The source
+authoring path owns Undo. A no-op removal leaves the revision unchanged.

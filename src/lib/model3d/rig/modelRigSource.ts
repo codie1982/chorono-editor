@@ -1,4 +1,4 @@
-import type { ModelContentInstance, ModelInventory, ModelVector } from '../content/types'
+import type { ModelContentInstance, ModelInventory, ModelNodeInfo, ModelVector } from '../content/types'
 import type { Model3DData } from '../types'
 
 /** Frame result reported by both the saved and temporary IK paths. */
@@ -38,14 +38,24 @@ export function assertModelRigSource(instance: ModelContentInstance): void {
   }
 }
 
+/** Resolve the tip and its two immediate bone ancestors by stable source ID.
+ * Unavailable nodes or non-bone parents make a tip ineligible. */
+export function modelIkChain(tipId: string, node: (id: string) => ModelNodeInfo | undefined) {
+  const tip = node(tipId)
+  const middle = tip?.parentId ? node(tip.parentId) : undefined
+  const root = middle?.parentId ? node(middle.parentId) : undefined
+  if (tip?.kind !== 'Bone' || middle?.kind !== 'Bone' || root?.kind !== 'Bone') return undefined
+  return { tipId, middleId: middle.id, rootId: root.id }
+}
+
 /** Confirm that the saved IDs denote consecutive bones on the decoded source.
  * A dissimilar revision or hierarchy requires explicit setup. */
 export function assertModelRigInventory(instance: ModelContentInstance, inventory: ModelInventory): void {
   const ik = instance.rig?.ik
   if (!ik) return
-  const [tip, middle, root] = [ik.tipId, ik.middleId, ik.rootId].map(id => inventory.nodes.find(node => node.id === id))
-  if (instance.rig?.assetRevision !== inventory.revision || tip?.kind !== 'Bone' || middle?.kind !== 'Bone' || root?.kind !== 'Bone'
-    || tip.parentId !== middle.id || middle.parentId !== root.id) throw new Error('3D IK needs three consecutive bones from the bound asset revision.')
+  const chain = modelIkChain(ik.tipId, id => inventory.nodes.find(node => node.id === id))
+  if (instance.rig?.assetRevision !== inventory.revision || !chain || chain.middleId !== ik.middleId || chain.rootId !== ik.rootId)
+    throw new Error('3D IK needs three consecutive bones from the bound asset revision.')
 }
 
 /** Replace the selected instance's authored chain, or remove it with null.
@@ -58,16 +68,13 @@ export function withModelIk(data: Model3DData, instanceId: string, inventory: Mo
   if (!settings && !oldRig) return data
   let next: ModelContentInstance = base
   if (settings) {
-    const tip = inventory.nodes.find(node => node.id === settings.tipId)
-    const middle = inventory.nodes.find(node => node.id === tip?.parentId)
-    const root = inventory.nodes.find(node => node.id === middle?.parentId)
-    if (settings.chainLength !== 2 || !middle || !root) throw new Error('Select a two-bone IK chain before saving.')
+    const chain = modelIkChain(settings.tipId, id => inventory.nodes.find(node => node.id === id))
+    if (settings.chainLength !== 2 || !chain) throw new Error('Select a two-bone IK chain before saving.')
     next = { ...base, rig: { version: 1, assetRevision: instance.revision, ik: {
-      tipId: settings.tipId, chainLength: 2, rootId: root.id, middleId: middle.id, influence: settings.influence,
+      ...chain, chainLength: 2, influence: settings.influence,
       targetOffset: { ...settings.targetOffset }, poleOffset: { ...settings.poleOffset },
     } } }
     assertModelRigSource(next)
-    assertModelRigInventory(next, inventory)
   }
   return { ...data, content: { ...content, instances: { ...content.instances, [instanceId]: next } } }
 }

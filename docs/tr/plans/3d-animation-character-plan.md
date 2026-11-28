@@ -398,5 +398,10 @@ Stop, instance ve kaynak kiralarını bırakır. Bu girişin uçtan uca denemesi
 A7 işidir.
 
 A1–A2 ilk dilimi Animation → Pose / Face → IK içindeki Save IK ve Remove
-saved IK eylemlerini açar. Yerel kemik ekleme/parent düzenleme, animasyonlu
-IK hedefleri ve MCP/Script authoring sonraki iş kartlarındadır.
+saved IK eylemlerini açar. A1 MCP dilimi `inspect_model3d_ik` ve
+`set_model3d_ik` ile aynı kayıtlı zinciri 2D kompozisyondaki 3D kaynak
+katmanı ya da bağımsız proje 3D sahnesinde hedefler. Okuma ID'leri gerçek
+glTF hiyerarşisinden çıkarır. Düzenleme varlık revizyonunu, sahne revizyonunu
+ve okuma yetkisini doğrular. Kayıt veya kaldırma tek Undo adımıdır.
+Yerel kemik ekleme/parent düzenleme, animasyonlu IK hedefleri ve QuickJS
+authoring sonraki iş kartlarındadır.

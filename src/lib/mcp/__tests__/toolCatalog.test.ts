@@ -8,8 +8,8 @@ import { emptyScene } from '../../defaults'
 describe('versioned MCP discovery and callable compatibility', () => {
   it('publishes focused workflows while retaining the historical discovery profile', async () => {
     const standard = await getToolCatalog(), legacy = await getToolCatalog('legacy')
-    expect(standard).toHaveLength(82)
-    expect(legacy).toHaveLength(119)
+    expect(standard).toHaveLength(84)
+    expect(legacy).toHaveLength(121)
     expect(new Set(standard.map(tool => tool.name)).size).toBe(standard.length)
     expect(standard.map(tool => tool.name)).toEqual(expect.arrayContaining([
       'get_handoff_context', 'get_scene', 'get_layer', 'create_layer', 'upsert_keyframes', 'render_preview',
@@ -17,7 +17,7 @@ describe('versioned MCP discovery and callable compatibility', () => {
       'bake_voronoi_fracture', 'prepare_rigid_body_bake', 'prepare_voronoi_fracture_bake',
       'get_bake_job', 'preview_bake_job', 'cancel_bake_job', 'discard_bake_job',
       'commit_bake_job', 'inspect_physics_bake', 'clear_physics_bake', 'update_model3d', 'export_audio', 'undo',
-      'start_model3d_render', 'get_model3d_render_job', 'cancel_model3d_render',
+      'inspect_model3d_ik', 'set_model3d_ik', 'start_model3d_render', 'get_model3d_render_job', 'cancel_model3d_render',
     ]))
     expect(standard.some(tool => tool.name === 'get_scene_json')).toBe(false)
     expect(legacy.map(tool => tool.name)).toEqual(expect.arrayContaining([
@@ -42,10 +42,10 @@ describe('versioned MCP discovery and callable compatibility', () => {
 
   it('separates lightweight and exact-schema discovery from the old full response', async () => {
     const full = await getCapabilities() as any
-    expect(full.tools).toHaveLength(119)
+    expect(full.tools).toHaveLength(121)
     expect(full.scripting).toContain('scene.add')
     expect(full.catalog).toMatchObject({ version: 1, profile: 'standard' })
-    expect(full.catalog.advertisedToolNames).toHaveLength(82)
+    expect(full.catalog.advertisedToolNames).toHaveLength(84)
     expect(await getCapabilities('standard', { toolName: 'start_model3d_render' })).toMatchObject({ callableInBatch: false, advertised: true })
     await expect(validateToolCall('start_model3d_render', { layerId: 'model', timeMs: 250 })).resolves.toBeDefined()
     await expect(validateToolCall('start_model3d_render', { layerId: 'model', settings: { width: 64 } })).rejects.toThrow('Invalid arguments')
