@@ -19,15 +19,26 @@ export function encodeBakeNormal(target: BakeTargetTriangle, weights: Weights, h
   const t = interpolate(target.tangents, weights)
   const b = interpolate(target.bitangents, weights)
   const projected = interpolate(high.normals, [highWeights.x, highWeights.y, highWeights.z])
-  const yz = new Vector3().crossVectors(b, n), zx = new Vector3().crossVectors(n, t), xy = new Vector3().crossVectors(t, b)
-  const det = t.dot(yz)
-  if (Math.abs(det) < 1e-8 || projected.lengthSq() < 1e-8) return false
-  const tangentNormal = new Vector3(projected.dot(yz), projected.dot(zx), projected.dot(xy)).divideScalar(det).normalize()
-  if (tangentNormal.z <= 0) return false
+  const tangentNormal = new Vector3()
+  if (!solveBakeNormal(projected, n, t, b, tangentNormal, new Vector3(), new Vector3(), new Vector3())) return false
   pixels[offset] = (tangentNormal.x * .5 + .5) * 255
   pixels[offset + 1] = (tangentNormal.y * .5 + .5) * 255
   pixels[offset + 2] = (tangentNormal.z * .5 + .5) * 255
   return true
+}
+
+/** Solve a normal in the interpolated, potentially nonorthogonal tangent
+ * frame. Borrow all output/scratch vectors. Reject singular frames and
+ * normals below the target surface. */
+export function solveBakeNormal(projected: Vector3, n: Vector3, t: Vector3, b: Vector3,
+  output: Vector3, yz: Vector3, zx: Vector3, xy: Vector3): boolean {
+  yz.crossVectors(b, n)
+  zx.crossVectors(n, t)
+  xy.crossVectors(t, b)
+  const det = t.dot(yz)
+  if (!Number.isFinite(det) || Math.abs(det) < 1e-8 || projected.lengthSq() < 1e-8) return false
+  output.set(projected.dot(yz), projected.dot(zx), projected.dot(xy)).divideScalar(det).normalize()
+  return output.z > 0
 }
 
 /** Barycentric directions are normalized after interpolation. */

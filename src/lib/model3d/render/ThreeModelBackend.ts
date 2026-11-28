@@ -59,6 +59,10 @@ export class ThreeModelBackend {
           configure(data, 1, 1, lookup)
           return world.captureTextureBake(data, target, source, mode)
         },
+        captureTextureReprojection: (data, target, destination, port, lookup) => {
+          configure(data, 1, 1, lookup)
+          return world.captureTextureReprojection(data, target, destination, port)
+        },
         captureTextureSurface: (data, target, w, h, bounds, view, lookup) => {
           configure(data, w, h, lookup, view)
           return world.captureTextureSurface(data, target, w, h, bounds)

@@ -1,4 +1,5 @@
 import { Mesh, MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial, ShaderMaterial, type BufferGeometry, type Material, type Object3D } from 'three'
+import type { MaterialTexturePortId } from '../material/materialGraph'
 import { MODEL_TEXTURE_INPUTS } from '../material/materialTextureInputs'
 import { sameModelTextureSampling } from './ModelGraphTextures'
 import { modelTextureImage } from './modelTextureImage'
@@ -18,6 +19,14 @@ export interface GlbMaterialReport {
   entries: readonly GlbMaterialEntry[]
 }
 
+export interface GlbTextureNotice {
+  readonly object: string
+  readonly port: MaterialTexturePortId
+  readonly action: 'rebake' | 'reproject'
+  readonly tile: number
+  readonly detail: string
+}
+
 export interface ModelGlbReport {
   profile: 'glb-current-pose'
   timeMs: number
@@ -25,6 +34,7 @@ export interface ModelGlbReport {
   materials: readonly GlbMaterialReport[]
   blockers: readonly string[]
   uvLayouts?: readonly GlbUvLayout[]
+  textureNotices?: readonly GlbTextureNotice[]
 }
 
 /** Compare prepared channels against the metallic/roughness sampler shared

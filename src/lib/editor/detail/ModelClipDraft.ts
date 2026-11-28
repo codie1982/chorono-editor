@@ -5,7 +5,7 @@ import type { Model3DData } from '../../model3d/types'
 import type { ModelInventory } from '../../model3d/content/types'
 import { assertInstanceInventory } from '../../model3d/content/assertInstanceInventory'
 import { withModelContent } from '../../model3d/content/modelContent'
-import { validGeneratedMeshBakeAsset } from '../../model3d/texture/bake/meshBakeRecords'
+import { validGeneratedTextureAsset } from '../../model3d/texture/bake/meshBakeRecords'
 import { assertModelTextureImages, assertTextureSetInventory, modelTextureAssetIds } from '../../model3d/texture/modelTextureSets'
 import { emptyScene, newTimeline } from '../../defaults'
 import { newModelLayer, validateModel } from '../../model3d/source/modelDefaults'
@@ -90,10 +90,10 @@ export class ModelClipDraft {
       const required = new Set(modelTextureAssetIds(model))
       const documentAssets = modelTextureDocumentAssetIds(model, draft.assets)
       for (const asset of generated) {
-        const bake = required.has(asset.id) && validGeneratedMeshBakeAsset(asset)
+        const bake = required.has(asset.id) && validGeneratedTextureAsset(asset)
         const image = documentAssets.has(asset.id) && ['image', 'spriteSheet', 'svg'].includes(asset.type)
         if (ids.has(asset.id) || !bake && !image)
-          throw new Error('The model draft may only add images referenced by a mesh bake or Base Color document.')
+          throw new Error('The model draft may only add images referenced by a mesh bake, reprojection or Base Color document.')
         ids.add(asset.id)
       }
     }

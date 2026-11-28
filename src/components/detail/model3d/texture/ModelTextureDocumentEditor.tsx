@@ -80,7 +80,7 @@ function TextureDocumentPreview({ options, frame }: { options: TextureDocumentEd
   const [camera, setCamera] = useState(options.camera)
   const [size, setSize] = useState({ width: 1, height: 1 })
   const { data, set, lookup, resource } = options
-  const draft = useMemo(() => writeModelTextureSet(data, set.assignment, { ...set, baseColorDocument: previewAssetId }), [data, set])
+  const draft = useMemo(() => writeModelTextureSet(data, set.assignment, { ...set, baseColorDocument: previewAssetId, reprojections: set.reprojections?.filter(record => record.port !== 'map') }), [data, set])
   useEffect(() => {
     const target = canvas.current
     if (!target) return

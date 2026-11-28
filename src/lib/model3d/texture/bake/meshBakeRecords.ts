@@ -1,3 +1,4 @@
+import { MAX_REPROJECT_EDGE } from '../reproject/textureReprojection'
 import type { Asset } from '../../../asset/types'
 import type { UvPoint } from '../../uv/modelUvChannels'
 import { validUvTile } from '../../uv/uvTiles'
@@ -33,10 +34,11 @@ export const MESH_BAKE_PORTS = ['normalMap', 'aoMap'] as const
 export const MESH_BAKE_FIELDS = { normalMap: 'normalBakes', aoMap: 'aoBakes' } as const
 const generatedNormal = /^normal_bake_[0-9a-f]{32}$/
 const generatedAo = /^ao_bake_[0-9a-f]{32}$/
+const generatedReprojection = /^uv_reproject_[0-9a-f]{32}$/
 
 /** Check PNG assets introduced by the model detail draft before publication. */
-export function validGeneratedMeshBakeAsset(asset: Asset): boolean {
-  const cap = generatedNormal.test(asset.id) ? MAX_BAKE_NORMAL_SIDE : generatedAo.test(asset.id) ? MAX_AO_BAKE_SIDE : 0
+export function validGeneratedTextureAsset(asset: Asset): boolean {
+  const cap = generatedNormal.test(asset.id) ? MAX_BAKE_NORMAL_SIDE : generatedAo.test(asset.id) ? MAX_AO_BAKE_SIDE : generatedReprojection.test(asset.id) ? MAX_REPROJECT_EDGE : 0
   return cap > 0 && asset.type === 'image'
     && typeof asset.name === 'string' && asset.name.length > 0 && asset.name.length <= 160
     && /^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/.test(asset.url)

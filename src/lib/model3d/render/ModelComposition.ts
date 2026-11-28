@@ -1,6 +1,12 @@
+import { inspectModelTextureOutput } from './inspectModelTextureOutput'
+import { importedUvChannels } from '../uv/importedUvChannels'
+import { DEFAULT_PRIMITIVE_UV_ID } from '../uv/primitiveUvChannels'
+import { modelBakeFrames, modelBakeTargetKey } from './modelBakeTangents'
+import { modelReprojectionKey } from './modelReprojectionBinding'
+import type { ReprojectPort, TextureReprojectionSurface } from '../texture/reproject/textureReprojection'
 import type { MeshBakeMode } from '../texture/bake/textureBakeSource'
 import { AmbientLight, Box3, Box3Helper, Color, DirectionalLight, Group, Line, MathUtils, Mesh, OrthographicCamera, PerspectiveCamera, Points, Raycaster, Scene, Vector2, Vector3, SkinnedMesh, WebGLRenderer, type Camera, type Material, type Object3D, type Texture } from 'three'
-import { inspectGlbMaterials, type ModelGlbReport } from './modelGlbReport'
+import { inspectGlbMaterials, type GlbTextureNotice, type ModelGlbReport } from './modelGlbReport'
 import { inspectGlbUvLayouts } from '../uv/pack/glbUvLayouts'
 import { clone as cloneSkeleton } from 'three/addons/utils/SkeletonUtils.js'
 import { editorResourceBudget, type ResourceReservation } from '../../resources/budget'
@@ -177,8 +183,35 @@ export class ModelComposition {
       }) }
     })
     const uvLayouts = inspectGlbUvLayouts(data)
+    const textureNotices = this.inspectTextureOutput(data)
     return { profile: 'glb-current-pose', timeMs: data.content?.timeMs ?? 0, sources, ...inspectGlbMaterials(this.placement),
-      ...(uvLayouts.length ? { uvLayouts } : {}) }
+      ...(uvLayouts.length ? { uvLayouts } : {}), ...(textureNotices.length ? { textureNotices } : {}) }
+  }
+
+  /** Collect notices for visible assignments from the current evaluated
+   * meshes, using the same UV channel definitions as material sampling. */
+  private inspectTextureOutput(data: Model3DData): GlbTextureNotice[] {
+    const notices: GlbTextureNotice[] = []
+    for (const set of data.textureSets?.sets ?? []) {
+      if (!set.normalBakes?.length && !set.aoBakes?.length && !set.reprojections?.length) continue
+      const { assignment } = set
+      if (assignment.kind === 'primitive') {
+        const mesh = this.primitives.getNode(assignment.objectId)
+        const object = data.modeling?.objects.find(item => item.id === assignment.objectId)
+        if (!object || !(mesh instanceof Mesh) || !visibleInHierarchy(mesh)) continue
+        const channels = object.uv?.channels ?? [{ id: DEFAULT_PRIMITIVE_UV_ID, name: 'UV0', set: 0, points: {} }]
+        notices.push(...inspectModelTextureOutput(object.name, mesh.geometry, channels, set))
+      } else {
+        const inventory = this.poses.get(assignment.instanceId)?.source.inventory
+        const part = data.content?.instances[assignment.instanceId]
+        const descriptor = inventory?.uvMeshes?.[assignment.nodeId]?.find(item => item.id === assignment.meshId)
+        const slot = this.textureSlot(data, { ...assignment, uvSet: 0 })
+        if (!descriptor || !part || !slot || !visibleInHierarchy(slot.mesh)) continue
+        const channels = importedUvChannels(descriptor, part.meshUvs?.[assignment.nodeId]?.[assignment.meshId])
+        notices.push(...inspectModelTextureOutput(part.nodes[assignment.nodeId]?.name ?? part.name, slot.mesh.geometry, channels, set))
+      }
+    }
+    return notices
   }
 
   /** Export authored output meshes, lights and the configured active camera.
@@ -345,6 +378,25 @@ export class ModelComposition {
     const low = this.textureSlot(data, target), high = this.uvMesh(source)
     if (!low || !high) throw new Error('The source or target bake mesh is unavailable.')
     return captureTextureBake(low.mesh, high, target.uvSet, low.accepts, mode)
+  }
+
+  /** Borrow one evaluated slot and emit matching source/target corner arrays.
+   * Tangent frames are captured only for normal-map transfer. */
+  captureTextureReprojection(data: Model3DData, target: ModelTextureSurfaceTarget, destination: number,
+    port: ReprojectPort): TextureReprojectionSurface {
+    const sourceSlot = this.textureSlot(data, target)
+    const targetSlot = this.textureSlot(data, { ...target, uvSet: destination })
+    if (!sourceSlot || !targetSlot || sourceSlot.mesh !== targetSlot.mesh)
+      throw new Error('Select two UV channels on the same material assignment.')
+    const { geometry } = sourceSlot.mesh
+    const frames = port === 'normalMap' ? {
+      source: modelBakeFrames(geometry, target.uvSet), target: modelBakeFrames(geometry, destination),
+    } : undefined
+    return {
+      source: sourceSlot.faces().read(), target: targetSlot.faces().read(), frames,
+      sourceKey: modelReprojectionKey(geometry, target.uvSet), sourceBakeKey: modelBakeTargetKey(geometry, target.uvSet),
+      targetKey: modelReprojectionKey(geometry, destination),
+    }
   }
 
   /** Snapshot the exact material assignment for the projected brush.

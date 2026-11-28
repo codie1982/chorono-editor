@@ -13,6 +13,7 @@ import type { ModelPreparedSource } from '../resources/modelInventory'
 import { assertImportedUvInventory, importedUvChannels } from '../uv/importedUvChannels'
 import { MODEL_UV_ATTRIBUTES } from '../uv/modelUvChannels'
 import { assertGraphTextureUv, ModelGraphTextures } from './ModelGraphTextures'
+import { bindModelReprojections, type ModelReprojectedMaps } from './modelReprojectionBinding'
 import { modelBakeTargetKey } from './modelBakeTangents'
 import { bindActiveMeshBakes, bindModelTextureStack, modelBaseColorDocumentReady, modelTextureStackHasOutput, type ModelTextureStackBinding, type ModelTextureStackContext } from '../texture/modelTextureStackBinding'
 import { hasModelMeshBakes } from '../texture/modelTextureSets'
@@ -90,12 +91,12 @@ export class ModelPoseMaterials {
           const owned = binding && slot ? stacks?.setFor({
             kind: 'imported', instanceId, revision: this.source.inventory.revision, nodeId: binding.ownerId, meshId: binding.meshId, slotId: slot.id,
           }) : undefined
-          const set = !selected.graph || hasModelMeshBakes(owned) || owned?.baseColorDocument ? owned : undefined
+          const set = !selected.graph || hasModelMeshBakes(owned) || owned?.reprojections?.length || owned?.baseColorDocument ? owned : undefined
           const stack = set && stacks ? bindModelTextureStack(set, channels, stacks.image, stacks.requireImage) : undefined
           const graph = selected.graph ?? evaluateMaterialTextureGraph(selected.surface?.graph, selected.uniform,
             port => modelTextureStackHasOutput(stack, port)).output
-          return { original, originalId, id, sets, surface: selected.surface,
-            stack: stack && (set?.baseColorDocument || hasModelMeshBakes(set) || Object.values(graph).some(materialTextureUsesLayerStack)) ? stack : undefined, graph }
+          return { original, originalId, id, sets, channels, surface: selected.surface,
+            stack: stack && (set?.baseColorDocument || set?.reprojections?.length || hasModelMeshBakes(set) || Object.values(graph).some(materialTextureUsesLayerStack)) ? stack : undefined, graph }
         })
         const deriveTangents = geometry.hasAttribute('tangent') && requests.some(({ surface, graph, sets }) => {
           if (graph.normalMap) return true
@@ -106,10 +107,12 @@ export class ModelPoseMaterials {
         const evaluatedGeometry = this.geometries.resolve(geometry, changes, deriveTangents)
         const bakedStacks = requests.map(({ stack, surface }) => stack && hasModelMeshBakes(stack.set) && surface
           ? bindActiveMeshBakes(stack, modelBakeTargetKey(evaluatedGeometry, stack.uvSet)) : stack)
-        const explicitTangents = bakedStacks.some(stack => !!stack?.activeBakes?.normalMap?.length)
+        const transfers = requests.map(({ channels, stack }) => bindModelReprojections(evaluatedGeometry, channels, stack))
+        const explicitTangents = bakedStacks.some((stack, i) => !!(stack?.activeBakes?.normalMap?.length || transfers[i]?.normalMap))
         const resolved = requests.map(({ original, originalId, id, sets, surface, graph }, materialIndex) => {
           const stack = bakedStacks[materialIndex]
-          const bakedNormal = !!stack?.activeBakes?.normalMap?.length
+          const transfer = transfers[materialIndex]
+          const bakedNormal = !!(stack?.activeBakes?.normalMap?.length || transfer?.normalMap)
           const baseColor = modelBaseColorDocumentReady(stack)
           const output: SampledMaps = {
             ...graph,
@@ -130,7 +133,7 @@ export class ModelPoseMaterials {
               importedTextureTopology(this.source.inventory.revision, binding.ownerId, binding.meshId),
               stack.set.assignment.slotId, wasArray ? materialIndex : undefined),
           } : stack
-          const textures = this.prepareTextures(surface, output, sets, boundStack)
+          const textures = this.prepareTextures(surface, output, sets, boundStack, transfer)
           prepared.set(copy.material, { copy, surface, graph: output, textures, deriveTangents, explicitTangents, bakedNormal })
           byId.set(key, copy)
           next.set(original, byId)
@@ -185,10 +188,15 @@ export class ModelPoseMaterials {
 
   /** Stage texture resources without mutating an existing pose material. A UV
    * binding changes the final lookup while retaining the image and transform. */
-  private prepareTextures(surface: ModelMaterial | undefined, graph: SampledMaps, sets: UvSets, stack?: ModelTextureStackBinding): PoseTextures {
+  private prepareTextures(surface: ModelMaterial | undefined, graph: SampledMaps, sets: UvSets, stack?: ModelTextureStackBinding, transferred?: ModelReprojectedMaps): PoseTextures {
     const textures: PoseTextures = {}
     if (!surface) return textures
     for (const [slot, , colorSpace] of MODEL_TEXTURE_INPUTS) {
+      const transfer = slot === 'map' || slot === 'normalMap' ? transferred?.[slot] : undefined
+      if (transfer) {
+        textures[slot] = this.graphTextures.resolveReprojectedMap(transfer)
+        continue
+      }
       const sample = graph[slot], index = surface[slot] ?? -1
       const original = sample ? this.graphTextures.resolve(sample, slot, stack) : index < 0 ? null : this.source.textures[index]
       if (index >= 0 && !original) throw new Error('Embedded 3D texture index is missing.')

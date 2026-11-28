@@ -3,6 +3,7 @@ import type { ModelVector } from '../content/types'
 import type { PolyProjection, PolySelectionMode } from '../modeling/poly/editSelection'
 import type { ModelUvScreenFace } from './modelUvLayout'
 import type { MeshBakeMode, TextureBakeMeshes } from '../texture/bake/textureBakeSource'
+import type { ReprojectPort, TextureReprojectionSurface } from '../texture/reproject/textureReprojection'
 import type { TextureFaceHit, TextureFaceIdDomain, TextureFaceIdSource } from '../texture/textureFaceIds'
 import type { ModelTextureImageLookup } from '../texture/modelTextureStackBinding'
 import type { ModelRigPreview } from '../rig/modelRigPreview'
@@ -62,6 +63,9 @@ export interface ModelInspector {
   /** Borrow evaluated geometry once and detach a revision-checked cage pair. */
   captureTextureBake?(data: Model3DData, target: ModelTextureSurfaceTarget, source: ModelUvFaceTarget,
     resources?: ModelResourceLookup, mode?: MeshBakeMode): TextureBakeMeshes
+  /** Capture both UV registrations of one evaluated material assignment. */
+  captureTextureReprojection?(data: Model3DData, target: ModelTextureSurfaceTarget, destination: number, port: ReprojectPort,
+    resources?: ModelResourceLookup): TextureReprojectionSurface
   /** Detach target and occluding triangles from the current inspected pose. */
   captureTextureSurface?(data: Model3DData, target: ModelTextureSurfaceTarget, width: number, height: number,
     bounds: ScreenBounds, view: ModelInspection, resources?: ModelResourceLookup): TextureSurfaceFrame | undefined

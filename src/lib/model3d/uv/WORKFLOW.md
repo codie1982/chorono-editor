@@ -949,3 +949,48 @@ Masaüstü kabulünde düşük mesh düz kalır. Yüksek mesh'teki dört
 pahlı kabartma AO haritasında temas gölgesi üretir. Test, kısa ve uzun
 mesafelerin etkisini, UV1 üzerinde aynı pikselleri, uygulanmış 3D
 görünümü, Undo/Redo ve portable yeniden açmayı kontrol eder.
+
+## P4 dördüncü teslim · Base Color ve tangent normal yeniden projeksiyonu
+
+Kaynak kullanılan UV kanalını tut. **UV → Duplicate UV channel** ile ikinci
+bir kanal oluştur ve açılımı onun üzerinde düzenle. **Texture Set** içinde
+kaynak kanal ve **Base color** veya **Normal** girişini seç. **Texture
+Reprojection** altında hedef kanalı seçip **Preview reprojection** ile yeni
+atlası incele. **Apply reprojected copy**, seçili materyal yuvasındaki o
+girişe hedef UV kanalını ve PNG'yi birlikte bağlar. **Cancel reprojection**
+taslağı bırakır. **Remove reprojected copy** kaynak örneklemesine döndürür.
+
+Raster, hedefin her texel merkezini aynı yüzün aynı barycentric noktasıyla
+kaynak UV'ye taşır. Base Color premultiplied doğrusal renk uzayında
+filtrelenir. Normal haritası ilk MikkTSpace çerçevesinden mesh uzayına
+çözülür ve hedefin tangent çerçevesinde yeniden kodlanır. Aynalı UV'de
+GLB hedef kanalın tangent işaretini taşır. Kaynak görsel, katmanlar ve
+bake kayıtları durur. Kaynakta yeni boya uygulandıktan sonra çıktı
+kopyasını güncellemek için yeniden projeksiyon çalıştırılır.
+
+İlk aktarım profili, eşleşen face/corner'ları olan ve tile 1001 içinde
+kalan iki UV kanalıyla çalışır. PNG'nin uzun kenarı 512 pikselle sınırlıdır.
+Base Color kaynağı Texture Set görseli veya bileşik katman çıktısıdır.
+Normal için mevcut normal bake ya da Texture Set'teki normal kaynağı
+kullanılır. Örtüşen hedef içleri Apply'ı engeller.
+
+## P4 beşinci teslim · Ada boşluğu, mip ve GLB denetimi
+
+**Mip padding target** altında **Trilinear** ve kontrol edilecek mip'i seç.
+Paketleyicinin trilinear örnekleme ayak izi, hedef piksel çözünürlüğünde
+ada arası boşluğu ve atlas kenar payını doğrular. Boşluk uygunsa kaplanan
+kenar texelleri UV adasının dışına genişletilir. Mesh'in kapladığı
+şeffaf texeller ve çizilen alan olduğu gibi kalır. Yetersiz boşlukta hedef
+UV'yi yeniden paketle veya **Linear sampling** profilini seç. Mip denetimi
+bir aktarımda 256 adaya ve 4096 üçgene kadar çalışır.
+
+Trilinear profil GLB sampler'ına mip filtreleme tercihini yazar. Kontrol
+edilen seviye güvenli alanın ölçüm hedefidir, GLB'nin seviye tavanı değildir.
+GLB materyal raporu UV ve geometri değişince yeniden bake gereken Normal/AO
+haritalarını, kaynak veya hedef UV'si değişince yeniden projeksiyon gereken
+girişleri nesne, kanal ve tile ile listeler.
+
+Masaüstü doğrulamasında renkli kaplama ve pahlı kabartmadan üretilen
+normal haritası aynalı UV1'e taşınır. Hedefteki kenar dolgusu, GLB
+trilinear sampler'ı, tangent işareti, Undo/Redo, kaydet/aç ve sonradan UV
+değişince gösterilen rapor denetlenir.

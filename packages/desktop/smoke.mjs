@@ -5143,6 +5143,156 @@ async function exerciseTextureAoBake(application, page, profile, screenshot, pre
   console.log(`AO bake: finite scene distance, viewport contact shading, UV1 GLB samples ${expected.map(pixel => pixel[0]).join('/')}, Undo/Redo, removal and portable reopen verified.`)
 }
 
+/** Transfer one painted color and one baked tangent normal to a mirrored
+ * target UV on the real relief fixture. Read actual exported and reopened maps. */
+async function exerciseTextureReprojection(application, page, profile, screenshot, previousProject) {
+  const name = 'UV texture reprojection'
+  const { mode, go, pickPatch, exportPatch } = await openUvVerificationPatch(application, page, profile, name, 'NormalLow', textureNormalBakeFixture(.125), false)
+  await go('Modeling')
+  await page.getByRole('searchbox', { name: 'Search 3D scene' }).fill('Normal High')
+  await page.getByRole('button', { name: 'Hide Normal High', exact: true }).click()
+  await pickPatch()
+  await go('Texture')
+  const set = page.getByRole('region', { name: 'Texture Set', exact: true })
+  await set.getByRole('button', { name: 'Create Texture Set', exact: true }).click()
+  for (const axis of ['width', 'height'])
+    await enterNumber(set.getByRole('textbox', { name: `Texture set ${axis}`, exact: true }), 128)
+  const channel = set.getByRole('combobox', { name: 'Texture set channel', exact: true })
+  const uv = set.getByRole('combobox', { name: 'Texture set UV channel', exact: true })
+  assert.equal(await uv.inputValue(), 'uv_source0')
+
+  await set.getByRole('button', { name: 'Edit Texture', exact: true }).click()
+  const editor = page.getByRole('dialog', { name: 'Texture Mode editor', exact: true })
+  const [picker] = await Promise.all([page.waitForEvent('filechooser'), editor.getByRole('button', { name: 'Import image', exact: true }).click()])
+  await picker.setFiles(await textureImageFixture(page, 'reprojection-stripes.png', ['#d33220', '#1269d9', '#d33220', '#1269d9']))
+  await editor.getByRole('button', { name: 'reprojection-stripes.png', exact: true }).waitFor()
+  await editor.getByRole('button', { name: 'Apply texture copy', exact: true }).click()
+  await editor.waitFor({ state: 'hidden' })
+  const origin = await set.getByRole('combobox', { name: 'Base color source', exact: true }).inputValue()
+  assert.ok(origin)
+  const originalColor = page.getByRole('img', { name: /Base Color preview$/ })
+  await originalColor.waitFor()
+
+  const controls = page.locator('details[aria-label="Texture Reprojection"]')
+  const transfer = page.getByRole('region', { name: 'Texture reprojection preview', exact: true })
+  const previewImage = transfer.getByRole('img', { name: 'Reprojected texture pixels', exact: true })
+  const project = async () => {
+    await controls.locator('summary').click()
+    await controls.getByRole('combobox', { name: 'Destination UV channel', exact: true }).selectOption('uv_source1')
+    await controls.getByRole('combobox', { name: 'Mip padding target', exact: true }).selectOption('0')
+    await controls.getByRole('button', { name: 'Preview reprojection', exact: true }).click()
+    await previewImage.waitFor()
+  }
+  const measure = (image, points) => image.evaluate((canvas, points) => {
+    const ctx = canvas.getContext('2d')
+    return points.map(([x, y]) => [...ctx.getImageData(x, y, 1, 1).data])
+  }, points)
+  const colorPoints = [[32, 32], [96, 32], [14, 32], [12, 32]]
+  const expectedColor = [[18, 105, 217, 255], [211, 50, 32, 255], [18, 105, 217, 255], [0, 0, 0, 0]]
+  await project()
+  assert.deepEqual(await measure(previewImage, colorPoints), expectedColor)
+  await transfer.getByRole('button', { name: 'Cancel reprojection', exact: true }).click()
+  await transfer.waitFor({ state: 'hidden' })
+  assert.equal(await page.getByRole('button', { name: 'Remove reprojected copy', exact: true }).count(), 0)
+  await controls.getByRole('button', { name: 'Preview reprojection', exact: true }).click()
+  await previewImage.waitFor()
+  if (screenshot) await page.screenshot({ path: join(desktopOutput, 'p4-reproject-color-preview.png'), animations: 'disabled' })
+  await transfer.getByRole('button', { name: 'Apply reprojected copy', exact: true }).click()
+  const color = page.getByRole('img', { name: 'NormalLow-reprojected-color.png preview', exact: true })
+  await color.waitFor()
+  await page.getByRole('button', { name: 'Undo', exact: true }).last().press('Enter')
+  await color.waitFor({ state: 'hidden' })
+  await page.getByRole('button', { name: 'Redo', exact: true }).last().press('Enter')
+  await color.waitFor()
+  assert.equal(await uv.inputValue(), 'uv_source0')
+  assert.equal(await set.getByRole('combobox', { name: 'Base color source', exact: true }).inputValue(), origin)
+
+  const bake = page.locator('details[aria-label="Texture Bake"]')
+  await bake.locator('summary').click()
+  await bake.getByRole('combobox', { name: 'Bake source mesh', exact: true }).selectOption({ label: 'Normal High' })
+  await enterNumber(bake.getByRole('textbox', { name: 'Cage outward distance', exact: true }), .8)
+  await bake.getByRole('button', { name: 'Bake normal map', exact: true }).click()
+  const normalBake = page.getByRole('region', { name: 'Texture bake preview', exact: true })
+  const normalSource = normalBake.getByRole('img', { name: 'Baked normal map', exact: true })
+  await normalSource.waitFor()
+  const normalPoints = [[42, 64], [64, 64]]
+  const sourceNormals = await measure(normalSource, normalPoints.map(([x, y]) => [
+    Math.floor((112 - x - .5) / .75), Math.floor((y + .5 - 16) / .75),
+  ]))
+  assert.ok(sourceNormals[0][0] > 200)
+  await normalBake.getByRole('button', { name: 'Apply baked normal', exact: true }).click()
+  assert.equal(await channel.inputValue(), 'normalMap')
+  await project()
+  const expectedNormal = await measure(previewImage, normalPoints)
+  assert.ok(Math.abs(expectedNormal[0][0] + sourceNormals[0][0] - 255) <= 1)
+  assert.deepEqual(expectedNormal[1], [128, 128, 255, 255])
+  if (screenshot) await page.screenshot({ path: join(desktopOutput, 'p4-reproject-normal-preview.png'), animations: 'disabled' })
+  await transfer.getByRole('button', { name: 'Apply reprojected copy', exact: true }).click()
+  await page.getByRole('img', { name: 'NormalLow-reprojected-normal.png preview', exact: true }).waitFor()
+
+  const compareGlb = async filename => {
+    const result = await exportPatch(filename)
+    const { glb, primitive, path, bytes } = result
+    const material = glb.materials[primitive.material]
+    const colorMap = material.pbrMetallicRoughness.baseColorTexture, normalMap = material.normalTexture
+    assert.deepEqual([colorMap.texCoord, normalMap.texCoord], [1, 1])
+    for (const map of [colorMap, normalMap]) assert.equal(glb.samplers[glb.textures[map.index].sampler].minFilter, 9987)
+    assert.deepEqual(await readGlbImagePixels(page, path, glb, colorMap, colorPoints), expectedColor)
+    assert.deepEqual(await readGlbImagePixels(page, path, glb, normalMap, normalPoints), expectedNormal)
+    const tangent = glb.accessors[primitive.attributes.TANGENT], view = glb.bufferViews[tangent.bufferView]
+    const offset = 28 + bytes.readUInt32LE(12) + (view.byteOffset ?? 0) + (tangent.byteOffset ?? 0)
+    assert.equal(bytes.readFloatLE(offset), -1)
+    assert.equal(bytes.readFloatLE(offset + 12), -1)
+    return result
+  }
+  const filename = 'p4-uv-reprojection.glb'
+  const output = await compareGlb(filename)
+  await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
+  const savedPath = join(profile, 'texture-reprojection.chorono.json')
+  const saved = await saveProject(application, page, savedPath)
+  const texture = saved.projectModelScenes.find(item => item.name === name).model3d.textureSets.sets[0]
+  assert.equal(texture.baseColorDocument, origin)
+  assert.deepEqual(texture.reprojections.map(record => [record.port, record.sourceUvChannelId, record.targetUvChannelId]),
+    [['map', 'uv_source0', 'uv_source1'], ['normalMap', 'uv_source0', 'uv_source1']])
+  assert.equal(texture.normalBakes.length, 1)
+  for (const record of texture.reprojections)
+    assert.deepEqual(record.mip, { level: 0, sampledLevel: 1, requiredBorder: 3, requiredGap: 8, edgeClearance: 16 })
+  await mode('2D Graphics')
+  await openUvVerificationProject(page, savedPath)
+  await mode('3D Modeling')
+  await page.getByRole('list', { name: 'Project 3D scenes' }).getByRole('button', { name, exact: true }).dblclick()
+  await pickPatch()
+  await compareGlb('p4-uv-reprojection-reopen.glb')
+  await go('UV')
+  const uvInspector = page.getByRole('region', { name: 'UV inspector', exact: true })
+  const editChannel = uvInspector.getByRole('combobox', { name: 'Edit channel', exact: true })
+  await editChannel.selectOption('uv_source1')
+  await editProjectUvPoint(uvInspector, 'p0', .82, .125)
+  await go('Export')
+  const notices = page.getByRole('list', { name: 'GLB texture notices', exact: true })
+  await notices.getByText(/Reproject again/).first().waitFor()
+  assert.equal(await notices.getByText(/Reproject again/).count(), 2)
+  await page.getByRole('button', { name: 'Undo', exact: true }).last().press('Enter')
+  await notices.waitFor({ state: 'hidden' })
+  await go('UV')
+  await editChannel.selectOption('uv_source0')
+  await editProjectUvPoint(uvInspector, 'p0', .04, 0)
+  await go('Export')
+  await notices.getByText(/Bake again/).waitFor()
+  assert.equal(await notices.getByText(/Reproject again/).count(), 2)
+  if (screenshot) await page.screenshot({ path: join(desktopOutput, 'p4-reproject-output-notices.png'), animations: 'disabled' })
+  await page.getByRole('button', { name: 'Undo', exact: true }).last().press('Enter')
+  await notices.waitFor({ state: 'hidden' })
+  await page.getByRole('button', { name: /Back$/ }).click()
+  await mode('2D Graphics')
+  if (screenshot) {
+    await writeFile(join(desktopOutput, filename), output.bytes)
+    await writeFile(join(desktopOutput, 'texture-reprojection.chorono.json'), await readFile(savedPath))
+  }
+  await openUvVerificationProject(page, previousProject)
+  console.log('UV reprojection: mirrored Base Color and tangent normals, padded trilinear UV1 GLB, stale-map notices and portable reopen verified.')
+}
+
 /** Verify the 2D rail's keyboard navigation, menu parity and left popover. */
 async function exerciseDesktopChrome(application, page, screenshot) {
   const menuBar = page.getByRole('navigation', { name: 'Application menu' })
@@ -5629,6 +5779,7 @@ async function smoke() {
     await exerciseTextureBakeCage(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
     await exerciseTextureNormalBake(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
     await exerciseTextureAoBake(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
+    await exerciseTextureReprojection(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
     await page.getByRole('status', { name: 'Local recovery' }).filter({ hasText: 'Saved locally' }).waitFor()
     await application.close()
     application = undefined

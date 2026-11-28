@@ -1,4 +1,4 @@
-import { LinearFilter, MathUtils, NoColorSpace, RepeatWrapping, Source, SRGBColorSpace, Texture, type BufferGeometry } from 'three'
+import { LinearFilter, LinearMipmapLinearFilter, MathUtils, NoColorSpace, RepeatWrapping, Source, SRGBColorSpace, Texture, type BufferGeometry } from 'three'
 import { editorResourceBudget, type ResourceReservation } from '../../resources/budget'
 import { isMaterialTextureSample, materialUvAffine, type MaterialPatternSample, type BlendTextureSample, type MaskTextureSample, type MaterialTextureInput, type MaterialTextureSample } from '../material/evaluateMaterialTextureGraph'
 import { applyMaterialImageMask, blendMaterialImagePixels, fillMaterialImageChannel, type LinearMaterialRgba, type MaterialImageOperation } from '../material/materialImageBlend'
@@ -11,6 +11,7 @@ import { textureStackAtlasLayout } from '../texture/textureStackAtlas'
 import { textureLayerType } from '../texture/textureLayerSource'
 import { modelTextureInputImage } from '../texture/modelTextureSets'
 import { activeMeshBakeRecords, type ModelTextureStackBinding } from '../texture/modelTextureStackBinding'
+import type { ModelReprojectedImage } from './modelReprojectionBinding'
 import { modelTextureImage } from './modelTextureImage'
 
 const nativeChannel: Partial<Record<MaterialTexturePortId, MaterialImageChannel>> = { aoMap: 'r', roughnessMap: 'g', metalnessMap: 'b' }
@@ -42,6 +43,25 @@ export class ModelGraphTextures {
     bySlot.set(slot, texture)
     scope.set(sample, bySlot)
     return texture
+  }
+
+  /** Sample the published tile directly in its destination UV channel.
+   * The original source stack remains independently editable. */
+  resolveReprojectedMap({ image, record, uvSet }: ModelReprojectedImage): Texture {
+    const key = JSON.stringify(['reprojection', this.stackId(image), uvSet, record.port, record.mip?.level])
+    return this.acquire(key, undefined, record.size[0] * record.size[1] * 4, texture => {
+      texture.source = new Source(image)
+      texture.channel = uvSet
+      texture.flipY = false
+      texture.colorSpace = record.port === 'map' ? SRGBColorSpace : NoColorSpace
+      texture.generateMipmaps = record.mip !== undefined
+      texture.minFilter = record.mip ? LinearMipmapLinearFilter : LinearFilter
+      texture.userData.choronoLayerStack = true
+      if (record.port === 'normalMap') texture.userData.choronoNormalBake = true
+      texture.userData.choronoGraphBake = record.mip
+        ? `Texture UV reprojection · mip ${record.mip.level} · ${record.mip.requiredBorder} px padding`
+        : 'Texture UV reprojection'
+    })
   }
 
   /** Borrow the sampled image in an assignment-local sampler. Keep the

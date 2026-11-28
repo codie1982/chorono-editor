@@ -207,7 +207,7 @@ export function textureBakeCageFixture() {
 
 /** A raised plateau and four beveled walls over a flat low plane with
  * mirrored TEXCOORD_1. Separate high corner normals preserve the hard edges. */
-export function textureNormalBakeFixture() {
+export function textureNormalBakeFixture(destinationInset = 0) {
   const fixture = JSON.parse(rectangularUvFixture('NormalLow', [[4096, 4096, 0, 0, 0]]))
   const append = (values, type, stride, min, max) => {
     const bytes = Buffer.from(Float32Array.from(values).buffer)
@@ -220,7 +220,8 @@ export function textureNormalBakeFixture() {
     return index
   }
   const primitive = fixture.meshes[0].primitives[0]
-  primitive.attributes.TEXCOORD_1 = append([1, 1, 0, 1, 0, 0, 1, 0], 'VEC2', 2)
+  const lo = destinationInset, hi = 1 - destinationInset
+  primitive.attributes.TEXCOORD_1 = append([hi, hi, lo, hi, lo, lo, hi, lo], 'VEC2', 2)
   const ring = (low, high, z) => [[low, low, z], [high, low, z], [high, high, z], [low, high, z]]
   const outside = ring(0, 1, .025), base = ring(.2, .8, .025), top = ring(.35, .65, .175)
   const positions = [], normals = []

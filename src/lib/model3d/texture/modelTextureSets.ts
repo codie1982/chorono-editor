@@ -9,6 +9,7 @@ import { validUvResolution } from '../uv/uvMetricSpace'
 import { BASE_UV_TILE } from '../uv/uvTiles'
 import { assertTextureBrushPresets, type TextureBrushPreset } from './textureBrushPresets'
 import { assertMeshBakeRecords, type AoBakeRecord, type MeshBakeRecord, type NormalBakeRecord } from './bake/meshBakeRecords'
+import { assertReprojectionRecords, type TextureReprojectionRecord } from './reproject/reprojectionRecords'
 import { assertTextureLayers, type TextureLayer } from './textureLayerSource'
 
 /** Stable assignment addresses, independent of a material's display name.
@@ -30,6 +31,7 @@ export interface ModelTextureSet {
   /** Explicit model-bound editable image for Base Color tile 1001. */
   readonly baseColorDocument?: string
   readonly images: Readonly<Partial<Record<MaterialTexturePortId, string>>>
+  readonly reprojections?: readonly TextureReprojectionRecord[]
   readonly aoBakes?: readonly AoBakeRecord[]
   readonly normalBakes?: readonly NormalBakeRecord[]
   readonly layers?: readonly TextureLayer[]
@@ -73,6 +75,7 @@ export function modelTextureAssetIds(data?: Model3DData): string[] {
     if (set.baseColorDocument) ids.add(set.baseColorDocument)
     for (const bake of set.normalBakes ?? []) ids.add(bake.assetId)
     for (const bake of set.aoBakes ?? []) ids.add(bake.assetId)
+    for (const record of set.reprojections ?? []) ids.add(record.assetId)
   }
   return Array.from(ids)
 }
@@ -82,10 +85,11 @@ export function modelTextureAssetIds(data?: Model3DData): string[] {
 export function remapModelTextureImages(data: Model3DData, ids: ReadonlyMap<string, string>): Model3DData {
   const source = data.textureSets
   if (!source || !modelTextureAssetIds(data).some(id => ids.has(id))) return data
-  const remap = <T extends MeshBakeRecord>(record: T): T => ({ ...record, assetId: ids.get(record.assetId) ?? record.assetId })
+  const remap = <T extends MeshBakeRecord | TextureReprojectionRecord>(record: T): T => ({ ...record, assetId: ids.get(record.assetId) ?? record.assetId })
   return { ...data, textureSets: { ...source, sets: source.sets.map(set => ({
     ...set, ...(set.baseColorDocument && { baseColorDocument: ids.get(set.baseColorDocument) ?? set.baseColorDocument }),
     ...(set.normalBakes && { normalBakes: set.normalBakes.map(remap) }),
+    ...(set.reprojections && { reprojections: set.reprojections.map(remap) }),
     ...(set.aoBakes && { aoBakes: set.aoBakes.map(remap) }),
     images: Object.fromEntries(Object.entries(set.images).map(([port, id]) => [port, ids.get(id) ?? id])),
   })) } }
@@ -157,6 +161,7 @@ export function assertModelTextureSets(data: Model3DData): void {
       throw new Error('Invalid model Base Color document reference.')
     assertMeshBakeRecords(set.normalBakes, 'normal')
     assertMeshBakeRecords(set.aoBakes, 'ao')
+    assertReprojectionRecords(set.reprojections)
     assertTextureLayers(set.layers)
     assertTextureBrushPresets(set.brushPresets)
     ids.add(set.id)

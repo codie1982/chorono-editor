@@ -2,6 +2,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ModelTextureSurfaceTarget, ModelSelection, ModelViewCamera, ModelWorldMeasurement } from '@/lib/model3d/inspection/types'
 import type { Model3DData } from '@/lib/model3d/types'
+import { ModelTextureReprojectionControls, ModelTextureReprojectionPreview, type TextureReprojectionView } from './model3d/texture/ModelTextureReprojection'
+import { readReprojectionSource } from '@/lib/model3d/texture/reproject/readReprojectionSource'
+import type { TextureReprojectionRecord } from '@/lib/model3d/texture/reproject/reprojectionRecords'
 import { imageId } from '@/lib/asset/imageDocument'
 import { makeApplyImageDocumentCmd } from '@/lib/asset/imageDocument/sceneAdapter'
 import { modelClipCommand } from '@/lib/editor/detail'
@@ -152,6 +155,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
   const [texturePort, setTexturePort] = useState<MaterialTexturePortId>('map')
   const [textureDisplay, setTextureDisplay] = useState<'set' | 'embedded'>('set')
   const [textureLayerId, setTextureLayerId] = useState<string>()
+  const [reprojection, setReprojection] = useState<TextureReprojectionView>()
   const [bakePreview, setBakePreview] = useState<ModelBakePreviewView>()
   const [textureMaskEditId, setTextureMaskEditId] = useState<string>()
   const [polygonFillMode, setPolygonFillMode] = useState<TexturePolygonFillMode>()
@@ -329,6 +333,10 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
   const bakeScope = surfaceTarget ? JSON.stringify(surfaceTarget) : ''
   const activeBakePreview = showTextureSet && bakePreview?.scope === bakeScope
     && bakePreview.tile === textureTile && bakePreview.basis === inspectorData && bakePreview.lookup === lookup ? bakePreview : undefined
+  const reprojectPort = texturePort === 'map' || texturePort === 'normalMap' ? texturePort : undefined
+  const activeReprojection = showTextureSet && reprojection?.scope === bakeScope && reprojection.port === reprojectPort
+    && reprojection.basis === inspectorData && reprojection.media === lookup && textureTile === BASE_UV_TILE ? reprojection : undefined
+  const savedReprojection = textureTile === BASE_UV_TILE && textureSet?.reprojections?.find(record => record.port === reprojectPort)
   const usesFaceIds = usesTextureFaceIds(textureSet?.layers)
   const captureFaceIds = workspace === 'texture' && !!(textureLayer?.mask || polygonFillMode) || usesFaceIds
   const faceScope = surfaceTarget && captureFaceIds ? JSON.stringify(surfaceTarget) : ''
@@ -350,7 +358,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
       : brushValues[texturePort] ?? (texturePort === 'map' ? '#ff9a58' : defaultTextureLayerValue(texturePort)) }
   const selectedBake = (texturePort === 'normalMap' || texturePort === 'aoMap')
     && textureSet?.[MESH_BAKE_FIELDS[texturePort]]?.find(bake => bake.tile === textureTile)
-  const linkedTexture = showTextureSet && projectTextures.find(asset => asset.id === (selectedBake
+  const linkedTexture = showTextureSet && projectTextures.find(asset => asset.id === (savedReprojection ? savedReprojection.assetId : selectedBake
     ? selectedBake.assetId : textureTile === BASE_UV_TILE ? modelTextureInputImage(textureSet!, texturePort) : undefined))
   const linkedTextureElement = linkedTexture && assets.get(linkedTexture.id)
   const linkedPreview = useMemo(() => showTextureSet ? {
@@ -455,6 +463,32 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
           setTextureDisplay('set')
         },
       })
+    } catch (failure) { model.setError(failure instanceof Error ? failure.message : String(failure)) }
+  }
+  /** Publish the generated project image and destination binding together.
+   * The original Texture Set channel and its editable layers stay available. */
+  const applyReprojection = () => {
+    const view = activeReprojection
+    if (!view || !textureSet || view.result.overlaps || textureDisabled || draft.isTransactionActive()) return
+    try {
+      session.assertCurrent(main.getRevision(), main.getDocumentSignal(), main.isTransactionActive())
+      const asset = createMeshBakeAsset('reproject', view.result.pixels, view.width, view.height,
+        `${activeObject ?? 'Mesh'}-reprojected-${view.port === 'map' ? 'color' : 'normal'}`)
+      const record: TextureReprojectionRecord = {
+        assetId: asset.id, port: view.port, size: [view.width, view.height],
+        sourceUvChannelId: view.source.id, targetUvChannelId: view.target.id, sourceKey: view.sourceKey, targetKey: view.targetKey, mip: view.result.mip,
+      }
+      model.change('Apply texture reprojection', scene => {
+        if (scene !== textureBasis) throw new Error('The mesh or texture changed. Preview reprojection again.')
+        const layer = scene.layers[0]
+        const source = textureSet.assignment.kind === 'imported' && primary?.inventory
+          ? withModelContent(layer.model3d!, primary.inventory) : layer.model3d!
+        const next = { ...textureSet, reprojections: [...(textureSet.reprojections ?? []).filter(item => item.port !== view.port), record] }
+        const model3d = writeModelTextureSet(source, next.assignment, next)
+        return { ...scene, layers: [{ ...layer, model3d }],
+          assets: retainDraftTextureAssets(model3d, [...scene.assets, asset], content.initial.assets) }
+      })
+      setReprojection(undefined)
     } catch (failure) { model.setError(failure instanceof Error ? failure.message : String(failure)) }
   }
   /** Commit the generated pixels and their tile association atomically. A
@@ -798,10 +832,32 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
           setTextureDisplay('set')
         }}
         onUpdate={editTextureSet} onRemove={() => editTextureSet()} onEditTexture={openTextureEditor} />
+      {showTextureSet && textureTile === BASE_UV_TILE && textureSet && textureUvChannel && surfaceTarget && reprojectPort
+        && primary?.inspector?.captureTextureReprojection && <ModelTextureReprojectionControls
+          key={`${bakeScope}:${reprojectPort}`} scope={bakeScope} basis={inspectorData} media={lookup} source={textureUvChannel}
+          channels={textureChannels} port={reprojectPort} disabled={textureDisabled}
+          onPreview={view => { setBakePreview(undefined); setReprojection(view) }}
+          capture={(destination, mipLevel) => {
+            const surface = primary.inspector!.captureTextureReprojection!(inspectorData, surfaceTarget, destination.set, reprojectPort, lookup)
+            const request = readReprojectionSource(textureSet, textureChannels, lookup.imageForAsset!, reprojectPort, surface)
+            if (mipLevel === undefined) return request
+            const mesh = selectedPrimitive ? primitiveMeshSnapshot(selectedPrimitive.geometry) : undefined
+            const native = mesh && selectedPrimitive ? primitiveUvSource(selectedPrimitive, mesh) : undefined
+            const imported = selectedNode && materialUvMesh ? selectedResource?.readUvMesh?.(selectedNode.id, materialUvMesh,
+              instance?.meshUvs?.[selectedNode.id]?.[materialUvMesh.id]) : undefined
+            const channel = (native?.channels ?? imported?.channels)?.find(item => item.id === destination.id)
+            const faces = mesh ? primitiveUvProjectionFaces(mesh) : imported?.projectionFaces
+            if (!channel || !faces) throw new Error('Mip padding needs the destination UV island topology.')
+            const topology = buildUvTopology(faces, channel, corner => uvCornerPointId(channel, corner))
+            return { ...request, mip: { level: mipLevel, faceIslands: Object.fromEntries(topology.faceIsland) } }
+          }} />}
+      {showTextureSet && textureSet && savedReprojection && <button type="button" className={taskStyles.listButton} disabled={textureDisabled}
+        onClick={() => editTextureSet({ ...textureSet, reprojections: textureSet.reprojections!.filter(record => record !== savedReprojection) },
+          'Remove texture reprojection')}>Remove reprojected copy</button>}
       {showTextureSet && surfaceTarget && primary?.inspector?.captureTextureBake && <ModelTextureBakeControls
         key={bakeScope} scope={bakeScope} sources={modelBakeSources(inspectorData, primary, lookup, surfaceTarget)}
         basis={inspectorData} lookup={lookup} tile={textureTile} resolution={textureTiles[textureTile]} disabled={textureDisabled}
-        onPreview={setBakePreview}
+        onPreview={view => { setReprojection(undefined); setBakePreview(view) }}
         capture={(source, mode) => primary.inspector!.captureTextureBake!(inspectorData, surfaceTarget, source, lookup, mode)} />}
       {showTextureSet && MESH_BAKE_PORTS.filter(port => textureSet?.[MESH_BAKE_FIELDS[port]]?.some(item => item.tile === textureTile)).map(port =>
         <button key={port} type="button" className={taskStyles.listButton} disabled={textureDisabled} onClick={() => changeMeshBake(port, true)}>
@@ -841,9 +897,11 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
         if (uvSelection.mode === 'point' && uvChannel && ids[0] && mode !== 'subtract') selectUvChannel(uvChannel.id, ids[0])
       } : undefined}
       onPoint={id => uvChannel && !projection.data && selectUvChannel(uvChannel.id, id)} /> },
-    { id: 'texture-image', title: 'Texture Preview', render: () => activeBakePreview
+    { id: 'texture-image', title: 'Texture Preview', render: () => activeReprojection
+      ? <ModelTextureReprojectionPreview view={activeReprojection} onApply={applyReprojection} onCancel={() => setReprojection(undefined)} />
+      : activeBakePreview
       ? <ModelTextureBakePreview view={activeBakePreview} onApply={() => changeMeshBake(activeBakePreview.result.aoPixels ? 'aoMap' : 'normalMap')} onClose={() => setBakePreview(undefined)} />
-      : showPaintPreview && textureSet
+      : !savedReprojection && showPaintPreview && textureSet
       ? <ModelTexturePaintPreview key={`${textureSet.id}:${texturePort}:${textureTile}`} set={textureSet} port={texturePort}
         tile={textureTile} resolution={textureTiles[textureTile]} linked={linkedPreview}
         maskLayer={editingTextureMask ? textureLayer : undefined} faceIds={faceIds}
