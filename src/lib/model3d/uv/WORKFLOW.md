@@ -1019,3 +1019,42 @@ Bu yerel ölçümde iki sahnenin kalite hash'i aynı kaldı. Etkileşimli
 bütçedeki örtüşme taraması her iki sahnede de tamamlandı. Ölçüm CPU
 kalite algoritmasına aittir; atlas GPU yüklemeleri ve yeni solver
 profilleri ayrı P5 teslimleri olarak ölçülür.
+
+## P5 ikinci teslim · Çoklu UDIM GPU atlası
+
+`ModelGraphTextures`, pozun çalışma kümesinde her Layer Stack çıkışını
+kendi kanalının sıralı katman anlık görüntüleriyle önbellekler. Renk
+katmanı değiştiğinde Roughness atlası yeniden üretilmez. UV seti ve
+atlas yerleşimi, yüz maskesi kapsamı, bağlı görsel ve bake kaynağının
+piksel revizyonu ilgili kanalı geçersiz kılar. Son başarılı örneğe ait
+atlaslar tutulur. Başarısız örneğin yeni rezervasyonları serbest bırakılır.
+
+Karşılaştırma temeli `475e87ac`. Apple M2 ve ANGLE Metal üzerinde
+Chromium'da editörün üretim derlemesi 1440 × 900 pikselde çalıştırıldı.
+İçe aktarılan modelde 1001, 1002, 1011 ve 1012 tile'larının kaynak
+çözünürlükleri sırasıyla 1024 × 1024, 1536 × 768, 768 × 1536 ve
+1024 × 512. Base Color ve Roughness çıkışı 1024 × 1024 boyutunda
+birer RGBA8 atlası kullanıyor. Her derlemede beş ayrı editör açılışı
+ve renk katmanı görünürlüğü üzerinden 35 düzenleme ölçüldü.
+
+| Ölçüm | Önce → sonra |
+| --- | ---: |
+| İlk açılışta atlas yükleme süresi, ortanca | 10,5 ms → 9,5 ms |
+| Base Color düzenlemesinde atlas yükleme süresi, ortanca | 8,2 ms → 3,9 ms |
+| Base Color düzenlemesinde atlas yükleme süresi, p95 | 9,9 ms → 4,5 ms |
+| Base Color düzenlemesinde atlas yükleme sayısı | 2 → 1 |
+| Base Color düzenlemesinde yeni GPU atlas tahsisi ve aktarılan veri | 8 → 4 MiB |
+| İki kanal etkinken tepe atlas boyutu | 8 → 8 MiB |
+
+Süre, WebGL2 `texSubImage2D` çağrısı ve hemen sonrasındaki `finish`
+beklemesinin toplamıdır. Bellek, bu iki atlas için WebGL2
+`texStorage2D` tahsislerinin format ve boyutlarından hesaplanır.
+Sürücünün toplam bellek kullanımı ölçüm kapsamı dışındadır.
+Roughness kapatılınca canlı atlas boyutu 4 MiB'a indi. Yeniden
+açıldığında yalnız Roughness yüklendi.
+
+Viewport'ta dört tile'ın renkleri ve katman değişikliği doğrulandı.
+İki GLB çıktısı bayt düzeyinde eşleşti. Base Color ve
+Metallic/Roughness için atlas ölçeği (0,5, 0,5) korundu.
+Regresyon paketi 649 dosyada 4527 test geçti. MCP ve üretim
+derlemeleri tamamlandı.

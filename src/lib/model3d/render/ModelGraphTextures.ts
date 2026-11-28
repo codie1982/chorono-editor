@@ -117,17 +117,16 @@ export class ModelGraphTextures {
     })
   }
 
-  /** Bake one immutable channel snapshot into a sampler owned by this pose.
-   * Image cache identity follows the borrowed element and never retains it. */
+  /** Bake the current channel into a pose-owned sampler. Ordered immutable
+   * layer snapshots isolate edits to this port. UV layout, face coverage
+   * and borrowed image revisions also invalidate the generated pixels. */
   private resolveLayerStack(stack: ModelTextureStackBinding, port: MaterialTexturePortId): Texture {
-    const assetId = modelTextureInputImage(stack.set, port)
-    const image = assetId && stack.image(assetId)
-    const faceKey = usesTextureFaceIds(stack.set.layers?.filter(layer => layer.port === port)) ? stack.faces?.key : undefined
-    const bakeImages = activeMeshBakeRecords(stack, port)?.map(record => {
-      const source = stack.image(record.assetId)
-      return [record.tile, source && this.stackId(source)]
-    })
-    const key = JSON.stringify(['layerStack', this.stackId(stack.set), image && this.stackId(image), assetId && stack.image.revision?.(assetId), port, stack.uvSet, stack.tiles, faceKey, bakeImages])
+    const layers = (stack.set.layers ?? []).filter(layer => layer.port === port)
+    const faces = usesTextureFaceIds(layers) && stack.faces ? [stack.faces.key, stack.faces.topology] : undefined
+    const image = this.stackImageKey(stack, modelTextureInputImage(stack.set, port))
+    const bakeImages = activeMeshBakeRecords(stack, port)?.map(record => [record.tile, this.stackImageKey(stack, record.assetId)])
+    const key = JSON.stringify(['layerStack', stack.set.id, port, stack.uvSet, stack.tiles,
+      layers.map(layer => this.stackId(layer)), faces, image, bakeImages])
     const layout = textureStackAtlasLayout(stack.tiles)
     return this.acquire(key, undefined, layout.width * layout.height * 12, texture => {
       texture.source = new Source(drawTextureStackAtlas(stack, port, layout))
@@ -144,6 +143,14 @@ export class ModelGraphTextures {
         ? port === 'aoMap' ? 'Cage ambient occlusion bake' : 'Cage normal bake · MikkTSpace'
         : layout.tiles.length > 1 ? 'Layer Stack Output · UDIM atlas' : 'Layer Stack Output'
     })
+  }
+
+  /** Index the asset link and actual decoded element without retaining it.
+   * A live canvas can change pixels while its object identity stays stable. */
+  private stackImageKey(stack: ModelTextureStackBinding, assetId?: string) {
+    if (!assetId) return undefined
+    const image = stack.image(assetId)
+    return [assetId, image && this.stackId(image), stack.image.revision?.(assetId)]
   }
 
   /** Distinguish edits, undo snapshots and relinked media without serializing strokes. */
