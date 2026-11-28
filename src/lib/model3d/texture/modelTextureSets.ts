@@ -1,3 +1,4 @@
+import { evaluatePolyObject } from '../modeling/poly/evaluatePolyObject'
 import type { Asset } from '../../asset/types'
 import type { ModelInventory } from '../content/types'
 import { MATERIAL_TEXTURE_PORTS, type MaterialTexturePortId } from '../material/materialGraph'
@@ -150,7 +151,8 @@ export function assertModelTextureSets(data: Model3DData): void {
     if (set.assignment.kind === 'primitive') {
       const objectId = set.assignment.objectId
       const object = data.modeling?.objects.find(value => value.id === objectId)!
-      const valid = object.uv ? object.uv.channels.some(channel => channel.id === set.uvChannelId) : set.uvChannelId === DEFAULT_PRIMITIVE_UV_ID
+      const valid = object.editPoly ? evaluatePolyObject(object).uv.channels.some(channel => channel.id === set.uvChannelId)
+        : object.uv ? object.uv.channels.some(channel => channel.id === set.uvChannelId) : set.uvChannelId === DEFAULT_PRIMITIVE_UV_ID
       if (!valid) throw new Error('The Texture Set UV channel is missing from its primitive.')
     }
     if (set.baseColorDocument !== undefined && (typeof set.baseColorDocument !== 'string' || !set.baseColorDocument || set.baseColorDocument.length > 160))

@@ -1,3 +1,4 @@
+import { evaluatePolyObject } from '../modeling/poly/evaluatePolyObject'
 import type { MeshBakeMode } from '../texture/bake/textureBakeSource'
 import { AmbientLight, Box3, Box3Helper, Color, DirectionalLight, Group, Line, MathUtils, Mesh, OrthographicCamera, PerspectiveCamera, Points, Raycaster, Scene, Vector2, Vector3, SkinnedMesh, WebGLRenderer, type Camera, type Material, type Object3D, type Texture } from 'three'
 import { inspectGlbMaterials, type ModelGlbReport } from './modelGlbReport'
@@ -306,7 +307,8 @@ export class ModelComposition {
     if (!mesh) return undefined
     if (target.instanceId === PRIMITIVE_SELECTION_INSTANCE) {
       const topology = this.primitives.getTopology(target.nodeId)
-      const faceSlots = data.modeling?.objects.find(object => object.id === target.nodeId)?.faceSlots
+      const object = data.modeling?.objects.find(object => object.id === target.nodeId)
+      const faceSlots = object && evaluatePolyObject(object).faceSlots
       const names: readonly string[] | undefined = mesh.geometry.userData.choronoFaceIds
       if (!topology || !names) return undefined
       return { mesh, faces: () => modelTextureFaceSource(mesh.geometry, target.uvSet,

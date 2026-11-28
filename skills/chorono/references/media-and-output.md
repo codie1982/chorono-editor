@@ -132,6 +132,11 @@ open/mixed contours paint Center. Stroke width and opacity remain independent.
 The native 3D detail editor can explicitly convert a primitive to an Editable Mesh
 (v5/modeling v2). Vertex, edge and face selection share its logical topology,
 with a view-local X-Ray option. Portable load and raster output accept this source.
-MCP structural mesh conversion and topology operations remain future capabilities.
+Use `extrude_model3d_face({layerId,objectId,faceId,distanceMeters})` after a fresh
+scene read with its expectedRevision/readToken. It appends the same retained-base
+M48 operation as the native Extrude UI. Zero is a no-op. One convex planar face,
+one segment and an open Plane base are supported. A new cap preserves its face ID
+and source UV values. Side UVs use normalized perimeter and 0..1 height.
+Undo restores the previous source. Other MCP topology operations remain future capabilities.
 Released Player/runtime packages require the `editable-poly-3d` feature and currently
 report it unsupported.

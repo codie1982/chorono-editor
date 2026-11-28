@@ -215,3 +215,77 @@ Q1-A/B'nin kabul sonucu `edf7175b` uygulama commit'ine bağlandı. Tam 647 dosya
 4529 test, MCP build, production build ve kardeş paket compatibility kontrolü
 geçti. Profil sınırları ve gerçek UI/raster gözlemleri
 [kabul kaydında](../../../../docs/acceptance/model3d-q1-ab.json) tutulur.
+
+## Q1-C uygulama kaydı · 28 Kasım 2026
+
+`POLY-EXTRUDE-001` tek düzlemsel, kesin dışbükey yüz ve tek segment için
+uygulandı. Dayanaklar ana el kitabı §7.1–7.2 (s. 24–25) ve Edit Model /
+Modifier el kitabı P01, işlem yığını ve attribute aktarımı (s. 9–12).
+`extrudeFace.ts` saf hesap katmanıdır. `appendFaceExtrude` retained base'i
+koruyarak nesneye `editPoly: EditPolySource` v1 ekler. İlk başarılı Commit
+v5/modeling v2 üretir. Her M48 kaydı sırayla en fazla 32 `extrude-face`
+işlemi tutar. Kaynakta GPU tamponu, preview veya seçim oturumu tutulmaz.
+Genel modifier ekleme, sıralama, toggle ve Collapse Q1-E kapsamında kalır.
+
+Örnek kullanım `appendFaceExtrude(data, 'plane', 'f0', 2, 'ext_first')`
+şeklindedir. `evaluatePolyObject(object)` retained base → sıralı Extrude →
+aşama UV/material override verisini değerlendirir ve `PolySurface` döndürür.
+`objectMeshSnapshot` seçim ve renderer için aynı sonucu verir. `extrudeFace`
+normalini mevcut `triangulateMesh` üçgenlerinin alan vektörleri toplamından
+hesaplar. Bağlantı mevcut `meshConnectivity` ile kurulur ve
+`editableMeshSnapshot` ile doğrulanır. Kesişim denetimi `extrudeCollision.ts`
+içinde değişen yüzleri tutulan yüzlerle karşılaştırır. Ortak topolojik
+vertex/kenar temasına izin verir, çaprazlama ve pozitif alanlı çakışmayı
+reddeder. Robust planar işaret için mevcut `robust-predicates` kullanılır.
+Senkron denetim en fazla 2M üçgen çifti işler.
+
+Yerel uzunluk metre, normal sağ elli/Y-up sözleşmesindedir. No-op eşiği
+`max(1e-9 m, yüz başlangıcından en uzak köşe mesafesi × 1e-8)` olarak alınır.
+Mesafe ±1000 m ile sınırlıdır. Sıfır veya eşik altı mesafe aynı kaynağı
+döndürür. Yüzün son kapağı aynı `fN` ve corner kimliklerini taşır. Yeni öğeler
+mevcut mantıksal `vN/fN/hN/eN/pN` namespace'lerinin en büyük değerinden
+sonra atanır. Bu yalnız ekleyen ilk profilde deterministiktir. Her işlem
+input topology fingerprint'i ile korunur, storage sırası kimlik üretmez.
+Silme/yeniden bağlama araçları eklenirken namespace yaşam döngüsü ayrıca
+kabul edilmelidir. Konum değişikliği aynı bağlantıda replay edilir. Bağlantı
+veya hedef değişirse `Needs Rebind` tanısıyla atomik olarak reddedilir.
+Açık Convert, M48 sonucunu iki kez uygulamamak için retained base'i dondurur.
+
+Kapakta her UV0–UV3 kanalının değerleri ve corner pinleri korunur, yeni cap
+point sahipliği ayrılır. Yan yüzlerde U normalize çevre yay uzunluğu, V 0–1
+yükseklik kullanır. Cap çevresi ve ilk dikey kenar seam olarak işaretlenir.
+Yan yüz materyali seçili yüzün slot'undan gelir. Sonradan UV ve materyal
+üzerinden yapılan değişiklikler son M48 işlemine override olarak yazılır ve
+sonraki Extrude sırasında korunur. Düşük seviyeli UV doğrulama ve varsayılan
+UV üretimi `primitiveUvValidation.ts` / `meshUvSource.ts` içine ayrıldı,
+eski public import yolları korunur. Renderer, selection, UV, Texture Set ve
+raster adaptörleri değerlendirilmiş mesh/UV/slot verisini tüketir.
+
+UI akışı Plane → Edit Mesh → Face → tek yüz seç → Extrude face → Distance →
+Commit Extrude şeklindedir. Sayısal giriş ve scrub aynı başlangıç snapshot'ını
+kullanır. `useFaceExtrude` mevcut draft transaction lease'ini tutar, preview
+kaynağa veya Undo'ya yazılmaz. Enter Commit, Esc/Cancel iptal eder. Birim
+kontrolü mevcut `ModelNumber` ve metre dönüştürücülerini kullanır. Commit tek
+yerel Undo, Apply & Return tek ana Undo üretir. Kaydet/aç v5'i korur.
+Viewport overlay, yeni topolojiye ait projeksiyon hazır olana kadar eski
+projeksiyonu çizmez. UI/MCP ortak `makeFaceExtrudeCommand` komutunu kullanır.
+`extrude_model3d_face` native tool'u `layerId`, `objectId`, `faceId`,
+`distanceMeters` alır ve mevcut readToken/expectedRevision kapısından geçer.
+
+Testler `extrudeFace.test.ts`, `model3dExtrudeActions.test.ts` ve
+`ModelPolyOverlay.test.tsx` dosyalarındadır. Plane ±2 m 8/12/5 ve dört açık
+kenar üretir. Box dışa Extrude kapalı manifold kalır. İçe duvar çakışması,
+no-op, stale kaynak, topology değişikliği, UV0/UV1, pin/slot aktarımı,
+aşama sonrası UV/material düzenlemesi, ikinci Extrude, portable kayıt,
+detached clone, renderer tamponları ve yeniden açılan detail draft sınanır.
+İzole gerçek UI kabul ekranı `prepare-mesh-browser.mjs` ile hazırlanır,
+`?shape=plane` Q1-C fixture'ını seçer. Save & reopen source normal portable
+parse hattından yeni editör kaynağı açar. Verify portable raster aynı kaydı
+üretim raster hattıyla çizer. Önceki v5 editable base'in detay editöründe
+v4'e düşürülmesi de bu akışta düzeltilmiştir.
+
+Bu profil, düzenlenen nesnenin retained yüzleriyle kesişimi kontrol eder.
+Başka nesnelerle collision, çoklu yüz/region Extrude, segment sayısı, taper,
+concave yüz Extrude ve editable operasyon yeniden sıralaması sonraki
+kartlardır. Yayınlanmış Player/runtime desteği önceki `editable-poly-3d`
+özelliğinin unsupported durumunu korur. Native portable ve raster v5'i okur.

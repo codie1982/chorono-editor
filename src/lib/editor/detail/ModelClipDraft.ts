@@ -47,7 +47,7 @@ export class ModelClipDraft {
     const animation = owner.model3d.version >= 2 ? oldAnimation : undefined
     const neutral = newModelLayer(owner.id, placement.assetId, owner.name)
     this.layer = { ...neutral, transform: { ...neutral.transform, x: 0, y: 0 }, size: owner.size,
-      model3d: { ...placement, version: placement.modeling ? 4 : placement.content ? 3 : 1 } }
+      model3d: { ...placement, version: placement.modeling ? placement.version === 5 ? 5 : 4 : placement.content ? 3 : 1 } }
     this.initial = { ...emptyScene(), composition: { ...source.composition, width: owner.size!.width, height: owner.size!.height },
       assets: source.assets, layers: [this.layer],
       timelines: (animation?.clips ?? []).map(clip => ({ ...clip, ...(clip.layerIds ? { layerIds: clip.layerIds.map(() => owner.id) } : {}), tracks: clip.tracks.map(track => ({ ...track,
@@ -72,7 +72,7 @@ export class ModelClipDraft {
    * Timeline is replaced. Reject foreign fields, targets and clip data before
    * the final source CAS; preserve original unknown model fields/base settings.
    * v1 remains v1 until a clip/content/primitive edit explicitly promotes it;
-   * v2 and v4 modeling records are never silently downcast.
+   * v2 animation and v4/v5 modeling records are never silently downcast.
    */
   model(draft: ChronoScene): Model3DData {
     for (const key of Array.from(new Set([...Object.keys(this.initial), ...Object.keys(draft)])) as (keyof ChronoScene)[]) {

@@ -1,7 +1,7 @@
 # Choose a native tool
 
 Use the tool names actually advertised by the connected MCP client. In MCP
-2.1.0 the default `standard` catalog exposes 82 focused tools; older clients or
+2.1.0 the default `standard` catalog exposes 83 focused tools; older clients or
 the `legacy` profile may advertise the original names. The `tools` array in
 `get_capabilities({})` remains the original compatibility inventory. For the
 current discovery surface, use `get_capabilities({summary:true})` and read
@@ -135,3 +135,6 @@ or `keepPose`. Seek first for keepPose and refresh source authority before each 
 For IK/FK blending, use `set_ik2d_weight` (0–1). To switch while retaining the current frame pose use `match_ik2d_pose` with to=fk or ik. The paused editor supplies the frame and Auto Key unless explicitly overridden. For a procedural sequence use `layer.rig2d({kind:'matchFK'}, {timelineId,timeMs})` on the upper segment. Script time defaults to zero.
 
 Use `edit_2d_modifier_stack` for Smooth, live Outline and ordered geometry stages. Fetch its modifierDescriptors with get_capabilities. `edit_mesh2d_topology` takes a topology hash and explicit component IDs. `transform_mesh2d_vertices` uses local-pixel mesh edits and retains the layer origin. `resolve_spline_boolean` merges an existing recipe into its owner or separates its inputs. Scripts call registered geometry actions using `layer.geometry2d(toolName,options)`. The receiver supplies the layer ID. Discover exact script operations under scriptAuthoring in the capabilities summary.
+
+For one convex native 3D face, use `extrude_model3d_face` after a fresh scene read.
+The signed `distanceMeters` is object-local and the operation retains its base.

@@ -1,3 +1,5 @@
+import { meshBorderEdges } from './meshSnapshot'
+import { evaluatePolyObject } from './evaluatePolyObject'
 import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { useEditorState } from '@/app/hooks/useEditorState'
@@ -14,12 +16,13 @@ import '@/lib/registry/bootstrap'
 import type { ChronoScene } from '../../../types'
 
 /** Production detail editor fixture with an isolated, portable empty GLTF and
- * one native Box. Uses the normal Convert/Apply/history UI. It never reads or
+ * one native Box or Plane. Uses the normal Convert/Extrude/Apply/history UI. It never reads or
  * changes user projects. Raster output checks the committed model source. */
 function Host({ initial }: { initial: ChronoScene }) {
   const editor = useEditorState(initial), detail = useItemDetail(editor)
   const [report, setReport] = useState('Ready')
   const model = editor.scene.layers[0].model3d!
+  const evaluated = evaluatePolyObject(model.modeling!.objects[0])
   const render = async () => {
     try {
       const reopened = parseSceneJson(JSON.stringify(editor.getCommittedScene()), true)
@@ -38,8 +41,9 @@ function Host({ initial }: { initial: ChronoScene }) {
       <button onClick={() => detail.open('model')}>Open mesh editor</button>
       <button onClick={editor.undo}>Main Undo</button><button onClick={editor.redo}>Main Redo</button>
       <button onClick={render}>Verify portable raster</button>
+      <button onClick={() => { detail.close(); editor.resetScene(parseSceneJson(JSON.stringify(editor.getCommittedScene()), true)); setReport('Reopened portable source') }}>Save & reopen source</button>
     </div>
-    <output aria-label="Committed mesh source">Source v{model.version} · {model.modeling?.objects[0].editableMesh ? 'Editable Mesh' : 'Parametric Box'} · Undo {editor.committedHistory.past.length}</output>
+    <output aria-label="Committed mesh source">Source v{model.version} · {model.modeling?.objects[0].editableMesh ? 'Editable Mesh' : `Parametric ${model.modeling!.objects[0].geometry.kind}`} · Undo {editor.committedHistory.past.length} · V/E/F {evaluated.mesh.vertices.length}/{evaluated.mesh.edges.length}/{evaluated.mesh.faces.length} · Borders {meshBorderEdges(evaluated.mesh).length}</output>
     <div className="relative border border-slate-700 mt-2" style={{ height: 760 }}>
       {detail.session && <ItemDetailWorkspace session={detail.session} editor={editor} timeMs={0} onClose={detail.close} />}
     </div>
@@ -55,9 +59,10 @@ async function start() {
     url: `data:model/gltf+json;base64,${btoa(JSON.stringify(emptyModelSceneDocument()))}` }
   const lease = await modelAssetService.acquire(asset)
   try {
-    const layer = newModelLayer('model', asset.id, 'Q1-A/B Box')
+    const kind = new URLSearchParams(location.search).get('shape') === 'plane' ? 'plane' : 'box'
+    const layer = newModelLayer('model', asset.id, `Mesh acceptance · ${kind}`)
     layer.size = { width: 400, height: 300 }; layer.transform.x = 40; layer.transform.y = 30
-    layer.model3d = addPrimitive(layer.model3d!, lease.value.inventory!, 'box', 'box')
+    layer.model3d = addPrimitive(layer.model3d!, lease.value.inventory!, kind, 'box')
     scene.assets = [asset]; scene.layers = [layer]
     createRoot(document.getElementById('app')!).render(<Host initial={scene} />)
   } finally { lease.release() }

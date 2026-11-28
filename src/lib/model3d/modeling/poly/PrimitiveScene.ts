@@ -1,4 +1,4 @@
-import { objectMeshSnapshot } from './editableMesh'
+import { evaluatePolyObject } from './editableMesh'
 import { Group, MathUtils, Mesh, MeshPhysicalMaterial, type BufferGeometry, type Texture } from 'three'
 import { editorResourceBudget, type ResourceReservation } from '../../../resources/budget'
 import type { ModelModelingSource, PrimitiveObject } from './primitiveSource'
@@ -42,14 +42,16 @@ export class PrimitiveScene {
    * the last valid mesh intact for the caller's error display. */
   configure(source: ModelModelingSource | undefined, shadows: boolean, inspection = false, stacks?: ModelTextureStackContext): void {
     if (source) assertModelingSource(source)
-    const objects = source?.objects ?? [], keep = new Set(objects.map(object => object.id))
+    const evaluated = new Map((source?.objects ?? []).map(object => [object.id, evaluatePolyObject(object)]))
+    const objects = (source?.objects ?? []).map(object => object.editPoly ? { ...object, uv: evaluated.get(object.id)!.uv,
+      faceSlots: { ...evaluated.get(object.id)!.faceSlots } } : object), keep = new Set(objects.map(object => object.id))
     const staged = new Map<string, PrimitiveEntry>()
     const maps = new Map<string, Map<string, TextureBindings>>()
     try {
       for (const object of objects) {
         const uv = object.uv?.channels.map(({ set, corners, points }) => ({ set, corners, points })).sort((a, b) => a.set - b.set)
-        const signature = JSON.stringify([object.geometry, object.editableMesh, uv])
-        if (this.entries.get(object.id)?.signature !== signature) staged.set(object.id, this.createEntry(object, signature))
+        const signature = JSON.stringify([object.geometry, object.editableMesh, object.editPoly, uv])
+        if (this.entries.get(object.id)?.signature !== signature) staged.set(object.id, this.createEntry(object, signature, evaluated.get(object.id)!.mesh))
         const entry = staged.get(object.id) ?? this.entries.get(object.id)!
         maps.set(object.id, this.resolveTextures(object, source!, entry, stacks))
       }
@@ -83,9 +85,8 @@ export class PrimitiveScene {
     for (const [id, entry] of Array.from(this.entries)) entry.mesh.visible = entry.visible && (!ids || ids.has(id))
   }
 
-  private createEntry(object: PrimitiveObject, signature: string): PrimitiveEntry {
-    const topology = objectMeshSnapshot(object)
-    const geometry = primitiveRenderGeometry(topology, object.uv, !!object.editableMesh)
+  private createEntry(object: PrimitiveObject, signature: string, topology: MeshSnapshot): PrimitiveEntry {
+    const geometry = primitiveRenderGeometry(topology, object.uv, !!object.editableMesh || !!object.editPoly)
     const material = new MeshPhysicalMaterial()
     const bytes = 2048 + (geometry.index?.array.byteLength ?? 0) + Object.values(geometry.attributes).reduce((sum, attribute) => sum + attribute.array.byteLength, 0)
     const reservation = editorResourceBudget.reserve('derived', bytes)
