@@ -13,6 +13,7 @@ import { evaluatePolyObject } from '@/lib/model3d/modeling/poly/evaluatePolyObje
 import { fromModelMeters, modelMeasurement, toModelMeters } from '@/lib/model3d/measurement/modelMeasurement'
 import { ModelNumber } from './ModelNumber'
 import { ModelSubdivisionSettings } from './ModelSubdivisionSettings'
+import { ModelModifierFields } from './ModelModifierFields'
 import type { usePolyStackEditor } from './usePolyStackEditor'
 
 const button = 'min-h-7 rounded border border-slate-600 px-2 hover:bg-slate-700 disabled:opacity-40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-300'
@@ -38,7 +39,7 @@ export function ModelModifierStackPanel({ data, object, selection, tool }: {
       <select aria-label="Add modifier" value="" disabled={tool.active || records.length >= 32} className={`${button} bg-slate-800`} onChange={event => {
         if (!event.target.value) return
         const id = `mod_${crypto.randomUUID().replaceAll('-', '')}`
-        tool.execute({ kind: 'add', type: event.target.value as 'editPoly' | 'select' | 'xform' | 'mirror' | 'subdivision', id }); setActiveId(id)
+        tool.execute({ kind: 'add', type: event.target.value as 'editPoly' | 'select' | 'xform' | 'mirror' | 'subdivision' | 'shell', id }); setActiveId(id)
       }}><option value="" disabled>Choose…</option>
         {polyModifierRegistry.list().map(item => <option key={item.type} value={item.type}>{item.label}</option>)}
       </select>
@@ -64,6 +65,7 @@ export function ModelModifierStackPanel({ data, object, selection, tool }: {
     <div className="rounded border border-slate-600 bg-[#101b2d] p-2">{object.editableMesh ? 'Editable Mesh · base' : `${object.geometry.kind} · parametric base`}</div>
     {active && settings && <fieldset className="space-y-3 border-t border-slate-700 pt-3">
       <legend className="font-semibold">{polyModifierRegistry.get(active.type).descriptor.label} settings</legend>
+      {active.type === 'shell' && <ModelModifierFields descriptor={polyModifierRegistry.get(active.type).descriptor} settings={settings} measure={measure} onChange={patch} />}
       {active.type === 'subdivision' && <ModelSubdivisionSettings object={object} id={active.id} settings={settings} selection={selection} tool={tool} />}
       {active.type === 'mirror' && <>
         <p>Local X plane · separate reflected copy</p>

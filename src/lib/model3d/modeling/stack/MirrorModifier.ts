@@ -5,7 +5,7 @@ import { meshConnectivity } from '../poly/meshConnectivity'
 import { editableMeshSnapshot } from '../poly/editableMeshSource'
 import { assertPrimitiveUvSource } from '../../uv/primitiveUvValidation'
 import { mirroredIds } from './mirroredIds'
-import { mirroredUvSource } from './mirroredUvSource'
+import { duplicateReversedUvSource } from './duplicatedUvSource'
 
 /** Plane x=offset in object-local metres. The original and reflected surfaces
  * remain separate, even for coincident points on the plane. */
@@ -52,7 +52,7 @@ export class MirrorModifier extends PolyModifier {
     const mesh = { ...source, ...meshConnectivity(vertices, faces, retained) }
     editableMeshSnapshot({ version: 1, topologyRevision: 0, positionRevision: 0, attributeRevision: 0,
       vertices: vertices.map(({ id, position }) => ({ id, position })), faces, edges: mesh.edges.map(({ id, vertices }) => ({ id, vertices })) })
-    const uv = mirroredUvSource(input.uv, source, ids, this.id)
+    const uv = duplicateReversedUvSource(input.uv, source, ids, this.id)
     assertPrimitiveUvSource(uv, mesh)
     const faceSlots = { ...input.faceSlots }
     for (const [face, slot] of Object.entries(input.faceSlots)) faceSlots[ids.faces.get(face)!] = slot

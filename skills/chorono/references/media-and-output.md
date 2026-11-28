@@ -143,7 +143,7 @@ report it unsupported.
 
 Use `edit_model3d_modifier_stack({layerId,objectId,edit})` for a native 3D
 object's retained-base stack. Read the source and use its expectedRevision/readToken.
-`edit` supports add (`type: editPoly|select|xform|mirror|subdivision`, stable new `id`), update
+`edit` supports add (`type: editPoly|select|xform|mirror|subdivision|shell`, stable new `id`), update
 (`id,settings`), select (`id,vertexIds`), toggle (`id,enabled`), move
 (`id,direction:-1|1`, toward base/output), remove, applyThrough, and collapse.
 Storage order runs base to output. A Select row produces a hard vertex mask;
@@ -179,3 +179,11 @@ is scene-local metres. Mesh/stack/UV and texture-set records detach, scene
 material/image assets stay shared, and private authored keys get new IDs and
 object targets. One Undo restores everything. Imported nodes, linked object
 instances and exposed-input objects are outside this first Copy profile.
+
+Shell settings are `{inner,outer,mode,rim,miterLimit}`; defaults are
+`{inner:0.05,outer:0.05,mode:'even',rim:true,miterLimit:4}`. Offsets are
+nonnegative object-local metres. Even thickness fits incident face planes;
+normal mode uses averaged unit face normals. Only open boundaries get rim quads.
+Zero total thickness is identity. Collapsed/inverted shells, excessive miters,
+self-intersections and geometry/collision budgets fail atomically. Inner UVs
+retain source values with reversed winding; rim charts use boundary arclength.

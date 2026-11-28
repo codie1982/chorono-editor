@@ -15,19 +15,36 @@ const point = (p: ModelVector): Point => [p.x, p.y, p.z]
  * A 2M triangle-pair budget bounds synchronous work. No candidate is mutated.
  * This is a local operation guard, independent of full imported-mesh auditing. */
 export function assertExtrudeCollisionFree(mesh: MeshSnapshot, changed: ReadonlySet<string>, epsilon: number, operationId: string): void {
+  assertSurfaceCollisions(mesh, changed, epsilon, `Extrude ${operationId}`)
+}
+
+/** Full local-metre surface guard for topology-producing operations. Checks
+ * every distinct-face triangle pair using the same robust predicates as
+ * Extrude. Shared topological vertices/edges may touch; positive overlap and
+ * crossings reject. A 2M raw-pair cap bounds synchronous CPU work. Pure. */
+export function assertMeshSelfIntersectionFree(mesh: MeshSnapshot, epsilon: number, label: string): void {
+  assertSurfaceCollisions(mesh, null, epsilon, label)
+}
+
+/** Shared pair preparation and narrow phase. null selects a full-surface
+ * audit; a face set retains Extrude's changed-versus-retained contract. */
+function assertSurfaceCollisions(mesh: MeshSnapshot, changed: ReadonlySet<string> | null, epsilon: number, label: string): void {
   const positions = new Map(mesh.vertices.map(vertex => [vertex.id, point(vertex.position)]))
   const triangles = triangulateMesh(mesh).map(triangle => ({ face: triangle.faceId,
     ids: triangle.corners.map(corner => corner.vertexId), points: triangle.corners.map(corner => positions.get(corner.vertexId)!) }))
-  const added = triangles.filter(triangle => changed.has(triangle.face)), retained = triangles.filter(triangle => !changed.has(triangle.face))
-  if (added.length * retained.length > 2_000_000) throw new Error('Extrude collision budget exceeded.')
-  for (const a of added) for (const b of retained) {
+  const added = changed ? triangles.filter(triangle => changed.has(triangle.face)) : triangles
+  const retained = changed ? triangles.filter(triangle => !changed.has(triangle.face)) : triangles
+  if ((changed ? added.length * retained.length : triangles.length * (triangles.length - 1) / 2) > 2_000_000) throw new Error(`${label} collision budget exceeded.`)
+  for (let i = 0; i < added.length; i++) for (let j = changed ? 0 : i + 1; j < retained.length; j++) {
+    const a = added[i], b = retained[j]
+    if (a.face === b.face) continue
     if ([0, 1, 2].some(axis => Math.max(...a.points.map(p => p[axis])) < Math.min(...b.points.map(p => p[axis])) - epsilon
       || Math.max(...b.points.map(p => p[axis])) < Math.min(...a.points.map(p => p[axis])) - epsilon)) continue
     const shared = a.ids.filter(id => b.ids.includes(id)).map(id => positions.get(id)!)
     const allowed = (p: Point) => shared.some(q => Math.hypot(...subtract(p, q)) <= epsilon)
       || shared.length === 2 && onSegment(p, shared[0], shared[1], epsilon)
     if (crosses(a.points, b.points, epsilon, allowed) || crosses(b.points, a.points, epsilon, allowed))
-      throw new Error(`SELF_INTERSECTION: Extrude ${operationId} intersects face ${b.face}.`)
+      throw new Error(`SELF_INTERSECTION: ${label} intersects face ${b.face}.`)
   }
 }
 

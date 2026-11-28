@@ -448,7 +448,7 @@ Extrude'un artan numeric ID ayırmasına alan kalır. Konum/ofset değişimi kim
 üretimini etkilemez, input array sırası kimlik değildir. Discrete topoloji
 ve collision probe değişimi downstream yeniden bağlama gerektirebilir.
 
-`mirroredUvSource` UV0–UV3 kanal kimliğini ve source koordinatlarını korur.
+`duplicateReversedUvSource` UV0–UV3 kanal kimliğini ve source koordinatlarını korur.
 Kopya için bağımsız point/corner sahipliği ayırır. Seam/cut kenarları,
 corner pinleri, face winding niyeti, pack rule ve grupları aynı kaynak
 kimlik eşlemesiyle çoğalır. Açık winding işareti kopyada terslenir. Pack stack
@@ -606,3 +606,44 @@ Electron smoke eksik Playwright bağımlılığı nedeniyle uygulama açılmadan
 durdu; bu checkout'ta paket uygulama da yok. Functional kabul p50/p95 veya
 heap/GPU benchmark içermez. Ayrıntılar
 [Subdivision kabul kaydında](../../../../docs/acceptance/model3d-q1-f-subdivision.json).
+
+
+## Q1-F · Shell ilk profili · 28 Kasım 2026
+
+M05, ana el kitabı §8.4 s. 32–33 ve Modifier el kitabı M05 s. 14
+incelenerek uygulandı. `ShellModifier` nesne-local metre iç/dış ofseti,
+Even/Normal kalınlık ve açık sınır rim quad'larını üretir. Varsayılanlar
+`{inner:.05,outer:.05,mode:'even',rim:true,miterLimit:4}`; sıfır toplam
+kalınlık kimliktir. Segments=1, rim materyali incident yüz slot'udur.
+
+`shellOffsets` eski yüz unit normallerinden Normal modda birim ortalama
+veya Even modda `min Σ(n·d−1)²` çözer. Row-space basis ve en fazla 3×3
+partial-pivot çözüm, açık düzlem/rank-2 crease için minimum-norm ofset verir.
+1e-8 basis / 1e-10 pivot toleransı boyutsuzdur. Miter oranı 1–20 kullanıcı
+sınırıdır; aşım geometriyi sessizce kırpmaz, açık tanıyla reddedilir.
+
+`meshBoundaryLoops` manifold half-edge fan'ından yönlü sınır döngülerini
+çıkarır. Outer orijinal ID'leri tutar, inner ve rim kimlikleri stage/parent/rol
+ile `generatedPolyIds` üzerinden üretilir. İç loop ve normal terslenir.
+`duplicateReversedUvSource`, Mirror'ın eski kimliklerini değiştirmeden ortak
+UV0–UV3/pin/winding/pack converter'ı olarak kullanılır. `shellRimUv`, her
+sınırda U=normalize yay uzunluğu, V=outer 1 / inner 0 olan ayrı chart üretir.
+Yüz slot'ları kategorik aktarılır. Maske geometriyi kırpmaz; inner vertex
+parent'ın hard seçimini devralır. Kaynak custom corner normalleri surface'lerde
+korunur/inner'da terslenir; rim normalleri yeni yüzlerden türetilir.
+
+Count/work/position/UV bütçelerine ek olarak kapalı component'in signed volume
+işareti ve paylaşılan Extrude triangle predicate'leriyle tam self-intersection
+kabulü uygulanır. Uzunluk epsilon=max(1e-9 m, çap·1e-8); volume epsilon³.
+2M raw triangle-pair sınırı ayırmadan sayılır; yoğun sonuçta kalınlığı/mesh
+yoğunluğunu düşürme veya farklı sıra gerekir. Otomatik intersection repair,
+clamp ve weld yoktur. Orta/ileri konkav corner ve yoğun subdivision kabukları
+ilk CPU bütçesinde tanıyla reddedilebilir.
+
+Registry/stack/native komut, `ModelModifierFields` descriptor kontrolleri,
+preview/Enter/Esc, Undo, Apply/Collapse, clone, portable ve raster aynı mevcut
+hattı kullanır. MCP yeni tool açmaz; mevcut stack aracı `type:'shell'` alır.
+Kaynak formatı ve yayınlanmış Player/runtime uyumluluk durumu değişmedi.
+`shell.test.ts` tek quad .2 m / 6 yüz / kapalı .2 m³ hacim, beş primitive,
+rank-one döndürülmüş düzlem, even corner, no-rim/no-op, maskeler, iki UV kanalı,
+pin/pack/slot, stable ID, inversion/bütçe ve Undo/portable/bake kabulünü içerir.

@@ -8,7 +8,7 @@ import { polyModifierRegistry } from './polyModifiers'
 import { polyModifierRecords, type PolyOutputAttributes } from './polyStackSource'
 
 export type PolyStackEdit =
-  | { kind: 'add'; type: 'editPoly' | 'select' | 'xform' | 'mirror' | 'subdivision'; id: string }
+  | { kind: 'add'; type: 'editPoly' | 'select' | 'xform' | 'mirror' | 'subdivision' | 'shell'; id: string }
   | { kind: 'update'; id: string; settings: Readonly<Record<string, unknown>> }
   | { kind: 'select'; id: string; vertexIds: readonly string[] }
   | { kind: 'toggle'; id: string; enabled: boolean }
