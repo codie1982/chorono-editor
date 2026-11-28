@@ -59,6 +59,7 @@ async function modelingSmoke() {
     await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1440, 1000))
     await page.getByRole('button', { name: 'Open editor', exact: true }).click()
     await openProject(page, fixture)
+    const fixtureSource = JSON.parse(await readFile(fixture, 'utf8'))
     const modes = page.getByRole('navigation', { name: 'Editor mode' }), workspace = page.getByRole('navigation', { name: '3D workspace · Beta' })
     await modes.getByRole('button', { name: '3D Modeling', exact: true }).click()
     for (const [name, label, value] of cases) {
@@ -76,7 +77,13 @@ async function modelingSmoke() {
         await page.getByRole('treeitem', { name: 'Box', exact: true }).click()
       }
       await page.getByRole('tab', { name: 'Modifiers', exact: true }).click()
-      if (name === 'Skin') await page.getByRole('combobox', { name: 'Native active bone', exact: true }).selectOption('bone_tip')
+      if (name === 'Skin') {
+        await page.getByRole('combobox', { name: 'Native active bone', exact: true }).selectOption('bone_tip')
+        await expect(page.getByRole('textbox', { name: 'Native bone name', exact: true })).toHaveValue('Tip')
+        const source = fixtureSource.projectModelScenes.find(s => s.name === 'Acceptance Skin').model3d.modeling.objects[0].modifierStack.modifiers.at(-1).settings.source
+        const z = source.bones.find(b => b.id === 'bone_tip').poseDelta.rotation.z
+        await expect.poll(async () => Number(await page.getByRole('textbox', { name: label, exact: true }).inputValue())).toBeCloseTo(z, 4)
+      }
       const field = page.getByRole('textbox', { name: label, exact: true }), before = await field.inputValue()
       await field.fill(String(value)); await field.press('Enter')
       await page.getByRole('button', { name: 'Undo', exact: true }).click(); await expect(field).toHaveValue(before)
