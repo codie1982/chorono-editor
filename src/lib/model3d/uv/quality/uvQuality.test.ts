@@ -13,12 +13,12 @@ const nonuniform = [2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1e12, -1e12, 2e12, 1] as
 function rectangles(patches: readonly { origin: UvPoint; uvSize: UvPoint; length: number }[]) {
   const faces: UvMeshFace[] = []
   const points: Record<string, UvPoint> = {}
-  for (const [i, { origin: [u, v], uvSize: [w, h], length }] of patches.entries()) {
+  for (const [i, { origin: [u, v], uvSize: [w, h], length }] of Array.from(patches.entries())) {
     const uv: UvPoint[] = [[u, v], [u + w, v], [u + w, v + h], [u, v + h]]
     const x = i * 8
     const geometry: UvPosition[] = [[x, 0, 0], [x + length, 0, 0], [x + length, length, 0], [x, length, 0]]
     uv.forEach((value, vertex) => { points[`p${i * 4 + vertex}`] = value })
-    for (const [j, triangle] of [[0, 1, 2], [0, 2, 3]].entries()) faces.push({
+    for (const [j, triangle] of Array.from([[0, 1, 2], [0, 2, 3]].entries())) faces.push({
       id: `f${i * 2 + j}`, corners: triangle.map((vertex, k) => ({
         id: `c${i * 6 + j * 3 + k}`, vertexId: `v${i * 4 + vertex}`, position: geometry[vertex],
       })),

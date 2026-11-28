@@ -11,6 +11,7 @@ import type { UvTopology } from '@/lib/model3d/uv/uvTopology'
 import { uvSolverWorker } from '@/lib/model3d/uv/UvSolverWorkerClient'
 import type { UvRelaxOptions } from '@/lib/model3d/uv/unwrap/relaxModelUv'
 import type { UvBrushSettings } from '@/lib/model3d/uv/unwrap/planUvBrush'
+import type { UvPackOptions } from '@/lib/model3d/uv/pack/planUvPack'
 import type { UvSolverRequest, UvSolverResult } from '@/lib/model3d/uv/uvSolverTask'
 import type { UvUnwrapMethod, UvUnwrapResult } from '@/lib/model3d/uv/unwrap/unwrapModelUv'
 import type { UvCornerEdit } from '@/lib/model3d/uv/uvCornerEdit'
@@ -27,6 +28,7 @@ type SolveSettings =
   | { kind: 'unwrap' }
   | { kind: 'relax'; options: UvRelaxOptions }
   | { kind: 'brush'; settings: UvBrushSettings; samples: readonly UvPoint[] }
+  | { kind: 'pack'; options: UvPackOptions }
   | { kind: 'stitch'; edges: readonly string[]; options: UvStitchOptions }
   | { kind: 'weld'; selection: UvWeldSelection; placement: UvWeldPlacement; bias: number }
   | { kind: 'density'; islands: readonly string[]; method: UvDensityMethod }
@@ -44,7 +46,7 @@ interface PendingUv {
   applied: Model3DData
   draw: Model3DData
   result: Result
-  brushContext?: { selected: ReadonlySet<string>; aspect: UvProjectionFrame['aspect'] }
+  solverContext?: { selected: ReadonlySet<string>; aspect: UvProjectionFrame['aspect'] }
 }
 interface SolveOwner {
   controller: AbortController
@@ -86,7 +88,7 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
   const current = useRef({ scope, selected, disabled, aspect: frame.aspect, drawSource })
   current.current = { scope, selected, disabled, aspect: frame.aspect, drawSource }
   const active = pending?.scope === scope && pending.basis === basis && !disabled
-    && (!pending.brushContext || pending.brushContext.selected === selected && pending.brushContext.aspect === frame.aspect)
+    && (!pending.solverContext || pending.solverContext.selected === selected && pending.solverContext.aspect === frame.aspect)
     ? pending : undefined
   const brushSnapshot = useMemo(() => ({ scope, basis, selected, settings: brushSettings, aspect: frame.aspect }),
     [scope, basis, selected, brushSettings, frame.aspect])
@@ -102,9 +104,9 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
   }, [basis, scope, selected, frame.aspect, disabled])
   useEffect(() => () => { job.current?.controller.abort() }, [])
 
-  const escapablePreview = active?.result.kind === 'transform' || active?.result.kind === 'brush'
+  const escapablePreview = hasUvEscape(active?.result.kind)
   useEffect(() => {
-    if (!escapablePreview && solving !== 'transform' && solving !== 'brush') return
+    if (!escapablePreview && !hasUvEscape(solving)) return
     const escape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
       event.preventDefault()
@@ -123,7 +125,7 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
     const draw = source === drawn ? applied : write(drawn, edit)
     model.playback.handlePause()
     setPending({ scope, basis, applied, draw, result,
-      brushContext: result.kind === 'brush' ? { selected, aspect: frame.aspect } : undefined })
+      solverContext: result.kind === 'brush' || result.kind === 'pack' ? { selected, aspect: frame.aspect } : undefined })
   }
   const live = useModelUvLiveUnwrap({
     draft, basis, scope, enabled: liveEnabled, disabled: disabled || brushEnabled || !!solving || !!active && active.result.kind !== 'live-unwrap',
@@ -150,7 +152,8 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
   }
   /** Run a cancellable solve and discard worker results from a stale source. */
   const previewSolve = async (settings: SolveSettings) => {
-    if (!query.topology || !selected.size && settings.kind !== 'brush' || disabled || active || live.state || job.current || draft.isTransactionActive()) return
+    const needsSelection = settings.kind !== 'brush' && settings.kind !== 'pack'
+    if (!query.topology || needsSelection && !selected.size || disabled || active || live.state || job.current || draft.isTransactionActive()) return
     const owner = { controller: new AbortController(), basis, scope, selected, aspect: frame.aspect }
     job.current = owner
     setFailure(undefined)
@@ -169,6 +172,7 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
           break
         case 'brush': task = { kind, request: { ...request, resolution: frame.aspect ?? [1024, 1024],
           settings: settings.settings, samples: settings.samples } }; break
+        case 'pack': task = { kind, request: { ...request, resolution: frame.aspect ?? [1024, 1024], options: settings.options } }; break
         case 'stitch': task = { kind, request: { ...request, edges: settings.edges, options: settings.options } }; break
         case 'weld': task = { kind, request: { ...request, selection: settings.selection, placement: settings.placement, bias: settings.bias } }; break
         case 'density':
@@ -202,7 +206,7 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
     if (!active || draft.isTransactionActive() || draft.getCommittedScene() !== active.basis) return
     const { result } = active
     if (result.kind === 'live-unwrap' && !live.state?.canApply) return
-    const label = { projection: 'Project UV faces', unwrap: 'Unwrap UV faces', relax: 'Relax UV faces', brush: 'Brush UV points', stitch: 'Stitch UV edges', weld: 'Weld UV points', transform: 'Transform UVs', density: 'Scale UV texel density', 'live-unwrap': 'Move UV pin and unwrap' }
+    const label = { projection: 'Project UV faces', unwrap: 'Unwrap UV faces', relax: 'Relax UV faces', brush: 'Brush UV points', pack: 'Pack UV islands', stitch: 'Stitch UV edges', weld: 'Weld UV points', transform: 'Transform UVs', density: 'Scale UV texel density', 'live-unwrap': 'Move UV pin and unwrap' }
     model.change(label[result.kind], scene => {
       if (scene !== active.basis) throw new Error('The model changed. Preview the UV edit again.')
       return { ...scene, layers: [{ ...scene.layers[0], model3d: active.applied }] }
@@ -266,6 +270,12 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
       result: active?.result.kind === 'density' ? active.result.solve : undefined,
       error: failure?.scope === scope && failure.kind === 'density' ? failure.message : undefined,
     },
+    pack: {
+      preview: (options: UvPackOptions) => previewSolve({ kind: 'pack', options }), solving: solving === 'pack',
+      stop: () => job.current?.controller.abort(),
+      result: active?.result.kind === 'pack' ? active.result.solve : undefined,
+      error: failure?.scope === scope && failure.kind === 'pack' ? failure.message : undefined,
+    },
     transform: {
       preview: (scope: UvTransformScope, operation: UvTransformOperation) => previewSolve({ kind: 'transform', scope, operation }),
       solving: solving === 'transform',
@@ -284,6 +294,8 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
   }
 }
 
+/** These isolated UV tools claim Escape for their preview or worker. */
+function hasUvEscape(kind?: string): boolean { return kind === 'transform' || kind === 'brush' || kind === 'pack' }
 
 /** Unwrap validates all written faces with positive winding. Replace only
  * complete solved faces, including a Live Unwrap island's implicit scope. */

@@ -1,0 +1,126 @@
+import { describe, expect, it } from 'vitest'
+import type { UvPoint } from '../modelUvChannels'
+import { buildUvTopology, type UvMeshFace } from '../uvTopology'
+import { uvFaceTriangles } from '../uvWinding'
+import { planUvPack, type UvPackOptions } from './planUvPack'
+import { packRectangle, rotatePackShape, translatePackShape, uvPackShape } from './uvPackGeometry'
+import { rasterizePackShape, UvPackRaster } from './UvPackRaster'
+import { searchUvPack } from './searchUvPack'
+import { validateUvPack } from './validateUvPack'
+
+const resolution = [4096, 4096] as const
+const options: UvPackOptions = { profile: 'contour', gap: 8, border: 4, rasterCell: 64, rotate: false, allowHoles: true }
+
+interface Patch { xs: readonly number[]; ys: readonly number[]; cells: readonly UvPoint[]; offset?: UvPoint }
+
+/** Build disconnected charts or connected grid-cell fixtures with authored
+ * stable UV point IDs. All positions and expected dimensions are in pixels. */
+function fixture(patches: readonly Patch[]) {
+  const points: Record<string, UvPoint> = {}, faces: UvMeshFace[] = [], islands: string[] = []
+  let corner = 0, vertex = 0
+  for (const { xs, ys, cells, offset: [u, v] = [0, 0] } of patches) {
+    islands.push(`i${faces.length}`)
+    const base = vertex
+    for (const y of ys) for (const x of xs) points[`p${vertex++}`] = [(x + u) / resolution[0], (y + v) / resolution[1]]
+    for (const [x, y] of cells) {
+      const a = y * xs.length + x, b = a + 1, c = b + xs.length, d = c - 1
+      for (const triangle of [[a, b, c], [a, c, d]]) faces.push({ id: `f${faces.length}`, corners: triangle.map(i => ({
+        id: `c${corner++}`, vertexId: `v${base + i}`, position: [xs[i % xs.length], ys[Math.floor(i / xs.length)], base],
+      })) })
+    }
+  }
+  const topology = buildUvTopology(faces, { id: 'uv_test', set: 0, name: 'UV0', points }, item => `p${item.vertexId.slice(1)}`)
+  return { topology, islands, pins: {}, faceIds: [], resolution }
+}
+
+const rect = (width: number, height: number, offset?: UvPoint): Patch => ({ xs: [0, width], ys: [0, height], cells: [[0, 0]], offset })
+const concave: Patch = { xs: [0, 1024, 3072], ys: [0, 1024, 3072], cells: [[0, 0], [1, 0], [0, 1]], offset: [256, 256] }
+
+describe('UV contour packing', () => {
+  it('nests a rectangle into an L notch at fixed density and proves the rectangle profile cannot find that fit', () => {
+    const source = fixture([concave, rect(1800, 1800)])
+    const result = planUvPack({ ...source, options })
+    expect(result.placements.map(item => item.turn)).toEqual([0, 0])
+    expect(result.edgeClearance).toBeGreaterThanOrEqual(4)
+    expect(result.minimumGap?.pixels).toBeGreaterThanOrEqual(8)
+    expect(result.placedCoverage).toBeCloseTo((3072 ** 2 - 2048 ** 2 + 1800 ** 2) / 4096 ** 2, 12)
+    expect(planUvPack({ ...source, options })).toEqual(result)
+    expect(() => planUvPack({ ...source, options: { ...options, profile: 'rectangle' } })).toThrow('No complete rectangle layout')
+  })
+
+  it('recovers an exact 8 px contact from a coarse raster without admitting a short gap', () => {
+    const source = fixture([rect(2000, 4000), rect(2080, 4000)])
+    const result = planUvPack({ ...source, options: { ...options, rasterCell: 512 } })
+    expect(result.edgeClearance).toBe(4)
+    expect(result.minimumGap?.pixels).toBe(8)
+    const a = { id: 'i0', shape: packRectangle([4, 4, 2084, 4004]) }
+    const b = { id: 'i2', shape: packRectangle([2091.999, 4, 4091.999, 4004]) }
+    expect(() => validateUvPack([a, b], [], [0, 0, 4096, 4096], 8, 4)).toThrow('8 px gap')
+    expect(() => validateUvPack([{ ...a, shape: packRectangle([3, 4, 2083, 4004]) }], [], [0, 0, 4096, 4096], 8, 4)).toThrow('border margin')
+  })
+
+  it('reserves thin diagonals conservatively, including cells missed by their centers', () => {
+    const triangle = { faceId: 'f0', uv: [[0, 0], [1, 1], [1, .99]] as const }
+    const shape = uvPackShape([triangle], [16, 16])!
+    const mask = rasterizePackShape(shape, 4, [0, 0, 4, 4])
+    expect(mask.get(1)).toEqual([[0, 3]])
+    expect(mask.get(3)).toEqual([[2, 4]])
+  })
+
+  it('skips only proven occupied columns and finds a complete 200-island 4K layout', () => {
+    const raster = new UvPackRaster(16, 256, 256)
+    raster.occupy(packRectangle([0, 0, 64, 32]))
+    const mask = raster.prepare(packRectangle([0, 0, 15, 15]))
+    expect(raster.nextColumn(mask, 0, 1)).toBe(6)
+    expect(raster.nextColumn(mask, 6, 1)).toBe(6)
+    const moving = Array.from({ length: 200 }, (_, id) => ({ id: `i${id}`,
+      shape: packRectangle([0, 0, 64 + (id * 37) % 110, 60 + (id * 53) % 114]) }))
+    const result = searchUvPack({ moving, fixed: [], resolution, usable: [4, 4, 4092, 4092], gap: 8, rasterCell: 16, rotate: true })
+    expect(result.placements).toHaveLength(200)
+    expect(result.attempts).toBeLessThan(100_000)
+    const byId = new Map(moving.map(item => [item.id, item.shape]))
+    const packed = result.placements!.map(({ id, turn, offset }) => ({ id,
+      shape: translatePackShape(rotatePackShape(byId.get(id)!, turn), ...offset) }))
+    const confirmed = validateUvPack(packed, [], [0, 0, 4096, 4096], 8, 4)
+    expect(confirmed.minimumGap?.pixels).toBeGreaterThanOrEqual(8)
+    expect(confirmed.edgeClearance).toBeGreaterThanOrEqual(4)
+  })
+
+  it('packs into a real hole only when nesting is allowed', () => {
+    const ring: Patch = { xs: [0, 736, 2864, 3600], ys: [0, 736, 2864, 3600], cells: [
+      [0, 0], [1, 0], [2, 0], [0, 1], [2, 1], [0, 2], [1, 2], [2, 2],
+    ] }
+    const source = fixture([ring, rect(2000, 2000, [300, 300])])
+    const result = planUvPack({ ...source, options })
+    expect(result.minimumGap?.pixels).toBeGreaterThanOrEqual(8)
+    expect(result.placedCoverage).toBeCloseTo((3600 ** 2 - 2128 ** 2 + 2000 ** 2) / 4096 ** 2, 12)
+    expect(() => planUvPack({ ...source, options: { ...options, allowHoles: false } })).toThrow('No complete contour layout')
+  })
+
+  it('protects unselected and hard-pinned islands, a reserved region and the physical UV area', () => {
+    const source = fixture([rect(300, 600), rect(500, 500, [1024, 1024]), rect(256, 256, [1792, 1024])])
+    const result = planUvPack({ ...source, faceIds: ['f0', 'f5'], pins: { c12: { uv: [1792 / 4096, .25] } },
+      options: { ...options, region: [.25, .25, .75, .75], reserved: [[.25, .5, .75, .75]] } })
+    expect(result.protected).toEqual([{ id: 'i2', reason: 'unselected' }, { id: 'i4', reason: 'hard pin' }])
+    expect(Object.keys(result.points ?? {})).toEqual(['p0', 'p1', 'p3', 'p2'])
+    expect(result.minimumGap?.pixels).toBeGreaterThanOrEqual(8)
+    const triangles = ['f0', 'f1'].flatMap(id => uvFaceTriangles(source.topology.faces.get(id)!, corner => result.points![corner.pointId]))
+    expect(uvPackShape(triangles, resolution)?.area).toBe(300 * 600)
+    expect(triangles.flatMap(triangle => triangle.uv).every(([u, v]) => u > .25 && u < .75 && v > .25 && v < .5)).toBe(true)
+    expect(() => planUvPack({ ...source, options: { ...options, region: [0, 0, .07, 1] } })).toThrow('current texel density')
+  })
+
+  it('rotates in rectangular texture pixels and carries soft pin targets with the chart', () => {
+    const source = fixture([rect(1800, 800)])
+    const result = planUvPack({ ...source, resolution: [4096, 2048], pins: { c0: { uv: [0, 0], weight: .4 } }, options: {
+      ...options, rotate: true, region: [0, 0, .12, 1],
+    } })
+    expect(result.placements[0].turn).toBe(1)
+    expect(result.pins?.c0).toEqual({ uv: result.points?.p0, weight: .4 })
+    const triangles = ['f0', 'f1'].flatMap(id => uvFaceTriangles(source.topology.faces.get(id)!, corner => result.points![corner.pointId]))
+    const packed = uvPackShape(triangles, [4096, 2048])!
+    expect(packed.area).toBe(1800 * 400)
+    expect(packed.bounds[2] - packed.bounds[0]).toBe(400)
+    expect(packed.bounds[3] - packed.bounds[1]).toBe(1800)
+  })
+})

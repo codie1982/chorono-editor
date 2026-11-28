@@ -11,6 +11,7 @@ import type { PrimitiveUvChannel } from '@/lib/model3d/uv/primitiveUvChannels'
 import { selectionModeForModifiers, type SelectionMode } from '@/lib/selection/selectionGesture'
 import { pointInRect } from '@/lib/selection/canvasShapes'
 import type { UvTopology } from '@/lib/model3d/uv/uvTopology'
+import type { PackRect } from '@/lib/model3d/uv/pack/uvPackGeometry'
 import { PointerGestureSession, type PointerGestureSample } from '@/components/canvas/interactions/PointerGestureSession'
 import type { LiveUvPinHandle } from '@/lib/model3d/uv/unwrap/uvLivePinHandles'
 import type { useModelUvProjection } from './useModelUvProjection'
@@ -21,11 +22,12 @@ import styles from '../ModelTaskWorkspace.module.css'
 
 /** Display imported triangles or a native primitive's logical face corners.
  * U increases right and V up. The guide square is the source unit tile. */
-export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selectedFaces, topology, selection, live, brush, qualityColors, onSelect, onPoint }: {
+export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selectedFaces, topology, selection, live, brush, pack, qualityColors, onSelect, onPoint }: {
   layout?: ModelUvLayout; mesh?: MeshSnapshot; imported?: ModelUvEditableMesh; channel?: ModelUvChannel; pointId?: string
   selectedFaces?: ReadonlySet<string>; topology?: UvTopology; selection?: ReturnType<typeof useModelUvSelection>
   live?: ReturnType<typeof useModelUvProjection>['live']
   brush?: ReturnType<typeof useModelUvProjection>['brush']
+  pack?: ReturnType<typeof useModelUvProjection>['pack']['result']
   qualityColors?: ReadonlyMap<string, string>
   onSelect?(ids: readonly string[], mode: SelectionMode): void; onPoint(id: string): void
 }) {
@@ -160,6 +162,8 @@ export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selecte
       <path d="M20 20H300V300H20Z" fill="#132236" stroke="#6580a4" />
       <path d="M20 90H300M20 160H300M20 230H300M90 20V300M160 20V300M230 20V300" stroke="#344966" />
       <svg x="20" y="20" width="280" height="280" viewBox="20 20 280 280" overflow="hidden">
+        {pack?.region && <UvPackGuide rect={pack.region} />}
+        {pack?.reserved.map((rect, index) => <UvPackGuide key={index} rect={rect} reserved />)}
         {qualityColors && paths.map(({ id, path }) => {
           const color = qualityColors.get(id)
           return color ? <path key={id} data-uv-quality-face={id} d={path} fill={color} fillOpacity=".6" pointerEvents="none" /> : null
@@ -210,6 +214,14 @@ export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selecte
     </svg> : <p>Select a mesh with UV coordinates in the Scene Explorer.</p>}</div>
     {outlines && <div className={styles.previewFooter}>Unit tile · {active ? `${pointId} · U ${active[0].toFixed(3)} · V ${active[1].toFixed(3)}` : 'source coordinates'}</div>}
   </section>
+}
+
+/** Show authored normalized bounds under the packed UV outlines. Fill kept
+ * clear for the destination and tinted for reserved geometry. */
+function UvPackGuide({ rect: [u0, v0, u1, v1], reserved }: { rect: PackRect; reserved?: boolean }) {
+  return <rect data-uv-pack-guide={reserved ? 'reserved' : 'destination'} x={atlasX(u0)} y={atlasY(v1)}
+    width={(u1 - u0) * UV_ATLAS_TILE_SIZE} height={(v1 - v0) * UV_ATLAS_TILE_SIZE} pointerEvents="none"
+    stroke={reserved ? '#fb923c' : '#7dd3fc'} fill={reserved ? '#fb923c26' : 'none'} strokeDasharray="4 3" />
 }
 
 /** Select the active imported chart for inspection. This is viewport state. */

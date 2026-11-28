@@ -6,7 +6,7 @@ import { basename, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { _electron as electron } from 'playwright'
-import { liveUnwrapFixture, textureGraphFixture, uvBrushFixture, uvJoinFixture, uvQualityFixture, uvTransformFixture, workspaceFixture } from './workspace-fixture.mjs'
+import { liveUnwrapFixture, textureGraphFixture, uvBrushFixture, uvJoinFixture, uvPackFixture, uvQualityFixture, uvTransformFixture, workspaceFixture } from './workspace-fixture.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const desktopOutput = process.env.CHORONO_DESKTOP_OUTPUT_ROOT ?? join(root, 'build', 'desktop')
@@ -3342,6 +3342,149 @@ async function exerciseUvBrush(application, page, profile, screenshot, previousP
   console.log('UV Brush: rectangular radius, real drag, hard pin, zero-weight UVs, Cancel/Undo/Redo, portable reopen and both Checker GLBs verified.')
 }
 
+/** The 4K fixture is compared through the packaged texture inspector and
+ * GLB exporter. Bounds and density are independently read from binary UVs. */
+async function exerciseUvPack(application, page, profile, screenshot, previousProject, hole = false) {
+  const name = hole ? 'UV pack frame' : 'UV pack notch'
+  const fileStem = hole ? 'uv-pack-frame' : 'uv-pack-notch'
+  const { mode, go, pickPatch, exportPatch } = await openUvVerificationPatch(application, page, profile, name,
+    hole ? 'PackFrame' : 'PackNotch', uvPackFixture(hole))
+  const baseline = await exportPatch(`${fileStem}-source.glb`)
+  await go('UV')
+  const uv = page.getByRole('region', { name: 'UV inspector', exact: true })
+  const panel = uv.getByRole('region', { name: 'Pack UV Islands', exact: true })
+  const atlas = page.getByRole('region', { name: 'UV layout', exact: true })
+  const viewport = page.getByRole('region', { name: '3D viewport 1', exact: true })
+  const button = label => panel.getByRole('button', { name: label, exact: true })
+  const undo = page.getByRole('button', { name: 'Undo', exact: true }).last()
+  const redo = page.getByRole('button', { name: 'Redo', exact: true }).last()
+  const reportValue = async label => Number((await panel.getByText(label, { exact: true }).locator('xpath=following-sibling::dd[1]').textContent()).split(' ')[0])
+  const svgPoints = () => atlas.locator('[data-uv-point]').evaluateAll(nodes => nodes.map(node =>
+    [node.dataset.uvPoint, node.getAttribute('cx'), node.getAttribute('cy')]))
+  const open = async () => { if (!(await button('Preview pack').isVisible())) await panel.locator('summary').first().click() }
+  const capture = async tag => {
+    if (screenshot) await page.screenshot({ path: join(desktopOutput, `3d-${fileStem}-${tag}.png`), animations: 'disabled' })
+  }
+  const alignView = () => viewport.getByRole('button', { name: 'Frame selection', exact: true }).click()
+  const packed = total => panel.getByRole('status').filter({ hasText: total === 1 ? '1 island packed' : '2 islands packed' }).waitFor()
+  const toPixels = ({ uv: [u, v] }) => [u * 4096, (1 - v) * 4096]
+  const bounds = entries => {
+    const pixels = entries.map(toPixels), xs = pixels.map(point => point[0]), ys = pixels.map(point => point[1])
+    return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]
+  }
+  const isCompanion = ({ position }) => position[0] >= 1.125
+  const checkGlb = async (output, reference, filename) => {
+    assert.deepEqual(output.stream.map(entry => entry.position), reference.stream.map(entry => entry.position))
+    for (const selected of [true, false]) {
+      const faces = data => data.stream.filter(entry => isCompanion(entry) === selected)
+      assert.equal(glbDrawUvArea(faces(output)), glbDrawUvArea(faces(reference)))
+    }
+    const map = output.glb.materials[output.primitive.material].pbrMetallicRoughness.baseColorTexture
+    assert.deepEqual(await readGlbImagePixels(page, output.path, output.glb, map, [[16, 16], [48, 16]]),
+      [[19, 52, 74, 255], [242, 241, 208, 255]])
+    if (screenshot) await writeFile(join(desktopOutput, filename), output.bytes)
+  }
+
+  await alignView()
+  await open()
+  await enterNumber(panel.getByRole('textbox', { name: 'Pack texture width', exact: true }), 4096)
+  await enterNumber(panel.getByRole('textbox', { name: 'Pack texture height', exact: true }), 4096)
+  await panel.getByRole('checkbox', { name: 'Allow quarter turns', exact: true }).uncheck()
+  const profileField = panel.getByRole('combobox', { name: 'Pack profile', exact: true })
+  if (!hole) await profileField.selectOption('rectangle')
+  const original = await svgPoints()
+  await button('Preview pack').click()
+  await panel.getByRole('alert').filter({ hasText: `No complete ${hole ? 'contour' : 'rectangle'} layout found at the current texel density` }).waitFor()
+  assert.deepEqual(await svgPoints(), original)
+  await capture('blocked')
+  if (hole) await panel.getByRole('checkbox', { name: 'Allow placement inside holes', exact: true }).check()
+  else await profileField.selectOption('contour')
+  await panel.getByText('Region and search', { exact: true }).click()
+  await enterNumber(panel.getByRole('textbox', { name: 'Raster cell (px)', exact: true }), 64)
+
+  const canvas = await viewport.locator('canvas').elementHandle()
+  const originalImage = await canvas.evaluate(node => node.toDataURL())
+  await button('Preview pack').click()
+  await packed(2)
+  assert.equal(await reportValue('Border clearance'), 4)
+  assert.ok(await reportValue('Nearest gap') >= 8)
+  const preview = await svgPoints()
+  assert.notDeepEqual(preview, original)
+  await page.waitForFunction(({ canvas, originalImage }) => canvas.toDataURL() !== originalImage, { canvas, originalImage })
+  await button('Apply pack').scrollIntoViewIfNeeded()
+  await capture('preview')
+  await button('Cancel pack').click()
+  assert.deepEqual(await svgPoints(), original)
+  await button('Preview pack').click()
+  await button('Apply pack').click()
+  assert.deepEqual(await svgPoints(), preview)
+  await undo.press('Enter')
+  assert.deepEqual(await svgPoints(), original)
+  await redo.press('Enter')
+  assert.deepEqual(await svgPoints(), preview)
+  await canvas.dispose()
+
+  const filename = `${fileStem}.glb`
+  const output = await exportPatch(filename)
+  await checkGlb(output, baseline, filename)
+  const outline = bounds(output.stream.filter(entry => !isCompanion(entry)))
+  const companion = bounds(output.stream.filter(isCompanion))
+  const inset = hole ? 736 : 1024
+  assert.ok(companion[0] - outline[0] - inset >= 8 && companion[1] - outline[1] - inset >= 8)
+  assert.ok(outline[2] - companion[2] >= (hole ? inset + 8 : 0) && outline[3] - companion[3] >= (hole ? inset + 8 : 0))
+  assert.equal(Math.min(outline[0], outline[1]), 4)
+
+  if (!hole) {
+    await go('UV')
+    await open()
+    const selection = uv.getByRole('region', { name: 'UV selection', exact: true })
+    await selection.getByRole('combobox', { name: 'UV component', exact: true }).selectOption('island')
+    await selection.getByRole('listbox', { name: 'UV islands', exact: true }).selectOption('i6')
+    await panel.getByRole('checkbox', { name: 'Allow quarter turns', exact: true }).uncheck()
+    const reserved = panel.getByRole('checkbox', { name: 'Reserve an atlas region', exact: true })
+    if (!(await reserved.isVisible())) await panel.getByText('Region and search', { exact: true }).click()
+    await panel.getByRole('checkbox', { name: 'Pack into a custom region', exact: true }).check()
+    await reserved.check()
+    await enterNumber(panel.getByRole('textbox', { name: 'Reserved region min U', exact: true }), .25)
+    await enterNumber(panel.getByRole('textbox', { name: 'Reserved region min V', exact: true }), .25)
+    await enterNumber(panel.getByRole('textbox', { name: 'Reserved region max U', exact: true }), .3125)
+    await enterNumber(panel.getByRole('textbox', { name: 'Reserved region max V', exact: true }), .3125)
+    await button('Preview pack').click()
+    await packed(1)
+    await atlas.locator('[data-uv-pack-guide="reserved"]').waitFor()
+    await button('Apply pack').scrollIntoViewIfNeeded()
+    await capture('region')
+    await button('Apply pack').click()
+    const partialFile = 'uv-pack-region.glb'
+    const partial = await exportPatch(partialFile)
+    await checkGlb(partial, output, partialFile)
+    assert.deepEqual(partial.stream.filter(entry => !isCompanion(entry)), output.stream.filter(entry => !isCompanion(entry)))
+    const shifted = bounds(partial.stream.filter(isCompanion))
+    assert.ok(shifted[0] >= 1288 || shifted[1] >= 1288)
+    assert.ok(shifted[2] <= 3580 && shifted[3] <= 3580)
+  }
+
+  await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
+  const saved = join(profile, `${fileStem}.chorono.json`)
+  await saveProject(application, page, saved)
+  await mode('2D Graphics')
+  await openUvVerificationProject(page, saved)
+  await mode('3D Modeling')
+  await page.getByRole('list', { name: 'Project 3D scenes' }).getByRole('button', { name, exact: true }).dblclick()
+  await pickPatch()
+  await go('UV')
+  if (hole) assert.deepEqual(await svgPoints(), preview)
+  else {
+    const reopened = await exportPatch('uv-pack-region-reopened.glb')
+    const shifted = bounds(reopened.stream.filter(isCompanion))
+    assert.ok(shifted[0] >= 1288 || shifted[1] >= 1288)
+  }
+  await page.getByRole('button', { name: /Back$/ }).click()
+  await mode('2D Graphics')
+  await openUvVerificationProject(page, previousProject)
+  console.log(`UV Pack ${hole ? 'frame' : 'notch'}: 4K gap, contour admission, immutable density, Cancel/Undo/Redo, portable reopen and binary Checker verified.`)
+}
+
 /** Verify the 2D rail's keyboard navigation, menu parity and left popover. */
 async function exerciseDesktopChrome(application, page, screenshot) {
   const menuBar = page.getByRole('navigation', { name: 'Application menu' })
@@ -3815,6 +3958,8 @@ async function smoke() {
     await exerciseUvTransforms(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
     await exerciseUvQuality(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
     await exerciseUvBrush(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
+    await exerciseUvPack(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
+    await exerciseUvPack(application, page, profile, screenshot, join(profile, 'saved.chorono.json'), true)
     await page.getByRole('status', { name: 'Local recovery' }).filter({ hasText: 'Saved locally' }).waitFor()
     await application.close()
     application = undefined

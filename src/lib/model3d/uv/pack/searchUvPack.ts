@@ -1,0 +1,166 @@
+import type { UvPoint } from '../modelUvChannels'
+import { packBoundsDistance, rotatePackShape, translatePackShape, type PackRect, type PackShape, type PackTurn } from './uvPackGeometry'
+import { packPairFits, PACK_PIXEL_TOLERANCE, type PackFootprint } from './validateUvPack'
+import { UvPackRaster } from './UvPackRaster'
+
+export interface UvPackPlacement {
+  readonly id: string
+  readonly turn: PackTurn
+  /** Translation after rotation around the target pixel origin. */
+  readonly offset: UvPoint
+}
+
+export interface UvPackSearchInput {
+  readonly moving: readonly PackFootprint[]
+  readonly fixed: readonly PackFootprint[]
+  readonly resolution: UvPoint
+  /** Already inset by the region border margin. */
+  readonly usable: PackRect
+  readonly gap: number
+  readonly rasterCell: number
+  readonly rotate: boolean
+}
+
+interface Candidate {
+  readonly placement: UvPackPlacement
+  readonly shape: PackShape
+}
+
+interface SearchBudget { attempts: number; remaining: number }
+const MAX_GRID_TRIES_PER_TURN = 4096
+const MAX_ANCHORS_PER_AXIS = 48
+const SEARCH_BUDGET = 100_000
+
+/** Deterministic greedy search with two stable island orders. Grid proposals
+ * use conservative footprints; exact contact candidates supplement the grid
+ * near holes, notches and tile borders. Every trial is tested at full pixel
+ * precision. Failure means no complete layout was found in the search budget. */
+export function searchUvPack(input: UvPackSearchInput): { placements?: readonly UvPackPlacement[]; attempts: number } {
+  const budget: SearchBudget = { attempts: 0, remaining: SEARCH_BUDGET }
+  const dimensions = (shape: PackShape) => [shape.bounds[2] - shape.bounds[0], shape.bounds[3] - shape.bounds[1]] as const
+  const byId = (a: PackFootprint, b: PackFootprint) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0
+  const byBox = (a: PackFootprint, b: PackFootprint) => {
+    const [aw, ah] = dimensions(a.shape), [bw, bh] = dimensions(b.shape)
+    return bw * bh - aw * ah || byId(a, b)
+  }
+  const bySpan = (a: PackFootprint, b: PackFootprint) => Math.max(...dimensions(b.shape)) - Math.max(...dimensions(a.shape)) || byBox(a, b)
+  for (const compare of [byBox, bySpan]) {
+    if (!budget.remaining) break
+    const placements = packInOrder(input, [...input.moving].sort(compare), budget)
+    if (placements) return { placements, attempts: budget.attempts }
+  }
+  return { attempts: budget.attempts }
+}
+
+/** Install fixed shapes once per pass. Candidate variants are prepared on
+ * demand within the same tile's resolution, never rotated from a raster. */
+function packInOrder(input: UvPackSearchInput, moving: readonly PackFootprint[], budget: SearchBudget): UvPackPlacement[] | undefined {
+  const { resolution: [w, h], rasterCell } = input
+  const raster = new UvPackRaster(rasterCell, Math.ceil(w / rasterCell), Math.ceil(h / rasterCell))
+  const placed = input.fixed.map(item => item.shape), result: UvPackPlacement[] = []
+  placed.forEach(shape => raster.occupy(shape))
+  const turns: readonly PackTurn[] = input.rotate ? [0, 1, 2, 3] : [0]
+  for (const item of moving) {
+    let best: Candidate | undefined
+    for (const turn of turns) {
+      const next = choosePlacement(item, turn, raster, placed, input, budget)
+      if (next && (!best || comparePosition(next, best) < 0)) best = next
+    }
+    if (!best) return undefined
+    placed.push(best.shape)
+    raster.occupy(best.shape)
+    result.push(best.placement)
+  }
+  return result
+}
+
+/** Prefer low, compact placements. Iteration order breaks exact ties and
+ * therefore prefers the original orientation when both fit equally. */
+function comparePosition(a: Candidate, b: Candidate): number {
+  return a.shape.bounds[3] - b.shape.bounds[3] || a.shape.bounds[2] - b.shape.bounds[2]
+    || a.shape.bounds[1] - b.shape.bounds[1] || a.shape.bounds[0] - b.shape.bounds[0]
+}
+
+/** Search one orientation without allocating absolute contour copies where
+ * the mask rejects the point or the candidate exceeds the tile bounds. */
+function choosePlacement(item: PackFootprint, turn: PackTurn, raster: UvPackRaster, placed: readonly PackShape[],
+  { usable, gap }: UvPackSearchInput, budget: SearchBudget): Candidate | undefined {
+  const rotated = rotatePackShape(item.shape, turn)
+  const [l, b, r, t] = rotated.bounds, width = r - l, height = t - b
+  const [minX, minY, right, top] = usable, maxX = right - width, maxY = top - height
+  if (maxX + PACK_PIXEL_TOLERANCE < minX || maxY + PACK_PIXEL_TOLERANCE < minY || !budget.remaining) return
+  const local = translatePackShape(rotated, -l, -b), cell = raster.cell
+  const remaining = (): boolean => budget.remaining > 0
+  const spend = () => { budget.attempts++; budget.remaining-- }
+  const candidate = (x: number, y: number): Candidate | undefined => {
+    const bounds: PackRect = [x, y, x + width, y + height]
+    const near = placed.filter(shape => packBoundsDistance(bounds, shape.bounds) <= gap)
+    const shape = translatePackShape(local, x, y)
+    if (near.every(obstacle => packPairFits(shape, obstacle, gap)))
+      return { shape, placement: { id: item.id, turn, offset: [x - l, y - b] } }
+  }
+
+  // Try one exact region corner even when it falls between raster lines.
+  spend()
+  const corner = candidate(minX, minY)
+  if (corner) return corner
+
+  // Continue along the current row or start a new row before sweeping the
+  // grid. This keeps large, mostly empty bins from turning many independent
+  // islands into repeated scans of the same packed lower rows.
+  const last = placed.at(-1)
+  if (last) {
+    const [left, bottom, right, top] = last.bounds
+    const upper = placed.reduce((max, shape) => Math.max(max, shape.bounds[3]), minY)
+    const frontier = [[right + gap, Math.max(minY, bottom)], [Math.max(minX, left), top + gap], [minX, upper + gap]]
+    for (const [x, y] of frontier) {
+      if (!remaining()) return
+      if (x < minX || x > maxX || y < minY || y > maxY) continue
+      spend()
+      const found = candidate(x, y)
+      if (found) return found
+    }
+  }
+  const mask = raster.prepare(local)
+  let gridTries = 0
+  for (let y = Math.ceil(minY / cell); y * cell <= maxY + PACK_PIXEL_TOLERANCE && remaining(); y++) {
+    for (let x = Math.ceil(minX / cell); x * cell <= maxX + PACK_PIXEL_TOLERANCE && remaining();) {
+      if (++gridTries > MAX_GRID_TRIES_PER_TURN) break
+      spend()
+      const next = raster.nextColumn(mask, x, y)
+      if (next > x) { x = next; continue }
+      const found = candidate(x++ * cell, y * cell)
+      if (found) return found
+    }
+    if (gridTries > MAX_GRID_TRIES_PER_TURN) break
+  }
+
+  const anchors = contactCoordinates(placed, [minX, minY, maxX, maxY], width, height, gap)
+  for (const y of anchors.y) for (const x of anchors.x) {
+    if (!remaining()) return
+    spend()
+    const found = candidate(x, y)
+    if (found) return found
+  }
+}
+
+/** Edge-aligned trials against actual contour vertices and tile bounds.
+ * Preserve both extremes if a dense outline offers more anchors than the
+ * budget. Contour distance still decides diagonal and concave contacts. */
+function contactCoordinates(placed: readonly PackShape[], [l, b, r, t]: PackRect, w: number, h: number, gap: number) {
+  const x = new Set([l, r]), y = new Set([b, t])
+  const add = (values: Set<number>, value: number, min: number, max: number) => {
+    if (value >= min && value <= max) values.add(value)
+  }
+  for (const shape of placed) for (const polygon of shape.polygons) for (const ring of polygon) for (const [u, v] of ring) {
+    for (const trial of [u + gap, u - gap - w]) add(x, trial, l, r)
+    for (const trial of [v + gap, v - gap - h]) add(y, trial, b, t)
+  }
+  const ordered = (values: Set<number>) => {
+    const list = Array.from(values).sort((a, b) => a - b)
+    if (list.length <= MAX_ANCHORS_PER_AXIS) return list
+    const half = MAX_ANCHORS_PER_AXIS / 2
+    return [...list.slice(0, half), ...list.slice(-half)]
+  }
+  return { x: ordered(x), y: ordered(y) }
+}

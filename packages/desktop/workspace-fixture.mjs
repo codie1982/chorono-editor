@@ -162,6 +162,29 @@ export function uvBrushFixture() {
   return indexedUvFixture('BrushPatch', positions, normals, uvs, indices)
 }
 
+/** Build an indexed L or a frame with one rectangular companion chart. UVs
+ * are authored at exact 4K texel offsets. Geometry keeps the two pieces apart
+ * so the checker and the atlas can be inspected independently. */
+export function uvPackFixture(hole = false) {
+  const positions = [], normals = [], uvs = [], indices = []
+  const append = (axes, cells, geometryOffset, uvOffset) => {
+    const start = positions.length / 3, size = axes.length
+    for (const y of axes) for (const x of axes) {
+      positions.push(geometryOffset + x / 4096, y / 4096, 0)
+      normals.push(0, 0, 1)
+      uvs.push((x + uvOffset) / 4096, 1 - (y + uvOffset) / 4096)
+    }
+    for (const [x, y] of cells) {
+      const a = start + y * size + x, b = a + 1, c = b + size, d = c - 1
+      indices.push(a, b, c, a, c, d)
+    }
+  }
+  if (hole) append([0, 736, 2864, 3600], [[0, 0], [1, 0], [2, 0], [0, 1], [2, 1], [0, 2], [1, 2], [2, 2]], 0, 128)
+  else append([0, 1024, 3072], [[0, 0], [1, 0], [0, 1]], 0, 256)
+  append([0, hole ? 2000 : 1800], [[0, 0]], 1.125, 32)
+  return indexedUvFixture(hole ? 'PackFrame' : 'PackNotch', positions, normals, uvs, indices)
+}
+
 /** Encode a deterministic portable glTF with exact source accessor bounds. */
 function indexedUvFixture(name, positions, normals, uvs, indices) {
   const count = positions.length / 3

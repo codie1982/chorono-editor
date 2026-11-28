@@ -414,4 +414,48 @@ ve Esc önizlemeyi kaldırır. Uzun iş için **Stop brush solve** kullanılır.
 T26, bir iç noktanın taşındığı, fırça içinde kalan bir hard pinin ve
 yarıçap dışındaki başka bir iç noktanın sabit kaldığı indexed glTF ile
 doğrulanır. İki modun Checker görünümü, GLB koordinatları, Undo/Redo ve
-portable proje yeniden açılışı kabul akışına dahildir. P2 sıradaki teslimdir.
+portable proje yeniden açılışı kabul akışına dahildir.
+
+## P2 ilk teslim · Kontur ve bölge paketleme
+
+**UV → Pack UV Islands** altında **Contour**, üçgen birleşimlerinden çıkarılan
+gerçek UV konturlarını kullanır. **Bounding rectangles**, aynı ada ve piksel
+bütçesi için dikdörtgen karşılaştırma profilidir. Seçim boşsa aktif kanaldaki
+taşınabilir adalar, seçim varsa seçimin değdiği tam adalar paketlenir.
+Seçilmeyen adalar, hard pin taşıyan adalar ve başka bir adayla aynı UV
+noktasını paylaşan adalar engel olarak kalır. Soft pin hedefi adanın
+öteleme ve dönüşünü takip eder. **Allow quarter turns** açıkken 90°
+adımları hedef dokunun piksel uzayında denenir. Paketleme texel alanını korur.
+
+**Island gap (px)** adalar arasındaki Öklid mesafesini, **Border margin (px)**
+hedef bölgenin kenarlarından payı belirler. **Allow placement inside holes**
+kontur profilinde dolu yüzeylerle iç boşlukları ayırır. **Region and search**
+altından 0–1 atlasında dikdörtgen hedef ve ayrılmış dikdörtgen bölge seç.
+Önizlemede hedef ve ayrılmış bölge atlas üzerinde işaretlenir. Doku genişliği
+ve yüksekliği UV ölçüm ve dönüşüm araçlarıyla ortaktır.
+
+Worker sıra kenarlarını ve konservatif satır maskeleriyle ızgara adaylarını
+dener. Her dönüş kendi piksel konturundan taranır. Bir adayın çakıştığı dolu
+hücre dizisi, aynı çakışmayı üretecek sonraki sütunları atlamayı sağlar.
+Kontur ve bölge uçlarından üretilen kesin konumlar, kaba ızgaranın kaçırdığı
+adayları da sınar. Hedef sınırı ve kontur
+mesafeleri, son UV koordinatlarından yeniden oluşturulan yüzeylerle ayrıca
+doğrulanır. Örneğin 4096 × 4096 atlas için 8 piksel ada boşluğu ve 4 piksel
+kenar payı ayrı raporlanır. Rapor en yakın ada çiftini, en küçük kenar
+payını, kaplanan alanı ve denenen konum sayısını gösterir.
+
+Arama iki deterministik ada sıralaması ve en çok 100.000 konum dener.
+Sığılamadığında mevcut texel yoğunluğu korunur ve tanı gösterilir.
+**Apply pack** geçerli tam yerleşimi tek Undo adımında yazar.
+**Cancel pack** ve Esc önizlemeyi kaldırır. **Stop pack search** bu
+teslimde Worker'ı kapatıp devam eden aramayı iptal eder.
+Materyal önizlemesi mevcut dokuyu paketlenen koordinatlarla örnekler.
+P4, mevcut dokunun yeni UV düzenine yeniden yansıtılmasını ele alır.
+
+T30–T32, T34–T36 için içbükey L, ince diyagonal, dar 4K temas, ayrılmış
+bölge ve halka fixture'ları kullanılır. 4K'da değişken boyutlu 200
+dikdörtgenin tamamı arama bütçesinde yerleşir ve kesin denetimden geçer.
+P2'nin sonraki teslimleri
+bağımsız ada kilitlerini, grup ve UDIM ayarlarını, mip bütçesini ve
+Durdur/En İyiyi Uygula akışını kapsar. Seed kayıtlı tekrar üretim ve
+Headus ile performans karşılaştırması bu akışta doğrulanır.
