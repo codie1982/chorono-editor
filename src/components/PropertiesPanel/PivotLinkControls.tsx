@@ -4,6 +4,7 @@ import { useEffect } from 'react'
 import { DocumentationHelp } from '@/components/help/DocumentationHelp'
 import ScrubInput from '../inputs/ScrubInput'
 import { IKJointLimits } from './IKJointLimits'
+import { FootContactControls } from './FootContactControls'
 import type { ChronoScene, Layer } from '@/lib/types'
 import { EMPTY_IK_DIAGNOSTICS, selectedIKDiagnostics, type IKDiagnostics, type IKFailure } from '@/lib/rig2d/diagnostics'
 import { hasInvalidPivotLink, supportsPivotLink } from '@/lib/rig2d/frame'
@@ -106,5 +107,6 @@ export function PivotLinkControls({ layer, scene, picking, diagnostics = EMPTY_I
     </div>}
     {!ik && hasInvalidPivotLink(scene.layers, layer.id) && <p role="status" className="text-amber-300">Link or IK is inactive. Keep the joints and target in the same group, or remove the affected relationship.</p>}
     {error && <p role="alert" className="text-amber-300">{error}</p>}
+    <FootContactControls key={layer.id} layer={layer} scene={scene} picking={picking}/>
   </div>
 }

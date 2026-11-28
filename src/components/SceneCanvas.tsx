@@ -1,4 +1,5 @@
 'use client'
+import { FootContactOverlay } from './rig2d/FootContactOverlay'
 import { depth25DInspectionScene } from '@/lib/depth25d/authoringView'
 import { hasSpatial25D } from '@/lib/depth25d/SpatialFrame'
 import { modifierEditsInputSpline } from '@/lib/modifiers/ModifierStackService'
@@ -1498,6 +1499,7 @@ export default function SceneCanvas({
             }}
           />
 
+          {!spatialView && !hideEditorUI && <FootContactOverlay scene={geometryScene} overrides={frameGeometryOverrides} timeMs={timeMs} selection={measurementSelection} zoom={zoom}/>}
           {!spatialView && !hideEditorUI && <PivotLinkViewport key={pivotPicking?.pick?.step ?? 'inspect'} scene={geometryScene} selection={measurementSelection}
             timeMs={timeMs} overrides={frameGeometryOverrides} zoom={zoom} picking={pivotPicking} diagnostics={ikDiagnostics}
             viewportRef={containerRef} canvasRef={canvasRef} hitOptions={meshFrameQuery} />}

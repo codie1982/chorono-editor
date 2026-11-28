@@ -35,7 +35,9 @@ geliştirme adımları olarak tanımlanmıştır. Video editörü ayrı teslimdi
 ## v0.6.2 seçili piksel düzenleme profili
 
 Bu dalda önce bağımsız Texture Mode'un seçim/piksel araçları ilerletilir.
-Model/UV bağlantısı diğer oturumun işi olarak kalır; Video Editor'a başlanmadı.
+Model/UV bağlantısı diğer oturumun işi olarak kalır. Kullanıcının sonraki kararıyla
+bu editörün kalan işleri ve Video Editor ertelendi; güncel sıra ayak teması,
+dinamik ayak izi, otomatik saç/rüzgâr ve vertex Z'dir.
 
 - **Select (R)** sürüklerken dikdörtgen sınırı gösterir; tuval sınırına kırpıp
   piksel kenarlarına yuvarlar. **Select all** veya tuval odaklı Cmd/Ctrl+A bütün

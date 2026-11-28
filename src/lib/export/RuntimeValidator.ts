@@ -16,6 +16,7 @@ import { assertScenePropertyExpressions } from '../expression/properties/Propert
 import { inspectMeshSkin } from '../mesh2d/skin2d'
 import { projectModifierLayer } from '../modifiers'
 import { assertDepth25DScene } from '../depth25d'
+import { assertSceneContacts } from '../rig2d/contact2d/validation'
 
 export interface ValidatorOptions {
   /** Warn if scene has more than this many layers. Default 500. */
@@ -28,6 +29,8 @@ export class RuntimeValidator {
   validate(scene: ChronoScene): RuntimeValidationResult {
     const errors:   RuntimeError[]   = []
     const warnings: RuntimeWarning[] = []
+    try{assertSceneContacts(scene)}catch(error){errors.push({code:'INVALID_FOOT_CONTACT',message:String(error)})}
+    if(scene.layers.some(l=>l.footContact2d?.plants.length))warnings.push({code:'REQUIRES_FOOT_CONTACT',message:'Foot contacts require the updated scene evaluator; use raster output or a validated motion bake for older players.'})
     try { assertDepth25DScene(scene) } catch (error) {
       errors.push({ code: 'INVALID_DEPTH25D', message: error instanceof Error ? error.message : String(error) })
     }

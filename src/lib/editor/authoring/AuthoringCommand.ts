@@ -1,4 +1,5 @@
 import { assertEditableImages } from '../../asset/imageDocument/validation'
+import { assertSceneContacts } from '../../rig2d/contact2d/validation'
 import { promoteSpatialScene } from '../../depth25d/promoteSpatialScene'
 import { assertDepth25DScene } from '../../depth25d/validation'
 import { assertBooleanOutput } from '../../booleanOperations/projectOperations'
@@ -58,6 +59,7 @@ export function executeAuthoredCommand(command: EditorCommand, before: ChronoSce
   const next = promoteSpatialScene(applied), hints = commandAuthoringHints(command)
   assertDepth25DScene(next)
   assertEditableImages(next.assets)
+  assertSceneContacts(next)
   assertBooleanOutput(next)
   assertScenePropertyExpressions(next)
   next.layers.forEach(assertNumericInputExpressions)

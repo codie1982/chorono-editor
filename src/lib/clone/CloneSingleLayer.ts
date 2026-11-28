@@ -38,6 +38,7 @@ export function cloneSingleLayer<L extends Layer>(
   const mode = options.mode ?? 'copy'
   if (mode === 'instance' && source.camera25d) throw new Error('Use independent Copy for a 2.5D camera controller.')
   if (mode === 'instance' && source.mesh2d?.skin) throw new Error('Use independent Copy for a weighted skin rig.')
+  if(mode==='instance'&&(source.footContact2d||source.contactSurface2d))throw new Error('Use independent Copy for foot contacts and support guides.')
 
   if (mode === 'reference' || mode === 'virtual') {
     // Phase 2.5 / Phase 3 modes — fail loudly until implemented.

@@ -1,5 +1,6 @@
 import type { Layer } from '../types'
 import type { Vec2 } from '../geometry/CoordinateSystem'
+import { pruneFootContacts } from './contact2d/validation'
 
 /** Rigid link between sibling pivots. Bind coordinates are parent-local pixels
  * and degrees at the authoring frame. The layer retains its editable TRS. */
@@ -39,6 +40,7 @@ export interface TwoBoneIK2D {
 export function pruneDeletedLinks(layer: Layer, deleted: ReadonlySet<string>): Layer {
   const unlink = layer.pivotLink2d && deleted.has(layer.pivotLink2d.driverId)
   const clear = layer.twoBoneIK2d && (deleted.has(layer.twoBoneIK2d.lowerId) || deleted.has(layer.twoBoneIK2d.targetId))
-  if (!unlink && !clear) return layer
-  return { ...layer, ...(unlink ? { pivotLink2d: undefined } : {}), ...(clear ? { twoBoneIK2d: undefined } : {}) }
+  const retained=pruneFootContacts(layer,deleted)
+  if (!unlink && !clear) return retained
+  return { ...retained, ...(unlink ? { pivotLink2d: undefined } : {}), ...(clear ? { twoBoneIK2d: undefined } : {}) }
 }

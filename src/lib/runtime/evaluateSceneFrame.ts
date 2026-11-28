@@ -17,6 +17,8 @@ export interface SceneFrameOptions extends Omit<ExpressionClock, 'globalTimeMs'>
   readonly paramValues?: ParamValueMap
 }
 export interface SceneFrameResult extends SceneDriverResult {
+  readonly footContacts?:readonly import('../rig2d/contact2d/types').FootContactState[]
+  readonly contactIssues?:readonly import('../rig2d/contact2d/types').FootContactIssue[]
   readonly ikDiagnostics: IKDiagnostics
   readonly paramValues: ParamValueMap
   /** Evaluated local channels before pivot links and IK, borrowed from this frame. */

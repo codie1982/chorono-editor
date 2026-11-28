@@ -352,6 +352,9 @@ export interface Layer {
   motionBlur?: MotionBlurConfig
   pivotLink2d?: import('../rig2d/types').PivotLink2D
   twoBoneIK2d?: import('../rig2d/types').TwoBoneIK2D
+  /** Explicit planar support and deterministic foot stance source. */
+  contactSurface2d?: import('../rig2d/contact2d/types').ContactSurface2D
+  footContact2d?: import('../rig2d/contact2d/types').FootContact2D
   motionPath?: MotionPath
   /** Drives layer position from another path layer's geometry. */
   followPath?: FollowPath

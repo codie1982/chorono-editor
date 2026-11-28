@@ -40,9 +40,10 @@ describe('image pixel selection',()=>{
     let source=newImageDocument(64,64),id=source.layers[0].id
     const edit=imagePixelMoveEdit(source,id,source.frames[0],{x:0,y:0,width:16,height:16},{x:5,y:6})!
     if(edit.kind!=='operation'||edit.operation.kind!=='pixels')throw new Error('Missing pixel edit')
+    const pixels=edit.operation
     source=editImageDocument(source,{kind:'mask',id,action:'add'})
     expect(()=>editImageDocument(source,{...edit,mask:true})).toThrow(/image target/)
-    expect(()=>editImageDocument(source,{...edit,operation:{...edit.operation,delta:{x:NaN,y:0}}})).toThrow(/Invalid/)
+    expect(()=>editImageDocument(source,{...edit,operation:{...pixels,delta:{x:NaN,y:0}}})).toThrow(/Invalid/)
     const locked=editImageDocument(source,{kind:'patchLayer',id,patch:{locked:true}})
     expect(()=>editImageDocument(locked,edit)).toThrow(/Unlock/)
     const grouped=editImageDocument(source,{kind:'addLayer',name:'Group',group:true})

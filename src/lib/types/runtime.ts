@@ -20,6 +20,8 @@ export interface RuntimePackage {
 }
 
 export type RuntimeWarningCode =
+  | 'REQUIRES_FOOT_CONTACT'
+  | 'INVALID_FOOT_CONTACT'
   | 'REQUIRES_DEPTH25D'
   | 'INVALID_DEPTH25D'
   | 'REQUIRES_MESH_SKIN'

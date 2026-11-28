@@ -72,6 +72,7 @@ const SUPPORTED = new Set<Layer['type']>(['shape', 'path', 'spline', 'text', 'gr
  * Invalid/oversized geometry, cycles and unsupported precision reject before
  * dense conversion. Unsupported layer kinds retain their existing warnings. */
 export function exportSVG(scene: ChronoScene, opts: SVGExportOptions = {}): SVGExportResult {
+  if(opts.animated&&scene.layers.some(l=>l.footContact2d?.plants.length))throw new Error('Animated SVG cannot evaluate foot contacts. Use raster output or bake the constrained motion.')
   if (scene.composition.depth25d?.enabled) throw new Error('SVG output does not support the 2.5D perspective camera. Use raster output or return to flat 2D.')
   assertBooleanOutput(scene)
   if (opts.animated && scene.layers.some(layer => Object.keys(layer.propertyExpressions?.fields ?? {}).length)) throw new Error('Animated SVG cannot evaluate live property expressions. Bake to keyframes or use raster output; a static SVG supports the selected frame.')
@@ -84,7 +85,9 @@ export function exportSVG(scene: ChronoScene, opts: SVGExportOptions = {}): SVGE
   const warnings: string[] = []
   if (opts.animated && scene.timelines.some(timeline => timeline.tracks.some(track => track.keyframes.length && /\.style\.fill\.image\./.test(track.target)))) warnings.push('Animated SVG freezes image placement at timeMs; image offset, scale and rotation keys require raster/sequence output.')
   const gradients = new GradientRegistry()
-  const overrides = evaluateSceneFrame(scene, timeMs).overrides
+  const frame = evaluateSceneFrame(scene,timeMs)
+  if(frame.contactIssues?.length)throw new Error('Invalid foot contact: '+frame.contactIssues.map(p=>p.message).join('; '))
+  const overrides = frame.overrides
   scene = materializeRenderScene(scene, overrides)
   preflightSvgOutput(scene,opts.animated??false,limits)
 
