@@ -108,11 +108,19 @@ işleme uygun düzeyde doğrula. Yanlış veya eksik girdi atomik olarak reddedi
 
 ## Modifier kataloğu ve bağımlılıklar
 
-M kimlikleri kitap kartıdır. İlk teslim yukarıdaki dört türün dar profilidir.
+M kimlikleri kitap kartıdır. İlk teslim yukarıdaki türlerin dar profilidir.
 Q1-D'de Target Weld, Dissolve ve Inset ayrı araç olarak ilerler. Q1-F'de
-İlk Catmull–Clark profili uygulandı; Shell, Bevel ve Array izler. Q1-G spline Extrude/Lathe/Sweep,
+ilk Catmull–Clark profili uygulandı; Shell, Bevel ve Array izler. Q1-G spline Extrude/Lathe/Sweep,
 Bend ve açık yol `DEF-PATH-001` kartlarını korur. Kitaptaki P seviyesi ile
 Chorono'nun Q teslim sırası ayrı kaynaklardan gelir.
+
+**28 Kasım · 2D araçlarıyla ortak geliştirme kararı.** Q1-F Array işi,
+2D'de tamamlanan Copy/Array/Snap akışlarının 3D Object Mode karşılıklarını ve
+ayrı M02 stack adaptörünü içerir. Mevcut Mirror aynı nesnede mesh kopyalar;
+bağımsız nesne üreten Object Mirror ayrı planlı araçtır. Q1-G, mevcut 2D
+eğri/yay uzunluğu/Motion Path altyapısını uyumlu ortak çekirdekte kullanır;
+3D frame, topoloji ve normal/UV adaptörleri kendi kabulünü alır.
+[Kaynak taraması, iş kartları ve yeniden kullanım sınırları](object-tools/README.md).
 
 - **P0 · temel:** M01, M04, M47, M48.
 - **P1 · üretim modelleme:** M02, M05–M07, M09, M11–M13, M15–M16,
