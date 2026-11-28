@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { _electron as electron } from 'playwright'
+import { expect } from 'playwright/test'
 import { chooseCommand, saveProject, saveModelGlb, smokePort } from './smoke.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
@@ -78,8 +79,8 @@ async function modelingSmoke() {
       if (name === 'Skin') await page.getByRole('combobox', { name: 'Native active bone', exact: true }).selectOption('bone_tip')
       const field = page.getByRole('textbox', { name: label, exact: true }), before = await field.inputValue()
       await field.fill(String(value)); await field.press('Enter')
-      await page.getByRole('button', { name: 'Undo', exact: true }).click(); assert.equal(await field.inputValue(), before)
-      await page.getByRole('button', { name: 'Redo', exact: true }).click(); assert.equal(Number(await field.inputValue()), value)
+      await page.getByRole('button', { name: 'Undo', exact: true }).click(); await expect(field).toHaveValue(before)
+      await page.getByRole('button', { name: 'Redo', exact: true }).click(); await expect(field).toHaveValue(String(value))
       await page.getByRole('button', { name: 'Frame selection', exact: true }).click()
       await page.screenshot({ path: join(directory, `modeling-${name.toLowerCase()}.png`) })
       await workspace.getByRole('button', { name: 'Export', exact: true }).click()
@@ -105,7 +106,7 @@ async function modelingSmoke() {
     await modes.getByRole('button', { name: '3D Modeling', exact: true }).click()
     await page.getByRole('list', { name: 'Project 3D scenes' }).getByRole('button', { name: 'Acceptance Subdivision', exact: true }).click()
     await page.getByRole('treeitem', { name: 'Box', exact: true }).click(); await page.getByRole('tab', { name: 'Modifiers', exact: true }).click()
-    assert.equal(await page.getByRole('textbox', { name: 'Render Levels', exact: true }).inputValue(), '3')
+    await expect(page.getByRole('textbox', { name: 'Render Levels', exact: true })).toHaveValue('3')
     await page.getByRole('button', { name: 'Cancel', exact: true }).click()
     await modes.getByRole('button', { name: '2D Graphics', exact: true }).click()
     await chooseCommand(page, 'File', 'Render…')
