@@ -120,7 +120,13 @@ const painted = editImageDocument(source, {
 
 ## Kabul ve tekrar çalıştırma
 
+Doğrulanan entegre kaynak adayı: `31d9c2e3`
+(`codex/editor-v0.10.0`). Aşağıdaki kontroller bu adayın koduna aittir.
+
 - `npm test -- --maxWorkers=4`: 608 dosya / 4347 test geçti.
+- `npm run compat:check -- --workspace ..`: geçti; mevcut package sürüm ve
+  capability kayıtları değişmedi. Bu yalnız deklarasyon audit'idir;
+  Player/SDK üzerinde yeni görüntü kabulü yapılmış değildir.
 - `npm run mcp:build`: geçti; mevcut CJS worker `import.meta` uyarıları sürer.
 - `npm run build`: geçti; mevcut package.json named-export/Browserslist
   uyarıları sürer. Bu checkout'ta Next server kapalıyken çalıştırıldı.
