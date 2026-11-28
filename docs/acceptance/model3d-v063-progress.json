@@ -38,12 +38,14 @@
     },
     {
       "id": "Q1-D",
-      "status": "in-progress",
-      "scope": "Target Weld, Dissolve, Inset"
+      "status": "accepted",
+      "scope": "Target Weld, Dissolve, Inset",
+      "sourceCommit": "c7f4bdace7b2f6ed33249e04e4856726c8b7666f",
+      "acceptance": "model3d-q1-d.json"
     },
     {
       "id": "Q1-G",
-      "status": "pending",
+      "status": "in-progress",
       "scope": "Spline Extrude, Lathe, Sweep, Bend, Path Deform and shared path foundations"
     },
     {
