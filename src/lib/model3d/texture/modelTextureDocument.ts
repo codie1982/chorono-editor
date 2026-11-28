@@ -1,18 +1,19 @@
 import type { Asset } from '../../asset/types'
 import { imageDocumentAssetIds } from '../../asset/imageDocument/validation'
 import type { Model3DData } from '../types'
+import { modelUvTextureAssetIds } from '../uv/uvTextureAssets'
 import { modelTextureAssetIds } from './modelTextureSets'
 
-/** Editable Base Color assets reachable through exact assignment links. Image
+/** Image sources reachable through Base Color assignments and UV links. Image
  * operations sample preview bitmaps so this walk only follows source edges of
  * linked documents. No assets are changed. */
 export function modelTextureDocumentAssetIds(model: Model3DData, assets: readonly Asset[]): Set<string> {
   const index = new Map(assets.map(asset => [asset.id, asset]))
-  const used = new Set<string>()
-  for (const set of model.textureSets?.sets ?? []) {
-    if (!set.baseColorDocument) continue
-    used.add(set.baseColorDocument)
-    const document = index.get(set.baseColorDocument)?.editableImage
+  const linked = modelUvTextureAssetIds(model)
+  for (const set of model.textureSets?.sets ?? []) if (set.baseColorDocument) linked.add(set.baseColorDocument)
+  const used = new Set(linked)
+  for (const id of Array.from(linked)) {
+    const document = index.get(id)?.editableImage
     if (document) for (const dependency of imageDocumentAssetIds(document)) used.add(dependency)
   }
   return used

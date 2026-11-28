@@ -1,5 +1,7 @@
 'use client'
 
+import { useAssetCache } from '@/app/hooks/useAssetCache'
+import { ModelUvAtlasTextures, type UvTextureActions } from './ModelUvAtlasTextures'
 import { useEffect, useId, useMemo, useRef, useState, type PointerEvent } from 'react'
 import type { ModelUvEditableMesh, ModelUvLayout } from '@/lib/model3d/inspection/modelUvLayout'
 import type { ReactNode } from 'react'
@@ -26,7 +28,7 @@ import styles from '../ModelTaskWorkspace.module.css'
 
 /** Display imported triangles or a native primitive's logical face corners.
  * U increases right and V up. The guide square displays one authored tile. */
-export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selectedFaces, topology, selection, live, brush, pack, activeQuad, qualityColors, display, onSelect, onPoint }: {
+export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selectedFaces, topology, selection, live, brush, pack, activeQuad, qualityColors, display, textureActions, onSelect, onPoint }: {
   layout?: ModelUvLayout; mesh?: MeshSnapshot; imported?: ModelUvEditableMesh; channel?: ModelUvChannel; pointId?: string
   selectedFaces?: ReadonlySet<string>; topology?: UvTopology; selection?: ReturnType<typeof useModelUvSelection>
   live?: ReturnType<typeof useModelUvProjection>['live']
@@ -35,14 +37,25 @@ export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selecte
   activeQuad?: string
   qualityColors?: ReadonlyMap<string, string>
   display: ReturnType<typeof useModelUvAtlasDisplay>
+  textureActions?: UvTextureActions
   onSelect?(ids: readonly string[], mode: SelectionMode): void; onPoint(id: string): void
 }) {
   const [boxSelect, setBoxSelect] = useState(false)
   const [showDisplay, setShowDisplay] = useState(false)
+  const [showTextures, setShowTextures] = useState(true)
+  const [activeTexture, setActiveTexture] = useState<{ scope: string; tile: number; id: string }>()
+  const texturePanelId = useId()
   const displayId = useId()
   const [viewTile, setViewTile] = useState(BASE_UV_TILE)
   const tiles = uvPackTiles(channel?.packing, brush?.resolution ?? [1024, 1024])
   const tile = tiles.has(viewTile) ? viewTile : BASE_UV_TILE
+  const textureLinks = (channel?.textures ?? []).filter(link => link.tile === tile)
+  const textureScope = textureActions?.scope ?? ''
+  const preferred = activeTexture?.scope === textureScope && activeTexture.tile === tile ? activeTexture.id : undefined
+  const activeId = textureLinks.find(link => link.assetId === preferred)?.assetId ?? textureLinks.at(-1)?.assetId
+  const textureAsset = textureActions?.assets.find(asset => asset.id === activeId)
+  const textureDemand = useMemo(() => textureAsset ? [textureAsset] : [], [textureAsset])
+  const textureElement = useAssetCache(textureDemand).get(activeId ?? '')
   const origin = uvTileOrigin(tile), [originU, originV] = origin, resolution = tiles.get(tile)!
   useEffect(() => {
     if (pack?.tiles.length === 1) setViewTile(pack.tiles[0].tile)
@@ -168,7 +181,7 @@ export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selecte
     }, { pointerId: event.pointerId, currentTarget: root, button: event.button, pointerType: event.pointerType })
   }
   const active = pointId && (!topology || topology.points.has(pointId)) && channel?.points[pointId]
-  return <section aria-label="UV layout" data-uv-selection={selection?.atlas.join(' ')} data-uv-atlas-tile={tile} className={styles.preview}>
+  return <section aria-label="UV layout" data-uv-selection={selection?.atlas.join(' ')} data-uv-atlas-tile={tile} className={`${styles.preview} ${styles.uvAtlasLayout}`}>
     <div className={styles.previewBar}><strong>{channel?.name ?? layout?.name ?? 'UV layout'}</strong>
       {tiles.size > 1 && <select className={styles.listButton} aria-label="Atlas tile" value={tile} onChange={event => {
         pinGesture.current?.cancel('escape')
@@ -180,7 +193,14 @@ export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selecte
       aria-pressed={marqueeEnabled} disabled={brushEnabled} onClick={() => setBoxSelect(value => !value)}>Box select UV</button>}
       {outlines && <button type="button" className={styles.listButton} aria-expanded={showDisplay} aria-controls={displayId}
         onClick={() => setShowDisplay(value => !value)}>Display</button>}
+      {textureActions && <button type="button" className={styles.listButton} aria-expanded={showTextures}
+        aria-controls={showTextures ? texturePanelId : undefined} onClick={() => setShowTextures(value => !value)}>Textures</button>}
       <span className={styles.muted}>{brushEnabled ? brush?.settings.mode === 'unfold' ? 'Unfold brush' : 'Relax brush' : 'U / V'}</span></div>
+    {textureActions && showTextures && <ModelUvAtlasTextures key={`${textureScope}:${tile}`} id={texturePanelId} tile={tile}
+      actions={textureActions} links={textureLinks} activeId={activeId} onSelect={id => {
+        setActiveTexture({ scope: textureScope, tile, id })
+        display.setShowReference(false)
+      }} />}
     {outlines && showDisplay && <ModelUvAtlasDisplayControls id={displayId} display={display} tile={tile} />}
     <div className={styles.previewStage}>{outlines ? <svg ref={svg} role="img" aria-label="Source UV outlines" viewBox="0 0 320 320"
       style={marqueeEnabled || brush?.canDraw ? { cursor: 'crosshair', touchAction: 'none' } : undefined}
@@ -189,7 +209,7 @@ export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selecte
       onPointerLeave={brushEnabled ? atlasBrush.leave : undefined}
       onPointerUp={marqueeEnabled ? marquee : undefined} onPointerCancel={() => { drag.current = undefined; setBounds(undefined) }}>
       <path d="M20 20H300V300H20Z" fill="#132236" stroke="#6580a4" />
-      <ModelUvAtlasBackdrop tile={tile} display={display} />
+      <ModelUvAtlasBackdrop tile={tile} display={display} texture={textureElement && textureElement instanceof HTMLImageElement ? textureElement : undefined} />
       <path d="M20 90H300M20 160H300M20 230H300M90 20V300M160 20V300M230 20V300" stroke="#344966" />
       <svg x="20" y="20" width="280" height="280" viewBox="20 20 280 280" overflow="hidden">
         {pack?.tiles.some(item => item.tile === tile) && <>

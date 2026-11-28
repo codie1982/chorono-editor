@@ -6,6 +6,7 @@ import { importedUvChannels } from '../uv/importedUvChannels'
 import type { ModelUvChannel, UvPoint } from '../uv/modelUvChannels'
 import { DEFAULT_PRIMITIVE_UV_ID } from '../uv/primitiveUvChannels'
 import { validUvResolution } from '../uv/uvMetricSpace'
+import { modelUvTextureAssetIds, remapModelUvTextureImages } from '../uv/uvTextureAssets'
 import { BASE_UV_TILE } from '../uv/uvTiles'
 import { assertTextureBrushPresets, type TextureBrushPreset } from './textureBrushPresets'
 import { assertMeshBakeRecords, type AoBakeRecord, type MeshBakeRecord, type NormalBakeRecord } from './bake/meshBakeRecords'
@@ -68,8 +69,8 @@ export function hasModelMeshBakes(set?: ModelTextureSet): boolean {
 
 /** Return unique referenced project image IDs for indexing and media demand.
  * Model import IDs are deliberately kept in the existing mesh inventory API. */
-export function modelTextureAssetIds(data?: Model3DData): string[] {
-  const ids = new Set<string>()
+export function modelTextureAssetIds(data?: Model3DData, includeUvTextures = true): string[] {
+  const ids = includeUvTextures ? modelUvTextureAssetIds(data) : new Set<string>()
   for (const set of data?.textureSets?.sets ?? []) {
     for (const id of Object.values(set.images)) ids.add(id)
     if (set.baseColorDocument) ids.add(set.baseColorDocument)
@@ -83,10 +84,11 @@ export function modelTextureAssetIds(data?: Model3DData): string[] {
 /** Remap linked project images when a composition import assigns new asset
  * IDs. Preserve assignment and Texture Set identities. */
 export function remapModelTextureImages(data: Model3DData, ids: ReadonlyMap<string, string>): Model3DData {
+  const mappedUv = remapModelUvTextureImages(data, ids)
   const source = data.textureSets
-  if (!source || !modelTextureAssetIds(data).some(id => ids.has(id))) return data
+  if (!source || !modelTextureAssetIds(data, false).some(id => ids.has(id))) return mappedUv
   const remap = <T extends MeshBakeRecord | TextureReprojectionRecord>(record: T): T => ({ ...record, assetId: ids.get(record.assetId) ?? record.assetId })
-  return { ...data, textureSets: { ...source, sets: source.sets.map(set => ({
+  return { ...mappedUv, textureSets: { ...source, sets: source.sets.map(set => ({
     ...set, ...(set.baseColorDocument && { baseColorDocument: ids.get(set.baseColorDocument) ?? set.baseColorDocument }),
     ...(set.normalBakes && { normalBakes: set.normalBakes.map(remap) }),
     ...(set.reprojections && { reprojections: set.reprojections.map(remap) }),
@@ -101,7 +103,7 @@ export function assertModelTextureImages(data: Model3DData | undefined, assets: 
   if (!ids.length) return
   const images = new Set(assets.filter(asset => asset.type === 'image').map(asset => asset.id))
   if (ids.some(id => !images.has(id)))
-    throw new Error('A Texture Set refers to a missing project image.')
+    throw new Error('A model texture refers to a missing project image.')
   for (const set of data?.textureSets?.sets ?? []) {
     if (!set.baseColorDocument) continue
     const asset = assets.find(value => value.id === set.baseColorDocument)

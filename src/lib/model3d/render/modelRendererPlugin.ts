@@ -15,7 +15,7 @@ export const modelRendererPlugin: LayerRendererPlugin = {
   id: 'model3d',
   supports: layer => layer.type === 'model3d',
   mediaDependencies: layer => ({ assetIds: layer.model3d?.boxView?.kind === 'image' || layer.model3d?.boxView?.kind === 'video'
-    ? [layer.model3d.boxView.assetId] : [...modelAssetIds(layer.model3d), ...modelTextureAssetIds(layer.model3d)] }),
+    ? [layer.model3d.boxView.assetId] : [...modelAssetIds(layer.model3d), ...modelTextureAssetIds(layer.model3d, false)] }),
   paint: { alphaSafe: true, regionSafe: true, localBounds: layer => layer.size ? { x: 0, y: 0, width: layer.size.width, height: layer.size.height } : null },
   render: (ctx, layer) => {
     const data = layer.model3d, size = layer.size

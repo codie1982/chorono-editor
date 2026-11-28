@@ -1,5 +1,6 @@
 import { validUvPacking, type UvPackingSource } from './pack/uvPackingSource'
 import { MAX_UV_COORDINATE } from './uvTiles'
+import { validModelUvTextures, type ModelUvTextureLink } from './uvTextureAssets'
 
 export { MAX_UV_COORDINATE } from './uvTiles'
 export type UvPoint = readonly [u: number, v: number]
@@ -26,6 +27,8 @@ export interface ModelUvChannel {
    * winding inferred from their chart. Stable face IDs survive UV cuts. */
   winding?: Readonly<Record<string, UvWinding>>
   packing?: UvPackingSource
+  /** Ordered project images shown on this channel’s UV tiles. */
+  textures?: readonly ModelUvTextureLink[]
 }
 
 export type ModelUvEdit =
@@ -35,6 +38,7 @@ export type ModelUvEdit =
   | { kind: 'point'; channelId: string; pointId: string; uv: UvPoint }
   | { kind: 'pins'; channelId: string; values: Readonly<Record<string, UvPin | null>> }
   | { kind: 'packing'; channelId: string; value: UvPackingSource }
+  | { kind: 'textures'; channelId: string; value: readonly ModelUvTextureLink[] }
 
 /** Validate the fields shared by native and imported channel records. */
 export function validUvChannelHeader(channel: ModelUvChannel, ids: ReadonlySet<string>, sets: ReadonlySet<number>): boolean {
@@ -42,7 +46,7 @@ export function validUvChannelHeader(channel: ModelUvChannel, ids: ReadonlySet<s
     && typeof channel.name === 'string' && !!channel.name.trim() && channel.name.length <= 60
     && Number.isInteger(channel.set) && !!MODEL_UV_ATTRIBUTES[channel.set] && !sets.has(channel.set)
     && validUvEdges(channel.seams) && validUvEdges(channel.cuts) && validUvPins(channel.pins) && validUvWinding(channel.winding) && validUvPacking(channel.packing)
-    && !!channel.points && typeof channel.points === 'object' && !Array.isArray(channel.points)
+    && validModelUvTextures(channel.textures) && !!channel.points && typeof channel.points === 'object' && !Array.isArray(channel.points)
 }
 
 /** Check the portable shape ahead of revision-specific face ownership. */
@@ -153,6 +157,10 @@ export function applyUvChannelEdit<T extends ModelUvChannel>(source: readonly T[
     case 'point':
       if (!ownsPoint(channel, edit.pointId)) throw new Error('The UV point no longer exists.')
       channels[index] = { ...channel, points: { ...channel.points, [edit.pointId]: [...edit.uv] } }
+      break
+    case 'textures':
+      if (!validModelUvTextures(edit.value)) throw new Error('Invalid UV texture links.')
+      channels[index] = { ...channel, textures: edit.value.length ? edit.value : undefined }
       break
     case 'packing':
       if (!validUvPacking(edit.value)) throw new Error('Invalid UV pack metadata.')

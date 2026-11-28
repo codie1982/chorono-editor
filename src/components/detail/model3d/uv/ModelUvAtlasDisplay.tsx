@@ -42,9 +42,10 @@ export function ModelUvAtlasDisplayControls({ id, tile, display }: {
  * An already decoded native image is fitted to the normalized tile. Its top
  * row maps to V=1 and its bottom row to V=0. This layer consumes no pointer
  * input and never changes the resolution used by a UV command. */
-export function ModelUvAtlasBackdrop({ tile, display }: {
+export function ModelUvAtlasBackdrop({ tile, display, texture }: {
   tile: number
   display: ReturnType<typeof useModelUvAtlasDisplay>
+  texture?: HTMLImageElement
 }) {
   const pattern = useId()
   const host = useRef<HTMLDivElement>(null)
@@ -66,6 +67,8 @@ export function ModelUvAtlasBackdrop({ tile, display }: {
       </pattern></defs>
       <rect data-uv-atlas-checker={tile} x={x} y={y} width={size} height={size} fill={`url(#${pattern})`} />
     </>}
+    {texture && !image && <image data-uv-atlas-texture={tile} href={texture.currentSrc || texture.src}
+      x={x} y={y} width={size} height={size} preserveAspectRatio="none" />}
     {image && <foreignObject data-uv-atlas-reference={tile} x={x} y={y} width={size} height={size}>
       <div ref={host} className={styles.uvAtlasImage} />
     </foreignObject>}

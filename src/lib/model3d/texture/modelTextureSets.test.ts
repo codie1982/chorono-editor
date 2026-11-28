@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { Asset } from '../../asset/types'
 import { withModelContent } from '../content/modelContent'
 import { bindActiveMeshBakes, bindModelTextureStack, modelTextureStackContext, modelTextureStackHasOutput } from './modelTextureStackBinding'
-import { importedUvChannels } from '../uv/importedUvChannels'
+import { editImportedUv, importedUvChannels } from '../uv/importedUvChannels'
 import type { ModelInventory } from '../content/types'
 import { addPrimitive } from '../modeling/poly/primitiveSource'
 import type { TextureBrushPreset } from './textureBrushPresets'
@@ -32,6 +32,24 @@ function doors() {
 }
 
 describe('portable model Texture Sets', () => {
+  it('retains multiple UV images per imported channel and remaps them on document import', () => {
+    const { data, inventory } = doors()
+    const content = data.content!
+    const links = [{ tile: 1001, assetId: 'day' }, { tile: 1001, assetId: 'night' }, { tile: 1021, assetId: 'day' }]
+    const edit = { kind: 'textures' as const, channelId: 'uv_source0', value: links }
+    const result = editImportedUv(content.instances.primary, inventory, 'n0', 'g0', edit)
+    const authored = { ...data, content: { ...content, instances: { primary: result.instance } } }
+    expect(modelTextureAssetIds(authored)).toEqual(['day', 'night'])
+    expect(modelTextureAssetIds(authored, false)).toEqual([])
+    expect(() => assertModelTextureImages(authored, [{ id: 'day', type: 'image' } as Asset])).toThrow('missing project image')
+    expect(() => editImportedUv(result.instance, inventory, 'n0', 'g0', { ...edit, value: [...links, links[0]] })).toThrow('UV texture links')
+    const reopened = JSON.parse(JSON.stringify(authored)) as typeof authored
+    const mapped = remapModelTextureImages(reopened, new Map([['day', 'new-day']]))
+    const mesh = mapped.content!.instances.primary.meshUvs!.n0.g0
+    expect(mesh.channels[0].textures).toEqual([{ tile: 1001, assetId: 'new-day' }, links[1], { tile: 1021, assetId: 'new-day' }])
+    expect(mesh.channels[1].textures).toBeUndefined()
+  })
+
   it('links and relinks independent assignments without editing UVs or their shared material', () => {
     const { data, inventory, a, b } = doors()
     const one = writeModelTextureSet(data, a.assignment, a)

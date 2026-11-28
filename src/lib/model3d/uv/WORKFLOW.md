@@ -858,6 +858,21 @@ görseli birlikte ana projeye aktarır. **Save Scene JSON** katman reçetesini,
 kaynak görselleri ve PNG'yi gömer. GLB seçili UV kanalında örneklenen
 bileşik Base Color PNG'sini taşır.
 
+## UV Layout · Doku kaynakları
+
+**UV → UV Layout → Textures** alanında aktif UV kanalı ve tile için
+**Add texture…** ile birden çok statik görsel seçilebilir. **Use project
+image…** mevcut bir proje görselini bağlar. Satır seçimi atlasın arka
+planını değiştirir. Çift tıklama, Enter veya **Edit**, seçilen kaynağı
+tile'a yerleştirilmiş UV kılavuzuyla Texture Mode'da açar.
+
+**Apply texture copy** düzenlenebilir belgeyi ve düzleştirilmiş önizlemeyi
+aynı UV bağlantısına yazar. Diğer tile ve kanal bağlantıları kendi
+kaynaklarını korur. **Apply & return** ve **Save Scene JSON** ile
+bağlantılar ve belgeler birlikte kaydedilir. UV bağlantısı atlas için
+görsel kaynağıdır. Materyal görünümünün PBR girişleri Texture Set ve
+Material Graph üzerinden bağlanır.
+
 ## P4 ilk teslim · Low/high eşlemesi ve cage önizlemesi
 
 Düşük detaylı hedefi seçip **Texture → Texture Set** altında bir set ve

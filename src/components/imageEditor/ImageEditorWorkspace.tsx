@@ -22,8 +22,9 @@ export interface ImageTextureBinding {
   name: string
   uvGuide: string
   partialGuide?: boolean
-  preview: ReactNode
-  onComposite(canvas: HTMLCanvasElement): void
+  statusLabel?: string
+  preview?: ReactNode
+  onComposite?(canvas: HTMLCanvasElement): void
   onApply(document: LayeredImageDocument, dependencies: Asset[], url: string, bytes: number): void
 }
 
@@ -112,7 +113,7 @@ export function ImageEditorWorkspace({asset,assets=[],editor,onClose,onApplied,i
       <label><input aria-label="Show mask only" type="checkbox" checked={maskView} onChange={e=>setMaskView(e.target.checked)}/>Mask view</label>
     </fieldset>
     {error&&<p role="alert" className={styles.error}>{error}</p>}
-    <div className={binding ? `${styles.body} ${styles.boundBody}` : styles.body}>
+    <div className={binding?.preview ? `${styles.body} ${styles.boundBody}` : styles.body}>
       {binding?.preview}
       <ImageCanvas store={store} frame={frame} selected={selected} target={target} tool={tool} brush={brush} images={images} zoom={zoom} onZoom={setZoom} onion={onion} maskView={maskView} onBusy={setGesture} onError={report} uvGuide={showGuide ? binding?.uvGuide : undefined} onComposite={loading ? undefined : binding?.onComposite} disabled={pending||loading||playing}/>
       <div style={{display:'flex',minHeight:0,flexDirection:'column',background:'var(--ie-panel)'}}>
@@ -130,7 +131,7 @@ export function ImageEditorWorkspace({asset,assets=[],editor,onClose,onApplied,i
       <span>Frame {doc.frames.indexOf(frame)+1} / {doc.frames.length}</span><span className={styles.note}>B brush · E erase · R selection · V move · H pan · Esc cancel</span>
     </div>
     <ImageFrames document={doc} frame={frame} onFrame={setFrame} images={images} disabled={busy} run={run}/></>}
-    <footer className={styles.status}><span>{doc.width} × {doc.height} px</span><span>{target==='mask'?'Layer mask · hide/reveal':'Image pixels'}</span><span>{pending?'Working…':loading?'Loading sources…':gesture?'Gesture preview':store.dirty?'Unsaved draft':'Source ready'}</span>{binding ? <span>Base Color · UV tile 1001</span> : <span>Fixed grid · {doc.fps} FPS</span>}</footer>
+    <footer className={styles.status}><span>{doc.width} × {doc.height} px</span><span>{target==='mask'?'Layer mask · hide/reveal':'Image pixels'}</span><span>{pending?'Working…':loading?'Loading sources…':gesture?'Gesture preview':store.dirty?'Unsaved draft':'Source ready'}</span>{binding ? <span>{binding.statusLabel ?? 'Base Color · UV tile 1001'}</span> : <span>Fixed grid · {doc.fps} FPS</span>}</footer>
     <input ref={openInput} hidden type="file" accept=".json,.choronoimage" onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(file)void job(async()=>{const source=await readImageDocumentPackage(file,abort.current.signal);if(abort.current.signal.aborted)return;store.commit(source.document,source.assets);setFrame(source.document.frames[0]);setSelected(source.document.layers[0]?.id??'');setTarget('paint')})}}/>
     <input ref={imageInput} hidden type="file" accept="image/png,image/jpeg,image/webp,image/avif" onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(file)void job(async()=>{
       const imported=await new ImageHandler().handle(file)

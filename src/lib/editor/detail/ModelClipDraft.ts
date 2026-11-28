@@ -18,7 +18,7 @@ import type { EditorCommand } from '../commands-keyframe'
  * source is borrowed, never copied into the local Timeline. Private targets use
  * a stable local root on disk and the real owner ID only while editing. Main
  * identity, parent, outer animation and existing assets remain outside this
- * scope. Referenced mesh bakes and Base Color documents may add assets.
+ * scope. Referenced bakes and texture edits may add assets.
  * No GPU/decoder handles or runtime clocks are retained here.
  */
 export class ModelClipDraft {
@@ -93,7 +93,7 @@ export class ModelClipDraft {
         const bake = required.has(asset.id) && validGeneratedTextureAsset(asset)
         const image = documentAssets.has(asset.id) && ['image', 'spriteSheet', 'svg'].includes(asset.type)
         if (ids.has(asset.id) || !bake && !image)
-          throw new Error('The model draft may only add images referenced by a mesh bake, reprojection or Base Color document.')
+          throw new Error('The model draft may only add images referenced by a texture, bake or reprojection.')
         ids.add(asset.id)
       }
     }

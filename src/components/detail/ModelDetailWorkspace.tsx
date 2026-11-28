@@ -6,7 +6,12 @@ import { ModelTextureReprojectionControls, ModelTextureReprojectionPreview, type
 import { readReprojectionSource } from '@/lib/model3d/texture/reproject/readReprojectionSource'
 import type { TextureReprojectionRecord } from '@/lib/model3d/texture/reproject/reprojectionRecords'
 import { imageId } from '@/lib/asset/imageDocument'
-import { makeApplyImageDocumentCmd } from '@/lib/asset/imageDocument/sceneAdapter'
+import { ImageEditorWorkspace, type ImageTextureBinding } from '@/components/imageEditor/ImageEditorWorkspace'
+import type { Asset } from '@/lib/asset/types'
+import type { ChronoScene } from '@/lib/types'
+import type { ImageDocumentSnapshot } from '@/lib/asset/imageDocument'
+import { uvTextureTileGuide, type ModelUvTextureLink } from '@/lib/model3d/uv/uvTextureAssets'
+import { imageDocumentFromAsset, makeApplyImageDocumentCmd } from '@/lib/asset/imageDocument/sceneAdapter'
 import { modelClipCommand } from '@/lib/editor/detail'
 import { ModelTextureDocumentEditor, textureDocumentUvGuide } from './model3d/texture/ModelTextureDocumentEditor'
 import { retainDraftTextureAssets } from '@/lib/model3d/texture/modelTextureDocument'
@@ -152,6 +157,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
   const [uvPick, setUvPick] = useState(false)
   const [uvEditTarget, setUvEditTarget] = useState<{ objectId: string; meshId?: string; channelId: string; pointId?: string }>()
   const [textureEditor, setTextureEditor] = useState<React.ComponentProps<typeof ModelTextureDocumentEditor>['options']>()
+  const [uvTextureEditor, setUvTextureEditor] = useState<{ initial: ImageDocumentSnapshot; binding: ImageTextureBinding }>()
   const [textureIndex, setTextureIndex] = useState(0)
   const [texturePort, setTexturePort] = useState<MaterialTexturePortId>('map')
   const [textureDisplay, setTextureDisplay] = useState<'set' | 'embedded'>('set')
@@ -177,7 +183,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
     projection: content.owner.model3d!.content?.view.projection ?? 'perspective', orthoHeight: content.owner.model3d!.content?.view.orthoHeight ?? 2.8 }))
   const viewportMemory = useRef(new Map<string, ModelViewportPreferences>())
   const viewportStorageKey = `chorono.modelViewport.v1.${JSON.stringify([session.source.composition.id, content.owner.id, workspace])}`
-  const data = model.previewLayer.model3d!, assetKey = [...modelAssetIds(data), ...modelTextureAssetIds(data), candidate].join('|')
+  const data = model.previewLayer.model3d!, assetKey = [...modelAssetIds(data), ...modelTextureAssetIds(data, false), candidate].join('|')
   const { width: outputWidth, height: outputHeight } = data.render ?? defaultModelRenderSettings()
   const keyActions = workspace === 'animation' && model.timeline && model.context ? {
     canKey: new Set(modelChannels(data)),
@@ -744,6 +750,74 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
       }
     } catch (failure) { model.setError(failure instanceof Error ? failure.message : String(failure)) }
   }
+  /**
+   * Publish UV image links and any new project assets in the same draft
+   * command. Geometry, other channels and shared source images are borrowed.
+   */
+  const writeUvTextures = (scene: ChronoScene, links: readonly ModelUvTextureLink[]): ChronoScene => {
+    if (!uvChannel) throw new Error('Select a UV channel.')
+    const layer = scene.layers[0], source = layer.model3d!
+    const edit: ModelUvEdit = { kind: 'textures', channelId: uvChannel.id, value: links }
+    let next: Model3DData
+    if (selectedPrimitive) {
+      next = updatePrimitive(source, selectedPrimitive.id, object =>
+        editPrimitiveUv(object, primitiveUvSource(object, primitiveMeshSnapshot(object.geometry)), edit).object)
+    } else {
+      if (!uvNodeId || !importedMesh || !materialInventory || !primary?.inventory) throw new Error('Select an editable UV mesh.')
+      const base = withModelContent(source, primary.inventory), modelContent = base.content!
+      const result = editImportedUv(modelContent.instances[instanceId], materialInventory, uvNodeId, importedMesh.id, edit)
+      next = { ...base, content: { ...modelContent, instances: { ...modelContent.instances, [instanceId]: result.instance } } }
+    }
+    return { ...scene, layers: [{ ...layer, model3d: next }],
+      assets: retainDraftTextureAssets(next, scene.assets, content.initial.assets) }
+  }
+  const uvTextureLinks = uvChannel?.textures ?? []
+  const uvTextureBasis = draft.getCommittedScene()
+  const uvTexturesDisabled = uvDisabled || !!projection.data || !uvChannel
+  /** Reject a stale file chooser or image editor before adopting its assets. */
+  const assertUvTextureTarget = () => {
+    session.assertCurrent(main.getRevision(), main.getDocumentSignal(), main.isTransactionActive())
+    if (uvTexturesDisabled || draft.getCommittedScene() !== uvTextureBasis || draft.isTransactionActive())
+      throw new Error('The UV draft changed. Open the current channel and try again.')
+  }
+  /** Add every selected image to the active tile as one reversible edit. */
+  const addUvTextures = (tile: number, images: readonly Asset[]) => {
+    assertUvTextureTarget()
+    const links = images.filter(asset => !uvTextureLinks.some(link => link.tile === tile && link.assetId === asset.id))
+      .map(asset => ({ tile, assetId: asset.id }))
+    if (!links.length) return
+    const newAssets = images.filter(asset => !uvTextureBasis.assets.some(previous => previous.id === asset.id))
+    draft.dispatchCommand(modelClipCommand(content, 'Add UV textures', scene =>
+      writeUvTextures({ ...scene, assets: [...scene.assets, ...newAssets] }, [...uvTextureLinks, ...links])))
+  }
+  /** Reopen the selected document with its tile guide. Applying replaces that
+   * UV link with an editable copy and preserves every other image reference. */
+  const openUvTexture = (link: ModelUvTextureLink, asset: Asset, selectTexture: (id: string) => void) => {
+    try {
+      assertUvTextureTarget()
+      const initial = imageDocumentFromAsset(asset, uvTextureBasis.assets)
+      model.playback.handlePause()
+      setUvTextureEditor({ initial, binding: {
+        name: asset.name, statusLabel: `UV tile ${link.tile}`, ...uvTextureTileGuide(uvTopology, link.tile),
+        onApply: (document, dependencies, url, bytes) => {
+          assertUvTextureTarget()
+          const copy = makeApplyImageDocumentCmd(uvTextureBasis, { ...document, id: imageId() }, dependencies, url, bytes)
+          draft.dispatchCommand(modelClipCommand(content, 'Apply UV texture copy', scene =>
+            writeUvTextures(copy.command.execute(scene), uvTextureLinks.map(entry => entry === link
+              ? { ...entry, assetId: copy.assetId } : entry))))
+          selectTexture(copy.assetId)
+        },
+      } })
+    } catch (failure) { model.setError(failure instanceof Error ? failure.message : String(failure)) }
+  }
+  /** Remove the current atlas registration and retain shared project assets. */
+  const removeUvTexture = (link: ModelUvTextureLink) => {
+    try {
+      assertUvTextureTarget()
+      draft.dispatchCommand(modelClipCommand(content, 'Remove UV texture', scene =>
+        writeUvTextures(scene, uvTextureLinks.filter(entry => entry !== link))))
+    } catch (failure) { model.setError(failure instanceof Error ? failure.message : String(failure)) }
+  }
   /** Submit a seam or UV cut as one authored command against the current draft. */
   const applyUvEdges = (operation: UvEdgeEdit, ids: readonly string[]) => {
     if (uvDisabled || projection.data || !uvTopology || !uvChannel || draft.isTransactionActive() || !ids.length) return
@@ -893,6 +967,8 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
     { id: 'atlas', title: 'UV Layout', render: () => <ModelUvAtlas layout={uvLayout} mesh={uvMesh} imported={importedUv} channel={displayedChannel} pointId={uvPointId}
       selectedFaces={projection.selected} topology={displayedTopology} selection={uvSelection}
       live={uvDisabled ? undefined : projection.live} brush={uvDisabled ? undefined : projection.brush} pack={projection.pack.result} qualityColors={qualityColors} display={uvAtlasDisplay}
+      textureActions={projectionScope ? { scope: projectionScope, disabled: uvTexturesDisabled, assets: draft.scene.assets,
+        add: addUvTextures, open: openUvTexture, remove: removeUvTexture } : undefined}
       activeQuad={projection.quadFlow.visible ? projection.quadFlow.activeFace : undefined}
       onSelect={uvTopology && !uvDisabled && !projection.data ? (ids, mode) => {
         uvSelection.select('atlas', ids, mode)
@@ -1086,6 +1162,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
     focus={focused} onFocusChange={setFocused} onEscape={() => { if (!editSelection) return false; setEditSelection(null); return true }} onClose={onClose}>
     <ModelWorkspaceNavigation workspace={workspace} onWorkspace={next => { if (next !== 'modeling') setEditSelection(null); setWorkspace(next) }} />
     <ModelPanelDock key={workspace} registry={registry} focused={focused} workspace={workspace} desktop={desktop} />
+    {uvTextureEditor && <ImageEditorWorkspace {...uvTextureEditor} onClose={() => setUvTextureEditor(undefined)} />}
     {textureEditor && <ModelTextureDocumentEditor options={textureEditor} onClose={() => setTextureEditor(undefined)} />}
     {contextMenu && <ContextMenu x={contextMenu.x} y={contextMenu.y} onClose={() => setContextMenu(null)}
       items={buildModelSceneContextMenu({
