@@ -48,7 +48,7 @@ export function ModelRigSkeleton({ target, nodes, active, onSelect }: {
     return level
   }
   return <section aria-label="Rig skeleton" className={styles.panel}>
-    <header className={styles.panelHeader}><h2>{target ?? 'Rig Setup'}</h2><p>Skeleton</p></header>
+    <header className={styles.panelHeader}><h2>{target ?? 'Skeleton'}</h2><p>Skeleton</p></header>
     {joints.length ? <div className={styles.list}>{joints.map(joint => <button key={joint.id} type="button" className={styles.listButton}
       aria-pressed={active === joint.id} onClick={() => onSelect(joint.id)} style={{ marginInlineStart: depth(joint) * 10 }}>
       {joint.name}
@@ -61,7 +61,7 @@ export function ModelRigInspector({ joint, parent, joints, children }: { joint?:
   const format = (value: number) => Number(value.toFixed(3)).toString()
   const values = (value: ModelVector) => [value.x, value.y, value.z].map(format).join(' / ')
   return <section aria-label="Rig inspector" className={styles.panel}>
-    <header className={styles.panelHeader}><h2>{joint?.name ?? 'Rig Setup'}</h2>{joint && <p>Selected joint</p>}</header>
+    <header className={styles.panelHeader}><h2>{joint?.name ?? 'Skeleton'}</h2>{joint && <p>Selected joint</p>}</header>
     {children}
     <details className={styles.section}><summary className="cursor-pointer">Skeleton and Rest Transform</summary><dl className={styles.facts}>
       <dt>Joints</dt><dd>{joints}</dd>{joint && <><dt>Parent</dt><dd>{parent ?? 'Scene root'}</dd></>}

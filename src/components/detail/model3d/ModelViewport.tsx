@@ -55,7 +55,7 @@ const componentSelectionTools = MODEL_VIEWPORT_TOOLS.filter(({ id }) => id === '
 export function ModelViewport({ model, resource, lookup, selection, selections, isolated, onSelect, onSelectMany, pane, onPaneChange, controls, index, onUseView, workspace,
   onMeasurementChange, sourceDisabled, onSelectAll, onDeleteSelected, onOpenContextMenu,
   addAssets, candidate, onCandidate, canAddPrimitive, canAddModel, canAddSceneObject, onAddPrimitive, onAddModel, onAddCamera, onAddLight, editSelection, onEditPick, onExitEditMode, outputAspect = 1,
-  desktop, modelingContext, contextLabel, rigInstanceId, rigPreview, uvPreview, uvSelection, uvGizmo, surfacePaint, textureFacePick }: {
+  desktop, modelingContext, contextLabel, rigView, rigInstanceId, rigPreview, uvPreview, uvSelection, uvGizmo, surfacePaint, textureFacePick }: {
   desktop?: boolean; pane: ModelViewportPanePreferences; onPaneChange(patch: Partial<ModelViewportPanePreferences>): void
   controls: ModelViewportLayoutControls; index: number
   model: ModelClipEditor; resource?: Model3DResource; lookup: ModelResourceLookup; selection?: ModelSelection; selections: readonly ModelSelection[]; isolated?: readonly ModelSelection[];
@@ -72,6 +72,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   onExitEditMode?(): void
   modelingContext?: ModelingContextControls
   contextLabel?: string
+  rigView?: boolean
   rigInstanceId?: string
   rigPreview?: ModelRigPreview
   uvPreview?: Model3DData
@@ -91,7 +92,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   const [hoveredAxis, setHoveredAxis] = useState<ModelAxis | null>(null), [activeAxis, setActiveAxis] = useState<ModelAxis | null>(null)
   const size = viewportFrameSize(areaSize.width, areaSize.height, frameShape, outputAspect)
   const [requestedTool, setTool] = useState<ModelViewportTool>('select')
-  const inspectionTask = workspace !== 'modeling' && workspace !== 'animation' && workspace !== 'render'
+  const inspectionTask = rigView || workspace !== 'modeling' && workspace !== 'animation' && workspace !== 'render'
   const tools = inspectionTask || editSelection && editSelection.mode !== 'object' ? componentSelectionTools : MODEL_VIEWPORT_TOOLS
   const tool = tools.some(item => item.id === requestedTool) ? requestedTool : 'select'
   const [selectionStyle, setSelectionStyle] = useState<ModelSelectionStyle>('box'), [containment, setContainment] = useState<SelectionContainMode>('touching')

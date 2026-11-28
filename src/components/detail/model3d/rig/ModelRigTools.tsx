@@ -10,36 +10,39 @@ import { detailButton } from '../../DetailWorkspaceShell'
 import styles from '../ModelTaskWorkspace.module.css'
 import rigStyles from './ModelRigTools.module.css'
 
-export type RigTool = 'motion' | 'face' | 'ik' | 'wire'
-const toolOptions = [ ['motion', 'Motion Rig'], ['face', 'Face Rig'], ['ik', 'IK'], ['wire', 'Wire Parameters'] ] as const
+export type RigTool = 'motion' | 'face' | 'ik'
+const toolOptions = [ ['motion', 'Motion Rig'], ['face', 'Face Rig'], ['ik', 'IK'] ] as const
 const axes = ['x', 'y', 'z'] as const
 const zero = { x: 0, y: 0, z: 0 }
 type PreviewEdit = (change: (current: ModelRigPreview) => ModelRigPreview) => void
 
-/** Group pose, face, constraint and wiring actions in one rig Inspector.
- * FK/IK/morph changes stay in the test viewport. Exposed inputs use scene Undo. */
-export function ModelRigTools({ tool, onTool, data, instanceId, nodes, joint, preview, onPreview, onReset, eligibleTargets, onChange, disabled }: {
-  tool: RigTool; onTool(next: RigTool): void; data: Model3DData; instanceId: string; nodes: readonly ModelNodeInfo[]
+/** Show the current Animation task's controls. Pose changes stay in the test
+ * viewport. Skeleton wiring edits use the shared source command and Undo. */
+export function ModelRigTools({ task, tool, onTool, data, instanceId, nodes, joint, preview, onPreview, onReset, eligibleTargets, onChange, disabled }: {
+  task: 'skeleton' | 'pose'; tool: RigTool; onTool(next: RigTool): void; data: Model3DData; instanceId: string; nodes: readonly ModelNodeInfo[]
   joint?: ModelNodeInfo; preview?: ModelRigPreview; onPreview: PreviewEdit; onReset(): void
   eligibleTargets: ReadonlySet<string>; onChange(next: Model3DData): void; disabled: boolean
 }) {
+  if (task === 'skeleton') return <fieldset disabled={disabled} className={rigStyles.tools}>
+    <div className={styles.section}>
+      <h3>Wire Parameters</h3>
+      {joint ? <ModelExposedParameters data={data} targetPrefix={`model3d.content.instances.${instanceId}.nodes.${joint.id}.`}
+        eligibleTargets={eligibleTargets} wireNodes={nodes} onChange={onChange} />
+        : <p className={styles.muted}>Select a bone to expose its channels.</p>}
+    </div>
+  </fieldset>
   const canReset = !!preview && (Object.keys(preview.rotations).length > 0 || Object.keys(preview.morphWeights).length > 0 || !!preview.ik)
   return <section aria-label="Rig tools" className={rigStyles.tools}>
     <div role="group" aria-label="Rig tool" className={rigStyles.modes}>
       {toolOptions.map(([id, label]) => <button key={id} type="button" aria-pressed={id === tool} onClick={() => onTool(id)}>{label}</button>)}
     </div>
-    {tool !== 'wire' && <div className={rigStyles.previewBar}><span>Test pose</span>
+    <div className={rigStyles.previewBar}><span>Test pose</span>
       <button type="button" className={detailButton} disabled={!canReset} onClick={onReset}>Reset test pose</button>
-    </div>}
+    </div>
     <fieldset disabled={disabled} className="grid min-w-0 gap-3">
       {tool === 'motion' && <MotionRig joint={joint} preview={preview} onPreview={onPreview} />}
       {tool === 'face' && <FaceRig nodes={nodes} preview={preview} onPreview={onPreview} />}
       {tool === 'ik' && <IkRig nodes={nodes} joint={joint} preview={preview} onPreview={onPreview} />}
-      {tool === 'wire' && (joint ? <div className={styles.section}>
-        <h3>Wire Parameters</h3>
-        <ModelExposedParameters data={data} targetPrefix={`model3d.content.instances.${instanceId}.nodes.${joint.id}.`}
-          eligibleTargets={eligibleTargets} wireNodes={nodes} onChange={onChange} />
-      </div> : <p className={styles.muted}>Select a bone to expose its channels.</p>)}
     </fieldset>
   </section>
 }

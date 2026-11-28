@@ -1,8 +1,9 @@
-# 3D Rig Setup
+# Animation skeleton and pose tools
 
-Rig Setup uses the joint hierarchy and morph targets inventoried from the
-imported glTF revision. Select a joint in Skeleton to open its controls in
-the Inspector. Motion Rig applies a local XYZ rotation offset in degrees.
+Animation uses the joint hierarchy and morph targets inventoried from the
+imported glTF revision. In **Skeleton**, inspect joints and edit Wire Parameters.
+In **Pose / Face**, select a joint to test it in the Inspector. Motion Rig
+applies a local XYZ rotation offset in degrees. **Motion** opens the clip editor.
 Face Rig sets the weights of named morph targets on a supported mesh.
 For IK, select a tip with one or two consecutive bone parents, enable
 **Preview IK**, then set the target and pole offsets and the influence.
@@ -17,7 +18,7 @@ imported revision. The viewport applies it to its render-owned pose after
 sampling the model. The renderer projects the resulting joints, target and
 pole into the viewport overlay. Reset Test Pose clears the preview.
 
-Wire Parameters persists in the model content using the existing exposed
+Wire Parameters in **Skeleton** persists in the model content using the existing exposed
 parameter commands. To connect two rotations, select the destination joint,
 expose Rotation Z, choose another joint's Rotation Z as Wire Source and set
 the multiplier and offset. Choosing the manual source lets the exposed

@@ -14,7 +14,7 @@ export function modelOwnedChannels(layer: Layer): Set<string> {
 export function modelClipReadOnlyReason(layer: Layer, path: string): string | null {
   for (const [id, param] of Object.entries(layer.model3d?.content?.parameters ?? {})) {
     if (propertyPathsOverlap(path, param.target)) return `Driven by exposed input: ${param.name}.`
-    if (param.wire && path === `model3d.content.parameters.${id}.value`) return 'Driven by Wire Parameters in Rig Setup.'
+    if (param.wire && path === `model3d.content.parameters.${id}.value`) return 'Driven by Wire Parameters in Animation → Skeleton.'
   }
   if (layer.model3d?.content?.turntable.enabled && propertyPathsOverlap(path, 'model3d.rotation.y')) return 'Driven by the content turntable.'
   return Array.from(modelOwnedChannels(layer)).some(owned => propertyPathsOverlap(path, owned))

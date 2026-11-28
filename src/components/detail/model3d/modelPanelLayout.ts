@@ -5,12 +5,19 @@ import type { ModelWorkspace } from './modelWorkspaces'
 export const MODEL_PANEL_STORAGE_KEY = 'chorono.model3d.panels.v2'
 export const REQUIRED_MODEL_PANELS = ['explorer', 'viewport'] as const
 export const REQUIRED_MATERIAL_PANELS = [...REQUIRED_MODEL_PANELS, 'material-graph'] as const
-const shelves: Partial<Record<ModelWorkspace, string>> = { material: 'materials', rig: 'skeleton' }
-const secondary: Partial<Record<ModelWorkspace, string>> = { uv: 'atlas', texture: 'texture-image' }
+/** Skeleton and Pose share the former rig dock arrangement inside Animation. */
+export type ModelDockLayout = ModelWorkspace | 'animation-rig'
+const shelves: Partial<Record<ModelDockLayout, string>> = { material: 'materials', 'animation-rig': 'skeleton' }
+const secondary: Partial<Record<ModelDockLayout, string>> = { uv: 'atlas', texture: 'texture-image' }
 export const MATERIAL_PREVIEW_RATIO = .4
 
+/** Reuse the legacy rig layout profile so existing dock sizes and tabs survive. */
+export function modelDockProfile(layout: ModelDockLayout): string {
+  return layout === 'animation-rig' ? 'rig' : layout
+}
+
 /** List openable panels in compact navigation order for the active workspace. */
-export function modelPanelOrder(workspace: ModelWorkspace): string[] {
+export function modelPanelOrder(workspace: ModelDockLayout): string[] {
   if (workspace === 'render') return ['explorer', 'viewport', 'properties']
   const dock = ['viewport']
   if (workspace === 'material') dock.push('material-graph')
@@ -23,7 +30,7 @@ export function modelPanelOrder(workspace: ModelWorkspace): string[] {
 
 /** Initial 3D arrangement: one object tree at left, viewport in the middle,
  * and object properties at right. This is view state, not scene data. */
-export function createModelPanelLayout(workspace: ModelWorkspace = 'modeling'): DockNode {
+export function createModelPanelLayout(workspace: ModelDockLayout = 'modeling'): DockNode {
   const material = workspace === 'material'
   const shelf = shelves[workspace], companion = secondary[workspace]
   const viewport: DockNode = { kind: 'leaf', id: 'model-viewport', panels: ['viewport'], activeIndex: 0 }

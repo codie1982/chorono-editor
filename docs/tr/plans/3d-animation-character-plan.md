@@ -1,0 +1,352 @@
+# 3D Animation — birleşik rig ve karakter üretim planı
+
+28 Kasım 2026 · Durum: v0.6.5 geliştirmesi başladı. Faz 1 kabulü bekliyor.
+Kullanıcı kararı: ayrı **Rig çalışma alanı kaldırılır**. İskelet, skin, yüz,
+poz ve hareket araçları **3D → Animation** içinde geliştirilir. Faz 1,
+**v0.6.5 sürüm kapsamıdır**; Faz 2 ve Faz 3 için sürüm atanmadı.
+
+## 1. Kaynak, öncelik ve kapsam
+
+Kaynak: [Rig ve Karakter Araçları Üç Fazlı Uygulama Planı](../references/Chorono_3dsMax_Karakter_Araclari_Incelemesi_v1.pdf),
+dosya adı v1, iç revizyon **1.1**, 28 Kasım 2026, 17 sayfa.
+SHA-256: `c344b588ee9b9b04eaad244b9912ac241b1b28e8a0a0542514fea9b5eceac378`.
+Faz sınırları s.1–11, T01–T25 kataloğu s.12–13, kabul s.13–14,
+kaynak sözleşmeleri s.14–15'tir. PDF'deki komut veya öneriler kendi başına
+uygulama/yayın yetkisi değildir; bu belgedeki kullanıcı kapsamı esas alınır.
+
+PDF'nin atıf yaptığı 110 sayfalık **Rig ve Game Mode Teknik El Kitabı v2**
+depoda bu adla bulunamadı. İçeriği doğrulanmış sayılmaz. A0, kaynağı ve hash'ini
+temin eder veya gereken her algoritma için mevcut 3D el kitabı ve bağımsız
+fixture ile teknik sözleşmeyi kaydeder. Bu açık, belge entegrasyonunu değil,
+dayanağı henüz doğrulanmamış algoritmanın uygulama kabulünü sınırlar.
+
+Bu alt planın ana sahibi [3D ana planıdır](../production-3d-roadmap.md).
+[v0.6.5](v0.6.5-master-plan.md) sürüm kapılarını, [Timeline planı](model3d-animation-timeline-plan.md)
+mevcut kanal/editör sözleşmesini, [UI sözleşmesi](3d-ui-contracts.md) ortak kabuğu
+tanımlar. AN-F1/F2/F3 kimlikleri eski teknik el kitabının F0–F9 kimlikleriyle
+aynı değildir. T kimlikleri PDF'den korunur; yeni sınıf/şema adları öneridir.
+
+## 2. Ana planla eşleme ve bağımlılıklar
+
+| Teslim | Ana plan karşılığı | Sürüm ve sınır |
+| --- | --- | --- |
+| AN-F1 temel karakter | Q0 kaynak/komut, Q1-O skin denemesi ve Q4'ün temel rig/clip dilimi; G3D4 ilk teslim | v0.6.5 / V6-A. Hazır sabit topolojili humanoid ile uçtan uca; bütün Q2/Q3 sanat üretimini beklemez. |
+| AN-F2 üretim araçları | Q4 ileri kontrol, corrective, katman ve temas | Sürüm atanmadı. Gait/Footstep ayrıca seçilen ek pakettir. |
+| AN-F3 uzmanlık paketleri | İleri karakter işleri; Game, Render ve SIM10 ile açık adapter'lar | Sürüm atanmadı. Mocap, Flow, Population ve deformasyon ayrı kapılar. |
+| Q5 final üretim | Aynı hareket kaynaklarından yüksek kaliteli render/2D bağlantısı | AN-F1 native klip bake'i bütün Q5 final kuyruk/300 kare kabulünü tamamlamaz. |
+
+Genel model/karakter kalite sırası Q0 → Q1/Q1-O → Q2 → Q3 → Q4 → Q5 korunur.
+Yeni karar, temel Q4 dilimini hazır uyumlu modelle erkene alır; Q2/Q3 tamamlandı
+ilan edilmez. İlk fixture'ın kendi skin/morph/bind uyumluluğu zorunludur.
+Q1-O tek corrective iç denemesi ve Q2-D sınırlı kavrama fixture'ı korunur;
+bunlar genel Corrective Editor veya Contact Track teslimi değildir.
+
+AN-F1'in Game kabulü tek karakter + düz zemin + in-place idle/walk/run ve
+basit crossfade'dir. v0.6.5'te ortak component/Play/Stop üzerinde dar karakter
+önizleme adapter'ı teslim edilir; hazır yoksa A7'de geliştirilir. Bu kabul
+v0.9.0'a ertelenmez. Genel Game3D dünya/physics/query/navigasyon, iki oda,
+mobile dağıtımı ve tam state machine [v0.9.0](v0.9.0-master-plan.md) kapsamını
+korur. Mevcut gizli Game menüsü gerekçe gösterilerek kabul atlanmaz; Animation'dan
+**Game önizlemesi** girişi aynı Game oturumunu açar, ikinci runtime kurmaz.
+
+## 3. Çalışma alanı ve kaynak sahipliği
+
+Hedef Animation görev seçicisi **İskelet · Ağırlık · Poz/Yüz · Hareket**.
+A1'in ilk dilimi, üst düzey Rig Setup girişini kaldırdı. Kullanılabilen
+görevler Skeleton, Pose / Face ve Motion. Weight Paint, A3 ile açılır. İskelet ağacı ve rest
+incelemesi İskelet'e, geçici Motion Rig, Face Rig ve IK denemeleri Poz/Yüz'e
+taşınır. Wire Parameters İskelet'te açılır ve `content.parameters` içindeki
+kayıt biçimini korur. Corrective araçları F2'de Poz/Yüz'e eklenir.
+
+| Görev / işlem | Yazılan kaynak | Korunan sınır |
+| --- | --- | --- |
+| İskelet, rest/bind, kontrol ve socket kurulumu | Skeleton/Rig/Skin kaynak revizyonu | Playhead ve Auto Key rest düzenlemesini klibe çeviremez. |
+| Ağırlık | Kaynak vertex influence verisi | UV dikişinde çoğalan render vertex kaynağın ağırlığını alır; stroke tek Undo. |
+| Poz/Yüz önizlemesi | Geçici instance kontrol durumu | Set Key veya açık poz kaydı olmadan bind/statik kaynak değişmez. |
+| Hareket | Seçilen klibin kayıtlı kanalları | Klip örneği trim/hız/loop ayarları kaynak key'lerinden ayrıdır. |
+| Shot, final çıktı | Render sekansı ve job manifesti | Kaynak klibe dönüş açık Edit Source eylemidir. |
+| Game oynatma | Instance/controller durumu | Actor konumunu Movement yazar; Play/Stop authoring Undo'suna girmez. |
+
+Bind/rest veya topoloji değişimi bağlı skin/morph/clip için uyumluluk kontrolü
+yapar. F1'de uyuşmazlık açık Rebind gerektirir, otomatik retarget/migration
+vaadi yoktur. Paylaşılan varlık değişiminde kullanıcı sayısı ve Make Unique
+sunulur. Klip ve kontrol başına tek yazar doğrulanır. İç helper referansları
+clone'da eşlenir; dış prop ve ortak klip kendiliğinden kopyalanmaz/silinmez.
+
+## 4. UI/UX seçenekleri ve seçilen yaklaşım
+
+Hedef kullanıcı masaüstünde mouse/klavye veya kalemle karakter hazırlayan
+animatördür. React 18 / Next 14 ve mevcut dock/komut sistemi kullanılır.
+Yeni ürün teması oluşturulmaz; masaüstü planının lacivert/mavi semantik
+token'ları korunur. Eski antrasit/bakır 3D taslağı kabuğu yeniden boyamaz.
+
+| Seçenek | Kazanç / maliyet | Karar |
+| --- | --- | --- |
+| A — Animation içinde dört görev, ortak viewport/Inspector ve gerektiğinde timeline | Kurulum ve hareket aynı seçim/oturumda kalır; bağlam başlığı gerekir. | Seçildi. |
+| B — Her şeyi tek uzun Inspector'a yığma | Az navigasyon; rest, ağırlık ve key kontrolleri karışır. | Kullanılmayacak. |
+| C — Sadece sihirbazla rig kurma | İlk kullanıcıya yardımcı; tekrar düzenleme ve uzman akışını sınırlar. | Ana kabuk değil; F1'de isteğe bağlı başlangıç kontrol listesi. |
+
+### Yerleşim ve görünür bağlam
+
+```text
+3D > Animation > Karakter adı      [İskelet | Ağırlık | Poz/Yüz | Hareket]
+Kaynak: Karakter A / r3            Bağlam: Rest veya Clip: Walk / yerel ms
+Explorer / Project  | Viewport / çalışma kamerası | Inspector | araç sütunu
+                    | Timeline / Dope / Curve (Hareket; Poz'da isteğe bağlı)
+Durum: Bind geçerli / Rebind gerekli              Birincil görev eylemi
+```
+
+- İskelet: kemik ağacı ve anatomik L/R rolleri; joint ekle/parent/ayna,
+  rest yönü/uzunluğu, bind durumu. Döngü ve sıfır kemik uzunluğu alan yanında
+  tanı alır. F1 genel RigGraph editörü içermez.
+- Ağırlık: aktif kemik, influence listesi, kilitler, normalize durumu,
+  fırça gücü/yarıçapı ve sayısal vertex ağırlığı. Renk skalası yanında sayısal
+  değer vardır; seçili kemik sadece renkle anlatılmaz.
+- Poz/Yüz: FK/IK kontrol seçimi, sıfırla, aynı rig'de poz kaydı/uygula;
+  yedi yüz slider'ı ve nötre dön. Kurulum FK/IK profilini değiştirmek ile F2
+  animasyon içi Match/transition farklı eylemlerdir.
+- Hareket: mevcut nesne → grup → kanal ağacı, Set Key, klip/loop/crossfade;
+  sayısal eğriler ortak Curve Editor'ı kullanır. Quaternion bileşenleri dört
+  bağımsız skaler eğri gibi düzenlenmez. Boolean/renk için mevcut davranış korunur.
+- Her görevde tek baskın eylem (ör. Bind, Set Key, Bake); belge Apply/Cancel
+  mevcut oturum sınırıdır. Görev değiştirmek taslağı uygulamaz veya silmez.
+- Playhead, uygun seçim, açık belge ve Inspector hedefi korunur. Devam eden
+  fırça/drag tamamlanmadan görev değişiminde açık bitir/iptal yolu sağlanır.
+  Panel unmount'u kaynak veya taslak sahibi değildir.
+- Mevcut `rig` çalışma alanı bileşen state'idir. Kalıcı veri `ModelPanelDock`
+  içindeki `chorono.model3d.panels.v2.rig` yerleşim tercihidir. Geçerli eski
+  dock tercihlerini Animation/İskelet düzenine bir defa taşı. Seçim ve panel
+  durumu scene JSON/Undo dışında kalır.
+
+### Erişilebilirlik, dar ekran ve geri bildirim
+
+- Görev seçici etiketli tablist; oklar, Home/End ve görünür odak. Kemik
+  ağacında klavye aç/kapat/seç; ikonların erişilebilir adı ve durumu bulunur.
+- Ana eylemler ve araç hit alanları en az 44×44 CSS px; küçük timeline key'i
+  genişletilmiş hit alanı ve liste/sayı girişi alternatifi kullanır. 4/8 px
+  spacing, gruplar arası en az 8 px; normal metin en az 4.5:1, anlamlı
+  kontrol/odak çizgisi 3:1 kontrastla ölçülür.
+- Joint taşıma, parent atama, key zamanlama, liste sırası ve dock resize
+  için drag yanında menü/sayısal/klavye yolu vardır. Paint'e sayısal ağırlık
+  düzenleme alternatifi verilir. Pointer capture kaybı yarım kayıt bırakmaz.
+- 1440×900 ve 1280×800: üç dock; 820×560: Explorer/Inspector sekmeli veya
+  drawer, viewport ve timeline korunur. 390 px'de görev seçici açılır listeye
+  dönüşür; sayfa yatay taşmaz, timeline kendi zaman ekseninde pan yapabilir.
+  %200 zoom ve uzun Türkçe etiketler kesilmeden denenir.
+- Sabit başlık, drawer ve timeline odaklı kontrolü örtmez; drawer kapanınca
+  odak tetikleyiciye döner. Tam görünür odak ürün hedefidir; AA minimumu ile
+  AAA geliştirilmiş kriteri kabul raporunda karıştırılmaz.
+- İşlem feedback'i derhal görünür; ağır bind/bake'de progress, cancel ve
+  stale tanısı. Hatalar alan yanında ve çoklu hata halinde bağlantılı özette
+  gösterilir. Reduced motion'da gereksiz panel geçişleri kapatılır.
+- Sık değişen frame/brush verisi tüm dock'u güncelleyen genel Context'e
+  taşınmaz; mevcut dar abonelik/komut mekanizması kullanılır. Ağır panel
+  yalnız gerektiğinde yüklenir; büyük ağaç sanallaştırması ölçümle seçilir.
+
+UI/UX Pro Max arama kaydı (28 Kasım 2026): `desktop editor workspace navigation`
+→ ux/Sticky Navigation ve Keyboard Navigation; `dragging movements` →
+ux/Dragging Movements; `focus not obscured` → ux/AA Minimum ve AAA Enhanced.
+React `state preservation context` sonucu 19.2 etiketli olduğundan React 18'e
+özel API kanıtı sayılmadı; yalnız genel Context güncelleme önerisi kullanıldı.
+`quick-reference.md` §1–3 ve `pro-rules.md` kontrol edildi. Dock seçenekleri
+bu sonuçların ürün sentezidir, veri tabanının hazır Chorono tasarımı değildir.
+
+## 5. AN-F1 — v0.6.5 ayrıntılı iş sırası
+
+A0 envanteri kısmen doğrulandı. A1 kabuk dilimi v0.6.5 dalında uygulandı.
+A1 kaynak şeması ve A2–A8 ürün kabulü bekliyor. Mevcut modüller
+ve test kanıtı [kod denetiminde](#9-v060-kod-denetimi) kayıtlıdır.
+Uygulama sırası A0 → A1 → A2/A3 → A4 → A5 →
+A6 → A7 → A8 sırası; A2 ve A3 A1'in ortak kaynağını kullanır.
+
+| Kart | İş ve modül sınırı | Bağımlılık / kabul |
+| --- | --- | --- |
+| A0 Envanter ve teknik dayanak | [Kod denetimini](#9-v060-kod-denetimi) başlangıç al. V2 referans açığını, birim/matris sözleşmesini, humanoid fixture'ı ve Game adapter girişini doğrula. | Q0. Sayısal eşikleri, kullanılacak modülleri ve eksik işlerin sınırını fixturedan önce kaydet. |
+| A1 Kaynak/komut ve kabuk | Animation dört görevi, mevcut Rig panellerinin ve Wire Parameters'ın taşınması, sürümlü karakter kaynaklarına giriş ve ortak UI/MCP doğrulaması. | Kararlı bone/vertex ID, bind/source revision, Undo/Apply/Cancel. Masaüstü smoke menü, dar görünüm ve Wire kaydet/aç akışını Animation içinden doğrular. |
+| A2 İskelet ve kontrol | T01/T02 dar sürümde guide/joint, parent, zincir, ad, L/R/ayna, FK, root/pelvis, temel omurga ve analitik iki kemik IK. Mevcut 3D IK önizleme matematiğini kalıcı rig değerlendirmesine genişlet. Hedef seçimi ve tanı akışını 2D ile eşle. | A1. Ortak `dependencyOrder` ile döngü tanısı. Düzlemsel karşılaştırma, 3D pole, sıfır uzunluk, erişim dışı hedef ve ölçekli parent fixture'ları. |
+| A3 Bind ve ağırlık | Ağırlık işlevlerini 2D ve 3D kaynak köşeleriyle çalışacak biçimde genişlet. 3D bind/LBS, segment mesafesi, görünür yüzey seçimi ve seam eşlemesini ilgili 3D girişlerine bağla. | A1 ve Q1-O'nun bind/LBS sayısal fixture'ı. 2D eski sahne davranışı, 3D bind/pose ve Weight Paint ayrı doğrulanır. Q1-O tam Subdivision/corrective kabulü kendi Q1 bağımlılıklarını izler. |
+| A4 Temel yüz | Jaw joint ve eye yönleri; aynı topolojide mesh-local blink/smile deltasını skin öncesi uygula. Yedi kanallı örnek profil. | A2/A3. `jawOpen`, `eyeLookX/Y`, `eyeBlink.L/R`, `mouthSmile.L/R`; nötr, aralık ve L/R yazma kapsamı. Morph sculpt aracı şart değil. |
+| A5 Poz ve elle klip | T03 küçük poz kaydı; scalar/quaternion track, Set Key, süre, loop, iki klip crossfade. Mevcut Timeline/Dope/Curve genişler. | A4. Rastgele/reverse seek aynı pozu verir; eski Euler key anlamı ve çok tur bilgisi korunur. |
+| A6 Paket/clone/bake | T04/T24/T25: portable Character Package, validator, instance kopyası, joint ve face bake. | A5. Ham rig/klip korunur; baked kanalı solver tekrar yazmaz; missing asset/revision tanısı. |
+| A7 Dar Game önizlemesi | V6-M Play/Stop oturum sınırı içinde Character Package yükleme, tick/controller ve karakter çizim adapter'ı. Tek karakter/düz zemin, idle/walk/run in-place crossfade. | A6 ve V6-M. Mevcut `DesktopGameWorkspace` 2D kompozisyonu oynatır. Karakter paketi girişi ve Movement bağlantısı A7 işidir. Önceki tamamlanmış tick hızı, iki instance ve Stop temizliği doğrulanır. |
+| A8 Birleşik kabul | Paketlenmiş Electron, UI/MCP, destekli render, portable ve native runtime/compat kontrolü. | A0–A7. F1-01–07 ve aşağıdaki ölçümler gerçek kanıtla geçer; sürüm adayı commit'i kaydedilir. |
+
+Yeni domain işi `model3d` içindeki cohesive rig/skin/face/animation sahiplerinde;
+React/GPU/transport adapter'ları dış sınırda kalır. Önce mevcut public helpers
+aranır. 2D rig solver'ına z eklenmez; ortak matematik yalnız sözleşme eşitse
+kullanılır. Önerilen kaynak adları uygulanmış public API olarak ilan edilmez.
+
+## 6. Matematik, zaman ve veri sözleşmesi kapıları
+
+- 3D sahne yerleşimi Y-up dünya metresi kullanır. İçe aktarılan düğüm TRS'si
+  yerel glTF uzayındadır. Mevcut test IK hedefi ve pole normalize model
+  uzayındadır. A0, kalibre edilmiş dünya/rig yerel uzay dönüşümünü ve bind
+  matris düzenini kaydeder. Yeni IK kabulü uniform ölçek, non-uniform ölçek
+  ve shear sonuçlarını ayrı ölçer ve hedef profildeki destek sınırını gösterir.
+- Evaluator explicit `timeMs` alır; native saniye adapter'da çevrilir.
+  Duvar saati/geçmiş playback doğrudan poz sonucunun girdisi değildir.
+- Skeleton rotasyonu türlenmiş normalize quaternion; q/−q eşdeğerliği,
+  interpolation ve sıfır norm reddi tanımlanır. Eski Euler derece kanalları
+  korunur; örtük dönüşüm veya tur bilgisi kaybı olmaz.
+- F1 değerlendirme: klip/control örnekleme → face joint sürücüleri ve FK/IK
+  çözümü → nihai joint pozu; mesh-local face delta → skin. Baked joint/morph
+  kanalında canlı kontrol yazarı devre dışıdır. Static base'e evaluated frame yazılmaz.
+- Skin doğrulaması finite/nonnegative ağırlıklar, influence bütçesi,
+  normalize toplamı, rest/inverse-bind uyumu ve topology revision'ı kapsar.
+  LBS bağımsız fixture: `(2,0,0)` vertex, distal ağırlık 1, `(1,0,0)` pivotunda
+  Z +90° → `(1,1,0)`. Q1-O'daki tek otorite algoritma kullanılır.
+- Asset/klip instance kontrol durumu ayrıdır. Runtime sınıfı, GPU buffer ve
+  dense frame cache kaynak JSON/Undo'ya girmez. Cache bütçesi, invalidation ve
+  dispose/cancel/stale sahipliği A6'da belgelenir.
+- F2 ContactSpan aralığı `[start,endExclusive)`; world/targetLocal, slot,
+  anchor/pivot, influence ve çatışma politikası taşır. Kaynakta runtime adresi
+  tutulmaz; entity/generation instance binding'de çözülür. Authored contact ile
+  runtime foot plant aynı uca iki kilit yazamaz.
+
+## 7. AN-F2 ve AN-F3 ilerleme paketleri
+
+| Sıra | Paket / PDF araçları | Çıkış |
+| --- | --- | --- |
+| F2-A | T01/02 ileri anatomi/rest migration; T07 twist, pose koruyan IK/FK; Face Board/corrective, isteğe bağlı DQS profili | Seçili referans poz setinde ölçek, uzay, eklem hacmi ve iptal/rebind ölçümü. |
+| F2-B | T03 maskeli/mirrored kütüphane, T05 root/pelvis inceleme, T16 trajectory/ghost | Seçilmeyen kanallar korunur; root, pelvis ve görsel offset ayrıdır. |
+| F2-C | T10 katman ve T11 sınırlı Mixer | Maske, referans poz, uzay, override/additive, ağırlık, solo/mute ve time warp; kaynak korunarak mixdown. |
+| F2-D | T06 Contact Track, T17 prop/uzay geçişi | Önce world/statik prop; fixed/sliding/free, maintain offset, hedef kaybı/release; F2-01–05 kabulü. |
+| F2-E isteğe bağlı | T08 Gait Designer, T09 Footstep Planner | Tek humanoid/düz zemin, ortak faz ve adım planı, ContactTrack + clip bake; F2-06 ayrı kapı. |
+| F3-Mocap | T13 Workbench, T14 Wizard, T15 retarget | Ham kaynak/kalibrasyon korunur; eşleme belirsizliği, temas ve olay hataları ölçülür. |
+| F3-Flow | T12 Motion Flow | Geçiş pencereleri, zorunlu temas elemesi, sınır/seed/revision; Game state machine ayrı sahip. |
+| F3-Population | T21–23 Flow/Idle/Seat, Crowd ve varyasyon | Kimlik/slot sahipliği, görünüş-hareket-yerleşim ayrı seed/revision; navigation Game adapter'ıdır. |
+| F3-Deformasyon | T18–20 patch/strand/bulge/tendon; sonra seçilirse softbody | Önce poz tabanlı helper; gerçek solver SIM10 yaşam döngüsünde, kinematik fark tek uygulama. |
+
+F2'de gait gecikmesi diğer üretim araçlarını durdurmaz. F3 paketleri birbirini
+beklemez. Mocap formatları veya 3ds Max binary desteği kaynak listesinde
+anıldığı için desteklenmiş sayılmaz. Her yeni capability gerçek dosya ve
+runtime/render profiliyle doğrulanır.
+
+## 8. Kabul ve ilerleme kaydı
+
+| PDF kapısı | Fixture ve beklenen sonuç |
+| --- | --- |
+| F1-01 | Tek humanoid: parent/uzay, FK/IK, ölçekli parent; uç hedefte finite ve kararlı sonuç. |
+| F1-02 | Bind + ağırlık: normalize/kilit ve seam korunur; LBS sayısal fixture ve onaylı eklem pozları. |
+| F1-03 | Jaw/blink/smile/bakış birlikte; nötre dönüş ve tek uygulanan joint/morph hareketi. |
+| F1-04 | Poz/clip save/open ve Undo/Redo; kimlik/revision, matris ve sampled pose korunur. |
+| F1-05 | İki instance: kontrol ve zaman bağımsız; asset/dış hedef paylaşımı doğru. |
+| F1-06 | Idle/walk/run + crossfade Game önizlemesi; actor delta bir kez, Stop sonrası kaynak değişmez. |
+| F1-07 | F2/F3 modülleri kapalı/offline paket açılır ve oynar; ileri editöre runtime bağımlılığı yok. |
+
+A8 ayrıca eski Rig dock tercihini taşıma, dört görevde boş/tek/çoklu
+seçim, paint cancel, bozuk/missing asset, stale bind/bake, klavye-only,
+dar pencere, zoom, contrast ve reduced motion kanıtı alır. UI/MCP aynı kaynak
+komutunu ve tek Undo sınırını doğrular; yeni MCP/script capability'si için
+`skills/` ve public dokümanlar güncellenir.
+
+Sayısal eşikler A0'da fixture ölçeği ve hedef profiline göre uygulamadan önce
+kaydedilir: ağırlık toplam hatası, world-space uç/vertex hatası (metre), açısal
+hata, bind sapması ve preview/render/runtime poz farkı. Eşik gevşetilerek test
+geçirilmez. 24, 30 ve 30000/1001 FPS gösterimi; 0, orta, son geçerli kare,
+reverse ve rastgele seek; cold/warm cache ve yeniden açılış ölçülür.
+
+İlerleme kaydı her kart için durum **bekliyor / sürüyor / kabulü eksik /
+kabul edildi**, commit, fixture/hash, cihaz/backend, tolerans, ölçüm, kanıt
+yolu ve sınırlama taşır. Tarih verilmeden FPS/karakter kapasitesi vaat edilmez.
+Uygulamada `npm test`, `npm run mcp:build`, sunucu durdurularak `npm run build`;
+playback desteği değişirse `compatibility/playback.json` ve sibling
+`npm run compat:check -- --workspace ..` zorunludur. Paketlenmiş Electron
+smoke ve gerçek render kabulü sürüm adayında tekrarlanır.
+
+## 9. v0.6.0 kod denetimi
+
+28 Kasım 2026 · `codex/editor-v0.6.0` · `528a68b0a539584c350eaac8ef32b8863dd0263e`.
+Kaynak yolları bu commit'e göredir. Çalışma klasöründeki v0.10.0 farklı bir dal
+olduğu için sürüm kararı v0.6.0 kaynakları üzerinden denetlendi.
+
+| Kart | Kodda çalışan temel | Faz 1'de açık iş |
+| --- | --- | --- |
+| A0 · Envanter kısmen doğrulandı | `modelInventory.ts` içe aktarılan kemik, morph ve klip envanterini varlık revizyonuna bağlıyor. `content/types.ts` mevcut yerel TRS, kalibrasyon ve native klip sözleşmesini tanımlıyor. | V2 dayanağı, referans humanoid ve ölçü toleransları açık. Game paket ve tick girişini A7'den önce doğrula. |
+| A1 · Kabuk mevcut | `modelWorkspaces.ts` ayrı `rig` sekmesini kaydediyor. `ModelDetailWorkspace.tsx` Inspector, kemik ağacı ve overlay'i `rig` bağlamına bağlıyor. `modelRigWires.ts` mevcut kayıtlı bağlantıları doğruluyor. | Görevleri Animation'a taşı. Kaynak şeması, ortak karakter komutları ve MCP authoring eksik. `packages/desktop/smoke.mjs` bugün ayrı Rig Setup sekmesini bekliyor. Sahiplik tanısı ve yardım metnindeki eski girişi de güncelle. |
+| A2 · İçe aktarılan rig önizlemesi | `ModelRigWorkspace.tsx` kemikleri listeliyor ve rest TRS'yi okuyor. `applyModelRigPreview.ts` geçici FK ve bir/iki kemik IK uyguluyor. Analitik çözüm uniform dünya ölçeği istiyor. | Kemik ekleme/parent/ayna, sürümlü rest ve kontrol kurulumu, kaydedilen FK/IK ve ölçek tanıları eksik. |
+| A3 · İçe aktarılan skin oynatma | `ModelPose.ts` glTF'deki skinned mesh ve bind verisini renderer içinde taşıyor. Desktop smoke fixture'ı hazır ağırlıklı mesh açıyor. | Yerel bind, mesh köşe kimliğine bağlı ağırlık verisi, Weight Paint, normalize/kilit, seam eşlemesi, Rebind ve Undo eksik. Texture Paint'in stroke yaşam döngüsü örnek alınabilir. Ağırlık verisinin sahibi skin modülüdür. |
+| A4 · Morph önizlemesi | `ModelRigTools.tsx` hazır morph ağırlıklarını test pozuna yazıyor. `ModelComposition.ts` bu pozu yalnız inspection sırasında uyguluyor. | Jaw/eye ve blink/smile bağları, yedi kanalın kalıcı kaydı, keyleme ve aynı mesh üzerinde morph/skin kabulü eksik. Mevcut desktop fixture skin ve Smile hedefini farklı mesh'lerde taşıyor. |
+| A5 · Özel 3D klip editörü | `ModelContentTimeline.tsx`, `ModelClipDraft.ts` ve `ModelContentAnimation.ts` Timeline/Dope/Curve, sınırlı key türleri ve özel klip/Undo akışı veriyor. `ModelPose.ts` bir native klibi açık zamanda örnekliyor. | Poz kütüphanesi, kayıtlı kemik/control quaternion ve yüz kanalları ile iki klip crossfade eksik. Var olan `native.timeMs` key'i klibin saatini değiştirir. Joint rotasyonu veya morph ağırlığı authoring yerine geçmez. |
+| A6 · Sahne kaydı ve model instance | `modelClipIntegration.test.ts` portable sahne yeniden açılışını, model kopyasını ve tek Undo'yu kapsıyor. `ModelComposition.exportGlb()` mevcut kareyi `animations: []` ile aktarıyor. | Character Package, rig/clip bağımlılık doğrulaması, joint/morph bake ve bake edilmiş kanalların sahipliği eksik. Basic/native runtime boxed 3D çıktısını açıkça reddediyor (`modelCapabilities.ts`). |
+| A7 · 2D oynatma kabuğu | `DesktopGameWorkspace.tsx` mevcut kompozisyonu `ChoronoView` ile oynatıyor. `DesktopModeSelector.tsx` Game'i kullanıcı menüsünde açmıyor. | Karakter paketi, Animator/Movement ve tick/render adapter'ı ile Animation'daki önizleme girişi henüz yok. v0.9.0 genel Game3D bağımlılığı kurulmadan V6-A içinde teslim edilir. |
+| A8 · Mevcut regresyon doğrulandı | Aşağıdaki birim/entegrasyon ve Chrome kare karşılaştırmaları geçti. | F1-01–07, paketli Electron, gerçek humanoid zinciri ve karakter Game oturumu kabulü açık. |
+
+**Kabul kanıtı.** v0.6.0 kaynak arşivinde 73 hedefli test dosyasında 356 test
+geçti. İlk koşuda 354 test geçti. Yerel dinleme izni isteyen Render istemcisi
+dosyasındaki iki test ikinci koşuda geçti. Mevcut `3D-T2` Chrome fixture'ı
+11 zaman örneğinde 58 kontrolü geçti. Viewport, MCP PNG ve raster aynı
+örneklerde piksel eşitliği sağladı. Geri seek, portable yeniden açılış ve
+kaynağın değişmeden kalması da kontrol edildi. Fixture, özel 3D klip ve kutulu
+model akışını ölçer. Rigli karakterin Game oynatması ve paketli Electron
+AN-F1 kabulü açık kalır.
+
+Kardeş depo uyumluluk kontrolü geçti. Mevcut matris, Web Player/Runtime 0.2.0
+için kutulu 3D'yi koşullu, Android/iOS için desteksiz gösteriyor. Character
+Package desteği A7–A8 ile ayrıca ölçülür.
+
+F1-01, F1-04 ve F1-05 için IK önizleme, portable klip/Undo ve model instance
+kanıtları var. F1-02 ve F1-03 için hazır skin/morph oynatma doğrulandı. Bu
+beş kapı karakter kaynak komutları ve ortak humanoid fixture'ını bekliyor.
+F1-06 ve F1-07, Character Package ve Game oynatma yolunun kurulmasını bekliyor.
+
+**Faz 2 ve 3.** Wire Parameters'ın bağımlılık sırası, mevcut key zamanlaması
+ve 2D araçlar teknik başvuru olarak kullanılabilir. v0.6.0 kaynaklarında 3D
+Motion Layer Manager, Contact Track, Gait, retarget veya Character Package
+tüketen uzmanlık teslimi bulunmadı. AN-F2/F3 kabul durumları bekliyor.
+
+## 10. 2D IK ve skin ile ortak kullanım
+
+2D kaynak denetimi `codex/editor-v0.10.0` / `e96614e6`, 3D hedef karşılaştırması
+`codex/editor-v0.6.0` / `01614cbd` üzerinden yapıldı. Temel 2D IK kodu hedef
+dalda mevcut. Mesh2D skin ve ağırlık boyama `246af19f` ile v0.10.0 hattında
+eklendi. V6-A3'te gereken sayısal işlevler iki gerçek tüketicisi olan ortak bir
+modüle çıkarılır ve sürüm dallarına küçük değişiklik olarak taşınır.
+
+| Alan | Paylaşılacak parça | 3D uyarlaması |
+| --- | --- | --- |
+| A2 · Bağımlılık sırası | Her iki sürüm dalındaki `src/lib/core/graph/dependencyOrder.ts`. 2D rig, hedef ve eklem bağımlılıklarını bu sırayla değerlendiriyor. | 3D kemik/constraint kimliklerinden kenar üret. Engellenen zincirleri raporla. Mevcut Wire Parameters kanal doğrulaması ve kayıt düzeni korunur. |
+| A2 · IK ayarları ve tanı | 2D Link & IK'nin hedef seçimi, hedef hatası, tam açılma/katlanma, sıfır uzunluk ve geçersiz bağ durumları. Zincir uzunluğu ve aynı zamana tekrar gelme testleri. | `applyModelRigPreview.ts` üzerinden XYZ hedef/pole, yerel quaternion ve ölçek davranışı. 2D'nin sağ/sol bükülme işareti ve omuz/dirsek derece limitleri kendi düzlemine aittir. 3D eklem limitinin referans eksenleri ayrı tanımlanır. |
+| A3 · Ağırlık matematiği | `SkinWeights.ts` içindeki `setSkinWeight` ve `smoothSkinVertex` koordinat verisi kullanmaz. Kemik kimliği, skaler ağırlık, kilit kümesi ve komşu listesi yeterlidir. Add/Subtract/Replace hesaplarıyla beraber ortak modülün ilk adaylarıdır. | Modelin bind şeması, mantıksal vertex komşuluğu ve seam eşlemesi 3D'ye aittir. İlk düzenleme profilinin etki sınırı açıkça bildirilir. Fazla etkili import için açık tanı ve dönüştürme yolu gerekir. Boş etki ve tek pozitif ağırlık davranışı testle korunur. |
+| A3 · Fırça ve sayısal giriş | `MeshSkinPanel` akışı: aktif kemik, kilit, yüzdeyle sayısal atama, radius/güç/falloff ve Add/Subtract/Replace/Smooth. `SkinWeightOverlay` bir stroke boyunca vertex başına en büyük falloff'u başlangıç ağırlığına bir kez uygular. İptal ve tek Undo aynı davranışı izler. | 3D Texture Paint'in mevcut deforme yüzey projeksiyonu, derinlik ve örtülme hesapları yeniden kullanım adayıdır. Weight Paint çıktısı UV yaması yerine görünür kaynak vertex ID ve falloff olmalı. UV dikişinde çoğalan çizim köşeleri aynı mantıksal kaynak köşesini gösterir. |
+| A3 · Bind, başlangıç ağırlığı ve envelope | Rest kimliği, topology revision, eksik kemik ve geçersiz matris tanıları. 2D en yakın segmentten başlangıç dağılımı için skaler skor hesabı. | 2D Canvas affine matrisleri ve px mesafeleri kendi adapter'ında kalır. 3D inverse bind, 4×4 matris, kaynak birimi ve 3B segment mesafesi kullanır. Envelope, relative weight ve IK influence farklı etkiler. 3D envelope ancak render ve paket karşılığı belirlenirse açılır. |
+| F2 · Poz koruma ve temas | `matchPose.ts` görünen pozu yakalar, yeni kontrollerle tekrar çözer ve sonucu tek Undo ile uygular. `contact2d` yüzey hedefi, bırakma ve tek yazar ilkelerine örnek sağlar. | 3D Match, quaternion ve hedef/pole uzayıyla aynı dünya pozunu doğrular. Contact Track dünya, prop ve anchor uzaylarını ayrı taşır. Mevcut AN-F2 sırası geçerlidir. |
+
+Ortak ağırlık hesabına 2D `Layer`, `Matrix2D`, React veya Three.js bağımlılığı
+eklenmez. `SkinBinding.ts` ve `SkinEvaluation.ts` düzlemsel bağ/deformasyon
+adaptörleridir. 3D renderer bind ve animasyon verisini ayrı skin adapter'ına
+verir. Aynı ağırlık testleri kilitlerin korunmasını, toplamı ve komşu
+yumuşatmasını iki çağıranda doğrular. 3D ek test görünür deforme yüzey, UV
+dikişi, stroke iptali ve tek Undo'yu doğrular.
+
+Denetimde 2D rig, skin, overlay ve MCP/Script için 11 dosyada 71 test geçti.
+3D ortaklaştırma ve ürün kabulü uygulama sırasında doğrulanır.
+
+### 10.1. Mevcut işlevleri iki boyut için genişletme kararı
+
+28 Kasım 2026 kullanıcı kararı doğrultusunda aynı işlemi yapan mevcut
+işlevler genişletilir. Boyuttan bağımsız veriyi ortak işlev işler. Vektör,
+matris, açı ve görünürlük hesaplarını her mod kendi tipli girişiyle sağlar.
+Uygulama sırası A2 IK, A3 bind ve ağırlık, ardından iki modun regresyonudur.
+
+| İşlem | Ortak işlem | 2D hesabı | 3D hesabı |
+| --- | --- | --- | --- |
+| İki kemik IK | Bağımlılık sırası, zincir doğrulamasının ortak kısmı ve erişim tanısının durumları. Erişim aralığı gibi skaler işlemler, iki çözücüde sınır ve tekillik davranışı eşleştiğinde ortaklaştırılır. | `solveTwoBone` ile parent-local piksel, düzlem açısı, bend yönü ve omuz/dirsek limitleri. | `applyModelRigPreview.ts` içindeki mevcut analitik çözümden XYZ hedef/pole, bükülme düzlemi ve yerel quaternion işlemlerini 3D rig değerlendirmesine taşı. Sıfır uzunluk ve desteklenmeyen ölçek için tanı döndür. |
+| Bind ve deformasyon | Rest ve topoloji revizyonu kontrol akışı, influence doğrulama ve normalize ağırlıklar. Bind ve deformasyon aynı kare girdilerinden beslenir. | `SkinBinding` ve `SkinEvaluation`, mesh-local piksel ve Canvas sıralı affine matris. | Mesh-local XYZ ve 4×4 inverse bind matrisi. Kaynak, viewport ve çıktı pozları aynı deformasyon sırasını izler. |
+| Başlangıç ağırlığı | En yakın kemik etkilerini seçme, skorlama ve normalize etme. Mesafe ile yumuşatma yarıçapı aynı uzaydan gelir. | Mevcut 2D segment mesafesi ve piksel yarıçapı. | Gerçek XYZ segment mesafesi ve kalibre edilmiş model birimi. |
+| Weight Paint | Kaynak köşe ID'si, etki listesi, kilit, komşuluk ve köşe başına falloff ile çalışan `setSkinWeight`/`smoothSkinVertex` kuralları. Sayısal düzenleme ve fırça aynı ağırlık işlemini çağırır. | Ekrana çizilen Mesh2D köşelerini kaynak ID'ye çöz. | Derinlik ve kamera projeksiyonuyla görünür deforme köşeleri kaynak ID'ye çöz. UV dikişi kopyalarını aynı mantıksal köşeye eşle. |
+
+A2'de mevcut 3D analitik çözüm renderer içinden ayrılırken `Three.js`
+nesne okuma/yazma işi adapter'da kalır. Önizleme ve kaydedilen rig aynı
+3D çözümü çağırır. A3'te `SkinWeights.ts` içindeki bağımsız işlevler iki
+çağıranın kullandığı küçük bir modüle taşınır. 2D public girişleri kendi mevcut
+tipleriyle çalışır. 3D, erişim ve matris hesabını ayrı tipli girişlerden yapar.
+Ortak fırça işlemi konum bilgisi yerine hesaplanmış kaynak ID ve falloff alır.
+
+Kabulde eşdeğer bir düzlemde, birim ve eksen dönüşümü açıkça verilerek 2D ve
+3D iki kemik zincirlerinin uç noktası karşılaştırılır. Ardından düzlem dışı
+pole ve 4×4 bind örnekleri ayrı doğrulanır. Ağırlık fixture'ı her iki çağıranda
+kilitli payı, toplamı, etki sınırını ve yumuşatma davranışını ölçer. Mevcut
+2D kayıt/Undo/seek testleriyle 3D portable ve gerçek render kabulü birlikte
+çalışır. Bu karar A2/A3 paylaşımını genişletir. Poz koruyan animasyon içi
+IK/FK geçişi F2 işidir.

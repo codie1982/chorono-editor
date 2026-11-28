@@ -110,6 +110,7 @@ import { editPrimitiveMaterial, primitiveSlotSurface, type PrimitiveMaterialScop
 import type { ModelMaterial } from '@/lib/model3d/content/types'
 import { ModelRigInspector, ModelRigSkeleton } from './model3d/rig/ModelRigWorkspace'
 import { ModelRigTools, type RigTool } from './model3d/rig/ModelRigTools'
+import { ModelAnimationTasks, type ModelAnimationTask } from './model3d/ModelAnimationTasks'
 import type { ModelRigPreview } from '@/lib/model3d/rig/modelRigPreview'
 import { ModelAnimationTransport } from './model3d/ModelAnimationTransport'
 import { ModelExportWorkspace } from './model3d/ModelExportWorkspace'
@@ -147,6 +148,10 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
   }
   const toggleIsolation = () => setIsolatedKeys(current => current ? undefined : Array.from(selected.selectedIds))
   const [workspace, setWorkspace] = useState<ModelWorkspace>('modeling')
+  const [animationTask, setAnimationTask] = useState<ModelAnimationTask>('motion')
+  const inMotion = workspace === 'animation' && animationTask === 'motion'
+  const rigTask = workspace === 'animation' && animationTask !== 'motion' ? animationTask : undefined
+  const dockLayout = rigTask ? 'animation-rig' : workspace
   const [uvSet, setUvSet] = useState('UV0')
   const [uvPick, setUvPick] = useState(false)
   const [uvEditTarget, setUvEditTarget] = useState<{ objectId: string; meshId?: string; channelId: string; pointId?: string }>()
@@ -178,7 +183,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
   const viewportStorageKey = `chorono.modelViewport.v1.${JSON.stringify([session.source.composition.id, content.owner.id, workspace])}`
   const data = model.previewLayer.model3d!, assetKey = [...modelAssetIds(data), ...modelTextureAssetIds(data), candidate].join('|')
   const { width: outputWidth, height: outputHeight } = data.render ?? defaultModelRenderSettings()
-  const keyActions = workspace === 'animation' && model.timeline && model.context ? {
+  const keyActions = inMotion && model.timeline && model.context ? {
     canKey: new Set(modelChannels(data)),
     keyed: new Set(model.timeline.tracks.filter(track => track.keyframes.some(key => Math.abs(key.timeMs - model.playback.currentTimeMs) < .001))
       .map(track => track.target.replace(`layers.${content.owner.id}.`, ''))),
@@ -200,7 +205,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
     ? data.sceneObjects?.objects.find(object => object.id === selection.nodeId) : undefined
   const selectedNode = selectedResource?.inventory?.nodes.find(node => node.id === selection?.nodeId)
   const activeObject = selectedPrimitive?.name ?? selectedSceneObject?.name ?? selectedNode?.name
-  const inspectImportedSource = workspace === 'material' || workspace === 'texture' || workspace === 'animation' || workspace === 'rig' || workspace === 'uv'
+  const inspectImportedSource = workspace === 'material' || workspace === 'texture' || workspace === 'animation' || workspace === 'uv'
   const inspectorData = useMemo(() => inspectImportedSource && primary?.inventory && !primary.isExplicitEmptyScene
     ? withModelContent(data, primary.inventory) : data, [inspectImportedSource, primary, data])
   const instanceId = selectedNode && selection ? selection.instanceId : 'primary'
@@ -378,14 +383,14 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
   const rigNodes = selectedResource?.inventory?.nodes ?? []
   const selectedJoint = selectedNode?.kind === 'Bone' ? selectedNode : undefined
   const rigRevision = selectedResource?.inventory?.revision
-  const activeRigPreview = workspace === 'rig' && rigPreview?.instanceId === instanceId && rigPreview.revision === rigRevision ? rigPreview : undefined
+  const activeRigPreview = rigTask === 'pose' && rigPreview?.instanceId === instanceId && rigPreview.revision === rigRevision ? rigPreview : undefined
   const rigTargets = useMemo(() => {
-    if (workspace !== 'rig') return new Set<string>()
+    if (rigTask !== 'skeleton') return new Set<string>()
     const targets = new Set(modelChannels(inspectorData))
     const prefix = `layers.${content.owner.id}.`
     for (const timeline of draft.scene.timelines) for (const track of timeline.tracks) if (track.target.startsWith(prefix)) targets.delete(track.target.slice(prefix.length))
     return targets
-  }, [workspace, inspectorData, draft.scene.timelines, content.owner.id])
+  }, [rigTask, inspectorData, draft.scene.timelines, content.owner.id])
   useEffect(() => {
     if (!editSelection) return
     const object = data.modeling?.objects.find(value => value.id === editSelection.objectId)
@@ -775,7 +780,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
       change({ ...inspectorData, content: { ...content, instances: { ...content.instances, [instanceId]: next } } })
     } catch (failure) { model.setError(failure instanceof Error ? failure.message : String(failure)) }
   }
-  const taskInspector = {
+  const taskInspector: Partial<Record<ModelWorkspace, () => React.ReactNode>> = {
     uv: () => <ModelUvInspector target={activeObject} layouts={uvLayouts} layout={uvLayout} onSelect={setUvSet}>
       {(importedMeshes?.length || activeUv && uvChannel && uvPointId) ? <>
         {importedMeshes && importedMesh && <div className={taskStyles.section}>
@@ -873,21 +878,20 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
         onEdit={(layers, label) => editTextureSet({ ...textureSet, layers }, label)}
         onBrush={updateTextureBrush} />}
     </ModelTextureInspector>,
-    rig: () => <ModelRigInspector joint={selectedJoint} parent={rigNodes.find(node => node.id === selectedJoint?.parentId)?.name}
-      joints={rigNodes.filter(node => node.kind === 'Bone').length}>
-      <ModelRigTools tool={rigTool} onTool={setRigTool} data={inspectorData} instanceId={instanceId} nodes={rigNodes}
-        joint={selectedJoint} preview={activeRigPreview} onReset={() => setRigPreview(undefined)} eligibleTargets={rigTargets} onChange={change} disabled={stale}
-        onPreview={update => {
-          if (!rigRevision) return
-          setRigPreview(current => update(current?.instanceId === instanceId && current.revision === rigRevision
-            ? current : { instanceId, revision: rigRevision, rotations: {}, morphWeights: {} }))
-        }} />
-    </ModelRigInspector>,
     material: () => <ModelMaterialNodeLibrary key={materialTarget?.keyRoot} target={materialTarget} disabled={stale}
       onAdd={addMaterialNode} />,
     export: () => <ModelExportWorkspace data={data} resource={primary} lookup={lookup} name={session.layer.name} width={outputWidth} height={outputHeight} disabled={stale} />,
   }
-  const renderTaskInspector = (workspace === 'uv' || workspace === 'texture' || workspace === 'rig' || workspace === 'export' || workspace === 'material') ? taskInspector[workspace] : undefined
+  const renderTaskInspector = rigTask ? () => <ModelRigInspector joint={selectedJoint} parent={rigNodes.find(node => node.id === selectedJoint?.parentId)?.name}
+    joints={rigNodes.filter(node => node.kind === 'Bone').length}>
+    <ModelRigTools task={rigTask} tool={rigTool} onTool={setRigTool} data={inspectorData} instanceId={instanceId} nodes={rigNodes}
+      joint={selectedJoint} preview={activeRigPreview} onReset={() => setRigPreview(undefined)} eligibleTargets={rigTargets} onChange={change} disabled={stale}
+      onPreview={update => {
+        if (!rigRevision) return
+        setRigPreview(current => update(current?.instanceId === instanceId && current.revision === rigRevision
+          ? current : { instanceId, revision: rigRevision, rotations: {}, morphWeights: {} }))
+      }} />
+  </ModelRigInspector> : taskInspector[workspace]
   const registry = makeRegistry([
     { id: 'atlas', title: 'UV Layout', render: () => <ModelUvAtlas layout={uvLayout} mesh={uvMesh} imported={importedUv} channel={displayedChannel} pointId={uvPointId}
       selectedFaces={projection.selected} topology={displayedTopology} selection={uvSelection}
@@ -977,7 +981,8 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
           tiles: textureTileIds, commit: commitTextureStroke,
         } : undefined}
         contextLabel={workspace === 'render' ? undefined : activeObject}
-        rigInstanceId={workspace === 'rig' && rigNodes.some(node => node.kind === 'Bone') ? instanceId : undefined}
+        rigView={!!rigTask}
+        rigInstanceId={rigTask && rigNodes.some(node => node.kind === 'Bone') ? instanceId : undefined}
         rigPreview={activeRigPreview}
         addAssets={addAssets} candidate={candidate} onCandidate={setCandidate}
         canAddPrimitive={!stale && !!primary?.inventory && (data.modeling?.objects.length ?? 0) < MAX_PRIMITIVE_OBJECTS}
@@ -1023,7 +1028,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
           }
         }} />}
       </ModelViewportLayout></div>
-      {workspace === 'animation' && <ModelAnimationTransport model={model} />}
+      {inMotion && <ModelAnimationTransport model={model} />}
     </div> },
     { id: 'properties', title: workspace === 'render' ? 'Properties' : workspace === 'material' ? 'Node Library' : 'Inspector', render: () => <div className={styles.modelPanelScroll}>
       {renderTaskInspector ? renderTaskInspector() : <>
@@ -1080,7 +1085,11 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
   return <DetailWorkspaceShell desktop={desktop} session={session} main={main} draft={draft} dirty={model.dirty} draftError={model.error} clipMode
     focus={focused} onFocusChange={setFocused} onEscape={() => { if (!editSelection) return false; setEditSelection(null); return true }} onClose={onClose}>
     <ModelWorkspaceNavigation workspace={workspace} onWorkspace={next => { if (next !== 'modeling') setEditSelection(null); setWorkspace(next) }} />
-    <ModelPanelDock key={workspace} registry={registry} focused={focused} workspace={workspace} desktop={desktop} />
+    {workspace === 'animation' && !focused && <ModelAnimationTasks task={animationTask} onTask={next => {
+      if (next !== 'motion') model.playback.handlePause()
+      setAnimationTask(next)
+    }} />}
+    <ModelPanelDock key={dockLayout} registry={registry} focused={focused} layout={dockLayout} desktop={desktop} />
     {textureEditor && <ModelTextureDocumentEditor options={textureEditor} onClose={() => setTextureEditor(undefined)} />}
     {contextMenu && <ContextMenu x={contextMenu.x} y={contextMenu.y} onClose={() => setContextMenu(null)}
       items={buildModelSceneContextMenu({
