@@ -326,6 +326,24 @@ const painted = editImageDocument(source, {
 
 ## Kabul ve tekrar çalıştırma
 
+### v0.6.2 — Texture Mode grid ve piksel snap
+
+Doğrulanan kaynak `c76c450d` (`codex/editor-v0.6.2-texture-tools`).
+
+- Üretim `/texture` ekranında Chrome ile 32 px ızgara, katman önü/arkası,
+  Fit ve 850 px kompakt görünüm denetlendi. Artboard ve ızgara ölçümleri,
+  167 × 140 CSS px çift eksenli pan ve yüksek zoom sonrasında aynı kaldı.
+- Dikdörtgen seçim ve seçili pikselleri taşıma grid'e oturdu. Lasso ve
+  dikdörtgen uçları piksel snap ile tam belge piksellerine yuvarlandı.
+  Yakın/uzak grid hedefleri, kılavuzun eşit mesafedeki önceliği ve
+  grid görünürlüğünün snap üzerindeki etkisi doğrulandı.
+- Grid ayarları yeni belge açıldığında korundu. PNG'de beklenen saydam ve
+  boyalı pikseller bulundu. Kaynak paketinde kılavuz verisi doğrulandı.
+  Önceki kılavuz ve snap akışı ile gerçek 2D viewport kabulündeki 19
+  kontrol geçti.
+- `npm test -- --maxWorkers=4 --testTimeout=15000` **615 dosya ve 4386 test**
+  ile geçti. `npm run mcp:build` ve `npm run build` tamamlandı.
+
 ### v0.6.2 — Texture Mode kılavuzları ve snap
 
 Doğrulanan kaynak `6016e3dd` (`codex/editor-v0.6.2-texture-tools`).
