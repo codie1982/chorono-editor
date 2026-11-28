@@ -77,6 +77,10 @@ export class XFormModifier extends PolyModifier {
     const mesh = { ...input.mesh, ...meshConnectivity(vertices, faces, input.mesh.edges) }
     editableMeshSnapshot({ version: 1, topologyRevision: 0, positionRevision: 0, attributeRevision: 0,
       vertices: vertices.map(({ id, position }) => ({ id, position })), faces, edges: mesh.edges.map(({ id, vertices }) => ({ id, vertices })) })
-    return { ...input, mesh }
+    // Reversed corner order also reverses authored UV orientation metadata.
+    // Keep coordinate/point ownership intact so UV QA does not report a fold.
+    const uv = reflected ? { ...input.uv, channels: input.uv.channels.map(channel => channel.winding ? { ...channel,
+      winding: Object.fromEntries(Object.entries(channel.winding).map(([id, sign]) => [id, sign === 1 ? -1 as const : 1 as const])) } : channel) } : input.uv
+    return { ...input, mesh, uv }
   }
 }

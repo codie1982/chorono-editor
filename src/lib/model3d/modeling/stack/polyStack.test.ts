@@ -11,7 +11,9 @@ import { XFormModifier } from './XFormModifier'
 import { topologyFingerprint } from './contracts'
 import { primitiveRenderGeometry } from '../poly/PrimitiveRenderGeometry'
 import { modelBakeFrames } from '../../render/modelBakeTangents'
-import { editPrimitiveUv, primitiveUvSource } from '../../uv/primitiveUvChannels'
+import { editPrimitiveUv, primitiveUvSource, primitiveUvProjectionFaces } from '../../uv/primitiveUvChannels'
+import { buildUvTopology } from '../../uv/uvTopology'
+import { expectedUvWinding, inspectUvWinding } from '../../uv/uvWinding'
 import { editPrimitiveMaterial } from '../poly/primitiveMaterialSlots'
 import { parseSceneJson } from '../../../format/scene/SceneJsonConverter'
 import { emptyScene } from '../../../defaults'
@@ -110,6 +112,17 @@ describe('Q1-E retained-base modifier stack', () => {
       const target = base.vertices.find(value => value.id === vertex.id)!.position
       expect(new Vector3(vertex.position.x, vertex.position.y, vertex.position.z).distanceTo(new Vector3(target.x, target.y, target.z))).toBeLessThan(1e-10)
     }
+  })
+
+  it('reverses authored UV winding intent with reflected face loops without moving UV points', () => {
+    let data = source()
+    const input = stage(data), channel = input.uv.channels[0]
+    const expected = expectedUvWinding(buildUvTopology(primitiveUvProjectionFaces(input.mesh), channel, corner => channel.corners[corner.id])).get('f0')!
+    data = updatePrimitive(data, 'shape', value => ({ ...value, uv: { ...input.uv, channels: [{ ...channel, winding: { f0: expected } }] } }))
+    const reflected = stage(update(add(data, 'xform'), 'xform', { scale: { x: -1, y: 1, z: 1 } }))
+    expect(reflected.uv.channels[0].winding!.f0).toBe(-expected)
+    expect(reflected.uv.channels[0].points).toEqual(channel.points)
+    expect(inspectUvWinding(buildUvTopology(primitiveUvProjectionFaces(reflected.mesh), reflected.uv.channels[0], corner => reflected.uv.channels[0].corners[corner.id])).folded).toEqual([])
   })
 
   it('preserves UV/material edits across new stages and bakes prefixes with mask and source IDs', () => {

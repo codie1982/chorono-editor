@@ -359,7 +359,9 @@ inverse transpose ile taşınır. Kısmi seçili yüzde deforme polygonun flat n
 ortak `meshFaceAreaVector` ile yeniden hesaplanır; aynı alan vektörü mevcut
 triangulation ve Extrude tarafından da kullanılır. Tüm nesnede negatif
 determinant loop sırasını çevirir, vertex/face/corner/edge kimlikleri ve UV
-corner sahipliği korunur. Renderer Mikk tangent'larını son geometri/UV'den
+corner sahipliği korunur. Açık UV winding niyeti loop dönüşüyle birlikte işaret değiştirir; koordinatlar
+ve point sahipliği korunur. Böylece UV kalite denetimi geçerli yansımayı
+fold olarak işaretlemez. Renderer Mikk tangent'larını son geometri/UV'den
 üretir; işaret testi negatife dönüşü doğrular. Kısmi maskede negatif determinant
 bu profilde açıkça reddedilir. Kısmi deformasyonda yüzler arası genel collision
 analizi ayrı geometri denetimi olarak kalır.
