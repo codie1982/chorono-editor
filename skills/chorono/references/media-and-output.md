@@ -143,7 +143,7 @@ report it unsupported.
 
 Use `edit_model3d_modifier_stack({layerId,objectId,edit})` for a native 3D
 object's retained-base stack. Read the source and use its expectedRevision/readToken.
-`edit` supports add (`type: editPoly|select|xform|mirror`, stable new `id`), update
+`edit` supports add (`type: editPoly|select|xform|mirror|subdivision`, stable new `id`), update
 (`id,settings`), select (`id,vertexIds`), toggle (`id,enabled`), move
 (`id,direction:-1|1`, toward base/output), remove, applyThrough, and collapse.
 Storage order runs base to output. A Select row produces a hard vertex mask;
@@ -161,3 +161,14 @@ The default is -1 m. It preserves the source and adds a separate reflected copy,
 with reversed winding and inherited UVs/materials/mask. It does not bisect, weld
 or clip, and coincident/overlapping surfaces remain separate. Offset edits use
 the same native preview/Undo/save semantics as the other stack rows.
+
+Subdivision settings are `{levels,boundary,crease,edgeIds,inputFingerprint}`.
+Defaults: `1`, `edgeAndCorner`, `0`, `[]`, `""`. Levels are integers 0–4,
+shared by viewport and final output; 0 is identity. `edgeOnly` smooths an open
+boundary; `edgeAndCorner` also keeps vertices with one incident face fixed.
+UV0–UV3 use linear face-varying refinement, retaining seams and metadata.
+Explicit crease input edges need their current topology fingerprint; recapture
+after an incompatible upstream change. Sharpness 0–10 decays by one each level,
+with 10 infinite. This refines the finite cage, not exact limit patches.
+Output budgets can reject a level before allocation. Normals are regenerated,
+material slots inherit parent faces, and hard masks classify descendants only.

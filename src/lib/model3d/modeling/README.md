@@ -57,6 +57,7 @@ Kitap önerisiyle dalın sözleşmesi ayrıştığında uyarlamayı ve doğrulam
 | Q1-C · `POLY-EXTRUDE-001` ve M48 | Tek düzlemsel dışbükey yüz, tek segment. `p′ = p + d·n`, işaretli yerel metre. Son yüz kaynak yüz kimliğini taşır. Yan yüzlerde her UV kanalında U çevrenin normalize yay uzunluğu, V tabanda 0 ve uçta 1. | XZ birim Plane, +Y yönünde 2 m → 8 vertex, 12 kenar, 5 quad, dört kenarlı tek açık alt sınır. UV0/UV1, slot, seçim, no-op, self-intersection, stale revision, Commit/Cancel ve tekrar açma doğrulanır. Önceki aşamada konum değişirse replay çalışır. Hedef silinirse `Needs Rebind` verir. |
 | Q1-E · `MOD-STACK-001`, M47 ve M04 | Base → sıralı uygulamalar. Edit Poly kaydı, seçim maskesi ve XForm. İlk maske kararlı vertex kimliklerinde 0/1. XForm yerel pivotta `G·T·R·S·G⁻¹`, normal `normalize((A⁻¹)ᵀ n)`. | Maskede 0 değişimsiz, 1 tam dönüşüm. Disable gelen mesh ve maskeyi geçirir. Dönüşüm ve tersi konumu geri getirir. Singular matris reddedilir. Negatif determinant, winding ve tangent işaretinde doğrulanır. |
 | Q1-F · `MOD-MIRROR-001`, M01 | İlk kart yerel X ve düzlem ofseti kullanır. `p′ = p − 2n[n·(p−o)]`, `n` birim normal. Yansıyan kopyada winding, corner normal/UV ve slot aktarımını doğrula. | x=0 düzleminde (2, 3, −1) → (−2, 3, −1). İlk dikey akışta extrude edilmiş Plane, x=−1 m civarında ayrı kopya üretir. Bisect, seam weld ve çok eksen daha geniş M01 kartındadır. Orada yarım küp tek dikişli kapalı küpe dönüşür. |
+| Q1-F · `MOD-SUBDIVISION-001`, M16 | Catmull–Clark, ortak viewport/render Levels 0–4, edgeOnly/edgeAndCorner sınırı, explicit input edge'lerinde uniform semi-sharp crease. UV0–UV3 ayrı linear face-varying topolojidir. | Küp 8/12/6 → 26/48/24 → 98/192/96; Level 0 identity, boundary/corner ve crease stencil/decay, UV seam, slot, stable ID, Undo ve portable/raster. |
 
 Çekirdek sağ elli, Y-up ve metre kullanır. Radyan hesap katmanına aittir.
 Mevcut derece alanları ve `timeMs` korunur. Uzunluk, alan ve robust predicate
@@ -109,7 +110,7 @@ işleme uygun düzeyde doğrula. Yanlış veya eksik girdi atomik olarak reddedi
 
 M kimlikleri kitap kartıdır. İlk teslim yukarıdaki dört türün dar profilidir.
 Q1-D'de Target Weld, Dissolve ve Inset ayrı araç olarak ilerler. Q1-F'de
-Catmull–Clark, Shell, Bevel ve Array izler. Q1-G spline Extrude/Lathe/Sweep,
+İlk Catmull–Clark profili uygulandı; Shell, Bevel ve Array izler. Q1-G spline Extrude/Lathe/Sweep,
 Bend ve açık yol `DEF-PATH-001` kartlarını korur. Kitaptaki P seviyesi ile
 Chorono'nun Q teslim sırası ayrı kaynaklardan gelir.
 
@@ -493,3 +494,99 @@ yerel/ana Undo/Redo, portable kaydet/aç ve yeniden açılan kaynaktan 8485 bayt
 raster incelendi. Electron smoke eksik Playwright bağımlılığı nedeniyle
 çalışmadı; checkout'ta paket uygulama da bulunmuyor. Ayrıntılar
 [Mirror kabul kaydında](../../../../docs/acceptance/model3d-q1-f-mirror.json).
+
+## Q1-F · Subdivision ilk profili · 28 Kasım 2026
+
+`MOD-SUBDIVISION-001` / M16, ana el kitabı §8.3 fiziksel s. 31–32 ve
+Modifier el kitabı M16 fiziksel s. 17 temelinde uygulandı. Bu profil uniform
+Catmull–Clark kontrol kafesi refinement'ıdır. Exact limit patch, adaptive
+tessellation, ayrı viewport/render seviyesi, simple/bilinear geometri şeması,
+vertex sharpness, Chaikin crease ve M17 sculpt/multires ayrı teslimdir.
+Viewport ve final raster aynı kaynaktan aynı `levels` sayısını değerlendirir.
+
+Giriş `stack/SubdivisionModifier.ts` ve mevcut `polyModifierRegistry`'dir.
+`PolyModifier` / ortak `ModifierStack`, immutable `PolyStage` ve CPU checkpoint
+cache kullanılır. `stack/subdivision/catmullClark.ts` sadece eski bağlantı ve
+yerel metre pozisyonlarından F/edge/vertex stencillerini hesaplar. Face point
+köşelerin ortalaması, iç edge point `(P0+P1+F0+F1)/4`, valence n iç vertex
+`(F̄+2R̄+(n−3)P)/n` olur. R̄ eski edge orta noktalarının ortalamasıdır.
+Boundary edge orta noktaya, boundary vertex `(6P+Pprev+Pnext)/8` noktasına gider.
+`edgeAndCorner`, yalnız bir incident yüzlü boundary vertex'i sabit tutar;
+`edgeOnly` düzgün sınır eğrisini kullanır. Y-up/metre ve sağ elli winding sürer.
+
+Settings `{levels,boundary,crease,edgeIds,inputFingerprint}` v1 record içinde
+saklanır. Varsayılan `1, edgeAndCorner, 0, [], ""`'dir. Levels integer 0–4,
+crease 0–10 aralığındadır. Crease hedefleri input mesh'e bağlanır; tek scalar
+sharpness yalnız bu edge kümesine uygulanır. 0 etkisiz, 10 sonsuz keskinliktir.
+Diğer değerler her seviyede 1 azalır. İç edge, düzgün konumla midpoint arasında
+`min(1,s)` oranında karışır. Vertex dart (1 edge), crease (2 edge), corner
+(3+ edge) kuralını kullanır. Crease vertex stencil'i `3P/4+(Pprev+Pnext)/8`,
+corner stencil'i P'dir. Kural değişirken s≤1 olan ve kaybolan sharpness'lerin
+ortalaması parent/child stencil karışımını belirler. Sınırlar sonsuz sharp
+sayılır. Bu uniform kurallar ve boundary/FVar adları için birincil başvuru
+[OpenSubdiv](https://opensubdiv.org/docs/subdivision_surfaces.html), fractional
+transition için [Sdc crease](https://github.com/PixarAnimationStudios/OpenSubdiv/blob/release/opensubdiv/sdc/crease.cpp)'tır.
+
+`subdivisionTopology` eski her corner için `[old vertex, outgoing edge point,
+face point, incoming edge point]` quad'ını üretir. Eski vertex ID'si korunur.
+Yeni V/E/F/H ve UV point ID'leri stage/seviye/semantik parent rolünden,
+`generatedPolyIds` ile üretilir. Bu yardımcı Mirror'ın eski hash namespace ve
+çıktılarını değiştirmeden aynı bounded allocator'ı paylaşır. Input storage
+sırası, koordinat, boundary ve sharpness ID değildir. Sıralama code-unit
+karşılaştırması kullanır; sistem locale'i sonucu değiştirmez. Discrete
+topoloji/probe değişimi yeniden bağlama isteyebilir. Crease edge kümesi için
+input fingerprint kontrolü, yanlış parent üzerinde sessiz replay'i önler.
+
+Her seviye başlamadan V′=V+E+F, E′=2E+C, F′=C, C′=4C sayımları bütün istenen
+seviyeler için hesaplanır. 8192 vertex/yüz, 32768 corner, mevcut 2M doğrulama
+işi ve ±1e5 m koordinat sınırları aşılırsa kaynak yayınlanmaz. Non-manifold
+input mevcut editable admission tarafından reddedilir; otomatik split yoktur.
+Kaynakta Level 0 veya disabled kimlik geçişidir. Gelen hard maske geometriyi
+kırpmaz. Eski vertex üyeliği kalır; yeni edge/face point ancak bütün endpoint/
+corner parent'ları seçiliyse seçilir. null tümü, [] hiçbiri anlamını korur.
+
+`subdividedUvSource` UV0–UV3'ü position stencil'inden bağımsız
+`FVAR_LINEAR_ALL` ile böler. Eski UV değerleri sabit, face center ortalama,
+edge değerleri iki uç ortalamasıdır. UV midpoint yalnız aynı mesh edge'inde
+ve zaten aynı iki endpoint point ID'sini paylaşan taraflarda ortak olur.
+Explicit seam/cut iki tarafı ayırır; geometrik edge point ortak kalır.
+Pins eski corner'ın old-vertex descendant'ına, winding/policy/face slot'ları
+parent'ın bütün child yüzlerine gider. Stack pack eşleşmesinde parent corner
+j, member corner `(j+shift) mod n` child yüzüne eşlenir; child quad shift'i
+0 olur. Grup ID'si ve UV koordinat niyeti korunur. Her kanal mevcut
+`assertPrimitiveUvSource` ile doğrulanır. Yeni projeksiyon/pack yapılmaz.
+
+`subdivisionNormals` rafine kafesin alan ağırlıklı corner fan normallerini
+üretir; residual sharp crease fan'ı ayırır, UV seam normal'i bölmez. Kaynak
+custom normal bu aşamada yeniden hesaplanır; limit-surface türevi değildir.
+Final geometri/UV üzerinden mevcut Mikk tangent hattı kullanılır. Yeni
+quad'lar düzlemsel olmayabilir. Ortak `triangulateMesh` bu quad'ları basit
+dominant-plane projection ve deterministik diyagonal ile iki triangle olarak
+kabul eder. Edit topolojisine diyagonal eklenmez. Self-contact, sıfır alan ve
+düzlemsel olmayan diğer n-gon'lar hâlâ reddedilir. Extrude ve partial-mask
+XForm kendi planar-only önkoşulunu explicit korur. Render, picking, ölçüm ve
+portable/bake aynı quad sözleşmesini kullanır; kaynak formatı v5/modeling v2,
+editable v1 ve modifier record v1 kalır.
+
+UI Modifiers → Add modifier → Subdivision ve `ModelSubdivisionSettings`
+Levels, Boundary ve Crease sharpness kontrollerini sunar. Sayısal ve enum
+alanları mevcut `useModelCommandPreview` ile preview/Enter/Esc/Commit/Cancel
+kullanır. Levels 0'da input edge seçimi Capture crease edges ile bağlanır;
+Crease all input edges ve Clear crease edges refinemente de çalışır. Değişen
+input'ta açık recapture gerekir. Registry default/source komutu ve MCP
+`edit_model3d_modifier_stack` aynı evaluator'a gider. Yeni tool eklenmedi;
+capability/schema ve kanonik skill başvuruları güncellendi. Örnek:
+`edit:{kind:'add',type:'subdivision',id:'smooth'}` ve
+`edit:{kind:'update',id:'smooth',settings:{levels:2,boundary:'edgeOnly'}}`.
+Clone, Apply Through/Collapse ve Undo mevcut kaynak komutlarından geçer.
+Yayınlanmış Player/runtime için `editable-poly-3d` unsupported durumu sürer.
+
+`stack/subdivision.test.ts` analitik cube/boundary/crease stencillerini,
+beş native primitive'i, iki UV kanalı/ownership/seam/metadata/slot aktarımını,
+stable ID, dart/crease/corner, uniform decay, maskeyi, upstream/Needs Rebind,
+Mirror zincirini, bütçe/şema, nonplanar quad/planar-only edit koşulunu,
+portable/clone/Undo/bake/bounds/render ve Mikk tangent'lerini sınar. MCP action
+testi beşinci türün capability/dispatch/Undo/portable sözleşmesini doğrular.
+Üretim detay editörü fixture'ında preview/iptal/geçersiz fractional level,
+local/main Undo/Redo, crease capture/sharpness, disable, Collapse/Undo,
+refined face picking, kaydet/aç ve 18799 bayt uyarısız raster incelendi.

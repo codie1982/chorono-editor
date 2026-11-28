@@ -3,6 +3,7 @@ import { EditPolyModifier } from './EditPolyModifier'
 import { SelectModifier } from './SelectModifier'
 import { XFormModifier, defaultXFormSettings } from './XFormModifier'
 import { MirrorModifier, defaultMirrorSettings } from './MirrorModifier'
+import { SubdivisionModifier, defaultSubdivisionSettings } from './SubdivisionModifier'
 import { topologyFingerprint } from './contracts'
 import type { PolyStackContext, PolyStage } from './polyStackSource'
 
@@ -17,3 +18,5 @@ export const polyModifierRegistry = new ModifierRegistry<PolyStage, PolyStackCon
     create: record => new XFormModifier(record), defaults: () => ({ ...structuredClone(defaultXFormSettings) }) })
   .register({ descriptor: new MirrorModifier({ id: 'descriptor', type: 'mirror', version: 1, enabled: true, settings: {} }).descriptor,
     create: record => new MirrorModifier(record), defaults: () => ({ ...defaultMirrorSettings }) })
+  .register({ descriptor: new SubdivisionModifier({ id: 'descriptor', type: 'subdivision', version: 1, enabled: true, settings: {} }).descriptor,
+    create: record => new SubdivisionModifier(record), defaults: () => structuredClone(defaultSubdivisionSettings) })

@@ -36,7 +36,9 @@ const vector = (value: unknown): value is ModelVector => record(value) && only(v
 /** Validate portable JSON before building connectivity or allocating GPU data.
  * Admits 8192 vertices, 8192 faces, 32768 corners, 256 corners/face and a total
  * 2M face-pair validation workload. Holes, wire and non-manifold meshes are
- * rejected explicitly. Returns a borrowed-source, immutable evaluated mesh. */
+ * rejected explicitly. Simple nonplanar quads use deterministic projected
+ * triangulation for finite subdivision cages; other n-gons remain planar.
+ * Returns a borrowed-source, immutable evaluated mesh. */
 export function editableMeshSnapshot(source: EditableMeshSource): MeshSnapshot {
   if (!record(source) || !only(source, ['version', 'topologyRevision', 'positionRevision', 'attributeRevision', 'vertices', 'faces', 'edges'])
     || source.version !== 1 || !['topologyRevision', 'positionRevision', 'attributeRevision'].every(key => Number.isSafeInteger(source[key]) && Number(source[key]) >= 0)

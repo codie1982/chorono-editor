@@ -3,7 +3,7 @@ import { PolyModifier } from './PolyModifier'
 import type { ModelVector } from '../../content/types'
 import { meshConnectivity } from '../poly/meshConnectivity'
 import { editableMeshSnapshot } from '../poly/editableMeshSource'
-import { meshFaceAreaVector } from '../poly/meshTriangulation'
+import { meshFaceAreaVector, triangulateMesh } from '../poly/meshTriangulation'
 import type { PolyStage } from './polyStackSource'
 import { reverseUvPackGroupWinding } from '../../uv/pack/uvPackGroups'
 
@@ -68,6 +68,7 @@ export class XFormModifier extends PolyModifier {
       if (!count) return face
       let normal: ModelVector | undefined
       if (count !== face.corners.length) {
+        triangulateMesh({ ...input.mesh, vertices, faces: [face] }, { planarOnly: true })
         const area = meshFaceAreaVector(face.corners.map(corner => positions.get(corner.vertexId)!)), magnitude = Math.hypot(area.x, area.y, area.z)
         normal = { x: area.x / magnitude, y: area.y / magnitude, z: area.z / magnitude }
       }

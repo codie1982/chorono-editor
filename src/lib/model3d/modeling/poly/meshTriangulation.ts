@@ -32,13 +32,17 @@ export function triangulateConvexMesh(mesh: MeshSnapshot): readonly MeshRenderTr
   return triangles
 }
 
-/** Triangulate bounded, simple planar polygons in their dominant plane using
+/** Triangulate bounded, simple polygons in their dominant plane using
  * Newell's area vector and the existing earcut backend. Corner references and
  * input winding survive; generated diagonals remain render-only. Rejects holes,
- * self-contact, nonplanarity and degenerate output. Length tolerance is
+ * self-contact and degenerate output. Nonplanar quads are admitted for refined
+ * cages if their dominant projection is simple; the deterministic projected
+ * diagonal defines two triangles, not a bilinear patch. Other n-gons remain
+ * planar. planarOnly preserves strict planar edit-tool preconditions.
+ * Length tolerance is
  * max(1e-9 m, diagonal * 1e-8), with area tolerance its square. Callers admit
  * finite positions, valid corner references and the Q1 face/workload budgets. */
-export function triangulateMesh(mesh: MeshSnapshot): readonly MeshRenderTriangle[] {
+export function triangulateMesh(mesh: MeshSnapshot, options: { readonly planarOnly?: boolean } = {}): readonly MeshRenderTriangle[] {
   const positions = new Map(mesh.vertices.map(vertex => [vertex.id, vertex.position]))
   const result: MeshRenderTriangle[] = []
   for (const face of mesh.faces) {
@@ -52,7 +56,7 @@ export function triangulateMesh(mesh: MeshSnapshot): readonly MeshRenderTriangle
     const axis = Math.abs(nx) >= Math.abs(ny) && Math.abs(nx) >= Math.abs(nz) ? 0 : Math.abs(ny) >= Math.abs(nz) ? 1 : 2
     const ring = points.map(p => {
       const delta = [p.x - origin.x, p.y - origin.y, p.z - origin.z]
-      if (Math.abs(delta.reduce((sum, value, i) => sum + value * normal[i], 0)) > epsilon) throw new Error(`UNSUPPORTED: nonplanar face ${face.id}.`)
+      if (Math.abs(delta.reduce((sum, value, i) => sum + value * normal[i], 0)) > epsilon && (options.planarOnly || points.length !== 4)) throw new Error(`UNSUPPORTED: nonplanar face ${face.id}.`)
       return { x: delta[(axis + 1) % 3], y: delta[(axis + 2) % 3] }
     })
     for (let i = 0; i < ring.length; i++) {

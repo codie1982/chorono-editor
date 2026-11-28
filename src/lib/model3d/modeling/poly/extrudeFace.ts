@@ -27,7 +27,7 @@ export function extrudeFace(input: PolySurface, faceId: string, distance: number
   if (!face) throw new Error(`Needs Rebind: Extrude face ${faceId} is missing.`)
   const positions = new Map(input.mesh.vertices.map(vertex => [vertex.id, vertex.position]))
   const points = face.corners.map(corner => positions.get(corner.vertexId)!)
-  triangulateMesh({ ...input.mesh, faces: [face] })
+  triangulateMesh({ ...input.mesh, faces: [face] }, { planarOnly: true })
   const n = meshFaceAreaVector(points), origin = points[0]
   const magnitude = Math.hypot(n.x, n.y, n.z)
   n.x /= magnitude; n.y /= magnitude; n.z /= magnitude
