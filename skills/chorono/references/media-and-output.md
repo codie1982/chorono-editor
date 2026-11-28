@@ -245,3 +245,14 @@ XYZ degrees. Topology-preserving deforms retain UV/material/IDs and rebuild
 surface normals. Source snapshots and typed rows remain editable, portable and
 Undoable. These are bounded native authoring/output profiles, not new standalone
 Player/runtime support. See the modeling README for source schema and limits.
+
+Experimental native `skin` stack rows implement the Q1-O static organic trial.
+They are separate from imported glTF rig previews. Settings contain one typed
+NativeSkinSourcev1: object-local stable bones, rigid restLocal then poseDelta,
+explicit inverseBind/fingerprints, normalized≤4 influences by source vertex ID
+and sparse bind-space corrective targets (optional local-angle drivers).
+Rest/topology changes require explicit rebind; unweighted vertices stay at rest.
+Use native Rig Setup or the same fresh-read-gated modifier stack command.
+Portable Chorono JSON retains the editable rig recipe; current-pose GLB bakes
+native posed geometry and reports that it omits native skeleton/weight/target
+assets. No new keyframe engine, DQ, brush, IK or Player/runtime support is claimed.

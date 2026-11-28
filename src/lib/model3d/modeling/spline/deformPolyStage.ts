@@ -1,7 +1,9 @@
+import { meshElements, meshBorderEdges } from '../poly/meshSnapshot'
+import { meshSignedVolume } from '../poly/meshVolume'
 import { Vector3 } from 'three'
 import type { ModelVector } from '../../content/types'
 import type { PolyStage } from '../stack/polyStackSource'
-import { meshFaceAreaVector } from '../poly/meshTriangulation'
+import { meshFaceAreaVector, triangulateMesh } from '../poly/meshTriangulation'
 import { meshSnapshotToEditableSource } from '../poly/editableMeshSource'
 import { assertMeshSelfIntersectionFree } from '../poly/extrudeCollision'
 
@@ -25,5 +27,11 @@ export function deformPolyStage(input: PolyStage, map: (p: ModelVector, id: stri
   })
   const mesh = { ...input.mesh, vertices, faces }
   meshSnapshotToEditableSource(mesh); assertMeshSelfIntersectionFree(mesh, 1e-8, label)
+  const halves = new Map(mesh.halfEdges.map(h => [h.id, h])), openFaces = new Set(meshBorderEdges(mesh).map(e => halves.get(e.halfEdgeIds[0])!.faceId))
+  const oldTriangles = triangulateMesh(input.mesh), triangles = triangulateMesh(mesh)
+  for (const component of meshElements(mesh)) if (!component.some(id => openFaces.has(id))) {
+    const ids = new Set(component), old = meshSignedVolume(input.mesh, ids, oldTriangles), next = meshSignedVolume(mesh, ids, triangles)
+    if (Math.abs(next) <= 1e-24 || Math.sign(next) !== Math.sign(old)) throw new Error(`${label} collapses or inverts a closed component.`)
+  }
   return { ...input, mesh }
 }

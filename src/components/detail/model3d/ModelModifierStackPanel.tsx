@@ -1,4 +1,6 @@
 'use client'
+import { ModelNativeSkinSettings } from './rig/ModelNativeSkinSettings'
+import type { NativeSkinSource } from '@/lib/model3d/modeling/organic/nativeSkinSource'
 import type { Layer } from '@/lib/types'
 import { ModelCurveSourceControls } from './ModelCurveSourceControls'
 import { useState } from 'react'
@@ -42,7 +44,7 @@ export function ModelModifierStackPanel({ data, object, selection, tool, splineS
       <select aria-label="Add modifier" value="" disabled={tool.active || records.length >= 32} className={`${button} bg-slate-800`} onChange={event => {
         if (!event.target.value) return
         const id = `mod_${crypto.randomUUID().replaceAll('-', '')}`
-        tool.execute({ kind: 'add', type: event.target.value as 'editPoly' | 'select' | 'xform' | 'mirror' | 'subdivision' | 'shell' | 'bevel' | 'array' | 'splineExtrude' | 'sweep' | 'lathe' | 'bend' | 'pathDeform', id }); setActiveId(id)
+        tool.execute({ kind: 'add', type: event.target.value as 'editPoly' | 'select' | 'xform' | 'mirror' | 'subdivision' | 'shell' | 'bevel' | 'array' | 'splineExtrude' | 'sweep' | 'lathe' | 'bend' | 'pathDeform' | 'skin', id }); setActiveId(id)
       }}><option value="" disabled>Choose…</option>
         {polyModifierRegistry.list().map(item => <option key={item.type} value={item.type}>{item.label}</option>)}
       </select>
@@ -70,6 +72,7 @@ export function ModelModifierStackPanel({ data, object, selection, tool, splineS
       <legend className="font-semibold">{polyModifierRegistry.get(active.type).descriptor.label} settings</legend>
       {['shell', 'bevel', 'splineExtrude', 'sweep', 'lathe', 'bend', 'pathDeform'].includes(active.type) && <ModelModifierFields descriptor={polyModifierRegistry.get(active.type).descriptor} settings={settings} measure={measure} onChange={patch} />}
       {['splineExtrude', 'sweep', 'lathe', 'pathDeform'].includes(active.type) && <ModelCurveSourceControls kind={active.type} settings={settings} sources={splineSources} measure={measure} onChange={patch} />}
+      {active.type === 'skin' && <ModelNativeSkinSettings source={settings.source as NativeSkinSource} mesh={evaluatePolyObject(object, records.indexOf(active)).mesh} measure={measure} onChange={source => patch({ source })} />}
       {active.type === 'array' && <><p>Mesh-local occurrences · source included · independent topology</p><ModelArrayFields settings={settings} measure={measure} onChange={patch} /></>}
       {active.type === 'subdivision' && <ModelSubdivisionSettings object={object} id={active.id} settings={settings} selection={selection} tool={tool} />}
       {active.type === 'mirror' && <>

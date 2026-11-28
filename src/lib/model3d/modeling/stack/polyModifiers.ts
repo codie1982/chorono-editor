@@ -1,3 +1,5 @@
+import { SkinModifier } from './SkinModifier'
+import { createNativeSkin } from '../organic/nativeSkinBinding'
 import { BendModifier, defaultBendSettings } from './BendModifier'
 import { PathDeformModifier, defaultPathDeformSettings } from './PathDeformModifier'
 import { SplineGeneratorModifier } from './SplineGeneratorModifier'
@@ -46,3 +48,6 @@ polyModifierRegistry.register({ descriptor: new BendModifier({ id: 'descriptor',
   create: record => new BendModifier(record), defaults: () => ({ ...defaultBendSettings }) })
 polyModifierRegistry.register({ descriptor: new PathDeformModifier({ id: 'descriptor', type: 'pathDeform', version: 1, enabled: true, settings: {} }).descriptor,
   create: record => new PathDeformModifier(record), defaults: () => structuredClone(defaultPathDeformSettings) })
+
+polyModifierRegistry.register({ descriptor: new SkinModifier({ id: 'descriptor', type: 'skin', version: 1, enabled: true, settings: {} }).descriptor,
+  create: record => new SkinModifier(record), defaults: input => ({ source: createNativeSkin(input.mesh) }) })

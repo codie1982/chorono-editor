@@ -797,3 +797,72 @@ axis/seam, circular closed frame/Euler0, straight identity, Sweep/Path eşdeğer
 mask/immutability/bütçe testlerini; `splineCommands.test.ts` bütün beş araçta iki
 UV/material, Undo/Redo, portable/draft/clone/Collapse ve tangent testlerini taşır.
 Yayınlanmış Player/runtime desteği değişmedi; native/rendered source profilidir.
+
+## Q1-O / Native organik deneme · deneysel ilk profil
+
+Başvuru: ana kitap§14.1–14.3 s.58–59,§15.1–15.6 s.62–65; modifier kitabı
+M36/M37 s.22. Q1-O tam Q4 rig/animasyon paketi değildir. Native mesh üstünde
+static rest/bind/pose, LBS ağırlık ve bind-space corrective denemesidir. İçe
+aktarılmış glTF'nin revision-bound skeleton/morph ve inverse bind verisi eski
+adaptöründe kalır; bu deneme onları yeniden hesaplamaz.
+
+Giriş `organic/nativeSkinSource.ts` içindeki NativeSkinSource v1'dir. `skin`
+modifier settings yalnız `{source}` taşır. Bone ID nesne+bone kapsamında kalıcı;
+name/storage sırası bağ değildir. Bone rigid restLocal ve poseDelta(position m,
+XYZ Euler degrees), parentId, deform ve displayLength taşır. FK
+`J=Jparent·Rest·Delta`; mevcut native `modelPlacementMatrix` positive uniform
+TRS matematiği scale1 ile kullanılır. 2D rigid artwork rig'i piksel/tek açı ve
+follower offset taşır; LBS/3D IBM sözleşmesi yoktur, bu yüzden Vec2 cast edilmez.
+
+Bind, ayrı `inputFingerprint`, locale bağımsız `restFingerprint` ve bone ID→
+column-major16 sayı inverseBind kaydıdır. İlk bağ rest'te yapılır; read bind'i
+asla yeniden üretmez. Nesneye ait skeleton ile mesh aynı yerel placement'ı
+paylaşır; `S=Jpose·inverseBind`, renderer ortak object/scene/world matrisini bir
+kez uygular. Bağımsız world-parent skeleton bu ilk profilin dışındadır. Rest
+veya parent değişince Needs Rebind gelir; **Rebind to Rest · reset pose** açık
+komutla pose delta'ları sıfırlar ve bind'i yakalar. Topoloji değişimi eski
+indeksleri çalıştırmaz. Rebind kayıp vertex weight/morph hedefini tahmin etmez;
+explicit temizleme/transfer gerekir. Bone rename/reorder bağları korur.
+
+Ağırlıklar mantıksal vertex ID'sindedir; UV seam render kopyaları aynı pozisyonu
+alır. Her entry pozitif, sonlu, toplam1±1e−8 ve en fazla4 deform influence'tur.
+Eksik entry rest/morph pozisyonunda kalır. Auto distance weights rest head-tail
+segmentlerine inverse squared distance ile en yakın4 kemiği kullanır; anatomik
+binding garantisi yoktur. Numeric replace kalan bütçeyi orantılı dağıtır,
+en güçlü3 diğer influence ve ID tie sırası korunur. Weight lock/brush/DQ/IK ve
+weight transfer Q4 kapsamındadır; mevcut kilit varmış gibi davranılmaz.
+
+CorrectiveMorph max8 adet id/name/space:'bind'/weight ve sparse vertex delta
+kaydıdır; toplam8192 delta. `p_morph=p+ΣαΔp`, ardından LBS uygulanır. İsteğe
+bağlı driver boneId/local pose Euler axis/from/to aralığını clamp ederek target
+weight ile çarpar. Pose-space delta veya otomatik anatomik corrective değildir.
+Aynı vertex sayısı yeterli sayılmaz; topoloji/ID fingerprint zorunludur.
+
+`deformPolyStage` immutable input üzerinde tek hesap, hard0/1 maske, sabit
+vertex/edge/face/corner IDs, UV0–UV3 ve slot aktarımını sağlar. Normaller final
+yüzeyden flat yeniden kurulur; özel normal alanı korunmaz. Ortak
+`meshSignedVolume` Shell ve deform kapalı-component yön/çökme kabulünde kullanılır;
+mesh/UV ve2M collision bütçesi yayın öncesi geçer. Rest skin matrisleri identity'ye
+1e−12 içinde eşitse input pozisyonu aynen döner. Runtime matris/normal ve preview
+sonuçları scene JSON/Undo kaydında tutulmaz.
+
+Rig Setup native nesnede aynı stack preview/command hattını açar. Mevcut Skeleton
+paneli typed native rest-node adapter'ıyla kullanılır; projected joint head/tail
+guide'ları actual posed object matrix/camera ile çizilir ve çıktıdan ayrıdır.
+Mode, seçili kemik/vertex ve highlight sahne dışıdır. Undo ile silinen seçimin
+fallback'i inspector/tree/viewport'ta tek `resolveNativeBone` politikasındadır.
+Add organic Skin iki bone rest oluşturur; child oluşturma explicit rest bind ve
+pose reset içerir. Pose/Rest sayıları, normalized weights, corrective ve local
+angle driver aynı Enter/Esc / Commit rig / Cancel rig lease'inde düzenlenir.
+Modeling'deki Skin inspector aynı kontrolleri kullanır. Apply tek ana Undo'dur.
+
+Portable kaynak bones/weights/IBM/morph tarifini korur; clone bağımsız kopyalar.
+Collapse final mesh'i bake eder, Undo eski tarifi getirir. GLB current-pose
+profilinde native skeleton/weights/morph asset'i oluşturulmaz; CPU sonucu posed
+mesh olarak gider. Export preflight bunu açık geometry conversion notuyla
+bildirir. Yayınlanmış Player/runtime uyumluluğu değişmedi; bu native/static
+rendered denemedir. `nativeSkin.test.ts` rest identity, rigid pose, ortak world
+TRS'nin tek uygulanması, normalized weights, rest/topoloji rebind, independent
+IBM, bind-before-Skin ve angle driver testlerini taşır.
+`nativeSkinCommands.test.ts` Subdivision→Skin, iki UV/material, native Undo/Redo,
+portable/draft/clone/Collapse/tangent, projected skeleton ve export notunu sınar.

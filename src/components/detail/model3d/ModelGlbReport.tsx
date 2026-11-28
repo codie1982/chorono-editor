@@ -22,6 +22,7 @@ export function ModelGlbReport({ report, error, waiting, onSave }: {
       <p className={styles.muted}>{report.materials.length
         ? `${report.materials.length} visible materials · ${report.timeMs} ms`
         : 'No visible mesh materials at this frame.'}</p>
+      {!!report.geometryNotes?.length && <ul aria-label="GLB geometry conversion" className={styles.muted}>{report.geometryNotes.map((note, i) => <li key={i}>{note}</li>)}</ul>}
       {!!report.uvLayouts?.length && <details>
         <summary>UDIM export mapping</summary>
         <p className={styles.muted}>GLB keeps the mesh UV coordinates and applies the material texture’s wrapping mode. Tile dimensions and pack locks stay in the Chorono project.</p>

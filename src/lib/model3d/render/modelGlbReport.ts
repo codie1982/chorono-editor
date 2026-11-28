@@ -1,3 +1,5 @@
+import type { Model3DData } from '../types'
+import { nativeSkinRecord } from '../modeling/organic/nativeRigState'
 import { Mesh, MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial, ShaderMaterial, type BufferGeometry, type Material, type Object3D } from 'three'
 import { MODEL_TEXTURE_INPUTS } from '../material/materialTextureInputs'
 import { sameModelTextureSampling } from './ModelGraphTextures'
@@ -25,6 +27,7 @@ export interface ModelGlbReport {
   materials: readonly GlbMaterialReport[]
   blockers: readonly string[]
   uvLayouts?: readonly GlbUvLayout[]
+  geometryNotes?: readonly string[]
 }
 
 /** Compare prepared channels against the metallic/roughness sampler shared
@@ -108,4 +111,13 @@ function materialEntries(material: Material, convertNormal: boolean): GlbMateria
   if (material.alphaMap) entries.push({ feature: 'Separate alpha map', status: 'unsupported',
     detail: 'GLB reads coverage from the Base Color image alpha.' })
   return entries
+}
+
+
+/** Report native organic source conversion before current-pose GLB export.
+ * Native CPU LBS writes posed mesh vertices; editable skeleton/weights/morphs
+ * remain in portable Chorono source and are not exported as glTF rig assets. */
+export function nativeGlbGeometryNotes(data: Model3DData): readonly string[] {
+  return (data.modeling?.objects ?? []).filter(object => object.visible !== false && object.renderable !== false && nativeSkinRecord(object)).map(object =>
+    `${object.name}: Native Skin and corrective morphs are baked into the current mesh pose. Editable bones, weights and targets stay in the Chorono project; this GLB profile does not export a native skeleton.`)
 }
