@@ -168,7 +168,7 @@ A6 → A7 → A8 sırası; A2 ve A3 A1'in ortak kaynağını kullanır.
 | A3 Bind ve ağırlık | Ağırlık işlevlerini 2D ve 3D kaynak köşeleriyle çalışacak biçimde genişlet. 3D bind/LBS, segment mesafesi, görünür yüzey seçimi ve seam eşlemesini ilgili 3D girişlerine bağla. | A1 ve Q1-O'nun bind/LBS sayısal fixture'ı. 2D eski sahne davranışı, 3D bind/pose ve Weight Paint ayrı doğrulanır. Q1-O tam Subdivision/corrective kabulü kendi Q1 bağımlılıklarını izler. |
 | A4 Temel yüz | Jaw joint ve eye yönleri; aynı topolojide mesh-local blink/smile deltasını skin öncesi uygula. Yedi kanallı örnek profil. | A2/A3. v0.6.5 statik ilk dilim uygulandı. [Yüz kaynağı ve kullanım](#14-a4-temel-yüz-kontrolleri). Klip keyleme A5 kapsamında. |
 | A5 Poz ve elle klip | T03 adlandırılmış pozlar, scalar yüz ve quaternion eklem key’leri, mevcut süre/loop ve iki klip geçiş önizlemesi. | A4. [A5 kaynak ve önizleme sözleşmesi](#15-a5-poz-kaydı-ve-klip-geçişi). |
-| A6 Paket/clone/bake | T04/T24/T25: portable Character Package, validator, instance kopyası, joint ve face bake. | A5. Ham rig/klip korunur; baked kanalı solver tekrar yazmaz; missing asset/revision tanısı. |
+| A6 Paket/clone/bake | T04/T24/T25: taşınabilir Character Package, doğrulama, karakter kopyası ve joint/morph bake. | A5. [Paket kaynağı ve oynatma sözleşmesi](#16-a6-character-package). |
 | A7 Dar Game önizlemesi | V6-M Play/Stop oturum sınırı içinde Character Package yükleme, tick/controller ve karakter çizim adapter'ı. Tek karakter/düz zemin, idle/walk/run in-place crossfade. | A6 ve V6-M. Mevcut `DesktopGameWorkspace` 2D kompozisyonu oynatır. Karakter paketi girişi ve Movement bağlantısı A7 işidir. Önceki tamamlanmış tick hızı, iki instance ve Stop temizliği doğrulanır. |
 | A8 Birleşik kabul | Paketlenmiş Electron, UI/MCP, destekli render, portable ve native runtime/compat kontrolü. | A0–A7. F1-01–07 ve aşağıdaki ölçümler gerçek kanıtla geçer; sürüm adayı commit'i kaydedilir. |
 
@@ -525,3 +525,46 @@ taşınabilir Character Package ve Game oynatma bağlantısı A6–A7’dedir.
 iskeleti kendi FK/corrective taslağını kullanır. Taşınabilir proje,
 raster ve mevcut kare GLB çıktısı örneklenen pozu taşır. Web Player
 Scene yayınlanmış Player sürümlerinde yeni poz kanallarını reddeder.
+
+## 16. A6 Character Package
+
+**Animation → Motion → Inspector → Character Package** içinde seçili
+ithal karakterin **Duplicate character** komutu bir taslak Undo
+adımı oluşturur. Başlangıç yerleşimi korunur. Rig, poz kütüphanesi,
+klip key’leri, Wire Parameters ve Texture Set atamaları kopyalanır.
+Kopya yeni instance, key, kontrol ve Texture Set kimlikleri alır.
+glTF ve proje görseli varlıkları aynı depolama girdilerini paylaşır.
+
+**Export Character Package** için 24, 30 veya 60 örnek/s seç ve dosyayı
+kaydet. **Open Character Package** yerel dosyanın biçimini, gömülü
+bağımlılıklarını, glTF SHA-256 revizyonunu, kemik/morph düzenini ve
+örnek aralıklarını doğrular. **Save editable 3D scene** sıradan
+Chorono sahne JSON’u üretir. File menüsündeki **Open Scene JSON** ile
+düzenlenebilir kaynak tekrar açılır. Gömülü olmayan varlık için dışa
+aktarım tanı döndürür. Açma işlemi sahneyi değiştirmez.
+
+`chorono-character` v1 dosyası bir 3D sahne, gömülü karakter ve
+Texture Set varlıkları ile `chorono-local-trs-morph-v1` profilini
+taşır. Paketlenen karakterin kök yerleşimini oynatma sahibi belirler.
+Yazılmış klipler ayrı bake edilir. Klip olmayan kaynakta etkin native
+oynatma aralığı veya mevcut sabit poz paketlenir. Bake, gerçek glTF
+düğümlerinin yerel translation, birim quaternion, scale, visibility ve
+mesh-local morph ağırlıklarını iki uç dahil eşit aralıkla örnekler.
+Klip kaynakları ve rig ayarları düzenlenebilir sahne kısmında korunur.
+Kamera, malzeme animasyonu ve instance hareketi çözülmüş eklem
+profiline dahil değildir. glTF’nin özgün yerel düğüm animasyonu korunur.
+
+İş, mevcut çerçeve değerlendirmesi ve `ModelPose` çözücülerini kullanır.
+Açma doğrulamasından sonra `sampleBakedCharacter` mutlak yerel
+milisaniyeden tek kare üretir. `ModelPose.sampleBaked` ve Three 3D
+çizim adapter’ı kareyi doğrudan skinning’e verir. Native klip,
+eklem ofseti, Face Rig ve canlı IK bu kareye ikinci kez uygulanmaz.
+Quaternions kısa yayda, diğer sürekli kanallar doğrusal örneklenir.
+Görünürlük önceki örneği tutar. Hedef çalışma alanı A7’de Game
+Play/Stop yaşam döngüsüne bağlanır.
+
+Oturum yalnızca bir çıktı işlemi ve bir açık paket kiralaması taşır.
+Bake sekiz karede bir olay döngüsüne döner, iptali işler ve klon pozu
+bırakır. Değişen kaynak revizyonu eski dosyanın indirilmesini engeller.
+V1 sınırı 32 MiB dosya ve 350.000 sayısal örnek bileşenidir. Yoğun bake
+tamponları düzenlenebilir sahneye ve Undo’ya girmez.

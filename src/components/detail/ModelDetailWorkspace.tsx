@@ -4,6 +4,8 @@ import type { ModelWeightPaint } from './model3d/rig/useModelWeightPaint'
 import { captureModelCharacterPose, type SavedModelCharacterPose } from '@/lib/model3d/animation/modelCharacterPose'
 import { applyModelPoseAtTime, clearModelJointOffset, editModelPoseInstance } from '@/lib/editor/detail/modelCharacterPoseCommand'
 import { modelFaceValuePath, boundModelFaceChannels } from '@/lib/model3d/animation/modelCharacterPath'
+import { duplicateCharacter, projectCharacterScene } from '@/lib/model3d/character/characterSource'
+import { ModelCharacterPackagePanel } from './model3d/rig/ModelCharacterPackagePanel'
 import { ModelCharacterPoseControls } from './model3d/rig/ModelCharacterPoseControls'
 import { hasFaceBinding, modelFaceJointIds, withModelFace, type ModelFaceSettings } from '@/lib/model3d/face/modelFaceSource'
 import { ModelNativeRigWorkspace } from './model3d/rig/ModelNativeRigWorkspace'
@@ -559,6 +561,31 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
       })
       if (draft.getCommittedScene() !== basis && (action === 'capture' || action === 'apply')) setRigPreview(undefined)
     } catch (failure) { model.setError(failure instanceof Error ? failure.message : String(failure)) }
+  }
+  const characterReady = !!instance && !!primary?.inventory && rigNodes.some(node => node.kind === 'Bone' || !!node.morphTargets?.length)
+  /** Read the committed character with its complete private clips. The package
+   * job can outlive a render, so check both draft and parent source before save. */
+  const readCharacterSource = () => {
+    if (!characterReady || !primary?.inventory || draft.isTransactionActive()) throw new Error('Wait for the character draft before exporting.')
+    const basis = draft.getCommittedScene()
+    const owner = withModelContent(content.model(basis), primary.inventory)
+    return { source: projectCharacterScene(owner, basis, instanceId), current: () =>
+      basis === draft.getCommittedScene() && !draft.isTransactionActive() && main.getRevision() === session.revision && !session.document.aborted }
+  }
+  /** Clone the selected source rather than the playhead sample, with all
+   * private track/parameter remaps published in one editable draft command. */
+  const cloneCharacter = () => {
+    if (!characterReady || !primary?.inventory || stale || draft.isTransactionActive()) return
+    const primaryInventory = primary.inventory
+    const target = selectedNode?.id ?? rigNodes[0]?.id
+    const id = `part_${crypto.randomUUID().replaceAll('-', '')}`, basis = draft.getCommittedScene()
+    model.playback.handlePause()
+    model.change('Duplicate character', scene => {
+      const layer = scene.layers[0], model3d = withModelContent(layer.model3d!, primaryInventory)
+      const prepared = model3d === layer.model3d ? scene : { ...scene, layers: [{ ...layer, model3d }] }
+      return duplicateCharacter(prepared, instanceId, id)
+    })
+    if (draft.getCommittedScene() !== basis && target) select({ instanceId: id, nodeId: target })
   }
   const textureDisabled = stale || selections.length !== 1 || !!selectedPrimitive?.frozen || !!instance?.frozen
     || !!(selectedNode && instance?.nodes[selectedNode.id]?.frozen)
@@ -1211,6 +1238,9 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
         {(['object', 'modifiers'] as const).map(tab => <button key={tab} type="button" role="tab" aria-selected={propertiesTab === tab}
           onClick={() => setPropertiesTab(tab)}>{tab === 'object' ? 'Object' : 'Modifiers'}</button>)}
       </div>}
+      {inMotion && <ModelCharacterPackagePanel key={instanceId} disabled={stale || !!model.crossfade}
+        name={characterReady ? instance?.name : undefined} readSource={characterReady ? readCharacterSource : undefined}
+        duplicate={characterReady ? cloneCharacter : undefined} />}
       <ModelAnimationKeyProvider value={keyActions}><fieldset disabled={stale || !!model.crossfade} className="flex flex-col gap-3 min-w-0">
         {workspace === 'modeling' && selectedPrimitive && propertiesTab === 'modifiers' ? <>
           <section aria-label="Modifier stack" className="space-y-2 border-b border-slate-700 pb-3 text-xs">

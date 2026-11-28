@@ -117,3 +117,34 @@ In **Motion**, choose a clip and open **Crossfade** to preview its overlap
 with a second authored clip. The preview uses absolute milliseconds and
 a shared authored fallback for missing channels. It does not modify the
 source clips or add a transport to the serialized model.
+
+### Character Package v1
+
+In **Animation → Motion**, open **Character Package** in the Inspector.
+Export at 24, 30 or 60 samples/s to keep the original glTF, reachable
+assets, editable source and baked clips in one local JSON file. Use
+**Open Character Package** to verify a file and **Save editable 3D scene**
+to extract a regular editable project. **Duplicate character** copies the
+selected rig and its private keys in one draft edit.
+
+`character/characterPackageIO.ts` provides the bounded portable writer and
+reader. They own assets through scoped leases and share the decoded glTF
+revision and inventory checks. The result pin belongs to the caller:
+
+```ts
+const pin = await acquireCharacterPackageFile(file)
+try {
+  const { baked, editable } = pin.value
+  const frame = sampleBakedCharacter(baked, baked.clips[0].id, 250)
+  // Borrow the exact original model asset and draw the isolated model with
+  // frame as Model3DResource.draw's bakedFrame argument.
+} finally {
+  pin.release()
+}
+```
+
+The baked layout is glTF node-local translation/rotation/scale, visibility
+and mesh-local morph weights. A frame replaces authored node evaluations
+before skinning. Live native clips, quaternion offsets, facial bindings
+and IK are bypassed. Placement belongs to the caller. Package buffers and
+transport state stay outside editable source and Undo.

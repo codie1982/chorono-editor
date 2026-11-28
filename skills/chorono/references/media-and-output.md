@@ -84,7 +84,11 @@ Face bindings are authored in the editor UI. With a private clip selected,
 **Set current pose keys** keys the mapped scalar face controls and imported
 local joint quaternion offsets at its playhead. **Pose library** stores
 named control poses. **Motion → Crossfade** previews an overlap between two
-authored clips. Key and pose authoring uses the native editor.
+authored clips. Key and pose authoring uses the native editor. In its
+Motion Inspector, **Character Package** exports the selected imported
+character's original assets, editable rig/keys and baked joint/morph
+clips. **Open Character Package** verifies an offline file. **Save
+editable 3D scene** extracts ordinary portable scene JSON.
 
 ### Saved IK on imported skeletons
 

@@ -1,3 +1,5 @@
+import { bakeCharacter } from '../character/bakeCharacter'
+import type { BakedCharacterFrame } from '../character/bakedCharacter'
 import { modelFraming } from './modelFraming'
 import { BufferGeometry, Material, Texture, Mesh, Line, Points, Object3D, AnimationClip } from 'three'
 import type { GLTFParser } from 'three/addons/loaders/GLTFLoader.js'
@@ -33,11 +35,11 @@ export class ThreeModelBackend {
     const clustered = new ModelClusteredPreview()
     this.users++; this.worlds.add(world)
     let disposed = false
-    const configure = (data: Model3DData, width: number, height: number, resources?: ModelResourceLookup, inspection?: ModelInspection, requireTextureImages?: boolean) => {
+    const configure = (data: Model3DData, width: number, height: number, resources?: ModelResourceLookup, inspection?: ModelInspection, requireTextureImages?: boolean, bakedFrame?: BakedCharacterFrame) => {
       if (disposed) throw new Error('3D resource lease has expired.')
       validateModelPlacement(data)
       if (!(width > 0 && height > 0 && width <= MAX_MODEL_BOX_SIDE && height <= MAX_MODEL_BOX_SIDE)) throw new Error(`3D layer size must be 1..${MAX_MODEL_BOX_SIDE} px.`)
-      world.configure(data, width, height, resources, inspection, requireTextureImages)
+      world.configure(data, width, height, resources, inspection, requireTextureImages, bakedFrame)
     }
     const resource: Model3DResource = { bytes, inventory: source.inventory, isExplicitEmptyScene: source.root.userData.choronoEmptyScene === true,
       inspector: {
@@ -101,8 +103,12 @@ export class ThreeModelBackend {
         context.drawImage(image, (width - w * scale) / 2, (height - h * scale) / 2, w * scale, h * scale)
         return { width: w, height: h }
       },
-      draw: (context, data, width, height, resources, inspection, allowClustered) => {
-        configure(data, width, height, resources, inspection)
+      bakeCharacter: (model, options) => {
+        if (disposed) return Promise.reject(new Error('3D resource lease has expired.'))
+        return bakeCharacter(source, model, options)
+      },
+      draw: (context, data, width, height, resources, inspection, allowClustered, bakedFrame) => {
+        configure(data, width, height, resources, inspection, undefined, bakedFrame)
         const lighting = liveGpuPbrSettings(data.render)
         const matrix = context.getTransform()
         const highQuality = lighting.antiAliasing === 'high'

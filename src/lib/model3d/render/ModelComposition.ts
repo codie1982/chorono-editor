@@ -1,3 +1,4 @@
+import type { BakedCharacterFrame } from '../character/bakedCharacter'
 import { captureSkinWeightVertices } from './captureSkinWeightVertices'
 import { projectNativeSkeleton } from '../inspection/projectNativeSkeleton'
 import { nativeSkinRecord } from '../modeling/organic/nativeRigState'
@@ -72,10 +73,12 @@ export class ModelComposition {
   }
   /** Prepare CPU state only, with no native render allocation or clock. Missing
    * resources/revisions fail explicitly rather than silently omitting a model. */
-  configure(data: Model3DData, width: number, height: number, lookup?: ModelResourceLookup, inspection?: ModelInspection, requireTextureImages = lookup?.requireTextureImages): void {
+  configure(data: Model3DData, width: number, height: number, lookup?: ModelResourceLookup, inspection?: ModelInspection, requireTextureImages = lookup?.requireTextureImages, bakedFrame?: BakedCharacterFrame): void {
     const shadows = sceneShadowsEnabled(data, !!inspection)
     const stacks = modelTextureStackContext(data.textureSets?.sets, lookup?.imageForAsset, requireTextureImages)
     const entries = data.content ? Object.entries(data.content.instances) : [['primary', undefined] as const]
+    if (bakedFrame && (entries.length !== 1 || !data.content?.instances.primary || inspection))
+      throw new Error('A baked frame requires one isolated character without editor inspection overrides.')
     const keep = new Set(entries.map(([id]) => id))
     for (const [id, old] of Array.from(this.poses)) if (!keep.has(id)) { old.pose.dispose(); this.poses.delete(id) }
     this.placement.position.set(data.position.x, data.position.y, data.position.z)
@@ -89,7 +92,10 @@ export class ModelComposition {
       let working = this.poses.get(id)
       if (working && working.source !== source) { working.pose.dispose(); this.poses.delete(id); working = undefined }
       if (!working) { working = { source, pose: new ModelPose(source) }; this.poses.set(id, working); working.pose.attachTo(this.placement) }
-      working.rigGuides = working.pose.sample(instance, data.content?.explode ?? 0, !!inspection, id, stacks, inspection?.rigPreview)
+      if (bakedFrame && instance) {
+        working.pose.sampleBaked(instance, bakedFrame, stacks)
+        working.rigGuides = undefined
+      } else working.rigGuides = working.pose.sample(instance, data.content?.explode ?? 0, !!inspection, id, stacks, inspection?.rigPreview)
       working.pose.setInspectionIsolation(inspection?.isolated && new Set(inspection.isolated.filter(s => s.instanceId === id).map(s => s.nodeId)))
       working.pose.setShadows(shadows)
     }

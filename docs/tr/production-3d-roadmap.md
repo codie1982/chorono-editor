@@ -239,7 +239,8 @@ girişi [teknik kararlarda](plans/3d-animation-character-plan.md#11-a1a2-teknik-
 | AN-F1 / A2–A3 | Humanoid iskelet, FK/iki kemik IK, bind/LBS ve Weight Paint | A1 ve Q1-O temel doğrulaması. Rest/bind ve ağırlık kabulü. | İçe aktarılan 3D IK ve Q1-O yerel bind, LBS, sayısal ağırlık taşındı. Yerel Weight Paint ve kilitler eklendi. Humanoid kabulü bekliyor. |
 | AN-F1 / A4 | Yedi statik yüz kanalı, içe aktarılan kemik/morph bağları, ortak önizleme ve kayıt | A2/A3 ve aynı mesh morph/skin sırası | İlk dilim uygulandı |
 | AN-F1 / A5 | İthal rig poz kaydı, skaler/quaternion klip key’leri ve iki klip geçiş önizlemesi | A4, mutlak seek ve tek kanal yazarı | İlk dilim uygulandı |
-| AN-F1 / A6–A7 | Clone/portable Character Package, native joint/face bake ve dar Game önizlemesi | A5; idle/walk/run in-place, Movement tek actor yazarı | Bekliyor |
+| AN-F1 / A6 | Bağımsız kopya, taşınabilir Character Package ve çözümlenmiş joint/morph klipleri | A5; gömülü kaynak ve glTF revizyonu | İlk dilim uygulandı |
+| AN-F1 / A7 | Character Package ile dar Game önizlemesi | A6; idle/walk/run in-place, Movement tek actor yazarı | Bekliyor |
 | AN-F1 / A8 | v0.6.5 V6-A birleşik kabulü | F1-01–07, gerçek Electron/UI/MCP/render/runtime; commit ve kanıt | Bekliyor |
 | AN-F2 / A–D | İleri kontrol/rest migration, maskeli poz, katman/Mixer, Contact Track ve corrective | AN-F1; F2-01–05; sürüm atanmadı | Bekliyor |
 | AN-F2 / E | Gait Designer / Footstep Planner ek paketi | Temas/klip kaynağı; F2-06 ayrı kapı | Bekliyor |

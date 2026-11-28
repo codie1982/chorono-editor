@@ -39,7 +39,10 @@ export interface Model3DResource {
   readonly isExplicitEmptyScene?: boolean
   readonly inspector?: import('./inspection/types').ModelInspector
   /** Only callers providing live presentation may opt into the authored live engine. */
-  draw(context: CanvasRenderingContext2D, data: Model3DData, width: number, height: number, resources?: import('./inspection/types').ModelResourceLookup, inspection?: import('./inspection/types').ModelInspection, allowClustered?: boolean): void
+  draw(context: CanvasRenderingContext2D, data: Model3DData, width: number, height: number, resources?: import('./inspection/types').ModelResourceLookup,
+    inspection?: import('./inspection/types').ModelInspection, allowClustered?: boolean, bakedFrame?: import('./character/bakedCharacter').BakedCharacterFrame): void
+  /** Bake one isolated imported character while the caller pins this resource. */
+  bakeCharacter?(model: Model3DData, options: import('./character/bakeCharacter').CharacterBakeOptions): Promise<import('./character/bakedCharacter').BakedCharacter>
   /** Draw one decoded embedded image into the caller's pixel box, preserving aspect ratio.
    * Returns source dimensions for supported images. No image or texture ownership transfers. */
   drawTexturePreview?(context: CanvasRenderingContext2D, textureIndex: number, width: number, height: number): { width: number; height: number } | undefined

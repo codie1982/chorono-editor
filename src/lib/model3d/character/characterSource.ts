@@ -1,0 +1,93 @@
+import type { ChronoScene, Track } from '../../types'
+import { emptyScene, nextKfId } from '../../defaults'
+import type { Model3DData } from '../types'
+import type { ModelContentInstance, ModelParameter } from '../content/types'
+import { modelTextureAssetIds } from '../texture/modelTextureSets'
+import { modelTextureDocumentAssetIds } from '../texture/modelTextureDocument'
+import { parseTrackTarget, rebuildTrackTarget } from '../../timeline/TrackTargetParser'
+import { validateModel } from '../source/modelDefaults'
+
+const characterPrefix = (instanceId: string) => `model3d.content.instances.${instanceId}.`
+
+/** Rewrite only channels belonging to this exact character. Names, joint
+ * IDs, material IDs and asset revision stay local to the imported asset. */
+function remapCharacterTrack(track: Track, from: string, to: string): Track[] {
+  const parsed = parseTrackTarget(track.target), prefix = characterPrefix(from)
+  if (parsed?.entityType !== 'layer' || !parsed.propertyPath.startsWith(prefix)) return []
+  return [{ ...track, target: rebuildTrackTarget({ ...parsed, propertyPath: characterPrefix(to) + parsed.propertyPath.slice(prefix.length) }) }]
+}
+
+/** Select and remap exposed controls and their same-instance wire paths. */
+function characterParameters(model: Model3DData, from: string, to: string): [string, ModelParameter][] {
+  const prefix = characterPrefix(from), rewrite = (value: string) => characterPrefix(to) + value.slice(prefix.length)
+  return Object.entries(model.content!.parameters).filter(([, p]) => p.target.startsWith(prefix))
+    .map(([id, p]) => [id, { ...p, target: rewrite(p.target), ...(p.wire && { wire: { ...p.wire, source: rewrite(p.wire.source) } }) }])
+}
+
+/** Detach only Texture Sets for one character. Project images remain shared
+ * asset references and are included by the portable output adapter. */
+function characterTextureSets(model: Model3DData, from: string, to: string) {
+  return (model.textureSets?.sets ?? []).flatMap(set => set.assignment.kind === 'imported' && set.assignment.instanceId === from
+    ? [{ ...set, assignment: { ...set.assignment, instanceId: to } }] : [])
+}
+
+/** Project one prepared imported instance to a portable standalone 3D
+ * scene. Only its scoped controls, clips, textures and reachable assets are
+ * included. Surrounding composition, placement, cameras and actors stay out. */
+export function projectCharacterScene(model: Model3DData, source: Pick<ChronoScene, 'assets'>, instanceId: string): ChronoScene {
+  const instance = model.content?.instances[instanceId]
+  if (!instance) throw new Error('Select an imported character to package.')
+  const { modeling: _modeling, sceneObjects: _objects, textureSets: _textures, boxView: _view,
+    measurement, ...presentation } = model
+  const sets = characterTextureSets(model, instanceId, 'primary')
+  const clipSource = model.animation
+  const clips = clipSource?.clips.flatMap(clip => {
+    const tracks = clip.tracks.flatMap(track => remapCharacterTrack(track, instanceId, 'primary'))
+    return tracks.length || !clip.tracks.length ? [{ ...clip, tracks }] : []
+  })
+  const animation = clipSource && clips?.length ? { ...clipSource, clips,
+    activeClipId: clips.some(clip => clip.id === clipSource.activeClipId) ? clipSource.activeClipId : null } : undefined
+  const origin = { x: 0, y: 0, z: 0 }
+  const isolated: Model3DData = { ...presentation, version: model.version === 4 ? 4 : 3, assetId: instance.assetId, animation,
+    ...(model.version === 4 && { modeling: { version: 1, objects: [] }, measurement }),
+    position: origin, rotation: origin, scale: 1,
+    content: { ...model.content!, explode: 0, turntable: { enabled: false, speed: 0 }, timeMs: undefined,
+      instances: { primary: { ...instance, visible: true, frozen: false, renderable: true, position: origin, rotation: origin, scale: 1 } },
+      parameters: Object.fromEntries(characterParameters(model, instanceId, 'primary')) },
+    ...(sets.length > 0 && { textureSets: { version: 1, sets } }),
+  }
+  validateModel(isolated)
+  const ids = new Set([instance.assetId, ...modelTextureAssetIds(isolated), ...Array.from(modelTextureDocumentAssetIds(isolated, source.assets))])
+  const assets = source.assets.filter(asset => ids.has(asset.id))
+  if (assets.length !== ids.size) throw new Error('A Character Package dependency is missing from the project.')
+  return { ...emptyScene(), assets, projectModelScenes: [{ id: 'character', name: instance.name || 'Character', model3d: isolated }] }
+}
+
+/** Duplicate the editable character and its exact private tracks in one draft
+ * revision. Scene assets are shared, key/Texture Set/exposed IDs are fresh,
+ * and no sampled values enter the clone. The duplicate starts at the same
+ * authored placement and can be independently moved immediately. */
+export function duplicateCharacter(scene: ChronoScene, instanceId: string, newId: string): ChronoScene {
+  const layer = scene.layers[0], model = layer?.model3d, content = model?.content
+  const original = content?.instances[instanceId]
+  if (!model || !content || !original) throw new Error('Select an imported character to duplicate.')
+  if (Object.hasOwn(content.instances, newId) || Object.keys(content.instances).length >= 8)
+    throw new Error('This scene already has eight model slots or contains that instance ID.')
+  const duplicate: ModelContentInstance = { ...structuredClone(original), name: `${original.name.slice(0, 113)} Copy`, frozen: false }
+  const copied = structuredClone(characterTextureSets(model, instanceId, newId))
+    .map(set => ({ ...set, id: `texture_${crypto.randomUUID().replaceAll('-', '')}` }))
+  const parameters = characterParameters(model, instanceId, newId).map(([, param]) =>
+    [`control_${crypto.randomUUID().replaceAll('-', '')}`, param] as const)
+  const next = { ...model,
+    content: { ...content, instances: { ...content.instances, [newId]: duplicate },
+      parameters: { ...content.parameters, ...Object.fromEntries(parameters) } },
+    ...(copied.length > 0 && { textureSets: { version: 1 as const, sets: [...model.textureSets!.sets, ...copied] } }),
+  }
+  return { ...scene, layers: [{ ...layer, model3d: next }], timelines: scene.timelines.map(clip => ({
+    ...clip, tracks: [...clip.tracks, ...clip.tracks.flatMap(track => remapCharacterTrack(track, instanceId, newId)
+      .map(track => {
+        const copy = structuredClone(track)
+        return { ...copy, keyframes: copy.keyframes.map(key => ({ ...key, id: nextKfId() })) }
+      }))],
+  })) }
+}
