@@ -1,3 +1,4 @@
+import { assertModelFaceSource } from '../face/modelFaceSource'
 import type { ModelContentInstance, ModelInventory, ModelNodeInfo, ModelVector } from '../content/types'
 import type { Model3DData } from '../types'
 
@@ -75,6 +76,7 @@ export function withModelIk(data: Model3DData, instanceId: string, inventory: Mo
       targetOffset: { ...settings.targetOffset }, poleOffset: { ...settings.poleOffset },
     } } }
     assertModelRigSource(next)
+    assertModelFaceSource(next)
   }
   return { ...data, content: { ...content, instances: { ...content.instances, [instanceId]: next } } }
 }

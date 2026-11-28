@@ -166,7 +166,7 @@ A6 → A7 → A8 sırası; A2 ve A3 A1'in ortak kaynağını kullanır.
 | A1 Kaynak/komut ve kabuk | Animation dört görevi, mevcut Rig panellerinin ve Wire Parameters'ın taşınması, sürümlü karakter kaynaklarına giriş ve ortak UI/MCP doğrulaması. | Kararlı bone/vertex ID, bind/source revision, Undo/Apply/Cancel. Masaüstü smoke menü, dar görünüm ve Wire kaydet/aç akışını Animation içinden doğrular. |
 | A2 İskelet ve kontrol | T01/T02 dar sürümde guide/joint, parent, zincir, ad, L/R/ayna, FK, root/pelvis, temel omurga ve analitik iki kemik IK. Mevcut 3D IK önizleme matematiğini kalıcı rig değerlendirmesine genişlet. Hedef seçimi ve tanı akışını 2D ile eşle. | A1. Ortak `dependencyOrder` ile döngü tanısı. Düzlemsel karşılaştırma, 3D pole, sıfır uzunluk, erişim dışı hedef ve ölçekli parent fixture'ları. |
 | A3 Bind ve ağırlık | Ağırlık işlevlerini 2D ve 3D kaynak köşeleriyle çalışacak biçimde genişlet. 3D bind/LBS, segment mesafesi, görünür yüzey seçimi ve seam eşlemesini ilgili 3D girişlerine bağla. | A1 ve Q1-O'nun bind/LBS sayısal fixture'ı. 2D eski sahne davranışı, 3D bind/pose ve Weight Paint ayrı doğrulanır. Q1-O tam Subdivision/corrective kabulü kendi Q1 bağımlılıklarını izler. |
-| A4 Temel yüz | Jaw joint ve eye yönleri; aynı topolojide mesh-local blink/smile deltasını skin öncesi uygula. Yedi kanallı örnek profil. | A2/A3. `jawOpen`, `eyeLookX/Y`, `eyeBlink.L/R`, `mouthSmile.L/R`; nötr, aralık ve L/R yazma kapsamı. Morph sculpt aracı şart değil. |
+| A4 Temel yüz | Jaw joint ve eye yönleri; aynı topolojide mesh-local blink/smile deltasını skin öncesi uygula. Yedi kanallı örnek profil. | A2/A3. v0.6.5 statik ilk dilim uygulandı. [Yüz kaynağı ve kullanım](#13-a4-temel-yüz-kontrolleri). Klip keyleme A5 kapsamında. |
 | A5 Poz ve elle klip | T03 küçük poz kaydı; scalar/quaternion track, Set Key, süre, loop, iki klip crossfade. Mevcut Timeline/Dope/Curve genişler. | A4. Rastgele/reverse seek aynı pozu verir; eski Euler key anlamı ve çok tur bilgisi korunur. |
 | A6 Paket/clone/bake | T04/T24/T25: portable Character Package, validator, instance kopyası, joint ve face bake. | A5. Ham rig/klip korunur; baked kanalı solver tekrar yazmaz; missing asset/revision tanısı. |
 | A7 Dar Game önizlemesi | V6-M Play/Stop oturum sınırı içinde Character Package yükleme, tick/controller ve karakter çizim adapter'ı. Tek karakter/düz zemin, idle/walk/run in-place crossfade. | A6 ve V6-M. Mevcut `DesktopGameWorkspace` 2D kompozisyonu oynatır. Karakter paketi girişi ve Movement bağlantısı A7 işidir. Önceki tamamlanmış tick hızı, iki instance ve Stop temizliği doğrulanır. |
@@ -454,3 +454,34 @@ Fırça aritmetiği ve komşu harmanlama v0.10.0 Mesh2D davranışından
 `src/lib/animation/skin/skinInfluences.ts` içine taşındı. Bu dal, ortak
 hesabı yerel sayısal ve fırça yollarında kullanır. v0.10.0 Mesh2D
 çağıranının bu modüle geçişi kendi entegrasyon dalına aittir.
+
+## 13. A4 temel yüz kontrolleri
+
+**Animation → Pose / Face → Face Rig → Face bindings** içe aktarılmış
+bir glTF örneğine yedi kontrolü bağlar. Çene ve gözler kemik kimliğiyle,
+göz kırpma ve gülümsemenin sağ/sol kanalları mesh kimliği ve hedef
+indeksiyle atanır. Kısmi profil desteklenir. Örneğin tek bir Smile hedefi
+olan modelde **Smile left target** seçimiyle sadece **Smile left** açılır.
+**Neutral** yedi değeri sıfırlar. **Save face rig** taslağa yazar.
+**Apply & return** proje kaydına tek Undo adımıyla geçirir.
+
+`ModelContentInstance.face` şeması v1, varlık SHA-256 revizyonunu,
+bağları ve statik normalize değerleri taşır. Çene, kırpma ve gülümseme
+0–1, bakış -1–1 aralığındadır. Çene yerel ekseninde ±90° sınır kullanır.
+İki göz, yatay ve dikey için ayrı eksenlerde ortak ±60° limit profilini
+kullanır. Bir morpha bir yüz kontrolü bağlanır. Etkin native klip
+rotation ve weights kanallarının, kayıtlı iki kemik IK kendi üst ve
+alt eklem rotasyonlarının yazarıdır.
+
+`modelFaceSource.ts` kaynak ve decode envanterini doğrular.
+`ModelPose.sample` her örneklemede rest, etkin klip ve yazılmış yerel TRS
+değerlerini kurar. `applyModelFace` yerel quaternion farklarını ve
+mesh-local morph ağırlıklarını uygular. Three glTF morph deltasını
+skinning’den önce işler. Önizleme ve kayıtlı kaynak aynı adaptörü
+kullanır. Test değerleri çizim pozunda kalır.
+
+Taşınabilir proje ve raster çıktı kayıtlı pozu korur. Mevcut kare GLB’si
+yüzün kemik rotasyonları ve morph ağırlıklarını taşır. Web Player Scene
+bu kaynağı reddeder. İlk dilim ithal kemikleri ve envanterde listelenen
+morph hedeflerini kullanır. Yerel corrective morph düzenleme kendi
+iş akışındadır. Yüz poz kaydı, klip keyleme ve crossfade A5 kapsamındadır.

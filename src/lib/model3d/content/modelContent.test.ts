@@ -1,7 +1,7 @@
 import { beforeAll, afterAll, describe, expect, it, vi } from 'vitest'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
-import { Mesh, Vector3 } from 'three'
-import { animatedModelBytes } from '../__tests__/animatedModel'
+import { Mesh, Quaternion, SkinnedMesh, Vector3 } from 'three'
+import { animatedModelBytes, facialModelBytes } from '../__tests__/animatedModel'
 import { prepareModelSource, type ModelPreparedSource } from '../resources/modelInventory'
 import { ModelPose } from '../render/ModelPose'
 import { ModelComposition } from '../render/ModelComposition'
@@ -33,6 +33,7 @@ import { withNativeSkin } from '../modeling/organic/nativeSkinCommands'
 import { addPrimitive, PRIMITIVE_SELECTION_INSTANCE, updatePrimitive } from '../modeling/poly/primitiveSource'
 import { primitiveMeshSnapshot } from '../modeling/poly/meshSnapshot'
 import { primitiveUvSource } from '../uv/primitiveUvChannels'
+import { neutralFaceValues, withModelFace, type ModelFaceSettings } from '../face/modelFaceSource'
 import { withModelIk, type ModelIkSettings } from '../rig/modelRigSource'
 import { assertModelWebPlaybackExport } from '../source/modelCapabilities'
 import { initHistory, pushHistory, undoHistory } from '../../editor/history'
@@ -90,6 +91,103 @@ describe('3D0 revision-bound node content', () => {
     session.close(); expect(JSON.stringify(s)).toBe(before)
   })
 })
+describe('A4 imported face controls', () => {
+  const settings: ModelFaceSettings = {
+    jaw: { nodeId: 'n1', axis: 'z', degrees: 90 },
+    eyes: { leftId: 'n2', rightId: 'n3', horizontal: { axis: 'y', degrees: 40 }, vertical: { axis: 'x', degrees: 20 } },
+    morphs: { 'eyeBlink.L': { nodeId: 'n0', index: 0 }, 'eyeBlink.R': { nodeId: 'n0', index: 1 },
+      'mouthSmile.L': { nodeId: 'n0', index: 2 }, 'mouthSmile.R': { nodeId: 'n0', index: 3 } },
+    values: { jawOpen: 1, eyeLookX: -.5, eyeLookY: .5, 'eyeBlink.L': .25, 'eyeBlink.R': .5, 'mouthSmile.L': .75, 'mouthSmile.R': 1 },
+  }
+  /** Decode the same embedded skin and morph fixture used by the numerical and persistence checks. */
+  async function prepare() {
+    const gltf = await new GLTFLoader().parseAsync(facialModelBytes(), '')
+    return prepareModelSource(gltf.scene, gltf.animations, gltf.parser, 'f'.repeat(64))
+  }
+  it('replays preview and saved settings without drift and morphs positions before skinning', async () => {
+    const prepared = await prepare(), pose = new ModelPose(prepared)
+    const base = withModelContent(modelDefaults('asset'), prepared.inventory)
+    const original = base.content!.instances.primary
+    const saved = withModelFace(base, 'primary', prepared.inventory, settings).content!.instances.primary
+    const mesh = pose.getNode('n0') as SkinnedMesh
+    const preview = { instanceId: 'primary', revision: prepared.inventory.revision, rotations: { n1: { x: 0, y: 0, z: 45 } },
+      morphWeights: { n0: { 3: 0 } }, face: settings }
+    const expectedEye = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), -Math.PI / 9)
+      .multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), Math.PI / 18))
+    const vertex = () => {
+      pose.getMeasureRoot().updateMatrixWorld(true)
+      return mesh.getVertexPosition(0, new Vector3())
+    }
+    try {
+      pose.sample(original, 0, true, 'primary', undefined, preview)
+      expect(mesh).toBeInstanceOf(SkinnedMesh)
+      expect(mesh.morphTargetInfluences).toEqual([.25, .5, .75, 1])
+      expect(pose.getNode('n2')!.quaternion.angleTo(expectedEye)).toBeLessThan(1e-7)
+      expect(pose.getNode('n3')!.quaternion.angleTo(expectedEye)).toBeLessThan(1e-7)
+      // [-1,-1,0] + [.25 + 1 + 2.25 + 4,0,0] becomes [6.5,-1,0], then jaw Z rotates it to [1,6.5,0].
+      expect(vertex().distanceTo(new Vector3(1, 6.5, 0))).toBeLessThan(1e-6)
+      pose.sample(saved, 0, true, 'primary', undefined, { ...preview, face: { ...settings, values: neutralFaceValues() } })
+      expect(mesh.morphTargetInfluences).toEqual([0, 0, 0, 0])
+      expect(vertex().distanceTo(new Vector3(-1, -1, 0))).toBeLessThan(1e-6)
+      pose.sample(saved)
+      expect(vertex().distanceTo(new Vector3(1, 6.5, 0))).toBeLessThan(1e-6)
+      pose.sample(original, 0, true, 'another', undefined, preview)
+      expect(mesh.morphTargetInfluences).toEqual([0, 0, 0, 0])
+      expect(original.face).toBeUndefined()
+      expect((prepared.root.getObjectByName(mesh.name) as Mesh).morphTargetInfluences).toEqual([0, 0, 0, 0])
+    } finally { pose.dispose(); disposeModelTrees([prepared.root]) }
+  })
+  it('publishes a scoped undoable change, reopens its bindings and exports the sampled GLB', async () => {
+    const prepared = await prepare(), original = emptyScene(), layer = newModelLayer('face', 'asset')
+    const base = withModelContent(layer.model3d!, prepared.inventory)
+    original.layers = [{ ...layer, model3d: base }]
+    const session = new ItemDetailSession(original, 1, new AbortController().signal, layer.id)
+    const content = session.animation!, world = new ModelComposition(prepared, () => undefined)
+    content.registerInventory('asset', prepared.inventory)
+    try {
+      const authored = withModelFace(base, 'primary', prepared.inventory, settings)
+      const command = session.prepareClipApply({ ...content.initial, layers: [{ ...content.layer, model3d: authored }] }, original, 1, session.document)!
+      const saved = command.execute(original), reopened = parseSceneJson(JSON.stringify(saved), true)
+      const model = reopened.layers[0].model3d!
+      expect(model).toEqual(authored)
+      expect(command.undo(saved).layers[0]).toEqual(original.layers[0])
+      expect(withModelFace(model, 'primary', prepared.inventory, null)).toEqual(base)
+      expect(() => assertModelWebPlaybackExport(reopened)).toThrow(/saved face controls/i)
+      world.configure(model, 320, 240)
+      const glb = await world.exportGlb(), view = new DataView(glb.buffer, glb.byteOffset, glb.byteLength)
+      const json = JSON.parse(new TextDecoder().decode(glb.subarray(20, 20 + view.getUint32(12, true))))
+      expect(json.meshes[0].weights).toEqual([.25, .5, .75, 1])
+      expect(json.skins).toHaveLength(1)
+      const jaw = json.nodes.find((node: { name?: string }) => node.name === 'Jaw')
+      expect(jaw.matrix[0]).toBeCloseTo(0)
+      expect(jaw.matrix[1]).toBeCloseTo(1)
+    } finally { world.dispose(); session.close(); disposeModelTrees([prepared.root]) }
+  })
+  it('rejects stale, missing, duplicate and multiply owned targets', async () => {
+    const prepared = await prepare(), inventory = prepared.inventory
+    const base = withModelContent(modelDefaults('asset'), inventory)
+    const ik: ModelIkSettings = { tipId: 'n5', chainLength: 2, influence: 1,
+      targetOffset: { x: -.5, y: 0, z: .5 }, poleOffset: { x: 0, y: 1, z: 0 } }
+    try {
+      const set = (face: ModelFaceSettings) => withModelFace(base, 'primary', inventory, face)
+      const authored = set(settings)
+      const inst = authored.content!.instances.primary
+      expect(() => assertModelContent({ ...authored.content!, instances: { primary: { ...inst,
+        face: { ...inst.face!, assetRevision: 'a'.repeat(64) } } } })).toThrow(/stale face rig/)
+      expect(() => set({ ...settings, jaw: { nodeId: 'n0', axis: 'z', degrees: 90 } })).toThrow(/decoded/)
+      expect(() => set({ ...settings, values: { ...settings.values, eyeLookX: 2 } })).toThrow(/normalized/)
+      expect(() => set({ ...settings, morphs: { ...settings.morphs, 'mouthSmile.R': { nodeId: 'n0', index: 0 } } })).toThrow(/distinct morph/)
+      expect(() => set({ ...settings, morphs: { ...settings.morphs, 'mouthSmile.R': { nodeId: 'n0', index: 9 } } })).toThrow(/decoded/)
+      expect(() => withModelIk(authored, 'primary', inventory, ik)).toThrow(/owned by the saved IK/)
+      const withIk = withModelIk(base, 'primary', inventory, ik)
+      expect(() => withModelFace(withIk, 'primary', inventory, settings)).toThrow(/owned by the saved IK/)
+      base.content!.instances.primary.native = { clipId: 'c0', inMs: 0, outMs: 1000, speed: 1, loop: false,
+        mode: 'play', timeMs: 0, channels: inventory.clips[0].channels }
+      expect(() => set(settings)).toThrow(/native clip owns/)
+    } finally { disposeModelTrees([prepared.root]) }
+  })
+})
+
 describe('3D1–3D2 inspection and private PBR state', () => {
   it('applies, reopens and exports a native Skin on the same authored mesh', async () => {
     const original = scene()

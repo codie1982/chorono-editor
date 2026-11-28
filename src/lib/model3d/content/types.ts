@@ -45,6 +45,7 @@ export interface ModelContentInstance {
   calibration?: { revision: string; metersPerNormalizedUnit: number }
   native?: NativeModelClip
   rig?: import('../rig/modelRigSource').ModelRigSource
+  face?: import('../face/modelFaceSource').ModelFaceSource
 }
 export interface ModelParameter {
   name: string; type: 'number' | 'boolean'; value: number | boolean

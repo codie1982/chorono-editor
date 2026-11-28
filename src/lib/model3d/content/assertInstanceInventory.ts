@@ -1,3 +1,4 @@
+import { assertModelFaceInventory } from '../face/modelFaceSource'
 import { assertModelRigInventory } from '../rig/modelRigSource'
 import type { ModelContentInstance, ModelInventory } from './types'
 import { assertImportedUvInventory } from '../uv/importedUvChannels'
@@ -30,6 +31,7 @@ export function assertInstanceInventory(instance: ModelContentInstance, inventor
     }
   }
   assertModelRigInventory(instance, inventory)
+  assertModelFaceInventory(instance, inventory)
   assertImportedMaterialBindings(instance, inventory)
   assertImportedUvInventory(instance, inventory)
 }

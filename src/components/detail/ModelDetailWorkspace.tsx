@@ -1,6 +1,7 @@
 'use client'
 import { defaultNativeWeightBrush } from '@/lib/model3d/modeling/organic/nativeWeightBrush'
 import type { ModelWeightPaint } from './model3d/rig/useModelWeightPaint'
+import { hasFaceBinding, modelFaceJointIds, withModelFace, type ModelFaceSettings } from '@/lib/model3d/face/modelFaceSource'
 import { ModelNativeRigWorkspace } from './model3d/rig/ModelNativeRigWorkspace'
 import { useModelCommandPreview } from './model3d/useModelCommandPreview'
 import { nativeBoneNodes, nativeSkinRecord, resolveNativeBone } from '@/lib/model3d/modeling/organic/nativeRigState'
@@ -487,6 +488,42 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
       return next === layer.model3d ? scene : { ...scene, layers: [{ ...layer, model3d: next }] }
     })
   }
+  /** Validate a test mapping against the same revision and ownership as Save. */
+  const testFace = (settings: ModelFaceSettings) => {
+    const inventory = selectedResource?.inventory
+    if (!inventory || stale) return
+    if (hasFaceBinding(settings)) withModelFace(inspectorData, instanceId, inventory, settings)
+    const ik = activeRigPreview?.ik
+    if (ik) {
+      const middle = inventory.nodes.find(node => node.id === ik.tipId)?.parentId
+      const root = ik.chainLength === 2 ? inventory.nodes.find(node => node.id === middle)?.parentId : middle
+      if (modelFaceJointIds(settings).some(id => id === middle || id === root))
+        throw new Error('Turn off Preview IK to bind one of its rotating joints.')
+    }
+    setRigPreview(current => ({
+      ...(current?.instanceId === instanceId && current.revision === inventory.revision
+        ? current : { instanceId, revision: inventory.revision, rotations: {}, morphWeights: {} }),
+      face: settings,
+    }))
+  }
+  /** Commit only the portable controls, retaining the unsampled model draft. */
+  const editFace = (settings: ModelFaceSettings | null) => {
+    const inventory = selectedResource?.inventory
+    if (stale || !inventory || !primary?.inventory || draft.isTransactionActive()) return
+    const primaryInventory = primary.inventory
+    model.playback.handlePause()
+    const basis = draft.getCommittedScene(), layer = basis.layers[0]
+    try {
+      const base = withModelContent(layer.model3d!, primaryInventory)
+      const next = withModelFace(base, instanceId, inventory, settings)
+      if (next === base) return
+      model.change(settings ? 'Save face rig' : 'Remove face rig', scene =>
+        ({ ...scene, layers: [{ ...scene.layers[0], model3d: next }] }))
+      const saved = draft.getCommittedScene().layers[0].model3d?.content?.instances[instanceId]?.face
+      if (saved === next.content?.instances[instanceId]?.face) setRigPreview(current =>
+        current?.instanceId === instanceId && current.revision === inventory.revision ? { ...current, face: undefined } : current)
+    } catch (failure) { model.setError(failure instanceof Error ? failure.message : String(failure)) }
+  }
   const textureDisabled = stale || selections.length !== 1 || !!selectedPrimitive?.frozen || !!instance?.frozen
     || !!(selectedNode && instance?.nodes[selectedNode.id]?.frozen)
   /** Commit one assignment-scoped texture source edit to the private draft. */
@@ -967,7 +1004,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
     joints={rigNodes.filter(node => node.kind === 'Bone').length}>
     <ModelRigTools task={rigTask} tool={rigTool} onTool={setRigTool} data={inspectorData} instanceId={instanceId} nodes={rigNodes}
       joint={selectedJoint} preview={activeRigPreview} onReset={() => setRigPreview(undefined)} eligibleTargets={rigTargets} onChange={change}
-      onSaveIk={editRigIk} disabled={stale}
+      onSaveIk={editRigIk} onTestFace={testFace} onSaveFace={editFace} disabled={stale}
       onPreview={update => {
         if (!rigRevision) return
         setRigPreview(current => update(current?.instanceId === instanceId && current.revision === rigRevision

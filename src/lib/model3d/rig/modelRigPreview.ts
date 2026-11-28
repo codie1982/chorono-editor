@@ -1,3 +1,4 @@
+import type { ModelFaceSettings } from '../face/modelFaceSource'
 import type { ModelVector } from '../content/types'
 
 import type { ModelIkSettings } from './modelRigSource'
@@ -10,4 +11,5 @@ export interface ModelRigPreview {
   rotations: Readonly<Record<string, ModelVector>>
   morphWeights: Readonly<Record<string, Readonly<Record<number, number>>>>
   ik?: ModelIkSettings
+  face?: ModelFaceSettings
 }

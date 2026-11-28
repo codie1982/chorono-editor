@@ -72,6 +72,16 @@ correctives. Use **Rebind to Rest** after a rest or hierarchy edit.
 Portable source retains the editable rig. Current-pose GLB exports the
 deformed mesh. Native Skin authoring is a desktop editor workflow.
 
+### Face Controls on imported models
+
+In the native Animation UI, open **Pose / Face → Face Rig → Face bindings**.
+Map jaw and eye bones or map blink and smile controls to the imported
+mesh's morph targets. Adjust the mapped sliders and choose **Save face
+rig**, then **Apply & return** to publish the change. Neutral previews
+zero values. Portable projects, raster output and current-frame GLB
+preserve the saved expression. Web Player Scene rejects this profile.
+Face bindings are authored in the editor UI.
+
 ### Saved IK on imported skeletons
 
 Use `inspect_model3d_ik({ownerId, instanceId})` to read the imported chains,
@@ -158,4 +168,4 @@ bevel and `alignment` inside/center/outside remain existing source fields. Close
 spline alignments use true fill-rule masks, independent of whether Fill is enabled;
 open/mixed contours paint Center. Stroke width and opacity remain independent.
 
-The native Animation UI can save one revision-bound two-bone IK chain per imported instance. Portable editor projects and raster output preserve the pose. Current Web Player Scene export refuses saved 3D IK. MCP and scripts cannot author the binding.
+The native Animation UI can save one revision-bound two-bone IK chain per imported instance. Portable editor projects and raster output preserve the pose. Current Web Player Scene export refuses saved 3D IK. Use the direct inspect and set MCP tools described above when authoring this binding with MCP.

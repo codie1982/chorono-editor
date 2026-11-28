@@ -1,3 +1,5 @@
+import { applyModelFace } from '../face/applyModelFace'
+import { assertModelFaceInventory } from '../face/modelFaceSource'
 import { modelFraming } from './modelFraming'
 import { AnimationMixer, Box3, Group, LoopOnce, MathUtils, Mesh, Object3D, SkinnedMesh, Vector3 } from 'three'
 import { clone } from 'three/addons/utils/SkeletonUtils.js'
@@ -92,7 +94,8 @@ export class ModelPose {
    * Freeze markers affect editor picking; render-disabled nodes stay visible
    * only when an inspection view is supplied. Material copies are private to
    * this pose; texture images remain borrowed. A matching test IK replaces
-   * saved IK for this frame. A failed saved solve blocks output and returns
+   * saved IK for this frame. Test and saved face controls use one pose adapter.
+   * A failed saved solve blocks output and returns
    * a diagnostic in inspection. */
   sample(instance?: ModelContentInstance, explode = 0, inspection = false, instanceId = 'primary', stacks?: ModelTextureStackContext, preview?: ModelRigPreview): ModelRigGuidePoints | undefined {
     if (this.disposed) throw new Error('Expired 3D pose.')
@@ -131,9 +134,13 @@ export class ModelPose {
     this.placement.userData.choronoFrozen = instance?.frozen === true
     this.materials.sample(instance, instanceId, stacks)
     if (instance?.rig) assertModelRigInventory(instance, this.source.inventory)
+    if (instance?.face) assertModelFaceInventory(instance, this.source.inventory)
     const saved = instance?.rig?.ik
-    if (inspection && preview?.instanceId === instanceId && preview.revision === this.source.inventory.revision)
-      return applyModelRigPreview(this.placement, id => this.getNode(id), preview, saved)
+    const test = inspection && preview?.instanceId === instanceId && preview.revision === this.source.inventory.revision
+      ? preview : undefined
+    const face = test?.face ?? instance?.face
+    if (face) applyModelFace(face, id => this.getNode(id))
+    if (test) return applyModelRigPreview(this.placement, id => this.getNode(id), test, saved, face)
     if (!saved) return undefined
     const result = applyModelIk(this.placement, this.getNode(saved.tipId), saved)
     if (!result || !inspection && (result.status === 'unsupported-transform' || result.status === 'degenerate-chain'))

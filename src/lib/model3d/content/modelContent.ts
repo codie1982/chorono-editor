@@ -1,3 +1,4 @@
+import { assertModelFaceSource } from '../face/modelFaceSource'
 import type { Model3DData } from '../types'
 import type { ModelContent, ModelContentInstance, ModelInventory } from './types'
 import { MODEL_CONTENT_PATHS } from '../animation/modelBaseChannels'
@@ -56,6 +57,7 @@ export function assertModelContent(c: ModelContent): void {
     const n = i.native
     if (n && (!/^c\d+$/.test(n.clipId) || !finite(n.inMs, 0) || !finite(n.outMs, 0) || n.outMs <= n.inMs || !finite(n.speed, .01, 100) || typeof n.loop !== 'boolean'
       || !Array.isArray(n.channels) || n.channels.length > 8192 || n.channels.some(c => !/^n\d+$/.test(c.nodeId) || !['position', 'rotation', 'scale', 'weights'].includes(c.field)) || !['play', 'scrub'].includes(n.mode) || !finite(n.timeMs, 0, n.outMs))) throw new Error('Invalid native 3D clip range/playback.')
+    assertModelFaceSource(i)
   }
   if (!['perspective', 'orthographic'].includes(c.view?.projection) || !finite(c.view.orthoHeight, .01, 10000) || !vector(c.light?.position) || !color(c.light.color) || typeof c.light.shadows !== 'boolean'
     || !color(c.environment?.color) || !finite(c.environment.intensity, 0, 20) || !finite(c.environment.exposure, .01, 20) || typeof c.turntable?.enabled !== 'boolean' || !finite(c.turntable.speed, -3600, 3600)

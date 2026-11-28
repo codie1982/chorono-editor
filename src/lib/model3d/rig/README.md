@@ -4,7 +4,9 @@ Animation uses the joint hierarchy and morph targets inventoried from the
 imported glTF revision. In **Skeleton**, inspect joints and edit Wire Parameters.
 In **Pose / Face**, select a joint to test it in the Inspector. Motion Rig
 applies a local XYZ rotation offset in degrees. **Motion** opens the clip editor.
-Face Rig sets the weights of named morph targets on a supported mesh.
+Face Rig offers raw morph previews and saved Face Controls on imported models.
+Open Face bindings, map a control to its source target, set a value and choose
+Save face rig. Apply & return publishes the portable pose.
 For IK, select a tip with one or two consecutive bone parents, enable
 **Preview IK**, then set the target and pole offsets and the influence.
 Target offsets are relative to the sampled tip. Pole offsets are relative
@@ -76,3 +78,26 @@ vertex selector and exact weight input as a keyboard alternative. **Lock
 active bone** persists that influence's protection in portable source.
 Set weights and the brush share scalar normalization. The depth-tested
 guide and brush cursor are inspection-only.
+
+## Imported Face Controls
+
+In Animation → Pose / Face → Face Rig, map Jaw bone and zero, one or two
+eye bones, or choose a supported morph. For example, bind Smile left target
+to the imported Smile index, move Smile left to 50% and select Save face rig.
+Neutral resets the preview to zero. Cancel face preview restores the last
+saved profile and Remove face rig removes the draft binding.
+
+The `face/modelFaceSource.ts` contract stores static v1 bindings and
+normalized values per instance. It requires the exact decoded asset
+revision, uses stable bone IDs and mesh-local morph indices, and excludes
+native clip and IK rotation ownership collisions. Jaw and eyes apply
+additive local quaternions over the sampled authored TRS. Eyes share
+configured horizontal/vertical axes and signed degree limits. Morph
+weights are absolute. Skinning consumes the morphed positions. Each
+`ModelPose.sample` resets its pose before applying either the inspection
+preview or the saved face through `face/applyModelFace.ts`. The pose owns
+its mutable weights and poses. Shared glTF geometry remains immutable.
+
+Portable projects retain source bindings. Raster and current-frame GLB
+sample the authored pose. Web Player Scene reports this profile as
+unsupported. Imported binding authoring is a native editor workflow.
