@@ -1240,3 +1240,45 @@ karşılaştırmasının yöntemini kullanır. GLB çizim akışında geometri,
 hedefinde Checker önizlemesi, Apply, Cancel, Undo ve Redo doğrulandı.
 649 dosyada 4537 regresyon testi geçti. Tip kontrolü, MCP ve
 üretim derlemeleri tamamlandı.
+
+## P5 yedinci teslim · Quad Flow
+
+**UV → Quad Flow** seçili dört köşeli yüzlerde çalışır. **Active quad**
+yayılımın başlangıcıdır. Atlas aktif yüzü yeşil, yönü belirleyen ilk
+kenarı daha kalın gösterir. **Flow direction** iki ekseni ayrı
+kullanabilir veya ortak kenarlar üzerinden tüm yönlere yayılabilir.
+**Preview Quad Flow** Worker'da aday oluşturur. **Apply Quad Flow** tek
+Undo adımı yazar. **Cancel Quad Flow** taslağı kaldırır.
+
+**Even** aktif quad'ın enine UV aralıklarını kopyalar. **Length**
+her iki uçta ayrı ayrı, komşunun yerel 3D kenar uzunluğunu mevcut
+kenar uzunluğuna oranlar. **Edge-ring average**, her quad'daki karşıt
+kenarları aynı halka içinde gruplar ve tekil kenar uzunluklarının
+ortalamasını kullanır. Tüm modlar aktif quad'ın koordinatlarını korur.
+Yayılım mevcut UV ölçeğinde gerçekleşir.
+[Blender Follow Active Quads](https://docs.blender.org/manual/en/4.5/modeling/meshes/editing/uv.html#follow-active-quads)
+
+Yayılım geometri komşuluğundan yürür. Uç koordinatları ortak kenarda
+ters sıralamayla eşleştirir. Açıkça işaretli seam ve mevcut cut
+kenarları geçişi durdurur. Erişilen iki yüz arasındaki seam, Apply
+işleminde UV cut olarak kaydedilir. Seçim dışındaki UV'ler sabit
+kalır. Çelişen hard pin, kapalı düzensiz vertex fanı, ikinci bir
+yayılım yolunun uyuşmaması veya geçersiz UV yerleşimi Apply öncesi
+tanılanır. Araç kaynakta mantıksal quad topolojisi bekler.
+
+Chromium'daki üretim editörüyle U05/T22 doğrulaması tamamlandı.
+
+| Sahne | Sonuç |
+| --- | --- |
+| 24 quad'lı silindir, kapalı halka | Kapanış uyuşmazlığı gösterildi. |
+| Silindir, `v0_v1` seam'i | 24 quad eşit aralıklı şeride yayıldı. Aktif quad ve iki kapak GLB'de kaynak UV'leriyle eşleşti. |
+| Kutu, altı quad | Üç quad'lı kapalı vertex fanı kutup olarak tanılandı. |
+| Küre kutbu | Seçili üçgen yüz ayrı tanı üretti. |
+| Kutu, üç quad'lı yan şerit | Komşu UV genişliği Even ile 0,150, Length ve Edge-ring average ile 0,045. |
+
+Düzensiz bir test şeridi üç uzunluk modunu ayrı sayısal sonuçlarla
+doğrular. Kapalı halka ve kutup tanılarında kaynak UV'ler korunur.
+Açılan halkada Preview, Cancel, Apply, Undo ve
+Redo ile Checker görünümü ve GLB geometri/UV karşılaştırması doğrulandı.
+Tip kontrolü, MCP ve üretim derlemeleri tamamlandı. Tam regresyonda
+650 dosyada 4544 test geçti.

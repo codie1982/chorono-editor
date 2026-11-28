@@ -26,12 +26,13 @@ import styles from '../ModelTaskWorkspace.module.css'
 
 /** Display imported triangles or a native primitive's logical face corners.
  * U increases right and V up. The guide square displays one authored tile. */
-export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selectedFaces, topology, selection, live, brush, pack, qualityColors, display, onSelect, onPoint }: {
+export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selectedFaces, topology, selection, live, brush, pack, activeQuad, qualityColors, display, onSelect, onPoint }: {
   layout?: ModelUvLayout; mesh?: MeshSnapshot; imported?: ModelUvEditableMesh; channel?: ModelUvChannel; pointId?: string
   selectedFaces?: ReadonlySet<string>; topology?: UvTopology; selection?: ReturnType<typeof useModelUvSelection>
   live?: ReturnType<typeof useModelUvProjection>['live']
   brush?: ReturnType<typeof useModelUvProjection>['brush']
   pack?: ReturnType<typeof useModelUvProjection>['pack']['result']
+  activeQuad?: string
   qualityColors?: ReadonlyMap<string, string>
   display: ReturnType<typeof useModelUvAtlasDisplay>
   onSelect?(ids: readonly string[], mode: SelectionMode): void; onPoint(id: string): void
@@ -84,6 +85,9 @@ export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selecte
     const { corners, points } = channel as PrimitiveUvChannel
     return mesh.faces.map(face => ({ id: face.id, path: `M${face.corners.map(corner => at(...points[corners[corner.halfEdgeId]])).join('L')}Z` }))
   }, [layout, mesh, imported, channel, originU, originV])
+  const quadPath = activeQuad && paths.find(face => face.id === activeQuad)?.path
+  const quadEdge = activeQuad && topology?.faces.get(activeQuad)?.corners.slice(0, 2).map(({ uv }) =>
+    point(uv[0] - originU, uv[1] - originV)).join('L')
   const outlines = useMemo(() => paths.map(face => face.path).join(''), [paths])
   const highlighted = useMemo(() => mode === 'face' || mode === 'island'
     ? paths.filter(face => selectedFaces?.has(face.id)).map(face => face.path).join('') : '', [paths, selectedFaces, mode])
@@ -198,6 +202,9 @@ export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selecte
         })}
         <path d={outlines} fill="none" stroke="#82ccff" strokeWidth="1.4" strokeLinejoin="round" />
         {highlighted && <path d={highlighted} fill="#fbbf2438" stroke="#fbbf24" strokeWidth="2" pointerEvents="none" />}
+        {quadPath && <path d={quadPath} data-uv-active-quad={activeQuad} fill="none"
+          stroke="#34d399" strokeWidth="3" pointerEvents="none" />}
+        {quadEdge && <path d={`M${quadEdge}`} stroke="#34d399" strokeWidth="5" pointerEvents="none" />}
         {edges?.map(({ id, path }) => {
           const marked = topology?.seams.has(id), cut = topology?.cuts.has(id), highlighted = mode === 'edge' && selected.has(id)
           return marked || cut || highlighted ? <path key={id} d={path} fill="none" pointerEvents="none"

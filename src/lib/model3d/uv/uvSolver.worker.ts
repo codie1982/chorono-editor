@@ -1,4 +1,5 @@
 import { relaxModelUv } from './unwrap/relaxModelUv'
+import { planUvQuadFlow } from './quadFlow/planUvQuadFlow'
 import { unwrapModelUv } from './unwrap/unwrapModelUv'
 import { planUvStitch } from './join/uvStitch'
 import { planUvWeld } from './join/uvWeld'
@@ -37,6 +38,7 @@ function solveUvTask({ kind, request }: Exclude<UvSolverRequest, { kind: 'pack-q
     case 'transform': return { kind, solve: planUvTransform(request) }
     case 'unwrap': return { kind, solve: unwrapModelUv(request) }
     case 'relax': return { kind, solve: relaxModelUv(request) }
+    case 'quad-flow': return { kind, solve: planUvQuadFlow(request) }
     case 'brush': return { kind, solve: planUvBrush(request) }
     case 'pack': return { kind, solve: planUvPack(request) }
     case 'stack': return { kind, solve: planUvStack(request) }

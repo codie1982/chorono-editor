@@ -74,6 +74,7 @@ import { MODEL_TEXTURE_INPUTS } from '@/lib/model3d/material/materialTextureInpu
 import type { MaterialTexturePortId } from '@/lib/model3d/material/materialGraph'
 import { ModelUvControls } from './model3d/uv/ModelUvControls'
 import { ModelUvUnwrapControls } from './model3d/uv/ModelUvUnwrapControls'
+import { ModelUvQuadFlowControls } from './model3d/uv/ModelUvQuadFlowControls'
 import { ModelUvRelaxControls } from './model3d/uv/ModelUvRelaxControls'
 import { ModelUvBrushControls } from './model3d/uv/ModelUvBrushControls'
 import { ModelUvPackControls } from './model3d/uv/ModelUvPackControls'
@@ -804,6 +805,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
         {displayedTopology && uvChannel && <ModelUvTransformControls topology={displayedTopology} selection={uvSelection}
           projection={projection} disabled={uvDisabled} />}
         {uvTopology && uvChannel && <ModelUvJoinControls topology={uvTopology} selection={uvSelection} projection={projection} disabled={uvDisabled} />}
+        {uvTopology && uvChannel && <ModelUvQuadFlowControls projection={projection} disabled={uvDisabled} />}
         {uvTopology && uvChannel && <ModelUvRelaxControls projection={projection} disabled={uvDisabled} />}
         {uvTopology && uvChannel && <ModelUvBrushControls projection={projection} disabled={uvDisabled} />}
         {projectionFaces?.length ? <ModelUvProjectionControls projection={projection} disabled={uvDisabled} />
@@ -892,6 +894,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
     { id: 'atlas', title: 'UV Layout', render: () => <ModelUvAtlas layout={uvLayout} mesh={uvMesh} imported={importedUv} channel={displayedChannel} pointId={uvPointId}
       selectedFaces={projection.selected} topology={displayedTopology} selection={uvSelection}
       live={uvDisabled ? undefined : projection.live} brush={uvDisabled ? undefined : projection.brush} pack={projection.pack.result} qualityColors={qualityColors} display={uvAtlasDisplay}
+      activeQuad={projection.quadFlow.visible ? projection.quadFlow.activeFace : undefined}
       onSelect={uvTopology && !uvDisabled && !projection.data ? (ids, mode) => {
         uvSelection.select('atlas', ids, mode)
         if (uvSelection.mode === 'point' && uvChannel && ids[0] && mode !== 'subtract') selectUvChannel(uvChannel.id, ids[0])

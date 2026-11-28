@@ -1,5 +1,6 @@
 import type { UvPin } from './modelUvChannels'
 import type { UvTopology } from './uvTopology'
+import type { UvQuadFlowRequest, UvQuadFlowResult } from './quadFlow/planUvQuadFlow'
 import type { UvRelaxRequest, UvRelaxResult } from './unwrap/relaxModelUv'
 import type { UvUnwrapRequest, UvUnwrapResult } from './unwrap/unwrapModelUv'
 import type { UvJoinPlan } from './join/uvJoinPlan'
@@ -25,6 +26,7 @@ export type UvSolverRequest =
   | { readonly kind: 'transform'; readonly request: UvTransformRequest }
   | { readonly kind: 'unwrap'; readonly request: UvUnwrapRequest }
   | { readonly kind: 'relax'; readonly request: UvRelaxRequest }
+  | { readonly kind: 'quad-flow'; readonly request: UvQuadFlowRequest }
   | { readonly kind: 'brush'; readonly request: UvBrushRequest }
   | { readonly kind: 'pack'; readonly request: UvPackRequest }
   | { readonly kind: 'pack-quality'; readonly request: UvPackRequest; readonly settings: UvPackSearchSettings; readonly resume?: UvPackCheckpoint }
@@ -38,6 +40,7 @@ export type UvSolverResult =
   | { readonly kind: 'transform'; readonly solve: UvTransformResult }
   | { readonly kind: 'unwrap'; readonly solve: UvUnwrapResult }
   | { readonly kind: 'relax'; readonly solve: UvRelaxResult }
+  | { readonly kind: 'quad-flow'; readonly solve: UvQuadFlowResult }
   | { readonly kind: 'brush'; readonly solve: UvBrushResult }
   | { readonly kind: 'pack'; readonly solve: UvPackResult }
   | { readonly kind: 'pack-quality'; readonly update: UvPackSearchUpdate }

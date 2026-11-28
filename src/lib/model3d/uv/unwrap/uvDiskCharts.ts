@@ -25,14 +25,14 @@ export function uvChartLayout(chart: UvChart, points: readonly UvPoint[]): UvLay
   return chart.triangles.map(({ indices: [a, b, c], faceId }) => ({ faceId, uv: [points[a], points[b], points[c]] }))
 }
 
-interface Join {
+export interface UvChartJoin {
   id: string
   uses: readonly [UvEdgeUse, UvEdgeUse]
 }
 
 interface ChartGroup {
   faces: readonly UvFace[]
-  joins: readonly Join[]
+  joins: readonly UvChartJoin[]
   tree: ReadonlySet<string>
 }
 
@@ -42,7 +42,7 @@ interface ChartGroup {
  * Returned cuts are candidates until the caller applies the coordinate result. */
 export function extractUvDiskCharts(topology: UvTopology, selectedIds: readonly string[], autoCut: boolean) {
   const { selected, faces } = selectedUvFaces(topology, selectedIds)
-  const neighbors = new Map(faces.map(face => [face.id, [] as Join[]]))
+  const neighbors = new Map(faces.map(face => [face.id, [] as UvChartJoin[]]))
   const cuts: string[] = []
   for (const edge of Array.from(topology.edges.values())) {
     const uses = edge.uses.filter(use => selected.has(use.faceId))
@@ -57,7 +57,7 @@ export function extractUvDiskCharts(topology: UvTopology, selectedIds: readonly 
       if (!topology.cuts.has(edge.id)) cuts.push(edge.id)
       continue
     }
-    const join: Join = { id: edge.id, uses: [a, b] }
+    const join: UvChartJoin = { id: edge.id, uses: [a, b] }
     neighbors.get(a.faceId)!.push(join)
     neighbors.get(b.faceId)!.push(join)
   }
@@ -81,14 +81,14 @@ export function extractUvDiskCharts(topology: UvTopology, selectedIds: readonly 
  * unselected UV face. Marked seams are intent, so Relax does not open them. */
 export function extractUvEditRegions(topology: UvTopology, selectedIds: readonly string[]): UvEditRegion[] {
   const { selected, faces } = selectedUvFaces(topology, selectedIds)
-  const neighbors = new Map(faces.map(face => [face.id, [] as Join[]]))
+  const neighbors = new Map(faces.map(face => [face.id, [] as UvChartJoin[]]))
   const border = new Set<string>()
   for (const edge of Array.from(topology.edges.values())) {
     if (topology.cuts.has(edge.id) || !uvEdgeConnected(edge)) continue
     const [a, b] = edge.uses
     const first = neighbors.get(a.faceId), second = neighbors.get(b.faceId)
     if (first && second) {
-      const join: Join = { id: edge.id, uses: [a, b] }
+      const join: UvChartJoin = { id: edge.id, uses: [a, b] }
       first.push(join)
       second.push(join)
     } else if (first || second) {
@@ -98,7 +98,7 @@ export function extractUvEditRegions(topology: UvTopology, selectedIds: readonly
     }
   }
   return chartGroups(faces, neighbors).map(group => {
-    const { chart, boundaryEdges } = assembleChart(group.faces, group.joins)
+    const { chart, boundaryEdges } = assembleUvChart(group.faces, group.joins)
     const selectionBorder = new Set<number>()
     chart.vertices.forEach((refs, i) => {
       if (refs.some(corner => border.has(corner.id))) selectionBorder.add(i)
@@ -118,7 +118,7 @@ function selectedUvFaces(topology: UvTopology, ids: readonly string[]) {
 
 /** Distinguish a source bow tie from a deliberate UV cut or a disjoint
  * selection. Check the full geometric fan at vertices touched by the solve. */
-function validateVertexFans(topology: UvTopology, faces: readonly UvFace[]): void {
+export function validateVertexFans(topology: UvTopology, faces: readonly UvFace[]): void {
   const wanted = new Set(faces.flatMap(face => face.corners.map(corner => corner.vertexId)))
   const groups = new Map<string, string[]>()
   const adjacent = new Map<string, string[]>()
@@ -156,12 +156,12 @@ function validateVertexFans(topology: UvTopology, faces: readonly UvFace[]): voi
 
 /** Group selected faces by traversable edges, retaining a deterministic dual
  * spanning tree for use only if the original component is not a disk. */
-function chartGroups(faces: readonly UvFace[], neighbors: ReadonlyMap<string, readonly Join[]>): ChartGroup[] {
+function chartGroups(faces: readonly UvFace[], neighbors: ReadonlyMap<string, readonly UvChartJoin[]>): ChartGroup[] {
   const byId = new Map(faces.map(face => [face.id, face]))
   const used = new Set<string>(), groups: ChartGroup[] = []
   for (const seed of faces) {
     if (used.has(seed.id)) continue
-    const group = [seed], tree = new Set<string>(), joins = new Set<Join>()
+    const group = [seed], tree = new Set<string>(), joins = new Set<UvChartJoin>()
     used.add(seed.id)
     for (let i = 0; i < group.length; i++) {
       const face = group[i]
@@ -181,7 +181,7 @@ function chartGroups(faces: readonly UvFace[], neighbors: ReadonlyMap<string, re
 
 /** Merge corner ownership across retained half-edges and triangulate each
  * face. Directed boundary uses retain their winding, including holes. */
-function assembleChart(faces: readonly UvFace[], joins: readonly Join[]) {
+export function assembleUvChart(faces: readonly UvFace[], joins: readonly UvChartJoin[]) {
   const corners = faces.flatMap(face => face.corners)
   const ids = new Map(corners.map((corner, i) => [corner.id, i]))
   const roots = Int32Array.from(corners, (_, i) => i)
@@ -232,8 +232,8 @@ function assembleChart(faces: readonly UvFace[], joins: readonly Join[]) {
 type UvTriangleEdge = readonly [number, number]
 
 /** A disk has Euler characteristic one and one simple oriented boundary. */
-function assembleDisk(faces: readonly UvFace[], joins: readonly Join[]): UvDiskChart | undefined {
-  const { chart, boundaryEdges, euler } = assembleChart(faces, joins)
+function assembleDisk(faces: readonly UvFace[], joins: readonly UvChartJoin[]): UvDiskChart | undefined {
+  const { chart, boundaryEdges, euler } = assembleUvChart(faces, joins)
   if (euler !== 1) return
   const next = new Map<number, number>(), incoming = new Set<number>()
   for (const [from, to] of boundaryEdges) {

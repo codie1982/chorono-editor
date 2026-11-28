@@ -9,6 +9,7 @@ import type { UvProjectionFace, UvProjectionOptions } from '@/lib/model3d/uv/uvP
 import { defaultUvProjectionFrame, projectUvInFrame, type UvProjectionFrame } from '@/lib/model3d/uv/uvProjectionFrame'
 import type { UvTopology } from '@/lib/model3d/uv/uvTopology'
 import { uvSolverWorker } from '@/lib/model3d/uv/UvSolverWorkerClient'
+import type { UvQuadFlowOptions } from '@/lib/model3d/uv/quadFlow/planUvQuadFlow'
 import type { UvRelaxOptions } from '@/lib/model3d/uv/unwrap/relaxModelUv'
 import type { UvBrushSettings } from '@/lib/model3d/uv/unwrap/planUvBrush'
 import { uvPackNoLayout, type UvPackOptions } from '@/lib/model3d/uv/pack/planUvPack'
@@ -30,6 +31,7 @@ type WriteUv = (source: Model3DData, edit: UvCornerEdit) => Model3DData
 type SolveSettings =
   | { kind: 'unwrap' }
   | { kind: 'relax'; options: UvRelaxOptions }
+  | { kind: 'quad-flow'; options: UvQuadFlowOptions }
   | { kind: 'brush'; settings: UvBrushSettings; samples: readonly UvPoint[]; resolution?: UvPoint }
   | { kind: 'pack'; options: UvPackOptions; quality?: UvPackSearchSettings; resume?: UvPackCheckpoint }
   | { kind: 'stack'; islands: readonly string[]; master: string; bake: UvStackBake }
@@ -89,6 +91,11 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
   const [recipes, setRecipes] = useState(() => new Map<string, Recipe>())
   const [failure, setFailure] = useState<{ scope: string; kind: Result['kind']; message: string }>()
   const [autoCut, setAutoCut] = useState(true)
+  const [quadFlowSeed, setQuadFlowSeed] = useState<{ scope: string; id: string }>()
+  const [quadFlowVisible, setQuadFlowVisible] = useState(false)
+  const quads = useMemo(() => Array.from(selected).filter(id => query.topology?.faces.get(id)?.corners.length === 4),
+    [selected, query.topology])
+  const activeQuad = quadFlowSeed?.scope === scope && quads.includes(quadFlowSeed.id) ? quadFlowSeed.id : quads[0]
   const [method, setMethod] = useState<UvUnwrapMethod>('automatic')
   const [solving, setSolving] = useState<UvSolverRequest['kind']>()
   const [liveEnabled, setLiveEnabled] = useState(false)
@@ -150,7 +157,7 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
     const draw = source === drawn ? applied : write(drawn, edit)
     model.playback.handlePause()
     setPending({ scope, basis, applied, draw, result,
-      solverContext: result.kind === 'brush' || result.kind === 'pack' || result.kind === 'stack' ? { selected, aspect: frame.aspect } : undefined })
+      solverContext: result.kind === 'brush' || result.kind === 'pack' || result.kind === 'stack' || result.kind === 'quad-flow' ? { selected, aspect: frame.aspect } : undefined })
   }
   const live = useModelUvLiveUnwrap({
     draft, basis, scope, enabled: liveEnabled, disabled: disabled || brushEnabled || !!solving || !!active && active.result.kind !== 'live-unwrap',
@@ -212,6 +219,7 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
       let task: UvSolverRequest
       switch (kind) {
         case 'unwrap': task = { kind, request: { ...request, autoCut, method } }; break
+        case 'quad-flow': task = { kind, request: { ...request, options: settings.options } }; break
         case 'relax':
           if (settings.options.density !== undefined && !query.physicalUv)
             throw new Error('Calibrate the imported instance before editing physical texel density.')
@@ -273,7 +281,7 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
     if (!active || draft.isTransactionActive() || draft.getCommittedScene() !== active.basis) return
     const { result } = active
     if (result.kind === 'live-unwrap' && !live.state?.canApply || result.kind === 'pack' && solving === 'pack') return
-    const label = { projection: 'Project UV faces', unwrap: 'Unwrap UV faces', relax: 'Relax UV faces', brush: 'Brush UV points', pack: 'Pack UV islands', stack: 'Stack UV islands', stitch: 'Stitch UV edges', weld: 'Weld UV points', transform: 'Transform UVs', density: 'Scale UV texel density', 'live-unwrap': 'Move UV pin and unwrap' }
+    const label = { projection: 'Project UV faces', unwrap: 'Unwrap UV faces', relax: 'Relax UV faces', 'quad-flow': 'Propagate quad UVs', brush: 'Brush UV points', pack: 'Pack UV islands', stack: 'Stack UV islands', stitch: 'Stitch UV edges', weld: 'Weld UV points', transform: 'Transform UVs', density: 'Scale UV texel density', 'live-unwrap': 'Move UV pin and unwrap' }
     model.change(label[result.kind], scene => {
       if (scene !== active.basis) throw new Error('The model changed. Preview the UV edit again.')
       return { ...scene, layers: [{ ...scene.layers[0], model3d: active.applied }] }
@@ -313,6 +321,14 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
       autoCut, setAutoCut, method, setMethod,
       result: active?.result.kind === 'unwrap' ? active.result.solve : undefined,
       error: failure?.scope === scope && failure.kind === 'unwrap' ? failure.message : undefined,
+    },
+    quadFlow: {
+      quads, activeFace: activeQuad, visible: quadFlowVisible, setVisible: setQuadFlowVisible,
+      selectActiveFace: (id: string) => { setQuadFlowSeed({ scope, id }); setFailure(undefined) },
+      preview: (options: UvQuadFlowOptions) => previewSolve({ kind: 'quad-flow', options }),
+      solving: solving === 'quad-flow', stop: () => job.current?.controller.abort(),
+      result: active?.result.kind === 'quad-flow' ? active.result.solve : undefined,
+      error: failure?.scope === scope && failure.kind === 'quad-flow' ? failure.message : undefined,
     },
     relax: {
       physical: query.physicalUv,
@@ -379,7 +395,7 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
 }
 
 /** These isolated UV tools claim Escape for their preview or worker. */
-function hasUvEscape(kind?: string): boolean { return kind === 'transform' || kind === 'brush' || kind === 'pack' || kind === 'stack' }
+function hasUvEscape(kind?: string): boolean { return kind === 'transform' || kind === 'brush' || kind === 'pack' || kind === 'stack' || kind === 'quad-flow' }
 
 /** Unwrap validates all written faces with positive winding. Replace only
  * complete solved faces, including a Live Unwrap island's implicit scope. */
