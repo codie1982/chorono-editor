@@ -137,6 +137,15 @@ export function uvTransformFixture() {
     [0, 1, 2, 1, 0, 3])
 }
 
+/** Unit square for calibrated world-area and pixel-area acceptance. */
+export function uvQualityFixture() {
+  return indexedUvFixture('QualityPatch',
+    [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0],
+    [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1],
+    [.375, .625, .625, .625, .625, .375, .375, .375],
+    [0, 1, 2, 0, 2, 3])
+}
+
 /** Encode a deterministic portable glTF with exact source accessor bounds. */
 function indexedUvFixture(name, positions, normals, uvs, indices) {
   const count = positions.length / 3

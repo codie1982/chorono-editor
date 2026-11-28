@@ -6,7 +6,7 @@ import { basename, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { _electron as electron } from 'playwright'
-import { liveUnwrapFixture, textureGraphFixture, uvJoinFixture, uvTransformFixture, workspaceFixture } from './workspace-fixture.mjs'
+import { liveUnwrapFixture, textureGraphFixture, uvJoinFixture, uvQualityFixture, uvTransformFixture, workspaceFixture } from './workspace-fixture.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const desktopOutput = process.env.CHORONO_DESKTOP_OUTPUT_ROOT ?? join(root, 'build', 'desktop')
@@ -51,16 +51,25 @@ async function saveProject(application, page, filename) {
     contents.session.once('will-download', (_event, item) => item.setSavePath(path))
   }, filename)
   await chooseCommand(page, 'File', 'Save Scene JSON')
+  return (await readCompleteJsonDownload(filename)).data
+}
+
+/** Wait for Electron to finish writing a JSON download before asserting its
+ * contents. An existing destination can still be empty or partially written. */
+async function readCompleteJsonDownload(filename) {
   let incomplete
   for (let attempt = 0; attempt < 80; attempt += 1) {
-    try { return JSON.parse(await readFile(filename, 'utf8')) }
+    try {
+      const bytes = await readFile(filename)
+      return { bytes, data: JSON.parse(bytes.toString('utf8')) }
+    }
     catch (error) {
       if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error
       incomplete = error
     }
     await delay(100)
   }
-  throw new Error('The packaged editor did not complete its JSON download.', { cause: incomplete })
+  throw new Error(`The packaged editor did not complete its JSON download: ${basename(filename)}`, { cause: incomplete })
 }
 
 /** Read one actual GLB download after its declared binary size is complete. */
@@ -1408,25 +1417,17 @@ async function exerciseProceduralMaps(application, page, profile, screenshot) {
       BrowserWindow.getAllWindows()[0].webContents.session.once('will-download', (_event, item) => item.setSavePath(path))
     }, file)
     await report.getByRole('button', { name: 'Save report', exact: true }).click()
-    for (let attempt = 0; attempt < 80; attempt++) {
-      try {
-        const bytes = await readFile(file)
-        const data = JSON.parse(bytes.toString())
-        assert.equal(data.profile, 'glb-current-pose')
-        assert.equal(data.timeMs, 0)
-        assert.match(data.sources[0].revision, /^[0-9a-f]{64}$/)
-        assert.deepEqual(data.blockers, [])
-        const material = data.materials.find(item => item.name === 'Terracotta paint')
-        assert.equal(material.meshCount, 2)
-        assert.equal(material.entries.find(entry => entry.feature === 'PBR surface').status, 'native')
-        assert.deepEqual(material.entries.find(entry => entry.feature === 'Base color map'),
-          { feature: 'Base color map', status: 'baked', detail: `UV1 · 256 × 256 · ${bake}` })
-        if (screenshot) await writeFile(join(desktopOutput, `${name}-report.json`), bytes)
-        return
-      } catch (error) { if (error.code !== 'ENOENT') throw error }
-      await delay(100)
-    }
-    throw new Error('The GLB material report file was not saved.')
+    const { bytes, data } = await readCompleteJsonDownload(file)
+    assert.equal(data.profile, 'glb-current-pose')
+    assert.equal(data.timeMs, 0)
+    assert.match(data.sources[0].revision, /^[0-9a-f]{64}$/)
+    assert.deepEqual(data.blockers, [])
+    const material = data.materials.find(item => item.name === 'Terracotta paint')
+    assert.equal(material.meshCount, 2)
+    assert.equal(material.entries.find(entry => entry.feature === 'PBR surface').status, 'native')
+    assert.deepEqual(material.entries.find(entry => entry.feature === 'Base color map'),
+      { feature: 'Base color map', status: 'baked', detail: `UV1 · 256 × 256 · ${bake}` })
+    if (screenshot) await writeFile(join(desktopOutput, `${name}-report.json`), bytes)
   }
   async function inspectExport(name, bake, check) {
     await go('Export')
@@ -2777,6 +2778,8 @@ async function exerciseUvConvexAndRelax(page, go, exportPatch, before, screensho
   assert.deepEqual(await readGlbImagePixels(page, relaxed.file, relaxed.glb, map, [[16, 16], [48, 16]]),
     [[19, 52, 74, 255], [242, 241, 208, 255]])
   if (screenshot) await writeFile(join(desktopOutput, 'relaxed-bent-patch.glb'), relaxed.bytes)
+  await go('Modeling')
+  await calibrateUvWidth(page, 1.2)
   await selectPatch()
   const previewDensity = button(relax, 'Preview Relax')
   if (!(await previewDensity.isVisible())) await relax.locator('summary').click()
@@ -3022,7 +3025,10 @@ async function exerciseUvTransforms(application, page, profile, screenshot, prev
   await winding.filter({ hasText: '2 mirrored · 0 folded · 0 collapsed' }).waitFor()
 
   await select('point', 'UV points', 'p0')
-  await editProjectUvPoint(uv, 'p0', .513125, .438125)
+  // Use the inspector's five decimal places while keeping the point in the
+  // same pixel-edge and texel-center snapping cells.
+  const unsnappedUv = [.51313, .43812]
+  await editProjectUvPoint(uv, 'p0', ...unsnappedUv)
   await selectTool('snap')
   const target = panel.getByRole('combobox', { name: 'Snap target', exact: true })
   const edgeUv = [1051 / 2048, 1795 / 4096], centerUv = [1050.5 / 2048, 1794.5 / 4096]
@@ -3031,7 +3037,7 @@ async function exerciseUvTransforms(application, page, profile, screenshot, prev
   await button('Apply Snap').waitFor()
   await expectPoint('p0', edgeUv)
   await button('Cancel Snap').click()
-  await expectPoint('p0', [.513125, .438125])
+  await expectPoint('p0', unsnappedUv)
   await target.selectOption('texel-center')
   await button('Preview Snap').click()
   await button('Apply Snap').waitFor()
@@ -3075,6 +3081,124 @@ async function exerciseUvTransforms(application, page, profile, screenshot, prev
   await mode('2D Graphics')
   await openUvVerificationProject(page, previousProject)
   console.log('UV transforms: Align, rectangular pixel rotation, Escape, recorded Mirror, fold diagnostics, distinct pixel snaps, GLB and reopen verified.')
+}
+
+/** Calibrate an imported instance using its known fixture width in metres. */
+async function calibrateUvWidth(page, width) {
+  const dimensions = page.getByRole('region', { name: 'World dimensions', exact: true })
+  await dimensions.getByRole('combobox', { name: 'Calibration axis', exact: true }).selectOption('width')
+  const length = dimensions.getByRole('textbox', { name: /^Known length/ })
+  const label = await length.getAttribute('aria-label')
+  assert.match(label, /\((m|cm|in)\)$/)
+  const amount = label.endsWith('(cm)') ? width * 100 : label.endsWith('(in)') ? width / .0254 : width
+  await enterNumber(length, amount)
+  await dimensions.getByRole('button', { name: 'Calibrate instance', exact: true }).click()
+  await dimensions.getByText('Instance calibrated from a known length.', { exact: true }).waitFor()
+}
+
+/** Sum exported triangle areas in normalized UV², independent of renderer
+ * indexing and glTF's V flip. */
+function glbDrawUvArea(stream) {
+  let area = 0
+  for (let i = 0; i < stream.length; i += 3) {
+    const [a, b, c] = [stream[i].uv, stream[i + 1].uv, stream[i + 2].uv]
+    area += Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) / 2
+  }
+  return area
+}
+
+/** Real-editor T27–T29 with a calibrated unit fixture, nonuniform node scale,
+ * atlas diagnostics and binary density verification. */
+async function exerciseUvQuality(application, page, profile, screenshot, previousProject) {
+  const { mode, go, exportPatch } = await openUvVerificationPatch(application, page, profile, 'UV quality patch', 'QualityPatch', uvQualityFixture())
+  const uv = page.getByRole('region', { name: 'UV inspector', exact: true })
+  const panel = uv.getByRole('region', { name: 'UV Quality', exact: true })
+  const selection = uv.getByRole('region', { name: 'UV selection', exact: true })
+  const atlas = page.getByRole('region', { name: 'UV layout', exact: true })
+  const viewport = page.getByRole('region', { name: '3D viewport 1', exact: true })
+  const button = name => panel.getByRole('button', { name, exact: true })
+  const totals = panel.locator('[aria-label="UV totals"]')
+  const undo = page.getByRole('button', { name: 'Undo', exact: true }).last()
+  const redo = page.getByRole('button', { name: 'Redo', exact: true }).last()
+  const analyze = async (area, density) => {
+    if (!(await button('Analyze UVs').isVisible())) await panel.locator('summary').click()
+    await button('Analyze UVs').click()
+    await totals.getByText(area, { exact: true }).waitFor()
+    await totals.getByText(density, { exact: true }).waitFor()
+  }
+  const pickIsland = async () => {
+    await selection.getByRole('combobox', { name: 'UV component', exact: true }).selectOption('island')
+    await selection.getByRole('listbox', { name: 'UV islands', exact: true }).selectOption('i0')
+  }
+  const corner = atlas.locator('[data-uv-point="p0"]')
+  const expectU = async u => {
+    await corner.waitFor()
+    assert.ok(Math.abs(Number(await corner.getAttribute('cx')) - (20 + 280 * u)) < 1e-7)
+  }
+  await go('UV')
+  await viewport.getByRole('button', { name: 'Frame selection', exact: true }).click()
+  await analyze('2.0000 normalized units²', '181.02 px/normalized unit')
+  await pickIsland()
+  assert.equal(await button('Preview target density').isDisabled(), true)
+
+  await go('Modeling')
+  await calibrateUvWidth(page, 1)
+  await go('UV')
+  await analyze('1.0000 m²', '256.00 px/m')
+  await panel.getByText('1.000×', { exact: true }).first().waitFor()
+  await go('Modeling')
+  await enterNumber(page.getByRole('textbox', { name: 'Node scale X', exact: true }), 2)
+  await go('UV')
+  await viewport.getByRole('button', { name: 'Frame selection', exact: true }).click()
+  await analyze('2.0000 m²', '181.02 px/m')
+  await panel.getByText('2.000×', { exact: true }).first().waitFor()
+
+  await editProjectUvPoint(uv, 'p3', .625, .375)
+  await analyze('2.0000 m²', '181.02 px/m')
+  await panel.getByText('Pairwise overlap', { exact: true }).locator('xpath=following-sibling::dd[1]')
+    .filter({ hasText: '0.031250 UV²' }).waitFor()
+  await panel.getByRole('combobox', { name: 'Atlas overlay', exact: true }).selectOption('overlap')
+  await atlas.locator('[data-uv-quality-face="f0"]').waitFor()
+  await atlas.locator('[data-uv-quality-face="f1"]').waitFor()
+  if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-uv-overlap.png'), animations: 'disabled' })
+  await button('Select problem faces').click()
+  await selection.getByText('2 faces selected', { exact: true }).waitFor()
+  await undo.press('Enter')
+
+  const original = await exportPatch('uv-density-source.glb')
+  await go('UV')
+  await pickIsland()
+  if (!(await button('Analyze UVs').isVisible())) await panel.locator('summary').click()
+  await enterNumber(panel.getByRole('textbox', { name: 'UV target density (px/m)', exact: true }), 512 / Math.sqrt(2))
+  await button('Preview target density').click()
+  await panel.getByText('i0 · 181.02 → 362.04 px/m', { exact: true }).waitFor()
+  await expectU(.25)
+  await button('Cancel density').click()
+  await expectU(.375)
+  await button('Preview target density').click()
+  await button('Apply density').click()
+  await expectU(.25)
+  await undo.press('Enter')
+  await expectU(.375)
+  await redo.press('Enter')
+  await expectU(.25)
+  await analyze('2.0000 m²', '362.04 px/m')
+  await totals.getByText('262144.00 px²', { exact: true }).waitFor()
+  await panel.getByRole('combobox', { name: 'Atlas overlay', exact: true }).selectOption('density')
+  await atlas.locator('[data-uv-quality-face="f0"]').waitFor()
+  if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-uv-texel-density.png'), animations: 'disabled' })
+
+  const output = await exportPatch('uv-density-doubled.glb')
+  assert.deepEqual(output.stream.map(entry => entry.position), original.stream.map(entry => entry.position))
+  assert.equal(glbDrawUvArea(output.stream), glbDrawUvArea(original.stream) * 4)
+  const material = output.glb.materials[output.primitive.material].pbrMetallicRoughness.baseColorTexture
+  assert.deepEqual(await readGlbImagePixels(page, output.path, output.glb, material, [[16, 16], [48, 16]]),
+    [[19, 52, 74, 255], [242, 241, 208, 255]])
+  if (screenshot) await writeFile(join(desktopOutput, 'uv-density-doubled.glb'), output.bytes)
+  await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
+  await mode('2D Graphics')
+  await openUvVerificationProject(page, previousProject)
+  console.log('UV Quality: calibrated areas, nonuniform world scale, atlas overlap, doubled density, Cancel/Undo/Redo and binary Checker GLB verified.')
 }
 
 /** Verify the 2D rail's keyboard navigation, menu parity and left popover. */
@@ -3548,6 +3672,7 @@ async function smoke() {
     }
     await exerciseUvJoining(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
     await exerciseUvTransforms(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
+    await exerciseUvQuality(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
     await page.getByRole('status', { name: 'Local recovery' }).filter({ hasText: 'Saved locally' }).waitFor()
     await application.close()
     application = undefined

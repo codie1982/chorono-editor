@@ -10,26 +10,41 @@ export interface UvLayoutTriangle {
  * are allowed. Obstacles participate in overlap with edited faces only.
  * Callers may preserve a coherent mirrored chart by requiring negative area. */
 export function validateUnwrappedUv(triangles: readonly UvLayoutTriangle[], obstacles: readonly UvLayoutTriangle[] = []): void {
-  const entries = [...triangles, ...obstacles].map((triangle, i) => {
-    const active = i < triangles.length
-    const [a, b, c] = triangle.uv
+  for (const triangle of [...triangles, ...obstacles]) {
     if (!triangle.uv.every(validUvPoint)) throw new Error(`Face ${triangle.faceId} has a nonfinite or out-of-range UV.`)
-    const area = signedUvDoubleArea(triangle.uv) * (triangle.orientation ?? 1)
-    const left = Math.min(a[0], b[0], c[0]), right = Math.max(a[0], b[0], c[0])
-    const bottom = Math.min(a[1], b[1], c[1]), top = Math.max(a[1], b[1], c[1])
-    if (active && !(area > minimumUvDoubleArea(triangle.uv)))
+  }
+  for (const triangle of triangles) {
+    if (!(signedUvDoubleArea(triangle.uv) * (triangle.orientation ?? 1) > minimumUvDoubleArea(triangle.uv)))
       throw new Error(`Face ${triangle.faceId} would flip or collapse in UV space.`)
-    return { triangle, left, right, bottom, top, active, area }
-  }).sort((a, b) => a.left - b.left)
+  }
+  visitUvOverlaps(triangles, obstacles, (a, b) => {
+    throw new Error(`UV faces ${a.faceId} and ${b.faceId} would overlap.`)
+  })
+}
+
+/** Visit strict interior intersections in stable left-bound order. The optional
+ * pair budget limits inspection work without changing the edit validator.
+ * Input triangles must already have passed finite-coordinate checks. */
+export function visitUvOverlaps(triangles: readonly UvLayoutTriangle[], obstacles: readonly UvLayoutTriangle[],
+  visit: (a: UvLayoutTriangle, b: UvLayoutTriangle) => void, pairBudget = Infinity): boolean {
+  const entries = [...triangles, ...obstacles].map((triangle, i) => {
+    const [a, b, c] = triangle.uv
+    return { triangle, active: i < triangles.length,
+      area: signedUvDoubleArea(triangle.uv),
+      left: Math.min(a[0], b[0], c[0]), right: Math.max(a[0], b[0], c[0]),
+      bottom: Math.min(a[1], b[1], c[1]), top: Math.max(a[1], b[1], c[1]) }
+  }).filter(entry => entry.area !== 0).sort((a, b) => a.left - b.left)
+  let remaining = pairBudget
   for (let i = 0; i < entries.length; i++) {
     const a = entries[i]
     for (let j = i + 1; j < entries.length && entries[j].left < a.right; j++) {
+      if (remaining-- <= 0) return false
       const b = entries[j]
-      if ((!a.active && !b.active) || a.area === 0 || b.area === 0 || a.bottom >= b.top || b.bottom >= a.top) continue
-      if (triangleInteriorsOverlap(a.triangle.uv, b.triangle.uv))
-        throw new Error(`UV faces ${a.triangle.faceId} and ${b.triangle.faceId} would overlap.`)
+      if ((!a.active && !b.active) || a.bottom >= b.top || b.bottom >= a.top) continue
+      if (triangleInteriorsOverlap(a.triangle.uv, b.triangle.uv)) visit(a.triangle, b.triangle)
     }
   }
+  return true
 }
 
 /** Reject collapsed UV triangles relative to their own axis-aligned span. */

@@ -32,9 +32,9 @@ export function ModelUvRelaxControls({ projection, disabled }: { projection: Ret
         onChange={value => setIterations(Math.round(value))} />
       <label className="flex items-center gap-2"><input type="checkbox" checked={preserveBoundary} disabled={locked}
         onChange={event => setPreserveBoundary(event.target.checked)} />Keep island boundaries</label>
-      {goal === 'shape' && <label className="flex items-center gap-2"><input type="checkbox" checked={useDensity} disabled={locked}
+      {goal === 'shape' && <label className="flex items-center gap-2"><input type="checkbox" checked={useDensity && relax.physical} disabled={locked || !relax.physical}
         onChange={event => setUseDensity(event.target.checked)} />Set target density</label>}
-      {goal === 'shape' && useDensity && <>
+      {goal === 'shape' && useDensity && relax.physical && <>
         <ModelNumber label="Target density (px/m)" value={density} min={1} max={100000} step={1} disabled={locked} onChange={setDensity} />
         <p className={styles.muted}>{width} × {height} px</p>
       </>}
@@ -51,7 +51,7 @@ export function ModelUvRelaxControls({ projection, disabled }: { projection: Ret
           <button type="button" className={styles.listButton} onClick={projection.cancel}>Cancel Relax</button>
         </> : relax.solving ? <button type="button" className={styles.listButton} onClick={relax.stop}>Stop Relax</button>
           : <button type="button" className={styles.primary} disabled={locked || !projection.selected.size}
-            onClick={() => relax.preview({ goal, strength, iterations, preserveBoundary, density: useDensity && goal === 'shape' ? density : undefined })}>
+            onClick={() => relax.preview({ goal, strength, iterations, preserveBoundary, density: useDensity && relax.physical && goal === 'shape' ? density : undefined })}>
             Preview Relax
           </button>}
       </div>

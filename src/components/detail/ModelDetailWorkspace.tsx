@@ -61,6 +61,9 @@ import { ModelUvUnwrapControls } from './model3d/uv/ModelUvUnwrapControls'
 import { ModelUvRelaxControls } from './model3d/uv/ModelUvRelaxControls'
 import { ModelUvJoinControls } from './model3d/uv/ModelUvJoinControls'
 import { ModelUvTransformControls } from './model3d/uv/ModelUvTransformControls'
+import { ModelUvQualityControls } from './model3d/uv/ModelUvQualityControls'
+import { useModelUvQuality } from './model3d/uv/useModelUvQuality'
+import { uvQualityColors, type UvQualityLayer } from './model3d/uv/uvQualityColors'
 import { ModelUvProjectionControls } from './model3d/uv/ModelUvProjectionControls'
 import { buildUvTopology, uvComponentFaces, uvCutCorners, uvCornerPointId } from '@/lib/model3d/uv/uvTopology'
 import { useModelUvSelection } from './model3d/uv/useModelUvSelection'
@@ -189,6 +192,10 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
     return buildUvTopology(projectionFaces, uvChannel, corner => uvCornerPointId(uvChannel, corner))
   }, [projectionFaces, uvChannel])
   const uvSelection = useModelUvSelection(projectionScope, uvTopology)
+  const physicalUv = !!selectedPrimitive || !!instance?.calibration && instance.calibration.revision === instance.revision
+  const uvWorld = (source: Model3DData) => selection
+    ? primary?.inspector?.uvWorldMatrix?.(source, { ...selection, meshId: importedMesh?.id }, lookup)
+    : undefined
   const projection = useModelUvProjection(draft, model, projectionScope, projectionFaces, uvSelection.atlasFaces, uvDisabled || !projectionScope,
     (source, { corners, cuts, pins, join, winding, points }) => {
       if (!uvChannel) throw new Error('Select a UV channel.')
@@ -203,9 +210,9 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
       const next = projectImportedUv(content.instances[instanceId], inventory, uvNodeId, importedMesh.id, uvChannel.id, corners, cuts, pins, join, { winding, points })
       return { ...base, content: { ...content, instances: { ...content.instances, [instanceId]: next } } }
     }, {
-      world: source => selection && primary?.inspector?.uvWorldMatrix?.(source, { ...selection, meshId: importedMesh?.id }, lookup),
+      world: uvWorld,
       selectFaces: uvSelection.selectFaces,
-      topology: uvTopology, pins: uvChannel?.pins,
+      topology: uvTopology, pins: uvChannel?.pins, physicalUv,
     })
   const uvViewportSelection = projectionScope && uvTopology && selection
     ? { target: { ...selection, meshId: importedMesh?.id }, topology: uvTopology,
@@ -231,6 +238,12 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
     if (!projection.data || !projectionFaces || !displayedChannel) return uvTopology
     return buildUvTopology(projectionFaces, displayedChannel, corner => uvCornerPointId(displayedChannel, corner))
   }, [projection.data, projectionFaces, displayedChannel, uvTopology])
+  const [qualityLayer, setQualityLayer] = useState<UvQualityLayer>('off')
+  const qualityBasis = draft.getCommittedScene()
+  const quality = useModelUvQuality({ scope: projectionScope, basis: qualityBasis, topology: displayedTopology,
+    selected: uvSelection.atlasFaces, resolution: projection.frame.aspect, physical: physicalUv },
+    () => uvWorld(qualityBasis.layers[0].model3d!))
+  const qualityColors = useMemo(() => uvQualityColors(quality.state?.report, qualityLayer), [quality.state?.report, qualityLayer])
   const uvPoints = useMemo(() => uvTopology ? Array.from(uvTopology.points.keys()) : Object.keys(uvChannel?.points ?? {}), [uvTopology, uvChannel])
   const uvPointId = uvLocal?.pointId && uvPoints.includes(uvLocal.pointId) ? uvLocal.pointId : uvPoints[0]
   const textureNames = selectedResource?.inventory?.textures
@@ -507,6 +520,8 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
           onPicking={primary?.inspector?.pickUvFace ? () => setUvPick(value => !value) : undefined} onEdgeEdit={applyUvEdges} />}
         {uvTopology && uvChannel && <ModelUvUnwrapControls topology={uvTopology} channel={uvChannel}
           selection={uvSelection} projection={projection} disabled={uvDisabled} onEdit={applyUvEdit} />}
+        {displayedTopology && uvChannel && <ModelUvQualityControls projection={projection} quality={quality}
+          selection={uvSelection} layer={qualityLayer} onLayer={setQualityLayer} disabled={uvDisabled} />}
         {displayedTopology && uvChannel && <ModelUvTransformControls topology={displayedTopology} selection={uvSelection}
           projection={projection} disabled={uvDisabled} />}
         {uvTopology && uvChannel && <ModelUvJoinControls topology={uvTopology} selection={uvSelection} projection={projection} disabled={uvDisabled} />}
@@ -540,7 +555,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
   const registry = makeRegistry([
     { id: 'atlas', title: 'UV Layout', render: () => <ModelUvAtlas layout={uvLayout} mesh={uvMesh} imported={importedUv} channel={displayedChannel} pointId={uvPointId}
       selectedFaces={projection.selected} topology={displayedTopology} selection={uvSelection}
-      live={uvDisabled ? undefined : projection.live}
+      live={uvDisabled ? undefined : projection.live} qualityColors={qualityColors}
       onSelect={uvTopology && !uvDisabled && !projection.data ? (ids, mode) => {
         uvSelection.select('atlas', ids, mode)
         if (uvSelection.mode === 'point' && uvChannel && ids[0] && mode !== 'subtract') selectUvChannel(uvChannel.id, ids[0])

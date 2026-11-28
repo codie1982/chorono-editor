@@ -7,13 +7,13 @@ Bu plan G3D2 ve 3D4/Q2 içindeki UV, Texture ve materyal bağlantısı işlerini
 | Teslim | Yapılacaklar | Çıkış koşulu |
 | --- | --- | --- |
 | P0-A · Yerel UV kaynağı | Primitive'in köşe kimliği, açık UV nokta bağı, kalıcı kanal kimliği, UV0'dan kopya, adlandırma, sıralama, nokta düzenleme ve 3D yanında atlas. Düzenlenen kanal ve örneklenen UV slotu ayrı. | T01, T03 ve T05'in yerel primitive senaryoları. v4 portable belge, Undo/Redo ve GLB `TEXCOORD_0/1` piksel yönü karşılaştırması. |
-| P0-B · İthalat ve mesh bağı | GLB düğüm/mesh adresleri, kullanılan vertex kapsamı, seyrek UV düzenlemesi ve materyal slotu başına `PBR giriş → channelId` bağı. | İki kapı aynı materyal kaynağını örnekler. Door A UV0, Door B değiştirilen UV1 ile görünür. GLB, aynı resmi ve ayrı `texCoord` değerlerini yazar. |
+| P0-B · İthalat ve mesh bağı | GLB düğüm/mesh adresleri, kullanılan vertex kapsamı, seyrek UV düzenlemesi ve materyal slotu başına `PBR giriş → channelId` bağı. | T02. İki kapı aynı materyal kaynağını örnekler. Door A UV0, Door B değiştirilen UV1 ile görünür. GLB, aynı resmi ve ayrı `texCoord` değerlerini yazar. |
 | P0-C · Seçim ve üretme | Point/Edge/Face/Island ve 2D/3D Sync politikası. Mark/Clear Seam, Cut UV. UVW Map davranışıyla Planar/Box, ardından Cylinder/Sphere. Yüz kapsamı, local/world/gizmo, aspect ve yeniden projeksiyon için Apply/Cancel. | T06–T10. Şekil, kutu, kapaklı silindir ve kutuplu kürede kaynak köşe ve material slotu korunur. |
-| P1 · Unwrap ve düzenleme | Disk chart çıkarımı, pinli LSCM, güvenli başlangıç. Yerel Relax ve Live Unwrap, Stitch/Weld, Align, Mirror, snap, yön ve çakışma denetimi. Stretch, alan ve px/m yoğunluk ölçümü. Ortak solver sözleşmesinde diğer yöntemler için aynı tanılar. | T13–T29. Solver, chart ve örtüşme denetimleri ayrı geçer. Sabit pin, U/V ve piksel aspect ölçülür, eski worker sonucu Apply alamaz. |
+| P1 · Unwrap ve düzenleme | Disk chart çıkarımı, pinli LSCM, güvenli başlangıç. Yerel Relax ve Live Unwrap, Stitch/Weld, Align, Mirror, snap, yön ve çakışma denetimi. Stretch, alan ve px/m yoğunluk ölçümü. Yerel Relax/Unfold fırçası. | T13–T18, T20–T21 ve T23–T29. Solver, chart ve örtüşme denetimleri ayrı geçer. Sabit pin, U/V ve piksel aspect ölçülür, eski worker sonucu Apply alamaz. |
 | P2 · Kontur Pack ve UDIM | Dikdörtgen tabanını kontur/raster doluluk paketleyicisiyle karşılaştır. Gerçek kontur, çözünürlüğe göre piksel boşluğu, mip, bağımsız konum/dönüş/ölçek/tile kilitleri, rigid grup ve stack, tile sınırları ve en iyi geçerli checkpoint. | T30–T42. Yoğunluk ve padding doğrulanır. Başarılı bir çözümden sonra iptal ya da süre limiti en iyi geçerli adayın önizlemesini sunar. |
-| P3 · Texture Paint ve katmanlar | Harici görsel ve yeniden bağlama, Texture Set, 2D/3D stroke, seam, UDIM ve pressure/flow. Paint/Fill, tipli kanal bileşimi, maskeler, gruplar ve anchor. Texture Set sonucu mevcut Material Graph'a bağlanır. | T43–T58. Stroke tek Undo adımı, yeniden açma aynı içerik, renk ve veri ayrı örneklenir. |
-| P4 · Bake, repaint ve export | Cage ve ray ile mesh map'leri, uyumlu tangent ve normal dönüşümü, UV değişiminden sonra malzeme yeniden projeksiyonu, dilate/mip ve çıktı profilleri. UV kullanımı, kayıp ve yeniden bake gereksinimini mevcut GLB raporuna ekle. | T59–T70. GLB validator ve bağımsız görüntüleyicide ayrı geçer. Repaint kaynağı ve bake bağımlılıkları sahneye bağlanmadan önce doğrulanır. |
-| P5 · Kalite ve ölçek | ABF++, ARAP ve SLIM kalite profilleri, ileri Relax/Quad Flow, seyrek tile sayfaları, iptal/epoch, bellek bütçesi, MCP ve backend yetenekleri. | T71–T80 ve birleşik regresyon. Aynı girdi ve kısıtlarla süre, peak bellek, pin, bozulma, doluluk, density ve tile sayısı kaydedilir. |
+| P3 · Texture Paint ve katmanlar | Harici görsel ve yeniden bağlama, Texture Set, 2D/3D stroke, seam, UDIM ve pressure/flow. Paint/Fill, tipli kanal bileşimi, maskeler, gruplar ve anchor. Texture Set sonucu mevcut Material Graph'a bağlanır. | T04 ve T43–T58. Atlas arka planı ile Checker görünümü sahneye yazılmaz. Stroke tek Undo adımı, yeniden açma aynı içerik, renk ve veri ayrı örneklenir. |
+| P4 · Bake, repaint ve export | Cage ve ray ile mesh map'leri, uyumlu tangent ve normal dönüşümü, UV değişiminden sonra malzeme yeniden projeksiyonu, dilate/mip ve çıktı profilleri. UV kullanımı, kayıp ve yeniden bake gereksinimini mevcut GLB raporuna ekle. | T11–T12 ve T59–T70. Değerlendirilmiş mesh kaynak eşlemesi ve formatlar arası görüntü yönü doğrulanır. GLB validator ve bağımsız görüntüleyicide ayrı geçer. Repaint kaynağı ve bake bağımlılıkları sahneye bağlanmadan önce doğrulanır. |
+| P5 · Kalite ve ölçek | ABF++, ARAP ve SLIM kalite profilleri, ileri Relax/Quad Flow, seyrek tile sayfaları, iptal/epoch, bellek bütçesi, MCP ve backend yetenekleri. | T19, T22, T71–T80 ve birleşik regresyon. Aynı girdi ve kısıtlarla süre, peak bellek, pin, bozulma, doluluk, density ve tile sayısı kaydedilir. |
 
 ## Araç ve kaynak sözleşmesi
 
@@ -343,6 +343,48 @@ oluşturan aday reddedilir. T21, T23 ve T24 için kayıtlı yön, yerel fold,
 2048 × 4096 üzerinde 90° dönüş ve iki ayrı piksel snap sonucu paketli
 editör, proje JSON'u ve GLB köşe koordinatları üzerinden denetlenir.
 
-P1'de bozulma, çakışma, alan ve texel yoğunluğu ölçümleri ile yoğunluk
-düzenleme araçları kalır. P2–P5'in teslim ve kabul koşulları yukarıdaki
-sırada devam eder.
+## P1 altıncı teslim · UV kalite ölçümü ve texel yoğunluğu
+
+**UV → UV Quality → Analyze UVs** seçili yüzleri ölçer. Seçim boşken
+aktif mesh'in UV kanalını inceler. Rapor texture genişliği ve yüksekliğini
+kullanır. Dünya üçgen alanı, UV alanı ve piksel alanı ayrı değerlerdir.
+Fiziksel yoğunluk, toplam piksel alanının toplam geçerli yüzey alanına
+oranının kareköküdür. Metre kalibrasyonu olan ithal model ve yerel
+primitive için birim px/m'dir. Kalibrasyon öncesinde dünya dönüşümü
+uygulanır ve sonuç normalize birim olarak gösterilir. Px/m hedefi gereken
+**Relax**, **Target density** ve **Equalize density** işlemleri ithal
+modelde **World dimensions** kalibrasyonunu kullanır.
+
+Anizotropi, piksel uzayındaki yüzey Jacobian'ının tekil değerlerinin
+oranıdır. Alan bozulması, her yüzün texel alan çarpanını ait olduğu adanın
+ölçek referansına veya seçilen yoğunluk hedefine göre ölçer. Rapor alan
+ağırlıklı medyanı, P95'i, maksimumu ve anizotropi sınırını aşan yüz
+sayısını gösterir. Yüz raporunda beklenen yönle düzeltilmiş minimum
+işaretli alan ve sorun türleri görülür. Ada özeti tam adayı ölçer.
+[UV ölçeği ve bozulma referansı](https://docs.blender.org/manual/en/4.5/modeling/meshes/uv/editing.html)
+
+**Atlas overlay** anizotropi, alan, yoğunluk, çakışma ve yüz sorunlarını
+ayrı gösterir. Çakışma denetimi üçgen iç kesişimlerini toplar ve yüz
+çiftlerine bağlar. Yalnız ortak kenar teması çakışma sayılmaz. Raporlanan
+UV² alanı çiftler üzerindendir. Seçili yüzlerin dışındaki aday yüzler de
+çakışma aramasına katılır. Uzun tarama sınıra ulaşırsa sonuç kısmi olarak
+işaretlenir. Yüzü, çifti ya da tüm saptanan problemli yüzleri seçebilirsin.
+Kaynak, hedef mesh, seçim veya texture çözünürlüğü değiştiğinde önceki
+rapor geçersiz olur.
+
+Ada modunda **Preview target density** ile px/m hedefi belirle.
+**Preview equalize density** hareket edebilen adalar için ortak RMS
+yoğunluğu hesaplar. **Surface area**, toplam piksel alanını koruyan
+ağırlığı kullanır. **Equal per island**, her adaya eşit önem verir. Ada
+aynı oranda ölçeklenir. Tek sabit pin ölçek merkezi olabilir. Farklı
+konumlardaki birden fazla hard pin veya adalar arası paylaşılan nokta
+yoğunluk değişimini kısıtlar. Equalize bu adaları ayrı raporlar.
+Önceki ve sonraki px/m değerleri önizlemede görülür. Apply tek Undo
+adımıdır. Atlas yönü, nokta sahipliği ve dikişler korunur. Geçersiz yüz
+veya çakışma oluşturan sonucu uygulama kapısı reddeder.
+
+T27–T29 için kalibrasyonlu 1 m² patch, kaynağa yazılan eşit olmayan
+nesne ölçeği ve aynı Checker ile dört kat UV piksel alanı karşılaştırılır.
+Ölçüm, iptal, tek adım Undo/Redo ve GLB akışı birlikte denetlenir.
+P1 fırçalı yerel Relax/Unfold kabulü T26 ve sonraki P2–P5 etapları
+uygulama planında açıktır.

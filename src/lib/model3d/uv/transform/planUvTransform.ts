@@ -1,8 +1,9 @@
 import type { UvCornerEdit } from '../uvCornerEdit'
 import type { UvPin, UvPoint, UvWinding } from '../modelUvChannels'
 import type { UvTopology } from '../uvTopology'
-import { type UvLayoutTriangle, validateUnwrappedUv } from '../validateUvLayout'
-import { expectedUvWinding, uvFaceTriangles } from '../uvWinding'
+import { validateUvCoordinateEdit } from '../validateUvCoordinateEdit'
+import { assertUvResolution } from '../uvMetricSpace'
+import { expectedUvWinding } from '../uvWinding'
 import { affineUvPoint, type UvAffineOptions, type UvAxis, type UvPivot } from './uvAffine'
 import { alignUvChain, type UvAlignOptions } from './uvAlign'
 import { snapUvPoints, type UvSnapOptions } from './uvSnap'
@@ -31,8 +32,7 @@ export interface UvTransformResult extends UvCornerEdit {
  * source UV ownership intact. Only the explicit whole-island Mirror changes
  * expected winding. Check changed triangles against the rest of the channel. */
 export function planUvTransform({ topology, scope, pins, resolution, operation }: UvTransformRequest): UvTransformResult {
-  if (!resolution.every(value => Number.isInteger(value) && value >= 1 && value <= 32768))
-    throw new Error('Texture dimensions must be between 1 and 32768 pixels.')
+  assertUvResolution(resolution)
   const selection = resolveUvTransformSelection(topology, scope)
   const expected = expectedUvWinding(topology)
   const winding: Record<string, UvWinding> = {}
@@ -75,13 +75,7 @@ export function planUvTransform({ topology, scope, pins, resolution, operation }
   }
   if (!pointCount) throw new Error(operation.kind === 'snap' ? 'No selected UV can snap within the chosen reach.' : 'The UV edit would make no change.')
 
-  const edited: UvLayoutTriangle[] = [], fixed: UvLayoutTriangle[] = []
-  for (const face of Array.from(topology.faces.values())) {
-    if (Object.hasOwn(winding, face.id) || face.corners.some(corner => Object.hasOwn(corners, corner.id)))
-      edited.push(...uvFaceTriangles(face, corner => corners[corner.id] ?? corner.uv, winding[face.id] ?? expected.get(face.id)))
-    else fixed.push(...uvFaceTriangles(face))
-  }
-  validateUnwrappedUv(edited, fixed)
+  validateUvCoordinateEdit(topology, corners, winding)
   return { operation: operation.kind, corners, points, pointCount, winding: mirror ? winding : undefined,
     mirroredCount: Object.values(winding).filter(sign => sign === -1).length }
 }

@@ -1,6 +1,6 @@
 import { validUvPin, type UvPin, type UvPoint } from '../modelUvChannels'
 import type { UvFace } from '../uvTopology'
-import type { UvPosition } from '../uvProjection'
+import { affineUvPositions } from '../uvMetricSpace'
 import { RelaxUvRegion, type UvRelaxGoal } from './RelaxUvRegion'
 import { extractUvEditRegions } from './uvDiskCharts'
 import { sameUvPoint } from './uvPinTargets'
@@ -97,16 +97,4 @@ export function relaxModelUv({ topology, faceIds, aspect, pins, options, world }
 function existingUvTriangles(face: UvFace): UvLayoutTriangle[] {
   return face.corners.slice(1, -1).map((corner, index) =>
     ({ faceId: face.id, uv: [face.corners[0].uv, corner.uv, face.corners[index + 2].uv] }))
-}
-
-/** Apply only the committed linear part, since tangent gradients use deltas
- * and must be independent of large scene translations. */
-function affineUvPositions(matrix?: readonly number[]): (point: UvPosition) => UvPosition {
-  if (!matrix || matrix.length !== 16 || !matrix.every(Number.isFinite))
-    throw new Error('The mesh world transform is unavailable for target density.')
-  return ([x, y, z]) => [
-    matrix[0] * x + matrix[4] * y + matrix[8] * z,
-    matrix[1] * x + matrix[5] * y + matrix[9] * z,
-    matrix[2] * x + matrix[6] * y + matrix[10] * z,
-  ]
 }

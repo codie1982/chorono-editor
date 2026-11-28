@@ -14,6 +14,7 @@ import type { UvSolverRequest, UvSolverResult } from '@/lib/model3d/uv/uvSolverT
 import type { UvUnwrapMethod, UvUnwrapResult } from '@/lib/model3d/uv/unwrap/unwrapModelUv'
 import type { UvCornerEdit } from '@/lib/model3d/uv/uvCornerEdit'
 import type { UvStitchOptions } from '@/lib/model3d/uv/join/uvStitch'
+import type { UvDensityMethod } from '@/lib/model3d/uv/quality/planUvDensity'
 import type { UvTransformOperation } from '@/lib/model3d/uv/transform/planUvTransform'
 import type { UvTransformScope } from '@/lib/model3d/uv/transform/uvTransformSelection'
 import type { UvWeldPlacement, UvWeldSelection } from '@/lib/model3d/uv/join/uvWeld'
@@ -26,6 +27,7 @@ type SolveSettings =
   | { kind: 'relax'; options: UvRelaxOptions }
   | { kind: 'stitch'; edges: readonly string[]; options: UvStitchOptions }
   | { kind: 'weld'; selection: UvWeldSelection; placement: UvWeldPlacement; bias: number }
+  | { kind: 'density'; islands: readonly string[]; method: UvDensityMethod }
   | { kind: 'transform'; scope: UvTransformScope; operation: UvTransformOperation }
 interface Recipe {
   scope: string
@@ -33,7 +35,7 @@ interface Recipe {
   options: UvProjectionOptions
   frame: UvProjectionFrame
 }
-type Result = UvSolverResult | { kind: 'projection'; recipe: Recipe } | { kind: 'live-unwrap'; solve: UvUnwrapResult }
+type Result = Exclude<UvSolverResult, { kind: 'inspect' }> | { kind: 'projection'; recipe: Recipe } | { kind: 'live-unwrap'; solve: UvUnwrapResult }
 interface PendingUv {
   scope: string
   basis: ChronoScene
@@ -59,6 +61,7 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
     selectFaces(ids: readonly string[]): void
     topology?: UvTopology
     pins?: Readonly<Record<string, UvPin>>
+    physicalUv: boolean
   }) {
   const [options, setOptions] = useState<UvProjectionOptions>({ kind: 'planar', axis: 'auto' })
   const [frame, setFrame] = useState(defaultUvProjectionFrame)
@@ -146,10 +149,19 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
       let task: UvSolverRequest
       switch (kind) {
         case 'unwrap': task = { kind, request: { ...request, autoCut, method } }; break
-        case 'relax': task = { kind, request: { ...request, options: settings.options,
-          world: settings.options.density === undefined ? undefined : query.world(basis.layers[0].model3d!) } }; break
+        case 'relax':
+          if (settings.options.density !== undefined && !query.physicalUv)
+            throw new Error('Calibrate the imported instance before editing physical texel density.')
+          task = { kind, request: { ...request, options: settings.options,
+            world: settings.options.density === undefined ? undefined : query.world(basis.layers[0].model3d!) } }
+          break
         case 'stitch': task = { kind, request: { ...request, edges: settings.edges, options: settings.options } }; break
         case 'weld': task = { kind, request: { ...request, selection: settings.selection, placement: settings.placement, bias: settings.bias } }; break
+        case 'density':
+          if (!query.physicalUv) throw new Error('Calibrate the imported instance before editing physical texel density.')
+          task = { kind, request: { ...request, islands: settings.islands, method: settings.method,
+            world: query.world(basis.layers[0].model3d!), resolution: frame.aspect ?? [1024, 1024] } }
+          break
         case 'transform': task = { kind, request: { ...request, scope: settings.scope,
           operation: settings.operation, resolution: frame.aspect ?? [1024, 1024] } }; break
       }
@@ -157,6 +169,7 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
       const latest = current.current
       if (job.current !== owner || owner.controller.signal.aborted || latest.scope !== scope || latest.selected !== selected
         || latest.disabled || latest.aspect !== owner.aspect || draft.getCommittedScene() !== basis || draft.isTransactionActive()) return
+      if (result.kind === 'inspect') throw new Error('The UV worker returned an inspection instead of an edit.')
       if (result.kind === 'relax' && !Object.keys(result.solve.corners).length)
         throw new Error(result.solve.limited ? 'No valid Relax step could improve the UVs.' : 'No movable UVs can improve with these settings.')
       const edit = result.kind === 'unwrap' ? { ...result.solve, winding: solvedUvWinding(query.topology, result.solve.corners) } : result.solve
@@ -175,7 +188,7 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
     if (!active || draft.isTransactionActive() || draft.getCommittedScene() !== active.basis) return
     const { result } = active
     if (result.kind === 'live-unwrap' && !live.state?.canApply) return
-    const label = { projection: 'Project UV faces', unwrap: 'Unwrap UV faces', relax: 'Relax UV faces', stitch: 'Stitch UV edges', weld: 'Weld UV points', transform: 'Transform UVs', 'live-unwrap': 'Move UV pin and unwrap' }
+    const label = { projection: 'Project UV faces', unwrap: 'Unwrap UV faces', relax: 'Relax UV faces', stitch: 'Stitch UV edges', weld: 'Weld UV points', transform: 'Transform UVs', density: 'Scale UV texel density', 'live-unwrap': 'Move UV pin and unwrap' }
     model.change(label[result.kind], scene => {
       if (scene !== active.basis) throw new Error('The model changed. Preview the UV edit again.')
       return { ...scene, layers: [{ ...scene.layers[0], model3d: active.applied }] }
@@ -216,9 +229,18 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
       error: failure?.scope === scope && failure.kind === 'unwrap' ? failure.message : undefined,
     },
     relax: {
+      physical: query.physicalUv,
       preview: (options: UvRelaxOptions) => previewSolve({ kind: 'relax', options }), solving: solving === 'relax', stop: () => job.current?.controller.abort(),
       result: active?.result.kind === 'relax' ? active.result.solve : undefined,
       error: failure?.scope === scope && failure.kind === 'relax' ? failure.message : undefined,
+    },
+    density: {
+      physical: query.physicalUv,
+      preview: (islands: readonly string[], method: UvDensityMethod) => previewSolve({ kind: 'density', islands, method }),
+      solving: solving === 'density',
+      stop: () => job.current?.controller.abort(),
+      result: active?.result.kind === 'density' ? active.result.solve : undefined,
+      error: failure?.scope === scope && failure.kind === 'density' ? failure.message : undefined,
     },
     transform: {
       preview: (scope: UvTransformScope, operation: UvTransformOperation) => previewSolve({ kind: 'transform', scope, operation }),
