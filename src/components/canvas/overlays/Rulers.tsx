@@ -55,7 +55,7 @@ export function Rulers({ composition, zoom, pan, containerEl, canvasEl, metrics,
       const marker = cursor ? track.origin + (track.horizontal ? cursor.x : cursor.y) * track.scale : null
       return <div key={track.axis} role={onBeginGuide ? 'button' : undefined} tabIndex={onBeginGuide ? 0 : undefined}
         aria-label={track.horizontal ? 'Horizontal ruler' : 'Vertical ruler'}
-        title={`Click or drag the ${track.horizontal ? 'x' : 'y'} ruler to add a ${track.horizontal ? 'vertical' : 'horizontal'} guide. Enter adds at the ruler center.`}
+        title={onBeginGuide ? `Click or drag the ${track.horizontal ? 'x' : 'y'} ruler to add a ${track.horizontal ? 'vertical' : 'horizontal'} guide. Enter adds at the ruler center.` : undefined}
         className={`absolute top-0 left-0 bg-gray-900/95 border-gray-700 z-20 outline-none focus-visible:ring-2 focus-visible:ring-cyan-300 ${track.horizontal ? 'right-0 border-b' : 'bottom-0 border-r'}`}
         style={{ height: track.horizontal ? THICK : undefined, width: track.horizontal ? undefined : THICK,
           pointerEvents: onBeginGuide ? 'auto' : 'none', cursor: onBeginGuide ? track.horizontal ? 'col-resize' : 'row-resize' : undefined }}
@@ -74,7 +74,7 @@ export function Rulers({ composition, zoom, pan, containerEl, canvasEl, metrics,
           return <div key={value} className="absolute pointer-events-none" style={track.horizontal ? { left: screen, top: 0, height: '100%' } : { top: screen, left: 0, width: '100%' }}>
             <div className="absolute bg-gray-500" style={track.horizontal ? { bottom: 0, width: 1, height: 6 } : { right: 0, width: 6, height: 1 }} />
             <span className="absolute text-[9px] font-mono text-gray-400 whitespace-nowrap select-none"
-              style={track.horizontal ? { top: 2, left: 3 } : { top: 0, left: 2, transform: 'rotate(-90deg) translate(-100%, 100%)', transformOrigin: '0 0' }}>{value}</span>
+              style={track.horizontal ? { top: 2, left: 3 } : { top: 2, left: 2, writingMode: 'vertical-rl', transform: 'rotate(180deg)' }}>{value}</span>
           </div>
         })}
         {marker !== null && marker >= THICK && marker <= track.screenLength && <div data-testid={track.horizontal ? 'ruler-cursor-x' : 'ruler-cursor-y'}

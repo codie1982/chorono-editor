@@ -125,6 +125,13 @@ Kaydedilen tarif, seçili bölgenin halkalarını saklar. Magic Wand seçimi ve
    image veya frameSequence katmanı ekler. Yeni asset ile eski kullanımların
    değiştirilmemesi, paylaşılan kaynak düzenleme güvenliğinin varsayılanıdır.
 
+Yatay ve dikey cetveller belge pikselini gösterir. Cetvel şeritleri viewport
+kenarında sabittir. Zoom, Pan ve kaydırma tuvali hareket ettirdiğinde işaretler
+tuvalin ekrandaki konumunu izler. **Fit** yakınlaştırmayı sığdırır ve kaydırma
+konumunu tuvalin başlangıcına getirir. Texture Mode, 2D'nin `Rulers` bileşeni
+ve `useCanvasViewportMetrics` konum hesabını kullanır. Cetveller salt okunur
+görünüm kontrolleridir.
+
 Standalone `/texture` aynı oluştur/aç/çiz/kaydet/export ekranıdır; ana sahnenin
 asset listesini veya Apply'ını taşımaz. Taslaklar otomatik diske kaydedilmez.
 Back/New kirli taslağı bırakırken Keep editing/Discard sunar.
