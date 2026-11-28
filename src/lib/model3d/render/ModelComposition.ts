@@ -24,6 +24,7 @@ import { modelTextureStackContext } from '../texture/modelTextureStackBinding'
 import { ModelPose } from './ModelPose'
 import { ModelInspectionGrid } from './ModelInspectionGrid'
 import { ModelSelectionOutline } from './ModelSelectionOutline'
+import { resolvePrimitiveReference } from '../modeling/poly/primitiveReference'
 import { PrimitiveScene } from '../modeling/poly/PrimitiveScene'
 import { PRIMITIVE_SELECTION_INSTANCE } from '../modeling/poly/primitiveSource'
 import { PrimitivePolyView } from '../modeling/poly/PrimitivePolyView'
@@ -330,7 +331,7 @@ export class ModelComposition {
     if (target.instanceId === PRIMITIVE_SELECTION_INSTANCE) {
       const topology = this.primitives.getTopology(target.nodeId)
       const object = data.modeling?.objects.find(object => object.id === target.nodeId)
-      const faceSlots = object && evaluatePolyObject(object).faceSlots
+      const faceSlots = object && evaluatePolyObject(resolvePrimitiveReference(object, data.modeling!.objects)).faceSlots
       const names: readonly string[] | undefined = mesh.geometry.userData.choronoFaceIds
       if (!topology || !names) return undefined
       return { mesh, faces: () => modelTextureFaceSource(mesh.geometry, target.uvSet,

@@ -171,7 +171,7 @@ export function assertModelTextureSets(data: Model3DData): void {
 function hasTextureAssignment(data: Model3DData, target: ModelTextureAssignment): boolean {
   if (target.kind === 'primitive') {
     const object = data.modeling?.objects.find(value => value.id === target.objectId)
-    return !!object && typeof target.slotId === 'string' && (target.slotId === 'base' || Object.hasOwn(object.materialSlots ?? {}, target.slotId))
+    return !!object && !object.referenceOf && typeof target.slotId === 'string' && (target.slotId === 'base' || Object.hasOwn(object.materialSlots ?? {}, target.slotId))
   }
   if (target.kind !== 'imported' || typeof target.instanceId !== 'string' || typeof target.nodeId !== 'string'
     || typeof target.meshId !== 'string' || !/^g[0-9]+$/.test(target.meshId)

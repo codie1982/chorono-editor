@@ -3,6 +3,7 @@ import { Matrix4, Vector3 } from 'three'
 import type { Model3DData } from '@/lib/model3d/types'
 import type { ModelViewCamera } from '@/lib/model3d/inspection/types'
 import type { ModelObjectArrayPlan } from '@/lib/model3d/modeling/object-tools/modelObjectArray'
+import { resolvePrimitiveReference } from '@/lib/model3d/modeling/poly/primitiveReference'
 import { objectMeshSnapshot } from '@/lib/model3d/modeling/poly/evaluatePolyObject'
 import { modelScenePlacementMatrix } from '@/lib/model3d/modeling/object-tools/modelPlacementMatrix'
 import { projectScenePoint } from '@/lib/model3d/inspection/sceneTargetProjection'
@@ -18,7 +19,7 @@ export function ModelObjectArrayPreview({ data, plan, camera, width, height, cli
 }) {
   const outlines = useMemo(() => {
     const root = modelScenePlacementMatrix(data), bounds = new Map(plan.sourceIds.map(id => {
-      const object = data.modeling!.objects.find(object => object.id === id)!, vertices = objectMeshSnapshot(object).vertices
+      const object = data.modeling!.objects.find(object => object.id === id)!, vertices = objectMeshSnapshot(resolvePrimitiveReference(object, data.modeling!.objects)).vertices
       return [id, (['x', 'y', 'z'] as const).map(axis => [Math.min(...vertices.map(v => v.position[axis])), Math.max(...vertices.map(v => v.position[axis]))])]
     }))
     return plan.placements.map(placement => {

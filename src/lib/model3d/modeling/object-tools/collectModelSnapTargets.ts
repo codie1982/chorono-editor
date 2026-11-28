@@ -1,6 +1,7 @@
 import { Vector3 } from 'three'
 import type { Model3DData } from '../../types'
 import type { PolyProjection } from '../poly/editSelection'
+import { resolvePrimitiveReference } from '../poly/primitiveReference'
 import { objectMeshSnapshot } from '../poly/evaluatePolyObject'
 import { modelPlacementMatrix } from './modelPlacementMatrix'
 import type { ModelSnapTarget } from './modelAxisSnap'
@@ -18,9 +19,10 @@ export function collectModelSnapTargets(data: Model3DData, movingId: string, set
   const result: ModelSnapTarget[] = []
   if (!settings.origins && !settings.vertices && !settings.midpoints) return result
   let work = 0
-  for (const object of data.modeling?.objects ?? []) {
+  const objects = data.modeling?.objects ?? []
+  for (const object of objects) {
     if (object.id === movingId || object.visible === false) continue
-    const mesh = objectMeshSnapshot(object), count = mesh.vertices.length + (settings.midpoints ? mesh.edges.length : 0)
+    const mesh = objectMeshSnapshot(resolvePrimitiveReference(object, objects)), count = mesh.vertices.length + (settings.midpoints ? mesh.edges.length : 0)
     work += count * mesh.faces.reduce((sum, face) => sum + face.corners.length - 2, 0)
     if (work > 2_000_000 || result.length + count + 1 > 4096) throw new Error('Snap target budget exceeded. Disable vertex/midpoint targets or simplify the scene.')
     const projection = project(object.id)

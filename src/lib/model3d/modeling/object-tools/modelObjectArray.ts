@@ -2,6 +2,7 @@ import { Euler, Matrix4, Quaternion, Vector3 } from 'three'
 import type { Model3DData } from '../../types'
 import type { ModelVector } from '../../content/types'
 import { MAX_PRIMITIVE_OBJECTS } from '../poly/primitiveSource'
+import { resolvePrimitiveReference } from '../poly/primitiveReference'
 import { measureJson } from '../../../format/json'
 import { modelPlacementMatrix, modelScenePlacementMatrix } from './modelPlacementMatrix'
 import { assertModelArrayPattern, defaultModelArrayPattern, resolveModelArrayPattern, type ModelArrayPattern } from './modelArrayPattern'
@@ -33,7 +34,7 @@ export function prepareModelObjectArray(data: Model3DData, objectIds: readonly s
   if (!['world', 'local'].includes(String(space)) || !objectIds.length || new Set(objectIds).size !== objectIds.length || sources.some(object => !object || object.frozen || object.visible === false)) throw new Error('Array requires selected visible, unfrozen native objects and world/local space.')
   const selected = sources.map(object => object!), newObjects = selected.length * (pattern.count - 1)
   if (objects.length + (data.shapes?.objects.length ?? 0) + newObjects > MAX_PRIMITIVE_OBJECTS) throw new Error('Array exceeds the 16 native-object production budget.')
-  const expanded = [...objects, ...Array.from({ length: pattern.count - 1 }, () => selected).flat()]
+  const expanded = [...objects, ...Array.from({ length: pattern.count - 1 }, () => selected.map(object => resolvePrimitiveReference(object, objects))).flat()]
   const bytes = measureJson({ ...data.modeling, objects: expanded }, { maxBytes: 8 * 1024 ** 2, maxNodes: 800_000 }).utf8Bytes
   if (bytes + newObjects * 1024 > 8 * 1024 ** 2) throw new Error('Array exceeds the native source byte budget.')
   const reference = space === 'local' ? modelPlacementMatrix(selected[0]) : modelScenePlacementMatrix(data).invert()

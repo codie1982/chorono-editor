@@ -32,12 +32,14 @@ export function ModelPrimitiveInspector({ data, object, onChange }: { data: Mode
       min={min === undefined ? undefined : fromModelMeters(min, settings)} max={max === undefined ? undefined : fromModelMeters(max, settings)}
       onChange={value => change(() => update(toModelMeters(value, settings)))} />
   const geometry = object.geometry
+  const referenceSource = data.modeling?.objects.find(candidate => candidate.id === object.referenceOf)
   const color = <label className="flex items-center justify-between gap-2 border-t border-gray-700 pt-2">Color
     <ModelKeyButton path={`${keyRoot}.color`} />
     <input aria-label="Primitive color" type="color" value={object.color} onChange={event => change(value => ({ ...value, color: event.target.value }))} />
   </label>
   return <section className="space-y-3 text-xs" aria-label="Primitive properties">
-    <h3 className="text-cyan-300">{geometry.kind[0].toUpperCase() + geometry.kind.slice(1)} · {object.editableMesh ? 'editable mesh' : 'primitive'}</h3>
+    {referenceSource ? <p className="text-cyan-300">Reference of {referenceSource.name}</p> :
+      <h3 className="text-cyan-300">{geometry.kind[0].toUpperCase() + geometry.kind.slice(1)} · {object.editableMesh ? 'editable mesh' : 'primitive'}</h3>}
     <label className="flex items-center justify-between gap-2">Name
       <input aria-label="Primitive name" className="w-28 min-w-0 rounded border border-gray-600 bg-gray-800 px-2 py-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-400"
         maxLength={80} value={name} onChange={event => setName(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur() }}
@@ -45,7 +47,7 @@ export function ModelPrimitiveInspector({ data, object, onChange }: { data: Mode
     </label>
     <div className="flex items-center gap-2"><label className="flex items-center gap-2"><input type="checkbox" checked={object.visible !== false}
       onChange={event => change(value => ({ ...value, visible: event.target.checked }))} />Visible</label><ModelKeyButton path={`${keyRoot}.visible`} /></div>
-    {!object.editableMesh && <fieldset className="space-y-2 border-t border-gray-700 pt-2"><legend>Geometry · {settings.unit}</legend>
+    {!object.editableMesh && !referenceSource && <fieldset className="space-y-2 border-t border-gray-700 pt-2"><legend>Geometry · {settings.unit}</legend>
       {geometry.kind === 'box' ? <>
         {length('Width (X)', geometry.width, next => ({ ...object, geometry: { ...geometry, width: next } }), .001, 1000)}
         {length('Height (Y)', geometry.height, next => ({ ...object, geometry: { ...geometry, height: next } }), .001, 1000)}
@@ -65,6 +67,6 @@ export function ModelPrimitiveInspector({ data, object, onChange }: { data: Mode
         : number(`${field} ${axis.toUpperCase()}`, object[field][axis], next => ({ ...object, [field]: { ...object[field], [axis]: next } }), -1e5, 1e5))}
     </fieldset>)}
     {number('Scale', object.scale, next => ({ ...object, scale: next }), .001, 1000)}
-    {color}
+    {!referenceSource && color}
   </section>
 }

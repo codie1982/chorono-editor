@@ -6,6 +6,22 @@ mevcut 2D araçların kodu incelenerek ayrıntılandırır. Shell/Bevel ve diğe
 Q1 işlerinin kapsamı sürer. Buradaki iş kartı etiketleri plan etiketidir;
 yayınlanmış API veya capability değildir.
 
+## Sağ tık menüsü ve Reference Clone
+
+Viewport menüsündeki View, sağ tıklanan panelin kamera presetlerini ve Frame
+Selection işlemini kullanır. Hide ve Freeze sağ tıklanan nesneye uygulanır.
+Isolate yakalanan seçimi gösterir. Array… mevcut doğrusal veya dairesel Object
+Array önizlemesini açar.
+
+Clone bağımsız kopyayı oluşturur. Reference Clone aynı sahnede tek bir native
+mesh'in kimliğine bağlanır. Referans nesne kendi adı, konumu, dönüşü, ölçeği ve
+görünürlük bayraklarını saklar. Kaynak geometri, modifier sonucu, UV, malzeme ve
+texture set'leri viewport ve render sırasında ortak okunur. Geometri kaynak mesh
+üzerinden düzenlenir. Bir referansı normal Clone ile kopyalamak, kaynak mesh'in
+o anki girdilerinden bağımsız bir kopya oluşturur. Kaynak ve kalan referansları
+aynı işlemde silmek mümkündür. Kaydet/aç ve Undo/Redo bağlantıyı korur.
+GLB, o anki değerlendirilmiş geometriyi dışa aktarır.
+
 ## Mevcut Mirror'ın anlamı
 
 Object Mode'da seçilen native nesnenin Modifiers panelinden eklenen M01,
@@ -42,9 +58,8 @@ Bu plan yeni bir genel framework veya tüm eski kodun taşınmasını gerektirme
    Seçili nesneler arası yerleşim korunur; yeni object ID'leri, mesh/stack/UV
    kaynakları ve tipli iç referanslar açık kopya politikasından geçer. Materyal/
    texture varlıkları uygun mevcut scene ownership ile paylaşılır. İlk teslim
-   bağımsız copy'dir. Linked instance ancak sürümlü iç nesne instance kaynağı,
-   düzenleme semantiği ve runtime desteği tamamlandığında ayrı capability olur;
-   2D outer-layer `instanceOf` iç nesne instance'ı gibi kullanılmaz.
+   bağımsız copy'dir. Reference Clone, aynı sahnedeki native mesh'e tek yönlü
+   kaynak bağı ekler. 2D outer-layer `instanceOf` iç nesne kimliği değildir.
 2. **OBJ-SNAP-3D-001 — Snap.** Copy ve normal Move aynı çözümleyiciye bağlanır.
    İlk profil çalışma grid/düzlemi, pivot/origin ve desteklenen native mesh
    vertex/edge-midpoint hedeflerini kapsar. Gizmo eksen/düzlem kısıtları snap

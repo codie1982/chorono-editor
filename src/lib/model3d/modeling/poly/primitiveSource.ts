@@ -1,3 +1,4 @@
+import { primitiveReferenceRemovalReason, resolvePrimitiveReference } from './primitiveReference'
 import { evaluatePolyObject } from './evaluatePolyObject'
 import type { EditPolySource } from './editPolySource'
 import type { PolyModifierStackSource } from '../stack/polyStackSource'
@@ -29,6 +30,8 @@ export interface PrimitiveObject {
   /** Editor selection lock and independent output visibility. */
   frozen?: boolean
   renderable?: boolean
+  /** Other native object whose mesh, UVs and materials this occurrence inherits. */
+  referenceOf?: string
   /** Authoritative source after explicit Convert. */
   editableMesh?: EditableMeshSource
   /** Ordered M48 operations evaluated over the retained primitive/editable base. */
@@ -83,7 +86,7 @@ export function assertModelingSource(source: ModelModelingSource): void {
   assertPrimitiveMaterials(source.materials)
   const ids = new Set<string>()
   for (const object of source.objects) {
-    if (!object || !only(object, ['id', 'name', 'visible', 'frozen', 'renderable', 'geometry', 'position', 'rotation', 'scale', 'color', 'material', 'materialSlots', 'faceSlots', 'uv', 'editableMesh', 'editPoly', 'modifierStack'])
+    if (!object || !only(object, ['id', 'name', 'visible', 'frozen', 'renderable', 'geometry', 'position', 'rotation', 'scale', 'color', 'material', 'materialSlots', 'faceSlots', 'uv', 'editableMesh', 'editPoly', 'modifierStack', 'referenceOf'])
       || !/^[a-zA-Z][a-zA-Z0-9_]{0,79}$/.test(object.id) || ids.has(object.id)
       || object.visible !== undefined && typeof object.visible !== 'boolean'
       || object.frozen !== undefined && typeof object.frozen !== 'boolean'
@@ -105,6 +108,14 @@ export function assertModelingSource(source: ModelModelingSource): void {
     assertPrimitiveSlots(object, source.materials)
     if (object.editPoly !== undefined || object.modifierStack !== undefined) { evaluatePolyObject(object); evaluatePolyObject(object, undefined, 'render') }
     ids.add(object.id)
+  }
+  for (const object of source.objects) {
+    if (object.referenceOf === undefined) continue
+    if (source.version !== 2 || typeof object.referenceOf !== 'string' || object.editableMesh !== undefined
+      || object.editPoly !== undefined || object.modifierStack !== undefined || object.uv !== undefined
+      || object.material !== undefined || object.materialSlots !== undefined || object.faceSlots !== undefined)
+      throw new Error('Reference clones inherit geometry, UVs and materials from their source.')
+    resolvePrimitiveReference(object, source.objects)
   }
 }
 
@@ -156,6 +167,8 @@ export function addPrimitive(data: Model3DData, inventory: ModelInventory, kind:
  * and other primitives retain their IDs and ordering for local/main Undo. */
 export function removePrimitive(data: Model3DData, id: string): Model3DData {
   if (!data.modeling?.objects.some(object => object.id === id)) return data
+  const reason = primitiveReferenceRemovalReason(data.modeling.objects, new Set([id]))
+  if (reason) throw new Error(reason)
   return { ...data, modeling: { ...data.modeling, objects: data.modeling.objects.filter(object => object.id !== id) } }
 }
 

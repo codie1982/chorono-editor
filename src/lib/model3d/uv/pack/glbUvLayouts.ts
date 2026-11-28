@@ -1,3 +1,4 @@
+import { resolvePrimitiveReference } from '../../modeling/poly/primitiveReference'
 import { evaluatePolyObject } from '../../modeling/poly/evaluatePolyObject'
 import type { Model3DData } from '../../types'
 import type { ModelUvChannel, UvPoint } from '../modelUvChannels'
@@ -21,7 +22,12 @@ export function inspectGlbUvLayouts(data: Model3DData): GlbUvLayout[] {
       if (tiles.some(tile => tile.tile !== BASE_UV_TILE)) layouts.push({ object, channel: channel.name, texCoord: channel.set, tiles })
     }
   }
-  for (const object of data.modeling?.objects ?? []) if (object.visible !== false && (object.uv || object.editPoly || object.modifierStack)) collect(object.name, evaluatePolyObject(object).uv.channels)
+  const objects = data.modeling?.objects ?? []
+  for (const object of objects) {
+    if (object.visible === false) continue
+    const effective = resolvePrimitiveReference(object, objects)
+    if (effective.uv || effective.editPoly || effective.modifierStack) collect(object.name, evaluatePolyObject(effective).uv.channels)
+  }
   for (const part of Object.values(data.content?.instances ?? {})) {
     if (part.visible === false) continue
     for (const [node, meshes] of Object.entries(part.meshUvs ?? {})) {

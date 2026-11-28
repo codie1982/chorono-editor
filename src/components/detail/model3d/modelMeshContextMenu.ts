@@ -1,4 +1,4 @@
-import type { MenuItem } from '@/components/ui/ContextMenu'
+import type { MenuItem, MenuSubmenuItem } from '@/components/ui/ContextMenu'
 import type { PolyEditSelection, PolySelectionMode } from '@/lib/model3d/modeling/poly/editSelection'
 import { meshModeShortcuts } from '@/lib/model3d/modeling/poly/editModeShortcuts'
 
@@ -25,6 +25,7 @@ const selectAllLabels = {
  * the Inspector's existing previews; border and element actions select groups. */
 export function buildModelMeshContextMenu(selection: PolyEditSelection, options: {
   hasComponents: boolean
+  view?: MenuSubmenuItem
   onTool(tool: MeshTool): void
   onSelectAll(): void
   onClear(): void
@@ -44,6 +45,8 @@ export function buildModelMeshContextMenu(selection: PolyEditSelection, options:
   for (const { mode, label, key } of meshModeShortcuts) items.push({
     kind: 'action', label, shortcut: key, onSelect: () => options.onMode(mode),
   })
-  items.push({ kind: 'separator' }, { kind: 'action', label: 'Exit Edit Mode', onSelect: options.onExit })
+  items.push({ kind: 'separator' })
+  if (options.view) items.push(options.view)
+  items.push({ kind: 'action', label: 'Exit Edit Mode', onSelect: options.onExit })
   return items
 }

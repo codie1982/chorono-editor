@@ -45,6 +45,7 @@ import { ModelingViewportControls, type ModelingContextControls } from './Modeli
 import { ModelSnapControls, defaultModelSnap } from './ModelSnapControls'
 import { prepareModelSnapEdit } from './modelSnapEdit'
 import { ModelObjectArrayTool } from './ModelObjectArrayTool'
+import { modelViewportViewMenu, type ModelViewportContextActions } from './modelViewportContextMenu'
 import { ModelObjectArrayPreview } from './ModelObjectArrayPreview'
 import type { ModelObjectArrayPlan } from '@/lib/model3d/modeling/object-tools/modelObjectArray'
 import type { ModelAxisSnap } from '@/lib/model3d/modeling/object-tools/modelAxisSnap'
@@ -74,8 +75,8 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   onUseView(camera: ModelViewCamera): void; workspace: ModelWorkspace
   onMeasurementChange(patch: Partial<ModelMeasurementSettings>): void; sourceDisabled: boolean; outputAspect?: number
   onSelectAll(): void; onDeleteSelected(): void
-  onOpenContextMenu(target: ModelSelection | undefined, x: number, y: number, anchor: HTMLElement): void
-  onOpenMeshContextMenu(id: string | undefined, x: number, y: number, anchor: HTMLElement): void
+  onOpenContextMenu(target: ModelSelection | undefined, x: number, y: number, anchor: HTMLElement, actions: ModelViewportContextActions): void
+  onOpenMeshContextMenu(id: string | undefined, x: number, y: number, anchor: HTMLElement, actions: ModelViewportContextActions): void
   onSelectAllComponents(): void
   addAssets: readonly ModelAddAsset[]; canAddPrimitive: boolean; canAddModel: boolean; canAddSceneObject: boolean
   candidate: string; onCandidate(id: string): void
@@ -105,6 +106,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   const [clipNear, setClipNear] = useState(.001), [clipFar, setClipFar] = useState(10000)
   const [hoveredAxis, setHoveredAxis] = useState<ModelAxis | null>(null), [activeAxis, setActiveAxis] = useState<ModelAxis | null>(null)
   const [snapSettings, setSnapSettings] = useState(defaultModelSnap), [snapHit, setSnapHit] = useState<ModelAxisSnap>()
+  const [arrayOpen, setArrayOpen] = useState(false)
   const [arrayPreview, setArrayPreview] = useState<ModelObjectArrayPlan>()
   const size = viewportFrameSize(areaSize.width, areaSize.height, frameShape, outputAspect)
   const [requestedTool, setTool] = useState<ModelViewportTool>('select')
@@ -218,11 +220,22 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
     catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)); setGizmo(null); setPolyProjection(null); setJointPoints(null); setUvScreenFaces([]) }
   }, [resource, data, size.width, size.height, viewedCamera, selection, selections, isolated, lookup, gridVisible, clipNear, clipFar, outputAspect, previewSource?.id,
     inspectionTask, rigInstanceId, rigPreview, nativeRig?.objectId, nativeRig?.modifierId, nativeRig?.activeBoneId, editSelection?.objectId, editSelection?.mode, uvSelection, renderRevision, controls.visible, allowClustered])
-  const frame = () => {
-    try { const result = resource?.inspector?.frame(data, view, lookup); if (result) emitCamera({ ...viewedCamera, targetX: result.target.x, targetY: result.target.y, targetZ: result.target.z, distance: result.distance, orthoHeight: result.orthoHeight }) }
+  /** Fit the scene or captured selection in this pane without changing source. */
+  const frame = (targets = selections) => {
+    try { const result = resource?.inspector?.frame(data, { ...view, selection: targets[0], selections: targets }, lookup)
+      if (result) emitCamera({ ...viewedCamera, targetX: result.target.x, targetY: result.target.y, targetZ: result.target.z, distance: result.distance, orthoHeight: result.orthoHeight }, pane.preset) }
     catch (failure) { setError(String(failure)) }
   }
   const preset = (name: ModelViewPreset) => emitCamera(modelViewPreset(pane.camera, name), name)
+  /** Bind context actions to the pane and the object under the pointer, even
+   * when React has yet to commit the new scene selection. */
+  const contextActions = (target?: ModelSelection): ModelViewportContextActions => ({
+    view: modelViewportViewMenu(preset, () => frame(target && !selections.some(item => modelSelectionKey(item) === modelSelectionKey(target)) ? [target] : selections)),
+    openArray: modelingContext?.onArray && !editSelection ? () => {
+      model.playback.handlePause()
+      setArrayOpen(true)
+    } : undefined,
+  })
   /** A menu selection changes only this pane. Source IDs are resolved from
    * the same scene even when two source objects share a name. */
   const chooseView = (value: string) => {
@@ -294,7 +307,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   return <section aria-label={`3D viewport ${index + 1}`} className={styles.viewport} data-edge={pane.toolbar} data-active={controls.active}>
     <ModelViewportToolbar menu={menu} onMenu={setMenu} edge={pane.toolbar} tool={tool} tools={tools} onTool={chooseTool} add={addMenu} settings={settingsPanel}
       desktopCommands={!!desktop && controls.active && controls.visible}
-      onFrame={(modelingContext || inspectionTask) && resource?.inspector ? frame : undefined}
+      onFrame={(modelingContext || inspectionTask) && resource?.inspector ? () => frame() : undefined}
       selectionControls={!inspectionTask && !editSelection && tool === 'select' && <ModelSelectionControls style={selectionStyle} onStyle={setSelectionStyle} containment={containment} onContainment={setContainment} />} />
     <div ref={area} className={`relative flex-1 min-h-0 min-w-0 overflow-hidden ${modelingContext ? styles.modelingSurface : ''}`}>
     <div ref={host} className="absolute overflow-hidden bg-gray-900 outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
@@ -330,8 +343,8 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
           e.preventDefault()
           if (editSelection && (uvPreview || uvPicking)) return
           const anchor = e.currentTarget, rect = anchor.getBoundingClientRect()
-          if (editSelection) onOpenMeshContextMenu(undefined, rect.left + 24, rect.top + 24, anchor)
-          else onOpenContextMenu(selection, rect.left + 24, rect.top + 24, anchor)
+          if (editSelection) onOpenMeshContextMenu(undefined, rect.left + 24, rect.top + 24, anchor, contextActions())
+          else onOpenContextMenu(selection, rect.left + 24, rect.top + 24, anchor, contextActions(selection))
           return
         }
         if (e.altKey || e.ctrlKey || e.metaKey) return
@@ -401,10 +414,10 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
             }
             const anchor = host.current
             if (!moved && e.button === 2 && anchor && !uvPreview && !uvPicking) {
-              if (editSelection) onOpenMeshContextMenu(pickComponent(p) ?? undefined, p.clientX, p.clientY, anchor)
+              if (editSelection) onOpenMeshContextMenu(pickComponent(p) ?? undefined, p.clientX, p.clientY, anchor, contextActions())
               else {
                 const target = resource.inspector?.pick(data, p.clientX - bounds.left, p.clientY - bounds.top, size.width, size.height, view, lookup)
-                onOpenContextMenu(target ?? undefined, p.clientX, p.clientY, anchor)
+                onOpenContextMenu(target ?? undefined, p.clientX, p.clientY, anchor, contextActions(target ?? undefined))
               }
             }
             gesture.current = null
@@ -469,7 +482,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
     }} selection={editSelection} viewName={viewName}>
       <ModelSnapControls settings={snapSettings} disabled={!primitive && !creation.kind || sourceDisabled} onChange={next => { creation.cancel(false); gesture.current?.cancel(); setSnapHit(undefined); setSnapSettings(next) }} />
       {modelingContext.onArray && <ModelObjectArrayTool data={data} objectIds={modelingContext.arrayObjectIds ?? []} disabled={selections.some(s => s.instanceId === SHAPE_SELECTION_INSTANCE) ? 'Snapshot Shape curves into a mesh before Array.' : modelingContext.duplicateReason}
-        onPause={model.playback.handlePause} onApply={modelingContext.onArray} onPreview={setArrayPreview} />}
+        open={arrayOpen} onOpenChange={setArrayOpen} onPause={model.playback.handlePause} onApply={modelingContext.onArray} onPreview={setArrayPreview} />}
     </ModelingViewportControls>}
     </div>
   </section>

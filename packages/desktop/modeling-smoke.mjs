@@ -37,6 +37,27 @@ async function exerciseMeshContextMenu(page) {
   const { width, height } = await canvas.boundingBox()
   // The selected object's transform gizmo occupies the center of the viewport.
   await canvas.click({ button: 'right', position: { x: width * 0.52, y: height * 0.54 } })
+  const viewMenu = menu.getByRole('menuitem', { name: 'View', exact: true })
+  await viewMenu.press('ArrowRight')
+  await expect(menu.getByRole('menuitem', { name: /^Frame selection/ })).toBeFocused()
+  await page.screenshot({ path: join(directory, 'mesh-view-context.png') })
+  await menu.getByRole('menuitem', { name: /^Top View/ }).click()
+  await expect(viewport.getByLabel('Current viewport view')).toHaveText('Top')
+  await page.keyboard.press('Shift+F10')
+  await menu.getByRole('menuitem', { name: 'Reference Clone', exact: true }).click()
+  const reference = page.getByRole('treeitem', { name: 'Plane Reference', exact: true })
+  const undo = page.getByRole('button', { name: 'Undo', exact: true })
+  await expect(reference).toBeVisible()
+  await expect(page.getByText('Reference of Plane', { exact: true })).toBeVisible()
+  await undo.click()
+  await expect(reference).toHaveCount(0)
+  await page.getByRole('treeitem', { name: 'Plane', exact: true }).click()
+  await canvas.locator('..').press('Shift+F10')
+  await menu.getByRole('menuitem', { name: 'Array…', exact: true }).click()
+  const array = page.getByRole('region', { name: 'Object Array', exact: true })
+  await expect(array.getByRole('button', { name: 'Apply Array', exact: true })).toBeEnabled()
+  await array.getByRole('button', { name: 'Cancel Array', exact: true }).click()
+  await canvas.locator('..').press('Shift+F10')
   await menu.getByRole('menuitem', { name: 'Edit Mesh', exact: true }).click()
   await expect(component).toHaveValue('vertex')
   for (const [key, value, action] of [
@@ -117,7 +138,7 @@ async function modelingSmoke() {
       if (name === 'Inset') {
         await exerciseMeshContextMenu(page)
         report.meshContextMenu = true
-        console.log('Packaged Edit Mesh: right click, all component shortcuts, context menus and preview cancel passed')
+        console.log('Packaged scene menu: view keys, Reference Clone, Array and Edit Mesh passed')
       }
       await page.getByRole('tab', { name: 'Modifiers', exact: true }).click()
       if (name === 'Skin') {

@@ -1,7 +1,7 @@
 import type { ActionRegistry } from '../../ai/ActionRegistry'
 import type { ChronoScene } from '../../types'
 import type { ModelVector } from '../../model3d/content/types'
-import { copyModelObjects } from '../../model3d/modeling/object-tools/copyModelObjects'
+import { copyModelObjects, type ModelObjectCloneMode } from '../../model3d/modeling/object-tools/copyModelObjects'
 import { copyModelTracks } from '../../model3d/modeling/object-tools/copyModelTracks'
 import { MODEL_CONTENT_ROOT } from '../../model3d/animation/ModelContentAnimation'
 import { makeModel3DContentCommand } from './Model3DContentCommand'
@@ -10,8 +10,9 @@ import { makeModel3DContentCommand } from './Model3DContentCommand'
  * target parser and key allocator are shared; no synthetic Layer or Vec2 cast
  * wraps a native object. Static mesh/Shape source, authored mesh private tracks and texture
  * assignments commit together. Whole-source/time edits invalidate preparation;
- * unrelated current layers remain untouched. Copy is independent, not instance. */
-export function makeModelObjectCopyCommand(scene: ChronoScene, layerId: string, objectIds: readonly string[], offset: ModelVector = { x: 0, y: 0, z: 0 }) {
+ * unrelated current layers remain untouched. Reference mode creates a linked
+ * occurrence with independent placement and no duplicate authored tracks. */
+export function makeModelObjectCopyCommand(scene: ChronoScene, layerId: string, objectIds: readonly string[], offset: ModelVector = { x: 0, y: 0, z: 0 }, mode: ModelObjectCloneMode = 'copy') {
   if (!Array.isArray(objectIds) || !objectIds.length || objectIds.length > 15 || objectIds.some(id => typeof id !== 'string') || new Set(objectIds).size !== objectIds.length) throw new Error('Select 1–15 different native objects to copy.')
   const source = scene.layers.find(layer => layer.id === layerId)?.model3d
   const reserved = new Set([...(source?.modeling?.objects ?? []), ...(source?.shapes?.objects ?? [])].map(object => object.id))
@@ -21,12 +22,14 @@ export function makeModelObjectCopyCommand(scene: ChronoScene, layerId: string, 
     reserved.add(id); return { sourceId, id }
   })
   const ids = Object.fromEntries(copies.map(copy => [copy.sourceId, copy.id]))
-  const base = makeModel3DContentCommand(scene, layerId, 'Duplicate 3D objects', data => {
-    const result = copyModelObjects(data, copies, offset)
-    return data.animation ? { ...result, animation: { ...data.animation, clips: copyModelTracks(data.animation.clips, MODEL_CONTENT_ROOT, ids, offset) } } : result
+  const base = makeModel3DContentCommand(scene, layerId, mode === 'reference' ? 'Reference Clone 3D objects' : 'Duplicate 3D objects', data => {
+    const result = copyModelObjects(data, copies, offset, mode)
+    return mode === 'copy' && data.animation ? { ...result, animation: { ...data.animation, clips: copyModelTracks(data.animation.clips, MODEL_CONTENT_ROOT, ids, offset) } } : result
   })!
+  const result = { createdObjectIds: copies.map(copy => copy.id) }
+  if (mode === 'reference') return { ...base, result }
   const timelines = copyModelTracks(scene.timelines, layerId, ids, offset)
-  return { ...base, result: { createdObjectIds: copies.map(copy => copy.id) }, execute(current: ChronoScene) {
+  return { ...base, result, execute(current: ChronoScene) {
     if (current.timelines !== scene.timelines) throw new Error('The model clip source changed. Prepare Copy again.')
     const next = base.execute(current)
     return { ...next, timelines }

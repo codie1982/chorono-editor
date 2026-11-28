@@ -14,6 +14,8 @@ import { editPrimitiveUv } from '../../uv/primitiveUvChannels'
 import { editPrimitiveMaterial } from '../poly/primitiveMaterialSlots'
 import { parseSceneJson } from '../../../format/scene/SceneJsonConverter'
 import { ModelClipDraft } from '../../../editor/detail/ModelClipDraft'
+import { removeModelSceneObjects } from '../../source/modelSceneDeletion'
+import { resolvePrimitiveReference } from '../poly/primitiveReference'
 import { PrimitiveScene } from '../poly/PrimitiveScene'
 import { bootstrapMCPActions } from '../../../mcp/actions'
 import { actionRegistry } from '../../../ai/ActionRegistry'
@@ -137,4 +139,46 @@ it('exposes the same source-read-gated native Copy through MCP', async () => {
   const next = command.execute(basis)
   expect(next.layers[0].model3d!.modeling!.objects).toHaveLength(2)
   expect(command.undo(next)).toEqual(basis)
+})
+
+
+describe('native Reference Clone', () => {
+  it('persists one reference and independent placement through Undo, Redo and a portable reopen', () => {
+    const basis = scene(appendFaceExtrude(source(), 'box', 'f0', 1, 'extrude'))
+    const command = makeModelObjectCopyCommand(basis, 'model', ['box'], offset, 'reference')
+    const applied = command.execute(basis), [id] = command.result.createdObjectIds
+    const next = parseSceneJson(JSON.stringify(applied), true).layers[0].model3d!
+    expect(object(next, id)).toMatchObject({ referenceOf: 'box', position: offset })
+    expect(object(next, id).editPoly).toBeUndefined()
+    expect(command.undo(applied)).toEqual(basis)
+    expect(command.execute(command.undo(applied))).toEqual(applied)
+    expect(evaluatePolyObject(resolvePrimitiveReference(object(next, id), next.modeling!.objects))).toEqual(evaluatePolyObject(object(next)))
+  })
+
+  it('updates rendered clone geometry when the source changes and keeps detached copies independent', () => {
+    const input = copyModelObjects(source(), [{ sourceId: 'box', id: 'ref' }], offset, 'reference')
+    const composed = new PrimitiveScene()
+    try {
+      composed.configure(input.modeling, false)
+      const count = () => composed.getTopology('ref')?.faces.length
+      expect(count()).toBe(1)
+      const next = appendFaceExtrude(input, 'box', 'f0', 1, 'change')
+      composed.configure(next.modeling, false)
+      expect(count()).toBe(5)
+      expect(composed.getNode('ref')?.position.toArray()).toEqual([offset.x, offset.y, offset.z])
+      const detached = copyModelObjects(next, [{ sourceId: 'ref', id: 'independent' }], offset)
+      expect(object(detached, 'independent').referenceOf).toBeUndefined()
+      expect(evaluatePolyObject(object(detached, 'independent')).mesh.faces).toHaveLength(5)
+      expect(() => removeModelSceneObjects(next, { primitiveIds: ['box'], instanceIds: [] })).toThrow(/reference clones/)
+      expect(removeModelSceneObjects(detached, { primitiveIds: ['box', 'ref'], instanceIds: [] }).modeling?.objects.map(item => item.id)).toEqual(['independent'])
+    } finally { composed.dispose() }
+  })
+
+  it('flattens reference clones to the original owner and rejects invalid links', () => {
+    const initial = copyModelObjects(source(), [{ sourceId: 'box', id: 'ref' }], offset, 'reference')
+    const linked = copyModelObjects(initial, [{ sourceId: 'ref', id: 'next' }], offset, 'reference')
+    expect(object(linked, 'next').referenceOf).toBe('box')
+    expect(() => validateModel(updatePrimitive(linked, 'next', value => ({ ...value, referenceOf: value.id })))).toThrow(/authored mesh/)
+    expect(() => validateModel(updatePrimitive(linked, 'next', value => ({ ...value, referenceOf: 'missing' })))).toThrow(/authored mesh/)
+  })
 })

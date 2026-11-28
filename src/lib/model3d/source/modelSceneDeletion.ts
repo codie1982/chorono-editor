@@ -1,6 +1,7 @@
 import { SHAPE_SELECTION_INSTANCE } from '../modeling/creation/nativeShapeSource'
 import type { Model3DData } from '../types'
 import type { ModelSelection } from '../inspection/types'
+import { primitiveReferenceRemovalReason } from '../modeling/poly/primitiveReference'
 import { PRIMITIVE_SELECTION_INSTANCE } from '../modeling/poly/primitiveSource'
 import { retainModelTextureSets } from '../texture/modelTextureSets'
 import { SCENE_OBJECT_SELECTION_INSTANCE } from './modelSceneObjects'
@@ -47,6 +48,8 @@ export function removeModelSceneObjects(data: Model3DData, targets: ModelSceneDe
   if (Array.from(instanceIds).some(id => id === 'primary' || !data.content?.instances[id])) throw new Error('A selected 3D model instance cannot be removed.')
   if (Array.from(sceneObjectIds).some(id => !data.sceneObjects?.objects.some(object => object.id === id))) throw new Error('A selected 3D scene object no longer exists.')
   if (Array.from(shapeIds).some(id => !data.shapes?.objects.some(o => o.id === id))) throw new Error('A selected Shape no longer exists.')
+  const reason = primitiveReferenceRemovalReason(data.modeling?.objects ?? [], primitiveIds)
+  if (reason) throw new Error(reason)
   const initial = shapeIds.size ? { ...data, shapes: { ...data.shapes!, objects: data.shapes!.objects.filter(o => !shapeIds.has(o.id)) } } : data
   const base = sceneObjectIds.size ? { ...initial, sceneObjects: { ...data.sceneObjects!, objects: data.sceneObjects!.objects.filter(object => !sceneObjectIds.has(object.id)),
     activeCameraId: sceneObjectIds.has(data.sceneObjects!.activeCameraId ?? '')

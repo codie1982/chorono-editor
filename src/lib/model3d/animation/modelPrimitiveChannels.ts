@@ -14,8 +14,8 @@ export function primitiveChannelPaths(data?: Model3DData): string[] {
     const prefix = `${root}${object.id}.`
     return [
       ...['position', 'rotation'].flatMap(field => ['x', 'y', 'z'].map(axis => `${prefix}${field}.${axis}`)),
-      `${prefix}scale`, `${prefix}visible`, `${prefix}color`,
-      ...(object.editableMesh ? [] : Object.keys(object.geometry).filter(key => key !== 'kind').map(key => `${prefix}geometry.${key}`)),
+      `${prefix}scale`, `${prefix}visible`, ...(object.referenceOf ? [] : [`${prefix}color`]),
+      ...(object.editableMesh || object.referenceOf ? [] : Object.keys(object.geometry).filter(key => key !== 'kind').map(key => `${prefix}geometry.${key}`)),
     ]
   })
 }
@@ -71,7 +71,8 @@ function primitiveAddress(data: Model3DData | undefined, path: string): { object
   if (!leaf.test(property)) return null
   const index = data?.modeling?.objects.findIndex(object => object.id === id) ?? -1
   const object = index >= 0 ? data!.modeling!.objects[index] : undefined
-  if (object?.editableMesh && property.startsWith('geometry.')) return null
+  if (object?.referenceOf && property === 'color') return null
+  if ((object?.editableMesh || object?.referenceOf) && property.startsWith('geometry.')) return null
   if (!object || property !== 'visible' && readPropertyPath(object, property) === undefined) return null
   return { object, index, leaf: property }
 }

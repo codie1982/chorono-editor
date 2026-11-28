@@ -47,6 +47,9 @@ import { setModelTreeFlag } from '@/lib/model3d/source/modelVisibility'
 import { removeModelObjectTracks } from '@/lib/model3d/animation/removeInstanceTracks'
 import ContextMenu from '@/components/ui/ContextMenu'
 import { buildModelSceneContextMenu } from './model3d/modelSceneContextMenu'
+import type { ModelViewportContextActions } from './model3d/modelViewportContextMenu'
+import { primitiveReferenceRemovalReason } from '@/lib/model3d/modeling/poly/primitiveReference'
+import type { ModelObjectCloneMode } from '@/lib/model3d/modeling/object-tools/copyModelObjects'
 import { buildModelMeshContextMenu } from './model3d/modelMeshContextMenu'
 import { updateModelMeasurement } from '@/lib/model3d/measurement/modelMeasurement'
 import { ModelWorldDimensions } from './model3d/ModelWorldDimensions'
@@ -138,7 +141,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
   const draft = useEditorState(content.initial, undefined, DRAFT_HISTORY)
   const model = useModelClipEditor(content, draft)
   const [selected, setSelected] = useState(() => createLayerSelection([])), [isolatedKeys, setIsolatedKeys] = useState<readonly string[] | undefined>()
-  const [menu, setMenu] = useState<({ x: number; y: number; anchor?: HTMLElement } & (
+  const [menu, setMenu] = useState<({ x: number; y: number; anchor?: HTMLElement; actions?: ModelViewportContextActions } & (
     | { kind: 'scene'; keys: readonly string[]; target?: ModelSelection; visibility?: ModelTreeVisibility; rename?: { id: string; name: string } }
     | { kind: 'mesh'; objectId: string }
   )) | null>(null)
@@ -213,8 +216,9 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
   const lookup = useMemo(() => modelResourceLookup(assets), [assets])
   const primary = lookup(data.assetId)
   const selectedResource = selection ? lookup(data.content?.instances[selection.instanceId]?.assetId ?? data.assetId) : primary
-  const selectedPrimitive = selection?.instanceId === PRIMITIVE_SELECTION_INSTANCE
+  const selectedNativeMesh = selection?.instanceId === PRIMITIVE_SELECTION_INSTANCE
     ? data.modeling?.objects.find(object => object.id === selection.nodeId) : undefined
+  const selectedPrimitive = selectedNativeMesh?.referenceOf ? undefined : selectedNativeMesh
   const modifierTool = usePolyStackEditor(draft, model, selectedPrimitive?.id,
     !stale && (workspace === 'rig' || workspace === 'modeling' && propertiesTab === 'modifiers'))
   const nativeRigObject = (modifierTool.data ?? data).modeling?.objects.find(object => object.id === selectedPrimitive?.id)
@@ -224,7 +228,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
     ? data.sceneObjects?.objects.find(object => object.id === selection.nodeId) : undefined
   const selectedNode = selectedResource?.inventory?.nodes.find(node => node.id === selection?.nodeId)
   const selectedShape = selection?.instanceId === SHAPE_SELECTION_INSTANCE ? data.shapes?.objects.find(o => o.id === selection.nodeId) : undefined
-  const activeObject = selectedShape?.name ?? selectedPrimitive?.name ?? selectedSceneObject?.name ?? selectedNode?.name
+  const activeObject = selectedShape?.name ?? selectedNativeMesh?.name ?? selectedSceneObject?.name ?? selectedNode?.name
   const inspectImportedSource = workspace === 'material' || workspace === 'texture' || workspace === 'animation' || workspace === 'rig' || workspace === 'uv'
   const inspectorData = useMemo(() => inspectImportedSource && primary?.inventory && !primary.isExplicitEmptyScene
     ? withModelContent(data, primary.inventory) : data, [inspectImportedSource, primary, data])
@@ -621,11 +625,11 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
   }
   /** Capture the clicked object separately from the multi-selection used by scene actions. */
   const openContextMenu = (target: ModelSelection | undefined, visibility: ModelTreeVisibility | undefined, x: number, y: number,
-    item?: ModelSceneTreeItem, anchor?: HTMLElement) => {
+    item?: ModelSceneTreeItem, anchor?: HTMLElement, actions?: ModelViewportContextActions) => {
     if (draft.isTransactionActive() || creationOwner !== undefined) return
     const key = target && modelSelectionKey(target), keys = key && !selected.selectedIds.has(key) ? [key] : Array.from(selected.selectedIds)
     if (key && !selected.selectedIds.has(key)) setSelected(createLayerSelection(keys))
-    setMenu({ kind: 'scene', x, y, keys, target, anchor, visibility: visibility ?? (target ? visibilityFor(target) : keys.length === 1 ? visibilityFor(modelSelectionFromKey(keys[0])) : undefined),
+    setMenu({ kind: 'scene', x, y, keys, target, anchor, actions, visibility: visibility ?? (target ? visibilityFor(target) : keys.length === 1 ? visibilityFor(modelSelectionFromKey(keys[0])) : undefined),
       rename: item?.visibility && (item.kind === 'primitive' || item.kind === 'shape' || item.kind === 'instance' || item.kind === 'node' || item.kind === 'camera' || item.kind === 'light')
         ? { id: item.id, name: item.name } : undefined })
   }
@@ -666,11 +670,12 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
     selectMany(targets, 'replace')
     if (isolatedKeys) setIsolatedKeys(current => [...(current ?? []), ...targets.map(modelSelectionKey)])
   }
-  const duplicateObjects = (targets: readonly ModelSelection[]) => {
+  /** Reference Clone uses the Copy command's prepared IDs and draft history. */
+  const duplicateObjects = (targets: readonly ModelSelection[], mode: ModelObjectCloneMode = 'copy') => {
     if (duplicateReason(targets) || draft.isTransactionActive()) return
     try {
       model.playback.handlePause()
-      const basis = draft.getCommittedScene(), command = makeModelObjectCopyCommand(basis, basis.layers[0].id, targets.map(target => target.nodeId))
+      const basis = draft.getCommittedScene(), command = makeModelObjectCopyCommand(basis, basis.layers[0].id, targets.map(target => target.nodeId), undefined, mode)
       model.editor.dispatchCommand(command)
       selectCreatedObjects(command.result.createdObjectIds)
     } catch (error) { model.setError(error instanceof Error ? error.message : String(error)) }
@@ -689,6 +694,8 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
   const contextTargets: ModelSceneDeletionTargets = contextMenu?.visibility && !contextSelections.length
     && contextMenu.visibility.kind === 'instance' && contextMenu.visibility.instanceId !== 'primary'
     ? { ...contextTargetSelections, instanceIds: [contextMenu.visibility.instanceId] } : contextTargetSelections
+  const arrayReason = (targets: readonly ModelSelection[]) => targets.some(target => target.instanceId === SHAPE_SELECTION_INSTANCE)
+    ? 'Snapshot Shape curves into a mesh before Array.' : duplicateReason(targets)
   const meshMenuTarget = contextMenu?.target ?? (contextSelections.length === 1 ? contextSelections[0] : undefined)
   const editTarget = meshMenuTarget?.instanceId === PRIMITIVE_SELECTION_INSTANCE
     ? data.modeling?.objects.find(object => object.id === meshMenuTarget.nodeId) : undefined
@@ -698,6 +705,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
     if (stale) return 'The 3D source changed while this editor was open.'
     if (count !== 1) return 'Select one primitive to enter Edit Mesh.'
     if (!target) return 'Edit Mesh supports authored Box, Sphere, Cylinder, Cone and Plane primitives.'
+    if (target.referenceOf) return 'Edit the source mesh of this reference clone.'
     if (target.visible === false) return 'Show this primitive in the viewport before editing.'
     if (target.frozen) return 'Unfreeze this primitive before editing.'
     if (isolatedKeySet && !isolatedKeySet.has(modelSelectionKey({ instanceId: PRIMITIVE_SELECTION_INSTANCE, nodeId: target.id })))
@@ -737,10 +745,10 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
   }
   /** Open the menu for the actively edited mesh, including when the click misses
    * a component or the keyboard opens the menu for the existing selection. */
-  const openMeshContextMenu = (id: string | undefined, x: number, y: number, anchor: HTMLElement) => {
+  const openMeshContextMenu = (id: string | undefined, x: number, y: number, anchor: HTMLElement, actions: ModelViewportContextActions) => {
     if (!editSelection || stale || draft.isTransactionActive()) return
     if (id) selectPoly([id], 'replace', true)
-    setMenu({ kind: 'mesh', x, y, anchor, objectId: editSelection.objectId })
+    setMenu({ kind: 'mesh', x, y, anchor, actions, objectId: editSelection.objectId })
   }
   /** Return focus to the originating pane if the menu still owns keyboard focus. */
   const closeMenu = () => {
@@ -1008,12 +1016,12 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
         editSelection={editSelection ?? undefined} onEditPick={selectPoly} onExitEditMode={() => setEditSelection(null)}
         onOpenMeshContextMenu={openMeshContextMenu} onSelectAllComponents={selectAllComponents}
         modelingContext={workspace === 'modeling' ? {
-          activeObject, editingLocked: extrusion.active || polyTools.active || modifierTool.active, unavailable: meshEditReason(selectedPrimitive, selections.length), onSelectComponent: changeEditMode,
+          activeObject, editingLocked: extrusion.active || polyTools.active || modifierTool.active, unavailable: meshEditReason(selectedNativeMesh, selections.length), onSelectComponent: changeEditMode,
           duplicateReason: duplicateReason(selections), onDuplicate: () => duplicateObjects(selections),
           arrayObjectIds: selections.map(target => target.nodeId), onArray: arrayObjects,
           onEdit: editing => editing ? enterMeshEdit(selectedPrimitive, selections.length) : setEditSelection(null),
         } : undefined}
-        onOpenContextMenu={(target, x, y, anchor) => openContextMenu(target, undefined, x, y, undefined, anchor)}
+        onOpenContextMenu={(target, x, y, anchor, actions) => openContextMenu(target, undefined, x, y, undefined, anchor, actions)}
         pane={pane} onPaneChange={onPaneChange} controls={controls} index={index} workspace={workspace} sourceDisabled={creationOwner !== undefined && creationOwner !== index || stale || !!projection.data || extrusion.active || polyTools.active || modifierTool.active} uvPreview={modifierTool.data ?? polyTools.data ?? extrusion.data ?? projection.data} uvSelection={uvViewportSelection}
         uvGizmo={projectionScope && projection.frame.space === 'gizmo' ? { frame: projection.frame,
           onOrigin: uvDisabled || projection.data ? undefined : origin => projection.onFrame({ ...projection.frame, origin }),
@@ -1096,8 +1104,8 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
           {workspace === 'animation' && !data.sceneObjects?.objects.some(object => object.kind === 'camera') && <ModelCameraInspector data={data} onChange={change} />}
           {workspace === 'animation' && <ModelBaseLightingInspector data={data} onChange={change} />}
           {selectedSceneObject && <ModelSceneObjectInspector data={data} object={selectedSceneObject} onChange={change} />}
-          {selectedShape && workspace === 'modeling' ? <ModelShapeInspector data={data} object={selectedShape} onChange={change} /> : selectedPrimitive && (workspace === 'modeling' || workspace === 'animation')
-            ? <ModelPrimitiveInspector data={data} object={selectedPrimitive} onChange={change} />
+          {selectedShape && workspace === 'modeling' ? <ModelShapeInspector data={data} object={selectedShape} onChange={change} /> : selectedNativeMesh && (workspace === 'modeling' || workspace === 'animation')
+            ? <ModelPrimitiveInspector data={data} object={selectedNativeMesh} onChange={change} />
             : !selectedSceneObject && workspace !== 'render' && <ModelNodeInspector data={inspectorData} resource={selectedResource} selection={selection} onChange={change} workspace={workspace === 'animation' ? 'animation' : 'modeling'} />}
           {selection && !selectedSceneObject && workspace !== 'material' && <ModelWorldDimensions data={data} selection={selection}
             measurement={worldMeasurement?.source === data && worldMeasurement.key === modelSelectionKey(selection) ? worldMeasurement.value : null}
@@ -1114,7 +1122,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
           {workspace === 'modeling' ? <header className={styles.modelInspectorTarget}>
             <h2>{activeObject ?? 'No object selected'}</h2>
             {selections.length > 1 && <p>{selections.length} objects selected</p>}
-            {selection && <p>{selectedShape ? 'Shape' : editSelection ? 'Edit Mesh' : selectedSceneObject?.kind === 'camera' ? 'Camera' : selectedSceneObject?.kind === 'light' ? 'Light' : selectedPrimitive ? 'Primitive' : 'Model node'}</p>}
+            {selection && <p>{selectedShape ? 'Shape' : editSelection ? 'Edit Mesh' : selectedSceneObject?.kind === 'camera' ? 'Camera' : selectedSceneObject?.kind === 'light' ? 'Light' : selectedNativeMesh?.referenceOf ? 'Reference Clone' : selectedPrimitive ? 'Primitive' : 'Model node'}</p>}
             <div className="flex flex-wrap gap-2">
               {selectedPrimitive && !editSelection && !meshEditReason(selectedPrimitive, selections.length) && <button type="button" className={styles.workspaceTab}
                 disabled={previewActive} onClick={() => enterMeshEdit(selectedPrimitive, selections.length)}>Edit Mesh</button>}
@@ -1140,6 +1148,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
     {menu?.kind === 'mesh' && editSelection?.objectId === menu.objectId && editObject && !stale && <ContextMenu
       x={menu.x} y={menu.y} autoFocus onClose={closeMenu}
       items={buildModelMeshContextMenu(editSelection, {
+        view: menu.actions?.view,
         hasComponents: editSelection.mode !== 'object' && polyComponentIds(objectMeshSnapshot(editObject), editSelection.mode).length > 0,
         onMode: changeEditMode, onExit: () => setEditSelection(null),
         onSelectAll: selectAllComponents, onClear: () => selectPoly([], 'replace'),
@@ -1155,14 +1164,19 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
         selectionCount: contextSelections.length, selectableCount: visibleTargets.length,
         removableCount: contextTargets.primitiveIds.length + contextTargets.instanceIds.length + (contextTargets.sceneObjectIds?.length ?? 0),
         isolationActive: isolatedKeys !== undefined, sourceDisabled: stale, visibility: contextMenu.visibility,
+        view: contextMenu.actions?.view, onArray: contextMenu.actions?.openArray, arrayReason: arrayReason(contextSelections),
         duplicateReason: duplicateReason(contextSelections), onDuplicate: () => duplicateObjects(contextSelections),
+        onReferenceClone: () => duplicateObjects(contextSelections, 'reference'),
+        referenceCloneReason: contextSelections.some(target => target.instanceId !== PRIMITIVE_SELECTION_INSTANCE)
+          ? 'Select native mesh objects to create a reference clone.' : duplicateReason(contextSelections),
+        deleteReason: primitiveReferenceRemovalReason(data.modeling?.objects ?? [], new Set(contextTargets.primitiveIds)),
         editModeReason: meshEditReason(editTarget, meshMenuTargetCount), editing: !!editSelection && editSelection.objectId === editTarget?.id,
         onEditMode: () => {
           if (editSelection && editSelection.objectId === editTarget?.id) { setEditSelection(null); return }
           enterMeshEdit(editTarget, meshMenuTargetCount)
         },
         onRename: contextMenu.rename ? () => setRenameRequest({ id: contextMenu.rename!.id, name: contextMenu.rename!.name }) : undefined,
-        onSelectAll: selectAll, onClearSelection: () => setSelected(createLayerSelection([])), onToggleIsolation: toggleIsolation,
+        onSelectAll: selectAll, onClearSelection: () => setSelected(createLayerSelection([])), onToggleIsolation: () => setIsolatedKeys(current => current ? undefined : contextMenu.keys),
         onDelete: () => deleteTargets(contextTargets), onToggleFlag: (flag, value) => {
           if (contextMenu.visibility && !stale) change(setModelTreeFlag(data, contextMenu.visibility, flag, value, primary?.inventory))
         },
