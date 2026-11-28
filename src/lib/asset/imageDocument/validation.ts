@@ -9,7 +9,7 @@ function fail():never {throw new Error('Invalid or oversized layered image sourc
  * bound replay work; cyclic/missing parents, duplicate IDs and malformed masks
  * fail atomically. Empty documents/cels and transparent canvases are supported. */
 export function assertImageDocument(value:unknown):asserts value is LayeredImageDocument {
-  if(!record(value)||value.schemaVersion!==1||!id(value.id)||typeof value.name!=='string'||value.name.length>200
+  if(!record(value)||![1,2].includes(Number(value.schemaVersion))||typeof value.schemaVersion!=='number'||!id(value.id)||typeof value.name!=='string'||value.name.length>200
     ||!finite(value.width,1,2048)||!Number.isInteger(value.width)||!finite(value.height,1,2048)||!Number.isInteger(value.height)
     ||!finite(value.fps,1,60)||!Array.isArray(value.frames)||!value.frames.length||value.frames.length>64||!value.frames.every(id)
     ||new Set(value.frames).size!==value.frames.length||!Array.isArray(value.layers)||value.layers.length>64)fail()
@@ -21,6 +21,7 @@ export function assertImageDocument(value:unknown):asserts value is LayeredImage
       for(const op of cel.operations){
         if(++operations>10000||!record(op)||!id(op.id)||ids.has(op.id))fail();ids.add(op.id)
         if(op.clip!==undefined&&(!Array.isArray(op.clip)||op.clip.length!==4||!op.clip.every(p=>record(p)&&finite(p.x,-1000000,1000000)&&finite(p.y,-1000000,1000000))))fail()
+        if(op.kind==='pixels'){if(value.schemaVersion!==2||mask||!Array.isArray(op.clip)||!record(op.delta)||!finite(op.delta.x,-1000000,1000000)||!finite(op.delta.y,-1000000,1000000)||typeof op.copy!=='boolean')fail();continue}
         if(op.kind==='fill'){if(!['paint','erase'].includes(String(op.mode))||!/^#[0-9a-f]{6}$/i.test(String(op.color))||!finite(op.opacity,0,1))fail();continue}
         if(op.kind==='image'&&!mask){if(!id(op.assetId)||!finite(op.width,1,16384)||!finite(op.height,1,16384))fail();continue}
         if(op.kind!=='stroke'||!['paint','erase'].includes(String(op.mode))||!/^#[0-9a-f]{6}$/i.test(String(op.color))

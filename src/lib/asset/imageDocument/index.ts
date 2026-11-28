@@ -4,3 +4,4 @@ export { assertImageDocument,assertImageDocumentAssets,assertEditableImages,imag
 export { ImageDocumentRenderer } from './ImageDocumentRenderer'
 export { ImageDocumentStore,type ImageDocumentSnapshot } from './ImageDocumentStore'
 export { imageLayerMatrix } from './coordinates'
+export { imagePixelMoveEdit,imageSelectionFromDrag,imageSelectionPoints,type ImageSelection } from './selection'

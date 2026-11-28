@@ -1,6 +1,8 @@
 # 2D editöründe 2.5D kartlar ve perspektif kamera
 
-28 Kasım 2026. Entegrasyon dalı `codex/editor-v0.10.0`.
+28 Kasım 2026. Bu oturumun çalışma dalı `codex/editor-v0.6.2`.
+v0.6.0 entegrasyonunu diğer oturum yürütür; eski aday commit'lerinin kabul
+kayıtları tarihsel sonuçlardır, yeni dalda birleşik kabul yerine geçmez.
 Bu özellik mevcut 2D viewport'un seçeneğidir; bağımsız 3D çalışma alanını,
 `scene.mode`, eski `Transform` veya `Matrix2D` sözleşmesini değiştirmez.
 Resim bir karttır: X/Y eğimi hacimli karakter, yan/arka çizim veya per-vertex Z üretmez.

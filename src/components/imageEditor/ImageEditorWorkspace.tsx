@@ -72,7 +72,7 @@ export function ImageEditorWorkspace({asset,assets=[],editor,onClose,onApplied,i
       if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='s'){e.preventDefault();if(!busy)save()}
       else if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='z'){e.preventDefault();if(!busy)e.shiftKey?store.redo():store.undo()}
       else if(e.key==='Escape'){e.preventDefault();if(confirm)setConfirm(null);else if(newDialog)setNewDialog(false);else requestClose()}
-      else if(!busy&&!e.metaKey&&!e.ctrlKey){const tools:Record<string,ImageTool>={b:'brush',e:'erase',v:'move',h:'pan',r:'select'};if(tools[e.key.toLowerCase()])setTool(tools[e.key.toLowerCase()])}
+      else if(!busy&&!e.metaKey&&!e.ctrlKey){const tools:Record<string,ImageTool>={b:'brush',e:'erase',v:'move',h:'pan',r:'select',m:'pixels'};if(tools[e.key.toLowerCase()])setTool(tools[e.key.toLowerCase()])}
       e.stopPropagation()
     }}>
     <header className={styles.header}>
@@ -86,7 +86,7 @@ export function ImageEditorWorkspace({asset,assets=[],editor,onClose,onApplied,i
     </header>
     <fieldset className={styles.tools} disabled={pending||gesture||loading}>
       <button disabled={!store.canUndo||playing} onClick={()=>store.undo()}>Undo</button><button disabled={!store.canRedo||playing} onClick={()=>store.redo()}>Redo</button>
-      {(['brush','erase','select','move','pan'] as const).map(mode=><button key={mode} aria-pressed={tool===mode} disabled={playing} onClick={()=>setTool(mode)}>{({brush:target==='mask'?'Reveal mask':'Brush',erase:target==='mask'?'Hide mask':'Eraser',select:'Select',move:'Move layer',pan:'Pan'})[mode]}</button>)}
+      {(['brush','erase','select','pixels','move','pan'] as const).map(mode=><button key={mode} aria-pressed={tool===mode} disabled={playing||mode==='pixels'&&target==='mask'} title={mode==='pixels'?'Drag selected image pixels; Alt-drag copies. Arrow keys move 1 px, Shift moves 10 px.':undefined} onClick={()=>setTool(mode)}>{({brush:target==='mask'?'Reveal mask':'Brush',erase:target==='mask'?'Hide mask':'Eraser',select:'Select',pixels:'Move pixels',move:'Move layer',pan:'Pan'})[mode]}</button>)}
       <label>Color<input aria-label="Brush color" type="color" disabled={target==='mask'||playing} value={brush.color} onChange={e=>setBrush({...brush,color:e.target.value})}/></label>
       <label>Size<input aria-label="Brush size" type="number" min={1} max={1024} value={brush.size} onChange={e=>{const size=Number(e.target.value);if(size>=1&&size<=1024)setBrush({...brush,size})}}/></label>
       {(['opacity','flow','hardness'] as const).map(k=><label key={k}>{k}<input aria-label={'Brush '+k} type="range" min={k==='flow'?.01:0} max={1} step={.01} value={brush[k]} onChange={e=>setBrush({...brush,[k]:Number(e.target.value)})}/></label>)}
@@ -108,7 +108,7 @@ export function ImageEditorWorkspace({asset,assets=[],editor,onClose,onApplied,i
     <div className={styles.tools}>
       <button disabled={pending||gesture||loading} aria-pressed={playing} onClick={()=>setPlaying(v=>!v)}>{playing?'Stop':'Play sprite'}</button>
       <label>FPS<input aria-label="Sprite FPS" type="number" min={1} max={60} disabled={busy} value={doc.fps} onChange={e=>{const fps=Number(e.target.value);if(fps>=1&&fps<=60)run({kind:'metadata',fps})}}/></label>
-      <span>Frame {doc.frames.indexOf(frame)+1} / {doc.frames.length}</span><span className={styles.note}>B brush · E erase · R selection · V move · H pan · Esc cancel</span>
+      <span>Frame {doc.frames.indexOf(frame)+1} / {doc.frames.length}</span><span className={styles.note}>R select · M pixels · Alt-drag copy · V layer · Delete pixels · Esc cancel/deselect</span>
     </div>
     <ImageFrames document={doc} frame={frame} onFrame={setFrame} images={images} disabled={busy} run={run}/>
     <footer className={styles.status}><span>{doc.width} × {doc.height} px</span><span>{target==='mask'?'Layer mask · hide/reveal':'Image pixels'}</span><span>{pending?'Working…':loading?'Loading sources…':gesture?'Gesture preview':store.dirty?'Unsaved draft':'Source ready'}</span><span>Fixed grid · {doc.fps} FPS</span></footer>

@@ -7,7 +7,11 @@ export interface ImageStroke {
   kind:'stroke'; id:string; mode:'paint'|'erase'; color:string; size:number; opacity:number; flow:number; hardness:number; clip?:readonly {x:number;y:number}[]; points:readonly ImagePoint[]
 }
 export interface ImagePlacement { kind:'image'; id:string; assetId:string; width:number; height:number }
-export type ImageOperation = ImageStroke | ImagePlacement | ImageFill
+/** v2 raster-cel operation: snapshot the source-local polygon at this replay
+ * position, optionally clear it, then composite that snapshot at local delta.
+ * Layer transforms/masks are unchanged; no dense pixels enter source history. */
+export interface ImagePixelMove { kind:'pixels';id:string;clip:readonly {x:number;y:number}[];delta:{x:number;y:number};copy:boolean }
+export type ImageOperation = ImageStroke | ImagePlacement | ImageFill | ImagePixelMove
 export interface ImageCel { operations:readonly ImageOperation[] }
 export interface ImageMask {
   enabled:boolean; inverted:boolean; linked:boolean; feather:number
@@ -21,7 +25,7 @@ export interface ImageDocumentLayer {
   transform:Transform; cels:Readonly<Record<string,ImageCel>>; mask?:ImageMask
 }
 export interface LayeredImageDocument {
-  schemaVersion:1; id:string; name:string; width:number; height:number; fps:number
+  schemaVersion:1|2; id:string; name:string; width:number; height:number; fps:number
   /** Stable ordered frame IDs; every frame shares canvas size and registration. */
   frames:readonly string[]; layers:readonly ImageDocumentLayer[]
 }

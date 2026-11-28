@@ -1,6 +1,7 @@
 # Texture View ve Texture Mode — ilk üretim profili
 
-28 Kasım 2026 · **Hedef sürüm v0.6.0; entegrasyon dalı `codex/editor-v0.6.0`.**
+28 Kasım 2026 · **Entegrasyon hedefi `codex/editor-v0.6.0`; bu oturumun
+çalışma dalı `codex/editor-v0.6.2`.**
 Texture editörü ve model/UV bağlantısı bu sürümün kapsamındadır; v0.10.0 hedefi
 olarak izlenmez. Teslim sırası [v0.6.0 ana planı](plans/v0.6.0-master-plan.md)
 ve [UV/Texture planıyla](plans/uv-channel-texture-plan.md) birlikte yürütülür.
@@ -10,6 +11,68 @@ bölümü vardır. Aşağıdaki kullanım bu uygulamaya aittir; v0.6.0 dalına e
 release veya paketlenmiş Electron kabulü anlamına gelmez. Modele bağlı düzenleme
 bağlamı, canlı model önizlemesi ve doğrudan 3D UV yüzey boyama aşağıda ayrı
 geliştirme adımları olarak tanımlanmıştır. Video editörü ayrı teslimdir.
+
+## Paralel çalışma ve devralma — 28 Kasım 2026
+
+- `codex/editor-v0.6.2`, `codex/editor-v0.6.1` dalının `cc20338a` commit'inden
+  açıldı. v0.6.1 tabanı korunur; bu oturumun sonraki değişiklikleri v0.6.2'de
+  tutulur. Dal adı tek başına yayınlanmış ürün sürümü anlamına gelmez.
+- Bu dal ortak bağımsız Texture/Image/Sprite kaynağını, compositor'ını ve taslak
+  geçmişini içerir. Mevcut public girişler aşağıdaki Sahipler bölümündedir.
+- **Diğer oturumun işi:** v0.6.0'daki mesh, materyal slotu ve UV kanal bağlarını
+  bu kaynak editörüne bağlamak; materyalden Edit Texture girişi, Base Color için
+  UV kılavuzlu tuval ve canlı 3D sonuç, shared/Make Unique ve iki kapılı GLB kabulü.
+  Bu oturum o bağlantıyı veya v0.6.0'daki normal-bake/mesh-map işlerini tekrarlamaz.
+- **Birleştirme sahibi diğer oturumdur.** Bu dal kendiliğinden v0.6.0'ı merge
+  etmez veya v0.6.0 çalışma ağacına değişiklik yazmaz. Diğer oturum v0.6.2
+  değişikliklerini kendi dalına seçici taşıyabilir/birleştirebilir; ilgili ortak
+  dosyaların uyarlaması ve birleşik kabul o aday commit'e karşı yapılır.
+- Devralırken kaynak belge sürümü, canvas-piksel/Y-down koordinatı, bir stroke
+  bir Undo, asset/source lease'leri ve Apply'ın revizyon sınırı korunur. Yeni
+  model bağlamı veya PBR kanalları bu sözleşmelere sessizce eklenmez; paylaşılan
+  API değişikliği varsa bu belgede ve ilgili testlerde ayrıca kaydedilir.
+
+## v0.6.2 seçili piksel düzenleme profili
+
+Bu dalda önce bağımsız Texture Mode'un seçim/piksel araçları ilerletilir.
+Model/UV bağlantısı diğer oturumun işi olarak kalır; Video Editor'a başlanmadı.
+
+- **Select (R)** sürüklerken dikdörtgen sınırı gösterir; tuval sınırına kırpıp
+  piksel kenarlarına yuvarlar. **Select all** veya tuval odaklı Cmd/Ctrl+A bütün
+  tuvali seçer. **Deselect** veya Escape seçimi kaldırır.
+- **Move pixels (M)** seçili raster katmanın yalnız seçili cel piksellerini taşır.
+  **Move layer (V)** bütün katmanı veya aktif hedef maskeyi taşımayı sürdürür.
+  İşlem layer/parent affine'inden geçirilir; döndürülmüş/ölçeklenmiş katmanda da
+  seçim ve hareket document-piksel uzayındadır. Maske/katman transform'u değişmez.
+- Alt ile sürükleme kopyalar. **Duplicate pixels** seçimi document uzayında
+  16 px sağa/aşağı kopyalar. Tuval odaklı ok tuşları 1 px, Shift+ok 10 px taşır;
+  Alt+ok aynı kopyalama sözleşmesini kullanır. Seçim sınırı yeni konumu takip eder.
+- **Delete pixels** veya Delete/Backspace seçili raster alanını saydamlaştırır.
+  Maske hedefinde aynı işlem **Hide selection** olarak alpha'yı siler. Maskenin
+  içindeki piksel parçasını taşıma/kopyalama bu profilin dışında; maske için
+  bütün maskeyi taşıma ve seçime sınırlı Hide/Reveal kullanılabilir.
+- Yakalama kaynak alan silinmeden önce yapılır; örtüşen kaynak/hedef kaybolmaz.
+  Hedef source-over ile birleştirilir; yakalanan saydam delikler hedefteki mevcut
+  pikselleri silmez. Aktif katmanın ham cel içeriği taşınır; grup birleşimi,
+  komşu katmanlar ve katman maskesi piksel parçasına bake edilmez.
+- Bir sürükleme tek Undo'dur; preview kaynak veriyi değiştirmez. Escape,
+  pointercancel veya değişen kaynak/frame taslağı iptal eder. Undo/Redo kaynak
+  görüntüyü geri getirir; seçim çerçevesi geçici UI durumudur ve Undo'ya yazılmaz.
+- Seçim dikdörtgendir. Lasso/magic wand, seçili parçayı döndürme/ölçekleme/warp ve
+  kareler/belgeler arasında clipboard cut/copy/paste henüz yoktur. Tuval dışına
+  taşan pikseller mevcut bounded raster sözleşmesiyle kırpılır.
+
+**Kaynak sürümü ve devralma:** Yeni `pixels` işlemi kullanıldığında belge
+`schemaVersion: 2` olur. Eski v1 belgeler değişmeden açılır; yalnız boyama gibi
+eski işlemler belgeyi kendiliğinden yükseltmez. Standalone paket zarfı v1 kalır,
+container içindeki document şeması v1/v2 doğrulanır. v1-only eski editör v2 belgeyi
+reddeder; bütün kaynak okuyucu/doğrulayıcı/compositor dosyaları birlikte taşınmalıdır.
+Normal sahne playback'i için düz image/sprite preview sözleşmesi değişmez.
+
+`selection.ts` document seçimini local clip ve delta'ya dönüştürür;
+`renderPixelMove.ts` ortak yüzey havuzuyla capture/clear/composite yapar.
+Yoğun piksel buffer'ı kaynak veya history'ye yazılmaz. Portable save/load aynı
+sıralı tarifi taşır; maskelerle/diğer katmanlarla karışan bir snapshot üretmez.
 
 ## Kullanım
 
@@ -40,7 +103,7 @@ asset listesini veya Apply'ını taşımaz. Taslaklar otomatik diske kaydedilmez
 Back/New kirli taslağı bırakırken Keep editing/Discard sunar.
 
 Kısayollar: B fırça, E silgi, R dikdörtgen seçim, V katman/hedef maske taşıma,
-H veya orta fare pan, Cmd/Ctrl+Z Undo, Shift+Cmd/Ctrl+Z Redo, Cmd/Ctrl+S kaynak
+M seçili pikselleri taşı, Alt-sürükle kopyala, H veya orta fare pan, Cmd/Ctrl+Z Undo, Shift+Cmd/Ctrl+Z Redo, Cmd/Ctrl+S kaynak
 indirme. Escape aktif stroke'u iptal eder; bir stroke tek geçmiş adımıdır.
 
 ## Düzenleme bağlamları — v0.6.0 geliştirme kararı
@@ -122,7 +185,7 @@ karelerinin 3D materyalde animasyonla oynatılması da ayrı tüketici yeteneği
 
 ## Sahipler ve veri akışı
 
-- `src/lib/asset/imageDocument/types.ts`: v1 serializable belge; sabit frame ve
+- `src/lib/asset/imageDocument/types.ts`: v1/v2 serializable belge; sabit frame ve
   layer kimlikleri, raster/group, affine Transform, cel işlem tarifleri ve
   alpha maskeleri. Piksel/GPU/DOM/decoder buffer'ı scene JSON'da tutulmaz.
 - `validation.ts`, `operations.ts`: pure doğrulama ve immutable komut hesabı.
@@ -184,8 +247,9 @@ const painted = editImageDocument(source, {
   sınırıyla kabul edilir. Portable package en çok 48 MiB input, 32 Mi karakter;
   tek embed edilen dosya ortak 16 MiB sınırındadır. Fiziksel process RAM tavanı
   iddia edilmez. Kullanılmayan geçmişler URL pinlerini bırakır.
-- Dikdörtgen seçim boyama/silme/dolgu sınırıdır. Move katmanı veya maskeyi
-  taşır; seçili piksel parçasını kes/kopyala/warp, lasso, flood-fill ve PSD yok.
+- Dikdörtgen seçim boyama/silme/dolgu ve seçili raster piksel taşıma/kopyalama
+  sınırıdır. Move layer bütün katmanı/maskeyi taşır. Belge/kareler arası clipboard,
+  lasso, piksel parçasını rotate/scale/warp, flood-fill ve PSD yok.
 - Katman ve grup scratch alanı tuval boyutuyla sınırlı; dışarıdaki pikseli sonra
   geri getiren sonsuz tuval veya sınır dışı group içerik tutulmaz.
 - PNG/JPEG/WebP/AVIF içe aktarılır; alfa maskesi kıvrım çizim kaynağıdır.
@@ -205,6 +269,30 @@ const painted = editImageDocument(source, {
   tüketiciler yok sayabilir, düz preview standart asset olarak kalır.
 
 ## Kabul ve tekrar çalıştırma
+
+### v0.6.2 — seçili piksel düzenleme kabulü
+
+- `npm test -- --maxWorkers=4`: **609 dosya / 4352 test geçti**.
+  `imageDocument` odaklı kaynak testleri ayrıca 2 dosya / 14 test geçti;
+  seçim normalleştirme, tam parent/layer affine dönüşümü, atomik Undo, v1/v2
+  ayrımı, kilit/grup/maske reddi ve portable kaynak roundtrip kapsanır.
+- `npm run mcp:build` ve `npm run build`: geçti. Var olan CJS worker
+  `import.meta`, package.json named-export ve Browserslist uyarıları sürer.
+  İlk denemede dolan diskin yalnız bu çalışma ağacındaki yeniden üretilebilir
+  `.next/cache` alanı temizlendi; sonuçlar temizleme sonrası başarılı koşuya aittir.
+- `node scripts/perf/texture.mjs /tmp/chorono-v062-texture-qa` ile gerçek UI'da
+  çizim, dikdörtgen seçim çerçevesi, seçili parça sürükleme, Undo/Redo,
+  Shift+ok taşıma, Duplicate pixels, Delete pixels ve silmeyi Undo doğrulandı.
+  v2 kaynak dosyası indirildi/yeniden açıldı, sahneye uygulandı ve portable sahne
+  roundtrip sonrası normal sahne PNG çıktısı üretildi; çıktı uyarısı 0.
+- Aynı acceptance ekranındaki native Canvas kontrolleri **13/13** geçti.
+  Önceki 7 kontrole ek olarak parçayı taşırken geri kalan cel'i koruma, kopyada
+  kaynağı koruma, örtüşen alanı silmeden önce yakalama, Undo/Redo pixel eşitliği
+  ve encode edilmiş frame'de taşımanın korunması doğrulandı.
+- Bu kabul bağımsız Texture Mode'a aittir. Diğer oturumun model/UV bağlamı,
+  paketlenmiş Electron ve farklı Player/SDK tüketicileri için kabul yapılmadı.
+
+### İlk uygulamanın tarihsel kabulü
 
 İlk uygulamanın tarihsel kaynak adayı: `31d9c2e3`; o tarihte
 `codex/editor-v0.10.0` çalışma dalında doğrulandı. Bu eski dal adı hedef sürüm

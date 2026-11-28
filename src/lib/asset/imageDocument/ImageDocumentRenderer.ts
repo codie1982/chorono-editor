@@ -3,6 +3,8 @@ import { renderSurfacePool,type CanvasSurfaceProvider } from '../../render/resou
 import { layerTransformMatrix } from '../../geometry/layerTransformMatrix'
 import { invertMaskAlpha } from '../../mask/invertMaskAlpha'
 import { imageBrushDabs } from './brush'
+import { clipImagePolygon } from './renderGeometry'
+import { renderImagePixelMove } from './renderPixelMove'
 /** Native Canvas2D document compositor; input is already validated source.
  * Coordinates are fixed canvas px, Y down. Every layer/group is isolated for
  * opacity/blend/eraser; mask is alpha with an opaque default. Decoded image
@@ -19,16 +21,17 @@ export class ImageDocumentRenderer {
     for(const layer of document.layers){const key=layer.parentId??'';children.set(key,[...(children.get(key)??[]),layer])}
     const replay=(target:CanvasRenderingContext2D,cel:ImageCel|undefined,mask=false)=>{
       for(const op of cel?.operations??[]){
+        if(op.kind==='pixels'){renderImagePixelMove(target,op,document.width,document.height,this.surfaces);continue}
         if(op.kind==='image'){
           const image=images.get(op.assetId);if(!image)throw new Error('Image source is not ready: '+op.assetId)
           target.drawImage(image,0,0,op.width,op.height);continue
         }
         if(op.kind==='fill'){
-          target.save();try{this.clip(target,op.clip);target.globalAlpha=op.opacity;target.globalCompositeOperation=op.mode==='erase'?'destination-out':'source-over';target.fillStyle=mask?'#ffffff':op.color;target.fillRect(0,0,document.width,document.height)}finally{target.restore()};continue
+          target.save();try{clipImagePolygon(target,op.clip);target.globalAlpha=op.opacity;target.globalCompositeOperation=op.mode==='erase'?'destination-out':'source-over';target.fillStyle=mask?'#ffffff':op.color;target.fillRect(0,0,document.width,document.height)}finally{target.restore()};continue
         }
         const stroke=this.surfaces.acquire(document.width,document.height)
         try{
-          const c=stroke.context;c.clearRect(0,0,document.width,document.height);c.save();this.clip(c,op.clip);c.globalAlpha=op.flow
+          const c=stroke.context;c.clearRect(0,0,document.width,document.height);c.save();clipImagePolygon(c,op.clip);c.globalAlpha=op.flow
           imageBrushDabs(op,p=>{
             if(++samples>250000)throw new RangeError('Image frame exceeds 250,000 brush samples.')
             const radius=Math.max(.05,op.size*p.pressure/2),color=mask?'#ffffff':op.color
@@ -74,10 +77,5 @@ export class ImageDocumentRenderer {
     }
     if(maskOnly){const layer=document.layers.find(l=>l.id===maskOnly);if(!layer?.mask)throw new Error('Selected layer has no mask.');const surface=mask(layer);try{ctx.drawImage(surface.canvas,0,0)}finally{surface.release()}}
     else for(const layer of children.get('')??[])draw(ctx,layer)
-  }
-  /** Apply a source-local rectangle polygon; imported/rotated layer coordinates
-   * may turn a document-space rectangle into a parallelogram. */
-  private clip(ctx:CanvasRenderingContext2D,points?:readonly {x:number;y:number}[]):void {
-    if(!points)return;ctx.beginPath();points.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.closePath();ctx.clip()
   }
 }

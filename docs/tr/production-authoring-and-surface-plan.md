@@ -2,14 +2,26 @@
 
 28 Kasım 2026 · Kullanıcının sprite/skin, yüzey izi, Texture ve Video editörü
 kararlarına göre güncellenmiş **geliştirme planı**. Aşağıdaki yeni teslimler
-için durum aşağıda ayrılmıştır. Mevcut v0.10.0 entegrasyon kaydı
+için durum aşağıda ayrılmıştır. Mevcut uygulama kaydı
 [Mesh2D skin](mesh-skin2d.md), kart/kamera kabulü [2.5D](depth25d.md).
 Bu belge sürüm tarihi atamaz, v0.6.0 release kapsamını geriye dönük değiştirmez.
 
 **Uygulama kaydı — 28 Kasım:** Texture View/Mode, yeni tuval, katmanlı
 çizim/maske, kaynak kaydet/aç ve T2 sabit-grid sprite authoring uygulandı.
-[Destek profili ve kabul](image-editor.md). T1'in ileri piksel seçim araçları,
+[Destek profili ve kabul](image-editor.md). T1'in lasso/clipboard/warp araçları,
 T2'nin 3D UV/material yüzey fırçası ve sonraki V/F/D/W/Z teslimleri bekler.
+
+**Oturum ayrımı — 28 Kasım:** Bu oturum `codex/editor-v0.6.1` tabanından
+`codex/editor-v0.6.2` çalışma dalına devam eder. Materyalden Edit Texture,
+Base Color/UV kılavuzu/canlı 3D sonuç ve iki kapılı GLB ile kaynak ayırma kabulü
+v0.6.0 üzerindeki diğer oturuma aittir. Diğer oturum bu dalın değişikliklerini
+kendi entegrasyonuna alır; burada karşılıklı merge veya ikinci UV/boyama motoru
+kurulmaz. [Devralma sınırları](image-editor.md#paralel-çalışma-ve-devralma--28-kasım-2026).
+
+**v0.6.2 seçimi — 28 Kasım:** Bu oturum önce bağımsız Texture Mode'un dikdörtgen
+seçim, seçili raster piksel taşıma/kopyalama/silme ve tek işlem Undo akışını
+ilerletir. Video Editor sonraki bağımsız teslim olarak bekler. Kaynak şeması
+yeni piksel işlemiyle v2'ye yükselir; eski v1 okuma korunur.
 
 ## 1. Düzeltilmiş kapsam
 

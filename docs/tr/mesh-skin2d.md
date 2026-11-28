@@ -1,7 +1,9 @@
 # Ağırlıklı Mesh2D skin, esnek nesneler ve 2.5D
 
 27 Kasım 2026. Kullanıcı onaylı programın uygulama kaydı.
-Entegrasyon dalı: `codex/editor-v0.10.0`; başlangıç: `7d0bebe0`.
+Bu oturumun çalışma dalı: `codex/editor-v0.6.2`; başlangıç: `7d0bebe0`.
+v0.6.0 entegrasyonunu diğer oturum yürütür; aşağıdaki eski aday/dal kayıtları
+tarihsel doğrulama bilgisidir ve yeni hedef sürüm ilan etmez.
 v0.6.0 ve v0.7.0–v0.9.0 kapsamları bu çalışmayla değiştirilmez.
 
 ## 28 Kasım kapsam düzeltmesi — sprite/skin ve üretim araçları
