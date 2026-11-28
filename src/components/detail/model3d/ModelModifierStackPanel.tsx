@@ -126,7 +126,9 @@ export function ModelModifierStackPanel({ data, object, selection, tool, splineS
           value={fromModelMeters(operation.parameters.distance, measure)} onChange={value => {
             const source = settings.source as EditPolySource
             patch({ source: { ...source, operations: source.operations.map(item => item === operation ? { ...operation, parameters: { distance: toModelMeters(value, measure) } } : item) } })
-          }} /> : <p key={operation.id} className="break-all">{operation.kind === 'target-weld' ? 'Target Weld' : 'Dissolve'} {i + 1} · {operation.selectionIds.join(' → ')}</p>)}
+          }} /> : operation.kind === 'move-vertices'
+          ? <p key={operation.id}>Move vertices {i + 1} · {operation.selectionIds.length} affected</p>
+          : <p key={operation.id} className="break-all">{operation.kind === 'target-weld' ? 'Target Weld' : 'Dissolve'} {i + 1} · {operation.selectionIds.join(' → ')}</p>)}
       </>}
     </fieldset>}
     {tool.active && <ModelEditPreviewActions toolName="modifier" error={tool.error} commit={tool.commit} cancel={tool.cancel} />}
