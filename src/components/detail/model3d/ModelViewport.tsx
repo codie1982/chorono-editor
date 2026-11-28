@@ -38,7 +38,7 @@ import { dragCameraTarget } from '@/lib/model3d/source/modelCameraAim'
 import { ModelCameraTargetHandle } from './ModelCameraTargetHandle'
 import { ModelingViewportControls, type ModelingContextControls } from './ModelingViewportControls'
 import { useModelWeightPaint, type ModelWeightPaint } from './rig/useModelWeightPaint'
-import { ModelWeightPaintOverlay } from './rig/ModelWeightPaintOverlay'
+import { ModelWeightPaintLegend, ModelWeightPaintOverlay } from './rig/ModelWeightPaintOverlay'
 import type { SkinScreenVertex } from '@/lib/model3d/modeling/organic/nativeWeightBrush'
 import { ModelRigDiagnostic, ModelRigOverlay } from './rig/ModelRigWorkspace'
 import type { ModelRigProjection } from '@/lib/model3d/inspection/types'
@@ -401,6 +401,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
         compact={inspectionTask || workspace === 'animation' || controls.layout !== 'single' || size.width < 360 || size.height < 250} />}
       {!modelingContext && <p aria-label="Current viewport view" title={viewName} className="pointer-events-none absolute left-2 top-2 max-w-[calc(100%-1rem)] truncate rounded bg-gray-950/85 px-2 py-1 text-xs text-slate-100">{viewName}{contextLabel && <> · <strong>{contextLabel}</strong></>}</p>}
       <div className="pointer-events-none absolute bottom-2 left-2 right-2 flex flex-col items-start gap-1">
+        {weightTool && <ModelWeightPaintLegend />}
         {weightTool && weightStroke.status && <p role="status" className="rounded bg-gray-950/85 px-2 py-1 text-xs text-slate-100">{weightStroke.status}</p>}
         {rigInstanceId && !error && <ModelRigDiagnostic status={jointPoints?.ikStatus} />}
         {sourceRemoved && <p role="status" className="rounded bg-gray-950/85 px-2 py-1 text-xs text-amber-200">View source is unavailable. Showing the perspective view.</p>}
