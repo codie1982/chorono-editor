@@ -1012,8 +1012,8 @@ JSON'a yazılır.
 
 | Sahne | Ortanca kalite önce → sonra | Ortanca tam örtüşme önce → sonra | Tepe RSS önce → sonra |
 | --- | ---: | ---: | ---: |
-| Tek tile | 32,0 → 24,1 ms | 11,4 → 5,9 ms | 180,7 → 181,1 MiB |
-| Dört UDIM | 27,4 → 23,6 ms | 10,4 → 5,4 ms | 200,5 → 179,4 MiB |
+| Tek tile | 32,0 → 28,1 ms | 11,4 → 6,2 ms | 180,7 → 180,5 MiB |
+| Dört UDIM | 27,4 → 27,3 ms | 10,4 → 6,0 ms | 200,5 → 187,8 MiB |
 
 Bu yerel ölçümde iki sahnenin kalite hash'i aynı kaldı. Etkileşimli
 bütçedeki örtüşme taraması her iki sahnede de tamamlandı. Ölçüm CPU

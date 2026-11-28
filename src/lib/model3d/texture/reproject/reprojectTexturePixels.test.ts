@@ -56,7 +56,7 @@ describe('Texture Set UV reprojection', () => {
     const request = { ...base, width: size, height: size, target: inset, pixels: filled,
       mip: { level: 0, faceIslands: { left: 'i0', right: 'i0' } } }
     const result = reprojectTexturePixels(request)
-    const pixel = (x: number, y: number) => [...result.pixels.slice((y * size + x) * 4, (y * size + x) * 4 + 4)]
+    const pixel = (x: number, y: number) => Array.from(result.pixels.slice((y * size + x) * 4, (y * size + x) * 4 + 4))
     expect(result.mip).toMatchObject({ sampledLevel: 1, requiredBorder: 3, edgeClearance: 8 })
     expect(result.covered).toBe(256)
     expect(pixel(5, 16)).toEqual(red)

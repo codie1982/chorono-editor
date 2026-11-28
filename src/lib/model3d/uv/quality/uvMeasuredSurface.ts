@@ -31,7 +31,7 @@ export function measureUvSurface(topology: UvTopology, resolution: UvPoint, worl
   const tiles = uvPackTiles(packing, resolution)
   const tiled = tiles.size > 1
   const byFace = new Map<string, readonly UvMeasuredTriangle[]>()
-  for (const face of topology.faces.values()) {
+  topology.faces.forEach(face => {
     const positions = face.corners.map(corner => {
       let point = cachedPositions.get(corner.vertexId)
       if (!point) {
@@ -48,7 +48,7 @@ export function measureUvSurface(topology: UvTopology, resolution: UvPoint, worl
       return { layout, ...measureUvTriangle(layout, [positions[0], positions[index + 1], positions[index + 2]],
         dimensions, winding.get(face.id) ?? 1, issue) }
     }))
-  }
+  })
   return byFace
 }
 

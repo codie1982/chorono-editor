@@ -56,13 +56,13 @@ export function inspectUvQuality({ topology, faceIds, resolution, world, physica
   const totalsSamples: UvMeasuredTriangle[] = []
   const picked: UvMeasuredTriangle['layout'][] = [], others: typeof picked = []
   const shape: WeightedSample[] = [], stretch: WeightedSample[] = [], faces: UvFaceQuality[] = []
-  for (const [id, samples] of mesh) {
+  mesh.forEach((samples, id) => {
     const included = !chosen || chosen.has(id)
     for (const sample of samples) {
       if (!sample.issues.includes('invalid UV') && !sample.issues.includes('collapsed UV'))
         (included ? picked : others).push(sample.layout)
     }
-    if (!included) continue
+    if (!included) return
     totalsSamples.push(...samples)
     const island = topology.faceIsland.get(id)!
     const reference = targetDensity ?? islands.get(island)?.density
@@ -86,7 +86,7 @@ export function inspectUvQuality({ topology, faceIds, resolution, world, physica
     }
     const mirrored = topology.faces.get(id)?.winding === -1 && !issues.has('folded UV') && !issues.has('collapsed UV') && !issues.has('invalid UV')
     faces.push({ id, island, mirrored, issues: Array.from(issues), anisotropy, areaRatio, minimumSignedUvArea, ...uvAreaTotals(samples) })
-  }
+  })
   const involved = new Set(faces.map(face => face.island))
   const stacks = inspectUvStacks(topology, packing?.groups)
   const measuredOverlap = measureUvOverlap(picked, others, stacks.allow)
@@ -124,16 +124,16 @@ function weightedUvSamples(samples: WeightedSample[]) {
  * and winding issues are reported independently of mesh connectivity. */
 function uvSourceEdgeIssues(topology: UvTopology) {
   const issues = new Map<string, UvTriangleIssue[]>()
-  for (const edge of topology.edges.values()) {
+  topology.edges.forEach(edge => {
     const [a, b] = edge.uses
     const issue = edge.uses.length > 2 ? 'nonmanifold source edge'
       : b && (a.from.vertexId !== b.to.vertexId || a.to.vertexId !== b.from.vertexId) ? 'inconsistent source winding' : undefined
-    if (!issue) continue
+    if (!issue) return
     for (const use of edge.uses) {
       const list = issues.get(use.faceId) ?? []
       if (!issues.has(use.faceId)) issues.set(use.faceId, list)
       list.push(issue)
     }
-  }
+  })
   return issues
 }
