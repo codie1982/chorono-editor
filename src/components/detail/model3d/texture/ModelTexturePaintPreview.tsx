@@ -5,7 +5,7 @@ import { PointerGestureSession, type PointerGestureSample } from '@/components/c
 import type { MaterialTexturePortId } from '@/lib/model3d/material/materialGraph'
 import { MODEL_TEXTURE_INPUTS } from '@/lib/model3d/material/materialTextureInputs'
 import type { ModelTextureSet } from '@/lib/model3d/texture/modelTextureSets'
-import { MAX_TEXTURE_STROKE_POINTS, type TextureBrush, type ImageTextureStroke, type TextureStrokePoint } from '@/lib/model3d/texture/textureLayerSource'
+import { MAX_TEXTURE_STROKE_POINTS, type TextureBrush, type ImageTextureStroke, type TextureStrokePoint, type TextureLayer } from '@/lib/model3d/texture/textureLayerSource'
 import { textureLayerWorker } from '@/lib/model3d/texture/TextureLayerWorkerClient'
 import styles from '../ModelTaskWorkspace.module.css'
 import { modelTexturePressure } from './modelTexturePointer'
@@ -25,12 +25,13 @@ type PaintOwner = {
 /** Keep image sampling and pointer capture at the platform boundary. The
  * raster worker only receives a detached pixel copy and immutable source.
  * The preview owns the canvas and each gesture, but borrows the linked image. */
-export function ModelTexturePaintPreview({ set, port, tile, resolution, linked, paint }: {
+export function ModelTexturePaintPreview({ set, port, tile, resolution, linked, maskLayer, paint }: {
   set: ModelTextureSet
   port: MaterialTexturePortId
   tile: number
   resolution: UvPoint
   linked?: { name?: string; image?: HTMLImageElement }
+  maskLayer?: TextureLayer
   paint?: PaintOwner
 }) {
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -41,6 +42,7 @@ export function ModelTexturePaintPreview({ set, port, tile, resolution, linked, 
   const [sourceWidth, sourceHeight] = resolution
   const [width, height] = fitTexturePreview(resolution)
   const layers = set.layers
+  const maskLayerId = maskLayer?.id
   const image = linked?.image, linkName = linked?.name
   const label = MODEL_TEXTURE_INPUTS.find(([id]) => id === port)![1]
 
@@ -59,14 +61,14 @@ export function ModelTexturePaintPreview({ set, port, tile, resolution, linked, 
     void (async () => {
       try {
         const source = image?.naturalWidth ? readModelTexturePixels(image, width, height) : undefined
-        const result = await textureLayerWorker.execute({ port, width, height, tile, source, layers: layers ?? [] }, job.signal)
+        const result = await textureLayerWorker.execute({ port, width, height, tile, resolution, maskLayerId, source, layers: layers ?? [] }, job.signal)
         if (!job.signal.aborted) { context.putImageData(new ImageData(result, width, height), 0, 0); setStatus('') }
       } catch (failure) {
         if (!job.signal.aborted) { setError(true); setStatus(failure instanceof Error ? failure.message : String(failure)) }
       }
     })()
     return () => job.abort()
-  }, [layers, port, tile, width, height, image, linkName])
+  }, [layers, port, tile, width, height, resolution, maskLayerId, image, linkName])
 
   useLayoutEffect(() => {
     setTrace([])
@@ -110,10 +112,10 @@ export function ModelTexturePaintPreview({ set, port, tile, resolution, linked, 
   const brushColor = paint?.brush.operation === 'erase' ? '#bdd3e9' : typeof paint?.brush.value === 'string'
     ? paint.brush.value : '#bdd3e9'
   return <section aria-label="Texture preview" className={styles.preview}>
-    <div className={styles.previewBar}><strong>{label}</strong><span className={styles.muted}>Texture Set layers</span></div>
+    <div className={styles.previewBar}><strong>{maskLayer ? maskLayer.name : label}</strong><span className={styles.muted}>{maskLayer ? 'Layer Mask' : 'Texture Set layers'}</span></div>
     <div className={styles.previewStage} aria-busy={!error && !!status}>
       <div className={styles.textureSurface} style={{ width: `min(100cqw, calc(100cqh * ${width / height}), 480px)`, aspectRatio: `${width} / ${height}` }}>
-        <canvas ref={canvas} width={width} height={height} role="img" aria-label="Layered texture preview"
+        <canvas ref={canvas} width={width} height={height} role="img" aria-label={maskLayer ? 'Texture mask preview' : 'Layered texture preview'}
           className={paint ? styles.texturePaintEnabled : undefined} onPointerDown={start} />
         {path.length > 0 && paint && <svg viewBox={`0 0 ${sourceWidth} ${sourceHeight}`} preserveAspectRatio="none" aria-hidden="true">
           <polyline points={path.length === 1 ? `${path[0]} ${path[0]}` : path.join(' ')} stroke={brushColor}

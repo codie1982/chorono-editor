@@ -2,6 +2,7 @@ import { MATERIAL_TEXTURE_PORTS, type MaterialTexturePortId } from '../material/
 import type { UvPoint } from '../uv/modelUvChannels'
 import { validUvResolution } from '../uv/uvMetricSpace'
 import { MAX_UV_COORDINATE, validUvTile } from '../uv/uvTiles'
+import { assertTextureLayerTree } from './textureLayerTree'
 import type { TextureSurfacePatch } from './textureSurfaceProjection'
 
 export const MAX_TEXTURE_LAYERS = 64
@@ -9,6 +10,7 @@ export const MAX_TEXTURE_STROKES = 1024
 export const MAX_TEXTURE_STROKE_POINTS = 4096
 const MAX_TEXTURE_SET_POINTS = 65536
 export const MAX_TEXTURE_SURFACE_PATCHES = 4096
+export const MAX_TEXTURE_MASK_EFFECTS = 8
 
 export type TextureLayerValue = string | number
 export type TextureStrokePoint = readonly [u: number, v: number, pressure: number]
@@ -44,17 +46,40 @@ export interface SurfaceTextureStroke extends TextureBrush {
 
 export type TextureStroke = ImageTextureStroke | SurfaceTextureStroke
 
+export type TextureGroupMode = 'isolated' | 'pass-through'
+export type TextureLayerBlend = 'normal' | 'multiply'
+export type TextureAnchorStage = 'source' | 'result'
+export type TextureMaskSource =
+  | { readonly kind: 'paint'; readonly value: number; readonly strokes: readonly TextureStroke[] }
+  | { readonly kind: 'anchor'; readonly layerId: string; readonly stage: TextureAnchorStage }
+
+export type TextureMaskEffect =
+  | { readonly kind: 'invert' }
+  | { readonly kind: 'blur'; readonly radius: number }
+  | { readonly kind: 'levels'; readonly black: number; readonly white: number; readonly gamma: number }
+
+/** The coverage surface is separate from layer color. Effects are evaluated
+ * in array order. Blur radius uses the authored tile's texels. */
+export interface TextureLayerMask {
+  readonly source: TextureMaskSource
+  readonly effects: readonly TextureMaskEffect[]
+}
+
 interface TextureLayerBase {
   readonly id: string
   readonly name: string
   readonly port: MaterialTexturePortId
   readonly enabled: boolean
   readonly opacity: number
+  readonly parentId?: string
+  readonly blend?: TextureLayerBlend
+  readonly mask?: TextureLayerMask
 }
 
 export type TextureLayer = TextureLayerBase & (
   { readonly kind: 'fill'; readonly value: TextureLayerValue }
   | { readonly kind: 'paint'; readonly strokes: readonly TextureStroke[] }
+  | { readonly kind: 'group'; readonly mode: TextureGroupMode }
 )
 
 /** Derive the sample type from the same PBR port contract used by Material. */
@@ -88,38 +113,71 @@ export function assertTextureLayers(source?: readonly TextureLayer[]): void {
   if (source === undefined) return
   if (!Array.isArray(source) || source.length > MAX_TEXTURE_LAYERS) throw new Error('Invalid Texture Set layer count.')
   const ids = new Set<string>()
-  let points = 0, strokes = 0
+  const budget = { points: 0, strokes: 0 }
   for (const layer of source as readonly TextureLayer[]) {
     if (!layer || typeof layer.id !== 'string' || !/^tl_[a-z0-9]{1,48}$/.test(layer.id) || ids.has(layer.id)
       || typeof layer.name !== 'string' || !layer.name.trim() || layer.name.length > 80
       || !MATERIAL_TEXTURE_PORTS.some(entry => entry.id === layer.port) || typeof layer.enabled !== 'boolean'
-      || !inRange(layer.opacity, 0, 1))
+      || !inRange(layer.opacity, 0, 1)
+      || layer.blend !== undefined && layer.blend !== 'normal' && !(layer.blend === 'multiply' && layer.port !== 'normalMap'
+        && (layer.kind !== 'group' || layer.mode === 'isolated')))
       throw new Error('Invalid Texture Set layer identity or channel.')
     ids.add(layer.id)
+    if (layer.mask !== undefined) assertTextureLayerMask(layer.mask, budget)
+    if (layer.kind === 'group' && (layer.mode === 'isolated' || layer.mode === 'pass-through')) continue
     if (layer.kind === 'fill' && validTextureLayerValue(layer.port, layer.value)) continue
-    if (layer.kind !== 'paint' || !Array.isArray(layer.strokes)) throw new Error('Invalid Texture Set layer value.')
-    strokes += layer.strokes.length
-    if (strokes > MAX_TEXTURE_STROKES) throw new Error('Texture Set stroke limit reached.')
-    for (const stroke of layer.strokes as readonly TextureStroke[]) {
-      if (!stroke || !validTextureLayerValue(layer.port, stroke.value)
-        || (stroke.operation !== 'paint' && stroke.operation !== 'erase') || !inRange(stroke.diameter, 1, 1024)
-        || !inRange(stroke.spacing, .05, 1) || !inRange(stroke.opacity, 0, 1) || !inRange(stroke.flow, 0, 1)
-        || !inRange(stroke.hardness, 0, 1) || !Array.isArray(stroke.points) || !stroke.points.length
-        || stroke.points.length > MAX_TEXTURE_STROKE_POINTS)
-        throw new Error('Invalid Texture Set stroke settings.')
-      const bounds = stroke.projection === 'surface' ? stroke.frame : [1, 1]
-      if (stroke.projection === 'surface') {
-        assertSurfaceStroke(stroke)
-        points += 3 * stroke.patches.length
-      } else if (stroke.projection !== undefined || !validUvResolution(stroke.resolution) || stroke.tile !== undefined && !validUvTile(stroke.tile)) {
-        throw new Error('Invalid Texture Set stroke resolution.')
-      }
-      points += stroke.points.length
-      if (points > MAX_TEXTURE_SET_POINTS || stroke.points.some(point =>
-        !Array.isArray(point) || point.length !== 3 || !inRange(point[0], 0, bounds[0])
-        || !inRange(point[1], 0, bounds[1]) || !inRange(point[2], 0, 1)))
-        throw new Error('Invalid Texture Set stroke points or point budget exceeded.')
+    if (layer.kind !== 'paint') throw new Error('Invalid Texture Set layer value.')
+    assertTextureStrokes(layer.strokes, value => validTextureLayerValue(layer.port, value), budget)
+  }
+  assertTextureLayerTree(source)
+}
+
+/** Masks carry unit-interval data only. They share the parent set's stroke
+ * and projection budgets, including paint on multiple UDIM tiles. */
+function assertTextureLayerMask(mask: TextureLayerMask, budget: { points: number; strokes: number }): void {
+  const source = mask?.source
+  if (!source || !Array.isArray(mask.effects) || mask.effects.length > MAX_TEXTURE_MASK_EFFECTS
+    || mask.effects.some(effect => !validTextureMaskEffect(effect))) throw new Error('Invalid Texture Set mask effects.')
+  if (source.kind === 'anchor' && typeof source.layerId === 'string'
+    && (source.stage === 'source' || source.stage === 'result')) return
+  if (source.kind !== 'paint' || !inRange(source.value, 0, 1)) throw new Error('Invalid Texture Set mask source.')
+  assertTextureStrokes(source.strokes, value => typeof value === 'number' && inRange(value, 0, 1), budget)
+}
+
+/** Keep ordered effect parameters finite, with levels endpoints distinct. */
+function validTextureMaskEffect(effect: TextureMaskEffect): boolean {
+  if (!effect) return false
+  if (effect.kind === 'invert') return true
+  if (effect.kind === 'blur') return inRange(effect.radius, 0, 512)
+  return effect.kind === 'levels' && inRange(effect.black, 0, 1) && inRange(effect.white, 0, 1)
+    && effect.black < effect.white && inRange(effect.gamma, .1, 4)
+}
+
+/** Validate stored paint and mask strokes against one shared count and point
+ * budget. Projection snapshots remain bounded and portable. */
+function assertTextureStrokes(strokes: readonly TextureStroke[], validValue: (value: TextureLayerValue) => boolean,
+  budget: { points: number; strokes: number }): void {
+  if (!Array.isArray(strokes)) throw new Error('Invalid Texture Set layer strokes.')
+  budget.strokes += strokes.length
+  if (budget.strokes > MAX_TEXTURE_STROKES) throw new Error('Texture Set stroke limit reached.')
+  for (const stroke of strokes as readonly TextureStroke[]) {
+    if (!stroke || !validValue(stroke.value) || (stroke.operation !== 'paint' && stroke.operation !== 'erase')
+      || !inRange(stroke.diameter, 1, 1024) || !inRange(stroke.spacing, .05, 1) || !inRange(stroke.opacity, 0, 1)
+      || !inRange(stroke.flow, 0, 1) || !inRange(stroke.hardness, 0, 1) || !Array.isArray(stroke.points)
+      || !stroke.points.length || stroke.points.length > MAX_TEXTURE_STROKE_POINTS)
+      throw new Error('Invalid Texture Set stroke settings.')
+    const bounds = stroke.projection === 'surface' ? stroke.frame : [1, 1]
+    if (stroke.projection === 'surface') {
+      assertSurfaceStroke(stroke)
+      budget.points += 3 * stroke.patches.length
+    } else if (stroke.projection !== undefined || !validUvResolution(stroke.resolution) || stroke.tile !== undefined && !validUvTile(stroke.tile)) {
+      throw new Error('Invalid Texture Set stroke resolution.')
     }
+    budget.points += stroke.points.length
+    if (budget.points > MAX_TEXTURE_SET_POINTS || stroke.points.some(point =>
+      !Array.isArray(point) || point.length !== 3 || !inRange(point[0], 0, bounds[0])
+      || !inRange(point[1], 0, bounds[1]) || !inRange(point[2], 0, 1)))
+      throw new Error('Invalid Texture Set stroke points or point budget exceeded.')
   }
 }
 

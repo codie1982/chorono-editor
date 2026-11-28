@@ -18,7 +18,7 @@ export function drawTextureStackAtlas(binding: ModelTextureStackBinding, port: M
   for (const tile of layout.tiles) {
     const [width, height] = tile.resolution
     const source = image && tile.id === BASE_UV_TILE ? readModelTexturePixels(image, width, height) : undefined
-    const pixels = rasterTextureLayers({ port, tile: tile.id, width, height, source, layers })
+    const pixels = rasterTextureLayers({ port, tile: tile.id, width, height, source, layers, resolution: binding.tiles[tile.id] })
     const tileImage = new ImageData(pixels, width, height)
     if (width === layout.cellWidth && height === layout.cellHeight) context.putImageData(tileImage, tile.x, tile.y)
     else {

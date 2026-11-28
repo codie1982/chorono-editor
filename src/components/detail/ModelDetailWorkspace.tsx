@@ -140,6 +140,8 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
   const [texturePort, setTexturePort] = useState<MaterialTexturePortId>('map')
   const [textureDisplay, setTextureDisplay] = useState<'set' | 'embedded'>('set')
   const [textureLayerId, setTextureLayerId] = useState<string>()
+  const [textureMaskEditId, setTextureMaskEditId] = useState<string>()
+  const [maskBrushValue, setMaskBrushValue] = useState(1)
   const [texturePreviewTile, setTexturePreviewTile] = useState(BASE_UV_TILE)
   const [surfaceBrush, setSurfaceBrush] = useState({ enabled: false, diameter: 42 })
   const [brushSettings, setBrushSettings] = useState<Omit<TextureBrush, 'value'>>({
@@ -305,9 +307,11 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
   const textureTile = Object.hasOwn(textureTiles, texturePreviewTile) ? texturePreviewTile : BASE_UV_TILE
   const textureTileIds = Object.keys(textureTiles).map(Number)
   const textureLayer = textureSet?.layers?.find(layer => layer.id === textureLayerId && layer.port === texturePort)
+  const editingTextureMask = !!textureLayer?.mask && textureLayer.id === textureMaskEditId
   const showPaintPreview = showTextureSet && (textureTile !== BASE_UV_TILE || textureSet?.layers?.some(layer => layer.port === texturePort))
   const textureBrush: TextureBrush = { ...brushSettings,
-    value: brushValues[texturePort] ?? (texturePort === 'map' ? '#ff9a58' : defaultTextureLayerValue(texturePort)) }
+    value: editingTextureMask ? maskBrushValue
+      : brushValues[texturePort] ?? (texturePort === 'map' ? '#ff9a58' : defaultTextureLayerValue(texturePort)) }
   const linkedTexture = showTextureSet && textureTile === BASE_UV_TILE && projectTextures.find(asset => asset.id === textureSet!.images[texturePort])
   const linkedTextureElement = linkedTexture && assets.get(linkedTexture.id)
   const linkedPreview = useMemo(() => showTextureSet ? {
@@ -381,12 +385,21 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
       })
     } catch (failure) { model.setError(failure instanceof Error ? failure.message : String(failure)) }
   }
-  const activePaintLayer = !textureDisabled && textureLayer?.kind === 'paint' && textureLayer.enabled && textureLayer.opacity > 0 ? textureLayer : undefined
-  /** Commit one 2D or surface stroke against the texture snapshot that started it. */
+  const activePaintLayer = !textureDisabled && textureLayer && (editingTextureMask
+    ? textureLayer.mask?.source.kind === 'paint'
+    : textureLayer.kind === 'paint' && textureLayer.enabled && textureLayer.opacity > 0) ? textureLayer : undefined
+  const texturePaintOwner = activePaintLayer && `${activePaintLayer.id}:${editingTextureMask ? 'mask' : 'color'}`
+  /** Commit a color or mask stroke to the exact source snapshot that started it. */
   const commitTextureStroke = (stroke: TextureStroke) => {
     if (!textureSet || !activePaintLayer || textureBasis !== draft.getCommittedScene()) return
-    const layers = textureSet.layers!.map(layer => layer === activePaintLayer ? { ...activePaintLayer, strokes: [...activePaintLayer.strokes, stroke] } : layer)
-    editTextureSet({ ...textureSet, layers }, stroke.operation === 'erase' ? 'Erase Texture Stroke' : 'Paint Texture Stroke')
+    const mask = activePaintLayer.mask
+    const next = editingTextureMask && mask?.source.kind === 'paint'
+      ? { ...activePaintLayer, mask: { ...mask, source: { ...mask.source, strokes: [...mask.source.strokes, stroke] } } }
+      : !editingTextureMask && activePaintLayer.kind === 'paint'
+        ? { ...activePaintLayer, strokes: [...activePaintLayer.strokes, stroke] } : undefined
+    if (!next) return
+    const layers = textureSet.layers!.map(layer => layer === activePaintLayer ? next : layer)
+    editTextureSet({ ...textureSet, layers }, `${stroke.operation === 'erase' ? 'Erase' : 'Paint'} Texture ${editingTextureMask ? 'Mask' : 'Stroke'}`)
   }
   const surfaceTarget: ModelTextureSurfaceTarget | undefined = textureUvChannel && textureAssignment
     ? textureAssignment.kind === 'imported'
@@ -635,9 +648,14 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
         onUpdate={editTextureSet} onRemove={() => editTextureSet()} />
       {textureSet && showTextureSet && <ModelTextureLayerControls layers={textureSet.layers ?? []} port={texturePort}
         active={textureLayer} brush={textureBrush} disabled={textureDisabled} onSelect={setTextureLayerId}
-        surface={surfaceBrush} onSurface={setSurfaceBrush}
+        surface={surfaceBrush} onSurface={setSurfaceBrush} editingMask={editingTextureMask}
+        onEditingMask={editing => setTextureMaskEditId(editing ? textureLayer?.id : undefined)}
         onEdit={(layers, label) => editTextureSet({ ...textureSet, layers }, label)}
-        onBrush={({ value, ...settings }) => { setBrushSettings(settings); setBrushValues(current => ({ ...current, [texturePort]: value })) }} />}
+        onBrush={({ value, ...settings }) => {
+          setBrushSettings(settings)
+          if (editingTextureMask && typeof value === 'number') setMaskBrushValue(value)
+          else setBrushValues(current => ({ ...current, [texturePort]: value }))
+        }} />}
     </ModelTextureInspector>,
     rig: () => <ModelRigInspector joint={selectedJoint} parent={rigNodes.find(node => node.id === selectedJoint?.parentId)?.name}
       joints={rigNodes.filter(node => node.kind === 'Bone').length}>
@@ -666,7 +684,8 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
     { id: 'texture-image', title: 'Texture Preview', render: () => showPaintPreview && textureSet
       ? <ModelTexturePaintPreview key={`${textureSet.id}:${texturePort}:${textureTile}`} set={textureSet} port={texturePort}
         tile={textureTile} resolution={textureTiles[textureTile]} linked={linkedPreview}
-        paint={activePaintLayer ? { id: activePaintLayer.id, basis: textureBasis, brush: textureBrush, report: model.setError,
+        maskLayer={editingTextureMask ? textureLayer : undefined}
+        paint={texturePaintOwner ? { id: texturePaintOwner, basis: textureBasis, brush: textureBrush, report: model.setError,
           commit: commitTextureStroke } : undefined} />
       : <ModelTexturePreview resource={selectedResource} index={selectedTexture} linked={linkedPreview} /> },
     { id: 'materials', title: 'Material Slots', render: () => <div className={styles.modelPanelScroll}>
@@ -732,8 +751,8 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
         uvGizmo={projectionScope && projection.frame.space === 'gizmo' ? { frame: projection.frame,
           onOrigin: uvDisabled || projection.data ? undefined : origin => projection.onFrame({ ...projection.frame, origin }),
         } : undefined}
-        surfacePaint={showTextureSet && surfaceBrush.enabled && activePaintLayer && surfaceTarget ? {
-          id: activePaintLayer.id, basis: textureBasis, target: surfaceTarget, brush: { ...textureBrush, diameter: surfaceBrush.diameter },
+        surfacePaint={showTextureSet && surfaceBrush.enabled && texturePaintOwner && surfaceTarget ? {
+          id: texturePaintOwner, basis: textureBasis, target: surfaceTarget, brush: { ...textureBrush, diameter: surfaceBrush.diameter },
           tiles: textureTileIds, commit: commitTextureStroke,
         } : undefined}
         contextLabel={workspace === 'render' ? undefined : activeObject}

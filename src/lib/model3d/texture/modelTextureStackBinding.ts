@@ -1,3 +1,4 @@
+import { textureLayersHaveContent } from './textureLayerTree'
 import type { MaterialTexturePortId } from '../material/materialGraph'
 import type { ModelUvChannel, UvPoint } from '../uv/modelUvChannels'
 import { modelTextureTileSizes, textureAssignmentKey, type ModelTextureAssignment, type ModelTextureSet } from './modelTextureSets'
@@ -47,6 +48,5 @@ export function modelTextureStackHasOutput(binding: ModelTextureStackBinding | u
     if (!ready && binding.requireImage) throw new Error(`Layer Stack Output is waiting for Texture Set image '${assetId}'.`)
     return ready
   }
-  return !!binding.set.layers?.some(layer => layer.port === port && layer.enabled && layer.opacity > 0
-    && (layer.kind === 'fill' || layer.strokes.length > 0))
+  return textureLayersHaveContent(binding.set.layers ?? [], port)
 }

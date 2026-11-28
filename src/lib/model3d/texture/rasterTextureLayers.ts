@@ -1,10 +1,13 @@
 import type { MaterialColor } from '../material/materialColor'
 import type { MaterialTexturePortId } from '../material/materialGraph'
-import { textureLayerType, type TextureLayer, type TextureStroke } from './textureLayerSource'
+import { textureLayerType, type TextureAnchorStage, type TextureLayer, type TextureStroke } from './textureLayerSource'
 import { encodeTextureSample, reorientTextureNormal, textureImageSample, textureLayerSample, unitNormal } from './textureLayerSamples'
 import { visitTextureStrokeDabs } from './textureStrokeDabs'
 import { rasterTextureSurfaceStroke } from './rasterTextureSurfaceStroke'
 import { BASE_UV_TILE } from '../uv/uvTiles'
+import { textureLayerChildren } from './textureLayerTree'
+import { rasterTextureMask, textureMaskValue, type TextureMaskCoverage } from './rasterTextureMask'
+import type { UvPoint } from '../uv/modelUvChannels'
 import type { ImageTextureStroke } from './textureLayerSource'
 import type { ScreenBounds } from './textureSurfaceProjection'
 
@@ -16,6 +19,10 @@ export interface TextureRasterRequest {
   readonly width: number
   readonly height: number
   readonly tile?: number
+  /** Authored tile size, used by filters whose radius is specified in texels. */
+  readonly resolution?: UvPoint
+  /** Inspect this layer's processed mask instead of its material channel. */
+  readonly maskLayerId?: string
   /** Optional straight, top-left-origin RGBA8 source resampled by the caller. */
   readonly source?: Uint8ClampedArray
   readonly layers: readonly TextureLayer[]
@@ -25,51 +32,120 @@ export interface TextureRasterRequest {
  * Layers are evaluated bottom-to-top in linear premultiplied intermediates.
  * Only the selected tile is sampled and no source arrays are mutated. The
  * preview profile bounds both the scratch buffers and the total dab work. */
-export function rasterTextureLayers({ port, width, height, tile = BASE_UV_TILE, source, layers }: TextureRasterRequest): Uint8ClampedArray<ArrayBuffer> {
+export function rasterTextureLayers({ port, width, height, tile = BASE_UV_TILE,
+  resolution = [width, height], maskLayerId, source, layers }: TextureRasterRequest): Uint8ClampedArray<ArrayBuffer> {
   const pixels = width * height
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width <= 0 || height <= 0 || pixels > MAX_RASTER_PIXELS
     || (source && source.length !== pixels * 4)) throw new Error('Invalid Texture Set preview dimensions.')
   const type = textureLayerType(port)
-  const normal = type === 'texture-normal'
   const composite = new Float32Array(pixels * 4)
-  const painted = new Float32Array(pixels * 4)
-  const coverage = new Float32Array(pixels)
-  const budget = { remaining: MAX_DAB_WORK }
   if (source) {
     for (let i = 0; i < source.length; i += 4) {
       const alpha = source[i + 3] / 255
       if (alpha) over(composite, i, textureImageSample(type, source[i], source[i + 1], source[i + 2]), alpha)
     }
   }
-  for (const layer of layers) {
-    if (layer.port !== port || !layer.enabled || !layer.opacity) continue
-    if (layer.kind === 'fill') {
-      const sample = textureLayerSample(type, layer.value)
-      for (let i = 0; i < composite.length; i += 4) blendLayer(composite, i, sample, layer.opacity, normal)
-    } else {
-      if (!layer.strokes.length) continue
-      painted.fill(0)
-      for (const stroke of layer.strokes)
-        applyTextureStroke(painted, width, height, tile, coverage, stroke, textureLayerSample(type, stroke.value), budget)
-      for (let i = 0; i < painted.length; i += 4) {
-        const alpha = painted[i + 3]
-        if (alpha) blendLayer(composite, i, [painted[i] / alpha, painted[i + 1] / alpha, painted[i + 2] / alpha],
-          alpha * layer.opacity, normal)
-      }
-    }
-  }
+  const mask = compositeTextureStack(composite, { port, width, height, tile, resolution, maskLayerId, layers })
   const result = new Uint8ClampedArray(composite.length)
+  if (maskLayerId) {
+    for (let i = 0; i < pixels; i++) {
+      const value = textureMaskValue(mask ?? 0, i) * 255
+      result.set([value, value, value, 255], i * 4)
+    }
+    return result
+  }
   for (let i = 0; i < result.length; i += 4) {
     const a = composite[i + 3]
     if (!a) continue
     const r = composite[i] / a, g = composite[i + 1] / a, b = composite[i + 2] / a
-    const sample = normal ? unitNormal(r, g, b) : [r, g, b]
+    const sample = type === 'texture-normal' ? unitNormal(r, g, b) : [r, g, b]
     result[i] = encodeTextureSample(type, sample[0])
     result[i + 1] = encodeTextureSample(type, sample[1])
     result[i + 2] = encodeTextureSample(type, sample[2])
     result[i + 3] = a * 255
   }
   return result
+}
+
+type StackRaster = Required<Omit<TextureRasterRequest, 'source' | 'maskLayerId'>> & Pick<TextureRasterRequest, 'maskLayerId'>
+
+/** Evaluate a single port tree using the same linear accumulator for
+ * previews, model sampling and GLB pixels. Only referenced coverage planes
+ * survive a layer step. Other raster scratch is shared across siblings. */
+function compositeTextureStack(target: Float32Array, { port, width, height, tile, resolution, maskLayerId, layers }: StackRaster): TextureMaskCoverage | undefined {
+  const pixels = width * height
+  const type = textureLayerType(port), normal = type === 'texture-normal'
+  const selected = layers.filter(layer => layer.port === port)
+  const children = textureLayerChildren(selected)
+  const references = new Map<string, Set<TextureAnchorStage>>()
+  const anchors = new Map<string, Partial<Record<TextureAnchorStage, Float32Array>>>()
+  for (const layer of selected) {
+    const source = layer.mask?.source
+    if (source?.kind === 'anchor') {
+      const stages = references.get(source.layerId) ?? new Set<TextureAnchorStage>()
+      stages.add(source.stage)
+      references.set(source.layerId, stages)
+    }
+  }
+  const painted = new Float32Array(target.length), coverage = new Float32Array(pixels)
+  let remaining = MAX_DAB_WORK
+  const charge = (work: number) => {
+    remaining -= work
+    if (remaining < 0) throw new Error('Texture preview exceeded its brush evaluation budget.')
+  }
+  const paint = (strokes: readonly TextureStroke[], sampleType = type) => {
+    painted.fill(0)
+    for (const stroke of strokes) applyTextureStroke(painted, width, height, tile,
+      coverage, stroke, textureLayerSample(sampleType, stroke.value), charge)
+    return painted
+  }
+  const resolveMask = (layer: TextureLayer) => layer.mask ? rasterTextureMask(layer.mask, {
+    width, height, resolution, charge,
+    anchor: ({ layerId, stage }) => anchors.get(layerId)?.[stage] ?? 0,
+    paint: strokes => paint(strokes, 'texture-scalar'),
+  }) : 1
+  let inspected: TextureMaskCoverage | undefined
+  const evaluate = (buffer: Float32Array, parentId?: string, groupCoverage?: Float32Array) => {
+    for (const layer of children.get(parentId) ?? []) {
+      if (!layer.enabled) continue
+      const mode = layer.kind === 'group' ? layer.mode : undefined
+      const output = mode === 'pass-through' ? buffer.slice() : mode === 'isolated' ? new Float32Array(buffer.length) : undefined
+      const groupAlpha = mode === 'pass-through' ? new Float32Array(pixels) : undefined
+      if (output) evaluate(output, layer.id, groupAlpha)
+      const mask = resolveMask(layer)
+      if (maskLayerId === layer.id) inspected = mask
+      const stages = references.get(layer.id)
+      const before = stages?.has('source') ? new Float32Array(pixels) : undefined
+      const after = stages?.has('result') ? new Float32Array(pixels) : undefined
+      const fill = layer.kind === 'fill' ? textureLayerSample(type, layer.value) : undefined
+      const sample = layer.kind === 'paint' ? paint(layer.strokes) : output
+      charge(pixels)
+      for (let p = 0, i = 0; p < pixels; p++, i += 4) {
+        const alpha = groupAlpha ? groupAlpha[p] : fill ? 1 : sample![i + 3]
+        const factor = layer.opacity * textureMaskValue(mask, p)
+        const weight = alpha * factor
+        if (before) before[p] = alpha
+        if (after) after[p] = weight
+        if (groupCoverage) groupCoverage[p] += (1 - groupCoverage[p]) * weight
+        if (!weight) continue
+        if (mode === 'pass-through') {
+          // Mix the backdrop and the children's result once, in premultiplied
+          // space. Each child could see and blend with the original backdrop.
+          for (let j = 0; j < 4; j++) buffer[i + j] += (sample![i + j] - buffer[i + j]) * factor
+        } else {
+          const color = fill ?? [sample![i] / alpha, sample![i + 1] / alpha, sample![i + 2] / alpha]
+          blendLayer(buffer, i, color, weight, normal, layer.blend === 'multiply')
+        }
+      }
+      if (stages) anchors.set(layer.id, { source: before, result: after })
+    }
+  }
+  evaluate(target)
+  if (maskLayerId && inspected === undefined) {
+    const layer = selected.find(entry => entry.id === maskLayerId)
+    if (layer?.mask) inspected = resolveMask(layer)
+  }
+  return inspected
 }
 
 /** Source-over from one straight sample onto a premultiplied pixel. */
@@ -83,8 +159,9 @@ function over(buffer: Float32Array, i: number, sample: MaterialColor, alpha: num
 
 /** Use RNM only where both normals cover the texel. Outside the base's
  * coverage the source contributes its own normal. The same alpha rule
- * applies to color and scalar layers via their source-over blend. */
-function blendLayer(buffer: Float32Array, i: number, sample: MaterialColor, alpha: number, normal: boolean): void {
+ * applies to color and scalar layers. Multiply uses the corresponding
+ * backdrop component only on the intersection of both coverages. */
+function blendLayer(buffer: Float32Array, i: number, sample: MaterialColor, alpha: number, normal: boolean, multiply: boolean): void {
   const baseAlpha = buffer[i + 3]
   if (normal) {
     const detail = unitNormal(...sample)
@@ -96,18 +173,18 @@ function blendLayer(buffer: Float32Array, i: number, sample: MaterialColor, alph
         combined[1] * baseAlpha + detail[1] * outside, combined[2] * baseAlpha + detail[2] * outside]
     } else sample = detail
   }
+  if (multiply && baseAlpha) {
+    const outside = 1 - baseAlpha
+    sample = [sample[0] * (outside + buffer[i]), sample[1] * (outside + buffer[i + 1]), sample[2] * (outside + buffer[i + 2])]
+  }
   over(buffer, i, sample, alpha)
 }
 
 /** Compose either projected surface coverage or a tile-local image stroke.
  * Apply opacity once and erase only within the selected paint layer. */
 function applyTextureStroke(target: Float32Array, width: number, height: number, tile: number, coverage: Float32Array,
-  stroke: TextureStroke, sample: MaterialColor, budget: { remaining: number }): void {
+  stroke: TextureStroke, sample: MaterialColor, charge: (work: number) => void): void {
   if (!stroke.flow || !stroke.opacity) return
-  const charge = (work: number) => {
-    budget.remaining -= work
-    if (budget.remaining < 0) throw new Error('Texture preview exceeded its brush evaluation budget.')
-  }
   const bounds = stroke.projection === 'surface' ? rasterTextureSurfaceStroke(stroke, tile, width, height, coverage, charge)
     : tile === (stroke.tile ?? BASE_UV_TILE) ? rasterTextureImageStroke(stroke, width, height, coverage, charge) : undefined
   if (!bounds) return

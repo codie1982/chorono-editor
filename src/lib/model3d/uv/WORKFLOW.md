@@ -738,3 +738,38 @@ kenarlı bir atlasta örneklenir. Atlas, glTF doku dönüşümünü kullanır.
 Yerleşim düzeni seyrek büyüdüğünde örnekleme çözünürlüğü düşebilir.
 Tam çözünürlüklü bake ve çıktı profilleri P4, seyrek tile sayfaları P5
 teslimlerine aittir.
+
+## P3 altıncı teslim · Katman grupları, maskeler ve anchor
+
+**Texture → Layers → Add Group** ile bir grup oluştur. Grup seçiliyken
+eklenen katman onun içine yerleşir. Var olan katmanı **Parent group**
+ile taşı. **Move layer up/down** aynı seviyedeki sırayı değiştirir.
+Bir grubu kaldırınca çocukları grubun eski konumuna taşınır. Grup
+hiyerarşisi aynı PBR kanalında en fazla dört seviye derinleşir.
+
+**Isolated** modunda çocuklar boş bir yüzeyde bileşir. **Pass through**
+modunda çocuklar alttaki yığınla bileşir. Grup maskesi ve opaklığı
+oluşan sonuca bir kez uygulanır. Örneğin renk katmanındaki **Multiply**,
+geçişli grupta alttaki rengi kullanır. Normal kanalı RNM bileşimini
+kullanır. Gruplar görünürlüklerini alt katmanlarına da uygular.
+
+**Add Layer Mask** seçili katmana ayrı bir gri tonlu yüzey ekler.
+**Mask fill value** başlangıç kapsamıdır. **Edit mask** ile o kapsamı
+görüntüle, Texture Preview veya etkin viewport fırçasıyla boya. Silgi
+maske boyasını azaltıp başlangıç kapsamını gösterir. Katmanın renk
+boyası ve maskesi ayrı saklanır. **Invert**, **Blur** ve **Levels**
+listede yukarıdan aşağı uygulanır. Blur, tile kenarındaki değeri uzatan
+ayrılabilir kutu filtresidir. Yarıçapı kaynak texel cinsindendir.
+
+**Layer coverage anchor** aynı kanalda daha önce değerlendirilen
+bir katmanı veya grubu kimliğiyle okur. **Before mask and opacity**
+kaynak kapsamını, **After mask and opacity** etkin kapsamı kullanır.
+Grup çıktısı çocuklarının ardından değerlendirilir. Bir taşıma anchor'ı
+geçersiz kılarsa editör etkilenen maskeyi bildirir ve önceki sırayı korur.
+Kaynak katman silinirse ona bağlı maskenin girdisi sıfır kapsam olur ve
+efekt sırası korunur. Anchor'lar katman adından bağımsızdır.
+
+Texture Preview, Layer Stack Output ve GLB bake aynı bileşim sonucunu
+kullanır. Portatif dosyada grup ve anchor kimlikleri, sıralı efektler ve
+maske fırça kayıtları bulunur. ID maskeleri, bake map generator'ları,
+Smart Preset ve bölgesel yeniden değerlendirme sonraki işlerdir.
