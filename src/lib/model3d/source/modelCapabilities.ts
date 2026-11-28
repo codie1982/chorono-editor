@@ -26,6 +26,8 @@ export function assertModelWebPlaybackExport(scene: Pick<ChronoScene, 'layers'>)
   const nativeSkin = scene.layers.some(layer => layer.model3d?.modeling?.objects.some(object => object.modifierStack))
   if (scene.layers.some(layer => Object.values(layer.model3d?.content?.instances ?? {}).some(instance => instance.face)))
     throw new Error('Web Player Scene does not support saved face controls. Save a portable editor project or export raster output.')
+  if (scene.layers.some(layer => Object.values(layer.model3d?.content?.instances ?? {}).some(instance => Object.keys(instance.jointRotations ?? {}).length)))
+    throw new Error('Web Player Scene does not support authored 3D joint pose controls. Save a portable editor project or export raster output.')
   if (nativeSkin) throw new Error('Web Player Scene does not support native Skin. Save a portable editor project or export raster output.')
   if (savedIk) throw new Error('Web Player Scene does not support saved 3D IK. Save a portable editor project or export raster output.')
 }

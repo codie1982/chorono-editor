@@ -80,7 +80,11 @@ mesh's morph targets. Adjust the mapped sliders and choose **Save face
 rig**, then **Apply & return** to publish the change. Neutral previews
 zero values. Portable projects, raster output and current-frame GLB
 preserve the saved expression. Web Player Scene rejects this profile.
-Face bindings are authored in the editor UI.
+Face bindings are authored in the editor UI. With a private clip selected,
+**Set current pose keys** keys the mapped scalar face controls and imported
+local joint quaternion offsets at its playhead. **Pose library** stores
+named control poses. **Motion → Crossfade** previews an overlap between two
+authored clips. Key and pose authoring uses the native editor.
 
 ### Saved IK on imported skeletons
 

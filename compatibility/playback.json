@@ -3,7 +3,8 @@
   "features": {
     "web-player-json": "Web Player Scene JSON",
     "boxed-3d": "GLB/glTF model layers with PBR",
-    "boxed-3d-face-controls": "Saved facial bone and morph controls on GLB/glTF model layers",
+    "boxed-3d-face-controls": "Saved or keyed facial bone and morph controls on GLB/glTF model layers",
+    "boxed-3d-joint-poses": "Local quaternion pose controls and clips on GLB/glTF model layers",
     "web-hdr": "HDR display output"
   },
   "targets": {
@@ -11,37 +12,37 @@
       "repo": "chorono-embed",
       "current": "0.2.0",
       "releases": {
-        "0.1.0": { "web-player-json": "unsupported", "boxed-3d": "unsupported", "boxed-3d-face-controls": "unsupported", "web-hdr": "unsupported" },
-        "0.2.0": { "web-player-json": "supported", "boxed-3d": "conditional", "boxed-3d-face-controls": "unsupported", "web-hdr": "conditional" }
+        "0.1.0": { "web-player-json": "unsupported", "boxed-3d": "unsupported", "boxed-3d-face-controls": "unsupported", "boxed-3d-joint-poses": "unsupported", "web-hdr": "unsupported" },
+        "0.2.0": { "web-player-json": "supported", "boxed-3d": "conditional", "boxed-3d-face-controls": "unsupported", "boxed-3d-joint-poses": "unsupported", "web-hdr": "conditional" }
       }
     },
     "runtime": {
       "repo": "chorono-runtime",
       "current": "0.2.0",
       "releases": {
-        "0.1.0": { "web-player-json": "unsupported", "boxed-3d": "unsupported", "boxed-3d-face-controls": "unsupported", "web-hdr": "unsupported" },
-        "0.2.0": { "web-player-json": "supported", "boxed-3d": "conditional", "boxed-3d-face-controls": "unsupported", "web-hdr": "conditional" }
+        "0.1.0": { "web-player-json": "unsupported", "boxed-3d": "unsupported", "boxed-3d-face-controls": "unsupported", "boxed-3d-joint-poses": "unsupported", "web-hdr": "unsupported" },
+        "0.2.0": { "web-player-json": "supported", "boxed-3d": "conditional", "boxed-3d-face-controls": "unsupported", "boxed-3d-joint-poses": "unsupported", "web-hdr": "conditional" }
       }
     },
     "android": {
       "repo": "chorono-android-sdk",
       "current": "1.0.0",
       "releases": {
-        "1.0.0": { "web-player-json": "unsupported", "boxed-3d": "unsupported", "boxed-3d-face-controls": "unsupported", "web-hdr": "unsupported" }
+        "1.0.0": { "web-player-json": "unsupported", "boxed-3d": "unsupported", "boxed-3d-face-controls": "unsupported", "boxed-3d-joint-poses": "unsupported", "web-hdr": "unsupported" }
       }
     },
     "ios": {
       "repo": "chorono-ios-sdk",
       "current": "0.1.0",
       "releases": {
-        "0.1.0": { "web-player-json": "unsupported", "boxed-3d": "unsupported", "boxed-3d-face-controls": "unsupported", "web-hdr": "unsupported" }
+        "0.1.0": { "web-player-json": "unsupported", "boxed-3d": "unsupported", "boxed-3d-face-controls": "unsupported", "boxed-3d-joint-poses": "unsupported", "web-hdr": "unsupported" }
       }
     },
     "wordpress": {
       "repo": "chorono-wordpress-plugin",
       "current": "1.0.6",
       "releases": {
-        "1.0.6": { "web-player-json": "unsupported", "boxed-3d": "unsupported", "boxed-3d-face-controls": "unsupported", "web-hdr": "unsupported" }
+        "1.0.6": { "web-player-json": "unsupported", "boxed-3d": "unsupported", "boxed-3d-face-controls": "unsupported", "boxed-3d-joint-poses": "unsupported", "web-hdr": "unsupported" }
       }
     }
   }

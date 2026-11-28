@@ -5,7 +5,9 @@ import { addModelClip, type ModelClipDraft } from '@/lib/editor/detail'
 import { modelChannels } from '@/lib/model3d/animation/modelChannels'
 import { MODEL_CONTENT_PATHS } from '@/lib/model3d/animation/modelChannels'
 import { modelTrackPresentation } from '@/lib/model3d/animation/modelTrackPresentation'
-import { PRIMITIVE_SELECTION_INSTANCE } from '@/lib/model3d/modeling/poly/primitiveSource'
+import { modelFaceAddress } from '@/lib/model3d/animation/modelCharacterPath'
+import { modelTrackBelongsToSelection } from '@/lib/model3d/animation/modelTrackScope'
+import { ModelClipCrossfade } from './model3d/ModelClipCrossfade'
 import type { ModelSelection } from '@/lib/model3d/inspection/types'
 import type { ModelInventory } from '@/lib/model3d/content/types'
 import { MAX_MODEL_CLIPS } from '@/lib/model3d/animation/ModelContentAnimation'
@@ -34,19 +36,19 @@ export function ModelContentTimeline({ content, model, selection, selectionName,
   const [view, setView] = useState<'timeline' | 'dope' | 'curve'>('timeline')
   const { setSelectedKeys } = model
   useEffect(() => { setChannel('selected'); setSelectedKeys(new Set()) }, [selection?.instanceId, selection?.nodeId, setSelectedKeys])
-  const targetPrefix = selection?.instanceId === PRIMITIVE_SELECTION_INSTANCE
-    ? `model3d.modeling.objectsById.${selection.nodeId}.`
-    : selection ? `model3d.content.instances.${selection.instanceId}.nodes.${selection.nodeId}.` : ''
-  const selectedChannels = targetPrefix ? channels.filter(path => path.startsWith(targetPrefix))
+  const selectedChannels = selection
+    ? channels.filter(path => modelTrackBelongsToSelection(`layers.${model.previewLayer.id}.${path}`, selection))
     : channels.filter(path => MODEL_CONTENT_PATHS.includes(path))
-  const effectiveChannel = channel === 'selected' || !selection || selectedChannels.includes(channel) ? channel : 'selected'
-  const keyChannels = effectiveChannel === 'selected' ? selectedChannels : [effectiveChannel]
+  const faceChannels = selectedChannels.filter(path => modelFaceAddress(path))
+  const effectiveChannel = channel === 'selected' || channel === 'face' && faceChannels.length || !selection || selectedChannels.includes(channel) ? channel : 'selected'
+  const keyChannels = effectiveChannel === 'selected' ? selectedChannels.filter(path => !modelFaceAddress(path))
+    : effectiveChannel === 'face' ? faceChannels : [effectiveChannel]
   const patch = (values: Partial<Timeline> & { name?: string }) => {
     playback.handlePause()
     model.change('Edit content clip', scene => ({ ...scene, timelines: scene.timelines.map(clip => clip.id === timeline?.id ? { ...clip, ...values } : clip) }))
   }
   return <section aria-label="Content Timeline" className="flex h-full min-h-0 flex-col bg-[#0b1423] text-slate-200 text-xs">
-    <div className="flex shrink-0 items-center flex-wrap gap-2 border-b border-slate-700/70 bg-[#101b2d] px-3 py-1">
+    <fieldset disabled={!!model.crossfade} className="flex shrink-0 items-center flex-wrap gap-2 border-b border-slate-700/70 bg-[#101b2d] px-3 py-1">
       <h2 className="mr-1 font-semibold text-cyan-200">3D Animation</h2>
       <select aria-label="Content clip" className={input} value={timeline?.id ?? ''} onChange={e => model.select(e.target.value)}>
         {!timeline && <option value="">No clip · static base</option>}
@@ -67,13 +69,15 @@ export function ModelContentTimeline({ content, model, selection, selectionName,
             initialState: { activeClipId: scene.initialState.activeClipId === timeline.id ? null : scene.initialState.activeClipId } }))
         }}>Delete clip</button>
       </>}
-    </div>
+    </fieldset>
+    <ModelClipCrossfade model={model} />
     {!timeline && model.previewLayer.model3d?.content && <div className="flex gap-2 items-center px-3 py-2">
       <button className={detailButton} onClick={playback.handlePlayToggle}>{playback.isPlaying ? 'Ⅱ Pause' : '▶ Play native preview'}</button>
       <input aria-label="Native preview time" className="flex-1" type="range" min={0} max={model.durationMs} value={playback.currentTimeMs} onChange={e => { playback.handlePause(); playback.handleSeek(Number(e.target.value)) }} />
       <span>{playback.currentTimeMs.toFixed(0)} ms</span>
     </div>}
-    {timeline && context ? <>
+    {model.crossfade ? <p className="px-3 py-2 text-slate-400" role="status">Crossfade preview. Exit to edit either clip.</p>
+      : timeline && context ? <>
       <div className="flex shrink-0 items-center flex-wrap gap-2 border-b border-slate-700/70 px-3 py-1">
         <button className={compactButton} aria-label={playback.isPlaying ? 'Pause content clip' : 'Play content clip'} onClick={playback.handlePlayToggle}>{playback.isPlaying ? 'Ⅱ Pause' : '▶ Play'}</button>
         <button className={compactButton} aria-label="Content clip start" onClick={() => playback.handleSeek(0)}>│◀</button>
@@ -84,6 +88,7 @@ export function ModelContentTimeline({ content, model, selection, selectionName,
         <span className="max-w-44 truncate font-medium text-cyan-200" title={targetName}>{targetName}</span>
         <select aria-label="3D key channels" className={`${input} max-w-56`} value={effectiveChannel} onChange={e => setChannel(e.target.value)}>
           <option value="selected">{selection ? 'All selected object properties' : 'Scene & camera properties'}</option>
+          {!!faceChannels.length && <option value="face">All mapped face controls</option>}
           {(selection ? selectedChannels : channels).map(path => { const item = modelTrackPresentation(data, path); return <option key={path} value={path}>{item.section} · {item.label}</option> })}
         </select>
         <button className={`${compactButton} !bg-amber-600 !text-black focus-visible:ring-2 focus-visible:ring-cyan-300`} disabled={!keyChannels.length} title={`Set ${keyChannels.length} 3D channel keys`} onClick={() => {

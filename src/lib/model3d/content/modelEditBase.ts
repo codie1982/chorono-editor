@@ -1,8 +1,5 @@
 import type { Layer } from '../../types'
-import { readPropertyPath } from '../../scene/properties/readPropertyPath'
-import { isPrimitiveChannel } from '../animation/modelPrimitiveChannels'
-import { isSceneCameraChannel } from '../animation/modelSceneCameraChannels'
-import { modelChannelPaths, modelChannels, readModelChannelValue, writeModelChannelValue } from '../animation/modelChannels'
+import { modelChannelPaths, modelChannels, readModelChannelValue, sameModelChannelValue, writeModelChannelValue } from '../animation/modelChannels'
 /** Separate an explicit inspector/gizmo edit from sampled sibling values. Every
  * unchanged typed channel returns to its authored fallback, including
  * leaves driven by exposed parameters or native time. With a local clip, changed
@@ -14,10 +11,10 @@ export function modelEditBase(next: Layer, base: Layer, sampled: Layer, withClip
   for (const path of modelChannelPaths(base.model3d)) {
     const value = readModelChannelValue(next, path)
     if (value === undefined) continue // Explicit removal of an unkeyed assembly slot.
-    const unchanged = readModelChannelValue(next, path) === readModelChannelValue(sampled, path)
+    const unchanged = sameModelChannelValue(value, readModelChannelValue(sampled, path))
     if (!unchanged && !keyable.has(path)) throw new Error('This 3D channel is driven. Edit its exposed input or native clip instead.')
     if (unchanged || withClip && keyable.has(path)) result = writeModelChannelValue(result, path,
-      isPrimitiveChannel(path) || isSceneCameraChannel(path) ? readModelChannelValue(base, path) : readPropertyPath(base, path))
+      path === 'model3d.camera.roll' ? base.model3d?.camera.roll : readModelChannelValue(base, path))
   }
   if (result.model3d?.content) {
     const { timeMs: _sample, ...content } = result.model3d.content

@@ -1,3 +1,4 @@
+import { assertModelCharacterInventory } from '../animation/modelCharacterPose'
 import { assertModelFaceInventory } from '../face/modelFaceSource'
 import { assertModelRigInventory } from '../rig/modelRigSource'
 import type { ModelContentInstance, ModelInventory } from './types'
@@ -32,6 +33,7 @@ export function assertInstanceInventory(instance: ModelContentInstance, inventor
   }
   assertModelRigInventory(instance, inventory)
   assertModelFaceInventory(instance, inventory)
+  assertModelCharacterInventory(instance, inventory)
   assertImportedMaterialBindings(instance, inventory)
   assertImportedUvInventory(instance, inventory)
 }

@@ -46,6 +46,8 @@ export interface ModelContentInstance {
   native?: NativeModelClip
   rig?: import('../rig/modelRigSource').ModelRigSource
   face?: import('../face/modelFaceSource').ModelFaceSource
+  jointRotations?: Readonly<Record<string, import('../../geometry/UnitQuaternion').UnitQuaternion>>
+  poseLibrary?: readonly import('../animation/modelCharacterPose').SavedModelCharacterPose[]
 }
 export interface ModelParameter {
   name: string; type: 'number' | 'boolean'; value: number | boolean

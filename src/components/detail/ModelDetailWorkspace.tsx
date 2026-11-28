@@ -1,6 +1,10 @@
 'use client'
 import { defaultNativeWeightBrush } from '@/lib/model3d/modeling/organic/nativeWeightBrush'
 import type { ModelWeightPaint } from './model3d/rig/useModelWeightPaint'
+import { captureModelCharacterPose, type SavedModelCharacterPose } from '@/lib/model3d/animation/modelCharacterPose'
+import { applyModelPoseAtTime, clearModelJointOffset, editModelPoseInstance } from '@/lib/editor/detail/modelCharacterPoseCommand'
+import { modelFaceValuePath, boundModelFaceChannels } from '@/lib/model3d/animation/modelCharacterPath'
+import { ModelCharacterPoseControls } from './model3d/rig/ModelCharacterPoseControls'
 import { hasFaceBinding, modelFaceJointIds, withModelFace, type ModelFaceSettings } from '@/lib/model3d/face/modelFaceSource'
 import { ModelNativeRigWorkspace } from './model3d/rig/ModelNativeRigWorkspace'
 import { useModelCommandPreview } from './model3d/useModelCommandPreview'
@@ -515,13 +519,43 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
     const basis = draft.getCommittedScene(), layer = basis.layers[0]
     try {
       const base = withModelContent(layer.model3d!, primaryInventory)
-      const next = withModelFace(base, instanceId, inventory, settings)
+      const authored = base.content?.instances[instanceId]?.face
+      const values = settings && { ...settings.values }
+      if (values && authored) for (const channel of boundModelFaceChannels(authored)) {
+        const target = `layers.${layer.id}.${modelFaceValuePath(instanceId, channel)}`
+        if (basis.timelines.some(clip => clip.tracks.some(track => track.target === target))) values[channel] = authored.values[channel]
+      }
+      const next = withModelFace(base, instanceId, inventory, settings && values ? { ...settings, values } : null)
       if (next === base) return
       model.change(settings ? 'Save face rig' : 'Remove face rig', scene =>
         ({ ...scene, layers: [{ ...scene.layers[0], model3d: next }] }))
       const saved = draft.getCommittedScene().layers[0].model3d?.content?.instances[instanceId]?.face
       if (saved === next.content?.instances[instanceId]?.face) setRigPreview(current =>
         current?.instanceId === instanceId && current.revision === inventory.revision ? { ...current, face: undefined } : current)
+    } catch (failure) { model.setError(failure instanceof Error ? failure.message : String(failure)) }
+  }
+  /** Save/read a named revision-bound pose or apply its explicit local
+   * controls. One commit enters draft history, including every pose key. */
+  const editCharacterPose = (action: 'capture' | 'apply' | 'save' | 'remove', saved?: SavedModelCharacterPose, name?: string) => {
+    if (!instance || stale || !primary?.inventory || !selectedResource?.inventory || draft.isTransactionActive()) return
+    model.playback.handlePause()
+    const basis = draft.getCommittedScene(), timeMs = model.playback.currentTimeMs
+    try {
+      const captured = saved ?? (action === 'remove' ? undefined : captureModelCharacterPose(instance, activeRigPreview, selectedJoint?.id))
+      if (!captured || !Object.keys(captured.joints).length && !Object.keys(captured.face).length)
+        throw new Error('Select a joint or map face controls to capture a pose.')
+      const entry = action === 'save' && name ? { ...captured, name, id: `pose_${crypto.randomUUID()}`, revision: instance.revision } : undefined
+      model.change(action === 'save' ? 'Save named 3D pose' : action === 'remove' ? 'Remove named 3D pose'
+        : model.timeline ? 'Set 3D pose keys' : 'Apply 3D pose', scene => {
+        const layer = scene.layers[0]
+        const model3d = withModelContent(layer.model3d!, primary.inventory!)
+        const prepared = model3d === layer.model3d ? scene : { ...scene, layers: [{ ...layer, model3d }] }
+        if (entry || action === 'remove') return editModelPoseInstance(prepared, instanceId, current => ({ ...current,
+          poseLibrary: entry ? [...current.poseLibrary ?? [], entry] : current.poseLibrary?.filter(pose => pose.id !== saved?.id),
+        }))
+        return applyModelPoseAtTime(prepared, instanceId, captured, model.timeline?.id, timeMs)
+      })
+      if (draft.getCommittedScene() !== basis && (action === 'capture' || action === 'apply')) setRigPreview(undefined)
     } catch (failure) { model.setError(failure instanceof Error ? failure.message : String(failure)) }
   }
   const textureDisabled = stale || selections.length !== 1 || !!selectedPrimitive?.frozen || !!instance?.frozen
@@ -1010,6 +1044,14 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
         setRigPreview(current => update(current?.instanceId === instanceId && current.revision === rigRevision
           ? current : { instanceId, revision: rigRevision, rotations: {}, morphWeights: {} }))
       }} />
+    {!stale && rigTask === 'pose' && instance && !instance.frozen && (rigNodes.some(node => node.kind === 'Bone') || instance.face) &&
+      <ModelCharacterPoseControls key={`${instanceId}:${instance.revision}`} poses={instance.poseLibrary ?? []} clip={!!model.timeline}
+        onCapture={() => editCharacterPose('capture')} onSave={name => editCharacterPose('save', undefined, name)}
+        onApply={pose => editCharacterPose('apply', pose)} onRemove={id => editCharacterPose('remove', instance.poseLibrary?.find(pose => pose.id === id))}
+        onClearJoint={selectedJoint && instance.jointRotations?.[selectedJoint.id] ? () => {
+          model.playback.handlePause()
+          model.change('Clear joint offset', scene => clearModelJointOffset(scene, instanceId, selectedJoint.id))
+        } : undefined} />}
   </ModelRigInspector> : taskInspector[workspace]
   const registry = makeRegistry([
     { id: 'atlas', title: 'UV Layout', render: () => <ModelUvAtlas layout={uvLayout} mesh={uvMesh} imported={importedUv} channel={displayedChannel} pointId={uvPointId}
@@ -1167,7 +1209,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
         {(['object', 'modifiers'] as const).map(tab => <button key={tab} type="button" role="tab" aria-selected={propertiesTab === tab}
           onClick={() => setPropertiesTab(tab)}>{tab === 'object' ? 'Object' : 'Modifiers'}</button>)}
       </div>}
-      <ModelAnimationKeyProvider value={keyActions}><fieldset disabled={stale} className="flex flex-col gap-3 min-w-0">
+      <ModelAnimationKeyProvider value={keyActions}><fieldset disabled={stale || !!model.crossfade} className="flex flex-col gap-3 min-w-0">
         {workspace === 'modeling' && selectedPrimitive && propertiesTab === 'modifiers' ? <>
           <section aria-label="Modifier stack" className="space-y-2 border-b border-slate-700 pb-3 text-xs">
             <h3 className="text-cyan-300">Modifier Stack</h3>
@@ -1209,9 +1251,9 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
   ])
   return <DetailWorkspaceShell desktop={desktop} session={session} main={main} draft={draft} dirty={model.dirty} draftError={model.error} clipMode
     focus={focused} onFocusChange={setFocused} onEscape={() => { if (!editSelection) return false; setEditSelection(null); return true }} onClose={onClose}>
-    <ModelWorkspaceNavigation workspace={workspace} onWorkspace={next => { if (next !== 'modeling') setEditSelection(null); setWorkspace(next) }} />
+    <ModelWorkspaceNavigation workspace={workspace} onWorkspace={next => { if (next !== 'modeling') setEditSelection(null); if (next !== 'animation') model.endCrossfade(); setWorkspace(next) }} />
     {workspace === 'animation' && !focused && <ModelAnimationTasks task={animationTask} onTask={next => {
-      if (next !== 'motion') model.playback.handlePause()
+      if (next !== 'motion') { model.endCrossfade(); model.playback.handlePause() }
       setAnimationTask(next)
     }} />}
     <ModelPanelDock key={dockLayout} registry={registry} focused={focused} layout={dockLayout} desktop={desktop} />

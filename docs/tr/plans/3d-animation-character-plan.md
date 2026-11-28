@@ -167,7 +167,7 @@ A6 → A7 → A8 sırası; A2 ve A3 A1'in ortak kaynağını kullanır.
 | A2 İskelet ve kontrol | T01/T02 dar sürümde guide/joint, parent, zincir, ad, L/R/ayna, FK, root/pelvis, temel omurga ve analitik iki kemik IK. Mevcut 3D IK önizleme matematiğini kalıcı rig değerlendirmesine genişlet. Hedef seçimi ve tanı akışını 2D ile eşle. | A1. Ortak `dependencyOrder` ile döngü tanısı. Düzlemsel karşılaştırma, 3D pole, sıfır uzunluk, erişim dışı hedef ve ölçekli parent fixture'ları. |
 | A3 Bind ve ağırlık | Ağırlık işlevlerini 2D ve 3D kaynak köşeleriyle çalışacak biçimde genişlet. 3D bind/LBS, segment mesafesi, görünür yüzey seçimi ve seam eşlemesini ilgili 3D girişlerine bağla. | A1 ve Q1-O'nun bind/LBS sayısal fixture'ı. 2D eski sahne davranışı, 3D bind/pose ve Weight Paint ayrı doğrulanır. Q1-O tam Subdivision/corrective kabulü kendi Q1 bağımlılıklarını izler. |
 | A4 Temel yüz | Jaw joint ve eye yönleri; aynı topolojide mesh-local blink/smile deltasını skin öncesi uygula. Yedi kanallı örnek profil. | A2/A3. v0.6.5 statik ilk dilim uygulandı. [Yüz kaynağı ve kullanım](#14-a4-temel-yüz-kontrolleri). Klip keyleme A5 kapsamında. |
-| A5 Poz ve elle klip | T03 küçük poz kaydı; scalar/quaternion track, Set Key, süre, loop, iki klip crossfade. Mevcut Timeline/Dope/Curve genişler. | A4. Rastgele/reverse seek aynı pozu verir; eski Euler key anlamı ve çok tur bilgisi korunur. |
+| A5 Poz ve elle klip | T03 adlandırılmış pozlar, scalar yüz ve quaternion eklem key’leri, mevcut süre/loop ve iki klip geçiş önizlemesi. | A4. [A5 kaynak ve önizleme sözleşmesi](#15-a5-poz-kaydı-ve-klip-geçişi). |
 | A6 Paket/clone/bake | T04/T24/T25: portable Character Package, validator, instance kopyası, joint ve face bake. | A5. Ham rig/klip korunur; baked kanalı solver tekrar yazmaz; missing asset/revision tanısı. |
 | A7 Dar Game önizlemesi | V6-M Play/Stop oturum sınırı içinde Character Package yükleme, tick/controller ve karakter çizim adapter'ı. Tek karakter/düz zemin, idle/walk/run in-place crossfade. | A6 ve V6-M. Mevcut `DesktopGameWorkspace` 2D kompozisyonu oynatır. Karakter paketi girişi ve Movement bağlantısı A7 işidir. Önceki tamamlanmış tick hızı, iki instance ve Stop temizliği doğrulanır. |
 | A8 Birleşik kabul | Paketlenmiş Electron, UI/MCP, destekli render, portable ve native runtime/compat kontrolü. | A0–A7. F1-01–07 ve aşağıdaki ölçümler gerçek kanıtla geçer; sürüm adayı commit'i kaydedilir. |
@@ -485,3 +485,42 @@ yüzün kemik rotasyonları ve morph ağırlıklarını taşır. Web Player Scen
 bu kaynağı reddeder. İlk dilim ithal kemikleri ve envanterde listelenen
 morph hedeflerini kullanır. Yerel corrective morph düzenleme kendi
 iş akışındadır. Yüz poz kaydı, klip keyleme ve crossfade A5 kapsamındadır.
+
+## 15. A5 poz kaydı ve klip geçişi
+
+**Animation → Pose / Face → Character poses** içe aktarılan model
+örneğinin mevcut yüz ve yerel eklem kontrollerini yakalar. **Pose
+library** içinde bir ad verip **Save named pose** seç. Klip açıkken
+**Set current pose keys** ile mevcut pozu, **Key saved pose** ile
+kütüphanedeki pozu playhead’e yaz. Klip yokken **Apply current pose**
+ve **Apply saved pose** taban pozu düzenler. Her işlem bir taslak Undo
+adımıdır ve **Apply & return** ile projeye geçer.
+
+`ModelContentInstance.poseLibrary` en fazla 32 pozu, kesin varlık
+revizyonuyla birlikte saklar. `jointRotations` ithal kemik kimliklerine
+atanan yerel birim quaternion farklarıdır. Eski Euler konumu, açısı ve
+çok turlu anahtarları kendi biçiminde kalır. Yeni quaternion farkı,
+örneklenen yerel TRS’den sonra ve yüz, IK ve skin değerlendirmesinden
+önce eklenir. Native klip, kayıtlı IK veya yüz bağı tarafından yazılan
+kemik rotasyonuna quaternion farkı atanamaz. **Clear joint offset**
+seçenekten önce varsa o eklemin klipteki poz key’leri silinir.
+
+Özel klip kaynağının v3 biçimi, mevcut Timeline key kimliği, yerel
+milisaniye süreleri ve easing davranışıyla çalışır. Bir eklem ofseti
+Dope Sheet’te tek quaternion key’idir. q/−q aynı yönelimdir ve
+interpolasyon kısa yayı kullanır. Bağlı yüz değerleri skaler kalır ve
+Curve Editor’da ayrı düzenlenir. `.L` ve `.R` yüz rol sonekleri A4
+taşınabilir kaynak anahtarları olarak korunur.
+
+**Motion → Crossfade** altında hedef klip ve örtüşme süresi seçilir.
+Her iki klip ortak kaynak tabanından örneklenir. Geçiş ilk klibin
+sonuna yerleşir. Örtüşme iki klibin süresinden kısa olanıyla sınırlıdır.
+Skalerler karışır, eksik track taban değerine yaklaşır, quaternion kısa
+yayla döner ve ayrık değerler ortada değişir. Önizleme tek geçiştir ve
+playhead dışında saat taşımaz. Klipler projeye kaydedilir. Geçişin
+taşınabilir Character Package ve Game oynatma bağlantısı A6–A7’dedir.
+
+İlk profil ithal kemik ve A4 yüz kontrollerini yakalar. Yerel Skin
+iskeleti kendi FK/corrective taslağını kullanır. Taşınabilir proje,
+raster ve mevcut kare GLB çıktısı örneklenen pozu taşır. Web Player
+Scene yayınlanmış Player sürümlerinde yeni poz kanallarını reddeder.

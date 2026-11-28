@@ -1,18 +1,16 @@
 'use client'
 
+import { FACE_LABELS } from '@/lib/model3d/animation/modelTrackPresentation'
+import { boundModelFaceChannels } from '@/lib/model3d/animation/modelCharacterPath'
 import { useState } from 'react'
 import type { ModelNodeInfo } from '@/lib/model3d/content/types'
-import { FACE_CHANNELS, FACE_MORPH_CHANNELS, hasFaceBinding, neutralFaceValues,
+import { FACE_MORPH_CHANNELS, faceChannelRange, hasFaceBinding, neutralFaceValues,
   type FaceAxis, type FaceChannel, type FaceMorphChannel, type FaceRotation, type ModelFaceSettings, type ModelFaceSource } from '@/lib/model3d/face/modelFaceSource'
 import { ModelNumber } from '../ModelNumber'
 import { detailButton } from '../../DetailWorkspaceShell'
 import styles from '../ModelTaskWorkspace.module.css'
 import rigStyles from './ModelRigTools.module.css'
 
-export const FACE_LABELS: Record<FaceChannel, string> = {
-  jawOpen: 'Jaw open', eyeLookX: 'Look horizontal', eyeLookY: 'Look vertical',
-  'eyeBlink.L': 'Blink left', 'eyeBlink.R': 'Blink right', 'mouthSmile.L': 'Smile left', 'mouthSmile.R': 'Smile right',
-}
 const defaultHorizontal: FaceRotation = { axis: 'y', degrees: 25 }
 const defaultVertical: FaceRotation = { axis: 'x', degrees: 20 }
 const axisOptions = ['x', 'y', 'z'] as const
@@ -32,8 +30,7 @@ export function ModelFaceControls({ nodes, test, saved, onTest, onSave, onClear 
   })))
   const eyes = value.eyes ?? { horizontal: defaultHorizontal, vertical: defaultVertical }
   const canSave = hasFaceBinding(value)
-  const mapped = FACE_CHANNELS.filter(channel => channel === 'jawOpen' ? !!value.jaw
-    : channel === 'eyeLookX' || channel === 'eyeLookY' ? !!(eyes.leftId || eyes.rightId) : !!value.morphs[channel])
+  const mapped = boundModelFaceChannels(value)
   /** Report binding validation locally and keep the prior preview if refused. */
   const edit = (next: ModelFaceSettings) => {
     try { onTest(next); setError('') }
@@ -86,10 +83,10 @@ export function ModelFaceControls({ nodes, test, saved, onTest, onSave, onClear 
     {error && <p role="alert" className={rigStyles.faceError}>{error}</p>}
     {mapped.length ? mapped.map(channel => {
       const number = value.values[channel]
-      const signed = channel === 'eyeLookX' || channel === 'eyeLookY'
+      const [min, max] = faceChannelRange(channel)
       return <label key={channel} className={rigStyles.morph}>
         <span>{FACE_LABELS[channel]}</span>
-        <input type="range" min={signed ? -1 : 0} max={1} step={.01} value={number} aria-valuetext={`${Math.round(number * 100)} percent`}
+        <input type="range" min={min} max={max} step={.01} value={number} aria-valuetext={`${Math.round(number * 100)} percent`}
           onChange={event => edit({ ...value, values: { ...value.values, [channel]: event.target.valueAsNumber } })} />
         <output aria-hidden="true">{Math.round(number * 100)}%</output>
       </label>

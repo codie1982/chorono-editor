@@ -1,7 +1,7 @@
 import { applyModelFace } from '../face/applyModelFace'
 import { assertModelFaceInventory } from '../face/modelFaceSource'
 import { modelFraming } from './modelFraming'
-import { AnimationMixer, Box3, Group, LoopOnce, MathUtils, Mesh, Object3D, SkinnedMesh, Vector3 } from 'three'
+import { AnimationMixer, Box3, Group, LoopOnce, MathUtils, Mesh, Object3D, Quaternion, SkinnedMesh, Vector3 } from 'three'
 import { clone } from 'three/addons/utils/SkeletonUtils.js'
 import { editorResourceBudget, type ResourceReservation } from '../../resources/budget'
 import type { ModelContentInstance } from '../content/types'
@@ -94,7 +94,8 @@ export class ModelPose {
    * Freeze markers affect editor picking; render-disabled nodes stay visible
    * only when an inspection view is supplied. Material copies are private to
    * this pose; texture images remain borrowed. A matching test IK replaces
-   * saved IK for this frame. Test and saved face controls use one pose adapter.
+   * saved IK for this frame. Local quaternion offsets compound legacy TRS
+   * without changing its Euler values. Test and saved face use one adapter.
    * A failed saved solve blocks output and returns
    * a diagnostic in inspection. */
   sample(instance?: ModelContentInstance, explode = 0, inspection = false, instanceId = 'primary', stacks?: ModelTextureStackContext, preview?: ModelRigPreview): ModelRigGuidePoints | undefined {
@@ -135,6 +136,14 @@ export class ModelPose {
     this.materials.sample(instance, instanceId, stacks)
     if (instance?.rig) assertModelRigInventory(instance, this.source.inventory)
     if (instance?.face) assertModelFaceInventory(instance, this.source.inventory)
+    if (instance?.jointRotations) {
+      const offset = new Quaternion()
+      for (const [id, q] of Object.entries(instance.jointRotations)) {
+        const bone = this.getNode(id)
+        if (!bone || bone.type !== 'Bone') throw new Error('A character pose references a missing imported bone.')
+        bone.quaternion.multiply(offset.set(q.x, q.y, q.z, q.w).normalize())
+      }
+    }
     const saved = instance?.rig?.ik
     const test = inspection && preview?.instanceId === instanceId && preview.revision === this.source.inventory.revision
       ? preview : undefined

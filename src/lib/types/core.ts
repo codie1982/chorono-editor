@@ -96,7 +96,7 @@ import type { ColorValue } from '../color/ColorValue'
 export type { Vec2 } from '../geometry/CoordinateSystem'
 import type { Vec2 } from '../geometry/CoordinateSystem'
 
-export type AnimatableValue = number | boolean | string | ColorValue | Vec2
+export type AnimatableValue = number | boolean | string | ColorValue | Vec2 | import('../geometry/UnitQuaternion').UnitQuaternion
 
 // ── Easing ────────────────────────────────────────────────────────────────────
 

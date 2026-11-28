@@ -101,3 +101,19 @@ its mutable weights and poses. Shared glTF geometry remains immutable.
 Portable projects retain source bindings. Raster and current-frame GLB
 sample the authored pose. Web Player Scene reports this profile as
 unsupported. Imported binding authoring is a native editor workflow.
+
+### Pose keys and clip preview
+
+Open an imported instance in **Animation → Pose / Face**. Change a joint
+offset or mapped face value, then use **Set current pose keys** with a
+clip selected. **Pose library** saves that control snapshot by name.
+The same controls can be applied to the base pose when the document has
+no clip. Joint quaternion channels travel as one key in the Dope Sheet.
+The Curve Editor uses scalar face channels and the existing Euler tracks.
+The model clip adapter samples private v3 keys before applying the joint
+offset, face and 3D IK in the pose evaluator.
+
+In **Motion**, choose a clip and open **Crossfade** to preview its overlap
+with a second authored clip. The preview uses absolute milliseconds and
+a shared authored fallback for missing channels. It does not modify the
+source clips or add a transport to the serialized model.

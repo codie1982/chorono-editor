@@ -1,5 +1,6 @@
 import { modelFaceJointIds, type ModelFaceSettings } from '../face/modelFaceSource'
-import { Euler, MathUtils, Mesh, Quaternion, type Object3D } from 'three'
+import { xyzDegreeRotation } from '../../geometry/UnitQuaternion'
+import { MathUtils, Mesh, Quaternion, type Object3D } from 'three'
 import type { ModelRigPreview } from '../rig/modelRigPreview'
 import type { ModelIkSettings } from '../rig/modelRigSource'
 import { applyModelIk, type ModelRigGuidePoints } from './applyModelIk'
@@ -12,9 +13,10 @@ export function applyModelRigPreview(modelRoot: Object3D, nodeFor: (id: string) 
   for (const [id, rotation] of Object.entries(preview.rotations)) {
     if (faceJoints.has(id)) continue
     const bone = nodeFor(id)
-    if (bone?.type === 'Bone') bone.quaternion.multiply(new Quaternion().setFromEuler(new Euler(
-      MathUtils.degToRad(rotation.x), MathUtils.degToRad(rotation.y), MathUtils.degToRad(rotation.z), 'XYZ',
-    )))
+    if (bone?.type === 'Bone') {
+      const q = xyzDegreeRotation(rotation)
+      bone.quaternion.multiply(new Quaternion(q.x, q.y, q.z, q.w))
+    }
   }
   for (const [id, weights] of Object.entries(preview.morphWeights)) {
     const mesh = nodeFor(id)

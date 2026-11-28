@@ -1,3 +1,4 @@
+import { modelRenderPropertyParts } from '../model3d/animation/modelCharacterPath'
 import type { AnimatableValue, ChronoScene, Layer } from '@/lib/types'
 import type { OverrideMap } from '@/lib/evaluator'
 import { animatableColorToCss, isColorTarget, isColorValue, isVec2, parseAnimatableColor } from '@/lib/animation/typedValues'
@@ -35,7 +36,7 @@ function indexOverrides(overrides: OverrideMap): LayerOverrideIndex {
   overrides.forEach((value, target) => {
     const match = target.match(/^layers\.([^.]+)\.(.+)$/)
     if (!match || (typeof value === 'number' && !Number.isFinite(value))) return
-    const path = match[2].split('.')
+    const path = match[2].startsWith('model3d.') ? modelRenderPropertyParts(match[2]) : match[2].split('.')
     if (identity.has(path[0]) || path.some(part => !part || forbidden.has(part))) return
     const entries = byLayer.get(match[1]) ?? []
     entries.push({ path, value })

@@ -22,6 +22,11 @@ export interface ModelFaceSettings {
 /** Per-instance portable facial rig bound to one exact glTF revision. */
 export interface ModelFaceSource extends ModelFaceSettings { readonly version: 1; readonly assetRevision: string }
 
+/** Normalized range of a semantic face role across source and Timeline. */
+export function faceChannelRange(channel: FaceChannel): readonly [number, number] {
+  return [channel === 'eyeLookX' || channel === 'eyeLookY' ? -1 : 0, 1]
+}
+
 /** Fresh neutral source values for all seven controls. */
 export function neutralFaceValues(): Record<FaceChannel, number> {
   return { jawOpen: 0, eyeLookX: 0, eyeLookY: 0, 'eyeBlink.L': 0, 'eyeBlink.R': 0, 'mouthSmile.L': 0, 'mouthSmile.R': 0 }
@@ -59,8 +64,7 @@ export function assertModelFaceSource(instance: ModelContentInstance): void {
     || !record(face.morphs) || !only(face.morphs, FACE_MORPH_CHANNELS)
     || !record(face.values) || !only(face.values, FACE_CHANNELS)) throw new Error('Invalid or stale face rig binding.')
   for (const channel of FACE_CHANNELS) {
-    const signed = channel === 'eyeLookX' || channel === 'eyeLookY'
-    if (!scalar(face.values[channel], signed ? -1 : 0, 1)) throw new Error('Face control lies outside its normalized range.')
+    if (!scalar(face.values[channel], ...faceChannelRange(channel))) throw new Error('Face control lies outside its normalized range.')
   }
   if (face.jaw !== undefined && (!validRotation(face.jaw, 90) || !only(face.jaw, ['nodeId', 'axis', 'degrees']) || !nodeId(face.jaw.nodeId)))
     throw new Error('Choose a valid jaw bone and local rotation.')

@@ -1,5 +1,9 @@
+import { IDENTITY_QUATERNION, xyzDegreeRotation } from '../../geometry/UnitQuaternion'
+import { sampleModelCrossfade } from './modelCrossfade'
+import { assertTrackValues } from '../../animation/typedValues'
+import { Quaternion, Vector3 } from 'three'
 import { describe, expect, it } from 'vitest'
-import { emptyScene } from '../../defaults'
+import { emptyScene, newTimeline } from '../../defaults'
 import { cloneSingleLayer } from '../../clone/CloneSingleLayer'
 import { evaluateSceneFrame } from '../../runtime/evaluateSceneFrame'
 import { prepareRenderFrame } from '../../render/prepareRenderFrame'
@@ -136,5 +140,38 @@ describe('private model frame evaluation and ownership', () => {
     expect(() => assertModelContentAnimation(animation('camera.roll'))).not.toThrow()
     expect(sampleModelChannel('model3d.camera.roll', 200)).toBe(180)
     expect(JSON.stringify(old.model3d!.camera)).not.toContain('roll')
+  })
+})
+
+describe('A5 crossfade and typed rotation interpolation', () => {
+  it('seeks two clips absolutely, blending shortest rotations and legacy multi-turn degree channels', () => {
+    const layer = newModelLayer('actor', 'asset')
+    const yaw = 'layers.actor.model3d.rotation.y', pitch = 'layers.actor.model3d.camera.pitch'
+    const joint = 'layers.actor.model3d.content.instances.primary.jointRotations.n4'
+    const key = (id: string, value: import('../../types').AnimatableValue) => ({ id, timeMs: 0, value, easing: { type: 'linear' as const } })
+    const from = { ...newTimeline(), id: 'a', durationMs: 1000, loop: true,
+      tracks: [{ target: yaw, keyframes: [key('a0', 720)] }, { target: joint, keyframes: [key('a1', IDENTITY_QUATERNION)] },
+        { target: pitch, keyframes: [key('a2', 40)] }] }
+    const offset = xyzDegreeRotation({ x: 0, y: 0, z: 90 })
+    const negative = { kind: 'quaternion' as const, x: -offset.x, y: -offset.y, z: -offset.z, w: -offset.w }
+    const to = { ...newTimeline(), id: 'b', durationMs: 800,
+      tracks: [{ target: yaw, keyframes: [key('b0', 0)] }, { target: joint, keyframes: [key('b1', negative)] }] }
+    const snapshot = JSON.stringify([from, to, layer])
+    for (const time of [800, 1600, 600, 800]) {
+      const value = sampleModelCrossfade(layer, from, to, 400, time)
+      if (time === 800) {
+        expect(value.get(yaw)).toBe(360)
+        expect(value.get(pitch)).toBeCloseTo((40 + layer.model3d!.camera.pitch) / 2)
+        const q = value.get(joint)
+        if (typeof q !== 'object' || !('w' in q)) throw new Error('Expected a quaternion.')
+        const vector = new Vector3(1, 0, 0).applyQuaternion(new Quaternion(q.x, q.y, q.z, q.w))
+        expect(vector.distanceTo(new Vector3(Math.SQRT1_2, Math.SQRT1_2, 0))).toBeLessThan(1e-7)
+      } else if (time === 1600) {
+        expect(value.get(yaw)).toBe(0)
+        expect(value.has(pitch)).toBe(false)
+      } else expect(value.get(yaw)).toBe(720)
+    }
+    expect(JSON.stringify([from, to, layer])).toBe(snapshot)
+    expect(() => assertTrackValues({ target: 'layers.shape.transform', keyframes: [key('outside', negative)] })).toThrow(/quaternion/)
   })
 })

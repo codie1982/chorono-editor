@@ -12,7 +12,7 @@ import { cameraIsDriven } from '../source/cameraDrivers'
 import { modelDefaults, newModelLayer, validateModel } from '../source/modelDefaults'
 import { ItemDetailSession } from '../../editor/detail/ItemDetailSession'
 import { emptyScene } from '../../defaults'
-import { addModelClip } from '../../editor/detail/ModelClipDraft'
+import { addModelClip, modelClipCommand } from '../../editor/detail/ModelClipDraft'
 import { makeKeyframeLayerSnapshotCmd, makeAddKfCmd } from '../../editor/commands-keyframe'
 import { contentTimelineContext } from '../../timeline/authoring/TimelineAuthoringContext'
 import { parseSceneJson } from '../../format/scene/SceneJsonConverter'
@@ -36,7 +36,11 @@ import { primitiveUvSource } from '../uv/primitiveUvChannels'
 import { neutralFaceValues, withModelFace, type ModelFaceSettings } from '../face/modelFaceSource'
 import { withModelIk, type ModelIkSettings } from '../rig/modelRigSource'
 import { assertModelWebPlaybackExport } from '../source/modelCapabilities'
-import { initHistory, pushHistory, undoHistory } from '../../editor/history'
+import { initHistory, pushHistory, undoHistory, redoHistory } from '../../editor/history'
+import { applyModelPoseAtTime, clearModelJointOffset, editModelPoseInstance } from '../../editor/detail/modelCharacterPoseCommand'
+import { captureModelCharacterPose } from '../animation/modelCharacterPose'
+import { modelFaceValuePath, modelJointRotationPath } from '../animation/modelCharacterPath'
+import { IDENTITY_QUATERNION, xyzDegreeRotation } from '../../geometry/UnitQuaternion'
 let source: ModelPreparedSource
 beforeAll(async () => {
   vi.stubGlobal('ProgressEvent', class extends Event { constructor(type: string, init: object) { super(type); Object.assign(this, init) } })
@@ -163,6 +167,64 @@ describe('A4 imported face controls', () => {
       expect(jaw.matrix[1]).toBeCloseTo(1)
     } finally { world.dispose(); session.close(); disposeModelTrees([prepared.root]) }
   })
+  it('keys a named pose as atomic joint rotation and independent face roles, preserving its authored base', async () => {
+    const prepared = await prepare(), original = emptyScene(), layer = newModelLayer('character', 'asset')
+    const expression = { ...settings, values: neutralFaceValues() }
+    const before = withModelFace(withModelContent(layer.model3d!, prepared.inventory), 'primary', prepared.inventory, expression)
+    original.layers = [{ ...layer, model3d: before }]
+    const pose = new ModelPose(prepared)
+    const session = new ItemDetailSession(original, 6, new AbortController().signal, layer.id), content = session.animation!
+    content.registerInventory('asset', prepared.inventory)
+    const source = before.content!.instances.primary
+    const a = captureModelCharacterPose(source, undefined, 'n4')
+    const b = captureModelCharacterPose(source, { instanceId: 'primary', revision: source.revision,
+      rotations: { n4: { x: 0, y: 0, z: 120 } }, morphWeights: {}, face: settings })
+    const named = { ...b, id: 'pose_0e6bc9a4-3f7c-4f68-895d-a1fb5837ab91', name: 'Smile and turn', revision: source.revision }
+    try {
+      const clip = addModelClip(content), current = clip.execute(content.initial)
+      const edit = modelClipCommand(content, 'Key two character poses', scene => {
+        const stored = editModelPoseInstance(scene, 'primary', instance => ({ ...instance, poseLibrary: [named] }))
+        const start = applyModelPoseAtTime(stored, 'primary', a, clip.clipId, 0)
+        const end = applyModelPoseAtTime(start, 'primary', named, clip.clipId, 1000)
+        return { ...end, timelines: end.timelines.map(item => ({ ...item, loop: false })) }
+      })
+      const keyed = edit.execute(current)
+      expect(() => clearModelJointOffset(keyed, 'primary', 'n4')).toThrow(/pose keys/)
+      expect(edit.undo(keyed)).toBe(current)
+      const command = session.prepareClipApply(keyed, original, 6, session.document)!
+      const saved = command.execute(original)
+      const history = pushHistory(initHistory(original), saved)
+      expect(undoHistory(history).present).toBe(original)
+      expect(redoHistory(undoHistory(history)).present).toBe(saved)
+      const reopened = parseSceneJson(JSON.stringify(saved), true), data = reopened.layers[0].model3d!
+      expect(data.animation?.version).toBe(3)
+      const instance = data.content!.instances.primary
+      expect(instance.face?.values).toEqual(neutralFaceValues())
+      expect(instance.jointRotations?.n4).toEqual(IDENTITY_QUATERNION)
+      expect(instance.poseLibrary).toEqual([named])
+      const targets = data.animation!.clips[0].tracks.map(track => track.target)
+      expect(targets).toContain(`layers.content.${modelJointRotationPath('primary', 'n4')}`)
+      expect(targets).toContain(`layers.content.${modelFaceValuePath('primary', 'mouthSmile.R')}`)
+      for (const time of [0, 500, 1000, 125, 500]) {
+        const frame = prepareRenderFrame(reopened, time).index.get(layer.id)!.model3d!.content!.instances.primary
+        pose.sample(frame)
+        expect((pose.getNode('n0') as SkinnedMesh).morphTargetInfluences).toEqual([.25, .5, .75, 1].map(value => value * time / 1000))
+        const expected = new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), Math.PI * 2 / 3 * time / 1000)
+        expect(pose.getNode('n4')!.quaternion.angleTo(expected)).toBeLessThan(1e-7)
+      }
+      const malformed = structuredClone(reopened)
+      const track = malformed.layers[0].model3d!.animation!.clips[0].tracks.find(item => item.target.endsWith('jointRotations.n4'))!
+      track.keyframes[0].value = { ...IDENTITY_QUATERNION, w: 0 }
+      expect(() => parseSceneJson(JSON.stringify(malformed), true)).toThrow(/quaternion/)
+      expect(() => applyModelPoseAtTime(current, 'primary', { joints: { n1: xyzDegreeRotation({ x: 0, y: 0, z: 30 }) }, face: {} }))
+        .toThrow(/conflicts with saved IK, face or native/)
+      const applied = applyModelPoseAtTime(current, 'primary', named)
+      expect(applied.layers[0].model3d!.content!.instances.primary.face?.values).toEqual(settings.values)
+      expect(clearModelJointOffset(applied, 'primary', 'n4').layers[0].model3d!.content!.instances.primary.jointRotations).toBeUndefined()
+      expect(original.layers[0].model3d).toBe(before)
+    } finally { pose.dispose(); session.close(); disposeModelTrees([prepared.root]) }
+  })
+
   it('rejects stale, missing, duplicate and multiply owned targets', async () => {
     const prepared = await prepare(), inventory = prepared.inventory
     const base = withModelContent(modelDefaults('asset'), inventory)
