@@ -1,3 +1,4 @@
+import { findUvOverlapRowCandidates, indexUvOverlapRows } from './uvOverlapRows'
 import { validUvPoint, type UvPoint, type UvWinding } from './modelUvChannels'
 
 export interface UvLayoutTriangle {
@@ -25,9 +26,9 @@ export function validateUnwrappedUv(triangles: readonly UvLayoutTriangle[], obst
   }, Infinity, allowPair)
 }
 
-/** Visit strict interior intersections in stable left-bound order. The optional
- * pair budget limits inspection work without changing the edit validator.
- * Input triangles must already have passed finite-coordinate checks. */
+/** Visit strict interior intersections in stable left-bound order. The pair
+ * budget counts candidates with intersecting bounds; proven disjoint rows
+ * spend no SAT work. Input UVs must be finite. */
 export function visitUvOverlaps(triangles: readonly UvLayoutTriangle[], obstacles: readonly UvLayoutTriangle[],
   visit: (a: UvLayoutTriangle, b: UvLayoutTriangle) => void, pairBudget = Infinity, allowPair?: UvOverlapAllowance): boolean {
   const entries = [...triangles, ...obstacles].map((triangle, i) => {
@@ -37,13 +38,18 @@ export function visitUvOverlaps(triangles: readonly UvLayoutTriangle[], obstacle
       left: Math.min(a[0], b[0], c[0]), right: Math.max(a[0], b[0], c[0]),
       bottom: Math.min(a[1], b[1], c[1]), top: Math.max(a[1], b[1], c[1]) }
   }).filter(entry => entry.area !== 0).sort((a, b) => a.left - b.left)
+  const rows = indexUvOverlapRows(entries)
+  const candidates: number[] = []
   let remaining = pairBudget
   for (let i = 0; i < entries.length; i++) {
     const a = entries[i]
-    for (let j = i + 1; j < entries.length && entries[j].left < a.right; j++) {
-      if (remaining-- <= 0) return false
-      const b = entries[j]
+    if (rows) findUvOverlapRowCandidates(rows, entries, i, candidates)
+    const count = rows ? candidates.length : entries.length - i - 1
+    for (let k = 0; k < count; k++) {
+      const b = entries[rows ? candidates[k] : i + 1 + k]
+      if (b.left >= a.right) break
       if ((!a.active && !b.active) || a.bottom >= b.top || b.bottom >= a.top) continue
+      if (remaining-- <= 0) return false
       if (allowPair?.(a.triangle.faceId, b.triangle.faceId)) continue
       if (triangleInteriorsOverlap(a.triangle.uv, b.triangle.uv)) visit(a.triangle, b.triangle)
     }
@@ -68,10 +74,15 @@ function triangleInteriorsOverlap(a: UvLayoutTriangle['uv'], b: UvLayoutTriangle
   for (const triangle of [a, b]) for (let i = 0; i < 3; i++) {
     const start = triangle[i], end = triangle[(i + 1) % 3]
     const nx = start[1] - end[1], ny = end[0] - start[0]
-    const projectedA = a.map(point => (point[0] - start[0]) * nx + (point[1] - start[1]) * ny)
-    const projectedB = b.map(point => (point[0] - start[0]) * nx + (point[1] - start[1]) * ny)
-    const minA = Math.min(...projectedA), maxA = Math.max(...projectedA)
-    const minB = Math.min(...projectedB), maxB = Math.max(...projectedB)
+    const [sx, sy] = start
+    const a0 = (a[0][0] - sx) * nx + (a[0][1] - sy) * ny
+    const a1 = (a[1][0] - sx) * nx + (a[1][1] - sy) * ny
+    const a2 = (a[2][0] - sx) * nx + (a[2][1] - sy) * ny
+    const b0 = (b[0][0] - sx) * nx + (b[0][1] - sy) * ny
+    const b1 = (b[1][0] - sx) * nx + (b[1][1] - sy) * ny
+    const b2 = (b[2][0] - sx) * nx + (b[2][1] - sy) * ny
+    const minA = Math.min(a0, a1, a2), maxA = Math.max(a0, a1, a2)
+    const minB = Math.min(b0, b1, b2), maxB = Math.max(b0, b1, b2)
     const tolerance = Math.min(maxA - minA, maxB - minB) * 1e-9
     if (Math.min(maxA, maxB) - Math.max(minA, minB) <= tolerance) return false
   }

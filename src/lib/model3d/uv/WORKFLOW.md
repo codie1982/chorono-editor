@@ -994,3 +994,28 @@ Masaüstü doğrulamasında renkli kaplama ve pahlı kabartmadan üretilen
 normal haritası aynalı UV1'e taşınır. Hedefteki kenar dolgusu, GLB
 trilinear sampler'ı, tangent işareti, Undo/Redo, kaydet/aç ve sonradan UV
 değişince gösterilen rapor denetlenir.
+
+## P5 ilk teslim · Büyük UV taraması ve çoklu UDIM ölçümü
+
+UV kalite taraması, sol kenar sırasını korurken V aralıklarını satır
+kovalarında indeksler. Ayrık yükseklik aralıkları, kesin örtüşme testi
+bütçesine girmez. Uzun üçgenlerin indeks üyeliği sınırlıdır; yoğun
+aralıklar düzenli sol kenar taramasını kullanır. Yüz çifti sırası ve
+çakışan alan hesabı korunur.
+
+[UV kalite ölçümü](../../../../scripts/model3d/benchmark-uv-quality.mjs) üretimdeki
+kalite ve örtüşme fonksiyonlarını 8192 üçgenli tek tile ile aynı üçgen
+sayısına sahip farklı çözünürlüklü dört UDIM'de çalıştırır. Her sahne
+ayrı Node sürecinde ölçülür. Ortanca ve p95 süreler, süreç tepe RSS'i,
+alan, yoğunluk, bozulma, tarama tamamlanması ve kalite özeti hash'i
+JSON'a yazılır.
+
+| Sahne | Ortanca kalite önce → sonra | Ortanca tam örtüşme önce → sonra | Tepe RSS önce → sonra |
+| --- | ---: | ---: | ---: |
+| Tek tile | 32,0 → 24,1 ms | 11,4 → 5,9 ms | 180,7 → 181,1 MiB |
+| Dört UDIM | 27,4 → 23,6 ms | 10,4 → 5,4 ms | 200,5 → 179,4 MiB |
+
+Bu yerel ölçümde iki sahnenin kalite hash'i aynı kaldı. Etkileşimli
+bütçedeki örtüşme taraması her iki sahnede de tamamlandı. Ölçüm CPU
+kalite algoritmasına aittir; atlas GPU yüklemeleri ve yeni solver
+profilleri ayrı P5 teslimleri olarak ölçülür.

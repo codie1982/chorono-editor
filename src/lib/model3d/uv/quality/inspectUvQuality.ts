@@ -46,8 +46,8 @@ export function inspectUvQuality({ topology, faceIds, resolution, world, physica
   if (!Number.isFinite(anisotropyLimit) || anisotropyLimit < 1) throw new Error('Anisotropy limit must be at least 1.')
   if (targetDensity !== undefined && (!world || physical === false || !Number.isFinite(targetDensity) || targetDensity <= 0))
     throw new Error('A density reference requires positive px/m and a mesh world transform.')
-  const chosen = new Set(faceIds.length ? faceIds : Array.from(topology.faces.keys()))
-  if (!chosen.size || Array.from(chosen).some(id => !topology.faces.has(id))) throw new Error('Select measurable UV faces.')
+  const chosen = faceIds.length ? new Set(faceIds) : undefined
+  if (!topology.faces.size || faceIds.some(id => !topology.faces.has(id))) throw new Error('Select measurable UV faces.')
   const mesh = measureUvSurface(topology, resolution, world, packing)
   const islands = new Map(Array.from(topology.islands, ([id, ids]) => [
     id, { id, faces: ids.length, ...uvAreaTotals(ids.flatMap(face => mesh.get(face) ?? [])) },
@@ -56,8 +56,8 @@ export function inspectUvQuality({ topology, faceIds, resolution, world, physica
   const totalsSamples: UvMeasuredTriangle[] = []
   const picked: UvMeasuredTriangle['layout'][] = [], others: typeof picked = []
   const shape: WeightedSample[] = [], stretch: WeightedSample[] = [], faces: UvFaceQuality[] = []
-  for (const [id, samples] of Array.from(mesh)) {
-    const included = chosen.has(id)
+  for (const [id, samples] of mesh) {
+    const included = !chosen || chosen.has(id)
     for (const sample of samples) {
       if (!sample.issues.includes('invalid UV') && !sample.issues.includes('collapsed UV'))
         (included ? picked : others).push(sample.layout)
@@ -124,7 +124,7 @@ function weightedUvSamples(samples: WeightedSample[]) {
  * and winding issues are reported independently of mesh connectivity. */
 function uvSourceEdgeIssues(topology: UvTopology) {
   const issues = new Map<string, UvTriangleIssue[]>()
-  for (const edge of Array.from(topology.edges.values())) {
+  for (const edge of topology.edges.values()) {
     const [a, b] = edge.uses
     const issue = edge.uses.length > 2 ? 'nonmanifold source edge'
       : b && (a.from.vertexId !== b.to.vertexId || a.to.vertexId !== b.from.vertexId) ? 'inconsistent source winding' : undefined
