@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { DesktopMenuSlot, editorMenuAction } from '@/components/desktop/DesktopMenuBar'
 import { MODEL_VIEWPORT_TOOLS, type ModelViewportTool } from '@/lib/model3d/inspection/viewportTools'
+import type { ToolbarMenuSection } from '@/components/TopToolbar/DropdownButton'
 import { ModelViewportTools } from './ModelViewportTools'
 import type { ViewportToolbarEdge } from './modelViewportPreferences'
 import styles from './ModelViewport.module.css'
@@ -12,10 +13,10 @@ export type ModelViewportMenu = 'add' | 'settings'
 /** Keep menu triggers and overlays inside their own viewport. The active
  * visible pane supplies the desktop command slots and retains keyboard focus
  * when its popup is dismissed with Escape. */
-export function ModelViewportToolbar({ menu, onMenu, edge, tool, tools, onTool, selectionControls, add, settings, desktopCommands, onFrame }: {
+export function ModelViewportToolbar({ menu, onMenu, edge, tool, tools, onTool, selectionControls, add, settings, desktopCommands, modelingTools, onFrame }: {
   menu: ModelViewportMenu | null; onMenu(menu: ModelViewportMenu | null): void
   edge: ViewportToolbarEdge; tool: ModelViewportTool; onTool(tool: ModelViewportTool): void; selectionControls?: ReactNode
-  add: ReactNode; settings: ReactNode; desktopCommands: boolean; tools: typeof MODEL_VIEWPORT_TOOLS; onFrame?(): void
+  add: ReactNode; settings: ReactNode; desktopCommands: boolean; tools: typeof MODEL_VIEWPORT_TOOLS; modelingTools?: readonly ToolbarMenuSection[]; onFrame?(): void
 }) {
   const id = useId()
   const addTrigger = useRef<HTMLButtonElement>(null), settingsTrigger = useRef<HTMLButtonElement>(null), panel = useRef<HTMLElement>(null)
@@ -65,7 +66,7 @@ export function ModelViewportToolbar({ menu, onMenu, edge, tool, tools, onTool, 
     </section>}
     {desktopCommands && <>
       <DesktopMenuSlot name="Create" sections={[{ label: '3D objects', items: [editorMenuAction('Add 3D object…', () => onMenu('add'))] }]} />
-      <DesktopMenuSlot name="Tools" sections={[{ label: 'Viewport', items: [
+      <DesktopMenuSlot name="Tools" sections={[...(modelingTools ?? []), { label: 'Viewport', items: [
         ...tools.map(item => editorMenuAction(item.label, () => onTool(item.id))),
         editorMenuAction('Viewport settings…', () => onMenu('settings')),
       ] }]} />

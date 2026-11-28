@@ -22,6 +22,26 @@ o anki girdilerinden bağımsız bir kopya oluşturur. Kaynak ve kalan referansl
 aynı işlemde silmek mümkündür. Kaydet/aç ve Undo/Redo bağlantıyı korur.
 GLB, o anki değerlendirilmiş geometriyi dışa aktarır.
 
+## Tools, Grid Array ve Line Clone
+
+Modeling alanında masaüstü Tools ve viewport Object Tools menüleri aynı Clone,
+Reference Clone, Line Clone, Array ve Snap komutlarına bağlıdır. Shift+Cmd/Ctrl+A
+Array'i açar. Snap seçili nesne yokken de hazır edilebilir. Izgara ve açı/ölçek
+artımları 2D'deki sayısal snap çekirdeğini kullanır. 3D hedef edinme kamera
+projeksiyonu, derinlik ve görünürlük üzerinden yapılır.
+
+Grid Array, 2D satır/sütun sırasını her Y katmanında tekrar eder. X sütun, Z
+satır, Y katman eksenidir. İlk hücre mevcut nesnedir. Adım değerleri metre
+cinsinden world veya primary-object local eksenlere uygulanır.
+
+Line Clone, 2D toplam mesafe bölüşümünü XYZ bileşenlerine uygular. Number of
+clones değeri yeni nesneleri sayar. Draw span, XY/XZ/YZ düzleminde iki ray
+örneği alır ve aralarındaki world-metre farkını toplam mesafe olarak kullanır.
+Grid Snap açıksa iki uç hizalanır. Aynı ayar sayısal XYZ olarak girilebilir.
+Array ve Line Clone ortak önizleme, Copy/Reference Clone sahipliği ve 16 nesne
+bütçesini kullanır. Apply tek Undo komutu oluşturur. Geçici çizgi ve matrisler
+projeye yazılmaz.
+
 ## Mevcut Mirror'ın anlamı
 
 Object Mode'da seçilen native nesnenin Modifiers panelinden eklenen M01,
@@ -67,8 +87,8 @@ Bu plan yeni bir genel framework veya tüm eski kodun taşınmasını gerektirme
    aynı ayar sahibinden gelir. Yüz/normal hizalama ve gizli yüz edinme ayrı
    capability olarak tanımlanır. Snap konumsal hizalamadır; weld/topoloji değişimi
    üretmez. Perspektif/ortografik görünüm ve zoom'da ekran eşiği sınanır.
-3. **OBJ-ARRAY-3D-001 — Array Tool.** İlk profil linear ve radial; sonraki
-   genişleme grid/Path Array. Count'un kaynağı içerip içermediği açık olur.
+3. **OBJ-ARRAY-3D-001 — Array Tool.** Object Mode'da linear, radial ve grid uygulanır.
+   Path Array ayrı yol tüketicisidir. Count'un kaynağı içerip içermediği açık olur.
    XYZ adımı, local/world uzay, pivot/eksen/merkez ve incremental/total
    yorumu 2D'deki davranışla aynı kullanıcı dilini kullanır. Çoklu seçim
    tek grup olarak yerleşir. 360° dizide bitiş başlangıcı tekrarlamaz.

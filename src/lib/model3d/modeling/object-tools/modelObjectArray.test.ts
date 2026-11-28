@@ -54,6 +54,26 @@ describe('native Object Array using 2D Copy and shared M02 distribution', () => 
     expect(new Set(origins.map(p => Object.values(p).map(v => v.toFixed(8)).join(','))).size).toBe(4)
   })
 
+  it('orders the 3D grid columns, rows and levels, enforcing the count before realization', () => {
+    const data = source(), settings = { pattern: 'grid', columns: 2, rows: 2, levels: 2, stepX: 2, stepZ: -3, stepY: 4 }
+    const plan = prepareModelObjectArray(data, ['box'], settings)
+    expect(plan.placements.map(({ position }) => [position.x, position.y, position.z])).toEqual([
+      [2, 0, 0], [0, 0, -3], [2, 0, -3], [0, 4, 0], [2, 4, 0], [0, 4, -3], [2, 4, -3],
+    ])
+    expect(() => prepareModelObjectArray(data, ['box'], { ...settings, levels: 5 })).toThrow(/16 native-object/)
+    expect(() => prepareModelObjectArray(data, ['box'], { ...settings, levels: .5 })).toThrow(/whole counts/)
+  })
+
+  it('shares total-span distribution for XYZ line references and preserves links on portable reopen', () => {
+    const basis = scene(), settings = { mode: 'total', count: 4, stepX: 6, stepY: 3, stepZ: -9, cloneMode: 'reference' }
+    const command = makeModelObjectArrayCommand(basis, 'model', ['box'], settings)!, applied = command.execute(basis)
+    const result = parseSceneJson(JSON.stringify(applied), true).layers[0].model3d!.modeling!.objects.slice(1)
+    expect(result.map(object => object.position)).toEqual([{ x: 2, y: 1, z: -3 }, { x: 4, y: 2, z: -6 }, { x: 6, y: 3, z: -9 }])
+    expect(result.map(object => object.referenceOf)).toEqual(['box', 'box', 'box'])
+    expect(command.undo(applied)).toEqual(basis)
+    expect(command.execute(basis)).toEqual(applied)
+  })
+
   it('copies embedded/draft keys with linear offsets, independent IDs and unchanged time/easing; rejects radial transform keys', () => {
     const clip = { ...newTimeline(), id: 'clip', name: 'Move', tracks: [{ target: 'layers.content.model3d.modeling.objectsById.box.position.x', keyframes: [{ id: 'key', timeMs: 0, value: 1, easing: { type: 'linear' as const } }] }] }
     const data = { ...source(), animation: { version: 2 as const, activeClipId: 'clip', clips: [clip] } }, basis = scene(data)

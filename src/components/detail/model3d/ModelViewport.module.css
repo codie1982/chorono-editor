@@ -28,3 +28,9 @@
 .modelingComponentGroup button:hover { background:var(--desktop-raised,#19283c); }
 .modelingComponentGroup button[aria-pressed='true'] { background:var(--desktop-accent,#1e55d6); box-shadow:inset 0 -2px var(--desktop-focus,#84c1ff); }
 @container (max-width: 470px) { .modelingComponentGroup button { justify-content:center; padding:0 6px; } .modelingComponentGroup button span { display:none; } }
+
+
+.modelingTools { pointer-events:auto; border:1px solid var(--desktop-line,#32445d); border-radius:5px; background:var(--desktop-raised,#19283c); }
+.modelingTools > div > button { display:flex; align-items:center; gap:6px; min-height:28px; padding:0 7px; color:var(--desktop-text,#f1f5fa); font-size:12px; font-weight:600; }
+.modelingTools > div > button::after { content:''; width:5px; height:5px; border:solid currentColor; border-width:0 1px 1px 0; transform:rotate(45deg) translateY(-2px); }
+.modelingTools button:focus-visible { outline:2px solid var(--desktop-focus,#84c1ff); outline-offset:-2px; }

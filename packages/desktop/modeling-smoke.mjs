@@ -55,8 +55,18 @@ async function exerciseMeshContextMenu(page) {
   await canvas.locator('..').press('Shift+F10')
   await menu.getByRole('menuitem', { name: 'Array…', exact: true }).click()
   const array = page.getByRole('region', { name: 'Object Array', exact: true })
+  await array.getByLabel('Pattern', { exact: true }).selectOption('grid')
+  await expect(array.getByRole('status')).toHaveText('3 new objects · 16 object limit')
   await expect(array.getByRole('button', { name: 'Apply Array', exact: true })).toBeEnabled()
   await array.getByRole('button', { name: 'Cancel Array', exact: true }).click()
+  await chooseCommand(page, 'Tools', 'Enable 3D Snap')
+  await expect(viewport.getByRole('button', { name: 'Snap On', exact: true })).toBeVisible()
+  await chooseCommand(page, 'Tools', 'Line Clone…')
+  const line = page.getByRole('region', { name: 'Line Clone', exact: true })
+  await expect(line.getByRole('textbox', { name: 'Number of clones', exact: true })).toHaveValue('2')
+  await expect(line.getByRole('button', { name: 'Apply Line Clone', exact: true })).toBeEnabled()
+  await page.screenshot({ path: join(directory, 'line-clone-tools.png') })
+  await line.getByRole('button', { name: 'Cancel Line Clone', exact: true }).click()
   await canvas.locator('..').press('Shift+F10')
   await menu.getByRole('menuitem', { name: 'Edit Mesh', exact: true }).click()
   await expect(component).toHaveValue('vertex')
@@ -126,7 +136,8 @@ async function modelingSmoke() {
       const object = name === 'Shell' || name === 'Inset' ? 'Plane' : 'Box'
       await page.getByRole('treeitem', { name: object, exact: true }).click()
       if (name === 'Mirror') {
-        await page.getByRole('button', { name: 'Duplicate', exact: true }).click()
+        await page.getByRole('button', { name: 'Object Tools', exact: true }).click()
+        await page.getByRole('menuitem', { name: 'Clone', exact: true }).click()
         await page.getByRole('treeitem', { name: 'Box Copy', exact: true }).waitFor()
         await page.getByRole('button', { name: 'Undo', exact: true }).click()
         await page.getByRole('treeitem', { name: 'Box Copy', exact: true }).waitFor({ state: 'hidden' })
@@ -138,7 +149,7 @@ async function modelingSmoke() {
       if (name === 'Inset') {
         await exerciseMeshContextMenu(page)
         report.meshContextMenu = true
-        console.log('Packaged scene menu: view keys, Reference Clone, Array and Edit Mesh passed')
+        console.log('Packaged 3D tools: View, Reference Clone, Grid Array, Snap, Line Clone and Edit Mesh passed')
       }
       await page.getByRole('tab', { name: 'Modifiers', exact: true }).click()
       if (name === 'Skin') {

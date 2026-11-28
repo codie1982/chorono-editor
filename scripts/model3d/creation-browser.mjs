@@ -56,7 +56,8 @@ try {
       if (['rectangle', 'circle', 'ellipse'].includes(kind)) {
         await page.getByRole('treeitem', { name, exact: true }).click()
         await expect(page.getByRole('region', { name: 'Shape properties', exact: true })).toBeVisible()
-        await page.getByRole('button', { name: 'Duplicate', exact: true }).click()
+        await page.getByRole('button', { name: 'Object Tools', exact: true }).click()
+        await page.getByRole('menuitem', { name: 'Clone', exact: true }).click()
         await expect(page.getByRole('treeitem', { name: `${name} Copy`, exact: true })).toBeVisible()
         await page.getByRole('button', { name: 'Undo', exact: true }).click(); await page.getByRole('button', { name: 'Redo', exact: true }).click()
       }

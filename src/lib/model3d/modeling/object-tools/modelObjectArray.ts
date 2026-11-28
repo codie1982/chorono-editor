@@ -3,6 +3,8 @@ import type { Model3DData } from '../../types'
 import type { ModelVector } from '../../content/types'
 import { MAX_PRIMITIVE_OBJECTS } from '../poly/primitiveSource'
 import { resolvePrimitiveReference } from '../poly/primitiveReference'
+import type { ModelObjectCloneMode } from './copyModelObjects'
+import { assertModelObjectGrid, defaultModelObjectGrid, resolveModelObjectGrid, type ModelObjectGrid } from './modelObjectGrid'
 import { measureJson } from '../../../format/json'
 import { modelPlacementMatrix, modelScenePlacementMatrix } from './modelPlacementMatrix'
 import { assertModelArrayPattern, defaultModelArrayPattern, resolveModelArrayPattern, type ModelArrayPattern } from './modelArrayPattern'
@@ -13,7 +15,7 @@ export interface ModelObjectArrayPlacement {
   readonly matrix: readonly number[]
 }
 export interface ModelObjectArrayPlan {
-  readonly pattern: ModelArrayPattern; readonly space: 'world' | 'local'
+  readonly pattern: ModelArrayPattern | ModelObjectGrid; readonly space: 'world' | 'local'; readonly cloneMode: ModelObjectCloneMode
   readonly sourceIds: readonly string[]; readonly placements: readonly ModelObjectArrayPlacement[]
   readonly newObjects: number
 }
@@ -27,18 +29,20 @@ export interface ModelObjectArrayPlan {
  * No source mutation. Prepared matrices/records are runtime-only, never JSON. */
 export function prepareModelObjectArray(data: Model3DData, objectIds: readonly string[], values: Readonly<Record<string, unknown>> = {}): ModelObjectArrayPlan {
   if (!Array.isArray(objectIds) || objectIds.some(id => typeof id !== 'string') || objectIds.length > MAX_PRIMITIVE_OBJECTS) throw new Error('Array requires explicit native object IDs.')
-  const merged: Record<string, unknown> = { ...defaultModelArrayPattern, ...values }
-  const { space = 'world', ...pattern } = merged
-  assertModelArrayPattern(pattern)
+  const { space = 'world', cloneMode = 'copy', ...parameters } = values
+  const pattern = objectArrayPattern(parameters)
+  const count = pattern.pattern === 'grid' ? pattern.columns * pattern.rows * pattern.levels : pattern.count
+  if (cloneMode !== 'copy' && cloneMode !== 'reference') throw new Error('Choose Copy or Reference Clone.')
   const objects = data.modeling?.objects ?? [], sources = objectIds.map(id => objects.find(object => object.id === id))
   if (!['world', 'local'].includes(String(space)) || !objectIds.length || new Set(objectIds).size !== objectIds.length || sources.some(object => !object || object.frozen || object.visible === false)) throw new Error('Array requires selected visible, unfrozen native objects and world/local space.')
-  const selected = sources.map(object => object!), newObjects = selected.length * (pattern.count - 1)
+  const selected = sources.map(object => object!), newObjects = selected.length * (count - 1)
   if (objects.length + (data.shapes?.objects.length ?? 0) + newObjects > MAX_PRIMITIVE_OBJECTS) throw new Error('Array exceeds the 16 native-object production budget.')
-  const expanded = [...objects, ...Array.from({ length: pattern.count - 1 }, () => selected.map(object => resolvePrimitiveReference(object, objects))).flat()]
+  const effective = cloneMode === 'copy' ? selected.map(object => resolvePrimitiveReference(object, objects)) : []
+  const expanded = [...objects, ...Array.from({ length: count - 1 }, () => effective).flat()]
   const bytes = measureJson({ ...data.modeling, objects: expanded }, { maxBytes: 8 * 1024 ** 2, maxNodes: 800_000 }).utf8Bytes
   if (bytes + newObjects * 1024 > 8 * 1024 ** 2) throw new Error('Array exceeds the native source byte budget.')
   const reference = space === 'local' ? modelPlacementMatrix(selected[0]) : modelScenePlacementMatrix(data).invert()
-  const operations = resolveModelArrayPattern(pattern, reference)
+  const operations = pattern.pattern === 'grid' ? resolveModelObjectGrid(pattern, reference) : resolveModelArrayPattern(pattern, reference)
   const placements = operations.slice(1).flatMap((operation, offset) => selected.map(source => {
     const matrix = operation.clone().multiply(modelPlacementMatrix(source)), position = new Vector3(), q = new Quaternion(), s = new Vector3()
     matrix.decompose(position, q, s)
@@ -47,7 +51,20 @@ export function prepareModelObjectArray(data: Model3DData, objectIds: readonly s
       || Math.abs(s.x - s.y) + Math.abs(s.x - s.z) > 1e-8 || s.x < .001 || s.x > 1000 || position.toArray().some(value => Math.abs(value) > 1e5)) throw new Error('Array placement is outside native uniform-scale/position limits.')
     const angle = new Euler().setFromQuaternion(q, 'XYZ')
     return { index: offset + 1, sourceId: source.id, position: { x: position.x, y: position.y, z: position.z },
-      rotation: pattern.pattern === 'linear' ? { ...source.rotation } : { x: angle.x * 180 / Math.PI, y: angle.y * 180 / Math.PI, z: angle.z * 180 / Math.PI }, scale: source.scale, matrix: matrix.toArray() }
+      rotation: pattern.pattern === 'radial' ? { x: angle.x * 180 / Math.PI, y: angle.y * 180 / Math.PI, z: angle.z * 180 / Math.PI } : { ...source.rotation }, scale: source.scale, matrix: matrix.toArray() }
   }))
-  return { pattern, space: space as 'world' | 'local', sourceIds: [...objectIds], placements, newObjects }
+  return { pattern, cloneMode, space: space as 'world' | 'local', sourceIds: [...objectIds], placements, newObjects }
+}
+
+
+/** Parse only the active pattern. M02 retains its independent linear/radial schema. */
+function objectArrayPattern(parameters: Readonly<Record<string, unknown>>): ModelArrayPattern | ModelObjectGrid {
+  if (parameters.pattern === 'grid') {
+    const grid = { ...defaultModelObjectGrid, ...parameters }
+    assertModelObjectGrid(grid)
+    return grid
+  }
+  const pattern = { ...defaultModelArrayPattern, ...parameters }
+  assertModelArrayPattern(pattern)
+  return pattern
 }

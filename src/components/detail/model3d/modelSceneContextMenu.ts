@@ -16,6 +16,7 @@ export interface ModelSceneMenuOptions {
   onReferenceClone?(): void
   referenceCloneReason?: string
   onArray?(): void
+  onLineClone?(): void
   arrayReason?: string
   deleteReason?: string
   view?: MenuSubmenuItem
@@ -38,6 +39,8 @@ export function buildModelSceneContextMenu(options: ModelSceneMenuOptions): Menu
       disabledReason: options.duplicateReason, onSelect: options.onDuplicate }] : []),
     ...(options.onReferenceClone ? [{ kind: 'action' as const, label: 'Reference Clone', disabled: sourceDisabled || !!options.referenceCloneReason,
       disabledReason: options.referenceCloneReason, onSelect: options.onReferenceClone }] : []),
+    ...(options.onLineClone ? [{ kind: 'action' as const, label: 'Line Clone…', disabled: sourceDisabled || !!options.arrayReason,
+      disabledReason: options.arrayReason, onSelect: options.onLineClone }] : []),
     ...(options.onArray ? [{ kind: 'action' as const, label: 'Array…', disabled: sourceDisabled || !!options.arrayReason,
       disabledReason: options.arrayReason, onSelect: options.onArray }] : []),
     { kind: 'action', label: 'Select all scene objects', shortcut: '⌘A', disabled: selectableCount === 0, onSelect: options.onSelectAll },

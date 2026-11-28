@@ -1,3 +1,4 @@
+import type { ModelArrayTool } from './ModelObjectArrayTool'
 import type { MenuSubmenuItem } from '@/components/ui/ContextMenu'
 import { MODEL_VIEW_LABELS, type ModelViewPreset } from '@/lib/model3d/inspection/viewPresets'
 import { MODEL_VIEW_KEY_ACTIONS } from '@/lib/model3d/inspection/viewShortcuts'
@@ -5,7 +6,7 @@ import { MODEL_VIEW_KEY_ACTIONS } from '@/lib/model3d/inspection/viewShortcuts'
 /** View operations borrow the originating pane and its captured object target. */
 export interface ModelViewportContextActions {
   view: MenuSubmenuItem
-  openArray?(): void
+  openArray?(tool: ModelArrayTool): void
 }
 
 /** Offer existing camera operations in the viewport context menu. */

@@ -42,9 +42,13 @@ import { moveScenePointInView, projectScenePoint } from '@/lib/model3d/inspectio
 import { dragCameraTarget } from '@/lib/model3d/source/modelCameraAim'
 import { ModelCameraTargetHandle } from './ModelCameraTargetHandle'
 import { ModelingViewportControls, type ModelingContextControls } from './ModelingViewportControls'
-import { ModelSnapControls, defaultModelSnap } from './ModelSnapControls'
+import { ModelSnapControls, defaultModelSnap, type ModelSnapSettings } from './ModelSnapControls'
 import { prepareModelSnapEdit } from './modelSnapEdit'
-import { ModelObjectArrayTool } from './ModelObjectArrayTool'
+import { ModelObjectArrayTool, type ModelArrayTool } from './ModelObjectArrayTool'
+import { useModelLineClone } from './useModelLineClone'
+import DropdownButton, { type ToolbarMenuSection } from '@/components/TopToolbar/DropdownButton'
+import { editorMenuAction } from '@/components/desktop/DesktopMenuBar'
+import type { MenuActionItem } from '@/components/ui/ContextMenu'
 import { modelViewportViewMenu, type ModelViewportContextActions } from './modelViewportContextMenu'
 import { ModelObjectArrayPreview } from './ModelObjectArrayPreview'
 import type { ModelObjectArrayPlan } from '@/lib/model3d/modeling/object-tools/modelObjectArray'
@@ -106,7 +110,8 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   const [clipNear, setClipNear] = useState(.001), [clipFar, setClipFar] = useState(10000)
   const [hoveredAxis, setHoveredAxis] = useState<ModelAxis | null>(null), [activeAxis, setActiveAxis] = useState<ModelAxis | null>(null)
   const [snapSettings, setSnapSettings] = useState(defaultModelSnap), [snapHit, setSnapHit] = useState<ModelAxisSnap>()
-  const [arrayOpen, setArrayOpen] = useState(false)
+  const [arrayTool, setArrayTool] = useState<ModelArrayTool>()
+  const [snapOpen, setSnapOpen] = useState(false)
   const [arrayPreview, setArrayPreview] = useState<ModelObjectArrayPlan>()
   const size = viewportFrameSize(areaSize.width, areaSize.height, frameShape, outputAspect)
   const [requestedTool, setTool] = useState<ModelViewportTool>('select')
@@ -145,6 +150,10 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
     outputAspect, viewedSceneObjectId: previewSource?.id, rigPreview }
   const creation = useModelCreation(model, resource, lookup, view, size.width, size.height, !sourceDisabled && controls.active && controls.visible && workspace === 'modeling' && !editSelection, `${index}:${workspace}:${model.timeline?.id}:${model.playback.currentTimeMs}:${size.width}:${size.height}:${JSON.stringify(viewedCamera)}`, snapSettings, onCreated, onCreationActive)
   const data = creation.preview ?? sourceData
+  const line = useModelLineClone(data, JSON.stringify([arrayTool, editSelection?.objectId, modelingContext?.arrayObjectIds, controls.visible, sourceDisabled, viewedCamera, size.width, size.height]))
+  useEffect(() => {
+    if (editSelection || sourceDisabled || !controls.visible) { setArrayTool(undefined); setSnapOpen(false) }
+  }, [editSelection, sourceDisabled, controls.visible])
   const textureFaceTool = controls.visible && tool === 'select' && !sourceDisabled ? textureFacePick : undefined
   const surfaceTool = controls.visible && tool === 'select' && !sourceDisabled && resource?.inspector?.captureTextureSurface ? surfacePaint : undefined
   const surfaceStroke = useModelSurfacePaint(surfaceTool, size.width, size.height, viewedCamera, (target, w, h, bounds) =>
@@ -231,11 +240,48 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
    * when React has yet to commit the new scene selection. */
   const contextActions = (target?: ModelSelection): ModelViewportContextActions => ({
     view: modelViewportViewMenu(preset, () => frame(target && !selections.some(item => modelSelectionKey(item) === modelSelectionKey(target)) ? [target] : selections)),
-    openArray: modelingContext?.onArray && !editSelection ? () => {
-      model.playback.handlePause()
-      setArrayOpen(true)
-    } : undefined,
+    openArray: modelingContext?.onArray && !editSelection ? openArray : undefined,
   })
+  /** Open the existing pane-local Array owner for either entry point. */
+  function openArray(next: ModelArrayTool) {
+    if (sourceDisabled || model.editor.isTransactionActive()) return
+    model.playback.handlePause()
+    line.cancel()
+    setSnapOpen(false)
+    setArrayTool(next)
+  }
+
+  /** Close preview/line capture together and return to the viewport shortcuts. */
+  const closeArray = () => {
+    line.cancel()
+    setArrayTool(undefined)
+    host.current?.focus({ preventScroll: true })
+  }
+  const updateSnap = (next: ModelSnapSettings) => {
+    creation.cancel(false); gesture.current?.cancel(); line.cancel(); setSnapHit(undefined); setSnapSettings(next)
+  }
+  const showSnapSettings = (open: boolean) => {
+    setSnapOpen(open)
+    if (open && arrayTool) closeArray()
+  }
+  const objectTools: MenuActionItem[] = modelingContext ? [
+    { ...editorMenuAction('Clone', () => modelingContext.onDuplicate?.(), sourceDisabled || !!editSelection || !!modelingContext.duplicateReason),
+      shortcut: '⌘D', disabledReason: modelingContext.duplicateReason },
+    { ...editorMenuAction('Reference Clone', () => modelingContext.onReferenceClone?.(), sourceDisabled || !!editSelection || !!modelingContext.referenceCloneReason),
+      disabledReason: modelingContext.referenceCloneReason },
+    { ...editorMenuAction('Line Clone…', () => openArray('line'), sourceDisabled || !!editSelection || !!modelingContext.arrayReason),
+      disabledReason: modelingContext.arrayReason },
+    { ...editorMenuAction('Array…', () => openArray('array'), sourceDisabled || !!editSelection || !!modelingContext.arrayReason),
+      shortcut: '⇧⌘A', disabledReason: modelingContext.arrayReason },
+  ] : []
+  const modelingTools: ToolbarMenuSection[] = modelingContext ? [
+    { label: '3D Objects', items: objectTools },
+    { label: 'Snapping', items: [
+      editorMenuAction(snapSettings.enabled ? 'Disable 3D Snap' : 'Enable 3D Snap', () => updateSnap({ ...snapSettings, enabled: !snapSettings.enabled }), sourceDisabled || !!editSelection),
+      editorMenuAction('3D Snap Settings…', () => showSnapSettings(true), sourceDisabled || !!editSelection),
+    ] },
+  ] : []
+
   /** A menu selection changes only this pane. Source IDs are resolved from
    * the same scene even when two source objects share a name. */
   const chooseView = (value: string) => {
@@ -306,7 +352,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
     frame={frameShape} onFrame={setFrameShape} onUseView={() => onUseView(viewedCamera)} onFrameSelection={frame} />
   return <section aria-label={`3D viewport ${index + 1}`} className={styles.viewport} data-edge={pane.toolbar} data-active={controls.active}>
     <ModelViewportToolbar menu={menu} onMenu={setMenu} edge={pane.toolbar} tool={tool} tools={tools} onTool={chooseTool} add={addMenu} settings={settingsPanel}
-      desktopCommands={!!desktop && controls.active && controls.visible}
+      desktopCommands={!!desktop && controls.active && controls.visible} modelingTools={modelingTools}
       onFrame={(modelingContext || inspectionTask) && resource?.inspector ? () => frame() : undefined}
       selectionControls={!inspectionTask && !editSelection && tool === 'select' && <ModelSelectionControls style={selectionStyle} onStyle={setSelectionStyle} containment={containment} onContainment={setContainment} />} />
     <div ref={area} className={`relative flex-1 min-h-0 min-w-0 overflow-hidden ${modelingContext ? styles.modelingSurface : ''}`}>
@@ -318,6 +364,13 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
         if (creation.kind) return
         if (e.key === 'Escape' && uvSelection?.picking) { e.preventDefault(); uvSelection.onPick([], 'replace'); return }
         if (e.defaultPrevented) return
+        if (e.key === 'Escape' && (arrayTool || snapOpen)) {
+          e.preventDefault()
+          if (line.armed) line.cancel()
+          else if (arrayTool) closeArray()
+          else showSnapSettings(false)
+          return
+        }
         if (e.key === 'Escape' && editSelection && !sourceDisabled) { e.preventDefault(); onExitEditMode?.(); return }
         if (editSelection && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
           const component = meshModeShortcuts.find(({ key }) => key === e.key)
@@ -330,6 +383,11 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd' && modelingContext) {
           e.preventDefault(); e.stopPropagation()
           if (!editSelection && !sourceDisabled && !modelingContext.duplicateReason) modelingContext.onDuplicate?.()
+          return
+        }
+        if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'a' && modelingContext) {
+          e.preventDefault(); e.stopPropagation()
+          if (!editSelection && !modelingContext.arrayReason) openArray('array')
           return
         }
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); if (uvSelection?.picking) { uvSelection.onPick(uvComponentIds(uvSelection.topology, uvSelection.mode), 'replace'); return }
@@ -354,7 +412,15 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
         if (!action) return
         e.preventDefault(); e.stopPropagation(); action === 'frame' ? frame() : preset(action)
       }}>
-      <canvas ref={canvas} id={index === 0 ? 'model-detail-canvas' : `model-detail-canvas-${index + 1}`} aria-label="3D model view" className={`absolute inset-0 w-full h-full touch-none ${tool === 'pan' ? 'cursor-grab' : tool === 'orbit' ? 'cursor-move' : uvPicking || surfaceTool || textureFaceTool ? 'cursor-crosshair' : 'cursor-default'}`} onPointerDown={e => {
+      <canvas ref={canvas} id={index === 0 ? 'model-detail-canvas' : `model-detail-canvas-${index + 1}`} aria-label="3D model view" className={`absolute inset-0 w-full h-full touch-none ${line.armed ? 'cursor-crosshair' : tool === 'pan' ? 'cursor-grab' : tool === 'orbit' ? 'cursor-move' : uvPicking || surfaceTool || textureFaceTool ? 'cursor-crosshair' : 'cursor-default'}`} onPointerDown={e => {
+        if (line.armed && e.button === 0) {
+          host.current?.focus({ preventScroll: true })
+          if (!sourceDisabled && !gesture.current && !model.editor.isTransactionActive()) {
+            line.begin(e, { camera: viewedCamera, width: size.width, height: size.height, near: clipNear, far: clipFar, data },
+              snapSettings.enabled && snapSettings.grid ? measurement.gridBaseMeters : 0)
+          }
+          return
+        }
         if (creation.begin(e)) { host.current?.focus({ preventScroll: true }); return }
         if (!resource || gesture.current) return
         e.preventDefault(); host.current?.focus({ preventScroll: true })
@@ -437,6 +503,9 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
         {surfaceStroke.status}
       </p>}
       {uvSelection && <ModelUvViewportOverlay selection={uvSelection} faces={uvScreenFaces} width={size.width} height={size.height} />}
+      {line.guide && <svg aria-hidden="true" className="pointer-events-none absolute inset-0 z-[5] h-full w-full">
+        <line {...line.guide} stroke="#67e8f9" strokeWidth="2" strokeDasharray="5 3" />
+      </svg>}
       {arrayPreview && <ModelObjectArrayPreview data={data} plan={arrayPreview} camera={viewedCamera} width={size.width} height={size.height} clipNear={clipNear} clipFar={clipFar} />}
       <ModelCreationWire draft={creation.draft} data={sourceData} camera={viewedCamera} width={size.width} height={size.height} near={clipNear} far={clipFar} />
       <ModelCreationPanel tool={creation} measurement={measurement} onNumeric={() => { if (canvas.current) creation.numeric(canvas.current) }} />
@@ -445,7 +514,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
         mesh={objectMeshSnapshot(data.modeling.objects.find(object => object.id === editSelection.objectId)!)}
         projection={polyProjection} selection={editSelection} width={size.width} height={size.height} />}
       {rigInstanceId && jointPoints && <ModelRigOverlay projection={jointPoints} active={nativeRig?.activeBoneId ?? selection?.nodeId} width={size.width} height={size.height} />}
-      {!creation.kind && gizmo && selection && <ModelTransformOverlay gizmo={gizmo} camera={viewedCamera} tool={transformTool} primitive={primitive}
+      {!creation.kind && !line.armed && gizmo && selection && <ModelTransformOverlay gizmo={gizmo} camera={viewedCamera} tool={transformTool} primitive={primitive}
         canTransform={!!transformTool && (!!data.content || selection.instanceId === SCENE_OBJECT_SELECTION_INSTANCE)} width={size.width} height={size.height} hoveredAxis={hoveredAxis} activeAxis={activeAxis}
         onHover={setHoveredAxis} onBegin={beginGizmo} onNudge={nudge} />}
       {snapHit?.screen && <>
@@ -480,9 +549,13 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
         host.current?.focus({ preventScroll: true })
       },
     }} selection={editSelection} viewName={viewName}>
-      <ModelSnapControls settings={snapSettings} disabled={!primitive && !creation.kind || sourceDisabled} onChange={next => { creation.cancel(false); gesture.current?.cancel(); setSnapHit(undefined); setSnapSettings(next) }} />
-      {modelingContext.onArray && <ModelObjectArrayTool data={data} objectIds={modelingContext.arrayObjectIds ?? []} disabled={selections.some(s => s.instanceId === SHAPE_SELECTION_INSTANCE) ? 'Snapshot Shape curves into a mesh before Array.' : modelingContext.duplicateReason}
-        open={arrayOpen} onOpenChange={setArrayOpen} onPause={model.playback.handlePause} onApply={modelingContext.onArray} onPreview={setArrayPreview} />}
+      <div className={styles.modelingTools}>
+        <DropdownButton label="Object Tools" appearance="desktop-menu" sections={modelingTools} />
+      </div>
+      <ModelSnapControls settings={snapSettings} disabled={sourceDisabled} onChange={updateSnap} open={snapOpen} onOpenChange={showSnapSettings} />
+      {arrayTool && modelingContext.onArray && <ModelObjectArrayTool key={arrayTool} data={data} objectIds={modelingContext.arrayObjectIds ?? []}
+        disabled={sourceDisabled ? 'Finish the current edit first.' : modelingContext.arrayReason}
+        tool={arrayTool} line={line} paneSize={areaSize} onClose={closeArray} onApply={modelingContext.onArray} onPreview={setArrayPreview} />}
     </ModelingViewportControls>}
     </div>
   </section>

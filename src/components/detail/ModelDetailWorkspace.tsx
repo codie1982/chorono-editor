@@ -694,6 +694,8 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
   const contextTargets: ModelSceneDeletionTargets = contextMenu?.visibility && !contextSelections.length
     && contextMenu.visibility.kind === 'instance' && contextMenu.visibility.instanceId !== 'primary'
     ? { ...contextTargetSelections, instanceIds: [contextMenu.visibility.instanceId] } : contextTargetSelections
+  const referenceCloneReason = (targets: readonly ModelSelection[]) => targets.some(target => target.instanceId !== PRIMITIVE_SELECTION_INSTANCE)
+    ? 'Select native mesh objects to create a reference clone.' : duplicateReason(targets)
   const arrayReason = (targets: readonly ModelSelection[]) => targets.some(target => target.instanceId === SHAPE_SELECTION_INSTANCE)
     ? 'Snapshot Shape curves into a mesh before Array.' : duplicateReason(targets)
   const meshMenuTarget = contextMenu?.target ?? (contextSelections.length === 1 ? contextSelections[0] : undefined)
@@ -1018,7 +1020,8 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
         modelingContext={workspace === 'modeling' ? {
           activeObject, editingLocked: extrusion.active || polyTools.active || modifierTool.active, unavailable: meshEditReason(selectedNativeMesh, selections.length), onSelectComponent: changeEditMode,
           duplicateReason: duplicateReason(selections), onDuplicate: () => duplicateObjects(selections),
-          arrayObjectIds: selections.map(target => target.nodeId), onArray: arrayObjects,
+          referenceCloneReason: referenceCloneReason(selections), onReferenceClone: () => duplicateObjects(selections, 'reference'),
+          arrayReason: arrayReason(selections), arrayObjectIds: selections.map(target => target.nodeId), onArray: arrayObjects,
           onEdit: editing => editing ? enterMeshEdit(selectedPrimitive, selections.length) : setEditSelection(null),
         } : undefined}
         onOpenContextMenu={(target, x, y, anchor, actions) => openContextMenu(target, undefined, x, y, undefined, anchor, actions)}
@@ -1164,11 +1167,12 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
         selectionCount: contextSelections.length, selectableCount: visibleTargets.length,
         removableCount: contextTargets.primitiveIds.length + contextTargets.instanceIds.length + (contextTargets.sceneObjectIds?.length ?? 0),
         isolationActive: isolatedKeys !== undefined, sourceDisabled: stale, visibility: contextMenu.visibility,
-        view: contextMenu.actions?.view, onArray: contextMenu.actions?.openArray, arrayReason: arrayReason(contextSelections),
+        view: contextMenu.actions?.view, arrayReason: arrayReason(contextSelections),
+        onArray: contextMenu.actions?.openArray && (() => contextMenu.actions?.openArray?.('array')),
+        onLineClone: contextMenu.actions?.openArray && (() => contextMenu.actions?.openArray?.('line')),
         duplicateReason: duplicateReason(contextSelections), onDuplicate: () => duplicateObjects(contextSelections),
         onReferenceClone: () => duplicateObjects(contextSelections, 'reference'),
-        referenceCloneReason: contextSelections.some(target => target.instanceId !== PRIMITIVE_SELECTION_INSTANCE)
-          ? 'Select native mesh objects to create a reference clone.' : duplicateReason(contextSelections),
+        referenceCloneReason: referenceCloneReason(contextSelections),
         deleteReason: primitiveReferenceRemovalReason(data.modeling?.objects ?? [], new Set(contextTargets.primitiveIds)),
         editModeReason: meshEditReason(editTarget, meshMenuTargetCount), editing: !!editSelection && editSelection.objectId === editTarget?.id,
         onEditMode: () => {

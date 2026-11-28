@@ -51,7 +51,8 @@ try {
     const curve = ['rectangle', 'circle', 'ellipse'].includes(kind)
     if (curve) {
       await expect(page.getByRole('region', { name: 'Shape properties', exact: true })).toBeVisible()
-      await page.getByRole('button', { name: 'Duplicate', exact: true }).click(); await expect(page.getByRole('treeitem', { name: `${name} Copy`, exact: true })).toBeVisible()
+      await page.getByRole('button', { name: 'Object Tools', exact: true }).click()
+      await page.getByRole('menuitem', { name: 'Clone', exact: true }).click(); await expect(page.getByRole('treeitem', { name: `${name} Copy`, exact: true })).toBeVisible()
     }
     await workspace.getByRole('button', { name: 'Export', exact: true }).click()
     if (curve) await expect(page.getByRole('list', { name: 'GLB export blockers' })).toContainText('native Shape curve GLB export is not supported')

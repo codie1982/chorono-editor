@@ -9,7 +9,7 @@ import { parseTrackTarget } from '../../timeline/TrackTargetParser'
 import { makeModel3DContentCommand } from './Model3DContentCommand'
 import { modelArrayFields } from '../../model3d/modeling/object-tools/modelArrayPattern'
 
-/** Prepare one independent native Object Array for UI/MCP. Reuses Copy's
+/** Prepare a native Object Array for UI/MCP. The UI also supports grid and references. Reuses Copy's
  * payload/material/texture/key ownership, budgets and track remapping. IDs and
  * clips are allocated once and cached by this command across Redo. Linear
  * arrays preserve authored clips with one exact absolute-position offset.
@@ -23,7 +23,7 @@ export function makeModelObjectArrayCommand(scene: ChronoScene, layerId: string,
   if (!plan.newObjects) return null
   const map = Object.fromEntries(objectIds.map(id => [id, 'array_preview']))
   const assertTracks = (clips: readonly Timeline[], owner: string) => {
-    if (plan.pattern.pattern !== 'radial') return
+    if (plan.pattern.pattern !== 'radial' || plan.cloneMode === 'reference') return
     for (const clip of clips) for (const track of clip.tracks) {
       const path = parseTrackTarget(track.target)
       if (path?.entityType === 'layer' && path.entityId === owner && remapPrimitiveChannel(path.propertyPath, map) !== path.propertyPath
@@ -42,15 +42,15 @@ export function makeModelObjectArrayCommand(scene: ChronoScene, layerId: string,
   const base = makeModel3DContentCommand(scene, layerId, 'Array 3D objects', initial => {
     let result = initial
     for (const copy of copies) {
-      result = copyModelObjects(result, [{ sourceId: copy.placement.sourceId, id: copy.id }], copy.offset)
+      result = copyModelObjects(result, [{ sourceId: copy.placement.sourceId, id: copy.id }], copy.offset, plan.cloneMode)
       result = { ...result, modeling: { ...result.modeling!, objects: result.modeling!.objects.map(object => object.id !== copy.id ? object : { ...object,
         name: `${data.modeling!.objects.find(source => source.id === copy.placement.sourceId)!.name.slice(0, 69)} Array ${copy.placement.index + 1}`, position: copy.placement.position, rotation: copy.placement.rotation, scale: copy.placement.scale }) },
-        ...(result.animation && { animation: { ...result.animation, clips: copyModelTracks(result.animation.clips, MODEL_CONTENT_ROOT, copy.ids, copy.offset) } }) }
+        ...(plan.cloneMode === 'copy' && result.animation && { animation: { ...result.animation, clips: copyModelTracks(result.animation.clips, MODEL_CONTENT_ROOT, copy.ids, copy.offset) } }) }
     }
     return result
   })!
   let timelines = scene.timelines
-  for (const copy of copies) timelines = copyModelTracks(timelines, layerId, copy.ids, copy.offset)
+  if (plan.cloneMode === 'copy') for (const copy of copies) timelines = copyModelTracks(timelines, layerId, copy.ids, copy.offset)
   return { ...base, result: { createdObjectIds: copies.map(copy => copy.id) }, execute(current: ChronoScene) {
     if (current.timelines !== scene.timelines) throw new Error('The array clip source changed. Prepare Array again.')
     return { ...base.execute(current), timelines }

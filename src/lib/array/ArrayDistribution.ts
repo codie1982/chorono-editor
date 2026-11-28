@@ -5,3 +5,11 @@
 export function arraySpanStep(span: number, count: number, closed = false): number {
   return span / (closed ? count : Math.max(1, count - 1))
 }
+
+
+/** Row-major cells in a 2D slice. 3D grids repeat this order per level. */
+export function* arrayGridCells(columns: number, rows: number) {
+  for (let row = 0; row < rows; row++) {
+    for (let column = 0; column < columns; column++) yield { column, row, index: row * columns + column }
+  }
+}

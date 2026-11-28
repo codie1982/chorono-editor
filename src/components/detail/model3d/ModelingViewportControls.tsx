@@ -21,6 +21,9 @@ export interface ModelingContextControls {
   onSelectComponent(mode: PolySelectionMode): void
   duplicateReason?: string
   onDuplicate?(): void
+  referenceCloneReason?: string
+  onReferenceClone?(): void
+  arrayReason?: string
   arrayObjectIds?: readonly string[]
   onArray?(settings: Readonly<Record<string, unknown>>): boolean
 }
@@ -49,8 +52,6 @@ export function ModelingViewportControls({ context, selection, viewName, childre
       </button>)}
     </div>}
     {context.activeObject && <span className={styles.modelingObjectName} aria-label="Active object" title={context.activeObject}>{context.activeObject}</span>}
-    {!selection && context.onDuplicate && <button type="button" className={styles.modelingMode} title={context.duplicateReason ?? 'Duplicate selected native objects · ⌘D / Ctrl+D'}
-      disabled={!!context.duplicateReason} onClick={context.onDuplicate}>Duplicate</button>}
     {!selection && children}
   </div>
 }
