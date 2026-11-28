@@ -4,13 +4,16 @@ import type { UvCorner } from '../uvTopology'
 import type { UvEditRegion } from './uvDiskCharts'
 import { sameUvPoint, uvPinTargets } from './uvPinTargets'
 import { signedUvDoubleArea, type UvLayoutTriangle } from '../validateUvLayout'
-import { UvLocalGlobalSystem, uvChartGradients, type UvLocalGoal } from './UvLocalGlobalSystem'
+import { UvLocalGlobalSystem, uvChartGradients, type UvRelaxGoal as RigidRelaxGoal } from './UvLocalGlobalSystem'
+import { SlimUvSystem } from './SlimUvSystem'
 
-export type { UvLocalGoal, UvRelaxGoal } from './UvLocalGlobalSystem'
+export type UvRelaxGoal = RigidRelaxGoal | 'slim'
+export type UvLocalGoal = UvRelaxGoal | 'conformal'
 
 /** A connected local/global solve over one existing UV region. The source
  * UV area sets the reference ARAP scale unless a density target is supplied.
  * The angles objective instead allows the optimal uniform scale per triangle.
+ * Minimum stretch reweights the rotation fit with symmetric Dirichlet energy.
  * Local Unfold uses the linear conformal energy with existing UV constraints.
  * An orientation-specific solve preserves a fully mirrored island. Candidate
  * steps are detached and must pass the caller's full-layout validation.
@@ -18,7 +21,7 @@ export type { UvLocalGoal, UvRelaxGoal } from './UvLocalGlobalSystem'
 export class RelaxUvRegion {
   private readonly triangles: ReturnType<typeof uvChartGradients>
   private readonly orientation: UvWinding
-  readonly fit: UvLocalGlobalSystem
+  readonly fit: UvLocalGlobalSystem | SlimUvSystem
   readonly startingPoints: readonly UvPoint[]
   readonly mobility: readonly number[]
   readonly surfaceDoubleArea: number
@@ -51,8 +54,9 @@ export class RelaxUvRegion {
     this.surfaceDoubleArea = this.triangles.reduce((sum, triangle) => sum + triangle.doubleArea, 0)
     const referenceScale = targetScale ?? Math.sqrt(this.uvDoubleArea(points) * metric[0] * metric[1] / this.surfaceDoubleArea)
     if (!(referenceScale > 0) || !Number.isFinite(referenceScale)) throw new Error('Relax needs nonzero UV area.')
-    this.fit = new UvLocalGlobalSystem(this.triangles, points.length, { fixed, soft, metric,
-      origin: points[0], orientation: this.orientation, goal, referenceScale })
+    const fit = { fixed, soft, metric, origin: points[0], orientation: this.orientation, referenceScale }
+    this.fit = goal === 'slim' ? new SlimUvSystem(this.triangles, fit)
+      : new UvLocalGlobalSystem(this.triangles, points.length, { ...fit, goal })
   }
 
   /** Build the oriented UV draw triangles for validation in the whole layout. */

@@ -3,6 +3,7 @@ import { signedUvDoubleArea, validateUnwrappedUv } from '../validateUvLayout'
 import { uvChartLayout, type UvDiskChart } from './uvDiskCharts'
 import { UvLocalGlobalSystem, uvChartGradients } from './UvLocalGlobalSystem'
 import { SlimUvSystem } from './SlimUvSystem'
+import { uvLayoutStepLimit } from './uvStepLimit'
 import { uvPinTargets } from './uvPinTargets'
 import { solveConvexUv } from './solveConvexUv'
 import type { PreparedLscmChart } from './solveLscm'
@@ -29,7 +30,7 @@ export function refineUvDisk(chart: UvDiskChart, lscm: PreparedLscmChart,
   const referenceScale = Math.sqrt(uvArea * metric[0] * metric[1] / surfaceArea)
   if (!(referenceScale > 0) || !Number.isFinite(referenceScale)) throw new Error(`${profile.toUpperCase()} needs a finite nonzero UV scale.`)
   const options = { fixed, soft, metric, origin: points[0], referenceScale }
-  const fit = profile === 'slim' ? new SlimUvSystem(triangles, options)
+  const fit = profile === 'slim' ? new SlimUvSystem(triangles, { ...options, orientation: 1 })
     : new UvLocalGlobalSystem(triangles, points.length, { ...options, orientation: 1, goal: 'shape' })
   const initialEnergy = fit.energy(points)
   const tolerance = Math.max(1e-28, initialEnergy * 1e-8)
@@ -39,7 +40,8 @@ export function refineUvDisk(chart: UvDiskChart, lscm: PreparedLscmChart,
   for (; passes < budget; passes++) {
     const proposal = fit.propose(points)
     const proposalEnergy = fit.energy(proposal)
-    const start = fit instanceof SlimUvSystem ? fit.stepLimit(points, proposal) : 1
+    const start = profile === 'slim'
+      ? uvLayoutStepLimit(uvChartLayout(chart, points), uvChartLayout(chart, proposal)) : 1
     if (start === 1 && Math.abs(energy - proposalEnergy) <= tolerance) {
       converged = true
       break

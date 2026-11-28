@@ -1193,3 +1193,50 @@ Checker önizlemesi, Apply, Cancel, Undo ve Redo dört profilde de
 doğrulandı. Dört GLB aynı konum ve üçgen sırasını, profile özgü UV
 koordinatlarıyla taşıdı. Regresyonda 649 dosyada 4534 test
 geçti. Tip kontrolü, MCP ve üretim derlemeleri tamamlandı.
+
+## P5 altıncı teslim · İleri Relax
+
+**UV → UV Relax → Relax goal → Minimum stretch (SLIM)** mevcut
+geçerli UV'leri simetrik Dirichlet enerjisiyle düzeltir.
+**Keep island boundaries**, **Relax strength**, **Relax iterations**
+ve kalibre edilmiş sahnede **Set target density** kullanılabilir.
+**Preview Relax** aynı Worker üzerinden çalışır. **Apply Relax** tek
+Undo adımı yazar ve **Cancel Relax** önceki UV'leri gösterir.
+
+U03 ve T20 kapsamındaki bu profil, açılımda kullanılan `SlimUvSystem`'i
+`RelaxUvRegion` içindeki mevcut UV'ler, pinler ve doğru yönle çalıştırır.
+Ayna yönlü adada hem Jacobian hem seyrek satırların U katsayıları yansır.
+Kare texel uzayındaki referans ölçek başlangıç UV alanından veya
+fiziksel yoğunluk hedefinden alınır. Hard pinler, seçilmeyen bağlı
+yüzlerin kenarları ve açıkken ada sınırları sabit kalır. Soft pinler
+ağırlıklı hedeflerdir.
+
+Ortak `uvLayoutStepLimit`, hareketi kaynak köşelerine uygulanan ofsetler
+ve etki ağırlıklarından sonra sınırlar. Determinantın ilk pozitif
+kökünden önce durur. Sonraki geri izlemeli arama gerçek enerjiyi,
+yönü ve seçilmeyen yüzlerle çakışmayı denetler. Geçerli başlangıç
+ve azalan enerji akışı şartnamenin §6.4 sözleşmesini izler.
+[Rabinovich vd., §§4 ve 6.1](https://cims.nyu.edu/gcl/papers/SLIM2017.pdf)
+
+P5 açılım karşılaştırmasındaki aynı 288 üçgenli portatif proje
+Chromium'daki üretim editöründe ölçüldü. Üç Relax hedefi için
+kaynak UV, 1024 × 1024 ölçüm, 1 güç, 24 geçiş bütçesi, 48 sabit
+sınır vertex'i ve bir merkez hard pin aynı tutuldu.
+
+| Ölçüm | Başlangıç | Shape and scale | Angles | Minimum stretch |
+| --- | ---: | ---: | ---: | ---: |
+| Anizotropi P95 | 5,021× | 4,513× | 4,527× | 3,778× |
+| Alan bozulması P95 | 1,912× | 1,917× | 5,207× | 1,870× |
+| Göreli açı hatası RMS | %104,925 | %65,281 | %59,539 | %64,052 |
+| Göreli kenar uzunluğu hatası RMS | %75,309 | %33,340 | %40,739 | %33,043 |
+| Simetrik Dirichlet enerjisi | 3,530 | 1,599 | 2,519 | 1,513 |
+| Yüz sorunu | 0 | 0 | 0 | 0 |
+| Çakışan yüz çifti | 0 | 0 | 0 | 0 |
+
+Anizotropi, alan ve geçerlilik UV Quality panelinden okundu.
+GLB açı, kenar ve normalize Dirichlet ölçümleri önceki SLIM
+karşılaştırmasının yöntemini kullanır. GLB çizim akışında geometri,
+48 sınır UV'si ve merkez hard pini kaynakla eşleşti. Üç Relax
+hedefinde Checker önizlemesi, Apply, Cancel, Undo ve Redo doğrulandı.
+649 dosyada 4537 regresyon testi geçti. Tip kontrolü, MCP ve
+üretim derlemeleri tamamlandı.

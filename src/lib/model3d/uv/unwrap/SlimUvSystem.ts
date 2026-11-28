@@ -1,4 +1,4 @@
-import type { UvPoint } from '../modelUvChannels'
+import type { UvPoint, UvWinding } from '../modelUvChannels'
 import { ConstrainedUvSystem } from './ConstrainedUvSystem'
 import type { UvLinearRow } from './sparseLeastSquares'
 import { uvPinEnergy, type UvWeightedTarget } from './uvPinTargets'
@@ -11,11 +11,13 @@ interface SlimUvOptions {
   readonly metric: UvPoint
   readonly origin: UvPoint
   readonly referenceScale: number
+  readonly orientation: UvWinding
 }
 
 /** Own the reweighted local/global fit for symmetric Dirichlet SLIM.
  * Positions are borrowed authored UVs. Jacobians use square texels relative
- * to one chart scale. Sparse row weights and the eliminated system are
+ * to one chart scale. A mirrored region reflects U during the fit, including
+ * the coefficients of its authored U variables. Sparse row weights and the eliminated system are
  * rebuilt for each proxy while corner indices and reference geometry stay
  * fixed. Returned coordinates are detached and still need layout validation.
  * Rabinovich et al., ACM TOG 36(2), §§4, 6.1 and Eq. 32.
@@ -34,7 +36,7 @@ export class SlimUvSystem {
    * On an ill-conditioned chart the bounded CG iterate is a proposal;
    * the caller only accepts it after testing the true energy and winding. */
   propose(points: readonly UvPoint[]): readonly UvPoint[] {
-    const { fixed, soft, metric, origin, referenceScale } = this.options
+    const { fixed, soft, metric, origin, referenceScale, orientation } = this.options
     const rows: UvLinearRow[] = [], rhs: number[] = []
     this.triangles.forEach((triangle, index) => {
       const [a, b, c, d] = this.jacobian(triangle, points)
@@ -42,8 +44,8 @@ export class SlimUvSystem {
       const scale = referenceScale * Math.sqrt(triangle.doubleArea)
       const indices = this.triangleColumns[index]
       for (const [u, v] of [[weightU, cross], [cross, weightV]]) {
-        rows.push({ indices, weights: triangle.dx.flatMap(gradient => [u * gradient, v * gradient]) },
-          { indices, weights: triangle.dy.flatMap(gradient => [u * gradient, v * gradient]) })
+        rows.push({ indices, weights: triangle.dx.flatMap(gradient => [orientation * u * gradient, v * gradient]) },
+          { indices, weights: triangle.dy.flatMap(gradient => [orientation * u * gradient, v * gradient]) })
         rhs.push(scale * (u * cos + v * sin), scale * (v * cos - u * sin))
       }
     })
@@ -75,16 +77,10 @@ export class SlimUvSystem {
     return distortion * referenceScale ** 2 + uvPinEnergy(points, soft, metric)
   }
 
-  /** Limit the step before the first determinant zero on any triangle path. */
-  stepLimit(points: readonly UvPoint[], proposal: readonly UvPoint[]): number {
-    return this.triangles.reduce((limit, triangle) =>
-      Math.min(limit, .8 * firstSlimCollapse(this.jacobian(triangle, points), this.jacobian(triangle, proposal))), 1)
-  }
-
   /** Divide the area-weighted Jacobian by reference texel scale and area. */
   private jacobian(triangle: UvGradientTriangle, points: readonly UvPoint[]): UvJacobian {
-    const { origin, metric, referenceScale } = this.options
-    const [a, b, c, d] = uvJacobian(triangle, points, origin, metric, 1)
+    const { origin, metric, referenceScale, orientation } = this.options
+    const [a, b, c, d] = uvJacobian(triangle, points, origin, metric, orientation)
     const scale = referenceScale * Math.sqrt(triangle.doubleArea)
     return [a / scale, b / scale, c / scale, d / scale]
   }
@@ -112,23 +108,4 @@ function slimProxy(a: number, b: number, c: number, d: number) {
 function slimWeight(singularValue: number): number {
   const inverse = 1 / singularValue
   return Math.sqrt(1 + inverse * (1 + inverse * (1 + inverse)))
-}
-
-/** First positive determinant root along J(t) = start + t (end − start).
- * The stable quadratic formula also detects a double root between two
- * positive end determinants. Infinity means the path has no such root. */
-export function firstSlimCollapse([a, b, c, d]: UvJacobian, end: UvJacobian): number {
-  const da = end[0] - a, db = end[1] - b, dc = end[2] - c, dd = end[3] - d
-  const quadratic = da * dd - db * dc
-  const linear = a * dd + da * d - b * dc - db * c
-  const constant = a * d - b * c
-  if (quadratic === 0) return linear < 0 ? -constant / linear : Infinity
-  const product = 4 * quadratic * constant
-  const discriminant = linear ** 2 - product
-  const roundoff = 8 * Number.EPSILON * (linear ** 2 + Math.abs(product))
-  if (discriminant < -roundoff) return Infinity
-  const root = Math.sqrt(Math.max(0, discriminant))
-  const q = -.5 * (linear + (linear >= 0 ? root : -root))
-  const first = q / quadratic, second = constant / q
-  return Math.min(first > 0 ? first : Infinity, second > 0 ? second : Infinity)
 }

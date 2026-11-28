@@ -11,7 +11,7 @@ import { moveUvPinTargets } from './liveUvUnwrapProtocol'
 import { validateUnwrappedUv } from '../validateUvLayout'
 import { inspectUvQuality } from '../quality/inspectUvQuality'
 import { solveAbfAngles } from './solveAbfAngles'
-import { firstSlimCollapse } from './SlimUvSystem'
+import { firstUvCollapse } from './uvStepLimit'
 
 const positions: readonly UvPosition[] = [[0, 0, 0], [2, 0, 0], [2, 1, 0], [0, 1, 0]]
 const points: readonly UvPoint[] = [[0, 0], [1, .1], [1, 1], [.2, .75]]
@@ -250,10 +250,11 @@ describe('P5 unwrap profiles', () => {
 
   it('SLIM detects the first collapse even when the proposed endpoint has positive winding', () => {
     const start = [1, 0, 0, 1] as const
-    expect(firstSlimCollapse(start, [-1, 0, 0, -1])).toBe(.5)
-    expect(firstSlimCollapse(start, [-3, 0, 0, -1])).toBe(.25)
-    expect(firstSlimCollapse(start, [-1, 0, 0, 1])).toBe(.5)
-    expect(firstSlimCollapse(start, [2, 0, 0, 2])).toBe(Infinity)
+    expect(firstUvCollapse(start, [-1, 0, 0, -1])).toBe(.5)
+    expect(firstUvCollapse(start, [-3, 0, 0, -1])).toBe(.25)
+    expect(firstUvCollapse(start, [-1, 0, 0, 1])).toBe(.5)
+    expect(firstUvCollapse([-1, 0, 0, 1], [1, 0, 0, 1])).toBe(.5)
+    expect(firstUvCollapse(start, [2, 0, 0, 2])).toBe(Infinity)
   })
 
   it.each(['arap', 'slim'] as const)('%s reduces high-percentile area distortion without new seams or invalid triangles', method => {
