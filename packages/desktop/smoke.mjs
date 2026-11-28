@@ -4035,20 +4035,6 @@ async function exerciseUvAtlasReference(application, page, profile, screenshot, 
     }
   }
   const reference = () => svg.locator('[data-uv-atlas-reference] img')
-  const imageFile = async (name, colors) => {
-    const encoded = await page.evaluate(colors => {
-      const canvas = document.createElement('canvas')
-      canvas.width = 192
-      canvas.height = 96
-      const context = canvas.getContext('2d')
-      colors.forEach((color, index) => {
-        context.fillStyle = color
-        context.fillRect(index % 2 * 96, Math.floor(index / 2) * 48, 96, 48)
-      })
-      return canvas.toDataURL().split(',')[1]
-    }, colors)
-    return { name, mimeType: 'image/png', buffer: Buffer.from(encoded, 'base64') }
-  }
   const openImage = async (label, file) => {
     const [dialog] = await Promise.all([
       page.waitForEvent('filechooser'), display.getByRole('button', { name: label, exact: true }).click(),
@@ -4062,7 +4048,7 @@ async function exerciseUvAtlasReference(application, page, profile, screenshot, 
   const checker = display.getByRole('checkbox', { name: 'Checker background', exact: true })
   await checker.check()
   await expectColors([[45, 45], [72, 45]], [[20, 35, 56, 255], [39, 56, 80, 255]])
-  const first = await imageFile('atlas-direction.png', ['#c76f31', 'transparent', '#276893', '#4ca183'])
+  const first = await textureImageFixture(page, 'atlas-direction.png', ['#c76f31', 'transparent', '#276893', '#4ca183'])
   await openImage('Open reference image', first)
   await display.getByText('atlas-direction.png · 192 × 96 px · Tile 1001', { exact: true }).waitFor()
   await reference().waitFor()
@@ -4089,7 +4075,7 @@ async function exerciseUvAtlasReference(application, page, profile, screenshot, 
   await tile.selectOption('1002')
   await reference().waitFor({ state: 'detached' })
   await svg.locator('[data-uv-atlas-checker="1002"]').waitFor({ state: 'attached' })
-  const replacement = await imageFile('atlas-tile-1002.png', ['#285f84', '#a9325e', '#c69c46', '#7c8a59'])
+  const replacement = await textureImageFixture(page, 'atlas-tile-1002.png', ['#285f84', '#a9325e', '#c69c46', '#7c8a59'])
   await openImage('Replace reference image', replacement)
   await display.getByText('atlas-tile-1002.png · 192 × 96 px · Tile 1002', { exact: true }).waitFor()
   await svg.locator('[data-uv-atlas-reference="1002"] img').waitFor()
@@ -4126,6 +4112,135 @@ async function exerciseUvAtlasReference(application, page, profile, screenshot, 
   await mode('2D Graphics')
   await openUvVerificationProject(page, previousProject)
   console.log('UV atlas reference: oriented pixels, checker visibility, failed replacement, UDIM and compact UI verified. GLB, project and history unchanged.')
+}
+
+/** Encode a directional PNG for real native file-picker tests. */
+async function textureImageFixture(page, name, colors) {
+  const encoded = await page.evaluate(colors => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 192
+    canvas.height = 96
+    const context = canvas.getContext('2d')
+    colors.forEach((color, index) => {
+      context.fillStyle = color
+      context.fillRect(index % 2 * 96, Math.floor(index / 2) * 48, 96, 48)
+    })
+    return canvas.toDataURL().split(',')[1]
+  }, colors)
+  return { name, mimeType: 'image/png', buffer: Buffer.from(encoded, 'base64') }
+}
+
+/** Exercise the existing project import and relink path on two independent
+ * Texture Sets that share an authored material. Reopen their portable data. */
+async function exerciseTextureSetSources(application, page, profile, screenshot, previousProject) {
+  const name = 'Texture source doors'
+  const { modes, go, pickDoor, detail } = await prepareImportedUvDoors(page, profile, name)
+  await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
+  const projectTree = page.getByRole('region', { name: 'Project tree', exact: true })
+  const projectRow = projectTree.getByRole('button', { name, exact: true })
+  await projectTree.getByRole('button', { name: `Expand ${name}`, exact: true }).click()
+  const entry = projectRow.locator('xpath=ancestor::li[1]')
+  await entry.locator('[data-project-model-group="textures"]').click()
+  const file = (filename, color) => textureImageFixture(page, filename, [color, color, color, color])
+  const images = await Promise.all([
+    file('copper-source.png', '#b44c30'), file('jade-source.png', '#28775a'), file('rough-source.png', '#6d6d6d'),
+  ])
+  const [picker] = await Promise.all([page.waitForEvent('filechooser'), projectTree.getByRole('button', { name: 'Add files…', exact: true }).click()])
+  await picker.setFiles(images)
+  for (const image of images) await entry.getByRole('button', { name: image.name, exact: true }).waitFor()
+  const before = await saveProject(application, page, join(profile, 'texture-sources-before.chorono.json'))
+  const assets = Object.fromEntries(images.map(image => [image.name, before.assets.find(asset => asset.name === image.name)?.id]))
+  assert.ok(Object.values(assets).every(Boolean))
+
+  const scenes = page.getByRole('list', { name: 'Project 3D scenes', exact: true })
+  const openScene = () => scenes.getByRole('button', { name, exact: true }).dblclick()
+  await openScene()
+  const controls = page.getByRole('region', { name: 'Texture Set', exact: true })
+  const preview = page.getByRole('region', { name: 'Texture preview', exact: true })
+  const combobox = label => controls.getByRole('combobox', { name: label, exact: true })
+  const number = label => controls.getByRole('textbox', { name: label, exact: true })
+  const editButton = label => page.getByRole('button', { name: label, exact: true }).last()
+  const chooseImage = (channel, name) => combobox(`${channel} source`).selectOption({ label: name })
+  const createSet = () => controls.getByRole('button', { name: 'Create Texture Set', exact: true }).click()
+  const verifyImage = async (name, expected) => {
+    const image = preview.getByRole('img', { name: `${name} preview`, exact: true })
+    await image.waitFor()
+    assert.deepEqual(await image.evaluate(canvas => [...canvas.getContext('2d').getImageData(256, 256, 1, 1).data]), expected)
+  }
+
+  await pickDoor('Door A')
+  await go('Texture')
+  await createSet()
+  await enterNumber(number('Texture set width'), 2048)
+  await enterNumber(number('Texture set height'), 1024)
+  await chooseImage('Base color', 'copper-source.png')
+  await verifyImage('copper-source.png', [180, 76, 48, 255])
+  assert.equal(await combobox('Texture set UV channel').inputValue(), 'uv_source0')
+
+  await pickDoor('Door B')
+  await createSet()
+  await combobox('Texture set UV channel').selectOption(detail)
+  await chooseImage('Base color', 'jade-source.png')
+  await verifyImage('jade-source.png', [40, 119, 90, 255])
+  await combobox('Texture set channel').selectOption({ label: 'Roughness · Linear' })
+  await chooseImage('Roughness', 'rough-source.png')
+  await verifyImage('rough-source.png', [109, 109, 109, 255])
+  await combobox('Texture set channel').selectOption({ label: 'Base color · sRGB' })
+
+  await pickDoor('Door A')
+  await chooseImage('Base color', 'jade-source.png')
+  await verifyImage('jade-source.png', [40, 119, 90, 255])
+  await editButton('Undo').press('Enter')
+  await verifyImage('copper-source.png', [180, 76, 48, 255])
+  await editButton('Redo').press('Enter')
+  await verifyImage('jade-source.png', [40, 119, 90, 255])
+  await editButton('Undo').press('Enter')
+  await verifyImage('copper-source.png', [180, 76, 48, 255])
+  if (screenshot) {
+    const toasts = page.getByTitle('Dismiss', { exact: true })
+    await toasts.evaluateAll(buttons => buttons.forEach(button => button.click()))
+    await toasts.first().waitFor({ state: 'detached' })
+    await page.screenshot({ path: join(desktopOutput, '3d-texture-set-sources.png'), animations: 'disabled' })
+  }
+
+  await resizeWindow(application, page, 820, 620)
+  const panels = page.getByRole('tablist', { name: '3D panels', exact: true })
+  await panels.getByRole('tab', { name: 'Inspector', exact: true }).click()
+  assert.equal(await combobox('Base color source').inputValue(), assets['copper-source.png'])
+  if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-texture-set-compact.png'), animations: 'disabled' })
+  await panels.getByRole('tab', { name: 'Texture Preview', exact: true }).click()
+  await verifyImage('copper-source.png', [180, 76, 48, 255])
+  await resizeWindow(application, page, 1440, 900)
+
+  await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
+  const savedPath = join(profile, 'texture-sources.chorono.json')
+  const saved = await saveProject(application, page, savedPath)
+  if (screenshot) await writeFile(join(desktopOutput, 'texture-sources.chorono.json'), await readFile(savedPath))
+  const data = project => project.projectModelScenes.find(item => item.name === name).model3d
+  const [a, b] = data(saved).textureSets.sets
+  assert.notEqual(a.id, b.id)
+  assert.notEqual(a.assignment.nodeId, b.assignment.nodeId)
+  assert.equal(a.assignment.instanceId, b.assignment.instanceId)
+  assert.equal(a.assignment.revision, b.assignment.revision)
+  assert.deepEqual([a.uvChannelId, a.resolution, a.images], ['uv_source0', [2048, 1024], { map: assets['copper-source.png'] }])
+  assert.deepEqual([b.uvChannelId, b.images], [detail, { map: assets['jade-source.png'], roughnessMap: assets['rough-source.png'] }])
+  assert.deepEqual(data(saved).content, data(before).content)
+  for (const id of Object.values(assets)) assert.ok(saved.assets.find(asset => asset.id === id).url.startsWith('data:image/png;base64,'))
+
+  await modes.getByRole('button', { name: '2D Graphics', exact: true }).click()
+  await openUvVerificationProject(page, savedPath)
+  await modes.getByRole('button', { name: '3D Modeling', exact: true }).click()
+  await openScene()
+  await pickDoor('Door B')
+  await go('Texture')
+  assert.equal(await combobox('Texture set UV channel').inputValue(), detail)
+  await verifyImage('jade-source.png', [40, 119, 90, 255])
+  await combobox('Texture set channel').selectOption({ label: 'Roughness · Linear' })
+  await verifyImage('rough-source.png', [109, 109, 109, 255])
+  await page.getByRole('button', { name: /Back$/ }).click()
+  await modes.getByRole('button', { name: '2D Graphics', exact: true }).click()
+  await openUvVerificationProject(page, previousProject)
+  console.log('Texture Set sources: project PNG import, independent door assignments, UV and typed channel links, relink Undo/Redo, and portable reopen verified.')
 }
 
 /** Verify the 2D rail's keyboard navigation, menu parity and left popover. */
@@ -4608,6 +4723,7 @@ async function smoke() {
     await exerciseUvMip(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
     await exerciseUvPackCheckpoint(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
     await exerciseUvAtlasReference(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
+    await exerciseTextureSetSources(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
     await page.getByRole('status', { name: 'Local recovery' }).filter({ hasText: 'Saved locally' }).waitFor()
     await application.close()
     application = undefined

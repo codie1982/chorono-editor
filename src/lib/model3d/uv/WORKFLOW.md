@@ -616,3 +616,32 @@ tile'ını ve kompakt görünümü ölçer. GLB, kaydedilebilir 3D kaynak, katma
 varlık listesi ve Undo/Redo durumu görünüm değişikliklerinden önce ve
 sonra karşılaştırılır. Düzenlenebilir proje görseli ve Texture Set
 bağlantıları P3'ün sonraki teslimindedir.
+
+## P3 ikinci teslim · Kalıcı Texture Set ve proje görseli
+
+Proje ağacında 3D sahnenin **Textures** klasörüne **Add files…** ile
+harici bir görsel ekle. Modeli aç, yüzeyi seç ve **Texture → Texture Set**
+bölümünden bir materyal ataması seç. **Create Texture Set** o atamanın
+UV kanalını, üretim çözünürlüğünü ve kanal başına proje görselini
+kaydeder. Aynı materyali paylaşan iki atama ayrı set, UV kanalı ve
+görsel kaynakları kullanabilir.
+
+**Texture set channel** seçimi Base color ve Emission için sRGB,
+Normal, Roughness, Metallic ve Occlusion için Linear etiketlerini
+kullanır. Kanalın **source** listesinden başka bir proje görseli seçmek
+aynı Texture Set kimliğindeki bağlantıyı değiştirir. Texture Preview
+seçili kaynağın çözünürlüğünü ve görüntüsünü gösterir. Kaynak değişimi,
+UV kanalı ve çözünürlük ayrı Undo adımlarıdır. **Apply & return**
+taslağı ana projeye yazar. Portatif proje dosyası mevcut varlık
+serileştirme hattıyla bağlantılı görselleri taşır.
+
+Modelin isteğe bağlı Texture Set kaydı sürüm 1'dir. Yerel primitive
+ataması nesne ve slot kimliğini tutar. İthal atama model revizyonu,
+instance, node, mesh ve slot kimlikleriyle doğrulanır. Bağlantılar isim
+üzerinden çözülmez. Kaynak görseller varlık indeksinde ve sahnenin
+Textures grubunda görünür. Bir atama silindiğinde sahip olduğu set
+aynı işlemde çıkarılır. Elle eklenmiş proje görselleri kitaplıkta kalır.
+
+Bu teslimde görseller Texture çalışma alanındaki set girdileridir.
+Set'in işlenmiş çıktısı, Paint ve Fill katmanlarıyla birlikte sonraki
+**Layer Stack Output** adımında Material Graph'a bağlanacaktır.

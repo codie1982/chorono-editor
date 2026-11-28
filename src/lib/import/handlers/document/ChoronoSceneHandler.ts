@@ -15,6 +15,7 @@
 // Layer IDs are preserved. The merge transaction rejects ID collisions against
 // the live destination before it publishes any imported content.
 
+import { remapModelTextureImages } from '../../../model3d/texture/modelTextureSets'
 import { BoundedTextReader, type TextInputReader } from '../../../resources/io'
 import { isChoronoScene, parseSceneJson } from '../../../format/scene/SceneJsonConverter'
 import { checkImportExecution, type ImportExecution } from '../../resources/ImportExecution'
@@ -68,6 +69,7 @@ function patchLayerIds(layer: Layer, remap: Map<string, string>): Layer {
   if (patched.style?.fill?.image?.assetId && remap.has(patched.style.fill.image.assetId)) {
     patched.style = { ...patched.style, fill: { ...patched.style.fill, image: { ...patched.style.fill.image, assetId: remap.get(patched.style.fill.image.assetId)! } } }
   }
+  if (patched.model3d) patched.model3d = remapModelTextureImages(patched.model3d, remap)
   return patched
 }
 

@@ -1,0 +1,76 @@
+import { describe, expect, it } from 'vitest'
+import type { Asset } from '../../asset/types'
+import { withModelContent } from '../content/modelContent'
+import type { ModelInventory } from '../content/types'
+import { addPrimitive } from '../modeling/poly/primitiveSource'
+import { modelDefaults } from '../source/modelDefaults'
+import { removeModelSceneObjects } from '../source/modelSceneDeletion'
+import { assertModelTextureImages, assertModelTextureSets, assertTextureSetInventory, modelTextureAssetIds,
+  modelTextureSet, remapModelTextureImages, writeModelTextureSet, type ModelTextureSet } from './modelTextureSets'
+
+/** Two slots borrow one material but use independent decoded mesh addresses. */
+function doors() {
+  const revision = 'a'.repeat(64), vector = { x: 0, y: 0, z: 0 }, scale = { x: 1, y: 1, z: 1 }
+  const nodes = ['n0', 'n1'].map(id => ({
+    id, parentId: null, name: id, kind: 'Mesh', position: vector, rotation: vector, scale, visible: true, materialIds: ['m0'],
+  }))
+  const inventory: ModelInventory = {
+    revision, nodes, clips: [], materials: {},
+    textures: [], textureColorSpaces: [],
+    materialSlots: Object.fromEntries(nodes.map(({ id }) => [id, [{ id: 'p0', meshId: 'g0', materialId: 'm0' }]])),
+    uvMeshes: Object.fromEntries(nodes.map(({ id }) => [id, [{ id: 'g0', vertexCount: 3, triangleCount: 1, uvSets: [0, 1] }]])),
+  }
+  const data = withModelContent(modelDefaults('doors'), inventory)
+  const set = (id: string, nodeId: string, uvChannelId: string, image: string): ModelTextureSet => ({
+    id: `texture_${id}`, assignment: { kind: 'imported', instanceId: 'primary', revision, nodeId, meshId: 'g0', slotId: 'p0' },
+    uvChannelId, resolution: [2048, 1024], images: { map: image },
+  })
+  return { data, inventory, a: set('a', 'n0', 'uv_source0', 'copper'), b: set('b', 'n1', 'uv_source1', 'jade') }
+}
+
+describe('portable model Texture Sets', () => {
+  it('links and relinks independent assignments without editing UVs or their shared material', () => {
+    const { data, inventory, a, b } = doors()
+    const one = writeModelTextureSet(data, a.assignment, a)
+    const two = writeModelTextureSet(one, b.assignment, b)
+    const edit = writeModelTextureSet(two, a.assignment, { ...a, images: { ...a.images, map: 'scarlet' } })
+    expect(edit.content).toBe(data.content)
+    expect(modelTextureSet(edit, a.assignment)).toMatchObject({ id: a.id, images: { map: 'scarlet' } })
+    expect(modelTextureSet(edit, b.assignment)).toBe(b)
+    expect(modelTextureSet(two, a.assignment)).toBe(a)
+    assertTextureSetInventory(two, a, inventory)
+    assertTextureSetInventory(two, b, inventory)
+    expect(modelTextureAssetIds(edit)).toEqual(['scarlet', 'jade'])
+    expect(writeModelTextureSet(writeModelTextureSet(edit, a.assignment), b.assignment).textureSets).toBeUndefined()
+    const remap = remapModelTextureImages(edit, new Map([['scarlet', 'red']]))
+    expect(modelTextureSet(remap, a.assignment)).toEqual({ ...a, images: { map: 'red' } })
+    expect(modelTextureAssetIds(remap)).toEqual(['red', 'jade'])
+  })
+
+  it('rejects duplicate ownership, a missing UV set and non-image references', () => {
+    const { data, inventory, a } = doors()
+    const linked = writeModelTextureSet(data, a.assignment, a)
+    expect(() => assertModelTextureSets({ ...linked, textureSets: { version: 1, sets: [a, { ...a, id: 'texture_duplicate' }] } }))
+      .toThrow('already has a Texture Set')
+    expect(() => assertTextureSetInventory(linked, { ...a, uvChannelId: 'uv_missing' }, inventory)).toThrow('UV channel is unavailable')
+    expect(() => assertModelTextureImages(linked, [])).toThrow('missing project image')
+    expect(() => assertModelTextureImages(linked, [{ id: 'copper', type: 'video' } as Asset])).toThrow('missing project image')
+    expect(() => assertModelTextureImages(linked, [{ id: 'copper', type: 'image' } as Asset])).not.toThrow()
+  })
+
+  it('removes texture ownership with the deleted instance or primitive only', () => {
+    const { data, inventory, a, b } = doors()
+    const extra = { ...a, assignment: { ...a.assignment, instanceId: 'extra' } } as ModelTextureSet
+    const primary = data.content!.instances.primary
+    const twoInstances = { ...data, content: { ...data.content!, instances: { primary, extra: primary } } }
+    const box = { ...a, id: 'texture_box', assignment: { kind: 'primitive', objectId: 'box', slotId: 'base' },
+      uvChannelId: 'uv_default' } satisfies ModelTextureSet
+    const oneSet = writeModelTextureSet(addPrimitive(twoInstances, inventory, 'box', 'box'), b.assignment, b)
+    const twoSets = writeModelTextureSet(oneSet, extra.assignment, extra)
+    const threeSets = writeModelTextureSet(twoSets, box.assignment, box)
+    const result = removeModelSceneObjects(threeSets, { instanceIds: ['extra'], primitiveIds: ['box'] })
+    expect(result.textureSets?.sets).toEqual([b])
+    expect(modelTextureAssetIds(result)).toEqual(['jade'])
+    expect(threeSets.textureSets?.sets).toHaveLength(3)
+  })
+})

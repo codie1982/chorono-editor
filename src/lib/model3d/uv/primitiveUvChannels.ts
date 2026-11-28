@@ -16,6 +16,8 @@ export interface PrimitiveUvSource {
   channels: readonly PrimitiveUvChannel[]
 }
 
+export const DEFAULT_PRIMITIVE_UV_ID = 'uv_default'
+
 const topologyByKind = new Map<PrimitiveGeometry['kind'], { owners: ReadonlyMap<string, string>; edges: ReadonlySet<string>; faces: ReadonlySet<string> }>()
 
 /** Resolve the fixed v1 generator's corner ownership once per primitive kind.
@@ -75,7 +77,7 @@ export function primitiveUvSource(object: PrimitiveObject, mesh: MeshSnapshot): 
     corners[corner.halfEdgeId] = id
     points[id] = [corner.uv[0], 1 - corner.uv[1]]
   }
-  return { version: 1, channels: [{ id: 'uv_default', name: 'UV0', set: 0, corners, points }] }
+  return { version: 1, channels: [{ id: DEFAULT_PRIMITIVE_UV_ID, name: 'UV0', set: 0, corners, points }] }
 }
 
 /** Apply and validate a fixed-topology UV command for a native primitive. */

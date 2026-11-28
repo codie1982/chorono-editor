@@ -2,6 +2,7 @@ import type { Asset, ChronoScene, Layer } from '../../types'
 import type { Model3DData } from '../types'
 import { assertModelClipOwnership } from '../animation/modelClipOwnership'
 import { modelAssetIds } from '../content/modelContent'
+import { assertModelTextureImages, modelTextureAssetIds } from '../texture/modelTextureSets'
 import { newModelLayer, validateModel } from './modelDefaults'
 
 /** Project-owned 3D source. It shares the asset library and preserves its
@@ -37,7 +38,8 @@ export function supportsProjectModelAsset(group: ProjectModelAssetGroup, asset: 
 /** Include actual source model dependencies alongside explicitly organized models. */
 export function projectModelGroupAssets(model: ProjectModelScene, group: ProjectModelAssetGroup): string[] {
   const attached = model.assetGroups?.[group] ?? []
-  return group === 'models' ? Array.from(new Set([...modelAssetIds(model.model3d), ...attached])) : attached
+  const dependencies = group === 'models' ? modelAssetIds(model.model3d) : group === 'textures' ? modelTextureAssetIds(model.model3d) : []
+  return Array.from(new Set([...dependencies, ...attached]))
 }
 
 /** Borrow a standalone model as a temporary owner for the existing draft editor. */
@@ -57,6 +59,7 @@ export function assertProjectModelScenes(scene: ChronoScene): void {
     if (!model || typeof model.id !== 'string' || !model.id || ids.has(model.id)
       || typeof model.name !== 'string' || !model.name.trim()) throw new Error('Invalid project 3D scene identity.')
     validateModel(model.model3d)
+    assertModelTextureImages(model.model3d, scene.assets ?? [])
     if (!model.model3d.assetId || modelAssetIds(model.model3d).some(id => assets.get(id)?.type !== 'model3d'))
       throw new Error('A project 3D scene is missing its model source asset.')
     if (model.assetGroups !== undefined) {
@@ -77,6 +80,7 @@ export function assertProjectModelScenes(scene: ChronoScene): void {
 /** Return whether deleting an asset would break a standalone 3D scene. */
 export function isProjectModelAsset(scene: ChronoScene, assetId: string): boolean {
   return scene.projectModelScenes?.some(model => modelAssetIds(model.model3d).includes(assetId)
+    || modelTextureAssetIds(model.model3d).includes(assetId)
     || Object.values(model.assetGroups ?? {}).some(ids => ids.includes(assetId))) ?? false
 }
 

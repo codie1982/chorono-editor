@@ -1,3 +1,4 @@
+import { assertModelTextureImages } from '../../model3d/texture/modelTextureSets'
 import { assertScenePaint } from '../../paint/validatePaint'
 import { assertProjectModelScenes } from '../../model3d/source/projectModelScenes'
 import { assertModelLayer } from '../../model3d/source/modelCapabilities'
@@ -42,7 +43,10 @@ export function validateSceneJsonValue(scene: unknown, complete = false): Chrono
   if (!isChoronoScene(scene, complete)) throw new Error(complete
     ? 'Not a complete Chorono scene: expected version 1.x, composition, layers, assets, timelines, parameters, bindings and triggers.'
     : 'Not a valid Chorono scene: expected version 1.x, a composition object and a layers array.')
-  scene.layers.forEach(layer => assertModelLayer(layer, scene.layers))
+  scene.layers.forEach(layer => {
+    assertModelLayer(layer, scene.layers)
+    assertModelTextureImages(layer.model3d, scene.assets ?? [])
+  })
   assertProjectModelScenes(scene)
   scene.layers.forEach(layer => { for (const object of Object.values(layer.spline?.subShapes ?? {})) if (object.interpolation !== undefined) assertSplineInterpolation(object.interpolation) })
   scene.layers.forEach(layer => assertModelClipOwnership(scene, layer))

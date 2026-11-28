@@ -8,6 +8,8 @@ export interface Model3DData {
   version: 1 | 2 | 3 | 4
   content?: import('./content/types').ModelContent
   modeling?: import('./modeling/poly/primitiveSource').ModelModelingSource
+  /** Authored editable texture inputs scoped to mesh material assignments. */
+  textureSets?: import('./texture/modelTextureSets').ModelTextureSets
   /** Optional on older v4 files; first settings edit writes canonical metres. */
   measurement?: import('./measurement/modelMeasurement').ModelMeasurementSettings
   /** Optional render preset. Its GPU PBR appearance also travels with web scenes. */

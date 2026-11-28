@@ -8,6 +8,7 @@ import { assertModelMeasurement } from '../measurement/modelMeasurement'
 import { assertModelRenderSettings } from '../renderSettings/modelRenderSettings'
 import { assertSceneObjects } from './modelSceneObjects'
 import { assertModelBoxView } from './modelBoxView'
+import { assertModelTextureSets } from '../texture/modelTextureSets'
 /** Source box dimensions in composition pixels, independently of GPU surface resolution. */
 export const MAX_MODEL_BOX_SIDE = 4096
 /** Fresh owned source defaults; camera points at the imported framing center. */
@@ -37,6 +38,7 @@ export function validateModel(data: Model3DData): void {
   } else if (data.content) throw new Error('3D content requires source version 3 or 4.')
   if (data.version === 4) { assertModelingSource(data.modeling!); if (data.measurement) assertModelMeasurement(data.measurement) }
   else if (data.modeling) throw new Error('3D modeling requires source version 4.')
+  assertModelTextureSets(data)
   if (data.version !== 4 && data.measurement) throw new Error('3D measurement settings require source version 4.')
   if (data.version !== 4 && Object.values(data.content?.instances ?? {}).some(instance => instance.calibration))
     throw new Error('3D physical calibration requires source version 4.')

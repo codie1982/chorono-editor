@@ -1,6 +1,7 @@
 import type { Model3DData } from '../types'
 import type { ModelSelection } from '../inspection/types'
 import { PRIMITIVE_SELECTION_INSTANCE } from '../modeling/poly/primitiveSource'
+import { retainModelTextureSets } from '../texture/modelTextureSets'
 import { SCENE_OBJECT_SELECTION_INSTANCE } from './modelSceneObjects'
 
 export interface ModelSceneDeletionTargets {
@@ -31,7 +32,7 @@ export function modelSceneDeletionTargets(data: Model3DData, selections: readonl
 
 /** Remove several 3D scene objects in one immutable source change. The caller
  * owns the Undo command and prunes private clip tracks for removed instances.
- * Parameter inputs targeting a deleted instance are removed here. Unknown or
+ * Parameter inputs and Texture Sets owned by deleted targets are removed. Unknown or
  * primary targets fail before any source is changed. */
 export function removeModelSceneObjects(data: Model3DData, targets: ModelSceneDeletionTargets): Model3DData {
   const primitiveIds = new Set(targets.primitiveIds), instanceIds = new Set(targets.instanceIds), sceneObjectIds = new Set(targets.sceneObjectIds ?? [])
@@ -45,10 +46,10 @@ export function removeModelSceneObjects(data: Model3DData, targets: ModelSceneDe
       ? data.sceneObjects!.objects.find(object => object.kind === 'camera' && !sceneObjectIds.has(object.id))?.id : data.sceneObjects!.activeCameraId },
     ...(data.boxView?.kind === 'scene-camera' && sceneObjectIds.has(data.boxView.cameraId) ? { boxView: undefined } : {}) } : data
   const source = primitiveIds.size ? { ...base, modeling: { ...base.modeling!, objects: base.modeling!.objects.filter(object => !primitiveIds.has(object.id)) } } : base
-  if (!instanceIds.size) return source
+  if (!instanceIds.size) return retainModelTextureSets(source)
   const content = data.content!
   const instances = Object.fromEntries(Object.entries(content.instances).filter(([id]) => !instanceIds.has(id)))
   const parameters = Object.fromEntries(Object.entries(content.parameters).filter(([, parameter]) =>
     !Array.from(instanceIds).some(id => parameter.target.startsWith(`model3d.content.instances.${id}.`))))
-  return { ...source, content: { ...content, instances, parameters } }
+  return retainModelTextureSets({ ...source, content: { ...content, instances, parameters } })
 }

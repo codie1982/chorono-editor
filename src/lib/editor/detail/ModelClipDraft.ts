@@ -2,7 +2,8 @@ import type { ChronoScene, Layer } from '../../types'
 import type { Model3DData } from '../../model3d/types'
 import type { ModelInventory } from '../../model3d/content/types'
 import { assertInstanceInventory } from '../../model3d/content/assertInstanceInventory'
-import { modelAssetIds, withModelContent } from '../../model3d/content/modelContent'
+import { withModelContent } from '../../model3d/content/modelContent'
+import { assertModelTextureImages, assertTextureSetInventory } from '../../model3d/texture/modelTextureSets'
 import { emptyScene, newTimeline } from '../../defaults'
 import { newModelLayer, validateModel } from '../../model3d/source/modelDefaults'
 import { assertModelContentAnimation, MODEL_CONTENT_ROOT, type ModelContentAnimation, type ModelContentClip } from '../../model3d/animation/ModelContentAnimation'
@@ -26,6 +27,11 @@ export class ModelClipDraft {
       const inventory = this.inventories.get(instance.assetId)
       if (!inventory) throw new Error('Wait for every 3D asset before applying content changes.')
       assertInstanceInventory(instance, inventory)
+    }
+    for (const set of data.textureSets?.sets ?? []) {
+      if (set.assignment.kind !== 'imported') continue
+      const inventory = this.inventories.get(data.content!.instances[set.assignment.instanceId].assetId)!
+      assertTextureSetInventory(data, set, inventory)
     }
   }
   readonly initial: ChronoScene
@@ -54,6 +60,7 @@ export class ModelClipDraft {
     }
     if (!next.model3d || ![1, 3, 4].includes(next.model3d.version) || next.model3d.animation || next.model3d.assetId !== this.layer.model3d!.assetId) throw new Error('The detail draft cannot replace a model asset or embed another clip source.')
     validateModel(next.model3d)
+    assertModelTextureImages(next.model3d, this.source.assets)
     for (const i of Object.values(next.model3d.content?.instances ?? {})) { const inventory = this.inventories.get(i.assetId); if (inventory) assertInstanceInventory(i, inventory) }
   }
 
