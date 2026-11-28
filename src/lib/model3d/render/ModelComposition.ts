@@ -1,3 +1,4 @@
+import { captureSkinWeightVertices } from './captureSkinWeightVertices'
 import { projectNativeSkeleton } from '../inspection/projectNativeSkeleton'
 import { nativeSkinRecord } from '../modeling/organic/nativeRigState'
 import type { NativeSkinSource } from '../modeling/organic/nativeSkinSource'
@@ -255,6 +256,12 @@ export class ModelComposition {
     const node = this.primitives.getNode(id), topology = this.primitives.getTopology(id)
     return node && topology && visibleInHierarchy(node) && !frozenInHierarchy(node)
       ? new PrimitivePolyView(node, this.camera, topology, width, height) : null
+  }
+  /** Detach visible posed vertices from the selected native Skin mesh. */
+  captureSkinWeights(id: string, width: number, height: number) {
+    const mesh = this.primitives.getNode(id), topology = this.primitives.getTopology(id)
+    return mesh && topology && visibleInHierarchy(mesh) && !frozenInHierarchy(mesh)
+      ? captureSkinWeightVertices(this.placement, mesh, topology, this.camera, width, height) : []
   }
   /** Project plain-data logical components to CSS pixels. */
   projectPoly(id: string, width: number, height: number): PolyProjection | null { return this.polyView(id, width, height)?.project() ?? null }

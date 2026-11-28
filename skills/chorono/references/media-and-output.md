@@ -64,7 +64,9 @@ Use prepared raster previews/image sequences and portable source. Basic/native r
 
 In Animation, select a primitive and use **Skeleton → Add Skin**. Skeleton
 owns bone creation, parent and rest. **Weights** edits normalized source
-vertex weights. **Pose / Face** edits local FK deltas and bind-space
+vertex weights. **Weight Paint** in the same task brushes only visible
+logical vertices. Use the bone lock to preserve its weight during editing.
+A stroke is one draft Undo step and Esc cancels it. **Pose / Face** edits local FK deltas and bind-space
 correctives. Use **Rebind to Rest** after a rest or hierarchy edit.
 **Commit rig** validates the result and writes one native draft edit.
 Portable source retains the editable rig. Current-pose GLB exports the

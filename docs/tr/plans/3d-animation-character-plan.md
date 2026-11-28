@@ -426,4 +426,31 @@ diğer Modeling stack kaynakları v0.6.3 kapsamındadır.
 adım yazar. Esc veya Cancel önizlemeyi bırakır. Apply ana belgeye tek Undo
 adımı yazar. Rig kaynakları portable projede düzenlenebilir kalır.
 GLB mevcut mesh pozunu aktarır ve dönüşümü export raporunda gösterir.
-Tam humanoid kabulü, native IK keyleme ve Weight Paint ayrı iş kartlarıdır.
+Tam humanoid kabulü ve native IK keyleme ayrı iş kartlarıdır.
+
+
+## 13. A3 Weight Paint
+
+Animation → Weights, mevcut Skin satırı taşıyan yerel primitive'i düzenler.
+Inspector aktif kemiği, kilidi, Add/Subtract/Replace/Smooth seçeneklerini,
+CSS pikseli yarıçapı ve falloff'u açar. Replace hedef yüzdeyi, diğer
+işlemler fırça gücünü kullanır. Sayısal kaynak köşesi ve ağırlık değeri
+klavye ile erişilebilir. Viewport işaretleri 0–100% ölçeğini gösterir.
+
+Texture Paint'in ekran üçgeni yakalaması ve derinlik testi görünür,
+deforme olmuş kaynak köşeleri seçer. UV dikişi tek mantıksal kimlikle
+boyanır. Bir stroke, başlangıç ağırlıklarına en büyük falloff'u yalnız
+bir kez uygular. Smooth, sabit başlangıç komşularını örnekler. Esc ve
+kamera veya kaynak değişikliği önizlemeyi bırakır. Pointer-up tek taslak
+Undo adımı yazar. Poz geometrisi doğrulamadan geçerse sahneye işlenir.
+
+Kilitler isteğe bağlı `lockedBoneIds` alanında saklanır. Sayısal ve
+fırçalı düzenleme kilit payını korur. Bulk Bind All ve Auto Distance,
+kilit açıkken devre dışıdır. Yerel profil dört etkiyi korur ve Smooth'un
+beşinci etki eklediği düzenlemeyi tanıyla reddeder. Hesaplanan fırça
+kapsamı ve renk işaretleri portable kaynağa girmez.
+
+Fırça aritmetiği ve komşu harmanlama v0.10.0 Mesh2D davranışından
+`src/lib/animation/skin/skinInfluences.ts` içine taşındı. Bu dal, ortak
+hesabı yerel sayısal ve fırça yollarında kullanır. v0.10.0 Mesh2D
+çağıranının bu modüle geçişi kendi entegrasyon dalına aittir.

@@ -1,3 +1,4 @@
+import type { SkinScreenVertex } from '../modeling/organic/nativeWeightBrush'
 import type { Model3DData, Model3DResource } from '../types'
 import type { ModelVector } from '../content/types'
 import type { PolyProjection, PolySelectionMode } from '../modeling/poly/editSelection'
@@ -72,6 +73,9 @@ export interface ModelInspector {
   /** Detach target and occluding triangles from the current inspected pose. */
   captureTextureSurface?(data: Model3DData, target: ModelTextureSurfaceTarget, width: number, height: number,
     bounds: ScreenBounds, view: ModelInspection, resources?: ModelResourceLookup): TextureSurfaceFrame | undefined
+  /** Screen-space visible source vertices of an evaluated native Skin mesh. */
+  captureSkinWeights?(data: Model3DData, objectId: string, width: number, height: number, view: ModelInspection,
+    resources?: ModelResourceLookup): readonly SkinScreenVertex[]
   /** Project active-mesh faces for selection overlays and corner/edge picking. */
   projectUvFaces?(data: Model3DData, target: ModelUvFaceTarget, ids: readonly string[], width: number, height: number,
     view: ModelInspection, resources?: ModelResourceLookup): readonly ModelUvScreenFace[]

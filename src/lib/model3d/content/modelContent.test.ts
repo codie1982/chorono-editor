@@ -101,7 +101,7 @@ describe('3D1–3D2 inspection and private PBR state', () => {
     const baseline = original.layers[0].model3d
     const primitive = baseline.modeling!.objects[0]
     const rest = createNativeSkin(primitiveMeshSnapshot(primitive.geometry))
-    const rig = { ...rest, bones: rest.bones.map(bone => bone.parentId ? bone : {
+    const rig = { ...rest, lockedBoneIds: ['bone_tip'], bones: rest.bones.map(bone => bone.parentId ? bone : {
       ...bone, poseDelta: { ...bone.poseDelta, rotation: { x: 0, y: 0, z: 90 } },
     }) }
     const authored = withNativeSkin(baseline, primitive.id, rig)

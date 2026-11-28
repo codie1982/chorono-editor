@@ -7,20 +7,24 @@ import { zeroBoneTransform } from '@/lib/model3d/modeling/organic/nativeSkinSour
 import { autoNativeWeights, rebindNativeSkin, setNativeInfluence } from '@/lib/model3d/modeling/organic/nativeSkinBinding'
 import { fromModelMeters, toModelMeters, type ModelMeasurementSettings } from '@/lib/model3d/measurement/modelMeasurement'
 import type { ModelAnimationTask } from '../ModelAnimationTasks'
+import { ModelWeightBrushControls, type WeightPaintControls } from './ModelWeightBrushControls'
 import { ModelNumber } from '../ModelNumber'
 const button = 'min-h-8 rounded border border-[var(--desktop-line,#32445d)] px-2 hover:bg-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-300 disabled:opacity-40'
 const select = 'block w-full min-h-8 rounded border border-[var(--desktop-line,#32445d)] bg-[var(--desktop-raised,#19283c)] px-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-300'
 /** Native Skin inspector shared by Animation tasks. All source changes
  * enter the same stack preview lease; selection/mode are runtime-only. Rest
  * changes require explicit Rebind (resets pose). Numeric weights normalize≤4
- * influences; this early trial has no brush/locks or independent keyframe engine. */
-export function ModelNativeSkinSettings({ source, mesh, measure, task, onChange, boneId, onBone }: {
+ * influences. Paint and numeric controls share the same source weights and locks. */
+export function ModelNativeSkinSettings({ source, mesh, measure, task, onChange, boneId, onBone, weightPaint }: {
   source: NativeSkinSource; mesh: MeshSnapshot; measure: ModelMeasurementSettings; task: Exclude<ModelAnimationTask, 'motion'>
+  weightPaint?: WeightPaintControls
   onChange(next: NativeSkinSource): void; boneId: string; onBone(id: string): void
 }) {
   const mode = task === 'skeleton' ? 'rest' : 'pose'
   const [vertexId, setVertexId] = useState(''), [morphId, setMorphId] = useState(''), [error, setError] = useState('')
   const bone = resolveNativeBone(source, boneId), vertex = mesh.vertices.find(v => v.id === vertexId) ?? mesh.vertices[0]
+  const locks = new Set(source.lockedBoneIds)
+  const locked = locks.has(bone.id), vertexHasLocks = (source.weights[vertex.id] ?? []).some(item => locks.has(item.boneId))
   const target = source.morphs.find(m => m.id === morphId) ?? source.morphs.at(-1), current = source.weights[vertex.id] ?? []
   const attempt = (fn: () => NativeSkinSource) => { try { onChange(fn()); setError('') } catch (e) { setError(e instanceof Error ? e.message : String(e)) } }
   const updateBone = (patch: Partial<typeof bone>) => onChange({ ...source, bones: source.bones.map(b => b.id === bone.id ? { ...b, ...patch } : b) })
@@ -48,15 +52,17 @@ export function ModelNativeSkinSettings({ source, mesh, measure, task, onChange,
         const child = { id, name: `Bone ${source.bones.length + 1}`, parentId: bone.id, restLocal: { position: { x: 0, y: bone.displayLength, z: 0 }, rotation: { x: 0, y: 0, z: 0 } }, poseDelta: zeroBoneTransform(), displayLength: bone.displayLength, deform: true }
         onBone(id); return rebindNativeSkin(mesh, { ...source, bones: [...source.bones, child] })
       })}>Add child &amp; bind Rest</button></div>}
+    {task === 'weights' && weightPaint && <ModelWeightBrushControls controls={weightPaint}
+      bone={bone.name} locked={locked} deform={bone.deform} />}
     {task === 'weights' && <div className="space-y-2">
       {pickVertex}
       <p>{current.length ? current.map(w => `${source.bones.find(b => b.id === w.boneId)?.name}: ${w.weight.toFixed(3)}`).join(' · ') : 'Unweighted · keeps rest/morphed position'}</p>
-      <ModelNumber label={`Weight ${bone.name}`} min={0} max={1} step={.05} value={current.find(w => w.boneId === bone.id)?.weight ?? 0}
-        onChange={value => attempt(() => ({ ...source, weights: { ...source.weights, [vertex.id]: setNativeInfluence(current, source.bones, bone.id, value) } }))} />
-      <button type="button" className={button} onClick={() => onChange({ ...source, weights: Object.fromEntries(Object.entries(source.weights).filter(([id]) => id !== vertex.id)) })}>Unbind this vertex</button>
-      <button type="button" className={button} onClick={() => onChange({ ...source, weights: Object.fromEntries(mesh.vertices.map(v => [v.id, [{ boneId: bone.id, weight: 1 }]])) })}>Bind all to active bone</button>
-      <button type="button" className={button} onClick={() => attempt(() => autoNativeWeights(mesh, source))}>Auto distance weights</button>
-      <p className="text-slate-400">Auto weights use nearest rest segments. Unweighted vertices stay at rest. Numeric edits normalize other influences; the three strongest other influences survive.</p>
+      <ModelNumber label={`Weight ${bone.name}`} min={0} max={1} step={.05} disabled={locked || !bone.deform} value={current.find(w => w.boneId === bone.id)?.weight ?? 0}
+        onChange={value => attempt(() => ({ ...source, weights: { ...source.weights, [vertex.id]: setNativeInfluence(current, source.bones, bone.id, value, locks) } }))} />
+      <button type="button" className={button} disabled={vertexHasLocks} onClick={() => onChange({ ...source, weights: Object.fromEntries(Object.entries(source.weights).filter(([id]) => id !== vertex.id)) })}>Unbind this vertex</button>
+      <button type="button" className={button} disabled={locks.size > 0 || !bone.deform} onClick={() => onChange({ ...source, weights: Object.fromEntries(mesh.vertices.map(v => [v.id, [{ boneId: bone.id, weight: 1 }]])) })}>Bind all to active bone</button>
+      <button type="button" className={button} disabled={locks.size > 0} onClick={() => attempt(() => autoNativeWeights(mesh, source))}>Auto distance weights</button>
+      <p className="text-slate-400">Auto weights use nearest rest segments. Unweighted vertices stay at rest. Numeric edits normalize other influences; locked weights retain their values.</p>
     </div>}
     {task === 'pose' && <details><summary className="cursor-pointer">Bind-space corrective morphs</summary><div className="space-y-2 pt-2">
       <button type="button" className={button} disabled={source.morphs.length >= 8} onClick={() => { const id = `morph_${crypto.randomUUID().replaceAll('-', '')}`; setMorphId(id); onChange({ ...source, morphs: [...source.morphs, { id, name: `Corrective ${source.morphs.length + 1}`, space: 'bind', weight: 0, deltas: {} }] }) }}>Add corrective</button>

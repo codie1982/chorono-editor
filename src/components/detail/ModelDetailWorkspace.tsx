@@ -1,4 +1,6 @@
 'use client'
+import { defaultNativeWeightBrush } from '@/lib/model3d/modeling/organic/nativeWeightBrush'
+import type { ModelWeightPaint } from './model3d/rig/useModelWeightPaint'
 import { ModelNativeRigWorkspace } from './model3d/rig/ModelNativeRigWorkspace'
 import { useModelCommandPreview } from './model3d/useModelCommandPreview'
 import { nativeBoneNodes, nativeSkinRecord, resolveNativeBone } from '@/lib/model3d/modeling/organic/nativeRigState'
@@ -181,6 +183,8 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
   const [materialId, setMaterialId] = useState<string>()
   const [materialNode, setMaterialNode] = useState<{ target: string; node: MaterialNodeSelection }>()
   const materialGraphCameras = useRef(new Map<string, MaterialGraphCamera>())
+  const [weightBrush, setWeightBrush] = useState(defaultNativeWeightBrush)
+  const [paintingWeights, setPaintingWeights] = useState(false)
   const [nativeBoneId, setNativeBoneId] = useState('bone_root')
   const [rigTool, setRigTool] = useState<RigTool>('motion')
   const [rigPreview, setRigPreview] = useState<ModelRigPreview>()
@@ -210,7 +214,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
     ? data.modeling?.objects.find(object => object.id === selection.nodeId) : undefined
   const nativeRigObject = rigTask && selections.length === 1 ? selectedPrimitive : undefined
   const nativeRigEnabled = !!nativeRigObject && !stale && !nativeRigObject.frozen && nativeRigObject.visible !== false
-  const nativeRigCommand = (source: NativeSkinSource | null) => modelClipCommand(content, source ? 'Edit native Skin' : 'Remove native Skin', scene => {
+  const nativeRigCommand = (source: NativeSkinSource | null, label = source ? 'Edit native Skin' : 'Remove native Skin') => modelClipCommand(content, label, scene => {
     const layer = scene.layers[0]
     const model3d = withNativeSkin(layer.model3d!, nativeRigObject!.id, source)
     return { ...scene, layers: [{ ...layer, model3d }] }
@@ -230,6 +234,25 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
     model.playback.handlePause()
     model.editor.dispatchCommand(nativeRigCommand(source))
   }
+  const skinObjectId = nativeRigObject?.id
+  useEffect(() => { setPaintingWeights(false) }, [rigTask, skinObjectId])
+  const activeWeightBone = nativeSkin?.bones.find(bone => bone.id === activeNativeBone && bone.deform)
+  const weightPaintEnabled = paintingWeights && rigTask === 'weights' && nativeRigEnabled && !nativeRigPreview.active
+    && !!activeWeightBone && !nativeSkin?.lockedBoneIds?.includes(activeWeightBone.id)
+  const weightMesh = useMemo(() => nativeRigObject ? primitiveMeshSnapshot(nativeRigObject.geometry) : undefined, [nativeRigObject?.geometry])
+  const weightTool: ModelWeightPaint | undefined = weightPaintEnabled && skinObjectId && weightMesh && nativeSkin && activeWeightBone ? {
+    objectId: skinObjectId, boneId: activeWeightBone.id, mesh: weightMesh, source: nativeSkin, brush: weightBrush,
+    begin: () => {
+      if (draft.isTransactionActive()) return undefined
+      const basis = draft.getCommittedScene()
+      return source => {
+        if (basis !== draft.getCommittedScene() || draft.isTransactionActive()
+          || main.getRevision() !== session.revision || session.document.aborted)
+          throw new Error('The scene changed during Weight Paint. Start a new stroke.')
+        model.editor.dispatchCommand(nativeRigCommand(source, 'Paint Skin weights'))
+      }
+    },
+  } : undefined
   const selectedSceneObject = selection?.instanceId === SCENE_OBJECT_SELECTION_INSTANCE
     ? data.sceneObjects?.objects.find(object => object.id === selection.nodeId) : undefined
   const selectedNode = selectedResource?.inventory?.nodes.find(node => node.id === selection?.nodeId)
@@ -928,7 +951,17 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
   const renderTaskInspector = nativeRigObject && rigTask ? () => <ModelNativeRigWorkspace
     data={data} object={nativeRigObject} task={rigTask} boneId={activeNativeBone ?? nativeBoneId} onBone={setNativeBoneId}
     disabled={!nativeRigEnabled} preview={nativeRigPreview} onStage={nativeRigPreview.update} onAdd={editNativeSkin}
-    onRemove={() => editNativeSkin(null)} />
+    onRemove={() => editNativeSkin(null)} weightPaint={rigTask === 'weights' ? {
+      enabled: weightPaintEnabled, brush: weightBrush, onEnabled: setPaintingWeights, onBrush: setWeightBrush,
+      previewActive: nativeRigPreview.active,
+      onLock: locked => {
+        if (!nativeSkin || !activeWeightBone || nativeRigPreview.active) return
+        const locks = new Set(nativeSkin.lockedBoneIds)
+        if (locked) { locks.add(activeWeightBone.id); setPaintingWeights(false) }
+        else locks.delete(activeWeightBone.id)
+        editNativeSkin({ ...nativeSkin, lockedBoneIds: Array.from(locks) })
+      },
+    } : undefined} />
     : rigTask === 'weights' ? () => <p className="p-3 text-xs">Select a native primitive to edit its Skin weights.</p>
     : rigTask ? () => <ModelRigInspector joint={selectedJoint} parent={rigNodes.find(node => node.id === selectedJoint?.parentId)?.name}
     joints={rigNodes.filter(node => node.kind === 'Bone').length}>
@@ -1038,6 +1071,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
           : rigTask && rigNodes.some(node => node.kind === 'Bone') ? instanceId : undefined}
         nativeRig={nativeRigObject && nativeSkin ? { objectId: nativeRigObject.id, activeBone: activeNativeBone, data: nativeRigFrame } : undefined}
         rigPreview={activeRigPreview}
+        weightPaint={weightTool}
         addAssets={addAssets} candidate={candidate} onCandidate={setCandidate}
         canAddPrimitive={!stale && !!primary?.inventory && (data.modeling?.objects.length ?? 0) < MAX_PRIMITIVE_OBJECTS}
         canAddModel={!stale && !!primary?.inventory && Object.keys(data.content?.instances ?? { primary: true }).length < 8}

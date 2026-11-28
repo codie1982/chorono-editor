@@ -9,6 +9,7 @@ import { createNativeSkin } from '@/lib/model3d/modeling/organic/nativeSkinBindi
 import type { NativeSkinSource } from '@/lib/model3d/modeling/organic/nativeSkinSource'
 import { modelMeasurement } from '@/lib/model3d/measurement/modelMeasurement'
 import type { ModelAnimationTask } from '../ModelAnimationTasks'
+import type { WeightPaintControls } from './ModelWeightBrushControls'
 import { ModelNativeSkinSettings } from './ModelNativeSkinSettings'
 import styles from '../ModelTaskWorkspace.module.css'
 
@@ -16,10 +17,11 @@ const button = 'rounded border border-[var(--desktop-line,#32445d)] px-2 py-1.5 
 
 /** Show native Skin controls for the Animation task. The shared model draft
  * owns the reversible preview and the source command. */
-export function ModelNativeRigWorkspace({ data, object, task, boneId, onBone, disabled, preview, onStage, onAdd, onRemove }: {
+export function ModelNativeRigWorkspace({ data, object, task, boneId, onBone, disabled, preview, onStage, onAdd, onRemove, weightPaint }: {
   data: Model3DData; object: PrimitiveObject; task: Exclude<ModelAnimationTask, 'motion'>; boneId: string
   onBone(id: string): void; disabled: boolean
   preview: { active: boolean; value?: NativeSkinSource; error?: string; commit(): void; cancel(): void }
+  weightPaint?: WeightPaintControls
   onStage(source: NativeSkinSource): void; onAdd(source: NativeSkinSource): void; onRemove(): void
 }) {
   const mesh = useMemo(() => primitiveMeshSnapshot(object.geometry), [object.geometry])
@@ -28,7 +30,7 @@ export function ModelNativeRigWorkspace({ data, object, task, boneId, onBone, di
     <header className={styles.panelHeader}><h2>{object.name}</h2><p>Native Skin</p></header>
     <fieldset className="min-w-0 space-y-3 p-3 text-xs" disabled={disabled}>
       {source ? <ModelNativeSkinSettings source={source} mesh={mesh} measure={modelMeasurement(data)}
-        task={task} boneId={boneId} onBone={onBone} onChange={onStage} /> : <>
+        task={task} boneId={boneId} onBone={onBone} onChange={onStage} weightPaint={weightPaint} /> : <>
         <p>Create a two-bone rest rig and bind the primitive to its root.</p>
         <button type="button" className={button} onClick={() => onAdd(createNativeSkin(mesh))}>Add Skin</button>
       </>}

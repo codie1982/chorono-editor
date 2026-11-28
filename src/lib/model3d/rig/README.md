@@ -66,3 +66,13 @@ The source, matrix, binding and corrective evaluation live in
 `modeling/organic`. The mesh evaluator feeds selection, viewport, raster
 and current-pose GLB. The render-owned skeleton guide is inspection-only.
 GLB exports the deformed mesh. Portable editor JSON retains the rig source.
+
+
+In Weights, enable **Weight Paint** and paint visible source vertices.
+A stroke uses the largest swept falloff once per vertex from the starting
+weights. Smooth blends connected neighbors from the same snapshot.
+Release records one draft Undo step and Escape cancels the stroke. Use the
+vertex selector and exact weight input as a keyboard alternative. **Lock
+active bone** persists that influence's protection in portable source.
+Set weights and the brush share scalar normalization. The depth-tested
+guide and brush cursor are inspection-only.

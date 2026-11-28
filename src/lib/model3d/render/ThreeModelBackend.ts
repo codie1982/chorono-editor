@@ -67,6 +67,10 @@ export class ThreeModelBackend {
           configure(data, w, h, lookup, view)
           return world.captureTextureSurface(data, target, w, h, bounds)
         },
+        captureSkinWeights: (data, id, w, h, view, lookup) => {
+          configure(data, w, h, lookup, view)
+          return world.captureSkinWeights(id, w, h)
+        },
         projectUvFaces: (data, target, ids, w, h, view, lookup) => {
           configure(data, w, h, lookup, view)
           return world.projectUvFaces(target, ids, w, h)
