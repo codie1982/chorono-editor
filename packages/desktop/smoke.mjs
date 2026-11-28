@@ -4536,7 +4536,7 @@ async function connectLayerStackOutput(page, roughness = false) {
 /** Verify one screen-space stroke spans disjoint UV islands and both tiles. */
 async function exerciseTextureSurfaceUdim(application, page, profile, screenshot, previousProject) {
   const name = 'Surface seam painting'
-  const { mode, go } = await openUvVerificationPatch(application, page, profile, name, 'SurfaceSeam', textureSurfaceSeamFixture())
+  const { mode, go, pickPatch } = await openUvVerificationPatch(application, page, profile, name, 'SurfaceSeam', textureSurfaceSeamFixture())
   await go('UV')
   const pack = page.getByRole('region', { name: 'Pack UV Islands', exact: true })
   await pack.locator('summary').first().click()
@@ -4614,17 +4614,102 @@ async function exerciseTextureSurfaceUdim(application, page, profile, screenshot
     [[255, 154, 88, 255], [255, 154, 88, 255], [0, 0, 0, 0]])
   if (screenshot) await writeFile(join(desktopOutput, 'layer-stack-udim.glb'), await readFile(file))
 
+  await go('Texture')
+  const button = label => layers.getByRole('button', { name: label, exact: true })
+  const number = label => layers.getByRole('textbox', { name: label, exact: true })
+  const presets = layers.locator('details[aria-label="Brush presets"]')
+  const pressure = number('Pressure gamma')
+  const spacing = number('Brush spacing')
+  const viewportDiameter = number('Viewport brush diameter (px)')
+  const loadPreset = async () => {
+    if (!(await button('Load brush preset').isVisible())) await presets.locator('summary').click()
+    await presets.getByRole('combobox', { name: 'Saved brush', exact: true }).selectOption({ label: 'Seam pencil' })
+    await button('Load brush preset').click()
+    await viewportDiameter.waitFor()
+    const fields = await Promise.all([pressure, spacing, viewportDiameter].map(item => item.elementHandle()))
+    await page.waitForFunction(([pressure, spacing, diameter]) =>
+      Number(pressure.value) === 2 && Number(spacing.value) === .3 && Number(diameter.value) === 60, fields)
+  }
+
+  await button('Paint 1').click()
+  await enterNumber(pressure, 2)
+  await enterNumber(spacing, .3)
+  await enterNumber(viewportDiameter, 60)
+  await presets.locator('summary').click()
+  await presets.getByRole('textbox', { name: 'Brush preset name', exact: true }).fill('Seam pencil')
+  await button('Save brush preset').click()
+  await enterNumber(pressure, 1)
+  await enterNumber(spacing, .5)
+  await loadPreset()
+
+  await button('Add Layer Mask').click()
+  const maskSource = layers.getByRole('combobox', { name: 'Mask source', exact: true })
+  await maskSource.locator('option[value="faceIds"]:enabled').waitFor({ state: 'attached' })
+  await maskSource.selectOption('faceIds')
+  await button('Edit mask').click()
+  const maskIds = layers.getByRole('listbox', { name: 'Mask face IDs', exact: true })
+  const maskViewport = viewport.locator('canvas[aria-label="3D model view"]')
+  const maskRect = await maskViewport.boundingBox()
+  await page.mouse.click(maskRect.x + .58 * maskRect.width, maskRect.y + .48 * maskRect.height)
+  const clickedFace = await maskIds.inputValue()
+  assert.ok(['f2', 'f3'].includes(clickedFace), `Expected a face on the right chart, got ${clickedFace}`)
+  await maskIds.selectOption(['f2', 'f3'])
+
+  const maskImage = preview.getByRole('img', { name: 'Texture mask preview', exact: true })
+  const verifyIdTile = async (selected, middle) => {
+    await tile.selectOption(selected)
+    await maskImage.waitFor()
+    await page.waitForFunction(({ target, middle }) => {
+      const context = target.getContext('2d')
+      const sample = u => Array.from(context.getImageData(Math.floor(u * target.width), Math.floor(.5 * target.height), 1, 1).data)
+      return sample(.5).join() === `${middle},${middle},${middle},255` && sample(.125).join() === '0,0,0,255'
+    }, { target: await maskImage.elementHandle(), middle })
+  }
+  await verifyIdTile('1001', 0)
+  await verifyIdTile('1002', 255)
+  if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-texture-face-id-mask.png'), animations: 'disabled' })
+
+  await go('Export')
+  const maskedFile = join(profile, 'layer-stack-face-id-mask.glb')
+  const maskedGlb = await saveModelGlb(application, page, maskedFile)
+  const maskedMesh = maskedGlb.meshes[maskedGlb.nodes.find(node => node.name === 'SurfaceSeam').mesh]
+  const maskedMap = maskedGlb.materials[maskedMesh.primitives[0].material].pbrMetallicRoughness.baseColorTexture
+  assert.deepEqual(maskedMap.extensions.KHR_texture_transform.scale, [.5, 1])
+  assert.deepEqual(await readGlbImagePixels(page, maskedFile, maskedGlb, maskedMap, [first, [u2 + 512, v2 * 2]]),
+    [[0, 0, 0, 0], [255, 154, 88, 255]])
+  if (screenshot) await writeFile(join(desktopOutput, 'layer-stack-face-id-mask.glb'), await readFile(maskedFile))
+
   await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
   const savedPath = join(profile, 'texture-surface-seam.chorono.json')
   const saved = await saveProject(application, page, savedPath)
   if (screenshot) await writeFile(join(desktopOutput, 'texture-surface-seam.chorono.json'), await readFile(savedPath))
-  const [stroke] = saved.projectModelScenes.find(item => item.name === name).model3d.textureSets.sets[0].layers[0].strokes
+  const savedTexture = saved.projectModelScenes.find(item => item.name === name).model3d.textureSets.sets[0]
+  const [stroke] = savedTexture.layers[0].strokes
   assert.equal(stroke.projection, 'surface')
   assert.ok(stroke.patches.some(patch => patch.some(([u]) => u < 1)))
   assert.ok(stroke.patches.some(patch => patch.some(([u]) => u > 1)))
+  const source = savedTexture.layers[0].mask.source
+  assert.equal(source.kind, 'faceIds')
+  assert.deepEqual(source.ids, ['f2', 'f3'])
+  assert.match(source.topology, /^[0-9a-f]{16}$/)
+  const [preset] = savedTexture.brushPresets
+  assert.deepEqual([preset.name, preset.port, preset.target, preset.brush.pressureGamma, preset.brush.spacing, preset.viewport.diameter],
+    ['Seam pencil', 'map', 'layer', 2, .3, 60])
+
+  await mode('2D Graphics')
+  await openUvVerificationProject(page, savedPath)
+  await mode('3D Modeling')
+  await page.getByRole('list', { name: 'Project 3D scenes' }).getByRole('button', { name, exact: true }).dblclick()
+  await pickPatch()
+  await go('Texture')
+  await button('Paint 1').click()
+  await loadPreset()
+  await button('Edit mask').click()
+  await verifyIdTile('1002', 255)
+  await page.getByRole('button', { name: /Back$/ }).click()
   await mode('2D Graphics')
   await openUvVerificationProject(page, previousProject)
-  console.log('Surface brush: one projected stroke across a UV seam, per-tile pixels and heterogeneous resolutions, Undo/Redo, material atlas texels, GLB UV transform, and portable source verified.')
+  console.log('Surface brush and Face IDs: projected stroke across a UV seam, per-tile pixels, Undo/Redo, viewport face picking, GLB atlas pixels, and portable mask and brush preset verified.')
 }
 
 /** Verify the 2D rail's keyboard navigation, menu parity and left popover. */

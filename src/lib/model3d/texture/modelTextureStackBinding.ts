@@ -1,3 +1,4 @@
+import type { TextureFaceIdSource } from './textureFaceIds'
 import { textureLayersHaveContent } from './textureLayerTree'
 import type { MaterialTexturePortId } from '../material/materialGraph'
 import type { ModelUvChannel, UvPoint } from '../uv/modelUvChannels'
@@ -10,6 +11,7 @@ export type ModelTextureImageLookup = (id: string) => HTMLImageElement | undefin
 export interface ModelTextureStackBinding {
   readonly set: ModelTextureSet
   readonly uvSet: number
+  readonly faces?: TextureFaceIdSource
   readonly tiles: Readonly<Record<number, UvPoint>>
   readonly image: ModelTextureImageLookup
   readonly requireImage?: boolean

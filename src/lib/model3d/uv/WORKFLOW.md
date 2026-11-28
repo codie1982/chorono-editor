@@ -773,3 +773,34 @@ Texture Preview, Layer Stack Output ve GLB bake aynı bileşim sonucunu
 kullanır. Portatif dosyada grup ve anchor kimlikleri, sıralı efektler ve
 maske fırça kayıtları bulunur. ID maskeleri, bake map generator'ları,
 Smart Preset ve bölgesel yeniden değerlendirme sonraki işlerdir.
+
+## P3 yedinci teslim · Yüz kimliği maskesi ve fırça presetleri
+
+**Texture → Layers → Add Layer Mask → Mask source → Face IDs** ile
+katmana kesin yüz kimliklerinden oluşan bir maske ekle. **Edit mask**
+açıkken viewport'un Select aracıyla görünen bir yüzü seç. Shift yüzleri
+seçime ekler. **Mask face IDs** listesi aynı kimlikleri çoklu seçime
+açar. Her seçim bir Undo adımıdır.
+
+Kaynak, Texture Set'in materyal atamasına ve topoloji kimliğine bağlıdır.
+Yerli mesh'lerde poligon kimliği, ithal mesh'lerde kaynak üçgen sırası
+kullanılır. UV köşelerinin ayrılması yüz kimliğini korur. Raster işlem,
+Texture Set'in güncel UV kanalından her tile için texel merkezlerini
+sınar. Üst üste binen UV'lerde seçilen yüzlerin kapsamları birleşir.
+Topoloji kimliği değiştiğinde kapsam sıfıra döner ve arayüz yeniden yüz
+seçimini ister. Bu profil atama başına 8192 üçgene kadar seçim sunar.
+Texture Preview, Layer Stack Output ve GLB çıktısı aynı kapsamı kullanır.
+
+Bir Paint katmanını veya boyanabilir maskeyi seç. **Brush presets**
+altında bir ad yazıp **Save brush preset** ile ayarları Texture Set'e
+kaydet. Preset; işlem, değer, çap, spacing, flow, opaklık, sertlik,
+basınç eğrisi ve viewport çapı ile etkinliğini içerir. **Load brush
+preset** araç ayarlarını değiştirir. Preset listesi aktif kanal ve
+boyama hedefiyle eşleşen kayıtları gösterir. Ekleme ve kaldırma Undo'ya
+girer. Bir Texture Set en fazla 32 preset saklar.
+
+Basınç eğrisi örnekler arasında enterpolasyondan sonra `pressure^gamma`
+uygular. Gamma değeri .25–4 arasındadır. Eski stroke'lar için varsayılan
+1'dir. Dairesel fırça deterministik örneklenir. Bu profil rastlantısal
+fırça izi ve özel fırça ucunu henüz içermez. Bake map generator'ları,
+Smart Preset ve kirli bölgelerin yeniden değerlendirilmesi P3'te açıktır.

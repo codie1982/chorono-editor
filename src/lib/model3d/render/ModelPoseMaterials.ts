@@ -14,6 +14,8 @@ import { assertImportedUvInventory, importedUvChannels } from '../uv/importedUvC
 import { MODEL_UV_ATTRIBUTES } from '../uv/modelUvChannels'
 import { assertGraphTextureUv, ModelGraphTextures } from './ModelGraphTextures'
 import { bindModelTextureStack, modelTextureStackHasOutput, type ModelTextureStackBinding, type ModelTextureStackContext } from '../texture/modelTextureStackBinding'
+import { usesTextureFaceIds } from '../texture/textureFaceIds'
+import { importedTextureTopology, modelTextureFaceSource } from './modelTextureFaceSource'
 import { ModelPoseUvGeometry } from './ModelPoseUvGeometry'
 
 interface MaterialCopy { material: Material; baseline?: MeshStandardMaterial; reservation?: ResourceReservation }
@@ -97,7 +99,7 @@ export class ModelPoseMaterials {
             || changes.some(channel => channel.set === (sets.normalMap ?? normal.channel)))
         })
         const evaluatedGeometry = this.geometries.resolve(geometry, changes, deriveTangents)
-        const resolved = requests.map(({ original, originalId, id, sets, surface, stack, graph }) => {
+        const resolved = requests.map(({ original, originalId, id, sets, surface, stack, graph }, materialIndex) => {
           const variant = deriveTangents || !!stack || Object.keys(sets).length > 0
           const key = variant ? JSON.stringify([id, deriveTangents, sets, stack?.set.id]) : id
           const byId = next.get(original) ?? new Map<string, MaterialCopy>()
@@ -106,7 +108,12 @@ export class ModelPoseMaterials {
           let copy = this.copies.get(original)?.get(key)
           if (!copy) { copy = this.makeCopy(instance, original, originalId, id, variant); staged.add(copy) }
           if (surface && !(copy.material instanceof MeshStandardMaterial)) throw new Error('Material override requires an imported PBR material.')
-          const textures = this.prepareTextures(surface, graph, sets, stack)
+          const boundStack = stack && binding && usesTextureFaceIds(stack.set.layers) ? { ...stack,
+            faces: modelTextureFaceSource(evaluatedGeometry, stack.uvSet,
+              importedTextureTopology(this.source.inventory.revision, binding.ownerId, binding.meshId),
+              stack.set.assignment.slotId, wasArray ? materialIndex : undefined),
+          } : stack
+          const textures = this.prepareTextures(surface, graph, sets, boundStack)
           prepared.set(copy.material, { copy, surface, graph, textures, deriveTangents })
           byId.set(key, copy)
           next.set(original, byId)

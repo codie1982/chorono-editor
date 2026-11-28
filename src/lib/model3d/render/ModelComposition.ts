@@ -9,6 +9,7 @@ import type { Model3DData, Model3DResource } from '../types'
 import type { ModelGizmo, ModelInspection, ModelJointPoint, ModelResourceLookup, ModelRigProjection, ModelSelection, ModelTextureSurfaceTarget, ModelUvFaceTarget, ModelWorldBounds, ModelWorldMeasurement } from '../inspection/types'
 import type { ModelRigGuidePoints } from './applyModelRigPreview'
 import type { ModelPreparedSource } from '../resources/modelInventory'
+import { importedTextureTopology, modelTextureFaceSource, nativeTextureTopology } from './modelTextureFaceSource'
 import { modelTextureStackContext } from '../texture/modelTextureStackBinding'
 import { ModelPose } from './ModelPose'
 import { ModelInspectionGrid } from './ModelInspectionGrid'
@@ -274,10 +275,7 @@ export class ModelComposition {
   pickUvFace(target: ModelUvFaceTarget, x: number, y: number, width: number, height: number): string | null {
     const node = this.nodeFor(target)
     if (!node || frozenInHierarchy(node)) return null
-    refreshSkinBounds(this.placement)
-    const ray = new Raycaster()
-    ray.setFromCamera(new Vector2(x / width * 2 - 1, 1 - y / height * 2), this.camera)
-    const hit = ray.intersectObject(this.placement, true).find(item => item.object instanceof Mesh && visibleInHierarchy(item.object))
+    const hit = this.frontUvHit(x, y, width, height)
     if (!(hit?.object instanceof Mesh) || hit.faceIndex == null) return null
     if (target.instanceId === PRIMITIVE_SELECTION_INSTANCE)
       return hit.object === node ? hit.object.geometry.userData.choronoFaceIds?.[hit.faceIndex] ?? null : null
@@ -299,19 +297,60 @@ export class ModelComposition {
     })
     return mesh
   }
+  /** Resolve a revision-bound slot without admitting neighboring materials. */
+  private textureSlot(data: Model3DData, target: ModelTextureSurfaceTarget) {
+    const mesh = this.uvMesh(target)
+    if (!mesh) return undefined
+    if (target.instanceId === PRIMITIVE_SELECTION_INSTANCE) {
+      const topology = this.primitives.getTopology(target.nodeId)
+      const faceSlots = data.modeling?.objects.find(object => object.id === target.nodeId)?.faceSlots
+      const names: readonly string[] | undefined = mesh.geometry.userData.choronoFaceIds
+      if (!topology || !names) return undefined
+      return { mesh, faces: () => modelTextureFaceSource(mesh.geometry, target.uvSet,
+        nativeTextureTopology(topology), target.slotId, undefined, { faceSlots, slotId: target.slotId }),
+      accepts: (face: number) => (faceSlots?.[names[face]] ?? 'base') === target.slotId,
+      id: (face: number) => names[face] }
+    }
+    if (!target.revision || target.revision !== this.poses.get(target.instanceId)?.source.inventory.revision) return undefined
+    const binding = mesh.userData.choronoMaterialSlots as ModelMeshMaterialSlots | undefined
+    const slotIndex = binding?.slots.findIndex(slot => slot?.id === target.slotId) ?? -1
+    if (slotIndex < 0 || !target.meshId) return undefined
+    const revision = target.revision, meshId = target.meshId
+    return { mesh, faces: () => modelTextureFaceSource(mesh.geometry, target.uvSet,
+      importedTextureTopology(revision, target.nodeId, meshId), target.slotId, Array.isArray(mesh.material) ? slotIndex : undefined),
+    accepts: (_face: number, material: number) => material === slotIndex, id: (face: number) => `f${face}` }
+  }
+
+  /** Detach face IDs and evaluated UV triangles without changing selection. */
+  textureFaceIds(data: Model3DData, target: ModelTextureSurfaceTarget) {
+    return this.textureSlot(data, target)?.faces().read()
+  }
+
+  /** Pick a visible source face under a client-space point for a categorical mask. */
+  pickTextureFaceId(data: Model3DData, target: ModelTextureSurfaceTarget, x: number, y: number, width: number, height: number): string | null {
+    const slot = this.textureSlot(data, target)
+    if (!slot || frozenInHierarchy(slot.mesh)) return null
+    const hit = this.frontUvHit(x, y, width, height)
+    if (!hit || hit.object !== slot.mesh || hit.faceIndex == null || !slot.accepts(hit.faceIndex, hit.face?.materialIndex ?? 0)) return null
+    return slot.id(hit.faceIndex) ?? null
+  }
+
   /** Snapshot the exact material assignment for the projected brush.
    * Neighboring slots stay in the visibility scene as occluding geometry. */
   captureTextureSurface(data: Model3DData, target: ModelTextureSurfaceTarget, width: number, height: number, bounds: ScreenBounds) {
-    const mesh = this.uvMesh(target)
-    if (!mesh || !visibleInHierarchy(mesh) || frozenInHierarchy(mesh)) return undefined
-    const native = target.instanceId === PRIMITIVE_SELECTION_INSTANCE
-    if (!native && target.revision !== this.poses.get(target.instanceId)?.source.inventory.revision) return undefined
-    const binding = mesh.userData.choronoMaterialSlots as ModelMeshMaterialSlots | undefined
-    const faceSlots = native ? data.modeling?.objects.find(object => object.id === target.nodeId)?.faceSlots : undefined
-    const faces: readonly string[] | undefined = native ? mesh.geometry.userData.choronoFaceIds : undefined
-    return captureTextureSurface(this.placement, this.camera, mesh, target.uvSet, width, height, bounds,
-      (face, material) => native ? (faceSlots?.[faces?.[face] ?? ''] ?? 'base') === target.slotId
-        : binding?.slots[material]?.id === target.slotId)
+    const slot = this.textureSlot(data, target)
+    if (!slot || !visibleInHierarchy(slot.mesh) || frozenInHierarchy(slot.mesh)) return undefined
+    return captureTextureSurface(this.placement, this.camera, slot.mesh, target.uvSet, width, height, bounds, slot.accepts)
+  }
+
+  /** The first visible triangle occludes everything behind it, even when it
+   * does not belong to the active UV or mask assignment. */
+  private frontUvHit(x: number, y: number, width: number, height: number) {
+    refreshSkinBounds(this.placement)
+    const ray = new Raycaster()
+    ray.setFromCamera(new Vector2(x / width * 2 - 1, 1 - y / height * 2), this.camera)
+    return ray.intersectObject(this.placement, true)
+      .find(item => item.object instanceof Mesh && visibleInHierarchy(item.object))
   }
   /** Borrow the currently configured mesh for a screen-space UV query. */
   projectUvFaces(target: ModelUvFaceTarget, ids: readonly string[], width: number, height: number): readonly ModelUvScreenFace[] {

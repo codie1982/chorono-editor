@@ -5,6 +5,7 @@ import { bindModelTextureStack, modelTextureStackContext, modelTextureStackHasOu
 import { importedUvChannels } from '../uv/importedUvChannels'
 import type { ModelInventory } from '../content/types'
 import { addPrimitive } from '../modeling/poly/primitiveSource'
+import type { TextureBrushPreset } from './textureBrushPresets'
 import { modelDefaults } from '../source/modelDefaults'
 import { removeModelSceneObjects } from '../source/modelSceneDeletion'
 import { assertModelTextureImages, assertModelTextureSets, assertTextureSetInventory, modelTextureAssetIds,
@@ -73,6 +74,25 @@ describe('portable model Texture Sets', () => {
     expect(modelTextureStackHasOutput({ ...copper, requireImage: false }, 'map')).toBe(false)
     expect(modelTextureStackHasOutput(jade, 'map')).toBe(true)
     expect(modelTextureStackHasOutput(jade, 'roughnessMap')).toBe(false)
+  })
+
+  it('validates portable brush snapshots and enforces their paint target and channel', () => {
+    const { data, a } = doors()
+    const preset: TextureBrushPreset = {
+      id: 'tb_pencil1', name: 'Pencil', port: 'map', target: 'layer',
+      brush: { operation: 'paint', value: '#aabbcc', diameter: 32, flow: .5,
+        spacing: .25, hardness: .8, opacity: .75, pressureGamma: 1.5 },
+      viewport: { enabled: true, diameter: 40 },
+    }
+    const reopen = (...brushPresets: TextureBrushPreset[]) => assertModelTextureSets(JSON.parse(JSON.stringify({
+      ...data, textureSets: { version: 1, sets: [{ ...a, brushPresets }] },
+    })))
+    expect(() => reopen(preset)).not.toThrow()
+    expect(() => reopen({ ...preset, target: 'mask', brush: { ...preset.brush, value: .33 } })).not.toThrow()
+    expect(() => reopen({ ...preset, target: 'mask' })).toThrow('brush preset')
+    expect(() => reopen({ ...preset, port: 'roughnessMap' })).toThrow('brush preset')
+    expect(() => reopen({ ...preset, brush: { ...preset.brush, pressureGamma: 8 } })).toThrow('brush preset')
+    expect(() => reopen(preset, preset)).toThrow('brush preset')
   })
 
   it('removes texture ownership with the deleted instance or primitive only', () => {

@@ -2,14 +2,16 @@
 
 import { useState } from 'react'
 import { MAX_TEXTURE_MASK_EFFECTS, type TextureLayer, type TextureLayerMask, type TextureMaskEffect } from '@/lib/model3d/texture/textureLayerSource'
+import type { TextureFaceIdDomain } from '@/lib/model3d/texture/textureFaceIds'
 import { ModelNumber } from '../ModelNumber'
 import styles from '../ModelTaskWorkspace.module.css'
 
 /** Edit a layer's separate coverage source and ordered filters. Anchor
  * selection uses stable layer IDs. The preview mode is view-local. */
-export function ModelTextureMaskControls({ layer, anchors, disabled, editing, onEditing, onMask }: {
+export function ModelTextureMaskControls({ layer, anchors, faceIds, disabled, editing, onEditing, onMask }: {
   layer: TextureLayer
   anchors: readonly TextureLayer[]
+  faceIds?: TextureFaceIdDomain
   disabled: boolean
   editing: boolean
   onEditing(value: boolean): void
@@ -20,6 +22,8 @@ export function ModelTextureMaskControls({ layer, anchors, disabled, editing, on
   if (!mask) return <button type="button" className={styles.listButton} disabled={disabled}
     onClick={() => onMask({ source: { kind: 'paint', value: 1, strokes: [] }, effects: [] })}>Add Layer Mask</button>
   const source = mask.source
+  const idOptions = Array.from(new Set(faceIds?.triangles.map(face => face.id)))
+  const sameTopology = source.kind === 'faceIds' && faceIds?.topology === source.topology
   const replaceEffect = (index: number, effect: TextureMaskEffect) => onMask({
     ...mask, effects: mask.effects.map((item, i) => i === index ? effect : item),
   })
@@ -36,15 +40,31 @@ export function ModelTextureMaskControls({ layer, anchors, disabled, editing, on
       <select value={source.kind} disabled={disabled} onChange={event => {
         const next = event.target.value === 'anchor' && anchors[0]
           ? { kind: 'anchor' as const, layerId: anchors[0].id, stage: 'result' as const }
-          : { kind: 'paint' as const, value: 1, strokes: [] }
+          : event.target.value === 'faceIds' && faceIds
+            ? { kind: 'faceIds' as const, ids: [], topology: faceIds.topology }
+            : { kind: 'paint' as const, value: 1, strokes: [] }
         onMask({ ...mask, source: next })
       }}>
         <option value="paint">Paint / Fill</option>
         <option value="anchor" disabled={!anchors.length}>Layer coverage anchor</option>
+        <option value="faceIds" disabled={!idOptions.length}>Face IDs</option>
       </select>
     </label>
     {source.kind === 'paint' ? <ModelNumber label="Mask fill value" value={source.value} min={0} max={1} step={.01}
-      disabled={disabled} onChange={value => onMask({ ...mask, source: { ...source, value } })} /> : <>
+      disabled={disabled} onChange={value => onMask({ ...mask, source: { ...source, value } })} /> : source.kind === 'faceIds' ? <>
+        <label className={styles.field}>Mask face IDs
+          <select multiple size={Math.max(2, Math.min(idOptions.length, 6))} value={sameTopology ? source.ids : []}
+            disabled={disabled || !faceIds || !idOptions.length} onChange={event => {
+              if (faceIds) onMask({ ...mask, source: { kind: 'faceIds', topology: faceIds.topology,
+                ids: Array.from(event.target.selectedOptions, option => option.value) } })
+            }}>
+            {idOptions.map(id => <option key={id} value={id}>{id}</option>)}
+          </select>
+        </label>
+        {!faceIds && <p role="status">Face IDs are unavailable for this mesh.</p>}
+        {!!faceIds && !sameTopology && <p role="status">The topology changed. Select the mask faces again.</p>}
+        {editing && sameTopology && <p>Click a face in the viewport. Shift adds faces.</p>}
+      </> : <>
         <label className={styles.field}>Mask anchor
           <select value={source.layerId} disabled={disabled} onChange={event => onMask({ ...mask, source: { ...source, layerId: event.target.value } })}>
             {anchors.map(anchor => <option key={anchor.id} value={anchor.id}>{anchor.name}</option>)}

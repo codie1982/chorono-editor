@@ -4,13 +4,16 @@ import type { MaterialTexturePortId } from '@/lib/model3d/material/materialGraph
 import { defaultTextureLayerValue, MAX_TEXTURE_LAYERS, type TextureBrush, type TextureLayer,
   type TextureLayerValue } from '@/lib/model3d/texture/textureLayerSource'
 import { removeTextureLayer, reparentTextureLayer, textureLayerChildren, textureLayerEvaluationOrder } from '@/lib/model3d/texture/textureLayerTree'
+import type { TextureFaceIdDomain } from '@/lib/model3d/texture/textureFaceIds'
+import type { TextureBrushPreset } from '@/lib/model3d/texture/textureBrushPresets'
+import { ModelTextureBrushPresets } from './ModelTextureBrushPresets'
 import { ModelTextureMaskControls } from './ModelTextureMaskControls'
 import { ModelNumber } from '../ModelNumber'
 import styles from '../ModelTaskWorkspace.module.css'
 
 /** Edit source layer properties and order for the displayed channel.
  * Brush settings are view-local until a stroke is committed. */
-export function ModelTextureLayerControls({ layers, port, active, brush, disabled, surface, onSurface, editingMask, onEditingMask, onSelect, onEdit, onBrush }: {
+export function ModelTextureLayerControls({ layers, port, active, brush, disabled, surface, onSurface, faceIds, presets, onPresets, onLoadPreset, editingMask, onEditingMask, onSelect, onEdit, onBrush }: {
   layers: readonly TextureLayer[]
   port: MaterialTexturePortId
   active?: TextureLayer
@@ -18,6 +21,10 @@ export function ModelTextureLayerControls({ layers, port, active, brush, disable
   disabled: boolean
   surface: { enabled: boolean; diameter: number }
   onSurface(surface: { enabled: boolean; diameter: number }): void
+  faceIds?: TextureFaceIdDomain
+  presets: readonly TextureBrushPreset[]
+  onPresets(presets: readonly TextureBrushPreset[], label: string): void
+  onLoadPreset(preset: TextureBrushPreset): void
   editingMask: boolean
   onEditingMask(editing: boolean): void
   onSelect(id?: string): void
@@ -107,7 +114,7 @@ export function ModelTextureLayerControls({ layers, port, active, brush, disable
       </label>}
       {active.kind === 'fill' && <TextureValue label="Fill value" value={active.value} disabled={disabled}
         onChange={value => replace({ ...active, value }, 'Set Texture Fill')} />}
-      <ModelTextureMaskControls key={active.id} layer={active} anchors={anchors} editing={editingMask} disabled={disabled}
+      <ModelTextureMaskControls key={active.id} layer={active} anchors={anchors} faceIds={faceIds} editing={editingMask} disabled={disabled}
         onEditing={onEditingMask} onMask={mask => replace({ ...active, mask }, mask ? 'Edit Texture Layer Mask' : 'Remove Texture Layer Mask')} />
       {brushActive && <>
           <label className={styles.field}>Brush tool
@@ -134,6 +141,10 @@ export function ModelTextureLayerControls({ layers, port, active, brush, disable
             onChange={opacity => onBrush({ ...brush, opacity })} />
           <ModelNumber label="Brush hardness" value={brush.hardness} min={0} max={1} step={.05} disabled={disabled}
             onChange={hardness => onBrush({ ...brush, hardness })} />
+          <ModelNumber label="Pressure gamma" value={brush.pressureGamma ?? 1} min={.25} max={4} step={.05} disabled={disabled}
+            onChange={pressureGamma => onBrush({ ...brush, pressureGamma })} />
+          <ModelTextureBrushPresets presets={presets} port={port} mask={editingMask} brush={brush} viewport={surface}
+            disabled={disabled} onEdit={onPresets} onLoad={onLoadPreset} />
         </>}
     </>}
   </section>

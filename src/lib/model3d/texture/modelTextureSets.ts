@@ -7,6 +7,7 @@ import type { ModelUvChannel, UvPoint } from '../uv/modelUvChannels'
 import { DEFAULT_PRIMITIVE_UV_ID } from '../uv/primitiveUvChannels'
 import { validUvResolution } from '../uv/uvMetricSpace'
 import { BASE_UV_TILE } from '../uv/uvTiles'
+import { assertTextureBrushPresets, type TextureBrushPreset } from './textureBrushPresets'
 import { assertTextureLayers, type TextureLayer } from './textureLayerSource'
 
 /** Stable assignment addresses, independent of a material's display name.
@@ -27,6 +28,7 @@ export interface ModelTextureSet {
   readonly resolution: UvPoint
   readonly images: Readonly<Partial<Record<MaterialTexturePortId, string>>>
   readonly layers?: readonly TextureLayer[]
+  readonly brushPresets?: readonly TextureBrushPreset[]
 }
 
 export interface ModelTextureSets {
@@ -125,6 +127,7 @@ export function assertModelTextureSets(data: Model3DData): void {
       if (!valid) throw new Error('The Texture Set UV channel is missing from its primitive.')
     }
     assertTextureLayers(set.layers)
+    assertTextureBrushPresets(set.brushPresets)
     ids.add(set.id)
     assignments.add(key)
   }

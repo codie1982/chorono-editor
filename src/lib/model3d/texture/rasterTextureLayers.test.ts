@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { MaterialTexturePortId } from '../material/materialGraph'
 import { rasterTextureLayers } from './rasterTextureLayers'
+import type { TextureFaceIdDomain } from './textureFaceIds'
 import { reorientTextureNormal } from './textureLayerSamples'
 import { assertTextureLayers, type TextureLayer, type TextureLayerValue, type ImageTextureStroke } from './textureLayerSource'
 
@@ -60,6 +61,39 @@ describe('Texture Set layers', () => {
     expect(bent[0]).toBeGreaterThan(128)
     expect(bent[1]).toBeGreaterThan(128)
     expect(reorientTextureNormal([0, 0, -1], [0, 0, 1])).toEqual([0, -0, -1])
+  })
+
+  it('uses an optional pressure curve while preserving full-pressure mouse dabs', () => {
+    const atPressure = (pressure: number, pressureGamma?: number) =>
+      at(raster(paint(stroke({ points: [[.25, .75, pressure]], pressureGamma }))), 8, 4)
+    expect(atPressure(.5)).toEqual([255, 255, 255, 128])
+    expect(atPressure(.5, 2)).toEqual([255, 255, 255, 64])
+    expect(atPressure(1, 2)).toEqual(atPressure(1))
+    expect(() => assertTextureLayers([paint(stroke({ pressureGamma: .01 }))])).toThrow('stroke settings')
+  })
+
+  it('masks an exact face category by topology and tile, including overlapping UVs', () => {
+    const topology = 'a'.repeat(16)
+    const faceIds: TextureFaceIdDomain = { topology, triangles: [
+      { id: 'f1', uv: [[0, 0], [.5, 0], [0, 1]] },
+      { id: 'f10', uv: [[.5, 0], [1, 0], [1, 1]] },
+      { id: 'f10', uv: [[0, 0], [.5, 0], [0, 1]] },
+      { id: 'f10', uv: [[1, 0], [2, 0], [1, 1]] },
+      { id: 'f1', uv: [[1.5, .5], [1.75, .5], [1.5, .75]] },
+    ] }
+    const source = { kind: 'faceIds', topology, ids: ['f1'] } as const
+    const layer: TextureLayer = { ...fill('#ffffff'), mask: { source, effects: [] } }
+    const evaluate = (tile: number, domain?: TextureFaceIdDomain) => rasterTextureLayers({
+      port: 'map', width: 32, height: 16, tile, faceIds: domain, layers: [layer],
+    })
+    expect(() => assertTextureLayers(JSON.parse(JSON.stringify([layer])))).not.toThrow()
+    expect(() => assertTextureLayers([{ ...layer, mask: { source: { ...source, ids: ['f1', 'f1'] }, effects: [] } }])).toThrow()
+    expect(at(evaluate(1001, faceIds), 2, 14)).toEqual([255, 255, 255, 255])
+    expect(at(evaluate(1001, faceIds), 30, 14)).toEqual([0, 0, 0, 0])
+    expect(at(evaluate(1002, faceIds), 17, 7)[3]).toBe(255)
+    expect(at(evaluate(1002, faceIds), 2, 14)[3]).toBe(0)
+    expect(evaluate(1001, { ...faceIds, topology: 'b'.repeat(16) }).some(Boolean)).toBe(false)
+    expect(evaluate(1001).some(Boolean)).toBe(false)
   })
 
   it('validates reopened source before it reaches the raster worker', () => {

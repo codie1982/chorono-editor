@@ -9,6 +9,7 @@ import { MAX_TEXTURE_STROKE_POINTS, type TextureBrush, type ImageTextureStroke, 
 import { textureLayerWorker } from '@/lib/model3d/texture/TextureLayerWorkerClient'
 import styles from '../ModelTaskWorkspace.module.css'
 import { modelTexturePressure } from './modelTexturePointer'
+import type { TextureFaceIdDomain } from '@/lib/model3d/texture/textureFaceIds'
 import { fitTexturePreview } from '@/lib/model3d/texture/textureStackAtlas'
 import { readModelTexturePixels } from '@/lib/model3d/texture/modelTexturePixels'
 import type { UvPoint } from '@/lib/model3d/uv/modelUvChannels'
@@ -25,13 +26,14 @@ type PaintOwner = {
 /** Keep image sampling and pointer capture at the platform boundary. The
  * raster worker only receives a detached pixel copy and immutable source.
  * The preview owns the canvas and each gesture, but borrows the linked image. */
-export function ModelTexturePaintPreview({ set, port, tile, resolution, linked, maskLayer, paint }: {
+export function ModelTexturePaintPreview({ set, port, tile, resolution, linked, maskLayer, faceIds, paint }: {
   set: ModelTextureSet
   port: MaterialTexturePortId
   tile: number
   resolution: UvPoint
   linked?: { name?: string; image?: HTMLImageElement }
   maskLayer?: TextureLayer
+  faceIds?: TextureFaceIdDomain
   paint?: PaintOwner
 }) {
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -61,14 +63,14 @@ export function ModelTexturePaintPreview({ set, port, tile, resolution, linked, 
     void (async () => {
       try {
         const source = image?.naturalWidth ? readModelTexturePixels(image, width, height) : undefined
-        const result = await textureLayerWorker.execute({ port, width, height, tile, resolution, maskLayerId, source, layers: layers ?? [] }, job.signal)
+        const result = await textureLayerWorker.execute({ port, width, height, tile, resolution, maskLayerId, faceIds, source, layers: layers ?? [] }, job.signal)
         if (!job.signal.aborted) { context.putImageData(new ImageData(result, width, height), 0, 0); setStatus('') }
       } catch (failure) {
         if (!job.signal.aborted) { setError(true); setStatus(failure instanceof Error ? failure.message : String(failure)) }
       }
     })()
     return () => job.abort()
-  }, [layers, port, tile, width, height, resolution, maskLayerId, image, linkName])
+  }, [layers, port, tile, width, height, resolution, maskLayerId, faceIds, image, linkName])
 
   useLayoutEffect(() => {
     setTrace([])

@@ -5,6 +5,7 @@ import { applyMaterialImageMask, blendMaterialImagePixels, fillMaterialImageChan
 import type { MaterialImageChannel, MaterialTexturePortId, MaterialUvTransform } from '../material/materialGraph'
 import { MATERIAL_PATTERN_SIZE, rasterizeMaterialPattern } from '../material/materialPattern'
 import { MODEL_UV_ATTRIBUTES } from '../uv/modelUvChannels'
+import { usesTextureFaceIds } from '../texture/textureFaceIds'
 import { drawTextureStackAtlas } from '../texture/drawTextureStackAtlas'
 import { textureStackAtlasLayout } from '../texture/textureStackAtlas'
 import { textureLayerType } from '../texture/textureLayerSource'
@@ -100,7 +101,8 @@ export class ModelGraphTextures {
   private resolveLayerStack(stack: ModelTextureStackBinding, port: MaterialTexturePortId): Texture {
     const assetId = stack.set.images[port]
     const image = assetId && stack.image(assetId)
-    const key = JSON.stringify(['layerStack', this.stackId(stack.set), image && this.stackId(image), port, stack.uvSet, stack.tiles])
+    const faceKey = usesTextureFaceIds(stack.set.layers?.filter(layer => layer.port === port)) ? stack.faces?.key : undefined
+    const key = JSON.stringify(['layerStack', this.stackId(stack.set), image && this.stackId(image), port, stack.uvSet, stack.tiles, faceKey])
     const layout = textureStackAtlasLayout(stack.tiles)
     return this.acquire(key, undefined, layout.width * layout.height * 12, texture => {
       texture.source = new Source(drawTextureStackAtlas(stack, port, layout))

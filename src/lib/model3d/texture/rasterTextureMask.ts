@@ -1,3 +1,5 @@
+import { rasterTextureFaceIds } from './rasterTextureFaceIds'
+import type { TextureFaceIdDomain } from './textureFaceIds'
 import type { UvPoint } from '../uv/modelUvChannels'
 import type { TextureLayerMask, TextureMaskSource, TextureStroke } from './textureLayerSource'
 
@@ -7,6 +9,8 @@ interface MaskRasterContext {
   width: number
   height: number
   resolution: UvPoint
+  tile: number
+  faceIds?: TextureFaceIdDomain
   anchor(source: Extract<TextureMaskSource, { kind: 'anchor' }>): TextureMaskCoverage
   paint(strokes: readonly TextureStroke[]): Float32Array
   charge(work: number): void
@@ -19,7 +23,9 @@ interface MaskRasterContext {
 export function rasterTextureMask(mask: TextureLayerMask, context: MaskRasterContext): TextureMaskCoverage {
   const { width, height, resolution } = context
   const { source } = mask
-  let coverage: TextureMaskCoverage = source.kind === 'anchor' ? context.anchor(source) : source.value
+  let coverage: TextureMaskCoverage = source.kind === 'anchor' ? context.anchor(source)
+    : source.kind === 'faceIds' ? rasterTextureFaceIds(source, context.faceIds, context.tile, width, height, context.charge)
+      : source.value
   if (source.kind === 'paint' && source.strokes.length) {
     const painted = context.paint(source.strokes)
     const result = new Float32Array(width * height)

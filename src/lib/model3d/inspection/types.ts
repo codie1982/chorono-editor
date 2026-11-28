@@ -2,6 +2,7 @@ import type { Model3DData, Model3DResource } from '../types'
 import type { ModelVector } from '../content/types'
 import type { PolyProjection, PolySelectionMode } from '../modeling/poly/editSelection'
 import type { ModelUvScreenFace } from './modelUvLayout'
+import type { TextureFaceIdDomain } from '../texture/textureFaceIds'
 import type { ModelTextureImageLookup } from '../texture/modelTextureStackBinding'
 import type { ModelRigPreview } from '../rig/modelRigPreview'
 import type { ScreenBounds, TextureSurfaceFrame } from '../texture/textureSurfaceProjection'
@@ -49,6 +50,11 @@ export interface ModelInspector {
   projectSkeleton?(data: Model3DData, instanceId: string, width: number, height: number, view: ModelInspection, resources?: ModelResourceLookup): ModelRigProjection
   /** Return the frontmost visible UV face of the active mesh under a CSS pixel. */
   pickUvFace?(data: Model3DData, target: ModelUvFaceTarget, x: number, y: number, width: number, height: number,
+    view: ModelInspection, resources?: ModelResourceLookup): string | null
+  /** Read detached exact face categories for the assigned mesh and channel. */
+  textureFaceIds?(data: Model3DData, target: ModelTextureSurfaceTarget, resources?: ModelResourceLookup): TextureFaceIdDomain | undefined
+  /** Pick one visible face restricted to the Texture Set material slot. */
+  pickTextureFaceId?(data: Model3DData, target: ModelTextureSurfaceTarget, x: number, y: number, width: number, height: number,
     view: ModelInspection, resources?: ModelResourceLookup): string | null
   /** Detach target and occluding triangles from the current inspected pose. */
   captureTextureSurface?(data: Model3DData, target: ModelTextureSurfaceTarget, width: number, height: number,

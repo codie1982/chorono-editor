@@ -7,6 +7,7 @@ import { rasterTextureSurfaceStroke } from './rasterTextureSurfaceStroke'
 import { BASE_UV_TILE } from '../uv/uvTiles'
 import { textureLayerChildren } from './textureLayerTree'
 import { rasterTextureMask, textureMaskValue, type TextureMaskCoverage } from './rasterTextureMask'
+import type { TextureFaceIdDomain } from './textureFaceIds'
 import type { UvPoint } from '../uv/modelUvChannels'
 import type { ImageTextureStroke } from './textureLayerSource'
 import type { ScreenBounds } from './textureSurfaceProjection'
@@ -23,6 +24,7 @@ export interface TextureRasterRequest {
   readonly resolution?: UvPoint
   /** Inspect this layer's processed mask instead of its material channel. */
   readonly maskLayerId?: string
+  readonly faceIds?: TextureFaceIdDomain
   /** Optional straight, top-left-origin RGBA8 source resampled by the caller. */
   readonly source?: Uint8ClampedArray
   readonly layers: readonly TextureLayer[]
@@ -33,7 +35,7 @@ export interface TextureRasterRequest {
  * Only the selected tile is sampled and no source arrays are mutated. The
  * preview profile bounds both the scratch buffers and the total dab work. */
 export function rasterTextureLayers({ port, width, height, tile = BASE_UV_TILE,
-  resolution = [width, height], maskLayerId, source, layers }: TextureRasterRequest): Uint8ClampedArray<ArrayBuffer> {
+  resolution = [width, height], maskLayerId, faceIds, source, layers }: TextureRasterRequest): Uint8ClampedArray<ArrayBuffer> {
   const pixels = width * height
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width <= 0 || height <= 0 || pixels > MAX_RASTER_PIXELS
     || (source && source.length !== pixels * 4)) throw new Error('Invalid Texture Set preview dimensions.')
@@ -45,7 +47,7 @@ export function rasterTextureLayers({ port, width, height, tile = BASE_UV_TILE,
       if (alpha) over(composite, i, textureImageSample(type, source[i], source[i + 1], source[i + 2]), alpha)
     }
   }
-  const mask = compositeTextureStack(composite, { port, width, height, tile, resolution, maskLayerId, layers })
+  const mask = compositeTextureStack(composite, { port, width, height, tile, resolution, maskLayerId, faceIds, layers })
   const result = new Uint8ClampedArray(composite.length)
   if (maskLayerId) {
     for (let i = 0; i < pixels; i++) {
@@ -67,12 +69,12 @@ export function rasterTextureLayers({ port, width, height, tile = BASE_UV_TILE,
   return result
 }
 
-type StackRaster = Required<Omit<TextureRasterRequest, 'source' | 'maskLayerId'>> & Pick<TextureRasterRequest, 'maskLayerId'>
+type StackRaster = Required<Omit<TextureRasterRequest, 'source' | 'maskLayerId' | 'faceIds'>> & Pick<TextureRasterRequest, 'maskLayerId' | 'faceIds'>
 
 /** Evaluate a single port tree using the same linear accumulator for
  * previews, model sampling and GLB pixels. Only referenced coverage planes
  * survive a layer step. Other raster scratch is shared across siblings. */
-function compositeTextureStack(target: Float32Array, { port, width, height, tile, resolution, maskLayerId, layers }: StackRaster): TextureMaskCoverage | undefined {
+function compositeTextureStack(target: Float32Array, { port, width, height, tile, resolution, maskLayerId, faceIds, layers }: StackRaster): TextureMaskCoverage | undefined {
   const pixels = width * height
   const type = textureLayerType(port), normal = type === 'texture-normal'
   const selected = layers.filter(layer => layer.port === port)
@@ -100,7 +102,7 @@ function compositeTextureStack(target: Float32Array, { port, width, height, tile
     return painted
   }
   const resolveMask = (layer: TextureLayer) => layer.mask ? rasterTextureMask(layer.mask, {
-    width, height, resolution, charge,
+    width, height, resolution, tile, faceIds, charge,
     anchor: ({ layerId, stage }) => anchors.get(layerId)?.[stage] ?? 0,
     paint: strokes => paint(strokes, 'texture-scalar'),
   }) : 1

@@ -8,6 +8,8 @@ import { evaluateMaterialGraph } from '../../material/evaluateMaterialGraph'
 import { evaluateMaterialTextureGraph } from '../../material/evaluateMaterialTextureGraph'
 import { MATERIAL_TEXTURE_PORTS, type MaterialTexturePortId } from '../../material/materialGraph'
 import { assertGraphTextureUv, ModelGraphTextures } from '../../render/ModelGraphTextures'
+import { usesTextureFaceIds } from '../../texture/textureFaceIds'
+import { modelTextureFaceSource, nativeTextureTopology } from '../../render/modelTextureFaceSource'
 import { DEFAULT_PRIMITIVE_UV_ID } from '../../uv/primitiveUvChannels'
 import { bindModelTextureStack, modelTextureStackHasOutput, type ModelTextureStackContext } from '../../texture/modelTextureStackBinding'
 import { applyPbrSurface } from '../../material/pbrSurface'
@@ -46,7 +48,7 @@ export class PrimitiveScene {
         const signature = JSON.stringify([object.geometry, uv])
         if (this.entries.get(object.id)?.signature !== signature) staged.set(object.id, this.createEntry(object, signature))
         const entry = staged.get(object.id) ?? this.entries.get(object.id)!
-        maps.set(object.id, this.resolveTextures(object, source!, entry.mesh.geometry, stacks))
+        maps.set(object.id, this.resolveTextures(object, source!, entry, stacks))
       }
       for (const object of objects) {
         const entry = staged.get(object.id) ?? this.entries.get(object.id)!
@@ -93,15 +95,18 @@ export class PrimitiveScene {
 
   /** Resolve graph maps before committing material changes. Native models own
    * their UV0 geometry and use procedural recipes without an embedded image table. */
-  private resolveTextures(object: PrimitiveObject, source: ModelModelingSource, geometry: BufferGeometry, stacks?: ModelTextureStackContext): Map<string, TextureBindings> {
+  private resolveTextures(object: PrimitiveObject, source: ModelModelingSource, entry: PrimitiveEntry, stacks?: ModelTextureStackContext): Map<string, TextureBindings> {
+    const geometry = entry.mesh.geometry
     const maps = new Map<string, TextureBindings>()
     for (const slot of Array.from(new Set(['base', ...Object.values(object.faceSlots ?? {})]))) {
       const surface = primitiveSlotSurface(source, object, slot)
       if (surface.graph?.version !== 2) continue
       const set = surface.graph.nodes.some(node => node.kind === 'layerStack')
         ? stacks?.setFor({ kind: 'primitive', objectId: object.id, slotId: slot }) : undefined
-      const stack = set && stacks ? bindModelTextureStack(set,
+      let stack = set && stacks ? bindModelTextureStack(set,
         object.uv?.channels ?? [{ id: DEFAULT_PRIMITIVE_UV_ID, name: 'UV0', set: 0, points: {} }], stacks.image, stacks.requireImage) : undefined
+      if (stack && usesTextureFaceIds(stack.set.layers)) stack = { ...stack, faces: modelTextureFaceSource(geometry, stack.uvSet,
+        nativeTextureTopology(entry.topology), slot, undefined, { slotId: slot, faceSlots: object.faceSlots }) }
       const graph = evaluateMaterialTextureGraph(surface.graph, evaluateMaterialGraph(surface).input,
         port => modelTextureStackHasOutput(stack, port)).output
       const textures = new Map<MaterialTexturePortId, Texture>()
