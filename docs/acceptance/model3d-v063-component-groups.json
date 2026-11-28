@@ -1,0 +1,33 @@
+{
+  "dateLocal": "2026-11-28",
+  "branch": "codex/editor-v0.6.3",
+  "candidate": "c7ddd651a0c515481ab817f5f7b0c24c3315c193",
+  "status": "component-groups-passed",
+  "checks": {
+    "regression": { "filesPassed": 672, "testsPassed": 4880 },
+    "mcpBuild": "passed",
+    "productionAndDesktopBuild": "passed",
+    "chrome": [
+      "Five synchronized viewport and Inspector component controls",
+      "Context-menu Select Linked expands a cube to its six connected faces with no Undo entry",
+      "Inspector controls remain visible at 820 px"
+    ],
+    "packagedModeling": {
+      "scenes": 11,
+      "componentToolGroups": true,
+      "selectLinked": true,
+      "errors": 0,
+      "report": "/private/tmp/chorono-v063-component-groups/modeling-smoke.json"
+    },
+    "generalDesktopSmoke": {
+      "result": "timed out at the integrated AVFoundation H.264 readiness check before Modeling",
+      "baseline": "model3d-v063-object-tools.json",
+      "log": "/private/tmp/chorono-v063-component-groups-desktop-smoke.log"
+    }
+  },
+  "screenshots": {
+    "elementTools": "/private/tmp/chorono-v063-component-groups/mesh-element-tools.png",
+    "faceTools": "/private/tmp/chorono-v063-component-groups-browser/face-tools.png",
+    "compactInspector": "/private/tmp/chorono-v063-component-groups-browser/compact-mesh-tools.png"
+  }
+}
