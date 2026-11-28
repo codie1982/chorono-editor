@@ -156,7 +156,9 @@ export function useModelCreation(model: ModelClipEditor, resource: Model3DResour
       if (entry.current?.stage !== 'secondary' || e.pointerId !== entry.current.pointerId || e.target !== entry.current.element) return
       e.preventDefault(); e.stopImmediatePropagation(); stopFrame(); e.button === 0 ? (sampleSecondary(e.clientX, e.clientY), commit()) : cancel()
     }
-    const key = (e: KeyboardEvent) => { if (e.key !== 'Escape' && e.key !== 'Enter') return; if (e.key === 'Enter' && e.target instanceof HTMLElement && e.target.closest('button,select')) return
+    const key = (e: KeyboardEvent) => { if (e.key !== 'Escape' && e.key !== 'Enter') return
+      if (e.key === 'Enter' && (!entry.current || !(e.target instanceof Node) || !entry.current.element.parentElement?.contains(e.target))) return
+      if (e.key === 'Enter' && e.target instanceof HTMLElement && e.target.closest('button,select')) return
       e.preventDefault(); e.stopImmediatePropagation(); const sample = pending.current; stopFrame(); sample?.(); if (e.target instanceof HTMLInputElement) e.target.blur(); e.key === 'Escape' ? cancel() : advance() }
     const abort = () => cancel()
     window.addEventListener('pointermove', move, true); window.addEventListener('pointerdown', down, true); window.addEventListener('keydown', key, true)

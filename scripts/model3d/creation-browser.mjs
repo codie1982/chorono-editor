@@ -81,6 +81,10 @@ try {
   const page = await browser.newPage({ viewport: { width: 1500, height: 1000 } })
   try {
     await page.goto(url); await page.getByRole('button', { name: 'Open mesh editor', exact: true }).click()
+    await arm(page, 'box')
+    const search = page.getByRole('searchbox', { name: 'Search 3D scene', exact: true })
+    await search.fill('Box'); await search.press('Enter'); await expect(search).toBeFocused(); await search.clear(); await page.keyboard.press('Escape')
+    report.cases.push({ keyboard: 'Armed creation preserves Enter in other panels', status: 'passed' })
     for (const action of ['Escape', 'right-click', 'blur', 'pointercancel', 'Select', 'workspace', 'document']) {
       await arm(page, 'box')
       const r = await page.locator('#model-detail-canvas').boundingBox(), x = r.x + r.width * .32, y = r.y + r.height * .81
