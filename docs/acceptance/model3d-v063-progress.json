@@ -59,12 +59,14 @@
     },
     {
       "id": "Advanced-profiles",
-      "status": "in-progress",
-      "scope": "Mirror bisect/weld/clipping/multi-axis; separate Subdivision viewport/render levels and advanced evaluation"
+      "status": "accepted",
+      "scope": "Mirror bisect/weld/clipping/multi-axis; separate Subdivision viewport/render levels and limit vertex evaluation",
+      "sourceCommit": "d76040ac02df13eb584b86a5a2d55483dd366b0c",
+      "acceptance": "model3d-advanced-profiles.json"
     },
     {
       "id": "Combined-acceptance",
-      "status": "pending",
+      "status": "in-progress",
       "scope": "Undo/Redo, portable, UV/material/render, performance and packaged Electron"
     }
   ]

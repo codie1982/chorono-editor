@@ -1,0 +1,34 @@
+{
+  "date": "2026-11-28",
+  "branch": "codex/editor-v0.6.3",
+  "sourceCommit": "d76040ac02df13eb584b86a5a2d55483dd366b0c",
+  "status": "accepted-bounded-advanced-profiles",
+  "references": ["Main8.3/8.4p31–32", "ModifierM01p13,M16/M17p17", "OpenSubdiv Sdc Catmark limit vertex masks"],
+  "automated": [
+    { "command": "npm test -- --maxWorkers=4", "result": "passed", "files": 671, "tests": 4668, "seconds": 59.36 },
+    { "command": "npx tsc --noEmit --pretty false", "result": "passed" },
+    { "command": "npm run mcp:build", "result": "passed;three existing CJS import.meta warnings" },
+    { "command": "npm run compat:check -- --workspace /Users/nilayerol/developer/caamtscr", "result": "passed;unregistered packages unverified" },
+    { "command": "npm run build", "result": "passed" }
+  ],
+  "numerical": [
+    "Bisect+merge cube12/20/10, four shared seam vertices, no borders, volume1; two/three axes volume1 and one component; separate two-axis case four components",
+    "Only own reflected boundary counterparts weld; closed near-plane source retains16 distinct vertices; captured four boundary IDs stay on plane after upstream motion; stale topology rejects",
+    "Semantic cut IDs stable under continuous plane motion; positive/negative side volumes.8/1.2; removed pins/packing and invalid settings reject",
+    "Quad limit original cube corner(-.25,-.25,-.25) at levels0–3; finite cage converges; translation/scale invariance; boundary/corner/infinite crease and residual finite crease diagnostics",
+    "Viewport24/render96 faces, separate cache ownership; viewport UV0/1 override and accent slot refine to four children; texture face aliases retain authored parent across eight render triangles",
+    "Native command Undo/Redo, portable/draft/clone, explicit equal-level bake, finite tangents and actual PrimitiveScene viewport/render topology"
+  ],
+  "browser": [
+    "Mirror offsetX0/bisect/merge/axisZ four fields one preview; oneUndo restored legacy defaults,Redo;Collapse/Undo;Captureclipping correctly0 on closed input;offset10cm Esc retained0",
+    "MainUndo/Redo,portable18/32/16 no borders;reopened X0/Z0,bisect/merge checked and clipping capture retained;warning-free480×360 raster7661bytes visually inspected",
+    "Subdivision SeparateRender/RenderLevels2/Limitvertices one preview;Undo/Redo;unequal-level Collapse showed actionable guard without source mutation;render3 Esc retained2",
+    "Equal viewport2/render2 Collapse/Undo succeeded;Undo restored viewport1/render2;mainUndo/Redo and portable26/48/24 withLimit bounds±.419753;reopened editable levels1/2 retained;complete480×360 raster14538bytes visually inspected"
+  ],
+  "limits": [
+    "Bisect crossing polygons planar convex; no arbitrary repair or UV coordinate flip; affected authored pin/packing constraints require explicit rebind",
+    "Separate render Levels >= viewport and enabled tail only; equal Levels required before bake; topology-bound tools precede this stage",
+    "Limit vertex positions with mesh normals and fully decayed finite creases, not analytic/adaptive patches or multires sculpt",
+    "Combined performance and packaged Electron acceptance continues separately"
+  ]
+}
