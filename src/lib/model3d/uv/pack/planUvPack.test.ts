@@ -10,6 +10,7 @@ import { validateUvPack } from './validateUvPack'
 import { inspectUvQuality } from '../quality/inspectUvQuality'
 import { createUvRigidGroup } from './uvPackGroups'
 import { planUvStack } from './planUvStack'
+import { uvPackClearance, type UvPackMipSettings } from './uvPackClearance'
 import { setUvPackGroups, setUvPackPolicy, setUvPackTile, uvPackPolicyForFaces, uvPackPolicyIndex, validUvPacking } from './uvPackingSource'
 import { uvTileForPoints } from '../uvTiles'
 
@@ -80,7 +81,7 @@ describe('UV contour packing', () => {
     expect(raster.nextColumn(mask, 6, 1)).toBe(6)
     const moving = Array.from({ length: 200 }, (_, id) => ({ id: `i${id}`, tiles: [1001], turns: [0, 1, 2, 3] as const,
       shape: packRectangle([0, 0, 64 + (id * 37) % 110, 60 + (id * 53) % 114]) }))
-    const result = searchUvPack({ moving, bins: [{ tile: 1001, fixed: [], resolution, usable: [4, 4, 4092, 4092] }], gap: 8, rasterCell: 16 })
+    const result = searchUvPack({ moving, bins: [{ tile: 1001, fixed: [], resolution, usable: [4, 4, 4092, 4092], gap: 8 }], rasterCell: 16 })
     expect(result.placements).toHaveLength(200)
     expect(result.attempts).toBeLessThan(100_000)
     const byId = new Map(moving.map(item => [item.id, item.shape]))
@@ -260,5 +261,61 @@ describe('UV packing groups', () => {
     expect(() => planUvStack({ ...source, ...choice, packing: locked })).toThrow('pack locks')
     expect(() => planUvStack({ ...fixture([rect(500, 400), rect(500, 410, [1200, 800])]), ...choice }))
       .toThrow('matching source topology and rigid geometry')
+  })
+})
+
+
+describe('UV pack mip clearance', () => {
+  const mip: UvPackMipSettings = { filter: 'trilinear', level: 3, footprintScale: 1 }
+
+  it('budgets rectangular sampled mip footprints, preserving larger authored margins', () => {
+    expect(uvPackClearance(resolution, 8, 4, mip)).toMatchObject({
+      gap: 48, border: 17, mip: { sampledLevel: 4, dimensions: [256, 256], requiredGap: 48, requiredBorder: 17 },
+    })
+    expect(uvPackClearance([271, 191], 64, 4, mip)).toMatchObject({
+      gap: 64, border: 18, mip: { sampledLevel: 4, dimensions: [16, 11], requiredGap: 50 },
+    })
+    expect(uvPackClearance(resolution, 0, 0, { ...mip, filter: 'bilinear', footprintScale: 2 })).toMatchObject({
+      gap: 48, border: 17, mip: { sampledLevel: 3, dimensions: [512, 512] },
+    })
+    expect(uvPackClearance([3, 5], 0, 0, mip).mip).toMatchObject({ sampledLevel: 2, dimensions: [1, 1] })
+    expect(uvPackClearance(resolution, 8, 4)).toEqual({ gap: 8, border: 4 })
+    expect(() => uvPackClearance(resolution, 8, 4, { ...mip, footprintScale: Infinity })).toThrow('supported filter')
+  })
+
+  it('applies and confirms distinct pixel clearances when moving between UDIM sizes', () => {
+    const source = fixture([rect(70, 40, [256, 256]), rect(60, 32, [768, 768]), rect(50, 29, [1280, 1280]), rect(54, 31, [1792, 1792])])
+    let packing = setUvPackTile(undefined, 1002, [271, 191])
+    packing = setUvPackPolicy(packing, ['f0', 'f1', 'f6', 'f7'], { tile: 1001 })
+    packing = setUvPackPolicy(packing, ['f2', 'f3', 'f4', 'f5'], { allowed: [1002] })
+    const result = planUvPack({ ...source, packing, options: { ...options, mip } })
+    expect(result.tiles).toMatchObject([
+      { tile: 1001, gap: 48, border: 17, edgeClearance: 17, minimumGap: { pixels: 48 } },
+      { tile: 1002, gap: 50, border: 18, minimumGap: { islands: ['i2', 'i4'] } },
+    ])
+    expect(result.tiles[1].edgeClearance).toBeCloseTo(18, 9)
+    expect(result.tiles[1].minimumGap?.pixels).toBeCloseTo(50, 9)
+    const triangles = ['f2', 'f3'].flatMap(id => uvFaceTriangles(source.topology.faces.get(id)!, corner => result.points![corner.pointId]))
+    expect(uvPackShape(triangles, [271, 191], [1, 0])?.area).toBeCloseTo(60 * 32, 8)
+  })
+
+  it('filters rigid groups by the clearance each tile requires', () => {
+    const source = fixture([rect(40, 40, [128, 128]), rect(40, 40, [216, 128])])
+    const group = createUvRigidGroup(source.topology, [], ['i0', 'i2'])
+    const packing = setUvPackGroups(setUvPackTile(undefined, 1002, [271, 191]), [group])
+    const result = planUvPack({ ...source, packing, options: { ...options, mip } })
+    expect(result.groups?.[0].tile).toBe(1001)
+    expect(result.minimumGap?.pixels).toBe(48)
+    expect(() => planUvPack({ ...source, packing, options: { ...options, mip, targetTiles: [1002] } })).toThrow('gap between its members')
+  })
+
+  it('keeps valid tiles available when a coarse mip consumes the interior of another tile', () => {
+    const source = fixture([rect(70, 40, [256, 256])])
+    const packing = setUvPackTile(undefined, 1002, [16, 16])
+    const result = planUvPack({ ...source, packing, options: { ...options, mip } })
+    expect(result.unavailable).toEqual([{ tile: 1002, border: 17 }])
+    expect(result.placements[0].tile).toBe(1001)
+    expect(() => planUvPack({ ...source, packing, options: { ...options, mip, targetTiles: [1002] } }))
+      .toThrow('17 px border margin leaves no room in UV tile 1002')
   })
 })

@@ -12,6 +12,7 @@ import { uvPackPivot, uvPackPointTransform } from './uvPackPlacement'
 import { uvPackPolicyIndex, uvPackTiles, validUvPacking, type UvPackingSource } from './uvPackingSource'
 import { buildUvPackUnits, compileUvPackUnit, scopeUvPackGroups, type UvPackProtection } from './uvPackUnits'
 import { inspectUvStacks } from './uvStackAdmission'
+import type { UvPackClearance, UvPackMipSettings } from './uvPackClearance'
 
 export interface UvPackOptions {
   readonly profile: 'contour' | 'rectangle'
@@ -20,6 +21,7 @@ export interface UvPackOptions {
   readonly gap: number
   readonly border: number
   readonly rasterCell: number
+  readonly mip?: UvPackMipSettings
   /** Tile-local region and exclusions repeated over the destination tiles. */
   readonly region?: PackRect
   readonly reserved?: readonly PackRect[]
@@ -36,7 +38,7 @@ export interface UvPackRequest {
   readonly options: UvPackOptions
 }
 
-export interface UvPackTileReport {
+export interface UvPackTileReport extends UvPackClearance {
   readonly tile: number
   readonly resolution: UvPoint
   readonly count: number
@@ -63,6 +65,7 @@ export interface UvPackResult extends UvCornerEdit {
   readonly groups?: readonly { readonly id: string; readonly kind: 'rigid' | 'stack'; readonly members: readonly string[]; readonly tile: number }[]
   readonly region?: PackRect
   readonly reserved: readonly PackRect[]
+  readonly unavailable?: readonly { readonly tile: number; readonly border: number }[]
 }
 
 /** Find complete whole-island placements in each destination's pixel space.
@@ -85,13 +88,15 @@ export function planUvPack({ topology, faceIds, pins, packing, resolution, optio
   const fixed = units.filter(unit => unit.fixed)
   const protectedCharts = fixed.flatMap(unit => unit.members.map(chart => ({ id: chart.id, reason: chart.fixed ?? 'group constraint' as const })))
   const obstacles = fixed.flatMap(unit => unit.kind === 'stack' ? unit.members.slice(0, 1) : unit.members)
-  const bins = buildUvPackBins(tileSizes, obstacles, options)
+  const { bins, unavailable } = buildUvPackBins(tileSizes, obstacles, options)
   const byTile = new Map(bins.map(bin => [bin.tile, bin]))
-  const destinations = Array.from(byTile.keys())
-  const moving = active.map(unit => compileUvPackUnit(unit, destinations, options))
+  const moving = active.map(unit => compileUvPackUnit(unit, bins, options))
   const scales = new Map(moving.map(({ id, factor }) => [id, factor]))
-  const { placements, attempts } = searchUvPack({ moving, bins, gap, rasterCell })
-  if (!placements) throw new Error(`No complete ${profile} layout found at ${scale === 1 ? 'the current texel density' : 'the requested texel scale'} (${attempts.toLocaleString('en-US')} trials).`)
+  const { placements, attempts } = searchUvPack({ moving, bins, rasterCell })
+  if (!placements) {
+    const mip = options.mip ? ' with the selected mip clearance' : ''
+    throw new Error(`No complete ${profile} layout found at ${scale === 1 ? 'the current texel density' : 'the requested texel scale'}${mip} (${attempts.toLocaleString('en-US')} trials).`)
+  }
 
   const byId = new Map(active.map(unit => [unit.id, unit]))
   const patch: PackPatch = { corners: {}, points: {}, pins: { ...pins }, movedPins: false }
@@ -110,21 +115,21 @@ export function planUvPack({ topology, faceIds, pins, packing, resolution, optio
     if (unit.kind !== 'island') {
       groups.push({ id: unit.id, kind: unit.kind, members: unit.members.map(chart => chart.id), tile: target.tile })
       if (unit.kind === 'rigid') insideGap = validateUvPack(pieces.map(({ id, shape }) => ({ id, shape: packHolePolicy(shape, options.allowHoles) })),
-        [], target.region, gap, border).minimumGap
+        [], target.region, target.gap, target.border).minimumGap
     }
     const shape = unit.kind === 'stack' ? pieces[0].shape : unionPackShapes(pieces.map(piece => piece.shape))
     const list = footprints.get(target.tile) ?? []
     list.push({ id: unit.id, shape, islands: pieces.length, insideGap })
     footprints.set(target.tile, list)
   }
-  const validation = verifyDestinationBins(bins, footprints, options)
+  const validation = verifyDestinationBins(bins, footprints, options.allowHoles)
   const stacks = inspectUvStacks(topology, packing?.groups, patch.corners)
   if (groups.some(({ kind, id }) => kind === 'stack' && !stacks.statuses.some(status => status.id === id && status.valid)))
     throw new Error('Packing would break an approved UV stack.')
   validateUvCoordinateEdit(topology, patch.corners, {}, stacks.allow)
   if (!Object.keys(patch.points).length) throw new Error('The UV islands already match this packed layout.')
   return { corners: patch.corners, points: patch.points, pins: patch.movedPins ? patch.pins : undefined, placements: islandPlacements,
-    protected: protectedCharts, attempts, ...validation, transfers, region, reserved, ...(groups.length ? { groups } : {}) }
+    protected: protectedCharts, attempts, ...validation, transfers, region, reserved, ...(unavailable.length ? { unavailable } : {}), ...(groups.length ? { groups } : {}) }
 }
 
 interface PackPatch {
@@ -185,14 +190,14 @@ function verifyTilePlacement(chart: UvPackChart, placement: UvPackPlacement, map
 
 /** Validate the placed shapes per destination, counting only used target
  * bins for coverage and reporting gaps in each bin's own pixels. */
-function verifyDestinationBins(bins: readonly UvPackDestination[], footprints: ReadonlyMap<number, readonly PlacedUnit[]>, options: UvPackOptions) {
+function verifyDestinationBins(bins: readonly UvPackDestination[], footprints: ReadonlyMap<number, readonly PlacedUnit[]>, allowHoles: boolean) {
   const tiles: UvPackTileReport[] = []
   let area = 0, capacity = 0, edgeClearance = Infinity, minimumGap: PackGap | undefined
   for (const bin of bins) {
     const moved = footprints.get(bin.tile)
     if (!moved?.length) continue
-    const exact = moved.map(({ id, shape }) => ({ id, shape: packHolePolicy(shape, options.allowHoles) }))
-    const validation = validateUvPack(exact, bin.actualObstacles, bin.region, options.gap, options.border)
+    const exact = moved.map(({ id, shape }) => ({ id, shape: packHolePolicy(shape, allowHoles) }))
+    const validation = validateUvPack(exact, bin.actualObstacles, bin.region, bin.gap, bin.border)
     const [l, b, r, t] = bin.region
     let gap = validation.minimumGap
     for (const { insideGap } of moved) if (insideGap && (!gap || insideGap.pixels < gap.pixels)) gap = insideGap
@@ -201,7 +206,7 @@ function verifyDestinationBins(bins: readonly UvPackDestination[], footprints: R
     edgeClearance = Math.min(edgeClearance, validation.edgeClearance)
     if (gap && (!minimumGap || gap.pixels < minimumGap.pixels)) minimumGap = gap
     tiles.push({ tile: bin.tile, resolution: bin.resolution, count: moved.reduce((sum, unit) => sum + unit.islands, 0),
-      ...validation, minimumGap: gap })
+      ...validation, minimumGap: gap, gap: bin.gap, border: bin.border, mip: bin.mip })
   }
   return { tiles, edgeClearance, minimumGap, placedCoverage: area / capacity }
 }

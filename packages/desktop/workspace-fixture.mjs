@@ -185,36 +185,37 @@ export function uvPackFixture(hole = false) {
   return indexedUvFixture(hole ? 'PackFrame' : 'PackNotch', positions, normals, uvs, indices)
 }
 
-/** Two separate chart rectangles, with positions expressed in the 4K
- * source metric for the calibrated and heterogeneous-UDIM smoke checks. */
+/** Separate chart rectangles for calibrated heterogeneous UDIM checks. */
 export function uvUdimFixture() {
-  const positions = [], normals = [], uvs = [], indices = []
-  for (const [width, height, u, v, x] of [[1600, 768, 1024, 1024, 0], [600, 400, 256, 256, 1.125]]) {
-    const start = positions.length / 3
-    for (const [a, b] of [[0, 0], [width, 0], [width, height], [0, height]]) {
-      positions.push(x + a / 4096, b / 4096, 0)
-      normals.push(0, 0, 1)
-      uvs.push((u + a) / 4096, 1 - (v + b) / 4096)
-    }
-    indices.push(start, start + 1, start + 2, start, start + 2, start + 3)
-  }
-  return indexedUvFixture('UdimPatch', positions, normals, uvs, indices)
+  return rectangularUvFixture('UdimPatch', [[1600, 768, 1024, 1024, 0], [600, 400, 256, 256, 1.125]])
 }
 
-/** Two congruent disconnected charts and an independent third chart.
- * Integer source pixels allow exact GLB comparisons after a pack or stack. */
+/** Two congruent disconnected charts and an independent third chart. */
 export function uvGroupFixture() {
+  return rectangularUvFixture('GroupPatch', [[560, 420, 256, 256, 0], [560, 420, 1152, 896, .25], [168, 156, 2600, 700, .5]])
+}
+
+/** Four independent islands for comparing two different UDIM mip budgets. */
+export function uvMipFixture() {
+  return rectangularUvFixture('MipPatch', [
+    [70, 40, 256, 256, 0], [60, 32, 768, 768, .65], [50, 29, 1280, 1280, 1.3], [54, 31, 1792, 1792, 1.85],
+  ], 128)
+}
+
+/** Build indexed rectangular charts laid out in an exact 4K source atlas.
+ * Geometry units can be enlarged independently for clear viewport checks. */
+function rectangularUvFixture(name, charts, pixelsPerUnit = 4096) {
   const positions = [], normals = [], uvs = [], indices = []
-  for (const [width, height, u, v, x] of [[560, 420, 256, 256, 0], [560, 420, 1152, 896, .25], [168, 156, 2600, 700, .5]]) {
+  for (const [width, height, u, v, x] of charts) {
     const start = positions.length / 3
     for (const [a, b] of [[0, 0], [width, 0], [width, height], [0, height]]) {
-      positions.push(x + a / 4096, b / 4096, 0)
+      positions.push(x + a / pixelsPerUnit, b / pixelsPerUnit, 0)
       normals.push(0, 0, 1)
       uvs.push((u + a) / 4096, 1 - (v + b) / 4096)
     }
     indices.push(start, start + 1, start + 2, start, start + 2, start + 3)
   }
-  return indexedUvFixture('GroupPatch', positions, normals, uvs, indices)
+  return indexedUvFixture(name, positions, normals, uvs, indices)
 }
 
 /** Encode a deterministic portable glTF with exact source accessor bounds. */

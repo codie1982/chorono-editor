@@ -510,7 +510,7 @@ Hizalama UV nokta kimliklerini, hard pin'leri ve tile kısıtlarını korur.
 **Apply stack** hizalama ve grup kaydını tek Undo adımında yazar.
 **Cancel stack** ve Esc önizlemeyi kaldırır.
 
-**UV Quality → Stack validation**, onaylanan yüz eşleşmelerini, ortak
+**UV Quality → Stack validation**, yüz eşleşmesinin geçerliliğini, ortak
 boyama yerleşimini ve bake politikasını gösterir. **Master island**
 ileride bake kaynağı olarak ana adayı belirler. **Unstack for unique
 bakes**, her ada için ayrı hedef gerektiğini kaydeder. Texture Paint ve
@@ -525,5 +525,40 @@ kalkar. **Dissolve group** grup kaydını kaldırır ve mevcut koordinatları
 korur. GLB düzenlenmiş koordinatları ve mevcut örneklenen dokuyu taşır.
 Düzenlenebilir grup kaydı Chorono proje JSON'unda saklanır.
 
-P2'de mip boşluğu, süre sınırı veya Stop sonrası en iyi geçerli önizleme,
-seed ile tekrar üretim ve Headus karşılaştırması sıradadır.
+## P2 dördüncü teslim · Mip seviyesine göre ada ve kenar boşluğu
+
+**UV → Pack UV Islands → Mip clearance** bölümünden **Bilinear** veya
+**Trilinear** seç ve **Target mip level** değerini gir. Trilinear bir
+sonraki mip seviyesini de bütçeler. Hesap, her UDIM görüntüsünün mevcut
+en küçük mip seviyesinde sınırlanır. **Filter footprint scale** değerini
+1'in üzerine çıkarmak daha geniş filtre ayak izi için boşluğu artırır.
+**Manual spacing** doğrudan ada ve kenar ayarlarını kullanır. Mip
+profilinde elle girilen iki değer de alt sınır olarak korunur.
+
+Her w × h hedef doku için örneklenen mip boyutları
+max(1, floor(w / 2^level)) × max(1, floor(h / 2^level)) olarak
+bulunur. Filtre yarıçapı her eksende bu çözünürlük oranıyla temel seviye
+pikseline çevrilir ve piksel kenarları için 0,5 px pay eklenir.
+İki ada arasındaki Öklid mesafesi, kare örnekleme alanını çevreleyen
+dairenin yukarı yuvarlanan yarıçapının iki katıdır. Eksenlere paralel
+bölge kenarında daha geniş olan eksen payı yukarı yuvarlanır.
+Aday araması, rigid grup iç mesafesi ve son kontur denetimi aynı
+tile değerlerini kullanır. Kenar payından sonra iç alanı kalmayan
+tile aramadan çıkarılır. Bütün hedefler elenirse tanı gösterilir.
+
+Örneğin **Trilinear**, hedef seviye 3 ve filtre ayak izi ölçeği 1 için
+4096 × 4096 tile'da 48 px ada boşluğu ve 17 px kenar payı, 271 × 191
+tile'da 50 px ada boşluğu ve 18 px kenar payı uygulanır.
+**Mip clearance by tile** örneklenen çözünürlük ve uygulanan alt sınırları
+gösterir. **Pack validation** gerçek en yakın mesafeyi ve gerçek kenar
+payını gösterir. Önizleme koordinatları mevcut **Apply pack** komutuyla
+tek Undo adımında kaydedilir ve GLB'nin UV özniteliklerine aktarılır.
+
+Bu boşluk bütçesi varsayılan filtre ayak izi için geometrik bir
+hesaptır. Ada kimliğini koruyan dilation ve mip görüntü üretimi P4'ün
+çıktı hattındadır. Paketleme sırasında seçili profil arama girdisi olarak
+kullanılır. Sonuç GLB'ye UV koordinatları olarak aktarılır ve mevcut
+doku örnekleyici ayarlarıyla görüntülenir.
+
+P2'de süre sınırı veya Stop sonrası en iyi geçerli önizleme, seed ile
+tekrar üretim ve Headus karşılaştırması sıradadır.

@@ -7,7 +7,7 @@ import { inspectUvStacks } from './uvStackAdmission'
 import { packRectangle, scalePackShape, unionPackShapes, type PackShape } from './uvPackGeometry'
 import { packHolePolicy } from './uvPackBins'
 import { uvPackPivot } from './uvPackPlacement'
-import type { UvPackItem } from './searchUvPack'
+import type { UvPackBin, UvPackItem } from './searchUvPack'
 import { packPairFits, PACK_PIXEL_TOLERANCE } from './validateUvPack'
 
 export type UvPackProtection = NonNullable<UvPackChart['fixed']> | 'group constraint'
@@ -66,11 +66,11 @@ export function buildUvPackUnits(charts: readonly UvPackChart[], groups: readonl
 
 /** Intersect member policies. Two distinct locked centers require the
  * original scale and orientation. All other locks combine independently. */
-export function compileUvPackUnit(unit: UvPackUnit, destinations: readonly number[], options: UvPackOptions): UvPackItem & { factor: number } {
+export function compileUvPackUnit(unit: UvPackUnit, destinations: readonly UvPackBin[], options: UvPackOptions): UvPackItem & { factor: number } {
   const { id, members } = unit
-  const tiles = destinations.filter(tile => members.every(({ policy, source }) => (policy.tile === undefined || policy.tile === tile)
+  const allowed = destinations.filter(({ tile }) => members.every(({ policy, source }) => (policy.tile === undefined || policy.tile === tile)
     && (!policy.allowed || policy.allowed.includes(tile)) && (!policy.position || tile === source.tile)))
-  if (!tiles.length) throw new Error(`No requested tile satisfies the pack locks for UV ${unit.kind === 'island' ? 'island' : 'group'} ${id}.`)
+  if (!allowed.length) throw new Error(`No requested tile satisfies the pack locks for UV ${unit.kind === 'island' ? 'island' : 'group'} ${id}.`)
   const pivots = members.filter(member => member.policy.position).map(({ shape }) => uvPackPivot(shape.bounds))
   const pivot = pivots[0]
   const multipleAnchors = !!pivot && pivots.some(([x, y]) => Math.hypot(x - pivot[0], y - pivot[1]) > PACK_PIXEL_TOLERANCE)
@@ -79,10 +79,16 @@ export function compileUvPackUnit(unit: UvPackUnit, destinations: readonly numbe
   const shape = options.profile === 'rectangle' ? packRectangle(scaled.bounds) : packHolePolicy(scaled, options.allowHoles)
   const anchor = pivot ? { at: pivot, from: [pivot[0] * factor, pivot[1] * factor] as const } : undefined
   const turns = options.rotate && !multipleAnchors && members.every(member => !member.policy.rotation) ? [0, 1, 2, 3] as const : [0] as const
-  if (unit.kind === 'rigid') {
-    const pieces = members.map(member => packHolePolicy(scalePackShape(member.shape, factor), options.allowHoles))
-    if (pieces.some((piece, i) => pieces.slice(i + 1).some(other => !packPairFits(piece, other, options.gap))))
-      throw new Error(`Rigid group ${id} violates the requested gap between its members.`)
-  }
-  return { id, shape, tiles, anchor, turns, factor }
+  const eligible = unit.kind === 'rigid' ? rigidGapDestinations(members, allowed, factor, options.allowHoles) : allowed
+  if (!eligible.length) throw new Error(`Rigid group ${id} violates the requested gap between its members.`)
+  return { id, shape, tiles: eligible.map(({ tile }) => tile), anchor, turns, factor }
+}
+
+/** Rigid members retain their mutual spacing under the common pixel map.
+ * Check each distinct destination gap once before allowing its tile. */
+function rigidGapDestinations(members: readonly UvPackChart[], bins: readonly UvPackBin[], factor: number, allowHoles: boolean) {
+  const pieces = members.map(member => packHolePolicy(scalePackShape(member.shape, factor), allowHoles))
+  const eligibleGaps = new Set(Array.from(new Set(bins.map(({ gap }) => gap))).filter(gap =>
+    pieces.every((piece, i) => pieces.slice(i + 1).every(other => packPairFits(piece, other, gap)))))
+  return bins.filter(({ gap }) => eligibleGaps.has(gap))
 }

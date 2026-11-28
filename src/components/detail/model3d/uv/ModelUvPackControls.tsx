@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import type { PackRect } from '@/lib/model3d/uv/pack/uvPackGeometry'
 import type { UvPackOptions } from '@/lib/model3d/uv/pack/planUvPack'
+import { MAX_UV_PACK_FOOTPRINT_SCALE, MAX_UV_PACK_MIP, type UvPackMipSettings } from '@/lib/model3d/uv/pack/uvPackClearance'
 import type { ModelUvChannel, ModelUvEdit } from '@/lib/model3d/uv/modelUvChannels'
 import type { UvTopology } from '@/lib/model3d/uv/uvTopology'
 import { uvPackTiles, type UvPackingSource } from '@/lib/model3d/uv/pack/uvPackingSource'
@@ -24,6 +25,9 @@ export function ModelUvPackControls({ projection, channel, topology, disabled, o
   const [allowHoles, setAllowHoles] = useState(false)
   const [gap, setGap] = useState(8)
   const [border, setBorder] = useState(4)
+  const [filter, setFilter] = useState<'manual' | UvPackMipSettings['filter']>('manual')
+  const [mipLevel, setMipLevel] = useState(0)
+  const [footprintScale, setFootprintScale] = useState(1)
   const [rasterCell, setRasterCell] = useState(16)
   const [scalePercent, setScalePercent] = useState(100)
   const [target, setTarget] = useState<number>()
@@ -51,6 +55,22 @@ export function ModelUvPackControls({ projection, channel, topology, disabled, o
         onChange={next => projection.onFrame({ ...projection.frame, aspect: [width, Math.round(next)] })} />
       <ModelNumber label="Island gap (px)" value={gap} min={0} max={32768} step={1} disabled={locked} onChange={setGap} />
       <ModelNumber label="Border margin (px)" value={border} min={0} max={32768} step={1} disabled={locked} onChange={setBorder} />
+      <details>
+        <summary className={styles.muted}>Mip clearance</summary>
+        <label className={styles.field}>Mip filter<select value={filter} disabled={locked}
+          onChange={event => setFilter(event.target.value as typeof filter)}>
+          <option value="manual">Manual spacing</option>
+          <option value="bilinear">Bilinear</option>
+          <option value="trilinear">Trilinear</option>
+        </select></label>
+        {filter !== 'manual' && <>
+          <ModelNumber label="Target mip level" value={mipLevel} min={0} max={MAX_UV_PACK_MIP} step={1} disabled={locked}
+            onChange={value => setMipLevel(Math.round(value))} />
+          <ModelNumber label="Filter footprint scale" value={footprintScale} min={1} max={MAX_UV_PACK_FOOTPRINT_SCALE} step={.25}
+            disabled={locked} onChange={setFootprintScale} />
+          <p className={styles.muted}>Trilinear includes the next mip level. Increase the footprint scale for wider filters.</p>
+        </>}
+      </details>
       <label className="flex items-center gap-2"><input type="checkbox" checked={rotate} disabled={locked}
         onChange={event => setRotate(event.target.checked)} />Allow quarter turns</label>
       <label className="flex items-center gap-2"><input type="checkbox" checked={allowHoles && profile === 'contour'} disabled={locked || profile === 'rectangle'}
@@ -87,6 +107,14 @@ export function ModelUvPackControls({ projection, channel, topology, disabled, o
           <dt>Placement trials</dt><dd>{pack.result.attempts.toLocaleString()}</dd>
         </dl>
         {pack.result.minimumGap && <p className={styles.muted}>{pack.result.minimumGap.islands.join(' / ')}</p>}
+        {pack.result.tiles.some(tile => tile.mip) && <ul aria-label="Mip clearance by tile" className={styles.muted}>
+          {pack.result.tiles.map(({ tile, mip, gap, border }) => mip && <li key={tile}>
+            {tile} · {mip.filter} mip {mip.sampledLevel} ({mip.dimensions.join(' × ')} px) · {gap} px gap · {border} px border
+          </li>)}
+        </ul>}
+        {!!pack.result.unavailable?.length && <ul aria-label="Unavailable pack tiles" className={styles.muted}>
+          {pack.result.unavailable.map(({ tile, border }) => <li key={tile}>{tile} · no interior after {border} px border</li>)}
+        </ul>}
         {!!pack.result.groups?.length && <ul className={styles.muted} aria-label="Packed groups">
           {pack.result.groups.map(({ id, kind, members, tile }) => <li key={id}>
             {kind === 'rigid' ? 'Rigid' : 'Stack'} group · {members.join(' / ')} · tile {tile}
@@ -112,6 +140,7 @@ export function ModelUvPackControls({ projection, channel, topology, disabled, o
         </> : pack.solving ? <button type="button" className={styles.listButton} onClick={pack.stop}>Stop pack search</button>
           : <button type="button" className={styles.primary} disabled={locked} onClick={() => pack.preview({ profile, rotate,
             allowHoles: profile === 'contour' && allowHoles, gap, border, rasterCell,
+            mip: filter === 'manual' ? undefined : { filter, level: mipLevel, footprintScale },
             region: customRegion ? region : undefined, reserved: useReserved ? [reserved] : undefined,
             targetTiles: destination === undefined ? undefined : [destination], scale: scalePercent / 100 })}>Preview pack</button>}
       </div>

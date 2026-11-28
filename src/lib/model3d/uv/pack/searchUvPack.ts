@@ -15,6 +15,8 @@ export interface UvPackBin {
   readonly tile: number
   readonly fixed: readonly PackFootprint[]
   readonly resolution: UvPoint
+  /** Exact effective clearance in this tile’s base texels. */
+  readonly gap: number
   /** Already inset by the region border margin. */
   readonly usable: PackRect
 }
@@ -29,7 +31,6 @@ export interface UvPackItem extends PackFootprint {
 export interface UvPackSearchInput {
   readonly moving: readonly UvPackItem[]
   readonly bins: readonly UvPackBin[]
-  readonly gap: number
   readonly rasterCell: number
 }
 
@@ -83,7 +84,7 @@ function packInOrder(input: UvPackSearchInput, moving: readonly UvPackItem[], bu
     for (const bin of eligible) {
       let best: Candidate | undefined
       for (const turn of item.turns) {
-        const next = choosePlacement(item, turn, bin, input.gap, budget)
+        const next = choosePlacement(item, turn, bin, budget)
         if (next && (!best || comparePosition(next, best) < 0)) best = next
       }
       if (!best) continue
@@ -114,8 +115,8 @@ function comparePosition(a: Candidate, b: Candidate): number {
 
 /** Search one orientation without allocating absolute contour copies where
  * the mask rejects the point or the candidate exceeds the tile bounds. */
-function choosePlacement(item: UvPackItem, turn: PackTurn, { usable, raster, placed, tile }: PreparedBin,
-  gap: number, budget: SearchBudget): Candidate | undefined {
+function choosePlacement(item: UvPackItem, turn: PackTurn, { usable, raster, placed, tile, gap }: PreparedBin,
+  budget: SearchBudget): Candidate | undefined {
   const rotated = rotatePackShape(item.shape, turn)
   const [l, b, r, t] = rotated.bounds, width = r - l, height = t - b
   const [minX, minY, right, top] = usable, maxX = right - width, maxY = top - height

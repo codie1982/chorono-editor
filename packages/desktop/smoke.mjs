@@ -6,7 +6,7 @@ import { basename, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { _electron as electron } from 'playwright'
-import { liveUnwrapFixture, textureGraphFixture, uvBrushFixture, uvGroupFixture, uvJoinFixture, uvPackFixture, uvQualityFixture, uvTransformFixture, uvUdimFixture, workspaceFixture } from './workspace-fixture.mjs'
+import { liveUnwrapFixture, textureGraphFixture, uvBrushFixture, uvGroupFixture, uvJoinFixture, uvMipFixture, uvPackFixture, uvQualityFixture, uvTransformFixture, uvUdimFixture, workspaceFixture } from './workspace-fixture.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const desktopOutput = process.env.CHORONO_DESKTOP_OUTPUT_ROOT ?? join(root, 'build', 'desktop')
@@ -3775,6 +3775,124 @@ async function exerciseUvGroups(application, page, profile, screenshot, previous
   console.log('UV groups: rigid partial selection, exact offsets, stack Preview/Cancel, Undo/Redo, scoped overlap, portable reopen and raw Checker GLB verified.')
 }
 
+/** Compare mip-aware packing on 4K and rectangular NPOT images. Use the
+ * editor to author per-tile constraints and read back the binary draw stream. */
+async function exerciseUvMip(application, page, profile, screenshot, previousProject) {
+  const name = 'UV mip clearance'
+  const { mode, go, pickPatch, exportPatch } = await openUvVerificationPatch(application, page, profile, name, 'MipPatch', uvMipFixture())
+  const baseline = await exportPatch('uv-mip-source.glb')
+  await go('UV')
+  const uv = page.getByRole('region', { name: 'UV inspector', exact: true })
+  const atlas = page.getByRole('region', { name: 'UV layout', exact: true })
+  const pack = uv.getByRole('region', { name: 'Pack UV Islands', exact: true })
+  const selection = uv.getByRole('region', { name: 'UV selection', exact: true })
+  const atlasTile = atlas.getByRole('combobox', { name: 'Atlas tile', exact: true })
+  const box = label => pack.getByRole('textbox', { name: label, exact: true })
+  const check = label => pack.getByRole('checkbox', { name: label, exact: true })
+  const button = label => pack.getByRole('button', { name: label, exact: true })
+  const choose = ids => selection.getByRole('listbox', { name: 'UV islands', exact: true }).selectOption(ids)
+  const undo = page.getByRole('button', { name: 'Undo', exact: true }).last()
+  const redo = page.getByRole('button', { name: 'Redo', exact: true }).last()
+  const point = async id => {
+    const node = atlas.locator(`[data-uv-point="${id}"]`)
+    await node.waitFor({ state: 'attached' })
+    return [Number(await node.getAttribute('cx')), Number(await node.getAttribute('cy'))]
+  }
+  const near = (actual, expected, tolerance = .001) => {
+    assert.ok(Math.abs(actual - expected) <= tolerance, `Expected ${expected} ± ${tolerance}, received ${actual}`)
+  }
+  const openPack = async () => { if (!(await button('Preview pack').isVisible())) await pack.locator('summary').first().click() }
+
+  await page.getByRole('region', { name: '3D viewport 1', exact: true }).getByRole('button', { name: 'Frame selection', exact: true }).click()
+  await openPack()
+  await enterNumber(box('Pack texture width'), 4096)
+  await enterNumber(box('Pack texture height'), 4096)
+  await check('Allow quarter turns').uncheck()
+  await pack.getByText('UDIM tile dimensions', { exact: true }).click()
+  await enterNumber(box('UDIM width (px)'), 271)
+  await enterNumber(box('UDIM height (px)'), 191)
+  await button('Save tile dimensions').click()
+  await pack.getByRole('combobox', { name: 'Pack destination', exact: true })
+    .getByRole('option', { name: '1002 · 271 × 191 px' }).waitFor({ state: 'attached' })
+  await selection.getByRole('combobox', { name: 'UV component', exact: true }).selectOption('island')
+  await choose('i0')
+  await pack.getByText('Island pack locks', { exact: true }).click()
+  await check('Lock island tile').check()
+  await choose('i6')
+  await check('Lock island tile').check()
+  for (const island of ['i2', 'i4']) {
+    await choose(island)
+    await pack.getByRole('listbox', { name: 'Allowed island tiles', exact: true }).selectOption('1002')
+  }
+  await choose([])
+  const source = await point('p0')
+  await pack.getByText('Mip clearance', { exact: true }).click()
+  await pack.getByRole('combobox', { name: 'Mip filter', exact: true }).selectOption('trilinear')
+  await enterNumber(box('Target mip level'), 3)
+
+  const verifyPreview = async () => {
+    await button('Preview pack').click()
+    const mipReport = pack.getByRole('list', { name: 'Mip clearance by tile' })
+    await mipReport.getByText('1001 · trilinear mip 4 (256 × 256 px) · 48 px gap · 17 px border', { exact: true }).waitFor()
+    await mipReport.getByText('1002 · trilinear mip 4 (16 × 11 px) · 50 px gap · 18 px border', { exact: true }).waitFor()
+  }
+  await verifyPreview()
+  const fromTile1 = await point('p0')
+  near(fromTile1[0], 20 + 17 / 4096 * 280)
+  await button('Cancel pack').click()
+  assert.deepEqual(await point('p0'), source)
+  await verifyPreview()
+  await atlasTile.selectOption('1002')
+  const fromTile2 = await point('p4')
+  near(fromTile2[0], 20 + 18 / 271 * 280)
+  near(fromTile2[1], 300 - 18 / 191 * 280)
+  await pack.getByRole('list', { name: 'Mip clearance by tile' }).scrollIntoViewIfNeeded()
+  if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-uv-mip-clearance.png'), animations: 'disabled' })
+  await button('Apply pack').click()
+  await undo.press('Enter')
+  await atlasTile.selectOption('1001')
+  assert.deepEqual(await point('p0'), source)
+  await redo.press('Enter')
+  assert.deepEqual(await point('p0'), fromTile1)
+
+  const filename = 'uv-mip-udim.glb', output = await exportPatch(filename)
+  assert.deepEqual(output.stream.map(item => item.position), baseline.stream.map(item => item.position))
+  const chart = index => output.stream.slice(index * 6, (index + 1) * 6)
+  const verifyPair = (first, second, origin, w, h, gap, border) => {
+    const pixels = index => chart(index).map(({ uv: [u, v] }) => [(u - origin) * w, (1 - v) * h])
+    const a = pixels(first), b = pixels(second)
+    near(Math.min(...a.map(([u]) => u)), border)
+    near(Math.min(...a.map(([, v]) => v)), border)
+    near(Math.min(...b.map(([u]) => u)) - Math.max(...a.map(([u]) => u)), gap)
+    near(Math.min(...b.map(([, v]) => v)), border)
+  }
+  verifyPair(0, 3, 0, 4096, 4096, 48, 17)
+  verifyPair(1, 2, 1, 271, 191, 50, 18)
+  for (const [index, width, height, resolution] of [[0, 70, 40, 4096 ** 2], [1, 60, 32, 271 * 191], [2, 50, 29, 271 * 191], [3, 54, 31, 4096 ** 2]])
+    near(glbDrawUvArea(chart(index)) * resolution, width * height, .01)
+  const material = output.glb.materials[output.primitive.material].pbrMetallicRoughness
+  assert.deepEqual(await readGlbImagePixels(page, output.path, output.glb, material.baseColorTexture, [[16, 16], [48, 16]]),
+    [[19, 52, 74, 255], [242, 241, 208, 255]])
+  if (screenshot) await writeFile(join(desktopOutput, filename), output.bytes)
+
+  await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
+  const saved = join(profile, 'uv-mip.chorono.json')
+  await saveProject(application, page, saved)
+  await mode('2D Graphics')
+  await openUvVerificationProject(page, saved)
+  await mode('3D Modeling')
+  await page.getByRole('list', { name: 'Project 3D scenes' }).getByRole('button', { name, exact: true }).dblclick()
+  await pickPatch()
+  await go('UV')
+  await openPack()
+  await atlasTile.selectOption('1002')
+  assert.deepEqual(await point('p4'), fromTile2)
+  await page.getByRole('button', { name: /Back$/ }).click()
+  await mode('2D Graphics')
+  await openUvVerificationProject(page, previousProject)
+  console.log('UV mip clearance: distinct per-tile pixel gaps and borders, preserved area, Cancel/Undo/Redo, Checker GLB and portable reopen verified.')
+}
+
 /** Verify the 2D rail's keyboard navigation, menu parity and left popover. */
 async function exerciseDesktopChrome(application, page, screenshot) {
   const menuBar = page.getByRole('navigation', { name: 'Application menu' })
@@ -4252,6 +4370,7 @@ async function smoke() {
     await exerciseUvPack(application, page, profile, screenshot, join(profile, 'saved.chorono.json'), true)
     await exerciseUvUdim(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
     await exerciseUvGroups(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
+    await exerciseUvMip(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
     await page.getByRole('status', { name: 'Local recovery' }).filter({ hasText: 'Saved locally' }).waitFor()
     await application.close()
     application = undefined
