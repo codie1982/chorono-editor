@@ -20,7 +20,7 @@ function commandMenu(page, name) {
 }
 
 /** Execute a command through the same user-facing menu as a pointer user. */
-async function chooseCommand(page, name, command) {
+export async function chooseCommand(page, name, command) {
   const { trigger, menu } = commandMenu(page, name)
   await trigger.click()
   await menu.getByRole('menuitem', { name: command, exact: true }).click()
@@ -45,7 +45,7 @@ async function assertRightRail(page, toolName) {
 /** Exercise the normal renderer download and redirect its native save dialog
  * to a test file. Playwright's default browser context does not own the app's
  * persistent Electron partition. */
-async function saveProject(application, page, filename) {
+export async function saveProject(application, page, filename) {
   await application.evaluate(({ BrowserWindow }, path) => {
     const contents = BrowserWindow.getAllWindows()[0].webContents
     contents.session.once('will-download', (_event, item) => item.setSavePath(path))
@@ -73,7 +73,7 @@ async function readCompleteJsonDownload(filename) {
 }
 
 /** Read one actual GLB download after its declared binary size is complete. */
-async function saveModelGlb(application, page, path) {
+export async function saveModelGlb(application, page, path) {
   await application.evaluate(({ BrowserWindow }, path) => {
     BrowserWindow.getAllWindows()[0].webContents.session.once('will-download', (_event, item) => item.setSavePath(path))
   }, path)
@@ -319,7 +319,7 @@ async function exerciseAfterEffects(application, page, profile, saveArtifacts) {
 }
 
 /** Create a named standalone scene through the same dialog as an editor user. */
-async function createNamedScene(page, name) {
+export async function createNamedScene(page, name) {
   await page.getByRole('button', { name: 'New 3D scene', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'New 3D scene' })
   await dialog.getByRole('textbox', { name: 'Scene name' }).fill(name)
@@ -390,7 +390,7 @@ async function exerciseViewportLayout(page, screenshot) {
 /** Commit through the real keyboard path. React can finish formatting the
  * blurred ModelNumber either side of the input read. The scene and GLB checks
  * separately assert the committed coordinates at their full precision. */
-async function enterNumber(field, value) {
+export async function enterNumber(field, value) {
   await field.fill(String(value)); await field.press('Tab')
   const actual = Number(await field.inputValue())
   const display = Number(value.toFixed(Math.abs(value) < .001 ? 8 : 5))
@@ -5468,7 +5468,7 @@ async function exerciseFolderProject(application, page, profile, screenshot) {
 }
 
 /** Reserve an OS-assigned loopback port until launching the isolated test app. */
-async function smokePort() {
+export async function smokePort() {
   const server = createServer()
   await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve))
   const { port } = server.address()
@@ -5491,7 +5491,7 @@ async function smoke() {
     const page = await application.firstWindow({ timeout: 30_000 })
     page.setDefaultTimeout(12_000)
     assert.equal(await application.evaluate(({ app }) => app.isPackaged), true)
-    assert.equal(await application.evaluate(({ app }) => app.getVersion()), '0.6.0')
+    assert.equal(await application.evaluate(({ app }) => app.getVersion()), JSON.parse(await readFile(new URL('./package.json', import.meta.url), 'utf8')).version)
     assert.equal(await realpath(await application.evaluate(({ app }) => app.getPath('userData'))), await realpath(profile))
     await page.waitForFunction(() => window.choronoDesktop === true)
     assert.equal(await page.evaluate(() => window.choronoAnalyticsEnvironment), 'test')
@@ -5666,4 +5666,4 @@ async function smoke() {
   console.log('The packaged loopback service stopped with the editor.')
 }
 
-await smoke()
+if (process.argv[1] === fileURLToPath(import.meta.url)) await smoke()

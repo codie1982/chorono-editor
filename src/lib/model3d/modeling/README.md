@@ -930,3 +930,30 @@ render96 quad; aynı original v0 her seviyede(-.25,-.25,-.25)m limitine gelir.
 2/4/8 kombinasyon, clipping/rebind, independent boundary candidate, UV0–1,
 limit stencils/convergence, separate cache/render topology, viewport-authored
 UV/slot/face-mask descendant ve native Undo/portable/clone/bake sınırlarını sınar.
+
+## Tekrarlanabilir birleşik kabul ve paketli masaüstü
+
+`npm run model3d:acceptance` Node CPU harness'ını derleyip çalıştırır. Seed
+0x63c0ffee ile10 fixture'da100'er geçerli commit, toplam1000 edit yapılır.
+Mirror/Shell/Bevel/Array, Extrude→Bend/Path, Sweep/Lathe, Subdivision→Skin ve
+Inset iki UV/material taşır. Her adımda immutable source, stable connectivity,
+exact native Undo/Redo kontrol edilir;100 portable roundtrip ve100 finite
+normal/tangent buffer hazırlığı ayrıca sınanır. Olumsuz/rebind/bütçe örnekleri
+araç testlerindedir ve1000 geçerli sayısına katılmaz. Çıktı
+`test-results/modeling/benchmark.json` commit/Node/CPU/RAM/seed/mesh boyutları,
+CPU command hazırlama p50/p95, cold evaluation ve render buffer hazırlığını
+taşır. Heap/RSS Node+harness içindir, GPU belleği veya browser FPS değildir.
+Cache temizliği ve forced-GC uçları açık kaydedilir; outlier atılmaz.
+
+Aynı harness gerçek asset SHA-256 revision'ı olan portable
+`modeling.chorono.json` üretir.10 araç fixture'ına ayrı viewport1/render2 limit
+Subdivision ve2D boxed composite eklenir. Bu disposable kabul projesi kullanıcı
+belgesi değildir. `npm run desktop:smoke:modeling -- <fixturePath>` mevcut
+paketli app'i izole user profile/loopback portuyla açar. Native menü/filechooser,
+Copy/Undo/Redo,11 workspace'te numeric Undo/Redo, UV1/material GLB, Apply,
+ana Undo/Redo, JSON kaydet/aç ve gerçek2D final raster'ı test eder. Ortak
+download/menu/GLB yardımcıları `packages/desktop/smoke.mjs`'den kullanılır;
+normal geniş desktop smoke akışı korunur. Capture'lar, GLB'ler, JSON ve GPU
+cihaz bilgisi `CHORONO_DESKTOP_OUTPUT_ROOT` altına gider. Paket
+`npm run desktop:build` ile aynı source candidate'tan üretilmelidir. Package
+version0.6.3 yalnız yerel adaydır; release/tag/publish işlemi yapılmaz.
