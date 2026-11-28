@@ -144,6 +144,8 @@ describe('Q1-F local X Mirror', () => {
     }
     for (const [face, slot] of Object.entries(input.faceSlots)) expect(result.faceSlots[faceIds.get(face)!]).toBe(slot)
     validateModel(add(data, 'mirror'))
+    const afterXForm = stage(update(add(add(data, 'mirror'), 'xform'), 'xform', { scale: { x: -1, y: 1, z: 1 } }))
+    expect(afterXForm.uv.channels[0].packing!.groups!.map(group => group.members[1].matches![0].shift)).toEqual([3, 1])
   })
 
   it('inherits hard masks, has observable XForm order, replays upstream positions and rejects stale bindings', () => {

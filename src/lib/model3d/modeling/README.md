@@ -444,7 +444,9 @@ Kopya için bağımsız point/corner sahipliği ayırır. Seam/cut kenarları,
 corner pinleri, face winding niyeti, pack rule ve grupları aynı kaynak
 kimlik eşlemesiyle çoğalır. Açık winding işareti kopyada terslenir. Pack stack
 match shift'i, iki polygon sırası da döndüğü için `(-shift) mod arity`
-olur. Orijinal ve yansıyan pack grupları ayrı kalır. UV koordinatları
+olur. Bu dönüşüm `reverseUvPackGroupWinding` ile Mirror ve negatif XForm
+arasında paylaşılır; Mirror → negatif XForm zinciri regresyonla korunur.
+Orijinal ve yansıyan pack grupları ayrı kalır. UV koordinatları
 çevrilmez; son geometri/UV üzerinden Mikk tangent işareti yeniden üretilir.
 Materyal slot'ları yeni yüzlere kategorik olarak aktarılır. Gelen Select
 maskesi orijinal ID'leri tutar, yansıyan vertex seçili parent durumunu devralır.

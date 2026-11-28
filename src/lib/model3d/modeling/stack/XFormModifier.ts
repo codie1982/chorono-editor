@@ -5,6 +5,7 @@ import { meshConnectivity } from '../poly/meshConnectivity'
 import { editableMeshSnapshot } from '../poly/editableMeshSource'
 import { meshFaceAreaVector } from '../poly/meshTriangulation'
 import type { PolyStage } from './polyStackSource'
+import { reverseUvPackGroupWinding } from '../../uv/pack/uvPackGroups'
 
 export interface XFormSettings {
   readonly translation: ModelVector
@@ -79,8 +80,11 @@ export class XFormModifier extends PolyModifier {
       vertices: vertices.map(({ id, position }) => ({ id, position })), faces, edges: mesh.edges.map(({ id, vertices }) => ({ id, vertices })) })
     // Reversed corner order also reverses authored UV orientation metadata.
     // Keep coordinate/point ownership intact so UV QA does not report a fold.
-    const uv = reflected ? { ...input.uv, channels: input.uv.channels.map(channel => channel.winding ? { ...channel,
-      winding: Object.fromEntries(Object.entries(channel.winding).map(([id, sign]) => [id, sign === 1 ? -1 as const : 1 as const])) } : channel) } : input.uv
+    const arity = new Map(reflected ? faces.map(face => [face.id, face.corners.length] as const) : [])
+    const uv = reflected ? { ...input.uv, channels: input.uv.channels.map(channel => ({ ...channel,
+      ...(channel.winding && { winding: Object.fromEntries(Object.entries(channel.winding).map(([id, sign]) => [id, sign === 1 ? -1 as const : 1 as const])) }),
+      ...(channel.packing?.groups && { packing: { ...channel.packing, groups: reverseUvPackGroupWinding(channel.packing.groups, arity) } }),
+    })) } : input.uv
     return { ...input, mesh, uv }
   }
 }
