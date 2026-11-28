@@ -46,6 +46,20 @@ export async function prepareStandaloneResources(root) {
       files.set(destination, source)
     }
   }
+  // Files can be traced while their package descriptor is omitted. Preserve
+  // Node package entry/exports/type semantics for every containing npm owner.
+  const descriptors = new Set()
+  for (const source of files.values()) {
+    const parts = source.split(sep)
+    parts.forEach((part, i) => {
+      if (part === 'node_modules' && parts[i+1]) descriptors.add([...parts.slice(0, i+(parts[i+1].startsWith('@') ? 3 : 2)), 'package.json'].join(sep))
+    })
+  }
+  for (const source of descriptors) {
+    try { await stat(source) } catch (error) { if (error.code === 'ENOENT') continue; throw error }
+    const marker = `${sep}node_modules${sep}`, name = source.slice(source.indexOf(marker)+marker.length)
+    files.set(resolve(output, 'node_modules', name), source)
+  }
   let bytes = 0
   for (const [destination, source] of files) {
     const info = await stat(source)
