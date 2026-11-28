@@ -1,6 +1,7 @@
 import { Euler, Matrix3, Matrix4, Quaternion, Vector3 } from 'three'
 import { PolyModifier } from './PolyModifier'
 import type { ModelVector } from '../../content/types'
+import type { MeshFace } from '../poly/meshSnapshot'
 import { meshConnectivity } from '../poly/meshConnectivity'
 import { editableMeshSnapshot } from '../poly/editableMeshSource'
 import { meshFaceAreaVector, triangulateMesh } from '../poly/meshTriangulation'
@@ -63,12 +64,13 @@ export class XFormModifier extends PolyModifier {
     }
     const vertices = input.mesh.vertices.map(vertex => !selected || selected.has(vertex.id) ? { ...vertex, position: convert(vertex.position) } : vertex)
     const positions = new Map(vertices.map(vertex => [vertex.id, vertex.position]))
+    const mixedFaces: MeshFace[] = []
     const faces = input.mesh.faces.map(face => {
       const count = face.corners.filter(corner => !selected || selected.has(corner.vertexId)).length
       if (!count) return face
       let normal: ModelVector | undefined
       if (count !== face.corners.length) {
-        triangulateMesh({ ...input.mesh, vertices, faces: [face] }, { planarOnly: true })
+        mixedFaces.push(face)
         const area = meshFaceAreaVector(face.corners.map(corner => positions.get(corner.vertexId)!)), magnitude = Math.hypot(area.x, area.y, area.z)
         normal = { x: area.x / magnitude, y: area.y / magnitude, z: area.z / magnitude }
       }
@@ -76,6 +78,8 @@ export class XFormModifier extends PolyModifier {
       if (reflected) corners.reverse()
       return { ...face, corners, outerHalfEdgeId: corners[0].halfEdgeId }
     })
+    // One admission call builds the position index once for all mixed faces.
+    if (mixedFaces.length) triangulateMesh({ ...input.mesh, vertices, faces: mixedFaces }, { planarOnly: true })
     const mesh = { ...input.mesh, ...meshConnectivity(vertices, faces, input.mesh.edges) }
     editableMeshSnapshot({ version: 1, topologyRevision: 0, positionRevision: 0, attributeRevision: 0,
       vertices: vertices.map(({ id, position }) => ({ id, position })), faces, edges: mesh.edges.map(({ id, vertices }) => ({ id, vertices })) })
