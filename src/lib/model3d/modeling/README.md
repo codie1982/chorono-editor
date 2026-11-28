@@ -289,3 +289,9 @@ Başka nesnelerle collision, çoklu yüz/region Extrude, segment sayısı, taper
 concave yüz Extrude ve editable operasyon yeniden sıralaması sonraki
 kartlardır. Yayınlanmış Player/runtime desteği önceki `editable-poly-3d`
 özelliğinin unsupported durumunu korur. Native portable ve raster v5'i okur.
+
+Q1-C kabulü `5100e1a7` uygulama commit'ine bağlandı. Tam regresyon
+650 dosya / 4540 test, MCP build, production build ve kardeş paket
+compatibility kontrolü geçti. Gerçek UI'da preview/iptal, Enter Commit,
+yerel ve ana Undo/Redo, kaydet/aç ve yeniden açılan kayıttan uyarısız
+8812 bayt raster doğrulandı. Ayrıntılar [Q1-C kabul kaydında](../../../../docs/acceptance/model3d-q1-c.json).
