@@ -210,3 +210,8 @@ kimlik üyeliği, geçersiz kaynak ve 1000 seed'li konum snapshot'ı kapsanır.
 komutları izole kabul ekranını açar. Gerçek UI'da Box dönüşümü, v6 vertex,
 e1 edge, f0 face, 8/12/6 sayımı, Apply, Undo/Redo ve portable v5'ten raster
 üretimi incelendi.
+
+Q1-A/B'nin kabul sonucu `edf7175b` uygulama commit'ine bağlandı. Tam 647 dosya /
+4529 test, MCP build, production build ve kardeş paket compatibility kontrolü
+geçti. Profil sınırları ve gerçek UI/raster gözlemleri
+[kabul kaydında](../../../../docs/acceptance/model3d-q1-ab.json) tutulur.
