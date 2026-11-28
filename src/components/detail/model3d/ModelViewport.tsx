@@ -37,7 +37,7 @@ import { moveScenePointInView, projectScenePoint } from '@/lib/model3d/inspectio
 import { dragCameraTarget } from '@/lib/model3d/source/modelCameraAim'
 import { ModelCameraTargetHandle } from './ModelCameraTargetHandle'
 import { ModelingViewportControls, type ModelingContextControls } from './ModelingViewportControls'
-import { ModelRigOverlay } from './rig/ModelRigWorkspace'
+import { ModelRigDiagnostic, ModelRigOverlay } from './rig/ModelRigWorkspace'
 import type { ModelRigProjection } from '@/lib/model3d/inspection/types'
 import type { ModelRigPreview } from '@/lib/model3d/rig/modelRigPreview'
 import { uvComponentIds } from '@/lib/model3d/uv/uvTopology'
@@ -389,10 +389,13 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
       {size.width >= 220 && size.height >= 165 && <ModelViewCube camera={viewedCamera} onCamera={emitCamera}
         compact={inspectionTask || workspace === 'animation' || controls.layout !== 'single' || size.width < 360 || size.height < 250} />}
       {!modelingContext && <p aria-label="Current viewport view" title={viewName} className="pointer-events-none absolute left-2 top-2 max-w-[calc(100%-1rem)] truncate rounded bg-gray-950/85 px-2 py-1 text-xs text-slate-100">{viewName}{contextLabel && <> · <strong>{contextLabel}</strong></>}</p>}
-      {sourceRemoved && <p role="status" className="pointer-events-none absolute bottom-8 left-2 right-2 text-xs text-amber-200">View source is unavailable. Showing the perspective view.</p>}
-      {gridVisible && <p aria-label="Visible grid spacing" className="pointer-events-none absolute bottom-2 left-2 rounded bg-gray-950/85 px-2 py-1 text-xs text-slate-200">
-        1 major square = {formatModelLength(visibleGridStep(viewedCamera, size.width, size.height, measurement.gridBaseMeters), measurement)}
-      </p>}
+      <div className="pointer-events-none absolute bottom-2 left-2 right-2 flex flex-col items-start gap-1">
+        {rigInstanceId && !error && <ModelRigDiagnostic status={jointPoints?.ikStatus} />}
+        {sourceRemoved && <p role="status" className="rounded bg-gray-950/85 px-2 py-1 text-xs text-amber-200">View source is unavailable. Showing the perspective view.</p>}
+        {gridVisible && <p aria-label="Visible grid spacing" className="rounded bg-gray-950/85 px-2 py-1 text-xs text-slate-200">
+          1 major square = {formatModelLength(visibleGridStep(viewedCamera, size.width, size.height, measurement.gridBaseMeters), measurement)}
+        </p>}
+      </div>
       {!resource && <p className="absolute top-10 left-2 text-sm text-gray-400">Preparing 3D source…</p>}
       {error && <p role="alert" className="absolute bottom-2 left-2 right-2 text-xs text-amber-200 bg-gray-950 p-2">{error}</p>}
     </div>
