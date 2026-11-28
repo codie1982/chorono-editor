@@ -10,14 +10,17 @@ import styles from '../ModelTaskWorkspace.module.css'
 
 /** Author source links on the selected slot. Color/data semantics follow
  * the existing PBR socket contract. Each link borrows a project image ID. */
-export function ModelTextureSetControls({ assignment, assignments, channels, set, images, port, showingSet, disabled,
-  onAssignment, onPort, onCreate, onUpdate, onRemove }: {
+export function ModelTextureSetControls({ assignment, assignments, channels, set, images, port, tile, tiles, showingSet, disabled,
+  onTile, onAssignment, onPort, onCreate, onUpdate, onRemove }: {
   assignment?: string
   assignments: readonly { id: string; name: string }[]
   channels: readonly ModelUvChannel[]
   set?: ModelTextureSet
   images: readonly Asset[]
   port: MaterialTexturePortId
+  tile: number
+  tiles: readonly number[]
+  onTile(tile: number): void
   showingSet: boolean
   disabled: boolean
   onAssignment(id: string): void
@@ -52,8 +55,13 @@ export function ModelTextureSetControls({ assignment, assignments, channels, set
                 <option key={id} value={id}>{label} · {space === 'srgb' ? 'sRGB' : 'Linear'}</option>)}
             </select>
           </label>
+          {tiles.length > 1 && <label className={styles.field}>Texture tile
+            <select value={tile} onChange={event => onTile(Number(event.target.value))}>
+              {tiles.map(id => <option key={id} value={id}>{id}</option>)}
+            </select>
+          </label>}
           <label className={styles.field}>{input[1]} source
-            <select value={set.images[port] ?? ''} disabled={disabled} onChange={event => {
+            <select value={tile === 1001 ? set.images[port] ?? '' : ''} disabled={disabled || tile !== 1001} onChange={event => {
               const next = event.target.value, linked = { ...set.images }
               if (next) linked[port] = next
               else delete linked[port]

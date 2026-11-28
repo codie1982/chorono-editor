@@ -8,12 +8,14 @@ import styles from '../ModelTaskWorkspace.module.css'
 
 /** Edit source layer properties and order for the displayed channel.
  * Brush settings are view-local until a stroke is committed. */
-export function ModelTextureLayerControls({ layers, port, active, brush, disabled, onSelect, onEdit, onBrush }: {
+export function ModelTextureLayerControls({ layers, port, active, brush, disabled, surface, onSurface, onSelect, onEdit, onBrush }: {
   layers: readonly TextureLayer[]
   port: MaterialTexturePortId
   active?: TextureLayer
   brush: TextureBrush
   disabled: boolean
+  surface: { enabled: boolean; diameter: number }
+  onSurface(surface: { enabled: boolean; diameter: number }): void
   onSelect(id?: string): void
   onEdit(layers: readonly TextureLayer[], label: string): void
   onBrush(brush: TextureBrush): void
@@ -71,6 +73,12 @@ export function ModelTextureLayerControls({ layers, port, active, brush, disable
           </label>
           {brush.operation === 'paint' && <TextureValue label="Brush value" value={brush.value} disabled={disabled}
             onChange={value => onBrush({ ...brush, value })} />}
+          <label className={styles.textureLayerRow}>
+            <input type="checkbox" checked={surface.enabled} disabled={disabled} onChange={event => onSurface({ ...surface, enabled: event.target.checked })} />
+            Paint in viewport
+          </label>
+          {surface.enabled && <ModelNumber label="Viewport brush diameter (px)" value={surface.diameter} min={1} max={1024} step={1}
+            disabled={disabled} onChange={diameter => onSurface({ ...surface, diameter })} />}
           <ModelNumber label="Brush diameter" value={brush.diameter} min={1} max={1024} step={1} disabled={disabled}
             onChange={diameter => onBrush({ ...brush, diameter })} />
           <ModelNumber label="Brush spacing" value={brush.spacing} min={.05} max={1} step={.05} disabled={disabled}

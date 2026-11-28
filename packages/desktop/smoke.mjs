@@ -6,7 +6,7 @@ import { basename, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { _electron as electron } from 'playwright'
-import { liveUnwrapFixture, textureGraphFixture, uvBrushFixture, uvGroupFixture, uvJoinFixture, uvMipFixture, uvPackFixture, uvQualityFixture, uvTransformFixture, uvUdimFixture, workspaceFixture } from './workspace-fixture.mjs'
+import { liveUnwrapFixture, textureGraphFixture, textureSurfaceSeamFixture, uvBrushFixture, uvGroupFixture, uvJoinFixture, uvMipFixture, uvPackFixture, uvQualityFixture, uvTransformFixture, uvUdimFixture, workspaceFixture } from './workspace-fixture.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const desktopOutput = process.env.CHORONO_DESKTOP_OUTPUT_ROOT ?? join(root, 'build', 'desktop')
@@ -4266,6 +4266,35 @@ async function exerciseTextureSetSources(application, page, profile, screenshot,
   if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-texture-paint-compact.png'), animations: 'disabled' })
   await resizeWindow(application, page, 1440, 900)
 
+  await layerControls.getByRole('combobox', { name: 'Brush tool', exact: true }).selectOption('paint')
+  await layerControls.getByRole('checkbox', { name: 'Paint in viewport', exact: true }).check()
+  const viewport = page.getByRole('region', { name: '3D viewport 1', exact: true })
+  const modelCanvas = viewport.locator('canvas[aria-label="3D model view"]')
+  const bounds = await modelCanvas.boundingBox()
+  const beforeSurface = await layered.evaluate(canvas => canvas.toDataURL())
+  const pixels = async (before, equals) => {
+    await page.waitForFunction(({ canvas, before, equals }) => (canvas.toDataURL() === before) === equals,
+      { canvas: await layered.elementHandle(), before, equals })
+    await preview.locator('[aria-busy="false"]').waitFor()
+  }
+  const brushDoor = async (from, to) => {
+    await page.mouse.move(bounds.x + from * bounds.width, bounds.y + .25 * bounds.height)
+    await page.mouse.down()
+    await page.mouse.move(bounds.x + to * bounds.width, bounds.y + .31 * bounds.height, { steps: 9 })
+    await page.mouse.up()
+  }
+  await brushDoor(.62, .75)
+  await viewport.getByText('Brush the visible faces of the selected material assignment.').waitFor()
+  await pixels(beforeSurface, true)
+  await brushDoor(.23, .36)
+  await pixels(beforeSurface, false)
+  const afterSurface = await layered.evaluate(canvas => canvas.toDataURL())
+  await editButton('Undo').press('Enter')
+  await pixels(beforeSurface, true)
+  await editButton('Redo').press('Enter')
+  await pixels(afterSurface, true)
+  if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-texture-surface-doors.png'), animations: 'disabled' })
+
   await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
   const savedPath = join(profile, 'texture-sources.chorono.json')
   const saved = await saveProject(application, page, savedPath)
@@ -4279,7 +4308,9 @@ async function exerciseTextureSetSources(application, page, profile, screenshot,
   assert.deepEqual([a.uvChannelId, a.resolution, a.images], ['uv_source0', [2048, 1024], { map: assets['copper-source.png'] }])
   assert.deepEqual([b.uvChannelId, b.images], [detail, { map: assets['jade-source.png'], roughnessMap: assets['rough-source.png'] }])
   assert.deepEqual(a.layers.map(layer => layer.kind), ['fill', 'paint'])
-  assert.deepEqual(a.layers[1].strokes.map(stroke => stroke.operation), ['paint', 'erase'])
+  assert.deepEqual(a.layers[1].strokes.map(stroke => stroke.operation), ['paint', 'erase', 'paint'])
+  assert.equal(a.layers[1].strokes[2].projection, 'surface')
+  assert.ok(a.layers[1].strokes[2].patches.length > 1)
   assert.deepEqual(a.layers[1].strokes[0].resolution, [2048, 1024])
   assert.equal(b.layers, undefined)
   assert.deepEqual(data(saved).content, data(before).content)
@@ -4297,12 +4328,82 @@ async function exerciseTextureSetSources(application, page, profile, screenshot,
   await verifyImage('rough-source.png', [109, 109, 109, 255])
   await combobox('Texture set channel').selectOption({ label: 'Base color · sRGB' })
   await pickDoor('Door A')
-  await verifyPixel(.3, .34, orange)
-  await verifyPixel(.5, .34, white)
+  await pixels(afterSurface, true)
   await page.getByRole('button', { name: /Back$/ }).click()
   await modes.getByRole('button', { name: '2D Graphics', exact: true }).click()
   await openUvVerificationProject(page, previousProject)
-  console.log('Texture Set sources: project PNG import, independent door assignments, UV and typed channel links, relink Undo/Redo, Paint/Fill order, stroke Undo/Redo, Escape, erase, compact preview, and portable reopen verified.')
+  console.log('Texture Set sources: project PNG import, independent door assignments, UV and typed channel links, relink Undo/Redo, Paint/Fill order, stroke Undo/Redo, Escape, erase, compact preview, assignment-scoped surface painting, and portable reopen verified.')
+}
+
+/** Verify one screen-space stroke spans disjoint UV islands and both tiles. */
+async function exerciseTextureSurfaceUdim(application, page, profile, screenshot, previousProject) {
+  const name = 'Surface seam painting'
+  const { mode, go } = await openUvVerificationPatch(application, page, profile, name, 'SurfaceSeam', textureSurfaceSeamFixture())
+  await go('UV')
+  const pack = page.getByRole('region', { name: 'Pack UV Islands', exact: true })
+  await pack.locator('summary').first().click()
+  await pack.getByText('UDIM tile dimensions', { exact: true }).click()
+  await enterNumber(pack.getByRole('textbox', { name: 'UDIM width (px)', exact: true }), 2048)
+  await pack.getByRole('button', { name: 'Save tile dimensions', exact: true }).click()
+  await go('Texture')
+  const set = page.getByRole('region', { name: 'Texture Set', exact: true })
+  await set.getByRole('button', { name: 'Create Texture Set', exact: true }).click()
+  const tile = set.getByRole('combobox', { name: 'Texture tile', exact: true })
+  await tile.getByRole('option', { name: '1002', exact: true }).waitFor({ state: 'attached' })
+  const layers = page.getByRole('region', { name: 'Texture layers', exact: true })
+  await layers.getByRole('button', { name: 'Add Paint Layer', exact: true }).click()
+  await layers.getByRole('checkbox', { name: 'Paint in viewport', exact: true }).check()
+  const viewport = page.getByRole('region', { name: '3D viewport 1', exact: true })
+  await viewport.getByRole('button', { name: 'Viewport settings', exact: true }).click()
+  await viewport.getByRole('combobox', { name: 'View source', exact: true }).selectOption('preset:front')
+  await page.keyboard.press('Escape')
+  await viewport.getByRole('button', { name: 'Frame selection', exact: true }).click()
+  const rect = await viewport.locator('canvas[aria-label="3D model view"]').boundingBox()
+  await page.mouse.move(rect.x + .42 * rect.width, rect.y + .5 * rect.height)
+  await page.mouse.down()
+  await page.mouse.move(rect.x + .58 * rect.width, rect.y + .5 * rect.height, { steps: 12 })
+  await page.mouse.up()
+
+  const preview = page.getByRole('region', { name: 'Texture preview', exact: true })
+  const canvas = preview.getByRole('img', { name: 'Layered texture preview', exact: true })
+  const verifyTile = async (selected, uMin, uMax, width, height) => {
+    await tile.selectOption(selected)
+    await canvas.waitFor()
+    await page.waitForFunction(({ target, left, right }) => {
+      const bytes = target.getContext('2d').getImageData(0, 0, target.width, target.height).data
+      let painted = 0
+      for (let i = 3; i < bytes.length; i += 4) {
+        if (!bytes[i]) continue
+        const u = ((i >> 2) % target.width + .5) / target.width
+        if (u < left || u > right) return false
+        painted++
+      }
+      return painted > 10
+    }, { target: await canvas.elementHandle(), left: uMin, right: uMax })
+    assert.deepEqual(await canvas.evaluate(target => [target.width, target.height]), [width, height])
+  }
+  await verifyTile('1001', .5, 1, 512, 512)
+  if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-texture-surface-tile-1001.png'), animations: 'disabled' })
+  await verifyTile('1002', .25, .75, 512, 256)
+  if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-texture-surface-tile-1002.png'), animations: 'disabled' })
+
+  const step = label => page.getByRole('button', { name: label, exact: true }).last().press('Enter')
+  await step('Undo')
+  await preview.locator('[aria-busy="false"]').waitFor()
+  assert.equal(await canvas.evaluate(target => target.getContext('2d').getImageData(0, 0, target.width, target.height).data.some(Boolean)), false)
+  await step('Redo')
+  await verifyTile('1002', .25, .75, 512, 256)
+  await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
+  const savedPath = join(profile, 'texture-surface-seam.chorono.json')
+  const saved = await saveProject(application, page, savedPath)
+  if (screenshot) await writeFile(join(desktopOutput, 'texture-surface-seam.chorono.json'), await readFile(savedPath))
+  const [stroke] = saved.projectModelScenes.find(item => item.name === name).model3d.textureSets.sets[0].layers[0].strokes
+  assert.equal(stroke.projection, 'surface')
+  assert.ok(stroke.patches.some(patch => patch.some(([u]) => u < 1)))
+  assert.ok(stroke.patches.some(patch => patch.some(([u]) => u > 1)))
+  await mode('2D Graphics')
+  await openUvVerificationProject(page, previousProject)
+  console.log('Surface brush: one projected stroke across a UV seam, per-tile pixels and heterogeneous resolutions, Undo/Redo, and portable source verified.')
 }
 
 /** Verify the 2D rail's keyboard navigation, menu parity and left popover. */
@@ -4786,6 +4887,7 @@ async function smoke() {
     await exerciseUvPackCheckpoint(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
     await exerciseUvAtlasReference(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
     await exerciseTextureSetSources(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
+    await exerciseTextureSurfaceUdim(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
     await page.getByRole('status', { name: 'Local recovery' }).filter({ hasText: 'Saved locally' }).waitFor()
     await application.close()
     application = undefined

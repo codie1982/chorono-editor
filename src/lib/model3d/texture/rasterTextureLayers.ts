@@ -3,6 +3,10 @@ import type { MaterialTexturePortId } from '../material/materialGraph'
 import { textureLayerType, type TextureLayer, type TextureStroke } from './textureLayerSource'
 import { encodeTextureSample, reorientTextureNormal, textureImageSample, textureLayerSample, unitNormal } from './textureLayerSamples'
 import { visitTextureStrokeDabs } from './textureStrokeDabs'
+import { rasterTextureSurfaceStroke } from './rasterTextureSurfaceStroke'
+import { BASE_UV_TILE } from '../uv/uvTiles'
+import type { ImageTextureStroke } from './textureLayerSource'
+import type { ScreenBounds } from './textureSurfaceProjection'
 
 const MAX_RASTER_PIXELS = 512 * 512
 const MAX_DAB_WORK = 80_000_000
@@ -11,6 +15,7 @@ export interface TextureRasterRequest {
   readonly port: MaterialTexturePortId
   readonly width: number
   readonly height: number
+  readonly tile?: number
   /** Optional straight, top-left-origin RGBA8 source resampled by the caller. */
   readonly source?: Uint8ClampedArray
   readonly layers: readonly TextureLayer[]
@@ -20,7 +25,7 @@ export interface TextureRasterRequest {
  * Layers are evaluated bottom-to-top in linear premultiplied intermediates.
  * Only the selected tile is sampled and no source arrays are mutated. The
  * preview profile bounds both the scratch buffers and the total dab work. */
-export function rasterTextureLayers({ port, width, height, source, layers }: TextureRasterRequest): Uint8ClampedArray<ArrayBuffer> {
+export function rasterTextureLayers({ port, width, height, tile = BASE_UV_TILE, source, layers }: TextureRasterRequest): Uint8ClampedArray<ArrayBuffer> {
   const pixels = width * height
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width <= 0 || height <= 0 || pixels > MAX_RASTER_PIXELS
     || (source && source.length !== pixels * 4)) throw new Error('Invalid Texture Set preview dimensions.')
@@ -45,7 +50,7 @@ export function rasterTextureLayers({ port, width, height, source, layers }: Tex
       if (!layer.strokes.length) continue
       painted.fill(0)
       for (const stroke of layer.strokes)
-        applyTextureStroke(painted, width, height, coverage, stroke, textureLayerSample(type, stroke.value), budget)
+        applyTextureStroke(painted, width, height, tile, coverage, stroke, textureLayerSample(type, stroke.value), budget)
       for (let i = 0; i < painted.length; i += 4) {
         const alpha = painted[i + 3]
         if (alpha) blendLayer(composite, i, [painted[i] / alpha, painted[i + 1] / alpha, painted[i + 2] / alpha],
@@ -94,23 +99,44 @@ function blendLayer(buffer: Float32Array, i: number, sample: MaterialColor, alph
   over(buffer, i, sample, alpha)
 }
 
-/** Build pressure-weighted coverage inside the affected texel bounds. Apply
- * stroke opacity once after flow accumulation; erase only this paint layer's
- * coverage. Brush diameter and spacing originate in the saved resolution. */
-function applyTextureStroke(target: Float32Array, width: number, height: number, coverage: Float32Array,
+/** Compose either projected surface coverage or a tile-local image stroke.
+ * Apply opacity once and erase only within the selected paint layer. */
+function applyTextureStroke(target: Float32Array, width: number, height: number, tile: number, coverage: Float32Array,
   stroke: TextureStroke, sample: MaterialColor, budget: { remaining: number }): void {
   if (!stroke.flow || !stroke.opacity) return
+  const charge = (work: number) => {
+    budget.remaining -= work
+    if (budget.remaining < 0) throw new Error('Texture preview exceeded its brush evaluation budget.')
+  }
+  const bounds = stroke.projection === 'surface' ? rasterTextureSurfaceStroke(stroke, tile, width, height, coverage, charge)
+    : tile === (stroke.tile ?? BASE_UV_TILE) ? rasterTextureImageStroke(stroke, width, height, coverage, charge) : undefined
+  if (!bounds) return
+  const [minX, minY, maxX, maxY] = bounds
+  charge((maxX - minX + 1) * (maxY - minY + 1))
+  for (let y = minY; y <= maxY; y++) for (let x = minX; x <= maxX; x++) {
+    const i = y * width + x
+    const alpha = coverage[i] * stroke.opacity
+    coverage[i] = 0
+    if (!alpha) continue
+    if (stroke.operation === 'erase') {
+      for (let j = 0; j < 4; j++) target[i * 4 + j] *= 1 - alpha
+    } else over(target, i * 4, sample, alpha)
+  }
+}
+
+/** Rasterize an image-space ellipse at preview scale from source texel size. */
+function rasterTextureImageStroke(stroke: ImageTextureStroke, width: number, height: number, coverage: Float32Array,
+  charge: (work: number) => void): ScreenBounds | undefined {
   const radiusX = Math.max(.75, stroke.diameter / 2 * width / stroke.resolution[0])
   const radiusY = Math.max(.75, stroke.diameter / 2 * height / stroke.resolution[1])
   let minX = width, minY = height, maxX = -1, maxY = -1
   visitTextureStrokeDabs(stroke, ([u, v, pressure]) => {
-    if (--budget.remaining < 0) throw new Error('Texture preview exceeded its brush evaluation budget.')
+    charge(1)
     if (!pressure) return
     const cx = u * width - .5, cy = (1 - v) * height - .5
     const left = Math.max(0, Math.ceil(cx - radiusX)), right = Math.min(width - 1, Math.floor(cx + radiusX))
     const top = Math.max(0, Math.ceil(cy - radiusY)), bottom = Math.min(height - 1, Math.floor(cy + radiusY))
-    budget.remaining -= (right - left + 1) * (bottom - top + 1)
-    if (budget.remaining < 0) throw new Error('Texture preview exceeded its brush evaluation budget.')
+    charge((right - left + 1) * (bottom - top + 1))
     minX = Math.min(minX, left); minY = Math.min(minY, top); maxX = Math.max(maxX, right); maxY = Math.max(maxY, bottom)
     for (let y = top; y <= bottom; y++) {
       const dy = ((y - cy) / radiusY) ** 2
@@ -123,16 +149,5 @@ function applyTextureStroke(target: Float32Array, width: number, height: number,
       }
     }
   })
-  if (maxX < minX || maxY < minY) return
-  budget.remaining -= (maxX - minX + 1) * (maxY - minY + 1)
-  if (budget.remaining < 0) throw new Error('Texture preview exceeded its brush evaluation budget.')
-  for (let y = minY; y <= maxY; y++) for (let x = minX; x <= maxX; x++) {
-    const i = y * width + x
-    const alpha = coverage[i] * stroke.opacity
-    if (!alpha) continue
-    coverage[i] = 0
-    if (stroke.operation === 'erase') {
-      for (let j = 0; j < 4; j++) target[i * 4 + j] *= 1 - alpha
-    } else over(target, i * 4, sample, alpha)
-  }
+  return maxX >= minX && maxY >= minY ? [minX, minY, maxX, maxY] : undefined
 }

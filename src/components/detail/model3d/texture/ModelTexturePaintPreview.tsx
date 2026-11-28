@@ -5,25 +5,29 @@ import { PointerGestureSession, type PointerGestureSample } from '@/components/c
 import type { MaterialTexturePortId } from '@/lib/model3d/material/materialGraph'
 import { MODEL_TEXTURE_INPUTS } from '@/lib/model3d/material/materialTextureInputs'
 import type { ModelTextureSet } from '@/lib/model3d/texture/modelTextureSets'
-import { MAX_TEXTURE_STROKE_POINTS, type TextureBrush, type TextureStroke, type TextureStrokePoint } from '@/lib/model3d/texture/textureLayerSource'
+import { MAX_TEXTURE_STROKE_POINTS, type TextureBrush, type ImageTextureStroke, type TextureStrokePoint } from '@/lib/model3d/texture/textureLayerSource'
 import { textureLayerWorker } from '@/lib/model3d/texture/TextureLayerWorkerClient'
 import styles from '../ModelTaskWorkspace.module.css'
+import { modelTexturePressure } from './modelTexturePointer'
+import type { UvPoint } from '@/lib/model3d/uv/modelUvChannels'
 
 type PaintOwner = {
   readonly id: string
   /** Source snapshot identity. A replacement cancels an in-flight gesture. */
   readonly basis: object
   readonly brush: TextureBrush
-  commit(stroke: TextureStroke): void
+  commit(stroke: ImageTextureStroke): void
   report(message: string): void
 }
 
 /** Keep image sampling and pointer capture at the platform boundary. The
  * raster worker only receives a detached pixel copy and immutable source.
  * The preview owns the canvas and each gesture, but borrows the linked image. */
-export function ModelTexturePaintPreview({ set, port, linked, paint }: {
+export function ModelTexturePaintPreview({ set, port, tile, resolution, linked, paint }: {
   set: ModelTextureSet
   port: MaterialTexturePortId
+  tile: number
+  resolution: UvPoint
   linked?: { name?: string; image?: HTMLImageElement }
   paint?: PaintOwner
 }) {
@@ -32,7 +36,7 @@ export function ModelTexturePaintPreview({ set, port, linked, paint }: {
   const [trace, setTrace] = useState<readonly TextureStrokePoint[]>([])
   const [status, setStatus] = useState('Compositing texture…')
   const [error, setError] = useState(false)
-  const [sourceWidth, sourceHeight] = set.resolution
+  const [sourceWidth, sourceHeight] = resolution
   const scale = Math.min(1, 512 / Math.max(sourceWidth, sourceHeight))
   const width = Math.max(1, Math.round(sourceWidth * scale)), height = Math.max(1, Math.round(sourceHeight * scale))
   const layers = set.layers
@@ -54,14 +58,14 @@ export function ModelTexturePaintPreview({ set, port, linked, paint }: {
     void (async () => {
       try {
         const source = image?.naturalWidth ? readTexturePixels(image, width, height) : undefined
-        const result = await textureLayerWorker.execute({ port, width, height, source, layers: layers ?? [] }, job.signal)
+        const result = await textureLayerWorker.execute({ port, width, height, tile, source, layers: layers ?? [] }, job.signal)
         if (!job.signal.aborted) { context.putImageData(new ImageData(result, width, height), 0, 0); setStatus('') }
       } catch (failure) {
         if (!job.signal.aborted) { setError(true); setStatus(failure instanceof Error ? failure.message : String(failure)) }
       }
     })()
     return () => job.abort()
-  }, [layers, port, width, height, image, linkName])
+  }, [layers, port, tile, width, height, image, linkName])
 
   useLayoutEffect(() => {
     setTrace([])
@@ -81,8 +85,7 @@ export function ModelTexturePaintPreview({ set, port, linked, paint }: {
       const previous = points.at(-1)
       const u = clampUnit((sample.clientX - rect.left) / rect.width)
       const v = clampUnit(1 - (sample.clientY - rect.top) / rect.height)
-      const pressure = sample.pointerType === 'pen'
-        ? release && !sample.pressure ? previous?.[2] ?? 1 : clampUnit(sample.pressure ?? 1) : 1
+      const pressure = modelTexturePressure(sample, previous?.[2], release)
       if (previous && previous[0] === u && previous[1] === v && previous[2] === pressure) return
       if (points.length === MAX_TEXTURE_STROKE_POINTS)
         throw new Error('Texture stroke has too many samples. Use a shorter stroke.')
@@ -94,7 +97,7 @@ export function ModelTexturePaintPreview({ set, port, linked, paint }: {
     gesture.current = new PointerGestureSession({
       eventTarget: window,
       move: append,
-      up: sample => { append(sample, true); clear(); paint.commit({ ...paint.brush, resolution: set.resolution, points }) },
+      up: sample => { append(sample, true); clear(); paint.commit({ ...paint.brush, resolution, ...(tile === 1001 ? {} : { tile }), points }) },
       cancel: clear,
       error: failure => paint.report(failure instanceof Error ? failure.message : String(failure)),
     }, { currentTarget: canvas, pointerId: event.pointerId, pointerType: event.pointerType, button: event.button })
@@ -118,7 +121,7 @@ export function ModelTexturePaintPreview({ set, port, linked, paint }: {
         {error && <p className={styles.texturePreviewError} role="alert">{status}</p>}
       </div>
     </div>
-    <div className={styles.previewFooter} role="status">{status || `${sourceWidth} × ${sourceHeight} px · Tile 1001`}</div>
+    <div className={styles.previewFooter} role="status">{status || `${sourceWidth} × ${sourceHeight} px · Tile ${tile}`}</div>
   </section>
 }
 

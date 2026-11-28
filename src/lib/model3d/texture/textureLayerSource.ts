@@ -1,11 +1,14 @@
 import { MATERIAL_TEXTURE_PORTS, type MaterialTexturePortId } from '../material/materialGraph'
 import type { UvPoint } from '../uv/modelUvChannels'
 import { validUvResolution } from '../uv/uvMetricSpace'
+import { MAX_UV_COORDINATE, validUvTile } from '../uv/uvTiles'
+import type { TextureSurfacePatch } from './textureSurfaceProjection'
 
 export const MAX_TEXTURE_LAYERS = 64
 export const MAX_TEXTURE_STROKES = 1024
 export const MAX_TEXTURE_STROKE_POINTS = 4096
 const MAX_TEXTURE_SET_POINTS = 65536
+export const MAX_TEXTURE_SURFACE_PATCHES = 4096
 
 export type TextureLayerValue = string | number
 export type TextureStrokePoint = readonly [u: number, v: number, pressure: number]
@@ -22,12 +25,24 @@ export interface TextureBrush {
   readonly value: TextureLayerValue
 }
 
-/** Piecewise-linear path in tile 1001, U-right/V-up. No pointer timestamps,
- * decoded image handles, or rasterized bytes are part of the source. */
-export interface TextureStroke extends TextureBrush {
+/** Piecewise-linear tile-local path, U-right/V-up. Older strokes omit the projection. */
+export interface ImageTextureStroke extends TextureBrush {
+  readonly projection?: undefined
+  readonly tile?: number
   readonly resolution: UvPoint
   readonly points: readonly TextureStrokePoint[]
 }
+
+/** Screen path in CSS pixels plus visible, perspective-correct UV patches
+ * captured from the same pose. Its brush diameter is in CSS pixels. */
+export interface SurfaceTextureStroke extends TextureBrush {
+  readonly projection: 'surface'
+  readonly frame: UvPoint
+  readonly points: readonly TextureStrokePoint[]
+  readonly patches: readonly TextureSurfacePatch[]
+}
+
+export type TextureStroke = ImageTextureStroke | SurfaceTextureStroke
 
 interface TextureLayerBase {
   readonly id: string
@@ -86,16 +101,36 @@ export function assertTextureLayers(source?: readonly TextureLayer[]): void {
     strokes += layer.strokes.length
     if (strokes > MAX_TEXTURE_STROKES) throw new Error('Texture Set stroke limit reached.')
     for (const stroke of layer.strokes as readonly TextureStroke[]) {
-      if (!stroke || !validUvResolution(stroke.resolution) || !validTextureLayerValue(layer.port, stroke.value)
+      if (!stroke || !validTextureLayerValue(layer.port, stroke.value)
         || (stroke.operation !== 'paint' && stroke.operation !== 'erase') || !inRange(stroke.diameter, 1, 1024)
         || !inRange(stroke.spacing, .05, 1) || !inRange(stroke.opacity, 0, 1) || !inRange(stroke.flow, 0, 1)
         || !inRange(stroke.hardness, 0, 1) || !Array.isArray(stroke.points) || !stroke.points.length
         || stroke.points.length > MAX_TEXTURE_STROKE_POINTS)
         throw new Error('Invalid Texture Set stroke settings.')
+      const bounds = stroke.projection === 'surface' ? stroke.frame : [1, 1]
+      if (stroke.projection === 'surface') {
+        assertSurfaceStroke(stroke)
+        points += 3 * stroke.patches.length
+      } else if (stroke.projection !== undefined || !validUvResolution(stroke.resolution) || stroke.tile !== undefined && !validUvTile(stroke.tile)) {
+        throw new Error('Invalid Texture Set stroke resolution.')
+      }
       points += stroke.points.length
       if (points > MAX_TEXTURE_SET_POINTS || stroke.points.some(point =>
-        !Array.isArray(point) || point.length !== 3 || ![0, 1, 2].every(index => inRange(point[index], 0, 1))))
+        !Array.isArray(point) || point.length !== 3 || !inRange(point[0], 0, bounds[0])
+        || !inRange(point[1], 0, bounds[1]) || !inRange(point[2], 0, 1)))
         throw new Error('Invalid Texture Set stroke points or point budget exceeded.')
     }
   }
+}
+
+/** Check detached projection data and cap its serialized contribution. A
+ * tiny screen tolerance absorbs round-off from polygon subtraction. */
+function assertSurfaceStroke(stroke: SurfaceTextureStroke): void {
+  if (!validUvResolution(stroke.frame) || !Array.isArray(stroke.patches) || !stroke.patches.length
+    || stroke.patches.length > MAX_TEXTURE_SURFACE_PATCHES
+    || stroke.patches.some(patch => !Array.isArray(patch) || patch.length !== 3 || patch.some(vertex =>
+      !Array.isArray(vertex) || vertex.length !== 5 || !inRange(vertex[0], -MAX_UV_COORDINATE, MAX_UV_COORDINATE)
+      || !inRange(vertex[1], -MAX_UV_COORDINATE, MAX_UV_COORDINATE) || !inRange(vertex[2], -.001, stroke.frame[0] + .001)
+      || !inRange(vertex[3], -.001, stroke.frame[1] + .001) || !inRange(vertex[4], .000001, 1e6))))
+    throw new Error('Invalid Texture Set surface patches.')
 }

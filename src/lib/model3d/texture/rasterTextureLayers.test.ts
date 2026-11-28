@@ -2,18 +2,18 @@ import { describe, expect, it } from 'vitest'
 import type { MaterialTexturePortId } from '../material/materialGraph'
 import { rasterTextureLayers } from './rasterTextureLayers'
 import { reorientTextureNormal } from './textureLayerSamples'
-import { assertTextureLayers, type TextureLayer, type TextureLayerValue, type TextureStroke } from './textureLayerSource'
+import { assertTextureLayers, type TextureLayer, type TextureLayerValue, type ImageTextureStroke } from './textureLayerSource'
 
 const fill = (value: TextureLayerValue, port: MaterialTexturePortId = 'map', opacity = 1, id = 'fill'): TextureLayer =>
   ({ id: `tl_${id}`, name: 'Fill', port, opacity, enabled: true, kind: 'fill', value })
-const paint = (...strokes: TextureStroke[]): TextureLayer =>
+const paint = (...strokes: ImageTextureStroke[]): TextureLayer =>
   ({ id: 'tl_paint', name: 'Paint', port: 'map', opacity: 1, enabled: true, kind: 'paint', strokes })
-const stroke = (options: Partial<TextureStroke> = {}): TextureStroke => ({
+const stroke = (options: Partial<ImageTextureStroke> = {}): ImageTextureStroke => ({
   operation: 'paint', diameter: 8, spacing: .25, flow: 1, opacity: 1, hardness: 1,
   value: '#ffffff', resolution: [32, 16], points: [[.25, .75, 1]], ...options,
 })
 const raster = (...layers: TextureLayer[]) => rasterTextureLayers({ port: 'map', width: 32, height: 16, layers })
-const at = (image: Uint8ClampedArray, x: number, y: number) => [...image.slice((y * 32 + x) * 4, (y * 32 + x) * 4 + 4)]
+const at = (image: Uint8ClampedArray, x: number, y: number) => Array.from(image.slice((y * 32 + x) * 4, (y * 32 + x) * 4 + 4))
 
 describe('Texture Set layers', () => {
   it('resamples the same path and pressure field independently of pointer event density', () => {
@@ -22,7 +22,7 @@ describe('Texture Set layers', () => {
     const image = raster(paint(two))
     expect(raster(paint(split))).toEqual(image)
     expect(at(image, 24, 4)[3]).toBeGreaterThan(at(image, 6, 4)[3])
-    expect(Math.max(...image.filter((_, index) => index % 4 === 3))).toBeLessThanOrEqual(128)
+    expect(Math.max(...Array.from(image.filter((_, index) => index % 4 === 3)))).toBeLessThanOrEqual(128)
     expect(at(image, 12, 12)).toEqual([0, 0, 0, 0])
   })
 
@@ -43,11 +43,11 @@ describe('Texture Set layers', () => {
 
   it('treats the same source as sRGB color or raw scalar per port', () => {
     const source = new Uint8ClampedArray([128, 22, 44, 255])
-    expect([...rasterTextureLayers({ port: 'map', width: 1, height: 1, source, layers: [fill('#000000', 'map', .5)] })])
+    expect(Array.from(rasterTextureLayers({ port: 'map', width: 1, height: 1, source, layers: [fill('#000000', 'map', .5)] })))
       .toEqual([92, 13, 29, 255])
-    expect([...rasterTextureLayers({ port: 'roughnessMap', width: 1, height: 1, source,
-      layers: [fill(0, 'roughnessMap', .5)] })]).toEqual([64, 64, 64, 255])
-    expect([...source]).toEqual([128, 22, 44, 255])
+    expect(Array.from(rasterTextureLayers({ port: 'roughnessMap', width: 1, height: 1, source,
+      layers: [fill(0, 'roughnessMap', .5)] }))).toEqual([64, 64, 64, 255])
+    expect(Array.from(source)).toEqual([128, 22, 44, 255])
   })
 
   it('combines normal layers directionally and preserves a neutral normal', () => {

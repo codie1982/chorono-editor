@@ -1,12 +1,12 @@
 import type { TextureStroke, TextureStrokePoint } from './textureLayerSource'
 
 /** Visit the first point and subsequent regularly spaced dabs in original
- * texel distance. Spacing never drops below half a texel. Linear segments with
+ * texel distance or viewport CSS pixels for a surface stroke. Spacing never drops below half a unit. Linear segments with
  * zero length update pressure but consume no distance; end points off the
  * spacing grid do not emit a second dab. Pointer event rate is immaterial
  * for the same piecewise-linear path and pressure field. */
 export function visitTextureStrokeDabs(stroke: TextureStroke, visit: (point: TextureStrokePoint) => void): void {
-  const [width, height] = stroke.resolution
+  const [width, height] = stroke.projection === 'surface' ? [1, 1] : stroke.resolution
   const step = Math.max(.5, stroke.diameter * stroke.spacing)
   let remaining = step
   let previous = stroke.points[0]

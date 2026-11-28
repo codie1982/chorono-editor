@@ -190,6 +190,11 @@ export function uvUdimFixture() {
   return rectangularUvFixture('UdimPatch', [[1600, 768, 1024, 1024, 0], [600, 400, 256, 256, 1.125]])
 }
 
+/** Adjacent surface quads with separate UV islands on different UDIM tiles. */
+export function textureSurfaceSeamFixture() {
+  return rectangularUvFixture('SurfaceSeam', [[2048, 2048, 2048, 1024, 0], [2048, 2048, 5120, 1024, .5]])
+}
+
 /** Two congruent disconnected charts and an independent third chart. */
 export function uvGroupFixture() {
   return rectangularUvFixture('GroupPatch', [[560, 420, 256, 256, 0], [560, 420, 1152, 896, .25], [168, 156, 2600, 700, .5]])

@@ -6,7 +6,7 @@ import { editorResourceBudget, type ResourceReservation } from '../../resources/
 import { rectInsideRect, rectIntersectsRect, rectInsideCircle, rectIntersectsCircle, rectInsidePolygon, rectIntersectsPolygon, type SelectionContainMode } from '../../selection/canvasShapes'
 import type { SelectionRegion } from '../../selection/selectionGesture'
 import type { Model3DData, Model3DResource } from '../types'
-import type { ModelGizmo, ModelInspection, ModelJointPoint, ModelResourceLookup, ModelRigProjection, ModelSelection, ModelUvFaceTarget, ModelWorldBounds, ModelWorldMeasurement } from '../inspection/types'
+import type { ModelGizmo, ModelInspection, ModelJointPoint, ModelResourceLookup, ModelRigProjection, ModelSelection, ModelTextureSurfaceTarget, ModelUvFaceTarget, ModelWorldBounds, ModelWorldMeasurement } from '../inspection/types'
 import type { ModelRigGuidePoints } from './applyModelRigPreview'
 import type { ModelPreparedSource } from '../resources/modelInventory'
 import { ModelPose } from './ModelPose'
@@ -22,6 +22,9 @@ import { balancedPbrLighting, type LiveGpuPbrSettings } from '../renderSettings/
 import { modelBoxCamera } from '../source/modelBoxView'
 import type { ModelUvScreenFace } from '../inspection/modelUvLayout'
 import { projectModelUvFaces } from './projectModelUvFaces'
+import { captureTextureSurface } from './captureTextureSurface'
+import type { ScreenBounds } from '../texture/textureSurfaceProjection'
+import type { ModelMeshMaterialSlots } from '../resources/indexModelMaterialSlots'
 
 /** A bounded 3D world for one prepared owner. Up to eight imported source
  * slots and 16 authored primitives share a camera/light/depth buffer. Slots
@@ -293,6 +296,20 @@ export class ModelComposition {
       if (binding?.ownerId === target.nodeId && binding?.meshId === target.meshId) mesh = child
     })
     return mesh
+  }
+  /** Snapshot the exact material assignment for the projected brush.
+   * Neighboring slots stay in the visibility scene as occluding geometry. */
+  captureTextureSurface(data: Model3DData, target: ModelTextureSurfaceTarget, width: number, height: number, bounds: ScreenBounds) {
+    const mesh = this.uvMesh(target)
+    if (!mesh || !visibleInHierarchy(mesh) || frozenInHierarchy(mesh)) return undefined
+    const native = target.instanceId === PRIMITIVE_SELECTION_INSTANCE
+    if (!native && target.revision !== this.poses.get(target.instanceId)?.source.inventory.revision) return undefined
+    const binding = mesh.userData.choronoMaterialSlots as ModelMeshMaterialSlots | undefined
+    const faceSlots = native ? data.modeling?.objects.find(object => object.id === target.nodeId)?.faceSlots : undefined
+    const faces: readonly string[] | undefined = native ? mesh.geometry.userData.choronoFaceIds : undefined
+    return captureTextureSurface(this.placement, this.camera, mesh, target.uvSet, width, height, bounds,
+      (face, material) => native ? (faceSlots?.[faces?.[face] ?? ''] ?? 'base') === target.slotId
+        : binding?.slots[material]?.id === target.slotId)
   }
   /** Borrow the currently configured mesh for a screen-space UV query. */
   projectUvFaces(target: ModelUvFaceTarget, ids: readonly string[], width: number, height: number): readonly ModelUvScreenFace[] {

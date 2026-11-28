@@ -679,3 +679,38 @@ Hesap, iptal edilebilir tek işlik Worker'da tamamlanır. Piksel tamponları
 ve devam eden çizgi yalnız önizleme oturumunda tutulur. Bir set en fazla 64
 katman, 1.024 stroke ve 65.536 yol noktası saklar. 3D yüzey boyama,
 seam ve UDIM, gelişmiş katmanlar ve Material Graph çıktısı P3 kapsamındadır.
+
+## P3 dördüncü teslim · Yüzeye boyama, UV dikişi ve UDIM
+
+**Texture → Layers** altında bir Paint katmanı seç ve **Paint in viewport**
+seçeneğini aç. **Viewport brush diameter (px)** ekran pikseli cinsindendir.
+Texture Preview içindeki **Brush diameter** ise seçili tile'ın texel
+ölçüsünü kullanır. Viewport'ta Select aracıyla seçili materyal atamasının
+görünen yüzleri üzerinde çiz. Çizgi ekrandaki fırça çapını gösterir.
+Bırakınca Texture Preview güncellenir. **Undo** bütün darbeyi, dikiş ve
+tile sınırının iki tarafında tek adımda geri alır. Esc, sürüklemeyi veya
+devam eden hesaplamayı iptal eder.
+
+Yüzey boyama, o andaki kamera ve değerlendirilmiş mesh üzerinden üçgenleri
+yakalar. Atama kimliği ve seçili UV seti birlikte çözülür. Diğer nesne ve
+materyal slotlarının öndeki üçgenleri görünürlük hesabına katılır.
+Worker yakın yüzeyleri ekran düzleminde çıkarır. Bir texel, UV
+barycentric koordinatları ve clip W ile ekran düzlemine geri taşınır.
+Böylece eğik yüzeyde fırça eliptik yerleşir. Dikişin iki tarafı ayrı UV
+parçalarıyla aynı ekran darbesinden beslenir. Aynı texeli paylaşan adalar
+tek dab'de en güçlü örtücülüğü paylaşır.
+
+**UV → Pack UV Islands → UDIM tile dimensions** alanında kanalın
+kullanılabilir tile'larını ve ayrı çözünürlüklerini tanımla. Texture Set
+içindeki **Texture tile** seçimi önizleme ve 2D boyama hedefini değiştirir.
+Viewport darbesi tüm tanımlı tile'lara aynı anda yazabilir. Tanımsız tile
+bölgeleri kırpılır. Fırça alanındaki görünür yüzler tanımsız bölgeye
+uzanırsa viewport bilgi verir. Proje görseli bağlantısı tile 1001'in
+girdisidir. Diğer tile'lar Paint ve Fill katmanlarını kullanır.
+
+Portatif kaynak, ekran yolu ve perspektif bilgisiyle görünür UV
+parçalarını saklar. Kamera değişince eski boya hareket etmez. Piksel
+tamponları Worker önizlemesine aittir. Önizleme tile başına 512 px
+profilini kullanır. Görünürlük hesabı üçgen derinliğine dayanır.
+Saydam dokuların piksel bazında örtücülüğü ile sahnede işlenmiş
+Texture Set'i gösterme, Material Graph çıkışının devam işleridir.

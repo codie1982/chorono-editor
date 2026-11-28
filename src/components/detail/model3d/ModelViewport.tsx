@@ -44,6 +44,7 @@ import { ModelUvViewportOverlay, uvViewportComponent, type ModelUvViewportSelect
 import { ModelUvGizmoOverlay, type UvGizmoControls } from './uv/ModelUvGizmoOverlay'
 import type { ModelUvScreenFace } from '@/lib/model3d/inspection/modelUvLayout'
 import styles from './ModelViewport.module.css'
+import { useModelSurfacePaint, type ModelSurfacePaint } from './texture/useModelSurfacePaint'
 
 const componentSelectionTools = MODEL_VIEWPORT_TOOLS.filter(({ id }) => id === 'select' || id === 'pan' || id === 'orbit')
 
@@ -53,7 +54,7 @@ const componentSelectionTools = MODEL_VIEWPORT_TOOLS.filter(({ id }) => id === '
 export function ModelViewport({ model, resource, lookup, selection, selections, isolated, onSelect, onSelectMany, pane, onPaneChange, controls, index, onUseView, workspace,
   onMeasurementChange, sourceDisabled, onSelectAll, onDeleteSelected, onOpenContextMenu,
   addAssets, candidate, onCandidate, canAddPrimitive, canAddModel, canAddSceneObject, onAddPrimitive, onAddModel, onAddCamera, onAddLight, editSelection, onEditPick, onExitEditMode, outputAspect = 1,
-  desktop, modelingContext, contextLabel, rigInstanceId, rigPreview, uvPreview, uvSelection, uvGizmo }: {
+  desktop, modelingContext, contextLabel, rigInstanceId, rigPreview, uvPreview, uvSelection, uvGizmo, surfacePaint }: {
   desktop?: boolean; pane: ModelViewportPanePreferences; onPaneChange(patch: Partial<ModelViewportPanePreferences>): void
   controls: ModelViewportLayoutControls; index: number
   model: ModelClipEditor; resource?: Model3DResource; lookup: ModelResourceLookup; selection?: ModelSelection; selections: readonly ModelSelection[]; isolated?: readonly ModelSelection[];
@@ -75,6 +76,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   uvPreview?: Model3DData
   uvSelection?: ModelUvViewportSelection
   uvGizmo?: UvGizmoControls
+  surfacePaint?: ModelSurfacePaint
 }) {
   const canvas = useRef<HTMLCanvasElement>(null), host = useRef<HTMLDivElement>(null), area = useRef<HTMLDivElement>(null), latest = useRef(model)
   latest.current = model
@@ -119,6 +121,10 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   const allowClustered = workspace === 'render' && controls.active && controls.visible
   const view: ModelInspection = { camera: viewedCamera, selection, selections, isolated, showGrid: gridVisible, grid: measurement, clipNear, clipFar,
     outputAspect, viewedSceneObjectId: previewSource?.id, rigPreview }
+  const surfaceTool = controls.visible && tool === 'select' && !sourceDisabled && resource?.inspector?.captureTextureSurface ? surfacePaint : undefined
+  const surfaceStroke = useModelSurfacePaint(surfaceTool, size.width, size.height, viewedCamera, (target, w, h, bounds) =>
+    resource?.inspector?.captureTextureSurface?.(data, target, w, h, bounds, view, lookup))
+
   useEffect(() => {
     if (!pane.sourceId || previewSource) return
     setSourceRemoved(true)
@@ -288,9 +294,10 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
         if (!action) return
         e.preventDefault(); e.stopPropagation(); action === 'frame' ? frame() : preset(action)
       }}>
-      <canvas ref={canvas} id={index === 0 ? 'model-detail-canvas' : `model-detail-canvas-${index + 1}`} aria-label="3D model view" className={`absolute inset-0 w-full h-full touch-none ${tool === 'pan' ? 'cursor-grab' : tool === 'orbit' ? 'cursor-move' : uvPicking ? 'cursor-crosshair' : 'cursor-default'}`} onPointerDown={e => {
+      <canvas ref={canvas} id={index === 0 ? 'model-detail-canvas' : `model-detail-canvas-${index + 1}`} aria-label="3D model view" className={`absolute inset-0 w-full h-full touch-none ${tool === 'pan' ? 'cursor-grab' : tool === 'orbit' ? 'cursor-move' : uvPicking || surfaceTool ? 'cursor-crosshair' : 'cursor-default'}`} onPointerDown={e => {
         if (!resource || gesture.current) return
         e.preventDefault(); host.current?.focus({ preventScroll: true })
+        if (surfaceStroke.begin(e)) return
         const start = { x: e.clientX, y: e.clientY }, bounds = e.currentTarget.getBoundingClientRect(), original = currentCamera.current
         if (!editSelection && !uvPicking && !uvPreview && tool === 'select' && e.button === 0) {
           const mode = selectionModeForModifiers(e)
@@ -342,6 +349,16 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
           error: failure => setError(String(failure)), diagnostics: { owner: 'model3d.inspection' },
         }, { pointerId: e.pointerId, currentTarget: e.currentTarget, button: e.button })
       }} />
+      {surfaceTool && surfaceStroke.trace.length > 0 && <svg aria-hidden="true" viewBox={`0 0 ${Math.round(size.width)} ${Math.round(size.height)}`}
+        className="pointer-events-none absolute inset-0 h-full w-full">
+        {surfaceStroke.trace.length === 1 ? <circle cx={surfaceStroke.trace[0][0]} cy={surfaceStroke.trace[0][1]}
+          r={surfaceTool.brush.diameter / 2} fill="#82c5ff" opacity=".4" />
+          : <polyline points={surfaceStroke.trace.map(([x, y]) => `${x},${y}`).join(' ')} fill="none"
+            stroke="#82c5ff" strokeWidth={surfaceTool.brush.diameter} strokeLinecap="round" strokeLinejoin="round" opacity=".4" />}
+      </svg>}
+      {surfaceStroke.status && <p role="status" className="pointer-events-none absolute bottom-9 left-2 right-2 rounded bg-gray-950/85 px-2 py-1 text-xs text-slate-100">
+        {surfaceStroke.status}
+      </p>}
       {uvSelection && <ModelUvViewportOverlay selection={uvSelection} faces={uvScreenFaces} width={size.width} height={size.height} />}
       <ModelSelectionRegion region={selectionRegion} width={size.width} height={size.height} />
       {editSelection && data.modeling?.objects.find(object => object.id === editSelection.objectId) && <ModelPolyOverlay
