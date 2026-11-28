@@ -85,6 +85,7 @@ export type AssetType =
   | 'lottie'       // BL-04: LottieDocumentHandler (Phase 3: full keyframe import)
   | 'spriteSheet'  // BL-07: planned
   | 'gif'          // BL-07: planned
+  | 'particlePlayback' // Versioned identity/channel particle playback asset
   | 'meshDeformation' // Fixed-topology binary vertex-position clip
 
 // ── Storage (BL-04) ───────────────────────────────────────────────────────────

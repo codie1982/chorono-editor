@@ -1,5 +1,6 @@
 'use client'
 
+import { editorBakeExecutor } from '@/lib/bake/editorBakeExecutor'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { EditorStateReturn } from '@/app/hooks/useEditorState'
 import {
@@ -117,7 +118,7 @@ export function usePhysicsBakeController(editor: EditorStateReturn): PhysicsBake
 
     discard()
     const adapter = new RigidBodyBakeAdapter()
-    service.current ??= new BakeService({ concurrency: 1, maxQueued: 4 })
+    service.current ??= new BakeService({ executor: editorBakeExecutor })
     const next = service.current.createJob<RigidBodyBakePreview>({
       kind: adapter.kind,
       label: request.mode === 'fracture' ? `Voronoi fracture · ${request.input.sourceLayerId}` : 'Rigid body simulation',

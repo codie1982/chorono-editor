@@ -1,3 +1,4 @@
+import { editorBakeExecutor } from '@/lib/bake/editorBakeExecutor'
 import type { EditorStateReturn } from '@/app/hooks/useEditorState'
 import {
   BakeService,
@@ -121,7 +122,7 @@ export class MCPPhysicsBakeJobManager {
   private listCache: readonly MCPPhysicsBakeJobSnapshot[] = []
 
   constructor(options: MCPPhysicsBakeJobManagerOptions = {}) {
-    this.service = options.service ?? new BakeService({ concurrency: 1, maxQueued: 8 })
+    this.service = options.service ?? new BakeService({ executor: editorBakeExecutor })
     this.ownsService = options.service === undefined
     this.idFactory = options.idFactory ?? randomJobId
     this.clock = options.clock ?? Date.now

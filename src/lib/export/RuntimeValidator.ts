@@ -53,6 +53,7 @@ export class RuntimeValidator {
         code: 'REQUIRES_LIVE_EXPRESSIONS', layerId: layer.id,
         message: 'Live property expressions require the current Chorono Web runtime. Bake to keyframes for basic/native players or animated SVG.',
       })
+      if (layer.particleEmitter?.mode === 'simulation') errors.push({ code: 'UNSUPPORTED_PARTICLE_SIMULATION', layerId: layer.id, message: 'This basic runtime does not support the stateful SI particle profile; use portable editor source or prepared raster output.' })
       if (layer.type === 'model3d') errors.push({ code: 'UNSUPPORTED_3D', layerId: layer.id, message: 'Boxed 3D requires the editor raster pipeline; basic runtime export is unsupported.' })
       const refs: { kind: string; id?: string }[] = [
         { kind: 'model3d', id: layer.model3d?.assetId },
@@ -61,6 +62,7 @@ export class RuntimeValidator {
         { kind: 'video', id: layer.video?.assetId },
         { kind: 'audio', id: layer.audio?.assetId },
         { kind: 'sprite sheet', id: layer.frameSequence?.assetId },
+        { kind: 'particle playback', id: layer.particleEmitter?.playback?.assetId },
         { kind: 'mesh deformation', id: layer.mesh2d?.deformation?.assetId },
       ]
       for (const r of refs) {

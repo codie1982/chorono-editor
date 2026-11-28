@@ -703,6 +703,12 @@ export function cloneLayerForDuplicate<L extends Layer>(layer: L): L {
   const cloned: L = JSON.parse(JSON.stringify(layer))
   cloned.id   = `${layer.type}_${layerCounter}`
   cloned.name = `${layer.name} Copy`
+  const simulation = cloned.particleEmitter?.simulation
+  if (simulation) {
+    const id = `${cloned.id}_simulation`
+    cloned.particleEmitter = { ...cloned.particleEmitter!, playback: undefined, simulation: { ...simulation,
+      asset: { ...simulation.asset, id }, instance: { ...simulation.instance, id, assetId: id, generation: 0 } } }
+  }
   if ((cloned.geometryConversion || cloned.modifierStack) && cloned.mesh2d && cloned.mesh2d.source.kind === 'splineBoundary') {
     cloned.mesh2d = { ...cloned.mesh2d, source: { ...cloned.mesh2d.source, sourceLayerId: cloned.id } }
   }

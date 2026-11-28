@@ -10,6 +10,8 @@ const typeProperties = {
   space: { enum: ['emitter', 'world'] },
   attribute: { enum: ['position', 'velocity', 'age', 'lifetime', 'size'] },
   windMode: { enum: ['acceleration', 'targetVelocity'] },
+  sampling: { enum: ['uniform', 'particle'] },
+  numeric: { enum: ['scalar', 'int'] },
 }
 const endpoint = {
   type: 'object', required: ['node', 'port'], additionalProperties: false,

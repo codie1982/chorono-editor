@@ -1,3 +1,4 @@
+import { assertParticleSceneSources } from '@/lib/particles/simulation/ParticleSceneValidation'
 import { assertScenePaint } from '../paint/validatePaint'
 import { assertModelLayer } from '../model3d/source/modelCapabilities'
 import { assertModelClipOwnership } from '../model3d/animation/modelClipOwnership'
@@ -44,6 +45,7 @@ export function assertScene(value: unknown): asserts value is ChronoScene {
   const scene = value as ChronoScene
   if (!scene || !scene.composition || !Array.isArray(scene.layers) || !Array.isArray(scene.timelines) || !Array.isArray(scene.assets) || !Array.isArray(scene.parameters) || !Array.isArray(scene.bindings) || !Array.isArray(scene.triggers)) throw new Error('Invalid Chorono scene')
   if (!String(scene.formatVersion).startsWith('1.')) throw new Error('Unsupported scene version')
+  assertParticleSceneSources(scene)
   assertScenePaint(scene)
   assertSceneGuides(scene.editorGuides)
   assertAuthoringData(scene.authoring)
@@ -151,16 +153,17 @@ export function assertCloneBudget(scene: ChronoScene, sourceId: string, count: n
   assertCloneForestBudget(scene, ids, count)
 }
 
-export function assertOperation(value: unknown, options: { colorValueIndex?: number; colorTarget?: boolean; uint32ValueIndex?: number } = {}): void {
+export function assertOperation(value: unknown, options: { colorValueIndex?: number; colorTarget?: boolean; uint32ValueIndex?: number; byteBudgetKeys?: readonly string[] } = {}): void {
   assertJson(value)
   function visit(input: any, key = '', colorTarget = options.colorTarget ?? false, root = false) {
     if (typeof input === 'number') {
       const timestamp = ['createdAt', 'updatedAt', 'importedAt'].includes(key)
       const seed = (key === 'seed' || (root && Number(key) === options.uint32ValueIndex))
         && Number.isInteger(input) && input >= 0 && input <= 0xffffffff
+      const byteBudget = options.byteBudgetKeys?.includes(key) && Number.isSafeInteger(input) && input >= 1 && input <= 64 * 1024 ** 2
       const packedColor = (isColorTarget(key) || (key === 'value' && colorTarget)
         || (root && Number(key) === options.colorValueIndex)) && Number.isInteger(input) && input >= 0 && input <= 0xffffff
-      if (timestamp ? !Number.isSafeInteger(input) || Math.abs(input) > 8640000000000000 : Math.abs(input) > 3600000 && !packedColor && !seed) throw new Error('Numeric input limit exceeded')
+      if (timestamp ? !Number.isSafeInteger(input) || Math.abs(input) > 8640000000000000 : Math.abs(input) > 3600000 && !packedColor && !seed && !byteBudget) throw new Error('Numeric input limit exceeded')
       if (/^(count|rows|columns|cols|points|sides|segments|steps|octaves|turns|resolution|samples|trailCount)$/i.test(key) && (input < 0 || input > 5000)) throw new Error(`Input limit exceeded: ${key}`)
       if (key === 'maxParticles' && (input < 0 || input > 10000)) throw new Error('Particle limit exceeded')
       if (key === 'fps' && (input < 1 || input > 120)) throw new Error('FPS must be between 1 and 120')

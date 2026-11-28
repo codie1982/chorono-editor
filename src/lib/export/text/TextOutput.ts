@@ -1,3 +1,4 @@
+import { assertNoParticleSimulation } from '@/lib/particles/adapters/ParticleOutputCapabilities'
 import { withoutProjectModelScenes } from '../../model3d/source/projectModelScenes'
 import { flattenBooleanOperationsForOutput } from '../../booleanOperations/projectOperations'
 import { compositionForOutput } from '../../paint/paintSource'
@@ -61,6 +62,7 @@ export async function sceneTextInScope(scene:ChronoScene,kind:SceneTextKind,scop
     return describeText(result.svg,result.filename,'image/svg+xml;charset=utf-8',result.warnings)
   }
   if(kind==='html')assertModelPlaybackExport(scene)
+  if(kind==='html')assertNoParticleSimulation(scene,'Standalone HTML')
   if(kind==='html')return htmlInScope(scene,scope,signal,options)
   const temporary=scope.child()
   try{

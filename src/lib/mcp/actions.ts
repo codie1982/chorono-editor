@@ -1,3 +1,7 @@
+import { describeParticleSchema } from './particles/describeParticleSchema'
+import { PARTICLE_NODE_KINDS, particleNodeDefinition } from '@/lib/particles/graph'
+import { particleParameterSchema, defaultParticleParameters } from '@/lib/particles/simulation/ParticleParameterSchema'
+import { particleGraphEditSchema } from '@/lib/particles/simulation/ParticleGraphEditSchema'
 import { actionRegistry, bootstrapAIActions } from '../ai/ActionRegistry'
 import type { ActionDef } from '../ai/ActionRegistry'
 import type { ChronoScene, Layer } from '../types'
@@ -122,6 +126,13 @@ export function bootstrapMCPActions(): Promise<void> {
     register('remove_track', 'Remove an animation track from an explicit timeline.', { timelineId, target }, ['timelineId', 'target'], (p, api) => { api.timeline(p.timelineId).removeTrack(p.target) })
     register('add_modifier', 'Append a scalar numeric modifier to one track, creating an empty track if needed, in one undo step. Registered kinds/default parameters are described in modifier. Track timeWarp is configured with update_track; legacy modifier kind timeWarp is a no-op.', { timelineId, target, modifier: modifierSchema() }, ['timelineId', 'target', 'modifier'], (p, api) => { api.timeline(p.timelineId).modifier(p.target, p.modifier) })
     register('bake_track', 'Convert a scalar numeric track to linear keys in a local-ms window (default full timeline). Removes controller/OOR/modifiers/time remapping globally; keeps unrelated metadata and keys outside the window. FPS is positive up to 240; tolerance 0..1 bounds normalized vertical simplification error at samples, not continuous error. At most 20000 samples; rejects stale/non-finite source. One undo.', { timelineId, target, fps: { ...num, exclusiveMinimum: 0, maximum: 240, description: 'Samples per second, greater than zero up to 240; default 60.' }, tolerance: { ...num, minimum: 0, maximum: 1, description: 'Normalized vertical simplification error at sampled points, 0..1; default 0.005.' }, startMs: { ...num, minimum: 0, description: 'Local timeline start time in milliseconds; defaults to zero.' }, endMs: { ...num, minimum: 0, description: 'Local timeline end time in milliseconds; defaults to timeline duration.' } }, ['timelineId', 'target'], (p, api) => { api.timeline(p.timelineId).bake(p.target, p.fps, p.tolerance, { startMs: p.startMs, endMs: p.endMs }) })
+    actionRegistry.register({ id: 'mcp.particleNodeCatalog', toolName: 'get_particle_node_catalog', description: 'Read the 24 phase-one particle node port signatures, SI parameters/defaults and bounded CPU-reference profile. Graph execution validation remains separate from editable drafts.', parameters: { type: 'object', properties: {} }, read: () => JSON.stringify(PARTICLE_NODE_KINDS.map(kind => ({ kind,
+      definition: particleNodeDefinition({ id: 'catalog', kind }), parameters: particleParameterSchema(kind), defaults2d: defaultParticleParameters(kind, 2), defaults3d: defaultParticleParameters(kind, 3) }))) })
+    register('edit_particle_graph', 'Edit an existing versioned particle graph atomically using the same typed transaction as the native editor. Invalid types/cycles preserve source; incomplete drafts remain editable.', { layerId, edit: { ...describeParticleSchema(particleGraphEditSchema), description: 'One atomic typed graph edit shared with the native editor. External copy/paste bindings are preserved.' } }, ['layerId', 'edit'], (p, api) => {
+      const layer = api.get(p.layerId)
+      if (!layer) throw new Error('Particle layer is missing')
+      layer.particles.editGraph(p.edit)
+    })
     register('configure_particles', 'Deep-merge ParticleEmitterData on an existing emitter in one undo step. Objects merge, arrays/scalars replace; layer transform and unrelated data remain. Use for emitter, life gradients, motion modifiers and rendering settings, not a new emitter or a fluid/rigid-body solver.', { layerId, config: particlePatchSchema() }, ['layerId', 'config'], (p, api) => {
       const handle = api.get(p.layerId)
       if (!handle || handle.type !== 'particleEmitter') throw new Error('Particle emitter not found')

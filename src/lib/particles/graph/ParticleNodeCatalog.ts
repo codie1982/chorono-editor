@@ -36,8 +36,8 @@ export type ParticleNodeKind = typeof PARTICLE_NODE_KINDS[number]
 export const PARTICLE_NODE_TYPE_KEYS: Readonly<Partial<Record<ParticleNodeKind, readonly (keyof ParticleNodeTypeOptions)[]>>> = {
   'state.readAttribute': ['attribute', 'space'], 'state.writeAttribute': ['attribute', 'space'],
   'select.attribute': ['attribute', 'space'], 'field.wind': ['windMode'],
-  'data.scalar': ['unit'], 'data.vector': ['unit', 'space'],
-  'data.sampleCurve': ['unit'], 'data.transform': ['unit', 'space'],
+  'data.scalar': ['unit', 'numeric'], 'data.vector': ['unit', 'space', 'sampling'],
+  'data.sampleCurve': ['unit', 'sampling'], 'data.transform': ['unit', 'space', 'sampling'],
 }
 
 /**
@@ -49,14 +49,16 @@ export const PARTICLE_NODE_TYPE_KEYS: Readonly<Partial<Record<ParticleNodeKind, 
 export function particleNodeDefinition(node: ParticleGraphNode): ParticleNodeDefinition | undefined {
   const types = node.types ?? {}, space = types.space ?? 'world', unit = types.unit ?? '1'
   const attribute = types.attribute ?? 'position'
+  const scalarKind = types.sampling === 'particle' ? 'fieldScalar' : 'scalar'
+  const vectorKind = types.sampling === 'particle' ? 'fieldVector' : 'vector'
   const particles = port('particles', 'particles'), events = port('events', 'events')
   const acceleration = port('acceleration', 'fieldVector', 'm/s2', 'world')
   /** Build one immutable-signature description without retaining node source references. */
   const def = (stage: ParticleGraphStage, inputs: ParticlePort[], outputs: ParticlePort[], writes: ParticleAttribute[] = []): ParticleNodeDefinition => ({ stage, inputs, outputs, writes })
   switch (node.kind as ParticleNodeKind) {
-    case 'source.emitRate': return def('birth', [port('rate', 'scalar', 'particle/s')], [particles])
-    case 'source.emitBurst': return def('birth', [events, port('count', 'int', '1')], [particles])
-    case 'source.emitMesh': return def('birth', [port('mesh', 'mesh', 'm', 'world'), port('rate', 'scalar', 'particle/s')], [particles])
+    case 'source.emitRate': return def('birth', [particles, port('rate', 'scalar', 'particle/s')], [particles])
+    case 'source.emitBurst': return def('birth', [particles, events, port('count', 'int', '1')], [particles])
+    case 'source.emitMesh': return def('birth', [particles, port('mesh', 'mesh', 'm', 'world'), port('rate', 'scalar', 'particle/s')], [particles])
     case 'state.initialize': return def('initialize', [particles], [particles], ['position', 'velocity', 'age', 'lifetime', 'size'])
     case 'state.readAttribute': return def('field', [particles], [attributePort('value', attribute, true, space)])
     case 'state.writeAttribute': return def('selection', [particles, attributePort('value', attribute, true, space), port('mask', 'mask')], [particles], [attribute])
@@ -74,10 +76,10 @@ export function particleNodeDefinition(node: ParticleGraphNode): ParticleNodeDef
     case 'solve.resolveCollision': return def('resolve', [particles, events], [particles], ['position', 'velocity'])
     case 'event.filter': return def('events', [events], [events])
     case 'event.spawn': return def('events', [events], [port('nextTickBirths', 'events')])
-    case 'data.scalar': return def('data', [], [port('value', 'scalar', unit)])
-    case 'data.vector': return def('data', [], [port('value', 'vector', unit, space)])
-    case 'data.sampleCurve': return def('data', [port('time', 'scalar', 's')], [port('value', 'scalar', unit)])
-    case 'data.transform': return def('data', [port('value', 'vector', unit, space === 'world' ? 'emitter' : 'world')], [port('value', 'vector', unit, space)])
+    case 'data.scalar': return def('data', [], [port('value', types.numeric === 'int' ? 'int' : 'scalar', unit)])
+    case 'data.vector': return def('data', ['x', 'y', 'z'].map(id => port(id, scalarKind, unit)), [port('value', vectorKind, unit, space)])
+    case 'data.sampleCurve': return def('data', [port('time', scalarKind, 's')], [port('value', scalarKind, unit)])
+    case 'data.transform': return def('data', [port('value', vectorKind, unit, space === 'world' ? 'emitter' : 'world')], [port('value', vectorKind, unit, space)])
     case 'output.particles': return def('output', [particles], [])
     case 'output.debug': return def('output', [particles, events], [])
     default: return undefined

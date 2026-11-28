@@ -35,6 +35,7 @@ export const STANDARD_TOOL_NAMES: readonly string[] = Object.freeze([
   'prepare_rigid_body_bake', 'prepare_voronoi_fracture_bake', 'get_bake_job',
   'preview_bake_job', 'cancel_bake_job', 'discard_bake_job', 'commit_bake_job',
   'inspect_physics_bake', 'clear_physics_bake',
+  'get_particle_node_catalog', 'edit_particle_graph', 'inspect_particle_simulation', 'control_particle_capture', 'export_particle_capture', 'prepare_particle_bake', 'get_particle_bake', 'commit_particle_bake',
   'upsert_keyframes', 'create_timeline', 'update_timeline', 'clone_layer',
   'array_layer', 'group_layers', 'ungroup_layer', 'delete_layer', 'run_script',
   'apply_script_plan', 'prepare_spline_edit', 'apply_spline_edit', 'discard_spline_edit', 'batch_actions', 'render_preview', 'evaluate_frame',

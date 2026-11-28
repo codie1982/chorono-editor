@@ -1,4 +1,5 @@
 'use client'
+import { particleBakeForDocument } from '@/lib/particles/bake/ParticleBakeController'
 import { TextureWorkspace } from '@/components/imageEditor/TextureWorkspace'
 import type { Asset as TextureSourceAsset } from '@/lib/types'
 import { emptyModelSceneDocument } from '@/lib/model3d/source/emptyModelScene'
@@ -175,6 +176,7 @@ import AssetsPanel         from '@/components/panels/AssetsPanel'
 import StateMachinePanel       from '@/components/panels/StateMachinePanel'
 import ScriptConsolePanel      from '@/components/panels/ScriptConsolePanel'
 import ParticlePanel       from '@/components/particles/ParticlePanel'
+import { useParticleSimulationSession } from '@/components/particles/useParticleSimulationSession'
 import PhysicsSimulationsPanel from '@/components/physics/PhysicsSimulationsPanel'
 import { usePhysicsBakeController } from '@/components/physics/usePhysicsBakeController'
 import { DEFAULT_PHYSICS_VIEWPORT_OVERLAY_SETTINGS } from '@/components/physics/PhysicsViewportOverlayState'
@@ -253,6 +255,8 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   const editor = useEditorState(initialScene, session.history)
   const [textureWorkspace, setTextureWorkspace] = useState<{ asset?: TextureSourceAsset } | null>(null)
   const physicsBake = usePhysicsBakeController(editor)
+  const particleSimulation = useParticleSimulationSession(editor)
+  const particleBake = particleBakeForDocument(editor)
   const [physicsViewportOverlay, setPhysicsViewportOverlay] = useState(DEFAULT_PHYSICS_VIEWPORT_OVERLAY_SETTINGS)
   const recovery = useSceneSessionRecovery(editor, session)
   useEffect(() => { if (!displayAvailable) editor.cancelTransaction() }, [displayAvailable, editor.cancelTransaction])
@@ -443,7 +447,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   }, [selectedLayer?.id, selectedLayer?.type, dispatchTab])
 
   // ── Asset cache: loads images/videos referenced in scene.assets ──────────
-  const assetCache = useAssetCache(scene.assets, { managed: true })
+  const assetCache = useAssetCache(scene.assets, { managed: true, particleFrames: particleSimulation.session, particleRevision: particleSimulation.revision })
 
   // Active timeline's work area confines playback to a sub-range when set.
   const activeWorkArea = useMemo(() => {
@@ -2607,6 +2611,12 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
                     scene={scene}
                     selectedLayer={selectedLayer}
                     onLayerChange={updateLayer}
+                    onSelectLayer={selectLayer}
+                    session={particleSimulation.session}
+                    bake={particleBake}
+                    timeMs={currentTimeMs}
+                    onSeek={handleSeek}
+                    onPause={handlePause}
                   />
                 ),
               },
@@ -2627,7 +2637,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
               },
               {
                 id: 'jobsBake', title: 'Jobs & Bake',
-                render: () => <JobsBakePanel controller={physicsBake} editor={editor} />,
+                render: () => <JobsBakePanel controller={physicsBake} editor={editor} particleBake={particleBake} />,
               },
               {
                 // BL-76 — Authoring Script REPL (JS host + scene API facade).

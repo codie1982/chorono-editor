@@ -34,7 +34,7 @@ export const particleEmitterDefinition: LayerDefinition = {
   },
 
   getPropertyGroups(_layer: Layer): PropertyGroup[] {
-    return [
+    const groups: PropertyGroup[] = [
       transformGroup(),
       appearanceGroup(),
 
@@ -280,5 +280,9 @@ export const particleEmitterDefinition: LayerDefinition = {
         ],
       },
     ]
+    return _layer.particleEmitter?.mode === 'simulation'
+      ? groups.filter(group => !['Emitter', 'Random'].includes(group.title)).map(group => ({ ...group,
+        schemas: group.schemas.filter(schema => !['particleEmitter.animation.lifetimeMs.min', 'particleEmitter.animation.lifetimeMs.max'].includes(schema.path) && !schema.path.startsWith('particleEmitter.animation.positionOffset')) }))
+      : groups
   },
 }

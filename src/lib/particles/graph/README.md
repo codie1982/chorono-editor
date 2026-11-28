@@ -1,3 +1,5 @@
+> v0.6.6 güncellemesi: Bu ön uç ayrı tutulur; çalıştırılabilir source/compiler/runtime ve UI/Bake bağlantıları artık `../simulation` altındadır. Güncel sözleşme: [v1 rehberi](../../../../docs/tr/particle-simulation-v1.md). Aşağıdaki ilk dilim anlatısı topology ön ucunun kendi sınırıdır.
+
 # Phase-one particle graph foundations
 
 This module is the S6-0 / S6-1 compiler front end for v0.6.6. It is **not** an

@@ -1,3 +1,4 @@
+import { assertNoParticleSimulation } from '@/lib/particles/adapters/ParticleOutputCapabilities'
 import { flattenBooleanOperationsForOutput } from '../booleanOperations/projectOperations'
 import { assertModelPlaybackExport } from '../model3d/source/modelCapabilities'
 // ── Runtime JSON Export ──────────────────────────────────────────────────────
@@ -45,6 +46,7 @@ export type RuntimeScene = RuntimeAnimation
 export function exportToRuntime(scene: ChronoScene, opts: RuntimeExportOptions = {}): RuntimeScene {
   scene = flattenBooleanOperationsForOutput(scene)
   assertModelPlaybackExport(scene)
+  assertNoParticleSimulation(scene, 'Basic runtime')
   if (scene.layers.some(layer => Object.keys(layer.propertyExpressions?.fields ?? {}).length)) throw new Error('Basic runtime export cannot evaluate live property expressions. Bake them to keyframes first, or use the Chorono Web runtime package.')
   const {
     snapKeyframesToFrames = true,

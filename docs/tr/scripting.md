@@ -144,3 +144,7 @@ scene.log(JSON.stringify(upper.rig2d({kind:'diagnostics'}, frame)));
 ```
 
 Örnek üç bağımsız kardeş katman, ayrı pivot konumları ve mevcut bir `walk` timeline’ı kullanır. `unlinkKeepPose` takipçi katmana uygulanır. Ağırlık kanalı `twoBoneIK2d.weight` olarak anahtarlanır. Tam işlem listeleri `get_capabilities({summary:true}).scriptAuthoring` altında bulunur.
+
+## v0.6.6 SI partikül profili
+
+`layer.particles.simulation("plane2d" | "world3d")` ve `editGraph(edit)` native source/Undo işlemleridir. Exact ID/capture/Bake async host araçlarında yürür. Birim, stage, lifecycle, codec ve örnekler: [Partikül simülasyonu v1](particle-simulation-v1.md). Legacy analytical preset pixel/ms davranışı korunur.

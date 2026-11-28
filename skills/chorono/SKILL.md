@@ -64,3 +64,5 @@ Use explicit `timelineIds` to preview individual animations. For a live state-ma
 After testing, pause playback and disable runtime test ticks if you enabled them. Restore the user's animation isolation with `control_playback({action:'pause',timelineIds:[]})` unless a specific isolated preview is part of the requested handoff.
 
 Call `validate_scene`, address relevant diagnostics, and `save_project`. Report the actual saved path, the animations created or changed, inspected preview times and material export warnings. Do not claim MP4 or audio output from the frame-sequence exporter.
+
+For the versioned SI particle simulation profile, discover `particleSimulation` capabilities and read the particle section of [domains.md](references/domains.md). Use exact decimal-ID inspection and bounded capture/Bake host tools; preserve analytical preset units and do not treat diagnostic capture as applied playback or a checkpoint.

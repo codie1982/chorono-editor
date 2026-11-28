@@ -1,3 +1,5 @@
+import type { ParticleFrameBindings } from '@/lib/particles/simulation/ParticleFrameBindings'
+import { particleFrameBounds } from '@/lib/particles/adapters/ParticleFrameGeometry'
 import { evaluateSceneFrame } from '@/lib/runtime/evaluateSceneFrame'
 import type { ChronoScene, Layer, ShapeKind, ShapeParams } from '@/lib/types'
 import { getLayerValue, type OverrideMap } from '@/lib/evaluator'
@@ -24,6 +26,8 @@ export type LayerWorldBoundsResolver = (layer: Layer) => PathBounds | null
 /** Optional scheduling policy; the geometric result and memo ownership are
  * unchanged. Callers must keep source/override inputs immutable for the scope. */
 export interface LayerWorldBoundsOptions {
+  /** Borrowed full exact simulation frame for displayed particle geometry. */
+  particleFrames?: ParticleFrameBindings
   /** Optional affine from world/composition coordinates to a requested space.
    * Applied before analytic/path bounds, preserving exact rotated parent axes.
    * Borrowed and never mutated; omitted keeps legacy composition-pixel bounds. */
@@ -157,6 +161,7 @@ export function createLayerWorldBoundsResolver(
 
     const world = resolveLayerWorldMatrix(effective, scene, timeMs, frame, layerIndex)
     const matrix = options?.worldToSpace ? options.worldToSpace.multiply(world) : world
+    if (effective.particleEmitter?.mode === 'simulation') return particleFrameBounds(options?.particleFrames?.frame(item.id), effective, world, matrix)
     if (effective.type === 'spline') {
       const data = effective.spline
       if (!data || !Object.values(data.subShapes).some(sub => sub.contourIds.some(id => {

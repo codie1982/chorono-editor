@@ -1,3 +1,4 @@
+import { assertNoParticleSimulation } from '@/lib/particles/adapters/ParticleOutputCapabilities'
 import { flattenBooleanOperationsForOutput } from '../booleanOperations/projectOperations'
 import { assertModelPlaybackExport } from '../model3d/source/modelCapabilities'
 // ── RuntimeOptimizer ──────────────────────────────────────────────────────────
@@ -26,6 +27,7 @@ export class RuntimeOptimizer {
   optimize(scene: ChronoScene): RuntimeAnimation {
     scene = flattenBooleanOperationsForOutput(scene)
     assertModelPlaybackExport(scene)
+  assertNoParticleSimulation(scene, 'Basic runtime')
     let s = this.compiler.compile(scene)
     s = this.normalizeKeyframes(s)
     s = this.removeRedundantKeyframes(s)

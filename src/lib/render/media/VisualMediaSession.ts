@@ -1,6 +1,7 @@
 import { modelAssetService, type ModelLease } from '../../model3d/resources/ModelAssetService'
 import { visualAssetService, type VisualAssetService, type VisualLease } from '../../asset/visual'
 import type { AssetElementMap } from '../../asset/visual/AssetElementMap'
+import type { ParticleFrameBindings } from '../../particles/simulation/ParticleFrameBindings'
 import { VisualDemandResolver } from './VisualDemandResolver'
 import type { MediaFrameBridge, MediaFrameInput, VisualDemand } from './types'
 import { MediaElementSnapshot, type MediaElementRecord } from './MediaElementSnapshot'
@@ -92,7 +93,7 @@ export class VisualMediaSession implements MediaFrameBridge {
    * older diagnostics. Only videoForLayer is authoritative for drawing. Font
    * bindings expose source-scoped aliases/status without native handles; both
    * maps and bindings expire when their exact consumer pin is released. */
-  elements(frameDemand = true): AssetElementMap {
+  elements(frameDemand = true, particleFrames?: ParticleFrameBindings): AssetElementMap {
     const records: MediaElementRecord[] = []
     const fonts:FontBindingRecord[]=[]
     const deformations: MeshDeformationBindingRecord[] = []
@@ -130,6 +131,7 @@ export class VisualMediaSession implements MediaFrameBridge {
       new FontBindingsSnapshot(fonts),
       new MeshDeformationBindingsSnapshot(deformations),
       assetId => models.get(assetId)?.(),
+      particleFrames,
     )
   }
   /** Readiness/errors only; no acquire or LRU refresh. IDs refer to source assets. */

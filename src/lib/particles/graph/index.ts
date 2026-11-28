@@ -1,4 +1,4 @@
-export { ParticleGraphCompiler } from './ParticleGraphCompiler'
+export { ParticleGraphCompiler, particleGraphReaches } from './ParticleGraphCompiler'
 export type { ParticleGraphCompileResult } from './ParticleGraphCompiler'
 export { particleNodeDefinition, PARTICLE_NODE_KINDS } from './ParticleNodeCatalog'
 export type { ParticleNodeDefinition, ParticleNodeKind } from './ParticleNodeCatalog'

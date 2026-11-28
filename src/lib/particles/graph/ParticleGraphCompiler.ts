@@ -8,13 +8,19 @@ export type ParticleGraphCompileResult =
   | { readonly ok: true; readonly nodeOrder: readonly string[]; readonly executable: false }
   | { readonly ok: false; readonly diagnostics: readonly ParticleGraphDiagnostic[] }
 
+/** Versioned program policy; draft callers retain the original strict stage/socket contract. */
+export interface ParticleProgramTopologyPolicy {
+  readonly flexibleDataStages: true
+  readonly combinedAccelerationInputs: readonly string[]
+}
+
 /** Exact dimensional compatibility; neither literal broadcast nor coordinate projection is implicit. */
 function sameType(a: ParticlePortType, b: ParticlePortType): boolean {
   return a.kind === b.kind && a.unit === b.unit && a.space === b.space
 }
 
 /** Test explicit ordering in a bounded DAG without recursion or source mutation. */
-function reaches(start: string, target: string, outgoing: ReadonlyMap<string, readonly string[]>): boolean {
+export function particleGraphReaches(start: string, target: string, outgoing: ReadonlyMap<string, readonly string[]>): boolean {
   const pending = [start], visited = new Set<string>()
   while (pending.length) {
     const id = pending.pop()!
@@ -37,7 +43,7 @@ function reaches(start: string, target: string, outgoing: ReadonlyMap<string, re
  */
 export class ParticleGraphCompiler {
   /** Compile a bounded topology or return structured diagnostics; never throws for invalid JSON values. */
-  compile(value: unknown): ParticleGraphCompileResult {
+  compile(value: unknown, policy?: ParticleProgramTopologyPolicy): ParticleGraphCompileResult {
     if (!validateParticleGraphShape(value)) return { ok: false, diagnostics: [{
       code: 'schema', message: `${validateParticleGraphShape.errors?.[0]?.instancePath || '/'}: ${validateParticleGraphShape.errors?.[0]?.message}`,
     }] }
@@ -63,9 +69,10 @@ export class ParticleGraphCompiler {
       }
       if (!sameType(output.type, input.type)) diagnostics.push({ code: 'type', ...location, message: 'Socket kind, SI unit and coordinate space must match exactly' })
       const key = `${link.to.node}:${link.to.port}`
-      if (inputs.has(key)) diagnostics.push({ code: 'input-writer', ...location, message: 'An input accepts only one connection; combine explicitly' })
+      const combines = policy?.combinedAccelerationInputs.includes(link.to.node) && nodes.get(link.to.node)?.kind === 'solve.integrate' && link.to.port === 'acceleration'
+      if (inputs.has(key) && !combines) diagnostics.push({ code: 'input-writer', ...location, message: 'An input accepts only one connection; combine explicitly' })
       inputs.add(key)
-      if (PARTICLE_GRAPH_STAGES.indexOf(from!.stage) > PARTICLE_GRAPH_STAGES.indexOf(to!.stage)) {
+      if (!policy && PARTICLE_GRAPH_STAGES.indexOf(from!.stage) > PARTICLE_GRAPH_STAGES.indexOf(to!.stage)) {
         diagnostics.push({ code: 'stage', ...location, message: 'Same-tick data cannot flow backwards across solver stages; spawn requests belong to the next tick' })
       }
       edges.push([link.from.node, link.to.node])
@@ -79,17 +86,27 @@ export class ParticleGraphCompiler {
     if (dag.blocked.size) return { ok: false, diagnostics: Array.from(dag.blocked).sort().map(nodeId => ({
       code: 'cycle', nodeId, message: 'Same-tick cycle or dependency blocked by a cycle',
     })) }
+    const stageOrder = policy ? ['data', 'birth', 'initialize', 'field', 'selection', 'integrate', 'query', 'resolve', 'death', 'events', 'output'] as const : PARTICLE_GRAPH_STAGES
+    const stages = new Map<string, number>()
+    for (const id of dag.order) {
+      const node = nodes.get(id)!, base = stageOrder.indexOf(definitions.get(id)!.stage)
+      const incoming = edges.filter(([, target]) => target === id).map(([source]) => stages.get(source)!)
+      const flexible = policy && (node.kind.startsWith('data.') || node.kind === 'state.readAttribute' || node.kind.startsWith('select.') || node.kind === 'event.filter')
+      const earliest = Math.max(flexible ? 0 : base, ...incoming)
+      if (earliest > base && !flexible) diagnostics.push({ code: 'stage', nodeId: id, message: 'Dependency requires data after this solver stage' })
+      stages.set(id, earliest)
+    }
     for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) {
       const a = definitions.get(ids[i])!, b = definitions.get(ids[j])!
-      if (a.stage !== b.stage || !a.writes.some(attribute => b.writes.includes(attribute))) continue
+      if (stages.get(ids[i]) !== stages.get(ids[j]) || !a.writes.some(attribute => b.writes.includes(attribute))) continue
       const doubleIntegrator = nodes.get(ids[i])!.kind === 'solve.integrate' && nodes.get(ids[j])!.kind === 'solve.integrate'
-      if (doubleIntegrator || !reaches(ids[i], ids[j], outgoing) && !reaches(ids[j], ids[i], outgoing)) {
+      if (doubleIntegrator || !particleGraphReaches(ids[i], ids[j], outgoing) && !particleGraphReaches(ids[j], ids[i], outgoing)) {
         diagnostics.push({ code: 'attribute-writer', nodeId: ids[j], message: `Conflicting ${a.stage} attribute ownership with ${ids[i]}` })
       }
     }
     if (diagnostics.length) return { ok: false, diagnostics }
     // Enforce stage boundaries without a quadratic set of synthetic dependency edges.
-    const nodeOrder = PARTICLE_GRAPH_STAGES.flatMap(stage => dag.order.filter(id => definitions.get(id)!.stage === stage))
+    const nodeOrder = stageOrder.flatMap((_, stage) => dag.order.filter(id => stages.get(id) === stage))
     return { ok: true, nodeOrder, executable: false }
   }
 }

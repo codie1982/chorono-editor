@@ -1,3 +1,6 @@
+import type { ParticleFrameBindings } from '@/lib/particles/simulation/ParticleFrameBindings'
+import { ParticleSimulationSession } from '@/lib/particles/simulation/ParticleSimulationSession'
+import { editorResourceBudget } from '@/lib/resources/budget'
 import type { ChronoScene } from '../../types'
 import type { OverrideMap } from '../../evaluator'
 import type { ParamValueMap } from '../../runtime/paramResolver'
@@ -56,11 +59,12 @@ async function seek(element: HTMLVideoElement, seconds: number): Promise<void> {
  * `work`, so resource selection cannot evaluate a different default-param frame.
  */
 export async function withMediaFrame<T>(scene: ChronoScene, timeMs: number, context: CanvasRenderingContext2D,
-  options: { includeBackground?: boolean; overrides?: OverrideMap;paramValues?:ParamValueMap;signal?:AbortSignal }, work: (assets: AssetElementMap, overrides: OverrideMap) => T | Promise<T>,
+  options: { includeBackground?: boolean; overrides?: OverrideMap;paramValues?:ParamValueMap;signal?:AbortSignal; particleSession?: ParticleSimulationSession; particleFrames?: ParticleFrameBindings }, work: (assets: AssetElementMap, overrides: OverrideMap) => T | Promise<T>,
   supplied?: VisualMediaSession): Promise<T> {
   return assetSourcePool.withAssets(scene.assets, async () => {
     const owner = supplied ?? new VisualMediaSession()
     const check=()=>{if(options.signal?.aborted)throw cancelledJobError()}
+    let particleOwner: ParticleSimulationSession | undefined
     let preparing=true
     const abort=()=>{if(preparing)owner.stop()}
     options.signal?.addEventListener('abort',abort,{once:true})
@@ -71,7 +75,12 @@ export async function withMediaFrame<T>(scene: ChronoScene, timeMs: number, cont
       owner.request({ frame, context, includeBackground: options.includeBackground })
       await owner.ready()
       preparing=false;check()
-      const assets = owner.elements()
+      const simulations = frame.scene.layers.filter(layer => layer.particleEmitter?.mode === 'simulation')
+      if (simulations.length && !options.particleFrames) {
+        particleOwner = options.particleSession ?? new ParticleSimulationSession(editorResourceBudget)
+        for (const layer of simulations) { check(); await particleOwner.prepareFrame(scene, layer, timeMs, options.signal) }
+      }
+      const assets = owner.elements(true, options.particleFrames ?? particleOwner)
       Object.defineProperty(assets, 'finalOutput', { value: true, enumerable: false })
       for (const layer of frame.scene.layers) {
         const videoLayer = modelBoxVideoLayer(layer) ?? layer
@@ -82,6 +91,6 @@ export async function withMediaFrame<T>(scene: ChronoScene, timeMs: number, cont
       check()
       const result=await work(assets, frame.overrides);check();return result
     } catch(error){check();throw error
-    } finally {options.signal?.removeEventListener('abort',abort);if (!supplied) owner.stop() }
+    } finally {options.signal?.removeEventListener('abort',abort);if (!supplied) owner.stop(); if (particleOwner && !options.particleSession) particleOwner.dispose() }
   })
 }

@@ -23,6 +23,9 @@ export interface ParticleNodeTypeOptions {
   readonly space?: ParticleSpace
   readonly attribute?: ParticleAttribute
   readonly windMode?: 'acceleration' | 'targetVelocity'
+  /** Explicit per-particle field construction/sampling; uniform is the legacy literal signature. */
+  readonly sampling?: 'uniform' | 'particle'
+  readonly numeric?: 'scalar' | 'int'
 }
 
 /** Fixed solver stages, independent of editor card coordinates and insertion order. */
