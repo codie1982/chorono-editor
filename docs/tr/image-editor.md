@@ -298,6 +298,25 @@ const painted = editImageDocument(source, {
 
 ## Kabul ve tekrar çalıştırma
 
+### v0.6.2 — Lasso, Magic Wand ve Flood Fill kabulü
+
+Doğrulanan kaynak `0233e385` (`codex/editor-v0.6.2-texture-tools`).
+
+- Üretim derlemesinin `/texture` ekranında Chrome ile içbükey Lasso seçimi
+  dolduruldu. Kopya öteleme uygulanmış katmana ve boş sprite karesine
+  yapıştırıldı. Kesme sonrasında girintideki pikseller ve Undo denetlendi.
+- Magic Wand 0 ve 5 toleransta aynı ve yakın rengi ayırdı. İç boşluk, aynı
+  renkte ayrı ada ve üst katmandaki görsel örneklemeye katılmadı. Kopya
+  iki sprite karesinde ayrı ayrı denetlendi.
+- Flood Fill bir karede renk değiştirirken başka kareyi, ayrı adayı ve üst
+  katmanı korudu. Etkin Lasso sınırının dışında tıklama işlemsiz kaldı.
+  Undo/Redo, v4 kaynak açma ve PNG pikselleri yeniden kontrol edildi.
+- 850 px arayüzde Lasso, Magic Wand, Flood Fill ve tolerans görünür kaldı.
+  Önceki pano/dönüşüm akışları ve 13 Canvas kontrolü geçti.
+- `npm test -- --maxWorkers=4 --testTimeout=15000` **613 dosya ve 4375 test**
+  ile geçti. Odaklı dört dosya, 25 test geçti. `npm run mcp:build` ve
+  `npm run build` tamamlandı.
+
 ### v0.6.2 — pano ve dönüşüm kabulü
 
 Doğrulanan kaynak `7d2ef9e9`. Çalışma ağacı `codex/editor-v0.6.2` tabanından
