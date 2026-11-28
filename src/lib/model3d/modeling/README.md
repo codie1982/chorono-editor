@@ -970,3 +970,15 @@ fixture testi `node --test packages/desktop/standaloneResources.test.mjs` ile
 çalışır. Asıl paket testi çalışma dizini dışındaki app'te başlar; eksik module
 host checkout'a fallback ederek geçemez. Başlatma native error dialog'unda
 kalırsa test yalnız kendi child process'ini bounded cleanup ile kapatır.
+
+Birleşik kapanış `f64b7663` kaynak adayında kabul edildi:671 dosya/4668 test,
+TypeScript, MCP build, workspace compatibility ve production build geçti.
+Seed0x63c0ffee ile1000 geçerli edit,100 portable roundtrip ve100 render-buffer
+kontrolü geçti. Paketli Electron0.6.3'te11 sahne, native Copy, yerel/ana Undo/Redo,
+gerçek filechooser kaydet/aç, UV1/material GLB ve480×360 final PNG doğrulandı;
+eleven viewport capture ve complete PNG görsel olarak incelendi. Bu native/
+rendered authoring kabulüdür; yukarıdaki sayısal/topoloji/organik profil sınırları
+sürer. [Birleşik kabul](../../../../docs/acceptance/model3d-v063-combined.json),
+[ölçümler](../../../../docs/acceptance/model3d-v063-performance.json) ve
+[paket kanıtları](../../../../docs/acceptance/model3d-v063-electron.json) source
+commit, fiziksel cihaz, gerçek dosya boyutu/hash ve kapsam ayrımlarını taşır.

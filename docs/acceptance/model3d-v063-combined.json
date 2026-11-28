@@ -1,0 +1,66 @@
+{
+  "date": "2026-11-28",
+  "branch": "codex/editor-v0.6.3",
+  "sourceCommit": "f64b766321d18b7b7904b993a649b479f237e89c",
+  "status": "accepted-requested-modeling-program-with-documented-profile-limits",
+  "scope": [
+    "3D Object Copy/Duplicate with shared2D clone/track foundations",
+    "Shell; convex Bevel; linear/radial Object Tool and M02 Array; native axis Snap",
+    "Target Weld/Dissolve/Inset",
+    "Spline Extrude/Lathe/Sweep/Bend/PathDeform with shared2D curve/arc foundations",
+    "Experimental stable native bone IDs/rest-bind-pose/LBS/corrective trial",
+    "Multi-axis Mirror/bisect/boundary-only weld/captured clipping",
+    "Separate Subdivision viewport/render refinement and quad limit vertex positions"
+  ],
+  "automated": [
+    {
+      "command": "npm test -- --maxWorkers=4",
+      "result": "passed",
+      "files": 671,
+      "tests": 4668,
+      "seconds": 54.11
+    },
+    {
+      "command": "node --test packages/desktop/standaloneResources.test.mjs",
+      "result": "passed",
+      "tests": 1
+    },
+    {
+      "command": "npx tsc --noEmit --pretty false",
+      "result": "passed"
+    },
+    {
+      "command": "npm run mcp:build",
+      "result": "passed;three existing CJS import.meta warnings"
+    },
+    {
+      "command": "npm run compat:check -- --workspace /Users/nilayerol/developer/caamtscr",
+      "result": "passed;unregistered packages remain unverified"
+    },
+    {
+      "command": "npm run build",
+      "result": "passed;own Next service stopped"
+    },
+    {
+      "command": "npm run model3d:acceptance",
+      "result": "passed1000 valid edits,100 portable roundtrips,100 render-buffer checks"
+    },
+    {
+      "command": "CHORONO_DESKTOP_OUTPUT_ROOT=/private/tmp/chorono-v063-desktop npm run desktop:smoke:modeling",
+      "result": "passed11 cases,Copy,main/localUndoRedo,save/open,UV1/materialGLB and480x360 final raster"
+    }
+  ],
+  "records": {
+    "progress": "model3d-v063-progress.json",
+    "performance": "model3d-v063-performance.json",
+    "electron": "model3d-v063-electron.json",
+    "organic": "model3d-q1-o.json",
+    "advanced": "model3d-advanced-profiles.json"
+  },
+  "notes": [
+    "Independent2D/3D contracts preserved; combined suite includes affected old2D callers",
+    "Packaged acceptance found and fixed shared-worktree dependency omission; missing package descriptors/bootstrap closure and stale UI assertion races corrected before final acceptance",
+    "Physical GPU AppleM2; command p50/p95 and Node memory measured, no GPU FPS claim",
+    "Algorithm/profile limits and public entry points in src/lib/model3d/modeling/README.md; published Player/SDK native playback support unchanged"
+  ]
+}

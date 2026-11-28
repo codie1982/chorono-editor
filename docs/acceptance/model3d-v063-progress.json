@@ -66,8 +66,10 @@
     },
     {
       "id": "Combined-acceptance",
-      "status": "in-progress",
-      "scope": "Undo/Redo, portable, UV/material/render, performance and packaged Electron"
+      "status": "accepted",
+      "scope": "Undo/Redo, portable, UV/material/render, performance and packaged Electron",
+      "sourceCommit": "f64b766321d18b7b7904b993a649b479f237e89c",
+      "acceptance": "model3d-v063-combined.json"
     }
   ]
 }

@@ -1,0 +1,291 @@
+{
+  "sourceCommit": "f64b766321d18b7b7904b993a649b479f237e89c",
+  "node": "v25.2.1",
+  "host": {
+    "platform": "darwin",
+    "arch": "arm64",
+    "cpu": "Apple M2",
+    "logicalCpus": 8,
+    "totalMemoryBytes": 8589934592
+  },
+  "camera": "No CPU projection; Electron output camera evaluated separately",
+  "seed": "0x63c0ffee",
+  "steps": 1000,
+  "portableRoundTrips": 100,
+  "renderBufferChecks": 100,
+  "results": [
+    {
+      "name": "Mirror",
+      "vertices": 18,
+      "edges": 32,
+      "faces": 16,
+      "warmCommand": {
+        "samples": 100,
+        "p50Ms": 2.3428749999999923,
+        "p95Ms": 3.2179589999999934,
+        "maxMs": 5.478875000000002
+      },
+      "coldEvaluation": {
+        "samples": 10,
+        "p50Ms": 1.893624999999986,
+        "p95Ms": 2.114040999999986,
+        "maxMs": 2.114040999999986
+      },
+      "bufferPreparation": {
+        "samples": 10,
+        "p50Ms": 0.42224999999999113,
+        "p95Ms": 2.065916999999999,
+        "maxMs": 2.065916999999999
+      }
+    },
+    {
+      "name": "Shell",
+      "vertices": 8,
+      "edges": 12,
+      "faces": 6,
+      "warmCommand": {
+        "samples": 100,
+        "p50Ms": 0.5002499999999941,
+        "p95Ms": 0.6670419999999808,
+        "maxMs": 0.8349160000000211
+      },
+      "coldEvaluation": {
+        "samples": 10,
+        "p50Ms": 0.398083999999983,
+        "p95Ms": 0.45170799999999645,
+        "maxMs": 0.45170799999999645
+      },
+      "bufferPreparation": {
+        "samples": 10,
+        "p50Ms": 0.1972090000000435,
+        "p95Ms": 0.2585000000000264,
+        "maxMs": 0.2585000000000264
+      }
+    },
+    {
+      "name": "Bevel",
+      "vertices": 80,
+      "edges": 192,
+      "faces": 114,
+      "warmCommand": {
+        "samples": 100,
+        "p50Ms": 9.78245800000002,
+        "p95Ms": 11.04629100000011,
+        "maxMs": 13.387207999999987
+      },
+      "coldEvaluation": {
+        "samples": 10,
+        "p50Ms": 9.578833000000031,
+        "p95Ms": 10.042333999999983,
+        "maxMs": 10.042333999999983
+      },
+      "bufferPreparation": {
+        "samples": 10,
+        "p50Ms": 1.129457999999886,
+        "p95Ms": 2.2506249999999,
+        "maxMs": 2.2506249999999
+      }
+    },
+    {
+      "name": "Array",
+      "vertices": 24,
+      "edges": 36,
+      "faces": 18,
+      "warmCommand": {
+        "samples": 100,
+        "p50Ms": 0.8679579999998168,
+        "p95Ms": 1.0493329999999332,
+        "maxMs": 1.3227090000000317
+      },
+      "coldEvaluation": {
+        "samples": 10,
+        "p50Ms": 0.7475830000000769,
+        "p95Ms": 0.7843329999998332,
+        "maxMs": 0.7843329999998332
+      },
+      "bufferPreparation": {
+        "samples": 10,
+        "p50Ms": 0.2545830000001388,
+        "p95Ms": 0.3053749999999127,
+        "maxMs": 0.3053749999999127
+      }
+    },
+    {
+      "name": "Bend",
+      "vertices": 36,
+      "edges": 70,
+      "faces": 36,
+      "warmCommand": {
+        "samples": 100,
+        "p50Ms": 3.4745410000000447,
+        "p95Ms": 3.940874999999778,
+        "maxMs": 5.020624999999882
+      },
+      "coldEvaluation": {
+        "samples": 10,
+        "p50Ms": 6.7074579999998605,
+        "p95Ms": 7.212291000000278,
+        "maxMs": 7.212291000000278
+      },
+      "bufferPreparation": {
+        "samples": 10,
+        "p50Ms": 0.5623749999999745,
+        "p95Ms": 0.6047499999999673,
+        "maxMs": 0.6047499999999673
+      }
+    },
+    {
+      "name": "Sweep",
+      "vertices": 68,
+      "edges": 134,
+      "faces": 68,
+      "warmCommand": {
+        "samples": 100,
+        "p50Ms": 7.564166000000114,
+        "p95Ms": 8.215167000000292,
+        "maxMs": 8.463874999999916
+      },
+      "coldEvaluation": {
+        "samples": 10,
+        "p50Ms": 7.105833999999959,
+        "p95Ms": 7.38229100000035,
+        "maxMs": 7.38229100000035
+      },
+      "bufferPreparation": {
+        "samples": 10,
+        "p50Ms": 0.8069580000001224,
+        "p95Ms": 1.1455000000000837,
+        "maxMs": 1.1455000000000837
+      }
+    },
+    {
+      "name": "Lathe",
+      "vertices": 52,
+      "edges": 124,
+      "faces": 74,
+      "warmCommand": {
+        "samples": 100,
+        "p50Ms": 6.323542000000089,
+        "p95Ms": 6.706500000000233,
+        "maxMs": 6.845542000000023
+      },
+      "coldEvaluation": {
+        "samples": 10,
+        "p50Ms": 6.2695410000001175,
+        "p95Ms": 6.8087500000001455,
+        "maxMs": 6.8087500000001455
+      },
+      "bufferPreparation": {
+        "samples": 10,
+        "p50Ms": 0.47850000000016735,
+        "p95Ms": 0.750749999999698,
+        "maxMs": 0.750749999999698
+      }
+    },
+    {
+      "name": "Path",
+      "vertices": 36,
+      "edges": 70,
+      "faces": 36,
+      "warmCommand": {
+        "samples": 100,
+        "p50Ms": 3.431624999999258,
+        "p95Ms": 3.77541599999995,
+        "maxMs": 4.038916999999856
+      },
+      "coldEvaluation": {
+        "samples": 10,
+        "p50Ms": 6.622292000000016,
+        "p95Ms": 6.902250000000095,
+        "maxMs": 6.902250000000095
+      },
+      "bufferPreparation": {
+        "samples": 10,
+        "p50Ms": 0.3423750000001746,
+        "p95Ms": 0.3643339999998716,
+        "maxMs": 0.3643339999998716
+      }
+    },
+    {
+      "name": "Skin",
+      "vertices": 26,
+      "edges": 48,
+      "faces": 24,
+      "warmCommand": {
+        "samples": 100,
+        "p50Ms": 2.5783339999998134,
+        "p95Ms": 3.000625000000582,
+        "maxMs": 3.2830830000002607
+      },
+      "coldEvaluation": {
+        "samples": 10,
+        "p50Ms": 3.1661659999999756,
+        "p95Ms": 3.5246659999993426,
+        "maxMs": 3.5246659999993426
+      },
+      "bufferPreparation": {
+        "samples": 10,
+        "p50Ms": 0.25379200000043056,
+        "p95Ms": 0.3468750000001819,
+        "maxMs": 0.3468750000001819
+      }
+    },
+    {
+      "name": "Inset",
+      "vertices": 8,
+      "edges": 12,
+      "faces": 5,
+      "warmCommand": {
+        "samples": 100,
+        "p50Ms": 0.4320420000003651,
+        "p95Ms": 0.5092089999998279,
+        "maxMs": 0.745375000000422
+      },
+      "coldEvaluation": {
+        "samples": 10,
+        "p50Ms": 0.34412500000053114,
+        "p95Ms": 0.353874999999789,
+        "maxMs": 0.353874999999789
+      },
+      "bufferPreparation": {
+        "samples": 10,
+        "p50Ms": 0.05720800000017334,
+        "p95Ms": 0.09129199999915727,
+        "maxMs": 0.09129199999915727
+      }
+    }
+  ],
+  "memory": {
+    "unit": "bytes",
+    "scope": "Node CPU harness including bootstrap, excludes GPU",
+    "forcedGc": true,
+    "before": {
+      "rss": 63979520,
+      "heapTotal": 13074432,
+      "heapUsed": 8933880,
+      "external": 1850774,
+      "arrayBuffers": 231379
+    },
+    "afterGc": {
+      "rss": 256311296,
+      "heapTotal": 182943744,
+      "heapUsed": 13981112,
+      "external": 2314888,
+      "arrayBuffers": 232579
+    },
+    "sampledPeakRss": 256311296,
+    "sampledPeakHeapUsed": 117520120
+  },
+  "gpuHardware": [
+    {
+      "_name": "Apple M2",
+      "spdisplays_metal": "spdisplays_supported",
+      "spdisplays_vendor": "sppci_vendor_Apple",
+      "sppci_model": "Apple M2"
+    }
+  ],
+  "measurementLimits": [
+    "CPU command preparation/validation timings, not browser/GPU FPS; no outlier removal",
+    "Node heap/RSS include bootstrap and harness, exclude Electron/GPU memory; sampled peak with forced-GC endpoints"
+  ]
+}

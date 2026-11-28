@@ -1,0 +1,274 @@
+{
+  "version": "0.6.3",
+  "cases": [
+    {
+      "name": "Mirror",
+      "numericUndoRedo": true,
+      "uvChannels": 2,
+      "glbPrimitives": 8,
+      "saved": true
+    },
+    {
+      "name": "Shell",
+      "numericUndoRedo": true,
+      "uvChannels": 2,
+      "glbPrimitives": 1,
+      "saved": true
+    },
+    {
+      "name": "Bevel",
+      "numericUndoRedo": true,
+      "uvChannels": 2,
+      "glbPrimitives": 10,
+      "saved": true
+    },
+    {
+      "name": "Array",
+      "numericUndoRedo": true,
+      "uvChannels": 2,
+      "glbPrimitives": 6,
+      "saved": true
+    },
+    {
+      "name": "Bend",
+      "numericUndoRedo": true,
+      "uvChannels": 2,
+      "glbPrimitives": 1,
+      "saved": true
+    },
+    {
+      "name": "Sweep",
+      "numericUndoRedo": true,
+      "uvChannels": 2,
+      "glbPrimitives": 1,
+      "saved": true
+    },
+    {
+      "name": "Lathe",
+      "numericUndoRedo": true,
+      "uvChannels": 2,
+      "glbPrimitives": 1,
+      "saved": true
+    },
+    {
+      "name": "Path",
+      "numericUndoRedo": true,
+      "uvChannels": 2,
+      "glbPrimitives": 1,
+      "saved": true
+    },
+    {
+      "name": "Skin",
+      "numericUndoRedo": true,
+      "uvChannels": 2,
+      "glbPrimitives": 2,
+      "saved": true
+    },
+    {
+      "name": "Inset",
+      "numericUndoRedo": true,
+      "uvChannels": 2,
+      "glbPrimitives": 1,
+      "saved": true
+    },
+    {
+      "name": "Subdivision",
+      "numericUndoRedo": true,
+      "uvChannels": 2,
+      "glbPrimitives": 23,
+      "saved": true
+    }
+  ],
+  "errors": [],
+  "gpu": {
+    "auxAttributes": {
+      "amdSwitchable": false,
+      "canSupportThreadedTextureMailbox": false,
+      "glImplementationParts": "(gl=none,angle=none)",
+      "glResetNotificationStrategy": 0,
+      "inProcessGpu": true,
+      "initializationTime": 0,
+      "isAsan": false,
+      "isClangCoverage": false,
+      "jpegDecodeAcceleratorSupported": false,
+      "optimus": false,
+      "passthroughCmdDecoder": false,
+      "sandboxed": false,
+      "skiaBackendType": "None",
+      "subpixelFontRendering": true,
+      "targetCpuBits": 64,
+      "visibilityCallbackCallCount": 0
+    },
+    "gpuDevice": [
+      {
+        "active": true,
+        "deviceId": 0,
+        "gpuPreference": 0,
+        "vendorId": 4203
+      }
+    ],
+    "machineModelName": "Mac",
+    "machineModelVersion": "14.7"
+  },
+  "raster": {
+    "width": 480,
+    "height": 360,
+    "occupiedPixels": 26133
+  },
+  "loopbackStopped": true,
+  "date": "2026-11-28",
+  "branch": "codex/editor-v0.6.3",
+  "acceptanceSourceCommit": "f64b766321d18b7b7904b993a649b479f237e89c",
+  "rendererBuildSourceCommit": "6d814eac172d796dea15ece7a511056578794770",
+  "packagingSourceCommit": "d3664d82",
+  "electron": "45.2.3",
+  "playwright": "1.65.0",
+  "gpuHardware": [
+    {
+      "_name": "Apple M2",
+      "spdisplays_metal": "spdisplays_supported",
+      "spdisplays_vendor": "sppci_vendor_Apple",
+      "sppci_model": "Apple M2"
+    }
+  ],
+  "gpuProbeNote": "Electron basic GPU probe was collected at startup; use hardware report for physical GPU. No GPU performance or memory claim.",
+  "artifactDirectory": "/private/tmp/chorono-v063-desktop",
+  "visualInspection": "All eleven viewport captures and complete480x360 composite inspected; geometry/materials/controls coherent",
+  "copy": "Native Box Copy appeared, Undo removed, Redo restored, Undo returned to source before modifier edits",
+  "portable": "Eleven project scenes saved through Electron download, main Undo/Redo validated, file chooser reopened saved project and renderLevels3 remained editable; native Skin Tip20° and corrective ID retained",
+  "packaging": "Outside-checkout app resolves Next locally; complete installed NFT bootstrap closure and package descriptors copied; .chorono/.mcp.json/.env*/.bin excluded; isolated external-dependency/scoped-package test passed",
+  "coverageLimits": [
+    "Dedicated Target Weld/Dissolve, Object radial Array, spline holes/curved paths, captured clipping-crossing and full rest-rebind controls are covered by owning numerical/browser acceptance records; packaged pass exercises representative Edit Poly/modifier/copy paths",
+    "Native Skin exports current posed geometry; editable rig/weights/morph recipe stays in Chorono JSON",
+    "Local ad-hoc macOS ARM64 candidate only; full general desktop animation/texture smoke suite not rerun in this modeling task"
+  ],
+  "artifacts": [
+    {
+      "name": "modeling-array.glb",
+      "bytes": 16188,
+      "sha256": "5c79a184ed35dc7a2e4a99f3fb054d4d2aff71e9c57fd11ba4a10e97c9092f0d"
+    },
+    {
+      "name": "modeling-array.png",
+      "bytes": 551655,
+      "sha256": "32fd3a6d59b9068c6d90e1da22fe3ce6391dee6b2ca0c8a072d7c6f3e015c699"
+    },
+    {
+      "name": "modeling-bend.glb",
+      "bytes": 13940,
+      "sha256": "70fa2f6d9b9afaf4538134468b39406823275c3d5a5e66a183de17fbe294c8b4"
+    },
+    {
+      "name": "modeling-bend.png",
+      "bytes": 435130,
+      "sha256": "bcfe8b5fc8052b622abebd3ea3d8d4e568ad1421005471c30ead23de1f1834bd"
+    },
+    {
+      "name": "modeling-bevel.glb",
+      "bytes": 84368,
+      "sha256": "7e1783542c08dfd4e5f2a0e94b70414445b18fe985cf546804ceadac0a1fa3f0"
+    },
+    {
+      "name": "modeling-bevel.png",
+      "bytes": 486929,
+      "sha256": "3e26fdc7cc8a769f50116fdc6a04b36cf894fdfab0139cac5f289fa44ebe112e"
+    },
+    {
+      "name": "modeling-composite.png",
+      "bytes": 9559,
+      "sha256": "24b305f0437a1f650d99f28ff948ec30a56743dab43dfce4056d2678c1af1985"
+    },
+    {
+      "name": "modeling-inset.glb",
+      "bytes": 4232,
+      "sha256": "815911a1d1e03ea60e6af7dabd43fca5faf52b42de772d7dc8764f6ca38cf4f7"
+    },
+    {
+      "name": "modeling-inset.png",
+      "bytes": 485861,
+      "sha256": "2347187994490470d6ad2d8fafdad263d7e542fc006ae9b8c286b473de55e47b"
+    },
+    {
+      "name": "modeling-lathe.glb",
+      "bytes": 19204,
+      "sha256": "2af94a4b5c48ffbe2c804a3d32fb61535617fd9d23cc2f78f4bcf6fb6ba8ea40"
+    },
+    {
+      "name": "modeling-lathe.png",
+      "bytes": 645424,
+      "sha256": "604394543534040666a01fe784724703392a681f1926f6a551432fcb5b2b1ed8"
+    },
+    {
+      "name": "modeling-mirror.glb",
+      "bytes": 18652,
+      "sha256": "f3d339fe5b3c49ec410c5ffb70828aaf8d86c1a83a8ad366b2fce39afd607dcc"
+    },
+    {
+      "name": "modeling-mirror.png",
+      "bytes": 484616,
+      "sha256": "38d3bc858d89f458c7fc336b658e1a91e48e985ba569fcac1088714088d35c97"
+    },
+    {
+      "name": "modeling-path.glb",
+      "bytes": 13984,
+      "sha256": "00b381aef7873a1f5e82faba32cc781857a8e8cd6b2b8658511f962a3e0810f5"
+    },
+    {
+      "name": "modeling-path.png",
+      "bytes": 437507,
+      "sha256": "ebb859e52e79828e35faf522c6c114778ce2f5e45a8d24efad427f802e413804"
+    },
+    {
+      "name": "modeling-render-preview.png",
+      "bytes": 229406,
+      "sha256": "1e3a718c195103f248ec8824213dcc04082a8fa79112c7895400af8fbf1b2e38"
+    },
+    {
+      "name": "modeling-saved.chorono.json",
+      "bytes": 276532,
+      "sha256": "35926558548eeb63275da9b7df2921e6576245d16bccc11db81d7bb555adde1a"
+    },
+    {
+      "name": "modeling-shell.glb",
+      "bytes": 4600,
+      "sha256": "1e3831dc74f01ea3dff1b39074c0c865880b9372ce03fb88bfd35efd15af428f"
+    },
+    {
+      "name": "modeling-shell.png",
+      "bytes": 477420,
+      "sha256": "ea9b0cc453750117c08503c2fc1f35c5c2c0ad25f2b8a67d55b95dbc5e33b759"
+    },
+    {
+      "name": "modeling-skin.glb",
+      "bytes": 13044,
+      "sha256": "7b1a977f954dcaca122001077c9076c1d092d8c1b9885d75f073ae5bcf115edd"
+    },
+    {
+      "name": "modeling-skin.png",
+      "bytes": 536317,
+      "sha256": "90dcf1079f53d0e424e6cda80c4b3d06dd2770292d35f7a8a2e968260d3fa7bc"
+    },
+    {
+      "name": "modeling-subdivision.glb",
+      "bytes": 798980,
+      "sha256": "1d152deed8c7da17c3d215c4b3e304b7c077dd28ef0d8b8318eddccc9a77ff27"
+    },
+    {
+      "name": "modeling-subdivision.png",
+      "bytes": 541402,
+      "sha256": "69aec12bf80b101c9014be9d819f48b7b8fddca3f7cf9795c32d0b84212c3777"
+    },
+    {
+      "name": "modeling-sweep.glb",
+      "bytes": 24504,
+      "sha256": "15a024f5d103f39e2929d11103da94f060bb77030091253713092335710f3028"
+    },
+    {
+      "name": "modeling-sweep.png",
+      "bytes": 446709,
+      "sha256": "bacecf6ce883ede4c8415766a239b652f16e534c5936c24b6432b1e891fbdb9d"
+    }
+  ],
+  "buildId": "uc_QPOAeA96HT0S43ayFu",
+  "packagedNextBootstrapSha256": "209a5ea5430d40d2efcdffdf1a8cbff1a9d7a50cfc59f4e109b105f2991a792d"
+}
