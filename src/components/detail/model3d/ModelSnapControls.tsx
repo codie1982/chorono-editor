@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import type { ModelSnapTargets } from '@/lib/model3d/modeling/object-tools/collectModelSnapTargets'
 
 export interface ModelSnapSettings extends ModelSnapTargets { enabled: boolean; grid: boolean; angle: boolean; scale: boolean }
@@ -10,7 +11,18 @@ export function ModelSnapControls({ settings, onChange, disabled, open, onOpenCh
   settings: ModelSnapSettings; onChange(value: ModelSnapSettings): void; disabled?: boolean
   open: boolean; onOpenChange(open: boolean): void
 }) {
-  return <details open={open} onToggle={event => onOpenChange(event.currentTarget.open)}
+  const details = useRef<HTMLDetailsElement>(null)
+  useEffect(() => {
+    if (open) details.current?.querySelector<HTMLElement>('input:not(:disabled)')?.focus({ preventScroll: true })
+  }, [open])
+  return <details ref={details} open={open} onToggle={event => onOpenChange(event.currentTarget.open)}
+    onKeyDown={event => {
+      if (!open || event.key !== 'Escape') return
+      event.preventDefault()
+      event.stopPropagation()
+      onOpenChange(false)
+      details.current?.querySelector('summary')?.focus({ preventScroll: true })
+    }}
     className="pointer-events-auto text-xs text-slate-200">
     <summary role="button" className="cursor-pointer rounded border border-slate-600 bg-slate-800 px-2 py-1">Snap {settings.enabled ? 'On' : 'Off'}</summary>
     <fieldset disabled={disabled} aria-label="3D Snap" className="absolute left-0 top-full z-40 mt-1 w-48 space-y-2 rounded border border-slate-600 bg-[#101b2d] p-3 shadow-xl">

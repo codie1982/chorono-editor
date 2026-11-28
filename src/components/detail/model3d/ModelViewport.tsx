@@ -555,7 +555,10 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
       <ModelSnapControls settings={snapSettings} disabled={sourceDisabled} onChange={updateSnap} open={snapOpen} onOpenChange={showSnapSettings} />
       {arrayTool && modelingContext.onArray && <ModelObjectArrayTool key={arrayTool} data={data} objectIds={modelingContext.arrayObjectIds ?? []}
         disabled={sourceDisabled ? 'Finish the current edit first.' : modelingContext.arrayReason}
-        tool={arrayTool} line={line} paneSize={areaSize} onClose={closeArray} onApply={modelingContext.onArray} onPreview={setArrayPreview} />}
+        tool={arrayTool} line={{ ...line, arm: (plane, onSpan) => {
+          line.arm(plane, onSpan)
+          host.current?.focus({ preventScroll: true })
+        } }} paneSize={areaSize} onClose={closeArray} onApply={modelingContext.onArray} onPreview={setArrayPreview} />}
     </ModelingViewportControls>}
     </div>
   </section>
