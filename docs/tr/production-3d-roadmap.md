@@ -226,11 +226,17 @@ XYZ, pole/quaternion, 4×4 bind ve derinlikli yüzey hesabını kullanır. Öniz
 ve kalıcı rig aynı 3D çözümü çağırır. Poz koruyan IK/FK geçişi AN-F2 sırasını
 izler. [İşlev eşlemesi ve kabul](plans/3d-animation-character-plan.md#101-mevcut-işlevleri-iki-boyut-için-genişletme-kararı)
 
+v0.6.5 A1–A2 ilk dilimi içe aktarılmış örneğe varlık revizyonuna bağlı
+iki kemik IK kaydı ekler. Animation → Pose / Face → IK önizlemesi ve
+kaydedilen rig aynı analitik XYZ çözümünü kullanır. Pozitif uniform dönüşüm
+profili, sayısal IK ve skin kabulü ile Game önizlemesinin Character Package
+girişi [teknik kararlarda](plans/3d-animation-character-plan.md#11-a1a2-teknik-kararları) tanımlıdır.
+
 | Faz / sıra | İlerleme teslimi | Bağımlılık ve kapı | Durum |
 | --- | --- | --- | --- |
-| AN-F1 / A0 | Kod/komut/kanal envanteri, teknik kaynak ve sayısal fixture | Q0; V2 teknik kaynak ve humanoid toleransları açık | Envanter kısmen doğrulandı |
-| AN-F1 / A1 | Animation görevleri, Rig navigasyonunun kaldırılması, sürümlü kaynak/ortak UI–MCP | A0; kimlik, revision, Undo ve Apply/Cancel | Kabuk uygulandı, kaynak komutları bekliyor |
-| AN-F1 / A2–A3 | Humanoid iskelet, FK/iki kemik IK, bind/LBS ve Weight Paint | A1 ve Q1-O temel doğrulaması; rest/bind ve ağırlık invariants | Bekliyor |
+| AN-F1 / A0 | Kod/komut/kanal envanteri, teknik kaynak ve sayısal fixture | Q0. V2 teknik kaynak ve tam humanoid fixture. | İlk sayısal profil ve Game paket girişi belirlendi. Tam humanoid fixture bekliyor. |
+| AN-F1 / A1 | Animation görevleri, Rig navigasyonunun kaldırılması, sürümlü kaynak/ortak UI–MCP | A0. Kimlik, revision, Undo ve Apply/Cancel | Animation kabuğu ve ilk kayıtlı IK komutu uygulandı. Yerel iskelet ve MCP komutları bekliyor. |
+| AN-F1 / A2–A3 | Humanoid iskelet, FK/iki kemik IK, bind/LBS ve Weight Paint | A1 ve Q1-O temel doğrulaması. Rest/bind ve ağırlık kabulü. | A2 ortak 3D çözücünün ilk dilimi uygulandı. Humanoid kabulü ve A3 bekliyor. |
 | AN-F1 / A4–A5 | Yedi temel yüz kanalı, aynı rig'de poz, elle klip ve crossfade | A2/A3; typed scalar/quaternion, seek ve tek kanal yazarı | Bekliyor |
 | AN-F1 / A6–A7 | Clone/portable Character Package, native joint/face bake ve dar Game önizlemesi | A5; idle/walk/run in-place, Movement tek actor yazarı | Bekliyor |
 | AN-F1 / A8 | v0.6.5 V6-A birleşik kabulü | F1-01–07, gerçek Electron/UI/MCP/render/runtime; commit ve kanıt | Bekliyor |

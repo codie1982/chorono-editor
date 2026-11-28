@@ -128,3 +128,5 @@ sequence while painting solid. `lineCap` butt/round/square, `lineJoin` miter/rou
 bevel and `alignment` inside/center/outside remain existing source fields. Closed
 spline alignments use true fill-rule masks, independent of whether Fill is enabled;
 open/mixed contours paint Center. Stroke width and opacity remain independent.
+
+The native Animation UI can save one revision-bound two-bone IK chain per imported instance. Portable editor projects and raster output preserve the pose. Current Web Player Scene export refuses saved 3D IK. MCP and scripts cannot author the binding.

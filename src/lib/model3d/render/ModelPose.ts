@@ -7,6 +7,8 @@ import type { ModelPreparedSource } from '../resources/modelInventory'
 import type { ModelTextureStackContext } from '../texture/modelTextureStackBinding'
 import { ModelPoseMaterials } from './ModelPoseMaterials'
 import { applyModelRigPreview } from './applyModelRigPreview'
+import { applyModelIk, type ModelRigGuidePoints } from './applyModelIk'
+import { assertModelRigInventory } from '../rig/modelRigSource'
 import type { ModelRigPreview } from '../rig/modelRigPreview'
 
 /** One bounded mutable pose for a composition slot. Skeletons and materials are
@@ -68,11 +70,6 @@ export class ModelPose {
   getNode(id: string): Object3D | undefined { return this.nodes.get(id) }
   /** Borrow only within the owning composition for world-bounds queries. */
   getMeasureRoot(): Object3D { return this.placement }
-  /** Apply a matching viewport test after sampling; the next sample resets it. */
-  applyRigPreview(preview: ModelRigPreview) {
-    if (preview.revision === this.source.inventory.revision)
-      return applyModelRigPreview(this.placement, id => this.getNode(id), preview)
-  }
   /** Apply a temporary view filter after sample. Selected subtrees and their
    * ancestors stay visible; the next sample restores authored visibility. */
   setInspectionIsolation(ids?: ReadonlySet<string>): void {
@@ -94,8 +91,10 @@ export class ModelPose {
    * rest values only; native clip channels are protected by source validation.
    * Freeze markers affect editor picking; render-disabled nodes stay visible
    * only when an inspection view is supplied. Material copies are private to
-   * this pose; texture images remain borrowed. */
-  sample(instance?: ModelContentInstance, explode = 0, inspection = false, instanceId = 'primary', stacks?: ModelTextureStackContext): void {
+   * this pose; texture images remain borrowed. A matching test IK replaces
+   * saved IK for this frame. A failed saved solve blocks output and returns
+   * a diagnostic in inspection. */
+  sample(instance?: ModelContentInstance, explode = 0, inspection = false, instanceId = 'primary', stacks?: ModelTextureStackContext, preview?: ModelRigPreview): ModelRigGuidePoints | undefined {
     if (this.disposed) throw new Error('Expired 3D pose.')
     this.mixer.stopAllAction()
     for (const r of this.rest) {
@@ -131,6 +130,15 @@ export class ModelPose {
     this.placement.visible = instance?.visible !== false && (inspection || instance?.renderable !== false)
     this.placement.userData.choronoFrozen = instance?.frozen === true
     this.materials.sample(instance, instanceId, stacks)
+    if (instance?.rig) assertModelRigInventory(instance, this.source.inventory)
+    const saved = instance?.rig?.ik
+    if (inspection && preview?.instanceId === instanceId && preview.revision === this.source.inventory.revision)
+      return applyModelRigPreview(this.placement, id => this.getNode(id), preview, saved)
+    if (!saved) return undefined
+    const result = applyModelIk(this.placement, this.getNode(saved.tipId), saved)
+    if (!result || !inspection && (result.status === 'unsupported-transform' || result.status === 'degenerate-chain'))
+      throw new Error('Saved 3D IK requires a valid chain with positive, uniform transforms.')
+    return result
   }
   /** Release only pose-owned material/skeleton state, never shared geometry,
    * textures, source bitmaps or another composition slot's bones. Idempotent. */

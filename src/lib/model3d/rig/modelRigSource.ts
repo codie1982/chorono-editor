@@ -1,0 +1,73 @@
+import type { ModelContentInstance, ModelInventory, ModelVector } from '../content/types'
+import type { Model3DData } from '../types'
+
+/** Frame result reported by both the saved and temporary IK paths. */
+export type ModelIkStatus = 'reached' | 'clamped' | 'blended' | 'disabled' | 'unsupported-transform' | 'degenerate-chain'
+
+/** Offsets in normalized instance axes. Target starts at the sampled FK tip
+ * and pole at the sampled root. Influence blends local joint rotations. */
+export interface ModelIkSettings {
+  readonly tipId: string
+  readonly chainLength: 1 | 2
+  readonly targetOffset: ModelVector
+  readonly poleOffset: ModelVector
+  readonly influence: number
+}
+
+/** One authored two-link chain on an imported skeleton. Bone IDs belong to
+ * the exact asset bytes. Instances share that skeleton and own their settings. */
+export interface ModelRigSource {
+  readonly version: 1
+  readonly assetRevision: string
+  readonly ik: ModelIkSettings & { readonly chainLength: 2; readonly rootId: string; readonly middleId: string }
+}
+
+/** Validate portable source before resources are decoded. Hierarchy is checked
+ * against the matching inventory separately. Missing rig means legacy FK. */
+export function assertModelRigSource(instance: ModelContentInstance): void {
+  const rig = instance.rig
+  if (rig === undefined) return
+  const ik = rig?.ik
+  const inRange = (value: number, min: number, max: number) => Number.isFinite(value) && value >= min && value <= max
+  const validOffset = (offset: ModelVector) => offset && [offset.x, offset.y, offset.z].every(value => inRange(value, -10, 10))
+  if (rig?.version !== 1 || rig.assetRevision !== instance.revision || ik?.chainLength !== 2
+    || new Set([ik.rootId, ik.middleId, ik.tipId]).size !== 3
+    || ![ik.rootId, ik.middleId, ik.tipId].every(id => typeof id === 'string' && /^n\d+$/.test(id) && Object.hasOwn(instance.nodes, id))
+    || !validOffset(ik.targetOffset) || !validOffset(ik.poleOffset) || !inRange(ik.influence, 0, 1)) {
+    throw new Error('Invalid or stale 3D IK binding.')
+  }
+}
+
+/** Confirm that the saved IDs denote consecutive bones on the decoded source.
+ * A dissimilar revision or hierarchy requires explicit setup. */
+export function assertModelRigInventory(instance: ModelContentInstance, inventory: ModelInventory): void {
+  const ik = instance.rig?.ik
+  if (!ik) return
+  const [tip, middle, root] = [ik.tipId, ik.middleId, ik.rootId].map(id => inventory.nodes.find(node => node.id === id))
+  if (instance.rig?.assetRevision !== inventory.revision || tip?.kind !== 'Bone' || middle?.kind !== 'Bone' || root?.kind !== 'Bone'
+    || tip.parentId !== middle.id || middle.parentId !== root.id) throw new Error('3D IK needs three consecutive bones from the bound asset revision.')
+}
+
+/** Replace the selected instance's authored chain, or remove it with null.
+ * The draft command owns Undo. Pose samples and live renderer data are excluded. */
+export function withModelIk(data: Model3DData, instanceId: string, inventory: ModelInventory,
+  settings: ModelIkSettings | null): Model3DData {
+  const content = data.content, instance = content?.instances[instanceId]
+  if (!content || !instance || instance.revision !== inventory.revision) throw new Error('Wait for the bound 3D asset before editing IK.')
+  const { rig: oldRig, ...base } = instance
+  if (!settings && !oldRig) return data
+  let next: ModelContentInstance = base
+  if (settings) {
+    const tip = inventory.nodes.find(node => node.id === settings.tipId)
+    const middle = inventory.nodes.find(node => node.id === tip?.parentId)
+    const root = inventory.nodes.find(node => node.id === middle?.parentId)
+    if (settings.chainLength !== 2 || !middle || !root) throw new Error('Select a two-bone IK chain before saving.')
+    next = { ...base, rig: { version: 1, assetRevision: instance.revision, ik: {
+      tipId: settings.tipId, chainLength: 2, rootId: root.id, middleId: middle.id, influence: settings.influence,
+      targetOffset: { ...settings.targetOffset }, poleOffset: { ...settings.poleOffset },
+    } } }
+    assertModelRigSource(next)
+    assertModelRigInventory(next, inventory)
+  }
+  return { ...data, content: { ...content, instances: { ...content.instances, [instanceId]: next } } }
+}

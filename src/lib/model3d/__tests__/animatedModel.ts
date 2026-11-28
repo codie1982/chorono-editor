@@ -1,7 +1,7 @@
 import { triangleDocument, modelBytes } from './fixtures'
 /** Real self-contained glTF with animated parent translation and morph weights.
  * Separate unanimated child permits authored node keys beside a native clip. */
-export function animatedModelBytes(): ArrayBuffer {
+export function animatedModelBytes(twoBoneChain = false): ArrayBuffer {
   const json = triangleDocument()
   const add = (values: number[], type: string, count: number) => {
     const bytes = new Uint8Array(new Float32Array(values).buffer), b = json.buffers.length, view = json.bufferViews.length, accessor = json.accessors.length
@@ -17,6 +17,12 @@ export function animatedModelBytes(): ArrayBuffer {
   json.meshes[0].primitives[0].attributes.JOINTS_0 = jointAccessor
   json.meshes[0].primitives[0].attributes.WEIGHTS_0 = add([1,0,0,0,1,0,0,0,1,0,0,0], 'VEC4', 3)
   json.skins = [{ joints: [2], skeleton: 2, inverseBindMatrices: add([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1], 'MAT4', 1) }]
+  if (twoBoneChain) {
+    json.nodes[2].children = [3]
+    json.nodes.push({ name: 'Elbow', translation: [1, 0, 0], children: [4] }, { name: 'Tip', translation: [1, 0, 0] })
+    delete json.skins[0].inverseBindMatrices
+    json.skins[0].joints.push(3, 4)
+  }
    json.scenes[0].nodes = [1]
   json.meshes[0].weights = [0]; json.meshes[0].primitives[0].targets = [{ POSITION: add([0,0,0,0,0,0,0,1,0], 'VEC3', 3) }]
   const rotation = add([0,0,0,1,0,0,Math.sin(Math.PI/8),Math.cos(Math.PI/8)], 'VEC4', 2)

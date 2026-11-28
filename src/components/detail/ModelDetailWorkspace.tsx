@@ -112,6 +112,7 @@ import { ModelRigInspector, ModelRigSkeleton } from './model3d/rig/ModelRigWorks
 import { ModelRigTools, type RigTool } from './model3d/rig/ModelRigTools'
 import { ModelAnimationTasks, type ModelAnimationTask } from './model3d/ModelAnimationTasks'
 import type { ModelRigPreview } from '@/lib/model3d/rig/modelRigPreview'
+import { withModelIk, type ModelIkSettings } from '@/lib/model3d/rig/modelRigSource'
 import { ModelAnimationTransport } from './model3d/ModelAnimationTransport'
 import { ModelExportWorkspace } from './model3d/ModelExportWorkspace'
 import styles from './ItemDetailWorkspace.module.css'
@@ -421,6 +422,20 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
     })
   }, [data, primary])
   const change = (model3d: typeof data) => model.updateLayer({ ...model.previewLayer, model3d: retainModelTextureSets(model3d) })
+  /** Save only the selected instance's IK setting, without committing sampled
+   * channels or creating keys. The private draft provides validation and Undo. */
+  const editRigIk = (settings: ModelIkSettings | null) => {
+    const inventory = selectedResource?.inventory
+    if (stale || !inventory || !primary?.inventory || draft.isTransactionActive()) return
+    const primaryInventory = primary.inventory
+    model.playback.handlePause()
+    model.change(settings ? 'Save 3D IK' : 'Remove 3D IK', scene => {
+      const layer = scene.layers[0]
+      const base = withModelContent(layer.model3d!, primaryInventory)
+      const next = withModelIk(base, instanceId, inventory, settings)
+      return next === layer.model3d ? scene : { ...scene, layers: [{ ...layer, model3d: next }] }
+    })
+  }
   const textureDisabled = stale || selections.length !== 1 || !!selectedPrimitive?.frozen || !!instance?.frozen
     || !!(selectedNode && instance?.nodes[selectedNode.id]?.frozen)
   /** Commit one assignment-scoped texture source edit to the private draft. */
@@ -885,7 +900,8 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
   const renderTaskInspector = rigTask ? () => <ModelRigInspector joint={selectedJoint} parent={rigNodes.find(node => node.id === selectedJoint?.parentId)?.name}
     joints={rigNodes.filter(node => node.kind === 'Bone').length}>
     <ModelRigTools task={rigTask} tool={rigTool} onTool={setRigTool} data={inspectorData} instanceId={instanceId} nodes={rigNodes}
-      joint={selectedJoint} preview={activeRigPreview} onReset={() => setRigPreview(undefined)} eligibleTargets={rigTargets} onChange={change} disabled={stale}
+      joint={selectedJoint} preview={activeRigPreview} onReset={() => setRigPreview(undefined)} eligibleTargets={rigTargets} onChange={change}
+      onSaveIk={editRigIk} disabled={stale}
       onPreview={update => {
         if (!rigRevision) return
         setRigPreview(current => update(current?.instanceId === instanceId && current.revision === rigRevision

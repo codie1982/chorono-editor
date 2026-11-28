@@ -2,7 +2,8 @@
 
 import { useState } from 'react'
 import type { ModelNodeInfo, ModelVector } from '@/lib/model3d/content/types'
-import type { ModelIkPreview, ModelRigPreview } from '@/lib/model3d/rig/modelRigPreview'
+import type { ModelRigPreview } from '@/lib/model3d/rig/modelRigPreview'
+import type { ModelIkSettings } from '@/lib/model3d/rig/modelRigSource'
 import type { Model3DData } from '@/lib/model3d/types'
 import { ModelNumber } from '../ModelNumber'
 import { ModelExposedParameters } from '../ModelExposedParameters'
@@ -18,10 +19,10 @@ type PreviewEdit = (change: (current: ModelRigPreview) => ModelRigPreview) => vo
 
 /** Show the current Animation task's controls. Pose changes stay in the test
  * viewport. Skeleton wiring edits use the shared source command and Undo. */
-export function ModelRigTools({ task, tool, onTool, data, instanceId, nodes, joint, preview, onPreview, onReset, eligibleTargets, onChange, disabled }: {
+export function ModelRigTools({ task, tool, onTool, data, instanceId, nodes, joint, preview, onPreview, onReset, eligibleTargets, onChange, onSaveIk, disabled }: {
   task: 'skeleton' | 'pose'; tool: RigTool; onTool(next: RigTool): void; data: Model3DData; instanceId: string; nodes: readonly ModelNodeInfo[]
   joint?: ModelNodeInfo; preview?: ModelRigPreview; onPreview: PreviewEdit; onReset(): void
-  eligibleTargets: ReadonlySet<string>; onChange(next: Model3DData): void; disabled: boolean
+  eligibleTargets: ReadonlySet<string>; onChange(next: Model3DData): void; onSaveIk(next: ModelIkSettings | null): void; disabled: boolean
 }) {
   if (task === 'skeleton') return <fieldset disabled={disabled} className={rigStyles.tools}>
     <div className={styles.section}>
@@ -42,7 +43,8 @@ export function ModelRigTools({ task, tool, onTool, data, instanceId, nodes, joi
     <fieldset disabled={disabled} className="grid min-w-0 gap-3">
       {tool === 'motion' && <MotionRig joint={joint} preview={preview} onPreview={onPreview} />}
       {tool === 'face' && <FaceRig nodes={nodes} preview={preview} onPreview={onPreview} />}
-      {tool === 'ik' && <IkRig nodes={nodes} joint={joint} preview={preview} onPreview={onPreview} />}
+      {tool === 'ik' && <IkRig nodes={nodes} joint={joint} preview={preview} onPreview={onPreview}
+        saved={data.content?.instances[instanceId]?.rig?.ik} onSave={onSaveIk} />}
     </fieldset>
   </section>
 }
@@ -85,40 +87,49 @@ function FaceRig({ nodes, preview, onPreview }: { nodes: readonly ModelNodeInfo[
   </div>
 }
 
-/** Configure the one- or two-bone viewport IK test for the selected tip. */
-function IkRig({ nodes, joint, preview, onPreview }: {
+/** Edit a temporary test. An explicit action saves the two-link setting to the
+ * instance draft; turning off the preview reveals the saved pose. */
+function IkRig({ nodes, joint, preview, onPreview, saved, onSave }: {
   nodes: readonly ModelNodeInfo[]; joint?: ModelNodeInfo; preview?: ModelRigPreview; onPreview: PreviewEdit
+  saved?: ModelIkSettings; onSave(next: ModelIkSettings | null): void
 }) {
   const parent = nodes.find(item => item.id === joint?.parentId && item.kind === 'Bone')
   if (!joint || !parent) return <p className={styles.muted}>Select a tip bone with a bone parent to test an IK chain.</p>
   const supportsTwo = nodes.some(item => item.id === parent.parentId && item.kind === 'Bone')
-  const saved = preview?.ik?.tipId === joint.id ? preview?.ik : undefined
-  const initial: ModelIkPreview = { tipId: joint.id, chainLength: supportsTwo ? 2 : 1, influence: 1,
+  const test = preview?.ik?.tipId === joint.id ? preview?.ik : undefined
+  const initial: ModelIkSettings = { tipId: joint.id, chainLength: supportsTwo ? 2 : 1, influence: 1,
     targetOffset: { x: .2, y: -.12, z: 0 }, poleOffset: { x: 0, y: 0, z: .45 } }
-  const ik = saved ?? initial
+  const ik = test ?? (saved?.tipId === joint.id ? saved : initial)
   /** Commit an update only to the editor's test constraint. */
-  const patch = (values: Partial<ModelIkPreview>) => onPreview(current => ({ ...current,
+  const patch = (values: Partial<ModelIkSettings>) => onPreview(current => ({ ...current,
     ik: { ...(current.ik?.tipId === joint.id ? current.ik : ik), ...values },
   }))
   return <div className={styles.section}><h3>IK Constraint</h3>
-    <label className="flex items-center gap-2"><input type="checkbox" checked={!!saved} onChange={event => {
+    <label className="flex items-center gap-2"><input type="checkbox" checked={!!test} onChange={event => {
       const enabled = event.target.checked
       onPreview(current => ({ ...current, ik: enabled ? ik : undefined }))
     }} />Preview IK</label>
-    <label className={styles.field}>Chain length<select value={ik.chainLength} disabled={!saved}
+    <label className={styles.field}>Chain length<select value={ik.chainLength} disabled={!test}
       onChange={event => patch({ chainLength: event.target.value === '2' ? 2 : 1 })}>
       <option value="1">1 bone</option>{supportsTwo && <option value="2">2 bones</option>}
     </select></label>
-    <ModelNumber label="IK influence (%)" value={ik.influence * 100} min={0} max={100} step={1} disabled={!saved}
+    <ModelNumber label="IK influence (%)" value={ik.influence * 100} min={0} max={100} step={1} disabled={!test}
       onChange={value => patch({ influence: value / 100 })} />
     <div className={rigStyles.vectors}><h4>Target Offset</h4>
-      {axes.map(axis => <ModelNumber key={axis} label={`Target ${axis.toUpperCase()}`} value={ik.targetOffset[axis]} min={-10} max={10} step={.01} disabled={!saved}
+      {axes.map(axis => <ModelNumber key={axis} label={`Target ${axis.toUpperCase()}`} value={ik.targetOffset[axis]} min={-10} max={10} step={.01} disabled={!test}
         onChange={value => patch({ targetOffset: { ...ik.targetOffset, [axis]: value } })} />)}
     </div>
     {ik.chainLength === 2 && <div className={rigStyles.vectors}><h4>Pole Offset</h4>
-      {axes.map(axis => <ModelNumber key={axis} label={`Pole ${axis.toUpperCase()}`} value={ik.poleOffset[axis]} min={-10} max={10} step={.01} disabled={!saved}
+      {axes.map(axis => <ModelNumber key={axis} label={`Pole ${axis.toUpperCase()}`} value={ik.poleOffset[axis]} min={-10} max={10} step={.01} disabled={!test}
         onChange={value => patch({ poleOffset: { ...ik.poleOffset, [axis]: value } })} />)}
     </div>}
     <p className={styles.muted}>Offsets use normalized rig units. Target starts at the tip, pole at the chain root.</p>
+    {saved && <p role="status">Saved IK · {nodes.find(node => node.id === saved.tipId)?.name ?? saved.tipId}</p>}
+    <div className="flex flex-wrap gap-2">
+      <button type="button" className={detailButton} disabled={test?.chainLength !== 2}
+        onClick={() => { if (test) onSave(test) }}>{saved && saved.tipId !== joint.id ? 'Replace saved IK' : 'Save IK'}</button>
+      {saved && <button type="button" className={detailButton} onClick={() => onSave(null)}>Remove saved IK</button>}
+    </div>
+    {test?.chainLength === 1 && <p className={styles.muted}>Choose a two-bone chain to save IK.</p>}
   </div>
 }

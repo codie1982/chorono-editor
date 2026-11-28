@@ -44,6 +44,7 @@ export interface ModelContentInstance {
    * ordinary instance scale remains independent and composes afterward. */
   calibration?: { revision: string; metersPerNormalizedUnit: number }
   native?: NativeModelClip
+  rig?: import('../rig/modelRigSource').ModelRigSource
 }
 export interface ModelParameter {
   name: string; type: 'number' | 'boolean'; value: number | boolean

@@ -154,7 +154,8 @@ bu sonuçların ürün sentezidir, veri tabanının hazır Chorono tasarımı de
 ## 5. AN-F1 — v0.6.5 ayrıntılı iş sırası
 
 A0 envanteri kısmen doğrulandı. A1 kabuk dilimi v0.6.5 dalında uygulandı.
-A1 kaynak şeması ve A2–A8 ürün kabulü bekliyor. Mevcut modüller
+İçe aktarılmış iskelet için A1–A2'nin ilk dilimi kayıtlı iki kemik IK'dir.
+Geniş karakter kaynak şeması ve A2–A8 ürün kabulü açık. Mevcut modüller
 ve test kanıtı [kod denetiminde](#9-v060-kod-denetimi) kayıtlıdır.
 Uygulama sırası A0 → A1 → A2/A3 → A4 → A5 →
 A6 → A7 → A8 sırası; A2 ve A3 A1'in ortak kaynağını kullanır.
@@ -350,3 +351,52 @@ kilitli payı, toplamı, etki sınırını ve yumuşatma davranışını ölçer
 2D kayıt/Undo/seek testleriyle 3D portable ve gerçek render kabulü birlikte
 çalışır. Bu karar A2/A3 paylaşımını genişletir. Poz koruyan animasyon içi
 IK/FK geçişi F2 işidir.
+
+## 11. A1–A2 teknik kararları
+
+**Kalıcı kaynak.** İlk dilimde her içe aktarılmış model örneği sıfır veya bir
+iki kemik IK zinciri taşıyabilir. `ModelContentInstance.rig` sürüm 1, varlık
+SHA-256 revizyonunu ve ardışık kök, ara eklem ve uç node kimliklerini kaydeder.
+Rest ve inverse bind, glTF varlığında kalır. Kayıt hedef ve pole offset'leri
+ile 0–1 aralığındaki influence değerini saklar. Hedef offset'i örneklenen FK
+ucuna, pole offset'i
+zincir köküne göre normalize örnek eksenlerindedir. Dolayısıyla klip FK
+tabanını değiştirirse hedef de bu tabanı izler. Ölçek kalibrasyonu normalize
+birimi dünya metresine bağlar. Kemik adı yalnız etikettir. Varlık revizyonu
+veya hiyerarşi değişirse bağ doğrulaması açıkça reddeder.
+
+**Değerlendirme ve sınırlar.** GLB klibi, yerel TRS ve Wire örneklenen tabanı
+oluşturur. IK kök ve ara eklem dönüşlerinin son aşamasıdır. Önizleme aynı
+örneğin kayıtlı IK'sinin yerine geçer. Önizleme kapandığında kaynak tekrar
+değerlendirilir. Preview, sahne, raster ve tek kare GLB yolu aynı
+`solveTwoBoneIk3D` hesabını kullanır. Dönüşlerin uygulanması render
+adapter'ında kalır. İki kemik profilinde pozitif, ortogonal ve uniform dünya
+bazları desteklenir. Bağıl eksen uzunluğu ve normalize eksen iç çarpımı
+toleransı 1e-4'tür. Nonuniform, shear ve ters determinant editörde tanı
+verir ve kayıtlı rig ile final çıktı durur. Erişilemeyen hedef en yakın
+erişim sınırında çözülür. Uzunluğu 1e-8 altındaki link çökmüş kabul edilir.
+
+**Kabul fixture'ı.** Birim uzunluklu iki kemik, kök (0,0,0), hedef (1,1,0)
+ve pole (0,1,0) ile beklenen dirsek (0,1,0) ve uç (1,1,0). Ayrı düzlem
+dışı fixture pozitif ölçek 2 ve Y ekseninde 60 derece parent dönüşüyle
+ölçülür. Birim fixture'da uç ve dirsek konum farkı 1e-6 altında olmalıdır.
+Native klip ileri/geri seek, önizlemeyi kapatma, Apply/Undo ve portable
+yeniden açma karşılaştırılır. A3 için bind konum hatası kalibre edilmiş
+fixture'da en fazla 1e-6 m, toplam ağırlık hatası 1e-6 olarak alınır.
+UV dikişi, kilit, ağırlık sınırı, singular matris ve değişen topoloji ayrı
+test edilir. Tam humanoid ve yüz hedefleri F1-01–07 kabul kaydına bağlanır.
+
+**Game paket girişi.** A7 ilk profilinde Animation'dan açılan Game Preview,
+v1 Character Package'ın çözülmüş joint/morph kliplerini ve bağlı varlık
+revizyonunu alır. A6 manifesti bu girdiyi ve gereken decoder yeteneğini
+tanımlar. Mevcut Play/Stop oturumu yaşam döngüsünü sahiplenir. Dar 3D
+görüntü adapter'ı aynı örnekleme ve skin yolunu çağırır. İlk fixture düz
+zeminde tek karakter, sabit 60 Hz ve in-place idle/walk/run ile iki klip
+crossfade ölçer. Movement aktör dönüşümünü yazar. Oynatıcı önceki tamamlanan
+tick'ten hız alır. Baked joint/morph klibi canlı IK'yi tekrar çalıştırmaz.
+Stop, instance ve kaynak kiralarını bırakır. Bu girişin uçtan uca denemesi
+A7 işidir.
+
+A1–A2 ilk dilimi Animation → Pose / Face → IK içindeki Save IK ve Remove
+saved IK eylemlerini açar. Yerel kemik ekleme/parent düzenleme, animasyonlu
+IK hedefleri ve MCP/Script authoring sonraki iş kartlarındadır.

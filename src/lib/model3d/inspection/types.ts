@@ -7,6 +7,7 @@ import type { ReprojectPort, TextureReprojectionSurface } from '../texture/repro
 import type { TextureFaceHit, TextureFaceIdDomain, TextureFaceIdSource } from '../texture/textureFaceIds'
 import type { ModelTextureImageLookup } from '../texture/modelTextureStackBinding'
 import type { ModelRigPreview } from '../rig/modelRigPreview'
+import type { ModelIkStatus } from '../rig/modelRigSource'
 import type { ScreenBounds, TextureSurfaceFrame } from '../texture/textureSurfaceProjection'
 export interface ModelSelection { instanceId: string; nodeId: string }
 /** Exact editable mesh within a selected imported node, or a native primitive. */
@@ -37,7 +38,7 @@ export interface ModelGizmo { origin: { x: number; y: number }; axes: Record<'x'
 export interface ModelWorldBounds { width: number; length: number; height: number; center: ModelVector }
 export interface ModelWorldMeasurement { selected: ModelWorldBounds; instance?: ModelWorldBounds }
 export interface ModelJointPoint { id: string; parentId?: string; x: number; y: number }
-export interface ModelRigProjection { joints: readonly ModelJointPoint[]; target?: { x: number; y: number }; pole?: { x: number; y: number } }
+export interface ModelRigProjection { joints: readonly ModelJointPoint[]; target?: { x: number; y: number }; pole?: { x: number; y: number }; ikStatus?: ModelIkStatus }
 /** No browser or Three ownership escapes this interface. Coordinates for pick
  * and gizmo use CSS box pixels, y down; model positions use glTF local units. */
 export interface ModelInspector {

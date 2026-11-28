@@ -5,11 +5,18 @@ import type { ModelRigProjection } from '@/lib/model3d/inspection/types'
 import type { ReactNode } from 'react'
 import styles from '../ModelTaskWorkspace.module.css'
 
-/** Draw existing joints over the live viewport. Selection continues to use the Skeleton panel. */
-export function ModelRigOverlay({ projection: { joints, target, pole }, active, width, height }: { projection: ModelRigProjection; active?: string; width: number; height: number }) {
+/** Draw joints and finite solve diagnostics over the live viewport. Selection
+ * continues to use the Skeleton panel. */
+export function ModelRigOverlay({ projection: { joints, target, pole, ikStatus }, active, width, height }: { projection: ModelRigProjection; active?: string; width: number; height: number }) {
   const byId = new Map(joints.map(joint => [joint.id, joint]))
-  if (!joints.length) return null
+  const issue = ikStatus === 'unsupported-transform' ? 'IK requires positive, uniform transforms'
+    : ikStatus === 'degenerate-chain' ? 'IK chain has a collapsed link'
+    : ikStatus === 'clamped' ? 'IK target is outside reach' : undefined
+  if (!joints.length && !issue) return null
   return <svg className="pointer-events-none absolute inset-0 z-[3] h-full w-full" role="img" aria-label="Projected skeleton" viewBox={`0 0 ${width} ${height}`}>
+    {issue && <g><desc>{issue}</desc>
+      <text x="12" y={height - 16} fontSize="12" fill="#ffbe7d" paintOrder="stroke" stroke="#081628" strokeWidth="4">{issue}</text>
+    </g>}
     {joints.map(joint => {
       const parent = joint.parentId && byId.get(joint.parentId)
       return parent && <g key={joint.id}>

@@ -14,7 +14,7 @@ import { rectInsideRect, rectIntersectsRect, rectInsideCircle, rectIntersectsCir
 import type { SelectionRegion } from '../../selection/selectionGesture'
 import type { Model3DData, Model3DResource } from '../types'
 import type { ModelGizmo, ModelInspection, ModelJointPoint, ModelResourceLookup, ModelRigProjection, ModelSelection, ModelTextureSurfaceTarget, ModelUvFaceTarget, ModelWorldBounds, ModelWorldMeasurement } from '../inspection/types'
-import type { ModelRigGuidePoints } from './applyModelRigPreview'
+import type { ModelRigGuidePoints } from './applyModelIk'
 import type { ModelPreparedSource } from '../resources/modelInventory'
 import { captureTextureBake } from './captureTextureBake'
 import type { TextureFaceHit, TextureFaceIdSource } from '../texture/textureFaceIds'
@@ -50,7 +50,7 @@ export class ModelComposition {
   private readonly key = new DirectionalLight(0xffffff)
   private readonly perspective = new PerspectiveCamera()
   private readonly orthographic = new OrthographicCamera()
-  private readonly poses = new Map<string, { source: ModelPreparedSource; pose: ModelPose }>()
+  private readonly poses = new Map<string, { source: ModelPreparedSource; pose: ModelPose; rigGuides?: ModelRigGuidePoints }>()
   private readonly selection = new Box3Helper(new Box3(), 0xfb923c)
   private readonly extraSelections: Box3Helper[] = []
   private readonly selectionOutline = new ModelSelectionOutline()
@@ -60,7 +60,6 @@ export class ModelComposition {
   private camera: PerspectiveCamera | OrthographicCamera = this.perspective
   private shadowStorage?: ResourceReservation
   private currentInspection?: ModelInspection
-  private rigGuides?: ModelRigGuidePoints
   constructor(private readonly primary: ModelPreparedSource, private readonly sourceFor: (r: Model3DResource) => ModelPreparedSource | undefined) {
     this.scene.add(this.placement, this.ambient, this.key, this.sceneObjects.lights, this.sceneObjects.guide.root, this.selection, this.selectionOutline.root)
     this.placement.add(this.primitives.root)
@@ -74,6 +73,10 @@ export class ModelComposition {
     const entries = data.content ? Object.entries(data.content.instances) : [['primary', undefined] as const]
     const keep = new Set(entries.map(([id]) => id))
     for (const [id, old] of Array.from(this.poses)) if (!keep.has(id)) { old.pose.dispose(); this.poses.delete(id) }
+    this.placement.position.set(data.position.x, data.position.y, data.position.z)
+    this.placement.rotation.set(...(['x', 'y', 'z'] as const).map(k => MathUtils.degToRad(data.rotation[k])) as [number, number, number])
+    if (data.content?.turntable.enabled) this.placement.rotation.y += MathUtils.degToRad(data.content.turntable.speed * (data.content.timeMs ?? 0) / 1000)
+    this.placement.scale.setScalar(data.scale)
     for (const [id, instance] of entries) {
       const resource = instance && id !== 'primary' ? lookup?.(instance.assetId) : undefined
       const source = id === 'primary' ? this.primary : resource && this.sourceFor(resource)
@@ -81,18 +84,12 @@ export class ModelComposition {
       let working = this.poses.get(id)
       if (working && working.source !== source) { working.pose.dispose(); this.poses.delete(id); working = undefined }
       if (!working) { working = { source, pose: new ModelPose(source) }; this.poses.set(id, working); working.pose.attachTo(this.placement) }
-      working.pose.sample(instance, data.content?.explode ?? 0, !!inspection, id, stacks)
+      working.rigGuides = working.pose.sample(instance, data.content?.explode ?? 0, !!inspection, id, stacks, inspection?.rigPreview)
       working.pose.setInspectionIsolation(inspection?.isolated && new Set(inspection.isolated.filter(s => s.instanceId === id).map(s => s.nodeId)))
       working.pose.setShadows(shadows)
     }
     this.primitives.configure(data.modeling, shadows, !!inspection, stacks)
     this.primitives.setInspectionIsolation(inspection?.isolated && new Set(inspection.isolated.filter(s => s.instanceId === PRIMITIVE_SELECTION_INSTANCE).map(s => s.nodeId)))
-    this.placement.position.set(data.position.x, data.position.y, data.position.z)
-    this.placement.rotation.set(...(['x', 'y', 'z'] as const).map(k => MathUtils.degToRad(data.rotation[k])) as [number, number, number])
-    if (data.content?.turntable.enabled) this.placement.rotation.y += MathUtils.degToRad(data.content.turntable.speed * (data.content.timeMs ?? 0) / 1000)
-    this.placement.scale.setScalar(data.scale)
-    const preview = inspection?.rigPreview
-    this.rigGuides = preview ? this.poses.get(preview.instanceId)?.pose.applyRigPreview(preview) : undefined
     const selected = inspection?.selections ?? (inspection?.selection ? [inspection.selection] : [])
     this.sceneObjects.configure(data.sceneObjects?.objects ?? [], inspection && {
       outputAspect: inspection.outputAspect ?? width / height, viewedId: inspection.viewedSceneObjectId,
@@ -283,8 +280,8 @@ export class ModelComposition {
       if (!Number.isFinite(position.z) || position.z < -1 || position.z > 1) return undefined
       return { x: (position.x + 1) * width / 2, y: (1 - position.y) * height / 2 }
     }
-    const guides = this.currentInspection?.rigPreview?.instanceId === instanceId ? this.rigGuides : undefined
-    return { joints: points, target: guide(guides?.target), pole: guide(guides?.pole) }
+    const guides = instance.rigGuides
+    return { joints: points, target: guide(guides?.target), pole: guide(guides?.pole), ikStatus: guides?.status }
   }
   /** Ray hit returns the closest imported ancestor, including meshes nested in
    * a multi-primitive node. Helpers and invisible branches are excluded. */

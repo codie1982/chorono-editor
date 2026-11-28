@@ -33,3 +33,11 @@ connection to the Chorono project.
 The initial workflow references Blender's [Rigify body and face rigs](https://docs.blender.org/manual/en/3.0/addons/rigging/rigify/basics.html),
 [IK targets and pole controls](https://docs.blender.org/manual/en/5.0/animation/constraints/tracking/ik_solver.html)
 and [shape keys](https://docs.blender.org/manual/en/4.5/animation/shape_keys/introduction.html).
+
+For an imported two-link chain, **Save IK** writes the control to the
+selected instance's draft. Turn off Preview IK to inspect the saved pose.
+**Apply & return** writes one editor Undo step. The binding stores source
+revision, root/middle/tip IDs, target and pole offsets, and influence.
+Preview and saved playback use one 3D solve. Unsupported scale, shear and
+reflection are diagnosed in the viewport. Saved unsupported poses block
+final render. Save an editor project or use raster output for this feature.

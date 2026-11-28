@@ -1,3 +1,4 @@
+import { assertModelRigInventory } from '../rig/modelRigSource'
 import type { ModelContentInstance, ModelInventory } from './types'
 import { assertImportedUvInventory } from '../uv/importedUvChannels'
 import { importedMaterialId, importedMaterialSurface } from '../material/importedMaterialBindings'
@@ -28,6 +29,7 @@ export function assertInstanceInventory(instance: ModelContentInstance, inventor
       if (inventory.textureColorSpaces[index] !== (slot === 'map' || slot === 'emissiveMap' ? 'srgb' : 'linear')) throw new Error('Texture color space does not match this material slot.')
     }
   }
+  assertModelRigInventory(instance, inventory)
   assertImportedMaterialBindings(instance, inventory)
   assertImportedUvInventory(instance, inventory)
 }

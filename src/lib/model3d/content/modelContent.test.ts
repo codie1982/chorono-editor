@@ -1,6 +1,6 @@
 import { beforeAll, afterAll, describe, expect, it, vi } from 'vitest'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
-import { Mesh } from 'three'
+import { Mesh, Vector3 } from 'three'
 import { animatedModelBytes } from '../__tests__/animatedModel'
 import { prepareModelSource, type ModelPreparedSource } from '../resources/modelInventory'
 import { ModelPose } from '../render/ModelPose'
@@ -28,6 +28,9 @@ import { cloneSingleLayer } from '../../clone/CloneSingleLayer'
 import { AssetIndex } from '../../asset/AssetIndex'
 import '../../registry/bootstrap'
 import { addSceneObject, cameraFromView } from '../source/modelSceneObjects'
+import { withModelIk, type ModelIkSettings } from '../rig/modelRigSource'
+import { assertModelWebPlaybackExport } from '../source/modelCapabilities'
+import { initHistory, pushHistory, undoHistory } from '../../editor/history'
 let source: ModelPreparedSource
 beforeAll(async () => {
   vi.stubGlobal('ProgressEvent', class extends Event { constructor(type: string, init: object) { super(type); Object.assign(this, init) } })
@@ -154,6 +157,63 @@ describe('3D1–3D2 inspection and private PBR state', () => {
   })
 })
 describe('3D3 native clips, skeleton-safe independent absolute sampling', () => {
+  it('saves one revision-bound IK chain and replays the same pose as the temporary preview', async () => {
+    const gltf = await new GLTFLoader().parseAsync(animatedModelBytes(true), '')
+    const prepared = prepareModelSource(gltf.scene, gltf.animations, gltf.parser, 'b'.repeat(64))
+    const pose = new ModelPose(prepared)
+    const original = emptyScene(), layer = newModelLayer('bound', 'asset')
+    const model = withModelContent(layer.model3d!, prepared.inventory)
+    const ik: ModelIkSettings = { tipId: 'n4', chainLength: 2, influence: 1,
+      targetOffset: { x: -.35, y: 0, z: .3 }, poleOffset: { x: 0, y: 0, z: 1 } }
+    model.content!.instances.primary.native = { clipId: 'c0', inMs: 0, outMs: 1000, speed: 1, loop: false,
+      mode: 'play', timeMs: 0, channels: prepared.inventory.clips[0].channels }
+    original.layers = [{ ...layer, model3d: model }]
+    const session = new ItemDetailSession(original, 9, new AbortController().signal, layer.id)
+    const content = session.animation!
+    content.registerInventory('asset', prepared.inventory)
+    try {
+      const snapshot = JSON.stringify(original)
+      const next = withModelIk(model, 'primary', prepared.inventory, ik)
+      const draft = { ...content.initial, layers: [{ ...content.layer, model3d: next }] }
+      const saved = session.prepareClipApply(draft, original, 9, session.document)!.execute(original)
+      const reopened = parseSceneJson(JSON.stringify(saved), true)
+      expect(reopened.layers[0].model3d?.content?.instances.primary.rig).toEqual(next.content!.instances.primary.rig)
+      expect(() => assertModelWebPlaybackExport(original)).not.toThrow()
+      expect(() => assertModelWebPlaybackExport(reopened)).toThrow(/saved 3D IK/)
+      expect(undoHistory(pushHistory(initHistory(original), saved)).present).toBe(original)
+      const tip = () => pose.getNode('n4')!.getWorldPosition(new Vector3())
+      const preview = { instanceId: 'primary', revision: prepared.inventory.revision, rotations: {}, morphWeights: {}, ik }
+      let first: Vector3 | undefined
+      for (const time of [500, 900, 100, 500]) {
+        const before = prepareRenderFrame(original, time).index.get(layer.id)!.model3d!.content!.instances.primary
+        const after = prepareRenderFrame(reopened, time).index.get(layer.id)!.model3d!.content!.instances.primary
+        pose.sample(before)
+        const fk = tip()
+        expect(pose.sample(before, 0, true, 'primary', undefined, preview)?.status).toBe('reached')
+        const previewTip = tip()
+        expect(previewTip.distanceTo(fk)).toBeGreaterThan(.1)
+        expect(pose.sample(after)?.status).toBe('reached')
+        expect(tip().distanceTo(previewTip)).toBeLessThan(1e-6)
+        pose.sample(after, 0, true, 'primary', undefined, preview)
+        expect(tip().distanceTo(previewTip)).toBeLessThan(1e-6)
+        pose.sample(after, 0, true, 'primary', undefined, { ...preview, ik: { ...ik, influence: 0 } })
+        expect(tip().distanceTo(fk)).toBeLessThan(1e-6)
+        if (!first) first = previewTip
+        else if (time === 500) expect(previewTip.distanceTo(first)).toBeLessThan(1e-6)
+      }
+      const unsupported = structuredClone(next.content!.instances.primary)
+      unsupported.nodes.n1.scale.x = 2
+      expect(pose.sample(unsupported, 0, true)?.status).toBe('unsupported-transform')
+      expect(() => pose.sample(unsupported)).toThrow(/uniform/)
+      expect(() => withModelIk(model, 'primary', { ...prepared.inventory, revision: 'c'.repeat(64) }, ik)).toThrow(/bound/)
+      const stale = structuredClone(next)
+      stale.content!.instances.primary.revision = 'c'.repeat(64)
+      expect(() => validateModel(stale)).toThrow(/stale 3D IK/)
+      expect(withModelIk(next, 'primary', prepared.inventory, null).content!.instances.primary.rig).toBeUndefined()
+      expect(JSON.stringify(original)).toBe(snapshot)
+    } finally { session.close(); pose.dispose(); disposeModelTrees([prepared.root]) }
+  })
+
   it('loads native clips through the real resource service and retains inventory', async () => {
     const service=new ModelAssetService(), bytes=new Uint8Array(animatedModelBytes()), pin=await service.acquire({id:'asset',type:'model3d',name:'native',url:`data:model/gltf+json;base64,${btoa(String.fromCharCode(...Array.from(bytes)))}`})
     try { expect(pin.value.inventory!.clips[0].durationMs).toBe(1000); expect(pin.value.inventory!.revision).toMatch(/^[a-f0-9]{64}$/) }
