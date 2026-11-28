@@ -36,6 +36,8 @@ export function editPolyModifierStack(data: Model3DData, objectId: string, edit:
     if (edit.kind === 'applyThrough' && index < 0) throw new Error('Modifier no longer exists.')
     const count = edit.kind === 'collapse' ? records.length : index + 1
     if (!count) return data
+    if (records.slice(0, count).some(record => record.enabled && record.type === 'subdivision' && record.settings.renderLevels !== undefined && record.settings.renderLevels !== record.settings.levels))
+      throw new Error('Choose equal viewport/render Levels before baking Subdivision. This explicitly selects the baked resolution and preserves texture face ownership.')
     const result = evaluatePolyObject(object, count), remaining = records.slice(count)
     updated = { ...updated, editableMesh: meshSnapshotToEditableSource(result.mesh), uv: structuredClone(result.uv), faceSlots: { ...result.faceSlots },
       modifierStack: remaining.length ? { version: 1, modifiers: remaining, ...(result.mask !== null && { baseMask: result.mask }),
@@ -61,6 +63,7 @@ export function editPolyModifierStack(data: Model3DData, objectId: string, edit:
     }
   }
   evaluatePolyObject(updated)
+  evaluatePolyObject(updated, undefined, 'render')
   if (JSON.stringify(updated) === JSON.stringify(object)) return data
   return { ...data, version: 5, modeling: { ...data.modeling!, version: 2, objects: data.modeling!.objects.map(value => value === object ? updated : value) } }
 }

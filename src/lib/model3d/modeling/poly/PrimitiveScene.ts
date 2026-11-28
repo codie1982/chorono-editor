@@ -17,6 +17,7 @@ import { modelBakeTargetKey, writeModelBakeTangents } from '../../render/modelBa
 import { activeMeshBakeRecords, bindActiveMeshBakes, bindModelTextureStack, modelBaseColorDocumentReady, modelTextureStackHasOutput, type ModelTextureStackContext } from '../../texture/modelTextureStackBinding'
 import { applyPbrSurface } from '../../material/pbrSurface'
 import { primitiveSlotSurface } from './primitiveMaterialSlots'
+import type { PolyFaceDomain, PolyStage } from '../stack/polyStackSource'
 
 type TextureBindings = ReadonlyMap<MaterialTexturePortId, Texture>
 
@@ -24,6 +25,7 @@ interface PrimitiveEntry {
   mesh: Mesh<BufferGeometry, MeshPhysicalMaterial | MeshPhysicalMaterial[]>
   topology: MeshSnapshot; signature: string; reservation: ResourceReservation; bytes: number; visible: boolean
   surfaceSignature: string; bakeTangentKey?: string; surfaces: Map<string, MeshPhysicalMaterial>
+  faceDomain?: PolyFaceDomain
 }
 
 /** Owns derived Three meshes for authored primitives in one ModelComposition.
@@ -42,7 +44,8 @@ export class PrimitiveScene {
    * the last valid mesh intact for the caller's error display. */
   configure(source: ModelModelingSource | undefined, shadows: boolean, inspection = false, stacks?: ModelTextureStackContext): void {
     if (source) assertModelingSource(source)
-    const evaluated = new Map((source?.objects ?? []).map(object => [object.id, evaluatePolyObject(object)]))
+    const quality = inspection ? 'viewport' : 'render'
+    const evaluated = new Map((source?.objects ?? []).map(object => [object.id, evaluatePolyObject(object, undefined, quality)]))
     const objects = (source?.objects ?? []).map(object => (object.editPoly || object.modifierStack) ? { ...object, uv: evaluated.get(object.id)!.uv,
       faceSlots: { ...evaluated.get(object.id)!.faceSlots } } : object), keep = new Set(objects.map(object => object.id))
     const staged = new Map<string, PrimitiveEntry>()
@@ -50,8 +53,8 @@ export class PrimitiveScene {
     try {
       for (const object of objects) {
         const uv = object.uv?.channels.map(({ set, corners, points }) => ({ set, corners, points })).sort((a, b) => a.set - b.set)
-        const signature = JSON.stringify([object.geometry, object.editableMesh, object.editPoly, object.modifierStack, uv])
-        if (this.entries.get(object.id)?.signature !== signature) staged.set(object.id, this.createEntry(object, signature, evaluated.get(object.id)!.mesh))
+        const signature = JSON.stringify([object.geometry, object.editableMesh, object.editPoly, object.modifierStack, uv, quality])
+        if (this.entries.get(object.id)?.signature !== signature) staged.set(object.id, this.createEntry(object, signature, evaluated.get(object.id)!))
         const entry = staged.get(object.id) ?? this.entries.get(object.id)!
         maps.set(object.id, this.resolveTextures(object, source!, entry, stacks))
       }
@@ -85,7 +88,8 @@ export class PrimitiveScene {
     for (const [id, entry] of Array.from(this.entries)) entry.mesh.visible = entry.visible && (!ids || ids.has(id))
   }
 
-  private createEntry(object: PrimitiveObject, signature: string, topology: MeshSnapshot): PrimitiveEntry {
+  private createEntry(object: PrimitiveObject, signature: string, stage: PolyStage): PrimitiveEntry {
+    const { mesh: topology, faceDomain } = stage
     const geometry = primitiveRenderGeometry(topology, object.uv, !!object.editableMesh || !!object.editPoly || !!object.modifierStack)
     const material = new MeshPhysicalMaterial()
     const bytes = 2048 + (geometry.index?.array.byteLength ?? 0) + Object.values(geometry.attributes).reduce((sum, attribute) => sum + attribute.array.byteLength, 0)
@@ -94,7 +98,7 @@ export class PrimitiveScene {
     const mesh = new Mesh(geometry, material)
     mesh.userData.choronoPrimitiveId = object.id
     reservation.commit()
-    return { mesh, topology, signature, reservation, bytes, visible: object.visible !== false,
+    return { mesh, topology, faceDomain, signature, reservation, bytes, visible: object.visible !== false,
       surfaces: new Map([['base', material]]), surfaceSignature: '' }
   }
 
@@ -110,7 +114,7 @@ export class PrimitiveScene {
       let stack = set && stacks ? bindModelTextureStack(set,
         object.uv?.channels ?? [{ id: DEFAULT_PRIMITIVE_UV_ID, name: 'UV0', set: 0, points: {} }], stacks.image, stacks.requireImage) : undefined
       if (stack && usesTextureFaceIds(stack.set.layers)) stack = { ...stack, faces: modelTextureFaceSource(geometry, stack.uvSet,
-        nativeTextureTopology(entry.topology), slot, undefined, { slotId: slot, faceSlots: object.faceSlots }) }
+        nativeTextureTopology(entry.faceDomain?.mesh ?? entry.topology), slot, undefined, { slotId: slot, faceSlots: object.faceSlots, faceAliases: entry.faceDomain?.parents }) }
       if (stack && hasModelMeshBakes(stack.set)) stack = bindActiveMeshBakes(stack, modelBakeTargetKey(geometry, stack.uvSet))
       const graph = evaluateMaterialTextureGraph(surface.graph, evaluateMaterialGraph(surface).input,
         port => modelTextureStackHasOutput(stack, port)).output

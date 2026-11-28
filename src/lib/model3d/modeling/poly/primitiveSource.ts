@@ -103,7 +103,7 @@ export function assertModelingSource(source: ModelModelingSource): void {
     const mesh = object.editableMesh !== undefined ? editableMeshSnapshot(object.editableMesh) : undefined
     if (object.uv !== undefined) assertPrimitiveUvSource(object.uv, mesh || geometry.kind)
     assertPrimitiveSlots(object, source.materials)
-    if (object.editPoly !== undefined || object.modifierStack !== undefined) evaluatePolyObject(object)
+    if (object.editPoly !== undefined || object.modifierStack !== undefined) { evaluatePolyObject(object); evaluatePolyObject(object, undefined, 'render') }
     ids.add(object.id)
   }
 }

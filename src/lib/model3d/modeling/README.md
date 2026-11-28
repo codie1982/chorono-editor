@@ -57,7 +57,7 @@ Kitap önerisiyle dalın sözleşmesi ayrıştığında uyarlamayı ve doğrulam
 | Q1-C · `POLY-EXTRUDE-001` ve M48 | Tek düzlemsel dışbükey yüz, tek segment. `p′ = p + d·n`, işaretli yerel metre. Son yüz kaynak yüz kimliğini taşır. Yan yüzlerde her UV kanalında U çevrenin normalize yay uzunluğu, V tabanda 0 ve uçta 1. | XZ birim Plane, +Y yönünde 2 m → 8 vertex, 12 kenar, 5 quad, dört kenarlı tek açık alt sınır. UV0/UV1, slot, seçim, no-op, self-intersection, stale revision, Commit/Cancel ve tekrar açma doğrulanır. Önceki aşamada konum değişirse replay çalışır. Hedef silinirse `Needs Rebind` verir. |
 | Q1-E · `MOD-STACK-001`, M47 ve M04 | Base → sıralı uygulamalar. Edit Poly kaydı, seçim maskesi ve XForm. İlk maske kararlı vertex kimliklerinde 0/1. XForm yerel pivotta `G·T·R·S·G⁻¹`, normal `normalize((A⁻¹)ᵀ n)`. | Maskede 0 değişimsiz, 1 tam dönüşüm. Disable gelen mesh ve maskeyi geçirir. Dönüşüm ve tersi konumu geri getirir. Singular matris reddedilir. Negatif determinant, winding ve tangent işaretinde doğrulanır. |
 | Q1-F · `MOD-MIRROR-001`, M01 | İlk kart yerel X ve düzlem ofseti kullanır. `p′ = p − 2n[n·(p−o)]`, `n` birim normal. Yansıyan kopyada winding, corner normal/UV ve slot aktarımını doğrula. | x=0 düzleminde (2, 3, −1) → (−2, 3, −1). İlk dikey akışta extrude edilmiş Plane, x=−1 m civarında ayrı kopya üretir. Bisect, seam weld ve çok eksen daha geniş M01 kartındadır. Orada yarım küp tek dikişli kapalı küpe dönüşür. |
-| Q1-F · `MOD-SUBDIVISION-001`, M16 | Catmull–Clark, ortak viewport/render Levels 0–4, edgeOnly/edgeAndCorner sınırı, explicit input edge'lerinde uniform semi-sharp crease. UV0–UV3 ayrı linear face-varying topolojidir. | Küp 8/12/6 → 26/48/24 → 98/192/96; Level 0 identity, boundary/corner ve crease stencil/decay, UV seam, slot, stable ID, Undo ve portable/raster. |
+| Q1-F · `MOD-SUBDIVISION-001`, M16 | Catmull–Clark, viewport/render Levels 0–4 (ileri profil aşağıda), edgeOnly/edgeAndCorner sınırı, explicit input edge'lerinde uniform semi-sharp crease. UV0–UV3 ayrı linear face-varying topolojidir. | Küp 8/12/6 → 26/48/24 → 98/192/96; Level 0 identity, boundary/corner ve crease stencil/decay, UV seam, slot, stable ID, Undo ve portable/raster. |
 
 Çekirdek sağ elli, Y-up ve metre kullanır. Radyan hesap katmanına aittir.
 Mevcut derece alanları ve `timeMs` korunur. Uzunluk, alan ve robust predicate
@@ -866,3 +866,67 @@ TRS'nin tek uygulanması, normalized weights, rest/topoloji rebind, independent
 IBM, bind-before-Skin ve angle driver testlerini taşır.
 `nativeSkinCommands.test.ts` Subdivision→Skin, iki UV/material, native Undo/Redo,
 portable/draft/clone/Collapse/tangent, projected skeleton ve export notunu sınar.
+
+
+## İleri Mirror / Subdivision profili · 28 Kasım 2026
+
+Başvuru: ana kitap8.3/8.4 s.31–32; modifier M01 s.13,M16/M17 s.17.
+Yukarıdaki ilk kabul kayıtları tarihseldir; bu bölüm güncel ek sözleşmedir.
+
+M01 giriş `MirrorModifier`, sorumluluklar `stack/mirror` içindedir. Eski
+`{offset}` kaynakları aynı X kopya ID'leriyle aynen çalışır. Optional axes(x/y/z,
+benzersiz), offsetY/Z(m), bisect, flipAxes, merge, mergeThreshold(default1e−5m,
+0–1m) eklenir. Tüm kaynak kesimleri önce X/Y/Z sırasında, sonra her eksende
+bir yansıma yapılır;2/4/8 kombinasyon oluşur. Düzlemde kalan yüzler kesimde
+çıkarılır, kaynak yüz/slot kimliği korunur. Kesilen planar convex polygon için
+Sutherland–Hodgman kullanılır; concave crossing yüzleri önceden bölmek gerekir.
+2D FractureRegionClipper'ın piksel/üçgen-component/topoloji-hash sözleşmesi
+source polygon/edge/corner-ID kesimine uymaz; o public çağıran değiştirilmedi.
+Mevcut meshConnectivity, triangulator, generatedPolyIds, UV retain/duplicate ve
+collision guard ortak kullanılır. Yeni ID'ler stage/axis/source-edge rollerinden
+çıkar, ofset koordinatı ID değildir. Konum değişiminde cut topology değişirse
+sonraki bağlı işlemler explicit Rebind ister.
+
+Weld yalnız source boundary vertex ile kendi reflected counterpart'ını eşler;
+eşik içinde ikisi düzleme snap olur. Yakın bağımsız yüzeyler aday değildir.
+Geometric seam tek vertex olur, UV seam ayrı corner/point sahipliği taşır.
+UV0–UV3 cut-edge interpolasyonu, reflected winding/custom normal, seam/cut,
+pin/packing/slot ve conservative hard mask korunur. Silinen pin veya kesimden
+etkilenen packing hedefi açık rebind ister. Clipping source alanı null veya
+`{inputFingerprint,vertices:{x/y/z:[IDs]}}` olur. Capture input boundary ID'lerini
+bir kez alır; upstream pozisyonu düzlemi geçse bile aynı ID düzlemde kalır.
+Bisect intersections zaten düzlemdedir;0 captured vertex bunu saklamaz.
+UI shared stack preview/Undo hattını, Capture/Clear komutlarını kullanır.
+Bisect+merge final yüzey2M intersection bütçesinde denetlenir; arbitrary repair yok.
+
+M16 optional renderLevels viewport levels'dan küçük olamaz,0–4 sınırındadır.
+Eski kaynaklarda absent olduğunda aynı level kullanılır. Ayrı kalite bu ilk
+profilde yalnız enabled tail Subdivision'da çalışır; Skin/Select/EditPoly gibi
+bağlı işlemler önce yerleştirilir veya equal Levels kullanılır. Kaynak admission
+ve komut preflight iki kaliteyi de değerlendirir. Render budget/rebind hatası
+önceki belgeyi değiştirmez. Bake için equal Levels açıkça seçilir; yanlış çözünürlük
+ve texture face-domain kaybı sessizce kabul edilmez.
+
+`evaluatePolyObject(object,stopBefore?,quality='viewport')` CPU kalite sözleşmesidir.
+`PolyStackContext.quality` cache kimliğine girer. PrimitiveScene inspection viewport,
+output/render/GLB render kullanır. Subdivision UV/material override'ı viewport
+prefix'inde uygulanır; daha yüksek render refinement mevcut converter ile
+bunu devralır. Runtime-only PolyFaceDomain son face→viewport face haritasını
+taşır; texture face-ID mask aynı authored topology'de kalır, child UV triangle
+bölgesiyle raster edilir. Harita/source mesh snapshot'ı cache belleğine dahildir;
+source/Undo JSON'a girmez. GPU allocation/dispose eski PrimitiveScene sahibindedir.
+
+`surface:'cage'|'limit'` cage default'tur. Limit bütün son quad one-ring vertex
+konumlarını Catmark limit stencil ile hesaplar: smooth n valence için
+`(n²P+4ΣedgeNeighbor+Σopposite)/(n(n+5))`; crease/boundary için
+`(4P+A+B)/6`; corner sabit. Finite crease seçili seviyede tamamen decay etmelidir;
+10 infinite kalır. Ana kaynak [OpenSubdiv Sdc Catmark limit masks](https://github.com/PixarAnimationStudios/OpenSubdiv/blob/release/opensubdiv/sdc/catmarkScheme.h).
+UV domain linear-all kalır; normaller son mesh'ten yeniden kurulur. Bu exact limit
+vertex konumudur, analytic patch derivative, adaptive tessellation veya M17 sculpt
+multires değildir. Örnek: cube levels1/renderLevels2/surface limit, viewport24 ve
+render96 quad; aynı original v0 her seviyede(-.25,-.25,-.25)m limitine gelir.
+
+`advancedMirror`, `advancedSubdivision`, `advancedCommands` testleri analitik hacim,
+2/4/8 kombinasyon, clipping/rebind, independent boundary candidate, UV0–1,
+limit stencils/convergence, separate cache/render topology, viewport-authored
+UV/slot/face-mask descendant ve native Undo/portable/clone/bake sınırlarını sınar.

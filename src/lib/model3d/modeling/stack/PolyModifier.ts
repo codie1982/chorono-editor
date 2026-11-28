@@ -8,7 +8,13 @@ import type { PolyStackContext, PolyStage } from './polyStackSource'
  * Disabled stages pass input identity and mask through, including overrides. */
 export abstract class PolyModifier extends Modifier<PolyStage, PolyStackContext> {
   execute(input: PolyStage, context: PolyStackContext): PolyStage {
-    const result = super.execute(input, context), attributes = context.outputs?.[this.id]
+    return this.applyOutputAttributes(super.execute(input, context), context)
+  }
+
+  /** Apply authored stage UV/slots at their own topology. Render refinement
+   * can call this at its viewport prefix before propagating descendants. */
+  protected applyOutputAttributes(result: PolyStage, context: PolyStackContext): PolyStage {
+    const attributes = context.outputs?.[this.id]
     if (!this.enabled || !attributes) return result
     if (attributes.uv !== undefined) assertPrimitiveUvSource(attributes.uv, result.mesh)
     const slots = attributes.faceSlots

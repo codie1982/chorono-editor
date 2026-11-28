@@ -17,6 +17,7 @@ import { evaluatePolyObject } from '@/lib/model3d/modeling/poly/evaluatePolyObje
 import { fromModelMeters, modelMeasurement, toModelMeters } from '@/lib/model3d/measurement/modelMeasurement'
 import { ModelNumber } from './ModelNumber'
 import { ModelSubdivisionSettings } from './ModelSubdivisionSettings'
+import { ModelMirrorSettings } from './ModelMirrorSettings'
 import { ModelArrayFields } from './ModelArrayFields'
 import { ModelModifierFields } from './ModelModifierFields'
 import type { usePolyStackEditor } from './usePolyStackEditor'
@@ -75,11 +76,7 @@ export function ModelModifierStackPanel({ data, object, selection, tool, splineS
       {active.type === 'skin' && <ModelNativeSkinSettings source={settings.source as NativeSkinSource} mesh={evaluatePolyObject(object, records.indexOf(active)).mesh} measure={measure} onChange={source => patch({ source })} />}
       {active.type === 'array' && <><p>Mesh-local occurrences · source included · independent topology</p><ModelArrayFields settings={settings} measure={measure} onChange={patch} /></>}
       {active.type === 'subdivision' && <ModelSubdivisionSettings object={object} id={active.id} settings={settings} selection={selection} tool={tool} />}
-      {active.type === 'mirror' && <>
-        <p>Local X plane · separate reflected copy</p>
-        <ModelNumber label={`Plane offset X (${measure.unit})`} value={fromModelMeters(settings.offset as number, measure)}
-          onChange={value => patch({ offset: toModelMeters(value, measure) })} />
-      </>}
+      {active.type === 'mirror' && <ModelMirrorSettings object={object} id={active.id} settings={settings} measure={measure} tool={tool} onChange={patch} />}
       {active.type === 'xform' && (['translation', 'rotation', 'scale', 'pivot', 'gizmoRotation'] as const).map(field => {
         const vector = settings[field] as ModelVector
         const length = field === 'translation' || field === 'pivot', label = field === 'gizmoRotation' ? 'Gizmo rotation' : field[0].toUpperCase() + field.slice(1)

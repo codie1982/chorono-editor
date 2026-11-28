@@ -1,11 +1,12 @@
 import { PolyModifier } from './PolyModifier'
 import type { PolyStage } from './polyStackSource'
 import type { ModelVector } from '../../content/types'
-import { meshConnectivity } from '../poly/meshConnectivity'
-import { editableMeshSnapshot } from '../poly/editableMeshSource'
-import { assertPrimitiveUvSource } from '../../uv/primitiveUvValidation'
-import { mirroredIds } from './mirroredIds'
-import { duplicateUvSource } from './duplicatedUvSource'
+import { topologyFingerprint } from './contracts'
+import { assertMirrorSettings, mirrorAxes, mirrorOffset, type MirrorSettings } from './mirror/mirrorSettings'
+import { bisectPolyStage } from './mirror/bisectPolyStage'
+import { reflectPolyStage } from './mirror/reflectPolyStage'
+import { meshSnapshotToEditableSource } from '../poly/editableMeshSource'
+import { assertMeshSelfIntersectionFree } from '../poly/extrudeCollision'
 
 /** Plane x=offset in object-local metres. The original and reflected surfaces
  * remain separate, even for coincident points on the plane. */
@@ -17,46 +18,38 @@ export function reflectLocalX(point: ModelVector, offset: number): ModelVector {
   return { x: 2 * offset - point.x, y: point.y, z: point.z }
 }
 
-/** M01's first profile keeps the entire input and adds one local-X reflection.
- * Plane offset is signed metres. Copies receive stage/source-derived IDs,
- * reversed face loops, reflected custom normals, duplicated UV/slot data and
- * inherited hard masks. Tangent handedness is regenerated from final geometry.
- * No bisect, weld, clipping or cross-copy collision repair is performed.
- * Coincident/overlapping copies remain distinct geometry. Count/work/position
- * and UV budgets validate before returning; source is immutable throughout. */
+/** M01 reflection in one to three local axis planes. Bisect keeps the positive
+ * side unless that axis is flipped. Merge pairs only boundary seam candidates;
+ * clipping pins explicitly captured input seam IDs before cutting/reflection.
+ * Each enabled axis doubles the prior result once, yielding all combinations
+ * without repeated identities. Legacy offset-only records retain their IDs and
+ * full separate-copy behavior. Bounded manifold/UV validation is atomic. */
 export class MirrorModifier extends PolyModifier {
   readonly descriptor = { type: 'mirror', label: 'Mirror', category: 'Modeling',
     fields: [{ key: 'offset', label: 'Plane offset X', kind: 'number', unit: 'm', min: -1e5, max: 1e5, step: .1 }], addable: true } as const
 
-  validate(): void {
-    if (Object.keys(this.settings).length !== 1 || !Number.isFinite(this.settings.offset)
-      || Math.abs(this.settings.offset as number) > 1e5) throw new Error('Mirror requires a finite local X plane offset within ±100000 m.')
-  }
+  validate(): void { assertMirrorSettings(this.settings) }
 
   protected evaluate(input: PolyStage): PolyStage {
-    const source = input.mesh
-    if (source.vertices.length * 2 > 8192 || source.faces.length * 2 > 8192 || source.halfEdges.length * 2 > 32768
-      || source.faces.reduce((sum, face) => sum + face.corners.length ** 2, 0) * 2 > 2_000_000) throw new Error('Mirror output exceeds the editable mesh budget.')
-    const ids = { vertices: mirroredIds(this.id, 'v', source.vertices.map(vertex => vertex.id)),
-      faces: mirroredIds(this.id, 'f', source.faces.map(face => face.id)),
-      corners: mirroredIds(this.id, 'h', source.halfEdges.map(corner => corner.id)),
-      edges: mirroredIds(this.id, 'e', source.edges.map(edge => edge.id)) }
-    const vertices = [...source.vertices, ...source.vertices.map(vertex => ({ id: ids.vertices.get(vertex.id)!, position: reflectLocalX(vertex.position, this.settings.offset as number) }))]
-    const faces = [...source.faces, ...source.faces.map(face => {
-      const corners = face.corners.map(corner => ({ ...corner, vertexId: ids.vertices.get(corner.vertexId)!, halfEdgeId: ids.corners.get(corner.halfEdgeId)!,
-        normal: { x: -corner.normal.x, y: corner.normal.y, z: corner.normal.z } })).reverse()
-      return { id: ids.faces.get(face.id)!, outerHalfEdgeId: corners[0].halfEdgeId, corners }
-    })]
-    const retained = [...source.edges, ...source.edges.map(edge => ({ id: ids.edges.get(edge.id)!,
-      vertices: [ids.vertices.get(edge.vertices[0])!, ids.vertices.get(edge.vertices[1])!] as const, halfEdgeIds: [] }))]
-    const mesh = { ...source, ...meshConnectivity(vertices, faces, retained) }
-    editableMeshSnapshot({ version: 1, topologyRevision: 0, positionRevision: 0, attributeRevision: 0,
-      vertices: vertices.map(({ id, position }) => ({ id, position })), faces, edges: mesh.edges.map(({ id, vertices }) => ({ id, vertices })) })
-    const uv = duplicateUvSource(input.uv, source, ids, this.id)
-    assertPrimitiveUvSource(uv, mesh)
-    const faceSlots = { ...input.faceSlots }
-    for (const [face, slot] of Object.entries(input.faceSlots)) faceSlots[ids.faces.get(face)!] = slot
-    const mask = input.mask === null ? null : [...input.mask, ...input.mask.map(id => ids.vertices.get(id)!)]
-    return { mesh, uv, faceSlots, mask }
+    const settings = this.settings as MirrorSettings, axes = mirrorAxes.filter(axis => (settings.axes ?? ['x']).includes(axis))
+    let result = input
+    if (settings.clipping) {
+      const clip = settings.clipping, vertices = new Set(input.mesh.edges.filter(e => e.halfEdgeIds.length === 1).flatMap(e => [...e.vertices]))
+      if (clip.inputFingerprint !== topologyFingerprint(input.mesh) || Object.values(clip.vertices).some(ids => ids?.some(id => !vertices.has(id))))
+        throw new Error('Needs Rebind: Mirror clipping input topology changed. Recapture the seam.')
+      const pinned = new Map(axes.map(axis => [axis, new Set(clip.vertices[axis])]))
+      const mesh = { ...input.mesh, vertices: input.mesh.vertices.map(v => ({ ...v, position: { x: pinned.get('x')?.has(v.id) ? settings.offset : v.position.x,
+        y: pinned.get('y')?.has(v.id) ? mirrorOffset(settings, 'y') : v.position.y, z: pinned.get('z')?.has(v.id) ? mirrorOffset(settings, 'z') : v.position.z } })) }
+      meshSnapshotToEditableSource(mesh)
+      result = { ...input, mesh }
+    }
+    // Cut all source planes before expansion, so later cuts do not throw away
+    // an earlier axis occurrence. Discrete order X/Y/Z is portable and stable.
+    if (settings.bisect) for (const axis of axes)
+      result = bisectPolyStage(result, `${this.id}_${axis}`, axis, mirrorOffset(settings, axis), settings.flipAxes?.includes(axis) ?? false)
+    for (const axis of axes) result = reflectPolyStage(result, axis === 'x' ? this.id : `${this.id}_${axis}`, axis,
+      mirrorOffset(settings, axis), settings.merge ?? false, settings.mergeThreshold ?? 1e-5)
+    if (settings.bisect && settings.merge) assertMeshSelfIntersectionFree(result.mesh, 1e-8, 'Mirror bisect/merge')
+    return result
   }
 }

@@ -156,22 +156,29 @@ one at output. Invalid topology/dependencies fail atomically with Needs Rebind.
 Apply Through bakes a prefix while retaining its mask for remaining rows.
 Collapse bakes the evaluated mesh/UV/slots. Both are undoable source commands.
 
-Mirror settings are `{offset}` in signed object-local metres around plane x=offset.
-The default is -1 m. It preserves the source and adds a separate reflected copy,
-with reversed winding and inherited UVs/materials/mask. It does not bisect, weld
-or clip, and coincident/overlapping surfaces remain separate. Offset edits use
-the same native preview/Undo/save semantics as the other stack rows.
+Mirror keeps legacy `{offset}` local-X separate copies (default -1 m). Advanced
+optional settings: `axes` (unique x/y/z), `offsetY/Z` metres, `bisect`,
+`flipAxes` (keep negative instead of positive side), `merge` and
+`mergeThreshold` 0–1 m. Merge joins only boundary counterparts on the plane;
+UV corners stay independent. Bisect crossing faces must be planar/convex;
+affected pins/packing must be removed/rebound explicitly. `clipping` is null
+or `{inputFingerprint,vertices:{x/y/z:[input boundary vertex IDs]}}`, captured
+explicitly; those IDs stay on the plane after upstream position changes.
+Native controls provide Capture/Clear clipping seam. Topology changes require
+recapture. No automatic arbitrary surface repair or UV coordinate flip.
 
-Subdivision settings are `{levels,boundary,crease,edgeIds,inputFingerprint}`.
-Defaults: `1`, `edgeAndCorner`, `0`, `[]`, `""`. Levels are integers 0–4,
-shared by viewport and final output; 0 is identity. `edgeOnly` smooths an open
-boundary; `edgeAndCorner` also keeps vertices with one incident face fixed.
-UV0–UV3 use linear face-varying refinement, retaining seams and metadata.
-Explicit crease input edges need their current topology fingerprint; recapture
-after an incompatible upstream change. Sharpness 0–10 decays by one each level,
-with 10 infinite. This refines the finite cage, not exact limit patches.
-Output budgets can reject a level before allocation. Normals are regenerated,
-material slots inherit parent faces, and hard masks classify descendants only.
+Subdivision retains `{levels,boundary,crease,edgeIds,inputFingerprint}` defaults
+`1,edgeAndCorner,0,[],""`. Optional `renderLevels` is integer viewport Levels
+through4 and requires the enabled tail; put topology-bound tools before it.
+Render refines the same control mesh and propagates viewport-authored UV/slots
+and texture face-mask ownership. Choose equal Levels before Apply/Collapse to
+select one baked resolution explicitly. Absent renderLevels keeps shared quality.
+`surface:'cage'|'limit'` defaults cage. Limit projects all-quad vertex stencils
+with boundary/infinite-crease rules; finite sharpness must fully decay first.
+These are limit vertex positions with mesh normals, not analytic patches,
+adaptive tessellation or sculpt/multires. UV0–UV3 remain linear face-varying.
+Crease0–10 decays1/level;10 stays infinite; captured input edges need their
+current topology fingerprint. Budgets reject invalid output atomically.
 
 `duplicate_model3d_objects` copies 1–15 visible, unfrozen native objects within
 the current 16-object scene budget. Default offset is zero; optional XYZ offset

@@ -22,7 +22,7 @@ export function importedTextureTopology(revision: string, nodeId: string, meshId
  * the current material slot owns, including indexed and non-indexed inputs.
  * The key scopes the atlas cache to both evaluated UVs and slot membership. */
 export function modelTextureFaceSource(geometry: BufferGeometry, uvSet: number, topology: string,
-  slotKey: string, slotIndex?: number, native?: { faceSlots?: Readonly<Record<string, string>>; slotId: string }): TextureFaceIdSource {
+  slotKey: string, slotIndex?: number, native?: { faceSlots?: Readonly<Record<string, string>>; slotId: string; faceAliases?: ReadonlyMap<string, string> }): TextureFaceIdSource {
   return {
     topology,
     key: JSON.stringify([geometry.uuid, uvSet, slotKey, native?.faceSlots]),
@@ -50,7 +50,7 @@ export function modelTextureFaceSource(geometry: BufferGeometry, uvSet: number, 
             const vertex = stream?.getX(index) ?? index
             return [uv.getX(vertex), 1 - uv.getY(vertex)] as const
           }
-          triangles.push({ id, ordinal, uv: [point(i), point(i + 1), point(i + 2)] })
+          triangles.push({ id: native?.faceAliases?.get(id) ?? id, ordinal, uv: [point(i), point(i + 1), point(i + 2)] })
         }
       }
       return { topology, triangles }

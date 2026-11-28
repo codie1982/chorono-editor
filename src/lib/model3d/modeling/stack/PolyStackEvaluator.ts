@@ -28,6 +28,7 @@ export class PolyStackEvaluator {
       if (ids.has(record.id)) throw new Error('Duplicate modifier instance ID.')
       ids.add(record.id); polyModifierRegistry.create(record)
     }
+    key = [...key, context.quality ?? 'viewport']
     const cached = this.entries.find(entry => entry.key.length === key.length && entry.key.every((value, i) => value === key[i]))
     const source = cached?.source ?? makeSource(), steps: Checkpoint[] = []
     const validateValue = (value: PolyStage) => {
@@ -47,7 +48,7 @@ export class PolyStackEvaluator {
     // replace a newer/different signature with an old result after a mutation.
     const kept = reusable && cached && cached.steps.length > steps.length ? cached.steps : steps
     const estimate = (stage: PolyStage) => stage.mesh.vertices.length * 96 + stage.mesh.halfEdges.length * 192
-      + stage.uv.channels.reduce((sum, channel) => sum + Object.keys(channel.points).length * 96, 0)
+      + stage.uv.channels.reduce((sum, channel) => sum + Object.keys(channel.points).length * 96, 0) + (stage.faceDomain?.parents.size ?? 0) * 96
     const bytes = estimate(source) + kept.reduce((sum, step) => sum + estimate(step.value) + step.signature.length * 2, 0)
     if (cached) { this.entries = this.entries.filter(entry => entry !== cached); this.bytes -= cached.bytes }
     if (bytes <= 16 * 1024 ** 2) {

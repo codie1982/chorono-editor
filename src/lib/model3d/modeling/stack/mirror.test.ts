@@ -167,7 +167,7 @@ describe('Q1-F local X Mirror', () => {
   it('rejects invalid settings, position overflow and excessive output before publication', () => {
     const data = add(source(), 'mirror'), before = JSON.stringify(data)
     for (const offset of [NaN, Infinity, 100001]) expect(() => update(data, 'mirror', { offset })).toThrow('finite')
-    expect(() => update(data, 'mirror', { bisect: true })).toThrow('finite')
+    expect(() => update(data, 'mirror', { unknownOption: true })).toThrow('finite')
     expect(() => update(data, 'mirror', { offset: 100000 })).toThrow('Invalid editable vertex')
     const vertices = Array.from({ length: 4098 }, (_, i) => ({ id: `v${i}`, position: { x: i % 3, y: Math.floor(i / 3), z: i % 3 === 2 ? 1 : 0 } }))
     const faces = Array.from({ length: 1366 }, (_, i) => ({ id: `f${i}`, outerHalfEdgeId: `h${i * 3}`,
