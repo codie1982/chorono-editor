@@ -153,3 +153,15 @@ Use stack type `array` for M02 geometry occurrences within one native object.
 Both use the same pattern solver; they have separate object/mesh production
 budgets and the native command returns one Undo. Native viewport wire preview
 is read-only runtime data; count1 creates no new occurrences.
+
+
+Native Edit Poly also supports `edit_model3d_poly({layerId,objectId,edit})`.
+After a fresh scene read, pass exactly one version1 request:
+`{kind:'inset-face',mode:'polygon',selectionIds:[faceId],parameters:{distance:0.1}}`,
+`{kind:'target-weld',mode:'vertex',selectionIds:[sourceId,targetId],parameters:{}}`,
+or `{kind:'dissolve-edge',mode:'edge',selectionIds:[edgeId],parameters:{}}`.
+Distances are local metres. Inset uses equal planar edge offsets; Weld preserves
+the target ID/coordinate and separate UV corners. Dissolve accepts two coplanar
+faces and rejects UV/material/normal discontinuities. Removed pins/pack targets,
+invalid topology, collisions and budgets reject atomically. Each command is one
+Undo and persists with the Edit Poly recipe. Existing face Extrude remains valid.

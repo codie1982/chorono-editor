@@ -96,12 +96,12 @@ export function ModelModifierStackPanel({ data, object, selection, tool }: {
         <button type="button" className={`${button} ml-2`} disabled={tool.active} onClick={() => tool.execute({ kind: 'select', id: active.id, vertexIds: [] })}>Select none</button>
       </>}
       {active.type === 'editPoly' && <>
-        <p>{(settings.source as EditPolySource).operations.length} operations · Extrude appends to an enabled tail Edit Poly.</p>
-        {(settings.source as EditPolySource).operations.map((operation, i) => <ModelNumber key={operation.id} label={`Extrude ${i + 1} (${measure.unit})`}
+        <p>{(settings.source as EditPolySource).operations.length} operations · Native mesh tools append to an enabled tail Edit Poly.</p>
+        {(settings.source as EditPolySource).operations.map((operation, i) => operation.kind === 'extrude-face' || operation.kind === 'inset-face' ? <ModelNumber key={operation.id} label={`${operation.kind === 'inset-face' ? 'Inset' : 'Extrude'} ${i + 1} (${measure.unit})`}
           value={fromModelMeters(operation.parameters.distance, measure)} onChange={value => {
             const source = settings.source as EditPolySource
-            patch({ source: { ...source, operations: source.operations.map(item => item === operation ? { ...item, parameters: { distance: toModelMeters(value, measure) } } : item) } })
-          }} />)}
+            patch({ source: { ...source, operations: source.operations.map(item => item === operation ? { ...operation, parameters: { distance: toModelMeters(value, measure) } } : item) } })
+          }} /> : <p key={operation.id}>{operation.kind === 'target-weld' ? 'Target Weld' : 'Dissolve'} {i + 1} · {operation.selectionIds.join(' → ')}</p>)}
       </>}
     </fieldset>}
     {tool.active && <div className="space-y-2 rounded border border-sky-700 p-2">

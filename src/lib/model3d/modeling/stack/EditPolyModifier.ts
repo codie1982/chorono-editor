@@ -1,6 +1,6 @@
 import { PolyModifier } from './PolyModifier'
 import { assertEditPolySource, type EditPolySource } from '../poly/editPolySource'
-import { extrudeFace } from '../poly/extrudeFace'
+import { applyPolyEdit } from '../poly/applyPolyEdit'
 import { assertPrimitiveUvSource } from '../../uv/primitiveUvValidation'
 import { topologyFingerprint } from './contracts'
 import type { PolyStackContext, PolyStage } from './polyStackSource'
@@ -19,16 +19,10 @@ export class EditPolyModifier extends PolyModifier {
     let result = input
     for (const operation of (this.settings.source as EditPolySource).operations) {
       if (topologyFingerprint(result.mesh) !== operation.inputFingerprint) throw new Error(`Needs Rebind: ${operation.id} input topology changed.`)
-      const before = result.mesh.faces.find(face => face.id === operation.selectionIds[0])!
-      const next = extrudeFace(result, operation.selectionIds[0], operation.parameters.distance, operation.id)
+      const request = { kind: operation.kind, mode: operation.mode, selectionIds: operation.selectionIds, parameters: operation.parameters } as import('../poly/editPolySource').PolyEditRequest
+      const next = applyPolyEdit(result, request, operation.id)
       if (next === result) throw new Error(`Needs Rebind: ${operation.id} is below the current geometry tolerance.`)
-      let mask = result.mask
-      if (mask) {
-        const selected = new Set(mask), cap = next.mesh.faces.find(face => face.id === before.id)!
-        before.corners.forEach((corner, index) => { if (selected.has(corner.vertexId)) selected.add(cap.corners[index].vertexId) })
-        mask = Array.from(selected)
-      }
-      result = { ...next, mask }
+      result = next
       if (operation.uvOverride !== undefined) {
         assertPrimitiveUvSource(operation.uvOverride, result.mesh)
         result = { ...result, uv: operation.uvOverride }

@@ -1,6 +1,5 @@
-import { Triangle, Vector3 } from 'three'
 import type { MeshSnapshot } from '../../poly/meshSnapshot'
-import { triangulateMesh } from '../../poly/meshTriangulation'
+import { meshFaceSamples } from '../../poly/meshFaceSamples'
 import type { PrimitiveUvSource } from '../../../uv/primitiveUvChannels'
 import { uvEdgeId } from '../../../uv/uvTopology'
 import { generatedPolyIds } from '../generatedPolyIds'
@@ -14,22 +13,8 @@ import { generatedPolyIds } from '../generatedPolyIds'
  * edges and are replaced by these cuts. Existing packing groups may require
  * the UV editor's normal rebind after island boundaries change. Pure CPU. */
 export function bevelUvSource(source: PrimitiveUvSource, before: MeshSnapshot, after: MeshSnapshot, stageId: string): PrimitiveUvSource {
-  const point = (p: { x: number; y: number; z: number }) => new Vector3(p.x, p.y, p.z)
-  const oldPositions = new Map(before.vertices.map(vertex => [vertex.id, point(vertex.position)]))
-  const newPositions = new Map(after.vertices.map(vertex => [vertex.id, point(vertex.position)]))
-  const triangles = triangulateMesh(before, { planarOnly: true }), retained = new Set(before.faces.map(face => face.id))
-  const weights = new Map<string, { corners: readonly string[]; weights: readonly number[] }>()
-  for (const face of after.faces) if (retained.has(face.id)) for (const corner of face.corners) {
-    let found = false
-    for (const triangle of triangles.filter(value => value.faceId === face.id)) {
-      const [a, b, c] = triangle.corners.map(value => oldPositions.get(value.vertexId)!)
-      const bary = Triangle.getBarycoord(newPositions.get(corner.vertexId)!, a, b, c, new Vector3())
-      if (bary && Math.min(bary.x, bary.y, bary.z) >= -1e-8) {
-        weights.set(corner.halfEdgeId, { corners: triangle.corners.map(value => value.halfEdgeId), weights: [bary.x, bary.y, bary.z] }); found = true; break
-      }
-    }
-    if (!found) throw new Error('Bevel width leaves a face boundary. Reduce Width.')
-  }
+  const positions = new Map(after.vertices.map(vertex => [vertex.id, vertex.position])), retained = new Set(before.faces.map(face => face.id))
+  const weights = meshFaceSamples(before, after.faces.filter(face => retained.has(face.id)).flatMap(face => face.corners.map(corner => ({ id: corner.halfEdgeId, faceId: face.id, position: positions.get(corner.vertexId)! }))), 'Bevel')
   const seams = after.edges.map(edge => uvEdgeId(...edge.vertices))
   return { ...source, channels: source.channels.map(channel => {
     const ids = generatedPolyIds('poly-bevel-uv-v1', stageId, 'p', after.halfEdges.map(half => half.id), [], channel.id)

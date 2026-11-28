@@ -679,3 +679,47 @@ Küp, tek segmentte 24/48/26 kapalı topoloji ve
 `V = 1 − 6r² + (16/3)r³` hacmi verir. İki/üç/sekiz segment, sabit temas,
 manifold/Euler, sıfır-genişlik, UV seam/pin/slot, atomik reddetme, Undo/Redo,
 portable, clone, draft ve Collapse testleri `stack/bevel.test.ts` içindedir.
+
+
+## Q1-D / Inset, Target Weld ve Dissolve · uygulandı
+
+Başvuru: ana kitap §7.3 s.25–26, §7.6 s.27, §7.8 s.28; modifier
+kitabı V02 s.7, E02 s.8, P02 s.9. `poly/editPolySource.ts` v1 kaydı artık
+`inset-face`, `target-weld`, `dissolve-edge` işlemlerini de taşır. Eski Extrude
+API ve kayıtları korunur. `appendPolyEdit` / `makePolyEditCommand` UI ve MCP
+`edit_model3d_poly` için ortak immutable hesap, kesin kaynak CAS ve tek Undo
+sınırıdır. Stable operation ID yalnız komut hazırlanırken ayrılır. Sıfır Inset
+ve aynı vertex Weld no-op'tur. Geçersiz işlem kaynak/Undo'yu değiştirmez.
+
+Inset tek basit düzlemsel yüzde eşit kenar ofsetidir; centroid ölçekleme değildir.
+Yüzün ortonormal düzlemindeki mevcut 2D ofset join matematiği
+`geometry/planar/offsetJoin.ts` ortak modülüne alındı. 2D spline adapter'ı aynı
+`tolerancePx` API, piksel ve Y-down işaretini korur; 3D metre ve yüz CCW
+uzayına açık adapter kullanır. Legacy `spline/modeling/offsetOutline` farklı
+cusp/epsilon politikası nedeniyle bu değişiklikte taşınmadı. İç cap eski yüz ve
+corner ID'lerini taşır; sınır boyunca yeni quad çerçeve oluşur. Miter limiti8,
+ilk collapse/split, taşan köşe ve kesişim tanıyla durur. Küçük konkav L destekli;
+4×2 m yüz .1 m Inset sonrası 3.8×1.8 m cap verir.
+
+Target Weld seçim sırasındaki ilk vertex'i son hedefe taşır; hedef ID/koordinatı
+korunur. 2D spline endpoint weld ilk noktayı korur, handle transfer eder ve piksel
+mesafesi kullanır; bu sözleşme 3D manifold hedef weld ile uyumsuz olduğundan
+çağrılmadı. Ardışık tekrarlar/çöken üçgenler kaldırılır; ters yüz, kopuk fan,
+karşı köşe ve self-intersection atomik reddedilir. Geometrik weld UV weld yapmaz.
+Dissolve tek iç kenarı paylaşan iki coplanar yüzü birleştirir; iki quad örneği
+6 vertex/6 edge/tek altıgen ve4 render üçgenidir. UV seam/cut, materyal,
+winding veya özel normal süreksizliğinde durur. İç delik/çoklu ortak kenar yoktur.
+
+`retainPolyUvCorners` bütün UV0–UV3 alanlarını corner kimliğinde korur;
+kaldırılan pin/packing hedefleri sessizce silinmez. Inset ve Bevel ortak
+`meshFaceSamples` ile eski üçgen alanından barycentric UV örnekler. Yeni çerçeve
+slot ve hard mask üyeliğini parent'tan alır. Tüm araçlarda kaynak topoloji,
+UV ve collision kontrolü yayın öncesidir;8192 V/F,32768 corner,2M çalışma bütçesi.
+
+Edit Mesh inspector seçime göre araçları sunar; Weld kaynağı ve son hedef açıkça
+gösterilir. Önizleme aynı exclusive `useModelCommandPreview` hattında, Enter
+Commit/Esc Cancel ile çalışır; kaynak seçim ve ana Apply kilitlenir. Modifier
+Edit Poly satırlarında Inset mesafesi düzenlenir; Weld/Dissolve hedefi salt okunur.
+`editPolyTools.test.ts` ve `editPolyCommands.test.ts` iki UV, pin/pack/slot,
+kapalı küp, kimlik, giriş değişmezliği, native Undo/Redo, portable, draft, clone,
+Collapse ve tangent kabulünü içerir. Yayınlanmış Player/runtime desteği değişmedi.

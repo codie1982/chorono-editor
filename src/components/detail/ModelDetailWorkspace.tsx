@@ -1,5 +1,6 @@
 'use client'
 import { useFaceExtrude } from './model3d/useFaceExtrude'
+import { usePolyEditTools } from './model3d/usePolyEditTools'
 import { usePolyStackEditor } from './model3d/usePolyStackEditor'
 import { makeModelObjectCopyCommand } from '@/lib/editor/geometryAuthoring/Model3DObjectCopyActions'
 import { makeModelObjectArrayCommand } from '@/lib/editor/geometryAuthoring/Model3DObjectArrayActions'
@@ -179,6 +180,8 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
   const viewportMemory = useRef(new Map<string, ModelViewportPreferences>())
   const viewportStorageKey = `chorono.modelViewport.v1.${JSON.stringify([session.source.composition.id, content.owner.id, workspace])}`
   const extrusion = useFaceExtrude(draft, model, editSelection, workspace === 'modeling'
+    && main.getRevision() === session.revision && !session.document.aborted, setEditSelection)
+  const polyTools = usePolyEditTools(draft, model, editSelection, workspace === 'modeling'
     && main.getRevision() === session.revision && !session.document.aborted, setEditSelection)
   const data = model.previewLayer.model3d!, assetKey = [...modelAssetIds(data), ...modelTextureAssetIds(data), candidate].join('|')
   const { width: outputWidth, height: outputHeight } = data.render ?? defaultModelRenderSettings()
@@ -954,7 +957,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
           onEdit: editing => editing ? enterMeshEdit(selectedPrimitive, selections.length) : setEditSelection(null),
         } : undefined}
         onOpenContextMenu={(target, x, y) => openContextMenu(target, undefined, x, y)}
-        pane={pane} onPaneChange={onPaneChange} controls={controls} index={index} workspace={workspace} sourceDisabled={stale || !!projection.data || extrusion.active || modifierTool.active} uvPreview={modifierTool.data ?? extrusion.data ?? projection.data} uvSelection={uvViewportSelection}
+        pane={pane} onPaneChange={onPaneChange} controls={controls} index={index} workspace={workspace} sourceDisabled={stale || !!projection.data || extrusion.active || polyTools.active || modifierTool.active} uvPreview={modifierTool.data ?? polyTools.data ?? extrusion.data ?? projection.data} uvSelection={uvViewportSelection}
         uvGizmo={projectionScope && projection.frame.space === 'gizmo' ? { frame: projection.frame,
           onOrigin: uvDisabled || projection.data ? undefined : origin => projection.onFrame({ ...projection.frame, origin }),
         } : undefined}
@@ -1028,7 +1031,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
         {workspace === 'modeling' && selectedPrimitive && propertiesTab === 'modifiers' ? <>
           <ModelModifierStackPanel data={data} object={selectedPrimitive} selection={editSelection} tool={modifierTool} />
         </> : workspace === 'modeling' && selectedPrimitive && editSelection?.objectId === selectedPrimitive.id ? <>
-          <ModelEditPolyPanel data={data} object={selectedPrimitive} selection={editSelection} extrusion={extrusion}
+          <ModelEditPolyPanel data={data} object={selectedPrimitive} selection={editSelection} extrusion={extrusion} polyTools={polyTools}
             onConvert={() => {
               try {
                 const next = convertPrimitiveToEditable(data, selectedPrimitive.id, editSelection.sourceFingerprint)
@@ -1068,7 +1071,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
     </fieldset> },
   ])
   return <DetailWorkspaceShell desktop={desktop} session={session} main={main} draft={draft} dirty={model.dirty} draftError={model.error} clipMode
-    focus={focused} onFocusChange={setFocused} onEscape={() => { if (modifierTool.active) { modifierTool.cancel(); return true } if (extrusion.active) { extrusion.cancel(); return true } if (!editSelection) return false; setEditSelection(null); return true }} onClose={onClose}>
+    focus={focused} onFocusChange={setFocused} onEscape={() => { if (modifierTool.active) { modifierTool.cancel(); return true } if (extrusion.active) { extrusion.cancel(); return true } if (polyTools.active) { polyTools.cancel(); return true } if (!editSelection) return false; setEditSelection(null); return true }} onClose={onClose}>
     <ModelWorkspaceNavigation workspace={workspace} onWorkspace={next => { if (next !== 'modeling') setEditSelection(null); setWorkspace(next) }} />
     <ModelPanelDock key={workspace} registry={registry} focused={focused} workspace={workspace} desktop={desktop} />
     {textureEditor && <ModelTextureDocumentEditor options={textureEditor} onClose={() => setTextureEditor(undefined)} />}

@@ -1,6 +1,8 @@
 'use client'
 import { ModelExtrudeControls } from './ModelExtrudeControls'
 import type { useFaceExtrude } from './useFaceExtrude'
+import type { usePolyEditTools } from './usePolyEditTools'
+import { ModelPolyToolControls } from './ModelPolyToolControls'
 import { triangulateMesh } from '@/lib/model3d/modeling/poly/meshTriangulation'
 import { evaluatePolyObject, objectMeshSnapshot } from '@/lib/model3d/modeling/poly/editableMesh'
 import type { PrimitiveObject } from '@/lib/model3d/modeling/poly/primitiveSource'
@@ -13,12 +15,13 @@ const modes: readonly [PolySelectionMode, string][] = [['vertex', 'Vertex'], ['e
 
 /** View-local component selection and explicit editable-base conversion.
  * Measurements consume the same logical mesh as picking and raster output. */
-export function ModelEditPolyPanel({ data, object, selection, onMode, onExit, onFaceMaterial, onConvert, onXray, extrusion }: {
-  extrusion: ReturnType<typeof useFaceExtrude>; data: Model3DData; object: PrimitiveObject; selection: PolyEditSelection
+export function ModelEditPolyPanel({ data, object, selection, onMode, onExit, onFaceMaterial, onConvert, onXray, extrusion, polyTools }: {
+  extrusion: ReturnType<typeof useFaceExtrude>; polyTools: ReturnType<typeof usePolyEditTools>; data: Model3DData; object: PrimitiveObject; selection: PolyEditSelection
   onMode(mode: PolySelectionMode): void; onExit(): void
   onConvert(): void; onXray(value: boolean): void; onFaceMaterial(id: string): void
 }) {
-  const display = extrusion.data?.modeling?.objects.find(item => item.id === object.id) ?? object
+  const active = extrusion.active || polyTools.active
+  const display = (polyTools.data ?? extrusion.data)?.modeling?.objects.find(item => item.id === object.id) ?? object
   const mesh = objectMeshSnapshot(display), measure = modelMeasurement(data), elements = meshElements(mesh)
   const count = selection.mode === 'object' ? 1 : selection.mode === 'element'
     ? elements.filter(island => island.some(id => selection.ids.includes(id))).length : selection.ids.length
@@ -28,11 +31,11 @@ export function ModelEditPolyPanel({ data, object, selection, onMode, onExit, on
   return <section className="space-y-3 text-xs text-slate-200" aria-label="Mesh selection">
     <div className="flex items-center justify-between gap-2"><h3 className="font-semibold text-slate-100">Mesh Selection</h3>
       <button type="button" className="min-h-7 rounded border border-slate-600 bg-slate-800 px-2 hover:bg-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-300" onClick={onExit}>Exit Edit Mode</button></div>
-    {!object.editableMesh && !extrusion.active && <button type="button" className="min-h-7 rounded border border-slate-600 px-2 hover:bg-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-300" onClick={onConvert}>Convert to Editable Mesh</button>}
+    {!object.editableMesh && !active && <button type="button" className="min-h-7 rounded border border-slate-600 px-2 hover:bg-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-300" onClick={onConvert}>Convert to Editable Mesh</button>}
     <p>{object.editableMesh ? 'Editable Mesh' : 'Parametric source'}</p>
-    <label className="flex items-center gap-2"><input type="checkbox" checked={selection.xray ?? false} onChange={event => onXray(event.target.checked)} />X-Ray selection</label>
+    <label className="flex items-center gap-2"><input type="checkbox" disabled={active} checked={selection.xray ?? false} onChange={event => onXray(event.target.checked)} />X-Ray selection</label>
     <label className="flex items-center justify-between gap-2">Component type
-      <select disabled={extrusion.active} className="min-h-7 rounded border border-slate-600 bg-slate-800 px-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-300"
+      <select disabled={active} className="min-h-7 rounded border border-slate-600 bg-slate-800 px-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-300"
         value={selection.mode} onChange={event => onMode(event.target.value as PolySelectionMode)}>
         {modes.map(([mode, label]) => <option key={mode} value={mode}>{label}</option>)}
       </select>
@@ -45,8 +48,9 @@ export function ModelEditPolyPanel({ data, object, selection, onMode, onExit, on
             : `${selection.ids.length} edges in boundary loop`}
       </p>}
     </div>
-    <ModelExtrudeControls data={data} tool={extrusion} eligible={selection.mode === 'polygon' && selection.ids.length === 1} />
-    {selection.mode === 'polygon' && selection.ids.length > 0 && !extrusion.active
+    <ModelExtrudeControls data={data} tool={extrusion} eligible={!polyTools.active && selection.mode === 'polygon' && selection.ids.length === 1} />
+    <ModelPolyToolControls data={data} selection={selection} tool={polyTools} disabled={extrusion.active} />
+    {selection.mode === 'polygon' && selection.ids.length > 0 && !active
       && <FaceMaterialControls data={data} object={object} faceIds={selection.ids} onAssign={onFaceMaterial} />}
     <h4 className="border-t border-slate-700 pt-3 font-semibold text-slate-100">Mesh Topology</h4>
     <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-2 tabular-nums text-slate-300">

@@ -1,9 +1,9 @@
 import type { Model3DData } from '../../types'
 import type { PrimitiveObject } from './primitiveSource'
 import { evaluatePolyObject } from './evaluatePolyObject'
-import type { ExtrudeOperation } from './editPolySource'
+import type { EditPolyOperation, PolyEditRequest } from './editPolySource'
 import { topologyFingerprint } from '../stack/contracts'
-import { extrudeFace } from './extrudeFace'
+import { applyPolyEdit } from './applyPolyEdit'
 import type { PrimitiveUvSource } from '../../uv/primitiveUvChannels'
 import { withPolyOutputAttributes } from '../stack/polyStackActions'
 
@@ -13,13 +13,20 @@ import { withPolyOutputAttributes } from '../stack/polyStackActions'
  * First successful operation promotes v5/modeling v2 while preserving the base. */
 export function appendFaceExtrude(data: Model3DData, objectId: string, faceId: string, distance: number,
   operationId: string, expectedObject?: PrimitiveObject): Model3DData {
+  return appendPolyEdit(data, objectId, { kind: 'extrude-face', mode: 'polygon', selectionIds: [faceId], parameters: { distance } }, operationId, expectedObject)
+}
+
+/** Append one validated native operation to the enabled tail Edit Poly or an
+ * atomically created new stage, adopting legacy recipes on the existing path.
+ * Retains base/IDs/overrides, exact expected-object CAS and identity no-Undo.
+ * New version1 tool discriminants do not change old Extrude replay semantics. */
+export function appendPolyEdit(data: Model3DData, objectId: string, request: PolyEditRequest, operationId: string, expectedObject?: PrimitiveObject): Model3DData {
   const object = data.modeling?.objects.find(item => item.id === objectId)
-  if (!object || object.frozen || object.visible === false) throw new Error('Select a visible, editable face.')
-  if (expectedObject && object !== expectedObject) throw new Error('The Extrude source changed. Restart the preview.')
+  if (!object || object.frozen || object.visible === false) throw new Error('Select a visible, editable native mesh.')
+  if (expectedObject && object !== expectedObject) throw new Error('The Edit Poly source changed. Restart the preview.')
   const input = evaluatePolyObject(object)
-  if (extrudeFace(input, faceId, distance, operationId) === input) return data
-  const operation: ExtrudeOperation = { id: operationId, kind: 'extrude-face', toolVersion: 1, mode: 'polygon', selectionIds: [faceId],
-    inputFingerprint: topologyFingerprint(input.mesh), parameters: { distance } }
+  if (applyPolyEdit(input, request, operationId) === input) return data
+  const operation: EditPolyOperation = { ...request, id: operationId, toolVersion: 1, inputFingerprint: topologyFingerprint(input.mesh) }
   let updated: PrimitiveObject
   if (object.modifierStack) {
     const modifiers = [...object.modifierStack.modifiers], last = modifiers.at(-1)

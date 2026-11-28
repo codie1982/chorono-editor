@@ -1,3 +1,4 @@
+import { registerModel3DPolyEditActions } from '../editor/geometryAuthoring/Model3DPolyEditActions'
 import { registerModel3DExtrudeActions } from '../editor/geometryAuthoring/Model3DExtrudeActions'
 import { registerModel3DStackActions } from '../editor/geometryAuthoring/Model3DStackActions'
 import { registerModel3DObjectArrayActions } from '../editor/geometryAuthoring/Model3DObjectArrayActions'
@@ -134,6 +135,7 @@ export function bootstrapMCPActions(): Promise<void> {
     registerMesh2DAppearanceActions(actionRegistry)
     registerMesh2DModelingActions(actionRegistry)
     registerModel3DExtrudeActions(actionRegistry)
+    registerModel3DPolyEditActions(actionRegistry)
     registerModel3DStackActions(actionRegistry)
     registerModel3DObjectCopyActions(actionRegistry)
     registerModel3DObjectArrayActions(actionRegistry)
