@@ -1,3 +1,4 @@
+import { meshDepthConstraints } from '../../mesh2d/spatial25d/channels'
 import type { AnimatableValue, ChronoScene, Layer, Track } from '../../types'
 import { ANIMATABLE_PROPERTIES, isPropertyAnimatableOn } from '../../types'
 import { layerRegistry } from '../../registry'
@@ -36,6 +37,7 @@ export function keyableChannels(layer: Layer, tracks: readonly Track[], mode: Ke
   }
   const paths = new Set<string>(Array.from(metadata.values()).filter(schema => schema.animatable
     || context.kind === 'content' && isLayerTimelineProperty(layer, schema.path, context)).map(schema => schema.path))
+  if(mode==='selected')for(const target of Array.from(selectedTargets))if(target.startsWith(prefix)&&meshDepthConstraints(layer,target.slice(prefix.length)))paths.add(target.slice(prefix.length))
   if (layer.depth25d) for (const key of Object.keys(layer.depth25d)) paths.add('depth25d.' + key)
   if (context.kind === 'content') for (const path of definition?.getContentTimelinePaths?.(layer) ?? definition?.contentTimelinePaths ?? []) paths.add(path)
   for (const property of ANIMATABLE_PROPERTIES) if (isPropertyAnimatableOn(property, layer.type) && !metadata.has(property.path)) paths.add(property.path)

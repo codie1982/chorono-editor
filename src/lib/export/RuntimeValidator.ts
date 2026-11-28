@@ -1,3 +1,4 @@
+import { hasSpatialMesh,assertSceneSpatialMeshes } from '../mesh2d/spatial25d/validation'
 import { assertSceneStrands } from '../rig2d/strand2d/validation'
 import { assertSceneSurfaceInk } from '../animation/surfaceInk2d'
 // ── RuntimeValidator ──────────────────────────────────────────────────────────
@@ -31,6 +32,8 @@ export class RuntimeValidator {
   validate(scene: ChronoScene): RuntimeValidationResult {
     const errors:   RuntimeError[]   = []
     const warnings: RuntimeWarning[] = []
+    try{assertSceneSpatialMeshes(scene)}catch(error){errors.push({code:'INVALID_VERTEX_DEPTH',message:String(error)})}
+    if(scene.layers.some(hasSpatialMesh))warnings.push({code:'REQUIRES_VERTEX_DEPTH',message:'Vertex Z and spatial Bend/Twist require the independent v2 2.5D renderer; use editor raster output.'})
     try{assertSceneStrands(scene)}catch(error){errors.push({code:'INVALID_STRAND',message:String(error)})}
     if(scene.layers.some(l=>l.strand2d?.enabled))warnings.push({code:'REQUIRES_STRAND',message:'Automatic strands require the updated editor evaluator. Use raster output or bake bone motion for older players.'})
     try{assertSceneSurfaceInk(scene)}catch(error){errors.push({code:'INVALID_SURFACE_INK',message:String(error)})}

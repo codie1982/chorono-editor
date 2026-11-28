@@ -1,3 +1,4 @@
+import { hasSpatialMesh } from '../mesh2d/spatial25d/validation'
 import { flattenBooleanOperationsForOutput } from '../booleanOperations/projectOperations'
 import { assertModelPlaybackExport } from '../model3d/source/modelCapabilities'
 // ── Runtime JSON Export ──────────────────────────────────────────────────────
@@ -43,6 +44,7 @@ export type RuntimeScene = RuntimeAnimation
  *  - Optionally collapses redundant consecutive identical keyframes
  */
 export function exportToRuntime(scene: ChronoScene, opts: RuntimeExportOptions = {}): RuntimeScene {
+  if(scene.layers.some(hasSpatialMesh))throw new Error('Basic runtime cannot evaluate vertex Z/spatial Bend/Twist. Use editor raster output.')
   if(scene.layers.some(l=>l.surfaceInk2d?.enabled))throw new Error('Basic runtime export cannot evaluate dynamic surface coverage. Use raster output.')
   if(scene.layers.some(l=>l.strand2d?.enabled))throw new Error('Basic runtime cannot evaluate automatic strands. Use raster output or bake bone motion.')
   if(scene.layers.some(l=>l.footContact2d?.plants.length))throw new Error('Basic runtime export cannot evaluate foot contacts. Use raster output or bake the constrained motion.')

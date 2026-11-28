@@ -20,6 +20,8 @@ export interface RuntimePackage {
 }
 
 export type RuntimeWarningCode =
+  | 'INVALID_VERTEX_DEPTH'
+  | 'REQUIRES_VERTEX_DEPTH'
   | 'INVALID_STRAND'
   | 'REQUIRES_STRAND'
   | 'INVALID_SURFACE_INK'

@@ -1,3 +1,4 @@
+import { MESH_DEPTH_ENVELOPES } from '@/lib/mesh2d/spatial25d/channels'
 import { DEFAULT_TRANSFORM } from '@/lib/defaults'
 import {
   computeMesh2DLocalBounds,
@@ -61,7 +62,7 @@ export function regenerateStructuredGridMesh2DLayer(
       anchorX: centeredX ? source.width / 2 : layer.transform.anchorX,
       anchorY: centeredY ? source.height / 2 : layer.transform.anchorY,
     },
-    mesh2d: { ...mesh2d, skin: layer.mesh2d.skin },
+    mesh2d: { ...mesh2d, skin: layer.mesh2d.skin, spatial:layer.mesh2d.spatial, spatialOperations:layer.mesh2d.spatialOperations },
   }
 }
 
@@ -116,7 +117,7 @@ export function regenerateSplineBoundaryMesh2DLayer(
   })
   const bounds = computeMesh2DLocalBounds(mesh2d.geometry)
   if (!bounds) throw new Error('Spline boundary produced no finite Mesh2D bounds')
-  return { ...layer, size: { width: bounds.width, height: bounds.height }, mesh2d: { ...mesh2d, skin: layer.mesh2d.skin } }
+  return { ...layer, size: { width: bounds.width, height: bounds.height }, mesh2d: { ...mesh2d, skin: layer.mesh2d.skin, spatial:layer.mesh2d.spatial, spatialOperations:layer.mesh2d.spatialOperations } }
 }
 
 /** Returns false for a missing, invalid or changed bound spline. */
@@ -182,7 +183,7 @@ export function regenerateShapeBoundaryMesh2DLayer(
   })
   const bounds = computeMesh2DLocalBounds(mesh2d.geometry)
   if (!bounds) throw new Error('Shape boundary produced no finite Mesh2D bounds')
-  return { ...layer, size: { width: bounds.width, height: bounds.height }, mesh2d: { ...mesh2d, skin: layer.mesh2d.skin } }
+  return { ...layer, size: { width: bounds.width, height: bounds.height }, mesh2d: { ...mesh2d, skin: layer.mesh2d.skin, spatial:layer.mesh2d.spatial, spatialOperations:layer.mesh2d.spatialOperations } }
 }
 
 /** Returns false for a missing, open, invalid or changed bound shape. */
@@ -262,6 +263,7 @@ export const mesh2DDefinition: LayerDefinition = {
   createDefault: newStructuredGridMesh2DLayer,
   getPropertyGroups: layer => [transformGroup(), appearanceGroup(),
     ...(layer.mesh2d?.source.kind === 'structuredGrid' ? [meshGeometryGroup()] : []), fillGroup(),
+    ...(layer.mesh2d?.spatial?[{title:'Spatial mesh',schemas:MESH_DEPTH_ENVELOPES.map(key=>({id:'meshDepth-'+key,path:'mesh2d.spatial.'+key,group:'Spatial mesh',label:key==='envelope'?'Spatial influence':key==='bendEnvelope'?'Bend influence':'Twist influence',valueType:'number' as const,animatable:true,defaultValue:1,min:key==='envelope'?0:-1,max:1,step:.01}))}]:[]),
     ...(layer.mesh2d?.skin ? [{ title: 'Skin', schemas: [{ id: 'skinEnvelope', path: 'mesh2d.skin.envelope', group: 'Skin',
       label: 'Deformation influence', valueType: 'number' as const, animatable: true, defaultValue: 1, min: 0, max: 1, step: .01 }] }] : [])],
   applyPropertyChange(layer, path, value) {

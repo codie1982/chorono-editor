@@ -228,9 +228,106 @@ geçti; son eklenen parent-metric/driver-plane kontrolüyle odaklı 7 strand +
 kayıtları başarı sayılmadı; hafif source-validation bağımlılığı ayrıldı ve
 yeniden doğrulandı. MCP/Next derlemeleri ve sibling compatibility kontrolü geçti.
 
-## Sonraki sıralı teslimler
+## Z1 — sabit topolojide gerçek vertex Z ve uzaysal Bend/Twist
 
-- **Z1:** Sabit topolojili mesh vertex Z, Bend/Twist, perspektif çizim,
-  selection/bounds/picking ve flat görünümde Z düzenleme kilidi.
+Public kaynak/komut girişi `src/lib/mesh2d/spatial25d/index.ts`; hafif kabul
+ve kanal sınırı `validation.ts`, `channels.ts` dosyalarıdır. `Mesh2DData.spatial`
+v1 yalnız sıralı stable vertex ID, topology hash, yerel Z piksel değerleri ve
+üç envelope taşır. Topoloji, eski XY positions ve UV buffer'ları değişmez.
+Sıralama/hash değişirse açık clear/rebind gerekir; aynı vertex sayısı yeterli
+değildir. En çok 65536 vertex, ±100000 px kaynak Z ve 32 uzaysal işlem vardır.
 
-Bu satır geliştirme hedefidir, uygulanmış özellik listesi değildir.
+Edit → Vertex depth · 2.5D içinde Enable vertex Z controls kullan. Bu panel
+Perspective inspection ve mevcut kamera ister; eski optik kamera native komut
+yayınında v2'ye yükselir, sıfır derinlik framing'i korunur. Output perspective
+ayarından bağımsızdır: Flat inspection Z'yi silmez, düzenlemeyi kilitler ve
+çıktı kamerayı kullanmaya devam eder. Generic authoring kabulü de spatial
+kaynak/anahtar/driver değişimini Flat'te reddeder; yalnız disabled input değildir.
+
+Point edit modunda izdüşen vertex'e tıkla veya ID filtresinden seç. Shift/Ctrl
+seçime ekler/çıkarır; Cmd/Ctrl+A tüm stable vertex'leri seçer. Bu kontroller
+katlanmış/arka vertex'leri de gösteren **x-ray** editor chrome'dur, render'a
+girmez. Near düzleminin arkasındaki noktalar gösterilmez. Local vertex Z ile
+Apply selected Z tek Undo kaynak değişikliğidir. Z sürükleme gizmo'su yoktur;
+XY/pivot/affine araçları Flat'te çalışır. Çoklu seçim aynı Z değerini atar.
+
+Modifier stack'in mevcut Add Mesh modifiers menüsündeki Bend · 2.5D veya
+Twist · 2.5D kullanılır. Axis, local origin X/Y, signed extent ve maximum angle
+statik tarif ayarlarıdır; Execute mevcut modifier komutunu çalıştırır. Signed
+extent yön seçer, mutlak değeri en az .01 px'dir; açı ±720 dereceyle sınırlıdır.
+Bend XZ/YZ'de dairesel merkez çizgisi ve normal, Twist gerçek eksensel XYZ
+dönüşüdür. Aralık dışı Bend terminal teğeti sürdürür, Twist son açıyı korur.
+Bu matematik teknik Mesh2D referansının §8.4 merkez çizgisi yaklaşımını kullanır;
+planar radial twist yerine açık uzaysal adaptördür. Küçük açılarda series
+hesabı sıfıra bölünmeyi ve çıkarma hassasiyet kaybını önler.
+
+Bu iki modifier genel registry/ModifierStackService içindedir; ayrı bir ikinci
+runner yoktur. Sayısal sıra: planar modifier sonucu → mevcut weighted skin →
+vertex Z × global envelope → sıralı uzaysal recipe → layer model → kamera.
+Planar Edit Mesh işlemleri uzaysal suffix'ten önce yerleştirilir. Suffix'ten
+sonra başka planar modifier açıkça reddedilir; planar Bake XYZ'yi silmek yerine
+hata verir. Uzaysal recipe kaynak/Undo içinde küçük düz veridir; runtime nesnesi,
+Three matrix'i veya frame buffer'ı scene JSON'a yazılmaz.
+
+Set selected Z key ve Key envelope mevcut Timeline key identity/ownership
+yolunu kullanır. Z vertex kanalı `mesh2d.spatial.z.<index>` yalnız exact stable-ID
+binding içinde geçerlidir. Global `envelope` 0–1, `bendEnvelope`/`twistEnvelope`
+−1–1; açı/offset ağırlıklandırılır. Per-vertex ve üç envelope numeric expression
+kabul eder; metadata/recipe animasyon kanalı değildir. Bir işlemde en çok 4096
+vertex key eklenir; bütün yüzey animasyonu için envelope kullanılabilir.
+Anahtar zamanı seçilen Timeline'ın local ms değeridir. Animated/driven kanalın
+Apply ile ezilmesi ve driver/key varken binding'in kaldırılması reddedilir.
+
+Minimal native kullanım (bağlı camera + independent Mesh2D sahnesinde):
+
+```ts
+import { makeMeshDepthCommand } from '@/lib/mesh2d/spatial25d'
+const bind = makeMeshDepthCommand(scene, meshId, { kind: 'bind' }, 'perspective')
+const bound = bind.execute(scene)
+const vertex = bound.layers.find(l => l.id === meshId)!.mesh2d!.geometry.topology.vertexIds[0]
+const edit = makeMeshDepthCommand(bound, meshId,
+  { kind: 'setZ', vertexIds: [vertex], z: -80 }, 'perspective')
+const next = edit.execute(bound) // native editor'da dispatchCommand(edit)
+```
+
+`SpatialMesh` borrowed immutable kaynaktan local XYZ hesaplar; kendi dense cache'i
+yoktur. `projection.ts` ve SpatialFrame gerçek üçgenlerle near-clipped bounds
+ve nearest double-sided ray hit hesaplar. Renderer aynı XYZ/indices ile gerçek
+BufferGeometry çizer; düz kartın ters homography'si kullanılmaz. UV placement,
+fit/offset/flip ve skin rest bounds mevcut `Mesh2DTextureMapping` yardımcılarından
+gelir; eski Canvas UV yolu da aynı source-point/triangle-basis sözleşmesini kullanır.
+Tek-pixel saydam image border dış UV'lerin transparent kalmasını sağlar.
+Canvas surface ve GPU XYZ/UV/index/texture bütçeleri allocation öncesi kabul
+edilir; texture/material/geometry/lease başarıda ve hatada dispose edilir.
+
+İlk görünüm profili unlit, çift taraflı **mesh UV texture veya solid fill**'dir.
+Ekran maskesi/effect izolasyonu ve binary XY clip ayrı adapter ister ve açıkça
+reddedilir. Normals/tangents veya ışıklı PBR kalitesi bu unlit profile dahil
+değildir. Opaque/cutout depth test uygulanır; yarı saydam kesişimlerde mevcut
+sorted-alpha sınırlaması sürer. Kaynak çizim hâlâ kalınlıksız yüzeydir. Z skin'i
+gerçek hacimli 3D rig'e çevirmez; planar kemikler de XYZ collider olmaz.
+
+Independent Copy kaynak Z/recipe'yi korur; Instance açıkça reddedilir. Portable
+JSON kaynak kabulünü yeniden çalıştırır, komut Undo layers/composition referanslarını
+geri getirir. Raster çıktı desteklenir. `vertex-depth-25d` yayımlanmış Player/runtime/
+SDK sürümlerinde unsupported olarak manifest'e kaydedildi. Basic runtime ve
+perspektif SVG sessiz düzleştirme yapmaz. Yeni MCP tool ismi eklenmedi.
+
+Görsel kabul: `scripts/perf/spatial-mesh.mjs` gerçek SceneCanvas, native seçim,
+MeshSpatialControls, ModifierStackPanel ve Editor Undo kullanır. 195 vertex'li
+UV çiçek üzerinde zero-Z eski/yeni backend 24 interior/alpha pixel kanalında
+eşleşti. Y ekseninde bottom-origin −140 px extent / 70° Bend çiçeği derinliğe
+büktü; 80° Twist ve 1→0 envelope anahtarları 500 ms'de .5 verdi. Vertex Z
+0→−300 anahtarı 500 ms'de −150 ve kamera derinliği 850 px verdi. Gerçek
+izdüşen vertex tıklama, Apply/Undo/Redo, portable roundtrip, Flat Z/recipe kilidi
+ve Flat inspection sürerken perspective PNG 400×300 / warning 0 doğrulandı.
+Bu fixture bütün Ada/Piko karakterlerinin üretim kalite kabulü değildir.
+
+## Açık kalan kapsam
+
+- **D2:** Deforme yüzeyin UV'sine bağlı dinamik iz ve malzeme tepkisi;
+  seam/overlap/ayna/shared/unique kabulü.
+- **D3:** Maskeden fiziksel çökme ve güncel yüzeyi kullanan contact/collider.
+- W1'in uzaysal collider/saç salınımı, tam vücut/heel-toe çözümü ve bütün film
+  A1 birleşik üretim kabulü mevcut sınırlı profillere dahil değildir.
+- Video Editor ve ertelenmiş Texture Mode işleri bu teslimde ilerletilmedi.

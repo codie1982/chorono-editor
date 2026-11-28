@@ -28,7 +28,7 @@ export class ModifierStackService {
           ...((layer.type === 'spline' ? layer.spline : stage.edited) ? { edited: layer.type === 'spline' ? layer.spline : stage.edited } : {}),
         } }))
     } else if (layer.type === 'spline' && layer.spline) source = { kind: 'spline', spline: layer.spline }
-    else if (layer.type === 'mesh2d' && layer.mesh2d) source = { kind: 'mesh2d', mesh: { ...layer.mesh2d, deformation: undefined, skin: undefined } }
+    else if (layer.type === 'mesh2d' && layer.mesh2d) source = { kind: 'mesh2d', mesh: { ...layer.mesh2d, deformation: undefined, skin: undefined, spatial:undefined } }
     else if (layer.type === 'shape' && layer.size) source = { kind: 'shape', unionTolerancePx: .25, sources: [{
       type: 'shape', name: layer.name, shape: layer.shape, shapeKind: layer.shapeKind, shapeParams: layer.shapeParams,
       size: layer.size, cornerRadius: layer.style?.cornerRadius, matrix: [1, 0, 0, 1, 0, 0],
@@ -66,12 +66,14 @@ export class ModifierStackService {
         geometry = { kind: 'mesh2d', mesh: { ...geometry.mesh, geometry: cells } }
       }
     }
+    if(geometry.kind==='mesh2d'&&geometry.mesh.spatialOperations?.length)throw new Error('Spatial Bend/Twist is deferred after skin. Keep these modifiers live or remove them before planar Bake.')
     const result = this.withGeometry(layer, stack, geometry)
     return { ...result, modifierStack: undefined, geometryConversion: undefined, splinePaintOverrides: undefined }
   }
   /** Materialize an already evaluated result. This is the single Layer adapter
    * used by commands, viewport projection, clone and output flattening. */
   withGeometry(layer: Layer, stack: GeometryModifierStackData, geometry: ModifierGeometry): Layer {
+    if((layer.mesh2d?.spatial||layer.mesh2d?.spatialOperations?.length)&&geometry.kind!=='mesh2d')throw new Error('Clear vertex Z/spatial recipes before converting the mesh representation.')
     if (layer.mesh2d?.skin && geometry.kind !== 'mesh2d') throw new Error('Remove the live skin before converting its mesh representation.')
     const { shape: _shape, shapeKind: _kind, shapeParams: _params, path: _path, spline: _spline, mesh2d: _mesh,
       geometryConversion: _legacy, ...rest } = layer
@@ -102,6 +104,7 @@ export class ModifierStackService {
       appearance: previous?.appearance ?? current.appearance,
       pins: previous?.pins ?? current.pins,
       skin: previous?.skin,
+      spatial: previous?.spatial,
     }
     return { ...rest, type: 'mesh2d', mesh2d: mesh, style, modifierStack: stack }
   }

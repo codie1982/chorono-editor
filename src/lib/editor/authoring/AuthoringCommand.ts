@@ -1,3 +1,4 @@
+import { assertSceneSpatialMeshes } from '../../mesh2d/spatial25d/validation'
 import { assertSceneStrands } from '../../rig2d/strand2d/validation'
 import { assertEditableImages } from '../../asset/imageDocument/validation'
 import { assertSceneContacts } from '../../rig2d/contact2d/validation'
@@ -64,6 +65,7 @@ export function executeAuthoredCommand(command: EditorCommand, before: ChronoSce
   assertSceneContacts(next)
   assertSceneStrands(next)
   assertSceneSurfaceInk(next)
+  assertSceneSpatialMeshes(next)
   assertBooleanOutput(next)
   assertScenePropertyExpressions(next)
   next.layers.forEach(assertNumericInputExpressions)

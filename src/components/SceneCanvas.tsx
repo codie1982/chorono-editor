@@ -68,6 +68,8 @@ import { SelectionFrame } from './canvas/overlays/SelectionFrame'
 import { AffineSelectionFrame } from './canvas/overlays/AffineSelectionFrame'
 import { GeometryEditGhost } from './canvas/overlays/GeometryEditGhost'
 import { useGeometryEditKeyboard } from './canvas/mesh2d/useGeometryEditKeyboard'
+import { useSpatialMeshVertices } from './canvas/mesh2d/useSpatialMeshVertices'
+import { SpatialMeshVertexOverlay } from './canvas/mesh2d/SpatialMeshVertexOverlay'
 import { useMeshViewportEditing } from './canvas/mesh2d/useMeshViewportEditing'
 import { MeshComponentOverlay } from './canvas/mesh2d/MeshComponentOverlay'
 import { SkinWeightOverlay } from './skin2d/SkinWeightOverlay'
@@ -235,6 +237,7 @@ interface Props {
   geometryEditActive?: boolean
   onExitGeometryEdit?: () => void
   onEnterGeometryEdit?: (mode: 'point' | 'edge' | 'face') => void
+  meshSelection?:MeshSelectionSummary|null
   onMeshSelectionChange?: (summary: MeshSelectionSummary | null) => void
   skinPaint?: SkinPaintSettings | null
   onOpenSplineTools?: () => void
@@ -371,7 +374,7 @@ export default function SceneCanvas({
   arrayAuthoring, shapePlacementLayer = null, shapePlacementHint, onShapePlacementComplete,
   physicsOverlay, onPhysicsBondSelect,
   pathPickMode = null, onAssignPath, onExitPathPickMode,
-  splineDrawKind = null, splineAppendTargetId = null, splineContinuationPointId = null, splineAutoClose = false, onSplineDrawCommit, onDrawSplineLine, onSplinePointSelected, splineEdit: suppliedSplineEdit, editPivot, geometryEditActive = false, geometryEditMode = 'object', onExitGeometryEdit, onEnterGeometryEdit, onMeshSelectionChange, skinPaint, onOpenSplineTools, splineToolActions, splineTangentClipboard, booleanPreview, outlinePreview, chamferPreview, filletPreview, onEditOperation, onBooleanPreview,
+  splineDrawKind = null, splineAppendTargetId = null, splineContinuationPointId = null, splineAutoClose = false, onSplineDrawCommit, onDrawSplineLine, onSplinePointSelected, splineEdit: suppliedSplineEdit, editPivot, geometryEditActive = false, geometryEditMode = 'object', onExitGeometryEdit, onEnterGeometryEdit, meshSelection, onMeshSelectionChange, skinPaint, onOpenSplineTools, splineToolActions, splineTangentClipboard, booleanPreview, outlinePreview, chamferPreview, filletPreview, onEditOperation, onBooleanPreview,
 }: Props) {
   const [hoveredPickPathId, setHoveredPickPathId] = useState<string | null>(null)
   const canvasRef    = useRef<HTMLCanvasElement>(null)
@@ -658,13 +661,14 @@ export default function SceneCanvas({
   const preferredRegion = selectionToolMode?.replace('selection-', '') as SelectionRegionStyle | undefined
   const geometryEditing = splineViewport.active || (geometryEditActive && !hideEditorUI && !contentInspection && !motionEditing && !arrayEditing && !placingShape)
   const geometrySessionActive = geometryEditActive || splineEditController.active
+  const spatialVertices=useSpatialMeshVertices({active:spatialView&&geometryEditing&&geometryEditMode==='point'&&!panMode&&toolMode!=='pan'&&!hideEditorUI,scene:inspectionScene,layer:splineSource,timeMs,overrides:geometryOverrides,zoom,selection:meshSelection,onSelectionChange:onMeshSelectionChange})
   const meshEditModifierId = useMeshEditSession(geometryEditActive, splineSource, editor.getDocumentSignal())
   const meshComponents = useMeshViewportEditing({ editPivot, active: !spatialView && geometryEditing && !splineViewport.active && !panMode && toolMode !== 'pan',
     mode: geometryEditMode, layer: splineSource, scene:inspectionScene, editor, timeMs, overrides, zoom, transformSpace, toolMode, canvasRef,
     drag: { dragRef, startDrag }, modifierId: meshEditModifierId, warning: setTransformWarning, onSelectionChange: onMeshSelectionChange })
-  useGeometryEditKeyboard({ active: !spatialView && geometryEditing && !splineViewport.active && !panMode && toolMode !== 'pan',
+  useGeometryEditKeyboard({ active: spatialVertices.active||!spatialView && geometryEditing && !splineViewport.active && !panMode && toolMode !== 'pan',spatial:spatialVertices.active,
     layer: splineSource, editor, timeMs, overrides, canvasRef, getContext: getShortcutContext,
-    modifierId: meshEditModifierId, selectedVertexIds: meshComponents.active ? meshComponents.vertices : undefined, clearSelection: meshComponents.clear, selectAll: meshComponents.selectAll, exit: onExitGeometryEdit, warning: setTransformWarning })
+    modifierId: meshEditModifierId, selectedVertexIds: spatialVertices.active?spatialVertices.ids:meshComponents.active ? meshComponents.vertices : undefined, clearSelection: spatialVertices.active?spatialVertices.clear:meshComponents.clear, selectAll: spatialVertices.active?spatialVertices.selectAll:meshComponents.selectAll, exit: onExitGeometryEdit, warning: setTransformWarning })
   const regionStyle = selectionRegionForTool(toolMode, preferredRegion ?? selectionStyle) ?? (splineViewport.active && toolMode === 'pen' ? preferredRegion ?? selectionStyle ?? 'box' : null)
   const regionSelectionEnabled = !!regionStyle && !hideEditorUI && !panMode && !motionEditing && !arrayEditing && !placingShape && !pathPickMode
   const regionSelect = splineViewport.active
@@ -747,7 +751,7 @@ export default function SceneCanvas({
     if (hideEditorUI && !previewMode) return
     if (arrayEditing) { if (e.button === 0) arrayAuthoring?.close(); return }
     if (e.button !== 0) return
-    if(spatialView && (geometrySessionActive || skinPaint?.active || placingShape || !['select','move','pan'].includes(toolMode??'select'))){setTransformWarning('Switch to Flat view for geometry, pivot and affine transform tools.');return}
+    if(spatialView && (geometrySessionActive&&!spatialVertices.active || skinPaint?.active || placingShape || !['select','move','pan'].includes(toolMode??'select'))){setTransformWarning('Switch to Flat view for geometry, pivot and affine transform tools.');return}
     if (placingShape) { shapePlacement.begin(e); return }
     if (motionEditing) return
 
@@ -812,6 +816,7 @@ export default function SceneCanvas({
     // Geometry Edit never falls through to layer movement. Mesh drags append
     // a local affine stage, preserving the original object TRS and anchor.
     if (geometryEditing) {
+      if(spatialVertices.active){spatialVertices.pointerDown(cx,cy,e);return}
       if (meshComponents.active) {
         if (meshComponents.pointerDown(cx, cy, e)) return
         if (regionSelectionEnabled && regionStyle) {
@@ -902,7 +907,7 @@ export default function SceneCanvas({
     onLayerClickInPreview, toolMode, onSelectByGeometry, beginSelectionDrag, tryStartPathEdit,
     pathPickMode, onExitPathPickMode, splineDrawKind, onSplineDrawPointerDown, zoom,
     beginMoveForSelection, layerIndex, splineViewport, motionEditing, arrayEditing, arrayAuthoring?.close, placingShape, shapePlacement.begin, cancelPan, modelCamera,
-    regionSelectionEnabled, regionStyle, hideEditorUI, geometryEditing, meshEditModifierId, transformSpace, meshComponents])
+    regionSelectionEnabled, regionStyle, hideEditorUI, geometryEditing, meshEditModifierId, transformSpace, meshComponents,spatialVertices])
 
   // ── Handle pointerdown → start resize ────────────────────────────────────
   const beginResize = useCallback((handle: Handle) => (e: React.PointerEvent) => {
@@ -1284,6 +1289,12 @@ export default function SceneCanvas({
         }
         // Native buttons/rulers own their gestures; empty work area may start
         // a shape beyond the composition without changing export clipping.
+        if (e.button === 0 && spatialVertices.active && canvasRef.current) {
+          const rect = canvasRef.current.getBoundingClientRect()
+          spatialVertices.pointerDown((e.clientX - rect.left) * width / rect.width,
+            (e.clientY - rect.top) * height / rect.height, e)
+          return
+        }
         if(spatialView && (geometrySessionActive || skinPaint?.active || placingShape || !['select','move','pan'].includes(toolMode??'select'))){setTransformWarning('Switch to Flat view for geometry, pivot and affine transform tools.');return}
     if (placingShape) { shapePlacement.begin(e); return }
         // The empty pasteboard is also a selection surface. Painted/off-board
@@ -1511,6 +1522,7 @@ export default function SceneCanvas({
             onBondSelect={onPhysicsBondSelect}
           />}
 
+          <SpatialMeshVertexOverlay state={spatialVertices} width={width} height={height} zoom={zoom}/>
           {shapePlacement.draft && <ShapePlacementOutline bounds={boundsForFrame(shapePlacement.draft)}
             width={width} height={height} zoom={zoom} />}
           {!hideEditorUI && dragSnapPoint && <SnapPointOverlay point={dragSnapPoint} zoom={zoom} />}

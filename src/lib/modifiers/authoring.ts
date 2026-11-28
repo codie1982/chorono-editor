@@ -30,7 +30,7 @@ export function reconcileModifierLayerPatch(previous: Layer, patch: Partial<Laye
       shapeParams: next.shapeParams, size: next.size, cornerRadius: next.style?.cornerRadius }] },
   })
   if (next.type === 'mesh2d' && next.mesh2d && stack.source.kind === 'mesh2d') return modifierStackService.execute(next, {
-    ...stack, source: { kind: 'mesh2d', mesh: { ...next.mesh2d, deformation: undefined, skin: undefined } },
+    ...stack, source: { kind: 'mesh2d', mesh: { ...next.mesh2d, deformation: undefined, skin: undefined, spatial:undefined, spatialOperations:stack.source.mesh.spatialOperations } },
   })
   throw new Error('Bake the modifier stack before changing its generated geometry.')
 }

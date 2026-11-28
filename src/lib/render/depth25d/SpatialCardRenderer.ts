@@ -1,3 +1,10 @@
+import type { Matrix2D } from '../../geometry/Matrix2D'
+import type { PathBounds } from '../../geometry/computePathBounds'
+import type { SpatialMeshDrawPlan } from './SpatialMeshGeometry'
+import { hasSpatialMesh } from '../../mesh2d/spatial25d/validation'
+import { spatialMeshBounds } from '../../mesh2d/spatial25d/projection'
+import { planSpatialMeshDraw,acquireSpatialMeshDraw } from './SpatialMeshGeometry'
+import type { AssetElementMap } from '../../asset/visual/AssetElementMap'
 import { Camera, CanvasTexture, DoubleSide, LinearFilter, Matrix4, Mesh, MeshBasicMaterial, NoToneMapping, PlaneGeometry, Scene, SRGBColorSpace, WebGLRenderer } from 'three'
 import type { ChronoScene, Layer } from '../../types'
 import type { OverrideMap } from '../../evaluator'
@@ -13,7 +20,10 @@ import { planLayerSurfaceRegion } from '../resources/planLayerSurfaceRegion'
 import { rendererRegistry } from '../../registry'
 import { effectRegistry } from '../../effects'
 
-/** Independent 2.5D backend: native 2D appearance becomes a textured plane.
+interface SpatialDrawPlan {layer:Layer;opacity:number;world:Matrix2D;bounds:PathBounds;width:number;height:number;spatial?:SpatialMeshDrawPlan}
+
+/** Independent 2.5D backend: native appearance becomes raster cards; explicit
+ * spatial meshes use the shared UV placement on actual XYZ triangles.
  * Owns one bounded WebGL workspace; frame meshes/textures and Canvas leases are
  * released synchronously. No ModelComposition/3D workspace dependency. Alpha
  * uses ordinary sorted blending, not order-independent transparency; opaque
@@ -31,15 +41,20 @@ export class SpatialCardRenderer {
    * transform. The callback paints one unprojected layer using the old renderer.
    * Scratch and GPU dimensions are admitted before allocation; no quality fallback. */
   draw(ctx: CanvasRenderingContext2D, scene: ChronoScene, overrides: OverrideMap, timeMs: number,
-    paint: (ctx: CanvasRenderingContext2D, layer: Layer, flat: ChronoScene) => void): void {
+    paint: (ctx: CanvasRenderingContext2D, layer: Layer, flat: ChronoScene) => void, assets:AssetElementMap=new Map()): void {
     const frame = spatialFrame(scene,overrides,timeMs)!
     const flat = depth25DInspectionScene(scene,'flat2d'), index = new LayerIndex(flat.layers)
     const boundsFor = createLayerWorldBoundsResolver(flat,timeMs,overrides)
     const cards = spatialCards(scene,overrides,timeMs)
     const scale = Math.max(1,Math.hypot(ctx.getTransform().a,ctx.getTransform().b),Math.hypot(ctx.getTransform().c,ctx.getTransform().d))
     const width = Math.ceil(scene.composition.width*scale), height = Math.ceil(scene.composition.height*scale)
-    const plans = cards.flatMap(card => {
+    const plans = cards.flatMap<SpatialDrawPlan>(card => {
       if(card.layer.type==='group'&&!index.childrenOf(card.layer.id).length)return []
+      if(hasSpatialMesh(card.layer)){
+        const visible=spatialMeshBounds(frame,card.layer);if(!visible)return []
+        const spatial=planSpatialMeshDraw(card.layer,assets)
+        return [{...card,world:resolvePlanarLayerWorldMatrix(card.layer,flat,timeMs,overrides),bounds:visible,width:spatial.width,height:spatial.height,spatial}]
+      }
       const world=resolvePlanarLayerWorldMatrix(card.layer,flat,timeMs,overrides)
       if(Math.abs(world.determinant())<1e-9)return []
       // The certified planner supplies effect/stroke halos without artboard clipping.
@@ -51,9 +66,9 @@ export class SpatialCardRenderer {
         height:Math.max(scene.composition.height,geometry.y+geometry.height)-Math.min(0,geometry.y)+4}:{x:0,y:0,width:scene.composition.width,height:scene.composition.height})
       const inverse=world.invert()
       const visible=frame.bounds(card.layer,[{x:b.x,y:b.y},{x:b.x+b.width,y:b.y},{x:b.x+b.width,y:b.y+b.height},{x:b.x,y:b.y+b.height}].map(p=>inverse.applyToPoint(p)))
-      return visible ? [{...card,world,bounds:b,width:Math.ceil(b.width*scale),height:Math.ceil(b.height*scale)}] : []
+      return visible ? [{...card,world,bounds:b,width:Math.ceil(b.width*scale),height:Math.ceil(b.height*scale),spatial:undefined}] : []
     })
-    const bytes=gpuColorBytes(width,height)*3+plans.reduce((sum,p)=>sum+gpuColorBytes(p.width,p.height),0)
+    const bytes=gpuColorBytes(width,height)*3+plans.reduce((sum,p)=>sum+(p.spatial?.bytes??gpuColorBytes(p.width,p.height)),0)
     this.storage.prepare(bytes,()=>{
       if(!this.renderer){this.renderer=new WebGLRenderer({alpha:true,antialias:false,premultipliedAlpha:true,preserveDrawingBuffer:false});this.renderer.domElement.addEventListener('webglcontextlost',this.contextLost)}
       const max=this.renderer.capabilities.maxTextureSize
@@ -67,6 +82,12 @@ export class SpatialCardRenderer {
     const release: (()=>void)[]=[]
     try {
       for(const plan of plans){
+        if(plan.spatial){
+          const draw=acquireSpatialMeshDraw(plan.spatial,overrides,this.surfaces);release.push(draw.dispose)
+          const mesh=new Mesh(draw.geometry,draw.material);mesh.matrixAutoUpdate=false;mesh.matrix.copy(frame.model(plan.layer))
+          mesh.renderOrder=-(frame.project(plan.layer,{x:plan.layer.transform.anchorX,y:plan.layer.transform.anchorY})?.z??frame.cameraModel(plan.layer).elements[14]);stage.add(mesh)
+          continue
+        }
         const surface=this.surfaces.acquire(plan.width,plan.height);release.push(()=>surface.release())
         const c=surface.context,b=plan.bounds
         c.clearRect(0,0,plan.width,plan.height);c.setTransform(scale,0,0,scale,-b.x*scale,-b.y*scale)

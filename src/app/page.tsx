@@ -1956,7 +1956,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
                     onExitGeometryEdit={geometryEdit.exit}
                     geometryEditMode={geometryEdit.mode}
                     onEnterGeometryEdit={enterGeometryEditLevel}
-                    editPivot={editPivot} onMeshSelectionChange={setMeshSelection}
+                    editPivot={editPivot} meshSelection={meshSelection} onMeshSelectionChange={setMeshSelection}
                     skinPaint={!isPlaying && skinPaint?.layerId === selectedLayerId ? skinPaint : null}
                     onOpenSplineTools={openSplineTools}
                     booleanPreview={booleanPreview.result}
@@ -2152,7 +2152,9 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
                 <NumericPropertyProvider scene={scene} layerId={selectedLayerId ?? undefined} dispatch={dispatchCommand} getScene={editor.getScene}
                   isTransactionActive={editor.isTransactionActive} timeMs={currentTimeMs} timelineId={selectedTlId ?? undefined} frame={frame} externalTime={expressionAuthoringClock}>
                 <GeometryEditPanel key={selectedLayerId ?? 'none'} layer={selectedLayer} selectedPointId={splineEdit.mode === 'point' ? splineEdit.ids[0] ?? null : null}
-                  editMode={geometryEdit}
+                  editMode={geometryEdit} viewportProjection={editor.viewportProjection} spatialTimelineId={selectedTlId??undefined}
+                  spatialKeyTimeMs={expressionAuthoringClock?.timelineId===selectedTlId?expressionAuthoringClock.localTimeMs:currentTimeMs}
+                  onSelectSpatialVertices={ids=>{if(selectedLayer?.mesh2d)setMeshSelection({layerId:selectedLayer.id,mode:'point',ids,topologyHash:selectedLayer.mesh2d.geometry.topology.topologyHash,modifierId:null,selected:ids.length,vertices:selectedLayer.mesh2d.geometry.topology.vertexIds.length,edges:0,faces:0,quads:0})}}
                   skinPaint={skinPaint} onSkinPaint={setSkinPaint}
                   meshSelection={meshSelection} pivot={editPivot} setPivot={setEditPivot} componentFrame={transformSpace} editTime={currentTimeMs} editOverrides={frame.overrides}
                   onSplineSourceBaked={id => splineEdit.focusResult({ layerId: id, mode: 'object' })}

@@ -1,5 +1,5 @@
 import { sampleSpatialScalar } from './LayerDepth'
-import { Matrix3, Matrix4, Vector3 } from 'three'
+import { Matrix3, Matrix4, Vector3, Ray } from 'three'
 import type { ChronoScene, Layer, Transform } from '../types'
 import { type OverrideMap } from '../evaluator'
 import { LayerIndex } from '../scene/LayerIndex'
@@ -58,8 +58,21 @@ export class SpatialFrame {
   cameraModel(layer: Layer): Matrix4 { return this.view.clone().multiply(this.model(layer)) }
   /** Project a source-plane point. Near/behind points return null, never mirror. */
   project(layer: Layer, point: { x: number; y: number }): SpatialPoint | null {
-    const p = new Vector3(point.x,point.y,0).applyMatrix4(this.cameraModel(layer))
-    return p.z >= this.near ? { x:this.scene.composition.width/2+this.focal*p.x/p.z, y:this.scene.composition.height/2+this.focal*p.y/p.z,z:p.z } : null
+    return this.project3D(layer,{...point,z:0})
+  }
+  /** Project explicit local XYZ. Legacy project() remains strictly an XY card. */
+  project3D(layer:Layer,point:SpatialPoint):SpatialPoint|null{
+    return this.projectCameraPoint(new Vector3(point.x,point.y,point.z).applyMatrix4(this.cameraModel(layer)))
+  }
+  /** Project a camera-space point; bulk callers may borrow one cameraModel
+   * matrix for a complete vertex stream. Non-finite coordinates reject. */
+  projectCameraPoint(p:SpatialPoint):SpatialPoint|null{
+    if(![p.x,p.y,p.z].every(Number.isFinite))throw new Error('Invalid spatial camera point.')
+    return p.z>=this.near?{x:this.scene.composition.width/2+this.focal*p.x/p.z,y:this.scene.composition.height/2+this.focal*p.y/p.z,z:p.z}:null
+  }
+  /** Unit ray in camera coordinates, for explicit XYZ triangle queries. */
+  cameraRay(point:{x:number;y:number}):Ray{
+    return new Ray(new Vector3(),new Vector3((point.x-this.scene.composition.width/2)/this.focal,(point.y-this.scene.composition.height/2)/this.focal,1).normalize())
   }
   /** Exact inverse homography/ray-plane intersection. Edge-on or behind planes
    * return null. Returned coordinates are original layer-local XY, not display TRS. */
@@ -94,16 +107,29 @@ export class SpatialFrame {
   /** Conservative bounds of a convex local rectangle, clipped at the near
    * plane before division. A corner behind near does not hide the whole card. */
   bounds(layer: Layer, corners: readonly {x:number;y:number}[]): PathBounds | null {
-    const matrix=this.cameraModel(layer), points=corners.map(p=>new Vector3(p.x,p.y,0).applyMatrix4(matrix)), clipped:Vector3[]=[]
-    for(let i=0;i<points.length;i++){
-      const a=points[i],b=points[(i+1)%points.length],ai=a.z>=this.near,bi=b.z>=this.near
-      if(ai)clipped.push(a)
-      if(ai!==bi)clipped.push(a.clone().lerp(b,(this.near-a.z)/(b.z-a.z)))
+    return this.bounds3D(layer,corners.map(p=>({...p,z:0})))
+  }
+  /** Bounds of one convex explicit XYZ polygon, clipped before division. */
+  bounds3D(layer:Layer,points:readonly SpatialPoint[]):PathBounds|null{return this.boundsPolygons(layer,[points])}
+  /** Stream convex polygons through one camera matrix. Shared by flat cards and
+   * fixed-topology deformed surfaces; no dense per-frame buffer is retained. */
+  boundsPolygons(layer:Layer,polygons:Iterable<readonly SpatialPoint[]>):PathBounds|null{
+    const matrix=this.cameraModel(layer)
+    let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity
+    const iterator=polygons[Symbol.iterator]();let next=iterator.next()
+    while(!next.done){
+      const polygon=next.value
+      const points=polygon.map(p=>new Vector3(p.x,p.y,p.z).applyMatrix4(matrix)),clipped:Vector3[]=[]
+      if(points.some(p=>![p.x,p.y,p.z].every(Number.isFinite)))throw new Error('Invalid spatial polygon coordinates.')
+      for(let i=0;i<points.length;i++){
+        const a=points[i],b=points[(i+1)%points.length],ai=a.z>=this.near,bi=b.z>=this.near
+        if(ai)clipped.push(a)
+        if(ai!==bi)clipped.push(a.clone().lerp(b,(this.near-a.z)/(b.z-a.z)))
+      }
+      for(const p of clipped){const q=this.projectCameraPoint(p)!;minX=Math.min(minX,q.x);minY=Math.min(minY,q.y);maxX=Math.max(maxX,q.x);maxY=Math.max(maxY,q.y)}
+      next=iterator.next()
     }
-    if(!clipped.length)return null
-    const xs=clipped.map(p=>this.scene.composition.width/2+this.focal*p.x/p.z),ys=clipped.map(p=>this.scene.composition.height/2+this.focal*p.y/p.z)
-    const x=Math.min(...xs),y=Math.min(...ys)
-    return {x,y,width:Math.max(...xs)-x,height:Math.max(...ys)-y}
+    return minX===Infinity?null:{x:minX,y:minY,width:maxX-minX,height:maxY-minY}
   }
   /** Compose right-handed Euler rotations, degrees, in the documented order. */
   private rotate(matrix:Matrix4,x=0,y=0,z=0):void {

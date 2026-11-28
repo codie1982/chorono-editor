@@ -1,7 +1,7 @@
 import { getLayerValue, type OverrideMap } from '@/lib/evaluator'
 import { computeMesh2DLocalBounds } from '@/lib/geometry/mesh2d'
 import {
-  mesh2DTextureSourceDimensions,
+  mesh2DTextureSourceDimensions,mesh2DTextureTriangleBasis,
   resolveMesh2DTexturePlacement,
   type Mesh2DTexturePlacement,
 } from '@/lib/mesh2d/Mesh2DTextureMapping'
@@ -212,21 +212,11 @@ function triangleTextureTransform(
   triangle: MeshTriangle,
   placement: Mesh2DTexturePlacement,
 ): { a: number; b: number; c: number; d: number; e: number; f: number } | null {
-  const [i0, i1, i2] = triangle.indices
-  const source = [i0, i1, i2].flatMap(index => {
-    const local = {
-      x: placement.bounds.x + geometry.uvs[index * 2] * placement.bounds.width,
-      y: placement.bounds.y + geometry.uvs[index * 2 + 1] * placement.bounds.height,
-    }
-    const point = placement.localToSource.applyToPoint(local)
-    return [point.x, point.y]
-  })
-  if (!source.every(Number.isFinite)) return null
-  const [sx0, sy0, sx1, sy1, sx2, sy2] = source
-  const [dx0, dy0, dx1, dy1, dx2, dy2] = triangle.positions
-  const s1x = sx1 - sx0, s1y = sy1 - sy0, s2x = sx2 - sx0, s2y = sy2 - sy0
-  const determinant = s1x * s2y - s2x * s1y
-  if (!Number.isFinite(determinant) || Math.abs(determinant) <= 1e-12) return null
+  const basis=mesh2DTextureTriangleBasis(geometry,triangle.indices,placement)
+  if(!basis)return null
+  const [sx0,sy0,sx1,sy1,sx2,sy2]=basis.points.flatMap(p=>[p.x,p.y])
+  const [dx0,dy0,dx1,dy1,dx2,dy2]=triangle.positions
+  const s1x=sx1-sx0,s1y=sy1-sy0,s2x=sx2-sx0,s2y=sy2-sy0,determinant=basis.determinant
   const a = ((dx1 - dx0) * s2y - (dx2 - dx0) * s1y) / determinant
   const c = ((dx2 - dx0) * s1x - (dx1 - dx0) * s2x) / determinant
   const b = ((dy1 - dy0) * s2y - (dy2 - dy0) * s1y) / determinant

@@ -1,3 +1,4 @@
+import { meshDepthConstraints } from '../mesh2d/spatial25d/channels'
 import type { AnimatableValue, ChronoScene, Layer } from '@/lib/types'
 import type { OverrideMap } from '@/lib/evaluator'
 import { animatableColorToCss, isColorTarget, isColorValue, isVec2, parseAnimatableColor } from '@/lib/animation/typedValues'
@@ -99,13 +100,15 @@ function applyLayerOverrides(layer: Layer, entries: PropertyOverride[] | undefin
     : isSchemaArray(supplied) ? new Map(supplied.map(schema => [schema.path, schema])) : supplied
   for (const { path, value } of entries ?? []) {
     const property = path.join('.')
+    const depth=meshDepthConstraints(layer,property)
+    if(property.startsWith('mesh2d.spatialOperations')||property.startsWith('mesh2d.spatial.')&&!depth)continue
     const schema = schemas.get(property)
-    const expectsNumber = schema ? ['number', 'angle', 'percent'].includes(schema.valueType) : numericPath.test(property)
+    const expectsNumber = depth ? true : schema ? ['number', 'angle', 'percent'].includes(schema.valueType) : numericPath.test(property)
     if (expectsNumber && (typeof value !== 'number' || !Number.isFinite(value))) continue
     if (schema?.valueType === 'boolean' && typeof value !== 'boolean') continue
     if (schema && ['string', 'select'].includes(schema.valueType) && typeof value !== 'string') continue
     const bounded = expectsNumber && typeof value === 'number'
-      ? Math.max(schema?.min ?? (property === 'mesh2d.skin.envelope' ? 0 : -Infinity), Math.min(schema?.max ?? (property === 'mesh2d.skin.envelope' ? 1 : Infinity), value)) : value
+      ? Math.max(depth?.min??schema?.min ?? (property === 'mesh2d.skin.envelope' ? 0 : -Infinity), Math.min(depth?.max??schema?.max ?? (property === 'mesh2d.skin.envelope' ? 1 : Infinity), value)) : value
     // Particle lifetime gradients intentionally store ColorValue objects;
     // their stop `value` is distinct from CSS `color` fields.
     const color = isColorTarget(property)

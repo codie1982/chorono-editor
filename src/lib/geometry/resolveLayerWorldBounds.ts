@@ -1,3 +1,5 @@
+import { hasSpatialMesh } from '../mesh2d/spatial25d/validation'
+import { spatialMeshBounds } from '../mesh2d/spatial25d/projection'
 import { spatialFrame } from '@/lib/render/depth25d/SpatialFrameAdapter'
 import { depth25DInspectionScene } from '@/lib/depth25d/authoringView'
 import { transformBounds } from './boundsMath'
@@ -134,6 +136,7 @@ export function createLayerWorldBoundsResolver(
       memo.set(layer.id,null)
       let result: PathBounds|null = null
       if(layer.type==='group')for(const child of index.childrenOf(layer.id)) {const b=visit(child);if(b)result=unionBounds(result,b)}
+      else if(hasSpatialMesh(layer)&&flatBounds(layer))result=spatialMeshBounds(spatial,layer)
       else {
         const b=flatBounds(layer), world=resolveLayerWorldMatrix(layer,flat,timeMs,frame)
         if(b && Math.abs(world.determinant())>=1e-9){const inverse=world.invert()
@@ -142,7 +145,7 @@ export function createLayerWorldBoundsResolver(
       }
       memo.set(layer.id,result);return result
     }
-    return layer=>{const b=visit(layer);return b&&options?.worldToSpace?transformBounds(b,options.worldToSpace):b}
+    return layer=>{const effective=index.get(layer.id)??layer;const b=effective.hidden?null:visit(effective);return b&&options?.worldToSpace?transformBounds(b,options.worldToSpace):b}
   }
   const layerIndex = new LayerIndex(scene.layers)
   const memo = new Map<string, PathBounds | null>()

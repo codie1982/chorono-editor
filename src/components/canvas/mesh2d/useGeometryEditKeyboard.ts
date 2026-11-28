@@ -15,6 +15,7 @@ import { makeTransformMeshGeometryCmd } from '@/lib/editor/modifiers/commands'
 export function useGeometryEditKeyboard(options: {
   active: boolean; layer: Layer | null; editor: EditorStateReturn; timeMs: number; overrides?: OverrideMap
   canvasRef: RefObject<HTMLCanvasElement>; getContext?: () => ShortcutContext
+  spatial?:boolean
   selectedVertexIds?: readonly string[]
   clearSelection?: () => void
   selectAll?: () => void
@@ -35,6 +36,7 @@ export function useGeometryEditKeyboard(options: {
       if (event.key === 'Escape') { if (options.selectedVertexIds?.length) options.clearSelection?.(); else options.exit?.(); return }
       if (!navigation || layer.type !== 'mesh2d' || !options.modifierId) { options.warning('Exit Edit mode to use layer commands.'); return }
       if (options.selectedVertexIds && !options.selectedVertexIds.length) return
+      if(options.spatial){options.warning('Use the vertex Z controls in Perspective; XY nudges belong to Flat view.');return}
       try {
         const scene = editor.getScene(), step = event.shiftKey ? 10 : 1
         const matrix = resolveLayerWorldMatrix(layer,depth25DInspectionScene(scene,editor.viewportProjection??(scene.composition.depth25d?.enabled?'perspective':'flat2d')), options.timeMs, options.overrides)
@@ -48,5 +50,5 @@ export function useGeometryEditKeyboard(options: {
     }
     window.addEventListener('keydown', keydown, true)
     return () => window.removeEventListener('keydown', keydown, true)
-  }, [options.active, options.layer, options.editor, options.timeMs, options.overrides, options.getContext, options.exit, options.modifierId, options.selectedVertexIds, options.clearSelection, options.selectAll])
+  }, [options.active, options.spatial, options.layer, options.editor, options.timeMs, options.overrides, options.getContext, options.exit, options.modifierId, options.selectedVertexIds, options.clearSelection, options.selectAll])
 }

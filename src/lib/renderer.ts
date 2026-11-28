@@ -1,3 +1,5 @@
+import { hasSpatialMesh } from './mesh2d/spatial25d/validation'
+import { pickSpatialMesh } from './mesh2d/spatial25d/projection'
 import { spatialFrame } from './render/depth25d/SpatialFrameAdapter'
 import { splinePaintGroups } from './spline/paint/objectPaint'
 import { evaluateSceneFrame } from './runtime/evaluateSceneFrame'
@@ -889,6 +891,7 @@ export function hitTestLayersAt(
 
     const matrix = resolveLayerWorldMatrix(layer, scene, timeMs, overrides)
     if (!spatial && Math.abs(matrix.determinant()) < 1e-9) continue
+    if(spatial&&hasSpatialMesh(layer)){const hit=pickSpatialMesh(spatial,layer,{x:canvasX,y:canvasY});if(hit){hits.push(layer.id);depths.set(layer.id,hit.depth)}continue}
     const point = spatial ? spatial.unproject(layer,{x:canvasX,y:canvasY}) : matrix.invert().applyToPoint({x:canvasX,y:canvasY})
     if(!point)continue
     const {x:lx,y:ly}=point

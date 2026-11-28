@@ -181,7 +181,7 @@ export class CanvasRenderer {
     // BL-66 — selection outlines suppressed entirely in preview mode.
     const isSelected = (id: string): boolean =>
       editorChrome && (id === selectedLayerId || !!options.selectedLayerIds?.has(id))
-    if (hasSpatial25D(scene)) this.spatialRenderer.draw(ctx,scene,overrides,timeMs, (target,layer,flat) => this.renderSingleLayer(target,layer,flat,assets,{overrides,timeMs,paramValues}))
+    if (hasSpatial25D(scene)) this.spatialRenderer.draw(ctx,scene,overrides,timeMs, (target,layer,flat) => this.renderSingleLayer(target,layer,flat,assets,{overrides,timeMs,paramValues}),assets)
     else for (const layer of layerIndex.roots) {
       if (!visibility.root(layer)) continue
       this.renderLayer(ctx, layer, overrides, paramValues, assets, scene, layerIndex, timeMs, isSelected(layer.id), renderMode, options.selectionOutline ?? true, options.editorOverlays ?? {}, boundsForFrame, sourceScene, paint, true, lod, visibility)

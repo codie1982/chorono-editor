@@ -1,3 +1,4 @@
+import { hasSpatialMesh } from '../../mesh2d/spatial25d/validation'
 import type { ChronoScene, Layer } from '../../types'
 import { getLayerValue, type OverrideMap } from '../../evaluator'
 import { LayerIndex } from '../../scene/LayerIndex'
@@ -18,7 +19,7 @@ export function spatialCards(scene: ChronoScene, overrides: OverrideMap, timeMs:
     if(separationMemo.has(layer.id))return separationMemo.get(layer.id)!
     if(checking.has(layer.id)||checking.size>=128)throw new Error('Spatial hierarchy is cyclic or exceeds 128 levels.')
     checking.add(layer.id)
-    const result=index.childrenOf(layer.id).some(child => ['z','tiltXDeg','tiltYDeg'].some(key =>
+    const result=index.childrenOf(layer.id).some(child => hasSpatialMesh(child)||['z','tiltXDeg','tiltYDeg'].some(key =>
       getLayerValue(overrides,child.id,'depth25d.'+key,child.depth25d?.[key as keyof NonNullable<Layer['depth25d']>]??0)!==0)||separated(child))
     checking.delete(layer.id);separationMemo.set(layer.id,result);return result
   }

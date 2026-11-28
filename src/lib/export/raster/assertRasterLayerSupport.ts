@@ -1,3 +1,4 @@
+import { hasSpatialMesh,assertSceneSpatialMeshes } from '../../mesh2d/spatial25d/validation'
 import { evaluateSceneFrame } from '../../runtime/evaluateSceneFrame'
 import { assertSceneStrands } from '../../rig2d/strand2d/validation'
 import { assertSceneSurfaceInk } from '../../animation/surfaceInk2d'
@@ -28,6 +29,8 @@ export function assertRasterLayerSupport(scene:ChronoScene,registry:Pick<LayerRe
   assertSceneStrands(scene)
   if(scene.layers.some(l=>l.strand2d?.enabled)){const issues=evaluateSceneFrame(scene,timeMs).strandIssues;if(issues?.length)throw new Error('Invalid spring strand: '+issues.map(i=>i.message).join('; '))}
   assertSceneSurfaceInk(scene)
+  assertSceneSpatialMeshes(scene)
+  if(scene.layers.some(hasSpatialMesh))assertSceneSpatialMeshes({...scene,layers:scene.layers.map(l=>hasSpatialMesh(l)?projectModifierLayer(l,true):l)})
   if(overrides)assertFootContactOutput(scene,timeMs,overrides)
   for (const layer of scene.layers) if (layer.mesh2d?.skin) {
     const diagnostic = inspectMeshSkin(projectModifierLayer(layer), scene.layers, overrides)
