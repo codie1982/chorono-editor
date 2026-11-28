@@ -2,6 +2,9 @@ import { Mesh, OrthographicCamera, PerspectiveCamera, Raycaster, Vector2, Vector
 import type { MeshSnapshot } from './meshSnapshot'
 import type { PolyProjection, PolySelectionMode, PolyScreenPoint } from './editSelection'
 import { triangulateMesh } from './meshTriangulation'
+import { polygonInRegion, regionContains, regionPolygon, segmentInRegion } from '../../../selection/regionGeometry'
+import type { SelectionContainMode } from '../../../selection/canvasShapes'
+import type { SelectionRegion } from '../../../selection/selectionGesture'
 
 type Camera = PerspectiveCamera | OrthographicCamera
 
@@ -77,6 +80,40 @@ export class PrimitivePolyView {
       return result
     }
     return this.nearest(this.ray(x, y))?.faceId ?? null
+  }
+
+  /** Return authored components matching a CSS-pixel region. X-ray bypasses
+   * surface occlusion while preserving camera depth limits. Visible edges and
+   * faces use endpoint/midpoint and corner/triangle-centre depth probes,
+   * respectively. Border/element expansion belongs to logical selection. */
+  selectRegion(mode: PolySelectionMode, region: SelectionRegion, containment: SelectionContainMode): string[] {
+    if (mode === 'object' || region.kind === 'lasso' && region.points.length < 3) return []
+    const projection = this.project(), screen = projection.vertices
+    if (mode === 'vertex') return (projection.visibleVertices ?? []).filter(id => regionContains(region, screen[id]))
+    const withinClip = (point: PolyScreenPoint) => point.depth >= -1 && point.depth <= 1
+    if (mode === 'edge' || mode === 'border') {
+      const boundary = regionPolygon(region), visible = new Set(projection.visibleVertices)
+      return this.topology.edges.filter(edge => {
+        if (mode === 'border' && edge.halfEdgeIds.length !== 1) return false
+        const [a, b] = edge.vertices
+        if (!withinClip(screen[a]) || !withinClip(screen[b]) || !segmentInRegion(screen[a], screen[b], region, containment, boundary)) return false
+        return this.xray || visible.has(a) || visible.has(b)
+          || this.visible(this.worldPositions.get(a)!.clone().lerp(this.worldPositions.get(b)!, .5))
+      }).map(edge => edge.id)
+    }
+    const visibleFaces = new Set(projection.visibleFaces), visibleVertices = new Set(projection.visibleVertices)
+    const included = this.topology.faces.filter(face => {
+      const points = face.corners.map(corner => screen[corner.vertexId])
+      return visibleFaces.has(face.id) && points.every(withinClip) && polygonInRegion(points, region, containment)
+    })
+    if (this.xray) return included.map(face => face.id)
+    const candidateIds = new Set(included.map(face => face.id)), centers = new Set<string>()
+    for (const triangle of this.triangles) {
+      if (!candidateIds.has(triangle.faceId) || centers.has(triangle.faceId)) continue
+      const [a, b, c] = triangle.points
+      if (this.visible(a.clone().add(b).add(c).multiplyScalar(1 / 3))) centers.add(triangle.faceId)
+    }
+    return included.filter(face => centers.has(face.id) || face.corners.some(corner => visibleVertices.has(corner.vertexId))).map(face => face.id)
   }
 
   /** Build one world ray with clip distances supplied by the actual camera. */

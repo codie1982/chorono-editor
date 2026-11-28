@@ -95,7 +95,7 @@ export function pointInCircle(p: Vec2, c: { x: number; y: number; r: number }): 
 }
 
 /** Point-in-polygon via ray casting. Handles concave shapes. */
-export function pointInPolygon(p: Vec2, polygon: Vec2[]): boolean {
+export function pointInPolygon(p: Vec2, polygon: readonly Vec2[]): boolean {
   if (polygon.length < 3) return false
   let inside = false
   const n = polygon.length

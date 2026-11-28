@@ -4,12 +4,12 @@ import type { SelectionRegionStyle, SelectionMode, SelectionRegion } from '@/lib
 
 /** Native EventTarget lifecycle with deterministic world conversion; geometry
  * queries are the isolated collaborator, covered by canvasShapes tests. */
-function fixture(style: SelectionRegionStyle = 'box', mode: SelectionMode = 'replace') {
+function fixture(style: SelectionRegionStyle = 'box', mode: SelectionMode = 'replace', click?: (point: { x: number; y: number }, mode: SelectionMode) => void) {
   const events = new EventTarget(), show = vi.fn(), select = vi.fn(), closed = vi.fn()
   const query = vi.fn((region: SelectionRegion) => new Set([region.kind])), current = { value: true }
   const session = new SelectionRegionSession({ x: 10, y: 20 }, style, mode, {
     eventTarget: events as unknown as Window, world: point => ({ x: point.x * 2, y: point.y * 2 }),
-    current: () => current.value, query, show, select, closed,
+    current: () => current.value, query, show, select, closed, click,
   })
   const emit = (type: string, x: number, y: number, pointerId = 1, buttons = type === 'pointerup' ? 0 : 1) => {
     const event = Object.assign(new Event(type, { cancelable: true }), { pointerId, clientX: x, clientY: y, buttons, shiftKey: false, metaKey: false, ctrlKey: false })
@@ -27,6 +27,12 @@ describe('empty-space region gesture ownership', () => {
     const drag = fixture(); drag.emit('pointermove', 14, 25); drag.emit('pointerup', 30, 40)
     expect(drag.query).toHaveBeenLastCalledWith({ kind: 'box', x: 20, y: 40, w: 40, h: 40 })
     expect(drag.select).toHaveBeenCalledExactlyOnceWith(new Set(['box']), 'replace')
+  })
+  it('passes component clicks in host coordinates and preserves subtract mode', () => {
+    const click = vi.fn(), component = fixture('box', 'subtract', click)
+    component.emit('pointerup', 11, 21)
+    expect(click).toHaveBeenCalledExactlyOnceWith({ x: 22, y: 42 }, 'subtract')
+    expect(component.select).not.toHaveBeenCalled()
   })
   it.each(['circle', 'lasso', 'paint'] as const)('resamples the final %s release', style => {
     const h = fixture(style); h.emit('pointermove', 20, 20); h.emit('pointermove', 20, 30); h.emit('pointerup', 21, 31)

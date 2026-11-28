@@ -20,7 +20,6 @@ import { ModelSubdivisionSettings } from './ModelSubdivisionSettings'
 import { ModelMirrorSettings } from './ModelMirrorSettings'
 import { ModelArrayFields } from './ModelArrayFields'
 import { ModelModifierFields } from './ModelModifierFields'
-import type { PolyStackEdit } from '@/lib/model3d/modeling/stack/polyStackActions'
 import type { usePolyStackEditor } from './usePolyStackEditor'
 
 import styles from './ModelMeshInspector.module.css'
@@ -53,9 +52,8 @@ export function ModelModifierStackPanel({ data, object, selection, tool, splineS
       <select aria-label="Add modifier" value="" disabled={tool.active || records.length >= 32} className={styles.select} onChange={event => {
         const type = choices.find(item => item.type === event.target.value)?.type
         if (!type) return
-        const id = `mod_${crypto.randomUUID().replaceAll('-', '')}`
-        tool.execute({ kind: 'add', type: type as Extract<PolyStackEdit, { kind: 'add' }>['type'], id })
-        setActiveId(id)
+        const id = tool.add(type)
+        if (id) setActiveId(id)
       }}><option value="" disabled>Add modifier…</option>
         {categories.map(category => <optgroup key={category} label={category}>
           {choices.filter(item => item.category === category).map(item => <option key={item.type} value={item.type}>{item.label}</option>)}

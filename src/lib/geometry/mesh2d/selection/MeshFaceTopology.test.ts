@@ -7,7 +7,7 @@ import { MeshFaceTopology } from './MeshFaceTopology'
 import { MeshFaceGeometryConverter } from './MeshFaceGeometryConverter'
 import { MeshComponentSelection } from './MeshComponentSelection'
 import { MeshSubdivision } from '../modeling/subdivision/MeshSubdivision'
-import { meshFaceInRegion } from './faceRegion'
+import { polygonInRegion } from '../../../selection/regionGeometry'
 import { emptyScene } from '../../../defaults'
 import { newStructuredGridMesh2DLayer } from '../../../registry/definitions/mesh2d/Mesh2DDefinition'
 import { makeBakeModifierStackCmd, makeTransformMeshGeometryCmd } from '../../../editor/modifiers/commands'
@@ -70,7 +70,7 @@ describe('logical Mesh editing faces', () => {
   it('rejects concave lasso notches even when all face corners are included', () => {
     const square = [{ x: 0, y: 0 }, { x: 40, y: 0 }, { x: 40, y: 40 }, { x: 0, y: 40 }]
     const points = [{ x: -1, y: -1 }, { x: 10, y: -1 }, { x: 10, y: 20 }, { x: 30, y: 20 }, { x: 30, y: -1 }, { x: 41, y: -1 }, { x: 41, y: 41 }, { x: -1, y: 41 }]
-    expect(meshFaceInRegion(square, { kind: 'lasso', points }, 'inside')).toBe(false)
+    expect(polygonInRegion(square, { kind: 'lasso', points }, 'inside')).toBe(false)
   })
 
   it('preserves Delaunay triangles and Grid boundary transitions as independently selectable faces', () => {

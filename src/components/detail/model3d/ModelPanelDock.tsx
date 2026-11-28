@@ -16,7 +16,7 @@ import styles from '../ItemDetailWorkspace.module.css'
 
 /** Owns only the 3D editor's local arrangement. Source edits and selections
  * live in the model detail workspace; layout changes never enter scene Undo. */
-export function ModelPanelDock({ registry, focused, workspace, desktop }: { registry: PanelRegistry; focused: boolean; workspace: ModelWorkspace; desktop?: boolean }) {
+export function ModelPanelDock({ registry, focused, workspace, desktop, panelRequest }: { registry: PanelRegistry; focused: boolean; workspace: ModelWorkspace; desktop?: boolean; panelRequest?: { panel: string } }) {
   const ids = modelPanelOrder(workspace)
   const material = workspace === 'material'
   const required: readonly string[] = material ? REQUIRED_MATERIAL_PANELS : REQUIRED_MODEL_PANELS
@@ -43,7 +43,8 @@ export function ModelPanelDock({ registry, focused, workspace, desktop }: { regi
   const hasViewport = visiblePanels.includes('viewport')
   const hasMaterialPair = material && hasViewport && visiblePanels.includes('material-graph')
   const compactPanels = hasMaterialPair ? visiblePanels.filter(id => id !== 'material-graph') : visiblePanels
-  const activeCompactPanel = compactPanels.includes(compactPanel) ? compactPanel : compactPanels[0]
+  const compactTarget = hasMaterialPair && compactPanel === 'material-graph' ? 'viewport' : compactPanel
+  const activeCompactPanel = compactPanels.includes(compactTarget) ? compactTarget : compactPanels[0]
   const compactViewportHidden = activeCompactPanel !== 'viewport'
   const compactViewport = useInactiveSurface<HTMLDivElement>(compactViewportHidden)
   /** Move focus and activate the adjacent visible panel, wrapping at the ends. */
@@ -58,8 +59,20 @@ export function ModelPanelDock({ registry, focused, workspace, desktop }: { regi
     setCompactPanel(compactPanels[next])
     event.currentTarget.querySelectorAll<HTMLButtonElement>('button')[next]?.focus()
   }
-  /** Restore a missing panel near its relevant 3D work surface. */
-  const showPanel = (id: string) => dock.dispatchRestorePanel(id, id === 'properties' || id === 'timeline' ? 'viewport' : 'explorer')
+  /** Restore a missing panel or activate its existing dock tab and compact view. */
+  const { dispatchRestorePanel } = dock
+  const showPanel = useCallback((id: string) => {
+    dispatchRestorePanel(id, id === 'properties' || id === 'timeline' ? 'viewport' : 'explorer')
+    setCompactPanel(id)
+  }, [dispatchRestorePanel])
+  const handledPanel = useRef<typeof panelRequest>(undefined)
+  useEffect(() => {
+    if (!panelRequest || panelRequest === handledPanel.current || focused) return
+    handledPanel.current = panelRequest
+    const detached = windows.openWindows.find(({ id }) => id === panelRequest.panel)
+    if (detached) detached.child.focus()
+    else showPanel(panelRequest.panel)
+  }, [panelRequest, focused, windows.openWindows, showPanel])
   const menuRegistry = new Map(Array.from(registry).filter(([id]) => ids.includes(id)))
   const dockRegistry: PanelRegistry = desktop && !focused ? new Map(Array.from(registry, ([id, panel]) => [
     id, ids.includes(id) ? { ...panel, openInWindow: () => windows.openWindow(panel) } : panel,

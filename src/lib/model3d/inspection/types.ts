@@ -76,5 +76,7 @@ export interface ModelInspector {
   poly?: {
     project(data: Model3DData, objectId: string, width: number, height: number, view: ModelInspection, resources?: ModelResourceLookup): PolyProjection | null
     pick(data: Model3DData, objectId: string, mode: PolySelectionMode, x: number, y: number, width: number, height: number, view: ModelInspection, resources?: ModelResourceLookup): string | null
+    selectRegion(data: Model3DData, objectId: string, mode: PolySelectionMode, region: import('../../selection/selectionGesture').SelectionRegion,
+      containment: import('../../selection/canvasShapes').SelectionContainMode, width: number, height: number, view: ModelInspection, resources?: ModelResourceLookup): string[]
   }
 }

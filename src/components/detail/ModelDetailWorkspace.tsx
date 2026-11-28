@@ -61,6 +61,8 @@ import { ModelBaseLightingInspector } from './model3d/ModelBaseLightingInspector
 import { ModelRenderPanel } from './model3d/ModelRenderPanel'
 import { modelWorkspaces, type ModelWorkspace } from './model3d/modelWorkspaces'
 import { ModelWorkspaceNavigation } from './model3d/ModelWorkspaceNavigation'
+import { ModelDesktopWorkspaceMenus, type ModelPanelRequest } from './model3d/ModelDesktopWorkspaceMenus'
+import { editorMenuAction } from '@/components/desktop/DesktopMenuBar'
 import type { EditorStateReturn } from '@/app/hooks/useEditorState'
 import { useEditorState } from '@/app/hooks/useEditorState'
 import { useAssetCache } from '@/app/hooks/useAssetCache'
@@ -68,14 +70,14 @@ import { detailDrivenReason, type ItemDetailSession } from '@/lib/editor/detail'
 import SchemaPanel from '@/components/PropertiesPanel/SchemaPanel'
 import { DRAFT_HISTORY, DetailWorkspaceShell } from './DetailWorkspaceShell'
 import { useModelClipEditor } from './useModelClipEditor'
-import { ModelContentTimeline } from './ModelContentTimeline'
+import { ModelContentTimeline, type ModelAnimationView } from './ModelContentTimeline'
 import { ModelPanelDock } from './model3d/ModelPanelDock'
 import { ModelMeshInspectorTabs, type ModelMeshInspectorTab } from './model3d/ModelMeshInspectorTabs'
 import { ModelEditPolyPanel } from './model3d/ModelEditPolyPanel'
 import { ModelAnimationKeyProvider } from './model3d/ModelAnimationKeyContext'
 import { modelChannels } from '@/lib/model3d/animation/modelChannels'
 import { makeKeyframeLayerSnapshotCmd } from '@/lib/editor/commands-keyframe'
-import { expandPolySelection, polyComponentIds, updatePolySelection, type PolyEditSelection, type PolySelectionMode } from '@/lib/model3d/modeling/poly/editSelection'
+import { expandPolySelectionIds, polyComponentIds, updatePolySelection, type PolyEditSelection, type PolySelectionMode } from '@/lib/model3d/modeling/poly/editSelection'
 import { topologyFingerprint } from '@/lib/model3d/modeling/stack/contracts'
 import { makeRegistry } from '@/components/dock/registry'
 import { addSceneObject, cameraFromView, SCENE_OBJECT_SELECTION_INSTANCE, updateSceneObject, withSceneLightType } from '@/lib/model3d/source/modelSceneObjects'
@@ -166,6 +168,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
   }
   const toggleIsolation = () => setIsolatedKeys(current => current ? undefined : Array.from(selected.selectedIds))
   const [workspace, setWorkspace] = useState<ModelWorkspace>('modeling')
+  const [panelRequest, setPanelRequest] = useState<ModelPanelRequest & { workspace: ModelWorkspace }>()
   const [toolsHost, setToolsHost] = useState<HTMLDivElement | null>(null)
   const [creationOwner, setCreationOwner] = useState<number>()
   const [uvSet, setUvSet] = useState('UV0')
@@ -223,7 +226,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
     ? data.modeling?.objects.find(object => object.id === selection.nodeId) : undefined
   const selectedPrimitive = selectedNativeMesh?.referenceOf ? undefined : selectedNativeMesh
   const modifierTool = usePolyStackEditor(draft, model, selectedPrimitive?.id,
-    !stale && (workspace === 'rig' || workspace === 'modeling' && propertiesTab === 'modifiers'))
+    !stale && (workspace === 'rig' || workspace === 'modeling' && propertiesTab === 'modifiers'), !stale)
   const nativeRigObject = (modifierTool.data ?? data).modeling?.objects.find(object => object.id === selectedPrimitive?.id)
   const nativeRigRow = nativeSkinRecord(nativeRigObject), nativeRigSource = nativeRigRow?.settings.source as NativeSkinSource | undefined
   const nativeActiveBoneId = nativeRigSource ? resolveNativeBone(nativeRigSource, nativeBoneId).id : nativeBoneId
@@ -737,7 +740,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
       const object = data.modeling?.objects.find(value => value.id === current?.objectId)
       if (!current || !object) return current
       const mesh = objectMeshSnapshot(object)
-      const expanded = ids.flatMap(id => expandPolySelection(mesh, current.mode, id))
+      const expanded = expandPolySelectionIds(mesh, current.mode, ids)
       if (preserveOnHit && (!expanded.length || expanded.every(id => current.ids.includes(id)))) return current
       return { ...current, ids: updatePolySelection(current.ids, expanded, mode) }
     })
@@ -952,6 +955,18 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
     export: () => <ModelExportWorkspace data={data} resource={primary} lookup={lookup} name={session.layer.name} width={outputWidth} height={outputHeight} disabled={stale} />,
   }
   const renderTaskInspector = (workspace === 'uv' || workspace === 'texture' || workspace === 'rig' || workspace === 'export' || workspace === 'material') ? taskInspector[workspace] : undefined
+  const menuBlocked = stale || creationOwner !== undefined || draft.isTransactionActive()
+  /** Reveal a menu destination in the existing workspace and dock, preserving
+   * selection. The current transaction retains ownership until it finishes. */
+  const openPanel = (next: ModelWorkspace, panel: string, animationView?: ModelAnimationView) => {
+    if (stale || creationOwner !== undefined || draft.isTransactionActive()) return
+    if (next !== 'modeling') setEditSelection(null)
+    setFocused(false)
+    setWorkspace(next)
+    setPanelRequest({ workspace: next, panel, animationView })
+  }
+  const activePanelRequest = panelRequest?.workspace === workspace ? panelRequest : undefined
+  const inspectModifiers = () => { openPanel('modeling', 'properties'); setPropertiesTab('modifiers') }
   const registry = makeRegistry([
     { id: 'atlas', title: 'UV Layout', render: () => <ModelUvAtlas layout={uvLayout} mesh={uvMesh} imported={importedUv} channel={displayedChannel} pointId={uvPointId}
       selectedFaces={projection.selected} topology={displayedTopology} selection={uvSelection}
@@ -1022,6 +1037,11 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
       <div className="min-h-0 min-w-0 flex-1"><ModelViewportLayout key={viewportStorageKey}
       storageKey={viewportStorageKey} initialCamera={initialCamera} memory={viewportMemory.current}>
       {(pane, onPaneChange, controls, index) => <ModelViewport desktop={desktop} toolsHost={toolsHost} model={model} resource={primary} lookup={lookup} selection={selection} selections={selections} isolated={isolated}
+        desktopSceneTools={{ label: 'Scene', items: [
+          editorMenuAction('Scene Explorer', () => openPanel(workspace, 'explorer'), menuBlocked),
+          editorMenuAction('Object Properties', () => { openPanel('modeling', 'properties'); setPropertiesTab('object') }, menuBlocked || !selection),
+          editorMenuAction(isolatedKeys ? 'Exit Isolation' : 'Isolate Selection', toggleIsolation, menuBlocked || !selections.length && !isolatedKeys),
+        ] }}
         onSelect={select} onSelectMany={selectMany} onSelectAll={selectAll} onDeleteSelected={deleteSelected}
         editSelection={editSelection ?? undefined} onEditPick={selectPoly} onExitEditMode={() => setEditSelection(null)}
         onOpenMeshContextMenu={openMeshContextMenu} onSelectAllComponents={selectAllComponents}
@@ -1147,14 +1167,33 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
       </div>
     } },
     { id: 'timeline', title: '3D Animation', render: () => <fieldset disabled={stale} className="h-full min-h-0 overflow-hidden bg-[#0b1220]">
-      <ModelContentTimeline content={content} model={model} selection={selection} selectionName={activeObject} onSelectObject={target => select(target)}
+      <ModelContentTimeline content={content} model={model} selection={selection} selectionName={activeObject} onSelectObject={target => select(target)} viewRequest={activePanelRequest}
         inventory={primary?.isExplicitEmptyScene ? undefined : primary?.inventory} />
     </fieldset> },
   ])
   return <DetailWorkspaceShell desktop={desktop} session={session} main={main} draft={draft} dirty={model.dirty} draftError={model.error} clipMode
+    editSections={[{ label: 'Selection', items: [
+      editorMenuAction('Select All', editSelection ? selectAllComponents : selectAll, menuBlocked),
+      editorMenuAction('Clear Selection', () => editSelection ? selectPoly([], 'replace') : select(undefined), menuBlocked),
+      editorMenuAction('Delete Objects', deleteSelected, menuBlocked || !!editSelection || !selections.length),
+    ] }, { label: 'Duplication', items: [
+      editorMenuAction('Clone', () => duplicateObjects(selections), menuBlocked || !!editSelection || !!duplicateReason(selections)),
+      editorMenuAction('Reference Clone', () => duplicateObjects(selections, 'reference'), menuBlocked || !!editSelection || !!referenceCloneReason(selections)),
+    ] }]}
     focus={focused} onFocusChange={setFocused} onEscape={() => { if (modifierTool.active) { modifierTool.cancel(); return true } if (extrusion.active) { extrusion.cancel(); return true } if (polyTools.active) { polyTools.cancel(); return true } if (!editSelection) return false; setEditSelection(null); return true }} onClose={onClose}>
-    <ModelWorkspaceNavigation workspace={workspace} onToolsHost={setToolsHost} onWorkspace={next => { if (next !== 'modeling') setEditSelection(null); setWorkspace(next) }} />
-    <ModelPanelDock key={workspace} registry={registry} focused={focused} workspace={workspace} desktop={desktop} />
+    {desktop && <ModelDesktopWorkspaceMenus open={openPanel} editMesh={() => {
+      enterMeshEdit(selectedPrimitive, selections.length)
+      openPanel('modeling', 'properties')
+    }} inspectModifiers={inspectModifiers} addModifier={type => {
+      if (modifierTool.add(type)) inspectModifiers()
+    }} blocked={menuBlocked} meshDisabled={menuBlocked || !!meshEditReason(selectedPrimitive, selections.length)}
+      addDisabled={menuBlocked || !!meshEditReason(selectedPrimitive, selections.length) || (selectedPrimitive?.modifierStack?.modifiers.length ?? 0) >= 32} />}
+    <ModelWorkspaceNavigation workspace={workspace} onToolsHost={setToolsHost} onWorkspace={next => {
+      if (next !== 'modeling') setEditSelection(null)
+      setPanelRequest(undefined)
+      setWorkspace(next)
+    }} />
+    <ModelPanelDock key={workspace} registry={registry} focused={focused} workspace={workspace} desktop={desktop} panelRequest={activePanelRequest} />
     {textureEditor && <ModelTextureDocumentEditor options={textureEditor} onClose={() => setTextureEditor(undefined)} />}
     {menu && <PanelOwnerDocument.Provider value={menu.anchor?.ownerDocument ?? null}>
     {menu.kind === 'mesh' && editSelection?.objectId === menu.objectId && editObject && !stale && <ContextMenu

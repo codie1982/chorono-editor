@@ -6,15 +6,15 @@ export type ModelSelectionStyle = Extract<SelectionRegionStyle, 'box' | 'circle'
 
 /** View-local counterpart of the 2D region controls. Native buttons keep
  * shape and containment options available to keyboard and pointer users. */
-export function ModelSelectionControls({ style, onStyle, containment, onContainment }: {
+export function ModelSelectionControls({ style, onStyle, containment, onContainment, vertical }: {
   style: ModelSelectionStyle; onStyle(style: ModelSelectionStyle): void;
-  containment: SelectionContainMode; onContainment(mode: SelectionContainMode): void
+  containment: SelectionContainMode; onContainment(mode: SelectionContainMode): void; vertical?: boolean
 }) {
   const button = (active: boolean) => `flex h-8 w-8 items-center justify-center rounded border focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-400 ${active ? 'border-sky-500 bg-sky-800 text-white' : 'border-gray-700 bg-gray-800 text-slate-300 hover:bg-gray-700'}`
-  return <div role="group" aria-label="3D selection region" className="ml-2 flex shrink-0 flex-nowrap items-center gap-1 border-l border-slate-600 pl-2">
-    {([['box', 'Square'], ['circle', 'Circle'], ['lasso', 'Freehand']] as const).map(([id, label]) =>
+  return <div role="group" aria-label="3D selection region" className={`flex shrink-0 flex-nowrap items-center gap-1 border-slate-600 ${vertical ? 'mt-1 flex-col border-t pt-1' : 'ml-2 border-l pl-2'}`}>
+    {([['box', 'Square'], ['circle', 'Circle'], ['lasso', 'Lasso']] as const).map(([id, label]) =>
       <button key={id} type="button" className={button(style === id)} aria-label={label} title={label} aria-pressed={style === id} onClick={() => onStyle(id)}><SelectionIcon kind={id} /></button>)}
-    <span aria-hidden="true" className="mx-2 h-5 border-l border-slate-600" />
+    <span aria-hidden="true" className={`border-slate-600 ${vertical ? 'my-1 w-5 border-t' : 'mx-2 h-5 border-l'}`} />
     {([['inside', 'Inside'], ['touching', 'Touching']] as const).map(([id, label]) =>
       <button key={id} type="button" className={button(containment === id)} aria-label={label} title={label} aria-pressed={containment === id} onClick={() => onContainment(id)}><SelectionIcon kind={id} /></button>)}
   </div>

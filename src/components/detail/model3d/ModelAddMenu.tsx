@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import type { ModelCreationKind } from '@/lib/model3d/modeling/creation/creationSource'
 import { MODEL_LIGHT_TYPES, type ModelLightType } from '@/lib/model3d/source/modelSceneObjects'
 
-const groups: readonly { label: string; kinds: readonly ModelCreationKind[] }[] = [
+export const modelCreationGroups: readonly { label: string; kinds: readonly ModelCreationKind[] }[] = [
   { label: 'Polygon primitive shapes', kinds: ['box', 'sphere', 'cylinder', 'cone', 'plane'] },
   { label: 'Shape curves', kinds: ['rectangle', 'circle', 'ellipse'] },
 ]
@@ -43,7 +43,7 @@ export function ModelAddMenu({ assets, candidate, onCandidate, canAddPrimitive, 
         className="flex h-9 w-full items-center gap-2 rounded border border-slate-600 bg-slate-800 px-2 text-left hover:border-cyan-500 hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-cyan-300 disabled:opacity-40">
         <PrimitiveIcon kind="box" /><span className="min-w-0 flex-1 truncate">Polygon / Primitive</span><span aria-hidden="true" className="text-slate-400">›</span>
       </button>
-      {expanded && groups.map(group => <div key={group.label} role="group" aria-label={group.label}
+      {expanded && modelCreationGroups.map(group => <div key={group.label} role="group" aria-label={group.label}
         className="mt-1 flex flex-wrap items-center gap-1 rounded border border-slate-600 bg-[#172235] p-1">
         {group.label === 'Shape curves' && <p className="w-full px-1 text-[10px] text-slate-400">Shapes · curves</p>}
         {group.kinds.map(kind => <button key={kind} type="button" aria-label={`Add ${kind}`} title={`Add ${kind}`}

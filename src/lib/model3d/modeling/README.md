@@ -32,6 +32,8 @@ uzayı, birim/tolerans, algoritma ve sınır koşulları, değişen veri alanlar
 UI durumları, komut ve kayıt davranışı, sayısal fixture ve beklenen sonucu yaz.
 Kitap önerisiyle dalın sözleşmesi ayrıştığında uyarlamayı ve doğrulamasını belirt.
 
+Görseldeki mesh seçim, Edit Edges ve Subdivision kontrolleri için [Inspector teknik eki](inspector-reference.md) kitap kapsamını, mevcut uygulamayı ve yeni araç sözleşmelerini kaydeder.
+
 ## Mevcut taban ve yeniden kullanım
 
 - [MeshSnapshot](poly/meshSnapshot.ts) primitive'lerden mantıksal vertex,
@@ -139,8 +141,9 @@ kilitlenir. Enter/Commit ve Esc/Cancel mevcut komut ve geçmiş sınırını kul
 Lathe yerel X koordinatı negatif olmayan bir profil ister. Merkezli native
 Shape listesi Lathe için gösterilmez.
 
-**Modeling araç çubuğu ve pencereler.** Object Tools ve Snap ikonları çalışma
-alanı sekmelerinin yanında durur. Snap hedefler, grid ve edinme ayarlarını
+**Modeling araç çubuğu ve pencereler.** Object Tools ve Snap ikonları
+Modeling ile UV arasında durur. Dar pencerede çalışma alanı seçicisinin
+yanında yer alır. Snap hedefler, grid ve edinme ayarlarını
 gösterir. Grid açıkken iş düzlemi üzerinde yakalanan nokta viewport'ta işaretlenir.
 Nesne oluşturma artı imleciyle gösterilir. 3D paneller sekme çubuğundan veya
 Window menüsünden Electron penceresine çıkarılır. Pencerenin başlığı
@@ -155,10 +158,26 @@ iki ekseni taşır. Ekrana kenardan bakan düzlemler gizlenir. M48 Move işlemle
 ardışık sürüklemeleri seyrek XYZ ofsetlerinde birleştirir ve UV/topoloji
 kimliklerini korur. Her sürükleme bir Undo adımıdır.
 
+Select aracı, tüm bileşen modlarında **Square**, **Circle** ve **Lasso** ile
+bölge seçer. Inside bileşenin tamamını, Touching kesişmesini kullanır. Shift
+seçime ekler, Alt çıkarır. X-Ray kapalıyken görünürlük düzenlenen mesh'in
+uç, orta nokta ve yüz örneklerinden sorgulanır. X-Ray derinlik örtüsünü
+kaldırır ve kamera kırpmasını korur. Tek tıklama mevcut bileşen seçimini kullanır.
+
 **Texture Edit.** Ana mod çubuğundaki Texture Edit, proje görsellerini ve
 katmanlı texture kaynaklarını açar. New texture / sprite çizimi başlatır.
 Save as Asset, görüntü ve düzenlenebilir katman reçetesini proje varlıklarına
 ekler. Sahne katmanı yalnız ayrı bir yerleştirme işlemiyle oluşur.
+
+**3D ana menüsü.** Açık sahnede File, taslağı uygulama ve kapatma komutlarını
+gösterir. Edit, seçimi ve kopyalamayı yönetir. Create, viewport oluşturma
+araçlarını çağırır. Tools, Array, Line Clone, Snap ve sahne araçlarına
+erişir. Views, aktif viewport'un yönünü, çerçevesini ve ayarlarını değiştirir.
+Modifiers, kayıtlı modifier türlerini ve UV Editor'ü açar. Animation ve
+Graph Editors, zaman çizelgesini, Curve Editor'ü, Dope Sheet'i ve rig
+panellerini gösterir. Rendering, Material Graph, Material Slots, Texture
+Preview, Render Settings ve 3D Export'a geçer. Kapatılmış paneller geri
+açılır, ayrı penceredekiler odaklanır.
 
 ## Modifier kataloğu ve bağımlılıklar
 

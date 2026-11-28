@@ -1911,7 +1911,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
         name={detail.session?.layer.name ?? scene.composition.id} onChange={changeDesktopWorkspace}
         project={projects.project?.name} projectDirty={projects.dirty} onShowProject={revealProjectTree}
         status={<LocalRecoveryStatus status={recovery} sessionId={sessionIdentity.id} history={editor.committedHistory} budget={editor.historyBudget} />}
-        menu={{ file: fileMenuProps, detailOpen: !!detail.session || textureEditing, compositionOpen: editing2d,
+        menu={{ file: fileMenuProps, detailOpen: !!detail.session || textureEditing, modelDetail: !!detail.session?.animation, compositionOpen: editing2d,
           onShowDocs: () => setShowHelperDocs(true),
           projectItems: [
             editorMenuAction('New Project…', () => showProjectCenter(), projects.busy),

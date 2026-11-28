@@ -7,6 +7,7 @@ import { defaultModelObjectGrid } from '@/lib/model3d/modeling/object-tools/mode
 import { prepareModelObjectArray, type ModelObjectArrayPlan } from '@/lib/model3d/modeling/object-tools/modelObjectArray'
 import { modelMeasurement } from '@/lib/model3d/measurement/modelMeasurement'
 import { ModelArrayFields } from './ModelArrayFields'
+import styles from '../ItemDetailWorkspace.module.css'
 
 export type ModelArrayTool = 'array' | 'line'
 
@@ -48,7 +49,7 @@ export function ModelObjectArrayTool({ data, objectIds, disabled, tool, onClose,
   const name = isLine ? 'Line Clone' : 'Object Array'
   return <section ref={panel} tabIndex={-1} aria-label={name}
     style={{ maxWidth: Math.max(0, paneSize.width - 16), maxHeight: Math.max(60, Math.min(490, paneSize.height - (paneSize.width < 360 ? 100 : 58))) }}
-    className="pointer-events-auto absolute right-0 top-full z-40 mt-1 w-72 space-y-3 overflow-y-auto rounded border border-slate-600 bg-[#101b2d] p-3 text-xs text-slate-200 shadow-xl"
+    className={`${styles.modelToolPopover} pointer-events-auto mt-1 w-72 space-y-3 overflow-y-auto rounded border border-slate-600 bg-[#101b2d] p-3 text-xs text-slate-200 shadow-xl`}
     onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose() } }}>
     <h3 className="font-semibold text-cyan-200">{name}</h3>
     <div className="grid grid-cols-2 gap-2">

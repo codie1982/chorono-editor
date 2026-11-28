@@ -26,6 +26,107 @@ async function openProject(page, path) {
   await page.getByRole('treeitem', { name: 'Acceptance composite', exact: true }).waitFor()
 }
 
+/** Route desktop commands to the same 3D panels at full and compact widths. */
+async function exerciseDesktopModelMenus(application, page) {
+  const navigation = page.getByRole('navigation', { name: '3D workspace · Beta' })
+  const modeling = navigation.getByRole('button', { name: 'Modeling', exact: true })
+  const tools = navigation.getByRole('group', { name: '3D modeling tools' })
+  const navUv = navigation.getByRole('button', { name: 'UV', exact: true })
+  await modeling.focus()
+  await page.keyboard.press('Tab')
+  await expect(tools.getByRole('button', { name: 'Object Tools', exact: true })).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(tools.getByRole('button', { name: 'Snap Off', exact: true })).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(navUv).toBeFocused()
+  const modeEnd = await modeling.boundingBox(), toolbox = await tools.boundingBox(), uvStart = await navUv.boundingBox()
+  assert.ok(modeEnd.x + modeEnd.width < toolbox.x && toolbox.x + toolbox.width < uvStart.x)
+
+  await chooseCommand(page, 'Rendering', 'Material Editor')
+  await expect(navigation.getByRole('button', { name: 'Material', exact: true })).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByRole('region', { name: 'Material graph', exact: true })).toBeVisible()
+  await chooseCommand(page, 'Window', 'Hide Material Slots')
+  await chooseCommand(page, 'Rendering', 'Material Library')
+  await expect(page.locator('[data-dock-leaf][data-panel="materials"]')).toBeVisible()
+
+  await chooseCommand(page, 'Graph Editors', 'Curve Editor')
+  const timeline = page.getByRole('region', { name: 'Content Timeline', exact: true })
+  await expect(timeline).toBeVisible()
+  if (await timeline.getByRole('tab', { name: 'Curve Editor', exact: true }).count() === 0) {
+    await timeline.getByRole('button', { name: '+ Clip', exact: true }).click()
+    await expect(timeline.getByRole('tabpanel', { name: '3D Curve Editor' })).toBeVisible()
+    await chooseCommand(page, 'Edit', 'Undo')
+  } else await expect(timeline.getByRole('tabpanel', { name: '3D Curve Editor' })).toBeVisible()
+
+  await chooseCommand(page, 'Rendering', 'Render Settings')
+  await expect(page.getByRole('region', { name: 'Chorono Render settings' })).toBeVisible()
+  await chooseCommand(page, 'Modifiers', 'XForm')
+  const stack = page.getByRole('region', { name: 'Modifier stack' })
+  await expect(stack.getByRole('button', { name: /^Inspect XForm / })).toBeVisible()
+  await chooseCommand(page, 'Edit', 'Undo')
+  await expect(stack.getByRole('button', { name: /^Inspect XForm / })).toHaveCount(0)
+  await stack.getByRole('button', { name: /^Inspect Mirror / }).waitFor()
+  const viewport = page.getByRole('region', { name: '3D viewport 1', exact: true })
+  await chooseCommand(page, 'Create', 'Box')
+  await expect(viewport.locator('canvas')).toHaveCSS('cursor', 'crosshair')
+  await page.keyboard.press('Escape')
+  await expect(viewport.locator('canvas')).not.toHaveCSS('cursor', 'crosshair')
+  await chooseCommand(page, 'Views', 'Top View')
+  await expect(viewport.getByLabel('Current viewport view')).toHaveText('Top')
+
+  const resize = width => application.evaluate(({ BrowserWindow }, value) => BrowserWindow.getAllWindows()[0].setContentSize(value, 1000), width)
+  await resize(820)
+  const chooser = navigation.getByRole('combobox', { name: '3D workspace' })
+  await expect(chooser).toBeVisible()
+  await chooseCommand(page, 'Rendering', 'Material Editor')
+  await expect(chooser).toHaveValue('material')
+  await expect(page.getByRole('region', { name: 'Material graph', exact: true })).toBeVisible()
+  await chooser.selectOption('modeling')
+  await tools.getByRole('button', { name: 'Snap Off', exact: true }).click()
+  const snap = page.getByRole('group', { name: '3D Snap', exact: true })
+  const bounds = await snap.boundingBox()
+  assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= await page.evaluate(() => innerWidth))
+  await page.screenshot({ path: join(directory, 'modeling-compact-toolbar.png') })
+  await page.keyboard.press('Escape')
+  await resize(1440)
+  await expect(modeling).toBeVisible()
+  await page.screenshot({ path: join(directory, 'modeling-toolbar.png') })
+}
+
+/** Drag regions through the normal Select tools in every mesh component mode. */
+async function exerciseComponentRegions(page, viewport, canvas) {
+  const tools = viewport.getByRole('group', { name: '3D selection region' })
+  const selection = page.getByRole('region', { name: 'Mesh selection', exact: true })
+  const bounds = await canvas.boundingBox()
+  const drag = async points => {
+    const move = ([x, y]) => page.mouse.move(bounds.x + bounds.width * x, bounds.y + bounds.height * y)
+    await move(points[0])
+    await page.mouse.down()
+    for (const point of points.slice(1)) await move(point)
+    await page.mouse.up()
+  }
+  const square = [[.06, .92], [.94, .14]]
+  const circle = [[.5, .5], [.92, .90]]
+  const lasso = [[.14, .24], [.84, .24], [.84, .84], [.14, .84], [.14, .24]]
+  for (const [key, shape, points, result] of [
+    ['1', 'Square', square, /^[1-9]\d* vertices selected$/],
+    ['2', 'Circle', circle, /^[1-9]\d* edges selected$/],
+    ['3', 'Lasso', lasso, /^[1-9]\d* faces selected$/],
+    ['4', 'Square', square, /^[1-9]\d* border edges selected$/],
+    ['5', 'Lasso', lasso, /^[1-9]\d* elements? selected$/],
+  ]) {
+    await canvas.locator('..').press(key)
+    await tools.getByRole('button', { name: shape, exact: true }).click()
+    await drag(points)
+    await expect(selection.getByText(result)).toBeVisible()
+    if (key === '1') {
+      await page.keyboard.down('Alt')
+      try { await drag(points) } finally { await page.keyboard.up('Alt') }
+      await expect(selection.getByText('0 vertices selected', { exact: true })).toBeVisible()
+    }
+  }
+}
+
 /** Exercise the actual viewport context menus and restore the source before
  * the existing Inset modifier test. The fixture is an open one-face Plane. */
 async function exerciseMeshContextMenu(page) {
@@ -96,6 +197,7 @@ async function exerciseMeshContextMenu(page) {
     await expect(axis('Y')).toBeVisible()
     await expect(axis('Z')).toBeVisible()
   }
+  await exerciseComponentRegions(page, viewport, canvas)
   await canvas.locator('..').press('3')
   await expect(component).toHaveValue('polygon')
   await canvas.click({ button: 'right' })
@@ -228,12 +330,16 @@ async function modelingSmoke() {
         await exerciseNativeModelPanels(application, page)
         report.detachedPanels = true
         console.log('Packaged Inspector and 3D Viewport: detached input and docking passed')
+        await exerciseDesktopModelMenus(application, page)
+        report.modelMenuRoutes = true
+        console.log('Packaged 3D menus: workspace and panel routing, toolbar order, compact layout and modifier Undo passed')
       }
       if (name === 'Inset') {
         await exerciseMeshContextMenu(page)
         report.meshContextMenu = true
         report.componentGizmos = true
-        console.log('Packaged 3D tools: scene menus, five component gizmos and component Undo/Redo passed')
+        report.componentRegions = true
+        console.log('Packaged 3D tools: scene menus, five component gizmos, region selection and component Undo/Redo passed')
       }
       await page.getByRole('tab', { name: 'Modifiers', exact: true }).click()
       if (name === 'Skin') {

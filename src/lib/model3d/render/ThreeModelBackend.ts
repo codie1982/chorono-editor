@@ -78,6 +78,10 @@ export class ThreeModelBackend {
         poly: {
           project: (data, id, w, h, view, lookup) => { configure(data, w, h, lookup, view); return world.projectPoly(id, w, h) },
           pick: (data, id, mode, x, y, w, h, view, lookup) => { configure(data, w, h, lookup, view); return world.pickPoly(id, mode, x, y, w, h) },
+          selectRegion: (data, id, mode, region, containment, w, h, view, lookup) => {
+            configure(data, w, h, lookup, view)
+            return world.selectPolyRegion(id, mode, region, containment, w, h)
+          },
         },
       },
       realtimeStatus: clustered.getStatus,

@@ -26,22 +26,30 @@ export function polySelectionVertexIds(mesh: MeshSnapshot, selection: PolyEditSe
 /** IDs selected by a click remain view-local. Border selects a connected open
  * edge loop; Element selects the full connected face island. */
 export function expandPolySelection(mesh: MeshSnapshot, mode: PolySelectionMode, id: string): readonly string[] {
+  return expandPolySelectionIds(mesh, mode, [id])
+}
+
+/** Resolve the entire region's hit set. Shared border loops and elements are
+ * traversed once, even when many hits belong to the same connected component. */
+export function expandPolySelectionIds(mesh: MeshSnapshot, mode: PolySelectionMode, ids: readonly string[]): readonly string[] {
+  if (!ids.length || mode === 'object') return ids
+  const seeds = new Set(ids)
   if (mode === 'element') {
-    return elementForFace(mesh, id)
+    return meshElements(mesh).filter(element => element.some(face => seeds.has(face))).flat()
   }
   if (mode !== 'border') {
-    const valid = mode === 'object' || (mode === 'vertex' ? mesh.vertices : mode === 'edge' ? mesh.edges : mesh.faces).some(value => value.id === id)
-    return valid ? [id] : []
+    const valid = new Set(polyComponentIds(mesh, mode))
+    return ids.filter(id => valid.has(id))
   }
   const boundary = meshBorderEdges(mesh)
-  const start = boundary.find(edge => edge.id === id)
-  if (!start) return []
+  const pending = boundary.filter(edge => seeds.has(edge.id))
+  if (!pending.length) return []
   const adjacent = new Map<string, MeshEdge[]>()
   for (const edge of boundary) for (const vertex of edge.vertices) {
     const edges = adjacent.get(vertex) ?? []
     edges.push(edge); adjacent.set(vertex, edges)
   }
-  const visited = new Set([start.id]), pending = [start]
+  const visited = new Set(pending.map(edge => edge.id))
   while (pending.length) {
     const edge = pending.pop()!
     for (const next of edge.vertices.flatMap(vertex => adjacent.get(vertex) ?? [])) if (!visited.has(next.id)) {

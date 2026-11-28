@@ -241,6 +241,10 @@ export class ModelComposition {
   pickPoly(id: string, mode: PolySelectionMode, x: number, y: number, width: number, height: number): string | null {
     return this.polyView(id, width, height)?.pick(mode, x, y) ?? null
   }
+  /** Query projected components of one visible editable mesh without writing source. */
+  selectPolyRegion(id: string, mode: PolySelectionMode, region: SelectionRegion, containment: SelectionContainMode, width: number, height: number): string[] {
+    return this.polyView(id, width, height)?.selectRegion(mode, region, containment) ?? []
+  }
   private nodeFor(s: ModelSelection) { return s.instanceId === SCENE_OBJECT_SELECTION_INSTANCE ? this.sceneObjects.marker(s.nodeId)
     : s.instanceId === SHAPE_SELECTION_INSTANCE ? this.shapes.getNode(s.nodeId)
     : s.instanceId === PRIMITIVE_SELECTION_INSTANCE

@@ -3,6 +3,7 @@ import type { ModelSnapTargets } from '@/lib/model3d/modeling/object-tools/colle
 import { fromModelMeters, toModelMeters, type ModelMeasurementSettings } from '@/lib/model3d/measurement/modelMeasurement'
 import { WelcomeIcon } from '@/components/welcome/WelcomeIcon'
 import { ModelNumber } from './ModelNumber'
+import styles from '../ItemDetailWorkspace.module.css'
 
 export interface ModelSnapSettings extends ModelSnapTargets {
   enabled: boolean; grid: boolean; angle: boolean; scale: boolean
@@ -44,7 +45,7 @@ export function ModelSnapControls({ settings, measurement, onChange, disabled, o
     className="text-xs text-slate-200">
     <summary role="button" aria-label={`Snap ${settings.enabled ? 'On' : 'Off'}`} aria-expanded={open} data-enabled={settings.enabled}
       title={settings.enabled ? '3D Snap is on' : '3D Snap is off'}><WelcomeIcon name="magnet" size={17} /></summary>
-    <fieldset disabled={disabled} aria-label="3D Snap" className="absolute right-0 top-full z-40 mt-2 w-72 max-w-[calc(100vw-24px)] space-y-2 rounded-md border border-slate-600 bg-[#101b2d] p-3 shadow-xl">
+    <fieldset disabled={disabled} aria-label="3D Snap" className={`${styles.modelToolPopover} mt-2 w-72 space-y-2 rounded-md border border-slate-600 bg-[#101b2d] p-3 shadow-xl`}>
       {toggle('enabled', 'Enable 3D Snap')}
       <div role="tablist" aria-label="Snap settings sections" className="grid grid-cols-3 gap-1 border-y border-slate-700 py-1" onKeyDown={event => {
         if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return

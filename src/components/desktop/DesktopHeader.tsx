@@ -11,7 +11,7 @@ export function DesktopHeader({ menu, active, name, status, onChange, project, p
   menu: ComponentProps<typeof DesktopMenuBar>; active: DesktopWorkspaceEntry; name: string
   project?: string; projectDirty: boolean; onShowProject(): void; status?: ReactNode; onChange(entry: DesktopWorkspaceEntry): void
 }) {
-  return <header className="desktop-header">
+  return <header className="desktop-header" data-model-detail={menu.modelDetail || undefined}>
     <div className="desktop-header-brand">
       <img src="/desktop/chorono-icon.png" alt="" width={24} height={24} />
       <span>Chorono</span><span className="desktop-header-version">v{applicationBuildInfo.appVersion}</span>
