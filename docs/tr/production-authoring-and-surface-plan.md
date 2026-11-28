@@ -26,8 +26,8 @@ yeni piksel işlemiyle v2'ye yükselir; eski v1 okuma korunur.
 **Güncel öncelik — 28 Kasım:** Kullanıcı bağımsız Texture Mode'un kalan araçlarını
 ve Video Editor'u erteledi. `codex/editor-v0.6.2` sırası **F1 ayak teması → D1
 dinamik ayak izi → W1 otomatik saç/rüzgâr → Z1 vertex Z** olarak değişti.
-F1'in açık duruş işaretli planar ilk profili uygulama/kabul aşamasında; D1/W1/Z1
-henüz tamamlanmış sayılmaz. [Kaynak ve kabul profili](contact-motion2d.md).
+F1'in açık duruş işaretli planar ilk profili ve D1 coverage maskesi teslim edildi.
+W1 planar kemik/skin rüzgâr profili de doğrulandı; Z1 henüz tamamlanmış sayılmaz. [Kaynak ve kabul profili](contact-motion2d.md).
 
 ## 1. Düzeltilmiş kapsam
 

@@ -162,7 +162,7 @@ export class CanvasRenderer {
     const paint = new PaintFrame(layers.length, layerIndex, l => rendererRegistry.find(l),
       options.optimizePaint !== false && safeCaller && validArea ? area : null, selected,
       effect => effectRegistry.get(effect.type)?.alphaSafe === true)
-    const lod = options.lod && !scene.layers.some(l=>l.surfaceInk2d?.enabled) && !scene.composition.depth25d?.enabled && safeCaller && validArea ? new GroupLodFrame(sourceScene, layerIndex, overrides, timeMs,
+    const lod = options.lod && !scene.layers.some(l=>l.surfaceInk2d?.enabled||l.strand2d?.enabled) && !scene.composition.depth25d?.enabled && safeCaller && validArea ? new GroupLodFrame(sourceScene, layerIndex, overrides, timeMs,
       new Set([...Array.from(options.selectedLayerIds ?? []), ...(selectedLayerId ? [selectedLayerId] : [])]),
       rendererRegistry, this.lodCache, options.lod, area, paint) : undefined
     let completed = false

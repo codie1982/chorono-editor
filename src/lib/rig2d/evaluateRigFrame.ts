@@ -21,7 +21,7 @@ function project(local: IKMeasurement, parent: Matrix2D): IKMeasurement {
  * every link has settled, since an ancestor can itself be driven by another rig.
  * All results belong to this frame. A rig-free scene borrows its original map. */
 export function evaluateRigFrame(scene: ChronoScene, timeMs: number, base: OverrideMap):
-  { overrides: OverrideMap; ikDiagnostics: IKDiagnostics; footContacts?:readonly FootContactState[];contactIssues?:readonly FootContactIssue[] } {
+  { overrides: OverrideMap; rigConstraintOverrides:OverrideMap; ikDiagnostics: IKDiagnostics; footContacts?:readonly FootContactState[];contactIssues?:readonly FootContactIssue[] } {
   let measurements: Map<string, LocalIKDiagnostic> | undefined
   let index: LayerIndex | undefined
   let baseMatrix: ReturnType<typeof createEvaluatedWorldMatrixResolver> | undefined
@@ -39,9 +39,10 @@ export function evaluateRigFrame(scene: ChronoScene, timeMs: number, base: Overr
   const ordinary=solve(base)
   const contact=scene.layers.some(l=>l.footContact2d)?evaluateFootContacts(scene,timeMs,base,ordinary):undefined
   if(contact?.overrides!==undefined&&contact.overrides!==base)measurements=undefined
+  const rigConstraintOverrides=contact?.overrides??base
   const overrides=contact&&contact.overrides!==base?solve(contact.overrides):ordinary
   const contacts=contact?{footContacts:contact.states,contactIssues:contact.issues}:{}
-  if (!measurements) return { overrides, ikDiagnostics: EMPTY_IK_DIAGNOSTICS,...contacts }
+  if (!measurements) return { overrides, rigConstraintOverrides, ikDiagnostics: EMPTY_IK_DIAGNOSTICS,...contacts }
   index ??= new LayerIndex(scene.layers)
   const worldMatrix = createEvaluatedWorldMatrixResolver(scene, timeMs, overrides, index)
   const diagnostics = new Map<string, IKDiagnostic>()
@@ -56,5 +57,5 @@ export function evaluateRigFrame(scene: ChronoScene, timeMs: number, base: Overr
       diagnostics.set(upperId, { ...ids, ...state, parentBasis, composition: parentBasis ? project(state.local, parentBasis) : state.local })
     }
   }
-  return { overrides, ikDiagnostics: diagnostics,...contacts }
+  return { overrides, rigConstraintOverrides, ikDiagnostics: diagnostics,...contacts }
 }

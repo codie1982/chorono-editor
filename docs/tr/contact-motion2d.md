@@ -154,11 +154,83 @@ Birleşik D1 kabulü: `npm test -- --maxWorkers=4` 611 dosya / 4362 test;
 `npm run mcp:build`, `npm run build`, bağımsız TypeScript ve sibling
 `compat:check -- --workspace ..` geçti.
 
+## W1 — mevcut kemikleri süren planar saç/rüzgâr
+
+Public native giriş `src/lib/rig2d/strand2d/index.ts`; `validation.ts` ayrıca
+hafif kaynak kabul/prune sözleşmesidir. Parse/clone kaynak yolları sayısal
+frame/history veya render bağımlılığını yüklemez. `frame.ts` verilen saf kaynak
+sampler'ını kullanır, `sampling.ts` mevcut evaluatedWorldMatrix hesabını yeniden
+kullanarak kaynak rig'i dünya XY'sine taşır. Mevcut `stepSpring` mass/damper
+hesabı, `readJoint`, PivotLink ve weighted skin korunur.
+
+Link & IK → Automatic hair / wind bones içinde root → bones → terminal locator
+sırasını kur; Bind automatic strand kullan. Kontroller aynı parent içindeki
+bağımsız, skinned olmayan kemiklerdir. Root mevcut head/pelvis driver'ını izler.
+Saç çiziminin mesh'ini olağan Skin panelinde bu kemiklere bağla. Kök vertex
+bölgesini baş kemiğine ağırlıklandır; uçlara doğru hareketli kemik ağırlıklarını
+artır. Bu, yeni skin sistemi değildir. Kemikleri kontrolör sürerken aynı
+kemiklere ikinci bir IK/contact writer'ı atanmaz; IK ile poz hazırlama ve
+source-pose eşleme mevcut araçların işidir.
+
+Frequency Hz, damping ratio, tip flexibility, bend limit, root inertia ve
+collision radius'u Apply ile tek Undo'da değiştir. Wind X/Y dünya px/s²,
+gust/frequency/seed deterministik alan, start/end global composition-ms'dir.
+Bunlar v1'de statik tarif parametreleridir; start/end dış kuvvetin zaman
+aralığıdır. Root hareketi authored Timeline anahtarlarından gelir. Rebind için
+önce Enabled'ı kapatıp Apply yap; source poz görünürken tekrar bind et.
+
+Kök noktası sabittir; dünya uzunluğu korunarak segmentler yeniden kurulur.
+Farklı doğal frekanslar uç gecikmesini üretir; kök açısı/ivmesi ve rüzgâr torku
+sönümlü tepkiye girer. 120 Hz mutlak grid, en çok dört saniyelik warmup ve
+kısmi son adım kullanılır. Bu sınırlı hafızalı çizgi-film controller'ıdır:
+uzak geçmişin serbest tepkisi yaklaşık kesilir, sonsuz geçmişin tam fiziksel
+çözümü iddia edilmez. Parametre aralıkları frequency 1–8 Hz, damping .5–1.5,
+en çok 8 zincir × 16 kontrol, her zincirde en çok 8 circle collider'dır.
+
+Renderer hangi kareleri ziyaret etmiş olursa olsun seek aynı sonucu verir.
+Kaynak-only sample cache'i yalnız son sorgulanan immutable scene'e weak bağlıdır;
+en çok 512 zaman, 8 root / 64 circle tutar, DOM/GPU veya per-frame scene JSON
+yoktur. Belge/source kimliği değişince eski sample'lar temizlenir; Undo'nun eski
+sahneyi tutması eski history cache'lerini biriktirmez. SM/stateful spring
+curve geçmişi desteklenmez; authored key bake gerekir. Host'un o andaki root
+veya collider'ı kaynak geçmişinden farklıysa açık diagnostic verilir.
+
+Circle collider center'i kendi layer local px, radius local px'dir; strand
+radius'u dünya ölçüsüne eklenir. Bütün segment-circle uzaklığı sınanır; en
+yakın izinli tangent/endpoint yönüne projekte edilir. Kök içerdeyse veya bend
+limitleriyle çakışmasız şekil yoksa uydurma pose üretilmez; diagnostic ve raster
+hatası döner. Bu, skin vertex/silhouette collision garantisi değildir; radius
+çizilmiş tutamı kapsayacak proxy olarak ayarlanır. Self collision, impulse/friction,
+elliptic/sheared/reflected/tilted metric ve Z'de çarpışma ayrı adapter ister.
+Rüzgârın sürdüğü yüzey/collider, IK veya başka zincir root'unda feedback reddedilir.
+
+Sıra: authored input → F1 → planar secondary → raw contact input üzerinde
+fixed-bone kayıtlarıyla son PivotLink. Önceden çözülmüş rig ikinci kez FK'ya
+uygulanmaz. Skin/render/bounds aynı son map'i alır. Clone ormanındaki node ve
+collider kimlikleri remap edilir; kemik silinirse controller kaldırılır, Undo
+kaynağı geri getirir. Native kaynak/portable sınırları aynı doğrulamayı kullanır.
+
+`bone-strands-2d` mevcut playback sürümlerinde unsupported'tır. Basic runtime
+ve animated SVG reddeder; static SVG seçili kareyi çözer, raster desteklenir.
+Yeni MCP tool veya otomatik dense bake komutu bu profilin parçası değildir.
+
+Görsel kabul: `scripts/perf/strand2d.mjs` gerçek StrandControls, Editor Undo,
+CanvasRenderer ve dokulu weighted mesh kullanır. Rüzgâr X=2500'de 700 ms:
+root (180,40), üç segment 30 px, kök vertex drift 0; tutamın en büyük vertex
+hareketi yaklaşık 42.29 px. Kaynak saç hareket anahtarı yoktur. Wind pulse
+1000 ms'de bittiğinde 6000 ms'de başlangıç pozuna sönümlenir. Apply/Undo/Redo,
+JSON roundtrip ve PNG 360×240 warning 0 doğrulandı. Bu tam karakter/film kabulü
+veya uzaysal saç fiziği değildir.
+
+W1 doğrulama: birleşik `npm test -- --maxWorkers=2` 612 dosya / 4368 test
+geçti; son eklenen parent-metric/driver-plane kontrolüyle odaklı 7 strand +
+3 gerçek GLB loader testi de geçti. Önceki eşzamanlı kontrolün zaman aşımı
+kayıtları başarı sayılmadı; hafif source-validation bağımlılığı ayrıldı ve
+yeniden doğrulandı. MCP/Next derlemeleri ve sibling compatibility kontrolü geçti.
+
 ## Sonraki sıralı teslimler
 
-- **W1:** Kökü sabit, sönümlü ve gecikmeli saç/dal/çim zinciri; rüzgâr, desteklenen
-  collider profili ve deterministik frame/bake davranışı.
 - **Z1:** Sabit topolojili mesh vertex Z, Bend/Twist, perspektif çizim,
   selection/bounds/picking ve flat görünümde Z düzenleme kilidi.
 
-Bu iki satır geliştirme hedefidir, uygulanmış özellik listesi değildir.
+Bu satır geliştirme hedefidir, uygulanmış özellik listesi değildir.

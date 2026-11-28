@@ -354,6 +354,7 @@ export interface Layer {
   twoBoneIK2d?: import('../rig2d/types').TwoBoneIK2D
   /** Explicit planar support and deterministic foot stance source. */
   contactSurface2d?: import('../rig2d/contact2d/types').ContactSurface2D
+  strand2d?: import('../rig2d/strand2d/types').Strand2D
   footContact2d?: import('../rig2d/contact2d/types').FootContact2D
   /** Receiver-owned time-replayed planar coverage, separate from shared art. */
   surfaceInk2d?: import('../animation/surfaceInk2d/types').SurfaceInk2D

@@ -20,6 +20,8 @@ export interface RuntimePackage {
 }
 
 export type RuntimeWarningCode =
+  | 'INVALID_STRAND'
+  | 'REQUIRES_STRAND'
   | 'INVALID_SURFACE_INK'
   | 'REQUIRES_SURFACE_INK'
   | 'REQUIRES_FOOT_CONTACT'

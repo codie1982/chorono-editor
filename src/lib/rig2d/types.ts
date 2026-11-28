@@ -1,3 +1,4 @@
+import { pruneStrand } from './strand2d/validation'
 import type { Layer } from '../types'
 import type { Vec2 } from '../geometry/CoordinateSystem'
 import { pruneFootContacts } from './contact2d/validation'
@@ -40,7 +41,7 @@ export interface TwoBoneIK2D {
 export function pruneDeletedLinks(layer: Layer, deleted: ReadonlySet<string>): Layer {
   const unlink = layer.pivotLink2d && deleted.has(layer.pivotLink2d.driverId)
   const clear = layer.twoBoneIK2d && (deleted.has(layer.twoBoneIK2d.lowerId) || deleted.has(layer.twoBoneIK2d.targetId))
-  const retained=pruneFootContacts(layer,deleted)
+  const retained=pruneStrand(pruneFootContacts(layer,deleted),deleted)
   if (!unlink && !clear) return retained
   return { ...retained, ...(unlink ? { pivotLink2d: undefined } : {}), ...(clear ? { twoBoneIK2d: undefined } : {}) }
 }

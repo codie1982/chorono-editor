@@ -77,10 +77,12 @@ export function assertLinkPlan(layers: readonly Layer[], before: readonly Layer[
 
 /** Final frame projection after timeline, binding and expression evaluation.
  * Reuses the supplied map when no links exist. The optional observer receives
- * one parent-local result per IK owner, including invalid imported chains. */
+ * one parent-local result per IK owner, including invalid imported chains.
+ * fixed contains already solved secondary-motion bones; external followers
+ * still consume their supplied final pose. IK pairs cannot be fixed partially. */
 export function applyPivotLinks(layers: readonly Layer[], base: OverrideMap,
   report?: (owner: Layer, result: LocalIKDiagnostic) => void,
-  singularParent?: (id: string) => boolean): OverrideMap {
+  singularParent?: (id: string) => boolean, fixed?: ReadonlySet<string>): OverrideMap {
   const plan = linkPlan(layers)
   if (!plan) return base
   for (const id of Array.from(plan.invalid)) {
@@ -96,6 +98,7 @@ export function applyPivotLinks(layers: readonly Layer[], base: OverrideMap,
     result.set(prefix + 'rotationDeg', pose.angle)
   }
   for (const id of plan.order) {
+    if(fixed?.has(id))continue
     const layer = plan.byId.get(id)!
     const driver = plan.links.get(id), lower = plan.pairs.get(id)
     if (!driver && !lower) continue

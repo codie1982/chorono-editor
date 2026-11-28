@@ -1,3 +1,6 @@
+import { createEvaluatedWorldMatrixResolver } from '../geometry/evaluatedWorldMatrix'
+import { evaluateStrands } from '../rig2d/strand2d/frame'
+import { applyPivotLinks } from '../rig2d/frame'
 import { evaluateRigFrame } from '../rig2d/evaluateRigFrame'
 import type { IKDiagnostics } from '../rig2d/diagnostics'
 import type { ChronoScene } from '../types'
@@ -17,11 +20,15 @@ export interface SceneFrameOptions extends Omit<ExpressionClock, 'globalTimeMs'>
   readonly paramValues?: ParamValueMap
 }
 export interface SceneFrameResult extends SceneDriverResult {
+  readonly strandPoses?:readonly import('../rig2d/strand2d/types').StrandPose[]
+  readonly strandIssues?:readonly import('../rig2d/strand2d/types').StrandIssue[]
   readonly footContacts?:readonly import('../rig2d/contact2d/types').FootContactState[]
   readonly contactIssues?:readonly import('../rig2d/contact2d/types').FootContactIssue[]
   readonly ikDiagnostics: IKDiagnostics
   readonly paramValues: ParamValueMap
-  /** Evaluated local channels before pivot links and IK, borrowed from this frame. */
+  /** Pre-solve channels after contact goals/pelvis, for constraint orchestration. */
+  readonly rigConstraintOverrides:OverrideMap
+  /** Authored local channels before contact, pivot links and IK. Borrowed. */
   readonly rigSourceOverrides: OverrideMap
   readonly wireSourceOverrides: OverrideMap
 }
@@ -31,7 +38,7 @@ export interface SceneFrameResult extends SceneDriverResult {
  * linear bindings → jointly planned Wire/live-expression drivers → rigid pivot links and two-bone IK. Does not advance a clock, SM or event
  * queue and never writes source/history. Hosts own any stateful base/parameters;
  * offline renderer/export uses explicit time and authored defaults. */
-export function evaluateSceneFrame(scene: ChronoScene, timeMs: number, options: SceneFrameOptions = {}): SceneFrameResult {
+function evaluateAuthoredFrame(scene: ChronoScene, timeMs: number, options: SceneFrameOptions = {}): SceneFrameResult {
   const base = modelContentFrame(scene, timeMs, options.baseOverrides ?? evaluateTimelines(scene.timelines, timeMs, options.externalTime))
   const paramValues = options.paramValues ?? buildParamValues(scene.parameters ?? [], new Map())
   const parameters = applyParamBindingsToOverrides(scene.layers, paramValues, modelContentClock(scene, timeMs, base))
@@ -42,4 +49,18 @@ export function evaluateSceneFrame(scene: ChronoScene, timeMs: number, options: 
   const rig = evaluateRigFrame(scene, timeMs, rigSourceOverrides)
   return { ...evaluated, ...rig, rigSourceOverrides,
     wireSourceOverrides: bindings, paramValues }
+}
+
+/** Shared frame plus deterministic bone/skin secondary motion. Authored input
+ * history is evaluated without recursively invoking strands or ticking host
+ * clocks. This preserves the ordinary no-strand return contract/map identity. */
+export function evaluateSceneFrame(scene:ChronoScene,timeMs:number,options:SceneFrameOptions={}):SceneFrameResult {
+  const frame=evaluateAuthoredFrame(scene,timeMs,options)
+  if(!scene.layers.some(l=>l.strand2d?.enabled))return frame
+  const secondary=evaluateStrands(scene,timeMs,frame.overrides,t=>evaluateAuthoredFrame(scene,t).overrides)
+  const input=new Map(frame.rigConstraintOverrides)
+  for(const id of Array.from(secondary.fixed))for(const field of ['x','y','rotationDeg']){const key='layers.'+id+'.transform.'+field;input.set(key,secondary.overrides.get(key)!)}
+  const world=createEvaluatedWorldMatrixResolver(scene,timeMs,frame.overrides)
+  return {...frame,overrides:secondary.fixed.size?applyPivotLinks(scene.layers,input,undefined,id=>{const parent=scene.layers.find(l=>l.id===id);return !!parent&&Math.abs(world(parent).determinant())<1e-9},secondary.fixed):frame.overrides,
+    strandPoses:secondary.poses,strandIssues:secondary.issues}
 }

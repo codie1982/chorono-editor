@@ -1,4 +1,5 @@
 'use client'
+import { makeStrandCommand,type StrandEdit } from '@/lib/rig2d/strand2d'
 import { useCallback, useEffect, useState } from 'react'
 import type { ChronoScene, Layer } from '@/lib/types'
 import type { ExternalTimelineTime } from '@/lib/evaluator'
@@ -33,7 +34,7 @@ export function acceptsPivotPick(pick: PivotPick, owner: Layer, candidate: Layer
 /** Own a transient viewport pick for the inspected layer. IK captures its lower
  * segment first and commits once on the target click. Escape, owner/document
  * changes, leaving the tab and playback discard the pending pick without Undo. */
-export function usePivotPicking(scene: ChronoScene, owner: Layer | null, timeMs: number, frame: Pick<SceneFrameResult, 'overrides' | 'ikDiagnostics' | 'rigSourceOverrides' | 'footContacts' | 'contactIssues'>,
+export function usePivotPicking(scene: ChronoScene, owner: Layer | null, timeMs: number, frame: Pick<SceneFrameResult, 'overrides' | 'ikDiagnostics' | 'rigSourceOverrides' | 'footContacts' | 'contactIssues' | 'strandIssues'>,
   dispatch: (cmd: EditorCommand) => void, isBusy: () => boolean, document: AbortSignal, disabled: boolean, clock: ExternalTimelineTime | null, autoKey: boolean) {
   const [pending, setPending] = useState<PivotPick | null>(null)
   const [error, setError] = useState('')
@@ -85,7 +86,8 @@ export function usePivotPicking(scene: ChronoScene, owner: Layer | null, timeMs:
     catch(issue){setError(issue instanceof Error?issue.message:String(issue))}
   }
   const ink=(layerId:string,action:SurfaceInkEdit)=>{if(document.aborted)return;try{if(disabled||isBusy())throw new Error('Finish playback or the current edit first.');dispatch(makeSurfaceInkCommand(scene,layerId,action));cancel()}catch(issue){setError(issue instanceof Error?issue.message:String(issue))}}
-  return { pick, begin, choose, cancel, apply, contact, ink, timeMs, footContacts:frame.footContacts??[],contactIssues:frame.contactIssues??[],disabled, error, unlinkEdits }
+  const strand=(layerId:string,action:StrandEdit)=>{if(document.aborted)return;try{if(disabled||isBusy())throw new Error('Finish playback or the current edit first.');dispatch(makeStrandCommand(scene,layerId,action,frame.overrides));cancel()}catch(issue){setError(issue instanceof Error?issue.message:String(issue))}}
+  return { strand,strandIssues:frame.strandIssues??[],pick, begin, choose, cancel, apply, contact, ink, timeMs, footContacts:frame.footContacts??[],contactIssues:frame.contactIssues??[],disabled, error, unlinkEdits }
 }
 
 export type PivotPicking = ReturnType<typeof usePivotPicking>

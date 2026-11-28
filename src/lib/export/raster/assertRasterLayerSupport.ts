@@ -1,3 +1,5 @@
+import { evaluateSceneFrame } from '../../runtime/evaluateSceneFrame'
+import { assertSceneStrands } from '../../rig2d/strand2d/validation'
 import { assertSceneSurfaceInk } from '../../animation/surfaceInk2d'
 import type {ChronoScene} from '../../types'
 import {rendererRegistry,type LayerRendererRegistry} from '../../registry'
@@ -23,6 +25,8 @@ export function assertRasterLayerSupport(scene:ChronoScene,registry:Pick<LayerRe
   assertBooleanOutput(scene)
   assertDepth25DScene(scene)
   assertSceneContacts(scene)
+  assertSceneStrands(scene)
+  if(scene.layers.some(l=>l.strand2d?.enabled)){const issues=evaluateSceneFrame(scene,timeMs).strandIssues;if(issues?.length)throw new Error('Invalid spring strand: '+issues.map(i=>i.message).join('; '))}
   assertSceneSurfaceInk(scene)
   if(overrides)assertFootContactOutput(scene,timeMs,overrides)
   for (const layer of scene.layers) if (layer.mesh2d?.skin) {

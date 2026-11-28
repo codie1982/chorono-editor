@@ -73,6 +73,7 @@ const SUPPORTED = new Set<Layer['type']>(['shape', 'path', 'spline', 'text', 'gr
  * dense conversion. Unsupported layer kinds retain their existing warnings. */
 export function exportSVG(scene: ChronoScene, opts: SVGExportOptions = {}): SVGExportResult {
   if(scene.layers.some(l=>l.surfaceInk2d?.enabled))throw new Error('SVG cannot render dynamic surface coverage. Use raster output.')
+  if(opts.animated&&scene.layers.some(l=>l.strand2d?.enabled))throw new Error('Animated SVG cannot evaluate automatic strands. Use raster output or bake bone motion.')
   if(opts.animated&&scene.layers.some(l=>l.footContact2d?.plants.length))throw new Error('Animated SVG cannot evaluate foot contacts. Use raster output or bake the constrained motion.')
   if (scene.composition.depth25d?.enabled) throw new Error('SVG output does not support the 2.5D perspective camera. Use raster output or return to flat 2D.')
   assertBooleanOutput(scene)
@@ -87,6 +88,7 @@ export function exportSVG(scene: ChronoScene, opts: SVGExportOptions = {}): SVGE
   if (opts.animated && scene.timelines.some(timeline => timeline.tracks.some(track => track.keyframes.length && /\.style\.fill\.image\./.test(track.target)))) warnings.push('Animated SVG freezes image placement at timeMs; image offset, scale and rotation keys require raster/sequence output.')
   const gradients = new GradientRegistry()
   const frame = evaluateSceneFrame(scene,timeMs)
+  if(frame.strandIssues?.length)throw new Error('Invalid spring strand: '+frame.strandIssues.map(p=>p.message).join('; '))
   if(frame.contactIssues?.length)throw new Error('Invalid foot contact: '+frame.contactIssues.map(p=>p.message).join('; '))
   const overrides = frame.overrides
   scene = materializeRenderScene(scene, overrides)

@@ -1,3 +1,4 @@
+import { assertSceneStrands } from '../../rig2d/strand2d/validation'
 import { assertEditableImages } from '../../asset/imageDocument/validation'
 import { assertSceneContacts } from '../../rig2d/contact2d/validation'
 import { assertSceneSurfaceInk } from '../../animation/surfaceInk2d'
@@ -61,6 +62,7 @@ export function executeAuthoredCommand(command: EditorCommand, before: ChronoSce
   assertDepth25DScene(next)
   assertEditableImages(next.assets)
   assertSceneContacts(next)
+  assertSceneStrands(next)
   assertSceneSurfaceInk(next)
   assertBooleanOutput(next)
   assertScenePropertyExpressions(next)

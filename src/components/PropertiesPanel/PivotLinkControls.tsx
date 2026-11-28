@@ -1,4 +1,5 @@
 'use client'
+import { StrandControls } from './StrandControls'
 
 import { useEffect } from 'react'
 import { DocumentationHelp } from '@/components/help/DocumentationHelp'
@@ -107,6 +108,7 @@ export function PivotLinkControls({ layer, scene, picking, diagnostics = EMPTY_I
     </div>}
     {!ik && hasInvalidPivotLink(scene.layers, layer.id) && <p role="status" className="text-amber-300">Link or IK is inactive. Keep the joints and target in the same group, or remove the affected relationship.</p>}
     {error && <p role="alert" className="text-amber-300">{error}</p>}
+    <StrandControls layer={layer} scene={scene} picking={picking}/>
     <FootContactControls key={layer.id} layer={layer} scene={scene} picking={picking}/>
   </div>
 }
