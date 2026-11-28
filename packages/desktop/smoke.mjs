@@ -3893,6 +3893,103 @@ async function exerciseUvMip(application, page, profile, screenshot, previousPro
   console.log('UV mip clearance: distinct per-tile pixel gaps and borders, preserved area, Cancel/Undo/Redo, Checker GLB and portable reopen verified.')
 }
 
+/** T39/T40 exercise the actual worker, draft preview, and exported mesh. */
+async function exerciseUvPackCheckpoint(application, page, profile, screenshot, previousProject) {
+  const name = 'UV pack checkpoint'
+  const { mode, go, exportPatch } = await openUvVerificationPatch(application, page, profile, name, 'PackNotch', uvPackFixture())
+  const baseline = await exportPatch('uv-checkpoint-source.glb')
+  await go('UV')
+  const uv = page.getByRole('region', { name: 'UV inspector', exact: true })
+  const pack = uv.getByRole('region', { name: 'Pack UV Islands', exact: true })
+  const atlas = page.getByRole('region', { name: 'UV layout', exact: true })
+  const status = pack.getByRole('status', { name: 'Pack search progress', exact: true })
+  const hash = pack.locator('output[aria-label="Pack layout hash"]')
+  const button = label => pack.getByRole('button', { name: label, exact: true })
+  const box = label => pack.getByRole('textbox', { name: label, exact: true })
+  const point = async () => {
+    const corner = atlas.locator('[data-uv-point="p0"]')
+    await corner.waitFor({ state: 'attached' })
+    return [Number(await corner.getAttribute('cx')), Number(await corner.getAttribute('cy'))]
+  }
+  const start = () => button('Preview pack').click()
+  const expectPhase = text => status.getByText(text).waitFor()
+  const stop = async () => {
+    await button('Stop pack search').click()
+    await expectPhase(/^Stopped ·/)
+    return Number((await status.innerText()).match(/([0-9]+) candidates? checked/)?.[1])
+  }
+  await page.getByRole('region', { name: '3D viewport 1', exact: true }).getByRole('button', { name: 'Frame selection', exact: true }).click()
+  if (!(await button('Preview pack').isVisible())) await pack.locator('summary').first().click()
+  await enterNumber(box('Pack texture width'), 4096)
+  await enterNumber(box('Pack texture height'), 4096)
+  await pack.getByText('Region and search', { exact: true }).click()
+  await pack.getByRole('combobox', { name: 'Pack search mode', exact: true }).selectOption('quality')
+  await enterNumber(box('Pack seed'), 73)
+  await enterNumber(box('Candidate budget'), 12)
+  const source = await point()
+  await start()
+  await expectPhase('Candidate budget reached · 12 candidates checked · seed 73')
+  const repeatableHash = await hash.innerText(), repeatablePoint = await point()
+  assert.match(repeatableHash, /^[a-f0-9]{16}$/)
+  assert.notDeepEqual(repeatablePoint, source)
+  await button('Cancel pack').click()
+  assert.deepEqual(await point(), source)
+  await start()
+  await expectPhase('Candidate budget reached · 12 candidates checked · seed 73')
+  assert.equal(await hash.innerText(), repeatableHash)
+  assert.deepEqual(await point(), repeatablePoint)
+  await button('Cancel pack').click()
+
+  await enterNumber(box('Candidate budget'), 256)
+  await enterNumber(box('Pack time limit (s)'), .01)
+  await start()
+  await expectPhase(/^Time limit reached ·/)
+  await button('Cancel pack').click()
+  assert.deepEqual(await point(), source)
+  await enterNumber(box('Pack time limit (s)'), 20)
+  await start()
+  await expectPhase(/^Best valid candidate/)
+  const stopped = await stop()
+  assert.ok(stopped > 0 && stopped < 256)
+  const firstHash = await hash.innerText()
+  assert.equal(await button('Apply best').isEnabled(), true)
+  await button('Continue pack search').click()
+  await expectPhase(/^Searching ·/)
+  await status.getByText(/candidates? checked/).waitFor()
+  await page.waitForFunction(previous => {
+    const text = document.querySelector('[aria-label="Pack search progress"]')?.textContent
+    return Number(text?.match(/([0-9]+) candidates? checked/)?.[1]) > previous
+  }, stopped)
+  const resumed = await stop()
+  assert.ok(resumed > stopped && resumed < stopped + 256)
+  const finalPoint = await point()
+  assert.notDeepEqual(finalPoint, source)
+  assert.match(firstHash, /^[a-f0-9]{16}$/)
+  if (screenshot) {
+    await button('Apply best').scrollIntoViewIfNeeded()
+    await page.screenshot({ path: join(desktopOutput, '3d-uv-pack-checkpoint.png'), animations: 'disabled' })
+  }
+  await button('Apply best').click()
+  await page.getByRole('button', { name: 'Undo', exact: true }).last().press('Enter')
+  assert.deepEqual(await point(), source)
+  await page.getByRole('button', { name: 'Redo', exact: true }).last().press('Enter')
+  assert.deepEqual(await point(), finalPoint)
+  const output = await exportPatch('uv-pack-checkpoint.glb')
+  assert.deepEqual(output.stream.map(item => item.position), baseline.stream.map(item => item.position))
+  assert.notDeepEqual(output.stream.map(item => item.uv), baseline.stream.map(item => item.uv))
+  assert.equal(glbDrawUvArea(output.stream), glbDrawUvArea(baseline.stream))
+  assert.deepEqual([20 + output.stream[0].uv[0] * 280, 20 + output.stream[0].uv[1] * 280], finalPoint)
+  const material = output.glb.materials[output.primitive.material].pbrMetallicRoughness
+  assert.deepEqual(await readGlbImagePixels(page, output.path, output.glb, material.baseColorTexture, [[16, 16], [48, 16]]),
+    [[19, 52, 74, 255], [242, 241, 208, 255]])
+  if (screenshot) await writeFile(join(desktopOutput, 'uv-pack-checkpoint.glb'), output.bytes)
+
+  await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
+  await mode('2D Graphics')
+  await openUvVerificationProject(page, previousProject)
+  console.log(`UV pack checkpoint: Stop at ${stopped}, Continue and Stop at ${resumed}, seed 73 hash ${repeatableHash}, Cancel, Undo/Redo and Checker GLB verified.`)
+}
+
 /** Verify the 2D rail's keyboard navigation, menu parity and left popover. */
 async function exerciseDesktopChrome(application, page, screenshot) {
   const menuBar = page.getByRole('navigation', { name: 'Application menu' })
@@ -4371,6 +4468,7 @@ async function smoke() {
     await exerciseUvUdim(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
     await exerciseUvGroups(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
     await exerciseUvMip(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
+    await exerciseUvPackCheckpoint(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
     await page.getByRole('status', { name: 'Local recovery' }).filter({ hasText: 'Saved locally' }).waitFor()
     await application.close()
     application = undefined

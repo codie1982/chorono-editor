@@ -447,8 +447,8 @@ payını, kaplanan alanı ve denenen konum sayısını gösterir.
 Arama iki deterministik ada sıralaması ve en çok 100.000 konum dener.
 Sığılamadığında mevcut texel yoğunluğu korunur ve tanı gösterilir.
 **Apply pack** geçerli tam yerleşimi tek Undo adımında yazar.
-**Cancel pack** ve Esc önizlemeyi kaldırır. **Stop pack search** bu
-teslimde Worker'ı kapatıp devam eden aramayı iptal eder.
+**Cancel pack** ve Esc önizlemeyi kaldırır. Quick modunda **Stop pack
+search** henüz devam eden aramayı iptal eder.
 Materyal önizlemesi mevcut dokuyu paketlenen koordinatlarla örnekler.
 P4, mevcut dokunun yeni UV düzenine yeniden yansıtılmasını ele alır.
 
@@ -560,5 +560,34 @@ hesaptır. Ada kimliğini koruyan dilation ve mip görüntü üretimi P4'ün
 kullanılır. Sonuç GLB'ye UV koordinatları olarak aktarılır ve mevcut
 doku örnekleyici ayarlarıyla görüntülenir.
 
-P2'de süre sınırı veya Stop sonrası en iyi geçerli önizleme, seed ile
-tekrar üretim ve Headus karşılaştırması sıradadır.
+
+## P2 beşinci teslim · Seed, durdurma ve geçerli pack checkpoint'i
+
+**UV → Pack UV Islands → Region and search → Pack search mode**
+altından **Quality** seç. **Pack seed**, **Candidate budget** ve
+**Pack time limit (s)** değerlerini gir. **Preview pack** önce kutu alanı
+ve en uzun kenara göre iki yerleşim sırası dener. Sonraki sıralarda
+ada boyutu önceliği seed, aday sırası ve kalıcı ada kimliği ile değişir.
+Konum sabiti ve az sayıda izinli tile baştan yerleştirilir. **Quick**
+önceki iki sıralı aramada ilk geçerli yerleşimi döndürür.
+
+Her tamamlanan aday mevcut UV doğrulayıcısına girer. Geçerli adaylar
+kullanılan hedef doku piksel maliyeti, kaplanan dikdörtgen alan ve UV
+hareketi sırasıyla karşılaştırılır. Skorlar eşitse önceki aday korunur.
+İlerleme, tamamlanan aday sayısını, en iyi geçerli adayın yaşını ve
+yerleşim hash'ini gösterir. Seed, algoritma sürümü, kaynak ve seçenek
+hash'i, aday sayacı ve doğrulanmış en iyi yerleşim Worker çıktısında
+saklanır. Yarım kalan aday sayaçta yer almaz. Aynı build'de aynı
+tamamlanan aday bütçesi, zamana bağlı farklı kesilme noktaları hariç,
+aynı aday sırasını ve sonucu verir.
+
+**Stop pack search** Worker'ı durdurup son doğrulanmış önizlemeyi
+korur. Süre bittiğinde de en iyi geçerli yerleşim kalır. **Continue
+pack search** aynı kaynak snapshot'ında sayaçtan devam eder ve yeni
+bir aday bütçesi kullanır. **Apply best** sonucu tek Undo adımında
+yazar. **Cancel pack** ve Esc önizlemeyi ve arama kaydını kaldırır.
+Kaynak, UV seçimi veya atlas ölçüsü değişirse eski sonuç Apply alamaz.
+Geçerli aday bulunamadığında mevcut koordinatlar korunur. Arama kaydı
+proje verisi ve GLB dışında, UV çalışma alanının oturumunda tutulur.
+
+P2'de kontrollü Headus karşılaştırması sıradadır.

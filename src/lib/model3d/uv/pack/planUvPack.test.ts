@@ -2,14 +2,15 @@ import { describe, expect, it } from 'vitest'
 import type { UvPoint } from '../modelUvChannels'
 import { buildUvTopology, type UvMeshFace } from '../uvTopology'
 import { uvFaceTriangles } from '../uvWinding'
-import { planUvPack, type UvPackOptions } from './planUvPack'
+import { planUvPack, prepareUvPack, type UvPackOptions } from './planUvPack'
 import { packRectangle, rotatePackShape, translatePackShape, uvPackShape } from './uvPackGeometry'
 import { rasterizePackShape, UvPackRaster } from './UvPackRaster'
-import { searchUvPack } from './searchUvPack'
+import { searchUvPack, searchUvPackPass } from './searchUvPack'
 import { validateUvPack } from './validateUvPack'
 import { inspectUvQuality } from '../quality/inspectUvQuality'
 import { createUvRigidGroup } from './uvPackGroups'
 import { planUvStack } from './planUvStack'
+import { runUvPackSearch, type UvPackSearchUpdate } from './runUvPackSearch'
 import { uvPackClearance, type UvPackMipSettings } from './uvPackClearance'
 import { setUvPackGroups, setUvPackPolicy, setUvPackTile, uvPackPolicyForFaces, uvPackPolicyIndex, validUvPacking } from './uvPackingSource'
 import { uvTileForPoints } from '../uvTiles'
@@ -317,5 +318,65 @@ describe('UV pack mip clearance', () => {
     expect(result.placements[0].tile).toBe(1001)
     expect(() => planUvPack({ ...source, packing, options: { ...options, mip, targetTiles: [1002] } }))
       .toThrow('17 px border margin leaves no room in UV tile 1002')
+  })
+})
+
+
+describe('seeded UV pack search checkpoints', () => {
+  const settings = { seed: 73, candidates: 20, seconds: 2 }
+  const observer = () => ({ report: () => undefined, now: () => 0, yieldControl: async () => undefined })
+
+  it('evaluates better candidates and reproduces the exact cursor, layout and hash after resuming', async () => {
+    const source = { ...fixture([
+      rect(1200, 850, [160, 32]), rect(680, 1300, [2010, 160]), rect(480, 900, [1670, 1800]),
+      rect(630, 570, [40, 2250]), rect(600, 1080, [1200, 2900]), rect(780, 400, [2700, 2300]),
+    ]), options: { ...options, rotate: true } }
+    const quick = await runUvPackSearch(source, { ...settings, candidates: 1 }, observer())
+    const full = await runUvPackSearch(source, settings, observer())
+    const split = await runUvPackSearch(source, { ...settings, candidates: 6 }, observer())
+    const resumed = await runUvPackSearch(source, { ...settings, candidates: 14 }, observer(), split.checkpoint)
+    expect(full.checkpoint.completed).toBe(20)
+    expect(resumed).toEqual(full)
+    expect(full.checkpoint.best?.score[1]).toBeLessThan(quick.checkpoint.best!.score[1])
+    expect(full.checkpoint.improvements.length).toBeGreaterThan(1)
+    const { input } = prepareUvPack(source)
+    const sequence = (seed: number) => [2, 3, 4, 5].map(index => searchUvPackPass(input, index, seed, () => false).placements)
+    expect(sequence(settings.seed)).toEqual(sequence(settings.seed))
+    expect(sequence(8)).not.toEqual(sequence(settings.seed))
+    expect(() => JSON.stringify(full.checkpoint)).not.toThrow()
+  })
+
+  it('publishes only complete validated layouts and retains the latest checkpoint at a deadline', async () => {
+    const source = { ...fixture([rect(320, 400, [800, 512]), rect(380, 200, [1472, 384])]), options }
+    let now = 0
+    const checkpoints: UvPackSearchUpdate[] = []
+    const stopped = await runUvPackSearch(source, { ...settings, seconds: .01 }, {
+      report: update => checkpoints.push(update), now: () => now, yieldControl: async () => { now += 20 },
+    })
+    expect(stopped.end).toBe('deadline')
+    expect(stopped.checkpoint).toEqual(checkpoints[0].checkpoint)
+    expect(stopped.checkpoint.completed).toBe(1)
+    expect(stopped.checkpoint.best?.result.placements).toHaveLength(2)
+    expect(stopped.checkpoint.best?.result.minimumGap?.pixels).toBeGreaterThanOrEqual(8)
+    expect(source.topology.faces.get('f0')!.corners[0].uv).toEqual([800 / 4096, 512 / 4096])
+
+    const timedOut = await runUvPackSearch(source, { ...settings, seconds: .01 }, {
+      ...observer(), now: () => { now += 20; return now },
+    })
+    expect(timedOut).toMatchObject({ end: 'deadline', checkpoint: { completed: 0, attempts: 0 } })
+    expect(timedOut.checkpoint.best).toBeUndefined()
+    const impossible = await runUvPackSearch({ ...source, options: { ...options, region: [0, 0, .01, .01] } }, settings, observer())
+    expect(impossible.checkpoint.completed).toBe(20)
+    expect(impossible.checkpoint.best).toBeUndefined()
+  })
+
+  it('rejects stale settings, changed UV source and invalid saved placements', async () => {
+    const source = { ...fixture([rect(320, 400, [800, 512]), rect(380, 200, [1472, 384])]), options }
+    const { checkpoint } = await runUvPackSearch(source, { ...settings, candidates: 2 }, observer())
+    const changed = { ...source, topology: applyPoints(source.topology, { p0: [.1, .1] }) }
+    await expect(runUvPackSearch(changed, settings, observer(), checkpoint)).rejects.toThrow('different source')
+    await expect(runUvPackSearch(source, { ...settings, seed: 74 }, observer(), checkpoint)).rejects.toThrow('different source')
+    const best = { ...checkpoint.best!, placements: checkpoint.best!.placements.slice(1) }
+    await expect(runUvPackSearch(source, settings, observer(), { ...checkpoint, best })).rejects.toThrow('checkpoint is invalid')
   })
 })

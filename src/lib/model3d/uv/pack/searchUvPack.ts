@@ -1,3 +1,4 @@
+import { hashCanonicalRecords } from '../../../hash/CanonicalRecordHash'
 import type { UvPoint } from '../modelUvChannels'
 import { packBoundsDistance, rotatePackPoint, rotatePackShape, translatePackShape, type PackRect, type PackShape, type PackTurn } from './uvPackGeometry'
 import { packPairFits, PACK_PIXEL_TOLERANCE, type PackFootprint } from './validateUvPack'
@@ -39,32 +40,50 @@ interface Candidate {
   readonly shape: PackShape
 }
 
-interface SearchBudget { attempts: number; remaining: number }
+interface SearchBudget { attempts: number; remaining: number; expired?: () => boolean }
 interface PreparedBin extends UvPackBin { raster: UvPackRaster; placed: PackShape[] }
 const MAX_GRID_TRIES_PER_TURN = 4096
 const MAX_ANCHORS_PER_AXIS = 48
-const SEARCH_BUDGET = 100_000
+export const UV_PACK_PLACEMENT_BUDGET = 100_000
 
 /** Deterministic greedy search with two stable island orders. Grid proposals
  * use conservative footprints; exact contact candidates supplement the grid
  * near holes, notches and tile borders. Every trial is tested at full pixel
  * precision. Failure means no complete layout was found in the search budget. */
 export function searchUvPack(input: UvPackSearchInput): { placements?: readonly UvPackPlacement[]; attempts: number } {
-  const budget: SearchBudget = { attempts: 0, remaining: SEARCH_BUDGET }
-  const dimensions = (shape: PackShape) => [shape.bounds[2] - shape.bounds[0], shape.bounds[3] - shape.bounds[1]] as const
-  const byId = (a: PackFootprint, b: PackFootprint) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0
-  const byBox = (a: PackFootprint, b: PackFootprint) => {
-    const [aw, ah] = dimensions(a.shape), [bw, bh] = dimensions(b.shape)
-    return bw * bh - aw * ah || byId(a, b)
-  }
-  const bySpan = (a: PackFootprint, b: PackFootprint) => Math.max(...dimensions(b.shape)) - Math.max(...dimensions(a.shape)) || byBox(a, b)
-  const byConstraints = (a: UvPackItem, b: UvPackItem) => Number(!!b.anchor) - Number(!!a.anchor) || a.tiles.length - b.tiles.length
-  for (const compare of [byBox, bySpan]) {
-    if (!budget.remaining) break
-    const placements = packInOrder(input, [...input.moving].sort((a, b) => byConstraints(a, b) || compare(a, b)), budget)
+  const budget: SearchBudget = { attempts: 0, remaining: UV_PACK_PLACEMENT_BUDGET }
+  for (let index = 0; index < 2 && budget.remaining; index++) {
+    const placements = packInOrder(input, packOrder(input.moving, index, 0), budget)
     if (placements) return { placements, attempts: budget.attempts }
   }
   return { attempts: budget.attempts }
+}
+
+/** Run one bounded candidate. An interrupted candidate returns no layout,
+ * even if its last partial island placement would satisfy local clearance. */
+export function searchUvPackPass(input: UvPackSearchInput, index: number, seed: number, expired: () => boolean) {
+  const budget: SearchBudget = { attempts: 0, remaining: UV_PACK_PLACEMENT_BUDGET, expired }
+  const placements = packInOrder(input, packOrder(input.moving, index, seed), budget)
+  return { placements, attempts: budget.attempts }
+}
+
+/** Start with established box and span priorities. Later candidates perturb
+ * size ordering with a counter-based seed keyed by candidate and stable ID.
+ * Resume needs only the next candidate index. Anchors and tile scarcity
+ * always precede the size priority. */
+function packOrder(items: readonly UvPackItem[], index: number, seed: number): UvPackItem[] {
+  const entries = items.map(item => {
+    const [l, b, r, t] = item.shape.bounds
+    const area = (r - l) * (t - b), span = Math.max(r - l, t - b)
+    const fraction = index < 2 ? 0 : Number.parseInt(hashCanonicalRecords('uv-pack-order-v1',
+      [item.id, String(index), String(seed)]).slice(0, 8), 16) / 0x100000000
+    const priority = index === 0 ? area : index === 1 ? span
+      : (index % 2 ? span : area) * (.45 + 1.1 * fraction)
+    return { item, area, priority }
+  })
+  return entries.sort((a, b) => Number(!!b.item.anchor) - Number(!!a.item.anchor)
+    || a.item.tiles.length - b.item.tiles.length || b.priority - a.priority || b.area - a.area
+    || (a.item.id < b.item.id ? -1 : a.item.id > b.item.id ? 1 : 0)).map(({ item }) => item)
 }
 
 /** Install fixed shapes once per pass. Candidate variants are prepared on
@@ -79,6 +98,7 @@ function packInOrder(input: UvPackSearchInput, moving: readonly UvPackItem[], bu
   })
   const result: UvPackPlacement[] = []
   for (const item of moving) {
+    if (budget.expired?.()) return undefined
     const eligible = bins.filter(bin => item.tiles.includes(bin.tile)).sort(compareBins)
     let accepted = false
     for (const bin of eligible) {
@@ -117,12 +137,13 @@ function comparePosition(a: Candidate, b: Candidate): number {
  * the mask rejects the point or the candidate exceeds the tile bounds. */
 function choosePlacement(item: UvPackItem, turn: PackTurn, { usable, raster, placed, tile, gap }: PreparedBin,
   budget: SearchBudget): Candidate | undefined {
+  if (budget.expired?.()) return undefined
   const rotated = rotatePackShape(item.shape, turn)
   const [l, b, r, t] = rotated.bounds, width = r - l, height = t - b
   const [minX, minY, right, top] = usable, maxX = right - width, maxY = top - height
   if (maxX + PACK_PIXEL_TOLERANCE < minX || maxY + PACK_PIXEL_TOLERANCE < minY || !budget.remaining) return
   const local = translatePackShape(rotated, -l, -b), cell = raster.cell
-  const remaining = (): boolean => budget.remaining > 0
+  const remaining = (): boolean => budget.remaining > 0 && (budget.attempts % 32 !== 0 || !budget.expired?.())
   const spend = () => { budget.attempts++; budget.remaining-- }
   const candidate = (x: number, y: number): Candidate | undefined => {
     const bounds: PackRect = [x, y, x + width, y + height]

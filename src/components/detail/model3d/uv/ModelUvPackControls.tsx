@@ -1,8 +1,9 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { PackRect } from '@/lib/model3d/uv/pack/uvPackGeometry'
 import type { UvPackOptions } from '@/lib/model3d/uv/pack/planUvPack'
+import { MAX_PACK_CANDIDATES, MAX_PACK_SEARCH_SECONDS, MAX_PACK_SEED } from '@/lib/model3d/uv/pack/runUvPackSearch'
 import { MAX_UV_PACK_FOOTPRINT_SCALE, MAX_UV_PACK_MIP, type UvPackMipSettings } from '@/lib/model3d/uv/pack/uvPackClearance'
 import type { ModelUvChannel, ModelUvEdit } from '@/lib/model3d/uv/modelUvChannels'
 import type { UvTopology } from '@/lib/model3d/uv/uvTopology'
@@ -29,6 +30,10 @@ export function ModelUvPackControls({ projection, channel, topology, disabled, o
   const [mipLevel, setMipLevel] = useState(0)
   const [footprintScale, setFootprintScale] = useState(1)
   const [rasterCell, setRasterCell] = useState(16)
+  const [quality, setQuality] = useState(false)
+  const [seed, setSeed] = useState(1)
+  const [candidates, setCandidates] = useState(32)
+  const [seconds, setSeconds] = useState(5)
   const [scalePercent, setScalePercent] = useState(100)
   const [target, setTarget] = useState<number>()
   const [customRegion, setCustomRegion] = useState(false)
@@ -95,16 +100,28 @@ export function ModelUvPackControls({ projection, channel, topology, disabled, o
         <ModelNumber label="Raster cell (px)" value={rasterCell} min={1} max={512} step={1} disabled={locked}
           onChange={value => setRasterCell(Math.round(value))} />
         <ModelNumber label="Scale unlocked islands (%)" value={scalePercent} min={1} max={400} step={1} disabled={locked} onChange={setScalePercent} />
+        <label className={styles.field}>Pack search mode<select value={quality ? 'quality' : 'quick'} disabled={locked}
+          onChange={event => setQuality(event.target.value === 'quality')}>
+          <option value="quick">Quick</option><option value="quality">Quality</option>
+        </select></label>
+        {quality && <>
+          <ModelNumber label="Pack seed" value={seed} min={0} max={MAX_PACK_SEED} step={1} disabled={locked} onChange={value => setSeed(Math.round(value))} />
+          <ModelNumber label="Candidate budget" value={candidates} min={1} max={MAX_PACK_CANDIDATES} step={1} disabled={locked}
+            onChange={value => setCandidates(Math.round(value))} />
+          <ModelNumber label="Pack time limit (s)" value={seconds} min={.01} max={MAX_PACK_SEARCH_SECONDS} step={.01} disabled={locked}
+            onChange={setSeconds} />
+        </>}
       </details>
       {pack.error && <p role="alert">{pack.error}</p>}
-      {pack.solving && <p role="status" className={styles.muted}>Packing UV islands…</p>}
+      {pack.solving && !pack.search && <p role="status" className={styles.muted}>Packing UV islands…</p>}
+      {pack.search && <PackSearchProgress search={pack.search} running={pack.solving} />}
       {pack.result && <>
         <p role="status">{pack.result.placements.length} {pack.result.placements.length === 1 ? 'island' : 'islands'} packed</p>
         <dl className={styles.facts} aria-label="Pack validation">
           <dt>Nearest gap</dt><dd>{pack.result.minimumGap ? `${pack.result.minimumGap.pixels.toFixed(3)} px` : 'No neighboring island'}</dd>
           <dt>Border clearance</dt><dd>{pack.result.edgeClearance.toFixed(3)} px</dd>
           <dt>Packed area</dt><dd>{(100 * pack.result.placedCoverage).toFixed(2)}%</dd>
-          <dt>Placement trials</dt><dd>{pack.result.attempts.toLocaleString()}</dd>
+          <dt>Placement trials</dt><dd>{(pack.search?.checkpoint.attempts ?? pack.result.attempts).toLocaleString()}</dd>
         </dl>
         {pack.result.minimumGap && <p className={styles.muted}>{pack.result.minimumGap.islands.join(' / ')}</p>}
         {pack.result.tiles.some(tile => tile.mip) && <ul aria-label="Mip clearance by tile" className={styles.muted}>
@@ -134,18 +151,52 @@ export function ModelUvPackControls({ projection, channel, topology, disabled, o
         </details>}
       </>}
       <div className={styles.uvActions}>
-        {pack.result ? <>
+        {pack.solving ? <>
+          <button type="button" className={styles.listButton} onClick={pack.stop}>Stop pack search</button>
+          {quality && <button type="button" className={styles.listButton} onClick={projection.cancel}>Cancel pack</button>}
+        </> : pack.search ? <>
+          <button type="button" className={styles.primary} disabled={!pack.result} onClick={projection.apply}>Apply best</button>
+          <button type="button" className={styles.listButton} onClick={pack.resume}>Continue pack search</button>
+          <button type="button" className={styles.listButton} onClick={projection.cancel}>Cancel pack</button>
+        </> : pack.result ? <>
           <button type="button" className={styles.primary} onClick={projection.apply}>Apply pack</button>
           <button type="button" className={styles.listButton} onClick={projection.cancel}>Cancel pack</button>
-        </> : pack.solving ? <button type="button" className={styles.listButton} onClick={pack.stop}>Stop pack search</button>
-          : <button type="button" className={styles.primary} disabled={locked} onClick={() => pack.preview({ profile, rotate,
+        </> : <button type="button" className={styles.primary} disabled={locked} onClick={() => pack.preview({ profile, rotate,
             allowHoles: profile === 'contour' && allowHoles, gap, border, rasterCell,
             mip: filter === 'manual' ? undefined : { filter, level: mipLevel, footprintScale },
             region: customRegion ? region : undefined, reserved: useReserved ? [reserved] : undefined,
-            targetTiles: destination === undefined ? undefined : [destination], scale: scalePercent / 100 })}>Preview pack</button>}
+            targetTiles: destination === undefined ? undefined : [destination], scale: scalePercent / 100 },
+          quality ? { seed, candidates, seconds } : undefined)}>Preview pack</button>}
       </div>
     </details>
   </section>
+}
+
+/** Show search progress and the age of the last exact candidate. The age
+ * updates independently of the worker and never changes its ranking. */
+function PackSearchProgress({ search, running }: {
+  search: NonNullable<ReturnType<typeof useModelUvProjection>['pack']['search']>
+  running: boolean
+}) {
+  const { checkpoint, end } = search
+  const { best } = checkpoint
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    if (!best) return
+    setNow(Date.now())
+    const timer = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [best])
+  const phase = running ? 'Searching' : end === 'stopped' ? 'Stopped'
+    : end === 'deadline' ? 'Time limit reached' : end === 'failed' ? 'Search ended' : 'Candidate budget reached'
+  return <div className={styles.muted} aria-label="Pack search progress" role="status">
+    <p>{phase} · {checkpoint.completed} {checkpoint.completed === 1 ? 'candidate' : 'candidates'} checked · seed {checkpoint.seed}</p>
+    {best ? <>
+      <p>Best valid candidate {best.candidate + 1} · {Math.max(0, Math.floor((now - best.foundAtMs) / 1000))} s ago</p>
+      <p><span>Layout hash </span><output aria-label="Pack layout hash">{best.hash}</output></p>
+      {!Object.keys(best.result.points ?? {}).length && <p>The best layout already matches the source.</p>}
+    </> : <p>Waiting for a complete valid layout.</p>}
+  </div>
 }
 
 /** Edit one normalized rectangle. The worker checks extent and containment. */

@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { EditorStateReturn } from '@/app/hooks/useEditorState'
 import type { ChronoScene } from '@/lib/types'
 import type { Model3DData } from '@/lib/model3d/types'
@@ -11,7 +11,8 @@ import type { UvTopology } from '@/lib/model3d/uv/uvTopology'
 import { uvSolverWorker } from '@/lib/model3d/uv/UvSolverWorkerClient'
 import type { UvRelaxOptions } from '@/lib/model3d/uv/unwrap/relaxModelUv'
 import type { UvBrushSettings } from '@/lib/model3d/uv/unwrap/planUvBrush'
-import type { UvPackOptions } from '@/lib/model3d/uv/pack/planUvPack'
+import { uvPackNoLayout, type UvPackOptions } from '@/lib/model3d/uv/pack/planUvPack'
+import type { UvPackCheckpoint, UvPackSearchSettings, UvPackSearchUpdate } from '@/lib/model3d/uv/pack/runUvPackSearch'
 import type { UvStackBake } from '@/lib/model3d/uv/pack/uvPackGroups'
 import type { UvPackingSource } from '@/lib/model3d/uv/pack/uvPackingSource'
 import type { UvSolverRequest, UvSolverResult } from '@/lib/model3d/uv/uvSolverTask'
@@ -30,7 +31,7 @@ type SolveSettings =
   | { kind: 'unwrap' }
   | { kind: 'relax'; options: UvRelaxOptions }
   | { kind: 'brush'; settings: UvBrushSettings; samples: readonly UvPoint[]; resolution?: UvPoint }
-  | { kind: 'pack'; options: UvPackOptions }
+  | { kind: 'pack'; options: UvPackOptions; quality?: UvPackSearchSettings; resume?: UvPackCheckpoint }
   | { kind: 'stack'; islands: readonly string[]; master: string; bake: UvStackBake }
   | { kind: 'stitch'; edges: readonly string[]; options: UvStitchOptions }
   | { kind: 'weld'; selection: UvWeldSelection; placement: UvWeldPlacement; bias: number }
@@ -42,7 +43,7 @@ interface Recipe {
   options: UvProjectionOptions
   frame: UvProjectionFrame
 }
-type Result = Exclude<UvSolverResult, { kind: 'inspect' }> | { kind: 'projection'; recipe: Recipe } | { kind: 'live-unwrap'; solve: UvUnwrapResult }
+type Result = Exclude<UvSolverResult, { kind: 'inspect' | 'pack-quality' }> | { kind: 'projection'; recipe: Recipe } | { kind: 'live-unwrap'; solve: UvUnwrapResult }
 interface PendingUv {
   scope: string
   basis: ChronoScene
@@ -57,6 +58,15 @@ interface SolveOwner {
   scope: string
   selected: ReadonlySet<string>
   aspect: UvProjectionFrame['aspect']
+  stopPack?: boolean
+}
+
+interface PackSession {
+  owner: SolveOwner
+  options: UvPackOptions
+  settings: UvPackSearchSettings
+  checkpoint: UvPackCheckpoint
+  end?: UvPackSearchUpdate['end'] | 'stopped' | 'failed'
 }
 
 /** Own the exclusive draft preview for projection and UV solvers. The worker is
@@ -75,6 +85,7 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
   const [options, setOptions] = useState<UvProjectionOptions>({ kind: 'planar', axis: 'auto' })
   const [frame, setFrame] = useState(defaultUvProjectionFrame)
   const [pending, setPending] = useState<PendingUv>()
+  const [packSession, setPackSession] = useState<PackSession>()
   const [recipes, setRecipes] = useState(() => new Map<string, Recipe>())
   const [failure, setFailure] = useState<{ scope: string; kind: Result['kind']; message: string }>()
   const [autoCut, setAutoCut] = useState(true)
@@ -94,10 +105,14 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
   const active = pending?.scope === scope && pending.basis === basis && !disabled
     && (!pending.solverContext || pending.solverContext.selected === selected && pending.solverContext.aspect === frame.aspect)
     ? pending : undefined
+  const packOwner = packSession?.owner
+  const packSearch = packOwner?.scope === scope && packOwner.basis === basis && !disabled
+    && packOwner.selected === selected && packOwner.aspect === frame.aspect ? packSession : undefined
   const brushSnapshot = useMemo(() => ({ scope, basis, selected, settings: brushSettings, aspect: frame.aspect }),
     [scope, basis, selected, brushSettings, frame.aspect])
 
   useEffect(() => { if (pending && !active) setPending(undefined) }, [pending, active])
+  useEffect(() => { if (packSession && !packSearch) setPackSession(undefined) }, [packSession, packSearch])
   useEffect(() => {
     const owner = job.current
     if (owner && (owner.basis !== basis || owner.scope !== scope || owner.selected !== selected || owner.aspect !== frame.aspect || disabled)) {
@@ -108,19 +123,25 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
   }, [basis, scope, selected, frame.aspect, disabled])
   useEffect(() => () => { job.current?.controller.abort() }, [])
 
+  /** Cancel discards the checkpoint. Stop keeps the last validated report. */
+  const cancel = useCallback(() => {
+    job.current?.controller.abort()
+    setPending(undefined)
+    setPackSession(undefined)
+  }, [])
+
   const escapablePreview = hasUvEscape(active?.result.kind)
   useEffect(() => {
-    if (!escapablePreview && !hasUvEscape(solving)) return
+    if (!escapablePreview && !hasUvEscape(solving) && !packSearch) return
     const escape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
       event.preventDefault()
       event.stopPropagation()
-      if (escapablePreview) setPending(undefined)
-      else job.current?.controller.abort()
+      cancel()
     }
     window.addEventListener('keydown', escape, true)
     return () => window.removeEventListener('keydown', escape, true)
-  }, [escapablePreview, solving])
+  }, [cancel, escapablePreview, packSearch, solving])
 
   /** Prepare rest-source and evaluated playhead copies without dispatching. */
   const stage = (result: Result, source: Model3DData, edit: UvCornerEdit) => {
@@ -157,13 +178,36 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
   /** Run a cancellable solve and discard worker results from a stale source. */
   const previewSolve = async (settings: SolveSettings) => {
     const needsSelection = settings.kind !== 'brush' && settings.kind !== 'pack'
-    if (!query.topology || needsSelection && !selected.size || disabled || active || live.state || job.current || draft.isTransactionActive()) return
-    const owner = { controller: new AbortController(), basis, scope, selected, aspect: frame.aspect }
+    const resumingPack = settings.kind === 'pack' && !!settings.resume && (!active || active.result.kind === 'pack')
+    if (!query.topology || needsSelection && !selected.size || disabled || active && !resumingPack
+      || live.state || job.current || draft.isTransactionActive()) return
+    if (!resumingPack) setPackSession(undefined)
+    const owner: SolveOwner = { controller: new AbortController(), basis, scope, selected, aspect: frame.aspect }
     job.current = owner
     setFailure(undefined)
     const { kind } = settings
     setSolving(kind)
     const request = { topology: query.topology, faceIds: Array.from(selected), pins: query.pins ?? {}, aspect: frame.aspect }
+    const ownsCurrentSource = () => {
+      const latest = current.current
+      return job.current === owner && latest.scope === scope && latest.selected === selected
+        && !latest.disabled && latest.aspect === owner.aspect && draft.getCommittedScene() === basis && !draft.isTransactionActive()
+    }
+    const quality = settings.kind === 'pack' && settings.quality ? { settings, search: settings.quality } : undefined
+    let latestCheckpoint = quality?.settings.resume
+    let stagedHash = latestCheckpoint?.best?.hash
+    /** Only the current snapshot may publish or retain a validated pack. */
+    const publishPack = (checkpoint: UvPackCheckpoint, end?: PackSession['end']) => {
+      if (!quality || !ownsCurrentSource()) return
+      latestCheckpoint = checkpoint
+      setPackSession({ owner, options: quality.settings.options, settings: quality.search, checkpoint, end })
+      const best = checkpoint.best
+      if (best && best.hash !== stagedHash) {
+        stagedHash = best.hash
+        if (Object.keys(best.result.points ?? {}).length) stage({ kind: 'pack', solve: best.result }, basis.layers[0].model3d!, best.result)
+        else setPending(undefined)
+      }
+    }
     try {
       let task: UvSolverRequest
       switch (kind) {
@@ -176,7 +220,12 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
           break
         case 'brush': task = { kind, request: { ...request, resolution: settings.resolution ?? frame.aspect ?? [1024, 1024],
           settings: settings.settings, samples: settings.samples } }; break
-        case 'pack': task = { kind, request: { ...request, packing: query.packing, resolution: frame.aspect ?? [1024, 1024], options: settings.options } }; break
+        case 'pack': {
+          const packRequest = { ...request, packing: query.packing, resolution: frame.aspect ?? [1024, 1024] as UvPoint, options: settings.options }
+          task = settings.quality ? { kind: 'pack-quality', request: packRequest, settings: settings.quality, resume: settings.resume }
+            : { kind, request: packRequest }
+          break
+        }
         case 'stack': task = { kind, request: { ...request, packing: query.packing, islands: settings.islands, master: settings.master, bake: settings.bake } }; break
         case 'stitch': task = { kind, request: { ...request, edges: settings.edges, options: settings.options } }; break
         case 'weld': task = { kind, request: { ...request, selection: settings.selection, placement: settings.placement, bias: settings.bias } }; break
@@ -188,17 +237,30 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
         case 'transform': task = { kind, request: { ...request, scope: settings.scope,
           operation: settings.operation, resolution: frame.aspect ?? [1024, 1024] } }; break
       }
-      const result = await uvSolverWorker.execute(task, owner.controller.signal)
-      const latest = current.current
-      if (job.current !== owner || owner.controller.signal.aborted || latest.scope !== scope || latest.selected !== selected
-        || latest.disabled || latest.aspect !== owner.aspect || draft.getCommittedScene() !== basis || draft.isTransactionActive()) return
+      const result = await uvSolverWorker.execute(task, owner.controller.signal, quality ? {
+        timeoutMs: Math.ceil(quality.search.seconds * 1000) + 2500,
+        onProgress: update => { if (!owner.controller.signal.aborted) publishPack(update.checkpoint) },
+      } : undefined)
+      if (!ownsCurrentSource() || owner.controller.signal.aborted) return
+      if (result.kind === 'pack-quality') {
+        publishPack(result.update.checkpoint, result.update.end)
+        if (!result.update.checkpoint.best && quality) report('pack', uvPackNoLayout(quality.settings.options, result.update.checkpoint.attempts))
+        return
+      }
       if (result.kind === 'inspect') throw new Error('The UV worker returned an inspection instead of an edit.')
       if (result.kind === 'relax' && !Object.keys(result.solve.corners).length)
         throw new Error(result.solve.limited ? 'No valid Relax step could improve the UVs.' : 'No movable UVs can improve with these settings.')
       const edit = result.kind === 'unwrap' ? { ...result.solve, winding: solvedUvWinding(query.topology, result.solve.corners) } : result.solve
       stage(result, basis.layers[0].model3d!, edit)
     } catch (error) {
-      if (job.current === owner && !owner.controller.signal.aborted) report(kind, error)
+      if (ownsCurrentSource()) {
+        if (owner.stopPack) {
+          if (latestCheckpoint) publishPack(latestCheckpoint, 'stopped')
+        } else if (!owner.controller.signal.aborted) {
+          if (latestCheckpoint) publishPack(latestCheckpoint, 'failed')
+          report(kind, error)
+        }
+      }
     } finally {
       if (job.current === owner) {
         job.current = undefined
@@ -210,7 +272,7 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
   const apply = () => {
     if (!active || draft.isTransactionActive() || draft.getCommittedScene() !== active.basis) return
     const { result } = active
-    if (result.kind === 'live-unwrap' && !live.state?.canApply) return
+    if (result.kind === 'live-unwrap' && !live.state?.canApply || result.kind === 'pack' && solving === 'pack') return
     const label = { projection: 'Project UV faces', unwrap: 'Unwrap UV faces', relax: 'Relax UV faces', brush: 'Brush UV points', pack: 'Pack UV islands', stack: 'Stack UV islands', stitch: 'Stitch UV edges', weld: 'Weld UV points', transform: 'Transform UVs', density: 'Scale UV texel density', 'live-unwrap': 'Move UV pin and unwrap' }
     model.change(label[result.kind], scene => {
       if (scene !== active.basis) throw new Error('The model changed. Preview the UV edit again.')
@@ -219,6 +281,7 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
     if (result.kind === 'projection') setRecipes(current => new Map(current).set(scope, result.recipe))
     if (result.kind === 'live-unwrap') live.cancel()
     setPending(undefined)
+    setPackSession(undefined)
   }
   /** Restore the last projection settings, then recompute on this revision. */
   const reproject = () => {
@@ -237,8 +300,8 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
     options, onOptions: (next: UvProjectionOptions) => { setOptions(next); setFailure(undefined) },
     frame, onFrame: (next: UvProjectionFrame) => { setFrame(next); setFailure(undefined) },
     selected, preview: () => previewRecipe({ scope, ids: Array.from(selected), frame, options }), apply,
-    canReproject: !!last, reproject, cancel: () => setPending(undefined), data: active?.draw,
-    blocked: !!solving || !!live.state || !!active && active.result.kind !== 'projection',
+    canReproject: !!last, reproject, cancel, data: active?.draw,
+    blocked: !!solving || !!packSearch || !!live.state || !!active && active.result.kind !== 'projection',
     projectionPreview: active?.result.kind === 'projection',
     error: failure?.scope === scope && failure.kind === 'projection' ? failure.message : undefined,
     live: { ...live, scope, enabled: liveEnabled, setEnabled: (enabled: boolean) => {
@@ -276,8 +339,18 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
       error: failure?.scope === scope && failure.kind === 'density' ? failure.message : undefined,
     },
     pack: {
-      preview: (options: UvPackOptions) => previewSolve({ kind: 'pack', options }), solving: solving === 'pack',
-      stop: () => job.current?.controller.abort(),
+      preview: (options: UvPackOptions, quality?: UvPackSearchSettings) => previewSolve({ kind: 'pack', options, quality }),
+      solving: solving === 'pack', search: packSearch,
+      resume: () => {
+        if (packSearch?.end) void previewSolve({ kind: 'pack', options: packSearch.options,
+          quality: packSearch.settings, resume: packSearch.checkpoint })
+      },
+      stop: () => {
+        if (job.current && solving === 'pack') {
+          job.current.stopPack = true
+          job.current.controller.abort()
+        }
+      },
       result: active?.result.kind === 'pack' ? active.result.solve : undefined,
       error: failure?.scope === scope && failure.kind === 'pack' ? failure.message : undefined,
     },
