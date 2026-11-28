@@ -17,11 +17,13 @@
     },
     {
       "id": "Q1-F-Bevel",
-      "status": "in-progress"
+      "status": "accepted",
+      "sourceCommit": "d0e8968e77e3dd82691729487d9832881c5c73e9",
+      "acceptance": "model3d-bevel.json"
     },
     {
       "id": "OBJ-SNAP-3D-001",
-      "status": "pending",
+      "status": "in-progress",
       "reason": "Shared placement foundation for Copy/Array per accepted plan"
     },
     {

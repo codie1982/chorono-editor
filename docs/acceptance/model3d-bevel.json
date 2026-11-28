@@ -1,0 +1,62 @@
+{
+  "date": "2026-11-28",
+  "branch": "codex/editor-v0.6.3",
+  "sourceCommit": "d0e8968e77e3dd82691729487d9832881c5c73e9",
+  "status": "accepted-convex-bevel-first-profile",
+  "card": "Q1-F / M06",
+  "references": [
+    "Main handbook 7.4 page 26",
+    "Modifier handbook E03 page 8, M06 page 14"
+  ],
+  "implementation": {
+    "owner": "modeling/stack/bevel",
+    "reuse": "Shell incident-plane solver, existing Three scalar/vector/barycentric math, shared stack/preview/Undo/portable and collision validation",
+    "geometry": "Closed outward convex planar polyhedra, every sharp logical edge; rolling-ball radius width; circular segments 1–8; planar single-segment and radial fan multi-segment junctions",
+    "attributes": "Per-face independent UV0–UV3 charts; retained faces barycentric interpolation, strips normalized edge/profile arclength, junction disks; original face/corner pin, winding and pack metadata; categorical parent slots; regenerated geometric/radial normals",
+    "limits": "Open/concave/coplanar-edge/incompatible miter neighborhoods reject; no hidden overlap clamp; 8192 V/F,32768 corners,2M collision pairs"
+  },
+  "automated": [
+    {
+      "command": "npm test -- --maxWorkers=4",
+      "result": "passed",
+      "files": 658,
+      "tests": 4612,
+      "seconds": 101.36
+    },
+    {
+      "command": "npx tsc --noEmit --pretty false",
+      "result": "passed"
+    },
+    {
+      "command": "npm run mcp:build",
+      "result": "passed",
+      "existingWarnings": "Three CJS import.meta warnings"
+    },
+    {
+      "command": "npm run build",
+      "result": "passed"
+    }
+  ],
+  "numerical": [
+    "Cube one segment: V/E/F=24/48/26, Euler 2, no borders and analytical volume 1−6r²+(16/3)r³",
+    "Segments 2/3/8 retain contact positions and close manifold junctions",
+    "Zero/disabled identity; width-independent IDs and hard mask parent inheritance",
+    "Two UV channels, pins/winding/pack rules/materials and finite Mikk tangents",
+    "Native Undo/Redo, clone, portable detail draft and Collapse preserve evaluated source"
+  ],
+  "browser": {
+    "fixture": "browser-editable-mesh.tsx?shape=box",
+    "observed": [
+      "Escape preview cancels; width10cm +segments3 commit separately",
+      "60cm overlap shows diagnostic, disables Commit and Apply, retains last valid output; Cancel restores controls",
+      "Local Undo/Redo and Collapse/Undo restore recipe",
+      "Apply & return yields one main Undo; Undo restores source8/12/6, Redo restores80/192/114 with zero borders",
+      "Fresh portable save/reopen retains Bevel and warning-free480x360 raster13861bytes; complete rounded cube visually inspected"
+    ]
+  },
+  "limitations": [
+    "First convex whole-object profile only; partial edge selection and custom/concave miters remain advanced",
+    "All output faces have separate UV charts; changed packing islands can require explicit rebind",
+    "Packaged Electron/OS file dialog and combined performance acceptance remain pending"
+  ]
+}
