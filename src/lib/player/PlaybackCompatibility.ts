@@ -12,6 +12,7 @@ export const playbackRuntimeVersion = runtime.current
 export function webPlaybackRequirements(scene: Pick<ChronoScene, 'layers'>): PlaybackRequirement {
   const features: PlaybackFeature[] = ['web-player-json']
   if (scene.layers.some(layer => layer.type === 'model3d')) features.push('boxed-3d')
+  if (scene.layers.some(layer => layer.model3d?.version === 5)) features.push('editable-poly-3d')
   return { version: manifest.contractVersion, features }
 }
 

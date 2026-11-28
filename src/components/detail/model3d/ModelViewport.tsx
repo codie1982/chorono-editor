@@ -1,4 +1,5 @@
 'use client'
+import { objectMeshSnapshot } from '@/lib/model3d/modeling/poly/editableMesh'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import type { TextureFaceHit } from '@/lib/model3d/texture/textureFaceIds'
 import type { Model3DData, Model3DResource } from '@/lib/model3d/types'
@@ -29,7 +30,6 @@ import { ModelAddMenu, type ModelAddAsset } from './ModelAddMenu'
 import { ModelTransformOverlay } from './ModelTransformOverlay'
 import { viewportFrameSize, type ViewportFrame } from '@/lib/model3d/inspection/viewportFrame'
 import type { PolyEditSelection, PolyProjection } from '@/lib/model3d/modeling/poly/editSelection'
-import { primitiveMeshSnapshot } from '@/lib/model3d/modeling/poly/meshSnapshot'
 import { ModelPolyOverlay } from './ModelPolyOverlay'
 import { SCENE_OBJECT_SELECTION_INSTANCE, updateSceneObject, viewFromCamera, type ModelLightType } from '@/lib/model3d/source/modelSceneObjects'
 import { viewFromSceneLight } from '@/lib/model3d/inspection/sceneLightView'
@@ -184,7 +184,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
     try {
       resource.draw(ctx, data, size.width, size.height, lookup, view, allowClustered)
       setGizmo(inspectionTask || editSelection && editSelection.mode !== 'object' ? null : resource.inspector?.gizmo(data, size.width, size.height, view, lookup) ?? null)
-      setPolyProjection(editSelection ? resource.inspector?.poly?.project(data, editSelection.objectId, size.width, size.height, view, lookup) ?? null : null)
+      setPolyProjection(editSelection ? resource.inspector?.poly?.project(data, editSelection.objectId, size.width, size.height, { ...view, polyXray: editSelection.xray }, lookup) ?? null : null)
       setJointPoints(rigInstanceId ? resource.inspector?.projectSkeleton?.(data, rigInstanceId, size.width, size.height, view, lookup) ?? null : null)
       if (uvSelection) {
         const ids = new Set(uvSelection.faceIds)
@@ -281,7 +281,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); if (uvSelection?.picking) { uvSelection.onPick(uvComponentIds(uvSelection.topology, uvSelection.mode), 'replace'); return }
           if (uvPreview) return; if (!editSelection || editSelection.mode === 'object') onSelectAll(); else {
           const object = data.modeling?.objects.find(value => value.id === editSelection.objectId)
-          if (object) { const mesh = primitiveMeshSnapshot(object.geometry); onEditPick?.(editSelection.mode === 'vertex' ? mesh.vertices.map(v => v.id)
+          if (object) { const mesh = objectMeshSnapshot(object); onEditPick?.(editSelection.mode === 'vertex' ? mesh.vertices.map(v => v.id)
             : editSelection.mode === 'edge' ? mesh.edges.map(edge => edge.id) : editSelection.mode === 'border' ? mesh.edges.filter(edge => edge.halfEdgeIds.length === 1).map(edge => edge.id)
               : mesh.faces.map(face => face.id), 'replace') }
         } return }
@@ -345,7 +345,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
                 const id = hit && uvViewportComponent(uvSelection, hit, projected, x, y)
                 uvSelection.onPick(id ? [id] : [], selectionModeForModifiers(e))
               } else if (editSelection && editSelection.mode !== 'object') {
-                const id = resource.inspector?.poly?.pick(data, editSelection.objectId, editSelection.mode, p.clientX - bounds.left, p.clientY - bounds.top, size.width, size.height, view, lookup)
+                const id = resource.inspector?.poly?.pick(data, editSelection.objectId, editSelection.mode, p.clientX - bounds.left, p.clientY - bounds.top, size.width, size.height, { ...view, polyXray: editSelection.xray }, lookup)
                 onEditPick?.(id ? [id] : [], selectionModeForModifiers(e))
               } else if (!editSelection && !uvPreview) onSelect(resource.inspector?.pick(data, p.clientX - bounds.left, p.clientY - bounds.top, size.width, size.height, view, lookup) ?? undefined, selectionModeForModifiers(e))
             }
@@ -369,7 +369,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
       {uvSelection && <ModelUvViewportOverlay selection={uvSelection} faces={uvScreenFaces} width={size.width} height={size.height} />}
       <ModelSelectionRegion region={selectionRegion} width={size.width} height={size.height} />
       {editSelection && data.modeling?.objects.find(object => object.id === editSelection.objectId) && <ModelPolyOverlay
-        mesh={primitiveMeshSnapshot(data.modeling.objects.find(object => object.id === editSelection.objectId)!.geometry)}
+        mesh={objectMeshSnapshot(data.modeling.objects.find(object => object.id === editSelection.objectId)!)}
         projection={polyProjection} selection={editSelection} width={size.width} height={size.height} />}
       {rigInstanceId && jointPoints && <ModelRigOverlay projection={jointPoints} active={selection?.nodeId} width={size.width} height={size.height} />}
       {gizmo && selection && <ModelTransformOverlay gizmo={gizmo} camera={viewedCamera} tool={transformTool} primitive={primitive}

@@ -37,7 +37,7 @@ export function ModelPrimitiveInspector({ data, object, onChange }: { data: Mode
     <input aria-label="Primitive color" type="color" value={object.color} onChange={event => change(value => ({ ...value, color: event.target.value }))} />
   </label>
   return <section className="space-y-3 text-xs" aria-label="Primitive properties">
-    <h3 className="text-cyan-300">{geometry.kind[0].toUpperCase() + geometry.kind.slice(1)} · primitive</h3>
+    <h3 className="text-cyan-300">{geometry.kind[0].toUpperCase() + geometry.kind.slice(1)} · {object.editableMesh ? 'editable mesh' : 'primitive'}</h3>
     <label className="flex items-center justify-between gap-2">Name
       <input aria-label="Primitive name" className="w-28 min-w-0 rounded border border-gray-600 bg-gray-800 px-2 py-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-400"
         maxLength={80} value={name} onChange={event => setName(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur() }}
@@ -45,7 +45,7 @@ export function ModelPrimitiveInspector({ data, object, onChange }: { data: Mode
     </label>
     <div className="flex items-center gap-2"><label className="flex items-center gap-2"><input type="checkbox" checked={object.visible !== false}
       onChange={event => change(value => ({ ...value, visible: event.target.checked }))} />Visible</label><ModelKeyButton path={`${keyRoot}.visible`} /></div>
-    <fieldset className="space-y-2 border-t border-gray-700 pt-2"><legend>Geometry · {settings.unit}</legend>
+    {!object.editableMesh && <fieldset className="space-y-2 border-t border-gray-700 pt-2"><legend>Geometry · {settings.unit}</legend>
       {geometry.kind === 'box' ? <>
         {length('Width (X)', geometry.width, next => ({ ...object, geometry: { ...geometry, width: next } }), .001, 1000)}
         {length('Height (Y)', geometry.height, next => ({ ...object, geometry: { ...geometry, height: next } }), .001, 1000)}
@@ -57,7 +57,7 @@ export function ModelPrimitiveInspector({ data, object, onChange }: { data: Mode
         {length('Radius', geometry.radius, next => ({ ...object, geometry: { ...geometry, radius: next } }), .001, 500)}
         {geometry.kind !== 'sphere' && length('Height (Y)', geometry.height, next => ({ ...object, geometry: { ...geometry, height: next } }), .001, 1000)}
       </>}
-    </fieldset>
+    </fieldset>}
     {(['position', 'rotation'] as const).map(field => <fieldset key={field} className="space-y-2 border-t border-gray-700 pt-2">
       <legend>{field === 'rotation' ? 'Rotation · degrees' : `Position · ${settings.unit}`}</legend>
       {(['x', 'y', 'z'] as const).map(axis => field === 'position'

@@ -62,7 +62,7 @@ export class ModelClipDraft {
     for (const key of Array.from(new Set([...Object.keys(this.layer), ...Object.keys(next)])) as (keyof Layer)[]) {
       if (key !== 'model3d' && JSON.stringify(next[key]) !== JSON.stringify(this.layer[key])) throw new Error(`The model content draft cannot change ${key}.`)
     }
-    if (!next.model3d || ![1, 3, 4].includes(next.model3d.version) || next.model3d.animation || next.model3d.assetId !== this.layer.model3d!.assetId) throw new Error('The detail draft cannot replace a model asset or embed another clip source.')
+    if (!next.model3d || ![1, 3, 4, 5].includes(next.model3d.version) || next.model3d.animation || next.model3d.assetId !== this.layer.model3d!.assetId) throw new Error('The detail draft cannot replace a model asset or embed another clip source.')
     validateModel(next.model3d)
     assertModelTextureImages(next.model3d, assets)
     for (const i of Object.values(next.model3d.content?.instances ?? {})) { const inventory = this.inventories.get(i.assetId); if (inventory) assertInstanceInventory(i, inventory) }
@@ -109,7 +109,7 @@ export class ModelClipDraft {
     assertModelContentAnimation(animation, draft.layers[0].model3d)
     if (animation.clips.length && this.owner.model3d!.version === 1 && this.owner.model3d!.animation !== undefined) throw new Error('Existing v1 animation metadata is preserved; convert it explicitly before creating authored clips.')
     const model = { ...this.owner.model3d!, ...draft.layers[0].model3d!,
-      ...(draft.layers[0].model3d?.modeling ? { version: 4 as const, ...(animation.clips.length || this.owner.model3d!.animation ? { animation } : {}) }
+      ...(draft.layers[0].model3d?.modeling ? { version: draft.layers[0].model3d?.version === 5 ? 5 as const : 4 as const, ...(animation.clips.length || this.owner.model3d!.animation ? { animation } : {}) }
         : draft.layers[0].model3d?.content ? { version: 3 as const, ...(animation.clips.length || this.owner.model3d!.animation ? { animation } : {}) }
           : animation.clips.length || this.owner.model3d!.version === 2 ? { version: 2 as const, animation } : { version: 1 as const }) }
     validateModel(model)

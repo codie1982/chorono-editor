@@ -1,3 +1,4 @@
+import { meshConnectivity } from './meshConnectivity'
 import type { ModelVector } from '../../content/types'
 import type { PrimitiveGeometry } from './primitiveSource'
 
@@ -89,24 +90,8 @@ export function primitiveMeshSnapshot(geometry: PrimitiveGeometry): PrimitiveMes
           uv: [dot(delta, uAxis), dot(delta, vAxis)] as const, normal: cornerNormal }
       }) }
   })
-  const pending: { id: string; edgeId: string; faceId: string; from: string; to: string; nextId: string; prevId: string }[] = []
-  const edgeIndex = new Map<string, { id: string; vertices: [string, string]; halfEdgeIds: string[] }>()
-  for (const face of faces) face.corners.forEach((corner, i) => {
-    const from = corner.vertexId, to = face.corners[(i + 1) % face.corners.length].vertexId
-    const key = [from, to].sort().join('/'); let edge = edgeIndex.get(key)
-    if (!edge) { edge = { id: `e${edgeIndex.size}`, vertices: [from, to], halfEdgeIds: [] }; edgeIndex.set(key, edge) }
-    const id = corner.halfEdgeId; edge.halfEdgeIds.push(id); pending.push({ id, edgeId: edge.id, faceId: face.id, from, to,
-      nextId: face.corners[(i + 1) % face.corners.length].halfEdgeId,
-      prevId: face.corners[(i + face.corners.length - 1) % face.corners.length].halfEdgeId })
-  })
-  const halfEdges: MeshHalfEdge[] = pending.map(half => {
-    const twin = pending.find(other => other.edgeId === half.edgeId && other.from === half.to && other.to === half.from)
-    return { ...half, twinId: twin?.id }
-  })
-  const edges = Array.from(edgeIndex.values())
-  const vertices: MeshVertex[] = positions.map((position, i) => ({ id: `v${i}`, position,
-    outgoingHalfEdgeId: pending.find(half => half.from === `v${i}`)?.id }))
-  return { generatorVersion: PRIMITIVE_MESH_GENERATOR_VERSION, sourceKind: geometry.kind, vertices, faces, edges, halfEdges }
+  const topology = meshConnectivity(positions.map((position, i) => ({ id: `v${i}`, position })), faces, [], index => `e${index}`)
+  return { generatorVersion: PRIMITIVE_MESH_GENERATOR_VERSION, sourceKind: geometry.kind, ...topology }
 }
 
 /** Open boundary edges; a closed solid has none. */
@@ -114,10 +99,11 @@ export function meshBorderEdges(mesh: MeshSnapshot): readonly MeshEdge[] { retur
 
 /** Connected face islands through shared edges, independent of triangulation. */
 export function meshElements(mesh: MeshSnapshot): readonly (readonly string[])[] {
+  const halves = new Map(mesh.halfEdges.map(half => [half.id, half]))
   const adjacent = new Map(mesh.faces.map(face => [face.id, new Set<string>()]))
   for (const edge of mesh.edges) if (edge.halfEdgeIds.length === 2) {
-    const a = mesh.halfEdges.find(half => half.id === edge.halfEdgeIds[0])!.faceId
-    const b = mesh.halfEdges.find(half => half.id === edge.halfEdgeIds[1])!.faceId
+    const a = halves.get(edge.halfEdgeIds[0])!.faceId
+    const b = halves.get(edge.halfEdgeIds[1])!.faceId
     adjacent.get(a)!.add(b); adjacent.get(b)!.add(a)
   }
   const seen = new Set<string>(), elements: string[][] = []

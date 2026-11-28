@@ -216,7 +216,7 @@ export class ModelComposition {
   private polyView(id: string, width: number, height: number): PrimitivePolyView | null {
     const node = this.primitives.getNode(id), topology = this.primitives.getTopology(id)
     return node && topology && visibleInHierarchy(node) && !frozenInHierarchy(node)
-      ? new PrimitivePolyView(node, this.camera, topology, width, height) : null
+      ? new PrimitivePolyView(node, this.camera, topology, width, height, this.currentInspection?.polyXray) : null
   }
   /** Project plain-data logical components to CSS pixels. */
   projectPoly(id: string, width: number, height: number): PolyProjection | null { return this.polyView(id, width, height)?.project() ?? null }

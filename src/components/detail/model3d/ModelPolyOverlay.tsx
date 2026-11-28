@@ -9,7 +9,7 @@ export function ModelPolyOverlay({ mesh, projection, selection, width, height }:
 }) {
   if (!projection || selection.mode === 'object') return null
   const visible = new Set(projection.visibleFaces), selected = new Set(selection.ids)
-  const visibleVertices = new Set(mesh.faces.filter(face => visible.has(face.id)).flatMap(face => face.corners.map(corner => corner.vertexId)))
+  const visibleVertices = new Set(projection.visibleVertices ?? mesh.faces.filter(face => visible.has(face.id)).flatMap(face => face.corners.map(corner => corner.vertexId)))
   const visibleEdges = new Set(mesh.edges.filter(edge => edge.halfEdgeIds.some(id => {
     const faceId = mesh.halfEdges.find(half => half.id === id)?.faceId
     return !!faceId && visible.has(faceId)

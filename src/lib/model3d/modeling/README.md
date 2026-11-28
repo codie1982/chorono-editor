@@ -154,3 +154,59 @@ Chorono'nun Q teslim sırası ayrı kaynaklardan gelir.
   raster kanıtı girer. Uygulama adayında Next sunucusunu durdur, `npm test`,
   `npm run mcp:build` ve `npm run build` çalıştır. Playback desteği değişirse
   `compatibility/playback.json` ve kardeş paket kontrolünü güncelle.
+
+## Q1-A/B uygulama kaydı · 28 Kasım 2026
+
+İlk yerel primitive profili uygulandı. `EditableMeshSource` v1, `Model3DData`
+v5 / modeling v2 içinde nesneye aittir. `geometry` ilk üreticinin dönüşüm
+kökenini tutar. `editableMesh` varsa render, UV ve seçim bu kaynağı okur.
+Kaynak vertex konumları ile yüz-köşe payload'ı saklanır. Half-edge bağlantısı,
+render üçgenleri ve Three tamponları türetilir. Vertex/edge/face ve corner
+kimlikleri Convert ve kayıt çevriminde korunur. Boyut animasyonu taşıyan
+primitive'in dönüştürülmesi kanal doğrulamasında reddedilir. Kullanıcı önce
+ilgili boyut animasyonunu ele alır. Sahne/nesne transform kanalları korunur.
+
+Girişler `editableMesh.ts` içindeki `objectMeshSnapshot`, `editableMeshSnapshot`
+ve ayrı `convertEditableMesh.ts` içindeki `convertPrimitiveToEditable`
+fonksiyonlarıdır. UV adaptörü ve kaynak dönüşümü bu sınırla çevrimsiz kalır. `meshConnectivity`, primitive ve
+editable kaynak için ortak half-edge kurucusudur. Twin, sınır ve vertex fan
+kontrolü yapar. `triangulateMesh`, Newell alan vektörüyle baskın düzlemi seçer,
+mevcut `closedSegmentsMeet` robust predicate'iyle yüzün basitliğini doğrular,
+konveks fan sırasını korur ve konkav yüzü mevcut earcut ile üçgenler. UV
+kanalları nesnenin güncel half-edge/köşe üyeliğiyle doğrulanır. Yüz materyalleri
+aynı mantıksal yüz kimliklerini kullanır. Convert, implicit UV0'ı explicit
+kanala çevirirken V dönüşümünün Float32 yuvarlama hatası testte `1e-7` altındadır.
+
+Kullanım akışı Box seç → Edit Mesh → Convert to Editable Mesh → Vertex/Edge/Face
+seç → Apply & Return → proje kaydet/aç şeklindedir. Shift/Ctrl ekler, Alt
+çıkarır. X-Ray seçeneği viewport oturumuna aittir. `PrimitivePolyView` CSS
+piksel mesafesi, ray/üçgen ve düzenlenen mesh'in yüzey derinliğini kullanır.
+Kafesin mantıksal kenarları gösterilir. Render diyagonalleri seçim listesine
+girmez. UI'da Convert tek yerel Undo, Apply tek ana Undo oluşturur. Açılış ve
+salt seçim v4 kaynağını yükseltmez. Clone mevcut sahiplik hattını kullanır.
+
+İlk düzenleme profili tek dış çevrimli, düzlemsel, yönlü manifold polygonları
+kabul eder. Konkav yüzler desteklenir. Wire, izole vertex, 3+ incident yüz,
+kopuk vertex fanı, iç döngü ve kendini kesen yüz açık tanıyla reddedilir.
+Farklı yüzler arasındaki genel self-intersection analizi sonraki geometri
+operasyonunun kabulüne bağlıdır. Picking CPU referans aramasıdır. Sahnedeki
+başka nesnelerle occlusion ve near düzlemini kesen kenarların kırpılması
+ayrı seçim genişlemeleridir. Büyük mesh için BVH ve worker değerlendirmesi
+sonraki performans sınırıdır. Kaynak sınırları 8192 vertex, 8192 yüz, 32768
+corner, yüz başına 256 corner ve toplam 2M contour-pair işidir.
+
+Native portable, GLB geometri adaptörü ve raster aynı mesh'i tüketir.
+Yayınlanmış Player/runtime paketleri için `editable-poly-3d` özelliği
+`compatibility/playback.json` içinde sürüm bazında unsupported kaydedildi.
+Web export gereksinimi bu kimliği taşır. Native editör/raster yeteneği kendi
+v5 okuyucusuyla çalışır.
+
+Doğrulama `editableMesh.test.ts`, `meshSnapshot.test.ts` ve
+`PrimitivePolyView.test.ts` üzerinden yürür. Beş primitive'in konum/UV ve
+sınır korunumu, dört UV kanalı, portable/clone/draft Undo, konkav yüz,
+kimlik üyeliği, geçersiz kaynak ve 1000 seed'li konum snapshot'ı kapsanır.
+Üretim detay editörü için `node scripts/model3d/prepare-mesh-browser.mjs` ve
+`node scripts/perf/serve.mjs /private/tmp/chorono-editable-mesh-browser 4327`
+komutları izole kabul ekranını açar. Gerçek UI'da Box dönüşümü, v6 vertex,
+e1 edge, f0 face, 8/12/6 sayımı, Apply, Undo/Redo ve portable v5'ten raster
+üretimi incelendi.

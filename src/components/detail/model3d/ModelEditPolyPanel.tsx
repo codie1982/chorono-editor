@@ -1,20 +1,22 @@
 'use client'
+import { triangulateMesh } from '@/lib/model3d/modeling/poly/meshTriangulation'
+import { objectMeshSnapshot } from '@/lib/model3d/modeling/poly/editableMesh'
 import type { PrimitiveObject } from '@/lib/model3d/modeling/poly/primitiveSource'
-import { meshBorderEdges, meshElements, primitiveMeshSnapshot, type MeshSnapshot } from '@/lib/model3d/modeling/poly/meshSnapshot'
+import { meshBorderEdges, meshElements, type MeshSnapshot } from '@/lib/model3d/modeling/poly/meshSnapshot'
 import type { PolyEditSelection, PolySelectionMode } from '@/lib/model3d/modeling/poly/editSelection'
 import { formatModelLength, fromModelMeters, modelMeasurement, type ModelMeasurementSettings } from '@/lib/model3d/measurement/modelMeasurement'
 import type { Model3DData } from '@/lib/model3d/types'
 
 const modes: readonly [PolySelectionMode, string][] = [['vertex', 'Vertex'], ['edge', 'Edge'], ['polygon', 'Face'], ['border', 'Border'], ['element', 'Element'], ['object', 'Object']]
 
-/** View-local Edit Poly controls. No modifier row is fabricated until a real
- * geometry operation is committed; the base primitive remains parametric. */
-export function ModelEditPolyPanel({ data, object, selection, onMode, onExit, onFaceMaterial }: {
+/** View-local component selection and explicit editable-base conversion.
+ * Measurements consume the same logical mesh as picking and raster output. */
+export function ModelEditPolyPanel({ data, object, selection, onMode, onExit, onFaceMaterial, onConvert, onXray }: {
   data: Model3DData; object: PrimitiveObject; selection: PolyEditSelection
   onMode(mode: PolySelectionMode): void; onExit(): void
-  onFaceMaterial(id: string): void
+  onConvert(): void; onXray(value: boolean): void; onFaceMaterial(id: string): void
 }) {
-  const mesh = primitiveMeshSnapshot(object.geometry), measure = modelMeasurement(data), elements = meshElements(mesh)
+  const mesh = objectMeshSnapshot(object), measure = modelMeasurement(data), elements = meshElements(mesh)
   const count = selection.mode === 'object' ? 1 : selection.mode === 'element'
     ? elements.filter(island => island.some(id => selection.ids.includes(id))).length : selection.ids.length
   const noun = selection.mode === 'vertex' ? count === 1 ? 'vertex' : 'vertices'
@@ -23,6 +25,9 @@ export function ModelEditPolyPanel({ data, object, selection, onMode, onExit, on
   return <section className="space-y-3 text-xs text-slate-200" aria-label="Mesh selection">
     <div className="flex items-center justify-between gap-2"><h3 className="font-semibold text-slate-100">Mesh Selection</h3>
       <button type="button" className="min-h-7 rounded border border-slate-600 bg-slate-800 px-2 hover:bg-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-300" onClick={onExit}>Exit Edit Mode</button></div>
+    {!object.editableMesh && <button type="button" className="min-h-7 rounded border border-slate-600 px-2 hover:bg-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-300" onClick={onConvert}>Convert to Editable Mesh</button>}
+    <p>{object.editableMesh ? 'Editable Mesh' : 'Parametric source'}</p>
+    <label className="flex items-center gap-2"><input type="checkbox" checked={selection.xray ?? false} onChange={event => onXray(event.target.checked)} />X-Ray selection</label>
     <label className="flex items-center justify-between gap-2">Component type
       <select className="min-h-7 rounded border border-slate-600 bg-slate-800 px-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-300"
         value={selection.mode} onChange={event => onMode(event.target.value as PolySelectionMode)}>
@@ -91,9 +96,9 @@ function describeComponent(mesh: MeshSnapshot, mode: PolySelectionMode, id: stri
   if (mode === 'polygon' || mode === 'element') {
     const face = mesh.faces.find(value => value.id === id)
     if (!face) return ''
-    const ids = face.corners.map(corner => corner.vertexId), a = position(ids[0]); let area = 0
-    for (let i = 1; i < ids.length - 1; i++) {
-      const b = position(ids[i]), c = position(ids[i + 1])
+    let area = 0
+    for (const triangle of triangulateMesh(mesh).filter(triangle => triangle.faceId === id)) {
+      const [a, b, c] = triangle.corners.map(corner => position(corner.vertexId))
       const u = [b.x - a.x, b.y - a.y, b.z - a.z], v = [c.x - a.x, c.y - a.y, c.z - a.z]
       area += Math.hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]) / 2
     }

@@ -1,3 +1,4 @@
+import { objectMeshSnapshot } from '../modeling/poly/editableMesh'
 import type { PrimitiveGeometry, PrimitiveObject } from '../modeling/poly/primitiveSource'
 import { primitiveMeshSnapshot, type MeshSnapshot } from '../modeling/poly/meshSnapshot'
 import { uvEdgeId, type UvMeshFace } from './uvTopology'
@@ -35,10 +36,11 @@ function uvSourceTopology(kind: PrimitiveGeometry['kind']) {
 
 /** Reject nonfinite points, dangling or cross-geometric-vertex welds,
  * duplicate IDs and missing corners before publishing a draft or loading it. */
-export function assertPrimitiveUvSource(source: PrimitiveUvSource, kind: PrimitiveGeometry['kind']): void {
+export function assertPrimitiveUvSource(source: PrimitiveUvSource, target: PrimitiveGeometry['kind'] | MeshSnapshot): void {
   if (!source || source.version !== 1 || !Array.isArray(source.channels) || source.channels.length < 1
     || source.channels.length > MODEL_UV_ATTRIBUTES.length) throw new Error('Invalid primitive UV source.')
-  const { owners, edges, faces } = uvSourceTopology(kind), channelIds = new Set<string>(), sets = new Set<number>()
+  const { owners, edges, faces } = (typeof target === 'string' ? uvSourceTopology(target) : { owners: new Map(target.halfEdges.map(edge => [edge.id, edge.from])),
+    edges: new Set(target.edges.map(edge => uvEdgeId(...edge.vertices))), faces: new Set(target.faces.map(face => face.id)) }), channelIds = new Set<string>(), sets = new Set<number>()
   for (const channel of source.channels) {
     if (!validUvChannelHeader(channel, channelIds, sets)
       || !channel.corners || typeof channel.corners !== 'object' || Array.isArray(channel.corners))
@@ -72,8 +74,9 @@ export function assertPrimitiveUvSource(source: PrimitiveUvSource, kind: Primiti
 export function primitiveUvSource(object: PrimitiveObject, mesh: MeshSnapshot): PrimitiveUvSource {
   if (object.uv) return object.uv
   const corners: Record<string, string> = {}, points: Record<string, UvPoint> = {}
+  let nextPoint = 0
   for (const face of mesh.faces) for (const corner of face.corners) {
-    const id = `p${corner.halfEdgeId.slice(1)}`
+    const id = `p${nextPoint++}`
     corners[corner.halfEdgeId] = id
     points[id] = [corner.uv[0], 1 - corner.uv[1]]
   }
@@ -85,7 +88,7 @@ export function editPrimitiveUv(object: PrimitiveObject, source: PrimitiveUvSour
   if (object.frozen) throw new Error('Select an editable primitive.')
   const { channels, selected } = applyUvChannelEdit(source.channels, edit)
   const uv = { ...source, channels }
-  assertPrimitiveUvSource(uv, object.geometry.kind)
+  assertPrimitiveUvSource(uv, object.editableMesh ? objectMeshSnapshot(object) : object.geometry.kind)
   return { object: { ...object, uv }, selected }
 }
 
@@ -142,7 +145,7 @@ export function projectPrimitiveUv(object: PrimitiveObject, source: PrimitiveUvS
   const patched = patchUvEdges(patchUvEdges(channel, 'cut', cuts), 'close', join?.closeEdges ?? [])
   const entry = patchUvWinding({ ...patched, corners, points, ...(pins && { pins }), ...(options?.packing && { packing: options.packing }) }, options?.winding)
   const uv = { ...source, channels: source.channels.map(item => item === channel ? entry : item) }
-  assertPrimitiveUvSource(uv, object.geometry.kind)
+  assertPrimitiveUvSource(uv, object.editableMesh ? objectMeshSnapshot(object) : object.geometry.kind)
   return { ...object, uv }
 }
 
@@ -157,6 +160,6 @@ export function editPrimitiveUvEdges(object: PrimitiveObject, source: PrimitiveU
   if (patched === channel) return object
   const uv = { ...source, channels: source.channels.map(item => item === channel ? patched : item) }
   if (operation === 'cut') return projectPrimitiveUv(object, uv, channelId, corners, [], undefined, undefined, { detach: true })
-  assertPrimitiveUvSource(uv, object.geometry.kind)
+  assertPrimitiveUvSource(uv, object.editableMesh ? objectMeshSnapshot(object) : object.geometry.kind)
   return { ...object, uv }
 }

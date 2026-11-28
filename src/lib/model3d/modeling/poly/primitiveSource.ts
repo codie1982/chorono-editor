@@ -1,3 +1,4 @@
+import { editableMeshSnapshot, type EditableMeshSource } from './editableMesh'
 import { assertPrimitiveUvSource, type PrimitiveUvSource } from '../../uv/primitiveUvChannels'
 import type { Model3DData } from '../../types'
 import type { ModelInventory, ModelVector } from '../../content/types'
@@ -25,6 +26,9 @@ export interface PrimitiveObject {
   /** Editor selection lock and independent output visibility. */
   frozen?: boolean
   renderable?: boolean
+  /** Authoritative source after explicit Convert. */
+  editableMesh?: EditableMeshSource
+  /** Original generator parameters remain as conversion provenance. */
   geometry: PrimitiveGeometry
   position: ModelVector
   rotation: ModelVector
@@ -40,11 +44,11 @@ export interface PrimitiveObject {
   uv?: PrimitiveUvSource
 }
 
-/** v4's first Modeling source. Only primitive objects are authored in this
- * slice; spline extrusion and editable polygon topology get explicit later
- * source revisions instead of being silently interpreted as primitives. */
+/** Modeling v1 retains parametric primitives. V2 adds an optional editable
+ * base per object and requires outer source v5. Existing v4 files stay v1
+ * until an explicit Convert command. Materials keep their existing ownership. */
 export interface ModelModelingSource {
-  version: 1
+  version: 1 | 2
   objects: PrimitiveObject[]
   materials?: Record<string, PrimitiveMaterialAsset>
 }
@@ -65,14 +69,14 @@ const vector = (value: ModelVector): boolean => !!value && only(value, ['x', 'y'
  * fields cannot become executable geometry; invalid dimensions fail before GPU
  * allocation. IDs are unique and stable across reorder, clone and Undo. */
 export function assertModelingSource(source: ModelModelingSource): void {
-  if (!source || source.version !== 1 || !only(source, ['version', 'objects', 'materials']) || !Array.isArray(source.objects) || source.objects.length > MAX_PRIMITIVE_OBJECTS) throw new Error('Invalid 3D modeling source.')
-  const hasUv = source.objects.some(object => object?.uv !== undefined)
-  const limit = hasUv ? 1024 * 1024 : source.materials ? 512 * 1024 : 64 * 1024
-  measureJson(source, { maxBytes: limit, maxChars: limit, maxNodes: hasUv ? 160_000 : source.materials ? 24_000 : 2000 })
+  if (!source || ![1, 2].includes(source.version) || !only(source, ['version', 'objects', 'materials']) || !Array.isArray(source.objects) || source.objects.length > MAX_PRIMITIVE_OBJECTS) throw new Error('Invalid 3D modeling source.')
+  const hasUv = source.objects.some(object => object?.uv !== undefined || object?.editableMesh !== undefined)
+  const limit = hasUv ? 8 * 1024 * 1024 : source.materials ? 512 * 1024 : 64 * 1024
+  measureJson(source, { maxBytes: limit, maxChars: limit, maxNodes: hasUv ? 800_000 : source.materials ? 24_000 : 2000 })
   assertPrimitiveMaterials(source.materials)
   const ids = new Set<string>()
   for (const object of source.objects) {
-    if (!object || !only(object, ['id', 'name', 'visible', 'frozen', 'renderable', 'geometry', 'position', 'rotation', 'scale', 'color', 'material', 'materialSlots', 'faceSlots', 'uv'])
+    if (!object || !only(object, ['id', 'name', 'visible', 'frozen', 'renderable', 'geometry', 'position', 'rotation', 'scale', 'color', 'material', 'materialSlots', 'faceSlots', 'uv', 'editableMesh'])
       || !/^[a-zA-Z][a-zA-Z0-9_]{0,79}$/.test(object.id) || ids.has(object.id)
       || object.visible !== undefined && typeof object.visible !== 'boolean'
       || object.frozen !== undefined && typeof object.frozen !== 'boolean'
@@ -88,7 +92,9 @@ export function assertModelingSource(source: ModelModelingSource): void {
       : geometry.kind === 'plane' ? !only(geometry, ['kind', 'width', 'depth']) || !finite(geometry.width, .001, 1000) || !finite(geometry.depth, .001, 1000)
       : geometry.kind === 'sphere' ? !only(geometry, ['kind', 'radius']) || !finite(geometry.radius, .001, 500)
       : !only(geometry, ['kind', 'radius', 'height']) || !finite(geometry.radius, .001, 500) || !finite(geometry.height, .001, 1000)) throw new Error('Invalid 3D primitive dimensions.')
-    if (object.uv !== undefined) assertPrimitiveUvSource(object.uv, geometry.kind)
+    if (object.editableMesh !== undefined && source.version !== 2) throw new Error('Editable mesh requires modeling source version 2.')
+    const mesh = object.editableMesh !== undefined ? editableMeshSnapshot(object.editableMesh) : undefined
+    if (object.uv !== undefined) assertPrimitiveUvSource(object.uv, mesh || geometry.kind)
     assertPrimitiveSlots(object, source.materials)
     ids.add(object.id)
   }
@@ -114,7 +120,7 @@ function assertPrimitiveSlots(object: PrimitiveObject, materials?: ModelModeling
       throw new Error('A primitive material slot refers to a missing material.')
   if (faceSlots !== undefined && !record(faceSlots)) throw new Error('Invalid primitive face assignments.')
   for (const [face, slot] of Object.entries(faceSlots ?? {}))
-    if (!validPrimitiveFaceId(object.geometry.kind, face) || typeof slot !== 'string' || slot === 'base' || !materialSlots?.[slot])
+    if (!validPrimitiveFaceId(object, face) || typeof slot !== 'string' || slot === 'base' || !materialSlots?.[slot])
       throw new Error('A face assignment refers to a missing face or material slot.')
 }
 
@@ -135,7 +141,7 @@ export function addPrimitive(data: Model3DData, inventory: ModelInventory, kind:
   const modeling = base.modeling ?? { version: 1 as const, objects: [] }
   if (modeling.objects.length >= MAX_PRIMITIVE_OBJECTS) throw new Error(`A 3D scene supports at most ${MAX_PRIMITIVE_OBJECTS} primitives.`)
   if (modeling.objects.some(object => object.id === id)) throw new Error('3D primitive ID already exists.')
-  return { ...base, version: 4, measurement: modelMeasurement(base), modeling: { ...modeling, objects: [...modeling.objects, newPrimitive(kind, id)] } }
+  return { ...base, version: base.version === 5 ? 5 : 4, measurement: modelMeasurement(base), modeling: { ...modeling, objects: [...modeling.objects, newPrimitive(kind, id)] } }
 }
 
 /** Remove only the selected authored primitive. Existing imported instances

@@ -128,3 +128,10 @@ sequence while painting solid. `lineCap` butt/round/square, `lineJoin` miter/rou
 bevel and `alignment` inside/center/outside remain existing source fields. Closed
 spline alignments use true fill-rule masks, independent of whether Fill is enabled;
 open/mixed contours paint Center. Stroke width and opacity remain independent.
+
+The native 3D detail editor can explicitly convert a primitive to an Editable Mesh
+(v5/modeling v2). Vertex, edge and face selection share its logical topology,
+with a view-local X-Ray option. Portable load and raster output accept this source.
+MCP structural mesh conversion and topology operations remain future capabilities.
+Released Player/runtime packages require the `editable-poly-3d` feature and currently
+report it unsupported.

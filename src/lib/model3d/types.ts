@@ -4,8 +4,8 @@
  * The adapter retains original node transforms in a non-destructive framing group.
  * Native Three/WebGL objects never enter source, history or portable JSON. */
 export interface Model3DData {
-  /** v2 adds private clips; v3 adds revision-bound content; v4 adds authored primitives. */
-  version: 1 | 2 | 3 | 4
+  /** v2 adds private clips; v3 adds revision-bound content; v4 adds authored primitives; v5 adds editable polygon bases. */
+  version: 1 | 2 | 3 | 4 | 5
   content?: import('./content/types').ModelContent
   modeling?: import('./modeling/poly/primitiveSource').ModelModelingSource
   /** Authored editable texture inputs scoped to mesh material assignments. */

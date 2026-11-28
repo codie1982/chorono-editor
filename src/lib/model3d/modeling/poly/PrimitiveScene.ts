@@ -1,8 +1,9 @@
+import { objectMeshSnapshot } from './editableMesh'
 import { Group, MathUtils, Mesh, MeshPhysicalMaterial, type BufferGeometry, type Texture } from 'three'
 import { editorResourceBudget, type ResourceReservation } from '../../../resources/budget'
 import type { ModelModelingSource, PrimitiveObject } from './primitiveSource'
 import { assertModelingSource } from './primitiveSource'
-import { primitiveMeshSnapshot, type MeshSnapshot } from './meshSnapshot'
+import { type MeshSnapshot } from './meshSnapshot'
 import { primitiveMaterialGroups, primitiveRenderGeometry } from './PrimitiveRenderGeometry'
 import { evaluateMaterialGraph } from '../../material/evaluateMaterialGraph'
 import { evaluateMaterialTextureGraph } from '../../material/evaluateMaterialTextureGraph'
@@ -47,7 +48,7 @@ export class PrimitiveScene {
     try {
       for (const object of objects) {
         const uv = object.uv?.channels.map(({ set, corners, points }) => ({ set, corners, points })).sort((a, b) => a.set - b.set)
-        const signature = JSON.stringify([object.geometry, uv])
+        const signature = JSON.stringify([object.geometry, object.editableMesh, uv])
         if (this.entries.get(object.id)?.signature !== signature) staged.set(object.id, this.createEntry(object, signature))
         const entry = staged.get(object.id) ?? this.entries.get(object.id)!
         maps.set(object.id, this.resolveTextures(object, source!, entry, stacks))
@@ -83,8 +84,8 @@ export class PrimitiveScene {
   }
 
   private createEntry(object: PrimitiveObject, signature: string): PrimitiveEntry {
-    const topology = primitiveMeshSnapshot(object.geometry)
-    const geometry = primitiveRenderGeometry(topology, object.uv)
+    const topology = objectMeshSnapshot(object)
+    const geometry = primitiveRenderGeometry(topology, object.uv, !!object.editableMesh)
     const material = new MeshPhysicalMaterial()
     const bytes = 2048 + (geometry.index?.array.byteLength ?? 0) + Object.values(geometry.attributes).reduce((sum, attribute) => sum + attribute.array.byteLength, 0)
     const reservation = editorResourceBudget.reserve('derived', bytes)

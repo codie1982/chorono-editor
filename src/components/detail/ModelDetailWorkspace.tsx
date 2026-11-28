@@ -1,4 +1,6 @@
 'use client'
+import { objectMeshSnapshot } from '@/lib/model3d/modeling/poly/editableMesh'
+import { convertPrimitiveToEditable } from '@/lib/model3d/modeling/poly/convertEditableMesh'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ModelTextureSurfaceTarget, ModelSelection, ModelViewCamera, ModelWorldMeasurement } from '@/lib/model3d/inspection/types'
 import type { Model3DData } from '@/lib/model3d/types'
@@ -56,7 +58,6 @@ import { ModelAnimationKeyProvider } from './model3d/ModelAnimationKeyContext'
 import { modelChannels } from '@/lib/model3d/animation/modelChannels'
 import { makeKeyframeLayerSnapshotCmd } from '@/lib/editor/commands-keyframe'
 import { expandPolySelection, updatePolySelection, type PolyEditSelection, type PolySelectionMode } from '@/lib/model3d/modeling/poly/editSelection'
-import { primitiveMeshSnapshot } from '@/lib/model3d/modeling/poly/meshSnapshot'
 import { topologyFingerprint } from '@/lib/model3d/modeling/stack/contracts'
 import { makeRegistry } from '@/components/dock/registry'
 import { addSceneObject, cameraFromView, SCENE_OBJECT_SELECTION_INSTANCE, updateSceneObject, withSceneLightType } from '@/lib/model3d/source/modelSceneObjects'
@@ -213,15 +214,15 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
   const uvLayouts = useMemo(() => uvNodeId && !importedUv ? selectedResource?.readUvLayouts?.(uvNodeId) ?? [] : [],
     [selectedResource, uvNodeId, importedUv])
   const uvLayout = uvLayouts.find(layout => layout.name === uvSet) ?? uvLayouts[0]
-  const uvGeometry = workspace === 'uv' ? selectedPrimitive?.geometry : undefined
-  const uvMesh = useMemo(() => uvGeometry && primitiveMeshSnapshot(uvGeometry), [uvGeometry])
+  const uvGeometry = workspace === 'uv' ? selectedPrimitive : undefined
+  const uvMesh = useMemo(() => uvGeometry && objectMeshSnapshot(uvGeometry), [uvGeometry])
   const nativeUv = useMemo(() => uvMesh && selectedPrimitive && primitiveUvSource(selectedPrimitive, uvMesh),
     [selectedPrimitive, uvMesh])
   const activeUv = nativeUv ?? importedUv
   const uvChannel = activeUv?.channels.find(channel => channel.id === uvLocal?.channelId) ?? activeUv?.channels[0]
   const restUvGeometry = uvGeometry && draft.getCommittedScene().layers[0].model3d?.modeling?.objects
-    .find(object => object.id === selectedPrimitive?.id)?.geometry
-  const projectionFaces = useMemo(() => restUvGeometry ? primitiveUvProjectionFaces(primitiveMeshSnapshot(restUvGeometry))
+    .find(object => object.id === selectedPrimitive?.id)
+  const projectionFaces = useMemo(() => restUvGeometry ? primitiveUvProjectionFaces(objectMeshSnapshot(restUvGeometry))
     : importedUv?.projectionFaces, [restUvGeometry, importedUv])
   const uvDisabled = stale || !!selectedPrimitive?.frozen || !!instance?.frozen
     || !!(selectedNode && instance?.nodes[selectedNode.id]?.frozen) || selections.length !== 1
@@ -242,7 +243,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
       if (!uvChannel) throw new Error('Select a UV channel.')
       if (selectedPrimitive && restUvGeometry) {
         return updatePrimitive(source, selectedPrimitive.id, object =>
-          projectPrimitiveUv(object, primitiveUvSource(object, primitiveMeshSnapshot(object.geometry)), uvChannel.id, corners, cuts, pins, join, { winding, points, packing }))
+          projectPrimitiveUv(object, primitiveUvSource(object, objectMeshSnapshot(object)), uvChannel.id, corners, cuts, pins, join, { winding, points, packing }))
       }
       const inventory = selectedResource?.inventory
       if (!uvNodeId || !importedMesh || !inventory || !primary?.inventory) throw new Error('Select an editable imported mesh.')
@@ -382,7 +383,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
     if (!editSelection) return
     const object = data.modeling?.objects.find(value => value.id === editSelection.objectId)
     if (!object || stale || workspace !== 'modeling' || object.visible === false || object.frozen === true
-      || topologyFingerprint(primitiveMeshSnapshot(object.geometry)) !== editSelection.sourceFingerprint
+      || topologyFingerprint(objectMeshSnapshot(object)) !== editSelection.sourceFingerprint
       || isolatedKeySet && !isolatedKeySet.has(modelSelectionKey({ instanceId: PRIMITIVE_SELECTION_INSTANCE, nodeId: object.id }))
       || selections.length !== 1 || selection?.instanceId !== PRIMITIVE_SELECTION_INSTANCE || selection.nodeId !== object.id)
       setEditSelection(null)
@@ -526,7 +527,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
    * picked slot supplies the triangle scope and exact evaluated coordinates. */
   const polygonFillTopology = () => {
     if (selectedPrimitive && textureUvChannel) {
-      const mesh = primitiveMeshSnapshot(selectedPrimitive.geometry)
+      const mesh = objectMeshSnapshot(selectedPrimitive)
       const channel = primitiveUvSource(selectedPrimitive, mesh).channels.find(item => item.id === textureUvChannel.id)
       if (channel) return buildUvTopology(primitiveUvProjectionFaces(mesh), channel, corner => uvCornerPointId(channel, corner))
     }
@@ -633,7 +634,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
   const enterMeshEdit = (target: PrimitiveObject | undefined, count: number) => {
     if (!target || meshEditReason(target, count) || draft.isTransactionActive()) return
     select({ instanceId: PRIMITIVE_SELECTION_INSTANCE, nodeId: target.id })
-    setEditSelection({ objectId: target.id, sourceFingerprint: topologyFingerprint(primitiveMeshSnapshot(target.geometry)), mode: 'vertex', ids: [] })
+    setEditSelection({ objectId: target.id, sourceFingerprint: topologyFingerprint(objectMeshSnapshot(target)), mode: 'vertex', ids: [] })
     setPropertiesTab('object')
     setWorkspace('modeling')
   }
@@ -642,7 +643,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
   const selectPoly = (ids: readonly string[], mode: SelectionMode) => setEditSelection(current => {
     const object = data.modeling?.objects.find(value => value.id === current?.objectId)
     if (!current || !object) return current
-    const mesh = primitiveMeshSnapshot(object.geometry)
+    const mesh = objectMeshSnapshot(object)
     const expanded = ids.flatMap(id => expandPolySelection(mesh, current.mode, id))
     return { ...current, ids: updatePolySelection(current.ids, expanded, mode) }
   })
@@ -719,7 +720,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
         let next: Model3DData
         if (selectedPrimitive) {
           next = updatePrimitive(previous, selectedPrimitive.id, object =>
-            editPrimitiveUvEdges(object, primitiveUvSource(object, primitiveMeshSnapshot(object.geometry)), uvChannel.id, operation, ids, corners))
+            editPrimitiveUvEdges(object, primitiveUvSource(object, objectMeshSnapshot(object)), uvChannel.id, operation, ids, corners))
         } else {
           if (!uvNodeId || !importedMesh || !materialInventory || !primary?.inventory) return scene
           const base = withModelContent(previous, primary.inventory)
@@ -983,11 +984,18 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
         {workspace === 'modeling' && selectedPrimitive && propertiesTab === 'modifiers' ? <>
           <section aria-label="Modifier stack" className="space-y-2 border-b border-slate-700 pb-3 text-xs">
             <h3 className="text-cyan-300">Modifier Stack</h3>
-            <div className="rounded border border-slate-600 bg-[#101b2d] px-2 py-2">{selectedPrimitive.geometry.kind[0].toUpperCase() + selectedPrimitive.geometry.kind.slice(1)} · parametric base</div>
+            <div className="rounded border border-slate-600 bg-[#101b2d] px-2 py-2">{selectedPrimitive.editableMesh ? 'Editable Mesh · base' : `${selectedPrimitive.geometry.kind[0].toUpperCase() + selectedPrimitive.geometry.kind.slice(1)} · parametric base`}</div>
             <p className="text-slate-400">No committed modifiers.</p>
           </section>
         </> : workspace === 'modeling' && selectedPrimitive && editSelection?.objectId === selectedPrimitive.id ? <>
           <ModelEditPolyPanel data={data} object={selectedPrimitive} selection={editSelection}
+            onConvert={() => {
+              try {
+                const next = convertPrimitiveToEditable(data, selectedPrimitive.id, editSelection.sourceFingerprint)
+                change(next)
+                setEditSelection({ ...editSelection, sourceFingerprint: topologyFingerprint(objectMeshSnapshot(next.modeling!.objects.find(object => object.id === selectedPrimitive.id)!)) })
+              } catch (failure) { model.setError(failure instanceof Error ? failure.message : String(failure)) }
+            }} onXray={xray => setEditSelection({ ...editSelection, xray })}
             onMode={changeEditMode} onExit={() => setEditSelection(null)}
             onFaceMaterial={id => assignPrimitiveMaterial({ faceIds: editSelection.ids }, id === 'base' ? 'surface' : id === 'new' ? 'new' : 'assign',
               id === 'new' ? undefined : id)} />
