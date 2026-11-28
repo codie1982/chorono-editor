@@ -272,6 +272,8 @@ const painted = editImageDocument(source, {
 
 ### v0.6.2 — seçili piksel düzenleme kabulü
 
+Doğrulanan kaynak adayı: `45eb57a6` (`codex/editor-v0.6.2`).
+
 - `npm test -- --maxWorkers=4`: **609 dosya / 4352 test geçti**.
   `imageDocument` odaklı kaynak testleri ayrıca 2 dosya / 14 test geçti;
   seçim normalleştirme, tam parent/layer affine dönüşümü, atomik Undo, v1/v2
