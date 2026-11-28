@@ -34,7 +34,9 @@ async function exerciseMeshContextMenu(page) {
   const component = page.getByRole('combobox', { name: 'Component type', exact: true })
   const menu = page.getByRole('menu')
   await viewport.getByRole('button', { name: 'Frame selection', exact: true }).click()
-  await canvas.click({ button: 'right' })
+  const { width, height } = await canvas.boundingBox()
+  // The selected object's transform gizmo occupies the center of the viewport.
+  await canvas.click({ button: 'right', position: { x: width * 0.52, y: height * 0.54 } })
   await menu.getByRole('menuitem', { name: 'Edit Mesh', exact: true }).click()
   await expect(component).toHaveValue('vertex')
   for (const [key, value, action] of [
