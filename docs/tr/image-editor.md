@@ -1,8 +1,15 @@
 # Texture View ve Texture Mode — ilk üretim profili
 
-28 Kasım 2026 · `codex/editor-v0.10.0` geliştirme dalı. Bu bir release veya
-paketlenmiş Electron kabulü değildir. T0/T1 ve T2'nin sabit-grid sprite bölümü
-uygulanmıştır; 3D UV yüzey fırçası ve video editörü bekler.
+28 Kasım 2026 · **Hedef sürüm v0.6.0; entegrasyon dalı `codex/editor-v0.6.0`.**
+Texture editörü ve model/UV bağlantısı bu sürümün kapsamındadır; v0.10.0 hedefi
+olarak izlenmez. Teslim sırası [v0.6.0 ana planı](plans/v0.6.0-master-plan.md)
+ve [UV/Texture planıyla](plans/uv-channel-texture-plan.md) birlikte yürütülür.
+
+Bu çalışma ağacındaki ilk kaynak uygulamasında T0/T1 ve T2'nin sabit-grid sprite
+bölümü vardır. Aşağıdaki kullanım bu uygulamaya aittir; v0.6.0 dalına entegrasyon,
+release veya paketlenmiş Electron kabulü anlamına gelmez. Modele bağlı düzenleme
+bağlamı, canlı model önizlemesi ve doğrudan 3D UV yüzey boyama aşağıda ayrı
+geliştirme adımları olarak tanımlanmıştır. Video editörü ayrı teslimdir.
 
 ## Kullanım
 
@@ -35,6 +42,83 @@ Back/New kirli taslağı bırakırken Keep editing/Discard sunar.
 Kısayollar: B fırça, E silgi, R dikdörtgen seçim, V katman/hedef maske taşıma,
 H veya orta fare pan, Cmd/Ctrl+Z Undo, Shift+Cmd/Ctrl+Z Redo, Cmd/Ctrl+S kaynak
 indirme. Escape aktif stroke'u iptal eder; bir stroke tek geçmiş adımıdır.
+
+## Düzenleme bağlamları — v0.6.0 geliştirme kararı
+
+**Bağımsız doku** ve **modele bağlı doku**, aynı Texture Mode'un iki düzenleme
+bağlamıdır. İkinci bir katman/boyama motoru veya ayrı texture asset türü
+oluşturulmaz. Bir doku birden fazla modelde kullanılabildiğinden, kaynak belgeye
+tek bir `modelId` veya `isModelTexture` bayrağı eklenmez. Materyal bağlantısı
+tüketiciye aittir; editör açılırken seçili kullanım bağlamı ayrıca taşınır.
+Bu bölüm hedef davranışı tanımlar; henüz mevcut arayüz yeteneği değildir.
+
+| Bağlam | Çalışma alanı | Kaynak ve tüketici |
+| --- | --- | --- |
+| **Bağımsız doku** | Mevcut 2D çizim tuvali, Layers, maske ve sprite kareleri | Model zorunluluğu olmadan oluşturulan/açılan ortak doku belgesi |
+| **Modele bağlı doku** | Yan yana 3D model önizlemesi ve UV çizgileri gösterilen 2D doku tuvali | Aynı belge + seçili model/mesh, materyal slotu ve UV kanalının kullanım bağlamı |
+
+### Giriş, görünüm ve kaynak paylaşımı
+
+- Texture View/Assets üzerinden açılan kaynak bağımsız düzenlenebilir. Bilinen
+  model kullanımları listelenir; kullanıcı ilgili kullanımı seçerek modele bağlı
+  bağlama geçebilir. Birden fazla kullanım varsa rastgele model seçilmez.
+- 3D modelin materyal slotundaki **Edit texture** girişi doğru model, materyal,
+  doku ve UV bağlamıyla aynı Texture Mode'u açar. Bağlı doku yoksa yeni kaynak
+  oluşturma/var olanı seçme ve geçerli UV bağı kurma açık işlemlerdir.
+- Model önizlemesi orbit/pan/zoom ve mesh çizgisi gösterimini desteklemelidir.
+  2D tuvalde boyarken seçili materyalde sonuç canlı görünmelidir. Etkin model,
+  mesh, materyal kanalı ve UV seti görünür olmalı; önizleme kamerası modelin
+  kayıtlı kamerasını veya geometrisini değiştirmemelidir.
+- UV çizgileri açılıp kapatılan yardımcı katmandır; boyama kaynağına, PNG/WebP'ye
+  veya sprite-sheet çıktısına işlenmez. UV'si eksik/geçersiz hedefte bağlama ve
+  yüzey boyama açık tanıyla engellenir; bağımsız doku düzenleme kullanılabilir.
+- **Paylaşılan kaynağı güncelle** bütün kullanımları etkiler. **Bu kullanım için
+  kopya oluştur** belge/asset'i ayırır ve yalnız seçili materyal slotunu yeniden
+  bağlar. Her iki işlem de kapsamını göstermeli; varsayılan kaynak koruması
+  mevcut yeni-asset Apply davranışıyla uyumlu kalmalıdır.
+- Taslak önizleme geçicidir. Apply, kaynak/preview ile gerekli materyal bağını
+  tek atomik Undo adımında yayınlar; vazgeçmek taslak GPU kaynağını bırakır ve
+  kayıtlı materyali değiştirmez. Model, asset veya UV revizyonu değişmişse eski
+  taslak sessizce uygulanmaz. Katmanlı kaynak bağımsız kaydedilebilir; model
+  kullanım bağları sahne/proje verisinde saklanır.
+
+### Geliştirme sırası ve sorumluluklar
+
+1. **Materyal–doku bağlantısı:** Bu çalışma ağacındaki `ModelMaterial` gömülü
+   doku indeksleri kullanır. v0.6.0 entegrasyonunda mevcut UV/slot sözleşmeleri
+   yeniden okunup ortak image asset/belge referansı için uygun adaptör eklenir;
+   eski glTF kaynakları ve UV anlamı korunur. Model/mesh kimliği, model asset
+   revizyonu, materyal/slot, doku asset'i ve UV kanal kimliği/revizyonu açık
+   çözümlenir. Bunlar önerilen sorumluluklardır; burada yeni public API ilan edilmez.
+2. **2D boyama + canlı 3D sonuç:** `ImageDocumentStore` ve compositor ortak kalır.
+   `src/components/imageEditor/` bağlam seçimi ve bölünmüş görünümü yönetir;
+   model/UV domain'i geometri ve UV sorgusunu, render adaptörü önizleme doku
+   yükleme/güncellemeyi üstlenir. Modeli her fırça hareketinde tekrar import etme
+   veya PNG encode etme yolu kurulmaz. Geçici canvas/GPU kaynakları scene JSON
+   ve Undo dışında, bütçeli lease/dispose yaşam döngüsünde tutulur.
+3. **Doğrudan model yüzeyine boyama:** Görünen/deforme yüzeyde hit → face/corner
+   UV → tuval pikseli dönüşümü, seam, overlap/mirror, wrap ve padding politikaları
+   eklenir. Aynı stroke/maske/Undo motoruna giriş sağlar. Yalnız canlı model
+   önizlemesinin eklenmesi bu aşamanın tamamlandığı anlamına gelmez.
+
+İlk model bağlantısının kabulü base-color doku üzerinden yapılır. Normal,
+roughness, metalness ve diğer veri kanalları renk uzayı/precision sözleşmeleri
+ve ayrı kabul gerektirir; RGB boyama desteğinden otomatik türetilmez. Sprite
+karelerinin 3D materyalde animasyonla oynatılması da ayrı tüketici yeteneğidir.
+
+### Yeni bağlam için kabul kapıları — henüz çalıştırılmadı
+
+- Aynı kaynağı bağımsız açma ve materyal slotundan bağlamlı açma; 2D görünüm,
+  katmanlar, maskeler ve kaynak kimliği korunur.
+- UV kılavuzu altında boyanan işaretin doğru model yüzeyinde canlı görünmesi;
+  orbit sırasında doğrulanması ve kılavuzun dışa aktarılan görüntüye karışmaması.
+- Aynı dokuyu kullanan iki modelde shared güncelleme ve yalnız bir kullanım için
+  kopyalama; Apply/Undo/Redo, vazgeçme, portable kaydet/aç ve normal render çıktısı.
+- Eksik UV, değişen topoloji/UV/asset revizyonu, silinen hedef, iptal ve geç gelen
+  decode/render sonucu; yanlış modele uygulama veya kaynak sızıntısı olmaması.
+- Doğrudan yüzey fırçası tesliminde ayrıca seam geçişi, mirrored/overlap UV ve
+  deforme geometri üzerinde doğru hit/UV kabulü. v0.6.0 birleşik adayında eski
+  bağımsız doku ve 2D sahne regresyonları da çalıştırılır.
 
 ## Sahipler ve veri akışı
 
@@ -109,7 +193,9 @@ const painted = editImageDocument(source, {
   bu ekranda üretilmiş editable sprite'lar kareleriyle yeniden açılır.
 - Sprite çıktı sabit grid ve FPS; image sequence/trimmed atlas, değişken kare
   süresi ve ayrı pivot authoring yok. Tuval origin'i registration'dır.
-- 2D mesh mevcut texture asset atama yoluyla düz çıktıyı tüketir. Deforme 3D
+- 2D mesh mevcut texture asset atama yoluyla düz çıktıyı tüketir. Modele bağlı
+  bağlam seçimi, model–materyal–belge adaptörü ve canlı 3D doku önizlemesi bu
+  ilk uygulamada yoktur; yukarıdaki v0.6.0 geliştirme adımlarıdır. Deforme 3D
   yüzeyde UV brush/seam/UV1, material kanal katmanları ve bake henüz teslim
   değildir. Video Editor, otomatik rüzgâr/saç, contact/ayak izi ve vertex Z ayrı
   plan teslimleridir. Dinamik yüzey maskesi bu alpha editörle tamamlanmış sayılmaz.
@@ -120,8 +206,11 @@ const painted = editImageDocument(source, {
 
 ## Kabul ve tekrar çalıştırma
 
-Doğrulanan entegre kaynak adayı: `31d9c2e3`
-(`codex/editor-v0.10.0`). Aşağıdaki kontroller bu adayın koduna aittir.
+İlk uygulamanın tarihsel kaynak adayı: `31d9c2e3`; o tarihte
+`codex/editor-v0.10.0` çalışma dalında doğrulandı. Bu eski dal adı hedef sürüm
+değildir. Aşağıdaki sonuçlar yalnız o commit'in koduna aittir; modele bağlı
+düzenlemenin veya `codex/editor-v0.6.0` birleşik sürüm adayının kabulü sayılmaz.
+v0.6.0 entegrasyonundan sonra kontroller ilgili yeni commit'e karşı kaydedilir.
 
 - `npm test -- --maxWorkers=4`: 608 dosya / 4347 test geçti.
 - `npm run compat:check -- --workspace ..`: geçti; mevcut package sürüm ve
