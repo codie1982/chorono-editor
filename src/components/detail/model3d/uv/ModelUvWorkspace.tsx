@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type PointerEvent } from 'react'
 import type { ModelUvEditableMesh, ModelUvLayout } from '@/lib/model3d/inspection/modelUvLayout'
 import type { ReactNode } from 'react'
 import type { MeshSnapshot } from '@/lib/model3d/modeling/poly/meshSnapshot'
@@ -19,21 +19,26 @@ import type { LiveUvPinHandle } from '@/lib/model3d/uv/unwrap/uvLivePinHandles'
 import type { useModelUvProjection } from './useModelUvProjection'
 import type { useModelUvSelection } from './useModelUvSelection'
 import { useModelUvAtlasBrush } from './useModelUvAtlasBrush'
+import { ModelUvAtlasBackdrop, ModelUvAtlasDisplayControls } from './ModelUvAtlasDisplay'
+import type { useModelUvAtlasDisplay } from './useModelUvAtlasDisplay'
 import { atlasX, atlasY, UV_ATLAS_TILE_SIZE } from './uvAtlasCoordinates'
 import styles from '../ModelTaskWorkspace.module.css'
 
 /** Display imported triangles or a native primitive's logical face corners.
  * U increases right and V up. The guide square displays one authored tile. */
-export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selectedFaces, topology, selection, live, brush, pack, qualityColors, onSelect, onPoint }: {
+export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selectedFaces, topology, selection, live, brush, pack, qualityColors, display, onSelect, onPoint }: {
   layout?: ModelUvLayout; mesh?: MeshSnapshot; imported?: ModelUvEditableMesh; channel?: ModelUvChannel; pointId?: string
   selectedFaces?: ReadonlySet<string>; topology?: UvTopology; selection?: ReturnType<typeof useModelUvSelection>
   live?: ReturnType<typeof useModelUvProjection>['live']
   brush?: ReturnType<typeof useModelUvProjection>['brush']
   pack?: ReturnType<typeof useModelUvProjection>['pack']['result']
   qualityColors?: ReadonlyMap<string, string>
+  display: ReturnType<typeof useModelUvAtlasDisplay>
   onSelect?(ids: readonly string[], mode: SelectionMode): void; onPoint(id: string): void
 }) {
   const [boxSelect, setBoxSelect] = useState(false)
+  const [showDisplay, setShowDisplay] = useState(false)
+  const displayId = useId()
   const [viewTile, setViewTile] = useState(BASE_UV_TILE)
   const tiles = uvPackTiles(channel?.packing, brush?.resolution ?? [1024, 1024])
   const tile = tiles.has(viewTile) ? viewTile : BASE_UV_TILE
@@ -169,7 +174,10 @@ export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selecte
       }}>{Array.from(tiles.keys(), id => <option key={id} value={id}>{id}</option>)}</select>}
       {onSelect && <button type="button" className={styles.listButton}
       aria-pressed={marqueeEnabled} disabled={brushEnabled} onClick={() => setBoxSelect(value => !value)}>Box select UV</button>}
+      {outlines && <button type="button" className={styles.listButton} aria-expanded={showDisplay} aria-controls={displayId}
+        onClick={() => setShowDisplay(value => !value)}>Display</button>}
       <span className={styles.muted}>{brushEnabled ? brush?.settings.mode === 'unfold' ? 'Unfold brush' : 'Relax brush' : 'U / V'}</span></div>
+    {outlines && showDisplay && <ModelUvAtlasDisplayControls id={displayId} display={display} tile={tile} />}
     <div className={styles.previewStage}>{outlines ? <svg ref={svg} role="img" aria-label="Source UV outlines" viewBox="0 0 320 320"
       style={marqueeEnabled || brush?.canDraw ? { cursor: 'crosshair', touchAction: 'none' } : undefined}
       onPointerDown={brushEnabled ? atlasBrush.begin : marqueeEnabled ? marquee : undefined}
@@ -177,6 +185,7 @@ export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selecte
       onPointerLeave={brushEnabled ? atlasBrush.leave : undefined}
       onPointerUp={marqueeEnabled ? marquee : undefined} onPointerCancel={() => { drag.current = undefined; setBounds(undefined) }}>
       <path d="M20 20H300V300H20Z" fill="#132236" stroke="#6580a4" />
+      <ModelUvAtlasBackdrop tile={tile} display={display} />
       <path d="M20 90H300M20 160H300M20 230H300M90 20V300M160 20V300M230 20V300" stroke="#344966" />
       <svg x="20" y="20" width="280" height="280" viewBox="20 20 280 280" overflow="hidden">
         {pack?.tiles.some(item => item.tile === tile) && <>

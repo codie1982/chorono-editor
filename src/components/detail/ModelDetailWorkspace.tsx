@@ -73,6 +73,7 @@ import { ModelUvSelectionControls } from './model3d/uv/ModelUvSelectionControls'
 import { useModelUvProjection } from './model3d/uv/useModelUvProjection'
 import taskStyles from './model3d/ModelTaskWorkspace.module.css'
 import { ModelUvAtlas, ModelUvInspector } from './model3d/uv/ModelUvWorkspace'
+import { useModelUvAtlasDisplay } from './model3d/uv/useModelUvAtlasDisplay'
 import { ModelTextureInspector, ModelTexturePreview } from './model3d/texture/ModelTextureWorkspace'
 import { ModelMaterialSlots } from './model3d/ModelMaterialSlots'
 import { ModelMaterialNodes, type MaterialNodeSelection } from './model3d/material/ModelMaterialNodes'
@@ -194,6 +195,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
     return buildUvTopology(projectionFaces, uvChannel, corner => uvCornerPointId(uvChannel, corner))
   }, [projectionFaces, uvChannel])
   const uvSelection = useModelUvSelection(projectionScope, uvTopology)
+  const uvAtlasDisplay = useModelUvAtlasDisplay()
   const physicalUv = !!selectedPrimitive || !!instance?.calibration && instance.calibration.revision === instance.revision
   const uvWorld = (source: Model3DData) => selection
     ? primary?.inspector?.uvWorldMatrix?.(source, { ...selection, meshId: importedMesh?.id }, lookup)
@@ -560,7 +562,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
   const registry = makeRegistry([
     { id: 'atlas', title: 'UV Layout', render: () => <ModelUvAtlas layout={uvLayout} mesh={uvMesh} imported={importedUv} channel={displayedChannel} pointId={uvPointId}
       selectedFaces={projection.selected} topology={displayedTopology} selection={uvSelection}
-      live={uvDisabled ? undefined : projection.live} brush={uvDisabled ? undefined : projection.brush} pack={projection.pack.result} qualityColors={qualityColors}
+      live={uvDisabled ? undefined : projection.live} brush={uvDisabled ? undefined : projection.brush} pack={projection.pack.result} qualityColors={qualityColors} display={uvAtlasDisplay}
       onSelect={uvTopology && !uvDisabled && !projection.data ? (ids, mode) => {
         uvSelection.select('atlas', ids, mode)
         if (uvSelection.mode === 'point' && uvChannel && ids[0] && mode !== 'subtract') selectUvChannel(uvChannel.id, ids[0])

@@ -591,3 +591,28 @@ Geçerli aday bulunamadığında mevcut koordinatlar korunur. Arama kaydı
 proje verisi ve GLB dışında, UV çalışma alanının oturumunda tutulur.
 
 P2'de kontrollü Headus karşılaştırması sıradadır.
+
+## P3 ilk teslim · Atlas referansı ve Checker
+
+**UV Layout → Display** altında **Checker background** ile atlas desenini
+aç veya kapat. **Open reference image** seçili atlas tile'ına yerel bir
+görsel bağlar. **Show reference image** aynı görseli geçici olarak gizler.
+Şeffaf görüntüde Checker alttan görünür. Görselin üst satırı tile'ın
+V=1, alt satırı V=0 kenarına denk gelir. Dikdörtgen resim bütün normalize
+tile'ı doldurur. Görsel boyutu ayrıca gösterilir ve UV araçlarının
+kullandığı piksel çözünürlüğü kendi ayarından okunur.
+
+**Replace reference image**, yeni görüntü açıldıktan sonra önceki
+görüntünün yerine geçer. Açma hatasında kullanılabilir referans kalır.
+Bir model ayrıntı oturumunda tek referans tutulur ve yalnız seçildiği
+tile'da görünür. **Clear reference** resim bağını kaldırır ve devam eden
+açma işlemini iptal eder. Model oturumu kapanınca görüntü kaynağı bırakılır.
+
+Görsel, editörün ortak MediaProbe ve bellek bütçesiyle bir kez açılır.
+Atlas görseli ve Checker, UV çizgilerinin altında ayrı görünüm
+katmanlarıdır. T04 kabulü gerçek editörde görüntü yönünü, Checker
+görünürlüğünü, bozulan bir değişiklikten sonra kalan resmi, iki UDIM
+tile'ını ve kompakt görünümü ölçer. GLB, kaydedilebilir 3D kaynak, katman,
+varlık listesi ve Undo/Redo durumu görünüm değişikliklerinden önce ve
+sonra karşılaştırılır. Düzenlenebilir proje görseli ve Texture Set
+bağlantıları P3'ün sonraki teslimindedir.

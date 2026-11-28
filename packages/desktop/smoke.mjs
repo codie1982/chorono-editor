@@ -98,16 +98,20 @@ async function readGlbImagePixels(page, path, glb, texture, points) {
   const data = await readFile(path)
   const image = glb.images[glb.textures[texture.index].source]
   const section = glb.bufferViews[image.bufferView], offset = 28 + data.readUInt32LE(12) + (section.byteOffset ?? 0)
-  const encoded = data.subarray(offset, offset + section.byteLength).toString('base64')
-  return page.evaluate(async ({ encoded, mimeType, points }) => {
+  return readEncodedImagePixels(page, data.subarray(offset, offset + section.byteLength), image.mimeType, points)
+}
+
+/** Decode a captured image and sample identified pixel coordinates. */
+async function readEncodedImagePixels(page, bytes, mimeType, points, colorSpaceConversion = 'none') {
+  return page.evaluate(async ({ encoded, mimeType, points, colorSpaceConversion }) => {
     const bytes = Uint8Array.from(atob(encoded), character => character.charCodeAt(0))
-    const bitmap = await createImageBitmap(new Blob([bytes], { type: mimeType }), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })
+    const bitmap = await createImageBitmap(new Blob([bytes], { type: mimeType }), { colorSpaceConversion, premultiplyAlpha: 'none' })
     try {
       const canvas = new OffscreenCanvas(bitmap.width, bitmap.height), context = canvas.getContext('2d')
       context.drawImage(bitmap, 0, 0)
       return points.map(([x, y]) => Array.from(context.getImageData(x, y, 1, 1).data))
     } finally { bitmap.close() }
-  }, { encoded, mimeType: image.mimeType, points })
+  }, { encoded: bytes.toString('base64'), mimeType, points, colorSpaceConversion })
 }
 
 /** Wire two typed ports using the same focus and Enter actions as a user. */
@@ -3990,6 +3994,140 @@ async function exerciseUvPackCheckpoint(application, page, profile, screenshot, 
   console.log(`UV pack checkpoint: Stop at ${stopped}, Continue and Stop at ${resumed}, seed 73 hash ${repeatableHash}, Cancel, Undo/Redo and Checker GLB verified.`)
 }
 
+/** T04 exercises view-only image replacement, tile scoping, and both
+ * Checker/picture layers against real editor screenshots and exports. */
+async function exerciseUvAtlasReference(application, page, profile, screenshot, previousProject) {
+  const name = 'UV atlas reference'
+  const { mode, go, pickPatch, exportPatch } = await openUvVerificationPatch(application, page, profile, name, 'UdimPatch', uvUdimFixture())
+  await go('UV')
+  const pack = page.getByRole('region', { name: 'Pack UV Islands', exact: true })
+  await pack.locator('summary').first().click()
+  await pack.getByText('UDIM tile dimensions', { exact: true }).click()
+  await pack.getByRole('button', { name: 'Save tile dimensions', exact: true }).click()
+  await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
+  const before = await saveProject(application, page, join(profile, 'uv-reference-before.chorono.json'))
+  await page.getByRole('list', { name: 'Project 3D scenes' }).getByRole('button', { name, exact: true }).dblclick()
+  await pickPatch()
+  const baseline = await exportPatch('uv-reference-before.glb')
+  await go('UV')
+
+  const atlas = page.getByRole('region', { name: 'UV layout', exact: true })
+  const display = atlas.getByRole('region', { name: 'UV atlas display', exact: true })
+  const svg = atlas.getByRole('img', { name: 'Source UV outlines', exact: true })
+  const tile = atlas.getByRole('combobox', { name: 'Atlas tile', exact: true })
+  const editButtons = ['Undo', 'Redo'].map(label => page.getByRole('button', { name: label, exact: true }).last())
+  const history = () => Promise.all(editButtons.map(button => button.isDisabled()))
+  const previousHistory = await history()
+  const probeColors = async (points) => {
+    const bounds = await svg.boundingBox()
+    const pixels = points.map(([x, y]) => [Math.floor(x * bounds.width / 320), Math.floor(y * bounds.height / 320)])
+    return readEncodedImagePixels(page, await svg.screenshot({ scale: 'css' }), 'image/png', pixels, 'default')
+  }
+  // Screen capture uses the OS display profile. Allow up to two code
+  // values of RGB rounding through the conversion back to sRGB.
+  const expectColors = async (points, expected) => {
+    const actual = await probeColors(points)
+    assert.equal(actual.length, expected.length)
+    for (const [index, pixel] of actual.entries()) {
+      assert.equal(pixel[3], expected[index][3])
+      assert.ok(pixel.slice(0, 3).every((channel, i) => Math.abs(channel - expected[index][i]) <= 2),
+        `Atlas pixel ${points[index]} expected ${expected[index]}, received ${pixel}`)
+    }
+  }
+  const reference = () => svg.locator('[data-uv-atlas-reference] img')
+  const imageFile = async (name, colors) => {
+    const encoded = await page.evaluate(colors => {
+      const canvas = document.createElement('canvas')
+      canvas.width = 192
+      canvas.height = 96
+      const context = canvas.getContext('2d')
+      colors.forEach((color, index) => {
+        context.fillStyle = color
+        context.fillRect(index % 2 * 96, Math.floor(index / 2) * 48, 96, 48)
+      })
+      return canvas.toDataURL().split(',')[1]
+    }, colors)
+    return { name, mimeType: 'image/png', buffer: Buffer.from(encoded, 'base64') }
+  }
+  const openImage = async (label, file) => {
+    const [dialog] = await Promise.all([
+      page.waitForEvent('filechooser'), display.getByRole('button', { name: label, exact: true }).click(),
+    ])
+    await dialog.setFiles(file)
+  }
+  const toasts = page.getByTitle('Dismiss', { exact: true })
+  await toasts.evaluateAll(buttons => buttons.forEach(button => button.click()))
+  await toasts.first().waitFor({ state: 'detached' })
+  await atlas.getByRole('button', { name: 'Display', exact: true }).click()
+  const checker = display.getByRole('checkbox', { name: 'Checker background', exact: true })
+  await checker.check()
+  await expectColors([[45, 45], [72, 45]], [[20, 35, 56, 255], [39, 56, 80, 255]])
+  const first = await imageFile('atlas-direction.png', ['#c76f31', 'transparent', '#276893', '#4ca183'])
+  await openImage('Open reference image', first)
+  await display.getByText('atlas-direction.png · 192 × 96 px · Tile 1001', { exact: true }).waitFor()
+  await reference().waitFor()
+  const initialSource = await reference().getAttribute('src')
+  await expectColors([[45, 45], [247, 45], [45, 257], [247, 257]], [
+    [199, 111, 49, 255], [20, 35, 56, 255], [39, 104, 147, 255], [76, 161, 131, 255],
+  ])
+  // Visibility is independent. The same reference comes back when toggled.
+  const visibility = display.getByRole('checkbox', { name: 'Show reference image', exact: true })
+  await visibility.uncheck()
+  await reference().waitFor({ state: 'detached' })
+  await visibility.check()
+  assert.equal(await reference().getAttribute('src'), initialSource)
+  await checker.uncheck()
+  await expectColors([[247, 45]], [[19, 34, 54, 255]])
+  await checker.check()
+
+  if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-uv-reference-wide.png'), animations: 'disabled' })
+
+  await openImage('Replace reference image', { name: 'atlas-invalid.png', mimeType: 'image/png', buffer: Buffer.from('Invalid PNG') })
+  await display.getByRole('alert').waitFor()
+  assert.equal(await reference().getAttribute('src'), initialSource)
+
+  await tile.selectOption('1002')
+  await reference().waitFor({ state: 'detached' })
+  await svg.locator('[data-uv-atlas-checker="1002"]').waitFor({ state: 'attached' })
+  const replacement = await imageFile('atlas-tile-1002.png', ['#285f84', '#a9325e', '#c69c46', '#7c8a59'])
+  await openImage('Replace reference image', replacement)
+  await display.getByText('atlas-tile-1002.png · 192 × 96 px · Tile 1002', { exact: true }).waitFor()
+  await svg.locator('[data-uv-atlas-reference="1002"] img').waitFor()
+  assert.notEqual(await reference().getAttribute('src'), initialSource)
+  assert.deepEqual(await history(), previousHistory)
+  await resizeWindow(application, page, 820, 620)
+  await page.getByRole('tab', { name: 'UV Layout', exact: true }).click()
+  await tile.selectOption('1002')
+  await reference().waitFor()
+  if (!(await display.isVisible())) await atlas.getByRole('button', { name: 'Display', exact: true }).click()
+  const displayBounds = await display.boundingBox()
+  assert.ok(displayBounds.x >= 0 && displayBounds.x + displayBounds.width <= 821)
+  await expectColors([[45, 45], [247, 257]], [[40, 95, 132, 255], [124, 138, 89, 255]])
+  if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-uv-reference-compact.png'), animations: 'disabled' })
+  await resizeWindow(application, page, 1440, 900)
+
+  const exported = await exportPatch('uv-reference-after.glb')
+  assert.deepEqual(exported.bytes, baseline.bytes)
+  if (screenshot) await writeFile(join(desktopOutput, 'uv-atlas-source.glb'), exported.bytes)
+  await go('UV')
+  await tile.selectOption('1002')
+  await svg.locator('[data-uv-atlas-reference="1002"] img').waitFor()
+  if (!(await display.isVisible())) await atlas.getByRole('button', { name: 'Display', exact: true }).click()
+  await display.getByRole('button', { name: 'Clear reference', exact: true }).click()
+  await reference().waitFor({ state: 'detached' })
+  assert.equal(await checker.isChecked(), true)
+  assert.deepEqual(await history(), previousHistory)
+  await page.getByRole('button', { name: /Back$/ }).click()
+  const after = await saveProject(application, page, join(profile, 'uv-reference-after.chorono.json'))
+  const source = project => project.projectModelScenes.find(item => item.name === name).model3d
+  assert.deepEqual(source(after), source(before))
+  assert.deepEqual(after.layers, before.layers)
+  assert.deepEqual(after.assets, before.assets)
+  await mode('2D Graphics')
+  await openUvVerificationProject(page, previousProject)
+  console.log('UV atlas reference: oriented pixels, checker visibility, failed replacement, UDIM and compact UI verified. GLB, project and history unchanged.')
+}
+
 /** Verify the 2D rail's keyboard navigation, menu parity and left popover. */
 async function exerciseDesktopChrome(application, page, screenshot) {
   const menuBar = page.getByRole('navigation', { name: 'Application menu' })
@@ -4469,6 +4607,7 @@ async function smoke() {
     await exerciseUvGroups(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
     await exerciseUvMip(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
     await exerciseUvPackCheckpoint(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
+    await exerciseUvAtlasReference(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
     await page.getByRole('status', { name: 'Local recovery' }).filter({ hasText: 'Saved locally' }).waitFor()
     await application.close()
     application = undefined
