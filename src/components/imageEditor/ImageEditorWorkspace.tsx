@@ -1,5 +1,5 @@
 'use client'
-import { useState,useRef,useEffect,useCallback,useSyncExternalStore } from 'react'
+import { useState,useRef,useEffect,useCallback,useMemo,useSyncExternalStore } from 'react'
 import type { Asset } from '@/lib/types'
 import type { EditorStateReturn } from '@/app/hooks/useEditorState'
 import { ImageDocumentStore,newImageDocument,editImageDocument,imageId,type ImageEdit,type ImageDocumentSnapshot } from '@/lib/asset/imageDocument'
@@ -10,6 +10,8 @@ import { releaseImportSources } from '@/lib/import/resources/importSources'
 import { assetSourcePool } from '@/lib/asset/sources'
 import { downloadOutput } from '@/lib/export/resources'
 import { frameAtTime } from '@/lib/frameSequence/frameMath'
+import { useSnapSettings } from '@/app/hooks/useSnapSettings'
+import { ImageSnapControls } from './ImageSnapControls'
 import { ImageCanvas,type ImageTool,type ImageBrushSettings,type ImageClipboardShortcut } from './ImageCanvas'
 import { ImageLayerPanel } from './ImageLayerPanel'
 import { ImageFrames } from './ImageFrames'
@@ -28,7 +30,10 @@ export function ImageEditorWorkspace({asset,assets=[],editor,onClose,onApplied,i
   const abort=useRef(new AbortController()),root=useRef<HTMLElement>(null),openInput=useRef<HTMLInputElement>(null),imageInput=useRef<HTMLInputElement>(null)
   const [selected,setSelected]=useState(doc.layers[0]?.id??''),[frame,setFrame]=useState(doc.frames[0]),[target,setTarget]=useState<'paint'|'mask'>('paint')
   const [tool,setTool]=useState<ImageTool>('brush'),[brush,setBrush]=useState<ImageBrushSettings>({size:24,opacity:1,flow:1,hardness:1,color:'#2288ee'})
-  const [snapGuides,setSnapGuides]=useState(true)
+  const snap=useSnapSettings({storageKey:'chorono.texture-viewport-grid.v1'})
+  const rasterSnap=useMemo(()=>({
+    ...snap.settings,grid:{...snap.settings.grid,sizePx:Math.round(snap.settings.grid.sizePx)},
+  }),[snap.settings])
   const [tolerance,setTolerance]=useState(24)
   const [zoom,setZoom]=useState(1),[onion,setOnion]=useState(false),[maskView,setMaskView]=useState(false),[playing,setPlaying]=useState(false)
   const [pending,setPending]=useState(false),[gesture,setGesture]=useState(false),[error,setError]=useState(''),[loading,setLoading]=useState(false)
@@ -105,14 +110,13 @@ export function ImageEditorWorkspace({asset,assets=[],editor,onClose,onApplied,i
       <label>Color<input aria-label="Brush color" type="color" disabled={target==='mask'||playing} value={brush.color} onChange={e=>setBrush({...brush,color:e.target.value})}/></label>
       <label>Size<input aria-label="Brush size" type="number" min={1} max={1024} value={brush.size} onChange={e=>{const size=Number(e.target.value);if(size>=1&&size<=1024)setBrush({...brush,size})}}/></label>
       {(['opacity','flow','hardness'] as const).map(k=><label key={k}>{k}<input aria-label={'Brush '+k} type="range" min={k==='flow'?.01:0} max={1} step={.01} value={brush[k]} onChange={e=>setBrush({...brush,[k]:Number(e.target.value)})}/></label>)}
-      <label><input type="checkbox" checked={snapGuides} disabled={playing}
-        onChange={event=>setSnapGuides(event.target.checked)}/>Snap to guides</label>
+      <ImageSnapControls snap={snap} disabled={busy}/>
       <label><input aria-label="Onion skin" type="checkbox" checked={onion} onChange={e=>setOnion(e.target.checked)}/>Onion</label>
       <label><input aria-label="Show mask only" type="checkbox" checked={maskView} onChange={e=>setMaskView(e.target.checked)}/>Mask view</label>
     </fieldset>
     {error&&<p role="alert" className={styles.error}>{error}</p>}
     <div className={styles.body}>
-      <ImageCanvas store={store} frame={frame} selected={selected} target={target} tool={tool} brush={brush} tolerance={tolerance} snapGuides={snapGuides} images={images} zoom={zoom} onZoom={setZoom} onion={onion} maskView={maskView} onBusy={setGesture} onError={report} clipboardShortcut={clipboardShortcut} disabled={pending||loading||playing||!!confirm||newDialog}/>
+      <ImageCanvas store={store} frame={frame} selected={selected} target={target} tool={tool} brush={brush} tolerance={tolerance} snap={rasterSnap} images={images} zoom={zoom} onZoom={setZoom} onion={onion} maskView={maskView} onBusy={setGesture} onError={report} clipboardShortcut={clipboardShortcut} disabled={pending||loading||playing||!!confirm||newDialog}/>
       <div style={{display:'flex',minHeight:0,flexDirection:'column',background:'var(--ie-panel)'}}>
         <ImageLayerPanel store={store} selected={selected} onSelect={setSelected} target={target} onTarget={value=>{setTarget(value);if(value==='mask')setTool('erase')}} disabled={busy} run={run}/>
         {editor&&<fieldset disabled={busy} style={{padding:12,borderTop:'1px solid var(--ie-border)'}}>

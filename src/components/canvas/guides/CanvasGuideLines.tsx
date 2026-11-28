@@ -11,13 +11,18 @@ interface CanvasGuideLinesProps {
   snaps?: readonly Guide[]
 }
 
+/** Convert one axis line to viewport CSS pixels while retaining its axis. */
+function viewportGuidePosition(frame: CanvasViewportMetrics, axis: Guide['axis'], position: number): number {
+  return axis === 'v' ? frame.originX + position * frame.scaleX : frame.originY + position * frame.scaleY
+}
+
 /** Common viewport reference lines. Persisted and transient positions arrive
  * in document pixels; only the overlay uses CSS pixels. Without edit actions
  * the lines pass pointer events through to the artboard. */
 export function CanvasGuideLines({ guides, frame, selectedId, editing, snaps }: CanvasGuideLinesProps) {
   return <>{guides.filter(guide => !guide.hidden).map(guide => {
     const vertical = guide.axis === 'v'
-    const position = vertical ? frame.originX + guide.position * frame.scaleX : frame.originY + guide.position * frame.scaleY
+    const position = viewportGuidePosition(frame, guide.axis, guide.position)
     if (position < 18 || position > (vertical ? frame.width : frame.height)) return null
     const hitArea = vertical ? { left: position - 4, width: 8, top: 18, bottom: 0 }
       : { top: position - 4, height: 8, left: 18, right: 0 }
@@ -46,5 +51,14 @@ export function CanvasGuideLines({ guides, frame, selectedId, editing, snaps }: 
           editing.update(guide, { position: guide.position + direction * (event.shiftKey ? 10 : 1) })
         }
       }}>{mark}</button>
-  })}</>
+  })}
+    {snaps?.filter(snap => snap.source === 'grid' || snap.source === 'pixel').map(snap => {
+      const vertical = snap.axis === 'v', position = viewportGuidePosition(frame, snap.axis, snap.position)
+      if (position < 18 || position > (vertical ? frame.width : frame.height)) return null
+      return <span key={snap.axis} data-snap-source={snap.source} aria-hidden="true"
+        className="absolute z-[15] pointer-events-none bg-amber-300"
+        style={vertical ? { left: position, width: 1, top: 18, bottom: 0 }
+          : { top: position, height: 1, left: 18, right: 0 }} />
+    })}
+  </>
 }

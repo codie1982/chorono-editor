@@ -140,6 +140,13 @@ konumunu tuvalin başlangıcına getirir.
   sürüklenen piksel seçiminin kenarlarını görünür kılavuzlara yaklaştırır.
   Ortak 2D snap motoru 12 CSS pikseli tolerans olarak kullanır. Kilitli
   kılavuz yakalama hedefi olarak kalır. Yakalanan çizgi sarı görünür.
+- **Grid settings** ile ızgarayı göster, tam belge pikseli cinsinden aralığını
+  ayarla ve katmanların önüne ya da arkasına al. **Snap to grid** ızgara
+  görünürken seçim uçlarını ve taşınan seçimin sol üst köşesini hizalar.
+  **Snap to pixel**, her eksende kılavuz veya ızgara yakalaması olmadığı
+  durumda en yakın piksel kenarına yuvarlar. Grid görünümü ve aralığı
+  Texture Mode tercihleri olarak saklanır; bu tercihler kaynak ve PNG
+  çıktısının içeriğine girmez.
 - Kılavuzlar `editorGuides` alanında Texture Mode belgesine kaydedilir.
   Sprite kareleri aynı kılavuzları paylaşır. PNG ve sprite sheet çıktıları
   belgenin raster içeriğinden üretilir.

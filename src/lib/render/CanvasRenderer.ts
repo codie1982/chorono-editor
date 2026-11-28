@@ -1,7 +1,6 @@
 import { hasSpatial25D } from '../depth25d/SpatialFrame'
 import { SpatialCardRenderer } from './depth25d/SpatialCardRenderer'
 import { compositeSurfaceInk } from './surfaceInk2d/SurfaceInkRenderer'
-import { validGridSpacing } from '../snap/gridSettings'
 // ── CanvasRenderer ────────────────────────────────────────────────────────────
 //
 // Registry-driven scene renderer. Successor to the monolithic renderScene()
@@ -32,6 +31,7 @@ import { renderSurfacePool, type CanvasSurfaceProvider } from './resources/Canva
 import { resolveDisplayTransform } from './resolveDisplayTransform'
 import { renderMotionBlurTrails } from './renderMotionBlurTrails'
 import { renderMotionBlurAccumulated } from './renderMotionBlurAccumulated'
+import { drawViewportGrid } from './drawViewportGrid'
 import { drawCompositionBackground } from './drawCompositionBackground'
 import { GroupLodFrame, type GroupLodOptions } from './lod/GroupLodFrame'
 import { StaticGroupLodCache, staticGroupLodCache } from './lod/StaticGroupLodCache'
@@ -168,7 +168,7 @@ export class CanvasRenderer {
     let completed = false
     try {
     drawCompositionBackground(ctx, composition, options.background ?? 'scene', assets, options.output === true)
-    if (editorChrome && options.grid?.inFront === false) this.drawGrid(ctx, composition.width, composition.height, options.grid.size)
+    if (editorChrome && options.grid?.inFront === false) drawViewportGrid(ctx, composition.width, composition.height, options.grid.size)
 
     const visibility = new LayerDrawVisibility(layers, timeMs, layerIndex)
     assets.media?.request({ frame: prepared, context: ctx, area: options.visibleArea,
@@ -201,7 +201,7 @@ export class CanvasRenderer {
     }
 
     // ── Optional grid overlay (editor only) ───────────────────────────────
-    if (editorChrome && options.grid && options.grid.inFront !== false) this.drawGrid(ctx, composition.width, composition.height, options.grid.size)
+    if (editorChrome && options.grid && options.grid.inFront !== false) drawViewportGrid(ctx, composition.width, composition.height, options.grid.size)
     completed = this._renderedLayerCount <= 100000
     } finally { this.paintStatistics = paint.snapshot(completed) }
   }
@@ -419,20 +419,6 @@ export class CanvasRenderer {
       ctx.setLineDash([4, 3])
       ctx.strokeRect(bounds.x - 2, bounds.y - 2, bounds.width + 4, bounds.height + 4)
     } finally { ctx.restore() }
-  }
-
-  /** Draw origin-aligned lines in composition pixels, borrowing and restoring
-   * caller state. Invalid or subpixel spacing is rejected to bound traversal. */
-  private drawGrid(ctx: CanvasRenderingContext2D, w: number, h: number, step: number): void {
-    if (!validGridSpacing(step)) return
-    ctx.save()
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.18)'
-    ctx.lineWidth   = 1
-    ctx.beginPath()
-    for (let x = 0; x <= w; x += step) { ctx.moveTo(x, 0); ctx.lineTo(x, h) }
-    for (let y = 0; y <= h; y += step) { ctx.moveTo(0, y); ctx.lineTo(w, y) }
-    ctx.stroke()
-    ctx.restore()
   }
 
   /**

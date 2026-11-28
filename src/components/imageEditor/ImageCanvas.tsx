@@ -1,7 +1,8 @@
 import { useCallback,useEffect,useImperativeHandle,useMemo,useRef,useState,useSyncExternalStore,type Ref } from 'react'
 import { ImageDocumentRenderer,ImageDocumentStore,editImageDocument,imageLayerMatrix,imageId,imageSelectionFromDrag,imagePixelMoveEdit,type ImageSelection,type ImageStroke,type ImagePoint,type ImageEdit,type ImageDocumentSnapshot } from '@/lib/asset/imageDocument'
 import type { Guide } from '@/lib/snap/AlignmentGuides'
-import { snapImageGuideRect } from '@/lib/asset/imageDocument/guideSnap'
+import type { SnapSettings } from '@/app/hooks/useSnapSettings'
+import { createImageSelectionSnap,snapImageSelectionRect } from '@/lib/asset/imageDocument/selectionSnap'
 import { imageLassoSelection,imagePixelTransformEdit,imageSelectionClip,imageSelectionContains,imageSelectionFromRings,translateImageSelection } from '@/lib/asset/imageDocument/selection'
 import { sampleRasterRegion } from '@/lib/asset/imageDocument/sampleRasterRegion'
 import { captureImageSelection,imageClipboard } from '@/lib/asset/imageDocument/clipboard'
@@ -9,6 +10,7 @@ import { LassoPath } from '@/lib/selection/LassoPath'
 import { Matrix2D } from '@/lib/geometry/Matrix2D'
 import { renderSurfacePool } from '@/lib/render/resources/CanvasSurfacePool'
 import { canvasPointerWorld } from '../canvas/interactions/canvasCoordinates'
+import { ImageViewportGrid } from './ImageViewportGrid'
 import { ImageCanvasRulers } from './ImageCanvasRulers'
 import styles from './imageEditor.module.css'
 export interface ImageBrushSettings { size:number;opacity:number;flow:number;hardness:number;color:string }
@@ -27,7 +29,7 @@ interface Gesture { pointer:number; source:ImageDocumentSnapshot; frame:string; 
  * source command on pointer-up; Escape/cancel/source changes discard it. Draw
  * is RAF-coalesced, independent of event frequency and ordinary scene history.
  * Native painting stays fixed-resolution; pan/zoom changes only CSS inspection. */
-export function ImageCanvas({store,frame,selected,target,tool,brush,tolerance,snapGuides,images,zoom,onZoom,onion,maskView,onBusy,onError,clipboardShortcut,disabled=false}:{store:ImageDocumentStore;frame:string;selected:string;target:'paint'|'mask';tool:ImageTool;brush:ImageBrushSettings;tolerance:number;snapGuides:boolean;images:ReadonlyMap<string,CanvasImageSource>;zoom:number;onZoom:(n:number)=>void;onion:boolean;maskView:boolean;onBusy:(b:boolean)=>void;onError:(s:string)=>void;clipboardShortcut:Ref<ImageClipboardShortcut>;disabled?:boolean}){
+export function ImageCanvas({store,frame,selected,target,tool,brush,tolerance,snap,images,zoom,onZoom,onion,maskView,onBusy,onError,clipboardShortcut,disabled=false}:{store:ImageDocumentStore;frame:string;selected:string;target:'paint'|'mask';tool:ImageTool;brush:ImageBrushSettings;tolerance:number;snap:SnapSettings;images:ReadonlyMap<string,CanvasImageSource>;zoom:number;onZoom:(n:number)=>void;onion:boolean;maskView:boolean;onBusy:(b:boolean)=>void;onError:(s:string)=>void;clipboardShortcut:Ref<ImageClipboardShortcut>;disabled?:boolean}){
   const canvas=useRef<HTMLCanvasElement>(null),gesture=useRef<Gesture|null>(null),raf=useRef<number|null>(null)
   const [viewport,setViewport]=useState<HTMLDivElement|null>(null)
   const [selection,setSelection]=useState<ImageSelection|null>(null)
@@ -36,6 +38,7 @@ export function ImageCanvas({store,frame,selected,target,tool,brush,tolerance,sn
   const onGuideBusy=useCallback((value:boolean)=>{setGuideDragging(value);onBusy(value)},[onBusy])
   const [capturing,setCapturing]=useState(false)
   const [transform,setTransform]=useState<PixelTransformDraft|null>(null)
+  const snapEngine=useMemo(()=>createImageSelectionSnap(snap),[snap])
   const canPaste=useSyncExternalStore(imageClipboard.subscribe,imageClipboard.getSnapshot,()=>false)
   const [tick,setTick]=useState(0),document=store.getSnapshot().document
   /** Fit the canvas into the scrollport, leaving the existing editing margin. */
@@ -171,9 +174,9 @@ export function ImageCanvas({store,frame,selected,target,tool,brush,tolerance,sn
     }
     const raw=moving?{x:moving.x+p.x-g.start.x,y:moving.y+p.y-g.start.y,width:moving.width,height:moving.height}
       :{x:p.x,y:p.y,width:0,height:0}
-    const snapped=snapGuides?snapImageGuideRect(g.source.document,raw,zoom):undefined
-    const position=snapped?.point??raw
-    g.snaps=snapped?.guides
+    const snapped=snapImageSelectionRect(snapEngine,g.source.document,raw,zoom)
+    const position=snapped.point
+    g.snaps=snapped.guides
     if(moving)g.delta={x:position.x-moving.x,y:position.y-moving.y}
     else{
       g.end={...p,x:position.x,y:position.y}
@@ -248,8 +251,8 @@ export function ImageCanvas({store,frame,selected,target,tool,brush,tolerance,sn
             if(!['pan','select','lasso'].includes(active)&&(!layer||!layer.visible||layer.locked))throw new Error('Select a visible, unlocked layer.')
             if(active==='pixels'&&(target==='mask'||layer?.kind!=='raster'||!selection))throw new Error('Select image pixels on a raster layer first. Pixel moves do not move masks or group composites.')
             const rawStart=point(e)
-            const acquired=snapGuides&&(active==='select'||active==='lasso')
-              ?snapImageGuideRect(document,{...rawStart,width:0,height:0},zoom):undefined
+            const acquired=(active==='select'||active==='lasso')
+              ?snapImageSelectionRect(snapEngine,document,{...rawStart,width:0,height:0},zoom):undefined
             const start=acquired?{...rawStart,...acquired.point}:rawStart
             const matrix=['pan','select','lasso'].includes(active)?Matrix2D.identity():imageLayerMatrix(document,selected,target==='mask').invert()
             if(active==='pixels'&&selection&&!imageSelectionContains(selection,start))throw new Error('Drag inside the selected pixels.')
@@ -272,6 +275,8 @@ export function ImageCanvas({store,frame,selected,target,tool,brush,tolerance,sn
           else g.delta={x:p.x-g.start.x,y:p.y-g.start.y}
           redraw()
         }} onPointerUp={finish} onPointerCancel={cancel} onLostPointerCapture={()=>{if(gesture.current)cancel()}} />
+      {snap.grid.visible&&<ImageViewportGrid width={document.width} height={document.height}
+        step={snap.grid.sizePx} inFront={!!snap.grid.inFront}/>}
       {(outline||freehand)&&<svg className={styles.outline} width={document.width*zoom} height={document.height*zoom}
         viewBox={`0 0 ${document.width} ${document.height}`} aria-label="Paint selection">
         <g fill="none" stroke="#84c1ff" strokeWidth="1.5" strokeDasharray="5 3">
