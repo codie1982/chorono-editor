@@ -37,7 +37,7 @@ export function ModelModifierStackPanel({ data, object, selection, tool }: {
       <select aria-label="Add modifier" value="" disabled={tool.active || records.length >= 32} className={`${button} bg-slate-800`} onChange={event => {
         if (!event.target.value) return
         const id = `mod_${crypto.randomUUID().replaceAll('-', '')}`
-        tool.execute({ kind: 'add', type: event.target.value as 'editPoly' | 'select' | 'xform', id }); setActiveId(id)
+        tool.execute({ kind: 'add', type: event.target.value as 'editPoly' | 'select' | 'xform' | 'mirror', id }); setActiveId(id)
       }}><option value="" disabled>Choose…</option>
         {polyModifierRegistry.list().map(item => <option key={item.type} value={item.type}>{item.label}</option>)}
       </select>
@@ -63,6 +63,11 @@ export function ModelModifierStackPanel({ data, object, selection, tool }: {
     <div className="rounded border border-slate-600 bg-[#101b2d] p-2">{object.editableMesh ? 'Editable Mesh · base' : `${object.geometry.kind} · parametric base`}</div>
     {active && settings && <fieldset className="space-y-3 border-t border-slate-700 pt-3">
       <legend className="font-semibold">{polyModifierRegistry.get(active.type).descriptor.label} settings</legend>
+      {active.type === 'mirror' && <>
+        <p>Local X plane · separate reflected copy</p>
+        <ModelNumber label={`Plane offset X (${measure.unit})`} value={fromModelMeters(settings.offset as number, measure)}
+          onChange={value => patch({ offset: toModelMeters(value, measure) })} />
+      </>}
       {active.type === 'xform' && (['translation', 'rotation', 'scale', 'pivot', 'gizmoRotation'] as const).map(field => {
         const vector = settings[field] as ModelVector
         const length = field === 'translation' || field === 'pivot', label = field === 'gizmoRotation' ? 'Gizmo rotation' : field[0].toUpperCase() + field.slice(1)

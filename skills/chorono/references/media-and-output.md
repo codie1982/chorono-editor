@@ -137,13 +137,13 @@ scene read with its expectedRevision/readToken. It appends the same retained-bas
 M48 operation as the native Extrude UI. Zero is a no-op. One convex planar face,
 one segment and an open Plane base are supported. A new cap preserves its face ID
 and source UV values. Side UVs use normalized perimeter and 0..1 height.
-Undo restores the previous source. Other MCP topology operations remain future capabilities.
+Undo restores the previous source. Further Edit Poly tools remain future capabilities; Mirror and stack baking use the stack tool below.
 Released Player/runtime packages require the `editable-poly-3d` feature and currently
 report it unsupported.
 
 Use `edit_model3d_modifier_stack({layerId,objectId,edit})` for a native 3D
 object's retained-base stack. Read the source and use its expectedRevision/readToken.
-`edit` supports add (`type: editPoly|select|xform`, stable new `id`), update
+`edit` supports add (`type: editPoly|select|xform|mirror`, stable new `id`), update
 (`id,settings`), select (`id,vertexIds`), toggle (`id,enabled`), move
 (`id,direction:-1|1`, toward base/output), remove, applyThrough, and collapse.
 Storage order runs base to output. A Select row produces a hard vertex mask;
@@ -155,3 +155,9 @@ Extrude commands; new Extrude appends to an enabled tail Edit Poly or creates
 one at output. Invalid topology/dependencies fail atomically with Needs Rebind.
 Apply Through bakes a prefix while retaining its mask for remaining rows.
 Collapse bakes the evaluated mesh/UV/slots. Both are undoable source commands.
+
+Mirror settings are `{offset}` in signed object-local metres around plane x=offset.
+The default is -1 m. It preserves the source and adds a separate reflected copy,
+with reversed winding and inherited UVs/materials/mask. It does not bisect, weld
+or clip, and coincident/overlapping surfaces remain separate. Offset edits use
+the same native preview/Undo/save semantics as the other stack rows.

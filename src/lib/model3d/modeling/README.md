@@ -410,3 +410,76 @@ Q1-E birleşik kabulü `4e76963b` kaynak commit'ine bağlandı. Tam 653 dosya /
 kontrolü geçti. Browser üretim bileşenleriyle UI/Undo/portable/raster kabulü
 geçti. Electron smoke bu checkout'ta Playwright ve paket uygulama bulunmadığı
 için çalışmadı. Ayrıntılar [Q1-E kabul kaydında](../../../../docs/acceptance/model3d-q1-e.json).
+
+## Q1-F · Mirror ilk profili · 28 Kasım 2026
+
+`MOD-MIRROR-001` / M01 için yerel X düzlemi ve işaretli ofset uygulandı.
+Dayanaklar ana el kitabı §8.4 s. 32 ve Modifier el kitabı M01 s. 13'tür.
+Kitaplar kesme/kaynaklama ve çok ekseni de tarif eder. Bu teslim planın ilk
+ayrı kopya profilidir. Bisect, merge/weld, clipping, UV-coordinate flip,
+çok eksen ve sonraki Subdivision/Shell/Bevel/Array teslimleri planlı kalır.
+
+`MirrorModifier` mevcut `PolyModifier` üzerinden ortak registry, yürütücü,
+checkpoint, attribute override ve bake hattına eklenir. Kaynak JSON'u mevcut
+v5/modeling v2 ve `ModifierRecord` v1 biçimini kullanır. Tek settings alanı
+`{offset}` signed object-local metre birimindedir, sonlu ±1e5 sınırı vardır.
+Düzlem `x = offset`, nokta dönüşümü `x′ = 2·offset − x, y′ = y, z′ = z` olur.
+Ofset mesh'ten sonraki object placement/rotation/scale'den önce uygulanır.
+Varsayılan ofset −1 m'dir; merkezi x=0 olan birim mesh'in kopyası x=−2 m'ye
+aktarılır. Kaynak mesh ve parametrik base korunur.
+
+Yansıyan yüzler ters corner sırasıyla üretilir. Normal `(-nx, ny, nz)` olur;
+X yansımasının inverse transpose'u aynı reflection matrisidir. Orijinal
+vertex/edge/face/corner kimlikleri ve payload'ları aynen kalır. `mirroredIds`
+yeni kimlikleri stage ID, domain ve kaynak ID'den mevcut `hashCanonicalRecords`
+ile türetir. Mevcut canonical numeric namespace'ler korunur. Hash sonucu alt
+500000 slota yerleştirilir; kaynak ID'leri rezerve edilir ve collision'da
+sıralı kaynak kimlikleriyle deterministik linear probe yapılır. Böylece mevcut
+Extrude'un artan numeric ID ayırmasına alan kalır. Konum/ofset değişimi kimlik
+üretimini etkilemez, input array sırası kimlik değildir. Discrete topoloji
+ve collision probe değişimi downstream yeniden bağlama gerektirebilir.
+
+`mirroredUvSource` UV0–UV3 kanal kimliğini ve source koordinatlarını korur.
+Kopya için bağımsız point/corner sahipliği ayırır. Seam/cut kenarları,
+corner pinleri, face winding niyeti, pack rule ve grupları aynı kaynak
+kimlik eşlemesiyle çoğalır. Açık winding işareti kopyada terslenir. Pack stack
+match shift'i, iki polygon sırası da döndüğü için `(-shift) mod arity`
+olur. Orijinal ve yansıyan pack grupları ayrı kalır. UV koordinatları
+çevrilmez; son geometri/UV üzerinden Mikk tangent işareti yeniden üretilir.
+Materyal slot'ları yeni yüzlere kategorik olarak aktarılır. Gelen Select
+maskesi orijinal ID'leri tutar, yansıyan vertex seçili parent durumunu devralır.
+Mirror maskeyle geometriyi kırpmaz; boş maskede de bütün mesh kopyalanır.
+
+Bağlantı mevcut `meshConnectivity`, kaynak dönüşümü mevcut
+`editableMeshSnapshot`, UV üyeliği mevcut `assertPrimitiveUvSource` ile
+kontrol edilir. 8192 vertex/yüz, 32768 corner ve 2M polygon iş sınırı iki
+kopyanın toplamına uygulanır; sayım bütçesi aşımı ayırmadan önce reddedilir.
+Son vertex koordinatları mevcut ±1e5 editable sınırından geçer. Yeni kaynak
+bütün doğrulamalar geçmeden yayınlanmaz. İki kopya geometrik olarak üst üste
+gelebilir; bu profilde aralarında collision onarımı veya otomatik weld yoktur.
+Düzlemdeki coincident noktalar da farklı mantıksal vertex olarak kalır.
+
+UI Modifiers → Add modifier → Mirror ile aynı nesneye eklenir. Plane offset X
+mevcut sahne uzunluk birimini gösterir ve metreye yalnız bir kez çevrilir.
+Mevcut `useModelCommandPreview` ofset preview, son geçerli geometri,
+Enter/Commit ve Esc/Cancel davranışını yönetir. Disable input mesh/maskeyi
+geçirir. Yerel Undo/Redo satır/ofset ve stable ID'leri geri getirir; Apply &
+Return tek ana Undo oluşturur. Apply Through/Collapse, clone, seçim/bounds,
+portable, UV/material ve raster mevcut stack adaptörlerini kullanır.
+
+MCP yeni tool eklemez. `edit_model3d_modifier_stack` içindeki
+`edit:{kind:'add',type:'mirror',id:'mirror_left'}` ve
+`edit:{kind:'update',id:'mirror_left',settings:{offset:-1.25}}` aynı native
+komuta gider. Tek-tool ve boxed3D capabilities axis/space/defaultOffset,
+keepOriginal ve weld/bisect sınırlarını verir. Fresh readToken ve
+expectedRevision kapısı sürer. Kanonik Chorono skill başvuruları güncellendi.
+Yayınlanmış Player/runtime için `editable-poly-3d` unsupported durumu değişmez.
+
+`stack/mirror.test.ts` analitik nokta ve involution, beş native primitive,
+Extrude → Mirror 16/24/10, iki connected element, sekiz açık kenar, kapalı
+Box, normal/tangent, iki UV kanalı ve metadata, collision-free ID ayırma,
+storage order bağımsızlığı, maskeler, XForm sırası, upstream boyut replay,
+Mirror sonrası Extrude, bütçe/pozisyon hataları, kaynak değişmezliği,
+Undo/Redo, clone, detail yeniden açma, bake ve render tamponlarını sınar.
+MCP action testi Mirror dispatch/portable/Undo'yu ve capability sözleşmesini
+kapsar. Gerçek UI kabulü aynı üretim detay editörü fixture'ında yapıldı.

@@ -14,7 +14,9 @@ it('advertises native stack types and gates structural edits on a fresh source r
   expect((await getToolCatalog()).some(tool => tool.name === 'edit_model3d_modifier_stack')).toBe(true)
   const capabilities = await getCapabilities()
   if (!('boxed3D' in capabilities)) throw new Error('Missing boxed 3D capabilities.')
-  expect(capabilities.boxed3D.modeling.modifierStack).toMatchObject({ version: 1, types: ['editPoly', 'select', 'xform'] })
+  expect(capabilities.boxed3D.modeling.modifierStack).toMatchObject({ version: 1, types: ['editPoly', 'select', 'xform', 'mirror'] })
+  const focused = await getCapabilities('standard', { toolName: 'edit_model3d_modifier_stack' })
+  expect('model3dModifierStack' in focused && focused.model3dModifierStack?.mirror).toMatchObject({ axis: 'x', keepOriginal: true, weld: false, bisect: false })
   const call = { layerId: 'model', objectId: 'shape', edit: { kind: 'add', type: 'xform', id: 'xf' } }
   await expect(validateToolCall('edit_model3d_modifier_stack', call)).rejects.toThrow()
   await expect(validateToolCall('edit_model3d_modifier_stack', { ...call, expectedRevision: 1, readToken: 'read', edit: { kind: 'toggle', id: 'xf' } })).rejects.toThrow()
@@ -33,6 +35,12 @@ it('dispatches the shared stack command and preserves exact Undo/Redo and portab
   expect(update.execute(inserted)).toEqual(next)
   const reopened = parseSceneJson(JSON.stringify(next), true)
   expect(evaluatePolyObject(reopened.layers[0].model3d!.modeling!.objects[0]).mesh.vertices.every(vertex => vertex.position.x >= 1.5)).toBe(true)
+  const reflect = action.toCommand!({ layerId: 'model', objectId: 'shape', edit: { kind: 'add', type: 'mirror', id: 'mirror' } }, next)!
+  const reflected = reflect.execute(next), openedMirror = parseSceneJson(JSON.stringify(reflected), true)
+  const mirrorMesh = evaluatePolyObject(openedMirror.layers[0].model3d!.modeling!.objects[0]).mesh
+  expect(mirrorMesh.vertices).toHaveLength(8)
+  expect(Math.min(...mirrorMesh.vertices.map(vertex => vertex.position.x))).toBe(-4.5)
+  expect(reflect.undo(reflected)).toEqual(next)
   const bake = action.toCommand!({ layerId: 'model', objectId: 'shape', edit: { kind: 'collapse' } }, next)!
   const baked = bake.execute(next)
   expect(baked.layers[0].model3d!.modeling!.objects[0].modifierStack).toBeUndefined()

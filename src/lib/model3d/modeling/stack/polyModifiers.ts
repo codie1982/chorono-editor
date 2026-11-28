@@ -2,6 +2,7 @@ import { ModifierRegistry } from '../../../modifiers/ModifierRegistry'
 import { EditPolyModifier } from './EditPolyModifier'
 import { SelectModifier } from './SelectModifier'
 import { XFormModifier, defaultXFormSettings } from './XFormModifier'
+import { MirrorModifier, defaultMirrorSettings } from './MirrorModifier'
 import { topologyFingerprint } from './contracts'
 import type { PolyStackContext, PolyStage } from './polyStackSource'
 
@@ -14,3 +15,5 @@ export const polyModifierRegistry = new ModifierRegistry<PolyStage, PolyStackCon
     create: record => new SelectModifier(record), defaults: input => ({ vertexIds: input.mesh.vertices.map(vertex => vertex.id), inputFingerprint: topologyFingerprint(input.mesh) }) })
   .register({ descriptor: new XFormModifier({ id: 'descriptor', type: 'xform', version: 1, enabled: true, settings: {} }).descriptor,
     create: record => new XFormModifier(record), defaults: () => ({ ...structuredClone(defaultXFormSettings) }) })
+  .register({ descriptor: new MirrorModifier({ id: 'descriptor', type: 'mirror', version: 1, enabled: true, settings: {} }).descriptor,
+    create: record => new MirrorModifier(record), defaults: () => ({ ...defaultMirrorSettings }) })
