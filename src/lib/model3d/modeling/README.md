@@ -957,3 +957,15 @@ normal geniş desktop smoke akışı korunur. Capture'lar, GLB'ler, JSON ve GPU
 cihaz bilgisi `CHORONO_DESKTOP_OUTPUT_ROOT` altına gider. Paket
 `npm run desktop:build` ile aynı source candidate'tan üretilmelidir. Package
 version0.6.3 yalnız yerel adaydır; release/tag/publish işlemi yapılmaz.
+
+Worktree'de shared node_modules, Next tracing root'unun dışında olabilir.
+`packages/desktop/standaloneResources.mjs` npm runtime bağımlılıklarını yalnız
+NFT trace dosyalarından owned staging dizinine alır; Next bootstrap entry/pkg
+dosyalarını explicit ekler. Paylaşılan dependency ağacı değiştirilmez, absolute
+symlink pakete girmez. `.chorono`(MCP token/audit), `.mcp.json`, `.env*` ve `.bin`
+çalışma dosyaları her kopya sınırında dışarıda kalır; dependency512MiB bütçesi ve
+staging içinden Next resolve kontrolü vardır. İzole fake shared-worktree
+fixture testi `node --test packages/desktop/standaloneResources.test.mjs` ile
+çalışır. Asıl paket testi çalışma dizini dışındaki app'te başlar; eksik module
+host checkout'a fallback ederek geçemez. Başlatma native error dialog'unda
+kalırsa test yalnız kendi child process'ini bounded cleanup ile kapatır.

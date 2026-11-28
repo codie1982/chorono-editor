@@ -25,6 +25,18 @@ async function openProject(page, path) {
   await page.getByRole('treeitem', { name: 'Acceptance composite', exact: true }).waitFor()
 }
 
+/** Bound cleanup even if startup fails before a BrowserWindow and a native
+ * error dialog blocks quit. Only this test's own child process may be killed. */
+async function stopTestApplication(application) {
+  if (!application) return
+  let timer
+  try {
+    await Promise.race([application.close().catch(() => {}), new Promise(resolve => {
+      timer = setTimeout(() => { application.process().kill('SIGKILL'); resolve() }, 5000)
+    })])
+  } finally { clearTimeout(timer) }
+}
+
 /** Exercise real packaged controls in an isolated profile. Reuses the normal
  * smoke download/menu/GLB helpers. No editor internals or source state is
  * injected; input is a generated valid project selected by native UI. Exports,
@@ -115,9 +127,9 @@ async function modelingSmoke() {
     await assert.rejects(fetch(origin, { signal: AbortSignal.timeout(2000) })); report.loopbackStopped = true
     await writeFile(join(directory, 'modeling-smoke.json'), JSON.stringify(report, null, 2)+'\n')
   } catch (error) {
-    if (application) { const page = await application.firstWindow().catch(() => null); await page?.screenshot({ path: join(directory, 'modeling-failure.png') }).catch(() => {}) }
+    if (application) { const page = await application.firstWindow({ timeout: 1500 }).catch(() => null); await page?.screenshot({ path: join(directory, 'modeling-failure.png'), timeout: 1500 }).catch(() => {}) }
     throw error
-  } finally { await application?.close(); await rm(profile, { recursive: true, force: true }) }
+  } finally { await stopTestApplication(application); await rm(profile, { recursive: true, force: true }) }
 }
 
 await modelingSmoke()

@@ -46,6 +46,7 @@ async function assertRightRail(page, toolName) {
  * to a test file. Playwright's default browser context does not own the app's
  * persistent Electron partition. */
 export async function saveProject(application, page, filename) {
+  await rm(filename, { force: true })
   await application.evaluate(({ BrowserWindow }, path) => {
     const contents = BrowserWindow.getAllWindows()[0].webContents
     contents.session.once('will-download', (_event, item) => item.setSavePath(path))
@@ -74,6 +75,7 @@ async function readCompleteJsonDownload(filename) {
 
 /** Read one actual GLB download after its declared binary size is complete. */
 export async function saveModelGlb(application, page, path) {
+  await rm(path, { force: true })
   await application.evaluate(({ BrowserWindow }, path) => {
     BrowserWindow.getAllWindows()[0].webContents.session.once('will-download', (_event, item) => item.setSavePath(path))
   }, path)
