@@ -23,8 +23,8 @@ export function buildModelSceneContextMenu(options: ModelSceneMenuOptions): Menu
   const { selectionCount, selectableCount, removableCount, isolationActive, sourceDisabled, visibility } = options
   const items: MenuItem[] = [
     ...(options.onRename ? [{ kind: 'action' as const, label: 'Rename', disabled: sourceDisabled, onSelect: options.onRename }, { kind: 'separator' as const }] : []),
-    { kind: 'action', label: options.editing ? 'Exit Edit Mode' : 'Edit Mode', disabled: !options.onEditMode || !options.editing && !!options.editModeReason,
-      disabledReason: !options.onEditMode ? 'Edit Mode is unavailable here.' : options.editing ? undefined : options.editModeReason,
+    { kind: 'action', label: options.editing ? 'Exit Edit Mode' : 'Edit Mesh', disabled: sourceDisabled || !options.onEditMode || !options.editing && !!options.editModeReason,
+      disabledReason: !options.onEditMode ? 'Edit Mesh is unavailable here.' : options.editing ? undefined : options.editModeReason,
       onSelect: () => options.onEditMode?.() },
     { kind: 'separator' },
     ...(options.onDuplicate ? [{ kind: 'action' as const, label: 'Duplicate', shortcut: '⌘D', disabled: sourceDisabled || !!options.duplicateReason,

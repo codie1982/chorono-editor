@@ -3,6 +3,7 @@ import { ModelExtrudeControls } from './ModelExtrudeControls'
 import type { useFaceExtrude } from './useFaceExtrude'
 import type { usePolyEditTools } from './usePolyEditTools'
 import { ModelPolyToolControls } from './ModelPolyToolControls'
+import { meshModeShortcuts } from '@/lib/model3d/modeling/poly/editModeShortcuts'
 import { triangulateMesh } from '@/lib/model3d/modeling/poly/meshTriangulation'
 import { evaluatePolyObject, objectMeshSnapshot } from '@/lib/model3d/modeling/poly/editableMesh'
 import type { PrimitiveObject } from '@/lib/model3d/modeling/poly/primitiveSource'
@@ -12,8 +13,6 @@ import { formatModelLength, fromModelMeters, modelMeasurement, type ModelMeasure
 import type { Model3DData } from '@/lib/model3d/types'
 
 import styles from './ModelMeshInspector.module.css'
-
-const modes: readonly [PolySelectionMode, string][] = [['vertex', 'Vertex'], ['edge', 'Edge'], ['polygon', 'Face'], ['border', 'Border'], ['element', 'Element'], ['object', 'Object']]
 
 /** View-local component selection and explicit editable-base conversion.
  * Measurements consume the same logical mesh as picking and raster output. */
@@ -47,7 +46,8 @@ export function ModelEditPolyPanel({ data, object, selection, onMode, onExit, on
       <div className={styles.row}>
         <label className={styles.actions}>Component type
           <select disabled={active} className={styles.select} value={selection.mode} onChange={event => onMode(event.target.value as PolySelectionMode)}>
-            {modes.map(([mode, label]) => <option key={mode} value={mode}>{label}</option>)}
+            {meshModeShortcuts.map(({ mode, label, key }) => <option key={mode} value={mode}>{label} · {key}</option>)}
+            <option value="object">Object</option>
           </select>
         </label>
         <label className={styles.actions}>

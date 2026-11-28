@@ -1,5 +1,5 @@
-import { meshElements } from './meshSnapshot'
-import type { MeshSnapshot } from './meshSnapshot'
+import { meshBorderEdges, meshElements } from './meshSnapshot'
+import type { MeshEdge, MeshSnapshot } from './meshSnapshot'
 import { topologyFingerprint } from '../stack/contracts'
 
 export type PolySelectionMode = 'object' | 'vertex' | 'edge' | 'border' | 'polygon' | 'element'
@@ -33,10 +33,10 @@ export function expandPolySelection(mesh: MeshSnapshot, mode: PolySelectionMode,
     const valid = mode === 'object' || (mode === 'vertex' ? mesh.vertices : mode === 'edge' ? mesh.edges : mesh.faces).some(value => value.id === id)
     return valid ? [id] : []
   }
-  const boundary = mesh.edges.filter(edge => edge.halfEdgeIds.length === 1)
+  const boundary = meshBorderEdges(mesh)
   const start = boundary.find(edge => edge.id === id)
   if (!start) return []
-  const adjacent = new Map<string, typeof boundary>()
+  const adjacent = new Map<string, MeshEdge[]>()
   for (const edge of boundary) for (const vertex of edge.vertices) {
     const edges = adjacent.get(vertex) ?? []
     edges.push(edge); adjacent.set(vertex, edges)
@@ -49,6 +49,15 @@ export function expandPolySelection(mesh: MeshSnapshot, mode: PolySelectionMode,
     }
   }
   return Array.from(visited)
+}
+
+/** List IDs in mesh order for Select All. Face IDs represent entire elements
+ * collectively; border IDs include only edges with a single incident face. */
+export function polyComponentIds(mesh: MeshSnapshot, mode: Exclude<PolySelectionMode, 'object'>): readonly string[] {
+  if (mode === 'vertex') return mesh.vertices.map(vertex => vertex.id)
+  if (mode === 'border') return meshBorderEdges(mesh).map(edge => edge.id)
+  if (mode === 'edge') return mesh.edges.map(edge => edge.id)
+  return mesh.faces.map(face => face.id)
 }
 
 /** Connected faces joined by authored mesh edges. */

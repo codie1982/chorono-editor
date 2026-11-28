@@ -49,9 +49,9 @@ describe('3D object context menu', () => {
     const options = { ...actions(), onEditMode, selectionCount: 1, selectableCount: 1, removableCount: 1,
       isolationActive: false, sourceDisabled: false }
     const disabled = buildModelSceneContextMenu({ ...options, editModeReason: 'Unfreeze this primitive before editing.' })
-      .find(item => item.kind === 'action' && item.label === 'Edit Mode')
+      .find(item => item.kind === 'action' && item.label === 'Edit Mesh')
     expect(disabled).toMatchObject({ disabled: true, disabledReason: 'Unfreeze this primitive before editing.' })
-    const active = buildModelSceneContextMenu(options).find(item => item.kind === 'action' && item.label === 'Edit Mode')
+    const active = buildModelSceneContextMenu(options).find(item => item.kind === 'action' && item.label === 'Edit Mesh')
     expect(active).toMatchObject({ disabled: false })
     if (active?.kind === 'action') active.onSelect()
     expect(onEditMode).toHaveBeenCalledOnce()

@@ -26,6 +26,42 @@ async function openProject(page, path) {
   await page.getByRole('treeitem', { name: 'Acceptance composite', exact: true }).waitFor()
 }
 
+/** Exercise the actual viewport context menus and restore the source before
+ * the existing Inset modifier test. The fixture is an open one-face Plane. */
+async function exerciseMeshContextMenu(page) {
+  const viewport = page.getByRole('region', { name: '3D viewport 1', exact: true })
+  const canvas = viewport.locator('canvas')
+  const component = page.getByRole('combobox', { name: 'Component type', exact: true })
+  const menu = page.getByRole('menu')
+  await viewport.getByRole('button', { name: 'Frame selection', exact: true }).click()
+  await canvas.click({ button: 'right' })
+  await menu.getByRole('menuitem', { name: 'Edit Mesh', exact: true }).click()
+  await expect(component).toHaveValue('vertex')
+  for (const [key, value, action] of [
+    ['1', 'vertex', /^Target Weld$/],
+    ['2', 'edge', /^Dissolve edge$/],
+    ['4', 'border', /^Select all border edges/],
+    ['5', 'element', /^Select all elements/],
+  ]) {
+    await page.keyboard.press(key)
+    await expect(component).toHaveValue(value)
+    await page.keyboard.press('Shift+F10')
+    await expect(menu.getByRole('menuitem', { name: action })).toBeVisible()
+    await page.keyboard.press('Escape')
+  }
+  await page.keyboard.press('3')
+  await expect(component).toHaveValue('polygon')
+  await canvas.click({ button: 'right' })
+  await expect(menu.getByRole('menuitem', { name: 'Inset face', exact: true })).toBeEnabled()
+  await page.screenshot({ path: join(directory, 'mesh-face-context.png') })
+  await menu.getByRole('menuitem', { name: 'Extrude face', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Commit Extrude', exact: true })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('button', { name: 'Commit Extrude', exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Exit Edit Mode', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled()
+}
+
 /** Bound cleanup even if startup fails before a BrowserWindow and a native
  * error dialog blocks quit. Only this test's own child process may be killed. */
 async function stopTestApplication(application) {
@@ -75,6 +111,11 @@ async function modelingSmoke() {
         await page.getByRole('treeitem', { name: 'Box Copy', exact: true }).waitFor()
         await page.getByRole('button', { name: 'Undo', exact: true }).click()
         await page.getByRole('treeitem', { name: 'Box', exact: true }).click()
+      }
+      if (name === 'Inset') {
+        await exerciseMeshContextMenu(page)
+        report.meshContextMenu = true
+        console.log('Packaged Edit Mesh: right click, all component shortcuts, context menus and preview cancel passed')
       }
       await page.getByRole('tab', { name: 'Modifiers', exact: true }).click()
       if (name === 'Skin') {

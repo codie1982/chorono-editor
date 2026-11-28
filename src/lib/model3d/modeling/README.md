@@ -122,6 +122,15 @@ gezilebilir. Component type, X-Ray, seçim bilgisi ve vertex/edge/face sayılar�
 aynı karttadır. Mesh tools seçili bileşene uyan araçları ve seçim koşulunu gösterir.
 Face material, yüz seçiminde görünür. Ayrıntılı topoloji ölçümleri açılır bölümdedir.
 
+**Viewport bağlam menüsü.** Sahnede görünür ve kilidi açık bir mesh'e sağ tıklayıp
+Edit Mesh seçilir. Viewport odaktayken 1 Vertex, 2 Edge, 3 Face, 4 Border ve
+5 Element seçer. Sağ tıklama bileşen altındaki seçimi günceller. Bileşen zaten
+seçiliyse mevcut seçim ve Target Weld için seçim sırası korunur. Vertex
+menüsünde Target Weld, Edge menüsünde Dissolve, Face menüsünde Extrude ve
+Inset vardır. Border açık sınır kenarlarını, Element bağlı yüz gruplarını seçer.
+Shift+F10 aynı menüyü mevcut seçimle açar. Araçlar Inspector önizlemesi ve
+mevcut Undo/Redo komutları üzerinden çalışır.
+
 Yığın mevcut descriptor kategorileriyle modifier ekler. Base alttadır ve sıra
 yukarı doğru değerlendirilir. Etkinlik her satırda, sıralama ve kaldırma seçili
 modifier ayarlarının yanındadır. Apply Through ve Collapse, Apply to mesh

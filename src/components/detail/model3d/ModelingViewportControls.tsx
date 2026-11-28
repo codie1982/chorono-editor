@@ -2,13 +2,16 @@
 
 import type { PolyEditSelection, PolySelectionMode } from '@/lib/model3d/modeling/poly/editSelection'
 import type { ReactNode } from 'react'
+import { meshModeShortcuts } from '@/lib/model3d/modeling/poly/editModeShortcuts'
 import styles from './ModelViewport.module.css'
 
-const componentChoices = [
-  { mode: 'vertex', label: 'Vertex', path: 'M3 13 8 3l5 10M3 13h10M8 3v.1M3 13v.1M13 13v.1' },
-  { mode: 'edge', label: 'Edge', path: 'M3 12 13 4M3 12v.1M13 4v.1' },
-  { mode: 'polygon', label: 'Face', path: 'M3 3h10v10H3zM3 3l10 10' },
-] as const
+const componentIcons = {
+  vertex: 'M3 13 8 3l5 10M3 13h10M8 3v.1M3 13v.1M13 13v.1',
+  edge: 'M3 12 13 4M3 12v.1M13 4v.1',
+  polygon: 'M3 3h10v10H3zM3 3l10 10',
+  border: undefined,
+  element: undefined,
+}
 
 export interface ModelingContextControls {
   activeObject?: string
@@ -38,9 +41,10 @@ export function ModelingViewportControls({ context, selection, viewName, childre
       <span className={styles.modelingViewName} aria-label="Current viewport view" title={viewName}>{viewName}</span>
     </div>
     {selection && <div className={styles.modelingComponentGroup} role="group" aria-label="Mesh components">
-      {componentChoices.map(({ mode, label, path }) => <button key={mode} type="button" title={label} aria-label={label}
+      {meshModeShortcuts.filter(({ mode }) => componentIcons[mode]).map(({ mode, label, key }) => <button key={mode} type="button"
+        title={`${label} · ${key}`} aria-label={label} aria-keyshortcuts={key}
         disabled={context.editingLocked} aria-pressed={selection.mode === mode} onClick={() => context.onSelectComponent(mode)}>
-        <svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" strokeLinecap="round"><path d={path} /></svg>
+        <svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" strokeLinecap="round"><path d={componentIcons[mode]} /></svg>
         <span>{label}</span>
       </button>)}
     </div>}
