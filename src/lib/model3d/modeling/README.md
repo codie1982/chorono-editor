@@ -120,16 +120,18 @@ işleme uygun düzeyde doğrula. Yanlış veya eksik girdi atomik olarak reddedi
 **Inspector düzeni.** Ana el kitabı §4.1–4.4 (s.11–13) ve Edit/Modifier
 kitabı §4, §9 (s.6, 11) esas alınır. Modeling Inspector seçili mesh için
 Object/Edit Mesh ve Modifiers sekmelerini gösterir. Sekmeler ok tuşları ile
-gezilebilir. Component type, X-Ray, seçim bilgisi ve vertex/edge/face sayıları
-aynı karttadır. Mesh tools seçili bileşene uyan araçları ve seçim koşulunu gösterir.
+gezilebilir. Beş bileşen düğmesi, X-Ray, seçim bilgisi ve vertex/edge/face sayıları
+aynı karttadır. Alt modun araç grubu seçim koşullarını gösterir.
 Face material, yüz seçiminde görünür. Ayrıntılı topoloji ölçümleri açılır bölümdedir.
 
 **Viewport bağlam menüsü.** Sahnede görünür ve kilidi açık bir mesh'e sağ tıklayıp
 Edit Mesh seçilir. Viewport odaktayken 1 Vertex, 2 Edge, 3 Face, 4 Border ve
 5 Element seçer. Sağ tıklama bileşen altındaki seçimi günceller. Bileşen zaten
 seçiliyse mevcut seçim ve Target Weld için seçim sırası korunur. Vertex
-menüsünde Target Weld, Edge menüsünde Dissolve, Face menüsünde Extrude ve
-Inset vardır. Border açık sınır kenarlarını, Element bağlı yüz gruplarını seçer.
+menüsünde Target Weld, Edge menüsünde Dissolve, Face menüsünde Extrude,
+Inset ve Select Linked vardır. Border açık sınır kenarlarını, Element bağlı
+yüz gruplarını seçer. Select Linked seçili yüzlerin adalarına genişler ve
+Element moduna geçer.
 Shift+F10 aynı menüyü mevcut seçimle açar. Araçlar Inspector önizlemesi ve
 mevcut Undo/Redo komutları üzerinden çalışır.
 

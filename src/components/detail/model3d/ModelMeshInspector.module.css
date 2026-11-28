@@ -37,6 +37,14 @@
 .primary { background: var(--mesh-accent); border-color: transparent; }
 .primary:not(:disabled):hover { background: #204cc0; }
 .card { display: grid; gap: 8px; min-width: 0; padding: 8px; border: 1px solid var(--mesh-line); border-radius: 6px; background: var(--mesh-panel); }
+.modeButtons { display: grid; grid-template-columns: repeat(auto-fit, minmax(45px, 1fr)); gap: 4px; }
+.modeButtons button {
+  display: grid; justify-items: center; align-content: center; gap: 3px; min-height: 42px;
+  padding: 4px 2px; border: 1px solid var(--mesh-line); border-radius: 5px; font-size: 10px;
+}
+.modeButtons button:not(:disabled):hover { background: var(--mesh-raised); }
+.modeButtons button[aria-pressed='true'] { border-color: var(--mesh-focus); background: var(--mesh-accent); }
+.modeButtons button:disabled { opacity: .53; }
 .stats { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 4px; border-top: 1px solid var(--mesh-line); padding-block-start: 6px; }
 .stats > div { min-width: 0; padding-inline: 6px; }
 .stats > div + div { border-inline-start: 1px solid var(--mesh-line); }

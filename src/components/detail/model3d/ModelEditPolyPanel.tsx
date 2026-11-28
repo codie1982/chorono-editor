@@ -5,6 +5,8 @@ import type { useFaceExtrude } from './useFaceExtrude'
 import type { usePolyEditTools } from './usePolyEditTools'
 import { ModelPolyToolControls } from './ModelPolyToolControls'
 import { meshModeShortcuts } from '@/lib/model3d/modeling/poly/editModeShortcuts'
+import { ModelMeshModeButtons } from './ModelMeshModeButtons'
+import { meshSelectAllLabels, meshToolsForSelection, type MeshTool } from './modelMeshTools'
 import { triangulateMesh } from '@/lib/model3d/modeling/poly/meshTriangulation'
 import { evaluatePolyObject, objectMeshSnapshot } from '@/lib/model3d/modeling/poly/editableMesh'
 import type { PrimitiveObject } from '@/lib/model3d/modeling/poly/primitiveSource'
@@ -17,46 +19,40 @@ import styles from './ModelMeshInspector.module.css'
 
 /** View-local component selection and explicit editable-base conversion.
  * Measurements consume the same logical mesh as picking and raster output. */
-export function ModelEditPolyPanel({ data, object, selection, onMode, onEdgePattern, onExit, onFaceMaterial, onConvert, onXray, extrusion, polyTools }: {
+export function ModelEditPolyPanel({ data, object, selection, onMode, onEdgePattern, onExit, onFaceMaterial, onConvert, onXray,
+  onTool, onSelectAll, onClear, extrusion, polyTools }: {
   extrusion: ReturnType<typeof useFaceExtrude>; polyTools: ReturnType<typeof usePolyEditTools>; data: Model3DData; object: PrimitiveObject; selection: PolyEditSelection
   onMode(mode: PolySelectionMode): void; onEdgePattern(action: EdgeSelectionAction): void; onExit(): void
   onConvert(): void; onXray(value: boolean): void; onFaceMaterial(id: string): void
+  onTool(tool: MeshTool): void; onSelectAll(): void; onClear(): void
 }) {
   const active = extrusion.active || polyTools.active
   const display = (polyTools.data ?? extrusion.data)?.modeling?.objects.find(item => item.id === object.id) ?? object
-  const mesh = objectMeshSnapshot(display), measure = modelMeasurement(data), elements = meshElements(mesh)
+  const mesh = objectMeshSnapshot(display), measure = modelMeasurement(data), elements = meshElements(mesh), border = meshBorderEdges(mesh)
   const count = selection.mode === 'object' ? 1 : selection.mode === 'element'
     ? elements.filter(island => island.some(id => selection.ids.includes(id))).length : selection.ids.length
   const noun = selection.mode === 'vertex' ? count === 1 ? 'vertex' : 'vertices'
     : selection.mode === 'border' ? count === 1 ? 'border edge' : 'border edges'
       : `${selection.mode === 'polygon' ? 'face' : selection.mode}${count === 1 ? '' : 's'}`
-  const showExtrude = extrusion.active || !active && selection.mode === 'polygon'
-  const showPolyTools = polyTools.active || !active && ['polygon', 'edge', 'vertex'].includes(selection.mode)
-  const selectionHint = selection.mode === 'polygon' ? 'Select one face to extrude or inset.'
-    : selection.mode === 'edge' ? 'Select one edge to dissolve.'
-      : selection.mode === 'vertex' ? 'Select two vertices to weld. The last selected vertex is the target.'
-        : 'Switch to Vertex, Edge or Face to use mesh tools.'
-  const needsHint = selection.mode === 'vertex' ? count !== 2
-    : selection.mode === 'polygon' || selection.mode === 'edge' ? count !== 1 : true
+  const modeLabel = meshModeShortcuts.find(item => item.mode === selection.mode)?.label ?? 'Object'
+  const commands = meshToolsForSelection(selection)
+  const selectionHint = selection.mode === 'border' ? border.length ? 'Select an open edge to select its boundary.' : 'This mesh has no open boundaries.'
+    : selection.mode === 'element' ? 'Select a face to select its connected element.'
+      : commands.find(tool => tool.disabled)?.hint
   return <section className={styles.inspector} aria-label="Mesh selection">
     <div className={styles.row}>
       <p className={styles.muted}>{object.editableMesh ? 'Editable Mesh' : 'Parametric source'}</p>
       <button type="button" className={styles.button} disabled={active} onClick={onExit}>Exit Edit Mode</button>
     </div>
     <div className={styles.card}>
+      <ModelMeshModeButtons mode={selection.mode} onMode={onMode} disabled={active} className={styles.modeButtons} label="Component type" />
       <div className={styles.row}>
-        <label className={styles.actions}>Component type
-          <select disabled={active} className={styles.select} value={selection.mode} onChange={event => onMode(event.target.value as PolySelectionMode)}>
-            {meshModeShortcuts.map(({ mode, label, key }) => <option key={mode} value={mode}>{label} · {key}</option>)}
-            <option value="object">Object</option>
-          </select>
-        </label>
+        <p role="status" aria-atomic="true" className={styles.heading}>{count} {noun} selected</p>
         <label className={styles.actions}>
           <input type="checkbox" disabled={active} checked={selection.xray ?? false} onChange={event => onXray(event.target.checked)} />
           X-Ray selection
         </label>
       </div>
-      <p role="status" aria-atomic="true" className={styles.heading}>{count} {noun} selected</p>
       {count === 1 && selection.mode !== 'object' && <p className={styles.muted} aria-label="Selected component properties">
         {selection.mode === 'element' ? `${selection.ids.length} faces in connected element`
           : selection.ids.length === 1 ? describeComponent(mesh, selection.mode, selection.ids[0], measure)
@@ -76,20 +72,29 @@ export function ModelEditPolyPanel({ data, object, selection, onMode, onEdgePatt
           disabled={active || !count} title={description} onClick={() => onEdgePattern(id)}>{label}</button>)}
       </div>
     </section>}
-    <section className={styles.toolArea} aria-label="Mesh tools">
-      <h3 className={styles.heading}>Mesh tools</h3>
-      {!active && needsHint && <p className={styles.muted}>{selectionHint}</p>}
-      <div className={active ? styles.toolArea : styles.actions}>
-        {showExtrude && <ModelExtrudeControls data={data} tool={extrusion} eligible={selection.ids.length === 1} />}
-        {showPolyTools && <ModelPolyToolControls data={data} selection={selection} tool={polyTools} />}
-      </div>
+    <section className={styles.toolArea} aria-label={`${modeLabel} tools`}>
+      <h3 className={styles.heading}>{modeLabel} tools</h3>
+      {extrusion.active && <ModelExtrudeControls data={data} tool={extrusion} />}
+      {polyTools.active && <ModelPolyToolControls data={data} tool={polyTools} />}
+      {!active && <>
+        {selectionHint && <p className={styles.muted}>{selectionHint}</p>}
+        <div className={styles.actions}>
+          {commands.map(({ tool, label, disabled, hint }) => <button type="button" key={tool} className={styles.button}
+            disabled={disabled} title={disabled ? hint : undefined} onClick={() => onTool(tool)}>{label}</button>)}
+        </div>
+        {selection.mode !== 'object' && <div className={styles.actions}>
+          <button type="button" className={styles.button} disabled={selection.mode === 'border' && !border.length}
+            onClick={onSelectAll}>{meshSelectAllLabels[selection.mode]}</button>
+          <button type="button" className={styles.button} disabled={!selection.ids.length} onClick={onClear}>Clear component selection</button>
+        </div>}
+      </>}
     </section>
     {selection.mode === 'polygon' && selection.ids.length > 0 && !active
       && <FaceMaterialControls data={data} object={object} faceIds={selection.ids} onAssign={onFaceMaterial} />}
     <details className={styles.details}>
       <summary>Topology details</summary>
       <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 tabular-nums">
-        <dt>Border edges</dt><dd>{meshBorderEdges(mesh).length}</dd>
+        <dt>Border edges</dt><dd>{border.length}</dd>
         <dt>Connected elements</dt><dd>{elements.length}</dd>
       </dl>
       <p className={styles.muted}>Object-local measurements · {measure.unit} / {measure.unit}²</p>

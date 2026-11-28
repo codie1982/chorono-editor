@@ -53,6 +53,7 @@ import { primitiveReferenceRemovalReason } from '@/lib/model3d/modeling/poly/pri
 import type { ModelObjectCloneMode } from '@/lib/model3d/modeling/object-tools/copyModelObjects'
 import { expandEdgeSelection, type EdgeSelectionAction } from '@/lib/model3d/modeling/poly/edgeSelection'
 import { buildModelMeshContextMenu } from './model3d/modelMeshContextMenu'
+import type { MeshTool } from './model3d/modelMeshTools'
 import { updateModelMeasurement } from '@/lib/model3d/measurement/modelMeasurement'
 import { ModelWorldDimensions } from './model3d/ModelWorldDimensions'
 import { ModelScenePlacementInspector } from './model3d/ModelScenePlacementInspector'
@@ -746,6 +747,18 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
     })
   }
   const editObject = data.modeling?.objects.find(object => object.id === editSelection?.objectId)
+  /** Dispatch component commands from either menu. Select Linked expands the
+   * selected face IDs through the same element traversal as viewport picking. */
+  const startMeshTool = (tool: MeshTool) => {
+    if (stale || !editSelection || !editObject || draft.isTransactionActive()) return
+    setPropertiesTab('object')
+    if (tool === 'select-linked') {
+      if (editSelection.mode !== 'polygon' || !editSelection.ids.length) return
+      const ids = expandPolySelectionIds(objectMeshSnapshot(editObject), 'element', editSelection.ids)
+      setEditSelection({ ...editSelection, mode: 'element', ids })
+    } else if (tool === 'extrude-face') extrusion.start()
+    else polyTools.start(tool)
+  }
   /** Select an edge pattern without touching model source or its history. */
   const selectEdgePattern = (action: EdgeSelectionAction) => {
     if (stale || draft.isTransactionActive() || editSelection?.mode !== 'edge' || !editSelection.ids.length || !editObject) return
@@ -1125,6 +1138,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
                 } catch (failure) { model.setError(failure instanceof Error ? failure.message : String(failure)) }
               }} onXray={xray => setEditSelection({ ...editSelection, xray })}
               onMode={changeEditMode} onEdgePattern={selectEdgePattern} onExit={() => setEditSelection(null)}
+              onTool={startMeshTool} onSelectAll={selectAllComponents} onClear={() => selectPoly([], 'replace')}
               onFaceMaterial={id => assignPrimitiveMaterial({ faceIds: editSelection.ids }, id === 'base' ? 'surface' : id === 'new' ? 'new' : 'assign',
                 id === 'new' ? undefined : id)} />
           </> : <>
@@ -1203,12 +1217,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
         hasComponents: editSelection.mode !== 'object' && polyComponentIds(objectMeshSnapshot(editObject), editSelection.mode).length > 0,
         onMode: changeEditMode, onExit: () => setEditSelection(null),
         onSelectAll: selectAllComponents, onEdgePattern: selectEdgePattern, onClear: () => selectPoly([], 'replace'),
-        onTool: tool => {
-          if (draft.isTransactionActive()) return
-          setPropertiesTab('object')
-          if (tool === 'extrude-face') extrusion.start()
-          else polyTools.start(tool)
-        },
+        onTool: startMeshTool,
       })} />}
     {contextMenu && <ContextMenu x={contextMenu.x} y={contextMenu.y} autoFocus={!!contextMenu.anchor} onClose={closeMenu}
       items={buildModelSceneContextMenu({

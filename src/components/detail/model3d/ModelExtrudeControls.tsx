@@ -8,17 +8,14 @@ import type { useFaceExtrude } from './useFaceExtrude'
 
 type Extrude = ReturnType<typeof useFaceExtrude>
 
-/** Show the supported single-face tool and its explicit preview/commit state.
+/** Show the supported single-face tool's explicit preview/commit state.
  * Distance uses the scene display unit, converted once to local metres. */
-export function ModelExtrudeControls({ data, tool, eligible }: { data: Model3DData; tool: Extrude; eligible: boolean }) {
+export function ModelExtrudeControls({ data, tool }: { data: Model3DData; tool: Extrude }) {
   const measurement = modelMeasurement(data)
   return <section aria-label="Face Extrude" className={styles.toolArea}>
-    {tool.active ? <>
-      <h4 className={styles.heading}>Extrude preview</h4>
-      <ModelNumber label={`Distance (${measurement.unit})`} value={fromModelMeters(tool.distance, measurement)}
-        onChange={value => tool.update(toModelMeters(value, measurement))} />
-      <ModelEditPreviewActions toolName="Extrude" error={tool.error} commit={tool.commit} cancel={tool.cancel} />
-    </> : <button type="button" disabled={!eligible} title={eligible ? 'Extrude along the face normal' : 'Select one convex planar face'}
-      onClick={tool.start} className={styles.button}>Extrude face</button>}
+    <h4 className={styles.heading}>Extrude preview</h4>
+    <ModelNumber label={`Distance (${measurement.unit})`} value={fromModelMeters(tool.distance, measurement)}
+      onChange={value => tool.update(toModelMeters(value, measurement))} />
+    <ModelEditPreviewActions toolName="Extrude" error={tool.error} commit={tool.commit} cancel={tool.cancel} />
   </section>
 }

@@ -4,6 +4,26 @@
 
 Capture.PNG’de görünen kontroller için v1 kapsam denetimi ve Chorono uygulama sözleşmesi. Uygulama durumu yerel, düzenlenebilir 3D mesh içindir. Kart bağlantıları fiziksel PDF sayfalarına gider. 2D teknik taslağın §2.4, §3.1 ve §4–6 bölümleri ortak seçim, öznitelik eşleme ve Undo ilkelerini destekler. [3D Teknik El Kitabı](../../../../../docs/tr/references/chorono-3d-teknik-el-kitabi-v1.pdf) · [3D Model Edit ve Modifier Teknik El Kitabı](../../../../../docs/tr/references/chorono-3d-model-edit-modifier-teknik-el-kitabi-v1.pdf) · [2D Mesh Topology](../../../../../docs/tr/references/mesh2d-topology-v1.pdf)
 
+## Edit Mode alt modları ve komut kapsamı
+
+Viewport ve Inspector, **Vertex `1`**, **Edge `2`**, **Face `3`**, **Border `4`** ve **Element `5`** kontrollerini aynı seçim durumundan gösterir. Alt mod değişince Inspector o domain'in araç grubunu açar. Sağ tık menüsü aynı komut adlarını ve seçim önkoşullarını kullanır. Face içindeki **Select Linked**, seçili yüzlerden kenar bağlantısı üzerinden bütün adaları bulur ve Element moduna geçer. Mesh kaynağı ve Undo geçmişi seçim sırasında değişmez.
+
+| İş | 3ds Max | Blender | Chorono alt modu ve 0.6.3 kapsamı |
+| --- | --- | --- | --- |
+| Yakın noktaları birleştirme | Weld | Merge by Distance | **Vertex.** Target Weld çalışır. İki vertex'te son seçilen kimliği ve konumu korur. Mesafe eşikli küme birleştirmesi V02'nin ayrı aracıdır. |
+| Kenara pah açma | Chamfer | Bevel Edges | **Edge.** Nesne genelinde Bevel modifier var. Seçilen kenarların pahı, seçili/komşu kenar birleşimleri ve segment UV bandı E03 kapsamındadır. |
+| Yüzü uzatma | Extrude | Extrude Faces | **Face.** Tek düzlemsel dışbükey yüzde normal boyunca Extrude çalışır. Bitişik yüz bölgesi ve individual extrusion P01'in geniş profilidir. |
+| Yüz içinde çerçeve | Inset | Inset Faces | **Face.** Tek uygun polygon için kenar ofsetli Inset çalışır. Region, çoklu bağımsız yüz ve konkav bölünme P02'dedir. |
+| İki sınırı bağlama | Bridge | Bridge Edge Loops | **Border ve Edge.** B02 planlı. İlk kabul, eşit sayıda köşesi olan iki sınırın winding ve çevrim kaymasıyla eşleştirilip quad şeridi üretmesidir. |
+| Geometriye kesik ekleme | Cut / Slice | Knife / Bisect | **Edge ve Face.** P04 planlı. Knife yüz üzerindeki çizgiyi izler. Slice işaretli düzlem uzaklığıyla kenar kesişimlerini bulur. Yeni kesim kimliği komşu yüzlerce paylaşılır. |
+| Açıklık kapatma | Cap | Fill / Grid Fill / Fill Holes | **Border.** B01 planlı. İlk Cap basit kapalı döngüyü bir polygonla kapatır. Grid Fill ayrı quad profilidir. |
+| Geometrileri tek nesnede toplama | Attach | Object Mode → Join | **Object ve seçili alıcı mesh.** O01 planlı. Kaynak world→target-local dönüşümü, çakışmayan kimlikler, materyal ve UV eşleme gerekir. |
+| Parçayı ayrı nesne yapma | Detach | Edit Mode → Separate | **Face ve Element.** O01 planlı. Gerekli vertex, edge ve corner bilgisi yeni nesneye taşınır. Dünya konumu korunur. |
+| Bağlı parçayı seçme | Element | Select Linked | **Face ve Element.** Face araç grubundan Select Linked ve Element modunda tıklamayla bağlı ada seçimi çalışır. Yalnız bir vertex'te temas eden adalar ayrı kalır. |
+| Çevredeki noktaları kademeli etkileme | Soft Selection | Proportional Editing | **Vertex, Edge ve Face taşıma.** Planlı. Yarıçap, falloff, bağlantılı uzaklık ve pin maskesi, seçili domain'den gelen çekirdek vertex ağırlıklarına uygulanır. |
+
+V02, E03, B01–B02, P01–P04 ve O01 kartları algoritma ve topoloji kabulünü tanımlar. Örnekler uygulamadaki komut sınırlarıyla eşlenir. [Vertex ve Edge](../../../../../docs/tr/references/chorono-3d-model-edit-modifier-teknik-el-kitabi-v1.pdf#page=7) · [Border, Face ve Element](../../../../../docs/tr/references/chorono-3d-model-edit-modifier-teknik-el-kitabi-v1.pdf#page=9) · [3D mesh işlemleri §7](../../../../../docs/tr/references/chorono-3d-teknik-el-kitabi-v1.pdf#page=24)
+
 ## Modifier rafı ve stack
 
 | Görseldeki kontrol | Kitapta karşılığı | Chorono durumu |

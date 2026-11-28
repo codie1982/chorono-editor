@@ -132,7 +132,9 @@ async function exerciseComponentRegions(page, viewport, canvas) {
 async function exerciseMeshContextMenu(page) {
   const viewport = page.getByRole('region', { name: '3D viewport 1', exact: true })
   const canvas = viewport.locator('canvas')
-  const component = page.getByRole('combobox', { name: 'Component type', exact: true })
+  const inspector = page.getByRole('region', { name: 'Mesh selection', exact: true })
+  const component = inspector.getByRole('group', { name: 'Component type', exact: true })
+  const viewportModes = viewport.getByRole('group', { name: 'Mesh components', exact: true })
   const menu = page.getByRole('menu')
   await viewport.getByRole('button', { name: 'Frame selection', exact: true }).click()
   const { width, height } = await canvas.boundingBox()
@@ -178,17 +180,23 @@ async function exerciseMeshContextMenu(page) {
   await line.getByRole('button', { name: 'Cancel Line Clone', exact: true }).click()
   await canvas.locator('..').press('Shift+F10')
   await menu.getByRole('menuitem', { name: 'Edit Mesh', exact: true }).click()
-  await expect(component).toHaveValue('vertex')
+  await expect(component.getByRole('button', { name: 'Vertex', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await viewportModes.getByRole('button', { name: 'Border', exact: true }).click()
+  await expect(component.getByRole('button', { name: 'Border', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await component.getByRole('button', { name: 'Element', exact: true }).click()
+  await expect(viewportModes.getByRole('button', { name: 'Element', exact: true })).toHaveAttribute('aria-pressed', 'true')
   const axis = name => viewport.getByRole('button', { name: `move ${name} axis`, exact: true })
   for (const [key, value, action] of [
-    ['1', 'vertex', /^Target Weld$/],
-    ['2', 'edge', /^Dissolve edge$/],
-    ['3', 'polygon', /^Extrude face$/],
-    ['4', 'border', /^Select all border edges/],
-    ['5', 'element', /^Select all elements/],
+    ['1', 'Vertex', /^Target Weld$/],
+    ['2', 'Edge', /^Dissolve edge$/],
+    ['3', 'Face', /^Extrude face$/],
+    ['4', 'Border', /^Select all border edges/],
+    ['5', 'Element', /^Select all elements/],
   ]) {
     await canvas.locator('..').press(key)
-    await expect(component).toHaveValue(value)
+    await expect(component.getByRole('button', { name: value, exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await expect(viewportModes.getByRole('button', { name: value, exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await expect(inspector.getByRole('region', { name: `${value} tools`, exact: true }).getByRole('button', { name: action })).toBeVisible()
     await page.keyboard.press('Shift+F10')
     await expect(menu.getByRole('menuitem', { name: action })).toBeVisible()
     await page.keyboard.press('Escape')
@@ -199,7 +207,7 @@ async function exerciseMeshContextMenu(page) {
   }
   await exerciseComponentRegions(page, viewport, canvas)
   await canvas.locator('..').press('3')
-  await expect(component).toHaveValue('polygon')
+  await expect(component.getByRole('button', { name: 'Face', exact: true })).toHaveAttribute('aria-pressed', 'true')
   await canvas.click({ button: 'right' })
   await expect(menu.getByRole('menuitem', { name: 'Inset face', exact: true })).toBeEnabled()
   await page.screenshot({ path: join(directory, 'mesh-face-context.png') })
@@ -207,6 +215,11 @@ async function exerciseMeshContextMenu(page) {
   await expect(page.getByRole('button', { name: 'Commit Extrude', exact: true })).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(page.getByRole('button', { name: 'Commit Extrude', exact: true })).toHaveCount(0)
+  await inspector.getByRole('button', { name: 'Select Linked', exact: true }).click()
+  await expect(inspector.getByText('1 element selected', { exact: true })).toBeVisible()
+  await expect(inspector.getByLabel('Selected component properties')).toHaveText('5 faces in connected element')
+  await expect(undo).toBeDisabled()
+  await page.screenshot({ path: join(directory, 'mesh-element-tools.png') })
   await axis('X').press('ArrowRight')
   await expect(undo).toBeEnabled()
   await page.getByRole('tab', { name: 'Modifiers', exact: true }).click()
