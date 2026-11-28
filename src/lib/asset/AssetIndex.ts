@@ -1,3 +1,4 @@
+import { imageDocumentAssetIds } from './imageDocument/validation'
 import { layerPaintStyles } from '../paint/paintSource'
 // ── AssetIndex ────────────────────────────────────────────────────────────────
 //
@@ -22,12 +23,16 @@ export class AssetIndex {
   /** assetId → set of layerIds */
   private index = new Map<string, Set<string>>()
   private backgroundId?: string
+  private readonly documentOwners=new Map<string,Set<string>>()
 
   /**
    * Rebuild source references, including optional active/inactive background paint.
    */
-  build(layers: Layer[], composition?: Composition): void {
-    this.index.clear()
+  build(layers: Layer[], composition?: Composition, assets:readonly Asset[]=[]): void {
+    this.index.clear();this.documentOwners.clear()
+    for(const asset of assets)if(asset.editableImage)for(const id of imageDocumentAssetIds(asset.editableImage)){
+      const owners=this.documentOwners.get(id)??new Set<string>();owners.add(asset.id);this.documentOwners.set(id,owners)
+    }
     this.backgroundId = composition?.backgroundFill?.image?.assetId
     for (const layer of layers) {
       const assetIds = this.extractAssetIds(layer)
@@ -70,11 +75,13 @@ export class AssetIndex {
     return Array.from(this.index.get(assetId) ?? [])
   }
 
-  /**
-   * Get reference count for an asset.
-   */
+  /** Editable preview asset IDs whose source depends on this image. Borrowed
+   * source records are never exposed; callers use this to protect deletion. */
+  getSourceDocumentOwners(assetId:string):string[]{return Array.from(this.documentOwners.get(assetId)??[])}
+
+  /** Count scene, composition and editable-image source references. */
   getRefCount(assetId: string): number {
-    return (this.index.get(assetId)?.size ?? 0) + Number(this.hasCompositionReference(assetId))
+    return (this.index.get(assetId)?.size ?? 0) + Number(this.hasCompositionReference(assetId)) + (this.documentOwners.get(assetId)?.size??0)
   }
 
   /**
@@ -121,7 +128,7 @@ export class AssetIndex {
 
   /** Clear the index */
   clear(): void {
-    this.index.clear(); this.backgroundId = undefined
+    this.index.clear(); this.documentOwners.clear(); this.backgroundId = undefined
   }
 
   // ── Private ────────────────────────────────────────────────────────────────
@@ -138,6 +145,7 @@ export class AssetIndex {
     if (layer.image?.assetId)  ids.push(layer.image.assetId)
     if (layer.video?.assetId)  ids.push(layer.video.assetId)
     if (layer.audio?.assetId)  ids.push(layer.audio.assetId)
+    if (layer.frameSequence?.assetId) ids.push(layer.frameSequence.assetId)
     if (layer.mesh2d?.appearance?.kind === 'texture' && layer.mesh2d.appearance.textureAssetId) {
       ids.push(layer.mesh2d.appearance.textureAssetId)
     }

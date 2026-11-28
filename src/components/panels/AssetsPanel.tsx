@@ -1,6 +1,8 @@
 'use client'
 import { isTextureAsset, startTextureDrag } from './assets/textureAssetDrag'
 import { AssetIndex } from '@/lib/asset/AssetIndex'
+import { imageSheetLayout } from '@/lib/asset/imageDocument/output'
+import { buildSpriteGrid } from '@/lib/frameSequence/spriteGrid'
 import { newModelLayer } from '@/lib/model3d/source/modelDefaults'
 import { DocumentationHelp } from '@/components/help/DocumentationHelp'
 // ── AssetsPanel ───────────────────────────────────────────────────────────────
@@ -46,6 +48,7 @@ interface Props {
    * fonts, Lottie and Chorono scene files.
    */
   onImportFiles?: (files: FileList | File[]) => void
+  onEditTexture?: (asset?:Asset) => void
 }
 
 const TYPE_BADGES: Record<AssetType, { bg: string; fg: string; icon: string }> = {
@@ -62,7 +65,7 @@ const TYPE_BADGES: Record<AssetType, { bg: string; fg: string; icon: string }> =
   meshDeformation: { bg: 'bg-cyan-900/50', fg: 'text-cyan-300', icon: '⌁' },
 }
 
-export default function AssetsPanel({ scene, editor, onSelectLayer, onImportFiles, selectedTimelineId, currentTimeMs = 0 }: Props) {
+export default function AssetsPanel({ scene, editor, onSelectLayer, onImportFiles, selectedTimelineId, currentTimeMs = 0,onEditTexture }: Props) {
   const importInputRef = useRef<HTMLInputElement>(null)
   const ctxMenu = useContextMenu()
   const [ctxAssetId, setCtxAssetId] = useState<string | null>(null)
@@ -78,7 +81,7 @@ export default function AssetsPanel({ scene, editor, onSelectLayer, onImportFile
   // Width comes from the shared ResizeObserver; it does not follow playback.
   useEffect(() => { setGridWidth(windowed.viewport.width) }, [windowed.viewport.width])
 
-  const assetIndex = useMemo(() => { const index = new AssetIndex(); index.build(scene.layers, scene.composition); return index }, [scene.layers, scene.composition])
+  const assetIndex = useMemo(() => { const index = new AssetIndex(); index.build(scene.layers, scene.composition,scene.assets); return index }, [scene.layers, scene.composition,scene.assets])
   const layersByAsset = useMemo(() => new Map(scene.assets.map(asset => [asset.id, assetIndex.getLayerIds(asset.id)])), [scene.assets, assetIndex])
 
   // Inventory summary: total bytes + count of assets no layer references.
@@ -105,6 +108,11 @@ export default function AssetsPanel({ scene, editor, onSelectLayer, onImportFile
     let layer
     switch (a.type) {
       case 'model3d': layer = newModelLayer(`model3d_${crypto.randomUUID()}`, a.id, a.name); break
+      case 'spriteSheet': {
+        if(!a.editableImage){toast.warning('Open the sprite-sheet import to choose its frame grid.');return}
+        const d=a.editableImage,layout=imageSheetLayout(d)
+        layer={...newImageLayer(a.id,d.width,d.height),type:'frameSequence' as const,image:undefined,frameSequence:buildSpriteGrid(a.id,{imageWidth:layout.width,imageHeight:layout.height,columns:layout.columns,rows:layout.rows,frameCount:d.frames.length,fps:d.fps})};break
+      }
       case 'image': layer = newImageLayer(a.id, a.width ?? 200, a.height ?? 150); break
       case 'video': layer = newVideoLayer(a.id, a.width ?? 320, a.height ?? 180, a.durationMs); break
       case 'audio': layer = newAudioLayer(a.id, a.durationMs); break
@@ -122,6 +130,7 @@ export default function AssetsPanel({ scene, editor, onSelectLayer, onImportFile
 
   // ── Delete asset + cascade-delete referencing layers ───────────────────
   const deleteAsset = (a: Asset) => {
+    if(assetIndex.getSourceDocumentOwners(a.id).length){toast.warning('This image is used by an editable texture source. Remove its source reference first.');return}
     const refLayerIds = layersByAsset.get(a.id) ?? []
     const refLayers   = scene.layers.filter(l => refLayerIds.includes(l.id))
     const layerCount  = refLayers.length
@@ -245,6 +254,7 @@ export default function AssetsPanel({ scene, editor, onSelectLayer, onImportFile
               onDragStart={event => startTextureDrag(event, a)}
               title={isTextureAsset(a) ? 'Drag onto a 2D mesh to assign its texture' : undefined}
               className="border border-gray-700 rounded overflow-hidden bg-gray-900/50 group hover:border-blue-500/60 transition-colors"
+              onDoubleClick={()=>{if(['image','spriteSheet'].includes(a.type))onEditTexture?.(a)}}
               onContextMenu={(e) => {
                 e.preventDefault()
                 setCtxAssetId(a.id)
@@ -289,6 +299,7 @@ export default function AssetsPanel({ scene, editor, onSelectLayer, onImportFile
                   )}
                 </div>
                 <div className="flex gap-1 pt-0.5">
+                  {onEditTexture&&['image','spriteSheet'].includes(a.type)&&<button title="Edit in Texture Mode" aria-label={`Edit texture ${a.name}`} className="text-[10px] px-1 rounded bg-gray-800 text-sky-200" onClick={()=>onEditTexture(a)}>Edit</button>}
                   <button
                     onClick={() => addLayerFromAsset(a)}
                     className="flex-1 text-[10px] px-1.5 py-0.5 rounded bg-gray-800 hover:bg-blue-600 text-gray-300 hover:text-white transition-colors"

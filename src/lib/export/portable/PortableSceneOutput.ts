@@ -1,4 +1,4 @@
-import type {ChronoScene} from '../../types'
+import type {ChronoScene,Asset} from '../../types'
 import {measureJson} from '../../format/json'
 import {BoundedBinaryReader} from '../../resources/io'
 import {assetSourcePool} from '../../asset/sources'
@@ -30,10 +30,28 @@ export async function portableSceneInScope(scene:ChronoScene,scope:OutputScope,s
       const measured=measureJson(source.value,{maxChars:SCENE_CHARS,maxBytes:SCENE_CHARS*3})
       const copy=scope.own(Math.max(1,measured.chars*2+measured.nodes*64),()=>structuredClone(source.value)).value
       view.dispose()
-      const reader=new BoundedBinaryReader({maxBytes:ASSET_BYTES,budget:scope.budget}),fetchSource=fetcher.bind(globalThis)
-      for(const asset of copy.assets){
+      await embedAssetSourcesInScope(copy.assets,scope,signal,fetcher)
+      scope.check(signal);measureJson(copy,{maxChars:SCENE_CHARS,maxBytes:SCENE_CHARS*3});return copy
+    }finally{view.dispose()}
+  })
+}
+
+/** Independent portable-scene result pin. Release after serialization/transport;
+ * construction queues in the output owner. Composed MCP uses the in-scope step
+ * instead of recursively entering the same bounded queue. */
+export function acquirePortableScene(scene:ChronoScene,options:{signal?:AbortSignal;resources?:OutputResources;fetch?:typeof fetch}={}):Promise<ResourceLease<ChronoScene>>{
+  return assetSourcePool.withAssets(scene.assets,()=>(options.resources??editorOutputResources).run((scope,signal)=>portableSceneInScope(scene,scope,signal,options.fetch),{signal:options.signal}))
+}
+
+/** Embed encoded source URLs on an already scope-owned mutable asset array.
+ * Caller pins original sources and owns its copy; original descriptors are not
+ * mutated. Optional remote embedding is used by standalone image documents.
+ * Actual input bytes are bounded; source/encoding errors publish no package. */
+export async function embedAssetSourcesInScope(assets:Asset[],scope:OutputScope,signal?:AbortSignal,fetcher:typeof fetch=globalThis.fetch,includeRemote=false):Promise<void>{
+  const reader=new BoundedBinaryReader({maxBytes:ASSET_BYTES,budget:scope.budget}),fetchSource=fetcher.bind(globalThis)
+      for(const asset of assets){
         scope.check(signal)
-        if(!asset.url.startsWith('blob:'))continue
+        if(!asset.url.startsWith('blob:')&&(!includeRemote||asset.url.startsWith('data:')))continue
         const temporary=scope.child()
         try{
           const response=await fetchSource(asset.url,{signal})
@@ -51,14 +69,4 @@ export async function portableSceneInScope(scene:ChronoScene,scope:OutputScope,s
           }finally{input.release()}
         }finally{temporary.dispose()}
       }
-      scope.check(signal);measureJson(copy,{maxChars:SCENE_CHARS,maxBytes:SCENE_CHARS*3});return copy
-    }finally{view.dispose()}
-  })
-}
-
-/** Independent portable-scene result pin. Release after serialization/transport;
- * construction queues in the output owner. Composed MCP uses the in-scope step
- * instead of recursively entering the same bounded queue. */
-export function acquirePortableScene(scene:ChronoScene,options:{signal?:AbortSignal;resources?:OutputResources;fetch?:typeof fetch}={}):Promise<ResourceLease<ChronoScene>>{
-  return assetSourcePool.withAssets(scene.assets,()=>(options.resources??editorOutputResources).run((scope,signal)=>portableSceneInScope(scene,scope,signal,options.fetch),{signal:options.signal}))
 }

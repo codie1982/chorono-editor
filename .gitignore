@@ -114,6 +114,7 @@ storybook-static/
 !/docs/tr/mesh-skin2d.md
 !/docs/tr/depth25d.md
 !/docs/tr/production-authoring-and-surface-plan.md
+!/docs/tr/image-editor.md
 !/docs/tr/boolean-expressions.md
 !/docs/tr/typed-input-expressions.md
 !/docs/tr/property-expressions.md

@@ -1,4 +1,6 @@
 'use client'
+import { TextureWorkspace } from '@/components/imageEditor/TextureWorkspace'
+import type { Asset } from '@/lib/types'
 import { emptyModelSceneDocument } from '@/lib/model3d/source/emptyModelScene'
 import { useState, useCallback, useMemo, useRef, useEffect } from 'react'
 import { activateAddLayerItem } from '@/components/layers/add/activateAddLayerItem'
@@ -216,6 +218,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   const [initialScene] = useState(() => session.scene ?? createChoronoDemo())
   const sessionIdentity = useSessionIdentity()!
   const editor = useEditorState(initialScene, session.history)
+  const [textureWorkspace,setTextureWorkspace]=useState<{asset?:Asset}|null>(null)
   const physicsBake = usePhysicsBakeController(editor)
   const [physicsViewportOverlay, setPhysicsViewportOverlay] = useState(DEFAULT_PHYSICS_VIEWPORT_OVERLAY_SETTINGS)
   const recovery = useSceneSessionRecovery(editor, session)
@@ -1644,6 +1647,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
       {/* ── Toolbar ────────────────────────────────────────────────── */}
       {detail.session?.animation ? <ModelDetailHeaderHost name={detail.session.layer.name} fileMenu={<FileMenu {...fileMenuProps} detailEditing />} /> : <header ref={detailHeaderRef} aria-hidden={detail.session ? true : undefined} data-panel="canvas" className="flex min-w-0 flex-nowrap items-center gap-2 px-3 py-2 border-b border-gray-700 bg-gray-900 shrink-0" data-testid="editor-toolbar">
         <FileMenu {...fileMenuProps} />
+        <button type="button" disabled={editor.isTransactionActive()||!!detail.session||isPlaying} className="px-3 py-1.5 text-xs rounded border border-gray-600 bg-gray-800 text-sky-200" onClick={()=>setTextureWorkspace({})}>Texture View</button>
 
         <MCPConnection ref={agentConnection} {...mcp} />
         <div className="w-px h-6 bg-gray-700 mx-1" />
@@ -2330,6 +2334,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
                     currentTimeMs={currentTimeMs}
                     onSelectLayer={(id) => selectLayer(id)}
                     onImportFiles={handleImportFiles}
+                    onEditTexture={asset=>{if(editor.isTransactionActive()||detail.session)return;handlePause();setTextureWorkspace({asset})}}
                   />
                 ),
               },
@@ -2416,6 +2421,8 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
             timeMs={detailTimeMs} onClose={detail.close} />}
         </div>
       </DockDragProvider>
+
+      {textureWorkspace&&<TextureWorkspace editor={editor} initialAsset={textureWorkspace.asset} onClose={()=>setTextureWorkspace(null)} onApplied={id=>{if(id)selectLayer(id)}}/>}
 
       {/* ── JSON Modal ─────────────────────────────────────────────── */}
       {displayAvailable && welcome.isOpen && <WelcomeScreen

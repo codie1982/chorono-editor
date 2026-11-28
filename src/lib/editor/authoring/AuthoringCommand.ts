@@ -1,3 +1,4 @@
+import { assertEditableImages } from '../../asset/imageDocument/validation'
 import { promoteSpatialScene } from '../../depth25d/promoteSpatialScene'
 import { assertDepth25DScene } from '../../depth25d/validation'
 import { assertBooleanOutput } from '../../booleanOperations/projectOperations'
@@ -56,6 +57,7 @@ export function executeAuthoredCommand(command: EditorCommand, before: ChronoSce
   if(command.viewportProjection && applied===before)return before
   const next = promoteSpatialScene(applied), hints = commandAuthoringHints(command)
   assertDepth25DScene(next)
+  assertEditableImages(next.assets)
   assertBooleanOutput(next)
   assertScenePropertyExpressions(next)
   next.layers.forEach(assertNumericInputExpressions)

@@ -2,9 +2,14 @@
 
 28 Kasım 2026 · Kullanıcının sprite/skin, yüzey izi, Texture ve Video editörü
 kararlarına göre güncellenmiş **geliştirme planı**. Aşağıdaki yeni teslimler
-uygulanmış veya kabul edilmiş değildir. Mevcut v0.10.0 entegrasyon kaydı
+için durum aşağıda ayrılmıştır. Mevcut v0.10.0 entegrasyon kaydı
 [Mesh2D skin](mesh-skin2d.md), kart/kamera kabulü [2.5D](depth25d.md).
 Bu belge sürüm tarihi atamaz, v0.6.0 release kapsamını geriye dönük değiştirmez.
+
+**Uygulama kaydı — 28 Kasım:** Texture View/Mode, yeni tuval, katmanlı
+çizim/maske, kaynak kaydet/aç ve T2 sabit-grid sprite authoring uygulandı.
+[Destek profili ve kabul](image-editor.md). T1'in ileri piksel seçim araçları,
+T2'nin 3D UV/material yüzey fırçası ve sonraki V/F/D/W/Z teslimleri bekler.
 
 ## 1. Düzeltilmiş kapsam
 

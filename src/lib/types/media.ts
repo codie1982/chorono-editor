@@ -165,6 +165,8 @@ export interface Asset {
   storage?: AssetStorage
   /** Import provenance and user metadata. */
   metadata?: AssetMetadata
+  /** Editable recipe; preview remains a normal image/sprite asset for playback. */
+  editableImage?: import('../asset/imageDocument/types').LayeredImageDocument
   /**
    * Runtime-only ephemeral data. Stripped before JSON serialization.
    * Use AssetRegistry.serializeAssets() to get a persistence-safe copy.

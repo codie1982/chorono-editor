@@ -1,3 +1,4 @@
+import { assertEditableImages } from '../../asset/imageDocument/validation'
 import { assertScenePaint } from '../../paint/validatePaint'
 import { assertModelLayer } from '../../model3d/source/modelCapabilities'
 import { assertModelClipOwnership } from '../../model3d/animation/modelClipOwnership'
@@ -40,6 +41,7 @@ export function parseSceneJson(text: string, complete = false): ChronoScene {
   scene.layers.forEach(layer => assertModelLayer(layer, scene.layers))
   assertSceneSkinData(scene)
   assertDepth25DScene(scene)
+  if(Array.isArray(scene.assets))assertEditableImages(scene.assets)
   scene.layers.forEach(layer => { for (const object of Object.values(layer.spline?.subShapes ?? {})) if (object.interpolation !== undefined) assertSplineInterpolation(object.interpolation) })
   scene.layers.forEach(layer => assertModelClipOwnership(scene, layer))
   scene.layers.forEach(assertNumericInputExpressions)
