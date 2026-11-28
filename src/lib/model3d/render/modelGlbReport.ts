@@ -96,8 +96,9 @@ function materialEntries(material: Material, convertNormal: boolean): GlbMateria
     const normal = slot === 'normalMap' && convertNormal ? 'glTF normal channel conversion' : undefined
     const image = modelTextureImage(texture.image)
     const size = image ? `${image.width} × ${image.height}` : undefined
+    const textureSet = texture.userData.choronoLayerStack ? 'Editable layers are stored in the Chorono project.' : undefined
     entries.push({ feature: `${label} map`, status: bake || normal ? 'baked' : 'native',
-      detail: [`UV${texture.channel}`, size, bake, normal].filter(Boolean).join(' · ') })
+      detail: [`UV${texture.channel}`, size, bake, normal, textureSet].filter(Boolean).join(' · ') })
   }
 
   const issue = metalRoughIssue(material)

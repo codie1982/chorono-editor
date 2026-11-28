@@ -33,11 +33,11 @@ export class ThreeModelBackend {
     const clustered = new ModelClusteredPreview()
     this.users++; this.worlds.add(world)
     let disposed = false
-    const configure = (data: Model3DData, width: number, height: number, resources?: ModelResourceLookup, inspection?: ModelInspection) => {
+    const configure = (data: Model3DData, width: number, height: number, resources?: ModelResourceLookup, inspection?: ModelInspection, requireTextureImages?: boolean) => {
       if (disposed) throw new Error('3D resource lease has expired.')
       validateModelPlacement(data)
       if (!(width > 0 && height > 0 && width <= MAX_MODEL_BOX_SIDE && height <= MAX_MODEL_BOX_SIDE)) throw new Error(`3D layer size must be 1..${MAX_MODEL_BOX_SIDE} px.`)
-      world.configure(data, width, height, resources, inspection)
+      world.configure(data, width, height, resources, inspection, requireTextureImages)
     }
     const resource: Model3DResource = { bytes, inventory: source.inventory, isExplicitEmptyScene: source.root.userData.choronoEmptyScene === true,
       inspector: {
@@ -108,11 +108,11 @@ export class ThreeModelBackend {
         } finally { if (highQuality) context.imageSmoothingQuality = smoothing }
       },
       inspectGlb: (data, width, height, resources) => {
-        configure(data, width, height, resources)
+        configure(data, width, height, resources, undefined, true)
         return world.inspectGlb(data)
       },
       exportGlb: async (data, width, height, resources) => {
-        configure(data, width, height, resources)
+        configure(data, width, height, resources, undefined, true)
         return world.exportGlb()
       },
       dispose: () => {

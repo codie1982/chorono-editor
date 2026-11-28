@@ -11,6 +11,7 @@ import { ModelMaterialPanel } from '../ModelMaterialPanel'
 import { ModelNumber } from '../ModelNumber'
 import { MaterialGraphCanvas, materialNodeTitle } from './MaterialGraphCanvas'
 import { ModelLegacyMaterialLayers } from './ModelLegacyMaterialLayers'
+import { modelTextureStackHasOutput, type ModelTextureStackBinding } from '@/lib/model3d/texture/modelTextureStackBinding'
 import { ModelTextureNodeSettings } from './ModelTextureNodeSettings'
 import { defaultMaterialImage, type AddMaterialNode } from './materialNodeCreation'
 import type { MaterialGraphCamera } from './useMaterialGraphNavigation'
@@ -20,15 +21,15 @@ import styles from './ModelMaterialNodes.module.css'
 export type MaterialNodeSelection = { kind: 'base' | 'output' } | { kind: 'image'; slot: ModelTextureInputSpec[0] } | { kind: 'node'; id: string }
 
 /** Own the material editor's selected controls and publish one patch per graph or PBR edit. */
-export function ModelMaterialNodes({ target, active, onSelect, disabled, onChange, onAdd, drawTexture, cameraMemory }: {
+export function ModelMaterialNodes({ target, active, onSelect, disabled, onChange, onAdd, drawTexture, stack, cameraMemory }: {
   target?: ModelMaterialTarget; active?: MaterialNodeSelection; onSelect(node?: MaterialNodeSelection): void
   disabled?: boolean; onChange(patch: Partial<ModelMaterial>): void; drawTexture?: Model3DResource['drawTexturePreview']
-  cameraMemory: Map<string, MaterialGraphCamera>; onAdd: AddMaterialNode
+  cameraMemory: Map<string, MaterialGraphCamera>; onAdd: AddMaterialNode; stack?: ModelTextureStackBinding
 }) {
   if (!target) return <section aria-label="Material graph" className={styles.panel}><p className={styles.empty}>Select an editable PBR material in Material Slots.</p></section>
   const graph = target.surface.graph ?? DEFAULT_MATERIAL_GRAPH
   const sample = evaluateMaterialGraph(target.surface)
-  const textures = evaluateMaterialTextureGraph(graph, sample.input)
+  const textures = evaluateMaterialTextureGraph(graph, sample.input, port => modelTextureStackHasOutput(stack, port))
   const images = MODEL_TEXTURE_INPUTS.flatMap(input => {
     if (textures.output[input[0] as keyof typeof textures.output]) return []
     const index = target.surface[input[0]] ?? -1, name = target.textures?.names[index]
@@ -64,7 +65,7 @@ export function ModelMaterialNodes({ target, active, onSelect, disabled, onChang
   return <section aria-label="Material graph" className={styles.panel}>
     <header className={styles.bar} title={target.title}>{target.title}</header>
     <MaterialGraphCanvas key={target.keyRoot} materialKey={target.keyRoot} cameraMemory={cameraMemory} graph={graph} sample={sample} textures={textures}
-      hasBitmaps={!!target.textures?.names.some(Boolean)} images={images} drawTexture={drawTexture}
+      hasBitmaps={!!target.textures?.names.some(Boolean)} images={images} drawTexture={drawTexture} stack={stack}
       selected={selected?.id ?? (image ? `image:${image.input[0]}` : active?.kind)} disabled={disabled}
       onSelect={select} onChange={next => onChange({ graph: next })} imageOptions={imageOptions} onAdd={onAdd} />
     {(active?.kind === 'base' || image || selected) && <aside aria-label="Material node settings" className={styles.settings}>
@@ -82,6 +83,7 @@ export function ModelMaterialNodes({ target, active, onSelect, disabled, onChang
         </>}
         {selected && <>
           <legend>{materialNodeTitle(selected, graph.nodes)}</legend>
+          {selected.kind === 'layerStack' && <p>{stack ? `Texture Set · UV${stack.uvSet}` : 'Create a Texture Set on this material assignment.'}</p>}
           <ModelTextureNodeSettings node={selected} names={target.textures?.names} onChange={update} />
           {'color' in selected && <label className={styles.color}>Color value<input type="color" value={selected.color} onChange={event => update({ color: event.target.value })} /></label>}
           {selected.kind === 'mix' && <ModelNumber label="Factor" min={0} max={1} step={.01} value={selected.factor} onChange={factor => update({ factor })} />}

@@ -9,6 +9,7 @@ import type { Model3DData, Model3DResource } from '../types'
 import type { ModelGizmo, ModelInspection, ModelJointPoint, ModelResourceLookup, ModelRigProjection, ModelSelection, ModelTextureSurfaceTarget, ModelUvFaceTarget, ModelWorldBounds, ModelWorldMeasurement } from '../inspection/types'
 import type { ModelRigGuidePoints } from './applyModelRigPreview'
 import type { ModelPreparedSource } from '../resources/modelInventory'
+import { modelTextureStackContext } from '../texture/modelTextureStackBinding'
 import { ModelPose } from './ModelPose'
 import { ModelInspectionGrid } from './ModelInspectionGrid'
 import { ModelSelectionOutline } from './ModelSelectionOutline'
@@ -57,8 +58,9 @@ export class ModelComposition {
   }
   /** Prepare CPU state only, with no native render allocation or clock. Missing
    * resources/revisions fail explicitly rather than silently omitting a model. */
-  configure(data: Model3DData, width: number, height: number, lookup?: ModelResourceLookup, inspection?: ModelInspection): void {
+  configure(data: Model3DData, width: number, height: number, lookup?: ModelResourceLookup, inspection?: ModelInspection, requireTextureImages = lookup?.requireTextureImages): void {
     const shadows = sceneShadowsEnabled(data, !!inspection)
+    const stacks = modelTextureStackContext(data.textureSets?.sets, lookup?.imageForAsset, requireTextureImages)
     const entries = data.content ? Object.entries(data.content.instances) : [['primary', undefined] as const]
     const keep = new Set(entries.map(([id]) => id))
     for (const [id, old] of Array.from(this.poses)) if (!keep.has(id)) { old.pose.dispose(); this.poses.delete(id) }
@@ -69,11 +71,11 @@ export class ModelComposition {
       let working = this.poses.get(id)
       if (working && working.source !== source) { working.pose.dispose(); this.poses.delete(id); working = undefined }
       if (!working) { working = { source, pose: new ModelPose(source) }; this.poses.set(id, working); working.pose.attachTo(this.placement) }
-      working.pose.sample(instance, data.content?.explode ?? 0, !!inspection)
+      working.pose.sample(instance, data.content?.explode ?? 0, !!inspection, id, stacks)
       working.pose.setInspectionIsolation(inspection?.isolated && new Set(inspection.isolated.filter(s => s.instanceId === id).map(s => s.nodeId)))
       working.pose.setShadows(shadows)
     }
-    this.primitives.configure(data.modeling, shadows, !!inspection)
+    this.primitives.configure(data.modeling, shadows, !!inspection, stacks)
     this.primitives.setInspectionIsolation(inspection?.isolated && new Set(inspection.isolated.filter(s => s.instanceId === PRIMITIVE_SELECTION_INSTANCE).map(s => s.nodeId)))
     this.placement.position.set(data.position.x, data.position.y, data.position.z)
     this.placement.rotation.set(...(['x', 'y', 'z'] as const).map(k => MathUtils.degToRad(data.rotation[k])) as [number, number, number])

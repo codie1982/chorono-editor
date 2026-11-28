@@ -9,6 +9,8 @@ import { MAX_TEXTURE_STROKE_POINTS, type TextureBrush, type ImageTextureStroke, 
 import { textureLayerWorker } from '@/lib/model3d/texture/TextureLayerWorkerClient'
 import styles from '../ModelTaskWorkspace.module.css'
 import { modelTexturePressure } from './modelTexturePointer'
+import { fitTexturePreview } from '@/lib/model3d/texture/textureStackAtlas'
+import { readModelTexturePixels } from '@/lib/model3d/texture/modelTexturePixels'
 import type { UvPoint } from '@/lib/model3d/uv/modelUvChannels'
 
 type PaintOwner = {
@@ -37,8 +39,7 @@ export function ModelTexturePaintPreview({ set, port, tile, resolution, linked, 
   const [status, setStatus] = useState('Compositing texture…')
   const [error, setError] = useState(false)
   const [sourceWidth, sourceHeight] = resolution
-  const scale = Math.min(1, 512 / Math.max(sourceWidth, sourceHeight))
-  const width = Math.max(1, Math.round(sourceWidth * scale)), height = Math.max(1, Math.round(sourceHeight * scale))
+  const [width, height] = fitTexturePreview(resolution)
   const layers = set.layers
   const image = linked?.image, linkName = linked?.name
   const label = MODEL_TEXTURE_INPUTS.find(([id]) => id === port)![1]
@@ -57,7 +58,7 @@ export function ModelTexturePaintPreview({ set, port, tile, resolution, linked, 
     setStatus('Compositing texture…'); setError(false)
     void (async () => {
       try {
-        const source = image?.naturalWidth ? readTexturePixels(image, width, height) : undefined
+        const source = image?.naturalWidth ? readModelTexturePixels(image, width, height) : undefined
         const result = await textureLayerWorker.execute({ port, width, height, tile, source, layers: layers ?? [] }, job.signal)
         if (!job.signal.aborted) { context.putImageData(new ImageData(result, width, height), 0, 0); setStatus('') }
       } catch (failure) {
@@ -128,13 +129,4 @@ export function ModelTexturePaintPreview({ set, port, tile, resolution, linked, 
 /** Normalize a client coordinate or a pen reading to the drawable tile. */
 function clampUnit(value: number): number {
   return Math.max(0, Math.min(1, value))
-}
-
-/** Copy a borrowed decoded image into one caller-owned preview-sized buffer. */
-function readTexturePixels(image: HTMLImageElement, width: number, height: number): Uint8ClampedArray {
-  const surface = document.createElement('canvas')
-  surface.width = width; surface.height = height
-  const context = surface.getContext('2d')!
-  context.drawImage(image, 0, 0, width, height)
-  return context.getImageData(0, 0, width, height).data
 }

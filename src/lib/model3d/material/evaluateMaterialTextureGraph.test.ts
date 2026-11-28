@@ -148,3 +148,15 @@ it('bakes the two checker colors at texel centers and preserves the raw scalar r
   expect(first[1]).toBe(first[2])
   expect(first[3]).toBe(255)
 })
+
+it('keeps Layer Stack Output ports typed and resolves only available assignment channels', () => {
+  let graph: MaterialGraph = { ...DEFAULT_MATERIAL_GRAPH, version: 2, nodes: [{ id: 'stack', kind: 'layerStack' }] }
+  graph = connectMaterialPorts(graph, { node: 'stack', port: 'map' }, { node: 'output', port: 'map' })!
+  graph = connectMaterialPorts(graph, { node: 'stack', port: 'roughnessMap' }, { node: 'output', port: 'roughnessMap' })!
+  expect(connectMaterialPorts(graph, { node: 'stack', port: 'normalMap' }, { node: 'output', port: 'map' })).toBeUndefined()
+  expect(evaluateMaterialTextureGraph(graph).output).toEqual({ map: { layerStack: 'map' }, roughnessMap: { layerStack: 'roughnessMap' } })
+  const one = evaluateMaterialTextureGraph(graph, undefined, port => port === 'roughnessMap')
+  expect(one.output).toEqual({ roughnessMap: { layerStack: 'roughnessMap' } })
+  expect(one.preview('stack')).toBe(one.output.roughnessMap)
+  expect(evaluateMaterialTextureGraph(graph, undefined, () => false).output).toEqual({})
+})

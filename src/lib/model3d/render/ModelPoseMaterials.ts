@@ -4,7 +4,7 @@ import { assertImportedMaterialBindings } from '../content/assertInstanceInvento
 import type { ModelContentInstance, ModelMaterial } from '../content/types'
 import { boundMaterialId, importedMaterialSourceId, importedMaterialSurface } from '../material/importedMaterialBindings'
 import { MODEL_TEXTURE_INPUTS } from '../material/materialTextureInputs'
-import { evaluateMaterialTextureGraph } from '../material/evaluateMaterialTextureGraph'
+import { evaluateMaterialTextureGraph, materialTextureUsesLayerStack } from '../material/evaluateMaterialTextureGraph'
 import { evaluateMaterialGraph } from '../material/evaluateMaterialGraph'
 import type { MaterialTexturePortId } from '../material/materialGraph'
 import { applyPbrSurface, cloneMaterialForPose } from '../material/pbrSurface'
@@ -13,6 +13,7 @@ import type { ModelPreparedSource } from '../resources/modelInventory'
 import { assertImportedUvInventory, importedUvChannels } from '../uv/importedUvChannels'
 import { MODEL_UV_ATTRIBUTES } from '../uv/modelUvChannels'
 import { assertGraphTextureUv, ModelGraphTextures } from './ModelGraphTextures'
+import { bindModelTextureStack, modelTextureStackHasOutput, type ModelTextureStackBinding, type ModelTextureStackContext } from '../texture/modelTextureStackBinding'
 import { ModelPoseUvGeometry } from './ModelPoseUvGeometry'
 
 interface MaterialCopy { material: Material; baseline?: MeshStandardMaterial; reservation?: ResourceReservation }
@@ -49,13 +50,13 @@ export class ModelPoseMaterials {
 
   /** Apply one absolute sample. Stage variant materials and derived geometry
    * before switching mesh references, so original imports stay immutable. */
-  sample(instance?: ModelContentInstance): void {
+  sample(instance?: ModelContentInstance, instanceId = 'primary', stacks?: ModelTextureStackContext): void {
     if (instance?.materialBindings) assertImportedMaterialBindings(instance, this.source.inventory)
     if (instance?.meshUvs || instance?.materialUvBindings) assertImportedUvInventory(instance, this.source.inventory)
     const next = new Map<Material, Map<string, MaterialCopy>>()
     const staged = new Set<MaterialCopy>()
     const prepared = new Map<Material, PreparedMaterial>()
-    const surfaces = new Map<string, { surface?: ModelMaterial; graph: SampledMaps }>()
+    const surfaces = new Map<string, { surface?: ModelMaterial; graph?: SampledMaps; uniform?: ReturnType<typeof evaluateMaterialGraph>['input'] }>()
     try {
       const updates = this.meshes.map(({ mesh, geometry, originals, wasArray, binding }) => {
         const descriptor = binding && this.source.inventory.uvMeshes?.[binding.ownerId]?.find(mesh => mesh.id === binding.meshId)
@@ -76,10 +77,18 @@ export class ModelPoseMaterials {
           if (!selected) {
             const surface = importedMaterialSurface(instance, this.source.inventory, id)
             const uniform = surface?.graph?.nodes.some(node => node.kind === 'mix') ? evaluateMaterialGraph(surface).input : undefined
-            selected = { surface, graph: evaluateMaterialTextureGraph(surface?.graph, uniform).output }
+            const usesStack = surface?.graph?.nodes.some(node => node.kind === 'layerStack')
+            selected = { surface, uniform, graph: usesStack ? undefined : evaluateMaterialTextureGraph(surface?.graph, uniform).output }
             surfaces.set(id, selected)
           }
-          return { original, originalId, id, sets, ...selected }
+          const set = !selected.graph && binding && slot ? stacks?.setFor({
+            kind: 'imported', instanceId, revision: this.source.inventory.revision, nodeId: binding.ownerId, meshId: binding.meshId, slotId: slot.id,
+          }) : undefined
+          const stack = set && stacks ? bindModelTextureStack(set, channels, stacks.image, stacks.requireImage) : undefined
+          const graph = selected.graph ?? evaluateMaterialTextureGraph(selected.surface?.graph, selected.uniform,
+            port => modelTextureStackHasOutput(stack, port)).output
+          return { original, originalId, id, sets, surface: selected.surface,
+            stack: stack && Object.values(graph).some(materialTextureUsesLayerStack) ? stack : undefined, graph }
         })
         const deriveTangents = geometry.hasAttribute('tangent') && requests.some(({ surface, graph, sets }) => {
           if (graph.normalMap) return true
@@ -88,16 +97,16 @@ export class ModelPoseMaterials {
             || changes.some(channel => channel.set === (sets.normalMap ?? normal.channel)))
         })
         const evaluatedGeometry = this.geometries.resolve(geometry, changes, deriveTangents)
-        const resolved = requests.map(({ original, originalId, id, sets, surface, graph }) => {
-          const variant = deriveTangents || Object.keys(sets).length > 0
-          const key = variant ? JSON.stringify([id, deriveTangents, sets]) : id
+        const resolved = requests.map(({ original, originalId, id, sets, surface, stack, graph }) => {
+          const variant = deriveTangents || !!stack || Object.keys(sets).length > 0
+          const key = variant ? JSON.stringify([id, deriveTangents, sets, stack?.set.id]) : id
           const byId = next.get(original) ?? new Map<string, MaterialCopy>()
           const existing = byId.get(key)
           if (existing) return existing.material
           let copy = this.copies.get(original)?.get(key)
           if (!copy) { copy = this.makeCopy(instance, original, originalId, id, variant); staged.add(copy) }
           if (surface && !(copy.material instanceof MeshStandardMaterial)) throw new Error('Material override requires an imported PBR material.')
-          const textures = this.prepareTextures(surface, graph, sets)
+          const textures = this.prepareTextures(surface, graph, sets, stack)
           prepared.set(copy.material, { copy, surface, graph, textures, deriveTangents })
           byId.set(key, copy)
           next.set(original, byId)
@@ -150,16 +159,16 @@ export class ModelPoseMaterials {
 
   /** Stage texture resources without mutating an existing pose material. A UV
    * binding changes the final lookup while retaining the image and transform. */
-  private prepareTextures(surface: ModelMaterial | undefined, graph: SampledMaps, sets: UvSets): PoseTextures {
+  private prepareTextures(surface: ModelMaterial | undefined, graph: SampledMaps, sets: UvSets, stack?: ModelTextureStackBinding): PoseTextures {
     const textures: PoseTextures = {}
     if (!surface) return textures
     for (const [slot, , colorSpace] of MODEL_TEXTURE_INPUTS) {
       const sample = graph[slot], index = surface[slot] ?? -1
-      const original = sample ? this.graphTextures.resolve(sample, slot) : index < 0 ? null : this.source.textures[index]
+      const original = sample ? this.graphTextures.resolve(sample, slot, stack) : index < 0 ? null : this.source.textures[index]
       if (index >= 0 && !original) throw new Error('Embedded 3D texture index is missing.')
       if (original && (original.colorSpace === SRGBColorSpace) !== (colorSpace === 'srgb')) throw new Error('Texture color space does not match this material slot.')
       const set = sets[slot]
-      textures[slot] = original && set !== undefined ? this.graphTextures.remapUv(original, set) : original
+      textures[slot] = original && set !== undefined && !original.userData.choronoLayerStack ? this.graphTextures.remapUv(original, set) : original
     }
     return textures
   }
@@ -171,7 +180,8 @@ export class ModelPoseMaterials {
     if (!surface || !(material instanceof MeshStandardMaterial)) return
     applyPbrSurface(material, surface, baseline)
     material.userData.choronoTextureGraph = Object.keys(graph).length > 0
-    const normal = graph.normalMap && 'image' in graph.normalMap ? graph.normalMap.normal : undefined
+    const normal = graph.normalMap && 'image' in graph.normalMap ? graph.normalMap.normal
+      : graph.normalMap && 'layerStack' in graph.normalMap ? { strength: 1, convention: 'opengl' } : undefined
     material.userData.choronoGraphNormal = !!normal
     const normalMapType = normal ? TangentSpaceNormalMap : baseline?.normalMapType ?? TangentSpaceNormalMap
     if (material.normalMapType !== normalMapType) { material.normalMapType = normalMapType; material.needsUpdate = true }

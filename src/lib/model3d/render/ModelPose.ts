@@ -4,6 +4,7 @@ import { clone } from 'three/addons/utils/SkeletonUtils.js'
 import { editorResourceBudget, type ResourceReservation } from '../../resources/budget'
 import type { ModelContentInstance } from '../content/types'
 import type { ModelPreparedSource } from '../resources/modelInventory'
+import type { ModelTextureStackContext } from '../texture/modelTextureStackBinding'
 import { ModelPoseMaterials } from './ModelPoseMaterials'
 import { applyModelRigPreview } from './applyModelRigPreview'
 import type { ModelRigPreview } from '../rig/modelRigPreview'
@@ -94,7 +95,7 @@ export class ModelPose {
    * Freeze markers affect editor picking; render-disabled nodes stay visible
    * only when an inspection view is supplied. Material copies are private to
    * this pose; texture images remain borrowed. */
-  sample(instance?: ModelContentInstance, explode = 0, inspection = false): void {
+  sample(instance?: ModelContentInstance, explode = 0, inspection = false, instanceId = 'primary', stacks?: ModelTextureStackContext): void {
     if (this.disposed) throw new Error('Expired 3D pose.')
     this.mixer.stopAllAction()
     for (const r of this.rest) {
@@ -129,7 +130,7 @@ export class ModelPose {
     this.placement.scale.setScalar((instance?.scale ?? 1) * (instance?.calibration?.metersPerNormalizedUnit ?? 1))
     this.placement.visible = instance?.visible !== false && (inspection || instance?.renderable !== false)
     this.placement.userData.choronoFrozen = instance?.frozen === true
-    this.materials.sample(instance)
+    this.materials.sample(instance, instanceId, stacks)
   }
   /** Release only pose-owned material/skeleton state, never shared geometry,
    * textures, source bitmaps or another composition slot's bones. Idempotent. */

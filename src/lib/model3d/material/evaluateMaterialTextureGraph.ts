@@ -14,12 +14,22 @@ export interface BlendTextureSample {
 export type CheckerTextureSample = { pattern: 'checker'; uv?: MaterialUvTransform } & MaterialCheckerSettings
 export type NoiseTextureSample = { pattern: 'noise'; uv?: MaterialUvTransform; scalar: boolean } & MaterialNoiseSettings
 export type MaterialPatternSample = CheckerTextureSample | NoiseTextureSample
-export interface MaskTextureSample { operation: 'mask'; color: MaterialTextureSample; coverage: BitmapSample | NoiseTextureSample }
-export type MaterialTextureSample = BitmapSample | BlendTextureSample | MaskTextureSample | MaterialPatternSample
+export interface LayerStackTextureSample { layerStack: MaterialTexturePortId }
+export interface MaskTextureSample { operation: 'mask'; color: MaterialTextureSample; coverage: BitmapSample | NoiseTextureSample | LayerStackTextureSample }
+export type MaterialTextureSample = BitmapSample | BlendTextureSample | MaskTextureSample | MaterialPatternSample | LayerStackTextureSample
 export type MaterialTextureInput = MaterialTextureSample | LinearMaterialRgba
 /** Separate a texture recipe from a uniform linear RGBA tuple. */
 export function isMaterialTextureSample(value: MaterialTextureInput): value is MaterialTextureSample {
   return !Array.isArray(value)
+}
+
+/** Detect context-sensitive recipes below common color and mask processors. */
+export function materialTextureUsesLayerStack(value: MaterialTextureInput): boolean {
+  if (!isMaterialTextureSample(value)) return false
+  if ('layerStack' in value) return true
+  if (!('operation' in value)) return false
+  return value.operation === 'mask' ? materialTextureUsesLayerStack(value.color) || 'layerStack' in value.coverage
+    : materialTextureUsesLayerStack(value.first) || materialTextureUsesLayerStack(value.second)
 }
 
 const transparent: LinearMaterialRgba = [0, 0, 0, 0]
@@ -28,7 +38,8 @@ const black: LinearMaterialRgba = [0, 0, 0, 1], white: LinearMaterialRgba = [1, 
 /** Resolve texture recipes from a validated graph without reading pixels,
  * allocating native handles or changing uniform surface evaluation. A
  * disconnected bitmap or channel leaves its destination's base binding active. */
-export function evaluateMaterialTextureGraph(graph?: MaterialGraph, uniform?: ReturnType<typeof evaluateMaterialGraph>['input']) {
+export function evaluateMaterialTextureGraph(graph?: MaterialGraph, uniform?: ReturnType<typeof evaluateMaterialGraph>['input'],
+  availableStack?: (port: MaterialTexturePortId) => boolean) {
   const output: Partial<Record<MaterialTexturePortId, MaterialTextureSample>> = {}
   const nodes = new Map(graph?.version === 2 ? graph.nodes.map(node => [node.id, node]) : [])
   const links = new Map(graph?.version === 2 ? graph.links.map(link => [`${link.to.node}.${link.to.port}`, link.from]) : [])
@@ -40,6 +51,10 @@ export function evaluateMaterialTextureGraph(graph?: MaterialGraph, uniform?: Re
     const uv = uvNode?.kind === 'uvTransform' ? uvNode.transform : undefined
     if (node?.kind === 'bitmap' && node.image >= 0)
       return { image: node.image, ...(uv ? { uv } : {}), ...(port === 'alpha' ? { channel: 'a' } : {}) }
+    if (node?.kind === 'layerStack') {
+      const channel = MATERIAL_TEXTURE_PORTS.find(({ id }) => id === (port || 'map'))?.id
+      if (channel && (!availableStack || availableStack(channel))) return { layerStack: channel }
+    }
     if (node?.kind === 'checker')
       return { pattern: 'checker', uv, colorA: node.colorA, colorB: node.colorB, tilesU: node.tilesU, tilesV: node.tilesV }
     if (node?.kind === 'noise')
@@ -55,7 +70,7 @@ export function evaluateMaterialTextureGraph(graph?: MaterialGraph, uniform?: Re
     if (node?.kind === 'mask') {
       const color = result(links.get(`${id}.image`))
       const coverage = result(links.get(`${id}.coverage`))
-      if (color) return coverage && ('image' in coverage || 'pattern' in coverage && coverage.pattern === 'noise' && coverage.scalar) ? { operation: 'mask', color, coverage } : color
+      if (color) return coverage && ('image' in coverage || 'layerStack' in coverage || 'pattern' in coverage && coverage.pattern === 'noise' && coverage.scalar) ? { operation: 'mask', color, coverage } : color
     }
     if (node?.kind === 'mix' || node?.kind === 'compositeColor') {
       const mix = node.kind === 'mix'
@@ -72,7 +87,8 @@ export function evaluateMaterialTextureGraph(graph?: MaterialGraph, uniform?: Re
   const result = (from: MaterialPortRef | undefined): MaterialTextureSample | undefined => {
     if (!from) return
     // Store a separate recipe for the linear scalar output when the node also emits color.
-    const key = from.port === 'alpha' || from.port === 'scalar' && nodes.get(from.node)?.kind === 'noise'
+    const kind = nodes.get(from.node)?.kind
+    const key = from.port === 'alpha' || kind === 'layerStack' || from.port === 'scalar' && kind === 'noise'
       ? `${from.node}.${from.port}` : from.node
     if (!cache.has(key)) cache.set(key, value(from))
     return cache.get(key)
@@ -81,7 +97,11 @@ export function evaluateMaterialTextureGraph(graph?: MaterialGraph, uniform?: Re
     const sample = result(links.get(`output.${id}`))
     if (sample) output[id] = sample
   }
-  return { output, preview: (node: string) => result({ node, port: '' }) }
+  return { output, preview: (node: string) => {
+    if (nodes.get(node)?.kind !== 'layerStack') return result({ node, port: '' })
+    const port = MATERIAL_TEXTURE_PORTS.find(({ id }) => !availableStack || availableStack(id))
+    return port ? result({ node, port: port.id }) : undefined
+  } }
 }
 
 /** glTF affine coefficients in row order. Rotate scaled coordinates about

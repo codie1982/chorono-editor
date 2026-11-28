@@ -3,9 +3,10 @@ import type { ModelInventory } from '../content/types'
 import { MATERIAL_TEXTURE_PORTS, type MaterialTexturePortId } from '../material/materialGraph'
 import type { Model3DData } from '../types'
 import { importedUvChannels } from '../uv/importedUvChannels'
-import type { UvPoint } from '../uv/modelUvChannels'
+import type { ModelUvChannel, UvPoint } from '../uv/modelUvChannels'
 import { DEFAULT_PRIMITIVE_UV_ID } from '../uv/primitiveUvChannels'
 import { validUvResolution } from '../uv/uvMetricSpace'
+import { BASE_UV_TILE } from '../uv/uvTiles'
 import { assertTextureLayers, type TextureLayer } from './textureLayerSource'
 
 /** Stable assignment addresses, independent of a material's display name.
@@ -31,6 +32,12 @@ export interface ModelTextureSet {
 export interface ModelTextureSets {
   readonly version: 1
   readonly sets: readonly ModelTextureSet[]
+}
+
+/** Share the selected UV channel's UDIM definitions with paint and graph
+ * consumers. Tile 1001 uses the Texture Set's explicit resolution. */
+export function modelTextureTileSizes(set: ModelTextureSet, channel?: ModelUvChannel): Readonly<Record<number, UvPoint>> {
+  return { ...channel?.packing?.tiles, [BASE_UV_TILE]: set.resolution }
 }
 
 /** Identify one assignment without conflating shared material users. */

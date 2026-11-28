@@ -8,6 +8,8 @@ import { evaluateMaterialGraph } from '../../material/evaluateMaterialGraph'
 import { evaluateMaterialTextureGraph } from '../../material/evaluateMaterialTextureGraph'
 import { MATERIAL_TEXTURE_PORTS, type MaterialTexturePortId } from '../../material/materialGraph'
 import { assertGraphTextureUv, ModelGraphTextures } from '../../render/ModelGraphTextures'
+import { DEFAULT_PRIMITIVE_UV_ID } from '../../uv/primitiveUvChannels'
+import { bindModelTextureStack, modelTextureStackHasOutput, type ModelTextureStackContext } from '../../texture/modelTextureStackBinding'
 import { applyPbrSurface } from '../../material/pbrSurface'
 import { primitiveSlotSurface } from './primitiveMaterialSlots'
 
@@ -33,7 +35,7 @@ export class PrimitiveScene {
    * render-disabled objects for authoring while output omits them. A replacement
    * is acquired before its predecessor is released, so allocation failure leaves
    * the last valid mesh intact for the caller's error display. */
-  configure(source: ModelModelingSource | undefined, shadows: boolean, inspection = false): void {
+  configure(source: ModelModelingSource | undefined, shadows: boolean, inspection = false, stacks?: ModelTextureStackContext): void {
     if (source) assertModelingSource(source)
     const objects = source?.objects ?? [], keep = new Set(objects.map(object => object.id))
     const staged = new Map<string, PrimitiveEntry>()
@@ -44,7 +46,7 @@ export class PrimitiveScene {
         const signature = JSON.stringify([object.geometry, uv])
         if (this.entries.get(object.id)?.signature !== signature) staged.set(object.id, this.createEntry(object, signature))
         const entry = staged.get(object.id) ?? this.entries.get(object.id)!
-        maps.set(object.id, this.resolveTextures(object, source!, entry.mesh.geometry))
+        maps.set(object.id, this.resolveTextures(object, source!, entry.mesh.geometry, stacks))
       }
       for (const object of objects) {
         const entry = staged.get(object.id) ?? this.entries.get(object.id)!
@@ -91,17 +93,22 @@ export class PrimitiveScene {
 
   /** Resolve graph maps before committing material changes. Native models own
    * their UV0 geometry and use procedural recipes without an embedded image table. */
-  private resolveTextures(object: PrimitiveObject, source: ModelModelingSource, geometry: BufferGeometry): Map<string, TextureBindings> {
+  private resolveTextures(object: PrimitiveObject, source: ModelModelingSource, geometry: BufferGeometry, stacks?: ModelTextureStackContext): Map<string, TextureBindings> {
     const maps = new Map<string, TextureBindings>()
     for (const slot of Array.from(new Set(['base', ...Object.values(object.faceSlots ?? {})]))) {
       const surface = primitiveSlotSurface(source, object, slot)
       if (surface.graph?.version !== 2) continue
-      const graph = evaluateMaterialTextureGraph(surface.graph, evaluateMaterialGraph(surface).input).output
+      const set = surface.graph.nodes.some(node => node.kind === 'layerStack')
+        ? stacks?.setFor({ kind: 'primitive', objectId: object.id, slotId: slot }) : undefined
+      const stack = set && stacks ? bindModelTextureStack(set,
+        object.uv?.channels ?? [{ id: DEFAULT_PRIMITIVE_UV_ID, name: 'UV0', set: 0, points: {} }], stacks.image, stacks.requireImage) : undefined
+      const graph = evaluateMaterialTextureGraph(surface.graph, evaluateMaterialGraph(surface).input,
+        port => modelTextureStackHasOutput(stack, port)).output
       const textures = new Map<MaterialTexturePortId, Texture>()
       for (const { id } of MATERIAL_TEXTURE_PORTS) {
         const sample = graph[id]
         if (!sample) continue
-        const texture = this.graphTextures.resolve(sample, id)
+        const texture = this.graphTextures.resolve(sample, id, stack)
         assertGraphTextureUv(texture, geometry)
         textures.set(id, texture)
       }

@@ -3,7 +3,7 @@ import { MODEL_TEXTURE_INPUTS } from './materialTextureInputs'
 export const MAX_MATERIAL_GRAPH_NODES = 24
 export const MATERIAL_GRAPH_POSITION_LIMIT = 16_384
 
-export type MaterialGraphKind = 'base' | 'output' | 'color' | 'mix' | 'number' | 'material' | 'bitmap' | 'uvTransform' | 'channelExtract' | 'compositeColor' | 'mask' | 'normalDecode' | 'checker' | 'noise'
+export type MaterialGraphKind = 'base' | 'output' | 'color' | 'mix' | 'number' | 'material' | 'bitmap' | 'uvTransform' | 'channelExtract' | 'compositeColor' | 'mask' | 'normalDecode' | 'checker' | 'noise' | 'layerStack'
 export const MATERIAL_IMAGE_CHANNELS = ['r', 'g', 'b', 'a'] as const
 export type MaterialImageChannel = typeof MATERIAL_IMAGE_CHANNELS[number]
 export type MaterialNormalConvention = 'opengl' | 'directx'
@@ -28,6 +28,7 @@ export type MaterialGraphNode = { id: string } & (
   | { kind: 'channelExtract'; channel: MaterialImageChannel }
   | { kind: 'compositeColor'; opacity: number }
   | { kind: 'mask' }
+  | { kind: 'layerStack' }
   | ({ kind: 'checker' } & MaterialCheckerSettings)
   | ({ kind: 'noise' } & MaterialNoiseSettings)
   | { kind: 'normalDecode'; convention: MaterialNormalConvention; strength: number }
@@ -74,12 +75,12 @@ const inputPorts = {
   compositeColor: [{ ...image, id: 'background', label: 'Background' }, { ...image, id: 'foreground', label: 'Foreground' }],
   mask: [image, { ...scalar, id: 'coverage', label: 'Coverage' }],
   normalDecode: [data],
-  checker: [uv], noise: [uv], bitmap: [uv], uvTransform: [], channelExtract: [data],
+  checker: [uv], noise: [uv], bitmap: [uv], uvTransform: [], channelExtract: [data], layerStack: [],
 } satisfies Record<MaterialGraphKind, readonly MaterialPort[]>
 const outputPorts = { base: SURFACE_PORTS, color: [color], number: [number], material: SURFACE_PORTS, output: [], mix: [color, image],
   bitmap: [image, data, { ...scalar, id: 'alpha', label: 'Alpha' }], uvTransform: [uv], channelExtract: [scalar],
   checker: [image], noise: [image, { ...scalar, label: 'Noise Texture' }],
-  compositeColor: [image], mask: [image], normalDecode: [normal] }
+  compositeColor: [image], mask: [image], normalDecode: [normal], layerStack: MATERIAL_TEXTURE_PORTS } satisfies Record<MaterialGraphKind, readonly MaterialPort[]>
 
 export const DEFAULT_MATERIAL_GRAPH: MaterialGraph = {
   version: 1, nodes: [],
@@ -170,6 +171,7 @@ function validNode(node: MaterialGraphNode, version: MaterialGraph['version']): 
     case 'bitmap': return version === 2 && Number.isInteger(node.image) && node.image >= -1 && node.image < 2048
     case 'channelExtract': return version === 2 && MATERIAL_IMAGE_CHANNELS.includes(node.channel)
     case 'compositeColor': return version === 2 && unit(node.opacity)
+    case 'layerStack':
     case 'mask': return version === 2
     case 'checker': return version === 2 && hex(node.colorA) && hex(node.colorB)
       && integer(node.tilesU, 1, MATERIAL_PATTERN_LIMITS.tiles) && integer(node.tilesV, 1, MATERIAL_PATTERN_LIMITS.tiles)

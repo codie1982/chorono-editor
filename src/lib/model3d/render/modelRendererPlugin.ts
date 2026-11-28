@@ -1,3 +1,5 @@
+import { modelResourceLookup } from '../inspection/modelResourceLookup'
+import { modelTextureAssetIds } from '../texture/modelTextureSets'
 import { modelAssetIds } from '../content/modelContent'
 import type { LayerRendererPlugin } from '../../registry/LayerRendererRegistry'
 import { drawEmptyModelScenePreview, isEmptyModelScene } from './EmptyModelScenePreview'
@@ -13,7 +15,7 @@ export const modelRendererPlugin: LayerRendererPlugin = {
   id: 'model3d',
   supports: layer => layer.type === 'model3d',
   mediaDependencies: layer => ({ assetIds: layer.model3d?.boxView?.kind === 'image' || layer.model3d?.boxView?.kind === 'video'
-    ? [layer.model3d.boxView.assetId] : modelAssetIds(layer.model3d) }),
+    ? [layer.model3d.boxView.assetId] : [...modelAssetIds(layer.model3d), ...modelTextureAssetIds(layer.model3d)] }),
   paint: { alphaSafe: true, regionSafe: true, localBounds: layer => layer.size ? { x: 0, y: 0, width: layer.size.width, height: layer.size.height } : null },
   render: (ctx, layer) => {
     const data = layer.model3d, size = layer.size
@@ -31,9 +33,10 @@ export const modelRendererPlugin: LayerRendererPlugin = {
     let renderError: string | undefined
     if (boxView?.kind !== 'image' && boxView?.kind !== 'video' && model && data && size) {
       try {
+        const lookup = modelResourceLookup(ctx.assets)
         if (ctx.renderMode === 'editor' && !ctx.assets.finalOutput && isEmptyModelScene(data, model))
-          drawEmptyModelScenePreview(ctx.canvas, data, model, size.width, size.height, ctx.assets.modelForAsset)
-        else model.draw(ctx.canvas, data, size.width, size.height, ctx.assets.modelForAsset, undefined, !ctx.assets.finalOutput)
+          drawEmptyModelScenePreview(ctx.canvas, data, model, size.width, size.height, lookup)
+        else model.draw(ctx.canvas, data, size.width, size.height, lookup, undefined, !ctx.assets.finalOutput)
         return
       }
       catch (error) {

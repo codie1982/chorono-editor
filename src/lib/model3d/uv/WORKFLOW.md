@@ -714,3 +714,27 @@ tamponları Worker önizlemesine aittir. Önizleme tile başına 512 px
 profilini kullanır. Görünürlük hesabı üçgen derinliğine dayanır.
 Saydam dokuların piksel bazında örtücülüğü ile sahnede işlenmiş
 Texture Set'i gösterme, Material Graph çıkışının devam işleridir.
+
+## P3 beşinci teslim · Layer Stack Output ve sahne materyali
+
+**Material → Node Library → Layer Stack Output** düğümünü ekle. Örneğin
+**Base Color Map** çıkışını **Material Output → Base Color Map** girişine
+bağla. Düğüm, onu taşıyan her materyal atamasının kendi Texture Set ve UV
+kanalını çözer. Böylece aynı materyali paylaşan iki nesne farklı boya,
+kaynak görseli ve UV kanalı kullanabilir. Katman düzenleme ve yeniden
+boyama, bağlantı yapıldıktan sonra Texture çalışma alanında devam eder.
+Boş kanal varsa materyalin o girişteki mevcut resim bağı kullanılır.
+
+Renk ve emission sRGB, roughness, metallic, occlusion ve normal veri
+girişleridir. Graph, katman sonucu için Texture Set'in UV setini kullanır.
+Viewport, 2D sahneye yerleştirilen 3D kutu ve GLB aynı örnekleme hattından
+beslenir. GLB güncel katman bileşimini piksel olarak yazar. Düzenlenebilir
+katmanlar, bağlı proje görselleri ve kablolar Chorono projesinde saklanır.
+Bağlı kaynak gerekli olduğunda GLB preflight çözülen görseli bekler.
+
+Tek tile en uzun kenarda 512 px üretim önizlemesi kullanır. Birden fazla
+UDIM tile, her hücre kendi UV alanını koruyacak şekilde en fazla 2048 px
+kenarlı bir atlasta örneklenir. Atlas, glTF doku dönüşümünü kullanır.
+Yerleşim düzeni seyrek büyüdüğünde örnekleme çözünürlüğü düşebilir.
+Tam çözünürlüklü bake ve çıktı profilleri P4, seyrek tile sayfaları P5
+teslimlerine aittir.

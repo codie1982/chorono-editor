@@ -2,6 +2,7 @@ import type { Model3DData, Model3DResource } from '../types'
 import type { ModelVector } from '../content/types'
 import type { PolyProjection, PolySelectionMode } from '../modeling/poly/editSelection'
 import type { ModelUvScreenFace } from './modelUvLayout'
+import type { ModelTextureImageLookup } from '../texture/modelTextureStackBinding'
 import type { ModelRigPreview } from '../rig/modelRigPreview'
 import type { ScreenBounds, TextureSurfaceFrame } from '../texture/textureSurfaceProjection'
 export interface ModelSelection { instanceId: string; nodeId: string }
@@ -19,7 +20,12 @@ export interface ModelInspection { camera: ModelViewCamera; selection?: ModelSel
   outputAspect?: number; viewedSceneObjectId?: string
   rigPreview?: ModelRigPreview
 }
-export type ModelResourceLookup = (assetId: string) => Model3DResource | undefined
+export interface ModelResourceLookup {
+  (assetId: string): Model3DResource | undefined
+  /** Borrowed project images from the same distinct media session. */
+  imageForAsset?: ModelTextureImageLookup
+  readonly requireTextureImages?: boolean
+}
 export interface ModelGizmo { origin: { x: number; y: number }; axes: Record<'x' | 'y' | 'z', { x: number; y: number }>; unitsPerHandle: Record<'x' | 'y' | 'z', number>; localUnitsPerPresentation: number
   /** Projected selected-object radius in CSS pixels for editor-only rings. */
   screenRadius: number }

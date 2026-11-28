@@ -1734,7 +1734,24 @@ async function exercisePrimitiveUv(application, page, profile, screenshot) {
   await go('UV')
   await editChannel.selectOption(uv1)
   await atlas.getByText(/U 0\.375 · V 0\.625/).waitFor()
+  await go('Texture')
+  const set = page.getByRole('region', { name: 'Texture Set', exact: true })
+  await set.getByRole('button', { name: 'Create Texture Set', exact: true }).click()
+  await set.getByRole('combobox', { name: 'Texture set UV channel', exact: true }).selectOption(uv1)
+  await page.getByRole('region', { name: 'Texture layers', exact: true })
+    .getByRole('button', { name: 'Add Fill Layer', exact: true }).click()
+  await go('Material')
+  await connectLayerStackOutput(page)
+  await go('Export')
+  const stackPath = join(profile, 'layer-stack-native-plane.glb')
+  const stackGlb = await saveModelGlb(application, page, stackPath)
+  const plane = stackGlb.meshes[stackGlb.nodes.find(node => node.name === 'Plane').mesh].primitives[0]
+  const map = stackGlb.materials[plane.material].pbrMetallicRoughness.baseColorTexture
+  assert.equal(map.texCoord, 1)
+  assert.deepEqual(await readGlbImagePixels(page, stackPath, stackGlb, map, [[8, 8]]), [[255, 255, 255, 255]])
+  console.log('Native Layer Stack Output: Plane Fill pixels and UV1 validated in the GLB.')
   await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await page.getByRole('button', { name: 'Discard & return', exact: true }).click()
   await chooseCommand(page, 'Edit', 'Undo')
   await chooseCommand(page, 'Edit', 'Undo')
   await scene.waitFor({ state: 'hidden' })
@@ -4329,10 +4346,74 @@ async function exerciseTextureSetSources(application, page, profile, screenshot,
   await combobox('Texture set channel').selectOption({ label: 'Base color · sRGB' })
   await pickDoor('Door A')
   await pixels(afterSurface, true)
+
+  // Keep the exported color identical to the edited stack at both sample points.
+  const points = [[80, 48], [350, 172]]
+  const expectedA = await layered.evaluate((canvas, positions) => positions.map(([x, y]) =>
+    Array.from(canvas.getContext('2d').getImageData(x, y, 1, 1).data)), points)
+  // Leave a conflicting older binding on Door B so the stack's UV channel
+  // must win in the viewport and in binary output.
+  await pickDoor('Door B')
+  await go('Material')
+  const slots = page.getByRole('region', { name: 'Material slots', exact: true })
+  await slots.getByRole('combobox', { name: 'Base color UV', exact: true }).selectOption('uv_source0')
+  const users = slots.getByRole('group', { name: 'Material users', exact: true })
+  if (!(await users.isVisible())) await slots.getByText('2 parts use this material', { exact: true }).click()
+  await users.getByRole('button', { name: 'Door A', exact: true }).click()
+  const materialCanvas = page.getByRole('region', { name: '3D viewport 1', exact: true })
+    .locator('canvas[aria-label="3D model view"]')
+  const checker = await materialCanvas.evaluate(canvas => canvas.toDataURL())
+  await connectLayerStackOutput(page, true)
+  await page.waitForFunction(({ canvas, checker }) => canvas.toDataURL() !== checker,
+    { canvas: await materialCanvas.elementHandle(), checker })
+  const painted = await materialCanvas.evaluate(canvas => canvas.toDataURL())
+  if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-texture-stack-material.png'), animations: 'disabled' })
+
+  await go('Export')
+  const outputPath = join(profile, 'two-door-layer-stack.glb')
+  const glb = await saveModelGlb(application, page, outputPath)
+  const [materialA, materialB] = ['Door A', 'Door B'].map(name =>
+    glb.materials[doorPaintPrimitive(glb, name).material].pbrMetallicRoughness)
+  const [colorA, colorB] = [materialA.baseColorTexture, materialB.baseColorTexture]
+  assert.deepEqual([colorA.texCoord ?? 0, colorB.texCoord], [0, 1])
+  assert.notEqual(glb.textures[colorA.index].source, glb.textures[colorB.index].source)
+  assert.deepEqual(await readGlbImagePixels(page, outputPath, glb, colorA, points), expectedA)
+  assert.deepEqual(await readGlbImagePixels(page, outputPath, glb, colorB, points), [[40, 119, 90, 255], [40, 119, 90, 255]])
+  const dataMapB = materialB.metallicRoughnessTexture
+  assert.equal(dataMapB.texCoord, 1)
+  assert.equal((await readGlbImagePixels(page, outputPath, glb, dataMapB, [[32, 32]]))[0][1], 109)
+  if (screenshot) await writeFile(join(desktopOutput, 'two-door-layer-stack.glb'), await readFile(outputPath))
+
+  await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
+  const stackPath = join(profile, 'layer-stack-shared-material.chorono.json')
+  const stackProject = await saveProject(application, page, stackPath)
+  const paintedData = data(stackProject)
+  assert.deepEqual(paintedData.textureSets, data(saved).textureSets)
+  assert.equal(paintedData.content.instances.primary.materialBindings, undefined)
+  assert.equal(paintedData.content.instances.primary.materialAssets, undefined)
+  assert.ok(paintedData.content.instances.primary.materials.m0.graph.nodes.some(node => node.kind === 'layerStack'))
+  if (screenshot) await writeFile(join(desktopOutput, 'layer-stack-shared-material.chorono.json'), await readFile(stackPath))
+  await modes.getByRole('button', { name: '2D Graphics', exact: true }).click()
+  await openUvVerificationProject(page, stackPath)
+  await modes.getByRole('button', { name: '3D Modeling', exact: true }).click()
+  await openScene()
+  await pickDoor('Door A')
+  await go('Material')
+  await page.waitForFunction(({ canvas, painted }) => canvas.toDataURL() === painted,
+    { canvas: await materialCanvas.elementHandle(), painted })
   await page.getByRole('button', { name: /Back$/ }).click()
   await modes.getByRole('button', { name: '2D Graphics', exact: true }).click()
   await openUvVerificationProject(page, previousProject)
-  console.log('Texture Set sources: project PNG import, independent door assignments, UV and typed channel links, relink Undo/Redo, Paint/Fill order, stroke Undo/Redo, Escape, erase, compact preview, assignment-scoped surface painting, and portable reopen verified.')
+  console.log('Texture Set sources: project PNG import, independent door assignments, UV and typed channel links, relink Undo/Redo, Paint/Fill order, stroke Undo/Redo, Escape, erase, compact preview, assignment-scoped surface painting, Layer Stack viewport pixels, material sharing, linear GLB data, explicit UV channels, and portable reopen verified.')
+}
+
+/** Connect a shared material to the source of its current assignment. */
+async function connectLayerStackOutput(page, roughness = false) {
+  const connections = page.getByRole('region', { name: 'Node connections', exact: true })
+  await page.getByRole('region', { name: 'Material node library', exact: true })
+    .getByRole('button', { name: 'Add Layer Stack Output', exact: true }).click()
+  await connectMaterialGraphPorts(connections, 'Base Color Map on Layer Stack Output 1', 'Base Color Map on Material Output')
+  if (roughness) await connectMaterialGraphPorts(connections, 'Roughness Map on Layer Stack Output 1', 'Roughness Map on Material Output')
 }
 
 /** Verify one screen-space stroke spans disjoint UV islands and both tiles. */
@@ -4392,7 +4473,30 @@ async function exerciseTextureSurfaceUdim(application, page, profile, screenshot
   await preview.locator('[aria-busy="false"]').waitFor()
   assert.equal(await canvas.evaluate(target => target.getContext('2d').getImageData(0, 0, target.width, target.height).data.some(Boolean)), false)
   await step('Redo')
+  const solidTexel = () => canvas.evaluate(target => {
+    const { width, height } = target
+    const bytes = target.getContext('2d').getImageData(0, 0, width, height).data
+    const solid = (x, y) => bytes[(y * width + x) * 4 + 3] === 255
+    for (let y = 2; y < height - 2; y++) for (let x = 2; x < width - 2; x++)
+      if (solid(x, y) && solid(x - 2, y - 2) && solid(x + 2, y + 2)) return [x, y]
+    throw new Error('No solid texel in the painted footprint.')
+  })
   await verifyTile('1002', .25, .75, 512, 256)
+  const [u2, v2] = await solidTexel()
+  await verifyTile('1001', .5, 1, 512, 512)
+  const first = await solidTexel()
+  await go('Material')
+  await connectLayerStackOutput(page)
+  await go('Export')
+  const file = join(profile, 'layer-stack-udim.glb')
+  const glb = await saveModelGlb(application, page, file)
+  const mesh = glb.meshes[glb.nodes.find(node => node.name === 'SurfaceSeam').mesh]
+  const map = glb.materials[mesh.primitives[0].material].pbrMetallicRoughness.baseColorTexture
+  assert.deepEqual(map.extensions.KHR_texture_transform.scale, [.5, 1])
+  assert.deepEqual(await readGlbImagePixels(page, file, glb, map, [first, [u2 + 512, v2 * 2], [5, 5]]),
+    [[255, 154, 88, 255], [255, 154, 88, 255], [0, 0, 0, 0]])
+  if (screenshot) await writeFile(join(desktopOutput, 'layer-stack-udim.glb'), await readFile(file))
+
   await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
   const savedPath = join(profile, 'texture-surface-seam.chorono.json')
   const saved = await saveProject(application, page, savedPath)
@@ -4403,7 +4507,7 @@ async function exerciseTextureSurfaceUdim(application, page, profile, screenshot
   assert.ok(stroke.patches.some(patch => patch.some(([u]) => u > 1)))
   await mode('2D Graphics')
   await openUvVerificationProject(page, previousProject)
-  console.log('Surface brush: one projected stroke across a UV seam, per-tile pixels and heterogeneous resolutions, Undo/Redo, and portable source verified.')
+  console.log('Surface brush: one projected stroke across a UV seam, per-tile pixels and heterogeneous resolutions, Undo/Redo, material atlas texels, GLB UV transform, and portable source verified.')
 }
 
 /** Verify the 2D rail's keyboard navigation, menu parity and left popover. */

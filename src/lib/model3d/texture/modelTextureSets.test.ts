@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { Asset } from '../../asset/types'
 import { withModelContent } from '../content/modelContent'
+import { bindModelTextureStack, modelTextureStackContext, modelTextureStackHasOutput } from './modelTextureStackBinding'
+import { importedUvChannels } from '../uv/importedUvChannels'
 import type { ModelInventory } from '../content/types'
 import { addPrimitive } from '../modeling/poly/primitiveSource'
 import { modelDefaults } from '../source/modelDefaults'
@@ -56,6 +58,21 @@ describe('portable model Texture Sets', () => {
     expect(() => assertModelTextureImages(linked, [])).toThrow('missing project image')
     expect(() => assertModelTextureImages(linked, [{ id: 'copper', type: 'video' } as Asset])).toThrow('missing project image')
     expect(() => assertModelTextureImages(linked, [{ id: 'copper', type: 'image' } as Asset])).not.toThrow()
+  })
+
+  it('resolves shared material stack inputs against each UV and blocks missing required output images', () => {
+    const { inventory, a, b } = doors()
+    const ready = { naturalWidth: 32, naturalHeight: 16 } as HTMLImageElement
+    const lookup = (id: string) => id === 'jade' ? ready : undefined
+    const context = modelTextureStackContext([a, b], lookup, true)!
+    const channels = importedUvChannels(inventory.uvMeshes!.n0[0])
+    const copper = bindModelTextureStack(context.setFor(a.assignment)!, channels, context.image, context.requireImage)
+    const jade = bindModelTextureStack(context.setFor(b.assignment)!, channels, context.image, context.requireImage)
+    expect([copper.uvSet, jade.uvSet]).toEqual([0, 1])
+    expect(() => modelTextureStackHasOutput(copper, 'map')).toThrow('copper')
+    expect(modelTextureStackHasOutput({ ...copper, requireImage: false }, 'map')).toBe(false)
+    expect(modelTextureStackHasOutput(jade, 'map')).toBe(true)
+    expect(modelTextureStackHasOutput(jade, 'roughnessMap')).toBe(false)
   })
 
   it('removes texture ownership with the deleted instance or primitive only', () => {

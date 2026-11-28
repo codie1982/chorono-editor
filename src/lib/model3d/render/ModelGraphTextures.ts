@@ -1,10 +1,14 @@
-import { MathUtils, NoColorSpace, RepeatWrapping, Source, SRGBColorSpace, Texture, type BufferGeometry } from 'three'
+import { LinearFilter, MathUtils, NoColorSpace, RepeatWrapping, Source, SRGBColorSpace, Texture, type BufferGeometry } from 'three'
 import { editorResourceBudget, type ResourceReservation } from '../../resources/budget'
 import { isMaterialTextureSample, materialUvAffine, type MaterialPatternSample, type BlendTextureSample, type MaskTextureSample, type MaterialTextureInput, type MaterialTextureSample } from '../material/evaluateMaterialTextureGraph'
 import { applyMaterialImageMask, blendMaterialImagePixels, fillMaterialImageChannel, type LinearMaterialRgba, type MaterialImageOperation } from '../material/materialImageBlend'
 import type { MaterialImageChannel, MaterialTexturePortId, MaterialUvTransform } from '../material/materialGraph'
 import { MATERIAL_PATTERN_SIZE, rasterizeMaterialPattern } from '../material/materialPattern'
 import { MODEL_UV_ATTRIBUTES } from '../uv/modelUvChannels'
+import { drawTextureStackAtlas } from '../texture/drawTextureStackAtlas'
+import { textureStackAtlasLayout } from '../texture/textureStackAtlas'
+import { textureLayerType } from '../texture/textureLayerSource'
+import type { ModelTextureStackBinding } from '../texture/modelTextureStackBinding'
 import { modelTextureImage } from './modelTextureImage'
 
 const nativeChannel: Partial<Record<MaterialTexturePortId, MaterialImageChannel>> = { aoMap: 'r', roughnessMap: 'g', metalnessMap: 'b' }
@@ -18,19 +22,23 @@ export class ModelGraphTextures {
   private readonly entries = new Map<string, Entry>()
   private readonly used = new Set<string>()
   private readonly staged = new Set<string>()
-  private sampled = new WeakMap<MaterialTextureSample, Map<MaterialTexturePortId, Texture>>()
+  private readonly sampled = new Map<ModelTextureStackBinding | undefined, WeakMap<MaterialTextureSample, Map<MaterialTexturePortId, Texture>>>()
+  private readonly stackSources = new WeakMap<object, number>()
+  private nextStackId = 0
 
   constructor(private readonly sources: readonly Texture[]) {}
 
   /** Resolve one recipe against the owning model's immutable image table.
    * Color consumers use sRGB, scalar consumers sample undecoded bytes. */
-  resolve(sample: MaterialTextureSample, slot: MaterialTexturePortId): Texture {
-    const bySlot = this.sampled.get(sample) ?? new Map<MaterialTexturePortId, Texture>()
+  resolve(sample: MaterialTextureSample, slot: MaterialTexturePortId, stack?: ModelTextureStackBinding): Texture {
+    const scope = this.sampled.get(stack) ?? new WeakMap<MaterialTextureSample, Map<MaterialTexturePortId, Texture>>()
+    this.sampled.set(stack, scope)
+    const bySlot = scope.get(sample) ?? new Map<MaterialTexturePortId, Texture>()
     const existing = bySlot.get(slot)
     if (existing) return existing
-    const texture = this.resolveRecipe(sample, slot)
+    const texture = this.resolveRecipe(sample, slot, stack)
     bySlot.set(slot, texture)
-    this.sampled.set(sample, bySlot)
+    scope.set(sample, bySlot)
     return texture
   }
 
@@ -43,9 +51,13 @@ export class ModelGraphTextures {
     })
   }
 
-  private resolveRecipe(sample: MaterialTextureSample, slot: MaterialTexturePortId): Texture {
-    if ('operation' in sample) return sample.operation === 'mask' ? this.resolveMask(sample) : this.resolveBlend(sample)
+  private resolveRecipe(sample: MaterialTextureSample, slot: MaterialTexturePortId, stack?: ModelTextureStackBinding): Texture {
+    if ('operation' in sample) return sample.operation === 'mask' ? this.resolveMask(sample, stack) : this.resolveBlend(sample, stack)
     if ('pattern' in sample) return this.resolvePattern(sample)
+    if ('layerStack' in sample) {
+      if (!stack) throw new Error('Layer Stack Output needs a Texture Set on this material assignment.')
+      return this.resolveLayerStack(stack, sample.layerStack)
+    }
     const source = this.sources[sample.image]
     if (!source) throw new Error('A Bitmap node refers to a missing embedded texture.')
     const role = sample.channel || sample.normal ? NoColorSpace : SRGBColorSpace
@@ -83,11 +95,39 @@ export class ModelGraphTextures {
     })
   }
 
+  /** Bake one immutable channel snapshot into a sampler owned by this pose.
+   * Image cache identity follows the borrowed element and never retains it. */
+  private resolveLayerStack(stack: ModelTextureStackBinding, port: MaterialTexturePortId): Texture {
+    const assetId = stack.set.images[port]
+    const image = assetId && stack.image(assetId)
+    const key = JSON.stringify(['layerStack', this.stackId(stack.set), image && this.stackId(image), port, stack.uvSet, stack.tiles])
+    const layout = textureStackAtlasLayout(stack.tiles)
+    return this.acquire(key, undefined, layout.width * layout.height * 12, texture => {
+      texture.source = new Source(drawTextureStackAtlas(stack, port, layout))
+      texture.channel = stack.uvSet
+      texture.offset.set(...layout.offset)
+      texture.repeat.set(...layout.scale)
+      texture.flipY = false
+      texture.colorSpace = textureLayerType(port) === 'texture-color' ? SRGBColorSpace : NoColorSpace
+      texture.generateMipmaps = false
+      texture.minFilter = LinearFilter
+      texture.userData.choronoLayerStack = true
+      texture.userData.choronoGraphBake = layout.tiles.length > 1 ? 'Layer Stack Output · UDIM atlas' : 'Layer Stack Output'
+    })
+  }
+
+  /** Distinguish edits, undo snapshots and relinked media without serializing strokes. */
+  private stackId(source: object): number {
+    let id = this.stackSources.get(source)
+    if (id === undefined) { id = this.nextStackId++; this.stackSources.set(source, id) }
+    return id
+  }
+
   /** Bake coverage into color alpha using the same red scalar layout as AO.
    * Procedural coverage can be resampled to the color image resolution within the same sampling space. */
-  private resolveMask(sample: MaskTextureSample): Texture {
-    const color = this.resolve(sample.color, 'map')
-    const mask = this.resolve(sample.coverage, 'aoMap')
+  private resolveMask(sample: MaskTextureSample, stack?: ModelTextureStackBinding): Texture {
+    const color = this.resolve(sample.color, 'map', stack)
+    const mask = this.resolve(sample.coverage, 'aoMap', stack)
     const { first, second, dimensions, count } = alignedImages(color, mask, 'pattern' in sample.coverage)
     return this.acquire(JSON.stringify(['mask', color.id, mask.id]), color, count * 16, texture => {
       const { width, height } = dimensions
@@ -99,6 +139,7 @@ export class ModelGraphTextures {
       applyMaterialImageMask(pixels.data, context.getImageData(0, 0, width, height).data)
       context.putImageData(pixels, 0, 0)
       texture.source = new Source(canvas)
+      texture.userData.choronoLayerStack = !!(color.userData.choronoLayerStack || mask.userData.choronoLayerStack)
       texture.userData.choronoGraphBake = 'pattern' in sample.coverage ? 'Noise → Mask' : 'Mask'
       texture.colorSpace = SRGBColorSpace
     })
@@ -106,8 +147,8 @@ export class ModelGraphTextures {
 
   /** Evaluate an image blend once per source/parameter combination. Both image
    * inputs must share dimensions and sampling space for an exact texel pairing. */
-  private resolveBlend(sample: BlendTextureSample): Texture {
-    const input = (value: MaterialTextureInput) => isMaterialTextureSample(value) ? this.resolve(value, 'map') : value
+  private resolveBlend(sample: BlendTextureSample, stack?: ModelTextureStackBinding): Texture {
+    const input = (value: MaterialTextureInput) => isMaterialTextureSample(value) ? this.resolve(value, 'map', stack) : value
     const a = input(sample.first), b = input(sample.second)
     const template = a instanceof Texture ? a : b instanceof Texture ? b : undefined
     const { first, second, dimensions, count } = alignedImages(a instanceof Texture ? a : undefined, b instanceof Texture ? b : undefined)
@@ -115,6 +156,7 @@ export class ModelGraphTextures {
     return this.acquire(key, template!, count * 16, texture => {
       texture.source = new Source(blendImages(first?.image ?? a as LinearMaterialRgba, second?.image ?? b as LinearMaterialRgba,
         dimensions.width, dimensions.height, sample.amount, sample.operation))
+      texture.userData.choronoLayerStack = !!(a instanceof Texture && a.userData.choronoLayerStack || b instanceof Texture && b.userData.choronoLayerStack)
       texture.userData.choronoGraphBake = sample.operation === 'mix' ? 'Mix Color' : 'Composite Color'
       texture.colorSpace = SRGBColorSpace
     })
@@ -146,7 +188,7 @@ export class ModelGraphTextures {
       if (committed ? !this.used.has(key) : this.staged.has(key)) this.release(key, entry)
     this.used.clear()
     this.staged.clear()
-    this.sampled = new WeakMap()
+    this.sampled.clear()
   }
 
   /** Release pose-owned objects without disposing borrowed decoded images. */

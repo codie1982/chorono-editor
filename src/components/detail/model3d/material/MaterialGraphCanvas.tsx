@@ -6,6 +6,9 @@ import type { evaluateMaterialGraph } from '@/lib/model3d/material/evaluateMater
 import { isMaterialTextureSample, type evaluateMaterialTextureGraph, type MaterialTextureInput, type MaterialTextureSample } from '@/lib/model3d/material/evaluateMaterialTextureGraph'
 import { applyMaterialImageMask, blendMaterialImagePixels, fillMaterialImageChannel, type MaterialImagePixels } from '@/lib/model3d/material/materialImageBlend'
 import { connectMaterialPorts, MATERIAL_GRAPH_POSITION_LIMIT, MAX_MATERIAL_GRAPH_NODES, materialGraphPorts, materialNodeKind, sameMaterialPort, type MaterialGraph, type MaterialGraphKind, type MaterialGraphNode, type MaterialGraphPoint, type MaterialPort, type MaterialPortRef } from '@/lib/model3d/material/materialGraph'
+import { drawTextureStackAtlas } from '@/lib/model3d/texture/drawTextureStackAtlas'
+import { textureStackAtlasLayout } from '@/lib/model3d/texture/textureStackAtlas'
+import type { ModelTextureStackBinding } from '@/lib/model3d/texture/modelTextureStackBinding'
 import { rasterizeMaterialPattern } from '@/lib/model3d/material/materialPattern'
 import type { Model3DResource } from '@/lib/model3d/types'
 import ContextMenu, { type MenuItem } from '@/components/ui/ContextMenu'
@@ -20,7 +23,7 @@ type MaterialSample = ReturnType<typeof evaluateMaterialGraph>
 const socketKey = (direction: 'in' | 'out', { node, port }: MaterialPortRef) => `${direction}:${node}.${port}`
 const arrows = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as const
 const directionFor = (key: string) => arrows[key as keyof typeof arrows]
-const textureSourceKinds = new Set<MaterialGraphKind>(['bitmap', 'checker', 'noise'])
+const textureSourceKinds = new Set<MaterialGraphKind>(['bitmap', 'checker', 'noise', 'layerStack'])
 const processingKinds = new Set<MaterialGraphKind>(['mix', 'channelExtract', 'compositeColor', 'mask', 'normalDecode'])
 
 /** Use stable IDs internally and readable local ordinals for duplicate node types. */
@@ -33,9 +36,9 @@ export function materialNodeTitle(node: MaterialGraphNode, nodes: readonly Mater
 
 /** Display the saved graph layout and actual port links. Camera and in-flight
  * drag state stay local. Releasing a node commits one position patch to the material. */
-export function MaterialGraphCanvas({ graph, sample, textures, hasBitmaps, images, imageOptions, drawTexture, selected, disabled, onSelect, onChange, onAdd, cameraMemory, materialKey }: {
+export function MaterialGraphCanvas({ graph, sample, textures, hasBitmaps, images, imageOptions, drawTexture, stack, selected, disabled, onSelect, onChange, onAdd, cameraMemory, materialKey }: {
   graph: MaterialGraph; sample: MaterialSample; images: readonly MaterialImageNode[]; drawTexture?: Model3DResource['drawTexturePreview']
-  textures: ReturnType<typeof evaluateMaterialTextureGraph>; hasBitmaps: boolean
+  textures: ReturnType<typeof evaluateMaterialTextureGraph>; hasBitmaps: boolean; stack?: ModelTextureStackBinding
   selected?: string; disabled?: boolean; onSelect(id: string): void; onChange(next: MaterialGraph): void
   cameraMemory: Map<string, MaterialGraphCamera>; materialKey: string; imageOptions: readonly MaterialImageNode[]; onAdd: AddMaterialNode
 }) {
@@ -187,10 +190,10 @@ export function MaterialGraphCanvas({ graph, sample, textures, hasBitmaps, image
     const preview = id === 'output' ? sample.output.color : sample.value({ node: id, port: kind === 'number' ? 'value' : 'color' })
     const texture = textures.preview(id)
     return renderCard(id, title, kind, <>
-      {texture ? <TexturePreview texture={texture} draw={drawTexture} />
+      {texture ? <TexturePreview texture={texture} draw={drawTexture} stack={stack} />
         : <div className={styles.preview} style={{ backgroundColor: typeof preview === 'string' ? preview
         : typeof preview === 'number' ? `hsl(0 0% ${preview * 100}%)` : preview ? encodeMaterialColor(preview) : undefined }}>
-        <output>{node?.kind === 'uvTransform' ? `UV${node.transform.set}` : typeof preview === 'number' ? preview.toFixed(2)
+        <output>{node?.kind === 'uvTransform' ? `UV${node.transform.set}` : node?.kind === 'layerStack' ? 'No texture source' : typeof preview === 'number' ? preview.toFixed(2)
           : typeof preview === 'string' ? preview : preview && encodeMaterialColor(preview)}</output>
       </div>}
       <div className={styles.sockets}>
@@ -300,7 +303,9 @@ function NodeCard({ id, title, kind, selected, moving, style, onPointerDown, onK
 }
 
 /** Draw a recipe over one UV tile at thumbnail size, borrowing any embedded images. */
-function TexturePreview({ index, texture, draw }: { index?: number; texture?: MaterialTextureSample; draw?: Model3DResource['drawTexturePreview'] }) {
+function TexturePreview({ index, texture, draw, stack }: {
+  index?: number; texture?: MaterialTextureSample; draw?: Model3DResource['drawTexturePreview']; stack?: ModelTextureStackBinding
+}) {
   const ref = useRef<HTMLCanvasElement>(null)
   useLayoutEffect(() => {
     const ctx = ref.current?.getContext('2d')
@@ -324,6 +329,16 @@ function TexturePreview({ index, texture, draw }: { index?: number; texture?: Ma
         } else blendMaterialImagePixels(image.data, inputPixels(sample.first), inputPixels(sample.second), sample.amount, sample.operation)
       } else if ('pattern' in sample) {
         rasterizeMaterialPattern(sample, image.data, width, height)
+      } else if ('layerStack' in sample) {
+        if (stack) {
+          try {
+            const layout = textureStackAtlasLayout(stack.tiles, Math.max(512, width), Math.max(512, height))
+            const canvas = drawTextureStackAtlas(stack, sample.layerStack, layout)
+            ctx.clearRect(0, 0, width, height)
+            ctx.drawImage(canvas, 0, 0, width, height)
+            image.data.set(ctx.getImageData(0, 0, width, height).data)
+          } catch { /* The material viewport and export report own sampling diagnostics. */ }
+        }
       } else {
         ctx.clearRect(0, 0, width, height)
         draw?.(ctx, sample.image, width, height)
@@ -338,6 +353,6 @@ function TexturePreview({ index, texture, draw }: { index?: number; texture?: Ma
     const image = ctx.createImageData(width, height)
     image.data.set(pixels(texture))
     ctx.putImageData(image, 0, 0)
-  }, [index, texture, draw])
+  }, [index, texture, draw, stack])
   return <canvas ref={ref} width={120} height={56} className={styles.texturePreview} aria-label="Texture preview" />
 }

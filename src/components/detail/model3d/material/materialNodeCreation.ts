@@ -10,6 +10,7 @@ export const MATERIAL_NODE_CATALOG = [
   ['material', 'Material', 'Base Color, Specular, Roughness, Metallic'],
   ['color', 'Color', 'One color output'],
   ['mix', 'Mix Color', 'Blend two color inputs'],
+  ['layerStack', 'Layer Stack Output', 'Use the Texture Set on each material assignment'],
   ['bitmap', 'Bitmap', 'Sample an embedded image'],
   ['checker', 'Checker', 'Repeat a two-color grid over the mesh UVs'],
   ['noise', 'Noise', 'Generate a grayscale texture or coverage map'],
@@ -80,11 +81,12 @@ export function createMaterialNode(target: ModelMaterialTarget, request: Materia
     case 'uvTransform': node = { id, kind, transform: { ...DEFAULT_MATERIAL_UV } }; break
     case 'channelExtract': node = { id, kind, channel: 'r' }; break
     case 'compositeColor': node = { id, kind, opacity: 1 }; break
+    case 'layerStack':
     case 'mask': node = { id, kind }; break
     case 'normalDecode': node = { id, kind, convention: 'opengl', strength: 1 }; break
     default: node = { id, kind: 'number', channel: kind, value: output[kind] }
   }
-  const version = ['bitmap', 'checker', 'noise', 'uvTransform', 'channelExtract', 'compositeColor', 'mask', 'normalDecode'].includes(kind) ? 2 : graph.version
+  const version = ['layerStack', 'bitmap', 'checker', 'noise', 'uvTransform', 'channelExtract', 'compositeColor', 'mask', 'normalDecode'].includes(kind) ? 2 : graph.version
   const layout = position ? { positions: { ...graph.positions, [id]: position } } : {}
   return { patch: { graph: { ...graph, version, nodes: [...graph.nodes, node], ...layout } }, selection: { kind: 'node', id } }
 }

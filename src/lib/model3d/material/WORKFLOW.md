@@ -151,3 +151,13 @@ PDF §3–4'teki ayrıntılı katalog Chorono'nun hedef kapsamını tanımlar. A
 | Cam · PDF §14 ve §18 | Açık, kesikli ve blend alfa örnekleri temel profilde doğrulanır. Transmission ile kalınlığın etkisi ilgili ileri renderer ve çıktı profili açıldığında ayrı örnekle ölçülür. |
 
 Kapı kaynağı yaklaşık 2,05 m boyunda, Y-up ve +Z yönüne bakar. Harici dosyası yoktur. [Örnek kullanım ve yeniden üretim](../../../../examples/3d/README.md)
+
+## Layer Stack Output
+
+Düğümün altı tipli çıkışı, materyali kullanan her yüzey atamasının kendi
+Texture Set kaynağını örnekler. Bir çıkışı karşılık gelen PBR girişine
+bağla. Tek materyal kaynağı birden fazla Texture Set ile çalışabilir.
+Texture Set'in aktif UV kanalı bu örnek için kullanılır. GLB, geçerli
+bileşimden oluşturulan doku ve varsa UDIM atlas dönüşümünü içerir.
+Düzenlenebilir katman kaydı ve çözünürlük profili UV iş akışında açıklanır.
+[UV ve Texture çalışma akışı](../uv/WORKFLOW.md#p3-beşinci-teslim--layer-stack-output-ve-sahne-materyali)

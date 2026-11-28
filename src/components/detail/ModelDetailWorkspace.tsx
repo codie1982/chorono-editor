@@ -7,6 +7,8 @@ import { selectableModelObjects } from '@/lib/model3d/inspection/modelSelection'
 import { combineLayerSelection, createLayerSelection, retainLayerSelection } from '@/lib/selection/layerSelection'
 import type { SelectionMode } from '@/lib/selection/selectionGesture'
 import { contentInstance, modelAssetIds, withModelContent } from '@/lib/model3d/content/modelContent'
+import { modelResourceLookup } from '@/lib/model3d/inspection/modelResourceLookup'
+import { bindModelTextureStack, modelTextureStackHasOutput } from '@/lib/model3d/texture/modelTextureStackBinding'
 import { ModelViewport } from './model3d/ModelViewport'
 import { ModelViewportLayout } from './model3d/ModelViewportLayout'
 import type { ModelViewportPreferences } from './model3d/modelViewportPreferences'
@@ -54,7 +56,7 @@ import { DEFAULT_PRIMITIVE_UV_ID, editPrimitiveUv, editPrimitiveUvEdges, primiti
 import { bindImportedMaterialUv, editImportedUv, editImportedUvEdges, importedUvChannels, IMPORTED_UV_FACE_LIMIT, IMPORTED_UV_POINT_LIMIT, projectImportedUv } from '@/lib/model3d/uv/importedUvChannels'
 import { BASE_UV_TILE } from '@/lib/model3d/uv/uvTiles'
 import type { UvPoint, ModelUvChannel, ModelUvEdit, UvEdgeEdit } from '@/lib/model3d/uv/modelUvChannels'
-import { evaluateMaterialTextureGraph } from '@/lib/model3d/material/evaluateMaterialTextureGraph'
+import { evaluateMaterialTextureGraph, materialTextureUsesLayerStack } from '@/lib/model3d/material/evaluateMaterialTextureGraph'
 import { MODEL_TEXTURE_INPUTS } from '@/lib/model3d/material/materialTextureInputs'
 import type { MaterialTexturePortId } from '@/lib/model3d/material/materialGraph'
 import { ModelUvControls } from './model3d/uv/ModelUvControls'
@@ -80,7 +82,7 @@ import { ModelTextureSetControls } from './model3d/texture/ModelTextureSetContro
 import { ModelTextureLayerControls } from './model3d/texture/ModelTextureLayerControls'
 import { ModelTexturePaintPreview } from './model3d/texture/ModelTexturePaintPreview'
 import { defaultTextureLayerValue, type TextureBrush, type TextureStroke, type TextureLayerValue } from '@/lib/model3d/texture/textureLayerSource'
-import { assertTextureSetInventory, modelTextureAssetIds, modelTextureSet, retainModelTextureSets, writeModelTextureSet,
+import { assertTextureSetInventory, modelTextureAssetIds, modelTextureSet, modelTextureTileSizes, retainModelTextureSets, writeModelTextureSet,
   type ModelTextureAssignment, type ModelTextureSet } from '@/lib/model3d/texture/modelTextureSets'
 import { ModelMaterialSlots } from './model3d/ModelMaterialSlots'
 import { ModelMaterialNodes, type MaterialNodeSelection } from './model3d/material/ModelMaterialNodes'
@@ -167,7 +169,9 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
   } : null
   const stale = main.getRevision() !== session.revision || session.document.aborted
   const demanded = useMemo(() => draft.scene.assets.filter(a => assetKey.split('|').includes(a.id)), [draft.scene.assets, assetKey])
-  const assets = useAssetCache(demanded), lookup = assets.modelForAsset!, primary = lookup(data.assetId)
+  const assets = useAssetCache(demanded)
+  const lookup = useMemo(() => modelResourceLookup(assets), [assets])
+  const primary = lookup(data.assetId)
   const selectedResource = selection ? lookup(data.content?.instances[selection.instanceId]?.assetId ?? data.assetId) : primary
   const selectedPrimitive = selection?.instanceId === PRIMITIVE_SELECTION_INSTANCE
     ? data.modeling?.objects.find(object => object.id === selection.nodeId) : undefined
@@ -285,7 +289,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
     ?.find(mesh => mesh.id === activeImportedSlot.meshId)
   const materialUvChannels = materialUvMesh && selectedNode
     ? importedUvChannels(materialUvMesh, instance?.meshUvs?.[selectedNode.id]?.[materialUvMesh.id]) : []
-  const textureAssignment: ModelTextureAssignment | undefined = workspace !== 'texture' || selections.length !== 1 ? undefined
+  const textureAssignment: ModelTextureAssignment | undefined = (workspace !== 'texture' && workspace !== 'material') || selections.length !== 1 ? undefined
     : selectedPrimitive && activeSlot ? { kind: 'primitive', objectId: selectedPrimitive.id, slotId: activeSlot.id }
       : instance && selectedNode && activeImportedSlot && materialUvMesh ? { kind: 'imported', instanceId, nodeId: selectedNode.id,
         revision: instance.revision, meshId: materialUvMesh.id, slotId: activeImportedSlot.id } : undefined
@@ -293,9 +297,11 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
     ? selectedPrimitive.uv?.channels ?? [{ id: DEFAULT_PRIMITIVE_UV_ID, name: 'UV0', set: 0, points: {} }] : materialUvChannels
   const textureSet = textureAssignment && modelTextureSet(inspectorData, textureAssignment)
   const projectTextures = workspace === 'texture' ? draft.scene.assets.filter(asset => asset.type === 'image') : []
-  const showTextureSet = textureDisplay === 'set' && !!textureSet
+  const showTextureSet = workspace === 'texture' && textureDisplay === 'set' && !!textureSet
   const textureUvChannel = textureChannels.find(channel => channel.id === textureSet?.uvChannelId)
-  const textureTiles = { ...textureUvChannel?.packing?.tiles, [BASE_UV_TILE]: textureSet?.resolution ?? [1024, 1024] } as Readonly<Record<number, UvPoint>>
+  const textureTiles = textureSet ? modelTextureTileSizes(textureSet, textureUvChannel) : { [BASE_UV_TILE]: [1024, 1024] as UvPoint }
+  const materialStack = workspace === 'material' && textureSet && textureUvChannel && lookup.imageForAsset
+    ? bindModelTextureStack(textureSet, textureChannels, lookup.imageForAsset) : undefined
   const textureTile = Object.hasOwn(textureTiles, texturePreviewTile) ? texturePreviewTile : BASE_UV_TILE
   const textureTileIds = Object.keys(textureTiles).map(Number)
   const textureLayer = textureSet?.layers?.find(layer => layer.id === textureLayerId && layer.port === texturePort)
@@ -308,12 +314,13 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
     name: linkedTexture ? linkedTexture.name : undefined,
     image: linkedTextureElement instanceof HTMLImageElement ? linkedTextureElement : undefined,
   } : undefined, [showTextureSet, linkedTexture, linkedTextureElement])
-  const materialUvMaps = materialTarget && evaluateMaterialTextureGraph(materialTarget.surface.graph).output
+  const materialUvMaps = materialTarget && evaluateMaterialTextureGraph(materialTarget.surface.graph, undefined,
+    port => modelTextureStackHasOutput(materialStack, port)).output
   const materialUvFields = materialUvChannels.length && materialTarget && selectedNode && activeImportedSlot
     ? MODEL_TEXTURE_INPUTS.flatMap(([id, label]) => {
       const map = materialUvMaps?.[id]
       const image = materialTarget.surface[id] ?? -1
-      return map || image >= 0 ? [{ id, label, value: instance?.materialUvBindings?.[selectedNode.id]?.[activeImportedSlot.id]?.[id] ?? '' }] : []
+      return map && materialTextureUsesLayerStack(map) ? [] : map || image >= 0 ? [{ id, label, value: instance?.materialUvBindings?.[selectedNode.id]?.[activeImportedSlot.id]?.[id] ?? '' }] : []
     }) : []
   const materialUsers = useMemo(() => workspace === 'material' && materialInventory && instance && activeMaterial
     ? importedMaterialUsers(materialInventory, instance, activeMaterial) : undefined, [workspace, activeMaterial, materialInventory, instance])
@@ -688,7 +695,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
           select({ instanceId, nodeId })
         }} />
     </div> },
-    { id: 'material-graph', title: 'Material Graph', closable: false, render: () => <ModelMaterialNodes target={materialTarget}
+    { id: 'material-graph', title: 'Material Graph', closable: false, render: () => <ModelMaterialNodes target={materialTarget} stack={materialStack}
       drawTexture={selectedResource?.drawTexturePreview} cameraMemory={materialGraphCameras.current}
       active={materialNode?.target === materialTarget?.keyRoot ? materialNode?.node : undefined}
       onSelect={selectMaterialNode} disabled={stale} onChange={updateMaterial} onAdd={addMaterialNode} /> },
