@@ -1,0 +1,201 @@
+# Mouse ile primitive ve Shape oluşturma planı
+
+28 Kasım 2026 · `codex/editor-v0.6.3` · **Planlandı, uygulanmadı.**
+İş: `CREATE-3D-001`. Bu kullanıcı isteği, kabul edilmiş mesh/modifier paketine
+eklenen yeni bir etkileşim işidir. Q2 öncesinde ele alınır.
+
+## Başlangıç ve başvurular
+
+Mevcut [ModelAddMenu](../../../../components/detail/model3d/ModelAddMenu.tsx)
+bir primitive seçilince doğrudan `onAddPrimitive` çağırır.
+[ModelDetailWorkspace](../../../../components/detail/ModelDetailWorkspace.tsx)
+`addPrimitive` ile varsayılan boyutta nesneyi hemen ekler. Menüdeki hold/hover,
+alt tür açmak içindir; taban/yükseklik çizimi değildir.
+[Kaynak](../poly/primitiveSource.ts) Box, Sphere, Cylinder, Cone, Plane taşır.
+3D'de bağımsız Rectangle/Circle/Ellipse Shape kaydı henüz yoktur; modifier
+içindeki Curve3D profili, bağımsız Scene Explorer nesnesi sayılmaz.
+
+İncelenen kitap bölümleri:
+
+- [Ana el kitabı](../../../../../docs/tr/references/chorono-3d-teknik-el-kitabi-v1.pdf):
+  §2.3 s.7 kaynak/cache ayrımı, §3.1–3.2 s.9 koordinat/birim/pivot,
+  §4.1–4.3 s.11–12 ekran/bağlam, §5.6 s.20 atomik doğrulama/Undo.
+- [Model Edit / Modifier kitabı](../../../../../docs/tr/references/chorono-3d-model-edit-modifier-teknik-el-kitabi-v1.pdf):
+  §2 s.4 kalıcı kimlik ve tolerans, §3 s.5 uzay/picking,
+  §4 s.6 Armed/Preview/Commit/Cancel, O02 s.10 parametrik kaynak/Convert.
+
+Kitaplar genel sözleşme referansıdır. Aşağıdaki taban→yükseklik ve elipsin
+iki eksenli çizimi kullanıcının bu isteğiyle belirlenmiştir; kitapta hazır
+uygulanmış akış veya zorunlu primitive mouse reçetesi varmış gibi sunulmaz.
+
+## Çizim davranışı
+
+Menüde tür seçmek **çizim aracını hazırlar**, henüz nesne eklemez. Menü kapanır,
+aktif viewport odaklanır, crosshair ve adım açıklaması görünür. Başarılı çizimden
+sonra aynı araç yeni nesne için hazır kalır; Select veya Esc aracı kapatır.
+
+| Tür | İlk basma / sürükleme | İlk mouse-up | Sonraki hareket / bitiş |
+| --- | --- | --- | --- |
+| Box | Çalışma düzleminde karşılıklı iki köşeyle taban en/boyunu çiz. | Taban sabitlenir; nesne henüz Commit olmaz. | Tuş basılı olmadan normal yönünde yüksekliği ayarla; ikinci sol tık bitirir. |
+| Cylinder | Merkezden taban yarıçapını çiz. | Merkez/yarıçap sabitlenir. | Yükseklik ayarla; ikinci sol tık bitirir. |
+| Cone | Merkezden taban yarıçapını çiz. | Taban sabitlenir. | Tepe yüksekliği ayarla; ikinci sol tık bitirir. Mevcut cone üst yarıçapı sıfırdır. |
+| Sphere | Merkezden yarıçap çiz. | Geçerliyse tamamlanır. | Ek yükseklik adımı yoktur. |
+| Plane | Düzlemde karşı köşeye sürükle. | Geçerliyse tamamlanır. | Kalınlık/yükseklik adımı yoktur. |
+| Rectangle Shape | Düzlemde karşı köşeye sürükle. | Geçerliyse tamamlanır. | Kapalı, düzenlenebilir eğri oluşur. |
+| Circle Shape | Merkezden yarıçap çiz. | Geçerliyse tamamlanır. | Kapalı eğri oluşur. |
+| Ellipse Shape | Merkezden birinci yarı ekseni çiz. | Merkez, eksen yönü ve birinci yarıçap sabitlenir. | Aynı düzlemde birinci eksene dik ikinci yarıçapı ayarla; ikinci sol tık bitirir. |
+
+Elipsin ikinci adımı yükseklik değildir. İlk eksenin serbest yönü elipsin düzlem
+içindeki dönüşünü belirler. İkinci nokta o eksene dik doğrultuya izdüşürülür.
+Tek tıkla gizli varsayılan hacim oluşturulmaz. Sayısal oluşturma/düzenleme aynı
+parametrelerle erişilebilir kalır; kullanıcı mouse olmadan da ölçü girebilir.
+
+## Çalışma düzlemi ve matematik
+
+Çizim araçlarında açık `Taban düzlemi: XY / XZ / YZ` seçimi bulunur. Başlangıçta
+aktif grid kullanılır; bugünkü grid XZ'dir. **XY seçilince yükseklik Z** olur;
+XZ'de Y, YZ'de X olur. Araç düzlemi ve son tercih viewport ayarıdır.
+Başlatılan hareket kendi düzlemini/kamera/pane/birim snapshot'ını sabitler.
+
+Mevcut sahne Y-up/metre sözleşmesinde kalır. Hesap düzlemi ortonormal
+`(u,v,n)` bazı ve `n=u×v` kullanır; pozitif normal seçimi açıktır:
+XY için `(X,Y,Z)`, XZ için `(X,−Z,Y)`, YZ için `(Y,Z,X)`.
+Sahne placement dönüşümü varsa kesişim onun açık tersiyle scene-local
+metreye çevrilir; tekil/nonfinite dönüşüm çizimi başlatmaz. 2D'ye genel z alanı
+eklemek veya scene/world vektörlerini cast etmek çözüm değildir.
+
+- Ekran CSS koordinatı ve inspection camera'dan ışın üretilir. Düzlem noktası
+  `o`, normal `n` için `t=n·(o−rayOrigin)/(n·rayDirection)`.
+  Paralel/arkada kalan/kırpılmış kesişimde yeni örnek reddedilir; geometri sıçramaz.
+- `a=(p−o)·u`, `b=(p−o)·v`. Box/Plane/Rectangle boyutları iki köşenin
+  normalize min/max farkıdır; bütün sürükleme yönlerinde boyut pozitiftir.
+  Taban merkezi aynı min/max'ın ortalamasıdır. Circle/Cylinder/Cone yarıçapı
+  düzlemde merkez ile uç arasındaki mesafedir.
+- Hacim yüksekliği işaretlidir. Mouse-up noktasına göre başlangıç yüksekliği
+  tam sıfırdır; ilk serbest hareket eski mouse delta'sını yeniden kullanmaz.
+  Normal ile kamera ışınının en yakın doğru parametresi sabit başlangıçtan
+  fark alınarak çözülür. Normalin ekranda çöktüğü üst/ön görünümde,
+  [projectScenePoint](../../inspection/sceneTargetProjection.ts)'in taban
+  derinliğindeki metre/CSS-piksel değeriyle `h=(yRelease−y)·metresPerPixel`
+  dikey sürükleme fallback'i kullanılır; görünür yükseklik etiketi bunu belirtir.
+  Sayısal yükseklik her görünümde çalışır. Kamera değişimi aktif çizimi iptal eder.
+- Kaynak boyutu `abs(h)`, nesne merkezi `baseCenter+n·h/2` olur. Kaynak
+  primitive'in yerel +Y ekseni `sign(h)·n` yönüne rijit döndürülür; yerel
+  +X ekseni u, +Z ekseni `u×(sign(h)·n)` olur. Böylece negatif yükseklikte
+  **Cone tabanı yerinde kalır**, tepe aşağı gider; negatif scale gerekmez.
+  Euler derece alanlarına dönüşüm mevcut XYZ placement sözleşmesine uyar.
+- Elips için `e1=normalize(firstEnd−center)`, `e2=n×e1`,
+  `r1=|firstEnd−center|`, `r2=abs((cursor−center)·e2)`.
+  [createEllipseSpline](../../../spline/primitives/createEllipseSpline.ts)
+  dört cubic Bézier yaklaşımı yeniden kullanılır; analitik elips diye sunulmaz.
+
+Kaynak sınırları korunur: en/boy/yükseklik 0.001–1000 m, yarıçap 0.001–500 m,
+native nesne bütçesi 16. Metre→cm/in/px yalnız UI dönüşümüdür. Düzlem/çizgi
+önizlemesinde sıfır geçici boyut olabilir; geçersiz boyut kaynak primitive'e
+yazılmaz. Eşik altı tık veya sıfır alan kaynak/Undo üretmez; hata açıklanır.
+
+## Etkileşim, Undo ve kaynak sahipliği
+
+`Idle → Armed → BaseDrag → SecondaryPreview → Commit → Armed`.
+Tek adımlı türler BaseDrag mouse-up'ında Commit olur; hacimler/elips sadece
+son tıkta Commit olur. Geçersiz ikinci ölçü aynı adımda kalır. Enter, taban
+geçerliyse sonraki adıma geçer; son ölçü geçerliyse bitirir. Esc/sağ tık,
+pointercancel, window blur, belge/workspace/pane değişimi veya unmount bütün
+taslağı iptal eder; eski seçim/nesneler/history kalır. Kontrol alanına normal
+focus geçişi window blur sayılmaz.
+
+- Bir çizim, tek exclusive draft transaction sahibidir. Geçici taban, ölçüler,
+  hayalet yüzey, snap işareti ve listener'lar scene JSON/Undo'ya girmez.
+  Nesne/curve alt kimlikleri gesture başına bir kez hazırlanır; her pointer
+  örneğinde yeni factory kimliği üretilmez. İptal edilen kimlik başka nesneye verilmez.
+- [PointerGestureSession](../../../../components/canvas/interactions/PointerGestureSession.ts)
+  yalnız basılı BaseDrag için kullanılır. Bu sınıf mouse-up/buttons=0'da biter;
+  mevcut 2D drag'lerini bozacak şekilde hover'a uzatılmaz. SecondaryPreview,
+  tuşsuz move ve son down için kendi bounded listener yaşamını tutar.
+- Sadece aktif canvas'taki ikinci sol down bitirir; Inspector/menu tıkı bitiş
+  değildir. Dışarı çıkınca son geçerli görüntü tutulur. Terminal up/click'in
+  seçim/gizmo/tekrar oluşturma başlatması önlenir; bir fiziksel bitiş tek komuttur.
+- Kaynak/bütçe başta ve Commit'te doğrulanır. Komut başlangıç source referansını
+  kontrol eder; source değiştiyse explicit yeniden başlatma tanısı verir.
+  Bir Commit bir local Undo; Apply & Return bir ana Undo olur. Redo, aynı nesne
+  ID'si ve boyutlarla geri gelir. Başka bir pane ikinci transaction başlatamaz.
+- Box'ta ilk mouse-up yalnız wire taban gösterir; 0 yüksekliğinde geçersiz bir
+  kalıcı mesh eklenmez. Geçerli hacimde ghost solid + kenar önizlemesi kullanılır.
+  Pointer örnekleri animation frame başına birleştirilir; son down/up örneği
+  mutlaka uygulanır. İptal owner listener/cache/renderer kaynaklarını bırakır.
+- [useModelCommandPreview](../../../../components/detail/model3d/useModelCommandPreview.ts)
+  lease/last-good/Commit/Cancel sözleşmesi kullanılır. Gereken küçük ortak
+  lifecycle davranışı mevcut eski Extrude/modifier çağıranları korunarak çıkarılır;
+  ikinci bir history/scene store kurulmaz.
+
+UI: mevcut Add menüsü ve Create menüsü aracı hazırlar. Sağ Inspector'da tür,
+düzlem, en/boy/yarıçap/yükseklik, elipsin iki yarıçapı ve Bitir/Vazgeç bulunur.
+Adım metni örnekleri: "1/2 · Tabanı sürükle", "2/2 · Yüksekliği ayarla, tıkla",
+"2/2 · İkinci yarıçapı ayarla, tıkla". Birim, eksen ve snap göstergesi görünürdür.
+Mevcut lacivert/mavi tema ve numeric kontroller kullanılır. Kamera pan/orbit
+ve transform/picking ancak creation owner'ı kullanmadığında devreye girer.
+
+## 2D ve 3D ortak kullanım, Shape kaynağı
+
+- [useShapeCreationTool](../../../../components/canvas/placement/useShapeCreationTool.ts)
+  araç hazırlama/tekrarlı çizme ve scope kapanışını;
+  [shapePlacement](../../../editor/placement/shapePlacement.ts) ters yönde bbox
+  ve Shift kare kuralını sağlar. 2D piksel/1 px minimum/default-click semantiği
+  3D metre/minimuma doğrudan uygulanmaz. Aynı normalize bbox hesabı gerekiyorsa
+  iki gerçek çağıranla dar matematik helper'ı çıkarılır.
+- [createCircleSpline](../../../spline/primitives/createCircleSpline.ts),
+  [createRectangleSpline](../../../spline/primitives/createRectangleSpline.ts),
+  [createEllipseSpline](../../../spline/primitives/createEllipseSpline.ts) ve
+  [spline2DTo3D](../spline/spline3dSource.ts) curve üretimi/dönüşümünün sahibidir.
+  Mevcut 2D ellipse'in tek sürükleme davranışı bu 3D planıyla değişmez.
+- Snap master/grid/increment mevcut ayarlara ve ortak
+  [snapIncrement](../../../snap/snapIncrement.ts)'e bağlanır. Origin/vertex/edge
+  hedefleri collector'ın görünürlük/CSS-piksel bütçesini kullanır; creation'a
+  düzlem-kısıtlı resolver eklenir. Tek eksenli `modelAxisSnap`, bağımsız XYZ
+  sonuçlarını birleştirerek düzlem snapping'i yapılmış gibi kullanılmaz.
+- Box/Cylinder/Cone/Sphere/Plane mevcut parametrik primitive kaynaklarıdır;
+  üretici ID/topoloji/UV/material/clone/render adaptörleri yeniden kullanılır.
+  Gesture yalnız başlangıç boyutu, placement ve tek ekleme komutunu hazırlar.
+- Shape tesliminde **bağımsız parametrik curve nesnesi** gerekir: Rectangle,
+  Circle, Ellipse parametreleri ve object placement authoritative kaynak olur;
+  türetilen Curve3D kontrol/sampling tamponu onun yerine ikinci kaynak olmaz.
+  Boyut değişiminde contour/segment kimlikleri source role'lerinden kararlı
+  üretilir; 2D factory matematiği yeniden kullanılırken global sayaç tekrarları
+  eğrinin her örnekte farklı topolojiymiş gibi görünmesine yol açmaz.
+  Önerilen shape envelope ve gerekli source version, bu teslimde validator ve
+  migration notuyla birlikte uygulanır; mevcut PrimitiveGeometry'ye sahte
+  sıfır kalınlıklı Box eklenmez. Bunlar henüz yayınlanmış source/API değildir.
+- Shape seçimi/bounds/picking, Scene Explorer/Inspector, clone/Duplicate,
+  portable/Undo, curve viewport ve 2D raster stroke adaptörü aynı teslimde
+  tamamlanır. GLB line profile destekleniyorsa gerçek roundtrip testi gerekir;
+  desteklenmeyen curve export'u açık preflight tanısı verir. Extrude/Sweep'in
+  profil snapshot adaptörü bu Shape'i mevcut Curve3D sözleşmesiyle alır.
+  Face UV/skin verisi üçgensiz eğriye varmış gibi yazılmaz; üretilen mesh'in
+  UV/material aktarımı mevcut spline generator politikasından geçer.
+
+## Uygulama sırası ve çıkış koşulları
+
+| İş kartı | Kapsam | Bitiş kanıtı |
+| --- | --- | --- |
+| IC-A | Ortak çalışma düzlemi/projection + creation owner + **Box iki adım**, Inspector/numeric, snap ve tek komut. | İlk mouse-up kaynak/history'yi değiştirmez; tuşsuz yükseklik hareketi görünür; ikinci tık tek nesne/Undo; negatif yükseklik, XY/XZ/YZ ve üst bakış fallback'i. |
+| IC-B | **Cylinder/Cone iki adım; Sphere/Plane tek adım** aynı owner üzerinde. | Tür matrisi, bütün sürükleme yönleri, min/max, Cone base/apex, final pointer örneği, iptal ve kaynak bütçesi; geometri algoritması kopyalanmaz. |
+| IC-C | Native Shape kaynak/renderer/seçim slice'ı, **Rectangle/Circle tek adım; Ellipse iki adım**; spline profile bağlantısı. | Döndürülmüş elips iki yarıçapı ayrı tutar; circle özel hali; IDs/Undo/portable/Duplicate, curve raster, export capability ve Shape→Extrude/Sweep. |
+| IC-D | Ortak kabul, eski hızlı-ekleme testlerinin yeni gesture/numeric akışına uyarlanması, performance ve paketli Electron. | Aynı adayda tüm testler ve gerçek render; 2D creation/selection/pan/orbit/UV/modifier çizimleri korunur. |
+
+Önerilen kod sahipliği (henüz oluşturulmuş API değildir): domain hesapları ve
+tipler `model3d/modeling/creation`, UI owner ve inspector mevcut
+`components/detail/model3d`, camera/point dönüşümü `model3d/inspection`;
+ekleme komutu mevcut `editor/geometryAuthoring` sınırında. Native Shape kendi
+source/converter/render sorumluluğunda büyür; ModelDetailWorkspace'in büyük
+orchestrator'ına bütün state/math/listener mantığı eklenmez.
+
+Doğrulama: pure ölçü/projection/state-transition invariants; 2D ortak çağıran
+regresyonu; gerçek pointer mouse-down/move/up, **buttons=0 hover**, ikinci
+down/up/click, kayıp capture, sağ tık, Esc, blur, stale source, iki pane,
+cm/in/px, zoom/ortografik/perspektif/HiDPI. UI testleri source değeri kadar
+görünür preview ve adım etiketini de denetler. Her türde local/main Undo/Redo,
+kaydet/aç, Duplicate, bounds/picking, UV/material veya curve capability,
+GLB/preflight ve2D raster incelenir. `npm test`, `npm run mcp:build`, TypeScript,
+compat ve production build; ardından aynı adayın paketli Electron testi yapılır.
+Preview p50/p95, commit süresi ve resource cleanup ölçülür. Şu an bu yeni
+akış için geliştirme/test yapılmış sayılmaz; önceki kabul kayıtları korunur.
