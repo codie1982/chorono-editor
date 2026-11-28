@@ -32,7 +32,7 @@ export function makeFootContactCommand(scene:ChronoScene,id:string,action:FootCo
   let replacement:Layer=layer,layers=scene.layers
   if(action.kind==='surface'){
     if(!supportsPivotLink(layer)||layer.pivotLink2d||layer.twoBoneIK2d||layer.footContact2d)throw new Error('Choose an independent planar support layer.')
-    replacement={...layer,contactSurface2d:action.surface}
+    replacement={...layer,contactSurface2d:action.surface,...(!action.surface?{surfaceInk2d:undefined}:{})}
     if(!action.surface)layers=layers.map(l=>l.footContact2d?{...l,footContact2d:{...l.footContact2d,plants:l.footContact2d.plants.filter(p=>p.surfaceId!==id)}}:l)
   }else{
     if(!supportsPivotLink(layer)||layer.pivotLink2d||layer.twoBoneIK2d||layer.contactSurface2d)throw new Error('Use an independent foot artwork/IK target or sprite locator, separate from the receiver.')

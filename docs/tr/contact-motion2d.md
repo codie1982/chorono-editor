@@ -90,6 +90,8 @@ SVG bu hareketi sessizce atmak yerine reddeder. Static SVG seçili frame'i çöz
 
 ### F1 doğrulama kaydı
 
+Kaynak commit: `eedc8b38`.
+
 - Odaklı rig testleri: 6 dosya / 46 test geçti; contact çekirdeğinin 6 testi
   explicit phase, random seek, receiver motion/rotation, sole offset, pelvis,
   portable parse, clone, delete/Undo ve yanlış depth/degenerate support kapsar.
@@ -104,13 +106,59 @@ SVG bu hareketi sessizce atmak yerine reddeder. Static SVG seçili frame'i çöz
 - Bağımsız destek, global kompozisyon zamanlı duruşlar ve constrained iki-bone
   rig ilk profildir; yukarıdaki açık sınırlar kaldırılmış sayılmaz.
 
+## D1 — alıcıya ait dinamik ayak izi maskesi
+
+`src/lib/animation/surfaceInk2d/index.ts` kaynak, olay türetme ve native komut
+sınırıdır. `Layer.surfaceInk2d` v1 yalnız tarifi saklar: şekil, boyut, renk,
+coverage strength, fade, zamanlı reset ve ayak/adım kimlikli erase işaretleri.
+Her F1 `plantMs` bir damga üretir; hold boyunca tekrar eklenmez. Maske bir
+receiver'a aittir, paylaşılan image asset'ini veya başka receiver'ı boyamaz.
+
+Kullanım: segment contact support nesnesini seç → Link & IK → Dynamic
+footprints → Enable dynamic footprints. Sole/ellipse, boyut, normal offset,
+renk, strength ve fade ayarla; Apply tek Undo'dur. Siyah paneldeki beyaz
+coverage preview gerçek maskeyi gösterir. Reset traces at playhead ve Erase
+last footprint yalnız kendi zamanından sonraki kareleri etkiler. Geçmişe seek,
+Undo ve portable kaydet/aç önceki sonucu geri getirir. Fade 0 kalıcıdır.
+
+Kaynak damgalar plantMs, foot ID ve step ID ile deterministik sıralanır. Receiver
+local segment t'si kullanılır; zemin taşınınca geçmiş izler onunla taşınır.
+Adımı silmek/yeniden zamanlamak türetilen izi de değiştirir; bağımsız donmuş
+stamp bake bu profile dahil değildir. Reset ile aynı anda yeni plant varsa yeni
+iz korunur. Önceki erasure zamanından sonraya taşınan plant yeniden görünür.
+
+`SurfaceInkRenderer` yalnız ayrılmış receiver yüzeyini boyar. Paylaşılan bütçeli
+CanvasSurfacePool'dan geçici alpha alanı alır, damgaları beyaz çizer, rengi
+source-in ile maskeye uygular ve receiver'a source-atop karıştırır. Receiver
+alpha'sı korunur; olağan effect/mask zinciri sonra uygulanır. Native kaynakta
+ve Undo'da per-frame piksel buffer'ı, yeni decal layer'ı veya event kuyruğu yoktur.
+Açık coverage varken timestamp içermeyen static-group LOD kullanılmaz.
+
+İlk profil segment kılavuzlu planar receiver içindir. Canlı skin, deformasyon
+clip'i veya etkin modifier içeren receiver açıkça reddedilir: D2 UV taşıma ve
+D3 fiziksel çökme tamamlanmış sayılmaz. Coverage renk değişimidir; PBR
+roughness/height veya basınç hesabı değildir. Bağımsız uzaysal çocukları olan
+izolasyonlu group de reddedilir. Kaynak parse, authoring ve raster sınırları
+aynı kabul kontrolünü kullanır. `surface-ink-2d` mevcut sürümlerde unsupported
+olarak playback manifest'ine girer; SVG/basic runtime sessizce izi atmaz.
+
+D1 kontrolleri: 4 çekirdek test (tek damga, release sonrası kalıcılık,
+seek sırası, fade/reset/erase, retime, Undo, portable parse, clone ve unsupported
+receiver); gerçek tarayıcıda 35404 piksel invariantı (alpha, başka receiver,
+iz dışı pikseller, tekrar/backward seek, frozen opacity, gerçek white-alpha).
+Native panelle Plant → Enable → 800 ms kalıcı iz → Reset → Undo → JSON
+roundtrip → PNG 360×240, warning 0 doğrulandı. Görsel kabul basit rig fixture'ıdır;
+iki hikâyenin tamamının görsel kalite kabulü değildir.
+
+Birleşik D1 kabulü: `npm test -- --maxWorkers=4` 611 dosya / 4362 test;
+`npm run mcp:build`, `npm run build`, bağımsız TypeScript ve sibling
+`compat:check -- --workspace ..` geçti.
+
 ## Sonraki sıralı teslimler
 
-- **D1:** Temas ID'sinden tek damga, alıcıya ait coverage maskesi, fade/reset,
-  deterministik seek, kaynak kaydet/aç ve maskeyi kullanan 2D görünüm.
 - **W1:** Kökü sabit, sönümlü ve gecikmeli saç/dal/çim zinciri; rüzgâr, desteklenen
   collider profili ve deterministik frame/bake davranışı.
 - **Z1:** Sabit topolojili mesh vertex Z, Bend/Twist, perspektif çizim,
   selection/bounds/picking ve flat görünümde Z düzenleme kilidi.
 
-Bu üç satır geliştirme hedefidir, uygulanmış özellik listesi değildir.
+Bu iki satır geliştirme hedefidir, uygulanmış özellik listesi değildir.

@@ -29,7 +29,7 @@ export function spatialCards(scene: ChronoScene, overrides: OverrideMap, timeMs:
     if (layer.blendMode && layer.blendMode !== 'source-over') throw new Error('Perspective cards currently require source-over blending. Use flat output for this blend mode.')
     if (layer.motionBlur?.enabled && !layer.motionBlur.baked) throw new Error('Perspective cards require baked motion blur.')
     if (layer.type === 'group' && separated(layer)) {
-      if (layer.masks?.length || layer.effectsChain?.some(effect=>effect.enabled) || layer.effects?.blur) throw new Error('A group with independent spatial children cannot also isolate masks/effects. Put the effect on each card or keep children coplanar.')
+      if (layer.masks?.length || layer.effectsChain?.some(effect=>effect.enabled) || layer.effects?.blur||layer.surfaceInk2d?.enabled) throw new Error('A group with independent spatial children cannot also isolate masks/effects/traces. Put the effect on each card or keep children coplanar.')
       const inherited = opacity * getLayerValue(overrides, layer.id, 'opacity', layer.opacity)
       if (inherited < 1) throw new Error('Group opacity isolation across spatial children is unsupported. Set opacity on the individual cards.')
       for (const child of index.childrenOf(layer.id)) visit(child, inherited)

@@ -1,3 +1,4 @@
+import { assertSceneSurfaceInk } from '../../animation/surfaceInk2d'
 import type {ChronoScene} from '../../types'
 import {rendererRegistry,type LayerRendererRegistry} from '../../registry'
 import { assertBooleanOutput } from '../../booleanOperations/projectOperations'
@@ -22,6 +23,7 @@ export function assertRasterLayerSupport(scene:ChronoScene,registry:Pick<LayerRe
   assertBooleanOutput(scene)
   assertDepth25DScene(scene)
   assertSceneContacts(scene)
+  assertSceneSurfaceInk(scene)
   if(overrides)assertFootContactOutput(scene,timeMs,overrides)
   for (const layer of scene.layers) if (layer.mesh2d?.skin) {
     const diagnostic = inspectMeshSkin(projectModifierLayer(layer), scene.layers, overrides)

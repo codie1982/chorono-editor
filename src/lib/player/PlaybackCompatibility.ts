@@ -13,6 +13,7 @@ export function webPlaybackRequirements(scene: Pick<ChronoScene, 'layers'> & Par
   const features: PlaybackFeature[] = ['web-player-json']
   if (scene.composition?.depth25d?.enabled) { features.push('depth-25d');if(scene.composition.depth25d.schemaVersion===2)features.push('spatial-cards-25d') }
   if (scene.layers.some(layer => layer.type === 'model3d')) features.push('boxed-3d')
+  if (scene.layers.some(layer => layer.surfaceInk2d?.enabled)) features.push('surface-ink-2d')
   if (scene.layers.some(layer => layer.footContact2d?.plants.length)) features.push('foot-contact-2d')
   if (scene.layers.some(layer => layer.mesh2d?.skin)) features.push('mesh-skin-2d')
   return { version: manifest.contractVersion, features }

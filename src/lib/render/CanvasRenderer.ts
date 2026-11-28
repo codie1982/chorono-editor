@@ -1,5 +1,6 @@
 import { hasSpatial25D } from '../depth25d/SpatialFrame'
 import { SpatialCardRenderer } from './depth25d/SpatialCardRenderer'
+import { compositeSurfaceInk } from './surfaceInk2d/SurfaceInkRenderer'
 import { validGridSpacing } from '../snap/gridSettings'
 // ── CanvasRenderer ────────────────────────────────────────────────────────────
 //
@@ -106,7 +107,7 @@ export class CanvasRenderer {
 
   /** Shares one bounded scratch provider across host, native effects and masks;
    * stores no frame. Region opt-out is a reference/debug path for pixel QA. */
-  constructor(surfaces: CanvasSurfaceProvider = renderSurfacePool,
+  constructor(private readonly surfaces: CanvasSurfaceProvider = renderSurfacePool,
     private readonly lodCache: StaticGroupLodCache = staticGroupLodCache,
     private readonly optimizeSurfaceRegions = true) {
     this.surfacePipeline = new LayerSurfacePipeline(surfaces)
@@ -161,7 +162,7 @@ export class CanvasRenderer {
     const paint = new PaintFrame(layers.length, layerIndex, l => rendererRegistry.find(l),
       options.optimizePaint !== false && safeCaller && validArea ? area : null, selected,
       effect => effectRegistry.get(effect.type)?.alphaSafe === true)
-    const lod = options.lod && !scene.composition.depth25d?.enabled && safeCaller && validArea ? new GroupLodFrame(sourceScene, layerIndex, overrides, timeMs,
+    const lod = options.lod && !scene.layers.some(l=>l.surfaceInk2d?.enabled) && !scene.composition.depth25d?.enabled && safeCaller && validArea ? new GroupLodFrame(sourceScene, layerIndex, overrides, timeMs,
       new Set([...Array.from(options.selectedLayerIds ?? []), ...(selectedLayerId ? [selectedLayerId] : [])]),
       rendererRegistry, this.lodCache, options.lod, area, paint) : undefined
     let completed = false
@@ -320,7 +321,7 @@ export class CanvasRenderer {
       if (plugin) {
         const hasEffectsChain = (layer.effectsChain?.filter(e => e.enabled).length ?? 0) > 0
         const hasMasks        = (layer.masks?.length ?? 0) > 0
-        const needsOffscreen  = hasEffectsChain || hasMasks
+        const needsOffscreen  = hasEffectsChain || hasMasks || !!(layer.surfaceInk2d?.enabled&&layer.surfaceInk2d.strength)
 
         if (needsOffscreen) {
           // ── Offscreen pipeline ───────────────────────────────────────────
@@ -350,11 +351,12 @@ export class CanvasRenderer {
               context: ctx, find: item => rendererRegistry.find(item), effects: effectRegistry }) ?? undefined : undefined,
             effects: layer.effectsChain ?? [], masks: layer.masks ?? [],
             drawContent: cctx => {
-              cctx.globalAlpha = Math.max(0, Math.min(1, opacity))
+              cctx.globalAlpha = Math.max(0, Math.min(1, opacity))*frozenMultiplier
               cctx.globalCompositeOperation = (layer.blendMode as GlobalCompositeOperation) ?? 'source-over'
               cctx.filter = buildEffectsFilter(layer.effects)
               resolveLayerWorldMatrix(layer, scene, timeMs, overrides, layerIndex).applyToCanvas(cctx)
               plugin.render(renderContextFor(cctx, false), layer)
+              compositeSurfaceInk(cctx,scene,layer,timeMs,this.surfaces)
             },
             drawMask: renderLayerToCanvas, getLayer: id => layerIndex.get(id),
             composite: (contentCanvas, region) => {

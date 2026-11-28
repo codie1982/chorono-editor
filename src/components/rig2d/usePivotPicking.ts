@@ -8,6 +8,7 @@ import type { SceneFrameResult } from '@/lib/runtime/evaluateSceneFrame'
 import type { EditorCommand } from '@/lib/editor/commands-keyframe'
 import { makePivotCommand, type LinkAction } from '@/lib/rig2d/commands'
 import { supportsPivotLink } from '@/lib/rig2d/frame'
+import { makeSurfaceInkCommand,type SurfaceInkEdit } from '@/lib/animation/surfaceInk2d'
 import { makeFootContactCommand,type FootContactEdit } from '@/lib/rig2d/contact2d'
 
 export type PivotPick = { ownerId: string } & (
@@ -83,7 +84,8 @@ export function usePivotPicking(scene: ChronoScene, owner: Layer | null, timeMs:
     try{if(disabled||isBusy())throw new Error('Finish playback or the current edit first.');dispatch(makeFootContactCommand(scene,layerId,action,timeMs,frame));cancel()}
     catch(issue){setError(issue instanceof Error?issue.message:String(issue))}
   }
-  return { pick, begin, choose, cancel, apply, contact, timeMs, footContacts:frame.footContacts??[],contactIssues:frame.contactIssues??[],disabled, error, unlinkEdits }
+  const ink=(layerId:string,action:SurfaceInkEdit)=>{if(document.aborted)return;try{if(disabled||isBusy())throw new Error('Finish playback or the current edit first.');dispatch(makeSurfaceInkCommand(scene,layerId,action));cancel()}catch(issue){setError(issue instanceof Error?issue.message:String(issue))}}
+  return { pick, begin, choose, cancel, apply, contact, ink, timeMs, footContacts:frame.footContacts??[],contactIssues:frame.contactIssues??[],disabled, error, unlinkEdits }
 }
 
 export type PivotPicking = ReturnType<typeof usePivotPicking>

@@ -20,6 +20,8 @@ export interface RuntimePackage {
 }
 
 export type RuntimeWarningCode =
+  | 'INVALID_SURFACE_INK'
+  | 'REQUIRES_SURFACE_INK'
   | 'REQUIRES_FOOT_CONTACT'
   | 'INVALID_FOOT_CONTACT'
   | 'REQUIRES_DEPTH25D'

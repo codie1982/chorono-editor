@@ -3,6 +3,7 @@ import { useEffect,useState } from 'react'
 import type { ChronoScene,Layer } from '@/lib/types'
 import type { PivotPicking } from '../rig2d/usePivotPicking'
 import { supportsPivotLink } from '@/lib/rig2d/frame'
+import { SurfaceInkControls } from './SurfaceInkControls'
 import { FootStanceFields } from './FootStanceFields'
 import { computeMesh2DLocalBounds } from '@/lib/geometry'
 
@@ -45,5 +46,6 @@ export function FootContactControls({layer,scene,picking}:{layer:Layer;scene:Chr
       {layer.mesh2d&&<><label>Edge vertex A<input className={control+' w-full'} aria-label="Support mesh vertex A" value={edgeA} onChange={e=>setEdgeA(e.target.value)}/></label><label>Edge vertex B<input className={control+' w-full'} aria-label="Support mesh vertex B" value={edgeB} onChange={e=>setEdgeB(e.target.value)}/></label><button className={control} onClick={()=>picking.contact(layer.id,{kind:'surface',surface:{version:1,kind:'meshEdge',topologyHash:layer.mesh2d!.geometry.topology.topologyHash,vertices:[edgeA,edgeB]}})}>Bind support mesh edge</button></>}
       {surface&&<button className={control} onClick={()=>picking.contact(layer.id,{kind:'surface'})}>Remove support and its stances</button>}
     </fieldset></details>}
+    <SurfaceInkControls key={layer.id} layer={layer} scene={scene} timeMs={picking.timeMs} disabled={disabled} apply={action=>picking.ink(layer.id,action)}/>
   </section>
 }

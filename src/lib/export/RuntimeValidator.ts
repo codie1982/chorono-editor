@@ -1,3 +1,4 @@
+import { assertSceneSurfaceInk } from '../animation/surfaceInk2d'
 // ── RuntimeValidator ──────────────────────────────────────────────────────────
 //
 // Pre-export sanity check. Returns errors (must fix to export) and warnings
@@ -29,6 +30,8 @@ export class RuntimeValidator {
   validate(scene: ChronoScene): RuntimeValidationResult {
     const errors:   RuntimeError[]   = []
     const warnings: RuntimeWarning[] = []
+    try{assertSceneSurfaceInk(scene)}catch(error){errors.push({code:'INVALID_SURFACE_INK',message:String(error)})}
+    if(scene.layers.some(l=>l.surfaceInk2d?.enabled))warnings.push({code:'REQUIRES_SURFACE_INK',message:'Dynamic surface coverage requires the editor raster renderer; older players and SVG output are unsupported.'})
     try{assertSceneContacts(scene)}catch(error){errors.push({code:'INVALID_FOOT_CONTACT',message:String(error)})}
     if(scene.layers.some(l=>l.footContact2d?.plants.length))warnings.push({code:'REQUIRES_FOOT_CONTACT',message:'Foot contacts require the updated scene evaluator; use raster output or a validated motion bake for older players.'})
     try { assertDepth25DScene(scene) } catch (error) {
