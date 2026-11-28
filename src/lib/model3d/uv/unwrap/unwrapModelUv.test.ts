@@ -9,6 +9,8 @@ import { PreparedUvUnwrap, unwrapModelUv } from './unwrapModelUv'
 import { uvLivePinHandles } from './uvLivePinHandles'
 import { moveUvPinTargets } from './liveUvUnwrapProtocol'
 import { validateUnwrappedUv } from '../validateUvLayout'
+import { inspectUvQuality } from '../quality/inspectUvQuality'
+import { solveAbfAngles } from './solveAbfAngles'
 
 const positions: readonly UvPosition[] = [[0, 0, 0], [2, 0, 0], [2, 1, 0], [0, 1, 0]]
 const points: readonly UvPoint[] = [[0, 0], [1, .1], [1, 1], [.2, .75]]
@@ -162,5 +164,75 @@ describe('pinned LSCM unwrap', () => {
     expect(() => validateUnwrappedUv([a, b])).not.toThrow()
     expect(() => validateUnwrappedUv([a, { ...a, faceId: 'other' }])).toThrow('overlap')
     expect(() => validateUnwrappedUv([{ ...a, uv: [a.uv[0], a.uv[2], a.uv[1]] }])).toThrow('flip or collapse')
+  })
+})
+
+
+describe('ABF++ unwrap', () => {
+  it('reconstructs a developable chart in rectangular texels with exact and weighted pin targets', () => {
+    const source = topology(meshFaces(positions, [[0, 1, 2, 3]]))
+    const request = { topology: source, faceIds: ['f0'], autoCut: false, aspect: [2048, 1024] as const, method: 'abf++' as const }
+    const pins = { c0: { uv: [.125, .25] as const }, c1: { uv: [.625, .25] as const } }
+    const result = unwrapModelUv({ ...request, pins })
+    expect(result.corners.c0).toEqual(pins.c0.uv)
+    expect(result.corners.c1).toEqual(pins.c1.uv)
+    expect(result.corners.c2[0]).toBeCloseTo(.625, 9)
+    expect(result.corners.c2[1]).toBeCloseTo(.75, 9)
+    const weighted = unwrapModelUv({ ...request, pins: { ...pins, c2: { uv: [.625, .9], weight: 1 } } })
+    expect(weighted.corners.c0).toEqual(pins.c0.uv)
+    expect(weighted.corners.c1).toEqual(pins.c1.uv)
+    expect(weighted.corners.c2[1]).toBeGreaterThan(.75)
+    expect(weighted.corners.c2[1]).toBeLessThan(.9)
+    expect(source.faces.get('f0')?.corners[2].uv).toEqual([1, 1])
+  })
+
+  it('closes angle and length constraints on a curved disk and limits high-percentile distortion', () => {
+    const size = 6, vertices: UvPosition[] = [], triangles: number[][] = []
+    for (let j = 0; j <= size; j++) for (let i = 0; i <= size; i++) {
+      const x = i * 2 / size - 1, y = j * 2 / size - 1
+      vertices.push([x, y, 1.2 * (x * x + .72 * y * y + .32 * x * y) + .12 * x])
+      if (i === size || j === size) continue
+      const a = j * (size + 1) + i, b = a + 1, d = a + size + 1, c = d + 1
+      triangles.push(...((i + j) % 2 ? [[a, b, d], [b, c, d]] : [[a, b, c], [a, c, d]]))
+    }
+    const mesh = meshFaces(vertices, triangles)
+    const read = (solved?: Readonly<Record<string, UvPoint>>) => {
+      const samples = Object.fromEntries(mesh.flatMap(face => face.corners.map(corner => {
+        const [x, y] = corner.position
+        return [corner.vertexId, solved?.[corner.id] ?? [(x + 1) / 2, (y + 1) / 2]]
+      })))
+      return buildUvTopology(mesh, { id: 'uv_test', set: 0, name: 'UV0', points: samples }, corner => corner.vertexId)
+    }
+    const source = read(), faceIds = Array.from(source.faces.keys())
+    const [chart] = extractUvDiskCharts(source, faceIds, false).charts
+    const { angles, iterations } = solveAbfAngles(chart)
+    expect(iterations).toBeGreaterThan(0)
+    const sums = new Float64Array(chart.vertices.length), sineRatios = new Float64Array(chart.vertices.length)
+    chart.triangles.forEach(({ indices }, triangle) => {
+      const start = 3 * triangle
+      expect(angles[start] + angles[start + 1] + angles[start + 2]).toBeCloseTo(Math.PI, 10)
+      indices.forEach((vertex, corner) => {
+        sums[vertex] += angles[start + corner]
+        sineRatios[vertex] += Math.log(Math.sin(angles[start + (corner + 1) % 3]) / Math.sin(angles[start + (corner + 2) % 3]))
+      })
+    })
+    const boundary = new Set(chart.boundary)
+    sums.forEach((angle, vertex) => {
+      if (boundary.has(vertex)) return
+      expect(angle).toBeCloseTo(2 * Math.PI, 8)
+      expect(sineRatios[vertex]).toBeCloseTo(0, 8)
+    })
+    const request = { topology: source, faceIds, autoCut: false, pins: {} }
+    const lscm = unwrapModelUv({ ...request, method: 'lscm' })
+    const abf = unwrapModelUv({ ...request, method: 'abf++' })
+    expect(abf.cuts).toEqual(lscm.cuts)
+    expect(abf.convexCharts).toBe(0)
+    const report = (result: typeof abf) => inspectUvQuality({
+      topology: read(result.corners), faceIds, resolution: [1024, 1024], anisotropyLimit: 1.2,
+    })
+    const before = report(lscm), after = report(abf)
+    expect(after.overlap).toMatchObject({ complete: true, pairs: [] })
+    expect(after.faces.every(face => !face.issues.length)).toBe(true)
+    expect(after.anisotropy!.p95).toBeLessThan(before.anisotropy!.p95)
   })
 })

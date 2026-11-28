@@ -25,13 +25,21 @@ export class SparseUvLeastSquares {
    * The initial values are copied. A final solve never returns an unfinished
    * iterate. An interactive solve stops after at most 96 iterations. */
   solve(targets: ArrayLike<number>, quality: UvSolveQuality = 'final', initial?: Float64Array) {
-    const { count, diagonal, rows } = this
-    const values = initial?.slice() ?? new Float64Array(count)
-    if (!count) return { values, iterations: 0, converged: true }
+    const { count, rows } = this
     const rhs = new Float64Array(count)
     rows.forEach(({ indices, weights }, row) => {
       for (let i = 0; i < indices.length; i++) rhs[indices[i]] += weights[i] * targets[row]
     })
+    return this.solveNormal(rhs, quality, initial)
+  }
+
+  /** Solve AᵀA x = rhs for an already projected right-hand side. The
+   * equation and initial iterate must match the prepared column count.
+   * This also serves factored symmetric systems such as the ABF++ reduction. */
+  solveNormal(rhs: Float64Array, quality: UvSolveQuality = 'final', initial?: Float64Array) {
+    const { count, diagonal } = this
+    const values = initial?.slice() ?? new Float64Array(count)
+    if (!count) return { values, iterations: 0, converged: true }
     const residual = rhs.slice(), direction = new Float64Array(count), product = new Float64Array(count)
     if (initial) {
       this.multiply(initial, product)
@@ -64,7 +72,7 @@ export class SparseUvLeastSquares {
       normalized = nextNormalized
     }
     if (quality === 'interactive') return { values, iterations: budget, converged: false }
-    throw new Error('LSCM did not converge within its solve budget.')
+    throw new Error('The UV system did not converge within its solve budget.')
   }
 
   /** Multiply by the normal operator without forming a dense matrix. */

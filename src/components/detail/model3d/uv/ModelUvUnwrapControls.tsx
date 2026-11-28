@@ -9,7 +9,7 @@ import { ModelNumber } from '../ModelNumber'
 import { ModelUvLivePinInput } from './ModelUvLivePinInput'
 import styles from '../ModelTaskWorkspace.module.css'
 
-/** Author exact or weighted targets for selected UV copies and run the LSCM
+/** Author exact or weighted targets for selected UV copies and run the selected unwrap
  * job in the same private preview lifecycle as the projection controls. */
 export function ModelUvUnwrapControls({ topology, channel, selection, projection, disabled, onEdit }: {
   topology: UvTopology
@@ -43,6 +43,7 @@ export function ModelUvUnwrapControls({ topology, channel, selection, projection
       <select value={unwrap.method} disabled={locked} onChange={event => unwrap.setMethod(event.target.value as typeof unwrap.method)}>
         <option value="automatic">Automatic (LSCM + convex)</option>
         <option value="lscm">LSCM</option>
+        <option value="abf++">ABF++</option>
         <option value="convex">Convex (Tutte)</option>
       </select>
     </label>

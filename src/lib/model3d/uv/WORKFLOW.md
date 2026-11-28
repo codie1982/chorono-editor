@@ -1058,3 +1058,44 @@ Viewport'ta dört tile'ın renkleri ve katman değişikliği doğrulandı.
 Metallic/Roughness için atlas ölçeği (0,5, 0,5) korundu.
 Regresyon paketi 649 dosyada 4527 test geçti. MCP ve üretim
 derlemeleri tamamlandı.
+
+## P5 üçüncü teslim · ABF++ açılım profili
+
+**UV → Unwrap method → ABF++** seç ve **Preview unwrap** ile açılımı
+incele. **Apply unwrap** seçili yüzlerin UV ve kesim önerilerini tek
+işlemde yazar. **Cancel unwrap** önizlemeyi kapatır. Worker çalışırken
+**Stop unwrap** çözümü durdurur. Live Unwrap mevcut LSCM profilini kullanır.
+
+Doğrudan ABF++, disk chart'ların açı uzayında çalışır. Üçgen açıları
+π, iç vertex toplamları 2π ve iç fanlardaki sinüs kenar oranlarının
+çarpımı 1 olacak şekilde göreli açı hatasını en aza indirir. Üçgen
+satırları elimine edilerek iç vertex başına iki bilinmeyen içeren
+Schur sistemi çözülür. Sinüs oranları logaritmik biçimde değerlendirilir.
+Ardından mevcut konformal koordinat çözücüsü, kullanılan texture
+oranını, hard ve soft pinleri uygulayarak optimize edilmiş üçgenlerden
+UV'yi oluşturur. Tek çözünürlüklü profilin sonucu mevcut yön ve
+çakışma denetimlerinden geçer. Tekillik veya yakınsama hatasında Worker
+hata döndürür. [Sheffer vd., §§2–3](https://www.cs.ubc.ca/~sheffa/papers/abf_plus_plus.pdf)
+
+Chromium'da üretim editöründe aynı içe aktarılan eğri yüzeyin 169
+vertex ve 288 üçgeni iki yöntemle de aynı seçim, dış sınır, 1024 × 1024
+ölçüm çözünürlüğü ve pinsiz koşullarda açıldı. Her iki sonuç bir ada
+ve sıfır ek kesim üretti. İlk altı ölçüm UV Quality panelinden, açı
+hatası ise GLB'deki çizim sırasındaki 864 köşe örneğinden hesaplandı.
+
+| Ölçüm | LSCM | ABF++ |
+| --- | ---: | ---: |
+| Anizotropi ortancası | 1,162× | 1,212× |
+| Anizotropi P95 | 1,395× | 1,349× |
+| Azami anizotropi | 1,474× | 1,441× |
+| Alan bozulması ortancası | 1,829× | 1,868× |
+| Alan bozulması P95 | 9,367× | 9,014× |
+| Azami alan bozulması | 17,435× | 16,476× |
+| Göreli açı hatası RMS | %10,012 | %9,057 |
+| Yüz sorunu | 0 | 0 |
+| Çakışan yüz çifti | 0 | 0 |
+
+İki profilde Checker önizlemesi, Apply, Cancel, Undo ve Redo çalıştı.
+GLB'de geometri ve draw sırası eşleşti. Her profil kendi UV
+koordinatlarını ve Checker dokusunu taşıdı. Tam regresyonda 649
+dosyada 4.529 test geçti. MCP ve üretim derlemeleri tamamlandı.

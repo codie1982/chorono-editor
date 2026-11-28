@@ -9,15 +9,26 @@ import { uvConformalRows } from './uvConformalRows'
 /** Conformal solve over one triangulated disk. Cache the area-weighted
  * geometry rows and elimination pattern while only the pin targets move.
  * Coordinates are solved in square texels and converted back to U/V.
+ * Optional ABF++ angles replace the source triangle shapes during angle-to-UV
+ * reconstruction. Hard and weighted targets use the same eliminated system.
  * Formula reference: Lévy et al., SIGGRAPH 2002, §§2.4–2.6.
  * https://brunolevy.github.io/papers/LSCM_SIGGRAPH_2002.pdf */
 export class PreparedLscmChart {
   private readonly rows: readonly UvLinearRow[]
   private system?: { key: string; solver: ConstrainedUvSystem }
 
-  constructor(private readonly chart: UvDiskChart) {
-    this.rows = chart.triangles.flatMap(triangle => {
+  constructor(private readonly chart: UvDiskChart, angles?: Float64Array) {
+    this.rows = chart.triangles.flatMap((triangle, index) => {
       const ids = triangle.indices
+      if (angles) {
+        // Sine-law triangles preserve the solved angles. The conformal rows
+        // remove each local reference triangle's arbitrary length scale.
+        const first = 3 * index
+        const a = angles[first], b = angles[first + 1], c = angles[first + 2]
+        const length = Math.sin(b)
+        return uvConformalRows({ indices: ids, ...uvTriangleGradient(
+          [0, 0, 0], [Math.sin(c), 0, 0], [length * Math.cos(a), length * Math.sin(a), 0], triangle.faceId) })
+      }
       const [a, b, c] = ids.map(id => chart.vertices[id][0].position)
       return uvConformalRows({ indices: ids, ...uvTriangleGradient(a, b, c, triangle.faceId) })
     })

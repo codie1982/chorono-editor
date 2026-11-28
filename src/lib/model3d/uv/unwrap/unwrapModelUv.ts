@@ -3,11 +3,12 @@ import type { UvTopology } from '../uvTopology'
 import { extractUvDiskCharts, type UvDiskChart } from './uvDiskCharts'
 import { PreparedLscmChart } from './solveLscm'
 import { solveConvexUv } from './solveConvexUv'
+import { solveAbfAngles } from './solveAbfAngles'
 import { squareUvMetric } from '../squareUvMetric'
 import type { UvSolveQuality } from './sparseLeastSquares'
 import { validateUnwrappedUv, type UvLayoutTriangle } from '../validateUvLayout'
 
-export type UvUnwrapMethod = 'automatic' | 'lscm' | 'convex'
+export type UvUnwrapMethod = 'automatic' | 'lscm' | 'abf++' | 'convex'
 type ChartMethod = Exclude<UvUnwrapMethod, 'automatic'>
 type ChartSolution = ReturnType<PreparedLscmChart['solve']> & { chart: UvDiskChart; method: ChartMethod }
 
@@ -42,6 +43,7 @@ export function unwrapModelUv(request: UvUnwrapRequest): UvUnwrapResult {
  * coordinates. Invalid proposals never replace the warm start. */
 export class PreparedUvUnwrap {
   private readonly charts: readonly { chart: UvDiskChart; solver: PreparedLscmChart }[]
+  private abfCharts?: readonly { chart: UvDiskChart; solver: PreparedLscmChart; iterations: number }[]
   private readonly cuts: readonly string[]
   private readonly metric: UvPoint
   private warm?: readonly (readonly UvPoint[])[]
@@ -66,6 +68,7 @@ export class PreparedUvUnwrap {
       const { chart } = this.charts[index]
       return { chart, method: 'convex', ...solveConvexUv(chart, pins, this.metric) }
     }
+    if (method === 'abf++') return this.solveAbf(pins, quality)
     if (method !== 'automatic') return this.accept(this.charts.map((_, index) => method === 'lscm' ? lscm(index) : convex(index)))
 
     const conformal = this.charts.map((_, index) => {
@@ -94,6 +97,19 @@ export class PreparedUvUnwrap {
         throw new Error(`LSCM: ${primary instanceof Error ? primary.message : primary} Convex: ${error instanceof Error ? error.message : error}`)
       }
     }
+  }
+
+  /** Optimize angles once per chart, then reconstruct UVs with the current
+   * pins. Prepared calls reuse the angle solution for the same mesh snapshot. */
+  private solveAbf(pins: UvUnwrapRequest['pins'], quality: UvSolveQuality): UvUnwrapResult {
+    this.abfCharts ??= this.charts.map(({ chart }) => {
+      const { angles, iterations } = solveAbfAngles(chart)
+      return { chart, solver: new PreparedLscmChart(chart, angles), iterations }
+    })
+    return this.accept(this.abfCharts.map(({ chart, solver, iterations }, index) => {
+      const result = solver.solve(pins, this.metric, quality, this.warm?.[index])
+      return { ...result, iterations: result.iterations + iterations, chart, method: 'abf++' }
+    }))
   }
 
   /** Place free charts inside the tile, validate as a whole layout and retain
