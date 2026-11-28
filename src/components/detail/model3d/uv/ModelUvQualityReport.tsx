@@ -53,6 +53,16 @@ export function ModelUvQualityReport({ report, layer, onLayer, selectFaces }: {
       <dt>Overlap pairs</dt><dd>{report.overlap.pairs.length}{report.overlap.complete ? '' : ' (partial scan)'}</dd>
       <dt>Pairwise overlap</dt><dd>{report.overlap.area.toFixed(6)} UV²</dd>
     </dl>
+    {!!report.stacks?.length && <details>
+      <summary className={styles.muted}>Stack validation</summary>
+      {report.stacks.map(item => <div key={item.id} className={styles.muted}>
+        <p>{item.id} · {item.members} islands · {item.valid ? 'Approved overlap' : 'Stale stack'}</p>
+        {item.valid && <dl className={styles.facts}>
+          <dt>Paint layout</dt><dd>Shared UV placement</dd>
+          <dt>Bake policy</dt><dd>{item.bake === 'master' ? `Master island ${item.master}` : 'Unstack for unique bakes'}</dd>
+        </dl>}
+      </div>)}
+    </details>}
     {problemIds.length > 0 && <button type="button" className={styles.listButton} onClick={() => selectFaces(problemIds)}>Select problem faces</button>}
     {report.overlap.pairs.length > 0 && <details>
       <summary className={styles.muted}>Overlapping face pairs</summary>

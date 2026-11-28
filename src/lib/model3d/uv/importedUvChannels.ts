@@ -197,7 +197,7 @@ export function projectImportedUv(instance: ModelContentInstance, inventory: Mod
     const edges = patchUvEdges(patchUvEdges(channel, 'cut', cuts), 'close', join?.closeEdges ?? [])
     const patched = options?.points ? editImportedUvPointCoordinates(edges, mesh, options.points)
       : patchImportedCornerPoints(edges, projected, join, options?.detach)
-    return patchUvWinding({ ...patched, ...(pins && { pins }) }, options?.winding)
+    return patchUvWinding({ ...patched, ...(pins && { pins }), ...(options?.packing && { packing: options.packing }) }, options?.winding)
   }))
 }
 

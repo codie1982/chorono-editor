@@ -6,7 +6,7 @@ import { basename, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { _electron as electron } from 'playwright'
-import { liveUnwrapFixture, textureGraphFixture, uvBrushFixture, uvJoinFixture, uvPackFixture, uvQualityFixture, uvTransformFixture, uvUdimFixture, workspaceFixture } from './workspace-fixture.mjs'
+import { liveUnwrapFixture, textureGraphFixture, uvBrushFixture, uvGroupFixture, uvJoinFixture, uvPackFixture, uvQualityFixture, uvTransformFixture, uvUdimFixture, workspaceFixture } from './workspace-fixture.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const desktopOutput = process.env.CHORONO_DESKTOP_OUTPUT_ROOT ?? join(root, 'build', 'desktop')
@@ -3639,6 +3639,142 @@ async function exerciseUvUdim(application, page, profile, screenshot, previousPr
   console.log('UV UDIM: independent locks, multi-tile atlas, calibrated density, Undo/Redo, portable reopen and raw Checker GLB coordinates verified.')
 }
 
+/** Real-editor T38 and T42. Check group constraints in the atlas, exported
+ * draw streams and reopened editable source, using ordinary UI commands. */
+async function exerciseUvGroups(application, page, profile, screenshot, previousProject) {
+  const name = 'UV island groups'
+  const { mode, go, pickPatch, exportPatch } = await openUvVerificationPatch(application, page, profile, name, 'GroupPatch', uvGroupFixture())
+  const baseline = await exportPatch('uv-groups-source.glb')
+  const uv = page.getByRole('region', { name: 'UV inspector', exact: true })
+  const pack = uv.getByRole('region', { name: 'Pack UV Islands', exact: true })
+  const atlas = page.getByRole('region', { name: 'UV layout', exact: true })
+  const selection = uv.getByRole('region', { name: 'UV selection', exact: true })
+  const quality = uv.getByRole('region', { name: 'UV Quality', exact: true })
+  const button = label => pack.getByRole('button', { name: label, exact: true })
+  const choose = ids => selection.getByRole('listbox', { name: 'UV islands', exact: true }).selectOption(ids)
+  const useIslands = () => selection.getByRole('combobox', { name: 'UV component', exact: true }).selectOption('island')
+  const openGroups = async () => {
+    if (!(await button('Preview pack').isVisible())) await pack.locator('summary').first().click()
+    if (!(await button('Create rigid group').isVisible())) await pack.getByText('Island groups', { exact: true }).click()
+  }
+  const point = async id => {
+    const node = atlas.locator(`[data-uv-point="${id}"]`)
+    await node.waitFor({ state: 'attached' })
+    return [Number(await node.getAttribute('cx')), Number(await node.getAttribute('cy'))]
+  }
+  const subtract = (a, b) => a.map((value, axis) => value - b[axis])
+  const undo = page.getByRole('button', { name: 'Undo', exact: true }).last()
+  const redo = page.getByRole('button', { name: 'Redo', exact: true }).last()
+  const snap = async label => {
+    if (screenshot) await page.screenshot({ path: join(desktopOutput, `3d-uv-groups-${label}.png`), animations: 'disabled' })
+  }
+  const analyze = async expectedOverlap => {
+    const analyzeButton = quality.getByRole('button', { name: 'Analyze UVs', exact: true })
+    if (!(await analyzeButton.isVisible())) await quality.locator('summary').first().click()
+    await analyzeButton.click()
+    await quality.getByText('Overlap pairs', { exact: true }).locator('xpath=following-sibling::dd[1]')
+      .filter({ hasText: expectedOverlap }).waitFor()
+    const approved = quality.getByText(/Approved overlap/)
+    if (!(await approved.isVisible())) await quality.getByText('Stack validation', { exact: true }).click()
+    await approved.waitFor()
+    await quality.getByText('Shared UV placement', { exact: true }).waitFor()
+    await quality.getByText('Unstack for unique bakes', { exact: true }).waitFor()
+  }
+
+  await go('UV')
+  await page.getByRole('region', { name: '3D viewport 1', exact: true }).getByRole('button', { name: 'Frame selection', exact: true }).click()
+  await openGroups()
+  for (const side of ['width', 'height']) await enterNumber(pack.getByRole('textbox', { name: `Pack texture ${side}`, exact: true }), 4096)
+  await pack.getByRole('checkbox', { name: 'Allow quarter turns', exact: true }).uncheck()
+  await useIslands()
+  await choose(['i0', 'i2'])
+  await button('Create rigid group').click()
+  await button('Dissolve group').waitFor()
+  const initial = await point('p0'), relative = subtract(await point('p4'), initial), third = await point('p8')
+  await choose('i2')
+  await button('Preview pack').click()
+  await pack.getByText('Rigid group · i0 / i2 · tile 1001', { exact: true }).waitFor()
+  const master = await point('p0'), member = await point('p4')
+  assert.notDeepEqual(master, initial)
+  assert.deepEqual(subtract(member, master), relative)
+  assert.deepEqual(await point('p8'), third)
+  await button('Apply pack').scrollIntoViewIfNeeded()
+  await snap('rigid')
+  await button('Apply pack').click()
+
+  const rigidFile = 'uv-rigid-group.glb', rigid = await exportPatch(rigidFile)
+  const delta = stream => subtract(stream[6].uv, stream[0].uv)
+  assert.deepEqual(rigid.stream.map(item => item.position), baseline.stream.map(item => item.position))
+  assert.deepEqual(delta(rigid.stream), delta(baseline.stream))
+  assert.notDeepEqual(rigid.stream[0].uv, baseline.stream[0].uv)
+  assert.deepEqual(rigid.stream.slice(12), baseline.stream.slice(12))
+  if (screenshot) await writeFile(join(desktopOutput, rigidFile), rigid.bytes)
+
+  await go('UV')
+  await openGroups()
+  await button('Dissolve group').click()
+  await useIslands()
+  await choose(['i0', 'i2'])
+  await pack.getByRole('combobox', { name: 'Stack master', exact: true }).selectOption('i0')
+  await pack.getByRole('combobox', { name: 'Stack bake policy', exact: true }).selectOption('unique')
+  await button('Preview stack').click()
+  await button('Apply stack').waitFor()
+  assert.deepEqual(await point('p4'), master)
+  await button('Cancel stack').click()
+  assert.deepEqual(await point('p4'), member)
+  await button('Preview stack').click()
+  await button('Apply stack').click()
+  assert.deepEqual(await point('p4'), master)
+  await undo.press('Enter')
+  assert.deepEqual(await point('p4'), member)
+  assert.equal(await button('Dissolve group').count(), 0)
+  await redo.press('Enter')
+  assert.deepEqual(await point('p4'), master)
+  await button('Dissolve group').waitFor()
+
+  await choose([])
+  await analyze(/^0$/)
+  await editProjectUvPoint(uv, 'p8', .05, .05)
+  await analyze(/^[1-9]d*$/)
+  await quality.getByRole('combobox', { name: 'Atlas overlay', exact: true }).selectOption('overlap')
+  await atlas.locator('[data-uv-quality-face="f4"]').waitFor()
+  await quality.getByText('Stack validation', { exact: true }).scrollIntoViewIfNeeded()
+  await snap('stack-overlap')
+  await undo.press('Enter')
+  assert.deepEqual(await point('p8'), third)
+
+  const stackFile = 'uv-stack-group.glb', stack = await exportPatch(stackFile)
+  assert.deepEqual(stack.stream.map(item => item.position), baseline.stream.map(item => item.position))
+  assert.deepEqual(stack.stream.slice(0, 6).map(item => item.uv), stack.stream.slice(6, 12).map(item => item.uv))
+  assert.deepEqual(stack.stream.slice(12), baseline.stream.slice(12))
+  const material = stack.glb.materials[stack.primitive.material].pbrMetallicRoughness
+  assert.deepEqual(await readGlbImagePixels(page, stack.path, stack.glb, material.baseColorTexture, [[16, 16], [48, 16]]),
+    [[19, 52, 74, 255], [242, 241, 208, 255]])
+  if (screenshot) await writeFile(join(desktopOutput, stackFile), stack.bytes)
+
+  await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
+  const saved = join(profile, 'uv-groups.chorono.json'), project = await saveProject(application, page, saved)
+  const instance = project.projectModelScenes.find(item => item.name === name).model3d.content.instances.primary
+  const channel = Object.values(instance.meshUvs)[0].g0.channels[0]
+  const [group] = channel.packing.groups
+  assert.equal(group.kind, 'stack')
+  assert.equal(group.bake, 'unique')
+  assert.deepEqual(group.members.map(item => item.faces), [['f0', 'f1'], ['f2', 'f3']])
+  assert.equal(group.members[1].matches.length, 2)
+  await mode('2D Graphics')
+  await openUvVerificationProject(page, saved)
+  await mode('3D Modeling')
+  await page.getByRole('list', { name: 'Project 3D scenes' }).getByRole('button', { name, exact: true }).dblclick()
+  await pickPatch()
+  await go('UV')
+  assert.deepEqual(await point('p4'), master)
+  await analyze(/^0$/)
+  await page.getByRole('button', { name: /Back$/ }).click()
+  await mode('2D Graphics')
+  await openUvVerificationProject(page, previousProject)
+  console.log('UV groups: rigid partial selection, exact offsets, stack Preview/Cancel, Undo/Redo, scoped overlap, portable reopen and raw Checker GLB verified.')
+}
+
 /** Verify the 2D rail's keyboard navigation, menu parity and left popover. */
 async function exerciseDesktopChrome(application, page, screenshot) {
   const menuBar = page.getByRole('navigation', { name: 'Application menu' })
@@ -4115,6 +4251,7 @@ async function smoke() {
     await exerciseUvPack(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
     await exerciseUvPack(application, page, profile, screenshot, join(profile, 'saved.chorono.json'), true)
     await exerciseUvUdim(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
+    await exerciseUvGroups(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
     await page.getByRole('status', { name: 'Local recovery' }).filter({ hasText: 'Saved locally' }).waitFor()
     await application.close()
     application = undefined

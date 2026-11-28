@@ -138,7 +138,7 @@ export function projectPrimitiveUv(object: PrimitiveObject, source: PrimitiveUvS
     for (const id of Object.keys(points)) if (!activePoints.has(id)) delete points[id]
   }
   const patched = patchUvEdges(patchUvEdges(channel, 'cut', cuts), 'close', join?.closeEdges ?? [])
-  const entry = patchUvWinding({ ...patched, corners, points, ...(pins && { pins }) }, options?.winding)
+  const entry = patchUvWinding({ ...patched, corners, points, ...(pins && { pins }), ...(options?.packing && { packing: options.packing }) }, options?.winding)
   const uv = { ...source, channels: source.channels.map(item => item === channel ? entry : item) }
   assertPrimitiveUvSource(uv, object.geometry.kind)
   return { ...object, uv }

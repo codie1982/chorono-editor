@@ -6,10 +6,13 @@ export interface UvLayoutTriangle {
   readonly orientation?: UvWinding
 }
 
+/** Trusted pair-level admission only. Ordinary geometry tools omit this. */
+export type UvOverlapAllowance = (firstFace: string, secondFace: string) => boolean
+
 /** Check signed area and global interior overlap in UV space. Shared edges
  * are allowed. Obstacles participate in overlap with edited faces only.
  * Callers may preserve a coherent mirrored chart by requiring negative area. */
-export function validateUnwrappedUv(triangles: readonly UvLayoutTriangle[], obstacles: readonly UvLayoutTriangle[] = []): void {
+export function validateUnwrappedUv(triangles: readonly UvLayoutTriangle[], obstacles: readonly UvLayoutTriangle[] = [], allowPair?: UvOverlapAllowance): void {
   for (const triangle of [...triangles, ...obstacles]) {
     if (!triangle.uv.every(validUvPoint)) throw new Error(`Face ${triangle.faceId} has a nonfinite or out-of-range UV.`)
   }
@@ -19,14 +22,14 @@ export function validateUnwrappedUv(triangles: readonly UvLayoutTriangle[], obst
   }
   visitUvOverlaps(triangles, obstacles, (a, b) => {
     throw new Error(`UV faces ${a.faceId} and ${b.faceId} would overlap.`)
-  })
+  }, Infinity, allowPair)
 }
 
 /** Visit strict interior intersections in stable left-bound order. The optional
  * pair budget limits inspection work without changing the edit validator.
  * Input triangles must already have passed finite-coordinate checks. */
 export function visitUvOverlaps(triangles: readonly UvLayoutTriangle[], obstacles: readonly UvLayoutTriangle[],
-  visit: (a: UvLayoutTriangle, b: UvLayoutTriangle) => void, pairBudget = Infinity): boolean {
+  visit: (a: UvLayoutTriangle, b: UvLayoutTriangle) => void, pairBudget = Infinity, allowPair?: UvOverlapAllowance): boolean {
   const entries = [...triangles, ...obstacles].map((triangle, i) => {
     const [a, b, c] = triangle.uv
     return { triangle, active: i < triangles.length,
@@ -41,6 +44,7 @@ export function visitUvOverlaps(triangles: readonly UvLayoutTriangle[], obstacle
       if (remaining-- <= 0) return false
       const b = entries[j]
       if ((!a.active && !b.active) || a.bottom >= b.top || b.bottom >= a.top) continue
+      if (allowPair?.(a.triangle.faceId, b.triangle.faceId)) continue
       if (triangleInteriorsOverlap(a.triangle.uv, b.triangle.uv)) visit(a.triangle, b.triangle)
     }
   }

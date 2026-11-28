@@ -17,18 +17,31 @@ export interface PackShape {
  * Merge in a balanced order to avoid growing one contour per triangle. The
  * caller owns winding/collapse admission before asking for solid geometry. */
 export function uvPackShape(triangles: readonly UvLayoutTriangle[], [width, height]: UvPoint, [originU, originV]: UvPoint = [0, 0]): PackShape | undefined {
-  let level: MultiPolygon[] = []
+  const level: MultiPolygon[] = []
   for (const { uv } of triangles) {
     if (!signedUvDoubleArea(uv)) continue
     const ring = uv.map(([u, v]): Pair => [(u - originU) * width, (v - originV) * height])
     level.push([[[...ring, ring[0]]]])
   }
+  const polygons = unionPackPolygons(level)
+  return polygons?.length ? measurePackShape(polygons) : undefined
+}
+
+/** True union footprint of multiple rigid members. Bounding rectangles
+ * are optional search approximations applied by the caller. */
+export function unionPackShapes(shapes: readonly PackShape[]): PackShape {
+  return shapes.length === 1 ? shapes[0] : measurePackShape(unionPackPolygons(shapes.map(shape => shape.polygons))!)
+}
+
+/** Pairwise merging avoids growing a single contour at each input step. */
+function unionPackPolygons(input: MultiPolygon[]): MultiPolygon | undefined {
+  let level = input
   while (level.length > 1) {
     const next: MultiPolygon[] = []
     for (let i = 0; i < level.length; i += 2) next.push(level[i + 1] ? polygonClipping.union(level[i], level[i + 1]) : level[i])
     level = next
   }
-  return level[0]?.length ? measurePackShape(level[0]) : undefined
+  return level[0]
 }
 
 /** Area and axis-aligned bounds of canonical outer rings and holes. Input

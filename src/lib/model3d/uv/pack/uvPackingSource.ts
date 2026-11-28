@@ -1,6 +1,7 @@
 import type { UvPoint } from '../modelUvChannels'
 import { validUvResolution } from '../uvMetricSpace'
 import { BASE_UV_TILE, validUvTile } from '../uvTiles'
+import { validUvPackGroups, type UvPackGroup } from './uvPackGroups'
 
 export interface UvIslandPackPolicy {
   readonly position?: true
@@ -21,6 +22,7 @@ export interface UvPackingSource {
   readonly version: 1
   readonly tiles: Readonly<Record<string, UvPoint>>
   readonly rules: readonly UvIslandPackRule[]
+  readonly groups?: readonly UvPackGroup[]
 }
 
 export type UvPackPolicyIndex = ReadonlyMap<string, UvIslandPackPolicy>
@@ -31,6 +33,7 @@ const EMPTY_PACKING: UvPackingSource = Object.freeze({ version: 1, tiles: Object
 export function validUvPacking(packing: UvPackingSource | undefined): boolean {
   if (packing === undefined) return true
   if (!packing || packing.version !== 1 || !record(packing.tiles) || !Array.isArray(packing.rules)) return false
+  if (!validUvPackGroups(packing.groups)) return false
   const tiles = Object.entries(packing.tiles), seen = new Set<string>()
   if (tiles.length > 128 || packing.rules.length > 8192) return false
   if (tiles.some(([id, size]) => String(Number(id)) !== id || !validUvTile(Number(id)) || !validUvResolution(size))) return false
@@ -57,7 +60,14 @@ function record(value: unknown): value is object {
 
 /** Read stored mask-independent face references for mesh revision checks. */
 export function uvPackingFaces(packing: UvPackingSource | undefined): readonly string[] {
-  return packing?.rules.flatMap(rule => rule.faces) ?? []
+  return [...(packing?.rules.flatMap(rule => rule.faces) ?? []), ...(packing?.groups?.flatMap(group => group.members.flatMap(member => member.faces)) ?? [])]
+}
+
+/** Replace the authored group list in one validated channel edit. */
+export function setUvPackGroups(packing: UvPackingSource | undefined, groups: readonly UvPackGroup[]): UvPackingSource {
+  const source = { ...(packing ?? EMPTY_PACKING), groups: groups.length ? groups : undefined }
+  if (!validUvPacking(source)) throw new Error('Invalid UV pack groups. An island can belong to one group.')
+  return source
 }
 
 /** Index rules once for traversing islands. Rules retained on faces of a

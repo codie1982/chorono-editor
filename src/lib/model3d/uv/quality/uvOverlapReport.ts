@@ -1,5 +1,5 @@
 import polygonClipping from 'polygon-clipping'
-import { type UvLayoutTriangle, visitUvOverlaps } from '../validateUvLayout'
+import { type UvLayoutTriangle, type UvOverlapAllowance, visitUvOverlaps } from '../validateUvLayout'
 
 export interface UvOverlapPair {
   readonly a: string
@@ -11,7 +11,7 @@ export interface UvOverlapPair {
  * including distinct fan triangles. Overlap area is pairwise, so a triply
  * covered patch contributes to three pairs. Budget bounds large stacked
  * layouts, and the caller displays incomplete scan status. */
-export function measureUvOverlap(selected: readonly UvLayoutTriangle[], others: readonly UvLayoutTriangle[]) {
+export function measureUvOverlap(selected: readonly UvLayoutTriangle[], others: readonly UvLayoutTriangle[], allowPair?: UvOverlapAllowance) {
   const pairs = new Map<string, { a: string; b: string; area: number }>(), faceIds = new Set<string>()
   let truncated = false, hits = 0
   const complete = visitUvOverlaps(selected, others, (first, second) => {
@@ -24,7 +24,7 @@ export function measureUvOverlap(selected: readonly UvLayoutTriangle[], others: 
     const existing = pairs.get(key)
     if (existing) existing.area += triangleIntersectionArea(first, second)
     else pairs.set(key, { a, b, area: triangleIntersectionArea(first, second) })
-  }, 250000)
+  }, 250000, allowPair)
   return { pairs: Array.from(pairs.values()) as readonly UvOverlapPair[], faceIds: Array.from(faceIds), complete: complete && !truncated }
 }
 

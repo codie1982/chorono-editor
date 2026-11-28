@@ -1,4 +1,5 @@
 import type { UvPin, UvPoint, UvWindingPatch } from './modelUvChannels'
+import type { UvPackingSource } from './pack/uvPackingSource'
 
 /** Detached UV ownership changes. Each group lists all participating corners
  * of one source vertex. The first corner keeps the canonical editing handle.
@@ -17,6 +18,7 @@ export interface UvCornerEdit {
   readonly winding?: UvWindingPatch
   /** Whole-point edits update existing ownership instead of splitting corners. */
   readonly points?: Readonly<Record<string, UvPoint>>
+  readonly packing?: UvPackingSource
 }
 
 /** Adapter options supplement the coordinate update with topology metadata. */
@@ -24,6 +26,7 @@ export interface UvCornerWriteOptions {
   readonly detach?: boolean
   readonly winding?: UvWindingPatch
   readonly points?: Readonly<Record<string, UvPoint>>
+  readonly packing?: UvPackingSource
 }
 
 interface UvCornerPartition {

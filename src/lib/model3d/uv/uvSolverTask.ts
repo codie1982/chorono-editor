@@ -8,6 +8,7 @@ import type { UvTransformRequest, UvTransformResult } from './transform/planUvTr
 import type { UvWeldPlacement, UvWeldSelection } from './join/uvWeld'
 import type { UvBrushRequest, UvBrushResult } from './unwrap/planUvBrush'
 import type { UvPackRequest, UvPackResult } from './pack/planUvPack'
+import type { UvStackRequest, UvStackResult } from './pack/planUvStack'
 
 import type { UvQualityRequest, UvQualityReport } from './quality/inspectUvQuality'
 import type { UvDensityRequest, UvDensityResult } from './quality/planUvDensity'
@@ -25,6 +26,7 @@ export type UvSolverRequest =
   | { readonly kind: 'relax'; readonly request: UvRelaxRequest }
   | { readonly kind: 'brush'; readonly request: UvBrushRequest }
   | { readonly kind: 'pack'; readonly request: UvPackRequest }
+  | { readonly kind: 'stack'; readonly request: UvStackRequest }
   | { readonly kind: 'stitch'; readonly request: UvJoinRequest & { readonly edges: readonly string[]; readonly options: UvStitchOptions; readonly aspect?: readonly [number, number] } }
   | { readonly kind: 'weld'; readonly request: UvJoinRequest & { readonly selection: UvWeldSelection; readonly placement: UvWeldPlacement; readonly bias: number } }
 
@@ -36,4 +38,5 @@ export type UvSolverResult =
   | { readonly kind: 'relax'; readonly solve: UvRelaxResult }
   | { readonly kind: 'brush'; readonly solve: UvBrushResult }
   | { readonly kind: 'pack'; readonly solve: UvPackResult }
+  | { readonly kind: 'stack'; readonly solve: UvStackResult }
   | { readonly kind: 'stitch' | 'weld'; readonly solve: UvJoinPlan }

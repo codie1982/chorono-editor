@@ -199,17 +199,17 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
     ? primary?.inspector?.uvWorldMatrix?.(source, { ...selection, meshId: importedMesh?.id }, lookup)
     : undefined
   const projection = useModelUvProjection(draft, model, projectionScope, projectionFaces, uvSelection.atlasFaces, uvDisabled || !projectionScope,
-    (source, { corners, cuts, pins, join, winding, points }) => {
+    (source, { corners, cuts, pins, join, winding, points, packing }) => {
       if (!uvChannel) throw new Error('Select a UV channel.')
       if (selectedPrimitive && restUvGeometry) {
         return updatePrimitive(source, selectedPrimitive.id, object =>
-          projectPrimitiveUv(object, primitiveUvSource(object, primitiveMeshSnapshot(object.geometry)), uvChannel.id, corners, cuts, pins, join, { winding, points }))
+          projectPrimitiveUv(object, primitiveUvSource(object, primitiveMeshSnapshot(object.geometry)), uvChannel.id, corners, cuts, pins, join, { winding, points, packing }))
       }
       const inventory = selectedResource?.inventory
       if (!uvNodeId || !importedMesh || !inventory || !primary?.inventory) throw new Error('Select an editable imported mesh.')
       const base = withModelContent(source, primary.inventory)
       const content = base.content!
-      const next = projectImportedUv(content.instances[instanceId], inventory, uvNodeId, importedMesh.id, uvChannel.id, corners, cuts, pins, join, { winding, points })
+      const next = projectImportedUv(content.instances[instanceId], inventory, uvNodeId, importedMesh.id, uvChannel.id, corners, cuts, pins, join, { winding, points, packing })
       return { ...base, content: { ...content, instances: { ...content.instances, [instanceId]: next } } }
     }, {
       world: uvWorld,

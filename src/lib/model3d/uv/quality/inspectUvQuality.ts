@@ -4,6 +4,7 @@ import { measureUvOverlap, type UvOverlapPair } from './uvOverlapReport'
 import { measureUvSurface, uvAreaTotals, type UvAreaTotals, type UvMeasuredTriangle } from './uvMeasuredSurface'
 import type { UvTriangleIssue } from './uvMeasureTriangle'
 import type { UvPackingSource } from '../pack/uvPackingSource'
+import { inspectUvStacks, type UvStackStatus } from '../pack/uvStackAdmission'
 
 export interface UvQualityRequest {
   readonly topology: UvTopology
@@ -35,6 +36,7 @@ export interface UvQualityReport {
   readonly anisotropy?: { readonly median: number; readonly p95: number; readonly max: number; readonly aboveLimit: number }
   readonly areaDistortion?: { readonly median: number; readonly p95: number; readonly max: number }
   readonly targetDensity?: number
+  readonly stacks?: readonly UvStackStatus[]
 }
 
 /** Analyze selected source faces, or the whole active channel when selection
@@ -86,7 +88,8 @@ export function inspectUvQuality({ topology, faceIds, resolution, world, physica
     faces.push({ id, island, mirrored, issues: Array.from(issues), anisotropy, areaRatio, minimumSignedUvArea, ...uvAreaTotals(samples) })
   }
   const involved = new Set(faces.map(face => face.island))
-  const measuredOverlap = measureUvOverlap(picked, others)
+  const stacks = inspectUvStacks(topology, packing?.groups)
+  const measuredOverlap = measureUvOverlap(picked, others, stacks.allow)
   const summary = weightedUvSamples(shape)
   return {
     units: world ? physical === false ? 'normalized' : 'metres' : 'local', faces, islands: Array.from(islands.values()).filter(island => involved.has(island.id)),
@@ -94,6 +97,7 @@ export function inspectUvQuality({ topology, faceIds, resolution, world, physica
     overlap: { ...measuredOverlap, area: measuredOverlap.pairs.reduce((sum, pair) => sum + pair.area, 0) },
     anisotropy: summary && { ...summary, aboveLimit: faces.filter(face => (face.anisotropy ?? 0) > anisotropyLimit).length },
     areaDistortion: weightedUvSamples(stretch),
+    ...(stacks.statuses.length ? { stacks: stacks.statuses } : {}),
   }
 }
 

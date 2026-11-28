@@ -7,6 +7,7 @@ import type { ModelUvChannel, ModelUvEdit } from '@/lib/model3d/uv/modelUvChanne
 import type { UvTopology } from '@/lib/model3d/uv/uvTopology'
 import { uvPackTiles, type UvPackingSource } from '@/lib/model3d/uv/pack/uvPackingSource'
 import { ModelUvPackLockControls, ModelUvPackTileControls } from './ModelUvPackPolicies'
+import { ModelUvPackGroups } from './ModelUvPackGroups'
 import { BASE_UV_TILE } from '@/lib/model3d/uv/uvTiles'
 import { ModelNumber } from '../ModelNumber'
 import styles from '../ModelTaskWorkspace.module.css'
@@ -62,6 +63,7 @@ export function ModelUvPackControls({ projection, channel, topology, disabled, o
       </select></label>}
       <ModelUvPackTileControls channel={channel} tiles={tiles} disabled={locked} onChange={onPacking} />
       <ModelUvPackLockControls channel={channel} tiles={tiles} topology={topology} selected={projection.selected} disabled={locked} onChange={onPacking} />
+      <ModelUvPackGroups channel={channel} topology={topology} projection={projection} disabled={locked} onChange={onPacking} />
       <details>
         <summary className={styles.muted}>Region and search</summary>
         <label className="flex items-center gap-2"><input type="checkbox" checked={customRegion} disabled={locked}
@@ -85,6 +87,11 @@ export function ModelUvPackControls({ projection, channel, topology, disabled, o
           <dt>Placement trials</dt><dd>{pack.result.attempts.toLocaleString()}</dd>
         </dl>
         {pack.result.minimumGap && <p className={styles.muted}>{pack.result.minimumGap.islands.join(' / ')}</p>}
+        {!!pack.result.groups?.length && <ul className={styles.muted} aria-label="Packed groups">
+          {pack.result.groups.map(({ id, kind, members, tile }) => <li key={id}>
+            {kind === 'rigid' ? 'Rigid' : 'Stack'} group · {members.join(' / ')} · tile {tile}
+          </li>)}
+        </ul>}
         {(pack.result.tiles.length > 1 || pack.result.transfers.length > 0) && <ul className={styles.muted} aria-label="Packed tiles">
           {pack.result.tiles.map(({ tile, resolution: [w, h], count, edgeClearance }) => <li key={tile}>
             {tile} · {w} × {h} px · {count} {count === 1 ? 'island' : 'islands'} · {edgeClearance.toFixed(3)} px border

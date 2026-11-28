@@ -492,6 +492,38 @@ ve ham GLB UV değerleri kontrol edilir. GLB raporundaki **UDIM export
 mapping**, görüntü örnekleme biçimini ve proje kayıtlarını açıklar.
 [glTF doku örnekleme kuralları](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#wrapping)
 
-P2'nin sonraki teslimleri rigid ve stack gruplarını, mip bütçesini ve
-Durdur/En İyiyi Uygula akışını kapsar. Seed kayıtlı tekrar üretim ve
-Headus ile performans karşılaştırması bu akışta doğrulanır.
+## P2 üçüncü teslim · Rigid ve stack ada grupları
+
+**UV → Pack UV Islands → Island groups** altında en az iki ada seç.
+**Create rigid group** aynı kaynak tile'daki adaların göreli konum ve
+açılarını koruyan bir grup oluşturur. Üyelerden biri seçildiğinde Pack
+grubun tamamını taşır. Kontur profili gerçek dolu alanların birleşimini
+kullanır; grup içinde ve dışındaki piksel boşlukları ayrı doğrulanır.
+Bir üyenin konum, dönüş, ölçek ya da tile kuralı ortak dönüşümü sınırlar.
+Üyelerden biri hard pin veya paylaşılan noktalarla korunuyorsa grup
+yerinde kalır.
+
+Stack için **Stack master** ve **Stack bake policy** seç. **Preview stack**
+kaynak mesh üzerindeki eş yönlü ve katı dönüşümle eşleşen yüzleri
+hizalar. Ters UV yönü önce **Mirror** ile uyumlu hâle getirilebilir.
+Hizalama UV nokta kimliklerini, hard pin'leri ve tile kısıtlarını korur.
+**Apply stack** hizalama ve grup kaydını tek Undo adımında yazar.
+**Cancel stack** ve Esc önizlemeyi kaldırır.
+
+**UV Quality → Stack validation**, onaylanan yüz eşleşmelerini, ortak
+boyama yerleşimini ve bake politikasını gösterir. **Master island**
+ileride bake kaynağı olarak ana adayı belirler. **Unstack for unique
+bakes**, her ada için ayrı hedef gerektiğini kaydeder. Texture Paint ve
+Bake bu politikayı P3 ve P4'te kullanacaktır. Quality ve Pack, yalnız
+eşleşmesi doğrulanmış stack yüz çiftlerinin örtüşmesine izin verir.
+Stack paketlemede tek alan kaplar. Başka adaların çakışması rapora girer.
+
+Kanalın mevcut v1 **packing** kaydı, grup türünü, kalıcı yüz kimliklerini
+ve stack için ana yüz ile karşılık gelen köşe sırasını saklar. Kesme,
+birleştirme veya koordinat düzenlemesi stack eşleşmesini bozarsa muafiyet
+kalkar. **Dissolve group** grup kaydını kaldırır ve mevcut koordinatları
+korur. GLB düzenlenmiş koordinatları ve mevcut örneklenen dokuyu taşır.
+Düzenlenebilir grup kaydı Chorono proje JSON'unda saklanır.
+
+P2'de mip boşluğu, süre sınırı veya Stop sonrası en iyi geçerli önizleme,
+seed ile tekrar üretim ve Headus karşılaştırması sıradadır.

@@ -4,12 +4,14 @@ import { assertUvResolution } from '../uvMetricSpace'
 import type { UvTopology } from '../uvTopology'
 import { validateUvCoordinateEdit } from '../validateUvCoordinateEdit'
 import { buildUvPackCharts, type UvPackChart } from './uvPackCharts'
-import { searchUvPack, type UvPackItem, type UvPackPlacement } from './searchUvPack'
-import { packRectangle, scalePackShape, uvPackShape, type PackRect } from './uvPackGeometry'
+import { searchUvPack, type UvPackPlacement } from './searchUvPack'
+import { unionPackShapes, uvPackShape, type PackRect } from './uvPackGeometry'
 import { PACK_PIXEL_TOLERANCE, validateUvPack, type PackFootprint, type PackGap } from './validateUvPack'
 import { buildUvPackBins, packHolePolicy, type UvPackDestination } from './uvPackBins'
 import { uvPackPivot, uvPackPointTransform } from './uvPackPlacement'
 import { uvPackPolicyIndex, uvPackTiles, validUvPacking, type UvPackingSource } from './uvPackingSource'
+import { buildUvPackUnits, compileUvPackUnit, scopeUvPackGroups, type UvPackProtection } from './uvPackUnits'
+import { inspectUvStacks } from './uvStackAdmission'
 
 export interface UvPackOptions {
   readonly profile: 'contour' | 'rectangle'
@@ -51,13 +53,14 @@ export interface UvPackTransfer {
 
 export interface UvPackResult extends UvCornerEdit {
   readonly placements: readonly UvPackPlacement[]
-  readonly protected: readonly { readonly id: string; readonly reason: NonNullable<UvPackChart['fixed']> }[]
+  readonly protected: readonly { readonly id: string; readonly reason: UvPackProtection }[]
   readonly attempts: number
   readonly minimumGap?: PackGap
   readonly edgeClearance: number
   readonly placedCoverage: number
   readonly tiles: readonly UvPackTileReport[]
   readonly transfers: readonly UvPackTransfer[]
+  readonly groups?: readonly { readonly id: string; readonly kind: 'rigid' | 'stack'; readonly members: readonly string[]; readonly tile: number }[]
   readonly region?: PackRect
   readonly reserved: readonly PackRect[]
 }
@@ -74,71 +77,91 @@ export function planUvPack({ topology, faceIds, pins, packing, resolution, optio
   if (!Number.isInteger(rasterCell) || rasterCell < 1 || rasterCell > 512) throw new Error('Choose a raster cell size from 1 to 512 pixels.')
   if (!Number.isFinite(scale) || scale < .01 || scale > 4) throw new Error('Choose a UV pack scale between 1% and 400%.')
   const tileSizes = uvPackTiles(packing, resolution)
-  const charts = buildUvPackCharts(topology, faceIds, pins, tileSizes, uvPackPolicyIndex(packing))
-  const active = charts.filter(chart => !chart.fixed)
+  const scope = scopeUvPackGroups(topology, faceIds, packing?.groups)
+  const charts = buildUvPackCharts(topology, scope.faceIds, pins, tileSizes, uvPackPolicyIndex(packing))
+  const units = buildUvPackUnits(charts, scope.groups)
+  const active = units.filter(unit => !unit.fixed)
   if (!active.length) throw new Error('Select movable UV islands. Hard pins and shared points protect their islands.')
-  const protectedCharts = charts.flatMap(({ id, fixed }) => fixed ? [{ id, reason: fixed }] : [])
-  const bins = buildUvPackBins(tileSizes, charts.filter(chart => chart.fixed), options)
+  const fixed = units.filter(unit => unit.fixed)
+  const protectedCharts = fixed.flatMap(unit => unit.members.map(chart => ({ id: chart.id, reason: chart.fixed ?? 'group constraint' as const })))
+  const obstacles = fixed.flatMap(unit => unit.kind === 'stack' ? unit.members.slice(0, 1) : unit.members)
+  const bins = buildUvPackBins(tileSizes, obstacles, options)
   const byTile = new Map(bins.map(bin => [bin.tile, bin]))
-  const moving = active.map(chart => buildPackItem(chart, Array.from(byTile.keys()), options))
+  const destinations = Array.from(byTile.keys())
+  const moving = active.map(unit => compileUvPackUnit(unit, destinations, options))
+  const scales = new Map(moving.map(({ id, factor }) => [id, factor]))
   const { placements, attempts } = searchUvPack({ moving, bins, gap, rasterCell })
   if (!placements) throw new Error(`No complete ${profile} layout found at ${scale === 1 ? 'the current texel density' : 'the requested texel scale'} (${attempts.toLocaleString('en-US')} trials).`)
 
-  const byId = new Map(active.map(chart => [chart.id, chart]))
-  const corners: Record<string, UvPoint> = {}, points: Record<string, UvPoint> = {}
-  const pinPatch: Record<string, UvPin> = { ...pins }
-  let movedPins = false
-  const footprints = new Map<number, PackFootprint[]>()
+  const byId = new Map(active.map(unit => [unit.id, unit]))
+  const patch: PackPatch = { corners: {}, points: {}, pins: { ...pins }, movedPins: false }
+  const footprints = new Map<number, PlacedUnit[]>()
   const transfers: UvPackTransfer[] = []
+  const islandPlacements: UvPackPlacement[] = [], groups: NonNullable<UvPackResult['groups']>[number][] = []
   for (const placement of placements) {
-    const chart = byId.get(placement.id)!, target = byTile.get(placement.tile)!
-    const { corners: chartCorners, triangles, source, policy, id } = chart
-    const factor = policy.scale ? 1 : scale
-    const map = uvPackPointTransform(placement, source, target, factor)
-    for (const corner of chartCorners) {
-      const uv = map(corner.uv)
-      if (uv[0] !== corner.uv[0] || uv[1] !== corner.uv[1]) {
-        corners[corner.id] = uv
-        points[corner.pointId] = uv
-      }
-      const pin = pins[corner.id]
-      if (pin?.weight !== undefined) {
-        const coord = map(pin.uv)
-        if (coord[0] !== pin.uv[0] || coord[1] !== pin.uv[1]) {
-          pinPatch[corner.id] = { ...pin, uv: coord }
-          movedPins = true
-        }
-      }
+    const unit = byId.get(placement.id)!, target = byTile.get(placement.tile)!, factor = scales.get(unit.id)!
+    const pieces = unit.members.map(chart => {
+      islandPlacements.push({ ...placement, id: chart.id })
+      if (chart.source.tile !== target.tile || factor !== 1)
+        transfers.push({ id: chart.id, from: chart.source.tile, to: target.tile, scale: factor })
+      return stagePackMember(chart, placement, target, factor, patch, pins)
+    })
+    let insideGap: PackGap | undefined
+    if (unit.kind !== 'island') {
+      groups.push({ id: unit.id, kind: unit.kind, members: unit.members.map(chart => chart.id), tile: target.tile })
+      if (unit.kind === 'rigid') insideGap = validateUvPack(pieces.map(({ id, shape }) => ({ id, shape: packHolePolicy(shape, options.allowHoles) })),
+        [], target.region, gap, border).minimumGap
     }
-    const shape = uvPackShape(triangles.map(triangle => ({ ...triangle, uv: [map(triangle.uv[0]), map(triangle.uv[1]), map(triangle.uv[2])] })),
-      target.resolution, target.origin)
-    if (!shape) throw new Error(`Packed UV island ${id} has no usable area.`)
-    verifyTilePlacement(chart, placement, map, factor, shape.area)
+    const shape = unit.kind === 'stack' ? pieces[0].shape : unionPackShapes(pieces.map(piece => piece.shape))
     const list = footprints.get(target.tile) ?? []
-    list.push({ id, shape })
+    list.push({ id: unit.id, shape, islands: pieces.length, insideGap })
     footprints.set(target.tile, list)
-    if (source.tile !== target.tile || factor !== 1) transfers.push({ id, from: source.tile, to: target.tile, scale: factor })
   }
   const validation = verifyDestinationBins(bins, footprints, options)
-  validateUvCoordinateEdit(topology, corners)
-  if (!Object.keys(points).length) throw new Error('The UV islands already match this packed layout.')
-  return { corners, points, pins: movedPins ? pinPatch : undefined, placements, protected: protectedCharts,
-    attempts, ...validation, transfers, region, reserved }
+  const stacks = inspectUvStacks(topology, packing?.groups, patch.corners)
+  if (groups.some(({ kind, id }) => kind === 'stack' && !stacks.statuses.some(status => status.id === id && status.valid)))
+    throw new Error('Packing would break an approved UV stack.')
+  validateUvCoordinateEdit(topology, patch.corners, {}, stacks.allow)
+  if (!Object.keys(patch.points).length) throw new Error('The UV islands already match this packed layout.')
+  return { corners: patch.corners, points: patch.points, pins: patch.movedPins ? patch.pins : undefined, placements: islandPlacements,
+    protected: protectedCharts, attempts, ...validation, transfers, region, reserved, ...(groups.length ? { groups } : {}) }
 }
 
-/** Compile independent rotation, scale, center and tile requirements before
- * starting search. An allowed tile list intersects the requested bins. */
-function buildPackItem(chart: UvPackChart, destinations: readonly number[], options: UvPackOptions): UvPackItem {
-  const { id, policy, source } = chart
-  const tiles = destinations.filter(tile => (policy.tile === undefined || policy.tile === tile)
-    && (!policy.allowed || policy.allowed.includes(tile)) && (!policy.position || tile === source.tile))
-  if (!tiles.length) throw new Error(`No requested tile satisfies the pack locks for UV island ${id}.`)
-  const factor = policy.scale ? 1 : options.scale ?? 1
-  const scaled = scalePackShape(chart.shape, factor)
-  const shape = options.profile === 'rectangle' ? packRectangle(scaled.bounds) : packHolePolicy(scaled, options.allowHoles)
-  const pivot = uvPackPivot(chart.shape.bounds)
-  const anchor = policy.position ? { at: pivot, from: uvPackPivot(scaled.bounds) } : undefined
-  return { id, shape, tiles, anchor, turns: options.rotate && !policy.rotation ? [0, 1, 2, 3] : [0] }
+interface PackPatch {
+  readonly corners: Record<string, UvPoint>
+  readonly points: Record<string, UvPoint>
+  readonly pins: Record<string, UvPin>
+  movedPins: boolean
+}
+
+interface PlacedUnit extends PackFootprint { readonly islands: number; readonly insideGap?: PackGap }
+
+/** Transform one chart with its unit's map. The edit retains true corner
+ * ownership and validates its own locks and exact destination pixel area. */
+function stagePackMember(chart: UvPackChart, placement: UvPackPlacement, target: UvPackDestination, factor: number,
+  patch: PackPatch, pins: Readonly<Record<string, UvPin>>): PackFootprint {
+  const { id, source, triangles } = chart
+  const map = uvPackPointTransform(placement, source, target, factor)
+  for (const corner of chart.corners) {
+    const uv = map(corner.uv)
+    if (uv[0] !== corner.uv[0] || uv[1] !== corner.uv[1]) {
+      patch.corners[corner.id] = uv
+      patch.points[corner.pointId] = uv
+    }
+    const pin = pins[corner.id]
+    if (pin?.weight !== undefined) {
+      const coord = map(pin.uv)
+      if (coord[0] !== pin.uv[0] || coord[1] !== pin.uv[1]) {
+        patch.pins[corner.id] = { ...pin, uv: coord }
+        patch.movedPins = true
+      }
+    }
+  }
+  const shape = uvPackShape(triangles.map(triangle => ({ ...triangle, uv: [map(triangle.uv[0]), map(triangle.uv[1]), map(triangle.uv[2])] })),
+    target.resolution, target.origin)
+  if (!shape) throw new Error(`Packed UV island ${id} has no usable area.`)
+  verifyTilePlacement(chart, placement, map, factor, shape.area)
+  return { id, shape }
 }
 
 /** Check exact authored locks and pixel-area conservation after conversion
@@ -162,7 +185,7 @@ function verifyTilePlacement(chart: UvPackChart, placement: UvPackPlacement, map
 
 /** Validate the placed shapes per destination, counting only used target
  * bins for coverage and reporting gaps in each bin's own pixels. */
-function verifyDestinationBins(bins: readonly UvPackDestination[], footprints: ReadonlyMap<number, readonly PackFootprint[]>, options: UvPackOptions) {
+function verifyDestinationBins(bins: readonly UvPackDestination[], footprints: ReadonlyMap<number, readonly PlacedUnit[]>, options: UvPackOptions) {
   const tiles: UvPackTileReport[] = []
   let area = 0, capacity = 0, edgeClearance = Infinity, minimumGap: PackGap | undefined
   for (const bin of bins) {
@@ -171,12 +194,14 @@ function verifyDestinationBins(bins: readonly UvPackDestination[], footprints: R
     const exact = moved.map(({ id, shape }) => ({ id, shape: packHolePolicy(shape, options.allowHoles) }))
     const validation = validateUvPack(exact, bin.actualObstacles, bin.region, options.gap, options.border)
     const [l, b, r, t] = bin.region
-    const gap = validation.minimumGap
+    let gap = validation.minimumGap
+    for (const { insideGap } of moved) if (insideGap && (!gap || insideGap.pixels < gap.pixels)) gap = insideGap
     area += moved.reduce((sum, item) => sum + item.shape.area, 0)
     capacity += (r - l) * (t - b)
     edgeClearance = Math.min(edgeClearance, validation.edgeClearance)
     if (gap && (!minimumGap || gap.pixels < minimumGap.pixels)) minimumGap = gap
-    tiles.push({ tile: bin.tile, resolution: bin.resolution, count: moved.length, ...validation })
+    tiles.push({ tile: bin.tile, resolution: bin.resolution, count: moved.reduce((sum, unit) => sum + unit.islands, 0),
+      ...validation, minimumGap: gap })
   }
   return { tiles, edgeClearance, minimumGap, placedCoverage: area / capacity }
 }

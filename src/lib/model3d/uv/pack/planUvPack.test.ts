@@ -7,7 +7,10 @@ import { packRectangle, rotatePackShape, translatePackShape, uvPackShape } from 
 import { rasterizePackShape, UvPackRaster } from './UvPackRaster'
 import { searchUvPack } from './searchUvPack'
 import { validateUvPack } from './validateUvPack'
-import { setUvPackPolicy, setUvPackTile, uvPackPolicyForFaces, uvPackPolicyIndex, validUvPacking } from './uvPackingSource'
+import { inspectUvQuality } from '../quality/inspectUvQuality'
+import { createUvRigidGroup } from './uvPackGroups'
+import { planUvStack } from './planUvStack'
+import { setUvPackGroups, setUvPackPolicy, setUvPackTile, uvPackPolicyForFaces, uvPackPolicyIndex, validUvPacking } from './uvPackingSource'
 import { uvTileForPoints } from '../uvTiles'
 
 const resolution = [4096, 4096] as const
@@ -180,5 +183,82 @@ describe('UV contour packing', () => {
     expect(uvPackPolicyForFaces(index, ['f1']).tile).toBe(1002)
     expect(() => uvPackPolicyForFaces(index, ['f0', 'f1'])).toThrow('conflicting tile locks')
     expect(validUvPacking({ ...packing, tiles: {} })).toBe(false)
+  })
+})
+
+
+/** Rebuild the selection graph after an edit while retaining point ownership. */
+function applyPoints(topology: ReturnType<typeof buildUvTopology>, patch: Readonly<Record<string, UvPoint>> = {}) {
+  const faces = Array.from(topology.faces.values())
+  const points = Object.fromEntries(faces.flatMap(face => face.corners.map(corner => [
+    corner.pointId, patch[corner.pointId] ?? corner.uv,
+  ])))
+  return buildUvTopology(faces, { id: 'uv_test', set: 0, name: 'UV0', points }, item => `p${item.vertexId.slice(1)}`)
+}
+
+describe('UV packing groups', () => {
+  it('expands a partial rigid selection and preserves its shared transform and internal clearance', () => {
+    const source = fixture([rect(400, 350, [256, 256]), rect(200, 260, [1024, 576]), rect(160, 160, [2048, 2048])])
+    const group = createUvRigidGroup(source.topology, [], ['i0', 'i2'])
+    const packing = setUvPackGroups(undefined, [group])
+    const result = planUvPack({ ...source, packing, faceIds: ['f2'], options })
+    expect(result.groups).toEqual([{ id: group.id, kind: 'rigid', members: ['i0', 'i2'], tile: 1001 }])
+    expect(result.protected).toEqual([{ id: 'i4', reason: 'unselected' }])
+    const delta = (point: string, [u, v]: UvPoint) => result.points![point].map((value, axis) => value - [u, v][axis] / 4096)
+    expect(delta('p0', [256, 256])).toEqual(delta('p4', [1024, 576]))
+    expect(result.placedCoverage).toBe((400 * 350 + 200 * 260) / 4096 ** 2)
+    expect(() => planUvPack({ ...source, packing, faceIds: ['f2'], options: { ...options, gap: 370 } }))
+      .toThrow('gap between its members')
+  })
+
+  it('allows another island in the space between rigid members with the contour profile', () => {
+    const source = fixture([rect(512, 512, [256, 256]), rect(512, 512, [2816, 256]), rect(1700, 400)])
+    const packing = setUvPackGroups(undefined, [createUvRigidGroup(source.topology, [], ['i0', 'i2'])])
+    const region = [0, 0, 3100 / 4096, 600 / 4096] as const
+    const result = planUvPack({ ...source, packing, options: { ...options, region } })
+    expect(result.placements).toHaveLength(3)
+    expect(result.points!.p8[0]).toBeGreaterThan(result.points!.p0[0] + 512 / 4096)
+    expect(result.points!.p8[0] + 1700 / 4096).toBeLessThan(result.points!.p4[0])
+    expect(() => planUvPack({ ...source, packing, options: { ...options, region, profile: 'rectangle' } }))
+      .toThrow('No complete rectangle layout')
+  })
+
+  it('validates authored stack overlap pairwise, packs its master footprint once and exposes stale stacks', () => {
+    const source = fixture([rect(500, 400, [256, 256]), rect(500, 400, [1300, 700]), rect(100, 140, [2200, 700])])
+    const edit = planUvStack({ ...source, islands: ['i2', 'i0'], master: 'i0', bake: 'unique' })
+    expect(Object.keys(edit.points!).sort()).toEqual(['p4', 'p5', 'p6', 'p7'])
+    const packing = edit.packing!
+    const topology = applyPoints(source.topology, edit.points)
+    const quality = { ...source, topology, anisotropyLimit: 2 }
+    expect(inspectUvQuality(quality).overlap.pairs).toHaveLength(2)
+    expect(inspectUvQuality({ ...quality, packing }).overlap.pairs).toHaveLength(0)
+    expect(inspectUvQuality({ ...quality, packing }).stacks).toMatchObject([{ master: 'i0', members: 2, bake: 'unique', valid: true }])
+    const result = planUvPack({ ...source, topology, packing, options, faceIds: ['f3'] })
+    expect(result.placements.map(({ id }) => id)).toEqual(['i0', 'i2'])
+    expect(result.points?.p0).toEqual(result.points?.p4)
+    expect(result.placedCoverage).toBe(500 * 400 / 4096 ** 2)
+
+    const collision = applyPoints(topology, { p8: [300 / 4096, 300 / 4096] })
+    const report = inspectUvQuality({ ...quality, topology: collision, packing })
+    expect(report.stacks?.[0].valid).toBe(true)
+    expect(report.overlap.faceIds).toEqual(expect.arrayContaining(['f0', 'f2', 'f4']))
+    expect(report.overlap.pairs.every(({ a, b }) => Number(a.slice(1)) >= 4 || Number(b.slice(1)) >= 4)).toBe(true)
+
+    const stale = applyPoints(topology, { p4: [260 / 4096, 260 / 4096] })
+    const staleReport = inspectUvQuality({ ...quality, topology: stale, packing })
+    expect(staleReport.stacks?.[0].valid).toBe(false)
+    expect(staleReport.overlap.pairs.length).toBeGreaterThan(0)
+    expect(() => planUvPack({ ...source, topology: stale, packing, options })).toThrow('is stale')
+  })
+
+  it('requires congruent source geometry and respects hard pins and tile locks when aligning a stack', () => {
+    const source = fixture([rect(500, 400), rect(500, 400, [1200, 800])])
+    const choice = { islands: ['i0', 'i2'], master: 'i0', bake: 'master' as const }
+    expect(() => planUvStack({ ...source, ...choice, pins: { c6: { uv: [1200 / 4096, 800 / 4096] } } }))
+      .toThrow('hard UV pin')
+    const locked = setUvPackPolicy(setUvPackTile(undefined, 1002, [1024, 1024]), ['f2', 'f3'], { allowed: [1002] })
+    expect(() => planUvStack({ ...source, ...choice, packing: locked })).toThrow('pack locks')
+    expect(() => planUvStack({ ...fixture([rect(500, 400), rect(500, 410, [1200, 800])]), ...choice }))
+      .toThrow('matching source topology and rigid geometry')
   })
 })

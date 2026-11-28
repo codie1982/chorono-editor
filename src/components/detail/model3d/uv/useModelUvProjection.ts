@@ -12,6 +12,7 @@ import { uvSolverWorker } from '@/lib/model3d/uv/UvSolverWorkerClient'
 import type { UvRelaxOptions } from '@/lib/model3d/uv/unwrap/relaxModelUv'
 import type { UvBrushSettings } from '@/lib/model3d/uv/unwrap/planUvBrush'
 import type { UvPackOptions } from '@/lib/model3d/uv/pack/planUvPack'
+import type { UvStackBake } from '@/lib/model3d/uv/pack/uvPackGroups'
 import type { UvPackingSource } from '@/lib/model3d/uv/pack/uvPackingSource'
 import type { UvSolverRequest, UvSolverResult } from '@/lib/model3d/uv/uvSolverTask'
 import type { UvUnwrapMethod, UvUnwrapResult } from '@/lib/model3d/uv/unwrap/unwrapModelUv'
@@ -30,6 +31,7 @@ type SolveSettings =
   | { kind: 'relax'; options: UvRelaxOptions }
   | { kind: 'brush'; settings: UvBrushSettings; samples: readonly UvPoint[]; resolution?: UvPoint }
   | { kind: 'pack'; options: UvPackOptions }
+  | { kind: 'stack'; islands: readonly string[]; master: string; bake: UvStackBake }
   | { kind: 'stitch'; edges: readonly string[]; options: UvStitchOptions }
   | { kind: 'weld'; selection: UvWeldSelection; placement: UvWeldPlacement; bias: number }
   | { kind: 'density'; islands: readonly string[]; method: UvDensityMethod }
@@ -127,7 +129,7 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
     const draw = source === drawn ? applied : write(drawn, edit)
     model.playback.handlePause()
     setPending({ scope, basis, applied, draw, result,
-      solverContext: result.kind === 'brush' || result.kind === 'pack' ? { selected, aspect: frame.aspect } : undefined })
+      solverContext: result.kind === 'brush' || result.kind === 'pack' || result.kind === 'stack' ? { selected, aspect: frame.aspect } : undefined })
   }
   const live = useModelUvLiveUnwrap({
     draft, basis, scope, enabled: liveEnabled, disabled: disabled || brushEnabled || !!solving || !!active && active.result.kind !== 'live-unwrap',
@@ -175,6 +177,7 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
         case 'brush': task = { kind, request: { ...request, resolution: settings.resolution ?? frame.aspect ?? [1024, 1024],
           settings: settings.settings, samples: settings.samples } }; break
         case 'pack': task = { kind, request: { ...request, packing: query.packing, resolution: frame.aspect ?? [1024, 1024], options: settings.options } }; break
+        case 'stack': task = { kind, request: { ...request, packing: query.packing, islands: settings.islands, master: settings.master, bake: settings.bake } }; break
         case 'stitch': task = { kind, request: { ...request, edges: settings.edges, options: settings.options } }; break
         case 'weld': task = { kind, request: { ...request, selection: settings.selection, placement: settings.placement, bias: settings.bias } }; break
         case 'density':
@@ -208,7 +211,7 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
     if (!active || draft.isTransactionActive() || draft.getCommittedScene() !== active.basis) return
     const { result } = active
     if (result.kind === 'live-unwrap' && !live.state?.canApply) return
-    const label = { projection: 'Project UV faces', unwrap: 'Unwrap UV faces', relax: 'Relax UV faces', brush: 'Brush UV points', pack: 'Pack UV islands', stitch: 'Stitch UV edges', weld: 'Weld UV points', transform: 'Transform UVs', density: 'Scale UV texel density', 'live-unwrap': 'Move UV pin and unwrap' }
+    const label = { projection: 'Project UV faces', unwrap: 'Unwrap UV faces', relax: 'Relax UV faces', brush: 'Brush UV points', pack: 'Pack UV islands', stack: 'Stack UV islands', stitch: 'Stitch UV edges', weld: 'Weld UV points', transform: 'Transform UVs', density: 'Scale UV texel density', 'live-unwrap': 'Move UV pin and unwrap' }
     model.change(label[result.kind], scene => {
       if (scene !== active.basis) throw new Error('The model changed. Preview the UV edit again.')
       return { ...scene, layers: [{ ...scene.layers[0], model3d: active.applied }] }
@@ -278,6 +281,12 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
       result: active?.result.kind === 'pack' ? active.result.solve : undefined,
       error: failure?.scope === scope && failure.kind === 'pack' ? failure.message : undefined,
     },
+    stack: {
+      preview: (islands: readonly string[], master: string, bake: UvStackBake) => previewSolve({ kind: 'stack', islands, master, bake }),
+      solving: solving === 'stack', stop: () => job.current?.controller.abort(),
+      result: active?.result.kind === 'stack' ? active.result.solve : undefined,
+      error: failure?.scope === scope && failure.kind === 'stack' ? failure.message : undefined,
+    },
     transform: {
       preview: (scope: UvTransformScope, operation: UvTransformOperation) => previewSolve({ kind: 'transform', scope, operation }),
       solving: solving === 'transform',
@@ -297,7 +306,7 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
 }
 
 /** These isolated UV tools claim Escape for their preview or worker. */
-function hasUvEscape(kind?: string): boolean { return kind === 'transform' || kind === 'brush' || kind === 'pack' }
+function hasUvEscape(kind?: string): boolean { return kind === 'transform' || kind === 'brush' || kind === 'pack' || kind === 'stack' }
 
 /** Unwrap validates all written faces with positive winding. Replace only
  * complete solved faces, including a Live Unwrap island's implicit scope. */
