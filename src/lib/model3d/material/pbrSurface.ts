@@ -60,15 +60,19 @@ export function cloneMaterialForPose(source: Material): Material {
   return material
 }
 
+/** Resolve how PBR and its shadow passes interpret alpha. An explicit mask
+ * takes precedence over animated opacity. Legacy imports provide defaults. */
+export function pbrAlphaMode(surface: PbrSurface, baseline?: MeshStandardMaterial): NonNullable<PbrSurface['alphaMode']> {
+  return surface.alphaMode === 'mask' ? 'mask'
+    : surface.opacity < 1 ? 'blend'
+    : surface.alphaMode ?? (baseline?.alphaTest ? 'mask' : baseline?.transparent ? 'blend' : 'opaque')
+}
+
 /** Apply one validated, metre-independent surface to a pose-owned Three
  * material. This mutates only the material, never shared textures or geometry.
  * The baseline supplies legacy alpha and sidedness defaults on old scenes. */
 export function applyPbrSurface(material: MeshStandardMaterial, surface: PbrSurface, baseline?: MeshStandardMaterial): void {
-  // Opacity is already a keyable legacy channel. A subunit animated value must
-  // still blend even if an imported opaque baseline was explicitly inventoried.
-  const alphaMode = surface.alphaMode === 'mask' ? 'mask'
-    : surface.opacity < 1 ? 'blend'
-    : surface.alphaMode ?? (baseline?.alphaTest ? 'mask' : baseline?.transparent ? 'blend' : 'opaque')
+  const alphaMode = pbrAlphaMode(surface, baseline)
   const doubleSided = surface.doubleSided ?? (baseline?.side === DoubleSide)
   const transparent = alphaMode === 'blend', alphaTest = alphaMode === 'mask' ? surface.alphaCutoff ?? baseline?.alphaTest ?? .5 : 0
   const side = doubleSided ? DoubleSide : FrontSide

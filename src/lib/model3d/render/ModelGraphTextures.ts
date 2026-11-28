@@ -13,6 +13,7 @@ import { modelTextureInputImage } from '../texture/modelTextureSets'
 import { activeMeshBakeRecords, type ModelTextureStackBinding } from '../texture/modelTextureStackBinding'
 import type { ModelReprojectedImage } from './modelReprojectionBinding'
 import { modelTextureImage } from './modelTextureImage'
+import { attachSparseTexturePages } from './modelSparseTexturePages'
 
 const nativeChannel: Partial<Record<MaterialTexturePortId, MaterialImageChannel>> = { aoMap: 'r', roughnessMap: 'g', metalnessMap: 'b' }
 
@@ -25,22 +26,25 @@ export class ModelGraphTextures {
   private readonly entries = new Map<string, Entry>()
   private readonly used = new Set<string>()
   private readonly staged = new Set<string>()
-  private readonly sampled = new Map<ModelTextureStackBinding | undefined, WeakMap<MaterialTextureSample, Map<MaterialTexturePortId, Texture>>>()
+  private readonly sampled = new Map<ModelTextureStackBinding | undefined, WeakMap<MaterialTextureSample, Map<string, Texture>>>()
   private readonly stackSources = new WeakMap<object, number>()
   private nextStackId = 0
 
   constructor(private readonly sources: readonly Texture[]) {}
 
   /** Resolve one recipe against the owning model's immutable image table.
-   * Color consumers use sRGB, scalar consumers sample undecoded bytes. */
-  resolve(sample: MaterialTextureSample, slot: MaterialTexturePortId, stack?: ModelTextureStackBinding): Texture {
-    const scope = this.sampled.get(stack) ?? new WeakMap<MaterialTextureSample, Map<MaterialTexturePortId, Texture>>()
+   * Color consumers use sRGB, scalar consumers sample undecoded bytes.
+   * CPU graph operands and stock cutout shadow maps require affine sampling. */
+  resolve(sample: MaterialTextureSample, slot: MaterialTexturePortId, stack?: ModelTextureStackBinding, allowSparsePages = true): Texture {
+    const sparse = allowSparsePages && stack?.sampling === 'sparse-pages' && 'layerStack' in sample
+    const key = sparse ? `paged:${slot}` : slot
+    const scope = this.sampled.get(stack) ?? new WeakMap<MaterialTextureSample, Map<string, Texture>>()
     this.sampled.set(stack, scope)
-    const bySlot = scope.get(sample) ?? new Map<MaterialTexturePortId, Texture>()
-    const existing = bySlot.get(slot)
+    const bySlot = scope.get(sample) ?? new Map<string, Texture>()
+    const existing = bySlot.get(key)
     if (existing) return existing
-    const texture = this.resolveRecipe(sample, slot, stack)
-    bySlot.set(slot, texture)
+    const texture = this.resolveRecipe(sample, slot, stack, sparse)
+    bySlot.set(key, texture)
     scope.set(sample, bySlot)
     return texture
   }
@@ -73,12 +77,12 @@ export class ModelGraphTextures {
     })
   }
 
-  private resolveRecipe(sample: MaterialTextureSample, slot: MaterialTexturePortId, stack?: ModelTextureStackBinding): Texture {
+  private resolveRecipe(sample: MaterialTextureSample, slot: MaterialTexturePortId, stack: ModelTextureStackBinding | undefined, sparse: boolean): Texture {
     if ('operation' in sample) return sample.operation === 'mask' ? this.resolveMask(sample, stack) : this.resolveBlend(sample, stack)
     if ('pattern' in sample) return this.resolvePattern(sample)
     if ('layerStack' in sample) {
       if (!stack) throw new Error('Layer Stack Output needs a Texture Set on this material assignment.')
-      return this.resolveLayerStack(stack, sample.layerStack)
+      return this.resolveLayerStack(stack, sample.layerStack, sparse)
     }
     const source = this.sources[sample.image]
     if (!source) throw new Error('A Bitmap node refers to a missing embedded texture.')
@@ -120,16 +124,20 @@ export class ModelGraphTextures {
   /** Bake the current channel into a pose-owned sampler. Ordered immutable
    * layer snapshots isolate edits to this port. UV layout, face coverage
    * and borrowed image revisions also invalidate the generated pixels. */
-  private resolveLayerStack(stack: ModelTextureStackBinding, port: MaterialTexturePortId): Texture {
+  private resolveLayerStack(stack: ModelTextureStackBinding, port: MaterialTexturePortId, sparse: boolean): Texture {
     const layers = (stack.set.layers ?? []).filter(layer => layer.port === port)
     const faces = usesTextureFaceIds(layers) && stack.faces ? [stack.faces.key, stack.faces.topology] : undefined
     const image = this.stackImageKey(stack, modelTextureInputImage(stack.set, port))
     const bakeImages = activeMeshBakeRecords(stack, port)?.map(record => [record.tile, this.stackImageKey(stack, record.assetId)])
-    const key = JSON.stringify(['layerStack', stack.set.id, port, stack.uvSet, stack.tiles,
+    const key = JSON.stringify(['layerStack', stack.set.id, port, stack.uvSet, stack.tiles, sparse,
       layers.map(layer => this.stackId(layer)), faces, image, bakeImages])
-    const layout = textureStackAtlasLayout(stack.tiles)
-    return this.acquire(key, undefined, layout.width * layout.height * 12, texture => {
+    const existing = this.entries.get(key)
+    if (existing) { this.used.add(key); return existing.texture }
+    const layout = textureStackAtlasLayout(stack.tiles, undefined, undefined, sparse)
+    const bytes = layout.width * layout.height * 12 + (layout.pages?.indices.byteLength ?? 0) * 2
+    return this.acquire(key, undefined, bytes, texture => {
       texture.source = new Source(drawTextureStackAtlas(stack, port, layout))
+      attachSparseTexturePages(texture, layout)
       texture.channel = stack.uvSet
       texture.offset.set(...layout.offset)
       texture.repeat.set(...layout.scale)
@@ -141,7 +149,8 @@ export class ModelGraphTextures {
       if (bakeImages?.length && port === 'normalMap') texture.userData.choronoNormalBake = true
       texture.userData.choronoGraphBake = bakeImages?.length
         ? port === 'aoMap' ? 'Cage ambient occlusion bake' : 'Cage normal bake · MikkTSpace'
-        : layout.tiles.length > 1 ? 'Layer Stack Output · UDIM atlas' : 'Layer Stack Output'
+        : layout.pages ? 'Layer Stack Output · sparse UDIM pages'
+          : layout.tiles.length > 1 ? 'Layer Stack Output · UDIM atlas' : 'Layer Stack Output'
     })
   }
 
@@ -163,8 +172,8 @@ export class ModelGraphTextures {
   /** Bake coverage into color alpha using the same red scalar layout as AO.
    * Procedural coverage can be resampled to the color image resolution within the same sampling space. */
   private resolveMask(sample: MaskTextureSample, stack?: ModelTextureStackBinding): Texture {
-    const color = this.resolve(sample.color, 'map', stack)
-    const mask = this.resolve(sample.coverage, 'aoMap', stack)
+    const color = this.resolve(sample.color, 'map', stack, false)
+    const mask = this.resolve(sample.coverage, 'aoMap', stack, false)
     const { first, second, dimensions, count } = alignedImages(color, mask, 'pattern' in sample.coverage)
     return this.acquire(JSON.stringify(['mask', color.id, mask.id]), color, count * 16, texture => {
       const { width, height } = dimensions
@@ -185,7 +194,7 @@ export class ModelGraphTextures {
   /** Evaluate an image blend once per source/parameter combination. Both image
    * inputs must share dimensions and sampling space for an exact texel pairing. */
   private resolveBlend(sample: BlendTextureSample, stack?: ModelTextureStackBinding): Texture {
-    const input = (value: MaterialTextureInput) => isMaterialTextureSample(value) ? this.resolve(value, 'map', stack) : value
+    const input = (value: MaterialTextureInput) => isMaterialTextureSample(value) ? this.resolve(value, 'map', stack, false) : value
     const a = input(sample.first), b = input(sample.second)
     const template = a instanceof Texture ? a : b instanceof Texture ? b : undefined
     const { first, second, dimensions, count } = alignedImages(a instanceof Texture ? a : undefined, b instanceof Texture ? b : undefined)

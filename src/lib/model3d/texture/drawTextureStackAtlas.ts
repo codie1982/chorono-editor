@@ -4,13 +4,14 @@ import { modelTextureCanvas, readModelTexturePixels } from './modelTexturePixels
 import { modelTextureInputImage } from './modelTextureSets'
 import { activeMeshBakeRecords, type ModelTextureStackBinding } from './modelTextureStackBinding'
 import { rasterTextureLayers } from './rasterTextureLayers'
-import type { textureStackAtlasLayout } from './textureStackAtlas'
+import type { TextureStackAtlasLayout } from './textureStackAtlas'
 
 /** Composite each declared texture into its own atlas cell. Borrow the
  * linked image for tile 1001. The caller owns the sole returned canvas.
- * Rendering and GLB sampling use the same atlas and affine transform. */
+ * Accepts affine or compact tile placement. The empty region keeps the
+ * same background for dense holes and the sparse fallback sample. */
 export function drawTextureStackAtlas(binding: ModelTextureStackBinding, port: MaterialTexturePortId,
-  layout: ReturnType<typeof textureStackAtlasLayout>) {
+  layout: TextureStackAtlasLayout) {
   const { canvas, context } = modelTextureCanvas(layout.width, layout.height)
   const id = modelTextureInputImage(binding.set, port), image = id ? binding.image(id) : undefined
   if (id && !image) throw new Error('The Texture Set source image is unavailable.')

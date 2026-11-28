@@ -1282,3 +1282,68 @@ Açılan halkada Preview, Cancel, Apply, Undo ve
 Redo ile Checker görünümü ve GLB geometri/UV karşılaştırması doğrulandı.
 Tip kontrolü, MCP ve üretim derlemeleri tamamlandı. Tam regresyonda
 650 dosyada 4544 test geçti.
+
+## P5 sekizinci teslim · Seyrek UDIM sayfaları
+
+WebGL2, Texture Set'in doğrudan Layer Stack Output bağlantılarında,
+tile'ların UV sınır dikdörtgeninin yarısından fazlası boşsa veya sınır
+yoğun atlası aşıyorsa fiziksel sayfaları sıkı yerleştirir. Mevcut
+tile bileştirme kodu renk, skaler ve bake verilerini aynı kurallarla
+üretir. Shader her fragmanın mesh UV'sinden UDIM adresini hesaplar.
+R8 sayfa tablosu fiziksel konumu verir. Filtre örneği sayfanın son
+texel merkezinde sınırlanır. Boş UDIM, ilgili kanalın mevcut boş
+atlas değerini kullanır.
+
+Sahne dosyasındaki UV'ler ve Texture Set değişmez. Sayfa tablosu
+ve fiziksel yerleşim poz doku önbelleğine aittir. Katman düzenlemesi
+yalnız değişen kanalın fiziksel dokusunu yeniden üretir. Diskte
+alt tile chunk'ları, kirli sayfa yükleme ve LRU yerleşimi bu adımın
+devamıdır. Clustered WebGPU, sayfalı bir malzeme gördüğünde mevcut
+WebGL2 yoluna döner.
+
+**GLB** ve CPU'da bileştirilen Mix, Composite ve Mask operatörleri
+affine atlası kullanır. Alpha Cutout Base Color da standart gölge
+örneklemesini korumak için affine atlas kullanır. Seyrek viewport
+eski affine sınırı aşan bir dizilimi gösterebilir. GLB ön kontrolü
+bu durumda tile aralığı uyarısı gösterir.
+
+Üretim editöründe Apple M2 üzerinde Chromium ve ANGLE Metal kullanıldı.
+1001, 1010, 1231 ve 1240 tile'larına boyanan dört renk doğru
+panellerde ölçüldü. Tablodaki iki yerleşim aynı üretim derlemesinde
+dönüşümlü çalıştırıldı. Yoğun kontrol için yalnızca örnekleme profili
+testte affine atlasa ayarlandı. Base Color ve Roughness açıkken her
+profil beş yeni tarayıcı bağlamında yüklendi. Her bağlamda Base Color
+katmanı yedi kez açılıp kapatıldı. Yoğun tahsis `2c96ed4e` tabanındaki
+ayrı ölçümle eşleşti. Yoğun atlas kanal başına 2040 × 2040
+ve tile başına 204 × 85 piksel. Sayfalı doku kanal başına 1024 × 1025
+ve tile başına 512 × 512 piksel. İki shader kanalı 240 baytlık R8
+tablosunu paylaşır.
+
+| Ölçüm | Yoğun atlas | Seyrek sayfalar |
+| --- | ---: | ---: |
+| GPU doku tahsisi, iki kanal (MiB) | 31,75 | 8,01 |
+| İlk GPU yüklemesi, medyan (ms) | 53,0 | 14,9 |
+| İlk viewport çizimi, medyan (ms) | 430,7 | 454,5 |
+| Base Color düzenlemesinde GPU aktarımı (MiB) | 15,88 | 4,00 |
+| Düzenleme sonrası GPU yüklemesi, medyan (ms) | 10,1 | 4,6 |
+| Düzenleme sonrası viewport çizimi, medyan (ms) | 108,3 | 161,0 |
+
+Doku tahsisi WebGL2 iç formatı ve boyutundan hesaplanmıştır.
+GPU yüklemesi, her `texSubImage2D` çağrısının etrafında
+`gl.finish()` ile çevrelenmiş duvar saati süresinin toplamıdır.
+Viewport süresi tıklamadan iki animation frame sonrasına kadar
+geçen süreyi içerir. Tahsis ve aktarım değerleri ölçülen doku kaynaklarını
+kapsar. Bu sahnede GPU aktarımı hızlandı. Daha yüksek çözünürlüklü
+sayfalarla ilk çizim ve katman düzenlemesi medyanları yükseldi.
+
+24051 ve 24060 tile'larının 2305. satırda bulunduğu ikinci sahne
+de doğru panelleri çizdi. GPU doku tahsisi
+8,03 MiB olarak ölçüldü.
+Bu sahnede GLB ön kontrolü affine atlas sınırını bildirdi.
+Dört tile'lı karşılaştırma sahnesinin GLB çıktısı tabanla bayt
+düzeyinde eşleşti. Boş tile ve sayfa sınırı renkleri ayrı
+WebGL2 piksel okumasıyla doğrulandı.
+
+650 dosyada 4547 regresyon testi geçti. MCP derlemesi, TypeScript
+kontrolü ve Next üretim derlemesinin compile ve generate aşamaları
+tamamlandı.

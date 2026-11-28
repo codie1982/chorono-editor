@@ -8,6 +8,7 @@ import { evaluateMaterialGraph } from '../../material/evaluateMaterialGraph'
 import { evaluateMaterialTextureGraph } from '../../material/evaluateMaterialTextureGraph'
 import { MATERIAL_TEXTURE_PORTS, type MaterialTexturePortId } from '../../material/materialGraph'
 import { assertGraphTextureUv, ModelGraphTextures } from '../../render/ModelGraphTextures'
+import { applySparseTexturePages } from '../../render/modelSparseTexturePages'
 import { bindModelReprojections } from '../../render/modelReprojectionBinding'
 import { hasModelMeshBakes } from '../../texture/modelTextureSets'
 import { usesTextureFaceIds } from '../../texture/textureFaceIds'
@@ -15,7 +16,7 @@ import { modelTextureFaceSource, nativeTextureTopology } from '../../render/mode
 import { DEFAULT_PRIMITIVE_UV_ID } from '../../uv/primitiveUvChannels'
 import { modelBakeTargetKey, writeModelBakeTangents } from '../../render/modelBakeTangents'
 import { activeMeshBakeRecords, bindActiveMeshBakes, bindModelTextureStack, modelBaseColorDocumentReady, modelTextureStackHasOutput, type ModelTextureStackContext } from '../../texture/modelTextureStackBinding'
-import { applyPbrSurface } from '../../material/pbrSurface'
+import { applyPbrSurface, pbrAlphaMode } from '../../material/pbrSurface'
 import { primitiveSlotSurface } from './primitiveMaterialSlots'
 
 type TextureBindings = ReadonlyMap<MaterialTexturePortId, Texture>
@@ -107,7 +108,7 @@ export class PrimitiveScene {
       const set = stacks?.setFor({ kind: 'primitive', objectId: object.id, slotId: slot })
       if (surface.graph?.version !== 2 && !hasModelMeshBakes(set) && !set?.baseColorDocument && !set?.reprojections?.length) continue
       const channels = object.uv?.channels ?? [{ id: DEFAULT_PRIMITIVE_UV_ID, name: 'UV0', set: 0, points: {} }]
-      let stack = set && stacks ? bindModelTextureStack(set, channels, stacks.image, stacks.requireImage) : undefined
+      let stack = set && stacks ? bindModelTextureStack(set, channels, stacks.image, stacks.requireImage, stacks.sampling) : undefined
       if (stack && usesTextureFaceIds(stack.set.layers)) stack = { ...stack, faces: modelTextureFaceSource(geometry, stack.uvSet,
         nativeTextureTopology(entry.topology), slot, undefined, { slotId: slot, faceSlots: object.faceSlots }) }
       if (stack && hasModelMeshBakes(stack.set)) stack = bindActiveMeshBakes(stack, modelBakeTargetKey(geometry, stack.uvSet))
@@ -121,7 +122,7 @@ export class PrimitiveScene {
           : id === 'map' && baseColor ? { layerStack: 'map' as const } : graph[id]
         const transfer = id === 'map' || id === 'normalMap' ? transfers?.[id] : undefined
         if (!sample && !transfer) continue
-        const texture = transfer ? this.graphTextures.resolveReprojectedMap(transfer) : this.graphTextures.resolve(sample!, id, stack)
+        const texture = transfer ? this.graphTextures.resolveReprojectedMap(transfer) : this.graphTextures.resolve(sample!, id, stack, id !== 'map' || pbrAlphaMode(surface) !== 'mask')
         assertGraphTextureUv(texture, geometry)
         textures.set(id, texture)
       }
@@ -150,6 +151,7 @@ export class PrimitiveScene {
         const texture = textures?.get(id) ?? null
         if (material[id] !== texture) { material[id] = texture; material.needsUpdate = true }
       }
+      applySparseTexturePages(material)
     }
     mesh.castShadow = shadows; mesh.receiveShadow = shadows
   }

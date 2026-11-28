@@ -7,7 +7,7 @@ import { MODEL_TEXTURE_INPUTS } from '../material/materialTextureInputs'
 import { evaluateMaterialTextureGraph, materialTextureUsesLayerStack } from '../material/evaluateMaterialTextureGraph'
 import { evaluateMaterialGraph } from '../material/evaluateMaterialGraph'
 import type { MaterialTexturePortId } from '../material/materialGraph'
-import { applyPbrSurface, cloneMaterialForPose } from '../material/pbrSurface'
+import { applyPbrSurface, cloneMaterialForPose, pbrAlphaMode } from '../material/pbrSurface'
 import type { ModelMeshMaterialSlots } from '../resources/indexModelMaterialSlots'
 import type { ModelPreparedSource } from '../resources/modelInventory'
 import { assertImportedUvInventory, importedUvChannels } from '../uv/importedUvChannels'
@@ -20,6 +20,7 @@ import { hasModelMeshBakes } from '../texture/modelTextureSets'
 import { usesTextureFaceIds } from '../texture/textureFaceIds'
 import { importedTextureTopology, modelTextureFaceSource } from './modelTextureFaceSource'
 import { ModelPoseUvGeometry } from './ModelPoseUvGeometry'
+import { applySparseTexturePages } from './modelSparseTexturePages'
 
 interface MaterialCopy { material: Material; baseline?: MeshStandardMaterial; reservation?: ResourceReservation }
 interface MeshBinding { mesh: Mesh; geometry: BufferGeometry; originals: readonly Material[]; wasArray: boolean; binding?: ModelMeshMaterialSlots }
@@ -92,7 +93,7 @@ export class ModelPoseMaterials {
             kind: 'imported', instanceId, revision: this.source.inventory.revision, nodeId: binding.ownerId, meshId: binding.meshId, slotId: slot.id,
           }) : undefined
           const set = !selected.graph || hasModelMeshBakes(owned) || owned?.reprojections?.length || owned?.baseColorDocument ? owned : undefined
-          const stack = set && stacks ? bindModelTextureStack(set, channels, stacks.image, stacks.requireImage) : undefined
+          const stack = set && stacks ? bindModelTextureStack(set, channels, stacks.image, stacks.requireImage, stacks.sampling) : undefined
           const graph = selected.graph ?? evaluateMaterialTextureGraph(selected.surface?.graph, selected.uniform,
             port => modelTextureStackHasOutput(stack, port)).output
           return { original, originalId, id, sets, channels, surface: selected.surface,
@@ -133,7 +134,7 @@ export class ModelPoseMaterials {
               importedTextureTopology(this.source.inventory.revision, binding.ownerId, binding.meshId),
               stack.set.assignment.slotId, wasArray ? materialIndex : undefined),
           } : stack
-          const textures = this.prepareTextures(surface, output, sets, boundStack, transfer)
+          const textures = this.prepareTextures(surface, output, sets, boundStack, transfer, !!surface && pbrAlphaMode(surface, copy.baseline) === 'mask')
           prepared.set(copy.material, { copy, surface, graph: output, textures, deriveTangents, explicitTangents, bakedNormal })
           byId.set(key, copy)
           next.set(original, byId)
@@ -188,7 +189,8 @@ export class ModelPoseMaterials {
 
   /** Stage texture resources without mutating an existing pose material. A UV
    * binding changes the final lookup while retaining the image and transform. */
-  private prepareTextures(surface: ModelMaterial | undefined, graph: SampledMaps, sets: UvSets, stack?: ModelTextureStackBinding, transferred?: ModelReprojectedMaps): PoseTextures {
+  private prepareTextures(surface: ModelMaterial | undefined, graph: SampledMaps, sets: UvSets, stack: ModelTextureStackBinding | undefined,
+    transferred: ModelReprojectedMaps | undefined, cutout: boolean): PoseTextures {
     const textures: PoseTextures = {}
     if (!surface) return textures
     for (const [slot, , colorSpace] of MODEL_TEXTURE_INPUTS) {
@@ -198,7 +200,7 @@ export class ModelPoseMaterials {
         continue
       }
       const sample = graph[slot], index = surface[slot] ?? -1
-      const original = sample ? this.graphTextures.resolve(sample, slot, stack) : index < 0 ? null : this.source.textures[index]
+      const original = sample ? this.graphTextures.resolve(sample, slot, stack, slot !== 'map' || !cutout) : index < 0 ? null : this.source.textures[index]
       if (index >= 0 && !original) throw new Error('Embedded 3D texture index is missing.')
       if (original && (original.colorSpace === SRGBColorSpace) !== (colorSpace === 'srgb')) throw new Error('Texture color space does not match this material slot.')
       const set = sets[slot]
@@ -229,6 +231,7 @@ export class ModelPoseMaterials {
       const texture = textures[slot] ?? null
       if (material[slot] !== texture) { material[slot] = texture; material.needsUpdate = true }
     }
+    applySparseTexturePages(material)
   }
 
   private release(copy: MaterialCopy): void { copy.material.dispose(); copy.reservation?.release() }

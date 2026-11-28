@@ -19,7 +19,7 @@ import type { ModelPreparedSource } from '../resources/modelInventory'
 import { captureTextureBake } from './captureTextureBake'
 import type { TextureFaceHit, TextureFaceIdSource } from '../texture/textureFaceIds'
 import { importedTextureTopology, modelTextureFaceSource, nativeTextureTopology } from './modelTextureFaceSource'
-import { modelTextureStackContext } from '../texture/modelTextureStackBinding'
+import { modelTextureStackContext, type ModelTextureSampling } from '../texture/modelTextureStackBinding'
 import { ModelPose } from './ModelPose'
 import { ModelInspectionGrid } from './ModelInspectionGrid'
 import { ModelSelectionOutline } from './ModelSelectionOutline'
@@ -68,9 +68,9 @@ export class ModelComposition {
   }
   /** Prepare CPU state only, with no native render allocation or clock. Missing
    * resources/revisions fail explicitly rather than silently omitting a model. */
-  configure(data: Model3DData, width: number, height: number, lookup?: ModelResourceLookup, inspection?: ModelInspection, requireTextureImages = lookup?.requireTextureImages): void {
+  configure(data: Model3DData, width: number, height: number, lookup?: ModelResourceLookup, inspection?: ModelInspection, requireTextureImages = lookup?.requireTextureImages, sampling: ModelTextureSampling = 'atlas'): void {
     const shadows = sceneShadowsEnabled(data, !!inspection)
-    const stacks = modelTextureStackContext(data.textureSets?.sets, lookup?.imageForAsset, requireTextureImages)
+    const stacks = modelTextureStackContext(data.textureSets?.sets, lookup?.imageForAsset, requireTextureImages, sampling)
     const entries = data.content ? Object.entries(data.content.instances) : [['primary', undefined] as const]
     const keep = new Set(entries.map(([id]) => id))
     for (const [id, old] of Array.from(this.poses)) if (!keep.has(id)) { old.pose.dispose(); this.poses.delete(id) }

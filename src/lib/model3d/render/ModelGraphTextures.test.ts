@@ -4,6 +4,7 @@ import { drawTextureStackAtlas } from '../texture/drawTextureStackAtlas'
 import type { ModelTextureStackBinding } from '../texture/modelTextureStackBinding'
 import type { TextureLayer } from '../texture/textureLayerSource'
 import { ModelGraphTextures } from './ModelGraphTextures'
+import { hasSparseTexturePages } from './modelSparseTexturePages'
 
 vi.mock('../texture/drawTextureStackAtlas', () => ({
   drawTextureStackAtlas: vi.fn((_binding, _port, layout) => ({ width: layout.width, height: layout.height })),
@@ -68,6 +69,21 @@ describe('pose-owned Texture Set atlas cache', () => {
     expect(textures.resolve(color, 'map', facesMoved)).not.toBe(committed)
     const tileResized = { ...first, tiles: { ...first.tiles, 1002: [128, 32] as const } }
     expect(textures.resolve(color, 'map', tileResized)).not.toBe(committed)
+  })
+
+  it('keeps paged and affine sampling independent and releases discarded pages', () => {
+    const distant = { ...stack, sampling: 'sparse-pages' as const, tiles: { 1001: [32, 32], 3210: [64, 32] } as const }
+    const paged = textures.resolve(color, 'map', distant)
+    const affine = textures.resolve(color, 'map', distant, false)
+    expect(hasSparseTexturePages(paged)).toBe(true)
+    expect(hasSparseTexturePages(affine)).toBe(false)
+    expect(paged.repeat.toArray()).toEqual([1, 1])
+    expect(affine.repeat.x).toBeCloseTo(.1)
+    textures.finishSample(true)
+
+    expect(textures.resolve(color, 'map', distant, false)).toBe(affine)
+    textures.finishSample(true)
+    expect(hasSparseTexturePages(paged)).toBe(false)
   })
 
   it('refreshes linked and baked images when their element or revision changes', () => {

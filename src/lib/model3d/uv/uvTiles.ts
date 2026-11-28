@@ -2,7 +2,7 @@ import type { UvPoint } from './modelUvChannels'
 
 export const MAX_UV_COORDINATE = 4096
 export const BASE_UV_TILE = 1001
-const UDIM_COLUMNS = 10
+export const UDIM_COLUMNS = 10
 const UV_TILE_TOLERANCE = 1e-9
 
 /** Check a standard UDIM number within the editor's supported UV domain. */

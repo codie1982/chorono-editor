@@ -17,6 +17,9 @@ function readyImage(image: ReturnType<ModelTextureImageLookup>): boolean {
   return 'naturalWidth' in image ? image.naturalWidth > 0 && image.naturalHeight > 0 : image.width > 0 && image.height > 0
 }
 
+/** Sampling capability supplied by the material consumer, outside project data. */
+export type ModelTextureSampling = 'atlas' | 'sparse-pages'
+
 /** Borrowed inputs for one material assignment during a synchronous sample.
  * The media session pins image elements while the renderer reads pixels. */
 export interface ModelTextureStackBinding {
@@ -27,28 +30,31 @@ export interface ModelTextureStackBinding {
   readonly tiles: Readonly<Record<number, UvPoint>>
   readonly image: ModelTextureImageLookup
   readonly requireImage?: boolean
+  readonly sampling?: ModelTextureSampling
 }
 
 export interface ModelTextureStackContext {
   setFor(target: ModelTextureAssignment): ModelTextureSet | undefined
   readonly image: ModelTextureImageLookup
   readonly requireImage?: boolean
+  readonly sampling?: ModelTextureSampling
 }
 
 /** Index assignment identities once for all native and imported materials. */
-export function modelTextureStackContext(sets: readonly ModelTextureSet[] | undefined, image?: ModelTextureImageLookup, requireImage?: boolean): ModelTextureStackContext | undefined {
+export function modelTextureStackContext(sets: readonly ModelTextureSet[] | undefined, image?: ModelTextureImageLookup,
+  requireImage?: boolean, sampling?: ModelTextureSampling): ModelTextureStackContext | undefined {
   if (!sets?.length) return undefined
   const byAssignment = new Map(sets.map(set => [textureAssignmentKey(set.assignment), set]))
-  return { setFor: target => byAssignment.get(textureAssignmentKey(target)), image: image ?? (() => undefined), requireImage }
+  return { setFor: target => byAssignment.get(textureAssignmentKey(target)), image: image ?? (() => undefined), requireImage, sampling }
 }
 
 /** Join portable assignment data to its own UV channel before graph
  * evaluation. A missing UV reports stale source instead of sampling UV0. */
 export function bindModelTextureStack(set: ModelTextureSet, channels: readonly ModelUvChannel[],
-  image: ModelTextureImageLookup, requireImage?: boolean): ModelTextureStackBinding {
+  image: ModelTextureImageLookup, requireImage?: boolean, sampling?: ModelTextureSampling): ModelTextureStackBinding {
   const channel = channels.find(value => value.id === set.uvChannelId)
   if (!channel) throw new Error('The Texture Set UV channel is unavailable for this material assignment.')
-  return { set, uvSet: channel.set, tiles: modelTextureTileSizes(set, channel), image, requireImage }
+  return { set, uvSet: channel.set, tiles: modelTextureTileSizes(set, channel), image, requireImage, sampling }
 }
 
 /** An absent or empty slot leaves its existing material input active.

@@ -1,3 +1,5 @@
+import { hasSparseTexturePages } from '../modelSparseTexturePages'
+import { MODEL_TEXTURE_INPUTS } from '../../material/materialTextureInputs'
 import { FrontSide, Mesh, MeshPhysicalMaterial, MeshStandardMaterial, type Camera, type Scene, type Texture } from 'three'
 
 /** Report a camera limitation before starting the clustered color pass. The
@@ -41,6 +43,13 @@ export function clusteredSceneSupport(scene: Scene): string | null {
     const materials = Array.isArray(material)
       ? geometry.groups.map(group => material[group.materialIndex ?? 0])
       : [material]
+    if (materials.some(material => material instanceof MeshStandardMaterial && MODEL_TEXTURE_INPUTS.some(([port]) => {
+      const texture = material[port]
+      return texture && hasSparseTexturePages(texture)
+    }))) {
+      reason = 'Sparse UDIM textures use Classic WebGL2.'
+      return
+    }
     if (!materials.length || materials.some(material => {
       if (!material || !('isMeshStandardMaterial' in material) || material.isMeshStandardMaterial !== true) return true
       const pbr = material as MeshStandardMaterial
