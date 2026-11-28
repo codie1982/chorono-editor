@@ -92,7 +92,7 @@ import taskStyles from './model3d/ModelTaskWorkspace.module.css'
 import { ModelUvAtlas, ModelUvInspector } from './model3d/uv/ModelUvWorkspace'
 import { useModelUvAtlasDisplay } from './model3d/uv/useModelUvAtlasDisplay'
 import { ModelTextureBakeControls, ModelTextureBakePreview, type ModelBakePreviewView } from './model3d/texture/ModelTextureBakeControls'
-import { ModelTextureInspector, ModelTexturePreview } from './model3d/texture/ModelTextureWorkspace'
+import { ModelTextureInspector, ModelTexturePreview, ModelTexturePreviewDock } from './model3d/texture/ModelTextureWorkspace'
 import { ModelTextureSetControls } from './model3d/texture/ModelTextureSetControls'
 import { ModelTextureLayerControls } from './model3d/texture/ModelTextureLayerControls'
 import { ModelTexturePaintPreview } from './model3d/texture/ModelTexturePaintPreview'
@@ -822,8 +822,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
       onSelect={index => { setTextureIndex(index); setTextureDisplay('embedded') }}>
       <ModelTextureSetControls assignment={activeSlot?.id} assignments={materialSlots}
         channels={textureAssignment ? textureChannels : []} set={textureSet} images={projectTextures}
-        port={texturePort} tile={textureTile} tiles={textureTileIds}
-        onTile={tile => { setTexturePreviewTile(tile); setTextureDisplay('set') }} showingSet={showTextureSet} disabled={textureDisabled}
+        port={texturePort} tile={textureTile} showingSet={showTextureSet} disabled={textureDisabled}
         onAssignment={id => { setMaterialId(id); setTextureDisplay('set') }}
         onPort={port => { setTexturePort(port); setTextureDisplay('set') }}
         onCreate={() => {
@@ -834,6 +833,15 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
           setTextureDisplay('set')
         }}
         onUpdate={editTextureSet} onRemove={() => editTextureSet()} onEditTexture={openTextureEditor} />
+      {textureSet && showTextureSet && <ModelTextureLayerControls layers={textureSet.layers ?? []} port={texturePort}
+        active={textureLayer} brush={textureBrush} disabled={textureDisabled} onSelect={setTextureLayerId}
+        surface={surfaceBrush} onSurface={setSurfaceBrush} editingMask={editingTextureMask} faceIds={faceIds}
+        polygonFill={polygonFillMode} onPolygonFill={setPolygonFillMode} canPickFaces={!!surfaceTarget && !!primary?.inspector?.pickTextureFace}
+        presets={textureSet.brushPresets ?? []} onPresets={(brushPresets, label) => editTextureSet({ ...textureSet, brushPresets }, label)}
+        onLoadPreset={preset => { updateTextureBrush(preset.brush); setSurfaceBrush(preset.viewport) }}
+        onEditingMask={editing => setTextureMaskEditId(editing ? textureLayer?.id : undefined)}
+        onEdit={(layers, label) => editTextureSet({ ...textureSet, layers }, label)}
+        onBrush={updateTextureBrush} />}
       {showTextureSet && textureTile === BASE_UV_TILE && textureSet && textureUvChannel && surfaceTarget && reprojectPort
         && primary?.inspector?.captureTextureReprojection && <ModelTextureReprojectionControls
           key={`${bakeScope}:${reprojectPort}`} scope={bakeScope} basis={inspectorData} media={lookup} source={textureUvChannel}
@@ -865,15 +873,6 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
         <button key={port} type="button" className={taskStyles.listButton} disabled={textureDisabled} onClick={() => changeMeshBake(port, true)}>
           Remove baked {port === 'aoMap' ? 'AO' : 'normal'}
         </button>)}
-      {textureSet && showTextureSet && <ModelTextureLayerControls layers={textureSet.layers ?? []} port={texturePort}
-        active={textureLayer} brush={textureBrush} disabled={textureDisabled} onSelect={setTextureLayerId}
-        surface={surfaceBrush} onSurface={setSurfaceBrush} editingMask={editingTextureMask} faceIds={faceIds}
-        polygonFill={polygonFillMode} onPolygonFill={setPolygonFillMode} canPickFaces={!!surfaceTarget && !!primary?.inspector?.pickTextureFace}
-        presets={textureSet.brushPresets ?? []} onPresets={(brushPresets, label) => editTextureSet({ ...textureSet, brushPresets }, label)}
-        onLoadPreset={preset => { updateTextureBrush(preset.brush); setSurfaceBrush(preset.viewport) }}
-        onEditingMask={editing => setTextureMaskEditId(editing ? textureLayer?.id : undefined)}
-        onEdit={(layers, label) => editTextureSet({ ...textureSet, layers }, label)}
-        onBrush={updateTextureBrush} />}
     </ModelTextureInspector>,
     rig: () => <ModelRigInspector joint={selectedJoint} parent={rigNodes.find(node => node.id === selectedJoint?.parentId)?.name}
       joints={rigNodes.filter(node => node.kind === 'Bone').length}>
@@ -900,17 +899,20 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
         if (uvSelection.mode === 'point' && uvChannel && ids[0] && mode !== 'subtract') selectUvChannel(uvChannel.id, ids[0])
       } : undefined}
       onPoint={id => uvChannel && !projection.data && selectUvChannel(uvChannel.id, id)} /> },
-    { id: 'texture-image', title: 'Texture Preview', render: () => activeReprojection
-      ? <ModelTextureReprojectionPreview view={activeReprojection} onApply={applyReprojection} onCancel={() => setReprojection(undefined)} />
-      : activeBakePreview
-      ? <ModelTextureBakePreview view={activeBakePreview} onApply={() => changeMeshBake(activeBakePreview.result.aoPixels ? 'aoMap' : 'normalMap')} onClose={() => setBakePreview(undefined)} />
-      : !savedReprojection && showPaintPreview && textureSet
-      ? <ModelTexturePaintPreview key={`${textureSet.id}:${texturePort}:${textureTile}`} set={textureSet} port={texturePort}
-        tile={textureTile} resolution={textureTiles[textureTile]} linked={linkedPreview}
-        maskLayer={editingTextureMask ? textureLayer : undefined} faceIds={faceIds}
-        paint={texturePaintOwner && !polygonFillMode ? { id: texturePaintOwner, basis: textureBasis, brush: textureBrush, report: model.setError,
-          commit: commitTextureStroke } : undefined} />
-      : <ModelTexturePreview resource={selectedResource} index={selectedTexture} linked={linkedPreview} /> },
+    { id: 'texture-image', title: 'Texture Preview', render: () => <ModelTexturePreviewDock tile={textureTile} tiles={textureTileIds}
+      onTile={tile => { setTexturePreviewTile(tile); setTextureDisplay('set') }}>
+      {activeReprojection
+        ? <ModelTextureReprojectionPreview view={activeReprojection} onApply={applyReprojection} onCancel={() => setReprojection(undefined)} />
+        : activeBakePreview
+        ? <ModelTextureBakePreview view={activeBakePreview} onApply={() => changeMeshBake(activeBakePreview.result.aoPixels ? 'aoMap' : 'normalMap')} onClose={() => setBakePreview(undefined)} />
+        : !savedReprojection && showPaintPreview && textureSet
+        ? <ModelTexturePaintPreview key={`${textureSet.id}:${texturePort}:${textureTile}`} set={textureSet} port={texturePort}
+          tile={textureTile} resolution={textureTiles[textureTile]} linked={linkedPreview}
+          maskLayer={editingTextureMask ? textureLayer : undefined} faceIds={faceIds}
+          paint={texturePaintOwner && !polygonFillMode ? { id: texturePaintOwner, basis: textureBasis, brush: textureBrush, report: model.setError,
+            commit: commitTextureStroke } : undefined} />
+        : <ModelTexturePreview resource={selectedResource} index={selectedTexture} linked={linkedPreview} />}
+    </ModelTexturePreviewDock> },
     { id: 'materials', title: 'Material Slots', render: () => <div className={styles.modelPanelScroll}>
       <ModelMaterialSlots target={activeObject} slots={materialSlots} active={activeSlot?.id} users={materialUsers}
         uv={materialUvFields.length && selectedNode && selections.length === 1 ? { fields: materialUvFields, channels: materialUvChannels,

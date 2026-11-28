@@ -4669,7 +4669,7 @@ async function exerciseTextureSurfaceUdim(application, page, profile, screenshot
   await go('Texture')
   const set = page.getByRole('region', { name: 'Texture Set', exact: true })
   await set.getByRole('button', { name: 'Create Texture Set', exact: true }).click()
-  const tile = set.getByRole('combobox', { name: 'Texture tile', exact: true })
+  const tile = page.getByRole('combobox', { name: 'Texture tile', exact: true })
   await tile.getByRole('option', { name: '1002', exact: true }).waitFor({ state: 'attached' })
   const layers = page.getByRole('region', { name: 'Texture layers', exact: true })
   await layers.getByRole('button', { name: 'Add Paint Layer', exact: true }).click()

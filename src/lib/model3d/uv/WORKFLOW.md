@@ -1285,6 +1285,11 @@ Tip kontrolü, MCP ve üretim derlemeleri tamamlandı. Tam regresyonda
 
 ## P5 sekizinci teslim · Seyrek UDIM sayfaları
 
+Birden çok tile içeren bir Texture Set'te **Texture Preview → Texture
+tile** ile tile seçilir. Seçicinin yanında U/V adresi, önizlemenin
+altında seçili tile'ın piksel boyutu görünür. Inspector, Layers
+bölümünü Bake ve Reprojection'dan önce gösterir.
+
 WebGL2, Texture Set'in doğrudan Layer Stack Output bağlantılarında,
 tile'ların UV sınır dikdörtgeninin yarısından fazlası boşsa veya sınır
 yoğun atlası aşıyorsa fiziksel sayfaları sıkı yerleştirir. Mevcut

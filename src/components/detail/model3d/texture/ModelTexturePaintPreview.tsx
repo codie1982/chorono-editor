@@ -114,7 +114,7 @@ export function ModelTexturePaintPreview({ set, port, tile, resolution, linked, 
   const brushColor = paint?.brush.operation === 'erase' ? '#bdd3e9' : typeof paint?.brush.value === 'string'
     ? paint.brush.value : '#bdd3e9'
   return <section aria-label="Texture preview" className={styles.preview}>
-    <div className={styles.previewBar}><strong>{maskLayer ? maskLayer.name : label}</strong><span className={styles.muted}>{maskLayer ? 'Layer Mask' : 'Texture Set layers'}</span></div>
+    <div className={styles.previewBar}><strong>{maskLayer ? maskLayer.name : label}</strong>{maskLayer && <span className={styles.muted}>Layer Mask</span>}</div>
     <div className={styles.previewStage} aria-busy={!error && !!status}>
       <div className={styles.textureSurface} style={{ width: `min(100cqw, calc(100cqh * ${width / height}), 480px)`, aspectRatio: `${width} / ${height}` }}>
         <canvas ref={canvas} width={width} height={height} role="img" aria-label={maskLayer ? 'Texture mask preview' : 'Layered texture preview'}
@@ -126,7 +126,7 @@ export function ModelTexturePaintPreview({ set, port, tile, resolution, linked, 
         {error && <p className={styles.texturePreviewError} role="alert">{status}</p>}
       </div>
     </div>
-    <div className={styles.previewFooter} role="status">{status || `${sourceWidth} × ${sourceHeight} px · Tile ${tile}`}</div>
+    <div className={styles.previewFooter} role="status">{status || `${sourceWidth} × ${sourceHeight} px`}</div>
   </section>
 }
 
