@@ -1,3 +1,4 @@
+import { updateNativeShape } from '../modeling/creation/nativeShapeSource'
 import type { Model3DData } from '../types'
 import type { ModelInventory } from '../content/types'
 import type { ModelTreeVisibility } from '../inspection/modelSceneTree'
@@ -13,6 +14,7 @@ export function renameModelSceneObject(data: Model3DData, target: ModelTreeVisib
   name: string, primaryInventory?: ModelInventory): Model3DData {
   const nextName = name.trim()
   if (!nextName || nextName.length > 80) throw new Error('3D object name must contain 1–80 characters.')
+  if (target.kind === 'shape' && target.nodeId) return updateNativeShape(data, target.nodeId, object => ({ ...object, name: nextName }))
   if (target.kind === 'primitive') {
     if (!target.nodeId) throw new Error('Missing 3D primitive ID.')
     return updatePrimitive(data, target.nodeId, object => object.name === nextName ? object : { ...object, name: nextName })

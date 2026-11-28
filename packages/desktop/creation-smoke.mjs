@@ -1,0 +1,95 @@
+import assert from 'node:assert/strict'
+import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { _electron as electron } from 'playwright'
+import { expect } from 'playwright/test'
+import { chooseCommand, createNamedScene, finishNumericPrimitive, saveProject, saveModelGlb, smokePort } from './smoke.mjs'
+const root = fileURLToPath(new URL('../../', import.meta.url)), directory = resolve(process.env.CHORONO_DESKTOP_OUTPUT_ROOT ?? join(root, 'build/desktop'))
+const executablePath = join(directory, 'mac-arm64/Chorono Editor.app/Contents/MacOS/Chorono Editor')
+const profile = await mkdtemp(join(tmpdir(), 'chorono-creation-electron-')), report = { cases: [], errors: [] }
+let application, origin
+await mkdir(directory, { recursive: true })
+/** Real packaged Electron acceptance. Every source object comes from native
+ * mouse controls; downloads and reopened source are checked by stable IDs. */
+try {
+  application = await electron.launch({ executablePath, timeout: 30_000, args: [`--user-data-dir=${profile}`], env: { ...process.env, CHORONO_DESKTOP_SMOKE_PORT: await smokePort() } })
+  const page = await application.firstWindow({ timeout: 30_000 }); page.setDefaultTimeout(20_000)
+  page.on('pageerror', e => report.errors.push(e.message))
+  assert.equal(await application.evaluate(({ app }) => app.isPackaged), true)
+  assert.equal(await application.evaluate(({ app }) => app.getVersion()), '0.6.3')
+  assert.equal(await realpath(await application.evaluate(({ app }) => app.getPath('userData'))), await realpath(profile))
+  await page.waitForFunction(() => window.choronoDesktop === true)
+  origin = new URL(page.url()).origin; assert.equal((await fetch(origin)).status, 403)
+  await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1500, 1050))
+  await page.getByRole('button', { name: 'Open editor', exact: true }).click()
+  const modes = page.getByRole('navigation', { name: 'Editor mode' }), workspace = page.getByRole('navigation', { name: '3D workspace · Beta' })
+  for (const kind of ['box', 'cylinder', 'cone', 'sphere', 'plane', 'rectangle', 'circle', 'ellipse']) {
+    await modes.getByRole('button', { name: '3D Modeling', exact: true }).click()
+    await createNamedScene(page, `Creation ${kind}`)
+    const viewport = page.getByRole('region', { name: '3D viewport 1', exact: true }), name = kind[0].toUpperCase() + kind.slice(1)
+    await viewport.getByRole('button', { name: 'Add 3D object', exact: true }).click()
+    await expect(page.getByRole('button', { name: /^Add Box;/ })).toBeEnabled()
+    if (kind === 'box') await page.getByRole('button', { name: /^Add Box;/ }).press('Enter')
+    else { await page.getByRole('button', { name: /^Add Box;/ }).press('ArrowDown'); await page.getByRole('button', { name: `Add ${kind}`, exact: true }).press('Enter') }
+    await page.getByLabel('Creation plane', { exact: true }).selectOption('xy')
+    const r = await viewport.locator('canvas').boundingBox(), x = r.x + r.width * .33, y = r.y + r.height * .8
+    await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + 100, y - 55, { steps: 8 }); await page.mouse.up()
+    if (['box', 'cylinder', 'cone', 'ellipse'].includes(kind)) {
+      await expect(page.getByRole('treeitem', { name, exact: true })).toHaveCount(0)
+      const field = page.getByLabel(kind === 'ellipse' ? 'Creation second radius' : 'Creation height', { exact: true })
+      await expect(field).toHaveValue('0')
+      await page.mouse.move(x + 130, y - 145, { steps: 10 }); await expect(field).not.toHaveValue('0')
+      await page.screenshot({ path: join(directory, `creation-${kind}-preview.png`) })
+      await page.mouse.down(); await page.mouse.up()
+    }
+    await expect(page.getByRole('treeitem', { name, exact: true })).toBeVisible(); await page.keyboard.press('Escape')
+    await page.getByRole('button', { name: 'Undo', exact: true }).click(); await expect(page.getByRole('treeitem', { name, exact: true })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled()
+    await page.getByRole('button', { name: 'Redo', exact: true }).click(); await page.getByRole('treeitem', { name, exact: true }).click()
+    const curve = ['rectangle', 'circle', 'ellipse'].includes(kind)
+    if (curve) {
+      await expect(page.getByRole('region', { name: 'Shape properties', exact: true })).toBeVisible()
+      await page.getByRole('button', { name: 'Duplicate', exact: true }).click(); await expect(page.getByRole('treeitem', { name: `${name} Copy`, exact: true })).toBeVisible()
+    }
+    await workspace.getByRole('button', { name: 'Export', exact: true }).click()
+    if (curve) await expect(page.getByRole('list', { name: 'GLB export blockers' })).toContainText('native Shape curve GLB export is not supported')
+    else {
+      const glb = await saveModelGlb(application, page, join(directory, `creation-${kind}.glb`))
+      assert.ok(glb.meshes.flatMap(mesh => mesh.primitives).some(p => p.attributes.TEXCOORD_0 !== undefined))
+      assert.ok(glb.accessors.every(a => !a.min || [...a.min, ...a.max].every(Number.isFinite)))
+    }
+    await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
+    report.cases.push({ kind, mouse: true, undoRedo: true, glb: curve ? 'explicit curve preflight' : 'UV/material export', objects: curve ? 2 : 1 })
+    console.log(`PASS packaged ${kind}`)
+  }
+  await page.getByRole('list', { name: 'Project 3D scenes' }).getByRole('button', { name: 'Creation box', exact: true }).click()
+  await page.getByRole('button', { name: 'Add 3D object', exact: true }).click()
+  await page.getByRole('button', { name: /^Add Box;/ }).press('Enter')
+  await finishNumericPrimitive(page)
+  await expect(page.getByRole('treeitem', { name: 'Box', exact: true })).toHaveCount(2)
+  await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
+  report.numericAlternativeCentered = true
+  const path = join(directory, 'creation-saved.chorono.json'), saved = await saveProject(application, page, path)
+  assert.equal(saved.projectModelScenes.length, 8)
+  const before = JSON.stringify(saved.projectModelScenes)
+  const [picker] = await Promise.all([page.waitForEvent('filechooser'), chooseCommand(page, 'File', 'Open Scene JSON…')]); await picker.setFiles(path)
+  await expect(page.getByRole('list', { name: 'Project 3D scenes' }).getByRole('button', { name: 'Creation ellipse', exact: true })).toBeVisible()
+  const reopened = await saveProject(application, page, join(directory, 'creation-reopened.chorono.json'))
+  assert.equal(JSON.stringify(reopened.projectModelScenes), before)
+  report.portableRoundtrip = true
+  assert.deepEqual(report.errors, [])
+} catch (error) {
+  report.failure = String(error)
+  const page = await application?.firstWindow({ timeout: 1500 }).catch(() => null)
+  await page?.screenshot({ path: join(directory, 'creation-failure.png') }).catch(() => {})
+  throw error
+} finally {
+  let timer
+  if (application) await Promise.race([application.close().catch(() => {}), new Promise(resolve => { timer = setTimeout(() => { application.process().kill('SIGKILL'); resolve() }, 5000) })]).finally(() => clearTimeout(timer))
+  if (origin) report.serverStopped = await fetch(origin).then(() => false, () => true)
+  await writeFile(join(directory, 'creation-electron-report.json'), JSON.stringify(report, null, 2))
+  await rm(profile, { recursive: true, force: true })
+  if (origin) assert.equal(report.serverStopped, true, 'The test-owned standalone server must stop with Electron.')
+}

@@ -1,3 +1,4 @@
+import { SHAPE_SELECTION_INSTANCE } from '../modeling/creation/nativeShapeSource'
 import type { Model3DData, Model3DResource } from '../types'
 import type { ModelContentInstance, ModelInventory, ModelNodeInfo } from '../content/types'
 import type { ModelResourceLookup, ModelSelection } from './types'
@@ -6,8 +7,8 @@ import { PRIMITIVE_SELECTION_INSTANCE } from '../modeling/poly/primitiveSource'
 import { SCENE_OBJECT_SELECTION_INSTANCE } from '../source/modelSceneObjects'
 import { boundMaterialId } from '../material/importedMaterialBindings'
 
-export type ModelSceneTreeKind = 'scene' | 'collection' | 'instance' | 'node' | 'primitive' | 'camera' | 'light' | 'geometry' | 'material' | 'placeholder'
-export type ModelTreeVisibility = { kind: 'instance' | 'node' | 'primitive' | 'camera' | 'light'; instanceId: string; nodeId?: string; visible: boolean; frozen?: boolean; renderable?: boolean }
+export type ModelSceneTreeKind = 'scene' | 'collection' | 'instance' | 'node' | 'primitive' | 'shape' | 'camera' | 'light' | 'geometry' | 'material' | 'placeholder'
+export type ModelTreeVisibility = { kind: 'instance' | 'node' | 'primitive' | 'shape' | 'camera' | 'light'; instanceId: string; nodeId?: string; visible: boolean; frozen?: boolean; renderable?: boolean }
 export interface ModelSceneTreeItem {
   id: string; name: string; kind: ModelSceneTreeKind
   detail?: string; selection?: ModelSelection; inspect?: 'material'
@@ -49,6 +50,10 @@ export function buildModelSceneTree(name: string, data: Model3DData, primary: Mo
       ] }); primitives.set(object.geometry.kind, group)
   }
   for (const [kind, objects] of Array.from(primitives)) children.push({ id: `group:${kind}`, name: `${kind[0].toUpperCase()}${kind.slice(1)} objects`, kind: 'collection', children: objects })
+  if (data.shapes?.objects.length) children.push({ id: 'group:shapes', name: 'Shapes', kind: 'collection', children: data.shapes.objects.map(o => ({
+    id: `shape:${o.id}`, name: o.name, kind: 'shape', detail: `${o.kind} curve`, selection: { instanceId: SHAPE_SELECTION_INSTANCE, nodeId: o.id },
+    visibility: { kind: 'shape', instanceId: SHAPE_SELECTION_INSTANCE, nodeId: o.id, visible: o.visible !== false, frozen: o.frozen === true, renderable: o.renderable !== false }, children: [],
+  })) })
   for (const kind of ['camera', 'light'] as const) {
     const objects = (data.sceneObjects?.objects ?? []).filter(object => object.kind === kind)
     if (objects.length) children.push({ id: `group:${kind}s`, name: kind === 'camera' ? 'Cameras' : 'Lights', kind: 'collection',

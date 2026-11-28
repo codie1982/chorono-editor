@@ -1,3 +1,4 @@
+import { assertNativeShapes } from '../modeling/creation/nativeShapeSource'
 import type { Layer } from '../../types'
 import { DEFAULT_TRANSFORM } from '../../defaults'
 import type { Model3DData } from '../types'
@@ -38,10 +39,11 @@ export function validateModel(data: Model3DData): void {
   } else if (data.content) throw new Error('3D content requires source version 3 or 4.')
   if (data.version >= 4) {
     assertModelingSource(data.modeling!)
-    if ((data.modeling!.version === 2) !== (data.version === 5)) throw new Error('Editable modeling requires source version 5.')
+    if (data.version < 6 && (data.modeling!.version === 2) !== (data.version === 5)) throw new Error('Editable modeling requires source version 5.')
     if (data.measurement) assertModelMeasurement(data.measurement)
   }
   else if (data.modeling) throw new Error('3D modeling requires source version 4.')
+  if (data.shapes) { if (data.version !== 6) throw new Error('Native Shapes require source version 6.'); assertNativeShapes(data.shapes); if (data.shapes.objects.length + (data.modeling?.objects.length ?? 0) > 16 || data.shapes.objects.some(o => data.modeling?.objects.some(p => p.id === o.id))) throw new Error('Native object budget or identity collision.') }
   assertModelTextureSets(data)
   if (data.version < 4 && data.measurement) throw new Error('3D measurement settings require source version 4.')
   if (data.version < 4 && Object.values(data.content?.instances ?? {}).some(instance => instance.calibration))
@@ -56,7 +58,7 @@ export function validateModel(data: Model3DData): void {
  * import/commit instead of repeatedly for every GPU draw/temporal sample.
  */
 export function validateModelPlacement(data: Model3DData): void {
-  if (!data || ![1, 2, 3, 4, 5].includes(data.version) || typeof data.assetId !== 'string') throw new Error('Invalid 3D model source.')
+  if (!data || ![1, 2, 3, 4, 5, 6].includes(data.version) || typeof data.assetId !== 'string') throw new Error('Invalid 3D model source.')
   const p = data.position, r = data.rotation, c = data.camera, light = data.lighting
   const numbers = [p?.x, p?.y, p?.z, r?.x, r?.y, r?.z, data.scale, c?.yaw, c?.pitch, c?.distance, c?.targetX, c?.targetY, c?.targetZ, c?.fov, light?.ambient, light?.key]
   if (c?.roll !== undefined) numbers.push(c.roll)

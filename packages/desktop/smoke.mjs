@@ -399,6 +399,22 @@ export async function enterNumber(field, value) {
   assert.ok(actual === value || actual === display, `Expected ${value} (display ${display}), got ${actual}`)
 }
 
+/** Finish the explicit numeric alternative when a test needs a setup primitive.
+ * Mouse-stage behavior is covered by creation-smoke instead of bypassing it. */
+export async function finishNumericPrimitive(page) {
+  const creation = page.getByRole('region', { name: '3D creation', exact: true })
+  await creation.getByRole('button', { name: 'Numeric creation', exact: true }).click()
+  await creation.getByRole('button', { name: 'Create object', exact: true }).click()
+  await page.keyboard.press('Escape')
+  const inspector = page.getByRole('region', { name: 'Primitive properties', exact: true })
+  // Existing fixture coordinates use centered primitives. Creation now anchors
+  // solids on the ground; center this setup object explicitly through its UI.
+  for (const axis of ['X', 'Y', 'Z']) {
+    const field = inspector.getByRole('textbox', { name: new RegExp(`^position ${axis} `) })
+    if (Number(await field.inputValue()) !== 0) await enterNumber(field, 0)
+  }
+}
+
 /** Edit a real camera target, confirm one undo step, then check free-mode
  * rotation in place and numeric Area coverage on the same scene. */
 async function exerciseSceneCameraLights(page, viewport, screenshot) {
@@ -545,6 +561,7 @@ async function exerciseModes(application, page, profile, screenshot) {
   const firstViewport = page.getByRole('region', { name: '3D viewport 1', exact: true })
   await chooseCommand(page, 'Create', 'Add 3D object…')
   await page.getByRole('button', { name: /^Add Box/ }).click()
+  await finishNumericPrimitive(page)
   await exerciseModelingDesign(application, page, firstViewport, profile, screenshot)
   await page.getByRole('button', { name: 'Add 3D object' }).click()
   await page.getByRole('button', { name: 'Add camera', exact: true }).click()
@@ -587,6 +604,7 @@ async function exerciseModes(application, page, profile, screenshot) {
   await chooseCommand(page, 'Create', 'Add 3D object…')
   await page.getByRole('button', { name: /^Add Box/ }).press('ArrowDown')
   await page.getByRole('button', { name: 'Add sphere', exact: true }).click()
+  await finishNumericPrimitive(page)
   await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
   const scenes = page.getByRole('list', { name: 'Project 3D scenes' })
   const tree = page.getByRole('region', { name: 'Project tree' })
@@ -1656,6 +1674,7 @@ async function exercisePrimitiveUv(application, page, profile, screenshot) {
   await firstView.getByRole('button', { name: 'Add 3D object', exact: true }).click()
   await page.getByRole('button', { name: /^Add Box/ }).press('ArrowDown')
   await page.getByRole('button', { name: 'Add plane', exact: true }).press('Enter')
+  await finishNumericPrimitive(page)
   const inspector = page.getByRole('region', { name: 'UV inspector', exact: true })
   const atlas = page.getByRole('region', { name: 'UV layout', exact: true })
   const control = name => inspector.getByRole('button', { name, exact: true })
@@ -2224,6 +2243,7 @@ async function exerciseAngularUvProjection(application, page, profile, screensho
     await viewport.getByRole('button', { name: 'Add 3D object', exact: true }).click()
     await page.getByRole('button', { name: /^Add Box/ }).press('ArrowDown')
     await page.getByRole('button', { name: `Add ${kind}`, exact: true }).press('Enter')
+    await finishNumericPrimitive(page)
 
     await go('Material')
     const library = page.getByRole('region', { name: 'Material node library' })
@@ -2447,6 +2467,7 @@ async function exerciseUvProjectionFrames(application, page, profile, screenshot
   const viewport = page.getByRole('region', { name: '3D viewport 1', exact: true })
   await viewport.getByRole('button', { name: 'Add 3D object', exact: true }).click()
   await page.getByRole('button', { name: /^Add Box/ }).press('Enter')
+  await finishNumericPrimitive(page)
   await enterNumber(page.getByRole('region', { name: 'Primitive properties' }).getByRole('textbox', { name: 'rotation Y', exact: true }), 90)
   await go('Material')
   const graph = page.getByRole('region', { name: 'Material graph', exact: true })
@@ -2557,6 +2578,7 @@ async function exerciseUvLscm(application, page, profile, screenshot) {
   await viewport.getByRole('button', { name: 'Add 3D object', exact: true }).click()
   await page.getByRole('button', { name: /^Add Box/ }).press('ArrowDown')
   await page.getByRole('button', { name: 'Add plane', exact: true }).press('Enter')
+  await finishNumericPrimitive(page)
   await go('Material')
   const graph = page.getByRole('region', { name: 'Material graph', exact: true })
   const connections = graph.getByRole('region', { name: 'Node connections', exact: true })
@@ -5428,6 +5450,7 @@ async function exerciseFolderProject(application, page, profile, screenshot) {
   await page.locator('#desktop-menu-Create').getByRole('button', { name: 'Create', exact: true }).waitFor()
   await chooseCommand(page, 'Create', 'Add 3D object…')
   await page.getByRole('button', { name: /^Add Box/ }).click()
+  await finishNumericPrimitive(page)
   await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
 
   await tree.getByRole('button', { name: 'Expand Folder studio', exact: true }).click()

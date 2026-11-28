@@ -5,6 +5,8 @@ import type { ModelMeasurementSettings } from '@/lib/model3d/measurement/modelMe
 import { fromModelMeters, toModelMeters } from '@/lib/model3d/measurement/modelMeasurement'
 import { spline2DTo3D, type Curve3D } from '@/lib/model3d/modeling/spline/spline3dSource'
 import { squareProfile, latheProfile, straightPath } from '@/lib/model3d/modeling/spline/splineGeneratorSettings'
+import { nativeShapeProfileSnapshot } from '@/lib/model3d/modeling/creation/nativeShapeSnapshot'
+import { nativeShapeCurve, type NativeShapeObject } from '@/lib/model3d/modeling/creation/nativeShapeSource'
 import { ModelNumber } from './ModelNumber'
 
 const button = 'min-h-7 rounded border border-slate-600 px-2 hover:bg-slate-700 disabled:opacity-40'
@@ -12,8 +14,8 @@ const button = 'min-h-7 rounded border border-slate-600 px-2 hover:bg-slate-700 
  * are edited together at segment joins, preserving exact connectivity. 2D import
  * is an explicit snapshot with px→m scale/Y flip/plane, never a live dependency.
  * All changes enter the owning modifier's existing exclusive preview lease. */
-export function ModelCurveSourceControls({ kind, settings, sources = [], measure, onChange }: {
-  kind: string; settings: Readonly<Record<string, unknown>>; sources?: readonly Layer[]; measure: ModelMeasurementSettings; onChange(patch: Readonly<Record<string, unknown>>): void
+export function ModelCurveSourceControls({ kind, settings, sources = [], nativeShapes = [], measure, onChange }: {
+  kind: string; settings: Readonly<Record<string, unknown>>; sources?: readonly Layer[]; nativeShapes?: readonly NativeShapeObject[]; measure: ModelMeasurementSettings; onChange(patch: Readonly<Record<string, unknown>>): void
 }) {
   const [scale, setScale] = useState(.01), [plane, setPlane] = useState<'xy' | 'xz' | 'yz'>('xy'), [error, setError] = useState('')
   const profile = settings.profile as Curve3D[] | undefined, path = settings.path as Curve3D | undefined
@@ -40,6 +42,11 @@ export function ModelCurveSourceControls({ kind, settings, sources = [], measure
     {path && <><div className="flex gap-2"><button type="button" className={button} onClick={() => onChange({ path: structuredClone(straightPath) })}>Straight path</button>
       <button type="button" className={button} onClick={() => onChange({ path: { version: 1, id: 'path', closed: false, segments: [{ id: 's0', controls: [{ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 }, { x: 1, y: 0, z: 2 }, { x: 2, y: 0, z: 2 }] }] } })}>Curved path</button></div>{renderCurve(path, 0, 'path')}</>}
     <ModelNumber label={`Curve tolerance (${measure.unit})`} value={fromModelMeters(settings.tolerance as number, measure)} onChange={value => onChange({ tolerance: toModelMeters(value, measure) })} />
+    {!!nativeShapes.length && <label className="block">Snapshot a native Shape<select aria-label="Import native Shape" value="" className="block max-w-full bg-slate-800" onChange={event => {
+      const shape = nativeShapes.find(o => o.id === event.target.value)
+      if (shape) { try { onChange(profile ? nativeShapeProfileSnapshot(shape, settings.tolerance as number) : { path: nativeShapeCurve(shape) }); setError('') } catch (error) { setError(error instanceof Error ? error.message : String(error)) } }
+    }}><option value="" disabled>Choose Shape local curve…</option>{nativeShapes.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}</select><p className="text-slate-400">Local XY metres; Shape placement is not baked. This is an independent snapshot.</p></label>}
+    {!!nativeShapes.length && error && <p role="alert">{error}</p>}
     {!!sources.length && <details className="space-y-2"><summary className="cursor-pointer">Snapshot a 2D spline</summary><p>Local source controls only. Y flips up; layer transforms and animation remain in 2D.</p>
       <ModelNumber label="Metres per 2D pixel" value={scale} onChange={setScale} />
       {path && <label>Path plane<select aria-label="2D path plane" className="bg-slate-800" value={plane} onChange={event => setPlane(event.target.value as typeof plane)}>{['xy', 'xz', 'yz'].map(value => <option key={value}>{value}</option>)}</select></label>}

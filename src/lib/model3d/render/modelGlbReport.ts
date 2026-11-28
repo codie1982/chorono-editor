@@ -121,3 +121,11 @@ export function nativeGlbGeometryNotes(data: Model3DData): readonly string[] {
   return (data.modeling?.objects ?? []).filter(object => object.visible !== false && object.renderable !== false && nativeSkinRecord(object)).map(object =>
     `${object.name}: Native Skin and corrective morphs are baked into the current mesh pose. Editable bones, weights and targets stay in the Chorono project; this GLB profile does not export a native skeleton.`)
 }
+
+/** Curves retain exact parametric source in Chorono and raster output. This
+ * first native Shape profile exports surfaces only: prevent silently dropping
+ * curves until the importer/exporter line contract has an accepted roundtrip. */
+export function nativeShapeGlbBlockers(data: Model3DData): readonly string[] {
+  return (data.shapes?.objects ?? []).filter(o => o.visible !== false && o.renderable !== false).map(o =>
+    `${o.name}: native Shape curve GLB export is not supported. Snapshot into a surface modifier and disable curve rendering before export.`)
+}

@@ -72,7 +72,7 @@ export function ModelModifierStackPanel({ data, object, selection, tool, splineS
     {active && settings && <fieldset className="space-y-3 border-t border-slate-700 pt-3">
       <legend className="font-semibold">{polyModifierRegistry.get(active.type).descriptor.label} settings</legend>
       {['shell', 'bevel', 'splineExtrude', 'sweep', 'lathe', 'bend', 'pathDeform'].includes(active.type) && <ModelModifierFields descriptor={polyModifierRegistry.get(active.type).descriptor} settings={settings} measure={measure} onChange={patch} />}
-      {['splineExtrude', 'sweep', 'lathe', 'pathDeform'].includes(active.type) && <ModelCurveSourceControls kind={active.type} settings={settings} sources={splineSources} measure={measure} onChange={patch} />}
+      {['splineExtrude', 'sweep', 'lathe', 'pathDeform'].includes(active.type) && <ModelCurveSourceControls kind={active.type} settings={settings} sources={splineSources} nativeShapes={data.shapes?.objects} measure={measure} onChange={patch} />}
       {active.type === 'skin' && <ModelNativeSkinSettings source={settings.source as NativeSkinSource} mesh={evaluatePolyObject(object, records.indexOf(active)).mesh} measure={measure} onChange={source => patch({ source })} />}
       {active.type === 'array' && <><p>Mesh-local occurrences · source included · independent topology</p><ModelArrayFields settings={settings} measure={measure} onChange={patch} /></>}
       {active.type === 'subdivision' && <ModelSubdivisionSettings object={object} id={active.id} settings={settings} selection={selection} tool={tool} />}

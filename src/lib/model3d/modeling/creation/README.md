@@ -1,10 +1,13 @@
-# Mouse ile primitive ve Shape oluşturma planı
+# Mouse ile primitive ve Shape oluşturma
 
-28 Kasım 2026 · `codex/editor-v0.6.3` · **Planlandı, uygulanmadı.**
+28 Kasım 2026 · `codex/editor-v0.6.3` · **IC-A/B/C uygulandı; IC-D kabulü aşağıdaki kayıtta izlenir.**
 İş: `CREATE-3D-001`. Bu kullanıcı isteği, kabul edilmiş mesh/modifier paketine
 eklenen yeni bir etkileşim işidir. Q2 öncesinde ele alınır.
 
-## Başlangıç ve başvurular
+## Planın başlangıcı ve başvurular
+
+Bu bölüm `744a151b` plan commit’indeki başlangıcı anlatır. Güncel kaynak ve
+UI sözleşmesi aşağıdaki **Uygulama ve bakım** bölümündedir.
 
 Mevcut [ModelAddMenu](../../../../components/detail/model3d/ModelAddMenu.tsx)
 bir primitive seçilince doğrudan `onAddPrimitive` çağırır.
@@ -199,3 +202,115 @@ GLB/preflight ve2D raster incelenir. `npm test`, `npm run mcp:build`, TypeScript
 compat ve production build; ardından aynı adayın paketli Electron testi yapılır.
 Preview p50/p95, commit süresi ve resource cleanup ölçülür. Şu an bu yeni
 akış için geliştirme/test yapılmış sayılmaz; önceki kabul kayıtları korunur.
+
+
+## Uygulama ve bakım
+
+Kaynak girişleri:
+
+- `constructionGeometry.ts`: renderer/DOM tutmayan kamera ışını, sahne TRS
+  dönüşümü, düzlem kesişimi, doğru yönlü Euler ve yükseklik hesabı.
+- `creationSource.ts`: aynı primitive factory ve validator ile hazırlanmış
+  kaynağı tek eklemeye dönüştürür. Geçersiz taban/yükseklik yalnız runtime wire
+  önizlemesidir; sahneye sıfır kalınlıkta bir Box yazılmaz.
+- `components/detail/model3d/creation/useModelCreation.ts`: tek gesture’ın
+  transaction, RAF örnek birleştirme, basılı pointer ve ikinci hover ömrü.
+  `ModelViewport` sonuç verisini yalnız çizim için ödünç alır; yayın yalnız
+  `makeModel3DCreationCommand` + mevcut `commitTransaction` ile yapılır.
+  Yeni bir history/store yoktur. Pointer/ghost sampled TRS ve content time kullanır;
+  structural Commit yalnız committed source’u kullanıp mevcut private key’leri
+  ve authored fallback’leri korur. Timeline/playhead değişimi taslağı iptal eder. Begin/finish/cancel host’a busy bildirir;
+  Inspector/diğer pane kaynak eylemleri ve Apply bu lease boyunca kilitlenir.
+- `nativeShapeSource.ts`: v1 parametrik curve kaynağı ve paylaşılan2D rectangle/
+  ellipse factory’sinden kararlı segment rollerine Curve3D dönüştürücü.
+  `NativeShapeScene.ts` bunun çizim tamponunu/materialini ve budget lease’ini
+  sahiplenir; değişim/silme/dispose sırasında bırakır.
+- `nativeShapeSnapshot.ts`: Extrude/Sweep profil snapshot’ı. Yerel XY kontrolleri
+  metre olarak alır; Shape placement/animation bake edilmez ve canlı bağ yoktur.
+  Mevcut256 profil örneği bütçesine sığmak için gerekirse tolerance ikiye katlanır,
+  en çok0.1m. Dönen tolerance recipe/Inspector’da açıkça görünür. Collision ve
+  yüzey üretim bütçeleri aynen korunur; yoğun bir Sweep’te Path segments’i
+  azaltmak gerekebilir. Kabulde kapalı eğriler düz Sweep/steps1 ile de sınanır.
+
+UI uyarlaması: çizim sırasında sayısal alanlar viewport içindeki creation
+panelindedir; biten nesnenin kalıcı değerleri sağ Inspector’dadır. Böylece
+başlangıçta henüz source nesnesi olmayan taban aynı kontrollerle ayarlanabilir.
+Her iki panel mevcut `ModelNumber`/ScrubInput’u kullanır. Add menüsü ayrı
+**Shape curves** grubunu gösterir. Başarılı çizim aynı türü tekrar çizmek için
+Armed kalır; Select veya Esc çıkar. Y-up korunur: varsayılan XZ zemininde
+normal Y’dir; kullanıcının XY alanı/Z yüksekliği **XY** seçeneğidir.
+
+Yükseklik baseline’ı ilk bırakmada sabitlenir. Kamera bakış ekseni ile dünya
+normalinin |dot| değeri>.995 ise perspektifte ekran merkezinden uzakta da
+sabit piksel→metre ölçeğiyle dikey hareket kullanılır. Diğer durumlarda ray/
+normal-axis closest-parameter farkı alınır; denominator<.005 geçersizdir.
+Düzlem kesişiminde |denominator|<1e-8, arka ışın ve near/far dışı örnekler
+reddedilir. Son down/up örneği RAF beklemeden uygulanır. Sayısal Enter önce
+bekleyen örnek ve blur değerini işler. Negatif yükseklikte proper rigid rotation
+kullanılır; Cone tabanı yerinde kalır, apex normalin eksi yönüne gider.
+
+Snap, mevcut görünür native vertex/origin/logical midpoint collector’ını
+kullanır.10 CSS px yakınlık, yalnız çalışma düzlemine1e-6m içinde eşdüzlemli
+hedeflere tam hizalanır. Diğer yüzeydeki vertex düzleme indirilip sahte bir
+surface hit gibi sunulmaz. Grid aynı `snapIncrement` ile düzlemin iki koordinatını
+ayrı yuvarlar. Shape anchor/curve snap henüz bu hedef collector’ında yoktur.
+
+### Kaynak biçimi ve uyumluluk
+
+```ts
+// inventory mevcut prepared primary asset lease’inden ödünç alınır.
+// id gesture başında bir kez ayrılır; her pointer örneğinde yeniden üretilmez.
+const next = commitCreation(data, inventory, {
+  id: 'box_create_a', kind: 'box', plane: 'xy',
+  start: { x: 0, y: 0, z: 0 }, end: { x: 1, y: 2, z: 0 },
+  height: .5, secondRadius: 0,
+})
+// next:1×2m XY taban, +Z yönünde0.5m; mevcut source/history değişmez.
+```
+
+`Model3DData.version:6`, isteğe bağlı `shapes:{version:1,objects:[...]}` taşır.
+Shape alanları `id,name,kind,width,height,position,rotation,scale,color` ve
+isteğe bağlı `visible/frozen/renderable`dır. Width/height yerel XY çaplarıdır;
+Circle’da eşittir. Metre/degrees/pozitif uniform scale sözleşmesi primitive ile
+aynıdır. Curve kimliği nesne kimliğidir; `s0..s3` segment rolleri nesne içinde
+yereldir. Mutable class, geometry buffer ve cache JSON’da yoktur. Boyutlar
+0.001–1000m, scale0.001–1000 ve placement bileşenleri ±1e5’tir. Primitive
+radius0.001–500m sınırı korunur. Mesh+Shape toplamı16’dır; bütün ekleme,
+Copy/Array ve yükleme sınırları aynı bütçeyi sayar.
+
+V1–V5 kaynak yüklemesi değişmez; bir Shape ekleme v6’ya yükseltir. Editable
+conversion, stack/mesh edit, measurement ve private clip Apply v6’yı korur;
+curve silmek kaynağı geriye indirmez. Player requirements v6 için
+`native-shapes-3d`, modeling v2 için ayrıca `editable-poly-3d` bildirir.
+`compatibility/playback.json` mevcut Player/runtime/SDK sürümlerinde bunları
+unsupported olarak kaydeder; destek varsayılmaz.
+
+Curve stroke Classic WebGL2 viewport ve2D raster çıktısında gerçek LineLoop’tur.
+Rectangle dört doğru, ellipse/circle paylaşılan dört cubic’in segment başına32
+örneğidir; tam cubic snapshot farklıdır. İlk GLB curve profili desteklenmez:
+preflight ve doğrudan exporter açık hata verir. Surface modifier snapshot’ı
+kullanıp curve render’ını kapatmak/silmek mevcut UV/material mesh GLB yolunu
+açar. Curve’a yüz/UV/skin verisi uydurulmaz. Deneysel clustered renderer,
+authored curve görünürken Classic’e açık fallback verir; grid helper’ları
+etkilenmez. Bu mevcut renderer sınırının bilinçli dar uyarlamasıdır.
+
+### Kabul ve tekrar çalıştırma
+
+- `creation.test.ts`: her tür × üç düzlem × signed height × dört sürükleme
+  yönü; fiziksel min/max, proper transform, Cone tabanı, strict source/portable,
+  v6 private Apply/Copy/delete, surface snapshot, renderer resource cleanup,
+  Player guard, axial/parallel/clipped rays.
+- `scripts/model3d/prepare-mesh-browser.mjs` üretim detail fixture’ını hazırlar;
+  `scripts/model3d/creation-browser.mjs <url> <output>` gerçek Chromium mouse,
+  source/history, sekiz tür, iptal sınırları, top-view signed-height, raster ve
+  save/reopen karşılaştırmalarını çalıştırır. Desktop’ın pinned Playwright’ı
+  kullanılır; fixture kullanıcı projelerine erişmez.
+- `scripts/model3d/benchmark-creation.mjs <output>`1000 source/buffer örneği ve
+  dispose sonrası managed byte/entry sıfırlanmasını ölçer. Bu CPU hazırlığıdır;
+  GPU render veya pointer automation+screenshot gecikmesiyle karıştırılmaz.
+- `packages/desktop/creation-smoke.mjs` paketli Electron0.6.3’te sekiz türü
+  mouse ile üretir; yerel Undo/Redo, curve Duplicate, mesh UV/material GLB,
+  curve preflight, gerçek dosya kaydet/aç ve kendi server kapanışını doğrular.
+  Önceki smoke setup’ları artık açık Numeric creation alternatifi kullanır.
+- Kabul JSON’u ve aday commit: `docs/acceptance/model3d-v063-creation.json`.
+  Önceki `model3d-v063-*` modifier kabul dosyaları bu işle değiştirilmez.

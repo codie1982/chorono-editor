@@ -32,7 +32,7 @@ export function prepareModelObjectArray(data: Model3DData, objectIds: readonly s
   const objects = data.modeling?.objects ?? [], sources = objectIds.map(id => objects.find(object => object.id === id))
   if (!['world', 'local'].includes(String(space)) || !objectIds.length || new Set(objectIds).size !== objectIds.length || sources.some(object => !object || object.frozen || object.visible === false)) throw new Error('Array requires selected visible, unfrozen native objects and world/local space.')
   const selected = sources.map(object => object!), newObjects = selected.length * (pattern.count - 1)
-  if (objects.length + newObjects > MAX_PRIMITIVE_OBJECTS) throw new Error('Array exceeds the 16 native-object production budget.')
+  if (objects.length + (data.shapes?.objects.length ?? 0) + newObjects > MAX_PRIMITIVE_OBJECTS) throw new Error('Array exceeds the 16 native-object production budget.')
   const expanded = [...objects, ...Array.from({ length: pattern.count - 1 }, () => selected).flat()]
   const bytes = measureJson({ ...data.modeling, objects: expanded }, { maxBytes: 8 * 1024 ** 2, maxNodes: 800_000 }).utf8Bytes
   if (bytes + newObjects * 1024 > 8 * 1024 ** 2) throw new Error('Array exceeds the native source byte budget.')

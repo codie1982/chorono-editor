@@ -14,6 +14,7 @@
     "desktop:build": "node packages/desktop/build.mjs",
     "desktop:smoke": "node packages/desktop/smoke.mjs",
     "desktop:smoke:modeling": "node packages/desktop/modeling-smoke.mjs",
+    "desktop:smoke:creation": "node packages/desktop/creation-smoke.mjs",
     "model3d:acceptance": "node scripts/model3d/benchmark-modeling.mjs",
     "start": "next start -p 2000",
     "lint": "next lint",

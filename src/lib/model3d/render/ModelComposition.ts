@@ -1,4 +1,6 @@
-import { nativeGlbGeometryNotes } from './modelGlbReport'
+import { NativeShapeScene } from '../modeling/creation/NativeShapeScene'
+import { SHAPE_SELECTION_INSTANCE } from '../modeling/creation/nativeShapeSource'
+import { nativeGlbGeometryNotes, nativeShapeGlbBlockers } from './modelGlbReport'
 import { projectNativeSkeleton } from '../inspection/projectNativeSkeleton'
 import { nativeSkinRecord } from '../modeling/organic/nativeRigState'
 import type { NativeSkinSource } from '../modeling/organic/nativeSkinSource'
@@ -55,15 +57,17 @@ export class ModelComposition {
   private readonly selectionOutline = new ModelSelectionOutline()
   private readonly inspectionGrid = new ModelInspectionGrid(this.scene)
   private readonly primitives = new PrimitiveScene()
+  private readonly shapes = new NativeShapeScene()
   private readonly sceneObjects = new ModelSceneObjectView()
   private camera: PerspectiveCamera | OrthographicCamera = this.perspective
   private shadowStorage?: ResourceReservation
   private currentInspection?: ModelInspection
+  private linePickThreshold = .01
   private nativeRig?: { objectId: string; source: NativeSkinSource }
   private rigGuides?: ModelRigGuidePoints
   constructor(private readonly primary: ModelPreparedSource, private readonly sourceFor: (r: Model3DResource) => ModelPreparedSource | undefined) {
     this.scene.add(this.placement, this.ambient, this.key, this.sceneObjects.lights, this.sceneObjects.guide.root, this.selection, this.selectionOutline.root)
-    this.placement.add(this.primitives.root)
+    this.placement.add(this.primitives.root, this.shapes.root)
     this.selection.visible = false
   }
   /** Prepare CPU state only, with no native render allocation or clock. Missing
@@ -88,6 +92,7 @@ export class ModelComposition {
     const nativeObject = inspection?.nativeRig && data.modeling?.objects.find(object => object.id === inspection.nativeRig!.objectId)
     const nativeRow = nativeSkinRecord(nativeObject || undefined)
     this.nativeRig = nativeObject && nativeRow && nativeRow.id === inspection?.nativeRig?.modifierId ? { objectId: nativeObject.id, source: nativeRow.settings.source as NativeSkinSource } : undefined
+    this.shapes.configure(data.shapes, !!inspection, inspection?.isolated && new Set(inspection.isolated.filter(s => s.instanceId === SHAPE_SELECTION_INSTANCE).map(s => s.nodeId)))
     this.primitives.configure(data.modeling, shadows, !!inspection, stacks)
     this.primitives.setInspectionIsolation(inspection?.isolated && new Set(inspection.isolated.filter(s => s.instanceId === PRIMITIVE_SELECTION_INSTANCE).map(s => s.nodeId)))
     this.placement.position.set(data.position.x, data.position.y, data.position.z)
@@ -117,6 +122,7 @@ export class ModelComposition {
     this.camera.near = inspection?.clipNear ?? .001; this.camera.far = inspection?.clipFar ?? 10000; this.camera.lookAt(target)
     this.camera.rotateZ(MathUtils.degToRad(c.roll ?? 0))
     this.camera.updateProjectionMatrix(); this.camera.updateMatrixWorld(true)
+    this.linePickThreshold = (c.projection === 'orthographic' ? c.orthoHeight : 2 * c.distance * Math.tan(MathUtils.degToRad(c.fov / 2))) / height * 6
     this.ambient.intensity = data.lighting.ambient * (data.content?.environment.intensity ?? 1); this.ambient.color.set(data.content?.environment.color ?? '#ffffff')
     this.key.intensity = data.sceneObjects?.objects.some(object => isPunctualSceneLight(object) && object.renderable !== false) ? 0 : data.lighting.key
     this.key.color.set(data.content?.light.color ?? '#ffffff')
@@ -185,8 +191,8 @@ export class ModelComposition {
         clipId: clip.clipId, clipTimeMs: Math.min(clip.outMs, Math.max(clip.inMs, clip.timeMs)),
       }) }
     })
-    const uvLayouts = inspectGlbUvLayouts(data), geometryNotes = nativeGlbGeometryNotes(data)
-    return { ...(geometryNotes.length && { geometryNotes }), profile: 'glb-current-pose', timeMs: data.content?.timeMs ?? 0, sources, ...inspectGlbMaterials(this.placement),
+    const uvLayouts = inspectGlbUvLayouts(data), geometryNotes = nativeGlbGeometryNotes(data), materials = inspectGlbMaterials(this.placement)
+    return { ...(geometryNotes.length && { geometryNotes }), profile: 'glb-current-pose', timeMs: data.content?.timeMs ?? 0, sources, ...materials, blockers: [...materials.blockers, ...nativeShapeGlbBlockers(data)],
       ...(uvLayouts.length ? { uvLayouts } : {}) }
   }
 
@@ -195,12 +201,13 @@ export class ModelComposition {
    * and material copies freeze the asynchronous exporter against later edits;
    * shared texture image bytes remain borrowed until the operation resolves. */
   async exportGlb(): Promise<Uint8Array> {
+    if (this.shapes.root.children.some(node => node.visible)) throw new Error('Native Shape curves require a surface snapshot before GLB export.')
     const { blockers } = inspectGlbMaterials(this.placement)
     if (blockers.length) throw new Error(blockers[0])
     const exportScene = new Scene(), placement = cloneSkeleton(this.placement), light = this.key.clone(), camera = this.camera.clone()
     const geometries = new Set<Mesh['geometry']>(), materials = new Set<Material>()
     placement.traverse(node => {
-      if (!(node instanceof Mesh)) return
+      if (!(node instanceof Mesh) && !(node instanceof Line)) return
       node.geometry = node.geometry.clone(); geometries.add(node.geometry)
       const cloned = (Array.isArray(node.material) ? node.material.map(material => material.clone()) : node.material.clone())
       node.material = cloned; for (const material of Array.isArray(cloned) ? cloned : [cloned]) materials.add(material)
@@ -234,6 +241,7 @@ export class ModelComposition {
     return this.polyView(id, width, height)?.pick(mode, x, y) ?? null
   }
   private nodeFor(s: ModelSelection) { return s.instanceId === SCENE_OBJECT_SELECTION_INSTANCE ? this.sceneObjects.marker(s.nodeId)
+    : s.instanceId === SHAPE_SELECTION_INSTANCE ? this.shapes.getNode(s.nodeId)
     : s.instanceId === PRIMITIVE_SELECTION_INSTANCE
     ? this.primitives.getNode(s.nodeId) : this.poses.get(s.instanceId)?.pose.getNode(s.nodeId) }
   private selected() { const s = this.currentInspection?.selection; return s ? this.nodeFor(s) : undefined }
@@ -276,10 +284,12 @@ export class ModelComposition {
       const id = hit.object.userData.choronoSceneObjectId
       if (typeof id === 'string' && !frozenInHierarchy(hit.object)) return { instanceId: SCENE_OBJECT_SELECTION_INSTANCE, nodeId: id }
     }
+    ray.params.Line.threshold = this.linePickThreshold
     for (const hit of ray.intersectObject(this.placement, true)) {
       let n = hit.object, visible = true
       for (let p: typeof n | null = n; p; p = p.parent) if (!p.visible) visible = false
       if (!visible || frozenInHierarchy(hit.object)) continue
+      if (typeof hit.object.userData.choronoShapeId === 'string') return { instanceId: SHAPE_SELECTION_INSTANCE, nodeId: hit.object.userData.choronoShapeId }
       if (typeof hit.object.userData.choronoPrimitiveId === 'string') return { instanceId: PRIMITIVE_SELECTION_INSTANCE, nodeId: hit.object.userData.choronoPrimitiveId }
       while (!n.userData.choronoNode && n.parent) n = n.parent
       for (const [id, { pose }] of Array.from(this.poses)) if (pose.getNode(n.userData.choronoNode) === n) return { instanceId: id, nodeId: n.userData.choronoNode }
@@ -411,6 +421,10 @@ export class ModelComposition {
       const rect = projectedVisibleBounds(bounds.get(object), this.camera, width, height)
       if (rect && !frozenInHierarchy(object) && matches(rect)) found.push({ instanceId: PRIMITIVE_SELECTION_INSTANCE, nodeId: object.userData.choronoPrimitiveId })
     }
+    for (const object of this.shapes.root.children) {
+      const rect = projectedVisibleBounds(bounds.get(object), this.camera, width, height)
+      if (rect && !frozenInHierarchy(object) && matches(rect)) found.push({ instanceId: SHAPE_SELECTION_INSTANCE, nodeId: object.userData.choronoShapeId })
+    }
     for (const object of this.sceneObjects.markers.children) {
       const rect = projectedVisibleBounds(new Box3().setFromObject(object), this.camera, width, height)
       if (rect && !frozenInHierarchy(object) && matches(rect)) found.push({ instanceId: SCENE_OBJECT_SELECTION_INSTANCE, nodeId: object.userData.choronoSceneObjectId })
@@ -436,7 +450,7 @@ export class ModelComposition {
     const rect = projectedVisibleBounds(box, this.camera, width, height)
     const screenRadius = rect ? Math.max(52, Math.min(180, Math.max(rect.w, rect.h) * .62 + 12)) : 65
     return { origin, axes, unitsPerHandle: units, screenRadius,
-      localUnitsPerPresentation: s.instanceId === PRIMITIVE_SELECTION_INSTANCE || s.instanceId === SCENE_OBJECT_SELECTION_INSTANCE ? 1 : this.poses.get(s.instanceId)!.pose.radius }
+      localUnitsPerPresentation: s.instanceId === PRIMITIVE_SELECTION_INSTANCE || s.instanceId === SHAPE_SELECTION_INSTANCE || s.instanceId === SCENE_OBJECT_SELECTION_INSTANCE ? 1 : this.poses.get(s.instanceId)!.pose.radius }
   }
   /** Read visible Y-up world bounds after current pose, primitive and scene
    * transforms. Imported spans are normalized until their instance is
@@ -473,7 +487,7 @@ export class ModelComposition {
   dispose(): void {
     this.poses.forEach(v => v.pose.dispose()); this.poses.clear()
     for (const helper of [this.selection, ...this.extraSelections]) { helper.geometry.dispose(); (Array.isArray(helper.material) ? helper.material : [helper.material]).forEach(m => m.dispose()) }
-    this.primitives.dispose()
+    this.primitives.dispose(); this.shapes.dispose()
     this.sceneObjects.dispose()
     this.selectionOutline.dispose()
     this.inspectionGrid.dispose()

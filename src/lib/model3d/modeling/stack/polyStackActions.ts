@@ -65,7 +65,7 @@ export function editPolyModifierStack(data: Model3DData, objectId: string, edit:
   evaluatePolyObject(updated)
   evaluatePolyObject(updated, undefined, 'render')
   if (JSON.stringify(updated) === JSON.stringify(object)) return data
-  return { ...data, version: 5, modeling: { ...data.modeling!, version: 2, objects: data.modeling!.objects.map(value => value === object ? updated : value) } }
+  return { ...data, version: data.version === 6 ? 6 : 5, modeling: { ...data.modeling!, version: 2, objects: data.modeling!.objects.map(value => value === object ? updated : value) } }
 }
 
 /** Attribute editors write to the last enabled output; a fully bypassed stack

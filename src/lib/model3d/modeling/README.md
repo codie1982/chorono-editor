@@ -6,14 +6,14 @@ detay editöründe bir primitive'in yüzünü düzenlemek, modifier sonucunu
 görmek ve aynı sahneyi portable kayıttan açıp 2D raster çıktısında üretmek.
 Bağımsız Model çalışma alanı aynı kaynak ve komutları kullanır.
 
-**28 Kasım · yeni kullanıcı isteği, sıradaki iş:** `CREATE-3D-001`
-[mouse ile primitive ve Shape oluşturma](creation/README.md). Mevcut Add
-menüsü varsayılan nesneyi hemen ekler; iki aşamalı çizim henüz uygulanmadı.
-Box/Cylinder/Cone taban→mouse-up→yükseklik→ikinci tık; Sphere/Plane tek
-sürükleme; Rectangle/Circle Shape tek sürükleme ve Ellipse Shape iki yarıçap
-adımı olarak planlandı. Native Shape kaynağı/renderer/seçim ve mevcut 2D
-altyapısıyla ortaklık aynı plandadır. Bu yeni iş Q2 öncesine alınır; önceki
-mesh/modifier kabulü, etkileşimli oluşturma kabulü yerine geçmez.
+**28 Kasım · CREATE-3D-001 uygulaması:** [mouse ile primitive ve Shape
+oluşturma](creation/README.md) eklendi. Box/Cylinder/Cone taban→mouse-up→
+yükseklik→ikinci tık; Sphere/Plane tek sürükleme; Rectangle/Circle tek
+sürükleme ve Ellipse iki yarıçap adımı kullanır. Çalışma düzlemi ve sayısal
+alternatifler aynı transaction'a bağlıdır. Native Shape kaynağı v6, curve
+renderer, seçim/Inspector, Duplicate, portable ve surface snapshot adaptörü
+aynı teslimdedir. Ayrı oluşturma kabul kaydı önceki modifier kabulünün yerine
+geçmez; güncel kanıt [oluşturma sözleşmesinde](creation/README.md) izlenir.
 
 ## Başucu kitapları ve çalışma kartı
 

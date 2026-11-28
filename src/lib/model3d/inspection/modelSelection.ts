@@ -1,3 +1,4 @@
+import { SHAPE_SELECTION_INSTANCE } from '../modeling/creation/nativeShapeSource'
 import type { ModelSelection } from './types'
 import type { ModelResourceLookup } from './types'
 import type { Model3DData, Model3DResource } from '../types'
@@ -49,5 +50,6 @@ export function selectableModelObjects(data: Model3DData, primary: Model3DResour
     include({ instanceId: PRIMITIVE_SELECTION_INSTANCE, nodeId: object.id })
   for (const object of data.sceneObjects?.objects ?? []) if (object.visible !== false && !object.frozen)
     include({ instanceId: SCENE_OBJECT_SELECTION_INSTANCE, nodeId: object.id })
+  for (const object of data.shapes?.objects ?? []) if (object.visible !== false && !object.frozen) include({ instanceId: SHAPE_SELECTION_INSTANCE, nodeId: object.id })
   return result
 }

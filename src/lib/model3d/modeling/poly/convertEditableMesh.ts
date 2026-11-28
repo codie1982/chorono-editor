@@ -17,6 +17,6 @@ export function convertPrimitiveToEditable(data: Model3DData, objectId: string, 
   const base = baseMeshSnapshot(object)
   const editableMesh = meshSnapshotToEditableSource(base)
   const next = { ...object, editableMesh, uv: structuredClone(object.uv ?? meshUvSource(base)) }
-  return { ...data, version: 5, modeling: { ...data.modeling!, version: 2,
+  return { ...data, version: data.version === 6 ? 6 : 5, modeling: { ...data.modeling!, version: 2,
     objects: data.modeling!.objects.map(value => value.id === object.id ? next : value) } }
 }

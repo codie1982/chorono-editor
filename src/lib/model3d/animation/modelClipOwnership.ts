@@ -41,6 +41,7 @@ export function assertModelContentPatch(before: Layer, after: Layer, contentOwne
     if (JSON.stringify(normalized) !== JSON.stringify(before.model3d?.content)) throw new Error('3D structure can only be changed in its owning content editor.')
   }
   if (JSON.stringify(before.model3d?.modeling) !== JSON.stringify(after.model3d?.modeling)) throw new Error('3D modeling can only be changed in its owning content editor.')
+  if (JSON.stringify(before.model3d?.shapes) !== JSON.stringify(after.model3d?.shapes)) throw new Error('3D Shapes can only be changed in their owning content editor.')
   for (const path of Array.from(modelOwnedChannels(before))) if (readModelChannelValue(before, path) !== readModelChannelValue(after, path)) {
     throw new Error(modelClipReadOnlyReason(before, path)!)
   }

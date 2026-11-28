@@ -17,6 +17,7 @@ export function clusteredSceneSupport(scene: Scene): string | null {
   let shadowLights = 0
   scene.traverseVisible(object => {
     if (reason) return
+    if (object.userData.choronoShapeId) { reason = 'Native Shape curves use Classic WebGL2.'; return }
     if ('isLight' in object && object.isLight === true && object.castShadow) {
       if (!('isDirectionalLight' in object) || object.isDirectionalLight !== true || ++shadowLights > 1) {
         reason = 'Clustered WebGPU supports one shadow-casting directional light.'

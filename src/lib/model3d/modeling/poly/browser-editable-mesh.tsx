@@ -45,6 +45,7 @@ function Host({ initial }: { initial: ChronoScene }) {
       <button onClick={() => { detail.close(); editor.resetScene(parseSceneJson(JSON.stringify(editor.getCommittedScene()), true)); setReport('Reopened portable source') }}>Save & reopen source</button>
     </div>
     <output aria-label="Committed mesh source">Source v{model.version} · {model.modeling?.objects[0].editableMesh ? 'Editable Mesh' : `Parametric ${model.modeling!.objects[0].geometry.kind}`} · Undo {editor.committedHistory.past.length} · V/E/F {evaluated.mesh.vertices.length}/{evaluated.mesh.edges.length}/{evaluated.mesh.faces.length} · Borders {meshBorderEdges(evaluated.mesh).length} · Y {Math.min(...evaluated.mesh.vertices.map(vertex => vertex.position.y))} to {Math.max(...evaluated.mesh.vertices.map(vertex => vertex.position.y))} · Stack {polyModifierRecords(model.modeling!.objects[0]).map(record => record.type).join(' → ')}</output>
+    <output aria-label="Committed 3D JSON" hidden>{JSON.stringify(model)}</output>
     <div className="relative border border-slate-700 mt-2" style={{ height: 760 }}>
       {detail.session && <ItemDetailWorkspace session={detail.session} editor={editor} timeMs={0} onClose={detail.close} />}
     </div>

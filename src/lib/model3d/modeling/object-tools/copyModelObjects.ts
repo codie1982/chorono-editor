@@ -1,3 +1,5 @@
+import { assertNativeShapes, type NativeShapeObject } from '../creation/nativeShapeSource'
+import type { PrimitiveObject } from '../poly/primitiveSource'
 import { cloneNamedRecord } from '../../../clone/cloneNamedRecord'
 import type { Model3DData } from '../../types'
 import type { ModelVector } from '../../content/types'
@@ -18,11 +20,11 @@ export interface ModelObjectCopy { readonly sourceId: string; readonly id: strin
  * Bake target fingerprints remain attached and can report stale on the copy;
  * exposed controller-owned primitives require explicit baking first. */
 export function copyModelObjects(data: Model3DData, copies: readonly ModelObjectCopy[], offset: ModelVector): Model3DData {
-  const objects = data.modeling?.objects ?? [], used = new Set(objects.map(object => object.id))
+  const objects = [...(data.modeling?.objects ?? []), ...(data.shapes?.objects ?? [])], used = new Set(objects.map(object => object.id))
   if (!Array.isArray(copies) || !copies.length || objects.length + copies.length > MAX_PRIMITIVE_OBJECTS
     || !offset || Object.keys(offset).sort().join(',') !== 'x,y,z' || Object.values(offset).some(value => typeof value !== 'number' || !Number.isFinite(value) || Math.abs(value) > 1e5))
     throw new Error('Copy requires native objects within the 16-object budget and a finite XYZ offset in metres.')
-  const ids: Record<string, string> = Object.create(null), sources = new Map(objects.map(object => [object.id, object]))
+  const ids: Record<string, string> = Object.create(null), sources = new Map<string, PrimitiveObject | NativeShapeObject>(objects.map(object => [object.id, object]))
   for (const pair of copies) {
     if (!pair || Object.keys(pair).sort().join(',') !== 'id,sourceId' || typeof pair.id !== 'string' || !/^[a-zA-Z][a-zA-Z0-9_]{0,79}$/.test(pair.id) || used.has(pair.id) || ids[pair.sourceId]) throw new Error('Invalid or duplicate 3D copy identity.')
     const source = sources.get(pair.sourceId)
@@ -40,7 +42,9 @@ export function copyModelObjects(data: Model3DData, copies: readonly ModelObject
     copy.position = { x: copy.position.x + offset.x, y: copy.position.y + offset.y, z: copy.position.z + offset.z }
     return copy
   })
-  let result: Model3DData = { ...data, modeling: { ...data.modeling!, objects: [...objects, ...added] } }
+  let result: Model3DData = { ...data, modeling: { ...data.modeling!, objects: [...(data.modeling?.objects ?? []), ...added.filter((o): o is PrimitiveObject => 'geometry' in o)] } }
+  if (data.shapes) result = { ...result, shapes: { ...data.shapes, objects: [...data.shapes.objects, ...added.filter((o): o is NativeShapeObject => 'kind' in o)] } }
+  if (result.shapes) assertNativeShapes(result.shapes)
   const sets = data.textureSets?.sets ?? [], reserved = new Set(sets.map(set => set.id))
   const copiedSets = sets.filter(set => set.assignment.kind === 'primitive' && ids[set.assignment.objectId])
   if (sets.length + copiedSets.length > 256) throw new Error('Copy exceeds the 256 Texture Set budget.')

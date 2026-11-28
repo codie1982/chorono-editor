@@ -40,7 +40,7 @@ export function appendPolyEdit(data: Model3DData, objectId: string, request: Pol
     updated = { ...object, editPoly }
   }
   evaluatePolyObject(updated)
-  return { ...data, version: 5, modeling: { ...data.modeling!, version: 2, objects: data.modeling!.objects.map(item => item === object ? updated : item) } }
+  return { ...data, version: data.version === 6 ? 6 : 5, modeling: { ...data.modeling!, version: 2, objects: data.modeling!.objects.map(item => item === object ? updated : item) } }
 }
 
 /** Write evaluated UVs to the latest stage, preserving the retained base.

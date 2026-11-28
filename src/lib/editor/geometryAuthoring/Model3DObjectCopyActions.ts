@@ -8,12 +8,13 @@ import { makeModel3DContentCommand } from './Model3DContentCommand'
 
 /** Prepare native Copy once for both UI and MCP. The generic 2D copy payload,
  * target parser and key allocator are shared; no synthetic Layer or Vec2 cast
- * wraps a native object. Static source, authored private tracks and texture
+ * wraps a native object. Static mesh/Shape source, authored mesh private tracks and texture
  * assignments commit together. Whole-source/time edits invalidate preparation;
  * unrelated current layers remain untouched. Copy is independent, not instance. */
 export function makeModelObjectCopyCommand(scene: ChronoScene, layerId: string, objectIds: readonly string[], offset: ModelVector = { x: 0, y: 0, z: 0 }) {
   if (!Array.isArray(objectIds) || !objectIds.length || objectIds.length > 15 || objectIds.some(id => typeof id !== 'string') || new Set(objectIds).size !== objectIds.length) throw new Error('Select 1–15 different native objects to copy.')
-  const reserved = new Set(scene.layers.find(layer => layer.id === layerId)?.model3d?.modeling?.objects.map(object => object.id))
+  const source = scene.layers.find(layer => layer.id === layerId)?.model3d
+  const reserved = new Set([...(source?.modeling?.objects ?? []), ...(source?.shapes?.objects ?? [])].map(object => object.id))
   const copies = objectIds.map(sourceId => {
     let id = `copy_${crypto.randomUUID().replaceAll('-', '')}`
     while (reserved.has(id)) id = `copy_${crypto.randomUUID().replaceAll('-', '')}`
@@ -39,7 +40,7 @@ export function registerModel3DObjectCopyActions(registry: ActionRegistry): void
     description: 'Duplicate selected native 3D objects as independent copies. Preserves mesh/stack/UV, shared material/image assets, detached texture assignments and authored private clip tracks. Optional XYZ offset is scene-local metres. Fresh source read required; one Undo, stable prepared IDs, atomic 16-object/key/source budgets. Native independent copies only.',
     parameters: { type: 'object', properties: {
       layerId: { type: 'string', description: 'Unlocked source Model3D layer.' },
-      objectIds: { type: 'array', minItems: 1, maxItems: 15, uniqueItems: true, items: { type: 'string' }, description: 'Explicit native modeling object IDs from the latest source read.' },
+      objectIds: { type: 'array', minItems: 1, maxItems: 15, uniqueItems: true, items: { type: 'string' }, description: 'Explicit native modeling.objects or shapes.objects IDs from the latest source read.' },
       offset: { type: 'object', additionalProperties: false, properties: Object.fromEntries(['x', 'y', 'z'].map(axis => [axis, { type: 'number' as const, minimum: -1e5, maximum: 1e5, description: 'Scene-local metre offset.' }])), required: ['x', 'y', 'z'], description: 'Default zero: duplicate in place, then move the selected copies.' },
     }, required: ['layerId', 'objectIds'] }, toCommand: (args: { layerId: string; objectIds: string[]; offset?: ModelVector }, scene) => makeModelObjectCopyCommand(scene, args.layerId, args.objectIds, args.offset),
   })

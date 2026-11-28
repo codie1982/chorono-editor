@@ -147,9 +147,9 @@ export function newPrimitive(kind: PrimitiveKind, id: string): PrimitiveObject {
 export function addPrimitive(data: Model3DData, inventory: ModelInventory, kind: PrimitiveKind, id: string): Model3DData {
   const base = withModelContent(data, inventory)
   const modeling = base.modeling ?? { version: 1 as const, objects: [] }
-  if (modeling.objects.length >= MAX_PRIMITIVE_OBJECTS) throw new Error(`A 3D scene supports at most ${MAX_PRIMITIVE_OBJECTS} primitives.`)
-  if (modeling.objects.some(object => object.id === id)) throw new Error('3D primitive ID already exists.')
-  return { ...base, version: base.version === 5 ? 5 : 4, measurement: modelMeasurement(base), modeling: { ...modeling, objects: [...modeling.objects, newPrimitive(kind, id)] } }
+  if (modeling.objects.length + (base.shapes?.objects.length ?? 0) >= MAX_PRIMITIVE_OBJECTS) throw new Error(`A 3D scene supports at most ${MAX_PRIMITIVE_OBJECTS} primitives.`)
+  if (modeling.objects.some(object => object.id === id) || base.shapes?.objects.some(object => object.id === id)) throw new Error('3D primitive ID already exists.')
+  return { ...base, version: base.version >= 5 ? base.version : 4, measurement: modelMeasurement(base), modeling: { ...modeling, objects: [...modeling.objects, newPrimitive(kind, id)] } }
 }
 
 /** Remove only the selected authored primitive. Existing imported instances
