@@ -16,7 +16,6 @@
 .inspector :is(button, select, input, summary):focus-visible {
   outline: 2px solid var(--mesh-focus);
   outline-offset: 2px;
-  scroll-margin-block: 54px 88px;
 }
 .heading { font-size: 12px; font-weight: 600; }
 .muted { color: var(--mesh-muted); }
@@ -61,7 +60,7 @@
 .preview {
   position: sticky;
   bottom: -12px;
-  z-index: 2;
+  z-index: 20;
   display: grid;
   gap: 6px;
   padding: 8px;

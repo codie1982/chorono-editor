@@ -50,7 +50,9 @@
 .modelInspectorTarget h2 { min-width:0; overflow-wrap:anywhere; font-size:14px; font-weight:600; }
 .modelInspectorTarget p { color:var(--desktop-muted, #94a3b8); font-size:11px; }
 .modelInspectorTarget + fieldset { margin-top:12px; }
-.modelInspectorTabs { position:sticky; top:-12px; z-index:3; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px; margin:0 0 12px; padding:6px 0; background:var(--desktop-bg,#0b1220); border-bottom:1px solid var(--desktop-line,#32445d); }
+.modelPanelScroll:has(.modelInspectorTabs) { scroll-padding-block-start: 52px; }
+.modelPanelScroll:has([data-mesh-preview-actions]) { scroll-padding-block-end: 92px; }
+.modelInspectorTabs { position:sticky; top:-12px; z-index:25; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px; margin:0 0 12px; padding:6px 0; background:var(--desktop-bg,#0b1220); border-bottom:1px solid var(--desktop-line,#32445d); }
 .modelInspectorTabs button { min-height:34px; min-width:0; padding:4px 6px; border-radius:5px; border:1px solid transparent; color:var(--desktop-muted,#a9b8cc); font-size:12px; overflow-wrap:anywhere; }
 .modelInspectorTabs button:not([aria-disabled='true']):hover { background:var(--desktop-raised,#19283c); }
 .modelInspectorTabs button[aria-disabled='true'] { opacity:.65; }

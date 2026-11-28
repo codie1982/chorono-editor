@@ -5,7 +5,7 @@ import styles from './ModelMeshInspector.module.css'
 export function ModelEditPreviewActions({ toolName, error, commit, cancel }: {
   toolName: string; error?: string; commit(): void; cancel(): void
 }) {
-  return <div className={styles.preview} role="group" aria-label={`${toolName} preview actions`}>
+  return <div className={styles.preview} data-mesh-preview-actions role="group" aria-label={`${toolName} preview actions`}>
     <p className={styles.muted}>Enter to commit · Esc to cancel</p>
     {error && <p role="alert" className="text-red-300">{error}</p>}
     <div className={styles.actions}>
