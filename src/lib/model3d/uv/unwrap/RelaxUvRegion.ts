@@ -7,8 +7,10 @@ import type { UvLinearRow } from './sparseLeastSquares'
 import { sameUvPoint, uvPinTargets, type UvWeightedTarget } from './uvPinTargets'
 import { uvTriangleGradient } from './uvTriangleGradient'
 import { signedUvDoubleArea, type UvLayoutTriangle } from '../validateUvLayout'
+import { uvConformalRows } from './uvConformalRows'
 
 export type UvRelaxGoal = 'shape' | 'angles'
+export type UvLocalGoal = UvRelaxGoal | 'conformal'
 
 interface RelaxTriangle {
   readonly faceId: string
@@ -22,6 +24,7 @@ interface RelaxTriangle {
 /** A connected local/global solve over one existing UV region. The source
  * UV area sets the reference ARAP scale unless a density target is supplied.
  * The angles objective instead allows the optimal uniform scale per triangle.
+ * Local Unfold uses the linear conformal energy with existing UV constraints.
  * An orientation-specific solve preserves a fully mirrored island. Candidate
  * steps are detached and must pass the caller's full-layout validation.
  * https://diglib.eg.org/items/1c7f0781-b0b2-4934-9ebb-cb558c399221 */
@@ -34,26 +37,31 @@ export class RelaxUvRegion {
   private readonly origin: UvPoint
   private readonly orientation: UvWinding
   readonly startingPoints: readonly UvPoint[]
+  readonly mobility: readonly number[]
   readonly surfaceDoubleArea: number
   private readonly referenceScale: number
 
   constructor(readonly region: UvEditRegion, pins: Readonly<Record<string, UvPin>>, private readonly metric: UvPoint,
-    preserveBoundary: boolean, private readonly goal: UvRelaxGoal, targetScale?: number,
-    mapPosition: (point: UvPosition) => UvPosition = point => point) {
+    preserveBoundary: boolean, private readonly goal: UvLocalGoal, targetScale?: number,
+    mapPosition: (point: UvPosition) => UvPosition = point => point, weights?: ReadonlyMap<string, number>) {
     const points = region.vertices.map(refs => refs[0].uv)
     this.startingPoints = points
     this.origin = points[0]
     const { fixed, soft } = uvPinTargets(region, pins)
     const boundary = new Set(region.selectionBorder)
     if (preserveBoundary) for (const id of Array.from(region.boundary)) boundary.add(id)
+    const mobility = weights ? region.vertices.map(refs => refs.reduce((min, corner) => Math.min(min, weights.get(corner.id) ?? 0), 1)) : undefined
+    mobility?.forEach((weight, id) => { if (weight === 0) boundary.add(id) })
     for (const [id, point] of Array.from(fixed)) {
       if (!sameUvPoint(points[id], point))
         throw new Error('Apply the hard pin targets before using Relax.')
     }
     for (const id of Array.from(boundary)) fixed.set(id, points[id])
     // A free island needs a translation anchor even if it has one boundary loop.
-    if (!fixed.size && !soft.length) fixed.set(0, points[0])
+    if (!fixed.size && (goal === 'conformal' || !soft.length)) fixed.set(0, points[0])
+    if (goal === 'conformal') anchorConformalScale(fixed, points, metric)
     this.fixed = fixed
+    this.mobility = points.map((_, id) => fixed.has(id) ? 0 : mobility?.[id] ?? 1)
     this.soft = soft
     this.triangles = region.triangles.map(({ indices, corners, faceId }) => {
       const [a, b, c] = indices.map(id => mapPosition(region.vertices[id][0].position))
@@ -67,11 +75,8 @@ export class RelaxUvRegion {
     this.surfaceDoubleArea = this.triangles.reduce((sum, triangle) => sum + triangle.doubleArea, 0)
     this.referenceScale = targetScale ?? Math.sqrt(this.uvDoubleArea(points) * metric[0] * metric[1] / this.surfaceDoubleArea)
     if (!(this.referenceScale > 0) || !Number.isFinite(this.referenceScale)) throw new Error('Relax needs nonzero UV area.')
-    this.rows = this.triangles.flatMap(({ indices, dx, dy }) => {
-      const u = indices.map(id => 2 * id), v = indices.map(id => 2 * id + 1)
-      return [{ indices: u, weights: dx }, { indices: u, weights: dy },
-        { indices: v, weights: dx }, { indices: v, weights: dy }]
-    })
+    this.rows = this.triangles.flatMap(triangle => goal === 'conformal'
+      ? uvConformalRows(triangle, this.orientation) : relaxUvRows(triangle))
     this.system = new ConstrainedUvSystem(points.length, this.rows, new Set(fixed.keys()), soft)
   }
 
@@ -108,9 +113,11 @@ export class RelaxUvRegion {
     const [mu, mv] = this.metric
     let energy = 0
     this.rows.forEach(({ indices, weights }, row) => {
-      const axis = indices[0] % 2, metric = axis ? mv : mu
-      const value = indices.reduce((sum, index, i) => sum + weights[i] * (points[index >> 1][axis] - this.origin[axis]) * metric, 0)
-      energy += (value - targets[row]) ** 2
+      const value = indices.reduce((sum, index, i) => {
+        const axis = index % 2
+        return sum + weights[i] * (points[index >> 1][axis] - this.origin[axis]) * (axis ? mv : mu)
+      }, 0)
+      energy += (value - (targets?.[row] ?? 0)) ** 2
     })
     for (const { vertex, point, weight } of this.soft) {
       const [u, v] = points[vertex]
@@ -122,7 +129,8 @@ export class RelaxUvRegion {
   /** Polar fit of the 2×2 area-weighted Jacobian. The sum and difference
    * give the closest proper rotation without an SVD. For a deliberately
    * mirrored island, flip U in the fit and then invert that reflection. */
-  private triangleTargets(points: readonly UvPoint[]): Float64Array {
+  private triangleTargets(points: readonly UvPoint[]): Float64Array | undefined {
+    if (this.goal === 'conformal') return undefined
     const targets = new Float64Array(this.rows.length)
     const [mu, mv] = this.metric, sign = this.orientation
     this.triangles.forEach(({ indices, dx, dy, doubleArea }, index) => {
@@ -142,4 +150,24 @@ export class RelaxUvRegion {
     })
     return targets
   }
+}
+
+/** Keep the existing UV scale when the brush covers every other anchor. */
+function anchorConformalScale(fixed: Map<number, UvPoint>, points: readonly UvPoint[], [mu, mv]: UvPoint): void {
+  const origin = fixed.values().next().value!
+  if (Array.from(fixed.values()).some(point => !sameUvPoint(point, origin))) return
+  let opposite = -1, distance = 0
+  points.forEach(([u, v], id) => {
+    const next = ((u - origin[0]) * mu) ** 2 + ((v - origin[1]) * mv) ** 2
+    if (next > distance) { distance = next; opposite = id }
+  })
+  if (opposite < 0) throw new Error('Local Unfold needs distinct UV anchors.')
+  fixed.set(opposite, points[opposite])
+}
+
+/** Independent U and V gradient rows for the local/global Relax energies. */
+function relaxUvRows({ indices, dx, dy }: RelaxTriangle): UvLinearRow[] {
+  const u = indices.map(id => 2 * id), v = indices.map(id => 2 * id + 1)
+  return [{ indices: u, weights: dx }, { indices: u, weights: dy },
+    { indices: v, weights: dx }, { indices: v, weights: dy }]
 }

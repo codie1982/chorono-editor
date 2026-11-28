@@ -4,6 +4,8 @@ import type { UvPoint } from '../modelUvChannels'
 import type { UvPosition } from '../uvProjection'
 import { relaxModelUv, type UvRelaxOptions } from './relaxModelUv'
 import { extractUvEditRegions } from './uvDiskCharts'
+import { planUvBrush, type UvBrushSettings } from './planUvBrush'
+import { uvBrushFalloff } from './uvBrushStroke'
 
 /** Build a mesh with one stable corner per face use and authored UVs. */
 function mesh(positions: readonly UvPosition[], points: readonly UvPoint[], polygons: readonly (readonly number[])[]) {
@@ -86,5 +88,53 @@ describe('local UV Relax', () => {
     const [opened] = extractUvEditRegions({ ...topology, cuts: new Set([edge]) }, faceIds)
     expect(opened.vertices).toHaveLength(10)
     expect(relaxModelUv({ topology, faceIds, pins: {}, options }).corners).toEqual({})
+  })
+})
+
+const brush: UvBrushSettings = { mode: 'unfold', radius: 300, falloff: 'linear', strength: 1, preserveBoundary: true }
+const unitBrush = { resolution: [1024, 1024] as const, faceIds: [], pins: {} }
+
+describe('Relax and Unfold atlas brush', () => {
+  it('weights the entire stroke in rectangular texels with exact zero at its radius', () => {
+    const samples: UvPoint[] = [[.25, .375], [.75, .375]]
+    const linear = uvBrushFalloff(samples, [1024, 2048], 128, 'linear')
+    const smooth = uvBrushFalloff(samples, [1024, 2048], 128, 'smooth')
+    expect(linear([.5, .375])).toBe(1)
+    expect(linear([.5, .390625])).toBe(.75)
+    expect(linear([.21875, .375])).toBe(.75)
+    expect(smooth([.5, .390625])).toBe(.84375)
+    expect(smooth([.5, .4375])).toBe(0)
+    expect(smooth([.5, .5])).toBe(0)
+  })
+
+  it('unfolds a distorted conformal fan, scales the move by falloff and preserves mirrored winding', () => {
+    for (const mirrored of [false, true]) {
+      const points: UvPoint[] = square.map(([u, v]) => [mirrored ? 1 - u : u, v])
+      const { topology } = mesh(fan, points, disk)
+      const start = points[4]
+      const full = planUvBrush({ ...unitBrush, topology, settings: brush, samples: [start] })
+      expect(Object.keys(full.points ?? {})).toEqual(['p4'])
+      expect(full.points?.p4[0]).toBeCloseTo(.5, 10)
+      expect(full.points?.p4[1]).toBeCloseTo(.5, 10)
+      const half = planUvBrush({ ...unitBrush, topology, settings: brush, samples: [[start[0], start[1] + 150 / 1024]] })
+      expect(half.points?.p4[0]).toBeCloseTo((start[0] + .5) / 2, 10)
+      expect(half.points?.p4[1]).toBeCloseTo((start[1] + .5) / 2, 10)
+      expect(Object.values(half.corners).every(uv => uv === half.points?.p4)).toBe(true)
+    }
+  })
+
+  it('keeps hard pins, outside faces and other islands fixed even when the stroke crosses them', () => {
+    const other = fan.map(([x, y, z]): UvPosition => [x + 2, y, z])
+    const { topology } = mesh([...fan, ...other], [...square, ...square.map(([u, v]): UvPoint => [u + 1.125, v])],
+      [...disk, ...disk.map(face => face.map(vertex => vertex + 5))])
+    const settings: UvBrushSettings = { ...brush, mode: 'relax', radius: 512 }
+    const samples = [square[4], [1.925, .2]] as const
+    const local = planUvBrush({ ...unitBrush, topology, settings, samples })
+    expect(local.island).toBe('i0')
+    expect(Object.keys(local.points ?? {})).toEqual(['p4'])
+    const preserveInterior = { c2: { uv: square[4] } }
+    expect(() => planUvBrush({ ...unitBrush, topology, settings, samples, pins: preserveInterior })).toThrow('no movable UVs')
+    expect(() => planUvBrush({ ...unitBrush, topology, settings, samples, faceIds: ['f0', 'f1'] })).toThrow('no movable UVs')
+    expect(() => planUvBrush({ ...unitBrush, topology, settings, samples: [[1.0625, .5]] })).toThrow('eligible face')
   })
 })

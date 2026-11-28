@@ -15,18 +15,24 @@ import { PointerGestureSession, type PointerGestureSample } from '@/components/c
 import type { LiveUvPinHandle } from '@/lib/model3d/uv/unwrap/uvLivePinHandles'
 import type { useModelUvProjection } from './useModelUvProjection'
 import type { useModelUvSelection } from './useModelUvSelection'
+import { useModelUvAtlasBrush } from './useModelUvAtlasBrush'
+import { atlasX, atlasY, UV_ATLAS_TILE_SIZE } from './uvAtlasCoordinates'
 import styles from '../ModelTaskWorkspace.module.css'
 
 /** Display imported triangles or a native primitive's logical face corners.
  * U increases right and V up. The guide square is the source unit tile. */
-export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selectedFaces, topology, selection, live, qualityColors, onSelect, onPoint }: {
+export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selectedFaces, topology, selection, live, brush, qualityColors, onSelect, onPoint }: {
   layout?: ModelUvLayout; mesh?: MeshSnapshot; imported?: ModelUvEditableMesh; channel?: ModelUvChannel; pointId?: string
   selectedFaces?: ReadonlySet<string>; topology?: UvTopology; selection?: ReturnType<typeof useModelUvSelection>
   live?: ReturnType<typeof useModelUvProjection>['live']
+  brush?: ReturnType<typeof useModelUvProjection>['brush']
   qualityColors?: ReadonlyMap<string, string>
   onSelect?(ids: readonly string[], mode: SelectionMode): void; onPoint(id: string): void
 }) {
   const [boxSelect, setBoxSelect] = useState(false)
+  const atlasBrush = useModelUvAtlasBrush(brush)
+  const brushEnabled = !!brush?.enabled
+  const marqueeEnabled = boxSelect && !!onSelect && !brushEnabled
   const svg = useRef<SVGSVGElement>(null), pinGesture = useRef<PointerGestureSession>()
   const liveRef = useRef(live)
   liveRef.current = live
@@ -143,11 +149,14 @@ export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selecte
   const active = pointId && (!topology || topology.points.has(pointId)) && channel?.points[pointId]
   return <section aria-label="UV layout" data-uv-selection={selection?.atlas.join(' ')} className={styles.preview}>
     <div className={styles.previewBar}><strong>{channel?.name ?? layout?.name ?? 'UV layout'}</strong>{onSelect && <button type="button" className={styles.listButton}
-      aria-pressed={boxSelect} onClick={() => setBoxSelect(value => !value)}>Box select UV</button>}<span className={styles.muted}>U / V</span></div>
+      aria-pressed={marqueeEnabled} disabled={brushEnabled} onClick={() => setBoxSelect(value => !value)}>Box select UV</button>}
+      <span className={styles.muted}>{brushEnabled ? brush?.settings.mode === 'unfold' ? 'Unfold brush' : 'Relax brush' : 'U / V'}</span></div>
     <div className={styles.previewStage}>{outlines ? <svg ref={svg} role="img" aria-label="Source UV outlines" viewBox="0 0 320 320"
-      style={boxSelect && onSelect ? { cursor: 'crosshair', touchAction: 'none' } : undefined}
-      onPointerDown={boxSelect && onSelect ? marquee : undefined} onPointerMove={boxSelect && onSelect ? marquee : undefined}
-      onPointerUp={boxSelect && onSelect ? marquee : undefined} onPointerCancel={() => { drag.current = undefined; setBounds(undefined) }}>
+      style={marqueeEnabled || brush?.canDraw ? { cursor: 'crosshair', touchAction: 'none' } : undefined}
+      onPointerDown={brushEnabled ? atlasBrush.begin : marqueeEnabled ? marquee : undefined}
+      onPointerMove={brushEnabled ? atlasBrush.move : marqueeEnabled ? marquee : undefined}
+      onPointerLeave={brushEnabled ? atlasBrush.leave : undefined}
+      onPointerUp={marqueeEnabled ? marquee : undefined} onPointerCancel={() => { drag.current = undefined; setBounds(undefined) }}>
       <path d="M20 20H300V300H20Z" fill="#132236" stroke="#6580a4" />
       <path d="M20 90H300M20 160H300M20 230H300M90 20V300M160 20V300M230 20V300" stroke="#344966" />
       <svg x="20" y="20" width="280" height="280" viewBox="20 20 280 280" overflow="hidden">
@@ -163,12 +172,12 @@ export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selecte
             stroke={highlighted ? '#fbbf24' : cut ? '#22d3ee' : '#f472b6'} strokeWidth={highlighted ? 3 : 2}
             strokeDasharray={marked && !cut ? '5 3' : undefined} /> : null
         })}
-        {onSelect && !boxSelect && (mode === 'face' || mode === 'island') && paths.map(({ id, path }) => {
+        {onSelect && !boxSelect && !brushEnabled && (mode === 'face' || mode === 'island') && paths.map(({ id, path }) => {
           const component = mode === 'island' ? topology?.faceIsland.get(id) : id
           return component && <path key={id} d={path} fill="transparent" stroke="transparent" data-uv-face={id}
             strokeWidth="4" className={styles.uvPoint} onClick={event => onSelect([component], selectionModeForModifiers(event))}><title>{component}</title></path>
         })}
-        {onSelect && !boxSelect && mode === 'edge' && edges?.map(({ id, path }) => <path key={id} d={path} fill="none" stroke="transparent"
+        {onSelect && !boxSelect && !brushEnabled && mode === 'edge' && edges?.map(({ id, path }) => <path key={id} d={path} fill="none" stroke="transparent"
           strokeWidth="8" data-uv-edge={id} className={styles.uvPoint}
           onClick={event => onSelect([id], selectionModeForModifiers(event))}><title>{id}</title></path>)}
         {channel && Object.entries(channel.points).map(([id, [u, v]]) => {
@@ -179,10 +188,10 @@ export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selecte
           const pin = pinHandles.get(id)
           return <circle key={id} data-uv-point={id} data-uv-pin={pin} cx={atlasX(u)} cy={atlasY(v)} r={highlighted ? 5 : 3}
             fill={highlighted ? '#fbbf24' : pin === 'hard' ? '#fb7185' : pin ? '#c084fc' : '#82ccff'} className={styles.uvPoint}
-            pointerEvents={boxSelect || mode !== 'point' && !!onSelect ? 'none' : undefined}
+            pointerEvents={boxSelect || brushEnabled || mode !== 'point' && !!onSelect ? 'none' : undefined}
             onClick={event => mode === 'point' && onSelect ? onSelect([id], selectionModeForModifiers(event)) : onPoint(id)}><title>{pin ? `${id} · ${pin} pin` : id}</title></circle>
         })}
-        {!boxSelect && mode === 'point' && live?.enabled && live.handles.map(handle => {
+        {!boxSelect && !brushEnabled && mode === 'point' && live?.enabled && live.handles.map(handle => {
           const moved = live.state?.handle.id === handle.id
           const target = moved && live.state ? live.state.target : handle.target
           return <circle key={handle.id} data-uv-live-pin={handle.id} aria-label={`Move UV pin ${handle.pointId}`}
@@ -193,6 +202,8 @@ export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selecte
             <title>{`${handle.pointId} · ${handle.hard ? 'Hard' : 'Soft'} pin target`}</title>
           </circle>
         })}
+        {brush?.canDraw && <UvBrushOverlay hover={atlasBrush.hover} stroke={atlasBrush.stroke}
+          radius={brush.settings.radius} resolution={brush.resolution} />}
       </svg>
       {bounds && <rect x={bounds.x} y={bounds.y} width={bounds.w} height={bounds.h} fill="#38bdf828" stroke="#38bdf8" pointerEvents="none" />}
       <g fontSize="10" fill="#b4c7df"><text x="7" y="23">1</text><text x="7" y="305">0</text><text x="299" y="314">1</text></g>
@@ -219,11 +230,20 @@ export function ModelUvInspector({ target, layouts, layout, children, onSelect }
   </section>
 }
 
+/** Draw the brush in texture pixels before converting to SVG viewBox units.
+ * Rectangular textures therefore show the same ellipse as the worker uses. */
+function UvBrushOverlay({ hover, stroke, radius, resolution: [width, height] }: {
+  hover?: UvPoint; stroke: readonly UvPoint[]; radius: number; resolution: UvPoint
+}) {
+  const scaleX = UV_ATLAS_TILE_SIZE / width, scaleY = UV_ATLAS_TILE_SIZE / height
+  return <g pointerEvents="none" aria-hidden="true">
+    {stroke.length > 1 && <polyline data-uv-brush-stroke transform={`translate(${atlasX(0)} ${atlasY(0)}) scale(${scaleX} ${-scaleY})`}
+      points={stroke.map(([u, v]) => `${u * width},${v * height}`).join(' ')} stroke="#38bdf8" strokeOpacity=".23"
+      fill="none" strokeLinecap="round" strokeLinejoin="round" strokeWidth={radius * 2} />}
+    {hover && <ellipse data-uv-brush-radius cx={atlasX(hover[0])} cy={atlasY(hover[1])} rx={radius * scaleX} ry={radius * scaleY}
+      fill="#38bdf815" stroke="#7dd3fc" strokeWidth="1.5" />}
+  </g>
+}
+
 /** Convert a U/V coordinate to atlas pixels, rotating V into browser orientation. */
 function point(u: number, v: number) { return `${atlasX(u).toFixed(2)} ${atlasY(v).toFixed(2)}` }
-
-/** Atlas x coordinate in the 320-unit viewBox. */
-function atlasX(u: number) { return 20 + u * 280 }
-
-/** Atlas y coordinate, with V increasing upwards. */
-function atlasY(v: number) { return 300 - v * 280 }

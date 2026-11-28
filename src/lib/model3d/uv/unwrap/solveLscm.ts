@@ -4,6 +4,7 @@ import type { UvLinearRow, UvSolveQuality } from './sparseLeastSquares'
 import { ConstrainedUvSystem } from './ConstrainedUvSystem'
 import { sameUvPoint, uvPinTargets, type UvWeightedTarget } from './uvPinTargets'
 import { uvTriangleGradient } from './uvTriangleGradient'
+import { uvConformalRows } from './uvConformalRows'
 
 /** Conformal solve over one triangulated disk. Cache the area-weighted
  * geometry rows and elimination pattern while only the pin targets move.
@@ -18,12 +19,7 @@ export class PreparedLscmChart {
     this.rows = chart.triangles.flatMap(triangle => {
       const ids = triangle.indices
       const [a, b, c] = ids.map(id => chart.vertices[id][0].position)
-      const { dx, dy } = uvTriangleGradient(a, b, c, triangle.faceId)
-      const indices = ids.flatMap(id => [2 * id, 2 * id + 1])
-      return [
-        { indices, weights: dx.flatMap((weight, i) => [weight, -dy[i]]) },
-        { indices, weights: dy.flatMap((weight, i) => [weight, dx[i]]) },
-      ]
+      return uvConformalRows({ indices: ids, ...uvTriangleGradient(a, b, c, triangle.faceId) })
     })
   }
 

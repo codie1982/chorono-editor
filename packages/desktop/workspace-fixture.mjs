@@ -146,6 +146,22 @@ export function uvQualityFixture() {
     [0, 1, 2, 0, 2, 3])
 }
 
+/** A wider indexed patch with separate interior points for brush movement,
+ * a hard pin inside the stroke, and a movable point beyond its radius. */
+export function uvBrushFixture() {
+  const positions = [], normals = [], uvs = [], indices = []
+  for (let row = 0; row < 3; row++) for (let column = 0; column < 5; column++) {
+    positions.push(column * .5, row * .5, 0)
+    normals.push(0, 0, 1)
+    const u = .125 + .1875 * column, v = .25 + .1875 * row
+    const id = row * 5 + column
+    const [sampleU, sampleV] = id === 6 ? [.28125, .46875] : id === 7 ? [.46875, .40625] : id === 8 ? [.71875, .46875] : [u, v]
+    uvs.push(sampleU, 1 - sampleV)
+    if (row < 2 && column < 4) indices.push(id, id + 1, id + 6, id, id + 6, id + 5)
+  }
+  return indexedUvFixture('BrushPatch', positions, normals, uvs, indices)
+}
+
 /** Encode a deterministic portable glTF with exact source accessor bounds. */
 function indexedUvFixture(name, positions, normals, uvs, indices) {
   const count = positions.length / 3

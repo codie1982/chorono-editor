@@ -59,6 +59,7 @@ import type { MaterialTexturePortId } from '@/lib/model3d/material/materialGraph
 import { ModelUvControls } from './model3d/uv/ModelUvControls'
 import { ModelUvUnwrapControls } from './model3d/uv/ModelUvUnwrapControls'
 import { ModelUvRelaxControls } from './model3d/uv/ModelUvRelaxControls'
+import { ModelUvBrushControls } from './model3d/uv/ModelUvBrushControls'
 import { ModelUvJoinControls } from './model3d/uv/ModelUvJoinControls'
 import { ModelUvTransformControls } from './model3d/uv/ModelUvTransformControls'
 import { ModelUvQualityControls } from './model3d/uv/ModelUvQualityControls'
@@ -526,6 +527,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
           projection={projection} disabled={uvDisabled} />}
         {uvTopology && uvChannel && <ModelUvJoinControls topology={uvTopology} selection={uvSelection} projection={projection} disabled={uvDisabled} />}
         {uvTopology && uvChannel && <ModelUvRelaxControls projection={projection} disabled={uvDisabled} />}
+        {uvTopology && uvChannel && <ModelUvBrushControls projection={projection} disabled={uvDisabled} />}
         {projectionFaces?.length ? <ModelUvProjectionControls projection={projection} disabled={uvDisabled} />
           : importedUv && importedUv.triangleCount > IMPORTED_UV_FACE_LIMIT
             ? <p className={taskStyles.muted}>Projection supports up to {IMPORTED_UV_FACE_LIMIT.toLocaleString()} triangles per mesh.</p> : null}
@@ -555,7 +557,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
   const registry = makeRegistry([
     { id: 'atlas', title: 'UV Layout', render: () => <ModelUvAtlas layout={uvLayout} mesh={uvMesh} imported={importedUv} channel={displayedChannel} pointId={uvPointId}
       selectedFaces={projection.selected} topology={displayedTopology} selection={uvSelection}
-      live={uvDisabled ? undefined : projection.live} qualityColors={qualityColors}
+      live={uvDisabled ? undefined : projection.live} brush={uvDisabled ? undefined : projection.brush} qualityColors={qualityColors}
       onSelect={uvTopology && !uvDisabled && !projection.data ? (ids, mode) => {
         uvSelection.select('atlas', ids, mode)
         if (uvSelection.mode === 'point' && uvChannel && ids[0] && mode !== 'subtract') selectUvChannel(uvChannel.id, ids[0])

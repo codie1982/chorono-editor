@@ -5,6 +5,7 @@ import { planUvWeld } from './join/uvWeld'
 import { planUvTransform } from './transform/planUvTransform'
 import { inspectUvQuality } from './quality/inspectUvQuality'
 import { planUvDensity } from './quality/planUvDensity'
+import { planUvBrush } from './unwrap/planUvBrush'
 import type { UvSolverRequest, UvSolverResult } from './uvSolverTask'
 
 /** Deliver one detached solve or a diagnostic. The owner terminates the worker. */
@@ -24,6 +25,7 @@ function solveUvTask({ kind, request }: UvSolverRequest): UvSolverResult {
     case 'transform': return { kind, solve: planUvTransform(request) }
     case 'unwrap': return { kind, solve: unwrapModelUv(request) }
     case 'relax': return { kind, solve: relaxModelUv(request) }
+    case 'brush': return { kind, solve: planUvBrush(request) }
     case 'stitch': return { kind, solve: planUvStitch(request.topology, request.edges, request.options, request.pins, request.aspect) }
     case 'weld': return { kind, solve: planUvWeld(request.topology, request.selection, request.placement, request.bias, request.pins) }
   }

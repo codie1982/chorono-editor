@@ -386,5 +386,32 @@ veya çakışma oluşturan sonucu uygulama kapısı reddeder.
 T27–T29 için kalibrasyonlu 1 m² patch, kaynağa yazılan eşit olmayan
 nesne ölçeği ve aynı Checker ile dört kat UV piksel alanı karşılaştırılır.
 Ölçüm, iptal, tek adım Undo/Redo ve GLB akışı birlikte denetlenir.
-P1 fırçalı yerel Relax/Unfold kabulü T26 ve sonraki P2–P5 etapları
-uygulama planında açıktır.
+
+## P1 kapanış · Yerel Relax ve Unfold fırçası
+
+**UV → UV Brush → Brush on atlas** ile fırçayı aç. **Brush mode** altında
+**Relax** veya **Unfold** seç. Atlas üzerinde bir yüzün içinden başla ve
+sürükle. İlk yüz çalışılacak adayı belirler. Aktif yüz seçimi varsa fırça o
+kapsamda çalışır. Sürüklerken görünen elips, dokunun piksel boyutlarına
+göre hesaplanan etki alanıdır. Dikdörtgen dokuda U ve V yarıçapı farklı
+UV değerlerine karşılık gelir. Varsayılan doku boyutu 1024 × 1024 piksel.
+
+**Brush radius (px)** fırça yoluna en yakın mesafeyle etkiyi sınırlar.
+**Smooth** kübik, **Linear** doğrusal falloff uygular. Sıfır ağırlıklı
+köşeler, hard pinler ve seçimin bağlı sınırı çözümde sabittir. **Keep brush
+island boundaries** açıkken adanın çevresi de sabittir. **Relax** yerel
+şekil enerjisini azaltır. **Unfold** mevcut UV ölçeğini sınırlarla
+tutan bir LSCM adımı uygular ve kaydedilmiş ayna yönünü korur. İki mod da
+UV nokta sahipliğini, bağlantıları ve kesik kimliklerini kullanır.
+
+İşaretçi bırakıldığında Worker bir çözüm üretir. Atlas ve 3D materyal aynı
+önizlemeyi gösterir. **Numeric dab** tek örnekli işlemi klavyeyle başlatır.
+Katlanma, çöken yüz ve iç çakışma denetimleri çözümün adımını sınırlar.
+Kaynak, seçim, mesh, kanal veya doku boyutu değişince önceki iş geçersiz
+olur. **Apply brush stroke** tek Undo adımıdır. **Cancel brush stroke**
+ve Esc önizlemeyi kaldırır. Uzun iş için **Stop brush solve** kullanılır.
+
+T26, bir iç noktanın taşındığı, fırça içinde kalan bir hard pinin ve
+yarıçap dışındaki başka bir iç noktanın sabit kaldığı indexed glTF ile
+doğrulanır. İki modun Checker görünümü, GLB koordinatları, Undo/Redo ve
+portable proje yeniden açılışı kabul akışına dahildir. P2 sıradaki teslimdir.

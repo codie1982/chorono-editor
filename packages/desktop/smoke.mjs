@@ -6,7 +6,7 @@ import { basename, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { _electron as electron } from 'playwright'
-import { liveUnwrapFixture, textureGraphFixture, uvJoinFixture, uvQualityFixture, uvTransformFixture, workspaceFixture } from './workspace-fixture.mjs'
+import { liveUnwrapFixture, textureGraphFixture, uvBrushFixture, uvJoinFixture, uvQualityFixture, uvTransformFixture, workspaceFixture } from './workspace-fixture.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const desktopOutput = process.env.CHORONO_DESKTOP_OUTPUT_ROOT ?? join(root, 'build', 'desktop')
@@ -383,10 +383,14 @@ async function exerciseViewportLayout(page, screenshot) {
   if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-multi-viewport-smoke.png') })
 }
 
-/** Commit a 3D numeric field through the same keyboard path as the editor. */
+/** Commit through the real keyboard path. React can finish formatting the
+ * blurred ModelNumber either side of the input read. The scene and GLB checks
+ * separately assert the committed coordinates at their full precision. */
 async function enterNumber(field, value) {
   await field.fill(String(value)); await field.press('Tab')
-  assert.equal(Number(await field.inputValue()), value)
+  const actual = Number(await field.inputValue())
+  const display = Number(value.toFixed(Math.abs(value) < .001 ? 8 : 5))
+  assert.ok(actual === value || actual === display, `Expected ${value} (display ${display}), got ${actual}`)
 }
 
 /** Edit a real camera target, confirm one undo step, then check free-mode
@@ -3201,6 +3205,143 @@ async function exerciseUvQuality(application, page, profile, screenshot, previou
   console.log('UV Quality: calibrated areas, nonuniform world scale, atlas overlap, doubled density, Cancel/Undo/Redo and binary Checker GLB verified.')
 }
 
+/** T26 in the packaged editor. Own the pointer across a real atlas drag;
+ * distinguish a moved interior point from a nearby hard pin and a distant
+ * movable point, through both preview paths and their binary GLB output. */
+async function exerciseUvBrush(application, page, profile, screenshot, previousProject) {
+  const name = 'UV brush patch'
+  const { mode, go, pickPatch, exportPatch } = await openUvVerificationPatch(application, page, profile, name, 'BrushPatch', uvBrushFixture())
+  const before = await exportPatch('uv-brush-source.glb')
+  await go('UV')
+  const uv = page.getByRole('region', { name: 'UV inspector', exact: true })
+  const panel = uv.getByRole('region', { name: 'UV Brush', exact: true })
+  const selection = uv.getByRole('region', { name: 'UV selection', exact: true })
+  const quality = uv.getByRole('region', { name: 'UV Quality', exact: true })
+  const atlas = page.getByRole('region', { name: 'UV layout', exact: true })
+  const svg = atlas.getByRole('img', { name: 'Source UV outlines', exact: true })
+  const viewport = page.getByRole('region', { name: '3D viewport 1', exact: true })
+  const undo = page.getByRole('button', { name: 'Undo', exact: true }).last()
+  const redo = page.getByRole('button', { name: 'Redo', exact: true }).last()
+  const button = label => panel.getByRole('button', { name: label, exact: true })
+  const open = async () => { if (!(await button('Brush on atlas').isVisible())) await panel.locator('summary').first().click() }
+  const points = () => atlas.locator('[data-uv-point]').evaluateAll(nodes => Object.fromEntries(nodes.map(node =>
+    [node.dataset.uvPoint, [Number(node.getAttribute('cx')), Number(node.getAttribute('cy'))]])))
+  const screen = (u, v) => svg.evaluate((node, [u, v]) => {
+    const { x, y } = new DOMPoint(20 + 280 * u, 300 - 280 * v).matrixTransform(node.getScreenCTM())
+    return { x, y }
+  }, [u, v])
+  const draw = async () => {
+    const start = await screen(.28125, .46875), end = await screen(.44, .46)
+    await page.mouse.move(start.x, start.y)
+    await atlas.locator('[data-uv-brush-radius]').waitFor()
+    await page.mouse.down()
+    await page.mouse.move(end.x, end.y, { steps: 8 })
+  }
+  const expectLocalMove = async original => {
+    await panel.getByRole('status').filter({ hasText: '1 point on i0' }).waitFor()
+    const after = await points()
+    assert.deepEqual(Object.keys(after), Object.keys(original))
+    assert.deepEqual(Object.keys(after).filter(id => after[id].some((value, i) => value !== original[id][i])), ['p6'])
+    return after
+  }
+  const checkExport = async (output, name) => {
+    assert.deepEqual(output.stream.map(entry => entry.position), before.stream.map(entry => entry.position))
+    let moved = 0
+    for (const [i, entry] of before.stream.entries()) {
+      if (entry.position[0] === .5 && entry.position[1] === .5) {
+        assert.notDeepEqual(output.stream[i].uv, entry.uv)
+        moved++
+      } else assert.deepEqual(output.stream[i].uv, entry.uv)
+    }
+    assert.equal(moved, 6)
+    const map = output.glb.materials[output.primitive.material].pbrMetallicRoughness.baseColorTexture
+    assert.deepEqual(await readGlbImagePixels(page, output.path, output.glb, map, [[16, 16], [48, 16]]),
+      [[19, 52, 74, 255], [242, 241, 208, 255]])
+    if (screenshot) await writeFile(join(desktopOutput, name), output.bytes)
+  }
+
+  await viewport.getByRole('button', { name: 'Frame selection', exact: true }).click()
+  await selection.getByRole('combobox', { name: 'UV component', exact: true }).selectOption('point')
+  await selection.getByRole('listbox', { name: 'UV points', exact: true }).selectOption('p7')
+  const unwrap = uv.getByRole('region', { name: 'UV Unwrap', exact: true })
+  const pin = unwrap.getByRole('button', { name: 'Pin selected UVs', exact: true })
+  if (!(await pin.isVisible())) await unwrap.getByText('Pins', { exact: true }).click()
+  await pin.click()
+  await atlas.locator('[data-uv-point="p7"][data-uv-pin="hard"]').waitFor()
+  await selection.getByRole('combobox', { name: 'UV component', exact: true }).selectOption('face')
+  await selection.getByRole('listbox', { name: 'Projection faces', exact: true }).selectOption([])
+  const height = quality.getByRole('textbox', { name: 'Measure texture height', exact: true })
+  if (!(await height.isVisible())) await quality.locator('summary').first().click()
+  await enterNumber(height, 2048)
+  await open()
+  await button('Brush on atlas').click()
+  await enterNumber(panel.getByRole('textbox', { name: 'Brush radius (px)', exact: true }), 145)
+  const original = await points()
+
+  await draw()
+  const ring = atlas.locator('[data-uv-brush-radius]')
+  assert.equal(Number(await ring.getAttribute('rx')) / Number(await ring.getAttribute('ry')), 2)
+  await atlas.locator('[data-uv-brush-stroke]').waitFor()
+  if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-uv-brush-stroke.png'), animations: 'disabled' })
+  await page.keyboard.press('Escape')
+  await page.mouse.up()
+  await atlas.locator('[data-uv-brush-stroke]').waitFor({ state: 'detached' })
+  assert.equal(await button('Apply brush stroke').count(), 0)
+  assert.deepEqual(await points(), original)
+
+  const canvas = await viewport.locator('canvas').elementHandle()
+  const baseline = await canvas.evaluate(node => node.toDataURL())
+  await draw()
+  await page.mouse.up()
+  const relaxed = await expectLocalMove(original)
+  await page.waitForFunction(({ canvas, baseline }) => canvas.toDataURL() !== baseline, { canvas, baseline })
+  if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-uv-brush-relax.png'), animations: 'disabled' })
+  await button('Apply brush stroke').click()
+  assert.deepEqual(await points(), relaxed)
+  await undo.press('Enter')
+  assert.deepEqual(await points(), original)
+  await redo.press('Enter')
+  assert.deepEqual(await points(), relaxed)
+  await canvas.dispose()
+  const relaxedFile = 'uv-brush-relax.glb'
+  await checkExport(await exportPatch(relaxedFile), relaxedFile)
+
+  await go('UV')
+  await undo.press('Enter')
+  await open()
+  assert.deepEqual(await points(), original)
+  await panel.getByRole('combobox', { name: 'Brush mode', exact: true }).selectOption('unfold')
+  await panel.getByText('Numeric dab', { exact: true }).click()
+  await enterNumber(panel.getByRole('textbox', { name: 'Brush center U', exact: true }), .28125)
+  await enterNumber(panel.getByRole('textbox', { name: 'Brush center V', exact: true }), .46875)
+  await button('Preview dab').click()
+  const unfolded = await expectLocalMove(original)
+  assert.notDeepEqual(unfolded.p6, relaxed.p6)
+  if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-uv-brush-unfold.png'), animations: 'disabled' })
+  await button('Cancel brush stroke').click()
+  assert.deepEqual(await points(), original)
+  await button('Preview dab').click()
+  await button('Apply brush stroke').click()
+  const unfoldedFile = 'uv-brush-unfold.glb'
+  await checkExport(await exportPatch(unfoldedFile), unfoldedFile)
+
+  await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
+  const saved = join(profile, 'uv-brushed.chorono.json')
+  await saveProject(application, page, saved)
+  await mode('2D Graphics')
+  await openUvVerificationProject(page, saved)
+  await mode('3D Modeling')
+  await page.getByRole('list', { name: 'Project 3D scenes' }).getByRole('button', { name, exact: true }).dblclick()
+  await pickPatch()
+  await go('UV')
+  assert.deepEqual(await points(), unfolded)
+  await atlas.locator('[data-uv-point="p7"][data-uv-pin="hard"]').waitFor()
+  await page.getByRole('button', { name: /Back$/ }).click()
+  await mode('2D Graphics')
+  await openUvVerificationProject(page, previousProject)
+  console.log('UV Brush: rectangular radius, real drag, hard pin, zero-weight UVs, Cancel/Undo/Redo, portable reopen and both Checker GLBs verified.')
+}
+
 /** Verify the 2D rail's keyboard navigation, menu parity and left popover. */
 async function exerciseDesktopChrome(application, page, screenshot) {
   const menuBar = page.getByRole('navigation', { name: 'Application menu' })
@@ -3673,6 +3814,7 @@ async function smoke() {
     await exerciseUvJoining(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
     await exerciseUvTransforms(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
     await exerciseUvQuality(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
+    await exerciseUvBrush(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
     await page.getByRole('status', { name: 'Local recovery' }).filter({ hasText: 'Saved locally' }).waitFor()
     await application.close()
     application = undefined

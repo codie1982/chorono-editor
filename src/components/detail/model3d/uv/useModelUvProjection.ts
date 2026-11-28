@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { EditorStateReturn } from '@/app/hooks/useEditorState'
 import type { ChronoScene } from '@/lib/types'
 import type { Model3DData } from '@/lib/model3d/types'
@@ -10,6 +10,7 @@ import { defaultUvProjectionFrame, projectUvInFrame, type UvProjectionFrame } fr
 import type { UvTopology } from '@/lib/model3d/uv/uvTopology'
 import { uvSolverWorker } from '@/lib/model3d/uv/UvSolverWorkerClient'
 import type { UvRelaxOptions } from '@/lib/model3d/uv/unwrap/relaxModelUv'
+import type { UvBrushSettings } from '@/lib/model3d/uv/unwrap/planUvBrush'
 import type { UvSolverRequest, UvSolverResult } from '@/lib/model3d/uv/uvSolverTask'
 import type { UvUnwrapMethod, UvUnwrapResult } from '@/lib/model3d/uv/unwrap/unwrapModelUv'
 import type { UvCornerEdit } from '@/lib/model3d/uv/uvCornerEdit'
@@ -25,6 +26,7 @@ type WriteUv = (source: Model3DData, edit: UvCornerEdit) => Model3DData
 type SolveSettings =
   | { kind: 'unwrap' }
   | { kind: 'relax'; options: UvRelaxOptions }
+  | { kind: 'brush'; settings: UvBrushSettings; samples: readonly UvPoint[] }
   | { kind: 'stitch'; edges: readonly string[]; options: UvStitchOptions }
   | { kind: 'weld'; selection: UvWeldSelection; placement: UvWeldPlacement; bias: number }
   | { kind: 'density'; islands: readonly string[]; method: UvDensityMethod }
@@ -42,6 +44,7 @@ interface PendingUv {
   applied: Model3DData
   draw: Model3DData
   result: Result
+  brushContext?: { selected: ReadonlySet<string>; aspect: UvProjectionFrame['aspect'] }
 }
 interface SolveOwner {
   controller: AbortController
@@ -72,13 +75,21 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
   const [method, setMethod] = useState<UvUnwrapMethod>('automatic')
   const [solving, setSolving] = useState<UvSolverRequest['kind']>()
   const [liveEnabled, setLiveEnabled] = useState(false)
+  const [brushEnabled, setBrushEnabled] = useState(false)
+  const [brushSettings, setBrushSettings] = useState<UvBrushSettings>({
+    mode: 'relax', radius: 128, falloff: 'smooth', strength: .75, preserveBoundary: true,
+  })
   const job = useRef<SolveOwner>()
   const last = recipes.get(scope)
   const basis = draft.getCommittedScene()
   const drawSource = model.previewLayer.model3d!
   const current = useRef({ scope, selected, disabled, aspect: frame.aspect, drawSource })
   current.current = { scope, selected, disabled, aspect: frame.aspect, drawSource }
-  const active = pending?.scope === scope && pending.basis === basis && !disabled ? pending : undefined
+  const active = pending?.scope === scope && pending.basis === basis && !disabled
+    && (!pending.brushContext || pending.brushContext.selected === selected && pending.brushContext.aspect === frame.aspect)
+    ? pending : undefined
+  const brushSnapshot = useMemo(() => ({ scope, basis, selected, settings: brushSettings, aspect: frame.aspect }),
+    [scope, basis, selected, brushSettings, frame.aspect])
 
   useEffect(() => { if (pending && !active) setPending(undefined) }, [pending, active])
   useEffect(() => {
@@ -91,19 +102,19 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
   }, [basis, scope, selected, frame.aspect, disabled])
   useEffect(() => () => { job.current?.controller.abort() }, [])
 
-  const transformPending = active?.result.kind === 'transform'
+  const escapablePreview = active?.result.kind === 'transform' || active?.result.kind === 'brush'
   useEffect(() => {
-    if (!transformPending && solving !== 'transform') return
+    if (!escapablePreview && solving !== 'transform' && solving !== 'brush') return
     const escape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
       event.preventDefault()
       event.stopPropagation()
-      if (transformPending) setPending(undefined)
+      if (escapablePreview) setPending(undefined)
       else job.current?.controller.abort()
     }
     window.addEventListener('keydown', escape, true)
     return () => window.removeEventListener('keydown', escape, true)
-  }, [transformPending, solving])
+  }, [escapablePreview, solving])
 
   /** Prepare rest-source and evaluated playhead copies without dispatching. */
   const stage = (result: Result, source: Model3DData, edit: UvCornerEdit) => {
@@ -111,10 +122,11 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
     const drawn = current.current.drawSource
     const draw = source === drawn ? applied : write(drawn, edit)
     model.playback.handlePause()
-    setPending({ scope, basis, applied, draw, result })
+    setPending({ scope, basis, applied, draw, result,
+      brushContext: result.kind === 'brush' ? { selected, aspect: frame.aspect } : undefined })
   }
   const live = useModelUvLiveUnwrap({
-    draft, basis, scope, enabled: liveEnabled, disabled: disabled || !!solving || !!active && active.result.kind !== 'live-unwrap',
+    draft, basis, scope, enabled: liveEnabled, disabled: disabled || brushEnabled || !!solving || !!active && active.result.kind !== 'live-unwrap',
     topology: query.topology, pins: query.pins, autoCut, aspect: frame.aspect, onBegin: model.playback.handlePause,
     onPreview: (solve, nextPins) => stage({ kind: 'live-unwrap', solve }, basis.layers[0].model3d!,
       { ...solve, pins: nextPins, winding: solvedUvWinding(query.topology, solve.corners) }),
@@ -138,7 +150,7 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
   }
   /** Run a cancellable solve and discard worker results from a stale source. */
   const previewSolve = async (settings: SolveSettings) => {
-    if (!query.topology || !selected.size || disabled || active || live.state || job.current || draft.isTransactionActive()) return
+    if (!query.topology || !selected.size && settings.kind !== 'brush' || disabled || active || live.state || job.current || draft.isTransactionActive()) return
     const owner = { controller: new AbortController(), basis, scope, selected, aspect: frame.aspect }
     job.current = owner
     setFailure(undefined)
@@ -155,6 +167,8 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
           task = { kind, request: { ...request, options: settings.options,
             world: settings.options.density === undefined ? undefined : query.world(basis.layers[0].model3d!) } }
           break
+        case 'brush': task = { kind, request: { ...request, resolution: frame.aspect ?? [1024, 1024],
+          settings: settings.settings, samples: settings.samples } }; break
         case 'stitch': task = { kind, request: { ...request, edges: settings.edges, options: settings.options } }; break
         case 'weld': task = { kind, request: { ...request, selection: settings.selection, placement: settings.placement, bias: settings.bias } }; break
         case 'density':
@@ -188,7 +202,7 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
     if (!active || draft.isTransactionActive() || draft.getCommittedScene() !== active.basis) return
     const { result } = active
     if (result.kind === 'live-unwrap' && !live.state?.canApply) return
-    const label = { projection: 'Project UV faces', unwrap: 'Unwrap UV faces', relax: 'Relax UV faces', stitch: 'Stitch UV edges', weld: 'Weld UV points', transform: 'Transform UVs', density: 'Scale UV texel density', 'live-unwrap': 'Move UV pin and unwrap' }
+    const label = { projection: 'Project UV faces', unwrap: 'Unwrap UV faces', relax: 'Relax UV faces', brush: 'Brush UV points', stitch: 'Stitch UV edges', weld: 'Weld UV points', transform: 'Transform UVs', density: 'Scale UV texel density', 'live-unwrap': 'Move UV pin and unwrap' }
     model.change(label[result.kind], scene => {
       if (scene !== active.basis) throw new Error('The model changed. Preview the UV edit again.')
       return { ...scene, layers: [{ ...scene.layers[0], model3d: active.applied }] }
@@ -233,6 +247,16 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
       preview: (options: UvRelaxOptions) => previewSolve({ kind: 'relax', options }), solving: solving === 'relax', stop: () => job.current?.controller.abort(),
       result: active?.result.kind === 'relax' ? active.result.solve : undefined,
       error: failure?.scope === scope && failure.kind === 'relax' ? failure.message : undefined,
+    },
+    brush: {
+      enabled: brushEnabled, setEnabled: (enabled: boolean) => { setBrushEnabled(enabled); setFailure(undefined) },
+      settings: brushSettings, setSettings: (settings: UvBrushSettings) => { setBrushSettings(settings); setFailure(undefined) },
+      canDraw: brushEnabled && !disabled && !active && !solving && !live.state && !!query.topology,
+      snapshot: brushSnapshot, resolution: frame.aspect ?? [1024, 1024] as UvPoint,
+      preview: (samples: readonly UvPoint[]) => previewSolve({ kind: 'brush', settings: brushSettings, samples }),
+      result: active?.result.kind === 'brush' ? active.result.solve : undefined,
+      solving: solving === 'brush', stop: () => job.current?.controller.abort(),
+      error: failure?.scope === scope && failure.kind === 'brush' ? failure.message : undefined,
     },
     density: {
       physical: query.physicalUv,
