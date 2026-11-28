@@ -1,0 +1,120 @@
+{
+  "date": "2026-11-28",
+  "branch": "codex/editor-v0.6.3",
+  "sourceCommit": "bfef8409fde865be224a6b8127127bd6fff2da8c",
+  "implementationCommit": "29b15ddd3776269659e1bda481950f24d4420904",
+  "status": "accepted-local-x-mirror-profile",
+  "scope": "Q1-F first M01 Mirror profile: original plus a separate reflection about object-local plane x=offset",
+  "references": [
+    {
+      "file": "docs/tr/references/chorono-3d-teknik-el-kitabi-v1.pdf",
+      "section": "8.4",
+      "page": 32
+    },
+    {
+      "file": "docs/tr/references/chorono-3d-model-edit-modifier-teknik-el-kitabi-v1.pdf",
+      "section": "M01",
+      "page": 13
+    }
+  ],
+  "architecture": {
+    "owningDomain": "src/lib/model3d/modeling/stack",
+    "entry": "MirrorModifier registered through the existing polyModifierRegistry and PolyModifier",
+    "reused": [
+      "ModifierStack",
+      "PolyStackEvaluator",
+      "meshConnectivity",
+      "editableMeshSnapshot",
+      "assertPrimitiveUvSource",
+      "hashCanonicalRecords",
+      "makeModel3DStackCommand",
+      "useModelCommandPreview",
+      "ModelNumber"
+    ],
+    "publicContract": "Existing v5/modeling v2 ModifierRecord v1, type mirror, settings {offset}; existing MCP stack tool gains a new type",
+    "idPolicy": "Stage/domain/source-ID hash, sorted source-ID order and bounded collision probing; reserve existing IDs and use lower 500000 canonical numeric slots",
+    "attributePolicy": "Independent mirrored UV ownership; remapped seam/cut/pin/winding/pack/group data, categorical material slots and inherited parent hard masks",
+    "integrationFix": "Mirror and negative XForm share reverseUvPackGroupWinding so reflected face loops preserve stacked corner correspondence"
+  },
+  "automated": [
+    {
+      "command": "npm test -- --maxWorkers=4",
+      "result": "passed",
+      "files": 654,
+      "tests": 4567,
+      "seconds": 60.29
+    },
+    {
+      "command": "npm run mcp:build",
+      "result": "passed",
+      "existingWarnings": "Three spline worker import.meta warnings in the CommonJS bundle"
+    },
+    {
+      "command": "npm run build",
+      "result": "passed"
+    },
+    {
+      "command": "npx tsc --noEmit --pretty false",
+      "result": "passed"
+    },
+    {
+      "command": "npm run compat:check -- --workspace /Users/nilayerol/developer/caamtscr",
+      "result": "passed",
+      "unregisteredPackages": "unverified"
+    },
+    {
+      "command": "npm run desktop:smoke",
+      "result": "unavailable",
+      "reason": "Missing playwright dependency; packaged Electron application is also absent from this checkout"
+    }
+  ],
+  "fixtures": [
+    "Analytic reflection (2,3,-1) about x=0 yields (-2,3,-1); signed offsets satisfy x+x'=2*offset and point reflection is an involution",
+    "All five native primitive generators preserve the source component and double V/E/F and open-boundary counts",
+    "Unit Plane extruded 2 m -> Mirror gives 16 vertices / 24 edges / 10 quads, two connected components and eight border edges; mirrored closed Box has no border",
+    "Reflected geometric normals agree with custom corner normals; Mikk tangent handedness reverses on the mirrored copy",
+    "Generated entity IDs remain stable across continuous offset edits and source array ordering; source ID collisions probe deterministically; Mirror can be followed by Extrude",
+    "UV0/UV1 copy coordinates while keeping independent point/corner ownership; seam/cut/pin/winding, pack rules and stacked groups map to copied entities",
+    "Pack shift 1 on a quad becomes 3 on the mirrored group and returns to 1 after another reflected XForm; no false UV folds",
+    "Material face slots and hard masks inherit parent identity; an empty mask does not crop Mirror geometry",
+    "XForm and Mirror order changes output bounds; upstream primitive dimension edits replay; invalid downstream binding changes fail atomically with Needs Rebind",
+    "Finite offset/schema, position overflow and doubled geometry workload limits reject invalid results without mutating source",
+    "Coincident source/copy vertices remain independent at zero plane offset; no implicit weld or clipping",
+    "Native Undo/Redo, portable JSON, reopened detail draft, detached clone and Collapse preserve evaluated geometry and renderer buffers/bounds",
+    "Existing MCP stack tool exposes Mirror schema/capabilities, dispatches the native command, reopens its source and restores Undo"
+  ],
+  "manualBrowser": {
+    "fixtureEntry": "src/lib/model3d/modeling/poly/browser-editable-mesh.tsx",
+    "prepare": "node scripts/model3d/prepare-mesh-browser.mjs /private/tmp/chorono-q1f-browser",
+    "query": "?shape=plane&framed=1",
+    "browser": "Chrome",
+    "compositionPixels": [
+      480,
+      360
+    ],
+    "observed": [
+      "Plane -> Edit Mesh -> selected f0 -> 200 cm Extrude -> Modifiers -> Mirror",
+      "Default plane offset displays -100 cm and creates two separate visible prisms",
+      "Preview -150 cm retains committed v4 source and local history; Escape cancels it",
+      "First numeric Enter commits -125 cm once; local Undo restores -100 cm and Redo restores -125 cm",
+      "Disabled Mirror passes the 8/12/5 Extrude mesh with four border edges and one component; enabling restores both copies",
+      "Collapse All produces Editable Mesh with no rows; Undo restores retained parametric base plus Edit Poly/Mirror",
+      "Apply & Return creates one main Undo entry with source v5 and 16/24/10 geometry; Main Undo restores original v4 Plane, Main Redo restores Mirror output",
+      "Save & reopen source serializes/parses a new document and preserves Edit Poly/Mirror, 16/24/10, eight border edges and height 0..2 m",
+      "Reopened detail editor displays the saved Mirror row enabled with -125 cm offset",
+      "Production raster from the reopened portable scene is warning-free, 8485 bytes; both complete reflected/source prisms were visually inspected"
+    ],
+    "note": "The later pack-correspondence fix only affects authored UV pack metadata and was covered by focused and full automated tests"
+  },
+  "profileLimits": [
+    "One object-local X plane with signed metre offset, default -1 m and finite range +/-100000 m, plus existing final editable-position limits",
+    "Original plus a full separate copy; no bisect, weld/merge, clipping, UV-coordinate flip or multiple axes",
+    "Touching/coincident/overlapping copies remain separate topology; no automatic cross-copy collision repair",
+    "Input hard selection is inherited by copied parents but does not filter the generated geometry",
+    "Total output is bounded to 8192 vertices/faces, 32768 corners and 2M polygon validation work",
+    "Continuous position/offset edits preserve generated IDs; discrete topology/probe changes can require explicit downstream rebind",
+    "Released Player/runtime packages retain editable-poly-3d unsupported status; native portable and raster support the source",
+    "Packaged Electron smoke is unavailable; real browser production-component acceptance passed",
+    "No preview latency or peak heap benchmark in this functional acceptance"
+  ]
+}

@@ -485,3 +485,11 @@ Mirror sonrası Extrude, bütçe/pozisyon hataları, kaynak değişmezliği,
 Undo/Redo, clone, detail yeniden açma, bake ve render tamponlarını sınar.
 MCP action testi Mirror dispatch/portable/Undo'yu ve capability sözleşmesini
 kapsar. Gerçek UI kabulü aynı üretim detay editörü fixture'ında yapıldı.
+
+Q1-F ilk Mirror kabulü `bfef8409` kaynak commit'ine bağlandı. Tam 654 dosya /
+4567 test, TypeScript, MCP build, production build ve kardeş paket compatibility
+kontrolü geçti. Gerçek UI'da ofset preview/Enter/Esc, disable, Collapse,
+yerel/ana Undo/Redo, portable kaydet/aç ve yeniden açılan kaynaktan 8485 bayt
+raster incelendi. Electron smoke eksik Playwright bağımlılığı nedeniyle
+çalışmadı; checkout'ta paket uygulama da bulunmuyor. Ayrıntılar
+[Mirror kabul kaydında](../../../../docs/acceptance/model3d-q1-f-mirror.json).
