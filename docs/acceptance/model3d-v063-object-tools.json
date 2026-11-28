@@ -1,0 +1,38 @@
+{
+  "dateLocal": "2026-11-28",
+  "branch": "codex/editor-v0.6.3",
+  "candidate": "79786b15017a931cf73285d92f87f6a660962bb1",
+  "status": "modeling-ui-passed",
+  "checks": {
+    "regression": { "filesPassed": 672, "testsPassed": 4875 },
+    "mcpBuild": "passed",
+    "productionAndDesktopBuild": "passed",
+    "chrome": [
+      "Viewport Object Tools and Snap keyboard focus/dismissal",
+      "Clone, Grid Array with three axes and Line Clone with mouse span and numeric Y",
+      "Linked copies, preview without source mutation, Undo/Redo, portable reopen and raster"
+    ],
+    "packagedModeling": {
+      "scenes": 11,
+      "toolsMenusAndFocus": true,
+      "errors": 0,
+      "report": "/private/tmp/chorono-v063-object-tools-final/modeling-smoke.json"
+    },
+    "packagedPrimitiveCreation": {
+      "candidate": "1d903b11a4d20282d5cd9753f93d5f26a31772eb",
+      "cases": 8,
+      "errors": 0,
+      "report": "/private/tmp/chorono-v063-object-tools-desktop/creation-electron-report.json"
+    },
+    "generalDesktopSmoke": {
+      "result": "blocked at integrated video check before Modeling",
+      "detail": "The same AVFoundation H.264 status timeout is present in the earlier 0.6.3 baseline.",
+      "log": "/private/tmp/chorono-v063-object-tools-desktop-smoke.log"
+    }
+  },
+  "screenshots": {
+    "objectTools": "/private/tmp/chorono-v063-object-tools-browser/object-tools.png",
+    "gridArray": "/private/tmp/chorono-v063-object-tools-browser/grid-array.png",
+    "lineClone": "/private/tmp/chorono-v063-object-tools-final/line-clone-tools.png"
+  }
+}
