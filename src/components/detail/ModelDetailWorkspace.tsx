@@ -96,7 +96,7 @@ import { useModelUvProjection } from './model3d/uv/useModelUvProjection'
 import taskStyles from './model3d/ModelTaskWorkspace.module.css'
 import { ModelUvAtlas, ModelUvInspector } from './model3d/uv/ModelUvWorkspace'
 import { useModelUvAtlasDisplay } from './model3d/uv/useModelUvAtlasDisplay'
-import { ModelTextureBakeControls, ModelTextureBakePreview, type ModelBakePreviewView } from './model3d/texture/ModelTextureBakeControls'
+import { ModelTextureBakeControls, ModelTextureBakePreview, type AppliedMeshBake, type ModelBakePreviewView } from './model3d/texture/ModelTextureBakeControls'
 import { ModelTextureInspector, ModelTexturePreview, ModelTexturePreviewDock } from './model3d/texture/ModelTextureWorkspace'
 import { ModelTextureSetControls } from './model3d/texture/ModelTextureSetControls'
 import { ModelTextureLayerControls } from './model3d/texture/ModelTextureLayerControls'
@@ -500,21 +500,19 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
   }
   /** Commit the generated pixels and their tile association atomically. A
    * bake uses the exact scene/selection which owned the completed worker. */
-  const changeMeshBake = (port: MeshBakePort, remove = false) => {
+  const changeMeshBake = (port: MeshBakePort, remove = false, output?: AppliedMeshBake) => {
     if (!textureSet || !textureAssignment || !textureUvChannel || textureDisabled || draft.isTransactionActive()
       || textureBasis !== draft.getCommittedScene()) return
     const view = activeBakePreview
     const mode = port === 'aoMap' ? 'ao' : 'normal'
     const label = mode === 'ao' ? 'AO' : 'normal'
-    const pixels = mode === 'ao' ? view?.result.aoPixels : view?.result.normalPixels
-    if (!remove && (!view?.targetKey || !pixels || !view.result.counts.hit || mode === 'ao' && view.aoRadius === undefined)) return
+    if (!remove && (!view?.targetKey || !output?.counts.hit || mode === 'ao' && view.aoRadius === undefined)) return
     try {
-      const asset = !remove && view && pixels
-        ? createMeshBakeAsset(mode, pixels, view.width, view.height, `${activeObject ?? 'Mesh'}-${mode}-${view.tile}`) : undefined
-      const record: MeshBakeRecordBase | undefined = asset && view?.targetKey ? {
+      const asset = remove ? undefined : output?.asset
+      const record: MeshBakeRecordBase | undefined = asset && output && view?.targetKey ? {
         tile: view.tile, assetId: asset.id, uvChannelId: textureUvChannel.id, targetKey: view.targetKey,
-        size: [view.width, view.height], sourceName: view.sourceName.slice(0, 160),
-        outward: view.outward, inward: view.inward, counts: view.result.counts,
+        size: [output.width, output.height], sourceName: view.sourceName.slice(0, 160),
+        outward: view.outward, inward: view.inward, counts: output.counts,
       } : undefined
       model.change(`${remove ? 'Remove' : 'Apply'} baked ${label}`, scene => {
         if (scene !== textureBasis) throw new Error('Bake inputs changed. Preview the mesh map again.')
@@ -980,7 +978,8 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
       {activeReprojection
         ? <ModelTextureReprojectionPreview view={activeReprojection} onApply={applyReprojection} onCancel={() => setReprojection(undefined)} />
         : activeBakePreview
-        ? <ModelTextureBakePreview view={activeBakePreview} onApply={() => changeMeshBake(activeBakePreview.result.aoPixels ? 'aoMap' : 'normalMap')} onClose={() => setBakePreview(undefined)} />
+        ? <ModelTextureBakePreview view={activeBakePreview} targetName={activeObject ?? 'Mesh'}
+          onApply={output => changeMeshBake(activeBakePreview.result.aoPixels ? 'aoMap' : 'normalMap', false, output)} onClose={() => setBakePreview(undefined)} />
         : !savedReprojection && showPaintPreview && textureSet
         ? <ModelTexturePaintPreview key={`${textureSet.id}:${texturePort}:${textureTile}`} set={textureSet} port={texturePort}
           tile={textureTile} resolution={textureTiles[textureTile]} linked={linkedPreview}

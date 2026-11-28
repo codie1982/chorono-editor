@@ -907,14 +907,15 @@ uyumu P4'ün sonraki adımlarıdır.
 **Texture → Texture Bake** altında düşük detaylı hedefin Texture Set
 UV kanalını ve tile'ını seç. **Bake source mesh** listesinden yüksek
 detaylı kaynağı seç. Aynı cage mesafeleri geçerlidir. **Bake normal map**
-seçili tile için uzun kenarı en fazla 512 piksel olan bir önizleme üretir.
+seçili tile için uzun kenarı en fazla 512 piksel olan hızlı önizlemeyi üretir.
 **Show diagnostics** isabet, kaçırma, çoklu derinlik ve UV örtüşmesi
 bilgisini gösterir. İsabetsiz ve çakışan texeller normal haritasında
 nötr kalır. Hiç geçerli isabet bulunmadığında Apply kullanılamaz.
 
-**Apply baked normal** PNG'yi projeye gömer ve hedef materyal atamasının
-normal girişine bağlar. Atama ve görsel tek Undo adımıdır. Aynı
-materyali paylaşan diğer atamalar bağımsız kalır. Aynı tile yeniden
+**Apply baked normal** seçili tile'ın kayıtlı boyutunda yeniden örnekler,
+PNG'yi projeye gömer ve hedef materyal atamasının normal girişine bağlar.
+Atama ve görsel tek Undo adımıdır. Aynı materyali paylaşan diğer
+atamalar bağımsız kalır. Aynı tile yeniden
 bake edilebilir. **Remove baked normal** o tile bağını kaldırır.
 Hedef yerel geometri veya örneklenen UV değiştiğinde eski map etkin
 örneklemeden çıkar. Projedeki kayıt ve görsel yeniden bake için
@@ -928,8 +929,7 @@ girdisi doğrusaldır ve seçili UV kanalını referans gösterir.
 
 Bu profil statik mesh, otomatik normal-offset cage ve tile başına
 PNG kullanır. Açık bake işlemi kaynak, cage veya UV girdisi değişince
-iptal edilir. Tam boyutlu çıktı profilleri ve kullanıcı mesh'inden
-cage alma sonraki P4 teslimleridir.
+iptal edilir. Kullanıcı mesh'inden cage alma sonraki P4 teslimidir.
 
 Masaüstü doğrulama sahnesinde yüksek modelin dört pahlı kabartması
 düz hedef yüzeye bake edilir. Aynalı UV1 üzerindeki dört yön ve nötr
@@ -942,7 +942,7 @@ Düz hedef mesh'i ve **Texture → Texture Set** altında UV kanalını seç.
 **Texture Bake** bölümünde ayrı yüksek detaylı mesh'i, cage mesafelerini
 ve **AO distance** değerini ayarla. Mesafeler değerlendirilmiş sahne
 uzayındadır. **Bake AO map** aktif tile için uzun kenarı en çok 256
-piksel olan bir gri harita üretir.
+piksel olan bir önizleme üretir.
 
 Cage'in tek isabet verdiği her texelde yüksek yüzeyin dış yönünde
 32 kosinüs ağırlıklı ışın örneklenir. Yalnız seçilen yüksek mesh
@@ -951,7 +951,8 @@ açık yüzeyi, koyu değerler çevresel gölgelenmeyi gösterir. İsabetsiz
 ve örtüşen texeller nötr beyaz kalır. **Show diagnostics** bu bölgelerin
 nedenlerini gösterir.
 
-**Apply baked AO** PNG ve materyal bağlantısını tek Undo adımında yazar.
+**Apply baked AO** seçili tile çözünürlüğünde hesaplanan PNG'yi ve
+materyal bağlantısını tek Undo adımında yazar.
 **Remove baked AO** aktif tile bağını kaldırır. Topoloji veya UV
 imzası değişirse eski kayıt örneklemeden çıkar. Yüksek mesh veya mesafe
 değişikliklerinde sonucu tekrar bake et. Normal ve AO bağları aynı
@@ -1367,3 +1368,70 @@ WebGL2 piksel okumasıyla doğrulandı.
 650 dosyada 4547 regresyon testi geçti. MCP derlemesi, TypeScript
 kontrolü ve Next üretim derlemesinin compile ve generate aşamaları
 tamamlandı.
+
+## Bake çıktı çözünürlüğü
+
+**Texture → Texture Set** temel tile'ın genişlik ve yüksekliğini,
+**UV → Pack UV Islands → UDIM tile dimensions** diğer tile'ları tanımlar.
+Bake Preview, önizleme ve çıktı boyutlarını birlikte gösterir.
+Apply, hedef boyutta yeni cage ışınları izler. Bunun için mevcut
+BVH ve UV texel merkezi hesabını yeniden kullanır. Worker satır
+gruplarını çizip PNG'yi kodlar. İlerleme, iptal ve kaynak değişikliği
+işin sahipliğine bağlıdır. Proje tek bir uygulanmış PNG ve gerçek
+çözünürlüğündeki isabet sayılarını saklar.
+
+Çıktı görseli, projeyi tekrar açan görsel çözücünün ortak 128 MiB
+RGBA8 kare bütçesine tabidir. Örneğin 4096 × 4096 geçerlidir,
+8192 × 8192 bu bütçeyi aşar. Geçerli boyut için kodlama belleği de
+ayrıca rezerve edilir. 512 px üzerindeki tek 1001 tile'ına
+doğrudan uygulanmış normal ve AO bake'leri GLB'de kendi PNG
+boyutlarını korur. Çoklu tile veya ek katman bileşimi affine atlas
+profilini kullanır. Viewport etkileşimli önizleme profilini kullanır.
+
+Paketli editörde dört yönlü pahlı kabartma düşük hedefin aynalı UV1
+kanalına bake edildi. Normal PNG 4096 × 4096 ve 16.777.216 isabet,
+AO PNG 2048 × 2048 ve 4.194.304 isabet üretti. İki boyut da GLB'de
+korundu. GLB normal yönleri ve AO temas pikselleri karşılaştırıldı.
+İptal ve taşınabilir projeyi yeniden açma doğrulandı. Tam regresyonda
+650 dosyada 4550 test geçti.
+
+## Planlanan materyal bake ve render çıktıları
+
+1. Önce aynı yüzeyde **Base Color, Roughness, Metallic, Emission ve
+   Opacity** girişlerini UV görüntüsüne yaz. Aydınlatmasız kanal değerlerini
+   sakla ve PBR girişine bağla. Base Color yeniden projeksiyonunun
+   UV kaynak/hedef doğrulamasını kullan.
+2. High → low materyal aktarımında cage isabetinden kaynak materyal
+   slotunu ve kaynak UV koordinatını örnekle. Materyal ID ve maske
+   çıktıları bu aşamada ayrı tipler olarak doğrulanır.
+3. **Specular weight** ve **Specular color** için materyal girişleri
+   ve bir GLB round-trip profili tanımla. Sahne ışığı ve kamerayla
+   oluşan **Reflection** ayrı bir render pass'idir. Render pass planı
+   Depth, World Normal, Object ID, Material ID, Diffuse, Reflection
+   ve Shadow çıktılarının hedeflerini tanımlar.
+   [glTF specular uzantısı](https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Khronos/KHR_materials_specular)
+4. Geometriden türetilen **Curvature**, **Height**, **Bent Normal**
+   ve UV padding çıktılarını ayrı profillerde uygula. ORM paketleme
+   ve dışa aktarma ön kontrolü hangi kaynakların bake gerektirdiğini
+   açıkça bildirir.
+
+## Dinamik Map planı
+
+Dinamik map, sahne zamanından ve yüzey temaslarından hesaplanan tek
+kanallı bir UV maskesidir. Kaynak belge alıcı mesh ve UV bağını,
+efekt ayarlarını ve zamanlanmış olayları saklar. Poz, mesh revizyonu
+ve UV bağı önizleme önbelleğinin anahtarına girer. Yoğun GPU
+tamponları ve kare pikselleri kaynak belgeye yazılmaz.
+
+| Adım | Teslim | Kabul |
+| --- | --- | --- |
+| Sayfa güncelleme | P5'te kirli sayfa güncellemesi ve bellek tahliyesi. | Tek temas yalnız kapsadığı sayfaları değiştirir. İptal ve belge değişimi eski sonuç yayınlamaz. |
+| Yağmur | Zaman çizelgesindeki yağmur temaslarından ıslaklık maskesi. Temas noktası üçgen ve UV'ye çözülür. Material Graph üzerindeki Dynamic Mask Output, Roughness veya renk karışımına bağlanır. | Aynı zaman ve seed aynı maskeyi üretir. Oynatma, geri sarma ve doğrudan kareye gitme eşleşir. Dikişin iki tarafında iz devam eder. Birden çok tile senaryosu ölçülür. |
+| Ayak ve tekerlek izleri | Aynı maskeye yönlü ayak izi ve mesafeye göre örneklenen tekerlek izi. Damga boyutu sahne birimiyle ayarlanır. | Ayak izi sadece temasta oluşur. Tekerlek durduğunda yeni iz yazmaz. Farklı FPS ile aynı hareket aynı izi verir. |
+| Olay kaynakları ve ölçek | Parçacık ve temas kaynaklarının olay adaptörleri. Birikim, doygunluk ve zamana bağlı solma. Performans profili kirli sayfa sayısını ve GPU belleğini gösterir. | Birden fazla üretici ve alıcı bağımsız çalışır. Bake art arda karelerde oynatmayla aynı sonucu verir. |
+| Çıktı | Seçili kareyi PNG veya Texture Set maskesine bake etme. PNG kare dizisi ve render köprüsü profili. GLB raporu seçili kareye sabitlenen maskeyi gösterir. | PNG, render ve viewport örnekleri eşleşir. Projeyi yeniden açma aynı zamanlanmış sonucu verir. |
+
+Yağmur tesliminde temaslar sahne zamanıyla damgalanmış kayıtlar olarak
+girilir. Var olan yüzey boyamanın üçgen → UV eşlemesi ve dikiş geçişi
+kullanılır. Yağmur parçacıkları, ayak ve tekerlek verileri bu ortak
+olay sözleşmesine sonraki teslimlerde bağlanır.

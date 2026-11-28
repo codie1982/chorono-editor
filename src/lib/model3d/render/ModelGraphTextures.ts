@@ -4,10 +4,11 @@ import { isMaterialTextureSample, materialUvAffine, type MaterialPatternSample, 
 import { applyMaterialImageMask, blendMaterialImagePixels, fillMaterialImageChannel, type LinearMaterialRgba, type MaterialImageOperation } from '../material/materialImageBlend'
 import type { MaterialImageChannel, MaterialTexturePortId, MaterialUvTransform } from '../material/materialGraph'
 import { MATERIAL_PATTERN_SIZE, rasterizeMaterialPattern } from '../material/materialPattern'
+import { BASE_UV_TILE } from '../uv/uvTiles'
 import { MODEL_UV_ATTRIBUTES } from '../uv/modelUvChannels'
 import { usesTextureFaceIds } from '../texture/textureFaceIds'
 import { drawTextureStackAtlas } from '../texture/drawTextureStackAtlas'
-import { textureStackAtlasLayout } from '../texture/textureStackAtlas'
+import { MAX_TEXTURE_PREVIEW_EDGE, textureStackAtlasLayout } from '../texture/textureStackAtlas'
 import { textureLayerType } from '../texture/textureLayerSource'
 import { modelTextureInputImage } from '../texture/modelTextureSets'
 import { activeMeshBakeRecords, type ModelTextureStackBinding } from '../texture/modelTextureStackBinding'
@@ -128,15 +129,20 @@ export class ModelGraphTextures {
     const layers = (stack.set.layers ?? []).filter(layer => layer.port === port)
     const faces = usesTextureFaceIds(layers) && stack.faces ? [stack.faces.key, stack.faces.topology] : undefined
     const image = this.stackImageKey(stack, modelTextureInputImage(stack.set, port))
-    const bakeImages = activeMeshBakeRecords(stack, port)?.map(record => [record.tile, this.stackImageKey(stack, record.assetId)])
-    const key = JSON.stringify(['layerStack', stack.set.id, port, stack.uvSet, stack.tiles, sparse,
+    const bakes = activeMeshBakeRecords(stack, port)
+    const bakeImages = bakes?.map(record => [record.tile, this.stackImageKey(stack, record.assetId)])
+    const bake = bakes?.[0]
+    const fullBake = stack.sampling === 'atlas' && stack.requireImage && bake && bakes.length === 1
+      && bake.tile === BASE_UV_TILE && Object.keys(stack.tiles).length === 1 && Math.max(...bake.size) > MAX_TEXTURE_PREVIEW_EDGE
+      && layers.every(layer => !layer.enabled) ? stack.image(bake.assetId) : undefined
+    const key = JSON.stringify(['layerStack', stack.set.id, port, stack.uvSet, stack.tiles, sparse, !!fullBake,
       layers.map(layer => this.stackId(layer)), faces, image, bakeImages])
     const existing = this.entries.get(key)
     if (existing) { this.used.add(key); return existing.texture }
     const layout = textureStackAtlasLayout(stack.tiles, undefined, undefined, sparse)
-    const bytes = layout.width * layout.height * 12 + (layout.pages?.indices.byteLength ?? 0) * 2
+    const bytes = fullBake ? 0 : layout.width * layout.height * 12 + (layout.pages?.indices.byteLength ?? 0) * 2
     return this.acquire(key, undefined, bytes, texture => {
-      texture.source = new Source(drawTextureStackAtlas(stack, port, layout))
+      texture.source = new Source(fullBake ?? drawTextureStackAtlas(stack, port, layout))
       attachSparseTexturePages(texture, layout)
       texture.channel = stack.uvSet
       texture.offset.set(...layout.offset)

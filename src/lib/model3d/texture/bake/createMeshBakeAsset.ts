@@ -10,7 +10,11 @@ export function createMeshBakeAsset(mode: MeshBakeMode | 'reproject', pixels: Ui
   const context = canvas.getContext('2d')
   if (!context) throw new Error('Applying a mesh bake requires a 2D image encoder.')
   context.putImageData(new ImageData(pixels, width, height), 0, 0)
-  const url = canvas.toDataURL('image/png')
+  return encodedMeshBakeAsset(mode, canvas.toDataURL('image/png'), width, height, name)
+}
+
+/** Adopt the PNG's registered dimensions and assign a portable image ID. */
+export function encodedMeshBakeAsset(mode: MeshBakeMode | 'reproject', url: string, width: number, height: number, name: string): Asset {
   const prefix = mode === 'reproject' ? 'uv_reproject' : `${mode}_bake`
   return { id: `${prefix}_${crypto.randomUUID().replaceAll('-', '')}`, type: 'image',
     name: name.slice(0, 156) + '.png', width, height, url, storage: { mode: 'embedded' } }

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { BakePoint, BakeTargetTriangle, BakeTriangle, TextureBakePreviewRequest } from './textureBakeSource'
-import { previewTextureBake } from './previewTextureBake'
+import { bakeTextureRows, previewTextureBake } from './previewTextureBake'
+import { validBakeOutputSize } from './textureBakeOutput'
+import { assertMeshBakeRecords, validGeneratedTextureAsset } from './meshBakeRecords'
 
 function square(z: number, x = 0): BakeTriangle[] {
   const p0: BakePoint = [x, 0, z], p1: BakePoint = [x + 1, 0, z], p2: BakePoint = [x + 1, 1, z], p3: BakePoint = [x, 1, z]
@@ -16,6 +18,36 @@ const run = (source: BakeTriangle[], change: Partial<TextureBakePreviewRequest> 
   previewTextureBake({ ...settings, target, source, ...change })
 
 describe('Texture Bake cage preview', () => {
+  it('samples full-resolution rows with the same coordinates and ownership as the preview kernel', () => {
+    const width = 144, height = 183
+    const source = square(.04).map(triangle => ({ ...triangle, normals: [[.4, 0, .9], [0, .4, .9], [0, 0, 1]] as const }))
+    const request = { ...settings, target, source, width, height, mode: 'normal' as const }
+    const whole = previewTextureBake(request)
+    const image = new Uint8ClampedArray(width * height * 4)
+    const stripes: number[] = []
+    const counts = bakeTextureRows(request, (row, pixels) => {
+      stripes.push(row)
+      image.set(pixels, row * width * 4)
+    })
+    expect(stripes).toEqual([0, 128])
+    expect(counts).toEqual(whole.counts)
+    expect(Buffer.from(image).equals(Buffer.from(whole.normalPixels!))).toBe(true)
+  })
+
+  it('validates portable 4K assets and shares the decoded pixel budget at import', () => {
+    const size = [4096, 4096] as const
+    const assetId = 'normal_bake_' + '0'.repeat(32)
+    expect(() => assertMeshBakeRecords([{
+      tile: 1001, assetId, uvChannelId: 'uv_0', targetKey: '0'.repeat(16), size,
+      profile: 'mikk-gltf-v1', sourceName: 'Relief', inward: .1, outward: .1,
+      counts: { hit: 1, miss: 0, multiple: 0, uvOverlap: 0 },
+    }], 'normal')).not.toThrow()
+    expect(validGeneratedTextureAsset({ id: assetId, name: 'Relief.png', type: 'image',
+      url: 'data:image/png;base64,iVBORw0KGgo=', width: size[0], height: size[1] })).toBe(true)
+    expect(validBakeOutputSize(8192, 4096)).toBe(true)
+    expect(validBakeOutputSize(8192, 8192)).toBe(false)
+  })
+
   it('traces a world-space cage across a continuous quad without duplicate diagonal hits', () => {
     const source = [...square(.04), ...Array.from({ length: 10 }, (_, i) => square(.01, i + 2)).flat()]
     const result = run(source)
@@ -63,6 +95,6 @@ describe('Texture Bake cage preview', () => {
     const empty = run(square(.04), { target: [...moved, pinched] })
     expect(empty.degenerateFaces).toBe(1)
     expect(empty.pixels.some(Boolean)).toBe(false)
-    expect(() => run(square(.04), { outward: 0, inward: 0 })).toThrow('preview limits')
+    expect(() => run(square(.04), { outward: 0, inward: 0 })).toThrow('cage limits')
   })
 })

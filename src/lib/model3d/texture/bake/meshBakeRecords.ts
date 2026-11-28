@@ -2,7 +2,8 @@ import { MAX_REPROJECT_EDGE } from '../reproject/textureReprojection'
 import type { Asset } from '../../../asset/types'
 import type { UvPoint } from '../../uv/modelUvChannels'
 import { validUvTile } from '../../uv/uvTiles'
-import { MAX_AO_BAKE_SIDE, MAX_BAKE_DISTANCE, MAX_BAKE_NORMAL_SIDE, MIN_AO_RADIUS, type BakeHitCounts, type MeshBakeMode } from './textureBakeSource'
+import { validBakeOutputSize } from './textureBakeOutput'
+import { MAX_BAKE_DISTANCE, MIN_AO_RADIUS, type BakeHitCounts, type MeshBakeMode } from './textureBakeSource'
 
 /** An assignment-owned linear PNG and the settings that produced it.
  * Bounds, cage and radius use the evaluated scene's coordinate space. */
@@ -38,19 +39,19 @@ const generatedReprojection = /^uv_reproject_[0-9a-f]{32}$/
 
 /** Check PNG assets introduced by the model detail draft before publication. */
 export function validGeneratedTextureAsset(asset: Asset): boolean {
-  const cap = generatedNormal.test(asset.id) ? MAX_BAKE_NORMAL_SIDE : generatedAo.test(asset.id) ? MAX_AO_BAKE_SIDE : generatedReprojection.test(asset.id) ? MAX_REPROJECT_EDGE : 0
-  return cap > 0 && asset.type === 'image'
+  const meshMap = generatedNormal.test(asset.id) || generatedAo.test(asset.id)
+  const validSize = meshMap ? validBakeOutputSize(asset.width, asset.height)
+    : generatedReprojection.test(asset.id) && validSide(asset.width, MAX_REPROJECT_EDGE) && validSide(asset.height, MAX_REPROJECT_EDGE)
+  return validSize && asset.type === 'image'
     && typeof asset.name === 'string' && asset.name.length > 0 && asset.name.length <= 160
+    && asset.url.length <= asset.width! * asset.height! * 8 + 4096
     && /^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/.test(asset.url)
-    && asset.url.length <= cap ** 2 * 8 + 4096
-    && validSide(asset.width, cap) && validSide(asset.height, cap)
 }
 
 /** Validate bounded portable metadata, unique tiles and coverage without
  * decoding images. The declared mode fixes the saved transfer profile. */
 export function assertMeshBakeRecords(records: readonly MeshBakeRecord[] | undefined, mode: MeshBakeMode): void {
   if (records === undefined) return
-  const cap = mode === 'normal' ? MAX_BAKE_NORMAL_SIDE : MAX_AO_BAKE_SIDE
   if (!Array.isArray(records) || records.length > 129) throw new Error('Invalid mesh bake count.')
   const tiles = new Set<number>()
   for (const record of records as readonly MeshBakeRecord[]) {
@@ -61,7 +62,7 @@ export function assertMeshBakeRecords(records: readonly MeshBakeRecord[] | undef
       || typeof record.uvChannelId !== 'string' || !/^uv_[a-zA-Z0-9_]{1,60}$/.test(record.uvChannelId)
       || typeof record.targetKey !== 'string' || !/^[a-f0-9]{16}$/.test(record.targetKey)
       || typeof record.sourceName !== 'string' || !record.sourceName.trim() || record.sourceName.length > 160
-      || !Array.isArray(record.size) || record.size.length !== 2 || !record.size.every(side => validSide(side, cap))
+      || !Array.isArray(record.size) || record.size.length !== 2 || !validBakeOutputSize(record.size[0], record.size[1])
       || ![record.outward, record.inward].every(value => Number.isFinite(value) && value >= 0 && value <= MAX_BAKE_DISTANCE)
       || record.outward + record.inward <= 0 || !record.counts) throw new Error('Invalid mesh bake metadata.')
     const counts = [record.counts.hit, record.counts.miss, record.counts.multiple, record.counts.uvOverlap]

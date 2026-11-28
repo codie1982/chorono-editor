@@ -4957,6 +4957,8 @@ async function exerciseTextureNormalBake(application, page, profile, screenshot,
   const set = page.getByRole('region', { name: 'Texture Set', exact: true })
   await set.getByRole('button', { name: 'Create Texture Set', exact: true }).click()
   await set.getByRole('combobox', { name: 'Texture set UV channel', exact: true }).selectOption('uv_source1')
+  for (const axis of ['width', 'height'])
+    await enterNumber(set.getByRole('textbox', { name: `Texture set ${axis}`, exact: true }), 512)
   const bake = page.locator('details[aria-label="Texture Bake"]')
   await bake.locator('summary').click()
   await bake.getByRole('combobox', { name: 'Bake source mesh', exact: true }).selectOption({ label: 'Normal High' })
