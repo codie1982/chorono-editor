@@ -3,9 +3,19 @@ import type { TextureFaceIdSource } from './textureFaceIds'
 import { textureLayersHaveContent } from './textureLayerTree'
 import type { MaterialTexturePortId } from '../material/materialGraph'
 import type { ModelUvChannel, UvPoint } from '../uv/modelUvChannels'
-import { modelTextureTileSizes, textureAssignmentKey, type ModelTextureAssignment, type ModelTextureSet } from './modelTextureSets'
+import { modelTextureInputImage, modelTextureTileSizes, textureAssignmentKey, type ModelTextureAssignment, type ModelTextureSet } from './modelTextureSets'
 
-export type ModelTextureImageLookup = (id: string) => HTMLImageElement | undefined
+/** Source elements are immutable except for the borrowed Texture Mode canvas,
+ * whose host increments its revision after each clean composited frame. */
+export type ModelTextureImageLookup = ((id: string) => HTMLImageElement | HTMLCanvasElement | OffscreenCanvas | undefined) & {
+  revision?(id: string): number | undefined
+}
+
+/** HTML images report decoded dimensions; draft canvases are ready once sized. */
+function readyImage(image: ReturnType<ModelTextureImageLookup>): boolean {
+  if (!image) return false
+  return 'naturalWidth' in image ? image.naturalWidth > 0 && image.naturalHeight > 0 : image.width > 0 && image.height > 0
+}
 
 /** Borrowed inputs for one material assignment during a synchronous sample.
  * The media session pins image elements while the renderer reads pixels. */
@@ -46,16 +56,15 @@ export function bindModelTextureStack(set: ModelTextureSet, channels: readonly M
 export function modelTextureStackHasOutput(binding: ModelTextureStackBinding | undefined, port: MaterialTexturePortId): boolean {
   if (!binding) return false
   if (port === 'normalMap' && binding.activeBakes?.length) return true
-  const assetId = binding.set.images[port]
+  const assetId = modelTextureInputImage(binding.set, port)
   if (assetId) {
     const image = binding.image(assetId)
-    const ready = !!image?.naturalWidth && !!image.naturalHeight
+    const ready = readyImage(image)
     if (!ready && binding.requireImage) throw new Error(`Layer Stack Output is waiting for Texture Set image '${assetId}'.`)
     return ready
   }
   return textureLayersHaveContent(binding.set.layers ?? [], port)
 }
-
 
 /** Only sample images whose low UV/geometry signature still matches. Preview
  * can wait for the asset lease while GLB reports a missing required image. */
@@ -63,9 +72,18 @@ export function bindActiveNormalBakes(stack: ModelTextureStackBinding, targetKey
   const activeBakes = stack.set.normalBakes?.filter(bake => bake.targetKey === targetKey
     && bake.uvChannelId === stack.set.uvChannelId && Object.hasOwn(stack.tiles, bake.tile)).filter(bake => {
       const image = stack.image(bake.assetId)
-      const ready = !!image?.naturalWidth && !!image.naturalHeight
+      const ready = readyImage(image)
       if (!ready && stack.requireImage) throw new Error('Wait for the baked normal image before exporting.')
       return ready
     })
   return activeBakes?.length ? { ...stack, activeBakes } : stack
+}
+
+/** Exact assignment override from Texture Mode. Legacy image links retain
+ * their existing Layer Stack routing. Output reports unavailable source images. */
+export function modelBaseColorDocumentReady(binding?: ModelTextureStackBinding): boolean {
+  if (!binding?.set.baseColorDocument) return false
+  const ready = readyImage(binding.image(binding.set.baseColorDocument))
+  if (!ready && binding.requireImage) throw new Error('Wait for the Base Color document image before exporting.')
+  return ready
 }

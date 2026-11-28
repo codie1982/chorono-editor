@@ -4271,6 +4271,122 @@ async function textureImageFixture(page, name, colors) {
   return { name, mimeType: 'image/png', buffer: Buffer.from(encoded, 'base64') }
 }
 
+/** Paint on a real GLB's slot UVs, observe the transient viewport before
+ * releasing the brush, and verify separate live, portable and GLB sources. */
+async function exerciseTextureDocument(application, page, profile, screenshot, previousProject) {
+  const name = 'Texture Mode doors'
+  const { go, pickDoor, detail } = await prepareImportedUvDoors(page, profile, name)
+  await go('Texture')
+  const controls = page.getByRole('region', { name: 'Texture Set', exact: true })
+  const field = label => controls.getByRole('combobox', { name: label, exact: true })
+  const create = () => controls.getByRole('button', { name: 'Create Texture Set', exact: true }).click()
+  const edit = () => controls.getByRole('button', { name: 'Edit Texture', exact: true }).click()
+  const editor = page.getByRole('dialog', { name: 'Texture Mode editor', exact: true })
+  const canvas = editor.getByLabel('Image painting canvas', { exact: true })
+  const model = editor.getByLabel('Live Base Color model', { exact: true })
+  const apply = editor.getByRole('button', { name: 'Apply texture copy', exact: true })
+  const source = field('Base color source')
+  const color = editor.getByLabel('Brush color', { exact: true })
+  const size = editor.getByLabel('Brush size', { exact: true })
+  const setRes = async () => {
+    for (const axis of ['width', 'height']) {
+      await enterNumber(controls.getByRole('textbox', { name: `Texture set ${axis}`, exact: true }), 64)
+    }
+  }
+  const paint = async (hex, expected) => {
+    await apply.waitFor()
+    await page.waitForFunction(button => !button.disabled, await apply.elementHandle())
+    const svg = editor.getByRole('img', { name: 'UV layout overlay', exact: true })
+    assert.ok((await svg.locator('path').first().getAttribute('d')).length > 40)
+    await color.fill(hex)
+    await size.fill('32')
+    const frame = await model.elementHandle()
+    const before = await frame.evaluate(async element => {
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      return element.toDataURL()
+    })
+    const box = await canvas.boundingBox()
+    await page.mouse.move(box.x + .25 * box.width, box.y + .5 * box.height)
+    await page.mouse.down()
+    await page.mouse.move(box.x + .75 * box.width, box.y + .5 * box.height, { steps: 6 })
+    await page.waitForFunction(({ element, expected }) => [...element.getContext('2d').getImageData(32, 32, 1, 1).data].join() === expected.join(),
+      { element: await canvas.elementHandle(), expected })
+    await page.waitForFunction(({ frame, before }) => frame.toDataURL() !== before, { frame, before })
+    await page.mouse.up()
+    await frame.dispose()
+  }
+
+  await pickDoor('Door A')
+  await create()
+  await setRes()
+  await edit()
+  const [picker] = await Promise.all([page.waitForEvent('filechooser'), editor.getByRole('button', { name: 'Import image', exact: true }).click()])
+  await picker.setFiles(await textureImageFixture(page, 'base-color-source.png', Array(4).fill('#a7bfd4')))
+  await editor.getByRole('button', { name: 'base-color-source.png', exact: true }).waitFor()
+  await paint('#d23034', [210, 48, 52, 255])
+  await apply.click()
+  await editor.waitFor({ state: 'hidden' })
+  const original = await source.inputValue()
+  assert.ok(original)
+  await pickDoor('Door B')
+  await create()
+  await setRes()
+  await field('Texture set UV channel').selectOption(detail)
+  await source.selectOption(original)
+  assert.equal(await source.inputValue(), original)
+
+  await pickDoor('Door A')
+  assert.equal(await source.inputValue(), original)
+  await edit()
+  await page.waitForFunction(element => element.getContext('2d').getImageData(32, 32, 1, 1).data[0] === 210, await canvas.elementHandle())
+  await paint('#27aa57', [39, 170, 87, 255])
+  if (screenshot) await page.screenshot({ path: join(desktopOutput, 'texture-mode-two-doors.png'), animations: 'disabled' })
+  await apply.click()
+  await editor.waitFor({ state: 'hidden' })
+  const unique = await source.inputValue()
+  assert.ok(unique && unique !== original)
+  await pickDoor('Door B')
+  assert.equal(await source.inputValue(), original)
+
+  await go('Export')
+  const path = join(profile, 'texture-mode-two-doors.glb')
+  const glb = await saveModelGlb(application, page, path)
+  const maps = ['Door A', 'Door B'].map(door =>
+    glb.materials[doorPaintPrimitive(glb, door).material].pbrMetallicRoughness.baseColorTexture)
+  assert.deepEqual(maps.map(map => map.texCoord ?? 0), [0, 1])
+  const points = [[32, 32], [8, 8]]
+  assert.deepEqual(await readGlbImagePixels(page, path, glb, maps[0], points), [[39, 170, 87, 255], [167, 191, 212, 255]])
+  assert.deepEqual(await readGlbImagePixels(page, path, glb, maps[1], points), [[210, 48, 52, 255], [167, 191, 212, 255]])
+  await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
+  const savedPath = join(profile, 'texture-mode-two-doors.chorono.json')
+  const saved = await saveProject(application, page, savedPath)
+  const sets = saved.projectModelScenes.find(scene => scene.name === name).model3d.textureSets.sets
+  assert.deepEqual(sets.map(set => set.baseColorDocument), [unique, original])
+  const a = saved.assets.find(asset => asset.id === unique), b = saved.assets.find(asset => asset.id === original)
+  assert.notEqual(a.editableImage.id, b.editableImage.id)
+  const dependency = saved.assets.find(asset => asset.name === 'base-color-source.png')
+  assert.ok([a, b, dependency].every(asset => asset.url.startsWith('data:image/png')))
+  await openUvVerificationProject(page, savedPath)
+  await page.getByRole('list', { name: 'Project 3D scenes', exact: true }).getByRole('button', { name, exact: true }).dblclick()
+  await go('Texture')
+  for (const [door, id, expected] of [['Door A', unique, [39, 170, 87, 255]], ['Door B', original, [210, 48, 52, 255]]]) {
+    await pickDoor(door)
+    assert.equal(await source.inputValue(), id)
+    await edit()
+    await page.waitForFunction(({ element, expected }) => [...element.getContext('2d').getImageData(32, 32, 1, 1).data].join() === expected.join(),
+      { element: await canvas.elementHandle(), expected })
+    await editor.getByRole('button', { name: 'base-color-source.png', exact: true }).waitFor()
+    await editor.getByRole('button', { name: 'Back', exact: true }).click()
+  }
+  await page.getByRole('button', { name: 'Cancel', exact: true }).last().click()
+  if (screenshot) {
+    await writeFile(join(desktopOutput, 'texture-mode-two-doors.glb'), await readFile(path))
+    await writeFile(join(desktopOutput, 'texture-mode-two-doors.chorono.json'), await readFile(savedPath))
+  }
+  await openUvVerificationProject(page, previousProject)
+  console.log('Texture Mode UV painting, live stroke preview, assignment-local copy, portable reopen and GLB pixels verified.')
+}
+
 /** Exercise the existing project import and relink path on two independent
  * Texture Sets that share an authored material. Reopen their portable data. */
 async function exerciseTextureSetSources(application, page, profile, screenshot, previousProject) {
@@ -5405,6 +5521,7 @@ async function smoke() {
     await exerciseUvPackCheckpoint(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
     await exerciseUvAtlasReference(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
     await exerciseTextureSetSources(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
+    await exerciseTextureDocument(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
     await exerciseTextureSurfaceUdim(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
     await exerciseTextureBakeCage(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
     await exerciseTextureNormalBake(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))

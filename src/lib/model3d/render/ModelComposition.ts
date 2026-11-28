@@ -10,7 +10,7 @@ import type { ModelGizmo, ModelInspection, ModelJointPoint, ModelResourceLookup,
 import type { ModelRigGuidePoints } from './applyModelRigPreview'
 import type { ModelPreparedSource } from '../resources/modelInventory'
 import { captureTextureBake } from './captureTextureBake'
-import type { TextureFaceHit } from '../texture/textureFaceIds'
+import type { TextureFaceHit, TextureFaceIdSource } from '../texture/textureFaceIds'
 import { importedTextureTopology, modelTextureFaceSource, nativeTextureTopology } from './modelTextureFaceSource'
 import { modelTextureStackContext } from '../texture/modelTextureStackBinding'
 import { ModelPose } from './ModelPose'
@@ -324,8 +324,8 @@ export class ModelComposition {
   }
 
   /** Detach face IDs and evaluated UV triangles without changing selection. */
-  textureFaceIds(data: Model3DData, target: ModelTextureSurfaceTarget) {
-    return this.textureSlot(data, target)?.faces().read()
+  textureFaceIds(data: Model3DData, target: ModelTextureSurfaceTarget, options?: Parameters<TextureFaceIdSource['read']>[0]) {
+    return this.textureSlot(data, target)?.faces().read(options)
   }
 
   /** Pick a visible source face under a client-space point for a categorical mask. */

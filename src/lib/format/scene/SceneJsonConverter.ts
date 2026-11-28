@@ -1,3 +1,4 @@
+import { assertEditableImages } from '../../asset/imageDocument/validation'
 import { assertModelTextureImages } from '../../model3d/texture/modelTextureSets'
 import { assertScenePaint } from '../../paint/validatePaint'
 import { assertProjectModelScenes } from '../../model3d/source/projectModelScenes'
@@ -52,7 +53,10 @@ export function validateSceneJsonValue(scene: unknown, complete = false): Chrono
   scene.layers.forEach(layer => assertModelClipOwnership(scene, layer))
   scene.layers.forEach(assertNumericInputExpressions)
   assertScenePropertyExpressions(scene)
-  if (Array.isArray(scene.assets)) assertScenePaint(scene)
+  if (Array.isArray(scene.assets)) {
+    assertEditableImages(scene.assets)
+    assertScenePaint(scene)
+  }
   assertSceneGuides(scene.editorGuides)
   assertSceneBooleanOperations(scene)
   scene.layers.forEach(layer => { if (layer.geometryConversion) assertConversionRecipe(layer.geometryConversion) })

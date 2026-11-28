@@ -14,6 +14,7 @@ import { evaluateSceneFrame } from '@/lib/runtime/evaluateSceneFrame'
 import { prepareRenderFrame } from '@/lib/render/prepareRenderFrame'
 import { modelChannels, readModelChannelValue, sampleModelChannel } from '@/lib/model3d/animation/modelChannels'
 import { isPrimitiveChannel, primitiveRenderPath } from '@/lib/model3d/animation/modelPrimitiveChannels'
+import { retainDraftTextureAssets } from '@/lib/model3d/texture/modelTextureDocument'
 import { modelClipCommand, type ModelClipDraft } from '@/lib/editor/detail'
 
 /** One active detail transport and a validated editor adapter over the existing
@@ -57,7 +58,13 @@ export function useModelClipEditor(content: ModelClipDraft, draft: EditorStateRe
   /** Wrap existing native commands rather than implementing another key engine.
    * A transaction preview may be ephemeral but must satisfy the same source cap.
    */
-  const guarded = (command: EditorCommand) => modelClipCommand(content, command.label, scene => command.execute(scene))
+  const guarded = (command: EditorCommand) => modelClipCommand(content, command.label, scene => {
+    const next = command.execute(scene)
+    const data = next.layers[0]?.model3d
+    if (!data || data === scene.layers[0]?.model3d && next.assets === scene.assets) return next
+    const assets = retainDraftTextureAssets(data, next.assets, content.initial.assets)
+    return assets === next.assets ? next : { ...next, assets }
+  })
   const editor: EditorStateReturn = { ...draft,
     dispatchCommand: command => { try { draft.dispatchCommand(guarded(command)); setError(null) } catch (failure) { setError(String(failure instanceof Error ? failure.message : failure)) } },
     previewTransaction: scene => { content.model(scene); draft.previewTransaction(scene) },
@@ -70,7 +77,7 @@ export function useModelClipEditor(content: ModelClipDraft, draft: EditorStateRe
    * create keys; unregistered structural edits remain static.
    */
   const commandForLayer = (next: Layer, base = draft.getCommittedScene()): EditorCommand => {
-    content.validateLayer(next)
+    content.validateLayer(next, base.assets)
     const layer = base.layers[0], paths = modelChannels(next.model3d)
       .filter(path => readModelChannelValue(frame.layer, path) !== undefined && readModelChannelValue(next, path) !== readModelChannelValue(frame.layer, path))
     const staticLayer = modelEditBase(next, layer, frame.layer, !!timeline)

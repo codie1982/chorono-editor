@@ -1,3 +1,4 @@
+import { invertMaskAlpha } from './invertMaskAlpha'
 // ── MaskRenderer ──────────────────────────────────────────────────────────────
 //
 // Applies a list of MaskDefinitions to a host layer's content. Algorithm:
@@ -101,9 +102,7 @@ export class MaskRenderer {
             maskCtx.save()
             // XOR with opaque white computes inverse *alpha*. Difference only
             // changes RGB and makes a transparent silhouette fully opaque.
-            maskCtx.globalCompositeOperation = 'xor'
-            maskCtx.fillStyle = '#FFFFFF'
-            maskCtx.fillRect(0, 0, silhouette.canvas.width, silhouette.canvas.height)
+            invertMaskAlpha(maskCtx,silhouette.canvas.width,silhouette.canvas.height)
             maskCtx.restore()
           }
 

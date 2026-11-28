@@ -26,7 +26,7 @@ export function modelTextureFaceSource(geometry: BufferGeometry, uvSet: number, 
   return {
     topology,
     key: JSON.stringify([geometry.uuid, uvSet, slotKey, native?.faceSlots]),
-    read: () => {
+    read: options => {
       const uv = geometry.getAttribute(MODEL_UV_ATTRIBUTES[uvSet])
       if (!uv) return { topology, triangles: [] }
       const stream = geometry.index
@@ -42,7 +42,10 @@ export function modelTextureFaceSource(geometry: BufferGeometry, uvSet: number, 
           const ordinal = Math.floor(i / 3)
           const id = names?.[ordinal] ?? `f${ordinal}`
           if (native && (native.faceSlots?.[id] ?? 'base') !== native.slotId) continue
-          if (triangles.length >= MAX_TEXTURE_FACE_IDS) throw new Error('Texture face IDs support up to 8192 triangles per assignment.')
+          if (triangles.length >= MAX_TEXTURE_FACE_IDS) {
+            if (options?.allowPartial) return { topology, triangles, partial: true }
+            throw new Error('Texture face IDs support up to 8192 triangles per assignment.')
+          }
           const point = (index: number) => {
             const vertex = stream?.getX(index) ?? index
             return [uv.getX(vertex), 1 - uv.getY(vertex)] as const

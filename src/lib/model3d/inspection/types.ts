@@ -3,7 +3,7 @@ import type { ModelVector } from '../content/types'
 import type { PolyProjection, PolySelectionMode } from '../modeling/poly/editSelection'
 import type { ModelUvScreenFace } from './modelUvLayout'
 import type { TextureBakeMeshes } from '../texture/bake/textureBakeSource'
-import type { TextureFaceHit, TextureFaceIdDomain } from '../texture/textureFaceIds'
+import type { TextureFaceHit, TextureFaceIdDomain, TextureFaceIdSource } from '../texture/textureFaceIds'
 import type { ModelTextureImageLookup } from '../texture/modelTextureStackBinding'
 import type { ModelRigPreview } from '../rig/modelRigPreview'
 import type { ScreenBounds, TextureSurfaceFrame } from '../texture/textureSurfaceProjection'
@@ -52,8 +52,10 @@ export interface ModelInspector {
   /** Return the frontmost visible UV face of the active mesh under a CSS pixel. */
   pickUvFace?(data: Model3DData, target: ModelUvFaceTarget, x: number, y: number, width: number, height: number,
     view: ModelInspection, resources?: ModelResourceLookup): string | null
-  /** Read detached exact face categories for the assigned mesh and channel. */
-  textureFaceIds?(data: Model3DData, target: ModelTextureSurfaceTarget, resources?: ModelResourceLookup): TextureFaceIdDomain | undefined
+  /** Read detached face categories for the assigned mesh and channel. Guides
+   * can request a bounded prefix; masks use the complete category domain. */
+  textureFaceIds?(data: Model3DData, target: ModelTextureSurfaceTarget, resources?: ModelResourceLookup,
+    options?: Parameters<TextureFaceIdSource['read']>[0]): TextureFaceIdDomain | undefined
   /** Pick one visible face restricted to the Texture Set material slot. */
   pickTextureFace?(data: Model3DData, target: ModelTextureSurfaceTarget, x: number, y: number, width: number, height: number,
     view: ModelInspection, resources?: ModelResourceLookup): TextureFaceHit | null

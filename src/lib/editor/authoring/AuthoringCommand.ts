@@ -1,3 +1,4 @@
+import { assertEditableImages } from '../../asset/imageDocument/validation'
 import { assertBooleanOutput } from '../../booleanOperations/projectOperations'
 import type { ChronoScene } from '../../types'
 import type { AuthoringHints, AuthoringStamp } from '../../types/authoring'
@@ -51,6 +52,7 @@ function expandedHints(before: ChronoScene, next: ChronoScene, hints: AuthoringH
  */
 export function executeAuthoredCommand(command: EditorCommand, before: ChronoScene, fallback?: AuthoringStamp): ChronoScene {
   const next = command.execute(before), hints = commandAuthoringHints(command)
+  if (next.assets !== before.assets) assertEditableImages(next.assets)
   assertBooleanOutput(next)
   assertScenePropertyExpressions(next)
   next.layers.forEach(assertNumericInputExpressions)

@@ -9,6 +9,7 @@ import { usesTextureFaceIds } from '../texture/textureFaceIds'
 import { drawTextureStackAtlas } from '../texture/drawTextureStackAtlas'
 import { textureStackAtlasLayout } from '../texture/textureStackAtlas'
 import { textureLayerType } from '../texture/textureLayerSource'
+import { modelTextureInputImage } from '../texture/modelTextureSets'
 import type { ModelTextureStackBinding } from '../texture/modelTextureStackBinding'
 import { modelTextureImage } from './modelTextureImage'
 
@@ -99,14 +100,14 @@ export class ModelGraphTextures {
   /** Bake one immutable channel snapshot into a sampler owned by this pose.
    * Image cache identity follows the borrowed element and never retains it. */
   private resolveLayerStack(stack: ModelTextureStackBinding, port: MaterialTexturePortId): Texture {
-    const assetId = stack.set.images[port]
+    const assetId = modelTextureInputImage(stack.set, port)
     const image = assetId && stack.image(assetId)
     const faceKey = usesTextureFaceIds(stack.set.layers?.filter(layer => layer.port === port)) ? stack.faces?.key : undefined
     const bakeImages = port === 'normalMap' ? stack.activeBakes?.map(record => {
       const source = stack.image(record.assetId)
       return [record.tile, source && this.stackId(source)]
     }) : undefined
-    const key = JSON.stringify(['layerStack', this.stackId(stack.set), image && this.stackId(image), port, stack.uvSet, stack.tiles, faceKey, bakeImages])
+    const key = JSON.stringify(['layerStack', this.stackId(stack.set), image && this.stackId(image), assetId && stack.image.revision?.(assetId), port, stack.uvSet, stack.tiles, faceKey, bakeImages])
     const layout = textureStackAtlasLayout(stack.tiles)
     return this.acquire(key, undefined, layout.width * layout.height * 12, texture => {
       texture.source = new Source(drawTextureStackAtlas(stack, port, layout))

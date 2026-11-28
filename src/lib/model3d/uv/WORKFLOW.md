@@ -836,6 +836,28 @@ Gelişmiş Texture Paint araçları ve Smart Preset sonraya alındı. P4
 geliştirmesi bake hazırlığıyla devam eder. Mesh map tabanlı generator
 çalışması, ilgili bake haritaları hazır olduğunda ele alınır.
 
+## P3 dokuzuncu teslim · Base Color için Texture Mode
+
+3D sahnesinde mesh ve materyal yuvasını seç. **Texture → Texture Set**
+altında UV kanalını ayarla ve **Base color → Edit Texture** düğmesini aç.
+Seçili yuvanın UV üçgenleri 2D boyama yüzeyinde kılavuz olarak görünür.
+Fırça izi, fare bırakılmadan yanındaki 3D görünümde güncellenir. Kılavuz
+boya piksellerinden ayrı tutulur. Büyük mesh'lerde kılavuz ilk 8192
+üçgeni gösterir. Önizleme kamerası sürüklenerek çevrilir.
+
+Editör bağlı katmanlı belgeyi veya seçilmiş proje bitmap'ini açar.
+Bağlı kaynak bulunmadığında beyaz bir tabanla başlar. Tuvalin uzun kenarı
+en fazla 2048 pikseldir. Bu bağlantı Base Color ve UV tile 1001 için
+geçerlidir. Texture Set'in mevcut Base Color paint ve fill katmanları,
+yeni belgeyi kaynak olarak kullanıp onun üzerinde bileşir.
+
+**Apply texture copy** yeni, katmanları düzenlenebilir bir proje görseli
+oluşturur ve onu sadece seçili atamaya bağlar. Aynı materyal veya kaynak
+görsel başka yuvalarda paylaşılabilir. **Apply & return** bu bağı ve
+görseli birlikte ana projeye aktarır. **Save Scene JSON** katman reçetesini,
+kaynak görselleri ve PNG'yi gömer. GLB seçili UV kanalında örneklenen
+bileşik Base Color PNG'sini taşır.
+
 ## P4 ilk teslim · Low/high eşlemesi ve cage önizlemesi
 
 Düşük detaylı hedefi seçip **Texture → Texture Set** altında bir set ve

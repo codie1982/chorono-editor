@@ -2,8 +2,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ModelTextureSurfaceTarget, ModelSelection, ModelViewCamera, ModelWorldMeasurement } from '@/lib/model3d/inspection/types'
 import type { Model3DData } from '@/lib/model3d/types'
+import { imageId } from '@/lib/asset/imageDocument'
+import { makeApplyImageDocumentCmd } from '@/lib/asset/imageDocument/sceneAdapter'
+import { modelClipCommand } from '@/lib/editor/detail'
+import { ModelTextureDocumentEditor, textureDocumentUvGuide } from './model3d/texture/ModelTextureDocumentEditor'
+import { retainDraftTextureAssets } from '@/lib/model3d/texture/modelTextureDocument'
 import { createNormalBakeAsset } from '@/lib/model3d/texture/bake/createNormalBakeAsset'
-import { GENERATED_NORMAL_ASSET, type NormalBakeRecord } from '@/lib/model3d/texture/bake/normalBakeRecords'
+import type { NormalBakeRecord } from '@/lib/model3d/texture/bake/normalBakeRecords'
 import { modelBakeSources } from '@/lib/model3d/inspection/modelBakeSources'
 import { modelSelectionFromKey, modelSelectionKey } from '@/lib/model3d/inspection/modelSelection'
 import { selectableModelObjects } from '@/lib/model3d/inspection/modelSelection'
@@ -88,7 +93,7 @@ import { ModelTextureSetControls } from './model3d/texture/ModelTextureSetContro
 import { ModelTextureLayerControls } from './model3d/texture/ModelTextureLayerControls'
 import { ModelTexturePaintPreview } from './model3d/texture/ModelTexturePaintPreview'
 import { defaultTextureLayerValue, type TextureBrush, type TexturePaintMark, type TextureLayerValue } from '@/lib/model3d/texture/textureLayerSource'
-import { assertTextureSetInventory, modelTextureAssetIds, modelTextureSet, modelTextureTileSizes, retainModelTextureSets, writeModelTextureSet,
+import { assertTextureSetInventory, modelTextureAssetIds, modelTextureInputImage, modelTextureSet, modelTextureTileSizes, retainModelTextureSets, writeModelTextureSet,
   type ModelTextureAssignment, type ModelTextureSet } from '@/lib/model3d/texture/modelTextureSets'
 import { ModelMaterialSlots } from './model3d/ModelMaterialSlots'
 import { ModelMaterialNodes, type MaterialNodeSelection } from './model3d/material/ModelMaterialNodes'
@@ -142,6 +147,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
   const [uvSet, setUvSet] = useState('UV0')
   const [uvPick, setUvPick] = useState(false)
   const [uvEditTarget, setUvEditTarget] = useState<{ objectId: string; meshId?: string; channelId: string; pointId?: string }>()
+  const [textureEditor, setTextureEditor] = useState<React.ComponentProps<typeof ModelTextureDocumentEditor>['options']>()
   const [textureIndex, setTextureIndex] = useState(0)
   const [texturePort, setTexturePort] = useState<MaterialTexturePortId>('map')
   const [textureDisplay, setTextureDisplay] = useState<'set' | 'embedded'>('set')
@@ -344,7 +350,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
       : brushValues[texturePort] ?? (texturePort === 'map' ? '#ff9a58' : defaultTextureLayerValue(texturePort)) }
   const selectedBake = texturePort === 'normalMap' && textureSet?.normalBakes?.find(bake => bake.tile === textureTile)
   const linkedTexture = showTextureSet && projectTextures.find(asset => asset.id === (selectedBake
-    ? selectedBake.assetId : textureTile === BASE_UV_TILE ? textureSet!.images[texturePort] : undefined))
+    ? selectedBake.assetId : textureTile === BASE_UV_TILE ? modelTextureInputImage(textureSet!, texturePort) : undefined))
   const linkedTextureElement = linkedTexture && assets.get(linkedTexture.id)
   const linkedPreview = useMemo(() => showTextureSet ? {
     name: linkedTexture ? linkedTexture.name : undefined,
@@ -417,6 +423,39 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
       })
     } catch (failure) { model.setError(failure instanceof Error ? failure.message : String(failure)) }
   }
+  /** Open one exact slot against the committed private draft. The paint
+   * surface and 3D preview remain local until the renderer finishes the PNG. */
+  const openTextureEditor = () => {
+    if (!textureSet || !surfaceTarget || !primary || textureDisabled || draft.isTransactionActive()) return
+    const name = activeObject ?? session.layer.name
+    try {
+      const domain = primary.inspector?.textureFaceIds?.(inspectorData, surfaceTarget, lookup, { allowPartial: true })
+      if (!domain?.triangles.length) throw new Error('The selected material slot has no readable UV faces.')
+      const basis = draft.getCommittedScene()
+      const seed = basis.assets.find(asset => asset.id === modelTextureInputImage(textureSet, 'map'))
+      model.playback.handlePause()
+      setTextureEditor({
+        name, set: textureSet, data: inspectorData, camera: initialCamera, lookup, resource: primary,
+        assets: basis.assets, seed, uvGuide: textureDocumentUvGuide(domain), partialGuide: domain.partial,
+        onApply: (document, dependencies, url, bytes) => {
+          session.assertCurrent(main.getRevision(), main.getDocumentSignal(), main.isTransactionActive())
+          if (draft.getCommittedScene() !== basis || draft.isTransactionActive()) throw new Error('The Texture Set changed while painting. Reopen the current slot.')
+          const copy = makeApplyImageDocumentCmd(basis, { ...document, id: imageId() }, dependencies, url, bytes)
+          draft.dispatchCommand(modelClipCommand(content, 'Apply Base Color texture copy', scene => {
+            const withImage = copy.command.execute(scene)
+            const layer = scene.layers[0], base = layer.model3d!
+            const source = textureSet.assignment.kind === 'imported' && primary.inventory ? withModelContent(base, primary.inventory) : base
+            const next = { ...textureSet, baseColorDocument: copy.assetId }
+            const model3d = writeModelTextureSet(source, textureSet.assignment, next)
+            return { ...withImage, layers: [{ ...layer, model3d }],
+              assets: retainDraftTextureAssets(model3d, withImage.assets, content.initial.assets) }
+          }))
+          model.setError(null)
+          setTextureDisplay('set')
+        },
+      })
+    } catch (failure) { model.setError(failure instanceof Error ? failure.message : String(failure)) }
+  }
   /** Commit the generated pixels and their tile association atomically. A
    * bake uses the exact scene/selection which owned the completed worker. */
   const changeNormalBake = (remove = false) => {
@@ -441,10 +480,8 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
         const next = { ...textureSet, normalBakes: normalBakes.length ? normalBakes : undefined }
         const model3d = writeModelTextureSet(source, textureAssignment, next)
         if (textureAssignment.kind === 'imported' && materialInventory) assertTextureSetInventory(model3d, next, materialInventory)
-        const required = new Set(modelTextureAssetIds(model3d))
-        const borrowed = new Set(content.initial.assets.map(item => item.id))
-        const remaining = scene.assets.filter(item => borrowed.has(item.id) || !GENERATED_NORMAL_ASSET.test(item.id) || required.has(item.id))
-        return { ...scene, assets: asset ? [...remaining, asset] : remaining, layers: [{ ...layer, model3d }] }
+        const assets = retainDraftTextureAssets(model3d, asset ? [...scene.assets, asset] : scene.assets, content.initial.assets)
+        return { ...scene, assets, layers: [{ ...layer, model3d }] }
       })
       setBakePreview(undefined)
       if (!remove) setTexturePort('normalMap')
@@ -752,7 +789,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
             uvChannelId: channel.id, resolution: channel.packing?.tiles?.[1001] ?? [1024, 1024], images: {} })
           setTextureDisplay('set')
         }}
-        onUpdate={editTextureSet} onRemove={() => editTextureSet()} />
+        onUpdate={editTextureSet} onRemove={() => editTextureSet()} onEditTexture={openTextureEditor} />
       {showTextureSet && surfaceTarget && primary?.inspector?.captureTextureBake && <ModelTextureBakeControls
         key={bakeScope} scope={bakeScope} sources={modelBakeSources(inspectorData, primary, lookup, surfaceTarget)}
         basis={inspectorData} lookup={lookup} tile={textureTile} resolution={textureTiles[textureTile]} disabled={textureDisabled}
@@ -976,6 +1013,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
     focus={focused} onFocusChange={setFocused} onEscape={() => { if (!editSelection) return false; setEditSelection(null); return true }} onClose={onClose}>
     <ModelWorkspaceNavigation workspace={workspace} onWorkspace={next => { if (next !== 'modeling') setEditSelection(null); setWorkspace(next) }} />
     <ModelPanelDock key={workspace} registry={registry} focused={focused} workspace={workspace} desktop={desktop} />
+    {textureEditor && <ModelTextureDocumentEditor options={textureEditor} onClose={() => setTextureEditor(undefined)} />}
     {contextMenu && <ContextMenu x={contextMenu.x} y={contextMenu.y} onClose={() => setContextMenu(null)}
       items={buildModelSceneContextMenu({
         selectionCount: contextSelections.length, selectableCount: visibleTargets.length,

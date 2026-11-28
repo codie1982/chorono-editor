@@ -99,23 +99,23 @@ export class ItemDetailSession {
     this.animation!.assertPrepared(model)
     const next = { ...this.layer, model3d: model }, patch = this.validate(next)
     if (!Object.keys(patch).length) return null
-    const hasBakedAssets = draft.assets.length > this.source.assets.length
-    const updatedAssets = hasBakedAssets ? draft.assets : current.assets
+    const hasGeneratedAssets = draft.assets.length > this.source.assets.length
+    const updatedAssets = hasGeneratedAssets ? draft.assets : current.assets
     if (original) {
       return { label: `Edit ${original.name}`, execute: scene => {
         if (scene !== current || this.document.aborted || this.closed) throw new Error('The 3D scene is stale.')
         return { ...scene, assets: updatedAssets, projectModelScenes: scene.projectModelScenes!.map(item => item === original ? { ...original, model3d: model } : item) }
-      }, undo: scene => ({ ...scene, assets: hasBakedAssets ? current.assets : scene.assets,
+      }, undo: scene => ({ ...scene, assets: hasGeneratedAssets ? current.assets : scene.assets,
         projectModelScenes: scene.projectModelScenes?.map(item => item.id === original.id ? original : item) }) }
     }
     const native = makeUpdateLayerCmd(this.layer.id, patch, this.layer, { contentOwnerId: this.layer.id })
     return { label: `Edit ${this.layer.name} content`, execute: scene => {
       if (scene !== current || this.document.aborted || this.closed) throw new Error('The detail source is stale.')
       const edited = native.execute(scene)
-      return hasBakedAssets ? { ...edited, assets: updatedAssets } : edited
+      return hasGeneratedAssets ? { ...edited, assets: updatedAssets } : edited
     }, undo: scene => {
       const restored = native.undo(scene)
-      return hasBakedAssets ? { ...restored, assets: current.assets } : restored
+      return hasGeneratedAssets ? { ...restored, assets: current.assets } : restored
     } }
   }
 

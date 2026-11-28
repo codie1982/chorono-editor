@@ -1,4 +1,6 @@
 import type { ChronoScene, Layer } from '../../types'
+import { assertEditableImages } from '../../asset/imageDocument/validation'
+import { modelTextureDocumentAssetIds } from '../../model3d/texture/modelTextureDocument'
 import type { Model3DData } from '../../model3d/types'
 import type { ModelInventory } from '../../model3d/content/types'
 import { assertInstanceInventory } from '../../model3d/content/assertInstanceInventory'
@@ -16,7 +18,7 @@ import type { EditorCommand } from '../commands-keyframe'
  * source is borrowed, never copied into the local Timeline. Private targets use
  * a stable local root on disk and the real owner ID only while editing. Main
  * identity, parent, outer animation and existing assets remain outside this
- * scope. Only PNGs owned by a referenced normal bake may join the draft.
+ * scope. Referenced normal bakes and Base Color documents may add assets.
  * No GPU/decoder handles or runtime clocks are retained here.
  */
 export class ModelClipDraft {
@@ -83,10 +85,15 @@ export class ModelClipDraft {
       throw new Error('The model draft changed project assets outside its content.')
     if (generated.length) {
       const ids = new Set(this.initial.assets.map(asset => asset.id))
-      const required = new Set(modelTextureAssetIds(draft.layers[0].model3d))
+      assertEditableImages(draft.assets)
+      const model = draft.layers[0].model3d!
+      const required = new Set(modelTextureAssetIds(model))
+      const documentAssets = modelTextureDocumentAssetIds(model, draft.assets)
       for (const asset of generated) {
-        if (!validGeneratedNormalAsset(asset) || ids.has(asset.id) || !required.has(asset.id))
-          throw new Error('The model draft may only add its own referenced baked normal images.')
+        const bake = required.has(asset.id) && validGeneratedNormalAsset(asset)
+        const image = documentAssets.has(asset.id) && ['image', 'spriteSheet', 'svg'].includes(asset.type)
+        if (ids.has(asset.id) || !bake && !image)
+          throw new Error('The model draft may only add images referenced by a normal bake or Base Color document.')
         ids.add(asset.id)
       }
     }

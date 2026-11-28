@@ -1,6 +1,7 @@
 import type { MaterialTexturePortId } from '../material/materialGraph'
 import { BASE_UV_TILE } from '../uv/uvTiles'
 import { modelTextureCanvas, readModelTexturePixels } from './modelTexturePixels'
+import { modelTextureInputImage } from './modelTextureSets'
 import type { ModelTextureStackBinding } from './modelTextureStackBinding'
 import { rasterTextureLayers } from './rasterTextureLayers'
 import type { textureStackAtlasLayout } from './textureStackAtlas'
@@ -11,7 +12,7 @@ import type { textureStackAtlasLayout } from './textureStackAtlas'
 export function drawTextureStackAtlas(binding: ModelTextureStackBinding, port: MaterialTexturePortId,
   layout: ReturnType<typeof textureStackAtlasLayout>) {
   const { canvas, context } = modelTextureCanvas(layout.width, layout.height)
-  const id = binding.set.images[port], image = id ? binding.image(id) : undefined
+  const id = modelTextureInputImage(binding.set, port), image = id ? binding.image(id) : undefined
   if (id && !image) throw new Error('The Texture Set source image is unavailable.')
   const bake = port === 'normalMap' && binding.activeBakes
   if (bake) {

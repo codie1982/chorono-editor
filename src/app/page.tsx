@@ -1,4 +1,6 @@
 'use client'
+import { TextureWorkspace } from '@/components/imageEditor/TextureWorkspace'
+import type { Asset as TextureSourceAsset } from '@/lib/types'
 import { emptyModelSceneDocument } from '@/lib/model3d/source/emptyModelScene'
 import { useState, useCallback, useMemo, useRef, useEffect } from 'react'
 import { activateAddLayerItem } from '@/components/layers/add/activateAddLayerItem'
@@ -249,6 +251,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   const [initialScene] = useState(() => session.scene ?? createChoronoDemo())
   const sessionIdentity = useSessionIdentity()!
   const editor = useEditorState(initialScene, session.history)
+  const [textureWorkspace, setTextureWorkspace] = useState<{ asset?: TextureSourceAsset } | null>(null)
   const physicsBake = usePhysicsBakeController(editor)
   const [physicsViewportOverlay, setPhysicsViewportOverlay] = useState(DEFAULT_PHYSICS_VIEWPORT_OVERLAY_SETTINGS)
   const recovery = useSceneSessionRecovery(editor, session)
@@ -2589,6 +2592,11 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
                     currentTimeMs={currentTimeMs}
                     onSelectLayer={(id) => selectLayer(id)}
                     onImportFiles={handleImportFiles}
+                    onEditTexture={asset => {
+                      if (editor.isTransactionActive() || detail.session) return
+                      handlePause()
+                      setTextureWorkspace({ asset })
+                    }}
                   />
                 ),
               },
@@ -2689,6 +2697,9 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
         </aside>}
         </div>
       </DockDragProvider>
+
+      {textureWorkspace && <TextureWorkspace editor={editor} initialAsset={textureWorkspace.asset}
+        onClose={() => setTextureWorkspace(null)} onApplied={id => { if (id) selectLayer(id) }} />}
 
       {desktop && sceneNameDialog && !sceneNameDialog.document.aborted && <ProjectSceneNameDialog
         initialName={sceneNameDialog.name} rename={!!sceneNameDialog.id} onSubmit={submitDesktopModelName}

@@ -42,7 +42,7 @@ export class AssetRegistry {
     this.collections.clear()
     for (const asset of assets) this.assets.set(asset.id, asset)
     for (const col of collections) this.collections.set(col.id, col)
-    this.index.build(layers, composition)
+    this.index.build(layers, composition, this.getAllAssets())
   }
 
   // ── Asset Queries ─────────────────────────────────────────────────────────
@@ -176,7 +176,7 @@ export class AssetRegistry {
 
   /** Call when layers change to keep reverse index current */
   rebuildIndex(layers: Layer[], composition?: Composition): void {
-    this.index.build(layers, composition)
+    this.index.build(layers, composition, this.getAllAssets())
   }
 
   addLayerToIndex(layer: Layer): void {

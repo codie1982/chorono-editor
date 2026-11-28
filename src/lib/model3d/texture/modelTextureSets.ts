@@ -27,6 +27,8 @@ export interface ModelTextureSet {
   readonly assignment: ModelTextureAssignment
   readonly uvChannelId: string
   readonly resolution: UvPoint
+  /** Explicit model-bound editable image for Base Color tile 1001. */
+  readonly baseColorDocument?: string
   readonly images: Readonly<Partial<Record<MaterialTexturePortId, string>>>
   readonly normalBakes?: readonly NormalBakeRecord[]
   readonly layers?: readonly TextureLayer[]
@@ -59,7 +61,7 @@ export function modelTextureSet(data: Model3DData, target: ModelTextureAssignmen
 /** Return unique referenced project image IDs for indexing and media demand.
  * Model import IDs are deliberately kept in the existing mesh inventory API. */
 export function modelTextureAssetIds(data?: Model3DData): string[] {
-  return Array.from(new Set(data?.textureSets?.sets.flatMap(set => [...Object.values(set.images), ...(set.normalBakes?.map(record => record.assetId) ?? [])]) ?? []))
+  return Array.from(new Set(data?.textureSets?.sets.flatMap(set => [...Object.values(set.images), ...(set.baseColorDocument ? [set.baseColorDocument] : []), ...(set.normalBakes?.map(record => record.assetId) ?? [])]) ?? []))
 }
 
 /** Remap linked project images when a composition import assigns new asset
@@ -68,7 +70,8 @@ export function remapModelTextureImages(data: Model3DData, ids: ReadonlyMap<stri
   const source = data.textureSets
   if (!source || !modelTextureAssetIds(data).some(id => ids.has(id))) return data
   return { ...data, textureSets: { ...source, sets: source.sets.map(set => ({
-    ...set, ...(set.normalBakes && { normalBakes: set.normalBakes.map(record => ({ ...record, assetId: ids.get(record.assetId) ?? record.assetId })) }),
+    ...set, ...(set.baseColorDocument && { baseColorDocument: ids.get(set.baseColorDocument) ?? set.baseColorDocument }),
+    ...(set.normalBakes && { normalBakes: set.normalBakes.map(record => ({ ...record, assetId: ids.get(record.assetId) ?? record.assetId })) }),
     images: Object.fromEntries(Object.entries(set.images).map(([port, id]) => [port, ids.get(id) ?? id])),
   })) } }
 }
@@ -80,6 +83,12 @@ export function assertModelTextureImages(data: Model3DData | undefined, assets: 
   const images = new Set(assets.filter(asset => asset.type === 'image').map(asset => asset.id))
   if (ids.some(id => !images.has(id)))
     throw new Error('A Texture Set refers to a missing project image.')
+  for (const set of data?.textureSets?.sets ?? []) {
+    if (!set.baseColorDocument) continue
+    const asset = assets.find(value => value.id === set.baseColorDocument)
+    if (asset?.editableImage?.frames?.length !== 1)
+      throw new Error('A Base Color document must refer to an editable single-frame image.')
+  }
 }
 
 /** Write or remove one set without changing materials or mesh UV data. Only
@@ -129,6 +138,8 @@ export function assertModelTextureSets(data: Model3DData): void {
       const valid = object.uv ? object.uv.channels.some(channel => channel.id === set.uvChannelId) : set.uvChannelId === DEFAULT_PRIMITIVE_UV_ID
       if (!valid) throw new Error('The Texture Set UV channel is missing from its primitive.')
     }
+    if (set.baseColorDocument !== undefined && (typeof set.baseColorDocument !== 'string' || !set.baseColorDocument || set.baseColorDocument.length > 160))
+      throw new Error('Invalid model Base Color document reference.')
     assertNormalBakeRecords(set.normalBakes)
     assertTextureLayers(set.layers)
     assertTextureBrushPresets(set.brushPresets)
@@ -162,4 +173,10 @@ export function assertTextureSetInventory(data: Model3DData, set: ModelTextureSe
   if (inventory.revision !== target.revision || slot?.meshId !== target.meshId || !mesh
     || !importedUvChannels(mesh, instance?.meshUvs?.[target.nodeId]?.[mesh.id]).some(channel => channel.id === set.uvChannelId))
     throw new Error('The Texture Set mesh, material slot or UV channel is unavailable in this model revision.')
+}
+
+
+/** Resolve the document-owned Base Color source before a legacy map link. */
+export function modelTextureInputImage(set: ModelTextureSet, port: MaterialTexturePortId): string | undefined {
+  return port === 'map' ? set.baseColorDocument ?? set.images.map : set.images[port]
 }

@@ -3,7 +3,8 @@
 import type { Asset } from '@/lib/asset/types'
 import { MODEL_TEXTURE_INPUTS } from '@/lib/model3d/material/materialTextureInputs'
 import type { MaterialTexturePortId } from '@/lib/model3d/material/materialGraph'
-import type { ModelTextureSet } from '@/lib/model3d/texture/modelTextureSets'
+import { modelTextureInputImage, type ModelTextureSet } from '@/lib/model3d/texture/modelTextureSets'
+import { BASE_UV_TILE } from '@/lib/model3d/uv/uvTiles'
 import type { ModelUvChannel } from '@/lib/model3d/uv/modelUvChannels'
 import { ModelNumber } from '../ModelNumber'
 import styles from '../ModelTaskWorkspace.module.css'
@@ -11,7 +12,7 @@ import styles from '../ModelTaskWorkspace.module.css'
 /** Author source links on the selected slot. Color/data semantics follow
  * the existing PBR socket contract. Each link borrows a project image ID. */
 export function ModelTextureSetControls({ assignment, assignments, channels, set, images, port, tile, tiles, showingSet, disabled,
-  onTile, onAssignment, onPort, onCreate, onUpdate, onRemove }: {
+  onTile, onAssignment, onPort, onCreate, onUpdate, onRemove, onEditTexture }: {
   assignment?: string
   assignments: readonly { id: string; name: string }[]
   channels: readonly ModelUvChannel[]
@@ -28,6 +29,7 @@ export function ModelTextureSetControls({ assignment, assignments, channels, set
   onCreate(): void
   onUpdate(set: ModelTextureSet): void
   onRemove(): void
+  onEditTexture?: () => void
 }) {
   const input = MODEL_TEXTURE_INPUTS.find(([id]) => id === port)!
   return <section className={styles.section} aria-label="Texture Set">
@@ -61,17 +63,20 @@ export function ModelTextureSetControls({ assignment, assignments, channels, set
             </select>
           </label>}
           <label className={styles.field}>{input[1]} source
-            <select value={tile === 1001 ? set.images[port] ?? '' : ''} disabled={disabled || tile !== 1001} onChange={event => {
+            <select value={tile === BASE_UV_TILE ? modelTextureInputImage(set, port) ?? '' : ''} disabled={disabled || tile !== BASE_UV_TILE} onChange={event => {
               const next = event.target.value, linked = { ...set.images }
-              if (next) linked[port] = next
+              const document = port === 'map' && images.find(image => image.id === next)?.editableImage?.frames.length === 1
+              if (next && !document) linked[port] = next
               else delete linked[port]
-              onUpdate({ ...set, images: linked })
+              onUpdate({ ...set, images: linked, baseColorDocument: port === 'map' ? document ? next : undefined : set.baseColorDocument })
               onPort(port)
             }}>
               <option value="">Choose project image</option>
               {images.map(image => <option key={image.id} value={image.id}>{image.name}</option>)}
             </select>
           </label>
+          {port === 'map' && tile === BASE_UV_TILE && <button type="button" className={styles.listButton}
+            disabled={disabled || !onEditTexture} onClick={onEditTexture}>Edit Texture</button>}
           {!images.length && <p className={styles.muted}>Add an image to the project’s Textures folder to link it here.</p>}
           <div className={styles.uvActions}>
             {!showingSet && <button type="button" className={styles.listButton} onClick={() => onPort(port)}>Preview Texture Set</button>}

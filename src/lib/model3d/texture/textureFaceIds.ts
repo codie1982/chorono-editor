@@ -16,6 +16,7 @@ export interface TextureFaceIdTriangle extends TextureFaceHit {
 export interface TextureFaceIdDomain {
   readonly topology: string
   readonly triangles: readonly TextureFaceIdTriangle[]
+  readonly partial?: boolean
 }
 
 /** Borrowed geometry reader for one render sample. Revision includes UV and
@@ -23,7 +24,8 @@ export interface TextureFaceIdDomain {
 export interface TextureFaceIdSource {
   readonly key: string
   readonly topology: string
-  read(): TextureFaceIdDomain
+  /** View-only guides may request a bounded prefix; masks require the complete domain. */
+  read(options?: { allowPartial?: boolean }): TextureFaceIdDomain
 }
 
 /** Avoid scanning geometry when ordinary paint, groups and anchors suffice. */
