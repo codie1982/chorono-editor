@@ -31,20 +31,27 @@ export async function prepareStandaloneResources(root) {
   // lists only dist/server files. Resolve against this checkout, then detach.
   const bootstrap = createRequire(join(root, 'package.json'))
   const required = [bootstrap.resolve('next/package.json'), bootstrap.resolve('next')]
+  const { nodeFileTrace } = createRequire(import.meta.url)('next/dist/compiled/@vercel/nft')
+  const base = dirname(dirname(dirname(required[0])))
+  const bootstrapTrace = await nodeFileTrace([required[1]], { base, processCwd: root })
+  const add = async source => {
+    const marker = `${sep}node_modules${sep}`, index = source.indexOf(marker)
+    if (index < 0) return
+    const name = source.slice(index + marker.length)
+    if (!isStandaloneResource(name)) return
+    const destination = resolve(output, 'node_modules', name)
+    if (!destination.startsWith(`${output}${sep}node_modules${sep}`)) throw new Error('Standalone dependency escapes the package.')
+    const previous = files.get(destination)
+    if (previous && previous !== source && await realpath(previous) !== await realpath(source)) throw new Error(`Conflicting standalone dependency: ${name}`)
+    files.set(destination, source)
+  }
+  // Next's minimal server NFT omits part of require('next') bootstrap. Use
+  // its own installed tracer for that closure, rather than guessing files.
+  for (const file of bootstrapTrace.fileList) await add(resolve(base, file))
   for (const trace of traces) {
     const { files: entries } = JSON.parse(await readFile(trace, 'utf8'))
     if (!Array.isArray(entries) || entries.some(path => typeof path !== 'string')) throw new Error('Invalid standalone dependency trace.')
-    for (const source of [...entries.map(entry => resolve(dirname(trace), entry)), ...required]) {
-      const marker = `${sep}node_modules${sep}`, index = source.indexOf(marker)
-      if (index < 0) continue
-      const name = source.slice(index + marker.length)
-      if (!isStandaloneResource(name)) continue
-      const destination = resolve(output, 'node_modules', name)
-      if (!destination.startsWith(`${output}${sep}node_modules${sep}`)) throw new Error('Standalone dependency escapes the package.')
-      const previous = files.get(destination)
-      if (previous && previous !== source && await realpath(previous) !== await realpath(source)) throw new Error(`Conflicting standalone dependency: ${name}`)
-      files.set(destination, source)
-    }
+    for (const source of [...entries.map(entry => resolve(dirname(trace), entry)), ...required]) await add(source)
   }
   // Files can be traced while their package descriptor is omitted. Preserve
   // Node package entry/exports/type semantics for every containing npm owner.

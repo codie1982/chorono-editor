@@ -961,7 +961,8 @@ version0.6.3 yalnız yerel adaydır; release/tag/publish işlemi yapılmaz.
 Worktree'de shared node_modules, Next tracing root'unun dışında olabilir.
 `packages/desktop/standaloneResources.mjs` npm runtime bağımlılıklarını yalnız
 NFT trace dosyalarından owned staging dizinine alır; Next bootstrap entry/pkg
-dosyalarını explicit ekler. Paylaşılan dependency ağacı değiştirilmez, absolute
+dosyalarını ve kendi kurulu NFT tracer'ıyla bootstrap dependency closure'ını
+ekler; npm package descriptor/type/exports bilgisi korunur. Paylaşılan dependency ağacı değiştirilmez, absolute
 symlink pakete girmez. `.chorono`(MCP token/audit), `.mcp.json`, `.env*` ve `.bin`
 çalışma dosyaları her kopya sınırında dışarıda kalır; dependency512MiB bütçesi ve
 staging içinden Next resolve kontrolü vardır. İzole fake shared-worktree
