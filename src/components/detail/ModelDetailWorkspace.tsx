@@ -9,7 +9,8 @@ import type { SelectionMode } from '@/lib/selection/selectionGesture'
 import { contentInstance, modelAssetIds, withModelContent } from '@/lib/model3d/content/modelContent'
 import { modelResourceLookup } from '@/lib/model3d/inspection/modelResourceLookup'
 import { bindModelTextureStack, modelTextureStackHasOutput } from '@/lib/model3d/texture/modelTextureStackBinding'
-import { usesTextureFaceIds, type TextureFaceIdDomain } from '@/lib/model3d/texture/textureFaceIds'
+import { planTexturePolygonFill, type TexturePolygonFillMode } from '@/lib/model3d/texture/texturePolygonFill'
+import { usesTextureFaceIds, type TextureFaceHit, type TextureFaceIdDomain } from '@/lib/model3d/texture/textureFaceIds'
 import { ModelViewport } from './model3d/ModelViewport'
 import { ModelViewportLayout } from './model3d/ModelViewportLayout'
 import type { ModelViewportPreferences } from './model3d/modelViewportPreferences'
@@ -82,7 +83,7 @@ import { ModelTextureInspector, ModelTexturePreview } from './model3d/texture/Mo
 import { ModelTextureSetControls } from './model3d/texture/ModelTextureSetControls'
 import { ModelTextureLayerControls } from './model3d/texture/ModelTextureLayerControls'
 import { ModelTexturePaintPreview } from './model3d/texture/ModelTexturePaintPreview'
-import { defaultTextureLayerValue, type TextureBrush, type TextureStroke, type TextureLayerValue } from '@/lib/model3d/texture/textureLayerSource'
+import { defaultTextureLayerValue, type TextureBrush, type TexturePaintMark, type TextureLayerValue } from '@/lib/model3d/texture/textureLayerSource'
 import { assertTextureSetInventory, modelTextureAssetIds, modelTextureSet, modelTextureTileSizes, retainModelTextureSets, writeModelTextureSet,
   type ModelTextureAssignment, type ModelTextureSet } from '@/lib/model3d/texture/modelTextureSets'
 import { ModelMaterialSlots } from './model3d/ModelMaterialSlots'
@@ -142,6 +143,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
   const [textureDisplay, setTextureDisplay] = useState<'set' | 'embedded'>('set')
   const [textureLayerId, setTextureLayerId] = useState<string>()
   const [textureMaskEditId, setTextureMaskEditId] = useState<string>()
+  const [polygonFillMode, setPolygonFillMode] = useState<TexturePolygonFillMode>()
   const [textureFaces, setTextureFaces] = useState<{ scope: string; source: Model3DData; domain?: TextureFaceIdDomain }>()
   const [maskBrushValue, setMaskBrushValue] = useState(1)
   const [texturePreviewTile, setTexturePreviewTile] = useState(BASE_UV_TILE)
@@ -314,7 +316,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
       : { instanceId: PRIMITIVE_SELECTION_INSTANCE, nodeId: textureAssignment.objectId, slotId: textureAssignment.slotId, uvSet: textureUvChannel.set }
     : undefined
   const usesFaceIds = usesTextureFaceIds(textureSet?.layers)
-  const captureFaceIds = workspace === 'texture' && !!textureLayer?.mask || usesFaceIds
+  const captureFaceIds = workspace === 'texture' && !!(textureLayer?.mask || polygonFillMode) || usesFaceIds
   const faceScope = surfaceTarget && captureFaceIds ? JSON.stringify(surfaceTarget) : ''
   useEffect(() => {
     if (!faceScope || !surfaceTarget || !primary?.inspector?.textureFaceIds) return
@@ -417,7 +419,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
     : textureLayer.kind === 'paint' && textureLayer.enabled && textureLayer.opacity > 0) ? textureLayer : undefined
   const texturePaintOwner = activePaintLayer && `${activePaintLayer.id}:${editingTextureMask ? 'mask' : 'color'}`
   /** Commit a color or mask stroke to the exact source snapshot that started it. */
-  const commitTextureStroke = (stroke: TextureStroke) => {
+  const commitTextureStroke = (stroke: TexturePaintMark) => {
     if (!textureSet || !activePaintLayer || textureBasis !== draft.getCommittedScene()) return
     const mask = activePaintLayer.mask
     const next = editingTextureMask && mask?.source.kind === 'paint'
@@ -426,8 +428,48 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
         ? { ...activePaintLayer, strokes: [...activePaintLayer.strokes, stroke] } : undefined
     if (!next) return
     const layers = textureSet.layers!.map(layer => layer === activePaintLayer ? next : layer)
+    if (stroke.projection === 'polygon-fill') {
+      editTextureSet({ ...textureSet, layers }, editingTextureMask ? 'Fill Texture Mask Polygons' : 'Fill Texture Polygons')
+      return
+    }
     editTextureSet({ ...textureSet, layers }, `${stroke.operation === 'erase' ? 'Erase' : 'Paint'} Texture ${editingTextureMask ? 'Mask' : 'Stroke'}`)
   }
+  /** Use the same authored UV component topology as the UV workspace. The
+   * picked slot supplies the triangle scope and exact evaluated coordinates. */
+  const polygonFillTopology = () => {
+    if (selectedPrimitive && textureUvChannel) {
+      const mesh = primitiveMeshSnapshot(selectedPrimitive.geometry)
+      const channel = primitiveUvSource(selectedPrimitive, mesh).channels.find(item => item.id === textureUvChannel.id)
+      if (channel) return buildUvTopology(primitiveUvProjectionFaces(mesh), channel, corner => uvCornerPointId(channel, corner))
+    }
+    if (selectedNode && materialUvMesh && textureUvChannel) {
+      const source = selectedResource?.readUvMesh?.(selectedNode.id, materialUvMesh, instance?.meshUvs?.[selectedNode.id]?.[materialUvMesh.id])
+      const channel = source?.channels.find(item => item.id === textureUvChannel.id)
+      if (source?.projectionFaces && channel) return buildUvTopology(source.projectionFaces, channel, corner => uvCornerPointId(channel, corner))
+    }
+    return undefined
+  }
+  const textureFacePick = showTextureSet && textureSet && textureLayer && surfaceTarget && faceIds && !textureDisabled
+    ? faceMask?.source.kind === 'faceIds' ? {
+      target: surfaceTarget,
+      onPick(hit: TextureFaceHit, mode: SelectionMode) {
+        if (faceMask.source.kind !== 'faceIds' || textureBasis !== draft.getCommittedScene()) return
+        const old = faceMask.source.topology === faceIds.topology ? faceMask.source.ids : []
+        const ids = Array.from(combineLayerSelection(createLayerSelection(old), [hit.id], mode).selectedIds)
+        editTextureSet({ ...textureSet, layers: textureSet.layers!.map(layer => layer.id === textureLayer.id
+          ? { ...layer, mask: { ...faceMask, source: { kind: 'faceIds', ids, topology: faceIds.topology } } } : layer) }, 'Select Texture Mask Faces')
+      },
+    } : polygonFillMode && activePaintLayer ? {
+      target: surfaceTarget,
+      onPick(hit: TextureFaceHit) {
+        try {
+          const topology = polygonFillMode === 'mesh' || polygonFillMode === 'island' ? polygonFillTopology() : undefined
+          const fill = planTexturePolygonFill(faceIds, hit, polygonFillMode, topology, textureTileIds, textureBrush)
+          if (fill) commitTextureStroke(fill)
+          else if (textureBrush.opacity > 0) model.setError('The selected faces have no usable UV area on the registered tiles.')
+        } catch (failure) { model.setError(failure instanceof Error ? failure.message : String(failure)) }
+      },
+    } : undefined : undefined
   const groups = session.adapter.groups(model.previewLayer).filter(group => {
     if (workspace === 'modeling') return false
     if (workspace === 'animation') return false
@@ -671,6 +713,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
       {textureSet && showTextureSet && <ModelTextureLayerControls layers={textureSet.layers ?? []} port={texturePort}
         active={textureLayer} brush={textureBrush} disabled={textureDisabled} onSelect={setTextureLayerId}
         surface={surfaceBrush} onSurface={setSurfaceBrush} editingMask={editingTextureMask} faceIds={faceIds}
+        polygonFill={polygonFillMode} onPolygonFill={setPolygonFillMode} canPickFaces={!!surfaceTarget && !!primary?.inspector?.pickTextureFace}
         presets={textureSet.brushPresets ?? []} onPresets={(brushPresets, label) => editTextureSet({ ...textureSet, brushPresets }, label)}
         onLoadPreset={preset => { updateTextureBrush(preset.brush); setSurfaceBrush(preset.viewport) }}
         onEditingMask={editing => setTextureMaskEditId(editing ? textureLayer?.id : undefined)}
@@ -705,7 +748,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
       ? <ModelTexturePaintPreview key={`${textureSet.id}:${texturePort}:${textureTile}`} set={textureSet} port={texturePort}
         tile={textureTile} resolution={textureTiles[textureTile]} linked={linkedPreview}
         maskLayer={editingTextureMask ? textureLayer : undefined} faceIds={faceIds}
-        paint={texturePaintOwner ? { id: texturePaintOwner, basis: textureBasis, brush: textureBrush, report: model.setError,
+        paint={texturePaintOwner && !polygonFillMode ? { id: texturePaintOwner, basis: textureBasis, brush: textureBrush, report: model.setError,
           commit: commitTextureStroke } : undefined} />
       : <ModelTexturePreview resource={selectedResource} index={selectedTexture} linked={linkedPreview} /> },
     { id: 'materials', title: 'Material Slots', render: () => <div className={styles.modelPanelScroll}>
@@ -771,17 +814,8 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
         uvGizmo={projectionScope && projection.frame.space === 'gizmo' ? { frame: projection.frame,
           onOrigin: uvDisabled || projection.data ? undefined : origin => projection.onFrame({ ...projection.frame, origin }),
         } : undefined}
-        faceMaskPick={showTextureSet && textureSet && textureLayer && faceMask && faceMask.source.kind === 'faceIds' && faceIds && surfaceTarget && !textureDisabled ? {
-          target: surfaceTarget,
-          onPick(id, mode) {
-            if (faceMask.source.kind !== 'faceIds' || textureBasis !== draft.getCommittedScene()) return
-            const old = faceMask.source.topology === faceIds.topology ? faceMask.source.ids : []
-            const ids = Array.from(combineLayerSelection(createLayerSelection(old), [id], mode).selectedIds)
-            editTextureSet({ ...textureSet, layers: textureSet.layers!.map(layer => layer.id === textureLayer.id
-              ? { ...layer, mask: { ...faceMask, source: { kind: 'faceIds', ids, topology: faceIds.topology } } } : layer) }, 'Select Texture Mask Faces')
-          },
-        } : undefined}
-        surfacePaint={showTextureSet && surfaceBrush.enabled && texturePaintOwner && surfaceTarget ? {
+        textureFacePick={textureFacePick}
+        surfacePaint={showTextureSet && !polygonFillMode && surfaceBrush.enabled && texturePaintOwner && surfaceTarget ? {
           id: texturePaintOwner, basis: textureBasis, target: surfaceTarget, brush: { ...textureBrush, diameter: surfaceBrush.diameter },
           tiles: textureTileIds, commit: commitTextureStroke,
         } : undefined}

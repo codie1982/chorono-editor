@@ -804,3 +804,30 @@ uygular. Gamma değeri .25–4 arasındadır. Eski stroke'lar için varsayılan
 1'dir. Dairesel fırça deterministik örneklenir. Bu profil rastlantısal
 fırça izi ve özel fırça ucunu henüz içermez. Bake map generator'ları,
 Smart Preset ve kirli bölgelerin yeniden değerlendirilmesi P3'te açıktır.
+
+## P3 sekizinci teslim · Polygon Fill
+
+**Texture → Layers** altında bir Paint katmanı veya boyanabilir layer
+maskesi seç. **Brush tool → Polygon Fill** ve **Polygon fill scope**
+seçimlerini yap. Değer ve opaklığı ayarla. Viewport'un Select aracıyla
+görünen bir yüze tıkla.
+
+- **Triangle** tıklanan render üçgenini doldurur.
+- **Polygon** aynı kaynak poligon kimliğindeki üçgenleri doldurur. İthal
+  glTF'de kaynak yüz bir üçgendir.
+- **UV island** Texture Set'in örneklediği kanaldaki adayı doldurur.
+  Açık Cut sınırları korunur.
+- **Linked mesh** ortak mesh kenarları üzerinden bağlı yüzlere yayılır.
+  UV dikişleri bağlantıyı kesmez.
+
+Dört kapsam da çıktıyı aktif materyal atamasının üçgenleriyle sınırlar.
+Kaynak maskeye veya katmana tek Undo adımında işlenir. Kesişen UV
+üçgenlerinde aynı texel tek kez boyanır. Adres listesi yalnız tıklama
+anında kayıtlı ve pozitif kesişim alanı olan UDIM tile'larını içerir.
+Bir yüzün geçerli tile kapsamı yoksa editör nedeni bildirir.
+
+UV köşeleri ve kaynak üçgen sırası paint kaydına yazılır. UV'yi
+sonradan taşımak veya yeni tile açmak önceki boyanın koordinatlarını
+değiştirmez. Texture Preview, Layer Stack Output ve GLB aynı texel
+merkezi kuralını kullanır. Tam çözünürlüklü surface reproject akışı P4
+kapsamında kalır.

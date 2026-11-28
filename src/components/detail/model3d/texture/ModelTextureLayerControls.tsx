@@ -4,6 +4,7 @@ import type { MaterialTexturePortId } from '@/lib/model3d/material/materialGraph
 import { defaultTextureLayerValue, MAX_TEXTURE_LAYERS, type TextureBrush, type TextureLayer,
   type TextureLayerValue } from '@/lib/model3d/texture/textureLayerSource'
 import { removeTextureLayer, reparentTextureLayer, textureLayerChildren, textureLayerEvaluationOrder } from '@/lib/model3d/texture/textureLayerTree'
+import type { TexturePolygonFillMode } from '@/lib/model3d/texture/texturePolygonFill'
 import type { TextureFaceIdDomain } from '@/lib/model3d/texture/textureFaceIds'
 import type { TextureBrushPreset } from '@/lib/model3d/texture/textureBrushPresets'
 import { ModelTextureBrushPresets } from './ModelTextureBrushPresets'
@@ -13,7 +14,7 @@ import styles from '../ModelTaskWorkspace.module.css'
 
 /** Edit source layer properties and order for the displayed channel.
  * Brush settings are view-local until a stroke is committed. */
-export function ModelTextureLayerControls({ layers, port, active, brush, disabled, surface, onSurface, faceIds, presets, onPresets, onLoadPreset, editingMask, onEditingMask, onSelect, onEdit, onBrush }: {
+export function ModelTextureLayerControls({ layers, port, active, brush, disabled, surface, onSurface, faceIds, polygonFill, onPolygonFill, canPickFaces, presets, onPresets, onLoadPreset, editingMask, onEditingMask, onSelect, onEdit, onBrush }: {
   layers: readonly TextureLayer[]
   port: MaterialTexturePortId
   active?: TextureLayer
@@ -22,6 +23,9 @@ export function ModelTextureLayerControls({ layers, port, active, brush, disable
   surface: { enabled: boolean; diameter: number }
   onSurface(surface: { enabled: boolean; diameter: number }): void
   faceIds?: TextureFaceIdDomain
+  polygonFill?: TexturePolygonFillMode
+  onPolygonFill(mode?: TexturePolygonFillMode): void
+  canPickFaces: boolean
   presets: readonly TextureBrushPreset[]
   onPresets(presets: readonly TextureBrushPreset[], label: string): void
   onLoadPreset(preset: TextureBrushPreset): void
@@ -118,13 +122,31 @@ export function ModelTextureLayerControls({ layers, port, active, brush, disable
         onEditing={onEditingMask} onMask={mask => replace({ ...active, mask }, mask ? 'Edit Texture Layer Mask' : 'Remove Texture Layer Mask')} />
       {brushActive && <>
           <label className={styles.field}>Brush tool
-            <select value={brush.operation} disabled={disabled} onChange={event =>
-              onBrush({ ...brush, operation: event.target.value === 'erase' ? 'erase' : 'paint' })}>
+            <select value={polygonFill ? 'polygon-fill' : brush.operation} disabled={disabled} onChange={event => {
+              if (event.target.value === 'polygon-fill') onPolygonFill('polygon')
+              else {
+                onPolygonFill()
+                onBrush({ ...brush, operation: event.target.value === 'erase' ? 'erase' : 'paint' })
+              }
+            }}>
               <option value="paint">Paint</option><option value="erase">Erase</option>
+              <option value="polygon-fill" disabled={!canPickFaces}>Polygon Fill</option>
             </select>
           </label>
-          {brush.operation === 'paint' && <TextureValue label={editingMask ? "Mask brush value" : "Brush value"} value={brush.value} disabled={disabled}
+          {(polygonFill || brush.operation === 'paint') && <TextureValue label={editingMask ? "Mask brush value" : "Brush value"} value={brush.value} disabled={disabled}
             onChange={value => onBrush({ ...brush, value })} />}
+          {polygonFill ? <>
+            <label className={styles.field}>Polygon fill scope
+              <select value={polygonFill} disabled={disabled} onChange={event => onPolygonFill(event.target.value as TexturePolygonFillMode)}>
+                <option value="triangle">Triangle</option><option value="polygon">Polygon</option>
+                <option value="island">UV island</option><option value="mesh">Linked mesh</option>
+              </select>
+            </label>
+            <ModelNumber label="Fill opacity" value={brush.opacity} min={0} max={1} step={.05} disabled={disabled}
+              onChange={opacity => onBrush({ ...brush, opacity })} />
+            {faceIds?.triangles.length ? <p>Click a face with the viewport Select tool.</p>
+              : <p role="status">Polygon Fill is unavailable for this mesh.</p>}
+          </> : <>
           <label className={styles.textureLayerRow}>
             <input type="checkbox" checked={surface.enabled} disabled={disabled} onChange={event => onSurface({ ...surface, enabled: event.target.checked })} />
             Paint in viewport
@@ -145,6 +167,7 @@ export function ModelTextureLayerControls({ layers, port, active, brush, disable
             onChange={pressureGamma => onBrush({ ...brush, pressureGamma })} />
           <ModelTextureBrushPresets presets={presets} port={port} mask={editingMask} brush={brush} viewport={surface}
             disabled={disabled} onEdit={onPresets} onLoad={onLoadPreset} />
+          </>}
         </>}
     </>}
   </section>

@@ -75,11 +75,11 @@ describe('Texture Set layers', () => {
   it('masks an exact face category by topology and tile, including overlapping UVs', () => {
     const topology = 'a'.repeat(16)
     const faceIds: TextureFaceIdDomain = { topology, triangles: [
-      { id: 'f1', uv: [[0, 0], [.5, 0], [0, 1]] },
-      { id: 'f10', uv: [[.5, 0], [1, 0], [1, 1]] },
-      { id: 'f10', uv: [[0, 0], [.5, 0], [0, 1]] },
-      { id: 'f10', uv: [[1, 0], [2, 0], [1, 1]] },
-      { id: 'f1', uv: [[1.5, .5], [1.75, .5], [1.5, .75]] },
+      { id: 'f1', ordinal: 0, uv: [[0, 0], [.5, 0], [0, 1]] },
+      { id: 'f10', ordinal: 1, uv: [[.5, 0], [1, 0], [1, 1]] },
+      { id: 'f10', ordinal: 2, uv: [[0, 0], [.5, 0], [0, 1]] },
+      { id: 'f10', ordinal: 3, uv: [[1, 0], [2, 0], [1, 1]] },
+      { id: 'f1', ordinal: 4, uv: [[1.5, .5], [1.75, .5], [1.5, .75]] },
     ] }
     const source = { kind: 'faceIds', topology, ids: ['f1'] } as const
     const layer: TextureLayer = { ...fill('#ffffff'), mask: { source, effects: [] } }

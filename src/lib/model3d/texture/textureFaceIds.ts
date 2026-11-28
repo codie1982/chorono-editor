@@ -1,11 +1,16 @@
-import type { UvPoint } from '../uv/modelUvChannels'
+import type { TextureUvTriangle } from './textureSurfaceProjection'
 import type { TextureLayer } from './textureLayerSource'
 
-/** Exact evaluated triangles in the assignment's U-right/V-up channel.
- * Native polygon IDs repeat across their render triangles. */
-export interface TextureFaceIdTriangle {
+/** One visible draw triangle and its logical native polygon or imported
+ * triangle ID. A native polygon ID can occur on several draw triangles. */
+export interface TextureFaceHit {
   readonly id: string
-  readonly uv: readonly [UvPoint, UvPoint, UvPoint]
+  readonly ordinal: number
+}
+
+/** One draw triangle in source order, with a separate logical face identity. */
+export interface TextureFaceIdTriangle extends TextureFaceHit {
+  readonly uv: TextureUvTriangle
 }
 
 export interface TextureFaceIdDomain {

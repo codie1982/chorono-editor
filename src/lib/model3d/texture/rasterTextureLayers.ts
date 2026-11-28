@@ -1,8 +1,9 @@
 import type { MaterialColor } from '../material/materialColor'
 import type { MaterialTexturePortId } from '../material/materialGraph'
-import { textureLayerType, type TextureAnchorStage, type TextureLayer, type TextureStroke } from './textureLayerSource'
+import { textureLayerType, type TextureAnchorStage, type TextureLayer, type TexturePaintMark } from './textureLayerSource'
 import { encodeTextureSample, reorientTextureNormal, textureImageSample, textureLayerSample, unitNormal } from './textureLayerSamples'
 import { visitTextureStrokeDabs } from './textureStrokeDabs'
+import { rasterTextureUvTriangles } from './rasterTextureUvTriangles'
 import { rasterTextureSurfaceStroke } from './rasterTextureSurfaceStroke'
 import { BASE_UV_TILE } from '../uv/uvTiles'
 import { textureLayerChildren } from './textureLayerTree'
@@ -95,7 +96,7 @@ function compositeTextureStack(target: Float32Array, { port, width, height, tile
     remaining -= work
     if (remaining < 0) throw new Error('Texture preview exceeded its brush evaluation budget.')
   }
-  const paint = (strokes: readonly TextureStroke[], sampleType = type) => {
+  const paint = (strokes: readonly TexturePaintMark[], sampleType = type) => {
     painted.fill(0)
     for (const stroke of strokes) applyTextureStroke(painted, width, height, tile,
       coverage, stroke, textureLayerSample(sampleType, stroke.value), charge)
@@ -183,12 +184,19 @@ function blendLayer(buffer: Float32Array, i: number, sample: MaterialColor, alph
 }
 
 /** Compose either projected surface coverage or a tile-local image stroke.
- * Apply opacity once and erase only within the selected paint layer. */
+ * Polygon fills use the union of captured texels. Apply opacity once,
+ * with erase confined to the selected paint layer. */
 function applyTextureStroke(target: Float32Array, width: number, height: number, tile: number, coverage: Float32Array,
-  stroke: TextureStroke, sample: MaterialColor, charge: (work: number) => void): void {
-  if (!stroke.flow || !stroke.opacity) return
-  const bounds = stroke.projection === 'surface' ? rasterTextureSurfaceStroke(stroke, tile, width, height, coverage, charge)
-    : tile === (stroke.tile ?? BASE_UV_TILE) ? rasterTextureImageStroke(stroke, width, height, coverage, charge) : undefined
+  stroke: TexturePaintMark, sample: MaterialColor, charge: (work: number) => void): void {
+  if (!stroke.opacity || (stroke.projection !== 'polygon-fill' && !stroke.flow)) return
+  let bounds: ScreenBounds | undefined
+  if (stroke.projection === 'polygon-fill') {
+    if (stroke.tiles.includes(tile)) bounds = rasterTextureUvTriangles(stroke.triangles, tile, width, height, coverage, charge)
+  } else if (stroke.projection === 'surface') {
+    bounds = rasterTextureSurfaceStroke(stroke, tile, width, height, coverage, charge)
+  } else if (tile === (stroke.tile ?? BASE_UV_TILE)) {
+    bounds = rasterTextureImageStroke(stroke, width, height, coverage, charge)
+  }
   if (!bounds) return
   const [minX, minY, maxX, maxY] = bounds
   charge((maxX - minX + 1) * (maxY - minY + 1))

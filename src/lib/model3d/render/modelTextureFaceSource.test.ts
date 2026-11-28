@@ -12,7 +12,7 @@ describe('evaluated texture face IDs', () => {
     geometry.setDrawRange(3, 3)
     const topology = 'a'.repeat(16)
     expect(modelTextureFaceSource(geometry, 0, topology, 'p0', 0).read().triangles).toEqual([])
-    const expected = { topology, triangles: [{ id: 'f1', uv: [[1, 0], [1, 1], [0, 1]] }] }
+    const expected = { topology, triangles: [{ id: 'f1', ordinal: 1, uv: [[1, 0], [1, 1], [0, 1]] }] }
     expect(modelTextureFaceSource(geometry, 0, topology, 'p1', 1).read()).toEqual(expected)
     const split = geometry.toNonIndexed()
     split.setDrawRange(3, 3)

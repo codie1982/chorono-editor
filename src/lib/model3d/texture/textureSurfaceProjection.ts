@@ -3,6 +3,7 @@ import type { UvPoint } from '../uv/modelUvChannels'
 export type ScreenPoint = [x: number, y: number]
 export type ScreenBounds = readonly [left: number, top: number, right: number, bottom: number]
 export type SurfaceCorners<T> = readonly [T, T, T]
+export type TextureUvTriangle = SurfaceCorners<UvPoint>
 
 /** One corner of a visible patch. Clip W preserves perspective when
  * projecting from a linearly interpolated UV texel back onto the screen. */

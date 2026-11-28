@@ -4679,6 +4679,46 @@ async function exerciseTextureSurfaceUdim(application, page, profile, screenshot
     [[0, 0, 0, 0], [255, 154, 88, 255]])
   if (screenshot) await writeFile(join(desktopOutput, 'layer-stack-face-id-mask.glb'), await readFile(maskedFile))
 
+  await go('Texture')
+  await button('Edit mask').click()
+  await button('Add Paint Layer').click()
+  await layers.getByRole('combobox', { name: 'Brush tool', exact: true }).selectOption('polygon-fill')
+  await layers.getByRole('combobox', { name: 'Polygon fill scope', exact: true }).selectOption('island')
+  await layers.getByText('Click a face with the viewport Select tool.', { exact: true }).waitFor()
+  const fillSamples = [[.30, .33], [.70, .67]]
+  const verifyFill = async (selected, expected, samples = fillSamples) => {
+    await tile.selectOption(selected)
+    await canvas.waitFor()
+    await page.waitForFunction(({ target, samples, expected }) => {
+      const context = target.getContext('2d')
+      return samples.every(([u, v]) => Array.from(context.getImageData(
+        Math.floor(u * target.width), Math.floor(v * target.height), 1, 1,
+      ).data).join() === expected.join())
+    }, { target: await canvas.elementHandle(), samples, expected })
+  }
+  const orange = [255, 154, 88, 255]
+  const clear = [0, 0, 0, 0]
+  await verifyFill('1002', clear)
+  await page.mouse.click(maskRect.x + .58 * maskRect.width, maskRect.y + .48 * maskRect.height)
+  await verifyFill('1002', orange)
+  await step('Undo')
+  await verifyFill('1002', clear)
+  await step('Redo')
+  await verifyFill('1002', orange)
+  await verifyFill('1001', clear, [[.78, .5]])
+  await verifyFill('1002', orange)
+  if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-texture-polygon-fill.png'), animations: 'disabled' })
+
+  await go('Export')
+  const fillFile = join(profile, 'layer-stack-polygon-fill.glb')
+  const fillGlb = await saveModelGlb(application, page, fillFile)
+  const fillMesh = fillGlb.meshes[fillGlb.nodes.find(node => node.name === 'SurfaceSeam').mesh]
+  const fillMap = fillGlb.materials[fillMesh.primitives[0].material].pbrMetallicRoughness.baseColorTexture
+  assert.deepEqual(fillMap.extensions.KHR_texture_transform.scale, [.5, 1])
+  assert.deepEqual(await readGlbImagePixels(page, fillFile, fillGlb, fillMap, [first, ...fillSamples.map(([u, v]) =>
+    [512 + Math.floor(u * 512), Math.floor(v * 512)])]), [clear, orange, orange])
+  if (screenshot) await writeFile(join(desktopOutput, 'layer-stack-polygon-fill.glb'), await readFile(fillFile))
+
   await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
   const savedPath = join(profile, 'texture-surface-seam.chorono.json')
   const saved = await saveProject(application, page, savedPath)
@@ -4696,6 +4736,12 @@ async function exerciseTextureSurfaceUdim(application, page, profile, screenshot
   assert.deepEqual([preset.name, preset.port, preset.target, preset.brush.pressureGamma, preset.brush.spacing, preset.viewport.diameter],
     ['Seam pencil', 'map', 'layer', 2, .3, 60])
 
+  const [mark] = savedTexture.layers[1].strokes
+  assert.equal(mark.projection, 'polygon-fill')
+  assert.equal(mark.topology, source.topology)
+  assert.deepEqual(mark.triangles.map(item => item.ordinal), [2, 3])
+  assert.deepEqual(mark.tiles, [1002])
+
   await mode('2D Graphics')
   await openUvVerificationProject(page, savedPath)
   await mode('3D Modeling')
@@ -4706,10 +4752,12 @@ async function exerciseTextureSurfaceUdim(application, page, profile, screenshot
   await loadPreset()
   await button('Edit mask').click()
   await verifyIdTile('1002', 255)
+  await button('Edit mask').click()
+  await verifyFill('1002', orange)
   await page.getByRole('button', { name: /Back$/ }).click()
   await mode('2D Graphics')
   await openUvVerificationProject(page, previousProject)
-  console.log('Surface brush and Face IDs: projected stroke across a UV seam, per-tile pixels, Undo/Redo, viewport face picking, GLB atlas pixels, and portable mask and brush preset verified.')
+  console.log('Surface brush, Face IDs and Polygon Fill: stroke across a UV seam, pin-point viewport picking, UV island fills, Undo/Redo, GLB atlas pixels, and portable masks, brush presets and fills verified.')
 }
 
 /** Verify the 2D rail's keyboard navigation, menu parity and left popover. */

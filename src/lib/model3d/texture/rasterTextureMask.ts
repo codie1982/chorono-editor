@@ -1,7 +1,7 @@
 import { rasterTextureFaceIds } from './rasterTextureFaceIds'
 import type { TextureFaceIdDomain } from './textureFaceIds'
 import type { UvPoint } from '../uv/modelUvChannels'
-import type { TextureLayerMask, TextureMaskSource, TextureStroke } from './textureLayerSource'
+import type { TextureLayerMask, TextureMaskSource, TexturePaintMark } from './textureLayerSource'
 
 export type TextureMaskCoverage = number | Float32Array
 
@@ -12,7 +12,7 @@ interface MaskRasterContext {
   tile: number
   faceIds?: TextureFaceIdDomain
   anchor(source: Extract<TextureMaskSource, { kind: 'anchor' }>): TextureMaskCoverage
-  paint(strokes: readonly TextureStroke[]): Float32Array
+  paint(strokes: readonly TexturePaintMark[]): Float32Array
   charge(work: number): void
 }
 

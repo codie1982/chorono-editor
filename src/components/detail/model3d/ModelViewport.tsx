@@ -1,5 +1,6 @@
 'use client'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import type { TextureFaceHit } from '@/lib/model3d/texture/textureFaceIds'
 import type { Model3DData, Model3DResource } from '@/lib/model3d/types'
 import type { ModelGizmo, ModelInspection, ModelResourceLookup, ModelSelection, ModelTextureSurfaceTarget, ModelViewCamera } from '@/lib/model3d/inspection/types'
 import { cameraGesture } from '@/lib/model3d/source/cameraGesture'
@@ -54,7 +55,7 @@ const componentSelectionTools = MODEL_VIEWPORT_TOOLS.filter(({ id }) => id === '
 export function ModelViewport({ model, resource, lookup, selection, selections, isolated, onSelect, onSelectMany, pane, onPaneChange, controls, index, onUseView, workspace,
   onMeasurementChange, sourceDisabled, onSelectAll, onDeleteSelected, onOpenContextMenu,
   addAssets, candidate, onCandidate, canAddPrimitive, canAddModel, canAddSceneObject, onAddPrimitive, onAddModel, onAddCamera, onAddLight, editSelection, onEditPick, onExitEditMode, outputAspect = 1,
-  desktop, modelingContext, contextLabel, rigInstanceId, rigPreview, uvPreview, uvSelection, uvGizmo, surfacePaint, faceMaskPick }: {
+  desktop, modelingContext, contextLabel, rigInstanceId, rigPreview, uvPreview, uvSelection, uvGizmo, surfacePaint, textureFacePick }: {
   desktop?: boolean; pane: ModelViewportPanePreferences; onPaneChange(patch: Partial<ModelViewportPanePreferences>): void
   controls: ModelViewportLayoutControls; index: number
   model: ModelClipEditor; resource?: Model3DResource; lookup: ModelResourceLookup; selection?: ModelSelection; selections: readonly ModelSelection[]; isolated?: readonly ModelSelection[];
@@ -77,7 +78,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   uvSelection?: ModelUvViewportSelection
   uvGizmo?: UvGizmoControls
   surfacePaint?: ModelSurfacePaint
-  faceMaskPick?: { target: ModelTextureSurfaceTarget; onPick(id: string, mode: SelectionMode): void }
+  textureFacePick?: { target: ModelTextureSurfaceTarget; onPick(hit: TextureFaceHit, mode: SelectionMode): void }
 }) {
   const canvas = useRef<HTMLCanvasElement>(null), host = useRef<HTMLDivElement>(null), area = useRef<HTMLDivElement>(null), latest = useRef(model)
   latest.current = model
@@ -122,7 +123,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   const allowClustered = workspace === 'render' && controls.active && controls.visible
   const view: ModelInspection = { camera: viewedCamera, selection, selections, isolated, showGrid: gridVisible, grid: measurement, clipNear, clipFar,
     outputAspect, viewedSceneObjectId: previewSource?.id, rigPreview }
-  const faceMaskTool = controls.visible && tool === 'select' && !sourceDisabled ? faceMaskPick : undefined
+  const textureFaceTool = controls.visible && tool === 'select' && !sourceDisabled ? textureFacePick : undefined
   const surfaceTool = controls.visible && tool === 'select' && !sourceDisabled && resource?.inspector?.captureTextureSurface ? surfacePaint : undefined
   const surfaceStroke = useModelSurfacePaint(surfaceTool, size.width, size.height, viewedCamera, (target, w, h, bounds) =>
     resource?.inspector?.captureTextureSurface?.(data, target, w, h, bounds, view, lookup))
@@ -284,7 +285,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
             : editSelection.mode === 'edge' ? mesh.edges.map(edge => edge.id) : editSelection.mode === 'border' ? mesh.edges.filter(edge => edge.halfEdgeIds.length === 1).map(edge => edge.id)
               : mesh.faces.map(face => face.id), 'replace') }
         } return }
-        if ((e.key === 'Delete' || e.key === 'Backspace') && !sourceDisabled && selections.length) { e.preventDefault(); if (!editSelection && !uvPicking && !faceMaskTool) onDeleteSelected(); return }
+        if ((e.key === 'Delete' || e.key === 'Backspace') && !sourceDisabled && selections.length) { e.preventDefault(); if (!editSelection && !uvPicking && !textureFaceTool) onDeleteSelected(); return }
         if (e.key === 'ContextMenu' || e.shiftKey && e.key === 'F10') {
           e.preventDefault(); const rect = e.currentTarget.getBoundingClientRect()
           onOpenContextMenu(selection, rect.left + 24, rect.top + 24); return
@@ -296,12 +297,12 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
         if (!action) return
         e.preventDefault(); e.stopPropagation(); action === 'frame' ? frame() : preset(action)
       }}>
-      <canvas ref={canvas} id={index === 0 ? 'model-detail-canvas' : `model-detail-canvas-${index + 1}`} aria-label="3D model view" className={`absolute inset-0 w-full h-full touch-none ${tool === 'pan' ? 'cursor-grab' : tool === 'orbit' ? 'cursor-move' : uvPicking || surfaceTool || faceMaskTool ? 'cursor-crosshair' : 'cursor-default'}`} onPointerDown={e => {
+      <canvas ref={canvas} id={index === 0 ? 'model-detail-canvas' : `model-detail-canvas-${index + 1}`} aria-label="3D model view" className={`absolute inset-0 w-full h-full touch-none ${tool === 'pan' ? 'cursor-grab' : tool === 'orbit' ? 'cursor-move' : uvPicking || surfaceTool || textureFaceTool ? 'cursor-crosshair' : 'cursor-default'}`} onPointerDown={e => {
         if (!resource || gesture.current) return
         e.preventDefault(); host.current?.focus({ preventScroll: true })
         if (surfaceStroke.begin(e)) return
         const start = { x: e.clientX, y: e.clientY }, bounds = e.currentTarget.getBoundingClientRect(), original = currentCamera.current
-        if (!editSelection && !uvPicking && !faceMaskTool && !uvPreview && tool === 'select' && e.button === 0) {
+        if (!editSelection && !uvPicking && !textureFaceTool && !uvPreview && tool === 'select' && e.button === 0) {
           const mode = selectionModeForModifiers(e)
           const hit = resource.inspector?.pick(data, e.clientX - bounds.left, e.clientY - bounds.top, size.width, size.height, view, lookup)
           if (!hit) {
@@ -331,10 +332,10 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
           up: p => {
             move(p.clientX, p.clientY)
             if (!moved && e.button === 0 && tool !== 'pan' && tool !== 'orbit') {
-              if (faceMaskTool) {
-                const id = resource.inspector?.pickTextureFaceId?.(data, faceMaskTool.target, p.clientX - bounds.left,
+              if (textureFaceTool) {
+                const hit = resource.inspector?.pickTextureFace?.(data, textureFaceTool.target, p.clientX - bounds.left,
                   p.clientY - bounds.top, size.width, size.height, view, lookup)
-                if (id) faceMaskTool.onPick(id, selectionModeForModifiers(e))
+                if (hit) textureFaceTool.onPick(hit, selectionModeForModifiers(e))
               } else if (uvSelection?.picking) {
                 const x = p.clientX - bounds.left, y = p.clientY - bounds.top
                 const hit = resource.inspector?.pickUvFace?.(data, uvSelection.target, x, y, size.width, size.height, view, lookup)

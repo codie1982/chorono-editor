@@ -47,7 +47,7 @@ export function modelTextureFaceSource(geometry: BufferGeometry, uvSet: number, 
             const vertex = stream?.getX(index) ?? index
             return [uv.getX(vertex), 1 - uv.getY(vertex)] as const
           }
-          triangles.push({ id, uv: [point(i), point(i + 1), point(i + 2)] })
+          triangles.push({ id, ordinal, uv: [point(i), point(i + 1), point(i + 2)] })
         }
       }
       return { topology, triangles }

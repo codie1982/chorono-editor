@@ -9,6 +9,7 @@ import type { Model3DData, Model3DResource } from '../types'
 import type { ModelGizmo, ModelInspection, ModelJointPoint, ModelResourceLookup, ModelRigProjection, ModelSelection, ModelTextureSurfaceTarget, ModelUvFaceTarget, ModelWorldBounds, ModelWorldMeasurement } from '../inspection/types'
 import type { ModelRigGuidePoints } from './applyModelRigPreview'
 import type { ModelPreparedSource } from '../resources/modelInventory'
+import type { TextureFaceHit } from '../texture/textureFaceIds'
 import { importedTextureTopology, modelTextureFaceSource, nativeTextureTopology } from './modelTextureFaceSource'
 import { modelTextureStackContext } from '../texture/modelTextureStackBinding'
 import { ModelPose } from './ModelPose'
@@ -327,12 +328,13 @@ export class ModelComposition {
   }
 
   /** Pick a visible source face under a client-space point for a categorical mask. */
-  pickTextureFaceId(data: Model3DData, target: ModelTextureSurfaceTarget, x: number, y: number, width: number, height: number): string | null {
+  pickTextureFace(data: Model3DData, target: ModelTextureSurfaceTarget, x: number, y: number, width: number, height: number): TextureFaceHit | null {
     const slot = this.textureSlot(data, target)
     if (!slot || frozenInHierarchy(slot.mesh)) return null
     const hit = this.frontUvHit(x, y, width, height)
     if (!hit || hit.object !== slot.mesh || hit.faceIndex == null || !slot.accepts(hit.faceIndex, hit.face?.materialIndex ?? 0)) return null
-    return slot.id(hit.faceIndex) ?? null
+    const id = slot.id(hit.faceIndex)
+    return id === undefined ? null : { id, ordinal: hit.faceIndex }
   }
 
   /** Snapshot the exact material assignment for the projected brush.
