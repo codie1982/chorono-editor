@@ -1,4 +1,5 @@
 'use client'
+import { edgeSelectionActions, type EdgeSelectionAction } from '@/lib/model3d/modeling/poly/edgeSelection'
 import { ModelExtrudeControls } from './ModelExtrudeControls'
 import type { useFaceExtrude } from './useFaceExtrude'
 import type { usePolyEditTools } from './usePolyEditTools'
@@ -16,9 +17,9 @@ import styles from './ModelMeshInspector.module.css'
 
 /** View-local component selection and explicit editable-base conversion.
  * Measurements consume the same logical mesh as picking and raster output. */
-export function ModelEditPolyPanel({ data, object, selection, onMode, onExit, onFaceMaterial, onConvert, onXray, extrusion, polyTools }: {
+export function ModelEditPolyPanel({ data, object, selection, onMode, onEdgePattern, onExit, onFaceMaterial, onConvert, onXray, extrusion, polyTools }: {
   extrusion: ReturnType<typeof useFaceExtrude>; polyTools: ReturnType<typeof usePolyEditTools>; data: Model3DData; object: PrimitiveObject; selection: PolyEditSelection
-  onMode(mode: PolySelectionMode): void; onExit(): void
+  onMode(mode: PolySelectionMode): void; onEdgePattern(action: EdgeSelectionAction): void; onExit(): void
   onConvert(): void; onXray(value: boolean): void; onFaceMaterial(id: string): void
 }) {
   const active = extrusion.active || polyTools.active
@@ -67,6 +68,14 @@ export function ModelEditPolyPanel({ data, object, selection, onMode, onExit, on
         <div><dt>Faces</dt><dd>{mesh.faces.length}</dd></div>
       </dl>
     </div>
+    {selection.mode === 'edge' && <section className={styles.toolArea} aria-label="Edge selection tools">
+      <h3 className={styles.heading}>Edge selection</h3>
+      {!count && <p className={styles.muted}>Select a starting edge.</p>}
+      <div className={styles.actions}>
+        {edgeSelectionActions.map(({ id, label, description }) => <button key={id} type="button" className={styles.button}
+          disabled={active || !count} title={description} onClick={() => onEdgePattern(id)}>{label}</button>)}
+      </div>
+    </section>}
     <section className={styles.toolArea} aria-label="Mesh tools">
       <h3 className={styles.heading}>Mesh tools</h3>
       {!active && needsHint && <p className={styles.muted}>{selectionHint}</p>}

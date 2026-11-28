@@ -6,7 +6,7 @@ import { modelPlacementMatrix } from '@/lib/model3d/modeling/object-tools/modelP
 import { collectModelSnapTargets } from '@/lib/model3d/modeling/object-tools/collectModelSnapTargets'
 import { modelAxisSnap, type ModelAxisSnap } from '@/lib/model3d/modeling/object-tools/modelAxisSnap'
 import { projectScenePoint } from '@/lib/model3d/inspection/sceneTargetProjection'
-import type { ModelSnapSettings } from './ModelSnapControls'
+import { modelSnapGridStep, type ModelSnapSettings } from './ModelSnapControls'
 import type { ModelAxis, ModelTransformTool } from '@/lib/model3d/inspection/transformSelection'
 import { snapIncrement } from '@/lib/snap/snapIncrement'
 import { modelMeasurement } from '@/lib/model3d/measurement/modelMeasurement'
@@ -21,8 +21,8 @@ export function prepareModelSnapEdit(data: Model3DData, selection: ModelSelectio
   settings: ModelSnapSettings, inspector: ModelInspector | undefined, view: ModelInspection, width: number, height: number,
   lookup: ModelResourceLookup, show: (hit?: ModelAxisSnap) => void): (delta: number) => number {
   if (!settings.enabled || selection.instanceId !== PRIMITIVE_SELECTION_INSTANCE) return delta => delta
-  if (tool === 'rotate') return delta => settings.angle ? snapIncrement(delta, 15) : delta
-  if (tool === 'scale') return delta => settings.scale ? Math.max(.001, snapIncrement(delta, .05)) : delta
+  if (tool === 'rotate') return delta => settings.angle ? snapIncrement(delta, settings.angleDegrees ?? 15) : delta
+  if (tool === 'scale') return delta => settings.scale ? Math.max(.001, snapIncrement(delta, (settings.scalePercent ?? 5) / 100)) : delta
   const object = data.modeling?.objects.find(object => object.id === selection.nodeId), world = inspector?.uvWorldMatrix?.(data, selection, lookup)
   if (!object || !world || !inspector?.poly) return delta => delta
   const sceneMatrix = new Matrix4().fromArray(world).multiply(modelPlacementMatrix(object).invert())
@@ -38,7 +38,7 @@ export function prepareModelSnapEdit(data: Model3DData, selection: ModelSelectio
     id => inspector.poly!.project(data, id, width, height, { ...view, polyXray: false, polySnapMidpoints: settings.midpoints }, lookup), visible)
     .filter(target => { const p = project(target.point); return !!p && (target.type !== 'origin' || visible(target.id.split(':')[0], p.x, p.y)) })
   return delta => {
-    const hit = modelAxisSnap(object.position, axis, delta, targets, project, 10, settings.grid ? modelMeasurement(data).gridBaseMeters : 0)
+    const hit = modelAxisSnap(object.position, axis, delta, targets, project, settings.radiusPx ?? 10, modelSnapGridStep(settings, modelMeasurement(data)))
     show(hit.screen ? hit : undefined); return hit.delta
   }
 }

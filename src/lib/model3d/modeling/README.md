@@ -139,6 +139,27 @@ kilitlenir. Enter/Commit ve Esc/Cancel mevcut komut ve geçmiş sınırını kul
 Lathe yerel X koordinatı negatif olmayan bir profil ister. Merkezli native
 Shape listesi Lathe için gösterilmez.
 
+**Modeling araç çubuğu ve pencereler.** Object Tools ve Snap ikonları çalışma
+alanı sekmelerinin yanında durur. Snap hedefler, grid ve edinme ayarlarını
+gösterir. Grid açıkken iş düzlemi üzerinde yakalanan nokta viewport'ta işaretlenir.
+Nesne oluşturma artı imleciyle gösterilir. 3D paneller sekme çubuğundan veya
+Window menüsünden Electron penceresine çıkarılır. Pencerenin başlığı
+taşınabilir, Dock panel paneli kayıtlı dock konumuna döndürür.
+
+**Bileşen seçimi ve taşıma.** Edge Loop düzenli quad komşuluğundan devam eder;
+Edge Ring quad'ın karşı kenarını izler. Select Parallel Edges son seçili
+kenarın iki yönüne beş derece tolerans uygular. Vertex, Edge, Face, Border ve
+Element seçimlerinin benzersiz vertex'leri aynı gizmayı kullanır. Pivot bu
+vertex'lerin ortalamasıdır. XYZ tutamaçları yerel ekseni, XY/XZ/YZ tutamaçları
+iki ekseni taşır. Ekrana kenardan bakan düzlemler gizlenir. M48 Move işlemleri
+ardışık sürüklemeleri seyrek XYZ ofsetlerinde birleştirir ve UV/topoloji
+kimliklerini korur. Her sürükleme bir Undo adımıdır.
+
+**Texture Edit.** Ana mod çubuğundaki Texture Edit, proje görsellerini ve
+katmanlı texture kaynaklarını açar. New texture / sprite çizimi başlatır.
+Save as Asset, görüntü ve düzenlenebilir katman reçetesini proje varlıklarına
+ekler. Sahne katmanı yalnız ayrı bir yerleştirme işlemiyle oluşur.
+
 ## Modifier kataloğu ve bağımlılıklar
 
 M kimlikleri kitap kartıdır. İlk teslim yukarıdaki türlerin dar profilidir.

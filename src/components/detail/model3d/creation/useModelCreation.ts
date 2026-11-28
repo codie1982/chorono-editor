@@ -16,7 +16,8 @@ import { modelScenePlacementMatrix } from '@/lib/model3d/modeling/object-tools/m
 import { collectModelSnapTargets } from '@/lib/model3d/modeling/object-tools/collectModelSnapTargets'
 import { snapIncrement } from '@/lib/snap/snapIncrement'
 import { modelMeasurement } from '@/lib/model3d/measurement/modelMeasurement'
-import type { ModelSnapSettings } from '../ModelSnapControls'
+import { usePanelOwnerDocument } from '@/components/ui/panelOwnerDocument'
+import { modelSnapGridStep, type ModelSnapSettings } from '../ModelSnapControls'
 
 type Stage = 'base' | 'secondary'
 interface Entry { basis: ChronoScene; view: ConstructionView; value: CreationDraft; stage: Stage; rect: DOMRect; element: HTMLElement; pointerId: number; lastX: number; lastY: number; releaseY: number; releaseHeight: number | undefined; invalid?: boolean; step: number; snap(point: { x: number; y: number; z: number }): { x: number; y: number; z: number } }
@@ -27,6 +28,7 @@ interface Entry { basis: ChronoScene; view: ConstructionView; value: CreationDra
 export function useModelCreation(model: ModelClipEditor, resource: Model3DResource | undefined, lookup: ModelResourceLookup,
   view: ModelInspection, width: number, height: number, enabled: boolean, scope: string, settings: ModelSnapSettings,
   onCreated: (selection: ModelSelection) => void, onActive: (active: boolean) => void) {
+  const ownerWindow = usePanelOwnerDocument()?.defaultView
   const [kind, setKind] = useState<ModelCreationKind>(), [plane, setPlane] = useState<ConstructionPlane>('xz')
   const [draft, setDraft] = useState<CreationDraft>(), [stage, setStage] = useState<Stage>('base'), [error, setError] = useState<string>()
   const entry = useRef<Entry>(), pressed = useRef<PointerGestureSession>(), latest = useRef(model); latest.current = model
@@ -72,7 +74,7 @@ export function useModelCreation(model: ModelClipEditor, resource: Model3DResour
     latest.current.playback.handlePause()
     const basis = latest.current.editor.getCommittedScene(), rect = element.getBoundingClientRect()
     const frozen: ConstructionView = { camera: { ...view.camera }, width, height, near: view.clipNear ?? .001, far: view.clipFar ?? 10000, data: latest.current.previewLayer.model3d! }
-    const f = constructionFrame(plane), step = settings.enabled && settings.grid ? modelMeasurement(frozen.data).gridBaseMeters : 0
+    const f = constructionFrame(plane), step = modelSnapGridStep(settings, modelMeasurement(frozen.data))
     const project = (point: { x: number; y: number; z: number }) => projectScenePoint(new Vector3(point.x, point.y, point.z).applyMatrix4(modelScenePlacementMatrix(frozen.data)), frozen.camera, width, height, frozen.near, frozen.far)
     const inspector = resource.inspector
     const targets = settings.enabled && inspector?.poly ? collectModelSnapTargets(frozen.data, '', settings,
@@ -80,7 +82,7 @@ export function useModelCreation(model: ModelClipEditor, resource: Model3DResour
       (id, x, y) => { const hit = inspector.pick(frozen.data, x, y, width, height, view, lookup); return !hit || hit.instanceId === PRIMITIVE_SELECTION_INSTANCE && hit.nodeId === id }) : []
     const snap = (point: { x: number; y: number; z: number }) => {
       const p = new Vector3(point.x, point.y, point.z), screen = project(point)
-      let best = 10, chosen: Vector3 | undefined
+      let best = settings.radiusPx ?? 10, chosen: Vector3 | undefined
       for (const target of targets) {
         // Acquire only coplanar targets: projecting an off-plane vertex would
         // imply a surface snap while silently changing its actual location.
@@ -138,7 +140,7 @@ export function useModelCreation(model: ModelClipEditor, resource: Model3DResour
       if (!point) { cancel(false); setError('Choose a view facing the construction plane, or use numeric creation.'); return true }
       active.lastX = event.clientX; active.lastY = event.clientY
       const start = active.snap(point); publish({ ...active.value, start, end: start })
-      pressed.current = new PointerGestureSession({ eventTarget: window, move: p => queue(() => sampleBase(p.clientX, p.clientY)), up: p => {
+      pressed.current = new PointerGestureSession({ eventTarget: ownerWindow ?? window, move: p => queue(() => sampleBase(p.clientX, p.clientY)), up: p => {
         stopFrame();
         sampleBase(p.clientX, p.clientY); pressed.current = undefined
         const a = entry.current
@@ -150,20 +152,20 @@ export function useModelCreation(model: ModelClipEditor, resource: Model3DResour
     return true
   }
   useEffect(() => {
-    if (!kind) return
+    if (!kind || !ownerWindow) return
     const move = (e: PointerEvent) => { if (entry.current?.stage === 'secondary' && e.pointerId === entry.current.pointerId && !e.buttons && e.target === entry.current.element) queue(() => sampleSecondary(e.clientX, e.clientY)) }
     const down = (e: PointerEvent) => {
       if (entry.current?.stage !== 'secondary' || e.pointerId !== entry.current.pointerId || e.target !== entry.current.element) return
       e.preventDefault(); e.stopImmediatePropagation(); stopFrame(); e.button === 0 ? (sampleSecondary(e.clientX, e.clientY), commit()) : cancel()
     }
     const key = (e: KeyboardEvent) => { if (e.key !== 'Escape' && e.key !== 'Enter') return
-      if (e.key === 'Enter' && (!entry.current || !(e.target instanceof Node) || !entry.current.element.parentElement?.contains(e.target))) return
-      if (e.key === 'Enter' && e.target instanceof HTMLElement && e.target.closest('button,select')) return
-      e.preventDefault(); e.stopImmediatePropagation(); const sample = pending.current; stopFrame(); sample?.(); if (e.target instanceof HTMLInputElement) e.target.blur(); e.key === 'Escape' ? cancel() : advance() }
+      if (e.key === 'Enter' && (!entry.current || !entry.current.element.parentElement?.contains(e.target as Node))) return
+      if (e.key === 'Enter' && (e.target as Element | null)?.closest?.('button,select')) return
+      e.preventDefault(); e.stopImmediatePropagation(); const sample = pending.current; stopFrame(); sample?.(); if ((e.target as Element | null)?.tagName === 'INPUT') (e.target as HTMLInputElement).blur(); e.key === 'Escape' ? cancel() : advance() }
     const abort = () => cancel()
-    window.addEventListener('pointermove', move, true); window.addEventListener('pointerdown', down, true); window.addEventListener('keydown', key, true)
-    window.addEventListener('blur', abort); window.addEventListener('pointercancel', abort)
-    return () => { window.removeEventListener('pointermove', move, true); window.removeEventListener('pointerdown', down, true); window.removeEventListener('keydown', key, true); window.removeEventListener('blur', abort); window.removeEventListener('pointercancel', abort) }
+    ownerWindow.addEventListener('pointermove', move, true); ownerWindow.addEventListener('pointerdown', down, true); ownerWindow.addEventListener('keydown', key, true)
+    ownerWindow.addEventListener('blur', abort); ownerWindow.addEventListener('pointercancel', abort)
+    return () => { ownerWindow.removeEventListener('pointermove', move, true); ownerWindow.removeEventListener('pointerdown', down, true); ownerWindow.removeEventListener('keydown', key, true); ownerWindow.removeEventListener('blur', abort); ownerWindow.removeEventListener('pointercancel', abort) }
   })
   useEffect(() => { if (!enabled) cancel() }, [enabled])
   useEffect(() => () => { if (entry.current) cancel() }, [scope])

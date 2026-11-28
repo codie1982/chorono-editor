@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { usePanelOwnerDocument } from '@/components/ui/panelOwnerDocument'
 import type { MenuActionItem } from '@/components/ui/ContextMenu'
@@ -24,11 +24,11 @@ interface PrimaryAction {
  * Shift+F10 provide the same menu without a pointer. The portal flips above
  * low triggers and escapes dock clipping. Listeners exist only while needed.
  */
-export default function DropdownButton({ label, sections, status, primaryAction, ariaLabel, appearance, disabled }: {
+export default function DropdownButton({ label, sections, status, primaryAction, ariaLabel, appearance, disabled, triggerContent }: {
   /** Accessible name for compact symbolic triggers; visible label stays short. */
   ariaLabel?: string
   label: string; sections: readonly ToolbarMenuSection[]; status?: string; primaryAction?: PrimaryAction
-  appearance?: 'desktop-menu' | 'desktop-tool'; disabled?: boolean
+  appearance?: 'desktop-menu' | 'desktop-tool'; disabled?: boolean; triggerContent?: ReactNode
 }) {
   const [open, setOpen] = useState(false)
   const doc = usePanelOwnerDocument()
@@ -73,7 +73,7 @@ export default function DropdownButton({ label, sections, status, primaryAction,
   }, [open, doc, viewport])
   return <div ref={root} className="relative shrink-0">
     <button ref={trigger} type="button" aria-label={ariaLabel} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined}
-      disabled={disabled || primaryAction?.disabled} title={primaryAction?.title}
+      disabled={disabled || primaryAction?.disabled} title={primaryAction?.title ?? (triggerContent ? ariaLabel ?? label : undefined)}
       className={primaryAction?.className ?? (appearance ? `desktop-menu-trigger ${appearance}` : 'h-9 px-3 inline-flex items-center gap-2 whitespace-nowrap rounded bg-gray-700 text-xs font-medium text-gray-100 hover:bg-gray-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400')}
       onPointerDown={event => {
         if (!primaryAction || event.button !== 0) return
@@ -100,7 +100,7 @@ export default function DropdownButton({ label, sections, status, primaryAction,
         if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'F10' && event.shiftKey) {
           event.preventDefault(); event.stopPropagation(); initial.current = event.key === 'ArrowUp' ? 'last' : 'first'; setOpen(true)
         }
-      }}>{label}{!appearance && <svg className="inline ml-1" aria-hidden="true" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor"><path d="m2 4 3 3 3-3" /></svg>}</button>
+      }}>{triggerContent ?? label}{!appearance && !triggerContent && <svg className="inline ml-1" aria-hidden="true" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor"><path d="m2 4 3 3 3-3" /></svg>}</button>
     {open && doc && createPortal(<div id={id} ref={menu} role="menu" aria-label={`${ariaLabel ?? label} actions`} style={position}
       data-desktop-ui={appearance ? '' : undefined}
       className={`fixed z-[9999] w-72 max-w-[calc(100vw-16px)] max-h-[calc(100vh-16px)] overflow-y-auto rounded-lg border border-gray-600 bg-gray-900 py-1.5 shadow-2xl ${appearance ? 'desktop-action-menu' : ''}`}

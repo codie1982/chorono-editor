@@ -46,10 +46,12 @@ import { renameModelSceneObject } from '@/lib/model3d/source/modelSceneRename'
 import { setModelTreeFlag } from '@/lib/model3d/source/modelVisibility'
 import { removeModelObjectTracks } from '@/lib/model3d/animation/removeInstanceTracks'
 import ContextMenu from '@/components/ui/ContextMenu'
+import { PanelOwnerDocument } from '@/components/ui/panelOwnerDocument'
 import { buildModelSceneContextMenu } from './model3d/modelSceneContextMenu'
 import type { ModelViewportContextActions } from './model3d/modelViewportContextMenu'
 import { primitiveReferenceRemovalReason } from '@/lib/model3d/modeling/poly/primitiveReference'
 import type { ModelObjectCloneMode } from '@/lib/model3d/modeling/object-tools/copyModelObjects'
+import { expandEdgeSelection, type EdgeSelectionAction } from '@/lib/model3d/modeling/poly/edgeSelection'
 import { buildModelMeshContextMenu } from './model3d/modelMeshContextMenu'
 import { updateModelMeasurement } from '@/lib/model3d/measurement/modelMeasurement'
 import { ModelWorldDimensions } from './model3d/ModelWorldDimensions'
@@ -164,6 +166,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
   }
   const toggleIsolation = () => setIsolatedKeys(current => current ? undefined : Array.from(selected.selectedIds))
   const [workspace, setWorkspace] = useState<ModelWorkspace>('modeling')
+  const [toolsHost, setToolsHost] = useState<HTMLDivElement | null>(null)
   const [creationOwner, setCreationOwner] = useState<number>()
   const [uvSet, setUvSet] = useState('UV0')
   const [uvPick, setUvPick] = useState(false)
@@ -740,6 +743,11 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
     })
   }
   const editObject = data.modeling?.objects.find(object => object.id === editSelection?.objectId)
+  /** Select an edge pattern without touching model source or its history. */
+  const selectEdgePattern = (action: EdgeSelectionAction) => {
+    if (stale || draft.isTransactionActive() || editSelection?.mode !== 'edge' || !editSelection.ids.length || !editObject) return
+    setEditSelection({ ...editSelection, ids: expandEdgeSelection(objectMeshSnapshot(editObject), editSelection.ids, action) })
+  }
   /** Select whole components in mesh order without traversing a loop or island for every individual ID. */
   const selectAllComponents = () => {
     if (!editSelection || editSelection.mode === 'object' || !editObject || stale || draft.isTransactionActive()) return
@@ -1000,7 +1008,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
       <ModelSceneExplorer name={session.layer.name} data={data} primary={primary} lookup={lookup}
         selectedKeys={selected.selectedIds} isolatedKeys={isolatedKeySet} isolationActive={isolatedKeys !== undefined}
         onSelect={select} onSelectAll={selectAll} onDeleteSelected={deleteSelected}
-        onOpenContextMenu={(item, x, y) => openContextMenu(item.selection, item.visibility, x, y, item)}
+        onOpenContextMenu={(item, x, y, anchor) => openContextMenu(item.selection, item.visibility, x, y, item, anchor)}
         renameRequest={renameRequest} onRename={(target, name) => {
           if (stale) { setRenameRequest(null); return }
           try { const next = renameModelSceneObject(data, target, name, primary?.inventory); if (next !== data) change(next) }
@@ -1013,7 +1021,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
     { id: 'viewport', title: '3D Viewport', closable: false, render: () => <div className="flex h-full min-h-0 min-w-0 flex-col">
       <div className="min-h-0 min-w-0 flex-1"><ModelViewportLayout key={viewportStorageKey}
       storageKey={viewportStorageKey} initialCamera={initialCamera} memory={viewportMemory.current}>
-      {(pane, onPaneChange, controls, index) => <ModelViewport desktop={desktop} model={model} resource={primary} lookup={lookup} selection={selection} selections={selections} isolated={isolated}
+      {(pane, onPaneChange, controls, index) => <ModelViewport desktop={desktop} toolsHost={toolsHost} model={model} resource={primary} lookup={lookup} selection={selection} selections={selections} isolated={isolated}
         onSelect={select} onSelectMany={selectMany} onSelectAll={selectAll} onDeleteSelected={deleteSelected}
         editSelection={editSelection ?? undefined} onEditPick={selectPoly} onExitEditMode={() => setEditSelection(null)}
         onOpenMeshContextMenu={openMeshContextMenu} onSelectAllComponents={selectAllComponents}
@@ -1096,7 +1104,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
                   setEditSelection({ ...editSelection, sourceFingerprint: topologyFingerprint(objectMeshSnapshot(next.modeling!.objects.find(object => object.id === selectedPrimitive.id)!)) })
                 } catch (failure) { model.setError(failure instanceof Error ? failure.message : String(failure)) }
               }} onXray={xray => setEditSelection({ ...editSelection, xray })}
-              onMode={changeEditMode} onExit={() => setEditSelection(null)}
+              onMode={changeEditMode} onEdgePattern={selectEdgePattern} onExit={() => setEditSelection(null)}
               onFaceMaterial={id => assignPrimitiveMaterial({ faceIds: editSelection.ids }, id === 'base' ? 'surface' : id === 'new' ? 'new' : 'assign',
                 id === 'new' ? undefined : id)} />
           </> : <>
@@ -1145,16 +1153,17 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
   ])
   return <DetailWorkspaceShell desktop={desktop} session={session} main={main} draft={draft} dirty={model.dirty} draftError={model.error} clipMode
     focus={focused} onFocusChange={setFocused} onEscape={() => { if (modifierTool.active) { modifierTool.cancel(); return true } if (extrusion.active) { extrusion.cancel(); return true } if (polyTools.active) { polyTools.cancel(); return true } if (!editSelection) return false; setEditSelection(null); return true }} onClose={onClose}>
-    <ModelWorkspaceNavigation workspace={workspace} onWorkspace={next => { if (next !== 'modeling') setEditSelection(null); setWorkspace(next) }} />
+    <ModelWorkspaceNavigation workspace={workspace} onToolsHost={setToolsHost} onWorkspace={next => { if (next !== 'modeling') setEditSelection(null); setWorkspace(next) }} />
     <ModelPanelDock key={workspace} registry={registry} focused={focused} workspace={workspace} desktop={desktop} />
     {textureEditor && <ModelTextureDocumentEditor options={textureEditor} onClose={() => setTextureEditor(undefined)} />}
-    {menu?.kind === 'mesh' && editSelection?.objectId === menu.objectId && editObject && !stale && <ContextMenu
+    {menu && <PanelOwnerDocument.Provider value={menu.anchor?.ownerDocument ?? null}>
+    {menu.kind === 'mesh' && editSelection?.objectId === menu.objectId && editObject && !stale && <ContextMenu
       x={menu.x} y={menu.y} autoFocus onClose={closeMenu}
       items={buildModelMeshContextMenu(editSelection, {
         view: menu.actions?.view,
         hasComponents: editSelection.mode !== 'object' && polyComponentIds(objectMeshSnapshot(editObject), editSelection.mode).length > 0,
         onMode: changeEditMode, onExit: () => setEditSelection(null),
-        onSelectAll: selectAllComponents, onClear: () => selectPoly([], 'replace'),
+        onSelectAll: selectAllComponents, onEdgePattern: selectEdgePattern, onClear: () => selectPoly([], 'replace'),
         onTool: tool => {
           if (draft.isTransactionActive()) return
           setPropertiesTab('object')
@@ -1185,5 +1194,6 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
           if (contextMenu.visibility && !stale) change(setModelTreeFlag(data, contextMenu.visibility, flag, value, primary?.inventory))
         },
       })} />}
+    </PanelOwnerDocument.Provider>}
   </DetailWorkspaceShell>
 }

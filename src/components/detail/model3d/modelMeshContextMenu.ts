@@ -1,5 +1,6 @@
 import type { MenuItem, MenuSubmenuItem } from '@/components/ui/ContextMenu'
 import type { PolyEditSelection, PolySelectionMode } from '@/lib/model3d/modeling/poly/editSelection'
+import { edgeSelectionActions, type EdgeSelectionAction } from '@/lib/model3d/modeling/poly/edgeSelection'
 import { meshModeShortcuts } from '@/lib/model3d/modeling/poly/editModeShortcuts'
 
 type MeshTool = 'extrude-face' | 'inset-face' | 'dissolve-edge' | 'target-weld'
@@ -28,6 +29,7 @@ export function buildModelMeshContextMenu(selection: PolyEditSelection, options:
   view?: MenuSubmenuItem
   onTool(tool: MeshTool): void
   onSelectAll(): void
+  onEdgePattern(action: EdgeSelectionAction): void
   onClear(): void
   onMode(mode: PolySelectionMode): void
   onExit(): void
@@ -37,6 +39,11 @@ export function buildModelMeshContextMenu(selection: PolyEditSelection, options:
     disabledReason: selection.ids.length !== count ? hint : undefined,
     onSelect: () => options.onTool(tool),
   }))
+  if (selection.mode === 'edge') items.push(...edgeSelectionActions.map(({ id, label }) => ({
+    kind: 'action' as const, label, disabled: !selection.ids.length,
+    disabledReason: !selection.ids.length ? 'Select a starting edge.' : undefined,
+    onSelect: () => options.onEdgePattern(id),
+  })))
   if (selection.mode !== 'object') items.push(
     { kind: 'action', label: selectAllLabels[selection.mode], shortcut: '⌘A', disabled: !options.hasComponents, onSelect: options.onSelectAll },
     { kind: 'action', label: 'Clear component selection', disabled: !selection.ids.length, onSelect: options.onClear },

@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import { expandEdgeSelection } from './edgeSelection'
+import { moveVertices } from './moveVertices'
+import { primitiveMeshSnapshot } from './meshSnapshot'
 import { targetWeld } from './targetWeld'
 import { dissolveEdge } from './dissolveEdge'
 import { insetFace } from './insetFace'
@@ -92,5 +95,31 @@ describe('Q1-D Target Weld / Dissolve / Inset kernels', () => {
     expect(() => insetFace(input, 'f0', .6, 'inset')).toThrow()
     for (const d of [-1, NaN, 1001]) expect(() => insetFace(input, 'f0', d, 'inset')).toThrow()
     expect(() => insetFace(input, 'missing', .1, 'inset')).toThrow('Needs Rebind')
+  })
+})
+
+
+describe('Edit Mesh component transforms and edge selection', () => {
+  it('translates a shared vertex once and keeps logical topology and UV ownership', () => {
+    const input = secondChannel(pair()), before = JSON.stringify(input), p = input.mesh.vertices[1].position
+    const result = moveVertices(input, ['v1'], [{ x: .2, y: .5, z: 0 }])
+    expect(result.mesh.vertices.find(vertex => vertex.id === 'v1')?.position).toEqual({ x: p.x + .2, y: .5, z: p.z })
+    expect(result.mesh.vertices.find(vertex => vertex.id === 'v2')?.position).toEqual(input.mesh.vertices[2].position)
+    expect(result.uv).toBe(input.uv)
+    expect(topologyFingerprint(result.mesh)).toBe(topologyFingerprint(input.mesh))
+    expect(result.mesh.faces.every(face => face.corners.every(corner => Number.isFinite(corner.normal.y)))).toBe(true)
+    expect(JSON.stringify(input)).toBe(before)
+  })
+
+  it('traverses quad rings, stops loops at poles and matches parallel box edges', () => {
+    const mesh = primitiveMeshSnapshot({ kind: 'box', width: 1, depth: 1, height: 1 })
+    const seed = mesh.edges[0].id
+    expect(expandEdgeSelection(mesh, [seed], 'ring')).toHaveLength(4)
+    expect(expandEdgeSelection(mesh, [seed], 'loop')).toEqual([seed])
+    expect(expandEdgeSelection(mesh, [seed], 'parallel')).toHaveLength(4)
+    const sphere = primitiveMeshSnapshot({ kind: 'sphere', radius: 1 })
+    const positions = new Map(sphere.vertices.map(v => [v.id, v.position]))
+    const latitude = sphere.edges.find(edge => edge.vertices.every(id => Math.abs(positions.get(id)!.y) < 1e-12))!
+    expect(expandEdgeSelection(sphere, [latitude.id], 'loop')).toHaveLength(24)
   })
 })

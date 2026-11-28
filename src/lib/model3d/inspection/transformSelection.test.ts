@@ -1,3 +1,4 @@
+import { modelMovePlaneDelta, projectModelMovePlane } from './modelMovePlane'
 import { describe, expect, it } from 'vitest'
 import { modelDefaults, validateModel } from '../source/modelDefaults'
 import { withModelContent } from '../content/modelContent'
@@ -40,4 +41,13 @@ describe('3D viewport source transforms', () => {
     expect(() => transformSelection(data, { instanceId: PRIMITIVE_SELECTION_INSTANCE, nodeId: 'boxA' }, 'scale', 'x', 0)).toThrow('Invalid')
     expect(() => transformSelection(data, { instanceId: PRIMITIVE_SELECTION_INSTANCE, nodeId: 'boxA' }, 'rotate', 'y', NaN)).toThrow('Invalid')
   })
+})
+
+
+it('inverts nonorthogonal plane axes in local units and excludes an edge-on plane', () => {
+  const gizmo = { origin: { x: 20, y: 30 }, axes: { x: { x: 85, y: 30 }, y: { x: 37, y: -30 }, z: { x: -40, y: 31 } },
+    unitsPerHandle: { x: 2, y: 3, z: 1 }, screenRadius: 65, localUnitsPerPresentation: 1 }
+  expect(modelMovePlaneDelta(gizmo, 'xy', 48, -15)[0]).toBeCloseTo((48 - 17 * .25) * 2 / 65)
+  expect(modelMovePlaneDelta(gizmo, 'xy', 48, -15)[1]).toBeCloseTo(.75)
+  expect(projectModelMovePlane(gizmo, 'xz')).toBeUndefined()
 })

@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { DesktopMenuSlot, editorMenuAction } from '@/components/desktop/DesktopMenuBar'
 import { MODEL_VIEWPORT_TOOLS, type ModelViewportTool } from '@/lib/model3d/inspection/viewportTools'
 import type { ToolbarMenuSection } from '@/components/TopToolbar/DropdownButton'
+import { usePanelOwnerDocument } from '@/components/ui/panelOwnerDocument'
 import { ModelViewportTools } from './ModelViewportTools'
 import type { ViewportToolbarEdge } from './modelViewportPreferences'
 import styles from './ModelViewport.module.css'
@@ -18,26 +19,27 @@ export function ModelViewportToolbar({ menu, onMenu, edge, tool, tools, onTool, 
   edge: ViewportToolbarEdge; tool: ModelViewportTool; onTool(tool: ModelViewportTool): void; selectionControls?: ReactNode
   add: ReactNode; settings: ReactNode; desktopCommands: boolean; tools: typeof MODEL_VIEWPORT_TOOLS; modelingTools?: readonly ToolbarMenuSection[]; onFrame?(): void
 }) {
+  const ownerDocument = usePanelOwnerDocument()
   const id = useId()
   const addTrigger = useRef<HTMLButtonElement>(null), settingsTrigger = useRef<HTMLButtonElement>(null), panel = useRef<HTMLElement>(null)
   const change = useRef(onMenu)
   change.current = onMenu
   const vertical = edge === 'left' || edge === 'right'
   useEffect(() => {
-    if (!menu) return
+    if (!menu || !ownerDocument) return
     const trigger = menu === 'add' ? addTrigger.current : settingsTrigger.current
     panel.current?.querySelector<HTMLElement>('button:not(:disabled), select, input:not(:disabled)')?.focus({ preventScroll: true })
     const outside = (event: PointerEvent) => {
-      if (event.target instanceof Node && !panel.current?.contains(event.target) && !trigger?.contains(event.target)) change.current(null)
+      if (event.target && !panel.current?.contains(event.target as Node) && !trigger?.contains(event.target as Node)) change.current(null)
     }
     const escape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return
       event.preventDefault(); event.stopPropagation(); change.current(null); trigger?.focus({ preventScroll: true })
     }
-    document.addEventListener('pointerdown', outside, true)
-    document.addEventListener('keydown', escape, true)
-    return () => { document.removeEventListener('pointerdown', outside, true); document.removeEventListener('keydown', escape, true) }
-  }, [menu])
+    ownerDocument.addEventListener('pointerdown', outside, true)
+    ownerDocument.addEventListener('keydown', escape, true)
+    return () => { ownerDocument.removeEventListener('pointerdown', outside, true); ownerDocument.removeEventListener('keydown', escape, true) }
+  }, [menu, ownerDocument])
   return <>
     <div className={styles.toolbar} data-vertical={vertical}>
       <button type="button" ref={settingsTrigger} className={styles.trigger} data-viewport-settings="" aria-label="Viewport settings" title="Viewport settings" aria-expanded={menu === 'settings'}

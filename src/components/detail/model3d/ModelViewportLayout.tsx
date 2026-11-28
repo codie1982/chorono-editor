@@ -88,7 +88,7 @@ export function ModelViewportLayout({ storageKey, initialCamera, memory, childre
     const bounds = host.current.getBoundingClientRect(), start = savedRatio[axis]
     const move = (sample: PointerGestureSample) => setRatio(axis, axis === 'x'
       ? (sample.clientX - bounds.left) / bounds.width : (sample.clientY - bounds.top) / bounds.height)
-    gesture.current = new PointerGestureSession({ eventTarget: window, move, up: sample => { move(sample); gesture.current = null },
+    gesture.current = new PointerGestureSession({ eventTarget: event.currentTarget.ownerDocument.defaultView ?? window, move, up: sample => { move(sample); gesture.current = null },
       cancel: () => {
         setPreferences(current => current.layout === layout
           ? { ...current, ratios: { ...current.ratios, [layout]: { ...(current.ratios[layout] ?? savedRatio), [axis]: start } } } : current)

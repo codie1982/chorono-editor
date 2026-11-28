@@ -60,10 +60,10 @@ async function exerciseMeshContextMenu(page) {
   await expect(array.getByRole('button', { name: 'Apply Array', exact: true })).toBeEnabled()
   await array.getByRole('button', { name: 'Cancel Array', exact: true }).click()
   await chooseCommand(page, 'Tools', 'Enable 3D Snap')
-  const snap = viewport.getByRole('button', { name: 'Snap On', exact: true })
+  const snap = page.getByRole('group', { name: '3D modeling tools' }).getByRole('button', { name: 'Snap On', exact: true })
   await expect(snap).toBeVisible()
   await chooseCommand(page, 'Tools', '3D Snap Settings…')
-  await expect(viewport.getByRole('checkbox', { name: 'Enable 3D Snap', exact: true })).toBeFocused()
+  await expect(page.getByRole('checkbox', { name: 'Enable 3D Snap', exact: true })).toBeFocused()
   await page.keyboard.press('Escape')
   await expect(snap).toBeFocused()
   await chooseCommand(page, 'Tools', 'Line Clone…')
@@ -78,19 +78,25 @@ async function exerciseMeshContextMenu(page) {
   await canvas.locator('..').press('Shift+F10')
   await menu.getByRole('menuitem', { name: 'Edit Mesh', exact: true }).click()
   await expect(component).toHaveValue('vertex')
+  const axis = name => viewport.getByRole('button', { name: `move ${name} axis`, exact: true })
   for (const [key, value, action] of [
     ['1', 'vertex', /^Target Weld$/],
     ['2', 'edge', /^Dissolve edge$/],
+    ['3', 'polygon', /^Extrude face$/],
     ['4', 'border', /^Select all border edges/],
     ['5', 'element', /^Select all elements/],
   ]) {
-    await page.keyboard.press(key)
+    await canvas.locator('..').press(key)
     await expect(component).toHaveValue(value)
     await page.keyboard.press('Shift+F10')
     await expect(menu.getByRole('menuitem', { name: action })).toBeVisible()
     await page.keyboard.press('Escape')
+    await canvas.locator('..').press('Control+a')
+    await expect(axis('X')).toBeVisible()
+    await expect(axis('Y')).toBeVisible()
+    await expect(axis('Z')).toBeVisible()
   }
-  await page.keyboard.press('3')
+  await canvas.locator('..').press('3')
   await expect(component).toHaveValue('polygon')
   await canvas.click({ button: 'right' })
   await expect(menu.getByRole('menuitem', { name: 'Inset face', exact: true })).toBeEnabled()
@@ -99,8 +105,71 @@ async function exerciseMeshContextMenu(page) {
   await expect(page.getByRole('button', { name: 'Commit Extrude', exact: true })).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(page.getByRole('button', { name: 'Commit Extrude', exact: true })).toHaveCount(0)
+  await axis('X').press('ArrowRight')
+  await expect(undo).toBeEnabled()
+  await undo.click()
+  await page.getByRole('button', { name: 'Redo', exact: true }).click()
+  await undo.click()
   await page.getByRole('button', { name: 'Exit Edit Mode', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled()
+  await expect(undo).toBeDisabled()
+}
+
+/** A detached panel retains live scene state and owner-document input. */
+async function exerciseNativeModelPanels(application, page) {
+  const [inspector] = await Promise.all([
+    application.waitForEvent('window'),
+    page.getByRole('button', { name: 'Open Inspector in Window', exact: true }).click(),
+  ])
+  await expect(inspector.getByRole('region', { name: 'Primitive properties', exact: true })).toBeVisible()
+  assert.equal(await inspector.evaluate(() => typeof require), 'undefined')
+  const native = await application.browserWindow(inspector)
+  assert.equal(await native.evaluate(win => win.isMovable()), true)
+  await dockWindow(inspector, page)
+  await expect(page.getByRole('region', { name: 'Primitive properties', exact: true })).toBeVisible()
+
+  const [viewport] = await Promise.all([
+    application.waitForEvent('window'),
+    chooseCommand(page, 'Window', 'Open 3D Viewport in Window'),
+  ])
+  const canvas = viewport.locator('#model-detail-canvas')
+  await canvas.waitFor()
+  await canvas.locator('..').press('t')
+  await expect(viewport.getByLabel('Current viewport view')).toHaveText('Top')
+  await canvas.locator('..').press('Shift+F10')
+  await expect(viewport.getByRole('menuitem', { name: 'Edit Mesh', exact: true })).toBeEnabled()
+  await viewport.keyboard.press('Escape')
+  await dockWindow(viewport, page)
+  await expect(page.getByRole('region', { name: '3D viewport 1', exact: true })).toBeVisible()
+}
+
+/** Close a child via its own Dock panel command and return focus to the parent. */
+async function dockWindow(child, parent) {
+  await Promise.all([child.waitForEvent('close'), child.getByRole('button', { name: 'Dock panel', exact: true }).click().catch(error => {
+    if (!child.isClosed() || !error.message.includes('Target page, context or browser has been closed')) throw error
+  })])
+  await parent.bringToFront()
+}
+
+/** Create and paint a texture from its own editor mode, then assert the
+ * portable asset contains the editable recipe with no new composition layer. */
+async function exerciseTextureEdit(application, page, expectedLayers) {
+  const modes = page.getByRole('navigation', { name: 'Editor mode', exact: true })
+  await modes.getByRole('button', { name: 'Texture Edit', exact: true }).click()
+  await page.getByRole('region', { name: 'Texture Edit', exact: true }).getByRole('button', { name: 'New texture / sprite', exact: true }).click()
+  const painting = page.getByRole('region', { name: 'Texture Mode editor', exact: true })
+  const name = painting.getByRole('textbox', { name: 'Image document name', exact: true })
+  await name.fill('Mode test texture')
+  await name.press('Tab')
+  const canvas = painting.locator('canvas[aria-label="Image painting canvas"]')
+  await canvas.click()
+  await page.screenshot({ path: join(directory, 'texture-edit.png') })
+  await painting.getByRole('button', { name: 'Save as Asset', exact: true }).click()
+  await expect(page.getByText('Saved to project assets.', { exact: true })).toBeVisible()
+  const saved = await saveProject(application, page, join(directory, 'texture-edit-saved.chorono.json'))
+  const asset = saved.assets.find(item => item.name === 'Mode test texture')
+  assert.ok(asset?.editableImage)
+  assert.equal(saved.layers.length, expectedLayers)
+  await page.getByRole('region', { name: 'Texture Edit', exact: true }).getByText('Mode test texture', { exact: true }).waitFor()
 }
 
 /** Bound cleanup even if startup fails before a BrowserWindow and a native
@@ -153,11 +222,15 @@ async function modelingSmoke() {
         await page.getByRole('treeitem', { name: 'Box Copy', exact: true }).waitFor()
         await page.getByRole('button', { name: 'Undo', exact: true }).click()
         await page.getByRole('treeitem', { name: 'Box', exact: true }).click()
+        await exerciseNativeModelPanels(application, page)
+        report.detachedPanels = true
+        console.log('Packaged Inspector and 3D Viewport: detached input and docking passed')
       }
       if (name === 'Inset') {
         await exerciseMeshContextMenu(page)
         report.meshContextMenu = true
-        console.log('Packaged 3D tools: View, Reference Clone, Grid Array, Snap, Line Clone and Edit Mesh passed')
+        report.componentGizmos = true
+        console.log('Packaged 3D tools: scene menus, five component gizmos and component Undo/Redo passed')
       }
       await page.getByRole('tab', { name: 'Modifiers', exact: true }).click()
       if (name === 'Skin') {
@@ -198,6 +271,9 @@ async function modelingSmoke() {
     await page.getByRole('treeitem', { name: 'Box', exact: true }).click(); await page.getByRole('tab', { name: 'Modifiers', exact: true }).click()
     await expect(page.getByRole('textbox', { name: 'Render Levels', exact: true })).toHaveValue('3')
     await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await exerciseTextureEdit(application, page, saved.layers.length)
+    report.textureEdit = true
+    console.log('Packaged Texture Edit: painted editable project asset passed')
     await modes.getByRole('button', { name: '2D Graphics', exact: true }).click()
     await chooseCommand(page, 'File', 'Render…')
     const dialog = page.getByRole('dialog', { name: 'Render Settings' })

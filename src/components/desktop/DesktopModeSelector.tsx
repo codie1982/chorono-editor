@@ -6,9 +6,10 @@ const entries = [
   { id: 'home', label: 'Home', icon: 'home' },
   { id: 'graphics', label: '2D Graphics', icon: 'layers' },
   { id: '3d', label: '3D Modeling', icon: 'box' },
+  { id: 'texture', label: 'Texture Edit', icon: 'image' },
 ] as const
 
-export type DesktopMode = '2d' | '3d' | 'game'
+export type DesktopMode = '2d' | '3d' | 'texture' | 'game'
 export type DesktopWorkspaceEntry = (typeof entries)[number]['id'] | 'game'
 
 /** Desktop workbench navigation. The 2D workspace includes its Timeline;

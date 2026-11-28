@@ -13,7 +13,7 @@ interface Props {
   disabled?: boolean
   onSelect(selection?: ModelSelection, mode?: SelectionMode): void
   onSelectAll(): void; onDeleteSelected(): void
-  onOpenContextMenu(item: ModelSceneTreeItem, x: number, y: number): void
+  onOpenContextMenu(item: ModelSceneTreeItem, x: number, y: number, anchor: HTMLElement): void
   renameRequest?: { id: string; name: string } | null
   onRename(target: ModelTreeVisibility, name: string): void; onCancelRename(): void
   onMaterial(): void; onToggleIsolation(): void; onChange(data: Model3DData): void; onRemove(target: ModelTreeVisibility): void
@@ -49,7 +49,7 @@ export function ModelSceneExplorer({ name, data, primary, lookup, selectedKeys, 
     onSelect(item.selection, selectionModeForModifiers(event))
     if (item.inspect === 'material') onMaterial()
   }
-  const openMenu = (item: ModelSceneTreeItem, x: number, y: number) => onOpenContextMenu(item, x, y)
+  const openMenu = (item: ModelSceneTreeItem, x: number, y: number, anchor: HTMLElement) => onOpenContextMenu(item, x, y, anchor)
   const row = (item: ModelSceneTreeItem, depth: number, parentFrozen = false): ReactNode => {
     const hasChildren = item.children.length > 0
     const isOpen = hasChildren && (!!query.trim() || !collapsed.has(item.id) && (depth <= 3 || opened.has(item.id)))
@@ -65,7 +65,7 @@ export function ModelSceneExplorer({ name, data, primary, lookup, selectedKeys, 
       onRename(item.visibility, trimmed)
     }
     return <div key={item.id} role="none" className="min-w-0">
-      <div onContextMenu={event => { event.preventDefault(); event.stopPropagation(); openMenu(item, event.clientX, event.clientY) }}
+      <div onContextMenu={event => { event.preventDefault(); event.stopPropagation(); openMenu(item, event.clientX, event.clientY, event.currentTarget.querySelector<HTMLElement>('[role=treeitem]') ?? event.currentTarget) }}
         className={`group flex min-w-0 items-center rounded-sm text-xs ${active ? 'bg-[#164e63] text-white' : 'text-slate-300 hover:bg-[#1d2939]'} ${item.visibility?.visible === false ? 'opacity-55' : ''} ${frozen ? 'italic' : ''}`}>
         <button type="button" aria-label={`${isOpen ? 'Collapse' : 'Expand'} ${item.name}`} aria-expanded={hasChildren ? isOpen : undefined}
           disabled={!hasChildren} onClick={() => toggle(item.id, isOpen)}
@@ -90,7 +90,7 @@ export function ModelSceneExplorer({ name, data, primary, lookup, selectedKeys, 
             if (event.key === 'ArrowRight' && hasChildren && !isOpen) { event.preventDefault(); toggle(item.id, false) }
             if (event.key === 'ArrowLeft' && hasChildren && isOpen) { event.preventDefault(); toggle(item.id, true) }
             if (event.key === 'ContextMenu' || event.shiftKey && event.key === 'F10') {
-              event.preventDefault(); const rect = event.currentTarget.getBoundingClientRect(); openMenu(item, rect.left + 20, rect.bottom)
+              event.preventDefault(); const rect = event.currentTarget.getBoundingClientRect(); openMenu(item, rect.left + 20, rect.bottom, event.currentTarget)
             }
           }}
           className="flex h-6 min-w-0 flex-1 items-center gap-1.5 truncate text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-400">

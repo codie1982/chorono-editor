@@ -432,17 +432,22 @@ export class ModelComposition {
     }
     return found
   }
-  /** Project selected primitive or imported-node XYZ axes to CSS pixels.
+  /** Project selected object or logical mesh-component XYZ axes to CSS pixels.
    * Returned scale converts a handle drag into local source units, including
    * imported ancestor transforms. Primitive local units are metres. */
   gizmo(width: number, height: number): ModelGizmo | null {
     const node = this.selected(), s = this.currentInspection?.selection
     if (!node || !s || !visibleInHierarchy(node) || frozenInHierarchy(node)) return null
-    const position = node.getWorldPosition(new Vector3()), project = (v: Vector3) => { v.project(this.camera); return { x: (v.x + 1) * width / 2, y: (1 - v.y) * height / 2 } }
+    const vertexIds = new Set(this.currentInspection?.vertexGizmoIds)
+    const vertices = vertexIds.size && s.instanceId === PRIMITIVE_SELECTION_INSTANCE
+      ? this.primitives.getTopology(s.nodeId)?.vertices.filter(vertex => vertexIds.has(vertex.id)) : undefined
+    const pivot = vertices?.length ? vertices.reduce((sum, vertex) => sum.add(new Vector3(vertex.position.x, vertex.position.y, vertex.position.z)), new Vector3()).multiplyScalar(1 / vertices.length) : undefined
+    if (vertexIds.size && !pivot) return null
+    const position = pivot ? node.localToWorld(pivot.clone()) : node.getWorldPosition(new Vector3()), project = (v: Vector3) => { v.project(this.camera); return { x: (v.x + 1) * width / 2, y: (1 - v.y) * height / 2 } }
     const origin = project(position.clone()), axes = {} as ModelGizmo['axes'], units = {} as Record<'x' | 'y' | 'z', number>
     for (const axis of ['x', 'y', 'z'] as const) {
-      const local = node.position.clone(); local[axis] += 1
-      const end = project(node.parent ? node.parent.localToWorld(local) : local), dx = end.x - origin.x, dy = end.y - origin.y, length = Math.hypot(dx, dy)
+      const local = (pivot ?? node.position).clone(); local[axis] += 1
+      const end = project(pivot ? node.localToWorld(local) : node.parent ? node.parent.localToWorld(local) : local), dx = end.x - origin.x, dy = end.y - origin.y, length = Math.hypot(dx, dy)
       const factor = length > .001 ? 65 / length : 0
       axes[axis] = { x: origin.x + dx * factor, y: origin.y + dy * factor }; units[axis] = factor
     }

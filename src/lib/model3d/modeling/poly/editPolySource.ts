@@ -1,3 +1,4 @@
+import type { ModelVector } from '../../content/types'
 import type { PolyOperation } from '../stack/contracts'
 import type { PrimitiveUvSource } from '../../uv/primitiveUvChannels'
 
@@ -23,7 +24,12 @@ export interface TargetWeldOperation extends PolyOperation {
 export interface DissolveEdgeOperation extends Omit<TargetWeldOperation, 'kind' | 'mode' | 'selectionIds'> {
   readonly kind: 'dissolve-edge'; readonly mode: 'edge'; readonly selectionIds: readonly [string]
 }
-export type EditPolyOperation = ExtrudeOperation | InsetOperation | TargetWeldOperation | DissolveEdgeOperation
+export interface MoveVerticesOperation extends Omit<TargetWeldOperation, 'kind' | 'selectionIds' | 'parameters'> {
+  readonly kind: 'move-vertices'
+  readonly selectionIds: readonly string[]
+  readonly parameters: { readonly offsets: readonly ModelVector[] }
+}
+export type EditPolyOperation = ExtrudeOperation | InsetOperation | TargetWeldOperation | DissolveEdgeOperation | MoveVerticesOperation
 type Request<T> = T extends EditPolyOperation ? Pick<T, 'kind' | 'mode' | 'selectionIds' | 'parameters'> : never
 export type PolyEditRequest = Request<EditPolyOperation>
 
@@ -75,5 +81,13 @@ function assertOperationTarget(value: PolyEditRequest, allowIdentity: boolean): 
   } else if (value.kind === 'target-weld' || value.kind === 'dissolve-edge') {
     if (value.mode !== (value.kind === 'target-weld' ? 'vertex' : 'edge') || value.selectionIds.length !== (value.kind === 'target-weld' ? 2 : 1)
       || Object.keys(value.parameters).length || !allowIdentity && new Set(value.selectionIds).size !== value.selectionIds.length) throw new Error('Invalid Weld/Dissolve operation.')
+  } else if (value.kind === 'move-vertices') {
+    const offsets = value.parameters.offsets
+    if (value.mode !== 'vertex' || !value.selectionIds.length || value.selectionIds.length > 8192
+      || new Set(value.selectionIds).size !== value.selectionIds.length
+      || Object.keys(value.parameters).join(',') !== 'offsets' || !Array.isArray(offsets) || offsets.length !== value.selectionIds.length
+      || offsets.some(offset => !offset || typeof offset !== 'object' || Object.keys(offset).length !== 3
+        || [offset.x, offset.y, offset.z].some(coordinate => !Number.isFinite(coordinate) || Math.abs(coordinate) > 1e5)))
+      throw new Error('Use finite XYZ offsets and unique vertex IDs on the current mesh.')
   } else throw new Error('Unsupported Edit Poly operation.')
 }

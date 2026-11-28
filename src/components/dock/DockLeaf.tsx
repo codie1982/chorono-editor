@@ -199,6 +199,13 @@ export default function DockLeafComponent({
             )
           })}
         </div>
+        {activeDef?.openInWindow && <button type="button" aria-label={`Open ${activeDef.title} in Window`} title={`Open ${activeDef.title} in Window`}
+          className="flex h-full w-7 shrink-0 items-center justify-center border-l border-gray-700/60 text-slate-300 hover:bg-gray-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-400"
+          onClick={activeDef.openInWindow}>
+          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4">
+            <path d="M8 3h5v5m0-5L7 9M6 4H3v9h9v-3" />
+          </svg>
+        </button>}
         <button type="button" aria-label="List panel tabs" title="List panel tabs"
           aria-haspopup="menu" aria-expanded={tabMenu.isOpen}
           className="flex h-full w-7 shrink-0 items-center justify-center border-l border-gray-700/60 text-gray-300 hover:bg-gray-700 hover:text-white"

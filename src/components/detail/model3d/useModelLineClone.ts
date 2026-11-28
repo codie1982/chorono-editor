@@ -57,7 +57,7 @@ export function useModelLineClone(data: ConstructionView['data'], scope: string)
       setGuide({ x1, y1, x2: p.clientX - bounds.left, y2: p.clientY - bounds.top })
     show(event)
     session.current = new PointerGestureSession({
-      eventTarget: window, move: show,
+      eventTarget: event.currentTarget.ownerDocument.defaultView ?? window, move: show,
       up: point => {
         session.current = null
         const end = sample(point), apply = receiver.current

@@ -251,6 +251,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   const [initialScene] = useState(() => session.scene ?? createChoronoDemo())
   const sessionIdentity = useSessionIdentity()!
   const editor = useEditorState(initialScene, session.history)
+  const [textureEditing, setTextureEditing] = useState(false)
   const [textureWorkspace, setTextureWorkspace] = useState<{ asset?: TextureSourceAsset } | null>(null)
   const physicsBake = usePhysicsBakeController(editor)
   const [physicsViewportOverlay, setPhysicsViewportOverlay] = useState(DEFAULT_PHYSICS_VIEWPORT_OVERLAY_SETTINGS)
@@ -748,7 +749,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   /** Navigate without replacing the source, selection or Undo history.
    * A live draft or transaction retains ownership until it is closed. */
   const changeDesktopWorkspace = (entry: DesktopWorkspaceEntry) => {
-    if (detail.session || editor.isTransactionActive()) return
+    if (detail.session || textureEditing || editor.isTransactionActive()) return
     if (entry === 'home') { setSaveProjectCopy(false); welcome.open(); return }
     const mode = entry === 'graphics' ? '2d' : entry
     if (desktopModeRef.current === mode) return
@@ -1910,7 +1911,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
         name={detail.session?.layer.name ?? scene.composition.id} onChange={changeDesktopWorkspace}
         project={projects.project?.name} projectDirty={projects.dirty} onShowProject={revealProjectTree}
         status={<LocalRecoveryStatus status={recovery} sessionId={sessionIdentity.id} history={editor.committedHistory} budget={editor.historyBudget} />}
-        menu={{ file: fileMenuProps, detailOpen: !!detail.session, compositionOpen: editing2d,
+        menu={{ file: fileMenuProps, detailOpen: !!detail.session || textureEditing, compositionOpen: editing2d,
           onShowDocs: () => setShowHelperDocs(true),
           projectItems: [
             editorMenuAction('New Project…', () => showProjectCenter(), projects.busy),
@@ -2684,6 +2685,8 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
             onOpen={openDesktopProjectScene}
             onRename={renameDesktopModel}
             onOpenBoxed={openItemDetail} />}
+          {desktopMode === 'texture' && <TextureWorkspace editor={editor} embedded onEditingChange={setTextureEditing}
+            onClose={() => changeDesktopWorkspace('graphics')} />}
           {desktopMode === 'game' && <DesktopGameWorkspace scene={editor.committedScene} assets={assetCache} />}
           {desktop && showProjectDrawer && <div className="desktop-project-drawer desktop-surface">
             {renderDesktopProjectTree(() => setShowProjectDrawer(false))}

@@ -65,3 +65,10 @@
   .modelHeaderNavigation .workspaceTab, .modelInlineNavigation .workspaceTab { display:none; }
   .modelWorkspaceChooser { display:block; }
 }
+
+.modelHeaderTools { position:relative; display:flex; flex:none; align-items:center; gap:5px; margin-inline-start:5px; padding-inline-start:8px; border-inline-start:1px solid var(--desktop-line,#334155); }
+.modelHeaderTools > div > button,.modelHeaderTools summary { display:grid; place-items:center; width:31px; height:30px; padding:0; list-style:none; border:1px solid var(--desktop-line,#32445d); border-radius:5px; color:var(--desktop-text,#f1f5fa); background:var(--desktop-raised,#19283c); cursor:pointer; }
+.modelHeaderTools summary::-webkit-details-marker { display:none; }
+.modelHeaderTools > div > button:hover,.modelHeaderTools summary:hover { border-color:var(--desktop-focus,#84c1ff); }
+.modelHeaderTools > div > button[aria-expanded='true'],.modelHeaderTools summary[data-enabled='true'] { background:var(--desktop-accent,#1e55d6); border-color:var(--desktop-focus,#84c1ff); }
+.modelHeaderTools > div > button:focus-visible,.modelHeaderTools summary:focus-visible { outline:2px solid var(--desktop-focus,#84c1ff); outline-offset:2px; }

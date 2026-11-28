@@ -351,7 +351,7 @@ function Row({ item, isOpen, onEnter, onActivate }: {
 function isInsideAnyMenu(node: Node | null): boolean {
   let n: Node | null = node
   while (n) {
-    if (n instanceof HTMLElement && n.dataset.contextMenu === 'true') return true
+    if (n.nodeType === 1 && (n as Element).getAttribute('data-context-menu') === 'true') return true
     n = n.parentNode
   }
   return false

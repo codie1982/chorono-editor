@@ -11,7 +11,7 @@ import styles from './imageEditor.module.css'
 /** Texture View is the source browser; double-click/Edit opens Texture Mode
  * for that exact asset. New texture opens the same editor with an empty source.
  * No scene/mode replacement occurs; all uses update only on explicit Apply. */
-export function TextureWorkspace({editor,initialAsset,onClose,onApplied}:{editor?:EditorStateReturn;initialAsset?:Asset;onClose:()=>void;onApplied?:(layerId?:string)=>void}){
+export function TextureWorkspace({editor,initialAsset,onClose,onApplied,embedded=false,onEditingChange}:{editor?:EditorStateReturn;initialAsset?:Asset;onClose:()=>void;onApplied?:(layerId?:string)=>void;embedded?:boolean;onEditingChange?:(editing:boolean)=>void}){
   const assets=editor?.scene.assets??[]
   const [initial]=useState(()=>{
     if(!initialAsset)return {entry:null,error:''}
@@ -20,11 +20,15 @@ export function TextureWorkspace({editor,initialAsset,onClose,onApplied}:{editor
   const [entry,setEntry]=useState<{asset?:Asset;draft:ImageDocumentSnapshot}|null>(initial.entry)
   const [error,setError]=useState(initial.error),[loading,setLoading]=useState(false),input=useRef<HTMLInputElement>(null),load=useRef<AbortController|null>(null)
   useEffect(()=>()=>load.current?.abort(),[])
-  const open=(asset?:Asset)=>{try{setError('');setEntry({asset,draft:imageDocumentFromAsset(asset,assets)})}catch(cause){setError(String(cause))}}
-  if(entry)return <ImageEditorWorkspace key={entry.draft.document.id} initial={entry.draft} asset={entry.asset} assets={assets} editor={editor} onClose={()=>setEntry(null)} onApplied={onApplied}/>
-  return <section className={styles.workspace} role="dialog" aria-modal="true" aria-label="Texture View" onKeyDown={e=>{if(e.key==='Escape')onClose();e.stopPropagation()}}>
-    <header className={styles.header}><button autoFocus onClick={onClose}>Back to scene</button><strong>Texture View</strong><span className={styles.grow}/><button className={styles.primary} onClick={()=>open()}>New texture / sprite</button><button disabled={loading} onClick={()=>input.current?.click()}>Open source document</button></header>
+  const editing=entry!==null
+  useEffect(()=>{onEditingChange?.(editing);return()=>onEditingChange?.(false)},[editing,onEditingChange])
+  const [saved,setSaved]=useState(false)
+  const open=(asset?:Asset)=>{try{setError('');setSaved(false);setEntry({asset,draft:imageDocumentFromAsset(asset,assets)})}catch(cause){setError(String(cause))}}
+  if(entry)return <ImageEditorWorkspace key={entry.draft.document.id} initial={entry.draft} asset={entry.asset} assets={assets} editor={editor} onClose={()=>setEntry(null)} assetWorkspace={embedded} onApplied={id=>{setSaved(true);onApplied?.(id)}}/>
+  return <section className={`${styles.workspace} ${embedded?styles.embedded:''}`} role={embedded?'region':'dialog'} aria-modal={embedded?undefined:true} aria-label={embedded?'Texture Edit':'Texture View'} onKeyDown={e=>{if(e.key==='Escape')onClose();e.stopPropagation()}}>
+    <header className={styles.header}>{!embedded&&<button autoFocus onClick={onClose}>Back to scene</button>}<strong>{embedded?'Texture Edit':'Texture View'}</strong><span className={styles.grow}/><button className={styles.primary} onClick={()=>open()}>New texture / sprite</button><button disabled={loading} onClick={()=>input.current?.click()}>Open source document</button></header>
     <input hidden ref={input} type="file" accept=".json,.choronoimage" onChange={async e=>{const file=e.target.files?.[0];e.target.value='';if(!file)return;load.current?.abort();const controller=new AbortController();load.current=controller;setLoading(true);try{const source=await readImageDocumentPackage(file,controller.signal);if(controller.signal.aborted)return;setEntry({draft:source});setError('')}catch(cause){if(!controller.signal.aborted)setError(String(cause))}finally{if(!controller.signal.aborted)setLoading(false)}}}/>
+    {saved&&<p role="status" className={styles.status}>Saved to project assets.</p>}
     {loading&&<p role="status">Opening source…</p>}
     {error&&<p role="alert" className={styles.error}>{error}</p>}
     <main style={{padding:24,overflow:'auto'}}><p className={styles.note}>Double-click a texture to open its drawing layers in Texture Mode. Ordinary images open as a protected source layer.</p>

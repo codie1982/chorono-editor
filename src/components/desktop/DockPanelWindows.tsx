@@ -84,17 +84,18 @@ export function dockedPanelLayout(layout: DockNode, panels: PanelWindows): DockN
 }
 
 /** Bind Window commands to the same registry and tree used by drag and tabs. */
-export function dockWindowSections({ layout, registry, panels, show, hide, reset, required = [] }: {
+export function dockWindowSections({ layout, registry, panels, show, hide, reset, required = [], allowRequiredWindows = false }: {
   layout: DockNode; registry: PanelRegistry; panels: PanelWindows
-  show(id: string): void; hide(id: string): void; reset(): void; required?: readonly string[]
+  show(id: string): void; hide(id: string): void; reset(): void; required?: readonly string[]; allowRequiredWindows?: boolean
 }): ToolbarMenuSection[] {
   const visibility: ToolbarMenuSection['items'][number][] = []
   const windows: ToolbarMenuSection['items'][number][] = []
   registry.forEach(panel => {
-    if (required.includes(panel.id)) return
+    const essential = required.includes(panel.id)
+    if (essential && !allowRequiredWindows) return
     const detached = panels.openWindows.some(({ id }) => id === panel.id)
     const present = !!findLeafOfPanel(layout, panel.id)
-    visibility.push({
+    if (!essential || detached) visibility.push({
       kind: 'action', label: detached ? `Focus ${panel.title} Window` : `${present ? 'Hide' : 'Show'} ${panel.title}`,
       onSelect: () => detached ? panels.openWindow(panel) : present ? hide(panel.id) : show(panel.id),
     })

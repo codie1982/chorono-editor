@@ -31,16 +31,30 @@ export function appendPolyEdit(data: Model3DData, objectId: string, request: Pol
   if (object.modifierStack) {
     const modifiers = [...object.modifierStack.modifiers], last = modifiers.at(-1)
     const source = last?.enabled && last.type === 'editPoly' ? last.settings.source as import('./editPolySource').EditPolySource : undefined
-    const editPoly = { version: 1 as const, id: source?.id ?? `edit_${operationId}`, operations: [...(source?.operations ?? []), operation] }
+    const editPoly = { version: 1 as const, id: source?.id ?? `edit_${operationId}`, operations: appendEditOperation(source?.operations ?? [], operation) }
     const record = { id: source ? last!.id : editPoly.id, type: 'editPoly', version: 1 as const, enabled: true, settings: { source: editPoly } }
     source ? modifiers.splice(modifiers.length - 1, 1, record) : modifiers.push(record)
     updated = { ...object, modifierStack: { ...object.modifierStack, modifiers } }
   } else {
-    const editPoly = { version: 1 as const, id: object.editPoly?.id ?? `edit_${operationId}`, operations: [...(object.editPoly?.operations ?? []), operation] }
+    const editPoly = { version: 1 as const, id: object.editPoly?.id ?? `edit_${operationId}`, operations: appendEditOperation(object.editPoly?.operations ?? [], operation) }
     updated = { ...object, editPoly }
   }
   evaluatePolyObject(updated)
   return { ...data, version: data.version === 6 ? 6 : 5, modeling: { ...data.modeling!, version: 2, objects: data.modeling!.objects.map(item => item === object ? updated : item) } }
+}
+
+/** Consecutive moves share one sparse translation record. Keep the original
+ * stage ID and UV/material overrides so repeated drags do not fill the stack. */
+function appendEditOperation(previous: readonly EditPolyOperation[], operation: EditPolyOperation): readonly EditPolyOperation[] {
+  const tail = previous.at(-1)
+  if (tail?.kind !== 'move-vertices' || operation.kind !== 'move-vertices') return [...previous, operation]
+  const offsets = new Map(tail.selectionIds.map((id, index) => [id, tail.parameters.offsets[index]]))
+  operation.selectionIds.forEach((id, index) => {
+    const before = offsets.get(id)
+    const delta = operation.parameters.offsets[index]
+    offsets.set(id, before ? { x: before.x + delta.x, y: before.y + delta.y, z: before.z + delta.z } : delta)
+  })
+  return [...previous.slice(0, -1), { ...tail, selectionIds: Array.from(offsets.keys()), parameters: { offsets: Array.from(offsets.values()) } }]
 }
 
 /** Write evaluated UVs to the latest stage, preserving the retained base.
