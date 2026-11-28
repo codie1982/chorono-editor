@@ -633,6 +633,113 @@ async function exerciseModes(application, page, profile, screenshot) {
   await page.getByTestId('editor-toolbar').waitFor()
 }
 
+/** Exercise the live Skeleton inspector, real projected loops and saved native FK state. */
+async function exerciseSkeletonLoops(application, page, profile, screenshot) {
+  await resizeWindow(application, page, 1440, 900)
+  await page.getByRole('navigation', { name: 'Editor mode' }).getByRole('button', { name: '3D Modeling', exact: true }).click()
+  await createNamedScene(page, 'Skeleton Loops')
+  const scene = page.getByRole('list', { name: 'Project 3D scenes' }).getByRole('button', { name: 'Skeleton Loops', exact: true })
+  const nav = page.getByRole('navigation', { name: '3D workspace · Beta' })
+  const tasks = page.getByRole('group', { name: 'Animation task', exact: true })
+  const viewport = page.getByRole('region', { name: '3D viewport 1', exact: true })
+  const rig = page.getByRole('region', { name: 'Native rig', exact: true })
+  const button = name => rig.getByRole('button', { name, exact: true })
+  const choose = name => tasks.getByText(name, { exact: true }).click()
+  await viewport.getByRole('button', { name: 'Add 3D object', exact: true }).click()
+  await page.getByRole('button', { name: /^Add Box;/ }).press('ArrowDown')
+  await page.getByRole('button', { name: 'Add sphere', exact: true }).click()
+  await nav.getByRole('button', { name: 'Animation', exact: true }).click()
+  await choose('Skeleton')
+  const pickers = viewport.locator('svg[aria-hidden="true"] line[stroke-width="1.5"]')
+  const canvas = viewport.getByLabel('3D model view')
+  const host = canvas.locator('..')
+  await host.press('u')
+  await host.press('f')
+  await host.press('z')
+  await button('Chain from Loops').press('Space')
+  await pickers.first().waitFor()
+  // Pick genuine projected latitude edges on the front of the sphere.
+  const levels = await pickers.evaluateAll(lines => {
+    const rows = new Map()
+    for (const line of lines) {
+      const values = ['x1', 'y1', 'x2', 'y2'].map(key => Number(line.getAttribute(key)))
+      const [x1, y1, x2, y2] = values
+      if (Math.abs(y1 - y2) > .001 || Math.abs(x1 - x2) < 12) continue
+      const key = Math.round(y1 * 100) / 100, width = Math.abs(x1 - x2)
+      if (width > (rows.get(key)?.width ?? 0)) rows.set(key, { x: (x1 + x2) / 2, y: y1, width })
+    }
+    return [...rows.values()].sort((a, b) => a.y - b.y)
+  })
+  assert.ok(levels.length >= 7, JSON.stringify(levels))
+  const rect = await canvas.boundingBox()
+  for (const i of [2, Math.floor(levels.length / 2), levels.length - 3]) {
+    const { x, y } = levels[i]
+    await page.mouse.click(rect.x + x, rect.y + y)
+  }
+  const preview = viewport.getByRole('img', { name: 'Projected bone chain preview' })
+  await preview.waitFor()
+  if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-skeleton-loop-preview.png'), animations: 'disabled' })
+  assert.equal(await viewport.locator('[data-rig-joint]').count(), 4)
+  const tree = page.getByRole('region', { name: 'Rig skeleton', exact: true })
+  const upper = tree.getByRole('button', { name: 'Upper Arm', exact: true })
+  await host.press('Escape')
+  await preview.waitFor({ state: 'hidden' })
+  assert.equal(await upper.count(), 0)
+
+  await resizeWindow(application, page, 820, 560)
+  await page.getByRole('tab', { name: 'Inspector', exact: true }).click()
+  await button('Chain from Loops').press('Space')
+  for (const [slot, index] of [['shoulder', 3], ['elbow', 8], ['wrist', 13]]) {
+    const select = rig.getByRole('combobox', { name: `Choose ${slot} loop` })
+    await select.focus()
+    assert.equal(await select.evaluate(element => document.activeElement === element), true)
+    await select.selectOption({ index })
+  }
+  await button('Add Bone Chain').waitFor()
+  assert.equal(await button('Add Bone Chain').isEnabled(), true)
+  if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-skeleton-loop-compact.png'), animations: 'disabled' })
+  await button('Add Bone Chain').press('Space')
+  await resizeWindow(application, page, 1280, 800)
+  await upper.waitFor()
+  await page.getByRole('button', { name: 'Undo', exact: true }).click()
+  await upper.waitFor({ state: 'hidden' })
+  await page.getByRole('button', { name: 'Redo', exact: true }).click()
+  await upper.waitFor()
+  await upper.click()
+  await button('Add Branch Helpers').click()
+  const forearm = viewport.getByRole('button', { name: 'Select Forearm FK helper', exact: true })
+  await forearm.waitFor()
+  await choose('Weights')
+  await button('Auto distance weights').click()
+  await button('Commit rig').click()
+  await choose('Skeleton')
+  await forearm.click()
+  const slider = rig.getByRole('textbox', { name: 'FK Z (°)', exact: true })
+  const tail = viewport.locator('[data-rig-joint$=":tail"]').last()
+  const before = Number(await tail.getAttribute('cx'))
+  await slider.fill('45')
+  await slider.press('Tab')
+  await button('Commit rig').click()
+  assert.ok(Math.abs(Number(await tail.getAttribute('cx')) - before) > 1)
+  if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-skeleton-fk-helpers.png'), animations: 'disabled' })
+  await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
+  const path = join(profile, 'skeleton-loops.chorono.json')
+  const document = await saveProject(application, page, path)
+  const saved = document.projectModelScenes.find(entry => entry.name === 'Skeleton Loops')
+  const source = saved.model3d.modeling.objects[0].modifierStack.modifiers[0].settings.source
+  assert.deepEqual(source.fkHelperBoneIds, source.bones.map(bone => bone.id))
+  assert.equal(source.bones[1].poseDelta.rotation.z, 45)
+  const [picker] = await Promise.all([page.waitForEvent('filechooser'), chooseCommand(page, 'File', 'Open Scene JSON…')])
+  await picker.setFiles(path)
+  await scene.click()
+  await page.getByRole('treeitem', { name: 'Sphere', exact: true }).click()
+  await nav.getByRole('button', { name: 'Animation', exact: true }).click()
+  await choose('Skeleton')
+  await forearm.click()
+  assert.equal(await slider.inputValue(), '45')
+  console.log('Skeleton loops: viewport and keyboard selection, cancellation, one Undo/Redo, FK pose and portable source verified.')
+}
+
 /** Exercise active 3D design workspaces on a textured and rigged model.
  * Each compact capture uses the task panel that best shows its controls. */
 async function exerciseProductionDesigns(application, page, profile, screenshot) {
@@ -5666,6 +5773,13 @@ async function smoke() {
     await headline.waitFor()
     assert.equal(await page.locator('script[src*="googletagmanager.com"]').count(), 0)
     assert.equal(await page.getByRole('button', { name: 'Allow usage analytics', exact: true }).count(), 0)
+    if (process.argv.includes('--skeleton-loops')) {
+      await exerciseSkeletonLoops(application, page, profile, process.argv.includes('--screenshot'))
+      await application.close()
+      application = undefined
+      await assert.rejects(fetch(origin, { signal: AbortSignal.timeout(2000) }))
+      return
+    }
     if (process.argv.includes('--animation')) {
       await exerciseProductionDesigns(application, page, profile, process.argv.includes('--screenshot'))
       console.log('Packaged Animation tasks, rig previews, persisted wiring and clip editing verified.')

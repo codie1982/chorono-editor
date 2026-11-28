@@ -37,9 +37,9 @@ export class PrimitivePolyView {
   pick(mode: PolySelectionMode, x: number, y: number): string | null {
     const projection = this.project(), visible = new Set(projection.visibleFaces)
     const vertexIds = new Set<string>(), edgeIds = new Set<string>()
-    for (const face of this.topology.faces) if (visible.has(face.id)) {
-      for (const corner of face.corners) vertexIds.add(corner.vertexId)
-      for (const edge of this.topology.edges) if (edge.halfEdgeIds.some(id => this.topology.halfEdges.find(half => half.id === id)?.faceId === face.id)) edgeIds.add(edge.id)
+    for (const half of this.topology.halfEdges) if (visible.has(half.faceId)) {
+      vertexIds.add(half.from)
+      edgeIds.add(half.edgeId)
     }
     if (mode === 'vertex') {
       let best = 10, result: string | null = null

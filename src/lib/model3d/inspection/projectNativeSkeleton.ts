@@ -7,14 +7,18 @@ import type { ModelRigProjection } from './types'
  * are omitted. Guides stay runtime-only and out of GLB/raster/portable source.
  * Returned plain data is detached; no renderer resource ownership escapes. */
 export function projectNativeSkeleton(source: NativeSkinSource, matrixWorld: Matrix4, camera: Camera, width: number, height: number): ModelRigProjection {
-  const matrices = nativeBoneMatrices(source.bones), joints: { id: string; parentId?: string; x: number; y: number }[] = []
+  const matrices = nativeBoneMatrices(source.bones)
+  const joints: ModelRigProjection['joints'][number][] = [], fkHelpers: NonNullable<ModelRigProjection['fkHelpers']>[number][] = []
+  const helpers = new Set(source.fkHelperBoneIds)
   for (const b of source.bones) {
     const matrix = matrices.get(b.id)!
     for (const [id, parentId, position] of [[b.id, b.parentId ?? undefined, new Vector3()], [`${b.id}:tail`, b.id, new Vector3(0, b.displayLength, 0)]] as const) {
       const p = position.applyMatrix4(matrix).applyMatrix4(matrixWorld).project(camera)
       if (!Number.isFinite(p.z) || p.z < -1 || p.z > 1) continue
-      joints.push({ id, parentId, x: (p.x + 1) * width / 2, y: (1 - p.y) * height / 2 })
+      const joint = { id, parentId, x: (p.x + 1) * width / 2, y: (1 - p.y) * height / 2 }
+      joints.push(joint)
+      if (id === b.id && helpers.has(id)) fkHelpers.push({ ...joint, name: `${b.name} FK` })
     }
   }
-  return { joints }
+  return fkHelpers.length ? { joints, fkHelpers } : { joints }
 }

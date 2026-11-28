@@ -78,7 +78,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   rigView?: boolean
   rigInstanceId?: string
   rigPreview?: ModelRigPreview
-  nativeRig?: { objectId: string; activeBone?: string; data?: Model3DData }
+  nativeRig?: { objectId: string; activeBone?: string; data?: Model3DData; draftBones?: readonly string[]; onHelper?(id: string): void }
   uvPreview?: Model3DData
   uvSelection?: ModelUvViewportSelection
   uvGizmo?: UvGizmoControls
@@ -307,7 +307,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
         if (!action) return
         e.preventDefault(); e.stopPropagation(); action === 'frame' ? frame() : preset(action)
       }}>
-      <canvas ref={canvas} id={index === 0 ? 'model-detail-canvas' : `model-detail-canvas-${index + 1}`} aria-label="3D model view" className={`absolute inset-0 w-full h-full touch-none ${tool === 'pan' ? 'cursor-grab' : tool === 'orbit' ? 'cursor-move' : uvPicking || surfaceTool || textureFaceTool || weightTool ? 'cursor-crosshair' : 'cursor-default'}`} onPointerMove={weightStroke.hover} onPointerLeave={weightStroke.leave} onPointerDown={e => {
+      <canvas ref={canvas} id={index === 0 ? 'model-detail-canvas' : `model-detail-canvas-${index + 1}`} aria-label="3D model view" className={`absolute inset-0 w-full h-full touch-none ${tool === 'pan' ? 'cursor-grab' : tool === 'orbit' ? 'cursor-move' : uvPicking || surfaceTool || textureFaceTool || weightTool || editSelection?.mode === 'edge' ? 'cursor-crosshair' : 'cursor-default'}`} onPointerMove={weightStroke.hover} onPointerLeave={weightStroke.leave} onPointerDown={e => {
         if (!resource || gesture.current) return
         e.preventDefault(); host.current?.focus({ preventScroll: true })
         if (weightStroke.begin(e) || surfaceStroke.begin(e)) return
@@ -381,7 +381,8 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
       {editSelection && data.modeling?.objects.find(object => object.id === editSelection.objectId) && <ModelPolyOverlay
         mesh={primitiveMeshSnapshot(data.modeling.objects.find(object => object.id === editSelection.objectId)!.geometry)}
         projection={polyProjection} selection={editSelection} width={size.width} height={size.height} />}
-      {rigInstanceId && jointPoints && <ModelRigOverlay projection={jointPoints} active={nativeRig?.activeBone ?? selection?.nodeId} width={size.width} height={size.height} />}
+      {rigInstanceId && jointPoints && <ModelRigOverlay projection={jointPoints} active={nativeRig?.activeBone ?? selection?.nodeId}
+        draftBones={nativeRig?.draftBones} onHelper={nativeRig?.onHelper} width={size.width} height={size.height} />}
       {weightTool && <ModelWeightPaintOverlay source={weightStroke.preview ?? weightTool.source} boneId={weightTool.boneId}
         vertices={skinPoints} cursor={weightStroke.cursor} radius={weightTool.brush.radius} width={size.width} height={size.height} />}
       {gizmo && selection && <ModelTransformOverlay gizmo={gizmo} camera={viewedCamera} tool={transformTool} primitive={primitive}

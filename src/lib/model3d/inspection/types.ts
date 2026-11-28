@@ -41,7 +41,7 @@ export interface ModelGizmo { origin: { x: number; y: number }; axes: Record<'x'
 export interface ModelWorldBounds { width: number; length: number; height: number; center: ModelVector }
 export interface ModelWorldMeasurement { selected: ModelWorldBounds; instance?: ModelWorldBounds }
 export interface ModelJointPoint { id: string; parentId?: string; x: number; y: number }
-export interface ModelRigProjection { joints: readonly ModelJointPoint[]; target?: { x: number; y: number }; pole?: { x: number; y: number }; ikStatus?: ModelIkStatus }
+export interface ModelRigProjection { joints: readonly ModelJointPoint[]; fkHelpers?: readonly (ModelJointPoint & { name: string })[]; target?: { x: number; y: number }; pole?: { x: number; y: number }; ikStatus?: ModelIkStatus }
 /** No browser or Three ownership escapes this interface. Coordinates for pick
  * and gizmo use CSS box pixels, y down; model positions use glTF local units. */
 export interface ModelInspector {

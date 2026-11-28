@@ -9,7 +9,14 @@ import { compareNativeBoneId, assertNativeSkinSource, nativeBoneMatrices, native
  * Rest edits never call this implicitly. Topology rebind refuses lost vertex
  * targets instead of guessing an index transfer; user must clear/rebuild them. */
 export function rebindNativeSkin(mesh: MeshSnapshot, source: NativeSkinSource): NativeSkinSource {
-  const bones = source.bones.map(b => ({ ...b, poseDelta: zeroBoneTransform() })), matrices = nativeBoneMatrices(bones, false)
+  return captureNativeBind(mesh, { ...source, bones: source.bones.map(b => ({ ...b, poseDelta: zeroBoneTransform() })) })
+}
+
+/** Capture mesh-local inverse binds from rest FK. Existing pose deltas are
+ * preserved for structural edits that append a new branch without changing
+ * the rest matrices of existing bones. This validates the full source. */
+export function captureNativeBind(mesh: MeshSnapshot, source: NativeSkinSource): NativeSkinSource {
+  const { bones } = source, matrices = nativeBoneMatrices(bones, false)
   const vertices = new Set(mesh.vertices.map(v => v.id))
   if (Object.keys(source.weights).some(id => !vertices.has(id)) || source.morphs.some(m => Object.keys(m.deltas).some(id => !vertices.has(id)))) throw new Error('Needs Rebind: remove or transfer lost weight/morph targets explicitly.')
   const result: NativeSkinSource = { ...source, bones, bind: { inputFingerprint: topologyFingerprint(mesh), restFingerprint: nativeRestFingerprint(bones), inverseBind: Object.fromEntries(bones.map(b => [b.id, matrices.get(b.id)!.clone().invert().toArray().map(v => v === 0 ? 0 : v)])) } }

@@ -18,6 +18,8 @@ export interface NativeSkinSource {
   readonly version: 1; readonly bones: readonly NativeBone[]
   readonly bind: { readonly inputFingerprint: string; readonly restFingerprint: string; readonly inverseBind: Readonly<Record<string, readonly number[]>> }
   readonly lockedBoneIds?: readonly string[]
+  /** A bone ID also identifies its single FK helper within this Skin. */
+  readonly fkHelperBoneIds?: readonly string[]
   readonly weights: Readonly<Record<string, readonly SkinInfluence[]>>; readonly morphs: readonly CorrectiveMorph[]
 }
 /** Return a detached rigid identity delta in local metres/XYZ degrees. */
@@ -65,7 +67,7 @@ export function nativeBoneMatrices(bones: readonly NativeBone[], pose = true): R
  * Source topology/vertex ownership and stale rest are checked on evaluation. */
 export function assertNativeSkinSource(value: unknown): asserts value is NativeSkinSource {
   const s = value as NativeSkinSource
-  if (!object(s) || s.version !== 1 || !only(s, ['version', 'bones', 'bind', 'weights', 'morphs', 'lockedBoneIds']) || !Array.isArray(s.bones) || !s.bones.length || s.bones.length > 32) throw new Error('Invalid native Skin source/bone budget.')
+  if (!object(s) || s.version !== 1 || !only(s, ['version', 'bones', 'bind', 'weights', 'morphs', 'lockedBoneIds', 'fkHelperBoneIds']) || !Array.isArray(s.bones) || !s.bones.length || s.bones.length > 32) throw new Error('Invalid native Skin source/bone budget.')
   const ids = new Set<string>()
   for (const b of s.bones) {
     if (!object(b) || !id(b.id) || ids.has(b.id) || !only(b, ['id', 'name', 'parentId', 'restLocal', 'poseDelta', 'displayLength', 'deform'])
@@ -73,6 +75,8 @@ export function assertNativeSkinSource(value: unknown): asserts value is NativeS
       || typeof b.displayLength !== 'number' || !Number.isFinite(b.displayLength) || b.displayLength < 1e-6 || b.displayLength > 1000 || typeof b.deform !== 'boolean') throw new Error('Invalid native bone transform/identity.')
     ids.add(b.id)
   }
+  if (s.fkHelperBoneIds !== undefined && (!Array.isArray(s.fkHelperBoneIds) || new Set(s.fkHelperBoneIds).size !== s.fkHelperBoneIds.length
+    || s.fkHelperBoneIds.some(id => !ids.has(id)))) throw new Error('Invalid native FK helper bone.')
   nativeBoneMatrices(s.bones)
   if (!object(s.bind) || !only(s.bind, ['inputFingerprint', 'restFingerprint', 'inverseBind']) || typeof s.bind.inputFingerprint !== 'string' || s.bind.inputFingerprint.length > 2e6
     || typeof s.bind.restFingerprint !== 'string' || s.bind.restFingerprint.length !== 16 || !object(s.bind.inverseBind) || Object.keys(s.bind.inverseBind).length !== ids.size) throw new Error('Invalid native Skin binding.')

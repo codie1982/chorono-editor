@@ -429,6 +429,39 @@ GLB mevcut mesh pozunu aktarır ve dönüşümü export raporunda gösterir.
 Tam humanoid kabulü ve native IK keyleme ayrı iş kartlarıdır.
 
 
+### Loop ile iskelet ve FK helper
+
+Animation → Skeleton tek yerel Skin sahibini kullanır. **Chain from Loops**,
+Modeling’in mantıksal mesh seçimini geçici kenar modunda açar. Viewport ve
+klavye listesi aynı kesitleri seçer. `closedEdgeLoops` düzenli quad
+bağlantılarını, cap çevresini ve kapalı mesh sınırını izler. Açık veya belirsiz
+yollar sonlanır. Kesit alan normaliyle düzleme yansıtılan merkezler metre
+cinsinden mesh-local uzaydadır. Kesit yarıçapının %5’inden fazla düzlem dışı
+sapma, çökük kesit ve ortak köşe reddedilir.
+
+`nativeLoopChain` omuz → dirsek ve dirsek → bilek için iki +Y yönlü rest
+kemiği oluşturur. Bilek Forearm ucudur. Taslak, sabit kemik ID’leri ile
+bind kaydını hesaplar. Viewport aynı kaynağı rest görünümünde kullanır.
+Onay tek model komutudur. Kaynak/nesne/görev değişikliği, Esc ve Cancel
+taslağı kapatır. Mevcut kemiklerin pozları, ağırlıkları ve corrective
+kayıtları korunur. İlk bağ ağırlıksızdır. Mesafeye göre dağıtım Weights’ta
+açık bir eylemdir. Üç veya daha fazla kesit içeren yerel bir Sphere ile
+akış denenebilir.
+
+`NativeSkinSource.fkHelperBoneIds` isteğe bağlıdır. Kemiğin kimliği aynı
+Skin içinde helper kimliğidir. Skeleton tek kemiğe veya seçili daldaki
+kemiklere helper atar. Viewport işareti kemiği seçer. Helper XYZ dönüşü
+var olan `poseDelta.rotation` alanını düzenler ve aynı FK/LBS
+değerlendiricisiyle geometriye uygulanır. Poz önizlemesi ve Commit rig
+mevcut komut geçmişini kullanır. Portable kaynak ve sahne kopyası
+bağları taşır. GLB, mevcut native Skin aktarım sözleşmesine göre
+pozlanmış mesh’i aktarır.
+
+İlk dilim düzenlenebilir yerel primitive topolojisini kapsar. GLB
+içe alımındaki iskelet ve skin revizyonu mevcut akışındadır. Yerel kol
+örneği A8’de üç kesit, iki kemik, FK, Cancel, Undo/Redo, Apply ve yeniden
+açma ile doğrulanır.
+
 ## 13. A3 Weight Paint
 
 Animation → Weights, mevcut Skin satırı taşıyan yerel primitive'i düzenler.
