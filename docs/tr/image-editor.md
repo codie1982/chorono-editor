@@ -319,6 +319,24 @@ const painted = editImageDocument(source, {
 
 ## Kabul ve tekrar çalıştırma
 
+### v0.6.2 — Texture Mode kılavuzları ve snap
+
+Doğrulanan kaynak `6016e3dd` (`codex/editor-v0.6.2-texture-tools`).
+
+- Üretim `/texture` ekranında Chrome ile iki cetvelden kılavuz ekleme,
+  Escape ile iptal, mevcut kılavuzu sürükleme, kilit ve görünürlük,
+  tek adım Undo/Redo ve kalıcı kimlikler doğrulandı.
+- Dikdörtgen ve Lasso seçimi ile seçili piksel taşıma kılavuzlara yapıştı.
+  Yakalama işareti, kapatma düğmesi, gizli ve kilitli kılavuzların davranışı
+  ve zoom/pan sonrası sabit ekran toleransı denetlendi.
+- Kılavuzlar iki sprite karesinde ortak kaldı. Kaynak kaydet/aç sonrası çizgiler
+  ve kimlikler korundu. PNG pikselleri ve 850 px genişlikte görünüm kontrol
+  edildi.
+- 2D editörün seçim, cetvel ve kılavuz kabulündeki **19 kontrol** geçti.
+  Texture Mode Lasso, Wand, Flood Fill, pano ve sprite akışları tekrar
+  çalıştırıldı. `npm test -- --maxWorkers=4 --testTimeout=15000` **615 dosya
+  ve 4385 test** ile geçti. `npm run mcp:build` ve `npm run build` tamamlandı.
+
 ### v0.6.2 — Texture Mode cetvelleri
 
 Doğrulanan kaynak `5110716c` (`codex/editor-v0.6.2-texture-tools`).
