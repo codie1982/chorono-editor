@@ -590,3 +590,11 @@ testi beşinci türün capability/dispatch/Undo/portable sözleşmesini doğrula
 Üretim detay editörü fixture'ında preview/iptal/geçersiz fractional level,
 local/main Undo/Redo, crease capture/sharpness, disable, Collapse/Undo,
 refined face picking, kaydet/aç ve 18799 bayt uyarısız raster incelendi.
+
+Q1-F ilk Subdivision kabulü `f36aa852` kaynak commit'ine bağlandı. Tam 655
+dosya / 4583 test, TypeScript, MCP build, production build ve kardeş paket
+compatibility kontrolü geçti. Gerçek UI/Undo/portable/raster kabulü tamamlandı.
+Electron smoke eksik Playwright bağımlılığı nedeniyle uygulama açılmadan
+durdu; bu checkout'ta paket uygulama da yok. Functional kabul p50/p95 veya
+heap/GPU benchmark içermez. Ayrıntılar
+[Subdivision kabul kaydında](../../../../docs/acceptance/model3d-q1-f-subdivision.json).
