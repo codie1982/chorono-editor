@@ -11,11 +11,13 @@
     },
     {
       "id": "Q1-F-Shell",
-      "status": "in-progress"
+      "status": "accepted",
+      "sourceCommit": "c84e71178061a4434fdf073e52f09e03f141d8d9",
+      "acceptance": "model3d-shell.json"
     },
     {
       "id": "Q1-F-Bevel",
-      "status": "pending"
+      "status": "in-progress"
     },
     {
       "id": "OBJ-SNAP-3D-001",
