@@ -59,11 +59,11 @@ export function relaxModelUv({ topology, faceIds, aspect, pins, options, world, 
   let points = regions.map(region => region.startingPoints)
   const validate = (candidate: typeof points) => validateUnwrappedUv(regions.flatMap((region, i) => region.layout(candidate[i])), obstacles)
   validate(points)
-  const energy = (candidate: typeof points) => regions.reduce((sum, region, i) => sum + region.energy(candidate[i]), 0)
+  const energy = (candidate: typeof points) => regions.reduce((sum, region, i) => sum + region.fit.energy(candidate[i]), 0)
   const before = energy(points)
   let after = before, passes = 0, limited = false
   for (; passes < iterations; passes++) {
-    const proposal = regions.map((region, i) => region.propose(points[i]))
+    const proposal = regions.map((region, i) => region.fit.propose(points[i]))
     let accepted = false
     for (let step = strength; step >= strength / 256; step /= 2) {
       const trial = points.map((group, i) => group.map((point, j): UvPoint => {

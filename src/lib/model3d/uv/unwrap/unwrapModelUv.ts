@@ -1,16 +1,24 @@
 import { validUvPin, type UvPin, type UvPoint } from '../modelUvChannels'
 import type { UvTopology } from '../uvTopology'
-import { extractUvDiskCharts, type UvDiskChart } from './uvDiskCharts'
+import { extractUvDiskCharts, uvChartLayout, type UvDiskChart } from './uvDiskCharts'
 import { PreparedLscmChart } from './solveLscm'
 import { solveConvexUv } from './solveConvexUv'
 import { solveAbfAngles } from './solveAbfAngles'
+import { solveArapUv } from './solveArapUv'
 import { squareUvMetric } from '../squareUvMetric'
 import type { UvSolveQuality } from './sparseLeastSquares'
 import { validateUnwrappedUv, type UvLayoutTriangle } from '../validateUvLayout'
 
-export type UvUnwrapMethod = 'automatic' | 'lscm' | 'abf++' | 'convex'
+export type UvUnwrapMethod = 'automatic' | 'lscm' | 'abf++' | 'arap' | 'convex'
 type ChartMethod = Exclude<UvUnwrapMethod, 'automatic'>
-type ChartSolution = ReturnType<PreparedLscmChart['solve']> & { chart: UvDiskChart; method: ChartMethod }
+interface ChartSolution {
+  readonly chart: UvDiskChart
+  readonly method: ChartMethod
+  readonly points: readonly UvPoint[]
+  readonly pinned: boolean
+  readonly iterations: number
+  readonly converged: boolean
+}
 
 export interface UvUnwrapScope {
   readonly topology: UvTopology
@@ -69,6 +77,8 @@ export class PreparedUvUnwrap {
       return { chart, method: 'convex', ...solveConvexUv(chart, pins, this.metric) }
     }
     if (method === 'abf++') return this.solveAbf(pins, quality)
+    if (method === 'arap') return this.accept(this.charts.map(({ chart, solver }) =>
+      ({ chart, method, ...solveArapUv(chart, solver, pins, this.metric, quality) })))
     if (method !== 'automatic') return this.accept(this.charts.map((_, index) => method === 'lscm' ? lscm(index) : convex(index)))
 
     const conformal = this.charts.map((_, index) => {
@@ -83,7 +93,7 @@ export class PreparedUvUnwrap {
       const mixed = conformal.map((solution, index) => {
         if (!(solution instanceof Error)) {
           try {
-            validateUnwrappedUv(chartTriangles(solution.chart, solution.points))
+            validateUnwrappedUv(uvChartLayout(solution.chart, solution.points))
             return solution
           } catch { /* Replace the invalid chart with a convex seed. */ }
         }
@@ -122,7 +132,7 @@ export class PreparedUvUnwrap {
     for (const { chart, points, pinned, method, iterations: steps } of solutions) {
       const placed = pinned ? points : fitChart(points, cell++, columns, rows)
       chart.vertices.forEach((refs, i) => { for (const corner of refs) corners[corner.id] = placed[i] })
-      for (const triangle of chartTriangles(chart, placed)) triangles.push(triangle)
+      for (const triangle of uvChartLayout(chart, placed)) triangles.push(triangle)
       iterations += steps
       if (method === 'convex') convexCharts++
     }
@@ -131,11 +141,6 @@ export class PreparedUvUnwrap {
     return { corners, cuts: this.cuts, chartCount: solutions.length, convexCharts, iterations,
       converged: solutions.every(solution => solution.converged) }
   }
-}
-
-/** Read oriented triangles from detached UV coordinates in source face order. */
-function chartTriangles(chart: UvDiskChart, points: readonly UvPoint[]): UvLayoutTriangle[] {
-  return chart.triangles.map(({ indices: [a, b, c], faceId }) => ({ faceId, uv: [points[a], points[b], points[c]] }))
 }
 
 /** Fit a free chart to an inset grid cell with one uniform UV scale. */

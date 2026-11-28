@@ -1,5 +1,6 @@
-import type { UvWinding } from '../modelUvChannels'
+import type { UvPoint, UvWinding } from '../modelUvChannels'
 import { uvEdgeConnected, type UvCorner, type UvEdgeUse, type UvFace, type UvTopology } from '../uvTopology'
+import type { UvLayoutTriangle } from '../validateUvLayout'
 
 export type UvTriangle = readonly [number, number, number]
 
@@ -16,6 +17,12 @@ export interface UvDiskChart extends UvChart {
 export interface UvEditRegion extends UvChart {
   readonly boundary: ReadonlySet<number>
   readonly selectionBorder: ReadonlySet<number>
+}
+
+/** Read oriented triangles from detached chart vertex UVs, preserving
+ * source-face order and ignoring the winding of the previous layout. */
+export function uvChartLayout(chart: UvChart, points: readonly UvPoint[]): UvLayoutTriangle[] {
+  return chart.triangles.map(({ indices: [a, b, c], faceId }) => ({ faceId, uv: [points[a], points[b], points[c]] }))
 }
 
 interface Join {

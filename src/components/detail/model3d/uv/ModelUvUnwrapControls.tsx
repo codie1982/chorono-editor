@@ -44,6 +44,7 @@ export function ModelUvUnwrapControls({ topology, channel, selection, projection
         <option value="automatic">Automatic (LSCM + convex)</option>
         <option value="lscm">LSCM</option>
         <option value="abf++">ABF++</option>
+        <option value="arap">ARAP</option>
         <option value="convex">Convex (Tutte)</option>
       </select>
     </label>
@@ -88,6 +89,7 @@ export function ModelUvUnwrapControls({ topology, channel, selection, projection
     {unwrap.result && <div role="status" className={styles.muted}>
       {unwrap.result.chartCount} {unwrap.result.chartCount === 1 ? 'chart' : 'charts'} · {unwrap.result.cuts.length} cuts · {unwrap.result.iterations} iterations
       {unwrap.result.convexCharts > 0 && <> · {unwrap.result.convexCharts} convex</>}
+      {!unwrap.result.converged && <> · Last valid layout</>}
     </div>}
     <div className={styles.uvActions}>
       {live.state ? <>

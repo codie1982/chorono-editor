@@ -107,6 +107,10 @@ describe('pinned LSCM unwrap', () => {
     expect(opened).toEqual(unwrapModelUv({ ...options, method: 'convex' }))
     expect(opened.cuts).toEqual(result.cuts)
     expect(Object.keys(opened.corners)).toHaveLength(rings * sides * 4)
+    const arap = unwrapModelUv({ ...options, method: 'arap' })
+    expect(arap.cuts).toEqual(opened.cuts)
+    expect(Object.keys(arap.corners)).toHaveLength(Object.keys(opened.corners).length)
+    expect(arap.corners).not.toEqual(opened.corners)
   })
 
   it('keeps hard and soft pins in the convex square-texel solve', () => {
@@ -168,10 +172,30 @@ describe('pinned LSCM unwrap', () => {
 })
 
 
-describe('ABF++ unwrap', () => {
-  it('reconstructs a developable chart in rectangular texels with exact and weighted pin targets', () => {
+/** One curved disk with alternating diagonals and a welded square source UV. */
+function curvedUvDisk() {
+  const size = 6, vertices: UvPosition[] = [], triangles: number[][] = []
+  for (let j = 0; j <= size; j++) for (let i = 0; i <= size; i++) {
+    const x = i * 2 / size - 1, y = j * 2 / size - 1
+    vertices.push([x, y, 1.2 * (x * x + .72 * y * y + .32 * x * y) + .12 * x])
+    if (i === size || j === size) continue
+    const a = j * (size + 1) + i, b = a + 1, d = a + size + 1, c = d + 1
+    triangles.push(...((i + j) % 2 ? [[a, b, d], [b, c, d]] : [[a, b, c], [a, c, d]]))
+  }
+  const mesh = meshFaces(vertices, triangles)
+  return (solved?: Readonly<Record<string, UvPoint>>) => {
+    const samples = Object.fromEntries(mesh.flatMap(face => face.corners.map(corner => {
+      const [x, y] = corner.position
+      return [corner.vertexId, solved?.[corner.id] ?? ([(x + 1) / 2, (y + 1) / 2] as const)]
+    })))
+    return buildUvTopology(mesh, { id: 'uv_test', set: 0, name: 'UV0', points: samples }, corner => corner.vertexId)
+  }
+}
+
+describe('P5 unwrap profiles', () => {
+  it.each(['abf++', 'arap'] as const)('%s reconstructs a developable chart in rectangular texels with exact and weighted pins', method => {
     const source = topology(meshFaces(positions, [[0, 1, 2, 3]]))
-    const request = { topology: source, faceIds: ['f0'], autoCut: false, aspect: [2048, 1024] as const, method: 'abf++' as const }
+    const request = { topology: source, faceIds: ['f0'], autoCut: false, aspect: [2048, 1024] as const, method }
     const pins = { c0: { uv: [.125, .25] as const }, c1: { uv: [.625, .25] as const } }
     const result = unwrapModelUv({ ...request, pins })
     expect(result.corners.c0).toEqual(pins.c0.uv)
@@ -187,22 +211,7 @@ describe('ABF++ unwrap', () => {
   })
 
   it('closes angle and length constraints on a curved disk and limits high-percentile distortion', () => {
-    const size = 6, vertices: UvPosition[] = [], triangles: number[][] = []
-    for (let j = 0; j <= size; j++) for (let i = 0; i <= size; i++) {
-      const x = i * 2 / size - 1, y = j * 2 / size - 1
-      vertices.push([x, y, 1.2 * (x * x + .72 * y * y + .32 * x * y) + .12 * x])
-      if (i === size || j === size) continue
-      const a = j * (size + 1) + i, b = a + 1, d = a + size + 1, c = d + 1
-      triangles.push(...((i + j) % 2 ? [[a, b, d], [b, c, d]] : [[a, b, c], [a, c, d]]))
-    }
-    const mesh = meshFaces(vertices, triangles)
-    const read = (solved?: Readonly<Record<string, UvPoint>>) => {
-      const samples = Object.fromEntries(mesh.flatMap(face => face.corners.map(corner => {
-        const [x, y] = corner.position
-        return [corner.vertexId, solved?.[corner.id] ?? [(x + 1) / 2, (y + 1) / 2]]
-      })))
-      return buildUvTopology(mesh, { id: 'uv_test', set: 0, name: 'UV0', points: samples }, corner => corner.vertexId)
-    }
+    const read = curvedUvDisk()
     const source = read(), faceIds = Array.from(source.faces.keys())
     const [chart] = extractUvDiskCharts(source, faceIds, false).charts
     const { angles, iterations } = solveAbfAngles(chart)
@@ -234,5 +243,23 @@ describe('ABF++ unwrap', () => {
     expect(after.overlap).toMatchObject({ complete: true, pairs: [] })
     expect(after.faces.every(face => !face.issues.length)).toBe(true)
     expect(after.anisotropy!.p95).toBeLessThan(before.anisotropy!.p95)
+  })
+
+  it('ARAP reduces high-percentile area distortion without adding seams or invalid triangles', () => {
+    const read = curvedUvDisk()
+    const source = read(), faceIds = Array.from(source.faces.keys())
+    const request = { topology: source, faceIds, autoCut: false, pins: {} }
+    const lscm = unwrapModelUv({ ...request, method: 'lscm' })
+    const arap = unwrapModelUv({ ...request, method: 'arap' })
+    const report = (result: typeof arap) => inspectUvQuality({
+      topology: read(result.corners), faceIds, resolution: [1024, 1024], anisotropyLimit: 1.2,
+    })
+    const before = report(lscm), after = report(arap)
+    expect(arap.iterations).toBeGreaterThan(lscm.iterations)
+    expect(arap.cuts).toEqual(lscm.cuts)
+    expect(arap.chartCount).toBe(1)
+    expect(after.overlap).toMatchObject({ complete: true, pairs: [] })
+    expect(after.faces.every(face => !face.issues.length)).toBe(true)
+    expect(after.areaDistortion!.p95).toBeLessThan(before.areaDistortion!.p95)
   })
 })

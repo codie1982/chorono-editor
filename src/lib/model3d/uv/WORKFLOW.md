@@ -1099,3 +1099,50 @@ hatası ise GLB'deki çizim sırasındaki 864 köşe örneğinden hesaplandı.
 GLB'de geometri ve draw sırası eşleşti. Her profil kendi UV
 koordinatlarını ve Checker dokusunu taşıdı. Tam regresyonda 649
 dosyada 4.529 test geçti. MCP ve üretim derlemeleri tamamlandı.
+
+## P5 dördüncü teslim · ARAP açılım profili
+
+**UV → Unwrap method → ARAP** seç, **Preview unwrap** ile sonucu
+incele ve **Apply unwrap** ile seçili yüzlere yaz. **Cancel unwrap**
+önizlemeyi siler. **Stop unwrap** özel Worker'ı durdurur.
+
+ARAP, doğrulanmış LSCM başlangıcından hareket eder. Bu başlangıç
+geçersizse aynı pinlerle konveks Tutte açılımını dener. Her üçgenin
+en yakın yön koruyan dönüşünü hesaplar ve ortak köşe koordinatlarını
+seyrek sistemle günceller. `UvLocalGlobalSystem`, Relax ve ARAP'ın
+kare texel uzayındaki gradyanlarını, dönüş hedeflerini ve pin
+eliminasyonunu yürütür. Referans ölçeği başlangıç adasının UV alanı
+ile yüzey alanından türetilir. Hard pinler sabit, soft pinler
+ağırlıklı kalır. Serbest adanın yalnız çeviri serbestliği sabitlenir.
+[Liu vd., §§4.3–4.5](https://cs.harvard.edu/~sjg/papers/arap.pdf)
+
+Enerjiyi düşüren aday adım yön ve çakışma denetiminden geçer.
+Geçersiz adım küçültülür. 96 geçiş bütçesine veya geometrik sınıra
+ulaşıldığında **Last valid layout** son geçerli adayı sunar. Ortak
+açılım işlemi seçili adaların yerleşimini tekrar doğrular.
+
+P5 ABF++ karşılaştırmasının aynı portatif projesi kullanıldı.
+Chromium'daki editörün üretim derlemesinde 169 vertex ve 288
+üçgen, 1024 × 1024 ölçüm çözünürlüğü, aynı dış sınır ve pinsiz
+koşullarda açıldı. Üç yöntem de bir ada ve sıfır ek kesim üretti.
+
+| Ölçüm | LSCM | ABF++ | ARAP |
+| --- | ---: | ---: | ---: |
+| Anizotropi ortancası | 1,162× | 1,212× | 1,355× |
+| Anizotropi P95 | 1,395× | 1,349× | 1,737× |
+| Alan bozulması ortancası | 1,829× | 1,868× | 1,196× |
+| Alan bozulması P95 | 9,367× | 9,014× | 1,916× |
+| Göreli açı hatası RMS | %10,012 | %9,057 | %24,177 |
+| Göreli kenar uzunluğu hatası RMS | %46,847 | %42,356 | %20,669 |
+| Yüz sorunu | 0 | 0 | 0 |
+| Çakışan yüz çifti | 0 | 0 | 0 |
+
+Anizotropi, alan ve geçerlilik değerleri UV Quality panelinden alındı.
+Göreli açı hatası GLB'nin 864 üçgen köşesinden hesaplandı. Kenar
+hatasında GLB'deki çizim sırasının kenarlarına en küçük karelerle tek
+bir ölçek uyduruldu ve göreli hatanın RMS değeri hesaplandı.
+
+Checker önizlemesi, Apply, Cancel, Undo ve Redo üç profilde de
+doğrulandı. Üç GLB'nin üçgen konumları ve sırası aynı, UV değerleri
+profile özgü. 649 dosyada 4531 test geçti. MCP ve üretim
+derlemeleri tamamlandı.
