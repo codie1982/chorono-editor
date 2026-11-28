@@ -35,7 +35,8 @@ export function ModelRigTools({ task, tool, onTool, data, instanceId, nodes, joi
         : <p className={styles.muted}>Select a bone to expose its channels.</p>}
     </div>
   </fieldset>
-  const savedFace = data.content?.instances[instanceId]?.face
+  const instance = data.content?.instances[instanceId]
+  const savedFace = instance?.face
   const face = preview?.face ?? savedFace
   const faceJoints = modelFaceJointIds(face)
   const canReset = !!preview && (Object.keys(preview.rotations).length > 0 || Object.keys(preview.morphWeights).length > 0 || !!preview.ik || !!preview.face)
@@ -57,7 +58,7 @@ export function ModelRigTools({ task, tool, onTool, data, instanceId, nodes, joi
         <FaceRig nodes={nodes} face={face} preview={preview} onPreview={onPreview} />
       </>}
       {tool === 'ik' && <IkRig nodes={nodes} joint={joint} preview={preview} onPreview={onPreview}
-        faceJoints={faceJoints} saved={data.content?.instances[instanceId]?.rig?.ik} onSave={onSaveIk} />}
+        controlledJoints={[...faceJoints, ...Object.keys(instance?.jointRotations ?? {})]} saved={instance?.rig?.ik} onSave={onSaveIk} />}
     </fieldset>
   </section>
 }
@@ -104,9 +105,9 @@ function FaceRig({ nodes, face, preview, onPreview }: { nodes: readonly ModelNod
 
 /** Edit a temporary test. An explicit action saves the two-link setting to the
  * instance draft; turning off the preview reveals the saved pose. */
-function IkRig({ nodes, joint, preview, onPreview, saved, faceJoints, onSave }: {
+function IkRig({ nodes, joint, preview, onPreview, saved, controlledJoints, onSave }: {
   nodes: readonly ModelNodeInfo[]; joint?: ModelNodeInfo; preview?: ModelRigPreview; onPreview: PreviewEdit
-  saved?: ModelIkSettings; faceJoints: readonly string[]; onSave(next: ModelIkSettings | null): void
+  saved?: ModelIkSettings; controlledJoints: readonly string[]; onSave(next: ModelIkSettings | null): void
 }) {
   const parent = nodes.find(item => item.id === joint?.parentId && item.kind === 'Bone')
   if (!joint || !parent) return <p className={styles.muted}>Select a tip bone with a bone parent to test an IK chain.</p>
@@ -115,13 +116,13 @@ function IkRig({ nodes, joint, preview, onPreview, saved, faceJoints, onSave }: 
   const initial: ModelIkSettings = { tipId: joint.id, chainLength: supportsTwo ? 2 : 1, influence: 1,
     targetOffset: { x: .2, y: -.12, z: 0 }, poleOffset: { x: 0, y: 0, z: .45 } }
   const ik = test ?? (saved?.tipId === joint.id ? saved : initial)
-  const faceConflict = faceJoints.includes(parent.id) || ik.chainLength === 2 && !!parent.parentId && faceJoints.includes(parent.parentId)
+  const poseConflict = controlledJoints.includes(parent.id) || ik.chainLength === 2 && !!parent.parentId && controlledJoints.includes(parent.parentId)
   /** Commit an update only to the editor's test constraint. */
   const patch = (values: Partial<ModelIkSettings>) => onPreview(current => ({ ...current,
     ik: { ...(current.ik?.tipId === joint.id ? current.ik : ik), ...values },
   }))
   return <div className={styles.section}><h3>IK Constraint</h3>
-    <label className="flex items-center gap-2"><input type="checkbox" checked={!!test} disabled={faceConflict && !test} onChange={event => {
+    <label className="flex items-center gap-2"><input type="checkbox" checked={!!test} disabled={poseConflict && !test} onChange={event => {
       const enabled = event.target.checked
       onPreview(current => ({ ...current, ik: enabled ? ik : undefined }))
     }} />Preview IK</label>
@@ -139,11 +140,11 @@ function IkRig({ nodes, joint, preview, onPreview, saved, faceJoints, onSave }: 
       {axes.map(axis => <ModelNumber key={axis} label={`Pole ${axis.toUpperCase()}`} value={ik.poleOffset[axis]} min={-10} max={10} step={.01} disabled={!test}
         onChange={value => patch({ poleOffset: { ...ik.poleOffset, [axis]: value } })} />)}
     </div>}
-    {faceConflict && <p role="status" className={styles.muted}>A joint in this chain is mapped by Face Rig.</p>}
+    {poseConflict && <p role="status" className={styles.muted}>Face Rig or a local pose offset controls a joint in this chain.</p>}
     <p className={styles.muted}>Offsets use normalized rig units. Target starts at the tip, pole at the chain root.</p>
     {saved && <p role="status">Saved IK · {nodes.find(node => node.id === saved.tipId)?.name ?? saved.tipId}</p>}
     <div className="flex flex-wrap gap-2">
-      <button type="button" className={detailButton} disabled={faceConflict || test?.chainLength !== 2}
+      <button type="button" className={detailButton} disabled={poseConflict || test?.chainLength !== 2}
         onClick={() => { if (test) onSave(test) }}>{saved && saved.tipId !== joint.id ? 'Replace saved IK' : 'Save IK'}</button>
       {saved && <button type="button" className={detailButton} onClick={() => onSave(null)}>Remove saved IK</button>}
     </div>

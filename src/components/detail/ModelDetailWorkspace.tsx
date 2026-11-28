@@ -497,6 +497,8 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
     const inventory = selectedResource?.inventory
     if (!inventory || stale) return
     if (hasFaceBinding(settings)) withModelFace(inspectorData, instanceId, inventory, settings)
+    if (modelFaceJointIds(settings).some(id => instance?.jointRotations?.[id]))
+      throw new Error('Clear the local joint offset before binding this bone to Face Rig.')
     const ik = activeRigPreview?.ik
     if (ik) {
       const middle = inventory.nodes.find(node => node.id === ik.tipId)?.parentId

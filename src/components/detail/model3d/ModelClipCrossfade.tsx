@@ -10,6 +10,7 @@ const clipName = (clip: Timeline) => (clip as Timeline & { name?: string }).name
 /** Keep the optional two-clip preview in the existing Motion controls. The
  * destination, overlap and preview transport are transient editor state. */
 export function ModelClipCrossfade({ model }: { model: ModelClipEditor }) {
+  const [opened, setOpened] = useState(!!model.crossfade)
   const [toId, setToId] = useState('')
   const [ms, setMs] = useState(250)
   const { timeline, crossfade, durationMs, playback, editor } = model
@@ -26,7 +27,11 @@ export function ModelClipCrossfade({ model }: { model: ModelClipEditor }) {
   const destination = alternatives.find(item => item.id === toId) ?? alternatives[0]
   const max = Math.min(timeline.durationMs, destination.durationMs)
   const overlapMs = Math.min(ms, max)
-  return <details className="shrink-0 border-b border-slate-700/70 px-3 py-1 open:pb-2" onToggle={event => { if (crossfade && !event.currentTarget.open) model.endCrossfade() }}>
+  return <details className="shrink-0 border-b border-slate-700/70 px-3 py-1 open:pb-2" open={opened || active} onToggle={event => {
+    const open = event.currentTarget.open
+    setOpened(open)
+    if (active && !open) model.endCrossfade()
+  }}>
     <summary className="w-fit cursor-pointer rounded py-1 focus-visible:outline-2 focus-visible:outline-cyan-300">Crossfade</summary>
     {crossfade ? <div className="flex min-w-0 flex-wrap items-center gap-2 pt-1">
       <span className="min-w-0 break-words">{clipName(timeline)} → {clipName(crossfade.destination)}</span>
