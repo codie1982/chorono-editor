@@ -1,5 +1,5 @@
 import type { Asset } from '../../types'
-import type { LayeredImageDocument, ImageOperation } from './types'
+import { IMAGE_CLIP_VERTEX_LIMIT,type LayeredImageDocument } from './types'
 export const IMAGE_DOCUMENT_LIMITS = Object.freeze({dimension:2048,layers:64,frames:64,operations:10000,points:100000,sourceChars:12*1024**2})
 const record=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v)
 const finite=(v:unknown,min:number,max:number):v is number=>typeof v==='number'&&Number.isFinite(v)&&v>=min&&v<=max
@@ -9,33 +9,49 @@ function affine(value:unknown):boolean {
   return Array.isArray(value)&&value.length===6&&value.every(v=>finite(v,-1000000,1000000))
     &&Math.abs(value[0]*value[3]-value[1]*value[2])>=1e-9
 }
+/** Check finite cel vertices within the same coordinate limit as strokes. */
+function clipPoint(p:unknown):boolean {
+  return record(p)&&finite(p.x,-1000000,1000000)&&finite(p.y,-1000000,1000000)
+}
 function fail():never {throw new Error('Invalid or oversized layered image source.')}
 /** Validate untrusted document source before history, drawing or output. Limits
  * bound replay work; cyclic/missing parents, duplicate IDs and malformed masks
  * fail atomically. Empty documents/cels and transparent canvases are supported. */
 export function assertImageDocument(value:unknown):asserts value is LayeredImageDocument {
-  if(!record(value)||![1,2,3].includes(Number(value.schemaVersion))||typeof value.schemaVersion!=='number'||!id(value.id)||typeof value.name!=='string'||value.name.length>200
+  if(!record(value)||![1,2,3,4].includes(Number(value.schemaVersion))||typeof value.schemaVersion!=='number'||!id(value.id)||typeof value.name!=='string'||value.name.length>200
     ||!finite(value.width,1,2048)||!Number.isInteger(value.width)||!finite(value.height,1,2048)||!Number.isInteger(value.height)
     ||!finite(value.fps,1,60)||!Array.isArray(value.frames)||!value.frames.length||value.frames.length>64||!value.frames.every(id)
     ||new Set(value.frames).size!==value.frames.length||!Array.isArray(value.layers)||value.layers.length>64)fail()
-  const frames=new Set(value.frames as string[]),layers=new Map<string,Record<string,unknown>>(),ids=new Set<string>();let operations=0,points=0
+  const frames=new Set(value.frames as string[]),layers=new Map<string,Record<string,unknown>>(),ids=new Set<string>();let operations=0,points=0,clipVertices=0
   const cels=(input:unknown,mask=false)=>{
     if(!record(input))fail()
     for(const [frame,cel] of Object.entries(input)){
       if(!frames.has(frame)||!record(cel)||!Array.isArray(cel.operations))fail()
       for(const op of cel.operations){
         if(++operations>10000||!record(op)||!id(op.id)||ids.has(op.id))fail();ids.add(op.id)
-        if(op.clip!==undefined&&(!Array.isArray(op.clip)||op.clip.length!==4||!op.clip.every(p=>record(p)&&finite(p.x,-1000000,1000000)&&finite(p.y,-1000000,1000000))))fail()
+        if(op.clip!==undefined){
+          if(Array.isArray(op.clip)){
+            if(op.clip.length!==4||!op.clip.every(clipPoint))fail()
+          }else{
+            if(value.schemaVersion!==4||op.kind==='image'||!record(op.clip)
+              ||!Array.isArray(op.clip.rings)||!op.clip.rings.length||op.clip.rings.length>IMAGE_CLIP_VERTEX_LIMIT/3)fail()
+            let vertices=0
+            for(const ring of op.clip.rings){
+              if(!Array.isArray(ring)||ring.length<3||(vertices+=ring.length)>IMAGE_CLIP_VERTEX_LIMIT||!ring.every(clipPoint))fail()
+            }
+            if((clipVertices+=vertices)>IMAGE_DOCUMENT_LIMITS.points)fail()
+          }
+        }
         if(op.kind==='pixels'){
-          if(value.schemaVersion===1||mask||!Array.isArray(op.clip)||!record(op.delta)
+          if(value.schemaVersion===1||mask||op.clip===undefined||!record(op.delta)
             ||!finite(op.delta.x,-1000000,1000000)||!finite(op.delta.y,-1000000,1000000)||typeof op.copy!=='boolean'
-            ||op.matrix!==undefined&&(value.schemaVersion!==3||!affine(op.matrix)))fail()
+            ||op.matrix!==undefined&&((value.schemaVersion===1||value.schemaVersion===2)||!affine(op.matrix)))fail()
           continue
         }
         if(op.kind==='fill'){if(!['paint','erase'].includes(String(op.mode))||!/^#[0-9a-f]{6}$/i.test(String(op.color))||!finite(op.opacity,0,1))fail();continue}
         if(op.kind==='image'&&!mask){
           if(!id(op.assetId)||!finite(op.width,1,16384)||!finite(op.height,1,16384)
-            ||op.matrix!==undefined&&(value.schemaVersion!==3||!affine(op.matrix)))fail()
+            ||op.matrix!==undefined&&((value.schemaVersion===1||value.schemaVersion===2)||!affine(op.matrix)))fail()
           continue
         }
         if(op.kind!=='stroke'||!['paint','erase'].includes(String(op.mode))||!/^#[0-9a-f]{6}$/i.test(String(op.color))

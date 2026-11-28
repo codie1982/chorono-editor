@@ -1,10 +1,14 @@
 import { Matrix2D } from '../../geometry/Matrix2D'
-import type { LayeredImageDocument } from './types'
+import type { Vec2 } from '../../geometry/CoordinateSystem'
+import { ringContains } from '../../geometry/planar/contours'
+import type { ImageClip,ImageClipPath,LayeredImageDocument } from './types'
 import type { ImageEdit } from './operations'
 import { imageId } from './operations'
 import { imageLayerMatrix } from './coordinates'
 
-export interface ImageSelection { x:number;y:number;width:number;height:number }
+/** Pixel bounds in document space. An optional compound path carries the
+ * actual selected shape for clipping, hit tests and edit commands. */
+export interface ImageSelection { x:number;y:number;width:number;height:number;path?:ImageClipPath }
 
 /** Clamp a drag rectangle to document pixel edges, rounding outward. A click
  * without area clears the selection. Coordinates are document px, Y down;
@@ -19,30 +23,76 @@ export function imageSelectionFromDrag(start:{x:number;y:number},end:{x:number;y
  * or affine conversion to a rotated/nonuniformly scaled layer's local space. */
 export function imageSelectionPoints(r:ImageSelection){return [{x:r.x,y:r.y},{x:r.x+r.width,y:r.y},{x:r.x+r.width,y:r.y+r.height},{x:r.x,y:r.y+r.height}]}
 
+/** Find the visible, outward-rounded bounds of a document-space path. Rings
+ * keep their full geometry and are clipped by the caller's raster surface. */
+export function imageSelectionFromRings(rings:ImageClipPath['rings'],width:number,height:number):ImageSelection|null {
+  let left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity
+  for(const ring of rings)for(const point of ring){
+    left=Math.min(left,point.x);right=Math.max(right,point.x)
+    top=Math.min(top,point.y);bottom=Math.max(bottom,point.y)
+  }
+  if(!Number.isFinite(left))return null
+  const bounds=imageSelectionFromDrag({x:snapPixelEdge(left),y:snapPixelEdge(top)},
+    {x:snapPixelEdge(right),y:snapPixelEdge(bottom)},width,height)
+  return bounds?{...bounds,path:{rings}}:null
+}
+
+/** Close freehand samples with even-odd coverage. A single point or a
+ * collinear drag does not select any pixels. */
+export function imageLassoSelection(points:readonly Vec2[],width:number,height:number):ImageSelection|null {
+  if(points.length<3)return null
+  const [origin,second]=points
+  const dx=second.x-origin.x,dy=second.y-origin.y
+  if(points.every(point=>Math.abs(dx*(point.y-origin.y)-dy*(point.x-origin.x))<1e-9))return null
+  return imageSelectionFromRings([points],width,height)
+}
+
+/** Map the entire document selection into a paint, mask or cel coordinate
+ * space, preserving the legacy rectangle form and compound path parity. */
+export function imageSelectionClip(selection:ImageSelection,matrix:Matrix2D):ImageClip {
+  return selection.path?{rings:selection.path.rings.map(ring=>ring.map(point=>matrix.applyToPoint(point)))}
+    :imageSelectionPoints(selection).map(point=>matrix.applyToPoint(point))
+}
+
+/** Hit test a closed selection using the same ray parity as 2D Lasso. */
+export function imageSelectionContains(selection:ImageSelection,point:Vec2):boolean {
+  const {x,y,width,height,path}=selection
+  if(point.x<x||point.x>x+width||point.y<y||point.y>y+height)return false
+  return !path||path.rings.reduce((inside,ring)=>inside!==ringContains(ring,point),false)
+}
+
+/** Move temporary selection geometry by the same rounded document-pixel
+ * delta as the cel edit. The selection may extend beyond the document. */
+export function translateImageSelection(selection:ImageSelection,delta:Vec2):ImageSelection {
+  const x=Math.round(delta.x),y=Math.round(delta.y)
+  const path=selection.path&&{rings:selection.path.rings.map(ring=>ring.map(point=>({x:point.x+x,y:point.y+y})))}
+  return {...selection,x:selection.x+x,y:selection.y+y,path}
+}
+
 /** Build one source command for selected raster pixels. Translation is rounded
  * to document pixels, then mapped through the complete parent/layer affine.
  * Replay captures before clearing, so overlapping source/destination is safe.
  * Masks and group composites are separate targets and explicitly unsupported.
  * A zero translation returns null; invalid inputs fail before source changes. */
 export function imagePixelMoveEdit(document:LayeredImageDocument,layerId:string,frame:string,selection:ImageSelection,delta:{x:number;y:number},copy=false):ImageEdit|null{
-  if(![selection.x,selection.y,selection.width,selection.height,delta.x,delta.y].every(Number.isFinite)||selection.width<=0||selection.height<=0)throw new Error('Select a nonempty rectangle with a finite translation.')
+  if(![selection.x,selection.y,selection.width,selection.height,delta.x,delta.y].every(Number.isFinite)||selection.width<=0||selection.height<=0)throw new Error('Select a nonempty region with a finite translation.')
   const layer=document.layers.find(l=>l.id===layerId)
   if(!layer||layer.kind!=='raster')throw new Error('Choose a raster image layer to move pixels.')
   const offset={x:Math.round(delta.x),y:Math.round(delta.y)}
   if(!offset.x&&!offset.y)return null
   const inverse=imageLayerMatrix(document,layerId).invert()
-  return {kind:'operation',id:layerId,frame,mask:false,operation:{kind:'pixels',id:imageId(),clip:imageSelectionPoints(selection).map(p=>inverse.applyToPoint(p)),delta:inverse.applyToVector(offset),copy}}
+  return {kind:'operation',id:layerId,frame,mask:false,operation:{kind:'pixels',id:imageId(),clip:imageSelectionClip(selection,inverse),delta:inverse.applyToVector(offset),copy}}
 }
 
 export const IMAGE_SELECTION_SCALE_LIMITS={min:.01,max:8} as const
 
 /** Rotate clockwise in Y-down document pixels and scale about the rectangle's
- * center. Scale factors are positive, from 0.01 through 8. Conjugate the
+ * center of the selection bounds. Scale factors are positive, from 0.01 through 8. Conjugate the
  * document-space affine into raster-cel space, including parent transforms.
- * Returns the source edit and document-space preview corners, or null for an
+ * Returns the source edit and document-space preview rings, or null for an
  * identity transform. Source recipes and selection inputs are not mutated. */
 export function imagePixelTransformEdit(document:LayeredImageDocument,layerId:string,frame:string,
-  selection:ImageSelection,degrees:number,scaleX:number,scaleY:number):{edit:ImageEdit;outline:{x:number;y:number}[];bounds:ImageSelection|null}|null {
+  selection:ImageSelection,degrees:number,scaleX:number,scaleY:number):{edit:ImageEdit;outline:ImageClipPath['rings'];bounds:ImageSelection|null}|null {
   if(![selection.x,selection.y,selection.width,selection.height,degrees,scaleX,scaleY].every(Number.isFinite)
     ||selection.width<=0||selection.height<=0||Math.abs(degrees)>360
     ||![scaleX,scaleY].every(scale=>scale>=IMAGE_SELECTION_SCALE_LIMITS.min&&scale<=IMAGE_SELECTION_SCALE_LIMITS.max)){
@@ -55,12 +105,12 @@ export function imagePixelTransformEdit(document:LayeredImageDocument,layerId:st
   const transform=Matrix2D.translation(x,y).rotate(degrees).scale(scaleX,scaleY).translate(-x,-y)
   if(transform.isIdentity())return null
   const layer=imageLayerMatrix(document,layerId),inverse=layer.invert()
-  const corners=imageSelectionPoints(selection),outline=corners.map(point=>transform.applyToPoint(point))
-  const xs=outline.map(point=>snapPixelEdge(point.x)),ys=outline.map(point=>snapPixelEdge(point.y))
-  const bounds=imageSelectionFromDrag({x:Math.min(...xs),y:Math.min(...ys)},
-    {x:Math.max(...xs),y:Math.max(...ys)},document.width,document.height)
+  const rings=selection.path?.rings??[imageSelectionPoints(selection)]
+  const outline=rings.map(ring=>ring.map(point=>transform.applyToPoint(point)))
+  const visible=imageSelectionFromRings(outline,document.width,document.height)
+  const bounds=visible&&{...visible,path:selection.path?visible.path:undefined}
   return {outline,bounds,edit:{kind:'operation',id:layerId,frame,mask:false,operation:{
-    kind:'pixels',id:imageId(),clip:corners.map(point=>inverse.applyToPoint(point)),delta:{x:0,y:0},
+    kind:'pixels',id:imageId(),clip:imageSelectionClip(selection,inverse),delta:{x:0,y:0},
     copy:false,matrix:inverse.multiply(transform).multiply(layer).toArray()
   }}}
 }

@@ -71,22 +71,34 @@ tesliminde ilerler.
   transform** ile tek adımda uygula. **Cancel transform** veya Escape önizlemeyi
   iptal eder. Dönüşümden sonra dikdörtgen seçim, dönen parçanın tuval içindeki
   sınır kutusunu kapsar. Katman ve grup transform'ları ile maskeler korunur.
-- Seçim dikdörtgendir. Sıradaki seçim ve boyama araçları Lasso, Magic Wand ve
-  Flood Fill'dir. Tuval dışı pikseller mevcut raster sınırında kırpılır.
+- **Lasso (L)** serbest çizilen alanı kapatır. Seçimin içbükey çizgileri fırça,
+  dolgu, silme, pano ve seçili piksel dönüşümlerinde korunur. 2D ve Texture
+  Mode aynı `LassoPath` örnekleyicisini ve ortak nokta-içeride testini kullanır.
+- **Magic Wand (W)** tıklanan pikselden başlayarak aynı veya tolerans içindeki
+  rengi paylaşan dört yönlü komşuları seçer. Delikler ve ayrı adalar korunur.
+- **Flood Fill (G)** aynı bağlı bölgeyi geçerli Color ve Opacity ile doldurur.
+  Etkin seçim varsa sadece seçim içinden ulaşılabilen pikselleri doldurur.
+  Bir dolgu bir Undo adımıdır.
+- Magic Wand ve Flood Fill seçili raster katmanın o sprite karesindeki ham
+  RGBA piksellerini örnekler. Tolerans her renk ve alpha kanalı için 0–255
+  aralığındadır. Grup birleşimi, komşu katmanlar, maskeler ve onion skin
+  örneklemeye katılmaz. Bir seçim sınırı varsa Flood Fill piksel kapsamının
+  en az yarısını seçili kabul eder.
 
-**Kaynak sürümü ve devralma.** Düz seçili piksel taşıma belgeyi v2'ye, afin
-yapıştırma ve dönüşüm gerektiğinde belgeyi v3'e yükseltir. Okuyucu v1/v2/v3
-belgeleri kabul eder. Standalone paket zarfı v1'dir ve yapıştırılmış PNG'leri
-kaynak varlıkları olarak base64 ile içerir. Texture Mode panosunun kendisi
-tarayıcı sayfası yenilenince boşalır. Sahne playback'i düz image/sprite
-varlığını kullanır.
+**Kaynak sürümü ve devralma.** Düz seçili piksel taşıma belgeyi v2'ye,
+afin yapıştırma ve dönüşüm gerektiğinde v3'e, bileşik seçim sınırı
+kullanan düzenlemeler v4'e yükseltir. Okuyucu v1–v4 belgeleri kabul eder.
+Standalone paket zarfı v1'dir ve yapıştırılmış PNG'leri gömülü kaynak
+varlığı olarak içerir. Texture Mode panosu tarayıcı sayfası yenilenince
+boşalır. Sahne playback'i düz image/sprite varlığını kullanır.
 
 `selection.ts` belge seçimini local clip, delta ve gerekirse matrise
 dönüştürür. `renderPixelMove.ts` ortak yüzey havuzuyla yakalama, silme ve
-birleştirme yapar. `clipboard.ts` ham cel'i belge piksel boyutunda kesip
-kodlamak için aynı compositor ve ortak çıktı bütçesini kullanır. Yapıştırma
-PNG'yi kaynak varlığı olarak saklar. Geçmişteki tarifler PNG kimliğine bakar
-ve yoğun piksel buffer'ı saklamaz.
+birleştirme yapar. `clipboard.ts` aynı compositor ve çıktı bütçesiyle seçili
+bölgeyi PNG olarak kodlar. `sampleRasterRegion.ts` aktif cel'i geçici bir
+yüzeye açar. Sınır izleme ve renk eşleşmesi `connectedPixels.ts` içindedir.
+Kaydedilen tarif, seçili bölgenin halkalarını saklar. Magic Wand seçimi ve
+örnekleme buffer'ları geçici kalır.
 
 
 ## Kullanım
@@ -262,10 +274,10 @@ const painted = editImageDocument(source, {
   sınırıyla kabul edilir. Portable package en çok 48 MiB input, 32 Mi karakter;
   tek embed edilen dosya ortak 16 MiB sınırındadır. Fiziksel process RAM tavanı
   iddia edilmez. Kullanılmayan geçmişler URL pinlerini bırakır.
-- Dikdörtgen seçim boyama/silme/dolgu ve seçili raster piksel taşıma/kopyalama
-  sınırıdır. Pano, döndürme ve ölçekleme raster cel içeriğinde çalışır. Move
-  layer bütün katmanı/maskeyi taşır. Lasso, Magic Wand, Flood Fill, warp ve
-  PSD bu profilin dışındadır.
+- Dikdörtgen, Lasso ve Magic Wand seçim sınırları fırça, silgi, dolgu ve
+  seçili piksel işlemlerinde kullanılabilir. Move layer bütün katmanı veya
+  maskeyi taşır. Bileşik sınırlar işlem başına 32.768 ve kaynak belge başına
+  100.000 köşe ile sınırlıdır. Warp ve PSD ayrı teslimlerdir.
 - Katman ve grup scratch alanı tuval boyutuyla sınırlı; dışarıdaki pikseli sonra
   geri getiren sonsuz tuval veya sınır dışı group içerik tutulmaz.
 - PNG/JPEG/WebP/AVIF içe aktarılır; alfa maskesi kıvrım çizim kaynağıdır.

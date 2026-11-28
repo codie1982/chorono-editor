@@ -41,7 +41,9 @@ export function editImageDocument(source:LayeredImageDocument,edit:ImageEdit):La
       if(edit.mask&&!layer.mask)throw new Error('Add a layer mask first.')
       const cels=edit.mask?layer.mask!.cels:layer.cels,cel=cels[edit.frame]??{operations:[]},updated={...cels,[edit.frame]:{operations:[...cel.operations,edit.operation]}}
       replace(edit.mask?{mask:{...layer.mask!,cels:updated}}:{cels:updated})
-      if((edit.operation.kind==='image'||edit.operation.kind==='pixels')&&edit.operation.matrix)next={...next,schemaVersion:3}
+      const op=edit.operation
+      if(op.kind!=='image'&&op.clip&&'rings' in op.clip)next={...next,schemaVersion:4}
+      else if(source.schemaVersion<3&&(op.kind==='image'||op.kind==='pixels')&&op.matrix)next={...next,schemaVersion:3}
       else if(edit.operation.kind==='pixels'&&source.schemaVersion===1)next={...next,schemaVersion:2}
       break}
     case 'mask':{writable();if(!layer)throw new Error('Select a layer.')

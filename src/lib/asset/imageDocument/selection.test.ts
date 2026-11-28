@@ -1,6 +1,6 @@
 import { describe,it,expect } from 'vitest'
 import { newImageDocument,editImageDocument } from './operations'
-import { imagePixelMoveEdit,imagePixelTransformEdit,imageSelectionFromDrag,imageSelectionPoints } from './selection'
+import { imageLassoSelection,imageSelectionContains,translateImageSelection,imagePixelMoveEdit,imagePixelTransformEdit,imageSelectionFromDrag,imageSelectionPoints } from './selection'
 import { Matrix2D } from '../../geometry/Matrix2D'
 import { imageLayerMatrix } from './coordinates'
 import { assertImageDocument } from './validation'
@@ -23,6 +23,7 @@ describe('image pixel selection',()=>{
     if(edit.kind!=='operation'||edit.operation.kind!=='pixels')throw new Error('Missing pixel edit')
     const matrix=imageLayerMatrix(source,id),delta=matrix.applyToVector(edit.operation.delta)
     expect(delta.x).toBeCloseTo(8,10);expect(delta.y).toBeCloseTo(-4,10)
+    if('rings' in edit.operation.clip)throw new Error('Expected a legacy rectangle')
     edit.operation.clip.forEach((point,i)=>{const actual=matrix.applyToPoint(point),expected=imageSelectionPoints(selection)[i];expect(actual.x).toBeCloseTo(expected.x,10);expect(actual.y).toBeCloseTo(expected.y,10)})
     expect(edit.operation.copy).toBe(true)
   })
@@ -69,11 +70,12 @@ describe('image pixel selection',()=>{
     const {edit,outline,bounds}=imagePixelTransformEdit(source,raster.id,frame,rect,90,2,.5)!
     if(edit.kind!=='operation'||edit.operation.kind!=='pixels'||!edit.operation.matrix)throw new Error('Missing affine edit')
     const layer=imageLayerMatrix(source,raster.id),local=new Matrix2D(...edit.operation.matrix)
+    if('rings' in edit.operation.clip)throw new Error('Expected a legacy rectangle')
     const actual=layer.applyToPoint(local.applyToPoint(edit.operation.clip[0]))
     expect(actual.x).toBeCloseTo(33,10)
     expect(actual.y).toBeCloseTo(18,10)
-    expect(outline[0].x).toBeCloseTo(actual.x,10)
-    expect(outline[0].y).toBeCloseTo(actual.y,10)
+    expect(outline[0][0].x).toBeCloseTo(actual.x,10)
+    expect(outline[0][0].y).toBeCloseTo(actual.y,10)
     expect(bounds).toEqual({x:27,y:18,width:6,height:40})
     const next=editImageDocument(source,edit)
     expect(next.schemaVersion).toBe(3)
@@ -98,6 +100,24 @@ describe('image pixel selection',()=>{
       expect(reopened.document).toEqual(next)
       expect(reopened.assets[0]).toMatchObject(asset)
     }finally{lease.release()}
+  })
+
+  it('keeps an open freehand path as a closed compound clip through v4 edits',()=>{
+    const points=[{x:1,y:1},{x:9,y:1},{x:9,y:3},{x:3,y:3},{x:3,y:9},{x:1,y:9}]
+    const lasso=imageLassoSelection(points,24,24)!
+    expect(imageLassoSelection([{x:0,y:0},{x:1,y:1},{x:2,y:2}],24,24)).toBeNull()
+    expect(imageSelectionContains(lasso,{x:2,y:8})).toBe(true)
+    expect(imageSelectionContains(lasso,{x:8,y:8})).toBe(false)
+    const shifted=translateImageSelection(lasso,{x:2,y:4})
+    expect(imageSelectionContains(shifted,{x:4,y:12})).toBe(true)
+    expect(imageSelectionContains(shifted,{x:10,y:12})).toBe(false)
+    const source=newImageDocument(24,24),id=source.layers[0].id,frame=source.frames[0]
+    const moved=editImageDocument(source,imagePixelMoveEdit(source,id,frame,lasso,{x:2,y:4})!)
+    expect(moved.schemaVersion).toBe(4)
+    expect(()=>assertImageDocument({...moved,schemaVersion:3})).toThrow()
+    const rotate=imagePixelTransformEdit(moved,id,frame,shifted,90,1,1)!
+    expect(rotate.bounds?.path?.rings).toEqual(rotate.outline)
+    expect(editImageDocument(moved,rotate.edit).schemaVersion).toBe(4)
   })
 
 })

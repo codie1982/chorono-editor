@@ -3,7 +3,7 @@ import { renderSurfacePool,type CanvasSurfaceProvider } from '../../render/resou
 import { layerTransformMatrix } from '../../geometry/layerTransformMatrix'
 import { invertMaskAlpha } from '../../mask/invertMaskAlpha'
 import { imageBrushDabs } from './brush'
-import { clipImagePolygon } from './renderGeometry'
+import { clipImageRegion } from './renderGeometry'
 import { renderImagePixelMove } from './renderPixelMove'
 /** Native Canvas2D document compositor; input is already validated source.
  * Coordinates are fixed canvas px, Y down. Every layer/group is isolated for
@@ -79,11 +79,11 @@ export class ImageDocumentRenderer {
         continue
       }
       if(op.kind==='fill'){
-        target.save();try{clipImagePolygon(target,op.clip);target.globalAlpha=op.opacity;target.globalCompositeOperation=op.mode==='erase'?'destination-out':'source-over';target.fillStyle=mask?'#ffffff':op.color;target.fillRect(0,0,document.width,document.height)}finally{target.restore()};continue
+        target.save();try{clipImageRegion(target,op.clip);target.globalAlpha=op.opacity;target.globalCompositeOperation=op.mode==='erase'?'destination-out':'source-over';target.fillStyle=mask?'#ffffff':op.color;target.fillRect(0,0,document.width,document.height)}finally{target.restore()};continue
       }
       const stroke=this.surfaces.acquire(document.width,document.height)
       try{
-        const c=stroke.context;c.clearRect(0,0,document.width,document.height);c.save();clipImagePolygon(c,op.clip);c.globalAlpha=op.flow
+        const c=stroke.context;c.clearRect(0,0,document.width,document.height);c.save();clipImageRegion(c,op.clip);c.globalAlpha=op.flow
         imageBrushDabs(op,p=>{
           if(++samples.count>250000)throw new RangeError('Image frame exceeds 250,000 brush samples.')
           const radius=Math.max(.05,op.size*p.pressure/2),color=mask?'#ffffff':op.color

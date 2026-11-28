@@ -28,6 +28,7 @@ export function ImageEditorWorkspace({asset,assets=[],editor,onClose,onApplied,i
   const abort=useRef(new AbortController()),root=useRef<HTMLElement>(null),openInput=useRef<HTMLInputElement>(null),imageInput=useRef<HTMLInputElement>(null)
   const [selected,setSelected]=useState(doc.layers[0]?.id??''),[frame,setFrame]=useState(doc.frames[0]),[target,setTarget]=useState<'paint'|'mask'>('paint')
   const [tool,setTool]=useState<ImageTool>('brush'),[brush,setBrush]=useState<ImageBrushSettings>({size:24,opacity:1,flow:1,hardness:1,color:'#2288ee'})
+  const [tolerance,setTolerance]=useState(24)
   const [zoom,setZoom]=useState(1),[onion,setOnion]=useState(false),[maskView,setMaskView]=useState(false),[playing,setPlaying]=useState(false)
   const [pending,setPending]=useState(false),[gesture,setGesture]=useState(false),[error,setError]=useState(''),[loading,setLoading]=useState(false)
   const [images,setImages]=useState<ReadonlyMap<string,CanvasImageSource>>(new Map()),[confirm,setConfirm]=useState<'close'|'new'|null>(null),[newDialog,setNewDialog]=useState(false)
@@ -74,7 +75,7 @@ export function ImageEditorWorkspace({asset,assets=[],editor,onClose,onApplied,i
       else if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='s'){e.preventDefault();if(!busy)save()}
       else if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='z'){e.preventDefault();if(!busy)e.shiftKey?store.redo():store.undo()}
       else if(e.key==='Escape'){e.preventDefault();if(confirm)setConfirm(null);else if(newDialog)setNewDialog(false);else requestClose()}
-      else if(!busy&&!e.metaKey&&!e.ctrlKey){const tools:Record<string,ImageTool>={b:'brush',e:'erase',v:'move',h:'pan',r:'select',m:'pixels'};if(tools[e.key.toLowerCase()])setTool(tools[e.key.toLowerCase()])}
+      else if(!busy&&!e.metaKey&&!e.ctrlKey){const tools:Record<string,ImageTool>={b:'brush',e:'erase',v:'move',h:'pan',r:'select',l:'lasso',w:'wand',g:'flood',m:'pixels'};if(tools[e.key.toLowerCase()])setTool(tools[e.key.toLowerCase()])}
       e.stopPropagation()
     }}>
     <header className={styles.header}>
@@ -88,7 +89,17 @@ export function ImageEditorWorkspace({asset,assets=[],editor,onClose,onApplied,i
     </header>
     <fieldset className={styles.tools} disabled={pending||gesture||loading}>
       <button disabled={!store.canUndo||playing} onClick={()=>store.undo()}>Undo</button><button disabled={!store.canRedo||playing} onClick={()=>store.redo()}>Redo</button>
-      {(['brush','erase','select','pixels','move','pan'] as const).map(mode=><button key={mode} aria-pressed={tool===mode} disabled={playing||mode==='pixels'&&target==='mask'} title={mode==='pixels'?'Drag selected image pixels; Alt-drag copies. Arrow keys move 1 px, Shift moves 10 px.':undefined} onClick={()=>setTool(mode)}>{({brush:target==='mask'?'Reveal mask':'Brush',erase:target==='mask'?'Hide mask':'Eraser',select:'Select',pixels:'Move pixels',move:'Move layer',pan:'Pan'})[mode]}</button>)}
+      {(['brush','erase','select','lasso','wand','flood','pixels','move','pan'] as const).map(mode=>
+        <button key={mode} aria-pressed={tool===mode} disabled={playing||target==='mask'&&['pixels','wand','flood'].includes(mode)}
+          title={mode==='pixels'?'Drag selected image pixels. Alt-drag copies. Arrow keys move 1 px and Shift moves 10 px.':undefined}
+          onClick={()=>setTool(mode)}>
+          {({brush:target==='mask'?'Reveal mask':'Brush',erase:target==='mask'?'Hide mask':'Eraser',
+            select:'Select',lasso:'Lasso',wand:'Magic Wand',flood:'Flood Fill',pixels:'Move pixels',move:'Move layer',pan:'Pan'})[mode]}
+        </button>)}
+      {(tool==='wand'||tool==='flood')&&<label>Tolerance
+        <input aria-label="Color tolerance" disabled={playing} type="range" min={0} max={255} value={tolerance} onChange={event=>setTolerance(Number(event.target.value))}/>
+        <output>{tolerance}</output>
+      </label>}
       <label>Color<input aria-label="Brush color" type="color" disabled={target==='mask'||playing} value={brush.color} onChange={e=>setBrush({...brush,color:e.target.value})}/></label>
       <label>Size<input aria-label="Brush size" type="number" min={1} max={1024} value={brush.size} onChange={e=>{const size=Number(e.target.value);if(size>=1&&size<=1024)setBrush({...brush,size})}}/></label>
       {(['opacity','flow','hardness'] as const).map(k=><label key={k}>{k}<input aria-label={'Brush '+k} type="range" min={k==='flow'?.01:0} max={1} step={.01} value={brush[k]} onChange={e=>setBrush({...brush,[k]:Number(e.target.value)})}/></label>)}
@@ -97,7 +108,7 @@ export function ImageEditorWorkspace({asset,assets=[],editor,onClose,onApplied,i
     </fieldset>
     {error&&<p role="alert" className={styles.error}>{error}</p>}
     <div className={styles.body}>
-      <ImageCanvas store={store} frame={frame} selected={selected} target={target} tool={tool} brush={brush} images={images} zoom={zoom} onZoom={setZoom} onion={onion} maskView={maskView} onBusy={setGesture} onError={report} clipboardShortcut={clipboardShortcut} disabled={pending||loading||playing}/>
+      <ImageCanvas store={store} frame={frame} selected={selected} target={target} tool={tool} brush={brush} tolerance={tolerance} images={images} zoom={zoom} onZoom={setZoom} onion={onion} maskView={maskView} onBusy={setGesture} onError={report} clipboardShortcut={clipboardShortcut} disabled={pending||loading||playing}/>
       <div style={{display:'flex',minHeight:0,flexDirection:'column',background:'var(--ie-panel)'}}>
         <ImageLayerPanel store={store} selected={selected} onSelect={setSelected} target={target} onTarget={value=>{setTarget(value);if(value==='mask')setTool('erase')}} disabled={busy} run={run}/>
         {editor&&<fieldset disabled={busy} style={{padding:12,borderTop:'1px solid var(--ie-border)'}}>

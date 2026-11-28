@@ -7,6 +7,7 @@ import { imageLayerMatrix } from './coordinates'
 import { ImageDocumentRenderer } from './ImageDocumentRenderer'
 import type { ImageDocumentStore } from './ImageDocumentStore'
 import { editImageDocument,imageId } from './operations'
+import { clipImageRegion } from './renderGeometry'
 import { imageSelectionFromDrag,type ImageSelection } from './selection'
 import type { LayeredImageDocument } from './types'
 
@@ -62,7 +63,7 @@ class ImageClipboard {
 
 export const imageClipboard=new ImageClipboard()
 
-/** Encode the visible document rectangle of the raw active cel, sampled at
+/** Encode the selected document region of the raw active cel, sampled at
  * document resolution. Masks, layer opacity and siblings are omitted. Abort
  * rejects stale output; the caller transfers or releases the resulting lease. */
 export function captureImageSelection(document:LayeredImageDocument,layer:string,frame:string,
@@ -75,8 +76,9 @@ export function captureImageSelection(document:LayeredImageDocument,layer:string
       const source=acquireOutputCanvas(scope,document.width,document.height)
       try{
         new ImageDocumentRenderer().renderRasterCel(source.context,document,layer,frame,images)
-        const transform=Matrix2D.translation(-rect.x,-rect.y).multiply(imageLayerMatrix(document,layer))
-        transform.setOnCanvas(crop.context)
+        crop.context.translate(-rect.x,-rect.y)
+        clipImageRegion(crop.context,selection.path)
+        imageLayerMatrix(document,layer).applyToCanvas(crop.context)
         crop.context.drawImage(source.canvas,0,0)
       }finally{source.release()}
       const encoded=await encodeOutputCanvas(scope,crop.canvas,'png',1,native,16*1024**2)

@@ -1,10 +1,17 @@
+import type { Vec2 } from '../../geometry/CoordinateSystem'
 import type { Transform } from '../../types/core'
 /** Image-document source uses canvas pixels, Y down; UV adapters remain separate.
  * Only recipes/asset IDs are serialized. No decoded pixels, DOM or GPU handles. */
 export interface ImagePoint { x:number; y:number; pressure:number }
-export interface ImageFill { kind:'fill';id:string;mode:'paint'|'erase';color:string;opacity:number;clip?:readonly {x:number;y:number}[] }
+export const IMAGE_CLIP_VERTEX_LIMIT=32768
+
+/** v4 compound raster-local path, drawn using even-odd parity. Earlier source
+ * stores the four corners of a single rectangle as a point array. */
+export interface ImageClipPath { readonly rings:readonly (readonly Vec2[])[] }
+export type ImageClip=readonly Vec2[]|ImageClipPath
+export interface ImageFill { kind:'fill';id:string;mode:'paint'|'erase';color:string;opacity:number;clip?:ImageClip }
 export interface ImageStroke {
-  kind:'stroke'; id:string; mode:'paint'|'erase'; color:string; size:number; opacity:number; flow:number; hardness:number; clip?:readonly {x:number;y:number}[]; points:readonly ImagePoint[]
+  kind:'stroke'; id:string; mode:'paint'|'erase'; color:string; size:number; opacity:number; flow:number; hardness:number; clip?:ImageClip; points:readonly ImagePoint[]
 }
 /** v3 optional Canvas2D affine maps image pixels to raster-cel local pixels. */
 export type ImageAffine = readonly [number,number,number,number,number,number]
@@ -13,7 +20,7 @@ export interface ImagePlacement { kind:'image'; id:string; assetId:string; width
  * position, optionally clear it, then composite that snapshot. In v3 the
  * optional local affine applies before the local translation delta.
  * Layer transforms/masks are unchanged; no dense pixels enter source history. */
-export interface ImagePixelMove { kind:'pixels';id:string;clip:readonly {x:number;y:number}[];delta:{x:number;y:number};copy:boolean;matrix?:ImageAffine }
+export interface ImagePixelMove { kind:'pixels';id:string;clip:ImageClip;delta:{x:number;y:number};copy:boolean;matrix?:ImageAffine }
 export type ImageOperation = ImageStroke | ImagePlacement | ImageFill | ImagePixelMove
 export interface ImageCel { operations:readonly ImageOperation[] }
 export interface ImageMask {
@@ -28,7 +35,7 @@ export interface ImageDocumentLayer {
   transform:Transform; cels:Readonly<Record<string,ImageCel>>; mask?:ImageMask
 }
 export interface LayeredImageDocument {
-  schemaVersion:1|2|3; id:string; name:string; width:number; height:number; fps:number
+  schemaVersion:1|2|3|4; id:string; name:string; width:number; height:number; fps:number
   /** Stable ordered frame IDs; every frame shares canvas size and registration. */
   frames:readonly string[]; layers:readonly ImageDocumentLayer[]
 }
