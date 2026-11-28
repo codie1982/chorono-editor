@@ -1,7 +1,7 @@
 # Choose a native tool
 
 Use the tool names actually advertised by the connected MCP client. In MCP
-2.1.0 the default `standard` catalog exposes 84 focused tools; older clients or
+2.1.0 the default `standard` catalog exposes 85 focused tools; older clients or
 the `legacy` profile may advertise the original names. The `tools` array in
 `get_capabilities({})` remains the original compatibility inventory. For the
 current discovery surface, use `get_capabilities({summary:true})` and read
@@ -142,3 +142,7 @@ The signed `distanceMeters` is object-local and the operation retains its base.
 Use `edit_model3d_modifier_stack` for Edit Poly, hard vertex Select, local
 XForm, local-X Mirror, Catmull–Clark Subdivision and ordered stack row operations. This targets a native modeling object
 inside the specified Model3D layer; the 2D modifier tool targets outer 2D layers.
+
+Use `duplicate_model3d_objects({layerId,objectIds,offset?})` for independent
+native object Copy inside a 3D source. This differs from `clone_layer`, which
+copies the outer 2D box. Requires a fresh expectedRevision/readToken.

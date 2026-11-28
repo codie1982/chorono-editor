@@ -53,6 +53,16 @@ export function writePrimitiveChannel(layer: Layer, path: string, value: unknown
 export function isPrimitiveChannel(path: string): boolean { return path.startsWith(root) }
 export function primitiveChannelRequiresV2(path: string): boolean { return isPrimitiveChannel(path) }
 
+/** Remap only a declared primitive leaf, preserving all unrelated property
+ * paths. Object IDs are model-local, distinct from outer layer/asset IDs. */
+export function remapPrimitiveChannel(path: string, ids: Readonly<Record<string, string>>): string {
+  if (!path.startsWith(root)) return path
+  const rest = path.slice(root.length), dot = rest.indexOf('.')
+  if (dot < 1 || !leaf.test(rest.slice(dot + 1))) return path
+  const id = rest.slice(0, dot)
+  return Object.hasOwn(ids, id) ? `${root}${ids[id]}.${rest.slice(dot + 1)}` : path
+}
+
 function primitiveAddress(data: Model3DData | undefined, path: string): { object: PrimitiveObject; index: number; leaf: string } | null {
   if (!path.startsWith(root)) return null
   const rest = path.slice(root.length), dot = rest.indexOf('.')

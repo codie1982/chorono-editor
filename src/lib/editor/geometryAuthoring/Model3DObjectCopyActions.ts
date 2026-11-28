@@ -1,0 +1,46 @@
+import type { ActionRegistry } from '../../ai/ActionRegistry'
+import type { ChronoScene } from '../../types'
+import type { ModelVector } from '../../model3d/content/types'
+import { copyModelObjects } from '../../model3d/modeling/object-tools/copyModelObjects'
+import { copyModelTracks } from '../../model3d/modeling/object-tools/copyModelTracks'
+import { MODEL_CONTENT_ROOT } from '../../model3d/animation/ModelContentAnimation'
+import { makeModel3DContentCommand } from './Model3DContentCommand'
+
+/** Prepare native Copy once for both UI and MCP. The generic 2D copy payload,
+ * target parser and key allocator are shared; no synthetic Layer or Vec2 cast
+ * wraps a native object. Static source, authored private tracks and texture
+ * assignments commit together. Whole-source/time edits invalidate preparation;
+ * unrelated current layers remain untouched. Copy is independent, not instance. */
+export function makeModelObjectCopyCommand(scene: ChronoScene, layerId: string, objectIds: readonly string[], offset: ModelVector = { x: 0, y: 0, z: 0 }) {
+  if (!Array.isArray(objectIds) || !objectIds.length || objectIds.length > 15 || objectIds.some(id => typeof id !== 'string') || new Set(objectIds).size !== objectIds.length) throw new Error('Select 1–15 different native objects to copy.')
+  const reserved = new Set(scene.layers.find(layer => layer.id === layerId)?.model3d?.modeling?.objects.map(object => object.id))
+  const copies = objectIds.map(sourceId => {
+    let id = `copy_${crypto.randomUUID().replaceAll('-', '')}`
+    while (reserved.has(id)) id = `copy_${crypto.randomUUID().replaceAll('-', '')}`
+    reserved.add(id); return { sourceId, id }
+  })
+  const ids = Object.fromEntries(copies.map(copy => [copy.sourceId, copy.id]))
+  const base = makeModel3DContentCommand(scene, layerId, 'Duplicate 3D objects', data => {
+    const result = copyModelObjects(data, copies, offset)
+    return data.animation ? { ...result, animation: { ...data.animation, clips: copyModelTracks(data.animation.clips, MODEL_CONTENT_ROOT, ids, offset) } } : result
+  })!
+  const timelines = copyModelTracks(scene.timelines, layerId, ids, offset)
+  return { ...base, result: { createdObjectIds: copies.map(copy => copy.id) }, execute(current: ChronoScene) {
+    if (current.timelines !== scene.timelines) throw new Error('The model clip source changed. Prepare Copy again.')
+    const next = base.execute(current)
+    return { ...next, timelines }
+  }, undo(current: ChronoScene) { return { ...base.undo(current), timelines: scene.timelines } } }
+}
+
+/** A source-read-gated native action. Imported nodes, instances, cameras and
+ * lights are outside this first independent native-object Copy profile. */
+export function registerModel3DObjectCopyActions(registry: ActionRegistry): void {
+  registry.register({ id: 'model3d.copyObjects', toolName: 'duplicate_model3d_objects',
+    description: 'Duplicate selected native 3D objects as independent copies. Preserves mesh/stack/UV, shared material/image assets, detached texture assignments and authored private clip tracks. Optional XYZ offset is scene-local metres. Fresh source read required; one Undo, stable prepared IDs, atomic 16-object/key/source budgets. Native independent copies only.',
+    parameters: { type: 'object', properties: {
+      layerId: { type: 'string', description: 'Unlocked source Model3D layer.' },
+      objectIds: { type: 'array', minItems: 1, maxItems: 15, uniqueItems: true, items: { type: 'string' }, description: 'Explicit native modeling object IDs from the latest source read.' },
+      offset: { type: 'object', additionalProperties: false, properties: Object.fromEntries(['x', 'y', 'z'].map(axis => [axis, { type: 'number' as const, minimum: -1e5, maximum: 1e5, description: 'Scene-local metre offset.' }])), required: ['x', 'y', 'z'], description: 'Default zero: duplicate in place, then move the selected copies.' },
+    }, required: ['layerId', 'objectIds'] }, toCommand: (args: { layerId: string; objectIds: string[]; offset?: ModelVector }, scene) => makeModelObjectCopyCommand(scene, args.layerId, args.objectIds, args.offset),
+  })
+}

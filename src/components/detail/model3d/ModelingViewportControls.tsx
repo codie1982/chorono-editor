@@ -14,11 +14,13 @@ export interface ModelingContextControls {
   unavailable?: string
   onEdit(editing: boolean): void
   onSelectComponent(mode: PolySelectionMode): void
+  duplicateReason?: string
+  onDuplicate?(): void
 }
 
 /** Expose the shared Modeling context inside the pane using the same edit
- * session as the scene menu and Inspector. These controls only change what
- * can be selected. They never mutate model geometry or enter source Undo. */
+ * session as the scene menu and Inspector. Context controls change selection;
+ * Duplicate delegates its single source command to the owning detail editor. */
 export function ModelingViewportControls({ context, selection, viewName }: {
   context: ModelingContextControls; selection?: PolyEditSelection; viewName: string
 }) {
@@ -39,5 +41,7 @@ export function ModelingViewportControls({ context, selection, viewName }: {
       </button>)}
     </div>}
     {context.activeObject && <span className={styles.modelingObjectName} aria-label="Active object" title={context.activeObject}>{context.activeObject}</span>}
+    {!selection && context.onDuplicate && <button type="button" className={styles.modelingMode} title={context.duplicateReason ?? 'Duplicate selected native objects · ⌘D / Ctrl+D'}
+      disabled={!!context.duplicateReason} onClick={context.onDuplicate}>Duplicate</button>}
   </div>
 }

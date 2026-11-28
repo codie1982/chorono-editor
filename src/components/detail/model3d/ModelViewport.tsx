@@ -278,6 +278,11 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
         if (e.target !== e.currentTarget) return
         if (e.key === 'Escape' && uvSelection?.picking) { e.preventDefault(); uvSelection.onPick([], 'replace'); return }
         if (e.key === 'Escape' && editSelection) { e.preventDefault(); onExitEditMode?.(); return }
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd' && modelingContext) {
+          e.preventDefault(); e.stopPropagation()
+          if (!editSelection && !sourceDisabled && !modelingContext.duplicateReason) modelingContext.onDuplicate?.()
+          return
+        }
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); if (uvSelection?.picking) { uvSelection.onPick(uvComponentIds(uvSelection.topology, uvSelection.mode), 'replace'); return }
           if (uvPreview) return; if (!editSelection || editSelection.mode === 'object') onSelectAll(); else {
           const object = data.modeling?.objects.find(value => value.id === editSelection.objectId)

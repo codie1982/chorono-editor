@@ -42,7 +42,7 @@ export const STANDARD_TOOL_NAMES: readonly string[] = Object.freeze([
   'get_runtime', 'control_playback', 'control_runtime', 'validate_scene',
   'save_project', 'load_project', 'list_projects', 'import_asset', 'export_runtime',
   'export_svg', 'export_sequence', 'render_2d', 'export_audio', 'render_audio_preview',
-  'get_audio_state', 'undo', 'redo', 'update_composition', 'update_model3d', 'extrude_model3d_face', 'edit_model3d_modifier_stack',
+  'get_audio_state', 'undo', 'redo', 'update_composition', 'update_model3d', 'extrude_model3d_face', 'edit_model3d_modifier_stack', 'duplicate_model3d_objects',
 ])
 
 /** Resolve only explicit own aliases. Unknown names remain unchanged so the

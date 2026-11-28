@@ -1,5 +1,6 @@
 import { registerModel3DExtrudeActions } from '../editor/geometryAuthoring/Model3DExtrudeActions'
 import { registerModel3DStackActions } from '../editor/geometryAuthoring/Model3DStackActions'
+import { registerModel3DObjectCopyActions } from '../editor/geometryAuthoring/Model3DObjectCopyActions'
 import { actionRegistry, bootstrapAIActions } from '../ai/ActionRegistry'
 import type { ActionDef } from '../ai/ActionRegistry'
 import type { ChronoScene, Layer } from '../types'
@@ -133,6 +134,7 @@ export function bootstrapMCPActions(): Promise<void> {
     registerMesh2DModelingActions(actionRegistry)
     registerModel3DExtrudeActions(actionRegistry)
     registerModel3DStackActions(actionRegistry)
+    registerModel3DObjectCopyActions(actionRegistry)
     register('edit_entity', 'Add, shallow-update or remove an authored parameter, trigger, binding, wire or state machine by id. Add requires a unique id; update/remove require an existing id. value arrays/nested objects replace existing values and id stays fixed. Prefer the dedicated add_* tools for initial creation; control_runtime changes live values without changing authored defaults.', {
       collection: { type: 'string', enum: ['parameters', 'triggers', 'bindings', 'parameterWires', 'stateMachines'], description: 'Scene collection containing the record; read current records with get_scene.' },
       operation: { type: 'string', enum: ['add', 'update', 'remove'], description: 'add inserts a new record, update merges top-level fields, remove deletes it.' },

@@ -172,3 +172,10 @@ after an incompatible upstream change. Sharpness 0–10 decays by one each level
 with 10 infinite. This refines the finite cage, not exact limit patches.
 Output budgets can reject a level before allocation. Normals are regenerated,
 material slots inherit parent faces, and hard masks classify descendants only.
+
+`duplicate_model3d_objects` copies 1–15 visible, unfrozen native objects within
+the current 16-object scene budget. Default offset is zero; optional XYZ offset
+is scene-local metres. Mesh/stack/UV and texture-set records detach, scene
+material/image assets stay shared, and private authored keys get new IDs and
+object targets. One Undo restores everything. Imported nodes, linked object
+instances and exposed-input objects are outside this first Copy profile.

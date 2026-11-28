@@ -11,6 +11,8 @@ export interface ModelSceneMenuOptions {
   editModeReason?: string
   editing?: boolean
   onEditMode?(): void
+  duplicateReason?: string
+  onDuplicate?(): void
   onToggleFlag(flag: 'visible' | 'frozen' | 'renderable', value: boolean): void
 }
 
@@ -25,6 +27,8 @@ export function buildModelSceneContextMenu(options: ModelSceneMenuOptions): Menu
       disabledReason: !options.onEditMode ? 'Edit Mode is unavailable here.' : options.editing ? undefined : options.editModeReason,
       onSelect: () => options.onEditMode?.() },
     { kind: 'separator' },
+    ...(options.onDuplicate ? [{ kind: 'action' as const, label: 'Duplicate', shortcut: '⌘D', disabled: sourceDisabled || !!options.duplicateReason,
+      disabledReason: options.duplicateReason, onSelect: options.onDuplicate }] : []),
     { kind: 'action', label: 'Select all scene objects', shortcut: '⌘A', disabled: selectableCount === 0, onSelect: options.onSelectAll },
     { kind: 'action', label: 'Clear selection', disabled: selectionCount === 0, onSelect: options.onClearSelection },
     { kind: 'action', label: isolationActive ? 'Exit isolation' : 'Isolate selection', disabled: !isolationActive && selectionCount === 0, onSelect: options.onToggleIsolation },

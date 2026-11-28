@@ -1,6 +1,7 @@
 'use client'
 import { useFaceExtrude } from './model3d/useFaceExtrude'
 import { usePolyStackEditor } from './model3d/usePolyStackEditor'
+import { makeModelObjectCopyCommand } from '@/lib/editor/geometryAuthoring/Model3DObjectCopyActions'
 import { ModelModifierStackPanel } from './model3d/ModelModifierStackPanel'
 import { evaluatePolyObject, objectMeshSnapshot } from '@/lib/model3d/modeling/poly/editableMesh'
 import { convertPrimitiveToEditable } from '@/lib/model3d/modeling/poly/convertEditableMesh'
@@ -623,6 +624,23 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
     sceneObjectIds: (target.kind === 'camera' || target.kind === 'light') && target.nodeId ? [target.nodeId] : [],
   })
   const contextSelections = contextMenu?.keys.map(modelSelectionFromKey) ?? []
+  /** Object Copy uses the same command for toolbar, keyboard and captured menu
+   * selection. Primitive-local topology IDs stay local to each independent copy. */
+  const duplicateReason = (targets: readonly ModelSelection[]) => stale ? 'The 3D source changed.'
+    : editSelection ? 'Exit Edit Mesh before duplicating objects.'
+      : !targets.length || targets.some(target => target.instanceId !== PRIMITIVE_SELECTION_INSTANCE) ? 'Select native objects to duplicate.'
+        : (data.modeling?.objects.length ?? 0) + targets.length > MAX_PRIMITIVE_OBJECTS ? 'Copy exceeds the 16-object budget.'
+          : targets.some(target => { const object = data.modeling?.objects.find(object => object.id === target.nodeId); return !object || object.frozen || object.visible === false }) ? 'Show and unfreeze the selected objects.' : undefined
+  const duplicateObjects = (targets: readonly ModelSelection[]) => {
+    if (duplicateReason(targets) || draft.isTransactionActive()) return
+    try {
+      model.playback.handlePause()
+      const basis = draft.getCommittedScene(), command = makeModelObjectCopyCommand(basis, basis.layers[0].id, targets.map(target => target.nodeId))
+      model.editor.dispatchCommand(command)
+      selectMany(command.result.createdObjectIds.map(nodeId => ({ instanceId: PRIMITIVE_SELECTION_INSTANCE, nodeId })), 'replace')
+      if (isolatedKeys) setIsolatedKeys(current => [...(current ?? []), ...command.result.createdObjectIds.map(nodeId => modelSelectionKey({ instanceId: PRIMITIVE_SELECTION_INSTANCE, nodeId }))])
+    } catch (error) { model.setError(error instanceof Error ? error.message : String(error)) }
+  }
   const contextTargetSelections = modelSceneDeletionTargets(data, contextSelections)
   const contextTargets: ModelSceneDeletionTargets = contextMenu?.visibility && !contextSelections.length
     && contextMenu.visibility.kind === 'instance' && contextMenu.visibility.instanceId !== 'primary'
@@ -916,6 +934,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
         editSelection={editSelection ?? undefined} onEditPick={selectPoly} onExitEditMode={() => setEditSelection(null)}
         modelingContext={workspace === 'modeling' ? {
           activeObject, unavailable: meshEditReason(selectedPrimitive, selections.length), onSelectComponent: changeEditMode,
+          duplicateReason: duplicateReason(selections), onDuplicate: () => duplicateObjects(selections),
           onEdit: editing => editing ? enterMeshEdit(selectedPrimitive, selections.length) : setEditSelection(null),
         } : undefined}
         onOpenContextMenu={(target, x, y) => openContextMenu(target, undefined, x, y)}
@@ -1042,6 +1061,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
         selectionCount: contextSelections.length, selectableCount: visibleTargets.length,
         removableCount: contextTargets.primitiveIds.length + contextTargets.instanceIds.length + (contextTargets.sceneObjectIds?.length ?? 0),
         isolationActive: isolatedKeys !== undefined, sourceDisabled: stale, visibility: contextMenu.visibility,
+        duplicateReason: duplicateReason(contextSelections), onDuplicate: () => duplicateObjects(contextSelections),
         editModeReason: meshEditReason(editTarget, contextSelections.length), editing: !!editSelection && editSelection.objectId === editTarget?.id,
         onEditMode: () => {
           if (editSelection && editSelection.objectId === editTarget?.id) { setEditSelection(null); return }

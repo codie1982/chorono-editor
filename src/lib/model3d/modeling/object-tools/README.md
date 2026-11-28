@@ -1,7 +1,7 @@
 # 3D Object Mode araçları ve 2D yol altyapısının kullanımı
 
-28 Kasım 2026 · `codex/editor-v0.6.3` · **Plan; aşağıdaki yeni araçlar henüz
-uygulanmadı.** Bu kayıt Q1-F Array ve Q1-G spline/deformasyon kapsamını,
+28 Kasım 2026 · `codex/editor-v0.6.3` · **Plan ve uygulama kaydı. Copy/Duplicate
+ilk profili uygulandı; diğer aşağıdaki araçlar planlıdır.** Bu kayıt Q1-F Array ve Q1-G spline/deformasyon kapsamını,
 mevcut 2D araçların kodu incelenerek ayrıntılandırır. Shell/Bevel ve diğer
 Q1 işlerinin kapsamı sürer. Buradaki iş kartı etiketleri plan etiketidir;
 yayınlanmış API veya capability değildir.
@@ -122,3 +122,45 @@ görünür hedef kimliği ve kamera/zoom eşiğiyle doğrulanır. Yol tüketicil
 doğru mesafe, frame sürekliliği, UV/normal, bounds/picking, kaynak silme/cycle,
 kayıt/aç ve gerçek raster kabulü alınır. Paylaşılan yardımcı değiştiğinde eski
 2D Array/Copy/Snap/Path testleri de çalıştırılır.
+
+## OBJ-COPY-3D-001 uygulaması
+
+Ana el kitabı §3.1–3.3 s. 9, §4.3 s. 12 ve §8.5 s. 33; Modifier el kitabı
+§4 s. 6 ve M02–M03 s. 13 incelendi. Copy seçili görünür/unfrozen native
+nesneleri sahne-local metre ofsetiyle çoğaltır; sıfır ofset yerinde Duplicate'tır.
+Imported node, kamera/ışık, linked object instance ve exposed-input tarafından
+sürülen nesne ilk profile dahil değildir. Kaynak v4/v5 biçimi korunur.
+
+2D `cloneLayerForDuplicate` ve 3D `copyModelObjects`, `lib/clone` sahibindeki
+`cloneNamedRecord` JSON copy çekirdeğini paylaşır. Eski 2D isim/ID/undefined
+semantiği ve Mesh2D source-layer remap'i korunur. Sentetik 2D Layer veya Vec2
+cast kullanılmaz. 3D object/mesh/stack/UV ve texture-set payload'ları bağımsız,
+scene materyal ve image/document varlık kimlikleri paylaşımlıdır. Aynı paylaşılan
+materyali veya görüntü varlığını düzenleme, mevcut shared-asset politikasını izler.
+Bake fingerprint kopyalanır; yeni hedefte stale kontrolü atlanmaz.
+
+`makeModelObjectCopyCommand` tek native UI/MCP girişidir. Object ID'leri bir
+kez hazırlanır; `copyModelTracks` mevcut 2D track-target codec'i/key allocator'ı
+ile özel klipleri ve detail Timeline'ını kopyalar. Object hedefleri kendi typed
+`remapPrimitiveChannel` adaptöründen geçer. Key zaman/easing korunur, absolute
+position key'lerine ofset bir kez eklenir. Parametrik base, stack ve yerel
+topoloji ID'leri nesneye özgü kalır. Exact source/timeline CAS, yeni kimliklerin
+Redo'da tekrar üretilmesini ve stale planın yayınlanmasını önler.
+
+16 native nesne, 8192 native key ve mevcut model/texture-set kaynak bütçeleri
+korunur. Borrowed copy occurrence'ları detached payload ayırmadan ölçülür.
+Kaynakta ve kopyada isim uzunluğu en fazla 80'dir. Copy sonrası UI yalnız yeni
+nesneleri seçer; isolation içinde kopyalar görünür kalır. Viewport Duplicate,
+Cmd/Ctrl+D ve Scene Explorer/viewport context menu aynı komuta gider. Edit Mesh
+ve metin girdileri object shortcut'ını tetiklemez. Geçersiz işlem Undo oluşturmaz.
+
+Yeni `duplicate_model3d_objects({layerId,objectIds,offset?})` native MCP aracı
+fresh source-read kapısından geçer; standard catalog 85, legacy 122 araçtır.
+Kanonik skill başvuruları güncellendi. Kaynak yine native portable/raster
+hattındadır; yayınlanmış Player/runtime editable-poly-3d desteği değişmedi.
+
+Sayısal kabul `copyModelObjects.test.ts`, eski 2D Copy/Array regresyonları ve
+menü testleriyle doğrulanır. Gerçek production component fixture'ında iki küp,
+multi-selection Cmd+D, yerel/ana Undo/Redo, bağımsız 200 cm taşıma, portable
+kaydet/aç ve kamera (1,2,6) m → hedef (1,0,0) m ile 6211 bayt uyarısız raster
+incelendi. İşletim sistemi File dialog'u bu browser fixture'ının kapsamı değildir.
