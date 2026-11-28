@@ -220,7 +220,7 @@ export class ModelComposition {
       ? new PrimitivePolyView(node, this.camera, topology, width, height, this.currentInspection?.polyXray) : null
   }
   /** Project plain-data logical components to CSS pixels. */
-  projectPoly(id: string, width: number, height: number): PolyProjection | null { return this.polyView(id, width, height)?.project() ?? null }
+  projectPoly(id: string, width: number, height: number): PolyProjection | null { return this.polyView(id, width, height)?.project(this.currentInspection?.polySnapMidpoints) ?? null }
   /** Pick one logical component; view-only and never enters render output. */
   pickPoly(id: string, mode: PolySelectionMode, x: number, y: number, width: number, height: number): string | null {
     return this.polyView(id, width, height)?.pick(mode, x, y) ?? null

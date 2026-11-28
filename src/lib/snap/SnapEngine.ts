@@ -17,6 +17,7 @@ import type { SnapResult, SnapRect, Vec2 } from './SnapCandidate'
 import { snapRect as resolveTargets } from './AlignmentGuides'
 import { validGridSpacing, gridSnappingEnabled } from './gridSettings'
 import { nearestSplineVertex } from './splineVertexSnap'
+import { snapIncrement as snapToStep } from './snapIncrement'
 
 /** Engine settings — mirrors useSnapSettings hook, decoupled from React. */
 export interface SnapEngineSettings {
@@ -36,12 +37,6 @@ export interface SnapEngineSettings {
   grid:  { sizePx: number; subdivisions?: number; visible?: boolean }
   angle: { enabled: boolean; stepDeg: number }
   scale: { enabled: boolean; stepPercent: number }
-}
-
-/** Round a value to the nearest multiple of `step`. Returns input when step ≤ 0. */
-function snapToStep(v: number, step: number): number {
-  if (!Number.isFinite(step) || step <= 0) return v
-  return Math.round(v / step) * step
 }
 
 /** No-op result for when snap is disabled — keeps the call site branch-free. */

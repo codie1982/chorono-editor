@@ -37,6 +37,9 @@ import { moveScenePointInView, projectScenePoint } from '@/lib/model3d/inspectio
 import { dragCameraTarget } from '@/lib/model3d/source/modelCameraAim'
 import { ModelCameraTargetHandle } from './ModelCameraTargetHandle'
 import { ModelingViewportControls, type ModelingContextControls } from './ModelingViewportControls'
+import { ModelSnapControls, defaultModelSnap } from './ModelSnapControls'
+import { prepareModelSnapEdit } from './modelSnapEdit'
+import type { ModelAxisSnap } from '@/lib/model3d/modeling/object-tools/modelAxisSnap'
 import { ModelRigOverlay } from './rig/ModelRigWorkspace'
 import type { ModelRigProjection } from '@/lib/model3d/inspection/types'
 import type { ModelRigPreview } from '@/lib/model3d/rig/modelRigPreview'
@@ -89,6 +92,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   const [safeArea, setSafeArea] = useState(false), [frameShape, setFrameShape] = useState<ViewportFrame>('fill')
   const [clipNear, setClipNear] = useState(.001), [clipFar, setClipFar] = useState(10000)
   const [hoveredAxis, setHoveredAxis] = useState<ModelAxis | null>(null), [activeAxis, setActiveAxis] = useState<ModelAxis | null>(null)
+  const [snapSettings, setSnapSettings] = useState(defaultModelSnap), [snapHit, setSnapHit] = useState<ModelAxisSnap>()
   const size = viewportFrameSize(areaSize.width, areaSize.height, frameShape, outputAspect)
   const [requestedTool, setTool] = useState<ModelViewportTool>('select')
   const inspectionTask = workspace !== 'modeling' && workspace !== 'animation' && workspace !== 'render'
@@ -112,6 +116,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
     ? viewFromSceneLight(previewSource, pane.camera, pane.pointDirection && modelViewPreset(pane.camera, pane.pointDirection)) : pane.camera,
   [previewSource, pane.camera, pane.pointDirection])
   const viewName = previewSource?.name ?? MODEL_VIEW_LABELS[pane.preset ?? viewedCamera.projection]
+  useEffect(() => setSnapHit(undefined), [selection?.nodeId, viewedCamera, editSelection?.mode])
   currentCamera.current = viewedCamera
   const emitCamera = (next: ModelViewCamera, preset?: ModelViewPreset) => {
     currentCamera.current = next; setSourceRemoved(false)
@@ -225,7 +230,10 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
     if (!direction) return
     event.preventDefault(); event.stopPropagation()
     const delta = transformTool === 'move' ? direction * .1 : transformTool === 'rotate' ? direction * 15 : direction > 0 ? 1.05 : 1 / 1.05
-    try { model.playback.handlePause(); model.updateLayer({ ...model.previewLayer, model3d: transformSelection(data, selection, transformTool, axis, delta) }); setError(null) }
+    try {
+      const resolve = prepareModelSnapEdit(data, selection, transformTool, axis, snapSettings, resource?.inspector, view, size.width, size.height, lookup, setSnapHit)
+      model.playback.handlePause(); model.updateLayer({ ...model.previewLayer, model3d: transformSelection(data, selection, transformTool, axis, resolve(delta)) }); setError(null)
+    }
     catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)) }
   }
   /** Borrow the shared draft transaction for either a gizmo or an aim-point
@@ -238,8 +246,11 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   }
   const beginGizmo = (axis: ModelAxis, projected: ModelGizmo, event: ReactPointerEvent<Element>) => {
     if (!selection || !transformTool || selection.instanceId !== SCENE_OBJECT_SELECTION_INSTANCE && !data.content) return
-    beginEdit(event, modelGizmoEdit(selection, transformTool, axis, projected), () => setActiveAxis(null), 'model3d.gizmo')
-    if (event.defaultPrevented) { setActiveAxis(axis); setHoveredAxis(axis) }
+    try {
+      const resolve = prepareModelSnapEdit(data, selection, transformTool, axis, snapSettings, resource?.inspector, view, size.width, size.height, lookup, setSnapHit)
+      beginEdit(event, modelGizmoEdit(selection, transformTool, axis, projected, resolve), () => { setActiveAxis(null); setSnapHit(undefined) }, 'model3d.gizmo')
+      if (event.defaultPrevented) { setActiveAxis(axis); setHoveredAxis(axis) }
+    } catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)) }
   }
   const targetCamera = !sourceDisabled && selectedSceneObject?.kind === 'camera' && selectedSceneObject.aim !== 'free'
     && selectedSceneObject.visible !== false && !selectedSceneObject.frozen && selectedSceneObject.id !== previewSource?.id
@@ -380,6 +391,12 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
       {gizmo && selection && <ModelTransformOverlay gizmo={gizmo} camera={viewedCamera} tool={transformTool} primitive={primitive}
         canTransform={!!transformTool && (!!data.content || selection.instanceId === SCENE_OBJECT_SELECTION_INSTANCE)} width={size.width} height={size.height} hoveredAxis={hoveredAxis} activeAxis={activeAxis}
         onHover={setHoveredAxis} onBegin={beginGizmo} onNudge={nudge} />}
+      {snapHit?.screen && <>
+        <svg aria-hidden="true" viewBox={`0 0 ${size.width} ${size.height}`} className="pointer-events-none absolute inset-0 h-full w-full"><circle cx={snapHit.screen.x} cy={snapHit.screen.y} r="7" fill="none" stroke="#fbbf24" strokeWidth="2" /></svg>
+        <p role="status" aria-label="3D Snap target" className="pointer-events-none absolute bottom-9 left-2 rounded bg-gray-950/90 px-2 py-1 text-xs text-amber-200">
+          Snap · {snapHit.grid ? 'Grid' : `${snapHit.target?.type} · ${snapHit.target?.id}`} · axis alignment
+        </p>
+      </>}
       {targetHandle && <ModelCameraTargetHandle point={targetHandle.point}
         onBegin={event => {
           beginEdit(event, targetHandle.edit, () => {}, 'model3d.camera-target')
@@ -400,7 +417,9 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
       {!resource && <p className="absolute top-10 left-2 text-sm text-gray-400">Preparing 3D source…</p>}
       {error && <p role="alert" className="absolute bottom-2 left-2 right-2 text-xs text-amber-200 bg-gray-950 p-2">{error}</p>}
     </div>
-    {modelingContext && <ModelingViewportControls context={modelingContext} selection={editSelection} viewName={viewName} />}
+    {modelingContext && <ModelingViewportControls context={modelingContext} selection={editSelection} viewName={viewName}>
+      <ModelSnapControls settings={snapSettings} disabled={!primitive || sourceDisabled} onChange={next => { gesture.current?.cancel(); setSnapHit(undefined); setSnapSettings(next) }} />
+    </ModelingViewportControls>}
     </div>
   </section>
 }

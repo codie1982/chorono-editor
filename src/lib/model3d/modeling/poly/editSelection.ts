@@ -7,7 +7,7 @@ export type PolySelectionMode = 'object' | 'vertex' | 'edge' | 'border' | 'polyg
  * source replacement changes the producer's logical connectivity. */
 export interface PolyEditSelection { readonly objectId: string; readonly sourceFingerprint: string; readonly xray?: boolean; readonly mode: PolySelectionMode; readonly ids: readonly string[] }
 export interface PolyScreenPoint { readonly x: number; readonly y: number; readonly depth: number }
-export interface PolyProjection { readonly vertices: Readonly<Record<string, PolyScreenPoint>>; readonly visibleFaces: readonly string[]; readonly visibleVertices?: readonly string[] }
+export interface PolyProjection { readonly vertices: Readonly<Record<string, PolyScreenPoint>>; readonly visibleFaces: readonly string[]; readonly visibleVertices?: readonly string[]; readonly visibleMidpoints?: Readonly<Record<string, PolyScreenPoint>> }
 
 /** Resolve view-local component IDs to explicit logical vertices for M47.
  * Edge/border endpoints and face/element corners are deduplicated in mesh order.

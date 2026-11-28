@@ -164,3 +164,34 @@ menü testleriyle doğrulanır. Gerçek production component fixture'ında iki k
 multi-selection Cmd+D, yerel/ana Undo/Redo, bağımsız 200 cm taşıma, portable
 kaydet/aç ve kamera (1,2,6) m → hedef (1,0,0) m ile 6211 bayt uyarısız raster
 incelendi. İşletim sistemi File dialog'u bu browser fixture'ının kapsamı değildir.
+
+## OBJ-SNAP-3D-001 uygulaması
+
+Başvuru: ana kitap §6.2–6.4 fiziksel s. 21–22 ve modifier kitabı UI s. 6.
+Snap, Object Mode'da seçili native nesnenin origin'ini tek scene-local eksende
+taşır. Kamera ve gerçek mesh-world matrisi inspector adaptöründen alınır; root
+placement ve turntable hesaba katılır. Ekrandaki hem edinme hem düzeltme farkı
+10 CSS piksel içinde kalır. Grid, measurement `gridBaseMeters` adımıdır;
+perspektif/ortografik zoom metre eşiğini değiştirmez. Hedefler native origin,
+görünür mantıksal vertex ve kenar ortasıdır; midpoint render diyagonali değildir.
+Self-occlusion `PrimitivePolyView`, başka nesne occlusion'ı inspector pick ile
+elendi. Görünmez/izole dışı nesneler alınmaz; frozen hedef kullanılabilir.
+Snap topoloji birleştirmez. Target'ın yalnız kısıtlı koordinatı hizalanır, diğer
+iki koordinat değişmez; gösterge bu yüzden “axis alignment” der.
+
+`SnapEngine` ve 3D adaptörleri ortak `lib/snap/snapIncrement.ts` kullanır;
+eski 2D pixel/angle/scale semantiği korunur. Native Rotate 15° gesture adımı,
+uniform Scale %5 gesture katsayısı aynı yardımcıdan geçer. Numeric inspector
+girdisi kesin kalır. Imported node/kamera/ışık snap ilk profile dahil değildir.
+4096 hedef ve 2M visibility triangle işi sınırı gesture başlamadan tanı verir.
+Viewport tercihleri ve hedef tablosu runtime-only'dir; source JSON/Undo yalnız
+son konumu taşır. Tek pointer transaction Commit/Cancel/stale korumasını
+korur. Pointer-active popover üst overlay'in pointer-events:none politikasını
+açıkça geçersiz kılar; tıklamalar canvas'a sızmaz.
+
+Sayısal testler `modelAxisSnap.test.ts`: iki kamerada iki zoom, 9/11 px eşiği,
+eksen kısıtı, stable tie, clipping/collapsed axis, grid ve ortak adımlar, görünür
+topoloji/placement, occlusion ve preflight budget. Browser fixture'ında gerçek
+X sürüklemesi 3 cm→20 cm, Y/Z=0; yerel Undo/Redo, tek ana Apply, portable
+reopen ve 8043 bayt raster gözlendi. Daha geniş çoklu eksen/düzlem sürüklemesi
+ve yüz/normal hizalama bu profile ait değildir.

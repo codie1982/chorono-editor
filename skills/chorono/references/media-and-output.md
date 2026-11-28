@@ -198,3 +198,11 @@ Each output face has independent UV charts; retained faces interpolate existing
 UV0–UV3 fields, new strips use normalized edge/profile arclength. Slots inherit
 parent faces. Old pins/winding/packing policies survive on retained face/corner
 IDs; changed island boundaries may require a packing-group rebind.
+
+Native Object Mode also has viewport-only 3D Snap controls: physical grid, native
+origins and visible logical vertices/edge midpoints, 10 CSS-pixel acquisition.
+A move aligns only its constrained scene-local axis; it never welds geometry.
+Angle15° and uniform scale5% gesture increments share 2D rounding math. Imported
+nodes/cameras/lights are not supported targets in this first native profile.
+These are UI preferences, not a new MCP source operation. Numeric position
+commands remain exact; final snapped coordinates use ordinary Undo/portable data.

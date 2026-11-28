@@ -31,12 +31,12 @@ export class ModelViewportEditSession extends EditorPointerSession<Preview> {
 
 /** Convert a drag on one projected axis into the model operation's local
  * units, degrees or scale factor. Collapsed axes contribute zero motion. */
-export function modelGizmoEdit(selection: ModelSelection, tool: ModelTransformTool, axis: ModelAxis, gizmo: ModelGizmo): ModelViewportEdit {
+export function modelGizmoEdit(selection: ModelSelection, tool: ModelTransformTool, axis: ModelAxis, gizmo: ModelGizmo, resolveDelta: (delta: number) => number = delta => delta): ModelViewportEdit {
   const endpoint = gizmo.axes[axis], x = endpoint.x - gizmo.origin.x, y = endpoint.y - gizmo.origin.y, length = Math.hypot(x, y)
   return (data, dx, dy) => {
     const projected = length > Math.sqrt(.001) ? (dx * x + dy * y) / length : 0
     const delta = tool === 'move' ? projected / Math.max(length, Math.sqrt(.001)) * gizmo.unitsPerHandle[axis]
       : tool === 'rotate' ? projected * .6 : Math.exp(Math.max(-700, Math.min(700, projected)) / 100)
-    return transformSelection(data, selection, tool, axis, delta)
+    return transformSelection(data, selection, tool, axis, resolveDelta(delta))
   }
 }

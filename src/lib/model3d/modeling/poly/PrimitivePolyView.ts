@@ -25,7 +25,7 @@ export class PrimitivePolyView {
 
   /** Project local-metre source components to CSS pixels. Visibility includes
    * camera clipping and occlusion by all faces of this editable mesh. */
-  project(): PolyProjection {
+  project(midpoints = false): PolyProjection {
     const vertices: Record<string, PolyScreenPoint> = {}
     const visibleVertices: string[] = []
     for (const [id, world] of Array.from(this.worldPositions)) {
@@ -41,7 +41,12 @@ export class PrimitivePolyView {
         : this.camera.getWorldPosition(new Vector3()).sub(a)
       if (this.xray || normal.dot(toward) > 0 || this.topology.faces.length === 1) visibleFaces.add(triangle.faceId)
     }
-    return { vertices, visibleFaces: Array.from(visibleFaces), visibleVertices }
+    const visibleMidpoints: Record<string, PolyScreenPoint> = {}
+    if (midpoints) for (const edge of this.topology.edges) {
+      const world = this.worldPositions.get(edge.vertices[0])!.clone().add(this.worldPositions.get(edge.vertices[1])!).multiplyScalar(.5), p = world.clone().project(this.camera)
+      if (p.z >= -1 && p.z <= 1 && (this.xray || this.visible(world))) visibleMidpoints[edge.id] = { x: (p.x + 1) * this.width / 2, y: (1 - p.y) * this.height / 2, depth: p.z }
+    }
+    return { vertices, visibleFaces: Array.from(visibleFaces), visibleVertices, ...(midpoints && { visibleMidpoints }) }
   }
 
   /** Pick the nearest logical face by ray, or a vertex/edge within 10/9 CSS
