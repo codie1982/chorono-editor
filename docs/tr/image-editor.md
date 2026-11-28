@@ -305,6 +305,25 @@ const painted = editImageDocument(source, {
 
 ## Kabul ve tekrar çalıştırma
 
+### v0.6.2 — Texture Mode cetvelleri
+
+Doğrulanan kaynak `5110716c` (`codex/editor-v0.6.2-texture-tools`).
+
+- Üretim `/texture` ekranında 1440 ve 850 px genişlikte, DPR 2 ile
+  karşılaştırma yapıldı. Zoom in/out, çift eksenli sürükleme ve tekerlek
+  kaydırması, Fit ve 960 × 320 piksel yeni belge dahil 10 durumda yatay ve
+  dikey işaretlerin tuvalden farkı 0,02 CSS pikselin altında kaldı.
+- Cetveller viewport kenarlarında sabit kaldı. Pan sırasında 280 × 170 CSS
+  piksel sürükleme aynı kaydırma mesafesini verdi. Cetveldeki iki işaretin
+  kesişimine çizilen fırça izi beklenen belge pikselinde doğrulandı. Fit
+  düğmesi yatay kaydırmada erişilebildi ve kaydırma konumunu sıfırladı.
+- `node scripts/perf/layout-interactions.mjs /tmp/chorono-2d-layout-qa` ile
+  hazırlanan 2D editör kabulünde seçim, viewport, cetvel ve kılavuz
+  davranışları için **19 kontrol** geçti. Texture Mode Lasso, Magic Wand,
+  Flood Fill, pano ve sprite kareleri de tekrar denetlendi.
+- `npm test -- --maxWorkers=4 --testTimeout=15000` **613 dosya ve 4375 test**
+  ile geçti. `npm run mcp:build` ve `npm run build` tamamlandı.
+
 ### v0.6.2 — Lasso, Magic Wand ve Flood Fill kabulü
 
 Doğrulanan kaynak `0233e385` (`codex/editor-v0.6.2-texture-tools`).
