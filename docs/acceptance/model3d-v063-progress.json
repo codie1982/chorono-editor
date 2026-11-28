@@ -52,12 +52,14 @@
     },
     {
       "id": "Q1-O",
-      "status": "in-progress",
-      "scope": "Stable bone IDs, rest/bind/pose, LBS weights and corrective morph trial"
+      "status": "accepted",
+      "scope": "Stable bone IDs, rest/bind/pose, LBS weights and corrective morph trial",
+      "sourceCommit": "0cfdf0c55c40b7aa5d9a5c941dcdcdc05f21dc36",
+      "acceptance": "model3d-q1-o.json"
     },
     {
       "id": "Advanced-profiles",
-      "status": "pending",
+      "status": "in-progress",
       "scope": "Mirror bisect/weld/clipping/multi-axis; separate Subdivision viewport/render levels and advanced evaluation"
     },
     {
