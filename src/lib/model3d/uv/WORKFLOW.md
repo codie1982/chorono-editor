@@ -831,3 +831,36 @@ sonradan taşımak veya yeni tile açmak önceki boyanın koordinatlarını
 değiştirmez. Texture Preview, Layer Stack Output ve GLB aynı texel
 merkezi kuralını kullanır. Tam çözünürlüklü surface reproject akışı P4
 kapsamında kalır.
+
+Gelişmiş Texture Paint araçları ve Smart Preset sonraya alındı. P4
+geliştirmesi bake hazırlığıyla devam eder. Mesh map tabanlı generator
+çalışması, ilgili bake haritaları hazır olduğunda ele alınır.
+
+## P4 ilk teslim · Low/high eşlemesi ve cage önizlemesi
+
+Düşük detaylı hedefi seçip **Texture → Texture Set** altında bir set ve
+UV kanalı oluştur. **Texture Bake** bölümünden **Bake source mesh** ile
+ayrı yüksek detaylı mesh'i seç. Kaynak kendi UV kanalına ihtiyaç duymaz.
+Birden fazla glTF primitive'i olan node'da her primitive ayrı seçilir.
+Hedef render üçgenleri aktif materyal atamasıyla sınırlıdır.
+
+**Cage outward distance** ışının hedef normal yönündeki başlangıcını,
+**Cage inward distance** hedefin arkasındaki bitişini belirler. Değerler
+yapılandırılmış sahne uzayındadır. Kalibrasyon yapılmamış ithal modellerin
+ölçüsü sunum ölçeğini izler. **Preview bake cage** aktif tile'ın texel
+merkezlerinden yalnız seçilen kaynak primitive'ine ışın gönderir.
+Önizleme doku oranını korur ve uzun kenarı 256 pikselle sınırlar.
+Tanı haritası modelin yanındaki **Texture Preview** panelinde açılır.
+Kompakt düzende sonuç hazır olduğunda **Texture Preview** sekmesine geç.
+**Return to texture** önceki texture görünümüne döndürür.
+
+- Yeşil tek kaynak isabetini, kırmızı isabetsizliği gösterir.
+- Sarı birden fazla derinlikte isabeti, mor hedef UV örtüşmesini gösterir.
+- Ortak üçgen kenarındaki aynı derinlik tek isabet sayılır. Geçersiz UV
+  yüzleri ayrı sayılır. Hedef yüzey dışındaki texeller şeffaftır.
+
+Bu aşama statik mesh'leri ve normal boyunca otomatik cage'i kullanır.
+Model veya UV değişikliği sonucu temizler. İş iptal edildiğinde veya
+inspector kapandığında Worker durur. Sonuç önizlemede kalır ve sahne
+kaynağına yazılmaz. Harita üretimi, düzenlenebilir cage ve tangent
+uyumu P4'ün sonraki adımlarıdır.

@@ -195,6 +195,16 @@ export function textureSurfaceSeamFixture() {
   return rectangularUvFixture('SurfaceSeam', [[2048, 2048, 2048, 1024, 0], [2048, 2048, 5120, 1024, .5]])
 }
 
+/** Separate low and high nodes share XY geometry. An unrelated shell behind
+ * the target would make the cage ambiguous if source filtering failed. */
+export function textureBakeCageFixture() {
+  const fixture = JSON.parse(rectangularUvFixture('Bake Low', [[4096, 4096, 0, 0, 0]]))
+  fixture.nodes.push({ name: 'Bake High', mesh: 0, translation: [0, 0, .05] },
+    { name: 'Unrelated mesh', mesh: 0, translation: [0, 0, -.025] })
+  fixture.scenes[0].nodes = [0, 1, 2]
+  return JSON.stringify(fixture)
+}
+
 /** Two congruent disconnected charts and an independent third chart. */
 export function uvGroupFixture() {
   return rectangularUvFixture('GroupPatch', [[560, 420, 256, 256, 0], [560, 420, 1152, 896, .25], [168, 156, 2600, 700, .5]])

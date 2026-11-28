@@ -1,0 +1,69 @@
+import { Box3, Ray, Vector3 } from 'three'
+import type { BakeTriangle } from './textureBakeSource'
+
+interface BakeRayTriangle {
+  readonly ordinal: number
+  readonly a: Vector3
+  readonly b: Vector3
+  readonly c: Vector3
+  readonly bounds: Box3
+  readonly center: Vector3
+}
+
+interface BakeRayBranch {
+  readonly box: Box3
+  readonly first?: BakeRayBranch
+  readonly second?: BakeRayBranch
+  readonly triangles?: readonly BakeRayTriangle[]
+}
+
+/** Build a deterministic median-split index over detached source triangles.
+ * Bounds are closed, and leaf size caps exact intersection work. Only Three's
+ * vector and intersection math is used. No decoded geometry is retained. */
+export function buildBakeRayIndex(source: readonly BakeTriangle[]): BakeRayBranch {
+  const triangles = source.map(({ ordinal, positions: [p0, p1, p2] }) => {
+    const a = new Vector3(...p0), b = new Vector3(...p1), c = new Vector3(...p2)
+    const bounds = new Box3().expandByPoint(a).expandByPoint(b).expandByPoint(c)
+    return { ordinal, a, b, c, bounds, center: bounds.getCenter(new Vector3()) }
+  })
+  return split(triangles)
+}
+
+/** Balance by triangle centroid along the longest node axis. */
+function split(triangles: BakeRayTriangle[]): BakeRayBranch {
+  const box = new Box3()
+  for (const triangle of triangles) box.union(triangle.bounds)
+  if (triangles.length <= 8) return { box, triangles }
+  const extent = box.getSize(new Vector3())
+  const axis = extent.x >= extent.y && extent.x >= extent.z ? 'x' : extent.y >= extent.z ? 'y' : 'z'
+  triangles.sort((a, b) => a.center[axis] - b.center[axis] || a.ordinal - b.ordinal)
+  const mid = Math.floor(triangles.length / 2)
+  return { box, first: split(triangles.slice(0, mid)), second: split(triangles.slice(mid)) }
+}
+
+export type CageRayHit = 0 | 1 | 2
+
+/** Count distinct intersections along a finite cage segment. Hits at the same
+ * position, such as a shared source edge, count once within the ray tolerance.
+ * Stops once two depths are known. Scratch vectors are local to this query. */
+export function countCageRayHits(index: BakeRayBranch, ray: Ray, far: number, charge: (work: number) => void): CageRayHit {
+  const pending = [index]
+  const point = new Vector3()
+  const epsilon = Math.max(1e-8, far * 1e-7)
+  let first: number | undefined
+  for (let node = pending.pop(); node; node = pending.pop()) {
+    charge(1)
+    if (!node.box.containsPoint(ray.origin)
+      && (!ray.intersectBox(node.box, point) || ray.origin.distanceTo(point) > far + epsilon)) continue
+    if (node.first && node.second) { pending.push(node.first, node.second); continue }
+    for (const { a, b, c } of node.triangles ?? []) {
+      charge(1)
+      if (!ray.intersectTriangle(a, b, c, false, point)) continue
+      const distance = point.sub(ray.origin).dot(ray.direction)
+      if (distance < -epsilon || distance > far + epsilon) continue
+      if (first === undefined) first = distance
+      else if (Math.abs(first - distance) > epsilon) return 2
+    }
+  }
+  return first === undefined ? 0 : 1
+}

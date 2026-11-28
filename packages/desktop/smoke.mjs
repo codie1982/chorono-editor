@@ -6,7 +6,7 @@ import { basename, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { _electron as electron } from 'playwright'
-import { liveUnwrapFixture, textureGraphFixture, textureSurfaceSeamFixture, uvBrushFixture, uvGroupFixture, uvJoinFixture, uvMipFixture, uvPackFixture, uvQualityFixture, uvTransformFixture, uvUdimFixture, workspaceFixture } from './workspace-fixture.mjs'
+import { liveUnwrapFixture, textureBakeCageFixture, textureGraphFixture, textureSurfaceSeamFixture, uvBrushFixture, uvGroupFixture, uvJoinFixture, uvMipFixture, uvPackFixture, uvQualityFixture, uvTransformFixture, uvUdimFixture, workspaceFixture } from './workspace-fixture.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const desktopOutput = process.env.CHORONO_DESKTOP_OUTPUT_ROOT ?? join(root, 'build', 'desktop')
@@ -1865,7 +1865,12 @@ async function exerciseTextureGroupMask(page) {
   await pixel(coverage, .5, .5, white)
   await options('Anchor stage').selectOption('result')
   await button('Fill 1').click()
-  await enterNumber(number('Layer opacity'), .6)
+  // The shared inspector first publishes the newly selected layer's value.
+  const opacity = number('Layer opacity')
+  await page.waitForFunction(input => Number(input.value) === .4, await opacity.elementHandle())
+  await opacity.fill('0.6')
+  await opacity.press('Enter')
+  await page.waitForFunction(input => Number(input.value) === .6, await opacity.elementHandle())
   await button('Fill 3').click()
   await pixel(coverage, .5, .5, [153, 153, 153, 255])
   await button('Edit mask').click()
@@ -4760,6 +4765,58 @@ async function exerciseTextureSurfaceUdim(application, page, profile, screenshot
   console.log('Surface brush, Face IDs and Polygon Fill: stroke across a UV seam, pin-point viewport picking, UV island fills, Undo/Redo, GLB atlas pixels, and portable masks, brush presets and fills verified.')
 }
 
+/** Prove the Worker preview uses one explicitly addressed high shell and
+ * invalidates its diagnostics as soon as the cage settings change. */
+async function exerciseTextureBakeCage(application, page, profile, screenshot, previousProject) {
+  const { mode, go } = await openUvVerificationPatch(application, page, profile, 'Bake cage preparation', 'Bake Low', textureBakeCageFixture())
+  await go('Texture')
+  await page.getByRole('region', { name: 'Texture Set', exact: true }).getByRole('button', { name: 'Create Texture Set', exact: true }).click()
+  const bake = page.locator('details[aria-label="Texture Bake"]')
+  await bake.locator('summary').click()
+  const sources = bake.getByRole('combobox', { name: 'Bake source mesh', exact: true })
+  await sources.selectOption({ label: 'Bake High' })
+  assert.deepEqual(await sources.locator('option').allTextContents(), ['Choose high mesh', 'Bake High', 'Unrelated mesh'])
+  const outward = bake.getByRole('textbox', { name: 'Cage outward distance', exact: true })
+  const solve = bake.getByRole('button', { name: 'Preview bake cage', exact: true })
+  const preview = page.getByRole('region', { name: 'Texture bake preview', exact: true })
+  const counts = preview.locator('[aria-label="Bake diagnostic counts"]')
+  const canvas = preview.getByRole('img', { name: 'Bake cage diagnostics', exact: true })
+  const verify = async (hit, miss, color) => {
+    await counts.getByText(`Hit ${hit}`, { exact: true }).waitFor()
+    assert.deepEqual(await counts.locator('li').allTextContents(),
+      [`Hit ${hit}`, `Miss ${miss}`, 'Multiple surfaces 0', 'Overlapping UV 0', 'Degenerate UV faces 0'])
+    await page.waitForFunction(({ image, color }) =>
+      Array.from(image.getContext('2d').getImageData(100, 150, 1, 1).data).join() === color.join(),
+    { image: await canvas.elementHandle(), color })
+  }
+  await enterNumber(outward, .001)
+  await solve.click()
+  await verify(0, 65536, [220, 70, 86, 255])
+  if (screenshot) {
+    const notices = page.getByTitle('Dismiss', { exact: true })
+    for (let count = 0; count < 10 && await notices.count(); count++)
+      await notices.first().click({ timeout: 1000 }).catch(() => {})
+  }
+  if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-bake-cage-miss.png'), animations: 'disabled' })
+  await enterNumber(outward, .4)
+  await counts.waitFor({ state: 'hidden' })
+  await solve.click()
+  await verify(65536, 0, [36, 185, 154, 255])
+  if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-bake-cage-hit.png'), animations: 'disabled' })
+  await resizeWindow(application, page, 820, 650)
+  await page.getByRole('tab', { name: 'Texture Preview', exact: true }).click()
+  await verify(65536, 0, [36, 185, 154, 255])
+  if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-bake-cage-compact.png'), animations: 'disabled' })
+  await preview.getByRole('button', { name: 'Return to texture', exact: true }).click()
+  await preview.waitFor({ state: 'hidden' })
+  await resizeWindow(application, page, 1440, 900)
+
+  await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
+  await mode('2D Graphics')
+  await openUvVerificationProject(page, previousProject)
+  console.log('Texture Bake cage: real glTF mesh scoping, finite-ray misses and hits, obsolete preview invalidation and diagnostic pixels verified.')
+}
+
 /** Verify the 2D rail's keyboard navigation, menu parity and left popover. */
 async function exerciseDesktopChrome(application, page, screenshot) {
   const menuBar = page.getByRole('navigation', { name: 'Application menu' })
@@ -5242,6 +5299,7 @@ async function smoke() {
     await exerciseUvAtlasReference(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
     await exerciseTextureSetSources(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
     await exerciseTextureSurfaceUdim(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
+    await exerciseTextureBakeCage(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
     await page.getByRole('status', { name: 'Local recovery' }).filter({ hasText: 'Saved locally' }).waitFor()
     await application.close()
     application = undefined

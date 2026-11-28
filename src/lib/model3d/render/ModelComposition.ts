@@ -9,6 +9,7 @@ import type { Model3DData, Model3DResource } from '../types'
 import type { ModelGizmo, ModelInspection, ModelJointPoint, ModelResourceLookup, ModelRigProjection, ModelSelection, ModelTextureSurfaceTarget, ModelUvFaceTarget, ModelWorldBounds, ModelWorldMeasurement } from '../inspection/types'
 import type { ModelRigGuidePoints } from './applyModelRigPreview'
 import type { ModelPreparedSource } from '../resources/modelInventory'
+import { captureTextureBake } from './captureTextureBake'
 import type { TextureFaceHit } from '../texture/textureFaceIds'
 import { importedTextureTopology, modelTextureFaceSource, nativeTextureTopology } from './modelTextureFaceSource'
 import { modelTextureStackContext } from '../texture/modelTextureStackBinding'
@@ -335,6 +336,14 @@ export class ModelComposition {
     if (!hit || hit.object !== slot.mesh || hit.faceIndex == null || !slot.accepts(hit.faceIndex, hit.face?.materialIndex ?? 0)) return null
     const id = slot.id(hit.faceIndex)
     return id === undefined ? null : { id, ordinal: hit.faceIndex }
+  }
+
+  /** Read a single low assignment and explicitly selected high primitive in
+   * scene space. Geometry lifetimes remain internal to this sample. */
+  captureTextureBake(data: Model3DData, target: ModelTextureSurfaceTarget, source: ModelUvFaceTarget) {
+    const low = this.textureSlot(data, target), high = this.uvMesh(source)
+    if (!low || !high) throw new Error('The source or target bake mesh is unavailable.')
+    return captureTextureBake(low.mesh, high, target.uvSet, low.accepts)
   }
 
   /** Snapshot the exact material assignment for the projected brush.

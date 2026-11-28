@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ModelTextureSurfaceTarget, ModelSelection, ModelViewCamera, ModelWorldMeasurement } from '@/lib/model3d/inspection/types'
 import type { Model3DData } from '@/lib/model3d/types'
+import { modelBakeSources } from '@/lib/model3d/inspection/modelBakeSources'
 import { modelSelectionFromKey, modelSelectionKey } from '@/lib/model3d/inspection/modelSelection'
 import { selectableModelObjects } from '@/lib/model3d/inspection/modelSelection'
 import { combineLayerSelection, createLayerSelection, retainLayerSelection } from '@/lib/selection/layerSelection'
@@ -79,6 +80,7 @@ import { useModelUvProjection } from './model3d/uv/useModelUvProjection'
 import taskStyles from './model3d/ModelTaskWorkspace.module.css'
 import { ModelUvAtlas, ModelUvInspector } from './model3d/uv/ModelUvWorkspace'
 import { useModelUvAtlasDisplay } from './model3d/uv/useModelUvAtlasDisplay'
+import { ModelTextureBakeControls, ModelTextureBakePreview, type ModelBakePreviewView } from './model3d/texture/ModelTextureBakeControls'
 import { ModelTextureInspector, ModelTexturePreview } from './model3d/texture/ModelTextureWorkspace'
 import { ModelTextureSetControls } from './model3d/texture/ModelTextureSetControls'
 import { ModelTextureLayerControls } from './model3d/texture/ModelTextureLayerControls'
@@ -142,6 +144,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
   const [texturePort, setTexturePort] = useState<MaterialTexturePortId>('map')
   const [textureDisplay, setTextureDisplay] = useState<'set' | 'embedded'>('set')
   const [textureLayerId, setTextureLayerId] = useState<string>()
+  const [bakePreview, setBakePreview] = useState<ModelBakePreviewView>()
   const [textureMaskEditId, setTextureMaskEditId] = useState<string>()
   const [polygonFillMode, setPolygonFillMode] = useState<TexturePolygonFillMode>()
   const [textureFaces, setTextureFaces] = useState<{ scope: string; source: Model3DData; domain?: TextureFaceIdDomain }>()
@@ -315,6 +318,9 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
       ? { ...textureAssignment, uvSet: textureUvChannel.set }
       : { instanceId: PRIMITIVE_SELECTION_INSTANCE, nodeId: textureAssignment.objectId, slotId: textureAssignment.slotId, uvSet: textureUvChannel.set }
     : undefined
+  const bakeScope = surfaceTarget ? JSON.stringify(surfaceTarget) : ''
+  const activeBakePreview = showTextureSet && bakePreview?.scope === bakeScope
+    && bakePreview.tile === textureTile && bakePreview.basis === inspectorData && bakePreview.lookup === lookup ? bakePreview : undefined
   const usesFaceIds = usesTextureFaceIds(textureSet?.layers)
   const captureFaceIds = workspace === 'texture' && !!(textureLayer?.mask || polygonFillMode) || usesFaceIds
   const faceScope = surfaceTarget && captureFaceIds ? JSON.stringify(surfaceTarget) : ''
@@ -710,6 +716,11 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
           setTextureDisplay('set')
         }}
         onUpdate={editTextureSet} onRemove={() => editTextureSet()} />
+      {showTextureSet && surfaceTarget && primary?.inspector?.captureTextureBake && <ModelTextureBakeControls
+        key={bakeScope} scope={bakeScope} sources={modelBakeSources(inspectorData, primary, lookup, surfaceTarget)}
+        basis={inspectorData} lookup={lookup} tile={textureTile} resolution={textureTiles[textureTile]} disabled={textureDisabled}
+        onPreview={setBakePreview}
+        capture={source => primary.inspector!.captureTextureBake!(inspectorData, surfaceTarget, source, lookup)} />}
       {textureSet && showTextureSet && <ModelTextureLayerControls layers={textureSet.layers ?? []} port={texturePort}
         active={textureLayer} brush={textureBrush} disabled={textureDisabled} onSelect={setTextureLayerId}
         surface={surfaceBrush} onSurface={setSurfaceBrush} editingMask={editingTextureMask} faceIds={faceIds}
@@ -744,7 +755,9 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
         if (uvSelection.mode === 'point' && uvChannel && ids[0] && mode !== 'subtract') selectUvChannel(uvChannel.id, ids[0])
       } : undefined}
       onPoint={id => uvChannel && !projection.data && selectUvChannel(uvChannel.id, id)} /> },
-    { id: 'texture-image', title: 'Texture Preview', render: () => showPaintPreview && textureSet
+    { id: 'texture-image', title: 'Texture Preview', render: () => activeBakePreview
+      ? <ModelTextureBakePreview view={activeBakePreview} onClose={() => setBakePreview(undefined)} />
+      : showPaintPreview && textureSet
       ? <ModelTexturePaintPreview key={`${textureSet.id}:${texturePort}:${textureTile}`} set={textureSet} port={texturePort}
         tile={textureTile} resolution={textureTiles[textureTile]} linked={linkedPreview}
         maskLayer={editingTextureMask ? textureLayer : undefined} faceIds={faceIds}
