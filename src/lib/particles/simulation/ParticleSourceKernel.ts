@@ -49,7 +49,8 @@ export class ParticleSourceKernel {
     }
     if (!Number.isSafeInteger(count) || count < 0 || count > context.program.source.settings.maxParticles) throw new Error(`${node.id}: invalid burst count/capacity`)
     for (let index = 0; index < count; index++) {
-      const time = context.start + firstOffset + index * interval
+      // The integral already admits only this interval's births; endpoint arithmetic can overshoot by one ULP.
+      const time = Math.min(context.end, Math.max(context.start, context.start + firstOffset + index * interval))
       // Independent source sample ordinal: stable across physics/output FPS changes.
       const ordinal = (this.ordinals.get(node.id) ?? 0) + 1
       this.ordinals.set(node.id, ordinal)

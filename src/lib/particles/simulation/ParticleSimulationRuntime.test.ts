@@ -41,6 +41,24 @@ const wallGeometry = { kind: 'contours2d', solid: false, contours: [{ closed: fa
 const wall: ParticleColliderMotion = { id: 'wall', objectId: 'wall-object', thicknessMeters: 0, start: wallGeometry, end: wallGeometry }
 
 describe('bounded fixed-step particle runtime', () => {
+  it('keeps continuous births inside their fixed tick throughout the default ten-second profile', () => {
+    const source = createParticleSimulation('default-rate'), runtime = new ParticleSimulationRuntime(
+      new ParticleProgramCompiler().compile(source), environment(), new ResourceBudget({ maxBytes: 32 * 1024 ** 2 }))
+    const births: number[] = []
+    try {
+      for (let tick = 1; tick <= 600; tick++) {
+        const frame = runtime.step()
+        for (const event of frame.events.filter(event => event.type === 'birth')) {
+          expect(event.timeSeconds).toBeGreaterThanOrEqual((tick - 1) / 60)
+          expect(event.timeSeconds).toBeLessThanOrEqual(tick / 60)
+          births.push(event.timeSeconds)
+        }
+      }
+      expect(births).toHaveLength(100)
+      births.forEach((time, index) => expect(time).toBeCloseTo((index + 1) / 10, 12))
+    } finally { runtime.dispose() }
+  })
+
   it('births once, integrates SI velocity, emits exact death and releases resources', () => {
     const budget = new ResourceBudget({ maxBytes: 8 * 1024 ** 2 })
     const runtime = new ParticleSimulationRuntime(new ParticleProgramCompiler().compile(burst()), environment(), budget)
