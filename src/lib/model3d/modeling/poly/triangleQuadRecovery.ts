@@ -5,10 +5,10 @@ type Triangle = readonly [number, number, number]
 const edgeKey = (a: number, b: number) => a < b ? `${a}/${b}` : `${b}/${a}`
 
 /** Recover logical quad candidates from a consistently wound triangle stream.
- * Both triangles must uniquely prefer their common interior edge as the
- * longest diagonal. Nearly coplanar, convex pairs merge; caps, seams and
- * ambiguous diagonals keep their triangles. Only the edit graph is changed. */
-export function recoverTriangleQuads(positions: readonly ModelVector[], triangles: readonly Triangle[]): readonly (readonly number[])[] {
+ * The legacy bind graph uses mutual longest diagonals. The optional guide
+ * path can recognize a consistently consecutive polygon triangulation and
+ * accept more curved corner fans. Only the edit graph changes. */
+export function recoverTriangleQuads(positions: readonly ModelVector[], triangles: readonly Triangle[], preservePairOrder = false): readonly (readonly number[])[] {
   const points = positions.map(p => new Vector3(p.x, p.y, p.z))
   const uses = new Map<string, { triangle: number; a: number; b: number; opposite: number; preferred: boolean }[]>()
   triangles.forEach((triangle, index) => {
@@ -21,16 +21,22 @@ export function recoverTriangleQuads(positions: readonly ModelVector[], triangle
     })
   })
   const pairs = new Map<number, readonly number[]>(), replaced = new Set<number>()
-  for (const list of Array.from(uses.values())) {
-    if (list.length !== 2) continue
-    const [a, b] = list
-    if (!a.preferred || !b.preferred || a.a !== b.b || a.opposite === b.opposite) continue
+  const candidates = Array.from(uses.values()).filter(list => list.length === 2 && list[0].a === list[1].b && list[0].opposite !== list[1].opposite)
+  // Exporters may emit both triangles of each authored polygon consecutively.
+  // Use that order only when at least 90% of the stream supports it. Otherwise
+  // local edge geometry remains the only available evidence.
+  const sequential = preservePairOrder ? candidates.filter(([a, b]) => a.triangle % 2 === 0 && b.triangle === a.triangle + 1) : []
+  const ordered = sequential.length * 2 >= triangles.length * .90 ? sequential : []
+  const merge = ([a, b]: (typeof candidates)[number], dot: number) => {
+    if (pairs.has(a.triangle) || replaced.has(a.triangle) || pairs.has(b.triangle) || replaced.has(b.triangle)) return
     const face = [a.a, b.opposite, a.b, a.opposite]
     const normals = face.map((id, i) => points[face[(i + 1) % 4]].clone().sub(points[id])
       .cross(points[face[(i + 2) % 4]].clone().sub(points[face[(i + 1) % 4]])).normalize())
-    if (normals.some(normal => normal.dot(normals[0]) < .8)) continue
+    if (normals.some(normal => normal.dot(normals[0]) < dot)) return
     pairs.set(a.triangle, face)
     replaced.add(b.triangle)
   }
+  for (const pair of ordered) merge(pair, .25)
+  for (const pair of candidates) if (pair.every(use => use.preferred)) merge(pair, .8)
   return triangles.flatMap((triangle, index) => replaced.has(index) ? [] : [pairs.get(index) ?? triangle])
 }

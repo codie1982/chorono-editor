@@ -9,6 +9,12 @@ import type { Model3DData } from '../../types'
  * asset revision. The GLB remains the authoritative base geometry and rig. */
 export const IMPORTED_RIG_VERTEX_LIMIT = 16384
 export const IMPORTED_RIG_TRIANGLE_LIMIT = 24576
+/** Imported anatomical cross-sections may be gently curved around a joint. */
+export const IMPORTED_LOOP_PLANAR_DEVIATION = .22
+export interface ImportedRigMesh {
+  readonly guide: MeshSnapshot
+  readonly bind: MeshSnapshot
+}
 
 export type ImportedSkinTable = Readonly<Record<string, Readonly<Record<string, NativeSkinSource>>>>
 

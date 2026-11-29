@@ -18,8 +18,8 @@ import { useImportedLoopSkin } from './model3d/rig/useImportedLoopSkin'
 import { ModelLoopChainControls } from './model3d/rig/ModelLoopChainControls'
 import { ModelNativeFkHelpers } from './model3d/rig/ModelNativeFkHelpers'
 import { importedLoopChain } from '@/lib/model3d/modeling/organic/importedLoopChain'
-import { IMPORTED_RIG_VERTEX_LIMIT, IMPORTED_RIG_TRIANGLE_LIMIT } from '@/lib/model3d/modeling/organic/importedSkinSource'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { IMPORTED_RIG_VERTEX_LIMIT, IMPORTED_RIG_TRIANGLE_LIMIT, IMPORTED_LOOP_PLANAR_DEVIATION } from '@/lib/model3d/modeling/organic/importedSkinSource'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ModelTextureSurfaceTarget, ModelUvFaceTarget, ModelSelection, ModelViewCamera, ModelWorldMeasurement } from '@/lib/model3d/inspection/types'
 import type { Model3DData } from '@/lib/model3d/types'
 import { ModelTextureReprojectionControls, ModelTextureReprojectionPreview, type TextureReprojectionView } from './model3d/texture/ModelTextureReprojection'
@@ -288,10 +288,13 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
     ? selectedResource?.readRigMesh?.(importedRigNode, rigMesh.id) : undefined, [selectedResource, importedRigNode, rigMesh])
   const importedRigEnabled = !!importedRestMesh && !stale && !!instance && !!importedRigNode && instance.visible !== false && !instance.frozen
     && !!instance.nodes[importedRigNode]?.visible && !instance.nodes[importedRigNode]?.frozen
-  const importedSkin = useImportedLoopSkin(content, draft, model, inspectorData, importedTarget, importedRestMesh, primary?.inventory, selectedResource?.inventory, importedRigEnabled)
+  const importedSkin = useImportedLoopSkin(content, draft, model, inspectorData, importedTarget, importedRestMesh?.bind, primary?.inventory, selectedResource?.inventory, importedRigEnabled)
   const activeImportedBone = importedSkin.source && resolveNativeBone(importedSkin.source, nativeBoneId).id
+  const buildImportedChain = useCallback((mesh: Parameters<typeof importedLoopChain>[0], loops: Parameters<typeof importedLoopChain>[1],
+    ids: Parameters<typeof importedLoopChain>[2], source?: NativeSkinSource) =>
+    importedLoopChain(mesh, loops, ids, source, importedRestMesh?.bind), [importedRestMesh])
   const loopOwner = nativeRigObject?.id ?? importedSkin.scope
-  const loopTool = useNativeLoopChain(loopOwner, nativeRigObject ? weightMesh : importedRestMesh,
+  const loopTool = useNativeLoopChain(loopOwner, nativeRigObject ? weightMesh : importedRestMesh?.guide,
     draft.getCommittedScene(), nativeRigObject ? nativeSkinRecord(nativeRigObject)?.settings.source : importedSkin.base,
     rigTask === 'skeleton' && (nativeRigObject ? nativeRigEnabled : importedRigEnabled),
     nativeRigPreview.active || importedSkin.preview.active || draft.isTransactionActive(),
@@ -300,7 +303,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
       const changed = nativeRigObject ? editNativeSkin(source, label) : importedSkin.edit(source, label)
       if (changed) setNativeBoneId(rootId)
       return changed
-    }, nativeRigObject ? undefined : importedLoopChain)
+    }, nativeRigObject ? undefined : buildImportedChain, nativeRigObject ? undefined : IMPORTED_LOOP_PLANAR_DEVIATION)
   const loopPreview = loopTool.preview?.source
   const loopRestSource = loopTool.draft && nativeRigObject ? loopPreview ?? nativeSkin : undefined
   // Native preview and commit share bind matrices; this view-only frame
@@ -1243,7 +1246,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
           onHelper: loopTool.draft || rigTask === 'weights' || !nativeRigEnabled ? undefined : setNativeBoneId }
           : importedTarget && (loopTool.draft || importedSkin.source) ? {
             imported: { target: importedTarget, source: loopPreview ?? importedSkin.source, rest: !!loopTool.draft },
-            loopMesh: importedRestMesh, loopEdges: loopTool.candidates, data: importedSkin.frame, activeBone: activeImportedBone,
+            loopMesh: importedRestMesh?.guide, loopEdges: loopTool.candidates, data: importedSkin.frame, activeBone: activeImportedBone,
             draftBones: loopPreview ? loopTool.draft?.boneIds : undefined,
             onHelper: loopTool.draft || !importedRigEnabled ? undefined : setNativeBoneId,
           } : undefined}

@@ -10,9 +10,10 @@ export interface ClosedEdgeLoop {
 
 /** Area centroid of an ordered cross-section in mesh-local metres. The
  * area normal defines the projection plane through the vertex mean. Reject faces
- * with negligible area or a deviation over 5% of the section radius. The result
+ * with negligible area or a deviation over the specified fraction of the
+ * section radius (5% by default). The result
  * is independent of winding and sampling density along a straight edge. */
-export function edgeLoopCentroid(points: readonly ModelVector[]): ModelVector | undefined {
+export function edgeLoopCentroid(points: readonly ModelVector[], maxDeviation = .05): ModelVector | undefined {
   if (points.length < 3) return undefined
   const vertices = points.map(({ x, y, z }) => new Vector3(x, y, z))
   const origin = vertices.reduce((sum, p) => sum.add(p), new Vector3()).divideScalar(vertices.length)
@@ -23,7 +24,7 @@ export function edgeLoopCentroid(points: readonly ModelVector[]): ModelVector | 
   const size = area.length()
   if (!Number.isFinite(size) || size <= Math.max(1e-18, radius * radius * 1e-8)) return undefined
   const normal = area.divideScalar(size)
-  if (offsets.some(p => Math.abs(p.dot(normal)) > radius * .05)) return undefined
+  if (offsets.some(p => Math.abs(p.dot(normal)) > radius * maxDeviation)) return undefined
   const projected = offsets.map(p => p.addScaledVector(normal, -p.dot(normal)))
   const center = new Vector3()
   projected.forEach((p, i) => {
@@ -34,15 +35,16 @@ export function edgeLoopCentroid(points: readonly ModelVector[]): ModelVector | 
   return { x: center.x, y: center.y, z: center.z }
 }
 
-const cache = new WeakMap<MeshSnapshot, ReadonlyMap<string, ClosedEdgeLoop>>()
+const cache = new WeakMap<MeshSnapshot, Map<number, ReadonlyMap<string, ClosedEdgeLoop>>>()
 
 /** Enumerate simple closed cross-sections from logical edges, with one entry
  * per edge regardless of traversal direction. Only a unique opposite edge at
  * a valence-four vertex, a perimeter at a regular cap, or a genuine border
  * continues the walk. Poles, nonmanifold edges, open and ambiguous walks stop.
  * Renderer triangles, projection and object transforms are intentionally absent. */
-export function closedEdgeLoops(mesh: MeshSnapshot): ReadonlyMap<string, ClosedEdgeLoop> {
-  const cached = cache.get(mesh)
+export function closedEdgeLoops(mesh: MeshSnapshot, maxDeviation = .05): ReadonlyMap<string, ClosedEdgeLoop> {
+  const byDeviation = cache.get(mesh) ?? new Map<number, ReadonlyMap<string, ClosedEdgeLoop>>()
+  const cached = byDeviation.get(maxDeviation)
   if (cached) return cached
   const result = new Map<string, ClosedEdgeLoop>()
   const byVertex = new Map(mesh.vertices.map(vertex => [vertex.id, { position: vertex.position, edges: new Array<MeshEdge>() }]))
@@ -75,12 +77,13 @@ export function closedEdgeLoops(mesh: MeshSnapshot): ReadonlyMap<string, ClosedE
       vertex = edge.vertices[edge.vertices[0] === vertex ? 1 : 0]
     }
     if (vertex !== vertexIds[0] || vertexIds.length !== edges.length || nextEdge(edge, vertex) !== seed) continue
-    const center = edgeLoopCentroid(vertexIds.map(id => byVertex.get(id)!.position))
+    const center = edgeLoopCentroid(vertexIds.map(id => byVertex.get(id)!.position), maxDeviation)
     if (center) {
       const loop: ClosedEdgeLoop = { center, vertexIds, edgeIds: edges.map(e => e.id) }
       for (const id of loop.edgeIds) result.set(id, loop)
     }
   }
-  cache.set(mesh, result)
+  byDeviation.set(maxDeviation, result)
+  cache.set(mesh, byDeviation)
   return result
 }

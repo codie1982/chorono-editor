@@ -243,7 +243,7 @@ girişi [teknik kararlarda](plans/3d-animation-character-plan.md#11-a1a2-teknik-
 | AN-F1 / A5 | İthal rig poz kaydı, skaler/quaternion klip key’leri ve iki klip geçiş önizlemesi | A4, mutlak seek ve tek kanal yazarı | İlk dilim uygulandı |
 | AN-F1 / A6 | Bağımsız kopya, taşınabilir Character Package ve çözümlenmiş joint/morph klipleri | A5, gömülü kaynak ve glTF revizyonu | İlk dilim uygulandı |
 | AN-F1 / A7 | Character Package ile dar Game önizlemesi | A6, Game Play/Stop ve Movement. F1-06 ve F1-07 Game oynatma kısmı. | [v0.8.0’a taşındı](plans/3d-animation-character-plan.md#2-ana-planla-eşleme-ve-bağımlılıklar) |
-| AN-F1 / A8 | v0.6.5 V6-A birleşik kabulü | Ortak humanoid ile F1-01–05 ve F1-07 paket kısmı. Paketli Electron, UI/MCP, destekli render ve commit kanıtı. | Sıradaki iş |
+| AN-F1 / A8 | v0.6.5 V6-A birleşik kabulü | [Snow humanoid ile F1-01–05 ve F1-07 paket kısmı](plans/v0.6.5-master-plan.md#a8-birleşik-animation-kabulü). | Snow rig ve Character Package kabulü geçti. |
 | AN-F2 / A–D | İleri kontrol/rest migration, maskeli poz, katman/Mixer, Contact Track ve corrective | AN-F1; F2-01–05; sürüm atanmadı | Bekliyor |
 | AN-F2 / E | Gait Designer / Footstep Planner ek paketi | Temas/klip kaynağı; F2-06 ayrı kapı | Bekliyor |
 | AN-F3 | Mocap/retarget, Motion Flow, Population, poz tabanlı kas helper ve seçilirse softbody | Her uzmanlık paketi ayrı seçilir; Game/SIM10/Render adapter'ları, sürüm atanmadı | Bekliyor |

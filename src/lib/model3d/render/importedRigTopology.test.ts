@@ -3,7 +3,8 @@ import { SkinnedMesh, Vector3 } from 'three'
 import { describe, expect, it } from 'vitest'
 import { armLoopGlb } from '../../../../packages/desktop/fixtures/arm-loop-glb.mjs'
 import { prepareModelSource } from '../resources/modelInventory'
-import { closedEdgeLoops } from '../modeling/poly/closedEdgeLoops'
+import { recoverTriangleQuads } from '../modeling/poly/triangleQuadRecovery'
+import { closedEdgeLoops, edgeLoopCentroid } from '../modeling/poly/closedEdgeLoops'
 import { importedLoopChain } from '../modeling/organic/importedLoopChain'
 import { assignNativeFkHelpers, rotateNativeFkHelper } from '../modeling/organic/nativeFkHelpers'
 import { nativeBoneMatrices } from '../modeling/organic/nativeSkinSource'
@@ -51,6 +52,27 @@ describe('imported GLB loop rigs', () => {
     expect(() => assertModelWebPlaybackExport({ layers: [layer] })).toThrow(/imported Loop FK/)
     expect(() => withImportedSkin(data, { ...address, meshId: 'g9' }, prepared.inventory, topology.mesh, source)).toThrow(/missing primitive/)
     expect(() => importedLoopChain(topology.mesh, sections, ['arm_two', 'forearm_two'], source)).toThrow(/overlaps/)
+  })
+
+  it('allows a curved imported joint guide without relaxing the native contour or changing the saved bind graph', async () => {
+    const { mesh, topology: legacy, sections } = await arm()
+    const points = [[0, 0], [2, 0], [3, 1], [1, 1]].map(([x, y]) => ({ x, y, z: 0 }))
+    const shortDiagonal = [[0, 1, 3], [1, 2, 3]] as const
+    expect(recoverTriangleQuads(points, shortDiagonal)).toHaveLength(2)
+    expect(recoverTriangleQuads(points, shortDiagonal, true)).toEqual([[1, 2, 3, 0]])
+    const ring = Array.from({ length: 14 }, (_, i) => {
+      const a = i * Math.PI / 7
+      return { x: Math.cos(a), y: Math.sin(a), z: Math.cos(2 * a) * .175 }
+    })
+    expect(edgeLoopCentroid(ring)).toBeUndefined()
+    expect(edgeLoopCentroid(ring, .22)).toEqual(expect.objectContaining({
+      x: expect.closeTo(0, 10), y: expect.closeTo(0, 10), z: expect.closeTo(0, 10),
+    }))
+    const improved = importedRigTopology(mesh.geometry, true)!
+    const before = importedLoopChain(legacy.mesh, sections, ['arm', 'forearm'])
+    const after = importedLoopChain(improved.mesh, sections, ['arm', 'forearm'], undefined, legacy.mesh)
+    expect(after.bind).toEqual(before.bind)
+    expect(importedRigTopology(mesh.geometry)).toBe(legacy)
   })
 
   it('changes the rendered limb through FK and retains glTF joints, UV seams and the original imported pose', async () => {

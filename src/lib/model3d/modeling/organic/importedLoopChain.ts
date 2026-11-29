@@ -1,4 +1,4 @@
-import { autoNativeWeights } from './nativeSkinBinding'
+import { autoNativeWeights, captureNativeBind } from './nativeSkinBinding'
 import { nativeLoopChain, type NativeChainIds, type NativeChainLoops } from './nativeLoopChain'
 import type { NativeSkinSource } from './nativeSkinSource'
 import type { MeshSnapshot } from '../poly/meshSnapshot'
@@ -7,7 +7,7 @@ import type { MeshSnapshot } from '../poly/meshSnapshot'
  * reached from the elbow after cutting the shoulder ring. The wrist must lie in
  * that same limb. A non-separating shoulder or overlapping authored limb is
  * rejected. Existing glTF weights are independent and stay in the GLB. */
-export function importedLoopChain(mesh: MeshSnapshot, loops: NativeChainLoops, ids: NativeChainIds, existing?: NativeSkinSource): NativeSkinSource {
+export function importedLoopChain(mesh: MeshSnapshot, loops: NativeChainLoops, ids: NativeChainIds, existing?: NativeSkinSource, bindMesh = mesh): NativeSkinSource {
   const source = nativeLoopChain(mesh, loops, ids, existing)
   const shoulder = loops.Shoulder!, elbow = loops.Elbow!, wrist = loops.Wrist!
   const cut = new Set(shoulder.edgeIds)
@@ -33,5 +33,6 @@ export function importedLoopChain(mesh: MeshSnapshot, loops: NativeChainLoops, i
   if (Object.keys(source.weights).some(id => vertices.has(id))) throw new Error('This limb overlaps an existing loop chain.')
   const subset = { ...mesh, vertices: mesh.vertices.filter(vertex => vertices.has(vertex.id)) }
   const weighted = autoNativeWeights(subset, { ...source, lockedBoneIds: undefined, bones: source.bones.filter(bone => ids.includes(bone.id)) })
-  return { ...source, weights: { ...source.weights, ...weighted.weights } }
+  const result = { ...source, weights: { ...source.weights, ...weighted.weights } }
+  return bindMesh === mesh ? result : captureNativeBind(bindMesh, result)
 }

@@ -1,3 +1,4 @@
+import { IMPORTED_LOOP_PLANAR_DEVIATION } from '../modeling/organic/importedSkinSource'
 import { importedMeshIn, importedRigTopology } from './importedRigTopology'
 import { closedEdgeLoops } from '../modeling/poly/closedEdgeLoops'
 import type { BakedCharacterFrame } from '../character/bakedCharacter'
@@ -291,7 +292,7 @@ export class ModelComposition {
     if (!target?.meshId || !this.currentInspection?.importedRig?.rest) return undefined
     const mesh = this.uvMesh(target)
     const original = importedMeshIn(this.poses.get(target.instanceId)?.source.root, target.nodeId, target.meshId)
-    const topology = original && importedRigTopology(original.geometry)
+    const topology = original && importedRigTopology(original.geometry, true)
     if (!mesh || !topology || !visibleInHierarchy(mesh) || frozenInHierarchy(mesh)) return undefined
     return { view: new PrimitivePolyView(mesh, this.camera, topology.mesh, width, height), topology: topology.mesh }
   }
@@ -301,7 +302,7 @@ export class ModelComposition {
   /** Pick one logical component; view-only and never enters render output. */
   pickPoly(id: string, mode: PolySelectionMode, x: number, y: number, width: number, height: number): string | null {
     const imported = this.importedPolyView(width, height)
-    return imported ? imported.view.pick('edge', x, y, new Set(closedEdgeLoops(imported.topology).keys()))
+    return imported ? imported.view.pick('edge', x, y, new Set(closedEdgeLoops(imported.topology, IMPORTED_LOOP_PLANAR_DEVIATION).keys()))
       : this.polyView(id, width, height)?.pick(mode, x, y) ?? null
   }
   private nodeFor(s: ModelSelection) { return s.instanceId === SCENE_OBJECT_SELECTION_INSTANCE ? this.sceneObjects.marker(s.nodeId)
@@ -316,6 +317,13 @@ export class ModelComposition {
     }
     const instance = this.poses.get(instanceId)
     if (!instance) return { joints: [] }
+    const native = this.currentInspection?.importedRig
+    const mesh = native?.target.instanceId === instanceId && native.source ? this.uvMesh(native.target) : undefined
+    const local = mesh && native?.source && visibleInHierarchy(mesh)
+      ? projectNativeSkeleton(native.source, mesh.matrixWorld, this.camera, width, height) : undefined
+    // The loop picker shows the bind mesh, so omit the original posed guides
+    // until capture ends. This also keeps dense face and finger rigs off the loop overlay.
+    if (native?.rest && native.target.instanceId === instanceId) return local ?? { joints: [] }
     const points: ModelJointPoint[] = [], position = new Vector3()
     for (const { id, kind } of instance.source.inventory.nodes) {
       if (kind !== 'Bone') continue
@@ -334,10 +342,6 @@ export class ModelComposition {
       if (!Number.isFinite(position.z) || position.z < -1 || position.z > 1) return undefined
       return { x: (position.x + 1) * width / 2, y: (1 - position.y) * height / 2 }
     }
-    const native = this.currentInspection?.importedRig
-    const mesh = native?.target.instanceId === instanceId && native.source ? this.uvMesh(native.target) : undefined
-    const local = mesh && native?.source && visibleInHierarchy(mesh)
-      ? projectNativeSkeleton(native.source, mesh.matrixWorld, this.camera, width, height) : undefined
     const guides = instance.rigGuides
     return { joints: local ? [...points, ...local.joints] : points, fkHelpers: local?.fkHelpers, target: guide(guides?.target), pole: guide(guides?.pole), ikStatus: guides?.status }
   }

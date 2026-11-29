@@ -95,7 +95,9 @@ export class ThreeModelBackend {
       subscribeRealtime: clustered.subscribe,
       readRigMesh: (nodeId, meshId) => {
         const mesh = !disposed && importedMeshIn(root, nodeId, meshId)
-        return mesh ? importedRigTopology(mesh.geometry)?.mesh : undefined
+        const guide = mesh && importedRigTopology(mesh.geometry, true)?.mesh
+        const bind = mesh && importedRigTopology(mesh.geometry)?.mesh
+        return guide && bind ? { guide, bind } : undefined
       },
       readUvLayouts: nodeId => disposed ? [] : readModelUvLayouts(root, nodeId),
       readUvMesh: (nodeId, mesh, source) => disposed ? undefined : readModelUvMesh(root, nodeId, mesh, source),

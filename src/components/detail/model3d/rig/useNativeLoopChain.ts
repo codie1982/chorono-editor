@@ -22,11 +22,11 @@ interface ChainDraft {
  * posed. Reset on ownership/history changes. Confirmation submits the same
  * source used for the rendered draft and the caller owns the single command. */
 export function useNativeLoopChain(owner: string | undefined, mesh: MeshSnapshot | undefined, basis: ChronoScene, skin: NativeSkinSource | undefined,
-  enabled: boolean, blocked: boolean, onCommit: (source: NativeSkinSource, rootId: string) => boolean, build = nativeLoopChain) {
+  enabled: boolean, blocked: boolean, onCommit: (source: NativeSkinSource, rootId: string) => boolean, build = nativeLoopChain, maxDeviation?: number) {
   const [pending, setPending] = useState<ChainDraft>()
   const draft = enabled && pending?.basis === basis && pending.objectId === owner ? pending : undefined
   useEffect(() => { if (pending && !draft) setPending(undefined) }, [pending, draft])
-  const graph = useMemo(() => mesh && closedEdgeLoops(mesh), [mesh])
+  const graph = useMemo(() => mesh && closedEdgeLoops(mesh, maxDeviation), [mesh, maxDeviation])
   const candidates = useMemo(() => new Set(graph?.keys()), [graph])
   const fingerprint = useMemo(() => mesh && topologyFingerprint(mesh), [mesh])
   const options = useMemo(() => Array.from(new Set(graph?.values())).sort((a, b) =>

@@ -464,11 +464,17 @@ açar. Kaynak adresi instance, glTF düğümü ve mesh kimliğinden oluşur.
 `importedRigTopology` UV dikişlerinde tam çakışan rest köşelerini seçim için
 eşler. Karşılıklı en uzun kenarı paylaşan, tutarlı winding ile yaklaşık
 planar ve dışbükey üçgen çiftleri edit topolojisinde dörtgene dönüşür.
-Belirsiz kenarlar üçgen kalır. Orijinal indeks, UV ve malzeme ataması
-saklanır. Geçerli halkaların merkezleri glTF mesh-local birimlerindedir.
+Belirsiz kenarlar üçgen kalır. Snow gibi düzenli üçgen çiftleriyle gelen
+mesh’lerde edit topolojisi, akışın en az %90’ı desteklediğinde yüz sırasını
+da değerlendirir. İçe aktarılan anatomik kesitler, yarıçapın %22’sine
+kadar düzlem dışı sapmayla aynı alan merkezi hesabını kullanır.
+Yerel mesh eşiği %5’tir. Rehber topolojisi ve kayıtlı bind topolojisi
+ayrı tutulur. Önceki GLB Skin kaydının fingerprint’i korunur. Orijinal
+indeksler, UV ve malzeme atamaları aynı mesh’te kalır.
 
 Inspector ve viewport aynı loop kimliklerini kullanır. Geçici bind görünümü
-GLB morfları ve iskelet pozundan önceki yüzeyi gösterir. Omuz halkası
+GLB morfları ve iskelet pozundan önceki yüzeyi gösterir. Bu görünümde
+yalnızca taslak zincirin kemik kılavuzları çizilir. Omuz halkası
 dirsek ve bileğin bağlı olduğu kol kısmını ayırmalı. Bu bölgeye yeni
 iki kemiğin mesafeye dayalı ağırlıkları verilir. Diğer bölümler ve orijinal
 GLB ağırlıkları korunur. Her zincir komutu tek Undo adımıdır. Bir mevcut
