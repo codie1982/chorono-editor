@@ -1,4 +1,4 @@
-import { Matrix4, Vector3 } from 'three'
+import { Matrix3, Matrix4, Vector3 } from 'three'
 import { topologyFingerprint } from '../stack/contracts'
 import { nativeBoneMatrices, nativeRestFingerprint, type NativeSkinSource } from './nativeSkinSource'
 import { meshBorderEdges, meshElements, type MeshSnapshot } from '../poly/meshSnapshot'
@@ -15,6 +15,13 @@ import type { ModelVector } from '../../content/types'
  * Normals rebuild from final faces; UV/material/IDs/topology remain unchanged.
  * This does not alter imported glTF skin or its preserved inverse binds. */
 export function applyNativeSkin(input: MeshSnapshot, source: NativeSkinSource): MeshSnapshot {
+  return deformSkinMesh(input, nativeSkinVertexEvaluator(input, source).position, 'Native Skin')
+}
+
+/** Compute reference-relative transforms once in mesh-local units. Both
+ * primitive surfaces and decoded GLB vertex streams reuse this evaluator.
+ * Structural binding checks have no renderer or GPU dependencies. */
+export function nativeSkinVertexEvaluator(input: MeshSnapshot, source: NativeSkinSource) {
   const vertices = new Set(input.vertices.map(v => v.id))
   if (source.bind.inputFingerprint !== topologyFingerprint(input) || source.bind.restFingerprint !== nativeRestFingerprint(source.bones)) throw new Error('Needs Rebind: native Skin topology or rest hierarchy changed. Rebind to Rest explicitly.')
   if (Object.keys(source.weights).some(id => !vertices.has(id)) || source.morphs.some(m => Object.keys(m.deltas).some(id => !vertices.has(id)))) throw new Error('Needs Rebind: native weight/corrective vertex is missing.')
@@ -22,7 +29,7 @@ export function applyNativeSkin(input: MeshSnapshot, source: NativeSkinSource): 
   const transforms = new Map(source.bones.map(b => [b.id, posed.get(b.id)!.clone().multiply(new Matrix4().fromArray(source.bind.inverseBind[b.id]))]))
   const exactRest = new Set(Array.from(transforms).filter(([, m]) => m.elements.every((v, i) => Math.abs(v - identity[i]) <= 1e-12)).map(([id]) => id))
   const morphs = source.morphs.map(m => { const d = m.driver, angle = d && source.bones.find(b => b.id === d.boneId)!.poseDelta.rotation[d.axis]; return { ...m, amount: m.weight * (d ? Math.max(0, Math.min(1, ((angle as number) - d.from) / (d.to - d.from))) : 1) } }).filter(m => m.amount)
-  return deformSkinMesh(input, (p, id) => {
+  const position = (p: ModelVector, id: string) => {
     const rest = new Vector3(p.x, p.y, p.z)
     for (const morph of morphs) { const d = Object.hasOwn(morph.deltas, id) && morph.deltas[id]; if (d) rest.addScaledVector(new Vector3(d.x, d.y, d.z), morph.amount) }
     const weights = Object.hasOwn(source.weights, id) ? source.weights[id] : undefined
@@ -30,8 +37,21 @@ export function applyNativeSkin(input: MeshSnapshot, source: NativeSkinSource): 
     const result = new Vector3()
     for (const w of weights) result.addScaledVector(rest.clone().applyMatrix4(transforms.get(w.boneId)!), w.weight)
     return { x: result.x, y: result.y, z: result.z }
-  }, 'Native Skin')
+  }
+  // Normal and tangent attributes have no translation. Retain the decoded
+  // smoothing groups, and re-normalize the blended direction after skinning.
+  const direction = (v: Vector3, id: string, out: Vector3): Vector3 => {
+    const weights = Object.hasOwn(source.weights, id) ? source.weights[id] : undefined
+    if (!weights || weights.every(w => exactRest.has(w.boneId))) return out.copy(v)
+    const offset = new Vector3()
+    out.set(0, 0, 0)
+    for (const w of weights) out.addScaledVector(offset.copy(v).applyMatrix3(linear.get(w.boneId)!), w.weight)
+    return out.lengthSq() > 1e-20 ? out.normalize() : out.copy(v)
+  }
+  const linear = new Map(Array.from(transforms, ([id, matrix]) => [id, new Matrix3().setFromMatrix4(matrix)]))
+  return { position, direction, rest: morphs.length === 0 && Object.values(source.weights).every(weights => weights.every(w => exactRest.has(w.boneId))) }
 }
+
 
 /** Preserve logical IDs and corner UVs while recomputing flat face normals.
  * At rest this returns the exact original mesh. Invalid surfaces fail before

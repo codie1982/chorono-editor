@@ -10,8 +10,13 @@ type Camera = PerspectiveCamera | OrthographicCamera
  * Convex primitive faces are tested as logical polygons; their fan diagonals
  * never become editable edges. */
 export class PrimitivePolyView {
+  private readonly positions: ReadonlyMap<string, MeshSnapshot['vertices'][number]['position']>
+
   constructor(private readonly mesh: Mesh, private readonly camera: Camera, private readonly topology: MeshSnapshot,
-    private readonly width: number, private readonly height: number) { this.mesh.updateWorldMatrix(true, false) }
+    private readonly width: number, private readonly height: number) {
+    this.mesh.updateWorldMatrix(true, false)
+    this.positions = new Map(topology.vertices.map(vertex => [vertex.id, vertex.position]))
+  }
 
   /** Project all local-metre vertices and front-facing logical faces. */
   project(): PolyProjection {
@@ -34,7 +39,7 @@ export class PrimitivePolyView {
 
   /** Pick a projected component. Faces use ray/triangle intersections in world
    * space; vertices and edges use a 10 CSS-pixel tolerance on visible faces. */
-  pick(mode: PolySelectionMode, x: number, y: number): string | null {
+  pick(mode: PolySelectionMode, x: number, y: number, candidates?: ReadonlySet<string>): string | null {
     const projection = this.project(), visible = new Set(projection.visibleFaces)
     const vertexIds = new Set<string>(), edgeIds = new Set<string>()
     for (const half of this.topology.halfEdges) if (visible.has(half.faceId)) {
@@ -49,7 +54,7 @@ export class PrimitivePolyView {
     if (mode === 'edge' || mode === 'border') {
       let best = 9, result: string | null = null
       for (const edge of this.topology.edges) {
-        if (!edgeIds.has(edge.id) || mode === 'border' && edge.halfEdgeIds.length !== 1) continue
+        if (!edgeIds.has(edge.id) || candidates && !candidates.has(edge.id) || mode === 'border' && edge.halfEdgeIds.length !== 1) continue
         const a = projection.vertices[edge.vertices[0]], b = projection.vertices[edge.vertices[1]]
         if (a.depth < -1 || a.depth > 1 || b.depth < -1 || b.depth > 1) continue
         const d = pointToSegment(x, y, a, b)
@@ -70,7 +75,7 @@ export class PrimitivePolyView {
   }
 
   private world(id: string): Vector3 {
-    const position = this.topology.vertices.find(vertex => vertex.id === id)!.position
+    const position = this.positions.get(id)!
     return this.mesh.localToWorld(new Vector3(position.x, position.y, position.z))
   }
 }

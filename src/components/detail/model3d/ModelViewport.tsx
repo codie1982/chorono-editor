@@ -78,7 +78,9 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   rigView?: boolean
   rigInstanceId?: string
   rigPreview?: ModelRigPreview
-  nativeRig?: { objectId: string; activeBone?: string; data?: Model3DData; draftBones?: readonly string[]; onHelper?(id: string): void }
+  nativeRig?: { objectId?: string; activeBone?: string; data?: Model3DData; draftBones?: readonly string[]; onHelper?(id: string): void
+    imported?: ModelInspection['importedRig']; loopMesh?: ReturnType<typeof primitiveMeshSnapshot> | import('@/lib/model3d/modeling/poly/meshSnapshot').MeshSnapshot
+    loopEdges?: ReadonlySet<string> }
   uvPreview?: Model3DData
   uvSelection?: ModelUvViewportSelection
   uvGizmo?: UvGizmoControls
@@ -127,7 +129,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   // A shared clustered surface warms one camera configuration at a time.
   // Other panes draw synchronously so mixed projections cannot restart it.
   const allowClustered = workspace === 'render' && controls.active && controls.visible
-  const view: ModelInspection = { nativeRigObjectId: nativeRig?.objectId, camera: viewedCamera, selection, selections, isolated, showGrid: gridVisible, grid: measurement, clipNear, clipFar,
+  const view: ModelInspection = { nativeRigObjectId: nativeRig?.objectId, importedRig: nativeRig?.imported, camera: viewedCamera, selection, selections, isolated, showGrid: gridVisible, grid: measurement, clipNear, clipFar,
     outputAspect, viewedSceneObjectId: previewSource?.id, rigPreview }
   const weightTool = controls.active && controls.visible && tool === 'select' && !sourceDisabled ? weightPaint : undefined
   const [skinPoints, setSkinPoints] = useState<readonly SkinScreenVertex[]>([])
@@ -207,7 +209,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
     }
     catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)); setGizmo(null); setPolyProjection(null); setJointPoints(null); setUvScreenFaces([]); setSkinPoints([]) }
   }, [resource, data, size.width, size.height, viewedCamera, selection, selections, isolated, lookup, gridVisible, clipNear, clipFar, outputAspect, previewSource?.id,
-    inspectionTask, rigInstanceId, rigPreview, nativeRig?.objectId, weightTool?.objectId, editSelection?.objectId, editSelection?.mode, uvSelection, renderRevision, controls.visible, allowClustered])
+    inspectionTask, rigInstanceId, rigPreview, nativeRig?.objectId, nativeRig?.imported?.source, nativeRig?.imported?.rest, nativeRig?.imported?.target.meshId, weightTool?.objectId, editSelection?.objectId, editSelection?.mode, uvSelection, renderRevision, controls.visible, allowClustered])
   const frame = () => {
     try { const result = resource?.inspector?.frame(data, view, lookup); if (result) emitCamera({ ...viewedCamera, targetX: result.target.x, targetY: result.target.y, targetZ: result.target.z, distance: result.distance, orthoHeight: result.orthoHeight }) }
     catch (failure) { setError(String(failure)) }
@@ -275,6 +277,8 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
     safeArea={safeArea} onSafeArea={setSafeArea}
     clipNear={clipNear} clipFar={clipFar} onClipNear={setClipNear} onClipFar={setClipFar}
     frame={frameShape} onFrame={setFrameShape} onUseView={() => onUseView(viewedCamera)} onFrameSelection={frame} />
+  const editObject = editSelection && data.modeling?.objects.find(object => object.id === editSelection.objectId)
+  const editMesh = nativeRig?.loopMesh ?? (editObject && primitiveMeshSnapshot(editObject.geometry))
   return <section aria-label={`3D viewport ${index + 1}`} className={styles.viewport} data-edge={pane.toolbar} data-active={controls.active}>
     <ModelViewportToolbar menu={menu} onMenu={setMenu} edge={pane.toolbar} tool={tool} tools={tools} onTool={chooseTool} add={addMenu} settings={settingsPanel}
       desktopCommands={!!desktop && controls.active && controls.visible}
@@ -378,8 +382,8 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
       </p>}
       {uvSelection && <ModelUvViewportOverlay selection={uvSelection} faces={uvScreenFaces} width={size.width} height={size.height} />}
       <ModelSelectionRegion region={selectionRegion} width={size.width} height={size.height} />
-      {editSelection && data.modeling?.objects.find(object => object.id === editSelection.objectId) && <ModelPolyOverlay
-        mesh={primitiveMeshSnapshot(data.modeling.objects.find(object => object.id === editSelection.objectId)!.geometry)}
+      {editSelection && editMesh && <ModelPolyOverlay
+        mesh={editMesh} candidateEdges={nativeRig?.loopEdges}
         projection={polyProjection} selection={editSelection} width={size.width} height={size.height} />}
       {rigInstanceId && jointPoints && <ModelRigOverlay projection={jointPoints} active={nativeRig?.activeBone ?? selection?.nodeId}
         draftBones={nativeRig?.draftBones} onHelper={nativeRig?.onHelper} width={size.width} height={size.height} />}

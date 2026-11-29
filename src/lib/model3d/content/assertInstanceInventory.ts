@@ -1,3 +1,4 @@
+import { assertImportedSkinInventory } from '../modeling/organic/importedSkinSource'
 import { assertModelCharacterInventory } from '../animation/modelCharacterPose'
 import { assertModelFaceInventory } from '../face/modelFaceSource'
 import { assertModelRigInventory } from '../rig/modelRigSource'
@@ -36,6 +37,7 @@ export function assertInstanceInventory(instance: ModelContentInstance, inventor
   assertModelCharacterInventory(instance, inventory)
   assertImportedMaterialBindings(instance, inventory)
   assertImportedUvInventory(instance, inventory)
+  assertImportedSkinInventory(instance, inventory)
 }
 
 /** Match saved bindings to current decoded editable geometry and materials. */

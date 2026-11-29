@@ -126,7 +126,11 @@ function materialEntries(material: Material, convertNormal: boolean): GlbMateria
 
 /** Describe the static native Skin conversion before current-pose GLB export. */
 export function nativeGlbGeometryNotes(data: Model3DData): readonly string[] {
-  return (data.modeling?.objects ?? []).filter(object => object.visible !== false && object.renderable !== false
+  const native = (data.modeling?.objects ?? []).filter(object => object.visible !== false && object.renderable !== false
     && nativeSkinRecord(object)).map(object =>
     `${object.name}: Native Skin and correctives are baked into the exported mesh pose. Editable bones, weights and targets stay in the Chorono project.`)
+  const imported = Object.values(data.content?.instances ?? {}).flatMap(instance => instance.visible !== false && instance.renderable !== false
+    && Object.keys(instance.meshSkins ?? {}).some(id => instance.nodes[id]?.visible && instance.nodes[id]?.renderable !== false)
+    ? [`${instance.name}: Loop FK is baked into the mesh before its original glTF skin. Editable loop bones and helpers stay in the Chorono project.`] : [])
+  return [...native, ...imported]
 }

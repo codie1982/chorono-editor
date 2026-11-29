@@ -79,6 +79,23 @@ active bone** persists that influence's protection in portable source.
 Set weights and the brush share scalar normalization. The depth-tested
 guide and brush cursor are inspection-only.
 
+## Loop chains on imported GLB geometry
+
+Select the mesh node in Animation → Skeleton and choose **Chain from Loops**.
+Pick shoulder, elbow and wrist loops on the bind surface or in the inspector.
+**Add Bone Chain** saves the previewed rest centers as one draft command.
+The separating shoulder ring scopes initial weights to the arm. Create
+**FK Helpers** for one bone or its branch. Rotate a helper in local XYZ
+degrees and select **Commit rig**.
+
+Each recipe addresses a primitive in the current GLB revision. Exact position
+seams weld in a temporary logical mesh used for picks. The render adapter
+applies the authored FK in GLB mesh-local bind space, ahead of the original
+morphs and skin. Editable controls travel with the project JSON. Current-pose
+GLB export carries the edited geometry and the original glTF skin. The
+[Animation plan](../../../../docs/tr/plans/3d-animation-character-plan.md#içe-aktarılan-glb-kol-meshi)
+records budgets and the packaged arm check.
+
 ## Imported Face Controls
 
 In Animation → Pose / Face → Face Rig, map Jaw bone and zero, one or two

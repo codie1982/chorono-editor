@@ -34,12 +34,16 @@ export function edgeLoopCentroid(points: readonly ModelVector[]): ModelVector | 
   return { x: center.x, y: center.y, z: center.z }
 }
 
+const cache = new WeakMap<MeshSnapshot, ReadonlyMap<string, ClosedEdgeLoop>>()
+
 /** Enumerate simple closed cross-sections from logical edges, with one entry
  * per edge regardless of traversal direction. Only a unique opposite edge at
  * a valence-four vertex, a perimeter at a regular cap, or a genuine border
  * continues the walk. Poles, nonmanifold edges, open and ambiguous walks stop.
  * Renderer triangles, projection and object transforms are intentionally absent. */
 export function closedEdgeLoops(mesh: MeshSnapshot): ReadonlyMap<string, ClosedEdgeLoop> {
+  const cached = cache.get(mesh)
+  if (cached) return cached
   const result = new Map<string, ClosedEdgeLoop>()
   const byVertex = new Map(mesh.vertices.map(vertex => [vertex.id, { position: vertex.position, edges: new Array<MeshEdge>() }]))
   const halfFaces = new Map(mesh.halfEdges.map(half => [half.id, half.faceId]))
@@ -77,5 +81,6 @@ export function closedEdgeLoops(mesh: MeshSnapshot): ReadonlyMap<string, ClosedE
       for (const id of loop.edgeIds) result.set(id, loop)
     }
   }
+  cache.set(mesh, result)
   return result
 }

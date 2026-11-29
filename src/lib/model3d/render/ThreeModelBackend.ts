@@ -1,3 +1,4 @@
+import { importedMeshIn, importedRigTopology } from './importedRigTopology'
 import { bakeCharacter } from '../character/bakeCharacter'
 import type { BakedCharacterFrame } from '../character/bakedCharacter'
 import { modelFraming } from './modelFraming'
@@ -92,6 +93,10 @@ export class ThreeModelBackend {
       },
       realtimeStatus: clustered.getStatus,
       subscribeRealtime: clustered.subscribe,
+      readRigMesh: (nodeId, meshId) => {
+        const mesh = !disposed && importedMeshIn(root, nodeId, meshId)
+        return mesh ? importedRigTopology(mesh.geometry)?.mesh : undefined
+      },
       readUvLayouts: nodeId => disposed ? [] : readModelUvLayouts(root, nodeId),
       readUvMesh: (nodeId, mesh, source) => disposed ? undefined : readModelUvMesh(root, nodeId, mesh, source),
       drawTexturePreview: (context, textureIndex, width, height) => {

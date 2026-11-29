@@ -1,3 +1,5 @@
+import { importedMeshIn, importedRigTopology } from './importedRigTopology'
+import { closedEdgeLoops } from '../modeling/poly/closedEdgeLoops'
 import type { BakedCharacterFrame } from '../character/bakedCharacter'
 import { captureSkinWeightVertices } from './captureSkinWeightVertices'
 import { projectNativeSkeleton } from '../inspection/projectNativeSkeleton'
@@ -95,7 +97,8 @@ export class ModelComposition {
       if (bakedFrame && instance) {
         working.pose.sampleBaked(instance, bakedFrame, stacks)
         working.rigGuides = undefined
-      } else working.rigGuides = working.pose.sample(instance, data.content?.explode ?? 0, !!inspection, id, stacks, inspection?.rigPreview)
+      } else working.rigGuides = working.pose.sample(instance, data.content?.explode ?? 0, !!inspection, id, stacks, inspection?.rigPreview,
+        inspection?.importedRig?.rest && inspection.importedRig.target.instanceId === id ? inspection.importedRig.target : undefined)
       working.pose.setInspectionIsolation(inspection?.isolated && new Set(inspection.isolated.filter(s => s.instanceId === id).map(s => s.nodeId)))
       working.pose.setShadows(shadows)
     }
@@ -176,8 +179,21 @@ export class ModelComposition {
     })
     this.scene.environment = studio ?? null
     this.scene.environmentIntensity = intensity
+    const rest = this.currentInspection?.importedRig
+    const original = rest?.rest ? this.uvMesh(rest.target) : undefined
+    // Borrow material/UV buffers for one draw. A plain Mesh shows decode-time
+    // positions, ahead of imported skeletal deformation and morphs.
+    const proxy = original && visibleInHierarchy(original) ? new Mesh(original.geometry, original.material) : undefined
+    if (proxy && original) {
+      proxy.matrixAutoUpdate = false
+      proxy.matrix.copy(original.matrixWorld)
+      this.scene.add(proxy)
+      proxy.updateMatrixWorld(true)
+      original.visible = false
+    }
     try { return paint(this.scene, this.camera) }
     finally {
+      if (proxy && original) { proxy.removeFromParent(); original.visible = true }
       this.ambient.intensity = ambient
       this.key.intensity = key
       directional.forEach((light, index) => { light.intensity = intensities[index] })
@@ -269,11 +285,24 @@ export class ModelComposition {
     return mesh && topology && visibleInHierarchy(mesh) && !frozenInHierarchy(mesh)
       ? captureSkinWeightVertices(this.placement, mesh, topology, this.camera, width, height) : []
   }
+  /** Borrow bind topology and reuse the viewport picker for a selected GLB primitive. */
+  private importedPolyView(width: number, height: number) {
+    const target = this.currentInspection?.importedRig?.target
+    if (!target?.meshId || !this.currentInspection?.importedRig?.rest) return undefined
+    const mesh = this.uvMesh(target)
+    const original = importedMeshIn(this.poses.get(target.instanceId)?.source.root, target.nodeId, target.meshId)
+    const topology = original && importedRigTopology(original.geometry)
+    if (!mesh || !topology || !visibleInHierarchy(mesh) || frozenInHierarchy(mesh)) return undefined
+    return { view: new PrimitivePolyView(mesh, this.camera, topology.mesh, width, height), topology: topology.mesh }
+  }
+
   /** Project plain-data logical components to CSS pixels. */
-  projectPoly(id: string, width: number, height: number): PolyProjection | null { return this.polyView(id, width, height)?.project() ?? null }
+  projectPoly(id: string, width: number, height: number): PolyProjection | null { return (this.importedPolyView(width, height)?.view ?? this.polyView(id, width, height))?.project() ?? null }
   /** Pick one logical component; view-only and never enters render output. */
   pickPoly(id: string, mode: PolySelectionMode, x: number, y: number, width: number, height: number): string | null {
-    return this.polyView(id, width, height)?.pick(mode, x, y) ?? null
+    const imported = this.importedPolyView(width, height)
+    return imported ? imported.view.pick('edge', x, y, new Set(closedEdgeLoops(imported.topology).keys()))
+      : this.polyView(id, width, height)?.pick(mode, x, y) ?? null
   }
   private nodeFor(s: ModelSelection) { return s.instanceId === SCENE_OBJECT_SELECTION_INSTANCE ? this.sceneObjects.marker(s.nodeId)
     : s.instanceId === PRIMITIVE_SELECTION_INSTANCE
@@ -305,8 +334,12 @@ export class ModelComposition {
       if (!Number.isFinite(position.z) || position.z < -1 || position.z > 1) return undefined
       return { x: (position.x + 1) * width / 2, y: (1 - position.y) * height / 2 }
     }
+    const native = this.currentInspection?.importedRig
+    const mesh = native?.target.instanceId === instanceId && native.source ? this.uvMesh(native.target) : undefined
+    const local = mesh && native?.source && visibleInHierarchy(mesh)
+      ? projectNativeSkeleton(native.source, mesh.matrixWorld, this.camera, width, height) : undefined
     const guides = instance.rigGuides
-    return { joints: points, target: guide(guides?.target), pole: guide(guides?.pole), ikStatus: guides?.status }
+    return { joints: local ? [...points, ...local.joints] : points, fkHelpers: local?.fkHelpers, target: guide(guides?.target), pole: guide(guides?.pole), ikStatus: guides?.status }
   }
   /** Ray hit returns the closest imported ancestor, including meshes nested in
    * a multi-primitive node. Helpers and invisible branches are excluded. */

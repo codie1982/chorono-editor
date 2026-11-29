@@ -89,6 +89,13 @@ export function primitiveMeshSnapshot(geometry: PrimitiveGeometry): PrimitiveMes
           uv: [dot(delta, uAxis), dot(delta, vAxis)] as const, normal: cornerNormal }
       }) }
   })
+  return { generatorVersion: PRIMITIVE_MESH_GENERATOR_VERSION, sourceKind: geometry.kind, ...indexedMeshSnapshot(positions, faces) }
+}
+
+/** Build ordered logical connectivity for indexed vN faces. Callers supply
+ * validated positions in their own local units and immutable face attributes.
+ * Corner IDs are unique. Topology ownership stays detached from render indices. */
+export function indexedMeshSnapshot(positions: readonly ModelVector[], faces: readonly MeshFace[]): MeshSnapshot {
   const pending: { id: string; edgeId: string; faceId: string; from: string; to: string; nextId: string; prevId: string }[] = []
   const edgeIndex = new Map<string, { id: string; vertices: [string, string]; halfEdgeIds: string[] }>()
   for (const face of faces) face.corners.forEach((corner, i) => {
@@ -99,14 +106,16 @@ export function primitiveMeshSnapshot(geometry: PrimitiveGeometry): PrimitiveMes
       nextId: face.corners[(i + 1) % face.corners.length].halfEdgeId,
       prevId: face.corners[(i + face.corners.length - 1) % face.corners.length].halfEdgeId })
   })
+  const byId = new Map(pending.map(half => [half.id, half]))
   const halfEdges: MeshHalfEdge[] = pending.map(half => {
-    const twin = pending.find(other => other.edgeId === half.edgeId && other.from === half.to && other.to === half.from)
+    const twin = edgeIndex.get([half.from, half.to].sort().join('/'))!.halfEdgeIds.map(id => byId.get(id)!).find(other => other.from === half.to && other.to === half.from)
     return { ...half, twinId: twin?.id }
   })
   const edges = Array.from(edgeIndex.values())
-  const vertices: MeshVertex[] = positions.map((position, i) => ({ id: `v${i}`, position,
-    outgoingHalfEdgeId: pending.find(half => half.from === `v${i}`)?.id }))
-  return { generatorVersion: PRIMITIVE_MESH_GENERATOR_VERSION, sourceKind: geometry.kind, vertices, faces, edges, halfEdges }
+  const outgoing = new Map<string, string>()
+  for (const half of pending) if (!outgoing.has(half.from)) outgoing.set(half.from, half.id)
+  const vertices = positions.map((position, i) => ({ id: `v${i}`, position, outgoingHalfEdgeId: outgoing.get(`v${i}`) }))
+  return { vertices, faces, edges, halfEdges }
 }
 
 /** Open boundary edges; a closed solid has none. */

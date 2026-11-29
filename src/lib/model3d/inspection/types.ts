@@ -25,6 +25,8 @@ export interface ModelInspection { camera: ModelViewCamera; selection?: ModelSel
   outputAspect?: number; viewedSceneObjectId?: string
   /** Native object whose posed joints are projected into this editor viewport. */
   nativeRigObjectId?: string
+  /** Revision-owned imported mesh and optional rest-only chain overlay. */
+  importedRig?: { target: ModelUvFaceTarget; source?: import('../modeling/organic/nativeSkinSource').NativeSkinSource; rest?: boolean }
   rigPreview?: ModelRigPreview
 }
 export interface ModelResourceLookup {
@@ -81,7 +83,7 @@ export interface ModelInspector {
     view: ModelInspection, resources?: ModelResourceLookup): readonly ModelUvScreenFace[]
   /** Return a detached column-major mesh-local to scene-world transform. */
   uvWorldMatrix?(data: Model3DData, target: ModelUvFaceTarget, resources?: ModelResourceLookup): readonly number[] | undefined
-  /** Optional authored-mesh edit capability; imported assets do not provide it. */
+  /** Logical component queries for a primitive or the active imported rig mesh. */
   poly?: {
     project(data: Model3DData, objectId: string, width: number, height: number, view: ModelInspection, resources?: ModelResourceLookup): PolyProjection | null
     pick(data: Model3DData, objectId: string, mode: PolySelectionMode, x: number, y: number, width: number, height: number, view: ModelInspection, resources?: ModelResourceLookup): string | null

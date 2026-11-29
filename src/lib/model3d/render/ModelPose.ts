@@ -99,7 +99,7 @@ export class ModelPose {
    * without changing its Euler values. Test and saved face use one adapter.
    * A failed saved solve blocks output and returns
    * a diagnostic in inspection. */
-  sample(instance?: ModelContentInstance, explode = 0, inspection = false, instanceId = 'primary', stacks?: ModelTextureStackContext, preview?: ModelRigPreview): ModelRigGuidePoints | undefined {
+  sample(instance?: ModelContentInstance, explode = 0, inspection = false, instanceId = 'primary', stacks?: ModelTextureStackContext, preview?: ModelRigPreview, rest?: import('../inspection/types').ModelUvFaceTarget): ModelRigGuidePoints | undefined {
     this.resetSample()
     if (instance && instance.revision !== this.source.inventory.revision) throw new Error('3D asset revision changed. Reimport explicitly before editing its nodes.')
     const native = instance?.native
@@ -123,7 +123,7 @@ export class ModelPose {
 
     }
     if (explode) this.explodeOffsets.forEach((offset, node) => node.position.addScaledVector(offset, explode))
-    this.samplePlacement(instance, inspection, instanceId, stacks)
+    this.samplePlacement(instance, inspection, instanceId, stacks, rest)
     if (instance?.rig) assertModelRigInventory(instance, this.source.inventory)
     if (instance?.face) assertModelFaceInventory(instance, this.source.inventory)
     if (instance?.jointRotations) {
@@ -182,13 +182,13 @@ export class ModelPose {
   }
   /** Compose actor placement and sample existing static materials without
    * touching any imported node or issuing renderer work. */
-  private samplePlacement(instance: ModelContentInstance | undefined, inspection: boolean, instanceId: string, stacks?: ModelTextureStackContext): void {
+  private samplePlacement(instance: ModelContentInstance | undefined, inspection: boolean, instanceId: string, stacks?: ModelTextureStackContext, rest?: import('../inspection/types').ModelUvFaceTarget): void {
     this.placement.position.set(instance?.position.x ?? 0, instance?.position.y ?? 0, instance?.position.z ?? 0)
     this.placement.rotation.set(...(['x', 'y', 'z'] as const).map(k => MathUtils.degToRad(instance?.rotation[k] ?? 0)) as [number, number, number])
     this.placement.scale.setScalar((instance?.scale ?? 1) * (instance?.calibration?.metersPerNormalizedUnit ?? 1))
     this.placement.visible = instance?.visible !== false && (inspection || instance?.renderable !== false)
     this.placement.userData.choronoFrozen = instance?.frozen === true
-    this.materials.sample(instance, instanceId, stacks)
+    this.materials.sample(instance, instanceId, stacks, rest)
   }
   /** Release only pose-owned material/skeleton state, never shared geometry,
    * textures, source bitmaps or another composition slot's bones. Idempotent. */

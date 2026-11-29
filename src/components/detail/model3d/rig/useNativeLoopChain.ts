@@ -3,9 +3,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { ChronoScene } from '@/lib/types'
 import { closedEdgeLoops, type ClosedEdgeLoop } from '@/lib/model3d/modeling/poly/closedEdgeLoops'
-import { primitiveMeshSnapshot } from '@/lib/model3d/modeling/poly/meshSnapshot'
+import type { MeshSnapshot } from '@/lib/model3d/modeling/poly/meshSnapshot'
 import { topologyFingerprint } from '@/lib/model3d/modeling/stack/contracts'
-import type { PrimitiveObject } from '@/lib/model3d/modeling/poly/primitiveSource'
 import { NATIVE_LOOP_JOINTS, nativeLoopChain, type NativeChainIds, type NativeChainLoops, type NativeLoopJoint } from '@/lib/model3d/modeling/organic/nativeLoopChain'
 import type { NativeSkinSource } from '@/lib/model3d/modeling/organic/nativeSkinSource'
 
@@ -22,14 +21,14 @@ interface ChainDraft {
  * Each candidate is derived from rest topology, including when the object is
  * posed. Reset on ownership/history changes. Confirmation submits the same
  * source used for the rendered draft and the caller owns the single command. */
-export function useNativeLoopChain(object: PrimitiveObject | undefined, basis: ChronoScene, skin: NativeSkinSource | undefined,
-  enabled: boolean, blocked: boolean, onCommit: (source: NativeSkinSource, rootId: string) => boolean) {
+export function useNativeLoopChain(owner: string | undefined, mesh: MeshSnapshot | undefined, basis: ChronoScene, skin: NativeSkinSource | undefined,
+  enabled: boolean, blocked: boolean, onCommit: (source: NativeSkinSource, rootId: string) => boolean, build = nativeLoopChain) {
   const [pending, setPending] = useState<ChainDraft>()
-  const draft = enabled && pending?.basis === basis && pending.objectId === object?.id ? pending : undefined
+  const draft = enabled && pending?.basis === basis && pending.objectId === owner ? pending : undefined
   useEffect(() => { if (pending && !draft) setPending(undefined) }, [pending, draft])
-  const geometry = object?.geometry
-  const mesh = useMemo(() => geometry && primitiveMeshSnapshot(geometry), [geometry])
   const graph = useMemo(() => mesh && closedEdgeLoops(mesh), [mesh])
+  const candidates = useMemo(() => new Set(graph?.keys()), [graph])
+  const fingerprint = useMemo(() => mesh && topologyFingerprint(mesh), [mesh])
   const options = useMemo(() => Array.from(new Set(graph?.values())).sort((a, b) =>
     b.center.y - a.center.y || a.center.x - b.center.x || a.center.z - b.center.z), [graph])
   const choose = (loop?: ClosedEdgeLoop) => {
@@ -43,21 +42,21 @@ export function useNativeLoopChain(object: PrimitiveObject | undefined, basis: C
   }
   const preview = useMemo(() => {
     if (!mesh || !draft || NATIVE_LOOP_JOINTS.some(joint => !draft.loops[joint])) return undefined
-    try { return { source: nativeLoopChain(mesh, draft.loops, draft.boneIds, skin) } }
+    try { return { source: build(mesh, draft.loops, draft.boneIds, skin) } }
     catch (error) { return { issue: error instanceof Error ? error.message : String(error) } }
-  }, [mesh, draft, skin])
+  }, [mesh, draft, skin, build])
   const unavailable = !enabled ? undefined : (skin?.bones.length ?? 0) > 30 ? 'The Skin needs two free bone slots.'
     : options.length < 3 ? 'The mesh needs at least three closed cross-section loops.' : undefined
   return {
-    options, draft, preview, unavailable, blocked,
-    editSelection: draft && mesh && {
-      objectId: draft.objectId, sourceFingerprint: topologyFingerprint(mesh), mode: 'edge' as const,
+    options, candidates, draft, preview, unavailable, blocked,
+    editSelection: draft && fingerprint ? {
+      objectId: draft.objectId, sourceFingerprint: fingerprint, mode: 'edge' as const,
       ids: NATIVE_LOOP_JOINTS.flatMap(joint => draft.loops[joint]?.edgeIds ?? []),
-    },
+    } : undefined,
     start: () => {
-      if (!enabled || blocked || unavailable || !object) return
+      if (!enabled || blocked || unavailable || !owner) return
       const makeId = () => `bone_${crypto.randomUUID().replaceAll('-', '')}`
-      setPending({ basis, objectId: object.id, boneIds: [makeId(), makeId()], loops: {}, joint: 'Shoulder' })
+      setPending({ basis, objectId: owner, boneIds: [makeId(), makeId()], loops: {}, joint: 'Shoulder' })
     },
     cancel: () => setPending(undefined),
     activate: (joint: NativeLoopJoint) => { if (draft) setPending({ ...draft, joint, issue: undefined }) },

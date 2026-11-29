@@ -417,7 +417,7 @@ FK, ortak 3D IK, morph ve Wire Parameters akışını kullanır.
 
 Saklanan veri, mevcut `modifierStack.version: 1` içinde tek `skin` satırı
 ve Q1-O `NativeSkinSource` sürüm 1’dir. Bone ID, inverse bind, topoloji
-fingerprint’i ve mantıksal vertex ID’leri korunur. v0.6.5 profili mevcut
+fingerprint’i ve mantıksal vertex ID’leri korunur. Yerel Skin profili mevcut
 procedural primitive topolojisini kullanır. Edit Poly, Subdivision ve
 diğer Modeling stack kaynakları v0.6.3 kapsamındadır.
 
@@ -457,10 +457,41 @@ mevcut komut geçmişini kullanır. Portable kaynak ve sahne kopyası
 bağları taşır. GLB, mevcut native Skin aktarım sözleşmesine göre
 pozlanmış mesh’i aktarır.
 
-İlk dilim düzenlenebilir yerel primitive topolojisini kapsar. GLB
-içe alımındaki iskelet ve skin revizyonu mevcut akışındadır. Yerel kol
-örneği A8’de üç kesit, iki kemik, FK, Cancel, Undo/Redo, Apply ve yeniden
-açma ile doğrulanır.
+#### İçe aktarılan GLB kol meshi
+
+Skeleton aynı **Chain from Loops** aracını GLB karakterin seçili primitive’ine
+açar. Kaynak adresi instance, glTF düğümü ve mesh kimliğinden oluşur.
+`importedRigTopology` UV dikişlerinde tam çakışan rest köşelerini seçim için
+eşler. Karşılıklı en uzun kenarı paylaşan, tutarlı winding ile yaklaşık
+planar ve dışbükey üçgen çiftleri edit topolojisinde dörtgene dönüşür.
+Belirsiz kenarlar üçgen kalır. Orijinal indeks, UV ve malzeme ataması
+saklanır. Geçerli halkaların merkezleri glTF mesh-local birimlerindedir.
+
+Inspector ve viewport aynı loop kimliklerini kullanır. Geçici bind görünümü
+GLB morfları ve iskelet pozundan önceki yüzeyi gösterir. Omuz halkası
+dirsek ve bileğin bağlı olduğu kol kısmını ayırmalı. Bu bölgeye yeni
+iki kemiğin mesafeye dayalı ağırlıkları verilir. Diğer bölümler ve orijinal
+GLB ağırlıkları korunur. Her zincir komutu tek Undo adımıdır. Bir mevcut
+loop Skin bölgesiyle çakışan yeni seçimler tanı gösterir.
+
+`ModelContentInstance.meshSkins` aynı varlık revizyonuna bağlı, node ve
+primitive bazında `NativeSkinSource` kaydeder. `ModelImportedSkinGeometry`
+pozlanan konumları ve normal/tangent yönlerini pose-owned buffer’a uygular.
+Orijinal GLB morfları ve iskeleti bu bind-space deformasyondan sonra
+değerlendirilir. FK helper kılavuzları mesh bind uzayını izler.
+Taşınabilir proje ve Character Package kaynak bölümü düzenlenebilir
+bağları taşır. GLB dışa aktarımı FK sonucunu mesh geometrisine yazar ve
+orijinal glTF skin’i taşır. Helper düzenlemesi Chorono projesinde saklanır.
+
+Dilim sınırları bir primitive’de 16.384 render köşesi, 24.576 üçgen ve
+Skin başına 8.192 ağırlıklı mantıksal köşedir. Ayrı GLB primitive’lerine
+dağılmış veya güvenli kapalı halkaları bulunamayan kesitler seçilemez.
+`packages/desktop/fixtures/arm-loop-glb.mjs` açıkça ayrılmış omuz, dirsek
+ve bilek kesitleri, UV dikişi ve iki orijinal eklem içeren özgün kol
+fixture’ını üretir. A8 kabulü aynı GLB’de viewport ile üç seçim, tek
+Undo/Redo, FK dönüşü, taşınabilir JSON’un yeniden açılması ve orijinal
+glTF skin ile GLB çıktısını kapsar. Mevcut Web Player Scene hedefi
+Loop FK kaynağı içeren belgede erken tanı verir.
 
 ## 13. A3 Weight Paint
 

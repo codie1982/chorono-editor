@@ -52,6 +52,8 @@ export interface Model3DResource {
    * ownership of original attributes and applies only the supplied UV edits. */
   readUvMesh?(nodeId: string, mesh: import('./uv/importedUvChannels').ImportedUvMesh,
     source?: import('./uv/importedUvChannels').ImportedUvSource): import('./inspection/modelUvLayout').ModelUvEditableMesh | undefined
+  /** Borrow a bounded immutable logical GLB rest mesh within this lease. */
+  readRigMesh?(nodeId: string, meshId: string): import('./modeling/poly/meshSnapshot').MeshSnapshot | undefined
   realtimeStatus?(): import('./renderSettings/modelRenderSettings').ModelRealtimeStatus
   subscribeRealtime?(listener: () => void): () => void
   /** Inspect the same current output pose and material profile used by GLB. */

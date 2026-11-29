@@ -6,6 +6,7 @@ import { basename, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { _electron as electron } from 'playwright'
+import { armLoopGlb } from './fixtures/arm-loop-glb.mjs'
 import { liveUnwrapFixture, textureBakeCageFixture, textureGraphFixture, textureNormalBakeFixture, textureSurfaceSeamFixture, uvBrushFixture, uvGroupFixture, uvJoinFixture, uvMipFixture, uvPackFixture, uvQualityFixture, uvTransformFixture, uvUdimFixture, workspaceFixture } from './workspace-fixture.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
@@ -738,6 +739,119 @@ async function exerciseSkeletonLoops(application, page, profile, screenshot) {
   await forearm.click()
   assert.equal(await slider.inputValue(), '45')
   console.log('Skeleton loops: viewport and keyboard selection, cancellation, one Undo/Redo, FK pose and portable source verified.')
+}
+
+/** Import a skinned arm with actual anatomical cross-sections, then exercise
+ * loop picks, draft history, editable persistence and current-pose export. */
+async function exerciseImportedSkeletonLoops(application, page, profile, screenshot) {
+  const asset = join(profile, 'Loop Rig Arm.glb')
+  await writeFile(asset, armLoopGlb())
+  await resizeWindow(application, page, 1440, 900)
+  await page.getByRole('navigation', { name: 'Editor mode' }).getByRole('button', { name: '3D Modeling', exact: true }).click()
+  const [picker] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Open GLB / glTF', exact: true }).click()])
+  await picker.setFiles(asset)
+  const nav = page.getByRole('navigation', { name: '3D workspace · Beta' })
+  const go = name => nav.getByRole('button', { name, exact: true }).click()
+  const tasks = page.getByRole('group', { name: 'Animation task', exact: true })
+  const choose = name => tasks.getByText(name, { exact: true }).click()
+  const mesh = page.getByRole('treeitem', { name: 'Left Arm', exact: true })
+  const selectArm = async () => {
+    await page.getByRole('searchbox', { name: 'Search 3D scene', exact: true }).fill('Left Arm')
+    await mesh.click()
+  }
+  const viewport = page.getByRole('region', { name: '3D viewport 1', exact: true })
+  const inspector = page.getByRole('region', { name: 'Rig inspector', exact: true })
+  const tree = page.getByRole('region', { name: 'Rig skeleton', exact: true })
+  const upper = tree.getByRole('button', { name: 'Upper Arm', exact: true })
+  const original = tree.getByRole('button', { name: 'Imported Elbow', exact: true })
+  const button = name => inspector.getByRole('button', { name, exact: true })
+  const canvas = viewport.getByLabel('3D model view')
+  const host = canvas.locator('..')
+  await selectArm()
+  const notices = page.getByTitle('Dismiss', { exact: true })
+  while (await notices.count()) await notices.first().click()
+  await go('Animation')
+  await choose('Skeleton')
+  await original.waitFor()
+  await host.press('u')
+  await host.press('f')
+  await host.press('z')
+  await button('Chain from Loops').press('Space')
+  const candidates = viewport.locator('line[data-loop-edge]')
+  await candidates.first().waitFor({ state: 'attached' })
+  const rows = await candidates.evaluateAll(lines => {
+    const byY = new Map()
+    for (const line of lines) {
+      const [x, y, endX, endY] = ['x1', 'y1', 'x2', 'y2'].map(name => Number(line.getAttribute(name)))
+      const width = Math.abs(x - endX)
+      if (Math.abs(y - endY) > .001 || width < 2) continue
+      const key = Math.round(y * 100) / 100
+      if (width > (byY.get(key)?.width ?? 0)) byY.set(key, { x: (x + endX) / 2, y, width })
+    }
+    return [...byY.values()].sort((a, b) => a.y - b.y)
+  })
+  const rect = await canvas.boundingBox()
+  for (const [slot, y] of [['shoulder', '0.345'], ['elbow', '0.045'], ['wrist', '-0.280']]) {
+    const options = await inspector.getByRole('combobox', { name: `Choose ${slot} loop` }).locator('option').allTextContents()
+    assert.equal(options.length - 1, rows.length)
+    const index = options.findIndex(option => option.split(', ')[1] === y) - 1
+    assert.ok(index >= 0, JSON.stringify(options))
+    await page.mouse.click(rect.x + rows[index].x, rect.y + rows[index].y)
+  }
+  const preview = viewport.getByRole('img', { name: 'Projected bone chain preview' })
+  await preview.waitFor()
+  assert.equal(await upper.count(), 0)
+  const draft = viewport.locator('[data-rig-joint^="bone_"]')
+  assert.equal(await draft.count(), 4)
+  if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-imported-arm-loop-preview.png'), animations: 'disabled' })
+  await button('Add Bone Chain').click()
+  await upper.waitFor()
+  await page.getByRole('button', { name: 'Undo', exact: true }).click()
+  await upper.waitFor({ state: 'hidden' })
+  await original.waitFor()
+  await page.getByRole('button', { name: 'Redo', exact: true }).click()
+  await upper.click()
+  await button('Add Branch Helpers').click()
+  const forearm = viewport.getByRole('button', { name: 'Select Forearm FK helper', exact: true })
+  await forearm.click()
+  const slider = inspector.getByRole('textbox', { name: 'FK Z (°)', exact: true })
+  const tail = viewport.locator('[data-rig-joint^="bone_"][data-rig-joint$=":tail"]').last()
+  const before = Number(await tail.getAttribute('cx'))
+  await slider.fill('35')
+  await slider.press('Tab')
+  await button('Commit rig').click()
+  assert.ok(Math.abs(Number(await tail.getAttribute('cx')) - before) > 1)
+  await resizeWindow(application, page, 1280, 800)
+  if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-imported-arm-fk.png'), animations: 'disabled' })
+  await go('Export')
+  await page.getByText(/Loop FK is baked into the mesh/).waitFor()
+  const glb = await saveModelGlb(application, page, join(profile, 'loop-arm-pose.glb'))
+  assert.ok(glb.nodes.some(node => node.name === 'Left_Arm' && node.skin !== undefined)
+    || glb.nodes.some(node => node.mesh !== undefined && node.skin !== undefined))
+  assert.equal(glb.skins[0].joints.length, 2)
+
+  await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
+  const docPath = join(profile, 'arm-loops.chorono.json')
+  const document = await saveProject(application, page, docPath)
+  const saved = document.projectModelScenes.find(entry => entry.name === 'Loop Rig Arm')
+  const source = saved.model3d.content.instances.primary.meshSkins.n0.g0
+  assert.deepEqual(source.fkHelperBoneIds, source.bones.map(bone => bone.id))
+  assert.equal(source.bones[1].poseDelta.rotation.z, 35)
+  assert.ok(Object.keys(source.weights).length > 100)
+  const [reopen] = await Promise.all([page.waitForEvent('filechooser'), chooseCommand(page, 'File', 'Open Scene JSON…')])
+  await reopen.setFiles(docPath)
+  await page.getByRole('list', { name: 'Project 3D scenes' }).getByRole('button', { name: 'Loop Rig Arm', exact: true }).click()
+  await selectArm()
+  await go('Animation')
+  await choose('Skeleton')
+  await forearm.click()
+  assert.equal(await slider.inputValue(), '35')
+  await resizeWindow(application, page, 820, 560)
+  await page.getByRole('tab', { name: 'Inspector', exact: true }).click()
+  await slider.focus()
+  assert.equal(await slider.evaluate(element => document.activeElement === element), true)
+  if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-imported-arm-compact.png'), animations: 'disabled' })
+  console.log('Imported GLB arm: shoulder, elbow and wrist picks, one Undo/Redo, live FK, GLB export and portable reopen passed.')
 }
 
 /** Exercise active 3D design workspaces on a textured and rigged model.
@@ -5773,6 +5887,13 @@ async function smoke() {
     await headline.waitFor()
     assert.equal(await page.locator('script[src*="googletagmanager.com"]').count(), 0)
     assert.equal(await page.getByRole('button', { name: 'Allow usage analytics', exact: true }).count(), 0)
+    if (process.argv.includes('--imported-skeleton-loops')) {
+      await exerciseImportedSkeletonLoops(application, page, profile, process.argv.includes('--screenshot'))
+      await application.close()
+      application = undefined
+      await assert.rejects(fetch(origin, { signal: AbortSignal.timeout(2000) }))
+      return
+    }
     if (process.argv.includes('--skeleton-loops')) {
       await exerciseSkeletonLoops(application, page, profile, process.argv.includes('--screenshot'))
       await application.close()

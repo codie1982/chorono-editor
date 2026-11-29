@@ -1,3 +1,4 @@
+import { assertImportedSkinSource } from '../modeling/organic/importedSkinSource'
 import { assertModelCharacterSource } from '../animation/modelCharacterPose'
 import { assertModelFaceSource } from '../face/modelFaceSource'
 import type { Model3DData } from '../types'
@@ -55,6 +56,7 @@ export function assertModelContent(c: ModelContent): void {
     assertModelRigSource(i)
     assertMaterialBindingSource(i)
     assertImportedUvSource(i)
+    assertImportedSkinSource(i)
     const n = i.native
     if (n && (!/^c\d+$/.test(n.clipId) || !finite(n.inMs, 0) || !finite(n.outMs, 0) || n.outMs <= n.inMs || !finite(n.speed, .01, 100) || typeof n.loop !== 'boolean'
       || !Array.isArray(n.channels) || n.channels.length > 8192 || n.channels.some(c => !/^n\d+$/.test(c.nodeId) || !['position', 'rotation', 'scale', 'weights'].includes(c.field)) || !['play', 'scrub'].includes(n.mode) || !finite(n.timeMs, 0, n.outMs))) throw new Error('Invalid native 3D clip range/playback.')
