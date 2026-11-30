@@ -62,7 +62,6 @@ export function validateSceneJsonValue(scene: unknown, complete = false): Chrono
   assertSceneStrands(scene)
   assertSceneSurfaceInk(scene)
   assertSceneSpatialMeshes(scene)
-  if(Array.isArray(scene.assets))assertEditableImages(scene.assets)
   scene.layers.forEach(layer => { for (const object of Object.values(layer.spline?.subShapes ?? {})) if (object.interpolation !== undefined) assertSplineInterpolation(object.interpolation) })
   scene.layers.forEach(layer => assertModelClipOwnership(scene, layer))
   scene.layers.forEach(assertNumericInputExpressions)
