@@ -5855,6 +5855,12 @@ async function exerciseProject2DScenes(application, page, profile) {
   assert.equal(Math.round(active.playhead.timeMs), 100)
 
   await page.getByRole('button', { name: 'Viewports', exact: true }).click()
+  const layout = page.getByRole('group', { name: 'Viewport layout' })
+  await layout.waitFor()
+  assert.equal(await layout.getByRole('button', { name: 'Mosaic', exact: true }).getAttribute('aria-pressed'), 'true')
+  const grid = layout.getByRole('button', { name: 'Grid', exact: true })
+  await grid.press('Enter')
+  assert.equal(await grid.getAttribute('aria-pressed'), 'true')
   for (const name of ['Opening', 'Ending']) {
     const card = graphics.getByRole('button', { name, exact: true })
     await card.locator('img').waitFor()
@@ -5988,6 +5994,66 @@ async function reopenProject2DScenes(application, page, { destination, firstName
   await center.getByRole('button', { name: 'Open editor', exact: true }).click()
 }
 
+/** Verify the real 2D gallery with enough mixed-size scenes to spill into
+ * multiple columns. The keyboard and scene commands remain the normal ones. */
+async function exerciseViewportMosaic(application, page) {
+  const fixtures = [
+    ['Social square', 'square', '#8E527D'],
+    ['Web banner', 'webhero', '#31715F'],
+    ['Splash screen', 'appsplash', '#253D75'],
+    ['Vertical cut', 'story', '#944C3D'],
+  ]
+  for (const [name, preset, color] of fixtures) {
+    await chooseCommand(page, 'File', 'New 2D Viewport…')
+    const nameDialog = page.getByRole('dialog', { name: 'New 2D scene', exact: true })
+    await nameDialog.getByRole('textbox', { name: 'Scene name' }).fill(name)
+    await nameDialog.getByRole('button', { name: 'Create scene' }).click()
+    await page.getByTitle('Canvas size & framerate', { exact: true }).click()
+    const settings = page.getByRole('dialog', { name: 'Composition settings', exact: true })
+    await settings.getByRole('combobox', { name: 'Canvas preset', exact: true }).selectOption(preset)
+    const colorInput = settings.getByRole('textbox', { name: 'Background color', exact: true })
+    await colorInput.fill(color)
+    await colorInput.press('Enter')
+    await settings.getByRole('button', { name: 'Apply', exact: true }).click()
+  }
+
+  await page.getByRole('button', { name: 'Viewports', exact: true }).click()
+  const layout = page.getByRole('group', { name: 'Viewport layout' })
+  const mosaic = layout.getByRole('button', { name: 'Mosaic', exact: true })
+  const grid = layout.getByRole('button', { name: 'Grid', exact: true })
+  const gallery = page.getByRole('list', { name: 'Project 2D viewports' })
+  assert.equal(await mosaic.getAttribute('aria-pressed'), 'true')
+  assert.equal(await gallery.getByRole('listitem').count(), 7)
+  await gallery.getByRole('button', { name: 'Vertical cut', exact: true }).locator('img').evaluate(image => image.decode())
+
+  for (const [width, height] of [[1440, 900], [1280, 800], [820, 560]]) {
+    await resizeWindow(application, page, width, height)
+    const measures = await gallery.evaluate(element => {
+      const cards = Array.from(element.children, card => {
+        const bounds = card.getBoundingClientRect()
+        return { x: Math.round(bounds.x), top: bounds.top, height: bounds.height }
+      })
+      return { cards, horizontalOverflow: element.scrollWidth > element.clientWidth }
+    })
+    const columns = new Set(measures.cards.map(card => card.x)).size
+    assert.ok(columns >= 2 && columns < measures.cards.length)
+    assert.ok(new Set(measures.cards.map(card => Math.round(card.height))).size > 2)
+    assert.ok(new Set(measures.cards.map(card => Math.round(card.top))).size > 1)
+    assert.equal(measures.horizontalOverflow, false)
+    const portrait = await gallery.getByRole('button', { name: 'Finale', exact: true }).locator('.desktop-viewport-image').boundingBox()
+    assert.ok(Math.abs(portrait.width / portrait.height - 9 / 16) < .02)
+    if (process.argv.includes('--screenshot') && width !== 1280)
+      await page.screenshot({ path: join(desktopOutput, `viewport-mosaic-${width}.png`) })
+  }
+
+  await grid.press('Enter')
+  await gallery.getByRole('button', { name: 'Opening', exact: true }).press('Enter')
+  await page.getByRole('button', { name: 'Viewports', exact: true }).click()
+  assert.equal(await grid.getAttribute('aria-pressed'), 'true')
+  await mosaic.press('Space')
+  assert.equal(await gallery.getAttribute('data-layout'), 'mosaic')
+}
+
 /** Reserve an OS-assigned loopback port until launching the isolated test app. */
 async function smokePort() {
   const server = createServer()
@@ -6031,10 +6097,11 @@ async function smoke() {
       reopened.setDefaultTimeout(12_000)
       await reopenProject2DScenes(application, reopened, fixture)
       if (process.argv.includes('--screenshot')) await reopened.screenshot({ path: join(desktopOutput, 'project-2d-scenes.png') })
+      await exerciseViewportMosaic(application, reopened)
       await application.close()
       application = undefined
       await assert.rejects(fetch(origin, { signal: AbortSignal.timeout(2000) }))
-      console.log('Viewport galleries, saved previews, Asset Tree actions, project menus, saved playheads and isolated Undo/Redo verified.')
+      console.log('Viewport galleries, responsive Mosaic and Grid, saved previews, Asset Tree actions, project menus, saved playheads and isolated Undo/Redo verified.')
       return
     }
 

@@ -325,6 +325,8 @@
 .desktop-workspace-gallery { background: var(--desktop-bg); }
 .desktop-viewport-switch { display: inline-flex; gap: 3px; margin-block: 12px; padding: 3px; border: 1px solid var(--desktop-line); border-radius: 6px; }
 .desktop-viewport-switch button { display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px; border-radius: 4px; font-size: 12px; color: var(--desktop-muted); }
+.desktop-viewport-layout { margin-block: 0; }
+.desktop-viewport-switch button:not([aria-pressed='true']):hover { color: var(--desktop-text); }
 .desktop-viewport-switch button[aria-pressed='true'] { color: var(--desktop-text); background: var(--desktop-raised); }
 .desktop-viewport-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 195px), 1fr)); gap: 12px; }
 .desktop-home-gallery .desktop-viewport-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 148px), 1fr)); max-height: 300px; overflow: auto; padding: 3px; }
@@ -345,6 +347,13 @@
 .desktop-viewport-new:enabled:hover { background: var(--desktop-raised); border-color: var(--desktop-focus); }
 .desktop-viewport-new:disabled, .desktop-viewport-open:disabled, .desktop-viewport-rename:disabled { opacity: .55; }
 .desktop-viewport-grid button:focus-visible, .desktop-project-tree button:focus-visible, .desktop-project-center button:focus-visible { outline: 2px solid var(--desktop-focus); outline-offset: -2px; }
+/* Flow in DOM order down each column. The composition sets image height
+   before a saved image loads, so async previews cannot reflow the cards. */
+.desktop-viewport-grid[data-layout='mosaic'] { display: block; columns: 172px; column-gap: 12px; }
+.desktop-viewport-grid[data-layout='mosaic'] > li { break-inside: avoid; aspect-ratio: auto; margin-block-end: 12px; }
+.desktop-viewport-grid[data-layout='mosaic'] .desktop-viewport-open { display: block; height: auto; }
+.desktop-viewport-grid[data-layout='mosaic'] .desktop-viewport-image { min-height: 64px; max-height: 440px; }
+.desktop-viewport-grid[data-layout='mosaic'] .desktop-viewport-new { min-height: 108px; }
 .desktop-recent-row { display: flex; align-items: center; gap: 3px; min-width: 0; }
 .desktop-recent-row .desktop-project-card { flex: 1; min-width: 0; }
 .desktop-project-more { display: grid; place-items: center; min-width: 30px; min-height: 32px; }

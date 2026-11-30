@@ -10,6 +10,8 @@ const paths = {
   plus: 'M12 5v14M5 12h14',
   play: 'm9 5 10 7-10 7V5Z',
   layers: 'm12 3 10 5-10 5L2 8l10-5Zm-9 9 9 5 9-5M3 16l9 5 9-5',
+  grid: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+  mosaic: 'M3 3h7v11H3zM3 18h7v3H3zM14 3h7v5h-7zM14 12h7v9h-7z',
   viewport: 'M3 4h18v13H3zM8 21h8m-4-4v4',
   assets: 'M3 4h7l2 2h9v14H3zM8 13h8m-4-4v8',
   image: 'M3 5h18v14H3zM3 16l5-5 4 4 3-3 6 6M16 9h.01',

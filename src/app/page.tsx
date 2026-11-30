@@ -207,7 +207,7 @@ import { targetsLayer } from '@/lib/timeline/TrackTargetParser'
 import '@/lib/modes/bootstrap'
 import type { DesktopMode, DesktopWorkspaceEntry } from '@/components/desktop/DesktopModeSelector'
 import { DesktopHeader } from '@/components/desktop/DesktopHeader'
-import { DesktopViewportGallery, type ViewportGalleryProps } from '@/components/desktop/DesktopViewportGallery'
+import type { ViewportGalleryLayout, ViewportGalleryProps } from '@/components/desktop/DesktopViewportGallery'
 import { captureGraphicsViewport, useViewportPreviews, viewportPreviewPaths } from '@/components/desktop/viewportPreviews'
 import { defaultModelRenderSettings } from '@/lib/model3d/renderSettings/modelRenderSettings'
 import { DesktopProjectCenter } from '@/components/desktop/DesktopProjectCenter'
@@ -247,6 +247,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   const desktop = isDesktopEditor()
   const [desktopMode, setDesktopMode] = useState<DesktopMode>('2d')
   const [showViewportGallery, setShowViewportGallery] = useState(false)
+  const [graphicsViewportLayout, setGraphicsViewportLayout] = useState<ViewportGalleryLayout>('mosaic')
   const [showHelperDocs, setShowHelperDocs] = useState(false)
   const [showProjectDrawer, setShowProjectDrawer] = useState(false)
   const [showModelProjectTree, setShowModelProjectTree] = useState(true)
@@ -2775,6 +2776,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
           </div>
           {desktop && (editing2d && showViewportGallery || desktopMode === '3d') && !detail.session &&
             <DesktopViewportWorkspace gallery={editing2d ? graphicsGallery : modelingGallery}
+              graphicsLayout={graphicsViewportLayout} onGraphicsLayoutChange={setGraphicsViewportLayout}
               projectTree={showModelProjectTree ? renderDesktopProjectTree(() => setShowModelProjectTree(false)) : undefined}
               onNewProject={() => showProjectCenter()}
               modelTools={editing2d ? undefined : {

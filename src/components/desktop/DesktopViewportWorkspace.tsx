@@ -2,25 +2,37 @@
 
 import type { ReactNode } from 'react'
 import type { Layer } from '@/lib/types'
-import { DesktopViewportGallery, type ViewportGalleryProps } from './DesktopViewportGallery'
+import { WelcomeIcon } from '@/components/welcome/WelcomeIcon'
+import { DesktopViewportGallery, type ViewportGalleryLayout, type ViewportGalleryProps } from './DesktopViewportGallery'
 
 type ModelItem = Pick<Layer, 'id' | 'name'>
 
 /** The shared Graphics and Modeling hub owns workspace navigation only.
  * The editor supplies the gallery, current project tree and 3D-only actions. */
-export function DesktopViewportWorkspace({ gallery, projectTree, onNewProject, modelTools }: {
+export function DesktopViewportWorkspace({ gallery, projectTree, onNewProject, modelTools, graphicsLayout, onGraphicsLayoutChange }: {
   gallery: ViewportGalleryProps
   projectTree?: ReactNode
   onNewProject(): void
+  graphicsLayout: ViewportGalleryLayout
+  onGraphicsLayoutChange(layout: ViewportGalleryLayout): void
   modelTools?: { boxedModels: readonly ModelItem[]; importing: boolean; onImport(): void; onOpenBoxed(id: string): void }
 }) {
+  const isGraphics = gallery.kind === '2d'
   return <section aria-labelledby="desktop-workspace-viewports" className="absolute inset-0 flex min-w-0">
     {projectTree && <aside className="desktop-model-project">{projectTree}</aside>}
     <div className="desktop-workspace-gallery min-w-0 flex-1 overflow-auto px-5 py-6 sm:px-8">
       <div className="mx-auto max-w-5xl">
         <div className="desktop-project-column-title mb-4">
-          <h1 id="desktop-workspace-viewports" className="text-xl font-semibold">{gallery.kind === '2d' ? '2D' : '3D'} Viewports</h1>
-          <div className="flex flex-wrap justify-end gap-2">
+          <h1 id="desktop-workspace-viewports" className="text-xl font-semibold">{isGraphics ? '2D' : '3D'} Viewports</h1>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {isGraphics && <div className="desktop-viewport-switch desktop-viewport-layout" role="group" aria-label="Viewport layout">
+              <button type="button" aria-pressed={graphicsLayout === 'mosaic'} onClick={() => onGraphicsLayoutChange('mosaic')}>
+                <WelcomeIcon name="mosaic" size={15} /> Mosaic
+              </button>
+              <button type="button" aria-pressed={graphicsLayout === 'grid'} onClick={() => onGraphicsLayoutChange('grid')}>
+                <WelcomeIcon name="grid" size={15} /> Grid
+              </button>
+            </div>}
             {modelTools && <button type="button" className="desktop-project-button" disabled={gallery.busy}
               onClick={modelTools.onImport}>Open GLB / glTF</button>}
             <button type="button" className="desktop-project-button" disabled={gallery.busy}
@@ -28,7 +40,7 @@ export function DesktopViewportWorkspace({ gallery, projectTree, onNewProject, m
           </div>
         </div>
         {modelTools?.importing && <p role="status" className="desktop-muted mb-3 text-sm">Opening 3D scene…</p>}
-        <DesktopViewportGallery {...gallery} />
+        <DesktopViewportGallery {...gallery} layout={isGraphics ? graphicsLayout : 'grid'} />
         {!!modelTools?.boxedModels.length && <>
           <h2 className="mt-6 text-sm font-semibold">2D composition models</h2>
           <ul aria-label="2D composition models" className="mt-3 divide-y divide-[var(--desktop-line)] border-y border-[var(--desktop-line)]">
