@@ -68,7 +68,13 @@ async function launchEditor() {
     child.webContents.setWindowOpenHandler(details => handleWindowOpen(details, false))
   })
   Menu.setApplicationMenu(Menu.buildFromTemplate([
-    { role: 'appMenu' }, { role: 'editMenu' }, { role: 'viewMenu' }, { role: 'windowMenu' },
+    { label: 'Chorono Editor', submenu: [
+      { role: 'about' }, { type: 'separator' },
+      { label: 'Settings…', accelerator: 'CommandOrControl+,', click: () => editorWindow?.webContents.send('chorono:open-settings') },
+      { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' },
+      { type: 'separator' }, { role: 'quit' },
+    ] },
+    { role: 'editMenu' }, { role: 'viewMenu' }, { role: 'windowMenu' },
   ]))
   editorWindow.once('ready-to-show', () => editorWindow?.show())
   editorWindow.once('closed', () => { editorWindow = undefined })

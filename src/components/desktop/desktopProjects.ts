@@ -43,6 +43,9 @@ export type AssetFolderOperation = { kind: 'create'; destination: string; name: 
 
 export interface DesktopProjects {
   list(): Promise<{ defaultFolder: string; projects: DesktopProject[] }>
+  chooseDefaultFolder(): Promise<void>
+  resetDefaultFolder(): Promise<void>
+  onOpenSettings(callback: () => void): () => void
   chooseDestination(): Promise<string | null>
   create(input: { name: string; scene: string; custom: boolean; preserveComposition?: boolean; previews?: ViewportPreviews }): Promise<OpenedDesktopProject>
   open(): Promise<OpenedDesktopProject | null>

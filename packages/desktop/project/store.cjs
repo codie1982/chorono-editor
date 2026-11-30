@@ -21,10 +21,12 @@ class ProjectStore {
   #pending = Promise.resolve()
   #destination
   #recentFile
+  #defaultFolderFile
   defaultFolder
 
   constructor(profile, documents) {
     this.#recentFile = path.join(profile, 'recent-projects.json')
+    this.#defaultFolderFile = path.join(profile, 'default-project-folder.json')
     this.defaultFolder = path.join(documents, 'Chorono Projects')
     this.renderEnvironments = new RenderEnvironments(profile)
   }
@@ -51,6 +53,22 @@ class ProjectStore {
         return { ...item, ...manifest, available: true }
       } catch { return { ...item, available: false } }
     }))
+  }
+
+  /** Read the profile's picker-authorized default without changing the open project. */
+  async configuredDefaultFolder() {
+    try {
+      const folder = JSON.parse((await readBounded(this.#defaultFolderFile, 8192)).toString('utf8'))
+      if (typeof folder === 'string' && path.isAbsolute(folder)) return folder
+    } catch (error) { if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error }
+    return this.defaultFolder
+  }
+
+  /** Save a canonical directory from the native picker. Null restores the app default. */
+  async setDefaultFolder(folder) {
+    const canonical = folder === null ? null : await io.realpath(folder)
+    if (canonical && !(await io.stat(canonical)).isDirectory()) throw new Error('Choose a project folder.')
+    await writeAtomic(this.#defaultFolderFile, JSON.stringify(canonical))
   }
 
   /** Picked folders are authorized by Electron dialogs, never renderer input. */
@@ -85,7 +103,7 @@ class ProjectStore {
     const entered = input.name.trim()
     const name = safeName(entered || generateProjectName())
     if (input.custom && !this.#destination) throw new Error('Choose a destination folder.')
-    const parent = input.custom ? this.#destination : this.defaultFolder
+    const parent = input.custom ? this.#destination : await this.configuredDefaultFolder()
     if (!input.custom) await io.mkdir(parent, { recursive: true })
     const canonical = await io.realpath(parent)
     if (input.custom && canonical !== parent) throw new Error('Choose the destination again because it has moved.')

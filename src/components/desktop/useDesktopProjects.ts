@@ -249,6 +249,8 @@ export function useDesktopProjects({ scene, documentSignal, getRevision, getHist
       if (api) void run(async () => { await api.removeRecent(key); await refreshRecent() })
     },
     chooseDestination: () => { if (api) void run(async () => { const folder = await api.chooseDestination(); if (folder) setLocation(folder) }) },
+    chooseDefaultFolder: () => { if (api) void run(async () => { await api.chooseDefaultFolder(); await refreshRecent() }) },
+    resetDefaultFolder: () => { if (api) void run(async () => { await api.resetDefaultFolder(); await refreshRecent() }) },
     useDefault: () => setLocation(''),
     refreshTree: () => void run(refreshTree),
     changeAssetFolder: (operation: AssetFolderOperation) => api && project && canSwitch()

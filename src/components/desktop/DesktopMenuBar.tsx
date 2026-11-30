@@ -6,7 +6,7 @@ import type FileMenu from '@/components/TopToolbar/FileMenu'
 import DropdownButton, { type ToolbarMenuSection } from '@/components/TopToolbar/DropdownButton'
 import { WelcomeIcon } from '@/components/welcome/WelcomeIcon'
 import ChoronoIcon from '@/components/ui/ChoronoIcon'
-import { ADD_LAYER_GROUPS } from '@/lib/icons/iconMap'
+import { compositionAddGroups } from '@/components/layers/add/buildAddLayerMenu'
 import { exportMenuItems } from '@/components/TopToolbar/exportMenuItems'
 import type { MenuActionItem } from '@/components/ui/ContextMenu'
 
@@ -39,7 +39,7 @@ const fileIcons: Readonly<Record<string, CommandIcon>> = {
 /** Create and the Add palette use the same supported scene commands and
  * sprite atlas. The callback retains native picker activation. */
 export function desktopCreateSections(add: (type: string) => void): ToolbarMenuSection[] {
-  return ADD_LAYER_GROUPS.map(group => ({
+  return compositionAddGroups().map(group => ({
     label: group.title,
     collapsible: group.title !== 'Text',
     items: group.items.filter(item => item.available).map(item => ({

@@ -408,3 +408,19 @@ details[open] > .toolbar-menu-summary::after { transform: rotate(45deg); }
   .desktop-project-center-grid { grid-template-columns: minmax(0, 1fr); }
   .desktop-create-project, .desktop-home-gallery { border-inline-start: none; border-top: 1px solid var(--desktop-line); }
 }
+
+.desktop-preferences { width: min(650px, calc(100% - 32px)); height: min(480px, calc(100% - 32px)); overflow: hidden; }
+.desktop-preferences[open] { display: flex; flex-direction: column; }
+.desktop-preferences > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--desktop-line); }
+.desktop-preferences > header h2, .desktop-preferences h3 { font-size: 15px; font-weight: 650; }
+.desktop-preferences-body { min-height: 0; display: grid; grid-template-columns: minmax(110px, 28%) minmax(0, 1fr); flex: 1; }
+.desktop-preferences [role='tablist'] { padding: 8px; overflow-y: auto; border-inline-end: 1px solid var(--desktop-line); }
+.desktop-preferences [role='tab'] { width: 100%; padding: 8px; text-align: left; font-size: 12px; border-radius: 4px; }
+.desktop-preferences [role='tab'][aria-selected='true'] { background: var(--desktop-raised); box-shadow: inset 2px 0 var(--desktop-focus); }
+.desktop-preferences [role='tabpanel'] { min-height: 0; overflow: auto; padding: 16px; font-size: 12px; }
+.desktop-preferences [role='tabpanel'] > * + * { margin-top: 12px; }
+.desktop-preferences [role='tabpanel'] > label, .desktop-preferences-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.desktop-preferences :is(button, input, [role='tabpanel']):focus-visible { outline: 2px solid var(--desktop-focus); outline-offset: 1px; }
+.desktop-preferences-path { overflow-wrap: anywhere; color: var(--desktop-muted); }
+.desktop-preferences-shortcuts > div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding-block: 5px; border-bottom: 1px solid var(--desktop-line); }
+.desktop-preferences-shortcuts kbd { white-space: nowrap; color: var(--desktop-muted); }

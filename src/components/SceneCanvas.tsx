@@ -277,6 +277,7 @@ interface Props {
   buildLayerCommitCommands?: (changes: readonly ViewportLayerChange[]) => EditorCommand[]
   /** Initial visibility of the paused selection’s read-only motion path. */
   showMotionPathByDefault?: boolean
+  onMotionPathVisibilityChange?: (visible: boolean) => void
   recordDuringPlayback?: boolean
   /** Fullscreen toggle — when provided, FitMenu shows an "⛶ Fullscreen
    *  canvas" item and reflects the current state. */
@@ -375,7 +376,7 @@ export default function SceneCanvas({
   overrides: runtimeOverrides, paramValues, previewMode, isPlaying, onLayerClickInPreview, onLayerDragInPreview,
   panMode: controlledPanMode, onPanModeChange, toolMode, onToolModeChange, snap,
   onSelectByGeometry, selectionContainMode = 'touching', selectionStyle = 'box', transformSpace = 'scene',
-  fullscreen, showMotionPathByDefault, recordDuringPlayback, onToggleFullscreen,
+  fullscreen, showMotionPathByDefault, onMotionPathVisibilityChange, recordDuringPlayback, onToggleFullscreen,
   menuHandlers, onAfterLayerCommit, onAfterCloneDrag, buildLayerCommitCommands,
   contentInspection = false,
   onEditContent, onIsolateContent,
@@ -404,7 +405,9 @@ export default function SceneCanvas({
   const [transformWarning, setTransformWarning] = useState<string | null>(null)
   const [offArtboardDiagnostic, setOffArtboardDiagnostic] = useState('')
   const [pivotMode, setPivotMode] = useState<'selectionCenter' | 'active'>('selectionCenter')
-  const [showMotionPath, setShowMotionPath] = useState(showMotionPathByDefault ?? false)
+  const [localMotionPath, setLocalMotionPath] = useState(showMotionPathByDefault ?? false)
+  const showMotionPath = onMotionPathVisibilityChange ? !!showMotionPathByDefault : localMotionPath
+  const toggleMotionPath = () => (onMotionPathVisibilityChange ?? setLocalMotionPath)(!showMotionPath)
   const [motionMode, setMotionMode] = useState<'off' | 'select' | 'add' | 'draw'>('off')
   const motionEditing = motionMode !== 'off'
   const arrayEditing = !!arrayAuthoring?.active
@@ -1960,13 +1963,11 @@ export default function SceneCanvas({
         />
       )}
 
-      {/* Top-right controls: View + Snap dropdowns (SVGator-style) */}
-      <div data-viewport-cursor-block className="absolute top-3 right-3 flex items-center gap-2 select-none z-40">
-        <DocumentationHelp topic="editor/canvas" compact className="bg-gray-900/90" />
-        {!hideEditorUI && <Depth25DViewportControls scene={scene} overrides={displayOverrides} timeMs={timeMs} timelineId={selectedTimeline?.id}
+      <div data-viewport-cursor-block className="absolute top-8 left-3 z-40 select-none"
+        onPointerDown={event => event.stopPropagation()}>
+        <ViewMenu compact projection={!hideEditorUI && <Depth25DViewportControls scene={scene} overrides={displayOverrides} timeMs={timeMs} timelineId={selectedTimeline?.id}
           view={viewportProjection} setView={view=>editor.setViewportProjection?.(view)} selectedLayerId={selectedLayerId} getScene={editor.getScene} dispatch={editor.dispatchCommand}
           disabled={isPlaying || editor.isTransactionActive() || !!contentInspection} />}
-        <ViewMenu
           showGrid={snapSettings.grid.visible} onToggleGrid={() => snap.setGridVisible(!snapSettings.grid.visible)}
           gridSize={gridSize} onGridSizeChange={snap.setGridSize}
           showRulers={showRulers}     onToggleRulers={() => setShowRulers((v) => !v)}
@@ -1975,6 +1976,9 @@ export default function SceneCanvas({
           showMeasurements={showMeasurements} onToggleMeasurements={() => setShowMeasurements(value => !value)}
           showMeshTriangles={showMeshTriangles} onToggleMeshTriangles={() => setShowMeshTriangles(value => !value)}
         />
+      </div>
+      <div data-viewport-cursor-block className="absolute top-3 right-3 flex items-center gap-2 select-none z-40">
+        <DocumentationHelp topic="editor/canvas" compact className="bg-gray-900/90" />
         <SnapSettingsMenu snap={snap} />
       </div>
 
@@ -2038,7 +2042,7 @@ export default function SceneCanvas({
                   zoom200: () => zoomTo(2),
                   zoom400: () => zoomTo(4),
                   toggleFullscreen: onToggleFullscreen,
-                  toggleMotionPath: () => setShowMotionPath(visible => !visible),
+                  toggleMotionPath,
                 }}
               />
             )}

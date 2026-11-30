@@ -1,9 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { WelcomeIcon } from '@/components/welcome/WelcomeIcon'
 import { ViewportGridSettings, type ViewportGridSettingsProps } from './ViewportGridSettings'
 
 // ── View menu (rulers / grid front-back / guides) ───────────────────────────
 
 interface ViewMenuProps extends ViewportGridSettingsProps {
+  projection?: ReactNode
+  compact?: boolean
   showRulers:    boolean; onToggleRulers:    () => void
   showGuides:    boolean; onToggleGuides:    () => void
   showMeasurements?: boolean; onToggleMeasurements?: () => void
@@ -22,7 +25,7 @@ export function ViewMenu(p: ViewMenuProps) {
     if (!open) return
     const close = (e: MouseEvent) => {
       // Calculate-once opens the shared native modal outside this popover.
-      if (e.target instanceof Element && e.target.closest('dialog[open]')) return
+      if (e.target instanceof Element && e.target.closest('dialog[open], [aria-label="2.5D settings"]')) return
       if (ref.current && !ref.current.contains(e.target as Node)) { setOpen(false); setSettingsOpen(false) }
     }
     const escape = (e: KeyboardEvent) => {
@@ -49,16 +52,16 @@ export function ViewMenu(p: ViewMenuProps) {
       <button
         ref={trigger} aria-expanded={open}
         onClick={() => { setOpen((o) => !o); setSettingsOpen(false) }}
-        title="View options"
+        title="View options" aria-label="View options"
         className="px-2 py-1 text-xs font-mono rounded border bg-gray-900/90 border-gray-700
                    text-gray-300 hover:bg-gray-800 flex items-center gap-1"
       >
-        ⊞ View <span className="text-[8px]">▾</span>
+        {p.compact ? <WelcomeIcon name="settings" size={14} /> : <>⊞ View <span className="text-[8px]">▾</span></>}
       </button>
       {open && (
-        <div className="absolute top-full right-0 mt-1 min-w-[220px] bg-gray-900 border border-gray-700
-                        rounded shadow-xl py-1 z-50 dock-overlay-in">
-          {settingsOpen ? <ViewportGridSettings {...p} onClose={() => { setSettingsOpen(false); requestAnimationFrame(() => gear.current?.focus()) }} /> : <>{rows.map((r) => (
+        <div className={`absolute top-full ${p.compact ? 'left-0' : 'right-0'} mt-1 min-w-[220px] bg-gray-900 border border-gray-700
+                        rounded shadow-xl py-1 z-50 dock-overlay-in`}>
+          {settingsOpen ? <ViewportGridSettings {...p} onClose={() => { setSettingsOpen(false); requestAnimationFrame(() => gear.current?.focus()) }} /> : <>{p.projection && <div className="flex flex-wrap gap-2 border-b border-gray-700 p-2">{p.projection}</div>}{rows.map((r) => (
             <div key={r.label} className="flex items-center">
             <button
               aria-pressed={r.value}

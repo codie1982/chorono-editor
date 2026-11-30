@@ -1,6 +1,6 @@
 # Masaüstü 3D Import, Render ve Export
 
-**File → Import → 3D Model or Scene…** içe aktarmayı başlatır. Masaüstü dosya seçicisinden gelen kaynak, Chorono Render dönüştürücüsünde hazırlanır ve editörün mevcut 3D import komutuna girer. Uygun formatlar kurulu paket tarafından bildirilir. BLEND/ZIP seçimleri ve dönüşüm uyarıları içe aktarma sırasında görünür.
+**3D Modeling → File → Import → 3D Model or Scene…** içe aktarmayı başlatır. Masaüstü dosya seçicisinden gelen kaynak, Chorono Render dönüştürücüsünde hazırlanır ve editörün mevcut 3D import komutuna girer. Uygun formatlar kurulu paket tarafından bildirilir. BLEND/ZIP seçimleri ve dönüşüm uyarıları içe aktarma sırasında görünür.
 
 **3D Modeling → Render** çekim kamerasını, ortamı, HDRI’yi, cihazı, kaliteyi ve üretilecek kare aralığını seçer. Aktif taslaktan dondurulan pozlar, seçili klibin yerel milisaniye zamanında örneklenir. Kuyruk kaynak hash’lerini, profil ve cihazı, çözünürlüğü, FPS’i ve üretilen karelerin hash’lerini saklar. İşler masaüstü sürecinde çalışır. Yarım kalan işler doğrulanmış karelerden sürdürülebilir. HDRI, taslak aşamasında kullanıcı profilinde tutulur ve klasör projesi kaydedilirken `assets/other` dizinine alınır. CPU, Chorono Render’ın ortam aydınlatması yaklaşımını kullanır. GPU, HDR ortamını ve istenirse arka planı kullanır.
 

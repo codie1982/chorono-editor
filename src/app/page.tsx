@@ -111,6 +111,8 @@ import { makeSetSubtreeFlagCmd } from '@/lib/editor/branches/SubtreeCommands'
 import { buildSceneExplorerMenu, type SceneExplorerMenuHandlers } from '@/components/sceneExplorer/buildSceneExplorerMenu'
 import { agentHandoffMenu } from '@/components/agentHandoff/menu'
 import type { TimelineLayerEditing } from '@/components/timeline/TimelineLayerEditing'
+import { DesktopSettings } from '@/components/desktop/DesktopSettings'
+import { desktopProjects } from '@/components/desktop/desktopProjects'
 import { canPlaceProjectMedia, findProjectAsset } from '@/components/desktop/projectAssetDrag'
 import { assetToLayer } from '@/lib/asset/assetToLayer'
 import { makeAddAudioClipCmd } from '@/lib/editor/commands-audio'
@@ -158,7 +160,7 @@ import {useSceneOutputActions} from './hooks/useSceneOutputActions'
 import ImportUrlModal    from '@/components/modals/ImportUrlModal'
 import ImportPreviewModal from '@/components/modals/ImportPreviewModal'
 import SpriteSheetImportModal from '@/components/modals/SpriteSheetImportModal'
-import { IMPORT_ACCEPT } from '@/lib/import/acceptFormats'
+import { COMPOSITION_IMPORT_ACCEPT, IMPORT_ACCEPT } from '@/lib/import/acceptFormats'
 import type { ImportPreflight } from '@/lib/import/types'
 import ToolGroup, {
   activateViewportTool, type ToolGroupProps,
@@ -254,6 +256,19 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   const [showViewportGallery, setShowViewportGallery] = useState(false)
   const [graphicsViewportLayout, setGraphicsViewportLayout] = useState<ViewportGalleryLayout>('mosaic')
   const [showHelperDocs, setShowHelperDocs] = useState(false)
+  const [showDesktopSettings, setShowDesktopSettings] = useState(false)
+  const [desktopMotionPath, setDesktopMotionPath] = useState(true)
+  useEffect(() => {
+    if (!desktop) return
+    try { setDesktopMotionPath(localStorage.getItem('chorono.desktop.motion-path') !== 'off') }
+    catch { /* The session default remains available without storage. */ }
+    return desktopProjects()?.onOpenSettings?.(() => setShowDesktopSettings(true))
+  }, [desktop])
+  const updateDesktopMotionPath = (visible: boolean) => {
+    setDesktopMotionPath(visible)
+    try { localStorage.setItem('chorono.desktop.motion-path', visible ? 'on' : 'off') }
+    catch { /* Keep the current editor preference. */ }
+  }
   const [showProjectDrawer, setShowProjectDrawer] = useState(false)
   const [showModelProjectTree, setShowModelProjectTree] = useState(true)
   const [sceneNameDialog, setSceneNameDialog] = useState<{ id?: string; name: string; document: AbortSignal }>()
@@ -770,6 +785,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
     label: importLabel, progress: importProgress, cancel: cancelImports,
   } = useImport({
     dispatchCommand, getDocumentSignal: editor.getDocumentSignal, getScene: editor.getScene,
+    allowCompositionModels: !desktop,
     canWriteProjectAssets: () => !detail.session && !textureEditing && !editor.isTransactionActive(),
     selectedTimelineId: selectedTlId, currentTimeMs,
     onSelectLayer: (id) => selectLayer(id),
@@ -865,9 +881,9 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
 
   // Programmatic file picker for the File menu "Import File…" entry.
   const openImportPicker = useCallback(() => {
-    openDocumentFilePicker({ accept: IMPORT_ACCEPT, multiple: true, getDocumentSignal: editor.getDocumentSignal,
+    openDocumentFilePicker({ accept: desktop ? COMPOSITION_IMPORT_ACCEPT : IMPORT_ACCEPT, multiple: true, getDocumentSignal: editor.getDocumentSignal,
       onFiles: files => { void handleImportFiles(files) } })
-  }, [handleImportFiles, editor.getDocumentSignal])
+  }, [desktop, handleImportFiles, editor.getDocumentSignal])
 
   /** Arm a captured target intent without source writes. Add in edit appends;
    * Continue additionally pins one endpoint. Selection changes cannot redirect
@@ -1515,7 +1531,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   const [selectionContainMode, setSelectionContainMode] = useState<SelectionContainMode>('touching')
 
   // ── Shared viewport precision settings; the main Snap menu owns the UI. ──
-  const snap = useSnapSettings()
+  const snap = useSnapSettings({ persistEnabled: desktop })
 
   // ── Manual preview-mode toggle (so user can test draggable / tappable
   //    layers without setting up segments / clicking the Preview tab) ──────
@@ -2090,7 +2106,8 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
         project={projects.project?.name} projectDirty={projects.dirty} onShowProject={revealProjectTree} onShowViewports={graphicsOpen && !detail.session ? showGraphicsGallery : undefined}
         status={<LocalRecoveryStatus status={recovery} sessionId={sessionIdentity.id} history={editor.committedHistory} budget={editor.historyBudget} />}
         menu={{ file: fileMenuProps, detailOpen: !!detail.session || textureEditing, modelDetail: !!detail.session?.animation, compositionOpen: graphicsOpen,
-          importItems: [editorMenuAction('3D Model or Scene…', () => void importDesktopScene(), projectSceneCommandsBlocked || modelTransferBusy)],
+          importItems: desktopMode === '3d' && !editing2d
+            ? [editorMenuAction('3D Model or Scene…', () => void importDesktopScene(), projectSceneCommandsBlocked || modelTransferBusy)] : [],
           viewportLabel: editing2d ? '2D Graphics' : '3D Modeling',
           viewportItems: editing2d ? [
             editorMenuAction('New 2D Viewport…', scenes2D.create, projectSceneCommandsBlocked || !scenes2D.canCreate),
@@ -2110,6 +2127,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
           windows: [
             { label: 'Workspace', items: [
               ...(!graphicsOpen ? [editorMenuAction(((desktopMode === '3d' || showViewportGallery) && !detail.session ? showModelProjectTree : showProjectDrawer) ? 'Hide Project' : 'Show Project', revealProjectTree)] : []),
+              editorMenuAction('Settings…', () => setShowDesktopSettings(true)),
               editorMenuAction('Helper Docs', () => setShowHelperDocs(true)),
             ] },
             ...(graphicsOpen ? dockWindowSections({ layout: dock.layout, registry: panelRegistry, panels: panelWindows,
@@ -2359,7 +2377,8 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
                 render: () => (
                   <div className="h-full min-h-0 flex flex-col">
                     <LayerIsolationBar count={layerIsolation.roots.length} onExit={layerIsolation.exit} />
-                    <div className="flex flex-1 min-h-0 min-w-0"><SceneCanvas showMotionPathByDefault={desktop}
+                    <div className="flex flex-1 min-h-0 min-w-0"><SceneCanvas showMotionPathByDefault={desktop && desktopMotionPath}
+                    onMotionPathVisibilityChange={desktop ? updateDesktopMotionPath : undefined}
                     recordDuringPlayback={recordingViewport}
                     arrayAuthoring={arrayAuthoring}
                     onProjectAssetDrop={desktop ? (item, point) => {
@@ -2960,6 +2979,10 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
       )}
 
       {/* ── Shortcut Help Modal ────────────────────────────────────── */}
+      {desktop && showDesktopSettings && <DesktopSettings snap={snap} motionPath={desktopMotionPath}
+        setMotionPath={updateDesktopMotionPath} projects={projects} resetLayout={dock.resetLayout}
+        animationLayout={() => dock.applyLayoutPreset(defaultLayout({ assetsOnLeft: true, preset: 'animation' }))}
+        onClose={() => setShowDesktopSettings(false)} />}
       {showHelp && <ShortcutHelpModal initialMode={detail.session?.animation ? '3d' : '2d'} onClose={() => setShowHelp(false)} />}
 
       {/* ── BL-80 Raster image export (PNG / WEBP / JPEG) ─────────────── */}

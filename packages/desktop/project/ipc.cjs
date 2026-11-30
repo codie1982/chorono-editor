@@ -15,7 +15,12 @@ function registerProjects({ window, origin, profile, documents }) {
   }
 
   const handlers = {
-    list: async () => ({ defaultFolder: store.defaultFolder, projects: await store.cards() }),
+    list: async () => ({ defaultFolder: await store.configuredDefaultFolder(), projects: await store.cards() }),
+    chooseDefaultFolder: async () => {
+      const folder = await pickFolder('Choose the default location for new projects', await store.configuredDefaultFolder(), true)
+      if (folder) await store.setDefaultFolder(folder)
+    },
+    resetDefaultFolder: () => store.setDefaultFolder(null),
     chooseDestination: async () => {
       const folder = await pickFolder('Choose a location for the new project', undefined, true)
       return folder ? store.chooseDestination(folder) : null

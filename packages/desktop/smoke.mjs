@@ -6797,6 +6797,7 @@ async function exerciseRenderProduction(application, page, profile) {
     const open = dialog.showOpenDialog
     dialog.showOpenDialog = async () => { dialog.showOpenDialog = open; return { canceled: false, filePaths: [filename] } }
   }, model)
+  await page.getByRole('navigation', { name: 'Editor mode' }).getByRole('button', { name: '3D Modeling', exact: true }).click()
   await chooseCommand(page, 'File', '3D Model or Scene…')
   await page.getByRole('treeitem', { name: /render-triangle/ }).first().waitFor()
   const viewport = page.getByRole('region', { name: '3D viewport 1', exact: true })

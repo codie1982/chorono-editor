@@ -94,20 +94,27 @@ export interface SnapSettingsHook {
 /** One editor's mutable precision settings. Grid preferences hydrate after
  * mount and persist locally; geometry/history are never touched. Private QA
  * hosts disable persistence so tests cannot overwrite real browser preferences. */
-export function useSnapSettings({ persist = true, storageKey = VIEWPORT_GRID_STORAGE_KEY }: { persist?: boolean; storageKey?: string } = {}): SnapSettingsHook {
+export function useSnapSettings({ persist = true, storageKey = VIEWPORT_GRID_STORAGE_KEY, persistEnabled = false }: { persist?: boolean; storageKey?: string; persistEnabled?: boolean } = {}): SnapSettingsHook {
   const [settings, setSettings] = useState<SnapSettings>(DEFAULTS)
   const [hydrated, setHydrated] = useState(false)
   useEffect(() => {
     if (persist) {
-      try { const grid = readViewportGrid(window.localStorage, storageKey)
-        setSettings(value => ({ ...value, grid: { ...value.grid, ...grid } })) } catch { /* Storage access may be denied. */ }
+      try {
+        const grid = readViewportGrid(window.localStorage, storageKey)
+        const savedEnabled = persistEnabled ? window.localStorage.getItem(storageKey + ':enabled') : null
+        setSettings(value => ({ ...value, enabled: savedEnabled === null ? value.enabled : savedEnabled === 'true',
+          grid: { ...value.grid, ...grid } }))
+      } catch { /* Storage access may be denied. */ }
     }
     setHydrated(true)
-  }, [persist, storageKey])
+  }, [persist, storageKey, persistEnabled])
   useEffect(() => {
     if (!persist || !hydrated) return
-    try { writeViewportGrid(window.localStorage, settings.grid, storageKey) } catch { /* Keep session preferences in memory. */ }
-  }, [persist, storageKey, hydrated, settings.grid])
+    try {
+      writeViewportGrid(window.localStorage, settings.grid, storageKey)
+      if (persistEnabled) window.localStorage.setItem(storageKey + ':enabled', String(settings.enabled))
+    } catch { /* Keep session preferences in memory. */ }
+  }, [persist, storageKey, hydrated, settings.grid, settings.enabled, persistEnabled])
 
   // One settings contract serves the viewport, quick menu and docked panel.
   return useMemo<SnapSettingsHook>(() => ({

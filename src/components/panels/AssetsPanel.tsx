@@ -23,7 +23,7 @@ import { makeAddLayerCmd, makeDeleteLayerCmd } from '@/lib/editor/commands-layer
 import { makeAddAudioClipCmd } from '@/lib/editor/commands-audio'
 import { makeBatchCmd } from '@/lib/editor/commands-batch'
 import { toast } from '@/lib/toast/toast'
-import { IMPORT_ACCEPT } from '@/lib/import/acceptFormats'
+import { COMPOSITION_IMPORT_ACCEPT, IMPORT_ACCEPT } from '@/lib/import/acceptFormats'
 import { formatBytes } from '@/lib/format/formatBytes'
 import ContextMenu, { useContextMenu } from '@/components/ui/ContextMenu'
 import { RowLayout } from '@/lib/editor/virtualization/RowLayout'
@@ -234,7 +234,7 @@ export default function AssetsPanel({ scene, editor, onSelectLayer, onImportFile
                 ref={importInputRef}
                 type="file"
                 multiple
-                accept={IMPORT_ACCEPT}
+                accept={desktop ? COMPOSITION_IMPORT_ACCEPT : IMPORT_ACCEPT}
                 className="hidden"
                 onChange={handleImportPicked}
               />

@@ -337,7 +337,9 @@ export function defaultLayout({ assetsOnLeft = false, graphics = false, preset =
               { kind: 'leaf', id: 'canvas-leaf',     panels: ['canvas', 'stateMachine'], activeIndex: 0 },
               {
                 kind: 'leaf', id: 'properties-leaf',
-                panels: [...(preset === 'animation' ? ['motionKeys', 'curveModifiers'] : []), 'properties', 'geometryEdit', ...(assetsOnLeft ? ['geometryModifiers'] : []), 'physicsSimulations', 'jobsBake', 'resourceMonitor', 'particles', ...(assetsOnLeft ? [] : ['assets']), 'parameters', 'events', 'motionBinding', 'wiring', 'selection', 'runtimePreview'],
+                panels: assetsOnLeft
+                  ? [...(preset === 'animation' ? ['motionKeys', 'curveModifiers'] : []), 'properties', 'geometryEdit', 'geometryModifiers']
+                  : ['properties', 'geometryEdit', 'physicsSimulations', 'jobsBake', 'resourceMonitor', 'particles', 'assets', 'parameters', 'events', 'motionBinding', 'wiring', 'selection', 'runtimePreview'],
                 activeIndex: 0,
               },
             ],

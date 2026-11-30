@@ -13,6 +13,13 @@ contextBridge.exposeInMainWorld('choronoRender', Object.fromEntries([
 /** Expose dedicated commands instead of generic IPC or filesystem access. */
 contextBridge.exposeInMainWorld('choronoProjects', {
   list: () => ipcRenderer.invoke('chorono:projects', 'list'),
+  chooseDefaultFolder: () => ipcRenderer.invoke('chorono:projects', 'chooseDefaultFolder'),
+  resetDefaultFolder: () => ipcRenderer.invoke('chorono:projects', 'resetDefaultFolder'),
+  onOpenSettings: callback => {
+    const receive = () => callback()
+    ipcRenderer.on('chorono:open-settings', receive)
+    return () => ipcRenderer.removeListener('chorono:open-settings', receive)
+  },
   chooseDestination: () => ipcRenderer.invoke('chorono:projects', 'chooseDestination'),
   create: input => ipcRenderer.invoke('chorono:projects', 'create', input),
   open: () => ipcRenderer.invoke('chorono:projects', 'open'),

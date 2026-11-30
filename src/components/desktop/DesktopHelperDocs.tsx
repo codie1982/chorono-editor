@@ -13,7 +13,7 @@ const guides: Partial<Record<DocumentationTopic, string>> = {
   'editor/desktop': 'Open Home for recent projects. Use File to open a folder, save the project or record a version. Open independent 3D scenes from the Project panel.',
   'editor/desktop#render-a-2d-composition': 'In 2D Graphics, open File → Render… and choose an image or video. Use the PNG sequence fallback if integrated MP4 encoding is unavailable.',
   'editor/3d': 'Choose 3D Modeling → New 3D viewport, or open a GLB or embedded glTF. Apply edits and save the project from File.',
-  'editor/3d#use-3d-inside-a-2d-composition': 'Add an Empty 3D Scene layer in 2D Graphics, then double-click to edit it. Use Properties → 3D box picture to select a camera, image or video.',
+  'editor/3d#use-3d-inside-a-2d-composition': 'Import new 3D content in 3D Modeling. To edit an existing boxed 3D layer, double-click it in 2D Graphics. Use Properties → 3D box picture to select a camera, image or video.',
   'editor/3d/modeling': 'Add a primitive, then select it in Scene Explorer or the viewport. Use Inspector for exact transforms and Viewport settings to split the view.',
   'editor/3d/modeling#set-up-cameras-and-lights': 'Add a Camera or Light from the viewport. Use Viewport settings → Use view for output to frame the shot, or choose a camera in Render.',
   'editor/3d/uv': 'Select a primitive or imported mesh and choose a UV channel. Select faces, preview a projection or unwrap, then apply it in UV Layout.',

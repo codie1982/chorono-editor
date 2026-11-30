@@ -30,6 +30,8 @@ export interface UseImportOptions {
   getDocumentSignal?: () => AbortSignal
   /** Injectable routing contract for private hosts/tests; default app singleton. */
   manager?: ImportPort
+  /** Desktop 2D workspaces accept media and documents, but no standalone model assets. */
+  allowCompositionModels?: boolean
   /** Project-source preparation only; caller controls actual reset/adoption. */
   sceneLoader?: SceneDocumentSource
 }
@@ -83,6 +85,11 @@ export function useImport(options: UseImportOptions): UseImportReturn {
       const fatal = result.errors.find(error => error.fatal)
       if (fatal) { toast.error(`Import failed: ${label}`, { detail: fatal.message }); return null }
       const projectModel = destination !== 'composition'
+      if (!projectModel && optionsRef.current.allowCompositionModels === false &&
+          result.kind === 'asset' && result.layers.some(layer => layer.type === 'model3d')) {
+        toast.info('Open 3D Modeling to import this model.')
+        return null
+      }
       const command = projectModel ? makeImportProjectModelCmd(result.layers[0], result.assets, sceneName) : result.commands[0]
       if (command) optionsRef.current.dispatchCommand(command)
       if (!operation.isCurrent()) return null
@@ -221,7 +228,12 @@ export function useImport(options: UseImportOptions): UseImportReturn {
 
   const preview = useCallback((file: File) => run<ImportPreflight | null>(file.name, null, async (op, port) => {
     const result = await port.preflight(file, undefined, { signal: op.signal })
-    return op.isCurrent() ? result : null
+    if (!op.isCurrent()) return null
+    if (optionsRef.current.allowCompositionModels === false && result.format.startsWith('model/')) {
+      toast.info('Open 3D Modeling to import this model.')
+      return null
+    }
+    return result
   }), [run])
   const canImport = useCallback((file: File) => run('Format check', false, async (op, port) => {
     const result = await port.canImport(file, { signal: op.signal })

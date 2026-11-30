@@ -295,3 +295,21 @@ test('Raw folders allow safe file copy, rename, import and move without breaking
     assert.equal(await fs.readFile(join(folder, 'assets/raw/Raw bundle/notes.txt'), 'utf8'), 'notes')
   } finally { await fs.rm(root, { recursive: true, force: true }) }
 })
+
+test('settings default folder survives a new store and controls folder creation', async () => {
+  const root = await fs.mkdtemp(join(tmpdir(), 'chorono-folder-setting-'))
+  try {
+    const profile = await fs.realpath(root)
+    const destination = join(profile, 'picked')
+    await fs.mkdir(destination)
+    const first = new ProjectStore(profile, profile)
+    await first.setDefaultFolder(destination)
+    const reopened = new ProjectStore(profile, profile)
+    assert.equal(await reopened.configuredDefaultFolder(), destination)
+    const scene = JSON.stringify({ composition: { id: 'scene' }, layers: [], timelines: [], assets: [] })
+    const created = await reopened.create({ name: 'Settings Project', scene, custom: false })
+    assert.equal(created.project.folder, join(destination, 'Settings Project'))
+    await reopened.setDefaultFolder(null)
+    assert.equal(await first.configuredDefaultFolder(), join(profile, 'Chorono Projects'))
+  } finally { await fs.rm(root, { recursive: true, force: true }) }
+})
