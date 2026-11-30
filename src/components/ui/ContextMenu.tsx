@@ -24,6 +24,8 @@ export interface MenuActionItem {
   disabled?: boolean
   /** Explain a capability/ownership restriction without widening the menu label. */
   disabledReason?: string
+  /** Optional screen-reader description for an enabled command. */
+  description?: string
   /** Optional small leading icon — anything renderable. */
   icon?:     ReactNode
   onSelect:  () => void
@@ -48,6 +50,7 @@ interface ContextMenuProps {
   y: number
   items: MenuItem[]
   onClose: () => void
+  label?: string
   /** Focus the first enabled action when invoked from the keyboard. */
   autoFocus?: boolean
   /** Opt into a native dialog host so the menu stays in its active top layer. */
@@ -66,11 +69,11 @@ interface ContextMenuProps {
  *   • Submenus open on hover (with a short close-delay so the user can
  *     reach the submenu without it closing on transit) and on click
  */
-export default function ContextMenu({ x, y, items, onClose, autoFocus, portalTarget }: ContextMenuProps) {
+export default function ContextMenu({ x, y, items, onClose, label, autoFocus, portalTarget }: ContextMenuProps) {
   const doc = usePanelOwnerDocument()
   if (!doc) return null
   return createPortal(
-    <MenuLayer x={x} y={y} items={items} onClose={onClose} autoFocus={autoFocus} root />,
+    <MenuLayer x={x} y={y} items={items} onClose={onClose} label={label} namedNavigation={!!label} autoFocus={autoFocus} root />,
     portalTarget ?? doc.body,
   )
 }
@@ -87,6 +90,9 @@ interface LayerProps {
   autoFocus?: boolean
   /** True only for the outermost menu — drives the global click/escape listeners. */
   root?: boolean
+  label?: string
+  onBack?: () => void
+  namedNavigation?: boolean
   /** Provided by a parent MenuLayer to its child submenu. The child invokes
    *  it whenever its pointer/focus state changes (self OR descendant).
    *  Parent treats `true` as "submenu is alive — don't
@@ -97,10 +103,12 @@ interface LayerProps {
 const SUBMENU_CLOSE_DELAY_MS = 220   // grace window after losing hover
 
 function MenuLayer({
-  x, y, parentLeft, items, onClose, autoFocus, root, reportHover,
+  x, y, parentLeft, items, onClose, autoFocus, root, label, onBack, namedNavigation, reportHover,
 }: LayerProps) {
   const ref = useRef<HTMLDivElement>(null)
   /** Which submenu item is currently expanded (by index in `items`). */
+  const activeSubRow = useRef<HTMLElement | null>(null)
+  const [focusSubmenu, setFocusSubmenu] = useState(false)
   const [openSub, setOpenSub] = useState<number | null>(null)
   /** Submenu anchor rect — used to position the sub-menu next to the parent row. */
   const [subAnchor, setSubAnchor] = useState<DOMRect | null>(null)
@@ -113,8 +121,12 @@ function MenuLayer({
   /** Adjusted position after flip-on-overflow measurement. */
   const [pos, setPos] = useState<{ left: number; top: number }>({ left: x, top: y })
   useEffect(() => {
-    if (autoFocus) ref.current?.querySelector<HTMLButtonElement>('button[role="menuitem"]:not(:disabled)')?.focus({ preventScroll: true })
-  }, [autoFocus])
+    if (autoFocus) {
+      const first = ref.current?.querySelector<HTMLButtonElement>('button[role="menuitem"]:not(:disabled)')
+      const target = first ?? (namedNavigation ? ref.current : null)
+      target?.focus({ preventScroll: true })
+    }
+  }, [autoFocus, namedNavigation])
 
   // ── Hover-driven submenu auto-close ────────────────────────────────────
   // Replaces the prior timer-juggling between parent/child layers. The new
@@ -184,6 +196,7 @@ function MenuLayer({
    *  Cancelled by selfHovered going false → effect-driven close. */
   const handleRowEnter = (i: number, item: MenuItem, rowEl: HTMLElement) => {
     if (item.kind === 'submenu' && !item.disabled) {
+      setFocusSubmenu(false)
       setOpenSub(i)
       setSubAnchor(rowEl.getBoundingClientRect())
     } else if (item.kind === 'action' && openSub != null && openSub !== i) {
@@ -201,12 +214,28 @@ function MenuLayer({
       <div
         ref={ref}
         role="menu"
+        aria-label={label}
+        tabIndex={namedNavigation ? -1 : undefined}
         data-context-menu="true"
         className="fixed z-[9999] min-w-[220px] py-1 rounded-md
                    bg-gray-900 border border-gray-700 shadow-2xl text-gray-200
                    select-none"
         style={{ left: pos.left, top: pos.top }}
         onContextMenu={(e) => e.preventDefault()}
+        onKeyDown={namedNavigation ? event => {
+          if (event.key === 'ArrowLeft' && onBack) {
+            event.preventDefault(); event.stopPropagation(); onBack()
+            return
+          }
+          if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return
+          const rows = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]:not(:disabled)'))
+          if (!rows.length) return
+          const current = rows.findIndex(row => row === event.target)
+          const next = event.key === 'Home' ? 0 : event.key === 'End' ? rows.length - 1
+            : current < 0 ? event.key === 'ArrowDown' ? 0 : rows.length - 1
+              : (current + (event.key === 'ArrowDown' ? 1 : rows.length - 1)) % rows.length
+          event.preventDefault(); event.stopPropagation(); rows[next]?.focus()
+        } : undefined}
         onMouseLeave={handleLeaveLayer}
         onMouseEnter={handleEnterLayer}
         onFocusCapture={() => setSelfFocused(true)}
@@ -214,6 +243,7 @@ function MenuLayer({
           if (!event.currentTarget.contains(event.relatedTarget)) setSelfFocused(false)
         }}
       >
+        {label && root && <div className="px-3 py-2 text-xs font-semibold text-gray-300">{label}</div>}
         {items.map((item, i) => {
           if (item.kind === 'separator') {
             return <div key={`sep-${i}`} className="my-1 h-px bg-gray-800" />
@@ -224,14 +254,17 @@ function MenuLayer({
               key={`row-${i}-${item.label}`}
               item={item}
               isOpen={isOpen}
+              namedNavigation={namedNavigation}
               onEnter={(e) => handleRowEnter(i, item, e.currentTarget as HTMLElement)}
-              onActivate={row => {
+              onActivate={(row, keyboard) => {
                 if (item.kind === 'action' && !item.disabled) {
                   item.onSelect()
                   onClose()
                 } else if (item.kind === 'submenu' && !item.disabled) {
                   // Pointer entry may already have opened this submenu. Keep
                   // click/Enter idempotently open and anchor keyboard activation.
+                  activeSubRow.current = row
+                  setFocusSubmenu(!!namedNavigation && keyboard)
                   setSubAnchor(row.getBoundingClientRect())
                   setOpenSub(i)
                 }
@@ -252,6 +285,10 @@ function MenuLayer({
           y={subAnchor.top}
           parentLeft={subAnchor.left}
           items={(items[openSub] as MenuSubmenuItem).items}
+          label={namedNavigation ? (items[openSub] as MenuSubmenuItem).label : undefined}
+          namedNavigation={namedNavigation}
+          autoFocus={focusSubmenu}
+          onBack={() => { setOpenSub(null); activeSubRow.current?.focus({ preventScroll: true }) }}
           onClose={onClose}
           reportHover={setChildHovered}
         />
@@ -264,11 +301,12 @@ function MenuLayer({
 
 /** A menu row supports pointer activation and focused Enter/Space/Right.
  * Submenu activation is idempotent; dismissal belongs to the owning menu. */
-function Row({ item, isOpen, onEnter, onActivate }: {
+function Row({ item, isOpen, namedNavigation, onEnter, onActivate }: {
   item:       MenuActionItem | MenuSubmenuItem
   isOpen:     boolean
+  namedNavigation?: boolean
   onEnter:    (e: React.MouseEvent<HTMLButtonElement>) => void
-  onActivate: (row: HTMLElement) => void
+  onActivate: (row: HTMLElement, keyboard: boolean) => void
 }) {
   const disabled = item.disabled === true
   // Theme: idle = gray-200 text on transparent; hover/active = white on blue-600.
@@ -288,13 +326,14 @@ function Row({ item, isOpen, onEnter, onActivate }: {
       aria-disabled={disabled}
       aria-haspopup={item.kind === 'submenu' ? 'menu' : undefined}
       aria-expanded={item.kind === 'submenu' ? isOpen : undefined}
-      title={item.kind === 'action' ? item.disabledReason : undefined}
+      title={item.kind === 'action' ? item.disabledReason ?? item.description : undefined}
+      aria-description={item.kind === 'action' ? item.disabledReason ?? item.description : undefined}
       className={`group flex w-full items-center gap-2 px-3 py-1 text-left text-[13px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400 ${rowClass}`}
       onMouseEnter={onEnter}
-      onClick={(e) => { if (!disabled) { e.stopPropagation(); onActivate(e.currentTarget) } }}
+      onClick={(e) => { if (!disabled) { e.stopPropagation(); onActivate(e.currentTarget, e.detail === 0) } }}
       onKeyDown={event => {
         if (!disabled && (event.key === 'Enter' || event.key === ' ' || item.kind === 'submenu' && event.key === 'ArrowRight')) {
-          event.preventDefault(); event.stopPropagation(); onActivate(event.currentTarget)
+          event.preventDefault(); event.stopPropagation(); onActivate(event.currentTarget, true)
         }
       }}
     >
@@ -309,7 +348,7 @@ function Row({ item, isOpen, onEnter, onActivate }: {
           </span>
         : null}
       {item.kind === 'submenu'
-        ? <span className={`text-[10px] ${disabled ? 'text-gray-700' : 'text-gray-400 group-hover:text-white'}`}>▶</span>
+        ? <span aria-hidden={namedNavigation || undefined} className={`text-[10px] ${disabled ? 'text-gray-700' : 'text-gray-400 group-hover:text-white'}`}>▶</span>
         : null}
     </button>
   )

@@ -22,6 +22,7 @@
 .inspector {
   display: flex;
   flex-direction: column;
+  container-type: inline-size;
   gap: 12px;
   min-block-size: 0;
   block-size: 100%;
@@ -59,8 +60,8 @@
   line-height: 1.4;
 }
 
-.button, .primary, .systemRow, .tabs button, .options > summary {
-  min-block-size: 36px;
+.systemRow, .tabs button, .options > summary {
+  min-block-size: 44px;
   padding: 6px 10px;
   border: 1px solid var(--desktop-line);
   border-radius: 5px;
@@ -71,17 +72,17 @@
 }
 
 .primary {
-  background: var(--desktop-accent);
-  border-color: var(--desktop-accent);
+  --particle-action-background: var(--desktop-accent);
+  --particle-action-line: var(--desktop-accent);
 }
 
-.button:enabled:hover, .systemRow:enabled:hover, .options > summary:hover {
+.systemRow:enabled:hover, .options > summary:hover {
   border-color: var(--desktop-focus);
 }
 
 .primary:enabled:hover { filter: brightness(1.15); }
-.button:disabled, .primary:disabled, .systemRow:disabled { opacity: .55; }
-.button:focus-visible, .primary:focus-visible, .systemRow:focus-visible,
+.systemRow:disabled { opacity: .55; }
+.systemRow:focus-visible,
 .tabs button:focus-visible, .options > summary:focus-visible, .transport input:focus-visible {
   outline: 2px solid var(--desktop-focus);
   outline-offset: 2px;
@@ -123,10 +124,14 @@
 .tabs {
   display: grid;
   flex: none;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 2px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
   border-block-end: 1px solid var(--desktop-line);
 }
+@container (min-width: 480px) {
+  .tabs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
 .tabs button {
   padding-inline: 3px;
   border-color: transparent;
@@ -156,7 +161,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  min-block-size: 40px;
+  min-block-size: 44px;
   padding: 4px 8px;
   border: 1px solid var(--desktop-line);
   border-radius: 5px;
@@ -179,8 +184,7 @@
   color: var(--desktop-text);
   background: var(--desktop-panel);
 }
-.transportControls { display: flex; flex-wrap: wrap; gap: 6px; }
-.transportControls > .primary { min-inline-size: 58px; }
+.transportControls { display: flex; flex-wrap: wrap; gap: 8px; }
 .transport input[type="range"] { flex: 1 1 64px; min-inline-size: 64px; }
 .readout {
   min-inline-size: 70px;

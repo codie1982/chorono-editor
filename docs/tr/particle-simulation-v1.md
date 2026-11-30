@@ -14,6 +14,29 @@ Yeni simülasyon kurmak için masaüstünde **3D Modeling → Simulation** kulla
 2D projelerde zaten kayıtlı simulation katmanları kendi düzenleme ve oynatma
 yolunu korur. Jobs & Bake bu katmanların partikül işini bir aday olduğunda gösterir.
 
+## 3D Particle Graph
+
+Masaüstünde **3D Modeling → Simulation → Create Particle System** veya
+**Load Bounce & Sparks Demo** ile başla. Grafik boşluğunda sağ tık,
+`Shift+F10` ve **Add Node** düğmesi aynı kategorileri açar. Arama okunur
+düğüm adlarını ve teknik kimlikleri bulur. Sağ tıkla ekleme işaretçinin
+konumunu, araç çubuğu ve klavye görünür alanın merkezini kullanır.
+
+Çıkıştan girişe sürükle veya iki portu sırayla seç. Portlar yön, tip,
+birim ve varsa koordinat uzayını gösterir. Bağlı girişte `Delete`
+bağlantıyı kaldırır. `Esc` devam eden bağlantıyı iptal eder. Yeni
+bağlantı, önceki giriş bağını tek Undo işlemi içinde değiştirir.
+Shift ile kuvvet birleştirme, **Integrate Motion** düğümünün ilgili
+ivme girişinde kullanılabilir.
+
+Düğüm seçildiğinde sağdaki **Node Settings** kendi parametrelerini ve
+**Inputs and Outputs** listesini gösterir. Örneğin **Wind** için
+**Target Velocity** modu hız ve sönüm girişleri açar. Kullanımdaki bir
+portun imzasını değiştirmek için ilgili bağlantıyı önce kaldır.
+**Inspect Particles** ID ve çarpışma ölçümlerini, **Record & Export**
+tam kayıt aralığını ve JSON/CSV komutlarını gösterir. 3D kürenin
+görünür yarıçapı ve çarpışma yarıçapı aynı değeri kullanır.
+
 ## Girişler ve veri akışı
 
 - `src/lib/particles/simulation`: source/default/schema, typed executable compiler,
