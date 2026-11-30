@@ -111,13 +111,95 @@
   ],
   "releaseChecksPending": [
     "D1-CHO versioned full-project binary file and recovery validation.",
-    "V6-P installable plug-in lifecycle and production acceptance.",
     "P10 output-profile and broader editable-format fixtures, plus live After Effects host and .aep save/reopen.",
     "P11 complete 2D output job workflow through shared UI and MCP commands.",
     "G3D0 packaged single-frame output without external Render discovery and remaining UI/MCP acceptance.",
-    "D3–D4/P12 distribution signing, clean installation and Windows host acceptance."
+    "D3–D4/P12 distribution signing, clean installation and Windows host acceptance.",
+    "V6-M first Game 2D authoring and Play/Stop acceptance in the main plan. The current desktop code has a hidden preview for the active 2D composition."
   ],
   "followOnScope": [
-    "Game 2D authoring and Play are planned for v0.7.0."
-  ]
+    "Game 2D authoring and Play are planned for v0.7.0.",
+    "Installable plug-in lifecycle and acceptance moved to v0.7.0 E0–E4 in the main plan."
+  ],
+  "consolidation": {
+    "dateLocal": "2026-11-30",
+    "branch": "codex/editor-v0.6.0",
+    "sourceCommit": "a5245fb2b1be0031b558a6cae833637ccb3403be",
+    "previousCandidate": "f7a1af3f5a33458f742cbecc1a05e135914fc3d1",
+    "sourceBranches": {
+      "codex/editor-0.6.0": "dc3c39e1b4d114363477540ec6b7010e402d99c7",
+      "codex/editor-v0.6.1": "cc20338ae2068c36ddd1551cb07a6f3ddda05612",
+      "codex/editor-v0.6.2": "7eaa5945821dfbab2e3136c37dff9a90e8821082",
+      "codex/editor-v0.6.2-texture-tools": "7eaa5945821dfbab2e3136c37dff9a90e8821082",
+      "codex/editor-v0.6.3": "003031e2b617b123bf32a297aa6fec8bc52ce3dc",
+      "codex/editor-v0.6.5": "c6383be99cfb7647a75e8f1d140d376ecff7a79f",
+      "codex/editor-v0.6.6": "ed4158463c9dfa0fb1a9cc4d1ce659822ac6bc81"
+    },
+    "integration": [
+      "The four later v0.6.6 commits bring independent 2D scene state, saved playheads, per-scene files, viewport previews and project actions into the shared desktop project workflow.",
+      "The local v0.6.5 Texture changes use the existing Image Editor and current project tree. Texture Edit publishes an editable asset and preserves the active project scene.",
+      "The local v0.6.0 modeling changes use the current viewport, logical mesh selection and material assignment commands. Contextual help follows the consolidated workspace navigation.",
+      "The experimental geometry compiler and cache remain on codex/chorono-geometry-core. The shared clustered baseline is already present through 5302e73e."
+    ],
+    "originalWorktreeSnapshots": {
+      "v0.6.0 modeling and help": "6c9e9de3b253cb7b8a73ba8553ad48eada6ed2a4",
+      "v0.6.5 texture library": "1e62fd979eb32601e2078029102903ee2468d2f3"
+    },
+    "checks": [
+      {
+        "command": "npm test -- --maxWorkers=3 --testTimeout=15000",
+        "result": "passed",
+        "files": 713,
+        "tests": 5111
+      },
+      {
+        "command": "npm run mcp:build",
+        "result": "passed",
+        "details": "Three existing import.meta warnings in CommonJS spline worker output."
+      },
+      {
+        "command": "npm run compat:check -- --workspace ..",
+        "result": "passed"
+      },
+      {
+        "command": "node --test packages/desktop/project/tests/*.test.cjs",
+        "result": "passed",
+        "tests": 4
+      },
+      {
+        "command": "npm run desktop:build",
+        "result": "passed",
+        "details": "Next production build and ad-hoc signed macOS ARM64 Electron package using the local Chorono Render checkout. codesign --verify --deep --strict passed."
+      },
+      {
+        "command": "npm run desktop:smoke -- --2d-scenes --screenshot",
+        "result": "passed",
+        "details": "2D and 3D viewport previews, scene files, project actions, playheads, isolated Undo/Redo and folder project reopen."
+      },
+      {
+        "command": "npm run desktop:smoke -- --texture-home --screenshot",
+        "result": "passed",
+        "details": "Compact workspace bounds, texture library, protected drafts, asset-only publication and reopening from Assets."
+      },
+      {
+        "command": "npm run desktop:smoke:modeling",
+        "result": "passed",
+        "details": "Used the v0.6.3 modeling fixture. Eleven modifier cases, component selection, contextual help, 3D menus, GLB output, docks and Texture Edit."
+      },
+      {
+        "command": "npm run desktop:smoke -- --animation --screenshot",
+        "result": "passed",
+        "details": "Animation tasks, rig previews, saved wiring and clip editing."
+      },
+      {
+        "command": "npm run desktop:smoke -- --simulation --screenshot",
+        "result": "passed",
+        "details": "Native viewport, exact hit and spawn capture, tick stepping, Apply and portable save."
+      },
+      {
+        "command": "npm run branch:check && git diff --check",
+        "result": "passed"
+      }
+    ]
+  }
 }
