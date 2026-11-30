@@ -2,8 +2,9 @@
   "dateLocal": "2026-11-30",
   "branch": "codex/editor-v0.6.0",
   "baseCommit": "71e268d3899c39c995ee32a44fc9e555fb868a53",
-  "sourceCommit": "1e615a818133d64a69ea8475f50d9fddf5647420",
-  "smokeHarnessCommit": "f1a1e60441dfa01f554138492277063a57c97bc4",
+  "sourceCommit": "9ca81dc346762400b4912dd865c6ba9fa74d0683",
+  "packagedSourceCommit": "6d5dc536283584e720952f892568307ca43bbf7a",
+  "smokeHarnessCommit": "9ca81dc346762400b4912dd865c6ba9fa74d0683",
   "sourceBranches": {
     "codex/editor-0.6.0": "dc3c39e1b4d114363477540ec6b7010e402d99c7",
     "codex/editor-v0.6.0": "71e268d3899c39c995ee32a44fc9e555fb868a53",
@@ -14,49 +15,58 @@
     "codex/editor-v0.6.5": "c6383be99cfb7647a75e8f1d140d376ecff7a79f",
     "codex/editor-v0.6.6": "416940aa529038a5b33ae34046e246fbebfce9cc"
   },
+  "masterPlanReference": "docs/tr/plans/v0.6.0-master-plan.md at c8ac9bd3 in the source repository’s preserved local documentation.",
   "integration": [
     "ModelComposition combines ModelParticleView snapshots, native shapes and existing UDIM sampling. Runtime frames stay derived.",
     "Native Skin uses the ordered polygon stack and shares nativeSkinVertexEvaluator with imported GLB loop rigging. Legacy version 1 single-Skin modeling sources remain readable.",
     "The ImageDocument renderer accepts source schema versions 1–4. Texture Mode shares pixel, selection and sprite tools between standalone and model-bound contexts. Live UV guides stay outside painted pixels.",
     "Desktop packaging uses traced standalone resources and excludes local profiles and workspace CLI links. Desktop package version is 0.6.0.",
-    "The Lottie, dotLottie and After Effects implementations and fixtures were already present in 5302e73e."
+    "The Lottie, dotLottie and After Effects implementations and fixtures were already present in 5302e73e5e3132d2048870229345864fd44d8667.",
+    "Geometry conversion notes use the dedicated GLB report list once. The imported Skeleton smoke waits for the selected bone’s numeric input to reflect its committed source value."
   ],
   "checks": [
     {
       "command": "npm test -- --maxWorkers=3",
       "result": "passed",
       "files": 711,
-      "tests": 5105
+      "tests": 5105,
+      "commit": "9ca81dc346762400b4912dd865c6ba9fa74d0683"
     },
     {
       "command": "npm run desktop:build",
       "result": "passed",
-      "details": "Next production build and ad-hoc signed macOS ARM64 package. codesign --verify --deep --strict passed."
+      "details": "Next production build and ad-hoc signed macOS ARM64 package. codesign --verify --deep --strict passed.",
+      "commit": "6d5dc536283584e720952f892568307ca43bbf7a"
     },
     {
       "command": "npm run mcp:build",
       "result": "passed",
-      "details": "Three existing CJS import.meta warnings in spline workers."
+      "details": "Three existing CJS import.meta warnings in spline workers.",
+      "commit": "1e615a818133d64a69ea8475f50d9fddf5647420"
     },
     {
       "command": "npm run compat:check -- --workspace /Users/nilayerol/developer/caamtscr",
-      "result": "passed"
+      "result": "passed",
+      "commit": "1e615a818133d64a69ea8475f50d9fddf5647420"
     },
     {
       "command": "npm run cli:build && npm run cli:test && npm run cli:pack",
       "result": "passed",
       "tests": 16,
-      "details": "Compared the generated domain and media skill references with the tarball contents."
+      "details": "Compared the generated domain and media skill references with the tarball contents.",
+      "commit": "1e615a818133d64a69ea8475f50d9fddf5647420"
     },
     {
       "command": "Packaged output and texture checks from packages/desktop/smoke.mjs",
       "result": "passed",
-      "details": "MP4, Lottie, dotLottie v1/v2, After Effects envelope, live UV painting, per-assignment copies, portable reopen and exact GLB pixels."
+      "details": "MP4, Lottie, dotLottie v1/v2, After Effects envelope, live UV painting, per-assignment copies, portable reopen and exact GLB pixels.",
+      "commit": "1e615a818133d64a69ea8475f50d9fddf5647420"
     },
     {
       "command": "npm run desktop:smoke -- --simulation --screenshot",
       "result": "passed",
-      "details": "Native viewport, tick stepping, exact hits and spawn, bounded capture, Apply, portable save and server shutdown."
+      "details": "Native viewport, tick stepping, exact hits and spawn, bounded capture, Apply, portable save and server shutdown.",
+      "commit": "1e615a818133d64a69ea8475f50d9fddf5647420"
     },
     {
       "command": "npm run desktop:smoke -- --animation --screenshot",
@@ -67,6 +77,22 @@
       "command": "npm run desktop:smoke:creation",
       "result": "passed",
       "details": "Eight mouse-created source types, numeric creation, portable roundtrip and server shutdown."
+    },
+    {
+      "command": "npm run desktop:smoke:modeling",
+      "result": "passed",
+      "details": "Eleven modifier cases, modeling menus and gizmos, detached docks, Undo/Redo, GLB and standalone Texture Edit."
+    },
+    {
+      "command": "npm run desktop:smoke -- --skeleton-loops --screenshot",
+      "result": "passed",
+      "details": "Native loop picking, cancellation, Undo/Redo and a 45° FK pose after portable reopen."
+    },
+    {
+      "command": "npm run desktop:smoke -- --imported-skeleton-loops --screenshot",
+      "result": "passed",
+      "commit": "9ca81dc346762400b4912dd865c6ba9fa74d0683",
+      "details": "Imported GLB with three anatomical cross-sections, preview, Undo/Redo, imported skin retained in GLB, and 35° FK after portable reopen in the compact Inspector on macOS ARM64."
     },
     {
       "command": "npm run branch:check && git diff --check",
@@ -84,8 +110,14 @@
     }
   ],
   "releaseChecksPending": [
-    "Native After Effects host and .aep save/reopen",
-    "Signed distribution and clean-install release acceptance",
-    "Game 2D authoring, complete P11 output job workflow, and native 3D Bake/MCP"
+    "D1-CHO versioned full-project binary file and recovery validation.",
+    "V6-P installable plug-in lifecycle and production acceptance.",
+    "P10 output-profile and broader editable-format fixtures, plus live After Effects host and .aep save/reopen.",
+    "P11 complete 2D output job workflow through shared UI and MCP commands.",
+    "G3D0 packaged single-frame output without external Render discovery and remaining UI/MCP acceptance.",
+    "D3–D4/P12 distribution signing, clean installation and Windows host acceptance."
+  ],
+  "followOnScope": [
+    "Game 2D authoring and Play are planned for v0.7.0."
   ]
 }
