@@ -90,8 +90,14 @@ export function primitiveMeshSnapshot(geometry: PrimitiveGeometry): PrimitiveMes
           uv: [dot(delta, uAxis), dot(delta, vAxis)] as const, normal: cornerNormal }
       }) }
   })
-  const topology = meshConnectivity(positions.map((position, i) => ({ id: `v${i}`, position })), faces, [], index => `e${index}`)
-  return { generatorVersion: PRIMITIVE_MESH_GENERATOR_VERSION, sourceKind: geometry.kind, ...topology }
+  return { generatorVersion: PRIMITIVE_MESH_GENERATOR_VERSION, sourceKind: geometry.kind, ...indexedMeshSnapshot(positions, faces) }
+}
+
+/** Build ordered logical connectivity for indexed vN faces. Callers supply
+ * validated positions in their own local units and immutable face attributes.
+ * Corner IDs are unique. Topology ownership stays detached from render indices. */
+export function indexedMeshSnapshot(positions: readonly ModelVector[], faces: readonly MeshFace[]): MeshSnapshot {
+  return meshConnectivity(positions.map((position, i) => ({ id: `v${i}`, position })), faces, [], index => `e${index}`)
 }
 
 /** Open boundary edges; a closed solid has none. */

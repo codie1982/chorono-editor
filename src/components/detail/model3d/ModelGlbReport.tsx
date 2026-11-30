@@ -20,6 +20,9 @@ export function ModelGlbReport({ report, error, waiting, onSave }: {
       {report.blockers.length > 0 && <ul className={styles.reportBlockers} aria-label="GLB export blockers">
         {report.blockers.map((message, index) => <li key={index}>{message}</li>)}
       </ul>}
+      {!!report.geometryNotes?.length && <ul className={styles.reportBlockers} aria-label="GLB geometry conversion">
+        {report.geometryNotes.map((message, index) => <li key={index}>{message}</li>)}
+      </ul>}
       {!!report.textureNotices?.length && <ul className={styles.reportBlockers} aria-label="GLB texture notices">
         {report.textureNotices.map(({ object, port, action, tile, detail }, index) => <li key={index}>
           {object} · {MODEL_TEXTURE_INPUTS.find(([id]) => id === port)?.[1]} · Tile {tile}.

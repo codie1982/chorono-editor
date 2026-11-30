@@ -10,3 +10,10 @@
 .vectors h4 { font-weight:600; }
 .morph { display:grid; grid-template-columns:minmax(0,1fr) minmax(60px,1.1fr) auto; gap:6px; align-items:center; }
 .morph output { min-width:4ch; text-align:right; font-variant-numeric:tabular-nums; }
+.bindings { min-width:0; border:1px solid var(--desktop-line,#32445d); border-radius:5px; }
+.bindings summary { padding:8px; cursor:pointer; }
+.bindings summary:focus-visible,.bindings select:focus-visible { outline:2px solid var(--desktop-focus,#84c1ff); outline-offset:1px; }
+.bindingFields { display:grid; min-width:0; gap:8px; padding:0 8px 8px; }
+.bindingFields select { min-width:0; max-width:100%; }
+.rotationFields { display:grid; min-width:0; gap:4px; }
+.faceError { color:#fecaca; }

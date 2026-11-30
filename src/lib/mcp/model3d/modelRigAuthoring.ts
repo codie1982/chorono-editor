@@ -1,0 +1,76 @@
+import { withModelContent } from '../../model3d/content/modelContent'
+import type { ModelInventory } from '../../model3d/content/types'
+import { modelIkChain, withModelIk, type ModelIkSettings } from '../../model3d/rig/modelRigSource'
+import { modelAssetService } from '../../model3d/resources/ModelAssetService'
+import type { ChronoScene } from '../../types'
+
+interface ModelRigAddress {
+  ownerId: string
+  instanceId: string
+}
+
+export interface ModelIkEdit extends ModelRigAddress {
+  assetRevision: string
+  ik: Omit<ModelIkSettings, 'chainLength'> | null
+}
+
+/** Resolve the source owner named by the caller and hold its asset lease only
+ * during inspection or preparation. The editor owns authorization and commit. */
+async function withModelInventory<T>(scene: ChronoScene, address: ModelRigAddress, signal: AbortSignal,
+  read: (target: NonNullable<ReturnType<typeof resolveTarget>>, inventory: ModelInventory) => T): Promise<T> {
+  const target = resolveTarget(scene, address)
+  if (!target) throw new Error('Choose an existing 3D source layer or project 3D scene.')
+  const { data } = target
+  const instances = data.content?.instances
+  const instance = instances && Object.hasOwn(instances, address.instanceId) ? instances[address.instanceId] : undefined
+  if (!instance && (instances || address.instanceId !== 'primary')) throw new Error('3D content instance not found.')
+  const asset = scene.assets.find(item => item.id === (instance?.assetId ?? data.assetId) && item.type === 'model3d')
+  if (!asset) throw new Error('3D model asset is missing.')
+  const lease = await modelAssetService.acquire(asset, { signal })
+  try {
+    signal.throwIfAborted()
+    const inventory = lease.value.inventory
+    if (!inventory || instance && instance.revision !== inventory.revision) throw new Error('3D asset revision differs from the scene binding.')
+    return read(target, inventory)
+  } finally {
+    lease.release()
+  }
+}
+
+/** Select the explicit project scene or source layer by stable owner id. A
+ * thin layer shares its source owner's rig settings and cannot write them. */
+function resolveTarget(scene: ChronoScene, { ownerId }: ModelRigAddress) {
+  const project = scene.projectModelScenes?.find(item => item.id === ownerId)
+  if (project) return { data: project.model3d, project }
+  const layer = scene.layers.find(item => item.id === ownerId && item.type === 'model3d' && !item.instanceOf)
+  return layer?.model3d ? { data: layer.model3d, layer } : undefined
+}
+
+/** Return detached eligible chain IDs and current saved settings. No posing or
+ * promotion occurs. The returned asset revision signs the decoded inventory. */
+export function inspectModelIk(scene: ChronoScene, address: ModelRigAddress, signal: AbortSignal) {
+  return withModelInventory(scene, address, signal, ({ data }, inventory) => {
+    const nodes = new Map(inventory.nodes.map(node => [node.id, node]))
+    const chains = inventory.nodes.flatMap(tip => {
+      const chain = modelIkChain(tip.id, id => nodes.get(id))
+      return chain ? [{ ...chain, name: tip.name.slice(0, 120) }] : []
+    })
+    return { ownerId: address.ownerId, instanceId: address.instanceId, assetRevision: inventory.revision, chains,
+      ik: structuredClone(data.content?.instances[address.instanceId]?.rig?.ik ?? null) }
+  })
+}
+
+/** Prepare only the addressed model's new portable source. Save may promote a
+ * legacy primary model via the native defaults. A missing control removal
+ * returns the original snapshot. A stale asset revision rejects either edit. */
+export function editModelIk(scene: ChronoScene, edit: ModelIkEdit, signal: AbortSignal): Promise<ChronoScene> {
+  return withModelInventory(scene, edit, signal, ({ data, project, layer }, inventory) => {
+    if (edit.assetRevision !== inventory.revision) throw new Error('3D IK asset revision changed. Inspect the instance again.')
+    if (!edit.ik && !data.content?.instances[edit.instanceId]?.rig) return scene
+    const model3d = withModelIk(withModelContent(data, inventory), edit.instanceId, inventory,
+      edit.ik ? { ...edit.ik, chainLength: 2 } : null)
+    return project
+      ? { ...scene, projectModelScenes: scene.projectModelScenes!.map(item => item === project ? { ...item, model3d } : item) }
+      : { ...scene, layers: scene.layers.map(item => item === layer ? { ...item, model3d } : item) }
+  })
+}

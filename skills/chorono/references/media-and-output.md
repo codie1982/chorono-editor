@@ -50,7 +50,7 @@ Auto Close/snap preferences are not script-controlled scene data.
 
 In the editor, use Layers → Add → **3D Objects → Import GLB / glTF**. With camera editing off, the Select tool's eight handles resize the 2D box; Properties → **2D Model Box · px** edits the same width/height. Box dimensions remain distinct from internal model scale and camera framing. A small original sample is shipped at `examples/3d/chorono-robot.glb`.
 
-Import GLB 2 or self-contained glTF 2 with `import_asset`, MIME `model/gltf-binary` or `model/gltf+json`. Send raw base64 bytes, not a path or data URL. The encoded input limit accommodates a 16 MiB raw model; the importer still checks decoded size and workload. The result creates a `model3d` asset and layer through the native import transaction. Use its `addedLayerIds`, then read `get_scene` for the asset id and complete `Layer.model3d` before editing. The first slice has bounded decoded preparation, embedded PNG/JPEG/WebP textures, imported materials and default pose. External companion files, compressed codecs and rig/weight/IK authoring are unsupported; import errors/warnings are explicit. Native embedded clip playback is available in Edit content after explicit part-editing promotion.
+Import GLB 2 or self-contained glTF 2 with `import_asset`, MIME `model/gltf-binary` or `model/gltf+json`. Send raw base64 bytes, not a path or data URL. The encoded input limit accommodates a 16 MiB raw model; the importer still checks decoded size and workload. The result creates a `model3d` asset and layer through the native import transaction. Use its `addedLayerIds`, then read `get_scene` for the asset id and complete `Layer.model3d` before editing. The first slice has bounded decoded preparation, embedded PNG/JPEG/WebP textures, imported materials and default pose. The importer reports external companion files or compressed codecs as errors. Native embedded clip playback is available in Edit content after explicit part-editing promotion.
 
 The outer `Layer.transform` remains 2D composition pixels. `model3d.position/rotation/scale` affect the internal model; rotation is degrees. Presentation framing normalizes the imported bounding sphere to radius one under a wrapper, preserving original node transforms. `model3d.camera` uses yaw/pitch degrees, distance, targetX/Y/Z and fov. Use `update_model3d` to deep-merge static model pose, camera and lighting, with optional `box.width/height` in 2D pixels; discover its exact schema with `get_capabilities({toolName:'update_model3d'})`. It keeps the asset id, source version, omitted fields, outer transform and tracks. Read `get_scene` immediately before the edit and pass its revision/readToken. For example, `{layerId:'MODEL_ID',patch:{rotation:{y:30},camera:{yaw:45}},box:{width:600}}` changes only those values. Thin instances must be edited through their source layer id. The viewport control strip's explicit **3D camera** toggle changes saved output framing; it is not an inspection-only view. Its off state retains ordinary 2D movement. Driven camera source gestures/reset refuse rather than erase keys/bindings/expressions. Imported clips stay in the source asset and are not expanded into Timeline tracks by this slice.
 
@@ -61,6 +61,53 @@ The native Modeling Add menu arms mouse creation. Box/Cylinder/Cone use base dra
 For structural MCP authoring, discover the actual schemas of `extrude_model3d_face`, `edit_model3d_poly`, `edit_model3d_modifier_stack`, `duplicate_model3d_objects` and `array_model3d_objects`. Native mouse creation/Shape addition has no scripting tool; do not invent one. Get a fresh scene revision/readToken before supported structural edits.
 
 Use prepared raster previews/image sequences and portable source. Basic/native runtime and standalone HTML exports reject boxed 3D; SVG reports unsupported-layer warnings. Internal surfaces cap the long side at 2048 pixels in this first slice. A boxed scene can display its active output camera, a chosen scene camera, a movable box camera, or an imported image/video in the same 2D layer. Full rig/IK editing, 3D physics and a separate full 3D workspace remain outside this scope. Native clip playback and scoped private key editing do not imply bone-curve import to the main Timeline.
+
+### Native Skin on procedural objects
+
+In Animation, select a primitive and use **Skeleton → Add Skin**. Skeleton
+owns bone creation, parent and rest. **Weights** edits normalized source
+vertex weights. **Weight Paint** in the same task brushes only visible
+logical vertices. Use the bone lock to preserve its weight during editing.
+A stroke is one draft Undo step and Esc cancels it. **Pose / Face** edits local FK deltas and bind-space
+correctives. Use **Rebind to Rest** after a rest or hierarchy edit.
+**Commit rig** validates the result and writes one native draft edit.
+Portable source retains the editable rig. Current-pose GLB exports the
+deformed mesh. Native Skin authoring is a desktop editor workflow.
+
+### Face Controls on imported models
+
+In the native Animation UI, open **Pose / Face → Face Rig → Face bindings**.
+Map jaw and eye bones or map blink and smile controls to the imported
+mesh's morph targets. Adjust the mapped sliders and choose **Save face
+rig**, then **Apply & return** to publish the change. Neutral previews
+zero values. Portable projects, raster output and current-frame GLB
+preserve the saved expression. Web Player Scene rejects this profile.
+Face bindings are authored in the editor UI. With a private clip selected,
+**Set current pose keys** keys the mapped scalar face controls and imported
+local joint quaternion offsets at its playhead. **Pose library** stores
+named control poses. **Motion → Crossfade** previews an overlap between two
+authored clips. Key and pose authoring uses the native editor. In its
+Motion Inspector, **Character Package** exports the selected imported
+character's original assets, editable rig/keys and baked joint/morph
+clips. **Open Character Package** verifies an offline file. **Save
+editable 3D scene** extracts ordinary portable scene JSON.
+
+### Saved IK on imported skeletons
+
+Use `inspect_model3d_ik({ownerId, instanceId})` to read the imported chains,
+their exact asset SHA-256 revision and the current saved setting. `ownerId`
+comes from `get_scene.scene.layers` or `get_scene.scene.projectModelScenes`.
+Use the explicit content instance id. A single imported model uses `primary`.
+
+To save a chain, choose a returned `tipId`. Read `get_scene` again to obtain
+fresh source authority. Call `set_model3d_ik` directly with `ownerId`,
+`instanceId`, `assetRevision`, the new `expectedRevision` and `readToken`, and
+`ik: {tipId, targetOffset: {x, y, z}, poleOffset: {x, y, z}, influence}`.
+Offsets use normalized instance XYZ axes from the sampled FK tip and chain
+root, respectively. Influence is 0–1. Pass `ik: null` to remove the control.
+Each changed edit is one Undo step. The scene source and Animation inspector
+use the same imported-chain validation and 3D pose evaluator. Edit a thin
+layer through its source owner.
 
 For final inner-scene pixels, `start_model3d_render` exports one evaluated 3D frame through its enabled output camera to the local Chorono Render service. Poll `get_model3d_render_job` for the completed image path or failure; `cancel_model3d_render` aborts an active job. This works even when the 2D box is displaying pre-rendered media. These tools do not render the surrounding 2D motion graphics, create a video or add the output as an asset. See `docs/tr/model3d-mcp-render.md` for limits and lifecycle.
 
@@ -265,3 +312,5 @@ Use native Rig Setup or the same fresh-read-gated modifier stack command.
 Portable Chorono JSON retains the editable rig recipe; current-pose GLB bakes
 native posed geometry and reports that it omits native skeleton/weight/target
 assets. No new keyframe engine, DQ, brush, IK or Player/runtime support is claimed.
+
+The native Animation UI can save one revision-bound two-bone IK chain per imported instance. Portable editor projects and raster output preserve the pose. Current Web Player Scene export refuses saved 3D IK. Use the direct inspect and set MCP tools described above when authoring this binding with MCP.

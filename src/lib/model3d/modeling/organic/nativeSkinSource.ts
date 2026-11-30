@@ -1,10 +1,12 @@
+import type { SkinInfluence } from '../../../animation/skin/skinInfluences'
+export type { SkinInfluence } from '../../../animation/skin/skinInfluences'
 import { Matrix4, Vector3 } from 'three'
+import { dependencyOrder } from '../../../core/graph/dependencyOrder'
 import type { ModelVector } from '../../content/types'
 import { canonicalJson, hashCanonicalRecords } from '../../../hash/CanonicalRecordHash'
 import { modelPlacementMatrix } from '../object-tools/modelPlacementMatrix'
 export interface BoneTransform { readonly position: ModelVector; readonly rotation: ModelVector }
 export interface NativeBone { readonly id: string; readonly name: string; readonly parentId: string | null; readonly restLocal: BoneTransform; readonly poseDelta: BoneTransform; readonly displayLength: number; readonly deform: boolean }
-export interface SkinInfluence { readonly boneId: string; readonly weight: number }
 export interface CorrectiveMorph { readonly id: string; readonly name: string; readonly space: 'bind'; readonly weight: number; readonly deltas: Readonly<Record<string, ModelVector>>;
   readonly driver?: { readonly boneId: string; readonly axis: 'x' | 'y' | 'z'; readonly from: number; readonly to: number } }
 /** Q1-O object-owned static organic trial. Bone and vertex IDs are scoped to
@@ -15,6 +17,9 @@ export interface CorrectiveMorph { readonly id: string; readonly name: string; r
 export interface NativeSkinSource {
   readonly version: 1; readonly bones: readonly NativeBone[]
   readonly bind: { readonly inputFingerprint: string; readonly restFingerprint: string; readonly inverseBind: Readonly<Record<string, readonly number[]>> }
+  readonly lockedBoneIds?: readonly string[]
+  /** A bone ID also identifies its single FK helper within this Skin. */
+  readonly fkHelperBoneIds?: readonly string[]
   readonly weights: Readonly<Record<string, readonly SkinInfluence[]>>; readonly morphs: readonly CorrectiveMorph[]
 }
 /** Return a detached rigid identity delta in local metres/XYZ degrees. */
@@ -36,18 +41,25 @@ export function nativeRestFingerprint(bones: readonly NativeBone[]): string {
  * Uses the native placement TRS helper with scale1; no2D affine casts. Input
  * must pass source admission. Cycles/missing parents reject; map/Mat4 are owned. */
 export function nativeBoneMatrices(bones: readonly NativeBone[], pose = true): ReadonlyMap<string, Matrix4> {
-  const byId = new Map(bones.map(b => [b.id, b])), result = new Map<string, Matrix4>(), active = new Set<string>()
-  const matrix = (t: BoneTransform) => modelPlacementMatrix({ ...t, scale: 1 })
-  const visit = (id: string): Matrix4 => {
-    if (result.has(id)) return result.get(id)!
-    const bone = byId.get(id)
-    if (!bone || active.has(id)) throw new Error('Native skeleton has a missing parent or cycle.')
-    active.add(id)
-    const m = bone.parentId ? visit(bone.parentId).clone() : new Matrix4()
-    m.multiply(matrix(bone.restLocal)); if (pose) m.multiply(matrix(bone.poseDelta))
-    result.set(id, m); active.delete(id); return m
+  const byId = new Map(bones.map(bone => [bone.id, bone]))
+  const edges: Array<readonly [string, string]> = []
+  for (const bone of bones) {
+    if (!bone.parentId) continue
+    if (!byId.has(bone.parentId)) throw new Error('Native skeleton has a missing parent.')
+    edges.push([bone.parentId, bone.id])
   }
-  bones.forEach(b => visit(b.id)); return result
+  const order = dependencyOrder(byId.keys(), edges)
+  if (order.blocked.size) throw new Error('Native skeleton has a parent cycle.')
+  const result = new Map<string, Matrix4>()
+  const matrix = (transform: BoneTransform) => modelPlacementMatrix({ ...transform, scale: 1 })
+  for (const id of order.order) {
+    const bone = byId.get(id)!
+    const value = bone.parentId ? result.get(bone.parentId)!.clone() : new Matrix4()
+    value.multiply(matrix(bone.restLocal))
+    if (pose) value.multiply(matrix(bone.poseDelta))
+    result.set(id, value)
+  }
+  return result
 }
 /** Strict finite portable admission, including disabled rows. First trial:
  * ≤32 rigid bones,≤4 normalized influences/vertex,≤8 bind-space targets and
@@ -55,7 +67,7 @@ export function nativeBoneMatrices(bones: readonly NativeBone[], pose = true): R
  * Source topology/vertex ownership and stale rest are checked on evaluation. */
 export function assertNativeSkinSource(value: unknown): asserts value is NativeSkinSource {
   const s = value as NativeSkinSource
-  if (!object(s) || s.version !== 1 || !only(s, ['version', 'bones', 'bind', 'weights', 'morphs']) || !Array.isArray(s.bones) || !s.bones.length || s.bones.length > 32) throw new Error('Invalid native Skin source/bone budget.')
+  if (!object(s) || s.version !== 1 || !only(s, ['version', 'bones', 'bind', 'weights', 'morphs', 'lockedBoneIds', 'fkHelperBoneIds']) || !Array.isArray(s.bones) || !s.bones.length || s.bones.length > 32) throw new Error('Invalid native Skin source/bone budget.')
   const ids = new Set<string>()
   for (const b of s.bones) {
     if (!object(b) || !id(b.id) || ids.has(b.id) || !only(b, ['id', 'name', 'parentId', 'restLocal', 'poseDelta', 'displayLength', 'deform'])
@@ -63,6 +75,8 @@ export function assertNativeSkinSource(value: unknown): asserts value is NativeS
       || typeof b.displayLength !== 'number' || !Number.isFinite(b.displayLength) || b.displayLength < 1e-6 || b.displayLength > 1000 || typeof b.deform !== 'boolean') throw new Error('Invalid native bone transform/identity.')
     ids.add(b.id)
   }
+  if (s.fkHelperBoneIds !== undefined && (!Array.isArray(s.fkHelperBoneIds) || new Set(s.fkHelperBoneIds).size !== s.fkHelperBoneIds.length
+    || s.fkHelperBoneIds.some(id => !ids.has(id)))) throw new Error('Invalid native FK helper bone.')
   nativeBoneMatrices(s.bones)
   if (!object(s.bind) || !only(s.bind, ['inputFingerprint', 'restFingerprint', 'inverseBind']) || typeof s.bind.inputFingerprint !== 'string' || s.bind.inputFingerprint.length > 2e6
     || typeof s.bind.restFingerprint !== 'string' || s.bind.restFingerprint.length !== 16 || !object(s.bind.inverseBind) || Object.keys(s.bind.inverseBind).length !== ids.size) throw new Error('Invalid native Skin binding.')
@@ -74,6 +88,8 @@ export function assertNativeSkinSource(value: unknown): asserts value is NativeS
   }
   if (!object(s.weights) || Object.keys(s.weights).length > 8192) throw new Error('Invalid native weight source/budget.')
   const deform = new Set(s.bones.filter(b => b.deform).map(b => b.id))
+  if (s.lockedBoneIds !== undefined && (!Array.isArray(s.lockedBoneIds) || new Set(s.lockedBoneIds).size !== s.lockedBoneIds.length
+    || s.lockedBoneIds.some(id => !deform.has(id)))) throw new Error('Invalid locked native Skin bone.')
   for (const weights of Object.values(s.weights)) {
     if (!Array.isArray(weights) || !weights.length || weights.length > 4 || new Set(weights.map(w => w.boneId)).size !== weights.length
       || weights.some(w => !object(w) || !only(w, ['boneId', 'weight']) || !deform.has(w.boneId) || typeof w.weight !== 'number' || !Number.isFinite(w.weight) || w.weight <= 0 || w.weight > 1)

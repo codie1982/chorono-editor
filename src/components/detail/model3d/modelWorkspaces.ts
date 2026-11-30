@@ -6,7 +6,6 @@ export const modelWorkspaces = [
   { id: 'uv', label: 'UV' },
   { id: 'texture', label: 'Texture' },
   { id: 'material', label: 'Material' },
-  { id: 'rig', label: 'Rig Setup' },
   { id: 'animation', label: 'Animation' },
   { id: 'simulation', label: 'Simulation' },
   { id: 'export', label: 'Export' },

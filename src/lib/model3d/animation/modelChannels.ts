@@ -1,9 +1,11 @@
 import type { ModelContent } from '../content/types'
+import { isUnitQuaternion, type UnitQuaternion } from '../../geometry/UnitQuaternion'
+import { isJointQuaternionTarget } from '../../animation/typedValues'
+import { faceChannelRange } from '../face/modelFaceSource'
+import { modelCharacterPaths, modelFaceAddress, readModelCharacterValue, writeModelCharacterValue } from './modelCharacterPath'
 import type { Layer } from '../../types'
 import type { Model3DData } from '../types'
 import { modelContentPaths } from '../content/modelContent'
-import { readPropertyPath } from '../../scene/properties/readPropertyPath'
-import { writePropertyPath } from '../../scene/properties/writePropertyPath'
 import { parseAnimatableColor } from '../../animation/typedValues'
 import { isPrimitiveChannel, primitiveChannelPaths, readPrimitiveChannel, writePrimitiveChannel } from './modelPrimitiveChannels'
 import { isSceneCameraChannel, readSceneCameraChannel, sceneCameraChannelPaths, writeSceneCameraChannel } from './modelSceneCameraChannels'
@@ -21,8 +23,16 @@ import { MODEL_CONTENT_PATHS } from './modelBaseChannels'
 export function readModelChannelValue(layer: Layer, path: string): unknown {
   if (isPrimitiveChannel(path)) return readPrimitiveChannel(layer, path)
   if (isSceneCameraChannel(path)) return readSceneCameraChannel(layer, path)
-  const value = readPropertyPath(layer, path)
+  const value = readModelCharacterValue(layer, path)
   return path === 'model3d.camera.roll' && value === undefined ? 0 : value
+}
+
+/** Compare typed frame values across independently cloned inspector snapshots. */
+export function sameModelChannelValue(a: unknown, b: unknown): boolean {
+  if (a === b) return true
+  if (!isUnitQuaternion(a) || !isUnitQuaternion(b)) return false
+  return a.x === b.x && a.y === b.y && a.z === b.z && a.w === b.w
+    || a.x === -b.x && a.y === -b.y && a.z === -b.z && a.w === -b.w
 }
 
 /** Restore an authored fallback. Primitive ID paths are virtual and must never
@@ -30,12 +40,14 @@ export function readModelChannelValue(layer: Layer, path: string): unknown {
 export function writeModelChannelValue(layer: Layer, path: string, value: unknown): Layer {
   if (isPrimitiveChannel(path)) return writePrimitiveChannel(layer, path, value)
   if (isSceneCameraChannel(path)) return writeSceneCameraChannel(layer, path, value)
-  return writePropertyPath(layer, path, value)
+  return writeModelCharacterValue(layer, path, value)
 }
 
 /** Supported numerical interval, shared by source validation and sampled-frame
  * projection. Bounds are presentation units/degrees, never composition pixels. */
 export function channelRange(path: string): readonly [number, number] {
+  const face = modelFaceAddress(path)
+  if (face) return faceChannelRange(face.channel)
   if (path.endsWith('.geometry.radius')) return [.001, 500]
   if (/\.geometry\.(width|height|depth)$/.test(path)) return [.001, 1000]
   if (/\.(roughness|metalness|opacity)$/.test(path)) return [0, 1]
@@ -56,9 +68,13 @@ export function channelRange(path: string): readonly [number, number] {
   return [-1e6, 1e6]
 }
 
-/** Validate an authored scalar; key values are never normalized or clamped. */
+/** Validate an authored control; key values are never normalized or clamped. */
 export function assertModelChannelValue(path: string, value: unknown, data?: Model3DData): void {
   if (!modelChannelPaths(data).includes(path)) throw new Error('Unsupported model clip channel.')
+  if (isJointQuaternionTarget(path)) {
+    if (!isUnitQuaternion(value)) throw new Error('Expected a normalized local joint quaternion.')
+    return
+  }
   if (path.endsWith('.visible')) { if (typeof value !== 'boolean') throw new Error('Expected a visibility key.'); return }
   if (path.endsWith('.color')) { if (!parseAnimatableColor(value)) throw new Error('Expected a color key.'); return }
   if (typeof value !== 'number' || !Number.isFinite(value) || Math.abs(value) > 1e6) throw new Error('Expected a finite numeric model key.')
@@ -72,7 +88,11 @@ export function assertModelChannelValue(path: string, value: unknown, data?: Mod
  * Overshooting easing cannot leave the supported camera interval or make scale negative.
  * Non-finite/foreign values fail before GPU work rather than inventing a pose.
  */
-export function sampleModelChannel(path: string, value: unknown): number | boolean | string {
+export function sampleModelChannel(path: string, value: unknown): number | boolean | string | UnitQuaternion {
+  if (isJointQuaternionTarget(path)) {
+    if (!isUnitQuaternion(value)) throw new Error('Invalid sampled local joint quaternion.')
+    return value
+  }
   if (path.endsWith('.visible') && typeof value === 'boolean') return value
   if (path.endsWith('.color')) {
     const color = parseAnimatableColor(value)
@@ -93,8 +113,11 @@ export function modelChannelPaths(data?: Model3DData): readonly string[] {
     paths.push(...['x', 'y', 'z'].map(axis => `model3d.content.light.position.${axis}`),
       'model3d.content.light.color', 'model3d.content.environment.color',
       'model3d.content.environment.intensity', 'model3d.content.environment.exposure')
-    for (const [instanceId, instance] of Object.entries(content.instances)) for (const materialId of Object.keys(instance.materials))
-      paths.push(...['color', 'roughness', 'metalness', 'opacity'].map(field => `model3d.content.instances.${instanceId}.materials.${materialId}.${field}`))
+    for (const [instanceId, instance] of Object.entries(content.instances)) {
+      paths.push(...modelCharacterPaths(instanceId, instance))
+      for (const materialId of Object.keys(instance.materials))
+        paths.push(...['color', 'roughness', 'metalness', 'opacity'].map(field => `model3d.content.instances.${instanceId}.materials.${materialId}.${field}`))
+    }
   }
   return paths
 }

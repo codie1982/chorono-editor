@@ -1,3 +1,4 @@
+import type { SkinScreenVertex } from '../modeling/organic/nativeWeightBrush'
 import type { Model3DData, Model3DResource } from '../types'
 import type { ModelVector } from '../content/types'
 import type { PolyProjection, PolySelectionMode } from '../modeling/poly/editSelection'
@@ -7,6 +8,7 @@ import type { ReprojectPort, TextureReprojectionSurface } from '../texture/repro
 import type { TextureFaceHit, TextureFaceIdDomain, TextureFaceIdSource } from '../texture/textureFaceIds'
 import type { ModelTextureImageLookup } from '../texture/modelTextureStackBinding'
 import type { ModelRigPreview } from '../rig/modelRigPreview'
+import type { ModelIkStatus } from '../rig/modelRigSource'
 import type { ScreenBounds, TextureSurfaceFrame } from '../texture/textureSurfaceProjection'
 export interface ModelSelection { instanceId: string; nodeId: string }
 /** Exact editable mesh within a selected imported node, or a native primitive. */
@@ -22,7 +24,10 @@ export interface ModelInspection { polyXray?: boolean; polySnapMidpoints?: boole
   /** Camera guide aspect and the scene source whose own guide is hidden. */
   outputAspect?: number; viewedSceneObjectId?: string
   vertexGizmoIds?: readonly string[]
-  nativeRig?: { readonly objectId: string; readonly modifierId: string; readonly activeBoneId?: string }
+  /** Native object whose posed joints are projected into this editor viewport. */
+  nativeRigObjectId?: string
+  /** Revision-owned imported mesh and optional rest-only chain overlay. */
+  importedRig?: { target: ModelUvFaceTarget; source?: import('../modeling/organic/nativeSkinSource').NativeSkinSource; rest?: boolean }
   rigPreview?: ModelRigPreview
 }
 export interface ModelResourceLookup {
@@ -41,7 +46,7 @@ export interface ModelGizmo { origin: { x: number; y: number }; axes: Record<'x'
 export interface ModelWorldBounds { width: number; length: number; height: number; center: ModelVector }
 export interface ModelWorldMeasurement { selected: ModelWorldBounds; instance?: ModelWorldBounds }
 export interface ModelJointPoint { id: string; parentId?: string; x: number; y: number }
-export interface ModelRigProjection { joints: readonly ModelJointPoint[]; target?: { x: number; y: number }; pole?: { x: number; y: number } }
+export interface ModelRigProjection { joints: readonly ModelJointPoint[]; fkHelpers?: readonly (ModelJointPoint & { name: string })[]; target?: { x: number; y: number }; pole?: { x: number; y: number }; ikStatus?: ModelIkStatus }
 /** No browser or Three ownership escapes this interface. Coordinates for pick
  * and gizmo use CSS box pixels, y down; model positions use glTF local units. */
 export interface ModelInspector {
@@ -73,12 +78,15 @@ export interface ModelInspector {
   /** Detach target and occluding triangles from the current inspected pose. */
   captureTextureSurface?(data: Model3DData, target: ModelTextureSurfaceTarget, width: number, height: number,
     bounds: ScreenBounds, view: ModelInspection, resources?: ModelResourceLookup): TextureSurfaceFrame | undefined
+  /** Screen-space visible source vertices of an evaluated native Skin mesh. */
+  captureSkinWeights?(data: Model3DData, objectId: string, width: number, height: number, view: ModelInspection,
+    resources?: ModelResourceLookup): readonly SkinScreenVertex[]
   /** Project active-mesh faces for selection overlays and corner/edge picking. */
   projectUvFaces?(data: Model3DData, target: ModelUvFaceTarget, ids: readonly string[], width: number, height: number,
     view: ModelInspection, resources?: ModelResourceLookup): readonly ModelUvScreenFace[]
   /** Return a detached column-major mesh-local to scene-world transform. */
   uvWorldMatrix?(data: Model3DData, target: ModelUvFaceTarget, resources?: ModelResourceLookup): readonly number[] | undefined
-  /** Optional authored-mesh edit capability; imported assets do not provide it. */
+  /** Logical component queries for a primitive or the active imported rig mesh. */
   poly?: {
     project(data: Model3DData, objectId: string, width: number, height: number, view: ModelInspection, resources?: ModelResourceLookup): PolyProjection | null
     pick(data: Model3DData, objectId: string, mode: PolySelectionMode, x: number, y: number, width: number, height: number, view: ModelInspection, resources?: ModelResourceLookup): string | null

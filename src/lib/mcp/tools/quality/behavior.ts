@@ -1,7 +1,8 @@
+import { INSPECT_MODEL_IK, SET_MODEL_IK } from '../../model3d/modelRigTools'
 import { RIG_WRITE_NAMES, RIG_DIAGNOSTICS } from '../../rig2d/tools'
 import type { ToolDefinition } from '../../protocol'
 
-const READERS = new Set(['get_particle_node_catalog', 'inspect_particle_simulation', RIG_DIAGNOSTICS.name, 'list_layers', 'list_assets', 'describe_layer', 'describe_timeline', 'get_scene_json',
+const READERS = new Set(['get_particle_node_catalog', 'inspect_particle_simulation', RIG_DIAGNOSTICS.name, INSPECT_MODEL_IK, 'list_layers', 'list_assets', 'describe_layer', 'describe_timeline', 'get_scene_json',
   'evaluate_at_time', 'list_timelines', 'list_sessions', 'get_capabilities', 'get_scene', 'render_preview',
   'discard_spline_edit', 'evaluate_frame', 'get_runtime', 'get_audio_state', 'validate_scene', 'get_bake_job', 'preview_bake_job',
   'inspect_physics_bake', 'get_model3d_render_job'])
@@ -9,7 +10,7 @@ const APPEND_ONLY = new Set(['add_layer', 'create_object', 'create_timeline', 'c
   'create_state_machine', 'add_sm_state', 'add_sm_transition', 'add_parameter', 'add_trigger', 'add_binding',
   'add_parameter_wire', 'clone_layer', 'array_layer', 'add_path', 'add_spline', 'add_audio_clip', 'add_modifier', 'import_asset'])
 const NEW_FILES = new Set(['render_audio_preview', 'export_audio', 'export_runtime', 'export_svg', 'export_sequence', 'render_2d', 'start_model3d_render'])
-const REMOTE_ASSETS = new Set(['inspect_particle_simulation', 'prepare_particle_bake', 'render_preview', 'export_sequence', 'render_2d', 'render_audio_preview', 'export_audio', 'normalize_audio_clip', 'prepare_spline_edit', 'start_model3d_render'])
+const REMOTE_ASSETS = new Set(['inspect_particle_simulation', 'prepare_particle_bake', INSPECT_MODEL_IK, SET_MODEL_IK, 'render_preview', 'export_sequence', 'render_2d', 'render_audio_preview', 'export_audio', 'normalize_audio_clip', 'prepare_spline_edit', 'start_model3d_render'])
 const RUNTIME_JOB_CONTROLS = new Set(['control_particle_capture', 'prepare_particle_bake', 'get_particle_bake', 'export_particle_capture', 'prepare_rigid_body_bake', 'prepare_voronoi_fracture_bake', 'cancel_bake_job', 'discard_bake_job'])
 
 /** Conservative behavioral hints for the actual implementation, not the public

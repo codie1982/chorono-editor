@@ -12,8 +12,9 @@ type ClipVertex = Readonly<ReturnType<typeof readClipVertex>>
 /** Borrow the current pose to capture front-facing draw triangles under the
  * brush bounds. Intersect near/far planes before dividing by clip W. Other
  * material slots and objects are captured for occlusion only. The snapshot
- * is detached, so upstream meshes can be edited or disposed during solving. */
-export function captureTextureSurface(root: Object3D, camera: Camera, target: Mesh, uvSet: number,
+ * is detached, so upstream meshes can be edited or disposed during solving.
+ * An omitted UV set captures screen geometry only, for point visibility. */
+export function captureTextureSurface(root: Object3D, camera: Camera, target: Mesh, uvSet: number | undefined,
   width: number, height: number, bounds: ScreenBounds, accepts: (triangle: number, material: number) => boolean): TextureSurfaceFrame {
   const triangles: ProjectedTextureTriangle[] = []
   const viewProjection = new Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
@@ -26,7 +27,7 @@ export function captureTextureSurface(root: Object3D, camera: Camera, target: Me
     const geometry = node.geometry, positions = geometry.getAttribute('position'), index = geometry.index
     if (!positions) return
     const count = index?.count ?? positions.count
-    const uv = node === target ? geometry.getAttribute(MODEL_UV_ATTRIBUTES[uvSet]) : undefined
+    const uv = node === target && uvSet !== undefined ? geometry.getAttribute(MODEL_UV_ATTRIBUTES[uvSet]) : undefined
     const draw = geometry.drawRange
     const materials = Array.isArray(node.material) ? node.material : [node.material]
     const groups = Array.isArray(node.material) ? geometry.groups : [{ start: 0, count, materialIndex: 0 }]
@@ -41,12 +42,12 @@ export function captureTextureSurface(root: Object3D, camera: Camera, target: Me
         const start = Math.max(draw.start, group.start), end = Math.min(count, draw.start + draw.count, group.start + group.count)
         for (let i = start; i + 2 < end; i += 3) {
           if (++visited > MAX_CAPTURE_TRIANGLES) throw new Error('Surface brush scene exceeds the triangle capture budget.')
-          const isTarget = !!uv && accepts(Math.floor(i / 3), materialIndex)
+          const isTarget = node === target && (uvSet === undefined || !!uv) && accepts(Math.floor(i / 3), materialIndex)
           const corners = [i, i + 1, i + 2].map(corner => {
             const vertex = index?.getX(corner) ?? corner
             node.getVertexPosition(vertex, point)
             clip.set(point.x, point.y, point.z, 1).applyMatrix4(matrix)
-            return readClipVertex(clip, isTarget ? uv.getX(vertex) : 0, isTarget ? 1 - uv.getY(vertex) : 0)
+            return readClipVertex(clip, isTarget && uv ? uv.getX(vertex) : 0, isTarget && uv ? 1 - uv.getY(vertex) : 0)
           })
           const near = clipTexturePolygon(corners, vertex => vertex[2] + vertex[3], mixClipVertex)
           const visible = clipTexturePolygon(near, vertex => vertex[3] - vertex[2], mixClipVertex)

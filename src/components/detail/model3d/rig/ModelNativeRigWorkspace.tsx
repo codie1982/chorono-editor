@@ -1,29 +1,53 @@
 'use client'
+
+import { useMemo } from 'react'
 import type { Model3DData } from '@/lib/model3d/types'
 import type { PrimitiveObject } from '@/lib/model3d/modeling/poly/primitiveSource'
-import { polyModifierRecords } from '@/lib/model3d/modeling/stack/polyStackSource'
-import { evaluatePolyObject } from '@/lib/model3d/modeling/poly/evaluatePolyObject'
+import { nativeSkinInputMesh } from '@/lib/model3d/modeling/organic/nativeSkinCommands'
+import { nativeSkinRecord } from '@/lib/model3d/modeling/organic/nativeRigState'
+import { createNativeSkin } from '@/lib/model3d/modeling/organic/nativeSkinBinding'
 import type { NativeSkinSource } from '@/lib/model3d/modeling/organic/nativeSkinSource'
 import { modelMeasurement } from '@/lib/model3d/measurement/modelMeasurement'
-import type { usePolyStackEditor } from '../usePolyStackEditor'
+import type { ModelAnimationTask } from '../ModelAnimationTasks'
+import type { WeightPaintControls } from './ModelWeightBrushControls'
+import type { useNativeLoopChain } from './useNativeLoopChain'
+import { ModelLoopChainControls } from './ModelLoopChainControls'
+import { ModelNativeFkHelpers } from './ModelNativeFkHelpers'
 import { ModelNativeSkinSettings } from './ModelNativeSkinSettings'
+import styles from '../ModelTaskWorkspace.module.css'
 
-/** Rig Setup adapter over the same native stack command/preview as Modeling.
- * Last enabled Skin is the active object-owned trial; imported glTF rig tools
- * retain their separate revision-bound ownership. No extra history engine. */
-export function ModelNativeRigWorkspace({ data, object, tool, boneId, onBone }: { data: Model3DData; object: PrimitiveObject; tool: ReturnType<typeof usePolyStackEditor>; boneId: string; onBone(id: string): void }) {
-  const records = polyModifierRecords(object), row = [...records].reverse().find(r => r.type === 'skin' && r.enabled)
-  const pending = tool.value?.kind === 'update' && tool.value.id === row?.id ? tool.value.settings : undefined
-  const source = (pending?.source ?? row?.settings.source) as NativeSkinSource | undefined
-  return <section aria-label="Native Rig Setup" data-model-command-preview className="space-y-3 p-3 text-xs text-slate-200">
-    <h2 className="font-semibold">{object.name} · Organic trial</h2>
-    {row && source ? <ModelNativeSkinSettings source={source} mesh={evaluatePolyObject(object, records.indexOf(row)).mesh} measure={modelMeasurement(data)} boneId={boneId} onBone={onBone}
-      onChange={source => tool.update({ kind: 'update', id: row.id, settings: { source } })} /> : <><p>Create a native two-bone rest rig over the evaluated mesh. Bind all vertices to Root first; edit weights explicitly.</p>
-      <button type="button" disabled={tool.active} className="rounded border border-slate-600 px-2 py-1" onClick={() => tool.execute({ kind: 'add', type: 'skin', id: `skin_${crypto.randomUUID().replaceAll('-', '')}` })}>Add organic Skin</button></>}
-    {tool.active && <div className="space-y-2 rounded border border-sky-700 p-2"><p>Rig preview · Enter commits · Esc cancels</p>
-      {tool.error && <p role="alert" className="text-red-300">{tool.error}</p>}
-      <button type="button" className="rounded border px-2 py-1" disabled={!!tool.error} onClick={tool.commit}>Commit rig</button>
-      <button type="button" className="ml-2 rounded border px-2 py-1" onClick={tool.cancel}>Cancel rig</button>
-    </div>}
+const button = 'rounded border border-[var(--desktop-line,#32445d)] px-2 py-1.5 text-xs focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-300 disabled:opacity-50'
+
+/** Show native Skin controls for the Animation task. The shared model draft
+ * owns the reversible preview and the source command. */
+export function ModelNativeRigWorkspace({ data, object, task, boneId, onBone, disabled, preview, onStage, onAdd, onRemove, weightPaint, loopTool }: {
+  data: Model3DData; object: PrimitiveObject; task: Exclude<ModelAnimationTask, 'motion'>; boneId: string
+  onBone(id: string): void; disabled: boolean
+  preview: { active: boolean; value?: NativeSkinSource; error?: string; commit(): void; cancel(): void }
+  weightPaint?: WeightPaintControls
+  loopTool?: ReturnType<typeof useNativeLoopChain>
+  onStage(source: NativeSkinSource): void; onAdd(source: NativeSkinSource, label?: string): void; onRemove(): void
+}) {
+  const mesh = useMemo(() => nativeSkinInputMesh(object), [object])
+  const source = preview.value ?? nativeSkinRecord(object)?.settings.source
+  return <section aria-label="Native rig" data-model-command-preview className={styles.panel}>
+    <header className={styles.panelHeader}><h2>{object.name}</h2><p>Native Skin</p></header>
+    <fieldset className="min-w-0 space-y-3 p-3 text-xs" disabled={disabled}>
+      {loopTool && <ModelLoopChainControls tool={loopTool} />}
+      {!loopTool?.draft && (source ? <>
+        <ModelNativeSkinSettings source={source} mesh={mesh} measure={modelMeasurement(data)}
+          task={task} boneId={boneId} onBone={onBone} onChange={onStage} weightPaint={weightPaint} />
+        {task === 'skeleton' && <ModelNativeFkHelpers source={source} boneId={boneId} onBone={onBone}
+          onEdit={onAdd} onStage={onStage} pending={preview.active} />}
+      </> : <>
+        <p>Create a two-bone rest rig and bind the primitive to its root.</p>
+        <button type="button" className={button} onClick={() => onAdd(createNativeSkin(mesh))}>Add Skin</button>
+      </>)}
+      {preview.active ? <div className="flex flex-wrap items-center gap-2">
+        {preview.error && <p role="alert" className="basis-full text-amber-200">{preview.error}</p>}
+        <button type="button" className={button} disabled={!!preview.error} onClick={preview.commit}>Commit rig</button>
+        <button type="button" className={button} onClick={preview.cancel}>Cancel rig</button>
+      </div> : source && task === 'skeleton' && !loopTool?.draft && <button type="button" className={button} onClick={onRemove}>Remove Skin</button>}
+    </fieldset>
   </section>
 }

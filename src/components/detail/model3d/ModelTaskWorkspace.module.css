@@ -117,3 +117,72 @@
   border: 1px solid var(--desktop-line, #334155);
   border-radius: 4px;
 }
+
+.rigTool {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.65rem;
+  border: 1px solid var(--desktop-line, #32445d);
+  border-radius: 0.4rem;
+  background: var(--desktop-raised, #19283c);
+}
+
+.rigLoopSlots {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.25rem;
+}
+
+.rigToolButton,
+.rigToolSelect {
+  min-height: 2rem;
+  padding: 0.3rem 0.45rem;
+  border: 1px solid var(--desktop-line, #32445d);
+  border-radius: 0.25rem;
+  background: var(--desktop-panel, #111c2c);
+}
+
+.rigToolButton small {
+  display: block;
+  color: var(--desktop-muted, #a9b8cc);
+}
+
+.rigToolSelect {
+  display: block;
+  width: 100%;
+  margin-top: 0.25rem;
+}
+
+.rigToolButton[data-primary],
+.rigToolButton[aria-pressed=true] {
+  background: var(--desktop-accent, #1e55d6);
+  color: #fff;
+}
+
+.rigToolButton:disabled {
+  opacity: 0.5;
+}
+
+.rigToolButton:focus-visible,
+.rigToolSelect:focus-visible {
+  outline: 2px solid var(--desktop-focus, #84c1ff);
+  outline-offset: 1px;
+}
+
+.rigViewportHelper {
+  position: absolute;
+  z-index: 4;
+  width: 1.4rem;
+  height: 1.4rem;
+  transform: translate(-50%, -50%) rotate(45deg);
+  border: 2px solid #e5b4ff;
+  border-radius: 0.2rem;
+  background: transparent;
+  box-shadow: 0 0 0 1px #081628;
+}
+
+.rigViewportHelper[aria-pressed=true],
+.rigViewportHelper:focus-visible {
+  outline: 2px solid var(--desktop-focus, #84c1ff);
+  outline-offset: 2px;
+}

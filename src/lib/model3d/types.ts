@@ -41,7 +41,10 @@ export interface Model3DResource {
   readonly isExplicitEmptyScene?: boolean
   readonly inspector?: import('./inspection/types').ModelInspector
   /** Only callers providing live presentation may opt into the authored live engine. */
-  draw(context: CanvasRenderingContext2D, data: Model3DData, width: number, height: number, resources?: import('./inspection/types').ModelResourceLookup, inspection?: import('./inspection/types').ModelInspection, allowClustered?: boolean): void
+  draw(context: CanvasRenderingContext2D, data: Model3DData, width: number, height: number, resources?: import('./inspection/types').ModelResourceLookup,
+    inspection?: import('./inspection/types').ModelInspection, allowClustered?: boolean, bakedFrame?: import('./character/bakedCharacter').BakedCharacterFrame): void
+  /** Bake one isolated imported character while the caller pins this resource. */
+  bakeCharacter?(model: Model3DData, options: import('./character/bakeCharacter').CharacterBakeOptions): Promise<import('./character/bakedCharacter').BakedCharacter>
   /** Draw one decoded embedded image into the caller's pixel box, preserving aspect ratio.
    * Returns source dimensions for supported images. No image or texture ownership transfers. */
   drawTexturePreview?(context: CanvasRenderingContext2D, textureIndex: number, width: number, height: number): { width: number; height: number } | undefined
@@ -51,6 +54,8 @@ export interface Model3DResource {
    * ownership of original attributes and applies only the supplied UV edits. */
   readUvMesh?(nodeId: string, mesh: import('./uv/importedUvChannels').ImportedUvMesh,
     source?: import('./uv/importedUvChannels').ImportedUvSource): import('./inspection/modelUvLayout').ModelUvEditableMesh | undefined
+  /** Borrow a bounded immutable logical GLB rest mesh within this lease. */
+  readRigMesh?(nodeId: string, meshId: string): import('./modeling/organic/importedSkinSource').ImportedRigMesh | undefined
   realtimeStatus?(): import('./renderSettings/modelRenderSettings').ModelRealtimeStatus
   subscribeRealtime?(listener: () => void): () => void
   /** Inspect the same current output pose and material profile used by GLB. */

@@ -1,3 +1,7 @@
+import { assertImportedSkinInventory } from '../modeling/organic/importedSkinSource'
+import { assertModelCharacterInventory } from '../animation/modelCharacterPose'
+import { assertModelFaceInventory } from '../face/modelFaceSource'
+import { assertModelRigInventory } from '../rig/modelRigSource'
 import type { ModelContentInstance, ModelInventory } from './types'
 import { assertImportedUvInventory } from '../uv/importedUvChannels'
 import { importedMaterialId, importedMaterialSurface } from '../material/importedMaterialBindings'
@@ -28,8 +32,12 @@ export function assertInstanceInventory(instance: ModelContentInstance, inventor
       if (inventory.textureColorSpaces[index] !== (slot === 'map' || slot === 'emissiveMap' ? 'srgb' : 'linear')) throw new Error('Texture color space does not match this material slot.')
     }
   }
+  assertModelRigInventory(instance, inventory)
+  assertModelFaceInventory(instance, inventory)
+  assertModelCharacterInventory(instance, inventory)
   assertImportedMaterialBindings(instance, inventory)
   assertImportedUvInventory(instance, inventory)
+  assertImportedSkinInventory(instance, inventory)
 }
 
 /** Match saved bindings to current decoded editable geometry and materials. */

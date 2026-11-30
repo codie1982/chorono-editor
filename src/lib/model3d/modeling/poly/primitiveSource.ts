@@ -3,6 +3,7 @@ import { evaluatePolyObject } from './evaluatePolyObject'
 import type { EditPolySource } from './editPolySource'
 import type { PolyModifierStackSource } from '../stack/polyStackSource'
 import { editableMeshSnapshot, type EditableMeshSource } from './editableMesh'
+import { assertNativeSkinStack } from '../organic/nativeSkinStack'
 import { assertPrimitiveUvSource, type PrimitiveUvSource } from '../../uv/primitiveUvChannels'
 import type { Model3DData } from '../../types'
 import type { ModelInventory, ModelVector } from '../../content/types'
@@ -52,6 +53,7 @@ export interface PrimitiveObject {
   faceSlots?: Record<string, string>
   /** Mesh-local UV data promoted on the first authored channel edit. */
   uv?: PrimitiveUvSource
+  /** Saved Skin recipe shared by the Animation inspector and renderer. */
 }
 
 /** Modeling v1 retains parametric primitives. V2 adds an optional editable
@@ -102,9 +104,10 @@ export function assertModelingSource(source: ModelModelingSource): void {
       : geometry.kind === 'plane' ? !only(geometry, ['kind', 'width', 'depth']) || !finite(geometry.width, .001, 1000) || !finite(geometry.depth, .001, 1000)
       : geometry.kind === 'sphere' ? !only(geometry, ['kind', 'radius']) || !finite(geometry.radius, .001, 500)
       : !only(geometry, ['kind', 'radius', 'height']) || !finite(geometry.radius, .001, 500) || !finite(geometry.height, .001, 1000)) throw new Error('Invalid 3D primitive dimensions.')
-    if ((object.editableMesh !== undefined || object.editPoly !== undefined || object.modifierStack !== undefined) && source.version !== 2) throw new Error('Editable mesh requires modeling source version 2.')
+    if ((object.editableMesh !== undefined || object.editPoly !== undefined) && source.version !== 2) throw new Error('Editable mesh requires modeling source version 2.')
     const mesh = object.editableMesh !== undefined ? editableMeshSnapshot(object.editableMesh) : undefined
     if (object.uv !== undefined) assertPrimitiveUvSource(object.uv, mesh || geometry.kind)
+    if (source.version === 1 && object.modifierStack !== undefined) assertNativeSkinStack(object.modifierStack)
     assertPrimitiveSlots(object, source.materials)
     if (object.editPoly !== undefined || object.modifierStack !== undefined) { evaluatePolyObject(object); evaluatePolyObject(object, undefined, 'render') }
     ids.add(object.id)

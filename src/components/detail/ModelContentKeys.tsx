@@ -64,7 +64,7 @@ export function ModelContentKeys({ model, view = 'timeline', selection, selectio
   const toggle = (id: string) => setCollapsed(current => { const next = new Set(current); next.has(id) ? next.delete(id) : next.add(id); return next })
   const selectObject = (track: Track) => {
     const path = modelPathFromTrack(track.target)!, primitive = path.match(/^model3d\.modeling\.objectsById\.([^.]+)\./)
-    const node = path.match(/^model3d\.content\.instances\.([^.]+)\.nodes\.([^.]+)\./)
+    const node = path.match(/^model3d\.content\.instances\.([^.]+)\.(?:nodes|jointRotations)\.([^.]+)(?:\.|$)/)
     if (primitive) onSelectObject?.({ instanceId: PRIMITIVE_SELECTION_INSTANCE, nodeId: primitive[1] })
     else if (node) onSelectObject?.({ instanceId: node[1], nodeId: node[2] })
     else {

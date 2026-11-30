@@ -17,7 +17,7 @@ describe('versioned MCP discovery and callable compatibility', () => {
       'bake_voronoi_fracture', 'prepare_rigid_body_bake', 'prepare_voronoi_fracture_bake',
       'get_bake_job', 'preview_bake_job', 'cancel_bake_job', 'discard_bake_job',
       'commit_bake_job', 'inspect_physics_bake', 'clear_physics_bake', 'update_model3d', 'export_audio', 'undo',
-      'start_model3d_render', 'get_model3d_render_job', 'cancel_model3d_render',
+      'inspect_model3d_ik', 'set_model3d_ik', 'start_model3d_render', 'get_model3d_render_job', 'cancel_model3d_render',
     ]))
     expect(standard.some(tool => tool.name === 'get_scene_json')).toBe(false)
     expect(legacy.map(tool => tool.name)).toEqual(expect.arrayContaining([

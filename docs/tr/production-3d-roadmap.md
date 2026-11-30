@@ -1,0 +1,405 @@
+# Chorono 3D — geliştirme yol haritası
+
+**28 Kasım 2026 · Birleşik Animation ve karakter kararı:** Ayrı Rig çalışma
+alanı kaldırıldı; iskelet, ağırlık, poz/yüz ve hareket **3D → Animation**
+içinde geliştirilir. [Üç fazlı ayrıntılı plan](plans/3d-animation-character-plan.md)
+AN-F1 editör ve Character Package teslimini [v0.6.5 / V6-A](plans/v0.6.5-master-plan.md)
+kapsamına alır. Dar Game önizlemesi [v0.8.0’a](plans/3d-animation-character-plan.md#2-ana-planla-eşleme-ve-bağımlılıklar)
+taşındı. AN-F2 üretim araçları ve AN-F3 uzmanlık paketleri sonraki teslimlerdir.
+Bu kayıt uygulama/kabul ilanı değildir.
+
+**28 Kasım 2026 · Simülasyon kapsam kararı verildi.**
+[v0.10.0 ortak 2D/3D simülasyon planı](plans/v0.10.0-master-plan.md)
+3D modelleme bağlamında Simulation workspace, particle sistemi, cloth/rigid/
+liquid/gas ve typed Bake/Render/Game adapter'larını sahiplenir. Önceki “genel
+solver ayrı karar gerektirir” kayıtlarının bu dar kapsamı artık SIM10 kapılarına
+bağlıdır; Q0–Q5 model/rig programı yeniden yazılmaz. İlk öncelik 3D particle
+uçtan uca kabulüdür; bütün sistemler particle graph'a dönüştürülmez.
+
+**28 Kasım 2026 · Game3D V1 eşlemesi:** [v0.9.0](plans/v0.9.0-master-plan.md)
+ortak Game2D altyapısı üzerinde 3D runtime transform/renderer/camera/physics/query
+adapter'larını aşamalandırır. Bu planın modelleme/UV/rig/Render kaynakları
+capability ve source revision ile tüketilir; offline render veya kaynak
+modelleme desteği canlı Game3D desteği sayılmaz.
+
+İlk kayıt 17 Kasım 2026. Son plan güncellemesi 28 Kasım 2026. Durum: plan.
+Bu plan, eski [birleşik 2D/3D sırasındaki](plans/geometry-material-boxed3d-sequence.md)
+3D işleri ile [3D entegrasyon mimarisini](multi-mode-architecture.md) ve
+önceden CFX10–CFX11 olarak kaydedilen compositing/kamera kapsamını tek yerde
+izler. [2D ana planı](production-2d-roadmap.md) yalnız 2D üretim işlerini izler.
+Game Mode eş düzey ana mod olarak [kendi ana planında](game-engine-mode-roadmap.md)
+izlenir. 2D, 3D ve Game'in ortak sırası
+[üç ana mod planında](product-mode-master-plan.md) izlenir. İki belgeye
+ayırmak onaylanmış planlar arası uygulama önceliğini veya bir
+özelliğin tamamlanma durumunu kendiliğinden değiştirmez.
+[3D Mode](3d-modeling-roadmap.md), geometri/UV/material/rig-ready asset
+işlerini kendi çalışma alanlarında, clip/pose/hareketi Animation'da, seçili
+kamera önizlemesi ve final çıktıyı [Render çalışma alanında](render-mode-roadmap.md)
+açar.
+
+25 Kasım güncellemesi, [3D Teknik El Kitabı v1.0](references/chorono-3d-teknik-el-kitabi-v1.pdf#page=3)
+ile eksik teknik işleri, ekran sözleşmelerini ve kabul kanıtlarını eşler.
+[Uygulama dizini](plans/3d-technical-handbook-index.md) her iş için mevcut
+dayanağı, geliştirme aşamasını ve okunacak kitap sayfalarını verir.
+[3D UI sözleşmeleri](plans/3d-ui-contracts.md) yeni alanların tasarım ve
+etkileşim kurallarını tanımlar. Kitabın örnek API'leri ve başlangıç
+bildirimleri bu planda doğrulanması gereken teknik referanslardır.
+[Uygulama kartları](plans/3d-implementation-cards.md) Q0 ve ilk modelleme
+teslimlerinin varsayılanlarını, bağımlılıklarını ve kabul testlerini kaydeder.
+
+26 Kasım 2026. [v0.6.0 Electron planı](plans/v0.6.0-master-plan.md), Q0'da
+doğrulanan ortak 3D tabanı üzerinden G3D0 Model alanını ve 3D altındaki
+Render önizleme/tek kare girişini masaüstü editörüne açmayı hedefler.
+28 Kasım kararı Q4 temel rig/skin/face/clip dilimini AN-F1 olarak v0.6.5’e
+ekler. Q4 ileri üretim, Q5 çıktı ve 3D5/3D6 kendi kabul sıralarını izler.
+
+**17 Kasım 2026 kullanıcı kararı:** Ayrıntılı yerel model ve pozlanabilir
+karakter üretimi, **3D4'ün genişletilmiş geliştirme aşaması** olarak bu ana
+plana eklendi. 3D hattındaki sıradaki ana çalışma budur; gereken mevcut temel
+açıkları önce 3D4/Q0'da doğrulanır. [3D4 alt planı](plans/model-production-quality-plan.md)
+araçları, üretim tariflerini, GPU kalite kabulünü ve teslim kapılarını tanımlar.
+Bu kayıt bir uygulama veya görsel kalite kabulü değildir.
+
+**28 Kasım 2026 · Texture/Video ve temasla yüzey etkileşimi.**
+[Birleşik üretim planı](production-authoring-and-surface-plan.md) T1/T2'de
+ortak katmanlı Texture/Image/Sprite editörünü 3D4/Q2 boyama/UV işleriyle bağlar.
+D2/D3, deforme 3D mesh'in UV'sinde kalıcı contact mask, materyal tepkisi ve
+isteğe bağlı gerçek displacement/collider güncellemesini ayrıca teslim eder.
+Genel doku maskesi veya PBR alpha-cutout bu yeteneklerin kabulü değildir.
+İlk etkileşim one-way'dir; FEM ve sınırsız iki yönlü solver coupling eklenmez.
+Video Editor ortak medya/sekans çalışma alanıdır; 3D Render buna giriş/tüketici
+olur, yalnız 3D'ye bağlı tek kurgu sayfası olarak sınırlandırılmaz.
+Bu ek karar önceki UV/rig/geometri görevlerini yeniden yazdırmaz veya tamamlandı saymaz.
+
+## 1. Ürün kapsamı ve sınırlar
+
+İlk 3D ürün, **2D kompozisyon içindeki düzenlenebilir kutulu 3D katmandır**.
+Model ve kamera kendi 3D uzayında değerlendirilir, şeffaf yüzeye çizilir ve
+mevcut 2D katman yığınına kompozitlenir. 2D sahnenin saati, timeline'ı, kaynak
+kimlikleri, komut/undo, asset ve export sözleşmeleri yeniden kullanılır. Eski
+2D projeleri, 3D bağımlılığı yüklemeden açılabilmelidir.
+
+Bu planın aktif işleri 3D Mode'un bütün bağımsız kabuğunu veya Game Mode'u,
+serbest 3D rigid body/kumaş/sıvı solver'ını ve 2D sahnedeki bütün nesnelerin
+ortak bir 3D dünyaya dönüştürülmesini içermez. 3D Mode ürün kararı kesindir;
+ilk implementation mevcut kutulu 3D detay editörü ve ortak 3D çekirdek üzerinde
+başlayabilir. Bağımsız descriptor/kabuk, serializer ve lifecycle ihtiyacı
+[mimari belgede](multi-mode-architecture.md) tanımlanan kabul kapısıyla eklenir.
+2D kumaşın yerel derinlikli dalgalanması ve düzlemsel sıvı/fizik işleri
+[2D planında](production-2d-roadmap.md) kalır.
+
+3D4; mevcut kutulu 3D detay editörünün Modeling, Animation, Texture/Material
+ve Render alanlarında yerel üretimi genişletir. Düzenlenebilir model,
+subdivision/sculpt, UV/malzeme, skin/rig/IK, corrective morph ve üretim tarifleri
+bu aşamanın açık kapsamıdır. UI ve MCP aynı doğrulanmış komutları kullanır.
+İlk kalite profili GPU'da stilize fiziksel görünümdür; hafif önizleme ve
+ayrıntılı final aynı kaynaktan türetilir. CPU Toon korunur; ileri CPU
+malzemeleri ve GI ayrı kabul alır.
+
+## 2. Güncel durum ve planlar arası sıra
+
+12 Kasım [3D öncesi kapı kabulünde](plans/pre3d-completion-audit.md) input
+expression A1–A5, V6/E−1.7 ve dar source/frame/resource/capability sözleşmeleri
+tamamlandı. Bu kabul **3D katmanı uygulamadı**. Bu tarihsel başlangıç,
+sonraki geliştirme dalının tamamlanma durumu olarak kullanılmaz. 17 Kasım
+incelemesinde 3D geliştirme dalında primitive/topoloji/seçim, temel PBR,
+kamera/ışık ve özel 3D timeline altyapıları bulundu; bu ana plana eklenmeleri
+tam ürün kabulü sayılmaz. 3D4/Q0, kod ve tarihli test/görsel kanıtlarını
+eşleyerek 3D0–3D3'ün durumunu ve gereken açıkları kaydeder; var olan
+uygulamalar yeniden yazılmaz.
+
+25 Kasım kaynak incelemesinde yerel 3D detay editörü, parametrik primitive,
+alt nesne seçimi, gömülü glTF/GLB, temel PBR, özel 3D timeline ve yerel
+servisle tek kare bağlantısı Q0 için başlangıç noktalarıdır. Ayrı
+`codex/developing-3d-mode` çalışma ağacındaki sahne kamerası kanalları,
+3D kutu görüntü kaynağı ve MCP tek kare işleri Q0'da ayrı ayrı uzlaştırılır.
+Açık kamera bağlantısının kaybolması, eski otomatik kamera davranışı ve iş
+durumunun kalıcılığı her alt teslimde kontrol edilir. İlk ölçümler kaynak
+revizyonu ve fixture ile kaydedilir. [Birleşim kaydı](boolean-3d-integration.md) ·
+[Q0 başvuru dizini](plans/3d-technical-handbook-index.md#q0--temel-kaynak-ve-komutlar)
+
+Önceden onaylanan birleşik sırada ilk kutulu 3D dilimi, o günkü 2D geometri/UV
+işinden önce; ileri kutulu 3D ise ondan sonra yer alıyordu. Bu ifade yalnız
+tarihsel planlar arası sıradır. Güncel 2D geometri ürünü genel Poly editor değil,
+`Mesh2D/spline-to-mesh` altyapısıdır ve 3D Edit Poly kapsamına dönüşmez.
+Planlar arası sıra değişirse iki ana planın teslim durumu ve bağımlılıkları
+birlikte güncellenir.
+CFX10–CFX11, 2D CFX1–CFX9'un ilgili video/tracking/kompozisyon temeli ve
+mevcut serinin birleşik kabulünden sonraki ayrı ileri fazdır.
+
+17 Kasım kullanıcı kararı, **3D hattında** 3D4'ü sıradaki ana çalışma olarak
+önceliklendirir. 3D4/Q0'da saptanan zorunlu kaynak/komut/zaman/render açıkları
+kapatıldıktan sonra modelleme → ilk birleşik kalite kabulü → karakter →
+hareket → üretim paketi sırası izlenir. 21 Kasım ürün kararı Game Mode'u
+ürün düzeyinde öne alır; minimum ortak proje çekirdeği ve Game teknik dikeyi
+3D4 ile paralel ilerleyebilir, fakat 3D hattının kendi Q0–Q5 sırasını yeniden
+düzenlemez. Bu karar, 2D işlerinin güncel Mesh2D → BakeService → fizik ve
+sonraki sırasını değiştirmez; Character Motion kendi karar kapılı backlog'unda
+kalır. 3D4'ün dar final
+render/2D katman bağlantısı, genel 2D canonical export fazının kabulü sayılmaz.
+
+## 3. Teslim aşamaları
+
+| Aşama | Teslim | Kabul kapısı |
+| --- | --- | --- |
+| 3D0 — teknik deneme | Primitive ve transparent WebGL yüzeyini mevcut 2D compositor'a bağla; alpha, renk, katman sırası, maske/efekt ve kaynak maliyetini ölç. | 2D yazının altında/üstünde ve grup/maske içinde beklenen piksel; başarısız capability açık tanı. |
+| 3D1 — ilk kutulu 3D katman | GLB/glTF import, ilk primitive, model hiyerarşisi, kamera/ışık/basit material, 2D kutu ve iç model dönüşü, selection/bounds, UI/MCP komutları. | Ekle/düzenle/sil, tek undo, clone/instance, portable save/load ve desteklenen raster karede gerçek görünüm; eski 2D projede regresyon yok. |
+| 3D2 — zaman ve bake | Dış 2D Timeline'da kutu; özel 3D timeline'da iç model/clip kontrolleri, sabit zamanda GLB clip örnekleme, alpha görüntü dizisi bake ve stale/cancel/re-bake. | Seek, reverse ve sıra dışı kareler aynı pozu verir; kaynak ve kullanıcı düzeltmeleri korunur; editor/export aynı destek profilinde aynı kareyi üretir. |
+| 3D3 — ileri kutulu sahne | Tek kutuda çoklu model, kamera animasyonu, malzeme kontrolleri, imported skeleton/clip/morph oynatma ve elle pose düzeltme. | Ortak kamera/ışık/depth, model hiyerarşisi, iki instance bağımsızlığı ve resource bütçesi gerçek sahnede doğrulanır. Yeni rig/skin ağırlığı/IK, 3D4'ün Q1-O/Q2/Q4 dilimlerinde geliştirilir. |
+| 3D4 — ayrıntılı model ve karakter üretimi | [Q0–Q5 programı](plans/model-production-quality-plan.md): düzenlenebilir geometri/modifier, UV/doku, stilize fiziksel GPU malzemeleri, organik model/sculpt, rig/corrective/IK, UI–MCP üretim tarifleri ve final çıktı. | Önce amber kavanoz + fırçalanmış metal kap + kavrayan el; sonra çok açılı karakter ve hareketli üretim sahnesi. Kaynak/Undo/portable, render ve cihaz maliyeti birlikte kabul edilir. |
+| 3D5 — katmanlı 3D compositing (CFX10) | Kutulu 3D çekirdeğini ortak kamera/depth kullanan 2D düzlemler ve modeller, mask/holdout ile genişlet. | Önceki 2D CFX kompozisyon/efekt temeli üzerinde timeline ve raster çıktı eşliği; yeni bağımsız renderer motoru yok. |
+| 3D6 — 3D kamera çözümü (CFX11) | Kaynak video feature izlerinden kamera hareketi ve yerleştirme düzlemi/ölçek çöz; güven ve hata raporu ver. | Önce temsilî çekimlerde araştırma/prototip; sonra CFX8 izleri ve 3D5 kamera adapter'ıyla native authoring, elle düzeltme, bake ve çıktı kabulü. |
+
+3D0 iç deneme, 3D1 ise ilk kullanıcı teslimidir. 3D3/3D4 kendi aralarında
+alt dilimlere bölünebilir; bir registry kaydı veya Three.js sınıfı tamamlanmış
+katman sayılmaz. 3D5 için 3D6 beklenmez. 3D6'daki tracking, 2D CFX8 kaynak
+video ve iz sonuçlarını kullanır; tracking algoritması burada kopyalanmaz.
+
+### 3.1. 3D4 — onaylanan geliştirme programı
+
+Durum: **plan kaydı; uygulama/kabul bekliyor**. Ayrıntılı sözleşmenin sahibi
+[model ve karakter üretim alt planıdır](plans/model-production-quality-plan.md).
+Aşağıdaki Q kimlikleri yalnız 3D4 içinde kullanılır; başka belgelerdeki eski
+3D0–3D6 paket adlarıyla aynı teslimler değildir.
+
+| Alt aşama | Teslim | Kabul kapısı |
+| --- | --- | --- |
+| 3D4/Q0 — temel ve ölçüm | Q0-A envanter, Q0-B kaynak/birim/topoloji ve ölçüm, Q0-C preview/commit/cancel ve ortak UI–MCP işlemi. | Kaynak revizyonu, yetenek tablosu, referans sahneler ve Q1'i engelleyen açıkların kapanış kaydı. |
+| 3D4/Q1 — geometri | Q1-A editable mesh, UV0/UV1 saklama ve topoloji aktarımı. Q1-B seçim, Q1-C tek yüz Extrude, Q1-D Weld/Dissolve/Inset, Q1-E stack, Q1-F Mirror/Subdivision ile Shell/Bevel/Array. Q1-G ayrı spline üreticileri, Bend ve `DEF-PATH-001`. | İlk zincir primitive → editable mesh → Extrude → Mirror → portable → 2D/raster. Sonraki araçlar ayrı sayısal test, Undo ve kayıt kabulü alır. |
+| 3D4/Q1-O — organik risk kapısı | Q1-A ve sınırlı Subdivision hazır olduğunda ortak kemik ID, rest/bind/pose, LBS, elle tanımlı ağırlık ve corrective morph ile iç deneme. | Baş kontrol kafesi ve bükülen parmakta UV/subdivision/skin birlikte doğrulanır. |
+| 3D4/Q2 — ilk birleşik kalite | Q2-A [UV düzenleme](plans/uv-channel-texture-plan.md), Q2-B PBR slotları, Q2-C katmanlı doku ve normal/AO bake, Q2-D Q1-O kaynaklı asgari el/bilek ve poz bağlantıları. Amber cam, anisotropic metal ve ten. | Sabit kameralı GPU sahnesinde kavanoz, kap ve el. UV0/UV1, dikiş/tangent, stroke Undo, bake, GLB çevrimi ve temas tanıları. |
+| 3D4/Q3 — karakter üretimi | Sabit topolojili multires sculpt, simetri/maskeler, yüz/el modelleri, saç tutamları ve kıyafet. Topoloji değişiminde açık aktarım/yeniden bağlama. | Aynı karakter çok açılı ve düzenlenebilir kalır. Sculpt Undo, bağlı UV ve bind/morph kaynakları ile model dalı doğrulanır. |
+| 3D4/Q4 — birleşik Animation | AN-F1 v0.6.5 iskelet, LBS/ağırlık, yüz, FK/IK, klip, kopya ve Character Package bake. AN-F2 ileri kontrol, corrective, katman/Mixer ve temas. | v0.6.5 A8, F1-01–05 ve F1-07 paket kısmı. v0.8.0 A7, F1-06 ve F1-07 Game oynatma kısmı. |
+| 3D4/Q5 — üretim paketi | Sürümlü tarifler, kamera/atölye, portable manifest, hedef bazında çıktı ön kontrolü, sürdürülebilir render işi ve 2D katman bağlantısı. | 1080×1920, 30 FPS, 10 saniye/300 kare. Aynı kaynaktan kare, kesinti/sürdürme, stale/re-bake ve iki 2D kutu bağımsızlığı. GLB dönüştürme/kayıp raporu. |
+
+Sıra: **Q0 → Q1 ve onun içindeki erken Q1-O → Q2 → Q3 → Q4 → Q5**.
+28 Kasım AN-F1 kararı, hazır uyumlu humanoid üzerinde temel Q4 dilimini
+v0.6.5’e alır; tam Q2/Q3 model/sanat üretimini beklemez veya tamamlandı
+saymaz. Q0 kaynak/komut ve Q1-O skin/bind invariants bu fixture için zorunludur.
+Her alt aşamada UI, MCP, Undo/Apply/Cancel, portable kaynak ve gerçek render
+birlikte tamamlanır. Araç listesi, registry veya shader alanı tek başına kalite
+kabulü değildir. Modelleme altyapısı, kaliteli başlangıç modelleri/tarifler ve
+render profili ayrı ayrı doğrulanır.
+
+Q1-O, ilk Subdivision'dan itibaren Q1'in kalan araçlarıyla paralel ilerler.
+Q2 asgari el rig'ini aynı kaynakla açar; Q1-O corrective ve Q2-D kavrama
+iç fixture'ları genel araç teslimi değildir. Q4, Animation altında AN-F1
+(temel Weight Paint/IK/clip/bake) ve AN-F2 (IK/FK geçişi, corrective, katman ve
+Contact Track) olarak ayrılır. Path Deform progress kanalı mevcut ayrı Q4
+kartını korur; AN-F1 karakter kabulünü bekletmez. [İş kartları ve bağımlılıklar](plans/3d-implementation-cards.md)
+
+**27 Kasım 2026 · UV ve Texture şartnamesi.** G3D2'nin PBR/Material
+Graph ve GLB materyal raporu dilimleri v0.6.0 entegrasyon dalında doğrulandı.
+UV/Texture sırası P0 kalıcı UV kaynağı, P1 açılım/düzenleme, P2 kontur
+pack/UDIM, P3 Texture Paint ve katmanlar, P4 bake/repaint/export, P5 ölçek
+ve kalite kapıları. P0 önce yerel primitive dilimiyle başlar. İthal mesh
+provenance ve mantıksal UV bağı sonraki P0 alt teslimidir. 80 senaryo ve
+eş koşullu Headus karşılaştırması UV teknik planında izlenir.
+[UV teknik planı](plans/uv-channel-texture-plan.md)
+
+**25 Kasım 2026 · UV planı.** Q0 mevcut primitive/glTF UV'lerini, materyal
+slotlarını ve çıktı yolunu denetler. Q1, yüz köşesi kimliklerini ve topoloji
+remap'ini hazırlar. Q1'de desteklenen UV0/UV1 kaynakta saklanır ve topoloji
+değişiminde kanal kanal aktarılır. Q2, UV düzenlemelerini 3D detay
+editörüne açar. 2D ile kanal/slot sözleşmesi ve UV düzlemi araçları uygun
+olduğunda paylaşılır. 3D projeksiyon, tangent temeli, unwrap ve GLB
+adaptörü 3D hattına aittir. [UV teknik planı](plans/uv-channel-texture-plan.md)
+
+### 3.1.1. Animation — üç faz ve ilerleme sırası
+
+Rig ayrı workspace değildir. Animation içinde **İskelet, Ağırlık, Poz/Yüz,
+Hareket** görevleri aynı belge, seçim ve komut geçmişini paylaşır. Kurulum
+rest/bind/skin varlığını, hareket seçilen klibi değiştirir; görev geçişi
+kaynakları birbirine dönüştürmez. UI/UX seçenekleri, kart bağımlılıkları,
+T01–T25 eşlemesi ve kabul fixture'ları [ayrıntılı plandadır](plans/3d-animation-character-plan.md).
+
+**v0.6.0 kod denetimi · `528a68b0`.** Ayrı Rig Setup sekmesi mevcut ve içe
+aktarılan model üzerinde geçici FK/IK/morph denemesi sunuyor. A1 bunları
+Animation içine taşır ve kayıtlı Wire Parameters bağlantılarını korur.
+3D klip, portable ve raster akışı doğrulandı. Kalıcı karakter kaynakları,
+bind/ağırlık düzenleme, karakter bake'i ve Game tüketici yolu açık.
+[Kart bazında kod ve test kanıtı](plans/3d-animation-character-plan.md#9-v060-kod-denetimi)
+
+**IK ve skin işlevlerinin 3D'ye genişletilmesi.** V6-A2/A3 mevcut işlevleri
+iki modun kullanacağı şekilde genişletir. Ağırlık, kilit, yumuşatma ve ortak
+bağımlılık sırası paylaşılır. 2D düzlem ve affine hesabını kullanır. 3D
+XYZ, pole/quaternion, 4×4 bind ve derinlikli yüzey hesabını kullanır. Önizleme
+ve kalıcı rig aynı 3D çözümü çağırır. Poz koruyan IK/FK geçişi AN-F2 sırasını
+izler. [İşlev eşlemesi ve kabul](plans/3d-animation-character-plan.md#101-mevcut-işlevleri-iki-boyut-için-genişletme-kararı)
+
+v0.6.5 A1–A2 ilk dilimi içe aktarılmış örneğe varlık revizyonuna bağlı
+iki kemik IK kaydı ekler. Animation → Pose / Face → IK önizlemesi ve
+kaydedilen rig aynı analitik XYZ çözümünü kullanır. Pozitif uniform dönüşüm
+profili, sayısal IK ve skin kabulü ile Game önizlemesinin Character Package
+girişi [teknik kararlarda](plans/3d-animation-character-plan.md#11-a1a2-teknik-kararları) tanımlıdır.
+
+| Faz / sıra | İlerleme teslimi | Bağımlılık ve kapı | Durum |
+| --- | --- | --- | --- |
+| AN-F1 / A0 | Kod/komut/kanal envanteri, teknik kaynak ve sayısal fixture | Q0. V2 teknik kaynak ve tam humanoid fixture. | İlk sayısal profil ve Game paket girişi belirlendi. Tam humanoid fixture bekliyor. |
+| AN-F1 / A1 | Animation görevleri, Rig navigasyonunun kaldırılması, sürümlü kaynak/ortak UI–MCP | A0. Kimlik, revision, Undo ve Apply/Cancel | Animation kabuğu, ortak kayıtlı IK ve yerel iskelet düzenleme çalışır. |
+| AN-F1 / A2–A3 | Humanoid iskelet, FK/iki kemik IK, bind/LBS ve Weight Paint | A1 ve Q1-O temel doğrulaması. Rest/bind ve ağırlık kabulü. | İçe aktarılan 3D IK ve Q1-O yerel bind, LBS, sayısal ağırlık taşındı. Yerel Weight Paint ve kilitler eklendi. Humanoid kabulü bekliyor. |
+| AN-F1 / A2 · Skeleton araçları | [Loop’tan kemik zinciri ve yerel FK helper](plans/3d-animation-character-plan.md#loop-ile-iskelet-ve-fk-helper) | Yerel ve içe aktarılan GLB mesh’lerinde üç rest kesiti, tek Undo ve ortak FK/LBS. GLB Skin ve morfları korunur. | v0.6.5 A8 kabulüne dahil. |
+| AN-F1 / A4 | Yedi statik yüz kanalı, içe aktarılan kemik/morph bağları, ortak önizleme ve kayıt | A2/A3 ve aynı mesh morph/skin sırası | İlk dilim uygulandı |
+| AN-F1 / A5 | İthal rig poz kaydı, skaler/quaternion klip key’leri ve iki klip geçiş önizlemesi | A4, mutlak seek ve tek kanal yazarı | İlk dilim uygulandı |
+| AN-F1 / A6 | Bağımsız kopya, taşınabilir Character Package ve çözümlenmiş joint/morph klipleri | A5, gömülü kaynak ve glTF revizyonu | İlk dilim uygulandı |
+| AN-F1 / A7 | Character Package ile dar Game önizlemesi | A6, Game Play/Stop ve Movement. F1-06 ve F1-07 Game oynatma kısmı. | [v0.8.0’a taşındı](plans/3d-animation-character-plan.md#2-ana-planla-eşleme-ve-bağımlılıklar) |
+| AN-F1 / A8 | v0.6.5 V6-A birleşik kabulü | [Snow humanoid ile F1-01–05 ve F1-07 paket kısmı](plans/v0.6.5-master-plan.md#a8-birleşik-animation-kabulü). | Snow rig ve Character Package kabulü geçti. |
+| AN-F2 / A–D | İleri kontrol/rest migration, maskeli poz, katman/Mixer, Contact Track ve corrective | AN-F1; F2-01–05; sürüm atanmadı | Bekliyor |
+| AN-F2 / E | Gait Designer / Footstep Planner ek paketi | Temas/klip kaynağı; F2-06 ayrı kapı | Bekliyor |
+| AN-F3 | Mocap/retarget, Motion Flow, Population, poz tabanlı kas helper ve seçilirse softbody | Her uzmanlık paketi ayrı seçilir; Game/SIM10/Render adapter'ları, sürüm atanmadı | Bekliyor |
+
+A7 dar Game önizlemesi v0.8.0’a taşındı. Genel Game3D, fizik, query,
+navigasyon ve dağıtım v0.9.0 kapsamındadır. v0.6.5 A8,
+AN-F2/F3 kapalıyken Character Package’ın çevrimdışı doğrulanmasını,
+düzenlenebilir kaynağın açılmasını ve bake kare çizimini sınar.
+
+### 3.2. İleri compositing ve kamera çözümü sınırları
+
+3D5'te mevcut 2D affine transform'a z eklenmez. Kutulu 3D'nin ayrı
+TRS/matrix, kamera/projection ve yerel saat sözleşmeleri kullanılır. Aynı
+compositing grubundaki 3D düzlemler ve modeller ortak depth/kamerayı paylaşır;
+grup şeffaf yüzey olarak 2D compositor'a girer. Ayrı kutular arasında otomatik
+ortak depth, ışık veya gölge yoktur. Her gruba sınırsız WebGL context/tampon
+açılmaz.
+
+3D6 kamera takibi, videodaki hareketli bir nesnenin bağımsız 3D pose takibi
+değildir; tam ortam mesh'i veya otomatik occlusion üretmez. Ön nesnenin
+arkasına yerleştirme için maske/holdout veya açık depth girdisi gerekir.
+Ölçek, zemin/düzlem, lens varsayımları, yetersiz parallax ve hatalı iz eleme
+sonuçla birlikte gösterilir. Tek düzlem, yalnız dönüş veya zayıf dokulu
+çekimde sınırlı çözüm ya da açık başarısızlık beklenir. Reprojection error
+yanında eklenen nesnenin çekime oturması gerçek karelerde incelenir.
+
+### 3.3. El kitabından uygulamaya geçiş
+
+Kitabın F0–F9 iş paketleri mevcut Q0–Q5 sırasına eşlenir. Bağımsız 3D
+Mode kabuğu [G3D0 ve ürün yaşam döngüsü](3d-modeling-roadmap.md) üzerinden
+açılır. Kutulu 3D ve bağımsız kabuk aynı model komutlarını kullanır. 3D
+Animation ve Render, klip zamanı ile final kuyruk işlerini taşır. Game Mode
+oyun davranışını sahiplenir.
+[El kitabı §22, s. 84–87](references/chorono-3d-teknik-el-kitabi-v1.pdf#page=84) ·
+[Aşama eşlemesi](plans/3d-technical-handbook-index.md)
+
+Her iş kartı kaynak commit'i, ilgili kitap bölümü/sayfası, giriş veri alanı ve
+birimler, algoritma ve sınır koşulları, UV/normal/material/skin/morph aktarımı,
+UI durumları, UI–MCP komutu, kayıt/çıktı ve kabul fixture'ını taşır. İlk dikey
+modelleme akışı, geniş araç listesinden önce baştan sona doğrulanır. Ardından
+el kitabındaki test atlası ve gereksinim kimlikleri depo testlerine bağlanır.
+[El kitabı §22.2–22.3, s. 85](references/chorono-3d-teknik-el-kitabi-v1.pdf#page=85) ·
+[§23, s. 88–89](references/chorono-3d-teknik-el-kitabi-v1.pdf#page=88)
+
+İlk ekran teslimleri mevcut 3D detay kabuğu üzerinde ilerler. Q1'de Modeling
+ve Modifier Stack, Q2'de UV/Material/Texture, Q3'te Sculpt, Q4'te Animation içindeki İskelet/Ağırlık/Poz-Yüz/Hareket, Q5'te Render/Package genişletilir. Her ekran açılış, boş
+seçim, önizleme, hesaplama, iptal, hata ve geri alma durumlarıyla kabul edilir.
+[UI uygulama sözleşmeleri](plans/3d-ui-contracts.md) ·
+[El kitabı §4, s. 11–15](references/chorono-3d-teknik-el-kitabi-v1.pdf#page=11)
+
+## 4. Ortak veri, zaman ve sahiplik sözleşmeleri
+
+Kaynak/kimlik, explicit zaman, command/undo, job/bake yaşam döngüsü, asset
+manifest'i, topology connectivity doğrulaması, kaynak yönetimi ve çıktı
+capability temelleri [2D–3D ortak temel sözleşmesine](shared-2d-3d-foundations.md)
+bağlıdır. Aşağıdaki maddeler bu sözleşmenin 3D adapter ve veri anlamlarını
+tanımlar; 2D transform, Mesh2D, Character Motion solver'ı veya renderer'ı
+yeniden kullanılabilir 3D implementation sayılmaz.
+
+- **Kaynak:** Sürümlü/serializable 3D asset, sabit node ID'leri, geometri,
+  material ve texture/environment bağımlılıkları, içerik hash'i ve açık import
+  scale/up-axis bilgisi taşır. GPU/DOM/Three.js runtime nesneleri scene JSON,
+  undo snapshot veya taşınabilir kayda yazılmaz. Birden çok instance geometri
+  paylaşabilir; local saat, transform ve override'lar instance'a aittir.
+- **Koordinat:** 2D kutu kompozisyon pikselinde width/height ve affine
+  transform kullanır. İç model position xyz/quaternion/scale xyz ve kamera
+  ayrı 3D uzaydadır. Piksel ile dünya birimi otomatik eşitlenmez. Kutuyu
+  taşımak iç modeli döndürmez; modeli döndürmek kutuyu taşımaz.
+- **Zaman:** Chorono'nun explicit frame/timeline-local milisaniyesi tek
+  otoritedir. Three.js clip saniyesine adapter'da çevrilir. Renderer geçen
+  gerçek süreyle kendiliğinden ilerlemez; reverse ve random seek aynı sonucu
+  verir. Playback, export ve bake aynı evaluate-frame girdisini kullanır.
+  Geçmişe bağlı süreçler aynı kareye sabit adım/seed/checkpoint/bake üzerinden
+  ulaşabilir; her kareyi bağımsız hesaplama şartı konmaz. Cache kaynak/ayar
+  revision'ına bağlıdır ve kaynak değişince stale olur.
+- **Renderer ve kaynak:** Tek kutunun 3D dünyası ortak kamera/ışık/depth ile
+  çizilir; kutular arası ortak 3D gölge/depth ilk sürümün davranışı değildir.
+  Renderer/decoder gerektiğinde yüklenir; GPU context, texture, render target,
+  decoded asset ve staging tamponları mevcut admission/lease/bütçe ve
+  dispose/cancellation ilkelerine bağlanır. Context loss ve stale sonuçlar
+  görünür tanıyla ele alınır.
+- **Çıktı:** Portable authoring proje ile raster/video/runtime/vektör çıktı
+  farklı capability'lerdir. 3D katman desteklenmeyen hedefte sessizce
+  düşürülmez; açık unsupported veya seçilmiş raster/bake fallback gerekir.
+  Genel 3D sahnenin SVG/Lottie ya da bütün 2D filmin GLB karşılığı vaat
+  edilmez. Her yeni 3D dilim kendi asgari raster çıktısını doğrular; geniş
+  canonical export/final kalite işi [2D planındaki](production-2d-roadmap.md)
+  ayrı teslimde yapılır.
+
+3D4'te multires/skin/morph bağlanan topoloji ve bind/rest kaynak korunur.
+Kararlı ID'ye ek olarak topoloji parmak izi, rest revision'ı ve üretici sürümü
+doğrulanır. Yeni dal, yeniden bağlama ve tarifin üstündeki elle düzenleme
+kuralları alt plandadır; güvenli eşleme yokken bağlı veri sessizce aktarılmaz.
+
+Bu sözleşmelerin ayrıntılı veri akışı, editor davranışı, import uzantıları,
+bake manifest'i ve exporter hedefleri [3D entegrasyon mimarisindedir](multi-mode-architecture.md).
+Önerilen sınıf ve API adları uygulanmış public API sayılmaz.
+
+### 4.1. Düzenleme yüzeyi ve kaynak sahibi
+
+| İşlem | Değiştirilen kaynak | Erişim |
+| --- | --- | --- |
+| Mesh, modifier, UV, texture, materyal, rig rest/bind ve ağırlık | 3D varlık kaynağı. Paylaşılan düzenleme açık seçilir. Make Unique hedefe özel kaynak oluşturur. | Kutulu/bağımsız 3D: mesh/yüzey kendi görevlerinde; rig rest/bind ve ağırlık Animation → İskelet/Ağırlık içinde. |
+| Poz denemesi ve klip düzenleme | Önizleme geçici poz taşır. Açık Set Key veya klip düzenlemesi seçilen hareket kaynağını değiştirir. Mevcut kutu içi özel 3D klipler içerik belgesinde kalır. | Kutulu ve bağımsız 3D Animation alanı. Render'dan bir 3D kaynak klibi düzenlenirken sahip ve hedef klip görünür. |
+| Shot, klip instance hızı/trim/döngü, film kamerası ve final işi | Render sekansı, klip instance zaman eşlemesi, shot override ve render manifesti. | Render Timeline, Camera/Shot ve Render Queue. |
+| 3D sahne kamerası, ışık, inceleme kamerası | Sahne kamerası ve ışık 3D belgeye yazılır. İnceleme kamerası yalnız viewport oturumuna aittir. | 3D detay veya 3D Mode. Render shot kamerası, varlık kamerasını açık referansla kullanabilir. |
+| Dış kutu, kutu kamerası ve görüntü kaynağı override'ı | Dış 2D katman ve kompozisyon timeline'ı. | 2D Properties/Timeline ve Render compositing. |
+
+[Mod sahipliği](product-mode-master-plan.md) · [Arayüz sözleşmeleri](plans/3d-ui-contracts.md)
+
+## 5. Kullanıcı akışı ve kabul örneği
+
+İlk akış: **3D Nesne ekle → GLB/primitive seç → kutu içinde modeli çevir,
+kamera ve ışığı ayarla → 2D sahnede yerleştir → açık timeline'da canlandır →
+birleşik raster çıktı al.** Model dönüşü, render kamerası ve yalnız inceleme
+amacıyla kullanılan çalışma görünümü ayrı kontrollerdir. Sabit açı seçimi
+kendiliğinden dönüş animasyonu başlatmaz. Gizmo sürüklemesi tek undo'dur;
+viewport gizmosu ve seçim çerçevesi çıktıya girmez.
+
+İlk temsilî sahne; tek 3D kutusunda birkaç model, önünde/arkasında 2D yazı,
+ses ve kısa bir GLB clip'i içerir. Opak ve saydam malzeme ayrı değerlendirilir.
+Başlangıç, ara ve son geçerli kareler gerçek render preview ile incelenir;
+selection/bounds, kaydet/aç, clone, mask/effect, context loss, eksik asset,
+Undo/Redo, runtime capability ve raster export test edilir. Cihaz/tarayıcı/GPU,
+soğuk hazırlık, sıcak kare p50/p95, triangle/draw call, texture/render target
+bütçesi ve çıktı süresi raporlanır. Ölçmeden sabit FPS veya cam kalitesi
+garantisi verilmez.
+
+Q2 ve Q5 kanıtı sahne kimliği, kaynak revizyonu, kamera/kare, cihaz/renderer
+profili, ölçüm/tolerans ve dosya yoluyla kaydedilir. Q2'de kavrayan el sahnesi
+sabit ön/yan/üç çeyrek kameralarda incelenir. Q5'te 30 FPS ile 300 kare
+**0–299** aralığında, `t(n) = n × 1000 / 30 ms` olarak örneklenir.
+Son kare `9966⅔ ms`, bitiş sınırı `10000 ms`'dir.
+[Fixture ve ölçüm sözleşmesi](plans/3d-implementation-cards.md#referans-sahne-ve-kabul-kaydı)
+
+Uygulama değişikliklerinde `npm test`, `npm run mcp:build` ve `npm run build`
+çalıştırılır; build öncesi Next server durdurulur. MCP/script API değişirse
+`skills/chorono/` ve ilgili public dokümanlar birlikte güncellenir. Görsel
+değişiklikler gerçek render kareleriyle doğrulanır.
+
+## 6. Ayrı karar gerektiren genişlemeler
+
+3D Mode, kaynak asset'i aynı 3D çekirdek üzerinde düzenleyen üç ana moddan
+biridir. Bağımsız descriptor/kabuk teslimi aktif 3D0–3D6 teknik sırasını
+kendiliğinden yeniden sıralamaz; ilk kutulu 3D ve 3D4 çekirdeği aşamalı besler.
+3D4'te tanımlanan rig, skin ağırlığı, IK, corrective morph ve üretim
+tarifleri bu programın kabul kapılarıyla geliştirilir. Tam kumaş/sıvı veya
+genel rigid body simülasyonu, otomatik retopology/reprojection, genel 3D oyun
+motoru, otomatik lightmap ve 3D4 dışındaki ileri material kapsamı ayrı karar
+gerektirir. [Eski game-engine planı](../../plan/GAME_ENGINE_ROADMAP.md)
+bu yol haritasının uygulama talimatı değildir.
+
+El kitabındaki geniş deformer seti, genel 3D Boolean/loft, dinamik topoloji,
+DQS ve ileri IK, retarget/root motion, prosedürel graph, UDIM ve simülasyon
+ayrı kabul ve kapsam kararlarıyla izlenir. Q1 Bend ve açık yol Path Deform,
+Q2 xatlas ve Q4 analitik IK kendi dar teslimleriyle ilerler. Kapalı yol
+Path Deform ve ek deformasyon türleri ileri kapsamdadır. [İleri işlerin sınırları](plans/3d-technical-handbook-index.md#ileri-işler-ve-kapsam-kararları) ·
+[El kitabı §18, s. 73–75](references/chorono-3d-teknik-el-kitabi-v1.pdf#page=73) ·
+[§22.6, s. 86–87](references/chorono-3d-teknik-el-kitabi-v1.pdf#page=86)

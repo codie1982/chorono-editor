@@ -38,12 +38,17 @@ export interface ModelContentInstance {
   materialBindings?: Record<string, Record<string, string>>
   /** UV edits belong to one node and its decoded mesh of this exact revision. */
   meshUvs?: Record<string, Record<string, ImportedUvSource>>
+  meshSkins?: import('../modeling/organic/importedSkinSource').ImportedSkinTable
   /** Per-primitive PBR UV requirements resolve to mesh-local channel IDs. */
   materialUvBindings?: Record<string, Record<string, MaterialUvBindings>>
   /** Asset-revision-bound scale from normalized import space to metres. The
    * ordinary instance scale remains independent and composes afterward. */
   calibration?: { revision: string; metersPerNormalizedUnit: number }
   native?: NativeModelClip
+  rig?: import('../rig/modelRigSource').ModelRigSource
+  face?: import('../face/modelFaceSource').ModelFaceSource
+  jointRotations?: Readonly<Record<string, import('../../geometry/UnitQuaternion').UnitQuaternion>>
+  poseLibrary?: readonly import('../animation/modelCharacterPose').SavedModelCharacterPose[]
 }
 export interface ModelParameter {
   name: string; type: 'number' | 'boolean'; value: number | boolean

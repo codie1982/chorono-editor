@@ -11,7 +11,9 @@ import { emptyScene, newTimeline } from '../../defaults'
 import { newModelLayer, validateModel } from '../../model3d/source/modelDefaults'
 import { assertModelContentAnimation, MODEL_CONTENT_ROOT, type ModelContentAnimation, type ModelContentClip } from '../../model3d/animation/ModelContentAnimation'
 import { assertModelClipOwnership } from '../../model3d/animation/modelClipOwnership'
-import { remapTrackTarget } from '../../timeline/TrackTargetParser'
+import { isJointQuaternionTarget } from '../../animation/typedValues'
+import { modelFaceAddress } from '../../model3d/animation/modelCharacterPath'
+import { parseTrackTarget, remapTrackTarget } from '../../timeline/TrackTargetParser'
 import type { EditorCommand } from '../commands-keyframe'
 
 /** Owns the projection/conversion boundary for one model detail draft. The main
@@ -100,7 +102,11 @@ export class ModelClipDraft {
     if (Object.keys(draft.initialState).some(key => key !== 'activeClipId')) throw new Error('The model draft changed unrelated state.')
     const hasExtendedChannels = draft.timelines.some(timeline => timeline.tracks.some(track =>
       /\.model3d\.(modeling|lighting)\./.test(track.target) || /\.model3d\.content\.(light|environment)\./.test(track.target) || track.target.includes('.materials.')))
-    const animation: ModelContentAnimation = { version: hasExtendedChannels ? 2 : this.owner.model3d?.animation?.version ?? 1, activeClipId: draft.initialState.activeClipId as string | null,
+    const hasCharacterKeys = draft.timelines.some(timeline => timeline.tracks.some(track =>
+      isJointQuaternionTarget(track.target) || modelFaceAddress(parseTrackTarget(track.target)?.propertyPath ?? '')))
+    const previousVersion = this.owner.model3d?.animation?.version ?? 1
+    const version = hasCharacterKeys || previousVersion === 3 ? 3 : hasExtendedChannels || previousVersion === 2 ? 2 : 1
+    const animation: ModelContentAnimation = { version, activeClipId: draft.initialState.activeClipId as string | null,
       clips: draft.timelines.map(timeline => {
         if (timeline.layerIds?.some(id => id !== this.owner.id)) throw new Error('An internal clip references another layer.')
         return { ...timeline, ...(timeline.layerIds ? { layerIds: timeline.layerIds.map(() => MODEL_CONTENT_ROOT) } : {}), tracks: timeline.tracks.map(track => ({ ...track,

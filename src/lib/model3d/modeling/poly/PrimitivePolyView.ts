@@ -55,7 +55,7 @@ export class PrimitivePolyView {
   /** Pick the nearest logical face by ray, or a vertex/edge within 10/9 CSS
    * pixels. Camera clipping and surface depth are checked before acceptance.
    * Render diagonals never enter the candidate edge list. */
-  pick(mode: PolySelectionMode, x: number, y: number): string | null {
+  pick(mode: PolySelectionMode, x: number, y: number, candidates?: ReadonlySet<string>): string | null {
     const projection = this.project()
     if (mode === 'vertex') {
       let best = 10, result: string | null = null
@@ -68,7 +68,7 @@ export class PrimitivePolyView {
     if (mode === 'edge' || mode === 'border') {
       let best = 9, result: string | null = null
       for (const edge of this.topology.edges) {
-        if (mode === 'border' && edge.halfEdgeIds.length !== 1) continue
+        if (candidates && !candidates.has(edge.id) || mode === 'border' && edge.halfEdgeIds.length !== 1) continue
         const a = projection.vertices[edge.vertices[0]], b = projection.vertices[edge.vertices[1]]
         if (a.depth < -1 || a.depth > 1 || b.depth < -1 || b.depth > 1) continue
         const point = closestScreenPoint(x, y, a, b), distance = Math.hypot(point.x - x, point.y - y)

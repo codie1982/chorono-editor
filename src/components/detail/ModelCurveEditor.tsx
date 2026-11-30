@@ -1,7 +1,7 @@
 'use client'
 import { useMemo, useState } from 'react'
 import CurveEditor from '@/components/timeline/CurveEditor'
-import { isScalarNumericTrack } from '@/lib/animation/typedValues'
+import { isJointQuaternionTarget, isScalarNumericTrack } from '@/lib/animation/typedValues'
 import { modelTrackPresentation } from '@/lib/model3d/animation/modelTrackPresentation'
 import { modelPathFromTrack, modelSelectionName, modelTrackBelongsToSelection } from '@/lib/model3d/animation/modelTrackScope'
 import type { ModelSelection } from '@/lib/model3d/inspection/types'
@@ -14,7 +14,8 @@ export function ModelCurveEditor({ model, selection }: { model: ModelClipEditor;
   const [hidden, setHidden] = useState<Set<string>>(new Set())
   const { editor, timeline, context, playback } = model
   const data = model.previewLayer.model3d
-  const channels = timeline?.tracks.filter(track => modelTrackBelongsToSelection(track.target, selection) && isScalarNumericTrack(track)) ?? []
+  const scoped = timeline?.tracks.filter(track => modelTrackBelongsToSelection(track.target, selection)) ?? []
+  const channels = scoped.filter(track => isScalarNumericTrack(track))
   const groups = new Map<string, typeof channels>()
   for (const track of channels) {
     const info = modelTrackPresentation(data, modelPathFromTrack(track.target)!)
@@ -48,6 +49,8 @@ export function ModelCurveEditor({ model, selection }: { model: ModelClipEditor;
             </button>
           })}
         </div>)}
+        {scoped.some(track => isJointQuaternionTarget(track.target)) &&
+          <p className="px-3 py-2 text-slate-400">Local joint rotation keys are edited in the Dope Sheet.</p>}
         {!channels.length && <p className="px-3 py-3 text-slate-400">{selection ? 'Set numeric keys on this object to see its curves.' : 'Select an animated 3D object.'}</p>}
       </div>
     </aside>

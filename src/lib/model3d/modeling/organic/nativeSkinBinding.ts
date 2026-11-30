@@ -1,3 +1,4 @@
+import { scaleSkinInfluences } from '../../../animation/skin/skinInfluences'
 import { Euler, Line3, Quaternion, Vector3 } from 'three'
 import type { MeshSnapshot } from '../poly/meshSnapshot'
 import { topologyFingerprint } from '../stack/contracts'
@@ -8,7 +9,14 @@ import { compareNativeBoneId, assertNativeSkinSource, nativeBoneMatrices, native
  * Rest edits never call this implicitly. Topology rebind refuses lost vertex
  * targets instead of guessing an index transfer; user must clear/rebuild them. */
 export function rebindNativeSkin(mesh: MeshSnapshot, source: NativeSkinSource): NativeSkinSource {
-  const bones = source.bones.map(b => ({ ...b, poseDelta: zeroBoneTransform() })), matrices = nativeBoneMatrices(bones, false)
+  return captureNativeBind(mesh, { ...source, bones: source.bones.map(b => ({ ...b, poseDelta: zeroBoneTransform() })) })
+}
+
+/** Capture mesh-local inverse binds from rest FK. Existing pose deltas are
+ * preserved for structural edits that append a new branch without changing
+ * the rest matrices of existing bones. This validates the full source. */
+export function captureNativeBind(mesh: MeshSnapshot, source: NativeSkinSource): NativeSkinSource {
+  const { bones } = source, matrices = nativeBoneMatrices(bones, false)
   const vertices = new Set(mesh.vertices.map(v => v.id))
   if (Object.keys(source.weights).some(id => !vertices.has(id)) || source.morphs.some(m => Object.keys(m.deltas).some(id => !vertices.has(id)))) throw new Error('Needs Rebind: remove or transfer lost weight/morph targets explicitly.')
   const result: NativeSkinSource = { ...source, bones, bind: { inputFingerprint: topologyFingerprint(mesh), restFingerprint: nativeRestFingerprint(bones), inverseBind: Object.fromEntries(bones.map(b => [b.id, matrices.get(b.id)!.clone().invert().toArray().map(v => v === 0 ? 0 : v)])) } }
@@ -37,6 +45,7 @@ export function createNativeSkin(mesh: MeshSnapshot): NativeSkinSource {
  * Local metres; no anatomy/geodesic guarantee. Explicit action overwrites all
  * current weights; Undo retains them. Does not change bind matrices/pose. */
 export function autoNativeWeights(mesh: MeshSnapshot, source: NativeSkinSource): NativeSkinSource {
+  if (source.lockedBoneIds?.length) throw new Error('Unlock the Skin bones before replacing all weights.')
   const matrices = nativeBoneMatrices(source.bones, false), deform = source.bones.filter(b => b.deform)
   if (!deform.length) throw new Error('Choose at least one deform bone.')
   const segments = deform.map(b => { const matrix = matrices.get(b.id)!; return { id: b.id, line: new Line3(new Vector3().setFromMatrixPosition(matrix), new Vector3(0, b.displayLength, 0).applyMatrix4(matrix)) } })
@@ -50,14 +59,27 @@ export function autoNativeWeights(mesh: MeshSnapshot, source: NativeSkinSource):
   return { ...source, weights }
 }
 
-/** Replace one influence and normalize the remaining budget proportionally.
- * At most3 other influences survive (largest first, stable ID ties). With no
- * other weight, first other deform bone is the explicit fallback. Zero entries
- * are omitted. This trial has no weight locks; it never pretends to preserve them. */
-export function setNativeInfluence(weights: readonly SkinInfluence[], bones: readonly NativeBone[], boneId: string, weight: number): SkinInfluence[] {
-  if (!Number.isFinite(weight) || weight < 0 || weight > 1 || !bones.some(b => b.id === boneId && b.deform)) throw new Error('Weight must be0–1 on a deform bone.')
-  let others = weights.filter(w => w.boneId !== boneId).sort((a, b) => b.weight - a.weight || compareNativeBoneId(a.boneId, b.boneId)).slice(0, 3)
-  if (weight < 1 && !others.length) { const fallback = bones.find(b => b.deform && b.id !== boneId); if (!fallback) throw new Error('A single deform bone needs weight1; unbind the vertex explicitly for rest fallback.'); others = [{ boneId: fallback.id, weight: 1 }] }
-  const sum = others.reduce((n, w) => n + w.weight, 0)
-  return [...(weight > 0 ? [{ boneId, weight }] : []), ...others.flatMap(w => weight < 1 ? [{ boneId: w.boneId, weight: (1 - weight) * w.weight / sum }] : [])]
+/** Replace one influence and normalize unlocked weights proportionally.
+ * Locked entries retain their exact weight and take priority within the four
+ * influence limit. The native profile retains its deterministic fallback
+ * deform bone and strongest-free-influences policy. */
+export function setNativeInfluence(weights: readonly SkinInfluence[], bones: readonly NativeBone[], boneId: string,
+  weight: number, locked: ReadonlySet<string> = new Set()): SkinInfluence[] {
+  if (!Number.isFinite(weight) || weight < 0 || weight > 1 || !bones.some(bone => bone.id === boneId && bone.deform))
+    throw new Error('Choose a deform bone and a weight from 0 to 1.')
+  if (locked.has(boneId)) throw new Error('Unlock the active Skin bone before editing.')
+  const fixed = weights.filter(item => locked.has(item.boneId))
+  const fixedTotal = fixed.reduce((sum, item) => sum + item.weight, 0)
+  if (fixedTotal + weight > 1 + 1e-9) throw new Error('Locked weights leave insufficient influence.')
+  const remainder = Math.max(0, 1 - fixedTotal - weight)
+  const available = 4 - fixed.length - Number(weight > 0)
+  if (available < 0 || available === 0 && remainder > 1e-9) throw new Error('Locked bones use all available influence slots.')
+  let free = weights.filter(item => item.boneId !== boneId && !locked.has(item.boneId))
+    .sort((a, b) => b.weight - a.weight || compareNativeBoneId(a.boneId, b.boneId)).slice(0, available)
+  if (remainder > 1e-9 && !free.length) {
+    const fallback = bones.find(bone => bone.deform && bone.id !== boneId && !locked.has(bone.id))
+    if (!fallback) throw new Error('No other unlocked deform bone can receive the remaining weight.')
+    free = [{ boneId: fallback.id, weight: 1 }]
+  }
+  return [...(weight > 0 ? [{ boneId, weight }] : []), ...fixed, ...scaleSkinInfluences(free, remainder)]
 }

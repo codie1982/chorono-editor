@@ -1,7 +1,7 @@
 import { beforeAll, afterAll, describe, expect, it, vi } from 'vitest'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
-import { Mesh } from 'three'
-import { animatedModelBytes } from '../__tests__/animatedModel'
+import { Mesh, Quaternion, SkinnedMesh, Vector3 } from 'three'
+import { animatedModelBytes, facialModelBytes } from '../__tests__/animatedModel'
 import { prepareModelSource, type ModelPreparedSource } from '../resources/modelInventory'
 import { ModelPose } from '../render/ModelPose'
 import { ModelComposition } from '../render/ModelComposition'
@@ -12,7 +12,7 @@ import { cameraIsDriven } from '../source/cameraDrivers'
 import { modelDefaults, newModelLayer, validateModel } from '../source/modelDefaults'
 import { ItemDetailSession } from '../../editor/detail/ItemDetailSession'
 import { emptyScene } from '../../defaults'
-import { addModelClip } from '../../editor/detail/ModelClipDraft'
+import { addModelClip, modelClipCommand } from '../../editor/detail/ModelClipDraft'
 import { makeKeyframeLayerSnapshotCmd, makeAddKfCmd } from '../../editor/commands-keyframe'
 import { contentTimelineContext } from '../../timeline/authoring/TimelineAuthoringContext'
 import { parseSceneJson } from '../../format/scene/SceneJsonConverter'
@@ -28,6 +28,19 @@ import { cloneSingleLayer } from '../../clone/CloneSingleLayer'
 import { AssetIndex } from '../../asset/AssetIndex'
 import '../../registry/bootstrap'
 import { addSceneObject, cameraFromView } from '../source/modelSceneObjects'
+import { createNativeSkin } from '../modeling/organic/nativeSkinBinding'
+import { withNativeSkin } from '../modeling/organic/nativeSkinCommands'
+import { addPrimitive, PRIMITIVE_SELECTION_INSTANCE, updatePrimitive } from '../modeling/poly/primitiveSource'
+import { primitiveMeshSnapshot } from '../modeling/poly/meshSnapshot'
+import { primitiveUvSource } from '../uv/primitiveUvChannels'
+import { neutralFaceValues, withModelFace, type ModelFaceSettings } from '../face/modelFaceSource'
+import { withModelIk, type ModelIkSettings } from '../rig/modelRigSource'
+import { assertModelWebPlaybackExport } from '../source/modelCapabilities'
+import { initHistory, pushHistory, undoHistory, redoHistory } from '../../editor/history'
+import { applyModelPoseAtTime, clearModelJointOffset, editModelPoseInstance } from '../../editor/detail/modelCharacterPoseCommand'
+import { captureModelCharacterPose } from '../animation/modelCharacterPose'
+import { modelFaceValuePath, modelJointRotationPath } from '../animation/modelCharacterPath'
+import { IDENTITY_QUATERNION, xyzDegreeRotation } from '../../geometry/UnitQuaternion'
 let source: ModelPreparedSource
 beforeAll(async () => {
   vi.stubGlobal('ProgressEvent', class extends Event { constructor(type: string, init: object) { super(type); Object.assign(this, init) } })
@@ -82,7 +95,205 @@ describe('3D0 revision-bound node content', () => {
     session.close(); expect(JSON.stringify(s)).toBe(before)
   })
 })
+describe('A4 imported face controls', () => {
+  const settings: ModelFaceSettings = {
+    jaw: { nodeId: 'n1', axis: 'z', degrees: 90 },
+    eyes: { leftId: 'n2', rightId: 'n3', horizontal: { axis: 'y', degrees: 40 }, vertical: { axis: 'x', degrees: 20 } },
+    morphs: { 'eyeBlink.L': { nodeId: 'n0', index: 0 }, 'eyeBlink.R': { nodeId: 'n0', index: 1 },
+      'mouthSmile.L': { nodeId: 'n0', index: 2 }, 'mouthSmile.R': { nodeId: 'n0', index: 3 } },
+    values: { jawOpen: 1, eyeLookX: -.5, eyeLookY: .5, 'eyeBlink.L': .25, 'eyeBlink.R': .5, 'mouthSmile.L': .75, 'mouthSmile.R': 1 },
+  }
+  /** Decode the same embedded skin and morph fixture used by the numerical and persistence checks. */
+  async function prepare() {
+    const gltf = await new GLTFLoader().parseAsync(facialModelBytes(), '')
+    return prepareModelSource(gltf.scene, gltf.animations, gltf.parser, 'f'.repeat(64))
+  }
+  it('replays preview and saved settings without drift and morphs positions before skinning', async () => {
+    const prepared = await prepare(), pose = new ModelPose(prepared)
+    const base = withModelContent(modelDefaults('asset'), prepared.inventory)
+    const original = base.content!.instances.primary
+    const saved = withModelFace(base, 'primary', prepared.inventory, settings).content!.instances.primary
+    const mesh = pose.getNode('n0') as SkinnedMesh
+    const preview = { instanceId: 'primary', revision: prepared.inventory.revision, rotations: { n1: { x: 0, y: 0, z: 45 } },
+      morphWeights: { n0: { 3: 0 } }, face: settings }
+    const expectedEye = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), -Math.PI / 9)
+      .multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), Math.PI / 18))
+    const vertex = () => {
+      pose.getMeasureRoot().updateMatrixWorld(true)
+      return mesh.getVertexPosition(0, new Vector3())
+    }
+    try {
+      pose.sample(original, 0, true, 'primary', undefined, preview)
+      expect(mesh).toBeInstanceOf(SkinnedMesh)
+      expect(mesh.morphTargetInfluences).toEqual([.25, .5, .75, 1])
+      expect(pose.getNode('n2')!.quaternion.angleTo(expectedEye)).toBeLessThan(1e-7)
+      expect(pose.getNode('n3')!.quaternion.angleTo(expectedEye)).toBeLessThan(1e-7)
+      // [-1,-1,0] + [.25 + 1 + 2.25 + 4,0,0] becomes [6.5,-1,0], then jaw Z rotates it to [1,6.5,0].
+      expect(vertex().distanceTo(new Vector3(1, 6.5, 0))).toBeLessThan(1e-6)
+      pose.sample(saved, 0, true, 'primary', undefined, { ...preview, face: { ...settings, values: neutralFaceValues() } })
+      expect(mesh.morphTargetInfluences).toEqual([0, 0, 0, 0])
+      expect(vertex().distanceTo(new Vector3(-1, -1, 0))).toBeLessThan(1e-6)
+      pose.sample(saved)
+      expect(vertex().distanceTo(new Vector3(1, 6.5, 0))).toBeLessThan(1e-6)
+      pose.sample(original, 0, true, 'another', undefined, preview)
+      expect(mesh.morphTargetInfluences).toEqual([0, 0, 0, 0])
+      expect(original.face).toBeUndefined()
+      expect((prepared.root.getObjectByName(mesh.name) as Mesh).morphTargetInfluences).toEqual([0, 0, 0, 0])
+    } finally { pose.dispose(); disposeModelTrees([prepared.root]) }
+  })
+  it('publishes a scoped undoable change, reopens its bindings and exports the sampled GLB', async () => {
+    const prepared = await prepare(), original = emptyScene(), layer = newModelLayer('face', 'asset')
+    const base = withModelContent(layer.model3d!, prepared.inventory)
+    original.layers = [{ ...layer, model3d: base }]
+    const session = new ItemDetailSession(original, 1, new AbortController().signal, layer.id)
+    const content = session.animation!, world = new ModelComposition(prepared, () => undefined)
+    content.registerInventory('asset', prepared.inventory)
+    try {
+      const authored = withModelFace(base, 'primary', prepared.inventory, settings)
+      const command = session.prepareClipApply({ ...content.initial, layers: [{ ...content.layer, model3d: authored }] }, original, 1, session.document)!
+      const saved = command.execute(original), reopened = parseSceneJson(JSON.stringify(saved), true)
+      const model = reopened.layers[0].model3d!
+      expect(model).toEqual(authored)
+      expect(command.undo(saved).layers[0]).toEqual(original.layers[0])
+      expect(withModelFace(model, 'primary', prepared.inventory, null)).toEqual(base)
+      expect(() => assertModelWebPlaybackExport(reopened)).toThrow(/saved face controls/i)
+      world.configure(model, 320, 240)
+      const glb = await world.exportGlb(), view = new DataView(glb.buffer, glb.byteOffset, glb.byteLength)
+      const json = JSON.parse(new TextDecoder().decode(glb.subarray(20, 20 + view.getUint32(12, true))))
+      expect(json.meshes[0].weights).toEqual([.25, .5, .75, 1])
+      expect(json.skins).toHaveLength(1)
+      const jaw = json.nodes.find((node: { name?: string }) => node.name === 'Jaw')
+      expect(jaw.matrix[0]).toBeCloseTo(0)
+      expect(jaw.matrix[1]).toBeCloseTo(1)
+    } finally { world.dispose(); session.close(); disposeModelTrees([prepared.root]) }
+  })
+  it('keys a named pose as atomic joint rotation and independent face roles, preserving its authored base', async () => {
+    const prepared = await prepare(), original = emptyScene(), layer = newModelLayer('character', 'asset')
+    const expression = { ...settings, values: neutralFaceValues() }
+    const before = withModelFace(withModelContent(layer.model3d!, prepared.inventory), 'primary', prepared.inventory, expression)
+    original.layers = [{ ...layer, model3d: before }]
+    const pose = new ModelPose(prepared)
+    const session = new ItemDetailSession(original, 6, new AbortController().signal, layer.id), content = session.animation!
+    content.registerInventory('asset', prepared.inventory)
+    const source = before.content!.instances.primary
+    const a = captureModelCharacterPose(source, undefined, 'n4')
+    const b = captureModelCharacterPose(source, { instanceId: 'primary', revision: source.revision,
+      rotations: { n4: { x: 0, y: 0, z: 120 } }, morphWeights: {}, face: settings })
+    const named = { ...b, id: 'pose_0e6bc9a4-3f7c-4f68-895d-a1fb5837ab91', name: 'Smile and turn', revision: source.revision }
+    try {
+      const clip = addModelClip(content), current = clip.execute(content.initial)
+      const edit = modelClipCommand(content, 'Key two character poses', scene => {
+        const stored = editModelPoseInstance(scene, 'primary', instance => ({ ...instance, poseLibrary: [named] }))
+        const start = applyModelPoseAtTime(stored, 'primary', a, clip.clipId, 0)
+        const end = applyModelPoseAtTime(start, 'primary', named, clip.clipId, 1000)
+        return { ...end, timelines: end.timelines.map(item => ({ ...item, loop: false })) }
+      })
+      const keyed = edit.execute(current)
+      expect(() => clearModelJointOffset(keyed, 'primary', 'n4')).toThrow(/pose keys/)
+      expect(edit.undo(keyed)).toBe(current)
+      const command = session.prepareClipApply(keyed, original, 6, session.document)!
+      const saved = command.execute(original)
+      const history = pushHistory(initHistory(original), saved)
+      expect(undoHistory(history).present).toBe(original)
+      expect(redoHistory(undoHistory(history)).present).toBe(saved)
+      const reopened = parseSceneJson(JSON.stringify(saved), true), data = reopened.layers[0].model3d!
+      expect(data.animation?.version).toBe(3)
+      const instance = data.content!.instances.primary
+      expect(instance.face?.values).toEqual(neutralFaceValues())
+      expect(instance.jointRotations?.n4).toEqual(IDENTITY_QUATERNION)
+      expect(instance.poseLibrary).toEqual([named])
+      const targets = data.animation!.clips[0].tracks.map(track => track.target)
+      expect(targets).toContain(`layers.content.${modelJointRotationPath('primary', 'n4')}`)
+      expect(targets).toContain(`layers.content.${modelFaceValuePath('primary', 'mouthSmile.R')}`)
+      for (const time of [0, 500, 1000, 125, 500]) {
+        const frame = prepareRenderFrame(reopened, time).index.get(layer.id)!.model3d!.content!.instances.primary
+        pose.sample(frame)
+        expect((pose.getNode('n0') as SkinnedMesh).morphTargetInfluences).toEqual([.25, .5, .75, 1].map(value => value * time / 1000))
+        const expected = new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), Math.PI * 2 / 3 * time / 1000)
+        expect(pose.getNode('n4')!.quaternion.angleTo(expected)).toBeLessThan(1e-7)
+      }
+      const malformed = structuredClone(reopened)
+      const track = malformed.layers[0].model3d!.animation!.clips[0].tracks.find(item => item.target.endsWith('jointRotations.n4'))!
+      track.keyframes[0].value = { ...IDENTITY_QUATERNION, w: 0 }
+      expect(() => parseSceneJson(JSON.stringify(malformed), true)).toThrow(/quaternion/)
+      expect(() => applyModelPoseAtTime(current, 'primary', { joints: { n1: xyzDegreeRotation({ x: 0, y: 0, z: 30 }) }, face: {} }))
+        .toThrow(/conflicts with saved IK, face or native/)
+      const applied = applyModelPoseAtTime(current, 'primary', named)
+      expect(applied.layers[0].model3d!.content!.instances.primary.face?.values).toEqual(settings.values)
+      expect(clearModelJointOffset(applied, 'primary', 'n4').layers[0].model3d!.content!.instances.primary.jointRotations).toBeUndefined()
+      expect(original.layers[0].model3d).toBe(before)
+    } finally { pose.dispose(); session.close(); disposeModelTrees([prepared.root]) }
+  })
+
+  it('rejects stale, missing, duplicate and multiply owned targets', async () => {
+    const prepared = await prepare(), inventory = prepared.inventory
+    const base = withModelContent(modelDefaults('asset'), inventory)
+    const ik: ModelIkSettings = { tipId: 'n5', chainLength: 2, influence: 1,
+      targetOffset: { x: -.5, y: 0, z: .5 }, poleOffset: { x: 0, y: 1, z: 0 } }
+    try {
+      const set = (face: ModelFaceSettings) => withModelFace(base, 'primary', inventory, face)
+      const authored = set(settings)
+      const inst = authored.content!.instances.primary
+      expect(() => assertModelContent({ ...authored.content!, instances: { primary: { ...inst,
+        face: { ...inst.face!, assetRevision: 'a'.repeat(64) } } } })).toThrow(/stale face rig/)
+      expect(() => set({ ...settings, jaw: { nodeId: 'n0', axis: 'z', degrees: 90 } })).toThrow(/decoded/)
+      expect(() => set({ ...settings, values: { ...settings.values, eyeLookX: 2 } })).toThrow(/normalized/)
+      expect(() => set({ ...settings, morphs: { ...settings.morphs, 'mouthSmile.R': { nodeId: 'n0', index: 0 } } })).toThrow(/distinct morph/)
+      expect(() => set({ ...settings, morphs: { ...settings.morphs, 'mouthSmile.R': { nodeId: 'n0', index: 9 } } })).toThrow(/decoded/)
+      expect(() => withModelIk(authored, 'primary', inventory, ik)).toThrow(/owned by the saved IK/)
+      const withIk = withModelIk(base, 'primary', inventory, ik)
+      expect(() => withModelFace(withIk, 'primary', inventory, settings)).toThrow(/owned by the saved IK/)
+      base.content!.instances.primary.native = { clipId: 'c0', inMs: 0, outMs: 1000, speed: 1, loop: false,
+        mode: 'play', timeMs: 0, channels: inventory.clips[0].channels }
+      expect(() => set(settings)).toThrow(/native clip owns/)
+    } finally { disposeModelTrees([prepared.root]) }
+  })
+})
+
 describe('3D1–3D2 inspection and private PBR state', () => {
+  it('applies, reopens and exports a native Skin on the same authored mesh', async () => {
+    const original = scene()
+    const withBox = addPrimitive(data(), source.inventory, 'box', 'nativeBox')
+    original.layers[0].model3d = updatePrimitive(withBox, 'nativeBox', object => {
+      const resized = { ...object, name: 'Native Test Box', geometry: { kind: 'box' as const, width: 1, height: 2, depth: 1 } }
+      return { ...resized, uv: primitiveUvSource(resized, primitiveMeshSnapshot(resized.geometry)) }
+    })
+    const baseline = original.layers[0].model3d
+    const primitive = baseline.modeling!.objects[0]
+    const rest = createNativeSkin(primitiveMeshSnapshot(primitive.geometry))
+    const rig = { ...rest, lockedBoneIds: ['bone_tip'], bones: rest.bones.map(bone => bone.parentId ? bone : {
+      ...bone, poseDelta: { ...bone.poseDelta, rotation: { x: 0, y: 0, z: 90 } },
+    }) }
+    const authored = withNativeSkin(baseline, primitive.id, rig)
+    const session = new ItemDetailSession(original, 3, new AbortController().signal, 'box')
+    const content = session.animation!
+    content.registerInventory('asset', source.inventory)
+    const world = new ModelComposition(source, () => undefined)
+    try {
+      const command = session.prepareClipApply({ ...content.initial, layers: [{ ...content.layer, model3d: authored }] },
+        original, 3, session.document)!
+      const saved = command.execute(original)
+      const reopened = parseSceneJson(JSON.stringify(saved), true)
+      const model = reopened.layers[0].model3d!
+      expect(model.modeling!.objects[0].modifierStack).toEqual(authored.modeling!.objects[0].modifierStack)
+      expect(model.modeling!.objects[0].uv).toEqual(primitive.uv)
+      expect(command.undo(saved).layers[0]).toEqual(original.layers[0])
+      expect(() => assertModelWebPlaybackExport(reopened)).toThrow(/native Skin/)
+      const selection = { instanceId: PRIMITIVE_SELECTION_INSTANCE, nodeId: primitive.id }
+      const camera = { ...model.camera, projection: 'perspective' as const, orthoHeight: 2.8 }
+      world.configure(model, 320, 240, undefined, { camera, selection, nativeRigObjectId: primitive.id })
+      expect(world.projectSkeleton(PRIMITIVE_SELECTION_INSTANCE, 320, 240).joints).toHaveLength(4)
+      expect(world.measure(selection)!.selected.width).toBeCloseTo(2)
+      expect(world.measure(selection)!.selected.height).toBeCloseTo(1)
+      world.configure(model, 320, 240)
+      expect(world.projectSkeleton(PRIMITIVE_SELECTION_INSTANCE, 320, 240).joints).toHaveLength(0)
+      expect(world.inspectGlb(model).geometryNotes?.join()).toContain('baked into the exported mesh pose')
+      const glb = await world.exportGlb(), view = new DataView(glb.buffer, glb.byteOffset, glb.byteLength)
+      const json = JSON.parse(new TextDecoder().decode(glb.subarray(20, 20 + view.getUint32(12, true))))
+      expect(json.nodes.find((node: { name?: string }) => node.name === 'Native Test Box')).toMatchObject({ mesh: expect.any(Number) })
+      expect(json.nodes.find((node: { name?: string }) => node.name === 'Native Test Box').skin).toBeUndefined()
+    } finally { world.dispose(); session.close() }
+  })
   it('exports authored output camera and scene without editor overlays', async () => {
     const world = new ModelComposition(source, () => undefined)
     try {
@@ -154,6 +365,63 @@ describe('3D1–3D2 inspection and private PBR state', () => {
   })
 })
 describe('3D3 native clips, skeleton-safe independent absolute sampling', () => {
+  it('saves one revision-bound IK chain and replays the same pose as the temporary preview', async () => {
+    const gltf = await new GLTFLoader().parseAsync(animatedModelBytes(true), '')
+    const prepared = prepareModelSource(gltf.scene, gltf.animations, gltf.parser, 'b'.repeat(64))
+    const pose = new ModelPose(prepared)
+    const original = emptyScene(), layer = newModelLayer('bound', 'asset')
+    const model = withModelContent(layer.model3d!, prepared.inventory)
+    const ik: ModelIkSettings = { tipId: 'n4', chainLength: 2, influence: 1,
+      targetOffset: { x: -.35, y: 0, z: .3 }, poleOffset: { x: 0, y: 0, z: 1 } }
+    model.content!.instances.primary.native = { clipId: 'c0', inMs: 0, outMs: 1000, speed: 1, loop: false,
+      mode: 'play', timeMs: 0, channels: prepared.inventory.clips[0].channels }
+    original.layers = [{ ...layer, model3d: model }]
+    const session = new ItemDetailSession(original, 9, new AbortController().signal, layer.id)
+    const content = session.animation!
+    content.registerInventory('asset', prepared.inventory)
+    try {
+      const snapshot = JSON.stringify(original)
+      const next = withModelIk(model, 'primary', prepared.inventory, ik)
+      const draft = { ...content.initial, layers: [{ ...content.layer, model3d: next }] }
+      const saved = session.prepareClipApply(draft, original, 9, session.document)!.execute(original)
+      const reopened = parseSceneJson(JSON.stringify(saved), true)
+      expect(reopened.layers[0].model3d?.content?.instances.primary.rig).toEqual(next.content!.instances.primary.rig)
+      expect(() => assertModelWebPlaybackExport(original)).not.toThrow()
+      expect(() => assertModelWebPlaybackExport(reopened)).toThrow(/saved 3D IK/)
+      expect(undoHistory(pushHistory(initHistory(original), saved)).present).toBe(original)
+      const tip = () => pose.getNode('n4')!.getWorldPosition(new Vector3())
+      const preview = { instanceId: 'primary', revision: prepared.inventory.revision, rotations: {}, morphWeights: {}, ik }
+      let first: Vector3 | undefined
+      for (const time of [500, 900, 100, 500]) {
+        const before = prepareRenderFrame(original, time).index.get(layer.id)!.model3d!.content!.instances.primary
+        const after = prepareRenderFrame(reopened, time).index.get(layer.id)!.model3d!.content!.instances.primary
+        pose.sample(before)
+        const fk = tip()
+        expect(pose.sample(before, 0, true, 'primary', undefined, preview)?.status).toBe('reached')
+        const previewTip = tip()
+        expect(previewTip.distanceTo(fk)).toBeGreaterThan(.1)
+        expect(pose.sample(after)?.status).toBe('reached')
+        expect(tip().distanceTo(previewTip)).toBeLessThan(1e-6)
+        pose.sample(after, 0, true, 'primary', undefined, preview)
+        expect(tip().distanceTo(previewTip)).toBeLessThan(1e-6)
+        pose.sample(after, 0, true, 'primary', undefined, { ...preview, ik: { ...ik, influence: 0 } })
+        expect(tip().distanceTo(fk)).toBeLessThan(1e-6)
+        if (!first) first = previewTip
+        else if (time === 500) expect(previewTip.distanceTo(first)).toBeLessThan(1e-6)
+      }
+      const unsupported = structuredClone(next.content!.instances.primary)
+      unsupported.nodes.n1.scale.x = 2
+      expect(pose.sample(unsupported, 0, true)?.status).toBe('unsupported-transform')
+      expect(() => pose.sample(unsupported)).toThrow(/uniform/)
+      expect(() => withModelIk(model, 'primary', { ...prepared.inventory, revision: 'c'.repeat(64) }, ik)).toThrow(/bound/)
+      const stale = structuredClone(next)
+      stale.content!.instances.primary.revision = 'c'.repeat(64)
+      expect(() => validateModel(stale)).toThrow(/stale 3D IK/)
+      expect(withModelIk(next, 'primary', prepared.inventory, null).content!.instances.primary.rig).toBeUndefined()
+      expect(JSON.stringify(original)).toBe(snapshot)
+    } finally { session.close(); pose.dispose(); disposeModelTrees([prepared.root]) }
+  })
+
   it('loads native clips through the real resource service and retains inventory', async () => {
     const service=new ModelAssetService(), bytes=new Uint8Array(animatedModelBytes()), pin=await service.acquire({id:'asset',type:'model3d',name:'native',url:`data:model/gltf+json;base64,${btoa(String.fromCharCode(...Array.from(bytes)))}`})
     try { expect(pin.value.inventory!.clips[0].durationMs).toBe(1000); expect(pin.value.inventory!.revision).toMatch(/^[a-f0-9]{64}$/) }

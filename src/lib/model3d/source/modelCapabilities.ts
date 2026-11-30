@@ -18,3 +18,18 @@ export function assertModelLayer(layer: Layer, layers: Layer[]): void {
 export function assertModelPlaybackExport(scene: Pick<ChronoScene, 'layers'>): void {
   if (scene.layers.some(layer => layer.type === 'model3d')) throw new Error('Boxed 3D is not supported by basic/native runtime or standalone HTML export. Use Web Player Scene (JSON) for browser playback, or export raster output.')
 }
+
+/** Released Web Players predate saved 3D IK, face controls and authored Skin. Refuse a playback artifact that
+ * would reopen as an unposed model. Portable editor source remains valid. */
+export function assertModelWebPlaybackExport(scene: Pick<ChronoScene, 'layers'>): void {
+  const savedIk = scene.layers.some(layer => Object.values(layer.model3d?.content?.instances ?? {}).some(instance => instance.rig))
+  const nativeSkin = scene.layers.some(layer => layer.model3d?.modeling?.objects.some(object => object.modifierStack))
+  if (scene.layers.some(layer => Object.values(layer.model3d?.content?.instances ?? {}).some(instance => instance.face)))
+    throw new Error('Web Player Scene does not support saved face controls. Save a portable editor project or export raster output.')
+  if (scene.layers.some(layer => Object.values(layer.model3d?.content?.instances ?? {}).some(instance => Object.keys(instance.jointRotations ?? {}).length)))
+    throw new Error('Web Player Scene does not support authored 3D joint pose controls. Save a portable editor project or export raster output.')
+  if (scene.layers.some(layer => Object.values(layer.model3d?.content?.instances ?? {}).some(instance => instance.meshSkins && Object.keys(instance.meshSkins).length)))
+    throw new Error('Web Player Scene does not support imported Loop FK. Save a portable editor project or export the current GLB pose.')
+  if (nativeSkin) throw new Error('Web Player Scene does not support native Skin. Save a portable editor project or export raster output.')
+  if (savedIk) throw new Error('Web Player Scene does not support saved 3D IK. Save a portable editor project or export raster output.')
+}

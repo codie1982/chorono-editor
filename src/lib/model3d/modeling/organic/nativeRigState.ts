@@ -1,3 +1,4 @@
+import type { ModifierRecord } from '../../../modifiers/types'
 import type { PrimitiveObject } from '../poly/primitiveSource'
 import type { ModelNodeInfo } from '../../content/types'
 import type { NativeSkinSource } from './nativeSkinSource'
@@ -5,7 +6,7 @@ import type { NativeSkinSource } from './nativeSkinSource'
  * model validation; IDs remain scoped to the supplied object. Legacy M48
  * records cannot own Skin and need no synthetic conversion here. */
 export function nativeSkinRecord(object?: PrimitiveObject) {
-  return object?.modifierStack?.modifiers.slice().reverse().find(row => row.type === 'skin' && row.enabled)
+  return object?.modifierStack?.modifiers.findLast((row): row is ModifierRecord & { settings: { source: NativeSkinSource } } => row.type === 'skin' && row.enabled)
 }
 /** Adapt native rest bones to the existing hierarchy-only Skeleton panel.
  * Positions use local metres, rotations XYZ degrees, scale1. This does not

@@ -1,3 +1,11 @@
+import { IMPORTED_LOOP_PLANAR_DEVIATION } from '../modeling/organic/importedSkinSource'
+import { importedMeshIn, importedRigTopology } from './importedRigTopology'
+import { closedEdgeLoops } from '../modeling/poly/closedEdgeLoops'
+import type { BakedCharacterFrame } from '../character/bakedCharacter'
+import { captureSkinWeightVertices } from './captureSkinWeightVertices'
+import { projectNativeSkeleton } from '../inspection/projectNativeSkeleton'
+import { nativeSkinRecord } from '../modeling/organic/nativeRigState'
+import type { NativeSkinSource } from '../modeling/organic/nativeSkinSource'
 import { inspectModelTextureOutput } from './inspectModelTextureOutput'
 import { ModelParticleView } from '../simulation/ModelParticleView'
 import { importedUvChannels } from '../uv/importedUvChannels'
@@ -7,14 +15,11 @@ import { modelReprojectionKey } from './modelReprojectionBinding'
 import type { ReprojectPort, TextureReprojectionSurface } from '../texture/reproject/textureReprojection'
 import { NativeShapeScene } from '../modeling/creation/NativeShapeScene'
 import { SHAPE_SELECTION_INSTANCE } from '../modeling/creation/nativeShapeSource'
-import { nativeGlbGeometryNotes, nativeShapeGlbBlockers } from './modelGlbReport'
-import { projectNativeSkeleton } from '../inspection/projectNativeSkeleton'
-import { nativeSkinRecord } from '../modeling/organic/nativeRigState'
-import type { NativeSkinSource } from '../modeling/organic/nativeSkinSource'
+import { nativeShapeGlbBlockers } from './modelGlbReport'
 import { evaluatePolyObject } from '../modeling/poly/evaluatePolyObject'
 import type { MeshBakeMode } from '../texture/bake/textureBakeSource'
 import { AmbientLight, Box3, Box3Helper, Color, DirectionalLight, Group, Line, MathUtils, Mesh, OrthographicCamera, PerspectiveCamera, Points, Raycaster, Scene, Vector2, Vector3, SkinnedMesh, WebGLRenderer, type Camera, type Material, type Object3D, type Texture } from 'three'
-import { inspectGlbMaterials, type GlbTextureNotice, type ModelGlbReport } from './modelGlbReport'
+import { nativeGlbGeometryNotes, inspectGlbMaterials, type GlbTextureNotice, type ModelGlbReport } from './modelGlbReport'
 import { inspectGlbUvLayouts } from '../uv/pack/glbUvLayouts'
 import { clone as cloneSkeleton } from 'three/addons/utils/SkeletonUtils.js'
 import { editorResourceBudget, type ResourceReservation } from '../../resources/budget'
@@ -22,7 +27,7 @@ import { rectInsideRect, rectIntersectsRect, rectInsideCircle, rectIntersectsCir
 import type { SelectionRegion } from '../../selection/selectionGesture'
 import type { Model3DData, Model3DResource } from '../types'
 import type { ModelGizmo, ModelInspection, ModelJointPoint, ModelResourceLookup, ModelRigProjection, ModelSelection, ModelTextureSurfaceTarget, ModelUvFaceTarget, ModelWorldBounds, ModelWorldMeasurement } from '../inspection/types'
-import type { ModelRigGuidePoints } from './applyModelRigPreview'
+import type { ModelRigGuidePoints } from './applyModelIk'
 import type { ModelPreparedSource } from '../resources/modelInventory'
 import { captureTextureBake } from './captureTextureBake'
 import type { TextureFaceHit, TextureFaceIdSource } from '../texture/textureFaceIds'
@@ -59,7 +64,7 @@ export class ModelComposition {
   private readonly key = new DirectionalLight(0xffffff)
   private readonly perspective = new PerspectiveCamera()
   private readonly orthographic = new OrthographicCamera()
-  private readonly poses = new Map<string, { source: ModelPreparedSource; pose: ModelPose }>()
+  private readonly poses = new Map<string, { source: ModelPreparedSource; pose: ModelPose; rigGuides?: ModelRigGuidePoints }>()
   private readonly selection = new Box3Helper(new Box3(), 0xfb923c)
   private readonly extraSelections: Box3Helper[] = []
   private readonly selectionOutline = new ModelSelectionOutline()
@@ -81,13 +86,19 @@ export class ModelComposition {
   }
   /** Prepare CPU state only, with no native render allocation or clock. Missing
    * resources/revisions fail explicitly rather than silently omitting a model. */
-  configure(data: Model3DData, width: number, height: number, lookup?: ModelResourceLookup, inspection?: ModelInspection, requireTextureImages = lookup?.requireTextureImages, sampling: ModelTextureSampling = 'atlas'): void {
+  configure(data: Model3DData, width: number, height: number, lookup?: ModelResourceLookup, inspection?: ModelInspection, requireTextureImages = lookup?.requireTextureImages, sampling: ModelTextureSampling = 'atlas', bakedFrame?: BakedCharacterFrame): void {
     this.particles.configure(lookup?.simulationFrames)
     const shadows = sceneShadowsEnabled(data, !!inspection)
     const stacks = modelTextureStackContext(data.textureSets?.sets, lookup?.imageForAsset, requireTextureImages, sampling)
     const entries = data.content ? Object.entries(data.content.instances) : [['primary', undefined] as const]
+    if (bakedFrame && (entries.length !== 1 || !data.content?.instances.primary || inspection))
+      throw new Error('A baked frame requires one isolated character without editor inspection overrides.')
     const keep = new Set(entries.map(([id]) => id))
     for (const [id, old] of Array.from(this.poses)) if (!keep.has(id)) { old.pose.dispose(); this.poses.delete(id) }
+    this.placement.position.set(data.position.x, data.position.y, data.position.z)
+    this.placement.rotation.set(...(['x', 'y', 'z'] as const).map(k => MathUtils.degToRad(data.rotation[k])) as [number, number, number])
+    if (data.content?.turntable.enabled) this.placement.rotation.y += MathUtils.degToRad(data.content.turntable.speed * (data.content.timeMs ?? 0) / 1000)
+    this.placement.scale.setScalar(data.scale)
     for (const [id, instance] of entries) {
       const resource = instance && id !== 'primary' ? lookup?.(instance.assetId) : undefined
       const source = id === 'primary' ? this.primary : resource && this.sourceFor(resource)
@@ -95,22 +106,20 @@ export class ModelComposition {
       let working = this.poses.get(id)
       if (working && working.source !== source) { working.pose.dispose(); this.poses.delete(id); working = undefined }
       if (!working) { working = { source, pose: new ModelPose(source) }; this.poses.set(id, working); working.pose.attachTo(this.placement) }
-      working.pose.sample(instance, data.content?.explode ?? 0, !!inspection, id, stacks)
+      if (bakedFrame && instance) {
+        working.pose.sampleBaked(instance, bakedFrame, stacks)
+        working.rigGuides = undefined
+      } else working.rigGuides = working.pose.sample(instance, data.content?.explode ?? 0, !!inspection, id, stacks, inspection?.rigPreview,
+        inspection?.importedRig?.rest && inspection.importedRig.target.instanceId === id ? inspection.importedRig.target : undefined)
       working.pose.setInspectionIsolation(inspection?.isolated && new Set(inspection.isolated.filter(s => s.instanceId === id).map(s => s.nodeId)))
       working.pose.setShadows(shadows)
     }
-    const nativeObject = inspection?.nativeRig && data.modeling?.objects.find(object => object.id === inspection.nativeRig!.objectId)
-    const nativeRow = nativeSkinRecord(nativeObject || undefined)
-    this.nativeRig = nativeObject && nativeRow && nativeRow.id === inspection?.nativeRig?.modifierId ? { objectId: nativeObject.id, source: nativeRow.settings.source as NativeSkinSource } : undefined
+    const nativeObject = data.modeling?.objects.find(object => object.id === inspection?.nativeRigObjectId)
+    const nativeSource = nativeSkinRecord(nativeObject)?.settings.source
+    this.nativeRig = nativeSource && nativeObject ? { objectId: nativeObject.id, source: nativeSource } : undefined
     this.shapes.configure(data.shapes, !!inspection, inspection?.isolated && new Set(inspection.isolated.filter(s => s.instanceId === SHAPE_SELECTION_INSTANCE).map(s => s.nodeId)))
     this.primitives.configure(data.modeling, shadows, !!inspection, stacks)
     this.primitives.setInspectionIsolation(inspection?.isolated && new Set(inspection.isolated.filter(s => s.instanceId === PRIMITIVE_SELECTION_INSTANCE).map(s => s.nodeId)))
-    this.placement.position.set(data.position.x, data.position.y, data.position.z)
-    this.placement.rotation.set(...(['x', 'y', 'z'] as const).map(k => MathUtils.degToRad(data.rotation[k])) as [number, number, number])
-    if (data.content?.turntable.enabled) this.placement.rotation.y += MathUtils.degToRad(data.content.turntable.speed * (data.content.timeMs ?? 0) / 1000)
-    this.placement.scale.setScalar(data.scale)
-    const preview = inspection?.rigPreview
-    this.rigGuides = preview ? this.poses.get(preview.instanceId)?.pose.applyRigPreview(preview) : undefined
     const selected = inspection?.selections ?? (inspection?.selection ? [inspection.selection] : [])
     this.sceneObjects.configure(data.sceneObjects?.objects ?? [], inspection && {
       outputAspect: inspection.outputAspect ?? width / height, viewedId: inspection.viewedSceneObjectId,
@@ -184,8 +193,21 @@ export class ModelComposition {
     })
     this.scene.environment = studio ?? null
     this.scene.environmentIntensity = intensity
+    const rest = this.currentInspection?.importedRig
+    const original = rest?.rest ? this.uvMesh(rest.target) : undefined
+    // Borrow material/UV buffers for one draw. A plain Mesh shows decode-time
+    // positions, ahead of imported skeletal deformation and morphs.
+    const proxy = original && visibleInHierarchy(original) ? new Mesh(original.geometry, original.material) : undefined
+    if (proxy && original) {
+      proxy.matrixAutoUpdate = false
+      proxy.matrix.copy(original.matrixWorld)
+      this.scene.add(proxy)
+      proxy.updateMatrixWorld(true)
+      original.visible = false
+    }
     try { return paint(this.scene, this.camera) }
     finally {
+      if (proxy && original) { proxy.removeFromParent(); original.visible = true }
       this.ambient.intensity = ambient
       this.key.intensity = key
       directional.forEach((light, index) => { light.intensity = intensities[index] })
@@ -275,11 +297,30 @@ export class ModelComposition {
     return node && topology && visibleInHierarchy(node) && !frozenInHierarchy(node)
       ? new PrimitivePolyView(node, this.camera, topology, width, height, this.currentInspection?.polyXray) : null
   }
+  /** Detach visible posed vertices from the selected native Skin mesh. */
+  captureSkinWeights(id: string, width: number, height: number) {
+    const mesh = this.primitives.getNode(id), topology = this.primitives.getTopology(id)
+    return mesh && topology && visibleInHierarchy(mesh) && !frozenInHierarchy(mesh)
+      ? captureSkinWeightVertices(this.placement, mesh, topology, this.camera, width, height) : []
+  }
+  /** Borrow bind topology and reuse the viewport picker for a selected GLB primitive. */
+  private importedPolyView(width: number, height: number) {
+    const target = this.currentInspection?.importedRig?.target
+    if (!target?.meshId || !this.currentInspection?.importedRig?.rest) return undefined
+    const mesh = this.uvMesh(target)
+    const original = importedMeshIn(this.poses.get(target.instanceId)?.source.root, target.nodeId, target.meshId)
+    const topology = original && importedRigTopology(original.geometry, true)
+    if (!mesh || !topology || !visibleInHierarchy(mesh) || frozenInHierarchy(mesh)) return undefined
+    return { view: new PrimitivePolyView(mesh, this.camera, topology.mesh, width, height), topology: topology.mesh }
+  }
+
   /** Project plain-data logical components to CSS pixels. */
-  projectPoly(id: string, width: number, height: number): PolyProjection | null { return this.polyView(id, width, height)?.project(this.currentInspection?.polySnapMidpoints) ?? null }
+  projectPoly(id: string, width: number, height: number): PolyProjection | null { return (this.importedPolyView(width, height)?.view ?? this.polyView(id, width, height))?.project(this.currentInspection?.polySnapMidpoints) ?? null }
   /** Pick one logical component; view-only and never enters render output. */
   pickPoly(id: string, mode: PolySelectionMode, x: number, y: number, width: number, height: number): string | null {
-    return this.polyView(id, width, height)?.pick(mode, x, y) ?? null
+    const imported = this.importedPolyView(width, height)
+    return imported ? imported.view.pick('edge', x, y, new Set(closedEdgeLoops(imported.topology, IMPORTED_LOOP_PLANAR_DEVIATION).keys()))
+      : this.polyView(id, width, height)?.pick(mode, x, y) ?? null
   }
   /** Query projected components of one visible editable mesh without writing source. */
   selectPolyRegion(id: string, mode: PolySelectionMode, region: SelectionRegion, containment: SelectionContainMode, width: number, height: number): string[] {
@@ -298,6 +339,13 @@ export class ModelComposition {
     }
     const instance = this.poses.get(instanceId)
     if (!instance) return { joints: [] }
+    const native = this.currentInspection?.importedRig
+    const mesh = native?.target.instanceId === instanceId && native.source ? this.uvMesh(native.target) : undefined
+    const local = mesh && native?.source && visibleInHierarchy(mesh)
+      ? projectNativeSkeleton(native.source, mesh.matrixWorld, this.camera, width, height) : undefined
+    // The loop picker shows the bind mesh, so omit the original posed guides
+    // until capture ends. This also keeps dense face and finger rigs off the loop overlay.
+    if (native?.rest && native.target.instanceId === instanceId) return local ?? { joints: [] }
     const points: ModelJointPoint[] = [], position = new Vector3()
     for (const { id, kind } of instance.source.inventory.nodes) {
       if (kind !== 'Bone') continue
@@ -316,8 +364,8 @@ export class ModelComposition {
       if (!Number.isFinite(position.z) || position.z < -1 || position.z > 1) return undefined
       return { x: (position.x + 1) * width / 2, y: (1 - position.y) * height / 2 }
     }
-    const guides = this.currentInspection?.rigPreview?.instanceId === instanceId ? this.rigGuides : undefined
-    return { joints: points, target: guide(guides?.target), pole: guide(guides?.pole) }
+    const guides = instance.rigGuides
+    return { joints: local ? [...points, ...local.joints] : points, fkHelpers: local?.fkHelpers, target: guide(guides?.target), pole: guide(guides?.pole), ikStatus: guides?.status }
   }
   /** Ray hit returns the closest imported ancestor, including meshes nested in
    * a multi-primitive node. Helpers and invisible branches are excluded. */
@@ -556,6 +604,7 @@ export class ModelComposition {
   dispose(): void {
     this.poses.forEach(v => v.pose.dispose()); this.poses.clear()
     for (const helper of [this.selection, ...this.extraSelections]) { helper.geometry.dispose(); (Array.isArray(helper.material) ? helper.material : [helper.material]).forEach(m => m.dispose()) }
+    this.nativeRig = undefined
     this.primitives.dispose()
     this.shapes.dispose()
     this.particles.dispose()

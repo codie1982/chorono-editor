@@ -9,21 +9,21 @@ import { DesktopMenuSlot } from '@/components/desktop/DesktopMenuBar'
 import { useInactiveSurface } from '@/components/ui/useInactiveSurface'
 import type { PanelRegistry } from '@/components/dock/registry'
 import { useDockLayout } from '@/components/dock/useDockLayout'
-import { createMaterialPair, createModelPanelLayout, findMaterialPair, migrateMaterialDock, modelPanelOrder,
-  MATERIAL_PREVIEW_RATIO, MODEL_PANEL_STORAGE_KEY, REQUIRED_MATERIAL_PANELS, REQUIRED_MODEL_PANELS } from './modelPanelLayout'
-import type { ModelWorkspace } from './modelWorkspaces'
+import { createMaterialPair, createModelPanelLayout, findMaterialPair, migrateMaterialDock, modelDockProfile, modelPanelOrder,
+  MATERIAL_PREVIEW_RATIO, MODEL_PANEL_STORAGE_KEY, REQUIRED_MATERIAL_PANELS, REQUIRED_MODEL_PANELS, type ModelDockLayout } from './modelPanelLayout'
 import styles from '../ItemDetailWorkspace.module.css'
 
 /** Owns only the 3D editor's local arrangement. Source edits and selections
  * live in the model detail workspace; layout changes never enter scene Undo. */
-export function ModelPanelDock({ registry, focused, workspace, desktop, panelRequest }: { registry: PanelRegistry; focused: boolean; workspace: ModelWorkspace; desktop?: boolean; panelRequest?: { panel: string } }) {
-  const ids = modelPanelOrder(workspace)
-  const material = workspace === 'material'
+export function ModelPanelDock({ registry, focused, layout, desktop, panelRequest }: { registry: PanelRegistry; focused: boolean; layout: ModelDockLayout; desktop?: boolean; panelRequest?: { panel: string } }) {
+  const ids = modelPanelOrder(layout)
+  const material = layout === 'material'
   const required: readonly string[] = material ? REQUIRED_MATERIAL_PANELS : REQUIRED_MODEL_PANELS
-  const createDefault = useCallback(() => createModelPanelLayout(workspace), [workspace])
+  const createDefault = useCallback(() => createModelPanelLayout(layout), [layout])
+  const profile = modelDockProfile(layout)
   const dock = useDockLayout(ids, {
     // The first Simulation layout predates its separate systems shelf.
-    storageKey: `${MODEL_PANEL_STORAGE_KEY}.${workspace === 'simulation' ? 'simulation-workspace' : workspace}`, createDefault,
+    storageKey: `${MODEL_PANEL_STORAGE_KEY}.${layout === 'simulation' ? 'simulation-workspace' : profile}`, createDefault,
     requiredPanelIds: required, migrateSaved: material ? migrateMaterialDock : undefined,
   })
   const ref = useRef<HTMLDivElement>(null)
@@ -38,7 +38,7 @@ export function ModelPanelDock({ registry, focused, workspace, desktop, panelReq
     observer.observe(host)
     return () => observer.disconnect()
   }, [])
-  const windows = useDockPanelWindows(`model-${workspace}`, !!desktop && !focused)
+  const windows = useDockPanelWindows(`model-${profile}`, !!desktop && !focused)
   const dockedLayout = dockedPanelLayout(dock.layout, windows)
   const visiblePanels = ids.filter(id => !!findLeafOfPanel(dockedLayout, id))
   const hasViewport = visiblePanels.includes('viewport')

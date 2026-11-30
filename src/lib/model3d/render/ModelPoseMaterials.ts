@@ -1,3 +1,5 @@
+import { ModelImportedSkinGeometry } from './ModelImportedSkinGeometry'
+import { assertImportedSkinInventory } from '../modeling/organic/importedSkinSource'
 import { Mesh, MeshPhysicalMaterial, MeshStandardMaterial, SRGBColorSpace, TangentSpaceNormalMap, type BufferGeometry, type Material, type Object3D, type Texture } from 'three'
 import { editorResourceBudget, type ResourceReservation } from '../../resources/budget'
 import { assertImportedMaterialBindings } from '../content/assertInstanceInventory'
@@ -45,6 +47,7 @@ export class ModelPoseMaterials {
   private copies = new Map<Material, Map<string, MaterialCopy>>()
   private readonly graphTextures: ModelGraphTextures
   private readonly geometries = new ModelPoseUvGeometry()
+  private readonly skins = new ModelImportedSkinGeometry()
 
   constructor(private readonly source: ModelPreparedSource, root: Object3D) {
     this.graphTextures = new ModelGraphTextures(source.textures)
@@ -58,7 +61,8 @@ export class ModelPoseMaterials {
 
   /** Apply one absolute sample. Stage variant materials and derived geometry
    * before switching mesh references, so original imports stay immutable. */
-  sample(instance?: ModelContentInstance, instanceId = 'primary', stacks?: ModelTextureStackContext): void {
+  sample(instance?: ModelContentInstance, instanceId = 'primary', stacks?: ModelTextureStackContext, rest?: { nodeId: string; meshId?: string }): void {
+    if (instance?.meshSkins) assertImportedSkinInventory(instance, this.source.inventory)
     if (instance?.materialBindings) assertImportedMaterialBindings(instance, this.source.inventory)
     if (instance?.meshUvs || instance?.materialUvBindings) assertImportedUvInventory(instance, this.source.inventory)
     const next = new Map<Material, Map<string, MaterialCopy>>()
@@ -153,12 +157,16 @@ export class ModelPoseMaterials {
               throw new Error(`Material UV binding requires UV${set} on its mesh.`)
           }
         })
-        return { mesh, material: wasArray ? resolved : resolved[0], geometry: renderGeometry }
+        const skin = binding && instance?.meshSkins?.[binding.ownerId]?.[binding.meshId]
+        const restMesh = rest && rest.nodeId === binding?.ownerId && rest.meshId === binding?.meshId
+        return { mesh, material: wasArray ? resolved : resolved[0],
+          geometry: skin && !restMesh ? this.skins.resolve(mesh, geometry, renderGeometry, skin) : renderGeometry }
       })
       for (const sample of Array.from(prepared.values())) this.applyCopy(sample)
       for (const { mesh, material, geometry } of updates) { mesh.material = material; mesh.geometry = geometry }
     } catch (error) {
       for (const copy of Array.from(staged)) this.release(copy)
+      this.skins.finishSample(false)
       this.geometries.finishSample(false)
       this.graphTextures.finishSample(false)
       throw error
@@ -166,6 +174,7 @@ export class ModelPoseMaterials {
     for (const [original, byId] of Array.from(this.copies))
       for (const [key, copy] of Array.from(byId)) if (!next.get(original)?.has(key)) this.release(copy)
     this.copies = next
+    this.skins.finishSample(true)
     this.geometries.finishSample(true)
     this.graphTextures.finishSample(true)
   }
@@ -240,6 +249,7 @@ export class ModelPoseMaterials {
   dispose(): void {
     for (const byId of Array.from(this.copies.values())) for (const copy of Array.from(byId.values())) this.release(copy)
     this.copies.clear()
+    this.skins.finishSample(true)
     this.geometries.dispose()
     this.graphTextures.dispose()
   }

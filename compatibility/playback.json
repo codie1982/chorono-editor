@@ -6,7 +6,11 @@
     "web-hdr": "HDR display output",
     "particle-simulation-v1": "Versioned SI particle graph and CHPTCL01 playback",
     "editable-poly-3d": "Editable polygon mesh source v5/v6",
-    "native-shapes-3d": "Native parametric Shape curves source v6"
+    "native-shapes-3d": "Native parametric Shape curves source v6",
+    "boxed-3d-face-controls": "Saved or keyed facial bone and morph controls on GLB/glTF model layers",
+    "boxed-3d-joint-poses": "Local quaternion pose controls and clips on GLB/glTF model layers",
+    "boxed-3d-loop-fk": "Editor-authored bind-space loop FK skin on GLB/glTF model primitives",
+    "character-package-v1": "Standalone Character Package with baked local joint and morph clips"
   },
   "targets": {
     "player": {
@@ -19,7 +23,11 @@
           "web-hdr": "unsupported",
           "particle-simulation-v1": "unsupported",
           "editable-poly-3d": "unsupported",
-          "native-shapes-3d": "unsupported"
+          "native-shapes-3d": "unsupported",
+          "boxed-3d-face-controls": "unsupported",
+          "boxed-3d-joint-poses": "unsupported",
+          "boxed-3d-loop-fk": "unsupported",
+          "character-package-v1": "unsupported"
         },
         "0.2.0": {
           "web-player-json": "supported",
@@ -27,7 +35,11 @@
           "web-hdr": "conditional",
           "particle-simulation-v1": "unsupported",
           "editable-poly-3d": "unsupported",
-          "native-shapes-3d": "unsupported"
+          "native-shapes-3d": "unsupported",
+          "boxed-3d-face-controls": "unsupported",
+          "boxed-3d-joint-poses": "unsupported",
+          "boxed-3d-loop-fk": "unsupported",
+          "character-package-v1": "unsupported"
         }
       }
     },
@@ -41,7 +53,11 @@
           "web-hdr": "unsupported",
           "particle-simulation-v1": "unsupported",
           "editable-poly-3d": "unsupported",
-          "native-shapes-3d": "unsupported"
+          "native-shapes-3d": "unsupported",
+          "boxed-3d-face-controls": "unsupported",
+          "boxed-3d-joint-poses": "unsupported",
+          "boxed-3d-loop-fk": "unsupported",
+          "character-package-v1": "unsupported"
         },
         "0.2.0": {
           "web-player-json": "supported",
@@ -49,7 +65,11 @@
           "web-hdr": "conditional",
           "particle-simulation-v1": "unsupported",
           "editable-poly-3d": "unsupported",
-          "native-shapes-3d": "unsupported"
+          "native-shapes-3d": "unsupported",
+          "boxed-3d-face-controls": "unsupported",
+          "boxed-3d-joint-poses": "unsupported",
+          "boxed-3d-loop-fk": "unsupported",
+          "character-package-v1": "unsupported"
         }
       }
     },
@@ -63,7 +83,11 @@
           "web-hdr": "unsupported",
           "particle-simulation-v1": "unsupported",
           "editable-poly-3d": "unsupported",
-          "native-shapes-3d": "unsupported"
+          "native-shapes-3d": "unsupported",
+          "boxed-3d-face-controls": "unsupported",
+          "boxed-3d-joint-poses": "unsupported",
+          "boxed-3d-loop-fk": "unsupported",
+          "character-package-v1": "unsupported"
         }
       }
     },
@@ -77,7 +101,11 @@
           "web-hdr": "unsupported",
           "particle-simulation-v1": "unsupported",
           "editable-poly-3d": "unsupported",
-          "native-shapes-3d": "unsupported"
+          "native-shapes-3d": "unsupported",
+          "boxed-3d-face-controls": "unsupported",
+          "boxed-3d-joint-poses": "unsupported",
+          "boxed-3d-loop-fk": "unsupported",
+          "character-package-v1": "unsupported"
         }
       }
     },
@@ -91,7 +119,11 @@
           "web-hdr": "unsupported",
           "particle-simulation-v1": "unsupported",
           "editable-poly-3d": "unsupported",
-          "native-shapes-3d": "unsupported"
+          "native-shapes-3d": "unsupported",
+          "boxed-3d-face-controls": "unsupported",
+          "boxed-3d-joint-poses": "unsupported",
+          "boxed-3d-loop-fk": "unsupported",
+          "character-package-v1": "unsupported"
         }
       }
     }

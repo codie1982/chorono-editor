@@ -62,7 +62,10 @@ import { modelViewportViewMenu, type ModelViewportContextActions } from './model
 import { ModelObjectArrayPreview } from './ModelObjectArrayPreview'
 import type { ModelObjectArrayPlan } from '@/lib/model3d/modeling/object-tools/modelObjectArray'
 import type { ModelAxisSnap } from '@/lib/model3d/modeling/object-tools/modelAxisSnap'
-import { ModelRigOverlay } from './rig/ModelRigWorkspace'
+import { useModelWeightPaint, type ModelWeightPaint } from './rig/useModelWeightPaint'
+import { ModelWeightPaintLegend, ModelWeightPaintOverlay } from './rig/ModelWeightPaintOverlay'
+import type { SkinScreenVertex } from '@/lib/model3d/modeling/organic/nativeWeightBrush'
+import { ModelRigDiagnostic, ModelRigOverlay } from './rig/ModelRigWorkspace'
 import type { ModelRigProjection } from '@/lib/model3d/inspection/types'
 import type { ModelRigPreview } from '@/lib/model3d/rig/modelRigPreview'
 import { uvComponentIds } from '@/lib/model3d/uv/uvTopology'
@@ -80,7 +83,7 @@ const componentSelectionTools = MODEL_VIEWPORT_TOOLS.filter(({ id }) => id === '
 export function ModelViewport({ model, resource, lookup, selection, selections, isolated, onSelect, onSelectMany, pane, onPaneChange, controls, index, onUseView, workspace,
   onMeasurementChange, sourceDisabled, onSelectAll, onDeleteSelected, onOpenContextMenu, onOpenMeshContextMenu, onSelectAllComponents,
   addAssets, candidate, onCandidate, canAddPrimitive, canAddModel, canAddSceneObject, onCreated, onCreationActive, onAddModel, onAddCamera, onAddLight, editSelection, onEditPick, onExitEditMode, outputAspect = 1,
-  desktop, desktopSceneTools, toolsHost, modelingContext, contextLabel, rigInstanceId, rigPreview, nativeRig, uvPreview, uvSelection, uvGizmo, surfacePaint, textureFacePick }: {
+  desktop, desktopSceneTools, toolsHost, modelingContext, contextLabel, rigView, rigInstanceId, rigPreview, nativeRig, uvPreview, uvSelection, uvGizmo, surfacePaint, textureFacePick, weightPaint }: {
   desktop?: boolean; toolsHost?: HTMLDivElement | null; pane: ModelViewportPanePreferences; onPaneChange(patch: Partial<ModelViewportPanePreferences>): void
   desktopSceneTools?: ToolbarMenuSection
   controls: ModelViewportLayoutControls; index: number
@@ -101,13 +104,17 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   onExitEditMode?(): void
   modelingContext?: ModelingContextControls
   contextLabel?: string
-  nativeRig?: ModelInspection['nativeRig']
+  rigView?: boolean
   rigInstanceId?: string
   rigPreview?: ModelRigPreview
+  nativeRig?: { objectId?: string; activeBone?: string; data?: Model3DData; draftBones?: readonly string[]; onHelper?(id: string): void
+    imported?: ModelInspection['importedRig']; loopMesh?: import('@/lib/model3d/modeling/poly/meshSnapshot').MeshSnapshot
+    loopEdges?: ReadonlySet<string> }
   uvPreview?: Model3DData
   uvSelection?: ModelUvViewportSelection
   uvGizmo?: UvGizmoControls
   surfacePaint?: ModelSurfacePaint
+  weightPaint?: ModelWeightPaint
   textureFacePick?: { target: ModelTextureSurfaceTarget; onPick(hit: TextureFaceHit, mode: SelectionMode): void }
 }) {
   const canvas = useRef<HTMLCanvasElement>(null), host = useRef<HTMLDivElement>(null), area = useRef<HTMLDivElement>(null), latest = useRef(model)
@@ -128,7 +135,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   const [arrayPreview, setArrayPreview] = useState<ModelObjectArrayPlan>()
   const size = viewportFrameSize(areaSize.width, areaSize.height, frameShape, outputAspect)
   const [requestedTool, setTool] = useState<ModelViewportTool>('select')
-  const inspectionTask = workspace !== 'modeling' && workspace !== 'animation' && workspace !== 'render'
+  const inspectionTask = rigView || workspace !== 'modeling' && workspace !== 'animation' && workspace !== 'render'
   const tools = inspectionTask || editSelection && editSelection.mode !== 'object' ? componentSelectionTools : MODEL_VIEWPORT_TOOLS
   const tool = tools.some(item => item.id === requestedTool) ? requestedTool : 'select'
   const [selectionStyle, setSelectionStyle] = useState<ModelSelectionStyle>('box'), [containment, setContainment] = useState<SelectionContainMode>('touching')
@@ -141,7 +148,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   const nativeGesture = useRef<{ start: ModelViewCamera } | null>(null)
   const currentCamera = useRef(pane.camera), changePane = useRef(onPaneChange)
   changePane.current = onPaneChange
-  const sourceData = uvPreview ?? model.previewLayer.model3d!, measurement = modelMeasurement(sourceData)
+  const sourceData = nativeRig?.data ?? uvPreview ?? model.previewLayer.model3d!, measurement = modelMeasurement(sourceData)
   const sources = sourceData.sceneObjects?.objects ?? []
   const previewSource = sources.find(object => object.id === pane.sourceId)
   const selectedSceneObject = selection?.instanceId === SCENE_OBJECT_SELECTION_INSTANCE ? sources.find(object => object.id === selection.nodeId) : undefined
@@ -175,10 +182,13 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   }, [sourceData.modeling, editSelection])
   const vertexGizmoIds = vertexGizmo?.ids
   const ownerWindow = usePanelOwnerDocument()?.defaultView
-  const view: ModelInspection = { nativeRig, vertexGizmoIds, camera: viewedCamera, selection, selections, isolated, showGrid: gridVisible, grid: gridStep ? { ...measurement, gridBaseMeters: gridStep } : measurement, clipNear, clipFar,
+  const view: ModelInspection = { nativeRigObjectId: nativeRig?.objectId, importedRig: nativeRig?.imported, vertexGizmoIds, camera: viewedCamera, selection, selections, isolated, showGrid: gridVisible, grid: gridStep ? { ...measurement, gridBaseMeters: gridStep } : measurement, clipNear, clipFar,
     outputAspect, viewedSceneObjectId: previewSource?.id, rigPreview }
   const creation = useModelCreation(model, resource, lookup, view, size.width, size.height, !sourceDisabled && controls.active && controls.visible && workspace === 'modeling' && !editSelection, `${index}:${workspace}:${model.timeline?.id}:${model.playback.currentTimeMs}:${size.width}:${size.height}:${JSON.stringify(viewedCamera)}`, snapSettings, onCreated, onCreationActive)
   const data = creation.preview ?? sourceData
+  const weightTool = controls.active && controls.visible && tool === 'select' && !sourceDisabled ? weightPaint : undefined
+  const [skinPoints, setSkinPoints] = useState<readonly SkinScreenVertex[]>([])
+  const weightStroke = useModelWeightPaint(weightTool, skinPoints, size.width, size.height, viewedCamera, data)
   const line = useModelLineClone(data, JSON.stringify([arrayTool, editSelection?.objectId, modelingContext?.arrayObjectIds, controls.visible, sourceDisabled, viewedCamera, size.width, size.height]))
   useEffect(() => {
     if (editSelection || sourceDisabled || !controls.visible) { setArrayTool(undefined); setSnapOpen(false) }
@@ -261,6 +271,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
       setGizmo(inspectionTask || editSelection && editSelection.mode !== 'object' && !vertexGizmoIds ? null : resource.inspector?.gizmo(data, size.width, size.height, view, lookup) ?? null)
       setPolyProjection(editSelection ? resource.inspector?.poly?.project(data, editSelection.objectId, size.width, size.height, { ...view, polyXray: editSelection.xray }, lookup) ?? null : null)
       setJointPoints(rigInstanceId ? resource.inspector?.projectSkeleton?.(data, rigInstanceId, size.width, size.height, view, lookup) ?? null : null)
+      setSkinPoints(weightTool ? resource.inspector?.captureSkinWeights?.(data, weightTool.objectId, size.width, size.height, view, lookup) ?? [] : [])
       if (uvSelection) {
         const ids = new Set(uvSelection.faceIds)
         for (const id of Array.from(uvSelection.topology.seams).concat(Array.from(uvSelection.topology.cuts)))
@@ -270,9 +281,9 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
       } else setUvScreenFaces([])
       setError(null)
     }
-    catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)); setGizmo(null); setPolyProjection(null); setJointPoints(null); setUvScreenFaces([]) }
+    catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)); setGizmo(null); setPolyProjection(null); setJointPoints(null); setUvScreenFaces([]); setSkinPoints([]) }
   }, [resource, data, size.width, size.height, viewedCamera, selection, selections, isolated, lookup, gridVisible, gridStep, clipNear, clipFar, outputAspect, previewSource?.id,
-    inspectionTask, rigInstanceId, rigPreview, nativeRig?.objectId, nativeRig?.modifierId, nativeRig?.activeBoneId, editSelection?.objectId, editSelection?.mode, editSelection?.xray, vertexGizmoIds, uvSelection, renderRevision, controls.visible, allowClustered])
+    inspectionTask, rigInstanceId, rigPreview, nativeRig?.objectId, nativeRig?.imported?.source, nativeRig?.imported?.rest, nativeRig?.imported?.target.meshId, weightTool?.objectId, editSelection?.objectId, editSelection?.mode, editSelection?.xray, vertexGizmoIds, uvSelection, renderRevision, controls.visible, allowClustered])
   /** Fit the scene or captured selection in this pane without changing source. */
   const frame = (targets = selections) => {
     try { const result = resource?.inspector?.frame(data, { ...view, selection: targets[0], selections: targets }, lookup)
@@ -442,6 +453,8 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
     safeArea={safeArea} onSafeArea={setSafeArea}
     clipNear={clipNear} clipFar={clipFar} onClipNear={setClipNear} onClipFar={setClipFar}
     frame={frameShape} onFrame={setFrameShape} onUseView={() => onUseView(viewedCamera)} onFrameSelection={frame} />
+  const editObject = editSelection && data.modeling?.objects.find(object => object.id === editSelection.objectId)
+  const editMesh = nativeRig?.loopMesh ?? (editObject && objectMeshSnapshot(editObject))
   return <section aria-label={`3D viewport ${index + 1}`} className={styles.viewport} data-edge={pane.toolbar} data-active={controls.active}>
     <ModelViewportToolbar menu={menu} onMenu={setMenu} edge={pane.toolbar} tool={tool} tools={tools} onTool={chooseTool} add={addMenu} settings={settingsPanel}
       desktopCommands={!!desktop && controls.active && controls.visible} modelingTools={desktopSceneTools ? [...modelingTools, desktopSceneTools] : modelingTools}
@@ -506,7 +519,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
         if (!action) return
         e.preventDefault(); e.stopPropagation(); action === 'frame' ? frame() : preset(action)
       }}>
-      <canvas ref={canvas} id={index === 0 ? 'model-detail-canvas' : `model-detail-canvas-${index + 1}`} aria-label="3D model view" className={`absolute inset-0 w-full h-full touch-none ${creation.kind || line.armed ? 'cursor-crosshair' : tool === 'pan' ? 'cursor-grab' : tool === 'orbit' ? 'cursor-move' : uvPicking || surfaceTool || textureFaceTool ? 'cursor-crosshair' : 'cursor-default'}`} onPointerMove={hoverGrid} onPointerLeave={() => setGridCursor(undefined)} onPointerDown={e => {
+      <canvas ref={canvas} id={index === 0 ? 'model-detail-canvas' : `model-detail-canvas-${index + 1}`} aria-label="3D model view" className={`absolute inset-0 w-full h-full touch-none ${creation.kind || line.armed ? 'cursor-crosshair' : tool === 'pan' ? 'cursor-grab' : tool === 'orbit' ? 'cursor-move' : uvPicking || surfaceTool || textureFaceTool || weightTool || editSelection?.mode === 'edge' ? 'cursor-crosshair' : 'cursor-default'}`} onPointerMove={event => { hoverGrid(event); weightStroke.hover(event) }} onPointerLeave={() => { setGridCursor(undefined); weightStroke.leave() }} onPointerDown={e => {
         if (line.armed && e.button === 0) {
           host.current?.focus({ preventScroll: true })
           if (!sourceDisabled && !gesture.current && !model.editor.isTransactionActive()) {
@@ -518,7 +531,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
         if (creation.begin(e)) { host.current?.focus({ preventScroll: true }); return }
         if (!resource || gesture.current) return
         e.preventDefault(); host.current?.focus({ preventScroll: true })
-        if (surfaceStroke.begin(e)) return
+        if (weightStroke.begin(e) || surfaceStroke.begin(e)) return
         const start = { x: e.clientX, y: e.clientY }, bounds = e.currentTarget.getBoundingClientRect(), original = currentCamera.current
         const poly = resource.inspector?.poly
         if (poly && editSelection && editSelection.mode !== 'object' && !sourceDisabled && !uvPreview && tool === 'select' && e.button === 0) {
@@ -622,10 +635,13 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
       <ModelCreationWire draft={creation.draft} data={sourceData} camera={viewedCamera} width={size.width} height={size.height} near={clipNear} far={clipFar} />
       <ModelCreationPanel tool={creation} measurement={measurement} onNumeric={() => { if (canvas.current) creation.numeric(canvas.current) }} />
       <ModelSelectionRegion region={selectionRegion} width={size.width} height={size.height} />
-      {editSelection && data.modeling?.objects.find(object => object.id === editSelection.objectId) && <ModelPolyOverlay
-        mesh={objectMeshSnapshot(data.modeling.objects.find(object => object.id === editSelection.objectId)!)}
+      {editSelection && editMesh && <ModelPolyOverlay
+        mesh={editMesh} candidateEdges={nativeRig?.loopEdges}
         projection={polyProjection} selection={editSelection} width={size.width} height={size.height} />}
-      {rigInstanceId && jointPoints && <ModelRigOverlay projection={jointPoints} active={nativeRig?.activeBoneId ?? selection?.nodeId} width={size.width} height={size.height} />}
+      {rigInstanceId && jointPoints && <ModelRigOverlay projection={jointPoints} active={nativeRig?.activeBone ?? selection?.nodeId}
+        draftBones={nativeRig?.draftBones} onHelper={nativeRig?.onHelper} width={size.width} height={size.height} />}
+      {weightTool && <ModelWeightPaintOverlay source={weightStroke.preview ?? weightTool.source} boneId={weightTool.boneId}
+        vertices={skinPoints} cursor={weightStroke.cursor} radius={weightTool.brush.radius} width={size.width} height={size.height} />}
       {!creation.kind && !line.armed && gizmo && selection && <ModelTransformOverlay gizmo={gizmo} camera={viewedCamera} tool={transformTool} primitive={primitive}
         canTransform={!sourceDisabled && !!transformTool && (!!data.content || selection.instanceId === SCENE_OBJECT_SELECTION_INSTANCE)} width={size.width} height={size.height} hoveredAxis={hoveredAxis} activeAxis={activeAxis}
         onHover={setHoveredAxis} onBegin={beginGizmo} onBeginPlane={beginPlane} onNudge={nudge} />}
@@ -652,10 +668,15 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
       {size.width >= 220 && size.height >= 165 && <ModelViewCube camera={viewedCamera} onCamera={emitCamera}
         compact={inspectionTask || workspace === 'animation' || controls.layout !== 'single' || size.width < 360 || size.height < 250} />}
       {!modelingContext && <p aria-label="Current viewport view" title={viewName} className="pointer-events-none absolute left-2 top-2 max-w-[calc(100%-1rem)] truncate rounded bg-gray-950/85 px-2 py-1 text-xs text-slate-100">{viewName}{contextLabel && <> · <strong>{contextLabel}</strong></>}</p>}
-      {sourceRemoved && <p role="status" className="pointer-events-none absolute bottom-8 left-2 right-2 text-xs text-amber-200">View source is unavailable. Showing the perspective view.</p>}
-      {gridVisible && <p aria-label="Visible grid spacing" className="pointer-events-none absolute bottom-2 left-2 rounded bg-gray-950/85 px-2 py-1 text-xs text-slate-200">
-        1 major square = {formatModelLength(visibleGridStep(viewedCamera, size.width, size.height, gridStep || measurement.gridBaseMeters), measurement)}
-      </p>}
+      <div className="pointer-events-none absolute bottom-2 left-2 right-2 flex flex-col items-start gap-1">
+        {weightTool && <ModelWeightPaintLegend />}
+        {weightTool && weightStroke.status && <p role="status" className="rounded bg-gray-950/85 px-2 py-1 text-xs text-slate-100">{weightStroke.status}</p>}
+        {rigInstanceId && !error && <ModelRigDiagnostic status={jointPoints?.ikStatus} />}
+        {sourceRemoved && <p role="status" className="rounded bg-gray-950/85 px-2 py-1 text-xs text-amber-200">View source is unavailable. Showing the perspective view.</p>}
+        {gridVisible && <p aria-label="Visible grid spacing" className="rounded bg-gray-950/85 px-2 py-1 text-xs text-slate-200">
+          1 major square = {formatModelLength(visibleGridStep(viewedCamera, size.width, size.height, gridStep || measurement.gridBaseMeters), measurement)}
+        </p>}
+      </div>
       {!resource && <p className="absolute top-10 left-2 text-sm text-gray-400">Preparing 3D source…</p>}
       {error && <p role="alert" className="absolute bottom-2 left-2 right-2 text-xs text-amber-200 bg-gray-950 p-2">{error}</p>}
     </div>

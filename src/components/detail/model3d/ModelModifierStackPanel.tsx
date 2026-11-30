@@ -1,5 +1,6 @@
 'use client'
 import { ModelNativeSkinSettings } from './rig/ModelNativeSkinSettings'
+import { resolveNativeBone } from '@/lib/model3d/modeling/organic/nativeRigState'
 import type { NativeSkinSource } from '@/lib/model3d/modeling/organic/nativeSkinSource'
 import type { Layer } from '@/lib/types'
 import { ModelCurveSourceControls } from './ModelCurveSourceControls'
@@ -38,9 +39,12 @@ export function ModelModifierStackPanel({ data, object, selection, tool, splineS
   data: Model3DData; object: PrimitiveObject; selection: PolyEditSelection | null; tool: Tool; splineSources?: readonly Layer[]
 }) {
   const [activeId, setActiveId] = useState<string>()
+  const [skinTask, setSkinTask] = useState<'skeleton' | 'weights' | 'pose'>('skeleton')
+  const [skinBoneId, setSkinBoneId] = useState('bone_root')
   const records = polyModifierRecords(object), active = records.find(record => record.id === activeId) ?? records.at(-1)
   const pending = tool.value?.kind === 'update' && tool.value.id === active?.id ? tool.value.settings : undefined
   const settings = pending ? { ...active!.settings, ...pending } : active?.settings
+  const skinSource = active?.type === 'skin' ? settings?.source as NativeSkinSource | undefined : undefined
   const measure = modelMeasurement(data)
   const index = active ? records.indexOf(active) : -1
   const label = active ? polyModifierRegistry.get(active.type).descriptor.label : ''
@@ -93,7 +97,14 @@ export function ModelModifierStackPanel({ data, object, selection, tool, splineS
       </div>
       {['shell', 'bevel', 'splineExtrude', 'sweep', 'lathe', 'bend', 'pathDeform'].includes(active.type) && <ModelModifierFields descriptor={polyModifierRegistry.get(active.type).descriptor} settings={settings} measure={measure} onChange={patch} />}
       {['splineExtrude', 'sweep', 'lathe', 'pathDeform'].includes(active.type) && <ModelCurveSourceControls kind={active.type} settings={settings} sources={splineSources} nativeShapes={active.type === 'lathe' ? undefined : data.shapes?.objects} measure={measure} onChange={patch} />}
-      {active.type === 'skin' && <ModelNativeSkinSettings source={settings.source as NativeSkinSource} mesh={evaluatePolyObject(object, records.indexOf(active)).mesh} measure={measure} onChange={source => patch({ source })} />}
+      {skinSource && <>
+        <label>Skin task <select className={styles.select} value={skinTask}
+          onChange={event => setSkinTask(event.target.value as typeof skinTask)}>
+          <option value="skeleton">Skeleton</option><option value="weights">Weights</option><option value="pose">Pose</option>
+        </select></label>
+        <ModelNativeSkinSettings source={skinSource} mesh={evaluatePolyObject(object, index).mesh} measure={measure}
+          task={skinTask} boneId={resolveNativeBone(skinSource, skinBoneId).id} onBone={setSkinBoneId} onChange={source => patch({ source })} />
+      </>}
       {active.type === 'array' && <><p>Mesh-local occurrences · source included · independent topology</p><ModelArrayFields settings={settings} measure={measure} onChange={patch} /></>}
       {active.type === 'subdivision' && <ModelSubdivisionSettings object={object} id={active.id} settings={settings} selection={selection} tool={tool} />}
       {active.type === 'mirror' && <ModelMirrorSettings object={object} id={active.id} settings={settings} measure={measure} tool={tool} onChange={patch} />}
