@@ -327,6 +327,64 @@ async function createNamedScene(page, name) {
   await dialog.waitFor({ state: 'hidden' })
 }
 
+/** Verify the native 3D simulation workspace, exact capture and portable scene.
+ * The optional output files come from the packaged app's usual save flow. */
+async function exerciseModelSimulation(application, page, profile, saveArtifacts) {
+  const name = '3D Simulation — Bounce and Hit Sparks'
+  const modes = page.getByRole('navigation', { name: 'Editor mode' })
+  const workspaces = page.getByRole('navigation', { name: '3D workspace · Beta' })
+  const simulation = workspaces.getByRole('button', { name: 'Simulation', exact: true })
+  const inspection = page.getByRole('region', { name: 'Particle inspection', exact: true })
+  const time = page.getByRole('slider', { name: 'Simulation time', exact: true })
+  await modes.getByRole('button', { name: '3D Modeling', exact: true }).click()
+  await createNamedScene(page, name)
+  await simulation.click()
+  await page.getByRole('button', { name: 'Add bounce and hit demo', exact: true }).click()
+  await inspection.getByRole('heading', { name: 'Particle inspection · ready' }).waitFor()
+  await inspection.getByRole('button', { name: 'Start capture', exact: true }).click()
+  await time.press('PageUp')
+  await time.press('PageUp')
+  await inspection.getByText(/Live · tick 120 ·/).waitFor()
+  await inspection.getByRole('button', { name: 'Stop capture', exact: true }).click()
+  await inspection.getByRole('textbox', { name: 'Exact ID', exact: true }).fill('1')
+  await inspection.getByRole('button', { name: 'Read selected ID history', exact: true }).click()
+  await inspection.getByText(/Recorded selected history · .* hits/).waitFor()
+  const history = await inspection.locator('pre').filter({ hasText: 'outgoingRelativeVelocity' }).textContent()
+  const { hits } = JSON.parse(history)
+  assert.ok(hits.length >= 2)
+  assert.ok(hits.every(hit => hit.decision === 'bounce' && hit.point.length === 3 && hit.normal[1] > .999))
+  assert.ok(hits[0].incomingRelativeVelocity[1] < 0 && hits[0].outgoingRelativeVelocity[1] > 0)
+  await inspection.getByRole('button', { name: 'Step', exact: true }).click()
+  await inspection.getByText(/Live · tick 121 ·/).waitFor()
+  await inspection.getByRole('button', { name: 'Previous tick', exact: true }).click()
+  await inspection.getByText(/Live · tick 120 ·/).waitFor()
+
+  const captureFile = join(profile, 'particle-capture.json')
+  await application.evaluate(({ BrowserWindow }, path) => {
+    BrowserWindow.getAllWindows()[0].webContents.session.once('will-download', (_event, item) => item.setSavePath(path))
+  }, captureFile)
+  await inspection.getByRole('button', { name: 'JSON', exact: true }).click()
+  const capture = await readCompleteJsonDownload(captureFile)
+  assert.ok(capture.data.frames.some(frame => frame.particles.some(p => p.parentParticleId === '1' && p.spawnDepth === 1)))
+
+  const viewport = page.getByRole('region', { name: '3D viewport 1', exact: true })
+  await viewport.getByRole('button', { name: 'Frame selection', exact: true }).click()
+  assert.ok(await inspection.evaluate(panel => panel.scrollWidth <= panel.clientWidth + 1), 'Capture controls fit the inspector')
+  if (saveArtifacts) {
+    await page.screenshot({ path: join(desktopOutput, 'v066-3d-simulation.png') })
+    await writeFile(join(desktopOutput, 'v066-3d-particle-capture.json'), capture.bytes)
+  }
+  await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
+  const projectFile = join(profile, 'v066-3d-bounce-and-sparks.chorono.json')
+  const project = await saveProject(application, page, projectFile)
+  const world = project.projectModelScenes.find(scene => scene.name === name)?.model3d
+  assert.equal(world?.simulation.systems[0].source.asset.topology.spatialMode, 'world3d')
+  assert.equal(world?.modeling.objects[0].name, 'Collision floor')
+  assert.deepEqual(project.layers, [])
+  if (saveArtifacts) await writeFile(join(desktopOutput, 'v066-3d-bounce-and-sparks.chorono.json'), await readFile(projectFile))
+  console.log('Desktop 3D Simulation: native viewport, exact hit and spawn capture, step, Apply and portable save passed.')
+}
+
 /** Open the settings of one pane through its own reachable tool button. */
 async function openViewportSettings(pane) {
   const trigger = pane.getByRole('button', { name: 'Viewport settings', exact: true })
@@ -5650,6 +5708,23 @@ async function smoke() {
     assert.equal((await fetch(origin)).status, 403)
 
     await page.getByRole('button', { name: 'Open editor', exact: true }).click()
+    if (process.argv.includes('--simulation')) {
+      const empty = join(profile, '3d-simulation.chorono.json')
+      await writeFile(empty, JSON.stringify({
+        formatVersion: '1.0.0', mode: '2danimation',
+        composition: { id: '3D Particle Simulation', width: 1920, height: 1080, durationMs: 10000, frameRate: 60, backgroundColor: '#0b1220' },
+        assets: [], layers: [], timelines: [], triggers: [], bindings: [], parameters: [], initialState: {},
+      }))
+      const [picker] = await Promise.all([page.waitForEvent('filechooser'), chooseCommand(page, 'File', 'Open Scene JSON…')])
+      await picker.setFiles(empty)
+      await page.getByText('Loaded scene from 3d-simulation.chorono.json', { exact: true }).waitFor()
+      await exerciseModelSimulation(application, page, profile, process.argv.includes('--screenshot'))
+      await page.getByRole('status', { name: 'Local recovery' }).filter({ hasText: 'Saved locally' }).waitFor()
+      await application.close()
+      application = undefined
+      await assert.rejects(fetch(origin, { signal: AbortSignal.timeout(2000) }))
+      return
+    }
     const [picker] = await Promise.all([page.waitForEvent('filechooser'), chooseCommand(page, 'File', 'Open Scene JSON…')])
     await picker.setFiles(fixture)
     const layers = page.getByRole('tree', { name: 'Timeline layer hierarchy' })

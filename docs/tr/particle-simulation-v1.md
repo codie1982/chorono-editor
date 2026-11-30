@@ -1,6 +1,11 @@
 # v0.6.6 / V6-S — partikül simülasyonu v1
 
-Bu sürüm mevcut `particleEmitter` katmanına açık `mode: 'simulation'` profili ekler.
+Ana ürün konumu masaüstünde **3D Modeling → Simulation** sekmesidir; yeni sistemler
+`Model3DData.simulation` içinde saklanır. 30 Kasım kullanıcı kapsam düzeltmesi
+sonrasında önceki 2D entegrasyon, geriye uyumlu ek yetenek olarak korunur.
+3D girişleri, sınırlar ve kabul: [3D entegrasyon kaydı](plans/v0.6.6-3d-simulation-acceptance.md).
+
+Önceki uygulama mevcut `particleEmitter` katmanına açık `mode: 'simulation'` profili ekler.
 `simple` analytical preset/RNG/pool yolu korunur; eski `flow` taslağı çalışır bir
 solver sayılmaz. Faz 2 solver’ları bu teslimin parçası değildir.
 

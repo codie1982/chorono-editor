@@ -52,8 +52,8 @@ export async function packageMacApp() {
       npmRebuild: false,
       extraResources: [
         // Standalone runtime needs modules, not workspace CLI links with untraced targets.
-        { from: join(root, '.next', 'standalone'), to: 'editor', filter: ['**/*', '!**/.env*', '!**/.bin{,/**}'] },
-        { from: join(root, '.next', 'standalone', 'node_modules'), to: 'editor/node_modules', filter: ['**/*', '!**/.bin{,/**}'] },
+        { from: join(root, '.next', 'standalone'), to: 'editor', filter: ['**/*', '!**/.env*', '!**/.bin{,/**}', '!node_modules/@codie1982/chorono{,/**}'] },
+        { from: join(root, '.next', 'standalone', 'node_modules'), to: 'editor/node_modules', filter: ['**/*', '!**/.bin{,/**}', '!@codie1982/chorono{,/**}'] },
         { from: join(root, '.next', 'static'), to: 'editor/.next/static' },
         { from: join(root, 'public'), to: 'editor/public' },
         { from: render, to: 'chorono-render' },

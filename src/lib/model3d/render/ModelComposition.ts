@@ -1,4 +1,5 @@
 import { inspectModelTextureOutput } from './inspectModelTextureOutput'
+import { ModelParticleView } from '../simulation/ModelParticleView'
 import { importedUvChannels } from '../uv/importedUvChannels'
 import { DEFAULT_PRIMITIVE_UV_ID } from '../uv/primitiveUvChannels'
 import { modelBakeFrames, modelBakeTargetKey } from './modelBakeTangents'
@@ -56,6 +57,7 @@ export class ModelComposition {
   private readonly selectionOutline = new ModelSelectionOutline()
   private readonly inspectionGrid = new ModelInspectionGrid(this.scene)
   private readonly primitives = new PrimitiveScene()
+  private readonly particles = new ModelParticleView()
   private readonly sceneObjects = new ModelSceneObjectView()
   private camera: PerspectiveCamera | OrthographicCamera = this.perspective
   private shadowStorage?: ResourceReservation
@@ -64,11 +66,13 @@ export class ModelComposition {
   constructor(private readonly primary: ModelPreparedSource, private readonly sourceFor: (r: Model3DResource) => ModelPreparedSource | undefined) {
     this.scene.add(this.placement, this.ambient, this.key, this.sceneObjects.lights, this.sceneObjects.guide.root, this.selection, this.selectionOutline.root)
     this.placement.add(this.primitives.root)
+    this.placement.add(this.particles.root)
     this.selection.visible = false
   }
   /** Prepare CPU state only, with no native render allocation or clock. Missing
    * resources/revisions fail explicitly rather than silently omitting a model. */
   configure(data: Model3DData, width: number, height: number, lookup?: ModelResourceLookup, inspection?: ModelInspection, requireTextureImages = lookup?.requireTextureImages): void {
+    this.particles.configure(lookup?.simulationFrames)
     const shadows = sceneShadowsEnabled(data, !!inspection)
     const stacks = modelTextureStackContext(data.textureSets?.sets, lookup?.imageForAsset, requireTextureImages)
     const entries = data.content ? Object.entries(data.content.instances) : [['primary', undefined] as const]
@@ -512,6 +516,7 @@ export class ModelComposition {
     this.poses.forEach(v => v.pose.dispose()); this.poses.clear()
     for (const helper of [this.selection, ...this.extraSelections]) { helper.geometry.dispose(); (Array.isArray(helper.material) ? helper.material : [helper.material]).forEach(m => m.dispose()) }
     this.primitives.dispose()
+    this.particles.dispose()
     this.sceneObjects.dispose()
     this.selectionOutline.dispose()
     this.inspectionGrid.dispose()

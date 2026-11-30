@@ -8,6 +8,7 @@ export const modelWorkspaces = [
   { id: 'material', label: 'Material' },
   { id: 'rig', label: 'Rig Setup' },
   { id: 'animation', label: 'Animation' },
+  { id: 'simulation', label: 'Simulation' },
   { id: 'export', label: 'Export' },
   { id: 'render', label: 'Render' },
 ] as const

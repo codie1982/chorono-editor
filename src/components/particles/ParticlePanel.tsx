@@ -75,7 +75,7 @@ export default function ParticlePanel({ scene, selectedLayer, onLayerChange, onS
       <PanelHeader title="Particle Emitter" subtitle={selectedLayer.id} />
 
       <div className="flex flex-col gap-3 px-3 py-3">
-        <div className="flex flex-wrap gap-2">{(['plane2d', 'world3d'] as const).map(mode => <button key={mode} className="min-h-11 rounded border border-blue-500 bg-blue-950 px-3 text-xs text-blue-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400" onClick={() => onLayerChange(withParticleSimulation(selectedLayer, selectedLayer.particleEmitter?.simulation?.asset.topology.spatialMode === mode ? selectedLayer.particleEmitter.simulation : createParticleSimulation(crypto.randomUUID(), mode)))}>{mode === 'plane2d' ? '2D node simulation' : '3D primitive simulation'}</button>)}</div>
+        <div className="flex flex-wrap gap-2">{(['plane2d'] as const).map(mode => <button key={mode} className="min-h-11 rounded border border-blue-500 bg-blue-950 px-3 text-xs text-blue-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400" onClick={() => onLayerChange(withParticleSimulation(selectedLayer, selectedLayer.particleEmitter?.simulation?.asset.topology.spatialMode === mode ? selectedLayer.particleEmitter.simulation : createParticleSimulation(crypto.randomUUID(), mode)))}>2D node simulation</button>)}</div>
         {/* Preset picker */}
         <ParticlePresetPicker layer={selectedLayer} onLayerChange={onLayerChange} />
 

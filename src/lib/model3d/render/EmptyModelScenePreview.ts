@@ -9,6 +9,7 @@ import { modelBoxCamera } from '../source/modelBoxView'
 export function isEmptyModelScene(data: Model3DData, resource: Model3DResource): boolean {
   return resource.isExplicitEmptyScene === true
     && (data.modeling?.objects.length ?? 0) === 0
+    && (data.simulation?.systems.length ?? 0) === 0
     && (!data.content || Object.keys(data.content.instances).length === 1)
 }
 

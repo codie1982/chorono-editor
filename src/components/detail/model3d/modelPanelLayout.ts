@@ -6,7 +6,7 @@ export const MODEL_PANEL_STORAGE_KEY = 'chorono.model3d.panels.v2'
 export const REQUIRED_MODEL_PANELS = ['explorer', 'viewport'] as const
 export const REQUIRED_MATERIAL_PANELS = [...REQUIRED_MODEL_PANELS, 'material-graph'] as const
 const shelves: Partial<Record<ModelWorkspace, string>> = { material: 'materials', rig: 'skeleton' }
-const secondary: Partial<Record<ModelWorkspace, string>> = { uv: 'atlas', texture: 'texture-image' }
+const secondary: Partial<Record<ModelWorkspace, string>> = { uv: 'atlas', texture: 'texture-image', simulation: 'simulation-graph' }
 export const MATERIAL_PREVIEW_RATIO = .4
 
 /** List openable panels in compact navigation order for the active workspace. */

@@ -8,6 +8,7 @@ import { assertModelMeasurement } from '../measurement/modelMeasurement'
 import { assertModelRenderSettings } from '../renderSettings/modelRenderSettings'
 import { assertSceneObjects } from './modelSceneObjects'
 import { assertModelBoxView } from './modelBoxView'
+import { assertModelSimulation } from '../simulation/modelSimulation'
 import { assertModelTextureSets } from '../texture/modelTextureSets'
 /** Source box dimensions in composition pixels, independently of GPU surface resolution. */
 export const MAX_MODEL_BOX_SIDE = 4096
@@ -26,6 +27,7 @@ export function newModelLayer(id: string, assetId = '', name = '3D Model'): Laye
  * presentation size prevents runaway allocations. */
 export function validateModel(data: Model3DData): void {
   validateModelPlacement(data)
+  if (data.simulation) assertModelSimulation(data.simulation)
   if (data.boxView) assertModelBoxView(data.boxView)
   if (data.render) assertModelRenderSettings(data.render)
   if (data.realtimeEngine !== undefined && data.realtimeEngine !== 'gpu-webgl2' && data.realtimeEngine !== 'gpu-webgpu-clustered')
