@@ -154,6 +154,23 @@ tick’lerine hizalı olmalıdır. Sabit mesh’in translation key’leri destek
 chord kontrolü ek tanıdır; kendi başına nonlinear hareket güvenlik kanıtı değildir.
 3D imported mesh surface/BVH/SDF veya independent 3D workspace bu profil değildir.
 
+Canlı Skin bağlı Mesh2D, collider veya emisyon geometrisi olarak seçildiğinde
+referans profil kaynak hazırlığında tanı verir. Bağlı instance da aynı denetimden
+geçer. Fizik girdisi olarak Skin bağlantısı olmayan bir mesh veya değerlendirilmiş
+bir Mesh2D deformasyon klibi kullanılabilir.
+
+S6-3 için Simülasyon ve Deformasyon Teknik Kitapçığı v1.1 s. 6–9,
+23, 26–28, 37, 44 ve 48 incelendi. SHA-256
+`eb132c03f161b211bb40786179e5b5af3e9817227472808829964ae80f0357ee`.
+CPU referans profilinde doğrulama, canlı önizleme, Bake ve cache
+kimliğinin kullandığı `particleSceneReadSet` girişinde yapılır.
+Görsel Skin değerlendirmesi ve dünya metresi cinsinden sürekli çarpışma
+hesabı kendi mevcut sahiplerinde kalır. Bağımsız testte ağırlığı 1 olan
+kemiğin 25 px hareketi, görünür tepeyi 25 px taşır. Varsayılan
+0,01 m/px ölçeğinde karşılığı 0,25 m’dir. Test hem doğrudan collider’ın
+hem de bağlı instance emisyonunun fizik girdisi olarak reddedildiğini
+ve simülasyon kaynak bütçesinden 0 bayt ayırdığını doğruladı.
+
 Closest geometric distance + bounded conservative advancement (1e-9 m / 96 iterations)
 ve kanıtlı separating cases kullanılır. Bir tick’te en fazla 8 response contact.
 Çözülemeyen sweep/numerical/capacity koşulu generation’ı durdurur ve son tam frame’i

@@ -3,15 +3,24 @@ import type { ChronoScene, Layer } from '@/lib/types'
 import { canonicalJson, hashCanonicalRecords } from '@/lib/hash/CanonicalRecordHash'
 import type { ParticleSimulationSource } from '../simulation/ParticleSimulationSource'
 import { fontCatalog } from '@/lib/asset/fonts/FontCatalog'
+import { resolveInstanceLayer } from '@/lib/clone/InstanceResolver'
 
 /** Geometry/time paths that can change physical input; paint and visibility do not. */
 const physicalPath = /^(transform\.|size\.|shape|style\.cornerRadius|path\.|spline\.|mesh2d\.|model3d\.(position|rotation|scale|content\.turntable)|text\.)/
 
-/** Resolve explicit object bindings and their hierarchy/instance/source dependencies, without mutating the scene. */
+/** Resolve explicit geometry bindings and their dependencies without mutating
+ * the scene. Reject live Skin on a bound Mesh2D before generating or hashing
+ * rest-pose physics, including when the geometry comes from an instance. */
 export function particleSceneReadSet(scene: ChronoScene, source: ParticleSimulationSource, emitterId: string, collidersOnly = false): readonly Layer[] {
   const ids = new Set([...source.colliders.filter(c => c.enabled).map(c => c.objectId),
-    ...(collidersOnly ? [] : [emitterId, ...Object.values(source.asset.parameters).flatMap(p => p.sourceLayerId ? [p.sourceLayerId] : [])])])
+    ...(collidersOnly ? [] : Object.values(source.asset.parameters).flatMap(p => p.sourceLayerId ? [p.sourceLayerId] : []))])
   const layers = new Map(scene.layers.map(layer => [layer.id, layer]))
+  ids.forEach(id => {
+    const layer = layers.get(id)
+    if (layer && resolveInstanceLayer(layer, scene.layers, 0, layers)?.mesh2d?.skin)
+      throw new Error(`Particle input ${id}: live Mesh2D Skin is outside the reference geometry profile. Use an unskinned mesh or an evaluated Mesh2D deformation clip.`)
+  })
+  if (!collidersOnly) ids.add(emitterId)
   for (const id of Array.from(ids)) {
     const pending = [id], visited = new Set<string>()
     while (pending.length) {

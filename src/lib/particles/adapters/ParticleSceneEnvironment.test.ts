@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { emptyScene, newRectLayer, newParticleEmitterLayer } from '@/lib/defaults'
+import type { Layer } from '@/lib/types'
+import { StructuredGridMesh2DGenerator } from '@/lib/geometry/mesh2d/StructuredGridMesh2DGenerator'
+import { bindMeshSkin } from '@/lib/mesh2d/skin2d'
+import { materializeRenderScene } from '@/lib/render/materializeOverrides'
 import { ResourceBudget } from '@/lib/resources/budget/ResourceBudget'
 import { createParticleSimulation } from '../simulation/createParticleSimulation'
 import { ParticleSceneEnvironment } from './ParticleSceneEnvironment'
@@ -51,5 +55,33 @@ describe('scene-to-particle world adapters', () => {
     expect(particleSceneDependencyHash(unrelated, source, 'emitter')).toBe(hash)
     expect(particleSceneDependencyHash({ ...scene, layers: scene.layers.map(l => ({ ...l, hidden: !l.hidden, opacity: 0.3 })) }, source, 'emitter')).toBe(hash)
     expect(particleSceneDependencyHash({ ...scene, layers: scene.layers.map(l => l.id === 'wall' ? { ...l, transform: { ...l.transform, x: 201 } } : l) }, source, 'emitter')).not.toBe(hash)
+  })
+
+  it('rejects a live-skinned collider or an instanced live-skinned emission source before sampling or hashing', () => {
+    const { scene, source } = fixture()
+    const [emitter, wall] = scene.layers
+    const transform = { x: 0, y: 0, scaleX: 1, scaleY: 1, rotationDeg: 0, anchorX: 0, anchorY: 0 }
+    const bone: Layer = { ...newRectLayer(), id: 'sibling-bone', transform }
+    const mesh: Layer = { ...wall, type: 'mesh2d', transform,
+      mesh2d: new StructuredGridMesh2DGenerator().generate({ width: 20, height: 20, columns: 1, rows: 1 }) }
+    const skin = bindMeshSkin(mesh, [mesh, bone], [bone.id]).mesh2d!.skin!
+    const skinned = { ...mesh, mesh2d: { ...mesh.mesh2d!, skin: { ...skin, vertices: skin.vertices.map(vertex => ({
+      ...vertex, influences: [{ boneId: bone.id, weight: 1 }],
+    })) } } }
+    const posed = { ...bone, transform: { ...transform, x: 25 } }
+    const instance: Layer = { ...newRectLayer(), id: 'wall-instance', instanceOf: wall.id }
+    const rigged = { ...scene, layers: [emitter, skinned, posed, instance] }
+    const visual = materializeRenderScene(rigged, new Map()).layers.find(layer => layer.id === wall.id)!
+    expect(visual.mesh2d!.geometry.positions[0] - mesh.mesh2d!.geometry.positions[0]).toBeCloseTo(25)
+
+    const budget = new ResourceBudget({ maxBytes: 64 * 1024 ** 2 })
+    expect(() => new ParticleSceneEnvironment(rigged, emitter.id, source, budget)).toThrow(/Particle input wall: live Mesh2D Skin/)
+    expect(budget.getSnapshot().chargedBytes).toBe(0)
+    const withoutCollider = { ...source, colliders: [] }
+    expect(particleSceneDependencyHash(rigged, withoutCollider, emitter.id)).toBe(particleSceneDependencyHash(scene, withoutCollider, emitter.id))
+    const emission = { ...withoutCollider, asset: { ...source.asset, parameters: {
+      ...source.asset.parameters, emit: { ...source.asset.parameters.emit, sourceLayerId: instance.id },
+    } } }
+    expect(() => particleSceneDependencyHash(rigged, emission, emitter.id)).toThrow(/Particle input wall-instance: live Mesh2D Skin/)
   })
 })
