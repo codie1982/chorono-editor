@@ -6,12 +6,13 @@ export const MODEL_PANEL_STORAGE_KEY = 'chorono.model3d.panels.v2'
 export const REQUIRED_MODEL_PANELS = ['explorer', 'viewport'] as const
 export const REQUIRED_MATERIAL_PANELS = [...REQUIRED_MODEL_PANELS, 'material-graph'] as const
 const shelves: Partial<Record<ModelWorkspace, string>> = { material: 'materials', rig: 'skeleton' }
-const secondary: Partial<Record<ModelWorkspace, string>> = { uv: 'atlas', texture: 'texture-image', simulation: 'simulation-graph' }
+const secondary: Partial<Record<ModelWorkspace, string>> = { uv: 'atlas', texture: 'texture-image' }
 export const MATERIAL_PREVIEW_RATIO = .4
 
 /** List openable panels in compact navigation order for the active workspace. */
 export function modelPanelOrder(workspace: ModelWorkspace): string[] {
   if (workspace === 'render') return ['explorer', 'viewport', 'properties']
+  if (workspace === 'simulation') return ['viewport', 'simulation-systems', 'simulation-graph', 'explorer', 'properties']
   const dock = ['viewport']
   if (workspace === 'material') dock.push('material-graph')
   const task = secondary[workspace] ?? shelves[workspace]
@@ -27,6 +28,7 @@ export function createModelPanelLayout(workspace: ModelWorkspace = 'modeling'): 
   const material = workspace === 'material'
   const shelf = shelves[workspace], companion = secondary[workspace]
   const viewport: DockNode = { kind: 'leaf', id: 'model-viewport', panels: ['viewport'], activeIndex: 0 }
+  if (workspace === 'simulation') return createSimulationLayout(viewport)
   const stage: DockNode = material ? createMaterialPair() : companion ? { kind: 'split', id: 'model-preview-pair', direction: 'h', ratio: .52, children: [
     viewport, { kind: 'leaf', id: 'model-companion', panels: [companion], activeIndex: 0 },
   ] } : viewport
@@ -42,6 +44,23 @@ export function createModelPanelLayout(workspace: ModelWorkspace = 'modeling'): 
       main, { kind: 'leaf', id: 'model-timeline', panels: ['timeline'], activeIndex: 0 },
     ] }
     : main
+}
+
+/** Keep the native viewport wide and put the contextual graph below it.
+ * Systems are separate from scene objects, with the Inspector always at right. */
+function createSimulationLayout(viewport: DockNode): DockNode {
+  const leaf = (id: string, panel: string): DockNode => ({ kind: 'leaf', id, panels: [panel], activeIndex: 0 })
+  return { kind: 'split', id: 'simulation-root', direction: 'h', ratio: .18, children: [
+    { kind: 'split', id: 'simulation-shelves', direction: 'v', ratio: .44, children: [
+      leaf('model-explorer', 'explorer'), leaf('model-systems', 'simulation-systems'),
+    ] },
+    { kind: 'split', id: 'simulation-center', direction: 'h', ratio: .72, children: [
+      { kind: 'split', id: 'simulation-stage', direction: 'v', ratio: .61, children: [
+        viewport, leaf('simulation-graph', 'simulation-graph'),
+      ] },
+      leaf('model-properties', 'properties'),
+    ] },
+  ] }
 }
 
 /** Build the two Material work surfaces. Compact mode can borrow a saved divider ID and ratio. */

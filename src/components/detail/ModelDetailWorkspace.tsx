@@ -1,7 +1,8 @@
 'use client'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useModelSimulation } from './model3d/simulation/useModelSimulation'
-import { ModelSimulationPanel, ModelSimulationTransport } from './model3d/simulation/ModelSimulationPanel'
+import { ModelSimulationPanel } from './model3d/simulation/ModelSimulationPanel'
+import { ModelSimulationTransport } from './model3d/simulation/ModelSimulationTransport'
 import type { ModelTextureSurfaceTarget, ModelSelection, ModelViewCamera, ModelWorldMeasurement } from '@/lib/model3d/inspection/types'
 import type { Model3DData } from '@/lib/model3d/types'
 import { ModelTextureReprojectionControls, ModelTextureReprojectionPreview, type TextureReprojectionView } from './model3d/texture/ModelTextureReprojection'
@@ -945,7 +946,8 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
       drawTexture={selectedResource?.drawTexturePreview} cameraMemory={materialGraphCameras.current}
       active={materialNode?.target === materialTarget?.keyRoot ? materialNode?.node : undefined}
       onSelect={selectMaterialNode} disabled={stale} onChange={updateMaterial} onAdd={addMaterialNode} /> },
-    { id: 'simulation-graph', title: 'Particle Graph', render: () => <ModelSimulationPanel model={model} runtime={simulation} inventory={primary?.inventory} onChange={change} disabled={stale} graph /> },
+    { id: 'simulation-systems', title: 'Systems', render: () => <ModelSimulationPanel model={model} runtime={simulation} inventory={primary?.inventory} onChange={change} disabled={stale} surface="systems" /> },
+    { id: 'simulation-graph', title: 'Particle Graph', render: () => <ModelSimulationPanel model={model} runtime={simulation} onChange={change} disabled={stale} surface="graph" /> },
     { id: 'skeleton', title: 'Skeleton', render: () => <div className={styles.modelPanelScroll}>
       <ModelRigSkeleton target={instance?.name ?? session.layer.name} nodes={rigNodes} active={selectedJoint?.id}
         onSelect={nodeId => select({ instanceId, nodeId })} />
@@ -1032,10 +1034,10 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
         }} />}
       </ModelViewportLayout></div>
       {workspace === 'animation' && <ModelAnimationTransport model={model} />}
-      {workspace === 'simulation' && <ModelSimulationTransport model={model} />}
+      {workspace === 'simulation' && <ModelSimulationTransport model={model} runtime={simulation} />}
     </div> },
-    { id: 'properties', title: workspace === 'render' ? 'Properties' : workspace === 'material' ? 'Node Library' : 'Inspector', render: () => <div className={styles.modelPanelScroll}>
-      {workspace === 'simulation' ? <ModelSimulationPanel model={model} runtime={simulation} inventory={primary?.inventory} onChange={change} disabled={stale} /> : renderTaskInspector ? renderTaskInspector() : <>
+    { id: 'properties', title: workspace === 'render' ? 'Properties' : workspace === 'material' ? 'Node Library' : 'Inspector', render: () => <div className={workspace === 'simulation' ? 'h-full min-h-0 min-w-0' : styles.modelPanelScroll}>
+      {workspace === 'simulation' ? <ModelSimulationPanel model={model} runtime={simulation} onChange={change} disabled={stale} surface="inspector" /> : renderTaskInspector ? renderTaskInspector() : <>
       {workspace === 'modeling' ? <header className={styles.modelInspectorTarget}>
         <h2>{activeObject ?? 'No object selected'}</h2>
         {selections.length > 1 && <p>{selections.length} objects selected</p>}

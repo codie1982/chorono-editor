@@ -62,6 +62,9 @@ export class ParticleCapture {
       eventCount: this.eventCount, missingFromTick: this.missingFromTick }
   }
 
+  /** Inclusive start of the retained contiguous range, or null before its first frame. */
+  get firstCompleteTick(): number | null { return this.lastCompleteTick === null ? null : this.options.startTick }
+
   /** First required full tick, including a future window with no captured frame yet. */
   nextRequiredTick(): number { return this.lastCompleteTick === null ? this.options.startTick : this.lastCompleteTick + 1 }
 

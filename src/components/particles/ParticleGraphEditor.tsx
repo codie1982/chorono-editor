@@ -8,10 +8,15 @@ import type { ParticleSimulationSource } from '@/lib/particles/simulation/Partic
 import type { ParticleGraphEdit } from '@/lib/particles/simulation/ParticleGraphEditing'
 
 const action = 'min-h-11 rounded border border-gray-600 bg-gray-800 px-2 text-xs focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400'
-interface Props { source: ParticleSimulationSource; edit: (edit: ParticleGraphEdit) => void; selected: readonly string[]; select: (ids: readonly string[]) => void }
+interface Props {
+  source: ParticleSimulationSource; edit: (edit: ParticleGraphEdit) => void
+  selected: readonly string[]; select: (ids: readonly string[]) => void
+  /** Use all space offered by a dock rather than a fixed-height embedded canvas. */
+  fill?: boolean
+}
 
 /** Typed graph view. View camera/drag drafts are transient; each completed move, replacement connection or copy commits once. */
-export function ParticleGraphEditor({ source, edit, selected, select }: Props) {
+export function ParticleGraphEditor({ source, edit, selected, select, fill = false }: Props) {
   const clipboard = useRef<{ fragment: ParticleSimulationSource; ids: readonly string[] } | null>(null)
   const [canPaste, setCanPaste] = useState(false)
   const memory = useRef(new Map<string, GraphCamera>()).current
@@ -38,9 +43,9 @@ export function ParticleGraphEditor({ source, edit, selected, select }: Props) {
     const p = position(endpoint.node)
     return { x: p.x + (output ? 260 : 0), y: p.y + 74 + Math.max(0, index) * 44 }
   }
-  return <section aria-label="Particle node graph" className="border-y border-gray-700">
-    <div className="flex flex-wrap gap-1 p-2">
-      <input aria-label="Search nodes" className={action} placeholder="Search node or socket type" value={search} onChange={event => setSearch(event.target.value)} />
+  return <section aria-label="Particle node graph" className={fill ? 'flex min-h-0 min-w-0 flex-col bg-[var(--desktop-panel)]' : 'border-y border-gray-700'}>
+    <div className={fill ? 'flex shrink-0 flex-wrap items-center gap-1 border-b border-[var(--desktop-line)] p-2' : 'flex flex-wrap gap-1 p-2'}>
+      <input aria-label="Search nodes" className={`${action} ${fill ? 'min-w-0 flex-1 basis-36' : ''}`} placeholder={fill ? 'Filter node types' : 'Search node or socket type'} value={search} onChange={event => setSearch(event.target.value)} />
       <select aria-label="Node to add" className={action} value={kind} onChange={event => setKind(event.target.value as ParticleNodeKind)}>{PARTICLE_NODE_KINDS.filter(candidate => candidate === kind || JSON.stringify({ kind: candidate, ...particleNodeDefinition({ id: 'search', kind: candidate }) }).toLowerCase().includes(search.toLowerCase())).map(kind => <option key={kind}>{kind}</option>)}</select>
       <button className={action} onClick={() => { const id = crypto.randomUUID(); edit({ kind: 'add', node: { id, kind }, position: { x: (40 - navigation.camera.x) / navigation.camera.zoom, y: (40 - navigation.camera.y) / navigation.camera.zoom } }); select([id]) }}>Add node</button>
       <button className={action} onClick={() => navigation.fit(cards)}>Fit</button>
@@ -49,13 +54,22 @@ export function ParticleGraphEditor({ source, edit, selected, select }: Props) {
       <button className={action} disabled={!selected.length} onClick={duplicate}>Duplicate</button>
       <button className={action} disabled={!selected.length} onClick={() => { edit({ kind: 'remove', ids: selected }); select([]) }}>Delete</button>
       <button className={action} onClick={() => { setWire(null); navigation.reset() }}>Reset view</button>
+      {fill && <div role="group" aria-label="Graph zoom" className="inline-flex items-center gap-1">
+        <button type="button" className={action} aria-label="Zoom graph out" onClick={() => navigation.zoom(.8)}>−</button>
+        <span className="min-w-10 text-center text-xs tabular-nums text-[var(--desktop-muted)]">{Math.round(navigation.camera.zoom * 100)}%</span>
+        <button type="button" className={action} aria-label="Zoom graph in" onClick={() => navigation.zoom(1.25)}>+</button>
+      </div>}
     </div>
-    <p className="px-2 text-xs text-gray-400" role="status">{wire ? `Connect ${wire.port}: choose an input. Escape cancels. Shift adds a force to an explicit combination.` : 'Select an output, then an input. Delete on a focused input disconnects it. Copy/paste preserves scene bindings. Shift selects several nodes. Arrow keys move selected nodes.'}</p>
-    <div ref={navigation.viewport} tabIndex={0} aria-label="Node canvas" className="relative h-96 overflow-hidden bg-gray-950 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400"
+    <p className={fill ? 'shrink-0 px-2 py-1 text-xs text-[var(--desktop-muted)]' : 'px-2 text-xs text-gray-400'} role="status">
+      {wire ? `Connect ${wire.port}: choose an input. Escape cancels. Shift adds a force to an explicit combination.`
+        : fill ? 'Select an output, then an input. Drag to pan, scroll to zoom.' : 'Select an output, then an input. Delete on a focused input disconnects it. Copy/paste preserves scene bindings. Shift selects several nodes. Arrow keys move selected nodes.'}
+    </p>
+    <div ref={navigation.viewport} tabIndex={0} aria-label="Node canvas"
+      className={`relative overflow-hidden bg-gray-950 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400 ${fill ? 'min-h-0 flex-1 focus-visible:-outline-offset-2' : 'h-96'}`}
       onPointerDown={navigation.startPan} onFocusCapture={event => navigation.reveal(event.target as HTMLElement)}
       onKeyDown={event => {
+        if (event.key === 'Escape' && wire) { event.stopPropagation(); setWire(null); return }
         if ((event.target as HTMLElement).closest('button, input, select')) return
-        if (event.key === 'Escape') { setWire(null); return }
         if (event.key === 'Delete' || event.key === 'Backspace') { event.preventDefault(); edit({ kind: 'remove', ids: selected }); select([]) }
         if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'c') { event.preventDefault(); copy() }
         if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'v') { event.preventDefault(); paste() }
