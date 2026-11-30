@@ -1,4 +1,4 @@
-import type { MenuItem } from '@/components/ui/ContextMenu'
+import type { MenuItem, MenuSubmenuItem } from '@/components/ui/ContextMenu'
 import type { ModelTreeVisibility } from '@/lib/model3d/inspection/modelSceneTree'
 
 export interface ModelSceneMenuOptions {
@@ -11,6 +11,15 @@ export interface ModelSceneMenuOptions {
   editModeReason?: string
   editing?: boolean
   onEditMode?(): void
+  duplicateReason?: string
+  onDuplicate?(): void
+  onReferenceClone?(): void
+  referenceCloneReason?: string
+  onArray?(): void
+  onLineClone?(): void
+  arrayReason?: string
+  deleteReason?: string
+  view?: MenuSubmenuItem
   onToggleFlag(flag: 'visible' | 'frozen' | 'renderable', value: boolean): void
 }
 
@@ -21,15 +30,24 @@ export function buildModelSceneContextMenu(options: ModelSceneMenuOptions): Menu
   const { selectionCount, selectableCount, removableCount, isolationActive, sourceDisabled, visibility } = options
   const items: MenuItem[] = [
     ...(options.onRename ? [{ kind: 'action' as const, label: 'Rename', disabled: sourceDisabled, onSelect: options.onRename }, { kind: 'separator' as const }] : []),
-    { kind: 'action', label: options.editing ? 'Exit Edit Mode' : 'Edit Mode', disabled: !options.onEditMode || !options.editing && !!options.editModeReason,
-      disabledReason: !options.onEditMode ? 'Edit Mode is unavailable here.' : options.editing ? undefined : options.editModeReason,
+    { kind: 'action', label: options.editing ? 'Exit Edit Mode' : 'Edit Mesh', disabled: sourceDisabled || !options.onEditMode || !options.editing && !!options.editModeReason,
+      disabledReason: !options.onEditMode ? 'Edit Mesh is unavailable here.' : options.editing ? undefined : options.editModeReason,
       onSelect: () => options.onEditMode?.() },
     { kind: 'separator' },
+    ...(options.view ? [options.view] : []),
+    ...(options.onDuplicate ? [{ kind: 'action' as const, label: 'Clone', shortcut: '⌘D', disabled: sourceDisabled || !!options.duplicateReason,
+      disabledReason: options.duplicateReason, onSelect: options.onDuplicate }] : []),
+    ...(options.onReferenceClone ? [{ kind: 'action' as const, label: 'Reference Clone', disabled: sourceDisabled || !!options.referenceCloneReason,
+      disabledReason: options.referenceCloneReason, onSelect: options.onReferenceClone }] : []),
+    ...(options.onLineClone ? [{ kind: 'action' as const, label: 'Line Clone…', disabled: sourceDisabled || !!options.arrayReason,
+      disabledReason: options.arrayReason, onSelect: options.onLineClone }] : []),
+    ...(options.onArray ? [{ kind: 'action' as const, label: 'Array…', disabled: sourceDisabled || !!options.arrayReason,
+      disabledReason: options.arrayReason, onSelect: options.onArray }] : []),
     { kind: 'action', label: 'Select all scene objects', shortcut: '⌘A', disabled: selectableCount === 0, onSelect: options.onSelectAll },
     { kind: 'action', label: 'Clear selection', disabled: selectionCount === 0, onSelect: options.onClearSelection },
     { kind: 'action', label: isolationActive ? 'Exit isolation' : 'Isolate selection', disabled: !isolationActive && selectionCount === 0, onSelect: options.onToggleIsolation },
   ]
-  if (visibility && selectionCount <= 1) items.push(
+  if (visibility) items.push(
     { kind: 'separator' },
     { kind: 'action', label: visibility.visible ? 'Hide in viewport' : 'Show in viewport', disabled: sourceDisabled,
       onSelect: () => options.onToggleFlag('visible', !visibility.visible) },
@@ -41,9 +59,9 @@ export function buildModelSceneContextMenu(options: ModelSceneMenuOptions): Menu
   items.push({ kind: 'separator' }, {
     kind: 'action', label: removableCount === 0 ? 'Delete selected'
       : removableCount === selectionCount ? `Delete selected (${removableCount})` : `Delete removable objects (${removableCount})`,
-    shortcut: 'Del', disabled: sourceDisabled || removableCount === 0,
+    shortcut: 'Del', disabled: sourceDisabled || removableCount === 0 || !!options.deleteReason,
     disabledReason: sourceDisabled ? 'The 3D source changed while this editor was open.'
-      : removableCount === 0 ? 'The primary imported asset and its inner nodes cannot be deleted here.' : undefined,
+      : options.deleteReason ?? (removableCount === 0 ? 'The primary imported asset and its inner nodes cannot be deleted here.' : undefined),
     onSelect: options.onDelete,
   })
   return items

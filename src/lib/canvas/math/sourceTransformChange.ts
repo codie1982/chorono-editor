@@ -21,7 +21,7 @@ const CHANNELS = ['x', 'y', 'rotationDeg', 'scaleX', 'scaleY', 'anchorX', 'ancho
  * mutates the borrowed target/source. The returned next layer owns a fresh
  * transform; unrelated geometry, metadata and nested records remain borrowed.
  */
-export function sourceTransformChange(target: PreparedTransformTarget,
+export function sourceTransformChange(target: Pick<PreparedTransformTarget,'originalLayer'|'transform'>,
   finalTransform: Readonly<Transform>): SourceTransformChange | null {
   if (CHANNELS.some(channel => !Number.isFinite(finalTransform[channel]))) throw new RangeError('Transform values must be finite.')
   const edited = CHANNELS.filter(channel => Math.abs(finalTransform[channel] - target.transform[channel]) > 1e-8)

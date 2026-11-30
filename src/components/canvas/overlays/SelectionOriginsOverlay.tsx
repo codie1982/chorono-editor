@@ -3,6 +3,7 @@ import type { ChronoScene } from '@/lib/types'
 import type { OverrideMap } from '@/lib/evaluator'
 import { createLayerWorldMatrixResolver } from '@/lib/geometry/resolveLayerWorldMatrix'
 import { AnchorHandle } from './AnchorHandle'
+import { depth25dFrame } from '@/lib/depth25d'
 
 /** Draw each selected object's authored origin through its displayed world
  * matrix, including animated parents and reflected transforms. Positions use
@@ -14,7 +15,8 @@ export function SelectionOriginsOverlay({ scene, selectedIds, timeMs, overrides,
 }) {
   const origins = useMemo(() => {
     const matrixFor = createLayerWorldMatrixResolver(scene, timeMs, overrides)
-    return scene.layers.filter(layer => selectedIds.has(layer.id) && !layer.hidden).map(layer => ({
+    const depth = depth25dFrame(scene, overrides)
+    return scene.layers.filter(layer => selectedIds.has(layer.id) && !layer.hidden && !layer.camera25d && (!depth || depth.visible(layer))).map(layer => ({
       id: layer.id, name: layer.name,
       point: matrixFor(layer).applyToPoint({ x: layer.transform.anchorX, y: layer.transform.anchorY }),
     }))

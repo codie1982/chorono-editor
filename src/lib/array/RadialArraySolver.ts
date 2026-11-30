@@ -19,6 +19,7 @@
 // tangent angle (face-outward radial).
 
 import type { Layer } from '../types'
+import { arraySpanStep } from './ArrayDistribution'
 import type {
   ArrayInstanceTransform,
   RadialArraySettings,
@@ -36,9 +37,7 @@ export function solveRadial(
   if (settings.count <= 0) return []
 
   const angleStep =
-    settings.closed
-      ? settings.totalAngleDeg / settings.count
-      : settings.totalAngleDeg / Math.max(1, settings.count - 1)
+    arraySpanStep(settings.totalAngleDeg, settings.count, settings.closed)
 
   const baseRot = source.transform.rotationDeg
   const baseScaleX = source.transform.scaleX

@@ -1,0 +1,70 @@
+{
+  "date": "2026-11-28",
+  "branch": "codex/editor-v0.6.3",
+  "sourceCommit": "88bf54b62afe143b442e16e8bc03b4706e4b1af4",
+  "status": "accepted-Q1-G-first-profiles",
+  "cards": [
+    "M07",
+    "M08",
+    "M09",
+    "M20",
+    "M29"
+  ],
+  "references": [
+    "Main8.6p33,9.1\u20139.6p35\u201339",
+    "ModifierM07/M08p14,M09p15,M20p18,M29p20"
+  ],
+  "implementation": {
+    "source": "Curve3Dv1 stable contour/segmentIDs; line/quadratic/cubic XYZ controls; local metres, no dense runtime tables in source",
+    "shared2D": "Common affine DeCasteljau and bounded adaptive arc metric/inverse; unchanged2D API; exact normalized spline snapshot converter with explicit px\u2192m,Yflip,XY/XZ/YZ plane",
+    "generators": "Native retained-base stack replaces geometry; square Extrude/Sweep,even-odd holes,open walls,closedframe residualroll,LatheY/shared position seam/axispoint identity; generatedUV0\u20133 charts and parent single slot",
+    "deformation": "Bend gizmoZ with stable sinc/cosm1 and rigid endpoint continuation; PathDeform same arc/frame,explicit stretch/offset/wrap. Hardmask,unchangedtopology/UV/materials and rebuilt flat surface normals",
+    "limits": "64segments/curve,8profiles,256profile samples/frame steps,8192V/F,32768corners,2Mcollisionpairs;regular tangent profile;partialLathe caps axis-ended meridian;no pitch,live2Ddependency,analyticlimitframe or customnormal transfer"
+  },
+  "automated": [
+    {
+      "command": "npm test -- --maxWorkers=4",
+      "result": "passed",
+      "files": 666,
+      "tests": 4652,
+      "seconds": 72.06
+    },
+    {
+      "command": "npx tsc --noEmit --pretty false",
+      "result": "passed"
+    },
+    {
+      "command": "npm run mcp:build",
+      "result": "passed",
+      "warnings": "Three existing CJS import.meta warnings"
+    },
+    {
+      "command": "npm run compat:check -- --workspace /Users/nilayerol/developer/caamtscr",
+      "result": "passed;unregistered packages unverified"
+    },
+    {
+      "command": "npm run build",
+      "result": "passed"
+    }
+  ],
+  "numerical": [
+    "1\u00d71 square by2\u2192closedvolume2;negativeExtrude samevolume;zeroidentity;straightSweep equivalent",
+    "Nestedholevolume1.5;openprofileonlywalls;UV generated0\u20131/twochannels",
+    "Lathe24 fullturn50vertices,2axisverticesatdifferentheights,closed/no duplicate ring,positivevolume;negative and capped180\u00b0 supported",
+    "2D cubiccircle\u2192closedSweep128vertices,Euler0,no border,orthonormal frame seam closure",
+    "Pathstretch equals curvedSweep positions;straightidentity;Bendzero/mask/fold guards;immutable source",
+    "Allfive tools nativeUndo/Redo,portable,draft,clone,Collapse,UV/material transfer and finite tangents;2Dsource IDs/cubic controls preserved"
+  ],
+  "browser": [
+    "SplineExtrude8segments+Bend30\u00b0/limits0\u2013200cm threefieldsonepreview;oneUndo restores0\u00b0/\u221250/50;Redo,Collapse/Undo,mainUndo/Redo,portable36/70/36 no border,raster10312bytes",
+    "Lathe360 cylinder and180 cappedhalf visually inspected includingTop view;local/mainUndoRedo,portable52/124/74 no border,raster9199bytes",
+    "Sweepcurvedpath previewEsc/Commit,local/mainUndoRedo,portable68/134/68 no border;framed camera complete curvedsolid480\u00d7360 raster8624bytes",
+    "SplineExtrude16+PathDeform stretch/curvedpath onepreview;editable cubic handleY20cm localUndoRedo;mainUndoRedo,portable68/134/68 no border;framed camera complete3D curvedsolid raster9732bytes"
+  ],
+  "notes": [
+    "Native generators use existing primitive as retained carrier/provenance.2D layer transforms,animation,combine/fill appearance are not baked by the local control snapshot converter.3D profiles use even-odd nesting.",
+    "InitialLathe winding and Collapse provenance issues were found and corrected before source commit.",
+    "Published Player/runtime support unchanged;these are native authoring/current-pose rendered profiles.",
+    "Organic trial,advancedMirror/Subdivision and combined performance/packagedElectron remain pending."
+  ]
+}

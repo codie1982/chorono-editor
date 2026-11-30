@@ -96,7 +96,7 @@ import type { ColorValue } from '../color/ColorValue'
 export type { Vec2 } from '../geometry/CoordinateSystem'
 import type { Vec2 } from '../geometry/CoordinateSystem'
 
-export type AnimatableValue = number | boolean | string | ColorValue | Vec2
+export type AnimatableValue = number | boolean | string | ColorValue | Vec2 | import('../geometry/UnitQuaternion').UnitQuaternion
 
 // ── Easing ────────────────────────────────────────────────────────────────────
 
@@ -236,6 +236,9 @@ export interface Timeline {
   tracks: Track[]
   workAreaInMs?: number
   workAreaOutMs?: number
+  /** Original composition geometry and clock for imported editable Lottie.
+   * Existing authoring compositions keep their own canvas and display FPS. */
+  lottieSource?: { width:number; height:number; frameRate:number; rootLayerId:string }
   /** Editor playback only: derive the play span from this Timeline's first and
    * last finite in-duration keys. Overrides Work Area without modifying it;
    * runtime/export duration and key data remain unchanged. Default false. */
@@ -280,6 +283,10 @@ export interface Transform {
 //   UI: right-click layer → "Add Modifier ▶" submenu in LayerPanel.
 
 export interface Layer {
+  /** Separate from planar Transform: additive local Z for the optional 2.5D view. */
+  depth25d?: import('../depth25d/types').Depth25DLayer
+  /** Nonvisual camera component on an independent empty group; never a 3D camera. */
+  camera25d?: import('../depth25d/types').Depth25DCamera
   /** Canonical, ordered non-destructive geometry source and modifier instances. */
   modifierStack?: import('../modifiers/geometryTypes').GeometryModifierStackData
   /** Persistent, source-preserving geometry representation stages. */
@@ -348,6 +355,12 @@ export interface Layer {
   motionBlur?: MotionBlurConfig
   pivotLink2d?: import('../rig2d/types').PivotLink2D
   twoBoneIK2d?: import('../rig2d/types').TwoBoneIK2D
+  /** Explicit planar support and deterministic foot stance source. */
+  contactSurface2d?: import('../rig2d/contact2d/types').ContactSurface2D
+  strand2d?: import('../rig2d/strand2d/types').Strand2D
+  footContact2d?: import('../rig2d/contact2d/types').FootContact2D
+  /** Receiver-owned time-replayed planar coverage, separate from shared art. */
+  surfaceInk2d?: import('../animation/surfaceInk2d/types').SurfaceInk2D
   motionPath?: MotionPath
   /** Drives layer position from another path layer's geometry. */
   followPath?: FollowPath
@@ -720,6 +733,8 @@ export interface ParameterWire {
 // ── Composition ───────────────────────────────────────────────────────────────
 
 export interface Composition {
+  /** Optional planar-perspective viewport/output; absent preserves legacy 2D. */
+  depth25d?: import('../depth25d/types').Depth25DSettings
   id: string
   width: number
   height: number
@@ -749,6 +764,8 @@ export interface ChronoScene {
   mode?: EditorMode
   composition: Composition
   assets: Asset[]
+  /** Standalone editable 3D scenes owned by the project, outside its 2D layers. */
+  projectModelScenes?: import('../model3d/source/projectModelScenes').ProjectModelScene[]
   /** Asset collections (folders) for organizing imported materials.
    *  Optional for backward compat — legacy scenes without this field
    *  treat all assets as uncategorized. Added by BL-04 import pipeline. */

@@ -1,0 +1,205 @@
+{
+  "dateLocal": "2026-11-30",
+  "branch": "codex/editor-v0.6.0",
+  "baseCommit": "71e268d3899c39c995ee32a44fc9e555fb868a53",
+  "sourceCommit": "9ca81dc346762400b4912dd865c6ba9fa74d0683",
+  "packagedSourceCommit": "6d5dc536283584e720952f892568307ca43bbf7a",
+  "smokeHarnessCommit": "9ca81dc346762400b4912dd865c6ba9fa74d0683",
+  "sourceBranches": {
+    "codex/editor-0.6.0": "dc3c39e1b4d114363477540ec6b7010e402d99c7",
+    "codex/editor-v0.6.0": "71e268d3899c39c995ee32a44fc9e555fb868a53",
+    "codex/editor-v0.6.1": "cc20338ae2068c36ddd1551cb07a6f3ddda05612",
+    "codex/editor-v0.6.2": "7eaa5945821dfbab2e3136c37dff9a90e8821082",
+    "codex/editor-v0.6.2-texture-tools": "7eaa5945821dfbab2e3136c37dff9a90e8821082",
+    "codex/editor-v0.6.3": "003031e2b617b123bf32a297aa6fec8bc52ce3dc",
+    "codex/editor-v0.6.5": "c6383be99cfb7647a75e8f1d140d376ecff7a79f",
+    "codex/editor-v0.6.6": "416940aa529038a5b33ae34046e246fbebfce9cc"
+  },
+  "masterPlanReference": "docs/tr/plans/v0.6.0-master-plan.md at c8ac9bd3 in the source repository’s preserved local documentation.",
+  "integration": [
+    "ModelComposition combines ModelParticleView snapshots, native shapes and existing UDIM sampling. Runtime frames stay derived.",
+    "Native Skin uses the ordered polygon stack and shares nativeSkinVertexEvaluator with imported GLB loop rigging. Legacy version 1 single-Skin modeling sources remain readable.",
+    "The ImageDocument renderer accepts source schema versions 1–4. Texture Mode shares pixel, selection and sprite tools between standalone and model-bound contexts. Live UV guides stay outside painted pixels.",
+    "Desktop packaging uses traced standalone resources and excludes local profiles and workspace CLI links. Desktop package version is 0.6.0.",
+    "The Lottie, dotLottie and After Effects implementations and fixtures were already present in 5302e73e5e3132d2048870229345864fd44d8667.",
+    "Geometry conversion notes use the dedicated GLB report list once. The imported Skeleton smoke waits for the selected bone’s numeric input to reflect its committed source value."
+  ],
+  "checks": [
+    {
+      "command": "npm test -- --maxWorkers=3",
+      "result": "passed",
+      "files": 711,
+      "tests": 5105,
+      "commit": "9ca81dc346762400b4912dd865c6ba9fa74d0683"
+    },
+    {
+      "command": "npm run desktop:build",
+      "result": "passed",
+      "details": "Next production build and ad-hoc signed macOS ARM64 package. codesign --verify --deep --strict passed.",
+      "commit": "6d5dc536283584e720952f892568307ca43bbf7a"
+    },
+    {
+      "command": "npm run mcp:build",
+      "result": "passed",
+      "details": "Three existing CJS import.meta warnings in spline workers.",
+      "commit": "1e615a818133d64a69ea8475f50d9fddf5647420"
+    },
+    {
+      "command": "npm run compat:check -- --workspace /Users/nilayerol/developer/caamtscr",
+      "result": "passed",
+      "commit": "1e615a818133d64a69ea8475f50d9fddf5647420"
+    },
+    {
+      "command": "npm run cli:build && npm run cli:test && npm run cli:pack",
+      "result": "passed",
+      "tests": 16,
+      "details": "Compared the generated domain and media skill references with the tarball contents.",
+      "commit": "1e615a818133d64a69ea8475f50d9fddf5647420"
+    },
+    {
+      "command": "Packaged output and texture checks from packages/desktop/smoke.mjs",
+      "result": "passed",
+      "details": "MP4, Lottie, dotLottie v1/v2, After Effects envelope, live UV painting, per-assignment copies, portable reopen and exact GLB pixels.",
+      "commit": "1e615a818133d64a69ea8475f50d9fddf5647420"
+    },
+    {
+      "command": "npm run desktop:smoke -- --simulation --screenshot",
+      "result": "passed",
+      "details": "Native viewport, tick stepping, exact hits and spawn, bounded capture, Apply, portable save and server shutdown.",
+      "commit": "1e615a818133d64a69ea8475f50d9fddf5647420"
+    },
+    {
+      "command": "npm run desktop:smoke -- --animation --screenshot",
+      "result": "passed",
+      "details": "Animation tasks, rig previews, persisted wiring and clip editing."
+    },
+    {
+      "command": "npm run desktop:smoke:creation",
+      "result": "passed",
+      "details": "Eight mouse-created source types, numeric creation, portable roundtrip and server shutdown."
+    },
+    {
+      "command": "npm run desktop:smoke:modeling",
+      "result": "passed",
+      "details": "Eleven modifier cases, modeling menus and gizmos, detached docks, Undo/Redo, GLB and standalone Texture Edit."
+    },
+    {
+      "command": "npm run desktop:smoke -- --skeleton-loops --screenshot",
+      "result": "passed",
+      "details": "Native loop picking, cancellation, Undo/Redo and a 45° FK pose after portable reopen."
+    },
+    {
+      "command": "npm run desktop:smoke -- --imported-skeleton-loops --screenshot",
+      "result": "passed",
+      "commit": "9ca81dc346762400b4912dd865c6ba9fa74d0683",
+      "details": "Imported GLB with three anatomical cross-sections, preview, Undo/Redo, imported skin retained in GLB, and 35° FK after portable reopen in the compact Inspector on macOS ARM64."
+    },
+    {
+      "command": "npm run branch:check && git diff --check",
+      "result": "passed"
+    }
+  ],
+  "technicalReferences": [
+    {
+      "reference": "Chorono 3D Technical Handbook v1, pp. 7, 9, 18, 58–59 and 62; Chorono 3D Model Edit & Modifier Technical Handbook v1, pp. 4–5, 11 and M36/M37 on p. 22",
+      "check": "Local metres and stable corner IDs. Native LBS samples Jpose × inverseBind, with corrective displacements applied before Skin. A 90° root pose exchanges the 1 m × 2 m box footprint dimensions. Subdivision-to-Skin retains both UV channels and the material assignment."
+    },
+    {
+      "reference": "Chorono Simulation and Deformation Handbook v1.1, pp. 6, 9–10, 23, 26–28, 37–40; SHA-256 eb132c03f161b211bb40786179e5b5af3e9817227472808829964ae80f0357ee",
+      "check": "The fixed-step owner computes v′ = v + ha and x′ = x + hv′ in SI. A y=1 m emitter at −2 m/s and radius 0.1 m meets the plane at 0.45 s and rebounds at 1.3 m/s for restitution 0.65. At 60 Hz, 2 s is tick 120 and the next step is tick 121. Rendering reads the resulting immutable frame."
+    }
+  ],
+  "releaseChecksPending": [
+    "D1-CHO versioned full-project binary file and recovery validation.",
+    "P10 output-profile and broader editable-format fixtures, plus live After Effects host and .aep save/reopen.",
+    "P11 complete 2D output job workflow through shared UI and MCP commands.",
+    "G3D0 packaged single-frame output without external Render discovery and remaining UI/MCP acceptance.",
+    "D3–D4/P12 distribution signing, clean installation and Windows host acceptance.",
+    "V6-M first Game 2D authoring and Play/Stop acceptance in the main plan. The current desktop code has a hidden preview for the active 2D composition."
+  ],
+  "followOnScope": [
+    "Game 2D authoring and Play are planned for v0.7.0.",
+    "Installable plug-in lifecycle and acceptance moved to v0.7.0 E0–E4 in the main plan."
+  ],
+  "consolidation": {
+    "dateLocal": "2026-11-30",
+    "branch": "codex/editor-v0.6.0",
+    "sourceCommit": "a5245fb2b1be0031b558a6cae833637ccb3403be",
+    "previousCandidate": "f7a1af3f5a33458f742cbecc1a05e135914fc3d1",
+    "sourceBranches": {
+      "codex/editor-0.6.0": "dc3c39e1b4d114363477540ec6b7010e402d99c7",
+      "codex/editor-v0.6.1": "cc20338ae2068c36ddd1551cb07a6f3ddda05612",
+      "codex/editor-v0.6.2": "7eaa5945821dfbab2e3136c37dff9a90e8821082",
+      "codex/editor-v0.6.2-texture-tools": "7eaa5945821dfbab2e3136c37dff9a90e8821082",
+      "codex/editor-v0.6.3": "003031e2b617b123bf32a297aa6fec8bc52ce3dc",
+      "codex/editor-v0.6.5": "c6383be99cfb7647a75e8f1d140d376ecff7a79f",
+      "codex/editor-v0.6.6": "ed4158463c9dfa0fb1a9cc4d1ce659822ac6bc81"
+    },
+    "integration": [
+      "The four later v0.6.6 commits bring independent 2D scene state, saved playheads, per-scene files, viewport previews and project actions into the shared desktop project workflow.",
+      "The local v0.6.5 Texture changes use the existing Image Editor and current project tree. Texture Edit publishes an editable asset and preserves the active project scene.",
+      "The local v0.6.0 modeling changes use the current viewport, logical mesh selection and material assignment commands. Contextual help follows the consolidated workspace navigation.",
+      "The experimental geometry compiler and cache remain on codex/chorono-geometry-core. The shared clustered baseline is already present through 5302e73e."
+    ],
+    "originalWorktreeSnapshots": {
+      "v0.6.0 modeling and help": "6c9e9de3b253cb7b8a73ba8553ad48eada6ed2a4",
+      "v0.6.5 texture library": "1e62fd979eb32601e2078029102903ee2468d2f3"
+    },
+    "checks": [
+      {
+        "command": "npm test -- --maxWorkers=3 --testTimeout=15000",
+        "result": "passed",
+        "files": 713,
+        "tests": 5111
+      },
+      {
+        "command": "npm run mcp:build",
+        "result": "passed",
+        "details": "Three existing import.meta warnings in CommonJS spline worker output."
+      },
+      {
+        "command": "npm run compat:check -- --workspace ..",
+        "result": "passed"
+      },
+      {
+        "command": "node --test packages/desktop/project/tests/*.test.cjs",
+        "result": "passed",
+        "tests": 4
+      },
+      {
+        "command": "npm run desktop:build",
+        "result": "passed",
+        "details": "Next production build and ad-hoc signed macOS ARM64 Electron package using the local Chorono Render checkout. codesign --verify --deep --strict passed."
+      },
+      {
+        "command": "npm run desktop:smoke -- --2d-scenes --screenshot",
+        "result": "passed",
+        "details": "2D and 3D viewport previews, scene files, project actions, playheads, isolated Undo/Redo and folder project reopen."
+      },
+      {
+        "command": "npm run desktop:smoke -- --texture-home --screenshot",
+        "result": "passed",
+        "details": "Compact workspace bounds, texture library, protected drafts, asset-only publication and reopening from Assets."
+      },
+      {
+        "command": "npm run desktop:smoke:modeling",
+        "result": "passed",
+        "details": "Used the v0.6.3 modeling fixture. Eleven modifier cases, component selection, contextual help, 3D menus, GLB output, docks and Texture Edit."
+      },
+      {
+        "command": "npm run desktop:smoke -- --animation --screenshot",
+        "result": "passed",
+        "details": "Animation tasks, rig previews, saved wiring and clip editing."
+      },
+      {
+        "command": "npm run desktop:smoke -- --simulation --screenshot",
+        "result": "passed",
+        "details": "Native viewport, exact hit and spawn capture, tick stepping, Apply and portable save."
+      },
+      {
+        "command": "npm run branch:check && git diff --check",
+        "result": "passed"
+      }
+    ]
+  }
+}

@@ -1,3 +1,5 @@
+import { assertNoParticleSimulation } from '@/lib/particles/adapters/ParticleOutputCapabilities'
+import { withoutProjectModelScenes } from '../../model3d/source/projectModelScenes'
 import { compositionForOutput } from '../../paint/paintSource'
 import { flattenBooleanOperationsForOutput } from '../../booleanOperations/projectOperations'
 import { assertModelPlaybackExport } from '../../model3d/source/modelCapabilities'
@@ -52,7 +54,8 @@ function escapeHtml(s: string): string {
 }
 
 export function exportHTML(scene: ChronoScene, opts: HTMLExportOptions = {}): HTMLExportResult {
-  scene = flattenBooleanOperationsForOutput(scene)
+  scene = flattenBooleanOperationsForOutput(withoutProjectModelScenes(scene))
+  assertNoParticleSimulation(scene, 'Standalone HTML')
   assertModelPlaybackExport(scene)
   const output = { ...scene, composition: compositionForOutput(scene.composition) }
   return renderHTMLDocument(output.composition,embedJson(output),opts)

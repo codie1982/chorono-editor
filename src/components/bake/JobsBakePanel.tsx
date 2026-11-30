@@ -1,5 +1,7 @@
 'use client'
 
+import type { ParticleBakeController } from '@/lib/particles/bake/ParticleBakeController'
+import { ParticleBakePanel } from '@/components/particles/ParticleBakePanel'
 import { useState, useSyncExternalStore } from 'react'
 import type { EditorStateReturn } from '@/app/hooks/useEditorState'
 import type { PhysicsBakeController } from '@/components/physics/usePhysicsBakeController'
@@ -18,9 +20,10 @@ import { MCPBakeJobCard } from './MCPBakeJobCard'
  * enabled only for a reviewed, current preview. Discard releases unpublished
  * buffers and never removes already committed scene data.
  */
-export default function JobsBakePanel({ controller, editor, jobManager = mcpPhysicsBakeJobs }: {
+export default function JobsBakePanel({ controller, editor, particleBake, jobManager = mcpPhysicsBakeJobs }: {
+  readonly particleBake?: ParticleBakeController
   readonly controller: PhysicsBakeController
-  readonly editor: Pick<EditorStateReturn, 'dispatchCommand'>
+  readonly editor: Pick<EditorStateReturn, 'dispatchCommand'> & Partial<Pick<EditorStateReturn, 'getScene'>>
   readonly jobManager?: MCPPhysicsBakeJobManager
 }) {
   const [actionError, setActionError] = useState('')
@@ -45,6 +48,7 @@ export default function JobsBakePanel({ controller, editor, jobManager = mcpPhys
         {jobSummary}
       </p>
     </div>
+    {particleBake && <ParticleBakePanel controller={particleBake} scene={editor.getScene?.()} />}
     {!hasJobs && <div className="min-h-32 rounded border border-dashed border-gray-700 bg-gray-950/25 p-3">
       <p className="leading-5 text-gray-400">No retained bake jobs. Prepare a preview from Physics Simulations or an MCP client.</p>
       <p className="mt-3 text-[10px] leading-4 text-gray-500">Preview data stays outside scene JSON and undo history until Apply.</p>

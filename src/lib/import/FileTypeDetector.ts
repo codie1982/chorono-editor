@@ -8,6 +8,7 @@
 // Never solely relies on extension (zip bombs, misnamed files, etc.)
 
 import type { ImportFormat } from './types'
+import { AE_PACKAGE_FORMAT } from '../format/afterEffects/AePackage'
 
 // ── Magic Byte Signatures ─────────────────────────────────────────────────────
 
@@ -197,6 +198,7 @@ export class FileTypeDetector {
 
   private detectByExtension(filename: string): ImportFormat {
     const lower = filename.toLowerCase()
+    if (lower.endsWith('.chorono-ae.json')) return 'application/ae-package'
     const dot = lower.lastIndexOf('.')
     if (dot === -1) return 'unknown'
     const ext = lower.slice(dot)
@@ -223,9 +225,12 @@ export class FileTypeDetector {
     try {
       const text = await file.slice(0, 512).text()
       const trimmed = text.trimStart()
+      if (/^\{\s*"format"\s*:\s*"([^"]+)"/.exec(trimmed)?.[1] === AE_PACKAGE_FORMAT) return 'application/ae-package'
 
-      // Lottie JSON has "v" version field and "layers" array
-      if (trimmed.includes('"v"') && trimmed.includes('"layers"')) {
+      // Bodymovin may put a large asset table before layers. The frame header
+      // is present before that table in its JSON output.
+      if ((trimmed.includes('"v"')||trimmed.includes('"ver"'))
+        && (trimmed.includes('"layers"')||['fr','ip','op','w','h'].every(key=>trimmed.includes(`"${key}"`)))) {
         return 'application/lottie+json'
       }
       // Chorono scene has "formatVersion"
@@ -288,7 +293,7 @@ export class FileTypeDetector {
       'audio/mp3', 'audio/wav', 'audio/aac', 'audio/ogg',
       'font/woff', 'font/woff2', 'font/ttf', 'font/otf',
       'application/x-chorono-mesh-deformation',
-      'application/lottie+json', 'application/dotlottie',
+      'application/lottie+json', 'application/dotlottie', 'application/ae-package',
       'application/chorono+json',
     ]
     return supported.includes(format)

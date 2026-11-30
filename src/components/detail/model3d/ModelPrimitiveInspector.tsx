@@ -6,13 +6,11 @@ import { updatePrimitive } from '@/lib/model3d/modeling/poly/primitiveSource'
 import { ModelNumber } from './ModelNumber'
 import { ModelKeyButton } from './ModelAnimationKeyContext'
 import { fromModelMeters, modelMeasurement, toModelMeters } from '@/lib/model3d/measurement/modelMeasurement'
-import { primitiveSurfaceDefaults } from '@/lib/model3d/material/pbrSurface'
-import { ModelMaterialPanel } from './ModelMaterialPanel'
 
 /** Typed polygon primitive controls. All edits replace one serializable object
  * and pass through the host's validation and local history. Transient name
  * typing remains local until blur/Enter to avoid one Undo per keystroke. */
-export function ModelPrimitiveInspector({ data, object, onChange, workspace = 'modeling' }: { data: Model3DData; object: PrimitiveObject; onChange(data: Model3DData): void; workspace?: 'modeling' | 'material' }) {
+export function ModelPrimitiveInspector({ data, object, onChange }: { data: Model3DData; object: PrimitiveObject; onChange(data: Model3DData): void }) {
   const [name, setName] = useState(object.name)
   useEffect(() => setName(object.name), [object.id, object.name])
   const change = (update: (value: PrimitiveObject) => PrimitiveObject) => onChange(updatePrimitive(data, object.id, update))
@@ -34,18 +32,14 @@ export function ModelPrimitiveInspector({ data, object, onChange, workspace = 'm
       min={min === undefined ? undefined : fromModelMeters(min, settings)} max={max === undefined ? undefined : fromModelMeters(max, settings)}
       onChange={value => change(() => update(toModelMeters(value, settings)))} />
   const geometry = object.geometry
+  const referenceSource = data.modeling?.objects.find(candidate => candidate.id === object.referenceOf)
   const color = <label className="flex items-center justify-between gap-2 border-t border-gray-700 pt-2">Color
     <ModelKeyButton path={`${keyRoot}.color`} />
     <input aria-label="Primitive color" type="color" value={object.color} onChange={event => change(value => ({ ...value, color: event.target.value }))} />
   </label>
-  if (workspace === 'material') return <ModelMaterialPanel title={object.name}
-    surface={{ ...primitiveSurfaceDefaults, doubleSided: object.geometry.kind === 'plane', ...object.material, color: object.color }} keyRoot={keyRoot}
-    onChange={patch => change(value => {
-      const { color: nextColor, ...material } = patch
-      return { ...value, color: nextColor ?? value.color, material: { ...value.material, ...material } }
-    })} />
   return <section className="space-y-3 text-xs" aria-label="Primitive properties">
-    <h3 className="text-cyan-300">{geometry.kind[0].toUpperCase() + geometry.kind.slice(1)} · primitive</h3>
+    {referenceSource ? <p className="text-cyan-300">Reference of {referenceSource.name}</p> :
+      <h3 className="text-cyan-300">{geometry.kind[0].toUpperCase() + geometry.kind.slice(1)} · {object.editableMesh ? 'editable mesh' : 'primitive'}</h3>}
     <label className="flex items-center justify-between gap-2">Name
       <input aria-label="Primitive name" className="w-28 min-w-0 rounded border border-gray-600 bg-gray-800 px-2 py-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-400"
         maxLength={80} value={name} onChange={event => setName(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur() }}
@@ -53,7 +47,7 @@ export function ModelPrimitiveInspector({ data, object, onChange, workspace = 'm
     </label>
     <div className="flex items-center gap-2"><label className="flex items-center gap-2"><input type="checkbox" checked={object.visible !== false}
       onChange={event => change(value => ({ ...value, visible: event.target.checked }))} />Visible</label><ModelKeyButton path={`${keyRoot}.visible`} /></div>
-    <fieldset className="space-y-2 border-t border-gray-700 pt-2"><legend>Geometry · {settings.unit}</legend>
+    {!object.editableMesh && !referenceSource && <fieldset className="space-y-2 border-t border-gray-700 pt-2"><legend>Geometry · {settings.unit}</legend>
       {geometry.kind === 'box' ? <>
         {length('Width (X)', geometry.width, next => ({ ...object, geometry: { ...geometry, width: next } }), .001, 1000)}
         {length('Height (Y)', geometry.height, next => ({ ...object, geometry: { ...geometry, height: next } }), .001, 1000)}
@@ -65,7 +59,7 @@ export function ModelPrimitiveInspector({ data, object, onChange, workspace = 'm
         {length('Radius', geometry.radius, next => ({ ...object, geometry: { ...geometry, radius: next } }), .001, 500)}
         {geometry.kind !== 'sphere' && length('Height (Y)', geometry.height, next => ({ ...object, geometry: { ...geometry, height: next } }), .001, 1000)}
       </>}
-    </fieldset>
+    </fieldset>}
     {(['position', 'rotation'] as const).map(field => <fieldset key={field} className="space-y-2 border-t border-gray-700 pt-2">
       <legend>{field === 'rotation' ? 'Rotation · degrees' : `Position · ${settings.unit}`}</legend>
       {(['x', 'y', 'z'] as const).map(axis => field === 'position'
@@ -73,6 +67,6 @@ export function ModelPrimitiveInspector({ data, object, onChange, workspace = 'm
         : number(`${field} ${axis.toUpperCase()}`, object[field][axis], next => ({ ...object, [field]: { ...object[field], [axis]: next } }), -1e5, 1e5))}
     </fieldset>)}
     {number('Scale', object.scale, next => ({ ...object, scale: next }), .001, 1000)}
-    {color}
+    {!referenceSource && color}
   </section>
 }

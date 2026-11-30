@@ -6,6 +6,15 @@ import { buildModelSceneContextMenu } from './modelSceneContextMenu'
 describe('3D object context menu', () => {
   const actions = () => ({ onSelectAll: vi.fn(), onClearSelection: vi.fn(), onToggleIsolation: vi.fn(), onDelete: vi.fn(), onToggleFlag: vi.fn() })
 
+  it('uses the captured native selection for Clone and exposes unsupported scope reasons', () => {
+    const onDuplicate = vi.fn(), options = { ...actions(), onDuplicate, selectionCount: 2, selectableCount: 2, removableCount: 2, isolationActive: false, sourceDisabled: false }
+    const item = buildModelSceneContextMenu(options).find(item => item.kind === 'action' && item.label === 'Clone')
+    expect(item).toMatchObject({ disabled: false, shortcut: '⌘D' })
+    if (item?.kind === 'action') item.onSelect()
+    expect(onDuplicate).toHaveBeenCalledOnce()
+    expect(buildModelSceneContextMenu({ ...options, duplicateReason: 'Select native objects to duplicate.' }).find(item => item.kind === 'action' && item.label === 'Clone')).toMatchObject({ disabled: true })
+  })
+
   it('offers selection and a single bulk delete for removable objects', () => {
     const handlers = actions()
     const menu = buildModelSceneContextMenu({ ...handlers, selectionCount: 3, selectableCount: 5, removableCount: 2,
@@ -40,9 +49,9 @@ describe('3D object context menu', () => {
     const options = { ...actions(), onEditMode, selectionCount: 1, selectableCount: 1, removableCount: 1,
       isolationActive: false, sourceDisabled: false }
     const disabled = buildModelSceneContextMenu({ ...options, editModeReason: 'Unfreeze this primitive before editing.' })
-      .find(item => item.kind === 'action' && item.label === 'Edit Mode')
+      .find(item => item.kind === 'action' && item.label === 'Edit Mesh')
     expect(disabled).toMatchObject({ disabled: true, disabledReason: 'Unfreeze this primitive before editing.' })
-    const active = buildModelSceneContextMenu(options).find(item => item.kind === 'action' && item.label === 'Edit Mode')
+    const active = buildModelSceneContextMenu(options).find(item => item.kind === 'action' && item.label === 'Edit Mesh')
     expect(active).toMatchObject({ disabled: false })
     if (active?.kind === 'action') active.onSelect()
     expect(onEditMode).toHaveBeenCalledOnce()

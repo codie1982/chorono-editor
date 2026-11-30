@@ -1,22 +1,24 @@
 'use client'
+import { rememberProject2DPlayhead, type Project2DPlayhead, type Project2DWorkspace } from '@/lib/editor/session/Project2DWorkspace'
 import { assertSceneModifierStacks } from '@/lib/modifiers'
 import { assertSceneBooleanOperations } from '@/lib/booleanOperations/validation'
-import { useState, useRef, useCallback, useLayoutEffect } from 'react'
+import { useState, useRef, useCallback, useLayoutEffect, useEffect } from 'react'
 import type { ChronoScene } from '@/lib/types'
 import type { EditorCommand } from '@/lib/editor/commands-keyframe'
 import {
-  initHistory, pushHistory, undoHistory, redoHistory,
+  initHistory, pushHistory, undoHistory, redoHistory, historyScenes,
   type HistoryState,
 } from '@/lib/editor/history'
 import type { CloneMetadata } from '@/lib/clone/CloneTypes'
 import { isCloneArrayCommand } from '@/lib/editor/commands-clone'
 import { AssetSourceOwner, assetSourcePool } from '@/lib/asset/sources'
-import { executeAuthoredCommand, assertAuthoringData } from '@/lib/editor/authoring'
+import { executeAuthoredCommand, assertAuthoringData, commandAuthoringHints } from '@/lib/editor/authoring'
 import { EditorDocumentLifetime } from '@/lib/editor/lifecycle/EditorDocumentLifetime'
 import { CommittedScene } from '@/lib/editor/persistence/recovery/CommittedScene'
 import { CommittedSnapshot } from '@/lib/editor/persistence/recovery/CommittedSnapshot'
 import { HISTORY_POLICY, type HistoryBudgetResult, type HistoryPolicy } from '@/lib/editor/history/historyBudget'
 import { prepareHistory } from '@/lib/editor/history/HistoryGraph'
+import { assertDepth25DEditView, type Depth25DView } from '@/lib/depth25d/authoringView'
 
 // ── Transaction ref ────────────────────────────────────────────────────────────
 // A transaction lets a drag op preview many intermediate scenes without each
@@ -27,7 +29,17 @@ interface Transaction {
   baseScene: ChronoScene
 }
 
+/** Native duplication and forest/array batches expose copy lineage through the
+ * existing authoring contract. Metadata does not permit changing copied depth. */
+function copiedLayers(command:EditorCommand):ReadonlyMap<string,string> {
+  return new Map((commandAuthoringHints(command).copies??[]).flatMap(copy=>copy.from[0]==='layer'&&copy.to[0]==='layer'?[[copy.to[1],copy.from[1]]]:[]))
+}
+
 export interface EditorStateReturn {
+  /** Transient inspection, separate from persisted output and Undo/revision.
+   * Optional for hosts/mocks that only consume the source command contract. */
+  viewportProjection?: Depth25DView
+  setViewportProjection?: (view: Depth25DView) => void
   scene: ChronoScene
   committedScene: ChronoScene
   committedHistory: HistoryState
@@ -56,6 +68,10 @@ export interface EditorStateReturn {
   resetScene: (scene: ChronoScene) => void
   /** Replace the document with validated saved history; transaction previews are discarded. */
   resetHistory: (history: HistoryState) => void
+  /** Publish an inactive-scene edit without replacing the active document. */
+  setProject2DWorkspace: (workspace: Project2DWorkspace) => void
+  /** Capture editor view metadata for disk and local recovery. */
+  recordProject2DPlayhead: (playhead: Project2DPlayhead) => HistoryState
   /**
    * BL-59 — Editor-level metadata map for Clone & Array System.
    * Keys are layer ids; values describe the clone relationship to the
@@ -88,6 +104,9 @@ export interface EditorStateReturn {
  * final release. Reset discards both history and an in-progress transaction.
  */
 export function useEditorState(initialScene: ChronoScene, restoredHistory?: HistoryState, historyPolicy: Readonly<HistoryPolicy> = HISTORY_POLICY): EditorStateReturn {
+  const [viewportProjection, setProjection] = useState<Depth25DView>((restoredHistory?.present??initialScene).composition.depth25d?.enabled ? 'perspective' : 'flat2d')
+  const projectionRef = useRef(viewportProjection)
+  const setViewportProjection = useCallback((view: Depth25DView) => { projectionRef.current = view; setProjection(view) }, [])
   const policy = { ...historyPolicy, assetBytes: (asset: ChronoScene['assets'][number]) => asset.url.startsWith('blob:')
     ? assetSourcePool.getSourceBytes(asset.url) ?? asset.metadata?.filesize ?? HISTORY_POLICY.maxBytes : 0 }
   const budgetRef = useRef<HistoryBudgetResult>()
@@ -108,7 +127,7 @@ export function useEditorState(initialScene: ChronoScene, restoredHistory?: Hist
   /** Reconcile retained immutable asset arrays, including an asset-less preview's
    * base. The owner coalesces repeated arrays across history states. */
   const syncSources = useCallback((value: HistoryState) => {
-    const scenes = [value.present, ...value.past, ...value.future]
+    const scenes = historyScenes(value)
     if (txRef.current) scenes.push(txRef.current.baseScene)
     sourcesRef.current!.update(scenes.map(item => item.assets))
   }, [])
@@ -146,16 +165,24 @@ export function useEditorState(initialScene: ChronoScene, restoredHistory?: Hist
   const scene   = history.present
   const canUndo = history.past.length > 0
   const canRedo = history.future.length > 0
+  useEffect(()=>{
+    if(viewportProjection==='perspective'&&!scene.layers.some(layer=>layer.id===scene.composition.depth25d?.cameraId&&layer.camera25d))setViewportProjection('flat2d')
+  },[scene,viewportProjection,setViewportProjection])
 
   // ── Normal command dispatch ────────────────────────────────────────────────
   const dispatchCommand = useCallback((cmd: EditorCommand) => {
-    updateHistory((h) => pushHistory(h, executeAuthoredCommand(cmd, h.present)))
+    updateHistory((h) => {
+      const next = executeAuthoredCommand(cmd, h.present)
+      assertDepth25DEditView(h.present, next, cmd.viewportProjection ?? projectionRef.current, copiedLayers(cmd))
+      return cmd.viewportProjection && next===h.present ? h : pushHistory(h, next)
+    })
+    if (cmd.viewportProjection) setViewportProjection(cmd.viewportProjection)
     // BL-59 — Clone/Array commands carry per-clone metadata. Merge it
     // into the editor-state map so "Select all instances" works.
     if (isCloneArrayCommand(cmd)) {
       setLayerMetaById((prev) => ({ ...prev, ...cmd.layerMetadata }))
     }
-  }, [updateHistory])
+  }, [updateHistory, setViewportProjection])
 
   // ── Transaction: used by all drag operations ───────────────────────────────
   const beginTransaction = useCallback(() => {
@@ -167,6 +194,7 @@ export function useEditorState(initialScene: ChronoScene, restoredHistory?: Hist
 
   const previewTransaction = useCallback((next: ChronoScene) => {
     if (!txRef.current) return
+    assertDepth25DEditView(txRef.current.baseScene, next, projectionRef.current)
     // Update present directly WITHOUT pushing to past (no history entry yet)
     updateHistory((h) => ({ ...h, present: next }))
   }, [updateHistory])
@@ -177,7 +205,7 @@ export function useEditorState(initialScene: ChronoScene, restoredHistory?: Hist
     // Validation may reject a whole key edit. Restore its baseline before
     // propagating the diagnostic; no preview or partial attribution survives.
     let next: ChronoScene
-    try { next = executeAuthoredCommand(cmd, base) }
+    try { next = executeAuthoredCommand(cmd, base); assertDepth25DEditView(base, next, cmd.viewportProjection ?? projectionRef.current, copiedLayers(cmd)) }
     catch (error) {
       txRef.current = null
       updateHistory(h => ({ ...h, present: base }))
@@ -212,18 +240,41 @@ export function useEditorState(initialScene: ChronoScene, restoredHistory?: Hist
     assertSceneModifierStacks(next)
     assertAuthoringData(next.authoring)
     documentRef.current!.replace()
+    setViewportProjection(next.composition.depth25d?.enabled ? 'perspective' : 'flat2d')
     txRef.current = null
     updateHistory(() => initHistory(next))
     setLayerMetaById({})
-  }, [updateHistory])
+  }, [updateHistory,setViewportProjection])
 
   /** Adopt data-only history, never execute saved commands. The owning project
    * converter validates source/graph structure before invoking this boundary. */
   const resetHistory = useCallback((next: HistoryState) => {
     for (const value of [next.present, ...next.past, ...next.future]) { assertSceneBooleanOperations(value); assertSceneModifierStacks(value); assertAuthoringData(value.authoring) }
     documentRef.current!.replace(); txRef.current = null
+    setViewportProjection(next.present.composition.depth25d?.enabled ? 'perspective' : 'flat2d')
     updateHistory(() => next); setLayerMetaById({})
+  }, [updateHistory,setViewportProjection])
+
+  /** Store a validated inactive edit as one project change. The current
+   * document signal and active Undo/Redo stacks remain valid. */
+  const setProject2DWorkspace = useCallback((workspace2D: Project2DWorkspace) => {
+    if (txRef.current) throw new Error('Finish the current gesture first.')
+    updateHistory(current => ({ ...current, workspace2D }))
   }, [updateHistory])
+
+  /** Record the last visible time for a save. Source, revision and media sets
+   * are identical, so only the history snapshot and recovery subscribers
+   * receive the new workspace metadata. A gesture preview stays private. */
+  const recordProject2DPlayhead = useCallback((playhead: Project2DPlayhead): HistoryState => {
+    if (txRef.current) return committedHistory.current!.getSnapshot()
+    const current = historyRef.current, next = rememberProject2DPlayhead(current, playhead)
+    if (next !== current) {
+      historyRef.current = next
+      setHistory(next)
+      committedHistory.current!.publish(next)
+    }
+    return next
+  }, [])
 
   // ── BL-59 helpers ──────────────────────────────────────────────────────────
   const getSiblingsInArray = useCallback((layerId: string): string[] => {
@@ -240,6 +291,7 @@ export function useEditorState(initialScene: ChronoScene, restoredHistory?: Hist
   }, [])
 
   return {
+    viewportProjection, setViewportProjection,
     scene, committedScene: committed.current.getScene(), canUndo, canRedo, getScene, getCommittedScene: committed.current.getScene,
     subscribeCommitted: committed.current.subscribe, committedHistory: committedHistory.current.getSnapshot(),
     getCommittedHistory: committedHistory.current.getSnapshot, subscribeHistory: committedHistory.current.subscribe,
@@ -248,7 +300,7 @@ export function useEditorState(initialScene: ChronoScene, restoredHistory?: Hist
     getRevision, getDocumentSignal, isTransactionActive,
     dispatchCommand,
     beginTransaction, previewTransaction, commitTransaction, cancelTransaction,
-    undo, redo, resetScene, resetHistory,
+    undo, redo, resetScene, resetHistory, setProject2DWorkspace, recordProject2DPlayhead,
     layerMetaById,
     getSiblingsInArray,
     clearLayerMeta,

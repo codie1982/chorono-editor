@@ -1,0 +1,310 @@
+const fs = require('node:fs')
+const io = require('node:fs/promises')
+const path = require('node:path')
+const { createHash, randomUUID } = require('node:crypto')
+const { MANIFEST, SCENE, FOLDERS, SCENE_LIMIT, projectPath, readBounded, writeAtomic, parseScene, safeName, listTree } = require('./files.cjs')
+
+const { mirrorProjectScenes, identifySceneFolders, isSceneAssetPath, describeProjectViewports, readProjectPreview } = require('./scenes.cjs')
+const { ensureModeFolders, attachModeAssets, changeAssetFolder } = require('./assetFolders.cjs')
+const { generateProjectName } = require('./projectNames.cjs')
+const { RenderEnvironments } = require('./renderEnvironments.cjs')
+
+const VERSION_NAME = /^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z-[a-f0-9]{8}\.chorono\.json$/
+const RECENT_LIMIT = 40
+
+/** A folder project owns a portable workspace, saved scene files and a versioned manifest.
+ * The profile stores recent paths only. Commands never accept arbitrary
+ * absolute paths from the renderer, and mutations run in order. */
+class ProjectStore {
+  #active
+  #authorized = new Map()
+  #pending = Promise.resolve()
+  #destination
+  #recentFile
+  defaultFolder
+
+  constructor(profile, documents) {
+    this.#recentFile = path.join(profile, 'recent-projects.json')
+    this.defaultFolder = path.join(documents, 'Chorono Projects')
+    this.renderEnvironments = new RenderEnvironments(profile)
+  }
+
+  /** Serialize user commands so index updates and version writes cannot race. */
+  run(job) {
+    const next = this.#pending.then(job)
+    this.#pending = next.catch(() => undefined)
+    return next
+  }
+
+  async #recent() {
+    try {
+      const list = JSON.parse((await readBounded(this.#recentFile, 256 * 1024)).toString('utf8'))
+      return Array.isArray(list) ? list.filter(item => typeof item?.key === 'string' && typeof item.folder === 'string').slice(0, RECENT_LIMIT) : []
+    } catch (error) { if (error.code === 'ENOENT' || error instanceof SyntaxError) return []; throw error }
+  }
+
+  /** Returns project cards in last-opened order, with stale locations marked. */
+  async cards() {
+    return Promise.all((await this.#recent()).map(async item => {
+      try {
+        const manifest = await this.#manifest(item.folder)
+        return { ...item, ...manifest, available: true }
+      } catch { return { ...item, available: false } }
+    }))
+  }
+
+  /** Picked folders are authorized by Electron dialogs, never renderer input. */
+  async chooseDestination(folder) {
+    this.#destination = await io.realpath(folder)
+    return this.#destination
+  }
+
+  async #manifest(root) {
+    const manifest = JSON.parse((await readBounded(projectPath(root, MANIFEST), 16384)).toString('utf8'))
+    if (manifest.version !== 1 || typeof manifest.name !== 'string' || !manifest.name.trim() || manifest.name.length > 120 ||
+        !/^[a-f0-9-]{36}$/i.test(manifest.id) || typeof manifest.createdAt !== 'string' || manifest.entry !== SCENE) {
+      throw new Error('Choose a folder containing a supported Chorono project.')
+    }
+    return { id: manifest.id, name: manifest.name, createdAt: manifest.createdAt }
+  }
+
+  async #remember(root, manifest) {
+    const key = createHash('sha256').update(root).digest('hex')
+    const record = { ...manifest, key, folder: root, openedAt: new Date().toISOString(), available: true }
+    this.#authorized.set(key, record)
+    const recent = [record, ...(await this.#recent()).filter(item => item.key !== key)].slice(0, RECENT_LIMIT)
+    await writeAtomic(this.#recentFile, JSON.stringify(recent, null, 2))
+    return record
+  }
+
+  /** Create only into a new directory. Even a repeated name never rewrites
+   * another project. The manifest is published after its scene is complete. */
+  async create(input) {
+    if (typeof input?.name !== 'string' || input.name.length > 80 || typeof input.custom !== 'boolean') throw new Error('Invalid project settings.')
+    const scene = parseScene(input.scene)
+    const entered = input.name.trim()
+    const name = safeName(entered || generateProjectName())
+    if (input.custom && !this.#destination) throw new Error('Choose a destination folder.')
+    const parent = input.custom ? this.#destination : this.defaultFolder
+    if (!input.custom) await io.mkdir(parent, { recursive: true })
+    const canonical = await io.realpath(parent)
+    if (input.custom && canonical !== parent) throw new Error('Choose the destination again because it has moved.')
+    let root
+    let number = 1
+    for (; number <= 1000; number++) {
+      const candidate = path.join(canonical, number === 1 ? name : name + ' ' + number)
+      try { await io.mkdir(candidate); root = candidate; break }
+      catch (error) { if (error.code !== 'EEXIST') throw error }
+    }
+    if (!root) throw new Error('Choose a different project name or location.')
+    const manifest = { id: randomUUID(), name: entered || (number === 1 ? name : name + ' ' + number), createdAt: new Date().toISOString() }
+    for (const folder of FOLDERS) await io.mkdir(projectPath(root, folder, true))
+    if (!entered && input.preserveComposition !== true) scene.composition.id = manifest.name
+    if ([1, 2].includes(scene.editorSession?.version)) scene.editorSession.sessionId = manifest.id
+    const serialized = JSON.stringify(scene, null, 2)
+    await mirrorProjectScenes(root, scene, input.previews)
+    await this.renderEnvironments.mirror(root, scene)
+    await writeAtomic(projectPath(root, SCENE, true), serialized)
+    await writeAtomic(projectPath(root, MANIFEST, true), JSON.stringify({ ...manifest, version: 1, entry: SCENE }, null, 2))
+    return { project: await this.#remember(root, manifest), scene: serialized }
+  }
+
+  /** Open archives only through the picker or the known recent-project index. */
+  async openFolder(folder) {
+    const root = await io.realpath(folder)
+    const manifest = await this.#manifest(root)
+    const scene = (await readBounded(projectPath(root, SCENE), SCENE_LIMIT)).toString('utf8')
+    return { project: await this.#remember(root, manifest), scene }
+  }
+
+  async openRecent(key) {
+    const item = (await this.#recent()).find(record => record.key === key)
+    if (!item) throw new Error('This project is no longer in Recent Projects.')
+    return this.openFolder(item.folder)
+  }
+
+  /** Read a recent project’s saved scene entries without opening its workspace
+   * or changing its last-opened position. */
+  async inspectRecent(key) {
+    const { folder } = await this.#managed(key)
+    const text = (await readBounded(projectPath(folder, SCENE), SCENE_LIMIT)).toString('utf8')
+    return describeProjectViewports(folder, parseScene(text))
+  }
+
+  /** Limit recent-project image reads to generated, bounded scene thumbnails. */
+  async readRecentPreview(key, relative) {
+    const { folder } = await this.#managed(key)
+    return readProjectPreview(folder, relative)
+  }
+
+  /** Unlist a project without moving its folder or retiring the active editor. */
+  async removeRecent(key) {
+    const recent = await this.#recent()
+    const next = recent.filter(item => item.key !== key)
+    if (next.length === recent.length) return
+    await writeAtomic(this.#recentFile, JSON.stringify(next, null, 2))
+    if (this.#active?.key !== key) this.#authorized.delete(key)
+  }
+
+  /** Open management only for the same canonical folder and project recorded
+   * by the picker. A replaced folder or unrelated project is rejected. */
+  async #managed(key) {
+    const record = this.#active?.key === key ? this.#active : (await this.#recent()).find(item => item.key === key)
+    if (!record) throw new Error('This project is no longer in Recent Projects.')
+    const manifest = await this.#manifest(record.folder)
+    if (manifest.id !== record.id || (await io.stat(projectPath(record.folder, SCENE))).size > SCENE_LIMIT)
+      throw new Error('Open this project again before managing its folder.')
+    return { ...record, ...manifest }
+  }
+
+  /** Change the project display name in place so its folder, key and asset
+   * paths stay stable. Scene titles are edited independently. */
+  async rename(key, value) {
+    const name = typeof value === 'string' ? value.trim() : ''
+    if (!name || name.length > 80 || /[\p{Cc}\p{Cf}]/u.test(name)) throw new Error('Enter a valid project name of up to 80 characters.')
+    const { folder, id, createdAt } = await this.#managed(key)
+    await writeAtomic(projectPath(folder, MANIFEST), JSON.stringify({ id, name, createdAt, version: 1, entry: SCENE }, null, 2))
+    const project = await this.#remember(folder, { id, name, createdAt })
+    if (this.#active?.key === key) this.#active = project
+    return project
+  }
+
+  /** Duplicate the saved folder beside its source under a fresh identity.
+   * Linked external files are left external and no existing folder is overwritten. */
+  async duplicate(key) {
+    const project = await this.#managed(key)
+    const name = project.name.slice(0, 70) + ' Copy'
+    const scene = parseScene((await readBounded(projectPath(project.folder, SCENE), SCENE_LIMIT)).toString('utf8'))
+    const manifest = { id: randomUUID(), name, createdAt: new Date().toISOString() }
+    if ([1, 2].includes(scene.editorSession?.version)) scene.editorSession.sessionId = manifest.id
+    let root
+    const stem = safeName(project.name.slice(0, 60)) + ' Copy'
+    for (let count = 1; count <= 1000; count++) {
+      const candidate = path.join(path.dirname(project.folder), stem + (count === 1 ? '' : ' ' + count))
+      try {
+        await io.mkdir(candidate)
+        root = candidate
+        if (count > 1) manifest.name += ' ' + count
+        break
+      } catch (error) { if (error.code !== 'EEXIST') throw error }
+    }
+    if (!root) throw new Error('Too many project copies share this name.')
+    try {
+      const filter = async source => {
+        const relative = path.relative(project.folder, source)
+        if (relative === MANIFEST || relative === SCENE || path.basename(relative).startsWith('.')) return false
+        const entry = await io.lstat(source)
+        return entry.isDirectory() || entry.isFile()
+      }
+      // Electron's bundled Node rejects copying onto an existing target with
+      // errorOnExist. Copy into the reserved root one new entry at a time.
+      for (const name of await io.readdir(project.folder)) {
+        await io.cp(path.join(project.folder, name), path.join(root, name), { recursive: true, force: false, errorOnExist: true, filter })
+      }
+      await writeAtomic(projectPath(root, SCENE, true), JSON.stringify(scene, null, 2))
+      await writeAtomic(projectPath(root, MANIFEST, true), JSON.stringify({ ...manifest, version: 1, entry: SCENE }, null, 2))
+    } catch (error) {
+      await io.rm(root, { recursive: true, force: true })
+      throw error
+    }
+    return this.#remember(root, manifest)
+  }
+
+  /** Move an authorized project only after native confirmation. Cancellation
+   * leaves both the folder and recent list untouched. */
+  async trash(key, confirm, move) {
+    const project = await this.#managed(key)
+    if (!await confirm(project)) return false
+    await this.#managed(key)
+    await move(project.folder)
+    if (this.#active?.key === key) this.#active = undefined
+    this.#authorized.delete(key)
+    await this.removeRecent(key)
+    return true
+  }
+
+  /** Resolve a recent project's verified folder for the platform file browser. */
+  async revealProject(key) { return (await this.#managed(key)).folder }
+
+  /** Bind native output only after the renderer has adopted a valid scene. */
+  activate(key) {
+    if (key === null) { this.#active = undefined; return }
+    const project = this.#authorized.get(key)
+    if (!project) throw new Error('Open the project before activating it.')
+    this.#active = project
+  }
+
+  #root(key) {
+    if (this.#active?.key !== key) throw new Error('Open this project before modifying its files.')
+    return this.#active.folder
+  }
+
+  async save(key, text, checkpoint, previews) {
+    const root = this.#root(key)
+    const scene = parseScene(text)
+    await mirrorProjectScenes(root, scene, previews)
+    await this.renderEnvironments.mirror(root, scene)
+    const source = projectPath(root, SCENE, true)
+    if (checkpoint) {
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-') + '-' + randomUUID().slice(0, 8) + '.chorono.json'
+      await writeAtomic(projectPath(root, 'versions/' + stamp, true), text)
+    }
+    await writeAtomic(source, text)
+  }
+
+  async readVersion(key, relative) {
+    const root = this.#root(key)
+    if (typeof relative !== 'string' || !relative.startsWith('versions/') || !VERSION_NAME.test(relative.slice(9))) throw new Error('Invalid version.')
+    return (await readBounded(projectPath(root, relative), SCENE_LIMIT)).toString('utf8')
+  }
+
+  async tree(key) {
+    const root = this.#root(key)
+    const tree = await listTree(root, [MANIFEST, 'content', 'assets', 'scenes', 'output', 'runtime', 'versions'])
+    await attachModeAssets(root, tree.find(item => item.path === 'assets'))
+    return identifySceneFolders(root, tree)
+  }
+
+  /** The active project alone can change its editable mode folders. Existing
+   * projects materialize the mode categories on their first folder operation. */
+  async changeAssetFolder(key, operation) {
+    const root = this.#root(key)
+    await ensureModeFolders(root)
+    await changeAssetFolder(root, operation)
+  }
+
+  reveal(key, relative) { return projectPath(this.#root(key), relative) }
+
+  /** Resolve the active project output directory through the normal path guard. */
+  renderRoot(key) { return projectPath(this.#root(key), 'output/render') }
+
+  /** Read an environment from the active project or the unsaved draft store. */
+  renderEnvironment(hash, key) { return this.renderEnvironments.source(hash, key ? this.#root(key) : undefined) }
+
+  async readAsset(key, relative) {
+    if (typeof relative !== 'string' || (!relative.startsWith('assets/') && !isSceneAssetPath(relative))) throw new Error('Choose an asset inside the project.')
+    return new Uint8Array(await readBounded(projectPath(this.#root(key), relative), SCENE_LIMIT))
+  }
+
+  /** Reserve a unique download target synchronously before Chromium starts.
+   * Built-in stills and frame sequences use output/render. */
+  reserveDownload(filename) {
+    if (!this.#active || typeof filename !== 'string') return null
+    const extension = path.extname(filename).toLowerCase()
+    if (!/^\.[a-z0-9]{1,10}$/.test(extension)) return null
+    const runtime = filename.startsWith('chorono-runtime-') || /\.(?:runtime|web-player)(?:__session_[a-z0-9_-]+)?\.json$/i.test(filename)
+    const render = /\.(?:png|jpe?g|webp|mp4|webm|zip)$/i.test(filename)
+    if (!runtime && !render && !['.html', '.svg'].includes(extension)) return null
+    const directory = runtime || extension === '.html' ? 'runtime' : render ? 'output/render' : 'output'
+    const stem = safeName(path.basename(filename, path.extname(filename)), 'export')
+    for (let count = 1; count <= 1000; count++) {
+      const relative = directory + '/' + stem + (count === 1 ? '' : '-' + count) + extension
+      const target = projectPath(this.#active.folder, relative, true)
+      try { fs.closeSync(fs.openSync(target, 'wx', 0o600)); return target }
+      catch (error) { if (error.code !== 'EEXIST') throw error }
+    }
+    throw new Error('Too many exports share this name.')
+  }
+}
+
+module.exports = { ProjectStore }

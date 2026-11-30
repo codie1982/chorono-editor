@@ -70,7 +70,7 @@ export default function RasterExportDialog({
       downloadOutput(lease,value=>value.blob,filename)
       onExported?.(filename, result.warnings)
       onClose()
-    },onError)
+    },onError,format)
   }
 
   return (

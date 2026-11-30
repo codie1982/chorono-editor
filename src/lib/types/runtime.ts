@@ -5,6 +5,7 @@
 // and with paths compressed to short strings.
 
 import type { ChronoScene } from './core'
+import type { AssetType } from './media'
 
 /** Complete interactive scene graph after editor-only/source-only fields are
  * removed. The remaining shape is directly consumable by ChronoPlayer. */
@@ -17,14 +18,34 @@ export interface RuntimePackage {
   version:   '1.0'
   runtime:   RuntimeAnimation
   warnings:  RuntimeWarning[]
+  /** Emitted by application exports. Older package consumers can ignore it. */
+  dependencies?: {
+    audio: 'none' | 'separate'
+    assets: { id: string; type: AssetType; storage: 'embedded' | 'external' }[]
+  }
 }
 
 export type RuntimeWarningCode =
+  | 'UNSUPPORTED_PARTICLE_SIMULATION'
+  | 'INVALID_VERTEX_DEPTH'
+  | 'REQUIRES_VERTEX_DEPTH'
+  | 'INVALID_STRAND'
+  | 'REQUIRES_STRAND'
+  | 'INVALID_SURFACE_INK'
+  | 'REQUIRES_SURFACE_INK'
+  | 'REQUIRES_FOOT_CONTACT'
+  | 'INVALID_FOOT_CONTACT'
+  | 'REQUIRES_DEPTH25D'
+  | 'INVALID_DEPTH25D'
+  | 'REQUIRES_MESH_SKIN'
+  | 'INVALID_MESH_SKIN'
   | 'UNSUPPORTED_3D'
   | 'REQUIRES_LIVE_EXPRESSIONS'
   | 'INVALID_EXPRESSION'
   | 'UNSUPPORTED_EFFECT'
   | 'MISSING_ASSET'
+  | 'AUDIO_SEPARATE_OUTPUT'
+  | 'MISSING_LAYER'
   | 'INVALID_PATH'
   | 'EXCESSIVE_LAYERS'
   | 'CYCLIC_REFERENCE'

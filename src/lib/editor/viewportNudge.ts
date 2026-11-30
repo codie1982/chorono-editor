@@ -1,3 +1,6 @@
+import { depth25DInspectionScene, type Depth25DView } from '../depth25d/authoringView'
+import { hasSpatial25D } from '../depth25d/SpatialFrame'
+import { preparePerspectiveMoveTargets, translatePerspectiveTargets } from '../canvas/math/perspectiveMove'
 import type { ChronoScene } from '../types'
 import type { OverrideMap } from '../evaluator'
 import { prepareTransformTargets, translateTransformTargets } from '../canvas/math/preparedTransforms'
@@ -11,6 +14,7 @@ import type { EditorCommand } from './commands-keyframe'
  * Override maps are borrowed from this exact scene/time and are never retained
  * in serialized source; omitted maps evaluate ordinary timelines. */
 export interface ViewportNudgeOptions extends ViewportKeyframeOptions {
+  inspectionProjection?: Depth25DView
   overrides?: OverrideMap
 }
 
@@ -34,15 +38,19 @@ export function buildViewportNudgeCommand(
   if (![deltaWorld.x, deltaWorld.y].every(Number.isFinite)) throw new RangeError('Keyboard movement must be finite.')
   const selected = new Set(ids)
   if (!selected.size || (deltaWorld.x === 0 && deltaWorld.y === 0)) return null
-  const prepared = prepareTransformTargets(scene, selected, options.timeMs, options.overrides)
+  const view=depth25DInspectionScene(scene,options.inspectionProjection??(scene.composition.depth25d?.enabled?'perspective':'flat2d'))
+  const prepared = hasSpatial25D(view) ? preparePerspectiveMoveTargets(view,Array.from(selected),options.timeMs,options.overrides)
+    : prepareTransformTargets(view,selected,options.timeMs,options.overrides)
   if (!prepared.ok) throw new Error(prepared.reason)
-  const translated = translateTransformTargets(prepared.targets, deltaWorld)
-  if (!translated.ok) throw new Error(translated.reason)
-  const targets = new Map(prepared.targets.map(target => [target.id, target]))
-  const changes = translated.changes.flatMap(change => {
-    const source = sourceTransformChange(targets.get(change.id)!, change.transform)
-    return source ? [source] : []
-  })
+  const targets = prepared.targets
+  let transforms:ReadonlyMap<string,import('../types').Transform>
+  if(hasSpatial25D(view))transforms=translatePerspectiveTargets(targets as import('../canvas/math/perspectiveMove').PerspectiveMoveTarget[],deltaWorld)
+  else {
+    const translated=translateTransformTargets(targets as import('../canvas/math/preparedTransforms').PreparedTransformTarget[],deltaWorld)
+    if(!translated.ok)throw new Error(translated.reason)
+    transforms=new Map(translated.changes.map(change=>[change.id,change.transform]))
+  }
+  const changes=targets.flatMap(target=>{const transform=transforms.get(target.id);const patch=transform&&sourceTransformChange(target,transform);return patch?[patch]:[]})
   if (!changes.length) return null
   const keys = buildViewportKeyframeCommands(scene, changes, options)
   return makeBatchCmd(`Move ${changes.length} Selected Layer${changes.length === 1 ? '' : 's'}`, [

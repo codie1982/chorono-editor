@@ -90,12 +90,13 @@ storybook-static/
 
 # Local renders, recordings, investigation evidence and design exports.
 # Keep source assets in public/ and curated examples in examples/ versioned.
+/.worktrees/
 /artifacts/
 /outputs/
 /design-mockups/
 /desing-mockups/
 
-# Markdown files (except project guidance, community files, docs and skills)
+# Markdown files (except project guidance, community files and skills)
 *.md
 !README.md
 !CHANGELOG.md
@@ -105,8 +106,21 @@ storybook-static/
 !/CODE_OF_CONDUCT.md
 !/SECURITY.md
 !/.github/PULL_REQUEST_TEMPLATE.md
-!/docs/
-!/docs/**/*.md
+# Documentation Markdown stays local, including documentation README files.
+/docs/**/*.md
+!/docs/tr/plans/v0.6.10-master-plan.md
+# Executable documentation examples are required by the MCP regression tests.
+!/docs/en/scripting.md
+!/docs/tr/scripting.md
+!/docs/tr/mesh-skin2d.md
+!/docs/tr/depth25d.md
+!/docs/tr/production-authoring-and-surface-plan.md
+!/docs/tr/image-editor.md
+!/docs/tr/contact-motion2d.md
+!/docs/tr/boolean-expressions.md
+!/docs/tr/typed-input-expressions.md
+!/docs/tr/property-expressions.md
+!/docs/tr/procedural-authoring.md
 !/skills/
 !/skills/**/*.md
 

@@ -1,3 +1,4 @@
+import { assertNativeShapes } from '../modeling/creation/nativeShapeSource'
 import type { Layer } from '../../types'
 import { DEFAULT_TRANSFORM } from '../../defaults'
 import type { Model3DData } from '../types'
@@ -6,7 +7,11 @@ import { assertModelContentAnimation } from '../animation/ModelContentAnimation'
 import { assertModelingSource } from '../modeling/poly/primitiveSource'
 import { assertModelMeasurement } from '../measurement/modelMeasurement'
 import { assertModelRenderSettings } from '../renderSettings/modelRenderSettings'
+import { assertModelEnvironment } from '../renderSettings/modelEnvironment'
 import { assertSceneObjects } from './modelSceneObjects'
+import { assertModelBoxView } from './modelBoxView'
+import { assertModelSimulation } from '../simulation/modelSimulation'
+import { assertModelTextureSets } from '../texture/modelTextureSets'
 /** Source box dimensions in composition pixels, independently of GPU surface resolution. */
 export const MAX_MODEL_BOX_SIDE = 4096
 /** Fresh owned source defaults; camera points at the imported framing center. */
@@ -24,17 +29,28 @@ export function newModelLayer(id: string, assetId = '', name = '3D Model'): Laye
  * presentation size prevents runaway allocations. */
 export function validateModel(data: Model3DData): void {
   validateModelPlacement(data)
+  if (data.simulation) assertModelSimulation(data.simulation)
+  if (data.boxView) assertModelBoxView(data.boxView)
   if (data.render) assertModelRenderSettings(data.render)
+  if (data.renderEnvironment !== undefined) assertModelEnvironment(data.renderEnvironment)
+  if (data.realtimeEngine !== undefined && data.realtimeEngine !== 'gpu-webgl2' && data.realtimeEngine !== 'gpu-webgpu-clustered')
+    throw new Error('Invalid real-time 3D engine preference.')
   if (data.sceneObjects) assertSceneObjects(data.sceneObjects)
-  if (data.version === 3 || data.version === 4) {
+  if (data.version >= 3) {
     if (!data.content) throw new Error('A v3/v4 model requires versioned content.')
     assertModelContent(data.content)
     if (data.content.instances.primary.assetId !== data.assetId) throw new Error('Primary 3D asset mismatch.')
   } else if (data.content) throw new Error('3D content requires source version 3 or 4.')
-  if (data.version === 4) { assertModelingSource(data.modeling!); if (data.measurement) assertModelMeasurement(data.measurement) }
+  if (data.version >= 4) {
+    assertModelingSource(data.modeling!)
+    if (data.version < 6 && (data.modeling!.version === 2) !== (data.version === 5)) throw new Error('Editable modeling requires source version 5.')
+    if (data.measurement) assertModelMeasurement(data.measurement)
+  }
   else if (data.modeling) throw new Error('3D modeling requires source version 4.')
-  if (data.version !== 4 && data.measurement) throw new Error('3D measurement settings require source version 4.')
-  if (data.version !== 4 && Object.values(data.content?.instances ?? {}).some(instance => instance.calibration))
+  if (data.shapes) { if (data.version !== 6) throw new Error('Native Shapes require source version 6.'); assertNativeShapes(data.shapes); if (data.shapes.objects.length + (data.modeling?.objects.length ?? 0) > 16 || data.shapes.objects.some(o => data.modeling?.objects.some(p => p.id === o.id))) throw new Error('Native object budget or identity collision.') }
+  assertModelTextureSets(data)
+  if (data.version < 4 && data.measurement) throw new Error('3D measurement settings require source version 4.')
+  if (data.version < 4 && Object.values(data.content?.instances ?? {}).some(instance => instance.calibration))
     throw new Error('3D physical calibration requires source version 4.')
   if (data.version === 2 || data.version >= 3 && data.animation) {
     if (!data.animation) throw new Error('A v2 model requires its authored clip source.')
@@ -46,7 +62,7 @@ export function validateModel(data: Model3DData): void {
  * import/commit instead of repeatedly for every GPU draw/temporal sample.
  */
 export function validateModelPlacement(data: Model3DData): void {
-  if (!data || ![1, 2, 3, 4].includes(data.version) || typeof data.assetId !== 'string') throw new Error('Invalid 3D model source.')
+  if (!data || ![1, 2, 3, 4, 5, 6].includes(data.version) || typeof data.assetId !== 'string') throw new Error('Invalid 3D model source.')
   const p = data.position, r = data.rotation, c = data.camera, light = data.lighting
   const numbers = [p?.x, p?.y, p?.z, r?.x, r?.y, r?.z, data.scale, c?.yaw, c?.pitch, c?.distance, c?.targetX, c?.targetY, c?.targetZ, c?.fov, light?.ambient, light?.key]
   if (c?.roll !== undefined) numbers.push(c.roll)

@@ -4,9 +4,11 @@ import { ModelClipDraft } from '../../../editor/detail/ModelClipDraft'
 import { parseSceneJson } from '../../../format/scene/SceneJsonConverter'
 import { cloneSingleLayer } from '../../../clone/CloneSingleLayer'
 import type { ModelInventory } from '../../content/types'
+import { connectMaterialPorts, DEFAULT_MATERIAL_GRAPH } from '../../material/materialGraph'
 import { newModelLayer, validateModel } from '../../source/modelDefaults'
 import { addPrimitive, assertModelingSource, removePrimitive, updatePrimitive } from './primitiveSource'
 import { PrimitiveScene } from './PrimitiveScene'
+import { editPrimitiveMaterial } from './primitiveMaterialSlots'
 import '../../../registry/bootstrap'
 
 const inventory: ModelInventory = { revision: '0'.repeat(64), nodes: [], clips: [], materials: {}, textures: [], textureColorSpaces: [] }
@@ -92,18 +94,55 @@ describe('polygon primitive source', () => {
     const scene = new PrimitiveScene()
     scene.configure(base.modeling, false)
     const geometry = scene.getNode('boxA')!.geometry
+    const graph = connectMaterialPorts({ ...DEFAULT_MATERIAL_GRAPH, nodes: [{ id: 'blue', kind: 'color', color: '#0080ff' }] },
+      { node: 'blue', port: 'color' }, { node: 'output', port: 'color' })!
     const edited = updatePrimitive(base, 'boxA', object => ({ ...object, material: {
-      roughness: .24, metalness: .83, opacity: .45, alphaMode: 'blend', emissiveColor: '#ff3300', emissiveIntensity: 2,
+      roughness: .24, metalness: .83, opacity: .45, alphaMode: 'blend', emissiveColor: '#ff3300', emissiveIntensity: 2, graph, specular: .42,
     } }))
     validateModel(edited)
     scene.configure(edited.modeling, false)
-    const material = scene.getNode('boxA')!.material as import('three').MeshStandardMaterial
+    const material = scene.getNode('boxA')!.material as import('three').MeshPhysicalMaterial
     expect(scene.getNode('boxA')!.geometry).toBe(geometry)
     expect([material.roughness, material.metalness, material.opacity, material.transparent, material.emissive.getHexString()])
       .toEqual([.24, .83, .45, true, 'ff3300'])
+    expect([material.color.getHexString(), material.specularIntensity]).toEqual(['0080ff', .42])
     const saved = parseSceneJson(JSON.stringify({ ...source(), layers: [{ ...source().layers[0], model3d: edited }] }), true)
     expect(saved.layers[0].model3d?.modeling?.objects[0].material).toEqual(edited.modeling?.objects[0].material)
     expect(() => validateModel(updatePrimitive(edited, 'boxA', object => ({ ...object, material: { roughness: 2 } })))).toThrow(/material/)
     scene.dispose()
+  })
+
+  it('keeps logical face assignments across scene serialization, render grouping and whole-object bindings', () => {
+    let base = addPrimitive(source().layers[0].model3d!, inventory, 'box', 'boxA')
+    base = addPrimitive(base, inventory, 'plane', 'planeB')
+    const first = editPrimitiveMaterial(base, 'boxA', { faceIds: ['f0'] }, { kind: 'new', id: 'pbr_copper', name: 'Copper' })
+    const second = editPrimitiveMaterial(first.data, 'boxA', { faceIds: ['f2', 'f4'] }, { kind: 'assign', id: 'pbr_copper' })
+    const shared = editPrimitiveMaterial(second.data, 'planeB', { slotId: 'base' }, { kind: 'assign', id: 'pbr_copper' })
+    const unique = editPrimitiveMaterial(shared.data, 'planeB', { slotId: 'base' }, { kind: 'unique', id: 'pbr_blue', name: 'Blue copy' })
+    unique.data.modeling!.materials!.pbr_blue.surface.color = '#347ac4'
+    expect(second.slotId).toBe(first.slotId)
+    expect(unique.data.modeling!.materials!.pbr_copper.surface.color).toBe('#ce6d32')
+    const saved = parseSceneJson(JSON.stringify({ ...source(), layers: [{ ...source().layers[0], model3d: unique.data }] }), true)
+    const modeling = saved.layers[0].model3d!.modeling!
+    expect(modeling.objects[0].faceSlots).toEqual({ f0: first.slotId, f2: first.slotId, f4: first.slotId })
+    expect(modeling.objects[1].materialSlots?.base).toBe('pbr_blue')
+    const scene = new PrimitiveScene()
+    try {
+      scene.configure(base.modeling, false)
+      const box = scene.getNode('boxA')!, geometry = box.geometry
+      const faces = geometry.userData.choronoFaceIds
+      scene.configure(modeling, false)
+      expect(scene.getNode('boxA')?.geometry).toBe(geometry)
+      expect(geometry.userData.choronoFaceIds).toBe(faces)
+      expect(geometry.groups.map(group => [group.start, group.count, group.materialIndex]))
+        .toEqual([[0, 6, 1], [6, 6, 0], [12, 6, 1], [18, 6, 0], [24, 6, 1], [30, 6, 0]])
+      expect(Array.isArray(box.material)).toBe(true)
+      scene.configure(base.modeling, false)
+      expect(geometry.groups).toEqual([])
+      expect(Array.isArray(box.material)).toBe(false)
+    } finally { scene.dispose() }
+    expect(() => editPrimitiveMaterial(base, 'boxA', { faceIds: ['f100'] },
+      { kind: 'new', id: 'pbr_bad', name: 'Invalid' })).toThrow(/faces/)
+    expect(() => assertModelingSource({ ...modeling, objects: [{ ...modeling.objects[0], faceSlots: { f0: 'slot_missing' } }] })).toThrow(/face assignment/)
   })
 })

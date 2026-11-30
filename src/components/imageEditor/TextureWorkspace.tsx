@@ -1,0 +1,143 @@
+'use client'
+
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { EditorStateReturn } from '@/app/hooks/useEditorState'
+import type { Asset } from '@/lib/types'
+import type { ImageDocumentSnapshot } from '@/lib/asset/imageDocument'
+import { readImageDocumentPackage } from '@/lib/asset/imageDocument/output'
+import { imageDocumentFromAsset } from '@/lib/asset/imageDocument/sceneAdapter'
+import AssetThumbnail from '../panels/assets/AssetThumbnail'
+import { isTextureAsset } from '../panels/assets/textureAssetDrag'
+import { ImageEditorWorkspace } from './ImageEditorWorkspace'
+import styles from './imageEditor.module.css'
+
+interface TextureWorkspaceProps {
+  editor?: EditorStateReturn
+  initialAsset?: Asset
+  embedded?: boolean
+  onClose(): void
+  onDocumentClose?(): void
+  onEditingChange?(open: boolean): void
+  onApplied?(layerId?: string): void
+}
+
+interface TextureEntry {
+  asset?: Asset
+  draft: ImageDocumentSnapshot
+}
+
+/** Browse scene-owned image sources and open a single editable draft. A host
+ * opening a specific asset remounts this workspace with that initial asset.
+ * The workspace owns file reads until close and publishes only through Apply. */
+export function TextureWorkspace({
+  editor, initialAsset, embedded = false, onClose, onDocumentClose, onEditingChange, onApplied,
+}: TextureWorkspaceProps) {
+  const assets = editor?.committedScene.assets ?? []
+  const [initial] = useState(() => {
+    if (!initialAsset) return { entry: null, error: '' }
+    try { return { entry: { asset: initialAsset, draft: imageDocumentFromAsset(initialAsset, assets) }, error: '' } }
+    catch (cause) { return { entry: null, error: String(cause) } }
+  })
+  const [entry, setEntry] = useState<TextureEntry | null>(initial.entry)
+  const [error, setError] = useState(initial.error)
+  const [loading, setLoading] = useState(false)
+  const [saved, setSaved] = useState(false)
+  const input = useRef<HTMLInputElement>(null)
+  const heading = useRef<HTMLHeadingElement>(null)
+  const load = useRef<AbortController | null>(null)
+  const editing = entry !== null
+
+  useEffect(() => () => load.current?.abort(), [])
+  useLayoutEffect(() => {
+    onEditingChange?.(editing)
+    return () => onEditingChange?.(false)
+  }, [editing, onEditingChange])
+  useEffect(() => { if (!editing) heading.current?.focus() }, [editing])
+
+  /** Open the current scene asset by reference, or create a blank draft. */
+  function open(asset?: Asset) {
+    try {
+      setSaved(false)
+      setEntry({ asset, draft: imageDocumentFromAsset(asset, assets) })
+      setError('')
+    } catch (cause) { setError(String(cause)) }
+  }
+
+  /** The picked package stays local. Ignore results after leaving this Home. */
+  async function openSource(file: File) {
+    load.current?.abort()
+    const controller = new AbortController()
+    load.current = controller
+    setSaved(false)
+    setLoading(true)
+    setError('')
+    try {
+      const draft = await readImageDocumentPackage(file, controller.signal)
+      if (!controller.signal.aborted) setEntry({ draft })
+    } catch (cause) {
+      if (!controller.signal.aborted) setError(String(cause))
+    } finally {
+      if (!controller.signal.aborted) setLoading(false)
+    }
+  }
+
+  if (entry) return <ImageEditorWorkspace key={entry.draft.document.id} initial={entry.draft}
+    asset={entry.asset} assets={assets} editor={editor} assetWorkspace={embedded}
+    onApplied={id => { setSaved(true); onApplied?.(id) }}
+    onClose={() => { setEntry(null); onDocumentClose?.() }} />
+
+  const textures = assets.filter(isTextureAsset)
+  const projects = textures.filter(asset => !!asset.editableImage)
+  const sources = textures.filter(asset => !asset.editableImage)
+  return <section className={embedded ? `${styles.workspace} ${styles.embedded}` : styles.workspace}
+    role={embedded ? 'region' : 'dialog'} aria-modal={embedded ? undefined : true} aria-label={embedded ? 'Texture Edit' : 'Texture View'}
+    onKeyDown={event => { if (!embedded && event.key === 'Escape') onClose(); event.stopPropagation() }}>
+    <header className={styles.header}>
+      {!embedded && <button onClick={onClose}>Back to scene</button>}
+      <h1 ref={heading} tabIndex={-1} className={styles.name}>{embedded ? 'Texture Edit' : 'Texture View'}</h1>
+      <span className={styles.grow} />
+      <button className={styles.primary} disabled={loading} onClick={() => open()}>New texture / sprite</button>
+      <button disabled={loading} onClick={() => input.current?.click()}>Open source document</button>
+    </header>
+    <input hidden ref={input} type="file" accept=".json,.choronoimage" onChange={event => {
+      const file = event.currentTarget.files?.[0]
+      event.currentTarget.value = ''
+      if (file) void openSource(file)
+    }} />
+    {saved && <p role="status" className={styles.status}>Saved to project assets.</p>}
+    {loading && <p role="status" className={styles.note}>Opening source…</p>}
+    {error && <p role="alert" className={styles.error}>{error}</p>}
+    <main className={styles.homeContent}>
+      <TextureCollection title="Texture projects" assets={projects} open={open} disabled={loading} />
+      {!projects.length && <p className={styles.note}>No texture projects yet. Create one or open an image source.</p>}
+      {sources.length > 0 && <TextureCollection title="Image sources" assets={sources} open={open} disabled={loading} />}
+    </main>
+  </section>
+}
+
+/** One native button per source provides the same activation to pointer and
+ * keyboard. Unloaded thumbnails borrow their URL from the current project. */
+function TextureCollection({ title, assets, open, disabled }: {
+  title: string; assets: Asset[]; open(asset: Asset): void; disabled: boolean
+}) {
+  return <section aria-label={title}>
+    <h2>{title}</h2>
+    <div className={styles.homeGrid}>
+      {assets.map(asset => <button key={asset.id} type="button" className={styles.textureCard}
+        aria-label={`Open texture ${asset.name}`} title={asset.name} disabled={disabled} onClick={() => open(asset)}>
+        <span aria-hidden="true" className={styles.textureThumb}>
+          {asset.type === 'spriteSheet'
+            ? <img src={asset.url} alt="" loading="lazy" decoding="async" className="max-w-full max-h-full object-contain" />
+            : <AssetThumbnail asset={asset} />}
+        </span>
+        <span className={styles.textureMeta}>
+          <strong>{asset.name}</strong>
+          <small>{[
+            asset.width && asset.height ? `${asset.width} × ${asset.height}` : undefined,
+            asset.editableImage ? `${asset.editableImage.frames.length} frames` : asset.type === 'spriteSheet' ? 'Sprite sheet' : 'Image',
+          ].filter(Boolean).join(' · ')}</small>
+        </span>
+      </button>)}
+    </div>
+  </section>
+}

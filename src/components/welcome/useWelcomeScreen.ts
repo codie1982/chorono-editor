@@ -11,7 +11,7 @@ const STARTUP_KEY = 'chorono.welcome.showOnStartup'
  * A recovered workspace opens directly; the stored startup preference and the
  * explicit menu action remain available for new/empty sessions.
  */
-export function useWelcomeScreen(recoveredSession = false) {
+export function useWelcomeScreen(recoveredSession = false, alwaysOpen = false) {
   const [isOpen, setOpen] = useState(false)
   const [isReady, setReady] = useState(false)
   const [showOnStartup, setShowOnStartup] = useState(true)
@@ -21,9 +21,9 @@ export function useWelcomeScreen(recoveredSession = false) {
     let show = true
     try { show = localStorage.getItem(STARTUP_KEY) !== 'false' } catch { /* Browser storage can be disabled. */ }
     setShowOnStartup(show)
-    setOpen(show && !recoveredSession)
+    setOpen(alwaysOpen || show && !recoveredSession)
     setReady(true)
-  }, [recoveredSession])
+  }, [recoveredSession, alwaysOpen])
 
   /** Opens the existing workspace's welcome view without replacing any scene data. */
   const open = useCallback(() => { setError(null); setOpen(true) }, [])

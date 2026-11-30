@@ -1,3 +1,5 @@
+import { assertParticlePlaybackBinding } from '@/lib/particles/simulation/ParticleSceneValidation'
+import { assertParticleSimulationDraft } from '@/lib/particles/simulation/ParticleProgramCompiler'
 import type { ParticleEmitterData } from '../../particles/types'
 import type { ChronoScene } from '../../types'
 import { layerRegistry } from '../../registry'
@@ -65,8 +67,11 @@ function gradient(value: unknown, kind: 'scale' | 'opacity' | 'color', field: st
 }
 export function validateScriptParticleData(data: ParticleEmitterData, scene: ChronoScene, layerId: string): void {
   assertParticleJson(data)
-  record(data, ['mode', 'emitter', 'particle', 'animation', 'random', 'rendering', 'burstMarkers', 'flow'], 'config')
-  if (data.mode !== 'simple' || data.flow !== undefined) throw new Error('Particle Flow graphs are not implemented; use simple particle configuration.')
+  record(data, ['mode', 'emitter', 'particle', 'animation', 'random', 'rendering', 'burstMarkers', 'flow', 'simulation', 'playback'], 'config')
+  if (data.simulation) assertParticleSimulationDraft(data.simulation)
+  if (data.playback) assertParticlePlaybackBinding(data.playback)
+  if (data.mode === 'simulation' && !data.simulation) throw new Error('Simulation mode requires a versioned particle source.')
+  if (!['simple', 'simulation'].includes(data.mode) || data.flow !== undefined) throw new Error('Particle Flow graphs are not implemented; use simple particle configuration.')
   if (data.burstMarkers !== undefined && (!Array.isArray(data.burstMarkers) || data.burstMarkers.length)) throw new Error('Particle burstMarkers are not implemented; use an emitter burst or a separate emitter layer.')
   const e = data.emitter
   record(e, ['mode', 'shape', 'ratePerSecond', 'burstCount', 'maxParticles', 'durationMs', 'loop', 'startDelayMs', 'area'], 'emitter')

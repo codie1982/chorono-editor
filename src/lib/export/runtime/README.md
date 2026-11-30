@@ -24,6 +24,12 @@ key identities and unwrapped degree values. Layer `hidden` is visual state and
 is retained; locks, selection/solo/frozen affordances and editor-only input
 expressions are removed.
 
+For a 3D layer, the compiler retains the active camera ID and the camera’s
+world position, aim point, roll and projection. It drops the editor's free
+or targeted mode selector and Area Light coverage records. Punctual lights
+remain in the player scene. Portable editor saves retain these authoring
+fields and Area coverage dimensions.
+
 Minimal use:
 
 ```ts
@@ -33,6 +39,8 @@ const runtimeScene = defaultRuntimeSceneCompiler.compile(sourceScene)
 player.load(runtimeScene)
 ```
 
-MCP first converts local media to portable URLs and then runs
-`RuntimeExporter`, so exported runtime JSON contains usable embedded media but
-does not expose editable bake ownership or solver recipes.
+File, JSON Inspector and MCP call `runtimePackageInScope`. It validates and
+compiles the same runtime package, then embeds only retained local media.
+The package records embedded/external dependencies and the separate audio
+policy. `fetchPlaybackScene` accepts the v1.0 package and bare legacy scenes,
+and resolves external asset URLs against the final response URL.

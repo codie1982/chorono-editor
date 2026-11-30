@@ -20,6 +20,8 @@ export interface GeometryModifierDescriptor extends ModifierDescriptor {
   readonly inputs: readonly GeometryKind[]
   readonly output: GeometryKind
   /** True only when source-point editing remains unambiguous after this step. */
+  /** Deferred XYZ recipe: terminal spatial phase, edited only in Perspective. */
+  readonly spatial25d?: boolean
   readonly preservesSourceEditing?: boolean
   /** Authoring edits this step's INPUT spline, while rendering uses its output.
    * Distinct from result-point identity preservation. Admitted only for a single

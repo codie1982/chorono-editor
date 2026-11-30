@@ -20,11 +20,13 @@ export class ImportTransactionBuilder {
 
   /**
    * Build an atomic EditorCommand from a completed ImportResult.
-   * The command adds all layers + assets to the scene.
-   * Undo removes all of them.
+   * Layer IDs are kept verbatim to preserve source references. Execution
+   * rejects duplicate incoming IDs or a collision with the current scene
+   * before adding assets, layers or tracks.
    */
   build(result: ImportResult, options: BaseImportOptions = {}): EditorCommand {
-    const { assets, layers, tracks, timelines } = result
+    const { assets, tracks, timelines } = result
+    const layers = options.viewportDrop ? placeImportedRoots(result.layers, options.viewportDrop) : result.layers
     const label = this.buildLabel(result)
 
     // Snapshot IDs for undo
@@ -38,6 +40,9 @@ export class ImportTransactionBuilder {
       authoring: { mode: 'import' },
 
       execute(scene: ChronoScene): ChronoScene {
+        if (layerIds.size !== layers.length) throw new Error('The imported file contains duplicate layer IDs.')
+        const collision = scene.layers.find(layer => layerIds.has(layer.id))
+        if (collision) throw new Error(`Layer "${collision.name}" already uses the imported ID "${collision.id}".`)
         beforeAudioImport = scene
         // 1. Add assets
         const newAssets = dedup(scene.assets, assets, a => a.id) as Asset[]
@@ -75,11 +80,18 @@ export class ImportTransactionBuilder {
           if (!asset) throw new Error('Imported audio source was not found.')
           next = makeAddAudioClipCmd(asset, { layer, timelineId: options.timelineId, startMs: options.startMs }).execute(next)
         }
+        if (options.viewportDrop && options.timelineId) {
+          const visualIds = layers.filter(layer => layer.type !== 'audio').map(layer => layer.id)
+          next = { ...next, timelines: next.timelines.map(timeline =>
+            timeline.id === options.timelineId && timeline.layerIds !== undefined
+              ? { ...timeline, layerIds: Array.from(new Set([...timeline.layerIds, ...visualIds])) }
+              : timeline) }
+        }
         return next
       },
 
       undo(scene: ChronoScene): ChronoScene {
-        if (audioLayers.length && beforeAudioImport) return beforeAudioImport
+        if ((audioLayers.length || options.viewportDrop || tracks.length || timelines.length) && beforeAudioImport) return beforeAudioImport
         return {
           ...scene,
           assets:    scene.assets.filter(a => !assetIds.has(a.id)),
@@ -137,4 +149,17 @@ function dedup<T>(existing: T[], incoming: T[], key: (item: T) => string): T[] {
   const existingIds = new Set(existing.map(key))
   const toAdd = incoming.filter(item => !existingIds.has(key(item)))
   return [...existing, ...toAdd]
+}
+
+/** Translate imported root pivots as a group in composition pixels. Child
+ * transforms, asset references and audio placement retain their source values. */
+function placeImportedRoots(layers: Layer[], point: { x: number; y: number }): Layer[] {
+  const ids = new Set(layers.map(layer => layer.id))
+  const root = (layer: Layer) => layer.type !== 'audio' && (!layer.parentId || !ids.has(layer.parentId))
+  const anchor = layers.find(root)
+  if (!anchor || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return layers
+  const dx = point.x - anchor.transform.x, dy = point.y - anchor.transform.y
+  return layers.map(layer => root(layer) ? {
+    ...layer, transform: { ...layer.transform, x: layer.transform.x + dx, y: layer.transform.y + dy },
+  } : layer)
 }

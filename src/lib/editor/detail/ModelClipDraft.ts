@@ -1,19 +1,26 @@
 import type { ChronoScene, Layer } from '../../types'
+import { assertEditableImages } from '../../asset/imageDocument/validation'
+import { modelTextureDocumentAssetIds } from '../../model3d/texture/modelTextureDocument'
 import type { Model3DData } from '../../model3d/types'
 import type { ModelInventory } from '../../model3d/content/types'
 import { assertInstanceInventory } from '../../model3d/content/assertInstanceInventory'
-import { modelAssetIds } from '../../model3d/content/modelContent'
+import { withModelContent } from '../../model3d/content/modelContent'
+import { validGeneratedTextureAsset } from '../../model3d/texture/bake/meshBakeRecords'
+import { assertModelTextureImages, assertTextureSetInventory, modelTextureAssetIds } from '../../model3d/texture/modelTextureSets'
 import { emptyScene, newTimeline } from '../../defaults'
 import { newModelLayer, validateModel } from '../../model3d/source/modelDefaults'
 import { assertModelContentAnimation, MODEL_CONTENT_ROOT, type ModelContentAnimation, type ModelContentClip } from '../../model3d/animation/ModelContentAnimation'
 import { assertModelClipOwnership } from '../../model3d/animation/modelClipOwnership'
-import { remapTrackTarget } from '../../timeline/TrackTargetParser'
+import { isJointQuaternionTarget } from '../../animation/typedValues'
+import { modelFaceAddress } from '../../model3d/animation/modelCharacterPath'
+import { parseTrackTarget, remapTrackTarget } from '../../timeline/TrackTargetParser'
 import type { EditorCommand } from '../commands-keyframe'
 
 /** Owns the projection/conversion boundary for one model detail draft. The main
  * source is borrowed, never copied into the local Timeline. Private targets use
  * a stable local root on disk and the real owner ID only while editing. Main
- * identity/parent/outer animation/assets/authoring remain outside this scope.
+ * identity, parent, outer animation and existing assets remain outside this
+ * scope. Referenced bakes and texture edits may add assets.
  * No GPU/decoder handles or runtime clocks are retained here.
  */
 export class ModelClipDraft {
@@ -27,6 +34,11 @@ export class ModelClipDraft {
       if (!inventory) throw new Error('Wait for every 3D asset before applying content changes.')
       assertInstanceInventory(instance, inventory)
     }
+    for (const set of data.textureSets?.sets ?? []) {
+      if (set.assignment.kind !== 'imported') continue
+      const inventory = this.inventories.get(data.content!.instances[set.assignment.instanceId].assetId)!
+      assertTextureSetInventory(data, set, inventory)
+    }
   }
   readonly initial: ChronoScene
   readonly layer: Layer
@@ -37,7 +49,7 @@ export class ModelClipDraft {
     const animation = owner.model3d.version >= 2 ? oldAnimation : undefined
     const neutral = newModelLayer(owner.id, placement.assetId, owner.name)
     this.layer = { ...neutral, transform: { ...neutral.transform, x: 0, y: 0 }, size: owner.size,
-      model3d: { ...placement, version: placement.modeling ? 4 : placement.content ? 3 : 1 } }
+      model3d: { ...placement, version: placement.modeling ? placement.version >= 5 ? placement.version : 4 : placement.content ? 3 : 1 } }
     this.initial = { ...emptyScene(), composition: { ...source.composition, width: owner.size!.width, height: owner.size!.height },
       assets: source.assets, layers: [this.layer],
       timelines: (animation?.clips ?? []).map(clip => ({ ...clip, ...(clip.layerIds ? { layerIds: clip.layerIds.map(() => owner.id) } : {}), tracks: clip.tracks.map(track => ({ ...track,
@@ -48,12 +60,13 @@ export class ModelClipDraft {
   /** Validate only the private layer's content fields. This is distinct from
    * ItemDetailSession.validate, which continues to guard static main-layer edits.
    */
-  validateLayer(next: Layer): void {
+  validateLayer(next: Layer, assets = this.source.assets): void {
     for (const key of Array.from(new Set([...Object.keys(this.layer), ...Object.keys(next)])) as (keyof Layer)[]) {
       if (key !== 'model3d' && JSON.stringify(next[key]) !== JSON.stringify(this.layer[key])) throw new Error(`The model content draft cannot change ${key}.`)
     }
-    if (!next.model3d || ![1, 3, 4].includes(next.model3d.version) || next.model3d.animation || next.model3d.assetId !== this.layer.model3d!.assetId) throw new Error('The detail draft cannot replace a model asset or embed another clip source.')
+    if (!next.model3d || ![1, 3, 4, 5, 6].includes(next.model3d.version) || next.model3d.animation || next.model3d.assetId !== this.layer.model3d!.assetId) throw new Error('The detail draft cannot replace a model asset or embed another clip source.')
     validateModel(next.model3d)
+    assertModelTextureImages(next.model3d, assets)
     for (const i of Object.values(next.model3d.content?.instances ?? {})) { const inventory = this.inventories.get(i.assetId); if (inventory) assertInstanceInventory(i, inventory) }
   }
 
@@ -61,18 +74,39 @@ export class ModelClipDraft {
    * Timeline is replaced. Reject foreign fields, targets and clip data before
    * the final source CAS; preserve original unknown model fields/base settings.
    * v1 remains v1 until a clip/content/primitive edit explicitly promotes it;
-   * v2 and v4 modeling records are never silently downcast.
+   * v2 animation and v4/v5 modeling records are never silently downcast.
    */
   model(draft: ChronoScene): Model3DData {
     for (const key of Array.from(new Set([...Object.keys(this.initial), ...Object.keys(draft)])) as (keyof ChronoScene)[]) {
-      if (!['layers', 'timelines', 'initialState', 'authoring'].includes(key) && draft[key] !== this.initial[key]) throw new Error('The model draft changed data outside its content.')
+      if (!['layers', 'timelines', 'initialState', 'authoring', 'assets'].includes(key) && draft[key] !== this.initial[key]) throw new Error('The model draft changed data outside its content.')
     }
     if (draft.layers.length !== 1 || draft.layers[0].id !== this.owner.id) throw new Error('The model draft changed its owner.')
-    this.validateLayer(draft.layers[0])
+    this.validateLayer(draft.layers[0], draft.assets)
+    const generated = draft.assets.slice(this.initial.assets.length)
+    if (draft.assets.length < this.initial.assets.length || this.initial.assets.some((asset, index) => draft.assets[index] !== asset))
+      throw new Error('The model draft changed project assets outside its content.')
+    if (generated.length) {
+      const ids = new Set(this.initial.assets.map(asset => asset.id))
+      assertEditableImages(draft.assets)
+      const model = draft.layers[0].model3d!
+      const required = new Set(modelTextureAssetIds(model))
+      const documentAssets = modelTextureDocumentAssetIds(model, draft.assets)
+      for (const asset of generated) {
+        const bake = required.has(asset.id) && validGeneratedTextureAsset(asset)
+        const image = documentAssets.has(asset.id) && ['image', 'spriteSheet', 'svg'].includes(asset.type)
+        if (ids.has(asset.id) || !bake && !image)
+          throw new Error('The model draft may only add images referenced by a texture, bake or reprojection.')
+        ids.add(asset.id)
+      }
+    }
     if (Object.keys(draft.initialState).some(key => key !== 'activeClipId')) throw new Error('The model draft changed unrelated state.')
     const hasExtendedChannels = draft.timelines.some(timeline => timeline.tracks.some(track =>
       /\.model3d\.(modeling|lighting)\./.test(track.target) || /\.model3d\.content\.(light|environment)\./.test(track.target) || track.target.includes('.materials.')))
-    const animation: ModelContentAnimation = { version: hasExtendedChannels ? 2 : this.owner.model3d?.animation?.version ?? 1, activeClipId: draft.initialState.activeClipId as string | null,
+    const hasCharacterKeys = draft.timelines.some(timeline => timeline.tracks.some(track =>
+      isJointQuaternionTarget(track.target) || modelFaceAddress(parseTrackTarget(track.target)?.propertyPath ?? '')))
+    const previousVersion = this.owner.model3d?.animation?.version ?? 1
+    const version = hasCharacterKeys || previousVersion === 3 ? 3 : hasExtendedChannels || previousVersion === 2 ? 2 : 1
+    const animation: ModelContentAnimation = { version, activeClipId: draft.initialState.activeClipId as string | null,
       clips: draft.timelines.map(timeline => {
         if (timeline.layerIds?.some(id => id !== this.owner.id)) throw new Error('An internal clip references another layer.')
         return { ...timeline, ...(timeline.layerIds ? { layerIds: timeline.layerIds.map(() => MODEL_CONTENT_ROOT) } : {}), tracks: timeline.tracks.map(track => ({ ...track,
@@ -81,7 +115,7 @@ export class ModelClipDraft {
     assertModelContentAnimation(animation, draft.layers[0].model3d)
     if (animation.clips.length && this.owner.model3d!.version === 1 && this.owner.model3d!.animation !== undefined) throw new Error('Existing v1 animation metadata is preserved; convert it explicitly before creating authored clips.')
     const model = { ...this.owner.model3d!, ...draft.layers[0].model3d!,
-      ...(draft.layers[0].model3d?.modeling ? { version: 4 as const, ...(animation.clips.length || this.owner.model3d!.animation ? { animation } : {}) }
+      ...(draft.layers[0].model3d?.modeling ? { version: draft.layers[0].model3d!.version >= 5 ? draft.layers[0].model3d!.version : 4 as const, ...(animation.clips.length || this.owner.model3d!.animation ? { animation } : {}) }
         : draft.layers[0].model3d?.content ? { version: 3 as const, ...(animation.clips.length || this.owner.model3d!.animation ? { animation } : {}) }
           : animation.clips.length || this.owner.model3d!.version === 2 ? { version: 2 as const, animation } : { version: 1 as const }) }
     validateModel(model)
@@ -92,18 +126,24 @@ export class ModelClipDraft {
 
 /** Scoped private clip lifecycle command; stable prepared IDs survive local
  * undo/redo. Whole source snapshots here contain only one projected owner, not
- * the main scene. Validation happens before publishing; source assets stay borrowed.
+ * the main scene. Source assets stay borrowed. Referenced bake images enter
+ * and leave with the validated draft history.
  */
 export function modelClipCommand(session: ModelClipDraft, label: string, change: (scene: ChronoScene) => ChronoScene): EditorCommand {
   let before: ChronoScene | undefined
   return { label, execute(scene) { const next = change(scene); session.model(next); before = scene; return next }, undo: scene => before ?? scene }
 }
 
-/** Prepare a new empty local clip. Creation is explicit and activates this clip;
- * merely opening a model never changes its version or main source/history.
+/** Create and activate a private clip. When passed a prepared import inventory,
+ * promote a legacy model and expose its node channels in the same undo step.
+ * Opening or inspecting the model never changes its version or source.
  */
-export function addModelClip(session: ModelClipDraft): EditorCommand & { clipId: string } {
+export function addModelClip(session: ModelClipDraft, inventory?: ModelInventory): EditorCommand & { clipId: string } {
   const clip = { ...newTimeline(), id: `clip_${crypto.randomUUID()}`, name: 'Clip',
     durationMs: 1000, autoplay: false, layerIds: [session.owner.id], tracks: [] }
-  return { ...modelClipCommand(session, 'Create content clip', scene => ({ ...scene, timelines: [...scene.timelines, { ...clip, name: `Clip ${scene.timelines.length + 1}` }], initialState: { activeClipId: clip.id } })), clipId: clip.id }
+  return { ...modelClipCommand(session, 'Create content clip', scene => ({ ...scene,
+    layers: inventory ? scene.layers.map(layer => layer.model3d && !layer.model3d.content
+      ? { ...layer, model3d: withModelContent(layer.model3d, inventory) } : layer) : scene.layers,
+    timelines: [...scene.timelines, { ...clip, name: `Clip ${scene.timelines.length + 1}` }], initialState: { activeClipId: clip.id },
+  })), clipId: clip.id }
 }

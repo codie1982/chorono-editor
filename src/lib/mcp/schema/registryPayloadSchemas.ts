@@ -1,3 +1,5 @@
+import { describeParticleSchema } from '../particles/describeParticleSchema'
+import { particleSimulationSourceSchema } from '@/lib/particles/simulation/ParticleProgramCompiler'
 import { layerRegistry } from '../../registry'
 import type { PropertySchema } from '../../registry/PropertySchema'
 import { inputExpressionSchema } from './inputExpressionSchema'
@@ -33,8 +35,9 @@ export function layerPatchSchema(): Schema {
  * property descriptions and ParticleEmitterData/script reference. */
 export function particlePatchSchema(): Schema {
   const layer = layerPatchSchema()
-  return { ...(layer.properties?.particleEmitter ?? {}), type: 'object',
-    description: 'Deep partial ParticleEmitterData: emitter, particle, animation, random and rendering. Objects merge; arrays/scalars replace. Read existing config or scripting particle reference for life stops and motion modifiers. Existing particle validator rejects unsupported flow/burstMarkers and invalid units.' }
+  const emitter = layer.properties?.particleEmitter ?? {}
+  return { ...emitter, type: 'object', properties: { ...emitter.properties, mode: { enum: ['simple', 'simulation'], description: 'simple preserves the analytical evaluator; simulation selects the versioned SI graph.' }, simulation: { ...describeParticleSchema(particleSimulationSourceSchema), description: 'Complete versioned particle graph source; source/instance settings use SI units and dense runtime buffers remain external.' } },
+    description: 'Deep partial ParticleEmitterData: emitter, particle, animation, random and rendering. Objects merge; arrays/scalars replace. Read existing config or scripting particle reference for life stops and motion modifiers. simulation uses the versioned 24-node SI CPU reference source; drafts may be incomplete and execution reports structured diagnostics. Existing particle validator rejects unsupported flow/burstMarkers and invalid units.' }
 }
 
 /** Build a nested payload address from an authoritative descriptor. Do not

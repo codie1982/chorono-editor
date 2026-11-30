@@ -26,6 +26,8 @@ export interface CanvasSnapContext {
   /** Engine-supplied policy; defaults preserve existing direct callers. */
   includeObjects?: boolean
   includePoints?: boolean
+  /** Raster selection bounds may snap by edges only. Defaults to edges and centers. */
+  includeCenterAnchors?: boolean
   parentBounds?: readonly Rect[]
   /** CSS pixels per composition pixel; the engine converts screen hit radius. */
   zoom?: number
@@ -49,7 +51,7 @@ export class CanvasSnapCollector implements SnapCollector<CanvasSnapContext, Sna
   /** Apply object-snap (canvas + layer edges/centres) to a rectangle. */
   snapRect(rect: SnapRect, ctx: CanvasSnapContext, thresholdPx: number): SnapResult {
     const targets = this.collect(ctx)
-    const res = snapRectLegacy(rect, targets, thresholdPx)
+    const res = snapRectLegacy(rect, targets, thresholdPx, ctx.includeCenterAnchors)
     const dx = res.x - rect.x
     const dy = res.y - rect.y
     return {

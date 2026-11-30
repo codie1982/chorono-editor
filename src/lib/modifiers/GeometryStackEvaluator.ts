@@ -1,3 +1,4 @@
+import { assertSpatialMeshData } from '../mesh2d/spatial25d/validation'
 import { ModifierStack, type ModifierExecutionPolicy } from './ModifierStack'
 import type { GeometryModifierStackData } from './geometryTypes'
 import type { GeometryModifierRegistry } from './builtins'
@@ -13,6 +14,7 @@ export class GeometryStackEvaluator {
   private readonly policy: ModifierExecutionPolicy<ModifierGeometry, GeometryModifierDescriptor> = {
     validateValue: assertModifierGeometry,
     validateInput: (descriptor, input) => {
+      if(input.kind==='mesh2d'&&input.mesh.spatialOperations?.length&&!descriptor.spatial25d)throw new Error('Place spatial Bend/Twist after planar geometry modifiers.')
       if (!descriptor.inputs.includes(input.kind)) throw new Error(`${descriptor.label} requires ${descriptor.inputs.join(' / ')}, received ${input.kind}.`)
     },
     validateOutput: (descriptor, output) => {
@@ -40,6 +42,7 @@ export function assertModifierGeometry(geometry: ModifierGeometry): void {
     const data = geometry.mesh?.geometry
     if (!data || !Array.isArray(data.positions) || !Array.isArray(data.uvs) || !data.topology || !Array.isArray(data.topology.vertexIds) || !Array.isArray(data.topology.triangleIndices)) throw new Error('Invalid modifier Mesh geometry payload.')
     if (data.positions.length > 524288) throw new Error('Modifier Mesh vertex budget exceeded.')
+    if(geometry.mesh.spatial||geometry.mesh.spatialOperations?.length)assertSpatialMeshData(geometry.mesh)
     const result = new Mesh2DTopologyValidator().validate(geometry.mesh.geometry)
     if (!result.valid) throw new Error(`Invalid modifier Mesh: ${result.diagnostics.map(item => item.code).join(', ')}`)
   }

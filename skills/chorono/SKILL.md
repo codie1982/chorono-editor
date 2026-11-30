@@ -57,8 +57,12 @@ When updating an existing key at the same time, omit easing unless changing it i
 
 Inspect actual `render_preview` images at meaningful timestamps: before and after a reveal, peak movement, transitions and the loop boundary as applicable. Check text fit, contrast, occlusion and timing. `evaluate_frame` proves numeric values, not visual quality. Fix visible problems before delivery.
 
+For a final frame of a 3D layer, use `start_model3d_render({layerId,timeMs?})` and poll `get_model3d_render_job({jobId})` until complete or failed. The connected Chorono Render service and an enabled scene output camera are required. The completed result is an image file in `projects/exports`; inspect it. `cancel_model3d_render` aborts active work. This renders the inner 3D scene even when its outer 2D box shows pre-rendered media. `render_preview` and `export_sequence` continue to render the full 2D composition with the editor raster path.
+
 Use explicit `timelineIds` to preview individual animations. For a live state-machine screenshot, omit time/timeline/parameter overrides. When testing a deterministic timestamp in a state-machine scene, specify `timelineIds` so the preview does not reset the machine to its initial state.
 
 After testing, pause playback and disable runtime test ticks if you enabled them. Restore the user's animation isolation with `control_playback({action:'pause',timelineIds:[]})` unless a specific isolated preview is part of the requested handoff.
 
 Call `validate_scene`, address relevant diagnostics, and `save_project`. Report the actual saved path, the animations created or changed, inspected preview times and material export warnings. Do not claim MP4 or audio output from the frame-sequence exporter.
+
+For the versioned SI particle simulation profile, discover `particleSimulation` capabilities and read the particle section of [domains.md](references/domains.md). Use exact decimal-ID inspection and bounded capture/Bake host tools; preserve analytical preset units and do not treat diagnostic capture as applied playback or a checkpoint.

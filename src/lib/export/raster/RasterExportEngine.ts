@@ -2,13 +2,6 @@
 //
 // BL-80 — renders a single frame of a scene to a PNG / WEBP / JPEG Blob.
 //
-// Pipeline:
-//   1. Render the scene at composition resolution to a base canvas using the
-//      shared CanvasRenderer in 'preview' mode (BL-66 → no editor chrome).
-//   2. If scale > 1, blit the base onto a larger output canvas with high-quality
-//      smoothing (resolution multiplier).
-//   3. Encode the output canvas to the requested format.
-//
 // Runs fully client-side — no server round-trip. The same CanvasRenderer the
 // editor uses shares preparation/drawing semantics; full output parity is verified separately.
 
@@ -21,6 +14,7 @@ import type { RasterFormat } from './ImageEncoders'
 import type { ResourceLease } from '../../resources/residency'
 import { editorOutputResources, type OutputResources } from '../resources'
 import { renderRasterFrame } from './renderRasterFrame'
+import type { FinalRenderProfile } from './RasterTarget'
 
 export type RasterBackground = 'scene' | 'transparent' | { color: string }
 
@@ -31,6 +25,8 @@ export interface RasterExportOptions {
   timeMs?: number
   /** Resolution multiplier — 1 = composition size, 2 = 2×, etc. Default 1. */
   scale?: number
+  /** Target-resolution redraw policy. Omit for legacy bitmap resize behavior. */
+  profile?: FinalRenderProfile
   /** Background fill. Default 'scene' (composition.backgroundColor). */
   background?: RasterBackground
   /** Lossy quality 0–1 for webp / jpeg. Ignored for png. Default 0.92. */
@@ -67,8 +63,7 @@ export function acquireRasterImage(
 
 /** Legacy raw result handoff. Preparation/copies remain bounded, but a returned
  * raw Blob is caller-owned outside managed accounting. Application consumers
- * use acquireRasterImage and explicit release. Composition render/upscale/time
- * and warning semantics are unchanged; full export parity is a separate gate.
+ * use acquireRasterImage and explicit release. Time and codec options are shared.
  */
 export async function exportRasterImage(
   scene: ChronoScene,

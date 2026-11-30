@@ -1,0 +1,38 @@
+import { SceneViewport } from 'chorono-render-source/companion/viewport.ts'
+
+const api = window.renderCLI
+let viewport
+try {
+  const { source, settings, hdr, environment, png } = await api.load()
+  if (png) {
+    const bitmap = await createImageBitmap(new Blob([png], { type: 'image/png' }))
+    const canvas = document.createElement('canvas')
+    canvas.width = bitmap.width
+    canvas.height = bitmap.height
+    canvas.getContext('2d').drawImage(bitmap, 0, 0)
+    bitmap.close()
+    await api.writeFrame(0, canvas.toDataURL('image/webp', .95))
+    await api.finish({})
+  } else {
+    // The shared viewport initializes the studio's pane controls on scene load.
+    const panes = document.createElement('div')
+    panes.id = 'viewport-panes'
+    panes.hidden = true
+    document.body.append(panes)
+    viewport = new SceneViewport(document.getElementById('surface'), document.getElementById('frame'))
+    if (!viewport.gpuAvailable()) throw new Error('Hardware GPU rendering is unavailable.')
+    await viewport.load(source)
+    viewport.setRatio(settings.width, settings.height)
+    if (environment) viewport.setHDR(hdr, environment)
+    await viewport.setRenderer(settings.renderer, 'image')
+    const rendered = viewport.captureFrame(settings.width, settings.height, 0, settings.style, settings.toonProfile,
+      settings.antiAliasing, settings.pbrProfile, settings.pbrLighting)
+    await viewport.validateFrame()
+    await api.writeFrame(0, rendered)
+    await api.finish(viewport.gpuInfo())
+  }
+} catch (error) {
+  await api.error(error instanceof Error ? error.message : String(error))
+} finally {
+  viewport?.dispose()
+}

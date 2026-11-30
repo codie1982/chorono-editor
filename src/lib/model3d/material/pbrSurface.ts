@@ -1,4 +1,7 @@
-import { DoubleSide, FrontSide, MeshStandardMaterial } from 'three'
+import { DoubleSide, FrontSide, MeshPhysicalMaterial, MeshStandardMaterial, type Material } from 'three'
+import { evaluateMaterialGraph } from './evaluateMaterialGraph'
+import { validMaterialGraph, type MaterialGraph } from './materialGraph'
+import { evaluateMaterialStack, validMaterialStack, type MaterialNode } from './materialStack'
 
 /** Portable, sparse surface options shared by imported and authored meshes.
  * Missing fields preserve the pre-material appearance of older scenes. Texture
@@ -11,6 +14,12 @@ export interface PbrSurfaceOptions {
   doubleSided?: boolean
   normalStrength?: number
   aoStrength?: number
+  /** Dielectric reflection intensity, with the glTF default of 1. */
+  specular?: number
+  /** Optional ordered surface composition. Older materials have only a base. */
+  stack?: readonly MaterialNode[]
+  /** Optional versioned connections between typed material ports. */
+  graph?: MaterialGraph
 }
 
 export interface PbrSurface extends PbrSurfaceOptions {
@@ -34,28 +43,55 @@ export function validPbrSurface(surface: PbrSurface): boolean {
     && (surface.doubleSided === undefined || typeof surface.doubleSided === 'boolean')
     && (surface.normalStrength === undefined || range(surface.normalStrength, 0, 4))
     && (surface.aoStrength === undefined || range(surface.aoStrength, 0, 4))
+    && (surface.specular === undefined || range(surface.specular, 0, 1))
+    && (surface.stack === undefined || validMaterialStack(surface.stack))
+    && (surface.graph === undefined || validMaterialGraph(surface.graph))
+}
+
+/** Make an owned PBR copy that accepts specular edits without losing the
+ * imported maps or constructing a second material for each sampled frame. */
+export function cloneMaterialForPose(source: Material): Material {
+  if (!(source instanceof MeshStandardMaterial) || source instanceof MeshPhysicalMaterial) return source.clone()
+  const material = new MeshPhysicalMaterial()
+  const defines = material.defines
+  // Standard.copy preserves common texture references. Its STANDARD-only defines need restoring.
+  MeshStandardMaterial.prototype.copy.call(material, source)
+  material.defines = defines
+  return material
+}
+
+/** Resolve how PBR and its shadow passes interpret alpha. An explicit mask
+ * takes precedence over animated opacity. Legacy imports provide defaults. */
+export function pbrAlphaMode(surface: PbrSurface, baseline?: MeshStandardMaterial): NonNullable<PbrSurface['alphaMode']> {
+  return surface.alphaMode === 'mask' ? 'mask'
+    : surface.opacity < 1 ? 'blend'
+    : surface.alphaMode ?? (baseline?.alphaTest ? 'mask' : baseline?.transparent ? 'blend' : 'opaque')
 }
 
 /** Apply one validated, metre-independent surface to a pose-owned Three
  * material. This mutates only the material, never shared textures or geometry.
  * The baseline supplies legacy alpha and sidedness defaults on old scenes. */
 export function applyPbrSurface(material: MeshStandardMaterial, surface: PbrSurface, baseline?: MeshStandardMaterial): void {
-  // Opacity is already a keyable legacy channel. A subunit animated value must
-  // still blend even if an imported opaque baseline was explicitly inventoried.
-  const alphaMode = surface.alphaMode === 'mask' ? 'mask'
-    : surface.opacity < 1 ? 'blend'
-    : surface.alphaMode ?? (baseline?.alphaTest ? 'mask' : baseline?.transparent ? 'blend' : 'opaque')
+  const alphaMode = pbrAlphaMode(surface, baseline)
   const doubleSided = surface.doubleSided ?? (baseline?.side === DoubleSide)
   const transparent = alphaMode === 'blend', alphaTest = alphaMode === 'mask' ? surface.alphaCutoff ?? baseline?.alphaTest ?? .5 : 0
   const side = doubleSided ? DoubleSide : FrontSide
   if (material.transparent !== transparent || material.alphaTest !== alphaTest || material.side !== side) material.needsUpdate = true
-  material.color.set(surface.color)
-  material.roughness = surface.roughness
-  material.metalness = surface.metalness
+  const graph = surface.graph && evaluateMaterialGraph({
+    ...surface, specular: surface.specular ?? (baseline instanceof MeshPhysicalMaterial ? baseline.specularIntensity : undefined),
+  }).output
+  const composed = graph ?? evaluateMaterialStack(surface)
+  material.color.set(composed.color)
+  material.roughness = composed.roughness
+  material.metalness = composed.metalness
+  if (material instanceof MeshPhysicalMaterial) material.specularIntensity = graph?.specular ?? surface.specular
+    ?? (baseline instanceof MeshPhysicalMaterial ? baseline.specularIntensity : 1)
   material.opacity = surface.opacity
   material.emissive.set(surface.emissiveColor ?? baseline?.emissive ?? '#000000')
   material.emissiveIntensity = surface.emissiveIntensity ?? baseline?.emissiveIntensity ?? 1
-  material.normalScale.setScalar(surface.normalStrength ?? baseline?.normalScale.x ?? 1)
+  const normalStrength = surface.normalStrength ?? baseline?.normalScale.x ?? 1
+  // GLTFLoader supplies a signed Y scale for meshes that derive tangents.
+  material.normalScale.set(normalStrength, (baseline?.normalScale.y ?? 1) < 0 ? -normalStrength : normalStrength)
   material.aoMapIntensity = surface.aoStrength ?? baseline?.aoMapIntensity ?? 1
   material.transparent = transparent
   material.alphaTest = alphaTest

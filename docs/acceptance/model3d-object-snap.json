@@ -1,0 +1,60 @@
+{
+  "date": "2026-11-28",
+  "branch": "codex/editor-v0.6.3",
+  "sourceCommit": "145f2fb22b9db9857f7a7a9b6003723ef111fc8a",
+  "integratedValidationCommit": "75ffa6816bfbc3059dbf435a38e9ba9811892314",
+  "status": "accepted-native-axis-snap-first-profile",
+  "card": "OBJ-SNAP-3D-001",
+  "references": [
+    "Main handbook6.2–6.4 pages21–22",
+    "Modifier handbook UI page6"
+  ],
+  "implementation": {
+    "shared2D": "SnapEngine and native3D share snapIncrement; legacy pixel/angle/scale semantics retained",
+    "contract": "One scene-local move axis, fixed10CSS pixel acquisition and correction, native origins/visible logical vertices/edge midpoints, physical grid; rotate15deg/scale5percent gesture increments",
+    "ownership": "Immutable captured targets/camera, inspector world matrix and visibility/picking, ordinary pointer transaction and source CAS; preferences/markers/targets stay runtime-only",
+    "budgets": "4096 targets,2M self-visibility tests; no implicit hidden geometry or welding"
+  },
+  "automated": [
+    {
+      "command": "npm test -- --maxWorkers=4",
+      "result": "passed",
+      "files": 662,
+      "tests": 4629,
+      "seconds": 65.87
+    },
+    {
+      "command": "npx tsc --noEmit --pretty false",
+      "result": "passed"
+    },
+    {
+      "command": "npm run mcp:build",
+      "result": "passed",
+      "existingWarnings": "Three CJS worker import.meta warnings"
+    },
+    {
+      "command": "npm run compat:check -- --workspace /Users/nilayerol/developer/caamtscr",
+      "result": "passed",
+      "unregisteredPackages": "unverified"
+    },
+    {
+      "command": "npm run build",
+      "result": "passed"
+    }
+  ],
+  "browser": {
+    "fixture": "browser-editable-mesh.tsx?shape=box",
+    "observed": [
+      "Native Snap panel preserves selection after fixing inherited pointer-events:none",
+      "Physical grid drag X3cm→20cm, unchanged Y/Z, exactly one local history entry",
+      "Undo restores3cm; Redo restores20cm; one main Apply and main Undo/Redo",
+      "Portable fresh parse/reopen retains20cm; preferences reset as viewport-only",
+      "Warning-free480x360 raster8043bytes visually inspected"
+    ]
+  },
+  "profileLimits": [
+    "Native one-axis object gizmo only; numeric inputs remain exact",
+    "Imported nodes/cameras/lights, multi-axis/plane drags and face/normal alignment are outside this first profile",
+    "Packaged Electron/OS file dialog acceptance remains pending"
+  ]
+}

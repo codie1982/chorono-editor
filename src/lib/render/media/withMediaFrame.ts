@@ -1,3 +1,6 @@
+import type { ParticleFrameBindings } from '@/lib/particles/simulation/ParticleFrameBindings'
+import { ParticleSimulationSession } from '@/lib/particles/simulation/ParticleSimulationSession'
+import { editorResourceBudget } from '@/lib/resources/budget'
 import type { ChronoScene } from '../../types'
 import type { OverrideMap } from '../../evaluator'
 import type { ParamValueMap } from '../../runtime/paramResolver'
@@ -7,17 +10,35 @@ import { prepareRenderFrame } from '../prepareRenderFrame'
 import { videoForLayer, type AssetElementMap } from '../../asset/visual/AssetElementMap'
 import { videoFrameTime } from '../../asset/visual/videoFrameTime'
 import {cancelledJobError} from '../../resources/jobs'
+import { modelBoxVideoLayer } from '../../model3d/source/modelBoxView'
 
-/** Await a native paused seek. The caller owns the clip pin throughout; timeout
- * and errors reject final output rather than encode the previous video frame. */
+/** Await a decoded native frame at the requested source time. A fresh video at
+ * 0 seconds may have metadata but no drawable pixels yet, so equal currentTime
+ * alone is insufficient. The caller owns the clip pin throughout; timeout and
+ * errors reject final output rather than encode an empty or previous frame. */
 async function seek(element: HTMLVideoElement, seconds: number): Promise<void> {
-  if (Math.abs(element.currentTime - seconds) <= 1e-6 && !element.seeking) return
+  // Some decoders report HAVE_CURRENT_DATA at exact zero before the first
+  // decoded video frame is drawable. A tiny positive seek forces that frame.
+  if (seconds === 0) seconds = .001
+  if (Math.abs(element.currentTime - seconds) <= 1e-6 && !element.seeking && element.readyState >= 2) return
   await new Promise<void>((resolve, reject) => {
-    const finish = (error?: Error) => { clearTimeout(timer); element.removeEventListener('seeked', done); element.removeEventListener('error', failed); error ? reject(error) : resolve() }
-    const done = () => finish(), failed = () => finish(new Error('Video frame seek failed.'))
+    const finish = (error?: Error) => {
+      clearTimeout(timer); element.removeEventListener('seeked', ready); element.removeEventListener('loadeddata', ready)
+      element.removeEventListener('canplay', ready); element.removeEventListener('error', failed)
+      error ? reject(error) : resolve()
+    }
+    const ready = () => {
+      if (Math.abs(element.currentTime - seconds) <= 1e-6 && !element.seeking && element.readyState >= 2) finish()
+    }
+    const failed = () => finish(new Error('Video frame seek failed.'))
     const timer = setTimeout(() => finish(new Error('Video frame seek timed out.')), 10000)
-    element.addEventListener('seeked', done, { once: true }); element.addEventListener('error', failed, { once: true })
-    try { element.pause(); element.currentTime = seconds } catch (error) { finish(error instanceof Error ? error : new Error(String(error))) }
+    element.addEventListener('seeked', ready); element.addEventListener('loadeddata', ready)
+    element.addEventListener('canplay', ready); element.addEventListener('error', failed, { once: true })
+    try {
+      element.pause()
+      if (Math.abs(element.currentTime - seconds) > 1e-6 || element.seeking) element.currentTime = seconds
+      ready()
+    } catch (error) { finish(error instanceof Error ? error : new Error(String(error))) }
   })
 }
 
@@ -38,11 +59,12 @@ async function seek(element: HTMLVideoElement, seconds: number): Promise<void> {
  * `work`, so resource selection cannot evaluate a different default-param frame.
  */
 export async function withMediaFrame<T>(scene: ChronoScene, timeMs: number, context: CanvasRenderingContext2D,
-  options: { includeBackground?: boolean; overrides?: OverrideMap;paramValues?:ParamValueMap;signal?:AbortSignal }, work: (assets: AssetElementMap, overrides: OverrideMap) => T | Promise<T>,
+  options: { includeBackground?: boolean; overrides?: OverrideMap;paramValues?:ParamValueMap;signal?:AbortSignal; particleSession?: ParticleSimulationSession; particleFrames?: ParticleFrameBindings }, work: (assets: AssetElementMap, overrides: OverrideMap) => T | Promise<T>,
   supplied?: VisualMediaSession): Promise<T> {
   return assetSourcePool.withAssets(scene.assets, async () => {
     const owner = supplied ?? new VisualMediaSession()
     const check=()=>{if(options.signal?.aborted)throw cancelledJobError()}
+    let particleOwner: ParticleSimulationSession | undefined
     let preparing=true
     const abort=()=>{if(preparing)owner.stop()}
     options.signal?.addEventListener('abort',abort,{once:true})
@@ -53,16 +75,22 @@ export async function withMediaFrame<T>(scene: ChronoScene, timeMs: number, cont
       owner.request({ frame, context, includeBackground: options.includeBackground })
       await owner.ready()
       preparing=false;check()
-      const assets = owner.elements()
+      const simulations = frame.scene.layers.filter(layer => layer.particleEmitter?.mode === 'simulation')
+      if (simulations.length && !options.particleFrames) {
+        particleOwner = options.particleSession ?? new ParticleSimulationSession(editorResourceBudget)
+        for (const layer of simulations) { check(); await particleOwner.prepareFrame(scene, layer, timeMs, options.signal) }
+      }
+      const assets = owner.elements(true, options.particleFrames ?? particleOwner)
       Object.defineProperty(assets, 'finalOutput', { value: true, enumerable: false })
       for (const layer of frame.scene.layers) {
-        if (!layer.video) continue
-        const element = videoForLayer(assets, layer.id, layer.video.assetId)
-        if (element) await seek(element, videoFrameTime(layer, timeMs, element.duration))
+        const videoLayer = modelBoxVideoLayer(layer) ?? layer
+        if (!videoLayer.video) continue
+        const element = videoForLayer(assets, videoLayer.id, videoLayer.video.assetId)
+        if (element) await seek(element, videoFrameTime(videoLayer, timeMs, element.duration))
       }
       check()
       const result=await work(assets, frame.overrides);check();return result
     } catch(error){check();throw error
-    } finally {options.signal?.removeEventListener('abort',abort);if (!supplied) owner.stop() }
+    } finally {options.signal?.removeEventListener('abort',abort);if (!supplied) owner.stop(); if (particleOwner && !options.particleSession) particleOwner.dispose() }
   })
 }

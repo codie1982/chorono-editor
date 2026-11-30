@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { documentationUrl } from './documentation'
+import { documentationUrl, propertyHelpTopics } from './documentation'
 
 describe('documentationUrl', () => {
+  it('opens the Link & IK guide from the Properties tab', () => {
+    const url = new URL(documentationUrl(propertyHelpTopics.links))
+
+    expect(url.pathname).toBe('/docs/editor/properties/link-ik')
+    expect(url.searchParams.get('utm_campaign')).toBe('editor_help')
+  })
+
   it('keeps a guide heading after editor attribution parameters', () => {
     const url = new URL(documentationUrl('editor/canvas/snapping#add-and-edit-ruler-guides'))
 

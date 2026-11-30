@@ -45,6 +45,7 @@ import {
 import type { SMAction } from '@/lib/types'
 import { reconcileStateMachines } from './RuntimeSceneLoader'
 import { EventBridge } from './EventBridge'
+import { assertPlaybackCompatibility } from './PlaybackCompatibility'
 import type { RenderAdapter } from './RenderAdapter'
 
 export interface ChronoPlayerOptions {
@@ -96,6 +97,7 @@ export class ChronoPlayer {
   private _rafId: number | null = null
 
   constructor(scene: ChronoScene, adapter: RenderAdapter | null = null, opts: ChronoPlayerOptions = {}) {
+    assertPlaybackCompatibility(scene)
     this._scene = scene
     this._adapter = adapter
     this._assets = opts.assets ?? new Map()
@@ -106,6 +108,7 @@ export class ChronoPlayer {
   // ── Scene / adapter wiring ────────────────────────────────────────────────
 
   load(scene: ChronoScene, assets?: AssetElementMap): void {
+    assertPlaybackCompatibility(scene)
     this._scene = scene
     if (assets) this._assets = assets
     this._smRuntimes = reconcileStateMachines(scene, this._smRuntimes)
@@ -208,8 +211,11 @@ export class ChronoPlayer {
 
   /** Tear down clock, owned adapter resources and listeners. */
   destroy(): void {
-    this._adapter?.dispose?.()
+    this._playing = false
     this._stopRaf()
+    const adapter = this._adapter
+    this._adapter = null
+    adapter?.dispose?.()
     this._events.clear()
   }
 
@@ -391,6 +397,7 @@ export class ChronoPlayer {
       if (!this._playing) return
       const t = this._clockTimeMs()
       this.tick(t)
+      if (!this._playing) return
       if (!this._loop && this._scene.composition.durationMs > 0 && t >= this._scene.composition.durationMs) {
         this._playing = false
         this._rafId = null

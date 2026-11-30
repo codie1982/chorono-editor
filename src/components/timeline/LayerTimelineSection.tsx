@@ -1,12 +1,16 @@
 'use client'
 import { handleLayerTreeKey } from '@/components/layerHierarchy/LayerTreeKeyboard'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { Layer, Track, EasingType, AnimatableProperty, ParameterWire } from '@/lib/types'
+import type { Asset, Layer, Track, EasingType, AnimatableProperty, ParameterWire } from '@/lib/types'
 import { ANIMATABLE_PROPERTIES, isPropertyAnimatableOn } from '@/lib/types'
 import { findWireForProperty } from '@/lib/wiring/helpers'
 import TrackKeyframes from './glyphs/TrackKeyframes'
 import TrackValueGraph  from './TrackValueGraph'
 import AudioWaveform    from './AudioWaveform'
+import AssetThumbnail from '@/components/panels/assets/AssetThumbnail'
+import { CompactLayerKeys } from './CompactLayerKeys'
+import { KeyGroupRange, type KeyRangeControls } from './KeyGroupRange'
+import { timelineRowDropZone, type TimelineLayerEditing, type TimelineRowDrop } from './TimelineLayerEditing'
 import AudioClipTimeline, { type AudioTimelineContext } from '@/components/audio/AudioClipTimeline'
 import AudioClipControls from '@/components/audio/AudioClipControls'
 import { makePatchAudioClipCmd } from '@/lib/editor/commands-audio'
@@ -23,7 +27,7 @@ import { TIMELINE_HEADER as ROW_HEADER, TIMELINE_ADD as ROW_ADD, headerHeight, t
  * right track area for a single layer, keeping them in lockstep.
  *
  * When `expanded` is false only the layer header row is shown. When expanded
- * we render N property tracks + one inline "Add animation" picker at the end.
+ * property tracks are revealed on demand. Desktop puts commands in the layer header.
  */
 interface Props {
   layer: Layer
@@ -31,6 +35,11 @@ interface Props {
   attributes?: VirtualRowAttributes
   scrollRef?: React.RefObject<HTMLElement>
   expanded: boolean
+  layerEditing?: TimelineLayerEditing
+  allTracks?: readonly Track[]
+  videoAsset?: Asset
+  requestRename?: boolean
+  onRenameFinished?: () => void
   depth?: number
   hasChildren?: boolean
   childrenExpanded?: boolean
@@ -48,6 +57,7 @@ interface Props {
   visibleEndMs: number
   selectedKfIds: Set<string>
   previewMs: Record<string, number>
+  keyGroupScale?: KeyRangeControls
   // callbacks
   onToggleExpand: () => void
   onSelectLayer:  (shiftHeld: boolean) => void
@@ -113,7 +123,7 @@ interface Props {
 export default function LayerTimelineSection({
   layer, tracks, expanded, graphMode, isPrimary, isInSet,
   trackWidth, msToScreenPx, visibleStartMs, visibleEndMs,
-  selectedKfIds, previewMs,
+  selectedKfIds, previewMs, keyGroupScale,
   onToggleExpand, onSelectLayer, onToggleFlag,
   onAddTrack, onRemoveTrack, onAddKeyframeAtPlayhead,
   onDeleteKf, onSetEasing, onSelectKf, onBeginKfDrag,
@@ -123,12 +133,29 @@ export default function LayerTimelineSection({
   parameterWires, onEditWire,
   audioContext, pinTop, attributes, scrollRef, depth = 0, hasChildren = false, childrenExpanded = true,
   contextOnly = false, propertiesAvailable = true, onToggleChildren, onNavigate,
+  layerEditing, allTracks = tracks, videoAsset, requestRename, onRenameFinished,
 }: Props) {
 
   // A track "has a key at the playhead" when one sits within half a frame of
   // the current time — drives the per-track +/− toggle.
   const keyMatchEps = Math.max(1, 1000 / (frameRate * 2))
 
+  const compact = !!layerEditing
+  const [renameDraft, setRenameDraft] = useState<string | null>(null)
+  const [dropZone, setDropZone] = useState<TimelineRowDrop>()
+  const naming = useRef(false)
+  useEffect(() => {
+    if (requestRename) { naming.current = true; setRenameDraft(layer.name) }
+  }, [requestRename, layer.name])
+  /** Rename has one commit even when the Enter key also sends blur. */
+  const finishRename = (save: boolean) => {
+    if (!naming.current) return
+    naming.current = false
+    const name = renameDraft?.trim()
+    if (save && name && name !== layer.name) layerEditing?.rename(layer.id, name)
+    setRenameDraft(null)
+    onRenameFinished?.()
+  }
   const isPinned = pinIndex != null && pinIndex >= 0
 
   const rowH = trackHeight(graphMode)
@@ -144,7 +171,7 @@ export default function LayerTimelineSection({
 
   // Properties already animated on this layer (so we don't offer them twice)
   const animatedPaths = new Set(
-    tracks.map((t) => t.target.replace(`layers.${layer.id}.`, '')),
+    allTracks.map((t) => t.target.replace(`layers.${layer.id}.`, '')),
   )
   const availableProps = ANIMATABLE_PROPERTIES.filter((p) => {
     if (animatedPaths.has(p.path)) return false
@@ -155,6 +182,8 @@ export default function LayerTimelineSection({
     <div {...attributes} data-layer-depth={depth} data-context-only={contextOnly || undefined} className={`${isInSet && !isPrimary ? 'bg-blue-950/30' : ''}`}>
       {/* ── Layer header row (label + activity bar) ───────────────────────── */}
       <div
+        data-timeline-layer={layer.id}
+        data-timeline-compact={compact || undefined}
         className={`flex items-stretch border-b border-gray-800
           ${isPrimary ? 'bg-blue-950/40' : ''} ${layer.hidden ? 'opacity-60' : ''}
           ${isPinned ? 'bg-gray-900 shadow-md shadow-black/40' : ''}`}
@@ -170,11 +199,38 @@ export default function LayerTimelineSection({
         {/* Left: label */}
         <div
           className="shrink-0 flex flex-col justify-center gap-1 px-2 border-r border-gray-700 cursor-pointer relative focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400 focus-visible:outline-offset-[-2px]"
-          style={{ width: labelColWidth, paddingLeft: 8 + Math.min(depth, 16) * 12 }}
-          role="treeitem" aria-level={depth + 1} aria-expanded={hasChildren ? childrenExpanded : undefined}
+          style={{ width: labelColWidth, paddingLeft: 8 + Math.min(depth, compact ? 7 : 16) * 12 }}
+          role="treeitem" aria-label={compact ? layer.name : undefined} aria-level={depth + 1} aria-expanded={hasChildren ? childrenExpanded : undefined}
           aria-selected={isPrimary || isInSet} tabIndex={0}
-          onKeyDown={event => handleLayerTreeKey(event, { hasChildren, expanded: childrenExpanded,
-            onSelect: onSelectLayer, onToggle: onToggleChildren, onNavigate })}
+          data-timeline-drop={dropZone}
+          draggable={compact && !layer.locked && renameDraft === null}
+          onDragStart={event => {
+            if (!compact || (event.target as HTMLElement).closest('button, input, select')) { event.preventDefault(); return }
+            event.dataTransfer.effectAllowed = 'copyMove'
+            event.dataTransfer.setData('text/x-chorono-layer', layer.id)
+          }}
+          onDragOver={event => {
+            if (!layerEditing || layer.locked || !event.dataTransfer.types.includes('text/x-chorono-layer')) return
+            event.preventDefault()
+            event.stopPropagation()
+            event.dataTransfer.dropEffect = 'move'
+            setDropZone(timelineRowDropZone(event.currentTarget.getBoundingClientRect(), event.clientY))
+          }}
+          onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDropZone(undefined) }}
+          onDrop={event => {
+            setDropZone(undefined)
+            const id = event.dataTransfer.getData('text/x-chorono-layer')
+            if (!layerEditing || !id || layer.locked) return
+            event.preventDefault()
+            event.stopPropagation()
+            layerEditing.dropLayer(id, layer.id, timelineRowDropZone(event.currentTarget.getBoundingClientRect(), event.clientY))
+          }}
+          onKeyDown={event => {
+            if (event.key === 'F2' && layerEditing) {
+              event.preventDefault(); event.stopPropagation(); naming.current = true; setRenameDraft(layer.name)
+            } else handleLayerTreeKey(event, { hasChildren, expanded: childrenExpanded,
+              onSelect: onSelectLayer, onToggle: onToggleChildren, onNavigate })
+          }}
           onClick={(e) => layer.type === 'audio'
             ? activateAudioClipSelection('header', e.shiftKey || e.metaKey || e.ctrlKey, onSelectLayer, audioContext?.clearKeySelection)
             : onSelectLayer(e.shiftKey || e.metaKey || e.ctrlKey)}
@@ -184,10 +240,11 @@ export default function LayerTimelineSection({
             const tgt = e.target as HTMLElement
             if (tgt.closest('button')) return
             e.stopPropagation()
-            onToggleFlag('solo')
+            if (layerEditing) { naming.current = true; setRenameDraft(layer.name) }
+            else onToggleFlag('solo')
           }}
-          onContextMenu={!contextOnly && onLayerBarContextMenu ? event => onLayerBarContextMenu(layer.id, event) : undefined}
-          title="Click: select · Double-click: solo (isolate) · Right-click: layer actions"
+          onContextMenu={(!contextOnly || compact) && onLayerBarContextMenu ? event => onLayerBarContextMenu(layer.id, event) : undefined}
+          title={compact ? 'Double-click or F2 to rename · Drag to reorder or group' : 'Click: select · Double-click: solo (isolate) · Right-click: layer actions'}
         >
           <div className="flex items-center gap-1.5 w-full min-w-0">
           {/* Color label stripe — left edge of the row */}
@@ -208,16 +265,38 @@ export default function LayerTimelineSection({
             className="w-4 text-xs text-gray-500 hover:text-gray-300"
           >{expanded ? '▾' : '▸'}</button>
           <span className="w-4 text-xs text-center">{LAYER_ICON[layer.shape ?? layer.type] ?? '□'}</span>
-          <span className="flex-1 truncate text-xs text-gray-200">
+          {renameDraft !== null ? <input aria-label="Rename layer" autoFocus value={renameDraft}
+            onFocus={event => event.currentTarget.select()}
+            onChange={event => setRenameDraft(event.target.value)}
+            onClick={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}
+            onBlur={() => finishRename(true)}
+            onKeyDown={event => {
+              event.stopPropagation()
+              if (event.key === 'Enter' || event.key === 'Escape') { event.preventDefault(); finishRename(event.key === 'Enter') }
+            }} className="min-w-0 flex-1 rounded bg-gray-950 px-1 text-xs text-gray-100" />
+            : <span className="flex-1 truncate text-xs text-gray-200">
             {layer.pinned && <span className="text-blue-400 mr-1" title="Pinned">📌</span>}
             {layer.solo && !layer.pinned && <span className="text-amber-400 mr-1" title="Solo">★</span>}
             {layer.name}
-          </span>
-          <span className="text-[9px] font-mono text-gray-500">{tracks.length}</span>
-          <LayerFlag active={!layer.hidden} on="●" off="○" onClick={(e) => { e.stopPropagation(); onToggleFlag('hidden') }} />
-          <LayerFlag active={!!layer.locked} on="🔒" off="🔓" onClick={(e) => { e.stopPropagation(); onToggleFlag('locked') }} />
-          <LayerFlag active={!!layer.solo} on="S" off="s" highlight={layer.solo ? 'text-amber-400 font-bold' : ''}
+          </span>}
+          {!compact && <span className="text-[9px] font-mono text-gray-500">{tracks.length}</span>}
+          {compact && !contextOnly && <label className="compact-animate-control" title="Add animation">
+            <span aria-hidden="true">+</span>
+            <select aria-label={'Add animation to ' + layer.name} value="" disabled={layer.locked || !availableProps.length}
+              onClick={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}
+              onChange={event => { if (event.target.value) onAddTrack(event.target.value) }}>
+              <option value="" disabled>Add animation…</option>
+              {groupByCategory(availableProps).map(group => <optgroup label={group.label} key={group.label}>
+                {group.items.map(property => <option key={property.path} value={property.path}>{property.label}</option>)}
+              </optgroup>)}
+            </select>
+          </label>}
+          <LayerFlag active={!layer.hidden} on="●" off="○" label="Visible" onClick={(e) => { e.stopPropagation(); onToggleFlag('hidden') }} />
+          <LayerFlag active={!!layer.locked} on="🔒" off="🔓" label="Locked" onClick={(e) => { e.stopPropagation(); onToggleFlag('locked') }} />
+          <LayerFlag active={!!layer.solo} on="S" off="s" label="Solo" highlight={layer.solo ? 'text-amber-400 font-bold' : ''}
             onClick={(e) => { e.stopPropagation(); onToggleFlag('solo') }} />
+          {compact && <button type="button" aria-label={'Layer actions for ' + layer.name}
+            className="compact-layer-action" onClick={event => onLayerBarContextMenu?.(layer.id, event)}>⋯</button>}
           </div>
           {layer.type === 'audio' && audioContext && !contextOnly && <AudioClipControls layer={layer}
             onPatch={patch => audioContext.editor.dispatchCommand(makePatchAudioClipCmd(layer.id, patch, { timelineId: audioContext.timelineId }))}
@@ -248,10 +327,17 @@ export default function LayerTimelineSection({
             trackWidth={trackWidth}
             durationMs={durationMs}
             audioUrl={audioUrl}
+            videoAsset={videoAsset}
+            onSelect={compact ? onSelectLayer : undefined}
             onCommit={(kind, fromStart, fromEnd, toStart, toEnd) =>
               onLayerBarCommit?.(layer.id, kind, fromStart, fromEnd, toStart, toEnd)
             }
           />}
+          {compact && !expanded && !contextOnly && layer.type !== 'audio' && <CompactLayerKeys
+            name={layer.name} tracks={tracks} selected={selectedKfIds} previewMs={previewMs}
+            msToX={msToScreenPx} width={trackWidth} height={headerHeight(layer)} locked={!!(layer.locked || layer.frozen)} keyGroupScale={keyGroupScale}
+            onSelect={onSelectKf} onDrag={onBeginKfDrag} onDelete={onDeleteKf} onEasing={onSetEasing}
+            onMenu={onKfContextMenu} onEdit={onKfDoubleClick} />}
         </div>
       </div>
 
@@ -362,7 +448,11 @@ export default function LayerTimelineSection({
                 visibleStartMs={visibleStartMs} visibleEndMs={visibleEndMs}
                 msToScreenPx={msToScreenPx} emphasized={graphMode}
               />
-              <TrackKeyframes track={track} width={trackWidth} height={rowH} graph={graphMode} locked={!!layer.locked}
+              {compact && !graphMode && <div className="compact-layer-keys">
+                <KeyGroupRange track={track} label={propPath} previewMs={previewMs} msToX={msToScreenPx} width={trackWidth}
+                  scale={layer.locked || layer.frozen ? undefined : keyGroupScale} />
+              </div>}
+              <TrackKeyframes rectangle={compact} track={track} width={trackWidth} height={rowH} graph={graphMode} locked={!!layer.locked}
                 msToX={msToScreenPx} previewMs={previewMs} selected={selectedKfIds} onSelect={onSelectKf}
                 onDelete={onDeleteKf} onEasing={onSetEasing} onBeginDrag={onBeginKfDrag}
                 onContextMenu={onKfContextMenu} onDoubleClick={onKfDoubleClick} />
@@ -372,7 +462,7 @@ export default function LayerTimelineSection({
       }} /></div>}
 
       {/* ── Inline "Add animation" picker (always at the bottom) ─────────── */}
-      {expanded && (
+      {expanded && !compact && (
         <div className="flex items-stretch border-b border-gray-800"
           style={{ height: ROW_ADD }}>
           <div className="shrink-0 flex items-center gap-1 pl-8 pr-2 border-r border-gray-700" style={{ width: labelColWidth }}>
@@ -418,7 +508,7 @@ const MIN_DUR_MS  = 10    // minimum bar duration in ms
 type BarDragKind = 'move' | 'trimStart' | 'trimEnd'
 
 function DraggableLayerBar({
-  layer, msToScreenPx, visibleStartMs, visibleEndMs, trackWidth, durationMs, audioUrl, onCommit,
+  layer, msToScreenPx, visibleStartMs, visibleEndMs, trackWidth, durationMs, audioUrl, videoAsset, onSelect, onCommit,
 }: {
   layer:          Layer
   msToScreenPx:   (ms: number) => number
@@ -427,6 +517,8 @@ function DraggableLayerBar({
   trackWidth:     number
   durationMs:     number
   audioUrl?:      string
+  videoAsset?: Asset
+  onSelect?: (extend: boolean) => void
   onCommit: (
     kind:        BarDragKind,
     fromStartMs: number,
@@ -450,7 +542,7 @@ function DraggableLayerBar({
 
   // Layer colour label (BL-38). Falls back to the default Tailwind blue-500
   // so legacy layers without a label keep the previous visual.
-  const barColor = layer.colorLabel ?? '#3B82F6'
+  const barColor = layer.colorLabel ?? (onSelect && layer.type === 'text' ? '#8B68CF' : '#3B82F6')
 
   const origStart = layer.startMs ?? 0
   const origEnd   = layer.endMs   // undefined → whole timeline
@@ -470,6 +562,8 @@ function DraggableLayerBar({
     if (e.button !== 0) return
     e.preventDefault()
     e.stopPropagation()
+    onSelect?.(e.shiftKey || e.metaKey || e.ctrlKey)
+    if (layer.locked) return
     setDrag({ kind, startX: e.clientX, origStartMs: origStart, origEndMs: origEnd })
   }
 
@@ -541,6 +635,11 @@ function DraggableLayerBar({
         onPointerDown={(e) => beginDrag(e, 'move')}
         title={`${layer.name}: ${Math.round(dispStartMs)}–${Math.round(dispEndMs)} ms`}
       >
+        {videoAsset && dispStartMs < visibleEndMs && dispEndMs > visibleStartMs &&
+          <div className="timeline-video-preview" style={{ paddingInlineStart: Math.max(0, -x0) }} data-video-preview="">
+            <AssetThumbnail asset={videoAsset} previewTimeMs={layer.video?.startOffsetMs ?? 0} />
+            <span>{videoAsset.name}</span>
+          </div>}
         {/* Audio waveform overlay (BL-37) — drawn inside the bar for audio layers */}
         {audioUrl && (
           <AudioWaveform url={audioUrl} color="#ffffff" />
@@ -569,15 +668,16 @@ function DraggableLayerBar({
 
 // ── Small flag toggle (eye / lock / solo) ────────────────────────────────────
 
-function LayerFlag({ active, on, off, highlight, onClick }: {
+function LayerFlag({ active, on, off, highlight, onClick, label }: {
   active: boolean
   on: string
   off: string
+  label: string
   highlight?: string
   onClick: (e: React.MouseEvent) => void
 }) {
   return (
-    <button
+    <button type="button" aria-label={label} aria-pressed={active} title={label}
       onClick={onClick}
       className={`w-3.5 h-3.5 text-[10px] leading-none flex items-center justify-center shrink-0
         ${active ? 'opacity-90' : 'opacity-40 hover:opacity-70'} ${highlight ?? ''}`}

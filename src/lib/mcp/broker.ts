@@ -13,6 +13,8 @@ import { isSourceMutation } from './source/ToolSourcePolicy'
 import type { SourceAuthorization } from './source/EditorSourceIdentity'
 import { summarizeSourceChanges } from './source/SourceChangeSummary'
 import { MCPBakeJobOwnership, type MCPBakeJobOwner } from './bake/MCPBakeJobOwnership'
+import { startModelRenderJob, getModelRenderJob, cancelModelRenderJob } from '../../server/model3d/render/ModelRenderJobs'
+import { assertModelRenderSettings } from '../model3d/renderSettings/modelRenderSettings'
 
 interface Pending { job: BridgeJob; resolve: (value: any) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }
 interface Session { id: string; token: string; label: string; seenAt: number; queue: Pending[]; pending: Map<string, Pending>; wake?: () => void; tail: Promise<unknown>; results: Map<string, { hash: string; result: Promise<any> }> }
@@ -164,6 +166,21 @@ export async function callEditorTool(requestedName: string, args: JsonObject, cl
   const result = session.tail.catch(() => {}).then(async () => {
     const snapshot = (): Promise<Snapshot> => ask(session, 'snapshot')
     const checkRevision = (revision: number) => { if (args.expectedRevision !== undefined && args.expectedRevision !== revision) throw new Error(`Scene revision conflict: expected ${args.expectedRevision}, actual ${revision}`) }
+    if (name === 'get_model3d_render_job' || name === 'cancel_model3d_render') {
+      const identity = clients.verify(client)
+      return name === 'get_model3d_render_job'
+        ? getModelRenderJob(args.jobId, identity.id, session.id)
+        : cancelModelRenderJob(args.jobId, identity.id, session.id)
+    }
+    if (name === 'start_model3d_render') {
+      const identity = clients.verify(client)
+      const prepared = await ask(session, 'prepare_model3d_render', args, 90000)
+      clients.verify(client)
+      assertModelRenderSettings(prepared.settings)
+      return startModelRenderJob({ ownerId: identity.id, sessionId: session.id, layerId: args.layerId,
+        revision: prepared.revision, timeMs: prepared.timeMs, glb: Buffer.from(prepared.data, 'base64'),
+        settings: prepared.settings, name: args.name })
+    }
     let before: Snapshot | undefined, authorization: SourceAuthorization | undefined
     if (sourceWrite || name === 'get_scene') {
       const identity = clients.verify(client)

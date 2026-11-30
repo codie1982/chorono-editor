@@ -23,8 +23,8 @@ import { ModelDetailWorkspace } from './ModelDetailWorkspace'
  * source. Shape and path content remain static in this adapter.
  * The mounted main dock remains untouched underneath this temporary surface.
  */
-function StaticDetailWorkspace({ session, editor: main, timeMs, onClose }: {
-  session: ItemDetailSession; editor: EditorStateReturn; timeMs: number; onClose(): void
+function StaticDetailWorkspace({ session, editor: main, timeMs, onClose, desktop }: {
+  session: ItemDetailSession; editor: EditorStateReturn; timeMs: number; onClose(): void; desktop?: boolean
 }) {
   const draft = useEditorState(session.source, undefined, DRAFT_HISTORY)
   const assets = useAssetCache(draft.scene.assets, { managed: true }), snap = useSnapSettings()
@@ -44,7 +44,7 @@ function StaticDetailWorkspace({ session, editor: main, timeMs, onClose }: {
       draft.dispatchCommand(makeUpdateLayerCmd(layer.id, next, layer)); setError(null)
     } catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)) }
   }
-  return <DetailWorkspaceShell session={session} main={main} draft={draft} dirty={dirty} draftError={error} onClose={onClose}>
+  return <DetailWorkspaceShell desktop={desktop} session={session} main={main} draft={draft} dirty={dirty} draftError={error} onClose={onClose}>
     <div className={styles.body}>
       <aside className={styles.tree} aria-label="Detail content"><p className="text-xs text-gray-400 mb-3">CONTENT</p>
         <p className="text-sm break-words">{layer.name}</p><p className="text-xs text-gray-400 mt-2">{session.adapter.label}</p>
@@ -66,6 +66,6 @@ function StaticDetailWorkspace({ session, editor: main, timeMs, onClose }: {
 }
 
 /** Route by actual detail capability; each context owns a separate hook lifetime. */
-export function ItemDetailWorkspace(props: Parameters<typeof StaticDetailWorkspace>[0]) {
+export function ItemDetailWorkspace(props: Parameters<typeof StaticDetailWorkspace>[0] & { projectKey?: string; onApplied?(image: string | undefined): void }) {
   return props.session.animation ? <ModelDetailWorkspace {...props} /> : <StaticDetailWorkspace {...props} />
 }

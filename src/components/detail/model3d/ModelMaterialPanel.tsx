@@ -1,14 +1,11 @@
 'use client'
 import type { PbrSurface } from '@/lib/model3d/material/pbrSurface'
 import type { ModelMaterial } from '@/lib/model3d/content/types'
+import { ModelMaterialPresets } from './material/ModelMaterialPresets'
 import { ModelNumber } from './ModelNumber'
 import { ModelKeyButton } from './ModelAnimationKeyContext'
-
-const textureSlots = [
-  ['map', 'Base color', 'srgb'], ['normalMap', 'Normal', 'linear'],
-  ['roughnessMap', 'Roughness', 'linear'], ['metalnessMap', 'Metallic', 'linear'],
-  ['aoMap', 'Occlusion', 'linear'], ['emissiveMap', 'Emission', 'srgb'],
-] as const
+import { MODEL_TEXTURE_INPUTS } from '@/lib/model3d/material/materialTextureInputs'
+import { ModelTextureInput, type ModelTextureChoices } from './texture/ModelTextureInput'
 
 /** Compact, keyboard-accessible dark inspector for the shared metallic/roughness
  * surface contract. The owner performs the actual source edit and Undo step;
@@ -19,10 +16,10 @@ export function ModelMaterialPanel({ title, surface, onChange, keyRoot, textures
   surface: PbrSurface & Partial<Pick<ModelMaterial, 'map' | 'normalMap' | 'roughnessMap' | 'metalnessMap' | 'aoMap' | 'emissiveMap'>>
   onChange(patch: Partial<ModelMaterial>): void
   keyRoot?: string
-  textures?: { names: readonly string[]; colorSpaces: readonly ('srgb' | 'linear')[] }
+  textures?: ModelTextureChoices
 }) {
   const update = (field: keyof ModelMaterial, value: number | string | boolean) => onChange({ [field]: value })
-  const number = (field: 'roughness' | 'metalness' | 'opacity' | 'emissiveIntensity' | 'alphaCutoff' | 'normalStrength' | 'aoStrength', label: string, value: number, max: number, step = .05, disabled = false) =>
+  const number = (field: 'roughness' | 'metalness' | 'specular' | 'opacity' | 'emissiveIntensity' | 'alphaCutoff' | 'normalStrength' | 'aoStrength', label: string, value: number, max: number, step = .05, disabled = false) =>
     <ModelNumber key={field} label={label} value={value} min={0} max={max} step={step} disabled={disabled}
       keyPath={keyRoot && ['roughness', 'metalness', 'opacity'].includes(field) ? `${keyRoot}.${field}` : undefined}
       onChange={next => update(field, next)} />
@@ -40,12 +37,14 @@ export function ModelMaterialPanel({ title, surface, onChange, keyRoot, textures
       <span className="min-w-0"><strong className="block truncate text-sm font-medium text-slate-100">{title}</strong>
         <span className="text-[11px] text-slate-400">Metallic / roughness PBR</span></span>
     </div>
+    <ModelMaterialPresets key={keyRoot} surface={surface} onChange={onChange} />
     <details open className="rounded-lg border border-slate-700 bg-[#101a2a] px-3 py-2">
       <summary className="cursor-pointer py-1 font-medium text-cyan-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-400">Surface</summary>
       <div className="space-y-2 border-t border-slate-700 pt-2">
         {color('color', 'Base color', surface.color)}
         {number('metalness', 'Metallic', surface.metalness, 1)}
         {number('roughness', 'Roughness', surface.roughness, 1)}
+        {number('specular', 'Specular', surface.specular ?? 1, 1)}
       </div>
     </details>
     <details className="rounded-lg border border-slate-700 bg-[#101a2a] px-3 py-2">
@@ -77,14 +76,8 @@ export function ModelMaterialPanel({ title, surface, onChange, keyRoot, textures
       <div className="space-y-2 border-t border-slate-700 pt-2">
         {!textures ? <p className="text-slate-400">This primitive has no image texture asset. Surface factors above are available.</p>
           : textures.names.length === 0 ? <p className="text-slate-400">No embedded textures in this model.</p>
-          : textureSlots.map(([slot, label, space]) => <label key={slot} className="block space-y-1">
-              <span className="text-slate-400">{label} <span className="text-[10px] uppercase">{space}</span></span>
-              <select aria-label={`${label} texture`} value={surface[slot] ?? -1} onChange={event => update(slot, Number(event.target.value))}
-                className="w-full rounded border border-slate-600 bg-slate-800 px-2 py-1.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-400">
-                <option value={-1}>None</option>
-                {textures.names.map((name, index) => <option key={index} value={index} disabled={textures.colorSpaces[index] !== space}>{name}</option>)}
-              </select>
-            </label>)}
+          : MODEL_TEXTURE_INPUTS.map(input => <ModelTextureInput key={input[0]} input={input} textures={textures} value={surface[input[0]] ?? -1}
+            onChange={index => update(input[0], index)} />)}
         {textures && <p className="text-[11px] leading-4 text-slate-500">Textures use the model’s imported UVs. Color maps use sRGB; data maps use linear values.</p>}
       </div>
     </details>

@@ -1,0 +1,68 @@
+import { spawnSync } from 'node:child_process'
+import { createRequire } from 'node:module'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { build, Platform } from 'electron-builder'
+import { buildIntegratedRender } from './render/buildRender.mjs'
+import { prepareStandaloneResources } from './standaloneResources.mjs'
+
+const here = dirname(fileURLToPath(import.meta.url))
+const root = join(here, '..', '..')
+const require = createRequire(import.meta.url)
+
+/** Builds the production renderer and assembles a local macOS ARM64 bundle.
+ * The traced server, public assets, and Next static chunks are read-only bundle
+ * resources. Packaging uses workspace-pinned tools and excludes dotenv files.
+ */
+async function buildMacApp() {
+  if (process.platform !== 'darwin' || process.arch !== 'arm64') {
+    throw new Error('This desktop prototype targets macOS on Apple silicon.')
+  }
+
+  const next = spawnSync('npm', ['run', 'build'], {
+    cwd: root,
+    env: {
+      ...process.env, CHORONO_DESKTOP_BUILD: '1', NEXT_TELEMETRY_DISABLED: '1',
+      NEXT_PUBLIC_CHORONO_DESKTOP_VERSION: require('./package.json').version,
+      NEXT_PUBLIC_CHORONO_ANALYTICS_ENABLED: process.env.NEXT_PUBLIC_CHORONO_ANALYTICS_ENABLED ?? '1',
+    },
+    stdio: 'inherit',
+  })
+  if (next.error) throw next.error
+  if (next.status !== 0) throw new Error(`Desktop renderer build failed (${next.status ?? next.signal}).`)
+
+  await packageMacApp()
+}
+
+/** Package a completed standalone build, including its traced dependencies. */
+export async function packageMacApp() {
+  process.env.electron_config_cache ??= join(root, 'node_modules', '.cache', 'electron')
+  const render = await buildIntegratedRender(root)
+  const server = await prepareStandaloneResources(root)
+
+  await build({
+    projectDir: here,
+    targets: Platform.MAC.createTarget('dir'),
+    publish: 'never',
+    config: {
+      appId: 'com.chorono.editor',
+      productName: 'Chorono Editor',
+      electronVersion: require('electron/package.json').version,
+      electronDist: join(require('electron'), '../../../..'),
+      directories: { output: resolve(process.env.CHORONO_DESKTOP_OUTPUT_ROOT ?? join(root, 'build', 'desktop')) },
+      files: ['main.cjs', 'editorHost.cjs', 'preload.cjs', 'project/*.cjs', 'render/*.cjs', 'package.json', '!**/node_modules/**'],
+      npmRebuild: false,
+      extraResources: [
+        // Standalone runtime needs modules, not workspace CLI links with untraced targets.
+        { from: server, to: 'editor', filter: ['**/*', '!**/.env*', '!**/.chorono{,/**}', '!**/.mcp.json', '!**/.bin{,/**}', '!**/@codie1982/chorono{,/**}'] },
+        { from: join(server, 'node_modules'), to: 'editor/node_modules', filter: ['**/*', '!**/.bin{,/**}', '!**/@codie1982/chorono{,/**}'] },
+        { from: join(root, '.next', 'static'), to: 'editor/.next/static' },
+        { from: join(root, 'public'), to: 'editor/public' },
+        { from: render, to: 'chorono-render' },
+      ],
+      mac: { icon: join(here, 'branding', 'chorono-editor.icns'), category: 'public.app-category.graphics-design', identity: '-', timestamp: 'none', hardenedRuntime: false, notarize: false },
+    },
+  })
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) await buildMacApp()

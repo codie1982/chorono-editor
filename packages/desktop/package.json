@@ -1,0 +1,11 @@
+{
+  "name": "@chorono/desktop",
+  "version": "0.6.0",
+  "private": true,
+  "main": "main.cjs",
+  "devDependencies": {
+    "electron": "45.2.3",
+    "electron-builder": "26.18.0",
+    "playwright": "1.65.0"
+  }
+}

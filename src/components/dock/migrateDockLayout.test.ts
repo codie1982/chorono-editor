@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { migrateDockLayout } from './migrateDockLayout'
+import { migrateDockLayout, migrateDesktopLayerDock } from './migrateDockLayout'
 import { defaultLayout, findLeafOfPanel, isValidLayout } from './layoutOps'
 import type { DockNode } from './types'
 
@@ -40,5 +40,31 @@ describe('retired settings panel migration', () => {
     expect(migrateDockLayout({ kind: 'leaf', id: 'old', panels: ['snap', 'shortcuts'], activeIndex: 0 })).toEqual(defaultLayout())
     const alreadyEmpty: DockNode = { kind: 'leaf', id: 'closed', panels: [], activeIndex: 0 }
     expect(migrateDockLayout(alreadyEmpty)).toBe(alreadyEmpty)
+  })
+})
+
+describe('desktop layer dock migration', () => {
+  it('inserts Modifiers just after Edit and retains the active tab and collapsed state', () => {
+    const layout: DockNode = {
+      kind: 'leaf', id: 'custom', panels: ['geometryEdit', 'properties', 'assets'], activeIndex: 2, collapsed: true,
+    }
+    const migrated = migrateDesktopLayerDock(layout)
+    expect(migrated).toEqual({
+      ...layout, panels: ['geometryEdit', 'geometryModifiers', 'properties', 'assets'], activeIndex: 3,
+    })
+    expect(migrateDesktopLayerDock(migrated)).toBe(migrated)
+  })
+
+  it('removes the old layer tab and preserves its neighboring dock and ratios', () => {
+    const tree: DockNode = { kind: 'split', id: 'custom', direction: 'h', ratio: .31, children: [
+      { kind: 'leaf', id: 'left', panels: ['layers', 'sceneExplorer'], activeIndex: 0, collapsed: true },
+      { kind: 'leaf', id: 'canvas', panels: ['canvas', 'timeline'], activeIndex: 0 },
+    ] }
+    const next = migrateDesktopLayerDock(tree)
+    expect(next).toMatchObject({ id: 'custom', ratio: .31 })
+    expect(findLeafOfPanel(next, 'layers')).toBeNull()
+    expect(findLeafOfPanel(next, 'projectTree')).toEqual({ ...tree.children[0], panels: ['sceneExplorer', 'projectTree'] })
+    expect(findLeafOfPanel(next, 'canvas')).toBe(tree.children[1])
+    expect(migrateDesktopLayerDock(next)).toBe(next)
   })
 })

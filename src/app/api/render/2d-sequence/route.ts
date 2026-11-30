@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { readFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
+import { finishIntegratedVideo, integratedRenderCapabilities } from '@/lib/export/choronoRender/IntegratedRenderServer'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -49,10 +50,18 @@ async function service() {
 export async function GET(request: NextRequest) {
   try {
     assertLocalEditor(request, false)
+    if (process.env.CHORONO_DESKTOP_SESSION) {
+      const directory = process.env.CHORONO_INTEGRATED_RENDER
+      if (!directory) throw new Error('Integrated Chorono Render was not included in this editor build.')
+      const capability = await integratedRenderCapabilities(directory)
+      return NextResponse.json({ available: true, integrated: true, ...capability }, { headers: { 'Cache-Control': 'no-store' } })
+    }
     await service()
     return NextResponse.json({ available: true }, { headers: { 'Cache-Control': 'no-store' } })
   } catch (error) {
-    return NextResponse.json({ available: false, error: error instanceof Error ? error.message : 'Chorono Render is unavailable' },
+    const integrated = Boolean(process.env.CHORONO_DESKTOP_SESSION)
+    return NextResponse.json({ available: false, ...(integrated ? { integrated } : {}),
+      error: integrated ? 'Integrated Chorono Render is unavailable. Video will render as PNG frames.' : error instanceof Error ? error.message : 'Chorono Render is unavailable' },
       { status: 503, headers: { 'Cache-Control': 'no-store' } })
   }
 }
@@ -69,6 +78,12 @@ export async function POST(request: NextRequest) {
     if (intent !== 'still' && intent !== 'mp4') throw new Error('Invalid render output')
     const title = decodeURIComponent(request.headers.get('x-chorono-title') ?? '')
     if (!title.trim() || title.length > 160) throw new Error('Invalid sequence title')
+    if (process.env.CHORONO_DESKTOP_SESSION) {
+      const directory = process.env.CHORONO_INTEGRATED_RENDER
+      if (!directory || !request.body) throw new Error('Integrated Chorono Render is unavailable.')
+      if (intent !== 'mp4') throw new Error('Use the built-in renderer for stills.')
+      return await finishIntegratedVideo(directory, request.body, size, title, fps, request.signal)
+    }
     const record = await service()
     const metadata = Buffer.from(JSON.stringify({ title, fps })).toString('base64url')
     const response = await fetch(`http://127.0.0.1:${record.port}/v1/editor/sequence`, {

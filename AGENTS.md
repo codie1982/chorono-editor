@@ -1,5 +1,22 @@
 # Chorono repository instructions
 
+## Mandatory branch and worktree preflight
+
+- The active development branch is recorded in [`.development-branch`](.development-branch), currently `codex/editor-v0.6.6`. An ordinary implementation, fix, documentation or refactor request inherits this target; the user does not need to repeat it.
+- Before editing, installing, starting a server, building or committing, inspect `git branch --show-current`, `git status --short --branch` and `git worktree list --porcelain`. If the current checkout is `main`, detached or another version, locate the existing target worktree and use that directory for all subsequent commands and edits. Do not switch or reset a different worktree, move its local changes, or create another checkout when the target already exists.
+- In the chosen checkout, run `npm run branch:check`. Run `npm run branch:setup` once per clone, and again after relocating the version worktree. The installed pre-commit hook applies to all linked worktrees and rejects accidental commits on other branches.
+- Preserve unrelated local changes. A dirty target worktree is not a reason to fall back to `main`. If the target branch is missing, inspect the repository history and remote before creating it from the agreed version base; do not silently restart version development from `main`.
+- Sync direction is `main` into the active version branch. Version development goes back to `main` only as part of a user-authorized integration/release. An earlier merge or cleanup request does not authorize future development on `main`.
+- For an already authorized release, integration or temporary feature branch, use `CHORONO_ALLOW_BRANCH=<exact-current-branch>` for that command only, after verifying the intended branch/base. This is an explicit exception, not a persistent setting; do not disable hooks. Existing authorization is sufficient and must not trigger a redundant approval question.
+- Finish by reporting the actual branch and commit. When the next version becomes active, update `.development-branch` deliberately and reinstall the hook from its checkout.
+
+## Version branches and release flow
+
+- Keep one integration branch per editor version, named `codex/editor-vX.Y.Z`. Work on the target version's branch by default. The v0.6.0 branch is `codex/editor-v0.6.0`.
+- Create temporary feature or fix branches from the target version branch when isolation is useful. Merge completed work into that version branch after its checks pass. Use the same version branch as the base for feature PRs.
+- Run the combined regression suite on the integrated version branch and record the acceptance results against its commit. Apply release fixes there and rerun the affected checks on the updated candidate.
+- During the authorized release, merge the accepted version branch into `main` through the release PR. If the target changes the combined result, validate the updated release candidate before merging. Tagging and publishing follow the release instructions.
+
 ## Software engineering standards
 
 These are the repository's canonical coding rules, agreed on 6 November 2026. They apply to new work and relevant changes to existing code. Keep Claude/Codex instructions and technical documentation consistent with this section. A future maintainer must be able to understand the implementation from the repository without private chat history or agent memory.
@@ -71,6 +88,8 @@ For sorting, reuse the language/library operation or existing sorting utility wh
 - Verify shared algorithms with meaningful invariants and edge cases; test affected adapters/old callers when changing contracts. Follow the implementation checks below and inspect real rendered output for rendering changes.
 - Finish a new layer end to end: schema/defaults, commands, property controls, clone/instance, selection/bounds, renderer, portable save/load and supported runtime/export capabilities. A registry entry alone is not a completed layer.
 - Keep code, examples, migration notes and public API/skill documentation synchronized. Repository files are the source of truth; agent memory is supplementary.
+- Record Player, runtime and SDK compatibility by package version in [compatibility/playback.json](compatibility/playback.json). When a release changes playback support, update its feature entries and run `npm run compat:check -- --workspace ..` to check the sibling repositories together. Follow the [Player and SDK versioning guide](docs/tr/player-sdk-uyumlulugu.md) for scene requirements and feature status definitions.
+- For 3D mesh editing and modifiers, follow the [modeling reference instructions](src/lib/model3d/modeling/AGENTS.md). They also apply to the Modeling UI, MCP commands, surface attributes and render/export adapters when those changes affect mesh editing or modifier evaluation.
 
 ## Chorono MCP animation authoring
 
@@ -91,3 +110,15 @@ See [docs/tr/mcp.md](docs/tr/mcp.md) for installation, tool coverage and limits.
 Canonical distributable skills live in `skills/`; update them alongside MCP API/workflow changes. `packages/cli/skills` is generated by `npm run cli:build`; do not edit it directly. For installer changes, also run `npm run cli:test` and inspect/test the tarball from `npm run cli:pack`. The editor root stays private; publish only the CLI workspace when publication is explicitly requested. See [docs/tr/skills.md](docs/tr/skills.md).
 
 The CLI lifecycle is `chorono setup`, `start`, `doctor`, `stop`. Use `npm run chorono -- ...` from the source checkout. `setup` preserves existing checkouts/client entries; a stale client entry requires review. Never build or reinstall dependencies while its Next server runs. `start --background --json` is suitable for an agent; inspect `doctor --json` before authoring and connect through the browser's MCP control. Do not infer a connected editor merely from a healthy HTTP endpoint.
+
+## v0.6.6 particle simulation development
+
+- Active scope: `docs/tr/plans/v0.6.6-particle-simulation-phase1-plan.md`, V6-S / S6-0–7.
+- Before every relevant implementation, fix, refactor, optimization, UI/MCP or output change,
+  reopen the relevant pages of `docs/tr/references/Chorono_Simulasyon_ve_Deformasyon_Teknik_Kitapcik_v1.pdf`
+  (internal v1.1, 59 pages). Record pages, equations/units, reuse, independent expected checks
+  and actual evidence. Render equation pages if extraction omits their mathematics.
+- Preserve legacy analytical particles/PRNG and existing SimulationClock, BakeService/adapter
+  ownership; new stateful execution has an explicit versioned profile. A catalogue is not
+  executable backend support. Graph UI, exact inspection/capture, collision and portable
+  playback remain required before the phase can be accepted.

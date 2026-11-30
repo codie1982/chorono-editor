@@ -20,12 +20,16 @@ interface DockLayoutReturn {
   dispatchClosePanel: (panelId: string) => void
   dispatchRestorePanel: (panelId: string, nearPanelId?: string) => void
   resetLayout:       () => void
+  applyLayoutPreset: (preset: DockNode) => void
 }
 
 export interface DockLayoutOptions {
+  /** Disabled layouts stay in memory without reading or writing their profile. */
+  enabled?: boolean
   storageKey?: string
   createDefault?: () => DockNode
   requiredPanelIds?: readonly string[]
+  migrateSaved?: (layout: DockNode) => DockNode
 }
 
 /**
@@ -40,17 +44,19 @@ export interface DockLayoutOptions {
  * layouts; required panels reject saved trees that would hide a core surface.
  */
 export function useDockLayout(expectedPanelIds: string[] = [], options: DockLayoutOptions = {}): DockLayoutReturn {
-  const { storageKey = LS_KEY, createDefault = defaultLayout, requiredPanelIds = NO_REQUIRED_PANELS } = options
+  const { enabled = true, storageKey = LS_KEY, createDefault = defaultLayout, requiredPanelIds = NO_REQUIRED_PANELS, migrateSaved } = options
   // Initial render MUST match the server (no localStorage there) — start with
   // the default layout, then hydrate from storage on mount.
   const [layout, setLayout] = useState<DockNode>(() => createDefault())
   const [hydrated, setHydrated] = useState(false)
 
   useEffect(() => {
+    if (!enabled) return
     try {
       const raw = window.localStorage.getItem(storageKey)
       if (raw) {
-        const parsed = migrateDockLayout(JSON.parse(raw) as DockNode)
+        const migrated = migrateDockLayout(JSON.parse(raw) as DockNode)
+        const parsed = migrateSaved?.(migrated) ?? migrated
         const validShape = parsed && typeof parsed === 'object' && 'kind' in parsed
         const validPanels = (expectedPanelIds.length === 0 || isValidLayout(parsed, new Set(expectedPanelIds)))
           && requiredPanelIds.every(id => !!findLeafOfPanel(parsed, id))
@@ -60,12 +66,12 @@ export function useDockLayout(expectedPanelIds: string[] = [], options: DockLayo
     setHydrated(true)
     // expectedPanelIds is a stable prop in practice; rebuild only if it changes
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [expectedPanelIds.join(','), requiredPanelIds.join(','), storageKey])
+  }, [expectedPanelIds.join(','), requiredPanelIds.join(','), storageKey, enabled, migrateSaved])
 
   useEffect(() => {
-    if (!hydrated) return  // don't overwrite saved layout with the default
+    if (!enabled || !hydrated) return  // don't overwrite saved layout with the default
     try { window.localStorage.setItem(storageKey, JSON.stringify(layout)) } catch { /* */ }
-  }, [layout, hydrated, storageKey])
+  }, [layout, hydrated, storageKey, enabled])
 
   const dispatchDrop = useCallback((panelId: string, targetLeafId: string, edge: DockEdge) => {
     if (targetLeafId === ROOT_LEAF_ID) {
@@ -98,6 +104,7 @@ export function useDockLayout(expectedPanelIds: string[] = [], options: DockLayo
   }, [])
 
   const resetLayout = useCallback(() => setLayout(createDefault()), [createDefault])
+  const applyLayoutPreset = useCallback((preset: DockNode) => setLayout(preset), [])
 
-  return { layout, dispatchDrop, dispatchTab, dispatchResize, dispatchCollapse, dispatchClosePanel, dispatchRestorePanel, resetLayout }
+  return { layout, dispatchDrop, dispatchTab, dispatchResize, dispatchCollapse, dispatchClosePanel, dispatchRestorePanel, resetLayout, applyLayoutPreset }
 }

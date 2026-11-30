@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { emptyScene, newRectLayer, newTimeline } from '../../defaults'
 import { newModelLayer } from '../../model3d/source/modelDefaults'
+import { addPrimitive } from '../../model3d/modeling/poly/primitiveSource'
+import { writeModelTextureSet } from '../../model3d/texture/modelTextureSets'
 import { ItemDetailSession } from './ItemDetailSession'
 import { addModelClip, ModelClipDraft, modelClipCommand } from './ModelClipDraft'
 import { makeAddKfCmd, makeKeyframeLayerSnapshotCmd, makeMoveKfCmd, makeUpdateKfValueCmd } from '../commands-keyframe'
@@ -14,6 +16,7 @@ import { makeUpdateLayerCmd } from '../commands-layer'
 import { makeCurveKeyframeChangesCmd, makeReplaceCurveKeysCmd, insertCurveKeyframe } from '../../timeline/curveEditing'
 import '../../registry/bootstrap'
 import type { ChronoScene } from '../../types'
+import type { ModelInventory } from '../../model3d/content/types'
 
 /** Sentinels cover independent outer keys, hierarchy and unrelated manual work. */
 function fixture(): ChronoScene {
@@ -85,6 +88,32 @@ describe('private model detail clip draft', () => {
     const cmd = session.prepareClipApply(draft, source, 4, session.document)!
     expect(() => cmd.execute({ ...source })).toThrow('stale')
   })
+  it('commits and undoes only a generated normal image referenced by its model draft', () => {
+    const source = fixture(), session = open(source), content = session.animation!
+    const initial = content.initial, layer = initial.layers[0]
+    const generated = { type: 'image' as const, id: `normal_bake_${'a'.repeat(32)}`, name: 'Plane-normal.png', width: 1, height: 1,
+      url: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRvoAAAAASUVORK5CYII=' }
+    const inventory: ModelInventory = { revision: 'a'.repeat(64), nodes: [], clips: [], materials: {}, textures: [], textureColorSpaces: [] }
+    content.registerInventory('asset', inventory)
+    const primitive = addPrimitive(layer.model3d!, inventory, 'plane', 'plane')
+    const assignment = { kind: 'primitive', objectId: 'plane', slotId: 'base' } as const
+    const uvChannelId = 'uv_default'
+    const model = writeModelTextureSet(primitive, assignment, {
+      id: 'texture_bake', assignment, uvChannelId, resolution: [1, 1], images: {}, normalBakes: [{
+        tile: 1001, assetId: generated.id, profile: 'mikk-gltf-v1', uvChannelId, size: [1, 1],
+        targetKey: 'c'.repeat(16), sourceName: 'High plane', outward: .2, inward: .1,
+        counts: { hit: 1, miss: 0, multiple: 0, uvOverlap: 0 },
+      }],
+    })
+    const draft = { ...initial, assets: [...initial.assets, generated], layers: [{ ...layer, model3d: model }] }
+    expect(() => content.model({ ...initial, assets: draft.assets })).toThrow('referenced')
+    const command = session.prepareClipApply(draft, source, 4, session.document)!
+    const result = command.execute(source)
+    expect(result.assets).toEqual(draft.assets)
+    expect(parseSceneJson(JSON.stringify(result), true).assets).toHaveLength(2)
+    expect(command.undo(result).assets).toBe(source.assets)
+    expect(result.layers[0]).toBe(source.layers[0])
+  })
   it('reuses native scope, timing collision and bounded duration checks', () => {
     const session = open(), { draft, context, clipId } = animated(session), content = session.animation!
     expect(() => makeAddKfCmd(clipId, 'layers.model.transform.x', { id: 'foreign', timeMs: 0, value: 5, easing: { type: 'linear' } }, context).execute(draft)).toThrow()
@@ -93,6 +122,22 @@ describe('private model detail clip draft', () => {
     const create = addModelClip(content), created = create.execute(draft)
     expect(create.undo(created)).toBe(draft)
     expect(create.execute(draft).timelines[1].id).toBe(created.timelines[1].id)
+  })
+  it('creates a clip and promotes prepared legacy node channels in one undo step', () => {
+    const content = open().animation!
+    const zero = { x: 0, y: 0, z: 0 }, one = { x: 1, y: 1, z: 1 }
+    const inventory: ModelInventory = { revision: 'a'.repeat(64), nodes: [
+      { id: 'n0', name: 'Mesh', parentId: null, kind: 'Mesh', materialIds: [], position: zero, rotation: zero, scale: one, visible: true },
+    ], clips: [], materials: {}, textures: [], textureColorSpaces: [] }
+    content.registerInventory('asset', inventory)
+    const command = addModelClip(content, inventory), draft = command.execute(content.initial)
+    expect(draft.layers[0].model3d).toMatchObject({ version: 3, content: { instances: { primary: { nodes: { n0: { position: zero } } } } } })
+    const channel = 'model3d.content.instances.primary.nodes.n0.position.x'
+    const context = contentTimelineContext(draft, 'model', command.clipId)
+    const keyed = makeKeyframeLayerSnapshotCmd(command.clipId, draft.layers[0], 0, [channel], context).execute(draft)
+    expect(keyed.timelines[0].tracks[0].target).toBe(`layers.model.${channel}`)
+    expect(command.undo(draft)).toBe(content.initial)
+    expect(content.initial.layers[0].model3d).toMatchObject({ version: 1 })
   })
   it('keeps version 1 opaque animation metadata unchanged and refuses an implicit conversion', () => {
     const source = fixture()

@@ -2,9 +2,9 @@ name: CI
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, 'codex/editor-v*']
   push:
-    branches: [main]
+    branches: [main, 'codex/editor-v*']
   workflow_dispatch:
 
 permissions:
@@ -42,6 +42,12 @@ jobs:
 
       - name: Run unit tests
         run: npm test
+
+      - name: Test development branch guard
+        run: npm run branch:test
+
+      - name: Check playback compatibility registry
+        run: npm run compat:check
 
       - name: Run CLI tests
         run: npm run cli:test

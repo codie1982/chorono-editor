@@ -5,9 +5,10 @@ import { measureJson } from '../../format/json'
 import { parseTrackTarget } from '../../timeline/TrackTargetParser'
 import { boundedKeyTime } from '../../timeline/authoring/keyTimePolicy'
 import { SIMPLE_EASING_TYPES } from '../../animation/typedValueSchema'
-import { assertTrackValues } from '../../animation/typedValues'
+import { assertTrackValues, isJointQuaternionTarget } from '../../animation/typedValues'
 import { assertModelChannelValue, readModelChannelValue } from './modelChannels'
 import { isPrimitiveChannel } from './modelPrimitiveChannels'
+import { modelFaceAddress } from './modelCharacterPath'
 
 /** Private stable root; no scene layer IDs enter persisted clip targets. */
 export const MODEL_CONTENT_ROOT = 'content'
@@ -15,20 +16,20 @@ export interface ModelContentClip extends Timeline { name: string }
 /** Serializable authored source only. Reuses Timeline/key/easing formats;
  * renderer handles, compiled code, samples and clocks never enter this record.
  */
-export interface ModelContentAnimation { version: 1 | 2; activeClipId: string | null; clips: ModelContentClip[] }
+export interface ModelContentAnimation { version: 1 | 2 | 3; activeClipId: string | null; clips: ModelContentClip[] }
 export const MAX_MODEL_CLIPS = 16
 const easingTypes = new Set<string>([...SIMPLE_EASING_TYPES, 'customBezier'])
 
 /** Bounded import/commit validation, never source normalization. Private clips
- * support registered numeric, boolean and color keys, not event/audio/SM or procedural signal authoring. The
+ * support registered scalar, color and (v3) joint quaternion keys. The
  * JSON preflight rejects functions/accessors/native values/cycles before clone.
  */
 export function assertModelContentAnimation(value: ModelContentAnimation, data?: Model3DData): void {
   measureJson(value, { maxBytes: 4 * 1024 ** 2, maxChars: 4 * 1024 ** 2, maxNodes: 100000 })
-  if (!value || ![1, 2].includes(value.version) || !Array.isArray(value.clips) || value.clips.length > MAX_MODEL_CLIPS) throw new Error('Invalid or oversized model clips.')
+  if (!value || ![1, 2, 3].includes(value.version) || !Array.isArray(value.clips) || value.clips.length > MAX_MODEL_CLIPS) throw new Error('Invalid or oversized model clips.')
   const allowed = new Set(modelChannels(data))
-  const v1 = new Set([...modelChannels(data).filter(path => !isPrimitiveChannel(path) && !path.startsWith('model3d.lighting.')
-    && !path.includes('.materials.') && !path.includes('.light.') && !path.includes('.environment.'))])
+  const v1 = new Set(Array.from(allowed).filter(path => !isPrimitiveChannel(path) && !path.startsWith('model3d.sceneObjects.') && !path.startsWith('model3d.lighting.')
+    && !path.includes('.materials.') && !path.includes('.light.') && !path.includes('.environment.')))
   const clips = new Set<string>(), keys = new Set<string>()
   for (const clip of value.clips) {
     if (!clip || typeof clip.id !== 'string' || !clip.id || clip.id.length > 160 || clips.has(clip.id) || typeof clip.name !== 'string' || !clip.name.trim() || clip.name.length > 120
@@ -41,6 +42,7 @@ export function assertModelContentAnimation(value: ModelContentAnimation, data?:
       const target = parseTrackTarget(track.target)
       if (!target || target.entityType !== 'layer' || target.entityId !== MODEL_CONTENT_ROOT || !allowed.has(target.propertyPath)
         || value.version === 1 && !v1.has(target.propertyPath)
+        || value.version < 3 && (isJointQuaternionTarget(target.propertyPath) || modelFaceAddress(target.propertyPath))
         || targets.has(track.target) || !Array.isArray(track.keyframes) || track.controller && track.controller.type !== 'keyframe'
         || track.modifiers?.length || track.timeWarp || track.easeCurve || track.multiplierCurve || track.outOfRange || track.multiplierAmplitude !== undefined) throw new Error('Unsupported model clip track or signal processor.')
       const authored = readModelChannelValue({ model3d: data } as import('../../types').Layer, target.propertyPath)

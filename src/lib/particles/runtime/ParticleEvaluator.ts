@@ -19,12 +19,15 @@ export class ParticleEvaluator {
    * Caller must ensure `particle.isAlive(globalTimeMs)` before calling.
    */
   evaluate(particle: ParticleInstance, globalTimeMs: number): void {
-    const progress = particle.getLifeProgress(globalTimeMs)
-    const ageMs    = particle.getAge(globalTimeMs)
-    const anim     = this.cfg.animation
+    particle.currentPosition = this.evaluatePosition(particle, particle.getLifeProgress(globalTimeMs), particle.getAge(globalTimeMs))
+    this.evaluateAppearance(particle, globalTimeMs)
+  }
 
-    // ── Position ──────────────────────────────────────────────────────────────
-    particle.currentPosition = this.evaluatePosition(particle, progress, ageMs)
+  /** Evaluate only shared visual curves, preserving externally solved positions and physical lifetime. Mutates draw state, never source or solver. */
+  evaluateAppearance(particle: ParticleInstance, globalTimeMs: number): void {
+    const progress = particle.getLifeProgress(globalTimeMs)
+    const ageMs = particle.getAge(globalTimeMs)
+    const anim = this.cfg.animation
 
     // ── Scale ─────────────────────────────────────────────────────────────────
     particle.currentScale = anim.scaleOverLife

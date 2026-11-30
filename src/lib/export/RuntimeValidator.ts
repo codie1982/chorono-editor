@@ -1,3 +1,6 @@
+import { hasSpatialMesh,assertSceneSpatialMeshes } from '../mesh2d/spatial25d/validation'
+import { assertSceneStrands } from '../rig2d/strand2d/validation'
+import { assertSceneSurfaceInk } from '../animation/surfaceInk2d'
 // ── RuntimeValidator ──────────────────────────────────────────────────────────
 //
 // Pre-export sanity check. Returns errors (must fix to export) and warnings
@@ -11,8 +14,11 @@ import { layerPaintAssetIds, imagePaintAssetIds, compositionFill, compositionFor
 import { assertScenePaint } from '../paint/validatePaint'
 import type { ChronoScene, Layer } from '../types'
 import type { RuntimeValidationResult, RuntimeError, RuntimeWarning } from '../types/runtime'
-import { SceneTraversal } from '../scene/SceneTraversal'
 import { assertScenePropertyExpressions } from '../expression/properties/PropertyExpression'
+import { inspectMeshSkin } from '../mesh2d/skin2d'
+import { projectModifierLayer } from '../modifiers'
+import { assertDepth25DScene } from '../depth25d'
+import { assertSceneContacts } from '../rig2d/contact2d/validation'
 
 export interface ValidatorOptions {
   /** Warn if scene has more than this many layers. Default 500. */
@@ -22,9 +28,24 @@ export interface ValidatorOptions {
 export class RuntimeValidator {
   constructor(private opts: ValidatorOptions = {}) {}
 
+  /** Check declared references before packaging. Font families can resolve to
+   * installed or host-provided fonts; only explicit asset IDs are mandatory. */
   validate(scene: ChronoScene): RuntimeValidationResult {
     const errors:   RuntimeError[]   = []
     const warnings: RuntimeWarning[] = []
+    try{assertSceneSpatialMeshes(scene)}catch(error){errors.push({code:'INVALID_VERTEX_DEPTH',message:String(error)})}
+    if(scene.layers.some(hasSpatialMesh))warnings.push({code:'REQUIRES_VERTEX_DEPTH',message:'Vertex Z and spatial Bend/Twist require the independent v2 2.5D renderer; use editor raster output.'})
+    try{assertSceneStrands(scene)}catch(error){errors.push({code:'INVALID_STRAND',message:String(error)})}
+    if(scene.layers.some(l=>l.strand2d?.enabled))warnings.push({code:'REQUIRES_STRAND',message:'Automatic strands require the updated editor evaluator. Use raster output or bake bone motion for older players.'})
+    try{assertSceneSurfaceInk(scene)}catch(error){errors.push({code:'INVALID_SURFACE_INK',message:String(error)})}
+    if(scene.layers.some(l=>l.surfaceInk2d?.enabled))warnings.push({code:'REQUIRES_SURFACE_INK',message:'Dynamic surface coverage requires the editor raster renderer; older players and SVG output are unsupported.'})
+    try{assertSceneContacts(scene)}catch(error){errors.push({code:'INVALID_FOOT_CONTACT',message:String(error)})}
+    if(scene.layers.some(l=>l.footContact2d?.plants.length))warnings.push({code:'REQUIRES_FOOT_CONTACT',message:'Foot contacts require the updated scene evaluator; use raster output or a validated motion bake for older players.'})
+    try { assertDepth25DScene(scene) } catch (error) {
+      errors.push({ code: 'INVALID_DEPTH25D', message: error instanceof Error ? error.message : String(error) })
+    }
+    if (scene.composition.depth25d?.enabled) warnings.push({ code: 'REQUIRES_DEPTH25D',
+      message: 'The 2.5D perspective camera requires the updated scene renderer. Basic runtime/SVG output is unsupported; raster output is available.' })
     try { assertScenePropertyExpressions(scene) } catch (error) {
       errors.push({ code: 'INVALID_EXPRESSION', message: error instanceof Error ? error.message : String(error) })
     }
@@ -46,11 +67,20 @@ export class RuntimeValidator {
 
     // ── Asset references ────────────────────────────────────────────────────
     const assetIds = new Set(scene.assets.map(a => a.id))
+    const layerIds = new Set(scene.layers.map(layer => layer.id))
     for (const layer of scene.layers) {
+      if (layer.mesh2d?.skin) {
+        const diagnostic = inspectMeshSkin(projectModifierLayer(layer), scene.layers)
+        if (diagnostic.status !== 'ready') errors.push({ code: 'INVALID_MESH_SKIN', layerId: layer.id,
+          message: diagnostic.message ?? 'Invalid weighted skin binding.' })
+        else warnings.push({ code: 'REQUIRES_MESH_SKIN', layerId: layer.id,
+          message: 'Weighted skin requires the updated scene renderer; basic/native runtime export is unsupported. Use raster output.' })
+      }
       if (Object.keys(layer.propertyExpressions?.fields ?? {}).length) warnings.push({
         code: 'REQUIRES_LIVE_EXPRESSIONS', layerId: layer.id,
         message: 'Live property expressions require the current Chorono Web runtime. Bake to keyframes for basic/native players or animated SVG.',
       })
+      if (layer.particleEmitter?.mode === 'simulation') errors.push({ code: 'UNSUPPORTED_PARTICLE_SIMULATION', layerId: layer.id, message: 'This basic runtime does not support the stateful SI particle profile; use portable editor source or prepared raster output.' })
       if (layer.type === 'model3d') errors.push({ code: 'UNSUPPORTED_3D', layerId: layer.id, message: 'Boxed 3D requires the editor raster pipeline; basic runtime export is unsupported.' })
       const refs: { kind: string; id?: string }[] = [
         { kind: 'model3d', id: layer.model3d?.assetId },
@@ -58,6 +88,9 @@ export class RuntimeValidator {
         ...layerPaintAssetIds(layer).map(id => ({ kind: 'image paint', id })),
         { kind: 'video', id: layer.video?.assetId },
         { kind: 'audio', id: layer.audio?.assetId },
+        { kind: 'sprite sheet', id: layer.frameSequence?.assetId },
+        { kind: 'particle playback', id: layer.particleEmitter?.playback?.assetId },
+        { kind: 'mesh deformation', id: layer.mesh2d?.deformation?.assetId },
       ]
       for (const r of refs) {
         if (r.id && !assetIds.has(r.id)) {
@@ -68,6 +101,11 @@ export class RuntimeValidator {
           })
         }
       }
+      const layerRefs = [layer.parentId, layer.instanceOf, ...layer.masks?.map(mask => mask.maskLayerId) ?? []]
+      for (const id of layerRefs) if (id && !layerIds.has(id)) errors.push({
+        code: 'MISSING_LAYER', layerId: layer.id,
+        message: `Layer "${layer.name}" references missing layer "${id}"`,
+      })
     }
 
     for (const id of imagePaintAssetIds(compositionFill(compositionForOutput(scene.composition)))) if (!assetIds.has(id)) errors.push({ code: 'MISSING_ASSET', message: `Composition background references missing image asset "${id}"` })

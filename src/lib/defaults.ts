@@ -6,6 +6,7 @@ import type {
   StateMachineDefinition, ChronoSMState, BaseSMTransition,
 } from './types'
 import type { SplinePrimitiveKind, SplineGeneratorParams, SplinePathData } from './types/spline'
+import { cloneNamedRecord } from './clone/cloneNamedRecord'
 import { createSplinePrimitive } from './spline/factory/createSplinePrimitive'
 import { defaultSplineStyle } from './spline/paint/defaultSplineStyle'
 import type { MotionBlurConfig } from './types/effects'
@@ -700,9 +701,13 @@ export function newTimelineSegment(startMs: number, endMs: number): TimelineSegm
  */
 export function cloneLayerForDuplicate<L extends Layer>(layer: L): L {
   layerCounter++
-  const cloned: L = JSON.parse(JSON.stringify(layer))
-  cloned.id   = `${layer.type}_${layerCounter}`
-  cloned.name = `${layer.name} Copy`
+  const cloned = cloneNamedRecord(layer, `${layer.type}_${layerCounter}`)
+  const simulation = cloned.particleEmitter?.simulation
+  if (simulation) {
+    const id = `${cloned.id}_simulation`
+    cloned.particleEmitter = { ...cloned.particleEmitter!, playback: undefined, simulation: { ...simulation,
+      asset: { ...simulation.asset, id }, instance: { ...simulation.instance, id, assetId: id, generation: 0 } } }
+  }
   if ((cloned.geometryConversion || cloned.modifierStack) && cloned.mesh2d && cloned.mesh2d.source.kind === 'splineBoundary') {
     cloned.mesh2d = { ...cloned.mesh2d, source: { ...cloned.mesh2d.source, sourceLayerId: cloned.id } }
   }

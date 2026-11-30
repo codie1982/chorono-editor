@@ -6,6 +6,7 @@ import { videoForLayer } from '../../asset/visual/AssetElementMap'
 import { videoFrameTime } from '../../asset/visual/videoFrameTime'
 import { materializeRenderScene } from '../materializeOverrides'
 import { renderSchemas } from '../prepareRenderFrame'
+import { modelBoxVideoLayer } from '../../model3d/source/modelBoxView'
 
 /** Reconcile clip-specific native transport with composition time. No resources
  * are acquired by lookup. Paused clips seek only when time actually differs,
@@ -14,11 +15,12 @@ import { renderSchemas } from '../prepareRenderFrame'
  * Caller owns media pins and redraw invalidation on native seeked completion. */
 export function syncVideoFrame(scene: ChronoScene, assets: AssetElementMap, timeMs: number,
   options: { playing: boolean; speed: number; overrides?: OverrideMap }): void {
-  if (!scene.layers.some(layer => layer.video || layer.instanceOf)) return
+  if (!scene.layers.some(layer => layer.video || layer.instanceOf || layer.model3d?.boxView?.kind === 'video')) return
   const overrides = options.overrides ?? new Map()
   const frame = materializeRenderScene(scene, overrides, renderSchemas)
-  for (const layer of frame.layers) {
-    if (layer.type !== 'video' || !layer.video) continue
+  for (const original of frame.layers) {
+    const layer = modelBoxVideoLayer(original) ?? original
+    if (!layer.video || original.type !== 'video' && original.type !== 'model3d') continue
     const element = videoForLayer(assets, layer.id, layer.video.assetId)
     if (!element || !(element instanceof HTMLVideoElement)) continue
     const inWindow = timeMs >= (layer.startMs ?? 0) && timeMs <= (layer.endMs ?? Infinity)

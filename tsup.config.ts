@@ -14,6 +14,8 @@ export default defineConfig({
   globalName: 'Chorono',       // HTML export expects window.Chorono
   platform: 'browser',
   target: 'es2020',
+  // The web distribution is self-hostable, including its lazy GLB renderer.
+  noExternal: [/^three(?:\/|$)/, 'cdt2d', 'earcut', 'polygon-clipping', 'robust-predicates'],
   // Next.js tsconfig sets incremental:true which conflicts with tsup's dts tsc
   // pass — disable it just for the declaration build.
   dts: { compilerOptions: { incremental: false } },

@@ -14,8 +14,8 @@ export function primitiveChannelPaths(data?: Model3DData): string[] {
     const prefix = `${root}${object.id}.`
     return [
       ...['position', 'rotation'].flatMap(field => ['x', 'y', 'z'].map(axis => `${prefix}${field}.${axis}`)),
-      `${prefix}scale`, `${prefix}visible`, `${prefix}color`,
-      ...Object.keys(object.geometry).filter(key => key !== 'kind').map(key => `${prefix}geometry.${key}`),
+      `${prefix}scale`, `${prefix}visible`, ...(object.referenceOf ? [] : [`${prefix}color`]),
+      ...(object.editableMesh || object.referenceOf ? [] : Object.keys(object.geometry).filter(key => key !== 'kind').map(key => `${prefix}geometry.${key}`)),
     ]
   })
 }
@@ -53,6 +53,16 @@ export function writePrimitiveChannel(layer: Layer, path: string, value: unknown
 export function isPrimitiveChannel(path: string): boolean { return path.startsWith(root) }
 export function primitiveChannelRequiresV2(path: string): boolean { return isPrimitiveChannel(path) }
 
+/** Remap only a declared primitive leaf, preserving all unrelated property
+ * paths. Object IDs are model-local, distinct from outer layer/asset IDs. */
+export function remapPrimitiveChannel(path: string, ids: Readonly<Record<string, string>>): string {
+  if (!path.startsWith(root)) return path
+  const rest = path.slice(root.length), dot = rest.indexOf('.')
+  if (dot < 1 || !leaf.test(rest.slice(dot + 1))) return path
+  const id = rest.slice(0, dot)
+  return Object.hasOwn(ids, id) ? `${root}${ids[id]}.${rest.slice(dot + 1)}` : path
+}
+
 function primitiveAddress(data: Model3DData | undefined, path: string): { object: PrimitiveObject; index: number; leaf: string } | null {
   if (!path.startsWith(root)) return null
   const rest = path.slice(root.length), dot = rest.indexOf('.')
@@ -61,6 +71,8 @@ function primitiveAddress(data: Model3DData | undefined, path: string): { object
   if (!leaf.test(property)) return null
   const index = data?.modeling?.objects.findIndex(object => object.id === id) ?? -1
   const object = index >= 0 ? data!.modeling!.objects[index] : undefined
+  if (object?.referenceOf && property === 'color') return null
+  if ((object?.editableMesh || object?.referenceOf) && property.startsWith('geometry.')) return null
   if (!object || property !== 'visible' && readPropertyPath(object, property) === undefined) return null
   return { object, index, leaf: property }
 }

@@ -17,6 +17,7 @@ import { resolveLayerWorldMatrix } from '../geometry/resolveLayerWorldMatrix'
 import type { PathBounds } from '../geometry/computePathBounds'
 import type { MeshDeformationBindings } from '../asset/meshDeformation'
 import type { SelectionRegion } from './selectionGesture'
+import { ringContains } from '../geometry/planar/contours'
 import { CanvasSelectionEligibility } from './CanvasSelectionEligibility'
 
 interface Vec2 { x: number; y: number }
@@ -95,18 +96,8 @@ export function pointInCircle(p: Vec2, c: { x: number; y: number; r: number }): 
 }
 
 /** Point-in-polygon via ray casting. Handles concave shapes. */
-export function pointInPolygon(p: Vec2, polygon: Vec2[]): boolean {
-  if (polygon.length < 3) return false
-  let inside = false
-  const n = polygon.length
-  for (let i = 0, j = n - 1; i < n; j = i++) {
-    const xi = polygon[i].x, yi = polygon[i].y
-    const xj = polygon[j].x, yj = polygon[j].y
-    const intersect = ((yi > p.y) !== (yj > p.y))
-      && (p.x < ((xj - xi) * (p.y - yi)) / ((yj - yi) || 1e-9) + xi)
-    if (intersect) inside = !inside
-  }
-  return inside
+export function pointInPolygon(p: Vec2, polygon: readonly Vec2[]): boolean {
+  return polygon.length>=3&&ringContains(polygon, p)
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

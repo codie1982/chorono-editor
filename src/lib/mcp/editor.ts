@@ -1,3 +1,5 @@
+import { PARTICLE_TOOLS } from './particles/tools'
+import { executeParticleTool } from './particles/executeParticleTool'
 import { RIG_WRITE_NAMES, RIG_DIAGNOSTICS } from './rig2d/tools'
 import { buildRigCommand, readRigDiagnostics, type DisplayedRig } from './rig2d/editorRig'
 import { prepareEditorSplineReply } from './spline/prepareEditorSplineReply'
@@ -18,6 +20,8 @@ import type { ParamValueMap } from '../runtime/paramResolver'
 import {svgInScope} from '../export/vector/SVGOutput'
 import { renderSequenceOutput } from '../export/sequence/SequenceExportEngine'
 import { renderRasterFrame } from '../export/raster/renderRasterFrame'
+import { renderVideoInScope } from '../export/render/IntegratedVideoOutput'
+import {selectRenderTimelines as filteredScene} from '../export/render/RenderTimelineSelection'
 import { probeChoronoRender, transferToChoronoRender } from '../export/choronoRender/ChoronoRenderBridge'
 import { defaultRuntimeExporter } from '../export'
 import { initImportPipeline, importManager } from '../import/initImportPipeline'
@@ -30,6 +34,10 @@ import {acquirePortableScene,portableSceneInScope} from '../export/portable'
 import {editorOutputResources,outputBase64,outputBlobBase64,outputUtf8,outputJson,type OutputScope} from '../export/resources'
 import {previewOutput} from './output/PreviewOutput'
 import {runtimePackageInScope} from '../export/runtime/RuntimeOutput'
+import { editModelIk, inspectModelIk } from './model3d/modelRigAuthoring'
+import { INSPECT_MODEL_IK, SET_MODEL_IK } from './model3d/modelRigTools'
+import {prepareModelRenderGlb} from './model3d/prepareModelRenderGlb'
+import {assertModelRenderSettings,defaultModelRenderSettings} from '../model3d/renderSettings/modelRenderSettings'
 import {implementationToolName} from './tools/ToolCatalogPolicy'
 import {editorDocumentEpoch, assertEditorSourceAuthorization} from './source/EditorSourceIdentity'
 import {isSourceMutation} from './source/ToolSourcePolicy'
@@ -85,12 +93,6 @@ export async function portableScene(scene: ChronoScene, fetcher: typeof fetch = 
   try{assertScene(lease.value);return lease.value}finally{lease.release()}
 }
 
-function filteredScene(scene: ChronoScene, timelineIds?: string[]): ChronoScene {
-  if (!timelineIds) return scene
-  if (!timelineIds.length || timelineIds.some(id => !scene.timelines.some(t => t.id === id))) throw new Error('Requested timeline does not exist')
-  return { ...scene, timelines: scene.timelines.filter(t => timelineIds.includes(t.id)), stateMachines: [] }
-}
-
 /** Legacy direct job adapter for embedded callers/tests. Consumers retaining raw
  * output own it after return; browser bridge uses withEditorReply instead. */
 export async function executeEditorJob(job:BridgeJob,host:MCPHost,signal?:AbortSignal):Promise<any>{
@@ -129,6 +131,7 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
       return { revision: editor.getRevision(), ...summarize(next), changeSummary: summarizeSourceChanges(before, next),
         addedLayerIds: next.layers.filter(l => !before.layers.some(prev => prev.id === l.id)).map(l => l.id) }
     }
+    if (PARTICLE_TOOLS.some(tool => tool.name === method)) return executeParticleTool(method, args, host, scope, command => commit(command.execute(editor.getScene()), command.label, commandAuthoringHints(command)), signal)
     if (method === 'snapshot') return snapshot()
     if (method === 'get_handoff_context') {
       if (transactionActive) throw new SourceAccessError('SOURCE_EDITOR_BUSY')
@@ -146,13 +149,23 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
       return {...snapshot(),scene}
     }
     if (method === 'apply_scene') return commit(args.scene, args.label ?? 'MCP change', args.authoringHints ?? {})
-    await validateToolCall(requestedMethod, args)
+    await validateToolCall(method === 'prepare_model3d_render' ? 'start_model3d_render' : requestedMethod, args)
     if (RIG_WRITE_NAMES.has(method) || method === RIG_DIAGNOSTICS.name) {
       const live = host.getDisplayedRig?.()
       if (!live) throw new Error('This editor host does not expose the displayed Link & IK frame.')
       if (method === RIG_DIAGNOSTICS.name) return { revision, ...readRigDiagnostics(before, args, host.currentTimeMs, live) }
       const command = buildRigCommand(method, args, before, host.currentTimeMs, live)
       return commit(command.execute(before), command.label, commandAuthoringHints(command))
+    }
+    if (method === INSPECT_MODEL_IK || method === SET_MODEL_IK) {
+      const documentSignal = editor.getDocumentSignal()
+      const loadSignal = signal ? AbortSignal.any([signal, documentSignal]) : documentSignal
+      const address = { ownerId: args.ownerId, instanceId: args.instanceId }
+      if (method === INSPECT_MODEL_IK) return { revision, ...await inspectModelIk(before, address, loadSignal) }
+      const next = await editModelIk(before, { ...address, assetRevision: args.assetRevision, ik: args.ik }, loadSignal)
+      ensureWritable()
+      if (next === before) return { revision, changed: false }
+      return { ...commit(next, args.ik === null ? 'Remove 3D IK' : 'Save 3D IK'), changed: true }
     }
     if (method === 'prepare_spline_edit') {
       return { revision, documentEpoch, ...await prepareEditorSplineReply(before,
@@ -193,6 +206,17 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
     if (method === 'get_runtime') return { revision, currentTimeMs: host.currentTimeMs, isPlaying: host.isPlaying, selectedTimelineId: host.selectedTimelineId, ...host.getRuntimeState() }
     if (method === 'get_audio_state') return { revision, currentTimeMs: host.currentTimeMs, isPlaying: host.isPlaying,
       audio: host.getAudioState?.() ?? { available: false } }
+    if (method === 'prepare_model3d_render') {
+      const layer = before.layers.find(item => item.id === args.layerId)
+      if (layer?.type !== 'model3d' || !layer.model3d) throw new Error('Choose an existing 3D scene layer.')
+      const settings = args.settings ?? layer.model3d.render ?? defaultModelRenderSettings()
+      assertModelRenderSettings(settings)
+      const timeMs = args.timeMs ?? host.currentTimeMs
+      if (!Number.isFinite(timeMs) || timeMs < 0 || timeMs > before.composition.durationMs) throw new Error('3D render time is outside the composition.')
+      const glb = await prepareModelRenderGlb(before, layer.id, timeMs, settings, signal)
+      if (editor.getRevision() !== revision || editorDocumentEpoch(editor) !== documentEpoch) throw new Error('Scene changed while preparing 3D render; read it and retry.')
+      return { revision, timeMs, settings, data: outputBase64(scope, glb, 16 * 1024 * 1024, signal).value }
+    }
     if (method === 'render_audio_preview' || method === 'export_audio') {
       if (args.expectedRevision !== undefined && args.expectedRevision !== revision) throw new Error(`Scene revision conflict: expected ${args.expectedRevision}, actual ${revision}`)
       const maxDurationMs = method === 'render_audio_preview' ? 10000 : 120000
@@ -218,7 +242,7 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
       const frame = args.timeMs === undefined && !args.timelineIds && !args.parameters ? host.getLiveFrame() : player.tick(timeMs)
       if (method === 'evaluate_frame') return { revision, values: Object.fromEntries(frame.overrides), parameters: Object.fromEntries(frame.paramValues) }
       const width = args.width ?? Math.min(1280, scene.composition.width)
-      return {revision,...await previewOutput(scene,timeMs,width,frame,scope,signal)}
+      return {revision,...await previewOutput(scene,timeMs,width,frame,scope,signal,args.profile)}
     }
     if (method === 'validate_scene') {
       assertScene(before)
@@ -226,13 +250,10 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
       catch (error: any) { return { revision, valid: false, errors: error.validation?.errors ?? [(error as Error).message] } }
     }
     if (method === 'export_runtime') {
-      const portable = await portableSceneInScope(before,scope,signal)
-      const runtime = runtimePackageInScope(portable,scope)
+      const runtime = await runtimePackageInScope(before,scope,signal)
       const json=outputJson(scope,runtime,{space:2,maxBytes:24*1024**2})
       const bytes=outputUtf8(scope,json.value)
-      return { revision, extension: '.runtime.json', data: outputBase64(scope,bytes.value,24*1024**2,signal).value, warnings: [
-        ...runtime.warnings, ...(before.layers.some(layer => layer.type === 'audio') ? [{ code: 'AUDIO_SEPARATE_OUTPUT', message: 'Runtime JSON is not an audio mix. Use export_audio for a WAV soundtrack.' }] : []),
-      ] }
+      return { revision, extension: '.runtime.json', data: outputBase64(scope,bytes.value,24*1024**2,signal).value, warnings: runtime.warnings }
     }
     if (method === 'export_svg') {
       const exported = await svgInScope(before,scope,signal,{ timeMs: args.timeMs ?? 0 })
@@ -240,18 +261,21 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
       return { revision, extension: '.svg', data: outputBase64(scope,bytes.value,24*1024**2,signal).value, warnings: exported.warnings }
     }
     if (method === 'export_sequence') {
+      if (before.stateMachines?.length && !args.timelineIds) throw new Error('Specify timelineIds to render fixed frames from a state-machine scene.')
       const scene = filteredScene(before, args.timelineIds)
       const fps = args.fps ?? scene.composition.frameRate
       if (scene.composition.durationMs * fps / 1000 > 300 || scene.composition.width * scene.composition.height > LIMITS.previewPixels) throw new Error('Sequence limit: at most 300 frames and 4 MP per frame; reduce duration, FPS or resolution')
-      const exported = await renderSequenceOutput(scene,{ format:'png',fps },scope,signal,undefined,24*1024**2)
+      const exported = await renderSequenceOutput(scene,{ format:'png',fps,profile:args.profile },scope,signal,undefined,24*1024**2)
       return { revision, extension: '.zip', data:(await outputBlobBase64(scope,exported.blob,24*1024**2,signal)).value,warnings:exported.warnings }
     }
     if (method === 'render_2d') {
+      if (before.stateMachines?.length && !args.timelineIds) throw new Error('Specify timelineIds to render fixed frames from a state-machine scene.')
       const scene = filteredScene(before, args.timelineIds)
       const intent = args.intent as 'still' | 'video'
       const fps = args.fps ?? scene.composition.frameRate
       const scale = args.scale ?? 1
       const background = args.background ?? 'scene'
+      const profile = args.profile ?? 'final-native'
       const outputWidth = Math.round(scene.composition.width * scale)
       const outputHeight = Math.round(scene.composition.height * scale)
       const frameCount = intent === 'still' ? 1 : Math.max(1, Math.round(scene.composition.durationMs / 1000 * fps))
@@ -262,14 +286,22 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
       const status = requestedBackend === 'builtin'
         ? { available: false, message: 'Built-in renderer selected.' }
         : await probeChoronoRender(signal)
+      if (status.integrated && intent === 'video') {
+        if (frameCount > 300) throw new Error('MCP file output accepts at most 300 frames per render.')
+        const output = await renderVideoInScope(scene, { fps, scale, background, profile, encoder:status, title:args.name },
+          scope,signal,undefined,24*1024**2)
+        return {revision, backend:output.artifact==='mp4'?'chorono':'builtin',intent,artifact:output.artifact,
+          width:outputWidth,height:outputHeight,frameCount:output.frameCount,extension:output.artifact==='mp4'?'.mp4':'.zip',
+          data:(await outputBlobBase64(scope,output.blob,24*1024**2,signal)).value,warnings:output.warnings}
+      }
       if (requestedBackend === 'chorono' && !status.available) throw new Error(status.message)
-      const useChorono = requestedBackend !== 'builtin' && status.available
+      const useChorono = requestedBackend !== 'builtin' && status.available && !status.integrated
       if (useChorono) {
         if (outputWidth > 4096 || outputHeight > 4096) throw new Error('Chorono Render accepts dimensions up to 4096 px')
         if (intent === 'video' && (outputWidth % 2 !== 0 || outputHeight % 2 !== 0)) throw new Error('MP4 requires even pixel dimensions')
         if (frameCount > 1800) throw new Error('Chorono Render accepts at most 1800 frames per transfer')
         const exported = await renderSequenceOutput(scene, {
-          format: 'png', fps, scale, background,
+          format: 'png', fps, scale, background, profile,
           ...(intent === 'still' ? { startTimeMs: args.timeMs ?? host.currentTimeMs, frameCount: 1 } : {}),
         }, scope, signal)
         const transfer = await transferToChoronoRender(exported.blob, {
@@ -282,7 +314,7 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
       }
       if (intent === 'still') {
         const rendered = await renderRasterFrame(scene, {
-          format: 'png', timeMs: args.timeMs ?? host.currentTimeMs, scale, background,
+          format: 'png', timeMs: args.timeMs ?? host.currentTimeMs, scale, background, profile,
         }, scope, signal)
         return { revision, backend: 'builtin', intent, artifact: 'png', frameCount: 1,
           width: rendered.width, height: rendered.height, extension: '.png',
@@ -290,7 +322,7 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
           warnings: [...rendered.warnings, ...(requestedBackend === 'auto' ? [status.message] : [])] }
       }
       if (frameCount > 300) throw new Error('Built-in MCP video render accepts at most 300 frames; reduce duration or FPS, or start Chorono Render')
-      const exported = await renderSequenceOutput(scene, { format: 'png', fps, scale, background }, scope, signal, undefined, 24 * 1024 ** 2)
+      const exported = await renderSequenceOutput(scene, { format: 'png', fps, scale, background, profile }, scope, signal, undefined, 24 * 1024 ** 2)
       return { revision, backend: 'builtin', intent, artifact: 'png-sequence', frameCount: exported.frameCount,
         extension: '.zip', data: (await outputBlobBase64(scope, exported.blob, 24 * 1024 ** 2, signal)).value,
         warnings: [...exported.warnings, ...(requestedBackend === 'auto' ? [status.message] : [])] }

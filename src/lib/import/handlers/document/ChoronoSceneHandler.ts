@@ -12,9 +12,10 @@
 //   • Merge a scene package exported from another Chorono instance
 //   • Programmatic scene composition (combine sub-scenes)
 //
-// IDs preserve the existing merge semantics; comprehensive collision remapping
-// is a separate capability and is not introduced by bounded input reading.
+// Layer IDs are preserved. The merge transaction rejects ID collisions against
+// the live destination before it publishes any imported content.
 
+import { remapModelTextureImages } from '../../../model3d/texture/modelTextureSets'
 import { BoundedTextReader, type TextInputReader } from '../../../resources/io'
 import { isChoronoScene, parseSceneJson } from '../../../format/scene/SceneJsonConverter'
 import { checkImportExecution, type ImportExecution } from '../../resources/ImportExecution'
@@ -68,6 +69,7 @@ function patchLayerIds(layer: Layer, remap: Map<string, string>): Layer {
   if (patched.style?.fill?.image?.assetId && remap.has(patched.style.fill.image.assetId)) {
     patched.style = { ...patched.style, fill: { ...patched.style.fill, image: { ...patched.style.fill.image, assetId: remap.get(patched.style.fill.image.assetId)! } } }
   }
+  if (patched.model3d) patched.model3d = remapModelTextureImages(patched.model3d, remap)
   return patched
 }
 
@@ -165,15 +167,7 @@ export class ChoronoSceneHandler extends BaseImportHandler {
       })
 
       // ── Normalise layers ──────────────────────────────────────────────────────
-      const layerRemap = new Map<string, string>()
-      const layers: Layer[] = scene.layers.map(layer => {
-        let patched = assetRemap.size > 0 ? patchLayerIds(layer, assetRemap) : layer
-
-        // Check if layer ID needs remapping (will be done at transaction level,
-        // but we track it here for the report)
-        layerRemap.set(layer.id, patched.id)
-        return patched
-      })
+      const layers = assetRemap.size ? scene.layers.map(layer => patchLayerIds(layer, assetRemap)) : scene.layers
 
       this.reportProgress(onProgress, 'complete', 'Done', 1)
       checkImportExecution(execution)

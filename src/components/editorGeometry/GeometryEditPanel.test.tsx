@@ -66,6 +66,19 @@ describe('Geometry Edit dock', () => {
     expect(props.dispatchCommand).not.toHaveBeenCalled()
   })
 
+  it('keeps the dedicated Edit tab ready to reenter while separating spline modifiers', () => {
+    const layer = newSplineLayerFromData(createRectangleSpline({ width: 80, height: 50 }))
+    const props = panelProps(layer)
+    const tools = renderToStaticMarkup(<GeometryEditPanel {...props} view="tools"
+      editMode={{ active: false, mode: 'object', enter: vi.fn(), exit: vi.fn() }}
+      splineModeControls={<p>Native mode controls</p>} splineSourceSettings={<p>Point inspector</p>} />)
+    expect(tools).toContain('Native mode controls')
+    expect(tools).not.toMatch(/Point inspector|Add Spline modifiers/)
+    const modifiers = renderToStaticMarkup(<GeometryEditPanel {...props} view="modifiers" />)
+    expect(modifiers).toContain('Add Spline modifiers')
+    expect(modifiers).not.toContain('Native mode controls')
+  })
+
   it.each([
     ['offset', 'Apply creates a separate spline layer.', 'Distance'],
     ['fillet', 'Apply updates the source contour.', 'Radius'],

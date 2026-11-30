@@ -15,7 +15,9 @@ import { evaluateTimelines, getLayerValue } from '@/lib/evaluator'
 import type { ParamValueMap } from './RenderContext'
 import type { AssetElementMap } from '@/lib/renderer'
 import type { CanvasRenderer } from './CanvasRenderer'
+import type { RenderBacking } from './RenderBacking'
 
+/** Draw temporal trail poses on the caller's surface, preserving its backing scale. */
 export function renderMotionBlurTrails(
   renderer: CanvasRenderer,
   ctx: CanvasRenderingContext2D,
@@ -26,6 +28,8 @@ export function renderMotionBlurTrails(
   scene: ChronoScene,
   timeMs: number,
   renderingSet: Set<string>,
+  backing?: RenderBacking,
+  output?: boolean,
 ): void {
   const mb = layer.motionBlur
   if (!mb?.enabled || mb.baked) return
@@ -60,6 +64,7 @@ export function renderMotionBlurTrails(
       overrides:   trailOverrides,
       paramValues,
       timeMs:      trailTimeMs,
+      backing, output,
     })
     ctx.restore()
   }

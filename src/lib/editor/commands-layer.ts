@@ -37,6 +37,8 @@ export function makeDeleteLayersCmd(layerIds: readonly string[], label = 'Delete
       const removed = new LayerIndex(scene.layers).subtreeIds(roots)
       if (!removed.size) return scene
       return { ...scene,
+        ...(scene.composition.depth25d && removed.has(scene.composition.depth25d.cameraId)
+          ? { composition: { ...scene.composition, depth25d: { ...scene.composition.depth25d, enabled: false } } } : {}),
         layers: scene.layers.filter(l => !removed.has(l.id)).map(l => pruneDeletedLinks(l, removed)),
         timelines: scene.timelines.map(tl => ({ ...tl,
           layerIds: tl.layerIds?.filter(id => !removed.has(id)),
@@ -161,6 +163,7 @@ export function makeMoveLayerToCmdWithSnapshot(
   const fromIdx = scene.layers.findIndex(l => l.id === layerId)
   if (fromIdx < 0) return null
   const prevLayer    = scene.layers[fromIdx]
+  if (prevLayer.camera25d && newParentId || scene.layers.find(layer => layer.id === newParentId)?.camera25d) throw new Error('2.5D camera controllers must remain independent empty groups.')
   const prevParentId = prevLayer.parentId
 
   return {

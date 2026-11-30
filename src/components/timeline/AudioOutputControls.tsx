@@ -51,7 +51,7 @@ export default function AudioOutputControls({ scene, timelineId, onMasterChange,
       try{downloadOutput(blob,value=>value,sessionFilename(`${scene.composition.id||'audio'}-${timelineId||'mix'}.wav`))}finally{blob.release()}
       if (rendered.warnings.length) toast.warning('Audio exported', { detail: rendered.warnings.join(' ') })
       else toast.success('WAV audio exported')
-    },message=>toast.error('Audio export failed',{detail:message}))
+    },message=>toast.error('Audio export failed',{detail:message}),'audio')
   }
   return <div className="flex items-center gap-2 px-3 py-1 border-b border-gray-800 bg-gray-950 text-xs text-gray-300" aria-label="Audio output">
     <label className="flex items-center gap-1">Master

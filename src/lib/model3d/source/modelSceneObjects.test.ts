@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { modelDefaults, validateModel } from './modelDefaults'
-import { addSceneObject, assertSceneObjects, cameraFromView, updateSceneObject, viewFromCamera } from './modelSceneObjects'
+import { addSceneObject, assertSceneObjects, cameraFromView, updateSceneObject, viewFromCamera, withSceneLightType } from './modelSceneObjects'
+import { dragCameraTarget, orientFreeCamera, rotateFreeCamera } from './modelCameraAim'
+import { transformSelection } from '../inspection/transformSelection'
 import { modelSceneDeletionTargets, removeModelSceneObjects } from './modelSceneDeletion'
 import { buildModelSceneTree } from '../inspection/modelSceneTree'
 import { emptyScene } from '../../defaults'
@@ -33,5 +35,37 @@ describe('authored 3D camera and light objects', () => {
     expect(() => assertSceneObjects({ objects: [camera, camera] })).toThrow(/identity/)
     expect(() => assertSceneObjects({ objects: [{ kind: 'light', id: 'light_a', name: 'Light', lightType: 'point',
       position: { x: 0, y: 1, z: 0 }, target: { x: 0, y: 0, z: 0 }, color: 'red', intensity: 2, shadows: false }] })).toThrow(/light/)
+  })
+
+  it('keeps a targeted camera aimed at a world point and moves a free camera with its look direction', () => {
+    const base = modelDefaults()
+    const original = cameraFromView('shot', { ...base.camera, projection: 'perspective', orthoHeight: 2.8, yaw: 0, pitch: 0 })
+    const selected = { instanceId: '@scene', nodeId: original.id }
+    const movedTargeted = transformSelection(addSceneObject(base, original), selected, 'move', 'x', 2).sceneObjects!.objects[0]
+    expect(movedTargeted).toMatchObject({ position: { x: 2 }, target: original.target })
+    const free = { ...original, aim: 'free' as const }
+    const movedFree = transformSelection(addSceneObject(base, free), selected, 'move', 'x', 2).sceneObjects!.objects[0]
+    expect(movedFree).toMatchObject({ position: { x: 2 }, target: { x: 2 } })
+    expect(orientFreeCamera(free, 90, 0)).toMatchObject({ position: free.position, target: { x: -3.5 } })
+    const rolled = rotateFreeCamera(free, 'z', 35)
+    expect(rolled.position).toEqual(free.position)
+    expect(rolled.target).toEqual(free.target)
+    expect(rolled.roll).toBeCloseTo(35)
+    expect(dragCameraTarget(original, original.position)).toBe(original)
+    expect(dragCameraTarget(free, { x: 1, y: 1, z: 1 })).toBe(free)
+    expect(dragCameraTarget(original, { x: 1, y: 0, z: 0 })).toMatchObject({ target: { x: 1 }, position: original.position })
+  })
+
+  it('validates and round-trips free-camera orientation and Area coverage parameters', () => {
+    const base = modelDefaults(), position = { x: 0, y: 1, z: 0 }
+    const camera = { ...cameraFromView('free', { ...base.camera, projection: 'orthographic', orthoHeight: 3 }), aim: 'free' as const }
+    const light = withSceneLightType({ id: 'area', name: 'Softbox', kind: 'light', position, target: position, color: '#fffafa', intensity: 3, shadows: false }, 'area')
+    if (light.lightType !== 'area') throw new Error('Fixture must be an Area Light.')
+    expect(light.target).not.toEqual(light.position)
+    const authored = addSceneObject(addSceneObject(base, camera), { ...light, area: { width: 1.5, height: .8, spread: 65, range: 5 } })
+    const scene = emptyScene(); scene.layers = [{ ...newModelLayer('three'), model3d: authored }]
+    expect(parseSceneJson(JSON.stringify(scene), true).layers[0].model3d?.sceneObjects).toEqual(authored.sceneObjects)
+    expect(() => assertSceneObjects({ objects: [{ ...light, area: { ...light.area, spread: 180 } }] })).toThrow(/coverage/)
+    expect(() => assertSceneObjects({ objects: [{ ...light, target: position }] })).toThrow(/direction/)
   })
 })

@@ -1,0 +1,187 @@
+{
+  "contractVersion": 1,
+  "features": {
+    "web-player-json": "Web Player Scene JSON",
+    "boxed-3d": "GLB/glTF model layers with PBR",
+    "web-hdr": "HDR display output",
+    "particle-simulation-v1": "Versioned SI particle graph and CHPTCL01 playback",
+    "editable-poly-3d": "Editable polygon mesh source v5/v6",
+    "native-shapes-3d": "Native parametric Shape curves source v6",
+    "boxed-3d-face-controls": "Saved or keyed facial bone and morph controls on GLB/glTF model layers",
+    "boxed-3d-joint-poses": "Local quaternion pose controls and clips on GLB/glTF model layers",
+    "boxed-3d-loop-fk": "Editor-authored bind-space loop FK skin on GLB/glTF model primitives",
+    "character-package-v1": "Standalone Character Package with baked local joint and morph clips",
+    "mesh-skin-2d": "Weighted planar Mesh2D skin with inverse binds and vertex influences",
+    "depth-25d": "Parallel 2.5D depth and Z camera (schema v1)",
+    "spatial-cards-25d": "Tilted 2D cards and animated optical camera (schema v2)",
+    "foot-contact-2d": "Explicit planar foot stance and bounded pelvis compensation",
+    "surface-ink-2d": "Receiver-owned planar contact coverage mask",
+    "bone-strands-2d": "Deterministic planar bone and skin spring strands",
+    "vertex-depth-25d": "Fixed-topology XYZ mesh and deferred spatial Bend/Twist"
+  },
+  "targets": {
+    "player": {
+      "repo": "chorono-embed",
+      "current": "0.2.0",
+      "releases": {
+        "0.1.0": {
+          "web-player-json": "unsupported",
+          "boxed-3d": "unsupported",
+          "web-hdr": "unsupported",
+          "particle-simulation-v1": "unsupported",
+          "editable-poly-3d": "unsupported",
+          "native-shapes-3d": "unsupported",
+          "boxed-3d-face-controls": "unsupported",
+          "boxed-3d-joint-poses": "unsupported",
+          "boxed-3d-loop-fk": "unsupported",
+          "character-package-v1": "unsupported",
+          "mesh-skin-2d": "unsupported",
+          "depth-25d": "unsupported",
+          "spatial-cards-25d": "unsupported",
+          "foot-contact-2d": "unsupported",
+          "surface-ink-2d": "unsupported",
+          "bone-strands-2d": "unsupported",
+          "vertex-depth-25d": "unsupported"
+        },
+        "0.2.0": {
+          "web-player-json": "supported",
+          "boxed-3d": "conditional",
+          "web-hdr": "conditional",
+          "particle-simulation-v1": "unsupported",
+          "editable-poly-3d": "unsupported",
+          "native-shapes-3d": "unsupported",
+          "boxed-3d-face-controls": "unsupported",
+          "boxed-3d-joint-poses": "unsupported",
+          "boxed-3d-loop-fk": "unsupported",
+          "character-package-v1": "unsupported",
+          "mesh-skin-2d": "unsupported",
+          "depth-25d": "unsupported",
+          "spatial-cards-25d": "unsupported",
+          "foot-contact-2d": "unsupported",
+          "surface-ink-2d": "unsupported",
+          "bone-strands-2d": "unsupported",
+          "vertex-depth-25d": "unsupported"
+        }
+      }
+    },
+    "runtime": {
+      "repo": "chorono-runtime",
+      "current": "0.2.0",
+      "releases": {
+        "0.1.0": {
+          "web-player-json": "unsupported",
+          "boxed-3d": "unsupported",
+          "web-hdr": "unsupported",
+          "particle-simulation-v1": "unsupported",
+          "editable-poly-3d": "unsupported",
+          "native-shapes-3d": "unsupported",
+          "boxed-3d-face-controls": "unsupported",
+          "boxed-3d-joint-poses": "unsupported",
+          "boxed-3d-loop-fk": "unsupported",
+          "character-package-v1": "unsupported",
+          "mesh-skin-2d": "unsupported",
+          "depth-25d": "unsupported",
+          "spatial-cards-25d": "unsupported",
+          "foot-contact-2d": "unsupported",
+          "surface-ink-2d": "unsupported",
+          "bone-strands-2d": "unsupported",
+          "vertex-depth-25d": "unsupported"
+        },
+        "0.2.0": {
+          "web-player-json": "supported",
+          "boxed-3d": "conditional",
+          "web-hdr": "conditional",
+          "particle-simulation-v1": "unsupported",
+          "editable-poly-3d": "unsupported",
+          "native-shapes-3d": "unsupported",
+          "boxed-3d-face-controls": "unsupported",
+          "boxed-3d-joint-poses": "unsupported",
+          "boxed-3d-loop-fk": "unsupported",
+          "character-package-v1": "unsupported",
+          "mesh-skin-2d": "unsupported",
+          "depth-25d": "unsupported",
+          "spatial-cards-25d": "unsupported",
+          "foot-contact-2d": "unsupported",
+          "surface-ink-2d": "unsupported",
+          "bone-strands-2d": "unsupported",
+          "vertex-depth-25d": "unsupported"
+        }
+      }
+    },
+    "android": {
+      "repo": "chorono-android-sdk",
+      "current": "1.0.0",
+      "releases": {
+        "1.0.0": {
+          "web-player-json": "unsupported",
+          "boxed-3d": "unsupported",
+          "web-hdr": "unsupported",
+          "particle-simulation-v1": "unsupported",
+          "editable-poly-3d": "unsupported",
+          "native-shapes-3d": "unsupported",
+          "boxed-3d-face-controls": "unsupported",
+          "boxed-3d-joint-poses": "unsupported",
+          "boxed-3d-loop-fk": "unsupported",
+          "character-package-v1": "unsupported",
+          "mesh-skin-2d": "unsupported",
+          "depth-25d": "unsupported",
+          "spatial-cards-25d": "unsupported",
+          "foot-contact-2d": "unsupported",
+          "surface-ink-2d": "unsupported",
+          "bone-strands-2d": "unsupported",
+          "vertex-depth-25d": "unsupported"
+        }
+      }
+    },
+    "ios": {
+      "repo": "chorono-ios-sdk",
+      "current": "0.1.0",
+      "releases": {
+        "0.1.0": {
+          "web-player-json": "unsupported",
+          "boxed-3d": "unsupported",
+          "web-hdr": "unsupported",
+          "particle-simulation-v1": "unsupported",
+          "editable-poly-3d": "unsupported",
+          "native-shapes-3d": "unsupported",
+          "boxed-3d-face-controls": "unsupported",
+          "boxed-3d-joint-poses": "unsupported",
+          "boxed-3d-loop-fk": "unsupported",
+          "character-package-v1": "unsupported",
+          "mesh-skin-2d": "unsupported",
+          "depth-25d": "unsupported",
+          "spatial-cards-25d": "unsupported",
+          "foot-contact-2d": "unsupported",
+          "surface-ink-2d": "unsupported",
+          "bone-strands-2d": "unsupported",
+          "vertex-depth-25d": "unsupported"
+        }
+      }
+    },
+    "wordpress": {
+      "repo": "chorono-wordpress-plugin",
+      "current": "1.0.6",
+      "releases": {
+        "1.0.6": {
+          "web-player-json": "unsupported",
+          "boxed-3d": "unsupported",
+          "web-hdr": "unsupported",
+          "particle-simulation-v1": "unsupported",
+          "editable-poly-3d": "unsupported",
+          "native-shapes-3d": "unsupported",
+          "boxed-3d-face-controls": "unsupported",
+          "boxed-3d-joint-poses": "unsupported",
+          "boxed-3d-loop-fk": "unsupported",
+          "character-package-v1": "unsupported",
+          "mesh-skin-2d": "unsupported",
+          "depth-25d": "unsupported",
+          "spatial-cards-25d": "unsupported",
+          "foot-contact-2d": "unsupported",
+          "surface-ink-2d": "unsupported",
+          "bone-strands-2d": "unsupported",
+          "vertex-depth-25d": "unsupported"
+        }
+      }
+    }
+  }
+}

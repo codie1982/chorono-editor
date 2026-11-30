@@ -1,6 +1,16 @@
+import { hasSpatialMesh,assertSceneSpatialMeshes } from '../../mesh2d/spatial25d/validation'
+import { evaluateSceneFrame } from '../../runtime/evaluateSceneFrame'
+import { assertSceneStrands } from '../../rig2d/strand2d/validation'
+import { assertSceneSurfaceInk } from '../../animation/surfaceInk2d'
 import type {ChronoScene} from '../../types'
 import {rendererRegistry,type LayerRendererRegistry} from '../../registry'
 import { assertBooleanOutput } from '../../booleanOperations/projectOperations'
+import { inspectMeshSkin } from '../../mesh2d/skin2d'
+import { projectModifierLayer } from '../../modifiers'
+import type { OverrideMap } from '../../evaluator'
+import { assertDepth25DScene } from '../../depth25d'
+import { assertSceneContacts } from '../../rig2d/contact2d/validation'
+import { assertFootContactOutput } from '../../rig2d/contact2d/frame'
 
 /** Refuse a final raster/preview with an unregistered visual source instead of
  * successfully encoding a silently missing layer. The complete source tree is
@@ -9,9 +19,23 @@ import { assertBooleanOutput } from '../../booleanOperations/projectOperations'
  * of parity for every effect/codec; media readiness is checked by withMediaFrame.
  * New backends satisfy the existing registry contract rather than extending a
  * second hardcoded list. No source mutation or native resource acquisition.
+ * Optional overrides are the borrowed evaluated output frame; skin transforms
+ * are checked again there to reject animated singularities before encoding.
  */
-export function assertRasterLayerSupport(scene:ChronoScene,registry:Pick<LayerRendererRegistry,'find'>=rendererRegistry):void{
+export function assertRasterLayerSupport(scene:ChronoScene,registry:Pick<LayerRendererRegistry,'find'>=rendererRegistry,overrides?:OverrideMap,timeMs=0):void{
   assertBooleanOutput(scene)
+  assertDepth25DScene(scene)
+  assertSceneContacts(scene)
+  assertSceneStrands(scene)
+  if(scene.layers.some(l=>l.strand2d?.enabled)){const issues=evaluateSceneFrame(scene,timeMs).strandIssues;if(issues?.length)throw new Error('Invalid spring strand: '+issues.map(i=>i.message).join('; '))}
+  assertSceneSurfaceInk(scene)
+  assertSceneSpatialMeshes(scene)
+  if(scene.layers.some(hasSpatialMesh))assertSceneSpatialMeshes({...scene,layers:scene.layers.map(l=>hasSpatialMesh(l)?projectModifierLayer(l,true):l)})
+  if(overrides)assertFootContactOutput(scene,timeMs,overrides)
+  for (const layer of scene.layers) if (layer.mesh2d?.skin) {
+    const diagnostic = inspectMeshSkin(projectModifierLayer(layer), scene.layers, overrides)
+    if (diagnostic.status !== 'ready') throw new Error(diagnostic.message ?? `Invalid weighted skin: ${layer.name}`)
+  }
   const missing=scene.layers.find(layer=>layer.type!=='audio'&&!registry.find(layer))
   if(missing)throw new Error(`Raster output has no renderer for layer "${missing.name}" (${missing.id}, ${missing.type}). Register a compatible renderer or bake/convert this layer before output.`)
 }

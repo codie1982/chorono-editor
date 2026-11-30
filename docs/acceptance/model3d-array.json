@@ -1,0 +1,80 @@
+{
+  "date": "2026-11-28",
+  "branch": "codex/editor-v0.6.3",
+  "sourceCommit": "75ffa6816bfbc3059dbf435a38e9ba9811892314",
+  "status": "accepted-object-and-M02-array-first-profiles",
+  "cards": [
+    "OBJ-ARRAY-3D-001",
+    "M02"
+  ],
+  "references": [
+    "Main handbook8.5 page33",
+    "Modifier handbook M02/M03 page13, UI page6"
+  ],
+  "implementation": {
+    "shared2D": "ArrayDistribution.arraySpanStep feeds existing2D Linear/Radial solvers used by current forest and native3D pattern matrices; no Layer/Vec2 casts",
+    "nativeObjectTool": "prepareModelObjectArray has no object IDs or mesh copies; wire bounds preview; makeModelObjectArrayCommand reuses Copy payload/texture/private-key logic and exact model/timeline CAS; IDs prepared once across Redo",
+    "M02": "Same linear/radial solver in mesh-local space; source index0; independent geometry/UV0–UV3/seam/cut/pin/winding/pack groups/material/mask per occurrence; count growth retains previous IDs",
+    "UIFix": "Shared modifier panel accumulates fields within a single preview lease; real editor/history regression covers Pattern+Count+Center commit/cancel/Undo",
+    "limits": "Object16,8192 native keys,8MiB source,256 Texture Sets; M02 count128,8192 V/F,32768 corners,2M validation work; no implicit merge/caps/relative-offset/lazy PolyStage"
+  },
+  "automated": [
+    {
+      "command": "npm test -- --maxWorkers=4",
+      "result": "passed",
+      "files": 662,
+      "tests": 4629,
+      "seconds": 65.87
+    },
+    {
+      "command": "npx tsc --noEmit --pretty false",
+      "result": "passed"
+    },
+    {
+      "command": "npm run mcp:build",
+      "result": "passed",
+      "existingWarnings": "Three CJS worker import.meta warnings"
+    },
+    {
+      "command": "npm run compat:check -- --workspace /Users/nilayerol/developer/caamtscr",
+      "result": "passed",
+      "unregisteredPackages": "unverified"
+    },
+    {
+      "command": "npm run build",
+      "result": "passed"
+    }
+  ],
+  "numerical": [
+    "Five linear origins0/2/4/6/8m; total-span8 equivalence; count1 identity",
+    "Closed360radial excludes endpoint; each axis and open180arc",
+    "World/local frame conjugation and multi-object group distances",
+    "Stable prepared object and occurrence IDs, two-channel UV/pin/pack/material/mask transfer, exact native Undo/Redo, portable/detail/clone/Collapse",
+    "Linear authored keys copy once with new IDs and offsets; radial transform keys refuse with explicit bake diagnostic",
+    "Source/count/topology/key budgets and stale source/timeline refuse atomically"
+  ],
+  "browser": {
+    "fixture": "browser-editable-mesh.tsx?shape=box",
+    "object": [
+      "Preview/Cancel create zero source/history entries; count17 disables Apply",
+      "Count3/stepX100cm creates Box,Box Array2,Box Array3; new two selected; one local Undo",
+      "Undo removes new objects; Redo restores; Apply&return one main entry; main Undo/Redo and fresh portable reopen retain separate Explorer objects",
+      "Camera from FrameAll shows complete adjacent three-box result; warning-free480x360 raster8416bytes visually inspected"
+    ],
+    "M02": [
+      "Pattern radial,count4,centerX−200cm committed together; one Undo restores linear/count3/center0; Redo restores complete patch",
+      "Collapse/Undo restores recipe; Apply&return one main entry",
+      "Main Undo source8/12/6; Redo32/48/24 with zero border; fresh portable source retains stack",
+      "Framed output camera shows four complete cubes; warning-free480x360 raster7234bytes visually inspected"
+    ]
+  },
+  "profileLimits": [
+    "Independent native objects only; linked/imported objects are not Object Array copies",
+    "Radial transform-key copies require explicit baking; linear clips preserved",
+    "M02 realizes bounded PolyStage mesh; merge/weld/caps,relative/grid/path and lazy geometry remain future profiles",
+    "Packaged Electron and combined performance acceptance remain pending"
+  ],
+  "checkNotes": [
+    "Initial full run passed4627 tests and failed two new-tool parameter-description checks; descriptions corrected, targeted14 schema tests and complete4629-test rerun passed."
+  ]
+}

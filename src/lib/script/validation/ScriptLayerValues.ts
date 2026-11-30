@@ -12,6 +12,9 @@ import { assertPropertyExpressions } from '../../expression/properties/PropertyE
 import { changedScriptPaths } from './ScriptDataChanges'
 import { assertScriptPaint } from './ScriptPaintValues'
 import { SCRIPT_TRANSFORM_FIELDS } from './Script2DScope'
+import { assertMeshSkin2D } from '../../mesh2d/skin2d'
+import { spatialChannel } from '../../depth25d/spatialChannels'
+import { assertDepth25DZ } from '../../depth25d'
 
 const schemas = new PropertySchemaIndex(layer => layerRegistry.findForLayer(layer))
 const recordFields = ['transform','size','style','text','image','video','audio','frameSequence','effects','motionBlur','motionPath','followPath','pathStroke','dragConfig','internalGrid','repeater','spline','particleEmitter','shapeParams','inputExpressions','propertyExpressions','paramBindings'] as const
@@ -26,6 +29,12 @@ export function finiteScriptNumber(value: unknown, field: string, min = -Infinit
  * canonical typed colors; static source keeps CSS strings. Unknown extension
  * paths retain their domain validator rather than receiving guessed types. */
 export function assertScriptPropertyValue(layer: Layer, path: string, value: unknown, key = false, scene?: ChronoScene): void {
+  if (spatialChannel(path)) { assertDepth25DZ(value); return }
+  if (key && path.startsWith('mesh2d.skin.')) {
+    if (!layer.mesh2d?.skin || path !== 'mesh2d.skin.envelope') throw new Error('Bind skin first; only its global envelope is a Timeline channel. Edit static weights through skin authoring.')
+    finiteScriptNumber(value, path, 0, 1)
+    return
+  }
   if (path === 'twoBoneIK2d.weight') {
     if (!layer.twoBoneIK2d) throw new Error('Bind an IK chain before keying its weight.')
     finiteScriptNumber(value, path, 0, 1)
@@ -86,6 +95,7 @@ export function assertScriptLayerValues(before: Layer | undefined, after: Layer,
   if (touched('inputExpressions')) assertInputExpressions(after)
   if (touched('propertyExpressions')) assertPropertyExpressions(after)
   if (touched('style')) assertScriptPaint(before, after)
+  if (touched('mesh2d.skin') && after.mesh2d?.skin) assertMeshSkin2D(after.mesh2d.skin)
   if (touched('text') && after.text) {
     if (touched('text.value') && typeof after.text.value !== 'string') throw new Error('Text value must be a string.')
     if (touched('text.fontSize')) finiteScriptNumber(after.text.fontSize, 'text.fontSize', 1)

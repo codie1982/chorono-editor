@@ -1,0 +1,31 @@
+{
+  "dateLocal": "2026-11-28",
+  "branch": "codex/editor-v0.6.3",
+  "candidate": "86938ad5777a71b01e1fc77b2b0663e479102a18",
+  "status": "modeling-ui-passed",
+  "checks": {
+    "regression": { "filesPassed": 672, "testsPassed": 4873 },
+    "mcpBuild": "passed",
+    "productionAndDesktopBuild": "passed",
+    "chrome": [
+      "Viewport context menu View, Top View, Frame Selection and keyboard navigation",
+      "Hide, Show, Freeze, Unfreeze, Isolate and Exit Isolation",
+      "Clone, live Reference Clone geometry and independent placement, Object Array",
+      "Undo/Redo, portable save and reopen, raster"
+    ],
+    "packagedModeling": {
+      "version": "0.6.3",
+      "sceneMenuAndEditMesh": true,
+      "scenes": 11,
+      "errors": 0,
+      "report": "/private/tmp/chorono-v063-scene-menu-desktop/modeling-smoke.json"
+    },
+    "generalDesktopSmoke": {
+      "result": "blocked at integrated video check before Modeling",
+      "detail": "The same AVFoundation H.264 status timeout is present in the earlier 0.6.3 baseline.",
+      "candidateLog": "/private/tmp/chorono-v063-scene-menu-desktop-smoke.log",
+      "baselineLog": "/private/tmp/mesh-ui-baseline-full-smoke.log"
+    }
+  },
+  "screenshot": "/private/tmp/chorono-v063-scene-menu-desktop/mesh-view-context.png"
+}

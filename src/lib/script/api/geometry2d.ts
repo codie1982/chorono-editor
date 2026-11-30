@@ -2,6 +2,7 @@ import Ajv from 'ajv'
 import { ActionRegistry } from '../../ai/ActionRegistry'
 import { registerMesh2DModelingActions } from '../../editor/geometryAuthoring/Mesh2DModelingActions'
 import { registerMesh2DAppearanceActions } from '../../editor/geometryAuthoring/Mesh2DAppearanceActions'
+import { registerMeshSkinActions } from '../../editor/geometryAuthoring/MeshSkinActions'
 import { assertLayerAncestors } from '../../scene/hierarchy/assertLayerAncestors'
 import type { ApiContext } from './LayerHandle'
 import { assertSafeScriptData } from './scriptData'
@@ -9,8 +10,9 @@ import { assertSafeScriptData } from './scriptData'
 const geometry = new ActionRegistry()
 registerMesh2DModelingActions(geometry)
 registerMesh2DAppearanceActions(geometry)
+registerMeshSkinActions(geometry)
 const ajv = new Ajv({ strict: false })
-const operations = new Map(geometry.getAll().map(def => [def.toolName, {
+const operations = new Map(geometry.getAll().filter(def => def.toCommand).map(def => [def.toolName, {
   def, validate: ajv.compile({ ...def.parameters, additionalProperties: false }),
 }]))
 export const geometryScriptOperations = Array.from(operations.keys())

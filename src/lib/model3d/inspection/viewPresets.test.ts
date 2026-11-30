@@ -14,6 +14,7 @@ describe('3D viewport shortcuts and projection presets', () => {
     expect(modelViewPreset(input, 'top')).toMatchObject({ pitch: 90, projection: 'perspective' })
     expect(modelViewPreset(input, 'bottom')).toMatchObject({ pitch: -90, projection: 'perspective' })
     expect(modelViewPreset(input, 'left')).toMatchObject({ yaw: -90, projection: 'perspective' })
+    expect(modelViewPreset(input, 'back')).toMatchObject({ yaw: 180, pitch: 0, projection: 'perspective' })
     expect(modelViewPreset(input, 'isometric')).toMatchObject({ projection: 'orthographic', targetX: 0, distance: 3.5 })
     expect(modelViewPreset(modelViewPreset(input, 'isometric'), 'perspective').projection).toBe('perspective')
     expect(input).toEqual(before)

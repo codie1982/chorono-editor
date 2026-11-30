@@ -1,0 +1,38 @@
+{
+  "dateLocal": "2026-11-28",
+  "branch": "codex/editor-v0.6.3",
+  "candidate": "610bc212a72599843301e7ca3440d1ed9e53decb",
+  "implementation": "fb96ca0ce0cdf6f2278612b856395765fc7a02e2",
+  "status": "modeling-workspaces-passed",
+  "checks": {
+    "regression": { "filesPassed": 672, "testsPassed": 4880, "workers": 4, "testTimeoutMs": 20000 },
+    "mcpBuild": "passed",
+    "productionAndDesktopBuild": "passed",
+    "chrome": [
+      "Grid snap acquisition and crosshair creation",
+      "Two-axis object movement and component gizmos in five modes",
+      "Edge Ring, component Undo/Redo and portable replay",
+      "Square, Circle and Lasso selection in five component modes and Alt removal"
+    ],
+    "packagedModeling": {
+      "scenes": 11,
+      "workspaceAndPanelRouting": true,
+      "detachedPanels": true,
+      "componentRegions": true,
+      "layeredTextureAsset": true,
+      "errors": 0,
+      "report": "/private/tmp/chorono-v063-mesh-inspector-final/modeling-smoke.json"
+    },
+    "packagedPrimitiveCreation": {
+      "cases": 8,
+      "portableRoundtrip": true,
+      "errors": 0,
+      "report": "/private/tmp/chorono-v063-mesh-inspector-final/creation-electron-report.json"
+    }
+  },
+  "screenshots": {
+    "toolbar": "/private/tmp/chorono-v063-mesh-inspector-final/modeling-toolbar.png",
+    "compactToolbar": "/private/tmp/chorono-v063-mesh-inspector-final/modeling-compact-toolbar.png",
+    "vertexRegion": "/private/tmp/chorono-v063-model-ui-browser/vertex-region.png"
+  }
+}

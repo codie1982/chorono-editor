@@ -1,3 +1,5 @@
+export type KeyGlyphShape = 'diamond' | 'rectangle'
+
 /** Projected editor glyph, in row-local CSS pixels. Source index/identity refer
  * to the current immutable input only; no keyframe or scene is copied here.
  * members is used for the dope sheet's existing exact-time summary groups. */
@@ -77,7 +79,7 @@ export class KeyGlyphLayout {
    * Selection unions every member in a display cell, including existing dope
    * summary groups. Radius is CSS pixels; path rounding is display-only (0.01px)
    * and never changes source times/values or data marquee calculations. */
-  paths(selected: ReadonlySet<string>, radius = 8.5): readonly string[] {
+  paths(selected: ReadonlySet<string>, radius = 8.5, shape: KeyGlyphShape = 'diamond'): readonly string[] {
     const paths = ['', '', '']
     this.cells.forEach(cell => {
       let count = 0, selectedCount = 0
@@ -91,7 +93,10 @@ export class KeyGlyphLayout {
       const state = selectedCount === 0 ? 0 : selectedCount === count ? 2 : 1
       const { x, y } = cell.point, r = state === 2 ? radius * 1.25 : radius
       const n = (value: number) => Math.round(value * 100) / 100
-      paths[state] += `M${n(x)},${n(y - r)}l${n(r)},${n(r)}l${n(-r)},${n(r)}l${n(-r)},${n(-r)}Z`
+      if (shape === 'rectangle') {
+        const width = state === 2 ? 6 : 5, height = state === 2 ? 10 : 8
+        paths[state] += `M${n(x - width / 2)},${n(y - height / 2)}h${width}v${height}h-${width}Z`
+      } else paths[state] += `M${n(x)},${n(y - r)}l${n(r)},${n(r)}l${n(-r)},${n(r)}l${n(-r)},${n(-r)}Z`
     })
     return paths
   }

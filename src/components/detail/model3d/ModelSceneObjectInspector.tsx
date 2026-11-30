@@ -1,7 +1,9 @@
 'use client'
 import type { Model3DData } from '@/lib/model3d/types'
 import { fromModelMeters, modelMeasurement, toModelMeters } from '@/lib/model3d/measurement/modelMeasurement'
-import { updateSceneObject, type ModelSceneObject, type ScenePoint } from '@/lib/model3d/source/modelSceneObjects'
+import { MODEL_LIGHT_TYPES, updateSceneObject, viewFromCamera, withSceneLightType, type ModelCameraAim, type ModelLightType, type ModelSceneObject, type ScenePoint } from '@/lib/model3d/source/modelSceneObjects'
+import { orientFreeCamera, positionSceneCamera } from '@/lib/model3d/source/modelCameraAim'
+import { AREA_COVERAGE_LIMITS } from '@/lib/model3d/source/modelAreaLight'
 import { ModelNumber } from './ModelNumber'
 
 /** Properties for a selected authored camera or light. Coordinates are world
@@ -10,38 +12,60 @@ export function ModelSceneObjectInspector({ data, object, onChange }: {
   data: Model3DData; object: ModelSceneObject; onChange(next: Model3DData): void
 }) {
   const settings = modelMeasurement(data)
-  const change = (patch: Partial<ModelSceneObject>) => onChange(updateSceneObject(data, object.id, current => ({ ...current, ...patch } as ModelSceneObject)))
-  const point = (field: 'position' | 'target', value: ScenePoint) => <fieldset className="space-y-1 border-t border-slate-700 pt-2">
-    <legend className="font-medium text-slate-200">{field === 'position' ? 'Position' : 'Target'} · {settings.unit}</legend>
-    {(['x', 'y', 'z'] as const).map(axis => <ModelNumber key={`${field}-${axis}-${settings.unit}`} label={axis.toUpperCase()}
+  const change = (next: ModelSceneObject) => onChange(updateSceneObject(data, object.id, () => next))
+  const point = (label: 'Position' | 'Target', value: ScenePoint, onPoint: (point: ScenePoint) => void) => <fieldset className="space-y-1 border-t border-slate-700 pt-2">
+    <legend className="font-medium text-slate-200">{label} · {settings.unit}</legend>
+    {(['x', 'y', 'z'] as const).map(axis => <ModelNumber key={`${label}-${axis}-${settings.unit}`} label={`${label} ${axis.toUpperCase()}`}
       value={fromModelMeters(value[axis], settings)} min={fromModelMeters(-1e5, settings)} max={fromModelMeters(1e5, settings)}
-      onChange={number => change({ [field]: { ...value, [axis]: toModelMeters(number, settings) } })} />)}
+      onChange={number => onPoint({ ...value, [axis]: toModelMeters(number, settings) })} />)}
   </fieldset>
+  const freeView = object.kind === 'camera' && object.aim === 'free' ? viewFromCamera(object) : null
   return <section aria-label={`${object.kind} properties`} className="space-y-2 border-t border-slate-700 pt-3 text-xs text-slate-300">
     <h3 className="font-semibold text-cyan-300">{object.name}</h3>
     {object.kind === 'camera' ? <>
+      <label className="block space-y-1"><span>Camera mode</span><select aria-label="Camera mode" value={object.aim ?? 'target'}
+        onChange={event => change({ ...object, aim: event.target.value as ModelCameraAim })}
+        className="w-full rounded border border-slate-600 bg-slate-800 p-1.5 text-slate-100">
+        <option value="target">Targeted</option><option value="free">Free</option></select></label>
       <label className="block space-y-1"><span>Projection</span><select aria-label="Camera projection" value={object.projection}
-        onChange={event => change({ projection: event.target.value as 'perspective' | 'orthographic' })}
+        onChange={event => change({ ...object, projection: event.target.value as 'perspective' | 'orthographic' })}
         className="w-full rounded border border-slate-600 bg-slate-800 p-1.5 text-slate-100">
         <option value="perspective">Perspective</option><option value="orthographic">Orthographic</option></select></label>
-      {point('position', object.position)}{point('target', object.target)}
-      <ModelNumber label="Roll (deg)" value={object.roll} min={-180} max={180} onChange={roll => change({ roll })} />
-      {object.projection === 'perspective' ? <ModelNumber label="Field of view (deg)" value={object.fov} min={5} max={150} onChange={fov => change({ fov })} />
+      {point('Position', object.position, position => change(positionSceneCamera(object, position)))}
+      {freeView ? <>
+        <ModelNumber label="Yaw (deg)" value={freeView.yaw} min={-180} max={180} onChange={yaw => change(orientFreeCamera(object, yaw, freeView.pitch))} />
+        <ModelNumber label="Pitch (deg)" value={freeView.pitch} min={-90} max={90} onChange={pitch => change(orientFreeCamera(object, freeView.yaw, pitch))} />
+      </> : point('Target', object.target, target => change({ ...object, target }))}
+      <ModelNumber label="Roll (deg)" value={object.roll} min={-180} max={180} onChange={roll => change({ ...object, roll })} />
+      {object.projection === 'perspective' ? <ModelNumber label="Field of view (deg)" value={object.fov} min={5} max={150} onChange={fov => change({ ...object, fov })} />
         : <ModelNumber label={`Orthographic height (${settings.unit})`} value={fromModelMeters(object.orthoHeight, settings)}
-          min={fromModelMeters(.001, settings)} max={fromModelMeters(1e5, settings)} onChange={value => change({ orthoHeight: toModelMeters(value, settings) })} />}
+          min={fromModelMeters(.001, settings)} max={fromModelMeters(1e5, settings)} onChange={value => change({ ...object, orthoHeight: toModelMeters(value, settings) })} />}
       <button type="button" disabled={data.sceneObjects?.activeCameraId === object.id}
         onClick={() => onChange({ ...data, sceneObjects: { ...data.sceneObjects!, activeCameraId: object.id } })}
         className="w-full rounded border border-slate-600 bg-slate-800 px-2 py-1.5 text-left hover:bg-slate-700 disabled:opacity-50">
         {data.sceneObjects?.activeCameraId === object.id ? 'Active render camera' : 'Set as render camera'}</button>
     </> : <>
       <label className="block space-y-1"><span>Light type</span><select aria-label="Light type" value={object.lightType}
-        onChange={event => change({ lightType: event.target.value as 'directional' | 'point' | 'spot' })}
+        onChange={event => change(withSceneLightType(object, event.target.value as ModelLightType))}
         className="w-full rounded border border-slate-600 bg-slate-800 p-1.5 text-slate-100">
-        <option value="directional">Directional</option><option value="point">Point</option><option value="spot">Spot</option></select></label>
-      {point('position', object.position)}{object.lightType !== 'point' && point('target', object.target)}
-      <label className="flex items-center gap-2">Color <input type="color" aria-label="Light color" value={object.color} onChange={event => change({ color: event.target.value })} /></label>
-      <ModelNumber label="Intensity" value={object.intensity} min={0} max={1e5} onChange={intensity => change({ intensity })} />
-      <label className="flex items-center gap-2"><input type="checkbox" checked={object.shadows} onChange={event => change({ shadows: event.target.checked })} />Cast shadows</label>
+        {MODEL_LIGHT_TYPES.map(type => <option key={type} value={type}>{type[0].toUpperCase() + type.slice(1)}</option>)}</select></label>
+      {point('Position', object.position, position => change({ ...object, position }))}
+      {object.lightType !== 'point' && point('Target', object.target, target => change({ ...object, target }))}
+      {object.lightType === 'area' ? <fieldset className="space-y-1 border-t border-slate-700 pt-2">
+        <legend className="font-medium text-slate-200">Area coverage</legend>
+        {(['width', 'height', 'range', 'spread'] as const).map(field => {
+          const [min, max] = AREA_COVERAGE_LIMITS[field]
+          const display = (value: number) => field === 'spread' ? value : fromModelMeters(value, settings)
+          const label = field === 'spread' ? 'Spread (deg)' : `${field === 'range' ? 'Coverage range' : `Emitter ${field}`} (${settings.unit})`
+          return <ModelNumber key={`${field}-${settings.unit}`} label={label} value={display(object.area[field])} min={display(min)} max={display(max)}
+            onChange={value => change({ ...object, area: { ...object.area, [field]: field === 'spread' ? value : toModelMeters(value, settings) } })} />
+        })}
+        <p className="text-[11px] text-slate-400">Area coverage is visible in the viewport. Area lighting and shadows require a supported renderer.</p>
+      </fieldset> : <>
+        <label className="flex items-center gap-2">Color <input type="color" aria-label="Light color" value={object.color} onChange={event => change({ ...object, color: event.target.value })} /></label>
+        <ModelNumber label="Intensity" value={object.intensity} min={0} max={1e5} onChange={intensity => change({ ...object, intensity })} />
+        <label className="flex items-center gap-2"><input type="checkbox" checked={object.shadows} onChange={event => change({ ...object, shadows: event.target.checked })} />Cast shadows</label>
+      </>}
     </>}
   </section>
 }

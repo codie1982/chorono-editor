@@ -68,6 +68,7 @@ export function setMesh2DDeformation(
   assetId: string | null,
   options: Partial<Omit<Mesh2DDeformationBinding, 'schemaVersion' | 'assetId'>> = {},
 ): Layer {
+  if (assetId && layer.mesh2d?.skin) throw new Error('Clear the live skin before binding an absolute deformation clip.')
   if (layer.type !== 'mesh2d' || !layer.mesh2d) throw new Error('Expected a Mesh2D layer')
   if (!assetId) return { ...layer, mesh2d: { ...layer.mesh2d, deformation: undefined } }
   const previous = layer.mesh2d.deformation

@@ -1,0 +1,127 @@
+{
+  "date": "2026-11-28",
+  "branch": "codex/editor-v0.6.3",
+  "sourceCommit": "5100e1a78ad1c4171d1a897c8d37ee651bd33b02",
+  "status": "accepted-single-face-native-profile",
+  "scope": "Q1-C single convex planar face Extrude with retained-base M48 replay",
+  "references": [
+    {
+      "file": "docs/tr/references/chorono-3d-teknik-el-kitabi-v1.pdf",
+      "sections": [
+        "7.1",
+        "7.2"
+      ],
+      "pages": [
+        24,
+        25
+      ]
+    },
+    {
+      "file": "docs/tr/references/chorono-3d-model-edit-modifier-teknik-el-kitabi-v1.pdf",
+      "sections": [
+        "P01",
+        "operation stack",
+        "attribute transfer"
+      ],
+      "pages": [
+        9,
+        10,
+        11,
+        12
+      ]
+    }
+  ],
+  "automated": [
+    {
+      "command": "npm test -- --maxWorkers=4",
+      "result": "passed",
+      "files": 650,
+      "tests": 4540,
+      "seconds": 62.19,
+      "loopbackTestAccess": true
+    },
+    {
+      "command": "npm run mcp:build",
+      "result": "passed",
+      "existingWarnings": "Three spline worker import.meta warnings in the CommonJS bundle"
+    },
+    {
+      "command": "npm run build",
+      "result": "passed"
+    },
+    {
+      "command": "npm run compat:check -- --workspace /Users/nilayerol/developer/caamtscr",
+      "result": "passed",
+      "unregisteredPackages": "unverified"
+    }
+  ],
+  "fixtures": [
+    "Unit XZ Plane at signed distances +2 and -2 m: 8 vertices, 12 edges, 5 quads, four-edge open lower border, retained f0 cap",
+    "Box outward extrusion: 12 vertices, 20 edges, 10 quads and no border; inward overlapping side walls fail atomically",
+    "Zero and below-tolerance distance retain original source identity, version and history",
+    "Concave and nonplanar input, stale source reference and changed topology are rejected before publication",
+    "UV0/UV1 cap values and corner pins survive, side UV U follows normalized perimeter and V is 0..1, selected face material is inherited",
+    "Stage-owned UV edits and side material overrides survive a second extrusion",
+    "Upstream dimension changes replay against stable IDs; changed topology reports Needs Rebind",
+    "Explicit base conversion preserves evaluated output without applying M48 twice",
+    "Local draft Undo/Redo, portable JSON, reopened detail draft and detached clone preserve source IDs and renderer position buffers",
+    "MCP discovery, source-read gating, distance bounds, native command Undo/Redo and stale command rejection",
+    "Overlay waits for the new projection after preview adds vertices, preventing stale-projection UI crashes"
+  ],
+  "manualBrowser": {
+    "fixtureEntry": "src/lib/model3d/modeling/poly/browser-editable-mesh.tsx",
+    "prepare": "node scripts/model3d/prepare-mesh-browser.mjs /private/tmp/chorono-q1c-browser",
+    "query": "?shape=plane",
+    "browser": "Chrome",
+    "compositionPixels": [
+      480,
+      360
+    ],
+    "productionComponents": [
+      "ItemDetailWorkspace",
+      "ModelDetailWorkspace",
+      "ModelViewport",
+      "ModelEditPolyPanel",
+      "ModelExtrudeControls"
+    ],
+    "observed": [
+      "Plane selected in Scene Explorer, Edit Mesh and Face selection entered, logical f0 selected",
+      "200 cm preview displays 8/12/5 while committed source remains v4 with 4/4/1 and zero history entries",
+      "Esc cancels preview, restoring 4/4/1 without source promotion or history",
+      "Entering 200 cm and pressing Enter directly in the numeric input commits exactly one local history entry",
+      "Local Undo restores the original Plane and Redo restores the extrusion",
+      "Apply & Return publishes source v5/modeling v2 with retained parametric Plane and exactly one main Undo step",
+      "Main Undo restores v4 and 4/4/1; Main Redo restores v5 and 8/12/5",
+      "Save & reopen source serializes and parses the portable scene, resets the editor document and preserves 8/12/5 with four border edges",
+      "Opening the saved source in the real detail editor succeeds and Modifiers displays parametric Plane base and Edit Poly with one operation",
+      "The reopened source produces a warning-free 8812-byte PNG via the production raster path; the rendered prism was visually inspected"
+    ],
+    "fixedDuringAcceptance": [
+      "Stale mesh projection could crash the component overlay when preview introduced vertices",
+      "ModelClipDraft opening an existing v5 source incorrectly forced its outer version to v4"
+    ]
+  },
+  "numericalPolicy": {
+    "space": "right-handed Y-up object-local metres",
+    "distanceRangeMeters": [
+      -1000,
+      1000
+    ],
+    "zeroTolerance": "max(1e-9 m, maximum distance from first face corner * 1e-8)",
+    "collisionPairBudget": 2000000,
+    "maxOperations": 32
+  },
+  "profileLimits": [
+    "One strictly convex planar native face and one segment per operation",
+    "Only changed faces versus retained surfaces in the same object are collision-tested; other objects are separate collision scope",
+    "Region extrusion, taper, segments, concave-face extrusion and general modifier ordering/toggle/Collapse remain subsequent Q1 cards",
+    "New IDs monotonically advance existing logical namespaces in this append-only profile; future deletion/rebind tools require their own allocator lifecycle acceptance",
+    "Released Player/runtime packages retain editable-poly-3d unsupported status; native portable and raster accept v5",
+    "Preview latency and peak memory were not benchmarked in this functional acceptance"
+  ],
+  "earlierRun": {
+    "result": "one transient timeout under concurrent test/build load",
+    "test": "src/lib/model3d/ModelAssetService.test.ts real GLTF loader",
+    "resolution": "The affected loader test passed in the focused run; the entire final suite passed with four workers before building"
+  }
+}

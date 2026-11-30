@@ -142,6 +142,14 @@ Native motion modifier types are `noiseDrift`, `sineWave`, and `spiral`; options
 
 Emitter shapes include point, line, circle, rectangle, path, and sourceLayer. Path emission uses `emitter.area.pathLayerId`; source-layer emission uses `area.sourceLayerId`. Create the referenced geometry first. Path/spline geometry and its hierarchy transforms drive actual emission. `area.emitFromEdge` selects circle/rectangle edges instead of interiors. Animated emitter configuration is evaluated deterministically for the requested frame; it does not integrate a separate configuration history over previous frames.
 
+The v0.6.6 `cpu-reference-v1` simulation profile is separate from analytical presets. Discover `particleSimulation` capabilities and `get_particle_node_catalog` before authoring it. `particles.simulation('plane2d'|'world3d')` creates an owned editable 24-node SI graph; `particles.editGraph(edit)` uses the native atomic transaction, also available as `edit_particle_graph`. `seed()` addresses the active profile. All lengths are metres and times seconds in graph parameters; display/export FPS does not change physics ticks. Existing analytical methods retain pixel/ms contracts.
+
+For exact runtime channels use `inspect_particle_simulation({layerId, timeMs, particleId})`; IDs are decimal strings, never row indices. `recordedTick` reads full capture or explicitly reports missing data. `control_particle_capture` starts/stops a full inclusive tick window with explicit byte/event budgets. Pagination limits returned rows, not captured IDs. `export_particle_capture` returns complete JSON/CSV with source/generation/time/unit/completion metadata. View selection never changes seed. Use `control_playback` for pause/step/seek clocks and inspect real `render_preview` PNGs.
+
+`prepare_particle_bake` creates a document-owned candidate shared with Jobs & Bake; it requires a fresh source read/token even though preparation leaves source/history unchanged. Poll `get_particle_bake`, inspect its exact tick preview and real rendered UI candidate, then authorize `commit_particle_bake` with a NEW scene read/token. Apply is one Undo. Playback is CHPTCL01 data, not a resumable solver checkpoint. Source/stale/capacity errors are explicit. Thin layer instances share graph source but have independent live runtime IDs; make an independent copy before baking an instance.
+
+This profile supports real 2D shape/path/spline/Mesh2D and an explicitly limited single normal glyph outline, plus world3d point/box/sphere and explicit model-root plane/sphere/box proxies. Complex/styled text should be converted to native spline. Collider kinematics require continuous physics-aligned linear translation/vertex keys; nonlinear motion must first be baked. The legacy 2D particle-layer world3d view uses an explicitly labelled isometric projection. The desktop editor provides **3D Modeling → Simulation**, with model-owned `Model3DData.simulation` sources and actual depth-tested 3D geometry; add systems or the bounce/hit demo through that workspace. The layer-addressed MCP and Bake tools above currently address the legacy particle layers only; do not claim they author or inspect the new model-owned systems. The new 3D inspector supports exact ID/capture through the shared runtime, and native static box/sphere/infinite-plane collision. Imported mesh surfaces and animated primitive colliders are unsupported. Use portable editor projects or prepared raster output; do not promise basic/native/standalone/SVG or an unshipped external Player/SDK capability.
+
 Current domain limits include 10,000 particles, 256 stops per life channel, 64 motion modifiers, and a one-hour emitter duration. Settings are validated against the actual model; unknown keys, invalid ranges, callbacks and native objects are rejected. Particle Flow graphs (`mode:'flow'`) and additional `burstMarkers` remain unimplemented and are rejected rather than stored as a working effect. Use separate native emitters for additional bursts.
 
 ## Spline geometry
@@ -234,3 +242,54 @@ scene.log(systemId,scene.explorer.children(systemId),scene.explorer.query({searc
 ```
 
 Inspect actual `render_preview` images with `timelineIds:['domain_demo']` around 500, 1500 and 2500 ms. Check both the particle distribution and editable guide shape. Validate and save the portable project after inspection.
+
+
+## Weighted Mesh2D skin
+
+`bind_mesh2d_skin` captures inverse binds for ordinary sibling rig layers at
+explicit composition `timeMs` (default 0, all authored timelines/default inputs).
+`autoWeight:true` initializes nearest-segment weights. `edit_mesh2d_skin` supports
+`configure` (envelope/lockedBoneIds), `replaceVertices`, `paint`, `autoWeight` and
+`clear`. `get_mesh2d_skin` reads binding and stale/missing-bone diagnostics.
+Discover exact schemas; writes use the normal fresh get_scene revision/readToken.
+The two write tools also work through `layer.geometry2d` in isolated scripts.
+
+Vertex records use stable `vertexId`, `envelope` and up to four normalized
+`influences:[{boneId,weight}]`. An empty influence list leaves a vertex unbound.
+Bones and mesh share a parent. Relative skin weights differ from IK/FK weight,
+physics stiffness and the separate deformation envelope. Auto weights are a
+starting distribution; fixed roots require explicit weights. Rebind after rest
+or topology edits. Clear an absolute deformation clip before using live skin.
+Full Copy remaps a rig's references; live skin instances are unsupported.
+Portable source/raster preserve the result; basic runtime export is refused.
+Web output declares `mesh-skin-2d`; published Player/SDK versions are not yet
+verified. A skin rig does not imply wind/cloth simulation or a 2.5D camera.
+
+## 2.5D cards and perspective camera
+
+Discover `configure_depth25d`. `enabled` is saved output projection;
+`viewportMode:flat2d|perspective` is transient editor inspection, outside source
+history/revision. First `enabled:true` creates/reuses an independent empty group
+camera without entering the 3D workspace. Flat inspection locks spatial edits,
+including their Timeline channels. Switch to Perspective before authoring them.
+
+Layer `z`, `tiltXDeg`, `tiltYDeg`; camera `cameraZ`, `cameraX/Y`, and
+`cameraRotationXDeg/YDeg/ZDeg` are scalar/keyable. Optical camera XY are offsets
+from composition center; legacy camera group TRS stays non-optical. Defaults:
+cameraZ -1000, focal 1000, near 1. Focal/near are static. Explicit timelineId/timeMs
+keys through ordinary tracks; literal Apply refuses existing keys/drivers.
+Never write transform.z or store projected XY/scale. Additive tilt/optical fields
+use schema v2; old parallel v1 projects remain supported. Copy preserves pose.
+
+Updated raster/portable paths support perspective cards, near clipping, exact
+body picking and parent-plane translation. Geometry/pivot/skin/affine gizmos and
+copy-drag require Flat inspection. Independent spatial children with group
+mask/effect/opacity isolation, non-source-over card blend and live motion blur
+are explicitly refused. Coplanar groups keep native 2D composition. Translucent
+intersections use sorted alpha; there is no order-independent transparency.
+Tilted keep-world reparent/ungroup needs an explicit bake. Per-vertex XYZ,
+Bend/Twist, volumetric characters and 3D IK are separate capabilities.
+
+Basic runtime/SVG refuse active perspective. Web output declares depth-25d and
+v2 spatial-cards-25d; published Player/runtime/SDK versions remain unsupported.
+Inspect actual render_preview frames, validate, and report real export warnings.

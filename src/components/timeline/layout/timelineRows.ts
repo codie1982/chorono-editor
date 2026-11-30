@@ -8,12 +8,12 @@ export const TIMELINE_AUDIO_HEADER = 64
 export const TIMELINE_TRACK = 28
 export const TIMELINE_GRAPH_TRACK = 72
 export const TIMELINE_ADD = 28
-export interface TimelineSectionRow { layer: Layer; tracks: readonly Track[]; expanded: boolean }
+export interface TimelineSectionRow { layer: Layer; tracks: readonly Track[]; expanded: boolean; compact?: boolean; contextOnly?: boolean }
 
 /** Exact CSS-pixel section extent shared by virtualization and key hit testing.
  * Borders use border-box sizing; audio controls fit inside the 64px header. */
 export function timelineSectionHeight(row: TimelineSectionRow, graph: boolean): number {
-  return headerHeight(row.layer) + (row.expanded ? row.tracks.length * trackHeight(graph) + TIMELINE_ADD : 0)
+  return headerHeight(row.layer) + (row.expanded ? row.tracks.length * trackHeight(graph) + (row.compact ? 0 : TIMELINE_ADD) : 0)
 }
 /** Native section-header extent in CSS pixels: 64 for audio, otherwise 32. */
 export function headerHeight(layer: Layer): number { return layer.type === 'audio' ? TIMELINE_AUDIO_HEADER : TIMELINE_HEADER }
@@ -50,6 +50,12 @@ export function timelineKeysInBox(request: HitRequest): Set<string> {
     const top = layout.top(index) + request.offset
     if (row.layer.type === 'audio') for (const key of request.audioKeys(row.layer)) {
       if (typeof key.value === 'number') test(key, request.headerTop(index) + 5 + gainEnvelopeY(key.value), true)
+    }
+    if (row.compact && !row.expanded && row.layer.type !== 'audio' && !row.contextOnly) {
+      const keyY = request.headerTop(index) + headerHeight(row.layer) / 2
+      if (keyY >= box.y && keyY <= box.y + box.h) {
+        for (const track of row.tracks) for (const key of track.keyframes) test(key, keyY)
+      }
     }
     if (!row.expanded || top > box.y + box.h || top + timelineSectionHeight(row, graph) < box.y) return
     row.tracks.forEach((track, trackIndex) => {

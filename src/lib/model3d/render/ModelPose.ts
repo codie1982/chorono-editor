@@ -1,10 +1,18 @@
+import { BAKED_TRANSFORM_STRIDE, bakedCharacterStride, type BakedCharacterFrame } from '../character/bakedCharacter'
+import { applyModelFace } from '../face/applyModelFace'
+import { assertModelFaceInventory } from '../face/modelFaceSource'
 import { modelFraming } from './modelFraming'
-import { AnimationMixer, Box3, Group, LoopOnce, MathUtils, Material, Mesh, MeshStandardMaterial, Object3D, SkinnedMesh, Vector3, SRGBColorSpace } from 'three'
+import { AnimationMixer, Box3, Group, LoopOnce, MathUtils, Mesh, Object3D, Quaternion, SkinnedMesh, Vector3 } from 'three'
 import { clone } from 'three/addons/utils/SkeletonUtils.js'
 import { editorResourceBudget, type ResourceReservation } from '../../resources/budget'
 import type { ModelContentInstance } from '../content/types'
 import type { ModelPreparedSource } from '../resources/modelInventory'
-import { applyPbrSurface } from '../material/pbrSurface'
+import type { ModelTextureStackContext } from '../texture/modelTextureStackBinding'
+import { ModelPoseMaterials } from './ModelPoseMaterials'
+import { applyModelRigPreview } from './applyModelRigPreview'
+import { applyModelIk, type ModelRigGuidePoints } from './applyModelIk'
+import { assertModelRigInventory } from '../rig/modelRigSource'
+import type { ModelRigPreview } from '../rig/modelRigPreview'
 
 /** One bounded mutable pose for a composition slot. Skeletons and materials are
  * cloned; geometry and immutable textures are borrowed from a pinned source.
@@ -18,7 +26,7 @@ export class ModelPose {
   private readonly nodes = new Map<string, Object3D>()
   private readonly rest: { node: Object3D; position: Vector3; quaternion: Object3D['quaternion']; scale: Vector3; visible: boolean; morph?: number[] }[] = []
   private readonly explodeOffsets = new Map<Object3D, Vector3>()
-  private readonly materials = new Set<Material>()
+  private readonly materials: ModelPoseMaterials
   private readonly mixer: AnimationMixer
   private reservation: ResourceReservation
   private disposed = false
@@ -30,16 +38,14 @@ export class ModelPose {
     const reservation = editorResourceBudget.reserve('derived', bytes)
     if (!reservation) throw new Error('3D pose exceeds the managed resource budget.')
     this.reservation = reservation
+    let ownedMaterials: ModelPoseMaterials | undefined
     try {
       this.root = clone(source.root)
-      const copies = new Map<Material, Material>()
+      this.materials = ownedMaterials = new ModelPoseMaterials(source, this.root)
+      this.materials.sample()
       this.root.traverse(node => {
         if (node.userData.choronoNode) this.nodes.set(node.userData.choronoNode, node)
         if (node instanceof SkinnedMesh) node.frustumCulled = false
-        if (node instanceof Mesh) {
-          const material = (m: Material) => { let copy = copies.get(m); if (!copy) { copy = m.clone(); copies.set(m, copy); this.materials.add(copy) } return copy }
-          node.material = Array.isArray(node.material) ? node.material.map(material) : material(node.material)
-        }
         this.rest.push({ node, position: node.position.clone(), quaternion: node.quaternion.clone(), scale: node.scale.clone(), visible: node.visible,
           morph: node instanceof Mesh ? node.morphTargetInfluences?.slice() : undefined })
       })
@@ -60,7 +66,7 @@ export class ModelPose {
       }
       this.framing.scale.setScalar(1 / this.radius); this.framing.position.copy(center).multiplyScalar(-1 / this.radius); this.framing.add(this.root)
       this.placement.add(this.framing); this.mixer = new AnimationMixer(this.root); reservation.commit()
-    } catch (error) { this.materials.forEach(m => m.dispose()); reservation.release(); throw error }
+    } catch (error) { ownedMaterials?.dispose(); reservation.release(); throw error }
   }
   /** Borrow a node for the adjacent Three composition's synchronous geometric
    * queries. Never pass this native handle into application/UI/source data. */
@@ -88,15 +94,13 @@ export class ModelPose {
    * rest values only; native clip channels are protected by source validation.
    * Freeze markers affect editor picking; render-disabled nodes stay visible
    * only when an inspection view is supplied. Material copies are private to
-   * this pose; texture images remain borrowed. */
-  sample(instance?: ModelContentInstance, explode = 0, inspection = false): void {
-    if (this.disposed) throw new Error('Expired 3D pose.')
-    this.mixer.stopAllAction()
-    for (const r of this.rest) {
-      r.node.position.copy(r.position); r.node.quaternion.copy(r.quaternion); r.node.scale.copy(r.scale); r.node.visible = r.visible
-      r.node.userData.choronoFrozen = false
-      if (r.morph && r.node instanceof Mesh && r.node.morphTargetInfluences) r.node.morphTargetInfluences.splice(0, r.morph.length, ...r.morph)
-    }
+   * this pose; texture images remain borrowed. A matching test IK replaces
+   * saved IK for this frame. Local quaternion offsets compound legacy TRS
+   * without changing its Euler values. Test and saved face use one adapter.
+   * A failed saved solve blocks output and returns
+   * a diagnostic in inspection. */
+  sample(instance?: ModelContentInstance, explode = 0, inspection = false, instanceId = 'primary', stacks?: ModelTextureStackContext, preview?: ModelRigPreview, rest?: import('../inspection/types').ModelUvFaceTarget): ModelRigGuidePoints | undefined {
+    this.resetSample()
     if (instance && instance.revision !== this.source.inventory.revision) throw new Error('3D asset revision changed. Reimport explicitly before editing its nodes.')
     const native = instance?.native
     if (native) {
@@ -119,23 +123,72 @@ export class ModelPose {
 
     }
     if (explode) this.explodeOffsets.forEach((offset, node) => node.position.addScaledVector(offset, explode))
+    this.samplePlacement(instance, inspection, instanceId, stacks, rest)
+    if (instance?.rig) assertModelRigInventory(instance, this.source.inventory)
+    if (instance?.face) assertModelFaceInventory(instance, this.source.inventory)
+    if (instance?.jointRotations) {
+      const offset = new Quaternion()
+      for (const [id, q] of Object.entries(instance.jointRotations)) {
+        const bone = this.getNode(id)
+        if (!bone || bone.type !== 'Bone') throw new Error('A character pose references a missing imported bone.')
+        bone.quaternion.multiply(offset.set(q.x, q.y, q.z, q.w).normalize())
+      }
+    }
+    const saved = instance?.rig?.ik
+    const test = inspection && preview?.instanceId === instanceId && preview.revision === this.source.inventory.revision
+      ? preview : undefined
+    const face = test?.face ?? instance?.face
+    if (face) applyModelFace(face, id => this.getNode(id))
+    if (test) return applyModelRigPreview(this.placement, id => this.getNode(id), test, saved, face)
+    if (!saved) return undefined
+    const result = applyModelIk(this.placement, this.getNode(saved.tipId), saved)
+    if (!result || !inspection && (result.status === 'unsupported-transform' || result.status === 'degenerate-chain'))
+      throw new Error('Saved 3D IK requires a valid chain with positive, uniform transforms.')
+    return result
+  }
+  /** Read one validated revision-bound frame in glTF-local units. Baked
+   * channels replace all sampled node transforms and morph weights before
+   * skinning. The native mixer, joint offsets, face and IK are bypassed. */
+  sampleBaked(instance: ModelContentInstance, frame: BakedCharacterFrame, stacks?: ModelTextureStackContext): void {
+    const inventory = this.source.inventory
+    if (frame.revision !== inventory.revision || instance.revision !== frame.revision
+      || frame.nodes.length !== inventory.nodes.length || frame.values.length !== bakedCharacterStride(frame.nodes))
+      throw new Error('Baked character frame belongs to a different 3D asset revision.')
+    this.resetSample()
+    let offset = 0
+    for (let i = 0; i < frame.nodes.length; i++) {
+      const { id, morphs } = frame.nodes[i], info = inventory.nodes[i], node = this.nodes.get(id)
+      if (!node || info.id !== id || (info.morphTargets?.length ?? 0) !== morphs)
+        throw new Error('Baked character channels do not match the decoded model.')
+      node.position.fromArray(frame.values, offset)
+      node.quaternion.fromArray(frame.values, offset + 3).normalize()
+      node.scale.fromArray(frame.values, offset + 7)
+      node.visible = frame.values[offset + 10] === 1
+      if (morphs && node instanceof Mesh && node.morphTargetInfluences)
+        for (let m = 0; m < morphs; m++) node.morphTargetInfluences[m] = frame.values[offset + BAKED_TRANSFORM_STRIDE + m]
+      offset += BAKED_TRANSFORM_STRIDE + morphs
+    }
+    this.samplePlacement(instance, false, 'primary', stacks)
+  }
+  /** Reset owned nodes and unbind the previous frame's native mixer action. */
+  private resetSample(): void {
+    if (this.disposed) throw new Error('Expired 3D pose.')
+    this.mixer.stopAllAction()
+    for (const r of this.rest) {
+      r.node.position.copy(r.position); r.node.quaternion.copy(r.quaternion); r.node.scale.copy(r.scale); r.node.visible = r.visible
+      r.node.userData.choronoFrozen = false
+      if (r.morph && r.node instanceof Mesh && r.node.morphTargetInfluences) r.node.morphTargetInfluences.splice(0, r.morph.length, ...r.morph)
+    }
+  }
+  /** Compose actor placement and sample existing static materials without
+   * touching any imported node or issuing renderer work. */
+  private samplePlacement(instance: ModelContentInstance | undefined, inspection: boolean, instanceId: string, stacks?: ModelTextureStackContext, rest?: import('../inspection/types').ModelUvFaceTarget): void {
     this.placement.position.set(instance?.position.x ?? 0, instance?.position.y ?? 0, instance?.position.z ?? 0)
     this.placement.rotation.set(...(['x', 'y', 'z'] as const).map(k => MathUtils.degToRad(instance?.rotation[k] ?? 0)) as [number, number, number])
     this.placement.scale.setScalar((instance?.scale ?? 1) * (instance?.calibration?.metersPerNormalizedUnit ?? 1))
     this.placement.visible = instance?.visible !== false && (inspection || instance?.renderable !== false)
     this.placement.userData.choronoFrozen = instance?.frozen === true
-    for (const material of Array.from(this.materials)) {
-      const id: string = material.userData.choronoMaterial, m = instance?.materials[id] ?? this.source.inventory.materials[id]
-      if (!m) continue
-      if (!(material instanceof MeshStandardMaterial)) throw new Error('Material override requires an imported PBR material.')
-      applyPbrSurface(material, m, this.source.materials.get(id) as MeshStandardMaterial)
-      for (const slot of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap'] as const) {
-        const index = m[slot] ?? this.source.inventory.materials[id]?.[slot] ?? -1, texture = index < 0 ? null : this.source.textures[index]
-        if (index >= 0 && !texture) throw new Error('Embedded 3D texture index is missing.')
-        if (texture && (texture.colorSpace === SRGBColorSpace) !== (slot === 'map' || slot === 'emissiveMap')) throw new Error('Texture color space does not match this material slot.')
-        if (material[slot] !== texture) { material[slot] = texture; material.needsUpdate = true }
-      }
-    }
+    this.materials.sample(instance, instanceId, stacks, rest)
   }
   /** Release only pose-owned material/skeleton state, never shared geometry,
    * textures, source bitmaps or another composition slot's bones. Idempotent. */
@@ -143,6 +196,6 @@ export class ModelPose {
     if (this.disposed) return
     this.disposed = true; this.mixer.stopAllAction(); this.mixer.uncacheRoot(this.root)
     this.root.traverse(n => { if (n instanceof SkinnedMesh) n.skeleton.dispose() })
-    this.materials.forEach(m => m.dispose()); this.placement.removeFromParent(); this.placement.clear(); this.reservation.release()
+    this.materials.dispose(); this.placement.removeFromParent(); this.placement.clear(); this.reservation.release()
   }
 }

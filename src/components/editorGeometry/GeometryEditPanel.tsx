@@ -1,7 +1,10 @@
 'use client'
 
+import { MeshSpatialControls } from './MeshSpatialControls'
+import type { Depth25DView } from '@/lib/depth25d/authoringView'
 import { useMemo, useState, type ReactNode } from 'react'
 import Mesh2DSourcePanel, { type Mesh2DSettingsSection } from '@/components/PropertiesPanel/Mesh2DSourcePanel'
+import { DocumentationHelp } from '@/components/help/DocumentationHelp'
 import SchemaPanel from '@/components/PropertiesPanel/SchemaPanel'
 import type { SplineModelingPanelProps } from '@/components/panels/SplineModelingPanel'
 import { geometryModifierRegistry, modifierOutputReadOnly } from '@/lib/modifiers'
@@ -19,8 +22,21 @@ import { resolveLayerWorldMatrix } from '@/lib/geometry/resolveLayerWorldMatrix'
 import type { OverrideMap } from '@/lib/evaluator'
 import { MeshFaceTopology } from '@/lib/geometry/mesh2d/selection/MeshFaceTopology'
 import { MESH_EDIT_LEVELS, meshFaceSourceHint, type MeshSelectionSummary } from '../canvas/mesh2d/meshEditSelection'
+import { MeshSkinPanel } from '../skin2d/MeshSkinPanel'
+import type { SkinPaintSettings } from '../skin2d/SkinPaintSettings'
+
+/** Viewport-only replacement for an unchanged committed layer. */
+export type GeometryModifierPreview = { source: Layer; layer: Layer }
 
 export interface GeometryEditPanelProps extends Omit<SplineModelingPanelProps, 'operation'>, EditPivotProps {
+  viewportProjection?:Depth25DView
+  spatialTimelineId?:string
+  spatialKeyTimeMs?:number
+  onSelectSpatialVertices?:(ids:readonly string[])=>void
+  skinPaint?: SkinPaintSettings | null
+  onSkinPaint?: (settings: SkinPaintSettings | null) => void
+  view?: 'tools' | 'modifiers'
+  onModifierPreview?(preview: GeometryModifierPreview | null): void
   componentFrame?: 'local'|'scene'
   editTime?:number
   editOverrides?:OverrideMap
@@ -52,33 +68,45 @@ export default function GeometryEditPanel(props: GeometryEditPanelProps) {
   const multiple = (props.selectedIds?.length ?? 1) > 1
   const supported = layer && ['shape', 'spline', 'mesh2d'].includes(layer.type)
   const editing = !props.editMode || props.editMode.active
+  if (props.view === 'modifiers') return <div data-panel="geometry-modifiers" className="h-full overflow-auto p-3 text-xs text-gray-200">
+    {!multiple && supported ? <ModifierStackPanel {...props} layer={layer}
+      onSplineSourceBaked={editing ? props.onSplineSourceBaked : undefined} />
+      : <p className="text-gray-400">Select one shape, spline or 2D mesh to edit its modifiers.</p>}
+  </div>
   return <div className="h-full min-h-0 space-y-4 overflow-auto bg-gray-900 p-3 text-xs text-gray-200" data-panel="geometry-edit">
     {supported && <header className="flex items-center justify-between gap-2">
       <h2 className="truncate font-semibold" title={layer.name}>{multiple ? `${props.selectedIds!.length} objects selected` : layer.name}</h2>
-      {!multiple && <span className="shrink-0 text-gray-400">{layer.type === 'shape' ? 'Basic Shape' : layer.type === 'spline' ? 'Spline' : '2D Mesh'}</span>}
+      {!multiple && <div className="flex shrink-0 items-center gap-2">
+        <span className="text-gray-400">{layer.type === 'shape' ? 'Basic Shape' : layer.type === 'spline' ? 'Spline' : '2D Mesh'}</span>
+        {layer.type === 'mesh2d' && <DocumentationHelp topic="editor/canvas/mesh2d#select-vertices-edges-and-faces" compact />}
+      </div>}
     </header>}
     {!multiple && layer?.type === 'spline' && layer.spline && <SplineSettings key={layer.id} {...props} layer={layer}
       onSplineSourceBaked={editing ? props.onSplineSourceBaked : undefined} />}
     {!multiple && layer?.type === 'mesh2d' && layer.mesh2d && <MeshSettings key={layer.id} {...props} layer={layer} />}
-    {!multiple && layer?.type === 'shape' && layer.modifierStack && <ModifierStackPanel {...props} layer={layer} />}
+    {!multiple && layer?.type === 'shape' && props.view !== 'tools' && layer.modifierStack && <ModifierStackPanel {...props} layer={layer} />}
     {!multiple && layer?.type === 'shape' && <p className="text-gray-400">Basic Shape parameters are in Properties. Select a Spline or 2D Mesh for geometry editing.</p>}
     {!supported && <p className="text-gray-400">Select a Spline or 2D Mesh to edit its geometry.</p>}
   </div>
 }
 
-/** Persistent Spline stack/history with session-only native source controls. */
+/** Keep mode controls available for a selected spline in the dedicated Edit
+ * tab. Component tools still require an active source-edit session. */
 function SplineSettings({ layer, splineModeControls, splineSourceSettings, splineToolPreview, ...props }: GeometryEditPanelProps & { layer: Layer }) {
   const editing = !props.editMode || props.editMode.active
   const legacyOnly = !!layer.modifierStack?.modifiers.some(record => geometryModifierRegistry.get(record.type).descriptor.legacySplineTool)
     && !layer.modifierStack.modifiers.some(record => { const descriptor = geometryModifierRegistry.get(record.type).descriptor; return descriptor.category === 'spline' && descriptor.addable && !descriptor.legacySplineTool })
   return <>
-    {editing && <>
-      {splineModeControls ? <section className="space-y-2" aria-label="Spline editing mode"><h3 className="font-semibold">Edit mode</h3>{splineModeControls}</section> : splineSourceSettings}
-      {splineModeControls && splineSourceSettings}
-      {!splineSourceSettings && splineToolPreview}
-    </>}
-    {!legacyOnly && <ModifierStackPanel {...props} layer={layer} />}
-    <SplineSourceHistory {...props} layer={layer} showStack={legacyOnly} />
+    {splineModeControls && (editing || props.view === 'tools') && <section className="space-y-2" aria-label="Spline editing mode">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="font-semibold">Edit mode</h3>
+          <DocumentationHelp topic="editor/canvas/splines#select-points-edges-or-objects" compact />
+        </div>
+        {splineModeControls}
+      </section>}
+    {editing && (splineSourceSettings ?? splineToolPreview)}
+    {props.view !== 'tools' && !legacyOnly && <ModifierStackPanel {...props} layer={layer} />}
+    <SplineSourceHistory {...props} layer={layer} showStack={props.view !== 'tools' && legacyOnly} />
     {editing && !splineSourceSettings && !modifierOutputReadOnly(layer) && <p className="text-gray-400">Choose Point, Edge or Object to edit this Spline in the viewport.</p>}
   </>
 }
@@ -133,7 +161,7 @@ function MeshSettings({ layer, ...props }: GeometryEditPanelProps & { layer: Lay
     </div>}
     <div className="space-y-1 border-b border-gray-700 pb-3 text-gray-300" role="status" aria-label="Mesh component summary">
       <p>{mesh.geometry.positions.length / 2} vertices · {faces.length} faces ({quads} quads · {faces.length - quads} triangles)</p>
-      <p>{editing ? `${props.editMode?.mode === 'point' ? 'Vertices' : props.editMode?.mode === 'edge' ? 'Edges' : 'Faces'} selected: ${selection?.selected ?? 0} · Move / Rotate / Scale · Ctrl/Cmd+A selects all` : 'Choose Vertex, Edge or Face to edit geometry. Modifiers are available below.'}</p>
+      <p>{editing ? `${props.editMode?.mode === 'point' ? 'Vertices' : props.editMode?.mode === 'edge' ? 'Edges' : 'Faces'} selected: ${selection?.selected ?? 0} · Move / Rotate / Scale · Ctrl/Cmd+A selects all` : props.view === 'tools' ? 'Choose Vertex, Edge or Face to edit geometry. The Modifiers tab shows the stack.' : 'Choose Vertex, Edge or Face to edit geometry.'}</p>
       <p className="text-gray-400">Component transforms accumulate in Edit Mesh. Smooth and Subdivision process the whole mesh.</p>
     </div>
     {editing && center && localModel && selection?.modifierId && <ComponentLayoutControls count={groups.length}
@@ -147,24 +175,38 @@ function MeshSettings({ layer, ...props }: GeometryEditPanelProps & { layer: Lay
       }}/>}
     {warning && <p role="alert">{warning}</p>}
     {actions.length > 0 && <section aria-label="Mesh topology tools" className="space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="font-semibold">Topology tools</h3>
+        <DocumentationHelp topic="editor/canvas/mesh2d#split-edges-and-edit-faces" compact />
+      </div>
       {selection?.mode === 'edge' && <label>Split position (%) <input type="number" min="0.01" max="99.99" step="any" value={percent}
         className="w-16 rounded bg-gray-800 p-1" onChange={event=>setPercent(event.target.valueAsNumber || 0)} /></label>}
       <div className="flex flex-wrap gap-1">{actions.map(action => <button key={action.label} type="button"
         disabled={action.disabled} title={action.disabledReason} onClick={action.onSelect}
         className="rounded border border-gray-600 px-2 py-1 disabled:opacity-45">{action.label}</button>)}</div>
     </section>}
-    <ModifierStackPanel {...props} layer={layer} />
+    {props.view !== 'tools' && <ModifierStackPanel {...props} layer={layer} />}
+    <MeshSpatialControls layer={layer} scene={scene} view={props.viewportProjection} disabled={disabled} vertexIds={Array.from(new Set(groups.flat()))} onSelectVertices={props.onSelectSpatialVertices}
+      dispatch={props.dispatchCommand} timelineId={props.spatialTimelineId} keyTimeMs={props.spatialKeyTimeMs??props.editTime} overrides={props.editOverrides}/>
+    <MeshSkinPanel layer={layer} scene={scene} timeMs={props.editTime ?? 0} vertexIds={Array.from(new Set(groups.flat()))}
+      dispatch={props.dispatchCommand} getScene={props.getScene} paint={props.skinPaint} onPaint={props.onSkinPaint} readOnly={disabled} overrides={props.editOverrides} />
+    {!editing && <details className="rounded border border-gray-700 p-2">
+      <summary className="cursor-pointer font-semibold">Texture</summary>
+      <Mesh2DSourcePanel layer={layer} allLayers={scene.layers} allAssets={scene.assets}
+        onLayerChange={props.onLayerChange} section="texture" />
+    </details>}
     {editing && <>
       <div className="flex flex-wrap gap-1.5" role="group" aria-label="Mesh settings">
         {([{ id: 'source', label: 'Geometry' }, { id: 'texture', label: 'Texture' }, { id: 'pins', label: 'Pins' }] as const).map(item =>
           <button key={item.id} type="button" aria-pressed={selected === item.id} onClick={() => setSelected(item.id)}
             className={`min-h-8 rounded border px-2 py-1.5 focus-visible:outline focus-visible:outline-orange-300 ${selected === item.id ? 'border-orange-400/70 bg-orange-500/10 text-orange-100' : 'border-gray-700 bg-gray-800'}`}>{item.label}</button>)}
+        {selected === 'source' && <DocumentationHelp topic="editor/canvas/mesh2d#create-or-convert-a-2d-mesh" compact />}
       </div>
       {!((layer.geometryConversion || layer.modifierStack) && selected === 'source') && <Mesh2DSourcePanel key={selected} layer={layer} allLayers={scene.layers}
         allAssets={scene.assets} onLayerChange={props.onLayerChange} section={selected} />}
       {selected === 'source' && ((layer.geometryConversion || layer.modifierStack) && layer.mesh2d ? <p className="text-gray-400">
         {layer.mesh2d.geometry.positions.length / 2} vertices · {layer.mesh2d.geometry.topology.triangleIndices.length / 3} triangles.
-        Select a modifier or Source above to change the geometry.
+        {props.view === 'tools' ? 'Use the Modifiers tab to change the source or modifier settings.' : 'Select a modifier or Source above to change the geometry.'}
       </p> : <SchemaPanel layer={layer} onLayerChange={props.onLayerChange} filterGroup={group => group.title === 'Geometry'} />)}
     </>}
   </section>

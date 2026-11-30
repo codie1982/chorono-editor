@@ -85,6 +85,7 @@ export type AssetType =
   | 'lottie'       // BL-04: LottieDocumentHandler (Phase 3: full keyframe import)
   | 'spriteSheet'  // BL-07: planned
   | 'gif'          // BL-07: planned
+  | 'particlePlayback' // Versioned identity/channel particle playback asset
   | 'meshDeformation' // Fixed-topology binary vertex-position clip
 
 // ── Storage (BL-04) ───────────────────────────────────────────────────────────
@@ -165,6 +166,8 @@ export interface Asset {
   storage?: AssetStorage
   /** Import provenance and user metadata. */
   metadata?: AssetMetadata
+  /** Editable recipe; preview remains a normal image/sprite asset for playback. */
+  editableImage?: import('../asset/imageDocument/types').LayeredImageDocument
   /**
    * Runtime-only ephemeral data. Stripped before JSON serialization.
    * Use AssetRegistry.serializeAssets() to get a persistence-safe copy.

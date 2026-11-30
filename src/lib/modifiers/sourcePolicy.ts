@@ -4,7 +4,7 @@ import type { ChronoScene, Layer } from '../types'
  * channels. Transform, paint and existing clip-time playback retain ownership.
  * Future animated modifier settings need an explicit time/evaluation contract. */
 export function isModifierControlledPath(path: string): boolean {
-  return /^(?:modifierStack|geometryConversion|spline|size|shapeParams|shapeKind|shape|mesh2d\.(?:geometry|source|deformation)|style\.cornerRadius)(?:\.|$)/.test(path)
+  return /^(?:modifierStack|geometryConversion|spline|size|shapeParams|shapeKind|shape|mesh2d\.(?:geometry|source|deformation|spatialOperations)|style\.cornerRadius)(?:\.|$)/.test(path)
 }
 
 /** Read-only admission shared by commands and portable source validation.

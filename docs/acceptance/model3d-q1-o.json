@@ -1,0 +1,35 @@
+{
+  "date": "2026-11-28",
+  "branch": "codex/editor-v0.6.3",
+  "sourceCommit": "0cfdf0c55c40b7aa5d9a5c941dcdcdc05f21dc36",
+  "status": "accepted-Q1-O-experimental-native-profile",
+  "references": ["Main14.1–14.3p58–59,15.1–15.6p62–65", "ModifierM36/M37p22"],
+  "implementation": "Object-owned stable bone IDs, rigid rest/bind/pose and stored inverse bind; four-influence normalized LBS; sparse bind-space corrective targets with optional local-angle driver. Shared native stack preview/commands and existing Skeleton panel/projection adapter.",
+  "automated": [
+    { "command": "npm test -- --maxWorkers=4", "result": "passed", "files": 668, "tests": 4657, "seconds": 78.68 },
+    { "command": "npx tsc --noEmit --pretty false", "result": "passed" },
+    { "command": "npm run mcp:build", "result": "passed;three existing CJS import.meta warnings" },
+    { "command": "npm run compat:check -- --workspace /Users/nilayerol/developer/caamtscr", "result": "passed;unregistered packages unverified" },
+    { "command": "npm run build", "result": "passed" }
+  ],
+  "numerical": [
+    "Exact rest identity, rigid pose and common world placement applied once; immutable UV/material/topology; bone storage reorder preserves binding",
+    "Auto distance weights sum1 with at most4 influences; numeric replacement normalizes the remainder; unweighted vertex keeps rest/morphed position",
+    "Rest/topology changes require explicit rebind; cycles, singular inverse bind, stale vertex IDs, NaN and non-normalized weights rejected",
+    "Bind-space morph precedes LBS; additive targets and local angle driver endpoints; shared closed-component volume/collision guard",
+    "Subdivision→Skin native Undo/Redo, portable/draft/clone/Collapse/tangents; skeleton projection and explicit GLB baked-geometry conversion note"
+  ],
+  "browser": [
+    "Subdivision box→Rig Setup→Skin showed Root/Tip tree and projected heads/tails; Auto distance weights v0 Root.600/Tip.400",
+    "Tip poseZ25° localUndo0/Redo25; preview35° Esc retained25°; Corrective1 weight1/v0deltaX5cm/TipZ0–90 driver committed as one preview and Undo/Redo",
+    "RestTipX5cm disabled Commit with NeedsRebind; explicit RebindRest then Undo restored pose/rest/corrective",
+    "Addchild&bindRest created one stable Bone3; Undo removed it; removed active bone fallback unified before source commit",
+    "Export preflight reported baked mesh without native skeleton; CollapseAll/Undo retained recipe; mainUndo box8/12/6 then Redo Subdivision→Skin26/48/24",
+    "Portable save/reopen retained editable Tip25°, Corrective1/weight1/deltaX5cm/driver0–90; warning-free480×360 raster7972bytes visually inspected"
+  ],
+  "limits": [
+    "Experimental static native trial, not Q4 rig animation, IK/DQ or anatomical binding; no live bone animation or weight brush/locks",
+    "GLB bakes current posed mesh; editable bones/weights/morphs retained in Chorono JSON only; imported glTF skeleton flow unchanged",
+    "Advanced Mirror/Subdivision and combined performance/packaged Electron acceptance continue separately"
+  ]
+}

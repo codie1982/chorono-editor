@@ -13,6 +13,8 @@ export type TimelineProperty = 'position' | 'scale' | 'rotation' | 'opacity'
 interface Handlers {
   /** Suspend this host while a separate detail authoring surface owns shortcuts. */
   enabled?: boolean
+  /** Native panel windows share the 2D source and shortcut handlers. */
+  additionalDocuments?: readonly Document[]
   onUndo: () => void
   onRedo: () => void
   onPlayToggle: () => void
@@ -86,7 +88,7 @@ const TOOL_BY_ID: Record<string, ToolMode> = {
  */
 export function useKeyboard(handlers: Handlers) {
   const {
-    enabled = true,
+    enabled = true, additionalDocuments,
     onUndo, onRedo, onPlayToggle,
     onStepBack, onStepForward,
     onNudgeSelected,
@@ -178,7 +180,7 @@ export function useKeyboard(handlers: Handlers) {
       if (!id) return
       // A menu/dialog may own focus through a portal while a canvas node is
       // still the event target. Do not move source objects behind that scope.
-      if (hasVisibleKeyboardScope()) return
+      if (hasVisibleKeyboardScope() || (target.ownerDocument !== document && hasVisibleKeyboardScope(target.ownerDocument))) return
       // Native focused buttons own Space/Enter activation (for example Play).
       if (target.tagName === 'BUTTON' && (e.key === ' ' || e.key === 'Enter')) return
       const frameDirection = id.startsWith('global.playback.stepBack') ? 'previousFrame' : 'nextFrame'
@@ -195,10 +197,11 @@ export function useKeyboard(handlers: Handlers) {
       action()
     }
 
-    document.addEventListener('keydown', handleKeyDown)
-    return () => document.removeEventListener('keydown', handleKeyDown)
+    const documents = [document, ...(additionalDocuments ?? [])]
+    documents.forEach(doc => doc.addEventListener('keydown', handleKeyDown))
+    return () => documents.forEach(doc => doc.removeEventListener('keydown', handleKeyDown))
   }, [
-    enabled,
+    enabled, additionalDocuments,
     onUndo, onRedo, onPlayToggle,
     onStepBack, onStepForward,
     onNudgeSelected,

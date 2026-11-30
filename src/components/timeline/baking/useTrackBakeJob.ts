@@ -1,5 +1,6 @@
 'use client'
 
+import { editorBakeExecutor } from '@/lib/bake/editorBakeExecutor'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { EditorStateReturn } from '@/app/hooks/useEditorState'
 import type { BakeJobHandle, BakeJobSnapshot } from '@/lib/bake'
@@ -71,7 +72,7 @@ export function useTrackBakeJob(editor: EditorStateReturn): {
       tolerance: input.options.tolerance,
     })
     const adapter = new TrackBakeAdapter(input.source)
-    service.current ??= new BakeService({ concurrency: 1, maxQueued: 4 })
+    service.current ??= new BakeService({ executor: editorBakeExecutor })
     const next = service.current.createJob<TrackBakePreview>({
       kind: adapter.kind,
       label: `Bake ${input.target}`,

@@ -24,6 +24,9 @@ interface FileMenuProps {
   onOpenSceneJson: () => void
   onSaveSceneJson: () => void
   onExportRuntime: () => void
+  onExportLottie?: () => void
+  onExportDotLottie?: () => void
+  onExportAfterEffects?: () => void
   /** BL-80 — open the raster image export dialog (PNG / WEBP / JPEG). */
   onExportImage?:  () => void
   /** BL-84 — open the SVG (vector) export dialog. */
@@ -34,6 +37,7 @@ interface FileMenuProps {
   onRender?: () => void
   /** Standalone self-playing HTML (CDN runtime + embedded scene). */
   onExportHtml?:   () => void
+  onExportWebPlayer?: () => void
   onCopySceneJson: () => void
   onShowShortcuts: () => void
   /** Manually reopens the current release notes; startup display remains one-time. */

@@ -1,7 +1,8 @@
 import { createOffscreen } from '../OffscreenCanvasCache'
 import { editorResourceBudget, type ResourceAllocator, type ResourceReservation } from '@/lib/resources/budget'
+import { createExtendedCanvasContext } from '../color/ExtendedCanvas'
 
-/** Read-only counters for this pool's RGBA8 pixel reservations, not process/GPU RAM. */
+/** Read-only counters for this pool's pixel reservations. */
 export interface CanvasSurfacePoolSnapshot {
   maxBytes: number
   residentBytes: number
@@ -29,8 +30,10 @@ export interface CanvasSurfaceProvider {
 }
 
 export interface CanvasSurfacePoolOptions {
-  /** Shared retained + active RGBA8 estimate. Defaults to 128 MiB (four 4K surfaces). */
+  /** Shared retained + active pixel estimate. Defaults to 128 MiB. */
   maxBytes?: number
+  /** Request float16 scratch surfaces for an extended-range compositor. */
+  extendedRange?: boolean
   /** Idle surfaces expire without driving a render loop. Defaults to 2 seconds. */
   maxIdleMs?: number
   /** Synchronous allocator; injection permits platform-independent lifecycle tests. */
@@ -75,6 +78,7 @@ export class CanvasSurfacePool extends EventTarget implements CanvasSurfaceProvi
   private readonly maxIdleMs: number
   private readonly createCanvas: NonNullable<CanvasSurfacePoolOptions['createCanvas']>
   private readonly budget?: ResourceAllocator
+  private readonly extendedRange: boolean
   private readonly idle = new Map<HTMLCanvasElement, Surface>()
   private readonly active = new Set<Surface>()
   private residentBytes = 0
@@ -97,6 +101,7 @@ export class CanvasSurfacePool extends EventTarget implements CanvasSurfaceProvi
     }
     this.createCanvas = options.createCanvas ?? ((width, height) => createOffscreen(width, height))
     this.budget = options.budget
+    this.extendedRange = options.extendedRange ?? false
   }
 
   /**
@@ -107,7 +112,7 @@ export class CanvasSurfacePool extends EventTarget implements CanvasSurfaceProvi
    */
   acquire(width: number, height: number): CanvasSurfaceLease {
     if (this.disposed) throw new Error('Canvas surface pool is disposed.')
-    const bytes = width * height * 4
+    const bytes = width * height * (this.extendedRange ? 8 : 4)
     if (![width, height, bytes].every(Number.isSafeInteger) || width <= 0 || height <= 0) {
       throw new RangeError('Canvas surface dimensions must be positive safe integers.')
     }
@@ -142,7 +147,7 @@ export class CanvasSurfacePool extends EventTarget implements CanvasSurfaceProvi
       let canvas: HTMLCanvasElement | undefined
       try {
         canvas = this.createCanvas(width, height)
-        const context = canvas.getContext('2d')
+        const context = this.extendedRange ? createExtendedCanvasContext(canvas) : canvas.getContext('2d')
         if (!context) throw new Error('Failed to acquire a scratch Canvas2D context.')
         if (this.disposed) throw new Error('Canvas surface pool is disposed.')
         surface = { canvas, context, width, height, bytes, releasedAt: 0, reservation }

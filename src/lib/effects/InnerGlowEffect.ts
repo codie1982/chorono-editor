@@ -23,6 +23,9 @@ export interface InnerGlowEffectDefinition extends EffectDefinition {
 export const innerGlowEffect: EffectPlugin<InnerGlowEffectDefinition> = {
   type: 'innerGlow',
   alphaSafe: true,
+  toBacking: (effect, backing) => ({ ...effect, params: { ...effect.params,
+    radius: (effect.params.radius ?? 8) * (backing.scaleX + backing.scaleY) / 2,
+  } }),
   apply: withEffectSurfaces<InnerGlowEffectDefinition>((input, effect, surfaces) => {
     const { color = '#FFFFFF', radius = 8, intensity = 0.8 } = effect.params
     const W = input.width

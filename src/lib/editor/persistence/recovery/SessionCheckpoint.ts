@@ -7,6 +7,7 @@ import { encodeHistory, type HistoryGraph } from '../../history/HistoryGraph'
 import { historyAssets } from '../../session/SessionProject'
 import { HistorySourceView } from '../../history/HistorySourceView'
 import { SESSION_INDEX_PREFIX } from '../../session/sessionIdentity'
+import { encodeProject2DWorkspace, type Project2DWorkspaceData } from '../../session/Project2DWorkspaceData'
 
 export interface SessionCheckpoint {
   version: 1 | 2
@@ -18,6 +19,7 @@ export interface SessionCheckpoint {
   sessionId?: string
   slotId?: string
   history?: HistoryGraph
+  workspace2D?: Project2DWorkspaceData
 }
 export const JOURNAL_PREFIX = 'chorono.editor-recovery.v1.'
 export const LATEST_KEY = `${JOURNAL_PREFIX}latest`
@@ -44,6 +46,7 @@ export function decodeCheckpoint(value: unknown): SessionCheckpoint | null {
     || record.assetUrls.some(url => typeof url !== 'string' || !url.startsWith('blob:'))) return null
   parseSceneJson(record.json, true)
   if (record.history) measureJson(record.history, { maxBytes: 16 * 1024 ** 2, maxChars: 16 * 1024 ** 2, maxNodes: 1000000 })
+  if (record.workspace2D) measureJson(record.workspace2D, { maxBytes: 32 * 1024 ** 2, maxChars: 32 * 1024 ** 2, maxNodes: 1000000 })
   return record as SessionCheckpoint
 }
 
@@ -56,12 +59,15 @@ export function writeSessionJournal(storage: Pick<Storage, 'setItem'> | null, re
   if (!storage || (history ? historyAssets(history) : scene.assets).some(asset => asset.url.startsWith('blob:'))) return false
   const view = history ? new HistorySourceView().get(scene) : sceneSourceData(scene)
   let graph: HistoryGraph | undefined
+  let workspace2D: Project2DWorkspaceData | undefined
   try {
     graph = history ? encodeHistory(history, JOURNAL_CHARS / 4) : undefined
-    measureJson({ source: view, history: graph }, { maxChars: JOURNAL_CHARS, maxBytes: JOURNAL_CHARS * 3 })
+    workspace2D = history?.workspace2D && encodeProject2DWorkspace(history.workspace2D)
+    measureJson({ source: view, history: graph, workspace2D }, { maxChars: JOURNAL_CHARS, maxBytes: JOURNAL_CHARS * 3 })
   }
   catch (error) { if (error instanceof RangeError) return false; throw error }
-  storage.setItem(JOURNAL_PREFIX + record.id, JSON.stringify({ ...record, ...(graph ? { version: 2, history: graph } : {}), json: JSON.stringify(view), assetUrls: [] }))
+  if (workspace2D && (graph!.past.length !== history!.past.length || graph!.future.length !== history!.future.length)) return false
+  storage.setItem(JOURNAL_PREFIX + record.id, JSON.stringify({ ...record, ...(graph ? { version: 2, history: graph } : {}), ...(workspace2D ? { workspace2D } : {}), json: JSON.stringify(view), assetUrls: [] }))
   writeSessionManifest(storage, record)
   return !history || graph!.past.length === history.past.length && graph!.future.length === history.future.length
 }

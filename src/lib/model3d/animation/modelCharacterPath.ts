@@ -1,0 +1,58 @@
+import type { Layer } from '../../types'
+import type { ModelContentInstance } from '../content/types'
+import { FACE_CHANNELS, type FaceChannel, type ModelFaceSettings } from '../face/modelFaceSource'
+import { readPropertyPath } from '../../scene/properties/readPropertyPath'
+import { writePropertyPath } from '../../scene/properties/writePropertyPath'
+
+/** The private quaternion target addresses one imported bone's local offset. */
+export const modelJointRotationPath = (instanceId: string, boneId: string) =>
+  `model3d.content.instances.${instanceId}.jointRotations.${boneId}` as const
+
+/** Stable role path. The .L/.R suffix is part of the serialized value key. */
+export const modelFaceValuePath = (instanceId: string, channel: FaceChannel) =>
+  `model3d.content.instances.${instanceId}.face.values.${channel}` as const
+
+/** Recognize a supported face role without relaxing the general path parser. */
+export function modelFaceAddress(path: string): { instanceId: string; channel: FaceChannel; root: string } | undefined {
+  const match = /^(model3d\.content\.instances\.([^.]+)\.face\.values)\.(.+)$/.exec(path)
+  if (!match) return
+  const channel = FACE_CHANNELS.find(name => name === match[3])
+  if (channel) return { instanceId: match[2], channel, root: match[1] }
+}
+
+/** Adapt exact A4 source keys with .L/.R suffixes for render materialization. */
+export function modelRenderPropertyParts(path: string): string[] {
+  const face = modelFaceAddress(path)
+  return face ? [...face.root.split('.'), face.channel] : path.split('.')
+}
+
+/** Return roles that currently have valid binding slots, in UI display order. */
+export function boundModelFaceChannels(face?: ModelFaceSettings): readonly FaceChannel[] {
+  if (!face) return []
+  return FACE_CHANNELS.filter(channel => {
+    if (channel === 'jawOpen') return !!face.jaw
+    if (channel === 'eyeLookX' || channel === 'eyeLookY') return !!(face.eyes?.leftId || face.eyes?.rightId)
+    return !!face.morphs[channel]
+  })
+}
+
+/** Exact registered character leaves for the already-bound imported instance. */
+export function modelCharacterPaths(instanceId: string, instance: ModelContentInstance): string[] {
+  return [...Object.keys(instance.jointRotations ?? {}).map(id => modelJointRotationPath(instanceId, id)),
+    ...boundModelFaceChannels(instance.face).map(channel => modelFaceValuePath(instanceId, channel))]
+}
+
+/** Read a literal A4 value key or a regular model channel; never creates data. */
+export function readModelCharacterValue(layer: Layer, path: string): unknown {
+  const face = modelFaceAddress(path)
+  return face ? layer.model3d?.content?.instances[face.instanceId]?.face?.values[face.channel] : readPropertyPath(layer, path)
+}
+
+/** Copy a face values record without restructuring existing portable files. */
+export function writeModelCharacterValue(layer: Layer, path: string, value: unknown): Layer {
+  const face = modelFaceAddress(path)
+  if (!face) return writePropertyPath(layer, path, value)
+  const values = layer.model3d?.content?.instances[face.instanceId]?.face?.values
+  if (!values || values[face.channel] === value) return layer
+  return writePropertyPath(layer, face.root, { ...values, [face.channel]: value })
+}

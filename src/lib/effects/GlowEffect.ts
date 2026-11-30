@@ -42,6 +42,9 @@ function blurGlow(glow: HTMLCanvasElement, radius: number, surfaces: CanvasSurfa
 export const glowEffect: EffectPlugin<GlowEffectDefinition> = {
   type: 'glow',
   alphaSafe: true,
+  toBacking: (effect, backing) => ({ ...effect, params: { ...effect.params,
+    radius: (effect.params.radius ?? 8) * (backing.scaleX + backing.scaleY) / 2,
+  } }),
   regionPadding: effect => (effect.params.radius ?? 8) > 0 && !gpuImageEffects.supportsRegionBlur()
     ? null : gaussianRegionPadding(effect.params.radius ?? 8),
   apply: withEffectSurfaces<GlowEffectDefinition>((input, effect, surfaces) => {

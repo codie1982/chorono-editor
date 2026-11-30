@@ -17,6 +17,9 @@ import type { SnapResult, SnapRect, Vec2 } from './SnapCandidate'
 import { snapRect as resolveTargets } from './AlignmentGuides'
 import { validGridSpacing, gridSnappingEnabled } from './gridSettings'
 import { nearestSplineVertex } from './splineVertexSnap'
+import { snapIncrement as snapToStep } from './snapIncrement'
+
+export const DEFAULT_SNAP_RADIUS_PX = 12
 
 /** Engine settings — mirrors useSnapSettings hook, decoupled from React. */
 export interface SnapEngineSettings {
@@ -36,12 +39,6 @@ export interface SnapEngineSettings {
   grid:  { sizePx: number; subdivisions?: number; visible?: boolean }
   angle: { enabled: boolean; stepDeg: number }
   scale: { enabled: boolean; stepPercent: number }
-}
-
-/** Round a value to the nearest multiple of `step`. Returns input when step ≤ 0. */
-function snapToStep(v: number, step: number): number {
-  if (!Number.isFinite(step) || step <= 0) return v
-  return Math.round(v / step) * step
 }
 
 /** No-op result for when snap is disabled — keeps the call site branch-free. */
@@ -66,7 +63,7 @@ export class SnapEngine {
    * Resolve all enabled geometric targets together, independently per axis.
    * Nearest distance wins inside a constant screen-pixel radius. Exact ties
    * prefer custom guides, parent bounds, ordinary bounds/centers, then grid.
-   * Grid aligns the source origin to the same zero-origin composition lattice
+   * Raster callers can omit source-center anchors. Grid aligns the source origin to the same zero-origin composition lattice
    * drawn in the viewport. Pixel rounding is fallback only, preserving exact
    * fractional edge/grid hits. No target can overwrite an earlier axis winner.
    */
@@ -82,7 +79,7 @@ export class SnapEngine {
       { axis: 'h', position: snapToStep(rect.y, s.grid.sizePx), source: 'grid', originOnly: true })
     const zoom = ctx.zoom && Number.isFinite(ctx.zoom) && ctx.zoom > 0 ? ctx.zoom : 1
     const radius = this.radiusWorld(zoom)
-    const resolved = resolveTargets(rect, targets, radius), guides = resolved.guides
+    const resolved = resolveTargets(rect, targets, radius, ctx.includeCenterAnchors), guides = resolved.guides
     let nx = resolved.x, ny = resolved.y
     if (s.targets.pixel) {
       if (!guides.some(g => g.axis === 'v')) { nx = Math.round(nx); guides.push({ axis: 'v', position: nx, source: 'pixel' }) }

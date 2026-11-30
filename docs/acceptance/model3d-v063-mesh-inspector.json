@@ -1,0 +1,78 @@
+{
+  "dateLocal": "2026-11-28",
+  "branch": "codex/editor-v0.6.3",
+  "candidate": "250af53a5411a1fb9a8b2587ad38f7b9a385976c",
+  "status": "modeling-ui-passed",
+  "scope": [
+    "Contextual Edit Mesh controls and topology",
+    "Inspectable modifier evaluation order and row actions",
+    "Keyboard tabs and explicit preview actions",
+    "Lathe profile chooser eligibility"
+  ],
+  "handbookReferences": {
+    "main": "§4.1–4.4, pages 11–13",
+    "editModifier": "§4 and §9, pages 6 and 11"
+  },
+  "checks": {
+    "integratedRegressionBeforeVisualLayeringFix": {
+      "codeCommit": "6fc9ba9eb5d930ea008365c878140331b9ce024e",
+      "filesPassed": 672,
+      "testsPassed": 4870
+    },
+    "focusedTestsOnCandidate": {
+      "filesPassed": 2,
+      "testsPassed": 4
+    },
+    "mcpBuild": "passed",
+    "productionAndDesktopBuild": "passed",
+    "standalonePackagingTest": "passed",
+    "browser": "Contextual actions, linked tabs, Esc preview cancellation, reordering with Undo/Redo, Apply, portable raster",
+    "packagedInspector": {
+      "result": "passed",
+      "version": "0.6.3",
+      "windowSizes": [
+        [
+          1440,
+          900
+        ],
+        [
+          1280,
+          800
+        ],
+        [
+          820,
+          560
+        ]
+      ],
+      "checks": [
+        "Component editing",
+        "Preview tab and mode lock",
+        "Keyboard navigation",
+        "Pointer hit on visible Cancel edge",
+        "No horizontal overflow"
+      ]
+    },
+    "packagedModeling": {
+      "result": "passed",
+      "scenes": 11,
+      "includes": [
+        "Undo/Redo",
+        "Portable save/open",
+        "UV1/material GLB",
+        "2D raster"
+      ],
+      "report": "/private/tmp/chorono-v063-mesh-ui-desktop/modeling-smoke.json"
+    },
+    "generalDesktopSmoke": {
+      "result": "blocked at integrated video check before Modeling",
+      "detail": "Timed out waiting for the AVFoundation H.264 status in Render Settings. The prior 0.6.3 package built from cb097f5a reproduced identical output.",
+      "candidateLog": "/private/tmp/mesh-ui-full-smoke.log",
+      "baselineLog": "/private/tmp/mesh-ui-baseline-full-smoke.log"
+    }
+  },
+  "screenshots": [
+    "/private/tmp/chorono-v063-mesh-ui-desktop/inspector-edit-mesh.png",
+    "/private/tmp/chorono-v063-mesh-ui-desktop/inspector-modifier-preview.png",
+    "/private/tmp/chorono-v063-mesh-ui-desktop/inspector-modifiers-820.png"
+  ]
+}

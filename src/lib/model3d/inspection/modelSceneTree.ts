@@ -1,12 +1,14 @@
+import { SHAPE_SELECTION_INSTANCE } from '../modeling/creation/nativeShapeSource'
 import type { Model3DData, Model3DResource } from '../types'
 import type { ModelContentInstance, ModelInventory, ModelNodeInfo } from '../content/types'
 import type { ModelResourceLookup, ModelSelection } from './types'
 import { modelSelectionKey } from './modelSelection'
 import { PRIMITIVE_SELECTION_INSTANCE } from '../modeling/poly/primitiveSource'
 import { SCENE_OBJECT_SELECTION_INSTANCE } from '../source/modelSceneObjects'
+import { boundMaterialId } from '../material/importedMaterialBindings'
 
-export type ModelSceneTreeKind = 'scene' | 'collection' | 'instance' | 'node' | 'primitive' | 'camera' | 'light' | 'geometry' | 'material' | 'placeholder'
-export type ModelTreeVisibility = { kind: 'instance' | 'node' | 'primitive' | 'camera' | 'light'; instanceId: string; nodeId?: string; visible: boolean; frozen?: boolean; renderable?: boolean }
+export type ModelSceneTreeKind = 'scene' | 'collection' | 'instance' | 'node' | 'primitive' | 'shape' | 'camera' | 'light' | 'geometry' | 'material' | 'placeholder'
+export type ModelTreeVisibility = { kind: 'instance' | 'node' | 'primitive' | 'shape' | 'camera' | 'light'; instanceId: string; nodeId?: string; visible: boolean; frozen?: boolean; renderable?: boolean }
 export interface ModelSceneTreeItem {
   id: string; name: string; kind: ModelSceneTreeKind
   detail?: string; selection?: ModelSelection; inspect?: 'material'
@@ -48,6 +50,10 @@ export function buildModelSceneTree(name: string, data: Model3DData, primary: Mo
       ] }); primitives.set(object.geometry.kind, group)
   }
   for (const [kind, objects] of Array.from(primitives)) children.push({ id: `group:${kind}`, name: `${kind[0].toUpperCase()}${kind.slice(1)} objects`, kind: 'collection', children: objects })
+  if (data.shapes?.objects.length) children.push({ id: 'group:shapes', name: 'Shapes', kind: 'collection', children: data.shapes.objects.map(o => ({
+    id: `shape:${o.id}`, name: o.name, kind: 'shape', detail: `${o.kind} curve`, selection: { instanceId: SHAPE_SELECTION_INSTANCE, nodeId: o.id },
+    visibility: { kind: 'shape', instanceId: SHAPE_SELECTION_INSTANCE, nodeId: o.id, visible: o.visible !== false, frozen: o.frozen === true, renderable: o.renderable !== false }, children: [],
+  })) })
   for (const kind of ['camera', 'light'] as const) {
     const objects = (data.sceneObjects?.objects ?? []).filter(object => object.kind === kind)
     if (objects.length) children.push({ id: `group:${kind}s`, name: kind === 'camera' ? 'Cameras' : 'Lights', kind: 'collection',
@@ -87,8 +93,11 @@ function importedNodes(instanceId: string, inventory: ModelInventory, instance?:
     visited.add(info.id)
     const selection = { instanceId, nodeId: info.id }
     const nested = (children.get(info.id) ?? []).map(child => build(child, depth + 1)).filter((child): child is ModelSceneTreeItem => !!child)
-    if (/mesh/i.test(info.kind)) nested.push({ id: `node:${instanceId}:${info.id}:geometry`, name: 'Mesh data', kind: 'geometry', selection,
-      children: info.materialIds.map(id => ({ id: `node:${instanceId}:${info.id}:material:${id}`, name: `Material ${id}`, kind: 'material', selection, inspect: 'material', children: [] })) })
+    const direct = inventory.materialSlots?.[info.id]
+    if (direct?.length || /mesh/i.test(info.kind)) nested.push({ id: `node:${instanceId}:${info.id}:geometry`, name: 'Mesh data', kind: 'geometry', selection,
+      children: (direct?.map(slot => ({ key: slot.id, id: boundMaterialId(instance, info.id, slot) })) ?? info.materialIds.map(id => ({ key: id, id })))
+        .map(({ key, id }) => ({ id: `node:${instanceId}:${info.id}:material:${key}`,
+          name: instance?.materialAssets?.[id]?.name ?? inventory.materialNames?.[id] ?? `Material ${id}`, kind: 'material', selection, inspect: 'material', children: [] })) })
     const pose = instance?.nodes[info.id]
     return { id: `node:${instanceId}:${info.id}`, name: pose?.name ?? info.name, kind: 'node', detail: info.kind, selection,
       visibility: { kind: 'node', instanceId, nodeId: info.id, visible: pose?.visible ?? info.visible,

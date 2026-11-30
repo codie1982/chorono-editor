@@ -1,3 +1,4 @@
+import { modelFaceAddress, modelJointRotationPath } from './modelCharacterPath'
 import type { ModelSelection } from '../inspection/types'
 import type { Model3DData } from '../types'
 import { PRIMITIVE_SELECTION_INSTANCE } from '../modeling/poly/primitiveSource'
@@ -17,6 +18,8 @@ export function modelTrackBelongsToSelection(target: string, selection?: ModelSe
   const path = modelPathFromTrack(target)
   if (!path) return false
   if (!selection) return true
+  if (path === modelJointRotationPath(selection.instanceId, selection.nodeId)
+    || modelFaceAddress(path)?.instanceId === selection.instanceId) return true
   return path.startsWith(selection.instanceId === PRIMITIVE_SELECTION_INSTANCE
     ? `model3d.modeling.objectsById.${selection.nodeId}.`
     : `model3d.content.instances.${selection.instanceId}.nodes.${selection.nodeId}.`)
@@ -29,5 +32,5 @@ export function modelSelectionName(data: Model3DData | undefined, selection?: Mo
     return data?.modeling?.objects.find(item => item.id === selection.nodeId)?.name ?? null
   const instance = data?.content?.instances[selection.instanceId]
   const node = instance?.nodes[selection.nodeId]
-  return node ? `${instance.name} / ${node.name}` : null
+  return node ? `${instance.name} / ${node.name ?? selection.nodeId}` : null
 }

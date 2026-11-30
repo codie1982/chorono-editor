@@ -17,6 +17,7 @@ import { Matrix2D } from '@/lib/geometry/Matrix2D'
 import { materializeLayerOverrides } from './materializeOverrides'
 import { resolveInstanceLayer } from '@/lib/clone/InstanceResolver'
 import type { LayerLookup } from '@/lib/scene/LayerIndex'
+import { depth25dFrame } from '../depth25d'
 
 export interface DisplayTransform {
   x: number
@@ -27,7 +28,8 @@ export interface DisplayTransform {
 }
 
 /**
- * Resolve the on-screen transform a layer is currently rendered at.
+ * Resolve unprojected planar placement. The public display wrapper below adds
+ * optional 2.5D perspective afterwards; path-space calculations stay planar.
  * Optional lookup must match scene.layers for this evaluated frame. The
  * recursion's visiting set remains shared, preserving parent/follow cycle
  * behavior. Legacy callers without a lookup retain linear source searches.
@@ -40,7 +42,7 @@ export interface DisplayTransform {
  *      `followPath.progress` keyframe track — seeded 0 → 1 by
  *      `assignMotionPathToLayer` on assign, fully editable on the timeline)
  */
-export function resolveDisplayTransform(
+export function resolvePlanarDisplayTransform(
   layer:    Layer,
   scene:    ChronoScene,
   timeMs:   number,
@@ -129,11 +131,38 @@ function pathWorldMatrix(layer: Layer, scene: ChronoScene, timeMs: number, overr
   }
   let matrix = Matrix2D.identity()
   for (const item of chain) {
-    const display = resolveDisplayTransform(item, scene, timeMs, overrides, visiting, lookup)
+    const display = resolvePlanarDisplayTransform(item, scene, timeMs, overrides, visiting, lookup)
     const anchorX = getLayerValue(overrides, item.id, 'transform.anchorX', item.transform.anchorX)
     const anchorY = getLayerValue(overrides, item.id, 'transform.anchorY', item.transform.anchorY)
     matrix = matrix.translate(display.x + anchorX, display.y + anchorY).rotate(display.rotationDeg)
       .scale(display.scaleX, display.scaleY).translate(-anchorX, -anchorY)
   }
   return matrix
+}
+
+/** Optional camera correction in parent-local coordinates, kept distinct from
+ * authored affine transforms. The callback evaluates unprojected parent math;
+ * path following and rig evaluation continue to operate in the original plane. */
+export function resolveLayerProjectionMatrix(layer: Layer, scene: ChronoScene, timeMs: number,
+  overrides: OverrideMap, lookup?: LayerLookup): Matrix2D {
+  const frame = depth25dFrame(scene, overrides)
+  if (!frame) return Matrix2D.identity()
+  return frame.localProjection(layer, () => {
+    const parent = layer.parentId ? (lookup ? lookup.get(layer.parentId) : scene.layers.find(item => item.id === layer.parentId)) : undefined
+    return parent ? pathWorldMatrix(parent, scene, timeMs, overrides, new Set(), lookup) : Matrix2D.identity()
+  })
+}
+
+/** Display-only TRS: planar animation/path placement followed by the optional
+ * Z camera projection. Flat scenes return the original planar calculation.
+ * Never write these projected values into saved transforms or animation keys. */
+export function resolveDisplayTransform(layer: Layer, scene: ChronoScene, timeMs: number,
+  overrides: OverrideMap, visiting = new Set<string>(), lookup?: LayerLookup): DisplayTransform {
+  const base = resolvePlanarDisplayTransform(layer, scene, timeMs, overrides, visiting, lookup)
+  if (!scene.composition?.depth25d?.enabled || scene.composition.depth25d.schemaVersion === 2 || layer.camera25d) return base
+  const correction = resolveLayerProjectionMatrix(layer, scene, timeMs, overrides, lookup)
+  const ax = getLayerValue(overrides, layer.id, 'transform.anchorX', layer.transform.anchorX)
+  const ay = getLayerValue(overrides, layer.id, 'transform.anchorY', layer.transform.anchorY)
+  const pivot = correction.applyToPoint({ x: base.x + ax, y: base.y + ay })
+  return { ...base, x: pivot.x - ax, y: pivot.y - ay, scaleX: base.scaleX * correction.a, scaleY: base.scaleY * correction.d }
 }

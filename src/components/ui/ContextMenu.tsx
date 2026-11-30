@@ -3,6 +3,7 @@ import {
   useEffect, useRef, useState, useCallback, type ReactNode,
 } from 'react'
 import { createPortal } from 'react-dom'
+import { usePanelOwnerDocument } from './panelOwnerDocument'
 import { placeContextMenu } from './ContextMenuPlacement'
 
 // ── Menu item types ─────────────────────────────────────────────────────────
@@ -23,6 +24,8 @@ export interface MenuActionItem {
   disabled?: boolean
   /** Explain a capability/ownership restriction without widening the menu label. */
   disabledReason?: string
+  /** Optional screen-reader description for an enabled command. */
+  description?: string
   /** Optional small leading icon — anything renderable. */
   icon?:     ReactNode
   onSelect:  () => void
@@ -47,6 +50,11 @@ interface ContextMenuProps {
   y: number
   items: MenuItem[]
   onClose: () => void
+  label?: string
+  /** Focus the first enabled action when invoked from the keyboard. */
+  autoFocus?: boolean
+  /** Opt into a native dialog host so the menu stays in its active top layer. */
+  portalTarget?: HTMLElement | null
 }
 
 /**
@@ -61,12 +69,12 @@ interface ContextMenuProps {
  *   • Submenus open on hover (with a short close-delay so the user can
  *     reach the submenu without it closing on transit) and on click
  */
-export default function ContextMenu({ x, y, items, onClose }: ContextMenuProps) {
-  // Render nothing during SSR / before document is available
-  if (typeof document === 'undefined') return null
+export default function ContextMenu({ x, y, items, onClose, label, autoFocus, portalTarget }: ContextMenuProps) {
+  const doc = usePanelOwnerDocument()
+  if (!doc) return null
   return createPortal(
-    <MenuLayer x={x} y={y} items={items} onClose={onClose} root />,
-    document.body,
+    <MenuLayer x={x} y={y} items={items} onClose={onClose} label={label} autoFocus={autoFocus} root />,
+    portalTarget ?? doc.body,
   )
 }
 
@@ -79,23 +87,28 @@ interface LayerProps {
   parentLeft?: number
   items: MenuItem[]
   onClose: () => void
+  autoFocus?: boolean
   /** True only for the outermost menu — drives the global click/escape listeners. */
   root?: boolean
+  label?: string
   /** Provided by a parent MenuLayer to its child submenu. The child invokes
    *  it whenever its pointer/focus state changes (self OR descendant).
    *  Parent treats `true` as "submenu is alive — don't
    *  close me". */
   reportHover?: (hovered: boolean) => void
+  onBack?: () => void
 }
 
 const SUBMENU_CLOSE_DELAY_MS = 220   // grace window after losing hover
 
 function MenuLayer({
-  x, y, parentLeft, items, onClose, root, reportHover,
+  x, y, parentLeft, items, onClose, autoFocus, root, label, reportHover, onBack,
 }: LayerProps) {
   const ref = useRef<HTMLDivElement>(null)
   /** Which submenu item is currently expanded (by index in `items`). */
   const [openSub, setOpenSub] = useState<number | null>(null)
+  const [focusSub, setFocusSub] = useState(false)
+  const subTrigger = useRef<HTMLButtonElement | null>(null)
   /** Submenu anchor rect — used to position the sub-menu next to the parent row. */
   const [subAnchor, setSubAnchor] = useState<DOMRect | null>(null)
   /** True while cursor is anywhere inside THIS layer's div. */
@@ -106,6 +119,13 @@ function MenuLayer({
   const [childHovered, setChildHovered] = useState(false)
   /** Adjusted position after flip-on-overflow measurement. */
   const [pos, setPos] = useState<{ left: number; top: number }>({ left: x, top: y })
+  useEffect(() => {
+    if (autoFocus) {
+      const first = ref.current?.querySelector<HTMLButtonElement>('button[role="menuitem"]:not(:disabled)')
+      const target = first ?? (label ? ref.current : null)
+      target?.focus({ preventScroll: true })
+    }
+  }, [autoFocus, label])
 
   // ── Hover-driven submenu auto-close ────────────────────────────────────
   // Replaces the prior timer-juggling between parent/child layers. The new
@@ -133,28 +153,37 @@ function MenuLayer({
   useEffect(() => {
     const el = ref.current
     if (!el) return
-    const r  = el.getBoundingClientRect()
+    const r = el.getBoundingClientRect()
+    const viewport = el.ownerDocument.defaultView
+    if (!viewport) return
     setPos(placeContextMenu({ x, y, parentLeft, width: r.width, height: r.height,
-      viewportWidth: window.innerWidth, viewportHeight: window.innerHeight }))
+      viewportWidth: viewport.innerWidth, viewportHeight: viewport.innerHeight }))
   }, [x, y, parentLeft])
 
   // ── Global listeners (root only): click-outside + Escape ─────────────────
   useEffect(() => {
-    if (!root) return
+    const viewport = ref.current?.ownerDocument.defaultView
+    if (!root || !viewport) return
     const onDown = (e: MouseEvent) => {
       // Walk both the parent menu DOM and any open submenu's DOM. Because
       // submenus are sibling MenuLayers we can't use ref.contains alone —
       // delegate to the data-attribute walk.
       if (!isInsideAnyMenu(e.target as Node)) onClose()
     }
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
-    window.addEventListener('mousedown', onDown, true)
-    window.addEventListener('contextmenu', onDown, true)
-    window.addEventListener('keydown', onKey)
+    // The detail workspace stops bubbling keys. Consume Escape before it can
+    // act on the underlying draft, including when the mouse-opened menu lacks focus.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return
+      e.preventDefault()
+      onClose()
+    }
+    viewport.addEventListener('mousedown', onDown, true)
+    viewport.addEventListener('contextmenu', onDown, true)
+    viewport.addEventListener('keydown', onKey, true)
     return () => {
-      window.removeEventListener('mousedown', onDown, true)
-      window.removeEventListener('contextmenu', onDown, true)
-      window.removeEventListener('keydown', onKey)
+      viewport.removeEventListener('mousedown', onDown, true)
+      viewport.removeEventListener('contextmenu', onDown, true)
+      viewport.removeEventListener('keydown', onKey, true)
     }
   }, [root, onClose])
 
@@ -164,8 +193,10 @@ function MenuLayer({
    *  see they're now on a non-submenu row — no timer needed because we
    *  know they've moved to a sibling action, not in transit).
    *  Cancelled by selfHovered going false → effect-driven close. */
-  const handleRowEnter = (i: number, item: MenuItem, rowEl: HTMLElement) => {
+  const handleRowEnter = (i: number, item: MenuItem, rowEl: HTMLButtonElement) => {
     if (item.kind === 'submenu' && !item.disabled) {
+      subTrigger.current = rowEl
+      setFocusSub(false)
       setOpenSub(i)
       setSubAnchor(rowEl.getBoundingClientRect())
     } else if (item.kind === 'action' && openSub != null && openSub !== i) {
@@ -183,12 +214,31 @@ function MenuLayer({
       <div
         ref={ref}
         role="menu"
+        aria-label={label}
+        tabIndex={label ? -1 : undefined}
         data-context-menu="true"
         className="fixed z-[9999] min-w-[220px] py-1 rounded-md
                    bg-gray-900 border border-gray-700 shadow-2xl text-gray-200
                    select-none"
         style={{ left: pos.left, top: pos.top }}
         onContextMenu={(e) => e.preventDefault()}
+        onKeyDown={event => {
+          if (event.key === 'ArrowLeft' && onBack) {
+            event.preventDefault()
+            event.stopPropagation()
+            onBack()
+            return
+          }
+          if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
+          const rows = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]:not(:disabled)'))
+          if (!rows.length) return
+          const index = rows.indexOf(event.target as HTMLButtonElement)
+          const next = event.key === 'Home' ? 0 : event.key === 'End' ? rows.length - 1
+            : (index + rows.length + (event.key === 'ArrowUp' ? -1 : 1)) % rows.length
+          event.preventDefault()
+          event.stopPropagation()
+          rows[next].focus()
+        }}
         onMouseLeave={handleLeaveLayer}
         onMouseEnter={handleEnterLayer}
         onFocusCapture={() => setSelfFocused(true)}
@@ -196,6 +246,7 @@ function MenuLayer({
           if (!event.currentTarget.contains(event.relatedTarget)) setSelfFocused(false)
         }}
       >
+        {label && root && <div className="px-3 py-2 text-xs font-semibold text-gray-300">{label}</div>}
         {items.map((item, i) => {
           if (item.kind === 'separator') {
             return <div key={`sep-${i}`} className="my-1 h-px bg-gray-800" />
@@ -206,14 +257,16 @@ function MenuLayer({
               key={`row-${i}-${item.label}`}
               item={item}
               isOpen={isOpen}
-              onEnter={(e) => handleRowEnter(i, item, e.currentTarget as HTMLElement)}
-              onActivate={row => {
+              onEnter={(e) => handleRowEnter(i, item, e.currentTarget)}
+              onActivate={(row, fromKeyboard) => {
                 if (item.kind === 'action' && !item.disabled) {
                   item.onSelect()
                   onClose()
                 } else if (item.kind === 'submenu' && !item.disabled) {
                   // Pointer entry may already have opened this submenu. Keep
                   // click/Enter idempotently open and anchor keyboard activation.
+                  subTrigger.current = row
+                  setFocusSub(fromKeyboard)
                   setSubAnchor(row.getBoundingClientRect())
                   setOpenSub(i)
                 }
@@ -234,8 +287,15 @@ function MenuLayer({
           y={subAnchor.top}
           parentLeft={subAnchor.left}
           items={(items[openSub] as MenuSubmenuItem).items}
+          label={label ? (items[openSub] as MenuSubmenuItem).label : undefined}
           onClose={onClose}
+          autoFocus={focusSub}
           reportHover={setChildHovered}
+          onBack={() => {
+            setOpenSub(null)
+            setChildHovered(false)
+            subTrigger.current?.focus()
+          }}
         />
       )}
     </>
@@ -250,7 +310,7 @@ function Row({ item, isOpen, onEnter, onActivate }: {
   item:       MenuActionItem | MenuSubmenuItem
   isOpen:     boolean
   onEnter:    (e: React.MouseEvent<HTMLButtonElement>) => void
-  onActivate: (row: HTMLElement) => void
+  onActivate: (row: HTMLButtonElement, fromKeyboard: boolean) => void
 }) {
   const disabled = item.disabled === true
   // Theme: idle = gray-200 text on transparent; hover/active = white on blue-600.
@@ -270,13 +330,14 @@ function Row({ item, isOpen, onEnter, onActivate }: {
       aria-disabled={disabled}
       aria-haspopup={item.kind === 'submenu' ? 'menu' : undefined}
       aria-expanded={item.kind === 'submenu' ? isOpen : undefined}
-      title={item.kind === 'action' ? item.disabledReason : undefined}
+      title={item.kind === 'action' ? item.disabledReason ?? item.description : undefined}
+      aria-description={item.kind === 'action' ? item.disabledReason ?? item.description : undefined}
       className={`group flex w-full items-center gap-2 px-3 py-1 text-left text-[13px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400 ${rowClass}`}
       onMouseEnter={onEnter}
-      onClick={(e) => { if (!disabled) { e.stopPropagation(); onActivate(e.currentTarget) } }}
+      onClick={(e) => { if (!disabled) { e.stopPropagation(); onActivate(e.currentTarget, false) } }}
       onKeyDown={event => {
         if (!disabled && (event.key === 'Enter' || event.key === ' ' || item.kind === 'submenu' && event.key === 'ArrowRight')) {
-          event.preventDefault(); event.stopPropagation(); onActivate(event.currentTarget)
+          event.preventDefault(); event.stopPropagation(); onActivate(event.currentTarget, true)
         }
       }}
     >
@@ -291,7 +352,7 @@ function Row({ item, isOpen, onEnter, onActivate }: {
           </span>
         : null}
       {item.kind === 'submenu'
-        ? <span className={`text-[10px] ${disabled ? 'text-gray-700' : 'text-gray-400 group-hover:text-white'}`}>▶</span>
+        ? <span aria-hidden="true" className={`text-[10px] ${disabled ? 'text-gray-700' : 'text-gray-400 group-hover:text-white'}`}>▶</span>
         : null}
     </button>
   )
@@ -305,7 +366,7 @@ function Row({ item, isOpen, onEnter, onActivate }: {
 function isInsideAnyMenu(node: Node | null): boolean {
   let n: Node | null = node
   while (n) {
-    if (n instanceof HTMLElement && n.dataset.contextMenu === 'true') return true
+    if (n.nodeType === 1 && (n as Element).getAttribute('data-context-menu') === 'true') return true
     n = n.parentNode
   }
   return false

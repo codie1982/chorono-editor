@@ -1,6 +1,8 @@
 import { PointerGestureSession, type PointerGestureSample, type PointerGestureStart } from './PointerGestureSession'
 import type { SelectionMode, SelectionRegion, SelectionRegionStyle } from '@/lib/selection/selectionGesture'
 
+import { LassoPath } from '@/lib/selection/LassoPath'
+
 type Point = { x: number; y: number }
 interface Host {
   eventTarget: Pick<Window, 'addEventListener' | 'removeEventListener'>
@@ -9,10 +11,11 @@ interface Host {
   query(region: SelectionRegion): Set<string>
   show(region: SelectionRegion | null): void
   select(ids: Set<string>, mode: SelectionMode): void
+  click?(point: Point, mode: SelectionMode): void
   closed(): void
 }
 
-/** One transient empty-space region gesture. The shared native pointer owner
+/** One transient region gesture. The shared native pointer owner
  * handles capture, foreign pointers, missed release, Escape and cleanup; this
  * class owns only the region preview and apply-on-release policy. A 3 CSS px
  * threshold separates a blank click from a drag, independent of zoom/DPR.
@@ -24,16 +27,16 @@ interface Host {
 export class SelectionRegionSession {
   private readonly pointer: PointerGestureSession
   private readonly startWorld: Point
-  private readonly points: Point[]
+  private readonly lasso: LassoPath
   private readonly painted = new Set<string>()
-  private lastClient: Point
   private dragged = false
   private done = false
 
-  /** Start must be the actual primary down on an empty viewport surface. */
+  /** Start must be the actual primary down. Existing empty-space hosts leave
+   * click unset; component hosts can resolve a click at the release point. */
   constructor(private readonly start: Point, private readonly style: SelectionRegionStyle,
     private readonly mode: SelectionMode, private readonly host: Host, pointer?: PointerGestureStart) {
-    this.startWorld = host.world(start); this.points = [this.startWorld]; this.lastClient = start
+    this.startWorld = host.world(start); this.lasso = new LassoPath(this.startWorld,start)
     this.pointer = new PointerGestureSession({ eventTarget: host.eventTarget,
       move: sample => this.sample(sample), up: sample => this.finish(sample), cancel: () => this.cancel(),
       error: () => this.cancel(), diagnostics: { owner: 'selection-region', details: { style, mode } },
@@ -53,11 +56,7 @@ export class SelectionRegionSession {
     if (Math.hypot(sample.clientX - this.start.x, sample.clientY - this.start.y) >= 3) this.dragged = true
     if (!this.dragged) return null
     const point = this.host.world({ x: sample.clientX, y: sample.clientY })
-    if (this.style === 'lasso' && (final || Math.hypot(sample.clientX - this.lastClient.x, sample.clientY - this.lastClient.y) >= 3)) {
-      if (this.points.length < 4096) this.points.push(point)
-      else this.points[this.points.length - 1] = point
-      this.lastClient = { x: sample.clientX, y: sample.clientY }
-    }
+    if (this.style === 'lasso') this.lasso.append(point,{x:sample.clientX,y:sample.clientY},final)
     const region = this.region(point)
     if (this.style === 'paint') {
       if (first) this.host.query(this.region(this.startWorld)).forEach(id => this.painted.add(id))
@@ -73,7 +72,7 @@ export class SelectionRegionSession {
         w: Math.abs(point.x - this.startWorld.x), h: Math.abs(point.y - this.startWorld.y) }
       case 'circle': return { kind: 'circle', cx: this.startWorld.x, cy: this.startWorld.y,
         r: Math.hypot(point.x - this.startWorld.x, point.y - this.startWorld.y) }
-      case 'lasso': return { kind: 'lasso', points: this.points.slice() }
+      case 'lasso': return { kind: 'lasso', points: this.lasso.points() }
       case 'paint': return { kind: 'paint', cx: point.x, cy: point.y, r: 24 }
     }
   }
@@ -86,6 +85,7 @@ export class SelectionRegionSession {
     if (this.done) return
     try {
       if (region) this.host.select(this.style === 'paint' ? this.painted : this.host.query(region), this.mode)
+      else if (this.host.click) this.host.click(this.host.world({ x: sample.clientX, y: sample.clientY }), this.mode)
       else if (this.mode === 'replace') this.host.select(new Set(), this.mode)
     } finally { this.cancel() }
   }

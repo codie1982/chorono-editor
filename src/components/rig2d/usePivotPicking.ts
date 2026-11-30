@@ -1,4 +1,5 @@
 'use client'
+import { makeStrandCommand,type StrandEdit } from '@/lib/rig2d/strand2d'
 import { useCallback, useEffect, useState } from 'react'
 import type { ChronoScene, Layer } from '@/lib/types'
 import type { ExternalTimelineTime } from '@/lib/evaluator'
@@ -8,6 +9,8 @@ import type { SceneFrameResult } from '@/lib/runtime/evaluateSceneFrame'
 import type { EditorCommand } from '@/lib/editor/commands-keyframe'
 import { makePivotCommand, type LinkAction } from '@/lib/rig2d/commands'
 import { supportsPivotLink } from '@/lib/rig2d/frame'
+import { makeSurfaceInkCommand,type SurfaceInkEdit } from '@/lib/animation/surfaceInk2d'
+import { makeFootContactCommand,type FootContactEdit } from '@/lib/rig2d/contact2d'
 
 export type PivotPick = { ownerId: string } & (
   { step: 'driver' } | { step: 'lower' } | { step: 'target'; lowerId: string }
@@ -31,7 +34,7 @@ export function acceptsPivotPick(pick: PivotPick, owner: Layer, candidate: Layer
 /** Own a transient viewport pick for the inspected layer. IK captures its lower
  * segment first and commits once on the target click. Escape, owner/document
  * changes, leaving the tab and playback discard the pending pick without Undo. */
-export function usePivotPicking(scene: ChronoScene, owner: Layer | null, timeMs: number, frame: Pick<SceneFrameResult, 'overrides' | 'ikDiagnostics' | 'rigSourceOverrides'>,
+export function usePivotPicking(scene: ChronoScene, owner: Layer | null, timeMs: number, frame: Pick<SceneFrameResult, 'overrides' | 'ikDiagnostics' | 'rigSourceOverrides' | 'footContacts' | 'contactIssues' | 'strandIssues'>,
   dispatch: (cmd: EditorCommand) => void, isBusy: () => boolean, document: AbortSignal, disabled: boolean, clock: ExternalTimelineTime | null, autoKey: boolean) {
   const [pending, setPending] = useState<PivotPick | null>(null)
   const [error, setError] = useState('')
@@ -77,7 +80,14 @@ export function usePivotPicking(scene: ChronoScene, owner: Layer | null, timeMs:
     return true
   }
   const unlinkEdits = () => owner?.pivotLink2d ? measureUnlinkPose(scene, owner, frame, clock?.timelineId).edits : []
-  return { pick, begin, choose, cancel, apply, disabled, error, unlinkEdits }
+  const contact=(layerId:string,action:FootContactEdit)=>{
+    if(document.aborted)return
+    try{if(disabled||isBusy())throw new Error('Finish playback or the current edit first.');dispatch(makeFootContactCommand(scene,layerId,action,timeMs,frame));cancel()}
+    catch(issue){setError(issue instanceof Error?issue.message:String(issue))}
+  }
+  const ink=(layerId:string,action:SurfaceInkEdit)=>{if(document.aborted)return;try{if(disabled||isBusy())throw new Error('Finish playback or the current edit first.');dispatch(makeSurfaceInkCommand(scene,layerId,action));cancel()}catch(issue){setError(issue instanceof Error?issue.message:String(issue))}}
+  const strand=(layerId:string,action:StrandEdit)=>{if(document.aborted)return;try{if(disabled||isBusy())throw new Error('Finish playback or the current edit first.');dispatch(makeStrandCommand(scene,layerId,action,frame.overrides));cancel()}catch(issue){setError(issue instanceof Error?issue.message:String(issue))}}
+  return { strand,strandIssues:frame.strandIssues??[],pick, begin, choose, cancel, apply, contact, ink, timeMs, footContacts:frame.footContacts??[],contactIssues:frame.contactIssues??[],disabled, error, unlinkEdits }
 }
 
 export type PivotPicking = ReturnType<typeof usePivotPicking>

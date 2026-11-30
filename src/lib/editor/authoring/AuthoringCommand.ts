@@ -1,3 +1,10 @@
+import { assertSceneSpatialMeshes } from '../../mesh2d/spatial25d/validation'
+import { assertSceneStrands } from '../../rig2d/strand2d/validation'
+import { assertEditableImages } from '../../asset/imageDocument/validation'
+import { assertSceneContacts } from '../../rig2d/contact2d/validation'
+import { assertSceneSurfaceInk } from '../../animation/surfaceInk2d'
+import { promoteSpatialScene } from '../../depth25d/promoteSpatialScene'
+import { assertDepth25DScene } from '../../depth25d/validation'
 import { assertBooleanOutput } from '../../booleanOperations/projectOperations'
 import type { ChronoScene } from '../../types'
 import type { AuthoringHints, AuthoringStamp } from '../../types/authoring'
@@ -50,7 +57,15 @@ function expandedHints(before: ChronoScene, next: ChronoScene, hints: AuthoringH
  * semantics and source values remain unchanged; failures publish no ledger.
  */
 export function executeAuthoredCommand(command: EditorCommand, before: ChronoScene, fallback?: AuthoringStamp): ChronoScene {
-  const next = command.execute(before), hints = commandAuthoringHints(command)
+  const applied=command.execute(before)
+  if(command.viewportProjection && applied===before)return before
+  const next = promoteSpatialScene(applied), hints = commandAuthoringHints(command)
+  assertDepth25DScene(next)
+  if (next.assets !== before.assets) assertEditableImages(next.assets)
+  assertSceneContacts(next)
+  assertSceneStrands(next)
+  assertSceneSurfaceInk(next)
+  assertSceneSpatialMeshes(next)
   assertBooleanOutput(next)
   assertScenePropertyExpressions(next)
   next.layers.forEach(assertNumericInputExpressions)

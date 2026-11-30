@@ -1,22 +1,28 @@
 'use client'
 import { useCallback, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react'
 import { importManager, type ImportManager } from '@/lib/import/ImportManager'
+import { editorAnalytics } from '@/lib/editor/analytics'
 import { initImportPipeline } from '@/lib/import/initImportPipeline'
 import { toast } from '@/lib/toast/toast'
+import { makeImportProjectModelCmd, makeProjectModelAssetCmd } from '@/lib/editor/commands-project-model'
 import type { EditorCommand } from '@/lib/editor/commands-keyframe'
-import type { ImportResult, ImportProgress, ImportPreflight, SpriteImportOptions } from '@/lib/import/types'
+import type { ImportResult, ImportProgress, ImportPreflight, SpriteImportOptions, BaseImportOptions, LottieImportOptions } from '@/lib/import/types'
 import { releaseImportSources } from '@/lib/import/resources/importSources'
 import { ImportActivity, type ImportOperation } from '@/lib/import/lifecycle/ImportActivity'
 import { editorSceneDocumentLoader, type SceneDocumentSource } from '@/lib/editor/document'
 import { makeImportImagePaintCmd, imagePaintTargetSignature } from '@/lib/editor/commands-image-paint'
 import type { ChronoScene } from '@/lib/types'
+import type { ProjectModelAssetGroup } from '@/lib/model3d/source/projectModelScenes'
 import { reportImportResult } from './import/reportImportResult'
 
 type ImportPort = Pick<ImportManager, 'importFile' | 'importFileAs' | 'importUrl' | 'importClipboardItem' | 'preflight' | 'canImport'>
+type FileImportOptions = Pick<BaseImportOptions, 'viewportDrop' | 'timelineId' | 'startMs'> & Pick<LottieImportOptions, 'dotLottieAnimationId'>
 export interface UseImportOptions {
   dispatchCommand: (command: EditorCommand) => void
   getScene?: () => ChronoScene
+  canWriteProjectAssets?: () => boolean
   onSelectLayer?: (id: string) => void
+  onSelectTimeline?: (id: string) => void
   selectedTimelineId?: string | null
   currentTimeMs?: number
   /** Stable getter for runtime document identity, not scene ID/revision. Omit
@@ -30,7 +36,9 @@ export interface UseImportOptions {
 export interface UseImportReturn {
   /** Latest open wins; onOpen is synchronous and may reset the document. */
   openScene: (file: File, onOpen: (scene: ChronoScene) => void, onError?: (error: Error) => void) => Promise<boolean>
-  importFile: (file: File) => Promise<ImportResult | null>
+  importFile: (file: File, options?: FileImportOptions) => Promise<ImportResult | null>
+  importProjectModel: (file: File, sceneName?: string) => Promise<ImportResult | null>
+  importProjectSceneAsset: (file: File, sceneId: string, group: ProjectModelAssetGroup) => Promise<boolean>
   importPaintImage: (file: File, layerId?: string) => Promise<ImportResult | null>
   importFiles: (files: FileList | File[]) => Promise<ImportResult[]>
   importUrl: (url: string) => Promise<ImportResult | null>
@@ -69,16 +77,21 @@ export function useImport(options: UseImportOptions): UseImportReturn {
 
   /** Transfer only to the captured live document; always release creator leases
    * after synchronous adoption or stale/fatal/throwing-command discard. */
-  const commit = useCallback((result: ImportResult, label: string, operation: ImportOperation): ImportResult | null => {
+  const commit = useCallback((result: ImportResult, label: string, operation: ImportOperation, destination: 'composition' | 'project-model' = 'composition', sceneName?: string): ImportResult | null => {
     try {
       if (!operation.isCurrent()) return null
       const fatal = result.errors.find(error => error.fatal)
       if (fatal) { toast.error(`Import failed: ${label}`, { detail: fatal.message }); return null }
-      const command = result.commands[0]
+      const projectModel = destination !== 'composition'
+      const command = projectModel ? makeImportProjectModelCmd(result.layers[0], result.assets, sceneName) : result.commands[0]
       if (command) optionsRef.current.dispatchCommand(command)
       if (!operation.isCurrent()) return null
-      if (result.layers[0]) optionsRef.current.onSelectLayer?.(result.layers[0].id)
-      if (operation.isCurrent()) reportImportResult(result, label)
+      if (!projectModel && result.layers[0]) optionsRef.current.onSelectLayer?.(result.layers[0].id)
+      if (!projectModel && (result.format === 'application/lottie+json' || result.format === 'application/dotlottie'
+        || result.format === 'application/ae-package') && result.timelines[0])
+        optionsRef.current.onSelectTimeline?.(result.timelines[0].id)
+      if (operation.isCurrent() && sceneName === undefined) reportImportResult(result, label, projectModel)
+      editorAnalytics.imported(result.format)
       return result
     } finally { releaseImportSources(result) }
   }, [])
@@ -122,8 +135,31 @@ export function useImport(options: UseImportOptions): UseImportReturn {
     })
   }, [run])
 
-  const importFile = useCallback((file: File) => run<ImportResult | null>(file.name, null, async (op, port, placement) =>
-    commit(await port.importFile(file, placement, op.report, { signal: op.signal }), file.name, op)), [run, commit])
+  const importFile = useCallback((file: File, options?: FileImportOptions) => run<ImportResult | null>(file.name, null, async (op, port, placement) =>
+    commit(await port.importFile(file, { ...placement, ...options }, op.report, { signal: op.signal }), file.name, op)), [run, commit])
+
+  /** Import a standalone 3D scene using the same bounded loader and asset leases. */
+  const importProjectModel = useCallback((file: File, sceneName?: string) => run<ImportResult | null>(file.name, null, async (op, port) =>
+    commit(await port.importFile(file, {}, op.report, { signal: op.signal }), file.name, op, 'project-model', sceneName)), [run, commit])
+
+  /** Publish the prepared asset and folder link as one command in the captured
+   * project. The ordinary importer still owns admission and source leases. */
+  const importProjectSceneAsset = useCallback((file: File, sceneId: string, group: ProjectModelAssetGroup) =>
+    run(file.name, false, async (op, port) => {
+      const result = await port.importFile(file, {}, op.report, { signal: op.signal })
+      try {
+        if (!op.isCurrent()) return false
+        if (optionsRef.current.canWriteProjectAssets?.() === false) throw new Error('Close the current draft or gesture before adding a file.')
+        const fatal = result.errors.find(error => error.fatal)
+        if (fatal) throw new Error(fatal.message)
+        const asset = result.assets.length === 1 ? result.assets[0] : undefined
+        if (!asset) throw new Error('Choose a single image or model asset.')
+        optionsRef.current.dispatchCommand(makeProjectModelAssetCmd(sceneId, group, asset.id, true, asset))
+        if (op.isCurrent()) toast.success(`Added ${file.name} to the 3D scene`)
+        if (op.isCurrent()) editorAnalytics.imported(result.format)
+        return true
+      } finally { releaseImportSources(result) }
+    }), [run])
 
   /** Reuse bounded static-image probing, URL leases and document cancellation;
    * only the final transaction differs from ordinary image-layer insertion. */
@@ -192,7 +228,7 @@ export function useImport(options: UseImportOptions): UseImportReturn {
     return op.isCurrent() && result.supported
   }), [run])
 
-  return { openScene, importFile, importPaintImage, importFiles, importUrl, importFromClipboard, importSpriteSheet, preview, canImport,
+  return { openScene, importFile, importProjectModel, importProjectSceneAsset, importPaintImage, importFiles, importUrl, importFromClipboard, importSpriteSheet, preview, canImport,
     importing: status.active > 0, activeCount: status.active, settlingCount: status.settling,
     label: status.label, progress: status.progress, cancel: activity.cancel }
 }

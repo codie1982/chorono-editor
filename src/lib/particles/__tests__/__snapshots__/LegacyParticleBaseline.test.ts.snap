@@ -1,0 +1,286 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`v0.6.0 legacy analytical particle baseline > preserves all eight built-in presets without mutating source or depending on pool/seek order 1`] = `
+[
+  {
+    "frames": [
+      {
+        "count": 0,
+        "digest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "renderEligibleCount": 0,
+        "timeMs": 0,
+      },
+      {
+        "count": 80,
+        "digest": "1bf1827b75dcec14af66a8690a03f0e5c8c930c9d8b69c56ce6581285ef1b5b0",
+        "renderEligibleCount": 80,
+        "timeMs": 250,
+      },
+      {
+        "count": 78,
+        "digest": "cfc8315324a4ac72d4d28a47681fb469822df11712e89f426dc44a26364e8fef",
+        "renderEligibleCount": 78,
+        "timeMs": 750,
+      },
+      {
+        "count": 19,
+        "digest": "babd674637dad48633464bd52d4d7882ed30545d11478312223a24b569718fe3",
+        "renderEligibleCount": 19,
+        "timeMs": 1500,
+      },
+      {
+        "count": 0,
+        "digest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "renderEligibleCount": 0,
+        "timeMs": 3500,
+      },
+    ],
+    "preset": "confettiBurst",
+  },
+  {
+    "frames": [
+      {
+        "count": 0,
+        "digest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "renderEligibleCount": 0,
+        "timeMs": 0,
+      },
+      {
+        "count": 5,
+        "digest": "7c9fd954fec75d0e7e0ef4acdd0388a6424c19c143840f6095967346f5c8a860",
+        "renderEligibleCount": 5,
+        "timeMs": 250,
+      },
+      {
+        "count": 11,
+        "digest": "25669ba63630bd202e3855910494f536c563bc1ebc280b645f878471e0f349f4",
+        "renderEligibleCount": 11,
+        "timeMs": 750,
+      },
+      {
+        "count": 13,
+        "digest": "084499174caaa24f65c3b052f344504fbf3517699ed28330ea03a752f6d229c4",
+        "renderEligibleCount": 13,
+        "timeMs": 1500,
+      },
+      {
+        "count": 13,
+        "digest": "721164948dde714f7487ab096f5009287e8b7bb3d2e3bbc960792c66e5bd145c",
+        "renderEligibleCount": 0,
+        "timeMs": 3500,
+      },
+    ],
+    "preset": "fireFame",
+  },
+  {
+    "frames": [
+      {
+        "count": 0,
+        "digest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "renderEligibleCount": 0,
+        "timeMs": 0,
+      },
+      {
+        "count": 7,
+        "digest": "296c62cc9f474189befbab0e5806795f88d52c920ab66297b39fbd95f0d0f74c",
+        "renderEligibleCount": 7,
+        "timeMs": 250,
+      },
+      {
+        "count": 18,
+        "digest": "977ce26a69223fcaf453be45801917f043dc41eebf645147a517f096f0b6bbdb",
+        "renderEligibleCount": 18,
+        "timeMs": 750,
+      },
+      {
+        "count": 28,
+        "digest": "193cc4a7e7856b680862e5aa80ada2cd4751c311cd365e8a0930b1304e6ce52a",
+        "renderEligibleCount": 28,
+        "timeMs": 1500,
+      },
+      {
+        "count": 28,
+        "digest": "097c0cad0a0072bfd2e883cfdf79eac96d7a1b55c5cc9dfa9c2fd6f5037f242a",
+        "renderEligibleCount": 0,
+        "timeMs": 3500,
+      },
+    ],
+    "preset": "magicDust",
+  },
+  {
+    "frames": [
+      {
+        "count": 0,
+        "digest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "renderEligibleCount": 0,
+        "timeMs": 0,
+      },
+      {
+        "count": 7,
+        "digest": "c849096b39c31c5854b85b70feefdf803dac8d2b305d427938b84677db1b5616",
+        "renderEligibleCount": 7,
+        "timeMs": 250,
+      },
+      {
+        "count": 16,
+        "digest": "c91b039eaff55606c11f9669bde8fc3760be32503ac8bee8dc16006f28615dcb",
+        "renderEligibleCount": 16,
+        "timeMs": 750,
+      },
+      {
+        "count": 17,
+        "digest": "cdf9eab37660eeb965e0b7d6109c9083d6ff7c738c3a5bba474453c087039f21",
+        "renderEligibleCount": 17,
+        "timeMs": 1500,
+      },
+      {
+        "count": 13,
+        "digest": "4ad0962285a7af8adc4ee18bcd978928d25a9f15010c9a245f69fc2021991617",
+        "renderEligibleCount": 0,
+        "timeMs": 3500,
+      },
+    ],
+    "preset": "rainLines",
+  },
+  {
+    "frames": [
+      {
+        "count": 0,
+        "digest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "renderEligibleCount": 0,
+        "timeMs": 0,
+      },
+      {
+        "count": 10,
+        "digest": "276070e99b78a6562feace8c7e67b8cd9f4af61000d1918ecb14b93e50b9fbbd",
+        "renderEligibleCount": 10,
+        "timeMs": 250,
+      },
+      {
+        "count": 17,
+        "digest": "211fcf37ae6bb2f9bdf0d63b5e437e15ae2af94ef52acb3c08a9a938de9e8ba4",
+        "renderEligibleCount": 17,
+        "timeMs": 750,
+      },
+      {
+        "count": 16,
+        "digest": "13bd508f254d5b9d9e18a696a4f5939e5b4bfcfcc9f315b9814df295ec84c9b8",
+        "renderEligibleCount": 16,
+        "timeMs": 1500,
+      },
+      {
+        "count": 16,
+        "digest": "95987098795f10664e879982a91b3a2b61431290c3110012c6daf13aade7cb35",
+        "renderEligibleCount": 0,
+        "timeMs": 3500,
+      },
+    ],
+    "preset": "rocketTrail",
+  },
+  {
+    "frames": [
+      {
+        "count": 0,
+        "digest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "renderEligibleCount": 0,
+        "timeMs": 0,
+      },
+      {
+        "count": 2,
+        "digest": "4bc6de9fede6d89c6f0f57be89a0c5cf4777a2f318898e30433419e2783cdfe1",
+        "renderEligibleCount": 2,
+        "timeMs": 250,
+      },
+      {
+        "count": 6,
+        "digest": "f0754098434548e57b3a4c3a892d66158561436fe641aacb9a7c20237f95293d",
+        "renderEligibleCount": 6,
+        "timeMs": 750,
+      },
+      {
+        "count": 12,
+        "digest": "4204dff3701c0db8ccb078be49260f5ac2eb87968e73d91c1e1998755b6355c3",
+        "renderEligibleCount": 12,
+        "timeMs": 1500,
+      },
+      {
+        "count": 4,
+        "digest": "5fcf28842169d15c7a96a956069202a96fefa7674b7c125dce3b721b7375efcf",
+        "renderEligibleCount": 2,
+        "timeMs": 3500,
+      },
+    ],
+    "preset": "smokePuff",
+  },
+  {
+    "frames": [
+      {
+        "count": 0,
+        "digest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "renderEligibleCount": 0,
+        "timeMs": 0,
+      },
+      {
+        "count": 3,
+        "digest": "e22f467566c530730feb1efe310d3608878a784ab58a1333e616b7fc17077ec4",
+        "renderEligibleCount": 3,
+        "timeMs": 250,
+      },
+      {
+        "count": 9,
+        "digest": "95b6ee97667f7bf6e0b2ff27e07cfb9e2c042ee89f3301f13bd1d2709a85f65a",
+        "renderEligibleCount": 9,
+        "timeMs": 750,
+      },
+      {
+        "count": 18,
+        "digest": "f7a3167eb702f7465a782c9119493e42504957b4150d650b8cc12aa3f6b89fec",
+        "renderEligibleCount": 18,
+        "timeMs": 1500,
+      },
+      {
+        "count": 38,
+        "digest": "7b0b83d9b7f58e133cbfbd4f8b6cb96bf9f3f06e52b5ccf61a9854d27a40cefc",
+        "renderEligibleCount": 38,
+        "timeMs": 3500,
+      },
+    ],
+    "preset": "snowFall",
+  },
+  {
+    "frames": [
+      {
+        "count": 0,
+        "digest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "renderEligibleCount": 0,
+        "timeMs": 0,
+      },
+      {
+        "count": 40,
+        "digest": "bc724859dd182f9e0de1def12cf68104aa9ec9023bae819c5851c830293a82b9",
+        "renderEligibleCount": 40,
+        "timeMs": 250,
+      },
+      {
+        "count": 31,
+        "digest": "2fb056b9a07824222321a2708866e2e2d4b02ebe1190e7035a98e246c0b354b3",
+        "renderEligibleCount": 31,
+        "timeMs": 750,
+      },
+      {
+        "count": 0,
+        "digest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "renderEligibleCount": 0,
+        "timeMs": 1500,
+      },
+      {
+        "count": 0,
+        "digest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "renderEligibleCount": 0,
+        "timeMs": 3500,
+      },
+    ],
+    "preset": "successSparkles",
+  },
+]
+`;

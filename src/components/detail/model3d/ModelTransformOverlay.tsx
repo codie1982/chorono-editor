@@ -2,6 +2,7 @@
 import type { KeyboardEvent, PointerEvent } from 'react'
 import type { ModelGizmo, ModelViewCamera } from '@/lib/model3d/inspection/types'
 import { cameraScreenAxes } from '@/lib/model3d/inspection/cameraNavigation'
+import { modelMovePlanes, projectModelMovePlane, type ModelMovePlane } from '@/lib/model3d/inspection/modelMovePlane'
 import type { ModelAxis, ModelTransformTool } from '@/lib/model3d/inspection/transformSelection'
 
 const axes = ['x', 'y', 'z'] as const
@@ -29,11 +30,13 @@ function ringPath(axis: ModelAxis, camera: ModelViewCamera, gizmo: ModelGizmo): 
  * three square axis handles. All pointer edits still use the caller's owned
  * transaction, and focusable buttons preserve keyboard nudges. */
 export function ModelTransformOverlay({ gizmo, camera, tool, primitive, canTransform, width, height, hoveredAxis, activeAxis,
-  onHover, onBegin, onNudge }: {
+  onHover, onBegin, onNudge, onBeginPlane, target = 'object' }: {
+  target?: 'object' | 'emitter'
   gizmo: ModelGizmo; camera: ModelViewCamera; tool: ModelTransformTool | null; primitive: boolean; canTransform: boolean
   width: number; height: number; hoveredAxis: ModelAxis | null; activeAxis: ModelAxis | null
   onHover(axis: ModelAxis | null): void
   onBegin(axis: ModelAxis, projected: ModelGizmo, event: PointerEvent<Element>): void
+  onBeginPlane?(plane: ModelMovePlane, event: PointerEvent<Element>): void
   onNudge(axis: ModelAxis, event: KeyboardEvent<HTMLButtonElement>): void
 }) {
   const mode = tool ?? 'move', radius = gizmo.screenRadius
@@ -52,7 +55,7 @@ export function ModelTransformOverlay({ gizmo, camera, tool, primitive, canTrans
     const projected = { ...gizmo, axes: { ...gizmo.axes, [axis]: { x: gizmo.origin.x + tangent.x * 65, y: gizmo.origin.y + tangent.y * 65 } } }
     onBegin(axis, projected, event)
   }
-  return <div className="pointer-events-none absolute inset-0" aria-label={`Selected object ${mode} axes`}>
+  return <div className="pointer-events-none absolute inset-0" aria-label={`Selected ${target} ${mode} axes`}>
     <svg className="absolute inset-0 h-full w-full" viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
       {mode === 'move' && <defs>{axes.map(axis => <marker key={axis} id={`model-axis-${axis}`} markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse">
         <path d="M0 0 L8 4 L0 8 Z" fill={colors[axis]} />
@@ -78,8 +81,19 @@ export function ModelTransformOverlay({ gizmo, camera, tool, primitive, canTrans
       })}
       <circle cx={gizmo.origin.x} cy={gizmo.origin.y} r={mode === 'scale' ? 7 : 4} fill="#f8fafc" stroke="#0b1220" strokeWidth="1.5" />
     </svg>
+    {canTransform && tool === 'move' && onBeginPlane && (Object.keys(modelMovePlanes) as ModelMovePlane[]).map(plane => {
+      const basis = projectModelMovePlane(gizmo, plane)
+      if (!basis) return null
+      const [a, b] = modelMovePlanes[plane]
+      return <button key={plane} type="button" aria-label={`Move ${plane.toUpperCase()} plane`} title={`Move on ${plane.toUpperCase()} · drag or arrow keys`}
+        style={{ left: gizmo.origin.x + (basis.first.x + basis.second.x) * .38, top: gizmo.origin.y + (basis.first.y + basis.second.y) * .38,
+          borderColor: colors[plane === 'xy' ? 'z' : plane === 'xz' ? 'y' : 'x'] }}
+        className="pointer-events-auto absolute z-[1] grid h-6 w-6 -translate-x-1/2 -translate-y-1/2 cursor-grab place-items-center rounded border bg-slate-950/80 text-[9px] font-semibold text-slate-100 hover:bg-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white active:cursor-grabbing"
+        onPointerDown={event => onBeginPlane(plane, event)}
+        onKeyDown={event => onNudge(event.key === 'ArrowLeft' || event.key === 'ArrowRight' ? a : b, event)}>{plane.toUpperCase()}</button>
+    })}
     {canTransform && tool && handles.map(({ axis, point, projected }) => <button key={axis} type="button"
-      aria-label={`${tool === 'scale' && primitive ? 'Uniform scale primitive' : `${tool} ${axis.toUpperCase()} axis`}`}
+      aria-label={`${tool === 'scale' && primitive ? 'Uniform scale primitive' : `${tool} ${target === 'emitter' ? 'emitter ' : ''}${axis.toUpperCase()} axis`}`}
       title={`${tool === 'scale' && primitive ? 'Uniform scale' : `${tool} ${axis.toUpperCase()}`} · drag or arrow keys`}
       className={`pointer-events-auto absolute flex items-center justify-center border-2 bg-gray-950 text-[10px] font-bold text-white shadow-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${tool === 'scale' ? 'h-6 w-6 rounded-sm' : tool === 'rotate' ? 'h-5 w-5 rounded-full' : 'h-8 w-8 rounded-full'} ${axis === 'x' ? 'border-red-400' : axis === 'y' ? 'border-green-400' : 'border-blue-400'} ${hoveredAxis === axis || activeAxis === axis ? 'ring-2 ring-white' : ''}`}
       style={{ left: point.x, top: point.y, transform: 'translate(-50%, -50%)' }} onKeyDown={event => onNudge(axis, event)}

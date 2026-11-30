@@ -59,7 +59,7 @@ export default function SequenceExportDialog({ scene, assets, onClose, onExporte
       downloadOutput(lease,value=>value.blob,filename)
       onExported?.(filename, result.frameCount, result.warnings)
       onClose()
-    },onError)
+    },onError,'sequence')
   }
 
   const pct = progress ? Math.round((progress.frame / progress.total) * 100) : 0

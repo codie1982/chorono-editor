@@ -1,15 +1,17 @@
 import type { ChronoScene } from '../../../types'
 import { assetSourcePool } from '../../../asset/sources'
 import { parseSceneJson } from '../../../format/scene/SceneJsonConverter'
+import { measureJson } from '../../../format/json'
 import { sceneSourceData } from '../../../format/scene/sceneSourceData'
 import { editorOutputResources, outputJson, type OutputResources } from '../../../export/resources'
 import { BoundedBinaryReader } from '../../../resources/io'
 import type { SessionCheckpoint } from './SessionCheckpoint'
 import type { SessionCheckpointStore } from './IndexedDbSessionStore'
-import { initHistory, type HistoryState } from '../../history'
+import { historyScenes, initHistory, type HistoryState } from '../../history'
 import { encodeHistory, decodeHistory } from '../../history/HistoryGraph'
 import { HistorySourceView } from '../../history/HistorySourceView'
 import { historyAssets } from '../../session/SessionProject'
+import { decodeProject2DWorkspace, encodeCompleteHistory, encodeProject2DWorkspace } from '../../session/Project2DWorkspaceData'
 
 /** Count cached and new encoded media together; a saved checkpoint must also
  * fit the restore policy. Empty files are valid source bytes, not image quality. */
@@ -33,7 +35,12 @@ export async function saveSessionCheckpoint(scene: ChronoScene, metadata: Omit<S
       const view = history ? new HistorySourceView().get(scene) : sceneSourceData(scene)
       if (allAssets.length > 500) throw new RangeError('Local recovery supports up to 500 media assets. Save Scene JSON before leaving.')
       const text = outputJson(scope, view, { maxChars: 32 * 1024 ** 2, maxBytes: 64 * 1024 ** 2 })
-      const graph = history ? encodeHistory(history) : undefined
+      const graph = history?.workspace2D ? encodeCompleteHistory(history) : history && encodeHistory(history)
+      const workspace2D = history?.workspace2D && encodeProject2DWorkspace(history.workspace2D)
+      if (workspace2D) {
+        const size = measureJson(workspace2D, { maxChars: 32 * 1024 ** 2, maxBytes: 32 * 1024 ** 2, maxNodes: 1000000 })
+        scope.own(size.chars * 2 + size.nodes * 64, () => workspace2D)
+      }
       const urls = Array.from(new Set(allAssets.map(asset => asset.url).filter(url => url.startsWith('blob:'))))
       const blobs = new Map<string, Blob>(), reader = new BoundedBinaryReader({ maxBytes: 64 * 1024 ** 2, budget: scope.budget })
       let bytes = 0
@@ -52,7 +59,7 @@ export async function saveSessionCheckpoint(scene: ChronoScene, metadata: Omit<S
         } finally { input.release() }
       }
       scope.check(active)
-      await store.write({ ...metadata, ...(graph ? { version: 2, history: graph } : {}), json: text.value, assetUrls: urls }, blobs, active)
+      await store.write({ ...metadata, ...(graph ? { version: 2, history: graph } : {}), ...(workspace2D ? { workspace2D } : {}), json: text.value, assetUrls: urls }, blobs, active)
     }, { signal })
     result.release()
   })
@@ -67,6 +74,7 @@ export async function restoreSessionCheckpoint(record: SessionCheckpoint, store:
   const scene = parseSceneJson(record.json, true), leases: { release(): void }[] = [], urls = new Map<string, string>()
   let history = initHistory(scene), warning: string | undefined
   if (record.history) try { history = decodeHistory(scene, record.history) } catch (error) { warning = `History could not be restored: ${(error as Error).message}` }
+  if (record.workspace2D) history.workspace2D = decodeProject2DWorkspace(record.workspace2D)
   let bytes = 0
   try {
     const assets = historyAssets(history), originals = assets.map(asset => ({ asset, url: asset.url }))
@@ -81,7 +89,7 @@ export async function restoreSessionCheckpoint(record: SessionCheckpoint, store:
       asset.url = urls.get(old)!; asset.runtime = { objectUrl: asset.url }
     }
     // Shared URLs may occur in distinct descriptors across Undo/Redo snapshots.
-    for (const value of [history.present, ...history.past, ...history.future]) for (const asset of value.assets) {
+    for (const value of historyScenes(history)) for (const asset of value.assets) {
       if (urls.has(asset.url)) { asset.url = urls.get(asset.url)!; asset.runtime = { objectUrl: asset.url } }
     }
     return { scene: history.present, history, warning, release: () => leases.forEach(lease => lease.release()) }

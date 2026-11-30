@@ -9,6 +9,8 @@ import { transformBounds, unionBounds } from '@/lib/geometry/boundsMath'
 import { createLayerWorldMatrixResolver } from '@/lib/geometry/resolveLayerWorldMatrix'
 
 export interface SurfaceRegionRequest {
+  /** Card capture may extend beyond the artboard; ordinary effect surfaces stay clipped. */
+  unclipped?: boolean
   layer: Layer
   scene: ChronoScene
   index: LayerRelations
@@ -106,12 +108,12 @@ export function planLayerSurfaceRegion(request: SurfaceRegionRequest): PathBound
   // Stable allocation buckets avoid resizing two GPU targets at each tiny
   // animated bounds change. Small compositions keep exact integer bounds.
   const quantum = Math.min(scene.composition.width, scene.composition.height) >= 512 ? 128 : 1
-  const x = Math.max(0, Math.floor((bounds.x - padding) / quantum) * quantum)
-  const y = Math.max(0, Math.floor((bounds.y - padding) / quantum) * quantum)
-  const right = Math.min(scene.composition.width, Math.ceil((bounds.x + bounds.width + padding) / quantum) * quantum)
-  const bottom = Math.min(scene.composition.height, Math.ceil((bounds.y + bounds.height + padding) / quantum) * quantum)
+  const x = request.unclipped ? Math.floor(bounds.x-padding) : Math.max(0, Math.floor((bounds.x - padding) / quantum) * quantum)
+  const y = request.unclipped ? Math.floor(bounds.y-padding) : Math.max(0, Math.floor((bounds.y - padding) / quantum) * quantum)
+  const right = request.unclipped ? Math.ceil(bounds.x+bounds.width+padding) : Math.min(scene.composition.width, Math.ceil((bounds.x + bounds.width + padding) / quantum) * quantum)
+  const bottom = request.unclipped ? Math.ceil(bounds.y+bounds.height+padding) : Math.min(scene.composition.height, Math.ceil((bounds.y + bounds.height + padding) / quantum) * quantum)
   const width = right - x, height = bottom - y
   if (![x, y, width, height].every(Number.isSafeInteger) || width <= 0 || height <= 0
-    || width * height >= scene.composition.width * scene.composition.height) return null
+    || (!request.unclipped && width * height >= scene.composition.width * scene.composition.height)) return null
   return { x, y, width, height }
 }

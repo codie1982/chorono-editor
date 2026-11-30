@@ -14,7 +14,7 @@ interface Props {
   onSaveProject?:()=>void
 }
 
-type Mode = 'editor' | 'runtime'
+type Mode = 'editor' | 'runtime' | 'legacy'
 
 /** Full JSON stays output-owned for copy/download. Display is capped at 200000
  * UTF-16 units; mode/document changes release obsolete pins and timers. */
@@ -23,9 +23,10 @@ export default function JsonModal({ scene, onClose,documentSignal,onSaveProject 
   const [mode,   setMode]   = useState<Mode>('editor')
   const [copied, setCopied] = useState(false)
 
-  const preview=useSceneTextPreview(scene,mode==='runtime'?'legacy-runtime-json':'editor-json',documentSignal)
+  const preview=useSceneTextPreview(scene,mode==='editor'?'editor-json':mode==='legacy'?'legacy-runtime-json':'runtime-json',documentSignal)
   const operation=useOutputOperation(documentSignal),timer=useRef<ReturnType<typeof setTimeout>>()
   const [actionError,setActionError]=useState(''),result=preview.value,json=result?.text??''
+  const filename=`${scene.composition.id||'scene'}.${mode==='legacy'?'legacy.runtime':mode}.json`
   useEffect(()=>{setCopied(false);setActionError('');clearTimeout(timer.current);return()=>clearTimeout(timer.current)},[scene,mode])
 
   const handleCopy=()=>operation.run(async()=>preview.retain(),async(lease,context)=>{
@@ -36,7 +37,7 @@ export default function JsonModal({ scene, onClose,documentSignal,onSaveProject 
   const handleDownload=()=>{if(mode==='editor'&&onSaveProject){onSaveProject();return}return operation.run(async()=>preview.retain(),lease=>{
     setActionError('')
     const value=lease.value,blob=editorOutputResources.own(Math.max(1,value.byteLength),()=>new Blob([value.text],{type:value.mimeType}),()=>{})
-    try{downloadOutput(blob,item=>item,sessionFilename(`${scene.composition.id}.${mode==='runtime'?'runtime':'editor'}.json`))}finally{blob.release()}
+    try{downloadOutput(blob,item=>item,sessionFilename(filename))}finally{blob.release()}
   },setActionError)}
 
   return (
@@ -51,33 +52,23 @@ export default function JsonModal({ scene, onClose,documentSignal,onSaveProject 
         <div className="flex items-center justify-between px-4 py-3 border-b border-gray-700 shrink-0">
           <div>
             <h2 className="text-sm font-semibold text-gray-200">
-              {scene.composition.id}.{mode === 'runtime' ? 'runtime' : 'editor'}.json
+              {filename}
             </h2>
             <p className="text-xs text-gray-500 mt-0.5">
               {result?`${result.lines} lines · ${(result.byteLength/1024).toFixed(1)} KB`:'Preparing JSON…'}
             </p>
           </div>
-          <div className="flex items-center gap-2">
-            <DocumentationHelp topic={mode === 'runtime' ? 'export/runtime-json' : 'export/project-json'} compact />
-            {/* Mode toggle */}
-            <div className="flex rounded overflow-hidden border border-gray-600">
-              <button
-                onClick={() => setMode('editor')}
-                disabled={operation.busy}
-                className={`px-2 py-1.5 text-xs ${
-                  mode === 'editor' ? 'bg-blue-600 text-white' : 'bg-gray-800 hover:bg-gray-700 text-gray-300'
-                }`}
-                title="Includes editor metadata"
-              >Editor</button>
-              <button
-                onClick={() => setMode('runtime')}
-                disabled={operation.busy}
-                className={`px-2 py-1.5 text-xs ${
-                  mode === 'runtime' ? 'bg-blue-600 text-white' : 'bg-gray-800 hover:bg-gray-700 text-gray-300'
-                }`}
-                title="Stripped, runtime-ready format"
-              >Runtime</button>
-            </div>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <DocumentationHelp topic={mode === 'editor' ? 'export/project-json' : 'export/runtime-json'} compact />
+            <label className="flex items-center gap-2 text-xs text-gray-200">
+              Format
+              <select value={mode} onChange={event=>setMode(event.target.value as Mode)} disabled={operation.busy}
+                className="min-h-11 rounded border border-gray-600 bg-gray-800 px-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400">
+                <option value="editor">Editor</option>
+                <option value="runtime">Runtime package</option>
+                <option value="legacy">Legacy runtime</option>
+              </select>
+            </label>
             <button
               onClick={handleCopy}
               disabled={!result||operation.busy}
@@ -102,6 +93,7 @@ export default function JsonModal({ scene, onClose,documentSignal,onSaveProject 
         </div>
 
         {actionError&&<p role="alert" className="p-2 text-xs text-red-400">{actionError}</p>}
+        {!!result?.warnings.length&&<p role="status" className="p-2 text-xs text-amber-300">{result.warnings.join(' ')}</p>}
         <pre className="flex-1 overflow-auto p-4 text-xs text-gray-300 font-mono leading-relaxed
                         bg-gray-950 rounded-b-lg">
           <code>{preview.error||json.slice(0,200000)}{json.length>200000&&'\n… Preview limited to 200,000 characters. Copy or download includes the complete JSON.'}</code>

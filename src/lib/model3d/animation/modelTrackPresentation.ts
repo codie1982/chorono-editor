@@ -1,3 +1,5 @@
+import { modelFaceAddress } from './modelCharacterPath'
+import type { FaceChannel } from '../face/modelFaceSource'
 import type { Model3DData } from '../types'
 
 export interface ModelTrackPresentation {
@@ -6,6 +8,11 @@ export interface ModelTrackPresentation {
   readonly label: string
   readonly color: string
   readonly unit: string
+}
+
+export const FACE_LABELS: Record<FaceChannel, string> = {
+  jawOpen: 'Jaw open', eyeLookX: 'Look horizontal', eyeLookY: 'Look vertical',
+  'eyeBlink.L': 'Blink left', 'eyeBlink.R': 'Blink right', 'mouthSmile.L': 'Smile left', 'mouthSmile.R': 'Smile right',
 }
 
 const axisColors: Record<string, string> = { x: '#f87171', y: '#4ade80', z: '#60a5fa' }
@@ -31,6 +38,9 @@ export function modelTrackPresentation(data: Model3DData | undefined, path: stri
   if (parts[1] === 'lighting') return finish('Light & environment', 'Lighting', title(parts[2]))
   if (parts[1] === 'content' && parts[2] === 'instances') {
     const instance = data?.content?.instances[parts[3]], name = instance?.name ?? parts[3]
+    const face = modelFaceAddress(path)
+    if (face) return finish(name, 'Face controls', FACE_LABELS[face.channel])
+    if (parts[4] === 'jointRotations') return finish(`${name} / ${instance?.nodes[parts[5]]?.name ?? parts[5]}`, 'Joint pose', 'Local rotation')
     if (parts[4] === 'nodes') return finish(`${name} / ${instance?.nodes[parts[5]]?.name ?? parts[5]}`, title(parts[6]), title(parts.at(-1) ?? ''))
     if (parts[4] === 'materials') return finish(`${name} / Material ${parts[5]}`, 'Material', title(parts[6]))
     return finish(name, title(parts[4]), title(parts.at(-1) ?? ''))

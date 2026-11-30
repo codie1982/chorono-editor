@@ -2,6 +2,7 @@ import type { Model3DResource } from '../../model3d/types'
 import type { MediaFrameBridge } from '../../render/media/types'
 import type { FontBindings } from '../fonts'
 import type { MeshDeformationBindings } from '../meshDeformation'
+import type { ParticleFrameBindings } from '../../particles/simulation/ParticleFrameBindings'
 
 /** Compatibility Map surface. Managed consumers additionally resolve video by
  * clip identity; absence of the optional method means legacy per-asset lookup.
@@ -14,6 +15,7 @@ export interface AssetElementMap extends Map<string, HTMLImageElement | HTMLVide
   readonly media?: MediaFrameBridge
   readonly fonts?: FontBindings
   readonly meshDeformations?: MeshDeformationBindings
+  readonly particleFrames?: ParticleFrameBindings
 }
 /** Read a clip-specific element without accidentally falling back to a different
  * clip of the same URL in a managed map. Legacy Map callers remain supported. */

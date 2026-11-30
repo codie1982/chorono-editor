@@ -6,6 +6,8 @@ export interface SequenceFrameRange {
   startTimeMs?: number
   /** Exact number of samples. Default derives from duration and FPS. */
   frameCount?: number
+  /** Exclusive composition-time end in ms. Omit for legacy rounded counting. */
+  endTimeMs?: number
 }
 
 export interface SequenceFramePlan {
@@ -34,7 +36,14 @@ export function resolveSequenceFramePlan(
   if (!Number.isFinite(startTimeMs) || startTimeMs < 0) {
     throw new RangeError('Invalid sequence start time.')
   }
-  const frameCount = range.frameCount ?? Math.max(1, Math.round(durationMs / 1000 * resolvedFps))
+  const end = range.endTimeMs
+  if (end !== undefined && (!Number.isFinite(end) || end <= startTimeMs || range.frameCount !== undefined)) {
+    throw new RangeError('Sequence end must follow the start; choose an end time or a frame count.')
+  }
+  // Round away sub-nanoframe arithmetic noise at a nominal frame boundary.
+  const frameCount = range.frameCount ?? (end === undefined
+    ? Math.max(1, Math.round(durationMs / 1000 * resolvedFps))
+    : Math.max(1, Math.ceil((end-startTimeMs)/1000*resolvedFps-1e-9)))
   if (!Number.isSafeInteger(frameCount) || frameCount < 1 || frameCount > maxFrames) {
     throw new RangeError(`Sequence output exceeds the ${maxFrames}-frame limit.`)
   }

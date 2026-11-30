@@ -135,3 +135,17 @@ function textureFitToObjectFit(fit: Mesh2DTextureTransform['fit']): ExtendedObje
   if (fit === 'original') return 'none'
   return fit
 }
+
+/** Convert one indexed normalized mesh UV to source-image pixels using the
+ * canonical placement/rest bounds. Borrowed inputs, no geometry mutation. */
+export function mesh2DTextureSourcePoint(geometry:Mesh2DGeometry,index:number,placement:Mesh2DTexturePlacement):Vec2{
+  return placement.localToSource.applyToPoint({x:placement.bounds.x+geometry.uvs[index*2]*placement.bounds.width,y:placement.bounds.y+geometry.uvs[index*2+1]*placement.bounds.height})
+}
+/** Shared Canvas/spatial source-UV basis. A non-finite or near-zero source
+ * area (|double area| <= 1e-12 source px²) asks for complete solid fallback. */
+export function mesh2DTextureTriangleBasis(geometry:Mesh2DGeometry,indices:readonly number[],placement:Mesh2DTexturePlacement):{points:readonly Vec2[];determinant:number}|null{
+  const points=indices.map(i=>mesh2DTextureSourcePoint(geometry,i,placement))
+  if(points.length!==3||!points.every(p=>Number.isFinite(p.x)&&Number.isFinite(p.y)))return null
+  const [a,b,c]=points,determinant=(b.x-a.x)*(c.y-a.y)-(c.x-a.x)*(b.y-a.y)
+  return Number.isFinite(determinant)&&Math.abs(determinant)>1e-12?{points,determinant}:null
+}

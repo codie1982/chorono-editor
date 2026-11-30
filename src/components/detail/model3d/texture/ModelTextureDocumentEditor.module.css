@@ -1,0 +1,28 @@
+.preview {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--ie-bg);
+  border-right: 1px solid var(--ie-border);
+}
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  background: var(--ie-panel);
+  border-bottom: 1px solid var(--ie-border);
+}
+.canvas {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  object-fit: fill;
+  touch-action: none;
+  cursor: grab;
+}
+.canvas:active {
+  cursor: grabbing;
+}

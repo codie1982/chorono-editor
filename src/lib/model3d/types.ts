@@ -4,16 +4,26 @@
  * The adapter retains original node transforms in a non-destructive framing group.
  * Native Three/WebGL objects never enter source, history or portable JSON. */
 export interface Model3DData {
-  /** v2 adds private clips; v3 adds revision-bound content; v4 adds authored primitives. */
-  version: 1 | 2 | 3 | 4
+  /** v2 adds private clips; v3 adds revision-bound content; v4 adds authored primitives; v5 adds editable polygon bases. */
+  shapes?: import('./modeling/creation/nativeShapeSource').NativeShapeSource
+  version: 1 | 2 | 3 | 4 | 5 | 6
   content?: import('./content/types').ModelContent
   modeling?: import('./modeling/poly/primitiveSource').ModelModelingSource
+  simulation?: import('./simulation/modelSimulation').ModelSimulationSource
+  /** Authored editable texture inputs scoped to mesh material assignments. */
+  textureSets?: import('./texture/modelTextureSets').ModelTextureSets
   /** Optional on older v4 files; first settings edit writes canonical metres. */
   measurement?: import('./measurement/modelMeasurement').ModelMeasurementSettings
-  /** Optional local companion render preset. Old scenes retain the defaults. */
+  /** Optional render preset. Its GPU PBR appearance also travels with web scenes. */
   render?: import('./renderSettings/modelRenderSettings').ModelRenderSettings
+  /** Optional final-render lighting. HDR bytes remain in the desktop project. */
+  renderEnvironment?: import('./renderSettings/modelEnvironment').ModelEnvironment
+  /** Optional live preference. Old scenes use GPU WebGL2. */
+  realtimeEngine?: import('./renderSettings/modelRenderSettings').ModelRealtimeEngine
   /** Authored cameras and lights; absent in older files. */
   sceneObjects?: import('./source/modelSceneObjects').ModelSceneObjects
+  /** Optional 2D box picture source. Legacy absence uses the active output camera. */
+  boxView?: import('./source/modelBoxView').ModelBoxView
   assetId: string
   position: { x: number; y: number; z: number }
   rotation: { x: number; y: number; z: number }
@@ -32,9 +42,28 @@ export interface Model3DResource {
    * from an import that merely happens to have no inventory nodes. */
   readonly isExplicitEmptyScene?: boolean
   readonly inspector?: import('./inspection/types').ModelInspector
-  draw(context: CanvasRenderingContext2D, data: Model3DData, width: number, height: number, resources?: import('./inspection/types').ModelResourceLookup, inspection?: import('./inspection/types').ModelInspection): void
-  /** Freeze the current authored output pose as a portable GLB for the local
-   * Chorono Render CLI. The caller keeps all source leases until it resolves. */
+  /** Only callers providing live presentation may opt into the authored live engine. */
+  draw(context: CanvasRenderingContext2D, data: Model3DData, width: number, height: number, resources?: import('./inspection/types').ModelResourceLookup,
+    inspection?: import('./inspection/types').ModelInspection, allowClustered?: boolean, bakedFrame?: import('./character/bakedCharacter').BakedCharacterFrame): void
+  /** Bake one isolated imported character while the caller pins this resource. */
+  bakeCharacter?(model: Model3DData, options: import('./character/bakeCharacter').CharacterBakeOptions): Promise<import('./character/bakedCharacter').BakedCharacter>
+  /** Draw one decoded embedded image into the caller's pixel box, preserving aspect ratio.
+   * Returns source dimensions for supported images. No image or texture ownership transfers. */
+  drawTexturePreview?(context: CanvasRenderingContext2D, textureIndex: number, width: number, height: number): { width: number; height: number } | undefined
+  /** Read bounded copies of the selected glTF node's UV sets in source UV coordinates. */
+  readUvLayouts?(nodeId: string): readonly import('./inspection/modelUvLayout').ModelUvLayout[]
+  /** Read one revision-scoped mesh UV editor snapshot. The renderer keeps
+   * ownership of original attributes and applies only the supplied UV edits. */
+  readUvMesh?(nodeId: string, mesh: import('./uv/importedUvChannels').ImportedUvMesh,
+    source?: import('./uv/importedUvChannels').ImportedUvSource): import('./inspection/modelUvLayout').ModelUvEditableMesh | undefined
+  /** Borrow a bounded immutable logical GLB rest mesh within this lease. */
+  readRigMesh?(nodeId: string, meshId: string): import('./modeling/organic/importedSkinSource').ImportedRigMesh | undefined
+  realtimeStatus?(): import('./renderSettings/modelRenderSettings').ModelRealtimeStatus
+  subscribeRealtime?(listener: () => void): () => void
+  /** Inspect the same current output pose and material profile used by GLB. */
+  inspectGlb?(data: Model3DData, width: number, height: number, resources?: import('./inspection/types').ModelResourceLookup): import('./render/modelGlbReport').ModelGlbReport
+  /** Freeze the current authored output pose as a GLB. The caller keeps all
+   * source leases until the operation resolves. */
   exportGlb?(data: Model3DData, width: number, height: number, resources?: import('./inspection/types').ModelResourceLookup): Promise<Uint8Array>
   dispose(): void
 }

@@ -4,10 +4,13 @@ import { DocumentationHelp } from '@/components/help/DocumentationHelp'
 import type { CanvasGuideEditing } from './useCanvasGuideEditing'
 import { guidePositionInput } from './guidePositionInput'
 
+type GuideInspectorEditing = Pick<CanvasGuideEditing,
+  'selected' | 'selectedId' | 'guides' | 'select' | 'close' | 'add' | 'update' | 'remove' | 'reportError' | 'error'>
+
 /** Exact numeric alternative to ruler/guide dragging. The compact inspector
  * owns only drafts; Apply/Enter commits one source command, Escape closes
  * without writing. All events stay outside layer selection/viewport shortcuts. */
-export function GuideInspector({ editing }: { editing: CanvasGuideEditing }) {
+export function GuideInspector({ editing, units = 'composition px' }: { editing: GuideInspectorEditing; units?: string }) {
   const [axis, setAxis] = useState<'v' | 'h'>('v'), [position, setPosition] = useState('0')
   const [draft, setDraft] = useState(''), selected = editing.selected
   useEffect(() => { setDraft(selected ? String(selected.position) : '') }, [selected?.id, selected?.position])
@@ -25,7 +28,7 @@ export function GuideInspector({ editing }: { editing: CanvasGuideEditing }) {
       if (!event.currentTarget.contains(event.target as Node)) return
       if (event.key === 'Escape') { event.preventDefault(); editing.close() }
     }}>
-    <div className="flex items-center justify-between mb-2"><strong>Guides · composition px</strong>
+    <div className="flex items-center justify-between mb-2"><strong>Guides · {units}</strong>
       <DocumentationHelp topic="editor/canvas/snapping#add-and-edit-ruler-guides" compact />
       <button aria-label="Close guide controls" onClick={editing.close} className="px-2 py-1 rounded hover:bg-slate-700">×</button></div>
     {selected ? <>

@@ -22,6 +22,7 @@ import type { AssetElementMap } from '@/lib/renderer'
 import type { CanvasRenderer } from './CanvasRenderer'
 import { renderSurfacePool, type CanvasSurfaceLease } from './resources/CanvasSurfacePool'
 import { gpuMotionBlur } from './gpu/effects/GPUMotionBlur'
+import type { RenderBacking } from './RenderBacking'
 
 /** Render equal-weight sub-frame samples using one leased sample surface. The
  * sample and streaming GPU pin survive nested layer draws, then release on every
@@ -37,6 +38,8 @@ export function renderMotionBlurAccumulated(
   scene:        ChronoScene,
   timeMs:       number,
   _renderingSet: Set<string>,
+  backing?: RenderBacking,
+  output?: boolean,
 ): boolean {
   const mb = layer.motionBlur
   if (!mb?.enabled || mb.baked) return false
@@ -55,8 +58,8 @@ export function renderMotionBlurAccumulated(
   const speed = Math.sqrt((curX - prevX) ** 2 + (curY - prevY) ** 2)
   if (speed < mb.velocityThreshold) return false
 
-  const compW = scene.composition.width
-  const compH = scene.composition.height
+  const compW = backing?.width ?? scene.composition.width
+  const compH = backing?.height ?? scene.composition.height
   if (compW === 0 || compH === 0) return false
 
   // ── Sampling plan ───────────────────────────────────────────────────────
@@ -82,10 +85,12 @@ export function renderMotionBlurAccumulated(
 
       sctx.setTransform(1, 0, 0, 1, 0, 0)
       sctx.clearRect(0, 0, compW, compH)
+      if (backing) sctx.scale(backing.scaleX, backing.scaleY)
       renderer.renderSingleLayer(sctx, sampleLayer, scene, assets, {
         overrides:   sampleOverrides,
         paramValues,
         timeMs:      sampleTimeMs,
+        backing, output,
       })
       gpuMotionBlur.addSample(canvas)
     }

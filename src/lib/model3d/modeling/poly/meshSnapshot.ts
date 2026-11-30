@@ -1,3 +1,4 @@
+import { meshConnectivity } from './meshConnectivity'
 import type { ModelVector } from '../../content/types'
 import type { PrimitiveGeometry } from './primitiveSource'
 
@@ -12,9 +13,22 @@ export interface MeshSnapshot { readonly vertices: readonly MeshVertex[]; readon
 /** v4 sources have an implicit v1 generator because their schema predates the
  * field. A future changed algorithm must use a new source/generator version. */
 export const PRIMITIVE_MESH_GENERATOR_VERSION = 1
+const radialSegments = 24
+const sphereRows = 16
 export interface PrimitiveMeshSnapshot extends MeshSnapshot {
   readonly generatorVersion: typeof PRIMITIVE_MESH_GENERATOR_VERSION
   readonly sourceKind: PrimitiveGeometry['kind']
+}
+
+/** Count stable logical faces without allocating a topology snapshot. */
+export function primitiveFaceCount(kind: PrimitiveGeometry['kind']): number {
+  switch (kind) {
+    case 'box': return 6
+    case 'plane': return 1
+    case 'sphere': return sphereRows * radialSegments
+    case 'cylinder': return radialSegments + 2
+    case 'cone': return radialSegments + 1
+  }
 }
 
 /** Build deterministic logical topology from a parametric primitive. Segment
@@ -34,25 +48,25 @@ export function primitiveMeshSnapshot(geometry: PrimitiveGeometry): PrimitiveMes
     loops.push([0, 3, 2, 1])
   } else if (geometry.kind === 'sphere') {
     const top = vertex(0, geometry.radius, 0), rings: number[][] = []
-    for (let j = 1; j < 16; j++) {
-      const theta = Math.PI * j / 16, ring: number[] = []
-      for (let i = 0; i < 24; i++) { const a = 2 * Math.PI * i / 24; ring.push(vertex(geometry.radius * Math.sin(theta) * Math.cos(a), geometry.radius * Math.cos(theta), geometry.radius * Math.sin(theta) * Math.sin(a))) }
+    for (let j = 1; j < sphereRows; j++) {
+      const theta = Math.PI * j / sphereRows, ring: number[] = []
+      for (let i = 0; i < radialSegments; i++) { const a = 2 * Math.PI * i / radialSegments; ring.push(vertex(geometry.radius * Math.sin(theta) * Math.cos(a), geometry.radius * Math.cos(theta), geometry.radius * Math.sin(theta) * Math.sin(a))) }
       rings.push(ring)
     }
     const bottom = vertex(0, -geometry.radius, 0)
-    for (let i = 0; i < 24; i++) loops.push([top, rings[0][(i + 1) % 24], rings[0][i]])
-    for (let j = 0; j < rings.length - 1; j++) for (let i = 0; i < 24; i++) loops.push([rings[j][(i + 1) % 24], rings[j + 1][(i + 1) % 24], rings[j + 1][i], rings[j][i]])
-    for (let i = 0; i < 24; i++) loops.push([rings.at(-1)![(i + 1) % 24], bottom, rings.at(-1)![i]])
+    for (let i = 0; i < radialSegments; i++) loops.push([top, rings[0][(i + 1) % radialSegments], rings[0][i]])
+    for (let j = 0; j < rings.length - 1; j++) for (let i = 0; i < radialSegments; i++) loops.push([rings[j][(i + 1) % radialSegments], rings[j + 1][(i + 1) % radialSegments], rings[j + 1][i], rings[j][i]])
+    for (let i = 0; i < radialSegments; i++) loops.push([rings.at(-1)![(i + 1) % radialSegments], bottom, rings.at(-1)![i]])
   } else {
     const top: number[] = [], bottom: number[] = [], h = geometry.height / 2
     const apex = geometry.kind === 'cone' ? vertex(0, h, 0) : -1
-    for (let i = 0; i < 24; i++) {
-      const a = 2 * Math.PI * i / 24, x = geometry.radius * Math.cos(a), z = geometry.radius * Math.sin(a)
+    for (let i = 0; i < radialSegments; i++) {
+      const a = 2 * Math.PI * i / radialSegments, x = geometry.radius * Math.cos(a), z = geometry.radius * Math.sin(a)
       if (geometry.kind === 'cylinder') top.push(vertex(x, h, z))
       bottom.push(vertex(x, -h, z))
     }
-    for (let i = 0; i < 24; i++) {
-      const next = (i + 1) % 24
+    for (let i = 0; i < radialSegments; i++) {
+      const next = (i + 1) % radialSegments
       loops.push(geometry.kind === 'cone' ? [apex, bottom[next], bottom[i]] : [top[next], bottom[next], bottom[i], top[i]])
     }
     if (geometry.kind === 'cylinder') loops.push([...top].reverse())
@@ -69,44 +83,42 @@ export function primitiveMeshSnapshot(geometry: PrimitiveGeometry): PrimitiveMes
         const delta = subtract(positions[i], a)
         const point = positions[i]
         const cornerNormal = geometry.kind === 'sphere' ? normalize(point)
-          : geometry.kind === 'cylinder' && index < 24 ? normalize({ x: point.x, y: 0, z: point.z })
-            : geometry.kind === 'cone' && index < 24 && i !== 0
+          : geometry.kind === 'cylinder' && index < radialSegments ? normalize({ x: point.x, y: 0, z: point.z })
+            : geometry.kind === 'cone' && index < radialSegments && i !== 0
               ? normalize({ x: point.x, y: geometry.radius * geometry.radius / geometry.height, z: point.z }) : normal
         return { halfEdgeId: `h${start + corner}`, vertexId: `v${i}`,
           uv: [dot(delta, uAxis), dot(delta, vAxis)] as const, normal: cornerNormal }
       }) }
   })
-  const pending: { id: string; edgeId: string; faceId: string; from: string; to: string; nextId: string; prevId: string }[] = []
-  const edgeIndex = new Map<string, { id: string; vertices: [string, string]; halfEdgeIds: string[] }>()
-  for (const face of faces) face.corners.forEach((corner, i) => {
-    const from = corner.vertexId, to = face.corners[(i + 1) % face.corners.length].vertexId
-    const key = [from, to].sort().join('/'); let edge = edgeIndex.get(key)
-    if (!edge) { edge = { id: `e${edgeIndex.size}`, vertices: [from, to], halfEdgeIds: [] }; edgeIndex.set(key, edge) }
-    const id = corner.halfEdgeId; edge.halfEdgeIds.push(id); pending.push({ id, edgeId: edge.id, faceId: face.id, from, to,
-      nextId: face.corners[(i + 1) % face.corners.length].halfEdgeId,
-      prevId: face.corners[(i + face.corners.length - 1) % face.corners.length].halfEdgeId })
-  })
-  const halfEdges: MeshHalfEdge[] = pending.map(half => {
-    const twin = pending.find(other => other.edgeId === half.edgeId && other.from === half.to && other.to === half.from)
-    return { ...half, twinId: twin?.id }
-  })
-  const edges = Array.from(edgeIndex.values())
-  const vertices: MeshVertex[] = positions.map((position, i) => ({ id: `v${i}`, position,
-    outgoingHalfEdgeId: pending.find(half => half.from === `v${i}`)?.id }))
-  return { generatorVersion: PRIMITIVE_MESH_GENERATOR_VERSION, sourceKind: geometry.kind, vertices, faces, edges, halfEdges }
+  return { generatorVersion: PRIMITIVE_MESH_GENERATOR_VERSION, sourceKind: geometry.kind, ...indexedMeshSnapshot(positions, faces) }
+}
+
+/** Build ordered logical connectivity for indexed vN faces. Callers supply
+ * validated positions in their own local units and immutable face attributes.
+ * Corner IDs are unique. Topology ownership stays detached from render indices. */
+export function indexedMeshSnapshot(positions: readonly ModelVector[], faces: readonly MeshFace[]): MeshSnapshot {
+  return meshConnectivity(positions.map((position, i) => ({ id: `v${i}`, position })), faces, [], index => `e${index}`)
 }
 
 /** Open boundary edges; a closed solid has none. */
 export function meshBorderEdges(mesh: MeshSnapshot): readonly MeshEdge[] { return mesh.edges.filter(edge => edge.halfEdgeIds.length === 1) }
 
-/** Connected face islands through shared edges, independent of triangulation. */
-export function meshElements(mesh: MeshSnapshot): readonly (readonly string[])[] {
+/** Borrow logical topology and derive reciprocal face neighbours across
+ * manifold interior edges. Open boundaries and vertex-only contact add no link. */
+export function meshFaceAdjacency(mesh: MeshSnapshot): ReadonlyMap<string, ReadonlySet<string>> {
+  const halves = new Map(mesh.halfEdges.map(half => [half.id, half]))
   const adjacent = new Map(mesh.faces.map(face => [face.id, new Set<string>()]))
   for (const edge of mesh.edges) if (edge.halfEdgeIds.length === 2) {
-    const a = mesh.halfEdges.find(half => half.id === edge.halfEdgeIds[0])!.faceId
-    const b = mesh.halfEdges.find(half => half.id === edge.halfEdgeIds[1])!.faceId
+    const a = halves.get(edge.halfEdgeIds[0])!.faceId
+    const b = halves.get(edge.halfEdgeIds[1])!.faceId
     adjacent.get(a)!.add(b); adjacent.get(b)!.add(a)
   }
+  return adjacent
+}
+
+/** Connected face islands through shared edges, independent of triangulation. */
+export function meshElements(mesh: MeshSnapshot): readonly (readonly string[])[] {
+  const adjacent = meshFaceAdjacency(mesh)
   const seen = new Set<string>(), elements: string[][] = []
   for (const face of mesh.faces) {
     if (seen.has(face.id)) continue

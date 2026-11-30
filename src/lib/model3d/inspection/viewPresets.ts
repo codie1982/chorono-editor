@@ -2,10 +2,14 @@ import type { ModelViewCamera } from './types'
 import { VIEW_DIRECTIONS, cameraForViewDirection } from './viewDirections'
 import { MODEL_VIEW_KEY_ACTIONS } from './viewShortcuts'
 
-export type ModelViewPreset = 'front' | 'right' | 'left' | 'top' | 'bottom' | 'isometric' | 'perspective' | 'orthographic'
+export const MODEL_VIEW_LABELS = {
+  perspective: 'Perspective', orthographic: 'Orthographic', front: 'Front', back: 'Back',
+  left: 'Left', right: 'Right', top: 'Top', bottom: 'Bottom', isometric: 'Isometric',
+} as const
+export type ModelViewPreset = keyof typeof MODEL_VIEW_LABELS
 
 const directionFor: Record<Exclude<ModelViewPreset, 'perspective' | 'orthographic'>, string> = {
-  front: 'Front', right: 'Right', left: 'Left', top: 'Top', bottom: 'Bottom', isometric: 'Top Front Right',
+  front: 'Front', back: 'Back', right: 'Right', left: 'Left', top: 'Top', bottom: 'Bottom', isometric: 'Top Front Right',
 }
 
 /** Apply a viewport-only preset while preserving camera target and scale.

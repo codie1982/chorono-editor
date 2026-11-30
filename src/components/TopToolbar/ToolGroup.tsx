@@ -2,6 +2,8 @@
 import { DocumentationHelp } from '@/components/help/DocumentationHelp'
 import type { TransformSpace } from '@/lib/canvas/math/transformAxes'
 import { legacySelectionStyle, selectionRegionForTool, type SelectionRegionStyle } from '@/lib/selection/selectionGesture'
+import { handleDesktopToolKeys } from '@/components/desktop/desktopToolKeys'
+import DropdownButton from './DropdownButton'
 
 export type ToolMode =
   | 'select' | 'pan' | 'pen'
@@ -27,7 +29,8 @@ export type SelectionToolMode = 'selection-box' | 'selection-lasso' | 'selection
  *  in the dragged shape; `'touching'` = any overlap counts. */
 export type SelectionContainMode = 'inside' | 'touching'
 
-interface ToolGroupProps {
+export interface ToolGroupProps {
+  vertical?: boolean
   transformSpace?: TransformSpace
   onTransformSpaceChange?: (space: TransformSpace) => void
   mode:     ToolMode
@@ -73,8 +76,14 @@ function ToolBtn({ active, hint, shortcut, onClick, children }: ToolBtnProps) {
   )
 }
 
-function Divider() {
-  return <div className="w-px h-5 bg-gray-700 mx-0.5" />
+function Divider({ vertical }: { vertical: boolean }) {
+  return <div aria-hidden="true" className={vertical ? 'my-0.5 h-px w-6 bg-[var(--desktop-line)]' : 'mx-0.5 h-5 w-px bg-gray-700'} />
+}
+
+/** Shared activation for the toolbar and desktop Tools menu. */
+export function activateViewportTool(props: Pick<ToolGroupProps, 'mode' | 'onChange' | 'onPanToggle'>, tool: ToolMode): void {
+  if (tool === 'pan' && props.onPanToggle) { props.onPanToggle(); return }
+  props.onChange((tool === 'pan' || tool === 'pen') && tool === props.mode ? 'select' : tool)
 }
 
 /**
@@ -86,28 +95,30 @@ function Divider() {
  */
 export default function ToolGroup({
   mode, onChange, onPanToggle, penAuto, containMode, onContainModeChange, selectionStyle = 'box', onSelectionStyleChange, selectionMode, onSelectionModeChange,
-  transformSpace = 'scene', onTransformSpaceChange,
+  transformSpace = 'scene', onTransformSpaceChange, vertical = false,
 }: ToolGroupProps) {
   const effectivePen = mode === 'pen' || penAuto
   const style = legacySelectionStyle(mode) ?? (selectionMode ? legacySelectionStyle(selectionMode) : null) ?? selectionStyle
   const chooseStyle = (value: SelectionRegionStyle) => onSelectionStyleChange ? onSelectionStyleChange(value) : onSelectionModeChange ? onSelectionModeChange(`selection-${value}` as SelectionToolMode) : onChange(`selection-${value}` as ToolMode)
   const showContainToggle = selectionRegionForTool(mode, style) != null && containMode != null && onContainModeChange != null
   return (
-    <div className="flex shrink-0 items-center gap-1">
+    <div className={`flex shrink-0 items-center gap-1 ${vertical ? 'desktop-vertical-tools flex-col py-1' : ''}`}
+      role={vertical ? 'toolbar' : undefined} aria-label={vertical ? '2D viewport tools' : undefined}
+      aria-orientation={vertical ? 'vertical' : undefined} onKeyDown={vertical ? handleDesktopToolKeys : undefined}>
       <DocumentationHelp topic={isSelectionTool(mode) ? 'editor/canvas/selection' : mode === 'spline-draw' ? 'editor/canvas/compound-splines#draw-and-append-spline-contours' : 'editor/canvas/tools'} compact />
       <ToolBtn active={mode === 'select'} hint="Select" shortcut="V" onClick={() => onChange('select')}>
         <svg width="14" height="14" viewBox="0 0 14 14" fill="currentColor">
           <path d="M2 1 L2 12 L5 9 L7 13 L9 12 L7 8 L11 8 Z" />
         </svg>
       </ToolBtn>
-      <ToolBtn active={mode === 'pan'} hint="Pan" shortcut="M / H" onClick={() => onPanToggle ? onPanToggle() : onChange(mode === 'pan' ? 'select' : 'pan')}>
+      <ToolBtn active={mode === 'pan'} hint="Pan" shortcut="M / H" onClick={() => activateViewportTool({ mode, onChange, onPanToggle }, 'pan')}>
         <span className="text-sm">✋</span>
       </ToolBtn>
-      <ToolBtn active={!!effectivePen} hint="Pen Tool" shortcut="P" onClick={() => onChange(mode === 'pen' ? 'select' : 'pen')}>
+      <ToolBtn active={!!effectivePen} hint="Pen Tool" shortcut="P" onClick={() => activateViewportTool({ mode, onChange }, 'pen')}>
         <span className="text-sm">✎</span>
       </ToolBtn>
 
-      <Divider />
+      <Divider vertical={vertical} />
 
       {/* 3DS Max-style transform tools — each shows only its own gizmo */}
       <ToolBtn active={mode === 'move'} hint="Move" shortcut="G" onClick={() => onChange('move')}>
@@ -128,14 +139,18 @@ export default function ToolGroup({
           <path d="M9 9 L13 13 M9 13 L13 13 L13 9" />
         </svg>
       </ToolBtn>
-      {onTransformSpaceChange && <label className="flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-gray-600 bg-gray-800 px-2 text-xs text-gray-300">
+      {onTransformSpaceChange && (vertical ? <DropdownButton label="Axes" ariaLabel="Transform axes" appearance="desktop-tool"
+        sections={[{ label: 'Transform axes', items: (['scene', 'local'] as const).map(space => ({
+          kind: 'action', label: `${space === 'scene' ? 'Scene axes' : 'Local axes'}${space === transformSpace ? ' ✓' : ''}`,
+          onSelect: () => onTransformSpaceChange(space),
+        })) }]} /> : <label className="flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-gray-600 bg-gray-800 px-2 text-xs text-gray-300">
         Axes
         <select aria-label="Transform axes" value={transformSpace} onChange={event => onTransformSpaceChange(event.target.value as TransformSpace)}
           title="Scene: horizontal / vertical. Local: follows the active object's rotation and parents."
           className="min-w-0 rounded bg-gray-800 py-1 text-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400">
           <option value="scene">Scene</option><option value="local">Local</option>
         </select>
-      </label>}
+      </label>)}
       <ToolBtn active={mode === 'anchor'} hint="Anchor / Pivot" shortcut="A" onClick={() => onChange('anchor')}>
         <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
           <circle cx="8" cy="8" r="3" />
@@ -150,7 +165,7 @@ export default function ToolGroup({
         </svg>
       </ToolBtn>
 
-      <Divider />
+      <Divider vertical={vertical} />
 
       {/* Independent region preference: one style always stays selected. */}
       <div role="group" aria-label="Selection region style" className="flex items-center gap-1">
@@ -179,7 +194,7 @@ export default function ToolGroup({
       {/* Shared containment for all ordinary manipulation tools. */}
       {showContainToggle && (
         <>
-          <Divider />
+          <Divider vertical={vertical} />
           <button type="button" role="switch" aria-label="Select fully enclosed objects"
             aria-checked={containMode === 'inside'}
             title={containMode === 'inside'

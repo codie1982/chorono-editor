@@ -75,12 +75,14 @@ export function buildSnapTargets(
  * any of the rect's left/centerX/right (or top/centerY/bottom) lies within
  * `threshold` of a target line.
  *
- * `threshold` is in WORLD pixels — caller scales by 1/zoom for screen-px feel.
+ * `threshold` is in world pixels. Callers can omit center anchors for raster
+ * selections whose edges and translation must stay on integer pixels.
  */
 export function snapRect(
   rect: Rect,
   targets: SnapTarget[],
   threshold: number,
+  includeCenterAnchors = true,
 ): SnapResult {
   let bestVDx = Infinity, bestVTarget: SnapTarget | null = null, vAdjust = 0
   let bestHDy = Infinity, bestHTarget: SnapTarget | null = null, hAdjust = 0
@@ -92,14 +94,12 @@ export function snapRect(
   const bottom = rect.y + rect.height
   const cy     = rect.y + rect.height / 2
 
+  const xAnchors = includeCenterAnchors ? [left, cx, right] : [left, right]
+  const yAnchors = includeCenterAnchors ? [top, cy, bottom] : [top, bottom]
   for (const t of targets) {
     if (t.axis === 'v') {
-      // Try snapping each vertical anchor (left, cx, right)
-      for (const { delta } of (t.originOnly ? [{ delta: t.position - left }] : [
-        { anchor: 'left',  delta: t.position - left  },
-        { anchor: 'cx',    delta: t.position - cx    },
-        { anchor: 'right', delta: t.position - right },
-      ])) {
+      for (const anchor of (t.originOnly ? [left] : xAnchors)) {
+        const delta = t.position - anchor
         const abs = Math.abs(delta)
         if (abs < threshold && abs < bestVDx) {
           bestVDx = abs
@@ -108,11 +108,8 @@ export function snapRect(
         }
       }
     } else {
-      for (const { delta } of (t.originOnly ? [{ delta: t.position - top }] : [
-        { anchor: 'top',    delta: t.position - top    },
-        { anchor: 'cy',     delta: t.position - cy     },
-        { anchor: 'bottom', delta: t.position - bottom },
-      ])) {
+      for (const anchor of (t.originOnly ? [top] : yAnchors)) {
+        const delta = t.position - anchor
         const abs = Math.abs(delta)
         if (abs < threshold && abs < bestHDy) {
           bestHDy = abs

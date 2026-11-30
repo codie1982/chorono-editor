@@ -1,3 +1,4 @@
+import { planarMeshEditEnd,withPlanarMeshEdit } from './meshEditStageId'
 import type { ChronoScene, Layer } from '../../types'
 import type { EditorCommand } from '../commands-keyframe'
 import type { ModifierGeometry, ModifierRecord, GeometryModifierStackData } from '../../modifiers'
@@ -183,7 +184,7 @@ export function makeTransformMeshGeometryCmd(scene: ChronoScene, layerId: string
   const layer = editable(scene, layerId), stack = modifierStackService.stackFor(layer)
   if (layer.type !== 'mesh2d') throw new Error('Select a Mesh to edit its geometry.')
   const index = stack.modifiers.findIndex(item => item.id === modifierId), previous = stack.modifiers[index]
-  if (previous && (index !== stack.modifiers.length - 1 || previous.type !== 'meshTransform' || !previous.enabled))
+  if (previous && (index !== planarMeshEditEnd(stack.modifiers) - 1 || previous.type !== 'meshTransform' || !previous.enabled))
     throw new Error('Keep the active Edit Mesh enabled at the end of the stack, or exit and re-enter Edit mode.')
   const delta = readMeshTransformSettings(settings)
   const combined = vertexIds ? previous ? readMeshTransformSettings(previous.settings)
@@ -191,7 +192,7 @@ export function makeTransformMeshGeometryCmd(scene: ChronoScene, layerId: string
     : previous ? accumulateMeshTransform(readMeshTransformSettings(previous.settings), delta) : delta
   const vertexEdits = accumulateMeshVertexEdits(previous?.settings, layer.mesh2d!.geometry, delta, vertexIds)
   const record: ModifierRecord = { id: modifierId, type: 'meshTransform', version: 1, enabled: true, settings: { ...(previous?.settings.topologySteps ? {topologySteps: previous.settings.topologySteps} : {}), ...combined, ...(vertexEdits ? { vertexEdits } : {}) } }
-  const modifiers = previous ? stack.modifiers.map((item, i) => i === index ? record : item) : [...stack.modifiers, record]
+  const modifiers = withPlanarMeshEdit(stack.modifiers,previous,record)
   return replace(scene, layer, { ...stack, modifiers }, 'Transform mesh geometry')
 }
 
@@ -203,12 +204,12 @@ export function makeMeshTopologyCmd(scene: ChronoScene, layerId: string, modifie
   const layer = editable(scene, layerId),
     mesh = layer.mesh2d
   if (!mesh || layer.type !== 'mesh2d') throw new Error('Select a Mesh.')
-  if (layer.mesh2d?.pins?.vertexIds.length || layer.mesh2d?.deformation)
-    throw new Error('Remove pins or deformation bindings before changing topology.')
+  if (layer.mesh2d?.pins?.vertexIds.length || layer.mesh2d?.deformation || mesh.spatial)
+    throw new Error('Remove pins, deformation or vertex Z bindings before changing topology.')
   if (mesh.geometry.topology.topologyHash !== edit.topologyHash) throw new Error('Mesh topology changed. Select again.')
   const stack = modifierStackService.stackFor(layer),
     previous = stack.modifiers.find((r) => r.id === modifierId)
-  if (previous && (previous !== stack.modifiers.at(-1) || !previous.enabled || previous.type !== 'meshTransform'))
+  if (previous && (previous !== stack.modifiers[planarMeshEditEnd(stack.modifiers)-1] || !previous.enabled || previous.type !== 'meshTransform'))
     throw new Error('Re-enter Mesh Edit to use an enabled tail Edit Mesh.')
   const identity = { x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1, pivotX: 0, pivotY: 0 }
   const prior: Readonly<Record<string, unknown>> = previous?.settings ?? identity
@@ -229,7 +230,7 @@ export function makeMeshTopologyCmd(scene: ChronoScene, layerId: string, modifie
     enabled: true,
     settings: { ...identity, topologySteps: [...topologySteps, { transform, edit: action }] },
   }
-  const modifiers = [...(previous ? stack.modifiers.slice(0, -1) : stack.modifiers), record]
+  const modifiers = withPlanarMeshEdit(stack.modifiers,previous,record)
   const command = replace(
     scene,
     layer,
@@ -259,7 +260,7 @@ export function makeMeshLayoutCmd(
   if (!Array.from(deltas.values()).some((d) => Math.hypot(d.x, d.y) > 1e-9)) return null
   const stack = modifierStackService.stackFor(layer),
     previous = stack.modifiers.find((r) => r.id === modifierId)
-  if (previous && (previous !== stack.modifiers.at(-1) || !previous.enabled || previous.type !== 'meshTransform'))
+  if (previous && (previous !== stack.modifiers[planarMeshEditEnd(stack.modifiers)-1] || !previous.enabled || previous.type !== 'meshTransform'))
     throw new Error('Re-enter Edit Mesh.')
   const settings = previous?.settings ?? { x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1, pivotX: 0, pivotY: 0 }
   const old = readMeshVertexEdits(settings),
@@ -286,7 +287,7 @@ export function makeMeshLayoutCmd(
   return replace(
     scene,
     layer,
-    { ...stack, modifiers: [...(previous ? stack.modifiers.slice(0, -1) : stack.modifiers), record] },
+    { ...stack, modifiers: withPlanarMeshEdit(stack.modifiers,previous,record) },
     'Arrange mesh components',
   )
 }

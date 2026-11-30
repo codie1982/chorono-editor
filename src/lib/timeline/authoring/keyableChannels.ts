@@ -1,8 +1,10 @@
+import { meshDepthConstraints } from '../../mesh2d/spatial25d/channels'
 import type { AnimatableValue, ChronoScene, Layer, Track } from '../../types'
 import { ANIMATABLE_PROPERTIES, isPropertyAnimatableOn } from '../../types'
 import { layerRegistry } from '../../registry'
 import type { PropertySchema } from '../../registry/PropertySchema'
-import { assertTrackValues, isVec2, isColorValue, parseAnimatableColor } from '../../animation/typedValues'
+import { isUnitQuaternion } from '../../geometry/UnitQuaternion'
+import { isJointQuaternionTarget, assertTrackValues, isVec2, isColorValue, parseAnimatableColor } from '../../animation/typedValues'
 import { readPropertyPath } from '../../scene/properties/readPropertyPath'
 import { splineCoordinateAddress } from '../../spline/animation/splineCoordinateAddress'
 import { propertyPathsOverlap } from '../../scene/properties/propertyPathsOverlap'
@@ -13,7 +15,7 @@ export type KeysetMode = 'all' | 'transform' | 'animated' | 'selected'
 export interface KeyableChannel { path: string; value: AnimatableValue; track?: Track }
 const structural = /(?:^|\.)(?:id|parentId|assetId|sourceLayerId|pathLayerId|maskLayerId|instanceOf)(?:\.|$)/
 
-/** Typed scalar/vector/color leaves only. Objects containing topology, arrays,
+/** Typed scalar/vector/color and private 3D quaternion leaves only. Objects containing topology, arrays,
  * assets and absent optional payloads never turn into guessed numeric zeroes. */
 function supported(value: unknown): value is AnimatableValue {
   return typeof value === 'number' ? Number.isFinite(value) : typeof value === 'string' || typeof value === 'boolean'
@@ -36,6 +38,8 @@ export function keyableChannels(layer: Layer, tracks: readonly Track[], mode: Ke
   }
   const paths = new Set<string>(Array.from(metadata.values()).filter(schema => schema.animatable
     || context.kind === 'content' && isLayerTimelineProperty(layer, schema.path, context)).map(schema => schema.path))
+  if(mode==='selected')for(const target of Array.from(selectedTargets))if(target.startsWith(prefix)&&meshDepthConstraints(layer,target.slice(prefix.length)))paths.add(target.slice(prefix.length))
+  if (layer.depth25d) for (const key of Object.keys(layer.depth25d)) paths.add('depth25d.' + key)
   if (context.kind === 'content') for (const path of definition?.getContentTimelinePaths?.(layer) ?? definition?.contentTimelinePaths ?? []) paths.add(path)
   for (const property of ANIMATABLE_PROPERTIES) if (isPropertyAnimatableOn(property, layer.type) && !metadata.has(property.path)) paths.add(property.path)
   for (const track of tracks) paths.add(track.target.slice(prefix.length))
@@ -50,7 +54,7 @@ export function keyableChannels(layer: Layer, tracks: readonly Track[], mode: Ke
     let sample = value === undefined ? track?.keyframes[0]?.value : value
     const coordinate = splineCoordinateAddress(path)
     if (coordinate && !coordinate.component && isVec2(sample)) sample = {x:sample.x,y:sample.y}
-    if (!supported(sample)) continue
+    if (!supported(sample) && !(context.kind === 'content' && isJointQuaternionTarget(path) && isUnitQuaternion(sample))) continue
     const family = schema?.animationValueType ?? schema?.valueType
     if (family === 'color' && !parseAnimatableColor(sample) || family === 'vec2' && !isVec2(sample)
       || family === 'boolean' && typeof sample !== 'boolean' || family === 'string' && typeof sample !== 'string'

@@ -3,6 +3,7 @@ import type { OverrideMap } from '../evaluator'
 import { LayerIndex } from '../scene/LayerIndex'
 import { editorSoloScope } from '../scene/visibility/editorSoloScope'
 import { layerDrawActive } from '../render/visibility/LayerDrawVisibility'
+import { isDepth25DClipped } from '../depth25d'
 
 /** Frame-local selection policy shared by body picking and all region styles.
  * Hidden, locked, frozen, fully transparent, time-inactive and non-solo branches
@@ -48,6 +49,7 @@ export class CanvasSelectionEligibility {
   }
 
   private own(layer: Layer): boolean {
+    if (isDepth25DClipped(layer) || layer.camera25d) return false
     const flag = (field: 'hidden' | 'locked' | 'frozen') => {
       const value = this.overrides.get(`layers.${layer.id}.${field}`)
       return typeof value === 'boolean' ? value : !!layer[field]

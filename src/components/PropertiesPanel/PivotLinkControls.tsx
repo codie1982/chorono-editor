@@ -1,8 +1,11 @@
 'use client'
+import { StrandControls } from './StrandControls'
 
 import { useEffect } from 'react'
+import { DocumentationHelp } from '@/components/help/DocumentationHelp'
 import ScrubInput from '../inputs/ScrubInput'
 import { IKJointLimits } from './IKJointLimits'
+import { FootContactControls } from './FootContactControls'
 import type { ChronoScene, Layer } from '@/lib/types'
 import { EMPTY_IK_DIAGNOSTICS, selectedIKDiagnostics, type IKDiagnostics, type IKFailure } from '@/lib/rig2d/diagnostics'
 import { hasInvalidPivotLink, supportsPivotLink } from '@/lib/rig2d/frame'
@@ -32,7 +35,10 @@ export function PivotLinkControls({ layer, scene, picking, diagnostics = EMPTY_I
   if (!supportsPivotLink(layer) && !layer.pivotLink2d && !ik && !chains.length) return <p className="text-xs text-gray-400">This layer cannot use pivot links or IK.</p>
   return <div aria-label="Link & IK settings" className="space-y-4 text-xs text-gray-200">
     <section className="space-y-2">
-      <h3 className="font-semibold">Pivot link</h3>
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="font-semibold">Pivot link</h3>
+        <DocumentationHelp topic="editor/properties/link-ik#link-layer-pivots" compact />
+      </div>
       {layer.pivotLink2d ? <><p>Follows · {name(layer.pivotLink2d.driverId)}</p>
         <div className="flex flex-wrap gap-2">
           <button className={control} disabled={disabled || !!pick} onClick={() => apply({ kind: 'unlink' })}>Unlink pivots</button>
@@ -45,7 +51,10 @@ export function PivotLinkControls({ layer, scene, picking, diagnostics = EMPTY_I
         : <button className={control} disabled={disabled || !!pick} onClick={() => begin('driver')}>Pick driver in viewport</button>}
     </section>
     <section className="space-y-2 border-t border-gray-700 pt-3">
-      <h3 className="font-semibold">Two-bone IK</h3>
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="font-semibold">Two-bone IK</h3>
+        <DocumentationHelp topic="editor/properties/link-ik#set-up-two-bone-ik" compact />
+      </div>
       {ik ? <><p>Lower segment · {name(ik.lowerId)}<br/>IK target · {name(ik.targetId)}</p>
         <fieldset disabled={disabled || !!pick || !current || current.status === 'inactive'} className="space-y-2 rounded border border-gray-700 p-2">
           <legend className="px-1 font-medium">IK / FK</legend>
@@ -99,5 +108,7 @@ export function PivotLinkControls({ layer, scene, picking, diagnostics = EMPTY_I
     </div>}
     {!ik && hasInvalidPivotLink(scene.layers, layer.id) && <p role="status" className="text-amber-300">Link or IK is inactive. Keep the joints and target in the same group, or remove the affected relationship.</p>}
     {error && <p role="alert" className="text-amber-300">{error}</p>}
+    <StrandControls layer={layer} scene={scene} picking={picking}/>
+    <FootContactControls key={layer.id} layer={layer} scene={scene} picking={picking}/>
   </div>
 }

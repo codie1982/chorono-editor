@@ -11,16 +11,21 @@ export interface FitMenuActions {
   zoom200:         () => void
   zoom400:         () => void
   toggleFullscreen?: () => void
+  toggleMotionPath?: () => void
 }
 
 interface FitMenuProps {
   hasSelection: boolean
   fullscreen:   boolean
+  motionPathVisible?: boolean
   actions: FitMenuActions
   onPick: (action: () => void) => void
+  maxHeight?: number
 }
 
-export function FitMenu({ hasSelection, fullscreen, actions, onPick }: FitMenuProps) {
+/** Open upward inside the canvas dock. When the menu exceeds available
+ * room, keep the actions reachable by scrolling within the menu. */
+export function FitMenu({ hasSelection, fullscreen, motionPathVisible, actions, onPick, maxHeight }: FitMenuProps) {
   type Item =
     | { kind: 'item'; label: string; kbd?: string; action: () => void; disabled?: boolean }
     | { kind: 'separator' }
@@ -41,6 +46,8 @@ export function FitMenu({ hasSelection, fullscreen, actions, onPick }: FitMenuPr
     { kind: 'item', label: '50%',                          action: actions.zoom50 },
     { kind: 'item', label: '200%',                         action: actions.zoom200 },
     { kind: 'item', label: '400%',                         action: actions.zoom400 },
+    ...(actions.toggleMotionPath ? [{ kind: 'item' as const,
+      label: motionPathVisible ? 'Hide motion path' : 'Show motion path', action: actions.toggleMotionPath }] : []),
     ...(actions.toggleFullscreen ? [
       { kind: 'separator' as const },
       { kind: 'item' as const,
@@ -51,7 +58,7 @@ export function FitMenu({ hasSelection, fullscreen, actions, onPick }: FitMenuPr
   ]
 
   return (
-    <div className="absolute bottom-full right-0 mb-1 min-w-[200px]
+    <div style={{ maxHeight }} className="absolute bottom-full right-0 mb-1 min-w-[200px] overflow-y-auto
                     bg-gray-900 border border-gray-700 rounded shadow-xl
                     py-1 z-50 select-none">
       {items.map((it, i) => {

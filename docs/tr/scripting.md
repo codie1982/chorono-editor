@@ -144,3 +144,27 @@ scene.log(JSON.stringify(upper.rig2d({kind:'diagnostics'}, frame)));
 ```
 
 Örnek üç bağımsız kardeş katman, ayrı pivot konumları ve mevcut bir `walk` timeline’ı kullanır. `unlinkKeepPose` takipçi katmana uygulanır. Ağırlık kanalı `twoBoneIK2d.weight` olarak anahtarlanır. Tam işlem listeleri `get_capabilities({summary:true}).scriptAuthoring` altında bulunur.
+
+## v0.6.6 SI partikül profili
+
+`layer.particles.simulation("plane2d" | "world3d")` ve `editGraph(edit)` native source/Undo işlemleridir. Exact ID/capture/Bake async host araçlarında yürür. Birim, stage, lifecycle, codec ve örnekler: [Partikül simülasyonu v1](particle-simulation-v1.md). Legacy analytical preset pixel/ms davranışı korunur.
+
+## Ağırlıklı Mesh2D skin
+
+`layer.geometry2d('bind_mesh2d_skin', {boneIds, timeMs:0, autoWeight:true})`
+ordinary kardeş kontrol katmanlarına inverse bind ve vertex ağırlıkları ekler.
+`edit_mesh2d_skin` configure/replaceVertices/paint/autoWeight/clear işlemlerini,
+`get_mesh2d_skin` native salt-okunur tanıyı sunar. Bunlar rijit `pivotLink2d`
+veya IK/FK ağırlığıyla aynı şey değildir. Script bind zamanı composition-ms;
+örnekleme bütün authored timeline'lar ve authored parametre varsayılanlarıdır.
+Şemalar capabilities'ten okunur; [kontrat ve örnekler](mesh-skin2d.md).
+
+## 2.5D kartlar ve perspektif kamera
+
+Native `configure_depth25d` için `enabled` kaydedilmiş çıktı, `viewportMode`
+geçici editör incelemesidir. Flat görünüm spatial alan/key düzenlemelerini kilitler.
+Katman `z/tiltXDeg/tiltYDeg`, kamera `cameraZ/cameraX/cameraY` ve
+`cameraRotationXDeg/YDeg/ZDeg` değerleri `timelineId/timeMs` ile normal Timeline'da
+anahtarlanır. `depth25d`/`camera25d` planar `transform` alanından ayrıdır;
+`transform.z` yoktur. Mevcut kamera grubu XY/TRS alanları optik değildir.
+[Kullanım, sürüm geçişi, örnek ve açık sınırlar](depth25d.md).

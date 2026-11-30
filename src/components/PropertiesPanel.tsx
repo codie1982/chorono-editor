@@ -38,6 +38,8 @@ import { DEFAULT_MOTION_BLUR } from '@/lib/defaults'
 import { syncTextLayerSize } from '@/lib/text/measureText'
 import { centerOrigin } from '@/lib/editor/layerTransforms'
 import AudioInspector from '@/components/audio/AudioInspector'
+import { ModelBoxViewControls } from '@/components/PropertiesPanel/ModelBoxViewControls'
+import { activeSceneCamera } from '@/lib/model3d/source/modelSceneObjects'
 
 // ── Tab definitions ──────────────────────────────────────────────────────────
 type PropTab = 'properties' | 'links' | 'effects' | 'motion' | 'interact'
@@ -578,11 +580,13 @@ export default function PropertiesPanel({
               <SchemaPanel
                 layer={layer}
                 onLayerChange={onLayerChange}
-                filterGroup={(g) => g.title !== 'Transform' && g.title !== 'Appearance' && g.title !== 'Geometry'}
+                filterGroup={(g) => g.title !== 'Transform' && g.title !== 'Appearance' && g.title !== 'Geometry' && g.title !== 'Spatial mesh'}
               />
             )}
             {layer.type === 'model3d' && activeTab === 'properties' && <>
-              <p className="text-xs text-gray-400">Move and resize the box with the 2D tools or Width / Height below. The 2D Timeline animates the box; model pose and camera settings below are static.</p>
+              <p className="text-xs text-gray-400">Move and resize the box with the 2D tools. The 2D Timeline animates its outer frame.</p>
+              {layer.model3d && <ModelBoxViewControls data={layer.model3d} assets={scene?.assets ?? []}
+                onChange={model3d => update({ model3d })} />}
               <label className="text-xs text-gray-300">Model asset
                 <select aria-label="3D model asset" className="block w-full bg-gray-800 rounded p-1.5" value={layer.model3d?.assetId ?? ''}
                   onChange={event => layer.model3d && update({ model3d: { ...layer.model3d, assetId: event.target.value } })}>
@@ -590,7 +594,9 @@ export default function PropertiesPanel({
                   {scene?.assets.filter(asset => asset.type === 'model3d').map(asset => <option key={asset.id} value={asset.id}>{asset.name}</option>)}
                 </select>
               </label>
-              <SchemaPanel layer={layer} scene={scene} onLayerChange={onLayerChange} filterGroup={group => group.title !== 'Transform' && group.title !== 'Appearance'} />
+              <SchemaPanel layer={layer} scene={scene} onLayerChange={onLayerChange} filterGroup={group =>
+                group.title !== 'Transform' && group.title !== 'Appearance' && (group.title !== '3D Camera'
+                  || layer.model3d?.boxView?.kind === 'box-camera' || !layer.model3d?.boxView && !activeSceneCamera(layer.model3d!))} />
             </>}
 
             {/* ── Shape özellikleri ──────────────────────────────────── */}

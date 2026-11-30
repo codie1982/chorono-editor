@@ -1,8 +1,20 @@
 # 3D Animation Timeline, Dope Sheet ve Curve Editor planı
 
+**28 Kasım 2026 kapsam eşlemesi:** Rig ayrı çalışma alanı olmaktan çıkarıldı.
+İskelet/Ağırlık/Poz-Yüz/Hareket, Animation içindeki görevlerdir.
+[Birleşik karakter planı](3d-animation-character-plan.md) AN-F1’i v0.6.5’e
+alır; bu belge mevcut timeline/kanal sözleşmesinin sahibidir. Aşağıdaki
+16 Kasım uygulama kayıtları yeni rig araçlarının kabulü sayılmaz.
+
 **Durum:** ilk uygulama, 16 Kasım 2026. Özel 3D klip, kanal sahipliği,
 Timeline/Dope Sheet/Curve Editor ve aşağıdaki kayıtlı kanallar çalışır. Son
 bölümdeki ileri kabul maddeleri ayrıca izlenir.
+
+Q4 kapsamındaki yeni rig, klip ve constraint düzenleyicileri için
+[el kitabı uygulama dizini](3d-technical-handbook-index.md) ve
+[3D UI sözleşmeleri](3d-ui-contracts.md) kullanılır. İlgili zaman, key/clip
+ve bağımlılık örnekleri [el kitabı §§16–17, s. 66–72](../references/chorono-3d-teknik-el-kitabi-v1.pdf#page=66)
+içindedir. Kodlama mevcut `timeMs` değerlendirme sınırına bağlanır.
 
 **16 Kasım görünüm güncellemesi:** Animation dock, seçili 3D nesnenin kendi
 özellik ve anahtarlarını gösterir; seçimsiz durumda 3D sahne özeti gösterilir.
@@ -170,4 +182,9 @@ adaptörüyle açılır; eksik algoritma için çalışan key düğmesi gösteri
   `npm run build` çalıştırılır.
 
 **Kapsam sınırı:** Native glTF bone keylerini Chorono keylerine topluca dönüştürme,
-rig/weight editörü, animasyonlu topoloji ve yeni 2D katman türü bu planda yoktur.
+animasyonlu topoloji ve yeni 2D katman türü bu timeline alt planında yoktur.
+Rig/weight araçları birleşik karakter planında Animation içinde AN-F1 olarak
+geliştirilir; eski kapsam dışı ifadesi ürün düzeyinde yasak değildir.
+AN-F1 scalar/quaternion skeleton/face kanalları ve basit crossfade ekler;
+eski Euler derece keyleri korunur. Genel Motion Layer Manager, maskeli
+Mixer ve time-warp editörü AN-F2’dir. Mevcut Curve Editor kaldırılmaz.

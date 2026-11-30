@@ -23,7 +23,7 @@ export const mesh2DRendererPlugin: LayerRendererPlugin = {
   paint: {
     alphaSafe: true,
     regionSafe: true,
-    staticRasterSafe: layer => !imagePaint(layer.style?.fill),
+    staticRasterSafe: layer => !layer.mesh2d?.skin && !imagePaint(layer.style?.fill),
     // A deformation frame is asset/time dependent while this conservative
     // paint contract is not. Opt out instead of culling against rest bounds.
     localBounds: layer => layer.mesh2d && !layer.mesh2d.deformation && !layer.style?.stroke
