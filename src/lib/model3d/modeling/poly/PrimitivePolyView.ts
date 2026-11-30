@@ -11,19 +11,38 @@ type Camera = PerspectiveCamera | OrthographicCamera
 /** Selection adapter borrowing the renderer's mesh and camera. Owns plain
  * derived CPU positions/triangles for this query, with no GPU allocations.
  * Logical components use CSS-pixel radii and surface occlusion. X-ray permits
- * hidden components. All hit results retain source face and corner identity. */
+ * hidden components. The facing filter independently limits hits to faces
+ * facing the camera and their incident vertices/edges. Hit IDs stay logical. */
 export class PrimitivePolyView {
   private readonly worldPositions: Map<string, Vector3>
   private readonly triangles: { faceId: string; points: [Vector3, Vector3, Vector3] }[]
+  private readonly frontFaces: ReadonlySet<string>
+  private readonly frontVertices?: ReadonlySet<string>
+  private readonly frontEdges?: ReadonlySet<string>
 
   constructor(private readonly mesh: Mesh, private readonly camera: Camera, private readonly topology: MeshSnapshot,
-    private readonly width: number, private readonly height: number, private readonly xray = false) {
+    private readonly width: number, private readonly height: number, private readonly xray = false,
+    private readonly ignoreBackfacing = false) {
     mesh.updateWorldMatrix(true, false)
     this.worldPositions = new Map(topology.vertices.map(vertex => [vertex.id,
       mesh.localToWorld(new Vector3(vertex.position.x, vertex.position.y, vertex.position.z))]))
     const triangles = triangulateMesh(topology)
     this.triangles = triangles.map(triangle => ({ faceId: triangle.faceId,
       points: triangle.corners.map(corner => this.worldPositions.get(corner.vertexId)!) as [Vector3, Vector3, Vector3] }))
+    const orthographic = camera instanceof OrthographicCamera
+    const facing = orthographic ? camera.getWorldDirection(new Vector3()).negate() : camera.getWorldPosition(new Vector3())
+    const frontFaces = new Set<string>()
+    for (const { faceId, points: [a, b, c] } of this.triangles) {
+      const normal = b.clone().sub(a).cross(c.clone().sub(a))
+      const toward = orthographic ? facing : facing.clone().sub(a)
+      if (normal.dot(toward) > 0) frontFaces.add(faceId)
+    }
+    this.frontFaces = frontFaces
+    if (ignoreBackfacing) {
+      const frontHalves = topology.halfEdges.filter(half => frontFaces.has(half.faceId))
+      this.frontVertices = new Set(frontHalves.map(half => half.from))
+      this.frontEdges = new Set(frontHalves.map(half => half.edgeId))
+    }
   }
 
   /** Project local-metre source components to CSS pixels. Visibility includes
@@ -34,22 +53,16 @@ export class PrimitivePolyView {
     for (const [id, world] of Array.from(this.worldPositions)) {
       const point = world.clone().project(this.camera)
       vertices[id] = { x: (point.x + 1) * this.width / 2, y: (1 - point.y) * this.height / 2, depth: point.z }
-      if (point.z >= -1 && point.z <= 1 && (this.xray || this.visible(world))) visibleVertices.push(id)
+      if (point.z >= -1 && point.z <= 1 && (this.frontVertices?.has(id) ?? true) && (this.xray || this.visible(world))) visibleVertices.push(id)
     }
-    const visibleFaces = new Set<string>()
-    for (const triangle of this.triangles) {
-      const [a, b, c] = triangle.points
-      const normal = b.clone().sub(a).cross(c.clone().sub(a))
-      const toward = this.camera instanceof OrthographicCamera ? this.camera.getWorldDirection(new Vector3()).negate()
-        : this.camera.getWorldPosition(new Vector3()).sub(a)
-      if (this.xray || normal.dot(toward) > 0 || this.topology.faces.length === 1) visibleFaces.add(triangle.faceId)
-    }
+    const visibleFaces = !this.ignoreBackfacing && (this.xray || this.topology.faces.length === 1)
+      ? this.topology.faces.map(face => face.id) : Array.from(this.frontFaces)
     const visibleMidpoints: Record<string, PolyScreenPoint> = {}
     if (midpoints) for (const edge of this.topology.edges) {
       const world = this.worldPositions.get(edge.vertices[0])!.clone().add(this.worldPositions.get(edge.vertices[1])!).multiplyScalar(.5), p = world.clone().project(this.camera)
       if (p.z >= -1 && p.z <= 1 && (this.xray || this.visible(world))) visibleMidpoints[edge.id] = { x: (p.x + 1) * this.width / 2, y: (1 - p.y) * this.height / 2, depth: p.z }
     }
-    return { vertices, visibleFaces: Array.from(visibleFaces), visibleVertices, ...(midpoints && { visibleMidpoints }) }
+    return { vertices, visibleFaces, visibleVertices, ...(midpoints && { visibleMidpoints }) }
   }
 
   /** Pick the nearest logical face by ray, or a vertex/edge within 10/9 CSS
@@ -69,6 +82,7 @@ export class PrimitivePolyView {
       let best = 9, result: string | null = null
       for (const edge of this.topology.edges) {
         if (candidates && !candidates.has(edge.id) || mode === 'border' && edge.halfEdgeIds.length !== 1) continue
+        if (this.frontEdges && !this.frontEdges.has(edge.id)) continue
         const a = projection.vertices[edge.vertices[0]], b = projection.vertices[edge.vertices[1]]
         if (a.depth < -1 || a.depth > 1 || b.depth < -1 || b.depth > 1) continue
         const point = closestScreenPoint(x, y, a, b), distance = Math.hypot(point.x - x, point.y - y)
@@ -79,7 +93,10 @@ export class PrimitivePolyView {
       }
       return result
     }
-    return this.nearest(this.ray(x, y))?.faceId ?? null
+    const ray = this.ray(x, y)
+    const hit = this.nearest(ray, this.ignoreBackfacing)
+    if (hit && this.ignoreBackfacing && !this.xray && !visibleAtDepth(hit.distance, this.nearest(ray)?.distance)) return null
+    return hit?.faceId ?? null
   }
 
   /** Return authored components matching a CSS-pixel region. X-ray bypasses
@@ -95,6 +112,7 @@ export class PrimitivePolyView {
       const boundary = regionPolygon(region), visible = new Set(projection.visibleVertices)
       return this.topology.edges.filter(edge => {
         if (mode === 'border' && edge.halfEdgeIds.length !== 1) return false
+        if (this.frontEdges && !this.frontEdges.has(edge.id)) return false
         const [a, b] = edge.vertices
         if (!withinClip(screen[a]) || !withinClip(screen[b]) || !segmentInRegion(screen[a], screen[b], region, containment, boundary)) return false
         return this.xray || visible.has(a) || visible.has(b)
@@ -125,10 +143,10 @@ export class PrimitivePolyView {
 
   /** CPU reference intersection for bounded Q1 meshes. A future BVH can
    * replace this search without changing logical IDs or visibility semantics. */
-  private nearest(ray: Raycaster): { faceId: string; distance: number } | undefined {
+  private nearest(ray: Raycaster, cullBackfaces = false): { faceId: string; distance: number } | undefined {
     let nearest: { faceId: string; distance: number } | undefined
     for (const triangle of this.triangles) {
-      const hit = ray.ray.intersectTriangle(...triangle.points, false, new Vector3())
+      const hit = ray.ray.intersectTriangle(...triangle.points, cullBackfaces, new Vector3())
       if (!hit) continue
       const depth = hit.clone().project(this.camera).z
       if (depth < -1 || depth > 1) continue
@@ -143,8 +161,13 @@ export class PrimitivePolyView {
     const point = world.clone().project(this.camera)
     const ray = this.ray((point.x + 1) * this.width / 2, (1 - point.y) * this.height / 2)
     const hit = this.nearest(ray), distance = ray.ray.origin.distanceTo(world)
-    return !hit || hit.distance >= distance - Math.max(1e-8, distance * 1e-7)
+    return visibleAtDepth(distance, hit?.distance)
   }
+}
+
+/** Compare world-metre ray distances with the shared scale-relative surface tolerance. */
+function visibleAtDepth(distance: number, occluder?: number): boolean {
+  return occluder === undefined || occluder >= distance - Math.max(1e-8, distance * 1e-7)
 }
 
 /** Closest CSS-pixel point on a finite segment, including collapsed endpoints. */

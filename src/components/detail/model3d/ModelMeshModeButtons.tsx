@@ -22,7 +22,7 @@ export function ModelMeshModeButtons({ mode, onMode, disabled, className, label 
 }) {
   return <div role="group" aria-label={label} className={className}>
     {meshModeShortcuts.map(({ mode: target, label, key }) => <button key={target} type="button"
-      title={`${label} · ${key}`} aria-label={label} aria-keyshortcuts={key}
+      title={`${label} · ${key}`} aria-label={label} aria-keyshortcuts={key} data-mesh-component={target}
       disabled={disabled} aria-pressed={mode === target} onClick={() => onMode(target)}>
       <svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor"
         strokeWidth="1.4" strokeLinejoin="round" strokeLinecap="round"><path d={icons[target]} /></svg>

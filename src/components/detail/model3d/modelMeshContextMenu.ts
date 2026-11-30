@@ -3,7 +3,7 @@ import { polySelectionStepActions, supportsPolySelectionStep, type PolyEditSelec
   type PolySelectionStepAction } from '@/lib/model3d/modeling/poly/editSelection'
 import { edgeSelectionActions, type EdgeSelectionAction } from '@/lib/model3d/modeling/poly/edgeSelection'
 import { meshModeShortcuts } from '@/lib/model3d/modeling/poly/editModeShortcuts'
-import { meshSelectAllLabels, meshToolsForSelection, type MeshTool } from './modelMeshTools'
+import { meshSelectAllLabels, meshSelectionActions, meshToolsForSelection, type MeshSelectionCommand, type MeshTool } from './modelMeshTools'
 
 /** Build the menu for the current component selection. Geometry actions start
  * the Inspector's existing previews; border and element actions select groups. */
@@ -14,6 +14,7 @@ export function buildModelMeshContextMenu(selection: PolyEditSelection, options:
   onSelectAll(): void
   onEdgePattern(action: EdgeSelectionAction): void
   onSelectionStep(action: PolySelectionStepAction): void
+  onSelectionCommand(command: MeshSelectionCommand): void
   onClear(): void
   onMode(mode: PolySelectionMode): void
   onExit(): void
@@ -33,6 +34,9 @@ export function buildModelMeshContextMenu(selection: PolyEditSelection, options:
     ...(supportsPolySelectionStep(selection.mode) ? polySelectionStepActions.map(({ id, label }) => ({
       kind: 'action' as const, label, disabled: !selection.ids.length, onSelect: () => options.onSelectionStep(id),
     })) : []),
+    ...meshSelectionActions(selection.mode, !!selection.ids.length, options.hasComponents).map(({ id, label, disabled }) => ({
+      kind: 'action' as const, label, disabled, onSelect: () => options.onSelectionCommand(id),
+    })),
     { kind: 'separator' },
   )
   for (const { mode, label, key } of meshModeShortcuts) items.push({

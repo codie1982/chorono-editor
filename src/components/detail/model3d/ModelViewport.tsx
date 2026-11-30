@@ -270,7 +270,8 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
     try {
       resource.draw(ctx, data, size.width, size.height, lookup, view, allowClustered)
       setGizmo(inspectionTask || editSelection && editSelection.mode !== 'object' && !vertexGizmoIds ? null : resource.inspector?.gizmo(data, size.width, size.height, view, lookup) ?? null)
-      setPolyProjection(editSelection ? resource.inspector?.poly?.project(data, editSelection.objectId, size.width, size.height, { ...view, polyXray: editSelection.xray }, lookup) ?? null : null)
+      setPolyProjection(editSelection ? resource.inspector?.poly?.project(data, editSelection.objectId, size.width, size.height,
+        { ...view, polyXray: editSelection.xray, polyIgnoreBackfacing: editSelection.ignoreBackfacing }, lookup) ?? null : null)
       setJointPoints(rigInstanceId ? resource.inspector?.projectSkeleton?.(data, rigInstanceId, size.width, size.height, view, lookup) ?? null : null)
       setSkinPoints(weightTool ? resource.inspector?.captureSkinWeights?.(data, weightTool.objectId, size.width, size.height, view, lookup) ?? [] : [])
       if (uvSelection) {
@@ -284,7 +285,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
     }
     catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)); setGizmo(null); setPolyProjection(null); setJointPoints(null); setUvScreenFaces([]); setSkinPoints([]) }
   }, [resource, data, size.width, size.height, viewedCamera, selection, selections, isolated, lookup, gridVisible, gridStep, clipNear, clipFar, outputAspect, previewSource?.id,
-    inspectionTask, rigInstanceId, rigPreview, nativeRig?.objectId, nativeRig?.imported?.source, nativeRig?.imported?.rest, nativeRig?.imported?.target.meshId, weightTool?.objectId, editSelection?.objectId, editSelection?.mode, editSelection?.xray, vertexGizmoIds, uvSelection, renderRevision, controls.visible, allowClustered])
+    inspectionTask, rigInstanceId, rigPreview, nativeRig?.objectId, nativeRig?.imported?.source, nativeRig?.imported?.rest, nativeRig?.imported?.target.meshId, weightTool?.objectId, editSelection?.objectId, editSelection?.mode, editSelection?.xray, editSelection?.ignoreBackfacing, vertexGizmoIds, uvSelection, renderRevision, controls.visible, allowClustered])
   /** Fit the scene or captured selection in this pane without changing source. */
   const frame = (targets = selections) => {
     try { const result = resource?.inspector?.frame(data, { ...view, selection: targets[0], selections: targets }, lookup)
@@ -557,7 +558,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
         const start = { x: e.clientX, y: e.clientY }, bounds = e.currentTarget.getBoundingClientRect(), original = currentCamera.current
         const poly = resource.inspector?.poly
         if (poly && editSelection && editSelection.mode !== 'object' && !sourceDisabled && !uvPreview && tool === 'select' && e.button === 0) {
-          const editView = { ...view, polyXray: editSelection.xray }
+          const editView = { ...view, polyXray: editSelection.xray, polyIgnoreBackfacing: editSelection.ignoreBackfacing }
           gesture.current = new SelectionRegionSession(start, selectionStyle, selectionModeForModifiers(e), {
             eventTarget: ownerWindow ?? window,
             world: point => ({ x: point.x - bounds.left, y: point.y - bounds.top }),
@@ -594,7 +595,8 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
         /** Pick the active logical component with the same visibility rules for both buttons. */
         const pickComponent = (point: Pick<PointerEvent, 'clientX' | 'clientY'>) => editSelection && editSelection.mode !== 'object'
           ? resource.inspector?.poly?.pick(data, editSelection.objectId, editSelection.mode, point.clientX - bounds.left,
-            point.clientY - bounds.top, size.width, size.height, { ...view, polyXray: editSelection.xray }, lookup)
+            point.clientY - bounds.top, size.width, size.height,
+            { ...view, polyXray: editSelection.xray, polyIgnoreBackfacing: editSelection.ignoreBackfacing }, lookup)
           : undefined
         let moved = false
         const move = (x: number, y: number) => {

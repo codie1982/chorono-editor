@@ -103,8 +103,9 @@ export function indexedMeshSnapshot(positions: readonly ModelVector[], faces: re
 /** Open boundary edges; a closed solid has none. */
 export function meshBorderEdges(mesh: MeshSnapshot): readonly MeshEdge[] { return mesh.edges.filter(edge => edge.halfEdgeIds.length === 1) }
 
-/** Connected face islands through shared edges, independent of triangulation. */
-export function meshElements(mesh: MeshSnapshot): readonly (readonly string[])[] {
+/** Borrow logical topology and derive reciprocal face neighbours across
+ * manifold interior edges. Open boundaries and vertex-only contact add no link. */
+export function meshFaceAdjacency(mesh: MeshSnapshot): ReadonlyMap<string, ReadonlySet<string>> {
   const halves = new Map(mesh.halfEdges.map(half => [half.id, half]))
   const adjacent = new Map(mesh.faces.map(face => [face.id, new Set<string>()]))
   for (const edge of mesh.edges) if (edge.halfEdgeIds.length === 2) {
@@ -112,6 +113,12 @@ export function meshElements(mesh: MeshSnapshot): readonly (readonly string[])[]
     const b = halves.get(edge.halfEdgeIds[1])!.faceId
     adjacent.get(a)!.add(b); adjacent.get(b)!.add(a)
   }
+  return adjacent
+}
+
+/** Connected face islands through shared edges, independent of triangulation. */
+export function meshElements(mesh: MeshSnapshot): readonly (readonly string[])[] {
+  const adjacent = meshFaceAdjacency(mesh)
   const seen = new Set<string>(), elements: string[][] = []
   for (const face of mesh.faces) {
     if (seen.has(face.id)) continue

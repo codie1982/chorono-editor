@@ -82,7 +82,7 @@ import { primitiveReferenceRemovalReason } from '@/lib/model3d/modeling/poly/pri
 import type { ModelObjectCloneMode } from '@/lib/model3d/modeling/object-tools/copyModelObjects'
 import { expandEdgeSelection, type EdgeSelectionAction } from '@/lib/model3d/modeling/poly/edgeSelection'
 import { buildModelMeshContextMenu } from './model3d/modelMeshContextMenu'
-import type { MeshTool } from './model3d/modelMeshTools'
+import { meshSelectionActions, type MeshSelectionCommand, type MeshTool } from './model3d/modelMeshTools'
 import { updateModelMeasurement } from '@/lib/model3d/measurement/modelMeasurement'
 import { ModelWorldDimensions } from './model3d/ModelWorldDimensions'
 import { ModelScenePlacementInspector } from './model3d/ModelScenePlacementInspector'
@@ -111,6 +111,7 @@ import { makeKeyframeLayerSnapshotCmd } from '@/lib/editor/commands-keyframe'
 import { expandPolySelectionIds, polyComponentIds, polySelectionStepActions, stepPolySelection, supportsPolySelectionStep, updatePolySelection,
   type PolyEditSelection, type PolySelectionMode, type PolySelectionStepAction } from '@/lib/model3d/modeling/poly/editSelection'
 import { topologyFingerprint } from '@/lib/model3d/modeling/stack/contracts'
+import { componentsByVertex, facesByAngle, invertPolySelection, type PolyVertexSelectionMatch } from '@/lib/model3d/modeling/poly/polySelectionQueries'
 import { makeRegistry } from '@/components/dock/registry'
 import { addSceneObject, cameraFromView, SCENE_OBJECT_SELECTION_INSTANCE, updateSceneObject, withSceneLightType } from '@/lib/model3d/source/modelSceneObjects'
 import { captureModelViewport } from '@/components/desktop/viewportPreviews'
@@ -190,6 +191,8 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
   const contextMenu = menu?.kind === 'scene' ? menu : null
   const [renameRequest, setRenameRequest] = useState<{ id: string; name: string } | null>(null)
   const [editSelection, setEditSelection] = useState<PolyEditSelection | null>(null)
+  const [vertexMatch, setVertexMatch] = useState<PolyVertexSelectionMatch>('any')
+  const [faceSelectionAngle, setFaceSelectionAngle] = useState(30)
   const [propertiesTab, setPropertiesTab] = useState<ModelMeshInspectorTab>('object')
   const [candidate, setCandidate] = useState('')
   const [focused, setFocused] = useState(false)
@@ -1019,13 +1022,33 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     if (stale || draft.isTransactionActive() || editSelection?.mode !== 'edge' || !editSelection.ids.length || !editObject) return
     setEditSelection({ ...editSelection, ids: expandEdgeSelection(objectMeshSnapshot(editObject), editSelection.ids, action) })
   }
-  /** Share a view-local selection step across menus and Inspector. A stale
-   * topology snapshot leaves the current edit session to its normal cleanup. */
-  const stepComponentSelection = (action: PolySelectionStepAction) => {
-    if (stale || draft.isTransactionActive() || !editObject || !editSelection?.ids.length || !supportsPolySelectionStep(editSelection.mode)) return
+  /** Resolve the current evaluated mesh for view-local component actions.
+   * A stale fingerprint leaves the edit session to its normal cleanup. */
+  const currentSelectionMesh = () => {
+    if (stale || draft.isTransactionActive() || !editObject || !editSelection) return
     const mesh = objectMeshSnapshot(editObject)
-    if (topologyFingerprint(mesh) !== editSelection.sourceFingerprint) return
-    setEditSelection({ ...editSelection, ids: stepPolySelection(mesh, editSelection.mode, editSelection.ids, action) })
+    if (topologyFingerprint(mesh) === editSelection.sourceFingerprint) return mesh
+  }
+  /** Apply one ring using the same target in all component command surfaces. */
+  const stepComponentSelection = (action: PolySelectionStepAction) => {
+    if (!editSelection?.ids.length || !supportsPolySelectionStep(editSelection.mode)) return
+    const mesh = currentSelectionMesh()
+    if (mesh) setEditSelection({ ...editSelection, ids: stepPolySelection(mesh, editSelection.mode, editSelection.ids, action) })
+  }
+  /** Resolve queries against the current selection and view-local settings.
+   * Vertex queries switch component domain and keep the mesh draft intact. */
+  const runMeshSelection = (command: MeshSelectionCommand) => {
+    if (!editSelection || editSelection.mode === 'object') return
+    const mesh = currentSelectionMesh()
+    if (!mesh) return
+    if (command === 'invert') {
+      setEditSelection({ ...editSelection, ids: invertPolySelection(mesh, editSelection.mode, editSelection.ids) })
+    } else if (editSelection.ids.length && command === 'faces-by-angle' && editSelection.mode === 'polygon') {
+      setEditSelection({ ...editSelection, ids: facesByAngle(mesh, editSelection.ids, faceSelectionAngle) })
+    } else if (editSelection.ids.length && editSelection.mode === 'vertex' && command !== 'faces-by-angle') {
+      const mode = command === 'edges-by-vertex' ? 'edge' : 'polygon'
+      setEditSelection({ ...editSelection, mode, ids: componentsByVertex(mesh, editSelection.ids, mode, vertexMatch) })
+    }
   }
   /** Select whole components in mesh order without traversing a loop or island for every individual ID. */
   const selectAllComponents = () => {
@@ -1573,7 +1596,9 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
                   setEditSelection({ ...editSelection, sourceFingerprint: topologyFingerprint(objectMeshSnapshot(next.modeling!.objects.find(object => object.id === selectedPrimitive.id)!)) })
                 } catch (failure) { model.setError(failure instanceof Error ? failure.message : String(failure)) }
               }} onXray={xray => setEditSelection({ ...editSelection, xray })}
+              onIgnoreBackfacing={ignoreBackfacing => setEditSelection({ ...editSelection, ignoreBackfacing })}
               onMode={changeEditMode} onEdgePattern={selectEdgePattern} onSelectionStep={stepComponentSelection} onExit={() => setEditSelection(null)}
+              selectionQueries={{ vertexMatch, onVertexMatch: setVertexMatch, faceAngle: faceSelectionAngle, onFaceAngle: setFaceSelectionAngle, onCommand: runMeshSelection }}
               onTool={startMeshTool} onSelectAll={selectAllComponents} onClear={() => selectPoly([], 'replace')}
               onFaceMaterial={assignSelectedFaceMaterial} />
           </> : <>
@@ -1629,6 +1654,8 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
       editorMenuAction('Clear Selection', () => editSelection ? selectPoly([], 'replace') : select(undefined), menuBlocked),
       ...(editSelection && supportsPolySelectionStep(editSelection.mode) ? polySelectionStepActions.map(({ id, label }) =>
         editorMenuAction(label, () => stepComponentSelection(id), menuBlocked || !editSelection.ids.length)) : []),
+      ...(editSelection ? meshSelectionActions(editSelection.mode, !!editSelection.ids.length, !!editObject).map(({ id, label, disabled }) =>
+        editorMenuAction(label, () => runMeshSelection(id), menuBlocked || disabled)) : []),
       editorMenuAction('Delete Objects', deleteSelected, menuBlocked || !!editSelection || !selections.length),
     ] }, { label: 'Duplication', items: [
       editorMenuAction('Clone', () => duplicateObjects(selections), menuBlocked || !!editSelection || !!duplicateReason(selections)),
@@ -1662,7 +1689,8 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
         view: menu.actions?.view,
         hasComponents: editSelection.mode !== 'object' && polyComponentIds(objectMeshSnapshot(editObject), editSelection.mode).length > 0,
         onMode: changeEditMode, onExit: () => setEditSelection(null),
-        onSelectAll: selectAllComponents, onEdgePattern: selectEdgePattern, onSelectionStep: stepComponentSelection, onClear: () => selectPoly([], 'replace'),
+        onSelectAll: selectAllComponents, onEdgePattern: selectEdgePattern, onSelectionStep: stepComponentSelection,
+        onSelectionCommand: runMeshSelection, onClear: () => selectPoly([], 'replace'),
         onTool: startMeshTool,
       })} />}
     {contextMenu && <ContextMenu x={contextMenu.x} y={contextMenu.y} autoFocus={!!contextMenu.anchor} onClose={closeMenu}
