@@ -234,6 +234,7 @@
 .desktop-project-tree-title { display: flex; align-items: center; justify-content: space-between; gap: 3px; padding: 7px 8px; font-size: 12px; border-bottom: 1px solid var(--desktop-line); }
 .desktop-project-tree-title strong { min-width: 0; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
 .desktop-project-tree-tools { display: flex; flex-wrap: wrap; gap: 3px; padding: 5px; border-bottom: 1px solid var(--desktop-line); }
+.desktop-project-path { flex-basis: 100%; min-width: 0; max-height: 4em; overflow: auto; overflow-wrap: anywhere; user-select: text; font-size: 10px; color: var(--desktop-muted); }
 .desktop-project-tree-files { overflow: auto; flex: 1; min-height: 0; padding-block: 4px; }
 .desktop-project-tree-row { display: flex; width: 100%; align-items: center; gap: 6px; padding-block: 4px; text-align: left; font-size: 11px; }
 .desktop-project-tree-row span:last-child { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }

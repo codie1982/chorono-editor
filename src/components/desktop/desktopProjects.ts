@@ -16,6 +16,8 @@ export interface ProjectFile {
   path: string
   children?: ProjectFile[]
   sceneId?: string
+  /** Saved scene document associated with a broker-verified scene folder. */
+  sceneSource?: ProjectFile
   sceneFiles?: { id: string; group: ProjectModelAssetGroup; file: string }[]
 }
 

@@ -101,44 +101,13 @@ async function mirrorAsset(root, directory, asset) {
   return name
 }
 
-/** Assign archived source copies to their shared asset folders. */
-async function mirrorAssets(root, assets) {
-  for (const asset of assets) {
-    const group = Object.hasOwn(TYPES, asset?.type) ? TYPES[asset.type] : 'other'
-    await mirrorAsset(root, 'assets/' + group, asset)
-  }
-}
-
-/** Materialize present media from every 2D scene. Inactive source uses the
- * portable session's shared media tokens. Historical-only media remains in
- * the project archive and is restored when a scene is undone or redone. */
-async function mirrorProjectAssets(root, project) {
-  const session = project.editorSession
-  const assets = [...project.assets]
-  if (session?.version === 2) {
-    const entries = session.workspace2D?.scenes
-    if (!Array.isArray(entries) || entries.length > 64) throw new Error('Invalid project 2D scene list.')
-    const media = new Map((session.media ?? []).map(entry =>
-      [entry.key, entry.presentAssetIndex === undefined ? entry.dataUrl : project.assets[entry.presentAssetIndex]?.url]))
-    for (const entry of entries) {
-      if (entry.id === session.workspace2D.activeId) continue
-      if (!Array.isArray(entry.present?.assets)) throw new Error('Invalid project 2D scene media.')
-      for (const asset of entry.present.assets) {
-        const url = media.get(asset?.url) ?? asset?.url
-        if (typeof url === 'string' && url.startsWith('chorono-session-media:')) throw new Error('Missing project 2D scene media.')
-        assets.push({ ...asset, url })
-      }
-    }
-  }
-  const seen = new Map()
-  const unique = assets.filter(asset => {
-    const urls = seen.get(asset?.id) ?? new Set()
-    if (urls.has(asset?.url)) return false
-    urls.add(asset?.url)
-    seen.set(asset?.id, urls)
-    return true
-  })
-  await mirrorAssets(root, unique)
+/** Mirror one shared media source and return a project-relative path.
+ * External media keeps its original reference and is never fetched here. */
+async function mirrorLibraryAsset(root, asset) {
+  const group = Object.hasOwn(TYPES, asset?.type) ? TYPES[asset.type] : 'other'
+  const directory = 'assets/' + group
+  const filename = await mirrorAsset(root, directory, asset)
+  return filename ? directory + '/' + filename : null
 }
 
 /** Create one validated directory segment of a folder the project owns. */
@@ -169,4 +138,4 @@ async function listTree(root, manifests) {
   return list('', 0)
 }
 
-module.exports = { MANIFEST, SCENE, FOLDERS, SCENE_LIMIT, projectPath, readBounded, writeAtomic, parseScene, safeName, mirrorProjectAssets, mirrorAsset, ensureProjectDirectory, listTree }
+module.exports = { MANIFEST, SCENE, FOLDERS, SCENE_LIMIT, projectPath, readBounded, writeAtomic, parseScene, safeName, mirrorLibraryAsset, mirrorAsset, ensureProjectDirectory, listTree }

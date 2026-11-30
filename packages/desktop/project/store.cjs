@@ -2,14 +2,14 @@ const fs = require('node:fs')
 const io = require('node:fs/promises')
 const path = require('node:path')
 const { createHash, randomUUID } = require('node:crypto')
-const { MANIFEST, SCENE, FOLDERS, SCENE_LIMIT, projectPath, readBounded, writeAtomic, parseScene, safeName, mirrorProjectAssets, listTree } = require('./files.cjs')
+const { MANIFEST, SCENE, FOLDERS, SCENE_LIMIT, projectPath, readBounded, writeAtomic, parseScene, safeName, listTree } = require('./files.cjs')
 
 const { mirrorProjectScenes, identifySceneFolders, isSceneAssetPath } = require('./scenes.cjs')
 
 const VERSION_NAME = /^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z-[a-f0-9]{8}\.chorono\.json$/
 const RECENT_LIMIT = 40
 
-/** A folder project owns one portable entry scene and a versioned manifest.
+/** A folder project owns a portable workspace, saved scene files and a versioned manifest.
  * The profile stores recent paths only. Commands never accept arbitrary
  * absolute paths from the renderer, and mutations run in order. */
 class ProjectStore {
@@ -98,7 +98,6 @@ class ProjectStore {
     if (!entered && input.preserveComposition !== true) scene.composition.id = manifest.name
     if ([1, 2].includes(scene.editorSession?.version)) scene.editorSession.sessionId = manifest.id
     const serialized = JSON.stringify(scene, null, 2)
-    await mirrorProjectAssets(root, scene)
     await mirrorProjectScenes(root, scene)
     await writeAtomic(projectPath(root, SCENE, true), serialized)
     await writeAtomic(projectPath(root, MANIFEST, true), JSON.stringify({ ...manifest, version: 1, entry: SCENE }, null, 2))
@@ -135,7 +134,6 @@ class ProjectStore {
   async save(key, text, checkpoint) {
     const root = this.#root(key)
     const scene = parseScene(text)
-    await mirrorProjectAssets(root, scene)
     await mirrorProjectScenes(root, scene)
     const source = projectPath(root, SCENE, true)
     if (checkpoint) {

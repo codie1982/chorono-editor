@@ -2614,7 +2614,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
                 render: () => (
                   <AssetsPanel
                     desktop={desktop}
-                    onBrowseProject={desktop && projects.project ? revealProjectTree : undefined}
+                    onBrowseProject={desktop ? revealProjectTree : undefined}
                     scene={scene}
                     editor={editor}
                     selectedTimelineId={selectedTlId}

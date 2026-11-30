@@ -5693,9 +5693,10 @@ async function exerciseFolderProject(application, page, profile, screenshot) {
   assert.equal(savedStudio.model3d.modeling.objects[0].name, 'Box')
   assert.equal(saved3D.layers.some(layer => layer.type === 'model3d'), false)
   assert.deepEqual(Object.keys(savedStudio.assetGroups).sort(), ['images', 'textures'])
-  const [sceneDirectory] = await readdir(join(folder, 'scenes'))
-  const path = join(folder, 'scenes', sceneDirectory)
-  assert.deepEqual((await readdir(path)).sort(), ['images', 'models', 'scene.chorono.json', 'textures'])
+  const modelFiles = join(folder, 'assets', 'scenes', '3d')
+  const [sceneDirectory] = await readdir(modelFiles)
+  const path = join(modelFiles, sceneDirectory)
+  assert.deepEqual((await readdir(path)).sort(), ['images', 'index.chorono.json', 'models', 'scene.chorono.json', 'textures'])
   assert.match((await readdir(join(path, 'images')))[0], /^studio-reference-.*[.]png$/)
   assert.match((await readdir(join(path, 'textures')))[0], /^chorono-icon-.*[.]png$/)
   if (screenshot) {
@@ -5709,6 +5710,22 @@ async function exerciseFolderProject(application, page, profile, screenshot) {
   await home.click()
   await center.getByRole('button', { name: /Untitled Project/ }).waitFor()
   console.log('Folder project, asset library, render/runtime output and local version restore verified.')
+}
+
+/** Use the path shown by the Asset Tree and the actual file row to select a
+ * saved scene. The renderer activates the corresponding live document. */
+async function assetTreeSceneFile(tree, name, kind) {
+  await tree.getByRole('button', { name, exact: true }).click()
+  const location = tree.locator('[aria-label="Project file path"]').filter({ hasText: 'assets/scenes/' + kind + '/' })
+  await location.waitFor()
+  const path = await location.textContent()
+  assert.match(path, /^assets\/scenes\/(2d|3d)\/[a-f0-9]{24}\/scene\.chorono\.json$/)
+  const expand = tree.getByRole('button', { name: 'Expand ' + name, exact: true })
+  if (await expand.count()) await expand.click()
+  const file = tree.locator(`[data-project-scene-file="${path}"]`)
+  await file.waitFor()
+  assert.equal(await file.getAttribute('draggable'), 'false')
+  return { path, file }
 }
 
 /** Drive two native project scenes through the same Project tree, layers,
@@ -5746,6 +5763,15 @@ async function exerciseProject2DScenes(application, page, profile) {
   await transport.getByRole('button', { name: 'Timeline end (End)', exact: true }).click()
   await transport.getByRole('button', { name: 'Previous frame (Left)', exact: true }).click()
   await transport.getByText('1167 / 1200 ms', { exact: true }).waitFor()
+
+  const modes = page.getByRole('navigation', { name: 'Editor mode' })
+  await modes.getByRole('button', { name: '3D Modeling', exact: true }).click()
+  await createNamedScene(page, 'Studio')
+  await page.locator('#desktop-menu-Create').getByRole('button', { name: 'Create', exact: true }).waitFor()
+  await chooseCommand(page, 'Create', 'Add 3D object…')
+  await page.getByRole('button', { name: /^Add Box/ }).click()
+  await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
+  await modes.getByRole('button', { name: '2D Graphics', exact: true }).click()
 
   await tree.getByRole('button', { name: 'New 2D scene…', exact: true }).click()
   const nameDialog = page.getByRole('dialog', { name: 'New 2D scene' })
@@ -5792,11 +5818,27 @@ async function exerciseProject2DScenes(application, page, profile) {
   assert.equal(Math.round(inactive.playhead.timeMs), 1167)
   const active = saved.editorSession.workspace2D.scenes.find(entry => entry.id === saved.editorSession.workspace2D.activeId)
   assert.equal(Math.round(active.playhead.timeMs), 100)
-  return { destination, firstName, secondName }
+
+  await chooseCommand(page, 'Window', 'Show Assets')
+  await page.getByRole('button', { name: 'Asset Tree', exact: true }).click()
+  const openingFile = await assetTreeSceneFile(tree, 'Opening', '2d')
+  const endingFile = await assetTreeSceneFile(tree, 'Ending', '2d')
+  const studioFile = await assetTreeSceneFile(tree, 'Studio', '3d')
+  assert.equal(new Set([openingFile.path, endingFile.path, studioFile.path]).size, 3)
+  const [openingSource, endingSource, studioSource] = await Promise.all([openingFile, endingFile, studioFile].map(async entry =>
+    JSON.parse(await readFile(join(folder, entry.path), 'utf8'))))
+  assert.equal(openingSource.source.composition.id, 'Opening')
+  assert.equal(endingSource.source.composition.id, 'Ending')
+  assert.equal(studioSource.model3d.modeling.objects[0].name, 'Box')
+  if (process.argv.includes('--screenshot')) await page.screenshot({ path: join(desktopOutput, 'asset-tree-scene-files.png') })
+  await resizeWindow(application, page, 820, 560)
+  const pathFits = await tree.locator('[aria-label="Project file path"]').evaluate(element => element.scrollWidth <= element.clientWidth)
+  assert.equal(pathFits, true)
+  return { destination, firstName, secondName, endingPath: endingFile.path }
 }
 
 /** Reopen the actual saved project in a fresh profile, then check both histories. */
-async function reopenProject2DScenes(application, page, { destination, firstName, secondName }) {
+async function reopenProject2DScenes(application, page, { destination, firstName, secondName, endingPath }) {
   await application.evaluate(({ dialog }, folder) => {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] })
   }, join(destination, 'Opening'))
@@ -5809,7 +5851,8 @@ async function reopenProject2DScenes(application, page, { destination, firstName
   await transport.getByText('100 / 1200 ms', { exact: true }).waitFor()
   await chooseCommand(page, 'Edit', 'Redo')
   await timeline.getByRole('treeitem', { name: secondName, exact: true }).waitFor()
-  await tree.getByRole('button', { name: 'Opening', exact: true }).press('Enter')
+  const opening = await assetTreeSceneFile(tree, 'Opening', '2d')
+  await opening.file.press('Enter')
   await timeline.getByRole('treeitem', { name: firstName, exact: true }).waitFor()
   await transport.getByText('1167 / 1200 ms', { exact: true }).waitFor()
   await tree.getByRole('button', { name: 'Ending', exact: true }).press('F2')
@@ -5818,8 +5861,17 @@ async function reopenProject2DScenes(application, page, { destination, firstName
   await rename.getByRole('button', { name: 'Rename scene' }).click()
   await tree.getByRole('button', { name: 'Finale', exact: true }).waitFor()
   assert.equal(await tree.getByRole('button', { name: 'Opening', exact: true }).getAttribute('aria-current'), 'true')
-  await tree.getByRole('button', { name: 'Finale', exact: true }).press('Enter')
+  const finale = await assetTreeSceneFile(tree, 'Finale', '2d')
+  assert.equal(finale.path, endingPath)
+  await finale.file.dblclick()
   await transport.getByText('100 / 1200 ms', { exact: true }).waitFor()
+  const studio = await assetTreeSceneFile(tree, 'Studio', '3d')
+  await studio.file.press('Enter')
+  await page.getByRole('treeitem', { name: 'Box', exact: true }).waitFor()
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+  const returning = await assetTreeSceneFile(tree, 'Opening', '2d')
+  await returning.file.press('Enter')
+  await transport.getByText('1167 / 1200 ms', { exact: true }).waitFor()
 }
 
 /** Reserve an OS-assigned loopback port until launching the isolated test app. */
@@ -5868,7 +5920,7 @@ async function smoke() {
       await application.close()
       application = undefined
       await assert.rejects(fetch(origin, { signal: AbortSignal.timeout(2000) }))
-      console.log('Project 2D scenes, saved playheads, independent Undo/Redo and folder reopen verified.')
+      console.log('Asset Tree scene files, 2D and 3D activation, saved playheads and independent Undo/Redo verified.')
       return
     }
 
