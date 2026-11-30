@@ -12,19 +12,32 @@
 //   5. Empty state        — when no particle layer is selected
 
 'use client'
+import { resolveInstanceLayer } from '@/lib/clone/InstanceResolver'
+import { ParticleSimulationInspector } from './ParticleSimulationInspector'
 import { DocumentationHelp } from '@/components/help/DocumentationHelp'
 
 import type { ChronoScene, Layer } from '@/lib/types'
 import SchemaPanel from '@/components/PropertiesPanel/SchemaPanel'
+import type { ParticleBakeController } from '@/lib/particles/bake/ParticleBakeController'
+import { ParticleSimulationPanel } from './ParticleSimulationPanel'
+import { createParticleSimulation } from '@/lib/particles/simulation/createParticleSimulation'
+import { withParticleSimulation } from '@/lib/particles/simulation/ParticleGraphEditing'
+import type { ParticleSimulationSession } from '@/lib/particles/simulation/ParticleSimulationSession'
 import ParticlePresetPicker from '@/components/PropertiesPanel/ParticlePresetPicker'
 
 interface Props {
   scene:         ChronoScene
   selectedLayer: Layer | null
   onLayerChange: (layer: Layer) => void
+  onSelectLayer?: (id: string) => void
+  bake?: ParticleBakeController
+  session?: ParticleSimulationSession
+  timeMs?: number
+  onSeek?: (timeMs: number) => void
+  onPause?: () => void
 }
 
-export default function ParticlePanel({ scene, selectedLayer, onLayerChange }: Props) {
+export default function ParticlePanel({ scene, selectedLayer, onLayerChange, onSelectLayer, bake, session, timeMs, onSeek, onPause }: Props) {
   const isParticle = selectedLayer?.type === 'particleEmitter'
 
   if (!isParticle) {
@@ -45,7 +58,15 @@ export default function ParticlePanel({ scene, selectedLayer, onLayerChange }: P
     )
   }
 
-  const cfg     = (selectedLayer as any).particleEmitter
+  if (selectedLayer.instanceOf) {
+    const resolved = resolveInstanceLayer(selectedLayer, scene.layers), source = resolved?.particleEmitter?.simulation
+    return <div className="h-full overflow-auto bg-gray-900 text-gray-200"><PanelHeader title="Particle instance" /><p className="p-3 text-xs">This occurrence reads its source graph and has independent runtime IDs. Edit the source or create an independent copy before baking.</p><button className="min-h-11 px-3 text-blue-300" disabled={!onSelectLayer} onClick={() => onSelectLayer?.(selectedLayer.instanceOf!)}>Select source emitter</button>
+      {session && source && <ParticleSimulationInspector session={session} layerId={selectedLayer.id} stepHz={source.settings.stepHz} totalTicks={source.settings.stepHz * source.settings.durationSeconds} timeMs={timeMs ?? 0} startMs={selectedLayer.startMs ?? 0} onSeek={onSeek} onPause={onPause} />}</div>
+  }
+
+  if (selectedLayer.particleEmitter?.mode === 'simulation' && selectedLayer.particleEmitter.simulation) return <div className="h-full overflow-y-auto bg-gray-900"><PanelHeader title="Particle simulation" /><ParticleSimulationPanel key={selectedLayer.id} scene={scene} layer={selectedLayer} onLayerChange={onLayerChange} session={session} bake={bake} timeMs={timeMs} onSeek={onSeek} onPause={onPause} /></div>
+
+  const cfg     = selectedLayer.particleEmitter
   const shape   = cfg?.emitter?.shape
   const isFromLayer = shape === 'sourceLayer'
 
@@ -54,6 +75,7 @@ export default function ParticlePanel({ scene, selectedLayer, onLayerChange }: P
       <PanelHeader title="Particle Emitter" subtitle={selectedLayer.id} />
 
       <div className="flex flex-col gap-3 px-3 py-3">
+        <div className="flex flex-wrap gap-2">{(['plane2d'] as const).map(mode => <button key={mode} className="min-h-11 rounded border border-blue-500 bg-blue-950 px-3 text-xs text-blue-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400" onClick={() => onLayerChange(withParticleSimulation(selectedLayer, selectedLayer.particleEmitter?.simulation?.asset.topology.spatialMode === mode ? selectedLayer.particleEmitter.simulation : createParticleSimulation(crypto.randomUUID(), mode)))}>2D node simulation</button>)}</div>
         {/* Preset picker */}
         <ParticlePresetPicker layer={selectedLayer} onLayerChange={onLayerChange} />
 

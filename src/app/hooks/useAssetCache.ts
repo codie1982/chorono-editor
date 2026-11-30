@@ -6,6 +6,7 @@ import type { FontAssetService } from '@/lib/asset/fonts'
 import { VisualMediaSession } from '@/lib/render/media/VisualMediaSession'
 import type { AssetElementMap } from '@/lib/asset/visual/AssetElementMap'
 import type { VisualAssetService } from '@/lib/asset/visual'
+import type { ParticleFrameBindings } from '@/lib/particles/simulation/ParticleFrameBindings'
 export type AssetCache = AssetElementMap
 
 /**
@@ -18,18 +19,21 @@ export type AssetCache = AssetElementMap
  * pins only. Font memory is opaque and its admission charge is a policy estimate.
  * Construction has no native side effects; setup/cleanup supports StrictMode.
  */
-export function useAssetCache(assets: Asset[], options: { managed?: boolean; service?: VisualAssetService; fontService?:FontAssetService } = {}): AssetCache {
+export function useAssetCache(assets: Asset[], options: { managed?: boolean; service?: VisualAssetService; fontService?:FontAssetService; particleFrames?: ParticleFrameBindings; particleRevision?: number } = {}): AssetCache {
   const owner = useRef<VisualMediaSession | null>(null)
   if (!owner.current) owner.current = new VisualMediaSession(options.service,options.fontService)
   const session = owner.current
   const managed = useRef(options.managed === true)
   managed.current = options.managed === true
-  const [cache, setCache] = useState<AssetCache>(() => session.elements(managed.current))
+  const particles = useRef(options.particleFrames)
+  particles.current = options.particleFrames
+  const [cache, setCache] = useState<AssetCache>(() => session.elements(managed.current, particles.current))
   useEffect(() => {
-    session.start(() => setCache(session.elements(managed.current)))
-    setCache(session.elements(managed.current))
+    session.start(() => setCache(session.elements(managed.current, particles.current)))
+    setCache(session.elements(managed.current, particles.current))
     return () => session.stop()
   }, [session])
+  useEffect(() => { setCache(session.elements(managed.current, particles.current)) }, [options.particleFrames, options.particleRevision, session])
   useEffect(() => {
     const source = assetSourcePool.retainAssets(assets)
     // Active renderer requests replace this empty managed set on the next frame.

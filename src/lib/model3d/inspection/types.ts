@@ -25,6 +25,8 @@ export interface ModelInspection { camera: ModelViewCamera; selection?: ModelSel
 }
 export interface ModelResourceLookup {
   (assetId: string): Model3DResource | undefined
+  /** Borrowed exact frames from the existing document simulation owner. */
+  readonly simulationFrames?: readonly import('../../particles/inspection').ParticleMeasurementFrame[]
   /** Borrowed project images from the same distinct media session. */
   imageForAsset?: ModelTextureImageLookup
   readonly requireTextureImages?: boolean

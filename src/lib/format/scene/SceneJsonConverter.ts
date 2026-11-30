@@ -1,3 +1,4 @@
+import { assertParticleSceneSources } from '@/lib/particles/simulation/ParticleSceneValidation'
 import { assertEditableImages } from '../../asset/imageDocument/validation'
 import { assertModelTextureImages } from '../../model3d/texture/modelTextureSets'
 import { assertScenePaint } from '../../paint/validatePaint'
@@ -62,6 +63,7 @@ export function validateSceneJsonValue(scene: unknown, complete = false): Chrono
   scene.layers.forEach(layer => { if (layer.geometryConversion) assertConversionRecipe(layer.geometryConversion) })
   assertSceneModifierStacks(scene)
   assertAuthoringData(scene.authoring)
+  assertParticleSceneSources(scene)
   assertPhysicsSceneData(scene.physics)
   return scene
 }

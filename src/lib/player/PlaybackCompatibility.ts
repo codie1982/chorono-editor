@@ -11,6 +11,7 @@ export const playbackRuntimeVersion = runtime.current
  * so the same exported scene can still play on an SDR display. */
 export function webPlaybackRequirements(scene: Pick<ChronoScene, 'layers'>): PlaybackRequirement {
   const features: PlaybackFeature[] = ['web-player-json']
+  if (scene.layers.some(layer => layer.particleEmitter?.mode === 'simulation')) features.push('particle-simulation-v1')
   if (scene.layers.some(layer => layer.type === 'model3d')) features.push('boxed-3d')
   return { version: manifest.contractVersion, features }
 }

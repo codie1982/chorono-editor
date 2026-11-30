@@ -66,6 +66,7 @@ const TYPE_BADGES: Record<AssetType, { bg: string; fg: string; icon: string }> =
   spriteSheet: { bg: 'bg-teal-900/50',    fg: 'text-teal-300',    icon: '⊞' },
   gif:         { bg: 'bg-pink-900/50',    fg: 'text-pink-300',    icon: '⟳' },
   meshDeformation: { bg: 'bg-cyan-900/50', fg: 'text-cyan-300', icon: '⌁' },
+  particlePlayback: { bg: 'bg-blue-950', fg: 'text-blue-300', icon: '◌' },
 }
 
 const MEDIA_FILTERS: Record<string, readonly Asset['type'][]> = {

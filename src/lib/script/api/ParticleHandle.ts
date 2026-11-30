@@ -1,3 +1,6 @@
+import { createParticleSimulation } from '@/lib/particles/simulation/createParticleSimulation'
+import { editParticleGraph, type ParticleGraphEdit } from '@/lib/particles/simulation/ParticleGraphEditing'
+import { assertParticleGraphEdit } from '@/lib/particles/simulation/ParticleGraphEditSchema'
 import type { ColorValue, EasingType, Layer } from '../../types'
 import type { ParticleEmitterData, ParticleEmitterConfig, ParticleVisualConfig, ParticleAnimationConfig,
   ParticleRandomConfig, ParticleRenderingConfig, MotionModifierConfig, MotionModifierType, LifeGradientStop, ParticleLifeGradient } from '../../particles/types'
@@ -77,7 +80,24 @@ export class ParticleHandle {
   animation(patch: DeepPartial<ParticleAnimationConfig>): this { return this.patch({ animation: patch }) }
   random(patch: DeepPartial<ParticleRandomConfig>): this { return this.patch({ random: patch }) }
   rendering(patch: DeepPartial<ParticleRenderingConfig>): this { return this.patch({ rendering: patch }) }
-  seed(value: number | string): this { return this.random({ seed: deterministicParticleSeed(value) }) }
+  /** Seed the selected profile explicitly; legacy call order and numeric seed meaning are preserved. */
+  seed(value: number | string): this {
+    const seed = deterministicParticleSeed(value), data = this.data
+    return data.mode === 'simulation' && data.simulation ? this.patch({ simulation: { instance: { seed } } }) : this.random({ seed })
+  }
+  /** Create a portable owned SI graph. Replaces the previous graph only on an explicit call; legacy appearance stays available. */
+  simulation(spatialMode: 'plane2d' | 'world3d' = 'plane2d'): this {
+    if (!['plane2d', 'world3d'].includes(spatialMode)) throw new Error('Unknown particle spatial mode')
+    const data = this.data
+    return this.commit({ ...data, mode: 'simulation', simulation: createParticleSimulation(`${this.id}_simulation`, spatialMode) })
+  }
+  /** Apply the same atomic typed graph edit as the native editor; invalid input preserves source/history. */
+  editGraph(edit: ParticleGraphEdit): this {
+    assertParticleJson(edit); assertParticleGraphEdit(edit)
+    const data = this.data
+    if (!data.simulation) throw new Error('Create a simulation graph first')
+    return this.commit({ ...data, simulation: editParticleGraph(data.simulation, edit) })
+  }
 
   private channel(channel: ParticleLifeChannel): void {
     if (!['scale', 'opacity', 'color'].includes(channel)) throw new Error(`Unknown particle life channel '${channel}'.`)

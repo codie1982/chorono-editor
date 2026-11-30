@@ -1,5 +1,8 @@
 'use client'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useModelSimulation } from './model3d/simulation/useModelSimulation'
+import { ModelSimulationPanel } from './model3d/simulation/ModelSimulationPanel'
+import { ModelSimulationTransport } from './model3d/simulation/ModelSimulationTransport'
 import type { ModelTextureSurfaceTarget, ModelSelection, ModelViewCamera, ModelWorldMeasurement } from '@/lib/model3d/inspection/types'
 import type { Model3DData } from '@/lib/model3d/types'
 import { ModelTextureReprojectionControls, ModelTextureReprojectionPreview, type TextureReprojectionView } from './model3d/texture/ModelTextureReprojection'
@@ -131,7 +134,9 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
 }) {
   const content = session.animation!
   const draft = useEditorState(content.initial, undefined, DRAFT_HISTORY)
-  const model = useModelClipEditor(content, draft)
+  const [workspace, setWorkspace] = useState<ModelWorkspace>('modeling')
+  const simulationAvailable = !!desktop && !!session.projectModel
+  const model = useModelClipEditor(content, draft, simulationAvailable && workspace === 'simulation')
   const [selected, setSelected] = useState(() => createLayerSelection([])), [isolatedKeys, setIsolatedKeys] = useState<readonly string[] | undefined>()
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; keys: readonly string[]; visibility?: ModelTreeVisibility;
     rename?: { id: string; name: string } } | null>(null)
@@ -152,7 +157,6 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
     setSelected(current => combineLayerSelection(current, next.map(modelSelectionKey), mode))
   }
   const toggleIsolation = () => setIsolatedKeys(current => current ? undefined : Array.from(selected.selectedIds))
-  const [workspace, setWorkspace] = useState<ModelWorkspace>('modeling')
   const [uvSet, setUvSet] = useState('UV0')
   const [uvPick, setUvPick] = useState(false)
   const [uvEditTarget, setUvEditTarget] = useState<{ objectId: string; meshId?: string; channelId: string; pointId?: string }>()
@@ -198,7 +202,8 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
   const stale = main.getRevision() !== session.revision || session.document.aborted
   const demanded = useMemo(() => draft.scene.assets.filter(a => assetKey.split('|').includes(a.id)), [draft.scene.assets, assetKey])
   const assets = useAssetCache(demanded)
-  const lookup = useMemo(() => modelResourceLookup(assets), [assets])
+  const simulation = useModelSimulation(model, simulationAvailable)
+  const lookup = useMemo(() => Object.assign(modelResourceLookup(assets), { simulationFrames: simulation.frames }), [assets, simulation.frames])
   const primary = lookup(data.assetId)
   const selectedResource = selection ? lookup(data.content?.instances[selection.instanceId]?.assetId ?? data.assetId) : primary
   const selectedPrimitive = selection?.instanceId === PRIMITIVE_SELECTION_INSTANCE
@@ -1018,6 +1023,8 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
       drawTexture={selectedResource?.drawTexturePreview} cameraMemory={materialGraphCameras.current}
       active={materialNode?.target === materialTarget?.keyRoot ? materialNode?.node : undefined}
       onSelect={selectMaterialNode} disabled={stale} onChange={updateMaterial} onAdd={addMaterialNode} /> },
+    { id: 'simulation-systems', title: 'Systems', render: () => <ModelSimulationPanel model={model} runtime={simulation} inventory={primary?.inventory} onChange={change} disabled={stale} surface="systems" /> },
+    { id: 'simulation-graph', title: 'Particle Graph', render: () => <ModelSimulationPanel model={model} runtime={simulation} onChange={change} disabled={stale} surface="graph" /> },
     { id: 'skeleton', title: 'Skeleton', render: () => <div className={styles.modelPanelScroll}>
       <ModelRigSkeleton target={instance?.name ?? session.layer.name} nodes={rigNodes} active={selectedJoint?.id}
         onSelect={nodeId => select({ instanceId, nodeId })} />
@@ -1104,9 +1111,10 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
         }} />}
       </ModelViewportLayout></div>
       {workspace === 'animation' && <ModelAnimationTransport model={model} />}
+      {workspace === 'simulation' && <ModelSimulationTransport model={model} runtime={simulation} />}
     </div> },
-    { id: 'properties', title: workspace === 'render' ? 'Properties' : workspace === 'material' ? 'Node Library' : 'Inspector', render: () => <div className={styles.modelPanelScroll}>
-      {renderTaskInspector ? renderTaskInspector() : <>
+    { id: 'properties', title: workspace === 'render' ? 'Properties' : workspace === 'material' ? 'Node Library' : 'Inspector', render: () => <div className={workspace === 'simulation' ? 'h-full min-h-0 min-w-0' : styles.modelPanelScroll}>
+      {workspace === 'simulation' ? <ModelSimulationPanel model={model} runtime={simulation} onChange={change} disabled={stale} surface="inspector" /> : renderTaskInspector ? renderTaskInspector() : <>
       {workspace === 'modeling' ? <header className={styles.modelInspectorTarget}>
         <h2>{activeObject ?? 'No object selected'}</h2>
         {selections.length > 1 && <p>{selections.length} objects selected</p>}
@@ -1159,7 +1167,10 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
   ])
   return <DetailWorkspaceShell desktop={desktop} session={session} main={main} draft={draft} dirty={model.dirty} draftError={model.error} clipMode
     focus={focused} onFocusChange={setFocused} onEscape={() => { if (!editSelection) return false; setEditSelection(null); return true }} onClose={onClose}>
-    <ModelWorkspaceNavigation workspace={workspace} onWorkspace={next => { if (next !== 'modeling') setEditSelection(null); setWorkspace(next) }} />
+    <ModelWorkspaceNavigation workspace={workspace} simulationAvailable={simulationAvailable} onWorkspace={next => {
+      if (next !== 'modeling') setEditSelection(null)
+      setWorkspace(next)
+    }} />
     <ModelPanelDock key={workspace} registry={registry} focused={focused} workspace={workspace} desktop={desktop} />
     {uvTextureEditor && <ImageEditorWorkspace {...uvTextureEditor} onClose={() => setUvTextureEditor(undefined)} />}
     {textureEditor && <ModelTextureDocumentEditor options={textureEditor} onClose={() => setTextureEditor(undefined)} />}

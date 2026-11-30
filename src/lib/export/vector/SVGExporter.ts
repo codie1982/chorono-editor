@@ -1,3 +1,4 @@
+import { assertNoParticleSimulation } from '@/lib/particles/adapters/ParticleOutputCapabilities'
 import { splinePaintGroups } from '../../spline/paint/objectPaint'
 import { splineToPathDefinition } from '../../spline/splineToPath'
 import { compositionFill, compositionForOutput } from '../../paint/paintSource'
@@ -72,6 +73,7 @@ const SUPPORTED = new Set<Layer['type']>(['shape', 'path', 'spline', 'text', 'gr
  * Invalid/oversized geometry, cycles and unsupported precision reject before
  * dense conversion. Unsupported layer kinds retain their existing warnings. */
 export function exportSVG(scene: ChronoScene, opts: SVGExportOptions = {}): SVGExportResult {
+  assertNoParticleSimulation(scene, 'SVG')
   assertBooleanOutput(scene)
   if (opts.animated && scene.layers.some(layer => Object.keys(layer.propertyExpressions?.fields ?? {}).length)) throw new Error('Animated SVG cannot evaluate live property expressions. Bake to keyframes or use raster output; a static SVG supports the selected frame.')
   measureJson(scene,{maxBytes:96*1024**2})

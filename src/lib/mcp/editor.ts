@@ -1,3 +1,5 @@
+import { PARTICLE_TOOLS } from './particles/tools'
+import { executeParticleTool } from './particles/executeParticleTool'
 import { RIG_WRITE_NAMES, RIG_DIAGNOSTICS } from './rig2d/tools'
 import { buildRigCommand, readRigDiagnostics, type DisplayedRig } from './rig2d/editorRig'
 import { prepareEditorSplineReply } from './spline/prepareEditorSplineReply'
@@ -127,6 +129,7 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
       return { revision: editor.getRevision(), ...summarize(next), changeSummary: summarizeSourceChanges(before, next),
         addedLayerIds: next.layers.filter(l => !before.layers.some(prev => prev.id === l.id)).map(l => l.id) }
     }
+    if (PARTICLE_TOOLS.some(tool => tool.name === method)) return executeParticleTool(method, args, host, scope, command => commit(command.execute(editor.getScene()), command.label, commandAuthoringHints(command)), signal)
     if (method === 'snapshot') return snapshot()
     if (method === 'get_handoff_context') {
       if (transactionActive) throw new SourceAccessError('SOURCE_EDITOR_BUSY')

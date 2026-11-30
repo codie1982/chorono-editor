@@ -1,3 +1,4 @@
+import { PARTICLE_TOOLS } from './particles/tools'
 import { RIG_WRITES, RIG_DIAGNOSTICS } from './rig2d/tools'
 import { SPLINE_TOOLS } from './spline/tools'
 import { extra } from './tools/extraTool'
@@ -211,6 +212,7 @@ const bakeJobId = {
  * output fields and limitations synchronized with broker.ts, editor.ts and storage.ts.
  */
 export const EXTRA_TOOLS: ToolDefinition[] = [
+  ...PARTICLE_TOOLS,
   extra('list_sessions',
     'Find browser tabs explicitly paired with the running local Chorono server. Returns JSON text with sessions: [{id,label,lastSeenAt}]; an empty list means no connected editor. Use an id as sessionId to select a tab. Does not open or connect tabs; unlike get_scene, no paired tab is required.', {}, [], true),
   extra('get_capabilities',

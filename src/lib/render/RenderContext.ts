@@ -30,6 +30,8 @@ export interface RenderContext {
 
   /** Scene currently being rendered — read-only for plugins. */
   scene: ChronoScene
+  /** Canonical authored scene, before current-frame materialization; simulation sources must not be re-based on an evaluated pose. */
+  sourceScene?: ChronoScene
 
   /** Relationships for this exact evaluated frame. Optional for legacy standalone plugin hosts. */
   layerIndex?: LayerRelations

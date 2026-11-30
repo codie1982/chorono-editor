@@ -22,7 +22,7 @@ import { modelClipCommand, type ModelClipDraft } from '@/lib/editor/detail'
  * Every source preview/commit validates the private draft before publication;
  * source edits key the selected clip, while no-clip edits retain static behavior.
  */
-export function useModelClipEditor(content: ModelClipDraft, draft: EditorStateReturn) {
+export function useModelClipEditor(content: ModelClipDraft, draft: EditorStateReturn, simulationPlayback = false) {
   const displayAvailable = useEditorDisplayAvailable()
   useEffect(() => { if (!displayAvailable) draft.cancelTransaction() }, [displayAvailable, draft.cancelTransaction])
   const [selectedId, select] = useState<string | null>(content.initial.initialState.activeClipId as string | null)
@@ -30,13 +30,16 @@ export function useModelClipEditor(content: ModelClipDraft, draft: EditorStateRe
   const [error, setError] = useState<string | null>(null)
   const timeline = draft.scene.timelines.find(clip => clip.id === selectedId) ?? draft.scene.timelines[0] ?? null
   const nativeDuration = Math.max(1000, ...Object.values(draft.scene.layers[0].model3d?.content?.instances ?? {}).map(i => i.native ? (i.native.outMs - i.native.inMs) / i.native.speed : 0))
-  const durationMs = timeline?.durationMs ?? nativeDuration
-  const range = useMemo(() => timeline?.playKeyRange ? keyframePlaybackRange(timeline) : null, [timeline])
-  const playback = usePlayback({ maxDuration: durationMs, wrapAtEnd: !!timeline?.loop, range, enabled: displayAvailable })
+  const systems = draft.scene.layers[0].model3d?.simulation?.systems ?? []
+  const durationMs = simulationPlayback && systems.length
+    ? Math.max(...systems.map(s => s.source.settings.durationSeconds * 1000))
+    : timeline?.durationMs ?? nativeDuration
+  const range = useMemo(() => !simulationPlayback && timeline?.playKeyRange ? keyframePlaybackRange(timeline) : null, [timeline, simulationPlayback])
+  const playback = usePlayback({ maxDuration: durationMs, wrapAtEnd: !simulationPlayback && !!timeline?.loop, range, enabled: displayAvailable })
   const context = useMemo(() => timeline ? contentTimelineContext(draft.scene, content.owner.id, timeline.id) : undefined,
     [draft.scene, timeline, content.owner.id])
   const { handlePause, handleSeek } = playback
-  useEffect(() => { handlePause(); handleSeek(0); setSelectedKeys(new Set()) }, [timeline?.id, handlePause, handleSeek])
+  useEffect(() => { handlePause(); handleSeek(0); setSelectedKeys(new Set()) }, [timeline?.id, simulationPlayback, handlePause, handleSeek])
   const dirty = useMemo(() => JSON.stringify(content.model(draft.scene)) !== JSON.stringify(content.owner.model3d), [content, draft.scene])
 
   const previewScene = useMemo(() => ({ ...draft.scene, timelines: timeline ? [timeline] : [] }), [draft.scene, timeline])

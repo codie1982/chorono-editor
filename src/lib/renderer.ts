@@ -1,3 +1,5 @@
+import type { ParticleFrameBindings } from '@/lib/particles/simulation/ParticleFrameBindings'
+import { pickParticle } from '@/lib/particles/adapters/ParticleFrameGeometry'
 import { splinePaintGroups } from './spline/paint/objectPaint'
 import { evaluateSceneFrame } from './runtime/evaluateSceneFrame'
 import { CanvasSelectionEligibility } from './selection/CanvasSelectionEligibility'
@@ -851,6 +853,7 @@ export function hitTestLayer(
 
 /** Runtime resources used by synchronous geometry picking. */
 export interface HitTestOptions {
+  particleFrames?: ParticleFrameBindings
   /** Borrowed decoded deformation clips for the displayed media frame. */
   meshDeformations?: MeshDeformationBindings
 }
@@ -878,6 +881,7 @@ export function hitTestLayersAt(
   const hits: string[] = []
   const boundsForFrame = createLayerWorldBoundsResolver(scene, timeMs, overrides, {
     meshDeformations: options?.meshDeformations,
+    particleFrames: options?.particleFrames,
   })
 
   for (let i = scene.layers.length - 1; i >= 0; i--) {
@@ -899,7 +903,9 @@ export function hitTestLayersAt(
       hitLayer = resolved
     }
 
-    if (hitTestLayerLocal(hitLayer, lx, ly, scene.assets, timeMs, options)) hits.push(layer.id)
+    if (hitLayer.particleEmitter?.mode === 'simulation') {
+      if (pickParticle(options?.particleFrames?.frame(layer.id), hitLayer, matrix.invert(), { x: lx, y: ly })) hits.push(layer.id)
+    } else if (hitTestLayerLocal(hitLayer, lx, ly, scene.assets, timeMs, options)) hits.push(layer.id)
   }
 
   // BL-03: Group AABB hit-test. After per-leaf hits are collected, walk

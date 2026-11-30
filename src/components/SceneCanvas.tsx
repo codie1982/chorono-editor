@@ -1,4 +1,5 @@
 'use client'
+import { pickParticle } from '@/lib/particles/adapters/ParticleFrameGeometry'
 import { modifierEditsInputSpline } from '@/lib/modifiers/ModifierStackService'
 import { transformAxisFrame, type TransformSpace } from '@/lib/canvas/math/transformAxes'
 import { booleanOwner } from '@/lib/editor/boolean/operationPlan'
@@ -421,7 +422,7 @@ export default function SceneCanvas({
   // the authored scene/ref, keeping runtime names out of history and save data.
   const geometryScene = useMemo(() => projectFrameFonts(projectBooleanOperations(displayScene), assets.fonts), [displayScene, assets])
   const geometryOverrides = useMemo(() => overrides && projectFrameFontOverrides(scene, overrides, assets.fonts), [scene, overrides, assets])
-  const meshFrameQuery = useMemo(() => ({ meshDeformations: assets.meshDeformations }), [assets])
+  const meshFrameQuery = useMemo(() => ({ meshDeformations: assets.meshDeformations, particleFrames: assets.particleFrames }), [assets])
   const geometrySceneRef = useRef(geometryScene)
   useEffect(() => { geometrySceneRef.current = geometryScene }, [geometryScene])
   const { width, height } = scene.composition
@@ -876,6 +877,14 @@ export default function SceneCanvas({
       hit = hitTestLayer(geometryScene, timeMs, cx, cy, geometryOverrides, meshFrameQuery)
       hit = canvasSelectionPickTarget(hit, layerIndex,
         selectedLayerIds ?? new Set(selectedLayerId ? [selectedLayerId] : []), !!requestedCloneMode && e.altKey)
+    }
+    if (hit && assets.particleFrames) {
+      const particleLayer = geometryScene.layers.find(layer => layer.id === hit)
+      if (particleLayer?.particleEmitter?.mode === 'simulation') {
+        const inverse = resolveLayerWorldMatrix(particleLayer, geometryScene, timeMs, geometryOverrides).invert()
+        const id = pickParticle(assets.particleFrames.frame(hit), particleLayer, inverse, inverse.applyToPoint({ x: cx, y: cy }))
+        if (id) { assets.particleFrames.select(hit, id); onSelectLayer(hit); return }
+      }
     }
     // A down over geometry always selects/moves that object. Only an empty
     // start may own a region; moving over objects later never changes owner.

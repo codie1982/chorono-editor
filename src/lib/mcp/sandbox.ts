@@ -63,7 +63,7 @@ const facade = `
   }
   for (const property of ['data','presets','motionModifiers']) Object.defineProperty(Particles.prototype, property, { get() { return call('particles.get', this.id, property); } });
   for (const method of ['getPreset','addMotionModifier']) Particles.prototype[method] = function(...args) { return call('particles.method', this.id, method, ...args); };
-  for (const method of ['patch','applyPreset','emission','visual','animation','random','rendering','seed','life','lifeKey','removeLifeKey','clearLife','updateMotionModifier','removeMotionModifier']) Particles.prototype[method] = function(...args) { call('particles.method', this.id, method, ...args); return this; };
+  for (const method of ['simulation','editGraph','patch','applyPreset','emission','visual','animation','random','rendering','seed','life','lifeKey','removeLifeKey','clearLife','updateMotionModifier','removeMotionModifier']) Particles.prototype[method] = function(...args) { call('particles.method', this.id, method, ...args); return this; };
   class Spline {
     constructor(id) { this.id = id; }
     get layerId() { return this.id; }
@@ -137,7 +137,7 @@ export async function runSafeScript(code: string, initial: ChronoScene, timeoutM
   const sceneCollections = new Set(['assets', 'assetCollections', 'parameters', 'triggers', 'bindings', 'parameterWires', 'stateMachines', 'initialState', 'particlePresets'])
   const timelineMethods = new Set(['set', 'track', 'removeTrack', 'modifier', 'bake', 'key'])
   const particleProperties = new Set(['data', 'presets', 'motionModifiers'])
-  const particleMethods = new Set(['getPreset', 'patch', 'applyPreset', 'emission', 'visual', 'animation', 'random', 'rendering', 'seed', 'life', 'lifeKey', 'removeLifeKey', 'clearLife', 'addMotionModifier', 'updateMotionModifier', 'removeMotionModifier'])
+  const particleMethods = new Set(['getPreset', 'simulation', 'editGraph', 'patch', 'applyPreset', 'emission', 'visual', 'animation', 'random', 'rendering', 'seed', 'life', 'lifeKey', 'removeLifeKey', 'clearLife', 'addMotionModifier', 'updateMotionModifier', 'removeMotionModifier'])
   const splineProperties = new Set(['data', 'bounds'])
   const splineMethods = new Set<string>([...SPLINE_SCRIPT_SURFACE.valueMethods, ...SPLINE_SCRIPT_SURFACE.chainMethods])
   const explorerProperties = new Set(['tree', 'roots', 'nodes'])

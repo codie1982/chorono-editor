@@ -1,3 +1,4 @@
+import type { ParticleFrameBindings } from '@/lib/particles/simulation/ParticleFrameBindings'
 import type {ChronoScene} from '../../types'
 import type {VisualMediaSession} from '../../render/media/VisualMediaSession'
 import {withMediaFrame} from '../../render/media/withMediaFrame'
@@ -12,6 +13,8 @@ import {assertRasterLayerSupport} from './assertRasterLayerSupport'
 import {resolveRasterTarget} from './RasterTarget'
 
 interface RasterFrameSource {
+  /** Borrow already-prepared typed particle frames; the caller retains their resource pin through encoding settlement. */
+  particleFrames?: ParticleFrameBindings
   /** Exact delivery dimensions for preview adapters. */
   target?: { width: number; height: number }
   /** Borrow an already evaluated live frame rather than sampling it again. */
@@ -49,7 +52,7 @@ export async function renderRasterFrame(scene:ChronoScene,opts:RasterExportOptio
   let resized:ReturnType<typeof acquireOutputCanvas>|undefined
   try{
     if(target.backing)base.context.scale(target.backing.scaleX,target.backing.scaleY)
-    return await withMediaFrame(scene,timeMs,base.context,{signal,overrides:source.overrides,paramValues:opts.paramValues,includeBackground:background==='scene'},async(assets,overrides)=>{
+    return await withMediaFrame(scene,timeMs,base.context,{signal,particleFrames:source.particleFrames,overrides:source.overrides,paramValues:opts.paramValues,includeBackground:background==='scene'},async(assets,overrides)=>{
       scope.check(signal)
       canvasRenderer.render(base.context,scene,timeMs,null,assets,{overrides,renderMode:'preview',output,background,paramValues:opts.paramValues,backing:target.backing})
       scope.check(signal)

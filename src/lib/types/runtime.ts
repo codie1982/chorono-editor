@@ -26,6 +26,7 @@ export interface RuntimePackage {
 }
 
 export type RuntimeWarningCode =
+  | 'UNSUPPORTED_PARTICLE_SIMULATION'
   | 'UNSUPPORTED_3D'
   | 'REQUIRES_LIVE_EXPRESSIONS'
   | 'INVALID_EXPRESSION'

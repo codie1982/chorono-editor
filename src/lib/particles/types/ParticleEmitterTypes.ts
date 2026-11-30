@@ -103,7 +103,7 @@ export interface ParticleRandomConfig {
 
 export interface ParticleEmitterData {
   /** 'simple': stateless evaluator (V1). 'flow': ParticleFlowGraph (V3). */
-  mode:      'simple' | 'flow'
+  mode:      'simple' | 'flow' | 'simulation'
   emitter:   ParticleEmitterConfig
   particle:  ParticleVisualConfig
   animation: import('./ParticleAnimationTypes').ParticleAnimationConfig
@@ -113,4 +113,7 @@ export interface ParticleEmitterData {
   burstMarkers?: import('./ParticleAnimationTypes').ParticleBurstMarker[]
   /** Flow graph — only when mode === 'flow' (V3). */
   flow?: import('./ParticleChannelTypes').ParticleFlowGraphStub
+  /** Explicit versioned stateful profile; does not reinterpret legacy analytical presets. */
+  playback?: import('../playback/ParticlePlaybackClip').ParticlePlaybackBinding
+  simulation?: import('../simulation/ParticleSimulationSource').ParticleSimulationSource
 }

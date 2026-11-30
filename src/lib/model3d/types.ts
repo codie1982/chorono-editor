@@ -8,6 +8,7 @@ export interface Model3DData {
   version: 1 | 2 | 3 | 4
   content?: import('./content/types').ModelContent
   modeling?: import('./modeling/poly/primitiveSource').ModelModelingSource
+  simulation?: import('./simulation/modelSimulation').ModelSimulationSource
   /** Authored editable texture inputs scoped to mesh material assignments. */
   textureSets?: import('./texture/modelTextureSets').ModelTextureSets
   /** Optional on older v4 files; first settings edit writes canonical metres. */

@@ -22,7 +22,8 @@ export function ModelPanelDock({ registry, focused, workspace, desktop }: { regi
   const required: readonly string[] = material ? REQUIRED_MATERIAL_PANELS : REQUIRED_MODEL_PANELS
   const createDefault = useCallback(() => createModelPanelLayout(workspace), [workspace])
   const dock = useDockLayout(ids, {
-    storageKey: `${MODEL_PANEL_STORAGE_KEY}.${workspace}`, createDefault,
+    // The first Simulation layout predates its separate systems shelf.
+    storageKey: `${MODEL_PANEL_STORAGE_KEY}.${workspace === 'simulation' ? 'simulation-workspace' : workspace}`, createDefault,
     requiredPanelIds: required, migrateSaved: material ? migrateMaterialDock : undefined,
   })
   const ref = useRef<HTMLDivElement>(null)

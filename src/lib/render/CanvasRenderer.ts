@@ -149,6 +149,7 @@ export class CanvasRenderer {
       && (selectedLayerId || options.selectedLayerIds?.size)
       ? createLayerWorldBoundsResolver(scene, timeMs, overrides, {
         meshDeformations: assets.meshDeformations,
+        particleFrames: assets.particleFrames,
       }) : undefined
 
     // Unknown caller state can expand paint or modify destination outside bounds.
@@ -296,6 +297,7 @@ export class CanvasRenderer {
       const renderContextFor = (canvas: CanvasRenderingContext2D, childCulling = allowCulling && directPaint(layer) && plugin?.paint?.sceneChildren === true, diagnostics = true, sceneVisibility: LayerDrawVisibility | null | undefined = visibility): RenderContext => ({
         canvas,
         scene,
+        sourceScene,
         layerIndex,
         overrides,
         paramValues,

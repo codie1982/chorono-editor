@@ -71,6 +71,6 @@ export function fakeEditor(label = 'MCP tester') {
       scene = next; revision = nextRevision; document.replace(); history.length = 0; future.length = 0; publishCommitted()
     },
     historyLength: () => history.length,
-    close: async () => { tokens.forEach(closeClientConnection); controller.abort(); await pump; disconnect(paired.id, paired.token) },
+    close: async () => { document.stop(); tokens.forEach(closeClientConnection); controller.abort(); await pump; disconnect(paired.id, paired.token) },
   }
 }

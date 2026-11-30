@@ -100,6 +100,9 @@ export function resolveInstanceLayer(
   // forbids.)
   if (!composed.type) composed.type = resolvedSource.type
 
+  // A world-space accepted clip belongs to its original occurrence. Live instances
+  // share editable graph source, while their independent runtime evaluates their own transform/ID.
+  if (composed.particleEmitter?.mode === 'simulation' && composed.particleEmitter.playback) composed.particleEmitter = { ...composed.particleEmitter, playback: undefined }
   if (composed.type === 'model3d') composed.model3d = applyModelInstanceInputs(composed.model3d, layer.model3dInputValues)
   return composed
 }

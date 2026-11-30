@@ -8,6 +8,7 @@ import { remapPropertyExpressions } from '../expression/properties/remapProperty
 export function remapCloneLayerReferences(layer: Layer, ids: Readonly<Record<string, string>>): Layer {
   const ref = (id: string) => ids[id] ?? id
   const area = layer.particleEmitter?.emitter.area
+  const simulation = layer.particleEmitter?.simulation
   return { ...layer,
     ...(layer.booleanOperation ? { booleanOperation: { ...layer.booleanOperation, resultLayerId: ref(layer.booleanOperation.resultLayerId),
       inputs: layer.booleanOperation.inputs.map(input => ({ ...input, layerId: ref(input.layerId) })) } } : {}),
@@ -21,10 +22,16 @@ export function remapCloneLayerReferences(layer: Layer, ids: Readonly<Record<str
     ...(layer.masks ? { masks: layer.masks.map(mask => ({ ...mask, maskLayerId: ref(mask.maskLayerId) })) } : {}),
     ...(layer.repeater ? { repeater: { ...layer.repeater, sourceLayerId: ref(layer.repeater.sourceLayerId) } } : {}),
     ...(layer.motionBlur?.bakedGroupId ? { motionBlur: { ...layer.motionBlur, bakedGroupId: ref(layer.motionBlur.bakedGroupId) } } : {}),
-    ...(layer.particleEmitter && area ? { particleEmitter: { ...layer.particleEmitter,
+    ...(layer.particleEmitter && (area || simulation) ? { particleEmitter: { ...layer.particleEmitter,
       emitter: { ...layer.particleEmitter.emitter, area: { ...area,
-        ...(area.pathLayerId ? { pathLayerId: ref(area.pathLayerId) } : {}),
-        ...(area.sourceLayerId ? { sourceLayerId: ref(area.sourceLayerId) } : {}),
-      } } } } : {}),
+        ...(area?.pathLayerId ? { pathLayerId: ref(area.pathLayerId) } : {}),
+        ...(area?.sourceLayerId ? { sourceLayerId: ref(area.sourceLayerId) } : {}),
+      } },
+      ...(simulation ? { simulation: { ...simulation,
+        colliders: simulation.colliders.map(collider => ({ ...collider, objectId: ref(collider.objectId) })),
+        asset: { ...simulation.asset, parameters: Object.fromEntries(Object.entries(simulation.asset.parameters).map(([id, parameters]) => [id,
+          parameters.sourceLayerId ? { ...parameters, sourceLayerId: ref(parameters.sourceLayerId) } : parameters])) },
+      } } : {}),
+    } } : {}),
   }
 }

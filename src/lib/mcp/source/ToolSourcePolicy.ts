@@ -18,7 +18,7 @@ export const SOURCE_EDITING_CAPABILITIES = Object.freeze({ version: 1, required:
 const SOURCE_EXTRAS = new Set([...Array.from(RIG_WRITE_NAMES), 'run_script', 'apply_script_plan', 'prepare_spline_edit', 'apply_spline_edit', 'batch_actions', 'load_project',
   'import_asset', 'normalize_audio_clip', 'bake_rigid_bodies', 'bake_voronoi_fracture',
   'prepare_rigid_body_bake', 'prepare_voronoi_fracture_bake', 'commit_bake_job',
-  'clear_physics_bake',
+  'clear_physics_bake', 'prepare_particle_bake', 'commit_particle_bake',
   'undo', 'redo', 'apply_scene'])
 
 /** Authored-source policy, separate from readOnlyHint (which also accounts for
