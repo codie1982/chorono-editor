@@ -6,6 +6,8 @@ const GROUPS = ['models', 'textures', 'images']
 const SCENES = 'assets/scenes'
 const SOURCE = 'scene.chorono.json'
 const INDEX = 'index.chorono.json'
+const PREVIEW = 'preview.webp'
+const PREVIEW_LIMIT = 96 * 1024
 const INDEX_LIMIT = 1024 * 1024
 const SCENE_LIMITS = { '2d': 64, '3d': 1000 }
 
@@ -53,11 +55,23 @@ async function writeScene(root, directory, metadata, source) {
   await writeAtomic(projectPath(root, directory + '/' + INDEX, true), index)
 }
 
+/** Only known scene IDs can publish a bounded WebP beside their source.
+ * Invalid or unavailable thumbnails do not obstruct the workspace save. */
+async function writePreview(root, directory, value) {
+  if (typeof value !== 'string' || value.length > PREVIEW_LIMIT * 4 / 3 + 24) return
+  const match = /^data:image\/webp;base64,([a-z0-9+/=]+)$/i.exec(value)
+  if (!match) return
+  const data = Buffer.from(match[1], 'base64')
+  if (data.length < 16 || data.length > PREVIEW_LIMIT || data.toString('ascii', 0, 4) !== 'RIFF' ||
+      data.toString('ascii', 8, 12) !== 'WEBP' || data.readUInt32LE(4) !== data.length - 8) return
+  await writeAtomic(projectPath(root, directory + '/' + PREVIEW, true), data)
+}
+
 /** Materialize each saved scene under assets/scenes. 2D sources refer to
  * shared media paths; 3D retains organizer groups and their editable source.
  * Files are saved views of the portable workspace, which remains the owner
  * of shared assets, Undo/Redo and scene switching. Legacy folders are kept. */
-async function mirrorProjectScenes(root, project) {
+async function mirrorProjectScenes(root, project, previews) {
   const scenes2D = project2DScenes(project), models = project.projectModelScenes ?? []
   if (!Array.isArray(models) || models.length > SCENE_LIMITS['3d']) throw new Error('A folder project supports up to 1000 3D scenes.')
   const assets = new Map(project.assets.filter(asset => typeof asset?.id === 'string').map(asset => [asset.id, asset]))
@@ -83,6 +97,7 @@ async function mirrorProjectScenes(root, project) {
       localAssets.push(file ? { ...asset, url: file, storage: { ...asset.storage, mode: 'projectPackage' } } : asset)
     }
     await writeScene(root, directory, { version: 1, kind: '2d', id, name }, { playhead, source: { ...source, assets: localAssets } })
+    await writePreview(root, directory, previews?.['2d']?.[id])
   }
   for (const scene of models) {
     if (typeof scene?.id !== 'string' || !scene.id || typeof scene.name !== 'string') throw new Error('Invalid project scene identity.')
@@ -106,6 +121,7 @@ async function mirrorProjectScenes(root, project) {
     }
     await writeScene(root, directory, { version: 1, kind: '3d', id: scene.id, name: scene.name, files },
       { model3d: model, assetGroups: scene.assetGroups })
+    await writePreview(root, directory, previews?.['3d']?.[scene.id])
   }
 }
 
@@ -127,7 +143,9 @@ async function identifySceneGroup(root, tree, path, kind, legacy = false) {
           || folderName(descriptor.id) !== item.name || (kind === '3d' && !Array.isArray(descriptor.files))) continue
         if (!(await lstat(projectPath(root, sourcePath))).isFile()) continue
         const folder = existing.get(item.name) ?? { name: item.name, path: folderPath, children: [] }
-        result.push({ ...folder, sceneId: descriptor.id, sceneSource: { name: SOURCE, path: sourcePath },
+        const previewPath = folderPath + '/' + PREVIEW
+        const preview = !legacy && await lstat(projectPath(root, folderPath) + '/' + PREVIEW).catch(() => null)
+        result.push({ ...folder, scenePreview: preview && preview.isFile() && preview.size <= PREVIEW_LIMIT ? previewPath : undefined, sceneId: descriptor.id, sceneSource: { name: SOURCE, path: sourcePath },
           sceneFiles: descriptor.files?.filter(link => typeof link?.id === 'string' && GROUPS.includes(link.group)
             && typeof link.file === 'string' && !!link.file && !link.file.startsWith('.') && !/[/\\\0]/u.test(link.file)) })
         if (result.length >= SCENE_LIMITS[kind]) break

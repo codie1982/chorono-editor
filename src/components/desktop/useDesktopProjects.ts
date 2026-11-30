@@ -8,14 +8,14 @@ import type { HistoryState } from '@/lib/editor/history'
 import { toast } from '@/lib/toast/toast'
 import { editorAnalytics } from '@/lib/editor/analytics'
 import type { ChronoScene } from '@/lib/types'
-import { desktopProjects, type DesktopProject, type LoadProjectScene, type OpenedDesktopProject, type ProjectFile } from './desktopProjects'
+import { desktopProjects, type DesktopProject, type LoadProjectScene, type OpenedDesktopProject, type ProjectFile, type ViewportPreviews } from './desktopProjects'
 
 type ProjectSettings = WelcomeProjectSettings & { custom: boolean; copy: boolean }
 
 /** Owns the association between one live editor document and its folder.
  * All scene reads use the normal portable loader. Disk operations serialize
  * committed source and never change the saved revision on a stale result. */
-export function useDesktopProjects({ scene, documentSignal, getRevision, getHistory, sessionId, recoveredId, load, adopt, canSwitch, onProjectReady }: {
+export function useDesktopProjects({ scene, documentSignal, getRevision, getHistory, sessionId, recoveredId, load, adopt, canSwitch, getPreviews, onTrashActive, onProjectReady }: {
   scene: ChronoScene
   documentSignal: AbortSignal
   getRevision(): number
@@ -25,7 +25,9 @@ export function useDesktopProjects({ scene, documentSignal, getRevision, getHist
   load: LoadProjectScene
   adopt(scene: ChronoScene, id?: string): void
   canSwitch(): boolean
-  onProjectReady(): void
+  getPreviews(): ViewportPreviews
+  onTrashActive(): void
+  onProjectReady(showGallery: boolean): void
 }) {
   const api = desktopProjects()
   const operation = useOutputOperation(documentSignal)
@@ -39,6 +41,7 @@ export function useDesktopProjects({ scene, documentSignal, getRevision, getHist
   const [savedRevision, setSavedRevision] = useState<number | null>(null)
   const locked = useRef(false)
   const active = useRef<DesktopProject | null>(null)
+  const [renameTarget, setRenameTarget] = useState<DesktopProject>()
 
   const refreshRecent = useCallback(async () => {
     if (!api) return []
@@ -131,7 +134,7 @@ export function useDesktopProjects({ scene, documentSignal, getRevision, getHist
     setProject(opened.project)
     setSavedRevision(getRevision())
     setLocation('')
-    onProjectReady()
+    onProjectReady(true)
     editorAnalytics.project(action, 'folder')
     await refreshRecent()
   }
@@ -146,9 +149,10 @@ export function useDesktopProjects({ scene, documentSignal, getRevision, getHist
         await open(await api.create({ name, custom, scene: JSON.stringify(initial) }), revision, 'created')
         return
       }
+      const previews = getPreviews()
       await operation.run(signal => acquireSceneText(scene, 'editor-json', { session: { sessionId, history: getHistory() } }, { signal }),
         async (lease, context) => {
-          const created = await api.create({ name, custom, scene: lease.value.text, preserveComposition: true })
+          const created = await api.create({ name, custom, scene: lease.value.text, preserveComposition: true, previews })
           if (!context.isCurrent()) return
           await open(created, revision, 'created')
         }, message => { setError(message); toast.error('Could not create project copy', { detail: message }) })
@@ -159,9 +163,10 @@ export function useDesktopProjects({ scene, documentSignal, getRevision, getHist
     if (!api || !project || !canSwitch()) return
     const revision = getRevision()
     void run(async () => {
+      const previews = getPreviews()
       await operation.run(signal => acquireSceneText(scene, 'editor-json', { session: { sessionId, history: getHistory() } }, { signal }),
         async (lease, context) => {
-          await api.save(project.key, lease.value.text, checkpoint)
+          await api.save(project.key, lease.value.text, checkpoint, previews)
           if (!context.isCurrent()) return
           setSavedRevision(revision)
           editorAnalytics.project('saved', 'folder')
@@ -177,7 +182,7 @@ export function useDesktopProjects({ scene, documentSignal, getRevision, getHist
       const text = await api.readVersion(project.key, file.path)
       if (!documentSignal.aborted && canSwitch() && await read(text, file.name, project.id)) {
         setSavedRevision(null)
-        onProjectReady()
+        onProjectReady(false)
         toast.success('Project version opened')
       }
     })
@@ -190,9 +195,47 @@ export function useDesktopProjects({ scene, documentSignal, getRevision, getHist
     void api?.activate(null).catch(failure => setError((failure as Error).message))
   }
 
+  /** Project management changes the broker-owned folder registration without
+   * replacing the scene except after confirmed removal of the active project. */
+  const rename = (value: string) => {
+    const name = value.trim()
+    if (!name || name.length > 80 || /[\x00-\x1f\x7f]/.test(name)) return 'Enter a valid project name.'
+    if (!api || !renameTarget || !canSwitch() || locked.current) return 'Finish the current project operation first.'
+    void run(async () => {
+      const updated = await api.rename(renameTarget.key, name)
+      if (active.current?.key === updated.key) { active.current = updated; setProject(updated) }
+      await refreshRecent()
+    })
+  }
+  const duplicate = (key: string) => {
+    if (api && canSwitch()) void run(async () => {
+      const copied = await api.duplicate(key)
+      await refreshRecent()
+      toast.success('Saved project duplicated', { detail: copied.folder })
+    })
+  }
+  const trash = (key: string) => {
+    if (api && canSwitch()) void run(async () => {
+      if (!await api.trash(key)) return
+      if (active.current?.key === key) {
+        active.current = null
+        setProject(null)
+        setTree([])
+        setSavedRevision(null)
+        onTrashActive()
+      }
+      await refreshRecent()
+      toast.success('Project moved to Trash')
+    })
+  }
+
   return {
     project, recent, defaultFolder, location, tree, error, busy, dirty: savedRevision !== getRevision(),
     allowReplacement, create, save, restore, clear,
+    renameTarget, rename, duplicate, trash,
+    requestRename: (project: DesktopProject) => { if (!locked.current && canSwitch()) setRenameTarget(project) },
+    closeRename: () => setRenameTarget(undefined),
+    revealProject: (key: string) => { if (api) void run(() => api.revealProject(key)) },
     openFolder: () => {
       const revision = getRevision()
       if (api && allowReplacement()) void run(async () => open(await api.open(), revision))

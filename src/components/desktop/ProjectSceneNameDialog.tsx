@@ -7,7 +7,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 export function ProjectSceneNameDialog({ initialName, rename, kind = '3D', onClose, onSubmit }: {
   initialName: string
   rename: boolean
-  kind?: '2D' | '3D'
+  kind?: '2D' | '3D' | 'project'
   onClose(): void
   onSubmit(value: string): string | undefined
 }) {
@@ -31,20 +31,20 @@ export function ProjectSceneNameDialog({ initialName, rename, kind = '3D', onClo
     if (failure) { setError(failure); input.current?.focus() }
     else onClose()
   }
-  const title = `${rename ? 'Rename' : 'New'} ${kind} scene`
+  const title = kind === 'project' ? 'Rename project' : `${rename ? 'Rename' : 'New'} ${kind} scene`
   return <dialog ref={dialog} className="desktop-project-center desktop-scene-name" aria-label={title}
     onCancel={event => { event.preventDefault(); onClose() }} onKeyDown={event => event.stopPropagation()}>
     <form onSubmit={submit}>
       <h2>{title}</h2>
       <label>
-        Scene name
+        {kind === 'project' ? 'Project name' : 'Scene name'}
         <input ref={input} value={name} onChange={event => { setName(event.currentTarget.value); setError('') }}
           maxLength={80} aria-invalid={!!error} aria-describedby={error ? 'scene-name-error' : undefined} />
       </label>
       {error && <p id="scene-name-error" role="alert">{error}</p>}
       <footer>
         <button className="desktop-project-button" type="button" onClick={onClose}>Cancel</button>
-        <button className="desktop-primary desktop-project-submit" type="submit">{rename ? 'Rename scene' : 'Create scene'}</button>
+        <button className="desktop-primary desktop-project-submit" type="submit">{kind === 'project' ? 'Rename project' : rename ? 'Rename scene' : 'Create scene'}</button>
       </footer>
     </form>
   </dialog>

@@ -1,0 +1,44 @@
+'use client'
+
+import type { ReactNode } from 'react'
+import type { Layer } from '@/lib/types'
+import { DesktopViewportGallery, type ViewportGalleryProps } from './DesktopViewportGallery'
+
+type ModelItem = Pick<Layer, 'id' | 'name'>
+
+/** The shared Graphics and Modeling hub owns workspace navigation only.
+ * The editor supplies the gallery, current project tree and 3D-only actions. */
+export function DesktopViewportWorkspace({ gallery, projectTree, onNewProject, modelTools }: {
+  gallery: ViewportGalleryProps
+  projectTree?: ReactNode
+  onNewProject(): void
+  modelTools?: { boxedModels: readonly ModelItem[]; importing: boolean; onImport(): void; onOpenBoxed(id: string): void }
+}) {
+  return <section aria-labelledby="desktop-workspace-viewports" className="absolute inset-0 flex min-w-0">
+    {projectTree && <aside className="desktop-model-project">{projectTree}</aside>}
+    <div className="desktop-workspace-gallery min-w-0 flex-1 overflow-auto px-5 py-6 sm:px-8">
+      <div className="mx-auto max-w-5xl">
+        <div className="desktop-project-column-title mb-4">
+          <h1 id="desktop-workspace-viewports" className="text-xl font-semibold">{gallery.kind === '2d' ? '2D' : '3D'} Viewports</h1>
+          <div className="flex flex-wrap justify-end gap-2">
+            {modelTools && <button type="button" className="desktop-project-button" disabled={gallery.busy}
+              onClick={modelTools.onImport}>Open GLB / glTF</button>}
+            <button type="button" className="desktop-project-button" disabled={gallery.busy}
+              onClick={onNewProject}>New Project…</button>
+          </div>
+        </div>
+        {modelTools?.importing && <p role="status" className="desktop-muted mb-3 text-sm">Opening 3D scene…</p>}
+        <DesktopViewportGallery {...gallery} />
+        {!!modelTools?.boxedModels.length && <>
+          <h2 className="mt-6 text-sm font-semibold">2D composition models</h2>
+          <ul aria-label="2D composition models" className="mt-3 divide-y divide-[var(--desktop-line)] border-y border-[var(--desktop-line)]">
+            {modelTools.boxedModels.map(model => <li key={model.id}>
+              <button type="button" className="min-h-10 w-full truncate px-3 text-left text-sm hover:bg-[var(--desktop-raised)]"
+                disabled={gallery.busy} onClick={() => modelTools.onOpenBoxed(model.id)}>{model.name}</button>
+            </li>)}
+          </ul>
+        </>}
+      </div>
+    </div>
+  </section>
+}

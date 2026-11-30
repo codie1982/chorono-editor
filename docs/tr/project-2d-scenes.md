@@ -1,12 +1,20 @@
 # Masaüstü projelerinde 2D sahneler
 
-**Project → New 2D scene…** ile aynı projede boş bir 2D sahne açılır. Yeni sahne mevcut kompozisyon boyutunu ve süre ayarlarını başlangıç olarak alır ve kendi timeline'ıyla başlar. Project panelinde bir sahneye çift tıklayın veya Enter'a basın. F2 ile adını değiştirin. Etkin sahne Project ağacında işaretlenir.
+**File → New 2D Viewport…**, **Project → New 2D scene…** ve viewport galerisindeki **+ New 2D viewport** aynı projede boş bir 2D sahne açar. Yeni sahne mevcut kompozisyon boyutunu ve süre ayarlarını başlangıç olarak alır ve kendi timeline'ıyla başlar. Project panelinde bir sahneye çift tıklayın veya Enter'a basın. F2 ile adını değiştirin. Etkin sahne Project ağacında işaretlenir.
 
 Örneğin önce **Giriş** sahnesine bir metin ve anahtar kare ekleyin. **Kapanış** adlı yeni sahnede başka bir animasyon oluşturun. Giriş'e dönünce yalnız o sahnenin katmanları, timeline'ları ve Geri Al/Yinele yığınları yüklenir. Dosya menüsündeki **Save Project** ve **Save Project Version** bütün sahneleri ve etkin sahne seçimini kaydeder. Eski tek sahneli projeler mevcut içerikleriyle açılır. Runtime, görüntü ve video çıktıları etkin sahne üzerinden alınır.
 
+## Viewport galerisi ve proje işlemleri
+
+**Home**, son projelerle birlikte açık çalışmanın 2D ve 3D viewport kartlarını gösterir. **New Project…** aynı ekrandaki global proje formuna gider. Klasör projesi açıldıktan sonra etkin modun galerisi görünür. İlk açılış 2D galeriyle başlar. Kartı açmak sahneyi son karesine getirir. Üst çubuktaki **Viewports** düğmesi çalışırken galeriye döner. **3D Modeling** aynı kart düzenini kullanır ve **File → New 3D Viewport…** Modeling modunda görünür.
+
+2D kartı duraklayan veya ayrıldığınız viewport'un son karesindeki kompozisyonu, yakınlaştırma ve çalışma alanı kırpmasından bağımsız olarak gösterir. 3D kartı **Apply & return** sonrasında kayıtlı çıktı kamerası ve render boyutuyla çizilir. Kartlar eşit karedir. Önizleme kendi en-boy oranını korur ve kartın altında kaynak boyutu piksel olarak görünür. Proje kaydında örneklenen görüntüler sahne klasöründeki `preview.webp` dosyasına yazılır. Önizlemeler 256 piksele kadar küçültülür, yalnız görünür kartlar için diskten okunur ve editör geçmişi dışında tutulur. Daha önce önizleme kaydedilmemiş bir sahne tür simgesiyle gösterilir.
+
+Project ağacının başlığındaki veya Recent Projects kartındaki sağ tık menüsü proje adını değiştirir, kaydedilmiş klasörü kopyalar veya onayla Çöp Sepeti'ne taşır. **Rename project…** görünen adı değiştirir ve klasör yolunu korur. **Duplicate saved project** medyayı, kayıtlı sahneleri, önizlemeleri ve sürümleri aynı üst klasörde yeni proje kimliğiyle kopyalar. Daha yeni düzenlemelerin kopyasını almak için önce **Save Project** kullanın. Çöp Sepeti onayı mevcut proje yolunu gösterir.
+
 ## Asset Tree ve sahne dosyaları
 
-**Assets → Asset Tree**, Project panelindeki `assets` ağacına gider. **2D Scenes** ve **3D Scenes** altında bir sahneyi veya altındaki `scene.chorono.json` dosyasını çift tıklayarak ya da Enter ile açabilirsiniz. Seçili öğenin projeye göre yolu panelin altında görünür. **Show in Finder** seçili sahnenin dosyasını gösterir.
+**Assets → Asset Tree**, Project panelindeki `assets` ağacına gider. **2D Scenes** ve **3D Scenes** altında bir sahneyi veya altındaki `scene.chorono.json` dosyasını çift tıklayarak ya da Enter ile açabilirsiniz. Sahne, klasör ve medya türleri kendi ikonlarıyla gösterilir. **Filter assets…** adla arar ve sonuçların üst klasörlerini görünür tutar. Sağ tık veya Shift+F10, satırın açma, adlandırma, Finder ve yol kopyalama gibi uygun komutlarını gösterir. Seçili öğenin projeye göre yolu panelin altında görünür. **Show in Finder** seçili sahnenin dosyasını gösterir.
 
 Klasör projesi kaydedildiğinde her sahnenin kaynak dosyası kendi dizinine yazılır.
 
@@ -31,3 +39,5 @@ Odaklı paket testi `npm run desktop:smoke -- --2d-scenes` ile çalıştırılı
 30 Kasım 2026 · Sahne konumu kabulünde `Opening` 1167 ms ve `Ending` 67 ms konumlarına geçişte geri döndü (Timeline'da yuvarlanmış değerler). Etkin sahne 100 ms'de kaydedildi. Paketli uygulama temiz bir profilde kaydı açtığında 100 ms ve 1167 ms konumlarını geri yükledi; Geri Al, Yinele ve sahne adı değişikliği de doğrulandı. Saat testi süresi farklı belgeler, tek sahne testi kaldırılan timeline, yerel kurtarma testi iki sahnenin konumları için kabul sağladı. 669 dosyada 4.639 test, üç native klasör testi, MCP ve macOS üretim derlemeleri tamamlandı.
 
 30 Kasım 2026 · Asset Tree kabulünde iki 2D ve bir 3D sahnenin ayrı kaynak dosyaları okundu. Paketli uygulamada ağaçtaki dosya satırlarından 2D → 3D → 2D geçişi, yeniden adlandırma sonrası sabit yol, temiz profilde proje açılışı ve 820 × 560 pencerede yol satırı doğrulandı. 669 dosyada 4.639 test ve üç native klasör testi geçti. MCP, Next ve macOS derlemeleri tamamlandı.
+
+Viewport galerisi ve proje işlemleri `codex/editor-v0.6.6` üzerinde doğrulandı. Paketli uygulamada 1920 × 1080 ve 1080 × 1920 2D kompozisyonlar ile 1080 × 1080 3D sahne, aynı boydaki kare kartlarda kendi oranlarında çizildi. Temiz profilde iki 2D önizlemenin piksel renkleri ve 3D WebP önizlemesinin diskten yüklenmesi kontrol edildi. 820 × 560 pencerede proje merkezi yatay taşma göstermedi. Asset Tree filtresi ve sahne geçişleri, proje kopyalama, yeniden adlandırma ve Çöp Sepeti onayının iptali paketli uygulamada çalıştırıldı. Klasör testi onaylı taşımanın etkin proje bağlantısını kaldırdığını doğruladı. 669 dosyada 4.639 editör testi ve dört native klasör testi geçti. MCP, Next ve macOS derlemeleri tamamlandı.

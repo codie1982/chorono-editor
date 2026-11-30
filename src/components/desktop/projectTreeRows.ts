@@ -2,6 +2,37 @@ import type { Asset, ChronoScene } from '@/lib/types'
 import { PROJECT_MODEL_ASSET_GROUPS, projectModelGroupAssets, type ProjectModelAssetGroup } from '@/lib/model3d/source/projectModelScenes'
 import type { ProjectFile } from './desktopProjects'
 
+export type ProjectTreeIcon = 'assets' | 'viewport' | 'box' | 'folder' | 'image' | 'film' | 'audio' | 'font' | 'file' | 'history' | 'export'
+
+const folderIcons: Readonly<Record<string, ProjectTreeIcon>> = {
+  assets: 'assets', images: 'image', textures: 'image', videos: 'film', audio: 'audio', fonts: 'font', models: 'box',
+  versions: 'history', output: 'export', '2d-scenes': 'viewport', '3d-scenes': 'box',
+}
+
+/** Pair familiar file silhouettes with their kind, independent of row depth. */
+export function projectTreeIcon(row: ProjectTreeRow): ProjectTreeIcon {
+  if (row.sceneFile) return 'file'
+  if (row.sceneId && !row.group) return row.scene2D ? 'viewport' : 'box'
+  if (row.children) return folderIcons[row.key] ?? folderIcons[row.group ?? row.name] ?? 'folder'
+  if (/\.(?:png|webp|jpe?g|gif|avif|svg)$/i.test(row.name)) return 'image'
+  if (/\.(?:mp4|webm|mov)$/i.test(row.name)) return 'film'
+  if (/\.(?:wav|mp3|ogg|m4a)$/i.test(row.name)) return 'audio'
+  if (/\.(?:glb|gltf|obj)$/i.test(row.name)) return 'box'
+  if (/\.(?:ttf|otf|woff2?)$/i.test(row.name)) return 'font'
+  return 'file'
+}
+
+/** Keep matching entries and their ancestors while leaving the saved
+ * disclosure state intact. A matched folder retains its immediate hierarchy. */
+export function filterProjectTree(nodes: ProjectTreeRow[], query: string): ProjectTreeRow[] {
+  if (!query) return nodes
+  return nodes.flatMap(node => {
+    if (node.name.toLocaleLowerCase().includes(query)) return [node]
+    const children = node.children && filterProjectTree(node.children, query)
+    return children?.length ? [{ ...node, children }] : []
+  })
+}
+
 export interface ProjectTreeRow {
   key: string
   name: string
@@ -83,7 +114,7 @@ export function projectTreeRows(scene: Pick<ChronoScene, 'projectModelScenes' | 
     return { key: JSON.stringify(['2d', id]), name, sceneId: id, scene2D: true, active,
       file: folder, sceneSource: folder?.sceneSource, ...(source.length ? { children: source } : {}) }
   })
-  const assetTree: ProjectTreeRow = { key: 'assets', name: 'assets', file: library, children: [
+  const assetTree: ProjectTreeRow = { key: 'assets', name: 'Assets', file: library, children: [
     { key: '2d-scenes', name: '2D Scenes', file: twoD, children: flatScenes },
     { key: '3d-scenes', name: '3D Scenes', file: threeD, children },
     ...(library?.children ?? []).filter(file => file !== sceneLibrary).map(fileRow),

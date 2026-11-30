@@ -26,11 +26,12 @@ export const INITIAL_2D_SCENE_ID = 'main'
 export const MAX_PROJECT_2D_SCENES = 64
 
 /** Existing single-scene projects receive a stable first entry within their own
- * project. Listing reads live names, including changes made in the inspector. */
+ * project. Listing reads each scene’s live name and composition dimensions in pixels. */
 export function project2DSceneList(history: HistoryState) {
-  return (history.workspace2D?.scenes ?? [{ id: INITIAL_2D_SCENE_ID }]).map(entry => ({
-    id: entry.id, name: (entry.history ?? history).present.composition.id, active: !entry.history,
-  }))
+  return (history.workspace2D?.scenes ?? [{ id: INITIAL_2D_SCENE_ID }]).map(entry => {
+    const { id: name, width, height } = (entry.history ?? history).present.composition
+    return { id: entry.id, name, active: !entry.history, size: { width, height } }
+  })
 }
 
 /** Read the active position and resolve the saved timeline by stable ID.

@@ -32,8 +32,10 @@ it('isolates timelines and both Undo/Redo stacks across switching and portable r
   expect(current.present).toBe(beforeBookmark.present)
   expect(current.future).toBe(beforeBookmark.future)
   current = renameInactiveProject2DScene(current, 'main', 'Opening')
+  const { width, height } = intro.composition
   expect(project2DSceneList(current)).toEqual([
-    { id: 'main', name: 'Opening', active: false }, { id: 'ending', name: 'Ending', active: true },
+    { id: 'main', name: 'Opening', active: false, size: { width, height } },
+    { id: 'ending', name: 'Ending', active: true, size: { width, height } },
   ])
   const output = await acquireSceneText(current.present, 'editor-json', { session: { sessionId: 'multi', history: current } })
   try {

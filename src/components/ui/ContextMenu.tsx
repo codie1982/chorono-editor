@@ -50,6 +50,8 @@ interface ContextMenuProps {
   onClose: () => void
   /** Focus the first enabled action when invoked from the keyboard. */
   autoFocus?: boolean
+  /** Opt into a native dialog host so the menu stays in its active top layer. */
+  portalTarget?: HTMLElement | null
 }
 
 /**
@@ -64,12 +66,12 @@ interface ContextMenuProps {
  *   • Submenus open on hover (with a short close-delay so the user can
  *     reach the submenu without it closing on transit) and on click
  */
-export default function ContextMenu({ x, y, items, onClose, autoFocus }: ContextMenuProps) {
+export default function ContextMenu({ x, y, items, onClose, autoFocus, portalTarget }: ContextMenuProps) {
   const doc = usePanelOwnerDocument()
   if (!doc) return null
   return createPortal(
     <MenuLayer x={x} y={y} items={items} onClose={onClose} autoFocus={autoFocus} root />,
-    doc.body,
+    portalTarget ?? doc.body,
   )
 }
 
