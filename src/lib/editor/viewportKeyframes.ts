@@ -26,7 +26,7 @@ export interface ViewportKeyframeOptions {
 const CHANNELS = ['x', 'y', 'scaleX', 'scaleY', 'rotationDeg'] as const
 /** A numeric track edit. An optional initial sample holds its pre-edit value
  * until the first keyed switch on a previously unanimated channel. */
-export interface ScalarKeyEdit { layerId: string; target: string; value: number; initialValue?: number }
+export interface ScalarKeyEdit { layerId: string; target: string; value: number; initialValue?: number; initialEasing?: 'hold' | 'linear' }
 
 /** Extract transform intent only. Geometry-only edits do not require a clock
  * or a timeline, even when their layer happens to have transform animation. */
@@ -36,6 +36,7 @@ function intendedKeys(changes: readonly ViewportLayerChange[]): ScalarKeyEdit[] 
     : change.prev.transform[channel] !== change.next.transform[channel]).map(channel => ({
       layerId: change.next.id, target: `layers.${change.next.id}.transform.${channel}`,
       value: change.next.transform[channel],
+      ...((channel === 'x' || channel === 'y') ? { initialValue: change.prev.transform[channel], initialEasing: 'linear' as const } : {}),
     })))
 }
 
@@ -55,7 +56,7 @@ function assertEditableTrack(track: Track): void {
 function applyKeys(scene: ChronoScene, edits: readonly ScalarKeyEdit[],
   timeline: Timeline, timeMs: number): ChronoScene {
   let next = scene
-  for (const { target, value, layerId, initialValue } of edits) {
+  for (const { target, value, layerId, initialValue, initialEasing } of edits) {
       if (!Number.isFinite(value)) throw new Error('Transform values must be finite.')
       const track = timeline.tracks.find(item => item.target === target)
       const nearby = track?.keyframes.filter(key => Math.abs(key.timeMs - timeMs) <= 1) ?? []
@@ -68,7 +69,7 @@ function applyKeys(scene: ChronoScene, edits: readonly ScalarKeyEdit[],
         }) }
       }
       if (!track?.keyframes.length && initialValue !== undefined && timeMs > 1e-6) {
-        next = insertKf(next, timeline.id, target, { id: nextKfId(), timeMs: 0, value: initialValue, easing: { type: 'hold' } })
+        next = insertKf(next, timeline.id, target, { id: nextKfId(), timeMs: 0, value: initialValue, easing: { type: initialEasing ?? 'hold' } })
       }
       next = nearby.length
         ? updateKfValue(next, timeline.id, target, nearby[0].id, value)

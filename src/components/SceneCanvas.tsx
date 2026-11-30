@@ -277,6 +277,7 @@ interface Props {
   buildLayerCommitCommands?: (changes: readonly ViewportLayerChange[]) => EditorCommand[]
   /** Initial visibility of the paused selection’s read-only motion path. */
   showMotionPathByDefault?: boolean
+  recordDuringPlayback?: boolean
   /** Fullscreen toggle — when provided, FitMenu shows an "⛶ Fullscreen
    *  canvas" item and reflects the current state. */
   fullscreen?: boolean
@@ -374,7 +375,7 @@ export default function SceneCanvas({
   overrides: runtimeOverrides, paramValues, previewMode, isPlaying, onLayerClickInPreview, onLayerDragInPreview,
   panMode: controlledPanMode, onPanModeChange, toolMode, onToolModeChange, snap,
   onSelectByGeometry, selectionContainMode = 'touching', selectionStyle = 'box', transformSpace = 'scene',
-  fullscreen, showMotionPathByDefault, onToggleFullscreen,
+  fullscreen, showMotionPathByDefault, recordDuringPlayback, onToggleFullscreen,
   menuHandlers, onAfterLayerCommit, onAfterCloneDrag, buildLayerCommitCommands,
   contentInspection = false,
   onEditContent, onIsolateContent,
@@ -399,7 +400,7 @@ export default function SceneCanvas({
   // playback or preview so the viewport shows clean animation content. This is
   // the editor-side mirror of CanvasRenderer's renderMode='preview'.
   const displayAvailable = useEditorDisplayAvailable()
-  const hideEditorUI = !!previewMode || !!isPlaying || !displayAvailable
+  const hideEditorUI = !!previewMode || (!!isPlaying && !recordDuringPlayback) || !displayAvailable
   const [transformWarning, setTransformWarning] = useState<string | null>(null)
   const [offArtboardDiagnostic, setOffArtboardDiagnostic] = useState('')
   const [pivotMode, setPivotMode] = useState<'selectionCenter' | 'active'>('selectionCenter')
@@ -650,7 +651,7 @@ export default function SceneCanvas({
     readScale, setGuides, setDragHud, setDragOverrides: onRigDragPreview ?? setDragOverrides,
     onAfterLayerCommit, onAfterCloneDrag, onSelectLayer, onSelectLayers, buildLayerCommitCommands,
     timeMs, overrides, ...meshFrameQuery,
-    contextKey: `${viewportProjection}:${selectedTimeline?.id ?? ''}:${timeMs}:${hideEditorUI}:${pivotMode}:${transformSpace}:${motionEditing}:${arrayEditing}:${placingShape}:${panMode}:${toolMode}:${splineEditController.layerId}:${splineEditController.active}:${splineEditController.mode}:${geometryEditActive}:${geometryEditMode}`,
+    contextKey: `${viewportProjection}:${selectedTimeline?.id ?? ''}:${recordDuringPlayback ? 'record' : timeMs}:${hideEditorUI}:${pivotMode}:${transformSpace}:${motionEditing}:${arrayEditing}:${placingShape}:${panMode}:${toolMode}:${splineEditController.layerId}:${splineEditController.active}:${splineEditController.mode}:${geometryEditActive}:${geometryEditMode}`,
     onWarning: setTransformWarning,
   })
 

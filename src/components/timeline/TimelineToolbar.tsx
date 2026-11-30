@@ -165,17 +165,18 @@ export default function TimelineToolbar(props: Props) {
       {/* Auto-key / Record mode selector (BL-41) */}
       <div className="flex items-center rounded overflow-hidden border border-gray-600 shrink-0">
         {([
-          { id: 'manual', label: 'Manual', title: 'Manual — keyframes only when you press K',
+          { id: 'manual', label: 'Manual', title: 'Manual — Set Key adds channels; existing keyed transforms can be adjusted in the viewport',
             active: 'bg-gray-700 text-white', dot: '◇' },
           { id: 'auto',   label: 'Auto',   title: 'Auto Key — property edits auto-write keyframes',
             active: 'bg-yellow-700 text-white', dot: '◆' },
-          { id: 'record', label: 'REC',    title: 'Record — same as Auto, visually emphasised for live tweaking',
+          { id: 'record', label: 'REC',    title: 'Record — keys viewport edits while playback runs',
             active: 'bg-red-700 text-white', dot: '●' },
         ] as const).map((m) => (
           <button
             key={m.id}
             onClick={() => onAutoKeyModeChange(m.id)}
             title={m.title}
+            aria-pressed={autoKeyMode === m.id}
             className={`px-2 py-0.5 text-[10px] font-mono transition-colors
               ${autoKeyMode === m.id
                 ? m.active

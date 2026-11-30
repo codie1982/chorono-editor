@@ -1427,14 +1427,18 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   }, [selectedTlId, timelineAuthoring.localTimeMs, dispatchCommand, isAutoKeyActive, scene.timelines])
 
   const viewportKeyTimeMs = selectedTlId ? timelineAuthoring.localTimeMs : currentTimeMs
+  const recordingViewport = timelineSettings.autoKeyMode === 'record' && isPlaying && !manualPreview && !runtime.segmentState
 
   /** Compose viewport keys with its source-layer commands in one transaction.
    * Read the synchronous current scene so a fast final pointer sample never
    * keys a stale React render; unchanged animated channels remain untouched. */
   const viewportKeyCommands = useCallback((changes: readonly ViewportLayerChange[]) =>
     buildViewportKeyframeCommands(editor.getScene(), changes, {
-      timelineId: selectedTlId, timeMs: viewportKeyTimeMs, timeBasis: 'local', autoKeyframe: isAutoKeyActive(),
-    }), [editor.getScene, selectedTlId, viewportKeyTimeMs, isAutoKeyActive])
+      timelineId: selectedTlId,
+      timeMs: recordingViewport ? getCurrentTimeMs() : viewportKeyTimeMs,
+      timeBasis: recordingViewport && !activeKeyRange ? 'globalPlayback' : 'local',
+      autoKeyframe: isAutoKeyActive(),
+    }), [editor.getScene, selectedTlId, viewportKeyTimeMs, recordingViewport, getCurrentTimeMs, activeKeyRange, isAutoKeyActive])
 
   const updateLayer = useCallback((next: Layer) => {
     const prev = scene.layers.find((l) => l.id === next.id)
@@ -2342,6 +2346,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
                   <div className="h-full min-h-0 flex flex-col">
                     <LayerIsolationBar count={layerIsolation.roots.length} onExit={layerIsolation.exit} />
                     <div className="flex flex-1 min-h-0 min-w-0"><SceneCanvas showMotionPathByDefault={desktop}
+                    recordDuringPlayback={recordingViewport}
                     arrayAuthoring={arrayAuthoring}
                     onProjectAssetDrop={desktop ? (item, point) => {
                       if (item.projectKey !== projects.project?.key) return

@@ -32,6 +32,18 @@ function fixture(): ChronoScene {
 }
 
 describe('viewport source and key transaction', () => {
+  it('anchors the pre-drag position when Auto writes the first position key later in the timeline', () => {
+    const scene = fixture(), prev = scene.layers[0]
+    scene.timelines[0].tracks = []
+    const next = { ...prev, transform: { ...prev.transform, x: 100 } }
+    const [command] = buildViewportKeyframeCommands(scene, [{ prev, next }],
+      { timelineId: 'active', timeMs: 500, timeBasis: 'local', autoKeyframe: true })
+    const timeline = command.execute(scene).timelines
+    expect(evaluateTimelines(timeline, 0).get('layers.hero.transform.x')).toBe(0)
+    expect(evaluateTimelines(timeline, 250).get('layers.hero.transform.x')).toBe(50)
+    expect(evaluateTimelines(timeline, 500).get('layers.hero.transform.x')).toBe(100)
+  })
+
   it('does not impose animation clock requirements on geometry-only edits', () => {
     const scene = fixture(), prev = scene.layers[0], before = structuredClone(scene)
     scene.timelines[0].durationMs = 0
@@ -167,7 +179,7 @@ describe('viewport source and key transaction', () => {
     const after = move.execute(scene)
     expect(after.timelines).toHaveLength(1)
     expect(after.timelines[0]).toMatchObject({ durationMs: scene.composition.durationMs, layerIds: [prev.id],
-      tracks: [{ target: 'layers.hero.transform.y', keyframes: [{ timeMs: 350, value: 75 }] }] })
+      tracks: [{ target: 'layers.hero.transform.y', keyframes: [{ timeMs: 0, value: prev.transform.y }, { timeMs: 350, value: 75 }] }] })
     const restored = move.undo(after)
     expect(restored).toEqual(scene)
     expect(move.execute(restored)).toEqual(after)
