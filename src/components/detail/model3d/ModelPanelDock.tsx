@@ -16,7 +16,9 @@ import styles from '../ItemDetailWorkspace.module.css'
 
 /** Owns only the 3D editor's local arrangement. Source edits and selections
  * live in the model detail workspace; layout changes never enter scene Undo. */
-export function ModelPanelDock({ registry, focused, workspace, desktop }: { registry: PanelRegistry; focused: boolean; workspace: ModelWorkspace; desktop?: boolean }) {
+export function ModelPanelDock({ registry, focused, workspace, desktop, revealViewport }: {
+  registry: PanelRegistry; focused: boolean; workspace: ModelWorkspace; desktop?: boolean; revealViewport?: number
+}) {
   const ids = modelPanelOrder(workspace)
   const material = workspace === 'material'
   const required: readonly string[] = material ? REQUIRED_MATERIAL_PANELS : REQUIRED_MODEL_PANELS
@@ -29,7 +31,7 @@ export function ModelPanelDock({ registry, focused, workspace, desktop }: { regi
   const ref = useRef<HTMLDivElement>(null)
   const compactId = useId()
   const [compact, setCompact] = useState(false)
-  const [compactPanel, setCompactPanel] = useState<string>('viewport')
+  const [compactPanel, setCompactPanel] = useState<string>(workspace === 'export' ? 'properties' : 'viewport')
   const [compactMaterialRatio, setCompactMaterialRatio] = useState(MATERIAL_PREVIEW_RATIO)
   useEffect(() => {
     const host = ref.current
@@ -38,13 +40,21 @@ export function ModelPanelDock({ registry, focused, workspace, desktop }: { regi
     observer.observe(host)
     return () => observer.disconnect()
   }, [])
-  const windows = useDockPanelWindows(`model-${workspace}`, !!desktop && !focused)
+  useEffect(() => {
+    if (!revealViewport) return
+    setCompactPanel('viewport')
+    ref.current?.ownerDocument.getElementById(`${compactId}-viewport-tab`)?.focus()
+  }, [compactId, revealViewport])
+  const windows = useDockPanelWindows(`model-${workspace}`, !!desktop && !focused && workspace !== 'render')
   const dockedLayout = dockedPanelLayout(dock.layout, windows)
   const visiblePanels = ids.filter(id => !!findLeafOfPanel(dockedLayout, id))
   const compactPanels = material ? visiblePanels.filter(id => id !== 'material-graph') : visiblePanels
   const activeCompactPanel = compactPanels.includes(compactPanel) ? compactPanel : 'viewport'
   const compactViewportHidden = activeCompactPanel !== 'viewport'
   const compactViewport = useInactiveSurface<HTMLDivElement>(compactViewportHidden)
+  const keepRenderSettings = workspace === 'render' && compactPanels.includes('properties')
+  const compactPropertiesHidden = activeCompactPanel !== 'properties'
+  const compactProperties = useInactiveSurface<HTMLDivElement>(compactPropertiesHidden)
   /** Move focus and activate the adjacent visible panel, wrapping at the ends. */
   const navigateCompactPanels = (event: KeyboardEvent<HTMLDivElement>) => {
     const index = compactPanels.findIndex(id => id === activeCompactPanel)
@@ -116,7 +126,11 @@ export function ModelPanelDock({ registry, focused, workspace, desktop }: { regi
             aria-hidden={compactViewportHidden || undefined} hidden={compactViewportHidden}>
             {renderCompactViewport()}
           </div>
-          {compactViewportHidden && <div className="absolute inset-0 overflow-hidden" role="tabpanel" id={`${compactId}-${activeCompactPanel}-panel`} aria-labelledby={`${compactId}-${activeCompactPanel}-tab`}>
+          {keepRenderSettings && <div ref={compactProperties} className="absolute inset-0 overflow-hidden" role="tabpanel"
+            id={`${compactId}-properties-panel`} aria-labelledby={`${compactId}-properties-tab`} hidden={compactPropertiesHidden}>
+            {registry.get('properties')?.render()}
+          </div>}
+          {compactViewportHidden && (!keepRenderSettings || compactPropertiesHidden) && <div className="absolute inset-0 overflow-hidden" role="tabpanel" id={`${compactId}-${activeCompactPanel}-panel`} aria-labelledby={`${compactId}-${activeCompactPanel}-tab`}>
             {registry.get(activeCompactPanel)?.render()}
           </div>}
         </div> : <div className="min-h-0 flex-1 overflow-hidden" role="tabpanel" id={`${compactId}-${activeCompactPanel}-panel`} aria-labelledby={`${compactId}-${activeCompactPanel}-tab`}>

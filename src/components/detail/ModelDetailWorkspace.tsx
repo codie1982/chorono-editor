@@ -46,6 +46,11 @@ import { ModelScenePlacementInspector } from './model3d/ModelScenePlacementInspe
 import { ModelCameraInspector } from './model3d/ModelCameraInspector'
 import { ModelBaseLightingInspector } from './model3d/ModelBaseLightingInspector'
 import { ModelRenderPanel } from './model3d/ModelRenderPanel'
+import { ModelRenderQueue } from './model3d/ModelRenderQueue'
+import { ModelRenderLivePreview } from './model3d/ModelRenderLivePreview'
+import type { ModelOutputSelection } from './model3d/ModelOutputExport'
+import { useRenderOutputs } from './model3d/useRenderOutputs'
+import renderStyles from './model3d/ModelRenderWorkspace.module.css'
 import { desktopRender, type RenderScope } from '@/components/desktop/desktopRender'
 import { DesktopMenuSlot, editorMenuAction } from '@/components/desktop/DesktopMenuBar'
 import { evaluateModelDetailFrame } from '@/lib/model3d/animation/evaluateModelDetailFrame'
@@ -135,6 +140,30 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
   const draft = useEditorState(content.initial, undefined, DRAFT_HISTORY)
   const [workspace, setWorkspace] = useState<ModelWorkspace>('modeling')
   const renderScope: RenderScope | undefined = desktop && desktopRender() ? [projectKey, session.layer.id] : undefined
+  const renderOutputs = useRenderOutputs(renderScope, workspace === 'render' || workspace === 'export')
+  const [renderViewport, setRenderViewport] = useState<'scene' | 'result'>('scene')
+  const [revealRenderViewport, setRevealRenderViewport] = useState(0)
+  const [exportMode, setExportMode] = useState<'scene' | 'outputs'>('scene')
+  const [selectedJobId, setSelectedJobId] = useState<string>()
+  const [selectedFrames, setSelectedFrames] = useState<ReadonlyMap<string, number>>(() => new Map())
+  const completedOutputs = renderOutputs.jobs.filter(job => job.state === 'completed')
+  const activeOutput = completedOutputs.find(job => job.id === selectedJobId) ?? completedOutputs[0]
+  const previewOutput = renderOutputs.jobs.find(job => job.id === selectedJobId) ?? renderOutputs.jobs[0]
+
+  /** Remember each job's chosen frame across the Render queue and Export. */
+  const selectFrame = (id: string, frame: number) => setSelectedFrames(current => new Map(current).set(id, frame))
+  const reviewOutput = (id: string) => {
+    setSelectedJobId(id)
+    setRenderViewport('result')
+    setRevealRenderViewport(request => request + 1)
+  }
+  const exportOutput = (id: string) => { setSelectedJobId(id); setExportMode('outputs'); setWorkspace('export') }
+  const output: ModelOutputSelection | undefined = renderScope ? {
+    scope: renderScope, completed: completedOutputs, job: activeOutput,
+    frame: activeOutput ? selectedFrames.get(activeOutput.id) ?? 1 : 1,
+    onSelect: setSelectedJobId, onFrame: frame => { if (activeOutput) selectFrame(activeOutput.id, frame) },
+    onRender: () => setWorkspace('render'), loading: renderOutputs.loading, error: renderOutputs.error,
+  } : undefined
   const simulationAvailable = !!desktop && !!session.projectModel
   const model = useModelClipEditor(content, draft, simulationAvailable && workspace === 'simulation')
   const [selected, setSelected] = useState(() => createLayerSelection([])), [isolatedKeys, setIsolatedKeys] = useState<readonly string[] | undefined>()
@@ -897,9 +926,10 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     </ModelRigInspector>,
     material: () => <ModelMaterialNodeLibrary key={materialTarget?.keyRoot} target={materialTarget} disabled={stale}
       onAdd={addMaterialNode} />,
-    export: () => <ModelExportWorkspace data={data} resource={primary} lookup={lookup} name={session.layer.name} width={outputWidth} height={outputHeight} disabled={stale} scope={renderScope} />,
+    export: () => <ModelExportWorkspace data={data} resource={primary} lookup={lookup} name={session.layer.name}
+      width={outputWidth} height={outputHeight} disabled={stale} scope={renderScope} output={output} mode={exportMode} onMode={setExportMode} />,
   }
-  const renderTaskInspector = (workspace === 'uv' || workspace === 'texture' || workspace === 'rig' || workspace === 'export' || workspace === 'material') ? taskInspector[workspace] : undefined
+  const renderTaskInspector = (workspace === 'uv' || workspace === 'texture' || workspace === 'rig' || workspace === 'material') ? taskInspector[workspace] : undefined
   const registry = makeRegistry([
     { id: 'atlas', title: 'UV Layout', render: () => <ModelUvAtlas layout={uvLayout} mesh={uvMesh} imported={importedUv} channel={displayedChannel} pointId={uvPointId}
       selectedFaces={projection.selected} topology={displayedTopology} selection={uvSelection}
@@ -971,7 +1001,22 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
         onMaterial={() => { setEditSelection(null); setWorkspace('material') }} onToggleIsolation={toggleIsolation}
         onChange={change} onRemove={remove} disabled={stale} />
     </div> },
-    { id: 'viewport', title: '3D Viewport', closable: false, render: () => <div className="flex h-full min-h-0 min-w-0 flex-col">
+    { id: 'viewport', title: workspace === 'render' && renderScope ? 'Render View' : '3D Viewport', closable: false,
+      render: () => workspace === 'render' && renderScope ? <section aria-label="Render View" className="flex h-full min-h-0 min-w-0 flex-col">
+      <div className={`${renderStyles.previewBar} ${renderStyles.previewHeader}`}>
+        <div role="group" aria-label="Render viewport view" className={renderStyles.tabs}>
+          <button type="button" aria-pressed={renderViewport === 'scene'} onClick={() => setRenderViewport('scene')}>Live preview</button>
+          <button type="button" aria-pressed={renderViewport === 'result'} onClick={() => setRenderViewport('result')}>Render queue{renderOutputs.jobs.length ? ` (${renderOutputs.jobs.length})` : ''}</button>
+        </div>
+      </div>
+      <div className="min-h-0 flex-1">
+        {renderViewport === 'result' ? <ModelRenderQueue scope={renderScope} jobs={renderOutputs.jobs} job={previewOutput}
+          frame={previewOutput ? selectedFrames.get(previewOutput.id) ?? 1 : 1} loading={renderOutputs.loading} error={renderOutputs.error}
+          onSelect={setSelectedJobId} onFrame={frame => { if (previewOutput) selectFrame(previewOutput.id, frame) }}
+          onExport={() => { if (previewOutput?.state === 'completed') exportOutput(previewOutput.id) }} />
+          : <ModelRenderLivePreview data={data} resource={primary} lookup={lookup} width={outputWidth} height={outputHeight} />}
+      </div>
+    </section> : <div className="flex h-full min-h-0 min-w-0 flex-col">
       <div className="min-h-0 min-w-0 flex-1"><ModelViewportLayout key={viewportStorageKey}
       storageKey={viewportStorageKey} initialCamera={initialCamera} memory={viewportMemory.current}>
       {(pane, onPaneChange, controls, index) => <ModelViewport desktop={desktop} model={model} resource={primary} lookup={lookup} selection={selection} selections={selections} isolated={isolated}
@@ -1041,7 +1086,30 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
       {workspace === 'animation' && <ModelAnimationTransport model={model} />}
       {workspace === 'simulation' && <ModelSimulationTransport model={model} runtime={simulation} />}
     </div> },
-    { id: 'properties', title: workspace === 'render' ? 'Properties' : workspace === 'material' ? 'Node Library' : 'Inspector', render: () => <div className={workspace === 'simulation' ? 'h-full min-h-0 min-w-0' : styles.modelPanelScroll}>
+    { id: 'properties', title: workspace === 'render' ? 'Properties' : workspace === 'material' ? 'Node Library' : 'Inspector', render: () =>
+      workspace === 'render' ? <ModelAnimationKeyProvider value={keyActions}>
+        <ModelRenderPanel data={data} resource={primary} lookup={lookup} onChange={change} disabled={stale}
+          onLiveView={() => setRenderViewport('scene')}
+          sceneSettings={<>
+            {!!groups.length && <SchemaPanel layer={model.previewLayer} groups={groups} onLayerChange={model.updateLayer}
+              disabledReason={schema => detailDrivenReason(session.source, session.layer, schema.path)} />}
+            {selectedSceneObject ? <ModelSceneObjectInspector data={data} object={selectedSceneObject} onChange={change} />
+              : <ModelSceneControls data={data} resource={primary} selection={selection} onChange={change} workspace="render" />}
+          </>}
+          production={renderScope ? {
+            scope: renderScope, revision: draft.getRevision(), timeMs: model.playback.currentTimeMs,
+            durationMs: model.timeline || Object.values(data.content?.instances ?? {}).some(instance => instance.native) ? model.durationMs : 0,
+            onReview: reviewOutput,
+            async capture(timeMs, width, height) {
+              session.document.throwIfAborted()
+              const sampled = evaluateModelDetailFrame(model.previewScene, content.owner.id, timeMs).layer.model3d!
+              const camera = activeSceneCamera(sampled)
+              if (!primary?.exportGlb || !camera) throw new Error('The frame needs a valid output camera.')
+              return primary.exportGlb({ ...sampled, boxView: { kind: 'scene-camera', cameraId: camera.id } }, width, height, lookup)
+            },
+          } : undefined} />
+      </ModelAnimationKeyProvider> : workspace === 'export' ? taskInspector.export() :
+      <div className={workspace === 'simulation' ? 'h-full min-h-0 min-w-0' : styles.modelPanelScroll}>
       {workspace === 'simulation' ? <ModelSimulationPanel model={model} runtime={simulation} onChange={change} disabled={stale} surface="inspector" /> : renderTaskInspector ? renderTaskInspector() : <>
       {workspace === 'modeling' ? <header className={styles.modelInspectorTarget}>
         <h2>{activeObject ?? 'No object selected'}</h2>
@@ -1066,27 +1134,13 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
             onFaceMaterial={id => assignPrimitiveMaterial({ faceIds: editSelection.ids }, id === 'base' ? 'surface' : id === 'new' ? 'new' : 'assign',
               id === 'new' ? undefined : id)} />
         </> : <>
-        {workspace === 'render' && <ModelRenderPanel data={data} resource={primary} lookup={lookup} onChange={change} disabled={stale}
-          production={renderScope ? {
-            scope: renderScope, revision: draft.getRevision(), timeMs: model.playback.currentTimeMs,
-            durationMs: model.timeline || Object.values(data.content?.instances ?? {}).some(instance => instance.native) ? model.durationMs : 0,
-            onExport: () => setWorkspace('export'),
-            async capture(timeMs, width, height) {
-              session.document.throwIfAborted()
-              const sampled = evaluateModelDetailFrame(model.previewScene, content.owner.id, timeMs).layer.model3d!
-              if (!primary?.exportGlb || !activeSceneCamera(sampled)) throw new Error('The frame needs a valid output camera.')
-              return primary.exportGlb(sampled, width, height, lookup)
-            },
-          } : undefined} />}
-        {!!groups.length && <SchemaPanel layer={model.previewLayer} groups={groups} onLayerChange={model.updateLayer}
-          disabledReason={schema => detailDrivenReason(session.source, session.layer, schema.path)} />}
         {workspace === 'animation' && <ModelScenePlacementInspector data={data} onChange={change} />}
         {workspace === 'animation' && !data.sceneObjects?.objects.some(object => object.kind === 'camera') && <ModelCameraInspector data={data} onChange={change} />}
         {workspace === 'animation' && <ModelBaseLightingInspector data={data} onChange={change} />}
         {selectedSceneObject && <ModelSceneObjectInspector data={data} object={selectedSceneObject} onChange={change} />}
         {selectedPrimitive && (workspace === 'modeling' || workspace === 'animation')
           ? <ModelPrimitiveInspector data={data} object={selectedPrimitive} onChange={change} />
-          : !selectedSceneObject && workspace !== 'render' && <ModelNodeInspector data={inspectorData} resource={selectedResource} selection={selection} onChange={change} workspace={workspace === 'animation' ? 'animation' : 'modeling'} />}
+          : !selectedSceneObject && <ModelNodeInspector data={inspectorData} resource={selectedResource} selection={selection} onChange={change} workspace={workspace === 'animation' ? 'animation' : 'modeling'} />}
         {selection && !selectedSceneObject && workspace !== 'material' && <ModelWorldDimensions data={data} selection={selection}
           measurement={worldMeasurement?.source === data && worldMeasurement.key === modelSelectionKey(selection) ? worldMeasurement.value : null}
           inventory={primary?.inventory} onChange={change} />}
@@ -1114,9 +1168,11 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     ] }]} />}
     <ModelWorkspaceNavigation workspace={workspace} simulationAvailable={simulationAvailable} onWorkspace={next => {
       if (next !== 'modeling') setEditSelection(null)
+      if (next === 'export' && workspace === 'render' && activeOutput) setExportMode('outputs')
       setWorkspace(next)
     }} />
-    <ModelPanelDock key={workspace} registry={registry} focused={focused} workspace={workspace} desktop={desktop} />
+    <ModelPanelDock key={workspace} registry={registry} focused={focused} workspace={workspace} desktop={desktop}
+      revealViewport={workspace === 'render' ? revealRenderViewport : undefined} />
     {textureEditor && <ModelTextureDocumentEditor options={textureEditor} onClose={() => setTextureEditor(undefined)} />}
     {contextMenu && <ContextMenu x={contextMenu.x} y={contextMenu.y} onClose={() => setContextMenu(null)}
       items={buildModelSceneContextMenu({

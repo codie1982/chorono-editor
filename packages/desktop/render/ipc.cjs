@@ -1,4 +1,4 @@
-const { ipcMain, dialog } = require('electron')
+const { ipcMain, dialog, nativeImage } = require('electron')
 const { existsSync } = require('node:fs')
 const { mkdir, realpath } = require('node:fs/promises')
 const { createHash } = require('node:crypto')
@@ -56,9 +56,17 @@ function registerRender({ window, origin, runtime, profile, projects }) {
     list: async (project, scene) => jobs.list(await scope(project, scene)),
     cancel: async (project, scene, id) => jobs.cancel(await scope(project, scene), id),
     retry: async (project, scene, id) => jobs.retry(await scope(project, scene), id),
-    frame: async (project, scene, id, index) => {
-      const job = await jobs.completed(await scope(project, scene), id)
-      return new Uint8Array(await readBounded(await jobs.artifact(job, index), 32 * 1024 ** 2))
+    frame: async (project, scene, id, index, variant) => {
+      if (variant !== undefined && variant !== 'thumbnail') throw new Error('Choose a valid preview size.')
+      const bytes = await readBounded(await jobs.preview(await scope(project, scene), id, index), 32 * 1024 ** 2)
+      if (!variant) return new Uint8Array(bytes)
+      const image = nativeImage.createFromBuffer(bytes)
+      if (image.isEmpty()) throw new Error('The rendered preview could not be decoded.')
+      const { width, height } = image.getSize()
+      const scale = Math.min(1, 112 / width, 64 / height)
+      return new Uint8Array(image.resize({
+        width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)),
+      }).toPNG())
     },
     exportOutput: async (project, scene, id, format, index) => {
       if (delivery) throw new Error('A delivery is already in progress.')

@@ -1,11 +1,12 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { desktopRender, type DesktopRenderer, type RenderScope } from '@/components/desktop/desktopRender'
 import type { ModelRenderSettings } from '@/lib/model3d/renderSettings/modelRenderSettings'
 import { defaultModelEnvironment, type ModelEnvironment } from '@/lib/model3d/renderSettings/modelEnvironment'
+import { WelcomeIcon } from '@/components/welcome/WelcomeIcon'
 import { ModelNumber } from './ModelNumber'
-import { useRenderOutputs } from './useRenderOutputs'
+import styles from './ModelRenderWorkspace.module.css'
 
 export interface ModelRenderProductionSource {
   scope: RenderScope
@@ -13,20 +14,30 @@ export interface ModelRenderProductionSource {
   durationMs: number
   timeMs: number
   capture(timeMs: number, width: number, height: number): Promise<Uint8Array>
-  onExport(): void
+  onReview(id: string): void
 }
 
-const button = 'rounded border border-slate-600 px-2 py-1 enabled:hover:bg-slate-700 disabled:opacity-50'
-const card = 'space-y-2 rounded-lg border border-slate-700 bg-[#101a2a] p-3'
+export type RenderInspectorView = 'image' | 'realtime'
 
-/** Produce retained render frames from a frozen detail draft. Delivery format
- * selection is handled by the Export workspace after the native job completes. */
-export function ModelRenderProduction({ source, settings, environment, onEnvironment, disabled }: {
+export const renderEngineLabels: Record<DesktopRenderer, string> = {
+  'cpu-embree': 'CPU · Embree',
+  'gpu-webgl2': 'GPU · WebGL2',
+  'gpu-webgpu-clustered': 'GPU · Clustered WebGPU',
+  'gpu-webgpu-chorono': 'GPU · Chorono Geometry',
+}
+
+/** Capture the current draft for the native queue. The inspector owns preparation
+ * and scene settings. Switching inspector views leaves capture running. */
+export function ModelRenderProduction({ source, settings, environment, onEnvironment, disabled, blocker, view, cameraSettings, children }: {
   source: ModelRenderProductionSource
   settings: ModelRenderSettings
   environment?: ModelEnvironment
   onEnvironment(next: ModelEnvironment): void
-  disabled: boolean
+  disabled?: boolean
+  blocker: string
+  view: RenderInspectorView
+  cameraSettings: ReactNode
+  children: ReactNode
 }) {
   const env = environment ?? defaultModelEnvironment()
   const [renderer, setRenderer] = useState<DesktopRenderer>('gpu-webgl2')
@@ -34,25 +45,30 @@ export function ModelRenderProduction({ source, settings, environment, onEnviron
   const [fps, setFps] = useState(30)
   const [rangeEnd, setRangeEnd] = useState<number>()
   const [status, setStatus] = useState('')
+  const [error, setError] = useState('')
+  const [hdrError, setHdrError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [pickingHdr, setPickingHdr] = useState(false)
   const operation = useRef<AbortController | undefined>()
-  const { jobs, error } = useRenderOutputs(source.scope)
   useEffect(() => () => operation.current?.abort(), [])
-  const selectedRenderer = settings.device === 'cpu' ? 'cpu-embree'
-    : settings.shader === 'toon' || settings.antiAliasing === 'high' ? 'gpu-webgl2' : renderer
-  const count = animation && source.durationMs > 0 ? Math.min(1800, rangeEnd ?? Math.ceil(source.durationMs * fps / 1000)) : 1
+  const clustered = settings.shader === 'pbr' && settings.antiAliasing === 'standard'
+  const selectedRenderer = settings.device === 'cpu' ? 'cpu-embree' : clustered ? renderer : 'gpu-webgl2'
+  const sequence = animation && source.durationMs > 0
+  const maxFrames = Math.min(1800, Math.ceil(source.durationMs * fps / 1000))
+  const count = sequence ? Math.min(rangeEnd ?? maxFrames, maxFrames) : 1
   const set = (patch: Partial<ModelEnvironment>) => onEnvironment({ ...env, ...patch })
 
-  /** Stage one pose at a time so a long timeline does not require a batch of
-   * GLB buffers in the renderer. Leaving before submission cleans the stage. */
+  /** Upload poses individually, then hand the immutable job to the queue. */
   const produce = async () => {
+    if (operation.current || disabled || blocker) return
     const api = desktopRender()!
-    if (operation.current) return
     const controller = new AbortController()
     operation.current = controller
     setBusy(true)
+    setError('')
+    setStatus('Preparing render…')
     let id: string | undefined
-    const startMs = animation && source.durationMs > 0 ? 0 : source.timeMs
+    const startMs = sequence ? 0 : source.timeMs
     try {
       id = await api.begin(...source.scope, { settings, renderer: selectedRenderer, fps, frameCount: count,
         revision: source.revision, startMs, environment: environment ?? null })
@@ -65,74 +81,95 @@ export function ModelRenderProduction({ source, settings, environment, onEnviron
       }
       controller.signal.throwIfAborted()
       await api.submit(...source.scope, id)
+      source.onReview(id)
       id = undefined
-      setStatus('Render queued.')
-    } catch (error) {
+      setStatus('')
+    } catch (failure) {
       if (id) await api.cancel(...source.scope, id).catch(() => undefined)
-      setStatus(controller.signal.aborted ? 'Preparation cancelled.' : (error as Error).message)
+      setStatus(controller.signal.aborted ? 'Preparation cancelled.' : '')
+      if (!controller.signal.aborted) setError((failure as Error).message)
     } finally { operation.current = undefined; setBusy(false) }
   }
 
+  /** Keep the HDR picker feedback beside the affected settings. */
   const pickHdr = async () => {
+    setPickingHdr(true)
+    setHdrError('')
     try {
       const hdr = await desktopRender()!.pickHdr(...source.scope)
       if (hdr) set({ hdrHash: hdr.hash, hdrName: hdr.name })
-    } catch (error) { setStatus((error as Error).message) }
+    } catch (failure) { setHdrError((failure as Error).message) }
+    finally { setPickingHdr(false) }
   }
 
+  if (view === 'realtime') return null
+  const notice = error
+    ? <p role="alert" className={`${styles.notice} ${styles.warning}`}>{error}</p>
+    : <p role="status" className={styles.hint}>{status || blocker}</p>
+
   return <>
-    <details open className={card}><summary>Environment and HDRI</summary>
-      <div className="flex flex-wrap items-center gap-2">
-        <button type="button" className={button} disabled={disabled || busy} onClick={() => void pickHdr()}>Choose HDRI…</button>
-        {env.hdrHash && <button type="button" className={button} disabled={disabled || busy}
-          onClick={() => set({ hdrHash: null, hdrName: undefined })}>Remove HDRI</button>}
-      </div>
-      <p className="break-all text-slate-400">{env.hdrName ?? 'No HDRI selected'}</p>
-      <ModelNumber label="HDRI rotation (°)" value={env.rotationDegrees} min={0} max={360} step={1} onChange={rotationDegrees => set({ rotationDegrees })} />
-      <ModelNumber label="HDRI strength" value={env.strength} min={0} max={10} onChange={strength => set({ strength })} />
-      <ModelNumber label="Sky strength" value={env.skyStrength} min={0} max={10} onChange={skyStrength => set({ skyStrength })} />
-      <label className="flex items-center gap-2">Sky color <input type="color" value={`#${env.skyColor.map(value => Math.round(value * 255).toString(16).padStart(2, '0')).join('')}`}
-        onChange={event => {
-          const color = parseInt(event.target.value.slice(1), 16)
-          set({ skyColor: [(color >> 16) / 255, ((color >> 8) & 255) / 255, (color & 255) / 255] })
-        }} /></label>
-      <label className="flex items-center gap-2"><input type="checkbox" checked={env.visible} disabled={!env.hdrHash}
-        onChange={event => set({ visible: event.target.checked })} /> Show HDRI background in GPU render</label>
-    </details>
-    <section className={card} aria-label="Render frames">
-      {settings.device === 'gpu' && <label className="flex flex-wrap items-center justify-between gap-2">GPU renderer
-        <select className={button} value={selectedRenderer} onChange={event => setRenderer(event.target.value as DesktopRenderer)}>
-          <option value="gpu-webgl2">WebGL2</option>
-          <option value="gpu-webgpu-clustered" disabled={settings.shader !== 'pbr' || settings.antiAliasing !== 'standard'}>Clustered WebGPU</option>
-          <option value="gpu-webgpu-chorono" disabled={settings.shader !== 'pbr' || settings.antiAliasing !== 'standard'}>Chorono Geometry (Experimental)</option>
-        </select></label>}
-      <label className="flex items-center justify-between gap-2">Source range<select className={button}
-        value={animation && source.durationMs > 0 ? 'animation' : 'frame'} onChange={event => setAnimation(event.target.value === 'animation')}>
-        <option value="frame">Current frame</option><option value="animation" disabled={source.durationMs <= 0}>Animation</option>
-      </select></label>
-      {animation && source.durationMs > 0 && <>
-        <ModelNumber label="Frames per second" value={fps} min={1} max={120} step={1} onChange={next => { setFps(next); setRangeEnd(undefined) }} />
-        <ModelNumber label="Frame count" value={count} min={1} max={Math.min(1800, Math.ceil(source.durationMs * fps / 1000))} step={1} onChange={setRangeEnd} />
-      </>}
-      <button type="button" className="desktop-primary w-full rounded px-3 py-2 disabled:opacity-50" onClick={() => void produce()} disabled={disabled || busy}>
-        {busy ? 'Preparing…' : count === 1 ? 'Render frame' : `Render ${count} frames`}
+    <fieldset className={styles.scroll} disabled={disabled || busy || pickingHdr}>
+      {cameraSettings}
+      <section className={styles.group} aria-label="Render range">
+        <h3 className={styles.groupTitle}>Range</h3>
+        <div className={styles.fields}>
+          <label className={styles.field}>Source range
+            <select value={sequence ? 'animation' : 'frame'} onChange={event => setAnimation(event.target.value === 'animation')}>
+              <option value="frame">Current frame</option><option value="animation" disabled={source.durationMs <= 0}>Animation</option>
+            </select>
+          </label>
+          {sequence && <div className={styles.pair}>
+            <ModelNumber layout="column" label="Frames per second" value={fps} min={1} max={120} step={1} onChange={next => { setFps(next); setRangeEnd(undefined) }} />
+            <ModelNumber layout="column" label="Frame count" value={count} min={1} max={maxFrames} step={1} onChange={next => setRangeEnd(Math.round(next))} />
+          </div>}
+        </div>
+      </section>
+      {children}
+      {settings.device === 'gpu' && <details className={styles.group}>
+        <summary>GPU backend <small>{renderEngineLabels[selectedRenderer].replace('GPU · ', '')}</small></summary>
+        <div className={styles.fields}>
+          <label className={styles.field}>GPU renderer
+            <select value={selectedRenderer} onChange={event => setRenderer(event.target.value as DesktopRenderer)}>
+              <option value="gpu-webgl2">WebGL2</option>
+              <option value="gpu-webgpu-clustered" disabled={!clustered}>Clustered WebGPU</option>
+              <option value="gpu-webgpu-chorono" disabled={!clustered}>Chorono Geometry (Experimental)</option>
+            </select>
+          </label>
+          {!clustered && <p className={styles.hint}>Clustered backends require PBR with standard anti-aliasing.</p>}
+        </div>
+      </details>}
+      <details className={styles.group}>
+        <summary>Environment and HDRI</summary>
+        <div className={styles.fields}>
+          <p className={styles.hint}>{env.hdrName ?? (env.hdrHash ? 'HDRI attached' : 'No HDRI selected')}</p>
+          <div className={styles.actions}>
+            <button type="button" className={styles.button} onClick={() => void pickHdr()}>{pickingHdr ? 'Opening…' : 'Choose HDRI…'}</button>
+            {env.hdrHash && <button type="button" className={styles.button} onClick={() => set({ hdrHash: null, hdrName: undefined })}>Remove</button>}
+          </div>
+          {hdrError && <p role="alert" className={styles.warning}>{hdrError}</p>}
+          {env.hdrHash && <>
+            <ModelNumber label="HDRI rotation (°)" value={env.rotationDegrees} min={0} max={360} step={1} onChange={rotationDegrees => set({ rotationDegrees })} />
+            <ModelNumber label="HDRI strength" value={env.strength} min={0} max={10} onChange={strength => set({ strength })} />
+            <label className={styles.check}><input type="checkbox" checked={env.visible}
+              onChange={event => set({ visible: event.target.checked })} /> Show HDRI background in GPU render</label>
+          </>}
+          <label className={styles.split}>Sky color
+            <input type="color" value={`#${env.skyColor.map(value => Math.round(value * 255).toString(16).padStart(2, '0')).join('')}`}
+              onChange={event => {
+                const color = parseInt(event.target.value.slice(1), 16)
+                set({ skyColor: [(color >> 16) / 255, ((color >> 8) & 255) / 255, (color & 255) / 255] })
+              }} />
+          </label>
+          <ModelNumber label="Sky strength" value={env.skyStrength} min={0} max={10} onChange={skyStrength => set({ skyStrength })} />
+        </div>
+      </details>
+    </fieldset>
+    <div className={styles.footer}>
+      {(status || error || blocker) && notice}
+      <button type="button" className={styles.primary} onClick={() => void produce()} disabled={disabled || !!blocker || busy || pickingHdr}>
+        <WelcomeIcon name="play" size={14} />{busy ? 'Preparing…' : count === 1 ? 'Render frame' : `Render ${count} frames`}
       </button>
-      {busy && <button type="button" className={button} onClick={() => operation.current?.abort()}>Cancel preparation</button>}
-      {(status || error) && <p role="status">{status || error}</p>}
-    </section>
-    <section aria-label="Render queue" className={card}>
-      <h3 className="font-medium">Render queue</h3>
-      {jobs.length === 0 && <p className="text-slate-400">No render jobs yet.</p>}
-      {jobs.slice(0, 8).map(job => <div key={job.id} className="space-y-2 border-t border-slate-700 pt-2">
-        <p>{job.state} · {job.completed}/{job.frameCount} · {job.settings.width} × {job.settings.height}</p>
-        {job.error && <p role="status" className="break-words text-amber-200">{job.error}</p>}
-        {job.warnings.length > 0 && <details><summary>Render warnings</summary><ul>{job.warnings.map(warning => <li key={warning}>{warning}</li>)}</ul></details>}
-        {['queued', 'rendering'].includes(job.state) && <button type="button" className={button}
-          onClick={() => void desktopRender()!.cancel(...source.scope, job.id).catch(error => setStatus(error.message))}>Cancel job</button>}
-        {['failed', 'cancelled', 'interrupted'].includes(job.state) && <button type="button" className={button}
-          onClick={() => void desktopRender()!.retry(...source.scope, job.id).catch(error => setStatus(error.message))}>Resume job</button>}
-      </div>)}
-      {jobs.some(job => job.state === 'completed') && <button type="button" className={button} onClick={source.onExport}>Open Export</button>}
-    </section>
+      {busy && <button type="button" className={styles.button} onClick={() => operation.current?.abort()}>Cancel preparation</button>}
+    </div>
   </>
 }

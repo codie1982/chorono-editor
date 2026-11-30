@@ -73,7 +73,7 @@ export function useDockPanelWindows(scope: string, enabled: boolean) {
   }
 
   const activeWindows = useMemo(() => enabled ? openWindows.filter(entry => entry.scope === scope) : [], [enabled, openWindows, scope])
-  return { error, openWindows: activeWindows, openWindow, closeWindow, closeAll }
+  return { enabled, error, openWindows: activeWindows, openWindow, closeWindow, closeAll }
 }
 
 type PanelWindows = ReturnType<typeof useDockPanelWindows>
@@ -105,7 +105,7 @@ export function dockWindowSections({ layout, registry, panels, show, hide, reset
       kind: 'action', label: detached ? `Focus ${panel.title} Window` : `${present ? 'Hide' : 'Show'} ${panel.title}`,
       onSelect: () => detached ? panels.openWindow(panel) : present ? hide(panel.id) : show(panel.id),
     })
-    windows.push({
+    if (panels.enabled) windows.push({
       icon: <WelcomeIcon name="viewport" size={15} />,
       kind: 'action', label: detached ? `Dock ${panel.title}` : `Open ${panel.title} in Window`,
       onSelect: () => {

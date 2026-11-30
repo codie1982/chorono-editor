@@ -113,6 +113,11 @@ class RenderJobs {
     return job
   }
 
+  /** Resolve a verified frame from the rendered prefix of a scoped job. */
+  async preview(root, id, index) {
+    return this.artifact(await this.#read(root, id), index)
+  }
+
   /** Verify the artifact against the accepted frame before handing it to an exporter. */
   async artifact(job, index, raw = false) {
     if (!Number.isInteger(index) || index < 0 || index >= job.state.frames.length) throw new Error('Choose a rendered frame.')

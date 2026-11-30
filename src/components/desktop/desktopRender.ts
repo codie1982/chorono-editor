@@ -38,7 +38,7 @@ interface DesktopRenderApi {
   list(...scope: RenderScope): Promise<DesktopRenderJob[]>
   cancel(...args: [...RenderScope, string]): Promise<void>
   retry(...args: [...RenderScope, string]): Promise<void>
-  frame(...args: [...RenderScope, string, number]): Promise<Uint8Array>
+  frame(...args: [...RenderScope, jobId: string, index: number, variant?: 'thumbnail']): Promise<Uint8Array>
   exportOutput(...args: [...RenderScope, string, RenderDeliveryFormat, number]): Promise<{ name: string } | null>
   cancelExport(): Promise<void>
 }
