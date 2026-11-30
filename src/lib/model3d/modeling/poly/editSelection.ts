@@ -9,6 +9,53 @@ export interface PolyEditSelection { readonly objectId: string; readonly sourceF
 export interface PolyScreenPoint { readonly x: number; readonly y: number; readonly depth: number }
 export interface PolyProjection { readonly vertices: Readonly<Record<string, PolyScreenPoint>>; readonly visibleFaces: readonly string[]; readonly visibleVertices?: readonly string[]; readonly visibleMidpoints?: Readonly<Record<string, PolyScreenPoint>> }
 
+export const polySelectionStepActions = [
+  { id: 'grow', label: 'Grow Selection' },
+  { id: 'shrink', label: 'Shrink Selection' },
+] as const
+export type PolySelectionStepAction = (typeof polySelectionStepActions)[number]['id']
+type PolySelectionStepMode = 'vertex' | 'edge' | 'polygon'
+
+/** One-ring edits act on individual components. Border and Element represent whole connected groups. */
+export function supportsPolySelectionStep(mode: PolySelectionMode): mode is PolySelectionStepMode {
+  return mode === 'vertex' || mode === 'edge' || mode === 'polygon'
+}
+
+/** Add one topological ring or remove selected IDs touching an unselected
+ * neighbour. Edges neighbour at vertices, polygons across edges, and vertices
+ * along edges. An open boundary contributes only its actual neighbours.
+ * Retained IDs keep their selection order and new IDs follow mesh order.
+ * Unknown IDs are ignored. Uses linear incidence scans without writing the mesh. */
+export function stepPolySelection(mesh: MeshSnapshot, mode: PolySelectionStepMode, ids: readonly string[],
+  action: PolySelectionStepAction): readonly string[] {
+  if (!ids.length) return ids
+  const domain = polyComponentIds(mesh, mode)
+  const valid = new Set(domain)
+  const selected = new Set(ids.filter(id => valid.has(id)))
+  const grow = action === 'grow'
+  const touches = new Set<string>()
+  const isSeed = (id: string) => selected.has(id) === grow
+
+  if (mode === 'vertex') {
+    for (const { vertices: [a, b] } of mesh.edges) {
+      if (isSeed(a)) touches.add(b)
+      if (isSeed(b)) touches.add(a)
+    }
+  } else if (mode === 'edge') {
+    const seedVertices = new Set<string>()
+    for (const edge of mesh.edges) if (isSeed(edge.id)) edge.vertices.forEach(id => seedVertices.add(id))
+    for (const edge of mesh.edges) if (edge.vertices.some(id => seedVertices.has(id))) touches.add(edge.id)
+  } else {
+    const seedEdges = new Set<string>()
+    for (const half of mesh.halfEdges) if (isSeed(half.faceId)) seedEdges.add(half.edgeId)
+    for (const half of mesh.halfEdges) if (seedEdges.has(half.edgeId)) touches.add(half.faceId)
+  }
+
+  return grow
+    ? updatePolySelection(Array.from(selected), domain.filter(id => touches.has(id)), 'add')
+    : updatePolySelection(Array.from(selected), Array.from(touches), 'subtract')
+}
+
 /** Resolve view-local component IDs to explicit logical vertices for M47.
  * Edge/border endpoints and face/element corners are deduplicated in mesh order.
  * A stale fingerprint fails instead of capturing another stage's indices. */

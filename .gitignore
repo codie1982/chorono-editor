@@ -108,6 +108,7 @@ storybook-static/
 !/.github/PULL_REQUEST_TEMPLATE.md
 # Documentation Markdown stays local, including documentation README files.
 /docs/**/*.md
+!/docs/tr/plans/v0.6.10-master-plan.md
 # Executable documentation examples are required by the MCP regression tests.
 !/docs/en/scripting.md
 !/docs/tr/scripting.md

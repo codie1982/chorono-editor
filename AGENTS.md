@@ -2,7 +2,7 @@
 
 ## Mandatory branch and worktree preflight
 
-- The active development branch is recorded in [`.development-branch`](.development-branch), currently `codex/editor-v0.6.6`. An ordinary implementation, fix, documentation or refactor request inherits this target; the user does not need to repeat it.
+- The active development branch is recorded in [`.development-branch`](.development-branch), currently `codex/editor-v0.6.10`. An ordinary implementation, fix, documentation or refactor request inherits this target; the user does not need to repeat it.
 - Before editing, installing, starting a server, building or committing, inspect `git branch --show-current`, `git status --short --branch` and `git worktree list --porcelain`. If the current checkout is `main`, detached or another version, locate the existing target worktree and use that directory for all subsequent commands and edits. Do not switch or reset a different worktree, move its local changes, or create another checkout when the target already exists.
 - In the chosen checkout, run `npm run branch:check`. Run `npm run branch:setup` once per clone, and again after relocating the version worktree. The installed pre-commit hook applies to all linked worktrees and rejects accidental commits on other branches.
 - Preserve unrelated local changes. A dirty target worktree is not a reason to fall back to `main`. If the target branch is missing, inspect the repository history and remote before creating it from the agreed version base; do not silently restart version development from `main`.

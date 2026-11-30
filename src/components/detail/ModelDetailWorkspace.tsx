@@ -108,7 +108,8 @@ import { modelingToolSections, type FaceMaterialAction } from './model3d/modelin
 import { ModelAnimationKeyProvider } from './model3d/ModelAnimationKeyContext'
 import { modelChannels } from '@/lib/model3d/animation/modelChannels'
 import { makeKeyframeLayerSnapshotCmd } from '@/lib/editor/commands-keyframe'
-import { expandPolySelectionIds, polyComponentIds, updatePolySelection, type PolyEditSelection, type PolySelectionMode } from '@/lib/model3d/modeling/poly/editSelection'
+import { expandPolySelectionIds, polyComponentIds, polySelectionStepActions, stepPolySelection, supportsPolySelectionStep, updatePolySelection,
+  type PolyEditSelection, type PolySelectionMode, type PolySelectionStepAction } from '@/lib/model3d/modeling/poly/editSelection'
 import { topologyFingerprint } from '@/lib/model3d/modeling/stack/contracts'
 import { makeRegistry } from '@/components/dock/registry'
 import { addSceneObject, cameraFromView, SCENE_OBJECT_SELECTION_INSTANCE, updateSceneObject, withSceneLightType } from '@/lib/model3d/source/modelSceneObjects'
@@ -1018,6 +1019,14 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     if (stale || draft.isTransactionActive() || editSelection?.mode !== 'edge' || !editSelection.ids.length || !editObject) return
     setEditSelection({ ...editSelection, ids: expandEdgeSelection(objectMeshSnapshot(editObject), editSelection.ids, action) })
   }
+  /** Share a view-local selection step across menus and Inspector. A stale
+   * topology snapshot leaves the current edit session to its normal cleanup. */
+  const stepComponentSelection = (action: PolySelectionStepAction) => {
+    if (stale || draft.isTransactionActive() || !editObject || !editSelection?.ids.length || !supportsPolySelectionStep(editSelection.mode)) return
+    const mesh = objectMeshSnapshot(editObject)
+    if (topologyFingerprint(mesh) !== editSelection.sourceFingerprint) return
+    setEditSelection({ ...editSelection, ids: stepPolySelection(mesh, editSelection.mode, editSelection.ids, action) })
+  }
   /** Select whole components in mesh order without traversing a loop or island for every individual ID. */
   const selectAllComponents = () => {
     if (!editSelection || editSelection.mode === 'object' || !editObject || stale || draft.isTransactionActive()) return
@@ -1564,7 +1573,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
                   setEditSelection({ ...editSelection, sourceFingerprint: topologyFingerprint(objectMeshSnapshot(next.modeling!.objects.find(object => object.id === selectedPrimitive.id)!)) })
                 } catch (failure) { model.setError(failure instanceof Error ? failure.message : String(failure)) }
               }} onXray={xray => setEditSelection({ ...editSelection, xray })}
-              onMode={changeEditMode} onEdgePattern={selectEdgePattern} onExit={() => setEditSelection(null)}
+              onMode={changeEditMode} onEdgePattern={selectEdgePattern} onSelectionStep={stepComponentSelection} onExit={() => setEditSelection(null)}
               onTool={startMeshTool} onSelectAll={selectAllComponents} onClear={() => selectPoly([], 'replace')}
               onFaceMaterial={assignSelectedFaceMaterial} />
           </> : <>
@@ -1618,6 +1627,8 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     editSections={[{ label: 'Selection', items: [
       editorMenuAction('Select All', editSelection ? selectAllComponents : selectAll, menuBlocked),
       editorMenuAction('Clear Selection', () => editSelection ? selectPoly([], 'replace') : select(undefined), menuBlocked),
+      ...(editSelection && supportsPolySelectionStep(editSelection.mode) ? polySelectionStepActions.map(({ id, label }) =>
+        editorMenuAction(label, () => stepComponentSelection(id), menuBlocked || !editSelection.ids.length)) : []),
       editorMenuAction('Delete Objects', deleteSelected, menuBlocked || !!editSelection || !selections.length),
     ] }, { label: 'Duplication', items: [
       editorMenuAction('Clone', () => duplicateObjects(selections), menuBlocked || !!editSelection || !!duplicateReason(selections)),
@@ -1651,7 +1662,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
         view: menu.actions?.view,
         hasComponents: editSelection.mode !== 'object' && polyComponentIds(objectMeshSnapshot(editObject), editSelection.mode).length > 0,
         onMode: changeEditMode, onExit: () => setEditSelection(null),
-        onSelectAll: selectAllComponents, onEdgePattern: selectEdgePattern, onClear: () => selectPoly([], 'replace'),
+        onSelectAll: selectAllComponents, onEdgePattern: selectEdgePattern, onSelectionStep: stepComponentSelection, onClear: () => selectPoly([], 'replace'),
         onTool: startMeshTool,
       })} />}
     {contextMenu && <ContextMenu x={contextMenu.x} y={contextMenu.y} autoFocus={!!contextMenu.anchor} onClose={closeMenu}

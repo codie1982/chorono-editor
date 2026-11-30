@@ -1,5 +1,6 @@
 import type { MenuItem, MenuSubmenuItem } from '@/components/ui/ContextMenu'
-import type { PolyEditSelection, PolySelectionMode } from '@/lib/model3d/modeling/poly/editSelection'
+import { polySelectionStepActions, supportsPolySelectionStep, type PolyEditSelection, type PolySelectionMode,
+  type PolySelectionStepAction } from '@/lib/model3d/modeling/poly/editSelection'
 import { edgeSelectionActions, type EdgeSelectionAction } from '@/lib/model3d/modeling/poly/edgeSelection'
 import { meshModeShortcuts } from '@/lib/model3d/modeling/poly/editModeShortcuts'
 import { meshSelectAllLabels, meshToolsForSelection, type MeshTool } from './modelMeshTools'
@@ -12,6 +13,7 @@ export function buildModelMeshContextMenu(selection: PolyEditSelection, options:
   onTool(tool: MeshTool): void
   onSelectAll(): void
   onEdgePattern(action: EdgeSelectionAction): void
+  onSelectionStep(action: PolySelectionStepAction): void
   onClear(): void
   onMode(mode: PolySelectionMode): void
   onExit(): void
@@ -28,6 +30,9 @@ export function buildModelMeshContextMenu(selection: PolyEditSelection, options:
   if (selection.mode !== 'object') items.push(
     { kind: 'action', label: meshSelectAllLabels[selection.mode], shortcut: '⌘A', disabled: !options.hasComponents, onSelect: options.onSelectAll },
     { kind: 'action', label: 'Clear component selection', disabled: !selection.ids.length, onSelect: options.onClear },
+    ...(supportsPolySelectionStep(selection.mode) ? polySelectionStepActions.map(({ id, label }) => ({
+      kind: 'action' as const, label, disabled: !selection.ids.length, onSelect: () => options.onSelectionStep(id),
+    })) : []),
     { kind: 'separator' },
   )
   for (const { mode, label, key } of meshModeShortcuts) items.push({

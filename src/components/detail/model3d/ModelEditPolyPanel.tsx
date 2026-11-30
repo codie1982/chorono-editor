@@ -11,7 +11,8 @@ import { triangulateMesh } from '@/lib/model3d/modeling/poly/meshTriangulation'
 import { evaluatePolyObject, objectMeshSnapshot } from '@/lib/model3d/modeling/poly/editableMesh'
 import type { PrimitiveObject } from '@/lib/model3d/modeling/poly/primitiveSource'
 import { meshBorderEdges, meshElements, type MeshSnapshot } from '@/lib/model3d/modeling/poly/meshSnapshot'
-import type { PolyEditSelection, PolySelectionMode } from '@/lib/model3d/modeling/poly/editSelection'
+import { polySelectionStepActions, supportsPolySelectionStep, type PolyEditSelection, type PolySelectionMode,
+  type PolySelectionStepAction } from '@/lib/model3d/modeling/poly/editSelection'
 import { formatModelLength, fromModelMeters, modelMeasurement, type ModelMeasurementSettings } from '@/lib/model3d/measurement/modelMeasurement'
 import type { Model3DData } from '@/lib/model3d/types'
 
@@ -22,10 +23,11 @@ const OBJECT_SURFACE = '@surface'
 
 /** View-local component selection and explicit editable-base conversion.
  * Measurements consume the same logical mesh as picking and raster output. */
-export function ModelEditPolyPanel({ data, object, selection, onMode, onEdgePattern, onExit, onFaceMaterial, onConvert, onXray,
+export function ModelEditPolyPanel({ data, object, selection, onMode, onEdgePattern, onSelectionStep, onExit, onFaceMaterial, onConvert, onXray,
   onTool, onSelectAll, onClear, extrusion, polyTools }: {
   extrusion: ReturnType<typeof useFaceExtrude>; polyTools: ReturnType<typeof usePolyEditTools>; data: Model3DData; object: PrimitiveObject; selection: PolyEditSelection
   onMode(mode: PolySelectionMode): void; onEdgePattern(action: EdgeSelectionAction): void; onExit(): void
+  onSelectionStep(action: PolySelectionStepAction): void
   onConvert(): void; onXray(value: boolean): void; onFaceMaterial(action: FaceMaterialAction): void
   onTool(tool: MeshTool): void; onSelectAll(): void; onClear(): void
 }) {
@@ -89,6 +91,9 @@ export function ModelEditPolyPanel({ data, object, selection, onMode, onEdgePatt
           <button type="button" className={styles.button} disabled={selection.mode === 'border' && !border.length}
             onClick={onSelectAll}>{meshSelectAllLabels[selection.mode]}</button>
           <button type="button" className={styles.button} disabled={!selection.ids.length} onClick={onClear}>Clear component selection</button>
+          {supportsPolySelectionStep(selection.mode) && polySelectionStepActions.map(({ id, label }) =>
+            <button key={id} type="button" className={styles.button} disabled={!selection.ids.length}
+              onClick={() => onSelectionStep(id)}>{label}</button>)}
         </div>}
       </>}
     </section>

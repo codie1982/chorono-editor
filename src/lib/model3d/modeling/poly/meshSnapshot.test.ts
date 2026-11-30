@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { meshBorderEdges, meshElements, primitiveMeshSnapshot } from './meshSnapshot'
-import { expandPolySelection, updatePolySelection } from './editSelection'
+import { expandPolySelection, stepPolySelection, updatePolySelection } from './editSelection'
 import { topologyFingerprint } from '../stack/contracts'
 import { triangulateConvexMesh } from './meshTriangulation'
 import { primitiveRenderGeometry } from './PrimitiveRenderGeometry'
@@ -105,6 +105,32 @@ describe('authored primitive logical topology', () => {
     expect(updatePolySelection(['v0'], ['v1'], 'add')).toEqual(['v0', 'v1'])
     expect(updatePolySelection(['v0', 'v1'], ['v0'], 'subtract')).toEqual(['v1'])
     expect(updatePolySelection(['v0'], [], 'replace')).toEqual([])
+  })
+
+  it('grows and shrinks exactly one ring of logical vertex, edge and face neighbours', () => {
+    const mesh = primitiveMeshSnapshot({ kind: 'box', width: 1, height: 1, depth: 1 })
+    const original = JSON.stringify(mesh)
+    expect(stepPolySelection(mesh, 'vertex', ['v0'], 'grow')).toEqual(['v0', 'v1', 'v3', 'v4'])
+    expect(stepPolySelection(mesh, 'vertex', ['v3', 'v0', 'v1', 'v4'], 'shrink')).toEqual(['v0'])
+    const edge = mesh.edges.find(candidate => candidate.vertices.includes('v0') && candidate.vertices.includes('v1'))!
+    const grown = stepPolySelection(mesh, 'edge', [edge.id], 'grow')
+    expect(grown).toHaveLength(5)
+    expect(stepPolySelection(mesh, 'edge', grown, 'shrink')).toEqual([edge.id])
+    const faces = stepPolySelection(mesh, 'polygon', ['f0'], 'grow')
+    expect(faces).toEqual(['f0', 'f2', 'f3', 'f4', 'f5'])
+    expect(stepPolySelection(mesh, 'polygon', faces, 'shrink')).toEqual(['f0'])
+    expect(JSON.stringify(mesh)).toBe(original)
+  })
+
+  it('keeps full open selections, preserves retained order and stops at disconnected faces', () => {
+    const first = twoQuadOpenFixture()
+    const second = prefixMesh(first, 'b')
+    const fixture: MeshSnapshot = { vertices: [...first.vertices, ...second.vertices], edges: [...first.edges, ...second.edges],
+      faces: [...first.faces, ...second.faces], halfEdges: [...first.halfEdges, ...second.halfEdges] }
+    expect(stepPolySelection(fixture, 'polygon', ['f2', 'discarded'], 'grow')).toEqual(['f2', 'f0'])
+    expect(stepPolySelection(fixture, 'polygon', ['f2', 'f0', 'f2'], 'shrink')).toEqual(['f2', 'f0'])
+    expect(stepPolySelection(fixture, 'polygon', ['f2'], 'shrink')).toEqual([])
+    expect(stepPolySelection(fixture, 'polygon', [], 'grow')).toEqual([])
   })
 })
 
