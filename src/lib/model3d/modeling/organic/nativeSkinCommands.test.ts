@@ -12,6 +12,7 @@ import { cloneSingleLayer } from '../../../clone/CloneSingleLayer'
 import { editPrimitiveUv } from '../../uv/primitiveUvChannels'
 import { editPrimitiveMaterial } from '../poly/primitiveMaterialSlots'
 import { autoNativeWeights } from './nativeSkinBinding'
+import { nativeSkinInputMesh, withNativeSkin } from './nativeSkinCommands'
 import { nativeSkinRecord, resolveNativeBone } from './nativeRigState'
 import type { NativeSkinSource } from './nativeSkinSource'
 import { nativeGlbGeometryNotes } from '../../render/modelGlbReport'
@@ -31,6 +32,8 @@ it('retains Subdivision→Skin pose/weights/corrective recipe through native Und
   const source: NativeSkinSource = { ...weighted, bones: weighted.bones.map(b => b.id !== 'bone_tip' ? b : { ...b, poseDelta: { ...b.poseDelta, rotation: { x: 0, y: 0, z: 20 } } }), morphs: [{ id: 'morph_test', name: 'Corrective', space: 'bind', weight: .5, deltas: { [vertex]: { x: .02, y: 0, z: 0 } } }] }
   const basis = { ...emptyScene(), layers: [{ ...newModelLayer('model', 'asset'), model3d: data }], assets: [{ id: 'asset', type: 'model3d' as const, name: 'Empty', url: 'data:model/gltf+json;base64,e30=' }] }
   const command = makeModel3DStackCommand(basis, 'model', 'shape', { kind: 'update', id: row.id, settings: { source } })!, next = command.execute(basis), result = evaluatePolyObject(next.layers[0].model3d!.modeling!.objects[0])
+  expect(nativeSkinInputMesh(object)).toEqual(mesh)
+  expect(withNativeSkin(data, 'shape', source).modeling).toEqual(next.layers[0].model3d!.modeling)
   expect(command.undo(next)).toEqual(basis); expect(command.execute(basis)).toEqual(next); expect(result.uv.channels).toHaveLength(2); expect(Object.keys(result.faceSlots).length).toBeGreaterThan(0)
   const opened = parseSceneJson(JSON.stringify(next), true), draft = new ModelClipDraft(opened, opened.layers[0])
   expect(draft.model(draft.initial).modeling).toEqual(next.layers[0].model3d!.modeling)

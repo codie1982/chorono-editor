@@ -23,7 +23,8 @@ export function withNativeSkin(data: Model3DData, objectId: string, source: Nati
     const modifiers = [...polyModifierRecords(object)]
     const row = nativeSkinRecord(object) ?? modifiers.findLast(record => record.type === 'skin')
     if (!source && !row) return object
-    const outputs = { ...object.modifierStack?.outputs }
+    const { outputs: previousOutputs, ...stack } = object.modifierStack ?? {}
+    const outputs = { ...previousOutputs }
     if (source) {
       assertNativeSkinSource(source)
       let id = row?.id ?? 'skin_native'
@@ -37,8 +38,7 @@ export function withNativeSkin(data: Model3DData, objectId: string, source: Nati
     }
     const updated: PrimitiveObject = {
       ...object, editPoly: undefined,
-      modifierStack: modifiers.length ? { ...object.modifierStack, version: 1, modifiers,
-        ...(Object.keys(outputs).length ? { outputs } : { outputs: undefined }) } : undefined,
+      modifierStack: modifiers.length ? { ...stack, version: 1, modifiers, ...(Object.keys(outputs).length && { outputs }) } : undefined,
     }
     evaluatePolyObject(updated)
     evaluatePolyObject(updated, undefined, 'render')
