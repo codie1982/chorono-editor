@@ -975,7 +975,8 @@ async function exerciseImportedSkeletonLoops(application, page, profile, screens
   await go('Animation')
   await choose('Skeleton')
   await forearm.click()
-  assert.equal(await slider.inputValue(), '35')
+  // The numeric field synchronizes its local text after the selected bone renders.
+  await page.waitForFunction(input => input.isConnected && input.value === '35', await slider.elementHandle())
   await resizeWindow(application, page, 820, 560)
   await page.getByRole('tab', { name: 'Inspector', exact: true }).click()
   await slider.focus()
