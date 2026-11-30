@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { meshBorderEdges, meshElements, primitiveMeshSnapshot } from './meshSnapshot'
 import { expandPolySelection, stepPolySelection, updatePolySelection } from './editSelection'
+import { componentsByVertex, facesByAngle, invertPolySelection } from './polySelectionQueries'
 import { topologyFingerprint } from '../stack/contracts'
 import { triangulateConvexMesh } from './meshTriangulation'
 import { primitiveRenderGeometry } from './PrimitiveRenderGeometry'
@@ -131,6 +132,32 @@ describe('authored primitive logical topology', () => {
     expect(stepPolySelection(fixture, 'polygon', ['f2', 'f0', 'f2'], 'shrink')).toEqual(['f2', 'f0'])
     expect(stepPolySelection(fixture, 'polygon', ['f2'], 'shrink')).toEqual([])
     expect(stepPolySelection(fixture, 'polygon', [], 'grow')).toEqual([])
+  })
+
+  it('converts the same vertices to contacting or fully covered components', () => {
+    const mesh = primitiveMeshSnapshot({ kind: 'box', width: 1, height: 1, depth: 1 })
+    const topologicalRing = ['v4', 'v5', 'v6', 'v7']
+    expect(componentsByVertex(mesh, topologicalRing, 'polygon', 'any')).toEqual(['f0', 'f2', 'f3', 'f4', 'f5'])
+    expect(componentsByVertex(mesh, topologicalRing, 'polygon', 'all')).toEqual(['f0'])
+    expect(componentsByVertex(mesh, ['v0', 'v1'], 'edge', 'any')).toHaveLength(5)
+    expect(componentsByVertex(mesh, ['v0', 'v1'], 'edge', 'all')).toEqual([
+      mesh.edges.find(edge => edge.vertices.includes('v0') && edge.vertices.includes('v1'))?.id,
+    ])
+    expect(componentsByVertex(mesh, [], 'polygon', 'all')).toEqual([])
+  })
+
+  it('includes the exact face angle limit but stops at disconnected shells', () => {
+    const first = twoQuadOpenFixture()
+    const second = prefixMesh(first, 'b')
+    const mesh: MeshSnapshot = { vertices: [...first.vertices, ...second.vertices], edges: [...first.edges, ...second.edges],
+      faces: [...first.faces, ...second.faces], halfEdges: [...first.halfEdges, ...second.halfEdges] }
+    expect(facesByAngle(mesh, ['f2'], 89)).toEqual(['f2'])
+    expect(facesByAngle(mesh, ['f2'], 90)).toEqual(['f2', 'f0'])
+    expect(facesByAngle(mesh, ['f2'], 180)).toEqual(['f2', 'f0'])
+    expect(facesByAngle(mesh, ['missing'], 90)).toEqual([])
+    expect(() => facesByAngle(mesh, ['f2'], 181)).toThrow(/angle/i)
+    expect(invertPolySelection(mesh, 'element', ['f2', 'f0'])).toEqual(['bf0', 'bf2'])
+    expect(invertPolySelection(mesh, 'polygon', [])).toEqual(['f0', 'f2', 'bf0', 'bf2'])
   })
 })
 

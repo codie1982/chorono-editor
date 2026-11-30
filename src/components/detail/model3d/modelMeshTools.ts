@@ -1,6 +1,22 @@
 import type { PolyEditSelection, PolySelectionMode } from '@/lib/model3d/modeling/poly/editSelection'
 
 export type MeshTool = 'extrude-face' | 'inset-face' | 'dissolve-edge' | 'target-weld' | 'select-linked'
+export type MeshSelectionCommand = 'invert' | 'edges-by-vertex' | 'faces-by-vertex' | 'faces-by-angle'
+
+/** Describe view-local selection commands once for the Inspector and menus.
+ * Invert can act on an empty selection. Directional queries require a seed. */
+export function meshSelectionActions(mode: PolySelectionMode, hasSelection: boolean, hasComponents: boolean) {
+  if (mode === 'object') return []
+  const actions: { id: MeshSelectionCommand; label: string; disabled: boolean }[] = [
+    { id: 'invert', label: 'Invert Selection', disabled: !hasComponents },
+  ]
+  if (mode === 'vertex') actions.push(
+    { id: 'edges-by-vertex', label: 'Select Edges by Vertex', disabled: !hasSelection },
+    { id: 'faces-by-vertex', label: 'Select Faces by Vertex', disabled: !hasSelection },
+  )
+  if (mode === 'polygon') actions.push({ id: 'faces-by-angle', label: 'Select Faces by Angle', disabled: !hasSelection })
+  return actions
+}
 
 interface MeshToolDefinition {
   tool: MeshTool

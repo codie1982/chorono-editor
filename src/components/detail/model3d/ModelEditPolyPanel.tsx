@@ -1,4 +1,5 @@
 'use client'
+import { useRef } from 'react'
 import { edgeSelectionActions, type EdgeSelectionAction } from '@/lib/model3d/modeling/poly/edgeSelection'
 import { ModelExtrudeControls } from './ModelExtrudeControls'
 import type { useFaceExtrude } from './useFaceExtrude'
@@ -6,13 +7,15 @@ import type { usePolyEditTools } from './usePolyEditTools'
 import { ModelPolyToolControls } from './ModelPolyToolControls'
 import { meshModeShortcuts } from '@/lib/model3d/modeling/poly/editModeShortcuts'
 import { ModelMeshModeButtons } from './ModelMeshModeButtons'
-import { meshSelectAllLabels, meshToolsForSelection, type MeshTool } from './modelMeshTools'
+import { meshSelectAllLabels, meshSelectionActions, meshToolsForSelection, type MeshSelectionCommand, type MeshTool } from './modelMeshTools'
+import { ModelNumber } from './ModelNumber'
 import { triangulateMesh } from '@/lib/model3d/modeling/poly/meshTriangulation'
 import { evaluatePolyObject, objectMeshSnapshot } from '@/lib/model3d/modeling/poly/editableMesh'
 import type { PrimitiveObject } from '@/lib/model3d/modeling/poly/primitiveSource'
 import { meshBorderEdges, meshElements, type MeshSnapshot } from '@/lib/model3d/modeling/poly/meshSnapshot'
 import { polySelectionStepActions, supportsPolySelectionStep, type PolyEditSelection, type PolySelectionMode,
   type PolySelectionStepAction } from '@/lib/model3d/modeling/poly/editSelection'
+import type { PolyVertexSelectionMatch } from '@/lib/model3d/modeling/poly/polySelectionQueries'
 import { formatModelLength, fromModelMeters, modelMeasurement, type ModelMeasurementSettings } from '@/lib/model3d/measurement/modelMeasurement'
 import type { Model3DData } from '@/lib/model3d/types'
 
@@ -24,13 +27,20 @@ const OBJECT_SURFACE = '@surface'
 /** View-local component selection and explicit editable-base conversion.
  * Measurements consume the same logical mesh as picking and raster output. */
 export function ModelEditPolyPanel({ data, object, selection, onMode, onEdgePattern, onSelectionStep, onExit, onFaceMaterial, onConvert, onXray,
-  onTool, onSelectAll, onClear, extrusion, polyTools }: {
+  onIgnoreBackfacing, onTool, onSelectAll, onClear, extrusion, polyTools, selectionQueries }: {
   extrusion: ReturnType<typeof useFaceExtrude>; polyTools: ReturnType<typeof usePolyEditTools>; data: Model3DData; object: PrimitiveObject; selection: PolyEditSelection
   onMode(mode: PolySelectionMode): void; onEdgePattern(action: EdgeSelectionAction): void; onExit(): void
   onSelectionStep(action: PolySelectionStepAction): void
   onConvert(): void; onXray(value: boolean): void; onFaceMaterial(action: FaceMaterialAction): void
+  onIgnoreBackfacing(value: boolean): void
   onTool(tool: MeshTool): void; onSelectAll(): void; onClear(): void
+  selectionQueries: {
+    vertexMatch: PolyVertexSelectionMatch; onVertexMatch(value: PolyVertexSelectionMatch): void
+    faceAngle: number; onFaceAngle(value: number): void
+    onCommand(command: MeshSelectionCommand): void
+  }
 }) {
+  const inspector = useRef<HTMLElement>(null)
   const active = extrusion.active || polyTools.active
   const display = (polyTools.data ?? extrusion.data)?.modeling?.objects.find(item => item.id === object.id) ?? object
   const mesh = objectMeshSnapshot(display), measure = modelMeasurement(data), elements = meshElements(mesh), border = meshBorderEdges(mesh)
@@ -41,10 +51,19 @@ export function ModelEditPolyPanel({ data, object, selection, onMode, onEdgePatt
       : `${selection.mode === 'polygon' ? 'face' : selection.mode}${count === 1 ? '' : 's'}`
   const modeLabel = meshModeShortcuts.find(item => item.mode === selection.mode)?.label ?? 'Object'
   const commands = meshToolsForSelection(selection)
+  const queries = meshSelectionActions(selection.mode, count > 0, selection.mode !== 'border' || border.length > 0)
+  /** Conversion removes the Vertex buttons. Move focus to the selected
+   * component mode button, which stays mounted across the conversion. */
+  const runQuery = (id: MeshSelectionCommand) => {
+    selectionQueries.onCommand(id)
+    if (id !== 'edges-by-vertex' && id !== 'faces-by-vertex') return
+    const mode = id === 'edges-by-vertex' ? 'edge' : 'polygon'
+    inspector.current?.querySelector<HTMLButtonElement>(`[data-mesh-component="${mode}"]`)?.focus({ preventScroll: true })
+  }
   const selectionHint = selection.mode === 'border' ? border.length ? 'Select an open edge to select its boundary.' : 'This mesh has no open boundaries.'
     : selection.mode === 'element' ? 'Select a face to select its connected element.'
       : commands.find(tool => tool.disabled)?.hint
-  return <section className={styles.inspector} aria-label="Mesh selection">
+  return <section ref={inspector} className={styles.inspector} aria-label="Mesh selection">
     <div className={styles.row}>
       <p className={styles.muted}>{object.editableMesh ? 'Editable Mesh' : 'Parametric source'}</p>
       <button type="button" className={styles.button} disabled={active} onClick={onExit}>Exit Edit Mode</button>
@@ -58,6 +77,11 @@ export function ModelEditPolyPanel({ data, object, selection, onMode, onEdgePatt
           X-Ray selection
         </label>
       </div>
+      {selection.mode !== 'object' && <label className={styles.actions}>
+        <input type="checkbox" disabled={active} checked={selection.ignoreBackfacing ?? false}
+          onChange={event => onIgnoreBackfacing(event.target.checked)} />
+        Ignore Backfacing
+      </label>}
       {count === 1 && selection.mode !== 'object' && <p className={styles.muted} aria-label="Selected component properties">
         {selection.mode === 'element' ? `${selection.ids.length} faces in connected element`
           : selection.ids.length === 1 ? describeComponent(mesh, selection.mode, selection.ids[0], measure)
@@ -94,6 +118,18 @@ export function ModelEditPolyPanel({ data, object, selection, onMode, onEdgePatt
           {supportsPolySelectionStep(selection.mode) && polySelectionStepActions.map(({ id, label }) =>
             <button key={id} type="button" className={styles.button} disabled={!selection.ids.length}
               onClick={() => onSelectionStep(id)}>{label}</button>)}
+        </div>}
+        {selection.mode === 'vertex' && <label className={styles.row}>Vertex match
+          <select className={styles.select} value={selectionQueries.vertexMatch}
+            onChange={event => selectionQueries.onVertexMatch(event.target.value === 'all' ? 'all' : 'any')}>
+            <option value="any">Any vertex</option><option value="all">All vertices</option>
+          </select>
+        </label>}
+        {selection.mode === 'polygon' && <ModelNumber label="Face angle (°)" value={selectionQueries.faceAngle}
+          onChange={selectionQueries.onFaceAngle} step={1} min={0} max={180} />}
+        {!!queries.length && <div className={styles.actions}>
+          {queries.map(({ id, label, disabled }) => <button key={id} type="button" className={styles.button}
+            disabled={disabled} onClick={() => runQuery(id)}>{label}</button>)}
         </div>}
       </>}
     </section>

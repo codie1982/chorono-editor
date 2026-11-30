@@ -295,7 +295,8 @@ export class ModelComposition {
   private polyView(id: string, width: number, height: number): PrimitivePolyView | null {
     const node = this.primitives.getNode(id), topology = this.primitives.getTopology(id)
     return node && topology && visibleInHierarchy(node) && !frozenInHierarchy(node)
-      ? new PrimitivePolyView(node, this.camera, topology, width, height, this.currentInspection?.polyXray) : null
+      ? new PrimitivePolyView(node, this.camera, topology, width, height,
+        this.currentInspection?.polyXray, this.currentInspection?.polyIgnoreBackfacing) : null
   }
   /** Detach visible posed vertices from the selected native Skin mesh. */
   captureSkinWeights(id: string, width: number, height: number) {

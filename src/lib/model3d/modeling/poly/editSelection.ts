@@ -5,7 +5,14 @@ import { topologyFingerprint } from '../stack/contracts'
 export type PolySelectionMode = 'object' | 'vertex' | 'edge' | 'border' | 'polygon' | 'element'
 /** View-local edit context. The fingerprint closes the context if Undo or a
  * source replacement changes the producer's logical connectivity. */
-export interface PolyEditSelection { readonly objectId: string; readonly sourceFingerprint: string; readonly xray?: boolean; readonly mode: PolySelectionMode; readonly ids: readonly string[] }
+export interface PolyEditSelection {
+  readonly objectId: string
+  readonly sourceFingerprint: string
+  readonly xray?: boolean
+  readonly ignoreBackfacing?: boolean
+  readonly mode: PolySelectionMode
+  readonly ids: readonly string[]
+}
 export interface PolyScreenPoint { readonly x: number; readonly y: number; readonly depth: number }
 export interface PolyProjection { readonly vertices: Readonly<Record<string, PolyScreenPoint>>; readonly visibleFaces: readonly string[]; readonly visibleVertices?: readonly string[]; readonly visibleMidpoints?: Readonly<Record<string, PolyScreenPoint>> }
 
