@@ -335,6 +335,8 @@ async function exerciseTextureHome(application, page, screenshot) {
   assert.equal(await texture.getAttribute('aria-pressed'), 'true')
   const bounds = await texture.boundingBox()
   assert.ok(bounds.x + bounds.width <= 820)
+  const workspaceBounds = await home.boundingBox()
+  assert.ok(bounds.y >= 0 && workspaceBounds.y < 100 && workspaceBounds.height > 400)
   await resizeWindow(application, page, 1280, 800)
   await home.getByRole('button', { name: 'New texture / sprite', exact: true }).click()
   const name = detail.getByRole('textbox', { name: 'Image document name' })
@@ -6097,6 +6099,7 @@ async function exerciseProject2DScenes(application, page, profile) {
   await page.locator('#desktop-menu-Create').getByRole('button', { name: 'Create', exact: true }).waitFor()
   await chooseCommand(page, 'Create', 'Add 3D object…')
   await page.getByRole('button', { name: /^Add Box/ }).click()
+  await finishNumericPrimitive(page)
   await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
   const modeling = page.getByRole('region', { name: '3D Viewports', exact: true })
   const studioCard = modeling.getByRole('list', { name: 'Project 3D scenes' }).getByRole('button', { name: 'Studio', exact: true })
@@ -6335,11 +6338,6 @@ async function smoke() {
     origin = new URL(page.url()).origin
     assert.equal((await fetch(origin)).status, 403)
 
-    if (process.argv.includes('--texture-home')) {
-      await exerciseTextureHome(application, page, process.argv.includes('--screenshot'))
-      console.log('Packaged texture library, draft protection, Apply and asset double-click verified.')
-      return
-    }
     if (process.argv.includes('--2d-scenes')) {
       const fixture = await exerciseProject2DScenes(application, page, profile)
       await application.close()
@@ -6381,6 +6379,11 @@ async function smoke() {
     const layers = page.getByRole('tree', { name: 'Timeline layer hierarchy' })
     const headline = layers.getByRole('treeitem', { name: 'Editable headline', exact: true })
     await headline.waitFor()
+    if (process.argv.includes('--texture-home')) {
+      await exerciseTextureHome(application, page, process.argv.includes('--screenshot'))
+      console.log('Packaged texture library, draft protection, Apply and asset double-click verified.')
+      return
+    }
     assert.equal(await page.locator('script[src*="googletagmanager.com"]').count(), 0)
     assert.equal(await page.getByRole('button', { name: 'Allow usage analytics', exact: true }).count(), 0)
     if (process.argv.includes('--imported-skeleton-loops')) {

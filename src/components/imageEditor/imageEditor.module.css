@@ -20,7 +20,7 @@
   height: 100%;
   overflow: hidden;
 }
-.workspace.embedded { position: relative; inset: auto; z-index: auto; flex: 1; min-height: 0; }
+.workspace.embedded { position: absolute; inset: 0; z-index: 1; }
 .homeContent { flex: 1; min-height: 0; overflow: auto; padding: 24px; }
 .homeContent h2 { font-size: 15px; font-weight: 600; margin-bottom: 12px; }
 .homeContent section + section { margin-top: 26px; }
@@ -41,5 +41,3 @@
     grid-column: 1 / -1;
   }
 }
-
-.embedded { position:absolute; z-index:1; }
