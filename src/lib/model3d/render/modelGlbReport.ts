@@ -1,3 +1,6 @@
+import type { Model3DData } from '../types'
+import { resolvePrimitiveReference } from '../modeling/poly/primitiveReference'
+import { nativeSkinRecord } from '../modeling/organic/nativeRigState'
 import { Mesh, MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial, ShaderMaterial, type BufferGeometry, type Material, type Object3D } from 'three'
 import type { MaterialTexturePortId } from '../material/materialGraph'
 import { MODEL_TEXTURE_INPUTS } from '../material/materialTextureInputs'
@@ -35,6 +38,7 @@ export interface ModelGlbReport {
   blockers: readonly string[]
   uvLayouts?: readonly GlbUvLayout[]
   textureNotices?: readonly GlbTextureNotice[]
+  geometryNotes?: readonly string[]
 }
 
 /** Compare prepared channels against the metallic/roughness sampler shared
@@ -118,4 +122,23 @@ function materialEntries(material: Material, convertNormal: boolean): GlbMateria
   if (material.alphaMap) entries.push({ feature: 'Separate alpha map', status: 'unsupported',
     detail: 'GLB reads coverage from the Base Color image alpha.' })
   return entries
+}
+
+
+/** Report native organic source conversion before current-pose GLB export.
+ * Native CPU LBS writes posed mesh vertices; editable skeleton/weights/morphs
+ * remain in portable Chorono source and are not exported as glTF rig assets. */
+export function nativeGlbGeometryNotes(data: Model3DData): readonly string[] {
+  const objects = data.modeling?.objects ?? []
+  return objects.filter(object => object.visible !== false && object.renderable !== false &&
+    nativeSkinRecord(resolvePrimitiveReference(object, objects))).map(object =>
+    `${object.name}: Native Skin and corrective morphs are baked into the current mesh pose. Editable bones, weights and targets stay in the Chorono project; this GLB profile does not export a native skeleton.`)
+}
+
+/** Curves retain exact parametric source in Chorono and raster output. This
+ * first native Shape profile exports surfaces only: prevent silently dropping
+ * curves until the importer/exporter line contract has an accepted roundtrip. */
+export function nativeShapeGlbBlockers(data: Model3DData): readonly string[] {
+  return (data.shapes?.objects ?? []).filter(o => o.visible !== false && o.renderable !== false).map(o =>
+    `${o.name}: native Shape curve GLB export is not supported. Snapshot into a surface modifier and disable curve rendering before export.`)
 }

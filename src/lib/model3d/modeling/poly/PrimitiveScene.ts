@@ -1,8 +1,10 @@
+import { resolvePrimitiveReference } from './primitiveReference'
+import { evaluatePolyObject } from './editableMesh'
 import { Group, MathUtils, Mesh, MeshPhysicalMaterial, type BufferGeometry, type Texture } from 'three'
 import { editorResourceBudget, type ResourceReservation } from '../../../resources/budget'
 import type { ModelModelingSource, PrimitiveObject } from './primitiveSource'
 import { assertModelingSource } from './primitiveSource'
-import { primitiveMeshSnapshot, type MeshSnapshot } from './meshSnapshot'
+import { type MeshSnapshot } from './meshSnapshot'
 import { primitiveMaterialGroups, primitiveRenderGeometry } from './PrimitiveRenderGeometry'
 import { evaluateMaterialGraph } from '../../material/evaluateMaterialGraph'
 import { evaluateMaterialTextureGraph } from '../../material/evaluateMaterialTextureGraph'
@@ -18,6 +20,7 @@ import { modelBakeTargetKey, writeModelBakeTangents } from '../../render/modelBa
 import { activeMeshBakeRecords, bindActiveMeshBakes, bindModelTextureStack, modelBaseColorDocumentReady, modelTextureStackHasOutput, type ModelTextureStackContext } from '../../texture/modelTextureStackBinding'
 import { applyPbrSurface, pbrAlphaMode } from '../../material/pbrSurface'
 import { primitiveSlotSurface } from './primitiveMaterialSlots'
+import type { PolyFaceDomain, PolyStage } from '../stack/polyStackSource'
 
 type TextureBindings = ReadonlyMap<MaterialTexturePortId, Texture>
 
@@ -25,6 +28,7 @@ interface PrimitiveEntry {
   mesh: Mesh<BufferGeometry, MeshPhysicalMaterial | MeshPhysicalMaterial[]>
   topology: MeshSnapshot; signature: string; reservation: ResourceReservation; bytes: number; visible: boolean
   surfaceSignature: string; bakeTangentKey?: string; surfaces: Map<string, MeshPhysicalMaterial>
+  faceDomain?: PolyFaceDomain
 }
 
 /** Owns derived Three meshes for authored primitives in one ModelComposition.
@@ -43,16 +47,22 @@ export class PrimitiveScene {
    * the last valid mesh intact for the caller's error display. */
   configure(source: ModelModelingSource | undefined, shadows: boolean, inspection = false, stacks?: ModelTextureStackContext): void {
     if (source) assertModelingSource(source)
-    const objects = source?.objects ?? [], keep = new Set(objects.map(object => object.id))
+    const quality = inspection ? 'viewport' : 'render'
+    const authored = source?.objects ?? []
+    const referenceIds = new Map(authored.filter(object => object.referenceOf !== undefined).map(object => [object.id, object.referenceOf!]))
+    const resolved = authored.map(object => resolvePrimitiveReference(object, authored))
+    const evaluated = new Map(resolved.map(object => [object.id, evaluatePolyObject(object, undefined, quality)]))
+    const objects = resolved.map(object => (object.editPoly || object.modifierStack) ? { ...object, uv: evaluated.get(object.id)!.uv,
+      faceSlots: { ...evaluated.get(object.id)!.faceSlots } } : object), keep = new Set(objects.map(object => object.id))
     const staged = new Map<string, PrimitiveEntry>()
     const maps = new Map<string, Map<string, TextureBindings>>()
     try {
       for (const object of objects) {
         const uv = object.uv?.channels.map(({ set, corners, points }) => ({ set, corners, points })).sort((a, b) => a.set - b.set)
-        const signature = JSON.stringify([object.geometry, uv])
-        if (this.entries.get(object.id)?.signature !== signature) staged.set(object.id, this.createEntry(object, signature))
+        const signature = JSON.stringify([object.geometry, object.editableMesh, object.editPoly, object.modifierStack, uv, quality])
+        if (this.entries.get(object.id)?.signature !== signature) staged.set(object.id, this.createEntry(object, signature, evaluated.get(object.id)!))
         const entry = staged.get(object.id) ?? this.entries.get(object.id)!
-        maps.set(object.id, this.resolveTextures(object, source!, entry, stacks))
+        maps.set(object.id, this.resolveTextures(object, source!, entry, stacks, referenceIds.get(object.id)))
       }
       for (const object of objects) {
         const entry = staged.get(object.id) ?? this.entries.get(object.id)!
@@ -84,9 +94,9 @@ export class PrimitiveScene {
     for (const [id, entry] of Array.from(this.entries)) entry.mesh.visible = entry.visible && (!ids || ids.has(id))
   }
 
-  private createEntry(object: PrimitiveObject, signature: string): PrimitiveEntry {
-    const topology = primitiveMeshSnapshot(object.geometry)
-    const geometry = primitiveRenderGeometry(topology, object.uv)
+  private createEntry(object: PrimitiveObject, signature: string, stage: PolyStage): PrimitiveEntry {
+    const { mesh: topology, faceDomain } = stage
+    const geometry = primitiveRenderGeometry(topology, object.uv, !!object.editableMesh || !!object.editPoly || !!object.modifierStack)
     const material = new MeshPhysicalMaterial()
     const bytes = 2048 + (geometry.index?.array.byteLength ?? 0) + Object.values(geometry.attributes).reduce((sum, attribute) => sum + attribute.array.byteLength, 0)
     const reservation = editorResourceBudget.reserve('derived', bytes)
@@ -94,23 +104,23 @@ export class PrimitiveScene {
     const mesh = new Mesh(geometry, material)
     mesh.userData.choronoPrimitiveId = object.id
     reservation.commit()
-    return { mesh, topology, signature, reservation, bytes, visible: object.visible !== false,
+    return { mesh, topology, faceDomain, signature, reservation, bytes, visible: object.visible !== false,
       surfaces: new Map([['base', material]]), surfaceSignature: '' }
   }
 
   /** Resolve graph maps before committing material changes. Native models own
    * their UV0 geometry and use procedural recipes without an embedded image table. */
-  private resolveTextures(object: PrimitiveObject, source: ModelModelingSource, entry: PrimitiveEntry, stacks?: ModelTextureStackContext): Map<string, TextureBindings> {
+  private resolveTextures(object: PrimitiveObject, source: ModelModelingSource, entry: PrimitiveEntry, stacks?: ModelTextureStackContext, referenceId?: string): Map<string, TextureBindings> {
     const geometry = entry.mesh.geometry
     const maps = new Map<string, TextureBindings>()
     for (const slot of Array.from(new Set(['base', ...Object.values(object.faceSlots ?? {})]))) {
       const surface = primitiveSlotSurface(source, object, slot)
-      const set = stacks?.setFor({ kind: 'primitive', objectId: object.id, slotId: slot })
+      const set = stacks?.setFor({ kind: 'primitive', objectId: referenceId ?? object.id, slotId: slot })
       if (surface.graph?.version !== 2 && !hasModelMeshBakes(set) && !set?.baseColorDocument && !set?.reprojections?.length) continue
       const channels = object.uv?.channels ?? [{ id: DEFAULT_PRIMITIVE_UV_ID, name: 'UV0', set: 0, points: {} }]
       let stack = set && stacks ? bindModelTextureStack(set, channels, stacks.image, stacks.requireImage, stacks.sampling) : undefined
       if (stack && usesTextureFaceIds(stack.set.layers)) stack = { ...stack, faces: modelTextureFaceSource(geometry, stack.uvSet,
-        nativeTextureTopology(entry.topology), slot, undefined, { slotId: slot, faceSlots: object.faceSlots }) }
+        nativeTextureTopology(entry.faceDomain?.mesh ?? entry.topology), slot, undefined, { slotId: slot, faceSlots: object.faceSlots, faceAliases: entry.faceDomain?.parents }) }
       if (stack && hasModelMeshBakes(stack.set)) stack = bindActiveMeshBakes(stack, modelBakeTargetKey(geometry, stack.uvSet))
       const graph = evaluateMaterialTextureGraph(surface.graph, evaluateMaterialGraph(surface).input,
         port => modelTextureStackHasOutput(stack, port)).output

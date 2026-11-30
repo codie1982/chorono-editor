@@ -4,6 +4,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { build, Platform } from 'electron-builder'
 import { buildIntegratedRender } from './render/buildRender.mjs'
+import { prepareStandaloneResources } from './standaloneResources.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const root = join(here, '..', '..')
@@ -37,6 +38,7 @@ async function buildMacApp() {
 export async function packageMacApp() {
   process.env.electron_config_cache ??= join(root, 'node_modules', '.cache', 'electron')
   const render = await buildIntegratedRender(root)
+  const server = await prepareStandaloneResources(root)
 
   await build({
     projectDir: here,
@@ -52,8 +54,8 @@ export async function packageMacApp() {
       npmRebuild: false,
       extraResources: [
         // Standalone runtime needs modules, not workspace CLI links with untraced targets.
-        { from: join(root, '.next', 'standalone'), to: 'editor', filter: ['**/*', '!**/.env*', '!**/.bin{,/**}', '!node_modules/@codie1982/chorono{,/**}'] },
-        { from: join(root, '.next', 'standalone', 'node_modules'), to: 'editor/node_modules', filter: ['**/*', '!**/.bin{,/**}', '!@codie1982/chorono{,/**}'] },
+        { from: server, to: 'editor', filter: ['**/*', '!**/.env*', '!**/.chorono{,/**}', '!**/.mcp.json', '!**/.bin{,/**}', '!**/@codie1982/chorono{,/**}'] },
+        { from: join(server, 'node_modules'), to: 'editor/node_modules', filter: ['**/*', '!**/.bin{,/**}', '!**/@codie1982/chorono{,/**}'] },
         { from: join(root, '.next', 'static'), to: 'editor/.next/static' },
         { from: join(root, 'public'), to: 'editor/public' },
         { from: render, to: 'chorono-render' },

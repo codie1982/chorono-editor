@@ -3,6 +3,9 @@ import type { CSSProperties } from 'react'
 const paths = {
   home: 'm3 10 9-7 9 7v10h-6v-6H9v6H3V10Z',
   box: 'm12 2 9 5v10l-9 5-9-5V7l9-5ZM3 7l9 5 9-5m-9 5v10',
+  toolbox: 'M3 7h18v13H3zM8 7V4h8v3M3 12h18M8 11v3m8-3v3',
+  magnet: 'M5 4v9a7 7 0 0 0 14 0V4h-4v9a3 3 0 0 1-6 0V4H5Zm0 5h4m6 0h4',
+  image: 'M3 4h18v16H3zM3 16l5-5 4 4 3-3 6 6M16 9h.01',
   film: 'M3 5h18v14H3zM7 5v14M17 5v14M3 12h4m10 0h4',
   game: 'M8 8h8c3 0 4 2 5 6s-1 5-3 3l-2-2H8l-2 2c-2 2-4 1-3-3s2-6 5-6Zm0 2v4m-2-2h4m6 0h.01m2 2h.01',
   arrow: 'M5 12h14m-6-6 6 6-6 6',

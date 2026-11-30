@@ -17,4 +17,24 @@ describe('poly picking in inspection projections', () => {
     const corner = view.project().vertices.v6
     expect(view.pick('vertex', corner.x, corner.y)).toBe('v6')
   })
+
+  it('uses projected component geometry and X-ray depth policy for region selection', () => {
+    const camera = new OrthographicCamera(-2, 2, 1.5, -1.5, .01, 100)
+    camera.position.set(0, 0, 3)
+    camera.lookAt(0, 0, 0)
+    camera.updateProjectionMatrix()
+    camera.updateMatrixWorld(true)
+    const view = new PrimitivePolyView(object, camera, mesh, 400, 300)
+    const xray = new PrimitivePolyView(object, camera, mesh, 400, 300, true)
+    const box = { kind: 'box', x: 146, y: 96, w: 108, h: 108 } as const
+    expect(view.selectRegion('vertex', box, 'inside')).toHaveLength(4)
+    expect(xray.selectRegion('vertex', box, 'inside')).toHaveLength(8)
+    const edge = { kind: 'circle', cx: 200, cy: 100, r: 10 } as const
+    expect(view.selectRegion('edge', edge, 'touching')).toHaveLength(1)
+    expect(view.selectRegion('edge', edge, 'inside')).toEqual([])
+    const face = { kind: 'lasso', points: [{ x: 180, y: 130 }, { x: 220, y: 130 }, { x: 200, y: 175 }] } as const
+    expect(view.selectRegion('polygon', { ...face, points: [...face.points] }, 'touching')).toEqual(['f0'])
+    expect(view.selectRegion('polygon', { ...face, points: [...face.points] }, 'inside')).toEqual([])
+    expect(view.selectRegion('border', box, 'touching')).toEqual([])
+  })
 })

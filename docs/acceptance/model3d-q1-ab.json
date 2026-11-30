@@ -1,0 +1,49 @@
+{
+  "date": "2026-11-28",
+  "branch": "codex/editor-v0.6.3",
+  "sourceCommit": "edf7175b7e6672a545328c06515b9256f9294f66",
+  "status": "accepted-native-primitive-profile",
+  "scope": "Q1-A/B editable base conversion and logical vertex, edge and polygon selection",
+  "references": [
+    { "file": "docs/tr/references/chorono-3d-teknik-el-kitabi-v1.pdf", "sections": ["5", "6"], "pages": [16, 23] },
+    { "file": "docs/tr/references/chorono-3d-model-edit-modifier-teknik-el-kitabi-v1.pdf", "sections": ["2", "3", "4"], "pages": [4, 6] }
+  ],
+  "automated": [
+    { "command": "npm test", "result": "passed", "files": 647, "tests": 4529, "seconds": 145.12, "loopbackTestAccess": true },
+    { "command": "npm run mcp:build", "result": "passed", "existingWarnings": "Three spline worker import.meta warnings in the CommonJS bundle" },
+    { "command": "npm run build", "result": "passed" },
+    { "command": "npm run compat:check -- --workspace /Users/nilayerol/developer/caamtscr", "result": "passed", "unregisteredPackages": "unverified" }
+  ],
+  "fixtures": [
+    "Box logical vertex/edge/face counts 8/12/6 and reciprocal half-edge links",
+    "All five primitive conversions preserve render positions and UVs within 1e-7",
+    "UV0-UV3, stable face/corner IDs and native texture topology survive conversion",
+    "Concave L polygon produces four triangles and six editable edges, with no hit in its missing quadrant",
+    "Open cube border, invalid IDs, wire, degenerate, duplicate, inconsistent winding and non-manifold fixtures",
+    "1000 deterministic position snapshots with seed 6317 retain topology identity and reciprocal connectivity",
+    "Portable JSON, detached clone, draft history, source version and released playback capability guards"
+  ],
+  "manualBrowser": {
+    "fixtureEntry": "src/lib/model3d/modeling/poly/browser-editable-mesh.tsx",
+    "prepare": "node scripts/model3d/prepare-mesh-browser.mjs",
+    "browser": "Chrome",
+    "productionComponents": ["ItemDetailWorkspace", "ModelDetailWorkspace", "ModelViewport", "ModelEditPolyPanel"],
+    "observed": [
+      "Box selected in Scene Explorer, Edit Mesh entered and explicit Convert committed once in local history",
+      "Vertex v6 selected at 50 cm / 50 cm / 50 cm",
+      "Edge e1 selected with length 100 cm",
+      "Face f0 selected with area 10000 cm²",
+      "Apply & Return produced one main Undo step and source v5/modeling v2",
+      "Main Undo restored v4 Parametric Box, Redo restored v5 Editable Mesh",
+      "The committed source was serialized, parsed and rendered to a warning-free 7663-byte PNG"
+    ]
+  },
+  "profileLimits": [
+    "Native primitive conversion and bounded single-loop planar manifold polygons",
+    "Wire, isolated vertices, inner loops and non-manifold editable sources are rejected explicitly",
+    "Occlusion is tested within the edited mesh; other scene occluders and near-plane edge clipping remain selection follow-ons",
+    "General cross-face self-intersection audit and BVH/worker scaling remain later geometry work",
+    "Released Player/runtime packages declare editable-poly-3d unsupported; native portable and raster paths accept v5",
+    "Topology-changing Edit Poly commands and the persistent modifier stack belong to subsequent Q1 cards"
+  ]
+}

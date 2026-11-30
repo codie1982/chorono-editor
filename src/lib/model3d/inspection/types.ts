@@ -18,9 +18,11 @@ export interface ModelTextureSurfaceTarget extends ModelUvFaceTarget { slotId: s
 export interface ModelViewCamera { yaw: number; pitch: number; roll?: number; distance: number; targetX: number; targetY: number; targetZ: number; fov: number; projection: 'perspective' | 'orthographic'; orthoHeight: number }
 /** Editor-only inspection state. Selection/isolation are view-local; helpers
  * never enter portable source, Undo history or raster output. */
-export interface ModelInspection { camera: ModelViewCamera; selection?: ModelSelection; selections?: readonly ModelSelection[]; isolated?: readonly ModelSelection[]; showGrid?: boolean; grid?: import('../measurement/modelMeasurement').ModelMeasurementSettings; clipNear?: number; clipFar?: number
+export interface ModelInspection { polyXray?: boolean; polySnapMidpoints?: boolean; camera: ModelViewCamera; selection?: ModelSelection; selections?: readonly ModelSelection[]; isolated?: readonly ModelSelection[]; showGrid?: boolean; grid?: import('../measurement/modelMeasurement').ModelMeasurementSettings; clipNear?: number; clipFar?: number
   /** Camera guide aspect and the scene source whose own guide is hidden. */
   outputAspect?: number; viewedSceneObjectId?: string
+  vertexGizmoIds?: readonly string[]
+  nativeRig?: { readonly objectId: string; readonly modifierId: string; readonly activeBoneId?: string }
   rigPreview?: ModelRigPreview
 }
 export interface ModelResourceLookup {
@@ -80,5 +82,7 @@ export interface ModelInspector {
   poly?: {
     project(data: Model3DData, objectId: string, width: number, height: number, view: ModelInspection, resources?: ModelResourceLookup): PolyProjection | null
     pick(data: Model3DData, objectId: string, mode: PolySelectionMode, x: number, y: number, width: number, height: number, view: ModelInspection, resources?: ModelResourceLookup): string | null
+    selectRegion(data: Model3DData, objectId: string, mode: PolySelectionMode, region: import('../../selection/selectionGesture').SelectionRegion,
+      containment: import('../../selection/canvasShapes').SelectionContainMode, width: number, height: number, view: ModelInspection, resources?: ModelResourceLookup): string[]
   }
 }

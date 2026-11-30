@@ -1,0 +1,75 @@
+{
+  "date": "2026-11-28",
+  "branch": "codex/editor-v0.6.3",
+  "authorization": "User requested independent Copy first, then continued progress through all listed remaining modeling work, reusing 2D and 3D where semantics match. Ponytail full applies.",
+  "tasks": [
+    {
+      "id": "OBJ-COPY-3D-001",
+      "status": "accepted",
+      "sourceCommit": "e8ab317823a7f96521f36bbcb3a2d8f6599038f4",
+      "acceptance": "model3d-object-copy.json"
+    },
+    {
+      "id": "Q1-F-Shell",
+      "status": "accepted",
+      "sourceCommit": "c84e71178061a4434fdf073e52f09e03f141d8d9",
+      "acceptance": "model3d-shell.json"
+    },
+    {
+      "id": "Q1-F-Bevel",
+      "status": "accepted",
+      "sourceCommit": "d0e8968e77e3dd82691729487d9832881c5c73e9",
+      "acceptance": "model3d-bevel.json"
+    },
+    {
+      "id": "OBJ-SNAP-3D-001",
+      "status": "accepted",
+      "reason": "Shared placement foundation for Copy/Array per accepted plan",
+      "sourceCommit": "145f2fb22b9db9857f7a7a9b6003723ef111fc8a",
+      "integratedValidationCommit": "75ffa6816bfbc3059dbf435a38e9ba9811892314",
+      "acceptance": "model3d-object-snap.json"
+    },
+    {
+      "id": "Q1-F-Array",
+      "status": "accepted",
+      "scope": "Object Tool plus M02 mesh adapter",
+      "sourceCommit": "75ffa6816bfbc3059dbf435a38e9ba9811892314",
+      "acceptance": "model3d-array.json"
+    },
+    {
+      "id": "Q1-D",
+      "status": "accepted",
+      "scope": "Target Weld, Dissolve, Inset",
+      "sourceCommit": "c7f4bdace7b2f6ed33249e04e4856726c8b7666f",
+      "acceptance": "model3d-q1-d.json"
+    },
+    {
+      "id": "Q1-G",
+      "status": "accepted",
+      "scope": "Spline Extrude, Lathe, Sweep, Bend, Path Deform and shared path foundations",
+      "sourceCommit": "88bf54b62afe143b442e16e8bc03b4706e4b1af4",
+      "acceptance": "model3d-q1-g.json"
+    },
+    {
+      "id": "Q1-O",
+      "status": "accepted",
+      "scope": "Stable bone IDs, rest/bind/pose, LBS weights and corrective morph trial",
+      "sourceCommit": "0cfdf0c55c40b7aa5d9a5c941dcdcdc05f21dc36",
+      "acceptance": "model3d-q1-o.json"
+    },
+    {
+      "id": "Advanced-profiles",
+      "status": "accepted",
+      "scope": "Mirror bisect/weld/clipping/multi-axis; separate Subdivision viewport/render levels and limit vertex evaluation",
+      "sourceCommit": "d76040ac02df13eb584b86a5a2d55483dd366b0c",
+      "acceptance": "model3d-advanced-profiles.json"
+    },
+    {
+      "id": "Combined-acceptance",
+      "status": "accepted",
+      "scope": "Undo/Redo, portable, UV/material/render, performance and packaged Electron",
+      "sourceCommit": "f64b766321d18b7b7904b993a649b479f237e89c",
+      "acceptance": "model3d-v063-combined.json"
+    }
+  ]
+}

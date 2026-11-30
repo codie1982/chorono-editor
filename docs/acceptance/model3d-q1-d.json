@@ -1,0 +1,52 @@
+{
+  "date": "2026-11-28",
+  "branch": "codex/editor-v0.6.3",
+  "sourceCommit": "c7f4bdace7b2f6ed33249e04e4856726c8b7666f",
+  "status": "accepted-Q1-D-first-profiles",
+  "references": [
+    "Main handbook7.3p25\u201326,7.6p27,7.8p28",
+    "Modifier handbook V02p7,E02p8,P02p9"
+  ],
+  "implementation": {
+    "owners": "poly/insetFace,targetWeld,dissolveEdge,applyPolyEdit; native makePolyEditCommand; edit_model3d_poly",
+    "reuse": "2D offsetJoin extracted into geometry/planar with unchanged spline adapter; shared Bevel/Inset barycentric sample converter; existing preview/commands/persistence/render",
+    "limits": "One planar face Inset, miter8 and first collapse/split rejection; one coplanar interior edge Dissolve with protected attribute boundaries; explicit target-preserving manifold Weld; no UV weld, removed pins/pack targets reject;8192V/F,32768corners,2Mwork"
+  },
+  "automated": [
+    {
+      "command": "npm test -- --maxWorkers=4",
+      "result": "passed",
+      "files": 664,
+      "tests": 4639,
+      "seconds": 61.21
+    },
+    {
+      "command": "npx tsc --noEmit --pretty false",
+      "result": "passed"
+    },
+    {
+      "command": "npm run mcp:build",
+      "result": "passed",
+      "warnings": "Three existing CJS import.meta warnings"
+    },
+    {
+      "command": "npm run compat:check -- --workspace /Users/nilayerol/developer/caamtscr",
+      "result": "passed; unregistered packages remain unverified"
+    },
+    {
+      "command": "npm run build",
+      "result": "passed"
+    }
+  ],
+  "browser": [
+    "Inset10cm cap6400cm\u00b2,8/12/5; subsequent5cm preview Cancel keeps one retained history step",
+    "Dissolve selected80cm inner cap edge gives8/11/4,4border; local Undo/Redo and one Apply/main Undo/Redo; portable reopen+raster5855bytes visually inspected complete plane",
+    "Target Weld selectedv0 thenShift-v1; preview3/3/1,3border; survivingv1 X50cm,Y0,Z\u221250cm; local/main Undo/Redo,portable reopen+raster5697bytes visually inspected triangle"
+  ],
+  "numerical": [
+    "4\u00d72 face inset.1\u21923.8\u00d71.8; small concaveL accepted,firstcollapse rejected",
+    "Two coplanarquads\u2192onehexagon6/6/1 and4rendertriangles",
+    "Closed cube Inset/Weld manifoldEuler2; targetidentity,stableIDs,immutability,2UV,pin/pack/material/mask,clone,draft,Collapse,tangents and stale source"
+  ],
+  "remaining": "Q1-G,Q1-O,advancedMirror/Subdivision and combined performance/packagedElectron remain pending"
+}

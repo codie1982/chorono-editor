@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { EditorStateReturn } from '@/app/hooks/useEditorState'
 import type { ItemDetailSession } from '@/lib/editor/detail'
 import { DesktopMenuSlot, editorMenuAction } from '@/components/desktop/DesktopMenuBar'
+import type { ToolbarMenuSection } from '@/components/TopToolbar/DropdownButton'
 import styles from './ItemDetailWorkspace.module.css'
 
 export const DRAFT_HISTORY = Object.freeze({ maxSteps: 20, maxBytes: 16 * 1024 ** 2, maxNodes: 100000 })
@@ -13,11 +14,11 @@ const button = detailButton
  * draft; this shell owns Back/Cancel confirmation and the single atomic main
  * commit. No source history or camera state leaks across editor contexts.
  */
-export function DetailWorkspaceShell({ session, main, draft, dirty, draftError, clipMode = false, focus: controlledFocus, onFocusChange, onEscape, onClose, children, desktop }: {
+export function DetailWorkspaceShell({ session, main, draft, dirty, draftError, clipMode = false, focus: controlledFocus, onFocusChange, onEscape, onClose, children, desktop, editSections = [] }: {
   session: ItemDetailSession; main: EditorStateReturn; draft: EditorStateReturn; dirty: boolean; desktop?: boolean
   draftError?: string | null; clipMode?: boolean; focus?: boolean; onFocusChange?(focused: boolean): void;
   /** Return true after consuming Escape for a nested view-only mode. */
-  onEscape?(): boolean; onClose(): void; children: ReactNode
+  onEscape?(): boolean; onClose(): void; children: ReactNode; editSections?: readonly ToolbarMenuSection[]
 }) {
   const [error, setError] = useState<string | null>(null), [confirmExit, setConfirmExit] = useState(false), [localFocus, setLocalFocus] = useState(false)
   const focus = controlledFocus ?? localFocus
@@ -60,6 +61,10 @@ export function DetailWorkspaceShell({ session, main, draft, dirty, draftError, 
     {desktop && <DesktopMenuSlot name="Edit" sections={[{ label: 'Detail history', items: [
       editorMenuAction('Undo', draft.undo, !draft.canUndo || draft.isTransactionActive()),
       editorMenuAction('Redo', draft.redo, !draft.canRedo || draft.isTransactionActive()),
+    ] }, ...editSections]} />}
+    {desktop && clipMode && <DesktopMenuSlot name="File" sections={[{ label: '3D Scene Draft', items: [
+      editorMenuAction('Apply & return', apply, stale || draft.isTransactionActive()),
+      editorMenuAction('Close 3D scene…', requestExit, draft.isTransactionActive()),
     ] }]} />}
     <header className={`${styles.header} ${desktop ? 'desktop-surface' : ''}`}>
       <button ref={backRef} type="button" className={button} onClick={requestExit}>← Back</button>

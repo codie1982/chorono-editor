@@ -159,6 +159,11 @@
   .desktop-header-context { padding-inline-start: 5px; }
   .desktop-header-context > span:not(.desktop-header-document) { display: none; }
 }
+@media (max-width: 1120px) {
+  .desktop-header[data-model-detail] { flex-wrap: wrap; row-gap: 0; }
+  .desktop-header[data-model-detail] .desktop-menu-bar { flex: 1 0 calc(100% - 164px); min-height: 39px; }
+  .desktop-header[data-model-detail] .desktop-workspaces { min-height: 36px; }
+}
 @media (max-width: 950px) {
   [data-desktop-ui] .desktop-composition-toolbar { gap: 4px; padding-inline: 8px; }
   [data-desktop-ui] .desktop-optional-label { display: none; }

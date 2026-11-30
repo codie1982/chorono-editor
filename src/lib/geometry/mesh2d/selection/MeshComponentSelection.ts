@@ -3,10 +3,8 @@ import { Matrix2D } from '../../Matrix2D'
 import { Mesh2DAdjacencyBuilder } from '../Mesh2DAdjacencyBuilder'
 import { distToSegmentSq } from '../../segmentDistance'
 import type { SelectionRegion } from '../../../selection/selectionGesture'
-import { regionContains, regionPolygon } from '../../../selection/regionGeometry'
-import { segmentsIntersect } from '../../../selection/canvasShapes'
+import { closedPolygonContains, polygonInRegion, regionContains, regionPolygon, segmentInRegion } from '../../../selection/regionGeometry'
 import { MeshFaceTopology, meshEdgeKey, type MeshEditFace } from './MeshFaceTopology'
-import { meshFaceContains, meshFaceInRegion } from './faceRegion'
 type Point = { x: number; y: number }
 export type MeshComponentMode = 'point' | 'edge' | 'face'
 
@@ -30,7 +28,7 @@ export class MeshComponentSelection {
    * use exact containment with first-face boundary ties, never radius expansion
    * into a hole or outside the material. Source records are not changed. */
   pick(mode: MeshComponentMode, point: Point, radius: number): string | null {
-    if (mode === 'face') return this.faces.find(face => meshFaceContains(face.vertices.map(i => this.points[i]), point))?.id ?? null
+    if (mode === 'face') return this.faces.find(face => closedPolygonContains(face.vertices.map(i => this.points[i]), point))?.id ?? null
     let found: string | null = null, distance = radius * radius
     if (mode === 'point') for (const candidate of this.points) {
       const d = (candidate.x - point.x) ** 2 + (candidate.y - point.y) ** 2
@@ -64,15 +62,9 @@ export class MeshComponentSelection {
    * regions entirely inside its polygon. Inside also checks concave lasso edge
    * intervals; shared distance predicates serve circle and paint brushes. */
   query(mode: MeshComponentMode, region: SelectionRegion, containment: 'inside' | 'touching'): Set<string> {
-    if (mode === 'face') return new Set(this.faces.filter(face => meshFaceInRegion(face.vertices.map(i => this.points[i]), region, containment)).map(face => face.id))
+    if (mode === 'face') return new Set(this.faces.filter(face => polygonInRegion(face.vertices.map(i => this.points[i]), region, containment)).map(face => face.id))
     if (mode === 'point') return new Set(this.points.filter(point => regionContains(region, point)).map(point => point.id))
     const polygon = regionPolygon(region)
-    return new Set(this.edges.filter(edge => {
-      const a = this.points[edge.a], b = this.points[edge.b], first = regionContains(region, a), second = regionContains(region, b)
-      if (containment === 'inside' && region.kind !== 'paint') return first && second
-      if (first || second) return true
-      if (region.kind === 'circle' || region.kind === 'paint') return distToSegmentSq(region.cx, region.cy, a.x, a.y, b.x, b.y).dSq <= region.r ** 2
-      return polygon.some((point, i) => segmentsIntersect(a, b, point, polygon[(i + 1) % polygon.length]))
-    }).map(edge => edge.id))
+    return new Set(this.edges.filter(edge => segmentInRegion(this.points[edge.a], this.points[edge.b], region, containment, polygon)).map(edge => edge.id))
   }
 }

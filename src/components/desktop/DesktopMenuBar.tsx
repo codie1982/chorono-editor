@@ -7,7 +7,7 @@ import DropdownButton, { type ToolbarMenuSection } from '@/components/TopToolbar
 import { exportMenuItems } from '@/components/TopToolbar/exportMenuItems'
 import type { MenuActionItem } from '@/components/ui/ContextMenu'
 
-type ScopedMenu = 'Edit' | 'Create' | 'Tools' | 'Window'
+type ScopedMenu = 'File' | 'Edit' | 'Create' | 'Tools' | 'Views' | 'Modifiers' | 'Animation' | 'Graph Editors' | 'Rendering' | 'Window'
 
 /** Bind a visible menu item to the same synchronous command used by the editor. */
 export function editorMenuAction(label: string, onSelect: () => void, disabled = false): MenuActionItem {
@@ -23,9 +23,9 @@ export function DesktopMenuSlot({ name, sections }: { name: ScopedMenu; sections
 
 /** Visible Electron command bar. It consumes editor callbacks and gives live
  * detail workspaces slots for their own history, tools and panel commands. */
-export function DesktopMenuBar({ file, edit, create, tools, windows, detailOpen, compositionOpen, onShowDocs, projectItems }: {
+export function DesktopMenuBar({ file, edit, create, tools, windows, detailOpen, modelDetail, compositionOpen, onShowDocs, projectItems }: {
   file: ComponentProps<typeof FileMenu>; edit: readonly MenuActionItem[]; create: readonly MenuActionItem[]
-  projectItems: readonly MenuActionItem[]; tools: readonly MenuActionItem[]; windows: readonly ToolbarMenuSection[]; detailOpen: boolean; compositionOpen: boolean; onShowDocs(): void
+  projectItems: readonly MenuActionItem[]; tools: readonly MenuActionItem[]; windows: readonly ToolbarMenuSection[]; detailOpen: boolean; modelDetail?: boolean; compositionOpen: boolean; onShowDocs(): void
 }) {
   const action = editorMenuAction
   const available = (label: string, run?: () => void) => run ? [action(label, run)] : []
@@ -36,16 +36,18 @@ export function DesktopMenuBar({ file, edit, create, tools, windows, detailOpen,
   const menu = (name: ScopedMenu, items: readonly MenuActionItem[]) => scoped(name, [{ label: name, items }])
 
   return <nav aria-label="Application menu" className="desktop-menu-bar">
-    <DropdownButton label="File" appearance="desktop-menu" disabled={detailOpen} sections={[
+    {modelDetail ? scoped('File', []) : <DropdownButton label="File" appearance="desktop-menu" disabled={detailOpen} sections={[
       { label: 'Project', items: projectItems },
       { label: 'Portable Scene', items: [action('Open Scene JSON…', file.onOpenSceneJson), action('Save Scene JSON', file.onSaveSceneJson)] },
       { label: 'Import', items: compositionOpen ? [...available('From File…', file.onImportFile), ...available('From URL…', file.onImportUrl),
         ...available('Paste from Clipboard', file.onImportClipboard), ...available('Sprite Sheet…', file.onImportSpriteSheet)] : [] },
       { label: 'Export', items: [...exportMenuItems(file), action('Copy Scene JSON', file.onCopySceneJson)] },
-    ]} />
+    ]} />}
     {menu('Edit', edit)}
     {menu('Create', create)}
     {menu('Tools', tools)}
+    {modelDetail && (['Views', 'Modifiers', 'Animation', 'Graph Editors', 'Rendering'] as const).map(name =>
+      <div key={name} className="flex">{scoped(name, [])}</div>)}
     {scoped('Window', windows)}
     <DropdownButton label="Help" appearance="desktop-menu" sections={[{ label: 'Help', items: [
       action('Helper Docs', onShowDocs),

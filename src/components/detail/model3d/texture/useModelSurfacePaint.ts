@@ -1,5 +1,6 @@
 'use client'
 
+import { usePanelOwnerDocument } from '@/components/ui/panelOwnerDocument'
 import { useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
 import { PointerGestureSession, type PointerGestureSample } from '@/components/canvas/interactions/PointerGestureSession'
 import type { ModelTextureSurfaceTarget } from '@/lib/model3d/inspection/types'
@@ -23,6 +24,7 @@ export interface ModelSurfacePaint {
  * Source is written only after a complete result for the captured owner. */
 export function useModelSurfacePaint(paint: ModelSurfacePaint | undefined, width: number, height: number,
   camera: object, capture: (target: ModelTextureSurfaceTarget, w: number, h: number, bounds: ScreenBounds) => TextureSurfaceFrame | undefined) {
+  const ownerWindow = usePanelOwnerDocument()?.defaultView
   const [trace, setTrace] = useState<readonly TextureStrokePoint[]>([])
   const [status, setStatus] = useState('')
   const gesture = useRef<PointerGestureSession>()
@@ -39,9 +41,9 @@ export function useModelSurfacePaint(paint: ModelSurfacePaint | undefined, width
       if (event.key !== 'Escape' || !running.current) return
       event.preventDefault(); cancel(); setTrace([]); setStatus('')
     }
-    window.addEventListener('keydown', escape, true)
-    return () => { window.removeEventListener('keydown', escape, true); cancel() }
-  }, [paint?.id, paint?.basis, camera, width, height])
+    ownerWindow?.addEventListener('keydown', escape, true)
+    return () => { ownerWindow?.removeEventListener('keydown', escape, true); cancel() }
+  }, [paint?.id, paint?.basis, camera, width, height, ownerWindow])
 
   useLayoutEffect(() => setStatus(''), [paint?.id, camera, width, height])
 
@@ -91,7 +93,7 @@ export function useModelSurfacePaint(paint: ModelSurfacePaint | undefined, width
     setStatus('')
     append(event)
     gesture.current = new PointerGestureSession({
-      eventTarget: window, move: append,
+      eventTarget: event.currentTarget.ownerDocument.defaultView ?? window, move: append,
       up: sample => { append(sample, true); resolve() },
       cancel: clear, error: report, diagnostics: { owner: 'model3d.surface-paint' },
     }, { currentTarget: event.currentTarget, pointerId: event.pointerId, pointerType: event.pointerType, button: event.button })

@@ -15,6 +15,7 @@
 //   When `enabled`, every odd-row OR every even-row (per `mode`) is shifted
 //   by `offset`. Useful for brick layouts, isometric tiles, hex grids.
 
+import { arrayGridCells } from './ArrayDistribution'
 import type { Layer } from '../types'
 import type {
   ArrayInstanceTransform,
@@ -36,39 +37,21 @@ export function solveGrid(
 
   const out: ArrayInstanceTransform[] = []
 
-  for (let row = 0; row < settings.rows; row++) {
-    // Stagger: offset alternate rows.
-    let staggerX = 0
-    let staggerY = 0
-    if (settings.stagger?.enabled) {
-      const rowIsOdd = row % 2 === 1
-      const matches =
-        (settings.stagger.mode === 'odd-rows' && rowIsOdd) ||
-        (settings.stagger.mode === 'even-rows' && !rowIsOdd)
-      if (matches) {
-        staggerX = settings.stagger.offset.x
-        staggerY = settings.stagger.offset.y
-      }
-    }
+  for (const { row, column, index } of Array.from(arrayGridCells(settings.columns, settings.rows))) {
+    const stagger = settings.stagger?.enabled && (row % 2 === 1) === (settings.stagger.mode === 'odd-rows')
+      ? settings.stagger.offset : undefined
 
-    for (let col = 0; col < settings.columns; col++) {
-      const index = row * settings.columns + col
-
-      const isSourceIndex =
-        index === 0 && settings.sourcePolicy === 'include-source'
-
-      out.push({
-        index,
-        position: {
-          x: baseX + col * settings.columnMove.x + row * settings.rowMove.x + staggerX,
-          y: baseY + col * settings.columnMove.y + row * settings.rowMove.y + staggerY,
-        },
-        rotation: baseRot,
-        scale: { x: baseScaleX, y: baseScaleY },
-        opacity: baseOpacity,
-        isSourceIndex,
-      })
-    }
+    out.push({
+      index,
+      position: {
+        x: baseX + column * settings.columnMove.x + row * settings.rowMove.x + (stagger?.x ?? 0),
+        y: baseY + column * settings.columnMove.y + row * settings.rowMove.y + (stagger?.y ?? 0),
+      },
+      rotation: baseRot,
+      scale: { x: baseScaleX, y: baseScaleY },
+      opacity: baseOpacity,
+      isSourceIndex: index === 0 && settings.sourcePolicy === 'include-source',
+    })
   }
 
   return out

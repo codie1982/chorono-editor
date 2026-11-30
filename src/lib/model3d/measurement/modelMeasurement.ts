@@ -52,7 +52,7 @@ export function updateModelMeasurement(data: Model3DData, inventory: ModelInvent
   const settings = { ...modelMeasurement(data), ...patch }
   assertModelMeasurement(settings)
   const base = withModelContent(data, inventory)
-  return { ...base, version: 4, modeling: base.modeling ?? { version: 1, objects: [] }, measurement: settings }
+  return { ...base, version: base.version >= 5 ? base.version : 4, modeling: base.modeling ?? { version: 1, objects: [] }, measurement: settings }
 }
 
 /** Calibrate one imported instance from an observed world-axis span and a
@@ -67,7 +67,7 @@ export function calibrateModelInstance(data: Model3DData, inventory: ModelInvent
     throw new Error('Choose a measurable imported model and a positive known length.')
   const factor = (instance.calibration?.metersPerNormalizedUnit ?? 1) * desiredMeters / observedMeters
   if (!Number.isFinite(factor) || factor < 1e-6 || factor > 1e6) throw new Error('3D calibration is outside supported scale limits.')
-  return { ...base, version: 4, modeling: base.modeling ?? { version: 1, objects: [] }, measurement: modelMeasurement(base), content: { ...base.content!, instances: { ...base.content!.instances,
+  return { ...base, version: base.version >= 5 ? base.version : 4, modeling: base.modeling ?? { version: 1, objects: [] }, measurement: modelMeasurement(base), content: { ...base.content!, instances: { ...base.content!.instances,
     [instanceId]: { ...instance, calibration: { revision: instance.revision, metersPerNormalizedUnit: factor } },
   } } }
 }

@@ -4,7 +4,9 @@
     "web-player-json": "Web Player Scene JSON",
     "boxed-3d": "GLB/glTF model layers with PBR",
     "web-hdr": "HDR display output",
-    "particle-simulation-v1": "Versioned SI particle graph and CHPTCL01 playback"
+    "particle-simulation-v1": "Versioned SI particle graph and CHPTCL01 playback",
+    "editable-poly-3d": "Editable polygon mesh source v5/v6",
+    "native-shapes-3d": "Native parametric Shape curves source v6"
   },
   "targets": {
     "player": {
@@ -15,13 +17,17 @@
           "web-player-json": "unsupported",
           "boxed-3d": "unsupported",
           "web-hdr": "unsupported",
-          "particle-simulation-v1": "unsupported"
+          "particle-simulation-v1": "unsupported",
+          "editable-poly-3d": "unsupported",
+          "native-shapes-3d": "unsupported"
         },
         "0.2.0": {
           "web-player-json": "supported",
           "boxed-3d": "conditional",
           "web-hdr": "conditional",
-          "particle-simulation-v1": "unsupported"
+          "particle-simulation-v1": "unsupported",
+          "editable-poly-3d": "unsupported",
+          "native-shapes-3d": "unsupported"
         }
       }
     },
@@ -33,13 +39,17 @@
           "web-player-json": "unsupported",
           "boxed-3d": "unsupported",
           "web-hdr": "unsupported",
-          "particle-simulation-v1": "unsupported"
+          "particle-simulation-v1": "unsupported",
+          "editable-poly-3d": "unsupported",
+          "native-shapes-3d": "unsupported"
         },
         "0.2.0": {
           "web-player-json": "supported",
           "boxed-3d": "conditional",
           "web-hdr": "conditional",
-          "particle-simulation-v1": "unsupported"
+          "particle-simulation-v1": "unsupported",
+          "editable-poly-3d": "unsupported",
+          "native-shapes-3d": "unsupported"
         }
       }
     },
@@ -51,7 +61,9 @@
           "web-player-json": "unsupported",
           "boxed-3d": "unsupported",
           "web-hdr": "unsupported",
-          "particle-simulation-v1": "unsupported"
+          "particle-simulation-v1": "unsupported",
+          "editable-poly-3d": "unsupported",
+          "native-shapes-3d": "unsupported"
         }
       }
     },
@@ -63,7 +75,9 @@
           "web-player-json": "unsupported",
           "boxed-3d": "unsupported",
           "web-hdr": "unsupported",
-          "particle-simulation-v1": "unsupported"
+          "particle-simulation-v1": "unsupported",
+          "editable-poly-3d": "unsupported",
+          "native-shapes-3d": "unsupported"
         }
       }
     },
@@ -75,7 +89,9 @@
           "web-player-json": "unsupported",
           "boxed-3d": "unsupported",
           "web-hdr": "unsupported",
-          "particle-simulation-v1": "unsupported"
+          "particle-simulation-v1": "unsupported",
+          "editable-poly-3d": "unsupported",
+          "native-shapes-3d": "unsupported"
         }
       }
     }

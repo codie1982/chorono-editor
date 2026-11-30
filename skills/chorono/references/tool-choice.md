@@ -1,7 +1,7 @@
 # Choose a native tool
 
 Use the tool names actually advertised by the connected MCP client. In MCP
-2.1.0 the default `standard` catalog exposes 82 focused tools; older clients or
+2.1.0 the default `standard` catalog exposes 85 focused tools; older clients or
 the `legacy` profile may advertise the original names. The `tools` array in
 `get_capabilities({})` remains the original compatibility inventory. For the
 current discovery surface, use `get_capabilities({summary:true})` and read
@@ -135,3 +135,33 @@ or `keepPose`. Seek first for keepPose and refresh source authority before each 
 For IK/FK blending, use `set_ik2d_weight` (0–1). To switch while retaining the current frame pose use `match_ik2d_pose` with to=fk or ik. The paused editor supplies the frame and Auto Key unless explicitly overridden. For a procedural sequence use `layer.rig2d({kind:'matchFK'}, {timelineId,timeMs})` on the upper segment. Script time defaults to zero.
 
 Use `edit_2d_modifier_stack` for Smooth, live Outline and ordered geometry stages. Fetch its modifierDescriptors with get_capabilities. `edit_mesh2d_topology` takes a topology hash and explicit component IDs. `transform_mesh2d_vertices` uses local-pixel mesh edits and retains the layer origin. `resolve_spline_boolean` merges an existing recipe into its owner or separates its inputs. Scripts call registered geometry actions using `layer.geometry2d(toolName,options)`. The receiver supplies the layer ID. Discover exact script operations under scriptAuthoring in the capabilities summary.
+
+For one convex native 3D face, use `extrude_model3d_face` after a fresh scene read.
+The signed `distanceMeters` is object-local and the operation retains its base.
+
+Use `edit_model3d_modifier_stack` for Edit Poly, hard vertex Select, local
+XForm, multi-axis Mirror, Catmull–Clark Subdivision, Shell, Bevel, Array and ordered stack row operations. This targets a native modeling object
+inside the specified Model3D layer; the 2D modifier tool targets outer 2D layers.
+
+Use `duplicate_model3d_objects({layerId,objectIds,offset?})` for independent
+native object Copy inside a 3D source. This differs from `clone_layer`, which
+copies the outer 2D box. Requires a fresh expectedRevision/readToken.
+
+For native 3D linear/radial independent object copies use
+`array_model3d_objects`, with count including source and metre-based settings.
+Use stack type `array` for M02 geometry occurrences within one native object.
+Both use the same pattern solver; they have separate object/mesh production
+budgets and the native command returns one Undo. Native viewport wire preview
+is read-only runtime data; count1 creates no new occurrences.
+
+
+Native Edit Poly also supports `edit_model3d_poly({layerId,objectId,edit})`.
+After a fresh scene read, pass exactly one version1 request:
+`{kind:'inset-face',mode:'polygon',selectionIds:[faceId],parameters:{distance:0.1}}`,
+`{kind:'target-weld',mode:'vertex',selectionIds:[sourceId,targetId],parameters:{}}`,
+or `{kind:'dissolve-edge',mode:'edge',selectionIds:[edgeId],parameters:{}}`.
+Distances are local metres. Inset uses equal planar edge offsets; Weld preserves
+the target ID/coordinate and separate UV corners. Dissolve accepts two coplanar
+faces and rejects UV/material/normal discontinuities. Removed pins/pack targets,
+invalid topology, collisions and budgets reject atomically. Each command is one
+Undo and persists with the Edit Poly recipe. Existing face Extrude remains valid.

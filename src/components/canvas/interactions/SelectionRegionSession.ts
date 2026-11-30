@@ -9,10 +9,11 @@ interface Host {
   query(region: SelectionRegion): Set<string>
   show(region: SelectionRegion | null): void
   select(ids: Set<string>, mode: SelectionMode): void
+  click?(point: Point, mode: SelectionMode): void
   closed(): void
 }
 
-/** One transient empty-space region gesture. The shared native pointer owner
+/** One transient region gesture. The shared native pointer owner
  * handles capture, foreign pointers, missed release, Escape and cleanup; this
  * class owns only the region preview and apply-on-release policy. A 3 CSS px
  * threshold separates a blank click from a drag, independent of zoom/DPR.
@@ -30,7 +31,8 @@ export class SelectionRegionSession {
   private dragged = false
   private done = false
 
-  /** Start must be the actual primary down on an empty viewport surface. */
+  /** Start must be the actual primary down. Existing empty-space hosts leave
+   * click unset; component hosts can resolve a click at the release point. */
   constructor(private readonly start: Point, private readonly style: SelectionRegionStyle,
     private readonly mode: SelectionMode, private readonly host: Host, pointer?: PointerGestureStart) {
     this.startWorld = host.world(start); this.points = [this.startWorld]; this.lastClient = start
@@ -86,6 +88,7 @@ export class SelectionRegionSession {
     if (this.done) return
     try {
       if (region) this.host.select(this.style === 'paint' ? this.painted : this.host.query(region), this.mode)
+      else if (this.host.click) this.host.click(this.host.world({ x: sample.clientX, y: sample.clientY }), this.mode)
       else if (this.mode === 'replace') this.host.select(new Set(), this.mode)
     } finally { this.cancel() }
   }

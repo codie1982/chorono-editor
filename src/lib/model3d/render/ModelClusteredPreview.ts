@@ -17,6 +17,7 @@ function preparationKey(scene: Scene, camera: Camera): string {
       keys.push(`${object.id}/${object.type}/${Number(object.castShadow)}`)
       return
     }
+    if (object.userData.choronoShapeId) keys.push(`curve:${object.id}`)
     if (!(object instanceof Mesh)) return
     const materials = Array.isArray(object.material) ? object.material : [object.material]
     const groups = object.geometry.userData.choronoMaterialGroupRevision ?? 0

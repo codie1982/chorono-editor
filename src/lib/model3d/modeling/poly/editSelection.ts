@@ -1,44 +1,76 @@
-import type { MeshSnapshot } from './meshSnapshot'
+import { meshBorderEdges, meshElements } from './meshSnapshot'
+import type { MeshEdge, MeshSnapshot } from './meshSnapshot'
+import { topologyFingerprint } from '../stack/contracts'
 
 export type PolySelectionMode = 'object' | 'vertex' | 'edge' | 'border' | 'polygon' | 'element'
 /** View-local edit context. The fingerprint closes the context if Undo or a
  * source replacement changes the producer's logical connectivity. */
-export interface PolyEditSelection { readonly objectId: string; readonly sourceFingerprint: string; readonly mode: PolySelectionMode; readonly ids: readonly string[] }
+export interface PolyEditSelection { readonly objectId: string; readonly sourceFingerprint: string; readonly xray?: boolean; readonly mode: PolySelectionMode; readonly ids: readonly string[] }
 export interface PolyScreenPoint { readonly x: number; readonly y: number; readonly depth: number }
-export interface PolyProjection { readonly vertices: Readonly<Record<string, PolyScreenPoint>>; readonly visibleFaces: readonly string[] }
+export interface PolyProjection { readonly vertices: Readonly<Record<string, PolyScreenPoint>>; readonly visibleFaces: readonly string[]; readonly visibleVertices?: readonly string[]; readonly visibleMidpoints?: Readonly<Record<string, PolyScreenPoint>> }
+
+/** Resolve view-local component IDs to explicit logical vertices for M47.
+ * Edge/border endpoints and face/element corners are deduplicated in mesh order.
+ * A stale fingerprint fails instead of capturing another stage's indices. */
+export function polySelectionVertexIds(mesh: MeshSnapshot, selection: PolyEditSelection): readonly string[] {
+  if (selection.sourceFingerprint !== topologyFingerprint(mesh)) throw new Error('Needs Rebind: component selection topology changed.')
+  const selected = new Set(selection.ids)
+  if (selection.mode === 'object') return mesh.vertices.map(vertex => vertex.id)
+  if (selection.mode === 'vertex') return mesh.vertices.filter(vertex => selected.has(vertex.id)).map(vertex => vertex.id)
+  const vertices = new Set(selection.mode === 'edge' || selection.mode === 'border'
+    ? mesh.edges.filter(edge => selected.has(edge.id)).flatMap(edge => edge.vertices)
+    : mesh.faces.filter(face => selected.has(face.id)).flatMap(face => face.corners.map(corner => corner.vertexId)))
+  return mesh.vertices.filter(vertex => vertices.has(vertex.id)).map(vertex => vertex.id)
+}
 
 /** IDs selected by a click remain view-local. Border selects a connected open
  * edge loop; Element selects the full connected face island. */
 export function expandPolySelection(mesh: MeshSnapshot, mode: PolySelectionMode, id: string): readonly string[] {
+  return expandPolySelectionIds(mesh, mode, [id])
+}
+
+/** Resolve the entire region's hit set. Shared border loops and elements are
+ * traversed once, even when many hits belong to the same connected component. */
+export function expandPolySelectionIds(mesh: MeshSnapshot, mode: PolySelectionMode, ids: readonly string[]): readonly string[] {
+  if (!ids.length || mode === 'object') return ids
+  const seeds = new Set(ids)
   if (mode === 'element') {
-    const faceId = id.startsWith('f') ? id : mesh.faces[0]?.id
-    return elementForFace(mesh, faceId)
+    return meshElements(mesh).filter(element => element.some(face => seeds.has(face))).flat()
   }
-  if (mode !== 'border') return [id]
-  const boundary = mesh.edges.filter(edge => edge.halfEdgeIds.length === 1)
-  const start = boundary.find(edge => edge.id === id)
-  if (!start) return []
-  const visited = new Set([start.id]), pending = [start]
+  if (mode !== 'border') {
+    const valid = new Set(polyComponentIds(mesh, mode))
+    return ids.filter(id => valid.has(id))
+  }
+  const boundary = meshBorderEdges(mesh)
+  const pending = boundary.filter(edge => seeds.has(edge.id))
+  if (!pending.length) return []
+  const adjacent = new Map<string, MeshEdge[]>()
+  for (const edge of boundary) for (const vertex of edge.vertices) {
+    const edges = adjacent.get(vertex) ?? []
+    edges.push(edge); adjacent.set(vertex, edges)
+  }
+  const visited = new Set(pending.map(edge => edge.id))
   while (pending.length) {
     const edge = pending.pop()!
-    for (const next of boundary) if (!visited.has(next.id) && next.vertices.some(vertex => edge.vertices.includes(vertex))) {
+    for (const next of edge.vertices.flatMap(vertex => adjacent.get(vertex) ?? [])) if (!visited.has(next.id)) {
       visited.add(next.id); pending.push(next)
     }
   }
   return Array.from(visited)
 }
 
+/** List IDs in mesh order for Select All. Face IDs represent entire elements
+ * collectively; border IDs include only edges with a single incident face. */
+export function polyComponentIds(mesh: MeshSnapshot, mode: Exclude<PolySelectionMode, 'object'>): readonly string[] {
+  if (mode === 'vertex') return mesh.vertices.map(vertex => vertex.id)
+  if (mode === 'border') return meshBorderEdges(mesh).map(edge => edge.id)
+  if (mode === 'edge') return mesh.edges.map(edge => edge.id)
+  return mesh.faces.map(face => face.id)
+}
+
 /** Connected faces joined by authored mesh edges. */
 export function elementForFace(mesh: MeshSnapshot, faceId: string): readonly string[] {
-  const visited = new Set([faceId]), pending = [faceId]
-  while (pending.length) {
-    const current = pending.pop()!
-    for (const edge of mesh.edges) {
-      const faces = edge.halfEdgeIds.map(id => mesh.halfEdges.find(half => half.id === id)!.faceId)
-      if (faces.includes(current)) for (const next of faces) if (!visited.has(next)) { visited.add(next); pending.push(next) }
-    }
-  }
-  return Array.from(visited).filter(id => mesh.faces.some(face => face.id === id))
+  return meshElements(mesh).find(element => element.includes(faceId)) ?? []
 }
 
 /** Compose replace/add/subtract selection without changing scene source. */

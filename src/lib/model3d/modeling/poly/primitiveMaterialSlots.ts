@@ -1,3 +1,5 @@
+import { evaluatePolyObject } from './evaluatePolyObject'
+import { withPolyFaceSlots } from './editPolyActions'
 import type { Model3DData } from '../../types'
 import { primitiveSurfaceDefaults, type PbrSurface } from '../../material/pbrSurface'
 import { primitiveFaceCount } from './meshSnapshot'
@@ -8,7 +10,10 @@ export const primitiveMaterialAssetId = /^pbr_[a-z0-9]{1,64}$/
 export const primitiveMaterialSlotId = /^(base|slot_[a-z0-9]{1,64})$/
 
 /** Check IDs of logical faces in the current primitive generator. */
-export function validPrimitiveFaceId(kind: PrimitiveGeometry['kind'], id: string): boolean {
+export function validPrimitiveFaceId(source: PrimitiveGeometry['kind'] | PrimitiveObject, id: string): boolean {
+  if (typeof source !== 'string' && (source.editPoly || source.modifierStack)) return evaluatePolyObject(source).mesh.faces.some(face => face.id === id)
+  if (typeof source !== 'string' && source.editableMesh) return source.editableMesh.faces.some(face => face.id === id)
+  const kind = typeof source === 'string' ? source : source.geometry.kind
   return /^f(0|[1-9]\d*)$/.test(id) && Number(id.slice(1)) < primitiveFaceCount(kind)
 }
 
@@ -36,11 +41,11 @@ export function editPrimitiveMaterial(data: Model3DData, objectId: string, scope
   if (!modeling || !object || object.frozen) throw new Error('Select an editable primitive.')
   const slotScope = 'slotId' in scope
   if (slotScope && scope.slotId !== 'base' && !object.materialSlots?.[scope.slotId]) throw new Error('The selected material slot is missing.')
-  if (!slotScope && (!scope.faceIds.length || scope.faceIds.some(id => !validPrimitiveFaceId(object.geometry.kind, id))))
+  if (!slotScope && (!scope.faceIds.length || scope.faceIds.some(id => !validPrimitiveFaceId(object, id))))
     throw new Error('Select faces on the current primitive.')
   let materials = modeling.materials
   const materialSlots = { ...object.materialSlots }
-  const faceSlots = { ...object.faceSlots }
+  const faceSlots = { ...evaluatePolyObject(object).faceSlots }
   if (edit.kind === 'assign' && !materials?.[edit.id]) throw new Error('The selected material is missing.')
   if (edit.kind === 'new' || edit.kind === 'unique') {
     if (!primitiveMaterialAssetId.test(edit.id) || materials?.[edit.id]) throw new Error('This material ID is unavailable.')
@@ -67,7 +72,7 @@ export function editPrimitiveMaterial(data: Model3DData, objectId: string, scope
       else faceSlots[id] = slotId
     }
   }
-  const objects = modeling.objects.map(item => item === object ? { ...object, materialSlots, faceSlots } : item)
+  const objects = modeling.objects.map(item => item === object ? { ...withPolyFaceSlots(object, faceSlots), materialSlots } : item)
   return { data: { ...data, modeling: { ...modeling, objects, ...(materials ? { materials } : {}) } }, slotId }
 }
 

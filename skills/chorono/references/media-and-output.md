@@ -56,7 +56,9 @@ The outer `Layer.transform` remains 2D composition pixels. `model3d.position/rot
 
 **2D key scope:** animate only the outer layer (2D position/rotation/scale/opacity and supported outer compositing fields). Internal `model3d.*` placement/camera/light fields remain available as static Properties; never key them through `Layer.key`, `Timeline.key` or keyframe tools on the main 2D Timeline. Native authoring rejects those targets. Existing saved internal tracks are preserved for round-trip/evaluation compatibility but excluded from 2D authoring views and bulk clear. The native UI now offers a shared static content detail host for Shape, Bezier Path and model placement: Layers/Explorer/viewport right-click → Edit content; shape/model viewport double-click also opens it. Path double-click keeps the existing Pen behavior. Apply is one source Undo; Cancel preserves source; any intervening source revision blocks stale Apply. This is a native UI workflow, not a new MCP tool. For model content, the native detail UI now has a private **Content Timeline**: create/select/name clips, set duration/loop/default clip, key numeric placement/camera channels, edit Keys/Curve, and Apply/Cancel. Main 2D keys are not copied there. Inspector edits with a clip selected write keys at its local playhead; lighting stays static. The first authored clip upgrades only `model3d.version` to 2; unedited v1 models stay v1. Generic patches cannot replace private clips or write their owned base channels; use Edit content. This manual UI capability is not a new MCP/script method. Never manufacture a public inner-context flag or overwrite clip JSON to bypass it. The native detail editor now supports explicit v3 part editing: SHA-256/index-bound node tree and XYZ translation, separate inspection/output cameras with orthographic presets, per-instance PBR overrides using existing embedded UV/texture slots, native skeleton/morph clip select/play/scrub/in-out/speed/loop, private node/visibility/native-time keys, up to eight shared-depth model slots, exposed typed Wire/expression inputs, turntable and assembly explode. Native-owned channels cannot gain a competing authored writer. Inspection never saves the output camera without Use view for output. Apply/Cancel remains one main Undo; a newer source revision blocks Apply. Thin instances may own only exposed input values (`model3dInputValues`), with source definitions retained. Full rig editing, external HDRI/texture import and UV authoring remain separate. These are native UI capabilities: do not invent MCP node/clip/structural mutation methods or overwrite private content JSON.
 
-The native Modeling detail view now separates **Polygon / Primitive** and **Spline Extrusion**. Polygon mode can add, select, edit and remove Box, Sphere, Cylinder and Cone objects within the same 3D scene. Their authored source is `model3d.version:4` / `modeling.version:1`; local Undo/Redo, Apply/Cancel, portable save/load and raster output use the existing model detail lifecycle. Spline Extrusion is a visible future mode without mesh creation. Editable-poly topology and modifier stacks are not available yet. MCP/scripts cannot add or change primitive structure; use the native editor and do not invent a structural MCP method.
+The native Modeling Add menu arms mouse creation. Box/Cylinder/Cone use base drag → release → free mouse height → second click; Sphere/Plane and Rectangle/Circle curves use one drag; Ellipse uses two radii. XY/XZ/YZ planes, scene units, numeric completion and Escape cancellation share one local Undo, then one main Apply. Native parametric meshes use source v4, editable meshes/stacks v5, and scenes carrying independent Shape curves v6 (modeling v1 or v2). Shape source is `model3d.shapes` version1; derived lines/cubic snapshots are not ordinary JSON caches. Curves support selection, Inspector, independent Duplicate and portable/raster output. Their initial GLB profile explicitly requires a generated surface; native curves use Classic WebGL2 and are unsupported in Player/runtime/SDK. The Curve3D profile snapshot preserves local controls and displays any increased sampling tolerance; existing sample/collision budgets still apply. See the [creation contract](../../../src/lib/model3d/modeling/creation/README.md).
+
+For structural MCP authoring, discover the actual schemas of `extrude_model3d_face`, `edit_model3d_poly`, `edit_model3d_modifier_stack`, `duplicate_model3d_objects` and `array_model3d_objects`. Native mouse creation/Shape addition has no scripting tool; do not invent one. Get a fresh scene revision/readToken before supported structural edits.
 
 Use prepared raster previews/image sequences and portable source. Basic/native runtime and standalone HTML exports reject boxed 3D; SVG reports unsupported-layer warnings. Internal surfaces cap the long side at 2048 pixels in this first slice. A boxed scene can display its active output camera, a chosen scene camera, a movable box camera, or an imported image/video in the same 2D layer. Full rig/IK editing, 3D physics and a separate full 3D workspace remain outside this scope. Native clip playback and scoped private key editing do not imply bone-curve import to the main Timeline.
 
@@ -128,3 +130,138 @@ sequence while painting solid. `lineCap` butt/round/square, `lineJoin` miter/rou
 bevel and `alignment` inside/center/outside remain existing source fields. Closed
 spline alignments use true fill-rule masks, independent of whether Fill is enabled;
 open/mixed contours paint Center. Stroke width and opacity remain independent.
+
+The native 3D detail editor can explicitly convert a primitive to an Editable Mesh
+(v5/modeling v2). Vertex, edge and face selection share its logical topology,
+with a view-local X-Ray option. Portable load and raster output accept this source.
+Use `extrude_model3d_face({layerId,objectId,faceId,distanceMeters})` after a fresh
+scene read with its expectedRevision/readToken. It appends the same retained-base
+M48 operation as the native Extrude UI. Zero is a no-op. One convex planar face,
+one segment and an open Plane base are supported. A new cap preserves its face ID
+and source UV values. Side UVs use normalized perimeter and 0..1 height.
+Undo restores the previous source. Further Edit Poly tools remain future capabilities; Mirror and stack baking use the stack tool below.
+Released Player/runtime packages require the `editable-poly-3d` feature and currently
+report it unsupported.
+
+Use `edit_model3d_modifier_stack({layerId,objectId,edit})` for a native 3D
+object's retained-base stack. Read the source and use its expectedRevision/readToken.
+`edit` supports add (`type: editPoly|select|xform|mirror|subdivision|shell`, stable new `id`), update
+(`id,settings`), select (`id,vertexIds`), toggle (`id,enabled`), move
+(`id,direction:-1|1`, toward base/output), remove, applyThrough, and collapse.
+Storage order runs base to output. A Select row produces a hard vertex mask;
+empty selects none, disabled passes the prior mask. XForm settings are complete
+XYZ vectors: translation/pivot in local metres, rotation/gizmoRotation in XYZ
+degrees, and signed scale. Query single-tool capabilities for defaults.
+Singular scale and partial-mask reflection are rejected. Edit Poly replays
+Extrude commands; new Extrude appends to an enabled tail Edit Poly or creates
+one at output. Invalid topology/dependencies fail atomically with Needs Rebind.
+Apply Through bakes a prefix while retaining its mask for remaining rows.
+Collapse bakes the evaluated mesh/UV/slots. Both are undoable source commands.
+
+Mirror keeps legacy `{offset}` local-X separate copies (default -1 m). Advanced
+optional settings: `axes` (unique x/y/z), `offsetY/Z` metres, `bisect`,
+`flipAxes` (keep negative instead of positive side), `merge` and
+`mergeThreshold` 0–1 m. Merge joins only boundary counterparts on the plane;
+UV corners stay independent. Bisect crossing faces must be planar/convex;
+affected pins/packing must be removed/rebound explicitly. `clipping` is null
+or `{inputFingerprint,vertices:{x/y/z:[input boundary vertex IDs]}}`, captured
+explicitly; those IDs stay on the plane after upstream position changes.
+Native controls provide Capture/Clear clipping seam. Topology changes require
+recapture. No automatic arbitrary surface repair or UV coordinate flip.
+
+Subdivision retains `{levels,boundary,crease,edgeIds,inputFingerprint}` defaults
+`1,edgeAndCorner,0,[],""`. Optional `renderLevels` is integer viewport Levels
+through4 and requires the enabled tail; put topology-bound tools before it.
+Render refines the same control mesh and propagates viewport-authored UV/slots
+and texture face-mask ownership. Choose equal Levels before Apply/Collapse to
+select one baked resolution explicitly. Absent renderLevels keeps shared quality.
+`surface:'cage'|'limit'` defaults cage. Limit projects all-quad vertex stencils
+with boundary/infinite-crease rules; finite sharpness must fully decay first.
+These are limit vertex positions with mesh normals, not analytic patches,
+adaptive tessellation or sculpt/multires. UV0–UV3 remain linear face-varying.
+Crease0–10 decays1/level;10 stays infinite; captured input edges need their
+current topology fingerprint. Budgets reject invalid output atomically.
+
+`duplicate_model3d_objects` copies 1–15 visible, unfrozen native objects within
+the current 16-object scene budget. Default offset is zero; optional XYZ offset
+is scene-local metres. Mesh/stack/UV and texture-set records detach, scene
+material/image assets stay shared, and private authored keys get new IDs and
+object targets. One Undo restores everything. Imported nodes, linked object
+instances and exposed-input objects are outside this first Copy profile.
+
+Shell settings are `{inner,outer,mode,rim,miterLimit}`; defaults are
+`{inner:0.05,outer:0.05,mode:'even',rim:true,miterLimit:4}`. Offsets are
+nonnegative object-local metres. Even thickness fits incident face planes;
+normal mode uses averaged unit face normals. Only open boundaries get rim quads.
+Zero total thickness is identity. Collapsed/inverted shells, excessive miters,
+self-intersections and geometry/collision budgets fail atomically. Inner UVs
+retain source values with reversed winding; rim charts use boundary arclength.
+
+Bevel settings are `{width,segments}`; defaults are `.05 m` radius and one
+segment. Width is the circular rolling-ball radius, not edge-to-edge distance.
+Segments 1–8 preserve face contacts and add radial junction patches. The first
+profile includes every sharp edge of a closed outward convex planar polyhedron.
+Open, concave, coplanar-edge or incompatible corner neighborhoods require
+preparation; excessive width/overlap and budgets reject before source mutation.
+Each output face has independent UV charts; retained faces interpolate existing
+UV0–UV3 fields, new strips use normalized edge/profile arclength. Slots inherit
+parent faces. Old pins/winding/packing policies survive on retained face/corner
+IDs; changed island boundaries may require a packing-group rebind.
+
+Native Object Mode also has viewport-only 3D Snap controls: physical grid, native
+origins and visible logical vertices/edge midpoints, 10 CSS-pixel acquisition.
+A move aligns only its constrained scene-local axis; it never welds geometry.
+Angle15° and uniform scale5% gesture increments share 2D rounding math. Imported
+nodes/cameras/lights are not supported targets in this first native profile.
+These are UI preferences, not a new MCP source operation. Numeric position
+commands remain exact; final snapped coordinates use ordinary Undo/portable data.
+
+`array_model3d_objects({layerId,objectIds,settings?})` creates independent native
+objects in one source-read-gated Undo. Defaults: linear count3 including source,
+stepX2m, stepY/Z0, mode incremental, space world. `mode:total` treats XYZ as
+total span. `pattern:radial` uses axis x|y|z (Y default), centerX/Y/Z metres,
+angle total degrees±360 (default360), closed true divides by count. Space local
+uses the primary object's uniform TRS; world uses pinned authored scene frame.
+16 total objects/source/key budgets apply. Linear copies preserve private keys
+with offset; radial transform keys require explicit baking.
+
+Stack `array` (M02) uses the same settings except space: all coordinates are
+mesh-local. Count1–128 includes source; count1 is identity. Output has independent
+stable occurrence IDs and UV0–UV3/seam/pin/pack/material transfers. No implicit
+merge/caps/relative offsets or lazy-instance PolyStage. 8192 V/F,32768 corners
+and 2M validation work bound realization. Native Object Array's wire preview
+allocates no source copies/IDs; Apply allocates prepared copies once.
+
+
+Native Edit Poly also supports `edit_model3d_poly({layerId,objectId,edit})`.
+After a fresh scene read, pass exactly one version1 request:
+`{kind:'inset-face',mode:'polygon',selectionIds:[faceId],parameters:{distance:0.1}}`,
+`{kind:'target-weld',mode:'vertex',selectionIds:[sourceId,targetId],parameters:{}}`,
+or `{kind:'dissolve-edge',mode:'edge',selectionIds:[edgeId],parameters:{}}`.
+Distances are local metres. Inset uses equal planar edge offsets; Weld preserves
+the target ID/coordinate and separate UV corners. Dissolve accepts two coplanar
+faces and rejects UV/material/normal discontinuities. Removed pins/pack targets,
+invalid topology, collisions and budgets reject atomically. Each command is one
+Undo and persists with the Edit Poly recipe. Existing face Extrude remains valid.
+
+The native3D stack also accepts `splineExtrude`, `sweep`, `lathe`, `bend`,
+`pathDeform`. Add one row, then update settings using the actual capability
+contract. Curve3D v1 stores id/closed and segment id+2–4 XYZ metre controls;
+profile is1–8 XY contours, path is one3D curve. Generators replace incoming mesh
+with new UV0–UV3 charts; apply authored UV/material edits after them. Sweep and
+Path Deform share adaptive arc/RMF math; Bend uses gizmo-local Z limits, XZ bend,
+XYZ degrees. Topology-preserving deforms retain UV/material/IDs and rebuild
+surface normals. Source snapshots and typed rows remain editable, portable and
+Undoable. These are bounded native authoring/output profiles, not new standalone
+Player/runtime support. See the modeling README for source schema and limits.
+
+Experimental native `skin` stack rows implement the Q1-O static organic trial.
+They are separate from imported glTF rig previews. Settings contain one typed
+NativeSkinSourcev1: object-local stable bones, rigid restLocal then poseDelta,
+explicit inverseBind/fingerprints, normalized≤4 influences by source vertex ID
+and sparse bind-space corrective targets (optional local-angle drivers).
+Rest/topology changes require explicit rebind; unweighted vertices stay at rest.
+Use native Rig Setup or the same fresh-read-gated modifier stack command.
+Portable Chorono JSON retains the editable rig recipe; current-pose GLB bakes
+native posed geometry and reports that it omits native skeleton/weight/target
+assets. No new keyframe engine, DQ, brush, IK or Player/runtime support is claimed.

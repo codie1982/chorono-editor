@@ -1,0 +1,65 @@
+{
+  "date": "2026-11-28",
+  "branch": "codex/editor-v0.6.3",
+  "sourceCommit": "c84e71178061a4434fdf073e52f09e03f141d8d9",
+  "status": "accepted-shell-first-profile",
+  "card": "Q1-F / M05",
+  "references": [
+    "Main handbook 8.4 pages 32–33",
+    "Modifier handbook M05 page 14"
+  ],
+  "implementation": {
+    "entry": "ShellModifier via native stack commands and edit_model3d_modifier_stack",
+    "reuse": "Existing stack/preview/command/portable/render contracts; shared Mirror reversed-UV converter and Extrude intersection predicates; least-squares incident-plane offset for even thickness",
+    "units": "Object-local metres; UI converts once to chosen display units",
+    "geometry": "Outer original IDs, reversed independent inner surface, optional boundary-only rims; closed objects keep two components",
+    "attributes": "UV0–UV3, pins, winding and pack policy copied; independent normalized boundary-arclength rim charts; material slot inheritance; hard mask parent inheritance",
+    "limits": "8192 vertices/faces, 32768 corners, 2M validation/collision pairs; explicit miter limit; invalid/overlapping/inverted shells reject atomically"
+  },
+  "automated": [
+    {
+      "command": "npm test -- --maxWorkers=4",
+      "result": "passed",
+      "files": 657,
+      "tests": 4604,
+      "seconds": 66.6
+    },
+    {
+      "command": "npx tsc --noEmit --pretty false",
+      "result": "passed"
+    },
+    {
+      "command": "npm run mcp:build",
+      "result": "passed",
+      "existingWarnings": "Three CJS worker import.meta warnings"
+    },
+    {
+      "command": "npm run compat:check -- --workspace /Users/nilayerol/developer/caamtscr",
+      "result": "passed"
+    },
+    {
+      "command": "npm run build",
+      "result": "passed"
+    }
+  ],
+  "browser": {
+    "fixture": "browser-editable-mesh.tsx?shape=plane",
+    "observed": [
+      "Default Shell adds one local Undo entry",
+      "Escape cancels numeric preview without history; Enter commits inner/outer independently",
+      "Rim toggle can be committed, undone and redone",
+      "Collapse produces editable base; Undo restores Shell recipe",
+      "Apply & return creates one main history entry; Main Undo returns 4/4/1 open plane; Redo restores 8/12/6 closed Shell",
+      "Portable save and fresh parse/reopen retains Shell settings and Y range -0.1 to 0.1 m",
+      "480x360 raster 6565 bytes passed without warnings; complete plate and side walls visually inspected"
+    ]
+  },
+  "limitations": [
+    "No automatic collision repair or miter clamping; explicit rejection preserves prior source",
+    "Rims use one segment and inherit incident face slots",
+    "Packaged Electron/OS file dialogs belong to combined acceptance and are pending"
+  ],
+  "checkNotes": [
+    "Initial unrestricted-worker sandbox run passed 4602 tests but local HTTP service setup timed out; authorized four-worker rerun passed all 4604 tests."
+  ]
+}

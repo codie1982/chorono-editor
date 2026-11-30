@@ -33,7 +33,7 @@ export interface ImageTextureBinding {
  * Apply validates the captured main document/revision and publishes one command.
  * Async jobs own source pins until settlement; unmount cancels stale publication.
  * A standalone host uses the same source/save/export path without a main scene. */
-export function ImageEditorWorkspace({asset,assets=[],editor,onClose,onApplied,initial,binding}:{asset?:Asset;assets?:Asset[];editor?:EditorStateReturn;onClose:()=>void;onApplied?:(layerId?:string)=>void;initial?:ImageDocumentSnapshot;binding?:ImageTextureBinding}){
+export function ImageEditorWorkspace({asset,assets=[],editor,onClose,onApplied,initial,binding,assetWorkspace=false}:{asset?:Asset;assets?:Asset[];editor?:EditorStateReturn;onClose:()=>void;onApplied?:(layerId?:string)=>void;initial?:ImageDocumentSnapshot;binding?:ImageTextureBinding;assetWorkspace?:boolean}){
   const [store]=useState(()=>{const draft=initial??imageDocumentFromAsset(asset,assets);return new ImageDocumentStore(draft.document,draft.assets)})
   const snapshot=useSyncExternalStore(store.subscribe,store.getSnapshot,store.getSnapshot),doc=snapshot.document
   const [baseline]=useState(()=>editor?{revision:editor.getRevision(),document:editor.getDocumentSignal()}:null)
@@ -43,7 +43,7 @@ export function ImageEditorWorkspace({asset,assets=[],editor,onClose,onApplied,i
   const [zoom,setZoom]=useState(1),[onion,setOnion]=useState(false),[maskView,setMaskView]=useState(false),[playing,setPlaying]=useState(false)
   const [pending,setPending]=useState(false),[gesture,setGesture]=useState(false),[error,setError]=useState(''),[loading,setLoading]=useState(true)
   const [images,setImages]=useState<ReadonlyMap<string,CanvasImageSource>>(new Map()),[confirm,setConfirm]=useState<'close'|'new'|null>(null),[newDialog,setNewDialog]=useState(false)
-  const [width,setWidth]=useState(512),[height,setHeight]=useState(512),[replace,setReplace]=useState(false),[addLayer,setAddLayer]=useState(!asset)
+  const [width,setWidth]=useState(512),[height,setHeight]=useState(512),[replace,setReplace]=useState(false),[addLayer,setAddLayer]=useState(!asset&&!assetWorkspace)
   const [showGuide,setShowGuide]=useState(true)
   const report=useCallback((message:string)=>setError(message),[]),busy=pending||gesture||loading||playing
   useEffect(()=>{const controller=new AbortController();abort.current=controller;store.start();const before=window.document.activeElement as HTMLElement|null;root.current?.focus();return()=>{controller.abort();store.stop();before?.focus()}},[store])
@@ -77,14 +77,14 @@ export function ImageEditorWorkspace({asset,assets=[],editor,onClose,onApplied,i
       source=assetSourcePool.create(output.value.blob)
       if(binding) binding.onApply(doc,snapshot.assets,source.url,output.value.blob.size)
       else if(editor){
-        const result=makeApplyImageDocumentCmd(editor.getScene(),doc,snapshot.assets,source.url,output.value.blob.size,{replaceId:replace?asset?.id:undefined,addLayer})
+        const result=makeApplyImageDocumentCmd(editor.getScene(),doc,snapshot.assets,source.url,output.value.blob.size,{replaceId:replace?asset?.id:undefined,addLayer:!assetWorkspace&&addLayer})
         editor.dispatchCommand(result.command);onApplied?.(result.layerId)
       }
       onClose()
     }finally{source?.release();output.release()}
   })
   const requestClose=()=>{if(busy){setError('Finish playback or the current operation first. Escape cancels a paint stroke.');return}store.dirty?setConfirm('close'):onClose()}
-  return <section className={styles.workspace} ref={root} role="dialog" aria-modal="true" aria-label="Texture Mode editor" tabIndex={-1}
+  return <section className={`${styles.workspace} ${assetWorkspace?styles.embedded:''}`} ref={root} role={assetWorkspace?'region':'dialog'} aria-modal={assetWorkspace?undefined:true} aria-label="Texture Mode editor" tabIndex={-1}
     onKeyDown={e=>{
       if((e.target as HTMLElement).closest('input,select,textarea'))return
       if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='s'){e.preventDefault();if(!busy)save()}
@@ -100,7 +100,7 @@ export function ImageEditorWorkspace({asset,assets=[],editor,onClose,onApplied,i
       <button disabled={busy} onClick={()=>openInput.current?.click()}>Open source</button></>}<button disabled={busy} onClick={save}>Save source</button>
       <button disabled={busy} onClick={()=>imageInput.current?.click()}>Import image</button>
       <button disabled={busy} onClick={()=>raster()}>PNG</button><button disabled={busy} onClick={()=>raster(false,'webp')}>WebP</button>{!binding&&<button disabled={busy} onClick={()=>raster(true)}>Sprite sheet</button>}
-      {(editor||binding)&&<button className={styles.primary} disabled={busy} onClick={apply}>{binding?'Apply texture copy':'Apply & return'}</button>}
+      {(editor||binding)&&<button className={styles.primary} disabled={busy} onClick={apply}>{binding?'Apply texture copy':assetWorkspace?'Save as Asset':'Apply & return'}</button>}
     </header>
     <fieldset className={styles.tools} disabled={pending||gesture||loading}>
       <button disabled={!store.canUndo||playing} onClick={()=>store.undo()}>Undo</button><button disabled={!store.canRedo||playing} onClick={()=>store.redo()}>Redo</button>
@@ -120,7 +120,7 @@ export function ImageEditorWorkspace({asset,assets=[],editor,onClose,onApplied,i
         <ImageLayerPanel store={store} selected={selected} onSelect={setSelected} target={target} onTarget={value=>{setTarget(value);if(value==='mask')setTool('erase')}} disabled={busy} run={run}/>
         {editor&&<fieldset disabled={busy} style={{padding:12,borderTop:'1px solid var(--ie-border)'}}>
           {asset&&<label><input type="checkbox" aria-label="Update shared image asset" checked={replace} onChange={e=>setReplace(e.target.checked)}/>Update shared asset (all uses)</label>}
-          <label><input type="checkbox" aria-label="Add image to scene" checked={addLayer} onChange={e=>setAddLayer(e.target.checked)}/>Add to scene</label>
+          {!assetWorkspace&&<label><input type="checkbox" aria-label="Add image to scene" checked={addLayer} onChange={e=>setAddLayer(e.target.checked)}/>Add to scene</label>}
           <p className={styles.note}>Editable layers are saved with the image asset. Scene playback uses its flattened preview.</p>
         </fieldset>}
       </div>

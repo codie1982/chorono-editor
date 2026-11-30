@@ -1,0 +1,88 @@
+{
+  "date": "2026-11-28",
+  "branch": "codex/editor-v0.6.3",
+  "sourceCommit": "f36aa852e8c7e7969c21dd211b12319164b76b94",
+  "implementationCommit": "012b212bf555f46ce1faf3a9a682324cbcbc508f",
+  "status": "accepted-uniform-catmull-clark-profile",
+  "scope": "Q1-F first M16 Subdivision profile: uniform Catmull-Clark cage refinement, boundary/corner rules, uniform edge creases and independent linear face-varying UV",
+  "references": [
+    { "file": "docs/tr/references/chorono-3d-teknik-el-kitabi-v1.pdf", "section": "8.3", "pages": [31, 32] },
+    { "file": "docs/tr/references/chorono-3d-model-edit-modifier-teknik-el-kitabi-v1.pdf", "section": "M16", "page": 17 },
+    { "url": "https://opensubdiv.org/docs/subdivision_surfaces.html", "section": "Boundary, face-varying and semi-sharp rules; refinement versus limit evaluation" },
+    { "url": "https://github.com/PixarAnimationStudios/OpenSubdiv/blob/release/opensubdiv/sdc/crease.cpp", "section": "Uniform fractional rule transitions" }
+  ],
+  "architecture": {
+    "owningDomain": "src/lib/model3d/modeling/stack/subdivision",
+    "entry": "SubdivisionModifier registered through the existing PolyModifier and polyModifierRegistry",
+    "reused": ["ModifierStack", "PolyStackEvaluator", "meshConnectivity", "meshSnapshotToEditableSource", "triangulateMesh", "meshFaceAreaVector", "assertPrimitiveUvSource", "hashCanonicalRecords", "makeModel3DStackCommand", "useModelCommandPreview", "ModelNumber"],
+    "publicContract": "Existing v5/modeling v2 ModifierRecord v1, type subdivision, settings {levels,boundary,crease,edgeIds,inputFingerprint}; existing MCP stack tool gains a fifth type",
+    "defaults": { "levels": 1, "boundary": "edgeAndCorner", "crease": 0, "edgeIds": [], "inputFingerprint": "" },
+    "idPolicy": "Old vertex IDs retained; stage/level/parent-role IDs for new entities through generatedPolyIds, extracted without changing Mirror's existing namespace/results. Source IDs reserved; sorted bounded collision probing in lower 500000 numeric slots",
+    "attributePolicy": "UV0-UV3 independent FVAR_LINEAR_ALL, prior UV ownership and explicit seam/cut discontinuities, pins/winding/pack groups/rules and categorical face-slot inheritance; approximate smooth cage normals regenerated, residual sharp creases split normal fans",
+    "maskPolicy": "Subdivision always refines the whole surface. Old vertex membership remains; new edge/face points require all parent endpoints/corners selected. null is all, [] is none",
+    "quadAdmission": "Shared triangulateMesh admits simple dominant-projection nonplanar quads with deterministic render diagonals; other n-gons remain planar. Extrude and mixed-face XForm retain explicit planarOnly admission. XForm builds the admission position index once for all mixed faces",
+    "lifecycle": "Immutable CPU stages use the existing bounded checkpoint cache; no GPU/DOM handles or derived dense render buffers enter scene JSON or Undo snapshots"
+  },
+  "automated": [
+    { "command": "npm test -- --maxWorkers=4", "result": "passed", "files": 655, "tests": 4583, "seconds": 51.42 },
+    { "command": "npm run mcp:build", "result": "passed", "existingWarnings": "Three spline worker import.meta warnings in the CommonJS bundle" },
+    { "command": "npm run build", "result": "passed" },
+    { "command": "npx tsc --noEmit --pretty false", "result": "passed" },
+    { "command": "npm run compat:check -- --workspace /Users/nilayerol/developer/caamtscr", "result": "passed", "unregisteredPackages": "unverified" },
+    { "command": "npm run desktop:smoke", "result": "unavailable", "reason": "Missing playwright dependency before application launch; packaged Electron application is absent from this checkout" }
+  ],
+  "fixtures": [
+    "Cube level 0 is exact input identity; level 1 has 26 vertices / 48 edges / 24 quads, level 2 has 98 / 192 / 96; Euler characteristic stays 2 and there are no borders",
+    "Unit cube old corner becomes (-5/18,-5/18,-5/18); edge midpoint stencil yields (0,-3/8,-3/8); front face center is (0,0,1/2)",
+    "All five native generators refine to V+E+F vertices and one quad per old corner; output positions, normals, UVs and Mikk tangents are finite",
+    "Unit Plane level 1 is 9 vertices / 12 edges / 4 quads; edgeOnly moves corner to (-3/8,0,-3/8), edgeAndCorner preserves its original position; boundary edge uses midpoint",
+    "Dart, two-edge crease and three-edge corner stencils, fractional sharpness 0.25/0.5, finite decay 2 -> 1 -> 0 and infinite sharpness 10; residual creases split normal fans independently of UV seams",
+    "Semantic IDs are stable across input storage order, upstream positions, level switching, boundary and crease values; sequential stages and further planar child-face Extrude remain valid",
+    "Two UV channels preserve independent point ownership, pins, split seams/cuts, winding, pack rules/groups and child-face stacked corner correspondence; material slots inherit parent faces",
+    "Fully shared cube UV ownership refines to 26 UV points; one explicit coincident seam produces 27 UV points while geometry remains shared",
+    "Empty/all/partial hard masks transfer conservatively; incompatible downstream Select or upstream crease bindings fail atomically with Needs Rebind",
+    "Plane Extrude -> Mirror -> Subdivision has 50 vertices / 88 edges / 40 quads, two components and 16 border edges",
+    "Malformed schema, fractional/negative/excess levels, nonfinite values, dangling crease targets and exponential output budgets reject before publication; cube level 4 is 1538 / 3072 / 1536",
+    "Nonplanar refined quads survive portable conversion and triangulate to two triangles per logical face; planar-only Extrude and nonplanar n-gon admission still reject",
+    "Native command Undo/Redo, portable JSON/new detail draft, detached clone, Apply Through/Collapse, exact renderer position/normal buffers and bounds",
+    "Existing MCP stack schema/capabilities expose Subdivision and dispatch its native add/portable/Undo/Redo contract through the source-read gate"
+  ],
+  "manualBrowser": {
+    "fixtureEntry": "src/lib/model3d/modeling/poly/browser-editable-mesh.tsx",
+    "prepare": "node scripts/model3d/prepare-mesh-browser.mjs /private/tmp/chorono-q1f-subdivision-browser",
+    "query": "?shape=box",
+    "browser": "Chrome",
+    "compositionPixels": [480, 360],
+    "savedSettings": { "levels": 2, "boundary": "edgeOnly", "crease": 0.5, "creaseTarget": "all 12 input cube edges captured with the stage-input topology fingerprint" },
+    "observed": [
+      "Native Box -> Modifiers -> Add Subdivision retains the parametric base, defaults to Levels 1 and introduces one local history step",
+      "Levels 3 preview shows a rounded cage while committed outer source stays v4, 8/12/6, Undo 0; Apply and local Undo are disabled during preview",
+      "Escape restores Levels 1 without adding history; first Enter on Levels 2 commits once; local Undo restores 1 and Redo restores 2",
+      "Invalid Levels 1.5 shows an error, disables Commit/Apply, retains the last valid mesh and cancels with Escape",
+      "Crease all input edges captures 12 edges; sharpness 10 visibly preserves the sharp cube; 0.5 visibly yields rounded transitions",
+      "Boundary edgeOnly change uses the shared preview and explicit Commit",
+      "Collapse All yields Editable Mesh base with no rows; Undo restores the parameterized Subdivision row and base",
+      "Apply & return creates one main Undo entry with source v5, 98/192/96 and no borders; main Undo restores original v4 cube 8/12/6, main Redo restores output",
+      "Save & reopen source serializes/parses a fresh document, retaining 98/192/96, no borders and Y bounds +/-0.4696180555555556 m",
+      "Reopened inspector retains Levels 2, Smooth boundary, sharpness 0.5, 12 input edges and the enabled modifier",
+      "Reopened source raster is warning-free, 18799 bytes; complete 480x360 raster and rounded geometry were visually inspected",
+      "In a second local draft, Levels 0 exposes the input cube; edge e1 was picked and Capture crease edges replaced the target set with one edge",
+      "Returning to Levels 2, disabling/re-enabling works; Edit Mesh reports 98/192/96 and logical face f437462 was picked with an area measurement",
+      "The second draft was discarded; the accepted portable source and raster were preserved"
+    ],
+    "note": "The final XForm admission batching change only affects partial-mask XForm validation and does not change this Subdivision fixture. No user projects were read or modified. Browser fixture covers portable serialization/reopen, not packaged operating-system File dialogs"
+  },
+  "profileLimits": [
+    "Uniform finite cage refinement, not exact limit evaluation, adaptive patches or M17 sculpt/multires",
+    "One shared viewport/render Levels integer 0-4; output limits may reject levels below 4 for dense inputs",
+    "Only edgeOnly and edgeAndCorner boundaries; linear-all face-varying UV, no smooth UV interpolation selector",
+    "One uniform scalar sharpness on explicitly captured input edges, with 10 infinite; no vertex sharpness or Chaikin creasing",
+    "Custom corner normals are regenerated as approximate cage normals; tangents derive from final geometry and UV",
+    "Output limited to 8192 vertices/faces, 32768 corners, existing polygon validation/position budgets and UV metadata admission",
+    "Non-manifold, invalid child quads and unsupported nonplanar n-gons fail atomically; no global cross-surface self-intersection repair",
+    "Continuous parameter edits preserve IDs; discrete topology/probe changes may require explicit downstream rebind",
+    "Released Player/runtime editable-poly-3d remains unsupported; native portable and raster support the source",
+    "Electron smoke and operating-system File dialog acceptance unavailable; browser production-component acceptance passed",
+    "No preview p50/p95 latency or peak heap/GPU benchmark in this functional acceptance"
+  ]
+}

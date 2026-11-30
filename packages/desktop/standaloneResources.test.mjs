@@ -1,0 +1,30 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtemp, mkdir, writeFile, readFile, access, symlink, rm } from 'node:fs/promises'
+import { join, relative } from 'node:path'
+import { tmpdir } from 'node:os'
+import { createRequire } from 'node:module'
+import { prepareStandaloneResources } from './standaloneResources.mjs'
+
+test('packages external worktree dependencies without credentials or checkout symlinks', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'chorono-standalone-test-')), root = join(directory, 'worktree'), modules = join(directory, 'node_modules')
+  try {
+    await mkdir(join(root, '.next/standalone/.chorono'), { recursive: true }); await mkdir(join(root, '.next/server'), { recursive: true })
+    await mkdir(join(modules, 'next'), { recursive: true }); await symlink(modules, join(root, 'node_modules'))
+    await writeFile(join(modules, 'next/package.json'), JSON.stringify({ name: 'next', main: 'index.js' }))
+    await mkdir(join(modules, '@scope/style'), { recursive: true })
+    await writeFile(join(modules, '@scope/style/package.json'), JSON.stringify({ name: '@scope/style', main: 'entry.js' }))
+    await writeFile(join(modules, '@scope/style/entry.js'), 'module.exports = "fixture-style"')
+    await writeFile(join(modules, 'next/index.js'), 'module.exports = require("@scope/style")')
+    await writeFile(join(root, '.next/standalone/server.js'), 'require("next")')
+    await writeFile(join(root, '.next/standalone/.chorono/mcp-token'), 'test-only-secret')
+    await writeFile(join(root, '.next/standalone/.env.local'), 'test-only-environment')
+    const files = [join(modules, 'next/index.js'), join(modules, '@scope/style/entry.js')].map(path => relative(join(root, '.next'), path))
+    await writeFile(join(root, '.next/next-server.js.nft.json'), JSON.stringify({ version: 1, files }))
+    const output = await prepareStandaloneResources(root)
+    assert.match(await readFile(join(output, 'node_modules/next/index.js'), 'utf8'), /scope\/style/)
+    await assert.rejects(access(join(output, '.chorono'))); await assert.rejects(access(join(output, '.env.local')))
+    await rm(modules, { recursive: true })
+    assert.equal(createRequire(join(output, 'server.js'))('next'), 'fixture-style')
+  } finally { await rm(directory, { recursive: true, force: true }) }
+})

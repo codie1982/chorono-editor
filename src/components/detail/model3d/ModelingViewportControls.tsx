@@ -1,43 +1,43 @@
 'use client'
 
 import type { PolyEditSelection, PolySelectionMode } from '@/lib/model3d/modeling/poly/editSelection'
+import type { ReactNode } from 'react'
+import { ModelMeshModeButtons } from './ModelMeshModeButtons'
 import styles from './ModelViewport.module.css'
-
-const componentChoices = [
-  { mode: 'vertex', label: 'Vertex', path: 'M3 13 8 3l5 10M3 13h10M8 3v.1M3 13v.1M13 13v.1' },
-  { mode: 'edge', label: 'Edge', path: 'M3 12 13 4M3 12v.1M13 4v.1' },
-  { mode: 'polygon', label: 'Face', path: 'M3 3h10v10H3zM3 3l10 10' },
-] as const
 
 export interface ModelingContextControls {
   activeObject?: string
+  editingLocked?: boolean
   unavailable?: string
   onEdit(editing: boolean): void
   onSelectComponent(mode: PolySelectionMode): void
+  duplicateReason?: string
+  onDuplicate?(): void
+  referenceCloneReason?: string
+  onReferenceClone?(): void
+  arrayReason?: string
+  arrayObjectIds?: readonly string[]
+  onArray?(settings: Readonly<Record<string, unknown>>): boolean
 }
 
 /** Expose the shared Modeling context inside the pane using the same edit
- * session as the scene menu and Inspector. These controls only change what
- * can be selected. They never mutate model geometry or enter source Undo. */
-export function ModelingViewportControls({ context, selection, viewName }: {
-  context: ModelingContextControls; selection?: PolyEditSelection; viewName: string
+ * session as the scene menu and Inspector. Context controls change selection;
+ * Duplicate delegates its single source command to the owning detail editor. */
+export function ModelingViewportControls({ context, selection, viewName, children }: {
+  context: ModelingContextControls; selection?: PolyEditSelection; viewName: string; children?: ReactNode
 }) {
   return <div className={styles.modelingContext} role="group" aria-label="Modeling context">
     <div className={styles.modelingModeGroup}>
       <select aria-label="Modeling mode" title={context.unavailable ?? 'Modeling mode'} className={styles.modelingMode}
-        value={selection ? 'mesh' : 'object'} onChange={event => context.onEdit(event.target.value === 'mesh')}>
+        disabled={context.editingLocked} value={selection ? 'mesh' : 'object'} onChange={event => context.onEdit(event.target.value === 'mesh')}>
         <option value="object">Object Mode</option>
         <option value="mesh" disabled={!!context.unavailable}>Edit Mesh</option>
       </select>
       <span className={styles.modelingViewName} aria-label="Current viewport view" title={viewName}>{viewName}</span>
     </div>
-    {selection && <div className={styles.modelingComponentGroup} role="group" aria-label="Mesh components">
-      {componentChoices.map(({ mode, label, path }) => <button key={mode} type="button" title={label} aria-label={label}
-        aria-pressed={selection.mode === mode} onClick={() => context.onSelectComponent(mode)}>
-        <svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" strokeLinecap="round"><path d={path} /></svg>
-        <span>{label}</span>
-      </button>)}
-    </div>}
+    {selection && <ModelMeshModeButtons mode={selection.mode} onMode={context.onSelectComponent} disabled={context.editingLocked}
+      className={styles.modelingComponentGroup} label="Mesh components" />}
     {context.activeObject && <span className={styles.modelingObjectName} aria-label="Active object" title={context.activeObject}>{context.activeObject}</span>}
+    {!selection && children}
   </div>
 }

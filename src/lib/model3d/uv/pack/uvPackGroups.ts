@@ -30,6 +30,19 @@ export interface ResolvedUvPackGroup {
   readonly islands: readonly string[]
 }
 
+/** Preserve stacked corner correspondence when both polygon loops reverse.
+ * Master corner j becomes n-1-j, so member shift s becomes -s modulo arity.
+ * Used by reflected XForm and Mirror; face/group IDs and UV coordinates are
+ * unchanged here. Missing masters fail explicitly; input remains immutable. */
+export function reverseUvPackGroupWinding(groups: readonly UvPackGroup[] | undefined, arity: ReadonlyMap<string, number>): readonly UvPackGroup[] | undefined {
+  return groups?.map(group => ({ ...group, members: group.members.map(member => member.matches ? { ...member,
+    matches: member.matches.map(match => {
+      const count = arity.get(match.master)
+      if (!count || count < 3) throw new Error('Needs Rebind: UV stack master is missing.')
+      return { ...match, shift: (count - match.shift % count) % count }
+    }) } : member) }))
+}
+
 /** Validate portable group shape and one-group ownership. Mesh validation
  * separately resolves source face identities and whole-island membership. */
 export function validUvPackGroups(groups: readonly UvPackGroup[] | undefined): boolean {

@@ -14,6 +14,7 @@
 //   clone-source-too   : every index is a clone; produces `count` new layers.
 
 import type { Layer } from '../types'
+import { arraySpanStep } from './ArrayDistribution'
 import type {
   ArrayInstanceTransform,
   LinearArraySettings,
@@ -42,21 +43,19 @@ export function solveLinear(
 ): ArrayInstanceTransform[] {
   if (settings.count <= 0) return []
 
-  const denom = Math.max(1, settings.count - 1)
-
   // Step values per index, derived from transformMode.
   const stepX =
     settings.transformMode === 'incremental'
       ? settings.move.x
-      : settings.move.x / denom
+      : arraySpanStep(settings.move.x, settings.count)
   const stepY =
     settings.transformMode === 'incremental'
       ? settings.move.y
-      : settings.move.y / denom
+      : arraySpanStep(settings.move.y, settings.count)
   const stepRot =
     settings.transformMode === 'incremental'
       ? settings.rotationDeg
-      : settings.rotationDeg / denom
+      : arraySpanStep(settings.rotationDeg, settings.count)
 
   const scaleStepX = computeScaleStep(settings, 'x')
   const scaleStepY = computeScaleStep(settings, 'y')

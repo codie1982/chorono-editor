@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  BoxGeometry, DirectionalLight, DoubleSide, Mesh, MeshStandardMaterial,
+  BoxGeometry, LineLoop, BufferGeometry, LineBasicMaterial, DirectionalLight, DoubleSide, Mesh, MeshStandardMaterial,
   OrthographicCamera, PerspectiveCamera, Scene,
 } from 'three'
 import { clusteredCameraSupport, clusteredSceneSupport } from './clusteredSupport'
@@ -17,6 +17,16 @@ describe('clustered renderer profile', () => {
     expect(clusteredSceneSupport(scene)).toBeNull()
     expect(clusteredCameraSupport(new PerspectiveCamera())).toBeNull()
     expect(clusteredCameraSupport(new OrthographicCamera())).toMatch(/perspective camera/)
+  })
+
+  it('keeps authored native curves on Classic while allowing inspection helpers', () => {
+    const scene = new Scene(), mesh = new Mesh(new BoxGeometry(), new MeshStandardMaterial())
+    const line = new LineLoop(new BufferGeometry(), new LineBasicMaterial())
+    scene.add(mesh, line)
+    expect(clusteredSceneSupport(scene)).toBeNull()
+    line.userData.choronoShapeId = 'ellipse'
+    expect(clusteredSceneSupport(scene)).toMatch(/Native Shape curves use Classic/)
+    mesh.geometry.dispose(); mesh.material.dispose(); line.geometry.dispose(); line.material.dispose()
   })
 
   it('reports unsupported directions, deformation, and material profiles before drawing', () => {

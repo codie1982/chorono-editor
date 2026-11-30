@@ -89,6 +89,7 @@ For sorting, reuse the language/library operation or existing sorting utility wh
 - Finish a new layer end to end: schema/defaults, commands, property controls, clone/instance, selection/bounds, renderer, portable save/load and supported runtime/export capabilities. A registry entry alone is not a completed layer.
 - Keep code, examples, migration notes and public API/skill documentation synchronized. Repository files are the source of truth; agent memory is supplementary.
 - Record Player, runtime and SDK compatibility by package version in [compatibility/playback.json](compatibility/playback.json). When a release changes playback support, update its feature entries and run `npm run compat:check -- --workspace ..` to check the sibling repositories together. Follow the [Player and SDK versioning guide](docs/tr/player-sdk-uyumlulugu.md) for scene requirements and feature status definitions.
+- For 3D mesh editing and modifiers, follow the [modeling reference instructions](src/lib/model3d/modeling/AGENTS.md). They also apply to the Modeling UI, MCP commands, surface attributes and render/export adapters when those changes affect mesh editing or modifier evaluation.
 
 ## Chorono MCP animation authoring
 

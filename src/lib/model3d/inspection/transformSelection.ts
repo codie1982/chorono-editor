@@ -1,3 +1,4 @@
+import { SHAPE_SELECTION_INSTANCE, updateNativeShape } from '../modeling/creation/nativeShapeSource'
 import type { Model3DData } from '../types'
 import type { ModelSelection } from './types'
 import { PRIMITIVE_SELECTION_INSTANCE, updatePrimitive } from '../modeling/poly/primitiveSource'
@@ -40,6 +41,11 @@ export function transformSelection(data: Model3DData, selection: ModelSelection,
       return { ...object, target: { x: object.position.x - moved.x, y: object.position.y - moved.y, z: object.position.z - moved.z } }
     }
     return { ...object, position: { x: object.target.x + moved.x, y: object.target.y + moved.y, z: object.target.z + moved.z } }
+  })
+  if (selection.instanceId === SHAPE_SELECTION_INSTANCE) return updateNativeShape(data, selection.nodeId, object => {
+    if (tool === 'scale') return { ...object, scale: limit(object.scale * delta, .001, 1000) }
+    const field = tool === 'move' ? 'position' : 'rotation'
+    return { ...object, [field]: { ...object[field], [axis]: limit(object[field][axis] + delta, -1e5, 1e5) } }
   })
   if (selection.instanceId === PRIMITIVE_SELECTION_INSTANCE) return updatePrimitive(data, selection.nodeId, object => {
     if (tool === 'scale') return { ...object, scale: limit(object.scale * delta, .001, 1000) }

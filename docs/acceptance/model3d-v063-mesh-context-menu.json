@@ -1,0 +1,25 @@
+{
+  "dateLocal": "2026-11-28",
+  "branch": "codex/editor-v0.6.3",
+  "candidate": "77519b1e8536ad157d12c3c8aaa833106beee1e8",
+  "status": "modeling-ui-passed",
+  "checks": {
+    "regression": { "filesPassed": 672, "testsPassed": 4870 },
+    "mcpBuild": "passed",
+    "productionAndDesktopBuild": "passed",
+    "chrome": [
+      "Viewport right click enters Edit Mesh; 1–5 and Shift+F10 work with viewport focus",
+      "Right click preserves the selected pair and Target Weld order",
+      "Border and element selection, right drag, Inset preview cancellation",
+      "Extrude commit, Undo/Redo, portable save and reopen"
+    ],
+    "packagedModeling": {
+      "version": "0.6.3",
+      "meshContextMenu": true,
+      "scenes": 11,
+      "errors": 0,
+      "report": "/private/tmp/chorono-v063-mesh-context-desktop/modeling-smoke.json"
+    }
+  },
+  "screenshot": "/private/tmp/chorono-v063-mesh-context-desktop/mesh-face-context.png"
+}

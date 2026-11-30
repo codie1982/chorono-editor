@@ -1,53 +1,105 @@
 'use client'
+import { edgeSelectionActions, type EdgeSelectionAction } from '@/lib/model3d/modeling/poly/edgeSelection'
+import { ModelExtrudeControls } from './ModelExtrudeControls'
+import type { useFaceExtrude } from './useFaceExtrude'
+import type { usePolyEditTools } from './usePolyEditTools'
+import { ModelPolyToolControls } from './ModelPolyToolControls'
+import { meshModeShortcuts } from '@/lib/model3d/modeling/poly/editModeShortcuts'
+import { ModelMeshModeButtons } from './ModelMeshModeButtons'
+import { meshSelectAllLabels, meshToolsForSelection, type MeshTool } from './modelMeshTools'
+import { triangulateMesh } from '@/lib/model3d/modeling/poly/meshTriangulation'
+import { evaluatePolyObject, objectMeshSnapshot } from '@/lib/model3d/modeling/poly/editableMesh'
 import type { PrimitiveObject } from '@/lib/model3d/modeling/poly/primitiveSource'
-import { meshBorderEdges, meshElements, primitiveMeshSnapshot, type MeshSnapshot } from '@/lib/model3d/modeling/poly/meshSnapshot'
+import { meshBorderEdges, meshElements, type MeshSnapshot } from '@/lib/model3d/modeling/poly/meshSnapshot'
 import type { PolyEditSelection, PolySelectionMode } from '@/lib/model3d/modeling/poly/editSelection'
 import { formatModelLength, fromModelMeters, modelMeasurement, type ModelMeasurementSettings } from '@/lib/model3d/measurement/modelMeasurement'
 import type { Model3DData } from '@/lib/model3d/types'
 
-const modes: readonly [PolySelectionMode, string][] = [['vertex', 'Vertex'], ['edge', 'Edge'], ['polygon', 'Face'], ['border', 'Border'], ['element', 'Element'], ['object', 'Object']]
+import styles from './ModelMeshInspector.module.css'
 
-/** View-local Edit Poly controls. No modifier row is fabricated until a real
- * geometry operation is committed; the base primitive remains parametric. */
-export function ModelEditPolyPanel({ data, object, selection, onMode, onExit, onFaceMaterial }: {
-  data: Model3DData; object: PrimitiveObject; selection: PolyEditSelection
-  onMode(mode: PolySelectionMode): void; onExit(): void
-  onFaceMaterial(id: string): void
+/** View-local component selection and explicit editable-base conversion.
+ * Measurements consume the same logical mesh as picking and raster output. */
+export function ModelEditPolyPanel({ data, object, selection, onMode, onEdgePattern, onExit, onFaceMaterial, onConvert, onXray,
+  onTool, onSelectAll, onClear, extrusion, polyTools }: {
+  extrusion: ReturnType<typeof useFaceExtrude>; polyTools: ReturnType<typeof usePolyEditTools>; data: Model3DData; object: PrimitiveObject; selection: PolyEditSelection
+  onMode(mode: PolySelectionMode): void; onEdgePattern(action: EdgeSelectionAction): void; onExit(): void
+  onConvert(): void; onXray(value: boolean): void; onFaceMaterial(id: string): void
+  onTool(tool: MeshTool): void; onSelectAll(): void; onClear(): void
 }) {
-  const mesh = primitiveMeshSnapshot(object.geometry), measure = modelMeasurement(data), elements = meshElements(mesh)
+  const active = extrusion.active || polyTools.active
+  const display = (polyTools.data ?? extrusion.data)?.modeling?.objects.find(item => item.id === object.id) ?? object
+  const mesh = objectMeshSnapshot(display), measure = modelMeasurement(data), elements = meshElements(mesh), border = meshBorderEdges(mesh)
   const count = selection.mode === 'object' ? 1 : selection.mode === 'element'
     ? elements.filter(island => island.some(id => selection.ids.includes(id))).length : selection.ids.length
   const noun = selection.mode === 'vertex' ? count === 1 ? 'vertex' : 'vertices'
     : selection.mode === 'border' ? count === 1 ? 'border edge' : 'border edges'
       : `${selection.mode === 'polygon' ? 'face' : selection.mode}${count === 1 ? '' : 's'}`
-  return <section className="space-y-3 text-xs text-slate-200" aria-label="Mesh selection">
-    <div className="flex items-center justify-between gap-2"><h3 className="font-semibold text-slate-100">Mesh Selection</h3>
-      <button type="button" className="min-h-7 rounded border border-slate-600 bg-slate-800 px-2 hover:bg-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-300" onClick={onExit}>Exit Edit Mode</button></div>
-    <label className="flex items-center justify-between gap-2">Component type
-      <select className="min-h-7 rounded border border-slate-600 bg-slate-800 px-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-300"
-        value={selection.mode} onChange={event => onMode(event.target.value as PolySelectionMode)}>
-        {modes.map(([mode, label]) => <option key={mode} value={mode}>{label}</option>)}
-      </select>
-    </label>
-    <div className="rounded border border-slate-700 bg-[#101b2d] p-2">
-      <p role="status" className="font-medium text-sky-200">{count} {noun} selected</p>
-      {count === 1 && selection.mode !== 'object' && <p className="mt-1 text-slate-300" aria-label="Selected component properties">
+  const modeLabel = meshModeShortcuts.find(item => item.mode === selection.mode)?.label ?? 'Object'
+  const commands = meshToolsForSelection(selection)
+  const selectionHint = selection.mode === 'border' ? border.length ? 'Select an open edge to select its boundary.' : 'This mesh has no open boundaries.'
+    : selection.mode === 'element' ? 'Select a face to select its connected element.'
+      : commands.find(tool => tool.disabled)?.hint
+  return <section className={styles.inspector} aria-label="Mesh selection">
+    <div className={styles.row}>
+      <p className={styles.muted}>{object.editableMesh ? 'Editable Mesh' : 'Parametric source'}</p>
+      <button type="button" className={styles.button} disabled={active} onClick={onExit}>Exit Edit Mode</button>
+    </div>
+    <div className={styles.card}>
+      <ModelMeshModeButtons mode={selection.mode} onMode={onMode} disabled={active} className={styles.modeButtons} label="Component type" />
+      <div className={styles.row}>
+        <p role="status" aria-atomic="true" className={styles.heading}>{count} {noun} selected</p>
+        <label className={styles.actions}>
+          <input type="checkbox" disabled={active} checked={selection.xray ?? false} onChange={event => onXray(event.target.checked)} />
+          X-Ray selection
+        </label>
+      </div>
+      {count === 1 && selection.mode !== 'object' && <p className={styles.muted} aria-label="Selected component properties">
         {selection.mode === 'element' ? `${selection.ids.length} faces in connected element`
           : selection.ids.length === 1 ? describeComponent(mesh, selection.mode, selection.ids[0], measure)
             : `${selection.ids.length} edges in boundary loop`}
       </p>}
+      <dl className={styles.stats} aria-label="Mesh topology">
+        <div><dt>Vertices</dt><dd>{mesh.vertices.length}</dd></div>
+        <div><dt>Edges</dt><dd>{mesh.edges.length}</dd></div>
+        <div><dt>Faces</dt><dd>{mesh.faces.length}</dd></div>
+      </dl>
     </div>
-    {selection.mode === 'polygon' && selection.ids.length > 0
+    {selection.mode === 'edge' && <section className={styles.toolArea} aria-label="Edge selection tools">
+      <h3 className={styles.heading}>Edge selection</h3>
+      {!count && <p className={styles.muted}>Select a starting edge.</p>}
+      <div className={styles.actions}>
+        {edgeSelectionActions.map(({ id, label, description }) => <button key={id} type="button" className={styles.button}
+          disabled={active || !count} title={description} onClick={() => onEdgePattern(id)}>{label}</button>)}
+      </div>
+    </section>}
+    <section className={styles.toolArea} aria-label={`${modeLabel} tools`}>
+      <h3 className={styles.heading}>{modeLabel} tools</h3>
+      {extrusion.active && <ModelExtrudeControls data={data} tool={extrusion} />}
+      {polyTools.active && <ModelPolyToolControls data={data} tool={polyTools} />}
+      {!active && <>
+        {selectionHint && <p className={styles.muted}>{selectionHint}</p>}
+        <div className={styles.actions}>
+          {commands.map(({ tool, label, disabled, hint }) => <button type="button" key={tool} className={styles.button}
+            disabled={disabled} title={disabled ? hint : undefined} onClick={() => onTool(tool)}>{label}</button>)}
+        </div>
+        {selection.mode !== 'object' && <div className={styles.actions}>
+          <button type="button" className={styles.button} disabled={selection.mode === 'border' && !border.length}
+            onClick={onSelectAll}>{meshSelectAllLabels[selection.mode]}</button>
+          <button type="button" className={styles.button} disabled={!selection.ids.length} onClick={onClear}>Clear component selection</button>
+        </div>}
+      </>}
+    </section>
+    {selection.mode === 'polygon' && selection.ids.length > 0 && !active
       && <FaceMaterialControls data={data} object={object} faceIds={selection.ids} onAssign={onFaceMaterial} />}
-    <h4 className="border-t border-slate-700 pt-3 font-semibold text-slate-100">Mesh Topology</h4>
-    <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-2 tabular-nums text-slate-300">
-      <dt>Vertices</dt><dd>{mesh.vertices.length}</dd>
-      <dt>Edges</dt><dd>{mesh.edges.length}</dd>
-      <dt>Faces</dt><dd>{mesh.faces.length}</dd>
-      <dt>Border edges</dt><dd>{meshBorderEdges(mesh).length}</dd>
-      <dt>Connected elements</dt><dd>{elements.length}</dd>
-    </dl>
-    <p className="text-slate-400">Object-local measurements · {measure.unit} / {measure.unit}²</p>
+    <details className={styles.details}>
+      <summary>Topology details</summary>
+      <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 tabular-nums">
+        <dt>Border edges</dt><dd>{border.length}</dd>
+        <dt>Connected elements</dt><dd>{elements.length}</dd>
+      </dl>
+      <p className={styles.muted}>Object-local measurements · {measure.unit} / {measure.unit}²</p>
+    </details>
+    {!object.editableMesh && !active && <button type="button" className={styles.button} onClick={onConvert}>Convert to Editable Mesh</button>}
   </section>
 }
 
@@ -57,21 +109,22 @@ function FaceMaterialControls({ data, object, faceIds, onAssign }: {
   data: Model3DData; object: PrimitiveObject; faceIds: readonly string[]; onAssign(id: string): void
 }) {
   const assets = data.modeling?.materials
-  const slots = new Set(faceIds.map(id => object.faceSlots?.[id] ?? 'base'))
+  const faceSlots = evaluatePolyObject(object).faceSlots
+  const slots = new Set(faceIds.map(id => faceSlots[id] ?? 'base'))
   const [slot] = Array.from(slots)
   const materialId = object.materialSlots?.[slot]
   const name = slots.size > 1 ? 'Multiple materials' : assets?.[materialId ?? '']?.name ?? 'Object surface'
-  return <fieldset className="grid gap-2 border-t border-slate-700 pt-2">
+  return <fieldset className={styles.settings}>
     <legend className="font-semibold">Face material</legend>
     <p aria-label="Current face material" className="text-slate-300">{name}</p>
     <select aria-label="Assign face material" value="" onChange={event => onAssign(event.target.value)}
-      className="min-h-7 rounded border border-slate-600 bg-slate-800 px-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-300">
+      className={styles.select}>
       <option value="" disabled>Assign material…</option>
       <option value="base">Object surface</option>
       {Object.entries(assets ?? {}).map(([id, asset]) => <option key={id} value={id}>{asset.name}</option>)}
     </select>
     <button type="button" onClick={() => onAssign('new')}
-      className="min-h-7 rounded border border-slate-600 bg-slate-800 px-2 hover:bg-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-300">New face material</button>
+      className={styles.button}>New face material</button>
   </fieldset>
 }
 
@@ -91,9 +144,9 @@ function describeComponent(mesh: MeshSnapshot, mode: PolySelectionMode, id: stri
   if (mode === 'polygon' || mode === 'element') {
     const face = mesh.faces.find(value => value.id === id)
     if (!face) return ''
-    const ids = face.corners.map(corner => corner.vertexId), a = position(ids[0]); let area = 0
-    for (let i = 1; i < ids.length - 1; i++) {
-      const b = position(ids[i]), c = position(ids[i + 1])
+    let area = 0
+    for (const triangle of triangulateMesh(mesh).filter(triangle => triangle.faceId === id)) {
+      const [a, b, c] = triangle.corners.map(corner => position(corner.vertexId))
       const u = [b.x - a.x, b.y - a.y, b.z - a.z], v = [c.x - a.x, c.y - a.y, c.z - a.z]
       area += Math.hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]) / 2
     }

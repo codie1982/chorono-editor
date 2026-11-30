@@ -13,6 +13,8 @@ export function webPlaybackRequirements(scene: Pick<ChronoScene, 'layers'>): Pla
   const features: PlaybackFeature[] = ['web-player-json']
   if (scene.layers.some(layer => layer.particleEmitter?.mode === 'simulation')) features.push('particle-simulation-v1')
   if (scene.layers.some(layer => layer.type === 'model3d')) features.push('boxed-3d')
+  if (scene.layers.some(layer => layer.model3d?.modeling?.version === 2)) features.push('editable-poly-3d')
+  if (scene.layers.some(layer => layer.model3d?.version === 6)) features.push('native-shapes-3d')
   return { version: manifest.contractVersion, features }
 }
 

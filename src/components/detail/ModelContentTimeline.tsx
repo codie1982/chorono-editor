@@ -18,6 +18,7 @@ import { modelSelectionName } from '@/lib/model3d/animation/modelTrackScope'
 import type { useModelClipEditor } from './useModelClipEditor'
 
 export type ModelClipEditor = ReturnType<typeof useModelClipEditor>
+export type ModelAnimationView = 'timeline' | 'dope' | 'curve'
 const input = 'bg-gray-800 border border-gray-600 rounded px-2 py-1 text-xs min-w-0'
 const compactButton = `${detailButton} !px-2 !py-1`
 
@@ -25,13 +26,14 @@ const compactButton = `${detailButton} !px-2 !py-1`
  * history as keys; shortening a clip never silently trims existing keys. Clip
  * selection is a preview choice; only Use in scene changes the saved default.
  */
-export function ModelContentTimeline({ content, model, selection, selectionName, onSelectObject, inventory }: { content: ModelClipDraft; model: ModelClipEditor; selection?: ModelSelection; selectionName?: string; onSelectObject?(selection: ModelSelection): void; inventory?: ModelInventory }) {
+export function ModelContentTimeline({ content, model, selection, selectionName, onSelectObject, inventory, viewRequest }: { content: ModelClipDraft; model: ModelClipEditor; selection?: ModelSelection; selectionName?: string; onSelectObject?(selection: ModelSelection): void; inventory?: ModelInventory; viewRequest?: { animationView?: ModelAnimationView } }) {
   const { editor, timeline, playback, context } = model
   const channels = modelChannels(model.previewLayer.model3d)
   const data = model.previewLayer.model3d
   const targetName = selectionName ?? modelSelectionName(data, selection) ?? '3D scene'
   const [channel, setChannel] = useState('selected')
-  const [view, setView] = useState<'timeline' | 'dope' | 'curve'>('timeline')
+  const [view, setView] = useState<ModelAnimationView>(viewRequest?.animationView ?? 'timeline')
+  useEffect(() => { if (viewRequest?.animationView) setView(viewRequest.animationView) }, [viewRequest])
   const { setSelectedKeys } = model
   useEffect(() => { setChannel('selected'); setSelectedKeys(new Set()) }, [selection?.instanceId, selection?.nodeId, setSelectedKeys])
   const targetPrefix = selection?.instanceId === PRIMITIVE_SELECTION_INSTANCE
