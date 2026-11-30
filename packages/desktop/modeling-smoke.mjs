@@ -73,6 +73,10 @@ async function exerciseDesktopModelMenus(application, page) {
   await expect(viewport.locator('canvas')).not.toHaveCSS('cursor', 'crosshair')
   await chooseCommand(page, 'Views', 'Top View')
   await expect(viewport.getByLabel('Current viewport view')).toHaveText('Top')
+  await expect(navigation.getByRole('link', { name: /^Help: 3D/ })).toHaveAttribute('href', /\/docs\/editor\/3d\/modeling$/)
+  await chooseCommand(page, 'Tools', 'Lasso Selection')
+  await expect(viewport.getByRole('button', { name: 'Lasso', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await chooseCommand(page, 'Tools', 'Rectangular Selection')
 
   const resize = width => application.evaluate(({ BrowserWindow }, value) => BrowserWindow.getAllWindows()[0].setContentSize(value, 1000), width)
   await resize(820)

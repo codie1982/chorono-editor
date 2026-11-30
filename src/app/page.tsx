@@ -807,7 +807,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
 
   /** Open the source in the current document, using the desktop workspace
    * when available and the existing overlay in the browser. */
-  const openProjectTexture = (asset: TextureSourceAsset) => {
+  const openProjectTexture = (asset?: TextureSourceAsset) => {
     if (detail.session || textureEditing || editor.isTransactionActive()) return
     if (desktop) changeDesktopWorkspace('texture')
     else handlePause()

@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { DesktopMenuSlot, editorMenuAction } from '@/components/desktop/DesktopMenuBar'
+import type { ToolbarMenuSection } from '@/components/TopToolbar/DropdownButton'
 import { MODEL_VIEWPORT_TOOLS, type ModelViewportTool } from '@/lib/model3d/inspection/viewportTools'
 import type { ToolbarMenuSection } from '@/components/TopToolbar/DropdownButton'
 import { usePanelOwnerDocument } from '@/components/ui/panelOwnerDocument'
@@ -70,7 +71,8 @@ export function ModelViewportToolbar({ menu, onMenu, edge, tool, tools, onTool, 
     {desktopCommands && <>
       <DesktopMenuSlot name="Create" sections={[{ label: 'Create panel', items: [editorMenuAction('Add 3D object…', () => onMenu('add'))] }, ...createSections]} />
       <DesktopMenuSlot name="Tools" sections={[...(modelingTools ?? []), { label: 'Viewport Tools', items: [
-        ...tools.map(item => editorMenuAction(item.label, () => onTool(item.id))),
+        ...tools.map(item => ({ ...editorMenuAction(item.label, () => onTool(item.id)), current: item.id === tool, shortcut: item.key })),
+        ...(onFrame ? [{ ...editorMenuAction('Frame Selection', onFrame), shortcut: 'Z' }] : []),
         editorMenuAction('Viewport settings…', () => onMenu('settings')),
       ] }]} />
       <DesktopMenuSlot name="Views" sections={[...viewSections, { label: 'Viewport Setup', items: [

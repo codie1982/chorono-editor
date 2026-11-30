@@ -15,7 +15,10 @@ import type { PolyEditSelection, PolySelectionMode } from '@/lib/model3d/modelin
 import { formatModelLength, fromModelMeters, modelMeasurement, type ModelMeasurementSettings } from '@/lib/model3d/measurement/modelMeasurement'
 import type { Model3DData } from '@/lib/model3d/types'
 
+import type { FaceMaterialAction } from './modelingToolSections'
 import styles from './ModelMeshInspector.module.css'
+
+const OBJECT_SURFACE = '@surface'
 
 /** View-local component selection and explicit editable-base conversion.
  * Measurements consume the same logical mesh as picking and raster output. */
@@ -23,7 +26,7 @@ export function ModelEditPolyPanel({ data, object, selection, onMode, onEdgePatt
   onTool, onSelectAll, onClear, extrusion, polyTools }: {
   extrusion: ReturnType<typeof useFaceExtrude>; polyTools: ReturnType<typeof usePolyEditTools>; data: Model3DData; object: PrimitiveObject; selection: PolyEditSelection
   onMode(mode: PolySelectionMode): void; onEdgePattern(action: EdgeSelectionAction): void; onExit(): void
-  onConvert(): void; onXray(value: boolean): void; onFaceMaterial(id: string): void
+  onConvert(): void; onXray(value: boolean): void; onFaceMaterial(action: FaceMaterialAction): void
   onTool(tool: MeshTool): void; onSelectAll(): void; onClear(): void
 }) {
   const active = extrusion.active || polyTools.active
@@ -106,7 +109,7 @@ export function ModelEditPolyPanel({ data, object, selection, onMode, onEdgePatt
 /** Show the selected faces' active local slots and assign a scene asset or
  * the object's implicit surface without changing the component selection. */
 function FaceMaterialControls({ data, object, faceIds, onAssign }: {
-  data: Model3DData; object: PrimitiveObject; faceIds: readonly string[]; onAssign(id: string): void
+  data: Model3DData; object: PrimitiveObject; faceIds: readonly string[]; onAssign(action: FaceMaterialAction): void
 }) {
   const assets = data.modeling?.materials
   const faceSlots = evaluatePolyObject(object).faceSlots
@@ -117,13 +120,16 @@ function FaceMaterialControls({ data, object, faceIds, onAssign }: {
   return <fieldset className={styles.settings}>
     <legend className="font-semibold">Face material</legend>
     <p aria-label="Current face material" className="text-slate-300">{name}</p>
-    <select aria-label="Assign face material" value="" onChange={event => onAssign(event.target.value)}
+    <select aria-label="Assign face material" value="" onChange={event => {
+      const id = event.target.value
+      onAssign(id === OBJECT_SURFACE ? { kind: 'surface' } : { kind: 'assign', id })
+    }}
       className={styles.select}>
       <option value="" disabled>Assign material…</option>
-      <option value="base">Object surface</option>
+      <option value={OBJECT_SURFACE}>Object surface</option>
       {Object.entries(assets ?? {}).map(([id, asset]) => <option key={id} value={id}>{asset.name}</option>)}
     </select>
-    <button type="button" onClick={() => onAssign('new')}
+    <button type="button" onClick={() => onAssign({ kind: 'new' })}
       className={styles.button}>New face material</button>
   </fieldset>
 }

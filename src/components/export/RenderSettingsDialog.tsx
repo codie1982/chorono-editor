@@ -214,7 +214,7 @@ export default function RenderSettingsDialog({ scene, assets, currentTimeMs, sel
       : intent === 'still' ? 'Render PNG' : 'Render PNG Sequence'
 
   return (
-    <BaseExportDialog title="Render Settings" helpTopic="export/sequence" onClose={onClose}
+    <BaseExportDialog title="Render Settings" helpTopic={integrated ? 'editor/desktop#render-a-2d-composition' : 'export/sequence'} onClose={onClose}
       closeDisabled={busy} maxWidth="max-w-lg" footer={<>
         <button type="button" onClick={busy ? operation.cancel : onClose} disabled={cancelling}
           className="min-h-11 rounded bg-gray-700 px-3 text-xs text-gray-200 hover:bg-gray-600 disabled:cursor-not-allowed disabled:opacity-50">

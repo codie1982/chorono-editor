@@ -14,6 +14,8 @@ import { gizmoAxisDelta, modelGizmoEdit, ModelViewportEditSession, type ModelVie
 import { ModelViewportToolbar, type ModelViewportMenu } from './ModelViewportToolbar'
 import type { ModelViewportLayoutControls } from './ModelViewportLayout'
 import type { ModelViewportPanePreferences } from './modelViewportPreferences'
+import { editorMenuAction } from '@/components/desktop/DesktopMenuBar'
+import type { ToolbarMenuSection } from '@/components/TopToolbar/DropdownButton'
 import { ModelSelectionControls, ModelSelectionRegion, type ModelSelectionStyle } from './ModelSelectionControls'
 import { SelectionRegionSession } from '@/components/canvas/interactions/SelectionRegionSession'
 import { selectionModeForModifiers, type SelectionMode, type SelectionRegion } from '@/lib/selection/selectionGesture'
@@ -83,7 +85,7 @@ const componentSelectionTools = MODEL_VIEWPORT_TOOLS.filter(({ id }) => id === '
 export function ModelViewport({ model, resource, lookup, selection, selections, isolated, onSelect, onSelectMany, pane, onPaneChange, controls, index, onUseView, workspace,
   onMeasurementChange, sourceDisabled, onSelectAll, onDeleteSelected, onOpenContextMenu, onOpenMeshContextMenu, onSelectAllComponents,
   addAssets, candidate, onCandidate, canAddPrimitive, canAddModel, canAddSceneObject, onCreated, onCreationActive, onAddModel, onAddCamera, onAddLight, editSelection, onEditPick, onExitEditMode, outputAspect = 1,
-  desktop, desktopSceneTools, toolsHost, modelingContext, contextLabel, rigView, rigInstanceId, rigPreview, nativeRig, uvPreview, uvSelection, uvGizmo, surfacePaint, textureFacePick, weightPaint }: {
+  desktop, desktopSceneTools, toolsHost, modelingContext, modelingMenu, contextLabel, rigView, rigInstanceId, rigPreview, nativeRig, uvPreview, uvSelection, uvGizmo, surfacePaint, textureFacePick, weightPaint }: {
   desktop?: boolean; toolsHost?: HTMLDivElement | null; pane: ModelViewportPanePreferences; onPaneChange(patch: Partial<ModelViewportPanePreferences>): void
   desktopSceneTools?: ToolbarMenuSection
   controls: ModelViewportLayoutControls; index: number
@@ -103,6 +105,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   editSelection?: PolyEditSelection; onEditPick?(ids: readonly string[], mode: SelectionMode): void
   onExitEditMode?(): void
   modelingContext?: ModelingContextControls
+  modelingMenu?: readonly ToolbarMenuSection[]
   contextLabel?: string
   rigView?: boolean
   rigInstanceId?: string
@@ -350,6 +353,28 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
     if (!tools.some(item => item.id === next)) return
     creation.cancel(); gesture.current?.cancel(); gesture.current = null; setTool(next); host.current?.focus({ preventScroll: true })
   }
+  /** Route the menu and keyboard command through the current viewport selection owner. */
+  const selectAllInViewport = () => {
+    if (uvSelection?.picking) { uvSelection.onPick(uvComponentIds(uvSelection.topology, uvSelection.mode), 'replace'); return }
+    if (uvPreview) return
+    if (editSelection) onSelectAllComponents()
+    else onSelectAll()
+  }
+  const modelingSelectionSection: ToolbarMenuSection = { label: 'Selection', items: [
+    { ...editorMenuAction('Select All', selectAllInViewport, sourceDisabled), shortcut: 'Ctrl/⌘ A' },
+    editorMenuAction('Select None', () => {
+      if (editSelection && editSelection.mode !== 'object') onEditPick?.([], 'replace')
+      else onSelect(undefined)
+    }, sourceDisabled),
+    ...(!editSelection ? [
+      ...([['box', 'Rectangular Selection'], ['circle', 'Circular Selection'], ['lasso', 'Lasso Selection']] as const).map(([style, label]) => ({
+        ...editorMenuAction(label, () => { chooseTool('select'); setSelectionStyle(style) }), current: selectionStyle === style,
+      })),
+      ...([['inside', 'Window Selection'], ['touching', 'Crossing Selection']] as const).map(([mode, label]) => ({
+        ...editorMenuAction(label, () => { chooseTool('select'); setContainment(mode) }), current: containment === mode,
+      })),
+    ] : []),
+  ] }
   const transformTool: ModelTransformTool | null = vertexGizmoIds?.length ? 'move' : tool === 'move' || tool === 'rotate' ? tool : tool === 'scale'
     ? selectedSceneObject?.kind === 'camera' && selectedSceneObject.aim === 'free' ? null : 'scale' : tool === 'select' ? 'move' : null
   const primitive = selection?.instanceId === PRIMITIVE_SELECTION_INSTANCE || selection?.instanceId === SHAPE_SELECTION_INSTANCE
@@ -457,7 +482,11 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   const editMesh = nativeRig?.loopMesh ?? (editObject && objectMeshSnapshot(editObject))
   return <section aria-label={`3D viewport ${index + 1}`} className={styles.viewport} data-edge={pane.toolbar} data-active={controls.active}>
     <ModelViewportToolbar menu={menu} onMenu={setMenu} edge={pane.toolbar} tool={tool} tools={tools} onTool={chooseTool} add={addMenu} settings={settingsPanel}
-      desktopCommands={!!desktop && controls.active && controls.visible} modelingTools={desktopSceneTools ? [...modelingTools, desktopSceneTools] : modelingTools}
+      desktopCommands={!!desktop && controls.active && controls.visible} modelingTools={[
+        ...modelingTools,
+        ...(modelingContext && modelingMenu && !sourceDisabled ? [...modelingMenu, modelingSelectionSection] : []),
+        ...(desktopSceneTools ? [desktopSceneTools] : []),
+      ]}
       createSections={createSections} viewSections={[{ label: 'View Orientation', items: contextActions().view.items.filter(item => item.kind === 'action') }]}
       onFrame={(modelingContext || inspectionTask) && resource?.inspector ? () => frame() : undefined}
       selectionControls={!inspectionTask && tool === 'select' && <ModelSelectionControls style={selectionStyle} onStyle={setSelectionStyle}
@@ -497,12 +526,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
           if (!editSelection && !modelingContext.arrayReason) openArray('array')
           return
         }
-        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); if (uvSelection?.picking) { uvSelection.onPick(uvComponentIds(uvSelection.topology, uvSelection.mode), 'replace'); return }
-          if (uvPreview) return
-          if (editSelection) onSelectAllComponents()
-          else onSelectAll()
-          return
-        }
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); selectAllInViewport(); return }
         if ((e.key === 'Delete' || e.key === 'Backspace') && !sourceDisabled && selections.length) { e.preventDefault(); if (!editSelection && !uvPicking && !textureFaceTool) onDeleteSelected(); return }
         if (e.key === 'ContextMenu' || e.shiftKey && e.key === 'F10') {
           e.preventDefault()

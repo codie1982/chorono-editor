@@ -4,7 +4,12 @@ import { createPortal } from 'react-dom'
 import { usePanelOwnerDocument } from '@/components/ui/panelOwnerDocument'
 import type { MenuActionItem } from '@/components/ui/ContextMenu'
 
-export interface ToolbarMenuSection { label: string; items: readonly MenuActionItem[] }
+/** A toolbar action can indicate the current choice and distinguish identically named assets. */
+export interface ToolbarMenuItem extends MenuActionItem {
+  id?: string
+  current?: boolean
+}
+export interface ToolbarMenuSection { label: string; items: readonly ToolbarMenuItem[] }
 
 interface PrimaryAction {
   /** A short click or Enter/Space invokes this action; a 400 ms hold opens options. */
@@ -119,10 +124,13 @@ export default function DropdownButton({ label, sections, status, primaryAction,
       }}>
       {sections.filter(section => section.items.length).map((section, index) => <div key={section.label} role="group" aria-label={section.label} className={index ? 'border-t border-gray-700 mt-1 pt-1' : ''}>
         <div className="px-3 py-1 text-[10px] uppercase tracking-wider text-gray-400">{section.label}</div>
-        {section.items.map(item => <button key={item.label} type="button" role="menuitem" tabIndex={-1} disabled={item.disabled} title={item.disabledReason}
-          className="block w-full min-h-9 px-3 py-2 text-left text-xs text-gray-100 hover:bg-blue-700 focus:bg-blue-700 focus:outline-none disabled:text-gray-500 disabled:hover:bg-transparent"
-          onClick={() => { setOpen(false); trigger.current?.focus(); item.onSelect() }}><span>{item.label}</span>
-          {item.shortcut && <span aria-hidden="true" className="float-right ml-3 font-mono text-[10px] text-slate-400">{item.shortcut}</span>}</button>)}
+        {section.items.map(item => <button key={item.id ?? item.label} type="button" role="menuitem" tabIndex={-1} disabled={item.disabled}
+          aria-current={item.current || undefined} title={item.disabledReason}
+          className="flex w-full min-h-9 items-center justify-between gap-3 px-3 py-2 text-left text-xs text-gray-100 hover:bg-blue-700 focus:bg-blue-700 focus:outline-none disabled:text-gray-500 disabled:hover:bg-transparent"
+          onClick={() => { setOpen(false); trigger.current?.focus(); item.onSelect() }}>
+          <span className="min-w-0 break-words">{item.label}</span>
+          {(item.current || item.shortcut) && <span aria-hidden="true" className="shrink-0">{[item.current ? '✓' : undefined, item.shortcut].filter(Boolean).join('  ')}</span>}
+        </button>)}
       </div>)}
       {status && <p className="mx-3 mt-2 border-t border-gray-700 pt-2 pb-1 text-[11px] leading-relaxed text-gray-400 whitespace-pre-line break-words" role="status">{status}</p>}
     </div>, doc.body)}

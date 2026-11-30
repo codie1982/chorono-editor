@@ -1,6 +1,7 @@
 'use client'
 import { Fragment, useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { DocumentationHelp } from '@/components/help/DocumentationHelp'
 import { modelWorkspaces, type ModelWorkspace } from './modelWorkspaces'
 import styles from '../ItemDetailWorkspace.module.css'
 
@@ -13,6 +14,7 @@ export function ModelWorkspaceNavigation({ workspace, onWorkspace, onToolsHost, 
   const [host, setHost] = useState<HTMLElement | null>(null)
   useEffect(() => { setHost(document.getElementById('model-detail-toolbar')) }, [])
   const workspaces = modelWorkspaces.filter(item => item.id !== 'simulation' || simulationAvailable)
+  const helpTopic = modelWorkspaces.find(item => item.id === workspace)?.helpTopic ?? 'editor/3d'
   const navigation = <nav className={host ? styles.modelHeaderNavigation : styles.modelInlineNavigation} aria-label="3D workspace · Beta">
     <span className={styles.modelBetaLabel}>3D <span>Beta</span></span>
     <select aria-label="3D workspace" className={styles.modelWorkspaceChooser} value={workspace}
@@ -24,6 +26,7 @@ export function ModelWorkspaceNavigation({ workspace, onWorkspace, onToolsHost, 
         aria-current={workspace === item.id ? 'page' : undefined} onClick={() => onWorkspace(item.id)}>{item.label}</button>
       {item.id === 'modeling' && workspace === item.id && <div ref={onToolsHost} className={styles.modelHeaderTools} role="group" aria-label="3D modeling tools" />}
     </Fragment>)}
+    <DocumentationHelp topic={helpTopic} compact />
   </nav>
   return host ? createPortal(navigation, host) : navigation
 }

@@ -104,6 +104,7 @@ import { ModelContentTimeline, type ModelAnimationView } from './ModelContentTim
 import { ModelPanelDock } from './model3d/ModelPanelDock'
 import { ModelMeshInspectorTabs, type ModelMeshInspectorTab } from './model3d/ModelMeshInspectorTabs'
 import { ModelEditPolyPanel } from './model3d/ModelEditPolyPanel'
+import { modelingToolSections, type FaceMaterialAction } from './model3d/modelingToolSections'
 import { ModelAnimationKeyProvider } from './model3d/ModelAnimationKeyContext'
 import { modelChannels } from '@/lib/model3d/animation/modelChannels'
 import { makeKeyframeLayerSnapshotCmd } from '@/lib/editor/commands-keyframe'
@@ -1066,6 +1067,12 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
       setMaterialId(result.slotId)
     } catch (failure) { model.setError(failure instanceof Error ? failure.message : String(failure)) }
   }
+  /** Only the live polygon edit session may route a face assignment to the draft. */
+  const assignSelectedFaceMaterial = (action: FaceMaterialAction) => {
+    if (workspace !== 'modeling' || !editSelection?.ids.length || editSelection.mode !== 'polygon' || editSelection.objectId !== selectedPrimitive?.id
+      || meshEditReason(selectedPrimitive, selections.length)) return
+    assignPrimitiveMaterial({ faceIds: editSelection.ids }, action.kind, action.kind === 'assign' ? action.id : undefined)
+  }
   /** Remember node selection only for its owning material slot. */
   const selectMaterialNode = (node?: MaterialNodeSelection) =>
     setMaterialNode(node && materialTarget ? { target: materialTarget.keyRoot, node } : undefined)
@@ -1363,6 +1370,15 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
           model.change('Clear joint offset', scene => clearModelJointOffset(scene, instanceId, selectedJoint.id))
         } : undefined} />}
   </ModelRigInspector> : taskInspector[workspace]
+  const modelingContext = workspace === 'modeling' ? {
+    activeObject, editingLocked: extrusion.active || polyTools.active || modifierTool.active, unavailable: meshEditReason(selectedNativeMesh, selections.length), onSelectComponent: changeEditMode,
+    duplicateReason: duplicateReason(selections), onDuplicate: () => duplicateObjects(selections),
+    referenceCloneReason: referenceCloneReason(selections), onReferenceClone: () => duplicateObjects(selections, 'reference'),
+    arrayReason: arrayReason(selections), arrayObjectIds: selections.map(target => target.nodeId), onArray: arrayObjects,
+    onEdit: (editing: boolean) => editing ? enterMeshEdit(selectedPrimitive, selections.length) : setEditSelection(null),
+  } : undefined
+  const modelingMenu = desktop && modelingContext
+    ? modelingToolSections(modelingContext, editSelection, modelingMaterials, assignSelectedFaceMaterial) : undefined
   const registry = makeRegistry([
     { id: 'atlas', title: 'UV Layout', render: () => <ModelUvAtlas layout={uvLayout} mesh={uvMesh} imported={importedUv} channel={displayedChannel} pointId={uvPointId}
       selectedFaces={projection.selected} topology={displayedTopology} selection={uvSelection}
@@ -1460,13 +1476,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
         onEditPick={loopTool.draft ? loopTool.pick : selectPoly}
         onExitEditMode={loopTool.draft ? loopTool.cancel : () => setEditSelection(null)}
         onOpenMeshContextMenu={openMeshContextMenu} onSelectAllComponents={selectAllComponents}
-        modelingContext={workspace === 'modeling' ? {
-          activeObject, editingLocked: extrusion.active || polyTools.active || modifierTool.active, unavailable: meshEditReason(selectedNativeMesh, selections.length), onSelectComponent: changeEditMode,
-          duplicateReason: duplicateReason(selections), onDuplicate: () => duplicateObjects(selections),
-          referenceCloneReason: referenceCloneReason(selections), onReferenceClone: () => duplicateObjects(selections, 'reference'),
-          arrayReason: arrayReason(selections), arrayObjectIds: selections.map(target => target.nodeId), onArray: arrayObjects,
-          onEdit: editing => editing ? enterMeshEdit(selectedPrimitive, selections.length) : setEditSelection(null),
-        } : undefined}
+        modelingContext={modelingContext} modelingMenu={modelingMenu}
         onOpenContextMenu={(target, x, y, anchor, actions) => openContextMenu(target, undefined, x, y, undefined, anchor, actions)}
         pane={pane} onPaneChange={onPaneChange} controls={controls} index={index} workspace={workspace} sourceDisabled={creationOwner !== undefined && creationOwner !== index || stale || !!projection.data || extrusion.active || polyTools.active || modifierTool.active || nativeRigPreview.active || importedSkin.preview.active || !!loopTool.draft} uvPreview={modifierTool.data ?? polyTools.data ?? extrusion.data ?? projection.data} uvSelection={uvViewportSelection}
         uvGizmo={projectionScope && projection.frame.space === 'gizmo' ? { frame: projection.frame,
@@ -1556,8 +1566,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
               }} onXray={xray => setEditSelection({ ...editSelection, xray })}
               onMode={changeEditMode} onEdgePattern={selectEdgePattern} onExit={() => setEditSelection(null)}
               onTool={startMeshTool} onSelectAll={selectAllComponents} onClear={() => selectPoly([], 'replace')}
-              onFaceMaterial={id => assignPrimitiveMaterial({ faceIds: editSelection.ids }, id === 'base' ? 'surface' : id === 'new' ? 'new' : 'assign',
-                id === 'new' ? undefined : id)} />
+              onFaceMaterial={assignSelectedFaceMaterial} />
           </> : <>
           {workspace === 'render' && <ModelRenderPanel data={data} resource={primary} lookup={lookup} onChange={change} disabled={stale} />}
           {!!groups.length && <SchemaPanel layer={model.previewLayer} groups={groups} onLayerChange={model.updateLayer}

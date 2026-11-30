@@ -47,7 +47,9 @@ export function LottieExportDialog({scene,format='json',selectedTimelineId,docum
     },setError,afterEffects?'after-effects':packed?'dotlottie':'lottie-json')
   }
   const button='min-h-11 rounded px-3 text-xs font-medium focus-visible:outline focus-visible:outline-blue-400 disabled:opacity-50'
-  return <BaseExportDialog title={title} helpTopic="export/runtime-json" onClose={onClose} closeDisabled={operation.busy} footer={<>
+  const helpTopic = afterEffects ? 'export/editable-animation#transfer-an-after-effects-composition'
+    : 'export/editable-animation#exchange-lottie-json-and-dotlottie'
+  return <BaseExportDialog title={title} helpTopic={helpTopic} onClose={onClose} closeDisabled={operation.busy} footer={<>
     <button type="button" onClick={operation.busy?operation.cancel:onClose} disabled={operation.cancelling} className={`${button} bg-gray-700 text-white`}>Cancel</button>
     <button type="button" onClick={download} disabled={operation.busy} className={`${button} bg-blue-600 text-white`}>
       {operation.busy?'Preparing…':afterEffects?'Export package':packed?'Export .lottie':'Export JSON'}

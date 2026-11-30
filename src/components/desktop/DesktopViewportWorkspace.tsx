@@ -2,6 +2,7 @@
 
 import type { ReactNode } from 'react'
 import type { Layer } from '@/lib/types'
+import { DocumentationHelp } from '@/components/help/DocumentationHelp'
 import { DesktopViewportGallery, type ViewportGalleryProps } from './DesktopViewportGallery'
 
 type ModelItem = Pick<Layer, 'id' | 'name'>
@@ -19,7 +20,10 @@ export function DesktopViewportWorkspace({ gallery, projectTree, onNewProject, m
     <div className="desktop-workspace-gallery min-w-0 flex-1 overflow-auto px-5 py-6 sm:px-8">
       <div className="mx-auto max-w-5xl">
         <div className="desktop-project-column-title mb-4">
-          <h1 id="desktop-workspace-viewports" className="text-xl font-semibold">{gallery.kind === '2d' ? '2D' : '3D'} Viewports</h1>
+          <div className="flex items-center gap-2">
+            <h1 id="desktop-workspace-viewports" className="text-xl font-semibold">{gallery.kind === '2d' ? '2D' : '3D'} Viewports</h1>
+            {modelTools && <DocumentationHelp topic="editor/3d" compact />}
+          </div>
           <div className="flex flex-wrap justify-end gap-2">
             {modelTools && <button type="button" className="desktop-project-button" disabled={gallery.busy}
               onClick={modelTools.onImport}>Open GLB / glTF</button>}
