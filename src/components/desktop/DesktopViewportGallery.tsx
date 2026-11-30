@@ -52,15 +52,15 @@ function ViewportTile({ scene, gallery }: { scene: ViewportCard; gallery: Viewpo
 
 /** Shared keyboard-operable scene cards. The 2D workspace can use columns
  * with variable heights while Home and Modeling use equal tiles. */
-export function DesktopViewportGallery(props: ViewportGalleryProps) {
+export function DesktopViewportGallery(props: ViewportGalleryProps & { showNewCard?: boolean }) {
   const label = props.kind === '2d' ? '2D' : '3D'
   return <ul className="desktop-viewport-grid" data-layout={props.layout ?? 'grid'} aria-label={props.kind === '2d' ? 'Project 2D viewports' : 'Project 3D scenes'}>
     {props.scenes.map(scene => <ViewportTile key={scene.id} scene={scene} gallery={props} />)}
-    <li>
+    {props.showNewCard !== false && <li>
       <button type="button" className="desktop-viewport-new"
         disabled={props.busy || props.createDisabled} onClick={props.onNew}>
         <WelcomeIcon name="plus" size={24} /><span>New {label} viewport</span>
       </button>
-    </li>
+    </li>}
   </ul>
 }

@@ -6003,8 +6003,11 @@ async function exerciseViewportMosaic(application, page) {
     ['Splash screen', 'appsplash', '#253D75'],
     ['Vertical cut', 'story', '#944C3D'],
   ]
+  const createViewport = page.getByRole('region', { name: '2D Viewports', exact: true })
+    .getByRole('button', { name: 'New 2D Viewport', exact: true })
   for (const [name, preset, color] of fixtures) {
-    await chooseCommand(page, 'File', 'New 2D Viewport…')
+    await page.getByRole('button', { name: 'Viewports', exact: true }).click()
+    await createViewport.click()
     const nameDialog = page.getByRole('dialog', { name: 'New 2D scene', exact: true })
     await nameDialog.getByRole('textbox', { name: 'Scene name' }).fill(name)
     await nameDialog.getByRole('button', { name: 'Create scene' }).click()
@@ -6023,7 +6026,8 @@ async function exerciseViewportMosaic(application, page) {
   const grid = layout.getByRole('button', { name: 'Grid', exact: true })
   const gallery = page.getByRole('list', { name: 'Project 2D viewports' })
   assert.equal(await mosaic.getAttribute('aria-pressed'), 'true')
-  assert.equal(await gallery.getByRole('listitem').count(), 7)
+  assert.equal(await gallery.getByRole('listitem').count(), 6)
+  assert.equal(await gallery.getByRole('button', { name: 'New 2D Viewport', exact: true }).count(), 0)
   await gallery.getByRole('button', { name: 'Vertical cut', exact: true }).locator('img').evaluate(image => image.decode())
 
   for (const [width, height] of [[1440, 900], [1280, 800], [820, 560]]) {
@@ -6035,6 +6039,9 @@ async function exerciseViewportMosaic(application, page) {
       })
       return { cards, horizontalOverflow: element.scrollWidth > element.clientWidth }
     })
+    const create = await createViewport.boundingBox()
+    assert.ok(create.width > 2 * create.height)
+    assert.ok(create.y + create.height <= Math.min(...measures.cards.map(card => card.top)))
     const columns = new Set(measures.cards.map(card => card.x)).size
     assert.ok(columns >= 2 && columns < measures.cards.length)
     assert.ok(new Set(measures.cards.map(card => Math.round(card.height))).size > 2)

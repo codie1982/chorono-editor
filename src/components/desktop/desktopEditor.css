@@ -353,7 +353,6 @@
 .desktop-viewport-grid[data-layout='mosaic'] > li { break-inside: avoid; aspect-ratio: auto; margin-block-end: 12px; }
 .desktop-viewport-grid[data-layout='mosaic'] .desktop-viewport-open { display: block; height: auto; }
 .desktop-viewport-grid[data-layout='mosaic'] .desktop-viewport-image { min-height: 64px; max-height: 440px; }
-.desktop-viewport-grid[data-layout='mosaic'] .desktop-viewport-new { min-height: 108px; }
 .desktop-recent-row { display: flex; align-items: center; gap: 3px; min-width: 0; }
 .desktop-recent-row .desktop-project-card { flex: 1; min-width: 0; }
 .desktop-project-more { display: grid; place-items: center; min-width: 30px; min-height: 32px; }
