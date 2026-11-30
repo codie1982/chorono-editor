@@ -1,11 +1,13 @@
 import type { ChronoScene } from '../../types'
-import { initHistory, type HistoryState } from '../history'
+import { historyScenes, initHistory, type HistoryState } from '../history'
 import { encodeHistory, decodeHistory, type HistoryGraph } from '../history/HistoryGraph'
 import { HistorySourceView } from '../history/HistorySourceView'
 import { validSessionId } from './sessionIdentity'
+import { decodeProject2DWorkspace, encodeProject2DWorkspace, type Project2DWorkspaceData } from './Project2DWorkspaceData'
 
 export interface SessionMedia { key: string; presentAssetIndex?: number; dataUrl?: string }
-export interface EditorSessionData { version: 1; sessionId: string; history: HistoryGraph; media?: SessionMedia[] }
+export type EditorSessionData = { sessionId: string; history: HistoryGraph; media?: SessionMedia[] } &
+  ({ version: 1 } | { version: 2; workspace2D: Project2DWorkspaceData })
 export type SessionProject = ChronoScene & { editorSession: EditorSessionData }
 
 /** Data-only project envelope, compatible with current scene readers. Metadata
@@ -13,7 +15,9 @@ export type SessionProject = ChronoScene & { editorSession: EditorSessionData }
  * history-only assets; current source assets remain normal portable data URLs. */
 export function makeSessionProject(history: HistoryState, sessionId: string, media?: SessionMedia[]): SessionProject {
   if (!validSessionId(sessionId)) throw new Error('Invalid project session ID.')
-  return { ...new HistorySourceView().get(history.present), editorSession: { version: 1, sessionId, history: encodeHistory(history), ...(media?.length ? { media } : {}) } }
+  return { ...new HistorySourceView().get(history.present), editorSession: {
+    ...(history.workspace2D ? { version: 2 as const, workspace2D: encodeProject2DWorkspace(history.workspace2D) } : { version: 1 as const }),
+    sessionId, history: encodeHistory(history), ...(media?.length ? { media } : {}) } }
 }
 
 /** Open old source-only projects or a saved workspace without running commands.
@@ -23,8 +27,9 @@ export function readSessionProject(input: ChronoScene): { history: HistoryState;
   const metadata = (input as Partial<SessionProject>).editorSession
   const present = new HistorySourceView().get(input)
   if (metadata === undefined) return { history: initHistory(present), droppedSteps: 0 }
-  if (!metadata || metadata.version !== 1 || !validSessionId(metadata.sessionId)) throw new Error('Unsupported project session metadata.')
+  if (!metadata || ![1, 2].includes(metadata.version) || !validSessionId(metadata.sessionId)) throw new Error('Unsupported project session metadata.')
   const history = decodeHistory(present, metadata.history)
+  if (metadata.version === 2) history.workspace2D = decodeProject2DWorkspace(metadata.workspace2D)
   const urls = new Map<string, string>()
   if (metadata.media) {
     if (!Array.isArray(metadata.media) || metadata.media.length > 500) throw new Error('Invalid session media table.')
@@ -36,7 +41,7 @@ export function readSessionProject(input: ChronoScene): { history: HistoryState;
       urls.set(item.key, url)
     }
   }
-  for (const scene of [history.present, ...history.past, ...history.future]) for (const asset of scene.assets) {
+  for (const scene of historyScenes(history)) for (const asset of scene.assets) {
       const mapped = urls.get(asset.url)
       if (mapped) asset.url = mapped
       else if (asset.url.startsWith('chorono-session-media:')) throw new Error('Missing historical session media.')
@@ -48,6 +53,9 @@ export function readSessionProject(input: ChronoScene): { history: HistoryState;
  * Stable URLs are deduplicated; descriptors are borrowed and never mutated. */
 export function historyAssets(history: HistoryState): ChronoScene['assets'] {
   const byUrl = new Map<string, ChronoScene['assets'][number]>()
-  for (const scene of [history.present, ...history.past, ...history.future]) for (const asset of scene.assets) if (!byUrl.has(asset.url)) byUrl.set(asset.url, asset)
+  const arrays = new Set(historyScenes(history).map(scene => scene.assets))
+  arrays.forEach(assets => {
+    for (const asset of assets) if (!byUrl.has(asset.url)) byUrl.set(asset.url, asset)
+  })
   return Array.from(byUrl.values())
 }

@@ -1,6 +1,6 @@
 import type { HistoryState } from '../history'
 import { HistorySourceView } from '../history/HistorySourceView'
-import { encodeHistory } from '../history/HistoryGraph'
+import { encodeCompleteHistory, encodeProject2DWorkspace } from './Project2DWorkspaceData'
 import { historyAssets, type SessionMedia, type SessionProject } from './SessionProject'
 import { portableSceneInScope } from '../../export/portable/PortableSceneOutput'
 import type { OutputScope } from '../../export/resources'
@@ -35,9 +35,11 @@ export async function sessionProjectInScope(history: HistoryState, sessionId: st
     const index = current.assets.findIndex(item => item.url === asset.url)
     return index >= 0 ? { key: tokens.get(asset.url)!, presentAssetIndex: index } : { key: tokens.get(asset.url)!, dataUrl: converted.get(asset.url)! }
   })
-  const graph = encodeHistory(tokenHistory)
-  if (graph.past.length !== history.past.length || graph.future.length !== history.future.length) throw new RangeError('Portable history exceeds its graph budget. Keep a local recovery checkpoint and reduce history before exporting.')
+  const graph = encodeCompleteHistory(tokenHistory)
+  const format = history.workspace2D
+    ? { version: 2 as const, workspace2D: encodeProject2DWorkspace(history.workspace2D, view) }
+    : { version: 1 as const }
   const present = { ...source, assets: source.assets.map((asset, index) => tokens.has(current.assets[index].url) ? { ...asset, url: converted.get(current.assets[index].url)! } : asset) }
   scope.check(signal)
-  return { ...present, editorSession: { version: 1, sessionId, history: graph, ...(media.length ? { media } : {}) } }
+  return { ...present, editorSession: { ...format, sessionId, history: graph, ...(media.length ? { media } : {}) } }
 }

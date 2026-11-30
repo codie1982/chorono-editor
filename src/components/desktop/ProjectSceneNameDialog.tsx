@@ -4,9 +4,10 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 
 /** Name a new or existing project scene in its own keyboard focus scope.
  * The owner validates against the current project at submission. */
-export function ProjectSceneNameDialog({ initialName, rename, onClose, onSubmit }: {
+export function ProjectSceneNameDialog({ initialName, rename, kind = '3D', onClose, onSubmit }: {
   initialName: string
   rename: boolean
+  kind?: '2D' | '3D'
   onClose(): void
   onSubmit(value: string): string | undefined
 }) {
@@ -30,7 +31,7 @@ export function ProjectSceneNameDialog({ initialName, rename, onClose, onSubmit 
     if (failure) { setError(failure); input.current?.focus() }
     else onClose()
   }
-  const title = rename ? 'Rename 3D scene' : 'New 3D scene'
+  const title = `${rename ? 'Rename' : 'New'} ${kind} scene`
   return <dialog ref={dialog} className="desktop-project-center desktop-scene-name" aria-label={title}
     onCancel={event => { event.preventDefault(); onClose() }} onKeyDown={event => event.stopPropagation()}>
     <form onSubmit={submit}>

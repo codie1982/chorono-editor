@@ -5711,6 +5711,96 @@ async function exerciseFolderProject(application, page, profile, screenshot) {
   console.log('Folder project, asset library, render/runtime output and local version restore verified.')
 }
 
+/** Drive two native project scenes through the same Project tree, layers,
+ * Timeline, Undo and File commands available in the packaged desktop editor. */
+async function exerciseProject2DScenes(application, page, profile) {
+  const center = page.getByRole('dialog', { name: 'Chorono Projects' })
+  const destination = await realpath(profile)
+  await application.evaluate(({ dialog }, folder) => {
+    const show = dialog.showOpenDialog
+    dialog.showOpenDialog = async () => {
+      dialog.showOpenDialog = show
+      return { canceled: false, filePaths: [folder] }
+    }
+  }, destination)
+  await center.getByRole('button', { name: 'Choose Folder…' }).click()
+  await center.getByText(destination, { exact: true }).waitFor()
+  await center.getByRole('textbox', { name: 'Project name' }).fill('Opening')
+  await center.getByRole('button', { name: 'Create Project', exact: true }).click()
+  await center.waitFor({ state: 'hidden' })
+
+  const tree = page.getByRole('region', { name: 'Project tree' })
+  const timeline = page.getByRole('tree', { name: 'Timeline layer hierarchy' })
+  const opening = tree.getByRole('button', { name: 'Opening', exact: true })
+  await opening.waitFor()
+  assert.equal(await opening.getAttribute('aria-current'), 'true')
+
+  await chooseCommand(page, 'Create', 'Text')
+  const first = timeline.getByRole('treeitem', { name: /^Text [0-9]+$/ })
+  await first.waitFor()
+  const firstName = await first.getAttribute('aria-label')
+  await first.getByRole('button', { name: `Layer actions for ${firstName}` }).click()
+  await page.getByRole('menuitem', { name: 'Add to Timeline', exact: true }).click()
+  await first.getByRole('combobox', { name: `Add animation to ${firstName}` }).selectOption('transform.rotationDeg')
+
+  await tree.getByRole('button', { name: 'New 2D scene…', exact: true }).click()
+  const nameDialog = page.getByRole('dialog', { name: 'New 2D scene' })
+  await nameDialog.getByRole('textbox', { name: 'Scene name' }).fill('Ending')
+  await nameDialog.getByRole('button', { name: 'Create scene' }).click()
+  const ending = tree.getByRole('button', { name: 'Ending', exact: true })
+  await ending.waitFor()
+  assert.equal(await ending.getAttribute('aria-current'), 'true')
+  assert.equal(await first.count(), 0)
+  await chooseCommand(page, 'Create', 'Text')
+  const second = timeline.getByRole('treeitem', { name: /^Text [0-9]+$/ })
+  await second.waitFor()
+  const secondName = await second.getAttribute('aria-label')
+  assert.notEqual(secondName, firstName)
+
+  await opening.press('Enter')
+  await timeline.getByRole('treeitem', { name: firstName, exact: true }).waitFor()
+  assert.equal(await timeline.getByRole('treeitem', { name: secondName, exact: true }).count(), 0)
+  await ending.dblclick()
+  await timeline.getByRole('treeitem', { name: secondName, exact: true }).waitFor()
+  await chooseCommand(page, 'Edit', 'Undo')
+  await timeline.getByRole('treeitem', { name: secondName, exact: true }).waitFor({ state: 'hidden' })
+
+  await chooseCommand(page, 'File', 'Save Project Version')
+  const folder = join(destination, 'Opening')
+  const saved = await waitForArtifact(join(folder, 'versions'), /[.]chorono[.]json$/, data => JSON.parse(data.toString()))
+  assert.equal(saved.composition.id, 'Ending')
+  assert.equal(saved.layers.length, 0)
+  assert.equal(saved.editorSession.history.future.length, 1)
+  const inactive = saved.editorSession.workspace2D.scenes.find(entry => entry.id === 'main')
+  assert.equal(inactive.present.composition.id, 'Opening')
+  assert.equal(inactive.present.layers[0].name, firstName)
+  assert.match(inactive.present.timelines[0].tracks[0].target, /rotationDeg$/)
+  assert.ok(inactive.history.past.length >= 2)
+  return { destination, firstName, secondName }
+}
+
+/** Reopen the actual saved project in a fresh profile, then check both histories. */
+async function reopenProject2DScenes(application, page, { destination, firstName, secondName }) {
+  await application.evaluate(({ dialog }, folder) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] })
+  }, join(destination, 'Opening'))
+  await page.getByRole('dialog', { name: 'Chorono Projects' }).getByRole('button', { name: 'Open Project Folder…' }).click()
+  const tree = page.getByRole('region', { name: 'Project tree' })
+  const timeline = page.getByRole('tree', { name: 'Timeline layer hierarchy' })
+  await tree.getByRole('button', { name: 'Ending', exact: true }).waitFor()
+  assert.equal(await tree.getByRole('button', { name: 'Ending', exact: true }).getAttribute('aria-current'), 'true')
+  await chooseCommand(page, 'Edit', 'Redo')
+  await timeline.getByRole('treeitem', { name: secondName, exact: true }).waitFor()
+  await tree.getByRole('button', { name: 'Opening', exact: true }).press('Enter')
+  await timeline.getByRole('treeitem', { name: firstName, exact: true }).waitFor()
+  await tree.getByRole('button', { name: 'Ending', exact: true }).press('F2')
+  const rename = page.getByRole('dialog', { name: 'Rename 2D scene' })
+  await rename.getByRole('textbox', { name: 'Scene name' }).fill('Finale')
+  await rename.getByRole('button', { name: 'Rename scene' }).click()
+  await tree.getByRole('button', { name: 'Finale', exact: true }).waitFor()
+  assert.equal(await tree.getByRole('button', { name: 'Opening', exact: true }).getAttribute('aria-current'), 'true')
+}
+
 /** Reserve an OS-assigned loopback port until launching the isolated test app. */
 async function smokePort() {
   const server = createServer()
@@ -5742,6 +5832,24 @@ async function smoke() {
     assert.equal(await page.evaluate(() => typeof require), 'undefined')
     origin = new URL(page.url()).origin
     assert.equal((await fetch(origin)).status, 403)
+
+    if (process.argv.includes('--2d-scenes')) {
+      const fixture = await exerciseProject2DScenes(application, page, profile)
+      await application.close()
+      application = undefined
+      const reopenedProfile = join(profile, 'reopened-profile')
+      await mkdir(reopenedProfile)
+      application = await electron.launch({ ...launchOptions, args: [`--user-data-dir=${reopenedProfile}`] })
+      const reopened = await application.firstWindow()
+      reopened.setDefaultTimeout(12_000)
+      await reopenProject2DScenes(application, reopened, fixture)
+      if (process.argv.includes('--screenshot')) await reopened.screenshot({ path: join(desktopOutput, 'project-2d-scenes.png') })
+      await application.close()
+      application = undefined
+      await assert.rejects(fetch(origin, { signal: AbortSignal.timeout(2000) }))
+      console.log('Project 2D scenes, Timeline isolation, folder reopen and independent Undo/Redo verified.')
+      return
+    }
 
     await page.getByRole('button', { name: 'Open editor', exact: true }).click()
     if (process.argv.includes('--simulation')) {

@@ -1,11 +1,12 @@
 'use client'
+import type { Project2DWorkspace } from '@/lib/editor/session/Project2DWorkspace'
 import { assertSceneModifierStacks } from '@/lib/modifiers'
 import { assertSceneBooleanOperations } from '@/lib/booleanOperations/validation'
 import { useState, useRef, useCallback, useLayoutEffect } from 'react'
 import type { ChronoScene } from '@/lib/types'
 import type { EditorCommand } from '@/lib/editor/commands-keyframe'
 import {
-  initHistory, pushHistory, undoHistory, redoHistory,
+  initHistory, pushHistory, undoHistory, redoHistory, historyScenes,
   type HistoryState,
 } from '@/lib/editor/history'
 import type { CloneMetadata } from '@/lib/clone/CloneTypes'
@@ -56,6 +57,8 @@ export interface EditorStateReturn {
   resetScene: (scene: ChronoScene) => void
   /** Replace the document with validated saved history; transaction previews are discarded. */
   resetHistory: (history: HistoryState) => void
+  /** Publish an inactive-scene edit without replacing the active document. */
+  setProject2DWorkspace: (workspace: Project2DWorkspace) => void
   /**
    * BL-59 — Editor-level metadata map for Clone & Array System.
    * Keys are layer ids; values describe the clone relationship to the
@@ -108,7 +111,7 @@ export function useEditorState(initialScene: ChronoScene, restoredHistory?: Hist
   /** Reconcile retained immutable asset arrays, including an asset-less preview's
    * base. The owner coalesces repeated arrays across history states. */
   const syncSources = useCallback((value: HistoryState) => {
-    const scenes = [value.present, ...value.past, ...value.future]
+    const scenes = historyScenes(value)
     if (txRef.current) scenes.push(txRef.current.baseScene)
     sourcesRef.current!.update(scenes.map(item => item.assets))
   }, [])
@@ -225,6 +228,13 @@ export function useEditorState(initialScene: ChronoScene, restoredHistory?: Hist
     updateHistory(() => next); setLayerMetaById({})
   }, [updateHistory])
 
+  /** Store a validated inactive edit as one project change. The current
+   * document signal and active Undo/Redo stacks remain valid. */
+  const setProject2DWorkspace = useCallback((workspace2D: Project2DWorkspace) => {
+    if (txRef.current) throw new Error('Finish the current gesture first.')
+    updateHistory(current => ({ ...current, workspace2D }))
+  }, [updateHistory])
+
   // ── BL-59 helpers ──────────────────────────────────────────────────────────
   const getSiblingsInArray = useCallback((layerId: string): string[] => {
     const meta = layerMetaById[layerId]
@@ -248,7 +258,7 @@ export function useEditorState(initialScene: ChronoScene, restoredHistory?: Hist
     getRevision, getDocumentSignal, isTransactionActive,
     dispatchCommand,
     beginTransaction, previewTransaction, commitTransaction, cancelTransaction,
-    undo, redo, resetScene, resetHistory,
+    undo, redo, resetScene, resetHistory, setProject2DWorkspace,
     layerMetaById,
     getSiblingsInArray,
     clearLayerMeta,

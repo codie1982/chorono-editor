@@ -2,7 +2,7 @@ const fs = require('node:fs')
 const io = require('node:fs/promises')
 const path = require('node:path')
 const { createHash, randomUUID } = require('node:crypto')
-const { MANIFEST, SCENE, FOLDERS, SCENE_LIMIT, projectPath, readBounded, writeAtomic, parseScene, safeName, mirrorAssets, listTree } = require('./files.cjs')
+const { MANIFEST, SCENE, FOLDERS, SCENE_LIMIT, projectPath, readBounded, writeAtomic, parseScene, safeName, mirrorProjectAssets, listTree } = require('./files.cjs')
 
 const { mirrorProjectScenes, identifySceneFolders, isSceneAssetPath } = require('./scenes.cjs')
 
@@ -96,9 +96,9 @@ class ProjectStore {
     const manifest = { id: randomUUID(), name: entered || (number === 1 ? name : name + ' ' + number), createdAt: new Date().toISOString() }
     for (const folder of FOLDERS) await io.mkdir(projectPath(root, folder, true))
     if (!entered && input.preserveComposition !== true) scene.composition.id = manifest.name
-    if (scene.editorSession?.version === 1) scene.editorSession.sessionId = manifest.id
+    if ([1, 2].includes(scene.editorSession?.version)) scene.editorSession.sessionId = manifest.id
     const serialized = JSON.stringify(scene, null, 2)
-    await mirrorAssets(root, scene.assets)
+    await mirrorProjectAssets(root, scene)
     await mirrorProjectScenes(root, scene)
     await writeAtomic(projectPath(root, SCENE, true), serialized)
     await writeAtomic(projectPath(root, MANIFEST, true), JSON.stringify({ ...manifest, version: 1, entry: SCENE }, null, 2))
@@ -135,7 +135,7 @@ class ProjectStore {
   async save(key, text, checkpoint) {
     const root = this.#root(key)
     const scene = parseScene(text)
-    await mirrorAssets(root, scene.assets)
+    await mirrorProjectAssets(root, scene)
     await mirrorProjectScenes(root, scene)
     const source = projectPath(root, SCENE, true)
     if (checkpoint) {

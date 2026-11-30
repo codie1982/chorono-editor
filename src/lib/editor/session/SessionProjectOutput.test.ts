@@ -7,6 +7,7 @@ import { saveSessionCheckpoint, restoreSessionCheckpoint } from '../persistence/
 import type { SessionCheckpointStore } from '../persistence/recovery/IndexedDbSessionStore'
 import type { SessionCheckpoint } from '../persistence/recovery/SessionCheckpoint'
 import type { HistoryState } from '../history'
+import { activateProject2DScene } from './Project2DWorkspace'
 
 function historyWithRemovedMedia(url: string): HistoryState {
   const before = emptyScene(), image = newImageLayer('image', 40, 40); image.id = 'image-layer'
@@ -71,6 +72,26 @@ describe('session project IO', () => {
         const url = restored.history.past[0].assets[0].url
         expect(url).not.toBe(source.url); expect(await (await fetch(url)).text()).toBe('historic bytes')
         expect(restored.history.future[0].assets[0].url).toBe(url)
+      } finally { restored.release() }
+    } finally { source.release() }
+  })
+  it('recovers an inactive scene and all of its Blob-backed Undo/Redo steps after switching', async () => {
+    const source = assetSourcePool.create(new Blob(['inactive bytes'], { type: 'image/png' })), data = memoryStore()
+    try {
+      const original = historyWithRemovedMedia(source.url)
+      const history = activateProject2DScene(original, 'second', { name: 'Second' })
+      const metadata = { version: 2 as const, id: 'workspace', sequence: 1, savedAt: 1 }
+      await saveSessionCheckpoint(history.present, metadata, data.store, undefined, undefined, history)
+      const record = data.records.get(metadata.id)!
+      expect(record.assetUrls).toEqual([source.url])
+      const restored = await restoreSessionCheckpoint(record, data.store)
+      try {
+        const inactive = activateProject2DScene(restored.history, 'main')
+        expect(inactive.past).toHaveLength(2)
+        expect(inactive.future).toHaveLength(1)
+        const url = inactive.future[0].assets[0].url
+        expect(url).not.toBe(source.url)
+        expect(await (await fetch(url)).text()).toBe('inactive bytes')
       } finally { restored.release() }
     } finally { source.release() }
   })

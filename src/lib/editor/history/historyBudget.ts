@@ -62,6 +62,6 @@ export function limitHistory(state: HistoryState, policy: Readonly<HistoryPolicy
   }
   const keptPast = past.reverse().map(index => state.past[index]), keptFuture = future.map(index => state.future[index])
   const retainedSteps = keptPast.length + keptFuture.length
-  return { history: retainedSteps === total ? state : { present: state.present, past: keptPast, future: keptFuture },
+  return { history: retainedSteps === total ? state : { ...state, past: keptPast, future: keptFuture },
     estimatedBytes: bytes, retainedSteps, droppedSteps: total - retainedSteps, presentExceedsBudget }
 }

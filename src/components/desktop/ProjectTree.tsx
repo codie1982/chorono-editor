@@ -5,6 +5,7 @@ import type { ChronoScene } from '@/lib/types'
 import { supportsProjectModelAsset, type ProjectModelAssetGroup } from '@/lib/model3d/source/projectModelScenes'
 import { canDragProjectAsset, startProjectAssetDrag } from './projectAssetDrag'
 import { projectTreeRows, type ProjectTreeRow } from './projectTreeRows'
+import type { useProject2DScenes } from './useProject2DScenes'
 import type { DesktopProjectController } from './useDesktopProjects'
 
 export interface ProjectSceneTreeActions {
@@ -17,15 +18,16 @@ export interface ProjectSceneTreeActions {
   setAsset(id: string, group: ProjectModelAssetGroup, asset: string, attached: boolean): void
 }
 
-/** Browse live 3D scenes and the current folder's files in one tree. Native
+/** Browse live 2D and 3D scenes and the current folder's files in one tree. Native
  * paths are borrowed only from the broker. Scene commands use stable IDs. */
-export function ProjectTree({ projects, scene, sceneActions, onImport, onHome, onClose }: {
+export function ProjectTree({ projects, scene, sceneActions, scenes2D, onImport, onHome, onClose }: {
   projects: DesktopProjectController; scene: ChronoScene; sceneActions: ProjectSceneTreeActions
+  scenes2D: Pick<ReturnType<typeof useProject2DScenes>, 'scenes' | 'canCreate' | 'create' | 'open' | 'rename'>
   onImport?(file: File): unknown; onHome(): void; onClose?(): void
 }) {
   const [selectedKey, setSelectedKey] = useState<string>()
-  const [expanded, setExpanded] = useState(new Set(['scenes', 'content', 'assets']))
-  const tree = useMemo(() => projectTreeRows(scene, projects.tree), [scene.projectModelScenes, scene.assets, projects.tree])
+  const [expanded, setExpanded] = useState(new Set(['2d-scenes', 'scenes', 'content', 'assets']))
+  const tree = useMemo(() => projectTreeRows(scene, projects.tree, scenes2D.scenes), [scene.projectModelScenes, scene.assets, projects.tree, scenes2D.scenes])
   const hasProject = !!projects.project
   const canManage = !sceneActions.disabled && !projects.busy
 
@@ -59,23 +61,26 @@ export function ProjectTree({ projects, scene, sceneActions, onImport, onHome, o
   const rows = (nodes: ProjectTreeRow[], level = 0) => <ul aria-label={level ? undefined : 'Project files'}>
     {nodes.map(node => {
       const isScene = !!node.sceneId && !node.group
+      const actions = node.scene2D ? scenes2D : sceneActions
       const open = expanded.has(node.key)
       const file = node.file
       const draggable = !!onImport && !!projects.project && !!file && canDragProjectAsset(file)
       return <li key={node.key}>
         <div className="desktop-project-node" style={{ paddingInlineStart: 5 + level * 13 }}>
-          {isScene && <button type="button" className="desktop-project-disclosure" aria-label={`${open ? 'Collapse' : 'Expand'} ${node.name}`}
+          {isScene && node.children && <button type="button" className="desktop-project-disclosure" aria-label={`${open ? 'Collapse' : 'Expand'} ${node.name}`}
             aria-expanded={open} onClick={() => toggle(node.key)}>{open ? '▾' : '▸'}</button>}
           <button type="button" className="desktop-project-tree-row" aria-expanded={node.children && !isScene ? open : undefined}
             aria-pressed={isScene || !node.children ? selectedKey === node.key : undefined}
-            data-project-scene={isScene ? node.sceneId : undefined} data-project-model-group={node.assetFolder ? node.group : undefined}
+            aria-current={node.active ? 'true' : undefined}
+            data-project-2d-scene={node.scene2D ? node.sceneId : undefined}
+            data-project-scene={isScene && !node.scene2D ? node.sceneId : undefined} data-project-model-group={node.assetFolder ? node.group : undefined}
             onClick={() => { setSelectedKey(node.key); if (node.children && !isScene) toggle(node.key) }}
-            onDoubleClick={isScene && canManage ? () => sceneActions.open(node.sceneId!) : undefined}
+            onDoubleClick={isScene && canManage ? () => actions.open(node.sceneId!) : undefined}
             onKeyDown={event => {
               if (!isScene || !canManage || !['Enter', 'F2'].includes(event.key)) return
               event.preventDefault(); event.stopPropagation()
-              if (event.key === 'F2') sceneActions.rename(node.sceneId!)
-              else sceneActions.open(node.sceneId!)
+              if (event.key === 'F2') actions.rename(node.sceneId!)
+              else actions.open(node.sceneId!)
             }}
             draggable={draggable}
             onDragStart={event => {
@@ -84,6 +89,7 @@ export function ProjectTree({ projects, scene, sceneActions, onImport, onHome, o
             }}
             title={isScene ? 'Double-click or Enter to open · F2 to rename' : file?.path ?? node.name}>
             {!isScene && <span aria-hidden="true">{node.children ? open ? '▾' : '▸' : '·'}</span>}
+            {node.active && <span aria-hidden="true">●</span>}
             <span>{node.name}</span>
             {!isScene && !!node.group && !!node.children && <small className="desktop-project-count" aria-hidden="true">{node.children.length}</small>}
           </button>
@@ -99,7 +105,8 @@ export function ProjectTree({ projects, scene, sceneActions, onImport, onHome, o
       {onClose && <button type="button" className="desktop-menu-trigger" aria-label="Close Project" onClick={onClose}>×</button>}
     </header>
     <div className="desktop-project-tree-tools">
-      <button type="button" className="desktop-project-button" disabled={!canManage} onClick={sceneActions.create}>New scene…</button>
+      <button type="button" className="desktop-project-button" disabled={!canManage || !scenes2D.canCreate} onClick={scenes2D.create}>New 2D scene…</button>
+      <button type="button" className="desktop-project-button" disabled={!canManage} onClick={sceneActions.create}>New 3D scene…</button>
       {hasProject ? <>
         <button type="button" className="desktop-project-button" disabled={projects.busy || !!selected && !selected.file}
           onClick={() => projects.reveal(selected?.file?.path ?? '')}>Show in Finder</button>
@@ -109,8 +116,8 @@ export function ProjectTree({ projects, scene, sceneActions, onImport, onHome, o
     <div className="desktop-project-tree-files">{rows(tree)}</div>
     <footer className="desktop-project-tree-tools">
       {sceneId && !group && <>
-        <button type="button" className="desktop-project-button" disabled={!canManage} onClick={() => sceneActions.open(sceneId)}>Open scene</button>
-        <button type="button" className="desktop-project-button" disabled={!canManage} onClick={() => sceneActions.rename(sceneId)}>Rename scene…</button>
+        <button type="button" className="desktop-project-button" disabled={!canManage} onClick={() => (selected?.scene2D ? scenes2D : sceneActions).open(sceneId)}>Open scene</button>
+        <button type="button" className="desktop-project-button" disabled={!canManage} onClick={() => (selected?.scene2D ? scenes2D : sceneActions).rename(sceneId)}>Rename scene…</button>
       </>}
       {selectedGroup && sceneId && group && <>
         <button type="button" className="desktop-project-button" disabled={!canManage} onClick={() => sceneActions.importFiles(sceneId, group)}>Add files…</button>

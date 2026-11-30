@@ -8,6 +8,8 @@ export interface ProjectTreeRow {
   file?: ProjectFile
   children?: ProjectTreeRow[]
   sceneId?: string
+  scene2D?: boolean
+  active?: boolean
   group?: ProjectModelAssetGroup
   asset?: Asset
   linked?: boolean
@@ -30,7 +32,8 @@ function diskRows(files: ProjectFile[], sceneId: string, group: ProjectModelAsse
 /** Project live scene links over the saved filesystem snapshot. New and
  * renamed scenes appear immediately. A saved path enables Finder and drag
  * actions only when the broker still lists it in this project. */
-export function projectTreeRows(scene: Pick<ChronoScene, 'projectModelScenes' | 'assets'>, files: ProjectFile[]): ProjectTreeRow[] {
+export function projectTreeRows(scene: Pick<ChronoScene, 'projectModelScenes' | 'assets'>, files: ProjectFile[],
+  scenes2D: readonly { id: string; name: string; active: boolean }[] = []): ProjectTreeRow[] {
   const savedScenes = files.find(file => file.path === 'scenes')
   const folders = new Map(savedScenes?.children?.map(folder => [folder.sceneId, folder]))
   const assets = new Map(scene.assets.map(asset => [asset.id, asset]))
@@ -55,5 +58,8 @@ export function projectTreeRows(scene: Pick<ChronoScene, 'projectModelScenes' | 
     })
     return { key: JSON.stringify([model.id]), name: model.name, sceneId: model.id, file: folder, children: groupRows }
   })
-  return [{ key: 'scenes', name: 'Scenes', file: savedScenes, children }, ...files.filter(file => file.path !== 'scenes').map(fileRow)]
+  const flatScenes = scenes2D.map(({ id, name, active }): ProjectTreeRow => ({
+    key: JSON.stringify(['2d', id]), name, sceneId: id, scene2D: true, active,
+  }))
+  return [{ key: '2d-scenes', name: '2D Scenes', children: flatScenes }, { key: 'scenes', name: 'Scenes', file: savedScenes, children }, ...files.filter(file => file.path !== 'scenes').map(fileRow)]
 }

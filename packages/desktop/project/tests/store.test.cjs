@@ -87,3 +87,34 @@ test('scene organizers mirror files and keep the same paths on rename and versio
     assert.deepEqual((await fs.readdir(join(opened.project.folder, 'assets', 'textures'))).length, 1)
   } finally { await fs.rm(root, { recursive: true, force: true }) }
 })
+
+test('folder save, copy and versions keep inactive 2D scenes with shared and private media', async () => {
+  const root = await fs.mkdtemp(join(tmpdir(), 'chorono-2d-scenes-'))
+  try {
+    const profile = await fs.realpath(root)
+    const store = new ProjectStore(profile, profile)
+    const asset = { id: 'shared', name: 'shared.png', type: 'image', url: 'data:image/png;base64,c2hhcmVk' }
+    const source = { composition: { id: 'Ending' }, layers: [], timelines: [], assets: [asset],
+      editorSession: { version: 2, sessionId: 'old', media: [
+        { key: 'chorono-session-media:0', presentAssetIndex: 0 },
+        { key: 'chorono-session-media:1', dataUrl: 'data:image/png;base64,cHJpdmF0ZQ==' },
+      ], workspace2D: { activeId: 'ending', scenes: [
+        { id: 'main', present: { composition: { id: 'Opening' }, assets: [
+          { ...asset, url: 'chorono-session-media:0' },
+          { ...asset, id: 'private', name: 'private.png', url: 'chorono-session-media:1' },
+        ] }, history: { version: 1, past: ['key'], future: [] } },
+        { id: 'ending' },
+      ] } } }
+    const copy = await store.create({ name: 'Film', scene: JSON.stringify(source), custom: false, preserveComposition: true })
+    assert.equal(JSON.parse(copy.scene).editorSession.sessionId, copy.project.id)
+    store.activate(copy.project.key)
+    const images = join(copy.project.folder, 'assets/images')
+    const files = await fs.readdir(images)
+    assert.equal(files.length, 2)
+    assert.deepEqual((await Promise.all(files.map(file => fs.readFile(join(images, file), 'utf8')))).sort(), ['private', 'shared'])
+    await store.save(copy.project.key, copy.scene, true)
+    assert.equal((await store.openFolder(copy.project.folder)).scene, copy.scene)
+    const version = (await store.tree(copy.project.key)).find(item => item.path === 'versions').children[0]
+    assert.equal(await store.readVersion(copy.project.key, version.path), copy.scene)
+  } finally { await fs.rm(root, { recursive: true, force: true }) }
+})

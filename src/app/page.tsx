@@ -209,6 +209,7 @@ import type { DesktopMode, DesktopWorkspaceEntry } from '@/components/desktop/De
 import { DesktopHeader } from '@/components/desktop/DesktopHeader'
 import { DesktopProjectCenter } from '@/components/desktop/DesktopProjectCenter'
 import { ProjectTree, type ProjectSceneTreeActions } from '@/components/desktop/ProjectTree'
+import { useProject2DScenes } from '@/components/desktop/useProject2DScenes'
 import { ProjectSceneNameDialog } from '@/components/desktop/ProjectSceneNameDialog'
 import { validateProjectModelName, type ProjectModelAssetGroup } from '@/lib/model3d/source/projectModelScenes'
 import { makeRenameProjectModelCmd, makeProjectModelAssetCmd } from '@/lib/editor/commands-project-model'
@@ -1509,8 +1510,8 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
     if (desktop && projects.project && !projects.allowReplacement()) return
     openDocumentFilePicker({ accept: '.json,application/json', getDocumentSignal: editor.getDocumentSignal,
       onFiles: files => { void openSceneFile(files[0], parsed => {
-        if (desktop) projects.clear()
         adoptProjectScene(parsed)
+        if (desktop) projects.clear()
         editorAnalytics.project('opened', 'scene-json')
         welcome.close()
         toast.success(`Loaded scene from ${files[0].name}`)
@@ -1763,7 +1764,27 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
     onPanToggle: togglePan, selectionStyle, onSelectionStyleChange: setSelectionStyle,
     penAuto: selectedLayer?.type === 'path', containMode: selectionContainMode, onContainModeChange: setSelectionContainMode,
   }
-  const projectSceneCommandsBlocked = !!detail.session || importActiveCount > 0 || projects.busy
+  const projectSceneCommandsBlocked = !!detail.session || !!textureWorkspace || importActiveCount > 0 || projects.busy
+  const scenes2D = useProject2DScenes(editor, !projectSceneCommandsBlocked, next => {
+    changeDesktopWorkspace('graphics')
+    if (next === editor.getCommittedHistory()) return
+    handlePause()
+    runtime.stopSegment()
+    shapeCreation.close()
+    arrayAuthoring.close()
+    setManualPreview(false)
+    setMCPTimelineIds(null)
+    setToolMode('select')
+    setSplineDrawKind(null)
+    setPathPickMode(null)
+    setTextEditRequestId(null)
+    setFullscreenCanvas(false)
+    setShowProjectDrawer(false)
+    editor.resetHistory(next)
+    selectLayer(null)
+    handleSeek(0)
+    setSelectedTl(next.present.timelines[0]?.id ?? '')
+  })
   /** Route stable project scene IDs into Modeling without replacing the active
    * document. A live model draft must finish before another scene can open. */
   const openDesktopProjectScene = (id: string) => {
@@ -1830,7 +1851,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   }
   /** Reuse the Project organizer in the dock, Modeling hub and draft drawer. */
   const renderDesktopProjectTree = (onClose?: () => void) => <ProjectTree key={sessionIdentity.id} projects={projects}
-    scene={editor.committedScene} sceneActions={sceneActions} onImport={editing2d && !detail.session ? importAnyFile : undefined}
+    scene={editor.committedScene} sceneActions={sceneActions} scenes2D={scenes2D} onImport={editing2d && !detail.session ? importAnyFile : undefined}
     onHome={() => showProjectCenter()} onClose={onClose} />
   const importDesktopModel = () => openDocumentFilePicker({ accept: '.glb,.gltf', getDocumentSignal: editor.getDocumentSignal,
     onFiles: files => { void openDesktopModel(files[0]) } })
@@ -2711,6 +2732,9 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
       {textureWorkspace && <TextureWorkspace editor={editor} initialAsset={textureWorkspace.asset}
         onClose={() => setTextureWorkspace(null)} onApplied={id => { if (id) selectLayer(id) }} />}
 
+      {desktop && scenes2D.dialog && <ProjectSceneNameDialog kind="2D"
+        initialName={scenes2D.dialog.name} rename={!!scenes2D.dialog.id} onSubmit={scenes2D.submitName}
+        onClose={scenes2D.closeDialog} />}
       {desktop && sceneNameDialog && !sceneNameDialog.document.aborted && <ProjectSceneNameDialog
         initialName={sceneNameDialog.name} rename={!!sceneNameDialog.id} onSubmit={submitDesktopModelName}
         onClose={() => setSceneNameDialog(undefined)} />}
