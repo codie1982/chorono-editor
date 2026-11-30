@@ -1,9 +1,10 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import type { ChronoScene } from '@/lib/types'
+import type { Asset, ChronoScene } from '@/lib/types'
 import { supportsProjectModelAsset, type ProjectModelAssetGroup } from '@/lib/model3d/source/projectModelScenes'
 import { canDragProjectAsset, startProjectAssetDrag } from './projectAssetDrag'
+import { isTextureAsset } from '../panels/assets/textureAssetDrag'
 import { WelcomeIcon } from '@/components/welcome/WelcomeIcon'
 import ContextMenu, { useContextMenu, type MenuItem } from '@/components/ui/ContextMenu'
 import { contextMenuAnchor, isContextKey, projectAction, projectMenuItems } from './projectMenus'
@@ -23,10 +24,10 @@ export interface ProjectSceneTreeActions {
 
 /** Browse live 2D and 3D scenes and the current folder's files in one tree. Native
  * paths are borrowed only from the broker. Scene commands use stable IDs. */
-export function ProjectTree({ projects, scene, sceneActions, scenes2D, onImport, onHome, onClose, active3D }: {
+export function ProjectTree({ projects, scene, sceneActions, scenes2D, onImport, onEditTexture, onHome, onClose, active3D }: {
   projects: DesktopProjectController; scene: ChronoScene; sceneActions: ProjectSceneTreeActions
   scenes2D: Pick<ReturnType<typeof useProject2DScenes>, 'scenes' | 'canCreate' | 'create' | 'open' | 'rename'>
-  onImport?(file: File): unknown; onHome(): void; onClose?(): void; active3D?: string
+  onImport?(file: File): unknown; onEditTexture?(asset: Asset): void; onHome(): void; onClose?(): void; active3D?: string
 }) {
   const menu = useContextMenu()
   const [menuRoot, setMenuRoot] = useState(false)
@@ -92,6 +93,9 @@ export function ProjectTree({ projects, scene, sceneActions, scenes2D, onImport,
       const current = node.active || (!!active3D && !node.scene2D && isScene && active3D === node.sceneId)
       const icon = projectTreeIcon(node)
       const file = node.file
+      const texture = node.asset
+      const openTexture = canManage && texture && isTextureAsset(texture) && onEditTexture
+        ? () => onEditTexture(texture) : undefined
       const draggable = !!onImport && !!projects.project && !!file && canDragProjectAsset(file)
       return <li key={node.key}>
         <div className="desktop-project-node" style={{ paddingInlineStart: 5 + level * 13 }}>
@@ -105,12 +109,17 @@ export function ProjectTree({ projects, scene, sceneActions, scenes2D, onImport,
             data-project-2d-scene={node.scene2D && !node.sceneFile ? node.sceneId : undefined}
             data-project-scene={isScene && !node.scene2D && !node.sceneFile ? node.sceneId : undefined} data-project-model-group={node.assetFolder ? node.group : undefined}
             onClick={() => { setSelectedKey(node.key); if (node.children && !isScene && !query) toggle(node.key) }}
-            onDoubleClick={isScene && canManage ? () => actions.open(node.sceneId!) : undefined}
+            onDoubleClick={isScene && canManage ? () => actions.open(node.sceneId!) : openTexture}
             onContextMenu={event => { setSelectedKey(node.key); setMenuRoot(false); menu.open(event) }}
             onKeyDown={event => {
               if (isContextKey(event)) {
                 event.preventDefault(); event.stopPropagation()
                 setSelectedKey(node.key); setMenuRoot(false); menu.open(contextMenuAnchor(event.currentTarget))
+                return
+              }
+              if (openTexture && event.key === 'Enter') {
+                event.preventDefault(); event.stopPropagation()
+                openTexture()
                 return
               }
               if (!isScene || !canManage || (event.key !== 'Enter' && (event.key !== 'F2' || node.sceneFile))) return
@@ -123,7 +132,7 @@ export function ProjectTree({ projects, scene, sceneActions, scenes2D, onImport,
               if (draggable && file && projects.project) startProjectAssetDrag(event.dataTransfer, projects.project.key, file)
               else event.preventDefault()
             }}
-            title={node.sceneSource?.path ?? file?.path ?? (isScene ? 'Double-click or Enter to open · F2 to rename' : node.name)}>
+            title={node.sceneSource?.path ?? file?.path ?? (isScene ? 'Double-click or Enter to open · F2 to rename' : openTexture ? 'Open in Texture Edit' : node.name)}>
             {!isScene && node.children && <span className="desktop-project-chevron" aria-hidden="true"><WelcomeIcon name="chevron" size={12} /></span>}
             <span className="desktop-project-icon" data-icon={icon}><WelcomeIcon name={icon} size={15} /></span>
             <span className="desktop-project-label">{node.name}</span>

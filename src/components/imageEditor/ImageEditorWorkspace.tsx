@@ -104,7 +104,7 @@ export function ImageEditorWorkspace({asset,assets=[],editor,onClose,onApplied,i
       e.stopPropagation()
     }}>
     <header className={styles.header}>
-      <button onClick={requestClose}>Back</button><strong className={styles.name} title={binding?.name}>{binding ? binding.name : 'Texture Mode'}</strong>
+      <button onClick={requestClose}>{assetWorkspace ? 'Texture Edit' : 'Back'}</button><strong className={styles.name} title={binding?.name}>{binding ? binding.name : 'Texture Mode'}</strong>
       <input aria-label="Image document name" type="text" key={doc.id+doc.name} defaultValue={doc.name} maxLength={200} onBlur={e=>{if(e.target.value!==doc.name)run({kind:'metadata',name:e.target.value})}}/>
       <span className={styles.grow}/>{!binding&&<><button disabled={busy} onClick={()=>store.dirty?setConfirm('new'):setNewDialog(true)}>New</button>
       <button disabled={busy} onClick={()=>openInput.current?.click()}>Open source</button></>}<button disabled={busy} onClick={save}>Save source</button>

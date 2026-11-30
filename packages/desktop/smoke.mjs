@@ -321,6 +321,48 @@ async function exerciseAfterEffects(application, page, profile, saveArtifacts) {
   await chooseCommand(page, 'Edit', 'Undo')
 }
 
+/** Exercise the actual desktop route, draft guard, project publication and
+ * asset double-click. Uses the isolated smoke project and no external files. */
+async function exerciseTextureHome(application, page, screenshot) {
+  await resizeWindow(application, page, 820, 560)
+  const nav = page.getByRole('navigation', { name: 'Editor mode' })
+  const texture = nav.getByRole('button', { name: 'Texture Edit', exact: true })
+  const graphics = nav.getByRole('button', { name: '2D Graphics', exact: true })
+  const home = page.getByRole('region', { name: 'Texture Edit', exact: true })
+  const detail = page.getByRole('region', { name: 'Texture Mode editor', exact: true })
+  await texture.press('Enter')
+  await home.getByRole('heading', { name: 'Texture Edit', exact: true }).waitFor()
+  assert.equal(await texture.getAttribute('aria-pressed'), 'true')
+  const bounds = await texture.boundingBox()
+  assert.ok(bounds.x + bounds.width <= 820)
+  await resizeWindow(application, page, 1280, 800)
+  await home.getByRole('button', { name: 'New texture / sprite', exact: true }).click()
+  const name = detail.getByRole('textbox', { name: 'Image document name' })
+  await name.fill('Texture Home proof')
+  await name.press('Tab')
+  assert.equal(await graphics.isEnabled(), false)
+  await detail.getByRole('button', { name: 'Texture Edit', exact: true }).click()
+  await page.getByRole('alertdialog', { name: 'Unsaved image draft' }).getByRole('button', { name: 'Keep editing' }).click()
+  await detail.getByRole('button', { name: 'Save as Asset', exact: true }).click()
+  const work = home.getByRole('button', { name: 'Open texture Texture Home proof', exact: true })
+  await work.waitFor()
+  if (screenshot) await page.screenshot({ path: join(desktopOutput, 'texture-home-smoke.png') })
+  await work.press('Enter')
+  assert.equal(await name.inputValue(), 'Texture Home proof')
+  await detail.getByRole('button', { name: 'Texture Edit', exact: true }).click()
+  await work.waitFor()
+  await graphics.click()
+  await chooseCommand(page, 'Window', 'Show Assets')
+  await page.locator('[data-asset-id]').filter({ has: page.getByText('Texture Home proof', { exact: true }) }).dblclick()
+  await detail.waitFor()
+  assert.equal(await texture.getAttribute('aria-pressed'), 'true')
+  assert.equal(await name.inputValue(), 'Texture Home proof')
+  if (screenshot) await page.screenshot({ path: join(desktopOutput, 'texture-detail-smoke.png') })
+  await detail.getByRole('button', { name: 'Texture Edit', exact: true }).click()
+  await graphics.click()
+  await page.getByRole('treeitem', { name: 'Editable headline', exact: true }).waitFor()
+}
+
 /** Create a named standalone scene through the same dialog as an editor user. */
 export async function createNamedScene(page, name) {
   await page.getByRole('button', { name: 'New 3D viewport', exact: true }).click()
@@ -6293,6 +6335,11 @@ async function smoke() {
     origin = new URL(page.url()).origin
     assert.equal((await fetch(origin)).status, 403)
 
+    if (process.argv.includes('--texture-home')) {
+      await exerciseTextureHome(application, page, process.argv.includes('--screenshot'))
+      console.log('Packaged texture library, draft protection, Apply and asset double-click verified.')
+      return
+    }
     if (process.argv.includes('--2d-scenes')) {
       const fixture = await exerciseProject2DScenes(application, page, profile)
       await application.close()

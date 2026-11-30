@@ -299,8 +299,8 @@ export default function AssetsPanel({ scene, editor, onSelectLayer, onImportFile
               data-asset-id={a.id}
               draggable={isTextureAsset(a)}
               onDragStart={event => startTextureDrag(event, a)}
-              onDoubleClick={() => { if (a.type === 'image' || a.type === 'spriteSheet') onEditTexture?.(a) }}
-              title={isTextureAsset(a) ? 'Drag onto a 2D mesh to assign its texture' : undefined}
+              onDoubleClick={() => { if (isTextureAsset(a)) onEditTexture?.(a) }}
+              title={isTextureAsset(a) ? (onEditTexture ? 'Double-click to edit · Drag onto a 2D mesh to assign' : 'Drag onto a 2D mesh to assign its texture') : undefined}
               className="border border-gray-700 rounded overflow-hidden bg-gray-900/50 group hover:border-blue-500/60 transition-colors"
               onContextMenu={(e) => {
                 e.preventDefault()
@@ -346,7 +346,7 @@ export default function AssetsPanel({ scene, editor, onSelectLayer, onImportFile
                   )}
                 </div>
                 <div className="flex gap-1 pt-0.5">
-                  {onEditTexture && (a.type === 'image' || a.type === 'spriteSheet') &&
+                  {onEditTexture && isTextureAsset(a) &&
                     <button title="Edit in Texture Mode" aria-label={`Edit texture ${a.name}`}
                       className="text-[10px] px-1 rounded bg-gray-800 text-sky-200" onClick={() => onEditTexture(a)}>Edit</button>}
                   <button

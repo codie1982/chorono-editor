@@ -263,7 +263,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   const sessionIdentity = useSessionIdentity()!
   const editor = useEditorState(initialScene, session.history)
   const [textureEditing, setTextureEditing] = useState(false)
-  const [textureWorkspace, setTextureWorkspace] = useState<{ asset?: TextureSourceAsset } | null>(null)
+  const [textureWorkspace, setTextureWorkspace] = useState<{ asset?: TextureSourceAsset; document: AbortSignal } | null>(null)
   const physicsBake = usePhysicsBakeController(editor)
   const particleSimulation = useParticleSimulationSession(editor)
   const particleBake = particleBakeForDocument(editor)
@@ -747,7 +747,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
     label: importLabel, progress: importProgress, cancel: cancelImports,
   } = useImport({
     dispatchCommand, getDocumentSignal: editor.getDocumentSignal, getScene: editor.getScene,
-    canWriteProjectAssets: () => !detail.session && !editor.isTransactionActive(),
+    canWriteProjectAssets: () => !detail.session && !textureEditing && !editor.isTransactionActive(),
     selectedTimelineId: selectedTlId, currentTimeMs,
     onSelectLayer: (id) => selectLayer(id),
     onSelectTimeline: setSelectedTl,
@@ -791,6 +791,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
     setManualPreview(false)
     setFullscreenCanvas(false)
     setShowProjectDrawer(false)
+    setTextureWorkspace(null)
     desktopModeRef.current = mode
     setDesktopMode(mode)
     editorAnalytics.workspace(mode)
@@ -802,6 +803,17 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   // Sprite-sheet import: an image awaiting grid configuration.
   const [pendingSprite, setPendingSprite] = useState<{ file: File; document: AbortSignal } | null>(null)
   const importDocument = editor.getDocumentSignal()
+  const activeTexture = textureWorkspace?.document === importDocument ? textureWorkspace : null
+
+  /** Open the source in the current document, using the desktop workspace
+   * when available and the existing overlay in the browser. */
+  const openProjectTexture = (asset: TextureSourceAsset) => {
+    if (detail.session || textureEditing || editor.isTransactionActive()) return
+    if (desktop) changeDesktopWorkspace('texture')
+    else handlePause()
+    setShowProjectDrawer(false)
+    setTextureWorkspace({ asset, document: editor.getDocumentSignal() })
+  }
   const previewRequest = useRef(0)
   useEffect(() => {
     setPendingImport(value => value?.document === importDocument ? value : null)
@@ -1518,7 +1530,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
       setSaveProjectCopy(false)
       welcome.open()
     },
-    canSwitch: () => !detail.session && !editor.isTransactionActive(),
+    canSwitch: () => !detail.session && !textureEditing && !editor.isTransactionActive(),
     onProjectReady: showGallery => {
       if (!showGallery || desktopModeRef.current !== '3d') changeDesktopWorkspace('graphics')
       setShowViewportGallery(showGallery)
@@ -1548,7 +1560,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   }
   const saveFolderProject = () => projects.project ? projects.save() : showProjectCenter(true)
   useEffect(() => {
-    if (!desktop || detail.session || welcome.isOpen) return
+    if (!desktop || detail.session || textureEditing || welcome.isOpen) return
     const save = (event: KeyboardEvent) => {
       if (event.defaultPrevented || !(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== 's') return
       event.preventDefault()
@@ -1816,7 +1828,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
     onPanToggle: togglePan, selectionStyle, onSelectionStyleChange: setSelectionStyle,
     penAuto: selectedLayer?.type === 'path', containMode: selectionContainMode, onContainModeChange: setSelectionContainMode,
   }
-  const projectSceneCommandsBlocked = !!detail.session || !!textureWorkspace || importActiveCount > 0 || projects.busy
+  const projectSceneCommandsBlocked = !!detail.session || textureEditing || !!activeTexture || importActiveCount > 0 || projects.busy
   const scenes2D = useProject2DScenes(editor, !projectSceneCommandsBlocked, readProjectPlayhead, next => {
     captureGraphics()
     changeDesktopWorkspace('graphics')
@@ -1905,7 +1917,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   /** Reuse the Project organizer in the dock, Modeling hub and draft drawer. */
   const renderDesktopProjectTree = (onClose?: () => void) => <ProjectTree key={sessionIdentity.id} projects={projects}
     scene={editor.committedScene} sceneActions={sceneActions} scenes2D={scenes2D} onImport={graphicsOpen && !detail.session ? importAnyFile : undefined}
-    onHome={() => showProjectCenter()} onClose={onClose} active3D={detail.session?.projectModel ? detail.session.layer.id : undefined} />
+    onEditTexture={openProjectTexture} onHome={() => showProjectCenter()} onClose={onClose} active3D={detail.session?.projectModel ? detail.session.layer.id : undefined} />
   const importDesktopModel = () => openDocumentFilePicker({ accept: '.glb,.gltf', getDocumentSignal: editor.getDocumentSignal,
     onFiles: files => { void openDesktopModel(files[0]) } })
   const graphicsGallery: ViewportGalleryProps = {
@@ -2036,7 +2048,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
       {/* ── Toolbar ────────────────────────────────────────────────── */}
       {detail.session?.animation ? <ModelDetailHeaderHost desktop={desktop} name={detail.session.layer.name} fileMenu={desktop ? undefined : <FileMenu {...fileMenuProps} detailEditing />} /> : graphicsOpen && <header ref={detailHeaderRef} aria-hidden={detail.session ? true : undefined} data-panel="canvas" className={`flex min-w-0 flex-nowrap items-center gap-2 px-3 py-2 border-b shrink-0 ${desktop ? 'desktop-surface desktop-composition-toolbar' : 'border-gray-700 bg-gray-900'}`} data-testid="editor-toolbar">
         {!desktop && <FileMenu {...fileMenuProps} />}
-        {!desktop && <button type="button" disabled={editor.isTransactionActive()||!!detail.session||isPlaying} className="px-3 py-1.5 text-xs rounded border border-gray-600 bg-gray-800 text-sky-200" onClick={()=>setTextureWorkspace({})}>Texture View</button>}
+        {!desktop && <button type="button" disabled={editor.isTransactionActive()||!!detail.session||isPlaying} className="px-3 py-1.5 text-xs rounded border border-gray-600 bg-gray-800 text-sky-200" onClick={() => setTextureWorkspace({ document: editor.getDocumentSignal() })}>Texture View</button>}
 
         <MCPConnection ref={agentConnection} {...mcp} />
         <div className="w-px h-6 bg-gray-700 mx-1" />
@@ -2695,11 +2707,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
                     currentTimeMs={currentTimeMs}
                     onSelectLayer={(id) => selectLayer(id)}
                     onImportFiles={handleImportFiles}
-                    onEditTexture={asset => {
-                      if (editor.isTransactionActive() || detail.session) return
-                      handlePause()
-                      setTextureWorkspace({ asset })
-                    }}
+                    onEditTexture={openProjectTexture}
                   />
                 ),
               },
@@ -2791,8 +2799,9 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
                 boxedModels: scene.layers.filter(layer => layer.type === 'model3d'), importing: importActiveCount > 0,
                 onImport: importDesktopModel, onOpenBoxed: openItemDetail,
               }} />}
-          {desktopMode === 'texture' && <TextureWorkspace editor={editor} embedded onEditingChange={setTextureEditing}
-            onClose={() => changeDesktopWorkspace('graphics')} />}
+          {desktopMode === 'texture' && <TextureWorkspace key={activeTexture?.asset?.id ?? 'texture'} editor={editor} embedded onEditingChange={setTextureEditing}
+            initialAsset={activeTexture?.asset} onClose={() => changeDesktopWorkspace('graphics')}
+            onDocumentClose={() => setTextureWorkspace(null)} />}
           {desktopMode === 'game' && <DesktopGameWorkspace scene={editor.committedScene} assets={assetCache} />}
           {desktop && showProjectDrawer && <div className="desktop-project-drawer desktop-surface">
             {renderDesktopProjectTree(() => setShowProjectDrawer(false))}
@@ -2809,7 +2818,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
         </div>
       </DockDragProvider>
 
-      {textureWorkspace && <TextureWorkspace editor={editor} initialAsset={textureWorkspace.asset}
+      {!desktop && activeTexture && <TextureWorkspace editor={editor} initialAsset={activeTexture.asset}
         onClose={() => setTextureWorkspace(null)} onApplied={id => { if (id) selectLayer(id) }} />}
 
       {desktop && scenes2D.dialog && <ProjectSceneNameDialog kind="2D"

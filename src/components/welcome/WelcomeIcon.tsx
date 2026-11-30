@@ -15,7 +15,6 @@ const paths = {
   layers: 'm12 3 10 5-10 5L2 8l10-5Zm-9 9 9 5 9-5M3 16l9 5 9-5',
   viewport: 'M3 4h18v13H3zM8 21h8m-4-4v4',
   assets: 'M3 4h7l2 2h9v14H3zM8 13h8m-4-4v8',
-  image: 'M3 5h18v14H3zM3 16l5-5 4 4 3-3 6 6M16 9h.01',
   audio: 'M9 18V6l12-3v12M9 18c0 3-6 4-6 1s6-4 6-1Zm12-3c0 3-6 4-6 1s6-4 6-1Z',
   font: 'M4 20 12 4l8 16M7 14h10',
   file: 'M5 3h9l5 5v13H5zM14 3v6h5M8 13h8m-8 4h8',

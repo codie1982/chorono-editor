@@ -22,7 +22,8 @@ export function DesktopHeader({ menu, active, name, status, onChange, project, p
     <div className="desktop-header-context">
       {onShowViewports && <button type="button" className="desktop-menu-trigger desktop-header-viewports" aria-label="Viewports" title="Viewports"
         onClick={onShowViewports}><WelcomeIcon name="viewport" size={15} /><span>Viewports</span></button>}
-      {(project || active === '3d') && <button type="button" aria-label="Show Project Tree" title={(project ?? 'Project') + (project && projectDirty ? ' · Unsaved project changes' : '')}
+      {(project || active === '3d') && <button type="button" aria-label="Show Project Tree" disabled={active === 'texture' && menu.detailOpen}
+        title={(project ?? 'Project') + (project && projectDirty ? ' · Unsaved project changes' : '')}
         onClick={onShowProject} className="desktop-menu-trigger desktop-project-header-button truncate">
         {project ?? 'Project'}{project && projectDirty ? ' ●' : ''}
       </button>}
