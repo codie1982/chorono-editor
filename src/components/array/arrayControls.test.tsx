@@ -23,7 +23,7 @@ describe('Array control contracts', () => {
     const html = renderToStaticMarkup(<ArrayModal authoring={controller()} />)
     for (const label of ['Array Count', 'Array Move X', 'Array Move Y', 'Array Space', 'Array Pivot', 'Array Source policy', 'Array Time offset per occurrence ms', 'Apply array', 'Cancel array']) expect(html).toContain(`aria-label="${label}"`)
     expect(html).toContain('aria-modal="false"'); expect(html).toContain('one undo')
-    expect(html).toContain('multi-root Repeater conversion is not supported')
+    expect(html).toContain('Independent Copy'); expect(html).toContain('Linked Instance')
     expect(html).toContain('<option value="parent">'); expect(html).toContain('<option value="local">')
   })
 

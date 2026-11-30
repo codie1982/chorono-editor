@@ -110,19 +110,17 @@ export default function CloneModal({
           <label className="block text-[10px] uppercase tracking-wider text-gray-500 mb-1">
             Mode
           </label>
-          <div className="grid grid-cols-4 gap-1">
-            <ModePill label="Copy"
+          <div className="grid grid-cols-2 gap-1">
+            <ModePill label="Independent Copy"
               active={mode === 'copy'}
               disabled={false}
               onClick={() => setMode('copy')}
             />
-            <ModePill label="Instance"
+            <ModePill label="Linked Instance"
               active={mode === 'instance'}
               disabled={false}
               onClick={() => setMode('instance')}
             />
-            <ModePill label="Reference" active={false} disabled />
-            <ModePill label="Virtual"   active={false} disabled />
           </div>
           <div className="mt-1 text-[10px] text-gray-600 italic">
             {mode === 'copy' && 'Independent deep copy. Editing source has no effect.'}
@@ -238,6 +236,7 @@ function ModePill({
   return (
     <button
       disabled={disabled}
+      aria-pressed={active}
       onClick={onClick}
       className={
         'text-[10px] px-2 py-1 rounded border transition-colors ' +

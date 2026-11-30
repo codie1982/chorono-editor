@@ -33,6 +33,13 @@ function makeStraightPath(): Layer {
 }
 
 describe('PathArraySolver', () => {
+  it('adds the requested normal direction and angle offset on a horizontal path', () => {
+    const source = makeRect(), path = makeStraightPath()
+    const settings = { ...defaultPathArraySettings(path.id), count: 2,
+      sourcePolicy: 'clone-source-too' as const, orientation: 'normal' as const, rotationOffsetDeg: 15 }
+    expect(solvePathArray(source, settings, [source, path]).map(pose => pose.rotation)).toEqual([105, 105])
+  })
+
   it('returns empty array when path layer is missing', () => {
     const src = makeRect()
     const settings = defaultPathArraySettings('nope')

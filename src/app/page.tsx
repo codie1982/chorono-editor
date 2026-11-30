@@ -1287,8 +1287,8 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   }, [selectedLayerId, scene.layers, selectedCloneIds, editor])
 
   /** All Array entry points open the same pinned multi-root editing session. */
-  const openArrayModal = useCallback(() => {
-    if (!arrayAuthoring.open()) return
+  const openArrayModal = useCallback((pattern?: 'path') => {
+    if (!arrayAuthoring.open(pattern)) return
     shapeCreation.close()
   }, [arrayAuthoring.open, shapeCreation.close])
 
@@ -1770,8 +1770,10 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
       const command = makeSelectionSoloCmd(editor.getScene(), ids)
       if (command) dispatchCommand(command)
     },
-    onCopy:  () => clipboard.copySelected(),
+    onCut: desktop ? cutSelectedLayers : undefined,
+    onCopy:  () => { if (desktop && activePanelRef.current !== 'timeline') copySelectedLayers(); else clipboard.copySelected() },
     onPaste: () => {
+      if (desktop && activePanelRef.current !== 'timeline') { pasteLayers(); return }
       const pastedIds = clipboard.pasteAtPlayhead()
       if (pastedIds.size > 0) setSelectedKfIds(pastedIds)
     },
@@ -2115,7 +2117,19 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
               animation: () => dock.applyLayoutPreset(defaultLayout({ assetsOnLeft: true, preset: 'animation' })),
               required: REQUIRED_DESKTOP_2D_PANELS }) : []),
           ],
-          edit: graphicsOpen || desktopMode === '3d' ? [editorMenuAction('Undo', undo, !canUndo), editorMenuAction('Redo', redo, !canRedo)] : [],
+          edit: graphicsOpen || desktopMode === '3d' ? [
+            editorMenuAction('Undo', undo, !canUndo), editorMenuAction('Redo', redo, !canRedo),
+            ...(graphicsOpen && !detail.session ? [
+              { ...editorMenuAction('Cut', cutSelectedLayers, !selectedLayerId), shortcut: '⌘X' },
+              { ...editorMenuAction('Copy', copySelectedLayers, !selectedLayerId), shortcut: '⌘C' },
+              { ...editorMenuAction('Paste', pasteLayers, !hasClipboard), shortcut: '⌘V' },
+              { ...editorMenuAction('Duplicate', duplicateSelectedLayer, !selectedLayerId), shortcut: '⌘D' },
+              editorMenuAction('Delete', deleteSelectedLayers, !selectedLayerId),
+              editorMenuAction('Clone Tool…', openCloneModal, !selectedLayerId || projectSceneCommandsBlocked),
+              { ...editorMenuAction('Array Tool…', openArrayModal, !selectedLayerId || projectSceneCommandsBlocked), shortcut: '⇧⌘A' },
+              editorMenuAction('Array Along Path…', () => openArrayModal('path'), !selectedLayerId || projectSceneCommandsBlocked),
+            ] : []),
+          ] : [],
           create: graphicsOpen ? desktopCreateSections(addContextItem)
             : desktopMode === '3d' ? [{ label: '3D scenes', items: [
               editorMenuAction('New 3D scene', createDesktopModel, importActiveCount > 0),

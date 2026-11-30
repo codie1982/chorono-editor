@@ -36,7 +36,7 @@ function Subject({ fixture }: { fixture: Fixture }) {
   useEffect(() => { snap.setEnabled(false) }, [])
   useLayoutEffect(() => { runtime = { editor, array, selected, snap: snap.settings.enabled } })
   return <><nav data-array-controls style={{ display: 'flex', gap: 8, padding: 8 }}>
-    <button onClick={array.open}>Open Array</button><button onClick={editor.undo}>Undo</button><button onClick={editor.redo}>Redo</button>
+    <button onClick={() => array.open()}>Open Array</button><button onClick={editor.undo}>Undo</button><button onClick={editor.redo}>Redo</button>
     <button onClick={() => { const source = editor.getScene().layers.find(layer => layer.id === 'assembly')!
       editor.dispatchCommand(makeUpdateLayerCmd(source.id, { ...source, transform: { ...source.transform, x: source.transform.x + 1 } }, source)) }}>Manual source edit</button>
   </nav><output aria-label="Array scene summary">Layers {editor.scene.layers.length} · Keys {editor.scene.timelines.reduce((n, timeline) => n + timeline.tracks.reduce((sum, track) => sum + track.keyframes.length, 0), 0)}</output>

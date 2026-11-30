@@ -48,13 +48,13 @@ export function useArrayAuthoring(options: Options) {
   const settings = settingsByPattern[pattern]
   const currentScope = selectionScope(options.selectedLayerIds, options.selectedLayerId)
   const close = useCallback(() => { setSession(null); setApplyError('') }, [])
-  const open = useCallback(() => {
+  const open = useCallback((initialPattern: ArrayPattern = 'linear') => {
     if (!options.selectedLayerId || options.editor.isTransactionActive()) return false
     const source = options.editor.getScene()
     const sourceIds = options.selectedLayerIds.size ? Array.from(options.selectedLayerIds) : [options.selectedLayerId]
     setSettingsByPattern({ linear: defaultLinearArraySettings(), grid: defaultGridArraySettings(),
       radial: defaultRadialArraySettings(), path: defaultPathArraySettings(source.layers.find(layer => layer.type === 'path' && (layer.path?.anchors.length ?? 0) >= 2)?.id) })
-    setPattern('linear'); setPivotMode('selectionCenter'); setApplyError('')
+    setPattern(initialPattern); setPivotMode('selectionCenter'); setApplyError('')
     setSession({ scene: source, document: options.editor.getDocumentSignal(), timeMs: options.timeMs,
       sourceIds, primaryId: options.selectedLayerId, scope: currentScope })
     return true

@@ -41,7 +41,16 @@ export function ArrayPatternFields({ settings, setSettings, paths }: { settings:
     <ArrayNumber label="Start offset pixels" value={settings.startOffset} onChange={startOffset => setSettings({ ...settings, startOffset })} />
     <ArrayNumber label="End offset pixels" value={settings.endOffset} onChange={endOffset => setSettings({ ...settings, endOffset })} />
     <ArrayNumber label="Normal offset" value={settings.normalOffset} onChange={normalOffset => setSettings({ ...settings, normalOffset })} />
-    <ArrayCheck label="Align to tangent" checked={settings.alignToTangent} onChange={alignToTangent => setSettings({ ...settings, alignToTangent })} />
+    <label className="mb-2 flex items-center justify-between gap-2 text-xs">Orientation
+      <select aria-label="Array path orientation" className="rounded border border-slate-600 bg-slate-950 p-1"
+        value={settings.orientation ?? (settings.alignToTangent ? 'tangent' : 'fixed')}
+        onChange={event => { const orientation = event.target.value as 'fixed' | 'tangent' | 'normal'
+          setSettings({ ...settings, orientation, alignToTangent: orientation !== 'fixed' }) }}>
+        <option value="fixed">Keep source angle</option><option value="tangent">Follow tangent</option><option value="normal">Follow normal</option>
+      </select>
+    </label>
+    <ArrayNumber label="Angle offset degrees" value={settings.rotationOffsetDeg ?? 0}
+      onChange={rotationOffsetDeg => setSettings({ ...settings, rotationOffsetDeg })} />
     <ArrayCheck label="Reverse path" checked={settings.reverse} onChange={reverse => setSettings({ ...settings, reverse })} />
   </ArraySection>
 }

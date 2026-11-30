@@ -42,12 +42,13 @@ export default function ArrayModal({ authoring }: ArrayModalProps) {
       <div className="mb-3 flex items-start justify-between gap-3"><h2 className="text-sm font-semibold">Array {authoring.sourceCount > 1 ? `${authoring.sourceCount} selected sources` : `“${authoring.sourceName}”`}</h2>
         <DocumentationHelp topic="editor/layers/arrays" className="ml-auto" />
         <button type="button" aria-label="Close Array" onClick={authoring.close} className="rounded px-2 py-1 hover:bg-slate-700">×</button></div>
-      <div role="group" aria-label="Array pattern" className="mb-3 grid grid-cols-4 gap-1">{(['linear','grid','radial','path'] as const).map(pattern =>
+      <div className="grid grid-cols-[90px_minmax(0,1fr)] gap-3">
+      <div role="group" aria-label="Array pattern" className="grid content-start gap-1">{(['linear','grid','radial','path'] as const).map(pattern =>
         <button key={pattern} type="button" aria-label={`Array ${pattern[0].toUpperCase()}${pattern.slice(1)}`} aria-pressed={settings.pattern === pattern}
           className={`rounded border px-2 py-2 text-xs ${settings.pattern === pattern ? 'border-blue-400 bg-blue-700 text-white' : 'border-slate-600 bg-slate-800'}`}
           onClick={() => authoring.setPattern(pattern as ArrayPattern)}>{pattern[0].toUpperCase()}{pattern.slice(1)}</button>)}</div>
-      <ArrayPatternFields settings={settings} setSettings={authoring.setSettings} paths={authoring.pathLayers} />
-      <ArrayCommonFields authoring={authoring} />
+      <div className="min-w-0"><ArrayPatternFields settings={settings} setSettings={authoring.setSettings} paths={authoring.pathLayers} />
+      <ArrayCommonFields authoring={authoring} /></div></div>
       <ArrayPreviewSummary plan={plan} />
       {error && <p role="alert" className="mb-3 rounded border border-rose-700 bg-rose-950/50 p-2 text-xs text-rose-200">{error}</p>}
       {!!plan?.diagnostics.length && <p role="status" className="mb-3 text-xs text-amber-200">{plan.diagnostics.join(' ')}</p>}

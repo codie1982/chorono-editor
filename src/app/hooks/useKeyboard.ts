@@ -29,6 +29,7 @@ interface Handlers {
   onSoloSelected?: () => void
   /** Canvas/list selection only. Active tools keep first refusal on Escape. */
   onClearSelection?: () => void
+  onCut?: () => void
   onCopy?: () => void
   onPaste?: () => void
   onShowHelp?: () => void
@@ -93,7 +94,7 @@ export function useKeyboard(handlers: Handlers) {
     onStepBack, onStepForward,
     onNudgeSelected,
     onDeleteSelected, onDuplicateSelected, onSoloSelected, onClearSelection,
-    onCopy, onPaste, onShowHelp,
+    onCut, onCopy, onPaste, onShowHelp,
     onGroupSelected, onUngroupSelected,
     onCloneQuick, onOpenArrayModal,
     onToolChange, onGeometryEditMode,
@@ -136,6 +137,7 @@ export function useKeyboard(handlers: Handlers) {
       'canvas.select.solo': onSoloSelected,
       'canvas.select.clear': onClearSelection,
       'canvas.select.cloneQuick': onCloneQuick,
+      'canvas.select.cut':        onCut,
       'canvas.select.copy':       onCopy,
       'canvas.select.paste':      onPaste,
       'canvas.select.group':      onGroupSelected,
@@ -206,7 +208,7 @@ export function useKeyboard(handlers: Handlers) {
     onStepBack, onStepForward,
     onNudgeSelected,
     onDeleteSelected, onDuplicateSelected, onSoloSelected, onClearSelection,
-    onCopy, onPaste, onShowHelp,
+    onCut, onCopy, onPaste, onShowHelp,
     onGroupSelected, onUngroupSelected,
     onCloneQuick, onOpenArrayModal,
     onToolChange, onGeometryEditMode,
