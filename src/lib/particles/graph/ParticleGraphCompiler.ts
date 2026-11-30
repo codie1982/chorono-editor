@@ -15,7 +15,7 @@ export interface ParticleProgramTopologyPolicy {
 }
 
 /** Exact dimensional compatibility; neither literal broadcast nor coordinate projection is implicit. */
-function sameType(a: ParticlePortType, b: ParticlePortType): boolean {
+export function sameParticlePortType(a: ParticlePortType, b: ParticlePortType): boolean {
   return a.kind === b.kind && a.unit === b.unit && a.space === b.space
 }
 
@@ -67,7 +67,7 @@ export class ParticleGraphCompiler {
         diagnostics.push({ code: 'port', ...location, message: 'Missing node or socket, or invalid socket direction' })
         return
       }
-      if (!sameType(output.type, input.type)) diagnostics.push({ code: 'type', ...location, message: 'Socket kind, SI unit and coordinate space must match exactly' })
+      if (!sameParticlePortType(output.type, input.type)) diagnostics.push({ code: 'type', ...location, message: 'Socket kind, SI unit and coordinate space must match exactly' })
       const key = `${link.to.node}:${link.to.port}`
       const combines = policy?.combinedAccelerationInputs.includes(link.to.node) && nodes.get(link.to.node)?.kind === 'solve.integrate' && link.to.port === 'acceleration'
       if (inputs.has(key) && !combines) diagnostics.push({ code: 'input-writer', ...location, message: 'An input accepts only one connection; combine explicitly' })

@@ -83,6 +83,12 @@ export class ThreeModelBackend {
           return world.uvWorldMatrix(target)
         },
         selectRegion: (data, region, containment, w, h, view, lookup) => { configure(data, w, h, lookup, view); return world.selectRegion(region, containment, w, h) },
+        projectEmitters: (data, emitters, w, h, view, lookup) => {
+          configure(data, w, h, lookup, view); return world.projectEmitters(emitters, w, h)
+        },
+        pickEmitterPoint: (data, x, y, w, h, view, lookup) => {
+          configure(data, w, h, lookup, view); return world.pickEmitterPoint(x, y, w, h)
+        },
         gizmo: (data, w, h, view, lookup) => { configure(data, w, h, lookup, view); return world.gizmo(w, h) },
         measure: (data, selection, view, lookup) => { configure(data, 600, 400, lookup, view); return world.measure(selection) },
         frame: (data, view, lookup) => { configure(data, 1, 1, lookup, view); return world.frame() },

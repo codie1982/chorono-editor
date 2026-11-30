@@ -15,10 +15,19 @@ export type MutableSimulationParticle = { -readonly [K in keyof ParticleMeasurem
   stateTimeSeconds: number
 }
 
+/** Borrowed immutable placement source. Its signature covers all physical inputs, excluding editor selection and appearance. */
+export interface ParticleEmissionPlacement {
+  readonly signature: string
+  readonly error?: string
+  /** Return a sampled Y-up point in simulation metres, or undefined for an unbound source node. */
+  sample(nodeId: string, u: number, v: number, w: number): readonly [number, number, number] | undefined
+}
+
 /** Numerical/scene integration boundary; no renderer, DOM, storage or job handle enters kernels. */
 export interface ParticleSimulationEnvironment {
   readonly originTimeMs?: number
   readonly dependencyHash: string
+  readonly emitterPlacement?: ParticleEmissionPlacement
   toWorld(value: ParticleVector, timeSeconds: number, point: boolean): ParticleVector
   toLocal(value: ParticleVector, timeSeconds: number, point: boolean): ParticleVector
   localVelocity(position: ParticleVector, velocity: ParticleVector, timeSeconds: number): ParticleVector

@@ -59,7 +59,7 @@ export function useGraphNavigation(memory: Map<string, GraphCamera>, key: string
   /** Keep click selection distinct from dragging and reuse native capture's
    * release, lost-pointer and Escape handling. Disconnected components release capture. */
   const start = (event: PointerEvent<HTMLElement>, move: (delta: GraphPoint) => void,
-    commit: (delta?: GraphPoint) => void, cancel: () => void) => {
+    commit: (delta: GraphPoint | undefined, sample: PointerGestureSample) => void, cancel: () => void) => {
     if (gesture.current || !event.isPrimary) return
     event.preventDefault()
     const origin = { x: event.clientX, y: event.clientY }
@@ -73,7 +73,7 @@ export function useGraphNavigation(memory: Map<string, GraphCamera>, key: string
     gesture.current = new PointerGestureSession({
       eventTarget: event.currentTarget.ownerDocument.defaultView ?? window,
       move: sample => { const delta = offset(sample); if (delta) move(delta) },
-      up: sample => { gesture.current = null; commit(offset(sample)) },
+      up: sample => { gesture.current = null; commit(offset(sample), sample) },
       cancel: () => { gesture.current = null; cancel() },
       diagnostics: { owner: diagnosticOwner },
     }, event)

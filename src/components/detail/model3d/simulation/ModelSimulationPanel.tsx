@@ -7,19 +7,22 @@ import type { Model3DData } from '@/lib/model3d/types'
 import type { ModelClipEditor } from '../../ModelContentTimeline'
 import type { useModelSimulation } from './useModelSimulation'
 import { createParticleSimulation } from '@/lib/particles/simulation/createParticleSimulation'
-import { editParticleGraph, type ParticleGraphEdit } from '@/lib/particles/simulation/ParticleGraphEditing'
-import { ParticleGraphEditor } from '@/components/particles/ParticleGraphEditor'
-import { ParticleNodeInspector } from '@/components/particles/ParticleNodeInspector'
+import { changeModelParticleSystem, editModelParticleSystemGraph, type ModelEmitterBindings } from '@/lib/model3d/simulation/modelEmitterSource'
+import type { ParticleGraphEdit } from '@/lib/particles/simulation/ParticleGraphEditing'
+import { ModelParticleAction } from './ModelParticleAction'
+import { ModelParticleGraph } from './ModelParticleGraph'
+import { ModelParticleNodeInspector } from './ModelParticleNodeInspector'
+import { ModelParticleCapture } from './ModelParticleCapture'
 import { ParticleSimulationInspector } from '@/components/particles/ParticleSimulationInspector'
 import styles from './ModelSimulation.module.css'
 
 export type ModelSimulationRuntime = ReturnType<typeof useModelSimulation>
 type InspectorView = 'system' | 'node' | 'inspect' | 'capture'
 const views = [
-  { id: 'system', label: 'System' },
-  { id: 'node', label: 'Node' },
-  { id: 'inspect', label: 'Particles' },
-  { id: 'capture', label: 'Capture' },
+  { id: 'system', label: 'System Settings' },
+  { id: 'node', label: 'Node Settings' },
+  { id: 'inspect', label: 'Inspect Particles' },
+  { id: 'capture', label: 'Record & Export' },
 ] as const
 
 /** A dock surface over the model draft. All three panels share one selection,
@@ -34,8 +37,8 @@ export function ModelSimulationPanel({ model, runtime, onChange, disabled, inven
   const [view, setView] = useState<InspectorView>('system')
   const tabId = useId()
   const node = system?.source.asset.topology.nodes.find(n => n.id === selected[0])
-  useEffect(() => { if (node) setView('node') }, [node?.id])
   useEffect(() => { setView('system'); setError('') }, [system?.id])
+  useEffect(() => { if (node) setView('node') }, [node?.id])
 
   /** Report a rejected graph/source edit on its originating surface. */
   const run = (operation: () => void) => {
@@ -49,22 +52,29 @@ export function ModelSimulationPanel({ model, runtime, onChange, disabled, inven
     if (!system) return
     onChange({ ...data, simulation: { version: 1, systems: systems.map(s => s.id === system.id ? { ...s, source } : s) } })
   }
-  const edit = (operation: ParticleGraphEdit) => run(() => { if (system) update(editParticleGraph(system.source, operation)) })
+  /** Return rejected graph commands to the initiating editor without changing the draft. */
+  const edit = (operation: ParticleGraphEdit, bindings?: ModelEmitterBindings): string | undefined => {
+    if (!system || disabled) return 'The particle system is read-only.'
+    try { onChange(changeModelParticleSystem(data, system.id, current => editModelParticleSystemGraph(current, operation, bindings))) }
+    catch (failure) { return failure instanceof Error ? failure.message : String(failure) }
+  }
 
   if (surface === 'systems') return <fieldset disabled={disabled} className={styles.shelf} aria-label="Simulation systems">
     <div className={styles.section}>
-      <button type="button" className={styles.primary} disabled={systems.length >= 8} onClick={() => run(() => {
+      <ModelParticleAction fullWidth icon="plus" label="Create Particle System" className={styles.primary}
+        hint="Create an editable 3D graph with emission, gravity, motion, and a particle output." disabled={systems.length >= 8} onClick={() => run(() => {
         const id = crypto.randomUUID()
         onChange({ ...data, simulation: { version: 1, systems: [...systems, {
           id, name: `Particle System ${systems.length + 1}`, source: createParticleSimulation(id, 'world3d'),
         }] } })
         activate(id)
-      })}>Add particle system</button>
-      <button type="button" className={styles.button} disabled={!inventory || systems.length >= 8} onClick={() => run(() => {
+      })} />
+      <ModelParticleAction fullWidth icon="spark" label="Load Bounce & Sparks Demo"
+        hint="Add a floor, bouncing particles, and sparks that spawn on impact." disabled={!inventory || systems.length >= 8} onClick={() => run(() => {
         const id = crypto.randomUUID()
         onChange(addModelParticleDemo(data, inventory!, id))
         activate(id)
-      })}>Add bounce and hit demo</button>
+      })} />
       {error && <p className={styles.error} role="alert">{error}</p>}
     </div>
     {systems.length ? <ul className={styles.systemList} aria-label="Particle systems">
@@ -74,13 +84,13 @@ export function ModelSimulationPanel({ model, runtime, onChange, disabled, inven
           <small>{s.source.asset.topology.nodes.length} nodes · {s.source.settings.stepHz} Hz</small>
         </button>
       </li>)}
-    </ul> : <p className={styles.muted}>Add a system to build a graph or load a scene with a floor, bounce and secondary particles.</p>}
+    </ul> : <p className={styles.muted}>The demo adds a floor, bouncing particles and sparks on impact.</p>}
   </fieldset>
 
   if (surface === 'graph') return <fieldset disabled={disabled} className={styles.graph} aria-label="Particle graph editor">
     {diagnostic}
-    {system ? <ParticleGraphEditor key={system.id} source={system.source} edit={edit} selected={selected} select={select} fill />
-      : <div className={styles.empty}><strong>Particle Graph</strong><p>Add a particle system from the Systems panel.</p></div>}
+    {system ? <ModelParticleGraph key={system.id} source={system.source} edit={edit} emitterBindings={system.emitterBindings} selected={selected} select={select} disabled={disabled} />
+      : <div className={styles.empty}><strong>Particle Graph</strong><p>Create a particle system in the Systems panel.</p></div>}
   </fieldset>
 
   if (!system) return <div className={styles.empty}><strong>Simulation Inspector</strong><p>Select a particle system to edit or inspect it.</p></div>
@@ -136,19 +146,23 @@ export function ModelSimulationPanel({ model, runtime, onChange, disabled, inven
         <details className={styles.options}>
           <summary>System actions</summary>
           <div className={styles.section}>
-            <button type="button" className={styles.button} disabled={status.playback || status.recorded} onClick={() => runtime.session.reset(layerId)}>Reset generation</button>
-            <button type="button" className={styles.button} onClick={() => onChange({ ...data, simulation: {
+            <ModelParticleAction icon="refresh" label="Reset Generation" hint="Restart the live solver with a new generation of particle IDs."
+              disabled={status.playback || status.recorded} onClick={() => runtime.session.reset(layerId)} />
+            <ModelParticleAction icon="trash" label="Remove System" hint="Remove this particle system from the scene draft." onClick={() => onChange({ ...data, simulation: {
               version: 1, systems: systems.filter(s => s.id !== system.id),
-            } })}>Remove system</button>
+            } })} />
           </div>
         </details>
       </>}
-      {view === 'node' && (node ? <ParticleNodeInspector key={node.id} node={node} source={source} scene={runtime.scene} edit={edit} />
+      {view === 'node' && (node ? <ModelParticleNodeInspector key={node.id} node={node} source={source} editorData={data} onChange={onChange} emitterEditor={runtime} colliderNames={new Map((data.modeling?.objects ?? []).map(object => [object.id, object.name]))} edit={edit} />
         : <p className={styles.muted}>Select a node in Particle Graph to edit its properties.</p>)}
-      {(view === 'inspect' || view === 'capture') && <ParticleSimulationInspector key={system.id}
-        view={view} session={runtime.session} layerId={layerId} stepHz={source.settings.stepHz}
+      {view === 'inspect' && <ParticleSimulationInspector key={system.id}
+        view="inspect" session={runtime.session} layerId={layerId} stepHz={source.settings.stepHz}
         totalTicks={Math.round(source.settings.durationSeconds * source.settings.stepHz)}
         timeMs={model.playback.currentTimeMs} startMs={0} onSeek={model.playback.handleSeek} onPause={model.playback.handlePause} />}
+      {view === 'capture' && <ModelParticleCapture key={system.id} session={runtime.session} layerId={layerId}
+        stepHz={source.settings.stepHz} maxTick={Math.round(source.settings.durationSeconds * source.settings.stepHz)}
+        onSeek={model.playback.handleSeek} onPause={model.playback.handlePause} />}
     </div>
   </fieldset>
 }

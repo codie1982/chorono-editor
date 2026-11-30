@@ -41,6 +41,19 @@ export interface ModelResourceLookup {
 export interface ModelGizmo { origin: { x: number; y: number }; axes: Record<'x' | 'y' | 'z', { x: number; y: number }>; unitsPerHandle: Record<'x' | 'y' | 'z', number>; localUnitsPerPresentation: number
   /** Projected selected-object radius in CSS pixels for editor-only rings. */
   screenRadius: number }
+/** Borrowed source points in simulation metres. Results only contain viewport CSS geometry. */
+export interface ModelEmitterProjectionInput {
+  id: string
+  center: import('../simulation/modelEmitterGeometry').EmitterPoint
+  outline: import('../simulation/modelEmitterGeometry').EmitterOutline
+  showGizmo: boolean
+}
+export interface ModelEmitterProjection {
+  id: string
+  origin?: ModelGizmo['origin']
+  outline: readonly (readonly ModelGizmo['origin'][])[]
+  gizmo?: ModelGizmo
+}
 /** Y-up world-axis bounds: width X, length Z, height Y. Values are physical
  * metres only for authored primitives or calibrated imported instances. */
 export interface ModelWorldBounds { width: number; length: number; height: number; center: ModelVector }
@@ -55,6 +68,12 @@ export interface ModelInspector {
     containment: import('../../selection/canvasShapes').SelectionContainMode, width: number, height: number,
     view: ModelInspection, resources?: ModelResourceLookup): ModelSelection[]
   gizmo(data: Model3DData, width: number, height: number, view: ModelInspection, resources?: ModelResourceLookup): ModelGizmo | null
+  /** Project editor-only simulation origins and guides through the configured scene root and camera. */
+  projectEmitters?(data: Model3DData, emitters: readonly ModelEmitterProjectionInput[], width: number, height: number,
+    view: ModelInspection, resources?: ModelResourceLookup): readonly ModelEmitterProjection[]
+  /** Pick a point on visible native geometry or the simulation Y=0 plane, in model-local metres. */
+  pickEmitterPoint?(data: Model3DData, x: number, y: number, width: number, height: number,
+    view: ModelInspection, resources?: ModelResourceLookup): import('../simulation/modelEmitterGeometry').EmitterPoint | undefined
   measure(data: Model3DData, selection: ModelSelection, view: ModelInspection, resources?: ModelResourceLookup): ModelWorldMeasurement | null
   frame(data: Model3DData, view: ModelInspection, resources?: ModelResourceLookup): { target: ModelVector; distance: number; orthoHeight: number } | null
   /** Project visible joint origins of one imported instance into viewport CSS pixels. */

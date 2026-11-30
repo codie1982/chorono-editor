@@ -14,6 +14,49 @@ Yeni simülasyon kurmak için masaüstünde **3D Modeling → Simulation** kulla
 2D projelerde zaten kayıtlı simulation katmanları kendi düzenleme ve oynatma
 yolunu korur. Jobs & Bake bu katmanların partikül işini bir aday olduğunda gösterir.
 
+## 3D Particle Graph
+
+Masaüstünde **3D Modeling → Simulation → Create Particle System** veya
+**Load Bounce & Sparks Demo** ile başla. Grafik boşluğunda sağ tık,
+`Shift+F10` ve **Add Node** düğmesi aynı kategorileri açar. Arama okunur
+düğüm adlarını ve teknik kimlikleri bulur. Sağ tıkla ekleme işaretçinin
+konumunu, araç çubuğu ve klavye görünür alanın merkezini kullanır.
+
+Çıkıştan girişe sürükle veya iki portu sırayla seç. Portlar yön, tip,
+birim ve varsa koordinat uzayını gösterir. Bağlı girişte `Delete`
+bağlantıyı kaldırır. `Esc` devam eden bağlantıyı iptal eder. Yeni
+bağlantı, önceki giriş bağını tek Undo işlemi içinde değiştirir.
+Shift ile kuvvet birleştirme, **Integrate Motion** düğümünün ilgili
+ivme girişinde kullanılabilir.
+
+Düğüm seçildiğinde sağdaki **Node Settings** kendi parametrelerini ve
+**Inputs and Outputs** listesini gösterir. Örneğin **Wind** için
+**Target Velocity** modu hız ve sönüm girişleri açar. Kullanımdaki bir
+portun imzasını değiştirmek için ilgili bağlantıyı önce kaldır.
+**Inspect Particles** ID ve çarpışma ölçümlerini, **Record & Export**
+tam kayıt aralığını ve JSON/CSV komutlarını gösterir. 3D kürenin
+görünür yarıçapı ve çarpışma yarıçapı aynı değeri kullanır.
+
+### 3D emitter'ı viewport'ta konumlandırma
+
+Viewport'taki emitter işaretçisini seçince ilgili doğum düğümü ve Move
+gizmosu açılır. Bir ekseni sürüklerken **Emitter Position (m)** alanında
+XYZ değerleri canlı güncellenir. Tuşla ince ayar için eksen odaktayken
+ok tuşlarını kullan. Bir sürükleme tek Undo adımıdır.
+
+- **Point** tek konumdan üretir. **Place Point in Viewport** görünür
+  native geometriye veya Y=0 düzlemine bir nokta yerleştirir.
+- **Object** seçilen statik native nesnenin pivotundan üretir.
+- **Surface** seçilen native polygon yüzeyini gerçek alanına göre örnekler.
+- **Volume** konumlandırılabilir kutu veya kürenin içinden üretir.
+  **Pick Volume Object** bir native kutu/kürenin hacmini bağlar.
+
+Bağlı kaynakta XYZ, görünür emitter merkezidir. Gizmo, hedef nesnenin
+kendi transformu yerine emitter'ın sahne eksenlerindeki ofsetini düzenler.
+Hedefin statik transformu değişirse bağlı kaynak onu izler. Çarpıştırıcı
+bağı ayrı bir ayardır. Mesh ve animasyonlu attachment profilleri ileri
+3D simülasyon kapsamındadır.
+
 ## Girişler ve veri akışı
 
 - `src/lib/particles/simulation`: source/default/schema, typed executable compiler,

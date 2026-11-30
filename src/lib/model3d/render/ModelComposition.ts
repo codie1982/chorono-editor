@@ -7,6 +7,7 @@ import { projectNativeSkeleton } from '../inspection/projectNativeSkeleton'
 import { nativeSkinRecord } from '../modeling/organic/nativeRigState'
 import type { NativeSkinSource } from '../modeling/organic/nativeSkinSource'
 import { inspectModelTextureOutput } from './inspectModelTextureOutput'
+import { projectModelGizmoAxes } from './projectModelGizmo'
 import { ModelParticleView } from '../simulation/ModelParticleView'
 import { importedUvChannels } from '../uv/importedUvChannels'
 import { DEFAULT_PRIMITIVE_UV_ID } from '../uv/primitiveUvChannels'
@@ -18,7 +19,7 @@ import { SHAPE_SELECTION_INSTANCE } from '../modeling/creation/nativeShapeSource
 import { nativeShapeGlbBlockers } from './modelGlbReport'
 import { evaluatePolyObject } from '../modeling/poly/evaluatePolyObject'
 import type { MeshBakeMode } from '../texture/bake/textureBakeSource'
-import { AmbientLight, Box3, Box3Helper, Color, DirectionalLight, Group, Line, MathUtils, Mesh, OrthographicCamera, PerspectiveCamera, Points, Raycaster, Scene, Vector2, Vector3, SkinnedMesh, WebGLRenderer, type Camera, type Material, type Object3D, type Texture } from 'three'
+import { AmbientLight, Box3, Box3Helper, Color, DirectionalLight, Group, Line, MathUtils, Mesh, OrthographicCamera, PerspectiveCamera, Plane, Points, Raycaster, Scene, Vector2, Vector3, SkinnedMesh, WebGLRenderer, type Camera, type Material, type Object3D, type Texture } from 'three'
 import { nativeGlbGeometryNotes, inspectGlbMaterials, type GlbTextureNotice, type ModelGlbReport } from './modelGlbReport'
 import { inspectGlbUvLayouts } from '../uv/pack/glbUvLayouts'
 import { clone as cloneSkeleton } from 'three/addons/utils/SkeletonUtils.js'
@@ -26,7 +27,7 @@ import { editorResourceBudget, type ResourceReservation } from '../../resources/
 import { rectInsideRect, rectIntersectsRect, rectInsideCircle, rectIntersectsCircle, rectInsidePolygon, rectIntersectsPolygon, type SelectionContainMode } from '../../selection/canvasShapes'
 import type { SelectionRegion } from '../../selection/selectionGesture'
 import type { Model3DData, Model3DResource } from '../types'
-import type { ModelGizmo, ModelInspection, ModelJointPoint, ModelResourceLookup, ModelRigProjection, ModelSelection, ModelTextureSurfaceTarget, ModelUvFaceTarget, ModelWorldBounds, ModelWorldMeasurement } from '../inspection/types'
+import type { ModelEmitterProjection, ModelEmitterProjectionInput, ModelGizmo, ModelInspection, ModelJointPoint, ModelResourceLookup, ModelRigProjection, ModelSelection, ModelTextureSurfaceTarget, ModelUvFaceTarget, ModelWorldBounds, ModelWorldMeasurement } from '../inspection/types'
 import type { ModelRigGuidePoints } from './applyModelIk'
 import type { ModelPreparedSource } from '../resources/modelInventory'
 import { captureTextureBake } from './captureTextureBake'
@@ -556,19 +557,47 @@ export class ModelComposition {
     const pivot = vertices?.length ? vertices.reduce((sum, vertex) => sum.add(new Vector3(vertex.position.x, vertex.position.y, vertex.position.z)), new Vector3()).multiplyScalar(1 / vertices.length) : undefined
     if (vertexIds.size && !pivot) return null
     const position = pivot ? node.localToWorld(pivot.clone()) : node.getWorldPosition(new Vector3()), project = (v: Vector3) => { v.project(this.camera); return { x: (v.x + 1) * width / 2, y: (1 - v.y) * height / 2 } }
-    const origin = project(position.clone()), axes = {} as ModelGizmo['axes'], units = {} as Record<'x' | 'y' | 'z', number>
-    for (const axis of ['x', 'y', 'z'] as const) {
+    const handles = projectModelGizmoAxes(project(position.clone()), axis => {
       const local = (pivot ?? node.position).clone(); local[axis] += 1
-      const end = project(pivot ? node.localToWorld(local) : node.parent ? node.parent.localToWorld(local) : local), dx = end.x - origin.x, dy = end.y - origin.y, length = Math.hypot(dx, dy)
-      const factor = length > .001 ? 65 / length : 0
-      axes[axis] = { x: origin.x + dx * factor, y: origin.y + dy * factor }; units[axis] = factor
-    }
+      return project(pivot ? node.localToWorld(local) : node.parent ? node.parent.localToWorld(local) : local)
+    })
     refreshSkinBounds(node)
     const box = collectVisibleBounds(this.placement).get(node)
     const rect = projectedVisibleBounds(box, this.camera, width, height)
     const screenRadius = rect ? Math.max(52, Math.min(180, Math.max(rect.w, rect.h) * .62 + 12)) : 65
-    return { origin, axes, unitsPerHandle: units, screenRadius,
+    return { ...handles, screenRadius,
       localUnitsPerPresentation: s.instanceId === PRIMITIVE_SELECTION_INSTANCE || s.instanceId === SHAPE_SELECTION_INSTANCE || s.instanceId === SCENE_OBJECT_SELECTION_INSTANCE ? 1 : this.poses.get(s.instanceId)!.pose.radius }
+  }
+  /** Project 3D Simulation guides without adding scene meshes, changing selection, or joining output. */
+  projectEmitters(emitters: readonly ModelEmitterProjectionInput[], width: number, height: number): ModelEmitterProjection[] {
+    const project = (p: Vector3) => {
+      this.placement.localToWorld(p).project(this.camera)
+      return { x: (p.x + 1) * width / 2, y: (1 - p.y) * height / 2, depth: p.z }
+    }
+    const visibleDepth = (point: ReturnType<typeof project>) => Number.isFinite(point.x + point.y) && point.depth >= -1 && point.depth <= 1
+    return emitters.map(({ id, center, outline, showGizmo }) => {
+      const p = new Vector3(...center), point = project(p.clone())
+      const origin = visibleDepth(point) && point.x >= 0 && point.y >= 0 && point.x <= width && point.y <= height
+        ? { x: point.x, y: point.y } : undefined
+      const paths = outline.map(line => line.map(vertex => project(new Vector3(...vertex)))).filter(line => line.every(visibleDepth))
+      const gizmo = origin && showGizmo ? {
+        ...projectModelGizmoAxes(origin, axis => {
+          const end = p.clone(); end[axis] += 1
+          return project(end)
+        }), screenRadius: 65, localUnitsPerPresentation: 1,
+      } : undefined
+      return { id, origin, outline: paths, gizmo }
+    })
+  }
+  /** Convert a viewport ray hit to model-root metres. Empty space uses local Y=0. */
+  pickEmitterPoint(x: number, y: number, width: number, height: number): readonly [number, number, number] | undefined {
+    const ray = new Raycaster()
+    ray.setFromCamera(new Vector2(x / width * 2 - 1, 1 - y / height * 2), this.camera)
+    const hit = ray.intersectObject(this.primitives.root, true).find(item => visibleInHierarchy(item.object))
+    const point = hit ? this.placement.worldToLocal(hit.point) :
+      ray.ray.applyMatrix4(this.placement.matrixWorld.clone().invert()).intersectPlane(new Plane(new Vector3(0, 1, 0)), new Vector3())
+    if (!point || !Number.isFinite(point.x + point.y + point.z)) return undefined
+    return [point.x, point.y, point.z]
   }
   /** Read visible Y-up world bounds after current pose, primitive and scene
    * transforms. Imported spans are normalized until their instance is

@@ -300,7 +300,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
   const stale = main.getRevision() !== session.revision || session.document.aborted
   const demanded = useMemo(() => draft.scene.assets.filter(a => assetKey.split('|').includes(a.id)), [draft.scene.assets, assetKey])
   const assets = useAssetCache(demanded)
-  const simulation = useModelSimulation(model, simulationAvailable)
+  const simulation = useModelSimulation(model, simulationAvailable, workspace === 'simulation')
   const lookup = useMemo(() => Object.assign(modelResourceLookup(assets), { simulationFrames: simulation.frames }), [assets, simulation.frames])
   const primary = lookup(data.assetId)
   const selectedResource = selection ? lookup(data.content?.instances[selection.instanceId]?.assetId ?? data.assetId) : primary
@@ -1559,6 +1559,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
         modelingContext={modelingContext} modelingMenu={modelingMenu}
         onOpenContextMenu={(target, x, y, anchor, actions) => openContextMenu(target, undefined, x, y, undefined, anchor, actions)}
         pane={pane} onPaneChange={onPaneChange} controls={controls} index={index} workspace={workspace} sourceDisabled={creationOwner !== undefined && creationOwner !== index || stale || !!projection.data || extrusion.active || polyTools.active || modifierTool.active || nativeRigPreview.active || importedSkin.preview.active || !!loopTool.draft} uvPreview={modifierTool.data ?? polyTools.data ?? extrusion.data ?? projection.data} uvSelection={uvViewportSelection}
+        emitterEditor={workspace === 'simulation' ? simulation : undefined}
         uvGizmo={projectionScope && projection.frame.space === 'gizmo' ? { frame: projection.frame,
           onOrigin: uvDisabled || projection.data ? undefined : origin => projection.onFrame({ ...projection.frame, origin }),
         } : undefined}

@@ -1,5 +1,6 @@
 'use client'
 
+import { ModelParticleAction } from './ModelParticleAction'
 import type { ModelClipEditor } from '../../ModelContentTimeline'
 import type { ModelSimulationRuntime } from './ModelSimulationPanel'
 import styles from './ModelSimulation.module.css'
@@ -40,14 +41,19 @@ export function ModelSimulationTransport({ model, runtime }: { model: ModelClipE
 
   return <div role="group" className={styles.transport} aria-label="Simulation transport">
     <div className={styles.transportControls}>
-      <button type="button" className={styles.button} aria-label="Previous tick" disabled={!active || preparing || tick <= first} onClick={() => step(-1)}>Prev</button>
-      <button type="button" className={styles.primary} disabled={!playback.isPlaying && (!active || status?.state === 'failed')}
+      <ModelParticleAction icon="stepBack" label="Previous Tick" hint="Pause and move back by one simulation tick."
+        disabled={!active || preparing || tick <= first} onClick={() => step(-1)} />
+      <ModelParticleAction icon={playback.isPlaying ? 'pause' : 'play'} label={playback.isPlaying ? 'Pause Simulation' : 'Play Simulation'}
+        hint={playback.isPlaying ? 'Pause at the current playhead time.' : 'Play the simulation from the current playhead time.'}
+        className={styles.primary} disabled={!playback.isPlaying && (!active || status?.state === 'failed')}
         onClick={() => {
           if (id && status?.recorded) session.showCaptureTick(id, null)
           playback.handlePlayToggle()
-        }}>{playback.isPlaying ? 'Pause' : 'Play'}</button>
-      <button type="button" className={styles.button} disabled={!active || preparing || tick >= last} onClick={() => step(1)}>Step</button>
-      {status?.recorded && <button type="button" className={styles.button} onClick={() => seek(playback.currentTimeMs)}>Return to live</button>}
+        }} />
+      <ModelParticleAction icon="stepForward" label="Next Tick" hint={`Pause and advance by one simulation tick (1/${rate} second).`}
+        disabled={!active || preparing || tick >= last} onClick={() => step(1)} />
+      {status?.recorded && <ModelParticleAction icon="refresh" label="Return to Live"
+        hint="Leave the frozen recording and show the live simulation at the playhead." onClick={() => seek(playback.currentTimeMs)} />}
     </div>
     <input aria-label="Simulation time" type="range" min={0} max={durationMs} step={1} disabled={!active}
       aria-valuetext={`${(playback.currentTimeMs / 1000).toFixed(3)} seconds`}
