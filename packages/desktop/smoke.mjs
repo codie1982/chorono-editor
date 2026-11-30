@@ -778,6 +778,7 @@ async function exerciseSkeletonLoops(application, page, profile, screenshot) {
   await viewport.getByRole('button', { name: 'Add 3D object', exact: true }).click()
   await page.getByRole('button', { name: /^Add Box;/ }).press('ArrowDown')
   await page.getByRole('button', { name: 'Add sphere', exact: true }).click()
+  await finishNumericPrimitive(page)
   await nav.getByRole('button', { name: 'Animation', exact: true }).click()
   await choose('Skeleton')
   const pickers = viewport.locator('svg[aria-hidden="true"] line[stroke-width="1.5"]')
