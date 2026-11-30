@@ -358,6 +358,7 @@ async function modelingSmoke() {
       if (name === 'Skin') {
         await page.getByRole('combobox', { name: 'Native active bone', exact: true }).selectOption('bone_tip')
         await expect(page.getByRole('textbox', { name: 'Native bone name', exact: true })).toHaveValue('Tip')
+        await page.getByRole('combobox', { name: 'Skin task', exact: true }).selectOption('pose')
         const source = fixtureSource.projectModelScenes.find(s => s.name === 'Acceptance Skin').model3d.modeling.objects[0].modifierStack.modifiers.at(-1).settings.source
         const z = source.bones.find(b => b.id === 'bone_tip').poseDelta.rotation.z
         await expect.poll(async () => Number(await page.getByRole('textbox', { name: label, exact: true }).inputValue())).toBeCloseTo(z, 4)
