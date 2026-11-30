@@ -484,7 +484,11 @@ async function exerciseModelEmitter(page, graph, screenshot) {
   const undo = page.getByRole('button', { name: 'Undo', exact: true }).last()
   await enterNumber(y, .6)
   const marker = vp.getByRole('button', { name: 'Select Continuous Emission emitter', exact: true })
+  await graph.getByRole('article', { name: 'Initialize Particles', exact: true })
+    .getByRole('button', { name: 'Initialize Particles', exact: true }).click()
+  assert.equal(await marker.getAttribute('aria-pressed'), 'false')
   await marker.click()
+  assert.equal(await marker.getAttribute('aria-pressed'), 'true')
   const axis = vp.getByRole('button', { name: 'move emitter Y axis', exact: true })
   const center = await marker.boundingBox(), handle = await axis.boundingBox()
   const x = handle.x + handle.width / 2, startY = handle.y + handle.height / 2
