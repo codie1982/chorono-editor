@@ -224,6 +224,7 @@ import { DockPanelWindowPortals, dockedPanelLayout, dockWindowSections, useDockP
 import { DesktopViewportWorkspace } from '@/components/desktop/DesktopViewportWorkspace'
 import { DesktopGameWorkspace } from '@/components/desktop/DesktopGameWorkspace'
 import { desktopCreateSections, editorMenuAction } from '@/components/desktop/DesktopMenuBar'
+import { desktopRender } from '@/components/desktop/desktopRender'
 import { isDesktopEditor } from '@/components/desktop/desktopEnvironment'
 import '@/components/desktop/desktopEditor.css'
 
@@ -1932,6 +1933,24 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
     onHome={() => showProjectCenter()} onClose={onClose} active3D={detail.session?.projectModel ? detail.session.layer.id : undefined} />
   const importDesktopModel = () => openDocumentFilePicker({ accept: '.glb,.gltf', getDocumentSignal: editor.getDocumentSignal,
     onFiles: files => { void openDesktopModel(files[0]) } })
+  const [modelTransferStatus, setModelTransferStatus] = useState('')
+  const [modelTransferBusy, setModelTransferBusy] = useState(false)
+  /** Native format conversion feeds the same document-scoped Import command. */
+  const importDesktopScene = async () => {
+    const api = desktopRender()
+    if (!api) { importDesktopModel(); return }
+    if (modelTransferBusy || projectSceneCommandsBlocked || editor.isTransactionActive()) return
+    const document = editor.getDocumentSignal()
+    setModelTransferBusy(true); setModelTransferStatus('Opening 3D model or scene…')
+    try {
+      const source = await api.importScene()
+      if (!source || document.aborted) { setModelTransferStatus(''); return }
+      changeDesktopWorkspace('3d')
+      await openDesktopModel(new File([new Uint8Array(source.bytes)], source.name, { type: 'model/gltf-binary' }))
+      setModelTransferStatus(source.warnings.join(' '))
+    } catch (error) { setModelTransferStatus((error as Error).message) }
+    finally { setModelTransferBusy(false) }
+  }
   const graphicsGallery: ViewportGalleryProps = {
     kind: '2d', scenes: scenes2D.scenes, images: previews.images, savedPaths: viewportPreviewPaths(projects.tree, '2d'),
     projectKey: projects.project?.key, busy: projectSceneCommandsBlocked, createDisabled: !scenes2D.canCreate,
@@ -2019,12 +2038,17 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
 
       <ImportActivityBar activeCount={importActiveCount} settlingCount={importSettlingCount}
         label={importLabel} progress={importProgress} onCancel={cancelImports} />
+      {modelTransferStatus && <div role="status" className="flex items-center gap-3 bg-slate-800 px-3 py-2 text-xs">
+        <p className="min-w-0 max-h-24 overflow-auto break-words">{modelTransferStatus}</p>
+        {!modelTransferBusy && <button type="button" className="ml-auto" onClick={() => setModelTransferStatus('')}>Dismiss</button>}
+      </div>}
 
       {desktop && <DesktopHeader active={welcome.isOpen ? 'home' : editing2d ? 'graphics' : desktopMode}
         name={detail.session?.layer.name ?? scene.composition.id} onChange={changeDesktopWorkspace}
         project={projects.project?.name} projectDirty={projects.dirty} onShowProject={revealProjectTree} onShowViewports={graphicsOpen && !detail.session ? showGraphicsGallery : undefined}
         status={<LocalRecoveryStatus status={recovery} sessionId={sessionIdentity.id} history={editor.committedHistory} budget={editor.historyBudget} />}
         menu={{ file: fileMenuProps, detailOpen: !!detail.session, compositionOpen: graphicsOpen,
+          importItems: [editorMenuAction('3D Model or Scene…', () => void importDesktopScene(), projectSceneCommandsBlocked || modelTransferBusy)],
           viewportLabel: editing2d ? '2D Graphics' : '3D Modeling',
           viewportItems: editing2d ? [
             editorMenuAction('New 2D Viewport…', scenes2D.create, projectSceneCommandsBlocked || !scenes2D.canCreate),
@@ -2821,7 +2845,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
           </div>}
           {desktop && <DesktopHelperDocs open={showHelperDocs} onClose={() => setShowHelperDocs(false)} />}
           {detail.session && <ItemDetailWorkspace key={detail.session.id} session={detail.session} editor={editor}
-            timeMs={detailTimeMs} onClose={detail.close} desktop={desktop}
+            timeMs={detailTimeMs} onClose={detail.close} desktop={desktop} projectKey={projects.project?.key}
             onApplied={desktop && detail.session.projectModel
               ? image => previews.remember('3d', detail.session!.layer.id, image) : undefined} />}
         </div>

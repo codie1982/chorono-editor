@@ -1,6 +1,7 @@
 const { join } = require('node:path')
 const { app, BrowserWindow, dialog, Menu, session, shell } = require('electron')
 const { registerProjects } = require('./project/ipc.cjs')
+const { registerRender } = require('./render/ipc.cjs')
 const { startEditorHost } = require('./editorHost.cjs')
 
 let host
@@ -50,7 +51,9 @@ async function launchEditor() {
         ? '--chorono-analytics-production' : '--chorono-analytics-test'],
     },
   })
-  registerProjects({ window: editorWindow, origin: host.origin, profile: app.getPath('userData'), documents: app.getPath('documents') })
+  const profile = app.getPath('userData')
+  const projects = registerProjects({ window: editorWindow, origin: host.origin, profile, documents: app.getPath('documents') })
+  registerRender({ window: editorWindow, origin: host.origin, runtime: join(process.resourcesPath, 'chorono-render'), profile, projects })
   const allowed = url => new URL(url).origin === host.origin
   editorWindow.webContents.on('will-frame-navigate', event => {
     if (!allowed(event.url)) event.preventDefault()

@@ -10,7 +10,7 @@ import { ADD_LAYER_GROUPS } from '@/lib/icons/iconMap'
 import { exportMenuItems } from '@/components/TopToolbar/exportMenuItems'
 import type { MenuActionItem } from '@/components/ui/ContextMenu'
 
-type ScopedMenu = 'Edit' | 'Create' | 'Tools' | 'Window'
+type ScopedMenu = 'File' | 'Edit' | 'Create' | 'Tools' | 'Window'
 
 /** Bind a visible menu item to the same synchronous command used by the editor. */
 export function editorMenuAction(label: string, onSelect: () => void, disabled = false): MenuActionItem {
@@ -52,9 +52,10 @@ export function desktopCreateSections(add: (type: string) => void): ToolbarMenuS
 
 /** Visible Electron command bar. It consumes editor callbacks and gives live
  * detail workspaces slots for their own history, tools and panel commands. */
-export function DesktopMenuBar({ file, edit, create, tools, windows, detailOpen, compositionOpen, onShowDocs, projectItems, viewportItems, viewportLabel }: {
+export function DesktopMenuBar({ file, edit, create, tools, windows, detailOpen, compositionOpen, onShowDocs, projectItems, viewportItems, viewportLabel, importItems }: {
   file: ComponentProps<typeof FileMenu>; edit: readonly MenuActionItem[]; create: readonly ToolbarMenuSection[]
   viewportItems: readonly MenuActionItem[]; viewportLabel: string; projectItems: readonly MenuActionItem[]; tools: readonly MenuActionItem[]; windows: readonly ToolbarMenuSection[]; detailOpen: boolean; compositionOpen: boolean; onShowDocs(): void
+  importItems?: readonly MenuActionItem[]
 }) {
   const action = editorMenuAction
   const available = (label: string, run?: () => void) => run ? [action(label, run)] : []
@@ -68,16 +69,16 @@ export function DesktopMenuBar({ file, edit, create, tools, windows, detailOpen,
     { label: 'Project', items: projectItems },
     { label: viewportLabel, items: viewportItems },
     { label: 'Portable Project', items: [action('Open Scene JSON…', file.onOpenSceneJson), action('Save Scene JSON', file.onSaveSceneJson), action('Copy Scene JSON', file.onCopySceneJson)] },
-    { label: 'Import', items: compositionOpen ? [...available('From File…', file.onImportFile), ...available('From URL…', file.onImportUrl),
-      ...available('Paste from Clipboard', file.onImportClipboard), ...available('Sprite Sheet…', file.onImportSpriteSheet)] : [] },
+    { label: 'Import', items: [...(importItems ?? []), ...(compositionOpen ? [...available('From File…', file.onImportFile), ...available('From URL…', file.onImportUrl),
+      ...available('Paste from Clipboard', file.onImportClipboard), ...available('Sprite Sheet…', file.onImportSpriteSheet)] : [])] },
     { label: 'Export', items: compositionOpen ? exportMenuItems(file) : [] },
   ]
   return <nav aria-label="Application menu" className="desktop-menu-bar">
-    <DropdownButton label="File" appearance="desktop-menu" disabled={detailOpen} sections={fileSections.map(section => ({
+    {detailOpen ? scoped('File', []) : <DropdownButton label="File" appearance="desktop-menu" sections={fileSections.map(section => ({
       ...section, items: section.items.map(item => ({
         ...item, icon: <WelcomeIcon name={fileIcons[item.label] ?? 'file'} size={16} />,
       })),
-    }))} />
+    }))} />}
     {menu('Edit', edit)}
     {scoped('Create', create)}
     {menu('Tools', tools)}

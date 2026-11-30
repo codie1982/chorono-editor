@@ -1,0 +1,13 @@
+// These entry points are compiled from the pinned Chorono Render checkout.
+export { DesktopWorkspace } from 'chorono-render-source/companion/workspace.ts'
+export { ArchiveEntryRequired, importFormats } from 'chorono-render-source/companion/scene-formats.ts'
+export { exportFormats, sceneSuffix } from 'chorono-render-source/companion/scene-export.ts'
+export { defaultEnvironment, deriveLighting, environmentHash, parseHdr, validateEnvironment } from 'chorono-render-source/companion/environment.ts'
+export { CURRENT_PBR_PROFILE, LEGACY_PBR_PROFILE, resolvePbrLighting } from 'chorono-render-source/companion/pbr-lighting.ts'
+export { CURRENT_TOON_PROFILE, MATERIAL_TOON_PROFILE, LEGACY_TOON_PROFILE } from 'chorono-render-source/companion/toon-outline.ts'
+export { exportMP4, findVideoEncoder } from 'chorono-render-source/companion/video-export.ts'
+export { frameRate } from 'chorono-render-source/contracts/frame-rate.ts'
+export { frameName, checkPNG, frameRecord } from 'chorono-render-source/cli/output.ts'
+export { RENDERER_VERSIONS, validateRenderer } from 'chorono-render-source/companion/render-workflow.ts'
+export { extractZip, verifyRef } from 'chorono-render-source/companion/storage.ts'
+export { assertModelRenderSettings } from '../../../src/lib/model3d/renderSettings/modelRenderSettings.ts'

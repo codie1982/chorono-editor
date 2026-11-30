@@ -6,6 +6,7 @@ import { balancedPbrLighting, defaultModelRealtimeStatus, defaultModelRenderSett
 import { canProbeModelClustered } from '@/lib/model3d/render/ModelClusteredPreview'
 import { ModelNumber } from './ModelNumber'
 import { activeSceneCamera } from '@/lib/model3d/source/modelSceneObjects'
+import { ModelRenderProduction, type ModelRenderProductionSource } from './ModelRenderProduction'
 
 const control = 'w-full rounded border border-slate-600 bg-[#1d293b] px-2 py-1.5 text-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-400'
 const card = 'rounded-lg border border-slate-700 bg-[#101a2a] px-3 py-2'
@@ -14,9 +15,9 @@ const noRealtimeSubscription = () => () => {}
 /** GPU PBR appearance and Chorono Render output controls. The panel stores
  * settings through the model draft. The frame URL and process status are
  * transient. Frame export uses the authored output camera without editor overlays. */
-export function ModelRenderPanel({ data, resource, lookup, onChange, disabled }: {
+export function ModelRenderPanel({ data, resource, lookup, onChange, disabled, production }: {
   data: Model3DData; resource?: Model3DResource; lookup: ModelResourceLookup
-  onChange(data: Model3DData): void; disabled?: boolean
+  onChange(data: Model3DData): void; disabled?: boolean; production?: ModelRenderProductionSource
 }) {
   const value = data.render ?? defaultModelRenderSettings()
   const [intent, setIntent] = useState<'realtime' | 'image'>('image')
@@ -41,11 +42,13 @@ export function ModelRenderPanel({ data, resource, lookup, onChange, disabled }:
       setReason(status.available ? '' : status.reason || 'Chorono Render is not ready.')
     }).catch(() => { setAvailable(false); setServiceState('error'); setReason('Could not check the local renderer.') })
   }, [])
+  const integrated = !!production
   useEffect(() => {
+    if (integrated) return
     checkConnection()
     window.addEventListener('focus', checkConnection)
     return () => { window.removeEventListener('focus', checkConnection); abort.current?.abort(); if (resultUrl.current) URL.revokeObjectURL(resultUrl.current) }
-  }, [checkConnection])
+  }, [checkConnection, integrated])
   useEffect(() => { setCanTryWebGpu(canProbeModelClustered()) }, [])
   const render = async () => {
     if (!resource?.exportGlb || !activeCamera || busy || disabled) return
@@ -101,12 +104,13 @@ export function ModelRenderPanel({ data, resource, lookup, onChange, disabled }:
       </select></label>
       {!activeCamera && <p className="mt-2 text-amber-200">Add a Camera in the viewport to render this scene. A camera with output disabled cannot render.</p>}
     </div>
-    <div className="flex items-center justify-between rounded-lg border border-slate-700 bg-[#152133] p-3">
+    {!integrated && <><div className="flex items-center justify-between rounded-lg border border-slate-700 bg-[#152133] p-3">
       <span><strong className="block text-sm font-medium text-slate-100">Chorono Render</strong><span className="text-slate-400">Local render service</span></span>
       <span role="status" className={`rounded-full px-2 py-1 text-[11px] ${available ? 'bg-emerald-950 text-emerald-300' : available === false ? 'bg-amber-950 text-amber-300' : 'bg-slate-800 text-slate-400'}`}>{serviceState === 'checking' ? 'Checking' : serviceState === 'ready' ? 'Ready' : serviceState === 'busy' ? 'Busy' : serviceState === 'not-running' ? 'Not running' : serviceState === 'incompatible' ? 'Update needed' : 'Unavailable'}</span>
     </div>
     {available === false && <div className={`${card} space-y-2`}><p className="leading-5 text-slate-300">{serviceState === 'not-running' ? 'Open Chorono Render on this computer to create a frame. Your scene stays in the editor until you choose Render frame.' : reason}</p>
       <button type="button" onClick={checkConnection} className="rounded border border-slate-600 px-3 py-1.5 text-slate-100 hover:bg-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-400">Check connection</button></div>}
+    </>}
     <div className={card}><h3 className="mb-2 font-medium text-cyan-300">Engine & quality</h3><div className="space-y-2">
       {choice('Image engine', 'device', [['gpu', 'GPU · WebGL2'], ['cpu', 'CPU · Embree']], value.device)}
       {choice('Shader', 'shader', [['pbr', 'PBR'], ['toon', 'Toon']], value.shader)}
@@ -132,12 +136,13 @@ export function ModelRenderPanel({ data, resource, lookup, onChange, disabled }:
       <div className="space-y-2 border-t border-slate-700 pt-2">
         <ModelNumber label="Width (px)" value={value.width} min={32} max={2048} step={1} onChange={width => set({ width })} />
         <ModelNumber label="Height (px)" value={value.height} min={32} max={2048} step={1} onChange={height => set({ height })} />
-        {choice('Format', 'format', [['png', 'PNG'], ['jpeg', 'JPEG'], ['webp', 'WebP']], value.format)}
-      <p className="text-[11px] text-slate-400">One frame uses the selected scene camera and supported lights. The result is available for download here.</p>
-      {data.sceneObjects?.objects.some(object => object.kind === 'light' && object.lightType === 'area' && object.renderable !== false) &&
+        {!integrated && choice('Format', 'format', [['png', 'PNG'], ['jpeg', 'JPEG'], ['webp', 'WebP']], value.format)}
+      {!integrated && data.sceneObjects?.objects.some(object => object.kind === 'light' && object.lightType === 'area' && object.renderable !== false) &&
         <p className="text-[11px] text-amber-200">Area Light coverage is a viewport guide. This renderer uses directional, point and spot lighting.</p>}
       </div>
     </details>
+    {production ? <ModelRenderProduction source={production} settings={value} environment={data.renderEnvironment}
+      onEnvironment={renderEnvironment => onChange({ ...data, renderEnvironment })} disabled={!!disabled || !activeCamera || !resource?.exportGlb} /> : <>
     <button type="button" onClick={render} disabled={disabled || !available || !resource?.exportGlb || !activeCamera || busy}
       className="w-full rounded-lg bg-cyan-700 px-3 py-2 font-medium text-white hover:bg-cyan-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300 disabled:cursor-not-allowed disabled:opacity-50">
       {busy ? 'Rendering…' : 'Render frame'}
@@ -146,6 +151,7 @@ export function ModelRenderPanel({ data, resource, lookup, onChange, disabled }:
     {reason && available !== false && <p role="status" className="text-slate-400">{reason}</p>}
     {result && <div className={card}><img src={result.url} alt="Rendered 3D frame" className="w-full rounded border border-slate-700" />
       <a href={result.url} download={result.name} className="mt-2 inline-block rounded bg-slate-700 px-3 py-1.5 text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-400">Download {result.name}</a></div>}
+    </>}
     </>}
   </section>
 }

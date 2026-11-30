@@ -1,0 +1,136 @@
+const { copyFile, link, mkdtemp, readFile, rm, writeFile } = require('node:fs/promises')
+const { execFile } = require('node:child_process')
+const { promisify } = require('node:util')
+const { basename, dirname, extname, join } = require('node:path')
+const { tmpdir } = require('node:os')
+const { dialog, nativeImage } = require('electron')
+const { readBounded, safeName } = require('../project/files.cjs')
+const { captureFrame } = require('./capture.cjs')
+
+const run = promisify(execFile)
+const MAX_GLB = 16 * 1024 ** 2
+
+/** Use Chorono Render's source converters at the application's file boundary.
+ * The editor receives the admitted GLB and warnings, never a filesystem path. */
+class SceneTransfer {
+  constructor(window, vendor, runtime) {
+    this.window = window
+    this.vendor = vendor
+    this.binary = join(runtime, 'native', 'chorono-render')
+  }
+
+  async formats() { return this.vendor.exportFormats() }
+
+  async open() {
+    const extensions = ['blend', 'zip', ...await this.vendor.importFormats()]
+    const selected = await dialog.showOpenDialog(this.window, {
+      title: 'Import 3D model or scene', properties: ['openFile'], filters: [{ name: '3D models and scenes', extensions }],
+    })
+    if (selected.canceled || !selected.filePaths.length) return null
+    const filename = selected.filePaths[0]
+    const extension = extname(filename).toLowerCase()
+    if (extension === '.glb') return { name: basename(filename), bytes: await readBounded(filename, MAX_GLB), warnings: [] }
+    const temporary = await mkdtemp(join(tmpdir(), 'chorono-import-3d-'))
+    try {
+      const workspace = new this.vendor.DesktopWorkspace(join(temporary, 'sources'), this.binary)
+      let options = {}, source
+      try { source = await workspace.open(filename) }
+      catch (error) {
+        if (!(error instanceof this.vendor.ArchiveEntryRequired) || error.entries.length > 30) throw error
+        const entry = await this.#choose('Choose a scene inside the archive', error.entries)
+        if (!entry) return null
+        options = { entry }
+        source = await workspace.open(filename, undefined, undefined, undefined, options)
+      }
+      if (source.blend?.scenes.length > 1 || source.blend?.actions.length > 1) {
+        const scene = source.blend.scenes.length > 1 ? await this.#choose('Choose a Blender scene', source.blend.scenes.slice(0, 30), source.blend.scene) : source.blend.scene
+        if (!scene) return null
+        const choices = ['Saved scene pose', ...source.blend.actions.slice(0, 29)]
+        const action = source.blend.actions.length ? await this.#choose('Choose a Blender Action', choices, source.blend.action) : choices[0]
+        if (!action) return null
+        source = await workspace.open(filename, undefined, undefined, action === choices[0] ? undefined : action, { ...options, blendScene: scene })
+      }
+      const target = join(temporary, 'model.glb')
+      const report = await workspace.exportScene(source.id, target, { target: 'glb' })
+      return { name: basename(filename, extension) + '.glb', bytes: await readBounded(target, MAX_GLB),
+        warnings: (report.warnings ?? source.warnings).map(issue => issue.message) }
+    } finally { await rm(temporary, { recursive: true, force: true }) }
+  }
+
+  async save(bytes, format, name) {
+    if (!(bytes instanceof Uint8Array) || bytes.length < 20 || bytes.length > MAX_GLB || !((await this.formats()).includes(format)))
+      throw new Error('Choose a supported 3D export format and scene.')
+    const extension = this.vendor.sceneSuffix(format)
+    const filename = await saveTarget(this.window, 'Export 3D scene', name, extension)
+    if (!filename) return null
+    const temporary = await mkdtemp(join(tmpdir(), 'chorono-export-3d-'))
+    try {
+      const workspace = new this.vendor.DesktopWorkspace(join(temporary, 'sources'), this.binary)
+      const input = join(temporary, 'editor.glb')
+      await writeFile(input, bytes)
+      const source = await workspace.open(input)
+      const report = await workspace.exportScene(source.id, filename, { target: format, time: 0 })
+      return { name: basename(filename), warnings: report.warnings?.map(issue => issue.message) ?? [] }
+    } finally { await rm(temporary, { recursive: true, force: true }) }
+  }
+
+  async #choose(message, values, defaultValue) {
+    const response = await dialog.showMessageBox(this.window, { type: 'question', message, buttons: ['Cancel', ...values],
+      defaultId: Math.max(0, values.indexOf(defaultValue) + 1), cancelId: 0, noLink: true })
+    return values[response.response - 1]
+  }
+}
+
+const formats = { png: 'png', jpeg: 'jpg', webp: 'webp', raw: 'rgba32f', sequence: 'zip', mp4: 'mp4', webm: 'webm' }
+
+/** Export a finished job's retained artifacts. Encoding never submits a render. */
+async function exportOutput(window, vendor, runtime, jobs, job, format, frame, signal) {
+  if (!Object.hasOwn(formats, format)) throw new Error('Choose a valid output format.')
+  const { state } = job
+  const extent = formats[format]
+  const sequence = format === 'sequence' || format === 'mp4' || format === 'webm'
+  const file = sequence ? null : await jobs.artifact(job, frame, format === 'raw')
+  const encoder = format === 'mp4' || format === 'webm' ? await vendor.findVideoEncoder(runtime) : null
+  if (encoder && !encoder.available) throw new Error(encoder.reason)
+  if (format === 'mp4' && (state.settings.width % 2 || state.settings.height % 2)) throw new Error('MP4 requires an even width and height.')
+  const filename = await saveTarget(window, 'Export rendered output', `Render-${state.id.slice(0, 8)}`, extent)
+  if (!filename) return null
+  const stage = await mkdtemp(join(dirname(filename), '.chorono-delivery-'))
+  const temporary = join(stage, `output.${extent}`)
+  try {
+    if (format === 'mp4') await vendor.exportMP4({ target: temporary, width: state.settings.width,
+      height: state.settings.height, fps: vendor.frameRate(state.fps), frameCount: state.frameCount, encoder, signal,
+      frame: async index => readFile(await jobs.artifact(job, index)) })
+    else if (format === 'sequence' || format === 'webm') {
+      const files = []
+      for (let index = 0; index < state.frameCount; index++) files.push(basename(await jobs.artifact(job, index)))
+      if (format === 'sequence') await run('/usr/bin/zip', ['-q', '-0', temporary, ...files], { cwd: job.directory, signal })
+      else {
+        const fps = vendor.frameRate(state.fps)
+        await run(encoder.executable, ['-nostdin', '-loglevel', 'error', '-framerate', `${fps.numerator}/${fps.denominator}`,
+          '-start_number', '0', '-i', 'frame_%06d.png', '-frames:v', String(state.frameCount), '-c:v', 'libvpx-vp9',
+          '-pix_fmt', 'yuv420p', '-crf', '30', '-b:v', '0', temporary], { cwd: job.directory, signal })
+      }
+    } else if (format === 'jpeg') {
+      const image = nativeImage.createFromBuffer(await readFile(file))
+      if (image.isEmpty()) throw new Error('Unable to decode rendered PNG.')
+      await writeFile(temporary, image.toJPEG(95))
+    } else if (format === 'webp') {
+      const { png: webp } = await captureFrame(runtime, { png: new Uint8Array(await readFile(file)) }, AbortSignal.any([signal, AbortSignal.timeout(30_000)]))
+      if (webp.length < 12 || webp.toString('ascii', 8, 12) !== 'WEBP') throw new Error('WebP encoding failed.')
+      await writeFile(temporary, webp)
+    }
+    else await copyFile(file, temporary)
+    signal.throwIfAborted()
+    await link(temporary, filename)
+    return { name: basename(filename) }
+  } finally { await rm(stage, { recursive: true, force: true }) }
+}
+
+async function saveTarget(window, title, name, extension) {
+  const selected = await dialog.showSaveDialog(window, { title, defaultPath: `${safeName(String(name).slice(0, 160))}.${extension}`,
+    filters: [{ name: extension.toUpperCase(), extensions: [extension] }] })
+  return selected.canceled ? null : selected.filePath
+}
+
+module.exports = { SceneTransfer, exportOutput }

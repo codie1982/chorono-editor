@@ -6195,6 +6195,76 @@ async function smokePort() {
   return String(port)
 }
 
+/** Exercise native Import, the render queue and Export against one real pose. */
+async function exerciseRenderProduction(application, page, profile) {
+  const model = join(profile, 'render-triangle.obj')
+  await writeFile(model, 'v -1 -1 0\nv 1 -1 0\nv 0 1 0\nf 1 2 3\n')
+  await application.evaluate(({ dialog }, filename) => {
+    const open = dialog.showOpenDialog
+    dialog.showOpenDialog = async () => { dialog.showOpenDialog = open; return { canceled: false, filePaths: [filename] } }
+  }, model)
+  await chooseCommand(page, 'File', '3D Model or Scene…')
+  await page.getByRole('treeitem', { name: /render-triangle/ }).first().waitFor()
+  const viewport = page.getByRole('region', { name: '3D viewport 1', exact: true })
+  await viewport.getByRole('button', { name: 'Add 3D object' }).click()
+  await page.getByRole('button', { name: 'Add camera', exact: true }).click()
+  await page.getByRole('button', { name: /^perspective$/i }).click()
+  const workspace = page.getByRole('navigation', { name: '3D workspace · Beta' })
+  await workspace.getByRole('button', { name: 'Render', exact: true }).click()
+  const render = page.getByRole('region', { name: 'Chorono Render settings' })
+  await render.getByText('Environment and HDRI', { exact: true }).waitFor()
+  assert.equal(await render.getByRole('combobox', { name: 'Format', exact: true }).count(), 0)
+  await render.getByRole('combobox', { name: 'Image engine', exact: true }).selectOption('cpu')
+  await enterNumber(render.getByRole('textbox', { name: 'Width (px)', exact: true }), 64)
+  await enterNumber(render.getByRole('textbox', { name: 'Height (px)', exact: true }), 64)
+  await enterNumber(render.getByRole('textbox', { name: 'Samples per pixel', exact: true }), 2)
+  const hdr = join(profile, 'render-environment.hdr')
+  const rgbe = Buffer.alloc(32 * 16 * 4)
+  for (let index = 0; index < rgbe.length; index += 4) rgbe.set([128, 96, 64, 128], index)
+  await writeFile(hdr, Buffer.concat([Buffer.from('#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 16 +X 32\n'), rgbe]))
+  await application.evaluate(({ dialog }, filename) => {
+    const open = dialog.showOpenDialog
+    dialog.showOpenDialog = async () => { dialog.showOpenDialog = open; return { canceled: false, filePaths: [filename] } }
+  }, hdr)
+  await render.getByRole('button', { name: 'Choose HDRI…' }).click()
+  await render.getByText('render-environment.hdr', { exact: true }).waitFor()
+  await render.getByRole('button', { name: 'Render frame', exact: true }).click()
+  const queue = render.getByRole('region', { name: 'Render queue', exact: true })
+  await queue.getByText(/(?:completed|failed) · [01]\/1 · 64 × 64/).waitFor({ timeout: 90_000 })
+  assert.equal(await queue.getByText(/completed · 1\/1 · 64 × 64/).count(), 1, await queue.innerText())
+  await render.getByRole('button', { name: 'Open Export', exact: true }).click()
+  const output = page.getByRole('region', { name: 'Rendered outputs', exact: true })
+  await output.getByRole('img', { name: 'Selected rendered frame' }).waitFor()
+  for (const [format, extension] of [['png', 'png'], ['raw', 'rgba32f'], ['mp4', 'mp4'], ['webp', 'webp'], ['webm', 'webm'], ['sequence', 'zip']]) {
+    const filename = join(profile, `render-delivery.${extension}`)
+    await application.evaluate(({ dialog }, filePath) => {
+      const save = dialog.showSaveDialog
+      dialog.showSaveDialog = async () => { dialog.showSaveDialog = save; return { canceled: false, filePath } }
+    }, filename)
+    await output.getByRole('combobox', { name: 'Delivery format', exact: true }).selectOption(format)
+    await output.getByRole('button', { name: 'Export output…', exact: true }).click()
+    await output.getByText(`Saved render-delivery.${extension}.`, { exact: true }).waitFor({ timeout: 40_000 })
+    const bytes = await readFile(filename)
+    if (format === 'png') assert.equal(bytes.toString('ascii', 1, 4), 'PNG')
+    if (format === 'raw') assert.equal(bytes.length, 64 * 64 * 16)
+    if (format === 'mp4') assert.equal(bytes.toString('ascii', 4, 8), 'ftyp')
+    if (format === 'webp') assert.equal(bytes.toString('ascii', 8, 12), 'WEBP')
+    if (format === 'webm') assert.equal(bytes.readUInt32BE(0), 0x1a45dfa3)
+    if (format === 'sequence') assert.equal(bytes.toString('ascii', 0, 2), 'PK')
+  }
+  if (process.argv.includes('--screenshot')) {
+    await output.getByRole('heading', { name: 'Rendered outputs', exact: true }).scrollIntoViewIfNeeded()
+    await page.screenshot({ path: join(desktopOutput, 'render-output-export.png') })
+  }
+  console.log('Application OBJ import, HDRI, retained CPU frame and PNG, RAW, MP4, WebP, WebM and ZIP delivery verified.')
+  await workspace.getByRole('button', { name: 'Render', exact: true }).click()
+  await render.getByRole('combobox', { name: 'Image engine', exact: true }).selectOption('gpu')
+  await render.getByRole('button', { name: 'Render frame', exact: true }).click()
+  await queue.getByText(/(?:completed|failed) · [01]\/1 · 64 × 64/).nth(1).waitFor({ timeout: 90_000 })
+  assert.equal(await queue.getByText(/completed · 1\/1 · 64 × 64/).count(), 2, await queue.innerText())
+  console.log('Packaged WebGL2 HDRI output verified.')
+}
+
 /** Exercise the packaged executable with an isolated profile and an actual
  * portable project. The smoke test checks both the app and its process cleanup.
  */
@@ -6239,6 +6309,10 @@ async function smoke() {
     }
 
     await page.getByRole('button', { name: 'Open editor', exact: true }).click()
+    if (process.argv.includes('--render-3d')) {
+      await exerciseRenderProduction(application, page, profile)
+      return
+    }
     if (process.argv.includes('--simulation')) {
       const empty = join(profile, '3d-simulation.chorono.json')
       await writeFile(empty, JSON.stringify({

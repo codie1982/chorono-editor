@@ -46,6 +46,9 @@ import { ModelScenePlacementInspector } from './model3d/ModelScenePlacementInspe
 import { ModelCameraInspector } from './model3d/ModelCameraInspector'
 import { ModelBaseLightingInspector } from './model3d/ModelBaseLightingInspector'
 import { ModelRenderPanel } from './model3d/ModelRenderPanel'
+import { desktopRender, type RenderScope } from '@/components/desktop/desktopRender'
+import { DesktopMenuSlot, editorMenuAction } from '@/components/desktop/DesktopMenuBar'
+import { evaluateModelDetailFrame } from '@/lib/model3d/animation/evaluateModelDetailFrame'
 import { modelWorkspaces, type ModelWorkspace } from './model3d/modelWorkspaces'
 import { ModelWorkspaceNavigation } from './model3d/ModelWorkspaceNavigation'
 import type { EditorStateReturn } from '@/app/hooks/useEditorState'
@@ -65,7 +68,7 @@ import { expandPolySelection, updatePolySelection, type PolyEditSelection, type 
 import { primitiveMeshSnapshot } from '@/lib/model3d/modeling/poly/meshSnapshot'
 import { topologyFingerprint } from '@/lib/model3d/modeling/stack/contracts'
 import { makeRegistry } from '@/components/dock/registry'
-import { addSceneObject, cameraFromView, SCENE_OBJECT_SELECTION_INSTANCE, updateSceneObject, withSceneLightType } from '@/lib/model3d/source/modelSceneObjects'
+import { activeSceneCamera, addSceneObject, cameraFromView, SCENE_OBJECT_SELECTION_INSTANCE, updateSceneObject, withSceneLightType } from '@/lib/model3d/source/modelSceneObjects'
 import { captureModelViewport } from '@/components/desktop/viewportPreviews'
 import { defaultModelRenderSettings } from '@/lib/model3d/renderSettings/modelRenderSettings'
 import { ModelSceneObjectInspector } from './model3d/ModelSceneObjectInspector'
@@ -125,12 +128,13 @@ import styles from './ItemDetailWorkspace.module.css'
  * feed inspection/rendering; edits go through validated native key commands.
  * Imported GLB skeleton/animation data remains outside this numeric clip editor.
  */
-export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, onApplied }: {
-  session: ItemDetailSession; editor: EditorStateReturn; timeMs: number; onClose(): void; desktop?: boolean; onApplied?(image: string | undefined): void
+export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, projectKey, onApplied }: {
+  session: ItemDetailSession; editor: EditorStateReturn; timeMs: number; onClose(): void; desktop?: boolean; projectKey?: string; onApplied?(image: string | undefined): void
 }) {
   const content = session.animation!
   const draft = useEditorState(content.initial, undefined, DRAFT_HISTORY)
   const [workspace, setWorkspace] = useState<ModelWorkspace>('modeling')
+  const renderScope: RenderScope | undefined = desktop && desktopRender() ? [projectKey, session.layer.id] : undefined
   const simulationAvailable = !!desktop && !!session.projectModel
   const model = useModelClipEditor(content, draft, simulationAvailable && workspace === 'simulation')
   const [selected, setSelected] = useState(() => createLayerSelection([])), [isolatedKeys, setIsolatedKeys] = useState<readonly string[] | undefined>()
@@ -893,7 +897,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     </ModelRigInspector>,
     material: () => <ModelMaterialNodeLibrary key={materialTarget?.keyRoot} target={materialTarget} disabled={stale}
       onAdd={addMaterialNode} />,
-    export: () => <ModelExportWorkspace data={data} resource={primary} lookup={lookup} name={session.layer.name} width={outputWidth} height={outputHeight} disabled={stale} />,
+    export: () => <ModelExportWorkspace data={data} resource={primary} lookup={lookup} name={session.layer.name} width={outputWidth} height={outputHeight} disabled={stale} scope={renderScope} />,
   }
   const renderTaskInspector = (workspace === 'uv' || workspace === 'texture' || workspace === 'rig' || workspace === 'export' || workspace === 'material') ? taskInspector[workspace] : undefined
   const registry = makeRegistry([
@@ -1062,7 +1066,18 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
             onFaceMaterial={id => assignPrimitiveMaterial({ faceIds: editSelection.ids }, id === 'base' ? 'surface' : id === 'new' ? 'new' : 'assign',
               id === 'new' ? undefined : id)} />
         </> : <>
-        {workspace === 'render' && <ModelRenderPanel data={data} resource={primary} lookup={lookup} onChange={change} disabled={stale} />}
+        {workspace === 'render' && <ModelRenderPanel data={data} resource={primary} lookup={lookup} onChange={change} disabled={stale}
+          production={renderScope ? {
+            scope: renderScope, revision: draft.getRevision(), timeMs: model.playback.currentTimeMs,
+            durationMs: model.timeline || Object.values(data.content?.instances ?? {}).some(instance => instance.native) ? model.durationMs : 0,
+            onExport: () => setWorkspace('export'),
+            async capture(timeMs, width, height) {
+              session.document.throwIfAborted()
+              const sampled = evaluateModelDetailFrame(model.previewScene, content.owner.id, timeMs).layer.model3d!
+              if (!primary?.exportGlb || !activeSceneCamera(sampled)) throw new Error('The frame needs a valid output camera.')
+              return primary.exportGlb(sampled, width, height, lookup)
+            },
+          } : undefined} />}
         {!!groups.length && <SchemaPanel layer={model.previewLayer} groups={groups} onLayerChange={model.updateLayer}
           disabledReason={schema => detailDrivenReason(session.source, session.layer, schema.path)} />}
         {workspace === 'animation' && <ModelScenePlacementInspector data={data} onChange={change} />}
@@ -1094,6 +1109,9 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
       onApplied(captureModelViewport(applied, lookup(applied.assetId), lookup))
     } : undefined}
     focus={focused} onFocusChange={setFocused} onEscape={() => { if (!editSelection) return false; setEditSelection(null); return true }} onClose={onClose}>
+    {desktop && <DesktopMenuSlot name="File" sections={[{ label: 'Export', items: [
+      editorMenuAction('3D scene and rendered outputs…', () => setWorkspace('export')),
+    ] }]} />}
     <ModelWorkspaceNavigation workspace={workspace} simulationAvailable={simulationAvailable} onWorkspace={next => {
       if (next !== 'modeling') setEditSelection(null)
       setWorkspace(next)

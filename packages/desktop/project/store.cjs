@@ -7,6 +7,7 @@ const { MANIFEST, SCENE, FOLDERS, SCENE_LIMIT, projectPath, readBounded, writeAt
 const { mirrorProjectScenes, identifySceneFolders, isSceneAssetPath, describeProjectViewports, readProjectPreview } = require('./scenes.cjs')
 const { ensureModeFolders, attachModeAssets, changeAssetFolder } = require('./assetFolders.cjs')
 const { generateProjectName } = require('./projectNames.cjs')
+const { RenderEnvironments } = require('./renderEnvironments.cjs')
 
 const VERSION_NAME = /^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z-[a-f0-9]{8}\.chorono\.json$/
 const RECENT_LIMIT = 40
@@ -25,6 +26,7 @@ class ProjectStore {
   constructor(profile, documents) {
     this.#recentFile = path.join(profile, 'recent-projects.json')
     this.defaultFolder = path.join(documents, 'Chorono Projects')
+    this.renderEnvironments = new RenderEnvironments(profile)
   }
 
   /** Serialize user commands so index updates and version writes cannot race. */
@@ -101,6 +103,7 @@ class ProjectStore {
     if ([1, 2].includes(scene.editorSession?.version)) scene.editorSession.sessionId = manifest.id
     const serialized = JSON.stringify(scene, null, 2)
     await mirrorProjectScenes(root, scene, input.previews)
+    await this.renderEnvironments.mirror(root, scene)
     await writeAtomic(projectPath(root, SCENE, true), serialized)
     await writeAtomic(projectPath(root, MANIFEST, true), JSON.stringify({ ...manifest, version: 1, entry: SCENE }, null, 2))
     return { project: await this.#remember(root, manifest), scene: serialized }
@@ -240,6 +243,7 @@ class ProjectStore {
     const root = this.#root(key)
     const scene = parseScene(text)
     await mirrorProjectScenes(root, scene, previews)
+    await this.renderEnvironments.mirror(root, scene)
     const source = projectPath(root, SCENE, true)
     if (checkpoint) {
       const stamp = new Date().toISOString().replace(/[:.]/g, '-') + '-' + randomUUID().slice(0, 8) + '.chorono.json'
@@ -270,6 +274,12 @@ class ProjectStore {
   }
 
   reveal(key, relative) { return projectPath(this.#root(key), relative) }
+
+  /** Resolve the active project output directory through the normal path guard. */
+  renderRoot(key) { return projectPath(this.#root(key), 'output/render') }
+
+  /** Read an environment from the active project or the unsaved draft store. */
+  renderEnvironment(hash, key) { return this.renderEnvironments.source(hash, key ? this.#root(key) : undefined) }
 
   async readAsset(key, relative) {
     if (typeof relative !== 'string' || (!relative.startsWith('assets/') && !isSceneAssetPath(relative))) throw new Error('Choose an asset inside the project.')

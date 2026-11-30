@@ -6,6 +6,7 @@ import { assertModelContentAnimation } from '../animation/ModelContentAnimation'
 import { assertModelingSource } from '../modeling/poly/primitiveSource'
 import { assertModelMeasurement } from '../measurement/modelMeasurement'
 import { assertModelRenderSettings } from '../renderSettings/modelRenderSettings'
+import { assertModelEnvironment } from '../renderSettings/modelEnvironment'
 import { assertSceneObjects } from './modelSceneObjects'
 import { assertModelBoxView } from './modelBoxView'
 import { assertModelSimulation } from '../simulation/modelSimulation'
@@ -30,6 +31,7 @@ export function validateModel(data: Model3DData): void {
   if (data.simulation) assertModelSimulation(data.simulation)
   if (data.boxView) assertModelBoxView(data.boxView)
   if (data.render) assertModelRenderSettings(data.render)
+  if (data.renderEnvironment !== undefined) assertModelEnvironment(data.renderEnvironment)
   if (data.realtimeEngine !== undefined && data.realtimeEngine !== 'gpu-webgl2' && data.realtimeEngine !== 'gpu-webgpu-clustered')
     throw new Error('Invalid real-time 3D engine preference.')
   if (data.sceneObjects) assertSceneObjects(data.sceneObjects)

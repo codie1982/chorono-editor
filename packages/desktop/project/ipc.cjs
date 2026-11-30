@@ -76,6 +76,7 @@ function registerProjects({ window, origin, profile, documents }) {
     partition.removeListener('will-download', projectDownload)
     ipcMain.removeHandler('chorono:projects')
   })
+  return store
 }
 
 module.exports = { registerProjects }

@@ -6,6 +6,10 @@ contextBridge.exposeInMainWorld('choronoDesktop', true)
 contextBridge.exposeInMainWorld('choronoAnalyticsEnvironment',
   process.argv.includes('--chorono-analytics-production') ? 'production' : 'test')
 
+contextBridge.exposeInMainWorld('choronoRender', Object.fromEntries([
+  'formats', 'importScene', 'exportScene', 'pickHdr', 'begin', 'put', 'submit', 'list', 'cancel', 'retry', 'frame', 'exportOutput', 'cancelExport',
+].map(command => [command, (...args) => ipcRenderer.invoke('chorono:render', command, ...args)])))
+
 /** Expose dedicated commands instead of generic IPC or filesystem access. */
 contextBridge.exposeInMainWorld('choronoProjects', {
   list: () => ipcRenderer.invoke('chorono:projects', 'list'),

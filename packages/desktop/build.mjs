@@ -48,7 +48,7 @@ export async function packageMacApp() {
       electronVersion: require('electron/package.json').version,
       electronDist: join(require('electron'), '../../../..'),
       directories: { output: resolve(process.env.CHORONO_DESKTOP_OUTPUT_ROOT ?? join(root, 'build', 'desktop')) },
-      files: ['main.cjs', 'editorHost.cjs', 'preload.cjs', 'project/*.cjs', 'package.json', '!**/node_modules/**'],
+      files: ['main.cjs', 'editorHost.cjs', 'preload.cjs', 'project/*.cjs', 'render/*.cjs', 'package.json', '!**/node_modules/**'],
       npmRebuild: false,
       extraResources: [
         // Traces can include local runtime profiles and dangling workspace CLI links.
