@@ -9,6 +9,11 @@ sonrasında önceki 2D entegrasyon, geriye uyumlu ek yetenek olarak korunur.
 `simple` analytical preset/RNG/pool yolu korunur; eski `flow` taslağı çalışır bir
 solver sayılmaz. Faz 2 solver’ları bu teslimin parçası değildir.
 
+2D Particle Emitter paneli standart preset ve emitter ayarlarıyla açılır.
+Yeni simülasyon kurmak için masaüstünde **3D Modeling → Simulation** kullanılır.
+2D projelerde zaten kayıtlı simulation katmanları kendi düzenleme ve oynatma
+yolunu korur. Jobs & Bake bu katmanların partikül işini bir aday olduğunda gösterir.
+
 ## Girişler ve veri akışı
 
 - `src/lib/particles/simulation`: source/default/schema, typed executable compiler,

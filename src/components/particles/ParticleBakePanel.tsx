@@ -12,6 +12,8 @@ export function ParticleBakePanel({ controller, scene, layerId, lastTick = 600 }
   const snapshot = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot)
   const [error, setError] = useState(''), [first, setFirst] = useState(0), [last, setLast] = useState(lastTick), [megabytes, setMegabytes] = useState(16)
   const run = async (operation: () => unknown) => { try { await operation(); setError('') } catch (error) { setError(error instanceof Error ? error.message : String(error)) } }
+  // The shared Jobs dock needs a retained job. Saved simulation emitters still have their own prepare controls.
+  if (!layerId && !snapshot) return null
   return <section className="space-y-2 border-t border-gray-700 p-3 text-xs text-gray-200" aria-label="Particle bake">
     <h3 className="font-semibold">Particle playback bake</h3>
     {layerId && <><div className="grid grid-cols-3 gap-2">{([['First tick', first, setFirst], ['Last tick', last, setLast], ['Budget MiB', megabytes, setMegabytes]] as const).map(([label, value, set]) => <label key={label}>{label}<input type="number" className={`${action} w-full`} value={value} onChange={event => set(Number(event.target.value))} /></label>)}</div>

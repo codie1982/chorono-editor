@@ -51,8 +51,10 @@ export async function packageMacApp() {
       files: ['main.cjs', 'editorHost.cjs', 'preload.cjs', 'project/*.cjs', 'package.json', '!**/node_modules/**'],
       npmRebuild: false,
       extraResources: [
-        // Standalone runtime needs modules, not workspace CLI links with untraced targets.
-        { from: join(root, '.next', 'standalone'), to: 'editor', filter: ['**/*', '!**/.env*', '!**/.bin{,/**}', '!node_modules/@codie1982/chorono{,/**}'] },
+        // Traces can include local runtime profiles and dangling workspace CLI links.
+        { from: join(root, '.next', 'standalone'), to: 'editor', filter: [
+          '**/*', '!**/.env*', '!.chorono{,/**}', '!**/.bin{,/**}', '!node_modules/@codie1982/chorono{,/**}',
+        ] },
         { from: join(root, '.next', 'standalone', 'node_modules'), to: 'editor/node_modules', filter: ['**/*', '!**/.bin{,/**}', '!@codie1982/chorono{,/**}'] },
         { from: join(root, '.next', 'static'), to: 'editor/.next/static' },
         { from: join(root, 'public'), to: 'editor/public' },
