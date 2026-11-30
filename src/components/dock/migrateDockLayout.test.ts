@@ -44,6 +44,17 @@ describe('retired settings panel migration', () => {
 })
 
 describe('desktop layer dock migration', () => {
+  it('inserts Modifiers just after Edit and retains the active tab and collapsed state', () => {
+    const layout: DockNode = {
+      kind: 'leaf', id: 'custom', panels: ['geometryEdit', 'properties', 'assets'], activeIndex: 2, collapsed: true,
+    }
+    const migrated = migrateDesktopLayerDock(layout)
+    expect(migrated).toEqual({
+      ...layout, panels: ['geometryEdit', 'geometryModifiers', 'properties', 'assets'], activeIndex: 3,
+    })
+    expect(migrateDesktopLayerDock(migrated)).toBe(migrated)
+  })
+
   it('removes the old layer tab and preserves its neighboring dock and ratios', () => {
     const tree: DockNode = { kind: 'split', id: 'custom', direction: 'h', ratio: .31, children: [
       { kind: 'leaf', id: 'left', panels: ['layers', 'sceneExplorer'], activeIndex: 0, collapsed: true },

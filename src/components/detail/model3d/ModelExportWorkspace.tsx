@@ -7,15 +7,19 @@ import { downloadBlob } from '@/lib/export/raster/RasterExportEngine'
 import { MAX_MODEL_BOX_SIDE } from '@/lib/model3d/source/modelDefaults'
 import type { ModelGlbReport as GlbReport } from '@/lib/model3d/render/modelGlbReport'
 import { ModelGlbReport } from './ModelGlbReport'
-import styles from './ModelTaskWorkspace.module.css'
+import { desktopRender, type RenderScope } from '@/components/desktop/desktopRender'
+import { ModelOutputExport, type ModelOutputSelection } from './ModelOutputExport'
+import styles from './ModelRenderWorkspace.module.css'
 
 /** Export a GLB snapshot through the same prepared geometry adapter used by
  * render. The caller retains scene assets. Busy clicks cannot create duplicates. */
-export function ModelExportWorkspace({ data, resource, lookup, name, width, height, disabled }: {
+export function ModelExportWorkspace({ data, resource, lookup, name, width, height, disabled, scope, output, mode, onMode }: {
   data: Model3DData; resource?: Model3DResource; lookup: ModelResourceLookup; name: string; width: number; height: number; disabled?: boolean
+  scope?: RenderScope; output?: ModelOutputSelection; mode: 'scene' | 'outputs'; onMode(mode: 'scene' | 'outputs'): void
 }) {
   const [filename, setFilename] = useState(name.replace(/[\\/:*?"<>|]/g, '-') || 'Scene')
   const [status, setStatus] = useState(''), [busy, setBusy] = useState(false)
+  const [formats, setFormats] = useState(['glb']), [format, setFormat] = useState('glb')
   const [preflight, setPreflight] = useState<{ data: Model3DData; report?: GlbReport; error?: string }>()
   const inFlight = useRef(false)
   const primitiveCount = data.modeling?.objects.length ?? 0
@@ -26,11 +30,20 @@ export function ModelExportWorkspace({ data, resource, lookup, name, width, heig
   const inspection = preflight?.data === data ? preflight : undefined
   const report = inspection?.report
   const blocked = !!resource?.inspectGlb && (!report || report.blockers.length > 0)
+  const integrated = !!scope
+  const deliversRender = !!output && mode === 'outputs'
   useEffect(() => {
-    if (!resource?.inspectGlb || disabled) return
+    if (!integrated) return
+    let disposed = false
+    void desktopRender()!.formats().then(value => { if (!disposed) setFormats(value) })
+      .catch(error => { if (!disposed) setStatus(error.message) })
+    return () => { disposed = true }
+  }, [integrated])
+  useEffect(() => {
+    if (!resource?.inspectGlb || disabled || deliversRender) return
     try { setPreflight({ data, report: resource.inspectGlb(data, outputWidth, outputHeight, lookup) }) }
     catch (error) { setPreflight({ data, error: error instanceof Error ? error.message : String(error) }) }
-  }, [resource, disabled, data, outputWidth, outputHeight, lookup])
+  }, [resource, disabled, data, outputWidth, outputHeight, lookup, deliversRender])
 
   /** Save the checked frame, source revisions and material mapping as plain JSON. */
   const saveReport = () => {
@@ -43,29 +56,53 @@ export function ModelExportWorkspace({ data, resource, lookup, name, width, heig
     inFlight.current = true; setBusy(true); setStatus('')
     try {
       const bytes = await resource.exportGlb(data, outputWidth, outputHeight, lookup)
-      downloadBlob(new Blob([new Uint8Array(bytes)], { type: 'model/gltf-binary' }), `${target}.glb`)
-      setStatus('GLB ready to save.')
+      if (scope && format !== 'glb') {
+        const output = await desktopRender()!.exportScene(...scope, bytes, format, target)
+        if (output) setStatus([`Saved ${output.name}.`, ...output.warnings].join(' '))
+      } else {
+        downloadBlob(new Blob([new Uint8Array(bytes)], { type: 'model/gltf-binary' }), `${target}.glb`)
+        setStatus('GLB ready to save.')
+      }
     } catch (error) { setStatus(error instanceof Error ? error.message : String(error)) }
     finally { inFlight.current = false; setBusy(false) }
   }
-  return <section aria-label="3D export" className={`${styles.panel} ${styles.exportPanel}`}>
-    <header className={styles.panelHeader}><h2>{name}</h2><p>3D asset delivery</p></header>
-    <div className={styles.exportInfo}>
-    <div className={styles.section}><h3>Scope</h3><dl className={styles.facts}>
-      <dt>Source</dt><dd>Active 3D scene</dd><dt>Primitives</dt><dd>{primitiveCount}</dd><dt>Model instances</dt><dd>{assetCount}</dd>
-    </dl></div>
-    <div className={styles.section}><h3>Profile</h3><dl className={styles.facts}><dt>Format</dt><dd>GLB</dd>
-      <dt>Pose</dt><dd>Current frame</dd></dl></div>
-    <div className={styles.section}><h3>Preflight</h3><p className={styles.muted}>
-      {resource?.exportGlb ? 'Exports the visible scene, compatible material data and the output camera. Animation clips require a separate profile.' : 'Waiting for the model source.'}
-    </p></div>
-    <ModelGlbReport report={report} error={inspection?.error} onSave={saveReport}
-      waiting={!resource ? 'Waiting for the model source.' : !resource.inspectGlb ? 'The active model backend does not provide a material report.' : 'Checking visible materials…'} />
-    </div>
-    <div className={styles.exportActions}>
-      <label className={styles.field}>File name<input value={filename} maxLength={160} onChange={event => setFilename(event.target.value)} /></label>
-      <button type="button" className={styles.primary} onClick={() => void save()} disabled={disabled || busy || blocked || !resource?.exportGlb || !target}>{busy ? 'Preparing GLB…' : 'Export GLB'}</button>
-      {status && <p role="status">{status}</p>}
-    </div>
+  return <section aria-label="3D export" className={styles.panel}>
+    <header className={styles.header}>
+      <h2>{name}</h2>
+      {output && <div role="group" aria-label="Export source" className={styles.tabs}>
+        <button type="button" aria-pressed={deliversRender} onClick={() => onMode('outputs')}>Rendered outputs</button>
+        <button type="button" aria-pressed={!deliversRender} onClick={() => onMode('scene')}>3D scene</button>
+      </div>}
+    </header>
+    {output && <div className={styles.outputExport} hidden={!deliversRender}>
+      <ModelOutputExport output={output} />
+    </div>}
+    {!deliversRender && <>
+      <div className={styles.scroll}>
+        <section className={styles.group} aria-label="3D file settings">
+          <h3 className={styles.groupTitle}>3D file</h3>
+          <div className={styles.fields}>
+            <label className={styles.field}>File name<input value={filename} maxLength={160} disabled={busy}
+              onChange={event => setFilename(event.target.value)} /></label>
+            {scope && <label className={styles.field}>3D file format
+              <select value={format} onChange={event => setFormat(event.target.value)} disabled={busy}>
+                {formats.map(value => <option key={value} value={value}>{value === 'chorono-zip' ? 'Chorono scene ZIP' : value.toUpperCase()}</option>)}
+              </select>
+            </label>}
+            <dl className={styles.facts}>
+              <dt>Pose</dt><dd>Current frame</dd>
+              <dt>Primitives</dt><dd>{primitiveCount}</dd><dt>Model instances</dt><dd>{assetCount}</dd>
+            </dl>
+          </div>
+        </section>
+        <ModelGlbReport report={report} error={inspection?.error} onSave={saveReport}
+          waiting={!resource ? 'Waiting for the model source.' : !resource.inspectGlb ? 'The active model backend does not provide a material report.' : 'Checking visible materials…'} />
+      </div>
+      <div className={styles.footer}>
+        {status && <p role="status" className={styles.hint}>{status}</p>}
+        <button type="button" className={styles.primary} onClick={() => void save()} disabled={disabled || busy || blocked || !resource?.exportGlb || !target}>
+          {busy ? 'Preparing…' : format === 'glb' ? 'Export GLB' : 'Export 3D file…'}</button>
+      </div>
+    </>}
   </section>
 }

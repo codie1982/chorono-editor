@@ -10,11 +10,9 @@ import { makeKeyframeLayerSnapshotCmd } from '@/lib/editor/commands-keyframe'
 import { makeUpdateLayerCmd } from '@/lib/editor/commands-layer'
 import { contentTimelineContext } from '@/lib/timeline/authoring/TimelineAuthoringContext'
 import { modelEditBase } from '@/lib/model3d/content/modelEditBase'
-import { evaluateSceneFrame } from '@/lib/runtime/evaluateSceneFrame'
-import { prepareRenderFrame } from '@/lib/render/prepareRenderFrame'
-import { modelChannels, readModelChannelValue, sameModelChannelValue, sampleModelChannel } from '@/lib/model3d/animation/modelChannels'
+import { evaluateModelDetailFrame } from '@/lib/model3d/animation/evaluateModelDetailFrame'
+import { modelChannels, readModelChannelValue, sameModelChannelValue } from '@/lib/model3d/animation/modelChannels'
 import { modelCrossfadeWindow, sampleModelCrossfade } from '@/lib/model3d/animation/modelCrossfade'
-import { isPrimitiveChannel, primitiveRenderPath } from '@/lib/model3d/animation/modelPrimitiveChannels'
 import { retainDraftTextureAssets } from '@/lib/model3d/texture/modelTextureDocument'
 import { modelClipCommand, type ModelClipDraft } from '@/lib/editor/detail'
 
@@ -59,18 +57,7 @@ export function useModelClipEditor(content: ModelClipDraft, draft: EditorStateRe
   const frame = useMemo(() => {
     const baseOverrides = crossfade && timeline && fade
       ? sampleModelCrossfade(draft.scene.layers[0], timeline, crossfade.destination, fade.overlapMs, playback.currentTimeMs) : undefined
-    const overrides = evaluateSceneFrame(previewScene, playback.currentTimeMs, { baseOverrides, externalTime: timeline
-      ? { timelineId: timeline.id, localTimeMs: playback.currentTimeMs } : undefined }).overrides
-    for (const path of modelChannels(draft.scene.layers[0].model3d)) {
-      const target = `layers.${content.owner.id}.${path}`
-      if (!overrides.has(target)) continue
-      const sampled = sampleModelChannel(path, overrides.get(target))
-      if (isPrimitiveChannel(path)) {
-        overrides.delete(target)
-        overrides.set(`layers.${content.owner.id}.${primitiveRenderPath(draft.scene.layers[0].model3d!, path)}`, sampled)
-      } else overrides.set(target, sampled)
-    }
-    return { overrides, layer: prepareRenderFrame(previewScene, playback.currentTimeMs, overrides).scene.layers[0] }
+    return evaluateModelDetailFrame(previewScene, content.owner.id, playback.currentTimeMs, baseOverrides)
   }, [previewScene, timeline, crossfade, fade, playback.currentTimeMs, content.owner.id, draft.scene.layers])
 
   /** Wrap existing native commands rather than implementing another key engine.

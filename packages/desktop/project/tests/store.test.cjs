@@ -22,8 +22,10 @@ test('folder projects isolate names, keep media and versions, and reject linked 
       assets: [{ id: 'hero', name: 'hero.png', type: 'image', url: 'data:image/png;base64,aGVybw==' }] })
     const first = await store.create({ name: '', scene, custom: false })
     const second = await store.create({ name: '', scene, custom: false })
-    assert.equal(first.project.name, 'Untitled Project')
-    assert.equal(second.project.name, 'Untitled Project 2')
+    assert.match(first.project.name, /^.+ [A-Z][0-9][A-Z][0-9]$/)
+    assert.match(second.project.name, /^.+ [A-Z][0-9][A-Z][0-9]$/)
+    assert.notEqual(first.project.folder, second.project.folder)
+    assert.equal(JSON.parse(first.scene).composition.id, first.project.name)
     assert.equal((await store.cards())[0].id, second.project.id)
     const copied = await store.create({ name: '', scene, custom: false, preserveComposition: true })
     assert.equal(JSON.parse(copied.scene).composition.id, 'scene')
@@ -170,6 +172,13 @@ test('renaming, duplicating and trashing recent projects preserves ownership and
     const [folder] = await sceneFolders(store, project.key, '2d')
     assert.equal(folder.scenePreview, folder.path + '/preview.webp')
     assert.deepEqual(Buffer.from(await store.readAsset(project.key, folder.scenePreview)), webp)
+    const browse = new ProjectStore(root, root)
+    const overview = await browse.inspectRecent(project.key)
+    assert.equal(overview['2d'][0].name, 'Opening')
+    assert.equal(overview['3d'][0].name, 'Studio')
+    assert.deepEqual(Buffer.from(await browse.readRecentPreview(project.key, overview['2d'][0].preview)), webp)
+    await assert.rejects(browse.readRecentPreview(project.key, 'content/main.chorono.json'), /managed scene preview/)
+    await assert.rejects(browse.tree(project.key), /Open this project/)
     assert.equal((await sceneFolders(store, project.key, '3d'))[0].scenePreview, undefined)
     await fs.symlink(root, join(project.folder, 'assets/other/external'))
 
@@ -196,5 +205,44 @@ test('renaming, duplicating and trashing recent projects preserves ownership and
     assert.equal(await store.trash(project.key, () => true, path => fs.rename(path, join(root, 'mock-active-trash'))), true)
     await assert.rejects(store.tree(project.key), /Open this project/)
     assert.deepEqual(await store.cards(), [])
+  } finally { await fs.rm(root, { recursive: true, force: true }) }
+})
+
+test('mode lists and folder operations preserve portable references and prevent overwrites', async () => {
+  const root = await fs.realpath(await fs.mkdtemp(join(tmpdir(), 'chorono-mode-assets-')))
+  try {
+    const store = new ProjectStore(root, root)
+    const scene = { composition: { id: 'Sketch', width: 800, height: 600 }, layers: [], timelines: [],
+      assets: [
+        { id: 'graphics-image', name: 'graphics.png', type: 'image', url: 'data:image/png;base64,Z3JhcGhpY3M=' },
+        { id: 'model-image', name: 'model.png', type: 'image', url: 'data:image/png;base64,bW9kZWw=' },
+      ],
+      projectModelScenes: [{ id: 'studio', name: 'Studio', model3d: {}, assetGroups: { images: ['model-image'] } }] }
+    const { project } = await store.create({ name: 'Modes', scene: JSON.stringify(scene), custom: false })
+    store.activate(project.key)
+    const assets = (await store.tree(project.key)).find(item => item.name === 'assets')
+    assert.deepEqual(assets.children.find(item => item.name === '2d').assetMembers.map(item => item.id), ['graphics-image'])
+    assert.deepEqual(assets.children.find(item => item.name === '3d').assetMembers.map(item => item.id), ['model-image'])
+    const operation = value => store.changeAssetFolder(project.key, value)
+    await operation({ kind: 'create', destination: 'assets/2d/images', name: 'Sketches' })
+    await operation({ kind: 'create', destination: 'assets/3d/images', name: 'Library' })
+    await fs.writeFile(join(project.folder, 'assets/2d/images/Sketches/example.png'), 'two')
+    await operation({ kind: 'move', source: 'assets/2d/images/Sketches', destination: 'assets/3d/images' })
+    const source = 'assets/3d/images/Sketches', destination = 'assets/3d/images/Library'
+    await fs.writeFile(join(project.folder, destination, 'example.png'), 'three')
+    await assert.rejects(operation({ kind: 'merge', source, destination }), /already exists/)
+    assert.equal(await fs.readFile(join(project.folder, source, 'example.png'), 'utf8'), 'two')
+    assert.equal(await fs.readFile(join(project.folder, destination, 'example.png'), 'utf8'), 'three')
+    await fs.rename(join(project.folder, source, 'example.png'), join(project.folder, source, 'reference.png'))
+    await operation({ kind: 'merge', source, destination })
+    assert.equal(await fs.readFile(join(project.folder, destination, 'reference.png'), 'utf8'), 'two')
+    await assert.rejects(fs.stat(join(project.folder, source)), { code: 'ENOENT' })
+    await assert.rejects(operation({ kind: 'move', source: 'assets/3d/images', destination: 'assets/2d' }), /custom asset/)
+    await assert.rejects(operation({ kind: 'create', destination: 'assets/scenes/2d', name: 'outside' }), /inside a project mode/)
+    await store.removeRecent(project.key)
+    assert.deepEqual(await store.cards(), [])
+    assert.ok((await store.tree(project.key)).length > 0)
+    await assert.rejects(store.openRecent(project.key), /no longer in Recent Projects/)
+    assert.equal((await fs.stat(project.folder)).isDirectory(), true)
   } finally { await fs.rm(root, { recursive: true, force: true }) }
 })

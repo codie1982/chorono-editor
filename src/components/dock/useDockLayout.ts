@@ -20,6 +20,7 @@ interface DockLayoutReturn {
   dispatchClosePanel: (panelId: string) => void
   dispatchRestorePanel: (panelId: string, nearPanelId?: string) => void
   resetLayout:       () => void
+  applyLayoutPreset: (preset: DockNode) => void
 }
 
 export interface DockLayoutOptions {
@@ -103,6 +104,7 @@ export function useDockLayout(expectedPanelIds: string[] = [], options: DockLayo
   }, [])
 
   const resetLayout = useCallback(() => setLayout(createDefault()), [createDefault])
+  const applyLayoutPreset = useCallback((preset: DockNode) => setLayout(preset), [])
 
-  return { layout, dispatchDrop, dispatchTab, dispatchResize, dispatchCollapse, dispatchClosePanel, dispatchRestorePanel, resetLayout }
+  return { layout, dispatchDrop, dispatchTab, dispatchResize, dispatchCollapse, dispatchClosePanel, dispatchRestorePanel, resetLayout, applyLayoutPreset }
 }

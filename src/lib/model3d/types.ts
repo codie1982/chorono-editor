@@ -16,6 +16,8 @@ export interface Model3DData {
   measurement?: import('./measurement/modelMeasurement').ModelMeasurementSettings
   /** Optional render preset. Its GPU PBR appearance also travels with web scenes. */
   render?: import('./renderSettings/modelRenderSettings').ModelRenderSettings
+  /** Optional final-render lighting. HDR bytes remain in the desktop project. */
+  renderEnvironment?: import('./renderSettings/modelEnvironment').ModelEnvironment
   /** Optional live preference. Old scenes use GPU WebGL2. */
   realtimeEngine?: import('./renderSettings/modelRenderSettings').ModelRealtimeEngine
   /** Authored cameras and lights; absent in older files. */

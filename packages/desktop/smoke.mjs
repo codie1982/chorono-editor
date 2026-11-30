@@ -24,7 +24,13 @@ function commandMenu(page, name) {
 export async function chooseCommand(page, name, command) {
   const { trigger, menu } = commandMenu(page, name)
   await trigger.click()
-  await menu.getByRole('menuitem', { name: command, exact: true }).click()
+  const item = menu.getByRole('menuitem', { name: command, exact: true })
+  if (!await item.count()) {
+    const hiddenItem = menu.getByText(command, { exact: true })
+    const group = await hiddenItem.evaluate(element => element.closest('details:not([open])')?.querySelector('summary')?.textContent)
+    if (group) await menu.getByRole('menuitem', { name: group, exact: true }).click()
+  }
+  await item.click()
 }
 
 /** Resize the real Electron window rather than emulating a browser viewport. */
@@ -730,16 +736,19 @@ async function exerciseModes(application, page, profile, screenshot) {
   await workspace.getByRole('button', { name: 'Render', exact: true }).click()
   const render = page.getByRole('region', { name: 'Chorono Render settings' })
   assert.notEqual(await render.getByRole('combobox', { name: 'Render camera' }).inputValue(), '')
-  const renderWindow = await openPanelWindow(application, page, 'Properties')
-  const detachedRender = renderWindow.getByRole('region', { name: 'Chorono Render settings' })
-  await detachedRender.waitFor()
-  assert.notEqual(await detachedRender.getByRole('combobox', { name: 'Render camera' }).inputValue(), '')
-  await dockPanelWindow(renderWindow, page)
+  const renderWindowMenu = commandMenu(page, 'Window')
+  await renderWindowMenu.trigger.click()
+  await renderWindowMenu.menu.waitFor()
+  assert.equal(await renderWindowMenu.menu.getByText('Open Properties in Window', { exact: true }).count(), 0)
+  await page.keyboard.press('Escape')
   await render.waitFor()
   if (screenshot) await page.screenshot({ path: join(root, 'build/desktop/3d-render-smoke.png') })
   await resizeWindow(application, page, 820, 560)
   await page.getByRole('tab', { name: 'Properties', exact: true }).click()
   await render.waitFor()
+  await page.getByRole('tab', { name: 'Render View', exact: true }).click()
+  await page.getByRole('region', { name: 'Live camera preview', exact: true }).waitFor()
+  await workspace.getByRole('combobox', { name: '3D workspace' }).selectOption('modeling')
   await page.getByRole('tab', { name: '3D Viewport', exact: true }).click()
   const settings = firstViewport.getByRole('button', { name: 'Viewport settings', exact: true })
   const settingsPanel = await openViewportSettings(firstViewport)
@@ -5886,6 +5895,7 @@ async function exerciseFolderProject(application, page, profile, screenshot) {
   }, destination)
   await center.getByRole('button', { name: 'Choose Folder…' }).click()
   await center.getByText(destination, { exact: true }).waitFor()
+  await center.getByRole('textbox', { name: 'Project name', exact: true }).fill('Untitled Project')
   page.once('dialog', dialog => dialog.accept())
   await center.getByRole('button', { name: 'Create Project', exact: true }).click()
   await center.waitFor({ state: 'hidden' })
@@ -5965,7 +5975,7 @@ async function exerciseFolderProject(application, page, profile, screenshot) {
   await tree.getByRole('button', { name: 'versions', exact: true }).click()
   await tree.getByRole('button', { name: version, exact: true }).click()
   if (screenshot) {
-    await tree.getByRole('button', { name: 'images', exact: true }).click()
+    await tree.getByRole('button', { name: 'Images', exact: true }).first().click()
     await tree.getByRole('button', { name: 'output', exact: true }).click()
     await tree.getByRole('button', { name: 'render', exact: true }).click()
     await tree.getByRole('button', { name: version, exact: true }).click()
@@ -6061,8 +6071,8 @@ async function exerciseProject2DScenes(application, page, profile) {
   await center.getByRole('button', { name: 'Choose Folder…' }).click()
   await center.getByText(destination, { exact: true }).waitFor()
   await center.getByRole('button', { name: 'New Project…', exact: true }).click()
-  assert.equal(await center.getByRole('textbox', { name: 'Project name' }).evaluate(input => input === document.activeElement), true)
-  await center.getByRole('list', { name: 'Project 2D viewports' }).getByRole('button', { name: 'New 2D viewport', exact: true }).waitFor()
+  await page.waitForFunction(() => document.activeElement?.placeholder === 'Leave blank for an automatic name')
+  assert.equal(await center.getByRole('list', { name: 'Project 2D viewports' }).count(), 0)
   await center.getByRole('textbox', { name: 'Project name' }).fill('Opening')
   await center.getByRole('button', { name: 'Create Project', exact: true }).click()
   await center.waitFor({ state: 'hidden' })
@@ -6115,6 +6125,8 @@ async function exerciseProject2DScenes(application, page, profile) {
   if (process.argv.includes('--screenshot')) await page.screenshot({ path: join(desktopOutput, 'viewport-gallery-3d.png') })
   await modeling.getByRole('button', { name: 'New Project…', exact: true }).click()
   await center.waitFor()
+  assert.equal(await center.getByRole('list', { name: 'Project 3D scenes' }).count(), 0)
+  await center.locator('.desktop-project-card').filter({ has: page.getByText('Opening', { exact: true }) }).click()
   assert.equal(await center.getByRole('button', { name: '3D', exact: true }).getAttribute('aria-pressed'), 'true')
   await center.getByRole('button', { name: 'Open editor', exact: true }).click()
   await studioCard.waitFor()
@@ -6173,6 +6185,12 @@ async function exerciseProject2DScenes(application, page, profile) {
   assert.equal(Math.round(active.playhead.timeMs), 100)
 
   await page.getByRole('button', { name: 'Viewports', exact: true }).click()
+  const layout = page.getByRole('group', { name: 'Viewport layout' })
+  await layout.waitFor()
+  assert.equal(await layout.getByRole('button', { name: 'Mosaic', exact: true }).getAttribute('aria-pressed'), 'true')
+  const grid = layout.getByRole('button', { name: 'Grid', exact: true })
+  await grid.press('Enter')
+  assert.equal(await grid.getAttribute('aria-pressed'), 'true')
   for (const name of ['Opening', 'Ending']) {
     const card = graphics.getByRole('button', { name, exact: true })
     await card.locator('img').waitFor()
@@ -6273,6 +6291,10 @@ async function reopenProject2DScenes(application, page, { destination, firstName
   const home = page.getByRole('navigation', { name: 'Editor mode' }).getByRole('button', { name: 'Home', exact: true })
   await home.click()
   const center = page.getByRole('dialog', { name: 'Chorono Projects' })
+  assert.equal(await center.getByRole('list', { name: 'Project 2D viewports' }).count(), 0)
+  const openingProject = center.locator('.desktop-project-card').filter({ has: page.getByText('Opening', { exact: true }) })
+  await openingProject.click()
+  await center.getByRole('list', { name: 'Project 2D viewports' }).getByRole('button', { name: 'Finale', exact: true }).waitFor()
   await center.getByRole('button', { name: '3D', exact: true }).click()
   const studioPicture = center.getByRole('list', { name: 'Project 3D scenes' }).getByRole('button', { name: 'Studio', exact: true }).locator('img')
   await studioPicture.waitFor()
@@ -6284,8 +6306,13 @@ async function reopenProject2DScenes(application, page, { destination, firstName
   if (process.argv.includes('--screenshot')) await page.screenshot({ path: join(desktopOutput, 'viewport-home-narrow.png') })
   await center.locator('.desktop-project-card').filter({ hasText: 'Opening' }).click({ button: 'right' })
   await center.getByRole('menuitem', { name: 'Duplicate saved project' }).click()
-  await center.getByRole('button', { name: 'Project actions for Opening Copy', exact: true }).click()
-  await center.getByRole('menuitem', { name: 'Rename project…' }).click()
+  await center.locator('.desktop-project-card').filter({ has: page.getByText('Opening Copy', { exact: true }) }).click()
+  const copiedViewports = center.getByRole('list', { name: 'Project 2D viewports' })
+  const copiedEnding = copiedViewports.getByRole('button', { name: 'Ending', exact: true }).locator('img')
+  await copiedEnding.waitFor()
+  await copiedEnding.evaluate(image => image.decode())
+  assert.equal(await copiedViewports.getByRole('button', { name: 'Finale', exact: true }).count(), 0)
+  await center.getByRole('button', { name: 'Rename…', exact: true }).click()
   const projectName = page.getByRole('dialog', { name: 'Rename project', exact: true })
   await projectName.getByRole('textbox', { name: 'Project name' }).fill('Viewport archive copy')
   await projectName.getByRole('button', { name: 'Rename project', exact: true }).click()
@@ -6302,8 +6329,182 @@ async function reopenProject2DScenes(application, page, { destination, firstName
   await duplicateMenu.click()
   await center.getByRole('menuitem', { name: 'Move project to Trash…' }).click()
   await duplicateMenu.waitFor()
+  await center.getByRole('button', { name: 'Remove from Recent Projects', exact: true }).click()
+  await duplicateMenu.waitFor({ state: 'hidden' })
   assert.equal(JSON.parse(await readFile(join(destination, 'Opening Copy', 'project.chorono.json'), 'utf8')).name, 'Viewport archive copy')
   await center.getByRole('button', { name: 'Open editor', exact: true }).click()
+  await transport.getByText('1167 / 1200 ms', { exact: true }).waitFor()
+}
+
+/** Verify the real 2D gallery with enough mixed-size scenes to spill into
+ * multiple columns. The keyboard and scene commands remain the normal ones. */
+async function exerciseViewportMosaic(application, page) {
+  const fixtures = [
+    ['Social square', 'square', '#8E527D'],
+    ['Web banner', 'webhero', '#31715F'],
+    ['Splash screen', 'appsplash', '#253D75'],
+    ['Vertical cut', 'story', '#944C3D'],
+  ]
+  const createViewport = page.getByRole('region', { name: '2D Viewports', exact: true })
+    .getByRole('button', { name: 'New 2D Viewport', exact: true })
+  for (const [name, preset, color] of fixtures) {
+    await page.getByRole('button', { name: 'Viewports', exact: true }).click()
+    await createViewport.click()
+    const nameDialog = page.getByRole('dialog', { name: 'New 2D scene', exact: true })
+    await nameDialog.getByRole('textbox', { name: 'Scene name' }).fill(name)
+    await nameDialog.getByRole('button', { name: 'Create scene' }).click()
+    await page.getByTitle('Canvas size & framerate', { exact: true }).click()
+    const settings = page.getByRole('dialog', { name: 'Composition settings', exact: true })
+    await settings.getByRole('combobox', { name: 'Canvas preset', exact: true }).selectOption(preset)
+    const colorInput = settings.getByRole('textbox', { name: 'Background color', exact: true })
+    await colorInput.fill(color)
+    await colorInput.press('Enter')
+    await settings.getByRole('button', { name: 'Apply', exact: true }).click()
+  }
+
+  await page.getByRole('button', { name: 'Viewports', exact: true }).click()
+  const layout = page.getByRole('group', { name: 'Viewport layout' })
+  const mosaic = layout.getByRole('button', { name: 'Mosaic', exact: true })
+  const grid = layout.getByRole('button', { name: 'Grid', exact: true })
+  const gallery = page.getByRole('list', { name: 'Project 2D viewports' })
+  assert.equal(await mosaic.getAttribute('aria-pressed'), 'true')
+  assert.equal(await gallery.getByRole('listitem').count(), 6)
+  assert.equal(await gallery.getByRole('button', { name: 'New 2D Viewport', exact: true }).count(), 0)
+  await gallery.getByRole('button', { name: 'Vertical cut', exact: true }).locator('img').evaluate(image => image.decode())
+
+  for (const [width, height] of [[1440, 900], [1280, 800], [820, 560]]) {
+    await resizeWindow(application, page, width, height)
+    const measures = await gallery.evaluate(element => {
+      const cards = Array.from(element.children, card => {
+        const bounds = card.getBoundingClientRect()
+        return { x: Math.round(bounds.x), top: bounds.top, height: bounds.height }
+      })
+      return { cards, horizontalOverflow: element.scrollWidth > element.clientWidth }
+    })
+    const create = await createViewport.boundingBox()
+    assert.ok(create.width > 2 * create.height)
+    assert.ok(create.y + create.height <= Math.min(...measures.cards.map(card => card.top)))
+    const columns = new Set(measures.cards.map(card => card.x)).size
+    assert.ok(columns >= 2 && columns < measures.cards.length)
+    assert.ok(new Set(measures.cards.map(card => Math.round(card.height))).size > 2)
+    assert.ok(new Set(measures.cards.map(card => Math.round(card.top))).size > 1)
+    assert.equal(measures.horizontalOverflow, false)
+    const portrait = await gallery.getByRole('button', { name: 'Finale', exact: true }).locator('.desktop-viewport-image').boundingBox()
+    assert.ok(Math.abs(portrait.width / portrait.height - 9 / 16) < .02)
+    if (process.argv.includes('--screenshot') && width !== 1280)
+      await page.screenshot({ path: join(desktopOutput, `viewport-mosaic-${width}.png`) })
+  }
+
+  await grid.press('Enter')
+  await gallery.getByRole('button', { name: 'Opening', exact: true }).press('Enter')
+  await page.getByRole('button', { name: 'Viewports', exact: true }).click()
+  assert.equal(await grid.getAttribute('aria-pressed'), 'true')
+  await mosaic.press('Space')
+  assert.equal(await gallery.getAttribute('data-layout'), 'mosaic')
+}
+
+/** Check the desktop commands at the real minimum window size, including
+ * mode-owned folders and a modifier preview painted through the viewport. */
+async function exerciseProjectHubTools(application, page, destination) {
+  const gallery = page.getByRole('list', { name: 'Project 2D viewports' })
+  await gallery.getByRole('button', { name: 'Opening', exact: true }).click()
+  await resizeWindow(application, page, 820, 560)
+  const { trigger, menu } = commandMenu(page, 'File')
+  await trigger.click()
+  assert.ok(await menu.evaluate(element => {
+    const rect = element.getBoundingClientRect()
+    return rect.bottom <= innerHeight - 6 && element.scrollHeight > element.clientHeight &&
+      Array.from(element.querySelectorAll('button[role="menuitem"]')).every(item => item.querySelector('.toolbar-menu-icon'))
+  }))
+  if (process.argv.includes('--screenshot')) await page.screenshot({ path: join(desktopOutput, 'desktop-file-menu.png') })
+  await page.keyboard.press('End')
+  assert.ok(await menu.evaluate(element => element.scrollTop > 0))
+  await page.keyboard.press('Escape')
+  await chooseCommand(page, 'Window', 'Animation Layout')
+  await page.getByRole('tab', { name: 'Motion Keys', exact: true }).waitFor()
+  await page.getByRole('tab', { name: 'Project', exact: true }).click()
+
+  const tree = page.getByRole('region', { name: 'Project tree' })
+  const sources = [['assets/2d/images', 'Shots'], ['assets/3d/images', 'Delivery']]
+  for (const [parent, name] of sources) {
+    const category = tree.locator(`button[title="${parent}"]`)
+    await category.click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'New Folder…', exact: true }).click()
+    const folder = page.getByRole('dialog', { name: 'New asset folder', exact: true })
+    await folder.getByRole('textbox', { name: 'Folder name', exact: true }).fill(name)
+    await folder.getByRole('button', { name: 'Create folder', exact: true }).click()
+    await folder.waitFor({ state: 'hidden' })
+    await category.click()
+  }
+  await tree.getByRole('button', { name: 'Shots', exact: true }).click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Move to Folder…', exact: true }).click()
+  const move = page.getByRole('dialog', { name: 'Move asset item', exact: true })
+  await move.getByRole('combobox', { name: 'Destination folder', exact: true }).selectOption('assets/3d/images/Delivery')
+  await move.getByRole('button', { name: 'Move', exact: true }).click()
+  await move.waitFor({ state: 'hidden' })
+  assert.ok((await readdir(join(destination, 'Opening/assets/3d/images/Delivery'))).includes('Shots'))
+
+  await resizeWindow(application, page, 1440, 900)
+  await chooseCommand(page, 'Create', 'Spline Rectangle')
+  const viewport = page.getByTestId('canvas-viewport')
+  const box = await viewport.boundingBox()
+  const x = box.x + box.width * .38, y = box.y + box.height * .46
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x + 64, y + 52, { steps: 6 })
+  await page.mouse.up()
+  await page.getByRole('tab', { name: 'Edit', exact: true }).click()
+  const edit = page.locator('[data-panel="geometry-edit"]')
+  await edit.getByRole('heading', { name: 'Rectangle Spline', exact: true }).waitFor()
+  const point = page.getByRole('button', { name: 'Spline point mode', exact: true })
+  if (await point.getAttribute('aria-pressed') !== 'true') await point.click()
+  await page.mouse.click(x + 25, y + 25, { button: 'right' })
+  const exit = page.getByRole('menuitem', { name: 'Exit Edit Mode', exact: true })
+  await exit.waitFor()
+  if (process.argv.includes('--screenshot')) await page.screenshot({ path: join(desktopOutput, 'spline-edit-mode.png') })
+  await exit.click()
+  assert.equal(await point.getAttribute('aria-pressed'), 'false')
+  await point.click()
+  await page.getByRole('button', { name: 'Exit Edit Mode', exact: true }).click()
+  assert.equal(await point.getAttribute('aria-pressed'), 'false')
+  await point.click()
+  await page.keyboard.press('Escape')
+  assert.equal(await point.getAttribute('aria-pressed'), 'false')
+
+  await page.getByRole('tab', { name: 'Modifiers', exact: true }).click()
+  const canvas = viewport.locator('canvas').first()
+  const original = await canvas.evaluate(element => element.toDataURL())
+  await page.getByRole('button', { name: 'Add Spline modifiers', exact: true }).click()
+  await page.getByRole('menuitem', { name: /Repeater/ }).click()
+  await page.waitForFunction(previous => document.querySelector('[data-testid="canvas-viewport"] canvas').toDataURL() !== previous, original)
+  const committed = await canvas.evaluate(element => element.toDataURL())
+  const count = page.getByRole('spinbutton', { name: 'Repeater Count', exact: true })
+  await count.fill('2')
+  await page.getByText('Viewport preview · Execute to keep settings.', { exact: true }).waitFor()
+  await page.waitForFunction(previous => document.querySelector('[data-testid="canvas-viewport"] canvas').toDataURL() !== previous, committed)
+  const preview = await canvas.evaluate(element => element.toDataURL())
+  if (process.argv.includes('--screenshot')) await page.screenshot({ path: join(desktopOutput, 'modifier-viewport-preview.png') })
+  await page.getByRole('tab', { name: 'Edit', exact: true }).click()
+  await page.waitForFunction(previous => document.querySelector('[data-testid="canvas-viewport"] canvas').toDataURL() === previous, committed)
+  await page.getByRole('tab', { name: 'Modifiers', exact: true }).click()
+  assert.equal(await count.inputValue(), '3')
+  await count.fill('2')
+  await page.getByRole('button', { name: 'Execute stack', exact: true }).click()
+  await page.getByText('Stack executed.', { exact: true }).waitFor()
+  await page.waitForFunction(expected => document.querySelector('[data-testid="canvas-viewport"] canvas').toDataURL() === expected, preview)
+
+  await chooseCommand(page, 'File', 'Save Project')
+  await page.getByText('Project saved', { exact: true }).waitFor()
+  await page.getByRole('navigation', { name: 'Editor mode' }).getByRole('button', { name: 'Home', exact: true }).click()
+  const center = page.getByRole('dialog', { name: 'Chorono Projects' })
+  await center.getByRole('button', { name: 'Project actions for Opening', exact: true }).click()
+  await center.getByRole('menuitem', { name: 'Duplicate saved project' }).click()
+  await center.locator('.desktop-project-card').filter({ has: page.getByText('Opening Copy 2', { exact: true }) }).click()
+  await center.getByRole('list', { name: 'Project 2D viewports' }).getByRole('button', { name: 'Finale', exact: true }).click()
+  await center.waitFor({ state: 'hidden' })
+  await tree.getByRole('button', { name: 'Finale', exact: true }).waitFor()
+  assert.equal(await tree.getByRole('button', { name: 'Finale', exact: true }).getAttribute('aria-current'), 'true')
+  await page.locator('[data-layer-timeline]').getByText('100 / 1200 ms', { exact: true }).waitFor()
 }
 
 /** Reserve an OS-assigned loopback port until launching the isolated test app. */
@@ -6313,6 +6514,136 @@ export async function smokePort() {
   const { port } = server.address()
   await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
   return String(port)
+}
+
+/** Exercise native Import, the render queue and Export against one real pose. */
+async function exerciseRenderProduction(application, page, profile) {
+  const model = join(profile, 'render-triangle.obj')
+  await writeFile(model, 'v -1 -1 0\nv 1 -1 0\nv 0 1 0\nf 1 2 3\n')
+  await application.evaluate(({ dialog }, filename) => {
+    const open = dialog.showOpenDialog
+    dialog.showOpenDialog = async () => { dialog.showOpenDialog = open; return { canceled: false, filePaths: [filename] } }
+  }, model)
+  await chooseCommand(page, 'File', '3D Model or Scene…')
+  await page.getByRole('treeitem', { name: /render-triangle/ }).first().waitFor()
+  const viewport = page.getByRole('region', { name: '3D viewport 1', exact: true })
+  await viewport.getByRole('button', { name: 'Add 3D object' }).click()
+  await page.getByRole('button', { name: 'Add camera', exact: true }).click()
+  await page.getByRole('button', { name: /^perspective$/i }).click()
+  const workspace = page.getByRole('navigation', { name: '3D workspace · Beta' })
+  await workspace.getByRole('button', { name: 'Animation', exact: true }).click()
+  await page.getByRole('region', { name: 'Content Timeline', exact: true }).getByRole('button', { name: '+ Clip', exact: true }).click()
+  await workspace.getByRole('button', { name: 'Render', exact: true }).click()
+  const render = page.getByRole('region', { name: 'Chorono Render settings' })
+  const renderWindowMenu = commandMenu(page, 'Window')
+  await renderWindowMenu.trigger.click()
+  await renderWindowMenu.menu.waitFor()
+  assert.equal(await renderWindowMenu.menu.getByText('Open Properties in Window', { exact: true }).count(), 0)
+  await page.keyboard.press('Escape')
+  const renderView = page.getByRole('region', { name: 'Render View', exact: true })
+  await renderView.getByLabel('Live preview from Camera 1', { exact: true }).waitFor()
+  await render.getByText('Environment and HDRI', { exact: true }).waitFor()
+  assert.equal(await render.getByRole('combobox', { name: 'Format', exact: true }).count(), 0)
+  await render.getByRole('combobox', { name: 'Image engine', exact: true }).selectOption('cpu')
+  await enterNumber(render.getByRole('textbox', { name: 'Width (px)', exact: true }), 64)
+  await enterNumber(render.getByRole('textbox', { name: 'Height (px)', exact: true }), 64)
+  await render.locator('summary').filter({ hasText: /^Quality/ }).click()
+  await enterNumber(render.getByRole('textbox', { name: 'Samples per pixel', exact: true }), 2)
+  const hdr = join(profile, 'render-environment.hdr')
+  const rgbe = Buffer.alloc(32 * 16 * 4)
+  for (let index = 0; index < rgbe.length; index += 4) rgbe.set([128, 96, 64, 128], index)
+  await writeFile(hdr, Buffer.concat([Buffer.from('#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 16 +X 32\n'), rgbe]))
+  await application.evaluate(({ dialog }, filename) => {
+    const open = dialog.showOpenDialog
+    dialog.showOpenDialog = async () => { dialog.showOpenDialog = open; return { canceled: false, filePaths: [filename] } }
+  }, hdr)
+  await render.getByText('Environment and HDRI', { exact: true }).click()
+  await render.getByRole('button', { name: 'Choose HDRI…' }).click()
+  await render.getByText('render-environment.hdr', { exact: true }).waitFor()
+  if (process.argv.includes('--screenshot')) await page.screenshot({ path: join(desktopOutput, 'render-settings.png') })
+  await render.getByRole('combobox', { name: 'Source range', exact: true }).selectOption('animation')
+  await enterNumber(render.getByRole('textbox', { name: 'Frame count', exact: true }), 10)
+  await render.getByRole('button', { name: 'Render 10 frames', exact: true }).click()
+  const queue = renderView.getByRole('region', { name: 'Render queue', exact: true })
+  await queue.locator('[data-render-state="completed"], [data-render-state="failed"]').waitFor({ timeout: 90_000 })
+  assert.equal(await queue.locator('[data-render-state="completed"]').count(), 1, await queue.innerText())
+  const result = page.getByRole('region', { name: 'Render result', exact: true })
+  await result.getByRole('img', { name: 'Selected rendered frame' }).waitFor()
+  const renderViews = page.getByRole('group', { name: 'Render viewport view' })
+  await renderViews.getByRole('button', { name: 'Live preview', exact: true }).click()
+  await renderView.getByLabel('Live preview from Camera 1', { exact: true }).waitFor()
+  await renderViews.getByRole('button', { name: 'Render queue (1)', exact: true }).click()
+  const frameSlider = result.getByRole('slider', { name: 'Preview frame', exact: true })
+  await frameSlider.press('End')
+  assert.equal(await frameSlider.inputValue(), '10')
+  if (process.argv.includes('--screenshot')) {
+    await result.getByRole('img').waitFor()
+    await page.screenshot({ path: join(desktopOutput, 'render-viewport.png') })
+  }
+  await resizeWindow(application, page, 1280, 800)
+  assert.equal(await renderView.evaluate(element => element.scrollWidth <= element.clientWidth), true)
+  await resizeWindow(application, page, 820, 560)
+  const panels = page.getByRole('tablist', { name: '3D panels' })
+  await panels.getByRole('tab', { name: 'Properties', exact: true }).click()
+  const viewportTab = panels.getByRole('tab', { name: 'Render View', exact: true })
+  await viewportTab.press('Enter')
+  await result.getByRole('img').waitFor()
+  assert.equal(await viewportTab.getAttribute('aria-selected'), 'true')
+  assert.equal(await viewportTab.evaluate(element => document.activeElement === element), true)
+  assert.equal(await frameSlider.inputValue(), '10')
+  if (process.argv.includes('--screenshot')) await page.screenshot({ path: join(desktopOutput, 'render-viewport-compact.png') })
+  await result.getByRole('button', { name: 'Open Export', exact: true }).click()
+  const output = page.getByRole('region', { name: 'Rendered outputs', exact: true })
+  await output.getByRole('combobox', { name: 'Render output', exact: true }).waitFor()
+  assert.equal(await output.getByRole('textbox', { name: 'Output frame', exact: true }).inputValue(), '10')
+  assert.equal(await page.getByRole('img', { name: 'Selected rendered frame' }).count(), 0)
+  assert.equal(await output.evaluate(element => element.scrollWidth <= element.clientWidth), true)
+  await resizeWindow(application, page, 1440, 900)
+  for (const [format, extension] of [['png', 'png'], ['raw', 'rgba32f'], ['mp4', 'mp4'], ['webp', 'webp'], ['webm', 'webm'], ['sequence', 'zip']]) {
+    const filename = join(profile, `render-delivery.${extension}`)
+    await application.evaluate(({ dialog }, filePath) => {
+      const save = dialog.showSaveDialog
+      dialog.showSaveDialog = async () => { dialog.showSaveDialog = save; return { canceled: false, filePath } }
+    }, filename)
+    await output.getByRole('combobox', { name: 'Delivery format', exact: true }).selectOption(format)
+    await output.getByRole('button', { name: 'Export output…', exact: true }).click()
+    await output.getByText(`Saved render-delivery.${extension}.`, { exact: true }).waitFor({ timeout: 40_000 })
+    const bytes = await readFile(filename)
+    if (format === 'png') assert.equal(bytes.toString('ascii', 1, 4), 'PNG')
+    if (format === 'raw') assert.equal(bytes.length, 64 * 64 * 16)
+    if (format === 'mp4') assert.equal(bytes.toString('ascii', 4, 8), 'ftyp')
+    if (format === 'webp') assert.equal(bytes.toString('ascii', 8, 12), 'WEBP')
+    if (format === 'webm') assert.equal(bytes.readUInt32BE(0), 0x1a45dfa3)
+    if (format === 'sequence') assert.equal(bytes.toString('ascii', 0, 2), 'PK')
+  }
+  if (process.argv.includes('--screenshot')) {
+    await page.screenshot({ path: join(desktopOutput, 'render-output-export.png') })
+  }
+  console.log('Application OBJ import, HDRI, CPU sequence and PNG, RAW, MP4, WebP, WebM and ZIP delivery verified.')
+  await workspace.getByRole('button', { name: 'Render', exact: true }).click()
+  await render.getByRole('combobox', { name: 'Image engine', exact: true }).selectOption('gpu')
+  await render.getByRole('combobox', { name: 'Source range', exact: true }).selectOption('frame')
+  await render.getByRole('button', { name: 'Render frame', exact: true }).click()
+  await queue.locator('[data-render-state="completed"], [data-render-state="failed"]').nth(1).waitFor({ timeout: 90_000 })
+  assert.equal(await queue.locator('[data-render-state="completed"]').count(), 2, await queue.innerText())
+  await result.getByRole('img').waitFor()
+  const tiles = queue.getByRole('list', { name: 'Render jobs', exact: true })
+  assert.deepEqual(await tiles.getByRole('listitem').evaluateAll(items => items.map(item => item.dataset.frameCount)), ['10', '1'])
+  const single = tiles.getByRole('button', { name: /^1 frame Completed/ })
+  const sequence = tiles.getByRole('button', { name: /^10 frames Completed/ })
+  assert.equal(await single.getAttribute('aria-pressed'), 'true')
+  assert.equal(await result.getByRole('slider').count(), 0)
+  await sequence.press('Enter')
+  await result.getByRole('img').waitFor()
+  assert.equal(await frameSlider.inputValue(), '10')
+  await Promise.all([sequence.locator('img').waitFor(), single.locator('img').waitFor()])
+  if (process.argv.includes('--screenshot')) {
+    await page.screenshot({ path: join(desktopOutput, 'render-queue.png') })
+    await resizeWindow(application, page, 820, 560)
+    await result.getByRole('img').waitFor()
+    await page.screenshot({ path: join(desktopOutput, 'render-queue-compact.png') })
+  }
+  console.log('WebGL2 frame and separate queue groups for 10 frames and 1 frame verified.')
 }
 
 /** Exercise the packaged executable with an isolated profile and an actual
@@ -6349,14 +6680,20 @@ async function smoke() {
       reopened.setDefaultTimeout(12_000)
       await reopenProject2DScenes(application, reopened, fixture)
       if (process.argv.includes('--screenshot')) await reopened.screenshot({ path: join(desktopOutput, 'project-2d-scenes.png') })
+      await exerciseViewportMosaic(application, reopened)
+      await exerciseProjectHubTools(application, reopened, fixture.destination)
       await application.close()
       application = undefined
       await assert.rejects(fetch(origin, { signal: AbortSignal.timeout(2000) }))
-      console.log('Viewport galleries, saved previews, Asset Tree actions, project menus, saved playheads and isolated Undo/Redo verified.')
+      console.log('Project Center, viewport layouts, asset folders, desktop menus, spline exit and modifier preview verified.')
       return
     }
 
     await page.getByRole('button', { name: 'Open editor', exact: true }).click()
+    if (process.argv.includes('--render-3d')) {
+      await exerciseRenderProduction(application, page, profile)
+      return
+    }
     if (process.argv.includes('--simulation')) {
       const empty = join(profile, '3d-simulation.chorono.json')
       await writeFile(empty, JSON.stringify({
@@ -6553,6 +6890,7 @@ async function smoke() {
     if (screenshot) await reopened.screenshot({ path: join(root, 'build/desktop/project-center-smoke.png') })
     reopened.once('dialog', dialog => dialog.accept())
     await recentProject.click()
+    await reopened.getByRole('button', { name: 'Open Project', exact: true }).click()
     await reopened.getByRole('region', { name: 'Project tree' }).getByRole('button', { name: 'main.chorono.json', exact: true }).waitFor()
     const organizer = reopened.getByRole('region', { name: 'Project tree' })
     await organizer.getByRole('button', { name: 'Expand Folder studio', exact: true }).click()

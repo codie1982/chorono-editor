@@ -96,7 +96,7 @@ export function viewportPreviewPaths(tree: ProjectFile[], kind: ViewportKind) {
 
 /** Read saved images only once a card is visible. Each card owns its object
  * URL and ignores retired results on project switch or unmount. */
-export function useSavedViewportPreview(key?: string, path?: string) {
+export function useSavedViewportPreview(key?: string, path?: string, recent = false) {
   const ref = useRef<HTMLSpanElement>(null)
   const [loaded, setLoaded] = useState<{ key: string; path: string; url: string }>()
   useEffect(() => {
@@ -106,7 +106,7 @@ export function useSavedViewportPreview(key?: string, path?: string) {
     const observer = new IntersectionObserver(entries => {
       if (!entries.some(entry => entry.isIntersecting)) return
       observer.disconnect()
-      void api.readAsset(key, path).then(bytes => {
+      void (recent ? api.readRecentPreview(key, path) : api.readAsset(key, path)).then(bytes => {
         if (cancelled) return
         url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: 'image/webp' }))
         setLoaded({ key, path, url })
@@ -114,6 +114,6 @@ export function useSavedViewportPreview(key?: string, path?: string) {
     })
     observer.observe(element)
     return () => { cancelled = true; observer.disconnect(); if (url) URL.revokeObjectURL(url) }
-  }, [key, path])
+  }, [key, path, recent])
   return { ref, url: loaded?.key === key && loaded?.path === path ? loaded?.url : undefined }
 }

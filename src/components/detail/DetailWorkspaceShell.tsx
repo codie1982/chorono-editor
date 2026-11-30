@@ -14,11 +14,11 @@ const button = detailButton
  * draft; this shell owns Back/Cancel confirmation and the single atomic main
  * commit. No source history or camera state leaks across editor contexts.
  */
-export function DetailWorkspaceShell({ session, main, draft, dirty, draftError, clipMode = false, focus: controlledFocus, onFocusChange, onEscape, onClose, onApplied, children, desktop, editSections = [] }: {
+export function DetailWorkspaceShell({ session, main, draft, dirty, draftError, clipMode = false, focus: controlledFocus, onFocusChange, onEscape, onClose, onApplied, children, desktop, editSections = [], fileSections = [] }: {
   session: ItemDetailSession; main: EditorStateReturn; draft: EditorStateReturn; dirty: boolean; desktop?: boolean
   draftError?: string | null; clipMode?: boolean; focus?: boolean; onFocusChange?(focused: boolean): void;
   /** Return true after consuming Escape for a nested view-only mode. */
-  onEscape?(): boolean; onClose(): void; onApplied?(): void; children: ReactNode; editSections?: readonly ToolbarMenuSection[]
+  onEscape?(): boolean; onClose(): void; onApplied?(): void; children: ReactNode; editSections?: readonly ToolbarMenuSection[]; fileSections?: readonly ToolbarMenuSection[]
 }) {
   const [error, setError] = useState<string | null>(null), [confirmExit, setConfirmExit] = useState(false), [localFocus, setLocalFocus] = useState(false)
   const focus = controlledFocus ?? localFocus
@@ -66,7 +66,7 @@ export function DetailWorkspaceShell({ session, main, draft, dirty, draftError, 
     {desktop && clipMode && <DesktopMenuSlot name="File" sections={[{ label: '3D Scene Draft', items: [
       editorMenuAction('Apply & return', apply, stale || draft.isTransactionActive()),
       editorMenuAction('Close 3D scene…', requestExit, draft.isTransactionActive()),
-    ] }]} />}
+    ] }, ...fileSections]} />}
     <header className={`${styles.header} ${desktop ? 'desktop-surface' : ''}`}>
       <button ref={backRef} type="button" className={button} onClick={requestExit}>← Back</button>
       <nav className={styles.crumbs} aria-label="Detail breadcrumb">

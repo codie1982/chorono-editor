@@ -10,6 +10,7 @@ import ContextMenu, { useContextMenu, type MenuItem } from '@/components/ui/Cont
 import { contextMenuAnchor, isContextKey, projectAction, projectMenuItems } from './projectMenus'
 import { filterProjectTree, projectTreeIcon, projectTreeRows, type ProjectTreeRow } from './projectTreeRows'
 import type { useProject2DScenes } from './useProject2DScenes'
+import { ProjectAssetFolderDialog, type FolderRequest } from './ProjectAssetFolderDialog'
 import type { DesktopProjectController } from './useDesktopProjects'
 
 export interface ProjectSceneTreeActions {
@@ -34,7 +35,8 @@ export function ProjectTree({ projects, scene, sceneActions, scenes2D, onImport,
   const [search, setSearch] = useState('')
   const query = search.trim().toLocaleLowerCase()
   const [selectedKey, setSelectedKey] = useState<string>()
-  const [expanded, setExpanded] = useState(new Set(['2d-scenes', '3d-scenes', 'content', 'assets']))
+  const [folderRequest, setFolderRequest] = useState<FolderRequest>()
+  const [expanded, setExpanded] = useState(new Set(['2d-mode', '3d-mode', '2d-scenes', '3d-scenes', 'content', 'assets']))
   const tree = useMemo(() => projectTreeRows(scene, projects.tree, scenes2D.scenes), [scene.projectModelScenes, scene.assets, projects.tree, scenes2D.scenes])
   const hasProject = !!projects.project
   const canManage = !sceneActions.disabled && !projects.busy
@@ -67,8 +69,16 @@ export function ProjectTree({ projects, scene, sceneActions, scenes2D, onImport,
     : []
   const importedFile = selected?.file && canDragProjectAsset(selected.file) && !selected.asset ? selected.file : undefined
 
+  const modePath = selected?.modePath
+  const segments = modePath?.split('/') ?? []
+  const customItem = segments.length > 3 ||
+    segments.length === 3 && !['audio', 'fonts', 'images', 'models', 'other', 'textures', 'videos'].includes(segments[2])
+  const folderCommand = (kind: FolderRequest['kind']) => {
+    if (selected && modePath) setFolderRequest({ kind, path: modePath, name: selected.name })
+  }
+
   const menuItems: MenuItem[] = menuRoot
-    ? projects.project ? projectMenuItems(projects.project, projects, !canManage)
+    ? projects.project ? [...projectMenuItems(projects.project, projects, !canManage), projectAction('Refresh assets', 'refresh', projects.refreshTree, projects.busy)]
       : [projectAction('Project Center', 'home', onHome)]
     : !selected ? [] : [
       ...(selectedScene ? [
@@ -77,6 +87,9 @@ export function ProjectTree({ projects, scene, sceneActions, scenes2D, onImport,
       ] : []),
       ...(selected.key === '2d-scenes' ? [projectAction('New 2D viewport…', 'plus', scenes2D.create, !canManage || !scenes2D.canCreate)] : []),
       ...(selected.key === '3d-scenes' ? [projectAction('New 3D viewport…', 'plus', sceneActions.create, !canManage)] : []),
+      ...(hasProject && modePath && selected.children ? [projectAction('New Folder…', 'folder', () => folderCommand('create'), !canManage)] : []),
+      ...(hasProject && customItem ? [projectAction('Move to Folder…', 'arrow', () => folderCommand('move'), !canManage)] : []),
+      ...(hasProject && customItem && selected.children ? [projectAction('Merge into Folder…', 'layers', () => folderCommand('merge'), !canManage)] : []),
       ...(selectedGroup ? [projectAction('Add files…', 'plus', () => sceneActions.importFiles(sceneId!, group!), !canManage)] : []),
       ...(importedFile && onImport ? [projectAction('Import asset', 'plus', () => projects.importAsset(importedFile,
         sceneId && group ? file => sceneActions.importFile(sceneId, group, file) : onImport), !canManage)] : []),
@@ -154,23 +167,14 @@ export function ProjectTree({ projects, scene, sceneActions, scenes2D, onImport,
         onClick={event => { setMenuRoot(true); menu.open(contextMenuAnchor(event.currentTarget)) }}><WelcomeIcon name="more" size={16} /></button>
       {onClose && <button type="button" className="desktop-menu-trigger" aria-label="Close Project" onClick={onClose}>×</button>}
     </header>
-    <div className="desktop-project-tree-tools">
-      <button type="button" className="desktop-project-button" disabled={!canManage || !scenes2D.canCreate} aria-label="New 2D scene…" title="New 2D viewport" onClick={scenes2D.create}><WelcomeIcon name="viewport" size={14} />New 2D</button>
-      <button type="button" className="desktop-project-button" disabled={!canManage} aria-label="New 3D scene…" title="New 3D viewport" onClick={sceneActions.create}><WelcomeIcon name="box" size={14} />New 3D</button>
-      {hasProject ? <>
-        <button type="button" className="desktop-project-button" disabled={projects.busy || !!selected && !selectedPath}
-          title="Show in Finder" aria-label="Show in Finder"
-          onClick={() => projects.reveal(selectedPath ?? '')}><WelcomeIcon name="folder" size={15} /></button>
-        <button type="button" className="desktop-menu-trigger" disabled={projects.busy} title="Refresh" aria-label="Refresh"
-          onClick={projects.refreshTree}><WelcomeIcon name="refresh" size={15} /></button>
-      </> : <button type="button" className="desktop-menu-trigger" onClick={onHome}>Project Center</button>}
-    </div>
     <div className="desktop-project-filter"><input type="search" aria-label="Filter project assets" placeholder="Filter assets…"
       value={search} onChange={event => setSearch(event.currentTarget.value)} /></div>
     <div className="desktop-project-tree-files">{rows(visibleTree)}
       {!!query && !visibleTree.length && <p className="desktop-project-tree-empty">No matching assets.</p>}
     </div>
     {menu.state && !!menuItems.length && <ContextMenu {...menu.state} items={menuItems} onClose={menu.close} autoFocus />}
+    {folderRequest && <ProjectAssetFolderDialog request={folderRequest} tree={tree} error={projects.error}
+      onClose={() => setFolderRequest(undefined)} onSubmit={projects.changeAssetFolder} />}
     <footer className="desktop-project-tree-tools">
       {selectedPath && <p className="desktop-project-path" aria-label="Project file path" title={selectedPath}>{selectedPath}</p>}
       {selectedScene && hasProject && !selectedPath && <p className="desktop-project-path">Save Project to create the scene file.</p>}

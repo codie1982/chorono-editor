@@ -15,9 +15,9 @@ import { splineInterpolationPresets } from './tools/splineInterpolationPresets'
 
 /** Mode-local actions over current source. The native topology guard refuses
  * competing key/wire writers; menus never substitute root layer deletion. */
-export function SplineEditMenu({ x, y, target, layer, controller, getScene, dispatch, warning, close, prefix = [], tools = [], tangentClipboard, timeMs, overrides, disabled, isTransactionActive }: {
+export function SplineEditMenu({ x, y, target, layer, controller, getScene, dispatch, warning, close, onExit, prefix = [], tools = [], tangentClipboard, timeMs, overrides, disabled, isTransactionActive }: {
   x: number; y: number; target: SplinePick | null; layer: Layer; controller: SplineEditController
-  getScene(): ChronoScene; dispatch(command: EditorCommand): void; warning(message: string): void; close(): void; prefix?: MenuItem[]; tools?: readonly SplineToolAction[]
+  getScene(): ChronoScene; dispatch(command: EditorCommand): void; warning(message: string): void; close(): void; onExit?(): void; prefix?: MenuItem[]; tools?: readonly SplineToolAction[]
   tangentClipboard?: SplineTangentClipboard; timeMs?: number; overrides?: OverrideMap; disabled?: boolean; isTransactionActive?(): boolean
 }) {
   const ids = controller.ids
@@ -50,7 +50,6 @@ export function SplineEditMenu({ x, y, target, layer, controller, getScene, disp
     onSelect: () => { tool.run(target?.kind === 'edge' ? { edgeId: target.id, t: target.t ?? .5 } : undefined); close() } }))
   items.push(...tools.map(tool => ({ kind: 'action' as const, label: tool.label, disabled: tool.disabled, disabledReason: tool.reason, onSelect: () => { tool.run(); close() } })))
   if (items.length) items.push({ kind: 'separator' })
-  items.push(...(['point', 'edge', 'object'] as const).map(mode => ({ kind: 'action' as const, label: `Edit spline ${mode}`, onSelect: () => { controller.enter(mode); close() } })),
-    { kind: 'action', label: 'Done editing spline', onSelect: () => { controller.exit(); close() } })
-  return <ContextMenu x={x} y={y} items={[...prefix, ...items]} onClose={close} />
+  items.push(...(['point', 'edge', 'object'] as const).map(mode => ({ kind: 'action' as const, label: `Edit spline ${mode}`, onSelect: () => { controller.enter(mode); close() } })))
+  return <ContextMenu x={x} y={y} items={[{ kind: 'action', label: 'Exit Edit Mode', onSelect: onExit ?? controller.exit }, ...prefix, ...items]} onClose={close} />
 }

@@ -22,12 +22,13 @@ export function contextMenuAnchor(element: HTMLElement) {
 
 /** Apply folder operations to an identified project, without automatically
  * switching the active editor when a saved copy is created. */
-export function projectMenuItems(project: DesktopProject, projects: DesktopProjectController, locked = false): MenuItem[] {
+export function projectMenuItems(project: DesktopProject, projects: DesktopProjectController, locked = false, recent = false): MenuItem[] {
   const disabled = !project.available || projects.busy
   return [
     projectAction('Rename project…', 'edit', () => projects.requestRename(project), disabled || locked),
     projectAction('Duplicate saved project', 'copy', () => projects.duplicate(project.key), disabled || locked),
     { kind: 'separator' },
+    ...(recent ? [projectAction('Remove from Recent Projects', 'hide', () => projects.removeRecent(project.key), projects.busy)] : []),
     projectAction('Show in Finder', 'folder', () => projects.revealProject(project.key), disabled),
     projectAction('Move project to Trash…', 'trash', () => projects.trash(project.key), disabled || locked),
   ]

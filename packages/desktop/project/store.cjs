@@ -4,7 +4,10 @@ const path = require('node:path')
 const { createHash, randomUUID } = require('node:crypto')
 const { MANIFEST, SCENE, FOLDERS, SCENE_LIMIT, projectPath, readBounded, writeAtomic, parseScene, safeName, listTree } = require('./files.cjs')
 
-const { mirrorProjectScenes, identifySceneFolders, isSceneAssetPath } = require('./scenes.cjs')
+const { mirrorProjectScenes, identifySceneFolders, isSceneAssetPath, describeProjectViewports, readProjectPreview } = require('./scenes.cjs')
+const { ensureModeFolders, attachModeAssets, changeAssetFolder } = require('./assetFolders.cjs')
+const { generateProjectName } = require('./projectNames.cjs')
+const { RenderEnvironments } = require('./renderEnvironments.cjs')
 
 const VERSION_NAME = /^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z-[a-f0-9]{8}\.chorono\.json$/
 const RECENT_LIMIT = 40
@@ -23,6 +26,7 @@ class ProjectStore {
   constructor(profile, documents) {
     this.#recentFile = path.join(profile, 'recent-projects.json')
     this.defaultFolder = path.join(documents, 'Chorono Projects')
+    this.renderEnvironments = new RenderEnvironments(profile)
   }
 
   /** Serialize user commands so index updates and version writes cannot race. */
@@ -79,7 +83,7 @@ class ProjectStore {
     if (typeof input?.name !== 'string' || input.name.length > 80 || typeof input.custom !== 'boolean') throw new Error('Invalid project settings.')
     const scene = parseScene(input.scene)
     const entered = input.name.trim()
-    const name = safeName(entered)
+    const name = safeName(entered || generateProjectName())
     if (input.custom && !this.#destination) throw new Error('Choose a destination folder.')
     const parent = input.custom ? this.#destination : this.defaultFolder
     if (!input.custom) await io.mkdir(parent, { recursive: true })
@@ -99,6 +103,7 @@ class ProjectStore {
     if ([1, 2].includes(scene.editorSession?.version)) scene.editorSession.sessionId = manifest.id
     const serialized = JSON.stringify(scene, null, 2)
     await mirrorProjectScenes(root, scene, input.previews)
+    await this.renderEnvironments.mirror(root, scene)
     await writeAtomic(projectPath(root, SCENE, true), serialized)
     await writeAtomic(projectPath(root, MANIFEST, true), JSON.stringify({ ...manifest, version: 1, entry: SCENE }, null, 2))
     return { project: await this.#remember(root, manifest), scene: serialized }
@@ -118,10 +123,33 @@ class ProjectStore {
     return this.openFolder(item.folder)
   }
 
+  /** Read a recent project’s saved scene entries without opening its workspace
+   * or changing its last-opened position. */
+  async inspectRecent(key) {
+    const { folder } = await this.#managed(key)
+    const text = (await readBounded(projectPath(folder, SCENE), SCENE_LIMIT)).toString('utf8')
+    return describeProjectViewports(folder, parseScene(text))
+  }
+
+  /** Limit recent-project image reads to generated, bounded scene thumbnails. */
+  async readRecentPreview(key, relative) {
+    const { folder } = await this.#managed(key)
+    return readProjectPreview(folder, relative)
+  }
+
+  /** Unlist a project without moving its folder or retiring the active editor. */
+  async removeRecent(key) {
+    const recent = await this.#recent()
+    const next = recent.filter(item => item.key !== key)
+    if (next.length === recent.length) return
+    await writeAtomic(this.#recentFile, JSON.stringify(next, null, 2))
+    if (this.#active?.key !== key) this.#authorized.delete(key)
+  }
+
   /** Open management only for the same canonical folder and project recorded
    * by the picker. A replaced folder or unrelated project is rejected. */
   async #managed(key) {
-    const record = (await this.#recent()).find(item => item.key === key)
+    const record = this.#active?.key === key ? this.#active : (await this.#recent()).find(item => item.key === key)
     if (!record) throw new Error('This project is no longer in Recent Projects.')
     const manifest = await this.#manifest(record.folder)
     if (manifest.id !== record.id || (await io.stat(projectPath(record.folder, SCENE))).size > SCENE_LIMIT)
@@ -191,7 +219,7 @@ class ProjectStore {
     await move(project.folder)
     if (this.#active?.key === key) this.#active = undefined
     this.#authorized.delete(key)
-    await writeAtomic(this.#recentFile, JSON.stringify((await this.#recent()).filter(item => item.key !== key), null, 2))
+    await this.removeRecent(key)
     return true
   }
 
@@ -215,6 +243,7 @@ class ProjectStore {
     const root = this.#root(key)
     const scene = parseScene(text)
     await mirrorProjectScenes(root, scene, previews)
+    await this.renderEnvironments.mirror(root, scene)
     const source = projectPath(root, SCENE, true)
     if (checkpoint) {
       const stamp = new Date().toISOString().replace(/[:.]/g, '-') + '-' + randomUUID().slice(0, 8) + '.chorono.json'
@@ -231,10 +260,26 @@ class ProjectStore {
 
   async tree(key) {
     const root = this.#root(key)
-    return identifySceneFolders(root, await listTree(root, [MANIFEST, 'content', 'assets', 'scenes', 'output', 'runtime', 'versions']))
+    const tree = await listTree(root, [MANIFEST, 'content', 'assets', 'scenes', 'output', 'runtime', 'versions'])
+    await attachModeAssets(root, tree.find(item => item.path === 'assets'))
+    return identifySceneFolders(root, tree)
+  }
+
+  /** The active project alone can change its editable mode folders. Existing
+   * projects materialize the mode categories on their first folder operation. */
+  async changeAssetFolder(key, operation) {
+    const root = this.#root(key)
+    await ensureModeFolders(root)
+    await changeAssetFolder(root, operation)
   }
 
   reveal(key, relative) { return projectPath(this.#root(key), relative) }
+
+  /** Resolve the active project output directory through the normal path guard. */
+  renderRoot(key) { return projectPath(this.#root(key), 'output/render') }
+
+  /** Read an environment from the active project or the unsaved draft store. */
+  renderEnvironment(hash, key) { return this.renderEnvironments.source(hash, key ? this.#root(key) : undefined) }
 
   async readAsset(key, relative) {
     if (typeof relative !== 'string' || (!relative.startsWith('assets/') && !isSceneAssetPath(relative))) throw new Error('Choose an asset inside the project.')

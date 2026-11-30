@@ -1,5 +1,5 @@
 import type { DockNode } from './types'
-import { addPanelToLayout, defaultLayout, dropPanelToRoot, findLeafOfPanel, removePanel, renamePanel, setActiveTab, setLeafCollapsed } from './layoutOps'
+import { addPanelToLayout, defaultLayout, dropPanelToRoot, findLeafOfPanel, insertTabAfter, removePanel, renamePanel, setActiveTab, setLeafCollapsed } from './layoutOps'
 
 /** Rename Spline Modeling to Edit and retire Snap/Shortcuts without resetting a valid custom
  * layout. Existing removal collapses only emptied leaves; other panel IDs,
@@ -22,8 +22,10 @@ export function migrateDockLayout(tree: DockNode): DockNode {
 
 /** Retire the desktop Layers panel without discarding a saved dock tree.
  * The former Layers slot becomes Scene Explorer and Project is kept beside
- * it when missing. The first migration adds the Timeline to legacy Graphics. */
+ * it when missing. The first migration adds the Timeline to legacy Graphics.
+ * Add the dedicated Modifiers tab next to the retained Edit tab when available. */
 export function migrateDesktopLayerDock(tree: DockNode): DockNode {
+  tree = insertTabAfter(tree, 'geometryEdit', 'geometryModifiers')
   const old = findLeafOfPanel(tree, 'layers')
   if (!old) return tree
   const wasActive = old.panels[old.activeIndex] === 'layers'

@@ -6,14 +6,14 @@ export type ProjectTreeIcon = 'assets' | 'viewport' | 'box' | 'folder' | 'image'
 
 const folderIcons: Readonly<Record<string, ProjectTreeIcon>> = {
   assets: 'assets', images: 'image', textures: 'image', videos: 'film', audio: 'audio', fonts: 'font', models: 'box',
-  versions: 'history', output: 'export', '2d-scenes': 'viewport', '3d-scenes': 'box',
+  '2d-mode': 'viewport', '3d-mode': 'box', versions: 'history', output: 'export', '2d-scenes': 'viewport', '3d-scenes': 'box',
 }
 
 /** Pair familiar file silhouettes with their kind, independent of row depth. */
 export function projectTreeIcon(row: ProjectTreeRow): ProjectTreeIcon {
   if (row.sceneFile) return 'file'
   if (row.sceneId && !row.group) return row.scene2D ? 'viewport' : 'box'
-  if (row.children) return folderIcons[row.key] ?? folderIcons[row.group ?? row.name] ?? 'folder'
+  if (row.children) return folderIcons[row.key] ?? folderIcons[row.group ?? row.name.toLowerCase()] ?? 'folder'
   if (/\.(?:png|webp|jpe?g|gif|avif|svg)$/i.test(row.name)) return 'image'
   if (/\.(?:mp4|webm|mov)$/i.test(row.name)) return 'film'
   if (/\.(?:wav|mp3|ogg|m4a)$/i.test(row.name)) return 'audio'
@@ -48,11 +48,24 @@ export interface ProjectTreeRow {
   asset?: Asset
   linked?: boolean
   assetFolder?: boolean
+  modePath?: string
 }
 
 /** Convert broker-owned paths without using labels as identifiers. */
 function fileRow(file: ProjectFile): ProjectTreeRow {
   return { key: file.path, name: file.name, file, children: file.children?.map(fileRow) }
+}
+
+const mediaCategories = { images: 'Images', audio: 'Audio', videos: 'Videos', models: 'Models',
+  textures: 'Textures', fonts: 'Fonts', other: 'Other' } as const
+type MediaCategory = keyof typeof mediaCategories
+const categoryByType: Partial<Record<Asset['type'], MediaCategory>> = {
+  image: 'images', gif: 'images', spriteSheet: 'images', svg: 'images', audio: 'audio', video: 'videos', model3d: 'models', font: 'fonts',
+}
+
+/** User-owned mode files keep their real relative paths at every tree level. */
+function organizedRow(file: ProjectFile): ProjectTreeRow {
+  return { ...fileRow(file), modePath: file.path, children: file.children?.map(organizedRow) }
 }
 
 /** Show user-created nested folders while suppressing old generated mirrors. */
@@ -114,10 +127,52 @@ export function projectTreeRows(scene: Pick<ChronoScene, 'projectModelScenes' | 
     return { key: JSON.stringify(['2d', id]), name, sceneId: id, scene2D: true, active,
       file: folder, sceneSource: folder?.sceneSource, ...(source.length ? { children: source } : {}) }
   })
+  const modelIds = new Set((scene.projectModelScenes ?? []).flatMap(model =>
+    Object.keys(PROJECT_MODEL_ASSET_GROUPS).flatMap(group => projectModelGroupAssets(model, group as ProjectModelAssetGroup))))
+  const roots = (['2d', '3d'] as const).map(mode => library?.children?.find(file => file.name === mode))
+  const indexedIds = new Set(roots.flatMap(root => root?.assetMembers?.map(member => member.id) ?? []))
+  const legacyMedia = new Map(library?.children?.filter(file => Object.hasOwn(mediaCategories, file.name)).map(file => [file.name, file]))
+  const mediaFiles = new Map(Array.from(legacyMedia.values()).flatMap(group =>
+    (group.children ?? []).map(file => [file.path, file] as const)))
+  const modeRow = (mode: '2d' | '3d', directory: ProjectFile | undefined, scenes: ProjectTreeRow): ProjectTreeRow => {
+    const base = 'assets/' + mode
+    const authored = new Map<MediaCategory, ProjectTreeRow[]>()
+    const add = (category: MediaCategory, row: ProjectTreeRow) => {
+      const rows = authored.get(category) ?? []
+      rows.push(row)
+      authored.set(category, rows)
+    }
+    for (const member of directory?.assetMembers ?? []) {
+      const file = mediaFiles.get(member.path)
+      if (file) {
+        const asset = assets.get(member.id)
+        add(member.path.split('/')[1] as MediaCategory, { ...fileRow(file), name: asset?.name ?? file.name, asset })
+      }
+    }
+    for (const asset of scene.assets) {
+      if (indexedIds.has(asset.id) || (mode === '3d') !== modelIds.has(asset.id)) continue
+      const category = asset.type === 'image' && mode === '3d' &&
+        (scene.projectModelScenes ?? []).some(model => projectModelGroupAssets(model, 'textures').includes(asset.id))
+        ? 'textures' : categoryByType[asset.type] ?? 'other'
+      add(category, { key: mode + '/asset/' + asset.id, name: asset.name, asset })
+    }
+    const categories = Object.entries(mediaCategories).map(([name, title]): ProjectTreeRow => {
+      const file = directory?.children?.find(item => item.name === name && item.children)
+      const olderItems = mode === '2d' ? legacyMedia.get(name)?.children ?? [] : []
+      const legacyRows = olderItems.filter(item => item.children || !/-[a-f0-9]{16}\.[a-z0-9]{1,8}$/i.test(item.name)).map(fileRow)
+      return { key: base + '/' + name, name: title, file, modePath: base + '/' + name, children: [
+        ...(file?.children ?? []).map(organizedRow), ...legacyRows, ...(authored.get(name as MediaCategory) ?? []),
+      ] }
+    })
+    return { key: mode + '-mode', name: mode.toUpperCase() + ' Mode', file: directory, modePath: base, children: [
+      scenes, ...categories, ...(directory?.children ?? []).filter(file => !Object.hasOwn(mediaCategories, file.name)).map(organizedRow),
+    ] }
+  }
   const assetTree: ProjectTreeRow = { key: 'assets', name: 'Assets', file: library, children: [
-    { key: '2d-scenes', name: '2D Scenes', file: twoD, children: flatScenes },
-    { key: '3d-scenes', name: '3D Scenes', file: threeD, children },
-    ...(library?.children ?? []).filter(file => file !== sceneLibrary).map(fileRow),
+    modeRow('2d', roots[0], { key: '2d-scenes', name: '2D Scenes', file: twoD, children: flatScenes }),
+    modeRow('3d', roots[1], { key: '3d-scenes', name: '3D Scenes', file: threeD, children }),
+    ...(library?.children ?? []).filter(file => file !== sceneLibrary && !roots.includes(file)
+      && !Object.hasOwn(mediaCategories, file.name) && file.name !== 'asset-modes.chorono.json').map(fileRow),
   ] }
   return [assetTree, ...files.filter(file => file !== library && file !== legacy).map(fileRow)]
 }

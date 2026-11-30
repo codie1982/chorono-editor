@@ -15,7 +15,7 @@ import styles from '../ItemDetailWorkspace.module.css'
 
 /** Owns only the 3D editor's local arrangement. Source edits and selections
  * live in the model detail workspace; layout changes never enter scene Undo. */
-export function ModelPanelDock({ registry, focused, layout, desktop, panelRequest }: { registry: PanelRegistry; focused: boolean; layout: ModelDockLayout; desktop?: boolean; panelRequest?: { panel: string } }) {
+export function ModelPanelDock({ registry, focused, layout, desktop, panelRequest, revealViewport }: { registry: PanelRegistry; focused: boolean; layout: ModelDockLayout; desktop?: boolean; panelRequest?: { panel: string }; revealViewport?: number }) {
   const ids = modelPanelOrder(layout)
   const material = layout === 'material'
   const required: readonly string[] = material ? REQUIRED_MATERIAL_PANELS : REQUIRED_MODEL_PANELS
@@ -29,7 +29,7 @@ export function ModelPanelDock({ registry, focused, layout, desktop, panelReques
   const ref = useRef<HTMLDivElement>(null)
   const compactId = useId()
   const [compact, setCompact] = useState(false)
-  const [compactPanel, setCompactPanel] = useState<string>('viewport')
+  const [compactPanel, setCompactPanel] = useState<string>(layout === 'export' ? 'properties' : 'viewport')
   const [compactMaterialRatio, setCompactMaterialRatio] = useState(MATERIAL_PREVIEW_RATIO)
   useEffect(() => {
     const host = ref.current
@@ -38,7 +38,12 @@ export function ModelPanelDock({ registry, focused, layout, desktop, panelReques
     observer.observe(host)
     return () => observer.disconnect()
   }, [])
-  const windows = useDockPanelWindows(`model-${profile}`, !!desktop && !focused)
+  useEffect(() => {
+    if (!revealViewport) return
+    setCompactPanel('viewport')
+    ref.current?.ownerDocument.getElementById(`${compactId}-viewport-tab`)?.focus()
+  }, [compactId, revealViewport])
+  const windows = useDockPanelWindows(`model-${profile}`, !!desktop && !focused && layout !== 'render')
   const dockedLayout = dockedPanelLayout(dock.layout, windows)
   const visiblePanels = ids.filter(id => !!findLeafOfPanel(dockedLayout, id))
   const hasViewport = visiblePanels.includes('viewport')
@@ -48,6 +53,9 @@ export function ModelPanelDock({ registry, focused, layout, desktop, panelReques
   const activeCompactPanel = compactPanels.includes(compactTarget) ? compactTarget : compactPanels[0]
   const compactViewportHidden = activeCompactPanel !== 'viewport'
   const compactViewport = useInactiveSurface<HTMLDivElement>(compactViewportHidden)
+  const keepRenderSettings = layout === 'render' && compactPanels.includes('properties')
+  const compactPropertiesHidden = activeCompactPanel !== 'properties'
+  const compactProperties = useInactiveSurface<HTMLDivElement>(compactPropertiesHidden)
   /** Move focus and activate the adjacent visible panel, wrapping at the ends. */
   const navigateCompactPanels = (event: KeyboardEvent<HTMLDivElement>) => {
     const index = compactPanels.findIndex(id => id === activeCompactPanel)
@@ -75,7 +83,7 @@ export function ModelPanelDock({ registry, focused, layout, desktop, panelReques
     else showPanel(panelRequest.panel)
   }, [panelRequest, focused, windows.openWindows, showPanel])
   const menuRegistry = new Map(Array.from(registry).filter(([id]) => ids.includes(id)))
-  const dockRegistry: PanelRegistry = desktop && !focused ? new Map(Array.from(registry, ([id, panel]) => [
+  const dockRegistry: PanelRegistry = windows.enabled ? new Map(Array.from(registry, ([id, panel]) => [
     id, ids.includes(id) ? { ...panel, openInWindow: () => windows.openWindow(panel) } : panel,
   ])) : registry
   const compactDefinition = activeCompactPanel ? dockRegistry.get(activeCompactPanel) : undefined
@@ -144,7 +152,11 @@ export function ModelPanelDock({ registry, focused, layout, desktop, panelReques
             aria-hidden={compactViewportHidden || undefined} hidden={compactViewportHidden}>
             {renderCompactViewport()}
           </div>}
-          {compactViewportHidden && <div className="absolute inset-0 overflow-hidden" role="tabpanel" id={`${compactId}-${activeCompactPanel}-panel`} aria-labelledby={`${compactId}-${activeCompactPanel}-tab`}>
+          {keepRenderSettings && <div ref={compactProperties} className="absolute inset-0 overflow-hidden" role="tabpanel"
+            id={`${compactId}-properties-panel`} aria-labelledby={`${compactId}-properties-tab`} hidden={compactPropertiesHidden}>
+            {registry.get('properties')?.render()}
+          </div>}
+          {compactViewportHidden && (!keepRenderSettings || compactPropertiesHidden) && <div className="absolute inset-0 overflow-hidden" role="tabpanel" id={`${compactId}-${activeCompactPanel}-panel`} aria-labelledby={`${compactId}-${activeCompactPanel}-tab`}>
             {registry.get(activeCompactPanel)?.render()}
           </div>}
         </div> : <div className="min-h-0 flex-1 overflow-hidden" role="tabpanel" id={`${compactId}-${activeCompactPanel}-panel`} aria-labelledby={`${compactId}-${activeCompactPanel}-tab`}>

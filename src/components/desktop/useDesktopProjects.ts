@@ -8,7 +8,7 @@ import type { HistoryState } from '@/lib/editor/history'
 import { toast } from '@/lib/toast/toast'
 import { editorAnalytics } from '@/lib/editor/analytics'
 import type { ChronoScene } from '@/lib/types'
-import { desktopProjects, type DesktopProject, type LoadProjectScene, type OpenedDesktopProject, type ProjectFile, type ViewportPreviews } from './desktopProjects'
+import { desktopProjects, type AssetFolderOperation, type DesktopProject, type LoadProjectScene, type OpenedDesktopProject, type ProjectFile, type ProjectOpenTarget, type ViewportPreviews } from './desktopProjects'
 
 type ProjectSettings = WelcomeProjectSettings & { custom: boolean; copy: boolean }
 
@@ -23,11 +23,11 @@ export function useDesktopProjects({ scene, documentSignal, getRevision, getHist
   sessionId: string
   recoveredId?: string
   load: LoadProjectScene
-  adopt(scene: ChronoScene, id?: string): void
+  adopt(scene: ChronoScene, id?: string, target?: ProjectOpenTarget): void
   canSwitch(): boolean
   getPreviews(): ViewportPreviews
   onTrashActive(): void
-  onProjectReady(showGallery: boolean): void
+  onProjectReady(showGallery: boolean, target?: ProjectOpenTarget): void
 }) {
   const api = desktopProjects()
   const operation = useOutputOperation(documentSignal)
@@ -101,40 +101,41 @@ export function useDesktopProjects({ scene, documentSignal, getRevision, getHist
 
   /** Present native command errors in the project center and editor. */
   const run = async (work: () => Promise<void>) => {
-    if (!api || locked.current) return
+    if (!api || locked.current) return false
     locked.current = true
     setBusy(true)
     setError('')
-    try { await work() }
+    try { await work(); return true }
     catch (failure) {
       const message = (failure as Error).message
       setError(message)
       toast.error('Project operation failed', { detail: message })
+      return false
     } finally {
       locked.current = false
       setBusy(false)
     }
   }
 
-  const read = async (text: string, name: string, id?: string) => {
+  const read = async (text: string, name: string, id?: string, target?: ProjectOpenTarget) => {
     let failure: Error | undefined
     const loaded = await load(new File([text], name, { type: 'application/json' }),
-      parsed => adopt(parsed, id), error => { failure = error })
+      parsed => adopt(parsed, id, target), error => { failure = error })
     if (failure) throw failure
     return loaded
   }
 
   /** The native target becomes active only after successful scene adoption. */
-  const open = async (opened: OpenedDesktopProject | null, expectedRevision = getRevision(), action: 'created' | 'opened' = 'opened') => {
+  const open = async (opened: OpenedDesktopProject | null, expectedRevision = getRevision(), action: 'created' | 'opened' = 'opened', target?: ProjectOpenTarget) => {
     if (!api || !opened || documentSignal.aborted || !canSwitch()) return
     if (expectedRevision !== getRevision()) { await refreshRecent(); throw new Error('The workspace changed while the project was opening. Open it again from Recent Projects.') }
-    if (!await read(opened.scene, opened.project.name + '.chorono.json', opened.project.id)) return
+    if (!await read(opened.scene, opened.project.name + '.chorono.json', opened.project.id, target)) return
     await api.activate(opened.project.key)
     active.current = opened.project
     setProject(opened.project)
     setSavedRevision(getRevision())
     setLocation('')
-    onProjectReady(true)
+    onProjectReady(!target?.sceneId, target)
     editorAnalytics.project(action, 'folder')
     await refreshRecent()
   }
@@ -145,7 +146,7 @@ export function useDesktopProjects({ scene, documentSignal, getRevision, getHist
       const { name, custom } = settings
       const revision = getRevision()
       if (!settings.copy) {
-        const initial = createWelcomeProject({ ...settings, name: name.trim() || 'Untitled Project' })
+        const initial = createWelcomeProject({ ...settings, name: name.trim() })
         await open(await api.create({ name, custom, scene: JSON.stringify(initial) }), revision, 'created')
         return
       }
@@ -240,13 +241,19 @@ export function useDesktopProjects({ scene, documentSignal, getRevision, getHist
       const revision = getRevision()
       if (api && allowReplacement()) void run(async () => open(await api.open(), revision))
     },
-    openRecent: (key: string) => {
+    openRecent: (key: string, target?: ProjectOpenTarget) => {
       const revision = getRevision()
-      if (api && allowReplacement()) void run(async () => open(await api.openRecent(key), revision))
+      if (api && allowReplacement()) void run(async () => open(await api.openRecent(key), revision, 'opened', target))
+    },
+    removeRecent: (key: string) => {
+      if (api) void run(async () => { await api.removeRecent(key); await refreshRecent() })
     },
     chooseDestination: () => { if (api) void run(async () => { const folder = await api.chooseDestination(); if (folder) setLocation(folder) }) },
     useDefault: () => setLocation(''),
     refreshTree: () => void run(refreshTree),
+    changeAssetFolder: (operation: AssetFolderOperation) => api && project && canSwitch()
+      ? run(async () => { await api.changeAssetFolder(project.key, operation); await refreshTree() })
+      : Promise.resolve(false),
     reveal: (path: string) => { if (api && project) void run(() => api.reveal(project.key, path)) },
     importAsset: (file: ProjectFile, onImport: (file: File) => unknown) => {
       if (api && project && canSwitch()) void run(async () => {
