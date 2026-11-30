@@ -14,11 +14,11 @@ const button = detailButton
  * draft; this shell owns Back/Cancel confirmation and the single atomic main
  * commit. No source history or camera state leaks across editor contexts.
  */
-export function DetailWorkspaceShell({ session, main, draft, dirty, draftError, clipMode = false, focus: controlledFocus, onFocusChange, onEscape, onClose, children, desktop, editSections = [] }: {
+export function DetailWorkspaceShell({ session, main, draft, dirty, draftError, clipMode = false, focus: controlledFocus, onFocusChange, onEscape, onClose, onApplied, children, desktop, editSections = [] }: {
   session: ItemDetailSession; main: EditorStateReturn; draft: EditorStateReturn; dirty: boolean; desktop?: boolean
   draftError?: string | null; clipMode?: boolean; focus?: boolean; onFocusChange?(focused: boolean): void;
   /** Return true after consuming Escape for a nested view-only mode. */
-  onEscape?(): boolean; onClose(): void; children: ReactNode; editSections?: readonly ToolbarMenuSection[]
+  onEscape?(): boolean; onClose(): void; onApplied?(): void; children: ReactNode; editSections?: readonly ToolbarMenuSection[]
 }) {
   const [error, setError] = useState<string | null>(null), [confirmExit, setConfirmExit] = useState(false), [localFocus, setLocalFocus] = useState(false)
   const focus = controlledFocus ?? localFocus
@@ -32,6 +32,7 @@ export function DetailWorkspaceShell({ session, main, draft, dirty, draftError, 
       session.assertCurrent(main.getRevision(), main.getDocumentSignal(), main.isTransactionActive())
       const command = (clipMode ? session.prepareClipApply.bind(session) : session.prepareApply.bind(session))(draft.getCommittedScene(), main.getCommittedScene(), main.getRevision(), main.getDocumentSignal())
       if (command) main.dispatchCommand(command)
+      onApplied?.()
       onClose()
     } catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)) }
   }

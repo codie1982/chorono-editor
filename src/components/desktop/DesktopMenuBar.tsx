@@ -23,9 +23,9 @@ export function DesktopMenuSlot({ name, sections }: { name: ScopedMenu; sections
 
 /** Visible Electron command bar. It consumes editor callbacks and gives live
  * detail workspaces slots for their own history, tools and panel commands. */
-export function DesktopMenuBar({ file, edit, create, tools, windows, detailOpen, modelDetail, compositionOpen, onShowDocs, projectItems }: {
+export function DesktopMenuBar({ file, edit, create, tools, windows, detailOpen, modelDetail, compositionOpen, onShowDocs, projectItems, viewportItems, viewportLabel }: {
   file: ComponentProps<typeof FileMenu>; edit: readonly MenuActionItem[]; create: readonly MenuActionItem[]
-  projectItems: readonly MenuActionItem[]; tools: readonly MenuActionItem[]; windows: readonly ToolbarMenuSection[]; detailOpen: boolean; modelDetail?: boolean; compositionOpen: boolean; onShowDocs(): void
+  viewportItems: readonly MenuActionItem[]; viewportLabel: string; projectItems: readonly MenuActionItem[]; tools: readonly MenuActionItem[]; windows: readonly ToolbarMenuSection[]; detailOpen: boolean; modelDetail?: boolean; compositionOpen: boolean; onShowDocs(): void
 }) {
   const action = editorMenuAction
   const available = (label: string, run?: () => void) => run ? [action(label, run)] : []
@@ -38,10 +38,11 @@ export function DesktopMenuBar({ file, edit, create, tools, windows, detailOpen,
   return <nav aria-label="Application menu" className="desktop-menu-bar">
     {modelDetail ? scoped('File', []) : <DropdownButton label="File" appearance="desktop-menu" disabled={detailOpen} sections={[
       { label: 'Project', items: projectItems },
-      { label: 'Portable Scene', items: [action('Open Scene JSON…', file.onOpenSceneJson), action('Save Scene JSON', file.onSaveSceneJson)] },
+      { label: viewportLabel, items: viewportItems },
+      { label: 'Portable Project', items: [action('Open Scene JSON…', file.onOpenSceneJson), action('Save Scene JSON', file.onSaveSceneJson), action('Copy Scene JSON', file.onCopySceneJson)] },
       { label: 'Import', items: compositionOpen ? [...available('From File…', file.onImportFile), ...available('From URL…', file.onImportUrl),
         ...available('Paste from Clipboard', file.onImportClipboard), ...available('Sprite Sheet…', file.onImportSpriteSheet)] : [] },
-      { label: 'Export', items: [...exportMenuItems(file), action('Copy Scene JSON', file.onCopySceneJson)] },
+      { label: 'Export', items: compositionOpen ? exportMenuItems(file) : [] },
     ]} />}
     {menu('Edit', edit)}
     {menu('Create', create)}

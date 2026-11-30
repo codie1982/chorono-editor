@@ -6,6 +6,7 @@ export interface ProjectAssetDrag { projectKey: string; path: string }
 
 /** Only file entries under the project library can initiate a scene drop. */
 export function isProjectAssetPath(path: string): boolean {
+  if (/^assets\/scenes\/(?:2d|3d)\/[a-f0-9]{24}\/(?:index|scene)\.chorono\.json$/.test(path)) return false
   return path.startsWith('assets/') || /^scenes\/[a-f0-9]{24}\/(models|textures|images)\/.+/.test(path)
 }
 

@@ -2,14 +2,14 @@ const fs = require('node:fs')
 const io = require('node:fs/promises')
 const path = require('node:path')
 const { createHash, randomUUID } = require('node:crypto')
-const { MANIFEST, SCENE, FOLDERS, SCENE_LIMIT, projectPath, readBounded, writeAtomic, parseScene, safeName, mirrorAssets, listTree } = require('./files.cjs')
+const { MANIFEST, SCENE, FOLDERS, SCENE_LIMIT, projectPath, readBounded, writeAtomic, parseScene, safeName, listTree } = require('./files.cjs')
 
 const { mirrorProjectScenes, identifySceneFolders, isSceneAssetPath } = require('./scenes.cjs')
 
 const VERSION_NAME = /^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z-[a-f0-9]{8}\.chorono\.json$/
 const RECENT_LIMIT = 40
 
-/** A folder project owns one portable entry scene and a versioned manifest.
+/** A folder project owns a portable workspace, saved scene files and a versioned manifest.
  * The profile stores recent paths only. Commands never accept arbitrary
  * absolute paths from the renderer, and mutations run in order. */
 class ProjectStore {
@@ -96,10 +96,9 @@ class ProjectStore {
     const manifest = { id: randomUUID(), name: entered || (number === 1 ? name : name + ' ' + number), createdAt: new Date().toISOString() }
     for (const folder of FOLDERS) await io.mkdir(projectPath(root, folder, true))
     if (!entered && input.preserveComposition !== true) scene.composition.id = manifest.name
-    if (scene.editorSession?.version === 1) scene.editorSession.sessionId = manifest.id
+    if ([1, 2].includes(scene.editorSession?.version)) scene.editorSession.sessionId = manifest.id
     const serialized = JSON.stringify(scene, null, 2)
-    await mirrorAssets(root, scene.assets)
-    await mirrorProjectScenes(root, scene)
+    await mirrorProjectScenes(root, scene, input.previews)
     await writeAtomic(projectPath(root, SCENE, true), serialized)
     await writeAtomic(projectPath(root, MANIFEST, true), JSON.stringify({ ...manifest, version: 1, entry: SCENE }, null, 2))
     return { project: await this.#remember(root, manifest), scene: serialized }
@@ -119,6 +118,86 @@ class ProjectStore {
     return this.openFolder(item.folder)
   }
 
+  /** Open management only for the same canonical folder and project recorded
+   * by the picker. A replaced folder or unrelated project is rejected. */
+  async #managed(key) {
+    const record = (await this.#recent()).find(item => item.key === key)
+    if (!record) throw new Error('This project is no longer in Recent Projects.')
+    const manifest = await this.#manifest(record.folder)
+    if (manifest.id !== record.id || (await io.stat(projectPath(record.folder, SCENE))).size > SCENE_LIMIT)
+      throw new Error('Open this project again before managing its folder.')
+    return { ...record, ...manifest }
+  }
+
+  /** Change the project display name in place so its folder, key and asset
+   * paths stay stable. Scene titles are edited independently. */
+  async rename(key, value) {
+    const name = typeof value === 'string' ? value.trim() : ''
+    if (!name || name.length > 80 || /[\p{Cc}\p{Cf}]/u.test(name)) throw new Error('Enter a valid project name of up to 80 characters.')
+    const { folder, id, createdAt } = await this.#managed(key)
+    await writeAtomic(projectPath(folder, MANIFEST), JSON.stringify({ id, name, createdAt, version: 1, entry: SCENE }, null, 2))
+    const project = await this.#remember(folder, { id, name, createdAt })
+    if (this.#active?.key === key) this.#active = project
+    return project
+  }
+
+  /** Duplicate the saved folder beside its source under a fresh identity.
+   * Linked external files are left external and no existing folder is overwritten. */
+  async duplicate(key) {
+    const project = await this.#managed(key)
+    const name = project.name.slice(0, 70) + ' Copy'
+    const scene = parseScene((await readBounded(projectPath(project.folder, SCENE), SCENE_LIMIT)).toString('utf8'))
+    const manifest = { id: randomUUID(), name, createdAt: new Date().toISOString() }
+    if ([1, 2].includes(scene.editorSession?.version)) scene.editorSession.sessionId = manifest.id
+    let root
+    const stem = safeName(project.name.slice(0, 60)) + ' Copy'
+    for (let count = 1; count <= 1000; count++) {
+      const candidate = path.join(path.dirname(project.folder), stem + (count === 1 ? '' : ' ' + count))
+      try {
+        await io.mkdir(candidate)
+        root = candidate
+        if (count > 1) manifest.name += ' ' + count
+        break
+      } catch (error) { if (error.code !== 'EEXIST') throw error }
+    }
+    if (!root) throw new Error('Too many project copies share this name.')
+    try {
+      const filter = async source => {
+        const relative = path.relative(project.folder, source)
+        if (relative === MANIFEST || relative === SCENE || path.basename(relative).startsWith('.')) return false
+        const entry = await io.lstat(source)
+        return entry.isDirectory() || entry.isFile()
+      }
+      // Electron's bundled Node rejects copying onto an existing target with
+      // errorOnExist. Copy into the reserved root one new entry at a time.
+      for (const name of await io.readdir(project.folder)) {
+        await io.cp(path.join(project.folder, name), path.join(root, name), { recursive: true, force: false, errorOnExist: true, filter })
+      }
+      await writeAtomic(projectPath(root, SCENE, true), JSON.stringify(scene, null, 2))
+      await writeAtomic(projectPath(root, MANIFEST, true), JSON.stringify({ ...manifest, version: 1, entry: SCENE }, null, 2))
+    } catch (error) {
+      await io.rm(root, { recursive: true, force: true })
+      throw error
+    }
+    return this.#remember(root, manifest)
+  }
+
+  /** Move an authorized project only after native confirmation. Cancellation
+   * leaves both the folder and recent list untouched. */
+  async trash(key, confirm, move) {
+    const project = await this.#managed(key)
+    if (!await confirm(project)) return false
+    await this.#managed(key)
+    await move(project.folder)
+    if (this.#active?.key === key) this.#active = undefined
+    this.#authorized.delete(key)
+    await writeAtomic(this.#recentFile, JSON.stringify((await this.#recent()).filter(item => item.key !== key), null, 2))
+    return true
+  }
+
+  /** Resolve a recent project's verified folder for the platform file browser. */
+  async revealProject(key) { return (await this.#managed(key)).folder }
+
   /** Bind native output only after the renderer has adopted a valid scene. */
   activate(key) {
     if (key === null) { this.#active = undefined; return }
@@ -132,11 +211,10 @@ class ProjectStore {
     return this.#active.folder
   }
 
-  async save(key, text, checkpoint) {
+  async save(key, text, checkpoint, previews) {
     const root = this.#root(key)
     const scene = parseScene(text)
-    await mirrorAssets(root, scene.assets)
-    await mirrorProjectScenes(root, scene)
+    await mirrorProjectScenes(root, scene, previews)
     const source = projectPath(root, SCENE, true)
     if (checkpoint) {
       const stamp = new Date().toISOString().replace(/[:.]/g, '-') + '-' + randomUUID().slice(0, 8) + '.chorono.json'

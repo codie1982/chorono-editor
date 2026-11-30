@@ -239,6 +239,7 @@
 .desktop-project-tree-title { display: flex; align-items: center; justify-content: space-between; gap: 3px; padding: 7px 8px; font-size: 12px; border-bottom: 1px solid var(--desktop-line); }
 .desktop-project-tree-title strong { min-width: 0; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
 .desktop-project-tree-tools { display: flex; flex-wrap: wrap; gap: 3px; padding: 5px; border-bottom: 1px solid var(--desktop-line); }
+.desktop-project-path { flex-basis: 100%; min-width: 0; max-height: 4em; overflow: auto; overflow-wrap: anywhere; user-select: text; font-size: 10px; color: var(--desktop-muted); }
 .desktop-project-tree-files { overflow: auto; flex: 1; min-height: 0; padding-block: 4px; }
 .desktop-project-tree-row { display: flex; width: 100%; align-items: center; gap: 6px; padding-block: 4px; text-align: left; font-size: 11px; }
 .desktop-project-tree-row span:last-child { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
@@ -320,3 +321,65 @@
 .desktop-scene-name input { width: 100%; }
 .desktop-scene-name [role='alert'] { font-size: 12px; color: #ffbdab; }
 .desktop-scene-name footer { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* Viewport cards share the same desktop surfaces in Home and both workspaces. */
+.desktop-header-viewports, .desktop-home-gallery .desktop-project-button,
+.desktop-project-tree-tools button { display: inline-flex; align-items: center; gap: 5px; }
+.desktop-home-gallery { padding: 18px 20px; border-bottom: 1px solid var(--desktop-line); }
+.desktop-project-center-grid { grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); }
+.desktop-workspace-gallery { background: var(--desktop-bg); }
+.desktop-viewport-switch { display: inline-flex; gap: 3px; margin-block: 12px; padding: 3px; border: 1px solid var(--desktop-line); border-radius: 6px; }
+.desktop-viewport-switch button { display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px; border-radius: 4px; font-size: 12px; color: var(--desktop-muted); }
+.desktop-viewport-switch button[aria-pressed='true'] { color: var(--desktop-text); background: var(--desktop-raised); }
+.desktop-viewport-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 195px), 1fr)); gap: 12px; }
+.desktop-home-gallery .desktop-viewport-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 148px), 1fr)); max-height: 300px; overflow: auto; padding: 3px; }
+.desktop-viewport-grid > li { min-width: 0; aspect-ratio: 1; }
+.desktop-viewport-card { position: relative; border: 1px solid var(--desktop-line); border-radius: 7px; background: var(--desktop-panel); }
+.desktop-viewport-card[data-active] { border-color: var(--desktop-focus); }
+.desktop-viewport-card:hover { background: var(--desktop-raised); }
+.desktop-viewport-open { display: grid; grid-template-rows: minmax(0, 1fr) auto; width: 100%; height: 100%; text-align: start; border-radius: 6px; }
+.desktop-viewport-image { position: relative; display: grid; place-items: center; overflow: hidden; min-height: 0; margin: 5px; border-radius: 4px; color: var(--desktop-muted); background: #0a1220; }
+.desktop-viewport-image img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.desktop-viewport-caption { display: grid; gap: 2px; min-width: 0; margin: 2px 32px 7px 9px; font-size: 12px; font-weight: 600; }
+.desktop-viewport-caption span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.desktop-viewport-caption small { color: var(--desktop-muted); font-size: 10px; font-weight: 400; font-variant-numeric: tabular-nums; }
+.desktop-viewport-rename { position: absolute; bottom: 1px; inset-inline-end: 1px; display: grid; place-items: center; min-width: 28px; min-height: 27px; }
+.desktop-viewport-new { display: flex; width: 100%; height: 100%; min-height: 105px; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+  border: 1px dashed var(--desktop-line); border-radius: 7px; background: var(--desktop-panel); color: var(--desktop-text); font-size: 12px; }
+.desktop-viewport-new svg { color: var(--desktop-focus); }
+.desktop-viewport-new:enabled:hover { background: var(--desktop-raised); border-color: var(--desktop-focus); }
+.desktop-viewport-new:disabled, .desktop-viewport-open:disabled, .desktop-viewport-rename:disabled { opacity: .55; }
+.desktop-viewport-grid button:focus-visible, .desktop-project-tree button:focus-visible, .desktop-project-center button:focus-visible { outline: 2px solid var(--desktop-focus); outline-offset: -2px; }
+.desktop-recent-row { display: flex; align-items: center; gap: 3px; min-width: 0; }
+.desktop-recent-row .desktop-project-card { flex: 1; min-width: 0; }
+.desktop-project-more { display: grid; place-items: center; min-width: 30px; min-height: 32px; }
+.desktop-project-tree-title { justify-content: flex-start; gap: 7px; background: var(--desktop-panel); }
+.desktop-project-tree-title > svg { flex: none; color: var(--desktop-focus); }
+.desktop-project-tree-title strong { flex: 1; }
+.desktop-project-tree-tools button svg { flex: none; }
+.desktop-project-filter { padding: 6px 7px; }
+.desktop-project-filter input { width: 100%; min-height: 27px; padding: 4px 7px; border: 1px solid var(--desktop-line); border-radius: 4px; background: var(--desktop-bg); font-size: 11px; }
+.desktop-project-filter input:focus-visible { outline: 1px solid var(--desktop-focus); outline-offset: 1px; }
+.desktop-project-tree-row { min-height: 24px; }
+.desktop-project-tree-row[aria-current='true'] { background: #203650; box-shadow: inset 2px 0 var(--desktop-focus); }
+.desktop-project-tree-row[aria-pressed='true'] { box-shadow: inset 2px 0 var(--desktop-focus); }
+.desktop-project-disclosure, .desktop-project-disclosure-spacer { display: grid; width: 15px; flex: 0 0 15px; place-items: center; color: var(--desktop-muted); }
+.desktop-project-chevron { display: grid; place-items: center; color: var(--desktop-muted); }
+.desktop-project-tree-row[aria-expanded='true'] > .desktop-project-chevron, .desktop-project-disclosure[aria-expanded='true'] svg { transform: rotate(90deg); }
+.desktop-project-icon { display: grid; place-items: center; flex: 0 0 15px; color: #9eb5cf; }
+.desktop-project-icon:is([data-icon='folder'], [data-icon='assets']) { color: #dcc28e; }
+.desktop-project-icon[data-icon='viewport'] { color: #80c6ff; }
+.desktop-project-icon[data-icon='box'] { color: #c3b2ff; }
+.desktop-project-icon:is([data-icon='image'], [data-icon='film']) { color: #83d9c5; }
+.desktop-project-icon:is([data-icon='audio'], [data-icon='font']) { color: #ecaecb; }
+.desktop-project-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.desktop-project-count { min-width: 16px; text-align: center; font-variant-numeric: tabular-nums; }
+
+@media (max-width: 980px) {
+  .desktop-header-viewports span { display: none; }
+  .desktop-home-gallery { padding-inline: 13px; }
+}
+@media (max-width: 680px) {
+  .desktop-project-center-grid { grid-template-columns: minmax(0, 1fr); }
+  .desktop-create-project { border-inline-start: none; border-top: 1px solid var(--desktop-line); }
+}

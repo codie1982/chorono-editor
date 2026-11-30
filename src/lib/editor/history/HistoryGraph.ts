@@ -109,7 +109,7 @@ export function prepareHistory(input: HistoryState, policy: Readonly<HistoryPoli
   }
   const total = input.past.length + input.future.length
   const history = graph.past.length === limited.history.past.length && graph.future.length === limited.history.future.length ? limited.history : {
-    present: limited.history.present, past: graph.past.length ? limited.history.past.slice(-graph.past.length) : [], future: limited.history.future.slice(0, graph.future.length),
+    ...limited.history, past: graph.past.length ? limited.history.past.slice(-graph.past.length) : [], future: limited.history.future.slice(0, graph.future.length),
   }
   preparedGraphs.set(history, graph)
   return { ...limited, history, retainedSteps: history.past.length + history.future.length, droppedSteps: total - history.past.length - history.future.length }

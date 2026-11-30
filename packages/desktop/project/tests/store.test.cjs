@@ -1,9 +1,16 @@
 const assert = require('node:assert/strict')
 const fs = require('node:fs/promises')
-const { join } = require('node:path')
+const { basename, join } = require('node:path')
 const { tmpdir } = require('node:os')
 const { test } = require('node:test')
 const { ProjectStore } = require('../store.cjs')
+
+/** Query the broker's physical scene category, as the Asset Tree does. */
+async function sceneFolders(store, key, kind) {
+  const files = await store.tree(key)
+  return files.find(item => item.path === 'assets').children.find(item => item.path === 'assets/scenes')
+    .children.find(item => item.name === kind).children
+}
 
 /** Check real folder operations under a temporary, user-authorized root. */
 test('folder projects isolate names, keep media and versions, and reject linked paths', async () => {
@@ -60,9 +67,11 @@ test('scene organizers mirror files and keep the same paths on rename and versio
     const opened = await store.create({ name: 'Sketches', scene: JSON.stringify(source), custom: false })
     const key = opened.project.key
     store.activate(key)
-    const sceneFolders = async () => (await store.tree(key)).find(item => item.path === 'scenes').children
-    const original = (await sceneFolders()).find(folder => folder.sceneId === 'studio')
-    assert.equal((await sceneFolders()).length, 2)
+    const models = await sceneFolders(store, key, '3d')
+    const original = models.find(folder => folder.sceneId === 'studio')
+    assert.equal(models.length, 2)
+    assert.notEqual(models[0].sceneSource.path, models[1].sceneSource.path)
+    assert.match(original.sceneSource.path, /^assets\/scenes\/3d\/[0-9a-f]{24}\/scene\.chorono\.json$/)
     assert.deepEqual(original.children.filter(node => node.children).map(node => node.name), ['images', 'models', 'textures'])
     const texture = original.sceneFiles.find(entry => entry.id === 'texture')
     const file = original.path + '/textures/' + texture.file
@@ -73,17 +82,119 @@ test('scene organizers mirror files and keep the same paths on rename and versio
 
     source.projectModelScenes[0].name = 'Studio Renamed'
     await store.save(key, JSON.stringify(source), true)
-    const renamed = (await sceneFolders()).find(folder => folder.sceneId === 'studio')
+    const renamed = (await sceneFolders(store, key, '3d')).find(folder => folder.sceneId === 'studio')
     assert.equal(renamed.path, original.path)
     const descriptor = JSON.parse(await fs.readFile(join(opened.project.folder, renamed.path, 'scene.chorono.json'), 'utf8'))
     assert.equal(descriptor.name, 'Studio Renamed')
+    assert.equal(descriptor.kind, '3d')
+    assert.deepEqual(descriptor.model3d, source.projectModelScenes[0].model3d)
+
+    const legacy = join(opened.project.folder, 'scenes', basename(original.path))
+    await fs.mkdir(join(legacy, 'images'), { recursive: true })
+    await fs.writeFile(join(legacy, 'scene.chorono.json'), JSON.stringify({ version: 1, id: 'studio', name: 'Studio', files: [] }))
+    await fs.writeFile(join(legacy, 'images', 'manual.png'), 'legacy image')
     source.projectModelScenes[0].assetGroups.textures = []
     await store.save(key, JSON.stringify(source), false)
-    const removed = (await sceneFolders()).find(folder => folder.sceneId === 'studio')
+    const removed = (await sceneFolders(store, key, '3d')).find(folder => folder.sceneId === 'studio')
     assert.equal(removed.sceneFiles.some(entry => entry.id === 'texture'), false)
     assert.equal(Buffer.from(await store.readAsset(key, file)).toString(), 'paint')
+    const legacyFolder = (await store.tree(key)).find(item => item.path === 'scenes').children[0]
+    assert.equal(legacyFolder.sceneId, 'studio')
+    assert.equal(Buffer.from(await store.readAsset(key, legacyFolder.path + '/images/manual.png')).toString(), 'legacy image')
     const version = (await store.tree(key)).find(item => item.path === 'versions').children[0]
     assert.deepEqual(JSON.parse(await store.readVersion(key, version.path)).projectModelScenes[0].assetGroups.textures, ['texture'])
     assert.deepEqual((await fs.readdir(join(opened.project.folder, 'assets', 'textures'))).length, 1)
+  } finally { await fs.rm(root, { recursive: true, force: true }) }
+})
+
+test('folder save, copy and versions keep inactive 2D scenes with shared and private media', async () => {
+  const root = await fs.mkdtemp(join(tmpdir(), 'chorono-2d-scenes-'))
+  try {
+    const profile = await fs.realpath(root)
+    const store = new ProjectStore(profile, profile)
+    const asset = { id: 'shared', name: 'shared.png', type: 'image', url: 'data:image/png;base64,c2hhcmVk' }
+    const source = { composition: { id: 'Ending' }, layers: [], timelines: [], assets: [asset],
+      editorSession: { version: 2, sessionId: 'old', media: [
+        { key: 'chorono-session-media:0', presentAssetIndex: 0 },
+        { key: 'chorono-session-media:1', dataUrl: 'data:image/png;base64,cHJpdmF0ZQ==' },
+      ], workspace2D: { activeId: 'ending', scenes: [
+        { id: 'main', playhead: { timeMs: 375 }, present: { composition: { id: 'Opening' }, layers: [{ id: 'opening-text' }], timelines: [], assets: [
+          { ...asset, url: 'chorono-session-media:0' },
+          { ...asset, id: 'private', name: 'private.png', url: 'chorono-session-media:1' },
+        ] }, history: { version: 1, past: ['key'], future: [] } },
+        { id: 'ending' },
+      ] } } }
+    const copy = await store.create({ name: 'Film', scene: JSON.stringify(source), custom: false, preserveComposition: true })
+    assert.equal(JSON.parse(copy.scene).editorSession.sessionId, copy.project.id)
+    store.activate(copy.project.key)
+    const images = join(copy.project.folder, 'assets/images')
+    const files = await fs.readdir(images)
+    assert.equal(files.length, 2)
+    assert.deepEqual((await Promise.all(files.map(file => fs.readFile(join(images, file), 'utf8')))).sort(), ['private', 'shared'])
+    const folders = await sceneFolders(store, copy.project.key, '2d')
+    assert.equal(folders.length, 2)
+    const opening = folders.find(folder => folder.sceneId === 'main')
+    const ending = folders.find(folder => folder.sceneId === 'ending')
+    assert.match(opening.sceneSource.path, /^assets\/scenes\/2d\/[0-9a-f]{24}\/scene\.chorono\.json$/)
+    assert.notEqual(opening.sceneSource.path, ending.sceneSource.path)
+    const snapshot = JSON.parse(await fs.readFile(join(copy.project.folder, opening.sceneSource.path), 'utf8'))
+    assert.equal(snapshot.name, 'Opening')
+    assert.equal(snapshot.source.layers[0].id, 'opening-text')
+    assert.equal(snapshot.playhead.timeMs, 375)
+    const privateAsset = snapshot.source.assets.find(asset => asset.id === 'private')
+    assert.match(privateAsset.url, /^assets\/images\/private-/)
+    assert.equal((await fs.readFile(join(copy.project.folder, privateAsset.url), 'utf8')), 'private')
+
+    await store.save(copy.project.key, copy.scene, true)
+    assert.equal((await store.openFolder(copy.project.folder)).scene, copy.scene)
+    const version = (await store.tree(copy.project.key)).find(item => item.path === 'versions').children[0]
+    assert.equal(await store.readVersion(copy.project.key, version.path), copy.scene)
+  } finally { await fs.rm(root, { recursive: true, force: true }) }
+})
+
+/** Broker-side management keeps scene IDs stable but gives a folder copy its
+ * own project identity. Simulate the OS move inside the isolated fixture. */
+test('renaming, duplicating and trashing recent projects preserves ownership and preview files', async () => {
+  const root = await fs.realpath(await fs.mkdtemp(join(tmpdir(), 'chorono-project-management-')))
+  try {
+    const store = new ProjectStore(root, root)
+    const scene = { composition: { id: 'Opening' }, layers: [], timelines: [], assets: [],
+      editorSession: { version: 1 }, projectModelScenes: [{ id: 'studio', name: 'Studio' }] }
+    const { project } = await store.create({ name: 'Sequence', scene: JSON.stringify(scene), custom: false })
+    store.activate(project.key)
+    const source = JSON.parse(await fs.readFile(join(project.folder, 'content/main.chorono.json'), 'utf8'))
+    const webp = Buffer.from('UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA', 'base64')
+    assert.equal(webp.readUInt32LE(4), webp.length - 8)
+    const data = 'data:image/webp;base64,' + webp.toString('base64')
+    await store.save(project.key, JSON.stringify(source), true, { '2d': { main: data }, '3d': { studio: 'data:image/png;base64,AAAA' } })
+    const [folder] = await sceneFolders(store, project.key, '2d')
+    assert.equal(folder.scenePreview, folder.path + '/preview.webp')
+    assert.deepEqual(Buffer.from(await store.readAsset(project.key, folder.scenePreview)), webp)
+    assert.equal((await sceneFolders(store, project.key, '3d'))[0].scenePreview, undefined)
+    await fs.symlink(root, join(project.folder, 'assets/other/external'))
+
+    const renamed = await store.rename(project.key, 'Episode one')
+    assert.equal(renamed.folder, project.folder)
+    assert.equal(renamed.id, project.id)
+    assert.equal((await store.cards())[0].name, 'Episode one')
+    await assert.rejects(store.rename('unknown', 'Episode two'), /no longer in Recent/)
+    const copy = await store.duplicate(project.key)
+    assert.notEqual(copy.id, project.id)
+    assert.notEqual(copy.folder, project.folder)
+    assert.deepEqual(await fs.readFile(join(copy.folder, folder.scenePreview)), webp)
+    assert.equal((await fs.readdir(join(copy.folder, 'versions'))).length, 1)
+    await assert.rejects(fs.lstat(join(copy.folder, 'assets/other/external')), { code: 'ENOENT' })
+    const copySource = JSON.parse(await fs.readFile(join(copy.folder, 'content/main.chorono.json'), 'utf8'))
+    assert.equal(copySource.editorSession.sessionId, copy.id)
+    assert.equal(copySource.composition.id, 'Opening')
+
+    assert.equal(await store.trash(copy.key, () => false, () => assert.fail('Cancelled Trash must never move a project.')), false)
+    assert.equal(await store.trash(copy.key, () => true, path => fs.rename(path, join(root, 'mock-trash'))), true)
+    assert.deepEqual((await store.cards()).map(item => item.key), [project.key])
+    assert.equal((await store.tree(project.key)).find(item => item.path === 'assets').name, 'assets')
+    assert.equal((await fs.stat(project.folder)).isDirectory(), true)
+    assert.equal(await store.trash(project.key, () => true, path => fs.rename(path, join(root, 'mock-active-trash'))), true)
+    await assert.rejects(store.tree(project.key), /Open this project/)
+    assert.deepEqual(await store.cards(), [])
   } finally { await fs.rm(root, { recursive: true, force: true }) }
 })

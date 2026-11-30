@@ -111,6 +111,7 @@ import { expandPolySelectionIds, polyComponentIds, updatePolySelection, type Pol
 import { topologyFingerprint } from '@/lib/model3d/modeling/stack/contracts'
 import { makeRegistry } from '@/components/dock/registry'
 import { addSceneObject, cameraFromView, SCENE_OBJECT_SELECTION_INSTANCE, updateSceneObject, withSceneLightType } from '@/lib/model3d/source/modelSceneObjects'
+import { captureModelViewport } from '@/components/desktop/viewportPreviews'
 import { defaultModelRenderSettings } from '@/lib/model3d/renderSettings/modelRenderSettings'
 import { ModelSceneObjectInspector } from './model3d/ModelSceneObjectInspector'
 import { DEFAULT_PRIMITIVE_UV_ID, editPrimitiveUv, editPrimitiveUvEdges, primitiveUvProjectionFaces, primitiveUvSource, projectPrimitiveUv } from '@/lib/model3d/uv/primitiveUvChannels'
@@ -171,8 +172,8 @@ import styles from './ItemDetailWorkspace.module.css'
  * feed inspection/rendering; edits go through validated native key commands.
  * Imported GLB skeleton/animation data remains outside this numeric clip editor.
  */
-export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }: {
-  session: ItemDetailSession; editor: EditorStateReturn; timeMs: number; onClose(): void; desktop?: boolean
+export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, onApplied }: {
+  session: ItemDetailSession; editor: EditorStateReturn; timeMs: number; onClose(): void; desktop?: boolean; onApplied?(image: string | undefined): void
 }) {
   const content = session.animation!
   const draft = useEditorState(content.initial, undefined, DRAFT_HISTORY)
@@ -1601,7 +1602,10 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop }
         inventory={primary?.isExplicitEmptyScene ? undefined : primary?.inventory} />
     </fieldset> },
   ])
-  return <DetailWorkspaceShell desktop={desktop} session={session} main={main} draft={draft} dirty={model.dirty} draftError={model.error} clipMode
+  return <DetailWorkspaceShell desktop={desktop} session={session} main={main} draft={draft} dirty={model.dirty} draftError={model.error} clipMode onApplied={onApplied ? () => {
+      const applied = content.model(draft.getCommittedScene())
+      onApplied(captureModelViewport(applied, lookup(applied.assetId), lookup))
+    } : undefined}
     editSections={[{ label: 'Selection', items: [
       editorMenuAction('Select All', editSelection ? selectAllComponents : selectAll, menuBlocked),
       editorMenuAction('Clear Selection', () => editSelection ? selectPoly([], 'replace') : select(undefined), menuBlocked),

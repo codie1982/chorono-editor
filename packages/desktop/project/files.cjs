@@ -101,12 +101,13 @@ async function mirrorAsset(root, directory, asset) {
   return name
 }
 
-/** Assign archived source copies to their shared asset folders. */
-async function mirrorAssets(root, assets) {
-  for (const asset of assets) {
-    const group = Object.hasOwn(TYPES, asset?.type) ? TYPES[asset.type] : 'other'
-    await mirrorAsset(root, 'assets/' + group, asset)
-  }
+/** Mirror one shared media source and return a project-relative path.
+ * External media keeps its original reference and is never fetched here. */
+async function mirrorLibraryAsset(root, asset) {
+  const group = Object.hasOwn(TYPES, asset?.type) ? TYPES[asset.type] : 'other'
+  const directory = 'assets/' + group
+  const filename = await mirrorAsset(root, directory, asset)
+  return filename ? directory + '/' + filename : null
 }
 
 /** Create one validated directory segment of a folder the project owns. */
@@ -137,4 +138,4 @@ async function listTree(root, manifests) {
   return list('', 0)
 }
 
-module.exports = { MANIFEST, SCENE, FOLDERS, SCENE_LIMIT, projectPath, readBounded, writeAtomic, parseScene, safeName, mirrorAssets, mirrorAsset, ensureProjectDirectory, listTree }
+module.exports = { MANIFEST, SCENE, FOLDERS, SCENE_LIMIT, projectPath, readBounded, writeAtomic, parseScene, safeName, mirrorLibraryAsset, mirrorAsset, ensureProjectDirectory, listTree }

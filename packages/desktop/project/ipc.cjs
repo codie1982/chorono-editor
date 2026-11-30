@@ -27,7 +27,18 @@ function registerProjects({ window, origin, profile, documents }) {
     },
     openRecent: key => store.openRecent(key),
     activate: key => store.activate(key),
-    save: (key, scene, checkpoint) => store.save(key, scene, checkpoint === true),
+    save: (key, scene, checkpoint, previews) => store.save(key, scene, checkpoint === true, previews),
+    rename: (key, name) => store.rename(key, name),
+    duplicate: key => store.duplicate(key),
+    trash: key => store.trash(key, async project => {
+      const result = await dialog.showMessageBox(window, {
+        type: 'warning', buttons: ['Cancel', 'Move to Trash'], defaultId: 0, cancelId: 0,
+        message: 'Move “' + project.name + '” to the Trash?',
+        detail: project.folder + '\n\nUnsaved edits to this project will be discarded.',
+      })
+      return result.response === 1
+    }, folder => shell.trashItem(folder)),
+    revealProject: async key => shell.showItemInFolder(await store.revealProject(key)),
     tree: key => store.tree(key),
     readVersion: (key, relative) => store.readVersion(key, relative),
     readAsset: (key, relative) => store.readAsset(key, relative),

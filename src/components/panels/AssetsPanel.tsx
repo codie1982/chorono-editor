@@ -269,7 +269,7 @@ export default function AssetsPanel({ scene, editor, onSelectLayer, onImportFile
             value={category} onChange={event => setCategory(event.target.value)}>
             {['All assets', ...Object.keys(MEDIA_FILTERS)].map(label => <option key={label}>{label}</option>)}
           </select>
-          {onBrowseProject && <button type="button" className="desktop-project-button" onClick={onBrowseProject}>Project Files</button>}
+          {onBrowseProject && <button type="button" className="desktop-project-button" onClick={onBrowseProject}>Asset Tree</button>}
         </div>
       </div>}
       {desktop && scene.assets.length > 0 && visibleAssets.length === 0 && <p className="p-2 text-gray-400" role="status">No matching assets.</p>}
