@@ -4,6 +4,8 @@ import { NextResponse, type NextRequest } from 'next/server'
  * A one-way readiness proof lets the launcher distinguish its own server from
  * another process on that port before sending credentials or loading a page.
  * Ordinary web deployments have no desktop session environment variable.
+ * External MCP clients can POST to the broker route, which verifies their
+ * private bearer credential and reserves pairing and editor replies for Electron.
  */
 export async function middleware(request: NextRequest): Promise<NextResponse> {
   const token = process.env.CHORONO_DESKTOP_SESSION
@@ -16,6 +18,11 @@ export async function middleware(request: NextRequest): Promise<NextResponse> {
     const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token))
     const proof = Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join('')
     return new NextResponse(proof, { headers: { 'Cache-Control': 'no-store' } })
+  }
+
+  if (request.nextUrl.pathname === '/api/mcp' && request.method === 'POST'
+    && /^Bearer [a-f0-9]{64}$/.test(request.headers.get('authorization') ?? '')) {
+    return NextResponse.next()
   }
 
   return request.headers.get('x-chorono-desktop-session') === token

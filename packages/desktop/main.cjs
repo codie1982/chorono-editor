@@ -31,7 +31,8 @@ function handleWindowOpen({ url, frameName }, allowPanels) {
  */
 async function launchEditor() {
   const partition = session.fromPartition('persist:chorono-editor')
-  host = startEditorHost(process.resourcesPath, error => {
+  const profile = app.getPath('userData')
+  host = startEditorHost(process.resourcesPath, profile, error => {
     if (editorWindow && !quitting) fail(error)
   })
   host.connect(partition)
@@ -51,7 +52,6 @@ async function launchEditor() {
         ? '--chorono-analytics-production' : '--chorono-analytics-test'],
     },
   })
-  const profile = app.getPath('userData')
   const projects = registerProjects({ window: editorWindow, origin: host.origin, profile, documents: app.getPath('documents') })
   registerRender({ window: editorWindow, origin: host.origin, runtime: join(process.resourcesPath, 'chorono-render'), profile, projects })
   const allowed = url => new URL(url).origin === host.origin

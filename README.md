@@ -414,6 +414,8 @@ player.setPlaybackRate(1.5)
 
 ### MCP Server (`chorono-mcp`)
 
+For an MCP-enabled Electron package, use **MCP → Connect this editor** in Electron and configure the local STDIO client for port `47640` and the app profile. See [desktop MCP setup](skills/chorono-setup/SKILL.md#connect-a-local-mcp-client-to-electron) for the client settings.
+
 The local MCP server is implemented in this repository. It connects Claude Desktop, Claude Code and Codex to the actual editor, with isolated QuickJS scripting, multi-timeline control, PNG previews, portable project persistence and the native ActionRegistry tools.
 
 Run `npm run mcp:build`, `npm run mcp:setup`, then `npm run dev:mcp` (or build and `npm run start:mcp`). Open `http://127.0.0.1:2000`, then click **MCP → Connect this editor**. Generated client configurations are in `.chorono/client-configs/`. See the [MCP setup and tool reference](docs/tr/mcp.md) for configuration, all capabilities, security boundaries and smoke tests.

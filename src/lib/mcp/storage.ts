@@ -4,7 +4,9 @@ import path from 'node:path'
 import { randomBytes, createHash, timingSafeEqual } from 'node:crypto'
 import { assertScene, LIMITS } from './protocol'
 
-export const stateDirectory = () => path.join(process.cwd(), '.chorono')
+/** Locate the shared local MCP token and audit log. Desktop app and STDIO
+ * client use the same writable profile path. Web checkouts default to .chorono. */
+export const stateDirectory = () => path.resolve(process.env.CHORONO_MCP_STATE_DIR ?? path.join(process.cwd(), '.chorono'))
 
 export async function getLocalToken(): Promise<string> {
   const directory = stateDirectory()
