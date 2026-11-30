@@ -11,7 +11,7 @@ import type { ResourceAllocator, ResourceReservation } from '@/lib/resources/bud
 import type { ParticleVector } from '../inspection'
 import { spatialAdd as add, spatialSubtract as sub, spatialScale as scale } from '@/lib/geometry/math/spatialVector'
 import type { ParticleSimulationSource } from '../simulation/ParticleSimulationSource'
-import type { ParticleSimulationEnvironment } from '../simulation/ParticleRuntimeTypes'
+import type { ParticleEmissionPlacement, ParticleSimulationEnvironment } from '../simulation/ParticleRuntimeTypes'
 import type { ParticleColliderGeometry, ParticleColliderMotion } from '../collision/ParticleCollider'
 import { sceneSourceData } from '@/lib/format/scene/sceneSourceData'
 import { ParticleLayerGeometry } from './ParticleLayerGeometry'
@@ -39,10 +39,10 @@ export class ParticleSceneEnvironment implements ParticleSimulationEnvironment {
   private disposed = false
   private readonly scene: ChronoScene
 
-  constructor(scene: ChronoScene, private readonly emitterId: string, private readonly source: ParticleSimulationSource, budget: ResourceAllocator) {
+  constructor(scene: ChronoScene, private readonly emitterId: string, private readonly source: ParticleSimulationSource, budget: ResourceAllocator, readonly emitterPlacement?: ParticleEmissionPlacement) {
     this.originTimeMs = scene.layers.find(layer => layer.id === emitterId)?.startMs ?? 0
     this.readSet = particleSceneReadSet(scene, source, emitterId)
-    this.dependencyHash = particleSceneDependencyHash(scene, source, emitterId)
+    this.dependencyHash = particleSceneDependencyHash(scene, source, emitterId, emitterPlacement?.signature)
     const ids = new Set(this.readSet.map(layer => layer.id))
     const portable = sceneSourceData(scene)
     this.scene = { ...portable, layers: [...this.readSet], assets: portable.assets.filter(asset => asset.type === 'font' || this.readSet.some(layer => layer.mesh2d?.deformation?.assetId === asset.id)),
@@ -57,6 +57,7 @@ export class ParticleSceneEnvironment implements ParticleSimulationEnvironment {
   /** Prepare bound text/deformation through existing media owners; cancellation never publishes partial source. */
   async prepare(signal?: AbortSignal): Promise<void> {
     try {
+      if (this.emitterPlacement?.error) throw new Error(this.emitterPlacement.error)
       const geometryIds = new Set([...this.source.colliders.filter(binding => binding.enabled).map(binding => binding.objectId),
         ...Object.values(this.source.asset.parameters).flatMap(parameters => parameters.sourceLayerId ? [parameters.sourceLayerId] : [])])
       const geometryLayers = this.readSet.filter(layer => geometryIds.has(layer.id)).map(layer => resolveInstanceLayer(layer, this.scene.layers) ?? layer)

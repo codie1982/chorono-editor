@@ -230,7 +230,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
   const stale = main.getRevision() !== session.revision || session.document.aborted
   const demanded = useMemo(() => draft.scene.assets.filter(a => assetKey.split('|').includes(a.id)), [draft.scene.assets, assetKey])
   const assets = useAssetCache(demanded)
-  const simulation = useModelSimulation(model, simulationAvailable)
+  const simulation = useModelSimulation(model, simulationAvailable, workspace === 'simulation')
   const lookup = useMemo(() => Object.assign(modelResourceLookup(assets), { simulationFrames: simulation.frames }), [assets, simulation.frames])
   const primary = lookup(data.assetId)
   const selectedResource = selection ? lookup(data.content?.instances[selection.instanceId]?.assetId ?? data.assetId) : primary
@@ -1027,7 +1027,8 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
           onEdit: editing => editing ? enterMeshEdit(selectedPrimitive, selections.length) : setEditSelection(null),
         } : undefined}
         onOpenContextMenu={(target, x, y) => openContextMenu(target, undefined, x, y)}
-        pane={pane} onPaneChange={onPaneChange} controls={controls} index={index} workspace={workspace} sourceDisabled={stale || !!projection.data} uvPreview={projection.data} uvSelection={uvViewportSelection}
+        pane={pane} onPaneChange={onPaneChange} controls={controls} index={index} workspace={workspace}
+        emitterEditor={workspace === 'simulation' ? simulation : undefined} sourceDisabled={stale || !!projection.data} uvPreview={projection.data} uvSelection={uvViewportSelection}
         uvGizmo={projectionScope && projection.frame.space === 'gizmo' ? { frame: projection.frame,
           onOrigin: uvDisabled || projection.data ? undefined : origin => projection.onFrame({ ...projection.frame, origin }),
         } : undefined}

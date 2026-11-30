@@ -6,6 +6,10 @@ import { particleNodeDefinition, type ParticleGraphNode, type ParticleNodeKind, 
 import { particleParameterSchema, defaultParticleParameters } from '@/lib/particles/simulation/ParticleParameterSchema'
 import type { ParticleNodeParameters, ParticleSimulationSource } from '@/lib/particles/simulation/ParticleSimulationSource'
 import type { ParticleGraphEdit } from '@/lib/particles/simulation/ParticleGraphEditing'
+import { ModelEmitterSourceControls } from './ModelEmitterSourceControls'
+import type { ModelSimulationRuntime } from './ModelSimulationPanel'
+import type { EmitterPoint } from '@/lib/model3d/simulation/modelEmitterGeometry'
+import type { Model3DData } from '@/lib/model3d/types'
 import { ModelParticleAction, ParticleHint } from './ModelParticleAction'
 import { changedConnectedParticlePorts, particleNodePresentation, particlePortDetails, particlePortLabel } from './particleNodePresentation'
 import { particlePropertyLabels, showParticleProperty } from './particlePropertyPresentation'
@@ -66,9 +70,12 @@ function Setting({ label, hint, children }: { label: string; hint?: string; chil
 }
 
 /** Derive node-specific controls and port details from the same schema and defaults as the graph compiler. */
-export function ModelParticleNodeInspector({ node, source, colliderNames, edit }: {
+export function ModelParticleNodeInspector({ node, source, colliderNames, editorData, onChange, emitterEditor, edit }: {
   node: ParticleGraphNode; source: ParticleSimulationSource
   colliderNames?: ReadonlyMap<string, string>
+  editorData: Model3DData
+  onChange(data: Model3DData): void
+  emitterEditor: ModelSimulationRuntime
   edit: (edit: ParticleGraphEdit) => string | undefined
 }) {
   const [error, setError] = useState('')
@@ -76,11 +83,20 @@ export function ModelParticleNodeInspector({ node, source, colliderNames, edit }
   const [title, , description] = particleNodePresentation[kind]
   const parameters = { ...defaultParticleParameters(kind, 3), ...source.asset.parameters[node.id] }
   const schema = particleParameterSchema(kind) as { properties: Record<Parameter, FieldSchema> }
+  const emitter = emitterEditor.emitter
   const keys = (Object.keys(schema.properties) as Parameter[]).filter(key =>
-    key !== 'sourceLayerId' && key !== 'boundary' && showParticleProperty(kind, key, parameters, node.types?.windMode === 'targetVelocity'))
+    key !== 'sourceLayerId' && key !== 'boundary' && (key !== 'shape' || emitter?.mode === 'volume' && !emitter.binding)
+    && showParticleProperty(kind, key, parameters, node.types?.windMode === 'targetVelocity'))
   const types = PARTICLE_NODE_TYPE_KEYS[kind] ?? []
   const ports = particleNodeDefinition(node)!
-  const patch = (key: Parameter, value: unknown) => setError(edit({ kind: 'parameters', nodeId: node.id, patch: { [key]: value } as ParticleNodeParameters }) ?? '')
+  const patch = (key: Parameter, value: unknown) => {
+    if (key === 'position' && emitter) {
+      try { onChange(emitterEditor.move(editorData, value as EmitterPoint)); setError('') }
+      catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)) }
+      return
+    }
+    setError(edit({ kind: 'parameters', nodeId: node.id, patch: { [key]: value } as ParticleNodeParameters }) ?? '')
+  }
 
   /** Reject a signature edit with live affected links, leaving the original selection and ports intact. */
   const changeType = (key: keyof ParticleNodeTypeOptions, value: string) => {
@@ -111,7 +127,7 @@ export function ModelParticleNodeInspector({ node, source, colliderNames, edit }
 
   /** Use concrete controls for validated schema values and keep compound inputs individually labeled. */
   const renderField = (key: Parameter, label: string, id?: string) => {
-    const value = parameters[key], rule = schema.properties[key]
+    const value = key === 'position' && emitter ? emitter.center : parameters[key], rule = schema.properties[key]
     if (typeof value === 'number') {
       const integer = kind === 'data.scalar' && node.types?.numeric === 'int'
       return <ParticleNumberField key={`${key}:${value}:${integer}`} label={label} descriptionId={id}
@@ -120,8 +136,7 @@ export function ModelParticleNodeInspector({ node, source, colliderNames, edit }
     if (typeof value === 'boolean') return <input type="checkbox" className="h-6 w-6" aria-label={label} aria-describedby={id}
       checked={value} onChange={event => patch(key, event.target.checked)} />
     if (rule.enum) return <select className={control} aria-label={label} aria-describedby={id} value={String(value ?? '')}
-      onChange={event => patch(key, event.target.value)}>{rule.enum.map(option => <option key={option} value={option}
-        disabled={key === 'shape' && ['rectangle', 'circle', 'path'].includes(option)}>
+      onChange={event => patch(key, event.target.value)}>{rule.enum.filter(option => key !== 'shape' || option === 'box' || option === 'sphere').map(option => <option key={option} value={option}>
         {optionLabels[option] ?? particlePortLabel(option.replaceAll('-', ' '))}
       </option>)}</select>
     if (key === 'colliderIds' || key === 'eventTypes') {
@@ -156,7 +171,8 @@ export function ModelParticleNodeInspector({ node, source, colliderNames, edit }
     if (Array.isArray(value)) return <div role="group" aria-label={label} className="grid grid-cols-[repeat(auto-fit,minmax(58px,1fr))] gap-2">
       {(value as readonly number[]).map((component, index) => <div key={index} className="space-y-1">
         <span aria-hidden="true">{'XYZ'[index]}</span>
-        <ParticleNumberField key={component} label={`${label} ${'XYZ'[index]}`} descriptionId={id} value={component}
+        <ParticleNumberField key={component} label={`${label} ${'XYZ'[index]}`} descriptionId={id}
+          value={key === 'position' ? Number(component.toFixed(5)) : component}
           schema={key === 'extent' || key === 'velocityJitter' ? { minimum: 0 } : {}}
           onChange={next => patch(key, value.map((item, at) => at === index ? next : item))} />
       </div>)}
@@ -172,6 +188,7 @@ export function ModelParticleNodeInspector({ node, source, colliderNames, edit }
       <code className="break-all text-[11px] text-gray-400">{kind}</code>
     </header>
     {error && <p role="alert" className="text-red-300">{error}</p>}
+    {emitter && <ModelEmitterSourceControls editor={emitterEditor} />}
     {types.map(key => <Setting label={typeLabels[key]} key={key}>
       {() => <select aria-label={typeLabels[key]} className={control} value={node.types?.[key] ?? typeChoices[key][0]}
         onChange={event => changeType(key, event.target.value)}>

@@ -29,13 +29,20 @@ export class ModelViewportEditSession extends EditorPointerSession<Preview> {
   }
 }
 
+/** Convert a pointer delta in CSS pixels to signed source metres along one projected translation handle. */
+export function modelMoveAxisDelta(axis: ModelAxis, gizmo: ModelGizmo, dx: number, dy: number): number {
+  const endpoint = gizmo.axes[axis], x = endpoint.x - gizmo.origin.x, y = endpoint.y - gizmo.origin.y
+  const length2 = x * x + y * y
+  return length2 > .001 ? (dx * x + dy * y) / length2 * gizmo.unitsPerHandle[axis] : 0
+}
+
 /** Convert a drag on one projected axis into the model operation's local
  * units, degrees or scale factor. Collapsed axes contribute zero motion. */
 export function modelGizmoEdit(selection: ModelSelection, tool: ModelTransformTool, axis: ModelAxis, gizmo: ModelGizmo): ModelViewportEdit {
   const endpoint = gizmo.axes[axis], x = endpoint.x - gizmo.origin.x, y = endpoint.y - gizmo.origin.y, length = Math.hypot(x, y)
   return (data, dx, dy) => {
     const projected = length > Math.sqrt(.001) ? (dx * x + dy * y) / length : 0
-    const delta = tool === 'move' ? projected / Math.max(length, Math.sqrt(.001)) * gizmo.unitsPerHandle[axis]
+    const delta = tool === 'move' ? modelMoveAxisDelta(axis, gizmo, dx, dy)
       : tool === 'rotate' ? projected * .6 : Math.exp(Math.max(-700, Math.min(700, projected)) / 100)
     return transformSelection(data, selection, tool, axis, delta)
   }

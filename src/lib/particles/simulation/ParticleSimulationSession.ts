@@ -9,6 +9,7 @@ import { ParticleProgramCompiler } from './ParticleProgramCompiler'
 import type { ParticleProgram } from './ParticleProgramCompiler'
 import type { ParticleSimulationSource } from './ParticleSimulationSource'
 import { ParticleSimulationRuntime } from './ParticleSimulationRuntime'
+import type { ParticleEmissionPlacement } from './ParticleRuntimeTypes'
 
 interface Entry {
   readonly program: ParticleProgram
@@ -17,6 +18,7 @@ interface Entry {
   readonly generation: number
   raw: ParticleSimulationSource
   scene: ChronoScene
+  emissionSignature?: string
   runtime?: ParticleSimulationRuntime
   frame?: ParticleMeasurementFrame
   pending?: Promise<void>
@@ -66,7 +68,7 @@ export class ParticleSimulationSession {
    * media starts asynchronous preparation and returns undefined; final output
    * callers use prepareFrame to await readiness. Errors remain visible status.
    */
-  request(scene: ChronoScene, layer: Layer, timeMs: number, respectCaptureView = true): ParticleMeasurementFrame | undefined {
+  request(scene: ChronoScene, layer: Layer, timeMs: number, respectCaptureView = true, emission?: ParticleEmissionPlacement): ParticleMeasurementFrame | undefined {
     if (this.disposed) return undefined
     if (respectCaptureView && this.captureView?.layerId === layer.id) return this.captureView.frame
     if (layer.particleEmitter?.mode === 'simulation' && layer.particleEmitter.playback?.enabled) {
@@ -88,16 +90,16 @@ export class ParticleSimulationSession {
     if (layer.particleEmitter?.mode !== 'simulation' || !raw) return undefined
     try {
       let entry = this.entries.get(layer.id)
-      if (!entry || entry.raw !== raw || entry.scene !== scene) {
+      if (!entry || entry.raw !== raw || entry.scene !== scene || entry.emissionSignature !== emission?.signature) {
         const program = entry?.raw === raw ? entry.program : new ParticleProgramCompiler().compile(raw)
-        const dependencyHash = particleSceneDependencyHash(scene, program.source, layer.id)
+        const dependencyHash = particleSceneDependencyHash(scene, program.source, layer.id, emission?.signature)
         if (!entry || entry.program.sourceHash !== program.sourceHash || entry.environment.dependencyHash !== dependencyHash) {
           this.remove(layer.id)
           if (this.entries.size >= 8) throw new Error('CPU particle reference profile supports at most eight active systems per document')
           if (!this.generations.has(layer.id) && this.generations.size >= 1024) throw new Error('Particle document system identity capacity exceeded; reopen the document')
           const generation = Math.max(raw.instance.generation, (this.generations.get(layer.id) ?? -1) + 1)
-          const environment = new ParticleSceneEnvironment(scene, layer.id, program.source, this.budget)
-          entry = { program, environment, raw, scene, generation, abort: new AbortController(), targetTick: 0 }
+          const environment = new ParticleSceneEnvironment(scene, layer.id, program.source, this.budget, emission)
+          entry = { program, environment, raw, scene, emissionSignature: emission?.signature, generation, abort: new AbortController(), targetTick: 0 }
           this.entries.set(layer.id, entry); this.generations.set(layer.id, generation)
           const current = entry
           current.pending = environment.prepare(current.abort.signal).then(() => {
@@ -110,7 +112,7 @@ export class ParticleSimulationSession {
             if (!current.runtime) current.environment.dispose()
             current.error = error instanceof Error ? error.message : String(error); current.pending = undefined; this.changed()
           })
-        } else { entry.raw = raw; entry.scene = scene }
+        } else { entry.raw = raw; entry.scene = scene; entry.emissionSignature = emission?.signature }
       }
       this.failures.delete(layer.id)
       entry.targetTick = Math.max(0, Math.min(Math.floor((timeMs - (layer.startMs ?? 0)) / 1000 * entry.program.source.settings.stepHz + 1e-9), entry.program.source.settings.stepHz * entry.program.source.settings.durationSeconds))
@@ -127,13 +129,13 @@ export class ParticleSimulationSession {
   }
 
   /** Await independent media readiness and reject unavailable/stale source instead of exporting an empty frame. */
-  async prepareFrame(scene: ChronoScene, layer: Layer, timeMs: number, signal?: AbortSignal): Promise<ParticleMeasurementFrame> {
-    this.request(scene, layer, timeMs, false)
+  async prepareFrame(scene: ChronoScene, layer: Layer, timeMs: number, signal?: AbortSignal, emission?: ParticleEmissionPlacement): Promise<ParticleMeasurementFrame> {
+    this.request(scene, layer, timeMs, false, emission)
     await this.playback.ready(layer.id)
     const entry = this.entries.get(layer.id)
     while (entry?.pending) { await entry.pending; if (this.entries.get(layer.id) !== entry) throw new Error('Particle source changed during frame preparation'); if (signal?.aborted || this.disposed) throw new Error('Particle frame cancelled') }
     if (signal?.aborted || this.disposed) throw new Error('Particle frame cancelled')
-    const frame = this.request(scene, layer, timeMs, false)
+    const frame = this.request(scene, layer, timeMs, false, emission)
     if (!frame) throw new Error(this.getStatus(layer.id).error ?? 'Particle frame is unavailable')
     return frame
   }

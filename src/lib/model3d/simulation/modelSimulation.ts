@@ -5,13 +5,22 @@ import { newModelLayer } from '../source/modelDefaults'
 import type { Model3DData } from '../types'
 import { assertParticleSimulationDraft } from '@/lib/particles/simulation/ParticleProgramCompiler'
 import type { ParticleSimulationSource } from '@/lib/particles/simulation/ParticleSimulationSource'
+import { assertModelEmitterBindings, type ModelEmitterBindings } from './modelEmitterSource'
 import { withParticleSimulation } from '@/lib/particles/simulation/ParticleGraphEditing'
 
 /** Portable 3D world source. SI coordinates are local to the model root,
  * Y-up; root placement is applied once by the renderer. No runtime is stored. */
 export interface ModelSimulationSource {
   version: 1
-  systems: { id: string; name: string; source: ParticleSimulationSource }[]
+  systems: ModelSimulationSystem[]
+}
+
+/** A saved graph and its optional native object/face references. Runtime samples are derived outside this record. */
+export interface ModelSimulationSystem {
+  id: string
+  name: string
+  source: ParticleSimulationSource
+  emitterBindings?: ModelEmitterBindings
 }
 
 /** Validate editable world sources at load/commit; incomplete graphs remain editable. */
@@ -21,8 +30,9 @@ export function assertModelSimulation(value: ModelSimulationSource): void {
   if (value.version !== 1 || !Array.isArray(value.systems) || value.systems.length > 8
     || new Set(value.systems.map(s => s.id)).size !== value.systems.length) throw new Error('Invalid 3D simulation systems')
   for (const system of value.systems) {
-    if (!system || Object.keys(system).some(k => !['id', 'name', 'source'].includes(k)) || !/^[A-Za-z0-9_-]{1,96}$/.test(system.id) || typeof system.name !== 'string' || system.name.length > 128) throw new Error('Invalid 3D system identity')
+    if (!system || Object.keys(system).some(k => !['id', 'name', 'source', 'emitterBindings'].includes(k)) || !/^[A-Za-z0-9_-]{1,96}$/.test(system.id) || typeof system.name !== 'string' || system.name.length > 128) throw new Error('Invalid 3D system identity')
     assertParticleSimulationDraft(system.source)
+    assertModelEmitterBindings(system)
     if (system.source.asset.topology.spatialMode !== 'world3d') throw new Error('3D simulation requires world3d coordinates')
   }
 }

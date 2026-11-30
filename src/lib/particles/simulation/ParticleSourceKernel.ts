@@ -1,3 +1,4 @@
+import { sampleParticleVolume } from './ParticleEmissionShape'
 import { ParticleEmissionAccumulator } from '../runtime/ParticleEmissionAccumulator'
 import { ParticleRandom } from '../runtime/ParticleRandom'
 import { hashCanonicalRecords } from '@/lib/hash/CanonicalRecordHash'
@@ -67,15 +68,15 @@ export class ParticleSourceKernel {
 
   /** Sample a supported local primitive or an explicitly prepared 2D source adapter. */
   private position(node: ParticleGraphNode, p: ParticleNodeParameters, context: ParticleTickContext, u: number, v: number, w: number, time: number): ParticleVector {
+    const bound = context.environment.emitterPlacement?.sample(node.id, u, v, w)
+    if (bound) return spatialAdd(bound, p.position!)
     if (node.kind === 'source.emitMesh' || p.shape === 'path') return spatialAdd(context.environment.sampleLayer(p.sourceLayerId!, p.boundary!, u, v, time), context.environment.toWorld(p.position!, time, false))
     const dimensions = context.program.dimensions, extent = p.extent!, angle = u * 2 * Math.PI
     let offset: ParticleVector = dimensions === 2 ? [0, 0] : [0, 0, 0]
     if (p.shape === 'rectangle') offset = [(u - 0.5) * extent[0], (v - 0.5) * extent[1]]
     if (p.shape === 'circle') offset = [Math.cos(angle) * Math.sqrt(v) * p.radius!, Math.sin(angle) * Math.sqrt(v) * p.radius!]
-    if (p.shape === 'box') offset = [(u - 0.5) * extent[0], (v - 0.5) * extent[1], (w - 0.5) * extent[2]!]
-    if (p.shape === 'sphere') {
-      const z = 2 * v - 1, radial = Math.cbrt(w) * p.radius!, ring = Math.sqrt(Math.max(0, 1 - z * z))
-      offset = [radial * ring * Math.cos(angle), radial * ring * Math.sin(angle), radial * z]
+    if (p.shape === 'box' || p.shape === 'sphere') {
+      offset = sampleParticleVolume(p.shape, [extent[0], extent[1], extent[2]!], p.radius!, u, v, w)
     }
     return context.environment.toWorld(spatialAdd(p.position!, offset), time, true)
   }

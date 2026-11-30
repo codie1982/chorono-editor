@@ -425,6 +425,60 @@ async function exerciseParticleGraph(page, graph, options) {
   }
 }
 
+/** Exercise a selected emitter's native gizmo, live XYZ values and explicit source picks. */
+async function exerciseModelEmitter(page, graph) {
+  const vp = page.getByRole('region', { name: '3D viewport 1', exact: true })
+  const canvas = vp.getByRole('img', { name: '3D model view', exact: true }).or(vp.locator('canvas[aria-label="3D model view"]')).first()
+  const emission = graph.getByRole('article', { name: 'Continuous Emission', exact: true })
+  await emission.getByRole('button', { name: 'Continuous Emission', exact: true }).click()
+  const inspector = page.getByRole('region', { name: 'Node properties', exact: true })
+  const source = inspector.getByRole('region', { name: 'Emitter Source', exact: true })
+  const y = inspector.getByRole('textbox', { name: 'Emitter Position (m) Y', exact: true })
+  const undo = page.getByRole('button', { name: 'Undo', exact: true }).last()
+  await enterNumber(y, .6)
+  const marker = vp.getByRole('button', { name: 'Select Continuous Emission emitter', exact: true })
+  await marker.click()
+  const axis = vp.getByRole('button', { name: 'move emitter Y axis', exact: true })
+  const center = await marker.boundingBox(), handle = await axis.boundingBox()
+  const x = handle.x + handle.width / 2, startY = handle.y + handle.height / 2
+  const dx = (x - center.x - center.width / 2) * .25, dy = (startY - center.y - center.height / 2) * .25
+  await page.mouse.move(x, startY)
+  await page.mouse.down()
+  await page.mouse.move(x + dx, startY + dy, { steps: 6 })
+  const live = Number(await y.inputValue())
+  assert.ok(live > .6, 'Emitter XYZ updates during the gizmo gesture')
+  await page.mouse.up()
+  assert.ok(Math.abs(Number(await y.inputValue()) - live) < .05)
+  await undo.click()
+  assert.equal(Number(await y.inputValue()), .6)
+
+  const target = await canvas.boundingBox()
+  const floor = { x: Math.round(target.width * .5), y: Math.round(target.height * .6) }
+  await source.getByRole('button', { name: 'Object', exact: true }).click()
+  await canvas.click({ position: floor })
+  await source.getByText('Collision floor', { exact: true }).waitFor()
+  assert.equal(Number(await y.inputValue()), -.1)
+  await source.getByRole('button', { name: 'Surface', exact: true }).click()
+  await canvas.click({ position: floor })
+  await source.getByText(/Collision floor · Face f/).waitFor()
+  assert.ok(Math.abs(Number(await y.inputValue())) < .001)
+  await source.getByRole('button', { name: 'Volume', exact: true }).click()
+  await source.getByRole('button', { name: 'Pick Volume Object', exact: true }).click()
+  await canvas.click({ position: floor })
+  await source.getByText('Collision floor', { exact: true }).waitFor()
+  assert.equal(Number(await y.inputValue()), -.1)
+  await source.getByRole('button', { name: 'Point', exact: true }).click()
+  await source.getByRole('button', { name: 'Place Point in Viewport', exact: true }).click()
+  await canvas.click({ position: floor })
+  await vp.getByRole('button', { name: 'Cancel Pick', exact: true }).waitFor({ state: 'hidden' })
+  assert.ok(Math.abs(Number(await y.inputValue())) < .001)
+  // Restore the original burst-and-hit fixture through the ordinary controls.
+  await source.getByRole('button', { name: 'Volume', exact: true }).click()
+  for (const [axis, value] of [['X', 0], ['Y', 2.5], ['Z', 0]]) {
+    await enterNumber(inspector.getByRole('textbox', { name: `Emitter Position (m) ${axis}`, exact: true }), value)
+  }
+}
+
 /** Verify the native 3D simulation workspace, exact capture and portable scene.
  * The optional output files come from the packaged app's usual save flow. */
 async function exerciseModelSimulation(application, page, profile, saveArtifacts) {
@@ -444,6 +498,7 @@ async function exerciseModelSimulation(application, page, profile, saveArtifacts
   await page.getByRole('button', { name: 'Load Bounce & Sparks Demo', exact: true }).click()
   const graph = page.getByRole('region', { name: 'Particle node graph', exact: true })
   await exerciseParticleGraph(page, graph, { screenshot: saveArtifacts })
+  await exerciseModelEmitter(page, graph)
   const emission = graph.getByRole('article', { name: 'Continuous Emission', exact: true })
   await emission.getByRole('button', { name: 'Continuous Emission', exact: true }).click()
   await page.getByRole('region', { name: 'Node properties', exact: true }).waitFor()

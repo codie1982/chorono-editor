@@ -7,6 +7,7 @@ import { ResourceBudget, editorResourceBudget } from '@/lib/resources/budget'
 import { ParticleSimulationSession } from '@/lib/particles/simulation/ParticleSimulationSession'
 import { modelSimulationScene } from './modelSimulation'
 import { addModelParticleDemo } from './modelParticleDemo'
+import { changeModelEmitterSource, modelEmitterPlacement, modelEmitterView, moveModelEmitter } from './modelEmitterSource'
 import { ModelParticleView } from './ModelParticleView'
 
 const inventory: ModelInventory = { revision: '0'.repeat(64), nodes: [], clips: [], materials: {}, textures: [], textureColorSpaces: [] }
@@ -49,6 +50,45 @@ describe('native 3D simulation bridge', () => {
       expect(children.every(p => p.birthTimeSeconds === .5 && p.spawnDepth === 1)).toBe(true)
       const rewound = await session.prepareFrame(scene, emitter, 500)
       expect(rewound.particles).toEqual(impact.particles)
+    } finally { session.dispose() }
+    expect(budget.getSnapshot().chargedBytes).toBe(0)
+  })
+
+  it('samples the actual floor polygon and native volume in metres, round-trips bindings, and updates the live source hash', async () => {
+    const base = addModelParticleDemo(modelDefaults('asset'), inventory, 'demo')
+    const floor = base.modeling!.objects[0]
+    const surface = changeModelEmitterSource(base, 'demo', 'emit', { kind: 'surface', objectId: floor.id, faceId: 'f4' })
+    const system = surface.simulation!.systems[0], placement = modelEmitterPlacement(surface, system)!
+    expect(modelEmitterView(surface, system, 'emit').center).toEqual([0, 0, 0])
+    for (const u of [.1, .6]) {
+      const p = placement.sample('emit', u, .36, .4)!
+      expect(p[1]).toBeCloseTo(0)
+      expect(Math.max(Math.abs(p[0]), Math.abs(p[2]))).toBeLessThanOrEqual(3)
+    }
+    const volume = changeModelEmitterSource(surface, 'demo', 'emit', { kind: 'volume', objectId: floor.id })
+    const volumeSystem = volume.simulation!.systems[0]
+    expect(modelEmitterPlacement(volume, volumeSystem)!.sample('emit', .75, .75, .25)).toEqual([1.5, -.05, -1.5])
+    const pivot = changeModelEmitterSource(surface, 'demo', 'emit', { kind: 'object', objectId: floor.id })
+    const pivotSystem = pivot.simulation!.systems[0]
+    expect(modelEmitterPlacement(pivot, pivotSystem)!.sample('emit', .2, .7, .9)).toEqual([0, -.1, 0])
+    const lifted = moveModelEmitter(surface, 'demo', 'emit', [1, 2, -3])
+    const portable = JSON.parse(JSON.stringify(lifted)) as typeof lifted
+    validateModel(portable)
+    expect(modelEmitterView(portable, portable.simulation!.systems[0], 'emit').center).toEqual([1, 2, -3])
+    expect(portable.simulation!.systems[0].emitterBindings?.emit).toEqual({ kind: 'surface', objectId: floor.id, faceId: 'f4' })
+
+    const scene = modelSimulationScene(emptyScene(), portable), emitter = scene.layers[0]
+    const budget = new ResourceBudget({ maxBytes: 64 * 1024 ** 2 }), session = new ParticleSimulationSession(budget)
+    try {
+      const sourcePlacement = modelEmitterPlacement(portable, portable.simulation!.systems[0])
+      const frame = await session.prepareFrame(scene, emitter, 100, undefined, sourcePlacement)
+      expect(frame.particles[0].position[1]).toBeGreaterThan(1.99)
+      expect(frame.particles[0].position[1]).toBeLessThanOrEqual(2)
+      const changed = { ...portable, modeling: { ...portable.modeling!, objects: [{ ...floor, position: { ...floor.position, y: .9 } }] } }
+      const nextScene = modelSimulationScene(emptyScene(), changed), nextPlacement = modelEmitterPlacement(changed, changed.simulation!.systems[0])
+      const next = await session.prepareFrame(nextScene, nextScene.layers[0], 100, undefined, nextPlacement)
+      expect(next.identity.sourceHash).not.toBe(frame.identity.sourceHash)
+      expect(next.particles[0].position[1] - frame.particles[0].position[1]).toBeCloseTo(1, 8)
     } finally { session.dispose() }
     expect(budget.getSnapshot().chargedBytes).toBe(0)
   })

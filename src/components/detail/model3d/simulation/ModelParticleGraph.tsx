@@ -5,6 +5,7 @@ import { useGraphNavigation, type GraphCamera, type GraphPoint } from '@/compone
 import { WelcomeIcon } from '@/components/welcome/WelcomeIcon'
 import { particleNodeDefinition, sameParticlePortType, type ParticleGraphLink, type ParticleNodeKind, type ParticlePort } from '@/lib/particles/graph'
 import type { ParticleSimulationSource } from '@/lib/particles/simulation/ParticleSimulationSource'
+import type { ModelEmitterBindings } from '@/lib/model3d/simulation/modelEmitterSource'
 import type { ParticleGraphEdit } from '@/lib/particles/simulation/ParticleGraphEditing'
 import { ParticleHint } from './ModelParticleAction'
 import { ModelParticleGraphToolbar, particleNodeIcons, type ParticleMenuAnchor } from './ModelParticleGraphToolbar'
@@ -21,15 +22,16 @@ const arrows: Record<string, [number, number] | undefined> = {
 interface Props {
   source: ParticleSimulationSource
   /** Apply one source command and return an error message if the host rejected it. */
-  edit: (edit: ParticleGraphEdit) => string | undefined
+  edit: (edit: ParticleGraphEdit, copiedBindings?: ModelEmitterBindings) => string | undefined
+  emitterBindings?: ModelEmitterBindings
   selected: readonly string[]
   select(ids: readonly string[]): void
   disabled?: boolean
 }
 
 /** Render the source's typed ports and links. View camera, menu, and in-flight gestures are transient. */
-export function ModelParticleGraph({ source, edit, selected, select, disabled = false }: Props) {
-  const clipboard = useRef<{ fragment: ParticleSimulationSource; ids: readonly string[] } | null>(null)
+export function ModelParticleGraph({ source, edit, emitterBindings, selected, select, disabled = false }: Props) {
+  const clipboard = useRef<{ fragment: ParticleSimulationSource; ids: readonly string[]; bindings?: ModelEmitterBindings } | null>(null)
   const [canPaste, setCanPaste] = useState(false)
   const memory = useRef(new Map<string, GraphCamera>()).current
   const nav = useGraphNavigation(memory, source.asset.id, 'particles.graph')
@@ -74,15 +76,15 @@ export function ModelParticleGraph({ source, edit, selected, select, disabled = 
   }
 
   /** Emit one history transaction and keep graph diagnostics beside the initiating gesture. */
-  const run = (operation: ParticleGraphEdit) => {
+  const run = (operation: ParticleGraphEdit, bindings?: ModelEmitterBindings) => {
     if (current.current.disabled) return false
-    const error = current.current.edit(operation)
+    const error = current.current.edit(operation, bindings)
     setMessage(error ?? '')
     return !error
   }
   const copy = () => {
     if (!selected.length) return
-    clipboard.current = { fragment: structuredClone(source), ids: [...selected] }
+    clipboard.current = { fragment: structuredClone(source), ids: [...selected], bindings: structuredClone(emitterBindings) }
     setCanPaste(true)
   }
   const duplicate = () => {
@@ -94,7 +96,7 @@ export function ModelParticleGraph({ source, edit, selected, select, disabled = 
     const data = clipboard.current
     if (!data) return
     const idMap = Object.fromEntries(data.ids.map(id => [id, crypto.randomUUID()]))
-    if (run({ kind: 'paste', ...data, idMap })) select(Object.values(idMap))
+    if (run({ kind: 'paste', fragment: data.fragment, ids: data.ids, idMap }, data.bindings)) select(Object.values(idMap))
   }
   const remove = () => {
     if (selected.length && run({ kind: 'remove', ids: selected })) { select([]); setWire(undefined) }

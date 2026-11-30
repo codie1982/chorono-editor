@@ -7,7 +7,8 @@ import type { Model3DData } from '@/lib/model3d/types'
 import type { ModelClipEditor } from '../../ModelContentTimeline'
 import type { useModelSimulation } from './useModelSimulation'
 import { createParticleSimulation } from '@/lib/particles/simulation/createParticleSimulation'
-import { editParticleGraph, type ParticleGraphEdit } from '@/lib/particles/simulation/ParticleGraphEditing'
+import { changeModelParticleSystem, editModelParticleSystemGraph, type ModelEmitterBindings } from '@/lib/model3d/simulation/modelEmitterSource'
+import type { ParticleGraphEdit } from '@/lib/particles/simulation/ParticleGraphEditing'
 import { ModelParticleAction } from './ModelParticleAction'
 import { ModelParticleGraph } from './ModelParticleGraph'
 import { ModelParticleNodeInspector } from './ModelParticleNodeInspector'
@@ -52,9 +53,9 @@ export function ModelSimulationPanel({ model, runtime, onChange, disabled, inven
     onChange({ ...data, simulation: { version: 1, systems: systems.map(s => s.id === system.id ? { ...s, source } : s) } })
   }
   /** Return rejected graph commands to the initiating editor without changing the draft. */
-  const edit = (operation: ParticleGraphEdit): string | undefined => {
+  const edit = (operation: ParticleGraphEdit, bindings?: ModelEmitterBindings): string | undefined => {
     if (!system || disabled) return 'The particle system is read-only.'
-    try { update(editParticleGraph(system.source, operation)) }
+    try { onChange(changeModelParticleSystem(data, system.id, current => editModelParticleSystemGraph(current, operation, bindings))) }
     catch (failure) { return failure instanceof Error ? failure.message : String(failure) }
   }
 
@@ -88,7 +89,7 @@ export function ModelSimulationPanel({ model, runtime, onChange, disabled, inven
 
   if (surface === 'graph') return <fieldset disabled={disabled} className={styles.graph} aria-label="Particle graph editor">
     {diagnostic}
-    {system ? <ModelParticleGraph key={system.id} source={system.source} edit={edit} selected={selected} select={select} disabled={disabled} />
+    {system ? <ModelParticleGraph key={system.id} source={system.source} edit={edit} emitterBindings={system.emitterBindings} selected={selected} select={select} disabled={disabled} />
       : <div className={styles.empty}><strong>Particle Graph</strong><p>Create a particle system in the Systems panel.</p></div>}
   </fieldset>
 
@@ -153,7 +154,7 @@ export function ModelSimulationPanel({ model, runtime, onChange, disabled, inven
           </div>
         </details>
       </>}
-      {view === 'node' && (node ? <ModelParticleNodeInspector key={node.id} node={node} source={source} colliderNames={new Map((data.modeling?.objects ?? []).map(object => [object.id, object.name]))} edit={edit} />
+      {view === 'node' && (node ? <ModelParticleNodeInspector key={node.id} node={node} source={source} editorData={data} onChange={onChange} emitterEditor={runtime} colliderNames={new Map((data.modeling?.objects ?? []).map(object => [object.id, object.name]))} edit={edit} />
         : <p className={styles.muted}>Select a node in Particle Graph to edit its properties.</p>)}
       {view === 'inspect' && <ParticleSimulationInspector key={system.id}
         view="inspect" session={runtime.session} layerId={layerId} stepHz={source.settings.stepHz}

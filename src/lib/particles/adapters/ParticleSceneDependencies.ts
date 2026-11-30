@@ -33,7 +33,7 @@ export function particleSceneReadSet(scene: ChronoScene, source: ParticleSimulat
  * supports authored timeline/controller motion; cross-owner live expressions,
  * wires and rig links on physics inputs require an explicit bake to keys.
  */
-export function particleSceneDependencyHash(scene: ChronoScene, source: ParticleSimulationSource, emitterId: string): string {
+export function particleSceneDependencyHash(scene: ChronoScene, source: ParticleSimulationSource, emitterId: string, emissionSignature?: string): string {
   assertParticleKinematicProfile(scene, source, new Set(particleSceneReadSet(scene, source, emitterId, true).map(layer => layer.id)))
   const layers = particleSceneReadSet(scene, source, emitterId), ids = new Set(layers.map(layer => layer.id))
   for (const layer of layers) {
@@ -60,5 +60,6 @@ export function particleSceneDependencyHash(scene: ChronoScene, source: Particle
   const fontIds = new Set(layers.flatMap(layer => layer.text ? fontCatalog(scene.assets).find(layer.text.fontFamily ?? '').map(font => font.asset.id) : []))
   const assets = scene.assets.filter(asset => fontIds.has(asset.id) || layers.some(layer => layer.mesh2d?.deformation?.assetId === asset.id))
     .map(asset => ({ id: asset.id, type: asset.type, url: asset.url }))
-  return hashCanonicalRecords('particle-scene-read-set-v1', [canonicalJson({ records, timelines, assets })])
+  const sceneHash = hashCanonicalRecords('particle-scene-read-set-v1', [canonicalJson({ records, timelines, assets })])
+  return emissionSignature ? hashCanonicalRecords('particle-scene-with-3d-emission-v1', [sceneHash, emissionSignature]) : sceneHash
 }
