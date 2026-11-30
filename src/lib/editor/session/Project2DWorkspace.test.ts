@@ -4,8 +4,8 @@ import { emptyScene, newRectLayer, newTimeline } from '../../defaults'
 import { acquireSceneText } from '../../export/text'
 import type { ChronoScene } from '../../types'
 import { initHistory, pushHistory, redoHistory, undoHistory } from '../history'
-import { activateProject2DScene, project2DSceneList, renameInactiveProject2DScene } from './Project2DWorkspace'
-import { readSessionProject } from './SessionProject'
+import { activateProject2DScene, project2DPlayhead, project2DSceneList, rememberProject2DPlayhead, renameInactiveProject2DScene } from './Project2DWorkspace'
+import { makeSessionProject, readSessionProject } from './SessionProject'
 
 /** A and B deliberately reuse timelines and layer IDs to exercise scope. */
 function frame(name: string, time: number, scene = emptyScene()): ChronoScene {
@@ -19,12 +19,18 @@ it('isolates timelines and both Undo/Redo stacks across switching and portable r
   const empty = emptyScene(), intro = { ...empty, composition: { ...empty.composition, id: 'Intro' } }
   let current = undoHistory(pushHistory(pushHistory(initHistory(intro), frame('A1', 1000, intro)), frame('A2', 1100, intro)))
   expect(() => activateProject2DScene(current, 'duplicate', { name: ' intro ' })).toThrow(/already uses/)
-  current = activateProject2DScene(current, 'ending', { name: 'Ending' })
+  current = activateProject2DScene(current, 'ending', { name: 'Ending', playhead: { timeMs: 875.5, timelineId: 'timeline' } })
+  expect(project2DPlayhead(current).timeMs).toBe(0)
   expect(current.present.layers).toHaveLength(0)
   expect(current.present.timelines).toHaveLength(1)
   expect(current.past).toHaveLength(0)
   current = pushHistory(current, frame('B1', 2100, current.present))
   current = pushHistory(current, frame('B2', 2400, current.present))
+  const beforeBookmark = current
+  current = rememberProject2DPlayhead(current, { timeMs: 275, timelineId: 'timeline' })
+  expect(current.past).toBe(beforeBookmark.past)
+  expect(current.present).toBe(beforeBookmark.present)
+  expect(current.future).toBe(beforeBookmark.future)
   current = renameInactiveProject2DScene(current, 'main', 'Opening')
   expect(project2DSceneList(current)).toEqual([
     { id: 'main', name: 'Opening', active: false }, { id: 'ending', name: 'Ending', active: true },
@@ -33,16 +39,38 @@ it('isolates timelines and both Undo/Redo stacks across switching and portable r
   try {
     const source = JSON.parse(output.value.text), opened = readSessionProject(source).history
     expect(source.editorSession.version).toBe(2)
+    expect(project2DPlayhead(opened)).toEqual({ timeMs: 275, timelineId: 'timeline' })
     expect(opened.present.timelines[0].tracks[0].keyframes[0].timeMs).toBe(2390)
     expect(undoHistory(opened).present.layers[0].name).toBe('B1')
     const opening = activateProject2DScene(opened, 'main')
     expect(opening.present.layers[0].name).toBe('A1')
     expect(opening.present.timelines[0].durationMs).toBe(1000)
-    expect(undoHistory(opening).present.composition.id).toBe('Intro')
+    const undone = undoHistory(opening)
+    expect(undone.present.composition.id).toBe('Intro')
+    expect(project2DPlayhead(undone)).toEqual({ timeMs: 875.5, timelineId: 'timeline' })
     expect(activateProject2DScene(opening, 'ending').present.layers[0].name).toBe('B2')
-    source.editorSession.workspace2D.scenes[1].id = 'main'
+    const entry = source.editorSession.workspace2D.scenes[1]
+    const savedPlayhead = entry.playhead
+    entry.playhead = { timeMs: -1 }
+    expect(() => readSessionProject(source)).toThrow(/playhead/)
+    delete entry.playhead
+    expect(project2DPlayhead(readSessionProject(source).history).timeMs).toBe(0)
+    entry.playhead = savedPlayhead
+    entry.id = 'main'
     expect(() => readSessionProject(source)).toThrow(/scene identity|duplicate source/)
   } finally { output.release() }
+})
+
+it('saves a single scene playhead and resolves a removed timeline by fallback', () => {
+  const base = emptyScene()
+  const scene = { ...base, timelines: [{ ...newTimeline(), id: 'first' }, { ...newTimeline(), id: 'selected' }] }
+  const initial = initHistory(scene)
+  expect(rememberProject2DPlayhead(initial, { timeMs: 0, timelineId: 'first' })).toBe(initial)
+  const saved = rememberProject2DPlayhead(initial, { timeMs: 500, timelineId: 'selected' })
+  const reopened = readSessionProject(JSON.parse(JSON.stringify(makeSessionProject(saved, 'single')))).history
+  expect(project2DPlayhead(reopened)).toEqual({ timeMs: 500, timelineId: 'selected' })
+  const removed = pushHistory(reopened, { ...scene, timelines: [scene.timelines[0]] })
+  expect(project2DPlayhead(removed)).toEqual({ timeMs: 500, timelineId: 'first' })
 })
 
 it('shares a single portable media entry and preserves inactive Redo and source versions', async () => {

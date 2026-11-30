@@ -1,9 +1,11 @@
 'use client'
-import { useState, useRef, useEffect, useCallback } from 'react'
+import { useState, useRef, useEffect, useLayoutEffect, useCallback } from 'react'
 import { PlaybackClock, playbackWindow, type PlaybackRange } from '@/lib/timeline/playbackClock'
 
 interface UsePlaybackReturn {
   currentTimeMs: number
+  /** Last sampled frame, available synchronously before a save or scene switch. */
+  getCurrentTimeMs: () => number
   isPlaying: boolean
   playbackSpeed: number
   handlePlayToggle: () => void
@@ -35,6 +37,9 @@ interface UsePlaybackOptions {
   /** A hidden/unsupported workspace pauses its clock and refuses Play until
    * available. Re-enabling never resumes automatically or resets the playhead. */
   enabled?: boolean
+  /** Restore this document's paused playhead once after its window is configured.
+   * Later saves may update the metadata for the same document without seeking. */
+  restore?: { document: AbortSignal; timeMs: number }
 }
 
 /**
@@ -51,6 +56,9 @@ export function usePlayback(opts: UsePlaybackOptions): UsePlaybackReturn {
   const [isPlaying, setPlaying]      = useState(false)
   const [playbackSpeed, setSpeed]    = useState(1)
   const rafRef = useRef<number | null>(null)
+  const restoredDocument = useRef<AbortSignal>()
+  const document = opts.restore?.document
+  const getCurrentTimeMs = useCallback(() => clock.current!.timeMs, [])
   const enabled = useRef(opts.enabled !== false); enabled.current = opts.enabled !== false
   const publish = useCallback(() => {
     setTimeMs(clock.current!.timeMs)
@@ -58,12 +66,20 @@ export function usePlayback(opts: UsePlaybackOptions): UsePlaybackReturn {
     setSpeed(clock.current!.speed)
   }, [])
 
-  useEffect(() => {
-    clock.current!.configure(window, performance.now())
+  useLayoutEffect(() => {
+    const live = clock.current!, now = performance.now()
+    const replacing = document && restoredDocument.current !== document
+    if (replacing) live.pause(now)
+    live.configure(window, now)
+    if (replacing) {
+      live.seek(opts.restore!.timeMs, now)
+      restoredDocument.current = document
+    }
     publish()
-    // Scalar bounds describe the playback window independently of renders.
+    // Only a new document applies the stored position. Scalar bounds describe
+    // the playback window independently of renders and bookmark updates.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [window.durationMs, window.startMs, window.endMs, window.wrapAtEnd, window.rangeCycle?.durationMs,
+  }, [document, window.durationMs, window.startMs, window.endMs, window.wrapAtEnd, window.rangeCycle?.durationMs,
     window.rangeCycle?.loop, window.rangeCycle?.pingPong, window.rangeCycle?.loopCount, publish])
 
   const tick = useCallback((now: number) => {
@@ -107,5 +123,5 @@ export function usePlayback(opts: UsePlaybackOptions): UsePlaybackReturn {
     publish()
   }, [publish])
 
-  return { currentTimeMs, isPlaying, playbackSpeed, handlePlayToggle, handlePause, handleSeek, setPlaybackSpeed }
+  return { currentTimeMs, getCurrentTimeMs, isPlaying, playbackSpeed, handlePlayToggle, handlePause, handleSeek, setPlaybackSpeed }
 }

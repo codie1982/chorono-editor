@@ -3,11 +3,11 @@ import { validateSceneJsonValue } from '../../format/scene/SceneJsonConverter'
 import { decodeHistory, encodeHistory, type HistoryGraph } from '../history/HistoryGraph'
 import type { SceneHistory } from '../history'
 import { HistorySourceView } from '../history/HistorySourceView'
-import { MAX_PROJECT_2D_SCENES, type Project2DWorkspace } from './Project2DWorkspace'
+import { MAX_PROJECT_2D_SCENES, type Project2DWorkspace, type Project2DPlayhead } from './Project2DWorkspace'
 
 export interface Project2DWorkspaceData {
   activeId: string
-  scenes: ({ id: string } & { present?: ChronoScene; history?: HistoryGraph })[]
+  scenes: ({ id: string } & { present?: ChronoScene; history?: HistoryGraph; playhead?: Project2DPlayhead })[]
 }
 
 // Inactive histories keep the same identity while the active scene changes.
@@ -21,10 +21,11 @@ export function encodeProject2DWorkspace(workspace: Project2DWorkspace, view?: (
   if (cached) return cached
   const sources = new HistorySourceView()
   const source = view ?? (scene => sources.get(scene))
-  const data = { activeId: workspace.activeId, scenes: workspace.scenes.map(({ id, history }) => {
-    if (!history) return { id }
+  const data = { activeId: workspace.activeId, scenes: workspace.scenes.map(({ id, history, playhead }) => {
+    const entry = playhead ? { id, playhead } : { id }
+    if (!history) return entry
     const mapped = { present: source(history.present), past: history.past.map(source), future: history.future.map(source) }
-    return { id, present: mapped.present, history: encodeCompleteHistory(mapped) }
+    return { ...entry, present: mapped.present, history: encodeCompleteHistory(mapped) }
   }) }
   if (!view) recoverySources.set(workspace, data)
   return data
@@ -53,13 +54,20 @@ export function decodeProject2DWorkspace(value: unknown): Project2DWorkspace {
       throw new Error('Invalid project 2D scene identity.')
     }
     ids.add(entry.id)
+    const playhead = entry.playhead
+    if (playhead !== undefined && (!playhead || !Number.isFinite(playhead.timeMs) || playhead.timeMs < 0
+      || (playhead.timelineId !== undefined && typeof playhead.timelineId !== 'string'))) {
+      throw new Error('Invalid project 2D scene playhead.')
+    }
+    const metadata = playhead ? { id: entry.id, playhead: { timeMs: playhead.timeMs, timelineId: playhead.timelineId } }
+      : { id: entry.id }
     if (entry.id === input.activeId) {
       if (entry.present !== undefined || entry.history !== undefined) throw new Error('The active 2D scene has duplicate source.')
-      return { id: entry.id }
+      return metadata
     }
     const present = validateSceneJsonValue(entry.present, true)
     if ('editorSession' in present) throw new Error('Nested project sessions are unsupported.')
-    return { id: entry.id, history: decodeHistory(present, entry.history) }
+    return { ...metadata, history: decodeHistory(present, entry.history) }
   })
   if (!ids.has(input.activeId)) throw new Error('The active 2D scene is missing.')
   return { activeId: input.activeId, scenes }

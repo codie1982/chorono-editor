@@ -4,8 +4,15 @@ import { projectModelGroupAssets } from '../../model3d/source/projectModelScenes
 import { prepareHistory } from '../history/HistoryGraph'
 import { initHistory, pushHistory, type HistoryState, type SceneHistory } from '../history'
 
+/** Paused editor position in composition milliseconds and its selected timeline. */
+export interface Project2DPlayhead {
+  readonly timeMs: number
+  readonly timelineId?: string
+}
+
 export interface Project2DScene {
   readonly id: string
+  readonly playhead?: Project2DPlayhead
   /** Only the active entry borrows the editor's live history. */
   readonly history?: SceneHistory
 }
@@ -26,6 +33,32 @@ export function project2DSceneList(history: HistoryState) {
   }))
 }
 
+/** Read the active position and resolve the saved timeline by stable ID.
+ * Legacy projects and new scenes start at zero; removed timelines fall back
+ * to the first available timeline. The playback clock owns time clamping. */
+export function project2DPlayhead(history: HistoryState) {
+  const workspace = history.workspace2D
+  const playhead = workspace?.scenes.find(entry => entry.id === workspace.activeId)?.playhead
+  const timelineId = history.present.timelines.find(timeline => timeline.id === playhead?.timelineId)?.id
+    ?? history.present.timelines[0]?.id ?? ''
+  return { timelineId, timeMs: playhead?.timeMs ?? 0 }
+}
+
+/** Return updated workspace metadata without touching either Undo stack or
+ * authored source. A default bookmark leaves single-scene legacy files alone. */
+export function rememberProject2DPlayhead(history: HistoryState, playhead: Project2DPlayhead): HistoryState {
+  if (!Number.isFinite(playhead.timeMs) || playhead.timeMs < 0) return history
+  const firstTimeline = history.present.timelines[0]?.id ?? ''
+  const timelineId = history.present.timelines.find(timeline => timeline.id === playhead.timelineId)?.id ?? firstTimeline
+  const saved = project2DPlayhead(history)
+  if (saved.timeMs === playhead.timeMs && saved.timelineId === timelineId) return history
+  const activeId = history.workspace2D?.activeId ?? INITIAL_2D_SCENE_ID
+  const entries = history.workspace2D?.scenes ?? [{ id: activeId }]
+  return { ...history, workspace2D: { activeId, scenes: entries.map(entry => entry.id === activeId
+    ? { ...entry, playhead: { timeMs: playhead.timeMs, timelineId: timelineId || undefined } }
+    : entry) } }
+}
+
 /** Normalize names using the project panel's native 80-character name field.
  * IDs remain stable and the 2D namespace is separate from 3D scene names. */
 function sceneName(history: HistoryState, value: string, except?: string): string {
@@ -40,16 +73,19 @@ function sceneName(history: HistoryState, value: string, except?: string): strin
 /** Switch without merging Undo/Redo stacks. Project assets that the destination
  * has never seen become available by reference. Known asset revisions stay
  * local, including earlier Undo states. Standalone 3D records follow the
- * current project snapshot, so a stale 2D scene cannot replace them. */
-export function activateProject2DScene(history: HistoryState, id: string, create?: { name: string }): HistoryState {
+ * current project snapshot, so a stale 2D scene cannot replace them.
+ * An optional playhead captures the departing position; new scenes start at zero. */
+export function activateProject2DScene(history: HistoryState, id: string,
+  { name, playhead }: { name?: string; playhead?: Project2DPlayhead } = {}): HistoryState {
   const activeId = history.workspace2D?.activeId ?? INITIAL_2D_SCENE_ID
   if (activeId === id) return history
+  if (playhead) history = rememberProject2DPlayhead(history, playhead)
   const entries = history.workspace2D?.scenes ?? [{ id: activeId }]
   const active = history.present
   let target = entries.find(entry => entry.id === id)?.history
-  if (create) {
+  if (name !== undefined) {
     if (entries.length >= MAX_PROJECT_2D_SCENES || entries.some(entry => entry.id === id)) throw new Error('Cannot add another 2D scene to this project.')
-    const composition = { ...active.composition, id: sceneName(history, create.name) }
+    const composition = { ...active.composition, id: sceneName(history, name) }
     const timeline = { ...newTimeline(), durationMs: composition.durationMs }
     target = initHistory({ ...emptyScene(), composition, timelines: [timeline], assets: active.assets, assetCollections: active.assetCollections, projectModelScenes: active.projectModelScenes })
   }
@@ -78,8 +114,9 @@ export function activateProject2DScene(history: HistoryState, id: string, create
     return { ...scene, assets, ...(modelsChanged ? { projectModelScenes: active.projectModelScenes } : {}) }
   }
   const { workspace2D: _, ...outgoing } = history
-  const scenes = entries.map(entry => entry.id === activeId ? { id: activeId, history: outgoing } : entry.id === id ? { id } : entry)
-  if (create) scenes.push({ id })
+  const scenes = entries.map(entry => entry.id === activeId ? { ...entry, history: outgoing }
+    : entry.id === id ? { id, playhead: entry.playhead } : entry)
+  if (name !== undefined) scenes.push({ id })
   return { present: reconcile(target.present), past: target.past.map(reconcile), future: target.future.map(reconcile),
     workspace2D: { activeId: id, scenes } }
 }
@@ -95,7 +132,7 @@ export function renameInactiveProject2DScene(history: HistoryState, id: string, 
   const present = { ...previous.present, composition: { ...previous.present.composition, id: name } }
   const renamed = prepareHistory(pushHistory(previous, present)).history
   return { ...history, workspace2D: { ...workspace, scenes: workspace.scenes.map(candidate =>
-    candidate === entry ? { id, history: renamed } : candidate) } }
+    candidate === entry ? { ...candidate, history: renamed } : candidate) } }
 }
 
 /** Validate an active scene's new name before dispatching a composition command. */

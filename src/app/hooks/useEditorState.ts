@@ -1,5 +1,5 @@
 'use client'
-import type { Project2DWorkspace } from '@/lib/editor/session/Project2DWorkspace'
+import { rememberProject2DPlayhead, type Project2DPlayhead, type Project2DWorkspace } from '@/lib/editor/session/Project2DWorkspace'
 import { assertSceneModifierStacks } from '@/lib/modifiers'
 import { assertSceneBooleanOperations } from '@/lib/booleanOperations/validation'
 import { useState, useRef, useCallback, useLayoutEffect } from 'react'
@@ -59,6 +59,8 @@ export interface EditorStateReturn {
   resetHistory: (history: HistoryState) => void
   /** Publish an inactive-scene edit without replacing the active document. */
   setProject2DWorkspace: (workspace: Project2DWorkspace) => void
+  /** Capture editor view metadata for disk and local recovery. */
+  recordProject2DPlayhead: (playhead: Project2DPlayhead) => HistoryState
   /**
    * BL-59 — Editor-level metadata map for Clone & Array System.
    * Keys are layer ids; values describe the clone relationship to the
@@ -235,6 +237,20 @@ export function useEditorState(initialScene: ChronoScene, restoredHistory?: Hist
     updateHistory(current => ({ ...current, workspace2D }))
   }, [updateHistory])
 
+  /** Record the last visible time for a save. Source, revision and media sets
+   * are identical, so only the history snapshot and recovery subscribers
+   * receive the new workspace metadata. A gesture preview stays private. */
+  const recordProject2DPlayhead = useCallback((playhead: Project2DPlayhead): HistoryState => {
+    if (txRef.current) return committedHistory.current!.getSnapshot()
+    const current = historyRef.current, next = rememberProject2DPlayhead(current, playhead)
+    if (next !== current) {
+      historyRef.current = next
+      setHistory(next)
+      committedHistory.current!.publish(next)
+    }
+    return next
+  }, [])
+
   // ── BL-59 helpers ──────────────────────────────────────────────────────────
   const getSiblingsInArray = useCallback((layerId: string): string[] => {
     const meta = layerMetaById[layerId]
@@ -258,7 +274,7 @@ export function useEditorState(initialScene: ChronoScene, restoredHistory?: Hist
     getRevision, getDocumentSignal, isTransactionActive,
     dispatchCommand,
     beginTransaction, previewTransaction, commitTransaction, cancelTransaction,
-    undo, redo, resetScene, resetHistory, setProject2DWorkspace,
+    undo, redo, resetScene, resetHistory, setProject2DWorkspace, recordProject2DPlayhead,
     layerMetaById,
     getSiblingsInArray,
     clearLayerMeta,

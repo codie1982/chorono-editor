@@ -5731,6 +5731,7 @@ async function exerciseProject2DScenes(application, page, profile) {
 
   const tree = page.getByRole('region', { name: 'Project tree' })
   const timeline = page.getByRole('tree', { name: 'Timeline layer hierarchy' })
+  const transport = page.locator('[data-layer-timeline]')
   const opening = tree.getByRole('button', { name: 'Opening', exact: true })
   await opening.waitFor()
   assert.equal(await opening.getAttribute('aria-current'), 'true')
@@ -5742,6 +5743,9 @@ async function exerciseProject2DScenes(application, page, profile) {
   await first.getByRole('button', { name: `Layer actions for ${firstName}` }).click()
   await page.getByRole('menuitem', { name: 'Add to Timeline', exact: true }).click()
   await first.getByRole('combobox', { name: `Add animation to ${firstName}` }).selectOption('transform.rotationDeg')
+  await transport.getByRole('button', { name: 'Timeline end (End)', exact: true }).click()
+  await transport.getByRole('button', { name: 'Previous frame (Left)', exact: true }).click()
+  await transport.getByText('1167 / 1200 ms', { exact: true }).waitFor()
 
   await tree.getByRole('button', { name: 'New 2D scene…', exact: true }).click()
   const nameDialog = page.getByRole('dialog', { name: 'New 2D scene' })
@@ -5751,20 +5755,29 @@ async function exerciseProject2DScenes(application, page, profile) {
   await ending.waitFor()
   assert.equal(await ending.getAttribute('aria-current'), 'true')
   assert.equal(await first.count(), 0)
+  await transport.getByText('0 / 1200 ms', { exact: true }).waitFor()
   await chooseCommand(page, 'Create', 'Text')
   const second = timeline.getByRole('treeitem', { name: /^Text [0-9]+$/ })
   await second.waitFor()
   const secondName = await second.getAttribute('aria-label')
   assert.notEqual(secondName, firstName)
+  const nextFrame = transport.getByRole('button', { name: 'Next frame (Right)', exact: true })
+  await nextFrame.click()
+  await nextFrame.click()
+  await transport.getByText('67 / 1200 ms', { exact: true }).waitFor()
 
   await opening.press('Enter')
   await timeline.getByRole('treeitem', { name: firstName, exact: true }).waitFor()
+  await transport.getByText('1167 / 1200 ms', { exact: true }).waitFor()
   assert.equal(await timeline.getByRole('treeitem', { name: secondName, exact: true }).count(), 0)
   await ending.dblclick()
+  await transport.getByText('67 / 1200 ms', { exact: true }).waitFor()
   await timeline.getByRole('treeitem', { name: secondName, exact: true }).waitFor()
   await chooseCommand(page, 'Edit', 'Undo')
   await timeline.getByRole('treeitem', { name: secondName, exact: true }).waitFor({ state: 'hidden' })
 
+  await nextFrame.click()
+  await transport.getByText('100 / 1200 ms', { exact: true }).waitFor()
   await chooseCommand(page, 'File', 'Save Project Version')
   const folder = join(destination, 'Opening')
   const saved = await waitForArtifact(join(folder, 'versions'), /[.]chorono[.]json$/, data => JSON.parse(data.toString()))
@@ -5776,6 +5789,9 @@ async function exerciseProject2DScenes(application, page, profile) {
   assert.equal(inactive.present.layers[0].name, firstName)
   assert.match(inactive.present.timelines[0].tracks[0].target, /rotationDeg$/)
   assert.ok(inactive.history.past.length >= 2)
+  assert.equal(Math.round(inactive.playhead.timeMs), 1167)
+  const active = saved.editorSession.workspace2D.scenes.find(entry => entry.id === saved.editorSession.workspace2D.activeId)
+  assert.equal(Math.round(active.playhead.timeMs), 100)
   return { destination, firstName, secondName }
 }
 
@@ -5787,18 +5803,23 @@ async function reopenProject2DScenes(application, page, { destination, firstName
   await page.getByRole('dialog', { name: 'Chorono Projects' }).getByRole('button', { name: 'Open Project Folder…' }).click()
   const tree = page.getByRole('region', { name: 'Project tree' })
   const timeline = page.getByRole('tree', { name: 'Timeline layer hierarchy' })
+  const transport = page.locator('[data-layer-timeline]')
   await tree.getByRole('button', { name: 'Ending', exact: true }).waitFor()
   assert.equal(await tree.getByRole('button', { name: 'Ending', exact: true }).getAttribute('aria-current'), 'true')
+  await transport.getByText('100 / 1200 ms', { exact: true }).waitFor()
   await chooseCommand(page, 'Edit', 'Redo')
   await timeline.getByRole('treeitem', { name: secondName, exact: true }).waitFor()
   await tree.getByRole('button', { name: 'Opening', exact: true }).press('Enter')
   await timeline.getByRole('treeitem', { name: firstName, exact: true }).waitFor()
+  await transport.getByText('1167 / 1200 ms', { exact: true }).waitFor()
   await tree.getByRole('button', { name: 'Ending', exact: true }).press('F2')
   const rename = page.getByRole('dialog', { name: 'Rename 2D scene' })
   await rename.getByRole('textbox', { name: 'Scene name' }).fill('Finale')
   await rename.getByRole('button', { name: 'Rename scene' }).click()
   await tree.getByRole('button', { name: 'Finale', exact: true }).waitFor()
   assert.equal(await tree.getByRole('button', { name: 'Opening', exact: true }).getAttribute('aria-current'), 'true')
+  await tree.getByRole('button', { name: 'Finale', exact: true }).press('Enter')
+  await transport.getByText('100 / 1200 ms', { exact: true }).waitFor()
 }
 
 /** Reserve an OS-assigned loopback port until launching the isolated test app. */
@@ -5847,7 +5868,7 @@ async function smoke() {
       await application.close()
       application = undefined
       await assert.rejects(fetch(origin, { signal: AbortSignal.timeout(2000) }))
-      console.log('Project 2D scenes, Timeline isolation, folder reopen and independent Undo/Redo verified.')
+      console.log('Project 2D scenes, saved playheads, independent Undo/Redo and folder reopen verified.')
       return
     }
 

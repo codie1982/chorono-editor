@@ -209,6 +209,7 @@ import type { DesktopMode, DesktopWorkspaceEntry } from '@/components/desktop/De
 import { DesktopHeader } from '@/components/desktop/DesktopHeader'
 import { DesktopProjectCenter } from '@/components/desktop/DesktopProjectCenter'
 import { ProjectTree, type ProjectSceneTreeActions } from '@/components/desktop/ProjectTree'
+import { project2DPlayhead } from '@/lib/editor/session/Project2DWorkspace'
 import { useProject2DScenes } from '@/components/desktop/useProject2DScenes'
 import { ProjectSceneNameDialog } from '@/components/desktop/ProjectSceneNameDialog'
 import { validateProjectModelName, type ProjectModelAssetGroup } from '@/lib/model3d/source/projectModelScenes'
@@ -299,7 +300,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   const { mode: toolMode, setMode: setToolMode, setPan: setPanMode, togglePan, chooseTool, selectionStyle, setSelectionStyle, transformSpace, setTransformSpace } = useToolMode()
   const changeToolMode = chooseTool
   const [manualPreview, setManualPreview] = useState(false)
-  const [selectedTlId,     setSelectedTl]    = useState<string>(scene.timelines[0]?.id ?? '')
+  const [selectedTlId,     setSelectedTl]    = useState(() => project2DPlayhead(editor.committedHistory).timelineId)
   const [showJson,        setShowJson]      = useState(false)
   const [showCompModal,   setShowCompModal] = useState(false)
   // BL-05: WireParameterModal state — opened by PropertiesPanel 🔗, WiringListPanel, etc.
@@ -462,7 +463,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
 
   // ── Playback loop ────────────────────────────────────────────────────────
   const {
-    currentTimeMs, isPlaying, playbackSpeed,
+    currentTimeMs, getCurrentTimeMs, isPlaying, playbackSpeed,
     handlePlayToggle, handlePause, handleSeek, setPlaybackSpeed,
   } = usePlayback({
     maxDuration, wrapAtEnd,
@@ -470,6 +471,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
     workAreaOutMs: activeWorkArea.outMs,
     range: activeKeyRange,
     enabled: displayAvailable,
+    restore: { document: layerFocusDocument, timeMs: project2DPlayhead(editor.committedHistory).timeMs },
   })
 
   const detail = useItemDetail(editor)
@@ -1460,8 +1462,13 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   const [showRenderSettings, setShowRenderSettings] = useState(false)
   const [lottieExportFormat,setLottieExportFormat]=useState<EditableAnimationExportFormat|null>(null)
 
-  // ── Scene JSON helpers (used by FileMenu) ────────────────────────────────
-  const {saveSceneJson,copySceneJson,exportSceneHtml,exportRuntimeJson,exportWebPlayerJson}=useSceneOutputActions(editor.committedScene,importDocument,editor.getCommittedHistory)
+  // Save the live bookmark alongside existing scene history. Scrubbing,
+  // playback, and render/export continue to use their normal time owners.
+  const readProjectPlayhead = useCallback(() => ({ timeMs: getCurrentTimeMs(), timelineId: selectedTlId }), [getCurrentTimeMs, selectedTlId])
+  const getProjectHistoryForSave = useCallback(() => desktop || editor.getCommittedHistory().workspace2D
+    ? editor.recordProject2DPlayhead(readProjectPlayhead()) : editor.getCommittedHistory(),
+  [desktop, editor.getCommittedHistory, editor.recordProject2DPlayhead, readProjectPlayhead])
+  const {saveSceneJson,copySceneJson,exportSceneHtml,exportRuntimeJson,exportWebPlayerJson}=useSceneOutputActions(editor.committedScene,importDocument,getProjectHistoryForSave)
 
   /** Replace the current scene through the shared history and identity boundary. */
   const adoptProjectScene = useCallback((parsed: ChronoScene, id?: string) => {
@@ -1469,13 +1476,12 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
     sessionIdentity.adopt(id ?? loaded.sessionId ?? crypto.randomUUID())
     editor.resetHistory(loaded.history)
     selectLayer(null)
-    handleSeek(0)
-    setSelectedTl(parsed.timelines[0]?.id ?? '')
-  }, [editor.resetHistory, sessionIdentity.adopt, selectLayer, handleSeek])
+    setSelectedTl(project2DPlayhead(loaded.history).timelineId)
+  }, [editor.resetHistory, sessionIdentity.adopt, selectLayer])
 
   const projects = useDesktopProjects({
     scene: editor.committedScene, documentSignal: importDocument, getRevision: editor.getRevision,
-    getHistory: editor.getCommittedHistory, sessionId: sessionIdentity.id, recoveredId: session.restored ? session.id : undefined,
+    getHistory: getProjectHistoryForSave, sessionId: sessionIdentity.id, recoveredId: session.restored ? session.id : undefined,
     load: openSceneFile, adopt: adoptProjectScene,
     canSwitch: () => !detail.session && !editor.isTransactionActive(),
     onProjectReady: () => {
@@ -1524,12 +1530,11 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
     sessionIdentity.adopt(crypto.randomUUID())
     resetScene(next)
     selectLayer(null)
-    handleSeek(0)
     setSelectedTl(next.timelines[0]?.id ?? '')
     welcome.close()
     editorAnalytics.project('created', 'new')
     return true
-  }, [editor.getRevision, resetScene, selectLayer, handleSeek, welcome.close, session.restored, sessionIdentity.adopt])
+  }, [editor.getRevision, resetScene, selectLayer, welcome.close, session.restored, sessionIdentity.adopt])
 
   /** Resolve the explicit right-click target after loading the command. Never
    * depend on a selection update having committed or use a stale document. */
@@ -1765,7 +1770,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
     penAuto: selectedLayer?.type === 'path', containMode: selectionContainMode, onContainModeChange: setSelectionContainMode,
   }
   const projectSceneCommandsBlocked = !!detail.session || !!textureWorkspace || importActiveCount > 0 || projects.busy
-  const scenes2D = useProject2DScenes(editor, !projectSceneCommandsBlocked, next => {
+  const scenes2D = useProject2DScenes(editor, !projectSceneCommandsBlocked, readProjectPlayhead, next => {
     changeDesktopWorkspace('graphics')
     if (next === editor.getCommittedHistory()) return
     handlePause()
@@ -1782,8 +1787,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
     setShowProjectDrawer(false)
     editor.resetHistory(next)
     selectLayer(null)
-    handleSeek(0)
-    setSelectedTl(next.present.timelines[0]?.id ?? '')
+    setSelectedTl(project2DPlayhead(next).timelineId)
   })
   /** Route stable project scene IDs into Modeling without replacing the active
    * document. A live model draft must finish before another scene can open. */
