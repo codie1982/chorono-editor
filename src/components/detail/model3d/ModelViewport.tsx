@@ -14,8 +14,6 @@ import { gizmoAxisDelta, modelGizmoEdit, ModelViewportEditSession, type ModelVie
 import { ModelViewportToolbar, type ModelViewportMenu } from './ModelViewportToolbar'
 import type { ModelViewportLayoutControls } from './ModelViewportLayout'
 import type { ModelViewportPanePreferences } from './modelViewportPreferences'
-import { editorMenuAction } from '@/components/desktop/DesktopMenuBar'
-import type { ToolbarMenuSection } from '@/components/TopToolbar/DropdownButton'
 import { ModelSelectionControls, ModelSelectionRegion, type ModelSelectionStyle } from './ModelSelectionControls'
 import { SelectionRegionSession } from '@/components/canvas/interactions/SelectionRegionSession'
 import { selectionModeForModifiers, type SelectionMode, type SelectionRegion } from '@/lib/selection/selectionGesture'
