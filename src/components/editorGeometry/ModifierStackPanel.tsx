@@ -52,7 +52,33 @@ export default function ModifierStackPanel(props: GeometryEditPanelProps & { lay
   const available = geometryModifierRegistry.list().filter(item => !item.legacySplineTool && item.addable && item.inputs.includes(input.kind) && (!item.sourceEditing || !stack.modifiers.some(record => geometryModifierRegistry.get(record.type).descriptor.sourceEditing)))
   const choices = (['spline', 'mesh'] as const).map(category => ({ kind: category === 'spline' ? 'Spline' as const : 'Mesh' as const,
     items: available.filter(item => item.category === category).map(item => ({ id: item.type, label: item.label })) })).filter(group => group.items.length)
-  const patches = Object.fromEntries(stack.modifiers.flatMap(record => drafts[record.id]?.base === record ? [[record.id, drafts[record.id].patch]] : []))
+  const patches = useMemo(() => Object.fromEntries(stack.modifiers.flatMap(record =>
+    drafts[record.id]?.base === record ? [[record.id, drafts[record.id].patch]] : [])), [stack.modifiers, drafts])
+  const pending = Object.keys(patches).length > 0
+  const [previewStatus, setPreviewStatus] = useState('')
+  const { onModifierPreview, getScene, getDocumentSignal, isTransactionActive } = props
+
+  // Stage the same result as Execute without dispatching the command. Retire
+  // it on selection, source or tab changes and keep pointer edits authoritative.
+  useEffect(() => {
+    if (!onModifierPreview || !pending || disabled) return
+    const document = getDocumentSignal()
+    const timer = window.setTimeout(() => {
+      if (document.aborted || isTransactionActive()) return
+      try {
+        const current = getScene()
+        if (current.layers.find(item => item.id === layer.id) !== layer) return
+        const preview = makeExecuteModifierStackCmd(current, layer.id, patches).execute(current)
+          .layers.find(item => item.id === layer.id)
+        if (preview) onModifierPreview({ source: layer, layer: preview })
+        setPreviewStatus(preview ? 'Viewport preview · Execute to keep settings.' : '')
+      } catch (failure) {
+        onModifierPreview(null)
+        setPreviewStatus(failure instanceof Error ? failure.message : String(failure))
+      }
+    }, 120)
+    return () => { window.clearTimeout(timer); onModifierPreview(null) }
+  }, [onModifierPreview, pending, disabled, layer, patches, getScene, getDocumentSignal, isTransactionActive])
   const selectedRecord = stack.modifiers.find(item => item.id === selected)
   const selectedIndex = stack.modifiers.findIndex(item => item.id === selected)
   const selectedInput = useMemo(() => selectedIndex < 0 ? input : modifierStackService.evaluator.execute(stack, { layerId: layer.id }, selectedIndex), [stack, layer.id, selectedIndex, input])
@@ -132,7 +158,7 @@ export default function ModifierStackPanel(props: GeometryEditPanelProps & { lay
         pointIds={props.selectedPointIds ?? (props.selectedPointId ? [props.selectedPointId] : [])} contourIds={props.selectedContourIds}
         objectIds={props.selectedObjectIds} inputObjects={selectedInput.kind === 'spline' ? Object.values(selectedInput.spline.subShapes) : []}
         onChange={patch => setDrafts(before => ({ ...before, [selectedRecord.id]: { base: selectedRecord, patch: { ...(before[selectedRecord.id]?.base === selectedRecord ? before[selectedRecord.id].patch : {}), ...patch } } }))} />
-      {selectedRecord.id in patches && <p className="text-orange-200">Pending settings · Execute to update the object.</p>}
+      {selectedRecord.id in patches && <p className="text-orange-200">{onModifierPreview ? previewStatus || 'Preparing viewport preview…' : 'Pending settings · Execute to update the object.'}</p>}
     </div>}
     {selected === 'source' && <ModifierSourceSettings source={stack.source} disabled={disabled}
       onExecute={source => run(() => makeSetModifierSourceCmd(props.getScene(), layer.id, source, true), 'Source rebuilt and stack executed.')} />}

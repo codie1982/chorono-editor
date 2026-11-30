@@ -67,6 +67,18 @@ export function renamePanel(tree: DockNode, previousId: string, nextId: string):
     : node)
 }
 
+/** Insert a new tab after its anchor while retaining the current tab and
+ * collapsed state. A missing anchor or an existing tab leaves the tree intact. */
+export function insertTabAfter(tree: DockNode, anchorId: string, panelId: string): DockNode {
+  const leaf = findLeafOfPanel(tree, anchorId)
+  if (!leaf || findLeafOfPanel(tree, panelId)) return tree
+  const index = leaf.panels.indexOf(anchorId) + 1
+  const panels = [...leaf.panels.slice(0, index), panelId, ...leaf.panels.slice(index)]
+  return replaceNode(tree, leaf.id, {
+    ...leaf, panels, activeIndex: panels.indexOf(leaf.panels[leaf.activeIndex]),
+  })
+}
+
 /** Set the collapsed flag of one leaf. */
 export function setLeafCollapsed(tree: DockNode, leafId: string, collapsed: boolean): DockNode {
   return mapNode(tree, (n) =>
@@ -305,10 +317,12 @@ export function addPanelToLayout(tree: DockNode, panelId: string, nearPanelId?: 
 
 /** Desktop Graphics gives more height to the canvas while retaining Layer
  * Timeline. The web layout keeps its pre-existing Layers placement. */
-export function defaultLayout({ assetsOnLeft = false, graphics = false }: { assetsOnLeft?: boolean; graphics?: boolean } = {}): DockNode {
+export function defaultLayout({ assetsOnLeft = false, graphics = false, preset = 'default' }: {
+  assetsOnLeft?: boolean; graphics?: boolean; preset?: 'default' | 'animation'
+} = {}): DockNode {
   const animation: DockSplit = {
     kind: 'split', id: 'root',
-    direction: 'v', ratio: assetsOnLeft && !graphics ? 0.53 : 0.65,
+    direction: 'v', ratio: preset === 'animation' ? 0.52 : assetsOnLeft && !graphics ? 0.53 : 0.65,
     children: [
       // Top row: layers | canvas | properties
       {
@@ -323,7 +337,7 @@ export function defaultLayout({ assetsOnLeft = false, graphics = false }: { asse
               { kind: 'leaf', id: 'canvas-leaf',     panels: ['canvas', 'stateMachine'], activeIndex: 0 },
               {
                 kind: 'leaf', id: 'properties-leaf',
-                panels: ['properties', 'geometryEdit', 'physicsSimulations', 'jobsBake', 'resourceMonitor', 'particles', ...(assetsOnLeft ? [] : ['assets']), 'parameters', 'events', 'motionBinding', 'wiring', 'selection', 'runtimePreview'],
+                panels: [...(preset === 'animation' ? ['motionKeys', 'curveModifiers'] : []), 'properties', 'geometryEdit', ...(assetsOnLeft ? ['geometryModifiers'] : []), 'physicsSimulations', 'jobsBake', 'resourceMonitor', 'particles', ...(assetsOnLeft ? [] : ['assets']), 'parameters', 'events', 'motionBinding', 'wiring', 'selection', 'runtimePreview'],
                 activeIndex: 0,
               },
             ],

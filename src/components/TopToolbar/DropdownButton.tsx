@@ -4,7 +4,14 @@ import { createPortal } from 'react-dom'
 import { usePanelOwnerDocument } from '@/components/ui/panelOwnerDocument'
 import type { MenuActionItem } from '@/components/ui/ContextMenu'
 
-export interface ToolbarMenuSection { label: string; items: readonly MenuActionItem[] }
+export interface ToolbarMenuSection { label: string; items: readonly MenuActionItem[]; collapsible?: boolean }
+
+/** Keyboard traversal follows the live menu. Closed groups retain their
+ * commands for expansion but expose only their summary as a focus stop. */
+function focusableMenuItems(menu: HTMLDivElement | null): HTMLElement[] {
+  return Array.from(menu?.querySelectorAll<HTMLElement>('button:not(:disabled), summary') ?? [])
+    .filter(item => item.getClientRects().length > 0)
+}
 
 interface PrimaryAction {
   /** A short click or Enter/Space invokes this action; a 400 ms hold opens options. */
@@ -38,7 +45,7 @@ export default function DropdownButton({ label, sections, status, primaryAction,
   const id = useId()
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const origin = useRef<{ x: number; y: number } | null>(null), suppressClick = useRef(false)
-  const [position, setPosition] = useState({ left: 0, top: 0 })
+  const [position, setPosition] = useState<{ left: number; top: number; maxHeight?: number }>({ left: 0, top: 0 })
   /** Cancels only a pending hold; the click suppression survives pointerup. */
   const cancelHold = () => { if (timer.current) clearTimeout(timer.current); timer.current = null; origin.current = null }
   useEffect(() => {
@@ -57,11 +64,11 @@ export default function DropdownButton({ label, sections, status, primaryAction,
     const top = appearance === 'desktop-menu' ? anchor.bottom + 4
       : appearance === 'desktop-tool' ? Math.max(8, Math.min(anchor.top, viewport.innerHeight - bounds.height - 8))
       : anchor.bottom + bounds.height + 4 <= viewport.innerHeight - 8 ? anchor.bottom + 4 : Math.max(8, anchor.top - bounds.height - 4)
-    setPosition({ left, top })
+    setPosition({ left, top, maxHeight: appearance ? Math.max(0, viewport.innerHeight - top - 8) : undefined })
   }, [open, appearance, viewport])
   useEffect(() => {
     if (!open || !doc || !viewport) return
-    const buttons = menu.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')
+    const buttons = focusableMenuItems(menu.current)
     buttons?.[initial.current === 'first' ? 0 : buttons.length - 1]?.focus()
     const outside = (event: PointerEvent) => {
       if (!root.current?.contains(event.target as Node) && !menu.current?.contains(event.target as Node)) setOpen(false)
@@ -108,7 +115,7 @@ export default function DropdownButton({ label, sections, status, primaryAction,
         event.stopPropagation()
         if (event.key === 'Escape') { event.preventDefault(); setOpen(false); trigger.current?.focus(); return }
         if (event.key === 'Tab') { if (appearance) trigger.current?.focus(); setOpen(false); return }
-        const buttons = Array.from(menu.current!.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'))
+        const buttons = focusableMenuItems(menu.current)
         const index = buttons.indexOf(doc.activeElement as HTMLButtonElement)
         let next: number | undefined
         if (event.key === 'ArrowDown') next = (index + 1) % buttons.length
@@ -117,12 +124,22 @@ export default function DropdownButton({ label, sections, status, primaryAction,
         if (event.key === 'End') next = buttons.length - 1
         if (next !== undefined) { event.preventDefault(); buttons[next]?.focus() }
       }}>
-      {sections.filter(section => section.items.length).map((section, index) => <div key={section.label} role="group" aria-label={section.label} className={index ? 'border-t border-gray-700 mt-1 pt-1' : ''}>
-        <div className="px-3 py-1 text-[10px] uppercase tracking-wider text-gray-400">{section.label}</div>
-        {section.items.map(item => <button key={item.label} type="button" role="menuitem" tabIndex={-1} disabled={item.disabled}
-          className="block w-full min-h-9 px-3 py-2 text-left text-xs text-gray-100 hover:bg-blue-700 focus:bg-blue-700 focus:outline-none disabled:text-gray-500 disabled:hover:bg-transparent"
-          onClick={() => { setOpen(false); trigger.current?.focus(); item.onSelect() }}>{item.label}</button>)}
-      </div>)}
+      {sections.filter(section => section.items.length).map((section, index) => {
+        const className = index ? 'border-t border-gray-700 mt-1 pt-1' : ''
+        const items = section.items.map(item => <button key={item.label} type="button" role="menuitem" tabIndex={-1} disabled={item.disabled}
+          className="toolbar-menu-item flex w-full min-h-9 items-center gap-2 px-3 py-2 text-left text-xs text-gray-100 hover:bg-blue-700 focus:bg-blue-700 focus:outline-none disabled:text-gray-500 disabled:hover:bg-transparent"
+          onClick={() => { setOpen(false); trigger.current?.focus(); item.onSelect() }}>
+          {item.icon && <span aria-hidden="true" className="toolbar-menu-icon">{item.icon}</span>}
+          <span>{item.label}</span>
+        </button>)
+        return section.collapsible ? <details key={section.label} name={id} className={className}>
+          <summary role="menuitem" tabIndex={-1} className="toolbar-menu-summary">{section.label}</summary>
+          <div role="group" aria-label={section.label}>{items}</div>
+        </details> : <div key={section.label} role="group" aria-label={section.label} className={className}>
+          <div className="toolbar-menu-section px-3 py-1 text-[10px] uppercase tracking-wider text-gray-400">{section.label}</div>
+          {items}
+        </div>
+      })}
       {status && <p className="mx-3 mt-2 border-t border-gray-700 pt-2 pb-1 text-[11px] leading-relaxed text-gray-400 whitespace-pre-line break-words" role="status">{status}</p>}
     </div>, doc.body)}
   </div>

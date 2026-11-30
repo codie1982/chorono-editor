@@ -26,6 +26,9 @@ function registerProjects({ window, origin, profile, documents }) {
       return folder ? store.openFolder(folder) : null
     },
     openRecent: key => store.openRecent(key),
+    inspectRecent: key => store.inspectRecent(key),
+    readRecentPreview: (key, relative) => store.readRecentPreview(key, relative),
+    removeRecent: key => store.removeRecent(key),
     activate: key => store.activate(key),
     save: (key, scene, checkpoint, previews) => store.save(key, scene, checkpoint === true, previews),
     rename: (key, name) => store.rename(key, name),
@@ -40,6 +43,7 @@ function registerProjects({ window, origin, profile, documents }) {
     }, folder => shell.trashItem(folder)),
     revealProject: async key => shell.showItemInFolder(await store.revealProject(key)),
     tree: key => store.tree(key),
+    changeAssetFolder: (key, operation) => store.changeAssetFolder(key, operation),
     readVersion: (key, relative) => store.readVersion(key, relative),
     readAsset: (key, relative) => store.readAsset(key, relative),
     reveal: (key, relative) => shell.showItemInFolder(store.reveal(key, relative)),

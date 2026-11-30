@@ -6,6 +6,7 @@ import { PanelOwnerDocument } from '@/components/ui/panelOwnerDocument'
 import { findLeafOfPanel, removePanel } from '@/components/dock/layoutOps'
 import type { PanelDefinition, PanelRegistry } from '@/components/dock/registry'
 import type { DockNode } from '@/components/dock/types'
+import { WelcomeIcon } from '@/components/welcome/WelcomeIcon'
 import type { ToolbarMenuSection } from '@/components/TopToolbar/DropdownButton'
 
 interface PanelWindow { scope: string; id: string; child: Window; body: HTMLElement }
@@ -84,21 +85,28 @@ export function dockedPanelLayout(layout: DockNode, panels: PanelWindows): DockN
 }
 
 /** Bind Window commands to the same registry and tree used by drag and tabs. */
-export function dockWindowSections({ layout, registry, panels, show, hide, reset, required = [] }: {
+export function dockWindowSections({ layout, registry, panels, show, hide, reset, animation, required = [] }: {
   layout: DockNode; registry: PanelRegistry; panels: PanelWindows
-  show(id: string): void; hide(id: string): void; reset(): void; required?: readonly string[]
+  show(id: string): void; hide(id: string): void; reset(): void; animation?(): void; required?: readonly string[]
 }): ToolbarMenuSection[] {
-  const visibility: ToolbarMenuSection['items'][number][] = []
+  const panelGroups = new Map<string, ToolbarMenuSection['items'][number][]>()
+  const timing = new Set(['timeline', 'curveEditor', 'dopeSheet', 'motionKeys', 'curveModifiers', 'motionBinding'])
+  const resources = new Set(['assets', 'particles', 'physicsSimulations', 'jobsBake', 'resourceMonitor', 'runtimePreview', 'player'])
   const windows: ToolbarMenuSection['items'][number][] = []
   registry.forEach(panel => {
     if (required.includes(panel.id)) return
     const detached = panels.openWindows.some(({ id }) => id === panel.id)
     const present = !!findLeafOfPanel(layout, panel.id)
-    visibility.push({
+    const category = !animation ? 'Panels' : timing.has(panel.id) ? 'Animation panels' : resources.has(panel.id) ? 'Preview, assets and simulation' : 'Editing and scene panels'
+    const group = panelGroups.get(category) ?? []
+    panelGroups.set(category, group)
+    group.push({
+      icon: <WelcomeIcon name="panel" size={15} />,
       kind: 'action', label: detached ? `Focus ${panel.title} Window` : `${present ? 'Hide' : 'Show'} ${panel.title}`,
       onSelect: () => detached ? panels.openWindow(panel) : present ? hide(panel.id) : show(panel.id),
     })
     windows.push({
+      icon: <WelcomeIcon name="viewport" size={15} />,
       kind: 'action', label: detached ? `Dock ${panel.title}` : `Open ${panel.title} in Window`,
       onSelect: () => {
         if (detached) { panels.closeWindow(panel.id); show(panel.id) }
@@ -107,9 +115,14 @@ export function dockWindowSections({ layout, registry, panels, show, hide, reset
     })
   })
   return [
-    { label: 'Layout', items: [{ kind: 'action', label: 'Reset Panel Layout', onSelect: () => { panels.closeAll(); reset() } }] },
-    { label: 'Panels', items: visibility },
-    { label: 'Panel Windows', items: windows },
+    { label: 'Layouts', items: [
+      ...(animation ? [{ kind: 'action' as const, label: 'Animation Layout', icon: <WelcomeIcon name="film" size={15} />,
+        onSelect: () => { panels.closeAll(); animation() } }] : []),
+      { kind: 'action', label: 'Reset Panel Layout', icon: <WelcomeIcon name="refresh" size={15} />,
+        onSelect: () => { panels.closeAll(); reset() } },
+    ] },
+    ...Array.from(panelGroups, ([label, items]) => ({ label, items, collapsible: true })),
+    { label: 'Panel Windows', items: windows, collapsible: true },
   ]
 }
 

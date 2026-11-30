@@ -4,6 +4,9 @@ import { useEffect, useState, type ComponentProps } from 'react'
 import { createPortal } from 'react-dom'
 import type FileMenu from '@/components/TopToolbar/FileMenu'
 import DropdownButton, { type ToolbarMenuSection } from '@/components/TopToolbar/DropdownButton'
+import { WelcomeIcon } from '@/components/welcome/WelcomeIcon'
+import ChoronoIcon from '@/components/ui/ChoronoIcon'
+import { ADD_LAYER_GROUPS } from '@/lib/icons/iconMap'
 import { exportMenuItems } from '@/components/TopToolbar/exportMenuItems'
 import type { MenuActionItem } from '@/components/ui/ContextMenu'
 
@@ -21,10 +24,36 @@ export function DesktopMenuSlot({ name, sections }: { name: ScopedMenu; sections
   return host && createPortal(<DropdownButton label={name} sections={sections} appearance="desktop-menu" />, host)
 }
 
+type CommandIcon = ComponentProps<typeof WelcomeIcon>['name']
+const fileIcons: Readonly<Record<string, CommandIcon>> = {
+  'New Project…': 'plus', 'Open Project Folder…': 'folder', 'Save Project': 'save',
+  'Save as Folder Project…': 'copy', 'Save Project Version': 'history',
+  'New 2D Viewport…': 'viewport', Viewports: 'grid', 'New 3D Viewport…': 'box', 'Open GLB / glTF': 'box',
+  'Open Scene JSON…': 'file', 'Save Scene JSON': 'save', 'Copy Scene JSON': 'copy',
+  'From File…': 'folder', 'From URL…': 'link', 'Paste from Clipboard': 'copy', 'Sprite Sheet…': 'grid',
+  'Image (PNG / WEBP / JPEG)…': 'image', 'SVG (vector)…': 'edit', 'Lottie JSON…': 'code',
+  'dotLottie (.lottie)…': 'layers', 'After Effects Project…': 'file', 'Image Sequence (ZIP)…': 'film',
+  'Render…': 'play', 'Standalone HTML (self-playing)': 'code', 'Web Player Scene (JSON)': 'viewport', 'Runtime JSON (lean)': 'code',
+}
+
+/** Create and the Add palette use the same supported scene commands and
+ * sprite atlas. The callback retains native picker activation. */
+export function desktopCreateSections(add: (type: string) => void): ToolbarMenuSection[] {
+  return ADD_LAYER_GROUPS.map(group => ({
+    label: group.title,
+    collapsible: group.title !== 'Text',
+    items: group.items.filter(item => item.available).map(item => ({
+      ...editorMenuAction(group.title === 'Spline Objects' && !['Bézier Pen', 'Freehand'].includes(item.label) ? 'Spline ' + item.label : item.label,
+        () => add(item.type)),
+      icon: <ChoronoIcon name={item.icon} size={17} />,
+    })),
+  }))
+}
+
 /** Visible Electron command bar. It consumes editor callbacks and gives live
  * detail workspaces slots for their own history, tools and panel commands. */
 export function DesktopMenuBar({ file, edit, create, tools, windows, detailOpen, compositionOpen, onShowDocs, projectItems, viewportItems, viewportLabel }: {
-  file: ComponentProps<typeof FileMenu>; edit: readonly MenuActionItem[]; create: readonly MenuActionItem[]
+  file: ComponentProps<typeof FileMenu>; edit: readonly MenuActionItem[]; create: readonly ToolbarMenuSection[]
   viewportItems: readonly MenuActionItem[]; viewportLabel: string; projectItems: readonly MenuActionItem[]; tools: readonly MenuActionItem[]; windows: readonly ToolbarMenuSection[]; detailOpen: boolean; compositionOpen: boolean; onShowDocs(): void
 }) {
   const action = editorMenuAction
@@ -35,17 +64,22 @@ export function DesktopMenuBar({ file, edit, create, tools, windows, detailOpen,
     : <DropdownButton label={name} sections={sections} appearance="desktop-menu" disabled={!sections.some(section => section.items.length)} />
   const menu = (name: ScopedMenu, items: readonly MenuActionItem[]) => scoped(name, [{ label: name, items }])
 
+  const fileSections: ToolbarMenuSection[] = [
+    { label: 'Project', items: projectItems },
+    { label: viewportLabel, items: viewportItems },
+    { label: 'Portable Project', items: [action('Open Scene JSON…', file.onOpenSceneJson), action('Save Scene JSON', file.onSaveSceneJson), action('Copy Scene JSON', file.onCopySceneJson)] },
+    { label: 'Import', items: compositionOpen ? [...available('From File…', file.onImportFile), ...available('From URL…', file.onImportUrl),
+      ...available('Paste from Clipboard', file.onImportClipboard), ...available('Sprite Sheet…', file.onImportSpriteSheet)] : [] },
+    { label: 'Export', items: compositionOpen ? exportMenuItems(file) : [] },
+  ]
   return <nav aria-label="Application menu" className="desktop-menu-bar">
-    <DropdownButton label="File" appearance="desktop-menu" disabled={detailOpen} sections={[
-      { label: 'Project', items: projectItems },
-      { label: viewportLabel, items: viewportItems },
-      { label: 'Portable Project', items: [action('Open Scene JSON…', file.onOpenSceneJson), action('Save Scene JSON', file.onSaveSceneJson), action('Copy Scene JSON', file.onCopySceneJson)] },
-      { label: 'Import', items: compositionOpen ? [...available('From File…', file.onImportFile), ...available('From URL…', file.onImportUrl),
-        ...available('Paste from Clipboard', file.onImportClipboard), ...available('Sprite Sheet…', file.onImportSpriteSheet)] : [] },
-      { label: 'Export', items: compositionOpen ? exportMenuItems(file) : [] },
-    ]} />
+    <DropdownButton label="File" appearance="desktop-menu" disabled={detailOpen} sections={fileSections.map(section => ({
+      ...section, items: section.items.map(item => ({
+        ...item, icon: <WelcomeIcon name={fileIcons[item.label] ?? 'file'} size={16} />,
+      })),
+    }))} />
     {menu('Edit', edit)}
-    {menu('Create', create)}
+    {scoped('Create', create)}
     {menu('Tools', tools)}
     {scoped('Window', windows)}
     <DropdownButton label="Help" appearance="desktop-menu" sections={[{ label: 'Help', items: [

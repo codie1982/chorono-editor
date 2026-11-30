@@ -142,6 +142,8 @@ interface Props {
   scene: ChronoScene
   /** Display/hit-test-only projection; commands always borrow scene as source. */
   displayScene?: ChronoScene
+  /** Draft geometry is painted without changing hit tests, snapping or source. */
+  modifierPreviewScene?: ChronoScene
   pivotPicking?: PivotPicking
   ikDiagnostics?: IKDiagnostics
   onRigDragPreview?: (values: Map<string, number>) => void
@@ -356,7 +358,7 @@ const NO_MOTION_KEYS: ReadonlySet<string> = new Set()
 
 export default function SceneCanvas({
   onProjectAssetDrop,
-  scene, displayScene = scene, pivotPicking, ikDiagnostics, onRigDragPreview, editor, getShortcutContext, timeMs, selectedLayerId, selectedLayerIds, selectionToolMode, assets, onSelectLayer, onSelectLayers, onAgentHandoff, onAgentConnections,
+  scene, displayScene = scene, modifierPreviewScene, pivotPicking, ikDiagnostics, onRigDragPreview, editor, getShortcutContext, timeMs, selectedLayerId, selectedLayerIds, selectionToolMode, assets, onSelectLayer, onSelectLayers, onAgentHandoff, onAgentConnections,
   textEditRequestId, onTextEditRequestDone,
   overrides: runtimeOverrides, paramValues, previewMode, isPlaying, onLayerClickInPreview, onLayerDragInPreview,
   panMode: controlledPanMode, onPanModeChange, toolMode, onToolModeChange, snap,
@@ -664,6 +666,7 @@ export default function SceneCanvas({
   const preferredRegion = selectionToolMode?.replace('selection-', '') as SelectionRegionStyle | undefined
   const geometryEditing = splineViewport.active || (geometryEditActive && !hideEditorUI && !contentInspection && !motionEditing && !arrayEditing && !placingShape)
   const geometrySessionActive = geometryEditActive || splineEditController.active
+  const exitGeometryEdit = onExitGeometryEdit ?? splineEditController.exit
   const meshEditModifierId = useMeshEditSession(geometryEditActive, splineSource, editor.getDocumentSignal())
   const meshComponents = useMeshViewportEditing({ editPivot, active: geometryEditing && !splineViewport.active && !panMode && toolMode !== 'pan',
     mode: geometryEditMode, layer: splineSource, scene, editor, timeMs, overrides, zoom, transformSpace, toolMode, canvasRef,
@@ -1096,7 +1099,7 @@ export default function SceneCanvas({
   // ── Render canvas (scene + ghost / onion-skin overlay) ────────────────────
   useCanvasRenderer(canvasRef, {
     viewportRef: containerRef, viewportScale: zoom, viewportKey: `${zoom}:${pan.x}:${pan.y}`,
-    scene: displayScene, timeMs, selectedLayerId, selectedLayerIds, assets,
+    scene: modifierPreviewScene ?? displayScene, timeMs, selectedLayerId, selectedLayerIds, assets,
     snapEnabled, snapToGridOn, gridSize, gridVisible: snapSettings.grid.visible, gridInFront,
     meshTrianglesVisible: showMeshTriangles && !meshComponents.active,
     overrides, paramValues, dragOverrides,
@@ -1293,6 +1296,8 @@ export default function SceneCanvas({
       onContextMenu={event => {
         if (placingShape) { event.preventDefault(); event.stopPropagation(); shapePlacement.cancel() }
         else if (onSplineDrawContextMenu()) { event.preventDefault(); event.stopPropagation() }
+        else if (geometrySessionActive && event.target !== canvasRef.current && event.target === event.currentTarget)
+          emptyCanvasCtx.open(event)
       }}
       onPointerDown={(e) => {
         // If the click was on the <canvas>, its own handler manages pan +
@@ -2029,7 +2034,7 @@ export default function SceneCanvas({
               editor.getScene,editor.dispatchCommand,setTransformWarning,meshContextSplitT.current),
             { kind: 'action', label: 'Select all components', shortcut: '⌘A', onSelect: meshComponents.selectAll },
             { kind: 'action', label: 'Clear component selection', onSelect: meshComponents.clear },
-            { kind: 'separator' }, { kind: 'action', label: 'Layer mode', onSelect: () => onExitGeometryEdit?.() }]} />
+            { kind: 'separator' }, { kind: 'action', label: 'Exit Edit Mode', onSelect: exitGeometryEdit }]} />
         const handlers: CanvasMenuHandlers = {
           addLayer: menuHandlers?.addLayer,
           fitParent: menuHandlers?.fitParent,
@@ -2129,6 +2134,8 @@ export default function SceneCanvas({
         if (multiCount <= 1) items.unshift(...(target.spline && !target.booleanResultFor ? [{ kind: 'submenu' as const, label: 'Edit mode', items: (['point', 'edge', 'object'] as const).map(mode => ({ kind: 'action' as const, label: mode, onSelect: () => { splineEditController.enter(mode); onOpenSplineTools?.() } })) }] : []), ...splineDrawItems(target))
         if (multiCount <= 1 && target.type === 'mesh2d' && onEnterGeometryEdit) items.unshift({ kind: 'submenu', label: 'Edit mode',
           items: MESH_EDIT_LEVELS.map(({ mode, label, key }) => ({ kind: 'action', label, shortcut: key, onSelect: () => { onEnterGeometryEdit(mode); onOpenSplineTools?.() } })) })
+        if (geometrySessionActive && target.id === selectedLayerId)
+          items.unshift({ kind: 'action', label: 'Exit Edit Mode', onSelect: exitGeometryEdit })
         if (onAgentHandoff) items.unshift(agentHandoffMenu({
           layerIds: selectedLayerIds?.has(target.id) ? Array.from(selectedLayerIds) : [target.id],
           ...(ctxPointRef.current ? { point: ctxPointRef.current } : {}),
@@ -2148,6 +2155,7 @@ export default function SceneCanvas({
         const hasSel = !!selectedLayerId
         const close  = emptyCanvasCtx.close
         const items: import('./ui/ContextMenu').MenuItem[] = [
+          ...(geometrySessionActive ? [{ kind: 'action' as const, label: 'Exit Edit Mode', onSelect: exitGeometryEdit }] : []),
           ...(menuHandlers?.addLayer ? [...buildAddLayerMenu(menuHandlers.addLayer), { kind: 'separator' as const }] : []),
           { kind: 'action', label: 'Fit to View',   shortcut: 'F',   onSelect: () => { fitAll();         close() } },
           { kind: 'action', label: 'Fit Width',                       onSelect: () => { fitWidth();       close() } },
@@ -2178,7 +2186,7 @@ export default function SceneCanvas({
 
       {splineViewport.menu && splineSource?.spline && <SplineEditMenu x={splineViewport.menu.x} y={splineViewport.menu.y}
         target={splineViewport.menu.target} layer={splineSource} controller={splineEditController} getScene={editor.getScene}
-        dispatch={editor.dispatchCommand} warning={setTransformWarning} close={splineViewport.closeMenu} prefix={splineDrawItems(splineSource)} tools={splineToolActions}
+        dispatch={editor.dispatchCommand} warning={setTransformWarning} close={splineViewport.closeMenu} onExit={exitGeometryEdit} prefix={splineDrawItems(splineSource)} tools={splineToolActions}
         tangentClipboard={splineTangentClipboard} timeMs={timeMs} overrides={runtimeOverrides} disabled={hideEditorUI || motionEditing || arrayEditing} isTransactionActive={editor.isTransactionActive} />}
     </div>
     <ViewportStatusBar selectedName={selectedLayer?.name} count={measurementSelection.size} toolMode={toolMode}
