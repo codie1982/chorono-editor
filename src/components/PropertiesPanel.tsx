@@ -33,7 +33,7 @@ import type { ExternalTimelineTime } from '@/lib/evaluator'
 import ColorInput  from '@/components/inputs/ColorInput'
 import GradientInput from '@/components/inputs/GradientInput'
 import { findWireForProperty, formatParameterRef } from '@/lib/wiring/helpers'
-import { makeBakeMotionBlurCmd, makeUnbakeMotionBlurCmd } from '@/lib/editor/commands-motionblur'
+import { makeBakeMotionBlurCmd, makeUnbakeMotionBlurCmd, motionBlurBakeReason } from '@/lib/editor/commands-motionblur'
 import { DEFAULT_MOTION_BLUR } from '@/lib/defaults'
 import { syncTextLayerSize } from '@/lib/text/measureText'
 import { centerOrigin } from '@/lib/editor/layerTransforms'
@@ -1683,22 +1683,27 @@ export default function PropertiesPanel({
               </div>
               <div className="flex gap-1 flex-wrap pb-1.5">
                 {([
-                  ['blur',        '💧 Blur'],
-                  ['glow',        '✨ Glow'],
-                  ['shadow',      '⤵ Shadow'],
-                  ['innerShadow', '⌧ Inner Shadow'],
-                  ['innerGlow',   '◐ Inner Glow'],
-                  ['tint',        '🎨 Tint'],
-                  ['vignette',    '⊙ Vignette'],
-                ] as Array<[PluginEffectType, string]>).map(([type, label]) => (
+                  ['blur',        'Blur'],
+                  ['glow',        'Glow'],
+                  ['shadow',      'Shadow'],
+                  ['innerShadow', 'Inner Shadow'],
+                  ['innerGlow',   'Inner Glow'],
+                  ['tint',        'Tint'],
+                  ['vignette',    'Vignette'],
+                ] as Array<[PluginEffectType, string]>).map(([type, label], index) => (
                   <button
                     key={type}
                     onClick={() => update({
                       effectsChain: [...(layer.effectsChain ?? []), defaultEffectFor(type)],
                     })}
-                    className="px-1.5 py-1 text-[10px] rounded bg-gray-800 hover:bg-blue-600 text-gray-200 transition-colors"
+                    type="button" aria-label={`Add ${label}`} title={`Add ${label}`}
+                    className="grid h-16 w-16 justify-items-center content-center gap-0.5 rounded border border-slate-700 bg-slate-900 p-1 text-center text-[10px] leading-tight text-gray-200 hover:border-blue-400 focus-visible:outline focus-visible:outline-blue-300"
                   >
-                    + {label}
+                    <span aria-hidden="true" className="block h-8 w-8 rounded" style={{
+                      backgroundImage: 'url(/desktop/effect-atlas.png)', backgroundSize: '400% 200%',
+                      backgroundPosition: `${(index % 4) * 100 / 3}% ${index < 4 ? 0 : 100}%`,
+                    }} />
+                    {label}
                   </button>
                 ))}
               </div>
@@ -1930,6 +1935,9 @@ export default function PropertiesPanel({
             {/* ── Motion Blur ──────────────────────────────────────────── */}
             {(() => {
               const mb = layer.motionBlur
+              const bakeSource = getScene?.() ?? scene
+              const bakeReason = !bakeSource || !dispatchCommand ? 'Open the layer in the scene editor.'
+                : mb?.baked ? null : motionBlurBakeReason(bakeSource, layer)
               const updateMB = (patch: Partial<import('@/lib/types/effects').MotionBlurConfig>) =>
                 update({ motionBlur: { ...(mb ?? DEFAULT_MOTION_BLUR), ...patch } })
               return (
@@ -1939,6 +1947,8 @@ export default function PropertiesPanel({
                       <input
                         type="checkbox"
                         checked={mb?.enabled ?? false}
+                        disabled={mb?.baked}
+                        title={mb?.baked ? 'Clear the bake to change live Motion Blur' : undefined}
                         onChange={(e) => updateMB({ enabled: e.target.checked })}
                         className="accent-blue-500"
                       />
@@ -1962,17 +1972,17 @@ export default function PropertiesPanel({
                       <NumInput value={mb.velocityThreshold} min={0} max={50} step={0.1}
                         onChange={(v) => updateMB({ velocityThreshold: v })} />
                     </Field>
-                    {/* TODO: Bake system incomplete — time-shifted keyframe logic
-                        needs further testing before enabling. Re-enable once
-                        makeBakeMotionBlurCmd is verified end-to-end. */}
                     <div className="flex flex-col gap-1 pt-1">
-                      <button
-                        disabled
-                        title="Bake system coming soon"
-                        className="w-full px-2 py-1 text-[11px] bg-gray-700 text-gray-500 rounded cursor-not-allowed"
-                      >
-                        Bake Motion Blur (coming soon)
-                      </button>
+                      <button type="button" disabled={!!bakeReason} title={bakeReason ?? 'Create editable fading trail layers'}
+                        onClick={() => {
+                          const source = getScene?.() ?? scene
+                          if (!source || isTransactionActive?.()) return
+                          const command = mb.baked ? makeUnbakeMotionBlurCmd(source, layer.id) : makeBakeMotionBlurCmd(source, layer.id)
+                          if (command) dispatchCommand?.(command)
+                        }}
+                        className="w-full rounded border border-slate-600 bg-slate-800 px-2 py-1 text-xs hover:bg-slate-700 disabled:opacity-50"
+                      >{mb.baked ? 'Clear Motion Blur Bake' : 'Bake Motion Blur'}</button>
+                      {bakeReason && <p className="text-xs text-slate-400">{bakeReason}</p>}
                     </div>
                   </>)}
                 </Section>

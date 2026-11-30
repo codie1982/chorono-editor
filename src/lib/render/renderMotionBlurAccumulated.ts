@@ -42,7 +42,7 @@ export function renderMotionBlurAccumulated(
   output?: boolean,
 ): boolean {
   const mb = layer.motionBlur
-  if (!mb?.enabled || mb.baked) return false
+  if (!mb?.enabled || mb.baked || timeMs <= 0 || mb.maxOpacity <= 0) return false
 
   const intervalMs = mb.frameInterval > 0
     ? mb.frameInterval
@@ -66,31 +66,43 @@ export function renderMotionBlurAccumulated(
   // Shutter span matches the trail renderer; sample count is raised so the
   // average reads as a continuous smear rather than discrete echoes.
   const shutterMs   = Math.max(1, mb.trailCount) * intervalMs
-  const sampleCount = Math.min(32, Math.max(12, mb.trailCount * 4))
+  const sampleCount = Math.min(output ? 32 : 12, Math.max(12, mb.trailCount * 4))
+  // A live preview keeps the shutter, but bounds GPU uploads and clears.
+  // Raster output retains its requested backing and original sample count.
+  const previewScale = output ? 1 : Math.min(1, 720 / Math.max(compW, compH))
+  const sampleWidth = Math.max(1, Math.round(compW * previewScale))
+  const sampleHeight = Math.max(1, Math.round(compH * previewScale))
+  const sampleBacking: RenderBacking = { width: sampleWidth, height: sampleHeight,
+    scaleX: (backing?.scaleX ?? 1) * sampleWidth / compW, scaleY: (backing?.scaleY ?? 1) * sampleHeight / compH }
+  const samples = new Map<number, OverrideMap>([[prevTimeMs, prevOverrides]])
 
-  if (!gpuMotionBlur.begin(compW, compH, sampleCount)) return false   // GPU unavailable
+  if (!gpuMotionBlur.begin(sampleWidth, sampleHeight, sampleCount)) return false   // GPU unavailable
   let sample: CanvasSurfaceLease | undefined
   try {
     // Render samples with NORMAL compositing so blend-mode layers sample cleanly
     // onto the empty buffer; the real blend mode is applied at final composite.
     const sampleLayer: Layer = { ...layer, blendMode: 'source-over' as Layer['blendMode'] }
-    sample = renderSurfacePool.acquire(compW, compH)
+    sample = renderSurfacePool.acquire(sampleWidth, sampleHeight)
     const canvas = sample.canvas
     const sctx = sample.context
 
     for (let k = 0; k < sampleCount; k++) {
       const t = sampleCount > 1 ? k / (sampleCount - 1) : 0
       const sampleTimeMs    = Math.max(0, timeMs - shutterMs * t)
-      const sampleOverrides = evaluateSceneFrame(scene, sampleTimeMs, { paramValues }).overrides
+      let sampleOverrides = samples.get(sampleTimeMs)
+      if (!sampleOverrides) {
+        sampleOverrides = evaluateSceneFrame(scene, sampleTimeMs, { paramValues }).overrides
+        samples.set(sampleTimeMs, sampleOverrides)
+      }
 
       sctx.setTransform(1, 0, 0, 1, 0, 0)
-      sctx.clearRect(0, 0, compW, compH)
-      if (backing) sctx.scale(backing.scaleX, backing.scaleY)
+      sctx.clearRect(0, 0, sampleWidth, sampleHeight)
+      if (backing || previewScale < 1) sctx.scale(sampleBacking.scaleX, sampleBacking.scaleY)
       renderer.renderSingleLayer(sctx, sampleLayer, scene, assets, {
         overrides:   sampleOverrides,
         paramValues,
         timeMs:      sampleTimeMs,
-        backing, output,
+        backing: backing || previewScale < 1 ? sampleBacking : undefined, output,
       })
       gpuMotionBlur.addSample(canvas)
     }
