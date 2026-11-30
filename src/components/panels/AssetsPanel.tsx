@@ -1,8 +1,6 @@
 'use client'
 import { isProjectModelAsset, projectModelGroupAssets } from '@/lib/model3d/source/projectModelScenes'
 import { isTextureAsset, startTextureDrag } from './assets/textureAssetDrag'
-import { imageSheetLayout } from '@/lib/asset/imageDocument/output'
-import { buildSpriteGrid } from '@/lib/frameSequence/spriteGrid'
 import { AssetIndex } from '@/lib/asset/AssetIndex'
 import { imageSheetLayout } from '@/lib/asset/imageDocument/output'
 import { buildSpriteGrid } from '@/lib/frameSequence/spriteGrid'
@@ -304,7 +302,6 @@ export default function AssetsPanel({ scene, editor, onSelectLayer, onImportFile
               onDoubleClick={() => { if (a.type === 'image' || a.type === 'spriteSheet') onEditTexture?.(a) }}
               title={isTextureAsset(a) ? 'Drag onto a 2D mesh to assign its texture' : undefined}
               className="border border-gray-700 rounded overflow-hidden bg-gray-900/50 group hover:border-blue-500/60 transition-colors"
-              onDoubleClick={()=>{if(['image','spriteSheet'].includes(a.type))onEditTexture?.(a)}}
               onContextMenu={(e) => {
                 e.preventDefault()
                 setCtxAssetId(a.id)

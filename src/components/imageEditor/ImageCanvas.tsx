@@ -30,7 +30,7 @@ interface Gesture { pointer:number; source:ImageDocumentSnapshot; frame:string; 
  * is RAF-coalesced, independent of event frequency and ordinary scene history.
  * Native painting stays fixed-resolution; pan/zoom changes only CSS inspection. */
 export function ImageCanvas({store,frame,selected,target,tool,brush,tolerance,snap,images,zoom,onZoom,onion,maskView,onBusy,onError,clipboardShortcut,uvGuide,onComposite,disabled=false}:{store:ImageDocumentStore;frame:string;selected:string;target:'paint'|'mask';tool:ImageTool;brush:ImageBrushSettings;tolerance:number;snap:SnapSettings;images:ReadonlyMap<string,CanvasImageSource>;zoom:number;onZoom:(n:number)=>void;onion:boolean;maskView:boolean;onBusy:(b:boolean)=>void;onError:(s:string)=>void;clipboardShortcut:Ref<ImageClipboardShortcut>;uvGuide?:string;onComposite?:(canvas:HTMLCanvasElement)=>void;disabled?:boolean}){
-  const canvas=useRef<HTMLCanvasElement>(null),composite=useRef<HTMLCanvasElement>(null),gesture=useRef<Gesture|null>(null),raf=useRef<number|null>(null)
+  const canvas=useRef<HTMLCanvasElement>(null),composite=useRef<HTMLCanvasElement|null>(null),gesture=useRef<Gesture|null>(null),raf=useRef<number|null>(null)
   const [viewport,setViewport]=useState<HTMLDivElement|null>(null)
   const [selection,setSelection]=useState<ImageSelection|null>(null)
   const clipboardJob=useRef<AbortController|null>(null)
