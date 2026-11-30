@@ -997,7 +997,7 @@ async function exerciseProductionDesigns(application, page, profile, screenshot)
   await nav.getByRole('button', { name: 'Modeling', exact: true }).waitFor()
   const imports = page.getByRole('alert').filter({ hasText: 'Imported ' }).getByTitle('Dismiss')
   while (await imports.count()) await imports.last().click()
-  assert.deepEqual(await nav.getByRole('button').allTextContents(), ['Modeling', 'UV', 'Texture', 'Material', 'Animation', 'Export', 'Render'])
+  assert.deepEqual(await nav.locator(':scope > button').allTextContents(), ['Modeling', 'UV', 'Texture', 'Material', 'Animation', 'Simulation', 'Export', 'Render'])
   const pickChest = async () => {
     await page.getByRole('searchbox', { name: 'Search 3D scene' }).fill('Body / blue chest')
     await page.getByRole('treeitem', { name: 'Body / blue chest', exact: true }).click()
