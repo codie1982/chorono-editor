@@ -254,6 +254,9 @@ export function useDesktopProjects({ scene, documentSignal, getRevision, getHist
     changeAssetFolder: (operation: AssetFolderOperation) => api && project && canSwitch()
       ? run(async () => { await api.changeAssetFolder(project.key, operation); await refreshTree() })
       : Promise.resolve(false),
+    importAssetFiles: (destination: string, files: File[]) => api && project && canSwitch()
+      ? run(async () => { await api.importAssetFiles(project.key, destination, files); await refreshTree() })
+      : Promise.resolve(false),
     reveal: (path: string) => { if (api && project) void run(() => api.reveal(project.key, path)) },
     importAsset: (file: ProjectFile, onImport: (file: File) => unknown) => {
       if (api && project && canSwitch()) void run(async () => {

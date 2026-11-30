@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { once } from 'node:events'
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -6055,14 +6056,87 @@ async function addTimelineMediaFixtures(folder) {
   wave.writeUInt16LE(16, 34); wave.write('data', 36); wave.writeUInt32LE(2 * samples, 40)
   for (let i = 0; i < samples; i++) wave.writeInt16LE(Math.round(12000 * Math.sin(i * .31)), 44 + 2 * i)
   await Promise.all([
-    writeFile(join(folder, 'assets/videos/Timeline preview.webm'), video),
-    writeFile(join(folder, 'assets/audio/Timeline waveform.wav'), wave),
+    writeFile(join(folder, 'assets/raw/Timeline preview.webm'), video),
+    writeFile(join(folder, 'assets/raw/Timeline waveform.wav'), wave),
   ])
+}
+
+/** Check Finder-style file operations and canvas placement in a temporary folder project. */
+async function exerciseRawAssets(application, page, tree, folder, profile, screenshot) {
+  const raw = tree.getByRole('button', { name: 'Raw', exact: true })
+  assert.equal(await raw.locator('.desktop-project-icon').getAttribute('data-icon'), 'folder')
+  const source = join(profile, 'Raw card.png')
+  await writeFile(source, await readFile(join(root, 'public/desktop/chorono-icon.png')))
+  await raw.click({ button: 'right' })
+  const [picker] = await Promise.all([page.waitForEvent('filechooser'),
+    page.getByRole('menuitem', { name: 'Add files…', exact: true }).click()])
+  await picker.setFiles(source)
+  const card = tree.getByRole('button', { name: 'Raw card.png', exact: true })
+  await card.waitFor()
+  assert.equal(await card.locator('.desktop-project-icon').getAttribute('data-icon'), 'file')
+
+  const notes = join(profile, 'Raw notes.txt')
+  await writeFile(notes, 'Source notes')
+  const bounds = await raw.boundingBox()
+  const cdp = await page.context().newCDPSession(page)
+  const drag = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2,
+    data: { items: [], files: [notes], dragOperationsMask: 1 } }
+  try {
+    for (const type of ['dragEnter', 'dragOver', 'drop']) {
+      await cdp.send('Input.dispatchDragEvent', { ...drag, type })
+    }
+  } finally { await cdp.detach() }
+  await tree.getByRole('button', { name: 'Raw notes.txt', exact: true }).waitFor()
+
+  await card.press('Meta+c')
+  await raw.press('Meta+v')
+  const copy = tree.getByRole('button', { name: 'Raw card copy.png', exact: true })
+  await copy.press('F2')
+  const rename = page.getByRole('dialog', { name: 'Rename asset item' })
+  await rename.getByRole('textbox', { name: 'Name', exact: true }).fill('Delivery.png')
+  await rename.getByRole('button', { name: 'Rename', exact: true }).click()
+  const delivery = tree.getByRole('button', { name: 'Delivery.png', exact: true })
+  await delivery.waitFor()
+
+  await raw.click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'New Folder…', exact: true }).click()
+  const create = page.getByRole('dialog', { name: 'New asset folder' })
+  await create.getByRole('textbox', { name: 'Folder name' }).fill('Sources')
+  await create.getByRole('button', { name: 'Create folder' }).click()
+  await create.waitFor({ state: 'hidden' })
+  const sources = tree.getByRole('button', { name: 'Sources', exact: true })
+  await card.press('Meta+x')
+  await tree.locator('button[title="assets/raw/Raw card.png"][data-project-cut="true"]').waitFor()
+  await sources.press('Meta+v')
+  const moved = tree.locator('button[title="assets/raw/Sources/Raw card.png"]')
+  await moved.waitFor()
+  await delivery.dragTo(sources)
+  await tree.locator('button[title="assets/raw/Sources/Delivery.png"]').waitFor()
+  assert.deepEqual((await readdir(join(folder, 'assets/raw'))).sort(), ['Raw notes.txt', 'Sources', 'Timeline preview.webm', 'Timeline waveform.wav'])
+  await application.evaluate(({ shell }) => {
+    const original = shell.showItemInFolder
+    shell.showItemInFolder = filename => {
+      shell.showItemInFolder = original
+      globalThis.choronoSmokeRevealed = filename
+    }
+  })
+  await moved.click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Show in Finder', exact: true }).click()
+  assert.equal(await application.evaluate(() => globalThis.choronoSmokeRevealed), join(folder, 'assets/raw/Sources/Raw card.png'))
+
+  if (screenshot) {
+    await moved.click({ button: 'right' })
+    await page.screenshot({ path: join(desktopOutput, 'project-asset-menu.png') })
+    await page.keyboard.press('Escape')
+  }
+  const viewport = page.getByTestId('canvas-viewport')
+  await moved.dragTo(viewport)
 }
 
 /** Exercise the native directory picker, saved source, asset mirror,
  * checkpoint and outputs. The sandbox uses the same IPC as the real UI. */
 async function exerciseFolderProject(application, page, profile, screenshot) {
+  const extraScreenshots = screenshot && !process.argv.includes('--asset-library')
   const home = page.getByRole('navigation', { name: 'Editor mode' }).getByRole('button', { name: 'Home' })
   await home.click()
   const center = page.getByRole('dialog', { name: 'Chorono Projects' })
@@ -6079,9 +6153,12 @@ async function exerciseFolderProject(application, page, profile, screenshot) {
   await center.getByRole('button', { name: 'Choose Folder…' }).click()
   await center.getByText(destination, { exact: true }).waitFor()
   await center.getByRole('textbox', { name: 'Project name', exact: true }).fill('Untitled Project')
-  page.once('dialog', dialog => dialog.accept())
-  await center.getByRole('button', { name: 'Create Project', exact: true }).click()
-  await center.waitFor({ state: 'hidden' })
+  const acceptReplacement = dialog => dialog.accept()
+  page.on('dialog', acceptReplacement)
+  try {
+    await center.getByRole('button', { name: 'Create Project', exact: true }).click()
+    await center.waitFor({ state: 'hidden' })
+  } finally { page.off('dialog', acceptReplacement) }
   await page.getByRole('list', { name: 'Project 2D viewports' }).getByRole('button', { name: 'Untitled Project', exact: true }).click()
   const tree = page.getByRole('region', { name: 'Project tree' })
   await tree.getByRole('button', { name: 'main.chorono.json', exact: true }).waitFor()
@@ -6101,6 +6178,10 @@ async function exerciseFolderProject(application, page, profile, screenshot) {
   await filter.selectOption('Images')
   await page.getByRole('searchbox', { name: 'Search assets' }).fill('chorono')
   await page.getByText('chorono-icon.png', { exact: true }).waitFor()
+  await page.getByRole('tab', { name: 'Project', exact: true }).click()
+  const projectImages = tree.getByTitle('assets/2d/images', { exact: true })
+  if (await projectImages.getAttribute('aria-expanded') !== 'true') await projectImages.click()
+  await tree.getByRole('button', { name: 'chorono-icon.png', exact: true }).dragTo(page.getByTestId('canvas-viewport'))
   await chooseCommand(page, 'File', 'Save Project Version')
   const versions = join(folder, 'versions')
   for (let count = 0; count < 60 && !(await readdir(versions)).length; count++) await delay(100)
@@ -6108,6 +6189,7 @@ async function exerciseFolderProject(application, page, profile, screenshot) {
   assert.ok(version)
   const stored = JSON.parse(await readFile(join(versions, version), 'utf8'))
   assert.equal(stored.assets.length, 1)
+  assert.equal(stored.layers.filter(layer => layer.type === 'image' && layer.image.assetId === stored.assets[0].id).length, 2)
   const png = await readdir(join(folder, 'assets/images'))
   assert.match(png[0], /^chorono-icon-.*[.]png$/)
   assert.deepEqual(await readFile(join(folder, 'assets/images', png[0])), await readFile(join(root, 'public/desktop/chorono-icon.png')))
@@ -6122,16 +6204,16 @@ async function exerciseFolderProject(application, page, profile, screenshot) {
 
   await addTimelineMediaFixtures(folder)
   await page.getByRole('tab', { name: 'Project', exact: true }).click()
-  await tree.getByRole('button', { name: 'Refresh', exact: true }).click()
-  await tree.getByRole('button', { name: 'videos', exact: true }).click()
+  await tree.getByRole('button', { name: 'Project actions', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Refresh assets', exact: true }).click()
   await page.getByTitle('View / fit options').click()
   await page.getByRole('button', { name: /^Fit to view/ }).click()
   const viewport = page.getByTestId('canvas-viewport')
+  await exerciseRawAssets(application, page, tree, folder, profile, screenshot)
   await tree.getByRole('button', { name: 'Timeline preview.webm', exact: true }).dragTo(viewport)
   const video = page.locator('[data-video-preview] video')
   await video.waitFor()
   await page.waitForFunction(() => document.querySelector('[data-video-preview] video')?.readyState >= 2)
-  await tree.getByRole('button', { name: 'audio', exact: true }).click()
   await tree.getByRole('button', { name: 'Timeline waveform.wav', exact: true }).dragTo(viewport)
   await page.waitForFunction(() => {
     const waveform = document.querySelector('[aria-label="Audio waveform"] canvas')
@@ -6143,7 +6225,7 @@ async function exerciseFolderProject(application, page, profile, screenshot) {
     }
     return false
   })
-  if (screenshot) {
+  if (extraScreenshots) {
     await page.locator('[data-layer-timeline]').screenshot({ path: join(root, 'build/desktop/layer-timeline-smoke.png') })
   }
   await page.getByRole('textbox', { name: 'Composition name' }).fill('Before restore')
@@ -6154,10 +6236,12 @@ async function exerciseFolderProject(application, page, profile, screenshot) {
   const videoLayer = mediaScene.layers.find(layer => layer.type === 'video')
   assert.ok(videoLayer?.transform.x > 400 && videoLayer.transform.y > 250)
   assert.ok(mediaScene.layers.some(layer => layer.type === 'audio'))
+  const rawImage = mediaScene.assets.find(asset => asset.name === 'Raw card.png')
+  assert.ok(rawImage && mediaScene.layers.some(layer => layer.type === 'image' && layer.image.assetId === rawImage.id))
   await page.getByRole('tab', { name: 'Project', exact: true }).click()
   await tree.getByRole('button', { name: 'versions', exact: true }).click()
   await tree.getByRole('button', { name: version, exact: true }).click()
-  if (screenshot) {
+  if (extraScreenshots) {
     await tree.getByRole('button', { name: 'Images', exact: true }).first().click()
     await tree.getByRole('button', { name: 'output', exact: true }).click()
     await tree.getByRole('button', { name: 'render', exact: true }).click()
@@ -6167,7 +6251,8 @@ async function exerciseFolderProject(application, page, profile, screenshot) {
     await page.screenshot({ path: join(root, 'build/desktop/project-tree-smoke.png') })
   }
   page.once('dialog', dialog => dialog.accept())
-  await tree.getByRole('button', { name: 'Open Version', exact: true }).click()
+  await tree.getByRole('button', { name: version, exact: true }).click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Open Version', exact: true }).click()
   await page.waitForFunction(() => document.querySelector('[aria-label="Composition name"]')?.value === 'Untitled Project')
   assert.equal(JSON.parse(await readFile(content, 'utf8')).composition.id, 'Before restore')
   await chooseCommand(page, 'File', 'Save Project')
@@ -6184,12 +6269,16 @@ async function exerciseFolderProject(application, page, profile, screenshot) {
   await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
 
   await tree.getByRole('button', { name: 'Expand Folder studio', exact: true }).click()
-  await tree.locator('[data-project-model-group="textures"]').click()
-  const addExisting = tree.getByRole('combobox', { name: 'Add existing project asset' })
-  await addExisting.selectOption({ label: 'chorono-icon.png' })
+  const textures = tree.locator('[data-project-model-group="textures"]')
+  if (await textures.getAttribute('aria-expanded') !== 'true') await textures.click()
+  await textures.click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Add from project…', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'chorono-icon.png', exact: true }).click()
   await tree.getByRole('button', { name: 'chorono-icon.png', exact: true }).waitFor()
-  await tree.locator('[data-project-model-group="images"]').click()
-  const [folderAssetPicker] = await Promise.all([page.waitForEvent('filechooser'), tree.getByRole('button', { name: 'Add files…', exact: true }).click()])
+  const images = tree.locator('[data-project-model-group="images"]')
+  if (await images.getAttribute('aria-expanded') !== 'true') await images.click()
+  await images.click({ button: 'right' })
+  const [folderAssetPicker] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('menuitem', { name: 'Add files…', exact: true }).click()])
   await folderAssetPicker.setFiles({
     name: 'studio-reference.png',
     mimeType: 'image/png',
@@ -6207,10 +6296,11 @@ async function exerciseFolderProject(application, page, profile, screenshot) {
   const modelFiles = join(folder, 'assets', 'scenes', '3d')
   const [sceneDirectory] = await readdir(modelFiles)
   const path = join(modelFiles, sceneDirectory)
-  assert.deepEqual((await readdir(path)).sort(), ['images', 'index.chorono.json', 'models', 'scene.chorono.json', 'textures'])
+  const entries = await readdir(path)
+  for (const name of ['images', 'index.chorono.json', 'models', 'scene.chorono.json', 'textures']) assert.ok(entries.includes(name), name)
   assert.match((await readdir(join(path, 'images')))[0], /^studio-reference-.*[.]png$/)
   assert.match((await readdir(join(path, 'textures')))[0], /^chorono-icon-.*[.]png$/)
-  if (screenshot) {
+  if (extraScreenshots) {
     await tree.locator('[data-project-model-group="models"]').click()
     const notices = page.getByTitle('Dismiss', { exact: true })
     for (let count = 0; count < 20 && await notices.count(); count++) {
@@ -6873,6 +6963,23 @@ async function smoke() {
     }
 
     await page.getByRole('button', { name: 'Open editor', exact: true }).click()
+    if (process.argv.includes('--asset-library')) {
+      const fixture = application
+      try {
+        await exerciseFolderProject(fixture, page, profile, process.argv.includes('--screenshot'))
+      } finally {
+        // The profile is disposable. Exit it after disk assertions even when
+        // Chromium's recovery guard is still holding the window open.
+        application = undefined
+        const child = fixture.process()
+        if (child.exitCode === null && child.signalCode === null) {
+          const exited = once(child, 'exit')
+          await fixture.evaluate(({ app }) => { setImmediate(() => app.exit(0)) }).catch(() => undefined)
+          await exited
+        }
+      }
+      return
+    }
     if (process.argv.includes('--render-3d')) {
       await exerciseRenderProduction(application, page, profile)
       return

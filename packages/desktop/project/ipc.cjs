@@ -44,6 +44,7 @@ function registerProjects({ window, origin, profile, documents }) {
     revealProject: async key => shell.showItemInFolder(await store.revealProject(key)),
     tree: key => store.tree(key),
     changeAssetFolder: (key, operation) => store.changeAssetFolder(key, operation),
+    importAssetFiles: (key, destination, paths) => store.importAssetFiles(key, destination, paths),
     readVersion: (key, relative) => store.readVersion(key, relative),
     readAsset: (key, relative) => store.readAsset(key, relative),
     reveal: (key, relative) => shell.showItemInFolder(store.reveal(key, relative)),

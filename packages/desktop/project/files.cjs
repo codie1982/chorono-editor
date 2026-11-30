@@ -8,7 +8,7 @@ const MANIFEST = 'project.chorono.json'
 const SCENE = 'content/main.chorono.json'
 const FOLDERS = [
   'content', 'assets', 'assets/images', 'assets/videos', 'assets/audio', 'assets/models',
-  'assets/fonts', 'assets/other', 'assets/textures', 'scenes', 'output', 'output/render', 'runtime', 'versions',
+  'assets/fonts', 'assets/other', 'assets/textures', 'assets/raw', 'scenes', 'output', 'output/render', 'runtime', 'versions',
 ]
 const TYPES = {
   image: 'images', video: 'videos', audio: 'audio', model3d: 'models',

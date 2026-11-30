@@ -2,9 +2,7 @@
 import { isProjectModelAsset, projectModelGroupAssets } from '@/lib/model3d/source/projectModelScenes'
 import { isTextureAsset, startTextureDrag } from './assets/textureAssetDrag'
 import { AssetIndex } from '@/lib/asset/AssetIndex'
-import { imageSheetLayout } from '@/lib/asset/imageDocument/output'
-import { buildSpriteGrid } from '@/lib/frameSequence/spriteGrid'
-import { newModelLayer } from '@/lib/model3d/source/modelDefaults'
+import { assetToLayer } from '@/lib/asset/assetToLayer'
 import { DocumentationHelp } from '@/components/help/DocumentationHelp'
 // ── AssetsPanel ───────────────────────────────────────────────────────────────
 // Browse all uploaded image / video / audio assets in the scene. Each row
@@ -21,9 +19,6 @@ import { DocumentationHelp } from '@/components/help/DocumentationHelp'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ChronoScene, Asset, AssetType } from '@/lib/types'
 import type { EditorStateReturn } from '@/app/hooks/useEditorState'
-import {
-  newImageLayer, newVideoLayer, newAudioLayer,
-} from '@/lib/defaults'
 import { makeAddLayerCmd, makeDeleteLayerCmd } from '@/lib/editor/commands-layer'
 import { makeAddAudioClipCmd } from '@/lib/editor/commands-audio'
 import { makeBatchCmd } from '@/lib/editor/commands-batch'
@@ -126,24 +121,11 @@ export default function AssetsPanel({ scene, editor, onSelectLayer, onImportFile
 
   // ── Add layer from an existing asset ────────────────────────────────────
   const addLayerFromAsset = (a: Asset) => {
-    let layer
-    switch (a.type) {
-      case 'model3d': layer = newModelLayer(`model3d_${crypto.randomUUID()}`, a.id, a.name); break
-      case 'spriteSheet': {
-        if (!a.editableImage) { toast.warning('Open the sprite-sheet import to choose its frame grid.'); return }
-        const source = a.editableImage, layout = imageSheetLayout(source)
-        layer = { ...newImageLayer(a.id, source.width, source.height), type: 'frameSequence' as const, image: undefined,
-          frameSequence: buildSpriteGrid(a.id, { imageWidth: layout.width, imageHeight: layout.height, columns: layout.columns, rows: layout.rows,
-            frameCount: source.frames.length, fps: source.fps }) }
-        break
-      }
-      case 'image': layer = newImageLayer(a.id, a.width ?? 200, a.height ?? 150); break
-      case 'video': layer = newVideoLayer(a.id, a.width ?? 320, a.height ?? 180, a.durationMs); break
-      case 'audio': layer = newAudioLayer(a.id, a.durationMs); break
-      default: {
-        toast.error(`Cannot add layer for asset type: ${a.type}`)
-        return
-      }
+    const layer = assetToLayer(a)
+    if (!layer) {
+      if (a.type === 'spriteSheet') toast.warning('Open the sprite-sheet import to choose its frame grid.')
+      else toast.error(`Cannot add layer for asset type: ${a.type}`)
+      return
     }
     editor.dispatchCommand(a.type === 'audio'
       ? makeAddAudioClipCmd(a, { layer, timelineId: selectedTimelineId ?? undefined, startMs: currentTimeMs })

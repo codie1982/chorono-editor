@@ -1,4 +1,4 @@
-const { contextBridge, ipcRenderer } = require('electron')
+const { contextBridge, ipcRenderer, webUtils } = require('electron')
 
 // Keep desktop detection compatible with the editor and detached panels.
 contextBridge.exposeInMainWorld('choronoDesktop', true)
@@ -28,6 +28,8 @@ contextBridge.exposeInMainWorld('choronoProjects', {
   revealProject: key => ipcRenderer.invoke('chorono:projects', 'revealProject', key),
   tree: key => ipcRenderer.invoke('chorono:projects', 'tree', key),
   changeAssetFolder: (key, operation) => ipcRenderer.invoke('chorono:projects', 'changeAssetFolder', key, operation),
+  importAssetFiles: (key, destination, files) => ipcRenderer.invoke('chorono:projects', 'importAssetFiles', key,
+    destination, files.map(file => webUtils.getPathForFile(file))),
   readVersion: (key, path) => ipcRenderer.invoke('chorono:projects', 'readVersion', key, path),
   readAsset: (key, path) => ipcRenderer.invoke('chorono:projects', 'readAsset', key, path),
   reveal: (key, path) => ipcRenderer.invoke('chorono:projects', 'reveal', key, path),

@@ -306,6 +306,8 @@ details[open] > .toolbar-menu-summary::after { transform: rotate(45deg); }
 [data-timeline-drop='after'] { box-shadow: inset 0 -2px var(--desktop-focus); }
 [data-timeline-drop='into'] { box-shadow: inset 0 0 0 2px var(--desktop-focus); }
 .desktop-project-tree-row[draggable='true'] { cursor: grab; }
+.desktop-project-tree-row[data-project-cut='true'] .desktop-project-label { opacity: .55; }
+.desktop-project-tree-row[data-project-drop-target='true'] { background: var(--desktop-raised); outline: 1px solid var(--desktop-focus); outline-offset: -1px; }
 
 .desktop-model-project {
   display: flex;

@@ -16,7 +16,12 @@ Project ağacının başlığındaki veya Recent Projects kartındaki sağ tık 
 
 ## Asset Tree ve sahne dosyaları
 
-**Assets → Asset Tree**, Project panelindeki `assets` ağacına gider. **2D Mode** ve **3D Mode** kendi medya türlerini ve sahnelerini ayrı gösterir. İki modun da kullandığı varlık iki listede görünür ve kayıtlı kaynağını paylaşır. Elle düzenlenen klasörler `assets/2d/` ve `assets/3d/` altında yer alır. Klasör ve dosyaları sağ tıktaki **New Folder…**, **Move to Folder…** ve **Merge into Folder…** işlemleriyle düzenleyin. Birleştirme, dosya adı çakışması varsa taşıma başlamadan durur. **2D Scenes** ve **3D Scenes** altında bir sahneyi veya altındaki `scene.chorono.json` dosyasını çift tıklayarak ya da Enter ile açabilirsiniz. Sahne, klasör ve medya türleri kendi ikonlarıyla gösterilir. **Filter assets…** adla arar ve sonuçların üst klasörlerini görünür tutar. Sağ tık veya Shift+F10, satırın açma, adlandırma, Finder ve yol kopyalama gibi uygun komutlarını gösterir. Seçili öğenin projeye göre yolu panelin altında görünür. **Show in Finder** seçili sahnenin dosyasını gösterir.
+**Assets → Asset Tree**, Project panelindeki `assets` ağacına gider. **Raw**, her iki modun ortak kaynak klasörüdür ve yeni klasör projelerinde `assets/raw` olarak açılır. Finder’dan dosya veya klasörleri Raw’a bırakın ya da sağ tıktaki **Add files…** komutunu kullanın. **2D Mode** ve **3D Mode** kendi medya türlerini ve sahnelerini gösterir. İki modun kullandığı bir varlık kayıtlı kaynağını paylaşır.
+
+Bir dosya veya klasörü **Show in Finder** ile bulun. Kullanıcı dosyalarını ve klasörlerini **Cut**, **Copy** ve **Paste** ile proje içinde düzenleyin. Klavye kısayolları ⌘X, ⌘C ve ⌘V’dir. F2 veya **Rename…** adı değiştirir. Bir öğeyi başka klasöre sürüklemek taşır, Option ile sürüklemek kopyalar. Ad çakışmasında dosyanın üzerine yazılmaz. Kayıtlı sahnelerin ürettiği medya kopyalarının yolları korunur.
+
+Raw veya medya grubundaki desteklenen görüntü, ses ve video dosyalarını 2D Canvas’a sürükleyerek sahneye ekleyin. Görüntü ve video bırakılan konuma, ses ise etkin zaman çizelgesinin oynatma konumuna eklenir. Projeye önceden alınmış görüntü, ses ve videoyu sürüklemek mevcut varlığın yeni bir katmanını oluşturur. **2D Scenes** ve **3D Scenes** altında sahneyi veya kaynak dosyasını çift tıklayarak ya da Enter ile açın. Sağ tık ve Shift+F10 satır komutlarını gösterir. Seçili öğenin yolu panelin altında görünür.
+
 
 Klasör projesi kaydedildiğinde her sahnenin kaynak dosyası kendi dizinine yazılır.
 
@@ -47,6 +52,8 @@ Masaüstü ana planındaki D1 taşınabilir proje yaşam döngüsünü kapsar. �
 30 Kasım 2026 · `codex/editor-v0.6.6`. Birleşik Vitest koşusunda 668 dosyada 4.637 test, native klasör yönetiminde üç test geçti. Uzun süren mevcut 3D varlık testi için tam koşu dört worker ve 15 saniye test zaman aşımıyla çalıştırıldı. MCP ve Next üretim derlemeleri tamamlandı. Paketli macOS deneyi iki sahne oluşturdu, ilkinde timeline anahtarı yazdı, ikincisinde Geri Al uyguladı ve klasör projesini sürüm olarak kaydetti. Yeni bir uygulama profiliyle diskteki projeyi açıp ikinci sahnede Yinele, ilk sahnede Enter ile geçiş ve inaktif sahnede F2 ile adlandırma doğrulandı.
 
 Odaklı paket testi `npm run desktop:smoke -- --2d-scenes` ile çalıştırılır.
+
+30 Kasım 2026 · `codex/editor-v0.6.0` Asset Tree kabulü. 5.124 editör testi ve altı native proje testi geçti. MCP ve macOS ARM64 üretim paketleri derlendi. `npm run desktop:smoke -- --asset-library` yeni projede Finder kaynaklı dosya bırakmayı, aynı klasöre kopyalamayı, kes/yapıştırı, F2 ile adlandırmayı, klasöre sürüklemeyi ve Finder yolunu doğruladı. Raw’dan görüntü, ses ve video Canvas’a eklendi. Önceden eklenen görüntüyü yeniden sürüklemek aynı varlığı iki katmanda kullandı. Sürüm geri yükleme, 3D grubuna varlık ekleme ve `--2d-scenes` senaryosu da geçti.
 
 30 Kasım 2026 · Sahne konumu kabulünde `Opening` 1167 ms ve `Ending` 67 ms konumlarına geçişte geri döndü (Timeline'da yuvarlanmış değerler). Etkin sahne 100 ms'de kaydedildi. Paketli uygulama temiz bir profilde kaydı açtığında 100 ms ve 1167 ms konumlarını geri yükledi; Geri Al, Yinele ve sahne adı değişikliği de doğrulandı. Saat testi süresi farklı belgeler, tek sahne testi kaldırılan timeline, yerel kurtarma testi iki sahnenin konumları için kabul sağladı. 669 dosyada 4.639 test, üç native klasör testi, MCP ve macOS üretim derlemeleri tamamlandı.
 

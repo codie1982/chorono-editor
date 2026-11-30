@@ -246,3 +246,52 @@ test('mode lists and folder operations preserve portable references and prevent 
     assert.equal((await fs.stat(project.folder)).isDirectory(), true)
   } finally { await fs.rm(root, { recursive: true, force: true }) }
 })
+
+test('Raw folders allow safe file copy, rename, import and move without breaking mirrors', async () => {
+  const root = await fs.mkdtemp(join(tmpdir(), 'chorono-raw-assets-'))
+  try {
+    const profile = await fs.realpath(root)
+    const store = new ProjectStore(profile, profile)
+    const source = { composition: { id: 'Raw' }, layers: [], timelines: [],
+      assets: [{ id: 'saved', type: 'image', name: 'saved.png', url: 'data:image/png;base64,c2F2ZWQ=' }] }
+    const { project } = await store.create({ name: 'Raw', scene: JSON.stringify(source), custom: false })
+    let key = project.key
+    store.activate(key)
+    const folder = project.folder
+    const listRaw = async () => (await store.tree(key)).find(file => file.name === 'assets').children.find(file => file.name === 'raw')
+    assert.equal((await listRaw()).assetLocation, 'root')
+    await fs.rmdir(join(folder, 'assets/raw'))
+    const reopened = await store.openFolder(folder)
+    key = reopened.project.key
+    store.activate(key)
+    assert.equal((await listRaw()).assetLocation, 'root')
+
+    const external = join(profile, 'reference.png')
+    await fs.writeFile(external, 'art')
+    await store.importAssetFiles(key, 'assets/raw', [external])
+    assert.deepEqual((await listRaw()).children.map(file => file.assetLocation), ['entry'])
+    assert.equal(await fs.readFile(external, 'utf8'), 'art')
+    const run = operation => store.changeAssetFolder(key, operation)
+    await run({ kind: 'copy', source: 'assets/raw/reference.png', destination: 'assets/raw' })
+    await run({ kind: 'rename', source: 'assets/raw/reference copy.png', name: 'REFERENCE copy.png' })
+    assert.ok((await fs.readdir(join(folder, 'assets/raw'))).includes('REFERENCE copy.png'))
+    await run({ kind: 'create', destination: 'assets/raw', name: 'Source' })
+    await run({ kind: 'move', source: 'assets/raw/reference.png', destination: 'assets/raw/Source' })
+    await run({ kind: 'copy', source: 'assets/raw/Source', destination: 'assets/2d/images' })
+    assert.equal(Buffer.from(await store.readAsset(key, 'assets/2d/images/Source/reference.png')).toString(), 'art')
+    await assert.rejects(run({ kind: 'rename', source: 'assets/raw/REFERENCE copy.png', name: 'Source' }), { code: 'EEXIST' })
+    const mirror = (await fs.readdir(join(folder, 'assets/images')))[0]
+    await assert.rejects(run({ kind: 'move', source: 'assets/images/' + mirror, destination: 'assets/raw' }), /custom asset/)
+    assert.equal(await fs.readFile(join(folder, 'assets/images', mirror), 'utf8'), 'saved')
+    await fs.symlink(external, join(folder, 'assets/raw/Source/linked.png'))
+    await assert.rejects(run({ kind: 'copy', source: 'assets/raw/Source', destination: 'assets/3d/images' }), /regular files/)
+    assert.deepEqual(await fs.readdir(join(folder, 'assets/3d/images')), [])
+    const nativeFolder = join(profile, 'Raw bundle')
+    await fs.mkdir(nativeFolder)
+    await fs.writeFile(join(nativeFolder, 'notes.txt'), 'notes')
+    await assert.rejects(store.importAssetFiles(key, 'assets/raw', [nativeFolder, nativeFolder]), /already exists/)
+    assert.ok(!(await fs.readdir(join(folder, 'assets/raw'))).includes('Raw bundle'))
+    await store.importAssetFiles(key, 'assets/raw', [nativeFolder])
+    assert.equal(await fs.readFile(join(folder, 'assets/raw/Raw bundle/notes.txt'), 'utf8'), 'notes')
+  } finally { await fs.rm(root, { recursive: true, force: true }) }
+})

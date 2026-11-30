@@ -2,10 +2,10 @@ const fs = require('node:fs')
 const io = require('node:fs/promises')
 const path = require('node:path')
 const { createHash, randomUUID } = require('node:crypto')
-const { MANIFEST, SCENE, FOLDERS, SCENE_LIMIT, projectPath, readBounded, writeAtomic, parseScene, safeName, listTree } = require('./files.cjs')
+const { MANIFEST, SCENE, FOLDERS, SCENE_LIMIT, projectPath, readBounded, writeAtomic, parseScene, safeName, listTree, ensureProjectDirectory } = require('./files.cjs')
 
 const { mirrorProjectScenes, identifySceneFolders, isSceneAssetPath, describeProjectViewports, readProjectPreview } = require('./scenes.cjs')
-const { ensureModeFolders, attachModeAssets, changeAssetFolder } = require('./assetFolders.cjs')
+const { ensureModeFolders, attachModeAssets, describeAssetLocations, changeAssetFolder, importAssetFiles } = require('./assetFolders.cjs')
 const { generateProjectName } = require('./projectNames.cjs')
 const { RenderEnvironments } = require('./renderEnvironments.cjs')
 
@@ -114,6 +114,8 @@ class ProjectStore {
     const root = await io.realpath(folder)
     const manifest = await this.#manifest(root)
     const scene = (await readBounded(projectPath(root, SCENE), SCENE_LIMIT)).toString('utf8')
+    // Older projects can still be opened from a read-only volume.
+    await ensureProjectDirectory(root, 'assets/raw').catch(() => undefined)
     return { project: await this.#remember(root, manifest), scene }
   }
 
@@ -262,15 +264,21 @@ class ProjectStore {
     const root = this.#root(key)
     const tree = await listTree(root, [MANIFEST, 'content', 'assets', 'scenes', 'output', 'runtime', 'versions'])
     await attachModeAssets(root, tree.find(item => item.path === 'assets'))
-    return identifySceneFolders(root, tree)
+    const files = await identifySceneFolders(root, tree)
+    describeAssetLocations(files)
+    return files
   }
 
-  /** The active project alone can change its editable mode folders. Existing
-   * projects materialize the mode categories on their first folder operation. */
+  /** Edit folders and files only inside the active project's media library. */
   async changeAssetFolder(key, operation) {
     const root = this.#root(key)
     await ensureModeFolders(root)
     await changeAssetFolder(root, operation)
+  }
+
+  /** Copy native picker or drag sources into the active project's asset folder. */
+  async importAssetFiles(key, destination, paths) {
+    await importAssetFiles(this.#root(key), destination, paths)
   }
 
   reveal(key, relative) { return projectPath(this.#root(key), relative) }

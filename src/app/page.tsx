@@ -111,7 +111,9 @@ import { makeSetSubtreeFlagCmd } from '@/lib/editor/branches/SubtreeCommands'
 import { buildSceneExplorerMenu, type SceneExplorerMenuHandlers } from '@/components/sceneExplorer/buildSceneExplorerMenu'
 import { agentHandoffMenu } from '@/components/agentHandoff/menu'
 import type { TimelineLayerEditing } from '@/components/timeline/TimelineLayerEditing'
-import { findProjectAsset } from '@/components/desktop/projectAssetDrag'
+import { canPlaceProjectMedia, findProjectAsset } from '@/components/desktop/projectAssetDrag'
+import { assetToLayer } from '@/lib/asset/assetToLayer'
+import { makeAddAudioClipCmd } from '@/lib/editor/commands-audio'
 import { migrateDesktopLayerDock } from '@/components/dock/migrateDockLayout'
 import SceneExplorerPanel from '@/components/sceneExplorer/SceneExplorerPanel'
 import SceneCanvas     from '@/components/SceneCanvas'
@@ -1944,10 +1946,27 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
       catch (error) { toast.warning('Could not update the scene folder', { detail: (error as Error).message }) }
     },
   }
+  /** Add a project media layer by reference. Visual drops use composition
+   * pixels; audio clips use the active timeline's local playhead in ms. */
+  const placeProjectMedia = (asset: TextureSourceAsset, point?: { x: number; y: number }) => {
+    if (projectSceneCommandsBlocked || editor.isTransactionActive() || !canPlaceProjectMedia(asset)) return
+    const layer = assetToLayer(asset)
+    if (!layer) return
+    layer.name = asset.name
+    if (layer.type === 'audio') {
+      dispatchCommand(makeAddAudioClipCmd(asset, { layer, timelineId: selectedTlId || undefined, startMs: timelineAuthoring.localTimeMs }))
+    } else {
+      if (point) layer.transform = { ...layer.transform, ...point }
+      const add = makeAddLayerCmd(layer)
+      const timeline = editor.getScene().timelines.find(item => item.id === selectedTlId)
+      dispatchCommand(timeline?.layerIds ? makeBatchCmd(add.label, [add, makeAddLayerToTimelineCmd(timeline.id, layer.id)]) : add)
+    }
+    selectLayer(layer.id)
+  }
   /** Reuse the Project organizer in the dock, Modeling hub and draft drawer. */
   const renderDesktopProjectTree = (onClose?: () => void) => <ProjectTree key={sessionIdentity.id} projects={projects}
     scene={editor.committedScene} sceneActions={sceneActions} scenes2D={scenes2D} onImport={graphicsOpen && !detail.session ? importAnyFile : undefined}
-    onEditTexture={openProjectTexture} onHome={() => showProjectCenter()} onClose={onClose} active3D={detail.session?.projectModel ? detail.session.layer.id : undefined} />
+    onPlaceMedia={graphicsOpen && !detail.session ? placeProjectMedia : undefined} onEditTexture={openProjectTexture} onHome={() => showProjectCenter()} onClose={onClose} active3D={detail.session?.projectModel ? detail.session.layer.id : undefined} />
   const importDesktopModel = () => openDocumentFilePicker({ accept: '.glb,.gltf', getDocumentSignal: editor.getDocumentSignal,
     onFiles: files => { void openDesktopModel(files[0]) } })
   const [modelTransferStatus, setModelTransferStatus] = useState('')
@@ -2326,6 +2345,11 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
                     arrayAuthoring={arrayAuthoring}
                     onProjectAssetDrop={desktop ? (item, point) => {
                       if (item.projectKey !== projects.project?.key) return
+                      if ('assetId' in item) {
+                        const asset = editor.getCommittedScene().assets.find(source => source.id === item.assetId)
+                        if (asset) placeProjectMedia(asset, point)
+                        return
+                      }
                       const file = findProjectAsset(projects.tree, item.path)
                       if (file) projects.importAsset(file, media => importAnyFile(media, {
                         viewportDrop: point, timelineId: selectedTlId || undefined, startMs: timelineAuthoring.localTimeMs,

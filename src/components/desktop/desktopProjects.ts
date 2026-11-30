@@ -15,6 +15,7 @@ export interface ProjectFile {
   name: string
   path: string
   children?: ProjectFile[]
+  assetLocation?: 'root' | 'entry'
   sceneId?: string
   /** Saved scene document associated with a broker-verified scene folder. */
   sceneSource?: ProjectFile
@@ -37,7 +38,8 @@ export type ViewportPreviews = { '2d': Record<string, string>; '3d': Record<stri
 
 /** Organization commands are scoped to real user-owned mode folders. */
 export type AssetFolderOperation = { kind: 'create'; destination: string; name: string }
-  | { kind: 'move' | 'merge'; source: string; destination: string }
+  | { kind: 'move' | 'copy' | 'merge'; source: string; destination: string }
+  | { kind: 'rename'; source: string; name: string }
 
 export interface DesktopProjects {
   list(): Promise<{ defaultFolder: string; projects: DesktopProject[] }>
@@ -56,6 +58,7 @@ export interface DesktopProjects {
   revealProject(key: string): Promise<void>
   tree(key: string): Promise<ProjectFile[]>
   changeAssetFolder(key: string, operation: AssetFolderOperation): Promise<void>
+  importAssetFiles(key: string, destination: string, files: File[]): Promise<void>
   readVersion(key: string, path: string): Promise<string>
   readAsset(key: string, path: string): Promise<Uint8Array>
   reveal(key: string, path: string): Promise<void>
