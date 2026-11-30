@@ -6055,6 +6055,10 @@ async function smoke() {
     }
     if (process.argv.includes('--animation')) {
       await exerciseProductionDesigns(application, page, profile, process.argv.includes('--screenshot'))
+      await page.getByRole('status', { name: 'Local recovery' }).filter({ hasText: 'Saved locally' }).waitFor()
+      await application.close()
+      application = undefined
+      await assert.rejects(fetch(origin, { signal: AbortSignal.timeout(2000) }))
       console.log('Packaged Animation tasks, rig previews, persisted wiring and clip editing verified.')
       return
     }
