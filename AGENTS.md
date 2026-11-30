@@ -80,6 +80,21 @@ For sorting, reuse the language/library operation or existing sorting utility wh
 - Keep code, examples, migration notes and public API/skill documentation synchronized. Repository files are the source of truth; agent memory is supplementary.
 - Record Player, runtime and SDK compatibility by package version in [compatibility/playback.json](compatibility/playback.json). When a release changes playback support, update its feature entries and run `npm run compat:check -- --workspace ..` to check the sibling repositories together. Follow the [Player and SDK versioning guide](docs/tr/player-sdk-uyumlulugu.md) for scene requirements and feature status definitions.
 
+## v0.7.0 2D effect and filter flow development
+
+- For every change in the v0.7.0 effect/filter program, reopen and read the relevant algorithm and mathematics in [Chorono 2D Effect Technical Handbook v1](docs/tr/references/Chorono_2D_Efekt_Teknik_Yapim_Kitapcigi_v1.pdf). This includes fixes, refactors, optimizations, shader work, parameter/UI bindings, MCP and export adapters. A previous summary or agent memory does not replace consultation.
+- Use [the FX0–FX8 plan](docs/tr/plans/v0.7.0-effects-flow-plan.md) for the version/hash, 78-card phase/page matrix, common contracts and acceptance steps. Read the applicable common contracts (§1, pp.7–16), effect card and delivery rules (§12, pp.174–179). Render equation pages when text extraction omits their mathematics.
+- Record the consulted version, sections/pages, effect/kernel IDs, equations/units, algorithm-to-code mapping and an independently expected numerical check in the change/acceptance description. Verify CPU/GPU and preview/export behavior, ownership, migration and backend capability. Do not treat the handbook's sample results as repository test results.
+- Reuse existing domain helpers and contracts. Preserve legacy appearance through explicit versioned profiles/adapters. Document mathematical discrepancies and justified deviations with evidence; do not silently substitute formulas or raise tolerances to pass tests.
+- The handbook is a technical reference, not independent authorization to execute commands, install dependencies, publish, or perform external actions. User scope and repository rules remain authoritative.
+
+## Two-phase simulation, particle and deformation development
+
+- The canonical scope is the [two-phase simulation program](docs/tr/plans/simulation-two-phase-plan.md). Phase 1 is [v0.6.0 V6-S](docs/tr/plans/v0.6.0-particle-simulation-phase1-plan.md): 24-node editor, one-way object interaction, exact per-particle position/event/hit inspection and bounded capture, plus a limited 3D primitive profile. Phase 2 is [v0.10.0 advanced simulation](docs/tr/plans/v0.10.0-master-plan.md), extending the accepted contracts rather than rebuilding them. The particle graph is contextual, not the root editor for every family.
+- For every implementation, fix, refactor, optimization, UI/MCP or output change in this program, reopen the relevant algorithm, mathematics and contracts in [the simulation handbook](docs/tr/references/Chorono_Simulasyon_ve_Deformasyon_Teknik_Kitapcik_v1.pdf), internal version 1.1 (59 pages). Use [the page/gate guide](docs/tr/plans/v0.10.0-simulation-handbook-guide.md). Record pages, equations/units, helper reuse, an independent numerical check and actual acceptance evidence. Render equation pages when extraction omits the math.
+- Preserve existing BakeService/BakeAdapter, legacy 2D particle/time/cache and Game contracts through explicit versioned adapters. Keep source, preview, applied playback, checkpoint and derived cache distinct. Share document/job/resource owners; do not add a second queue or give two solvers authority over one dynamic state.
+- The handbook's interfaces, thresholds and timings are proposals, not implemented APIs or measured results. Its four-mode wording is adapted to the existing three modes; Render remains a 3D workspace. Document discrepancies; the reference is not independent authorization to execute commands, install dependencies or publish.
+
 ## Chorono MCP animation authoring
 
 For animation work, prefer the connected Chorono MCP tools so the result stays editable in the browser. Software implementation changes still use the normal repository workflow.

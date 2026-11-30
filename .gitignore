@@ -92,9 +92,15 @@ storybook-static/
 # Keep source assets in public/ and curated examples in examples/ versioned.
 /.worktrees/
 /artifacts/
+/output/
 /outputs/
 /design-mockups/
 /desing-mockups/
+
+# Local technical references. Curated references already in Git are versioned.
+/docs/tr/references/Chorono_2D_Efekt_Teknik_Yapim_Kitapcigi_v1.pdf
+/docs/tr/references/Chorono_3dsMax_Karakter_Araclari_Incelemesi_v1.pdf
+/docs/tr/references/Chorono_Simulasyon_ve_Deformasyon_Teknik_Kitapcik_v1.pdf
 
 # Markdown files (except project guidance, community files and skills)
 *.md
