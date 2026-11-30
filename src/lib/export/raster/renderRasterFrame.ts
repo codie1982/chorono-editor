@@ -54,6 +54,7 @@ export async function renderRasterFrame(scene:ChronoScene,opts:RasterExportOptio
     if(target.backing)base.context.scale(target.backing.scaleX,target.backing.scaleY)
     return await withMediaFrame(scene,timeMs,base.context,{signal,particleFrames:source.particleFrames,overrides:source.overrides,paramValues:opts.paramValues,includeBackground:background==='scene'},async(assets,overrides)=>{
       scope.check(signal)
+      assertRasterLayerSupport(scene,undefined,overrides,timeMs)
       canvasRenderer.render(base.context,scene,timeMs,null,assets,{overrides,renderMode:'preview',output,background,paramValues:opts.paramValues,backing:target.backing})
       scope.check(signal)
       let canvas=base.canvas

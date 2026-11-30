@@ -24,6 +24,8 @@ import { modifierSchema } from './schema/modifierSchema'
 import { trackPatchSchema } from './schema/trackPatchSchema'
 import { registerMesh2DModelingActions } from '../editor/geometryAuthoring/Mesh2DModelingActions'
 import { registerMesh2DAppearanceActions } from '../editor/geometryAuthoring/Mesh2DAppearanceActions'
+import { registerMeshSkinActions } from '../editor/geometryAuthoring/MeshSkinActions'
+import { registerDepth25DActions } from '../editor/depth25d/Depth25DActions'
 import { model3dPatchSchema, model3dBoxSchema } from './schema/model3dPatchSchema'
 import { patchModelPresentation } from '../model3d/source/modelPatch'
 
@@ -144,6 +146,8 @@ export function bootstrapMCPActions(): Promise<void> {
       handle.configureParticles(p.config)
     })
     registerMesh2DAppearanceActions(actionRegistry)
+    registerMeshSkinActions(actionRegistry)
+    registerDepth25DActions(actionRegistry)
     registerMesh2DModelingActions(actionRegistry)
     registerModel3DExtrudeActions(actionRegistry)
     registerModel3DPolyEditActions(actionRegistry)

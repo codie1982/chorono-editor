@@ -1,5 +1,10 @@
 import type { ParticleFrameBindings } from '@/lib/particles/simulation/ParticleFrameBindings'
 import { particleFrameBounds } from '@/lib/particles/adapters/ParticleFrameGeometry'
+import { hasSpatialMesh } from '../mesh2d/spatial25d/validation'
+import { spatialMeshBounds } from '../mesh2d/spatial25d/projection'
+import { spatialFrame } from '@/lib/render/depth25d/SpatialFrameAdapter'
+import { depth25DInspectionScene } from '@/lib/depth25d/authoringView'
+import { transformBounds } from './boundsMath'
 import { evaluateSceneFrame } from '@/lib/runtime/evaluateSceneFrame'
 import type { ChronoScene, Layer, ShapeKind, ShapeParams } from '@/lib/types'
 import { getLayerValue, type OverrideMap } from '@/lib/evaluator'
@@ -125,6 +130,27 @@ export function createLayerWorldBoundsResolver(
   }
   const frame = overrides ?? evaluateSceneFrame(scene, timeMs).overrides
   scene = materializeRenderScene(scene, frame)
+  const spatial = spatialFrame(scene,frame,timeMs)
+  if (spatial) {
+    const flat = depth25DInspectionScene(scene,'flat2d')
+    const flatBounds = createLayerWorldBoundsResolver(flat,timeMs,frame,{meshDeformations:options?.meshDeformations})
+    const index = new LayerIndex(scene.layers), memo = new Map<string,PathBounds|null>()
+    const visit: LayerWorldBoundsResolver = layer => {
+      if(memo.has(layer.id))return memo.get(layer.id)!
+      memo.set(layer.id,null)
+      let result: PathBounds|null = null
+      if(layer.type==='group')for(const child of index.childrenOf(layer.id)) {const b=visit(child);if(b)result=unionBounds(result,b)}
+      else if(hasSpatialMesh(layer)&&flatBounds(layer))result=spatialMeshBounds(spatial,layer)
+      else {
+        const b=flatBounds(layer), world=resolveLayerWorldMatrix(layer,flat,timeMs,frame)
+        if(b && Math.abs(world.determinant())>=1e-9){const inverse=world.invert()
+          result=spatial.bounds(layer,[{x:b.x,y:b.y},{x:b.x+b.width,y:b.y},{x:b.x+b.width,y:b.y+b.height},{x:b.x,y:b.y+b.height}].map(p=>inverse.applyToPoint(p)))
+        }
+      }
+      memo.set(layer.id,result);return result
+    }
+    return layer=>{const effective=index.get(layer.id)??layer;const b=effective.hidden?null:visit(effective);return b&&options?.worldToSpace?transformBounds(b,options.worldToSpace):b}
+  }
   const layerIndex = new LayerIndex(scene.layers)
   const memo = new Map<string, PathBounds | null>()
   const active = new Set<string>()

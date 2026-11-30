@@ -117,6 +117,7 @@ import SceneExplorerPanel from '@/components/sceneExplorer/SceneExplorerPanel'
 import SceneCanvas     from '@/components/SceneCanvas'
 import PropertiesPanel from '@/components/PropertiesPanel'
 import GeometryEditPanel from '@/components/editorGeometry/GeometryEditPanel'
+import type { SkinPaintSettings } from '@/components/skin2d/SkinPaintSettings'
 import { modifierOutputReadOnly } from '@/lib/modifiers'
 import { SplineModeControls } from '@/components/splineEdit/SplineModeControls'
 import { useGeometryEditMode, type GeometryEditLevel } from '@/components/editorGeometry/useGeometryEditMode'
@@ -420,6 +421,8 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   const splineEdit = useSplineEditSelection(selectedLayerIds.size <= 1 ? selectedLayer : null, editor.getDocumentSignal())
   const geometryEdit = useGeometryEditMode(selectedLayerIds.size === 1 ? selectedLayer : null, splineEdit, editor.getDocumentSignal())
   const [editPivot,setEditPivot]=useState<{x:number;y:number}|null>(null)
+  const [skinPaint, setSkinPaint] = useState<SkinPaintSettings | null>(null)
+  useEffect(() => setSkinPaint(null), [editor.getDocumentSignal()])
   const [meshSelection, setMeshSelection] = useState<MeshSelectionSummary | null>(null)
   const componentSelectionKey = JSON.stringify([selectedLayerId,geometryEdit.active,geometryEdit.mode,selectedLayer?.mesh2d ? meshSelection?.ids : splineEdit.ids])
   useEffect(()=>setEditPivot(null),[componentSelectionKey,editor.getDocumentSignal()])
@@ -1629,13 +1632,14 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
     const ids = selectedLayerIds.size ? selectedLayerIds : new Set(selectedLayerId ? [selectedLayerId] : [])
     try {
       const command = buildViewportNudgeCommand(editor.getScene(), ids, { x: dx, y: dy }, {
+        inspectionProjection:editor.viewportProjection,
         timelineId: selectedTlId, timeMs: viewportKeyTimeMs, timeBasis: 'local', autoKeyframe: isAutoKeyActive(), overrides: frame.overrides,
       })
       if (command) dispatchCommand(command)
     } catch (error) {
       toast.warning('Cannot move selection', { detail: error instanceof Error ? error.message : String(error) })
     }
-  }, [motionKeyEditing, isPlaying, manualPreview, runtime.segmentState, editor.isTransactionActive, editor.getScene,
+  }, [motionKeyEditing, isPlaying, manualPreview, runtime.segmentState, editor.isTransactionActive, editor.getScene, editor.viewportProjection,
     selectedLayerIds, selectedLayerId, selectedTlId, viewportKeyTimeMs, isAutoKeyActive, frame.overrides, dispatchCommand])
 
   // ── Global keyboard shortcuts ────────────────────────────────────────────
@@ -1943,6 +1947,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
       {/* ── Toolbar ────────────────────────────────────────────────── */}
       {detail.session?.animation ? <ModelDetailHeaderHost desktop={desktop} name={detail.session.layer.name} fileMenu={desktop ? undefined : <FileMenu {...fileMenuProps} detailEditing />} /> : editing2d && <header ref={detailHeaderRef} aria-hidden={detail.session ? true : undefined} data-panel="canvas" className={`flex min-w-0 flex-nowrap items-center gap-2 px-3 py-2 border-b shrink-0 ${desktop ? 'desktop-surface desktop-composition-toolbar' : 'border-gray-700 bg-gray-900'}`} data-testid="editor-toolbar">
         {!desktop && <FileMenu {...fileMenuProps} />}
+        {!desktop && <button type="button" disabled={editor.isTransactionActive()||!!detail.session||isPlaying} className="px-3 py-1.5 text-xs rounded border border-gray-600 bg-gray-800 text-sky-200" onClick={()=>setTextureWorkspace({})}>Texture View</button>}
 
         <MCPConnection ref={agentConnection} {...mcp} />
         <div className="w-px h-6 bg-gray-700 mx-1" />
@@ -2218,7 +2223,8 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
                     onExitGeometryEdit={geometryEdit.exit}
                     geometryEditMode={geometryEdit.mode}
                     onEnterGeometryEdit={enterGeometryEditLevel}
-                    editPivot={editPivot} onMeshSelectionChange={setMeshSelection}
+                    editPivot={editPivot} meshSelection={meshSelection} onMeshSelectionChange={setMeshSelection}
+                    skinPaint={!isPlaying && skinPaint?.layerId === selectedLayerId ? skinPaint : null}
                     onOpenSplineTools={openSplineTools}
                     booleanPreview={booleanPreview.result}
                     outlinePreview={splineBand.worldResult ?? splineOutline.result}
@@ -2413,7 +2419,10 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
                 <NumericPropertyProvider scene={scene} layerId={selectedLayerId ?? undefined} dispatch={dispatchCommand} getScene={editor.getScene}
                   isTransactionActive={editor.isTransactionActive} timeMs={currentTimeMs} timelineId={selectedTlId ?? undefined} frame={frame} externalTime={expressionAuthoringClock}>
                 <GeometryEditPanel key={selectedLayerId ?? 'none'} layer={selectedLayer} selectedPointId={splineEdit.mode === 'point' ? splineEdit.ids[0] ?? null : null}
-                  editMode={geometryEdit}
+                  editMode={geometryEdit} viewportProjection={editor.viewportProjection} spatialTimelineId={selectedTlId??undefined}
+                  spatialKeyTimeMs={expressionAuthoringClock?.timelineId===selectedTlId?expressionAuthoringClock.localTimeMs:currentTimeMs}
+                  onSelectSpatialVertices={ids=>{if(selectedLayer?.mesh2d)setMeshSelection({layerId:selectedLayer.id,mode:'point',ids,topologyHash:selectedLayer.mesh2d.geometry.topology.topologyHash,modifierId:null,selected:ids.length,vertices:selectedLayer.mesh2d.geometry.topology.vertexIds.length,edges:0,faces:0,quads:0})}}
+                  skinPaint={skinPaint} onSkinPaint={setSkinPaint}
                   meshSelection={meshSelection} pivot={editPivot} setPivot={setEditPivot} componentFrame={transformSpace} editTime={currentTimeMs} editOverrides={frame.overrides}
                   onSplineSourceBaked={id => splineEdit.focusResult({ layerId: id, mode: 'object' })}
                   selectedIds={Array.from(isolatedSelectedIds)} conversionDisabled={isPlaying || manualPreview || !!detail.session}

@@ -5,6 +5,8 @@ import { createEvaluatedWorldMatrixResolver } from '../geometry/evaluatedWorldMa
 import type { Matrix2D } from '../geometry/Matrix2D'
 import { LayerIndex } from '../scene/LayerIndex'
 import { applyPivotLinks } from './frame'
+import { evaluateFootContacts } from './contact2d/frame'
+import type { FootContactState,FootContactIssue } from './contact2d/types'
 import { EMPTY_IK_DIAGNOSTICS, type IKDiagnostic, type IKDiagnostics, type IKMeasurement, type LocalIKDiagnostic } from './diagnostics'
 
 /** Map the solved chain through its parent. Anisotropic scale requires measuring
@@ -19,11 +21,11 @@ function project(local: IKMeasurement, parent: Matrix2D): IKMeasurement {
  * every link has settled, since an ancestor can itself be driven by another rig.
  * All results belong to this frame. A rig-free scene borrows its original map. */
 export function evaluateRigFrame(scene: ChronoScene, timeMs: number, base: OverrideMap):
-  { overrides: OverrideMap; ikDiagnostics: IKDiagnostics } {
+  { overrides: OverrideMap; rigConstraintOverrides:OverrideMap; ikDiagnostics: IKDiagnostics; footContacts?:readonly FootContactState[];contactIssues?:readonly FootContactIssue[] } {
   let measurements: Map<string, LocalIKDiagnostic> | undefined
   let index: LayerIndex | undefined
   let baseMatrix: ReturnType<typeof createEvaluatedWorldMatrixResolver> | undefined
-  const overrides = applyPivotLinks(scene.layers, base, (owner, state) => {
+  const solve = (input:OverrideMap) => applyPivotLinks(scene.layers, input, (owner, state) => {
     (measurements ??= new Map()).set(owner.id, state)
   }, parentId => {
     index ??= new LayerIndex(scene.layers)
@@ -34,7 +36,13 @@ export function evaluateRigFrame(scene: ChronoScene, timeMs: number, base: Overr
     baseMatrix ??= createEvaluatedWorldMatrixResolver(scene, timeMs, base, index)
     return Math.abs(baseMatrix(parent).determinant()) < 1e-9
   })
-  if (!measurements) return { overrides, ikDiagnostics: EMPTY_IK_DIAGNOSTICS }
+  const ordinary=solve(base)
+  const contact=scene.layers.some(l=>l.footContact2d)?evaluateFootContacts(scene,timeMs,base,ordinary):undefined
+  if(contact?.overrides!==undefined&&contact.overrides!==base)measurements=undefined
+  const rigConstraintOverrides=contact?.overrides??base
+  const overrides=contact&&contact.overrides!==base?solve(contact.overrides):ordinary
+  const contacts=contact?{footContacts:contact.states,contactIssues:contact.issues}:{}
+  if (!measurements) return { overrides, rigConstraintOverrides, ikDiagnostics: EMPTY_IK_DIAGNOSTICS,...contacts }
   index ??= new LayerIndex(scene.layers)
   const worldMatrix = createEvaluatedWorldMatrixResolver(scene, timeMs, overrides, index)
   const diagnostics = new Map<string, IKDiagnostic>()
@@ -49,5 +57,5 @@ export function evaluateRigFrame(scene: ChronoScene, timeMs: number, base: Overr
       diagnostics.set(upperId, { ...ids, ...state, parentBasis, composition: parentBasis ? project(state.local, parentBasis) : state.local })
     }
   }
-  return { overrides, ikDiagnostics: diagnostics }
+  return { overrides, rigConstraintOverrides, ikDiagnostics: diagnostics,...contacts }
 }

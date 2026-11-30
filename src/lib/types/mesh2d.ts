@@ -215,6 +215,11 @@ export interface Mesh2DDeformationBinding {
 
 /** Versioned source payload stored by a future `mesh2d` layer. */
 export interface Mesh2DData {
+  /** Explicit XYZ attributes/recipes consumed only by the independent 2.5D adapter. */
+  readonly spatial?: import('../mesh2d/spatial25d/types').MeshVertexDepth25D
+  readonly spatialOperations?: readonly import('../mesh2d/spatial25d/types').MeshSpatialOperation[]
+  /** Optional weighted planar rig; evaluated positions never enter source JSON. */
+  readonly skin?: import('../mesh2d/skin2d').MeshSkin2D
   /** Optional exterior/hole loops addressing topology vertices. Conversion
    * uses these to paint stroke/trim against current (including deformed)
    * positions without stroking internal triangle edges. */

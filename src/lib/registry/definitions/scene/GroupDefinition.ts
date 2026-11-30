@@ -4,6 +4,7 @@ import type { Layer } from '@/lib/types'
 import type { LayerDefinition } from '../../LayerDefinition'
 import { DEFAULT_TRANSFORM } from '@/lib/defaults'
 import { transformGroup, appearanceGroup } from '../sharedSchemas'
+import { depth25DCameraGroups } from '../../../depth25d/schemas'
 
 let groupCounter = 0
 
@@ -24,6 +25,5 @@ export const groupDefinition: LayerDefinition = {
   iconKey:  'group',
   category: 'Groups',
   createDefault: () => newGroupLayer(),
-  propertyGroupsAreStatic: true,
-  getPropertyGroups: () => [transformGroup(), appearanceGroup()],
+  getPropertyGroups: layer => layer.camera25d ? depth25DCameraGroups() : [transformGroup(), appearanceGroup()],
 }

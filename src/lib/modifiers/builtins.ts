@@ -1,3 +1,4 @@
+import { MeshSpatialBendModifier,MeshSpatialTwistModifier } from './mesh/MeshSpatialModifier'
 import { ModifierRegistry } from './ModifierRegistry'
 import type { ModifierContext, ModifierGeometry, GeometryModifierDescriptor } from './geometryTypes'
 
@@ -28,7 +29,7 @@ import { SplineRepeaterModifier } from './spline/SplineRepeaterModifier'
 export function createGeometryModifierRegistry(): GeometryModifierRegistry {
   const registry = new ModifierRegistry<ModifierGeometry, ModifierContext, GeometryModifierDescriptor>()
   for (const implementation of [ConvertSplineModifier, ConvertMeshModifier, OffsetModifier, OutlineModifier,
-    ChamferModifier, FilletModifier, SmoothModifier, SubdivisionModifier, MeshTransformModifier, MeshDeformationModifier,
+    ChamferModifier, FilletModifier, SmoothModifier, SubdivisionModifier, MeshTransformModifier, MeshDeformationModifier, MeshSpatialBendModifier, MeshSpatialTwistModifier,
     OffsetPathModifier, RoundCornersModifier, PathSimplifyModifier, PathSmoothingModifier,
     PathResampleModifier, ZigZagModifier, PuckerBloatModifier, SplineRepeaterModifier, StrokeToPathModifier, LiveOutlineModifier]) {
     registry.register({ descriptor: implementation.descriptor, create: record => new implementation(record), defaults: implementation.defaults })

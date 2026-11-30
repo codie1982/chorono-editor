@@ -1,3 +1,4 @@
+import { hasSpatialMesh } from '../mesh2d/spatial25d/validation'
 import manifest from '../../../compatibility/playback.json'
 import type { ChronoScene } from '../types'
 
@@ -9,12 +10,18 @@ export const playbackRuntimeVersion = runtime.current
 
 /** Add the playback contract to portable web exports. HDR is a display option,
  * so the same exported scene can still play on an SDR display. */
-export function webPlaybackRequirements(scene: Pick<ChronoScene, 'layers'>): PlaybackRequirement {
+export function webPlaybackRequirements(scene: Pick<ChronoScene, 'layers'> & Partial<Pick<ChronoScene, 'composition'>>): PlaybackRequirement {
   const features: PlaybackFeature[] = ['web-player-json']
   if (scene.layers.some(layer => layer.particleEmitter?.mode === 'simulation')) features.push('particle-simulation-v1')
   if (scene.layers.some(layer => layer.type === 'model3d')) features.push('boxed-3d')
   if (scene.layers.some(layer => layer.model3d?.modeling?.version === 2)) features.push('editable-poly-3d')
   if (scene.layers.some(layer => layer.model3d?.version === 6)) features.push('native-shapes-3d')
+  if (scene.composition?.depth25d?.enabled) { features.push('depth-25d');if(scene.composition.depth25d.schemaVersion===2)features.push('spatial-cards-25d') }
+  if(scene.layers.some(hasSpatialMesh))features.push('vertex-depth-25d')
+  if (scene.layers.some(layer => layer.strand2d?.enabled)) features.push('bone-strands-2d')
+  if (scene.layers.some(layer => layer.surfaceInk2d?.enabled)) features.push('surface-ink-2d')
+  if (scene.layers.some(layer => layer.footContact2d?.plants.length)) features.push('foot-contact-2d')
+  if (scene.layers.some(layer => layer.mesh2d?.skin)) features.push('mesh-skin-2d')
   return { version: manifest.contractVersion, features }
 }
 

@@ -1,5 +1,5 @@
 'use client'
-import { useState,useRef,useEffect,useCallback,useSyncExternalStore } from 'react'
+import { useState,useRef,useEffect,useCallback,useMemo,useSyncExternalStore } from 'react'
 import type { ReactNode } from 'react'
 import type { Asset } from '@/lib/types'
 import type { EditorStateReturn } from '@/app/hooks/useEditorState'
@@ -11,7 +11,9 @@ import { releaseImportSources } from '@/lib/import/resources/importSources'
 import { assetSourcePool } from '@/lib/asset/sources'
 import { downloadOutput } from '@/lib/export/resources'
 import { frameAtTime } from '@/lib/frameSequence/frameMath'
-import { ImageCanvas,type ImageTool,type ImageBrushSettings } from './ImageCanvas'
+import { useSnapSettings } from '@/app/hooks/useSnapSettings'
+import { ImageSnapControls } from './ImageSnapControls'
+import { ImageCanvas,type ImageTool,type ImageBrushSettings,type ImageClipboardShortcut } from './ImageCanvas'
 import { ImageLayerPanel } from './ImageLayerPanel'
 import { ImageFrames } from './ImageFrames'
 import styles from './imageEditor.module.css'
@@ -34,12 +36,18 @@ export interface ImageTextureBinding {
  * Async jobs own source pins until settlement; unmount cancels stale publication.
  * A standalone host uses the same source/save/export path without a main scene. */
 export function ImageEditorWorkspace({asset,assets=[],editor,onClose,onApplied,initial,binding,assetWorkspace=false}:{asset?:Asset;assets?:Asset[];editor?:EditorStateReturn;onClose:()=>void;onApplied?:(layerId?:string)=>void;initial?:ImageDocumentSnapshot;binding?:ImageTextureBinding;assetWorkspace?:boolean}){
+  const clipboardShortcut=useRef<ImageClipboardShortcut>(null)
   const [store]=useState(()=>{const draft=initial??imageDocumentFromAsset(asset,assets);return new ImageDocumentStore(draft.document,draft.assets)})
   const snapshot=useSyncExternalStore(store.subscribe,store.getSnapshot,store.getSnapshot),doc=snapshot.document
   const [baseline]=useState(()=>editor?{revision:editor.getRevision(),document:editor.getDocumentSignal()}:null)
   const abort=useRef(new AbortController()),root=useRef<HTMLElement>(null),openInput=useRef<HTMLInputElement>(null),imageInput=useRef<HTMLInputElement>(null)
   const [selected,setSelected]=useState(() => doc.layers.findLast(layer => layer.kind === 'raster' && layer.visible && !layer.locked)?.id ?? doc.layers.at(-1)?.id ?? ''),[frame,setFrame]=useState(doc.frames[0]),[target,setTarget]=useState<'paint'|'mask'>('paint')
   const [tool,setTool]=useState<ImageTool>('brush'),[brush,setBrush]=useState<ImageBrushSettings>({size:24,opacity:1,flow:1,hardness:1,color:'#2288ee'})
+  const snap=useSnapSettings({storageKey:'chorono.texture-viewport-grid.v1'})
+  const rasterSnap=useMemo(()=>({
+    ...snap.settings,grid:{...snap.settings.grid,sizePx:Math.round(snap.settings.grid.sizePx)},
+  }),[snap.settings])
+  const [tolerance,setTolerance]=useState(24)
   const [zoom,setZoom]=useState(1),[onion,setOnion]=useState(false),[maskView,setMaskView]=useState(false),[playing,setPlaying]=useState(false)
   const [pending,setPending]=useState(false),[gesture,setGesture]=useState(false),[error,setError]=useState(''),[loading,setLoading]=useState(true)
   const [images,setImages]=useState<ReadonlyMap<string,CanvasImageSource>>(new Map()),[confirm,setConfirm]=useState<'close'|'new'|null>(null),[newDialog,setNewDialog]=useState(false)
@@ -86,11 +94,13 @@ export function ImageEditorWorkspace({asset,assets=[],editor,onClose,onApplied,i
   const requestClose=()=>{if(busy){setError('Finish playback or the current operation first. Escape cancels a paint stroke.');return}store.dirty?setConfirm('close'):onClose()}
   return <section className={`${styles.workspace} ${assetWorkspace?styles.embedded:''}`} ref={root} role={assetWorkspace?'region':'dialog'} aria-modal={assetWorkspace?undefined:true} aria-label="Texture Mode editor" tabIndex={-1}
     onKeyDown={e=>{
+      if(e.defaultPrevented){e.stopPropagation();return}
       if((e.target as HTMLElement).closest('input,select,textarea'))return
-      if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='s'){e.preventDefault();if(!busy)save()}
+      if(!confirm&&!newDialog&&clipboardShortcut.current?.(e))e.preventDefault()
+      else if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='s'){e.preventDefault();if(!busy)save()}
       else if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='z'){e.preventDefault();if(!busy)e.shiftKey?store.redo():store.undo()}
       else if(e.key==='Escape'){e.preventDefault();if(confirm)setConfirm(null);else if(newDialog)setNewDialog(false);else requestClose()}
-      else if(!busy&&!e.metaKey&&!e.ctrlKey){const tools:Record<string,ImageTool>={b:'brush',e:'erase',v:'move',h:'pan',r:'select'};if(tools[e.key.toLowerCase()])setTool(tools[e.key.toLowerCase()])}
+      else if(!busy&&!e.metaKey&&!e.ctrlKey){const tools:Record<string,ImageTool>={b:'brush',e:'erase',v:'move',h:'pan',r:'select',l:'lasso',w:'wand',g:'flood',m:'pixels'};if(tools[e.key.toLowerCase()])setTool(tools[e.key.toLowerCase()])}
       e.stopPropagation()
     }}>
     <header className={styles.header}>
@@ -104,10 +114,21 @@ export function ImageEditorWorkspace({asset,assets=[],editor,onClose,onApplied,i
     </header>
     <fieldset className={styles.tools} disabled={pending||gesture||loading}>
       <button disabled={!store.canUndo||playing} onClick={()=>store.undo()}>Undo</button><button disabled={!store.canRedo||playing} onClick={()=>store.redo()}>Redo</button>
-      {(['brush','erase','select','move','pan'] as const).map(mode=><button key={mode} aria-pressed={tool===mode} disabled={playing} onClick={()=>setTool(mode)}>{({brush:target==='mask'?'Reveal mask':'Brush',erase:target==='mask'?'Hide mask':'Eraser',select:'Select',move:'Move layer',pan:'Pan'})[mode]}</button>)}
+      {(['brush','erase','select','lasso','wand','flood','pixels','move','pan'] as const).map(mode=>
+        <button key={mode} aria-pressed={tool===mode} disabled={playing||target==='mask'&&['pixels','wand','flood'].includes(mode)}
+          title={mode==='pixels'?'Drag selected image pixels. Alt-drag copies. Arrow keys move 1 px and Shift moves 10 px.':undefined}
+          onClick={()=>setTool(mode)}>
+          {({brush:target==='mask'?'Reveal mask':'Brush',erase:target==='mask'?'Hide mask':'Eraser',
+            select:'Select',lasso:'Lasso',wand:'Magic Wand',flood:'Flood Fill',pixels:'Move pixels',move:'Move layer',pan:'Pan'})[mode]}
+        </button>)}
+      {(tool==='wand'||tool==='flood')&&<label>Tolerance
+        <input aria-label="Color tolerance" disabled={playing} type="range" min={0} max={255} value={tolerance} onChange={event=>setTolerance(Number(event.target.value))}/>
+        <output>{tolerance}</output>
+      </label>}
       <label>Color<input aria-label="Brush color" type="color" disabled={target==='mask'||playing} value={brush.color} onChange={e=>setBrush({...brush,color:e.target.value})}/></label>
       <label>Size<input aria-label="Brush size" type="number" min={1} max={1024} value={brush.size} onChange={e=>{const size=Number(e.target.value);if(size>=1&&size<=1024)setBrush({...brush,size})}}/></label>
       {(['opacity','flow','hardness'] as const).map(k=><label key={k}>{k}<input aria-label={'Brush '+k} type="range" min={k==='flow'?.01:0} max={1} step={.01} value={brush[k]} onChange={e=>setBrush({...brush,[k]:Number(e.target.value)})}/></label>)}
+      <ImageSnapControls snap={snap} disabled={busy}/>
       {!binding&&<label><input aria-label="Onion skin" type="checkbox" checked={onion} onChange={e=>setOnion(e.target.checked)}/>Onion</label>}
       {binding&&<label><input type="checkbox" checked={showGuide} onChange={e=>setShowGuide(e.target.checked)}/>{binding.partialGuide ? 'Partial UV guide' : 'UV guide'}</label>}
       <label><input aria-label="Show mask only" type="checkbox" checked={maskView} onChange={e=>setMaskView(e.target.checked)}/>Mask view</label>
@@ -115,7 +136,7 @@ export function ImageEditorWorkspace({asset,assets=[],editor,onClose,onApplied,i
     {error&&<p role="alert" className={styles.error}>{error}</p>}
     <div className={binding?.preview ? `${styles.body} ${styles.boundBody}` : styles.body}>
       {binding?.preview}
-      <ImageCanvas store={store} frame={frame} selected={selected} target={target} tool={tool} brush={brush} images={images} zoom={zoom} onZoom={setZoom} onion={onion} maskView={maskView} onBusy={setGesture} onError={report} uvGuide={showGuide ? binding?.uvGuide : undefined} onComposite={loading ? undefined : binding?.onComposite} disabled={pending||loading||playing}/>
+      <ImageCanvas store={store} frame={frame} selected={selected} target={target} tool={tool} brush={brush} tolerance={tolerance} snap={rasterSnap} images={images} zoom={zoom} onZoom={setZoom} onion={onion} maskView={maskView} onBusy={setGesture} onError={report} uvGuide={showGuide ? binding?.uvGuide : undefined} onComposite={loading ? undefined : binding?.onComposite} clipboardShortcut={clipboardShortcut} disabled={pending||loading||playing||!!confirm||newDialog}/>
       <div style={{display:'flex',minHeight:0,flexDirection:'column',background:'var(--ie-panel)'}}>
         <ImageLayerPanel store={store} selected={selected} onSelect={setSelected} target={target} onTarget={value=>{setTarget(value);if(value==='mask')setTool('erase')}} disabled={busy} run={run}/>
         {editor&&<fieldset disabled={busy} style={{padding:12,borderTop:'1px solid var(--ie-border)'}}>
@@ -128,7 +149,7 @@ export function ImageEditorWorkspace({asset,assets=[],editor,onClose,onApplied,i
     {!binding&&<><div className={styles.tools}>
       <button disabled={pending||gesture||loading} aria-pressed={playing} onClick={()=>setPlaying(v=>!v)}>{playing?'Stop':'Play sprite'}</button>
       <label>FPS<input aria-label="Sprite FPS" type="number" min={1} max={60} disabled={busy} value={doc.fps} onChange={e=>{const fps=Number(e.target.value);if(fps>=1&&fps<=60)run({kind:'metadata',fps})}}/></label>
-      <span>Frame {doc.frames.indexOf(frame)+1} / {doc.frames.length}</span><span className={styles.note}>B brush · E erase · R selection · V move · H pan · Esc cancel</span>
+      <span>Frame {doc.frames.indexOf(frame)+1} / {doc.frames.length}</span><span className={styles.note}>R select · M pixels · Alt-drag copy · V layer · Delete pixels · Esc cancel/deselect</span>
     </div>
     <ImageFrames document={doc} frame={frame} onFrame={setFrame} images={images} disabled={busy} run={run}/></>}
     <footer className={styles.status}><span>{doc.width} × {doc.height} px</span><span>{target==='mask'?'Layer mask · hide/reveal':'Image pixels'}</span><span>{pending?'Working…':loading?'Loading sources…':gesture?'Gesture preview':store.dirty?'Unsaved draft':'Source ready'}</span>{binding ? <span>{binding.statusLabel ?? 'Base Color · UV tile 1001'}</span> : <span>Fixed grid · {doc.fps} FPS</span>}</footer>

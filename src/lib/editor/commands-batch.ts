@@ -32,6 +32,9 @@ export function makeBatchCmd(label: string, commands: EditorCommand[]): EditorCo
 
   return {
     label,
+    // Native batched camera creation carries the same explicit inspection intent
+    // as an individual command. The final view hint owns the batch's edit scope.
+    viewportProjection:commands.slice().reverse().find(command=>command.viewportProjection)?.viewportProjection,
     get authoring() {
       const collector = new AuthoringHintCollector()
       commands.forEach(command => collector.add(commandAuthoringHints(command)))

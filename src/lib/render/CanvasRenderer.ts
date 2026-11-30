@@ -1,4 +1,6 @@
-import { validGridSpacing } from '../snap/gridSettings'
+import { hasSpatial25D } from '../depth25d/SpatialFrame'
+import { SpatialCardRenderer } from './depth25d/SpatialCardRenderer'
+import { compositeSurfaceInk } from './surfaceInk2d/SurfaceInkRenderer'
 // ── CanvasRenderer ────────────────────────────────────────────────────────────
 //
 // Registry-driven scene renderer. Successor to the monolithic renderScene()
@@ -29,6 +31,7 @@ import { renderSurfacePool, type CanvasSurfaceProvider } from './resources/Canva
 import { resolveDisplayTransform } from './resolveDisplayTransform'
 import { renderMotionBlurTrails } from './renderMotionBlurTrails'
 import { renderMotionBlurAccumulated } from './renderMotionBlurAccumulated'
+import { drawViewportGrid } from './drawViewportGrid'
 import { drawCompositionBackground } from './drawCompositionBackground'
 import { GroupLodFrame, type GroupLodOptions } from './lod/GroupLodFrame'
 import { StaticGroupLodCache, staticGroupLodCache } from './lod/StaticGroupLodCache'
@@ -103,14 +106,16 @@ export class CanvasRenderer {
   private readonly _mbRenderingSet = new Set<string>()
   private _renderedLayerCount = 0
   private paintStatistics: PaintStatistics | null = null
+  private readonly spatialRenderer: SpatialCardRenderer
   private readonly surfacePipeline: LayerSurfacePipeline
 
   /** Shares one bounded scratch provider across host, native effects and masks;
    * stores no frame. Region opt-out is a reference/debug path for pixel QA. */
-  constructor(surfaces: CanvasSurfaceProvider = renderSurfacePool,
+  constructor(private readonly surfaces: CanvasSurfaceProvider = renderSurfacePool,
     private readonly lodCache: StaticGroupLodCache = staticGroupLodCache,
     private readonly optimizeSurfaceRegions = true) {
     this.surfacePipeline = new LayerSurfacePipeline(surfaces)
+    this.spatialRenderer = new SpatialCardRenderer(surfaces)
   }
 
   /**
@@ -162,13 +167,13 @@ export class CanvasRenderer {
     const paint = new PaintFrame(layers.length, layerIndex, l => rendererRegistry.find(l),
       options.optimizePaint !== false && safeCaller && validArea ? area : null, selected,
       effect => effectRegistry.get(effect.type)?.alphaSafe === true)
-    const lod = options.lod && safeCaller && validArea ? new GroupLodFrame(sourceScene, layerIndex, overrides, timeMs,
+    const lod = options.lod && !scene.layers.some(l=>l.surfaceInk2d?.enabled||l.strand2d?.enabled) && !scene.composition.depth25d?.enabled && safeCaller && validArea ? new GroupLodFrame(sourceScene, layerIndex, overrides, timeMs,
       new Set([...Array.from(options.selectedLayerIds ?? []), ...(selectedLayerId ? [selectedLayerId] : [])]),
       rendererRegistry, this.lodCache, options.lod, area, paint) : undefined
     let completed = false
     try {
     drawCompositionBackground(ctx, composition, options.background ?? 'scene', assets, options.output === true, options.backing)
-    if (editorChrome && options.grid?.inFront === false) this.drawGrid(ctx, composition.width, composition.height, options.grid.size)
+    if (editorChrome && options.grid?.inFront === false) drawViewportGrid(ctx, composition.width, composition.height, options.grid.size)
 
     const visibility = new LayerDrawVisibility(layers, timeMs, layerIndex)
     assets.media?.request({ frame: prepared, context: ctx, area: options.visibleArea,
@@ -181,7 +186,8 @@ export class CanvasRenderer {
     // BL-66 — selection outlines suppressed entirely in preview mode.
     const isSelected = (id: string): boolean =>
       editorChrome && (id === selectedLayerId || !!options.selectedLayerIds?.has(id))
-    for (const layer of layerIndex.roots) {
+    if (hasSpatial25D(scene)) this.spatialRenderer.draw(ctx,scene,overrides,timeMs, (target,layer,flat) => this.renderSingleLayer(target,layer,flat,assets,{overrides,timeMs,paramValues}),assets)
+    else for (const layer of layerIndex.roots) {
       if (!visibility.root(layer)) continue
       this.renderLayer(ctx, layer, overrides, paramValues, assets, scene, layerIndex, timeMs, isSelected(layer.id), renderMode, options.selectionOutline ?? true, options.editorOverlays ?? {}, boundsForFrame, sourceScene, paint, true, lod, visibility, options.backing, options.output)
     }
@@ -189,7 +195,7 @@ export class CanvasRenderer {
     // A mask source is omitted from the final composition. Show its ink faintly
     // only while selected in the editor so the author can position the text.
     const selectedMask = editorChrome && selectedLayerId ? layerIndex.get(selectedLayerId) : undefined
-    if (selectedMask && !selectedMask.parentId && visibility.active(selectedMask)
+    if (!hasSpatial25D(scene) && selectedMask && !selectedMask.parentId && visibility.active(selectedMask)
         && layers.some(layer => layer.masks?.some(mask => mask.maskLayerId === selectedMask.id))) {
       ctx.save()
       try {
@@ -200,7 +206,7 @@ export class CanvasRenderer {
     }
 
     // ── Optional grid overlay (editor only) ───────────────────────────────
-    if (editorChrome && options.grid && options.grid.inFront !== false) this.drawGrid(ctx, composition.width, composition.height, options.grid.size)
+    if (editorChrome && options.grid && options.grid.inFront !== false) drawViewportGrid(ctx, composition.width, composition.height, options.grid.size)
     completed = this._renderedLayerCount <= 100000
     } finally { this.paintStatistics = paint.snapshot(completed) }
   }
@@ -324,7 +330,7 @@ export class CanvasRenderer {
       if (plugin) {
         const hasEffectsChain = (layer.effectsChain?.filter(e => e.enabled).length ?? 0) > 0
         const hasMasks        = (layer.masks?.length ?? 0) > 0
-        const needsOffscreen  = hasEffectsChain || hasMasks
+        const needsOffscreen  = hasEffectsChain || hasMasks || !!(layer.surfaceInk2d?.enabled&&layer.surfaceInk2d.strength)
 
         if (needsOffscreen) {
           // ── Offscreen pipeline ───────────────────────────────────────────
@@ -356,12 +362,13 @@ export class CanvasRenderer {
             effects: backing ? (layer.effectsChain ?? []).map(effect => effectRegistry.get(effect.type)?.toBacking?.(effect, backing) ?? effect) : layer.effectsChain ?? [],
             masks: backing ? (layer.masks ?? []).map(mask => ({ ...mask, feather: (mask.feather ?? 0) * pixelScale })) : layer.masks ?? [],
             drawContent: cctx => {
-              cctx.globalAlpha = Math.max(0, Math.min(1, opacity))
+              cctx.globalAlpha = Math.max(0, Math.min(1, opacity))*frozenMultiplier
               cctx.globalCompositeOperation = (layer.blendMode as GlobalCompositeOperation) ?? 'source-over'
               cctx.filter = buildEffectsFilter(layer.effects, pixelScale)
               if (backing) cctx.scale(backing.scaleX, backing.scaleY)
               resolveLayerWorldMatrix(layer, scene, timeMs, overrides, layerIndex).applyToCanvas(cctx)
               plugin.render(renderContextFor(cctx, false), layer)
+              compositeSurfaceInk(cctx,scene,layer,timeMs,this.surfaces)
             },
             drawMask: renderLayerToCanvas, getLayer: id => layerIndex.get(id),
             composite: (contentCanvas, region) => {
@@ -425,20 +432,6 @@ export class CanvasRenderer {
       ctx.setLineDash([4, 3])
       ctx.strokeRect(bounds.x - 2, bounds.y - 2, bounds.width + 4, bounds.height + 4)
     } finally { ctx.restore() }
-  }
-
-  /** Draw origin-aligned lines in composition pixels, borrowing and restoring
-   * caller state. Invalid or subpixel spacing is rejected to bound traversal. */
-  private drawGrid(ctx: CanvasRenderingContext2D, w: number, h: number, step: number): void {
-    if (!validGridSpacing(step)) return
-    ctx.save()
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.18)'
-    ctx.lineWidth   = 1
-    ctx.beginPath()
-    for (let x = 0; x <= w; x += step) { ctx.moveTo(x, 0); ctx.lineTo(x, h) }
-    for (let y = 0; y <= h; y += step) { ctx.moveTo(0, y); ctx.lineTo(w, y) }
-    ctx.stroke()
-    ctx.restore()
   }
 
   /**

@@ -38,6 +38,7 @@ export interface MoveState {
    * every relevant timeline once; undefined means an ordinary source move. */
   cloneMode?: CloneMode
   /** Evaluated selection roots and parent inverses borrowed for this gesture. */
+  perspectiveTargets?: readonly import('@/lib/canvas/math/perspectiveMove').PerspectiveMoveTarget[]
   targets?: readonly PreparedTransformTarget[]
 }
 

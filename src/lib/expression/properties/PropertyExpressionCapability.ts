@@ -1,3 +1,4 @@
+import { meshDepthConstraints } from '../../mesh2d/spatial25d/channels'
 import { isModelInstanceInput } from '../../model3d/content/modelInstanceInputs'
 import type { Layer, ParameterRef } from '../../types'
 import { layerRegistry } from '../../registry'
@@ -29,6 +30,9 @@ export function expressionPropertyDefault(layer: Layer, path: string): unknown {
  * fields may save a constant recipe without implicit per-frame jobs or media/
  * solver lifecycle changes. This query does not mutate or enforce edit locks. */
 export function propertyExpressionConstraints(layer: Layer, path: string, kind: ScalarExpressionType, mode: 'constant' | 'live' = 'live'): ScalarPropertyConstraints {
+  if(typeof path!=='string'||!path||path.length>256)throw new Error('Expression path exceeds 256 characters.')
+  const depth=meshDepthConstraints(layer,path)
+  if(depth){if(kind!=='number')throw new Error('Vertex depth controls require numeric expressions.');return depth}
   if (!path || path.length > 256) throw new Error('Expression path exceeds 256 characters.')
   const schema = schemas.resolve(layer).get(path), point = !!splineCoordinateAddress(path)
   const structuralException = !!schema && ['select', 'string'].includes(schema.valueType) && /^(?:style|text|particleEmitter|repeater|image|frameSequence|pathStroke)\./.test(path) && !/(?:Id|src|url)$/.test(path)

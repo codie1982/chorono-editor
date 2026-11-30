@@ -242,3 +242,54 @@ scene.log(systemId,scene.explorer.children(systemId),scene.explorer.query({searc
 ```
 
 Inspect actual `render_preview` images with `timelineIds:['domain_demo']` around 500, 1500 and 2500 ms. Check both the particle distribution and editable guide shape. Validate and save the portable project after inspection.
+
+
+## Weighted Mesh2D skin
+
+`bind_mesh2d_skin` captures inverse binds for ordinary sibling rig layers at
+explicit composition `timeMs` (default 0, all authored timelines/default inputs).
+`autoWeight:true` initializes nearest-segment weights. `edit_mesh2d_skin` supports
+`configure` (envelope/lockedBoneIds), `replaceVertices`, `paint`, `autoWeight` and
+`clear`. `get_mesh2d_skin` reads binding and stale/missing-bone diagnostics.
+Discover exact schemas; writes use the normal fresh get_scene revision/readToken.
+The two write tools also work through `layer.geometry2d` in isolated scripts.
+
+Vertex records use stable `vertexId`, `envelope` and up to four normalized
+`influences:[{boneId,weight}]`. An empty influence list leaves a vertex unbound.
+Bones and mesh share a parent. Relative skin weights differ from IK/FK weight,
+physics stiffness and the separate deformation envelope. Auto weights are a
+starting distribution; fixed roots require explicit weights. Rebind after rest
+or topology edits. Clear an absolute deformation clip before using live skin.
+Full Copy remaps a rig's references; live skin instances are unsupported.
+Portable source/raster preserve the result; basic runtime export is refused.
+Web output declares `mesh-skin-2d`; published Player/SDK versions are not yet
+verified. A skin rig does not imply wind/cloth simulation or a 2.5D camera.
+
+## 2.5D cards and perspective camera
+
+Discover `configure_depth25d`. `enabled` is saved output projection;
+`viewportMode:flat2d|perspective` is transient editor inspection, outside source
+history/revision. First `enabled:true` creates/reuses an independent empty group
+camera without entering the 3D workspace. Flat inspection locks spatial edits,
+including their Timeline channels. Switch to Perspective before authoring them.
+
+Layer `z`, `tiltXDeg`, `tiltYDeg`; camera `cameraZ`, `cameraX/Y`, and
+`cameraRotationXDeg/YDeg/ZDeg` are scalar/keyable. Optical camera XY are offsets
+from composition center; legacy camera group TRS stays non-optical. Defaults:
+cameraZ -1000, focal 1000, near 1. Focal/near are static. Explicit timelineId/timeMs
+keys through ordinary tracks; literal Apply refuses existing keys/drivers.
+Never write transform.z or store projected XY/scale. Additive tilt/optical fields
+use schema v2; old parallel v1 projects remain supported. Copy preserves pose.
+
+Updated raster/portable paths support perspective cards, near clipping, exact
+body picking and parent-plane translation. Geometry/pivot/skin/affine gizmos and
+copy-drag require Flat inspection. Independent spatial children with group
+mask/effect/opacity isolation, non-source-over card blend and live motion blur
+are explicitly refused. Coplanar groups keep native 2D composition. Translucent
+intersections use sorted alpha; there is no order-independent transparency.
+Tilted keep-world reparent/ungroup needs an explicit bake. Per-vertex XYZ,
+Bend/Twist, volumetric characters and 3D IK are separate capabilities.
+
+Basic runtime/SVG refuse active perspective. Web output declares depth-25d and
+v2 spatial-cards-25d; published Player/runtime/SDK versions remain unsupported.
+Inspect actual render_preview frames, validate, and report real export warnings.

@@ -580,7 +580,7 @@ export default function PropertiesPanel({
               <SchemaPanel
                 layer={layer}
                 onLayerChange={onLayerChange}
-                filterGroup={(g) => g.title !== 'Transform' && g.title !== 'Appearance' && g.title !== 'Geometry'}
+                filterGroup={(g) => g.title !== 'Transform' && g.title !== 'Appearance' && g.title !== 'Geometry' && g.title !== 'Spatial mesh'}
               />
             )}
             {layer.type === 'model3d' && activeTab === 'properties' && <>

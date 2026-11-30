@@ -28,3 +28,20 @@ export function readSceneGuides(scene: { editorGuides?: SceneGuideData }): { gui
   try { assertSceneGuides(scene.editorGuides); return { guides: scene.editorGuides?.guides ?? [] } }
   catch (error) { return { guides: [], error: error instanceof Error ? error.message : String(error) } }
 }
+
+/** Copy a new version of the guide payload for scene or image source.
+ * A locked line may be hidden, unlocked or removed, but its axis and
+ * coordinate stay fixed while the previous persisted record is locked. */
+export function makeGuideData(previous: SceneGuideData | undefined, guides: readonly SceneGuide[]): SceneGuideData {
+  assertSceneGuides(previous)
+  const next: SceneGuideData = { version: 1, guides: guides.map(guide => ({ ...guide })) }
+  assertSceneGuides(next)
+  const byId = new Map(next.guides.map(guide => [guide.id, guide]))
+  for (const guide of previous?.guides ?? []) {
+    const replacement = byId.get(guide.id)
+    if (guide.locked && replacement && (replacement.position !== guide.position || replacement.axis !== guide.axis)) {
+      throw new Error('Unlock this guide before moving it.')
+    }
+  }
+  return next
+}

@@ -6,9 +6,9 @@ import { parseSearchQuery } from '../../sceneExplorer/searchQuery'
 import { matchesQuery } from '../../sceneExplorer/searchEval'
 import { makeGroupCmd, makeUngroupCmd } from '../../editor/commands-group'
 import { makeBulkUpdateLayersCmd, makeMoveLayerToCmdWithSnapshot, makeUpdateLayerCmd } from '../../editor/commands-layer'
-import { assertStaticTransform, localTransform } from '../../editor/branches/WorldPlacement'
+import { assertStaticTransform, localTransform, reparentSourcePlacement } from '../../editor/branches/WorldPlacement'
 import { Matrix2D } from '../../geometry/Matrix2D'
-import { resolveLayerWorldMatrix } from '../../geometry/resolveLayerWorldMatrix'
+import { resolvePlanarLayerWorldMatrix } from '../../geometry/resolveLayerWorldMatrix'
 import { createLayerWorldBoundsResolver } from '../../geometry/resolveLayerWorldBounds'
 
 export interface ExplorerReadOptions { timelineId?: string; timeMs?: number }
@@ -185,16 +185,14 @@ export class ExplorerAPI {
       moved = moved.filter(id => (requireLayer(index, id).parentId ?? null) !== parentId)
       const timeMs = options.timeMs ?? 0
       if (!Number.isFinite(timeMs) || timeMs < 0 || timeMs > 3600000) throw new Error('Invalid reparent time.')
-      const transforms = new Map<string, Transform>()
+      const transforms = new Map<string, Pick<Layer, 'transform' | 'depth25d'>>()
       for (const id of moved) {
         editable(index, id, true)
         if (parentId === id || (parentId && index.ancestors.get(parentId)!.includes(id))) throw new Error('Reparent would create a cycle.')
         if (options.keepWorld !== false) {
           const chain = [id, ...index.ancestors.get(id)!, ...(parentId ? [parentId, ...index.ancestors.get(parentId)!] : [])]
           assertStaticTransform(scene, Array.from(new Set(chain)))
-          const world = resolveLayerWorldMatrix(requireLayer(index, id), scene, timeMs)
-          const parentWorld = parentId ? resolveLayerWorldMatrix(requireLayer(index, parentId), scene, timeMs) : Matrix2D.identity()
-          transforms.set(id, localTransform(parentWorld.invert().multiply(world), requireLayer(index, id).transform))
+          transforms.set(id, reparentSourcePlacement(scene, requireLayer(index, id), parentId ?? undefined, timeMs))
         }
       }
       let next = scene
@@ -202,7 +200,7 @@ export class ExplorerAPI {
         const command = makeMoveLayerToCmdWithSnapshot(next, id, parentId ?? undefined, next.layers.length)
         next = command!.execute(next)
       }
-      return { ...next, layers: next.layers.map(layer => transforms.has(layer.id) ? { ...layer, transform: transforms.get(layer.id)! } : layer) }
+      return { ...next, layers: next.layers.map(layer => transforms.has(layer.id) ? { ...layer, ...transforms.get(layer.id)! } : layer) }
     })
     return moved
   }
@@ -258,14 +256,14 @@ export class ExplorerAPI {
         assertStaticTransform(scene, [id])
         if (scene.timelines.some(timeline => timeline.tracks.some(track => track.target.startsWith(`layers.${id}.`)))) throw new Error('Bake group animation before ungrouping.')
         const parent = group.parentId ? requireLayer(index, group.parentId) : undefined
-        const parentWorld = parent ? resolveLayerWorldMatrix(parent, scene) : Matrix2D.identity()
+        const parentWorld = parent ? resolvePlanarLayerWorldMatrix(parent, scene) : Matrix2D.identity()
         const inverse = parentWorld.invert()
-        const groupLocal = inverse.multiply(resolveLayerWorldMatrix(group, scene))
+        const groupLocal = inverse.multiply(resolvePlanarLayerWorldMatrix(group, scene))
         for (const childId of children) {
           if (!groupLocal.isIdentity()) assertStaticTransform(scene, [childId])
           const child = requireLayer(index, childId)
           if ((group.opacity ?? 1) !== 1 && scene.timelines.some(timeline => timeline.tracks.some(track => track.target === `layers.${childId}.opacity`))) throw new Error('Bake child opacity automation before removing a translucent group.')
-          transforms.set(childId, groupLocal.isIdentity() ? { ...child.transform } : localTransform(inverse.multiply(resolveLayerWorldMatrix(child, scene)), child.transform))
+          transforms.set(childId, groupLocal.isIdentity() ? { ...child.transform } : localTransform(inverse.multiply(resolvePlanarLayerWorldMatrix(child, scene)), child.transform))
         }
       }
       const native = makeUngroupCmd(scene, id)!

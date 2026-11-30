@@ -1,4 +1,6 @@
 import type { ImageDocumentLayer, LayeredImageDocument, ImageOperation } from './types'
+import type { SceneGuide } from '../../geometry/guides/SceneGuide'
+import { makeGuideData } from '../../geometry/guides/sceneGuideData'
 import { assertImageDocument } from './validation'
 import { Matrix2D } from '../../geometry/Matrix2D'
 import { layerTransformMatrix } from '../../geometry/layerTransformMatrix'
@@ -21,6 +23,7 @@ export type ImageEdit =
   |{kind:'removeFrame';id:string}
   |{kind:'moveFrame';id:string;direction:-1|1}
   |{kind:'metadata';name?:string;fps?:number}
+  |{kind:'guides';guides:readonly SceneGuide[]}
 /** Immutable native image command calculation. Source/frame order is authored
  * back-to-front; a frame copy deep-copies recipe IDs. Locks protect content,
  * mask and structure edits; visibility/name/unlock remain deliberate controls.
@@ -37,9 +40,15 @@ export function editImageDocument(source:LayeredImageDocument,edit:ImageEdit):La
     case 'moveLayer':{writable();const siblings=source.layers.filter(l=>l.parentId===layer?.parentId),at=siblings.findIndex(l=>l.id===edit.id),other=siblings[at+edit.direction];if(!other)return source
       const items=[...source.layers],a=items.findIndex(l=>l.id===edit.id),b=items.indexOf(other);[items[a],items[b]]=[items[b],items[a]];next={...source,layers:items};break}
     case 'operation':{writable();if(!layer||!edit.mask&&layer.kind!=='raster'||!source.frames.includes(edit.frame))throw new Error('Choose a raster layer and frame.')
+      if(edit.operation.kind==='pixels'&&edit.mask)throw new Error('Pixel moves require the image target, not a mask.')
       if(edit.mask&&!layer.mask)throw new Error('Add a layer mask first.')
       const cels=edit.mask?layer.mask!.cels:layer.cels,cel=cels[edit.frame]??{operations:[]},updated={...cels,[edit.frame]:{operations:[...cel.operations,edit.operation]}}
-      replace(edit.mask?{mask:{...layer.mask!,cels:updated}}:{cels:updated});break}
+      replace(edit.mask?{mask:{...layer.mask!,cels:updated}}:{cels:updated})
+      const op=edit.operation
+      if(op.kind!=='image'&&op.clip&&'rings' in op.clip)next={...next,schemaVersion:4}
+      else if(source.schemaVersion<3&&(op.kind==='image'||op.kind==='pixels')&&op.matrix)next={...next,schemaVersion:3}
+      else if(edit.operation.kind==='pixels'&&source.schemaVersion===1)next={...next,schemaVersion:2}
+      break}
     case 'mask':{writable();if(!layer)throw new Error('Select a layer.')
       const mask=layer.mask
       if(edit.action==='add'){replace({mask:{enabled:true,inverted:false,linked:true,feather:0,matrix:[1,0,0,1,0,0],cels:{}}});break}
@@ -54,6 +63,7 @@ export function editImageDocument(source:LayeredImageDocument,edit:ImageEdit):La
     case 'removeFrame':{if(source.frames.length===1)throw new Error('Keep at least one frame.');const clean=(cels:ImageDocumentLayer['cels'])=>Object.fromEntries(Object.entries(cels).filter(([id])=>id!==edit.id))
       next={...source,frames:source.frames.filter(id=>id!==edit.id),layers:source.layers.map(l=>({...l,cels:clean(l.cels),...(l.mask?{mask:{...l.mask,cels:clean(l.mask.cels)}}:{})}))};break}
     case 'moveFrame':{const frames=[...source.frames],a=frames.indexOf(edit.id),b=a+edit.direction;if(a<0||b<0||b>=frames.length)return source;[frames[a],frames[b]]=[frames[b],frames[a]];next={...source,frames};break}
+    case 'guides':next={...source,editorGuides:makeGuideData(source.editorGuides,edit.guides)};break
     case 'metadata':next={...source,...(edit.name!==undefined?{name:edit.name}:{}),...(edit.fps!==undefined?{fps:edit.fps}:{})};break
   }
   assertImageDocument(next);return next

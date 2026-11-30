@@ -1,5 +1,7 @@
 'use client'
 
+import { MeshSpatialControls } from './MeshSpatialControls'
+import type { Depth25DView } from '@/lib/depth25d/authoringView'
 import { useMemo, useState, type ReactNode } from 'react'
 import Mesh2DSourcePanel, { type Mesh2DSettingsSection } from '@/components/PropertiesPanel/Mesh2DSourcePanel'
 import { DocumentationHelp } from '@/components/help/DocumentationHelp'
@@ -20,8 +22,16 @@ import { resolveLayerWorldMatrix } from '@/lib/geometry/resolveLayerWorldMatrix'
 import type { OverrideMap } from '@/lib/evaluator'
 import { MeshFaceTopology } from '@/lib/geometry/mesh2d/selection/MeshFaceTopology'
 import { MESH_EDIT_LEVELS, meshFaceSourceHint, type MeshSelectionSummary } from '../canvas/mesh2d/meshEditSelection'
+import { MeshSkinPanel } from '../skin2d/MeshSkinPanel'
+import type { SkinPaintSettings } from '../skin2d/SkinPaintSettings'
 
 export interface GeometryEditPanelProps extends Omit<SplineModelingPanelProps, 'operation'>, EditPivotProps {
+  viewportProjection?:Depth25DView
+  spatialTimelineId?:string
+  spatialKeyTimeMs?:number
+  onSelectSpatialVertices?:(ids:readonly string[])=>void
+  skinPaint?: SkinPaintSettings | null
+  onSkinPaint?: (settings: SkinPaintSettings | null) => void
   componentFrame?: 'local'|'scene'
   editTime?:number
   editOverrides?:OverrideMap
@@ -168,6 +178,10 @@ function MeshSettings({ layer, ...props }: GeometryEditPanelProps & { layer: Lay
         className="rounded border border-gray-600 px-2 py-1 disabled:opacity-45">{action.label}</button>)}</div>
     </section>}
     <ModifierStackPanel {...props} layer={layer} />
+    <MeshSpatialControls layer={layer} scene={scene} view={props.viewportProjection} disabled={disabled} vertexIds={Array.from(new Set(groups.flat()))} onSelectVertices={props.onSelectSpatialVertices}
+      dispatch={props.dispatchCommand} timelineId={props.spatialTimelineId} keyTimeMs={props.spatialKeyTimeMs??props.editTime} overrides={props.editOverrides}/>
+    <MeshSkinPanel layer={layer} scene={scene} timeMs={props.editTime ?? 0} vertexIds={Array.from(new Set(groups.flat()))}
+      dispatch={props.dispatchCommand} getScene={props.getScene} paint={props.skinPaint} onPaint={props.onSkinPaint} readOnly={disabled} overrides={props.editOverrides} />
     {!editing && <details className="rounded border border-gray-700 p-2">
       <summary className="cursor-pointer font-semibold">Texture</summary>
       <Mesh2DSourcePanel layer={layer} allLayers={scene.layers} allAssets={scene.assets}

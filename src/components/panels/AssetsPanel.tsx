@@ -4,6 +4,8 @@ import { isTextureAsset, startTextureDrag } from './assets/textureAssetDrag'
 import { imageSheetLayout } from '@/lib/asset/imageDocument/output'
 import { buildSpriteGrid } from '@/lib/frameSequence/spriteGrid'
 import { AssetIndex } from '@/lib/asset/AssetIndex'
+import { imageSheetLayout } from '@/lib/asset/imageDocument/output'
+import { buildSpriteGrid } from '@/lib/frameSequence/spriteGrid'
 import { newModelLayer } from '@/lib/model3d/source/modelDefaults'
 import { DocumentationHelp } from '@/components/help/DocumentationHelp'
 // ── AssetsPanel ───────────────────────────────────────────────────────────────
@@ -51,7 +53,7 @@ interface Props {
    * fonts, Lottie and Chorono scene files.
    */
   onImportFiles?: (files: FileList | File[]) => void
-  onEditTexture?: (asset: Asset) => void
+  onEditTexture?: (asset?: Asset) => void
 }
 
 const TYPE_BADGES: Record<AssetType, { bg: string; fg: string; icon: string }> = {
@@ -302,6 +304,7 @@ export default function AssetsPanel({ scene, editor, onSelectLayer, onImportFile
               onDoubleClick={() => { if (a.type === 'image' || a.type === 'spriteSheet') onEditTexture?.(a) }}
               title={isTextureAsset(a) ? 'Drag onto a 2D mesh to assign its texture' : undefined}
               className="border border-gray-700 rounded overflow-hidden bg-gray-900/50 group hover:border-blue-500/60 transition-colors"
+              onDoubleClick={()=>{if(['image','spriteSheet'].includes(a.type))onEditTexture?.(a)}}
               onContextMenu={(e) => {
                 e.preventDefault()
                 setCtxAssetId(a.id)

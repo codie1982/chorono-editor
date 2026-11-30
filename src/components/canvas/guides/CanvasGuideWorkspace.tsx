@@ -5,6 +5,7 @@ import { Rulers } from '../overlays/Rulers'
 import { useCanvasGuideEditing } from './useCanvasGuideEditing'
 import { useViewportCursor } from './useViewportCursor'
 import { useCanvasViewportMetrics } from './useCanvasViewportMetrics'
+import { CanvasGuideLines } from './CanvasGuideLines'
 import { GuideInspector } from './GuideInspector'
 import type { SnapResult, Vec2 } from '@/lib/snap/SnapCandidate'
 
@@ -57,30 +58,8 @@ export function CanvasGuideWorkspace(props: CanvasGuideWorkspaceProps) {
         <circle cx={6} cy={6} r={1.5} fill="#ecfeff" />
       </svg>
     </div>}
-    {showGuides && enabled && editing.guides.filter(guide => !guide.hidden).map(guide => {
-      const vertical = guide.axis === 'v'
-      const position = vertical ? frame.originX + guide.position * frame.scaleX : frame.originY + guide.position * frame.scaleY
-      if (position < 18 || position > (vertical ? frame.width : frame.height)) return null
-      return <button key={guide.id} data-testid={`guide-line-${guide.id}`} data-guide-id={guide.id} data-locked={!!guide.locked}
-        aria-label={`${vertical ? 'Vertical' : 'Horizontal'} guide at ${guide.position} px`}
-        title={`${vertical ? 'X' : 'Y'} ${guide.position.toFixed(2)} px${guide.locked ? ' · locked' : ' · drag to move'}`}
-        className="absolute z-[15] group outline-none focus-visible:ring-2 focus-visible:ring-cyan-300"
-        style={vertical ? { left: position - 4, width: 8, top: 18, bottom: 0, cursor: guide.locked ? 'pointer' : 'col-resize' }
-          : { top: position - 4, height: 8, left: 18, right: 0, cursor: guide.locked ? 'pointer' : 'row-resize' }}
-        onPointerDown={event => editing.begin(guide.axis, event, guide)}
-        onClick={event => { event.stopPropagation(); editing.select(guide.id); editing.setOpen(true) }}
-        onKeyDown={event => {
-          event.stopPropagation()
-          if (event.key === 'Delete' || event.key === 'Backspace') { event.preventDefault(); editing.remove(guide) }
-          if (!guide.locked && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
-            event.preventDefault(); const direction = event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 1
-            editing.update(guide, { position: guide.position + direction * (event.shiftKey ? 10 : 1) })
-          }
-        }}>
-        <span className={`absolute pointer-events-none ${editing.selectedId === guide.id ? 'bg-cyan-200' : 'bg-cyan-400/65'} group-hover:bg-cyan-100`}
-          style={vertical ? { left: 3, width: 1, top: 0, bottom: 0 } : { top: 3, height: 1, left: 0, right: 0 }} />
-      </button>
-    })}
+    {showGuides && enabled && <CanvasGuideLines frame={frame} guides={editing.guides}
+      editing={editing} selectedId={editing.selectedId} />}
     {showRulers && <Rulers composition={composition} zoom={zoom} pan={pan} containerEl={containerEl} canvasEl={canvasRef.current} metrics={frame}
       selectedRect={selectedRect} cursor={cursor} onBeginGuide={enabled ? editing.begin : undefined}
       onCreateGuide={enabled ? editing.add : undefined} onManageGuides={enabled ? () => editing.setOpen(value => !value) : undefined} />}

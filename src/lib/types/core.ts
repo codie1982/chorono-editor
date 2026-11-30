@@ -283,6 +283,10 @@ export interface Transform {
 //   UI: right-click layer → "Add Modifier ▶" submenu in LayerPanel.
 
 export interface Layer {
+  /** Separate from planar Transform: additive local Z for the optional 2.5D view. */
+  depth25d?: import('../depth25d/types').Depth25DLayer
+  /** Nonvisual camera component on an independent empty group; never a 3D camera. */
+  camera25d?: import('../depth25d/types').Depth25DCamera
   /** Canonical, ordered non-destructive geometry source and modifier instances. */
   modifierStack?: import('../modifiers/geometryTypes').GeometryModifierStackData
   /** Persistent, source-preserving geometry representation stages. */
@@ -351,6 +355,12 @@ export interface Layer {
   motionBlur?: MotionBlurConfig
   pivotLink2d?: import('../rig2d/types').PivotLink2D
   twoBoneIK2d?: import('../rig2d/types').TwoBoneIK2D
+  /** Explicit planar support and deterministic foot stance source. */
+  contactSurface2d?: import('../rig2d/contact2d/types').ContactSurface2D
+  strand2d?: import('../rig2d/strand2d/types').Strand2D
+  footContact2d?: import('../rig2d/contact2d/types').FootContact2D
+  /** Receiver-owned time-replayed planar coverage, separate from shared art. */
+  surfaceInk2d?: import('../animation/surfaceInk2d/types').SurfaceInk2D
   motionPath?: MotionPath
   /** Drives layer position from another path layer's geometry. */
   followPath?: FollowPath
@@ -723,6 +733,8 @@ export interface ParameterWire {
 // ── Composition ───────────────────────────────────────────────────────────────
 
 export interface Composition {
+  /** Optional planar-perspective viewport/output; absent preserves legacy 2D. */
+  depth25d?: import('../depth25d/types').Depth25DSettings
   id: string
   width: number
   height: number

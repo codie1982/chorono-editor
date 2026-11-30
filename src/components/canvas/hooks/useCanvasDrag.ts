@@ -1,3 +1,4 @@
+import { depth25DInspectionScene } from '@/lib/depth25d/authoringView'
 import { useCallback, useEffect, useRef, useState,
   type RefObject, type MutableRefObject, type Dispatch, type SetStateAction } from 'react'
 import type { ChronoScene, Layer } from '@/lib/types'
@@ -90,14 +91,14 @@ export function useCanvasDrag(opts: UseCanvasDragOptions): UseCanvasDragReturn {
     try {
       if (sessionRef.current) { sessionRef.current.cancel(); throw new Error('Finish the current gesture before starting another drag.') }
       const base = editor.getScene()
-      if ((drag.kind === 'move' || drag.kind === 'rotate' || drag.kind === 'scaleAxis') && !drag.targets) {
+      if ((drag.kind === 'move' || drag.kind === 'rotate' || drag.kind === 'scaleAxis') && !drag.targets && !(drag.kind==='move'&&drag.perspectiveTargets)) {
         const ids = drag.kind === 'move' ? drag.movingLayers.map(item => item.id)
           : drag.multiLayerOrigins?.map(item => item.layerId) ?? [drag.layerId]
         const prepared = prepareTransformTargets(base, ids, start.timeMs ?? 0, start.overrides, { activeId: drag.layerId })
         if (!prepared.ok) throw new Error(prepared.reason)
         drag.targets = prepared.targets
       }
-      const bounds = prepareBounds(base, drag, start.timeMs ?? 0, start.overrides, start.snapLayerIds, start.meshDeformations)
+      const bounds = prepareBounds(depth25DInspectionScene(base,editor.viewportProjection??(base.composition.depth25d?.enabled?'perspective':'flat2d')), drag, start.timeMs ?? 0, start.overrides, start.snapLayerIds, start.meshDeformations)
       const movingVertices = drag.kind === 'meshGeometry' ? drag.vertexIds ?? drag.originalLayer.mesh2d?.geometry.topology.vertexIds
         : drag.kind === 'splinePoint' ? drag.pointIds ?? [drag.pointId]
         : drag.kind === 'splineGeometry' ? drag.pointIds : undefined

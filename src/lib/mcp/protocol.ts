@@ -13,6 +13,8 @@ import { assertScenePropertyExpressions } from '../expression/properties/Propert
 import { assertNumericInputExpressions } from '../editor/inputExpressions/NumericInputExpression'
 import type { SceneSelection } from './selection/SceneSelection'
 import { compositionSettingsValid } from '../scene/compositionSettings'
+import { assertSceneSkinData } from '../mesh2d/skin2d'
+import { assertDepth25DScene } from '../depth25d'
 
 export const MCP_VERSION = '2.1.0'
 export const LIMITS = { layers: CLONE_WORKLOAD_LIMITS.layers, timelines: 100, keyframes: CLONE_WORKLOAD_LIMITS.keyframes, sceneBytes: 32 * 1024 * 1024, scriptBytes: 128 * 1024, scriptMs: 2000, scriptMemory: 32 * 1024 * 1024, commands: 20000, previewPixels: 4_194_304, requestBytes: 48 * 1024 * 1024 }
@@ -47,6 +49,8 @@ export function assertScene(value: unknown): asserts value is ChronoScene {
   if (!String(scene.formatVersion).startsWith('1.')) throw new Error('Unsupported scene version')
   assertParticleSceneSources(scene)
   assertScenePaint(scene)
+  assertSceneSkinData(scene)
+  assertDepth25DScene(scene)
   assertSceneGuides(scene.editorGuides)
   assertAuthoringData(scene.authoring)
   assertScenePropertyExpressions(scene)

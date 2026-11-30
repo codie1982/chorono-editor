@@ -1,6 +1,10 @@
 import { assertParticleSceneSources } from '@/lib/particles/simulation/ParticleSceneValidation'
 import { assertEditableImages } from '../../asset/imageDocument/validation'
 import { assertModelTextureImages } from '../../model3d/texture/modelTextureSets'
+import { assertSceneSpatialMeshes } from '../../mesh2d/spatial25d/validation'
+import { assertSceneStrands } from '../../rig2d/strand2d/validation'
+import { assertSceneContacts } from '../../rig2d/contact2d/validation'
+import { assertSceneSurfaceInk } from '../../animation/surfaceInk2d'
 import { assertScenePaint } from '../../paint/validatePaint'
 import { assertProjectModelScenes } from '../../model3d/source/projectModelScenes'
 import { assertModelLayer } from '../../model3d/source/modelCapabilities'
@@ -15,6 +19,8 @@ import { assertSceneBooleanOperations } from '../../booleanOperations/validation
 import { assertConversionRecipe } from '../../geometry/conversion/GeometryConversionService'
 import { assertSceneModifierStacks } from '../../modifiers'
 import { assertSplineInterpolation } from '../../spline/sampling/interpolation'
+import { assertSceneSkinData } from '../../mesh2d/skin2d'
+import { assertDepth25DScene } from '../../depth25d'
 
 /** Shared recognition for an editable scene source. Merge keeps the historical
  * 1.x/layers/composition minimum; complete document opening additionally requires
@@ -50,6 +56,13 @@ export function validateSceneJsonValue(scene: unknown, complete = false): Chrono
     assertModelTextureImages(layer.model3d, scene.assets ?? [])
   })
   assertProjectModelScenes(scene)
+  assertSceneSkinData(scene)
+  assertDepth25DScene(scene)
+  assertSceneContacts(scene)
+  assertSceneStrands(scene)
+  assertSceneSurfaceInk(scene)
+  assertSceneSpatialMeshes(scene)
+  if(Array.isArray(scene.assets))assertEditableImages(scene.assets)
   scene.layers.forEach(layer => { for (const object of Object.values(layer.spline?.subShapes ?? {})) if (object.interpolation !== undefined) assertSplineInterpolation(object.interpolation) })
   scene.layers.forEach(layer => assertModelClipOwnership(scene, layer))
   scene.layers.forEach(assertNumericInputExpressions)
