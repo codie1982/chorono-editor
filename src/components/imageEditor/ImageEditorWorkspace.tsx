@@ -184,7 +184,7 @@ export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onAp
   useEffect(() => {
     if (!doc.frames.includes(frame)) setFrame(doc.frames.at(-1)!)
     if (!currentLayer) { setSelected(initialLayer(doc)); setTarget('paint') }
-    if (target === 'mask' && !currentLayer?.mask) setTarget('paint')
+    if (target === 'mask' && !currentLayer?.mask) { setTarget('paint'); setMaskView(false) }
   }, [doc, frame, currentLayer, target])
   useEffect(() => {
     if (!playing) return
@@ -322,6 +322,7 @@ export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onAp
     setFrame(document.frames[0])
     setSelected(initialLayer(document))
     setTarget('paint')
+    setMaskView(false)
     setViewDraft(undefined)
     setView(document.frames.length > 1 ? 'sprite' : 'image')
     setScope('new')
@@ -331,7 +332,8 @@ export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onAp
     setViewDraft(undefined)
     setSelected(id)
     setTarget(nextTarget)
-    if (nextTarget === 'mask') setTool('erase')
+    setMaskView(nextTarget === 'mask')
+    if (nextTarget === 'mask' && target !== 'mask') setTool('erase')
   }
 
   function switchView(next: WorkspaceView) {
@@ -466,7 +468,7 @@ export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onAp
         event.preventDefault(); if (!busy) { setViewDraft(undefined); event.shiftKey ? store.redo() : store.undo() }
       } else if (!activeDialog && !field && !busy && !event.metaKey && !event.ctrlKey && !event.altKey) {
         const next = imageToolShortcuts[event.key.toLowerCase()]
-        if (next && !(target === 'mask' && ['pixels', 'wand', 'flood'].includes(next))) setTool(next)
+        if (next && !(target === 'mask' && ['pixels', 'transform', 'wand', 'flood'].includes(next))) setTool(next)
       }
     }}>
     <div className={styles.editorContent} ref={content}>
@@ -513,8 +515,8 @@ export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onAp
             maskView={maskView} onBusy={setGesture} onError={report} uvGuide={showGuide ? binding?.uvGuide : undefined}
             onComposite={!loading && (binding?.onComposite || wantsCleanFrame || maskView || view === 'sprite' && onion) ? onComposite : undefined} clipboardShortcut={clipboardShortcut}
             onSelectionControls={setSelection} previewDocument={previewDocument} sourcesReady={ready} sample={sample}
-            repeat={showRepeat} repeatFrame={cleanFrame} rulers={rulers} guides={guides} fitRef={fitCanvas} onPickColor={setColor}
-            canvasFilter={channel === 'rgba' ? undefined : `url("#${channelFilterId}")`}
+            repeat={showRepeat} repeatFrame={cleanFrame} rulers={rulers} guides={guides} fitRef={fitCanvas} onPickColor={setColor} onTool={setTool}
+            canvasFilter={channel === 'rgba' || target === 'mask' && maskView ? undefined : `url("#${channelFilterId}")`}
             canvasTitle={`${viewLabels[view]} · ${doc.width} × ${doc.height} px`}
             disabled={pending || !ready || playing || activeDialog || !!previewDocument} />
           <div className={styles.viewportBar}>
@@ -525,7 +527,7 @@ export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onAp
             {binding && <label><input type="checkbox" checked={showGuide} onChange={event => setShowGuide(event.target.checked)} />
               {binding.partialGuide ? 'Partial UV guide' : 'UV guide'}</label>}
             {target === 'mask' && <label><input aria-label="Show mask only" type="checkbox" checked={maskView}
-              onChange={event => setMaskView(event.target.checked)} />Mask view</label>}
+              onChange={event => setMaskView(event.target.checked)} />Siyah-beyaz maske</label>}
             <span className={styles.grow} />
             <span className={styles.viewStatus}>{viewLabels[view]} · Kare {frameIndex + 1} / {doc.frames.length}</span>
           </div>

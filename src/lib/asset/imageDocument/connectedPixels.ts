@@ -47,6 +47,21 @@ export function connectedImageCoverage(rgba: Uint8ClampedArray, width: number, h
   return result
 }
 
+/** Trace the 50% display boundary of weighted selection pixels, including
+ * holes and separate islands. Feather remains in the scalar selection. */
+export function imageCoverageRings(coverage: ImageCoverage): Vec2[][] {
+  const { width, height, values } = coverage
+  const state = new Uint8Array(values.length)
+  const selected = new Uint32Array(values.length)
+  let count = 0
+  for (let pixel = 0; pixel < values.length; pixel++) {
+    if (values[pixel] < .5) continue
+    state[pixel] = SELECTED
+    selected[count++] = pixel
+  }
+  return tracePixelRings(state, selected.subarray(0, count), width, height)
+}
+
 /** Chebyshev distance on source straight byte channels, including alpha. */
 function rgbaDistance(rgba: Uint8ClampedArray, offset: number, origin: number): number {
   return Math.max(Math.abs(rgba[offset]-rgba[origin]), Math.abs(rgba[offset+1]-rgba[origin+1]),

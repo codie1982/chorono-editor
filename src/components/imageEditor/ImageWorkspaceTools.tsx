@@ -12,6 +12,7 @@ const tools: readonly { id: ImageTool; label: string; icon: string; shortcut?: s
   { id: 'polygon', label: 'Polygon selection', icon: 'm12 3 8 5-2 10-9 3-6-7 3-8Z' },
   { id: 'wand', label: 'Magic Wand', icon: 'm4 19 11-11 4 4L8 23Zm8-8 4 4m3-12v5m-2-3h5M7 2v6M4 5h6', shortcut: 'W' },
   { id: 'pixels', label: 'Move pixels', icon: 'M3 8V3h5m8 0h5v5m0 8v5h-5m-8 0H3v-5m5-8 8 3-4 1-1 4Z', shortcut: 'M' },
+  { id: 'transform', label: 'Dönüştür', icon: 'M4 8V4h4m8 0h4v4m0 8v4h-4m-8 0H4v-4M9 15l6-6m-4 0h4v4', shortcut: 'T' },
   { id: 'move', label: 'Move layer', icon: 'M12 3v18M3 12h18M9 6l3-3 3 3m-6 12 3 3 3-3M6 9l-3 3 3 3m12-6 3 3-3 3', shortcut: 'V' },
   { id: 'pan', label: 'Pan', icon: 'M7 13V7a1.5 1.5 0 0 1 3 0v3-5a1.5 1.5 0 0 1 3 0v5-4a1.5 1.5 0 0 1 3 0v5-3a1.5 1.5 0 0 1 3 0v7a6 6 0 0 1-6 6h-1l-7-7a1.5 1.5 0 0 1 2-1Z', shortcut: 'H' },
   { id: 'inspect', label: 'Damlalık', icon: 'm12 7 5 5m-3-7 2-2a2 2 0 0 1 3 0l2 2a2 2 0 0 1 0 3l-2 2M12 7l-8 9-1 5 5-1 9-8', shortcut: 'I' },
@@ -19,7 +20,7 @@ const tools: readonly { id: ImageTool; label: string; icon: string; shortcut?: s
 ]
 
 const groups = [
-  ['move', 'pixels'], ['select', 'ellipse'], ['lasso', 'polygon'], ['wand'], ['brush'], ['erase'],
+  ['move', 'pixels'], ['select', 'ellipse'], ['lasso', 'polygon'], ['wand'], ['transform'], ['brush'], ['erase'],
   ['flood'], ['inspect'], ['pan'], ['zoom'],
 ] as const satisfies readonly (readonly ImageTool[])[]
 
@@ -66,7 +67,7 @@ export function ImageToolRail({ tool, onTool, disabled, mask, advanced, color, o
     const rect = anchor.getBoundingClientRect()
     setOpen({ group, anchor, x: rect.right + 5, y: Math.min(rect.top, window.innerHeight - group.length * 32 - 8) })
   }
-  const blocked = (id: ImageTool) => mask && ['pixels', 'wand', 'flood'].includes(id)
+  const blocked = (id: ImageTool) => mask && ['pixels', 'transform', 'wand', 'flood'].includes(id)
   return <fieldset className={styles.rail} aria-label="Image tools" disabled={disabled}>
     {groups.map(group => {
       const available = (group as readonly ImageTool[]).filter(id => advanced || (id !== 'ellipse' && id !== 'polygon'))
@@ -136,6 +137,7 @@ export function ImageToolSettings({ tool, brush, onBrush, tolerance, onTolerance
 
   return <div className={styles.toolSettings}>
     <strong>{toolbarNames[tool] ?? active?.label}</strong>
+    {tool === 'transform' && <span>{selection?.hasSelection ? 'Ölçek veya açı için seçime tıkla.' : 'Dönüştürmek için önce piksel alanı seç.'}</span>}
     {(tool === 'brush' || tool === 'erase') && <select aria-label="Fırça ucu" value={tip} onChange={event => {
       const value = event.target.value
       onBrush({ ...brush, size: value === 'pixel' ? 1 : brush.size === 1 ? 12 : brush.size, hardness: value === 'soft' ? .65 : 1 })

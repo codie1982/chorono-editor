@@ -67,7 +67,8 @@ export class ImageDocumentRenderer {
     signal?.throwIfAborted()
     if(document.schemaVersion!==5){this.render(ctx,document,frame,images,maskOnly);return}
     const backing=quality==='interactive'?imagePreviewBacking(document):document
-    await withFloatImage(backing,frame,images,this.surfaces,maskOnly?{kind:'mask',layerId:maskOnly,raw:false}:{kind:'composite'},
+    const showRawMask=!!maskOnly && backing.layers.some(layer=>layer.id===maskOnly&&layer.mask?.enabled===false)
+    await withFloatImage(backing,frame,images,this.surfaces,maskOnly?{kind:'mask',layerId:maskOnly,raw:showRawMask}:{kind:'composite'},
       bytes=>paintFloatImage(ctx,bytes,backing,this.surfaces,document),signal)
   }
 

@@ -13,7 +13,7 @@ export function ImageFrames({ document, frame, selected, onFrame, onLayer, disab
   run(edit: ImageEdit): void
 }) {
   const at = document.frames.indexOf(frame)
-  const layers = document.layers.filter(layer => layer.kind === 'raster').reverse()
+  const layers = document.layers.filter(layer => layer.kind === 'raster')
   return <div className={styles.frames} aria-label="Sprite frames">
     <table className={styles.frameMatrix} style={{ minWidth: 154 + document.frames.length * 52 }}>
       <thead>

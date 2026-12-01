@@ -41,6 +41,31 @@ işlem bulunduğunu gösterir. Kanallar yalnız tuval görünümünü değiştir
 Gezgin, 3D ve çıktı hattı temiz RGBA birleşimini kullanır. Prototipteki
 Yollar bölümü F1'de etkin seçime bağlanır.
 
+Katman ve tuval menüleri sağ tık veya Shift+F10 ile açılır. Esc menüyü
+kapatıp odağı çağıran denetime döndürür. Katman listesi kompozit sırasını
+alttan üste gösterir. Opaklık sürgüsü katman katkısını tuvalde önizler ve
+bırakınca tek Undo adımı kaydeder.
+
+Maske küçük resmini seçmek tuvalde siyah-beyaz maske görünümünü açar.
+Maske devre dışıyken düzenleme görünümü ham kapsamı gösterir. Tuval altındaki
+**Siyah-beyaz maske** kutusu birleşik kareye dönerek maske etkisini renkli
+görüntüde denetlemeyi sağlar. PNG, atlas ve bağlı 3D önizlemesi birleşik
+kareyi kullanır.
+
+Seçim kenarı belge piksellerinin gerçek kapsamasını izler. Kesikli sınır
+%50 ve üstündeki kapsamı, yarı saydam seçim örtüsü yumuşak kenarları gösterir.
+Karmaşık sınır çizim bütçesini aşarsa seçim örtüsü görünür kalır. **Dönüştür**
+(`T`) seçilmiş pikseller için ölçek ve açı tutamaçlarını açar. Sayısal alanlar
+aynı taslağı değiştirir. Uygula tek Undo adımı kaydeder ve birleşik kareyi
+kayıtlı kapsama varlığıyla yeniden çizer. Esc taslağı kapatır.
+
+Bu etkileşimlerin paketli Electron testi, boş katmanda elips merkezinin
+dolduğunu ve köşenin şeffaf kaldığını piksel okuyarak doğrular. Opaklık
+önizlemesi %50 için alfa 128 üretir. %50 yatay ölçekleme seçili içeriğin
+genişliğini yarıya indirir ve katman maskesinin siyah örneği konumunu korur.
+Tek Undo önceki tuval pikselini getirir. Kış Gezgini, prototipin dört piksel
+katmanı ve sekiz karesiyle karşılaştırma kaynağı olarak açıldı.
+
 Arayüz adayı `611b60dd`, prototipin örnek katman ve kareleriyle 1440×900,
 1280×800 ve 820×560 ölçülerinde karşılaştırıldı. Chrome'da sol araç sütunu,
 sağ panel sırası, renk gradyanı, Alt araçlar klavye akışı, Palet, Alfa
@@ -381,7 +406,9 @@ karelerinin 3D materyalde animasyonla oynatılması da ayrı tüketici yeteneği
 - `validation.ts`, `operations.ts`: pure doğrulama ve immutable komut hesabı.
   Parent cycle, tekil olmayan matris, kayıp frame/source, yinelenen kimlik ve
   replay bütçesi ihlali yayınlanmadan reddedilir. Kaynak sırası arkadan öne;
-  UI katman listesini ters gösterir. Parent seçimi local transform'u korur.
+  Katman paneli ve Sprite cel satırları aynı alttan üste kaynak sırasını
+  kullanır. Öne al ve Arkaya al, katmanı kendi grubundaki komşusuyla değiştirir.
+  Parent seçimi local transform'u korur.
 - `ImageDocumentStore.ts`: taslağın source/history sahibi. En çok 32 Undo,
   16 MiB ölçülen tarif geçmişi; Undo/Redo tam immutable snapshot döndürür.
   AssetSourceOwner URL pinleri current/past/future boyunca yaşar. start/stop

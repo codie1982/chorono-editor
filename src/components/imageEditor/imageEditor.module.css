@@ -125,7 +125,7 @@
 .workspace .panelTabs button { min-height: 28px; padding: 4px 8px; flex-shrink: 0; border: 0; border-block-end: 2px solid transparent; border-radius: 0; background: transparent; }
 .workspace .panelTabs button[aria-pressed=true] { border-block-end-color: var(--ie-blue); background: transparent; color: #8cc5ff; }
 .colorBody, .palette, .navigator, .inspector, .applyOptions { padding: 8px 10px; }
-.colorArea { display: flex; gap: 8px; height: 80px; }
+.colorArea { display: flex; gap: 8px; height: 72px; }
 .workspace .saturation { position: relative; flex: 1; min-width: 0; padding: 0; border: 0; border-radius: 3px;
   background: linear-gradient(to top, black, transparent), linear-gradient(to right, white, var(--paint-hue)); touch-action: none; cursor: crosshair; }
 .workspace .saturation:hover:not(:disabled) { background: linear-gradient(to top, black, transparent), linear-gradient(to right, white, var(--paint-hue)); }
@@ -150,26 +150,32 @@
 .workspace .inspector :is(input[type=text], input[type=number], select, button, summary) { min-height: 27px; background: var(--ie-control); padding-block: 3px; }
 .workspace .inspector button[aria-pressed=true] { background: var(--ie-accent); }
 .workspace .inspector .propertiesName { padding-inline: 0; font-weight: 650; border-color: transparent; background: transparent; }
-.propertyGrid { display: grid; grid-template-columns: 1fr 1fr; gap: 1px 10px; }
+.propertyGrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px 9px; }
 .propertyGrid label { gap: 4px; margin: 1px 0; }
-.workspace .propertyGrid input { width: 57px; }
+.workspace .propertyGrid input { width: 43px; min-width: 0; }
 .moreProperties > summary { cursor: pointer; color: var(--ie-muted); }
 .applyOptions { flex-shrink: 0; border-block-start: 1px solid var(--ie-border); }
 .layersSection { flex: 1; display: flex; flex-direction: column; min-height: 90px; }
-.layerBlendControls { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; padding: 7px 8px 4px; }
-.layerBlendControls .blendPicker { flex: 1; min-width: 86px; margin: 0; }
+.layerBlendControls { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px 10px; padding: 7px 8px 5px; }
+.layerBlendControls > :first-child { grid-column: 1 / -1; }
+.layerBlendControls .blendPicker { min-width: 0; margin: 0; }
 .layerBlendControls .propertyField { margin: 0; }
 .layerBlendControls .propertyField > label { gap: 4px; font-size: 11px; color: var(--ie-muted); }
 .workspace .layerBlendControls :is(input[type=number], button) { min-height: 26px; padding: 2px 5px; background: var(--ie-control); }
 .workspace .layerBlendControls input[type=number] { width: 43px; }
-.layerBlendControls .blendPicker > button > span { display: none; }
-.layerBlendControls .blendPicker > button { gap: 3px; justify-content: space-between; }
+.layerBlendControls .blendPicker > button > span { color: var(--ie-muted); margin-inline-end: auto; }
+.layerBlendControls .blendPicker > button { gap: 8px; }
 .layerBlendControls .blendPicker > button::after { content: '⌄'; }
 .layerBlendControls .blendOptions { position: absolute; z-index: 4; right: 8px; left: 8px; box-shadow: 0 8px 20px #0009; }
 .layersSection { position: relative; }
-.layerList { flex: 1; min-height: 36px; overflow: auto; padding: 3px 5px; scrollbar-width: thin; }
-.layer { display: flex; gap: 4px; align-items: center; min-height: 43px; padding: 3px; border: 1px solid transparent; border-radius: 4px; }
+.layerOrder { display: flex; justify-content: space-between; padding: 3px 8px; color: var(--ie-muted); font-size: 11px; }
+.layerList { flex: 1; min-height: 43px; overflow: auto; padding: 3px 6px; scrollbar-width: thin; scroll-padding: 4px; }
+.layer { display: flex; gap: 4px; align-items: center; min-height: 40px; margin-block-end: 3px; padding: 3px; border: 1px solid #34475d; border-radius: 4px; background: #1b2a3c; }
+.layer:nth-child(even) { background: #1f3044; }
+.layer:hover { border-color: #63829e; }
 .layer[data-selected=true] { background: #213f64; border-color: #3e77b7; }
+.layer[data-target=mask] { background: #3a304d; border-color: #a18cc4; }
+.layer[data-target=mask] .layerName small { color: #e0cbff; }
 .workspace .layer button { min-height: 26px; border-color: transparent; background: transparent; padding: 1px 3px; }
 .workspace .layer button[aria-pressed=true] { background: transparent; }
 .workspace .layerImage { display: flex; align-items: center; text-align: start; gap: 6px; flex: 1; min-width: 0; }
@@ -185,8 +191,10 @@
 .layerThumbnail { display: block; width: 31px; height: 31px; flex-shrink: 0; border: 1px solid #547185; border-radius: 2px; background: var(--ie-control); }
 .layerIcon .layerThumbnail { width: 26px; height: 26px; }
 .layer button[aria-pressed=true] .layerThumbnail { outline: 2px solid var(--ie-focus); outline-offset: 1px; }
-.layerActions { display: flex; justify-content: space-around; flex-shrink: 0; min-height: 34px; padding: 3px; border-block-start: 1px solid var(--ie-border); }
-.workspace .layerActions button { min-width: 28px; min-height: 27px; padding: 2px; border-color: transparent; background: transparent; }
+.layerActions { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; flex-shrink: 0; padding: 6px; border-block-start: 1px solid var(--ie-border); background: var(--ie-strip); }
+.workspace .layerActions button { display: grid; align-content: center; justify-items: center; gap: 2px; min-height: 44px; min-width: 44px; padding: 3px; border-color: #3b5067; background: var(--ie-raised); font-size: 11px; }
+.workspace .layerActions button:hover:not(:disabled) { background: #294563; }
+.workspace .layerActions button:last-child { grid-column: 4; color: #ffc2c2; }
 .channelList, .pathList { padding: 6px 8px; overflow: auto; }
 .channelList { display: grid; gap: 4px; }
 .workspace .channelList button { display: flex; align-items: center; gap: 8px; min-height: 27px; text-align: start; }
@@ -244,6 +252,14 @@
 }
 .viewportGrid { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .outline { position: absolute; inset: 0; z-index: 3; pointer-events: none; overflow: visible; }
+.selectionTint { overflow: hidden; }
+.selectionTint canvas { display: block; transform-origin: 0 0; }
+.transformBounds { position: absolute; z-index: 10; outline: 1px solid #91c7ff; box-shadow: 0 0 0 1px #142339; pointer-events: none; }
+.workspace .transformBounds button { position: absolute; transform: translate(-50%, -50%); width: 14px; height: 14px; min-height: 14px; padding: 0;
+  border: 2px solid #09192c; border-radius: 2px; background: #d4eaff; touch-action: none; pointer-events: auto; }
+.workspace .transformBounds button:hover { background: white; }
+.workspace .transformBounds .rotateHandle { left: 50%; top: -22px; border-radius: 50%; cursor: grab; }
+.rotateHandle::after { content: ''; position: absolute; top: 100%; left: 50%; height: 17px; border-inline-start: 1px solid #91c7ff; pointer-events: none; }
 .canvasTools { position: sticky; z-index: 16; bottom: 8px; left: 28px; display: flex; align-items: center; flex-wrap: wrap; gap: 3px; width: fit-content; max-width: calc(100% - 38px); margin: 0 10px 9px auto; padding: 3px; border: 1px solid var(--ie-border); border-radius: 4px; background: #131e2bf2; }
 .workspace .canvasTools :is(button, summary) { min-height: 25px; padding: 2px 5px; background: var(--ie-control); border-radius: 3px; }
 .canvasMenu .commandItems { inset: auto 0 calc(100% + 5px) auto; }
