@@ -17,7 +17,7 @@ import { downloadOutput } from '@/lib/export/resources'
 import { frameAtTime } from '@/lib/frameSequence/frameMath'
 import { useSnapSettings } from '@/app/hooks/useSnapSettings'
 import { ImageSnapControls } from './ImageSnapControls'
-import { ImageCanvas, type ImageTool, type ImageBrushSettings, type ImageClipboardShortcut, type ImageSelectionControls } from './ImageCanvas'
+import { ImageCanvas, type ImageTool, type ImageBrushSettings, type ImageClipboardShortcut, type ImageSelectionControls, type ImageViewportSample } from './ImageCanvas'
 import { ImageLayerPanel, type ImageCommand } from './ImageLayerPanel'
 import { ImageFrames } from './ImageFrames'
 import { ImageToolRail, ImageToolSettings, imageToolShortcuts } from './ImageWorkspaceTools'
@@ -134,6 +134,7 @@ export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onAp
   const [addLayer, setAddLayer] = useState(!asset && !assetWorkspace && !meshTexture)
   const [selection, setSelection] = useState<ImageSelectionControls | null>(null)
   const [viewDraft, setViewDraft] = useState<{ base: LayeredImageDocument; preview: LayeredImageDocument }>()
+  const [sample, setSample] = useState<ImageViewportSample>()
   const report = useCallback((message: string) => setError(message), [])
   const { images, loading, ready } = useImageWorkspaceSources(snapshot, report)
   const busy = pending || gesture || loading || playing
@@ -194,10 +195,16 @@ export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onAp
     binding?.onComposite?.(canvas)
     if (showRepeat) setRepeatFrame({ canvas })
   }, [binding?.onComposite, showRepeat])
-  const readEffectInput = useCallback((layerId: string, effectId: string, signal: AbortSignal) => {
-    const canvas = window.document.createElement('canvas')
-    return new ImageDocumentRenderer().readEffectInput(canvas.getContext('2d')!, doc, frame, images, layerId, effectId, signal)
+  const readEffectInput = useCallback(<T,>(layerId: string, effectId: string, signal: AbortSignal, consume: (pixels: Uint8ClampedArray) => T) => {
+    return new ImageDocumentRenderer().readEffectInput(doc, frame, images, layerId, effectId, consume, signal)
   }, [doc, frame, images])
+  const requestSample = useCallback((request?: ImageViewportSample) => {
+    if (request) {
+      setViewDraft(undefined)
+      if (inspectorToggle.current?.getClientRects().length) setInspector(false)
+    }
+    setSample(request)
+  }, [])
 
   const run: ImageCommand = edit => {
     setViewDraft(undefined)
@@ -337,6 +344,7 @@ export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onAp
       if (event.key === 'Escape') {
         event.preventDefault()
         if (pending) activeJob.current?.abort()
+        else if (sample) sample.cancel()
         else if (confirm) setConfirm(null)
         else if (newDialog) setNewDialog(false)
         else if (previewDocument) setViewDraft(undefined)
@@ -421,13 +429,13 @@ export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onAp
             tolerance={tolerance} wandSoftness={wandSoftness} wandConnectivity={wandConnectivity} pixelExact={view === 'sprite'} snap={rasterSnap} images={images} zoom={zoom} onZoom={setZoom} onion={view === 'sprite' && onion}
             maskView={maskView} onBusy={setGesture} onError={report} uvGuide={showGuide ? binding?.uvGuide : undefined}
             onComposite={!loading && (binding?.onComposite || showRepeat) ? onComposite : undefined} clipboardShortcut={clipboardShortcut}
-            onSelectionControls={setSelection} previewDocument={previewDocument} sourcesReady={ready}
+            onSelectionControls={setSelection} previewDocument={previewDocument} sourcesReady={ready} sample={sample}
             disabled={pending || !ready || playing || activeDialog || !!previewDocument} />
           {showRepeat && <div className={styles.repeatPreview}><ImageRepeatPreview frame={repeatFrame} /></div>}
         </section>
         <div className={`${styles.dock} ${inspector ? styles.dockOpen : ''}`} ref={dock}>
           <ImageLayerPanel document={doc} selected={selected} frame={frame} images={images} onSelect={pickLayer} target={target}
-            disabled={busy} run={run} onPreview={preview} selection={selection} readEffectInput={readEffectInput} />
+            disabled={busy} run={run} onPreview={preview} selection={selection} readEffectInput={readEffectInput} requestSample={requestSample} />
           <fieldset className={styles.profileControls} disabled={busy}>
             {isF1 ? <label>Blend space<select aria-label="Document blend space" value={doc.blendSpace ?? 'display-srgb-v1'}
               onChange={event => run({ kind: 'metadata', blendSpace: event.target.value as LayeredImageDocument['blendSpace'] })}>
@@ -462,7 +470,7 @@ export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onAp
       </>}
       <footer className={styles.status}>
         <span>{doc.width} × {doc.height} px</span><span>{targetLabel}</span>
-        <span role="status">{pending ? 'Working…' : loading ? 'Loading sources…' : gesture ? 'Gesture preview' : previewDocument ? 'Preview' : store.dirty ? 'Unsaved draft' : 'Source ready'}</span>
+        <span role="status">{pending ? 'Working…' : loading ? 'Loading sources…' : gesture ? 'Gesture preview' : sample ? 'Pick an input pixel. Arrow keys move, Enter samples.' : previewDocument ? 'Preview' : store.dirty ? 'Unsaved draft' : 'Source ready'}</span>
         {binding && <span>{binding.statusLabel ?? 'Base Color · UV tile 1001'}</span>}
         {pending && <button type="button" onClick={() => activeJob.current?.abort()}>Cancel operation</button>}
       </footer>

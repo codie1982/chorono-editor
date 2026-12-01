@@ -31,20 +31,20 @@ const gamma = { label: 'Gamma', min: 0.1, max: 10, step: 0.01, default: 1 }
 export const IMAGE_EFFECTS = {
   gainOffsetGamma: {
     label: 'Gain / Offset / Gamma', family: 'color', space: 'linear-srgb-v1', fields: {
-      channel, gain: { label: 'Gain', min: 0, max: 16, step: 0.01, default: 1 },
+      channel, gain: { label: 'Gain', min: 0, max: 8, step: 0.01, default: 1 },
       offset: { label: 'Offset', min: -1, max: 1, step: 0.01, default: 0 }, gamma,
     },
   },
   exposure: {
     label: 'Exposure', family: 'color', space: 'linear-srgb-v1', fields: {
-      ev: { label: 'Exposure', min: -10, max: 10, step: 0.01, default: 0, unit: 'EV' },
+      ev: { label: 'Exposure', min: -8, max: 8, step: 0.01, default: 0, unit: 'EV' },
     },
   },
   hsl: {
     label: 'Hue / Saturation / Lightness', family: 'color', space: 'display-srgb-v1', fields: {
       hue: { label: 'Hue', min: -180, max: 180, step: 1, default: 0, unit: '°' },
       saturation: { label: 'Saturation', min: -1, max: 1, step: 0.01, default: 0 },
-      lightness: { label: 'HSL lightness', min: -1, max: 1, step: 0.01, default: 0 },
+      lightness: { label: 'HSL Açıklık', min: -1, max: 1, step: 0.01, default: 0 },
     },
   },
   levels: {
@@ -63,19 +63,22 @@ export const IMAGE_EFFECTS = {
   boxBlur: {
     label: 'Box Blur', family: 'blur', space: 'linear-srgb-v1', boundary: 'clamp', fields: {
       radius: { label: 'Radius', min: 0, max: 128, step: 1, default: 0, unit: 'px', integer: true },
-      iterations: { label: 'Iterations', min: 1, max: 8, step: 1, default: 1, integer: true },
+      iterations: { label: 'Iterations', min: 1, max: 4, step: 1, default: 1, integer: true },
     },
   },
   motionBlur: {
     label: 'Motion Blur', family: 'blur', space: 'linear-srgb-v1', boundary: 'clamp', fields: {
       length: { label: 'Distance', min: 0, max: 512, step: 1, default: 0, unit: 'px' },
       angle: { label: 'Angle', min: -180, max: 180, step: 1, default: 0, unit: '°' },
-      samples: { label: 'Samples', min: 2, max: 128, step: 1, default: 9, integer: true },
+      samples: { label: 'Samples', min: 2, max: 513, step: 1, default: 2, integer: true },
     },
   },
 } as const satisfies Record<string, ImageEffectDefinition>
 
 export type ImageEffectOperator = keyof typeof IMAGE_EFFECTS
+export type ImageCorrectionChannel = 0 | 1 | 2 | 3
+const rgbChannels = ['red', 'green', 'blue'] as const
+type RgbChannel = (typeof rgbChannels)[number]
 
 /** Serializable effect instance. The owning layer records evaluation order. */
 export interface ImageEffect {
@@ -85,6 +88,7 @@ export interface ImageEffect {
   enabled: boolean
   amount: number
   params: Record<string, number>
+  channels?: Partial<Record<RgbChannel, Record<string, number>>>
   boundary?: ImageBoundary
 }
 
@@ -96,8 +100,49 @@ export function imageEffectDefinition(operator: ImageEffectOperator): ImageEffec
 /** Create a neutral effect with its stable authoring ID and independent parameters. */
 export function createImageEffect(operator: ImageEffectOperator, id: string): ImageEffect {
   const definition = imageEffectDefinition(operator)
-  const params = Object.fromEntries(Object.entries(definition.fields).map(([key, field]) => [key, field.default]))
+  const params = Object.fromEntries(Object.entries(definition.fields)
+    .filter(([key]) => operator !== 'motionBlur' || key !== 'samples')
+    .map(([key, field]) => [key, field.default]))
   return { id, operator, version: 1, enabled: true, amount: 1, params, ...(definition.boundary && { boundary: definition.boundary }) }
+}
+
+/** Resolve the optional Motion tap override against the full document distance. */
+export function imageMotionSamples(params: Record<string, number>): number {
+  return params.samples ?? Math.max(2, Math.ceil(params.length) + 1)
+}
+
+/** Read one correction's parameters. Previously authored single-channel
+ * records retain their selected correction until the next editing operation. */
+export function imageChannelParams(effect: ImageEffect, index: ImageCorrectionChannel): Record<string, number> {
+  if (index === (effect.params.channel ?? 0)) return effect.params
+  const stored = index > 0 ? effect.channels?.[rgbChannels[index - 1]] : undefined
+  return stored ?? Object.fromEntries(Object.entries(imageEffectDefinition(effect.operator).fields)
+    .filter(([key]) => key !== 'channel').map(([key, field]) => [key, field.default]))
+}
+
+/** Edit one master or RGB correction in an immutable recipe. A legacy
+ * single-channel flat record becomes an equivalent layered correction. */
+export function editImageChannelParams(effect: ImageEffect, index: ImageCorrectionChannel, patch: Record<string, number>): ImageEffect {
+  const values = (wanted: ImageCorrectionChannel) => Object.fromEntries(
+    Object.entries(imageChannelParams(effect, wanted)).filter(([key]) => key !== 'channel'))
+  const legacyChannel = (effect.params.channel ?? 0) as ImageCorrectionChannel
+  const channels = { ...effect.channels }
+  if (legacyChannel) channels[rgbChannels[legacyChannel - 1]] = values(legacyChannel)
+  if (index) channels[rgbChannels[index - 1]] = { ...values(index), ...patch }
+  return { ...effect, params: { ...values(0), ...(!index && patch), channel: 0 },
+    ...(Object.keys(channels).length > 0 && { channels }) }
+}
+
+/** Validate one parameter record with explicit exceptions for derived values. */
+function validateEffectParams(params: Record<string, unknown>, fields: readonly [string, ImageEffectField][], label: string): void {
+  if (Object.keys(params).length !== fields.length || fields.some(([key, field]) => {
+    const param = params[key]
+    return !Object.hasOwn(params, key) || typeof param !== 'number' || !Number.isFinite(param)
+      || param < field.min || param > field.max || (field.integer && !Number.isInteger(param))
+  })) throw new Error(`Invalid parameters for ${label}`)
+  if (label === 'Levels' && Number(params.inWhite) <= Number(params.inBlack)) {
+    throw new Error('Levels input white must exceed input black')
+  }
 }
 
 /** Guard untrusted portable data without coercion. An invalid edit is rejected
@@ -113,30 +158,41 @@ export function assertImageEffect(value: unknown): asserts value is ImageEffect 
     throw new Error('Invalid image effect')
   }
   const definition = imageEffectDefinition(effect.operator as ImageEffectOperator)
-  const keys = Object.keys(effect.params), fields = Object.entries(definition.fields)
   const params = effect.params as Record<string, unknown>
-  if (keys.length !== fields.length || fields.some(([key, field]) => {
-    const param = params[key]
-    return !Object.hasOwn(params, key) || typeof param !== 'number' || !Number.isFinite(param)
-      || param < field.min || param > field.max || (field.integer && !Number.isInteger(param))
-  })) throw new Error(`Invalid parameters for ${definition.label}`)
+  const fields = Object.entries(definition.fields)
+  validateEffectParams(params, fields.filter(([key]) =>
+    effect.operator !== 'motionBlur' || key !== 'samples' || Object.hasOwn(params, key)), definition.label)
+  if (effect.channels !== undefined) {
+    if (!effect.channels || typeof effect.channels !== 'object' || Array.isArray(effect.channels) ||
+        !Object.hasOwn(definition.fields, 'channel') || params.channel !== 0) throw new Error('Invalid RGB corrections')
+    for (const [name, values] of Object.entries(effect.channels)) {
+      if (!rgbChannels.includes(name as RgbChannel) || !values || typeof values !== 'object' || Array.isArray(values))
+        throw new Error('Invalid RGB correction')
+      validateEffectParams(values, fields.filter(([key]) => key !== 'channel'), definition.label)
+    }
+  }
   if (effect.boundary !== undefined && (!definition.boundary || !IMAGE_BOUNDARIES.includes(effect.boundary as ImageBoundary))) {
     throw new Error(`Invalid boundary for ${definition.label}`)
   }
-  if (effect.operator === 'levels' && Number(params.inWhite) <= Number(params.inBlack)) {
-    throw new Error('Levels input white must exceed input black')
-  }
+}
+
+/** Neutral corrections preserve even out-of-SDR float inputs exactly. */
+function correctionIsNeutral(operator: 'levels' | 'gainOffsetGamma', p: Record<string, number>): boolean {
+  return operator === 'levels'
+    ? p.inBlack === 0 && p.inWhite === 1 && p.gamma === 1 && p.outBlack === 0 && p.outWhite === 1
+    : p.gain === 1 && p.offset === 0 && p.gamma === 1
 }
 
 /** Identify exact no-ops before allocation or color-space conversion. */
 function identity(effect: ImageEffect): boolean {
   if (!effect.enabled || effect.amount === 0) return true
-  const p = effect.params
-  switch (effect.operator) {
-    case 'gainOffsetGamma': return p.gain === 1 && p.offset === 0 && p.gamma === 1
+  const { params: p, operator } = effect
+  switch (operator) {
+    case 'gainOffsetGamma':
+    case 'levels': return correctionIsNeutral(operator, p) &&
+      Object.values(effect.channels ?? {}).every(values => correctionIsNeutral(operator, values))
     case 'exposure': return p.ev === 0
     case 'hsl': return p.hue === 0 && p.saturation === 0 && p.lightness === 0
-    case 'levels': return p.inBlack === 0 && p.inWhite === 1 && p.gamma === 1 && p.outBlack === 0 && p.outWhite === 1
     case 'gaussianBlur': return p.sigma === 0
     case 'boxBlur': return p.radius === 0
     case 'motionBlur': return p.length === 0
@@ -159,7 +215,7 @@ export function imageEffectHalo(effect: ImageEffect): { x: number; y: number } {
     }
     case 'motionBlur': {
       const radians = p.angle * Math.PI / 180
-      const radius = (direction: number) => Math.abs(direction) < 1e-12 ? 0 : Math.ceil(p.length * Math.abs(direction) / 2) + 1
+      const radius = (direction: number) => Math.ceil(Math.abs(direction) < 1e-12 ? 0 : p.length * Math.abs(direction) / 2) + 1
       return { x: radius(Math.cos(radians)), y: radius(Math.sin(radians)) }
     }
     default: return { x: 0, y: 0 }
@@ -193,16 +249,29 @@ function adjustHsl([r, g, b]: RGB, p: Record<string, number>): RGB {
 
 const FLOAT32_MAX = 3.4028234663852886e38
 
+/** Compile a non-neutral straight-channel correction once for the frame tile. */
+function correction(operator: 'levels' | 'gainOffsetGamma', p: Record<string, number>) {
+  if (correctionIsNeutral(operator, p)) return undefined
+  if (operator === 'gainOffsetGamma') return (value: number) => Math.max(0, p.gain * value + p.offset) ** (1 / p.gamma)
+  return (value: number) => p.outBlack + (p.outWhite - p.outBlack)
+    * clampUnit((value - p.inBlack) / (p.inWhite - p.inBlack)) ** (1 / p.gamma)
+}
+
 /** Map straight RGB channels, preserve source alpha and blend the effect amount
  * in canonical linear premultiplied RGBA. Reject finite-double values beyond float32. */
 function pointEffect(input: Float32Array, width: number, effect: ImageEffect, options: ImageKernelOptions): Float32Array {
   const p = effect.params, operator = effect.operator
   const display = imageEffectDefinition(operator).space === 'display-srgb-v1'
-  const exposure = operator === 'exposure' ? 2 ** p.ev : 1
-  const apply = operator === 'levels' ? (value: number) => p.outBlack + (p.outWhite - p.outBlack)
-    * clampUnit((value - p.inBlack) / (p.inWhite - p.inBlack)) ** (1 / p.gamma)
-    : operator === 'gainOffsetGamma' ? (value: number) => Math.max(0, p.gain * value + p.offset) ** (1 / p.gamma)
-      : (value: number) => value * exposure
+  let master: ((value: number) => number) | undefined
+  let channels: readonly (((value: number) => number) | undefined)[] = []
+  if (operator === 'levels' || operator === 'gainOffsetGamma') {
+    const build = (index: ImageCorrectionChannel) => correction(operator, imageChannelParams(effect, index))
+    master = build(0)
+    channels = [build(1), build(2), build(3)]
+  } else if (operator === 'exposure') {
+    const multiplier = 2 ** p.ev
+    master = (value: number) => value * multiplier
+  }
   return writeImageKernelBuffer(input.length, options, output => {
     for (let index = 0; index < input.length; index += 4) {
       if (index % (width * 4) === 0) options.check?.()
@@ -223,9 +292,12 @@ function pointEffect(input: Float32Array, width: number, effect: ImageEffect, op
       }
       for (let color = 0; color < 3; color++) {
         const component = input[index + color]
-        if (p.channel && p.channel !== color + 1) { output[index + color] = component; continue }
+        const channelCorrection = channels[color]
+        if (!master && !channelCorrection) { output[index + color] = component; continue }
         const straight = component / alpha
-        const filtered = apply(display ? linearToSrgb(straight) : straight)
+        const value = display ? linearToSrgb(straight) : straight
+        const corrected = master ? master(value) : value
+        const filtered = channelCorrection ? channelCorrection(corrected) : corrected
         const next = (display ? srgbToLinear(filtered) : filtered) * alpha
         const mixed = component + effect.amount * (next - component)
         if (!Number.isFinite(mixed) || Math.abs(mixed) > FLOAT32_MAX) throw new RangeError('Image effect exceeds float32 range')
@@ -248,7 +320,7 @@ export function applyImageEffect(
   const p = effect.params
   const output = effect.operator === 'gaussianBlur' ? gaussianBlur(input, width, height, 4, p.sigma, boundary, options)
     : effect.operator === 'boxBlur' ? boxBlur(input, width, height, 4, p.radius, p.iterations, boundary, options)
-      : motionBlur(input, width, height, 4, p.length, p.angle, p.samples, boundary, options)
+      : motionBlur(input, width, height, 4, p.length, p.angle, imageMotionSamples(p), boundary, options)
   if (effect.amount === 1) return output
   try {
     for (let index = 0; index < output.length; index++) {

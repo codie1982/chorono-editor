@@ -79,12 +79,13 @@ export class ImageDocumentRenderer {
     drawFloatImage(ctx,document,frame,images,this.surfaces,{kind:'mask',layerId,raw:true})
   }
 
-  /** Inspect the document-aligned pixels immediately before one named effect.
-   * Returned sRGB bytes belong to the inspector and contain no view overlays. */
-  async readEffectInput(_ctx:CanvasRenderingContext2D,document:LayeredImageDocument,frame:string,
-    images:ReadonlyMap<string,CanvasImageSource>,layerId:string,effectId:string,signal?:AbortSignal):Promise<Uint8ClampedArray>{
+  /** Inspect document pixels immediately before one effect. The reader borrows
+   * straight sRGB bytes during the callback; results contain no view overlays. */
+  async readEffectInput<T>(document:LayeredImageDocument,frame:string,
+    images:ReadonlyMap<string,CanvasImageSource>,layerId:string,effectId:string,
+    consume:(pixels:Uint8ClampedArray)=>T,signal?:AbortSignal):Promise<T>{
     if(document.schemaVersion!==5)throw new Error('Effect input requires a float image document.')
-    return withFloatImage(document,frame,images,this.surfaces,{kind:'effectInput',layerId,effectId},pixels=>pixels,signal)
+    return withFloatImage(document,frame,images,this.surfaces,{kind:'effectInput',layerId,effectId},consume,signal)
   }
 
   /** Render a visible row's image or raw mask thumbnail in a private low-res

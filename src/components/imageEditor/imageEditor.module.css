@@ -146,6 +146,7 @@
 .effectControls { border-block-start: 1px solid var(--ie-border); margin-top: 7px; }
 .histogram { border: 1px solid var(--ie-border); background: var(--ie-bg); min-height: 45px; }
 .histogram canvas { display: block; width: 100%; height: 43px; }
+.sampleCursor { position: absolute; z-index: 15; pointer-events: none; width: 13px; height: 13px; transform: translate(-50%, -50%); border: 1px solid white; border-radius: 50%; outline: 1px solid #111a; }
 .histogram .note { padding: 0 5px; }
 .motionDirection { color: var(--ie-muted); margin-block: 8px 0; display: flex; align-items: center; gap: 8px; }
 .motionDirection > span { color: var(--ie-focus); min-width: 24px; text-align: center; font-size: 19px; }

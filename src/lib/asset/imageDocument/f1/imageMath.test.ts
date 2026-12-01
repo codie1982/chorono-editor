@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { blendImageColors, compositeImagePixel, createDissolveSampler, IMAGE_BLEND_MODES, type ImageBlendMode } from './blend'
 import { floatToRgba8, linearToSrgb, rgba8ToFloat, srgbToLinear } from './color'
-import { applyImageEffect, assertImageEffect, createImageEffect, imageEffectHalo, IMAGE_EFFECTS, type ImageEffectOperator } from './effects'
+import { applyImageEffect, assertImageEffect, createImageEffect, editImageChannelParams, imageEffectHalo,
+  imageMotionSamples, IMAGE_EFFECTS, type ImageEffectOperator } from './effects'
+import { imageLevelsAuto, imageLevelsDropper, imageLevelsHistogram, imageLevelsSample } from './levelsAnalysis'
 import { boxBlur, gaussianBlur, gaussianWeights, motionBlur, readImageSample } from './sampling'
 
 const linear = 'linear-srgb-v1', display = 'display-srgb-v1'
@@ -128,6 +130,54 @@ describe('V2 filter registry and numeric reference kernels', () => {
     expect(output[1]).toBe(input[1])
     expect(output[2]).toBe(input[2])
     expect(output[3]).toBe(input[3])
+  })
+
+  it('applies a master correction before independent RGB corrections', () => {
+    const gain = createImageEffect('gainOffsetGamma', 'g')
+    const configured = editImageChannelParams(editImageChannelParams(gain, 0, { gain: 2 }), 1, { offset: 0.25, gamma: 2 })
+    expect(() => assertImageEffect(configured)).not.toThrow()
+    const input = gray(0.25, 0.5), output = applyImageEffect(input, 1, 1, configured)
+    expect(output[0] / output[3]).toBeCloseTo(Math.sqrt(0.75), 7)
+    expect(output[1] / output[3]).toBe(0.5)
+    expect(output[2] / output[3]).toBe(0.5)
+    for (const [effect, key, max] of [[gain, 'gain', 8], [createImageEffect('exposure', 'e'), 'ev', 8],
+      [createImageEffect('boxBlur', 'b'), 'iterations', 4]] as const) {
+      expect(() => assertImageEffect({ ...effect, params: { ...effect.params, [key]: max } })).not.toThrow()
+      expect(() => assertImageEffect({ ...effect, params: { ...effect.params, [key]: max + 1 } })).toThrow('Invalid parameters')
+    }
+  })
+
+  it('uses all 256 alpha-weighted Levels bins and samples the selected input channel', () => {
+    const pixels = Uint8ClampedArray.of(1, 2, 3, 0, 50, 51, 52, 128, 200, 201, 202, 255)
+    const bins = imageLevelsHistogram(pixels, 1)
+    expect(bins.length).toBe(256)
+    expect(bins[1]).toBe(0)
+    expect(bins[50]).toBe(128 / 255)
+    expect(bins[200]).toBe(1)
+    expect(imageLevelsAuto(bins)).toEqual({ inBlack: 50 / 255, inWhite: 200 / 255 })
+    expect(imageLevelsAuto(imageLevelsHistogram(pixels.subarray(1 * 4, 2 * 4), 0))).toEqual({ inBlack: 50 / 255, inWhite: 52 / 255 })
+    expect(imageLevelsAuto(imageLevelsHistogram(pixels.subarray(1 * 4, 2 * 4), 1))).toBeUndefined()
+    expect(imageLevelsSample(pixels, 3, 0, 0, 1)).toBeUndefined()
+    expect(imageLevelsSample(pixels, 3, 1.9, 0.5, 0)).toBe(51 / 255)
+    expect(imageLevelsDropper('gray', 0.25, { inBlack: 0, inWhite: 1 })).toEqual({ gamma: 2 })
+    expect(imageLevelsDropper('black', 0.75, { inBlack: 0, inWhite: 0.75 })).toBeUndefined()
+  })
+
+  it('preserves the Texture endpoint motion profile and the B02 midpoint reference', () => {
+    const effect = createImageEffect('motionBlur', 'm')
+    expect(imageMotionSamples({ length: 0 })).toBe(2)
+    expect(imageMotionSamples({ length: 4.2 })).toBe(6)
+    expect(imageMotionSamples({ length: 512 })).toBe(513)
+    Object.assign(effect.params, { length: 4, samples: 4 })
+    expect(() => assertImageEffect(effect)).not.toThrow()
+    expect(() => assertImageEffect({ ...effect, params: { ...effect.params, samples: 514 } })).toThrow('Invalid parameters')
+    const impulse = Float32Array.of(0, 0, 0, 1, 0, 0, 0)
+    const endpointCenter = motionBlur(impulse, 7, 1, 1, 4, 0, imageMotionSamples(effect.params), 'transparent')[3]
+    const midpointCenter = [1.5, 2.5, 3.5, 4.5]
+      .reduce((sum, x) => sum + readImageSample(impulse, 7, 1, 1, x, 0, 0, 'transparent'), 0) / 4
+    expect(endpointCenter).toBeCloseTo(1 / 6, 7)
+    expect(midpointCenter).toBe(1 / 4)
+    expect(imageEffectHalo(effect)).toEqual({ x: 3, y: 1 })
   })
 
   it('samples transparent, clamp, repeated-edge mirror and wrap at texel centers', () => {

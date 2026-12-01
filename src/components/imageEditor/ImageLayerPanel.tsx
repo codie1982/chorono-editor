@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react'
 import ChoronoIcon from '../ui/ChoronoIcon'
 import type { ImageDocumentLayer, ImageEdit, LayeredImageDocument } from '@/lib/asset/imageDocument'
-import type { ImageSelectionControls } from './ImageCanvas'
+import type { ImageSelectionControls, ImageViewportSample } from './ImageCanvas'
 import { ImageBlendPicker } from './ImageBlendPicker'
 import { ImageEffectPanel } from './ImageEffectPanel'
 import { ImagePropertyField } from './ImagePropertyField'
@@ -24,7 +24,8 @@ interface ImageLayerPanelProps {
   onSelect(id: string, target?: PaintTarget): void
   run: ImageCommand
   onPreview(edit?: ImageEdit): void
-  readEffectInput?(layerId: string, effectId: string, signal: AbortSignal): Promise<Uint8ClampedArray>
+  readEffectInput?<T>(layerId: string, effectId: string, signal: AbortSignal, consume: (pixels: Uint8ClampedArray) => T): Promise<T>
+  requestSample(sample?: ImageViewportSample): void
 }
 
 const transformFields = { x: 'Layer X', y: 'Layer Y', rotationDeg: 'Rotation', scaleX: 'Scale X', scaleY: 'Scale Y' } as const
@@ -48,7 +49,7 @@ function layerHierarchy(document: LayeredImageDocument, layer?: ImageDocumentLay
 
 /** Shows source layer operations and one inspector surface at a time. Layer,
  * mask, and effect selections address stable IDs and share the native store. */
-export function ImageLayerPanel({ document, selected, frame, images, target, selection, disabled, onSelect, run, onPreview, readEffectInput }: ImageLayerPanelProps) {
+export function ImageLayerPanel({ document, selected, frame, images, target, selection, disabled, onSelect, run, onPreview, readEffectInput, requestSample }: ImageLayerPanelProps) {
   const [panel, setPanel] = useState<Panel>('properties')
   const [scopeChange, setScopeChange] = useState<'all' | 'frame'>()
   const [maskCombination, setMaskCombination] = useState<'replace' | 'add' | 'intersect'>('replace')
@@ -57,8 +58,8 @@ export function ImageLayerPanel({ document, selected, frame, images, target, sel
   const { locked } = layerHierarchy(document, layer)
   const patch = (value: LayerPatch) => run({ kind: 'patchLayer', id: selected, patch: value })
   const preview = (value?: LayerPatch) => onPreview(value ? { kind: 'patchLayer', id: selected, patch: value } : undefined)
-  const histogram = useCallback((effectId: string, signal: AbortSignal) =>
-    readEffectInput!(selected, effectId, signal), [readEffectInput, selected])
+  const histogram = useCallback(<T,>(effectId: string, signal: AbortSignal, consume: (pixels: Uint8ClampedArray) => T) =>
+    readEffectInput!(selected, effectId, signal, consume), [readEffectInput, selected])
 
   function openInspector(next: Panel) {
     onPreview()
@@ -192,7 +193,7 @@ export function ImageLayerPanel({ document, selected, frame, images, target, sel
         </>}
         {panel === 'effects' && f1 && <ImageEffectPanel effects={layer.effects ?? []}
           onChange={effects => patch({ effects })} onPreview={effects => preview(effects ? { effects } : undefined)}
-          readEffectInput={readEffectInput ? histogram : undefined} />}
+          width={document.width} readEffectInput={readEffectInput ? histogram : undefined} requestSample={requestSample} />}
       </fieldset>
     </>}
   </aside>

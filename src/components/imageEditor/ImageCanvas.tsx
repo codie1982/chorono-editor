@@ -20,6 +20,11 @@ import styles from './imageEditor.module.css'
 export interface ImageBrushSettings { size:number;opacity:number;flow:number;hardness:number;color:string }
 export type ImageTool='brush'|'erase'|'move'|'pan'|'select'|'ellipse'|'lasso'|'polygon'|'wand'|'flood'|'pixels'
 export type ImageClipboardShortcut=(event:React.KeyboardEvent)=>boolean
+/** One armed inspector request in document pixel coordinates. */
+export interface ImageViewportSample {
+  pick(x: number, y: number): void
+  cancel(): void
+}
 /** Commands exposed to contextual workspace controls for the current canvas.
  * Selections are view-local, while selection-to-mask is one abortable edit. */
 export interface ImageSelectionControls {
@@ -54,13 +59,14 @@ interface ImageCanvasProps {
   onion: boolean; maskView: boolean; onBusy(b: boolean): void; onError(s: string): void
   clipboardShortcut: Ref<ImageClipboardShortcut>; uvGuide?: string; onComposite?(canvas: HTMLCanvasElement): void
   disabled?: boolean; sourcesReady?:boolean; previewDocument?: LayeredImageDocument; onSelectionControls?(value: ImageSelectionControls | null): void
+  sample?: ImageViewportSample
 }
 /** One pointer capture owns a transient recipe/move preview. Commit is one
  * source command on pointer-up; Escape/cancel/source changes discard it. Draw
  * is RAF-coalesced, independent of event frequency and ordinary scene history.
  * Native painting stays fixed-resolution; pan/zoom changes only CSS inspection. */
 export function ImageCanvas({store,frame,selected,target,tool,brush,tolerance,wandSoftness=0,wandConnectivity=4,pixelExact=false,
-  snap,images,zoom,onZoom,onion,maskView,onBusy,onError,clipboardShortcut,uvGuide,onComposite,disabled=false,sourcesReady=true,previewDocument,onSelectionControls}:ImageCanvasProps){
+  snap,images,zoom,onZoom,onion,maskView,onBusy,onError,clipboardShortcut,uvGuide,onComposite,disabled=false,sourcesReady=true,previewDocument,onSelectionControls,sample}:ImageCanvasProps){
   const canvas=useRef<HTMLCanvasElement>(null),composite=useRef<HTMLCanvasElement|null>(null),gesture=useRef<Gesture|null>(null),raf=useRef<number|null>(null)
   const selectionOverlay=useRef<HTMLCanvasElement>(null)
   const coverageIds=useRef(new WeakMap<ImageCoverage,string>())
@@ -84,6 +90,12 @@ export function ImageCanvas({store,frame,selected,target,tool,brush,tolerance,wa
   const snapEngine=useMemo(()=>createImageSelectionSnap(snap),[snap])
   const canPaste=useSyncExternalStore(imageClipboard.subscribe,imageClipboard.getSnapshot,()=>false)
   const [tick,setTick]=useState(0),document=store.getSnapshot().document
+  const [sampleCursor,setSampleCursor]=useState<{x:number;y:number}>()
+  const aim=sampleCursor??{x:Math.floor(document.width/2),y:Math.floor(document.height/2)}
+  useEffect(()=>{
+    setSampleCursor(undefined)
+    if(sample)canvas.current?.focus()
+  },[sample])
   const coverageEnabled=document.schemaVersion===5
   const prepareCoverage=(coverage:ImageCoverage)=>{
     const prepared=prepareImageCoverage(coverage,coverageIds.current.get(coverage))
@@ -512,6 +524,20 @@ export function ImageCanvas({store,frame,selected,target,tool,brush,tolerance,wa
     :active?.tool==='pixels'&&active.selection?translateImageSelection(active.selection,active.delta??{x:0,y:0}):selection
   const rings=transformPreview?.change?.outline??outline?.path?.rings
   return <div className={styles.viewportFrame}><div className={styles.viewport} ref={setViewport} onKeyDown={e=>{
+    if(sample){
+      if(e.key==='Escape'||e.key==='Enter'){e.preventDefault();e.stopPropagation()
+        if(e.key==='Escape')sample.cancel()
+        else if(!disabled)sample.pick(aim.x,aim.y)
+      }else{
+        const offsets:Record<string,readonly [number,number]>={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}
+        const offset=offsets[e.key]
+        if(offset){e.preventDefault();e.stopPropagation();const step=e.shiftKey?10:1
+          setSampleCursor({x:Math.max(0,Math.min(document.width-1,aim.x+offset[0]*step)),
+            y:Math.max(0,Math.min(document.height-1,aim.y+offset[1]*step))})
+        }
+      }
+      return
+    }
     if(transforming){
       if(e.key==='Escape'){e.preventDefault();e.stopPropagation();finishTransform(false)}
       return
@@ -528,11 +554,12 @@ export function ImageCanvas({store,frame,selected,target,tool,brush,tolerance,wa
     }
   }}>
     <div className={styles.canvasArea}><div className={styles.canvasWrap} style={{width:document.width*zoom,height:document.height*zoom}}>
-      <canvas ref={canvas} className={styles.canvas} width={document.width} height={document.height} style={{width:document.width*zoom,height:document.height*zoom,cursor:tool==='pan'?'grab':tool==='move'||tool==='pixels'?'move':'crosshair'}}
+      <canvas ref={canvas} className={styles.canvas} width={document.width} height={document.height} style={{width:document.width*zoom,height:document.height*zoom,cursor:sample?'crosshair':tool==='pan'?'grab':tool==='move'||tool==='pixels'?'move':'crosshair'}}
         tabIndex={0} aria-label="Image painting canvas"
         onPointerDown={e=>{
           if(disabled||guideDragging||transforming||e.button!==0&&e.button!==1||gesture.current||clipboardJob.current)return
           e.preventDefault();e.currentTarget.focus({preventScroll:true});onError('')
+          if(sample&&e.button===0){const {x,y}=point(e);sample.pick(x,y);return}
           const active=e.button===1?'pan':tool,source=store.getSnapshot(),layer=source.document.layers.find(l=>l.id===selected)
           let prepared:PreparedImageCoverage|undefined
           try{
@@ -581,6 +608,8 @@ export function ImageCanvas({store,frame,selected,target,tool,brush,tolerance,wa
       </svg>}
       {snap.grid.visible&&<ImageViewportGrid width={document.width} height={document.height}
         step={snap.grid.sizePx} inFront={!!snap.grid.inFront}/>}
+      {sample&&<span className={styles.sampleCursor} aria-hidden="true"
+        style={{left:(aim.x+.5)*zoom,top:(aim.y+.5)*zoom}}/>}
       {(outline||freehand)&&<svg className={styles.outline} width={document.width*zoom} height={document.height*zoom}
         viewBox={`0 0 ${document.width} ${document.height}`} aria-label="Paint selection">
         <g fill="none" stroke="#84c1ff" strokeWidth="1.5" strokeDasharray="5 3">

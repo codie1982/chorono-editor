@@ -352,6 +352,7 @@ async function exerciseTextureHome(application, page, screenshot) {
   assert.equal(await graphics.isEnabled(), false)
   await detail.getByRole('button', { name: 'Texture Edit', exact: true }).click()
   await page.getByRole('alertdialog', { name: 'Unsaved image draft' }).getByRole('button', { name: 'Keep editing' }).click()
+  await exerciseTextureLevels(page, detail)
   await detail.getByRole('button', { name: 'Save as Asset', exact: true }).click()
   const work = home.getByRole('button', { name: 'Open texture Texture Home proof', exact: true })
   await work.waitFor()
@@ -370,6 +371,46 @@ async function exerciseTextureHome(application, page, screenshot) {
   await detail.getByRole('button', { name: 'Texture Edit', exact: true }).click()
   await graphics.click()
   await page.getByRole('treeitem', { name: 'Editable headline', exact: true }).waitFor()
+}
+
+/** Verify that Levels measures the effect input, edits via the viewport
+ * sampler, validates tone boundaries and records one Undo per correction. */
+async function exerciseTextureLevels(page, detail) {
+  const button = name => detail.getByRole('button', { name, exact: true })
+  const input = label => detail.locator(`input[type="number"][aria-label="${label}"]`)
+  const [picker] = await Promise.all([page.waitForEvent('filechooser'), button('Import image').click()])
+  await picker.setFiles(await textureImageFixture(page, 'levels-input.png', ['#202020', '#606060', '#a0a0a0', '#e0e0e0']))
+  await button('levels-input.png').waitFor()
+  await button('Effects').click()
+  await button('Add effect').click()
+  await button('Auto').click()
+  assert.equal(Number(await input('Input black').inputValue()), 32 / 255)
+  assert.equal(Number(await input('Input white').inputValue()), 224 / 255)
+  await input('Input black').fill('0.9')
+  await detail.getByRole('alert').filter({ hasText: 'Input black must be below input white.' }).waitFor()
+  await input('Input black').press('Escape')
+  const canvas = detail.getByRole('img', { name: 'Levels input histogram, visible alpha weighted' })
+  assert.equal(await canvas.getAttribute('width'), '256')
+  const sample = button('Sample Levels gray point')
+  await sample.click()
+  const paint = detail.locator('canvas[aria-label="Image painting canvas"]')
+  await paint.press('Escape')
+  assert.equal(await sample.getAttribute('aria-pressed'), 'false')
+  await sample.click()
+  const bounds = await paint.boundingBox()
+  await paint.click({ position: { x: bounds.width * .75, y: bounds.height * .125 } })
+  await page.waitForFunction(() => {
+    const gamma = Number(document.querySelector('input[type="number"][aria-label="Gamma"]')?.value)
+    return Math.abs(gamma - Math.log(1 / 3) / Math.log(.5)) < 1e-6
+  })
+  await page.waitForFunction(element => {
+    const pixel = element.getContext('2d').getImageData(element.width * .75, element.height * .125, 1, 1).data
+    return pixel[0] === 128 && pixel[1] === 128 && pixel[2] === 128 && pixel[3] === 255
+  }, await paint.elementHandle())
+  await button('Undo').click()
+  assert.equal(Number(await input('Gamma').inputValue()), 1)
+  assert.equal(Number(await input('Input black').inputValue()), 32 / 255)
+  console.log('Texture Levels: 256-bin effect input, weighted Auto, validation, Escape, gray sample and single Undo verified.')
 }
 
 /** Create a named standalone scene through the same dialog as an editor user. */
@@ -969,7 +1010,8 @@ async function exerciseModes(application, page, profile, screenshot) {
   await nameDialog.waitFor({ state: 'hidden' })
   const renamed = tree.getByRole('button', { name: 'Stüdyo', exact: true })
   assert.equal(await renamed.getAttribute('data-project-scene'), sceneId)
-  assert.deepEqual(await scenes.locator('li > button:first-child').allTextContents(), ['Stüdyo', 'Orbit study'])
+  assert.deepEqual(await scenes.locator('.desktop-viewport-open').evaluateAll(cards =>
+    cards.map(card => card.getAttribute('aria-label'))), ['Stüdyo', 'Orbit study'])
   assert.equal(await page.getByRole('list', { name: '2D composition models' }).count(), 0)
   await tree.getByRole('button', { name: 'Expand Stüdyo', exact: true }).click()
   await tree.locator('[data-project-model-group="models"]').waitFor()
@@ -4999,12 +5041,15 @@ async function exerciseTextureSetSources(application, page, profile, screenshot,
   const projectRow = projectTree.getByRole('button', { name, exact: true })
   await projectTree.getByRole('button', { name: `Expand ${name}`, exact: true }).click()
   const entry = projectRow.locator('xpath=ancestor::li[1]')
-  await entry.locator('[data-project-model-group="textures"]').click()
+  const textures = entry.locator('[data-project-model-group="textures"]')
+  if (await textures.getAttribute('aria-expanded') !== 'true') await textures.click()
   const file = (filename, color) => textureImageFixture(page, filename, [color, color, color, color])
   const images = await Promise.all([
     file('copper-source.png', '#b44c30'), file('jade-source.png', '#28775a'), file('rough-source.png', '#6d6d6d'),
   ])
-  const [picker] = await Promise.all([page.waitForEvent('filechooser'), projectTree.getByRole('button', { name: 'Add files…', exact: true }).click()])
+  await textures.click({ button: 'right' })
+  const [picker] = await Promise.all([page.waitForEvent('filechooser'),
+    page.getByRole('menuitem', { name: 'Add files…', exact: true }).click()])
   await picker.setFiles(images)
   for (const image of images) await entry.getByRole('button', { name: image.name, exact: true }).waitFor()
   const before = await saveProject(application, page, join(profile, 'texture-sources-before.chorono.json'))
@@ -7199,6 +7244,10 @@ async function smoke() {
     await organizer.getByRole('button', { name: 'Folder studio', exact: true }).dblclick()
     await reopened.getByRole('treeitem', { name: 'Box', exact: true }).waitFor()
     console.log(`Packaged editor edited, saved and recovered a portable project in ${Math.round(performance.now() - start)} ms.`)
+  } catch (error) {
+    // Preserve the failure when a packaged process stalls during cleanup.
+    console.error(error)
+    throw error
   } finally {
     try { await application?.close() }
     finally { await rm(profile, { recursive: true, force: true }) }

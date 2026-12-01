@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import styles from './imageEditor.module.css'
 
 interface ImagePropertyFieldProps {
@@ -9,6 +9,7 @@ interface ImagePropertyFieldProps {
   step?: number
   unit?: string
   slider?: boolean
+  validateValue?(value: number): string | undefined
   onCommit(value: number): void
   onPreview?(value?: number): void
 }
@@ -17,7 +18,8 @@ interface ImagePropertyFieldProps {
  * a single history entry. Numeric edits and keyboard changes commit on blur or
  * Enter. Escape and pointer capture loss discard the uncommitted value. */
 export function ImagePropertyField({ label, value, min = -1000000, max = 1000000, step = 1, unit,
-  slider, onCommit, onPreview }: ImagePropertyFieldProps) {
+  slider, validateValue, onCommit, onPreview }: ImagePropertyFieldProps) {
+  const errorId = useId()
   const [draft, setDraft] = useState(String(value))
   const latest = useRef(String(value))
   const changed = useRef(false)
@@ -30,7 +32,7 @@ export function ImagePropertyField({ label, value, min = -1000000, max = 1000000
 
   function validate(input: string) {
     const number = Number(input)
-    return input.trim() && Number.isFinite(number) && number >= min && number <= max ? number : undefined
+    return input.trim() && Number.isFinite(number) && number >= min && number <= max && !validateValue?.(number) ? number : undefined
   }
 
   function change(input: string) {
@@ -55,9 +57,11 @@ export function ImagePropertyField({ label, value, min = -1000000, max = 1000000
     if (next !== undefined && next !== value) onCommit(next)
   }
 
+  const error = draft.trim() && validateValue?.(Number(draft))
   return <div className={styles.propertyField}>
     <label>{label}{unit && <span className={styles.unit}>{unit}</span>}
       <input aria-label={label} type="number" value={draft} min={min} max={max} step={step}
+        aria-invalid={error ? true : undefined} aria-describedby={error ? errorId : undefined}
         onChange={event => change(event.target.value)} onBlur={commit}
         onKeyDown={event => {
           if (event.key !== 'Enter' && event.key !== 'Escape') return
@@ -67,6 +71,7 @@ export function ImagePropertyField({ label, value, min = -1000000, max = 1000000
           else cancel()
         }} />
     </label>
+    {error && <span id={errorId} role="alert" className={styles.note}>{error}</span>}
     {slider && <input type="range" aria-label={`${label} slider`} min={min} max={max} step={step}
       value={validate(draft) ?? value} onChange={event => change(event.target.value)} onBlur={commit}
       onPointerDown={event => {
