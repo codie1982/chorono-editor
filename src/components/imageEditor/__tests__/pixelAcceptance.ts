@@ -1,5 +1,6 @@
 import { ImageDocumentRenderer,newImageDocument,editImageDocument,imageId,imagePixelMoveEdit,ImageDocumentStore,type LayeredImageDocument,type ImageOperation,type ImageFill } from '@/lib/asset/imageDocument'
 import { acquireImageDocumentRaster } from '@/lib/asset/imageDocument/output'
+import { createImageEffect } from '@/lib/asset/imageDocument/f1/effects'
 
 /** Real native Canvas checks for the private browser acceptance entry. Runs
  * shared production recipes/compositor/encoder, comparing interior pixels with
@@ -13,7 +14,7 @@ export async function imagePixelAcceptance():Promise<string[]> {
   const draw=(doc:LayeredImageDocument,frame=doc.frames[0])=>{ctx.clearRect(0,0,64,64);renderer.render(ctx,doc,frame,new Map())}
   const fill=(color:string):ImageFill=>({kind:'fill',id:imageId(),mode:'paint',color,opacity:1})
   const op=(doc:LayeredImageDocument,operation:ImageOperation,mask=false)=>editImageDocument(doc,{kind:'operation',id:doc.layers[0].id,frame:doc.frames[0],mask,operation})
-  let source=newImageDocument(64,64)
+  let source=newImageDocument(64,64,'Mask compatibility','legacy')
   source=op(source,fill('#ff0000'))
   source=editImageDocument(source,{kind:'mask',id:source.layers[0].id,action:'add'})
   source=op(source,{kind:'stroke',id:imageId(),mode:'erase',color:'#ffffff',size:16,opacity:1,flow:1,hardness:1,points:[{x:32,y:32,pressure:1}]},true)
@@ -23,14 +24,14 @@ export async function imagePixelAcceptance():Promise<string[]> {
   const two=editImageDocument(source,{kind:'addFrame'})
   draw(two,two.frames[1]);expect(pixel(8,8)[3]===0,'blank sprite frame is independent')
   draw(two);expect(pixel(8,8)[0]===255&&pixel(8,8)[3]===255,'first sprite frame survives new frame')
-  let group=newImageDocument(64,64)
+  let group=newImageDocument(64,64,'Group compatibility','legacy')
   group=op(group,fill('#ff0000'))
   group=editImageDocument(group,{kind:'addLayer',name:'Group',group:true})
   const groupId=group.layers[1].id
   group=editImageDocument(group,{kind:'patchLayer',id:group.layers[0].id,patch:{parentId:groupId}})
   group=editImageDocument(group,{kind:'patchLayer',id:groupId,patch:{opacity:.5}})
   draw(group);expect(Math.abs(pixel(8,8)[3]-128)<=1,'group opacity is isolated')
-  let clipped=newImageDocument(64,64)
+  let clipped=newImageDocument(64,64,'Pixel move compatibility','legacy')
   clipped=op(clipped,{...fill('#0000ff'),clip:[{x:0,y:0},{x:16,y:0},{x:16,y:64},{x:0,y:64}]})
   draw(clipped);expect(pixel(8,8).join()==='0,0,255,255'&&pixel(32,8)[3]===0,'selection clips source pixels')
   const selected={x:0,y:0,width:16,height:16},move=imagePixelMoveEdit(clipped,clipped.layers[0].id,clipped.frames[0],selected,{x:24,y:0})!
@@ -52,5 +53,26 @@ export async function imagePixelAcceptance():Promise<string[]> {
   const movedOutput=await acquireImageDocumentRaster(moved,[])
   try{const bitmap=await createImageBitmap(movedOutput.value.blob);try{canvas.width=bitmap.width;canvas.height=bitmap.height;ctx.drawImage(bitmap,0,0);expect(pixel(8,8)[3]===0&&pixel(32,8).join()==='0,0,255,255','encoded frame preserves selected-pixel move')}finally{bitmap.close()}}
   finally{movedOutput.release();canvas.width=canvas.height=1}
+  let float=newImageDocument(7,5,'Float atlas')
+  const clip=[{x:0,y:0},{x:3,y:0},{x:3,y:5},{x:0,y:5}]
+  float=op(float,{...fill('#800000'),clip})
+  const exposure=createImageEffect('exposure',imageId())
+  float=editImageDocument(float,{kind:'patchLayer',id:float.layers[0].id,
+    patch:{effects:[{...exposure,params:{...exposure.params,ev:1}}]}})
+  float=editImageDocument(float,{kind:'addFrame'})
+  float=editImageDocument(float,{kind:'operation',id:float.layers[0].id,frame:float.frames[1],mask:false,
+    operation:{...fill('#000080'),clip}})
+  canvas.width=7;canvas.height=5
+  await renderer.renderAsync(ctx,float,float.frames[0],new Map())
+  const preview=pixel(1,4)
+  expect(preview[0]>128&&preview[3]===255&&pixel(6,4)[3]===0,'v5 worker evaluates exposure on a clean frame')
+  const floatAtlas=await acquireImageDocumentRaster(float,[],{sheet:true})
+  try{
+    const bitmap=await createImageBitmap(floatAtlas.value.blob)
+    try{canvas.width=bitmap.width;canvas.height=bitmap.height;ctx.drawImage(bitmap,0,0)
+      expect(bitmap.width===14&&bitmap.height===5&&pixel(1,4).join()===preview.join()&&pixel(8,4)[2]===preview[0]&&pixel(13,4)[3]===0,
+        'v5 PNG atlas matches worker preview and uses explicit cell offsets')
+    }finally{bitmap.close()}
+  }finally{floatAtlas.release();canvas.width=canvas.height=1}
   return checks
 }

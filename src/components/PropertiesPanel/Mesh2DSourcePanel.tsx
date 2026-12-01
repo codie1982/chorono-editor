@@ -27,6 +27,7 @@ interface Props {
   readonly allAssets?: readonly Asset[]
   readonly onLayerChange: (layer: Layer) => void
   readonly section?: Mesh2DSettingsSection
+  readonly onEditTexture?: (asset:Asset) => void
 }
 
 /**
@@ -38,7 +39,7 @@ interface Props {
  * controls and never partially update the selected layer.
  * Set section to show only the requested controls in a dock inspector.
  */
-export default function Mesh2DSourcePanel({ layer, allLayers, allAssets = [], onLayerChange, section }: Props) {
+export default function Mesh2DSourcePanel({ layer, allLayers, allAssets = [], onLayerChange, section, onEditTexture }: Props) {
   const mesh = layer.mesh2d
   const source = layer.mesh2d?.source
   const boundarySource = source?.kind === 'splineBoundary' || source?.kind === 'shapeBoundary'
@@ -186,7 +187,7 @@ export default function Mesh2DSourcePanel({ layer, allLayers, allAssets = [], on
         </p>
       </section>}
 
-      {(!section || section === 'texture') && <Mesh2DTextureControls layer={layer} allAssets={allAssets} onLayerChange={onLayerChange} onDiagnostic={setError} />}
+      {(!section || section === 'texture') && <Mesh2DTextureControls layer={layer} allAssets={allAssets} onLayerChange={onLayerChange} onDiagnostic={setError} onEditTexture={onEditTexture} />}
 
       {(!section || section === 'deformation') && <section aria-labelledby="mesh2d-deformation-heading" className="flex flex-col gap-2">
         <div className="flex items-center justify-between gap-2 border-t border-gray-700 pt-2">

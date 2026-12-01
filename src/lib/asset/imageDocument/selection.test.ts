@@ -14,7 +14,7 @@ describe('image pixel selection',()=>{
     expect(imageSelectionFromDrag({x:-20,y:-20},{x:-2,y:-2},64,64)).toBeNull()
   })
   it('converts document selection and translation through rotated, scaled groups',()=>{
-    let source=newImageDocument(64,64)
+    let source=newImageDocument(64,64,'Test','legacy')
     source=editImageDocument(source,{kind:'addLayer',name:'Parent',group:true})
     const id=source.layers[0].id,parent=source.layers[1]
     source=editImageDocument(source,{kind:'patchLayer',id:parent.id,patch:{transform:{...parent.transform,x:12,y:20,rotationDeg:37,scaleX:2,scaleY:.7}}})
@@ -23,12 +23,12 @@ describe('image pixel selection',()=>{
     if(edit.kind!=='operation'||edit.operation.kind!=='pixels')throw new Error('Missing pixel edit')
     const matrix=imageLayerMatrix(source,id),delta=matrix.applyToVector(edit.operation.delta)
     expect(delta.x).toBeCloseTo(8,10);expect(delta.y).toBeCloseTo(-4,10)
-    if('rings' in edit.operation.clip)throw new Error('Expected a legacy rectangle')
+    if('rings' in edit.operation.clip||'kind' in edit.operation.clip)throw new Error('Expected a legacy rectangle')
     edit.operation.clip.forEach((point,i)=>{const actual=matrix.applyToPoint(point),expected=imageSelectionPoints(selection)[i];expect(actual.x).toBeCloseTo(expected.x,10);expect(actual.y).toBeCloseTo(expected.y,10)})
     expect(edit.operation.copy).toBe(true)
   })
   it('promotes only new pixel operations to v2 and restores exact snapshots with Undo',()=>{
-    const source=newImageDocument(64,64),store=new ImageDocumentStore(source),selection={x:0,y:0,width:16,height:16}
+    const source=newImageDocument(64,64,'Test','legacy'),store=new ImageDocumentStore(source),selection={x:0,y:0,width:16,height:16}
     expect(imagePixelMoveEdit(source,source.layers[0].id,source.frames[0],selection,{x:.1,y:.1})).toBeNull()
     store.start();try{
       store.edit(imagePixelMoveEdit(source,source.layers[0].id,source.frames[0],selection,{x:5,y:6})!)
@@ -39,7 +39,7 @@ describe('image pixel selection',()=>{
     }finally{store.stop()}
   })
   it('rejects mask, group and locked edits and invalid replay inputs atomically',()=>{
-    let source=newImageDocument(64,64),id=source.layers[0].id
+    let source=newImageDocument(64,64,'Test','legacy'),id=source.layers[0].id
     const edit=imagePixelMoveEdit(source,id,source.frames[0],{x:0,y:0,width:16,height:16},{x:5,y:6})!
     if(edit.kind!=='operation'||edit.operation.kind!=='pixels')throw new Error('Missing pixel edit')
     const pixels=edit.operation
@@ -53,12 +53,12 @@ describe('image pixel selection',()=>{
     expect(source.schemaVersion).toBe(1)
   })
   it('round-trips versioned pixel recipes through portable source without image buffers',async()=>{
-    const source=newImageDocument(64,64),edit=imagePixelMoveEdit(source,source.layers[0].id,source.frames[0],{x:0,y:0,width:16,height:16},{x:5,y:6})!
+    const source=newImageDocument(64,64,'Test','legacy'),edit=imagePixelMoveEdit(source,source.layers[0].id,source.frames[0],{x:0,y:0,width:16,height:16},{x:5,y:6})!
     const next=editImageDocument(source,edit),lease=await acquireImageDocumentPackage(next,[])
     try{const file=new File([lease.value],'pixels.choronoimage.json'),loaded=await readImageDocumentPackage(file);expect(loaded.document).toEqual(next);expect(loaded.assets).toEqual([])}finally{lease.release()}
   })
   it('keeps rotation and independent scales in document space through group transforms',()=>{
-    let source=newImageDocument(100,100)
+    let source=newImageDocument(100,100,'Test','legacy')
     source=editImageDocument(source,{kind:'addLayer',name:'Rotated parent',group:true})
     const raster=source.layers[0],group=source.layers[1],frame=source.frames[0]
     source=editImageDocument(source,{kind:'patchLayer',id:group.id,
@@ -70,7 +70,7 @@ describe('image pixel selection',()=>{
     const {edit,outline,bounds}=imagePixelTransformEdit(source,raster.id,frame,rect,90,2,.5)!
     if(edit.kind!=='operation'||edit.operation.kind!=='pixels'||!edit.operation.matrix)throw new Error('Missing affine edit')
     const layer=imageLayerMatrix(source,raster.id),local=new Matrix2D(...edit.operation.matrix)
-    if('rings' in edit.operation.clip)throw new Error('Expected a legacy rectangle')
+    if('rings' in edit.operation.clip||'kind' in edit.operation.clip)throw new Error('Expected a legacy rectangle')
     const actual=layer.applyToPoint(local.applyToPoint(edit.operation.clip[0]))
     expect(actual.x).toBeCloseTo(33,10)
     expect(actual.y).toBeCloseTo(18,10)
@@ -85,7 +85,7 @@ describe('image pixel selection',()=>{
   })
 
   it('round-trips affine image placements as version 3 with a validated asset dependency',async()=>{
-    const source=newImageDocument(64,64),id=source.layers[0].id,frame=source.frames[0]
+    const source=newImageDocument(64,64,'Test','legacy'),id=source.layers[0].id,frame=source.frames[0]
     const placement={kind:'image' as const,id:'placement',assetId:'embedded',width:16,height:16,
       matrix:[1,0,0,1,20,8] as const}
     const next=editImageDocument(source,{kind:'operation',id,frame,mask:false,operation:placement})
@@ -111,13 +111,26 @@ describe('image pixel selection',()=>{
     const shifted=translateImageSelection(lasso,{x:2,y:4})
     expect(imageSelectionContains(shifted,{x:4,y:12})).toBe(true)
     expect(imageSelectionContains(shifted,{x:10,y:12})).toBe(false)
-    const source=newImageDocument(24,24),id=source.layers[0].id,frame=source.frames[0]
+    const source=newImageDocument(24,24,'Test','legacy'),id=source.layers[0].id,frame=source.frames[0]
     const moved=editImageDocument(source,imagePixelMoveEdit(source,id,frame,lasso,{x:2,y:4})!)
     expect(moved.schemaVersion).toBe(4)
     expect(()=>assertImageDocument({...moved,schemaVersion:3})).toThrow()
     const rotate=imagePixelTransformEdit(moved,id,frame,shifted,90,1,1)!
     expect(rotate.bounds?.path?.rings).toEqual(rotate.outline)
     expect(editImageDocument(moved,rotate.edit).schemaVersion).toBe(4)
+  })
+
+  it('keeps a frozen v5 coverage reference through a pixel transform',()=>{
+    const source=newImageDocument(24,24),layer=source.layers[0],frame=source.frames[0]
+    const area={x:3,y:4,width:5,height:6}
+    const clip={kind:'coverage' as const,assetId:'coverage',...area,matrix:[1,0,0,1,2,0] as const}
+    const change=imagePixelTransformEdit(source,layer.id,frame,area,90,1,1,clip)!
+    const next=editImageDocument(source,change.edit)
+    expect(next.schemaVersion).toBe(5)
+    const operation=next.layers[0].cels[frame].operations[0]
+    expect(operation).toMatchObject({kind:'pixels',clip})
+    expect(next.layers[0].transform).toEqual(layer.transform)
+    expect(source.layers[0].cels[frame]).toBeUndefined()
   })
 
 })

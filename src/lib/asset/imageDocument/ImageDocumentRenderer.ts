@@ -5,6 +5,8 @@ import { invertMaskAlpha } from '../../mask/invertMaskAlpha'
 import { imageBrushDabs } from './brush'
 import { clipImageRegion } from './renderGeometry'
 import { renderImagePixelMove } from './renderPixelMove'
+import { drawFloatImage, paintFloatImage, withFloatImage } from './f1/FloatImagePresentation'
+import { imagePreviewBacking } from './f1/previewBacking'
 /** Native Canvas2D document compositor; input is already validated source.
  * Coordinates are fixed canvas px, Y down. Every layer/group is isolated for
  * opacity/blend/eraser; mask is alpha with an opaque default. Decoded image
@@ -17,6 +19,10 @@ export class ImageDocumentRenderer {
    * The destination's outer transform is preserved; it is never resized/cleared. */
   render(ctx:CanvasRenderingContext2D,document:LayeredImageDocument,frame:string,images:ReadonlyMap<string,CanvasImageSource>,maskOnly?:string):void {
     if(!document.frames.includes(frame))throw new Error('Image frame is missing.')
+    if(document.schemaVersion===5){
+      drawFloatImage(ctx,document,frame,images,this.surfaces,maskOnly?{kind:'mask',layerId:maskOnly,raw:false}:{kind:'composite'})
+      return
+    }
     const children=new Map<string,ImageDocumentLayer[]>();const samples={count:0}
     for(const layer of document.layers){const key=layer.parentId??'';children.set(key,[...(children.get(key)??[]),layer])}
     const mask=(layer:ImageDocumentLayer)=>{
@@ -43,7 +49,7 @@ export class ImageDocumentRenderer {
         if(layer.mask?.enabled&&layer.mask.linked)applyMask(c,layer)
         const composite=(target:CanvasRenderingContext2D)=>{target.save();try{target.transform(m.a,m.b,m.c,m.d,m.e,m.f);target.drawImage(content.canvas,0,0)}finally{target.restore()}}
         parent.save();try{
-          parent.globalAlpha*=layer.opacity;parent.globalCompositeOperation=layer.blend
+          parent.globalAlpha*=layer.opacity;parent.globalCompositeOperation=layer.blend==='multiply'||layer.blend==='screen'?layer.blend:'source-over'
           if(layer.mask?.enabled&&!layer.mask.linked){const placed=this.surfaces.acquire(document.width,document.height)
             try{placed.context.clearRect(0,0,document.width,document.height);composite(placed.context);applyMask(placed.context,layer);parent.drawImage(placed.canvas,0,0)}finally{placed.release()}}
           else composite(parent)
@@ -54,6 +60,64 @@ export class ImageDocumentRenderer {
     else for(const layer of children.get('')??[])draw(ctx,layer)
   }
 
+  /** Evaluate v5 off the main thread and publish once, after cancellation is
+   * checked. The caller owns the destination through the awaited settlement. */
+  async renderAsync(ctx:CanvasRenderingContext2D,document:LayeredImageDocument,frame:string,
+    images:ReadonlyMap<string,CanvasImageSource>,maskOnly?:string,signal?:AbortSignal,quality:'reference'|'interactive'='reference'):Promise<void>{
+    signal?.throwIfAborted()
+    if(document.schemaVersion!==5){this.render(ctx,document,frame,images,maskOnly);return}
+    const backing=quality==='interactive'?imagePreviewBacking(document):document
+    await withFloatImage(backing,frame,images,this.surfaces,maskOnly?{kind:'mask',layerId:maskOnly,raw:false}:{kind:'composite'},
+      bytes=>paintFloatImage(ctx,bytes,backing,this.surfaces,document),signal)
+  }
+
+  /** Read the transformed raw v5 mask before inversion, feather or density.
+   * Legacy documents retain the original Canvas2D mask diagnostic. */
+  renderMask(ctx:CanvasRenderingContext2D,document:LayeredImageDocument,frame:string,
+    images:ReadonlyMap<string,CanvasImageSource>,layerId:string):void {
+    if(document.schemaVersion!==5){this.render(ctx,document,frame,images,layerId);return}
+    drawFloatImage(ctx,document,frame,images,this.surfaces,{kind:'mask',layerId,raw:true})
+  }
+
+  /** Inspect the document-aligned pixels immediately before one named effect.
+   * Returned sRGB bytes belong to the inspector and contain no view overlays. */
+  async readEffectInput(_ctx:CanvasRenderingContext2D,document:LayeredImageDocument,frame:string,
+    images:ReadonlyMap<string,CanvasImageSource>,layerId:string,effectId:string,signal?:AbortSignal):Promise<Uint8ClampedArray>{
+    if(document.schemaVersion!==5)throw new Error('Effect input requires a float image document.')
+    return withFloatImage(document,frame,images,this.surfaces,{kind:'effectInput',layerId,effectId},pixels=>pixels,signal)
+  }
+
+  /** Render a visible row's image or raw mask thumbnail in a private low-res
+   * inspector backing. Only this layer's immutable sources are decoded. */
+  async renderLayerThumbnail(ctx:CanvasRenderingContext2D,document:LayeredImageDocument,frame:string,
+    images:ReadonlyMap<string,CanvasImageSource>,layerId:string,mask:boolean,signal:AbortSignal):Promise<void>{
+    const layer=document.layers.find(item=>item.id===layerId)
+    if(!layer)return
+    if(document.schemaVersion!==5){
+      if(mask)this.renderMask(ctx,document,frame,images,layerId)
+      else if(layer.kind==='raster')this.renderRasterCel(ctx,document,layerId,frame,images)
+      return
+    }
+    const included=new Set([layerId])
+    let parent=layer.parentId
+    while(parent){
+      const owner=document.layers.find(item=>item.id===parent)
+      if(!owner)break
+      included.add(owner.id);parent=owner.parentId
+    }
+    const descendants=new Set([layerId])
+    if(!mask){
+      for(let depth=0;depth<8;depth++)for(const item of document.layers){
+        if(item.parentId&&descendants.has(item.parentId)){included.add(item.id);descendants.add(item.id)}
+      }
+    }
+    const layers=document.layers.filter(item=>included.has(item.id)).map(item=>descendants.has(item.id)
+      ?item:{...item,mask:undefined,cels:{},effects:[]})
+    const backing=imagePreviewBacking({...document,layers},48)
+    await withFloatImage(backing,frame,images,this.surfaces,mask?{kind:'mask',layerId,raw:true}:{kind:'layer',layerId},
+      pixels=>paintFloatImage(ctx,pixels,backing,this.surfaces,document),signal)
+  }
+
   /** Replay a raster cel into a transparent document-sized scratch canvas in
    * layer-local pixels. Frame/layer IDs must exist. No opacity, mask or sibling
    * compositing is applied. The caller owns the canvas and decoded sources. */
@@ -61,6 +125,10 @@ export class ImageDocumentRenderer {
     layerId:string,frame:string,images:ReadonlyMap<string,CanvasImageSource>):void {
     const layer=document.layers.find(candidate=>candidate.id===layerId)
     if(layer?.kind!=='raster'||!document.frames.includes(frame))throw new Error('Choose a raster layer and frame.')
+    if(document.schemaVersion===5){
+      drawFloatImage(ctx,document,frame,images,this.surfaces,{kind:'cel',layerId})
+      return
+    }
     this.replay(ctx,layer.cels[frame],document,images,{count:0})
   }
 

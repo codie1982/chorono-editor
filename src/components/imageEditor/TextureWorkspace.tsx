@@ -14,6 +14,7 @@ import styles from './imageEditor.module.css'
 interface TextureWorkspaceProps {
   editor?: EditorStateReturn
   initialAsset?: Asset
+  meshTexture?: {layerId:string;expectedAssetId:string}
   embedded?: boolean
   onClose(): void
   onDocumentClose?(): void
@@ -30,7 +31,7 @@ interface TextureEntry {
  * opening a specific asset remounts this workspace with that initial asset.
  * The workspace owns file reads until close and publishes only through Apply. */
 export function TextureWorkspace({
-  editor, initialAsset, embedded = false, onClose, onDocumentClose, onEditingChange, onApplied,
+  editor, initialAsset, meshTexture, embedded = false, onClose, onDocumentClose, onEditingChange, onApplied,
 }: TextureWorkspaceProps) {
   const assets = editor?.committedScene.assets ?? []
   const [initial] = useState(() => {
@@ -83,6 +84,7 @@ export function TextureWorkspace({
 
   if (entry) return <ImageEditorWorkspace key={entry.draft.document.id} initial={entry.draft}
     asset={entry.asset} assets={assets} editor={editor} assetWorkspace={embedded}
+    meshTexture={entry.asset?.id===meshTexture?.expectedAssetId?meshTexture:undefined}
     onApplied={id => { setSaved(true); onApplied?.(id) }}
     onClose={() => { setEntry(null); onDocumentClose?.() }} />
 

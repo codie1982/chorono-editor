@@ -26,6 +26,7 @@ interface TextureDocumentEditorOptions {
   assets: Asset[]
   uvGuide: string
   partialGuide?: boolean
+  assertCurrent?: () => void
   onApply: ImageTextureBinding['onApply']
 }
 
@@ -66,7 +67,8 @@ export function ModelTextureDocumentEditor({ options, onClose }: { options: Text
     setFrame(previous => ({ canvas, revision: (previous?.revision ?? 0) + 1 }))
   }, [])
   return <ImageEditorWorkspace initial={initial} onClose={onClose} binding={{
-    name: `${options.name} · Base Color`, uvGuide: options.uvGuide, partialGuide: options.partialGuide, onApply: options.onApply, onComposite,
+    name: `${options.name} · Base Color`, uvGuide: options.uvGuide, partialGuide: options.partialGuide,
+    assertCurrent: options.assertCurrent, onApply: options.onApply, onComposite,
     preview: <TextureDocumentPreview options={options} frame={frame} />,
   }} />
 }

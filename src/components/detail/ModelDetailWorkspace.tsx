@@ -743,13 +743,17 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
       if (!domain?.triangles.length) throw new Error('The selected material slot has no readable UV faces.')
       const basis = draft.getCommittedScene()
       const seed = basis.assets.find(asset => asset.id === modelTextureInputImage(textureSet, 'map'))
+      const assertTextureTarget=()=>{
+        session.assertCurrent(main.getRevision(), main.getDocumentSignal(), main.isTransactionActive())
+        if (draft.getCommittedScene() !== basis || draft.isTransactionActive()) throw new Error('The Texture Set changed while painting. Reopen the current slot.')
+      }
       model.playback.handlePause()
       setTextureEditor({
         name, set: textureSet, data: inspectorData, camera: initialCamera, lookup, resource: primary,
         assets: basis.assets, seed, uvGuide: textureDocumentUvGuide(domain), partialGuide: domain.partial,
+        assertCurrent: assertTextureTarget,
         onApply: (document, dependencies, url, bytes) => {
-          session.assertCurrent(main.getRevision(), main.getDocumentSignal(), main.isTransactionActive())
-          if (draft.getCommittedScene() !== basis || draft.isTransactionActive()) throw new Error('The Texture Set changed while painting. Reopen the current slot.')
+          assertTextureTarget()
           const copy = makeApplyImageDocumentCmd(basis, { ...document, id: imageId() }, dependencies, url, bytes)
           draft.dispatchCommand(modelClipCommand(content, 'Apply Base Color texture copy', scene => {
             const withImage = copy.command.execute(scene)
@@ -1218,6 +1222,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
       model.playback.handlePause()
       setUvTextureEditor({ initial, binding: {
         name: asset.name, statusLabel: `UV tile ${link.tile}`, ...uvTextureTileGuide(uvTopology, link.tile),
+        assertCurrent: assertUvTextureTarget,
         onApply: (document, dependencies, url, bytes) => {
           assertUvTextureTarget()
           const copy = makeApplyImageDocumentCmd(uvTextureBasis, { ...document, id: imageId() }, dependencies, url, bytes)

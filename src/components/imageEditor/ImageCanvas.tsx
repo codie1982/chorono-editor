@@ -1,10 +1,14 @@
 import { useCallback,useEffect,useImperativeHandle,useMemo,useRef,useState,useSyncExternalStore,type Ref } from 'react'
-import { ImageDocumentRenderer,ImageDocumentStore,editImageDocument,imageLayerMatrix,imageId,imageSelectionFromDrag,imagePixelMoveEdit,type ImageSelection,type ImageStroke,type ImagePoint,type ImageEdit,type ImageDocumentSnapshot } from '@/lib/asset/imageDocument'
+import { ImageDocumentRenderer,ImageDocumentStore,editImageDocument,imageLayerMatrix,imageId,imageSelectionFromDrag,imagePixelMoveEdit,type ImageClip,type ImageMask,type ImageSelection,type ImageStroke,type ImagePoint,type ImageEdit,type ImageDocumentSnapshot,type LayeredImageDocument } from '@/lib/asset/imageDocument'
 import type { Guide } from '@/lib/snap/AlignmentGuides'
 import type { SnapSettings } from '@/app/hooks/useSnapSettings'
 import { createImageSelectionSnap,snapImageSelectionRect } from '@/lib/asset/imageDocument/selectionSnap'
-import { imageLassoSelection,imagePixelTransformEdit,imageSelectionClip,imageSelectionContains,imageSelectionFromRings,translateImageSelection } from '@/lib/asset/imageDocument/selection'
-import { sampleRasterRegion } from '@/lib/asset/imageDocument/sampleRasterRegion'
+import { imageLassoSelection,imagePixelTransformEdit,imageSelectionClip,imageSelectionContains,imageSelectionCoverage,imageSelectionFromCoverage,imageSelectionFromRings,translateImageSelection } from '@/lib/asset/imageDocument/selection'
+import { sampleRasterCoverage,sampleRasterRegion } from '@/lib/asset/imageDocument/sampleRasterRegion'
+import { alphaImageCoverage,combineImageCoverage,imageCoverage,invertImageCoverage,rasterImageCoverage,transformImageCoverage,type ImageCoverage,type ImageCoverageMode } from '@/lib/asset/imageDocument/f1/coverage'
+import { featherFloatSelection } from '@/lib/asset/imageDocument/f1/FloatImagePresentation'
+import { imageCoverageReference,prepareImageCoverage,saveImageCoverage,type PreparedImageCoverage } from '@/lib/asset/imageDocument/f1/coverageAsset'
+import { paintImageCoverage } from '@/lib/asset/imageDocument/f1/coveragePainting'
 import { captureImageSelection,imageClipboard } from '@/lib/asset/imageDocument/clipboard'
 import { LassoPath } from '@/lib/selection/LassoPath'
 import { Matrix2D } from '@/lib/geometry/Matrix2D'
@@ -14,8 +18,24 @@ import { ImageViewportGrid } from './ImageViewportGrid'
 import { ImageCanvasRulers } from './ImageCanvasRulers'
 import styles from './imageEditor.module.css'
 export interface ImageBrushSettings { size:number;opacity:number;flow:number;hardness:number;color:string }
-export type ImageTool='brush'|'erase'|'move'|'pan'|'select'|'lasso'|'wand'|'flood'|'pixels'
+export type ImageTool='brush'|'erase'|'move'|'pan'|'select'|'ellipse'|'lasso'|'polygon'|'wand'|'flood'|'pixels'
 export type ImageClipboardShortcut=(event:React.KeyboardEvent)=>boolean
+/** Commands exposed to contextual workspace controls for the current canvas.
+ * Selections are view-local, while selection-to-mask is one abortable edit. */
+export interface ImageSelectionControls {
+  hasSelection:boolean
+  canLoadMask:boolean
+  mode:ImageCoverageMode
+  setMode(mode:ImageCoverageMode):void
+  selectAll():void
+  deselect():void
+  invert():void
+  feather(sigma:number):void
+  fromSelection(mode?:Exclude<ImageCoverageMode,'subtract'>):void
+  loadMask():void
+  quickMask:boolean
+  toggleQuickMask():void
+}
 interface PixelTransformDraft {
   source:ImageDocumentSnapshot
   frame:string
@@ -23,16 +43,39 @@ interface PixelTransformDraft {
   rotation:string
   scaleX:string
   scaleY:string
+  coverage?:PreparedImageCoverage
 }
-interface Gesture { pointer:number; source:ImageDocumentSnapshot; frame:string; layer:string; mask:boolean; start:ImagePoint; end?:ImagePoint; snaps?:readonly Guide[]; matrix:Matrix2D; tool:ImageTool; stroke?:ImageStroke; lasso?:LassoPath; delta?:{x:number;y:number}; selection?:ImageSelection;copy?:boolean;scroll?:{x:number;y:number};client:{x:number;y:number} }
+interface Gesture { pointer:number; source:ImageDocumentSnapshot; frame:string; layer:string; mask:boolean; start:ImagePoint; end?:ImagePoint; snaps?:readonly Guide[]; matrix:Matrix2D; tool:ImageTool; stroke?:ImageStroke; lasso?:LassoPath; delta?:{x:number;y:number}; selection?:ImageSelection;coverage?:PreparedImageCoverage;quickMask?:boolean;pixelExact?:boolean;copy?:boolean;scroll?:{x:number;y:number};client:{x:number;y:number} }
+
+interface ImageCanvasProps {
+  store: ImageDocumentStore; frame: string; selected: string; target: 'paint' | 'mask'; tool: ImageTool
+  brush: ImageBrushSettings; tolerance: number; wandSoftness?: number; wandConnectivity?: 4 | 8; pixelExact?: boolean
+  snap: SnapSettings; images: ReadonlyMap<string, CanvasImageSource>; zoom: number; onZoom(n: number): void
+  onion: boolean; maskView: boolean; onBusy(b: boolean): void; onError(s: string): void
+  clipboardShortcut: Ref<ImageClipboardShortcut>; uvGuide?: string; onComposite?(canvas: HTMLCanvasElement): void
+  disabled?: boolean; sourcesReady?:boolean; previewDocument?: LayeredImageDocument; onSelectionControls?(value: ImageSelectionControls | null): void
+}
 /** One pointer capture owns a transient recipe/move preview. Commit is one
  * source command on pointer-up; Escape/cancel/source changes discard it. Draw
  * is RAF-coalesced, independent of event frequency and ordinary scene history.
  * Native painting stays fixed-resolution; pan/zoom changes only CSS inspection. */
-export function ImageCanvas({store,frame,selected,target,tool,brush,tolerance,snap,images,zoom,onZoom,onion,maskView,onBusy,onError,clipboardShortcut,uvGuide,onComposite,disabled=false}:{store:ImageDocumentStore;frame:string;selected:string;target:'paint'|'mask';tool:ImageTool;brush:ImageBrushSettings;tolerance:number;snap:SnapSettings;images:ReadonlyMap<string,CanvasImageSource>;zoom:number;onZoom:(n:number)=>void;onion:boolean;maskView:boolean;onBusy:(b:boolean)=>void;onError:(s:string)=>void;clipboardShortcut:Ref<ImageClipboardShortcut>;uvGuide?:string;onComposite?:(canvas:HTMLCanvasElement)=>void;disabled?:boolean}){
+export function ImageCanvas({store,frame,selected,target,tool,brush,tolerance,wandSoftness=0,wandConnectivity=4,pixelExact=false,
+  snap,images,zoom,onZoom,onion,maskView,onBusy,onError,clipboardShortcut,uvGuide,onComposite,disabled=false,sourcesReady=true,previewDocument,onSelectionControls}:ImageCanvasProps){
   const canvas=useRef<HTMLCanvasElement>(null),composite=useRef<HTMLCanvasElement|null>(null),gesture=useRef<Gesture|null>(null),raf=useRef<number|null>(null)
+  const selectionOverlay=useRef<HTMLCanvasElement>(null)
+  const coverageIds=useRef(new WeakMap<ImageCoverage,string>())
+  const presentationJob=useRef<AbortController|null>(null)
+  const pendingPresentation=useRef<((controller:AbortController)=>Promise<void>)|null>(null)
+  const invalidatePresentation=()=>{
+    pendingPresentation.current=null
+    presentationJob.current?.abort()
+  }
+  const lastInteractivePaint=useRef(0)
   const [viewport,setViewport]=useState<HTMLDivElement|null>(null)
   const [selection,setSelection]=useState<ImageSelection|null>(null)
+  const [selectionMode,setSelectionMode]=useState<ImageCoverageMode>('replace')
+  const [quickMask,setQuickMask]=useState(false)
+  const [polygon,setPolygon]=useState<readonly ImagePoint[]>([])
   const clipboardJob=useRef<AbortController|null>(null)
   const [guideDragging,setGuideDragging]=useState(false)
   const onGuideBusy=useCallback((value:boolean)=>{setGuideDragging(value);onBusy(value)},[onBusy])
@@ -41,6 +84,12 @@ export function ImageCanvas({store,frame,selected,target,tool,brush,tolerance,sn
   const snapEngine=useMemo(()=>createImageSelectionSnap(snap),[snap])
   const canPaste=useSyncExternalStore(imageClipboard.subscribe,imageClipboard.getSnapshot,()=>false)
   const [tick,setTick]=useState(0),document=store.getSnapshot().document
+  const coverageEnabled=document.schemaVersion===5
+  const prepareCoverage=(coverage:ImageCoverage)=>{
+    const prepared=prepareImageCoverage(coverage,coverageIds.current.get(coverage))
+    coverageIds.current.set(coverage,prepared.assetId)
+    return prepared
+  }
   /** Fit the canvas into the scrollport, leaving the existing editing margin. */
   const fit=()=>{
     if(!viewport)return
@@ -50,9 +99,12 @@ export function ImageCanvas({store,frame,selected,target,tool,brush,tolerance,sn
   useEffect(()=>{
     fit()
     setSelection(null)
+    setQuickMask(false)
+    setPolygon([])
   },[document.id,viewport])
+  useEffect(()=>{if(tool!=='polygon')setPolygon([])},[tool])
   const raster=document.layers.find(layer=>layer.id===selected)
-  const clipboardTarget=target==='paint'&&raster?.kind==='raster'&&raster.visible&&!raster.locked
+  const clipboardTarget=!quickMask&&target==='paint'&&raster?.kind==='raster'&&raster.visible&&!raster.locked
   useEffect(()=>()=>{clipboardJob.current?.abort()},[store,document.id,frame,selected,target])
   useEffect(()=>()=>{clipboardJob.current=null},[])
   const transforming=!!transform&&transform.source===store.getSnapshot()&&transform.frame===frame
@@ -64,47 +116,172 @@ export function ImageCanvas({store,frame,selected,target,tool,brush,tolerance,sn
         return {error:'Enter an angle and both scales.'}
       }
       const change=imagePixelTransformEdit(document,selected,frame,selection,Number(transform.rotation),
-        Number(transform.scaleX)/100,Number(transform.scaleY)/100)
+        Number(transform.scaleX)/100,Number(transform.scaleY)/100,transform.coverage?imageCoverageReference(transform.coverage,imageLayerMatrix(document,selected)):undefined)
       return change?{change,document:editImageDocument(document,change.edit)}:null
     }catch(error){return {error:error instanceof Error?error.message:String(error)}}
   },[document,frame,selected,selection,transform,transforming])
+  useEffect(()=>()=>transform?.coverage?.release(),[transform?.coverage])
   useEffect(()=>{
     if(transform&&!transforming){setTransform(null);onBusy(false)}
   },[transform,transforming,onBusy])
+  /** Validate again after PNG encoding so a replaced source cannot adopt a
+   * stale edit. Publish the dependency and recipe in exactly one store step. */
+  const commitPrepared=async(source:ImageDocumentSnapshot,prepared:PreparedImageCoverage,edit:ImageEdit,signal:AbortSignal)=>{
+    if(source.assets.some(asset=>asset.id===prepared.assetId)){
+      if(signal.aborted)return false
+      if(source!==store.getSnapshot())throw new Error('Image source changed before the coverage edit could be applied.')
+      store.edit(edit)
+      return true
+    }
+    const saved=await saveImageCoverage(prepared,signal)
+    try{
+      if(signal.aborted)return false
+      if(source!==store.getSnapshot())throw new Error('Image source changed before the coverage edit could be applied.')
+      const next=editImageDocument(source.document,edit)
+      store.commit(next,[...source.assets,saved.asset])
+      return true
+    }finally{saved.release()}
+  }
+  const queueCoverageEdit=async(source:ImageDocumentSnapshot,prepared:PreparedImageCoverage,edit:ImageEdit,after?:()=>void,keepPrepared=false)=>{
+    if(clipboardJob.current){if(!keepPrepared)prepared.release();return}
+    const controller=new AbortController()
+    clipboardJob.current=controller;setCapturing(true);onBusy(true)
+    try{if(await commitPrepared(source,prepared,edit,controller.signal))after?.()}
+    catch(error){if(!controller.signal.aborted)onError(String(error))}
+    finally{
+      if(!keepPrepared)prepared.release()
+      if(clipboardJob.current===controller){clipboardJob.current=null;setCapturing(false);onBusy(false)}
+    }
+  }
+  const currentCoverage=()=>selection?imageSelectionCoverage(selection,document.width,document.height,pixelExact):null
+  const selectCoverage=(coverage:ImageCoverage)=>setSelection(imageSelectionFromCoverage(combineImageCoverage(currentCoverage(),coverage,selectionMode)))
+  const selectAll=()=>setSelection({x:0,y:0,width:document.width,height:document.height})
+  /** Resolve transformed raw mask values without applying inspector density or
+   * inversion. The pool owns the temporary readback through this operation. */
+  const rawMaskCoverage=()=>{
+    const surface=renderSurfacePool.acquire(document.width,document.height)
+    try{
+      new ImageDocumentRenderer().renderMask(surface.context,document,frame,images,selected)
+      return alphaImageCoverage(surface.context.getImageData(0,0,document.width,document.height).data,document.width,document.height)
+    }finally{surface.release()}
+  }
+  const fromSelection=(mode:Exclude<ImageCoverageMode,'subtract'>='replace')=>{
+    if(!coverageEnabled||!raster||clipboardJob.current||gesture.current)return
+    try{
+      const source=store.getSnapshot(),original=raster.mask
+      if(!selection&&!original){store.edit({kind:'mask',id:selected,action:'add'});return}
+      const matrix=imageLayerMatrix(document,selected,true)
+      const chosen=currentCoverage()??imageCoverage(document.width,document.height,1)
+      const merged=original&&mode!=='replace'?combineImageCoverage(rawMaskCoverage(),chosen,mode):chosen
+      const prepared=prepareCoverage(merged)
+      const base=imageCoverageReference(prepared,matrix)
+      const mask:ImageMask=original??{enabled:true,inverted:false,linked:true,feather:0,density:1,scope:'all',matrix:[1,0,0,1,0,0],cels:{}}
+      const next:ImageMask=mask.scope==='all'?{...mask,base,allCel:undefined}
+        :{...mask,frameBases:{...mask.frameBases,[frame]:base},cels:Object.fromEntries(Object.entries(mask.cels).filter(([key])=>key!==frame))}
+      void queueCoverageEdit(source,prepared,{kind:'patchLayer',id:selected,patch:{mask:next}})
+    }catch(error){onError(String(error))}
+  }
+  const loadMask=()=>{
+    if(!coverageEnabled||!raster?.mask||clipboardJob.current||gesture.current)return
+    try{selectCoverage(rawMaskCoverage())}catch(error){onError(String(error))}
+  }
+  const feather=async(sigma:number)=>{
+    if(!coverageEnabled||clipboardJob.current||!selection)return
+    const coverage=currentCoverage()
+    if(!coverage)return
+    const controller=new AbortController()
+    clipboardJob.current=controller;setCapturing(true);onBusy(true)
+    try{
+      const next=await featherFloatSelection(coverage,sigma,controller.signal)
+      if(!controller.signal.aborted)setSelection(imageSelectionFromCoverage(next))
+    }catch(error){if(!controller.signal.aborted)onError(String(error))}
+    finally{
+      if(clipboardJob.current===controller){clipboardJob.current=null;setCapturing(false);onBusy(false)}
+    }
+  }
+  const hasSelection=!!selection,canLoadMask=coverageEnabled&&!!raster?.mask
+  const actions=useRef<Omit<ImageSelectionControls,'quickMask'|'mode'|'hasSelection'|'canLoadMask'>>(null!)
+  actions.current={setMode:setSelectionMode,selectAll,deselect:()=>setSelection(null),fromSelection,loadMask,
+    invert:()=>{if(coverageEnabled)setSelection(imageSelectionFromCoverage(invertImageCoverage(currentCoverage()??imageCoverage(document.width,document.height))))},
+    feather:sigma=>{void feather(sigma)},
+    toggleQuickMask:()=>{if(coverageEnabled&&!gesture.current&&!clipboardJob.current){if(!quickMask&&!selection)selectAll();setQuickMask(!quickMask)}}}
+  useEffect(()=>{
+    onSelectionControls?.({hasSelection,canLoadMask,mode:selectionMode,quickMask,
+      setMode:mode=>actions.current.setMode(mode),selectAll:()=>actions.current.selectAll(),deselect:()=>actions.current.deselect(),
+      invert:()=>actions.current.invert(),feather:sigma=>actions.current.feather(sigma),fromSelection:mode=>actions.current.fromSelection(mode),
+      loadMask:()=>actions.current.loadMask(),toggleQuickMask:()=>actions.current.toggleQuickMask()})
+  },[hasSelection,canLoadMask,selectionMode,quickMask,onSelectionControls])
+  useEffect(()=>()=>onSelectionControls?.(null),[onSelectionControls])
   /** Clear the ephemeral transform. Apply publishes the same recipe shown by
    * preview, as a single undoable edit against the captured raster cel. */
   const finishTransform=(apply:boolean)=>{
     if(apply){
       if(!transforming||!transformPreview?.document)return
+      if(transform?.coverage&&selection?.coverage){
+        const {change}=transformPreview
+        void queueCoverageEdit(transform.source,transform.coverage,change.edit,()=>{
+          setSelection(imageSelectionFromCoverage(transformImageCoverage(selection.coverage!,change.transform.invert())))
+          setTransform(null);canvas.current?.focus({preventScroll:true})
+        },true)
+        return
+      }
       try{store.commit(transformPreview.document);setSelection(transformPreview.change.bounds)}
       catch(error){onError(String(error));return}
     }
+    invalidatePresentation()
     setTransform(null);onBusy(false);canvas.current?.focus({preventScroll:true})
   }
-  const redraw=()=>{if(raf.current===null)raf.current=requestAnimationFrame(()=>{raf.current=null;setTick(n=>n+1)})}
-  const cancel=()=>{gesture.current=null;onBusy(false);redraw()}
+  const redraw=()=>{
+    if(raf.current!==null)return
+    const paint=(time:number)=>{
+      if(coverageEnabled&&gesture.current?.stroke&&time-lastInteractivePaint.current<40){raf.current=requestAnimationFrame(paint);return}
+      lastInteractivePaint.current=time;raf.current=null;setTick(n=>n+1)
+    }
+    raf.current=requestAnimationFrame(paint)
+  }
+  const cancel=()=>{invalidatePresentation();gesture.current?.coverage?.release();gesture.current=null;onBusy(false);redraw()}
+  const movedSelection=(original:ImageSelection,delta:{x:number;y:number})=>original.coverage
+    ?imageSelectionFromCoverage(transformImageCoverage(original.coverage,Matrix2D.translation(-Math.round(delta.x),-Math.round(delta.y))))
+    :translateImageSelection(original,delta)
   /** Explicit pixel edit controls share the same recipe/Undo path as dragging. */
   const movePixels=(delta:{x:number;y:number},copy=false)=>{
     if(disabled||guideDragging||gesture.current||clipboardJob.current||!selection)return
     try{if(target==='mask')throw new Error('Choose Paint image to move pixels. Masks retain their separate Move layer control.')
-      const edit=imagePixelMoveEdit(store.getSnapshot().document,selected,frame,selection,delta,copy)
-      if(edit){store.edit(edit);setSelection(translateImageSelection(selection,delta))}
+      const source=store.getSnapshot(),prepared=selection.coverage&&prepareCoverage(selection.coverage)
+      try{
+        const edit=imagePixelMoveEdit(source.document,selected,frame,selection,delta,copy,prepared?imageCoverageReference(prepared,imageLayerMatrix(document,selected)):undefined)
+        if(edit&&prepared){void queueCoverageEdit(source,prepared,edit,()=>setSelection(movedSelection(selection,delta)));return}
+        prepared?.release()
+        if(edit){store.edit(edit);setSelection(movedSelection(selection,delta))}
+      }catch(error){prepared?.release();throw error}
     }catch(error){onError(String(error))}
   }
   const deletePixels=()=>{
-    if(disabled||guideDragging||gesture.current||clipboardJob.current||!selection)return
-    try{eraseSelection(selection)}catch(error){onError(String(error))}
+    if(disabled||guideDragging||gesture.current||clipboardJob.current||quickMask||!selection)return
+    fillPixels('erase',selection,1)
   }
-  /** Clear a document-space rectangle in the active cel as one source edit. */
-  const eraseSelection=(rect:ImageSelection)=>{
-    const mask=target==='mask',inverse=imageLayerMatrix(document,selected,mask).invert()
-    store.edit({kind:'operation',id:selected,frame,mask,operation:{kind:'fill',id:imageId(),mode:'erase',
-      color:'#ffffff',opacity:1,clip:imageSelectionClip(rect,inverse)}})
+  /** Build one fill/erase recipe on the selected raster or mask target. */
+  const fillEdit=(mode:'paint'|'erase',rect:ImageSelection|null,prepared?:PreparedImageCoverage,opacity=brush.opacity):ImageEdit=>{
+    const mask=target==='mask',matrix=imageLayerMatrix(document,selected,mask)
+    const clip=prepared?imageCoverageReference(prepared,matrix):rect?imageSelectionClip(rect,matrix.invert()):undefined
+    return {kind:'operation',id:selected,frame,mask,operation:{kind:'fill',id:imageId(),mode,
+      color:brush.color,opacity,...(clip?{clip}:{})}}
+  }
+  const fillPixels=(mode:'paint'|'erase',rect:ImageSelection|null,opacity=brush.opacity)=>{
+    if(quickMask)return
+    let prepared:PreparedImageCoverage|undefined
+    try{
+      const source=store.getSnapshot()
+      if(rect?.coverage)prepared=prepareCoverage(rect.coverage)
+      const edit=fillEdit(mode,rect,prepared,opacity)
+      if(prepared){void queueCoverageEdit(source,prepared,edit);return}
+      store.edit(edit)
+    }catch(error){prepared?.release();onError(String(error))}
   }
   /** Publish captured pixels only after a successful Cut. A stale or failed
    * capture leaves both the previous clipboard and original pixels intact. */
   const copyPixels=async(cut:boolean)=>{
-    if(disabled||guideDragging||transforming||gesture.current||clipboardJob.current||!clipboardTarget||!selection)return
+    if(disabled||guideDragging||transforming||gesture.current||clipboardJob.current||!clipboardTarget||!selection?.width)return
     const controller=new AbortController(),source=store.getSnapshot()
     clipboardJob.current=controller
     setCapturing(true);onBusy(true);onError('')
@@ -113,7 +290,14 @@ export function ImageCanvas({store,frame,selected,target,tool,brush,tolerance,sn
       let transferred=false
       try{
         if(controller.signal.aborted||store.getSnapshot()!==source)return
-        if(cut)eraseSelection({...entry.value.rect,path:selection.path})
+        if(cut){
+          const prepared=selection.coverage&&prepareCoverage(selection.coverage)
+          try{
+            const edit=fillEdit('erase',{...entry.value.rect,path:selection.path},prepared||undefined,1)
+            if(prepared){if(!await commitPrepared(source,prepared,edit,controller.signal))return}
+            else store.edit(edit)
+          }finally{prepared?.release()}
+        }
         imageClipboard.replace(entry)
         transferred=true
       }finally{if(!transferred)entry.release()}
@@ -140,38 +324,97 @@ export function ImageCanvas({store,frame,selected,target,tool,brush,tolerance,sn
     if((key==='x'||key==='c')&&clipboardTarget&&selection){void copyPixels(key==='x');return true}
     return false
   })
-  useEffect(()=>()=>{if(raf.current!==null)cancelAnimationFrame(raf.current)},[])
+  useEffect(()=>()=>{if(raf.current!==null)cancelAnimationFrame(raf.current);gesture.current?.coverage?.release()},[])
   useEffect(()=>{if(gesture.current&&(gesture.current.source!==store.getSnapshot()||gesture.current.frame!==frame))cancel()},[document,frame])
   const preview=():typeof document=>{
     if(transformPreview?.document)return transformPreview.document
-    const g=gesture.current;if(!g||g.tool==='pan'||g.tool==='select'||g.tool==='lasso')return document
+    const g=gesture.current
+    if(!g||g.quickMask||g.tool==='pan'||g.tool==='select'||g.tool==='ellipse'||g.tool==='lasso')return previewDocument??document
     if(g.stroke)return editImageDocument(g.source.document,{kind:'operation',id:g.layer,frame:g.frame,mask:g.mask,operation:g.stroke})
     const change=moveEdit(g);return change?editImageDocument(g.source.document,change):document
   }
+  const paintingGesture=!!(gesture.current&&!gesture.current.quickMask&&(gesture.current.stroke||gesture.current.tool==='pixels'||gesture.current.tool==='move'))
+  const renderTick=paintingGesture?tick:0
+  const interactive=coverageEnabled&&(paintingGesture||!!transformPreview?.document||!!previewDocument)
+  useEffect(()=>()=>{
+    pendingPresentation.current=null
+    presentationJob.current?.abort()
+  },[document,frame,images,onion,maskView,target,selected,onComposite,quickMask,sourcesReady])
   useEffect(()=>{
-    if(!canvas.current)return
-    try{
-      const doc=preview(),ctx=canvas.current.getContext('2d')!,renderer=new ImageDocumentRenderer()
-      ctx.clearRect(0,0,doc.width,doc.height)
-      if(onion&&!maskView){const at=doc.frames.indexOf(frame)
-        for(const neighbor of [doc.frames[at-1],doc.frames[at+1]])if(neighbor){const surface=renderSurfacePool.acquire(doc.width,doc.height)
-          try{surface.context.clearRect(0,0,doc.width,doc.height);renderer.render(surface.context,doc,neighbor,images);ctx.save();ctx.globalAlpha=.18;ctx.drawImage(surface.canvas,0,0);ctx.restore()}finally{surface.release()}}
-      }
-      const viewedMask = maskView && target === 'mask' ? selected : undefined
-      renderer.render(ctx,doc,frame,images,viewedMask)
-      if (onComposite) {
-        if (!viewedMask && !onion) onComposite(canvas.current)
-        else {
-          const surface = composite.current ??= window.document.createElement('canvas')
-          if (surface.width !== doc.width || surface.height !== doc.height) { surface.width = doc.width; surface.height = doc.height }
-          const clean = surface.getContext('2d')!
-          clean.clearRect(0, 0, doc.width, doc.height)
-          renderer.render(clean, doc, frame, images)
-          onComposite(surface)
+    const targetCanvas=canvas.current
+    if(!targetCanvas||!sourcesReady)return
+    const render=async(controller:AbortController)=>{
+      const doc=preview(),temporary=gesture.current?.coverage??transform?.coverage
+      const sources=temporary?new Map(images).set(temporary.assetId,temporary.canvas):images
+      const viewedMask=maskView&&target==='mask'&&!quickMask?selected:undefined
+      const renderer=new ImageDocumentRenderer()
+      const quality=interactive?'interactive':'reference'
+      const staged=renderSurfacePool.acquire(doc.width,doc.height)
+      try{
+        const ctx=staged.context
+        if(onion&&!viewedMask){
+          const at=doc.frames.indexOf(frame)
+          for(const neighbor of [doc.frames[at-1],doc.frames[at+1]])if(neighbor){
+            const surface=renderSurfacePool.acquire(doc.width,doc.height)
+            try{
+              await renderer.renderAsync(surface.context,doc,neighbor,sources,undefined,controller.signal,quality)
+              ctx.save();try{ctx.globalAlpha=.18;ctx.drawImage(surface.canvas,0,0)}finally{ctx.restore()}
+            }finally{surface.release()}
+          }
         }
+        await renderer.renderAsync(ctx,doc,frame,sources,viewedMask,controller.signal,quality)
+        if(controller.signal.aborted)return
+        if(onComposite&&(viewedMask||onion)){
+          const surface=composite.current??=window.document.createElement('canvas')
+          if(surface.width!==doc.width||surface.height!==doc.height){surface.width=doc.width;surface.height=doc.height}
+          const clean=renderSurfacePool.acquire(doc.width,doc.height)
+          try{
+            await renderer.renderAsync(clean.context,doc,frame,sources,undefined,controller.signal,quality)
+            if(controller.signal.aborted)return
+            const output=surface.getContext('2d')!
+            output.clearRect(0,0,doc.width,doc.height);output.drawImage(clean.canvas,0,0)
+            onComposite(surface)
+          }finally{clean.release()}
+        }
+        const output=targetCanvas.getContext('2d')!
+        output.clearRect(0,0,doc.width,doc.height);output.drawImage(staged.canvas,0,0)
+        if(!viewedMask&&!onion)onComposite?.(targetCanvas)
+      }finally{staged.release()}
+    }
+    // A later gesture sample replaces the waiting sample. The active render
+    // can still publish during a continuous stroke, even when it takes longer
+    // than a RAF. Document/frame changes and cancellation invalidate both.
+    pendingPresentation.current=render
+    if(presentationJob.current)return
+    const drain=async()=>{
+      while(pendingPresentation.current){
+        const next=pendingPresentation.current,controller=new AbortController()
+        pendingPresentation.current=null
+        presentationJob.current=controller
+        try{await next(controller)}
+        catch(error){if(!controller.signal.aborted)onError(error instanceof Error?error.message:String(error))}
+        finally{presentationJob.current=null}
       }
+    }
+    void drain()
+  },[document,frame,images,onion,maskView,target,selected,renderTick,onError,onComposite,transformPreview,previewDocument,quickMask,interactive,sourcesReady])
+  useEffect(()=>{
+    const ctx=selectionOverlay.current?.getContext('2d')
+    if(!ctx)return
+    const {width,height}=document
+    const coverage=selection?.coverage??(quickMask&&selection?imageSelectionCoverage(selection,width,height,pixelExact):null)
+    if(!coverage){ctx.clearRect(0,0,width,height);return}
+    try{
+      const data=ctx.createImageData(width,height)
+      const color=quickMask?[240,65,89]:[115,179,255]
+      for(let i=0;i<coverage.values.length;i++){
+        const offset=i*4,coverageValue=coverage.values[i]
+        data.data[offset]=color[0];data.data[offset+1]=color[1];data.data[offset+2]=color[2]
+        data.data[offset+3]=Math.round(quickMask?142*(1-coverageValue):48*coverageValue)
+      }
+      ctx.putImageData(data,0,0)
     }catch(error){onError(error instanceof Error?error.message:String(error))}
-  },[document,frame,images,onion,maskView,target,selected,tick,onError,onComposite,transformPreview])
+  },[document.width,document.height,selection,quickMask,pixelExact,onError])
   /** Share the 2D canvas conversion, then bound captured texture samples. */
   const point=(event:React.PointerEvent):ImagePoint=>{
     const {x,y}=canvasPointerWorld(canvas.current!,event.clientX,event.clientY)
@@ -195,32 +438,62 @@ export function ImageCanvas({store,frame,selected,target,tool,brush,tolerance,sn
       g.lasso?.append(g.end,client,final)
     }
   }
+  const finishPolygon=()=>{
+    const closed=imageLassoSelection(polygon,document.width,document.height)
+    if(closed?.path)selectCoverage(rasterImageCoverage(document.width,document.height,{kind:'rings',rings:closed.path.rings},pixelExact))
+    setPolygon([])
+  }
   const finish=(event:React.PointerEvent)=>{
     const g=gesture.current;if(!g||g.pointer!==event.pointerId)return
+    if(g.coverage)invalidatePresentation()
     gesture.current=null;onBusy(false)
+    let transferred=false
     try{
       if(g.source!==store.getSnapshot()||g.frame!==frame)throw new Error('Image source changed during the gesture. Stroke cancelled.')
-      if(g.tool==='select'||g.tool==='lasso'||g.tool==='pixels'){
+      if(g.tool==='select'||g.tool==='ellipse'||g.tool==='lasso'||g.tool==='pixels'){
         sampleSelection(g,point(event),{x:event.clientX,y:event.clientY},true)
       }
-      if(g.tool==='select'){
-        setSelection(imageSelectionFromDrag(g.start,g.end??g.start,document.width,document.height))
-        redraw();return
+      if(g.tool==='select'||g.tool==='ellipse'){
+        if(coverageEnabled)selectCoverage(rasterImageCoverage(document.width,document.height,
+          {kind:g.tool==='ellipse'?'ellipse':'rect',start:g.start,end:g.end??g.start},g.pixelExact))
+        else setSelection(imageSelectionFromDrag(g.start,g.end??g.start,document.width,document.height))
+        return
       }
       if(g.lasso){
-        setSelection(imageLassoSelection(g.lasso.points(),document.width,document.height))
-        redraw();return
+        const closed=imageLassoSelection(g.lasso.points(),document.width,document.height)
+        if(coverageEnabled)selectCoverage(rasterImageCoverage(document.width,document.height,{kind:'rings',rings:closed?.path?.rings??[]},g.pixelExact))
+        else setSelection(closed)
+        return
       }
-      if(g.stroke)store.edit({kind:'operation',id:g.layer,frame:g.frame,mask:g.mask,operation:g.stroke})
-      else {const change=moveEdit(g);if(change){store.edit(change);if(g.tool==='pixels'&&g.selection&&g.delta)setSelection(translateImageSelection(g.selection,g.delta))}}
-    }catch(error){onError(String(error))}
-    redraw()
+      if(g.quickMask&&g.stroke){
+        setSelection(imageSelectionFromCoverage(paintImageCoverage(currentCoverage()??imageCoverage(document.width,document.height,1),g.stroke,g.pixelExact)))
+        return
+      }
+      const change:ImageEdit|null=g.stroke?{kind:'operation',id:g.layer,frame:g.frame,mask:g.mask,operation:g.stroke}:moveEdit(g)
+      if(change){
+        const after=()=>{if(g.tool==='pixels'&&g.selection&&g.delta)setSelection(movedSelection(g.selection,g.delta))}
+        if(g.coverage){transferred=true;void queueCoverageEdit(g.source,g.coverage,change,after)}
+        else {store.edit(change);after()}
+      }
+    }catch(error){onError(String(error))}finally{if(!transferred)g.coverage?.release();redraw()}
   }
   /** Both click tools sample the active cel once. The wand stores a transient
    * document-space selection. Flood Fill records one cel-local clipped fill. */
   const sampleRegion=(mode:'wand'|'flood',seed:ImagePoint)=>{
     if(target!=='paint'||raster?.kind!=='raster'||!raster.visible||mode==='flood'&&raster.locked){
       throw new Error('Choose a visible raster layer. Unlock it to use Flood Fill.')
+    }
+    if(coverageEnabled){
+      const coverage=sampleRasterCoverage(document,selected,frame,seed,tolerance,mode==='wand'?wandSoftness:0,wandConnectivity,images,
+        mode==='flood'?currentCoverage()??undefined:undefined,mode==='flood')
+      if(mode==='wand')selectCoverage(coverage)
+      else{
+        const prepared=prepareCoverage(coverage)
+        if(!coverage.values.some(value=>value>0)){prepared.release();return}
+        void queueCoverageEdit(store.getSnapshot(),prepared,{kind:'operation',id:selected,frame,mask:false,
+          operation:{kind:'fill',id:imageId(),mode:'paint',color:brush.color,opacity:brush.opacity,clip:imageCoverageReference(prepared,Matrix2D.identity())}})
+      }
+      return
     }
     const region=sampleRasterRegion(document,selected,frame,seed,tolerance,images,mode==='flood'?selection:null)
     if(mode==='wand'){
@@ -234,8 +507,8 @@ export function ImageCanvas({store,frame,selected,target,tool,brush,tolerance,sn
   }
   const active=gesture.current,guideToolsDisabled=disabled||capturing||transforming||!!active
   const blocked=guideToolsDisabled||guideDragging
-  const freehand=active?.lasso?.points()
-  const outline=active?.tool==='select'?imageSelectionFromDrag(active.start,active.end??active.start,document.width,document.height)
+  const freehand=active?.lasso?.points()??(polygon.length?polygon:undefined)
+  const outline=active?.tool==='select'||active?.tool==='ellipse'?imageSelectionFromDrag(active.start,active.end??active.start,document.width,document.height)
     :active?.tool==='pixels'&&active.selection?translateImageSelection(active.selection,active.delta??{x:0,y:0}):selection
   const rings=transformPreview?.change?.outline??outline?.path?.rings
   return <div className={styles.viewportFrame}><div className={styles.viewport} ref={setViewport} onKeyDown={e=>{
@@ -244,8 +517,11 @@ export function ImageCanvas({store,frame,selected,target,tool,brush,tolerance,sn
       return
     }
     if(e.defaultPrevented||guideDragging||capturing||(e.target as HTMLElement).closest('input,select,textarea'))return
-    if(e.key==='Escape'&&(gesture.current||selection)){e.preventDefault();e.stopPropagation();if(gesture.current)cancel();else setSelection(null)}
-    else if(!disabled&&!gesture.current&&(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='a'){e.preventDefault();e.stopPropagation();setSelection({x:0,y:0,width:document.width,height:document.height})}
+    if(e.key==='Escape'&&(gesture.current||quickMask||polygon.length||selection)){
+      e.preventDefault();e.stopPropagation();if(gesture.current)cancel();else if(quickMask)setQuickMask(false);else if(polygon.length)setPolygon([]);else setSelection(null)
+    }
+    else if(e.key==='Enter'&&polygon.length){e.preventDefault();e.stopPropagation();finishPolygon()}
+    else if(!disabled&&!gesture.current&&(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='a'){e.preventDefault();e.stopPropagation();selectAll()}
     else if(!disabled&&!gesture.current&&selection&&(e.key==='Delete'||e.key==='Backspace')){e.preventDefault();e.stopPropagation();deletePixels()}
     else if(!disabled&&!gesture.current&&selection&&tool==='pixels'&&['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)){
       e.preventDefault();e.stopPropagation();const step=e.shiftKey?10:1;movePixels({x:e.key==='ArrowLeft'?-step:e.key==='ArrowRight'?step:0,y:e.key==='ArrowUp'?-step:e.key==='ArrowDown'?step:0},e.altKey)
@@ -258,22 +534,31 @@ export function ImageCanvas({store,frame,selected,target,tool,brush,tolerance,sn
           if(disabled||guideDragging||transforming||e.button!==0&&e.button!==1||gesture.current||clipboardJob.current)return
           e.preventDefault();e.currentTarget.focus({preventScroll:true});onError('')
           const active=e.button===1?'pan':tool,source=store.getSnapshot(),layer=source.document.layers.find(l=>l.id===selected)
+          let prepared:PreparedImageCoverage|undefined
           try{
+            if(quickMask&&!['pan','brush','erase'].includes(active))throw new Error('Use Brush or Eraser on Quick Mask.')
             if(active==='wand'||active==='flood'){sampleRegion(active,point(e));return}
-            if(!['pan','select','lasso'].includes(active)&&(!layer||!layer.visible||layer.locked))throw new Error('Select a visible, unlocked layer.')
-            if(active==='pixels'&&(target==='mask'||layer?.kind!=='raster'||!selection))throw new Error('Select image pixels on a raster layer first. Pixel moves do not move masks or group composites.')
+            const selecting=['select','ellipse','lasso','polygon'].includes(active)
+            if(!quickMask&&!selecting&&active!=='pan'&&(!layer||!layer.visible||layer.locked))throw new Error('Select a visible, unlocked layer.')
+            if(active==='pixels'&&(target==='mask'||layer?.kind!=='raster'||!selection?.width))throw new Error('Select image pixels on a raster layer first. Pixel moves do not move masks or group composites.')
             const rawStart=point(e)
-            const acquired=(active==='select'||active==='lasso')
+            const acquired=selecting
               ?snapImageSelectionRect(snapEngine,document,{...rawStart,width:0,height:0},zoom):undefined
             const start=acquired?{...rawStart,...acquired.point}:rawStart
-            const matrix=['pan','select','lasso'].includes(active)?Matrix2D.identity():imageLayerMatrix(document,selected,target==='mask').invert()
+            if(active==='polygon'){setPolygon(points=>[...points,start]);return}
+            const matrix=quickMask||selecting||active==='pan'?Matrix2D.identity():imageLayerMatrix(document,selected,target==='mask').invert()
             if(active==='pixels'&&selection&&!imageSelectionContains(selection,start))throw new Error('Drag inside the selected pixels.')
             const local=matrix.applyToPoint(start)
-            const stroke:ImageStroke|undefined=active==='brush'||active==='erase'?{kind:'stroke',id:imageId(),mode:active==='erase'?'erase':'paint',...brush,...(selection?{clip:imageSelectionClip(selection,matrix)}:{}),points:[{...local,pressure:start.pressure}]}:undefined
-            if(stroke&&target==='mask'&&!layer!.mask)throw new Error('Add a mask first.')
-            gesture.current={pointer:e.pointerId,source,frame,layer:selected,mask:target==='mask',start,snaps:acquired?.guides,matrix,tool:active,stroke,lasso:active==='lasso'?new LassoPath(start,{x:e.clientX,y:e.clientY}):undefined,selection:selection??undefined,copy:e.altKey,scroll:{x:viewport!.scrollLeft,y:viewport!.scrollTop},client:{x:e.clientX,y:e.clientY}}
+            const drawing=active==='brush'||active==='erase'
+            if(drawing&&!quickMask&&target==='mask'&&!layer?.mask)throw new Error('Add a mask first.')
+            if(!quickMask&&selection?.coverage&&(drawing||active==='pixels'))prepared=prepareCoverage(selection.coverage)
+            const clip=drawing&&!quickMask&&selection
+              ?prepared?imageCoverageReference(prepared,matrix.invert()):imageSelectionClip(selection,matrix)
+              :undefined
+            const stroke:ImageStroke|undefined=drawing?{kind:'stroke',id:imageId(),mode:active==='erase'?'erase':'paint',...brush,...(clip?{clip}:{}),points:[{...local,pressure:start.pressure}]}:undefined
+            gesture.current={pointer:e.pointerId,source,frame,layer:selected,mask:target==='mask',start,snaps:acquired?.guides,matrix,tool:active,stroke,lasso:active==='lasso'?new LassoPath(start,{x:e.clientX,y:e.clientY}):undefined,selection:selection??undefined,coverage:prepared,quickMask,pixelExact,copy:e.altKey,scroll:{x:viewport!.scrollLeft,y:viewport!.scrollTop},client:{x:e.clientX,y:e.clientY}}
             e.currentTarget.setPointerCapture(e.pointerId);onBusy(true);redraw()
-          }catch(error){onError(String(error));gesture.current=null}
+          }catch(error){prepared?.release();onError(String(error));gesture.current=null}
         }}
         onPointerMove={e=>{
           const g=gesture.current;if(!g||g.pointer!==e.pointerId)return
@@ -283,10 +568,13 @@ export function ImageCanvas({store,frame,selected,target,tool,brush,tolerance,sn
             const local=g.matrix.applyToPoint(p),last=g.stroke.points.at(-1)!
             if(Math.hypot(local.x-last.x,local.y-last.y)<.5)return
             g.stroke={...g.stroke,points:[...g.stroke.points,{...local,pressure:p.pressure}]}
-          }else if(g.tool==='select'||g.lasso||g.tool==='pixels')sampleSelection(g,p,{x:e.clientX,y:e.clientY})
+          }else if(g.tool==='select'||g.tool==='ellipse'||g.lasso||g.tool==='pixels')sampleSelection(g,p,{x:e.clientX,y:e.clientY})
           else g.delta={x:p.x-g.start.x,y:p.y-g.start.y}
           redraw()
-        }} onPointerUp={finish} onPointerCancel={cancel} onLostPointerCapture={()=>{if(gesture.current)cancel()}} />
+        }} onPointerUp={finish} onPointerCancel={cancel} onLostPointerCapture={()=>{if(gesture.current)cancel()}}
+        onDoubleClick={()=>{if(tool==='polygon'&&polygon.length>=3)finishPolygon()}} />
+      <canvas ref={selectionOverlay} className={styles.outline} width={document.width} height={document.height}
+        style={{width:document.width*zoom,height:document.height*zoom}} aria-hidden="true" />
       {uvGuide && <svg className={`${styles.outline} ${styles.uvGuide}`} viewBox="0 0 1 1" preserveAspectRatio="none" role="img" aria-label="UV layout overlay">
         <path d={uvGuide} fill="none" stroke="#071426" strokeWidth="2.5" vectorEffect="non-scaling-stroke" />
         <path d={uvGuide} fill="none" stroke="#a0cefa" strokeWidth="1" vectorEffect="non-scaling-stroke" />
@@ -298,6 +586,8 @@ export function ImageCanvas({store,frame,selected,target,tool,brush,tolerance,sn
         <g fill="none" stroke="#84c1ff" strokeWidth="1.5" strokeDasharray="5 3">
           {freehand?<polyline points={freehand.map(point=>`${point.x},${point.y}`).join(' ')} vectorEffect="non-scaling-stroke"/>
             :rings?<path d={rings.map(ring=>`M${ring.map(point=>`${point.x},${point.y}`).join(' L')} Z`).join(' ')} vectorEffect="non-scaling-stroke"/>
+            :outline&&active?.tool==='ellipse'?<ellipse cx={outline.x+outline.width/2} cy={outline.y+outline.height/2}
+              rx={outline.width/2} ry={outline.height/2} vectorEffect="non-scaling-stroke"/>
             :outline&&<rect x={outline.x} y={outline.y} width={outline.width} height={outline.height} vectorEffect="non-scaling-stroke"/>}
         </g>
       </svg>}
@@ -314,22 +604,24 @@ export function ImageCanvas({store,frame,selected,target,tool,brush,tolerance,sn
       {transformPreview?.error&&<span role="status">{transformPreview.error}</span>}
     </div>}
     {!transforming&&<div className={`${styles.tools} ${styles.canvasTools}`}>
-      <button disabled={blocked||!selected} onClick={()=>{
-        try{const matrix=imageLayerMatrix(document,selected,target==='mask').invert();store.edit({kind:'operation',id:selected,frame,mask:target==='mask',operation:{kind:'fill',id:imageId(),mode:tool==='erase'?'erase':'paint',color:brush.color,opacity:brush.opacity,...(selection?{clip:imageSelectionClip(selection,matrix)}:{})}})}catch(error){onError(String(error))}
-      }}>Fill {selection?'selection':'layer'}</button>
+      {polygon.length>0&&<button disabled={blocked||polygon.length<3} onClick={finishPolygon}>Close polygon</button>}
+      <button disabled={blocked||!selected||quickMask} onClick={()=>fillPixels(tool==='erase'?'erase':'paint',selection)}>Fill {selection?'selection':'layer'}</button>
       {selection&&<button disabled={blocked} onClick={()=>setSelection(null)}>Deselect</button>}
-      <button disabled={blocked} onClick={()=>setSelection({x:0,y:0,width:document.width,height:document.height})}>Select all</button>
+      <button disabled={blocked} onClick={selectAll}>Select all</button>
       <button disabled={blocked||!clipboardTarget||!selection} onClick={()=>void copyPixels(true)}>Cut pixels</button>
       <button disabled={blocked||!clipboardTarget||!selection} onClick={()=>void copyPixels(false)}>Copy pixels</button>
       <button disabled={blocked||!clipboardTarget||!canPaste} onClick={pastePixels}>Paste pixels</button>
-      {selection&&<button disabled={blocked||!clipboardTarget} onClick={()=>{
-        setTransform({source:store.getSnapshot(),frame,layer:selected,rotation:'0',scaleX:'100',scaleY:'100'})
-        onError('');onBusy(true)
+      {selection?.width&&<button disabled={blocked||!clipboardTarget} onClick={()=>{
+        try{
+          setTransform({source:store.getSnapshot(),frame,layer:selected,rotation:'0',scaleX:'100',scaleY:'100',coverage:selection.coverage&&prepareCoverage(selection.coverage)})
+          onError('');onBusy(true)
+        }catch(error){onError(String(error))}
       }}>Transform pixels</button>}
       {selection&&<><button disabled={blocked||target==='mask'} onClick={()=>movePixels({x:16,y:16},true)}>Duplicate pixels</button><button disabled={blocked} onClick={deletePixels}>{target==='mask'?'Hide selection':'Delete pixels'}</button></>}
       <button aria-label="Zoom out image" disabled={!!active} onClick={()=>onZoom(Math.max(.125,zoom/1.25))}>−</button><span>{Math.round(zoom*100)}%</span>
       <button aria-label="Zoom in image" disabled={!!active} onClick={()=>onZoom(Math.min(8,zoom*1.25))}>+</button>
       <button disabled={!!active} onClick={fit}>Fit</button>
+      {interactive&&Math.max(document.width,document.height)>512&&<span role="status">Reduced-resolution preview</span>}
     </div>}
   </div>
     {viewport&&canvas.current&&<ImageCanvasRulers viewport={viewport} canvas={canvas.current} document={document}
@@ -339,7 +631,8 @@ export function ImageCanvas({store,frame,selected,target,tool,brush,tolerance,sn
 /** Parent-space placement delta, preserving the captured source transform and
  * independent mask affine. Does not reuse an evaluated preview as source. */
 function moveEdit(g:Gesture):ImageEdit|null {
-  if(g.tool==='pixels'&&g.selection&&g.delta)return imagePixelMoveEdit(g.source.document,g.layer,g.frame,g.selection,g.delta,g.copy)
+  if(g.tool==='pixels'&&g.selection&&g.delta)return imagePixelMoveEdit(g.source.document,g.layer,g.frame,g.selection,g.delta,g.copy,
+    g.coverage?imageCoverageReference(g.coverage,g.matrix.invert()):undefined)
   if(g.tool!=='move'||!g.delta||!g.delta.x&&!g.delta.y)return null
   const layer=g.source.document.layers.find(l=>l.id===g.layer)!,doc=g.source.document
   const parent=layer.parentId?imageLayerMatrix(doc,layer.parentId):Matrix2D.identity()

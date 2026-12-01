@@ -5,7 +5,14 @@ import styles from './imageEditor.module.css'
  * same as main paint/export. Only nearby frames mount thumbnails. */
 function Thumbnail({document,frame,images}:{document:LayeredImageDocument;frame:string;images:ReadonlyMap<string,CanvasImageSource>}){
   const ref=useRef<HTMLCanvasElement>(null)
-  useEffect(()=>{const c=ref.current!.getContext('2d')!;c.clearRect(0,0,64,48);c.save();try{const scale=Math.min(64/document.width,48/document.height);c.scale(scale,scale);new ImageDocumentRenderer().render(c,document,frame,images)}catch{/* Source decode status belongs to the workspace. */}finally{c.restore()}},[document,frame,images])
+  useEffect(()=>{
+    const canvas=ref.current!,c=canvas.getContext('2d')!,controller=new AbortController()
+    const scale=Math.min(64/document.width,48/document.height)
+    c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,64,48);c.setTransform(scale,0,0,scale,0,0)
+    void new ImageDocumentRenderer().renderAsync(c,document,frame,images,undefined,controller.signal)
+      .catch(()=>{/* Source decode and admission diagnostics belong to the active frame. */})
+    return ()=>controller.abort()
+  },[document,frame,images])
   return <canvas ref={ref} width={64} height={48} aria-hidden="true"/>
 }
 /** Fixed-canvas cel order; frame registration and source history remain stable

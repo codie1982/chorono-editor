@@ -36,16 +36,18 @@ export async function prepareFullEditorCheck({ entry, output, name, title }) {
   const outlineWorker = await prepareNativeCheck({ entry: 'src/lib/spline/outline/outline.worker.ts', output, name: 'outline-worker', title: 'Outline worker', format: 'esm' })
   const chamferWorker = await prepareNativeCheck({ entry: 'src/lib/spline/chamfer/chamfer.worker.ts', output, name: 'chamfer-worker', title: 'Chamfer worker', format: 'esm' })
   const filletWorker = await prepareNativeCheck({ entry: 'src/lib/spline/fillet/fillet.worker.ts', output, name: 'fillet-worker', title: 'Fillet worker', format: 'esm' })
-  const metadata = await prepareNativeCheck({ entry, output, name, title, format: 'esm', metadata: { worker, bandWorker, outlineWorker, chamferWorker, filletWorker },
+  const imageWorker = await prepareNativeCheck({ entry: 'src/lib/asset/imageDocument/f1/imageFloat.worker.ts', output, name: 'image-float-worker', title: 'Texture CPU worker', format: 'esm' })
+  const metadata = await prepareNativeCheck({ entry, output, name, title, format: 'esm', metadata: { worker, bandWorker, outlineWorker, chamferWorker, filletWorker, imageWorker },
     plugins: [{ name: 'local-welcome-font', setup(api) {
       api.onResolve({ filter: /^\/fonts\/GeistVF\.woff$/ }, () => ({ path: './GeistVF.woff', external: true }))
     } }, { name: 'boolean-worker-fixture-url', setup(api) {
-      api.onLoad({ filter: /(SplineBandWorkerClient|BooleanWorkerClient|OutlineWorkerClient|ChamferWorkerClient|FilletWorkerClient)\.ts$/ }, async args => ({ loader: 'ts',
+      api.onLoad({ filter: /(SplineBandWorkerClient|BooleanWorkerClient|OutlineWorkerClient|ChamferWorkerClient|FilletWorkerClient|FloatImagePresentation)\.ts$/ }, async args => ({ loader: 'ts',
         contents: (await readFile(args.path, 'utf8')).replace("new URL('./boolean.worker.ts', import.meta.url)", "new URL('./boolean-worker.js', import.meta.url)")
           .replace("new URL('./band.worker.ts', import.meta.url)", "new URL('./band-worker.js', import.meta.url)")
           .replace("new URL('./outline.worker.ts', import.meta.url)", "new URL('./outline-worker.js', import.meta.url)")
           .replace("new URL('./chamfer.worker.ts', import.meta.url)", "new URL('./chamfer-worker.js', import.meta.url)")
-          .replace("new URL('./fillet.worker.ts', import.meta.url)", "new URL('./fillet-worker.js', import.meta.url)") }))
+          .replace("new URL('./fillet.worker.ts', import.meta.url)", "new URL('./fillet-worker.js', import.meta.url)")
+          .replace("new URL('./imageFloat.worker.ts', import.meta.url)", "new URL('./image-float-worker.js', import.meta.url)") }))
     } }] })
   await copyFile('public/fonts/GeistVF.woff', path.join(output, 'GeistVF.woff'))
   execFileSync('node_modules/.bin/tailwindcss', ['-i', 'src/app/globals.css', '-o', path.join(output, 'editor-base.css'), '--minify'], { stdio: 'pipe' })

@@ -1,5 +1,70 @@
 # Texture View ve Texture Mode — ilk üretim profili
 
+## v0.6.0 Texture F1 · Float SDR görüntü belgesi
+
+Texture Edit kütüphanesi ortak Görsel, Sprite ve Doku görünümünü açar. Sprite
+görünümü kare şeridini, Doku görünümü merkez hücreyle hizalı 3×3 önizlemeyi
+sunar. Mesh2D Inspector, bağlı resim için editörü açabilir. Apply yeni varlık
+oluşturabilir, paylaşılan varlığı güncelleyebilir veya kopyayı yalnız seçili
+mesh'e bağlayabilir. 3D Base Color ve UV/UDIM kendi tek kare kopya komutlarını
+kullanır ve işi başlatmadan önce ve tamamladıktan sonra hedefi doğrular.
+
+Yeni belgeler iç şema v5 ve SDR sRGB RGBA8 giriş/çıkış kullanır. Portable
+`chorono-image` paket sürümü 1'dir. v1–v4 Canvas2D görünümüyle açılır. F1'e
+geçiş önizlemesi kullanıcı onayında bir kaynak Undo adımı olarak kaydedilir.
+Eski katman, kare, işlem ve varlık kimlikleri sürer.
+
+- **Kaynak.** `ImageDocumentStore` düzenleme ve Undo sahibidir.
+  `sourceReferences` katman/cel görüntülerini ve R8 maske/kapsama asset
+  bağımlılıklarını AssetIndex, çakışma eşlemesi ve portable yazıma taşır.
+- **Hesap.** `imageDocument/f1` içindeki saf CPU çekirdekleri RGBA8'i
+  lineer premultiplied float'a çevirir. Cel, ata matrisiyle belge pikseline
+  örneklenir. Canlı efekt yığını → Fill → maske ve Opacity → blend sırası
+  kullanılır. Gruplar izole birleşir. Blend seçimi hem blend denkleminin hem
+  source-over'un uzayıdır. Tuval Y aşağı, merkez `(x+.5,y+.5)`, pozitif yön
+  saat yönünde, blur ve feather uzaklığı belge px birimindedir.
+- **Yaşam döngüsü.** `ImageDocumentRenderer` v5 görünümü için 256×256
+  çıktı bölgeli CPU işine bağlanır. Filtre halosunun sınırı belgeye aittir.
+  Görünüm en son bekleyen isteği korur ve kapanış/eski kimlikte işi iptal eder.
+  Kapsamlı hareket önizlemesinin backing'i en fazla 512 px'tir. Tam kare
+  ve PNG atlas çıktısı tam çözünürlükte değerlendirilir. PNG kodlayıcı
+  straight RGBA byte'larını native premultiplication çevrimi olmadan saklar.
+  WebP mevcut native kayıplı profili kullanır.
+- **Maske.** Seçim float kapsama taşır. Sayısal maskeyi kullanan kaynak
+  işlemi değişmez R8 alfa snapshot referansı kaydeder. Maskede ham kapsam,
+  tersleme, Gaussian feather ve density sırasıyla değerlendirilir. Maske
+  tüm karelere veya kare kimliğine bağlı olabilir. Canvas kılavuzu, seçim
+  örtüsü, repeat ve onion skin sunuma aittir. Pano/Wand/Flood ham cel'i okur.
+
+Algoritma referansı *Chorono Image Editor – Algoritma Sözleşmesi V2*,
+1 Aralık 2026, §1–5 ve §7–11, SHA-256
+`0cd8bb51d83256d9fc7688b362e416bc3a62af16014ef4716037752ad8d7bcc4`.
+2D Efekt Teknik Kitapçığı v1.0 ile §1 s.7–16, B01 s.85–86, B02 s.87–88,
+G08 s.163–164 ve §12 s.174–179 üzerinden eşleme yapıldı. Texture V2 Motion
+uç noktalarını örnekler ve L=4, N=4 impulse merkezinde 1/6 verir. B02
+orta noktalarında bu değer h=1 için 1/4'tür. Operatörler aynı bilinear
+örnekleme ilkesini ve ayrı sürümlü tap dizilerini kullanır. Gaussian σ=1
+2D impulse merkez referansı 0.15924113, maskeli Multiply referansı 0.38'dir.
+
+### v5 kullanım örneği
+
+```ts
+const document = newImageDocument(64, 64, 'Label')
+const layerId = document.layers[0].id
+const effect = createImageEffect('exposure', imageId())
+const next = editImageDocument(document, {
+  kind: 'patchLayer',
+  id: layerId,
+  patch: { effects: [{ ...effect, params: { ...effect.params, ev: 1 } }] },
+})
+```
+
+F2, [v0.7.0 ana planı](plans/v0.7.0-master-plan.md) ve
+[FX0–FX8](plans/v0.7.0-effects-flow-plan.md) içinde CPU/GPU eşliği, efekt
+maskesi, Curves, ayar katmanları ve metin/stil ile izlenir. F3, [v0.8.0 ana
+planında](plans/v0.8.0-master-plan.md) ICC/HDR, ileri maske, metin ve tile/GPU
+işleriyle yer alır. F1 scene oynatımı standart düzleştirilmiş asset'i kullanır.
+
 28 Kasım 2026 · **Bağımsız Texture Mode araçları `codex/editor-v0.6.2`
 entegrasyon dalına aittir.** Model ve UV bağlantısının teslim sırası
 [v0.6.0 ana planı](plans/v0.6.0-master-plan.md) ve

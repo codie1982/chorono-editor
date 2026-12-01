@@ -283,7 +283,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   const sessionIdentity = useSessionIdentity()!
   const editor = useEditorState(initialScene, session.history)
   const [textureEditing, setTextureEditing] = useState(false)
-  const [textureWorkspace, setTextureWorkspace] = useState<{ asset?: TextureSourceAsset; document: AbortSignal } | null>(null)
+  const [textureWorkspace, setTextureWorkspace] = useState<{ asset?: TextureSourceAsset; document: AbortSignal; meshTexture?:{layerId:string;expectedAssetId:string} } | null>(null)
   const physicsBake = usePhysicsBakeController(editor)
   const particleSimulation = useParticleSimulationSession(editor)
   const particleBake = particleBakeForDocument(editor)
@@ -452,6 +452,10 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
    *  auto-pause (false). Wraps only if some timeline plays forever. */
   const wrapAtEnd = useMemo(() => hasInfinitePlayback(scene.timelines), [scene.timelines])
   const selectedLayer = scene.layers.find((l) => l.id === selectedLayerId) ?? null
+  const selectedMeshAppearance=selectedLayer?.mesh2d?.appearance
+  const selectedMeshTexture=selectedMeshAppearance?.kind==='texture'
+    ?scene.assets.find(asset=>asset.id===selectedMeshAppearance.textureAssetId&&asset.type==='image')
+    :undefined
   const splineTangentClipboard = useSplineTangentClipboard(editor.getDocumentSignal())
   const splineEdit = useSplineEditSelection(selectedLayerIds.size <= 1 ? selectedLayer : null, editor.getDocumentSignal())
   const geometryEdit = useGeometryEditMode(selectedLayerIds.size === 1 ? selectedLayer : null, splineEdit, editor.getDocumentSignal())
@@ -846,12 +850,13 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
 
   /** Open the source in the current document, using the desktop workspace
    * when available and the existing overlay in the browser. */
-  const openProjectTexture = (asset?: TextureSourceAsset) => {
+  const openProjectTexture = (asset?: TextureSourceAsset, meshLayerId?:string) => {
     if (detail.session || textureEditing || editor.isTransactionActive()) return
     if (desktop) changeDesktopWorkspace('texture')
     else handlePause()
     setShowProjectDrawer(false)
-    setTextureWorkspace({ asset, document: editor.getDocumentSignal() })
+    setTextureWorkspace({ asset, document: editor.getDocumentSignal(),
+      meshTexture:asset&&meshLayerId&&asset.type==='image'?{layerId:meshLayerId,expectedAssetId:asset.id}:undefined })
   }
   const previewRequest = useRef(0)
   useEffect(() => {
@@ -2242,7 +2247,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
                   lineDrawing={toolMode === 'spline-draw' && splineDrawKind === 'line' ? { autoClose: splineDrawingPreferences.autoClose, onAutoClose: splineDrawingPreferences.setAutoClose } : undefined}>
                 <NumericPropertyProvider scene={scene} layerId={selectedLayerId ?? undefined} dispatch={dispatchCommand} getScene={editor.getScene}
                   isTransactionActive={editor.isTransactionActive} timeMs={currentTimeMs} timelineId={selectedTlId ?? undefined} frame={frame} externalTime={expressionAuthoringClock}>
-                <GeometryEditPanel view={view} onModifierPreview={view === 'modifiers' ? setModifierPreview : undefined} key={selectedLayerId ?? 'none'} layer={selectedLayer} selectedPointId={splineEdit.mode === 'point' ? splineEdit.ids[0] ?? null : null}
+                <GeometryEditPanel onEditMeshTexture={openProjectTexture} view={view} onModifierPreview={view === 'modifiers' ? setModifierPreview : undefined} key={selectedLayerId ?? 'none'} layer={selectedLayer} selectedPointId={splineEdit.mode === 'point' ? splineEdit.ids[0] ?? null : null}
                   editMode={geometryEdit} viewportProjection={editor.viewportProjection} spatialTimelineId={selectedTlId??undefined}
                   spatialKeyTimeMs={expressionAuthoringClock?.timelineId===selectedTlId?expressionAuthoringClock.localTimeMs:currentTimeMs}
                   onSelectSpatialVertices={ids=>{if(selectedLayer?.mesh2d)setMeshSelection({layerId:selectedLayer.id,mode:'point',ids,topologyHash:selectedLayer.mesh2d.geometry.topology.topologyHash,modifierId:null,selected:ids.length,vertices:selectedLayer.mesh2d.geometry.topology.vertexIds.length,edges:0,faces:0,quads:0})}}
@@ -2619,6 +2624,10 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
                         className="min-h-9 rounded border border-blue-600 px-3 py-2 text-left text-xs text-blue-200 transition-colors hover:bg-blue-900/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400">
                         Open Edit
                       </button>
+                      {selectedMeshTexture&&<button type="button" onClick={()=>openProjectTexture(selectedMeshTexture,selectedLayer.id)}
+                        className="min-h-9 rounded border border-gray-600 px-3 text-left text-xs text-sky-200 focus-visible:outline focus-visible:outline-blue-300">
+                        Edit texture
+                      </button>}
                     </div>}
                     {canCreateShapeBoundaryMesh2D(selectedLayer ?? undefined) && <div className="mx-3 mt-2 grid gap-2">
                       <button type="button"
@@ -2920,7 +2929,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
                 onImport: importDesktopModel, onOpenBoxed: openItemDetail,
               }} />}
           {desktopMode === 'texture' && <TextureWorkspace key={activeTexture?.asset?.id ?? 'texture'} editor={editor} embedded onEditingChange={setTextureEditing}
-            initialAsset={activeTexture?.asset} onClose={() => changeDesktopWorkspace('graphics')}
+            initialAsset={activeTexture?.asset} meshTexture={activeTexture?.meshTexture} onClose={() => changeDesktopWorkspace('graphics')}
             onDocumentClose={() => setTextureWorkspace(null)} />}
           {desktopMode === 'game' && <DesktopGameWorkspace scene={editor.committedScene} assets={assetCache} />}
           {desktop && showProjectDrawer && <div className="desktop-project-drawer desktop-surface">
@@ -2938,7 +2947,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
         </div>
       </DockDragProvider>
 
-      {!desktop && activeTexture && <TextureWorkspace editor={editor} initialAsset={activeTexture.asset}
+      {!desktop && activeTexture && <TextureWorkspace editor={editor} initialAsset={activeTexture.asset} meshTexture={activeTexture.meshTexture}
         onClose={() => setTextureWorkspace(null)} onApplied={id => { if (id) selectLayer(id) }} />}
 
       {desktop && scenes2D.dialog && <ProjectSceneNameDialog kind="2D"

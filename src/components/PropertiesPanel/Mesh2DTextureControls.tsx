@@ -19,6 +19,7 @@ interface Props {
   readonly allAssets: readonly Asset[]
   readonly onLayerChange: (layer: Layer) => void
   readonly onDiagnostic: (message: string | null) => void
+  readonly onEditTexture?: (asset: Asset) => void
 }
 
 const FIT_OPTIONS: readonly [Mesh2DTextureFit, string][] = [
@@ -37,7 +38,7 @@ const FIT_OPTIONS: readonly [Mesh2DTextureFit, string][] = [
  * history boundary. Scale linking is transient UI state; persisted scale axes
  * remain explicit so save/load and non-UI callers have deterministic values.
  */
-export default function Mesh2DTextureControls({ layer, allAssets, onLayerChange, onDiagnostic }: Props) {
+export default function Mesh2DTextureControls({ layer, allAssets, onLayerChange, onDiagnostic, onEditTexture }: Props) {
   const [linkScale, setLinkScale] = useState(true)
   const mesh = layer.mesh2d!
   const visualAssets = allAssets.filter(isTextureAsset)
@@ -98,6 +99,10 @@ export default function Mesh2DTextureControls({ layer, allAssets, onLayerChange,
           {visualAssets.map(asset => <option key={asset.id} value={asset.id}>{asset.name}</option>)}
         </select>
       </label>
+      {textureAsset&&onEditTexture&&<button type="button" onClick={()=>onEditTexture(textureAsset)}
+        className="min-h-9 rounded border border-gray-600 px-2 text-xs text-sky-200 focus-visible:outline focus-visible:outline-blue-300">
+        Edit texture
+      </button>}
 
       <div className="grid grid-cols-2 gap-2">
         <label className="flex flex-col gap-1 text-[10px] uppercase tracking-wide text-gray-500">

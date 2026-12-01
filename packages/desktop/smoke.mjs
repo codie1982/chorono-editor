@@ -893,7 +893,7 @@ async function exerciseModelingDesign(application, page, viewport, profile, scre
 
 async function exerciseModes(application, page, profile, screenshot) {
   const nav = page.getByRole('navigation', { name: 'Editor mode' })
-  assert.deepEqual(await nav.getByRole('button').allTextContents(), ['Home', '2D Graphics', '3D Modeling'])
+  assert.deepEqual(await nav.getByRole('button').allTextContents(), ['Home', '2D Graphics', '3D Modeling', 'Texture Edit'])
   const mode = name => nav.getByRole('button', { name, exact: true })
   assert.equal(await mode('2D Graphics').getAttribute('aria-pressed'), 'true')
 
@@ -4876,7 +4876,7 @@ async function textureImageFixture(page, name, colors) {
  * releasing the brush, and verify separate live, portable and GLB sources. */
 async function exerciseTextureDocument(application, page, profile, screenshot, previousProject) {
   const name = 'Texture Mode doors'
-  const { go, pickDoor, detail } = await prepareImportedUvDoors(page, profile, name)
+  const { modes, go, pickDoor, detail } = await prepareImportedUvDoors(page, profile, name)
   await go('Texture')
   const controls = page.getByRole('region', { name: 'Texture Set', exact: true })
   const field = label => controls.getByRole('combobox', { name: label, exact: true })
@@ -4968,6 +4968,7 @@ async function exerciseTextureDocument(application, page, profile, screenshot, p
   const dependency = saved.assets.find(asset => asset.name === 'base-color-source.png')
   assert.ok([a, b, dependency].every(asset => asset.url.startsWith('data:image/png')))
   await openUvVerificationProject(page, savedPath)
+  await modes.getByRole('button',{name:'3D Modeling',exact:true}).click()
   await page.getByRole('list', { name: 'Project 3D scenes', exact: true }).getByRole('button', { name, exact: true }).dblclick()
   await go('Texture')
   for (const [door, id, expected] of [['Door A', unique, [39, 170, 87, 255]], ['Door B', original, [210, 48, 52, 255]]]) {
@@ -7010,6 +7011,14 @@ async function smoke() {
     if (process.argv.includes('--texture-home')) {
       await exerciseTextureHome(application, page, process.argv.includes('--screenshot'))
       console.log('Packaged texture library, draft protection, Apply and asset double-click verified.')
+      return
+    }
+    if (process.argv.includes('--texture-bindings')) {
+      const original = join(profile, 'texture-bindings-source.chorono.json')
+      const screenshot = process.argv.includes('--screenshot')
+      await saveProject(application, page, original)
+      await exerciseTextureDocument(application, page, profile, screenshot, original)
+      await exerciseTextureSurfaceUdim(application, page, profile, screenshot, original)
       return
     }
     assert.equal(await page.locator('script[src*="googletagmanager.com"]').count(), 0)

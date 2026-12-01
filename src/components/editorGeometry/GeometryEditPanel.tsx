@@ -46,6 +46,7 @@ export interface GeometryEditPanelProps extends Omit<SplineModelingPanelProps, '
   readonly selectedIds?: readonly string[]
   readonly conversionDisabled?: boolean
   readonly onLayerChange: (layer: Layer) => void
+  readonly onEditMeshTexture?: (asset: import('@/lib/types').Asset, layerId: string) => void
   /** Optional canvas point inspector with its timeline and numeric context. */
   readonly splineSourceSettings?: ReactNode
   /** Shared mode toggles stay above the modifier picker and long properties. */
@@ -193,7 +194,8 @@ function MeshSettings({ layer, ...props }: GeometryEditPanelProps & { layer: Lay
     {!editing && <details className="rounded border border-gray-700 p-2">
       <summary className="cursor-pointer font-semibold">Texture</summary>
       <Mesh2DSourcePanel layer={layer} allLayers={scene.layers} allAssets={scene.assets}
-        onLayerChange={props.onLayerChange} section="texture" />
+        onLayerChange={props.onLayerChange} section="texture"
+        onEditTexture={props.onEditMeshTexture?asset=>props.onEditMeshTexture!(asset,layer.id):undefined} />
     </details>}
     {editing && <>
       <div className="flex flex-wrap gap-1.5" role="group" aria-label="Mesh settings">
@@ -203,7 +205,8 @@ function MeshSettings({ layer, ...props }: GeometryEditPanelProps & { layer: Lay
         {selected === 'source' && <DocumentationHelp topic="editor/canvas/mesh2d#create-or-convert-a-2d-mesh" compact />}
       </div>
       {!((layer.geometryConversion || layer.modifierStack) && selected === 'source') && <Mesh2DSourcePanel key={selected} layer={layer} allLayers={scene.layers}
-        allAssets={scene.assets} onLayerChange={props.onLayerChange} section={selected} />}
+        allAssets={scene.assets} onLayerChange={props.onLayerChange} section={selected}
+        onEditTexture={props.onEditMeshTexture?asset=>props.onEditMeshTexture!(asset,layer.id):undefined} />}
       {selected === 'source' && ((layer.geometryConversion || layer.modifierStack) && layer.mesh2d ? <p className="text-gray-400">
         {layer.mesh2d.geometry.positions.length / 2} vertices · {layer.mesh2d.geometry.topology.triangleIndices.length / 3} triangles.
         {props.view === 'tools' ? 'Use the Modifiers tab to change the source or modifier settings.' : 'Select a modifier or Source above to change the geometry.'}
