@@ -449,7 +449,7 @@ async function exerciseTextureLevels(page, detail) {
     return pixel[0] === 128 && pixel[1] === 128 && pixel[2] === 128 && pixel[3] === 255
   }, await paint.elementHandle())
   await detail.locator('summary').filter({ hasText: /^Düzen$/ }).click()
-  await button('Undo').click()
+  await detail.getByRole('button', { name: /^Undo(?:\s|$)/ }).click()
   await expectTone('Gamma', 1)
   await expectTone('Input black', 32 / 255)
   console.log('Texture Levels: 256-bin effect input, weighted Auto, validation, Escape, gray sample and single Undo verified.')
