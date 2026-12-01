@@ -378,14 +378,18 @@ async function exerciseTextureHome(application, page, screenshot) {
 async function exerciseTextureLevels(page, detail) {
   const button = name => detail.getByRole('button', { name, exact: true })
   const input = label => detail.locator(`input[type="number"][aria-label="${label}"]`)
+  const expectTone = (label, expected) => page.waitForFunction(({ label, expected }) => {
+    const field = document.querySelector(`input[type="number"][aria-label="${label}"]`)
+    return field && Math.abs(Number(field.value) - expected) < 1e-6
+  }, { label, expected })
   const [picker] = await Promise.all([page.waitForEvent('filechooser'), button('Import image').click()])
   await picker.setFiles(await textureImageFixture(page, 'levels-input.png', ['#202020', '#606060', '#a0a0a0', '#e0e0e0']))
   await button('levels-input.png').waitFor()
   await button('Effects').click()
   await button('Add effect').click()
   await button('Auto').click()
-  assert.equal(Number(await input('Input black').inputValue()), 32 / 255)
-  assert.equal(Number(await input('Input white').inputValue()), 224 / 255)
+  await expectTone('Input black', 32 / 255)
+  await expectTone('Input white', 224 / 255)
   await input('Input black').fill('0.9')
   await detail.getByRole('alert').filter({ hasText: 'Input black must be below input white.' }).waitFor()
   await input('Input black').press('Escape')
@@ -399,17 +403,14 @@ async function exerciseTextureLevels(page, detail) {
   await sample.click()
   const bounds = await paint.boundingBox()
   await paint.click({ position: { x: bounds.width * .75, y: bounds.height * .125 } })
-  await page.waitForFunction(() => {
-    const gamma = Number(document.querySelector('input[type="number"][aria-label="Gamma"]')?.value)
-    return Math.abs(gamma - Math.log(1 / 3) / Math.log(.5)) < 1e-6
-  })
+  await expectTone('Gamma', Math.log(1 / 3) / Math.log(.5))
   await page.waitForFunction(element => {
     const pixel = element.getContext('2d').getImageData(element.width * .75, element.height * .125, 1, 1).data
     return pixel[0] === 128 && pixel[1] === 128 && pixel[2] === 128 && pixel[3] === 255
   }, await paint.elementHandle())
   await button('Undo').click()
-  assert.equal(Number(await input('Gamma').inputValue()), 1)
-  assert.equal(Number(await input('Input black').inputValue()), 32 / 255)
+  await expectTone('Gamma', 1)
+  await expectTone('Input black', 32 / 255)
   console.log('Texture Levels: 256-bin effect input, weighted Auto, validation, Escape, gray sample and single Undo verified.')
 }
 
