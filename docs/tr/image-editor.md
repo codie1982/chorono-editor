@@ -3,7 +3,7 @@
 ## v0.6.0 Texture F1 · Float SDR görüntü belgesi
 
 Texture Edit kütüphanesi ortak Görsel, Sprite ve Doku görünümünü açar. Sprite
-görünümü kare şeridini, Doku görünümü ortası düzenlenebilir 3×3 önizlemeyi
+görünümü katman/kare matrisini, Doku görünümü ortası düzenlenebilir 3×3 önizlemeyi
 sunar. Sekiz komşu karo birleşik kareyi gösterir. Mesh2D Inspector, bağlı resim
 için editörü açabilir. Apply yeni varlık
 oluşturabilir, paylaşılan varlığı güncelleyebilir veya kopyayı yalnız seçili
@@ -14,6 +14,22 @@ Yeni belgeler iç şema v5 ve SDR sRGB RGBA8 giriş/çıkış kullanır. Portabl
 `chorono-image` paket sürümü 1'dir. v1–v4 Canvas2D görünümüyle açılır. F1'e
 geçiş önizlemesi kullanıcı onayında bir kaynak Undo adımı olarak kaydedilir.
 Eski katman, kare, işlem ve varlık kimlikleri sürer.
+
+### Prototip yerleşimi
+
+Image Editor başlığının altında Dosya–Görünüm komut satırı ve etkin aracın
+seçenekleri bulunur. Gruplu araç sütunu soldadır. Ortadaki belge sekmesini
+cetvelli tuval ve görünüm seçenekleri izler. Sağda Renk/Palet/Gezgin,
+Özellikler/Maske/Efektler ve Katmanlar/Kanallar/Yollar sıralanır. Katman
+karışımı, opaklığı ve dolgusu yığının üstünde, katman işlemleri altındadır.
+Dar pencerelerde Inspector düğmesi aynı dock'u açar.
+
+Araç grubunu sağ tık veya Aşağı ok açar. Space sürükleme sırasında kaydırır,
+Alt ile fırça üzerinde tıklamak renk örnekler. Sprite tablosunda hücre
+seçmek etkin kare ve katmanı değiştirir. Dolu hücre, kaynak cel'inde kayıtlı
+işlem bulunduğunu gösterir. Kanallar yalnız tuval görünümünü değiştirir.
+Gezgin, 3D ve çıktı hattı temiz RGBA birleşimini kullanır. Prototipteki
+Yollar bölümü F1'de etkin seçime bağlanır.
 
 - **Kaynak.** `ImageDocumentStore` düzenleme ve Undo sahibidir.
   `sourceReferences` katman/cel görüntülerini ve R8 maske/kapsama asset

@@ -9,6 +9,7 @@ interface CanvasGuideLinesProps {
   selectedId: string | null
   editing?: Pick<CanvasGuideEditing, 'begin' | 'select' | 'setOpen' | 'update' | 'remove'>
   snaps?: readonly Guide[]
+  artboard?: { width: number; height: number }
 }
 
 /** Convert one axis line to viewport CSS pixels while retaining its axis. */
@@ -19,17 +20,29 @@ function viewportGuidePosition(frame: CanvasViewportMetrics, axis: Guide['axis']
 /** Common viewport reference lines. Persisted and transient positions arrive
  * in document pixels; only the overlay uses CSS pixels. Without edit actions
  * the lines pass pointer events through to the artboard. */
-export function CanvasGuideLines({ guides, frame, selectedId, editing, snaps }: CanvasGuideLinesProps) {
+export function CanvasGuideLines({ guides, frame, selectedId, editing, snaps, artboard }: CanvasGuideLinesProps) {
   return <>{guides.filter(guide => !guide.hidden).map(guide => {
     const vertical = guide.axis === 'v'
     const position = viewportGuidePosition(frame, guide.axis, guide.position)
     if (position < 18 || position > (vertical ? frame.width : frame.height)) return null
-    const hitArea = vertical ? { left: position - 4, width: 8, top: 18, bottom: 0 }
-      : { top: position - 4, height: 8, left: 18, right: 0 }
+    const edge = vertical ? frame.originY : frame.originX
+    const extent = vertical ? frame.height : frame.width
+    const artboardSize = artboard && (vertical ? artboard.height * frame.scaleY : artboard.width * frame.scaleX)
+    const start = artboardSize === undefined ? 18 : Math.max(18, edge - 12)
+    const end = artboardSize === undefined ? 0 : Math.max(0, extent - edge - artboardSize - 12)
+    if (extent - end <= start) return null
+    const hitArea = vertical ? { left: position - 4, width: 8, top: start, bottom: end }
+      : { top: position - 4, height: 8, left: start, right: end }
     const snapped = snaps?.some(snap => snap.axis === guide.axis && snap.position === guide.position)
     const color = snapped ? 'bg-amber-300' : selectedId === guide.id ? 'bg-cyan-200' : 'bg-cyan-400/65'
-    const mark = <span className={`absolute pointer-events-none ${color} group-hover:bg-cyan-100`}
-      style={vertical ? { left: 4, width: 1, top: 0, bottom: 0 } : { top: 4, height: 1, left: 0, right: 0 }} />
+    const mark = <>
+      <span className={`absolute pointer-events-none ${color} group-hover:bg-cyan-100`}
+        style={vertical ? { left: 4, width: 1, top: 0, bottom: 0 } : { top: 4, height: 1, left: 0, right: 0 }} />
+      {artboard && vertical && <span aria-hidden="true"
+        className="pointer-events-none absolute left-2 top-1 whitespace-nowrap bg-[#0e2737] px-1 text-[10px] text-cyan-200">
+        x: {guide.position} px
+      </span>}
+    </>
     const attributes = { 'data-testid': `guide-line-${guide.id}`, 'data-guide-id': guide.id,
       'data-locked': !!guide.locked, 'data-snapped': !!snapped }
     if (!editing) return <div key={guide.id} {...attributes} aria-hidden="true"

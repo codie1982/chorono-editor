@@ -17,9 +17,10 @@ import { canvasPointerWorld } from '../canvas/interactions/canvasCoordinates'
 import { ImageViewportGrid } from './ImageViewportGrid'
 import { ImageCanvasRulers } from './ImageCanvasRulers'
 import { ImageRepeatPreview } from './ImageRepeatPreview'
+import { ImageWorkspaceMenu } from './ImageWorkspaceMenu'
 import styles from './imageEditor.module.css'
 export interface ImageBrushSettings { size:number;opacity:number;flow:number;hardness:number;color:string }
-export type ImageTool='brush'|'erase'|'move'|'pan'|'select'|'ellipse'|'lasso'|'polygon'|'wand'|'flood'|'pixels'
+export type ImageTool='brush'|'erase'|'move'|'pan'|'select'|'ellipse'|'lasso'|'polygon'|'wand'|'flood'|'pixels'|'inspect'|'zoom'
 export type ImageClipboardShortcut=(event:React.KeyboardEvent)=>boolean
 /** One armed inspector request in document pixel coordinates. */
 export interface ImageViewportSample {
@@ -63,6 +64,12 @@ interface ImageCanvasProps {
   sample?: ImageViewportSample
   repeat?: boolean
   repeatFrame?: { canvas: HTMLCanvasElement } | null
+  rulers?: boolean
+  guides?: boolean
+  fitRef?: Ref<() => void>
+  canvasTitle?: string
+  canvasFilter?: string
+  onPickColor?(color: string): void
 }
 /** One pointer capture owns a transient recipe/move preview. Commit is one
  * source command on pointer-up; Escape/cancel/source changes discard it. Draw
@@ -70,7 +77,7 @@ interface ImageCanvasProps {
  * Native painting stays fixed-resolution; pan/zoom changes only CSS inspection. */
 export function ImageCanvas({store,frame,selected,target,tool,brush,tolerance,wandSoftness=0,wandConnectivity=4,pixelExact=false,
   snap,images,zoom,onZoom,onion,maskView,onBusy,onError,clipboardShortcut,uvGuide,onComposite,disabled=false,sourcesReady=true,
-  previewDocument,onSelectionControls,sample,repeat=false,repeatFrame=null}:ImageCanvasProps){
+  previewDocument,onSelectionControls,sample,repeat=false,repeatFrame=null,rulers=true,guides=true,fitRef,canvasTitle,canvasFilter,onPickColor}:ImageCanvasProps){
   const canvas=useRef<HTMLCanvasElement>(null),composite=useRef<HTMLCanvasElement|null>(null),gesture=useRef<Gesture|null>(null),raf=useRef<number|null>(null)
   const selectionOverlay=useRef<HTMLCanvasElement>(null)
   const coverageIds=useRef(new WeakMap<ImageCoverage,string>())
@@ -81,6 +88,7 @@ export function ImageCanvas({store,frame,selected,target,tool,brush,tolerance,wa
     presentationJob.current?.abort()
   }
   const lastInteractivePaint=useRef(0)
+  const spacePan=useRef(false)
   const [viewport,setViewport]=useState<HTMLDivElement|null>(null)
   const [selection,setSelection]=useState<ImageSelection|null>(null)
   const [selectionMode,setSelectionMode]=useState<ImageCoverageMode>('replace')
@@ -113,6 +121,7 @@ export function ImageCanvas({store,frame,selected,target,tool,brush,tolerance,wa
     const tiles=repeat?3:1
     onZoom(Math.max(.125,Math.min(4,(viewport.clientWidth-96)/(document.width*tiles),(viewport.clientHeight-96)/(document.height*tiles))))
   }
+  useImperativeHandle(fitRef,()=>fit)
   useEffect(()=>{
     fit()
     setSelection(null)
@@ -532,7 +541,12 @@ export function ImageCanvas({store,frame,selected,target,tool,brush,tolerance,wa
   const outline=active?.tool==='select'||active?.tool==='ellipse'?imageSelectionFromDrag(active.start,active.end??active.start,document.width,document.height)
     :active?.tool==='pixels'&&active.selection?translateImageSelection(active.selection,active.delta??{x:0,y:0}):selection
   const rings=transformPreview?.change?.outline??outline?.path?.rings
-  return <div className={styles.viewportFrame}><div className={styles.viewport} ref={setViewport} onKeyDown={e=>{
+  return <div className={styles.viewportFrame} data-rulers={rulers}>
+    {canvasTitle && <span className={styles.canvasCaption}>{canvasTitle}</span>}
+    <div className={styles.viewport} ref={setViewport}
+      onKeyUp={e=>{if(e.code==='Space')spacePan.current=false}}
+      onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))spacePan.current=false}}
+      onKeyDown={e=>{
     if(sample){
       if(e.key==='Escape'||e.key==='Enter'){e.preventDefault();e.stopPropagation()
         if(e.key==='Escape')sample.cancel()
@@ -546,6 +560,9 @@ export function ImageCanvas({store,frame,selected,target,tool,brush,tolerance,wa
         }
       }
       return
+    }
+    if(e.code==='Space'&&e.target===canvas.current&&!transforming){
+      e.preventDefault();e.stopPropagation();spacePan.current=true;return
     }
     if(transforming){
       if(e.key==='Escape'){e.preventDefault();e.stopPropagation();finishTransform(false)}
@@ -567,13 +584,25 @@ export function ImageCanvas({store,frame,selected,target,tool,brush,tolerance,wa
         style={repeat?{width:document.width*zoom*3,height:document.height*zoom*3}:undefined}>
       {repeat&&<ImageRepeatPreview frame={repeatFrame}/>}
       <div className={styles.canvasWrap} style={{width:document.width*zoom,height:document.height*zoom}}>
-      <canvas ref={canvas} className={styles.canvas} width={document.width} height={document.height} style={{width:document.width*zoom,height:document.height*zoom,cursor:sample?'crosshair':tool==='pan'?'grab':tool==='move'||tool==='pixels'?'move':'crosshair'}}
+      <canvas ref={canvas} className={styles.canvas} width={document.width} height={document.height}
+        style={{width:document.width*zoom,height:document.height*zoom,filter:canvasFilter,
+          cursor:sample?'crosshair':tool==='pan'?'grab':tool==='zoom'?'zoom-in':tool==='move'||tool==='pixels'?'move':'crosshair'}}
         tabIndex={0} aria-label="Image painting canvas"
         onPointerDown={e=>{
           if(disabled||guideDragging||transforming||e.button!==0&&e.button!==1||gesture.current||clipboardJob.current)return
           e.preventDefault();e.currentTarget.focus({preventScroll:true});onError('')
           if(sample&&e.button===0){const {x,y}=point(e);sample.pick(x,y);return}
-          const active=e.button===1?'pan':tool,source=store.getSnapshot(),layer=source.document.layers.find(l=>l.id===selected)
+          const active=e.button===1||spacePan.current?'pan':tool,source=store.getSnapshot(),layer=source.document.layers.find(l=>l.id===selected)
+          if(active==='zoom'){onZoom(e.shiftKey?Math.max(.125,zoom/1.25):Math.min(8,zoom*1.25));return}
+          if(active==='inspect'||(e.altKey&&['brush','erase','flood'].includes(active))){
+            const at=point(e),x=Math.floor(at.x),y=Math.floor(at.y)
+            if(x>=0&&y>=0&&x<document.width&&y<document.height){
+              const backing=(maskView||onion)?composite.current??e.currentTarget:e.currentTarget
+              const rgba=backing.getContext('2d')!.getImageData(x,y,1,1).data
+              if(rgba[3])onPickColor?.('#'+[rgba[0],rgba[1],rgba[2]].map(value=>value.toString(16).padStart(2,'0')).join(''))
+            }
+            return
+          }
           let prepared:PreparedImageCoverage|undefined
           try{
             if(quickMask&&!['pan','brush','erase'].includes(active))throw new Error('Use Brush or Eraser on Quick Mask.')
@@ -645,21 +674,25 @@ export function ImageCanvas({store,frame,selected,target,tool,brush,tolerance,wa
       <button onClick={()=>finishTransform(false)}>Cancel transform</button>
       {transformPreview?.error&&<span role="status">{transformPreview.error}</span>}
     </div>}
-    {!transforming&&<div className={`${styles.tools} ${styles.canvasTools}`}>
+    {!transforming&&<div className={styles.canvasTools}>
       {polygon.length>0&&<button disabled={blocked||polygon.length<3} onClick={finishPolygon}>Close polygon</button>}
-      <button disabled={blocked||!selected||quickMask} onClick={()=>fillPixels(tool==='erase'?'erase':'paint',selection)}>Fill {selection?'selection':'layer'}</button>
-      {selection&&<button disabled={blocked} onClick={()=>setSelection(null)}>Deselect</button>}
-      <button disabled={blocked} onClick={selectAll}>Select all</button>
-      <button disabled={blocked||!clipboardTarget||!selection} onClick={()=>void copyPixels(true)}>Cut pixels</button>
-      <button disabled={blocked||!clipboardTarget||!selection} onClick={()=>void copyPixels(false)}>Copy pixels</button>
-      <button disabled={blocked||!clipboardTarget||!canPaste} onClick={pastePixels}>Paste pixels</button>
-      {selection?.width&&<button disabled={blocked||!clipboardTarget} onClick={()=>{
-        try{
-          setTransform({source:store.getSnapshot(),frame,layer:selected,rotation:'0',scaleX:'100',scaleY:'100',coverage:selection.coverage&&prepareCoverage(selection.coverage)})
-          onError('');onBusy(true)
-        }catch(error){onError(String(error))}
-      }}>Transform pixels</button>}
-      {selection&&<><button disabled={blocked||target==='mask'} onClick={()=>movePixels({x:16,y:16},true)}>Duplicate pixels</button><button disabled={blocked} onClick={deletePixels}>{target==='mask'?'Hide selection':'Delete pixels'}</button></>}
+      <ImageWorkspaceMenu label="Piksel" className={styles.canvasMenu} items={[
+        {label:selection?'Fill selection':'Fill layer',disabled:blocked||!selected||quickMask,invoke:()=>fillPixels(tool==='erase'?'erase':'paint',selection)},
+        {label:'Select all',disabled:blocked,invoke:selectAll},
+        {label:'Deselect',disabled:blocked||!selection,invoke:()=>setSelection(null)},
+        {label:'Cut pixels',disabled:blocked||!clipboardTarget||!selection,invoke:()=>void copyPixels(true)},
+        {label:'Copy pixels',disabled:blocked||!clipboardTarget||!selection,invoke:()=>void copyPixels(false)},
+        {label:'Paste pixels',disabled:blocked||!clipboardTarget||!canPaste,invoke:pastePixels},
+        {label:'Transform pixels',disabled:blocked||!clipboardTarget||!selection?.width,invoke:()=>{
+          if(!selection?.width)return
+          try{
+            setTransform({source:store.getSnapshot(),frame,layer:selected,rotation:'0',scaleX:'100',scaleY:'100',coverage:selection.coverage&&prepareCoverage(selection.coverage)})
+            onError('');onBusy(true)
+          }catch(error){onError(String(error))}
+        }},
+        {label:'Duplicate pixels',disabled:blocked||target==='mask'||!selection,invoke:()=>movePixels({x:16,y:16},true)},
+        {label:target==='mask'?'Hide selection':'Delete pixels',disabled:blocked||!selection,invoke:deletePixels},
+      ]}/>
       <button aria-label="Zoom out image" disabled={!!active} onClick={()=>onZoom(Math.max(.125,zoom/1.25))}>−</button><span>{Math.round(zoom*100)}%</span>
       <button aria-label="Zoom in image" disabled={!!active} onClick={()=>onZoom(Math.min(8,zoom*1.25))}>+</button>
       <button disabled={!!active} onClick={fit}>Fit</button>
@@ -667,7 +700,8 @@ export function ImageCanvas({store,frame,selected,target,tool,brush,tolerance,wa
     </div>}
   </div>
     {viewport&&canvas.current&&<ImageCanvasRulers viewport={viewport} canvas={canvas.current} document={document}
-      store={store} zoom={zoom} snaps={active?.snaps} disabled={guideToolsDisabled} onBusy={onGuideBusy}/>}
+      store={store} zoom={zoom} snaps={active?.snaps} disabled={guideToolsDisabled} onBusy={onGuideBusy}
+      rulers={rulers} guides={guides}/>}
   </div>
 }
 /** Parent-space placement delta, preserving the captured source transform and

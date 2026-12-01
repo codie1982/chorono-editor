@@ -352,6 +352,7 @@ async function exerciseTextureHome(application, page, screenshot) {
   assert.equal(await graphics.isEnabled(), false)
   await detail.getByRole('button', { name: 'Texture Edit', exact: true }).click()
   await page.getByRole('alertdialog', { name: 'Unsaved image draft' }).getByRole('button', { name: 'Keep editing' }).click()
+  await exerciseTextureWorkspaceLayout(detail)
   await exerciseTextureLevels(page, detail)
   await detail.getByRole('button', { name: 'Save as Asset', exact: true }).click()
   const work = home.getByRole('button', { name: 'Open texture Texture Home proof', exact: true })
@@ -373,6 +374,45 @@ async function exerciseTextureHome(application, page, screenshot) {
   await page.getByRole('treeitem', { name: 'Editable headline', exact: true }).waitFor()
 }
 
+/** Select an actual file through the Texture workspace command strip. */
+async function openTextureImport(page, workspace) {
+  await workspace.locator('summary').filter({ hasText: /^Dosya$/ }).click()
+  const [picker] = await Promise.all([page.waitForEvent('filechooser'),
+    workspace.getByRole('button', { name: 'Import image', exact: true }).click()])
+  return picker
+}
+
+/** Check the prototype's component order and verify that the palette,
+ * tool-group keyboard controls and the native cel matrix belong to it. */
+async function exerciseTextureWorkspaceLayout(detail) {
+  const button = name => detail.getByRole('button', { name, exact: true })
+  const tools = detail.getByRole('group', { name: 'Image tools', exact: true })
+  const paint = detail.getByLabel('Image painting canvas', { exact: true })
+  const color = detail.getByRole('group', { name: 'Renk paneli görünümleri', exact: true })
+  const properties = detail.getByRole('group', { name: 'Layer inspector views', exact: true })
+  const layers = detail.getByRole('group', { name: 'Katman paneli görünümleri', exact: true })
+  const [rail, art, colorTabs, propertyTabs, layerTabs] = await Promise.all(
+    [tools, paint, color, properties, layers].map(locator => locator.boundingBox()))
+  assert.ok(rail.x + rail.width < art.x && art.x + art.width < colorTabs.x)
+  assert.ok(colorTabs.y < propertyTabs.y && propertyTabs.y < layerTabs.y)
+
+  const hue = detail.getByRole('button', { name: /^Doygunluk / })
+  assert.match(await hue.evaluate(element => getComputedStyle(element).backgroundImage), /linear-gradient/)
+  await tools.getByRole('button', { name: 'Select', exact: true }).press('ArrowDown')
+  await tools.getByRole('button', { name: 'Elips seçim', exact: true }).click()
+  assert.equal(await tools.getByRole('button', { name: 'Ellipse selection', exact: true }).getAttribute('aria-pressed'), 'true')
+  await button('Palet').click()
+  await button('Renk #A7C4C6').click()
+  assert.equal(await tools.getByLabel('Ön plan rengi', { exact: true }).inputValue(), '#a7c4c6')
+  await button('Sprite').click()
+  const matrix = detail.getByRole('region', { name: 'Sprite zaman çizelgesi', exact: true }).getByRole('table')
+  assert.equal(await matrix.getByRole('button', { name: 'Frame 1', exact: true }).getAttribute('aria-pressed'), 'true')
+  await matrix.getByRole('button', { name: 'Paint layer · Kare 1 · Boş', exact: true }).click()
+  await button('Görsel').click()
+  await tools.getByRole('button', { name: 'Brush', exact: true }).click()
+  console.log('Prototype layout, color field, palette, keyboard tool groups and native Sprite cels verified.')
+}
+
 /** Verify that Levels measures the effect input, edits via the viewport
  * sampler, validates tone boundaries and records one Undo per correction. */
 async function exerciseTextureLevels(page, detail) {
@@ -382,10 +422,10 @@ async function exerciseTextureLevels(page, detail) {
     const field = document.querySelector(`input[type="number"][aria-label="${label}"]`)
     return field && Math.abs(Number(field.value) - expected) < 1e-6
   }, { label, expected })
-  const [picker] = await Promise.all([page.waitForEvent('filechooser'), button('Import image').click()])
+  const picker = await openTextureImport(page, detail)
   await picker.setFiles(await textureImageFixture(page, 'levels-input.png', ['#202020', '#606060', '#a0a0a0', '#e0e0e0']))
   await button('levels-input.png').waitFor()
-  await button('Effects').click()
+  await button('Efektler').click()
   await button('Add effect').click()
   await button('Auto').click()
   await expectTone('Input black', 32 / 255)
@@ -408,6 +448,7 @@ async function exerciseTextureLevels(page, detail) {
     const pixel = element.getContext('2d').getImageData(element.width * .75, element.height * .125, 1, 1).data
     return pixel[0] === 128 && pixel[1] === 128 && pixel[2] === 128 && pixel[3] === 255
   }, await paint.elementHandle())
+  await detail.locator('summary').filter({ hasText: /^Düzen$/ }).click()
   await button('Undo').click()
   await expectTone('Gamma', 1)
   await expectTone('Input black', 32 / 255)
@@ -4964,7 +5005,7 @@ async function exerciseTextureDocument(application, page, profile, screenshot, p
   await create()
   await setRes()
   await edit()
-  const [picker] = await Promise.all([page.waitForEvent('filechooser'), editor.getByRole('button', { name: 'Import image', exact: true }).click()])
+  const picker = await openTextureImport(page, editor)
   await picker.setFiles(await textureImageFixture(page, 'base-color-source.png', Array(4).fill('#a7bfd4')))
   await editor.getByRole('button', { name: 'base-color-source.png', exact: true }).waitFor()
   await paint('#d23034', [210, 48, 52, 255])
@@ -5813,7 +5854,7 @@ async function exerciseTextureReprojection(application, page, profile, screensho
 
   await set.getByRole('button', { name: 'Edit Texture', exact: true }).click()
   const editor = page.getByRole('dialog', { name: 'Texture Mode editor', exact: true })
-  const [picker] = await Promise.all([page.waitForEvent('filechooser'), editor.getByRole('button', { name: 'Import image', exact: true }).click()])
+  const picker = await openTextureImport(page, editor)
   await picker.setFiles(await textureImageFixture(page, 'reprojection-stripes.png', ['#d33220', '#1269d9', '#d33220', '#1269d9']))
   await editor.getByRole('button', { name: 'reprojection-stripes.png', exact: true }).waitFor()
   await editor.getByRole('button', { name: 'Apply texture copy', exact: true }).click()

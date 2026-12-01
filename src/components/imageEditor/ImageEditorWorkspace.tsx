@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useRef, useEffect, useCallback, useMemo, useSyncExternalStore } from 'react'
+import { useState, useRef, useEffect, useCallback, useMemo, useSyncExternalStore, useId } from 'react'
 import type { ReactNode } from 'react'
 import type { Asset } from '@/lib/types'
 import type { EditorStateReturn } from '@/app/hooks/useEditorState'
@@ -18,9 +18,12 @@ import { frameAtTime } from '@/lib/frameSequence/frameMath'
 import { useSnapSettings } from '@/app/hooks/useSnapSettings'
 import { ImageSnapControls } from './ImageSnapControls'
 import { ImageCanvas, type ImageTool, type ImageBrushSettings, type ImageClipboardShortcut, type ImageSelectionControls, type ImageViewportSample } from './ImageCanvas'
-import { ImageLayerPanel, type ImageCommand } from './ImageLayerPanel'
+import { ImageLayerPanel, type ImageCommand, type ImageInspectorPanel } from './ImageLayerPanel'
 import { ImageFrames } from './ImageFrames'
 import { ImageToolRail, ImageToolSettings, imageToolShortcuts } from './ImageWorkspaceTools'
+import { ImageWorkspaceMenu } from './ImageWorkspaceMenu'
+import { ImageColorDock, type ImageColorTab } from './ImageColorDock'
+import { ImageChannelPreview, type ImageViewChannel } from './ImageChannelPreview'
 import styles from './imageEditor.module.css'
 
 /** A single-frame consumer borrows composited draft pixels and adopts the
@@ -51,7 +54,7 @@ interface ImageEditorWorkspaceProps {
 type WorkspaceView = 'image' | 'sprite' | 'texture'
 type ApplyScope = 'new' | 'shared' | 'mesh'
 type DraftAction = 'close' | 'new' | 'open'
-const viewLabels = { image: 'Image', sprite: 'Sprite', texture: 'Texture' } as const
+const viewLabels = { image: 'Görsel', sprite: 'Sprite', texture: 'Doku' } as const
 const noImages: ReadonlyMap<string, CanvasImageSource> = new Map()
 
 function initialLayer(document: LayeredImageDocument) {
@@ -108,7 +111,9 @@ export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onAp
   const [target, setTarget] = useState<'paint' | 'mask'>('paint')
   const [view, setView] = useState<WorkspaceView>(binding || meshTexture ? 'texture' : doc.frames.length > 1 ? 'sprite' : 'image')
   const [tool, setTool] = useState<ImageTool>('brush')
-  const [brush, setBrush] = useState<ImageBrushSettings>({ size: 24, opacity: 1, flow: 1, hardness: 1, color: '#2288ee' })
+  const [brush, setBrush] = useState<ImageBrushSettings>({
+    size: binding ? 24 : 12, opacity: 1, flow: 1, hardness: binding ? 1 : .8, color: '#d97347',
+  })
   const snap = useSnapSettings({ storageKey: 'chorono.texture-viewport-grid.v1' })
   const rasterSnap = useMemo(() => ({ ...snap.settings, grid: { ...snap.settings.grid, sizePx: Math.round(snap.settings.grid.sizePx) } }), [snap.settings])
   const [tolerance, setTolerance] = useState(24)
@@ -119,8 +124,15 @@ export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onAp
   const [maskView, setMaskView] = useState(false)
   const [playing, setPlaying] = useState(false)
   const [inspector, setInspector] = useState(false)
+  const [inspectorPanel, setInspectorPanel] = useState<ImageInspectorPanel>('properties')
   const [repeat, setRepeat] = useState(false)
-  const [repeatFrame, setRepeatFrame] = useState<{ canvas: HTMLCanvasElement } | null>(null)
+  const [cleanFrame, setCleanFrame] = useState<{ canvas: HTMLCanvasElement } | null>(null)
+  const [colorTab, setColorTab] = useState<ImageColorTab>(doc.frames.length > 1 ? 'palette' : binding || meshTexture ? 'navigator' : 'color')
+  const [channel, setChannel] = useState<ImageViewChannel>('rgba')
+  const [rulers, setRulers] = useState(true)
+  const [guides, setGuides] = useState(true)
+  const fitCanvas = useRef<(() => void) | null>(null)
+  const channelFilterId = useId().replaceAll(':', '') + '-texture-channel'
   const [showGuide, setShowGuide] = useState(true)
   const [pending, setPending] = useState(false)
   const [gesture, setGesture] = useState(false)
@@ -144,6 +156,7 @@ export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onAp
   const isF1 = doc.schemaVersion === 5
   const previewDocument = viewDraft?.base === doc ? viewDraft.preview : undefined
   const showRepeat = view === 'texture' && repeat
+  const wantsCleanFrame = showRepeat || colorTab === 'navigator'
   const upgradePreview = !isF1 && previewDocument?.schemaVersion === 5
 
   useEffect(() => {
@@ -192,8 +205,9 @@ export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onAp
 
   const onComposite = useCallback((canvas: HTMLCanvasElement) => {
     binding?.onComposite?.(canvas)
-    if (showRepeat) setRepeatFrame({ canvas })
-  }, [binding?.onComposite, showRepeat])
+    if (wantsCleanFrame) setCleanFrame({ canvas })
+  }, [binding?.onComposite, wantsCleanFrame])
+  const setColor = useCallback((color: string) => setBrush(current => ({ ...current, color })), [])
   const readEffectInput = useCallback(<T,>(layerId: string, effectId: string, signal: AbortSignal, consume: (pixels: Uint8ClampedArray) => T) => {
     return new ImageDocumentRenderer().readEffectInput(doc, frame, images, layerId, effectId, consume, signal)
   }, [doc, frame, images])
@@ -320,9 +334,29 @@ export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onAp
     if (nextTarget === 'mask') setTool('erase')
   }
 
-  const targetLabel = selection?.quickMask ? 'Quick Mask' : target === 'mask'
-    ? `${currentLayer?.name ?? 'Layer'} › Mask › ${currentLayer?.mask?.scope === 'all' ? 'All frames' : `Frame ${frameIndex + 1}`}`
-    : `${currentLayer?.name ?? 'Image'} › Frame ${frameIndex + 1}`
+  function switchView(next: WorkspaceView) {
+    setView(next)
+    setViewDraft(undefined)
+    if (next !== 'sprite') setPlaying(false)
+    setColorTab(next === 'image' ? 'color' : next === 'sprite' ? 'palette' : 'navigator')
+    if (next !== view) requestAnimationFrame(() => fitCanvas.current?.())
+  }
+
+  function addWorkspaceLayer(group: boolean) {
+    const next = run({ kind: 'addLayer', name: group ? 'Group' : 'Paint layer', group })
+    if (next) pickLayer(next.layers.at(-1)!.id)
+  }
+
+  function openPanel(next: ImageInspectorPanel) {
+    setViewDraft(undefined)
+    setInspectorPanel(next)
+    if (inspectorToggle.current?.getClientRects().length) setInspector(true)
+  }
+
+  const frameLabel = `Kare ${String(frameIndex + 1).padStart(2, '0')}`
+  const targetLabel = selection?.quickMask ? 'Hızlı Maske' : target === 'mask'
+    ? `${currentLayer?.name ?? 'Katman'} › Maske › ${currentLayer?.mask?.scope === 'all' ? 'Tüm kareler' : frameLabel}`
+    : `${currentLayer?.name ?? 'Görüntü'} › Görüntü › ${frameLabel}`
   const applyLabel = binding || scope === 'mesh' ? 'Apply texture copy' : assetWorkspace ? 'Save as Asset' : 'Apply & return'
 
   return <section className={`${styles.workspace} ${assetWorkspace ? styles.embedded : ''}`} ref={root}
@@ -361,56 +395,79 @@ export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onAp
       }
     }}>
     <div className={styles.editorContent} ref={content}>
-      <header className={styles.header}>
-        <button type="button" onClick={() => requestAction('close')}>{assetWorkspace ? 'Texture Edit' : 'Back'}</button>
-        <strong className={styles.name} title={binding?.name}>{binding ? binding.name : 'Texture Mode'}</strong>
-        <input aria-label="Image document name" type="text" key={doc.id + doc.name} defaultValue={doc.name} maxLength={200}
-          disabled={busy} onBlur={event => { if (event.target.value !== doc.name) run({ kind: 'metadata', name: event.target.value }) }} />
+      <header className={styles.editorHeader}>
+        <div className={styles.brand}><span aria-hidden="true">C</span>Chorono</div>
+        <strong className={styles.editorTitle}>Image Editor</strong>
         <span className={styles.grow} />
-        {!binding && <><button type="button" disabled={busy} onClick={() => requestAction('new')}>New</button>
-          <button type="button" disabled={busy} onClick={() => requestAction('open')}>Open source</button></>}
-        <button type="button" disabled={busy} onClick={() => save()}>Save source</button>
-        <button type="button" disabled={busy} onClick={() => imageInput.current?.click()}>Import image</button>
-        <details className={styles.exportMenu} onBlur={event => {
-          if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false
-        }} onKeyDown={event => {
-          if (event.key !== 'Escape' || !event.currentTarget.open) return
-          event.preventDefault(); event.stopPropagation()
-          event.currentTarget.open = false
-          event.currentTarget.querySelector('summary')?.focus()
-        }} onClick={event => {
-          if (busy && (event.target as HTMLElement).closest('summary')) event.preventDefault()
-          if ((event.target as HTMLElement).closest('button')) {
-            event.currentTarget.open = false
-            event.currentTarget.querySelector('summary')?.focus()
-          }
-        }}><summary aria-disabled={busy}>Export</summary><div>
-          <button type="button" disabled={busy} onClick={() => raster()}>PNG</button>
-          <button type="button" disabled={busy} onClick={() => raster(false, 'webp')}>WebP</button>
-          {!binding && <button type="button" disabled={busy} onClick={() => raster(true)}>Sprite sheet</button>}
-        </div></details>
-        {(editor || binding) && <button type="button" className={styles.primary} disabled={busy} onClick={apply}>{applyLabel}</button>}
-      </header>
-      <div className={styles.viewbar}>
         <fieldset className={styles.viewGroup} aria-label="Image editor views" disabled={pending || gesture || loading}>
           {(Object.keys(viewLabels) as WorkspaceView[]).filter(item => !binding || item === 'texture').map(item =>
-            <button key={item} type="button" aria-pressed={view === item} onClick={() => {
-              setView(item); setViewDraft(undefined); if (item !== 'sprite') setPlaying(false)
-            }}>{viewLabels[item]}</button>)}
+            <button key={item} type="button" aria-pressed={view === item} onClick={() => switchView(item)}>
+              <span aria-hidden="true">{item === 'image' ? '▧' : item === 'sprite' ? '▣' : '◇'}</span>{viewLabels[item]}</button>)}
         </fieldset>
-        <div className={styles.viewGroup} aria-label="Image history">
-          <button type="button" disabled={!store.canUndo || busy} onClick={() => { setViewDraft(undefined); store.undo() }}>Undo</button>
-          <button type="button" disabled={!store.canRedo || busy} onClick={() => { setViewDraft(undefined); store.redo() }}>Redo</button>
-        </div>
+        <ImageWorkspaceMenu label="Dışa aktar" className={styles.topExport} items={[
+          { label: 'PNG', disabled: busy, invoke: () => raster() },
+          { label: 'WebP', disabled: busy, invoke: () => raster(false, 'webp') },
+          ...(!binding ? [{ label: 'Sprite atlası', disabled: busy, invoke: () => raster(true) }] : []),
+        ]} />
+        {(editor || binding) && <button type="button" className={styles.primary} disabled={busy} onClick={apply}>{applyLabel}</button>}
+      </header>
+      <nav className={styles.menuBar} aria-label="Image Editor menüsü">
+        <button type="button" className={styles.backCommand} onClick={() => requestAction('close')}>{assetWorkspace ? 'Texture Edit' : 'Back'}</button>
+        <ImageWorkspaceMenu label="Dosya" items={[
+          ...(!binding ? [
+            { label: 'Yeni belge', disabled: busy, invoke: () => requestAction('new') },
+            { label: 'Kaynağı aç', disabled: busy, invoke: () => requestAction('open') },
+          ] : []),
+          { label: 'Import image', disabled: busy, invoke: () => imageInput.current?.click() },
+          { label: 'Kaynağı kaydet', disabled: busy, invoke: () => save() },
+        ]} />
+        <ImageWorkspaceMenu label="Düzen" items={[
+          { label: 'Undo', shortcut: '⌘Z', disabled: !store.canUndo || busy, invoke: () => { setViewDraft(undefined); store.undo() } },
+          { label: 'Redo', shortcut: '⇧⌘Z', disabled: !store.canRedo || busy, invoke: () => { setViewDraft(undefined); store.redo() } },
+        ]} />
+        <ImageWorkspaceMenu label="Görüntü" items={[
+          ...(!isF1 ? [
+            { label: 'F1 önizlemesi', pressed: upgradePreview, disabled: busy, invoke: () => preview(upgradePreview ? undefined : { kind: 'upgrade' }) },
+            { label: 'F1 profiline geç', disabled: !upgradePreview || busy, invoke: () => run({ kind: 'upgrade' }) },
+          ] : [
+            { label: 'Display sRGB', pressed: (doc.blendSpace ?? 'display-srgb-v1') === 'display-srgb-v1', disabled: busy,
+              invoke: () => run({ kind: 'metadata', blendSpace: 'display-srgb-v1' }) },
+            { label: 'Linear sRGB', pressed: doc.blendSpace === 'linear-srgb-v1', disabled: busy,
+              invoke: () => run({ kind: 'metadata', blendSpace: 'linear-srgb-v1' }) },
+          ]),
+        ]} />
+        <ImageWorkspaceMenu label="Katman" items={[
+          { label: 'Yeni katman', disabled: busy, invoke: () => addWorkspaceLayer(false) },
+          { label: 'Yeni grup', disabled: busy, invoke: () => addWorkspaceLayer(true) },
+          { label: 'Maske paneli', disabled: !currentLayer, invoke: () => openPanel('mask') },
+        ]} />
+        <ImageWorkspaceMenu label="Seçim" items={[
+          { label: 'Tümünü seç', disabled: busy || !selection, invoke: () => selection?.selectAll() },
+          { label: 'Seçimi kaldır', disabled: busy || !selection?.hasSelection, invoke: () => selection?.deselect() },
+          { label: 'Seçimi tersine çevir', disabled: busy || !isF1, invoke: () => selection?.invert() },
+        ]} />
+        <ImageWorkspaceMenu label="Filtre" items={[
+          { label: 'Efektler paneli', disabled: !isF1 || !currentLayer, invoke: () => openPanel('effects') },
+        ]} />
+        {!binding && <ImageWorkspaceMenu label="Animasyon" items={[
+          { label: 'Sprite zaman çizelgesi', pressed: view === 'sprite', disabled: busy, invoke: () => switchView('sprite') },
+          { label: 'Yeni kare', disabled: busy, invoke: () => { switchView('sprite'); run({ kind: 'addFrame' }) } },
+        ]} />}
+        <ImageWorkspaceMenu label="Görünüm" items={[
+          { label: 'Tuvali sığdır', invoke: () => fitCanvas.current?.() },
+          { label: 'Cetveller', pressed: rulers, invoke: () => setRulers(value => !value) },
+          { label: 'Kılavuzlar', pressed: guides, invoke: () => setGuides(value => !value) },
+          { label: 'Izgara', pressed: snap.settings.grid.visible, invoke: () => snap.setGridVisible(!snap.settings.grid.visible) },
+          { label: 'Kılavuza yapış', pressed: snap.settings.targets.guides, disabled: busy,
+            invoke: () => snap.setTarget('guides', !snap.settings.targets.guides) },
+          { label: 'Izgaraya yapış', pressed: snap.settings.targets.grid, disabled: busy || !snap.settings.grid.visible,
+            invoke: () => snap.setTarget('grid', !snap.settings.targets.grid) },
+        ]} />
         <span className={styles.grow} />
-        {view === 'texture' && <button type="button" aria-pressed={repeat} onClick={() => setRepeat(!repeat)}>Repeat</button>}
-        {binding && <label><input type="checkbox" checked={showGuide} onChange={event => setShowGuide(event.target.checked)} />
-          {binding.partialGuide ? 'Partial UV guide' : 'UV guide'}</label>}
-        {target === 'mask' && <label><input aria-label="Show mask only" type="checkbox" checked={maskView}
-          onChange={event => setMaskView(event.target.checked)} />Mask view</label>}
-        <button type="button" className={styles.inspectorToggle} ref={inspectorToggle} aria-expanded={inspector} onClick={() => { setViewDraft(undefined); setInspector(!inspector) }}>Inspector</button>
-      </div>
-      <fieldset className={styles.tools} disabled={busy}>
+        <button type="button" className={styles.inspectorToggle} ref={inspectorToggle} aria-expanded={inspector}
+          onClick={() => { setViewDraft(undefined); setInspector(!inspector) }}>Inspector</button>
+      </nav>
+      <fieldset className={`${styles.tools} ${styles.optionsBar}`} disabled={busy}>
         <ImageToolSettings tool={tool} brush={brush} onBrush={setBrush} tolerance={tolerance} onTolerance={setTolerance}
           wandSoftness={wandSoftness} onWandSoftness={setWandSoftness} wandConnectivity={wandConnectivity}
           onWandConnectivity={setWandConnectivity} onToggleQuickMask={() => {
@@ -418,33 +475,51 @@ export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onAp
             if (!selection.quickMask) setTool('brush')
             selection.toggleQuickMask()
           }} mask={target === 'mask' || !!selection?.quickMask} advanced={isF1} selection={selection} />
-        <ImageSnapControls snap={snap} disabled={busy} />
+        <span className={styles.targetLabel} title={targetLabel}>{targetLabel}</span>
       </fieldset>
       {error && <p className={styles.error} role="alert">{error}</p>}
       <div className={`${styles.body} ${binding?.preview ? styles.boundBody : ''}`}>
-        {binding?.preview}
+        <ImageToolRail tool={tool} onTool={setTool} disabled={busy} mask={target === 'mask'} advanced={isF1} color={brush.color} onColor={setColor} />
+        {binding?.preview && <div className={styles.boundPreview}>{binding.preview}</div>}
         <section className={styles.paintArea} aria-label="Image viewport">
+          <div className={styles.documentBar}>
+            <label className={styles.documentTab}>
+              <span aria-hidden="true">▧</span><input aria-label="Image document name" type="text" key={doc.id + doc.name} defaultValue={doc.name} maxLength={200}
+                disabled={busy} onBlur={event => { if (event.target.value !== doc.name) run({ kind: 'metadata', name: event.target.value }) }}
+                onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur() }} />
+              {store.dirty && <span className={styles.draftMark} aria-label="Unsaved draft">•</span>}
+            </label>
+            <span className={styles.grow} /><span className={styles.documentProfile}>RGBA / 8 · sRGB</span>
+          </div>
+          {channel !== 'rgba' && <ImageChannelPreview id={channelFilterId} channel={channel} />}
           <ImageCanvas store={store} frame={frame} selected={selected} target={target} tool={tool} brush={brush}
             tolerance={tolerance} wandSoftness={wandSoftness} wandConnectivity={wandConnectivity} pixelExact={view === 'sprite'} snap={rasterSnap} images={images} zoom={zoom} onZoom={setZoom} onion={view === 'sprite' && onion}
             maskView={maskView} onBusy={setGesture} onError={report} uvGuide={showGuide ? binding?.uvGuide : undefined}
-            onComposite={!loading && (binding?.onComposite || showRepeat) ? onComposite : undefined} clipboardShortcut={clipboardShortcut}
+            onComposite={!loading && (binding?.onComposite || wantsCleanFrame || maskView || view === 'sprite' && onion) ? onComposite : undefined} clipboardShortcut={clipboardShortcut}
             onSelectionControls={setSelection} previewDocument={previewDocument} sourcesReady={ready} sample={sample}
-            repeat={showRepeat} repeatFrame={repeatFrame}
+            repeat={showRepeat} repeatFrame={cleanFrame} rulers={rulers} guides={guides} fitRef={fitCanvas} onPickColor={setColor}
+            canvasFilter={channel === 'rgba' ? undefined : `url("#${channelFilterId}")`}
+            canvasTitle={`${viewLabels[view]} · ${doc.width} × ${doc.height} px`}
             disabled={pending || !ready || playing || activeDialog || !!previewDocument} />
+          <div className={styles.viewportBar}>
+            <label><input type="checkbox" checked={rulers} onChange={event => setRulers(event.target.checked)} />Cetveller</label>
+            <label><input type="checkbox" checked={guides} onChange={event => setGuides(event.target.checked)} />Kılavuzlar</label>
+            <ImageSnapControls snap={snap} disabled={busy} />
+            {view === 'texture' && <button type="button" aria-pressed={repeat} onClick={() => setRepeat(!repeat)}>Repeat</button>}
+            {binding && <label><input type="checkbox" checked={showGuide} onChange={event => setShowGuide(event.target.checked)} />
+              {binding.partialGuide ? 'Partial UV guide' : 'UV guide'}</label>}
+            {target === 'mask' && <label><input aria-label="Show mask only" type="checkbox" checked={maskView}
+              onChange={event => setMaskView(event.target.checked)} />Mask view</label>}
+            <span className={styles.grow} />
+            <span className={styles.viewStatus}>{viewLabels[view]} · Kare {frameIndex + 1} / {doc.frames.length}</span>
+          </div>
         </section>
         <div className={`${styles.dock} ${inspector ? styles.dockOpen : ''}`} ref={dock}>
+          <ImageColorDock color={brush.color} onColor={setColor} tab={colorTab} onTab={setColorTab}
+            frame={cleanFrame} width={doc.width} height={doc.height} onFit={() => fitCanvas.current?.()} disabled={busy} />
           <ImageLayerPanel document={doc} selected={selected} frame={frame} images={images} onSelect={pickLayer} target={target}
-            disabled={busy} run={run} onPreview={preview} selection={selection} readEffectInput={readEffectInput} requestSample={requestSample} />
-          <fieldset className={styles.profileControls} disabled={busy}>
-            {isF1 ? <label>Blend space<select aria-label="Document blend space" value={doc.blendSpace ?? 'display-srgb-v1'}
-              onChange={event => run({ kind: 'metadata', blendSpace: event.target.value as LayeredImageDocument['blendSpace'] })}>
-              <option value="display-srgb-v1">Display sRGB</option><option value="linear-srgb-v1">Linear sRGB</option>
-            </select></label>
-              : <div className={styles.row}>
-                <button type="button" aria-pressed={upgradePreview} onClick={() => preview(upgradePreview ? undefined : { kind: 'upgrade' })}>Preview F1 rendering</button>
-                <button type="button" disabled={!upgradePreview} onClick={() => run({ kind: 'upgrade' })}>Switch to F1</button>
-              </div>}
-          </fieldset>
+            disabled={busy} run={run} onPreview={preview} selection={selection} readEffectInput={readEffectInput} requestSample={requestSample}
+            panel={inspectorPanel} onPanel={setInspectorPanel} onAddLayer={addWorkspaceLayer} channel={channel} onChannel={setChannel} />
           {editor && (asset || !assetWorkspace) && <fieldset className={styles.applyOptions} disabled={busy}>
             {asset && <label>Apply scope<select aria-label="Apply scope" value={scope} onChange={event => setScope(event.target.value as ApplyScope)}>
               <option value="new">New asset</option>{meshTexture && <option value="mesh">Copy for this mesh</option>}
@@ -455,18 +530,27 @@ export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onAp
               onChange={event => setAddLayer(event.target.checked)} />Add to scene</label>}
           </fieldset>}
         </div>
-        <ImageToolRail tool={tool} onTool={setTool} disabled={busy} mask={target === 'mask'} advanced={isF1} />
       </div>
-      {!binding && view === 'sprite' && <>
-        <div className={styles.tools}>
+      {!binding && view === 'sprite' && <section className={styles.timeline} aria-label="Sprite zaman çizelgesi">
+        <div className={styles.timelineBar}>
+          <strong>Sprite</strong>
+          <button type="button" aria-label="İlk kare" disabled={busy || frameIndex === 0} onClick={() => setFrame(doc.frames[0])}>|◀</button>
           <button type="button" disabled={pending || gesture || loading} aria-pressed={playing} onClick={() => setPlaying(!playing)}>{playing ? 'Stop' : 'Play sprite'}</button>
+          <button type="button" aria-label="Sonraki kare" disabled={busy || frameIndex === doc.frames.length - 1}
+            onClick={() => setFrame(doc.frames[frameIndex + 1])}>▶|</button>
           <label>FPS<input aria-label="Sprite FPS" type="number" min={1} max={60} disabled={busy} value={doc.fps}
             onChange={event => { const fps = Number(event.target.value); if (fps >= 1 && fps <= 60) run({ kind: 'metadata', fps }) }} /></label>
+          <span>{frameIndex + 1} / {doc.frames.length}</span>
+          <button type="button" disabled={busy} onClick={() => run({ kind: 'addFrame' })}>＋ Kare</button>
+          <button type="button" disabled={busy} onClick={() => run({ kind: 'addFrame', from: frame })}>Çoğalt</button>
+          <button type="button" disabled={busy || doc.frames.length === 1} onClick={() => run({ kind: 'removeFrame', id: frame })}>Kareyi sil</button>
+          <span className={styles.grow} />
           <label><input aria-label="Onion skin" type="checkbox" checked={onion} onChange={event => setOnion(event.target.checked)} />Onion skin</label>
-          <span>Frame {frameIndex + 1} / {doc.frames.length}</span>
+          <button type="button" disabled={busy} onClick={() => raster(true)}>Atlas</button>
         </div>
-        <ImageFrames document={doc} frame={frame} onFrame={setFrame} images={images} disabled={busy} run={run} />
-      </>}
+        <ImageFrames document={doc} frame={frame} onFrame={setFrame} disabled={busy} run={run}
+          selected={selected} onLayer={pickLayer} />
+      </section>}
       <footer className={styles.status}>
         <span>{doc.width} × {doc.height} px</span><span>{targetLabel}</span>
         <span role="status">{pending ? 'Working…' : loading ? 'Loading sources…' : gesture ? 'Gesture preview' : sample ? 'Pick an input pixel. Arrow keys move, Enter samples.' : previewDocument ? 'Preview' : store.dirty ? 'Unsaved draft' : 'Source ready'}</span>

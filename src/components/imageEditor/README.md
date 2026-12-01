@@ -4,7 +4,7 @@ In the desktop header, **Texture Edit** opens the texture library. It lists edit
 image documents saved in the current project and image or sprite-sheet
 sources. Select a card to edit it. Double-click an image or sprite-sheet
 asset in Assets, or press Enter on a linked texture asset in Project, to
-open the same detail directly. **Texture Edit** in the detail header returns
+open the same detail directly. **Texture Edit** in the detail menu strip returns
 to the list.
 
 Use **New texture / sprite** to start a blank document, **Open source
@@ -19,6 +19,14 @@ The desktop shell scopes direct asset targets to the current document. The
 regular browser and 3D material-slot editor keep the existing overlay host.
 Model UV and material context belong to the material-slot editor opened
 through **Edit Texture** in 3D Modeling.
+
+The detail UI follows the supplied image-editor prototype. `ImageWorkspaceMenu`
+dispatches the workspace's existing commands. `ImageWorkspaceTools` owns
+tool variants and keyboard group selection. `ImageColorDock` borrows the clean
+frame only when Navigator is open. The channel view changes canvas CSS, so
+exports, 3D texture bindings and pixel reads retain the original RGBA. The
+Sprite matrix selects existing frame/layer IDs and leaves source edits to the
+document history owner.
 
 After packaging the desktop renderer, run
 `npm run desktop:smoke -- --texture-home --screenshot` to exercise the texture library
