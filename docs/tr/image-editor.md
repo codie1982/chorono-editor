@@ -26,6 +26,12 @@ cetvelli tuval ve görünüm seçenekleri izler. Sağda Renk/Palet/Gezgin,
 karışımı, opaklığı ve dolgusu yığının üstünde, katman işlemleri altındadır.
 Dar pencerelerde Inspector düğmesi aynı dock'u açar.
 
+Texture Edit masaüstü kabuğunda açıldığında Chorono kimliği ve mod seçici
+uygulama başlığındadır. Altındaki Texture çubuğu, belge menülerini,
+Görsel/Sprite/Doku sekmelerini ve çıktı komutlarını bir araya getirir.
+**Belge** menüsü kaynak işlemleriyle Undo/Redo'yu içerir. **Kütüphaneye dön**
+aynı taslak korumasını kullanır.
+
 Araç grubunu sağ tık veya Aşağı ok açar. Space sürükleme sırasında kaydırır,
 Alt ile fırça üzerinde tıklamak renk örnekler. Sprite tablosunda hücre
 seçmek etkin kare ve katmanı değiştirir. Dolu hücre, kaynak cel'inde kayıtlı

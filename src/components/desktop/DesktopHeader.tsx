@@ -17,7 +17,7 @@ export function DesktopHeader({ menu, active, name, status, onChange, project, p
       <img src="/desktop/chorono-icon.png" alt="" width={24} height={24} />
       <span>Chorono</span><span className="desktop-header-version">v{applicationBuildInfo.appVersion}</span>
     </div>
-    <DesktopMenuBar {...menu} />
+    <DesktopMenuBar {...menu} textureDetail={active === 'texture' && menu.detailOpen} />
     <DesktopModeSelector active={active} detailOpen={menu.detailOpen} onChange={onChange} />
     <div className="desktop-header-context">
       {onShowViewports && <button type="button" className="desktop-menu-trigger desktop-header-viewports" aria-label="Viewports" title="Viewports"

@@ -350,7 +350,10 @@ async function exerciseTextureHome(application, page, screenshot) {
   await name.fill('Texture Home proof')
   await name.press('Tab')
   assert.equal(await graphics.isEnabled(), false)
-  await detail.getByRole('button', { name: 'Texture Edit', exact: true }).click()
+  const appMenu = page.getByRole('navigation', { name: 'Application menu', exact: true })
+  assert.equal(await appMenu.getByRole('button', { name: 'File', exact: true }).count(), 0)
+  assert.equal(await appMenu.getByRole('button', { name: 'Help', exact: true }).isEnabled(), true)
+  await detail.getByRole('button', { name: 'Kütüphaneye dön', exact: true }).click()
   await page.getByRole('alertdialog', { name: 'Unsaved image draft' }).getByRole('button', { name: 'Keep editing' }).click()
   await exerciseTextureWorkspaceLayout(detail)
   await exerciseTextureLevels(page, detail)
@@ -360,7 +363,7 @@ async function exerciseTextureHome(application, page, screenshot) {
   if (screenshot) await page.screenshot({ path: join(desktopOutput, 'texture-home-smoke.png') })
   await work.press('Enter')
   assert.equal(await name.inputValue(), 'Texture Home proof')
-  await detail.getByRole('button', { name: 'Texture Edit', exact: true }).click()
+  await detail.getByRole('button', { name: 'Kütüphaneye dön', exact: true }).click()
   await work.waitFor()
   await graphics.click()
   await chooseCommand(page, 'Window', 'Show Assets')
@@ -369,14 +372,14 @@ async function exerciseTextureHome(application, page, screenshot) {
   assert.equal(await texture.getAttribute('aria-pressed'), 'true')
   assert.equal(await name.inputValue(), 'Texture Home proof')
   if (screenshot) await page.screenshot({ path: join(desktopOutput, 'texture-detail-smoke.png') })
-  await detail.getByRole('button', { name: 'Texture Edit', exact: true }).click()
+  await detail.getByRole('button', { name: 'Kütüphaneye dön', exact: true }).click()
   await graphics.click()
   await page.getByRole('treeitem', { name: 'Editable headline', exact: true }).waitFor()
 }
 
 /** Select an actual file through the Texture workspace command strip. */
 async function openTextureImport(page, workspace) {
-  await workspace.locator('summary').filter({ hasText: /^Dosya$/ }).click()
+  await workspace.locator('summary').filter({ hasText: /^(Belge|Dosya)$/ }).click()
   const [picker] = await Promise.all([page.waitForEvent('filechooser'),
     workspace.getByRole('button', { name: 'Import image', exact: true }).click()])
   return picker
@@ -385,6 +388,11 @@ async function openTextureImport(page, workspace) {
 /** Check the prototype's component order and verify that the palette,
  * tool-group keyboard controls and the native cel matrix belong to it. */
 async function exerciseTextureWorkspaceLayout(detail) {
+  const toolbar = detail.locator('header[aria-label="Texture çalışma çubuğu"]')
+  assert.equal(await detail.getByText('Chorono', { exact: true }).count(), 0)
+  const menu = await toolbar.getByRole('navigation', { name: 'Image Editor menüsü' }).boundingBox()
+  const view = await toolbar.getByRole('group', { name: 'Image editor views' }).boundingBox()
+  assert.ok(menu.x + menu.width <= view.x && menu.y < view.y + view.height && view.y < menu.y + menu.height)
   const button = name => detail.getByRole('button', { name, exact: true })
   const tools = detail.getByRole('group', { name: 'Image tools', exact: true })
   const paint = detail.getByLabel('Image painting canvas', { exact: true })
@@ -448,7 +456,7 @@ async function exerciseTextureLevels(page, detail) {
     const pixel = element.getContext('2d').getImageData(element.width * .75, element.height * .125, 1, 1).data
     return pixel[0] === 128 && pixel[1] === 128 && pixel[2] === 128 && pixel[3] === 255
   }, await paint.elementHandle())
-  await detail.locator('summary').filter({ hasText: /^Düzen$/ }).click()
+  await detail.locator('summary').filter({ hasText: /^Belge$/ }).click()
   await detail.getByRole('button', { name: /^Undo(?:\s|$)/ }).click()
   await expectTone('Gamma', 1)
   await expectTone('Input black', 32 / 255)

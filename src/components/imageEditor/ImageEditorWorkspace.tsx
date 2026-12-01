@@ -21,7 +21,7 @@ import { ImageCanvas, type ImageTool, type ImageBrushSettings, type ImageClipboa
 import { ImageLayerPanel, type ImageCommand, type ImageInspectorPanel } from './ImageLayerPanel'
 import { ImageFrames } from './ImageFrames'
 import { ImageToolRail, ImageToolSettings, imageToolShortcuts } from './ImageWorkspaceTools'
-import { ImageWorkspaceMenu } from './ImageWorkspaceMenu'
+import { ImageWorkspaceMenu, type ImageMenuItem } from './ImageWorkspaceMenu'
 import { ImageColorDock, type ImageColorTab } from './ImageColorDock'
 import { ImageChannelPreview, type ImageViewChannel } from './ImageChannelPreview'
 import styles from './imageEditor.module.css'
@@ -359,6 +359,81 @@ export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onAp
     : `${currentLayer?.name ?? 'Görüntü'} › Görüntü › ${frameLabel}`
   const applyLabel = binding || scope === 'mesh' ? 'Apply texture copy' : assetWorkspace ? 'Save as Asset' : 'Apply & return'
 
+  const fileCommands: ImageMenuItem[] = [
+    ...(!binding ? [
+      { label: 'Yeni belge', disabled: busy, invoke: () => requestAction('new') },
+      { label: 'Kaynağı aç', disabled: busy, invoke: () => requestAction('open') },
+    ] : []),
+    { label: 'Import image', disabled: busy, invoke: () => imageInput.current?.click() },
+    { label: 'Kaynağı kaydet', disabled: busy, invoke: () => save() },
+  ]
+  const historyCommands: ImageMenuItem[] = [
+    { label: 'Undo', shortcut: '⌘Z', disabled: !store.canUndo || busy, invoke: () => { setViewDraft(undefined); store.undo() } },
+    { label: 'Redo', shortcut: '⇧⌘Z', disabled: !store.canRedo || busy, invoke: () => { setViewDraft(undefined); store.redo() } },
+  ]
+  const viewControls = <div className={styles.editorActions}>
+    <fieldset className={styles.viewGroup} aria-label="Image editor views" disabled={pending || gesture || loading}>
+      {(Object.keys(viewLabels) as WorkspaceView[]).filter(item => !binding || item === 'texture').map(item =>
+        <button key={item} type="button" aria-pressed={view === item} onClick={() => switchView(item)}>
+          <span aria-hidden="true">{item === 'image' ? '▧' : item === 'sprite' ? '▣' : '◇'}</span>{viewLabels[item]}</button>)}
+    </fieldset>
+    <ImageWorkspaceMenu label="Dışa aktar" className={styles.topExport} items={[
+      { label: 'PNG', disabled: busy, invoke: () => raster() },
+      { label: 'WebP', disabled: busy, invoke: () => raster(false, 'webp') },
+      ...(!binding ? [{ label: 'Sprite atlası', disabled: busy, invoke: () => raster(true) }] : []),
+    ]} />
+    {(editor || binding) && <button type="button" className={styles.primary} disabled={busy} onClick={apply}>{applyLabel}</button>}
+  </div>
+  const workspaceCommands = <nav className={styles.menuBar} aria-label="Image Editor menüsü">
+    <button type="button" className={styles.backCommand} onClick={() => requestAction('close')}>
+      {assetWorkspace ? 'Kütüphaneye dön' : 'Back'}
+    </button>
+    <ImageWorkspaceMenu label={assetWorkspace ? 'Belge' : 'Dosya'}
+      items={assetWorkspace ? [...fileCommands, ...historyCommands] : fileCommands} />
+    {!assetWorkspace && <ImageWorkspaceMenu label="Düzen" items={historyCommands} />}
+    <ImageWorkspaceMenu label="Görüntü" items={[
+      ...(!isF1 ? [
+        { label: 'F1 önizlemesi', pressed: upgradePreview, disabled: busy, invoke: () => preview(upgradePreview ? undefined : { kind: 'upgrade' }) },
+        { label: 'F1 profiline geç', disabled: !upgradePreview || busy, invoke: () => run({ kind: 'upgrade' }) },
+      ] : [
+        { label: 'Display sRGB', pressed: (doc.blendSpace ?? 'display-srgb-v1') === 'display-srgb-v1', disabled: busy,
+          invoke: () => run({ kind: 'metadata', blendSpace: 'display-srgb-v1' }) },
+        { label: 'Linear sRGB', pressed: doc.blendSpace === 'linear-srgb-v1', disabled: busy,
+          invoke: () => run({ kind: 'metadata', blendSpace: 'linear-srgb-v1' }) },
+      ]),
+    ]} />
+    <ImageWorkspaceMenu label="Katman" items={[
+      { label: 'Yeni katman', disabled: busy, invoke: () => addWorkspaceLayer(false) },
+      { label: 'Yeni grup', disabled: busy, invoke: () => addWorkspaceLayer(true) },
+      { label: 'Maske paneli', disabled: !currentLayer, invoke: () => openPanel('mask') },
+    ]} />
+    <ImageWorkspaceMenu label="Seçim" items={[
+      { label: 'Tümünü seç', disabled: busy || !selection, invoke: () => selection?.selectAll() },
+      { label: 'Seçimi kaldır', disabled: busy || !selection?.hasSelection, invoke: () => selection?.deselect() },
+      { label: 'Seçimi tersine çevir', disabled: busy || !isF1, invoke: () => selection?.invert() },
+    ]} />
+    <ImageWorkspaceMenu label="Filtre" items={[
+      { label: 'Efektler paneli', disabled: !isF1 || !currentLayer, invoke: () => openPanel('effects') },
+    ]} />
+    {!binding && <ImageWorkspaceMenu label="Animasyon" items={[
+      { label: 'Sprite zaman çizelgesi', pressed: view === 'sprite', disabled: busy, invoke: () => switchView('sprite') },
+      { label: 'Yeni kare', disabled: busy, invoke: () => { switchView('sprite'); run({ kind: 'addFrame' }) } },
+    ]} />}
+    <ImageWorkspaceMenu label="Görünüm" items={[
+      { label: 'Tuvali sığdır', invoke: () => fitCanvas.current?.() },
+      { label: 'Cetveller', pressed: rulers, invoke: () => setRulers(value => !value) },
+      { label: 'Kılavuzlar', pressed: guides, invoke: () => setGuides(value => !value) },
+      { label: 'Izgara', pressed: snap.settings.grid.visible, invoke: () => snap.setGridVisible(!snap.settings.grid.visible) },
+      { label: 'Kılavuza yapış', pressed: snap.settings.targets.guides, disabled: busy,
+        invoke: () => snap.setTarget('guides', !snap.settings.targets.guides) },
+      { label: 'Izgaraya yapış', pressed: snap.settings.targets.grid, disabled: busy || !snap.settings.grid.visible,
+        invoke: () => snap.setTarget('grid', !snap.settings.targets.grid) },
+    ]} />
+    <span className={styles.grow} />
+    <button type="button" className={styles.inspectorToggle} ref={inspectorToggle} aria-expanded={inspector}
+      onClick={() => { setViewDraft(undefined); setInspector(!inspector) }}>Inspector</button>
+  </nav>
+
   return <section className={`${styles.workspace} ${assetWorkspace ? styles.embedded : ''}`} ref={root}
     role={assetWorkspace ? 'region' : 'dialog'} aria-modal={assetWorkspace ? undefined : true} aria-label="Texture Mode editor" tabIndex={-1}
     onKeyDown={event => {
@@ -395,78 +470,19 @@ export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onAp
       }
     }}>
     <div className={styles.editorContent} ref={content}>
-      <header className={styles.editorHeader}>
-        <div className={styles.brand}><span aria-hidden="true">C</span>Chorono</div>
-        <strong className={styles.editorTitle}>Image Editor</strong>
+      {assetWorkspace ? <header className={`${styles.editorHeader} ${styles.embeddedEditorHeader}`} aria-label="Texture çalışma çubuğu">
+        {workspaceCommands}
         <span className={styles.grow} />
-        <fieldset className={styles.viewGroup} aria-label="Image editor views" disabled={pending || gesture || loading}>
-          {(Object.keys(viewLabels) as WorkspaceView[]).filter(item => !binding || item === 'texture').map(item =>
-            <button key={item} type="button" aria-pressed={view === item} onClick={() => switchView(item)}>
-              <span aria-hidden="true">{item === 'image' ? '▧' : item === 'sprite' ? '▣' : '◇'}</span>{viewLabels[item]}</button>)}
-        </fieldset>
-        <ImageWorkspaceMenu label="Dışa aktar" className={styles.topExport} items={[
-          { label: 'PNG', disabled: busy, invoke: () => raster() },
-          { label: 'WebP', disabled: busy, invoke: () => raster(false, 'webp') },
-          ...(!binding ? [{ label: 'Sprite atlası', disabled: busy, invoke: () => raster(true) }] : []),
-        ]} />
-        {(editor || binding) && <button type="button" className={styles.primary} disabled={busy} onClick={apply}>{applyLabel}</button>}
-      </header>
-      <nav className={styles.menuBar} aria-label="Image Editor menüsü">
-        <button type="button" className={styles.backCommand} onClick={() => requestAction('close')}>{assetWorkspace ? 'Texture Edit' : 'Back'}</button>
-        <ImageWorkspaceMenu label="Dosya" items={[
-          ...(!binding ? [
-            { label: 'Yeni belge', disabled: busy, invoke: () => requestAction('new') },
-            { label: 'Kaynağı aç', disabled: busy, invoke: () => requestAction('open') },
-          ] : []),
-          { label: 'Import image', disabled: busy, invoke: () => imageInput.current?.click() },
-          { label: 'Kaynağı kaydet', disabled: busy, invoke: () => save() },
-        ]} />
-        <ImageWorkspaceMenu label="Düzen" items={[
-          { label: 'Undo', shortcut: '⌘Z', disabled: !store.canUndo || busy, invoke: () => { setViewDraft(undefined); store.undo() } },
-          { label: 'Redo', shortcut: '⇧⌘Z', disabled: !store.canRedo || busy, invoke: () => { setViewDraft(undefined); store.redo() } },
-        ]} />
-        <ImageWorkspaceMenu label="Görüntü" items={[
-          ...(!isF1 ? [
-            { label: 'F1 önizlemesi', pressed: upgradePreview, disabled: busy, invoke: () => preview(upgradePreview ? undefined : { kind: 'upgrade' }) },
-            { label: 'F1 profiline geç', disabled: !upgradePreview || busy, invoke: () => run({ kind: 'upgrade' }) },
-          ] : [
-            { label: 'Display sRGB', pressed: (doc.blendSpace ?? 'display-srgb-v1') === 'display-srgb-v1', disabled: busy,
-              invoke: () => run({ kind: 'metadata', blendSpace: 'display-srgb-v1' }) },
-            { label: 'Linear sRGB', pressed: doc.blendSpace === 'linear-srgb-v1', disabled: busy,
-              invoke: () => run({ kind: 'metadata', blendSpace: 'linear-srgb-v1' }) },
-          ]),
-        ]} />
-        <ImageWorkspaceMenu label="Katman" items={[
-          { label: 'Yeni katman', disabled: busy, invoke: () => addWorkspaceLayer(false) },
-          { label: 'Yeni grup', disabled: busy, invoke: () => addWorkspaceLayer(true) },
-          { label: 'Maske paneli', disabled: !currentLayer, invoke: () => openPanel('mask') },
-        ]} />
-        <ImageWorkspaceMenu label="Seçim" items={[
-          { label: 'Tümünü seç', disabled: busy || !selection, invoke: () => selection?.selectAll() },
-          { label: 'Seçimi kaldır', disabled: busy || !selection?.hasSelection, invoke: () => selection?.deselect() },
-          { label: 'Seçimi tersine çevir', disabled: busy || !isF1, invoke: () => selection?.invert() },
-        ]} />
-        <ImageWorkspaceMenu label="Filtre" items={[
-          { label: 'Efektler paneli', disabled: !isF1 || !currentLayer, invoke: () => openPanel('effects') },
-        ]} />
-        {!binding && <ImageWorkspaceMenu label="Animasyon" items={[
-          { label: 'Sprite zaman çizelgesi', pressed: view === 'sprite', disabled: busy, invoke: () => switchView('sprite') },
-          { label: 'Yeni kare', disabled: busy, invoke: () => { switchView('sprite'); run({ kind: 'addFrame' }) } },
-        ]} />}
-        <ImageWorkspaceMenu label="Görünüm" items={[
-          { label: 'Tuvali sığdır', invoke: () => fitCanvas.current?.() },
-          { label: 'Cetveller', pressed: rulers, invoke: () => setRulers(value => !value) },
-          { label: 'Kılavuzlar', pressed: guides, invoke: () => setGuides(value => !value) },
-          { label: 'Izgara', pressed: snap.settings.grid.visible, invoke: () => snap.setGridVisible(!snap.settings.grid.visible) },
-          { label: 'Kılavuza yapış', pressed: snap.settings.targets.guides, disabled: busy,
-            invoke: () => snap.setTarget('guides', !snap.settings.targets.guides) },
-          { label: 'Izgaraya yapış', pressed: snap.settings.targets.grid, disabled: busy || !snap.settings.grid.visible,
-            invoke: () => snap.setTarget('grid', !snap.settings.targets.grid) },
-        ]} />
-        <span className={styles.grow} />
-        <button type="button" className={styles.inspectorToggle} ref={inspectorToggle} aria-expanded={inspector}
-          onClick={() => { setViewDraft(undefined); setInspector(!inspector) }}>Inspector</button>
-      </nav>
+        {viewControls}
+      </header> : <>
+        <header className={styles.editorHeader}>
+          <div className={styles.brand}><span aria-hidden="true">C</span>Chorono</div>
+          <strong className={styles.editorTitle}>Image Editor</strong>
+          <span className={styles.grow} />
+          {viewControls}
+        </header>
+        {workspaceCommands}
+      </>}
       <fieldset className={`${styles.tools} ${styles.optionsBar}`} disabled={busy}>
         <ImageToolSettings tool={tool} brush={brush} onBrush={setBrush} tolerance={tolerance} onTolerance={setTolerance}
           wandSoftness={wandSoftness} onWandSoftness={setWandSoftness} wandConnectivity={wandConnectivity}

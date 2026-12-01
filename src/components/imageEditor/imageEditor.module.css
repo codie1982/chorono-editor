@@ -67,6 +67,9 @@
   display: flex; align-items: center; gap: 8px; min-width: 0; border-bottom: 1px solid var(--ie-border); background: var(--ie-panel);
 }
 .editorHeader { min-height: 44px; padding: 5px 12px; }
+.editorActions { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.embeddedEditorHeader { position: relative; z-index: 23; min-height: 38px; padding: 4px 8px; flex-wrap: wrap; }
+.embeddedEditorHeader .menuBar { min-height: 27px; padding-inline: 0; border: 0; background: transparent; }
 .brand { display: flex; gap: 9px; align-items: center; font-size: 14px; font-weight: 700; }
 .brand > span { display: grid; place-items: center; width: 26px; height: 27px; border: 1px solid #78a9f8; border-radius: 5px; background: #2460c7; color: white; }
 .editorTitle, .topExport { margin-inline-start: 2px; padding-inline-start: 9px; border-inline-start: 1px solid var(--ie-border); font-weight: 500; white-space: nowrap; }
@@ -317,6 +320,7 @@
 }
 @media (max-width: 550px) {
   .editorHeader { flex-wrap: wrap; }
+  .editorActions { flex-wrap: wrap; gap: 5px; }
   .optionsBar { grid-template-columns: minmax(0, 1fr); }
   .editorTitle, .documentProfile, .viewStatus, .targetLabel { display: none; }
   .editorHeader .brand { font-size: 12px; }

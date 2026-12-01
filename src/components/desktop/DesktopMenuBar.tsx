@@ -52,10 +52,12 @@ export function desktopCreateSections(add: (type: string) => void): ToolbarMenuS
 
 /** Visible Electron command bar. It consumes editor callbacks and gives live
  * detail workspaces slots for their own history, tools and panel commands. */
-export function DesktopMenuBar({ file, edit, create, tools, windows, detailOpen, modelDetail, compositionOpen, onShowDocs, projectItems, viewportItems, viewportLabel, importItems }: {
+export function DesktopMenuBar({ file, edit, create, tools, windows, detailOpen, modelDetail, textureDetail, compositionOpen, onShowDocs, projectItems, viewportItems, viewportLabel, importItems }: {
   file: ComponentProps<typeof FileMenu>; edit: readonly MenuActionItem[]; create: readonly ToolbarMenuSection[]
   viewportItems: readonly MenuActionItem[]; viewportLabel: string; projectItems: readonly MenuActionItem[]; tools: readonly MenuActionItem[]; windows: readonly ToolbarMenuSection[]; detailOpen: boolean; modelDetail?: boolean; compositionOpen: boolean; onShowDocs(): void
   importItems?: readonly MenuActionItem[]
+  /** The embedded image document supplies its own commands. Help stays global. */
+  textureDetail?: boolean
 }) {
   const action = editorMenuAction
   const available = (label: string, run?: () => void) => run ? [action(label, run)] : []
@@ -74,17 +76,19 @@ export function DesktopMenuBar({ file, edit, create, tools, windows, detailOpen,
     { label: 'Export', items: compositionOpen ? exportMenuItems(file) : [] },
   ]
   return <nav aria-label="Application menu" className="desktop-menu-bar">
-    {modelDetail ? scoped('File', []) : <DropdownButton label="File" appearance="desktop-menu" disabled={detailOpen} sections={fileSections.map(section => ({
-      ...section, items: section.items.map(item => ({
-        ...item, icon: <WelcomeIcon name={fileIcons[item.label] ?? 'file'} size={16} />,
-      })),
-    }))} />}
-    {menu('Edit', edit)}
-    {scoped('Create', create)}
-    {menu('Tools', tools)}
-    {modelDetail && (['Views', 'Modifiers', 'Animation', 'Graph Editors', 'Rendering'] as const).map(name =>
-      <div key={name} className="flex">{scoped(name, [])}</div>)}
-    {scoped('Window', windows)}
+    {!textureDetail && <>
+      {modelDetail ? scoped('File', []) : <DropdownButton label="File" appearance="desktop-menu" disabled={detailOpen} sections={fileSections.map(section => ({
+        ...section, items: section.items.map(item => ({
+          ...item, icon: <WelcomeIcon name={fileIcons[item.label] ?? 'file'} size={16} />,
+        })),
+      }))} />}
+      {menu('Edit', edit)}
+      {scoped('Create', create)}
+      {menu('Tools', tools)}
+      {modelDetail && (['Views', 'Modifiers', 'Animation', 'Graph Editors', 'Rendering'] as const).map(name =>
+        <div key={name} className="flex">{scoped(name, [])}</div>)}
+      {scoped('Window', windows)}
+    </>}
     <DropdownButton label="Help" appearance="desktop-menu" sections={[{ label: 'Help', items: [
       action('Helper Docs', onShowDocs),
       action('Keyboard Shortcuts…', file.onShowShortcuts),
