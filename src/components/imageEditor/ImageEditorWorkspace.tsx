@@ -21,7 +21,6 @@ import { ImageCanvas, type ImageTool, type ImageBrushSettings, type ImageClipboa
 import { ImageLayerPanel, type ImageCommand } from './ImageLayerPanel'
 import { ImageFrames } from './ImageFrames'
 import { ImageToolRail, ImageToolSettings, imageToolShortcuts } from './ImageWorkspaceTools'
-import { ImageRepeatPreview } from './ImageRepeatPreview'
 import styles from './imageEditor.module.css'
 
 /** A single-frame consumer borrows composited draft pixels and adopts the
@@ -430,8 +429,8 @@ export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onAp
             maskView={maskView} onBusy={setGesture} onError={report} uvGuide={showGuide ? binding?.uvGuide : undefined}
             onComposite={!loading && (binding?.onComposite || showRepeat) ? onComposite : undefined} clipboardShortcut={clipboardShortcut}
             onSelectionControls={setSelection} previewDocument={previewDocument} sourcesReady={ready} sample={sample}
+            repeat={showRepeat} repeatFrame={repeatFrame}
             disabled={pending || !ready || playing || activeDialog || !!previewDocument} />
-          {showRepeat && <div className={styles.repeatPreview}><ImageRepeatPreview frame={repeatFrame} /></div>}
         </section>
         <div className={`${styles.dock} ${inspector ? styles.dockOpen : ''}`} ref={dock}>
           <ImageLayerPanel document={doc} selected={selected} frame={frame} images={images} onSelect={pickLayer} target={target}

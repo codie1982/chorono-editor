@@ -16,6 +16,7 @@ import { renderSurfacePool } from '@/lib/render/resources/CanvasSurfacePool'
 import { canvasPointerWorld } from '../canvas/interactions/canvasCoordinates'
 import { ImageViewportGrid } from './ImageViewportGrid'
 import { ImageCanvasRulers } from './ImageCanvasRulers'
+import { ImageRepeatPreview } from './ImageRepeatPreview'
 import styles from './imageEditor.module.css'
 export interface ImageBrushSettings { size:number;opacity:number;flow:number;hardness:number;color:string }
 export type ImageTool='brush'|'erase'|'move'|'pan'|'select'|'ellipse'|'lasso'|'polygon'|'wand'|'flood'|'pixels'
@@ -60,13 +61,16 @@ interface ImageCanvasProps {
   clipboardShortcut: Ref<ImageClipboardShortcut>; uvGuide?: string; onComposite?(canvas: HTMLCanvasElement): void
   disabled?: boolean; sourcesReady?:boolean; previewDocument?: LayeredImageDocument; onSelectionControls?(value: ImageSelectionControls | null): void
   sample?: ImageViewportSample
+  repeat?: boolean
+  repeatFrame?: { canvas: HTMLCanvasElement } | null
 }
 /** One pointer capture owns a transient recipe/move preview. Commit is one
  * source command on pointer-up; Escape/cancel/source changes discard it. Draw
  * is RAF-coalesced, independent of event frequency and ordinary scene history.
  * Native painting stays fixed-resolution; pan/zoom changes only CSS inspection. */
 export function ImageCanvas({store,frame,selected,target,tool,brush,tolerance,wandSoftness=0,wandConnectivity=4,pixelExact=false,
-  snap,images,zoom,onZoom,onion,maskView,onBusy,onError,clipboardShortcut,uvGuide,onComposite,disabled=false,sourcesReady=true,previewDocument,onSelectionControls,sample}:ImageCanvasProps){
+  snap,images,zoom,onZoom,onion,maskView,onBusy,onError,clipboardShortcut,uvGuide,onComposite,disabled=false,sourcesReady=true,
+  previewDocument,onSelectionControls,sample,repeat=false,repeatFrame=null}:ImageCanvasProps){
   const canvas=useRef<HTMLCanvasElement>(null),composite=useRef<HTMLCanvasElement|null>(null),gesture=useRef<Gesture|null>(null),raf=useRef<number|null>(null)
   const selectionOverlay=useRef<HTMLCanvasElement>(null)
   const coverageIds=useRef(new WeakMap<ImageCoverage,string>())
@@ -106,7 +110,8 @@ export function ImageCanvas({store,frame,selected,target,tool,brush,tolerance,wa
   const fit=()=>{
     if(!viewport)return
     viewport.scrollTo(0,0)
-    onZoom(Math.max(.125,Math.min(4,(viewport.clientWidth-96)/document.width,(viewport.clientHeight-96)/document.height)))
+    const tiles=repeat?3:1
+    onZoom(Math.max(.125,Math.min(4,(viewport.clientWidth-96)/(document.width*tiles),(viewport.clientHeight-96)/(document.height*tiles))))
   }
   useEffect(()=>{
     fit()
@@ -114,6 +119,10 @@ export function ImageCanvas({store,frame,selected,target,tool,brush,tolerance,wa
     setQuickMask(false)
     setPolygon([])
   },[document.id,viewport])
+  useEffect(()=>{
+    if(!viewport||!repeat)return
+    viewport.scrollTo((viewport.scrollWidth-viewport.clientWidth)/2,(viewport.scrollHeight-viewport.clientHeight)/2)
+  },[viewport,repeat,zoom])
   useEffect(()=>{if(tool!=='polygon')setPolygon([])},[tool])
   const raster=document.layers.find(layer=>layer.id===selected)
   const clipboardTarget=!quickMask&&target==='paint'&&raster?.kind==='raster'&&raster.visible&&!raster.locked
@@ -553,7 +562,11 @@ export function ImageCanvas({store,frame,selected,target,tool,brush,tolerance,wa
       e.preventDefault();e.stopPropagation();const step=e.shiftKey?10:1;movePixels({x:e.key==='ArrowLeft'?-step:e.key==='ArrowRight'?step:0,y:e.key==='ArrowUp'?-step:e.key==='ArrowDown'?step:0},e.altKey)
     }
   }}>
-    <div className={styles.canvasArea}><div className={styles.canvasWrap} style={{width:document.width*zoom,height:document.height*zoom}}>
+    <div className={styles.canvasArea}>
+      <div className={repeat?styles.repeatGrid:undefined}
+        style={repeat?{width:document.width*zoom*3,height:document.height*zoom*3}:undefined}>
+      {repeat&&<ImageRepeatPreview frame={repeatFrame}/>}
+      <div className={styles.canvasWrap} style={{width:document.width*zoom,height:document.height*zoom}}>
       <canvas ref={canvas} className={styles.canvas} width={document.width} height={document.height} style={{width:document.width*zoom,height:document.height*zoom,cursor:sample?'crosshair':tool==='pan'?'grab':tool==='move'||tool==='pixels'?'move':'crosshair'}}
         tabIndex={0} aria-label="Image painting canvas"
         onPointerDown={e=>{
@@ -620,7 +633,7 @@ export function ImageCanvas({store,frame,selected,target,tool,brush,tolerance,wa
             :outline&&<rect x={outline.x} y={outline.y} width={outline.width} height={outline.height} vectorEffect="non-scaling-stroke"/>}
         </g>
       </svg>}
-    </div></div>
+    </div></div></div>
     {transforming&&transform&&<div className={`${styles.tools} ${styles.canvasTools}`} role="group" aria-label="Transform selected pixels">
       <label>Rotation °<input type="number" aria-label="Pixel rotation" min={-360} max={360} step={1}
         autoFocus value={transform.rotation} onChange={event=>setTransform({...transform,rotation:event.target.value})}/></label>

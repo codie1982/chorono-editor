@@ -170,18 +170,9 @@
 .canvasTools { position: sticky; z-index: 16; bottom: 0; left: 28px; width: fit-content; max-width: calc(100% - 38px); margin: 0 10px 10px auto; border: 1px solid var(--ie-border); border-radius: 6px; }
 .viewportFrame { position: relative; isolation: isolate; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); min-width: 0; min-height: 0; overflow: hidden; }
 .uvGuide { width: 100%; height: 100%; overflow: hidden; }
-.repeatPreview {
-  position: absolute;
-  inset: 28px 12px auto auto;
-  z-index: 3;
-  padding: 4px;
-  border: 1px solid var(--ie-border);
-  background: var(--ie-panel);
-  box-shadow: 0 5px 15px #0006;
-  pointer-events: none;
-  max-width: min(48%, 220px);
-}
-.repeatCanvas { display: block; max-width: 100%; height: auto; image-rendering: pixelated; }
+.repeatGrid { position: relative; flex-shrink: 0; display: grid; grid-template: repeat(3, 1fr) / repeat(3, 1fr); }
+.repeatGrid > .canvasWrap { grid-area: 2 / 2; }
+.repeatCanvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; image-rendering: pixelated; pointer-events: none; }
 .frames { display: flex; gap: 8px; padding: 7px 12px; overflow-x: auto; align-items: center; min-height: 73px; border-top: 1px solid var(--ie-border); background: var(--ie-panel); }
 .frames button { min-width: 64px; flex-shrink: 0; }
 .frames canvas { display: block; width: 48px; height: 40px; object-fit: contain; background: var(--ie-viewport); margin: auto; }
