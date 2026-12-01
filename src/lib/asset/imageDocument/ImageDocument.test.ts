@@ -121,7 +121,7 @@ describe('layered image document source',()=>{
     expect(doc.layers[0].mask!.base).toBe(reference)
     assertEditableImages(applied.assets)
   })
-  it('rebinds one Mesh2D texture copy, preserving its placement and all other references',()=>{
+  it('publishes a scoped Mesh2D copy or updates the shared asset with stable bindings',()=>{
     const mesh=setMesh2DTextureTransform(setMesh2DTexture(newStructuredGridMesh2DLayer(),bitmap.id,'nearest'),{offsetX:12})
     const other=setMesh2DTexture(newStructuredGridMesh2DLayer(),bitmap.id)
     const scene={...emptyScene(),layers:[mesh,other],assets:[bitmap]}
@@ -135,5 +135,12 @@ describe('layered image document source',()=>{
     expect(copy.command.undo(next)).toBe(scene)
     expect(()=>makeApplyImageDocumentCmd(scene,doc,[],'blob:mesh-copy',32,
       {meshTexture:{layerId:mesh.id,expectedAssetId:'wrong'}})).toThrow(/Mesh2D/)
+    const shared=makeApplyImageDocumentCmd(scene,doc,[],'blob:shared-texture',32,{replaceId:bitmap.id})
+    const updated=shared.command.execute(scene)
+    expect(shared.assetId).toBe(bitmap.id)
+    expect(updated.assets.find(asset=>asset.id===bitmap.id)).toMatchObject({url:'blob:shared-texture',editableImage:doc})
+    expect(updated.layers[0]).toBe(mesh)
+    expect(updated.layers[1]).toBe(other)
+    expect(shared.command.undo(updated).assets[0]).toBe(bitmap)
   })
 })
