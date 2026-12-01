@@ -31,6 +31,8 @@ uygulama başlığındadır. Altındaki Texture çubuğu, belge menülerini,
 Görsel/Sprite/Doku sekmelerini ve çıktı komutlarını bir araya getirir.
 **Belge** menüsü kaynak işlemleriyle Undo/Redo'yu içerir. **Kütüphaneye dön**
 aynı taslak korumasını kullanır.
+Tek başlık düzeni `800b3587` paketinde doğrulandı. Birleşik 5.152 test ve
+paketli Texture Home ile Base Color/UV/UDIM kontrolleri geçti.
 
 Araç grubunu sağ tık veya Aşağı ok açar. Space sürükleme sırasında kaydırır,
 Alt ile fırça üzerinde tıklamak renk örnekler. Sprite tablosunda hücre
