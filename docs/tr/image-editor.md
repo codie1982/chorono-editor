@@ -3,8 +3,9 @@
 ## v0.6.0 Texture F1 · Float SDR görüntü belgesi
 
 Texture Edit kütüphanesi ortak Görsel, Sprite ve Doku görünümünü açar. Sprite
-görünümü kare şeridini, Doku görünümü merkez hücreyle hizalı 3×3 önizlemeyi
-sunar. Mesh2D Inspector, bağlı resim için editörü açabilir. Apply yeni varlık
+görünümü kare şeridini, Doku görünümü ortası düzenlenebilir 3×3 önizlemeyi
+sunar. Sekiz komşu karo birleşik kareyi gösterir. Mesh2D Inspector, bağlı resim
+için editörü açabilir. Apply yeni varlık
 oluşturabilir, paylaşılan varlığı güncelleyebilir veya kopyayı yalnız seçili
 mesh'e bağlayabilir. 3D Base Color ve UV/UDIM kendi tek kare kopya komutlarını
 kullanır ve işi başlatmadan önce ve tamamladıktan sonra hedefi doğrular.
@@ -23,6 +24,14 @@ Eski katman, kare, işlem ve varlık kimlikleri sürer.
   kullanılır. Gruplar izole birleşir. Blend seçimi hem blend denkleminin hem
   source-over'un uzayıdır. Tuval Y aşağı, merkez `(x+.5,y+.5)`, pozitif yön
   saat yönünde, blur ve feather uzaklığı belge px birimindedir.
+- **Levels.** Master düzeltme R/G/B düzeltmesinden önce çalışır. Efektin
+  girişindeki SDR baytlar 256 alfa ağırlıklı histogram kutusuna yazılır.
+  Master histogramı ağırlığı üç kanala böler. Master damlalık düz RGB
+  ortalamasını, kanal damlalığı kendi baytını kullanır. Auto %1 ve %99
+  yüzdeliklerini giriş uçlarına yazar. Gri damlalık normalize `x` için
+  `gamma=ln(x)/ln(.5)` uygular. Sıralama veya gamma sınırı ihlalinde
+  mevcut ayar korunur. Motion örnek sayısı açık değer girilene kadar
+  `max(2,ceil(L)+1)` ile türetilir.
 - **Yaşam döngüsü.** `ImageDocumentRenderer` v5 görünümü için 256×256
   çıktı bölgeli CPU işine bağlanır. Filtre halosunun sınırı belgeye aittir.
   Görünüm en son bekleyen isteği korur ve kapanış/eski kimlikte işi iptal eder.
@@ -65,7 +74,33 @@ maskesi, Curves, ayar katmanları ve metin/stil ile izlenir. F3, [v0.8.0 ana
 planında](plans/v0.8.0-master-plan.md) ICC/HDR, ileri maske, metin ve tile/GPU
 işleriyle yer alır. F1 scene oynatımı standart düzleştirilmiş asset'i kullanır.
 
-28 Kasım 2026 · **Bağımsız Texture Mode araçları `codex/editor-v0.6.2`
+### F1 kabul kaydı · 1 Aralık 2026
+
+Paketlenen uygulama adayı `7b95455a`, `codex/editor-v0.6.0-texture-f1`.
+Birleşik Vitest koşusu `npm test -- --maxWorkers=3` ile 717 dosyada
+5.152 test geçti. Üretim Next derlemesi, MCP paketi ve yerel arm64 Electron
+paketlemesi tamamlandı.
+
+- Chrome Texture fixture'ında 15 piksel kontrolü ve 2048² worker iptali
+  geçti. İptal sonrası bütçe farkı 0 bayt, kalan Texture worker sayısı 0.
+  Eski maskeler, piksel taşıma, v5 Exposure ve PNG–atlas kare ofsetleri
+  karşılaştırıldı. 1440×900, 1280×800 ve 820×560 ölçülerinde klavye odağı
+  ve görünüm geçişi incelendi. Merkez karoya uygulanan fırçanın sekiz
+  komşu karo pikseli, Levels Auto ve gri damlalık pikselleri doğrulandı.
+- Mesh2D yayınlama testi kopyada hedef mesh'in yerleşim ve örneklemesini,
+  geometri ve UV referansını ve diğer mesh'in özgün varlığa bağını
+  doğruladı. Paylaşılan güncellemede iki mesh aynı varlık kimliğini korudu.
+- Genel `npm run desktop:smoke` koşusu geçti. Masaüstü 3D/UV kontrolleri,
+  proje klasörü kaydetme ve portable yeniden açma doğrulandı.
+- Paketli `--texture-home --screenshot` kütüphane, taslak koruması, Apply,
+  varlığa çift tıklama, Levels doğrulaması ve tek Undo'yu doğruladı.
+  `--texture-bindings --screenshot`
+  canlı fırça önizlemesini, atamaya özel kopyayı, portable yeniden açmayı,
+  UV dikişindeki iki UDIM tile'ını ve GLB piksellerini doğruladı.
+
+## Önceki üretim profili · 28 Kasım 2026
+
+**Bağımsız Texture Mode araçları `codex/editor-v0.6.2`
 entegrasyon dalına aittir.** Model ve UV bağlantısının teslim sırası
 [v0.6.0 ana planı](plans/v0.6.0-master-plan.md) ve
 [UV/Texture planıyla](plans/uv-channel-texture-plan.md) birlikte yürütülür.
