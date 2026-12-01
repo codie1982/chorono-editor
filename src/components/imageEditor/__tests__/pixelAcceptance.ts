@@ -1,6 +1,9 @@
 import { ImageDocumentRenderer,newImageDocument,editImageDocument,imageId,imagePixelMoveEdit,ImageDocumentStore,type LayeredImageDocument,type ImageOperation,type ImageFill } from '@/lib/asset/imageDocument'
 import { acquireImageDocumentRaster } from '@/lib/asset/imageDocument/output'
 import { createImageEffect } from '@/lib/asset/imageDocument/f1/effects'
+import { withFloatImage } from '@/lib/asset/imageDocument/f1/FloatImagePresentation'
+import { renderSurfacePool } from '@/lib/render/resources/CanvasSurfacePool'
+import { editorResourceBudget } from '@/lib/resources/budget'
 
 /** Real native Canvas checks for the private browser acceptance entry. Runs
  * shared production recipes/compositor/encoder, comparing interior pixels with
@@ -74,5 +77,17 @@ export async function imagePixelAcceptance():Promise<string[]> {
         'v5 PNG atlas matches worker preview and uses explicit cell offsets')
     }finally{bitmap.close()}
   }finally{floatAtlas.release();canvas.width=canvas.height=1}
+  const large=op(newImageDocument(2048,2048,'Cancellation probe'),fill('#805020'))
+  const baseline=editorResourceBudget.getSnapshot()
+  const abort=new AbortController()
+  const pending=withFloatImage(large,large.frames[0],new Map(),renderSurfacePool,{kind:'composite'},()=>true,abort.signal)
+  const settled=pending.then(()=>false,(error:unknown)=>error instanceof Error&&error.name==='AbortError')
+  await Promise.resolve() // Let the queue admit and post the work before cancelling it.
+  const active=editorResourceBudget.getSnapshot()
+  abort.abort()
+  const cancelled=await settled,ended=editorResourceBudget.getSnapshot()
+  const delta=ended.chargedBytes-baseline.chargedBytes
+  expect(cancelled&&active.protectedBytes>baseline.protectedBytes&&delta===0&&ended.entries===baseline.entries,
+    `active 2048² worker cancelled with ${delta} bytes remaining above budget baseline`)
   return checks
 }
