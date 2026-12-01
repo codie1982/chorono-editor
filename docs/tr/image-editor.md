@@ -17,6 +17,8 @@ Eski katman, kare, işlem ve varlık kimlikleri sürer.
 
 ### Prototip yerleşimi
 
+Tasarım referansı `Chorono_Image_Editor_Prototype.html`, SHA-256
+`7c4236656c691c616d7e19aa6df70964317479dc3085b0d415b53cf7ee835377`.
 Image Editor başlığının altında Dosya–Görünüm komut satırı ve etkin aracın
 seçenekleri bulunur. Gruplu araç sütunu soldadır. Ortadaki belge sekmesini
 cetvelli tuval ve görünüm seçenekleri izler. Sağda Renk/Palet/Gezgin,
@@ -30,6 +32,15 @@ seçmek etkin kare ve katmanı değiştirir. Dolu hücre, kaynak cel'inde kayıt
 işlem bulunduğunu gösterir. Kanallar yalnız tuval görünümünü değiştirir.
 Gezgin, 3D ve çıktı hattı temiz RGBA birleşimini kullanır. Prototipteki
 Yollar bölümü F1'de etkin seçime bağlanır.
+
+Arayüz adayı `611b60dd`, prototipin örnek katman ve kareleriyle 1440×900,
+1280×800 ve 820×560 ölçülerinde karşılaştırıldı. Chrome'da sol araç sütunu,
+sağ panel sırası, renk gradyanı, Alt araçlar klavye akışı, Palet, Alfa
+görünümü, Sprite hücre seçimi, 3×3 tekrar ve menüden Undo doğrulandı.
+Üretim derlemesi, MCP derlemesi ve 5.152 test geçti. Paketli arm64 Electron'da
+`desktop:smoke`, `--texture-home --screenshot` ve
+`--texture-bindings --screenshot` geçti. Ev ekranının testi Levels
+damlalığından sonra Düzen menüsündeki Undo'yu da kapsar.
 
 - **Kaynak.** `ImageDocumentStore` düzenleme ve Undo sahibidir.
   `sourceReferences` katman/cel görüntülerini ve R8 maske/kapsama asset
