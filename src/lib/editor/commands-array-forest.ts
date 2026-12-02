@@ -23,12 +23,13 @@ export type { ArrayForestOptions, ArrayForestPlan, ArrayForestSummary, ArrayFore
  */
 export function prepareArrayForest(base: ChronoScene, options: ArrayForestOptions): ArrayForestPlan {
   validateSettings(options)
-  const settings = structuredClone(options.settings), owned = { ...options, settings }
+  const settings = structuredClone(options.settings), owned = { ...options, settings, mirrorAxes: structuredClone(options.mirrorAxes) }
   const { roots, layers } = resolveCloneForest(base, { sourceIds: options.sourceIds, mode: settings.cloneMode })
   assertCloneModeCapability(base, layers, settings.cloneMode)
-  const ids = new Set(layers.map(layer => layer.id)), total = countArrayInstances(settings)
-  const newCount = total - (settings.sourcePolicy === 'include-source' ? 1 : 0)
-  const timelines = new Set(base.timelines.map(timeline => timeline.id))
+  const ids = new Set(layers.map(layer => layer.id)), total = owned.mirrorAxes ? owned.mirrorAxes.length + 1 : countArrayInstances(settings)
+  const newCount = total - (owned.mirrorAxes || settings.sourcePolicy === 'include-source' ? 1 : 0)
+  const timelines = new Set(options.timelineIds ?? base.timelines.map(timeline => timeline.id))
+  if (options.timelineIds?.some(id => !base.timelines.some(timeline => timeline.id === id))) throw new Error('A requested array timeline no longer exists.')
   const guard = cloneForestSourceGuard(base, layers, timelines)
   const index = new LayerIndex(base.layers), projectionRecords = new Map<string, typeof layers[number]>()
   const retainChain = (id: string) => {
@@ -52,7 +53,7 @@ export function prepareArrayForest(base: ChronoScene, options: ArrayForestOption
   }
   let sourceKeys = 0
   const sourceTracks: { durationMs: number; track: ChronoScene['timelines'][number]['tracks'][number] }[] = []
-  for (const timeline of base.timelines) for (const track of timeline.tracks) {
+  for (const timeline of base.timelines.filter(item => timelines.has(item.id))) for (const track of timeline.tracks) {
     const parsed = parseTrackTarget(track.target)
     if (parsed?.entityType === 'layer' && ids.has(parsed.entityId)) {
       sourceKeys += track.keyframes.length; sourceTracks.push({ track, durationMs: timeline.durationMs })
@@ -82,8 +83,8 @@ export function prepareArrayForest(base: ChronoScene, options: ArrayForestOption
       if (!newCount) throw new Error('This array creates no new occurrences.')
       if (!command) {
         const prepared = prepareCloneForest(base, { sourceIds: roots.map(root => root.id), mode: settings.cloneMode,
-          duplicateAnimation: settings.duplicateAnimation, count: newCount }).atPlacements(solved.occurrences.map(occurrence => occurrence.placement))
-        command = { ...prepared, execute: current => { assertCurrent(current); return prepared.execute(current) } }
+          duplicateAnimation: settings.duplicateAnimation, timelineIds: Array.from(timelines), count: newCount }).atPlacements(solved.occurrences.map(occurrence => occurrence.placement))
+        command = { ...prepared, label: owned.mirrorAxes ? 'Mirror selection' : prepared.label, execute: current => { assertCurrent(current); return prepared.execute(current) } }
       }
       return command
     } }
@@ -94,6 +95,9 @@ export function prepareArrayForest(base: ChronoScene, options: ArrayForestOption
  * Existing legacy solver contracts remain unchanged for older single-root callers. */
 function validateSettings(options: ArrayForestOptions): void {
   const settings = options.settings
+  if (options.mirrorAxes && (!options.mirrorAxes.length || options.mirrorAxes.length > 8 ||
+      options.mirrorAxes.some(axis => !Number.isFinite(axis.x) || !Number.isFinite(axis.y) || !['x', 'y'].includes(axis.axis))))
+    throw new Error('Use one to eight finite mirror origins.')
   if (!Number.isFinite(options.timeMs) || options.timeMs < 0) throw new Error('Array authoring time must be finite non-negative milliseconds.')
   if (!['world', 'parent', 'local'].includes(settings.space) || !['include-source', 'clone-source-too'].includes(settings.sourcePolicy)
       || !['incremental', 'total'].includes(settings.transformMode) || !['copy', 'instance'].includes(settings.cloneMode)) throw new Error('Unsupported array coordinate, source or clone policy.')

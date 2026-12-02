@@ -11,6 +11,7 @@ export const documentationPages = {
   'editor/3d': '3D Modeling and project scenes',
   'editor/3d#use-3d-inside-a-2d-composition': '3D box layers and picture sources',
   'editor/3d/modeling': '3D Modeling tools and viewport layouts',
+  'editor/3d/modeling#select-mesh-components': '3D mesh component selection',
   'editor/3d/modeling#set-up-cameras-and-lights': '3D cameras and lights',
   'editor/3d/uv': '3D UV editing and unwrapping',
   'editor/3d/uv#check-and-pack-the-layout': '3D UV quality and UDIM packing',
@@ -111,14 +112,16 @@ export const documentationPages = {
 
 export type DocumentationTopic = keyof typeof documentationPages
 
-/** Return a stable production guide URL with editor Help attribution.
- * URL handles fragment topics so campaign parameters precede the heading hash.
- * This performs no network request or editor state mutation. */
-export function documentationUrl(topic: DocumentationTopic): string {
-  const url = new URL(topic, 'https://www.chorono.com/docs/')
+/** Tag a catalog topic or an already validated absolute documentation URL.
+ * Catalog guides retain the editor Help campaign. Release links retain their
+ * destination parameters and fragment. The supplied URL is never mutated. */
+export function documentationUrl(target: DocumentationTopic | URL): string {
+  const url = new URL(target, 'https://www.chorono.com/docs/')
   url.searchParams.set('utm_source', 'chorono_editor')
-  url.searchParams.set('utm_medium', 'referral')
-  url.searchParams.set('utm_campaign', 'editor_help')
+  if (typeof target === 'string') {
+    url.searchParams.set('utm_medium', 'referral')
+    url.searchParams.set('utm_campaign', 'editor_help')
+  }
   return url.toString()
 }
 

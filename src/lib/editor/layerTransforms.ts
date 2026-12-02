@@ -7,12 +7,13 @@
 // the pivot the user can see). Flip is a sign change on scaleX/Y — which is
 // what every other tool does, so muscle memory carries over.
 
-import type { Layer } from '../types'
+import type { ChronoScene, Layer, Transform } from '../types'
 import { reanchorTransform } from '../canvas/math/anchorMath'
 import { computeSplineBounds } from '../spline/geometry/computeSplineBounds'
 import { computePathBounds } from '../geometry/computePathBounds'
 import { bezierPathToPathDefinition } from '../path/bezierToPathDefinition'
 import { measureTextLayout } from '../text/measureText'
+import { hasTransformDriver } from '../scene/properties/hasTransformDriver'
 
 /** Rotate 90° clockwise (positive direction in screen coordinates). */
 export function rotate90CW(layer: Layer): Layer {
@@ -47,6 +48,28 @@ export function centerOrigin(layer: Layer): Layer {
   const center = layerGeometryCenter(layer)
   if (!center) return layer
   return withTransform(layer, (transform) => reanchorTransform(transform, center.x, center.y))
+}
+
+/** Keep a centered origin at half the new local size without shifting the
+ * resized artwork. Custom origins and driven transforms keep their source
+ * pivot. Transform keys are safe when only position is animated and
+ * reanchoring needs no position adjustment. Input poses are parent-local. */
+export function resizeCenteredOrigin(scene: ChronoScene, layer: Layer, size: NonNullable<Layer['size']>,
+  transform: Transform = layer.transform): Transform {
+  const previous = layer.size
+  const epsilon = 1e-8
+  if (!previous || size.width === previous.width && size.height === previous.height ||
+      Math.abs(transform.anchorX - previous.width / 2) > epsilon ||
+      Math.abs(transform.anchorY - previous.height / 2) > epsilon ||
+      hasTransformDriver(scene, layer)) return transform
+
+  const centered = reanchorTransform(transform, size.width / 2, size.height / 2)
+  const compensatesPosition = Math.abs(centered.x - transform.x) > epsilon || Math.abs(centered.y - transform.y) > epsilon
+  const prefix = `layers.${layer.id}.transform.`
+  const keyed = scene.timelines.some(timeline => timeline.tracks.some(track =>
+    track.keyframes.length && track.target.startsWith(prefix) &&
+    (compensatesPosition || track.target !== prefix + 'x' && track.target !== prefix + 'y')))
+  return keyed ? transform : centered
 }
 
 // ── Internal ────────────────────────────────────────────────────────────────

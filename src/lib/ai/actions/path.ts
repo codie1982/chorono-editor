@@ -4,11 +4,11 @@
 // trim_path reveals part of a stroke.
 
 import { errorCmd } from './_shared'
-import type { Layer, FollowPath, Keyframe } from '@/lib/types'
+import type { Layer } from '@/lib/types'
 import { pathFromPoints } from '@/lib/types/path'
 import { newBezierPathLayer, newMotionPathLayer } from '@/lib/defaults'
 import { makeAddLayerCmd, makeUpdateLayerCmd } from '@/lib/editor/commands-layer'
-import { upsertKeyframe, ensureLayerInTimeline } from '@/lib/timeline/keyframeOps'
+import { makeAssignMotionPathCmd, type AssignMotionPathOptions } from '@/lib/editor/commands-motion-path'
 import type { ActionRegistry } from '../ActionRegistry'
 
 const PATH_ROLE_ENUM = ['visual', 'motion']
@@ -24,14 +24,9 @@ interface AddPathParams {
   strokeWidth?: number
 }
 
-interface AssignMotionPathParams {
+interface AssignMotionPathParams extends AssignMotionPathOptions {
   layerId: string
   pathLayerId: string
-  orientToPath?: boolean
-  rotationOffset?: number
-  perpendicularOffset?: number
-  animateMs?: number
-  timelineId?: string
 }
 
 interface TrimPathParams {
@@ -104,80 +99,24 @@ export function registerPathActions(reg: ActionRegistry): void {
     id: 'path.assignMotion',
     toolName: 'assign_motion_path',
     description:
-      'Make a layer travel along a path layer (followPath). Set animateMs to auto-animate ' +
-      'progress 0→1 over that duration. orientToPath rotates the layer to face the path tangent.',
+      'Bind an existing path while preserving omitted settings and existing progress keys. ' +
+      'Use seedIfEmpty on an existing timeline to author progress over the layer range.',
     parameters: {
       type: 'object',
       required: ['layerId', 'pathLayerId'],
       properties: {
         layerId:     { type: 'string', description: 'Layer that should follow the path' },
-        pathLayerId: { type: 'string', description: 'Path layer to follow (type=path)' },
+        pathLayerId: { type: 'string', description: 'Path or Spline layer to follow' },
         orientToPath:{ type: 'boolean', description: 'Rotate to face path tangent' },
         rotationOffset:      { type: 'number', description: 'Extra rotation on top of tangent (deg)' },
         perpendicularOffset: { type: 'number', description: 'Offset perpendicular to path (px)' },
-        animateMs:   { type: 'number', description: 'If set, animate progress 0→1 over this many ms' },
-        timelineId:  { type: 'string', description: 'Timeline for the progress animation (default "main")' },
+        progress: { type: 'number', minimum: 0, maximum: 1, description: 'Optional static progress. Omission preserves current value.' },
+        seedIfEmpty: { type: 'boolean', description: 'Seed an empty progress track over the layer range on an existing timeline.' },
+        animateMs: { type: 'number', minimum: 0, description: 'Seed an empty progress track from 0 over this duration. Supersedes the layer range.' },
+        timelineId: { type: 'string', description: 'Explicit timeline for the progress keys. Defaults to the first scene timeline.' },
       },
     },
-    toCommand: (p, scene) => {
-      if (!p.layerId || !p.pathLayerId) return errorCmd('assign_motion_path missing layerId / pathLayerId')
-      const target = scene.layers.find((l) => l.id === p.layerId)
-      if (!target) return errorCmd(`layer "${p.layerId}" not found`)
-      const pathLayer = scene.layers.find((l) => l.id === p.pathLayerId)
-      if (!pathLayer) return errorCmd(`path layer "${p.pathLayerId}" not found`)
-      if (pathLayer.type !== 'path') return errorCmd(`layer "${p.pathLayerId}" is not a path layer`)
-
-      const followPath: FollowPath = {
-        pathLayerId: p.pathLayerId,
-        progress: 0,
-        ...(p.orientToPath != null ? { orientToPath: p.orientToPath } : {}),
-        ...(p.rotationOffset != null ? { rotationOffset: p.rotationOffset } : {}),
-        ...(p.perpendicularOffset != null ? { perpendicularOffset: p.perpendicularOffset } : {}),
-      }
-
-      if (p.animateMs == null) {
-        return makeUpdateLayerCmd(p.layerId, { followPath }, target)
-      }
-
-      // Animate progress 0→1: set followPath + keyframes on the progress track.
-      const timelineId = p.timelineId ?? scene.timelines[0]?.id ?? 'main'
-      const trackTarget = `layers.${p.layerId}.followPath.progress`
-      const durationMs = Math.max(1, p.animateMs)
-      const kfs: Keyframe[] = [
-        { id: `kf_mp_${Date.now()}_a`, timeMs: 0, value: 0, easing: { type: 'linear' } },
-        { id: `kf_mp_${Date.now()}_b`, timeMs: durationMs, value: 1, easing: { type: 'linear' } },
-      ]
-      const snapshot = scene
-      return {
-        label: `AI: assign motion path → ${p.layerId}`,
-        execute: (s) => {
-          let next = {
-            ...s,
-            layers: s.layers.map((l) => (l.id === p.layerId ? { ...l, followPath } : l)),
-          }
-          if (!next.timelines.some((t) => t.id === timelineId)) {
-            next = {
-              ...next,
-              timelines: [...next.timelines, {
-                id: timelineId, durationMs: Math.ceil(durationMs / 1000) * 1000,
-                autoplay: true, loop: false, tracks: [], layerIds: [],
-              }],
-            }
-          }
-          if (!next.timelines.find((t) => t.id === timelineId)!.tracks.some((t) => t.target === trackTarget)) {
-            next = {
-              ...next,
-              timelines: next.timelines.map((t) =>
-                t.id !== timelineId ? t : { ...t, tracks: [...t.tracks, { target: trackTarget, keyframes: [] }] }),
-            }
-          }
-          next = ensureLayerInTimeline(next, timelineId, p.layerId)
-          for (const kf of kfs) next = upsertKeyframe(next, timelineId, trackTarget, kf)
-          return next
-        },
-        undo: () => snapshot,
-      }
-    },
+    toCommand: ({ layerId, pathLayerId, ...options }, scene) => makeAssignMotionPathCmd(scene, layerId, pathLayerId, options),
   })
 
   // ── trim_path ─────────────────────────────────────────────────────────────

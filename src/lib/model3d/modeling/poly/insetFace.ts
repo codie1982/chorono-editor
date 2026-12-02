@@ -6,7 +6,7 @@ import { meshFaceAreaVector, triangulateMesh } from './meshTriangulation'
 import { meshSnapshotToEditableSource } from './editableMeshSource'
 import { assertMeshSelfIntersectionFree } from './extrudeCollision'
 import { assertPrimitiveUvSource } from '../../uv/primitiveUvValidation'
-import { planarOffsetJoin } from '../../../geometry/planar/offsetJoin'
+import { planarFaceOffset } from './planarFaceOffset'
 import { generatedPolyIds } from '../stack/generatedPolyIds'
 import { meshFaceSamples } from './meshFaceSamples'
 
@@ -27,29 +27,17 @@ export function insetFace(input: PolyStage, faceId: string, distance: number, op
   triangulateMesh({ ...source, faces: [face] }, { planarOnly: true })
   const positions = new Map(source.vertices.map(vertex => [vertex.id, new Vector3(vertex.position.x, vertex.position.y, vertex.position.z)]))
   const points = face.corners.map(corner => positions.get(corner.vertexId)!), origin = points[0], area = meshFaceAreaVector(points), n = new Vector3(area.x, area.y, area.z).normalize()
-  const u = points[1].clone().sub(origin).normalize(), v = n.clone().cross(u), epsilon = Math.max(1e-9, ...points.map(p => p.distanceTo(origin) * 1e-8))
+  const epsilon = Math.max(1e-9, ...points.map(p => p.distanceTo(origin) * 1e-8))
   if (distance <= epsilon) return input
   const count = points.length, triangles = source.faces.reduce((sum, face) => sum + face.corners.length - 2, 0) + count * 2
   if (source.vertices.length + count > 8192 || source.faces.length + count > 8192 || source.halfEdges.length + 4 * count > 32768
     || source.faces.reduce((sum, face) => sum + face.corners.length ** 2, 0) + count * 16 > 2_000_000 || triangles * (triangles - 1) / 2 > 2_000_000) throw new Error('Inset exceeds the editable mesh or collision budget.')
-  const ring = points.map(p => { const d = p.clone().sub(origin); return { x: d.dot(u), y: d.dot(v) } })
-  const inner = ring.map((p, i) => {
-    const prev = ring[(i + count - 1) % count], next = ring[(i + 1) % count]
-    const a = Math.hypot(p.x - prev.x, p.y - prev.y), b = Math.hypot(next.x - p.x, next.y - p.y)
-    const joined = planarOffsetJoin(p, { x: (p.x - prev.x) / a, y: (p.y - prev.y) / a }, { x: (next.x - p.x) / b, y: (next.y - p.y) / b }, -distance,
-      { join: 'miter', miterLimit: 8, tolerance: epsilon })
-    if (joined.points.length !== 1 || Math.hypot(joined.points[0].x - p.x, joined.points[0].y - p.y) > distance * 8) throw new Error('Inset miter limit exceeded. Reduce distance or simplify the corner.')
-    return joined.points[0]
-  })
-  for (let i = 0; i < count; i++) {
-    const j = (i + 1) % count, dx = ring[j].x - ring[i].x, dy = ring[j].y - ring[i].y
-    if ((inner[j].x - inner[i].x) * dx + (inner[j].y - inner[i].y) * dy <= epsilon * Math.hypot(dx, dy)) throw new Error('Inset collapses an edge or crosses the first contour split. Reduce distance.')
-  }
+  const inner = planarFaceOffset(points, n, distance, epsilon, 'Inset')
   const allocate = (prefix: string, roles: readonly string[], reserved: readonly string[]) => generatedPolyIds('poly-inset-ids-v1', operationId, prefix, roles, reserved)
   const vertexIds = allocate('v', face.corners.map(c => c.halfEdgeId), source.vertices.map(v => v.id)), faceIds = allocate('f', face.corners.map(c => c.halfEdgeId), source.faces.map(f => f.id))
   const cornerIds = allocate('h', face.corners.flatMap(c => [0, 1, 2, 3].map(i => `${c.halfEdgeId}:${i}`)), source.halfEdges.map(h => h.id))
   const edgeIds = allocate('e', face.corners.flatMap(c => [`inner:${c.halfEdgeId}`, `spoke:${c.halfEdgeId}`]), source.edges.map(e => e.id))
-  const added = inner.map((p, i) => { const q = origin.clone().addScaledVector(u, p.x).addScaledVector(v, p.y); return { id: vertexIds.get(face.corners[i].halfEdgeId)!, position: { x: q.x, y: q.y, z: q.z } } })
+  const added = inner.map((p, i) => ({ id: vertexIds.get(face.corners[i].halfEdgeId)!, position: { x: p.x, y: p.y, z: p.z } }))
   const cap = { ...face, corners: face.corners.map((corner, i) => ({ ...corner, vertexId: added[i].id })) }
   const stencils = meshFaceSamples(source, cap.corners.map((corner, i) => ({ id: corner.halfEdgeId, faceId, position: added[i].position })), 'Inset')
   const normal = { x: n.x, y: n.y, z: n.z }

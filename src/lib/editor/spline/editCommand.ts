@@ -6,7 +6,7 @@ import { makeUpdateLayerCmd } from '@/lib/editor/commands-layer'
 import type { EditorCommand } from '@/lib/editor/commands-keyframe'
 import { drivenSplineEditReason, drivenSplineTopologyReason, drivenSplineTransformReason, editableSplineLayer } from '@/lib/spline/edit/authoringGuard'
 
-export type SplineEditOperation = { kind: 'topology' } | { kind: 'metadata' } | { kind: 'point' | 'handle' | 'geometry'; ids: readonly string[] }
+export type SplineEditOperation = { kind: 'topology' } | { kind: 'metadata' } | { kind: 'point' | 'handle' | 'geometry' | 'dimension'; ids: readonly string[] }
 /** Native inspector/menu command policy. The current source is read at click,
  * and execution checks the captured spline identity to reject stale results.
  * Unrelated layer edits merge at execution; geometry/key writers are never
@@ -18,7 +18,7 @@ export function splineEditCommand(scene: ChronoScene, layerId: string, operation
   splineEditCommandGuard(scene, layer, operation)
   assertSplineTopology(layer.spline)
   const edited = edit(layer.spline)
-  const next = operation.kind === 'metadata' ? edited : markEditedSubShapes(layer.spline, edited)
+  const next = operation.kind === 'metadata' || operation.kind === 'dimension' ? edited : markEditedSubShapes(layer.spline, edited)
   assertSplineLocks(layer.spline, next)
   assertSplineTopology(next)
   assertSplineGeometryReferences(scene, layerId, layer.spline, next)
@@ -39,6 +39,6 @@ export function splineEditCommand(scene: ChronoScene, layerId: string, operation
 /** Re-evaluate live ownership immediately before source mutation. */
 function splineEditCommandGuard(scene: ChronoScene, layer: Layer, operation: SplineEditOperation): void {
   const reason = operation.kind === 'topology' ? drivenSplineTopologyReason(layer, scene)
-    : operation.kind === 'metadata' ? null : operation.kind === 'geometry' ? drivenSplineTransformReason(layer, scene, new Set(operation.ids)) : operation.ids.map(id => drivenSplineEditReason(layer, scene, operation.kind === 'point' ? 'points' : 'handles', id)).find(Boolean)
+    : operation.kind === 'metadata' ? null : (operation.kind === 'geometry' || operation.kind === 'dimension') ? drivenSplineTransformReason(layer, scene, new Set(operation.ids)) : operation.ids.map(id => drivenSplineEditReason(layer, scene, operation.kind === 'point' ? 'points' : 'handles', id)).find(Boolean)
   if (reason) throw new Error(reason)
 }

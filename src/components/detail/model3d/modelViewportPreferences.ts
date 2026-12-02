@@ -1,3 +1,4 @@
+import { readViewportDisplay, type ModelViewportDisplay } from '@/lib/model3d/inspection/viewportDisplay'
 import type { ModelViewCamera } from '@/lib/model3d/inspection/types'
 import { MODEL_VIEW_LABELS, type ModelViewPreset } from '@/lib/model3d/inspection/viewPresets'
 
@@ -20,6 +21,7 @@ export interface ModelViewportPanePreferences {
   preset?: ModelViewPreset
   sourceId?: string
   pointDirection?: AxisViewPreset
+  display?: ModelViewportDisplay
 }
 
 export interface ModelViewportPreferences {
@@ -64,6 +66,7 @@ export function decodeModelViewportPreferences(raw: string | null, camera: Model
         toolbar: VIEWPORT_TOOLBAR_EDGES.includes(entry.toolbar) ? entry.toolbar : pane.toolbar,
         preset: validView && entry.preset && Object.hasOwn(MODEL_VIEW_LABELS, entry.preset) ? entry.preset : undefined,
         sourceId: typeof entry.sourceId === 'string' && entry.sourceId ? entry.sourceId : undefined,
+        display: readViewportDisplay(entry.display),
         pointDirection: entry.pointDirection && AXIS_VIEW_PRESETS.includes(entry.pointDirection) ? entry.pointDirection : undefined,
       }
     })

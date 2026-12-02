@@ -1,4 +1,5 @@
 'use client'
+import type { ReactNode } from 'react'
 import type { Asset, ShapeStyle } from '@/lib/types'
 import { SplineStrokeControls } from './SplineStrokeControls'
 import ColorInput from '../inputs/ColorInput'
@@ -10,8 +11,8 @@ import { splineFillChoice, withSplineFillChoice, type SplineFillChoice } from '@
  * contours, stroke also covers open ones. Modes retain inactive channels and
  * their keys. This UI owns no resources; existing Assets supplies image data.
  * The host guards writers and makes one native style command per change. */
-export function SplinePaintControls({ style, assets, onChange, disabled, closed = true, independent = false }: {
-  style: ShapeStyle; assets: readonly Asset[]; onChange(style: ShapeStyle): void; disabled?: boolean; closed?: boolean; independent?: boolean
+export function SplinePaintControls({ style, assets, onChange, disabled, closed = true, independent = false, imageSource }: {
+  style: ShapeStyle; assets: readonly Asset[]; onChange(style: ShapeStyle): void; disabled?: boolean; closed?: boolean; independent?: boolean; imageSource?: ReactNode
 }) {
   const fill = style.fill
   return <fieldset disabled={disabled} className="space-y-2 border-t border-gray-700 pt-2">
@@ -24,7 +25,7 @@ export function SplinePaintControls({ style, assets, onChange, disabled, closed 
     </select></label>
     {fill?.type === 'solid' && <ColorInput value={fill.color ?? '#3B82F6'} onChange={color => onChange({ ...style, fill: { ...fill, color } })} />}
     {fill?.type === 'gradient' && <GradientInput value={fill.gradient} onChange={gradient => onChange({ ...style, fill: { ...fill, gradient } })} />}
-    {fill?.type === 'image' && fill.image && <ImagePaintControls value={fill.image} assets={assets} onChange={image => onChange({ ...style, fill: { ...fill, image } })} />}
+    {fill?.type === 'image' && fill.image && <ImagePaintControls value={fill.image} assets={assets} source={imageSource} onChange={image => onChange({ ...style, fill: { ...fill, image } })} />}
     {fill && fill.type !== 'none' && <PaintNumber label="Spline fill opacity" unit="%" min={0} max={100} value={fill.opacity ?? 100}
       onChange={opacity => onChange({ ...style, fill: { ...fill, opacity } })} />}
     <SplineStrokeControls value={style.stroke} assets={assets} closed={closed} onChange={stroke => onChange({ ...style, stroke })} />

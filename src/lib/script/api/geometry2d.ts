@@ -1,5 +1,6 @@
 import Ajv from 'ajv'
 import { ActionRegistry } from '../../ai/ActionRegistry'
+import { registerLayerAppearanceActions } from '../../editor/appearance/registerAppearance'
 import { registerMesh2DModelingActions } from '../../editor/geometryAuthoring/Mesh2DModelingActions'
 import { registerMesh2DAppearanceActions } from '../../editor/geometryAuthoring/Mesh2DAppearanceActions'
 import { registerMeshSkinActions } from '../../editor/geometryAuthoring/MeshSkinActions'
@@ -8,6 +9,7 @@ import type { ApiContext } from './LayerHandle'
 import { assertSafeScriptData } from './scriptData'
 
 const geometry = new ActionRegistry()
+registerLayerAppearanceActions(geometry)
 registerMesh2DModelingActions(geometry)
 registerMesh2DAppearanceActions(geometry)
 registerMeshSkinActions(geometry)

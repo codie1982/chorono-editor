@@ -191,3 +191,95 @@ Eğimli kartlar perspektif UV/GPU depth kullanır; yerel XYZ yüzey ve Bend/Twis
 Yeni F1/D1–D3/W1 dilimlerinde ayak teması, yüzey izi ve gerçek esnek zincir
 hesabı geliştirilir. Corrective/ileri yüz rig'i ayrı authoring kapsamıdır; skin ağırlığı fiziksel sertlik olarak yeniden yorumlanmaz.
 Çiçek/16 çim/kol/saç ile Ada/Piko provaları birleşik kabulün zorunlu parçalarıdır.
+
+## Mesh2D dinamik yüzey maskesi
+
+Dinamik Yüzey, bir Mesh2D katmanının görünümünü hareket veya partikül temasına göre
+değiştirir. Zaman damgalı fırça olayları mesh dokusunun UV alanında saklanır.
+Oynatma maskeyi kompozisyon zamanından örnekler. Bükülen vertex konumları
+değişirken aynı UV üzerindeki iz yüzeyle birlikte hareket eder.
+
+### Kullanım
+
+1. 2D Graphics'te bir **Mesh2D Grid** ile bir hareket kaynağı oluşturun.
+   Örneğin bir dikdörtgeni gridin üstünde 0 ile 1.000 ms arasında hareket ettirin.
+2. Mesh'i seçin, **Properties → Dynamic Surface** bölümünü açın. **Paint**
+   ön ayarını uygulayın ve dikdörtgeni listeden veya **Pick source in Canvas**
+   ile seçin. **Tire Track** daha dar bir fırçayla yönlü iz üretir. Boyut ve
+   mesafe kompozisyon pikseli, fırça kaydırmaları yönlü fırça eksenlerindeki pikseli,
+   kuruma yarı ömrü milisaniye cinsindendir.
+3. **Prepare Mask Preview** ile damgaları üretin ve zaman çizgisinde sonucu
+   kontrol edin. **Apply Mask Bake** maskeyi tek bir geri alınabilir işlemde
+   Mesh2D'ye bağlar. **Jobs & Bake** işin durumunu ve iptal seçeneklerini gösterir.
+4. **Open UV Mask** sonucu Texture Mode'da açar. Bu görünümde zamana göre
+   maskeyi inceleyebilir ve geçerli kareyi bağımsız bir PNG asset'i olarak
+   kaydedebilirsiniz. Mesh üzerinde **Baked mask** ile sonucu açıp kapatabilirsiniz.
+
+**Rain** ön ayarı, mevcut bir planar partikül playback bake'i ile ilk mesh
+içi partikül örneğini kullanır. Doğrudan çarpışma verisini kullanmak için
+**Particle hit** kuralını seçin ve simülasyonda bu Mesh2D'yi etkileşim hedefi
+yapın. Emitter'ın uygulanan playback bake'i seçilen zaman aralığını
+kapsamalıdır. Canlı Skin kullanan çarpışma hedeflerinde partikül solver'ı
+önceden değerlendirilmiş bir Mesh2D deformasyon klibi gerektirir. **Follow source** seçilen anda tek damga gösterir. **Distance
+trail** kat edilen mesafeye göre damgaları biriktirir.
+
+### Veri ve çalışma süresi
+
+- `src/lib/mesh2d/surfaceMask` kaynak tarifi, projeksiyon, bake, doğrulama,
+  serileştirme ve maskenin sayısal oynatımına sahip. Geometri ve zaman
+  değerlendirmesinde mevcut planar mesh, keyframe, skin ve partikül playback
+  yollarını kullanır. Partikül solver'ı yüzey bake işi tarafından yürütülmez.
+- Hareket yolu 60 Hz örneklerden oluşur. Mesafe kuralı ara damga zamanı ve
+  konumunu örnekler arasında hesaplar. Damganın merkezi ve yön vektörleri
+  o andaki deforme üçgenden barycentric ağırlıklarla rest UV'ye taşınır.
+  Normalize UV sağa ve aşağı artar. Partikül playback zamanı yayına
+  başlangıçla birleştirilir ve metre koordinatları kompozisyon pikseline çevrilir.
+- `BakeService` ve mevcut executor kuyruğu hazırlık, iptal, eski sonuç tespiti
+  ve Apply yaşam döngüsünü yönetir. Önizleme editör belgesine yazılmaz.
+  Apply, değişmez v1 `meshSurfaceMask` asset'ini ve mesh bağını birlikte
+  yazar. Undo önceki bağı ve asset listesini geri yükler. Sahne JSON'u
+  damgaları tek taşınabilir asset içinde saklar. Atlas ve ara kareler
+  kaynak belgeye veya undo kayıtlarına yazılmaz.
+- Damgalar zaman sırasıyla uygulanır. Birikim `A + (1 − A) × a` ve kuruma
+  `A × 2^(−Δt / yarıÖmür)` ile hesaplanır. Kuruma devre dışıyken
+  kalıcı iz oluşur. Aynı zaman ve kaynak aynı sonucu üretir. Geriye
+  aramada önceki bir ara durumdan veya boş maskeden yeniden örneklenir.
+- Mesh renderer maskeyi mevcut UV üçgenleriyle Canvas2D yüzeyine çizer.
+  Seçilen renk ya da görsel, mesh'in mevcut alfasını koruyarak temel görünümü
+  kaplar. Bu işlem katman efektlerinden önce yapılır. Editör raster çıktısı
+  aynı yolu kullanır. Dokunun mevcut konum/fit/flip ayarları maske UV'lerini
+  değiştirmez.
+
+### Destek ve kabul
+
+İlk profil düz Mesh2D ve üretilmiş planar, örtüşmeyen, normalize UV
+düzenlerini destekler. Uygulanabilir UV boyutları 128, 256 ve 512'dir.
+Damga, örnek ve piksel işi için sınırlar vardır. Özel UV adaları, 2.5D ve
+3D malzeme tepkisi, yükseklik/normal haritası ve maskeden fiziksel
+deformasyon bu profilin kapsamı dışındadır. Yerleşik Player, Runtime
+ve vektör çıktısı için destek durumu [uyumluluk matrisinde](../../compatibility/playback.json)
+kayıtlıdır.
+
+[Chorono Simülasyon ve Deformasyon Teknik Kitapçığı](references/Chorono_Simulasyon_ve_Deformasyon_Teknik_Kitapcik_v1.pdf),
+iç sürüm 1.1, s. 24–26, 28–29, 47–49 ve 51–53.
+Üçgen projeksiyonu ve rest UV örnekleme s. 24–25 ile, sabit örnek saatleri
+ve geri arama s. 26 ve 28–29 ile, türetilmiş veri sahipliği ve kaynak
+doğrulaması s. 47–49 ile, iş sınırları s. 51–53 ile eşlendi. Bu profil
+yüzey görünümü için Canvas2D kullanır. Kitapçıktaki diğer solver ve
+malzeme profilleri mevcut kabulün parçası değildir.
+
+Bağımsız kontroller `surfaceMask.test.ts` içindedir. UV `(.3, .2)`,
+örnek üçgen büküldüğünde `(30, 20)` konumundan `(50, 22)` konumuna taşınır.
+Aynı texelde 0,4 ve 0,5 alfa birikimi 0,7'dir. Bir yarı ömür sonra 0,35
+elde edilir. Sekiz bit alfa örnekleri sırasıyla 178 ve 89'dur.
+
+v0.6.0 çalışma ağacında 719 dosyada 5.162 test, TypeScript denetimi, MCP ve
+Next derlemesi, sibling uyumluluk denetimi ve macOS ARM64 Electron paketlemesi
+geçti. Paketli editörün deneme sahnesinde 13 hareket damgası üretildi.
+Canvas ve Final Native PNG örneği aynı RGBA değerini verdi (196, 98, 74, 255).
+Skin ağırlıkları uygulandığında aynı örnek kompozisyonda (55, 78)
+noktasından (125, 78) noktasına taşındı. Texture Mode zaman taraması, PNG
+asset'i, Discard, Undo ve taşınabilir sahneyi yeniden açma denendi.
+Ayrı sayısal testte 2 m/s hız, 0,1 m partikül yarıçapı ve 0,02 m collider
+kalınlığı 445 ms temas üretti. Temas gövde kenarına geri taşındığında
+damga UV (0, 0,5) konumuna düştü.

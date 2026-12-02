@@ -4,6 +4,12 @@
 // Covers every format the Phase-1 universal import pipeline can handle.
 // Used by the File menu "From File…" picker and the AssetsPanel import control.
 
+/** Static raster sources supported by the image assignment import. */
+export const STATIC_IMAGE_ACCEPT = 'image/png,image/jpeg,image/webp,image/avif'
+
+/** Native Project files are named references until the broker loads them. */
+export const isStaticImageFileName = (name: string): boolean => /\.(png|jpe?g|webp|avif)$/i.test(name)
+
 export const COMPOSITION_IMPORT_ACCEPT = [
   // Images
   'image/png', 'image/jpeg', 'image/webp', 'image/avif', 'image/gif',

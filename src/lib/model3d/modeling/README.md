@@ -726,10 +726,12 @@ pin/pack/slot, stable ID, inversion/bütçe ve Undo/portable/bake kabulünü iç
 ## M06 / Bevel ilk profil · uygulandı
 
 Başvuru: ana kitap §7.4 fiziksel s. 26; modifier kitabı E03 s. 8 ve M06 s. 14.
-Giriş, dışa dönük kapalı konveks ve düzlemsel bir polyhedron'dur. İlk profil
-bütün keskin mantıksal kenarları işler; açık/konkav, coplanar kenarlı ve tam
-incident ofset çözümü olmayan köşeler tanıyla reddedilir. Karmaşık miter ve
-seçime göre kısmi pah bu profilin dışındadır.
+Giriş dışa dönük, kapalı ve dışbükey bir polyhedron’dur. Bütün keskin
+kenarlar işlenir. Düzlemsel yüzlerin önceki algoritması korunur. Bir
+vertex Move sonrası düzlem dışına çıkan basit quad, iki üçgeni de dıştan
+destek düzlemi olan köşegen boyunca değerlendirme sırasında bölünür.
+Açık/içbükey yüzeyler, eşdüzlemli kenarlar ve çöken ofset topolojisi tanıyla
+reddedilir. Seçime göre kısmi pah farklı bir araçtır.
 
 `BevelModifier`, var olan stack/preview/Undo/portable/render bağlarını kullanır.
 `bevel/bevelGeometry.ts` Shell'in incident düzlem least-squares çözümünü
@@ -741,11 +743,25 @@ yüz temaslarını yerinden oynatmaz. Width=0 ve disable identity'dir. Komşu
 merkezlerin ters sırası, UV örnek noktasının eski yüzün dışına çıkması, geçersiz
 topoloji ve tam yüzey kesişimi yayın öncesi reddedilir; gizli clamp yapılmaz.
 
+Düzlem dışı quad yolu, her paneli birim normal `nᵢ` ve yerel metre
+uzaklığı `bᵢ` ile temsil eder. Yarıçap `r` için top merkezleri
+`nᵢ·C ≤ bᵢ−r` eşitsizliklerinin ortak çekirdeğindedir. Üç kaydırılmış
+düzlemin kesişimleri Cramer kuralıyla çözülür. Boyutsuz determinant
+eşiği `1e−10`, kabul uzaklığı `max(1e−10 m, çap × 1e−9)` değeridir.
+Dört veya daha fazla düzlemin birleştiği bir kaynak köşe, aynı kaynak
+köşeden gelen birden fazla geçerli top merkezi üretebilir. Facet kaybı,
+ilgisiz köşelerin birleşmesi veya pin kaybı genişliğin küçültülmesini
+ister. En fazla 2 milyon düzlem/kesişim denetimi yapılır. Son temas
+noktası `C+r·nᵢ` ve şeritler §7.4’teki (07.04) dairesel profil ile
+birleştirilir. Kaynak Edit Poly ve normal düzlemsel Bevel dizileri aynı
+kalır.
+
 UV0–UV3 eski yüzlerde barycentric parçalı doğrusal örneklenir. Yeni şeritler
 normalize kenar/yay uzunluğu, köşeler ayrı disk chart kullanır; bütün yeni
 kenarlar explicit seam'dir. Eski yüz/corner kimlikleriyle pin, winding ve pack
 kuralları korunur; ada sınırı değişen packing grubu UV editöründe rebind
-gerektirebilir. Kategorik slotlar incident ana yüzden gelir. Normaller yeni
+gerektirebilir. Bölünen quad’ın yeni facet’i kaynak yüzün UV köşelerini,
+winding ve pack kuralını devralır. Kategorik slotlar incident ana yüzden gelir. Normaller yeni
 geometriye göre düz/radyal yeniden üretilir; eski özel split normal alanı
 yeniden kullanılmaz. Maske topolojiyi kırpmaz, ana vertex üyeliği alt vertexlere
 geçer. 8192 vertex/yüz, 32768 corner ve 2M collision çifti sınırı geçerlidir.
@@ -754,6 +770,11 @@ Küp, tek segmentte 24/48/26 kapalı topoloji ve
 `V = 1 − 6r² + (16/3)r³` hacmi verir. İki/üç/sekiz segment, sabit temas,
 manifold/Euler, sıfır-genişlik, UV seam/pin/slot, atomik reddetme, Undo/Redo,
 portable, clone, draft ve Collapse testleri `stack/bevel.test.ts` içindedir.
+Bir metrelik kutunun üst köşesi ±20 cm taşındığında, alt karşı köşenin
+10 cm yarıçaplı üç teması `(−.5,−.4,−.4)` ve eksen permütasyonlarıdır.
+Testler bu koordinatları, bir/üç segmentte kapalı Euler 2 topolojiyi,
+üç eksende Move ile iki UV kanalını, pin/slot/maskeyi ve atomik içbükey
+reddini doğrular.
 
 
 ## Q1-D / Inset, Target Weld ve Dissolve · uygulandı
@@ -798,6 +819,60 @@ Edit Poly satırlarında Inset mesafesi düzenlenir; Weld/Dissolve hedefi salt o
 `editPolyTools.test.ts` ve `editPolyCommands.test.ts` iki UV, pin/pack/slot,
 kapalı küp, kimlik, giriş değişmezliği, native Undo/Redo, portable, draft, clone,
 Collapse ve tangent kabulünü içerir. Yayınlanmış Player/runtime desteği değişmedi.
+
+## Edit Mesh · Edge, Face, Border ve Element işlemleri
+
+Teknik kaynaklar [3D ana kitap, s. 24–27 ve 29](../../../../docs/tr/references/chorono-3d-teknik-el-kitabi-v1.pdf#page=24)
+ve [Model Edit/Modifier kitabı, s. 8–10 ve 24](../../../../docs/tr/references/chorono-3d-model-edit-modifier-teknik-el-kitabi-v1.pdf#page=8).
+E03, P02/P03, B01/B02, O01 ve M48 kartları seçim alanını, matematiği, yüz
+yönünü ve kararlı kimlikleri tarif eder. Bu profil şu girişleri uygular.
+
+| Araç | Seçim ve hesap | Bağımsız kabul örneği |
+| --- | --- | --- |
+| Edge Chamfer | Kapalı, dışbükey, dışa yönlü ve düzlemsel yüzlü mesh. Keskin kenarlar ortak köşe paylaşmaz. Bir şerit için komşu dış normallerin açıortayı kullanılır. Yüz üzerindeki `w` metre ofsetinin destek düzlemine izdüşümü `w × sqrt((1 − n₀·n₁)/2)` olur. Komşu köşeye ulaşan kesim reddedilir. | Birim küpte X=Z=0,5 kenarı 0,1 m ile kesildiğinde yeni köşelerde X+Z=0,9 ve kapalı V/E/F=10/15/7. |
+| Edge ve Border Extrude | Edge modunda tek ardışık açık kenar zinciri, Border modunda tam açık döngü. Her köşe için `p′ = p + d × u`. `d` işaretli yerel metre ve `u` otomatik normal veya birim yerel eksen. | Düzlemden tek kenar 0,5 m yukarı extrude edilince iki köşe Y=0,5 ve V/E/F=6/7/2. Tam döngüde V/E/F=8/12/5 ve dört açık kenar kalır. |
+| Face Bevel | Tek düzlemsel dışbükey yüz. Önce onaylı düzlemsel miter inset/outset, ardından işaretli yerel metrelerle yüz normali boyunca aynı kapak kimliği taşınır. | 1 m düzlemde 0,1 m inward inset ve 0,5 m yükseklik sonrası kapak genişliği 0,8 m. |
+| Border Cap | Tek tam düzlemsel açık döngü. Yeni yüzün sırası, ortak yarım kenar yönünü tersleyecek biçimde kurulur. | Dört açık kenarlı extrude kapatılınca V/E/F=8/12/6. |
+| Edge, Face ve Border Bridge | İki ayrı açık kenar, eşit köşeli iki iç yüz veya eşit köşeli iki tam açık döngü. Tek şerit sabit yönle dikilir. Döngülerde toplam eşleşme mesafesinin karesini azaltan döngüsel sıra ve bütün köşe adımı cinsinden Twist kullanılır. | Paralel dört köşe döngüsü tek bağlı kapalı V/E/F=8/12/6, iki küpün karşılıklı iç yüzleri V/E/F=16/28/14. |
+| Element Attach ve Detach | Attach statik ikinci objeyi `M_target⁻¹ × M_source` ile hedefin yerel uzayına aktarır. Corner normali ters transpoz ile dönüşür. Detach kaynak üzerinde en az bir ada bırakarak seçili tam adaları yeni objeye taşır. | Dönük ve farklı ölçekli iki küp birleştiğinde taşınan her köşenin sahne konumu, iki UV seti ve materyali korunur. Detach sonrası iki obje de altı yüzde kalır. |
+
+Chamfer ve Mirror `clipConvexPolyStage` ile ortak kesim, UV ve kimlik iletimini
+kullanır. Chamfer ve M06 Bevel ortak `convexPolyhedronFrame` ile düzlemsellik,
+dışbükeylik ve yön kontrolü yapar. Face Bevel `planarFaceOffset` ve var olan
+`extrudeFace` hattını kullanır. Cap, Bridge ve boundary Extrude
+`meshSurfacePatch` ile yeni topoloji, düz normal, explicit UV ve yüz materyali
+üretir. Yeni köşeler, kenarlar ve yüzler kararlı kimlikler alır. Var olan UV
+kısıtları geçersizleşirse işlem tanıyla durur. 8192 köşe/yüz, 32768 corner ve
+2M kesişim çifti bütçesi geçerlidir.
+
+Edit Mesh Inspector, Mesh Tools ve viewport sağ tık menüsü aynı seçim
+önkoşullarını kullanır. Üretilen geometri yalnız önizlemede görünür. Escape
+iptal eder, Enter veya Commit tek draft Undo yazar. Metrik alanlar proje
+birimini gösterir. Face Bevel için sıfır yükseklik ve Chamfer için sıfır
+genişlik identity'dir. `edit_model3d_poly` kayıtları v1 olarak Edit Poly
+kaynağına eklenir. Örneğin açık tek kenar için
+`{kind:'extrude-boundary',mode:'edge',selectionIds:[edgeId],parameters:{distance:0.5,direction:'y'}}`.
+
+Attach ve Detach `transfer_model3d_mesh` üzerinden aynı atomik edit komutuna
+girer. Örneğin `{layerId,objectId,edit:{kind:'attach-object',sourceId}}`.
+İşlem değerlendirilen mesh'i editable base olarak kaydeder. Attach kaynak
+objeyi tüketir. Animasyon, dış parametre, referans klonu, atanmış texture set,
+skin, simülasyon bağı ve UV packing sahipliği önce ilgili editörde ele
+alınmalıdır. İki objenin UV setleri numarayla eşleşir, eksik set UV0'ı alır ve
+çakışan UV görüntü rehberleri reddedilir. Standalone Player uyumluluğu önceki
+editable mesh profiline tabidir.
+
+`poly/surfaceToolsCommands.test.ts` ölçü, Euler/veri bütünlüğü, geçersiz
+seçim ve aralıklar, Undo/Redo, portable replay ve MCP okuma kapısını doğrular.
+Mirror ve M06 Bevel'in mevcut regresyonları ortak geometri değişikliklerini
+kapsar.
+
+1 Aralık 2026 kabulü, `codex/editor-v0.6.0` tabanı `7c1a85e2` üzerindeki
+entegrasyon çalışma ağacında tamamlandı. 719 test dosyasında 5.162 test,
+MCP ve üretim derlemeleri, CPU modelleme kabulü ve paketli 3D smoke geçti.
+Ayrı macOS profiliyle Edge Extrude önizleme ve iptal, Face Bevel Undo/Redo,
+Attach/Detach ve portable proje kaydı doğrulandı. Inspector ve Mesh Tools
+yerleşimi 1440×900 ve 820×900 boyutlarında incelendi.
 
 ## Q1-G / Spline üreticileri ve deformasyon · ilk profil
 

@@ -1,5 +1,6 @@
 'use client'
 import { useSyncExternalStore } from 'react'
+import { documentationUrl } from '@/components/help/documentation'
 import { diagnosticSharing, type DiagnosticSharingSnapshot } from '@/lib/diagnostics/browser/sharing'
 import { applicationBuildInfo } from '@/lib/version'
 import { DiagnosticSharingDisclosure } from './DiagnosticSharingDisclosure'
@@ -55,7 +56,7 @@ export function DiagnosticSharingView({ snapshot, onConsent, onCheckVersion }: {
       {snapshot.versionStatus === 'available' && snapshot.latestVersion && <p role="status">Version {snapshot.latestVersion} is available.</p>}
       {snapshot.versionStatus === 'current' && <p role="status">You have the latest version.</p>}
       {snapshot.versionStatus === 'failed' && <p role="status">Could not check for updates.</p>}
-      {snapshot.versionStatus === 'available' && snapshot.notesUrl && <p><a href={snapshot.notesUrl} target="_blank" rel="noopener noreferrer">Release notes</a></p>}
+      {snapshot.versionStatus === 'available' && snapshot.notesUrl && <p><a href={documentationUrl(new URL(snapshot.notesUrl))} target="_blank" rel="noopener noreferrer">Release notes</a></p>}
       <button type="button" className={styles.action} disabled={!allowed || snapshot.versionStatus === 'checking'}
         onClick={onCheckVersion}>{snapshot.versionStatus === 'checking' ? 'Checking…' : 'Check now'}</button>
     </div>

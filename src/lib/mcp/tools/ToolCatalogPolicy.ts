@@ -28,6 +28,7 @@ export const STANDARD_TOOL_NAMES: readonly string[] = Object.freeze([
   ...Array.from(RIG_WRITE_NAMES), RIG_DIAGNOSTICS.name,
   'list_sessions', 'get_capabilities', 'get_handoff_context', 'get_scene', 'list_layers', 'get_layer',
   'list_timelines', 'get_timeline', 'list_assets', 'create_layer', 'update_layer',
+  'edit_2d_effect_stack', 'edit_2d_masks', 'assign_layer_image', 'measure_2d', 'edit_viewport_helpers', 'set_spline_dimension',
   'resolve_spline_boolean', 'transform_mesh2d_vertices', 'convert_layer_to_spline', 'edit_mesh2d_topology', 'edit_2d_modifier_stack',
   'convert_layer_to_mesh2d', 'split_mesh2d_edge', 'apply_mesh2d_subdivision',
   'create_mesh2d_from_source', 'regenerate_mesh2d', 'set_mesh2d_texture',
@@ -38,13 +39,13 @@ export const STANDARD_TOOL_NAMES: readonly string[] = Object.freeze([
   'inspect_physics_bake', 'clear_physics_bake',
   'get_particle_node_catalog', 'edit_particle_graph', 'inspect_particle_simulation', 'control_particle_capture', 'export_particle_capture', 'prepare_particle_bake', 'get_particle_bake', 'commit_particle_bake',
   'upsert_keyframes', 'create_timeline', 'update_timeline', 'clone_layer',
-  'array_layer', 'group_layers', 'ungroup_layer', 'delete_layer', 'run_script',
+  'array_layer', 'clone_layers', 'mirror_layers', 'group_layers', 'ungroup_layer', 'delete_layer', 'run_script',
   'apply_script_plan', 'prepare_spline_edit', 'apply_spline_edit', 'discard_spline_edit', 'batch_actions', 'render_preview', 'evaluate_frame',
   INSPECT_MODEL_IK, SET_MODEL_IK, 'start_model3d_render', 'get_model3d_render_job', 'cancel_model3d_render',
   'get_runtime', 'control_playback', 'control_runtime', 'validate_scene',
   'save_project', 'load_project', 'list_projects', 'import_asset', 'export_runtime',
   'export_svg', 'export_sequence', 'render_2d', 'export_audio', 'render_audio_preview',
-  'get_audio_state', 'undo', 'redo', 'update_composition', 'update_model3d', 'extrude_model3d_face', 'edit_model3d_poly', 'edit_model3d_modifier_stack', 'duplicate_model3d_objects', 'array_model3d_objects',
+  'get_audio_state', 'undo', 'redo', 'update_composition', 'update_model3d', 'extrude_model3d_face', 'edit_model3d_poly', 'transfer_model3d_mesh', 'edit_model3d_modifier_stack', 'duplicate_model3d_objects', 'array_model3d_objects',
 ])
 
 /** Resolve only explicit own aliases. Unknown names remain unchanged so the

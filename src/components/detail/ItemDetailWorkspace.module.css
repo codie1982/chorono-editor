@@ -66,15 +66,21 @@
   .modelWorkspaceChooser { display:block; }
 }
 
-.modelHeaderTools { position:relative; display:flex; flex:none; align-items:center; gap:5px; margin-inline:3px; padding-inline:7px; border-inline:1px solid var(--desktop-line,#334155); }
+.modelEditingToolbar { position:relative; z-index:2; display:flex; flex:none; flex-wrap:wrap; align-items:center; gap:4px 8px; min-height:44px; padding:4px 10px; border-block-end:1px solid var(--desktop-line,#32445d); background:var(--desktop-panel,#111c2c); }
+.modelHeaderTools, .modelCommandGroup { display:flex; align-items:center; gap:4px; }
 .modelHeaderTools:empty { display:none; }
-.modelToolPopover { position:absolute; inset-inline-start:0; inset-block-start:100%; z-index:40; max-inline-size:calc(100vw - 24px); }
-@media(max-width:550px) {
-  .modelHeaderTools { position:static; }
-  .modelToolPopover { inset-inline-start:12px; }
+.modelCommandGroup { padding-inline-start:8px; border-inline-start:1px solid var(--desktop-line,#32445d); }
+.modelToolbarDock { margin-inline-start:auto; }
+.modelToolbox { display:flex; flex-wrap:wrap; align-content:flex-start; gap:8px 16px; min-height:0; overflow:auto; height:100%; padding:8px; }
+.modelToolbox fieldset { display:flex; flex-wrap:wrap; align-content:flex-start; gap:4px; min-width:0; }
+.modelToolbox legend { margin-block-end:4px; color:var(--desktop-muted,#a9b8cc); font-size:11px; }
+.modelToolbox button { min-height:34px; text-align:start; }
+.modelToolPopover { position:absolute; inset-inline-start:10px; inset-block-start:100%; z-index:40; max-inline-size:calc(100vw - 24px); }
+@media(pointer:coarse) {
+  .modelEditingToolbar button, .modelToolbox button { min-block-size:44px; min-inline-size:44px; }
 }
-.modelHeaderTools > div > button,.modelHeaderTools summary { display:grid; place-items:center; width:31px; height:30px; padding:0; list-style:none; border:1px solid var(--desktop-line,#32445d); border-radius:5px; color:var(--desktop-text,#f1f5fa); background:var(--desktop-raised,#19283c); cursor:pointer; }
+.modelEditingToolbar :is(.modelHeaderTools > div > button,.modelHeaderTools summary,.modelCommandGroup button,.modelToolbarDock button) { display:grid; place-items:center; width:31px; height:30px; padding:0; list-style:none; border:1px solid var(--desktop-line,#32445d); border-radius:5px; color:var(--desktop-text,#f1f5fa); background:var(--desktop-raised,#19283c); cursor:pointer; }
 .modelHeaderTools summary::-webkit-details-marker { display:none; }
-.modelHeaderTools > div > button:hover,.modelHeaderTools summary:hover { border-color:var(--desktop-focus,#84c1ff); }
-.modelHeaderTools > div > button[aria-expanded='true'],.modelHeaderTools summary[data-enabled='true'] { background:var(--desktop-accent,#1e55d6); border-color:var(--desktop-focus,#84c1ff); }
-.modelHeaderTools > div > button:focus-visible,.modelHeaderTools summary:focus-visible { outline:2px solid var(--desktop-focus,#84c1ff); outline-offset:2px; }
+.modelEditingToolbar :is(.modelHeaderTools > div > button,.modelHeaderTools summary,.modelCommandGroup button,.modelToolbarDock button):hover:not(:disabled) { border-color:var(--desktop-focus,#84c1ff); }
+.modelEditingToolbar :is(button[aria-expanded='true'],summary[data-enabled='true']) { background:var(--desktop-accent,#1e55d6); border-color:var(--desktop-focus,#84c1ff); }
+.modelEditingToolbar :is(button,summary):focus-visible { outline:2px solid var(--desktop-focus,#84c1ff); outline-offset:2px; }

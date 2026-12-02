@@ -1,9 +1,10 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useId, useMemo, useState } from 'react'
 import { DocumentationHelp } from '@/components/help/DocumentationHelp'
 import { acceptTextureDrag, droppedTexture, isTextureAsset } from '../panels/assets/textureAssetDrag'
 import ScrubInput from '@/components/inputs/ScrubInput'
+import { LayerImageActions, type LayerImageActionHandlers } from '../paint/LayerImageActions'
 import {
   DEFAULT_MESH2D_TEXTURE_TRANSFORM,
   resetMesh2DTextureTransform,
@@ -18,7 +19,9 @@ interface Props {
   readonly layer: Layer
   readonly allAssets: readonly Asset[]
   readonly onLayerChange: (layer: Layer) => void
-  readonly onDiagnostic: (message: string | null) => void
+  readonly onDiagnostic?: (message: string | null) => void
+  readonly imageActions?: LayerImageActionHandlers
+  readonly compact?: boolean
   readonly onEditTexture?: (asset: Asset) => void
 }
 
@@ -35,11 +38,15 @@ const FIT_OPTIONS: readonly [Mesh2DTextureFit, string][] = [
  * Edits portable Mesh2D appearance placement without touching UVs or topology.
  *
  * Every control returns one complete immutable layer snapshot to the owning
- * history boundary. Scale linking is transient UI state; persisted scale axes
+ * history boundary. Quick Appearance exposes source, fit and sampling. Scale
+ * linking is transient UI state; persisted scale axes
  * remain explicit so save/load and non-UI callers have deterministic values.
  */
-export default function Mesh2DTextureControls({ layer, allAssets, onLayerChange, onDiagnostic, onEditTexture }: Props) {
+export default function Mesh2DTextureControls({ layer, allAssets, onLayerChange, onDiagnostic, onEditTexture, imageActions, compact = false }: Props) {
+  const headingId = useId()
   const [linkScale, setLinkScale] = useState(true)
+  const [diagnostic, setDiagnostic] = useState<string | null>(null)
+  const report = onDiagnostic ?? setDiagnostic
   const mesh = layer.mesh2d!
   const visualAssets = allAssets.filter(isTextureAsset)
   const textureAssetId = mesh.appearance?.kind === 'texture' ? mesh.appearance.textureAssetId : undefined
@@ -59,9 +66,9 @@ export default function Mesh2DTextureControls({ layer, allAssets, onLayerChange,
   const apply = (patch: Partial<Omit<Mesh2DTextureTransform, 'schemaVersion'>>) => {
     try {
       onLayerChange(setMesh2DTextureTransform(layer, patch))
-      onDiagnostic(null)
+      report(null)
     } catch (cause) {
-      onDiagnostic(cause instanceof Error ? cause.message : 'Texture placement could not be updated')
+      report(cause instanceof Error ? cause.message : 'Texture placement could not be updated')
     }
   }
 
@@ -75,41 +82,49 @@ export default function Mesh2DTextureControls({ layer, allAssets, onLayerChange,
 
   const reset = () => {
     onLayerChange(resetMesh2DTextureTransform(layer))
-    onDiagnostic(null)
+    report(null)
   }
 
+  const selectTexture = (id: string) => {
+    if (id === (textureAssetId ?? '')) return
+    const selected = visualAssets.find(asset => asset.id === id)
+    if (selected?.type === 'image' && imageActions) imageActions.assign(layer.id, id)
+    else onLayerChange(setMesh2DTexture(layer, id || null))
+    report(null)
+  }
+  const sourcePicker = <label onDragOver={acceptTextureDrag} onDrop={event => {
+    const asset = droppedTexture(event, allAssets)
+    if (asset) selectTexture(asset.id)
+  }} className="flex min-w-0 flex-col gap-1 text-[10px] uppercase tracking-wide text-gray-400">
+    Texture asset
+    <select aria-label="Texture asset" value={textureAssetId ?? ''}
+      onChange={event => selectTexture(event.target.value)}
+      className="min-h-7 min-w-0 rounded border border-gray-700 bg-gray-900 px-2 text-xs normal-case tracking-normal text-gray-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400">
+      <option value="">Use fill</option>
+      {textureMissing && <option value={textureAssetId}>Missing texture</option>}
+      {visualAssets.map(asset => <option key={asset.id} value={asset.id}>{asset.name}</option>)}
+    </select>
+  </label>
+
   return (
-    <section aria-labelledby="mesh2d-texture-heading" className="flex flex-col gap-2">
-      <div className="flex items-center justify-between gap-2 border-t border-gray-700 pt-2">
-        <h3 id="mesh2d-texture-heading" className="text-[10px] font-bold uppercase tracking-widest text-gray-500">Mesh Appearance</h3>
-        <DocumentationHelp topic="editor/canvas/mesh2d#map-a-texture-to-the-mesh" compact />
-      </div>
-      <label onDragOver={acceptTextureDrag} onDrop={event => {
-        const asset = droppedTexture(event, allAssets)
-        if (asset && asset.id !== textureAssetId) {
-          onLayerChange(setMesh2DTexture(layer, asset.id))
-          onDiagnostic(null)
-        }
-      }} className="flex flex-col gap-1 text-[10px] uppercase tracking-wide text-gray-500">
-        Texture asset · select or drop from Assets
-        <select aria-label="Texture asset" value={textureAssetId ?? ''}
-          onChange={event => { onLayerChange(setMesh2DTexture(layer, event.target.value || null)); onDiagnostic(null) }}
-          className="min-h-9 rounded border border-gray-700 bg-gray-900 px-2 text-xs normal-case tracking-normal text-gray-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400">
-          <option value="">Solid fill</option>
-          {visualAssets.map(asset => <option key={asset.id} value={asset.id}>{asset.name}</option>)}
-        </select>
-      </label>
-      {textureAsset&&onEditTexture&&<button type="button" onClick={()=>onEditTexture(textureAsset)}
+    <section aria-labelledby={headingId} className="flex min-w-0 flex-col gap-2">
+      {compact ? <p id={headingId} className="font-medium">Mesh texture</p>
+        : <div className="flex items-center justify-between gap-2 border-t border-gray-700 pt-2">
+          <h3 id={headingId} className="text-[10px] font-bold uppercase tracking-widest text-gray-500">Mesh Appearance</h3>
+          <DocumentationHelp topic="editor/canvas/mesh2d#map-a-texture-to-the-mesh" compact />
+        </div>}
+      {imageActions ? <LayerImageActions layer={layer} assets={allAssets} handlers={imageActions} sourcePicker={sourcePicker} /> : sourcePicker}
+      {!imageActions && textureAsset && onEditTexture && <button type="button" onClick={() => onEditTexture(textureAsset)}
         className="min-h-9 rounded border border-gray-600 px-2 text-xs text-sky-200 focus-visible:outline focus-visible:outline-blue-300">
         Edit texture
       </button>}
 
-      <div className="grid grid-cols-2 gap-2">
+      {(!compact || textureAssetId) && <div className="grid grid-cols-2 gap-2">
         <label className="flex flex-col gap-1 text-[10px] uppercase tracking-wide text-gray-500">
           Fit
           <select aria-label="Texture fit" value={resolved.value.fit} disabled={disabled}
             onChange={event => apply({ fit: event.target.value as Mesh2DTextureFit })}
-            className="min-h-9 rounded border border-gray-700 bg-gray-900 px-2 text-xs normal-case tracking-normal text-gray-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 disabled:cursor-not-allowed disabled:text-gray-600">
+            className="min-h-7 min-w-0 rounded border border-gray-700 bg-gray-900 px-2 text-xs normal-case tracking-normal text-gray-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 disabled:cursor-not-allowed disabled:text-gray-600">
             {FIT_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
         </label>
@@ -117,51 +132,49 @@ export default function Mesh2DTextureControls({ layer, allAssets, onLayerChange,
           Sampling
           <select aria-label="Texture sampling" value={mesh.appearance?.sampling ?? 'linear'} disabled={!textureAssetId}
             onChange={event => onLayerChange(setMesh2DTexture(layer, textureAssetId ?? null, event.target.value as 'linear' | 'nearest'))}
-            className="min-h-9 rounded border border-gray-700 bg-gray-900 px-2 text-xs normal-case tracking-normal text-gray-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 disabled:cursor-not-allowed disabled:text-gray-600">
+            className="min-h-7 min-w-0 rounded border border-gray-700 bg-gray-900 px-2 text-xs normal-case tracking-normal text-gray-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 disabled:cursor-not-allowed disabled:text-gray-600">
             <option value="linear">Linear</option>
             <option value="nearest">Nearest</option>
           </select>
         </label>
-      </div>
+      </div>}
 
-      <div className="grid grid-cols-2 gap-2">
-        <NumberControl label="Offset X" value={resolved.value.offsetX} disabled={disabled} onChange={offsetX => apply({ offsetX })} />
-        <NumberControl label="Offset Y" value={resolved.value.offsetY} disabled={disabled} onChange={offsetY => apply({ offsetY })} />
-        <NumberControl label="Scale X" value={resolved.value.scaleX} min={0.01} max={100} step={0.01} disabled={disabled} onChange={value => applyScale('scaleX', value)} />
-        <NumberControl label="Scale Y" value={resolved.value.scaleY} min={0.01} max={100} step={0.01} disabled={disabled} onChange={value => applyScale('scaleY', value)} />
-      </div>
-      <label className="flex min-h-9 items-center justify-between gap-3 rounded border border-gray-700 bg-gray-900 px-2.5 text-xs text-gray-300">
-        Link scale ratio
-        <input type="checkbox" aria-label="Link texture scale ratio" checked={linkScale} disabled={disabled}
-          onChange={event => setLinkScale(event.target.checked)} className="size-4 accent-blue-500" />
-      </label>
+      {!compact && <>
+        <div className="grid grid-cols-2 gap-2">
+          <NumberControl label="Offset X" value={resolved.value.offsetX} disabled={disabled} onChange={offsetX => apply({ offsetX })} />
+          <NumberControl label="Offset Y" value={resolved.value.offsetY} disabled={disabled} onChange={offsetY => apply({ offsetY })} />
+          <NumberControl label="Scale X" value={resolved.value.scaleX} min={0.01} max={100} step={0.01} disabled={disabled} onChange={value => applyScale('scaleX', value)} />
+          <NumberControl label="Scale Y" value={resolved.value.scaleY} min={0.01} max={100} step={0.01} disabled={disabled} onChange={value => applyScale('scaleY', value)} />
+        </div>
+        <label className="flex min-h-9 items-center justify-between gap-3 rounded border border-gray-700 bg-gray-900 px-2.5 text-xs text-gray-300">
+          Link scale ratio
+          <input type="checkbox" aria-label="Link texture scale ratio" checked={linkScale} disabled={disabled}
+            onChange={event => setLinkScale(event.target.checked)} className="size-4 accent-blue-500" />
+        </label>
 
-      <div className="grid grid-cols-3 gap-2">
-        <NumberControl label="Rotation °" value={resolved.value.rotationDeg} step={1} disabled={disabled} onChange={rotationDeg => apply({ rotationDeg })} />
-        <NumberControl label="Pivot U" value={resolved.value.pivotU} min={0} max={1} step={0.01} disabled={disabled} onChange={pivotU => apply({ pivotU })} />
-        <NumberControl label="Pivot V" value={resolved.value.pivotV} min={0} max={1} step={0.01} disabled={disabled} onChange={pivotV => apply({ pivotV })} />
-      </div>
+        <div className="grid grid-cols-3 gap-2">
+          <NumberControl label="Rotation °" value={resolved.value.rotationDeg} step={1} disabled={disabled} onChange={rotationDeg => apply({ rotationDeg })} />
+          <NumberControl label="Pivot U" value={resolved.value.pivotU} min={0} max={1} step={0.01} disabled={disabled} onChange={pivotU => apply({ pivotU })} />
+          <NumberControl label="Pivot V" value={resolved.value.pivotV} min={0} max={1} step={0.01} disabled={disabled} onChange={pivotV => apply({ pivotV })} />
+        </div>
 
-      <div className="grid grid-cols-2 gap-2">
-        <FlipControl axis="X" checked={resolved.value.flipX} disabled={disabled} onChange={flipX => apply({ flipX })} />
-        <FlipControl axis="Y" checked={resolved.value.flipY} disabled={disabled} onChange={flipY => apply({ flipY })} />
-      </div>
-      <button type="button" onClick={reset} disabled={!mesh.appearance?.textureTransform}
-        className="min-h-9 rounded border border-gray-700 bg-gray-800 px-2 text-[11px] text-gray-200 transition-colors hover:bg-gray-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 disabled:cursor-not-allowed disabled:text-gray-600">
-        Reset texture placement
-      </button>
-
-      <div role={textureMissing || resolved.error ? 'alert' : 'status'} aria-live="polite"
-        className={`min-h-8 rounded border px-2 py-1.5 text-[10px] ${textureMissing || resolved.error ? 'border-red-800/60 bg-red-950/30 text-red-300' : 'border-gray-700 bg-gray-950/40 text-gray-400'}`}>
-        {resolved.error ?? (textureMissing
+        <div className="grid grid-cols-2 gap-2">
+          <FlipControl axis="X" checked={resolved.value.flipX} disabled={disabled} onChange={flipX => apply({ flipX })} />
+          <FlipControl axis="Y" checked={resolved.value.flipY} disabled={disabled} onChange={flipY => apply({ flipY })} />
+        </div>
+        <button type="button" onClick={reset} disabled={!mesh.appearance?.textureTransform}
+          className="min-h-9 rounded border border-gray-700 bg-gray-800 px-2 text-[11px] text-gray-200 transition-colors hover:bg-gray-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 disabled:cursor-not-allowed disabled:text-gray-600">
+          Reset texture placement
+        </button>
+      </>}
+      {(!compact || textureMissing || resolved.error || diagnostic) && <div role={textureMissing || resolved.error || diagnostic ? 'alert' : 'status'} aria-live="polite"
+        className={`min-h-8 rounded border px-2 py-1.5 text-[10px] ${textureMissing || resolved.error || diagnostic ? 'border-red-800/60 bg-red-950/30 text-red-300' : 'border-gray-700 bg-gray-950/40 text-gray-400'}`}>
+        {diagnostic ?? resolved.error ?? (textureMissing
           ? 'Texture asset is missing; renderer uses solid fill.'
           : textureAsset
             ? `Texture linked: ${textureAsset.name}. Use Texture tool (T) for canvas handles.`
             : 'Solid fill fallback active.')}
-      </div>
-      <p className="text-[10px] leading-snug text-gray-500">
-        Placement changes appearance only; UV topology, pins and deformation clips stay unchanged.
-      </p>
+      </div>}
     </section>
   )
 }

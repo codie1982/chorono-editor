@@ -76,7 +76,7 @@ Kabul fixture’ları kapalı küp, açık Plane, vertex’te değen iki ayrı a
 | Edge Extrude | B02 açık kenar veya zincirden başlangıç uçlarını koruyup yeni quad şeridi üretir. İşaretli yerel mesafe ve yön ekseni açık parametre olmalı. Mevcut Extrude tek polygon odaklıdır. Edge profili planlı. |
 | Weld ve Target Weld | V02’nin Target Weld’i iki vertex aktarımıyla var. Edge eşleme iki uç çifti ve yön seçimi gerektirir. Toleranslı toplu Weld ayrı bir seçim ve remap profili olarak planlı. |
 | Chamfer | E03 miter, segment, width, overlap ve yeni slot/UV kurallarını kapsar. Bevel modifier var. Seçili edge’de yerel işlem ve köşe seçenekleri planlı. |
-| Bridge, Connect | E01/B02 ordered loop eşleme ve segment oluşturmayı kapsar. Bridge ters dönüş, farklı açıklık ve eşleşme yönü için geçerlilik kontrolü ister. Connect eşleme içinde t aralığı, pinch ve slide tanımlar. Planlı. |
+| Bridge, Connect | E01 planar dışbükey quad şeritlerinde karşı kenar orta noktalarını bağlar. Edge Ring ile açık şerit veya kapalı halka seçilir. Mevcut B02 Bridge ayrı bir açık sınır/eş yüz komutudur. |
 | Create Shape From Selection | E05 edge grafiğinden sıralı açık/kapalı spline üretir. Dal noktaları ayrı curve segmentlerine ayrılır. Esas mesh kimlikleri değişmeden yeni Shape bir komutla oluşur. 3D eğri kaynağı ve düzlem dışı girdi davranışı planlı. |
 | Edge Weight ve Crease | M16 seçili input edge’lerinde `0–10` sharpness ve decay profili var. Genel Edge Weight bağımsız boyutsuz özniteliktir. Hangi modifier’ın ağırlığı tükettiği açıkça belirtilir. Per-edge farklı değer ve öznitelik taşıma planlı. |
 | Hard, Smooth ve Display Hard Edges | E05/M40 hard sınır normal fanını böler. Smooth komşu fanlara izin verir. Viewport renk katmanı normal durumunu gösterir. Renk ve normal ağırlıkları kaynak pozisyonu veya UV seam’i değiştirmez. Ayrı kontrol ve overlay planlı. |
@@ -85,6 +85,43 @@ Kabul fixture’ları kapalı küp, açık Plane, vertex’te değen iki ayrı a
 | Constraints | Component Move için None, Edge ve Face doğrultuları seçim uzayına uygulanır. Edge komşu segment izler, Face teğet düzlemine iz düşürür. Tekli ve çoklu hareketin sınır davranışı tanımlanır. Mevcut XYZ/düzlem gizmosu var. Yüzey kısıtları planlı. |
 
 Başarı ölçütleri bir ortak edge split’inde T-junction oluşmaması, Weld’de hedefin korunması, Bridge’de yüz yönünün doğru olması, Chamfer’de yeni strip UV’lerinin taşınması ve Turn’de yüz kimliğinin sabit kalmasıdır. Her topoloji aracı yeni/korunan/silinen ID sözlüğü ve köşe öznitelik aktarımını üretir. [Vertex ve Edge kartları](../../../../../docs/tr/references/chorono-3d-model-edit-modifier-teknik-el-kitabi-v1.pdf#page=7) · [Border ve Polygon kartları](../../../../../docs/tr/references/chorono-3d-model-edit-modifier-teknik-el-kitabi-v1.pdf#page=9)
+
+## Edit Mesh komut yüzeyleri ve E01 Connect
+
+Inspector aktif bileşen modunda Geometri, Seçim ve seçim filtrelerini ayrı
+gruplarda açar. Üst şeritteki **Mesh Commands**, Modeling Toolbox ve
+masaüstü Edit menüsü aktif moda göre aynı komutları sunar. Viewport sağ tık
+menüsü ve Inspector aynı seçim önkoşullarını kullanır. Edge modunda bir
+kenar seçip **Mesh Commands → Edge Ring** yoluyla halkayı genişletin.
+Topoloji sayıları Inspector’ın açılır ayrıntısındadır.
+Klavye ile mod düğmeleri arasında yatay oklarla gezinilir. Inspector'dan
+başlatılan önizleme Onayla/İptal düğmelerine odak verir ve uygun olduğunda
+çağıran düğmeye döner.
+
+Ana 3D Teknik El Kitabı v1 §4 s. 11–15, §6.1 s. 21, §7.1 s. 24 ve
+Model Edit ve Modifier Teknik El Kitabı v1 §4 s. 6, E01 s. 8, M48 s. 24
+temel alındı. E01'in `p(t)=(1−t)a+tb` bağıntısı, `t=0,5` ile nesne yerel
+metre uzayında uygulanır. Edge modunda iki karşı kenar seçilebilir veya
+bir kenardan **Edge Ring** ile açık quad şeridi ya da kapalı halka seçilebilir.
+Her hedef yüz dışbükey ve düzlemsel dörtgen olmalı. Her seçili kenarın bir
+geçerli karşı çifti bulunmalı. Aynı yüzde ek seçili kenar veya kesişen iki
+bağlantı reddedilir. Planarlık mevcut `triangulateMesh` toleransını kullanır.
+
+Kenar başına tek yeni vertex ve hedef quad başına tek bağlantı eklenir.
+Komşular aynı vertex kimliğini paylaşır. UV ve normal her köşenin kendi
+yüzünde hesaplanır. Mevcut UV dönüştürücüsü seam ve cut değerlerini bölünmüş
+kenarlara, winding ve materyal slotunu yeni yüze aktarır. Etkilenen UV packing,
+geçersiz geometri ve mesh bütçesi ihlali tüm işlemi durdurur. Bu profil her
+hedef quad için bir segment üretir. Pinch ve Slide sonraki E01 kontrolleridir.
+Önizleme ve iptal taslağa yazmaz. Onay tek Undo üretir. İki kenarlı kayıtlar
+eski kimlikleri ve aynı geometriyi korur.
+
+Bağımsız beklentiler tek quad için `4/4/1 → 6/7/2`, iki yüzlü açık şerit
+için `6/7/2 → 9/12/4` ve birim küpte dört halkalı kenar için
+`8/12/6 → 12/20/10` V/E/F'dir. Kapalı küpte Euler 2 kalır ve dört yeni
+bağlantı kapalı bir halka oluşturur. Açık şeritte birim alan dört eşit yüze
+bölünür. `editPolyCommands.test.ts` bu değişmezleri, UV ve slot aktarımını,
+portable açılışı ve Undo/Redo'yu doğrular.
 
 ## Görselin ötesindeki kitap kapsamı
 

@@ -1,6 +1,7 @@
 import { importedMeshIn, importedRigTopology } from './importedRigTopology'
 import { bakeCharacter } from '../character/bakeCharacter'
 import type { BakedCharacterFrame } from '../character/bakedCharacter'
+import { utilityViewportDisplay } from '../inspection/viewportDisplay'
 import { modelFraming } from './modelFraming'
 import { BufferGeometry, Material, Texture, Mesh, Line, Points, Object3D, AnimationClip } from 'three'
 import type { GLTFParser } from 'three/addons/loaders/GLTFLoader.js'
@@ -135,12 +136,13 @@ export class ThreeModelBackend {
         const environment = data.content?.environment
         const intensity = lighting.pbrEnvironment * (environment?.intensity ?? 1)
         const exposure = 2 ** lighting.pbrExposure * (environment?.exposure ?? 1)
-        const shadows = sceneShadowsEnabled(data, !!inspection)
+        const utilityDisplay = utilityViewportDisplay(inspection?.display)
+        const shadows = !utilityDisplay && sceneShadowsEnabled(data, !!inspection && inspection.display !== 'realtime')
         const extendedRange = isExtendedCanvasContext(context)
-        const live = allowClustered && data.realtimeEngine === 'gpu-webgpu-clustered' && !extendedRange
+        const live = allowClustered && !utilityDisplay && data.realtimeEngine === 'gpu-webgpu-clustered' && !extendedRange
         const livePixels = live ? world.withRenderView((scene, camera) =>
           clustered.draw(scene, camera, w, h, { exposure, shadows, environment: intensity }), lighting) : null
-        const pixels = livePixels ?? (this.surface ??= new ModelGpuSurface()).draw(w, h, exposure, intensity > 0, (renderer, studio) => {
+        const pixels = livePixels ?? (this.surface ??= new ModelGpuSurface()).draw(w, h, utilityDisplay ? 1 : exposure, !utilityDisplay && intensity > 0, (renderer, studio) => {
           renderer.shadowMap.enabled = shadows
           world.draw(renderer, studio, intensity, lighting)
         }, extendedRange)

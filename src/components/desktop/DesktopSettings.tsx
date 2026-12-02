@@ -10,10 +10,12 @@ const sections = ['Viewport', 'Workspace', 'Projects', 'Shortcuts'] as const
 
 /** Desktop preferences use their existing feature owners. The modal owns tab
  * selection and focus only, so reopening it reads the current saved values. */
-export function DesktopSettings({ snap, motionPath, setMotionPath, projects, resetLayout, animationLayout, onClose }: {
+export function DesktopSettings({ snap, motionPath, setMotionPath, quickAppearance, setQuickAppearance, projects, resetLayout, animationLayout, onClose }: {
   snap: SnapSettingsHook
   motionPath: boolean
   setMotionPath(visible: boolean): void
+  quickAppearance: boolean
+  setQuickAppearance(visible: boolean): void
   projects: DesktopProjectController
   resetLayout(): void
   animationLayout(): void
@@ -52,6 +54,7 @@ export function DesktopSettings({ snap, motionPath, setMotionPath, projects, res
         {index === 0 && <>
           <label><input type="checkbox" checked={snap.settings.enabled} onChange={e => snap.setEnabled(e.target.checked)} />Enable snapping</label>
           <label><input type="checkbox" checked={motionPath} onChange={e => setMotionPath(e.target.checked)} />Show motion path</label>
+          <label><input type="checkbox" checked={quickAppearance} onChange={e => setQuickAppearance(e.target.checked)} />Show quick appearance panel</label>
           <ViewportGridSettings embedded showGrid={snap.settings.grid.visible} onToggleGrid={() => snap.setGridVisible(!snap.settings.grid.visible)}
             gridInFront={snap.settings.grid.inFront} onToggleGridFront={() => snap.setGridInFront(!snap.settings.grid.inFront)}
             gridSize={snap.settings.grid.sizePx} onGridSizeChange={snap.setGridSize} onClose={onClose} />

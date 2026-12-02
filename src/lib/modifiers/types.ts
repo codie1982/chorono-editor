@@ -20,6 +20,10 @@ export interface ModifierField {
   readonly min?: number
   readonly max?: number
   readonly step?: number
+  /** Whole-number input. Bounds still apply independently of the step size. */
+  readonly integer?: boolean
+  /** Saturate literal input at the field's inclusive UI limits. */
+  readonly clampInput?: boolean
   readonly unit?: string
   readonly options?: readonly { value: string; label: string }[]
   readonly assetType?: 'meshDeformation'

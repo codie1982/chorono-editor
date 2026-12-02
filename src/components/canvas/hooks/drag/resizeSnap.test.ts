@@ -9,7 +9,7 @@ const settings: SnapEngineSettings = { enabled: true, radiusPx: 12, targets: { g
 const event = { pointerId: 1, clientX: 0, clientY: 0, shiftKey: false, ctrlKey: false, metaKey: false }
 function fixture() {
   const layer = { ...newRectLayer(), size: { width: 80, height: 60 } }
-  layer.transform = { x: 450, y: 280, anchorX: 40, anchorY: 30, rotationDeg: 0, scaleX: 1, scaleY: 1 }
+  layer.transform = { x: 450, y: 280, anchorX: 27, anchorY: 18, rotationDeg: 0, scaleX: 1, scaleY: 1 }
   const base = { ...emptyScene(), layers: [layer] }, engine = new SnapEngine(settings)
   const context = { canvasWidth: 1000, canvasHeight: 1000, otherLayers: [], zoom: 1 }
   const preview = (handle: ResizeHandle, delta: { x: number; y: number }, modifiers = {}) => previewGeometryDrag({ base,

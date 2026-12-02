@@ -71,6 +71,7 @@ describe('diagnostic sharing settings', () => {
     const html = renderToStaticMarkup(<DiagnosticSharingView snapshot={snapshot({ choice: 'allowed', latestVersion: '0.2.1',
       versionStatus: 'available', notesUrl: 'https://chorono.example/releases/0.2.1' })} onConsent={() => {}} onCheckVersion={() => {}} />)
     expect(html).toContain('Version 0.2.1 is available.')
+    expect(html).toContain('https://chorono.example/releases/0.2.1?utm_source=chorono_editor')
     expect(html).toContain('rel="noopener noreferrer"')
     const checking = renderToStaticMarkup(<DiagnosticSharingView snapshot={snapshot({ choice: 'allowed', versionStatus: 'checking' })}
       onConsent={() => {}} onCheckVersion={() => {}} />)

@@ -3,7 +3,7 @@ import { Vector3 } from 'three'
 import { emptyScene, newTimeline } from '../../../defaults'
 import { newModelLayer, validateModel } from '../../source/modelDefaults'
 import { addPrimitive, updatePrimitive } from '../poly/primitiveSource'
-import { prepareModelObjectArray } from './modelObjectArray'
+import { modelObjectArrayCountLimit, prepareModelObjectArray } from './modelObjectArray'
 import { modelScenePlacementMatrix } from './modelPlacementMatrix'
 import { makeModelObjectArrayCommand } from '../../../editor/geometryAuthoring/Model3DObjectArrayActions'
 import { makeModel3DStackCommand } from '../../../editor/geometryAuthoring/Model3DStackActions'
@@ -52,6 +52,15 @@ describe('native Object Array using 2D Copy and shared M02 distribution', () => 
     }
     const origins = [data.modeling!.objects[0].position, ...plan.placements.filter(p => p.sourceId === 'box').map(p => p.position)]
     expect(new Set(origins.map(p => Object.values(p).map(v => v.toFixed(8)).join(','))).size).toBe(4)
+  })
+
+  it('reserves one existing group and divides remaining slots among multiple sources', () => {
+    let data = addPrimitive(source(), inventory, 'box', 'second')
+    data = addPrimitive(data, inventory, 'box', 'unselected')
+    expect(modelObjectArrayCountLimit(data, 2)).toBe(7)
+    expect(modelObjectArrayCountLimit(data, 0)).toBe(1)
+    expect(prepareModelObjectArray(data, ['box', 'second'], { count: 7 }).newObjects).toBe(12)
+    expect(() => prepareModelObjectArray(data, ['box', 'second'], { count: 8 })).toThrow(/16 native-object/)
   })
 
   it('orders the 3D grid columns, rows and levels, enforcing the count before realization', () => {

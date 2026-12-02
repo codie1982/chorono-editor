@@ -130,3 +130,21 @@ Wire expressions share one safe parser/evaluator in preview and runtime. `source
 `layer.geometry2d(toolName, options?)` runs a registered geometry action in the working draft. Use the corresponding MCP schema and omit layerId/sourceLayerId. The result is the affected layer ID, including the new ID for independent mesh creation. For example, call `layer.geometry2d('convert_layer_to_mesh2d')`, then `layer.geometry2d('edit_2d_modifier_stack',{operation:{kind:'add',type:'meshSmooth'}})`. Read row IDs from `layer.data.modifierStack.modifiers`.
 
 `layer.rig2d(action,{timelineId?,timeMs?,autoKey?})` samples the active script timeline (first by default) at local milliseconds (zero by default). Writes return null. The diagnostics action returns the chain record. Use `{kind:'link',driverId}` on the follower, `{kind:'ik',lowerId,targetId}` on the upper segment, and `{kind:'unlinkKeepPose'}` on the follower to detach. On the upper segment, `{kind:'setWeight',weight:0.4}` blends and `{kind:'matchFK'}` or `{kind:'matchIK'}` preserves the pose. Auto Key defaults off. Existing keyed channels still update. The numeric key path is `twoBoneIK2d.weight` in 0–1. Discover supported kinds and geometry tool names in `get_capabilities({summary:true}).scriptAuthoring`.
+
+## Desktop 2D authoring tools
+
+Use `get_capabilities({toolName})` for exact MCP arguments and `get_scene` for the revision and read token for source edits.
+
+| Feature | MCP | QuickJS |
+| --- | --- | --- |
+| Motion Path | `assign_motion_path` | `layer.followPath(pathId, options)` |
+| Appearance stacks | `edit_2d_effect_stack`, `edit_2d_masks`, `edit_2d_modifier_stack` | `layer.editEffect(operation)`, `layer.editMask(operation)`, `layer.geometry2d('edit_2d_modifier_stack', settings)` |
+| Placement | `clone_layers`, `array_layer`, `mirror_layers` | `scene.cloneLayers(ids, options)`, `scene.array(ids, layout, options)`, `scene.mirror(ids, axes, options)` |
+| Image and gradient | `assign_layer_image`, `replace_layer_fields` | `layer.assignImage(assetId)`, `layer.patch({style: ...})` |
+| Measurements | `measure_2d`, `edit_viewport_helpers`, `set_spline_dimension` | `scene.measure(query)`, `scene.editViewportHelpers(operation)`, `layer.setSplineDimension(input)` |
+
+Rebinding a Path or Spline preserves omitted settings and existing progress keys. `seedIfEmpty` can populate an empty channel on an existing timeline. Effect and mask edits address stable row IDs. Legacy index-based animations can block stack reordering. Image assignment reuses an existing static image asset.
+
+Path Array defaults to one new copy per `count` and supports fixed, tangent and normal heading. Linear and Radial counts include the original by default. Grid defaults to including the original in its rows × columns. Multi-root placement copies tracks across all timelines by default. Use `timelineIds` to select the track scope and `timeMs` to place at an evaluated composition frame. Mirror origin coordinates are in composition pixels. Axis `x` reflects the X coordinate and axis `y` reflects the Y coordinate.
+
+Measurements use composition-space points and project calibration in pixels per inch. For example, `scene.measure({kind:'distance',points:[{x:0,y:0},{x:30,y:40}]})` returns 50 px with the calibrated value. `setSplineDimension` supports generated circle radius, rectangle width/height and spline segment length. Use a stable segment ID for `segmentLength` and set `unit` to override the viewport unit.

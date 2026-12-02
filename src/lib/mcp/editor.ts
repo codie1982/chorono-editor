@@ -466,10 +466,7 @@ export async function executeEditorJobInScope(job: BridgeJob, host: MCPHost, sco
         const tl = working.timelines.find(t => t.id === call.arguments.timelineId)
         if (tl && tl.durationMs * (call.arguments.fps ?? 60) / 1000 > LIMITS.keyframes) throw new Error('Bake sample limit exceeded')
       }
-      if (implementation === 'clone_layer' || implementation === 'array_layer') {
-        const options = call.arguments
-        assertCloneBudget(working, options.layerId, implementation === 'array_layer' && options.pattern === 'grid' ? (options.rows ?? 3) * (options.columns ?? 3) : (options.count ?? (implementation === 'clone_layer' ? 1 : 10)))
-      }
+      if (implementation === 'clone_layer') assertCloneBudget(working, call.arguments.layerId, call.arguments.count ?? 1)
       const command = action.toCommand(nativeToolArguments(call.arguments), working)
       if (command?.label.startsWith('AI ERROR')) throw new Error(command.label)
       if (command) { working = command.execute(working); authoring.add(commandAuthoringHints(command)) }

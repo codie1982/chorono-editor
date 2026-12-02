@@ -13,7 +13,8 @@ export function assertScenePaint(scene: ChronoScene): void {
       const gradient = fill.gradient
       if (!['linear', 'radial', 'angle', 'reflected', 'diamond'].includes(gradient.type) || !Array.isArray(gradient.stops) || gradient.stops.length < 2 || gradient.stops.length > 256
         || !Number.isFinite(gradient.angle ?? 0) || gradient.stops.some(stop => !Number.isFinite(stop.offset) || typeof stop.color !== 'string'
-          || stop.opacity !== undefined && (!Number.isFinite(stop.opacity) || stop.opacity < 0 || stop.opacity > 100))) throw new Error('Invalid gradient paint or stop alpha.')
+          || stop.midpoint !== undefined && (!Number.isFinite(stop.midpoint) || stop.midpoint <= 0 || stop.midpoint >= 1)
+          || stop.opacity !== undefined && (!Number.isFinite(stop.opacity) || stop.opacity < 0 || stop.opacity > 100))) throw new Error('Invalid gradient paint, stop alpha or midpoint.')
     }
     if (fill.disabledType !== undefined && !['solid', 'gradient', 'image'].includes(fill.disabledType)) throw new Error('Invalid inactive fill type.')
     if (fill.type === 'image' && !fill.image) throw new Error('Image paint requires its versioned placement payload.')

@@ -9,7 +9,7 @@ import { ModelClipDraft } from '../../../editor/detail/ModelClipDraft'
 import { copyModelObjects } from '../object-tools/copyModelObjects'
 import { modelPlacementMatrix } from '../object-tools/modelPlacementMatrix'
 import { constructionFrame, constructionPoint, constructionRay, constructionHeight, type ConstructionView } from './constructionGeometry'
-import { commitCreation, type CreationDraft, type ModelCreationKind } from './creationSource'
+import { commitCreation, creationDimensionGuides, type CreationDraft, type ModelCreationKind } from './creationSource'
 import { nativeShapeProfileSnapshot } from './nativeShapeSnapshot'
 import { nativeShapeCurve, SHAPE_SELECTION_INSTANCE } from './nativeShapeSource'
 import { Curve3DSampler } from '../spline/Curve3DSampler'
@@ -52,6 +52,23 @@ describe('native mouse creation source', () => {
       expect(new Curve3DSampler(curve).length).toBeGreaterThan(1)
       expect(shape.kind).toBe(kind)
     }
+  })
+  it('uses signed construction segments and the active stage for live viewport measurements', () => {
+    const box = draft('box', 'xz', -1, -1, -1)
+    const guides = creationDimensionGuides(box, 'base')
+    expect(guides.map(({ label, metres }) => [label, metres])).toEqual([['W', 1], ['L', 2]])
+    expect(guides.map(({ to }) => to.toArray())).toEqual([[-1, 0, 0], [0, 0, 2]])
+    const [height] = creationDimensionGuides(box, 'secondary')
+    expect(height.label).toBe('H')
+    expect(height.metres).toBe(3)
+    expect(height.to.clone().sub(height.from).toArray()).toEqual([0, -3, 0])
+    const [radius] = creationDimensionGuides(draft('cylinder'), 'base')
+    expect(radius.label).toBe('R'); expect(radius.metres).toBeCloseTo(Math.sqrt(5))
+    const ellipse = draft('ellipse', 'yz')
+    const [axis] = creationDimensionGuides(ellipse, 'base'), [minor] = creationDimensionGuides(ellipse, 'secondary')
+    expect(minor.label).toBe('R₂')
+    expect(minor.to.dot(axis.to)).toBeCloseTo(0)
+    expect(minor.to.distanceTo(minor.from)).toBeCloseTo(.7)
   })
   it('rejects zero and excessive dimensions before changing source', () => {
     expect(() => commitCreation(base, inventory, { ...draft('box'), height: 0 })).toThrow()

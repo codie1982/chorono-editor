@@ -19,6 +19,7 @@ export function webPlaybackRequirements(scene: Pick<ChronoScene, 'layers'> & Par
   if (scene.composition?.depth25d?.enabled) { features.push('depth-25d');if(scene.composition.depth25d.schemaVersion===2)features.push('spatial-cards-25d') }
   if(scene.layers.some(hasSpatialMesh))features.push('vertex-depth-25d')
   if (scene.layers.some(layer => layer.strand2d?.enabled)) features.push('bone-strands-2d')
+  if (scene.layers.some(layer => layer.surfaceMask2d?.enabled)) features.push('mesh-surface-mask-2d')
   if (scene.layers.some(layer => layer.surfaceInk2d?.enabled)) features.push('surface-ink-2d')
   if (scene.layers.some(layer => layer.footContact2d?.plants.length)) features.push('foot-contact-2d')
   if (scene.layers.some(layer => layer.mesh2d?.skin)) features.push('mesh-skin-2d')

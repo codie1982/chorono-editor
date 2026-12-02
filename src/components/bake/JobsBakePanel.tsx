@@ -1,6 +1,8 @@
 'use client'
 
 import type { ParticleBakeController } from '@/lib/particles/bake/ParticleBakeController'
+import { SurfaceMaskBakeJob } from './SurfaceMaskBakeJob'
+import type { SurfaceMaskController } from '@/lib/mesh2d/surfaceMask/controller'
 import { ParticleBakePanel } from '@/components/particles/ParticleBakePanel'
 import { useState, useSyncExternalStore } from 'react'
 import type { EditorStateReturn } from '@/app/hooks/useEditorState'
@@ -11,6 +13,9 @@ import { BakeReportMetrics } from './BakeReportMetrics'
 import { BakeJobStatusCard } from './BakeJobStatusCard'
 import { MCPBakeJobCard } from './MCPBakeJobCard'
 
+const noJob = () => null
+const noSubscription = () => () => {}
+
 /**
  * Shared editor dock for the currently owned BakeService job.
  *
@@ -20,7 +25,8 @@ import { MCPBakeJobCard } from './MCPBakeJobCard'
  * enabled only for a reviewed, current preview. Discard releases unpublished
  * buffers and never removes already committed scene data.
  */
-export default function JobsBakePanel({ controller, editor, particleBake, jobManager = mcpPhysicsBakeJobs }: {
+export default function JobsBakePanel({ controller, editor, particleBake, surfaceMask, jobManager = mcpPhysicsBakeJobs }: {
+  readonly surfaceMask?: SurfaceMaskController
   readonly particleBake?: ParticleBakeController
   readonly controller: PhysicsBakeController
   readonly editor: Pick<EditorStateReturn, 'dispatchCommand'> & Partial<Pick<EditorStateReturn, 'getScene'>>
@@ -28,6 +34,7 @@ export default function JobsBakePanel({ controller, editor, particleBake, jobMan
 }) {
   const [actionError, setActionError] = useState('')
   const remoteJobs = useSyncExternalStore(jobManager.subscribe, jobManager.getSnapshots, jobManager.getSnapshots)
+  const maskJob = useSyncExternalStore(surfaceMask?.subscribe ?? noSubscription, surfaceMask?.getSnapshot ?? noJob, surfaceMask?.getSnapshot ?? noJob)
   const { snapshot, descriptor } = controller
   const active = snapshot?.status === 'queued' || snapshot?.status === 'running'
   const committing = snapshot?.status === 'committing'
@@ -39,7 +46,7 @@ export default function JobsBakePanel({ controller, editor, particleBake, jobMan
     catch (error) { setActionError(error instanceof Error ? error.message : String(error)) }
   }
   const jobSummary = summarizeJobs(snapshot?.status, remoteJobs)
-  const hasJobs = (!!snapshot && !!descriptor) || remoteJobs.length > 0
+  const hasJobs = (!!snapshot && !!descriptor) || remoteJobs.length > 0 || !!maskJob
   return <div className="flex h-full flex-col gap-3 overflow-auto bg-gray-900 p-3 text-xs text-gray-300" data-testid="jobs-bake-panel">
     <div>
       <h2 className="text-sm font-semibold text-gray-100">Jobs &amp; Bake</h2>
@@ -49,6 +56,7 @@ export default function JobsBakePanel({ controller, editor, particleBake, jobMan
       </p>
     </div>
     {particleBake && <ParticleBakePanel controller={particleBake} scene={editor.getScene?.()} />}
+    {surfaceMask && <SurfaceMaskBakeJob controller={surfaceMask} />}
     {!hasJobs && <div className="min-h-32 rounded border border-dashed border-gray-700 bg-gray-950/25 p-3">
       <p className="leading-5 text-gray-400">No retained bake jobs. Prepare a preview from Physics Simulations or an MCP client.</p>
       <p className="mt-3 text-[10px] leading-4 text-gray-500">Preview data stays outside scene JSON and undo history until Apply.</p>

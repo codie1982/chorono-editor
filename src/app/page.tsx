@@ -1,9 +1,13 @@
 'use client'
+import { makeSurfaceMaskAsset } from '@/lib/mesh2d/surfaceMask/codec'
+import { surfaceMaskForDocument } from '@/lib/mesh2d/surfaceMask/controller'
 import { particleBakeForDocument } from '@/lib/particles/bake/ParticleBakeController'
+import type { LayerTextureTarget } from '@/components/imageEditor/ImageEditorWorkspace'
+import type { LayerImageActionHandlers } from '@/components/paint/LayerImageActions'
 import { TextureWorkspace } from '@/components/imageEditor/TextureWorkspace'
 import type { Asset as TextureSourceAsset } from '@/lib/types'
 import { emptyModelSceneDocument } from '@/lib/model3d/source/emptyModelScene'
-import { useState, useCallback, useMemo, useRef, useEffect } from 'react'
+import { useState, useCallback, useMemo, useRef, useEffect, useSyncExternalStore } from 'react'
 import { activateAddLayerItem } from '@/components/layers/add/activateAddLayerItem'
 import { hasItemDetailEntry } from '@/lib/editor/detail'
 import { useSelectionTimelineReveal } from '@/components/layerHierarchy/useSelectionTimelineReveal'
@@ -80,17 +84,17 @@ import { useWelcomeScreen } from '@/components/welcome/useWelcomeScreen'
 import { useReleaseNotes } from '@/components/releaseNotes/useReleaseNotes'
 import { createWelcomeProject, type WelcomeProjectSettings } from '@/lib/editor/welcomeProject'
 import {
-  makeAddLayerCmd, makeDeleteLayerCmd, makeDeleteLayersCmd, makeUpdateLayerCmd, makeToggleLayerCmd,
+  makeAddLayerCmd, makeDeleteLayerCmd, makeUpdateLayerCmd, makeToggleLayerCmd,
   makeDuplicateLayerCmd, makeMoveLayerCmd,
   makeBulkUpdateLayersCmd, makeBulkToggleFlagCmd,
   makeShowAllLayersCmd,
 } from '@/lib/editor/commands-layer'
-import { makeBulkDeleteKfCmd, makeKeyframeLayerSnapshotCmd, makeAddKfCmd, type KfDeletion } from '@/lib/editor/commands-keyframe'
+import { makeAssignMotionPathCmd } from '@/lib/editor/commands-motion-path'
+import { makeBulkDeleteKfCmd, makeKeyframeLayerSnapshotCmd, type KfDeletion } from '@/lib/editor/commands-keyframe'
 import { buildViewportKeyframeCommands, type ViewportLayerChange } from '@/lib/editor/viewportKeyframes'
 import { makeAddLayerToTimelineCmd, makeRemoveLayerFromTimelineCmd } from '@/lib/editor/commands-timeline'
 import { makeBatchCmd } from '@/lib/editor/commands-batch'
 import { makeUpdateCompositionCmd } from '@/lib/editor/commands-composition'
-import { nextKfId } from '@/lib/defaults'
 import { makeConvertToSplineCmd } from '@/lib/editor/commands-convert'
 import { prepareGeometryConversion, type ConversionTarget } from '@/lib/editor/commands-geometry-conversion'
 import type { SplinePrimitiveKind } from '@/lib/types/spline'
@@ -104,6 +108,7 @@ const SPLINE_MENU_TO_KIND: Record<string, SplinePrimitiveKind> = {
 import { ANIMATION_PRESETS } from '@/lib/timeline/presets'
 import LayerPanel      from '@/components/LayerPanel'
 import { useLayerIsolation } from '@/app/hooks/useLayerIsolation'
+import { useLayerDeletion } from './hooks/useLayerDeletion'
 import { LayerIsolationBar } from '@/components/layerHierarchy/LayerFocusControls'
 import type { TimelineRevealRequest } from '@/lib/timeline/hierarchy/TimelineRevealRequest'
 import { makeMoveLayerInTreeCmd, makeGroupSiblingLayersCmd } from '@/lib/editor/branches/HierarchyCommands'
@@ -112,13 +117,21 @@ import { buildSceneExplorerMenu, type SceneExplorerMenuHandlers } from '@/compon
 import { agentHandoffMenu } from '@/components/agentHandoff/menu'
 import type { TimelineLayerEditing } from '@/components/timeline/TimelineLayerEditing'
 import { DesktopSettings } from '@/components/desktop/DesktopSettings'
+import { DesktopViewportToolDock } from '@/components/desktop/DesktopViewportToolDock'
 import { desktopProjects } from '@/components/desktop/desktopProjects'
 import { canPlaceProjectMedia, findProjectAsset } from '@/components/desktop/projectAssetDrag'
+import { assignedLayerImageId, canAssignLayerImage, layerImageSize } from '@/lib/paint/layerImage'
+import { imagePaintTargetSignature, makeAssignLayerImageCmd } from '@/lib/editor/commands-image-paint'
+import { IMAGE_DOCUMENT_LIMITS } from '@/lib/asset/imageDocument'
+import { isStaticImageFileName } from '@/lib/import/acceptFormats'
 import { assetToLayer } from '@/lib/asset/assetToLayer'
 import { makeAddAudioClipCmd } from '@/lib/editor/commands-audio'
 import { migrateDesktopLayerDock } from '@/components/dock/migrateDockLayout'
 import SceneExplorerPanel from '@/components/sceneExplorer/SceneExplorerPanel'
 import SceneCanvas     from '@/components/SceneCanvas'
+import { LayerEffectsPanel } from '@/components/panels/LayerEffectsPanel'
+import type { PluginEffectType } from '@/lib/editor/defaultPluginEffect'
+import { makeEditLayerEffectCmd, makeEditLayerMaskCmd, type EffectEdit, type MaskEdit } from '@/lib/editor/appearance/appearanceCommands'
 import PropertiesPanel from '@/components/PropertiesPanel'
 import GeometryEditPanel, { type GeometryModifierPreview } from '@/components/editorGeometry/GeometryEditPanel'
 import type { SkinPaintSettings } from '@/components/skin2d/SkinPaintSettings'
@@ -186,15 +199,18 @@ import PhysicsSimulationsPanel from '@/components/physics/PhysicsSimulationsPane
 import { usePhysicsBakeController } from '@/components/physics/usePhysicsBakeController'
 import { DEFAULT_PHYSICS_VIEWPORT_OVERLAY_SETTINGS } from '@/components/physics/PhysicsViewportOverlayState'
 import JobsBakePanel from '@/components/bake/JobsBakePanel'
+import { GradientPreviewProvider } from '@/components/paint/GradientPreview'
 import DockLayout       from '@/components/dock/DockLayout'
-import DockOuterEdges   from '@/components/dock/DockOuterEdges'
+import { WorkbenchWindow } from '@/components/dock/WorkbenchWindow'
+import DockOuterEdges, { ROOT_LEAF_ID } from '@/components/dock/DockOuterEdges'
 import { DockDragProvider } from '@/components/dock/dragContext'
 import { useDockLayout } from '@/components/dock/useDockLayout'
-import { defaultLayout, findLeafOfPanel } from '@/components/dock/layoutOps'
+import { defaultLayout, findLeafOfPanel, removePanel } from '@/components/dock/layoutOps'
 import { makeRegistry, type PanelDefinition, type PanelRegistry } from '@/components/dock/registry'
 import CompositionPresetModal from '@/components/modals/CompositionPresetModal'
 import ShortcutHelpModal      from '@/components/modals/ShortcutHelpModal'
 import CloneModal             from '@/components/modals/CloneModal'
+import { MirrorWindow } from '@/components/array/MirrorWindow'
 import ArrayModal             from '@/components/modals/ArrayModal'
 import { useArrayAuthoring } from '@/components/array/useArrayAuthoring'
 import { makeCloneAlignCmd } from '@/lib/editor/commands-clone'
@@ -221,6 +237,7 @@ import { ProjectTree, type ProjectSceneTreeActions } from '@/components/desktop/
 import { activateProject2DScene, project2DPlayhead } from '@/lib/editor/session/Project2DWorkspace'
 import { useProject2DScenes } from '@/components/desktop/useProject2DScenes'
 import { ProjectSceneNameDialog } from '@/components/desktop/ProjectSceneNameDialog'
+import { LayerMediaDeletionDialog } from '@/components/desktop/LayerMediaDeletionDialog'
 import { validateProjectModelName, type ProjectModelAssetGroup } from '@/lib/model3d/source/projectModelScenes'
 import { makeRenameProjectModelCmd, makeProjectModelAssetCmd } from '@/lib/editor/commands-project-model'
 import { useDesktopProjects } from '@/components/desktop/useDesktopProjects'
@@ -236,7 +253,7 @@ import '@/components/desktop/desktopEditor.css'
 const WORKBENCH_PANEL_IDS = [
   'layers', 'sceneExplorer', 'canvas', 'stateMachine', 'properties', 'timeline', 'curveEditor', 'dopeSheet',
   'projectTree', 'curveModifiers', 'parameters', 'events', 'motionBinding', 'wiring', 'selection', 'runtimePreview', 'assets',
-  'particles', 'physicsSimulations', 'jobsBake', 'player', 'scriptConsole', 'resourceMonitor', 'geometryEdit', 'geometryModifiers', 'motionKeys',
+  'particles', 'physicsSimulations', 'jobsBake', 'player', 'scriptConsole', 'resourceMonitor', 'geometryEdit', 'geometryModifiers', 'motionKeys', 'layerEffects',
 ]
 const REQUIRED_DESKTOP_2D_PANELS = ['canvas'] as const
 
@@ -256,17 +273,27 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   const [showViewportGallery, setShowViewportGallery] = useState(false)
   const [graphicsViewportLayout, setGraphicsViewportLayout] = useState<ViewportGalleryLayout>('mosaic')
   const [showHelperDocs, setShowHelperDocs] = useState(false)
+  const [viewportHelperRequest, setViewportHelperRequest] = useState(0)
   const [showDesktopSettings, setShowDesktopSettings] = useState(false)
   const [desktopMotionPath, setDesktopMotionPath] = useState(true)
+  const [quickAppearance, setQuickAppearance] = useState(true)
   useEffect(() => {
     if (!desktop) return
-    try { setDesktopMotionPath(localStorage.getItem('chorono.desktop.motion-path') !== 'off') }
+    try {
+      setDesktopMotionPath(localStorage.getItem('chorono.desktop.motion-path') !== 'off')
+      setQuickAppearance(localStorage.getItem('chorono.desktop.quick-appearance') !== 'off')
+    }
     catch { /* The session default remains available without storage. */ }
     return desktopProjects()?.onOpenSettings?.(() => setShowDesktopSettings(true))
   }, [desktop])
   const updateDesktopMotionPath = (visible: boolean) => {
     setDesktopMotionPath(visible)
     try { localStorage.setItem('chorono.desktop.motion-path', visible ? 'on' : 'off') }
+    catch { /* Keep the current editor preference. */ }
+  }
+  const updateQuickAppearance = (visible: boolean) => {
+    setQuickAppearance(visible)
+    try { localStorage.setItem('chorono.desktop.quick-appearance', visible ? 'on' : 'off') }
     catch { /* Keep the current editor preference. */ }
   }
   const [showProjectDrawer, setShowProjectDrawer] = useState(false)
@@ -283,10 +310,22 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   const sessionIdentity = useSessionIdentity()!
   const editor = useEditorState(initialScene, session.history)
   const [textureEditing, setTextureEditing] = useState(false)
-  const [textureWorkspace, setTextureWorkspace] = useState<{ asset?: TextureSourceAsset; document: AbortSignal; meshTexture?:{layerId:string;expectedAssetId:string} } | null>(null)
+  const [textureWorkspace, setTextureWorkspace] = useState<{ asset?: TextureSourceAsset; layerTarget?: LayerTextureTarget; meshTexture?: { layerId: string; expectedAssetId: string }; surfaceMask?: { id: string; timeMs: number }; document: AbortSignal } | null>(null)
   const physicsBake = usePhysicsBakeController(editor)
   const particleSimulation = useParticleSimulationSession(editor)
   const particleBake = particleBakeForDocument(editor)
+  const surfaceMask = surfaceMaskForDocument(editor)
+  const surfaceJob = useSyncExternalStore(surfaceMask.subscribe, surfaceMask.getSnapshot, surfaceMask.getSnapshot)
+  const [surfaceSourcePick, setSurfaceSourcePick] = useState<{ layerId: string; particle: boolean; document: AbortSignal }>()
+  const [pickedSurfaceSource, setPickedSurfaceSource] = useState<{ layerId: string; sourceId: string }>()
+  useEffect(() => {
+    if (!surfaceSourcePick) return
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') { event.preventDefault(); setSurfaceSourcePick(undefined) }
+    }
+    window.addEventListener('keydown', escape, true)
+    return () => window.removeEventListener('keydown', escape, true)
+  }, [surfaceSourcePick])
   const [physicsViewportOverlay, setPhysicsViewportOverlay] = useState(DEFAULT_PHYSICS_VIEWPORT_OVERLAY_SETTINGS)
   const recovery = useSceneSessionRecovery(editor, session)
   useEffect(() => { if (!displayAvailable) editor.cancelTransaction() }, [displayAvailable, editor.cancelTransaction])
@@ -347,7 +386,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   // to be absent from an older saved layout. Keep in sync
   // with the registry below.
   const createEditorLayout = useCallback(() => defaultLayout({ assetsOnLeft: desktop }), [desktop])
-  const panelIds = WORKBENCH_PANEL_IDS.filter(id => desktop ? id !== 'layers' : id !== 'geometryModifiers')
+  const panelIds = WORKBENCH_PANEL_IDS.filter(id => !desktop || id !== 'layers')
   const dock = useDockLayout(panelIds, {
     createDefault: createEditorLayout, requiredPanelIds: desktop ? REQUIRED_DESKTOP_2D_PANELS : undefined,
     migrateSaved: desktop ? migrateDesktopLayerDock : undefined,
@@ -398,6 +437,15 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
     return { ...layerIsolation.scene, layers: layerIsolation.scene.layers.map(layer =>
       layer.id === selectedLayerId ? { ...modifierPreview.layer, hidden: layer.hidden } : layer) }
   }, [modifierPreview, selectedLayerId, scene.layers, layerIsolation.scene])
+  const surfacePreviewScene = useMemo(() => {
+    const look = surfaceMask.getPreviewLook(), clip = surfaceJob?.status === 'preview-ready' ? surfaceJob.preview : undefined
+    if (!look || !clip || surfaceJob?.source.ownerId !== selectedLayerId) return modifierPreviewScene
+    const base = modifierPreviewScene ?? layerIsolation.scene
+    const asset = makeSurfaceMaskAsset('surface_mask_preview_' + surfaceJob.id, 'Surface mask preview', clip)
+    return { ...base, assets: [...base.assets, asset], layers: base.layers.map(layer => layer.id !== selectedLayerId ? layer : {
+      ...layer, surfaceMask2d: { version: 1 as const, assetId: asset.id, look, recipe: clip.recipe, enabled: true },
+    }) }
+  }, [layerIsolation.scene, modifierPreviewScene, selectedLayerId, surfaceJob, surfaceMask])
   /** UUID-based keyframe multi-selection — survives drag, persists across renders */
   const [storedSelectedKfIds, setSelectedKfIds] = useState<Set<string>>(() => new Set())
   /** A motion-key tool owns canvas arrows/delete while editing its selection. */
@@ -519,7 +567,25 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   const detailHeaderRef = useInactiveDetailSurface<HTMLElement>(!!detail.session)
   const hideMainDock = !!detail.session || !graphicsOpen
   const panelWindows = useDockPanelWindows('graphics', desktop && !hideMainDock && displayAvailable)
-  const visibleDock = dockedPanelLayout(dock.layout, panelWindows)
+  const [floatingPanels, setFloatingPanels] = useState<Record<string, { x: number; y: number } | null>>({})
+  const [floatingReady, setFloatingReady] = useState(false)
+  useEffect(() => {
+    if (!desktop) return
+    try {
+      const ids: unknown = JSON.parse(window.localStorage.getItem('chorono.floating-panels.v1') ?? '[]')
+      if (Array.isArray(ids)) setFloatingPanels(Object.fromEntries(ids.filter(id => typeof id === 'string' && id !== 'canvas').map(id => [id, null])))
+    } catch { /* The dock retains the original layout if this profile is invalid. */ }
+    setFloatingReady(true)
+  }, [desktop])
+  useEffect(() => {
+    if (!desktop || !floatingReady) return
+    try { window.localStorage.setItem('chorono.floating-panels.v1', JSON.stringify(Object.keys(floatingPanels))) }
+    catch { /* The active workbench still owns these windows. */ }
+  }, [desktop, floatingReady, floatingPanels])
+  const dismissFloating = (id: string) => setFloatingPanels(current => {
+    const next = { ...current }; delete next[id]; return next
+  })
+  const visibleDock = Object.keys(floatingPanels).reduce((tree, id) => removePanel(tree, id), dockedPanelLayout(dock.layout, panelWindows))
   const floatingPanelDocuments = useMemo(() => panelWindows.openWindows.map(({ body }) => body.ownerDocument), [panelWindows.openWindows])
   const detailBackgroundRef = useInactiveDetailSurface<HTMLDivElement>(hideMainDock)
   const [detailTimeMs, setDetailTimeMs] = useState(0)
@@ -823,8 +889,8 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
 
   /** Navigate without replacing the source, selection or Undo history.
    * A live draft or transaction retains ownership until it is closed. */
-  const changeDesktopWorkspace = (entry: DesktopWorkspaceEntry, captureOutgoing = true) => {
-    if (detail.session || textureEditing || editor.isTransactionActive()) return
+  const changeDesktopWorkspace = (entry: DesktopWorkspaceEntry, captureOutgoing = true, closedTextureDraft = false) => {
+    if (detail.session || textureEditing && !closedTextureDraft || editor.isTransactionActive()) return
     if (entry === 'home') { showProjectCenter(); return }
     const mode = entry === 'graphics' ? '2d' : entry
     if (desktopModeRef.current === mode) return
@@ -850,14 +916,60 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
 
   /** Open the source in the current document, using the desktop workspace
    * when available and the existing overlay in the browser. */
-  const openProjectTexture = (asset?: TextureSourceAsset, meshLayerId?:string) => {
+  const openProjectTexture = (asset?: TextureSourceAsset, target?: LayerTextureTarget | string) => {
     if (detail.session || textureEditing || editor.isTransactionActive()) return
     if (desktop) changeDesktopWorkspace('texture')
     else handlePause()
     setShowProjectDrawer(false)
     setTextureWorkspace({ asset, document: editor.getDocumentSignal(),
-      meshTexture:asset&&meshLayerId&&asset.type==='image'?{layerId:meshLayerId,expectedAssetId:asset.id}:undefined })
+      layerTarget: typeof target === 'object' ? target : undefined,
+      meshTexture: typeof target === 'string' && asset?.type === 'image' ? { layerId: target, expectedAssetId: asset.id } : undefined,
+    })
   }
+  /** Open a scene layer's current static asset or a configured new image
+   * draft. Document scope and commits belong to the Texture workspace. */
+  const openLayerTexture = (layerId: string, create = false): boolean => {
+    if (detail.session || textureEditing || editor.isTransactionActive()) return false
+    const source = editor.getCommittedScene()
+    const layer = source.layers.find(item => item.id === layerId)
+    if (!layer || !canAssignLayerImage(layer)) return false
+    const asset = create ? undefined : source.assets.find(item => item.id === assignedLayerImageId(layer) && item.type === 'image')
+    if (!create && !asset) return false
+    if (asset && (!asset.width || !asset.height)) {
+      const loaded = assetCache.get(asset.id)
+      if (!(loaded instanceof HTMLImageElement) || !loaded.naturalWidth || !loaded.naturalHeight) {
+        toast.warning('Image size is not available yet')
+        return true
+      }
+      selectLayer(layerId)
+      openProjectTexture({ ...asset, width: loaded.naturalWidth, height: loaded.naturalHeight }, {
+        id: layer.id, name: layer.name, width: loaded.naturalWidth, height: loaded.naturalHeight,
+      })
+      return true
+    }
+    const size = layerImageSize(layer)
+    const limit = IMAGE_DOCUMENT_LIMITS.dimension
+    const width = Math.min(limit, Math.max(1, Math.round(size?.width ?? 512)))
+    const height = Math.min(limit, Math.max(1, Math.round(size?.height ?? 512)))
+    selectLayer(layerId)
+    openProjectTexture(asset, { id: layer.id, name: layer.name, width, height })
+    return true
+  }
+
+  const imageActions: LayerImageActionHandlers = {
+    assign(layerId, assetId) {
+      if (detail.session || textureEditing || editor.isTransactionActive()) return
+      try {
+        const layer = editor.getCommittedScene().layers.find(item => item.id === layerId)
+        if (layer && assignedLayerImageId(layer) !== assetId) dispatchCommand(makeAssignLayerImageCmd(layerId, assetId))
+        selectLayer(layerId)
+      } catch (error) { toast.warning('Could not assign image', { detail: (error as Error).message }) }
+    },
+    importFile(layerId, file) { void importPaintImage(file, layerId) },
+    create(layerId) { openLayerTexture(layerId, true) },
+    edit(layerId) { openLayerTexture(layerId) },
+  }
+
   const previewRequest = useRef(0)
   useEffect(() => {
     setPendingImport(value => value?.document === importDocument ? value : null)
@@ -1010,49 +1122,14 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
     }
   }, [scene.layers, selectedLayerId, dispatchCommand, selectLayer])
 
-  /**
-   * BL-67 — Assign a path layer as another layer's motion path.
-   *
-   * Seeds two keyframes on `followPath.progress` (0 at startMs → 1 at endMs)
-   * so the motion plays back AND shows up as an editable curve on the
-   * timeline. Users can drag the keyframes, change easing, or delete them
-   * to keep the layer static at a single progress value.
-   *
-   * The whole binding + both keyframes collapse to a single undo entry.
-   */
-  const assignMotionPathToLayer = useCallback((
-    targetLayerId: string,
-    pathLayerId: string,
-  ) => {
-    const target = scene.layers.find((l) => l.id === targetLayerId)
-    if (!target) return
-    const tl = scene.timelines[0]
-    if (!tl) return
-    const startMs = target.startMs ?? 0
-    const endMs   = target.endMs   ?? tl.durationMs
-    const prev = target
-    const next: Layer = {
-      ...target,
-      followPath: {
-        ...target.followPath,
-        pathLayerId,
-        progress: 0,
-      },
-    }
-    const trackTarget = `layers.${targetLayerId}.followPath.progress`
-    const cmdLayer = makeUpdateLayerCmd(targetLayerId, next, prev)
-    const cmdKf0   = makeAddKfCmd(tl.id, trackTarget, {
-      id: nextKfId(), timeMs: startMs, value: 0, easing: { type: 'linear' },
-    })
-    const cmdKf1   = makeAddKfCmd(tl.id, trackTarget, {
-      id: nextKfId(), timeMs: endMs,   value: 1, easing: { type: 'linear' },
-    })
-    dispatchCommand({
-      label: 'Assign Motion Path',
-      execute: (s) => cmdKf1.execute(cmdKf0.execute(cmdLayer.execute(s))),
-      undo:    (s) => cmdLayer.undo(cmdKf0.undo(cmdKf1.undo(s))),
-    })
-  }, [scene.layers, scene.timelines, dispatchCommand])
+  /** Bind the picked path and seed only the active timeline's empty channel. */
+  const assignMotionPathToLayer = useCallback((targetLayerId: string, pathLayerId: string) => {
+    if (editor.isTransactionActive()) return
+    const current = editor.getScene()
+    const timelineId = current.timelines.find(timeline => timeline.id === selectedTlId)?.id
+    try { dispatchCommand(makeAssignMotionPathCmd(current, targetLayerId, pathLayerId, { timelineId, seedIfEmpty: true })) }
+    catch (error) { toast.error(error instanceof Error ? error.message : String(error)) }
+  }, [editor.getScene, editor.isTransactionActive, selectedTlId, dispatchCommand])
 
   // ── Media import — routed through the universal pipeline (BL-05/BL-10) ─────
   // Image/Video/Audio handlers probe dimensions + duration, create an asset
@@ -1078,33 +1155,16 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
       onImportSvg: importSvgFile, onImportModel: file => { void importAnyFile(file) } })
   }, [addLayer, editor.getDocumentSignal, addImageLayerFromFile, addVideoLayerFromFile, addAudioLayerFromFile, importSvgFile, importAnyFile])
 
-  /** All selection surfaces delete one explicit forest in a single Undo step.
-   * Resolve against committed source, never a stale row/primary-only closure. */
-  const deleteLayers = useCallback((ids: readonly string[]) => {
-    if (editor.isTransactionActive()) return
-    const current = editor.getScene(), requested = new Set(ids)
-    const roots = current.layers.filter(layer => requested.has(layer.id) && !(layer.type === 'audio' && layer.locked))
-    if (!roots.length) return
-    dispatchCommand(makeDeleteLayersCmd(roots.map(layer => layer.id), `Delete ${roots.length} layer${roots.length === 1 ? '' : 's'}`))
-    const valid = new Set(editor.getScene().layers.map(item => item.id))
+  const clipboardLayersRef = useRef<Layer[]>([])
+  const keepValidLayerSelection = useCallback((valid: ReadonlySet<string>) => {
     setLayerSelection(previous => retainLayerSelection(previous, valid))
-  }, [dispatchCommand, editor.getScene, editor.isTransactionActive])
+  }, [])
+  const { request: deleteLayers, pending: linkedMediaDeletion, resolve: resolveLinkedMediaDeletion, cancel: cancelLinkedMediaDeletion } =
+    useLayerDeletion(editor, desktop, clipboardLayersRef, keepValidLayerSelection)
   const deleteLayer = useCallback((id: string) => deleteLayers([id]), [deleteLayers])
-
-  /** Deletes the current layer selection as one atomic command. Selected
-   * descendants are folded into their selected ancestor so nested content is
-   * removed once and one undo restores the complete prior scene. */
   const deleteSelectedLayers = useCallback(() => {
-    const ids = Array.from(selectedLayerIds.size ? selectedLayerIds : selectedLayerId ? [selectedLayerId] : [])
-    if (ids.length === 0) return
-    const selected = new Set(ids)
-    const roots = scene.layers.filter(layer => selected.has(layer.id)
-      && (!layer.parentId || !selected.has(layer.parentId)))
-    if (roots.length === 0) return
-    dispatchCommand(makeBatchCmd(`Delete ${ids.length} layer${ids.length === 1 ? '' : 's'}`,
-      roots.map(layer => makeDeleteLayerCmd(layer))))
-    setLayerSelection(createLayerSelection([]))
-  }, [scene.layers, selectedLayerIds, selectedLayerId, dispatchCommand])
+    deleteLayers(Array.from(selectedLayerIds.size ? selectedLayerIds : selectedLayerId ? [selectedLayerId] : []))
+  }, [deleteLayers, selectedLayerIds, selectedLayerId])
 
   // Which panel last received a pointer-down. Lets the global Delete shortcut
   // act in-context: in the timeline it strips the layer's animation, elsewhere
@@ -1308,7 +1368,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   }, [selectedLayerId, scene.layers, selectedCloneIds, editor])
 
   /** All Array entry points open the same pinned multi-root editing session. */
-  const openArrayModal = useCallback((pattern?: 'path') => {
+  const openArrayModal = useCallback((pattern?: 'path' | 'grid' | 'mirror') => {
     if (!arrayAuthoring.open(pattern)) return
     shapeCreation.close()
   }, [arrayAuthoring.open, shapeCreation.close])
@@ -1330,10 +1390,6 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   }, [cloneModalSource, cloneModalIds, cloneModalScene, editor, cloneSourceIds])
 
   // ── In-memory layer clipboard (cut / copy / paste from right-click menu) ──
-  // Held in a ref because the clipboard is editor-state, not view-state — no
-  // re-render needed when it changes (the menu reads from `clipboardLayersRef`
-  // on the same render cycle when it's opened).
-  const clipboardLayersRef = useRef<Layer[]>([])
   const [hasClipboard, setHasClipboard]   = useState(false)
 
   const copySelectedLayers = useCallback(() => {
@@ -1353,7 +1409,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
     const ids = selectedLayerIds.size > 0
       ? Array.from(selectedLayerIds)
       : (selectedLayerId ? [selectedLayerId] : [])
-    deleteLayers(ids)
+    deleteLayers(ids, true)
   }, [copySelectedLayers, selectedLayerIds, selectedLayerId, deleteLayers])
 
   const pasteLayers = useCallback(() => {
@@ -1460,6 +1516,42 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
       timeBasis: recordingViewport && !activeKeyRange ? 'globalPlayback' : 'local',
       autoKeyframe: isAutoKeyActive(),
     }), [editor.getScene, selectedTlId, viewportKeyTimeMs, recordingViewport, getCurrentTimeMs, activeKeyRange, isAutoKeyActive])
+
+  const [quickStackTarget, setQuickStackTarget] = useState<{ layerId: string; kind: 'effect' | 'geometry'; id: string }>()
+  const activeQuickStackTarget = quickStackTarget?.layerId === selectedLayerId &&
+    (quickStackTarget.kind === 'effect'
+      ? selectedLayer?.effectsChain?.some(row => row.id === quickStackTarget.id)
+      : selectedLayer?.modifierStack?.modifiers.some(row => row.id === quickStackTarget.id))
+    ? quickStackTarget : undefined
+  useEffect(() => {
+    setQuickStackTarget(previous => previous?.layerId === selectedLayerId ? previous : undefined)
+  }, [selectedLayerId])
+
+  /** Apply one stack edit against current source outside playback and gestures. */
+  const editAppearanceStack = useCallback((layerId: string, edit: EffectEdit | MaskEdit, stack: 'effect' | 'mask') => {
+    if (isPlaying || manualPreview || editor.isTransactionActive()) return false
+    try {
+      const source = editor.getScene()
+      const command = stack === 'effect' ? makeEditLayerEffectCmd(source, layerId, edit as EffectEdit)
+        : makeEditLayerMaskCmd(source, layerId, edit as MaskEdit)
+      dispatchCommand(command)
+      return true
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : String(error))
+      return false
+    }
+  }, [isPlaying, manualPreview, editor.getScene, editor.isTransactionActive, dispatchCommand])
+  const editLayerEffect = useCallback((layerId: string, edit: EffectEdit) => editAppearanceStack(layerId, edit, 'effect'), [editAppearanceStack])
+  const editLayerMask = useCallback((layerId: string, edit: MaskEdit) => editAppearanceStack(layerId, edit, 'mask'), [editAppearanceStack])
+
+  /** Effect card click and Canvas drop share a guarded, single Undo command. */
+  const addLayerEffect = useCallback((layerId: string, type: PluginEffectType) => {
+    const id = 'effect_' + crypto.randomUUID()
+    if (!editLayerEffect(layerId, { kind: 'add', id, type })) return
+    selectLayer(layerId)
+    setQuickStackTarget({ layerId, kind: 'effect', id })
+    dock.dispatchRestorePanel('geometryModifiers', 'properties')
+  }, [editLayerEffect, selectLayer, dock.dispatchRestorePanel])
 
   const updateLayer = useCallback((next: Layer) => {
     const prev = scene.layers.find((l) => l.id === next.id)
@@ -1759,7 +1851,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
 
   // ── Global keyboard shortcuts ────────────────────────────────────────────
   useKeyboard({
-    enabled: graphicsOpen && !detail.session && displayAvailable,
+    enabled: graphicsOpen && !detail.session && displayAvailable && !linkedMediaDeletion,
     additionalDocuments: floatingPanelDocuments,
     isTransactionActive: editor.isTransactionActive,
     onSetKey: () => timelineAuthoring.setKey(),
@@ -1826,7 +1918,8 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
       { id: 'stateMachine',   title: 'State Machine',  render: () => null },
       { id: 'properties',     title: 'Properties',     render: () => null },
       { id: 'geometryEdit', title: 'Edit', render: () => null },
-      ...(desktop ? [{ id: 'geometryModifiers', title: 'Modifiers', render: () => null }] : []),
+      { id: 'geometryModifiers', title: 'Modifiers', render: () => null },
+      { id: 'layerEffects', title: 'Effects', render: () => null },
       { id: 'motionKeys', title: 'Motion Keys', render: () => null },
       { id: 'timeline',       title: 'Timeline',       render: () => null },
       { id: 'curveEditor',    title: 'Curve Editor',   render: () => null },
@@ -1990,6 +2083,13 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
     }
     selectLayer(layer.id)
   }
+  /** A registered image keeps its asset identity whether it came from Assets
+   * or the Project tree. A blank-canvas drop uses the current media insertion. */
+  const placeOrAssignImage = (asset: TextureSourceAsset, point: { x: number; y: number }, layerId?: string) => {
+    if (asset.type === 'image' && layerId) imageActions.assign(layerId, asset.id)
+    else placeProjectMedia(asset, point)
+  }
+
   /** Reuse the Project organizer in the dock, Modeling hub and draft drawer. */
   const renderDesktopProjectTree = (onClose?: () => void) => <ProjectTree key={sessionIdentity.id} projects={projects}
     scene={editor.committedScene} sceneActions={sceneActions} scenes2D={scenes2D} onImport={graphicsOpen && !detail.session ? importAnyFile : undefined}
@@ -2136,8 +2236,9 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
               editorMenuAction('Helper Docs', () => setShowHelperDocs(true)),
             ] },
             ...(graphicsOpen ? dockWindowSections({ layout: dock.layout, registry: panelRegistry, panels: panelWindows,
-              show: dock.dispatchRestorePanel, hide: dock.dispatchClosePanel, reset: dock.resetLayout,
-              animation: () => dock.applyLayoutPreset(defaultLayout({ assetsOnLeft: true, preset: 'animation' })),
+              show: dock.dispatchRestorePanel, hide: id => { dismissFloating(id); dock.dispatchClosePanel(id) },
+              reset: () => { setFloatingPanels({}); dock.resetLayout() },
+              animation: () => { setFloatingPanels({}); dock.applyLayoutPreset(defaultLayout({ assetsOnLeft: true, preset: 'animation' })) },
               required: REQUIRED_DESKTOP_2D_PANELS }) : []),
           ],
           edit: graphicsOpen || desktopMode === '3d' ? [
@@ -2151,6 +2252,8 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
               editorMenuAction('Clone Tool…', openCloneModal, !selectedLayerId || projectSceneCommandsBlocked),
               { ...editorMenuAction('Array Tool…', openArrayModal, !selectedLayerId || projectSceneCommandsBlocked), shortcut: '⇧⌘A' },
               editorMenuAction('Array Along Path…', () => openArrayModal('path'), !selectedLayerId || projectSceneCommandsBlocked),
+              editorMenuAction('Array Grid…', () => openArrayModal('grid'), !selectedLayerId || projectSceneCommandsBlocked),
+              editorMenuAction('Mirror Tool…', () => openArrayModal('mirror'), !selectedLayerId || projectSceneCommandsBlocked),
             ] : []),
           ] : [],
           create: graphicsOpen ? desktopCreateSections(addContextItem)
@@ -2158,9 +2261,10 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
               editorMenuAction('New 3D scene', createDesktopModel, importActiveCount > 0),
               editorMenuAction('Open GLB / glTF', importDesktopModel, importActiveCount > 0),
             ] }] : [],
-          tools: graphicsOpen ? ([['Select', 'select'], ['Pan', 'pan'], ['Pen', 'pen'], ['Move', 'move'], ['Rotate', 'rotate'],
+          tools: graphicsOpen ? [...([['Select', 'select'], ['Pan', 'pan'], ['Pen', 'pen'], ['Move', 'move'], ['Rotate', 'rotate'],
             ['Scale', 'scale'], ['Anchor / Pivot', 'anchor'], ['Texture', 'texture']] as const)
-            .map(([label, mode]) => editorMenuAction(label, () => activateViewportTool(viewportTools, mode))) : [],
+            .map(([label, mode]) => editorMenuAction(label, () => activateViewportTool(viewportTools, mode))),
+            editorMenuAction('Viewport Helpers…', () => setViewportHelperRequest(request => request + 1))] : [],
         }} />}
 
       {/* ── Toolbar ────────────────────────────────────────────────── */}
@@ -2236,9 +2340,14 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
       </header>}
 
       {/* ── Dockable work area ─────────────────────────────────────── */}
-      <DockDragProvider onDrop={dock.dispatchDrop}>
-        <div className="flex min-h-0 flex-1">
-        <div ref={dockContainerRef} className="min-w-0 flex-1 min-h-0 relative">
+      <DockDragProvider onDrop={dock.dispatchDrop} onFloat={desktop ? (id, point, target) => {
+        if (id === 'canvas' || (target && (target.edge !== 'center' || target.leafId !== findLeafOfPanel(visibleDock, 'canvas')?.id))) return false
+        setFloatingPanels(current => ({ ...current, [id]: { x: point.x - 70, y: point.y - 14 } }))
+        return true
+      } : undefined}>
+        <GradientPreviewProvider>
+        <DesktopViewportToolDock tools={showDesktopTools ? viewportTools : undefined}>
+        <div ref={dockContainerRef} data-workbench-area className="min-w-0 flex-1 min-h-0 relative">
           <div ref={detailBackgroundRef} className="h-full min-h-0" aria-hidden={hideMainDock || undefined}
             style={{ visibility: hideMainDock ? 'hidden' : undefined }}>
           {!fullscreenCanvas && <DockOuterEdges containerRef={dockContainerRef} />}
@@ -2247,7 +2356,9 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
                   lineDrawing={toolMode === 'spline-draw' && splineDrawKind === 'line' ? { autoClose: splineDrawingPreferences.autoClose, onAutoClose: splineDrawingPreferences.setAutoClose } : undefined}>
                 <NumericPropertyProvider scene={scene} layerId={selectedLayerId ?? undefined} dispatch={dispatchCommand} getScene={editor.getScene}
                   isTransactionActive={editor.isTransactionActive} timeMs={currentTimeMs} timelineId={selectedTlId ?? undefined} frame={frame} externalTime={expressionAuthoringClock}>
-                <GeometryEditPanel onEditMeshTexture={openProjectTexture} view={view} onModifierPreview={view === 'modifiers' ? setModifierPreview : undefined} key={selectedLayerId ?? 'none'} layer={selectedLayer} selectedPointId={splineEdit.mode === 'point' ? splineEdit.ids[0] ?? null : null}
+                <GeometryEditPanel onEditMeshTexture={openProjectTexture} quickSelection={activeQuickStackTarget} onEditEffect={editLayerEffect}
+                  onQuickSelect={selection => setQuickStackTarget(selection && selectedLayerId ? { ...selection, layerId: selectedLayerId } : undefined)}
+                  view={view} onModifierPreview={view === 'modifiers' ? setModifierPreview : undefined} key={selectedLayerId ?? 'none'} layer={selectedLayer} selectedPointId={splineEdit.mode === 'point' ? splineEdit.ids[0] ?? null : null}
                   editMode={geometryEdit} viewportProjection={editor.viewportProjection} spatialTimelineId={selectedTlId??undefined}
                   spatialKeyTimeMs={expressionAuthoringClock?.timelineId===selectedTlId?expressionAuthoringClock.localTimeMs:currentTimeMs}
                   onSelectSpatialVertices={ids=>{if(selectedLayer?.mesh2d)setMeshSelection({layerId:selectedLayer.id,mode:'point',ids,topologyHash:selectedLayer.mesh2d.geometry.topology.topologyHash,modifierId:null,selected:ids.length,vertices:selectedLayer.mesh2d.geometry.topology.vertexIds.length,edges:0,faces:0,quads:0})}}
@@ -2385,23 +2496,52 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
                     <div className="flex flex-1 min-h-0 min-w-0"><SceneCanvas showMotionPathByDefault={desktop && desktopMotionPath}
                     onMotionPathVisibilityChange={desktop ? updateDesktopMotionPath : undefined}
                     recordDuringPlayback={recordingViewport}
+                    onQuickAppearanceChange={(quickAppearance || activeQuickStackTarget) && !hideMainDock && !welcome.isOpen ? updateLayer : undefined}
+                    viewportHelperRequest={viewportHelperRequest}
+                    onAddEffect={addLayerEffect} onEditEffect={editLayerEffect} onEditMask={editLayerMask} quickStackTarget={activeQuickStackTarget}
+                    onClearQuickStackTarget={() => setQuickStackTarget(undefined)}
                     arrayAuthoring={arrayAuthoring}
-                    onProjectAssetDrop={desktop ? (item, point) => {
-                      if (item.projectKey !== projects.project?.key) return
+                    imageActions={desktop ? imageActions : undefined}
+                    onEditLayerImage={desktop ? openLayerTexture : undefined}
+                    onAssetImageDrop={desktop ? placeOrAssignImage : undefined}
+                    onProjectAssetDrop={desktop ? (item, point, layerId) => {
+                      const project = projects.project
+                      if (!project || item.projectKey !== project.key) return
                       if ('assetId' in item) {
                         const asset = editor.getCommittedScene().assets.find(source => source.id === item.assetId)
-                        if (asset) placeProjectMedia(asset, point)
+                        if (asset) placeOrAssignImage(asset, point, layerId)
                         return
                       }
                       const file = findProjectAsset(projects.tree, item.path)
-                      if (file) projects.importAsset(file, media => importAnyFile(media, {
-                        viewportDrop: point, timelineId: selectedTlId || undefined, startMs: timelineAuthoring.localTimeMs,
-                      }))
+                      if (!file) return
+                      if (!layerId || !isStaticImageFileName(file.name)) {
+                        projects.importAsset(file, media => importAnyFile(media, {
+                          viewportDrop: point, timelineId: selectedTlId || undefined, startMs: timelineAuthoring.localTimeMs,
+                        }))
+                        return
+                      }
+                      try {
+                        const source = editor.getCommittedScene()
+                        const expected = imagePaintTargetSignature(source, layerId)
+                        const document = editor.getDocumentSignal()
+                        const identity = new TextEncoder().encode(JSON.stringify([project.id, file.path]))
+                        void crypto.subtle.digest('SHA-256', identity).then(async digest => {
+                          if (document.aborted || editor.getDocumentSignal() !== document) return
+                          const assetId = 'project_image_' + Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')
+                          if (editor.getCommittedScene().assets.some(asset => asset.id === assetId)) {
+                            if (imagePaintTargetSignature(editor.getCommittedScene(), layerId) !== expected) throw new Error('The target paint changed during the drop.')
+                            imageActions.assign(layerId, assetId)
+                          } else projects.importAsset(file, async media => {
+                            const result = await importPaintImage(media, layerId, { assetId, expected })
+                            if (result && !document.aborted) selectLayer(layerId)
+                          })
+                        }).catch(error => { if (!document.aborted) toast.warning('Could not assign image', { detail: String(error) }) })
+                      } catch (error) { toast.warning('Could not assign image', { detail: (error as Error).message }) }
                     } : undefined}
                     shapePlacementLayer={shapeCreation.template}
                     shapePlacementHint={shapeCreation.hint}
                     onShapePlacementComplete={shapeCreation.complete}
-                    scene={scene} displayScene={layerIsolation.scene} modifierPreviewScene={isPlaying || manualPreview ? undefined : modifierPreviewScene}
+                    scene={scene} displayScene={layerIsolation.scene} modifierPreviewScene={isPlaying || manualPreview ? undefined : surfacePreviewScene}
                     pivotPicking={pivotPicking}
                     ikDiagnostics={frame.ikDiagnostics}
                     onRigDragPreview={frame.ikDiagnostics.size || rigDragOverrides.size ? setRigDragOverrides : undefined}
@@ -2420,6 +2560,11 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
                     selectedLayerIds={isolatedSelectedIds}
                     assets={assetCache}
                     onSelectLayer={selectLayer}
+                    onPickSurfaceSource={surfaceSourcePick?.document === importDocument && surfaceSourcePick.layerId === selectedLayerId ? ids => {
+                      const id = ids.find(candidate => candidate !== surfaceSourcePick.layerId && scene.layers.some(layer =>
+                        layer.id === candidate && (surfaceSourcePick.particle ? layer.type === 'particleEmitter' : layer.type !== 'audio')))
+                      if (id) { setPickedSurfaceSource({ layerId: surfaceSourcePick.layerId, sourceId: id }); setSurfaceSourcePick(undefined) }
+                    } : undefined}
                     onSelectLayers={ids => replaceLayerSelection(ids, ids[0])}
                     onAgentHandoff={handleAgentHandoff}
                     onAgentConnections={openAgentConnections}
@@ -2637,7 +2782,19 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
                       </button>
                     </div>}
                     <PropertiesPanel
+                      surfaceMask={surfaceMask}
+                      onPickSurfaceSource={(layerId, particle) => setSurfaceSourcePick({ layerId, particle, document: importDocument })}
+                      pickedSurfaceSource={pickedSurfaceSource}
+                      onOpenSurfaceMask={id => {
+                        if (desktop) changeDesktopWorkspace('texture')
+                        else handlePause()
+                        setTextureWorkspace({ surfaceMask: { id, timeMs: currentTimeMs }, document: editor.getDocumentSignal() })
+                      }}
                       pivotPicking={pivotPicking}
+                      onPickMotionPath={layerId => setPathPickMode(current =>
+                        current?.targetLayerId === layerId ? null : { targetLayerId: layerId })}
+                      pickingMotionPath={pathPickMode?.targetLayerId === selectedLayerId}
+                      onAssignMotionPath={assignMotionPathToLayer}
                       ikDiagnostics={frame.ikDiagnostics}
                       expressionFrame={frame}
                       expressionExternalTime={expressionAuthoringClock}
@@ -2650,6 +2807,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
                       composition={scene.composition}
                       onLayerChange={updateLayer}
                       onCompositionChange={updateComposition}
+                      imageActions={desktop ? imageActions : undefined}
                       onImportPaintImage={(file, layerId) => { void importPaintImage(file, layerId) }}
                       parameters={scene.parameters}
                       allLayers={scene.layers}
@@ -2675,7 +2833,8 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
                 ),
               },
               { id: 'geometryEdit', title: 'Edit', render: () => renderGeometryPanel(desktop ? 'tools' : undefined) },
-              ...(desktop ? [{ id: 'geometryModifiers', title: 'Modifiers', render: () => renderGeometryPanel('modifiers') }] : []),
+              { id: 'geometryModifiers', title: 'Modifiers', render: () => renderGeometryPanel('modifiers') },
+              { id: 'layerEffects', title: 'Effects', render: () => <LayerEffectsPanel layer={selectedLayer} onAdd={addLayerEffect} /> },
               {
                 id: 'motionKeys', title: 'Motion Keys',
                 render: () => <MotionKeysPanel active={motionKeyEditing} layerName={selectedLayer?.name} controlsRef={setMotionControlsHost} />,
@@ -2872,7 +3031,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
               },
               {
                 id: 'jobsBake', title: 'Jobs & Bake',
-                render: () => <JobsBakePanel controller={physicsBake} editor={editor} particleBake={particleBake} />,
+                render: () => <JobsBakePanel controller={physicsBake} editor={editor} particleBake={particleBake} surfaceMask={surfaceMask} />,
               },
               {
                 // BL-76 — Authoring Script REPL (JS host + scene API facade).
@@ -2898,7 +3057,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
                 // `fixed inset-0` so the canvas covers the ENTIRE viewport,
                 // not just the dock work area — the page header / toolbar
                 // is hidden underneath while fullscreen is active.
-                <div className="fixed inset-0 z-[100] bg-gray-800">
+                <div data-fullscreen-canvas className="fixed inset-0 z-[100] bg-gray-800">
                   {canvasDef?.render()}
                   <button
                     onClick={() => setFullscreenCanvas(false)}
@@ -2915,6 +3074,16 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
             return <>
               <DockLayout node={visibleDock} registry={registry} onTabSelect={dock.dispatchTab}
                 onClosePanel={dock.dispatchClosePanel} onResize={dock.dispatchResize} onCollapse={dock.dispatchCollapse} />
+              {desktop && Object.entries(floatingPanels).map(([id, point]) => {
+                const definition = registry.get(id)
+                if (!definition || panelWindows.openWindows.some(panel => panel.id === id)) return null
+                return <WorkbenchWindow key={id} id={'dock-' + id} title={definition.title} label={definition.title}
+                  panel icon={definition.title.slice(0, 2)} startAt={point ?? undefined}
+                  onClose={() => { dismissFloating(id); dock.dispatchClosePanel(id) }}
+                  onDock={edge => { dismissFloating(id); dock.dispatchDrop(id, ROOT_LEAF_ID, edge) }}>
+                  {definition.render()}
+                </WorkbenchWindow>
+              })}
               {desktop && <DockPanelWindowPortals panels={panelWindows} registry={registry} onDock={dock.dispatchRestorePanel} />}
             </>
           })()}
@@ -2928,9 +3097,9 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
                 boxedModels: scene.layers.filter(layer => layer.type === 'model3d'), importing: importActiveCount > 0,
                 onImport: importDesktopModel, onOpenBoxed: openItemDetail,
               }} />}
-          {desktopMode === 'texture' && <TextureWorkspace key={activeTexture?.asset?.id ?? 'texture'} editor={editor} embedded onEditingChange={setTextureEditing}
-            initialAsset={activeTexture?.asset} meshTexture={activeTexture?.meshTexture} onClose={() => changeDesktopWorkspace('graphics')}
-            onDocumentClose={() => setTextureWorkspace(null)} />}
+          {desktopMode === 'texture' && <TextureWorkspace key={activeTexture?.surfaceMask?.id ?? activeTexture?.layerTarget?.id ?? activeTexture?.asset?.id ?? 'texture'} editor={editor} embedded onEditingChange={setTextureEditing}
+            initialAsset={activeTexture?.asset} layerTarget={activeTexture?.layerTarget} surfaceMask={activeTexture?.surfaceMask} meshTexture={activeTexture?.meshTexture} onClose={() => changeDesktopWorkspace('graphics')}
+            onDocumentClose={() => activeTexture?.layerTarget ? changeDesktopWorkspace('graphics', false, true) : setTextureWorkspace(null)} />}
           {desktopMode === 'game' && <DesktopGameWorkspace scene={editor.committedScene} assets={assetCache} />}
           {desktop && showProjectDrawer && <div className="desktop-project-drawer desktop-surface">
             {renderDesktopProjectTree(() => setShowProjectDrawer(false))}
@@ -2941,14 +3110,15 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
             onApplied={desktop && detail.session.projectModel
               ? image => previews.remember('3d', detail.session!.layer.id, image) : undefined} />}
         </div>
-        {showDesktopTools && <aside className="desktop-tool-rail" aria-label="Viewport tool rail" data-panel="canvas">
-          <ToolGroup {...viewportTools} vertical />
-        </aside>}
-        </div>
+        </DesktopViewportToolDock>
+        </GradientPreviewProvider>
       </DockDragProvider>
 
-      {!desktop && activeTexture && <TextureWorkspace editor={editor} initialAsset={activeTexture.asset} meshTexture={activeTexture.meshTexture}
+      {!desktop && activeTexture && <TextureWorkspace editor={editor} initialAsset={activeTexture.asset} surfaceMask={activeTexture.surfaceMask} layerTarget={activeTexture.layerTarget} meshTexture={activeTexture.meshTexture}
         onClose={() => setTextureWorkspace(null)} onApplied={id => { if (id) selectLayer(id) }} />}
+
+      {linkedMediaDeletion && <LayerMediaDeletionDialog removable={linkedMediaDeletion.removable} retained={linkedMediaDeletion.retained}
+        onCancel={cancelLinkedMediaDeletion} onConfirm={resolveLinkedMediaDeletion} />}
 
       {desktop && scenes2D.dialog && <ProjectSceneNameDialog kind="2D"
         initialName={scenes2D.dialog.name} rename={!!scenes2D.dialog.id} onSubmit={scenes2D.submitName}
@@ -2989,7 +3159,8 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
 
       {/* ── Shortcut Help Modal ────────────────────────────────────── */}
       {desktop && showDesktopSettings && <DesktopSettings snap={snap} motionPath={desktopMotionPath}
-        setMotionPath={updateDesktopMotionPath} projects={projects} resetLayout={dock.resetLayout}
+        setMotionPath={updateDesktopMotionPath} quickAppearance={quickAppearance} setQuickAppearance={updateQuickAppearance}
+        projects={projects} resetLayout={dock.resetLayout}
         animationLayout={() => dock.applyLayoutPreset(defaultLayout({ assetsOnLeft: true, preset: 'animation' }))}
         onClose={() => setShowDesktopSettings(false)} />}
       {showHelp && <ShortcutHelpModal initialMode={detail.session?.animation ? '3d' : '2d'} onClose={() => setShowHelp(false)} />}
@@ -3112,7 +3283,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
       )}
 
       {/* Array controls and viewport share one pinned source/solution. */}
-      {arrayAuthoring.active && <ArrayModal authoring={arrayAuthoring} />}
+      {arrayAuthoring.active && (arrayAuthoring.mirror ? <MirrorWindow authoring={arrayAuthoring} /> : <ArrayModal authoring={arrayAuthoring} />)}
 
       {/* ── BL-05: Wire Parameter modal (formula-driven parameter wiring) ── */}
       {wireModal.isOpen && (

@@ -11,6 +11,7 @@ export function remapCloneLayerReferences(layer: Layer, ids: Readonly<Record<str
   const simulation = layer.particleEmitter?.simulation
   return { ...layer,
     ...(layer.strand2d?{strand2d:{...layer.strand2d,nodes:layer.strand2d.nodes.map(ref),colliders:layer.strand2d.colliders.map(c=>({...c,layerId:ref(c.layerId)}))}}:{}),
+    ...(layer.surfaceMask2d ? { surfaceMask2d: { ...layer.surfaceMask2d, recipe: { ...layer.surfaceMask2d.recipe, sourceId: ref(layer.surfaceMask2d.recipe.sourceId) } } } : {}),
     ...(layer.surfaceInk2d?{surfaceInk2d:{...layer.surfaceInk2d,erasures:layer.surfaceInk2d.erasures.map(e=>({...e,footId:ref(e.footId)}))}}:{}),
     ...(layer.footContact2d?{footContact2d:{...layer.footContact2d,plants:layer.footContact2d.plants.map(p=>({...p,surfaceId:ref(p.surfaceId)})),...(layer.footContact2d.pelvis?{pelvis:{...layer.footContact2d.pelvis,layerId:ref(layer.footContact2d.pelvis.layerId)}}:{})}}:{}),
     ...(layer.mesh2d?.skin ? { mesh2d: { ...layer.mesh2d, skin: { ...layer.mesh2d.skin,

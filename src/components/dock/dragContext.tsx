@@ -33,6 +33,7 @@ interface ProviderProps {
   children: ReactNode
   onDrop: (panelId: string, targetLeafId: string, edge: DockEdge) => void
   theme?: DockTheme
+  onFloat?: (panelId: string, position: { x: number; y: number }, target: { leafId: string; edge: DockEdge } | null) => boolean
 }
 
 /** Click-vs-drag threshold (px) — pointer must move at least this far before
@@ -49,7 +50,7 @@ const DRAG_THRESHOLD_PX = 4
  * `beginDrag` defers calling `setDrag` until the pointer has actually moved
  * past DRAG_THRESHOLD_PX — so a plain click on a tab is still a click.
  */
-export function DockDragProvider({ children, onDrop, theme = 'default' }: ProviderProps) {
+export function DockDragProvider({ children, onDrop, onFloat, theme = 'default' }: ProviderProps) {
   const [drag, setDrag] = useState<DragInfo | null>(null)
   const [hoverTarget, setHoverTarget] = useState<{ leafId: string; edge: DockEdge } | null>(null)
 
@@ -60,6 +61,8 @@ export function DockDragProvider({ children, onDrop, theme = 'default' }: Provid
 
   const onDropRef = useRef(onDrop)
   useEffect(() => { onDropRef.current = onDrop }, [onDrop])
+  const floatRef = useRef(onFloat)
+  floatRef.current = onFloat
 
   // ── While drag is active: pointermove + pointerup + Escape ───────────────
   useEffect(() => {
@@ -70,11 +73,13 @@ export function DockDragProvider({ children, onDrop, theme = 'default' }: Provid
       setDrag((d) => d ? { ...d, pointerX: e.clientX, pointerY: e.clientY } : d)
     }
 
-    const onUp = () => {
+    const onUp = (event: PointerEvent) => {
       const t = hoverTargetRef.current
       // Commit drop iff target is meaningful AND target is not the source leaf
       // (any edge on source leaf is a no-op — nowhere new to go).
-      if (t && t.leafId !== dragSnapshot.sourceLeafId) {
+      const floated = t?.leafId !== dragSnapshot.sourceLeafId &&
+        floatRef.current?.(dragSnapshot.panelId, { x: event.clientX, y: event.clientY }, t)
+      if (!floated && t && t.leafId !== dragSnapshot.sourceLeafId) {
         onDropRef.current(dragSnapshot.panelId, t.leafId, t.edge)
       }
       setDrag(null)
@@ -87,10 +92,15 @@ export function DockDragProvider({ children, onDrop, theme = 'default' }: Provid
 
     window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup',   onUp)
+    const cancel = () => { setDrag(null); setHoverTarget(null) }
+    window.addEventListener('pointercancel', cancel)
+    window.addEventListener('blur', cancel)
     window.addEventListener('keydown',     onKey)
     return () => {
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup',   onUp)
+      window.removeEventListener('pointercancel', cancel)
+      window.removeEventListener('blur', cancel)
       window.removeEventListener('keydown',     onKey)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

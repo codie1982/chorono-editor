@@ -1,3 +1,4 @@
+import { helperPointCount } from './ViewportMeasurement'
 import type { SceneGuide, SceneGuideData } from './SceneGuide'
 
 export const MAX_SCENE_GUIDES = 1000
@@ -19,6 +20,20 @@ export function assertSceneGuides(value: unknown): asserts value is SceneGuideDa
       || (guide.hidden !== undefined && typeof guide.hidden !== 'boolean')) throw new Error('Invalid or duplicate editor guide.')
     ids.add(guide.id)
   }
+  const calibration = data.calibration
+  if (calibration !== undefined && (!calibration || !['px', 'cm', 'in'].includes(calibration.unit) ||
+      !Number.isFinite(calibration.pixelsPerInch) || calibration.pixelsPerInch < 1 || calibration.pixelsPerInch > 100000))
+    throw new Error('Invalid viewport measurement calibration.')
+  if (data.helpers !== undefined && (!Array.isArray(data.helpers) || data.helpers.length > 256))
+    throw new Error('Invalid or oversized viewport helpers payload.')
+  for (const helper of data.helpers ?? []) {
+    if (!helper || typeof helper.id !== 'string' || !/^[\w-]{1,128}$/.test(helper.id) || ids.has(helper.id) ||
+      !Object.hasOwn(helperPointCount, helper.kind) || !Array.isArray(helper.points) || helper.points.length !== helperPointCount[helper.kind] ||
+      helper.points.some(point => !point || ![point.x, point.y].every(value => Number.isFinite(value) && Math.abs(value) <= MAX_GUIDE_POSITION)) ||
+      (helper.locked !== undefined && typeof helper.locked !== 'boolean') || (helper.hidden !== undefined && typeof helper.hidden !== 'boolean'))
+      throw new Error('Invalid or duplicate viewport helper.')
+    ids.add(helper.id)
+  }
 }
 
 /** Read without throwing from rendering/snap adapters that may receive an
@@ -34,7 +49,7 @@ export function readSceneGuides(scene: { editorGuides?: SceneGuideData }): { gui
  * coordinate stay fixed while the previous persisted record is locked. */
 export function makeGuideData(previous: SceneGuideData | undefined, guides: readonly SceneGuide[]): SceneGuideData {
   assertSceneGuides(previous)
-  const next: SceneGuideData = { version: 1, guides: guides.map(guide => ({ ...guide })) }
+  const next: SceneGuideData = { ...previous, version: 1, guides: guides.map(guide => ({ ...guide })) }
   assertSceneGuides(next)
   const byId = new Map(next.guides.map(guide => [guide.id, guide]))
   for (const guide of previous?.guides ?? []) {

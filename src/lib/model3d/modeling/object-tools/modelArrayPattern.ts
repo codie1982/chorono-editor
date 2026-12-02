@@ -11,7 +11,7 @@ export const defaultModelArrayPattern: Readonly<ModelArrayPattern> = { pattern: 
   axis: 'y', centerX: 0, centerY: 0, centerZ: 0, angle: 360, closed: true }
 export const modelArrayFields = [
   { key: 'pattern', label: 'Pattern', kind: 'select', options: [{ value: 'linear', label: 'Linear' }, { value: 'radial', label: 'Radial' }] },
-  { key: 'count', label: 'Count (includes source)', kind: 'number', min: 1, max: 128, step: 1 },
+  { key: 'count', label: 'Count (includes source)', kind: 'number', min: 1, max: 128, step: 1, integer: true, clampInput: true },
   { key: 'mode', label: 'Linear spacing', kind: 'select', options: [{ value: 'incremental', label: 'Per copy' }, { value: 'total', label: 'Total span' }] },
   ...(['X', 'Y', 'Z'] as const).map(axis => ({ key: `step${axis}`, label: `Step ${axis}`, kind: 'number' as const, unit: 'm', step: .1 })),
   { key: 'axis', label: 'Radial axis', kind: 'select', options: ['x', 'y', 'z'].map(value => ({ value, label: value.toUpperCase() })) },

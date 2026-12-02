@@ -37,6 +37,8 @@ import { modelTextureStackContext, type ModelTextureSampling } from '../texture/
 import { ModelPose } from './ModelPose'
 import { ModelInspectionGrid } from './ModelInspectionGrid'
 import { ModelSelectionOutline } from './ModelSelectionOutline'
+import { ModelViewportStyle } from './ModelViewportStyle'
+import { utilityViewportDisplay } from '../inspection/viewportDisplay'
 import { resolvePrimitiveReference } from '../modeling/poly/primitiveReference'
 import { PrimitiveScene } from '../modeling/poly/PrimitiveScene'
 import { PRIMITIVE_SELECTION_INSTANCE } from '../modeling/poly/primitiveSource'
@@ -69,6 +71,7 @@ export class ModelComposition {
   private readonly selection = new Box3Helper(new Box3(), 0xfb923c)
   private readonly extraSelections: Box3Helper[] = []
   private readonly selectionOutline = new ModelSelectionOutline()
+  private readonly viewportStyle = new ModelViewportStyle()
   private readonly inspectionGrid = new ModelInspectionGrid(this.scene)
   private readonly primitives = new PrimitiveScene()
   private readonly particles = new ModelParticleView()
@@ -89,7 +92,8 @@ export class ModelComposition {
    * resources/revisions fail explicitly rather than silently omitting a model. */
   configure(data: Model3DData, width: number, height: number, lookup?: ModelResourceLookup, inspection?: ModelInspection, requireTextureImages = lookup?.requireTextureImages, sampling: ModelTextureSampling = 'atlas', bakedFrame?: BakedCharacterFrame): void {
     this.particles.configure(lookup?.simulationFrames)
-    const shadows = sceneShadowsEnabled(data, !!inspection)
+    const editView = inspection?.display === 'realtime' ? undefined : inspection
+    const shadows = sceneShadowsEnabled(data, !!editView)
     const stacks = modelTextureStackContext(data.textureSets?.sets, lookup?.imageForAsset, requireTextureImages, sampling)
     const entries = data.content ? Object.entries(data.content.instances) : [['primary', undefined] as const]
     if (bakedFrame && (entries.length !== 1 || !data.content?.instances.primary || inspection))
@@ -110,22 +114,22 @@ export class ModelComposition {
       if (bakedFrame && instance) {
         working.pose.sampleBaked(instance, bakedFrame, stacks)
         working.rigGuides = undefined
-      } else working.rigGuides = working.pose.sample(instance, data.content?.explode ?? 0, !!inspection, id, stacks, inspection?.rigPreview,
-        inspection?.importedRig?.rest && inspection.importedRig.target.instanceId === id ? inspection.importedRig.target : undefined)
-      working.pose.setInspectionIsolation(inspection?.isolated && new Set(inspection.isolated.filter(s => s.instanceId === id).map(s => s.nodeId)))
+      } else working.rigGuides = working.pose.sample(instance, data.content?.explode ?? 0, !!editView, id, stacks, editView?.rigPreview,
+        editView?.importedRig?.rest && editView.importedRig.target.instanceId === id ? editView.importedRig.target : undefined)
+      working.pose.setInspectionIsolation(editView?.isolated && new Set(editView.isolated.filter(s => s.instanceId === id).map(s => s.nodeId)))
       working.pose.setShadows(shadows)
     }
-    const nativeObject = data.modeling?.objects.find(object => object.id === inspection?.nativeRigObjectId)
+    const nativeObject = data.modeling?.objects.find(object => object.id === editView?.nativeRigObjectId)
     const nativeSource = nativeSkinRecord(nativeObject)?.settings.source
     this.nativeRig = nativeSource && nativeObject ? { objectId: nativeObject.id, source: nativeSource } : undefined
-    this.shapes.configure(data.shapes, !!inspection, inspection?.isolated && new Set(inspection.isolated.filter(s => s.instanceId === SHAPE_SELECTION_INSTANCE).map(s => s.nodeId)))
-    this.primitives.configure(data.modeling, shadows, !!inspection, stacks)
-    this.primitives.setInspectionIsolation(inspection?.isolated && new Set(inspection.isolated.filter(s => s.instanceId === PRIMITIVE_SELECTION_INSTANCE).map(s => s.nodeId)))
-    const selected = inspection?.selections ?? (inspection?.selection ? [inspection.selection] : [])
-    this.sceneObjects.configure(data.sceneObjects?.objects ?? [], inspection && {
-      outputAspect: inspection.outputAspect ?? width / height, viewedId: inspection.viewedSceneObjectId,
+    this.shapes.configure(data.shapes, !!editView, editView?.isolated && new Set(editView.isolated.filter(s => s.instanceId === SHAPE_SELECTION_INSTANCE).map(s => s.nodeId)))
+    this.primitives.configure(data.modeling, shadows, !!editView, stacks)
+    this.primitives.setInspectionIsolation(editView?.isolated && new Set(editView.isolated.filter(s => s.instanceId === PRIMITIVE_SELECTION_INSTANCE).map(s => s.nodeId)))
+    const selected = editView?.selections ?? (editView?.selection ? [editView.selection] : [])
+    this.sceneObjects.configure(data.sceneObjects?.objects ?? [], editView && {
+      outputAspect: editView.outputAspect ?? width / height, viewedId: editView.viewedSceneObjectId,
       selected: new Set(selected.filter(s => s.instanceId === SCENE_OBJECT_SELECTION_INSTANCE).map(s => s.nodeId)),
-      isolated: inspection.isolated && new Set(inspection.isolated.filter(s => s.instanceId === SCENE_OBJECT_SELECTION_INSTANCE).map(s => s.nodeId)),
+      isolated: editView.isolated && new Set(editView.isolated.filter(s => s.instanceId === SCENE_OBJECT_SELECTION_INSTANCE).map(s => s.nodeId)),
     })
     const c = inspection?.camera ?? modelBoxCamera(data)
     this.camera = c.projection === 'orthographic' ? this.orthographic : this.perspective
@@ -155,13 +159,13 @@ export class ModelComposition {
     } else if (!this.key.castShadow && this.shadowStorage) this.releaseShadow()
     // Inspection helpers are independent of imported content. Raster/output
     // callers omit inspection and cannot accidentally render the grid.
-    this.inspectionGrid.configure(c, width, height, inspection?.showGrid === true, inspection?.grid)
+    this.inspectionGrid.configure(c, width, height, editView?.showGrid === true, editView?.grid)
     this.currentInspection = inspection; this.scene.updateMatrixWorld(true)
     const meshSelection = selected.filter(value => value.instanceId !== SCENE_OBJECT_SELECTION_INSTANCE)
     const helpers = [this.selection, ...this.extraSelections]
     helpers.forEach(helper => { helper.visible = false })
     const nodes = meshSelection.map(value => this.nodeFor(value)).filter((node): node is Object3D => !!node && visibleInHierarchy(node) && !frozenInHierarchy(node))
-    const outlined = this.selectionOutline.configure(nodes)
+    const outlined = this.selectionOutline.configure(inspection?.display === 'wireframe' ? [] : nodes)
     meshSelection.forEach((value, index) => {
       if (index > 255) return
       const node = this.nodeFor(value)
@@ -176,12 +180,22 @@ export class ModelComposition {
    * as a group and restore their authored intensities before inspection/export. */
   draw(renderer: WebGLRenderer, studio?: Texture, intensity = 0,
     lighting: Pick<LiveGpuPbrSettings, 'pbrAmbient' | 'pbrDirectional'> = balancedPbrLighting): void {
-    this.withRenderView((scene, camera) => renderer.render(scene, camera), lighting, studio, intensity)
+    const display = this.currentInspection?.display
+    this.withRenderView((scene, camera, rest) => {
+      const paint = () => renderer.render(scene, camera)
+      if (!utilityViewportDisplay(display)) { paint(); return }
+      const roots = this.placement.children.filter(child => child !== this.particles.root)
+      if (rest) roots.push(rest)
+      this.viewportStyle.draw(scene, camera, roots, display, mesh => {
+        const id = mesh.userData.choronoPrimitiveId
+        return typeof id === 'string' ? this.primitives.getTopology(id) : undefined
+      }, paint)
+    }, lighting, studio, intensity)
   }
   /** Borrow the configured Three scene/camera and lighting for one synchronous submission.
    * The callback may start preparing native GPU resources for that scene. The
    * authored light intensities are restored before this method returns. */
-  withRenderView<T>(paint: (scene: Scene, camera: Camera) => T,
+  withRenderView<T>(paint: (scene: Scene, camera: Camera, restMesh?: Mesh) => T,
     lighting: Pick<LiveGpuPbrSettings, 'pbrAmbient' | 'pbrDirectional'>, studio?: Texture, intensity = 0): T {
     const ambient = this.ambient.intensity, key = this.key.intensity
     const directional = this.sceneObjects.lights.children.filter((object): object is DirectionalLight => object instanceof DirectionalLight)
@@ -194,7 +208,7 @@ export class ModelComposition {
     })
     this.scene.environment = studio ?? null
     this.scene.environmentIntensity = intensity
-    const rest = this.currentInspection?.importedRig
+    const rest = this.currentInspection?.display === 'realtime' ? undefined : this.currentInspection?.importedRig
     const original = rest?.rest ? this.uvMesh(rest.target) : undefined
     // Borrow material/UV buffers for one draw. A plain Mesh shows decode-time
     // positions, ahead of imported skeletal deformation and morphs.
@@ -206,7 +220,7 @@ export class ModelComposition {
       proxy.updateMatrixWorld(true)
       original.visible = false
     }
-    try { return paint(this.scene, this.camera) }
+    try { return paint(this.scene, this.camera, proxy) }
     finally {
       if (proxy && original) { proxy.removeFromParent(); original.visible = true }
       this.ambient.intensity = ambient
@@ -632,6 +646,7 @@ export class ModelComposition {
   private releaseShadow(): void { this.key.shadow.dispose(); this.key.shadow.map = null; this.shadowStorage?.release(); this.shadowStorage = undefined }
   /** Dispose mutable poses/helpers/shadow maps before shared sources disappear. */
   dispose(): void {
+    this.viewportStyle.dispose()
     this.poses.forEach(v => v.pose.dispose()); this.poses.clear()
     for (const helper of [this.selection, ...this.extraSelections]) { helper.geometry.dispose(); (Array.isArray(helper.material) ? helper.material : [helper.material]).forEach(m => m.dispose()) }
     this.nativeRig = undefined

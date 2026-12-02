@@ -1,8 +1,11 @@
 'use client'
 import { useFaceExtrude } from './model3d/useFaceExtrude'
+import { meshTransferReason } from '@/lib/model3d/modeling/object-tools/transferMeshElements'
 import { usePolyEditTools } from './model3d/usePolyEditTools'
 import { usePolyStackEditor } from './model3d/usePolyStackEditor'
 import { makeModelObjectCopyCommand } from '@/lib/editor/geometryAuthoring/Model3DObjectCopyActions'
+import { makeModelObjectMirrorCommand } from '@/lib/editor/geometryAuthoring/Model3DObjectMirrorCommand'
+import type { ModelObjectMirrorSettings } from '@/lib/model3d/modeling/object-tools/modelObjectMirror'
 import { makeModelObjectArrayCommand } from '@/lib/editor/geometryAuthoring/Model3DObjectArrayActions'
 import { ModelModifierStackPanel } from './model3d/ModelModifierStackPanel'
 import { evaluatePolyObject, objectMeshSnapshot } from '@/lib/model3d/modeling/poly/editableMesh'
@@ -59,7 +62,7 @@ import { modelResourceLookup } from '@/lib/model3d/inspection/modelResourceLooku
 import { bindModelTextureStack, modelTextureStackHasOutput } from '@/lib/model3d/texture/modelTextureStackBinding'
 import { planTexturePolygonFill, type TexturePolygonFillMode } from '@/lib/model3d/texture/texturePolygonFill'
 import { usesTextureFaceIds, type TextureFaceHit, type TextureFaceIdDomain } from '@/lib/model3d/texture/textureFaceIds'
-import { ModelViewport } from './model3d/ModelViewport'
+import { ModelViewport, type ModelDuplicationRequest } from './model3d/ModelViewport'
 import { ModelViewportLayout } from './model3d/ModelViewportLayout'
 import type { ModelViewportPreferences } from './model3d/modelViewportPreferences'
 import { ModelSceneExplorer } from './model3d/ModelSceneExplorer'
@@ -81,8 +84,8 @@ import type { ModelViewportContextActions } from './model3d/modelViewportContext
 import { primitiveReferenceRemovalReason } from '@/lib/model3d/modeling/poly/primitiveReference'
 import type { ModelObjectCloneMode } from '@/lib/model3d/modeling/object-tools/copyModelObjects'
 import { expandEdgeSelection, type EdgeSelectionAction } from '@/lib/model3d/modeling/poly/edgeSelection'
-import { buildModelMeshContextMenu } from './model3d/modelMeshContextMenu'
-import { meshSelectionActions, type MeshSelectionCommand, type MeshTool } from './model3d/modelMeshTools'
+import { buildModelMeshContextMenu, modelMeshCommandSections } from './model3d/modelMeshContextMenu'
+import type { MeshSelectionCommand, MeshTool } from './model3d/modelMeshTools'
 import { updateModelMeasurement } from '@/lib/model3d/measurement/modelMeasurement'
 import { ModelWorldDimensions } from './model3d/ModelWorldDimensions'
 import { ModelScenePlacementInspector } from './model3d/ModelScenePlacementInspector'
@@ -109,13 +112,15 @@ import { DRAFT_HISTORY, DetailWorkspaceShell } from './DetailWorkspaceShell'
 import { useModelClipEditor } from './useModelClipEditor'
 import { ModelContentTimeline, type ModelAnimationView } from './ModelContentTimeline'
 import { ModelPanelDock } from './model3d/ModelPanelDock'
+import { ModelEditingToolbar, ModelToolbox } from './model3d/ModelEditingToolbar'
+import { MODELING_TOOLBOX_PANEL } from './model3d/modelPanelLayout'
 import { ModelMeshInspectorTabs, type ModelMeshInspectorTab } from './model3d/ModelMeshInspectorTabs'
 import { ModelEditPolyPanel } from './model3d/ModelEditPolyPanel'
 import { modelingToolSections, type FaceMaterialAction } from './model3d/modelingToolSections'
 import { ModelAnimationKeyProvider } from './model3d/ModelAnimationKeyContext'
 import { modelChannels } from '@/lib/model3d/animation/modelChannels'
 import { makeKeyframeLayerSnapshotCmd } from '@/lib/editor/commands-keyframe'
-import { expandPolySelectionIds, polyComponentIds, polySelectionStepActions, stepPolySelection, supportsPolySelectionStep, updatePolySelection,
+import { expandPolySelectionIds, polyComponentIds, stepPolySelection, supportsPolySelectionStep, updatePolySelection,
   type PolyEditSelection, type PolySelectionMode, type PolySelectionStepAction } from '@/lib/model3d/modeling/poly/editSelection'
 import { topologyFingerprint } from '@/lib/model3d/modeling/stack/contracts'
 import { componentsByVertex, facesByAngle, invertPolySelection, type PolyVertexSelectionMatch } from '@/lib/model3d/modeling/poly/polySelectionQueries'
@@ -241,6 +246,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
   }
   const toggleIsolation = () => setIsolatedKeys(current => current ? undefined : Array.from(selected.selectedIds))
   const [panelRequest, setPanelRequest] = useState<ModelPanelRequest & { workspace: ModelWorkspace }>()
+  const [duplicationRequest, setDuplicationRequest] = useState<ModelDuplicationRequest & { selection: readonly ModelSelection[] }>()
   const [toolsHost, setToolsHost] = useState<HTMLDivElement | null>(null)
   const [creationOwner, setCreationOwner] = useState<number>()
   const [animationTask, setAnimationTask] = useState<ModelAnimationTask>('motion')
@@ -982,13 +988,30 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     } catch (error) { model.setError(error instanceof Error ? error.message : String(error)) }
   }
   /** Apply the same source-read-gated native Array command as MCP. */
-  const arrayObjects = (settings: Readonly<Record<string, unknown>>) => {
+  const arrayObjects = (settings: Readonly<Record<string, unknown>>, previewSource: Model3DData) => {
     if (duplicateReason(selections) || draft.isTransactionActive()) return false
     try {
       model.playback.handlePause()
-      const basis = draft.getCommittedScene(), command = makeModelObjectArrayCommand(basis, basis.layers[0].id, selections.map(target => target.nodeId), settings)
+      const basis = draft.getCommittedScene()
+      if (basis.layers[0].model3d !== previewSource) throw new Error('The Array source changed. Reopen Object Array.')
+      const command = makeModelObjectArrayCommand(basis, basis.layers[0].id, selections.map(target => target.nodeId), settings)
       if (!command) return false
       model.editor.dispatchCommand(command); selectCreatedObjects(command.result.createdObjectIds); return true
+    } catch (error) { model.setError(error instanceof Error ? error.message : String(error)); return false }
+  }
+  /** Prepare the detached reflections once against the authoritative draft. */
+  const mirrorObjects = (settings: ModelObjectMirrorSettings, previewSource: Model3DData) => {
+    if (mirrorReason(selections) || draft.isTransactionActive()) return false
+    try {
+      model.playback.handlePause()
+      const basis = draft.getCommittedScene()
+      if (basis.layers[0].model3d !== previewSource) throw new Error('The Mirror source changed. Reopen Object Mirror.')
+      const command = makeModelObjectMirrorCommand(basis, basis.layers[0].id, selections.map(target => target.nodeId), settings)
+      model.editor.dispatchCommand(command)
+      const ids = command.result.createdObjectIds
+      if (!ids.every(id => draft.getCommittedScene().layers[0].model3d?.modeling?.objects.some(object => object.id === id))) return false
+      selectCreatedObjects(ids)
+      return true
     } catch (error) { model.setError(error instanceof Error ? error.message : String(error)); return false }
   }
   const contextTargetSelections = modelSceneDeletionTargets(data, contextSelections)
@@ -999,6 +1022,9 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     ? 'Select native mesh objects to create a reference clone.' : duplicateReason(targets)
   const arrayReason = (targets: readonly ModelSelection[]) => targets.some(target => target.instanceId === SHAPE_SELECTION_INSTANCE)
     ? 'Snapshot Shape curves into a mesh before Array.' : duplicateReason(targets)
+  /** Mirror starts with visible native meshes, including reference occurrences. */
+  const mirrorReason = (targets: readonly ModelSelection[]) => targets.some(target => target.instanceId !== PRIMITIVE_SELECTION_INSTANCE)
+    ? 'Select native mesh objects to mirror.' : duplicateReason(targets)
   const meshMenuTarget = contextMenu?.target ?? (contextSelections.length === 1 ? contextSelections[0] : undefined)
   const editTarget = meshMenuTarget?.instanceId === PRIMITIVE_SELECTION_INSTANCE
     ? data.modeling?.objects.find(object => object.id === meshMenuTarget.nodeId) : undefined
@@ -1041,7 +1067,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     })
   }
   const editObject = data.modeling?.objects.find(object => object.id === editSelection?.objectId)
-  /** Dispatch component commands from either menu. Select Linked expands the
+  /** Dispatch component commands from the Inspector or a command menu. Select Linked expands the
    * selected face IDs through the same element traversal as viewport picking. */
   const startMeshTool = (tool: MeshTool) => {
     if (stale || !editSelection || !editObject || draft.isTransactionActive()) return
@@ -1050,8 +1076,11 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
       if (editSelection.mode !== 'polygon' || !editSelection.ids.length) return
       const ids = expandPolySelectionIds(objectMeshSnapshot(editObject), 'element', editSelection.ids)
       setEditSelection({ ...editSelection, mode: 'element', ids })
-    } else if (tool === 'extrude-face') extrusion.start()
-    else polyTools.start(tool)
+    } else {
+      openPanel('modeling', 'properties')
+      if (tool === 'extrude-face') extrusion.start()
+      else polyTools.start(tool)
+    }
   }
   /** Select an edge pattern without touching model source or its history. */
   const selectEdgePattern = (action: EdgeSelectionAction) => {
@@ -1390,6 +1419,18 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
   }
   const activePanelRequest = panelRequest?.workspace === workspace ? panelRequest : undefined
   const inspectModifiers = () => { openPanel('modeling', 'properties'); setPropertiesTab('modifiers') }
+  /** Reveal the existing viewport tool on the dock that owns the current
+   * selection. A deferred request cannot act on a replacement selection. */
+  const requestDuplication = (kind: ModelDuplicationRequest['kind']) => {
+    if (menuBlocked || editSelection || (kind === 'mirror' ? mirrorReason(selections) : arrayReason(selections))) return
+    openPanel('modeling', 'viewport')
+    const request: NonNullable<typeof duplicationRequest> = {
+      kind, selection: selections, consume: () => setDuplicationRequest(current => current === request ? undefined : current),
+    }
+    setDuplicationRequest(request)
+  }
+  const objectArray = editSelection ? undefined : { open: () => requestDuplication('array'), disabled: menuBlocked || !!arrayReason(selections) }
+  const activeDuplicationRequest = duplicationRequest?.selection === selections ? duplicationRequest : undefined
   const renderTaskInspector = nativeRigObject && rigTask ? () => <ModelNativeRigWorkspace
     data={data} object={nativeRigObject} task={rigTask} boneId={activeNativeBone ?? nativeBoneId} onBone={setNativeBoneId}
     disabled={!nativeRigEnabled} preview={nativeRigPreview} onStage={nativeRigPreview.update} onAdd={editNativeSkin}
@@ -1440,16 +1481,47 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
           model.change('Clear joint offset', scene => clearModelJointOffset(scene, instanceId, selectedJoint.id))
         } : undefined} />}
   </ModelRigInspector> : taskInspector[workspace]
+  const commandMesh = editObject && objectMeshSnapshot(editObject)
+  const elementTransferReason = editSelection?.mode === 'element' && editObject ? meshTransferReason(data, editObject) : undefined
+  const attachSources = editSelection?.mode === 'element' && editObject && !elementTransferReason
+    ? (data.modeling?.objects ?? []).filter(source => source.id !== editObject.id && !meshTransferReason(data, source)
+      && (editObject.renderable !== false) === (source.renderable !== false)) : []
+  const elementAvailability = { attachSources, transferReason: elementTransferReason }
+  const meshCommandOptions = editSelection && commandMesh ? {
+    mesh: commandMesh, elements: elementAvailability, hasComponents: editSelection.mode !== 'object' && polyComponentIds(commandMesh, editSelection.mode).length > 0,
+    onSelectAll: selectAllComponents, onEdgePattern: selectEdgePattern, onSelectionStep: stepComponentSelection,
+    onSelectionCommand: runMeshSelection, onClear: () => selectPoly([], 'replace'), onTool: startMeshTool,
+  } : undefined
+  const meshSections = editSelection && meshCommandOptions ? modelMeshCommandSections(editSelection, meshCommandOptions) : []
   const modelingContext = workspace === 'modeling' ? {
-    activeObject, editingLocked: extrusion.active || polyTools.active || modifierTool.active, unavailable: meshEditReason(selectedNativeMesh, selections.length), onSelectComponent: changeEditMode,
+    activeObject, meshSections, editingLocked: stale || extrusion.active || polyTools.active || modifierTool.active, unavailable: meshEditReason(selectedNativeMesh, selections.length), onSelectComponent: changeEditMode,
     duplicateReason: duplicateReason(selections), onDuplicate: () => duplicateObjects(selections),
     referenceCloneReason: referenceCloneReason(selections), onReferenceClone: () => duplicateObjects(selections, 'reference'),
+    mirrorReason: mirrorReason(selections), onMirror: mirrorObjects,
     arrayReason: arrayReason(selections), arrayObjectIds: selections.map(target => target.nodeId), onArray: arrayObjects,
     onEdit: (editing: boolean) => editing ? enterMeshEdit(selectedPrimitive, selections.length) : setEditSelection(null),
   } : undefined
   const modelingMenu = desktop && modelingContext
     ? modelingToolSections(modelingContext, editSelection, modelingMaterials, assignSelectedFaceMaterial) : undefined
+  const selectEverything = editorMenuAction('Select All', editSelection ? selectAllComponents : selectAll, menuBlocked)
+  const clearSelection = editorMenuAction('Clear Selection', () => editSelection ? selectPoly([], 'replace') : select(undefined), menuBlocked)
+  const clone = editorMenuAction('Clone', () => duplicateObjects(selections), menuBlocked || !!editSelection || !!duplicateReason(selections))
+  const array = editorMenuAction('Array…', () => requestDuplication('array'), menuBlocked || !!editSelection || !!arrayReason(selections))
+  const mirror = editorMenuAction('Mirror…', () => requestDuplication('mirror'), menuBlocked || !!editSelection || !!mirrorReason(selections))
+  const meshSelectionCommands = meshSections.find(section => section.label === 'Selection')?.items
+    .filter(item => item.id !== 'select-all' && item.id !== 'clear-selection') ?? []
+  const editSections = [{ label: 'Selection', items: [
+    selectEverything, clearSelection,
+    ...meshSelectionCommands.map(item => ({ ...item, disabled: menuBlocked || item.disabled })),
+    editorMenuAction('Delete Objects', deleteSelected, menuBlocked || !!editSelection || !selections.length),
+  ] }, ...meshSections.filter(section => section.label === 'Geometry').map(section => ({
+    ...section, items: section.items.map(item => ({ ...item, disabled: menuBlocked || item.disabled })),
+  })), ...(!editSelection ? [{ label: 'Duplication', items: [
+    clone, editorMenuAction('Reference Clone', () => duplicateObjects(selections, 'reference'), menuBlocked || !!referenceCloneReason(selections)),
+    editorMenuAction('Line Clone…', () => requestDuplication('line'), menuBlocked || !!arrayReason(selections)), array, mirror,
+  ] }] : [])]
   const registry = makeRegistry([
+    { id: MODELING_TOOLBOX_PANEL, title: 'Modeling Toolbox', render: () => <ModelToolbox sections={editSections} /> },
     { id: 'atlas', title: 'UV Layout', render: () => <ModelUvAtlas layout={uvLayout} mesh={uvMesh} imported={importedUv} channel={displayedChannel} pointId={uvPointId}
       selectedFaces={projection.selected} topology={displayedTopology} selection={uvSelection}
       live={uvDisabled ? undefined : projection.live} brush={uvDisabled ? undefined : projection.brush} pack={projection.pack.result} qualityColors={qualityColors} display={uvAtlasDisplay}
@@ -1561,7 +1633,8 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
         onEditPick={loopTool.draft ? loopTool.pick : selectPoly}
         onExitEditMode={loopTool.draft ? loopTool.cancel : () => setEditSelection(null)}
         onOpenMeshContextMenu={openMeshContextMenu} onSelectAllComponents={selectAllComponents}
-        modelingContext={modelingContext} modelingMenu={modelingMenu}
+        modelingContext={modelingContext} modelingMenu={modelingMenu} duplicationRequest={activeDuplicationRequest}
+        onMaterial={() => openPanel('material', 'materials')} onRender={() => openPanel('render', 'properties')}
         onOpenContextMenu={(target, x, y, anchor, actions) => openContextMenu(target, undefined, x, y, undefined, anchor, actions)}
         pane={pane} onPaneChange={onPaneChange} controls={controls} index={index} workspace={workspace} sourceDisabled={creationOwner !== undefined && creationOwner !== index || stale || !!projection.data || extrusion.active || polyTools.active || modifierTool.active || nativeRigPreview.active || importedSkin.preview.active || !!loopTool.draft} uvPreview={modifierTool.data ?? polyTools.data ?? extrusion.data ?? projection.data} uvSelection={uvViewportSelection}
         emitterEditor={workspace === 'simulation' ? simulation : undefined}
@@ -1664,9 +1737,9 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
       const previewActive = extrusion.active || polyTools.active || modifierTool.active
       const controls = <ModelAnimationKeyProvider value={keyActions}><fieldset disabled={stale || creationOwner !== undefined} className="flex flex-col gap-3 min-w-0">
           {workspace === 'modeling' && selectedPrimitive && propertiesTab === 'modifiers' ? <>
-            <ModelModifierStackPanel key={selectedPrimitive.id} data={data} object={selectedPrimitive} selection={editSelection} tool={modifierTool} splineSources={main.scene.layers.filter(layer => layer.type === 'spline' && !!layer.spline)} />
+            <ModelModifierStackPanel key={selectedPrimitive.id} data={data} object={selectedPrimitive} selection={editSelection} tool={modifierTool} objectArray={objectArray} splineSources={main.scene.layers.filter(layer => layer.type === 'spline' && !!layer.spline)} />
           </> : workspace === 'modeling' && selectedPrimitive && editSelection?.objectId === selectedPrimitive.id ? <>
-            <ModelEditPolyPanel data={data} object={selectedPrimitive} selection={editSelection} extrusion={extrusion} polyTools={polyTools}
+            <ModelEditPolyPanel data={data} object={selectedPrimitive} selection={editSelection} extrusion={extrusion} polyTools={polyTools} elements={elementAvailability}
               onConvert={() => {
                 try {
                   const next = convertPrimitiveToEditable(data, selectedPrimitive.id, editSelection.sourceFingerprint)
@@ -1729,33 +1802,29 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     fileSections={[{ label: 'Export', items: [
       editorMenuAction('3D scene and rendered outputs…', () => openPanel('export', 'properties'), menuBlocked),
     ] }]}
-    editSections={[{ label: 'Selection', items: [
-      editorMenuAction('Select All', editSelection ? selectAllComponents : selectAll, menuBlocked),
-      editorMenuAction('Clear Selection', () => editSelection ? selectPoly([], 'replace') : select(undefined), menuBlocked),
-      ...(editSelection && supportsPolySelectionStep(editSelection.mode) ? polySelectionStepActions.map(({ id, label }) =>
-        editorMenuAction(label, () => stepComponentSelection(id), menuBlocked || !editSelection.ids.length)) : []),
-      ...(editSelection ? meshSelectionActions(editSelection.mode, !!editSelection.ids.length, !!editObject).map(({ id, label, disabled }) =>
-        editorMenuAction(label, () => runMeshSelection(id), menuBlocked || disabled)) : []),
-      editorMenuAction('Delete Objects', deleteSelected, menuBlocked || !!editSelection || !selections.length),
-    ] }, { label: 'Duplication', items: [
-      editorMenuAction('Clone', () => duplicateObjects(selections), menuBlocked || !!editSelection || !!duplicateReason(selections)),
-      editorMenuAction('Reference Clone', () => duplicateObjects(selections, 'reference'), menuBlocked || !!editSelection || !!referenceCloneReason(selections)),
-    ] }]}
+    editSections={editSections}
     focus={focused} onFocusChange={setFocused} onEscape={() => { if (loopTool.draft) { loopTool.cancel(); return true } if (modifierTool.active) { modifierTool.cancel(); return true } if (extrusion.active) { extrusion.cancel(); return true } if (polyTools.active) { polyTools.cancel(); return true } if (!editSelection) return false; setEditSelection(null); return true }} onClose={onClose}>
     {desktop && <ModelDesktopWorkspaceMenus open={openPanel} editMesh={() => {
       enterMeshEdit(selectedPrimitive, selections.length)
       openPanel('modeling', 'properties')
     }} inspectModifiers={inspectModifiers} addModifier={type => {
       if (modifierTool.add(type)) inspectModifiers()
-    }} blocked={menuBlocked} meshDisabled={menuBlocked || !!meshEditReason(selectedPrimitive, selections.length)}
+    }} blocked={menuBlocked} objectArray={objectArray} meshDisabled={menuBlocked || !!meshEditReason(selectedPrimitive, selections.length)}
       addDisabled={menuBlocked || !!meshEditReason(selectedPrimitive, selections.length) || (selectedPrimitive?.modifierStack?.modifiers.length ?? 0) >= 32} />}
-    <ModelWorkspaceNavigation workspace={workspace} onToolsHost={setToolsHost} simulationAvailable={simulationAvailable} onWorkspace={next => {
+    <ModelWorkspaceNavigation workspace={workspace} simulationAvailable={simulationAvailable} onWorkspace={next => {
       if (next !== 'modeling') setEditSelection(null)
       if (next === 'export' && workspace === 'render' && activeOutput) setExportMode('outputs')
       if (next !== 'animation') model.endCrossfade()
       setPanelRequest(undefined)
       setWorkspace(next)
     }} />
+    {workspace === 'modeling' && <ModelEditingToolbar onToolsHost={setToolsHost}
+      selection={[selectEverything, clearSelection]} duplication={editSelection ? undefined : [clone, array, mirror]}
+      components={editSelection ? editSections.filter(section => section.items.length > 0) : undefined}
+      onDock={dockEdge => {
+        setFocused(false)
+        setPanelRequest({ workspace: 'modeling', panel: MODELING_TOOLBOX_PANEL, dockEdge })
+      }} />}
     {workspace === 'animation' && !focused && <ModelAnimationTasks task={animationTask} onTask={next => {
       if (next !== 'motion') { model.endCrossfade(); model.playback.handlePause() }
       setAnimationTask(next)
@@ -1765,15 +1834,11 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     {uvTextureEditor && <ImageEditorWorkspace {...uvTextureEditor} onClose={() => setUvTextureEditor(undefined)} />}
     {textureEditor && <ModelTextureDocumentEditor options={textureEditor} onClose={() => setTextureEditor(undefined)} />}
     {menu && <PanelOwnerDocument.Provider value={menu.anchor?.ownerDocument ?? null}>
-    {menu.kind === 'mesh' && editSelection?.objectId === menu.objectId && editObject && !stale && <ContextMenu
+    {menu.kind === 'mesh' && editSelection?.objectId === menu.objectId && meshCommandOptions && !stale && <ContextMenu
       x={menu.x} y={menu.y} autoFocus onClose={closeMenu}
       items={buildModelMeshContextMenu(editSelection, {
-        view: menu.actions?.view,
-        hasComponents: editSelection.mode !== 'object' && polyComponentIds(objectMeshSnapshot(editObject), editSelection.mode).length > 0,
+        ...meshCommandOptions, view: menu.actions?.view,
         onMode: changeEditMode, onExit: () => setEditSelection(null),
-        onSelectAll: selectAllComponents, onEdgePattern: selectEdgePattern, onSelectionStep: stepComponentSelection,
-        onSelectionCommand: runMeshSelection, onClear: () => selectPoly([], 'replace'),
-        onTool: startMeshTool,
       })} />}
     {contextMenu && <ContextMenu x={contextMenu.x} y={contextMenu.y} autoFocus={!!contextMenu.anchor} onClose={closeMenu}
       items={buildModelSceneContextMenu({
@@ -1782,6 +1847,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
         isolationActive: isolatedKeys !== undefined, sourceDisabled: stale, visibility: contextMenu.visibility,
         view: contextMenu.actions?.view, arrayReason: arrayReason(contextSelections),
         onArray: contextMenu.actions?.openArray && (() => contextMenu.actions?.openArray?.('array')),
+        onMirror: contextMenu.actions?.openMirror, mirrorReason: mirrorReason(contextSelections),
         onLineClone: contextMenu.actions?.openArray && (() => contextMenu.actions?.openArray?.('line')),
         duplicateReason: duplicateReason(contextSelections), onDuplicate: () => duplicateObjects(contextSelections),
         onReferenceClone: () => duplicateObjects(contextSelections, 'reference'),

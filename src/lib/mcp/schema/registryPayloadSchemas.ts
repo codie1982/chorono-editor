@@ -2,6 +2,7 @@ import { describeParticleSchema } from '../particles/describeParticleSchema'
 import { particleSimulationSourceSchema } from '@/lib/particles/simulation/ParticleProgramCompiler'
 import { layerRegistry } from '../../registry'
 import type { PropertySchema } from '../../registry/PropertySchema'
+import { gradientPaintSchema } from '../../style/paintSchema'
 import { inputExpressionSchema } from './inputExpressionSchema'
 import { propertyExpressionSchema } from './propertyExpressionSchema'
 
@@ -22,6 +23,13 @@ export function layerPatchSchema(): Schema {
     for (const group of definition.getPropertyGroups(definition.createDefault())) {
       for (const property of group.schemas) addProperty(schema, property)
     }
+  }
+  const style = schema.properties.style ??= { properties: {} }
+  for (const name of ['fill', 'stroke']) {
+    const paint = style.properties[name] ??= { properties: {} }
+    paint.properties ??= {}
+    paint.properties.gradient = { description: 'Gradient layout and stops with optional opacity and midpoint. Source validation applies when paint fields change.',
+      anyOf: [structuredClone(gradientPaintSchema), { description: 'Legacy source or extension payload validated by the edit command.' }] }
   }
   schema.properties.inputExpressions = inputExpressionSchema()
   schema.properties.propertyExpressions = propertyExpressionSchema()

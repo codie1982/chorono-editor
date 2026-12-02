@@ -1,6 +1,5 @@
 'use client'
-import { CalculationRangeInput } from '@/components/inputs/CalculationNumberInput'
-import { CalculationNumberInput } from '@/components/inputs/CalculationNumberInput'
+import ScrubInput from '@/components/inputs/ScrubInput'
 import { DocumentationHelp } from '@/components/help/DocumentationHelp'
 // ── CloneModal (BL-59) ────────────────────────────────────────────────────────
 //
@@ -8,7 +7,8 @@ import { DocumentationHelp } from '@/components/help/DocumentationHelp'
 // from the context menu; this modal opens when the user wants to choose
 // count + offset + animation toggle in a single dispatch.
 
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
+import { WorkbenchWindow } from '@/components/dock/WorkbenchWindow'
 import type { Layer } from '@/lib/types'
 import type { CloneMode } from '@/lib/clone/CloneTypes'
 
@@ -30,40 +30,24 @@ export interface CloneApplyParams {
   mode: CloneMode
 }
 
+const DEFAULT_OFFSET = 20
 const MIN_COUNT  = 1
 const MAX_COUNT  = 200
 const MIN_OFFSET = -2000
 const MAX_OFFSET = 2000
 
 /** Numeric alternative to copy dragging. A failed/stale source command keeps
- * the dialog open; this view owns only form/focus state, never source templates.
- * The focus loop includes the documentation link as well as form controls.
+ * the window open. Form state is scoped to this invocation; workbench chrome
+ * owns window placement throughout the operation.
  * Counts are occurrences of the forest, not a misleading single-layer total. */
 export default function CloneModal({
   source, sourceCount = 1, hasAnimationOnSource, onApply, onClose,
 }: Props) {
   const [count,   setCount]   = useState(1)
-  const [offsetX, setOffsetX] = useState(20)
-  const [offsetY, setOffsetY] = useState(20)
+  const [offsetX, setOffsetX] = useState(DEFAULT_OFFSET)
+  const [offsetY, setOffsetY] = useState(DEFAULT_OFFSET)
   const [dupAnim, setDupAnim] = useState(true)
   const [mode,    setMode]    = useState<CloneMode>('copy')
-  const dialog = useRef<HTMLDivElement>(null)
-  const close = useRef(onClose); close.current = onClose
-  useEffect(() => {
-    const previous = document.activeElement as HTMLElement | null
-    dialog.current?.querySelector<HTMLButtonElement>('button')?.focus()
-    const key = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close.current(); return }
-      if (event.key !== 'Tab') return
-      const fields = Array.from(dialog.current?.querySelectorAll<HTMLElement>('a[href],button:not(:disabled),input:not(:disabled),select:not(:disabled)') ?? [])
-      const next = event.shiftKey ? fields[fields.length - 1] : fields[0]
-      const edge = event.shiftKey ? fields[0] : fields[fields.length - 1]
-      if (next && (document.activeElement === edge || !dialog.current?.contains(document.activeElement))) { event.preventDefault(); next.focus() }
-    }
-    document.addEventListener('keydown', key, true)
-    return () => { document.removeEventListener('keydown', key, true); if (previous?.isConnected) previous.focus() }
-  }, [])
-
   const validCount = Number.isInteger(count) && count >= MIN_COUNT && count <= MAX_COUNT
   const canApply   = validCount && Number.isFinite(offsetX) && Number.isFinite(offsetY)
 
@@ -80,31 +64,10 @@ export default function CloneModal({
     if (applied !== false) onClose()
   }
 
+  const title = sourceCount > 1 ? `Clone ${sourceCount} selected sources` : `Clone “${source.name}”`
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60"
-      onClick={onClose}
-    >
-      <div
-        className="bg-gray-900 border border-gray-700 rounded-lg shadow-2xl w-[380px] p-4"
-        ref={dialog}
-        role="dialog" aria-modal="true" aria-label="Clone selection"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between mb-3">
-          <h2 className="text-sm font-semibold text-gray-100">
-            {sourceCount > 1 ? `Clone ${sourceCount} selected sources` : <>Clone &ldquo;{source.name}&rdquo;</>}
-          </h2>
-          <DocumentationHelp topic="editor/layers/cloning" className="ml-auto mr-1" />
-          <button
-            onClick={onClose}
-            className="text-gray-500 hover:text-gray-300 text-lg leading-none"
-            aria-label="Close"
-          >
-            ×
-          </button>
-        </div>
-
+    <WorkbenchWindow id="clone" label="Clone selection" title={title} icon="⧉" center onClose={onClose}
+      help={<DocumentationHelp topic="editor/layers/cloning" />}>
         {/* Clone Mode — Copy + Instance enabled (Reference/Virtual Phase 3) */}
         <div className="mb-3">
           <label className="block text-[10px] uppercase tracking-wider text-gray-500 mb-1">
@@ -134,18 +97,11 @@ export default function CloneModal({
             Number of clones
           </label>
           <div className="flex items-center gap-2">
-            <CalculationRangeInput aria-label="Math min count 50"
-              min={MIN_COUNT}
-              max={Math.min(50, MAX_COUNT)}
-              value={Math.min(count, 50)}
-              onChange={(e) => setCount(Number(e.target.value))}
-              className="flex-1 accent-blue-500" onCalculate={calculated => setCount(calculated)} />
-            <CalculationNumberInput aria-label="count"
-              min={MIN_COUNT}
-              max={MAX_COUNT}
-              value={count}
-              onChange={(e) => setCount(Math.max(MIN_COUNT, Math.min(MAX_COUNT, Number(e.target.value))))}
-              className="w-16 bg-gray-800 border border-gray-700 rounded px-2 py-1 text-[12px] text-gray-100 outline-none focus:border-gray-500" onCalculate={calculated => setCount(Math.max(MIN_COUNT, Math.min(MAX_COUNT, calculated)))} />
+            <input type="range" aria-label="Clone count slider" className="min-w-0 flex-1 accent-blue-500"
+              min={MIN_COUNT} max={Math.min(50, MAX_COUNT)} value={Math.min(count, 50)}
+              onChange={event => setCount(Number(event.target.value))} />
+            <div className="w-24 shrink-0"><ScrubInput fieldLabel="Number of clones"
+              min={MIN_COUNT} max={MAX_COUNT} resetValue={MIN_COUNT} value={count} onChange={setCount} /></div>
           </div>
           {!validCount && (
             <div className="mt-1 text-[10px] text-rose-400">
@@ -218,8 +174,7 @@ export default function CloneModal({
             Clone
           </button>
         </div>
-      </div>
-    </div>
+    </WorkbenchWindow>
   )
 }
 
@@ -267,19 +222,8 @@ function NumberField({
       <label className="block text-[10px] uppercase tracking-wider text-gray-500 mb-1">
         {label}
       </label>
-      <CalculationNumberInput aria-label="value"
-        min={min}
-        max={max}
-        step={step}
-        value={value}
-        onChange={(e) => {
-          const n = Number(e.target.value)
-          if (Number.isFinite(n)) onChange(n)
-        }}
-        className="w-full bg-gray-800 border border-gray-700 rounded px-2 py-1.5 text-[12px] text-gray-100 outline-none focus:border-gray-500" onCalculate={calculated => {
-          const n = calculated
-          if (Number.isFinite(n)) onChange(n)
-        }} />
+      <ScrubInput fieldLabel={label} value={value} onChange={onChange}
+        min={min} max={max} step={step} resetValue={DEFAULT_OFFSET} />
     </div>
   )
 }

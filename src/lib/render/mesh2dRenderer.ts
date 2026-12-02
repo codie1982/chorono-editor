@@ -168,6 +168,13 @@ function buildMesh2DPath(ctx: CanvasRenderingContext2D, triangles: readonly Mesh
   })
 }
 
+/** Draw a square coverage atlas in canonical mesh UV space using the same
+ * triangle sampler as a base image. Positions are the displayed flat frame. */
+export function drawCanonicalMeshTexture(ctx: CanvasRenderingContext2D, geometry: Mesh2DGeometry,
+  positions: ArrayLike<number>, texture: CanvasImageSource): boolean {
+  return drawTexturedTriangles(ctx, geometry, collectMesh2DTriangles(geometry, positions), texture, 'linear')
+}
+
 /**
  * Maps one image through each triangle's UV affine transform.
  *

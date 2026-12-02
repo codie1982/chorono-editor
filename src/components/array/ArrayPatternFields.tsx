@@ -11,11 +11,20 @@ export function ArrayPatternFields({ settings, setSettings, paths }: { settings:
     <ArrayNumber label="Rotation degrees" value={settings.rotationDeg} onChange={rotationDeg => setSettings({ ...settings, rotationDeg })} />
     <ArrayVector label="Scale" value={settings.scale} onChange={scale => setSettings({ ...settings, scale })} />
   </ArraySection>
-  if (settings.pattern === 'grid') return <ArraySection title="Grid">
-    <div className="grid grid-cols-2 gap-2"><ArrayNumber label="Columns" value={settings.columns} onChange={columns => setSettings({ ...settings, columns })} step={1} />
-      <ArrayNumber label="Rows" value={settings.rows} onChange={rows => setSettings({ ...settings, rows })} step={1} /></div>
-    <ArrayVector label="Column move" value={settings.columnMove} onChange={columnMove => setSettings({ ...settings, columnMove })} />
-    <ArrayVector label="Row move" value={settings.rowMove} onChange={rowMove => setSettings({ ...settings, rowMove })} />
+  if (settings.pattern === 'grid') return <ArraySection title="Grid · X and Y">
+    <div className="grid grid-cols-2 gap-2"><ArrayNumber label="X columns" resetValue={3} value={settings.columns} onChange={columns => setSettings({ ...settings, columns })} step={1} />
+      <ArrayNumber label="Y rows" resetValue={3} value={settings.rows} onChange={rows => setSettings({ ...settings, rows })} step={1} /></div>
+    <ArrayNumber label="X spacing" value={settings.columnMove.x} resetValue={100}
+      onChange={x => setSettings({ ...settings, columnMove: { ...settings.columnMove, x } })} />
+    <ArrayNumber label="Y spacing" value={settings.rowMove.y} resetValue={100}
+      onChange={y => setSettings({ ...settings, rowMove: { ...settings.rowMove, y } })} />
+    <details className="mb-2">
+      <summary className="cursor-pointer text-slate-400">Cross-axis offsets</summary>
+      <ArrayNumber label="Column move Y" value={settings.columnMove.y} resetValue={0}
+        onChange={y => setSettings({ ...settings, columnMove: { ...settings.columnMove, y } })} />
+      <ArrayNumber label="Row move X" value={settings.rowMove.x} resetValue={0}
+        onChange={x => setSettings({ ...settings, rowMove: { ...settings.rowMove, x } })} />
+    </details>
     <ArrayCheck label="Stagger rows" checked={settings.stagger?.enabled ?? false} onChange={enabled => setSettings({ ...settings,
       stagger: enabled ? { enabled: true, mode: 'odd-rows', offset: { x: 0, y: 0 } } : undefined })} />
     {settings.stagger?.enabled && <><label className="my-2 block text-xs">Row parity<select aria-label="Array Row parity" value={settings.stagger.mode}

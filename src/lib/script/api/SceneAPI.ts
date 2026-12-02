@@ -1,3 +1,4 @@
+import { makeEditViewportHelperCmd, measureViewport, type MeasurementQuery, type ViewportHelperEdit } from '../../editor/guides/measurementCommands'
 import { makeUpdateCompositionCmd } from '../../editor/commands-composition'
 // ── SceneAPI (BL-76) ──────────────────────────────────────────────────────────
 // The `scene` object exposed to authoring scripts. Wraps the existing command
@@ -24,8 +25,9 @@ import { makeAddStateMachineCmd } from '../../editor/commands-statemachine'
 import {
   makeAddParamCmd, makeAddTriggerCmd, makeAddParameterWireCmd,
 } from '../../editor/commands-interactive'
-import { makeCloneCmd, makeArrayCmd } from '../../editor/commands-clone'
-import { buildArraySettings, type FlatArrayParams } from '../../array/buildArraySettings'
+import { makeCloneCmd } from '../../editor/commands-clone'
+import { arrayPlacedLayers, clonePlacedLayers, mirrorPlacedLayers, type MirrorOrigin, type PlacementTiming } from '../../editor/placement/placementCommands'
+import type { FlatArrayParams } from '../../array/buildArraySettings'
 import type { CloneMode } from '../../clone/CloneTypes'
 import { pathFromPoints } from '../../types/path'
 import type { SplineGeneratorParams, SplinePrimitiveKind } from '../../types'
@@ -109,7 +111,11 @@ export interface SceneAPI {
   /** Duplicate a layer N times. Returns handles to the new clones. */
   clone(handle: LayerHandle, count?: number, opts?: { offsetX?: number; offsetY?: number; mode?: CloneMode; timelineId?: string }): LayerHandle[]
   /** Lay out copies of a layer in a pattern. Returns handles to the new copies. */
-  array(handle: LayerHandle, opts: FlatArrayParams, options?: { timelineId?: string }): LayerHandle[]
+  array(source: LayerHandle | readonly string[], opts: FlatArrayParams, options?: PlacementTiming & { timelineId?: string }): LayerHandle[]
+  measure(query: MeasurementQuery): ReturnType<typeof measureViewport>
+  editViewportHelpers(operation: ViewportHelperEdit): void
+  cloneLayers(ids: readonly string[], options?: { count?: number; mode?: CloneMode; offsetX?: number; offsetY?: number; timelineIds?: readonly string[]; duplicateAnimation?: boolean }): LayerHandle[]
+  mirror(ids: readonly string[], axes: readonly MirrorOrigin[], options?: PlacementTiming): LayerHandle[]
   /** Add a bezier path layer from [x,y] points. Returns the path handle. */
   addPath(points: [number, number][], opts?: { closed?: boolean; role?: 'visual' | 'motion'; x?: number; y?: number; name?: string }): LayerHandle
   /** Add an editable spline primitive (circle/rect/ellipse/arc/donut/ngon/star/line). */
@@ -298,17 +304,30 @@ export function createSceneAPI(
       return cmd.result.suggestedSelection.map((id) => new LayerHandle(id, ctx))
     },
 
-    array(handle, opts, options): LayerHandle[] {
-      const source = host.getScene().layers.find((l) => l.id === handle.id)
-      if (!source) return []
-      const cmd = makeArrayCmd({
-        source,
-        settings: buildArraySettings(opts),
-        timeline: resolveTimeline(options?.timelineId),
-        allLayers: host.getScene().layers,
-      })
+    array(source, opts, options = {}): LayerHandle[] {
+      if (options.timelineIds !== undefined && options.timelineId !== undefined) throw new Error('Use either timelineId or timelineIds.')
+      const timeline = options.timelineId !== undefined || source instanceof LayerHandle ? resolveTimeline(options.timelineId) : null
+      const ids = source instanceof LayerHandle ? [source.id] : source
+      const timelineIds = options.timelineIds ?? (source instanceof LayerHandle || options.timelineId !== undefined ? (timeline ? [timeline.id] : []) : undefined)
+      const cmd = arrayPlacedLayers(host.getScene(), ids, opts, { ...options, timelineIds, legacySingle: source instanceof LayerHandle && options.timelineIds === undefined })
+      if (!cmd) return []
       host.applyCommand(cmd)
-      return cmd.result.suggestedSelection.map((id) => new LayerHandle(id, ctx))
+      return cmd.result.suggestedSelection.map(id => new LayerHandle(id, ctx))
+    },
+
+    measure: query => measureViewport(host.getScene(), query),
+    editViewportHelpers: operation => host.applyCommand(makeEditViewportHelperCmd(host.getScene(), operation)),
+
+    cloneLayers(ids, options = {}): LayerHandle[] {
+      const cmd = clonePlacedLayers(host.getScene(), { sourceIds: ids, ...options })
+      host.applyCommand(cmd)
+      return cmd.result.suggestedSelection.map(id => new LayerHandle(id, ctx))
+    },
+
+    mirror(ids, axes, options = {}): LayerHandle[] {
+      const cmd = mirrorPlacedLayers(host.getScene(), ids, axes, options)
+      host.applyCommand(cmd)
+      return cmd.result.suggestedSelection.map(id => new LayerHandle(id, ctx))
     },
 
     addPath(points, opts): LayerHandle {

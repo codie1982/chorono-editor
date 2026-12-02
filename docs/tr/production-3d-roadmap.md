@@ -155,6 +155,91 @@ alt dilimlere bölünebilir; bir registry kaydı veya Three.js sınıfı tamamla
 katman sayılmaz. 3D5 için 3D6 beklenmez. 3D6'daki tracking, 2D CFX8 kaynak
 video ve iz sonuçlarını kullanır; tracking algoritması burada kopyalanmaz.
 
+**1 Aralık 2026 · v0.6.0 viewport ve oluşturma kabulü.** Taban
+`7c1a85e2` üzerindeki entegrasyon ağacında 5.167 otomatik test ile MCP ve
+üretim derlemeleri geçti. Paketli 3D smoke, Space hızlı menüsünün kenar ve
+merkez konumunu, C ile kamera geçişini, beş viewport görünümünü ve mevcut
+modelleme/GLB akışlarını doğruladı. Görünüm pane tercihidir ve sahneye veya GLB
+çıktısına yazılmaz. Edged Faces ve Wireframe yerel poligon kenarlarını
+kullanır. İthal deforme mesh'te GPU üçgen kenarları kullanılır.
+
+3D viewport, görünüm küpü veya araç çubuğu odaktayken `T`, `L`, `R` ve
+`B` sırasıyla üst, sol, sağ ve alt görünüme geçer. `Z` seçimi kadraja
+alır. Sol fare tuşuyla `⌘` basılıyken orbit, `Shift` basılıyken pan
+yapılır. `Shift+Z` ile Dolly etkindir. Yukarı sürüklemek yaklaştırır,
+aşağı sürüklemek uzaklaştırır. Araç çubuğundaki Pan, Orbit ve Dolly
+düğmelerine tekrar basmak önceki düzenleme aracına döner. Frame Selection
+düğmesi tek tıklamayla seçimi kadraja alır.
+Paketli 3D test görünüm küpü ve araç çubuğundaki klavye odağını,
+her iki Z/Shift basış sırasını ve üç kamera düğmesiyle sürüklemeyi doğruladı.
+
+Aynı pakette sekiz yerel nesne için fareyle oluşturma, tabanda W/L veya R,
+ikinci aşamada H veya R₂, onay sonrası kılavuzun kapanması, Undo/Redo ve
+kaydedilen projenin yeniden açılması doğrulandı. Kılavuzun yerel metre
+değerleri oluşturma taslağından gelir ve viewport proje birimini gösterir.
+Genel masaüstü smoke, 3D sahne ve UV kontrollerinden sonra Texture Set
+kaynakları senaryosunda **Add files…** dosya seçicisini beklerken zaman aşımına
+uğradı. Aynı senaryo 2 Aralık Bevel kabulünde geçti.
+
+**v0.6.0 · Object Mirror kabulü.** Modeling’deki Object Tools, Tools menüsü
+ve viewport nesne menüsü X/Y/Z düzlemleriyle bağımsız mesh kopyası üretir.
+5.169 otomatik test, MCP derlemesi ve üretim paketi geçti. Paketli modelleme
+testi önizleme, Cancel, tek Undo/Redo, üç ayrı GLB nesnesi ve taşınabilir
+projenin yeniden açılmasını doğruladı. Kopyalar statik değerlendirilen
+mesh olarak oluşturulur. [Teknik sözleşme ve sayısal örnekler](../../src/lib/model3d/modeling/object-tools/README.md#object-mirror).
+
+**2 Aralık 2026 · v0.6.0 Bevel kabulü.** Taban `7c1a85e2` üzerindeki
+entegrasyon ağacında Edit Poly ile köşesi taşınmış kutu Bevel modifier’ı kabul
+ediyor. Üç eksende Move içeren paketli test, Element modundan modifier ekleme,
+10 cm yarıçap, 3 segment, Undo/Redo, ikinci UV kanalıyla GLB ve kaydedilen
+projenin yeniden açılmasını doğruladı. 5.175 otomatik test ve mevcut 1.000
+parametre değişikliği kabulü geçti. Genel masaüstü testi Texture Set dosya
+ekleme, Texture Edit yeniden açma, klasör projesi ve yeniden başlatma dahil
+baştan sona geçti. [M06 teknik sözleşmesi](../../src/lib/model3d/modeling/README.md#m06--bevel-ilk-profil--uygulandı).
+
+**2 Aralık 2026 · v0.6.0 3D Array sayı sınırı kabulü.** Taban
+`7c1a85e2` üzerindeki entegrasyon ağacında 5.176 otomatik test, MCP ve
+üretim derlemesi ile paketli 3D Modeling testi geçti. Mesh Array'de yazılan
+−133 ve 129 değerleri 1 ve 128'e alındı. Object Array, bir kaynak içeren
+sahnede 16'da durdu. Grid'de ikinci eksen 2 iken birinci eksenin sınırı 8
+oldu. Artırma düğmeleri limitte kapandı. İptal özgün değeri geri getirdi.
+Genel masaüstü regresyonu aynı yerel macOS paketiyle geçti.
+[Araç sınırı ve örneği](../../src/lib/model3d/modeling/object-tools/README.md#array-sayısal-girişleri).
+
+**2 Aralık 2026 · v0.6.0 ortak kopyalama ve Object Mode Array kabulü.**
+Taban `7c1a85e2` üzerindeki entegrasyon ağacında 5.178 otomatik test,
+MCP ve üretim derlemesi geçti. 2D tarayıcı senaryosu 16 kontrolü, Array
+yerleşimi, zaman ofseti ve Mirror dahil, gerçek editör bileşenleriyle
+çalıştırdı. Paketli 3D testinde Object Mode’daki iki Modifiers girişinin
+ayrı nesne ürettiği, eski mesh kaydının aynı stack’te kaldığı ve yeni
+nesnenin Undo/Redo, kaydet/aç ve GLB’den geçtiği doğrulandı.
+Genel masaüstü regresyonu aynı paketle geçti.
+[Ortak kopyalama sözleşmesi](../../src/lib/model3d/modeling/object-tools/README.md#object-mode-ve-ortak-kopyalama-sözleşmesi).
+
+**2 Aralık 2026 · v0.6.0 Edge Ring Connect kabulü.** Taban `7c1a85e2`
+üzerindeki entegrasyon ağacında 5.180 test, MCP ve üretim derlemeleri geçti.
+E01’in yerel metre uzayındaki orta nokta kuralı açık quad şeridine ve
+kapalı Edge Ring’e uygulandı. Birim küpün dört kenarından yeni halka
+oluşturuldu ve V/E/F sayıları 8/12/6’dan 12/20/10’a geçti. Paketli test
+Inspector ve viewport menüsünü, İptal, tek Undo/Redo, kayıt sonrası açılış ve
+GLB’de 20 üçgen ile ikinci UV kanalını doğruladı. İkişer kenarlı kutu ve
+düzlem örnekleri her iki seçim sırasında önceki çıktıyla birebir eşleşti.
+Genel masaüstü regresyonu aynı paketle geçti.
+[Connect seçim ve geometri sözleşmesi](../../src/lib/model3d/modeling/inspector/README.md#edit-mesh-komut-yüzeyleri-ve-e01-connect).
+
+**2 Aralık 2026 · v0.6.0 3D Modeling çalışma alanı kabulü.** Taban
+`7c1a85e2` üzerindeki entegrasyon ağacında 722 dosyada 5.181 otomatik test,
+MCP ve üretim derlemeleri geçti. Paketli uygulama üst şerit ve Toolbox üzerinden seçim alanı,
+Edge Ring, Array ve Mirror komutlarını açtı. Modeling Toolbox sol, sağ ve
+alt dock konumlarında çalıştı. 820 × 560 pencerede ayrı sekmeye geçti.
+Modeling yerleşimi çalışma alanından çıkıp dönünce geri yüklendi.
+Primitive boyutları ve Scene Placement birimleri girişin yanında gösteriliyor.
+Sınırlı sayısal girişte sağ tık kaydırıcısı alanla aynı genişlikte açıldı,
+1–16 sınırlarını gösterdi, 3’ten 13’e değişti ve yaklaşık 1,8 saniyede
+odağı alana iade etti. Paketli 3D Modeling, sekiz nesne türünün oluşturma
+ve genel masaüstü regresyonları aynı macOS paketiyle geçti.
+[Toolbox ve ortak kopyalama](../../src/lib/model3d/modeling/object-tools/README.md#object-mode-ve-ortak-kopyalama-sözleşmesi).
+
 ### 3.1. 3D4 — onaylanan geliştirme programı
 
 Durum: **plan kaydı; uygulama/kabul bekliyor**. Ayrıntılı sözleşmenin sahibi

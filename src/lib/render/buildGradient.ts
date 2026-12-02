@@ -1,4 +1,5 @@
 import type { GradientFill } from '@/lib/types'
+import { linearGradientAxis } from '../paint/linearGradientAxis'
 import { gradientStops } from '../paint/gradientStops'
 import { diamondGradient } from './paint/diamondGradient'
 
@@ -20,12 +21,8 @@ export function buildGradient(
   if (grad.type === 'diamond') return diamondGradient(ctx, grad, w, h, originX, originY, outsetPx)
   let g: CanvasGradient
   if (grad.type === 'linear' || grad.type === 'reflected') {
-    const angle = ((grad.angle ?? 0) * Math.PI) / 180
-    const cx = originX + w / 2, cy = originY + h / 2
-    g = ctx.createLinearGradient(
-      cx - Math.cos(angle) * (w / 2), cy - Math.sin(angle) * (h / 2),
-      cx + Math.cos(angle) * (w / 2), cy + Math.sin(angle) * (h / 2),
-    )
+    const { start, end } = linearGradientAxis({ x: originX, y: originY, width: w, height: h }, grad.angle ?? 0)
+    g = ctx.createLinearGradient(start.x, start.y, end.x, end.y)
   } else if (grad.type === 'angle') {
     if (!ctx.createConicGradient) throw new Error('Angle gradients require Canvas2D conic-gradient support.')
     g = ctx.createConicGradient((grad.angle ?? 0) * Math.PI / 180, originX + w / 2, originY + h / 2)

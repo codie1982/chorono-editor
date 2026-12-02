@@ -22,6 +22,8 @@ import { resolveLayerWorldMatrix } from '@/lib/geometry/resolveLayerWorldMatrix'
 import type { OverrideMap } from '@/lib/evaluator'
 import { MeshFaceTopology } from '@/lib/geometry/mesh2d/selection/MeshFaceTopology'
 import { MESH_EDIT_LEVELS, meshFaceSourceHint, type MeshSelectionSummary } from '../canvas/mesh2d/meshEditSelection'
+import type { EffectEdit } from '@/lib/editor/appearance/appearanceCommands'
+import { EffectStackRows } from '../panels/EffectStackRows'
 import { MeshSkinPanel } from '../skin2d/MeshSkinPanel'
 import type { SkinPaintSettings } from '../skin2d/SkinPaintSettings'
 
@@ -36,6 +38,9 @@ export interface GeometryEditPanelProps extends Omit<SplineModelingPanelProps, '
   skinPaint?: SkinPaintSettings | null
   onSkinPaint?: (settings: SkinPaintSettings | null) => void
   view?: 'tools' | 'modifiers'
+  quickSelection?: { kind: 'effect' | 'geometry'; id: string }
+  onEditEffect?(layerId: string, operation: EffectEdit): void
+  onQuickSelect?(selection: { kind: 'effect' | 'geometry'; id: string } | undefined): void
   onModifierPreview?(preview: GeometryModifierPreview | null): void
   componentFrame?: 'local'|'scene'
   editTime?:number
@@ -72,7 +77,12 @@ export default function GeometryEditPanel(props: GeometryEditPanelProps) {
   if (props.view === 'modifiers') return <div data-panel="geometry-modifiers" className="h-full overflow-auto p-3 text-xs text-gray-200">
     {!multiple && supported ? <ModifierStackPanel {...props} layer={layer}
       onSplineSourceBaked={editing ? props.onSplineSourceBaked : undefined} />
-      : <p className="text-gray-400">Select one shape, spline or 2D mesh to edit its modifiers.</p>}
+      : !layer || multiple ? <p className="text-gray-400">Select one layer to edit its modifier stack.</p> : null}
+    {!multiple && layer && props.onQuickSelect && props.onEditEffect && <div className="mt-3">
+      <EffectStackRows layer={layer} onEdit={operation => props.onEditEffect?.(layer.id, operation)}
+        selectedId={props.quickSelection?.kind === 'effect' ? props.quickSelection.id : undefined}
+        onSelect={id => props.onQuickSelect?.({ kind: 'effect', id })} />
+    </div>}
   </div>
   return <div className="h-full min-h-0 space-y-4 overflow-auto bg-gray-900 p-3 text-xs text-gray-200" data-panel="geometry-edit">
     {supported && <header className="flex items-center justify-between gap-2">
@@ -156,7 +166,11 @@ function MeshSettings({ layer, ...props }: GeometryEditPanelProps & { layer: Lay
     {props.editMode && <div role="group" aria-label="Mesh selection mode" className="grid grid-cols-3 gap-1.5">
       {MESH_EDIT_LEVELS.map(({ mode, label, key }) => <button type="button" key={mode} disabled={disabled}
         aria-label={`Mesh ${mode} mode`} aria-pressed={editing && props.editMode!.mode === mode} aria-keyshortcuts={key}
-        onClick={() => props.editMode!.enter(mode)} className={`min-h-11 rounded border px-2 py-1.5 focus-visible:outline focus-visible:outline-orange-300 disabled:opacity-40 ${editing && props.editMode!.mode === mode ? 'border-orange-400 bg-orange-500/20 text-orange-100' : 'border-gray-600 bg-gray-800'}`}>
+        onClick={() => {
+          const editMode = props.editMode
+          if (editMode?.active && editMode.mode === mode) editMode.exit()
+          else editMode?.enter(mode)
+        }} className={`min-h-11 rounded border px-2 py-1.5 focus-visible:outline focus-visible:outline-orange-300 disabled:opacity-40 ${editing && props.editMode!.mode === mode ? 'border-orange-400 bg-orange-500/20 text-orange-100' : 'border-gray-600 bg-gray-800'}`}>
         {label} <kbd className="ml-1 text-xs opacity-60">{key}</kbd>
       </button>)}
     </div>}

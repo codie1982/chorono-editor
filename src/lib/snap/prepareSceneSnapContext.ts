@@ -3,6 +3,7 @@ import type { ChronoScene } from '@/lib/types'
 import type { OverrideMap } from '@/lib/evaluator'
 import { LayerIndex } from '@/lib/scene/LayerIndex'
 import { createLayerWorldBoundsResolver } from '@/lib/geometry/resolveLayerWorldBounds'
+import { guideHelperTargets } from '../geometry/guides/ViewportMeasurement'
 import { readSceneGuides } from '@/lib/geometry/guides/sceneGuideData'
 import { LayerDrawVisibility } from '@/lib/render/visibility/LayerDrawVisibility'
 import type { CanvasSnapContext } from './CanvasSnapCollector'
@@ -69,8 +70,10 @@ export function prepareSceneSnapContext(scene: ChronoScene, timeMs: number, over
       }
     }
   }
+  const guideData = readSceneGuides(scene)
   return { canvasWidth: scene.composition.width, canvasHeight: scene.composition.height, ...(includeSplineVertices || includeMeshVertices ? { splineVertices } : {}),
-    customGuides: readSceneGuides(scene).guides,
+    customGuides: guideData.guides,
+    helperTargets: guideData.error ? [] : guideHelperTargets(scene.editorGuides?.helpers ?? []),
     otherLayers: scene.layers.flatMap(layer => {
       if (excluded.has(layer.id) || scope && !scope.has(layer.id) || layer.type === 'audio' || !visible(layer.id)) return []
       const rect = bounds(layer); return rect ? [{ id: layer.id, ...rect }] : []

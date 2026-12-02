@@ -20,11 +20,18 @@ import { ModelNumber } from './ModelNumber'
 import { ModelSubdivisionSettings } from './ModelSubdivisionSettings'
 import { ModelMirrorSettings } from './ModelMirrorSettings'
 import { ModelArrayFields } from './ModelArrayFields'
+import { MODEL_OBJECT_ARRAY_LABEL, type ModelObjectArrayEntry } from './ModelObjectArrayTool'
 import { ModelModifierFields } from './ModelModifierFields'
 import type { usePolyStackEditor } from './usePolyStackEditor'
 
 import styles from './ModelMeshInspector.module.css'
 import { ModelEditPreviewActions } from './ModelEditPreviewActions'
+
+const editPolyOperationLabels = {
+  'target-weld': 'Target Weld', 'dissolve-edge': 'Dissolve', 'connect-edges': 'Connect',
+  'chamfer-edges': 'Chamfer', 'extrude-boundary': 'Extrude Boundary', 'cap-border': 'Cap Border',
+  'bevel-face': 'Bevel Face', bridge: 'Bridge',
+} as const
 
 const button = styles.button
 const choices = polyModifierRegistry.list()
@@ -35,8 +42,9 @@ type Tool = ReturnType<typeof usePolyStackEditor>
  * Each row keeps its stable ID through toggles, moves and Undo. Numerical edits
  * use the shared preview lease, with explicit Commit/Cancel and last-good mesh.
  * Select captures existing component selection at that row's input stage. */
-export function ModelModifierStackPanel({ data, object, selection, tool, splineSources }: {
+export function ModelModifierStackPanel({ data, object, selection, tool, splineSources, objectArray }: {
   data: Model3DData; object: PrimitiveObject; selection: PolyEditSelection | null; tool: Tool; splineSources?: readonly Layer[]
+  objectArray?: ModelObjectArrayEntry
 }) {
   const [activeId, setActiveId] = useState<string>()
   const [skinTask, setSkinTask] = useState<'skeleton' | 'weights' | 'pose'>('skeleton')
@@ -47,20 +55,28 @@ export function ModelModifierStackPanel({ data, object, selection, tool, splineS
   const skinSource = active?.type === 'skin' ? settings?.source as NativeSkinSource | undefined : undefined
   const measure = modelMeasurement(data)
   const index = active ? records.indexOf(active) : -1
+  const stackFull = records.length >= 32
   const label = active ? polyModifierRegistry.get(active.type).descriptor.label : ''
   const sourceName = object.editableMesh ? 'Editable Mesh' : object.geometry.kind[0].toUpperCase() + object.geometry.kind.slice(1)
   const patch = (changed: Readonly<Record<string, unknown>>) => tool.update({ kind: 'update', id: active!.id, settings: { ...pending, ...changed } })
   return <section aria-label="Modifier stack" data-model-command-preview className={styles.inspector}>
     <label className={styles.row}>
       <span className={styles.heading}>Modifier Stack</span>
-      <select aria-label="Add modifier" value="" disabled={tool.active || records.length >= 32} className={styles.select} onChange={event => {
+      <select aria-label="Add modifier" value="" disabled={tool.active || stackFull && (!objectArray || objectArray.disabled)} className={styles.select} onChange={event => {
         const type = choices.find(item => item.type === event.target.value)?.type
         if (!type) return
+        if (type === 'array' && objectArray) {
+          if (!objectArray.disabled) objectArray.open()
+          return
+        }
         const id = tool.add(type)
         if (id) setActiveId(id)
       }}><option value="" disabled>Add modifier…</option>
         {categories.map(category => <optgroup key={category} label={category}>
-          {choices.filter(item => item.category === category).map(item => <option key={item.type} value={item.type}>{item.label}</option>)}
+          {choices.filter(item => item.category === category).map(item => <option key={item.type} value={item.type}
+            disabled={item.type === 'array' && objectArray ? objectArray.disabled : stackFull}>
+            {item.type === 'array' ? objectArray ? MODEL_OBJECT_ARRAY_LABEL : 'Mesh Array' : item.label}
+          </option>)}
         </optgroup>)}
       </select>
     </label>
@@ -137,7 +153,8 @@ export function ModelModifierStackPanel({ data, object, selection, tool, splineS
             patch({ source: { ...source, operations: source.operations.map(item => item === operation ? { ...operation, parameters: { distance: toModelMeters(value, measure) } } : item) } })
           }} /> : operation.kind === 'move-vertices'
           ? <p key={operation.id}>Move vertices {i + 1} · {operation.selectionIds.length} affected</p>
-          : <p key={operation.id} className="break-all">{operation.kind === 'target-weld' ? 'Target Weld' : 'Dissolve'} {i + 1} · {operation.selectionIds.join(' → ')}</p>)}
+          : <p key={operation.id} className="break-all">{editPolyOperationLabels[operation.kind]} {i + 1}
+            {' · '}{operation.kind === 'target-weld' ? operation.selectionIds.join(' → ') : `${operation.selectionIds.length} selected`}</p>)}
       </>}
     </fieldset>}
     {tool.active && <ModelEditPreviewActions toolName="modifier" error={tool.error} commit={tool.commit} cancel={tool.cancel} />}

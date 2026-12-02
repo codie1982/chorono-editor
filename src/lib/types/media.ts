@@ -87,6 +87,7 @@ export type AssetType =
   | 'gif'          // BL-07: planned
   | 'particlePlayback' // Versioned identity/channel particle playback asset
   | 'meshDeformation' // Fixed-topology binary vertex-position clip
+  | 'meshSurfaceMask' // Versioned sparse UV coverage playback
 
 // ── Storage (BL-04) ───────────────────────────────────────────────────────────
 

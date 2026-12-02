@@ -1,3 +1,4 @@
+import { assertRenderDependencyGraph } from '../render/visibility/assertRenderDependencyGraph'
 import { assertParticleSceneSources } from '@/lib/particles/simulation/ParticleSceneValidation'
 import { assertScenePaint } from '../paint/validatePaint'
 import { assertModelLayer } from '../model3d/source/modelCapabilities'
@@ -5,7 +6,7 @@ import { assertModelClipOwnership } from '../model3d/animation/modelClipOwnershi
 import type { ChronoScene } from '../types'
 import { assertTrackValues, isColorTarget } from '../animation/typedValues'
 import {measureJson} from '../format/json'
-import { assertCloneForestBudget, CLONE_WORKLOAD_LIMITS } from '../clone/CloneWorkload'
+import { CLONE_WORKLOAD_LIMITS } from '../clone/CloneWorkload'
 import { assertSceneGuides } from '../geometry/guides/sceneGuideData'
 import { assertAuthoringData } from '../editor/authoring/AuthoringValidation'
 import type { SourceAuthorization } from './source/EditorSourceIdentity'
@@ -13,6 +14,7 @@ import { assertScenePropertyExpressions } from '../expression/properties/Propert
 import { assertNumericInputExpressions } from '../editor/inputExpressions/NumericInputExpression'
 import type { SceneSelection } from './selection/SceneSelection'
 import { compositionSettingsValid } from '../scene/compositionSettings'
+import { assertSceneSurfaceMasks } from '../mesh2d/surfaceMask/codec'
 import { assertSceneSkinData } from '../mesh2d/skin2d'
 import { assertDepth25DScene } from '../depth25d'
 
@@ -50,6 +52,7 @@ export function assertScene(value: unknown): asserts value is ChronoScene {
   assertParticleSceneSources(scene)
   assertScenePaint(scene)
   assertSceneSkinData(scene)
+  assertSceneSurfaceMasks(scene)
   assertDepth25DScene(scene)
   assertSceneGuides(scene.editorGuides)
   assertAuthoringData(scene.authoring)
@@ -97,25 +100,7 @@ export function assertScene(value: unknown): asserts value is ChronoScene {
     const repeater = (layer as any).repeater
     if (repeater && Number(repeater.count ?? repeater.copies ?? 0) > 5000) throw new Error('Repeater limit exceeded')
   }
-  const children = new Map<string, string[]>()
-  for (const layer of scene.layers) if (layer.parentId) children.set(layer.parentId, [...(children.get(layer.parentId) ?? []), layer.id])
-  const costs = new Map<string, number>()
-  function renderCost(id: string, path = new Set<string>()): number {
-    if (path.has(id) || path.size > 64) throw new Error('Cyclic or excessively deep render dependency')
-    if (costs.has(id)) return costs.get(id)!
-    const layer = byId.get(id)
-    if (!layer) throw new Error(`Missing render source '${id}'`)
-    const nextPath = new Set(path); nextPath.add(id)
-    let cost = 1
-    for (const child of children.get(id) ?? []) cost += renderCost(child, nextPath)
-    if (layer.instanceOf) cost += renderCost(layer.instanceOf, nextPath)
-    if (layer.repeater?.sourceLayerId) cost += Math.max(0, layer.repeater.count) * renderCost(layer.repeater.sourceLayerId, nextPath)
-    for (const mask of layer.masks ?? []) cost += renderCost(mask.maskLayerId, nextPath)
-    if (cost > 100000) throw new Error('Render workload limit exceeded')
-    costs.set(id, cost)
-    return cost
-  }
-  for (const layer of scene.layers) renderCost(layer.id)
+  assertRenderDependencyGraph(scene.layers)
   let count = 0
   for (const timeline of scene.timelines) {
     if (!Array.isArray(timeline.tracks) || !(timeline.durationMs >= 0 && timeline.durationMs <= 3600000)) throw new Error('Invalid timeline')
@@ -139,23 +124,7 @@ export function assertScene(value: unknown): asserts value is ChronoScene {
   if (count > LIMITS.keyframes) throw new Error('Keyframe limit exceeded')
 }
 
-/** Legacy single-root MCP admission adapter. Expands the authored child tree,
- * rejects cycles, then shares layer/key-count policy with native forest clones.
- * count is NEW occurrences. This validates source workload without allocating
- * copies; it neither changes the scene nor measures runtime/GPU memory. */
-export function assertCloneBudget(scene: ChronoScene, sourceId: string, count: number) {
-  if (!Number.isInteger(count) || count < 1 || count > LIMITS.layers) throw new Error('Clone count limit exceeded')
-  const children = new Map<string, string[]>()
-  for (const layer of scene.layers) if (layer.parentId) children.set(layer.parentId, [...(children.get(layer.parentId) ?? []), layer.id])
-  const ids = new Set<string>(), pending = [sourceId]
-  while (pending.length) {
-    const id = pending.pop()!
-    if (ids.has(id)) throw new Error('Cyclic clone hierarchy')
-    ids.add(id)
-    pending.push(...(children.get(id) ?? []))
-  }
-  assertCloneForestBudget(scene, ids, count)
-}
+export { assertCloneBudget } from '../clone/CloneWorkload'
 
 export function assertOperation(value: unknown, options: { colorValueIndex?: number; colorTarget?: boolean; uint32ValueIndex?: number; byteBudgetKeys?: readonly string[] } = {}): void {
   assertJson(value)

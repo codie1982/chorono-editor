@@ -7,9 +7,10 @@ const MODES = ['2d', '3d']
 const GROUPS = ['audio', 'fonts', 'images', 'models', 'other', 'textures', 'videos']
 const MODE_INDEX = 'assets/asset-modes.chorono.json'
 
-/** Keep editable organization in the mode folders. Canonical embedded assets
- * remain outside these folders so a move cannot break saved scene paths. */
+/** Ensure the shared Raw directory and mode folders used for user assets.
+ * Embedded assets keep their canonical paths independently of these folders. */
 async function ensureModeFolders(root) {
+  await ensureProjectDirectory(root, 'assets/raw')
   for (const mode of MODES) {
     const base = 'assets/' + mode
     await ensureProjectDirectory(root, base)

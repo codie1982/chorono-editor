@@ -2,12 +2,14 @@
 
 import type { PolyEditSelection, PolySelectionMode } from '@/lib/model3d/modeling/poly/editSelection'
 import type { ReactNode } from 'react'
+import DropdownButton, { type ToolbarMenuSection } from '@/components/TopToolbar/DropdownButton'
 import { ModelMeshModeButtons } from './ModelMeshModeButtons'
 import styles from './ModelViewport.module.css'
 
 export interface ModelingContextControls {
   activeObject?: string
   editingLocked?: boolean
+  meshSections?: readonly ToolbarMenuSection[]
   unavailable?: string
   onEdit(editing: boolean): void
   onSelectComponent(mode: PolySelectionMode): void
@@ -15,9 +17,11 @@ export interface ModelingContextControls {
   onDuplicate?(): void
   referenceCloneReason?: string
   onReferenceClone?(): void
+  mirrorReason?: string
+  onMirror?(settings: import('@/lib/model3d/modeling/object-tools/modelObjectMirror').ModelObjectMirrorSettings, basis: import('@/lib/model3d/types').Model3DData): boolean
   arrayReason?: string
   arrayObjectIds?: readonly string[]
-  onArray?(settings: Readonly<Record<string, unknown>>): boolean
+  onArray?(settings: Readonly<Record<string, unknown>>, basis: import('@/lib/model3d/types').Model3DData): boolean
 }
 
 /** Expose the shared Modeling context inside the pane using the same edit
@@ -37,6 +41,9 @@ export function ModelingViewportControls({ context, selection, viewName, childre
     </div>
     {selection && <ModelMeshModeButtons mode={selection.mode} onMode={context.onSelectComponent} disabled={context.editingLocked}
       className={styles.modelingComponentGroup} label="Mesh components" />}
+    {!!context.meshSections?.length && <div className={styles.modelingMeshMenu}>
+      <DropdownButton label="Mesh Tools" appearance="desktop-menu" sections={context.meshSections} disabled={context.editingLocked} />
+    </div>}
     {context.activeObject && <span className={styles.modelingObjectName} aria-label="Active object" title={context.activeObject}>{context.activeObject}</span>}
     {!selection && children}
   </div>

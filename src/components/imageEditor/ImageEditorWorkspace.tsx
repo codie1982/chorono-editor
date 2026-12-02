@@ -5,7 +5,7 @@ import type { ReactNode } from 'react'
 import type { Asset } from '@/lib/types'
 import type { EditorStateReturn } from '@/app/hooks/useEditorState'
 import {
-  ImageDocumentRenderer, ImageDocumentStore, newImageDocument, editImageDocument, imageDocumentAssetIds, imageId,
+  ImageDocumentRenderer, ImageDocumentStore, newImageDocument, editImageDocument, imageDocumentAssetIds, imageId, IMAGE_DOCUMENT_LIMITS,
   type ImageEdit, type LayeredImageDocument, type ImageDocumentSnapshot,
 } from '@/lib/asset/imageDocument'
 import { imageDocumentFromAsset, makeApplyImageDocumentCmd } from '@/lib/asset/imageDocument/sceneAdapter'
@@ -15,6 +15,8 @@ import { releaseImportSources } from '@/lib/import/resources/importSources'
 import { assetSourcePool } from '@/lib/asset/sources'
 import { downloadOutput } from '@/lib/export/resources'
 import { frameAtTime } from '@/lib/frameSequence/frameMath'
+import { assignedLayerImageId } from '@/lib/paint/layerImage'
+import { STATIC_IMAGE_ACCEPT } from '@/lib/import/acceptFormats'
 import { useSnapSettings } from '@/app/hooks/useSnapSettings'
 import { ImageSnapControls } from './ImageSnapControls'
 import { ImageCanvas, type ImageTool, type ImageBrushSettings, type ImageClipboardShortcut, type ImageSelectionControls, type ImageViewportSample } from './ImageCanvas'
@@ -39,6 +41,9 @@ export interface ImageTextureBinding {
   onApply(document: LayeredImageDocument, dependencies: Asset[], url: string, bytes: number): void
 }
 
+/** Identifies the static 2D source slot that receives the published draft. */
+export interface LayerTextureTarget { id: string; name: string; width: number; height: number }
+
 interface ImageEditorWorkspaceProps {
   asset?: Asset
   assets?: Asset[]
@@ -48,6 +53,7 @@ interface ImageEditorWorkspaceProps {
   initial?: ImageDocumentSnapshot
   binding?: ImageTextureBinding
   assetWorkspace?: boolean
+  layerTarget?: LayerTextureTarget
   meshTexture?: { layerId: string; expectedAssetId: string }
 }
 
@@ -89,7 +95,7 @@ function useImageWorkspaceSources(snapshot: ImageDocumentSnapshot, onError: (err
 /** Coordinates one raster document across Image, Sprite, and Texture views.
  * Source history belongs to the draft. The surrounding editor receives an
  * atomic result only after a frozen output job and target validation succeed. */
-export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onApplied, initial, binding, assetWorkspace = false, meshTexture }: ImageEditorWorkspaceProps) {
+export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onApplied, initial, binding, assetWorkspace = false, meshTexture, layerTarget }: ImageEditorWorkspaceProps) {
   const clipboardShortcut = useRef<ImageClipboardShortcut>(null)
   const [store] = useState(() => {
     const draft = initial ?? imageDocumentFromAsset(asset, assets)
@@ -138,17 +144,20 @@ export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onAp
   const [gesture, setGesture] = useState(false)
   const [error, setError] = useState('')
   const [confirm, setConfirm] = useState<DraftAction | null>(null)
-  const [newDialog, setNewDialog] = useState(false)
-  const [width, setWidth] = useState(512)
-  const [height, setHeight] = useState(512)
+  const [newDialog, setNewDialog] = useState(Boolean(layerTarget && !asset))
+  const [width, setWidth] = useState(layerTarget?.width ?? 512)
+  const [height, setHeight] = useState(layerTarget?.height ?? 512)
   const [scope, setScope] = useState<ApplyScope>(meshTexture ? 'mesh' : 'new')
-  const [addLayer, setAddLayer] = useState(!asset && !assetWorkspace && !meshTexture)
+  const [addLayer, setAddLayer] = useState(!asset && !assetWorkspace && !meshTexture && !layerTarget)
   const [selection, setSelection] = useState<ImageSelectionControls | null>(null)
   const [viewDraft, setViewDraft] = useState<{ base: LayeredImageDocument; preview: LayeredImageDocument }>()
   const [sample, setSample] = useState<ImageViewportSample>()
   const report = useCallback((message: string) => setError(message), [])
   const { images, loading, ready } = useImageWorkspaceSources(snapshot, report)
   const busy = pending || gesture || loading || playing
+  const staticTarget = Boolean(binding || layerTarget)
+  const sharedUses = layerTarget && asset ? editor?.committedScene.layers.filter(layer => assignedLayerImageId(layer) === asset.id).length ?? 0 : 0
+  const cancelNew = () => { if (layerTarget) onClose(); else setNewDialog(false) }
   const currentLayer = doc.layers.find(layer => layer.id === selected)
   const frameIndex = Math.max(0, doc.frames.indexOf(frame))
   const dialogKey = confirm ? `confirm:${confirm}` : newDialog ? 'new' : null
@@ -282,7 +291,7 @@ export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onAp
   function apply() {
     void job(async signal => {
       if (!binding && (!editor || !baseline)) return
-      if ((binding || scope === 'mesh') && doc.frames.length !== 1) throw new Error('This texture binding requires a single image frame.')
+      if ((staticTarget || scope === 'mesh') && doc.frames.length !== 1) throw new Error('This texture binding requires a single image frame.')
       assertSceneTarget()
       const output = await acquireImageDocumentRaster(doc, snapshot.assets, { sheet: doc.frames.length > 1, frame: doc.frames[0], signal })
       let source: ReturnType<typeof assetSourcePool.create> | undefined
@@ -293,9 +302,10 @@ export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onAp
         if (binding) binding.onApply(doc, snapshot.assets, source.url, output.value.blob.size)
         else if (editor) {
           const result = makeApplyImageDocumentCmd(editor.getScene(), doc, snapshot.assets, source.url, output.value.blob.size, {
-            replaceId: scope === 'shared' ? asset?.id : undefined,
+            replaceId: layerTarget || scope === 'shared' ? asset?.id : undefined,
+            targetLayerId: layerTarget?.id,
             meshTexture: scope === 'mesh' ? meshTexture : undefined,
-            addLayer: scope === 'new' && !assetWorkspace && addLayer,
+            addLayer: !layerTarget && scope === 'new' && !assetWorkspace && addLayer,
           })
           editor.dispatchCommand(result.command)
           onApplied?.(result.layerId)
@@ -359,10 +369,10 @@ export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onAp
   const targetLabel = selection?.quickMask ? 'Hızlı Maske' : target === 'mask'
     ? `${currentLayer?.name ?? 'Katman'} › Maske › ${currentLayer?.mask?.scope === 'all' ? 'Tüm kareler' : frameLabel}`
     : `${currentLayer?.name ?? 'Görüntü'} › Görüntü › ${frameLabel}`
-  const applyLabel = binding || scope === 'mesh' ? 'Apply texture copy' : assetWorkspace ? 'Save as Asset' : 'Apply & return'
+  const applyLabel = binding || scope === 'mesh' ? 'Apply texture copy' : assetWorkspace && !layerTarget ? 'Save as Asset' : 'Apply & return'
 
   const fileCommands: ImageMenuItem[] = [
-    ...(!binding ? [
+    ...(!staticTarget ? [
       { label: 'Yeni belge', disabled: busy, invoke: () => requestAction('new') },
       { label: 'Kaynağı aç', disabled: busy, invoke: () => requestAction('open') },
     ] : []),
@@ -375,20 +385,20 @@ export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onAp
   ]
   const viewControls = <div className={styles.editorActions}>
     <fieldset className={styles.viewGroup} aria-label="Image editor views" disabled={pending || gesture || loading}>
-      {(Object.keys(viewLabels) as WorkspaceView[]).filter(item => !binding || item === 'texture').map(item =>
+      {(Object.keys(viewLabels) as WorkspaceView[]).filter(item => binding ? item === 'texture' : !layerTarget || item !== 'sprite').map(item =>
         <button key={item} type="button" aria-pressed={view === item} onClick={() => switchView(item)}>
           <span aria-hidden="true">{item === 'image' ? '▧' : item === 'sprite' ? '▣' : '◇'}</span>{viewLabels[item]}</button>)}
     </fieldset>
     <ImageWorkspaceMenu label="Dışa aktar" className={styles.topExport} items={[
       { label: 'PNG', disabled: busy, invoke: () => raster() },
       { label: 'WebP', disabled: busy, invoke: () => raster(false, 'webp') },
-      ...(!binding ? [{ label: 'Sprite atlası', disabled: busy, invoke: () => raster(true) }] : []),
+      ...(!staticTarget ? [{ label: 'Sprite atlası', disabled: busy, invoke: () => raster(true) }] : []),
     ]} />
     {(editor || binding) && <button type="button" className={styles.primary} disabled={busy} onClick={apply}>{applyLabel}</button>}
   </div>
   const workspaceCommands = <nav className={styles.menuBar} aria-label="Image Editor menüsü">
     <button type="button" className={styles.backCommand} onClick={() => requestAction('close')}>
-      {assetWorkspace ? 'Kütüphaneye dön' : 'Back'}
+      {layerTarget ? 'Back to scene' : assetWorkspace ? 'Kütüphaneye dön' : 'Back'}
     </button>
     <ImageWorkspaceMenu label={assetWorkspace ? 'Belge' : 'Dosya'}
       items={assetWorkspace ? [...fileCommands, ...historyCommands] : fileCommands} />
@@ -417,7 +427,7 @@ export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onAp
     <ImageWorkspaceMenu label="Filtre" items={[
       { label: 'Efektler paneli', disabled: !isF1 || !currentLayer, invoke: () => openPanel('effects') },
     ]} />
-    {!binding && <ImageWorkspaceMenu label="Animasyon" items={[
+    {!staticTarget && <ImageWorkspaceMenu label="Animasyon" items={[
       { label: 'Sprite zaman çizelgesi', pressed: view === 'sprite', disabled: busy, invoke: () => switchView('sprite') },
       { label: 'Yeni kare', disabled: busy, invoke: () => { switchView('sprite'); run({ kind: 'addFrame' }) } },
     ]} />}
@@ -456,7 +466,7 @@ export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onAp
         if (pending) activeJob.current?.abort()
         else if (sample) sample.cancel()
         else if (confirm) setConfirm(null)
-        else if (newDialog) setNewDialog(false)
+        else if (newDialog) cancelNew()
         else if (previewDocument) setViewDraft(undefined)
         else if (playing) setPlaying(false)
         else if (inspector) { setInspector(false); inspectorToggle.current?.focus() }
@@ -538,7 +548,7 @@ export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onAp
           <ImageLayerPanel document={doc} selected={selected} frame={frame} images={images} onSelect={pickLayer} target={target}
             disabled={busy} run={run} onPreview={preview} selection={selection} readEffectInput={readEffectInput} requestSample={requestSample}
             panel={inspectorPanel} onPanel={setInspectorPanel} onAddLayer={addWorkspaceLayer} channel={channel} onChannel={setChannel} />
-          {editor && (asset || !assetWorkspace) && <fieldset className={styles.applyOptions} disabled={busy}>
+          {!layerTarget && editor && (asset || !assetWorkspace) && <fieldset className={styles.applyOptions} disabled={busy}>
             {asset && <label>Apply scope<select aria-label="Apply scope" value={scope} onChange={event => setScope(event.target.value as ApplyScope)}>
               <option value="new">New asset</option>{meshTexture && <option value="mesh">Copy for this mesh</option>}
               <option value="shared">Update shared asset</option>
@@ -549,7 +559,7 @@ export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onAp
           </fieldset>}
         </div>
       </div>
-      {!binding && view === 'sprite' && <section className={styles.timeline} aria-label="Sprite zaman çizelgesi">
+      {!staticTarget && view === 'sprite' && <section className={styles.timeline} aria-label="Sprite zaman çizelgesi">
         <div className={styles.timelineBar}>
           <strong>Sprite</strong>
           <button type="button" aria-label="İlk kare" disabled={busy || frameIndex === 0} onClick={() => setFrame(doc.frames[0])}>|◀</button>
@@ -573,6 +583,7 @@ export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onAp
         <span>{doc.width} × {doc.height} px</span><span>{targetLabel}</span>
         <span role="status">{pending ? 'Working…' : loading ? 'Loading sources…' : gesture ? 'Gesture preview' : sample ? 'Pick an input pixel. Arrow keys move, Enter samples.' : previewDocument ? 'Preview' : store.dirty ? 'Unsaved draft' : 'Source ready'}</span>
         {binding && <span>{binding.statusLabel ?? 'Base Color · UV tile 1001'}</span>}
+        {layerTarget && <span title={layerTarget.name}>From {layerTarget.name}{sharedUses > 1 ? ` · ${sharedUses} layers use this image` : ''}</span>}
         {pending && <button type="button" onClick={() => activeJob.current?.abort()}>Cancel operation</button>}
       </footer>
       <input ref={openInput} hidden type="file" accept=".json,.choronoimage" onChange={event => {
@@ -583,7 +594,7 @@ export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onAp
           if (!signal.aborted) replaceDraft(source.document, source.assets)
         })
       }} />
-      <input ref={imageInput} hidden type="file" accept="image/png,image/jpeg,image/webp,image/avif" onChange={event => {
+      <input ref={imageInput} hidden type="file" accept={STATIC_IMAGE_ACCEPT} onChange={event => {
         const file = event.target.files?.[0]
         event.target.value = ''
         if (file) void job(async signal => {
@@ -617,15 +628,15 @@ export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onAp
     {newDialog && <div className={styles.overlay}>
       <form className={styles.dialog} data-draft-dialog aria-label="New image document" onSubmit={event => {
         event.preventDefault()
-        try { replaceDraft(newImageDocument(width, height), []); setNewDialog(false); setError('') }
+        try { replaceDraft(newImageDocument(width, height, layerTarget ? layerTarget.name + ' image' : undefined), []); setNewDialog(false); setError('') }
         catch (cause) { report(String(cause)) }
       }}>
-        <h2>New image / sprite canvas</h2>
-        <label>Width<input data-dialog-focus aria-label="New image width" type="number" min={1} max={2048} value={width} onChange={event => setWidth(Number(event.target.value))} /></label>
-        <label>Height<input aria-label="New image height" type="number" min={1} max={2048} value={height} onChange={event => setHeight(Number(event.target.value))} /></label>
+        <h2>{layerTarget ? 'New image canvas' : 'New image / sprite canvas'}</h2>
+        <label>Width<input data-dialog-focus aria-label="New image width" type="number" min={1} max={IMAGE_DOCUMENT_LIMITS.dimension} value={width} onChange={event => setWidth(Number(event.target.value))} /></label>
+        <label>Height<input aria-label="New image height" type="number" min={1} max={IMAGE_DOCUMENT_LIMITS.dimension} value={height} onChange={event => setHeight(Number(event.target.value))} /></label>
         {error && <p role="alert" className={styles.error}>{error}</p>}
         <div className={styles.row}>
-          <button type="button" onClick={() => setNewDialog(false)}>Cancel</button>
+          <button type="button" onClick={cancelNew}>Cancel</button>
           <button type="submit" className={styles.primary}>Create canvas</button>
         </div>
       </form>

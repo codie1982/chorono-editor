@@ -6,9 +6,10 @@ import { imageDocumentFromAsset,makeApplyImageDocumentCmd } from './sceneAdapter
 import { imageLayerMatrix } from './coordinates'
 import { imageBrushDabs } from './brush'
 import { imageSheetLayout,acquireImageDocumentPackage } from './output'
-import { emptyScene } from '../../defaults'
+import { emptyScene, newRectLayer } from '../../defaults'
 import type { Asset } from '../../types'
 import type { ImageStroke } from './types'
+import { assignedLayerImageId, withLayerImage } from '../../paint/layerImage'
 import { AssetIndex } from '../AssetIndex'
 import { parseSceneJson } from '../../format/scene/SceneJsonConverter'
 import { newStructuredGridMesh2DLayer } from '../../registry/definitions/mesh2d/Mesh2DDefinition'
@@ -83,6 +84,30 @@ describe('layered image document source',()=>{
     expect(parseSceneJson(JSON.stringify(next)).assets.find(a=>a.id===bitmap.id)!.editableImage).toEqual(draft.document)
     expect(()=>assertEditableImages(next.assets.filter(a=>a.id!==sourceId))).toThrow(/missing/)
     expect(result.command.undo(next)).toBe(scene)
+  })
+  it('keeps source resolution and updates every reference in one bound Apply', () => {
+    const wide = { ...bitmap, width: 3840, height: 2160 }
+    const draft = imageDocumentFromAsset(wide, [wide])
+    expect(draft.document).toMatchObject({ width: 3840, height: 2160 })
+    const layers = [withLayerImage(newRectLayer(), wide.id), withLayerImage(newRectLayer(), wide.id)]
+    const scene = { ...emptyScene(), layers, assets: [wide] }
+    const result = makeApplyImageDocumentCmd(scene, draft.document, draft.assets, 'blob:updated', 100,
+      { replaceId: wide.id, targetLayerId: layers[0].id })
+    const resultScene = result.command.execute(scene)
+    expect(resultScene.layers.map(assignedLayerImageId)).toEqual([wide.id, wide.id])
+    expect(resultScene.assets.find(asset => asset.id === wide.id)).toMatchObject({ url: 'blob:updated', editableImage: draft.document })
+    expect(result.command.undo(resultScene)).toBe(scene)
+    expect(() => imageDocumentFromAsset({ ...wide, width: 4097 }, [])).toThrow(/original resolution/)
+  })
+  it('creates and assigns a transparent static image in one undoable operation', () => {
+    const layer = newRectLayer(), source = { ...emptyScene(), layers: [layer] }
+    const image = newImageDocument(320, 125, 'New fill')
+    const result = makeApplyImageDocumentCmd(source, image, [], 'blob:new-image', 100, { targetLayerId: layer.id })
+    const next = result.command.execute(source)
+    expect(next.layers).toHaveLength(1)
+    expect(assignedLayerImageId(next.layers[0])).toBe(result.assetId)
+    expect(next.assets[0].editableImage).toBe(image)
+    expect(result.command.undo(next)).toBe(source)
   })
   it('applies a sprite through the existing fixed-grid playback contract and refuses shared type changes',()=>{
     let document=newImageDocument(64,48);document=editImageDocument(document,{kind:'addFrame',from:document.frames[0]})

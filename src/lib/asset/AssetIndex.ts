@@ -149,10 +149,15 @@ export class AssetIndex {
       if (style.fill?.image?.assetId) ids.push(style.fill.image.assetId)
       if (style.stroke?.image?.assetId) ids.push(style.stroke.image.assetId)
     }
+    if (layer.text?.textureAssetId) ids.push(layer.text.textureAssetId)
     if (layer.image?.assetId)  ids.push(layer.image.assetId)
     if (layer.video?.assetId)  ids.push(layer.video.assetId)
     if (layer.audio?.assetId)  ids.push(layer.audio.assetId)
     if (layer.frameSequence?.assetId) ids.push(layer.frameSequence.assetId)
+    if (layer.surfaceMask2d) {
+      ids.push(layer.surfaceMask2d.assetId)
+      if (layer.surfaceMask2d.look.textureAssetId) ids.push(layer.surfaceMask2d.look.textureAssetId)
+    }
     if (layer.mesh2d?.appearance?.kind === 'texture' && layer.mesh2d.appearance.textureAssetId) {
       ids.push(layer.mesh2d.appearance.textureAssetId)
     }
