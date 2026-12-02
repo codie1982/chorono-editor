@@ -37,17 +37,24 @@ export function solveArrayForest(scene: ChronoScene, roots: readonly Layer[], op
     providers = [{ ...materialized, transform: { ...virtual.transform, x: 0, y: 0 },
       path: transformBezierPath(materialized.path!, worldToSpace.multiply(worldFor(source))) }]
   }
-  const transforms = resolveArrayTransforms(virtual, options.settings, providers)
-  if (!transforms.length) throw new Error('The array has no valid occurrences. Check its count and path length.')
-  const occurrences = transforms.filter(transform => !transform.isSourceIndex).map(transform => {
+  const reflective = options.mirrorAxes?.map((axis, index) => ({
+    index,
+    world: Matrix2D.translation(axis.x, axis.y).scale(axis.axis === 'x' ? -1 : 1, axis.axis === 'y' ? -1 : 1)
+      .translate(-axis.x, -axis.y),
+  }))
+  const transforms = reflective ? [] : resolveArrayTransforms(virtual, options.settings, providers)
+  if (!reflective && !transforms.length) throw new Error('The array has no valid occurrences. Check its count and path length.')
+  const operations = reflective ?? transforms.filter(transform => !transform.isSourceIndex).map(transform => {
     const operation = Matrix2D.translation(transform.position.x, transform.position.y).rotate(transform.rotation)
       .scale(transform.scale.x, transform.scale.y).translate(-pivotInSpace.x, -pivotInSpace.y)
-    const world = spaceToWorld.multiply(operation).multiply(worldToSpace)
+    return { index: transform.index, world: spaceToWorld.multiply(operation).multiply(worldToSpace) }
+  })
+  const occurrences = operations.map(({ index, world }) => {
     const placement: CloneOccurrencePlacement = { roots: Object.fromEntries(prepared.targets.map(target => {
       const parentLocal = target.worldToParent.multiply(world).multiply(target.parentWorld)
       return [target.id, decomposeArrayPlacement(parentLocal)]
-    })), timeOffsetMs: transform.index * (options.settings.timeOffsetMs ?? 0) }
-    return { index: transform.index, world, placement }
+    })), timeOffsetMs: index * (options.settings.timeOffsetMs ?? 0) }
+    return { index, world, placement }
   })
   return { occurrences, reference: { pivotWorld: pivot, spaceToWorld, worldToSpace } }
 }

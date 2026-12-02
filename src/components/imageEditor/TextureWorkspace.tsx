@@ -3,17 +3,20 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { EditorStateReturn } from '@/app/hooks/useEditorState'
 import type { Asset } from '@/lib/types'
-import type { ImageDocumentSnapshot } from '@/lib/asset/imageDocument'
+import { newImageDocument, type ImageDocumentSnapshot } from '@/lib/asset/imageDocument'
 import { readImageDocumentPackage } from '@/lib/asset/imageDocument/output'
 import { imageDocumentFromAsset } from '@/lib/asset/imageDocument/sceneAdapter'
 import AssetThumbnail from '../panels/assets/AssetThumbnail'
 import { isTextureAsset } from '../panels/assets/textureAssetDrag'
-import { ImageEditorWorkspace } from './ImageEditorWorkspace'
+import { SurfaceMaskTextureView } from '../PropertiesPanel/SurfaceMaskTextureView'
+import { ImageEditorWorkspace, type LayerTextureTarget } from './ImageEditorWorkspace'
 import styles from './imageEditor.module.css'
 
 interface TextureWorkspaceProps {
   editor?: EditorStateReturn
   initialAsset?: Asset
+  layerTarget?: LayerTextureTarget
+  surfaceMask?: { id: string; timeMs: number }
   embedded?: boolean
   onClose(): void
   onDocumentClose?(): void
@@ -30,13 +33,17 @@ interface TextureEntry {
  * opening a specific asset remounts this workspace with that initial asset.
  * The workspace owns file reads until close and publishes only through Apply. */
 export function TextureWorkspace({
-  editor, initialAsset, embedded = false, onClose, onDocumentClose, onEditingChange, onApplied,
+  editor, initialAsset, layerTarget, surfaceMask, embedded = false, onClose, onDocumentClose, onEditingChange, onApplied,
 }: TextureWorkspaceProps) {
   const assets = editor?.committedScene.assets ?? []
   const [initial] = useState(() => {
-    if (!initialAsset) return { entry: null, error: '' }
-    try { return { entry: { asset: initialAsset, draft: imageDocumentFromAsset(initialAsset, assets) }, error: '' } }
-    catch (cause) { return { entry: null, error: String(cause) } }
+    if (!initialAsset && !layerTarget) return { entry: null, error: '' }
+    try {
+      const draft = !initialAsset && layerTarget ? {
+        document: newImageDocument(layerTarget.width, layerTarget.height, layerTarget.name + ' image'), assets: [],
+      } : imageDocumentFromAsset(initialAsset, assets)
+      return { entry: { asset: initialAsset, draft }, error: '' }
+    } catch (cause) { return { entry: null, error: String(cause) } }
   })
   const [entry, setEntry] = useState<TextureEntry | null>(initial.entry)
   const [error, setError] = useState(initial.error)
@@ -81,8 +88,10 @@ export function TextureWorkspace({
     }
   }
 
+  if (surfaceMask && editor) return <SurfaceMaskTextureView editor={editor} id={surfaceMask.id} initialTime={surfaceMask.timeMs} close={onClose} />
+
   if (entry) return <ImageEditorWorkspace key={entry.draft.document.id} initial={entry.draft}
-    asset={entry.asset} assets={assets} editor={editor} assetWorkspace={embedded}
+    asset={entry.asset} assets={assets} editor={editor} assetWorkspace={embedded} layerTarget={layerTarget}
     onApplied={id => { setSaved(true); onApplied?.(id) }}
     onClose={() => { setEntry(null); onDocumentClose?.() }} />
 

@@ -1,6 +1,8 @@
+import { assertLayerAncestors } from '../scene/hierarchy/assertLayerAncestors'
 import type { Asset, ChronoScene } from '../types'
 import type { EditorCommand } from './commands-keyframe'
 import { compositionFill, withFillType } from '../paint/paintSource'
+import { canAssignLayerImage, layerImageSlot, withLayerImage } from '../paint/layerImage'
 import { makeUpdateLayerCmd } from './commands-layer'
 
 /** One immutable paint identity captured before asynchronous import. Layer
@@ -8,8 +10,8 @@ import { makeUpdateLayerCmd } from './commands-layer'
  * adoption. The document signal is separately enforced by the import host. */
 export function imagePaintTargetSignature(scene: ChronoScene, layerId?: string): string {
   const layer = layerId ? scene.layers.find(item => item.id === layerId) : undefined
-  if (layerId && (!layer || layer.type !== 'shape' || layer.locked || layer.frozen)) throw new Error('Choose an editable Basic Shape before importing image paint.')
-  return JSON.stringify(layer ? layer.style?.fill ?? null : compositionFill(scene.composition))
+  if (layerId && (!layer || !canAssignLayerImage(layer))) throw new Error('Choose an editable layer with an image surface.')
+  return JSON.stringify(layer ? [layer.type, layerImageSlot(layer)] : compositionFill(scene.composition))
 }
 
 /** Adopt one already-probed asset and assign it without adding a stray image
@@ -25,12 +27,41 @@ export function makeImportImagePaintCmd(asset: Asset, expected: string, layerId?
     const collision = scene.assets.find(item => item.id === asset.id)
     if (collision && collision.url !== asset.url) throw new Error('Imported image asset ID conflicts with an existing source.')
     const layer = scene.layers.find(item => item.id === layerId)
-    const fill = withFillType(layer ? layer.style?.fill : compositionFill(scene.composition), 'image')
-    const nextFill = { ...fill, image: { ...fill.image!, assetId: asset.id } }
-    const next = { ...scene, assets: collision ? scene.assets : [...scene.assets, asset] }
-    const result = layer ? makeUpdateLayerCmd(layer.id, { style: { ...layer.style, fill: nextFill } }, layer).execute(next)
-      : { ...next, composition: { ...scene.composition, backgroundFill: nextFill } }
+    const next = collision ? scene : { ...scene, assets: [...scene.assets, asset] }
+    const result = layer ? assignSceneLayerImage(next, layer.id, asset.id) : (() => {
+      const fill = withFillType(compositionFill(scene.composition), 'image')
+      return { ...next, composition: { ...scene.composition, backgroundFill: {
+        ...fill, image: { ...fill.image!, assetId: asset.id },
+      } } }
+    })()
     before = scene
     return result
   }, undo: scene => before ?? scene }
+}
+
+/** Resolve a current static image by ID and update one source layer. No
+ * new layer, image bytes or renderer handles are created by assignment. */
+export function assignSceneLayerImage(scene: ChronoScene, layerId: string, assetId: string): ChronoScene {
+  const layer = scene.layers.find(item => item.id === layerId)
+  if (!layer) throw new Error('The image target is no longer in this scene.')
+  assertLayerAncestors(scene, layer, { editable: true })
+  if (!scene.assets.some(asset => asset.id === assetId && asset.type === 'image')) {
+    throw new Error('Choose an available static image asset.')
+  }
+  const next = withLayerImage(layer, assetId)
+  return makeUpdateLayerCmd(layerId, next, layer).execute(scene)
+}
+
+/** Assign an existing image with a native Undo entry. */
+export function makeAssignLayerImageCmd(layerId: string, assetId: string): EditorCommand {
+  let before: ChronoScene | undefined
+  return {
+    label: 'Assign Image',
+    execute(scene) {
+      const next = assignSceneLayerImage(scene, layerId, assetId)
+      before = scene
+      return next
+    },
+    undo: scene => before ?? scene,
+  }
 }

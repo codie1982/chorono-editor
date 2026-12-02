@@ -1,6 +1,7 @@
 import { hasSpatialMesh,assertSceneSpatialMeshes } from '../../mesh2d/spatial25d/validation'
 import { evaluateSceneFrame } from '../../runtime/evaluateSceneFrame'
 import { assertSceneStrands } from '../../rig2d/strand2d/validation'
+import { assertSceneSurfaceMasks, readSurfaceMaskAsset, surfaceMaskGeometryKey } from '../../mesh2d/surfaceMask/codec'
 import { assertSceneSurfaceInk } from '../../animation/surfaceInk2d'
 import type {ChronoScene} from '../../types'
 import {rendererRegistry,type LayerRendererRegistry} from '../../registry'
@@ -8,7 +9,7 @@ import { assertBooleanOutput } from '../../booleanOperations/projectOperations'
 import { inspectMeshSkin } from '../../mesh2d/skin2d'
 import { projectModifierLayer } from '../../modifiers'
 import type { OverrideMap } from '../../evaluator'
-import { assertDepth25DScene } from '../../depth25d'
+import { assertDepth25DScene, hasSpatial25D } from '../../depth25d'
 import { assertSceneContacts } from '../../rig2d/contact2d/validation'
 import { assertFootContactOutput } from '../../rig2d/contact2d/frame'
 
@@ -29,6 +30,13 @@ export function assertRasterLayerSupport(scene:ChronoScene,registry:Pick<LayerRe
   assertSceneStrands(scene)
   if(scene.layers.some(l=>l.strand2d?.enabled)){const issues=evaluateSceneFrame(scene,timeMs).strandIssues;if(issues?.length)throw new Error('Invalid spring strand: '+issues.map(i=>i.message).join('; '))}
   assertSceneSurfaceInk(scene)
+  assertSceneSurfaceMasks(scene)
+  for (const layer of scene.layers) if (layer.surfaceMask2d?.enabled) {
+    const binding = layer.surfaceMask2d, mesh = projectModifierLayer(layer).mesh2d
+    const clip = readSurfaceMaskAsset(scene.assets.find(asset => asset.id === binding.assetId))
+    if (hasSpatial25D(scene) || mesh?.spatial) throw new Error('Surface mask raster output requires a flat Mesh2D view.')
+    if (!mesh || surfaceMaskGeometryKey(mesh.geometry) !== clip.geometryKey) throw new Error('Surface mask UVs changed. Re-bake before rendering.')
+  }
   assertSceneSpatialMeshes(scene)
   if(scene.layers.some(hasSpatialMesh))assertSceneSpatialMeshes({...scene,layers:scene.layers.map(l=>hasSpatialMesh(l)?projectModifierLayer(l,true):l)})
   if(overrides)assertFootContactOutput(scene,timeMs,overrides)

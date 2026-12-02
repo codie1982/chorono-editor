@@ -3,10 +3,16 @@ import type { IKDiagnostics } from '@/lib/rig2d/diagnostics'
 import type { PivotPicking } from './rig2d/usePivotPicking'
 import { PivotLinkControls } from './PropertiesPanel/PivotLinkControls'
 import { SplineAppearanceControls } from './paint/SplineAppearanceControls'
+import { SurfaceMaskPanel } from './PropertiesPanel/SurfaceMaskPanel'
+import type { SurfaceMaskController } from '@/lib/mesh2d/surfaceMask/controller'
+import Mesh2DTextureControls from './PropertiesPanel/Mesh2DTextureControls'
+import { LayerImageActions, type LayerImageActionHandlers } from './paint/LayerImageActions'
 import { ImagePaintControls } from './paint/ImagePaintControls'
 import { CompositionBackgroundControls } from './paint/CompositionBackgroundControls'
-import { withFillType, strokeType, withStrokeType } from '@/lib/paint/paintSource'
-import type { ShapeFill, ShapeStroke } from '@/lib/types'
+import { FillTypeSelect } from './paint/FillTypeSelect'
+import { canAssignLayerImage } from '@/lib/paint/layerImage'
+import { strokeType, withStrokeType } from '@/lib/paint/paintSource'
+import type { ShapeStroke } from '@/lib/types'
 import { DocumentationHelp } from '@/components/help/DocumentationHelp'
 import { propertyHelpTopics, type DocumentationTopic } from '@/components/help/documentation'
 import { useEffect, useRef, useState } from 'react'
@@ -36,18 +42,17 @@ import { findWireForProperty, formatParameterRef } from '@/lib/wiring/helpers'
 import { makeBakeMotionBlurCmd, makeUnbakeMotionBlurCmd, motionBlurBakeReason } from '@/lib/editor/commands-motionblur'
 import { DEFAULT_MOTION_BLUR } from '@/lib/defaults'
 import { syncTextLayerSize } from '@/lib/text/measureText'
-import { centerOrigin } from '@/lib/editor/layerTransforms'
+import { centerOrigin, resizeCenteredOrigin } from '@/lib/editor/layerTransforms'
 import AudioInspector from '@/components/audio/AudioInspector'
 import { ModelBoxViewControls } from '@/components/PropertiesPanel/ModelBoxViewControls'
 import { activeSceneCamera } from '@/lib/model3d/source/modelSceneObjects'
 
 // ── Tab definitions ──────────────────────────────────────────────────────────
-type PropTab = 'properties' | 'links' | 'effects' | 'motion' | 'interact'
+type PropTab = 'properties' | 'links' | 'motion' | 'interact'
 
 const TABS: Array<{ id: PropTab; label: string; icon: string }> = [
   { id: 'properties', label: 'Properties', icon: '🎨' },
   { id: 'links',      label: 'Link & IK',  icon: '↗' },
-  { id: 'effects',    label: 'Effects',    icon: '✨' },
   { id: 'motion',     label: 'Motion',     icon: '🎬' },
   { id: 'interact',   label: 'Interact',   icon: '🖱' },
 ]
@@ -58,10 +63,18 @@ const TABS: Array<{ id: PropTab; label: string; icon: string }> = [
 interface Props {
   layer: Layer | null
   pivotPicking?: PivotPicking
+  onPickMotionPath?(layerId: string): void
+  onAssignMotionPath?(layerId: string, pathId: string): void
+  pickingMotionPath?: boolean
   ikDiagnostics?: IKDiagnostics
   composition: Composition
   onLayerChange: (layer: Layer) => void
   onCompositionChange: (comp: Composition) => void
+  imageActions?: LayerImageActionHandlers
+  surfaceMask?: SurfaceMaskController
+  onOpenSurfaceMask?(layerId: string): void
+  onPickSurfaceSource?(layerId: string, particle: boolean): void
+  pickedSurfaceSource?: { layerId: string; sourceId: string }
   onImportPaintImage?: (file: File, layerId?: string) => void
   /** Available scene parameters for property binding popovers. */
   parameters?: SceneParameter[]
@@ -310,23 +323,6 @@ function NumInput({ value, onChange, min, max, step = 1, propertyPath, fieldLabe
 }
 
 
-type PluginEffectType =
-  | 'glow' | 'blur' | 'shadow'
-  | 'innerShadow' | 'innerGlow' | 'tint' | 'vignette'
-
-function defaultEffectFor(type: PluginEffectType) {
-  const id = `effect_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
-  switch (type) {
-    case 'blur':        return { id, type, enabled: true, params: { radius: 4 } }
-    case 'glow':        return { id, type, enabled: true, params: { color: '#60A5FA', radius: 8, intensity: 0.8 } }
-    case 'shadow':      return { id, type, enabled: true, params: { color: '#000000', blur: 4, offsetX: 2, offsetY: 2, opacity: 0.5 } }
-    case 'innerShadow': return { id, type, enabled: true, params: { color: '#000000', blur: 6, offsetX: 2, offsetY: 2, opacity: 0.5 } }
-    case 'innerGlow':   return { id, type, enabled: true, params: { color: '#FFFFFF', radius: 10, intensity: 0.8 } }
-    case 'tint':        return { id, type, enabled: true, params: { color: '#3B82F6', strength: 0.5, blend: 'overlay' } }
-    case 'vignette':    return { id, type, enabled: true, params: { color: '#000000', strength: 0.5, innerStop: 0.4 } }
-  }
-}
-
 function Row2({ children }: { children: React.ReactNode }) {
   return <div className="grid grid-cols-2 gap-2">{children}</div>
 }
@@ -348,7 +344,9 @@ function Section({ title, children, helpTopic }: { title: string; children: Reac
 // ── Ana bileşen ──────────────────────────────────────────────────────────────
 
 export default function PropertiesPanel({
-  layer, composition, onLayerChange, onCompositionChange, onImportPaintImage,
+  onPickMotionPath, onAssignMotionPath, pickingMotionPath,
+  layer, composition, onLayerChange, onCompositionChange, onImportPaintImage, imageActions,
+  surfaceMask, onOpenSurfaceMask, onPickSurfaceSource, pickedSurfaceSource,
   parameters = [], allLayers = [], allTimelines = [],
   onConvertToSpline,
   scene, parameterWires, onRequestNewWire, onEditWire,
@@ -362,8 +360,18 @@ export default function PropertiesPanel({
   // Shadow `scene` shape for the inline mask + motion path UI below (local
   // — distinct from the BL-05 `scene` prop above).
   const sceneLite = { layers: allLayers }
+  const fill = layer?.style?.fill
+  const imageSource = layer && imageActions && canAssignLayerImage(layer)
+    ? <LayerImageActions key={layer.id} layer={layer} assets={scene?.assets ?? []} handlers={imageActions} /> : null
 
-  const update = (partial: Partial<Layer>) => layer && onLayerChange({ ...layer, ...partial })
+  /** Size edits share the viewport's centered-origin rule. */
+  const update = (partial: Partial<Layer>) => {
+    if (!layer) return
+    const source = getScene?.() ?? scene
+    const next = { ...layer, ...partial }
+    if (source && partial.size && !partial.transform) next.transform = resizeCenteredOrigin(source, layer, partial.size)
+    onLayerChange(next)
+  }
   const updateTransform = (key: keyof Layer['transform'], val: number) =>
     layer && update({ transform: { ...layer.transform, [key]: val } })
 
@@ -570,19 +578,38 @@ export default function PropertiesPanel({
 
             {/* Appearance belongs to Properties; Edit owns only geometry. */}
             {layer.type === 'spline' && <>
-              <SplineAppearanceControls key={layer.id} layer={layer} assets={scene?.assets ?? []} onChange={onLayerChange} />
+              <SplineAppearanceControls key={layer.id} layer={layer} assets={scene?.assets ?? []} onChange={onLayerChange} imageSource={imageSource} />
               <SchemaPanel layer={layer} scene={scene} onLayerChange={onLayerChange}
                 filterGroup={g => !['Transform', 'Appearance', 'Fill', 'Stroke'].includes(g.title)} />
             </>}
 
-            {/* Mesh2D source, texture, deformation and pins are in Edit. */}
-            {layer.type === 'mesh2d' && (
+            {layer.type === 'path' && (imageSource || fill?.type === 'gradient') && <Section title={imageSource ? 'Fill' : 'Fill Gradient'}>
+              {imageSource && <Field label="Fill Type">
+                <FillTypeSelect fill={fill} onChange={value => update({ style: { ...layer.style, fill: value } })} />
+              </Field>}
+              {imageSource && fill?.type === 'solid' && <ColorInput fieldLabel="Fill Color" value={fill.color ?? '#3B82F6'}
+                onChange={color => update({ style: { ...layer.style, fill: { ...fill, color } } })} />}
+              {fill?.type === 'gradient' && <GradientInput value={fill.gradient}
+                onChange={gradient => update({ style: { ...layer.style, fill: { ...fill, gradient } } })} />}
+              {imageSource && fill?.type === 'image' && fill.image && <ImagePaintControls value={fill.image}
+                assets={scene?.assets ?? []} source={imageSource}
+                onChange={image => update({ style: { ...layer.style, fill: { ...fill, image } } })} />}
+            </Section>}
+            {/* Edit still owns Mesh2D UVs, deformation and pins. */}
+            {layer.type === 'mesh2d' && (<>
+              {imageActions && layer.mesh2d && canAssignLayerImage(layer) && <Mesh2DTextureControls key={layer.id}
+                layer={layer} allAssets={scene?.assets ?? []} onLayerChange={onLayerChange} imageActions={imageActions} />}
+              {layer.mesh2d && scene && surfaceMask && onOpenSurfaceMask && <SurfaceMaskPanel key={layer.id}
+                layer={layer} scene={scene} timeMs={currentTimeMs} controller={surfaceMask}
+                onOpen={onOpenSurfaceMask} onChange={onLayerChange} onPick={onPickSurfaceSource}
+                pickedSource={pickedSurfaceSource?.layerId === layer.id ? pickedSurfaceSource : undefined}
+                disabled={layer.locked || layer.hidden || layer.frozen || !!layer.instanceOf} />}
               <SchemaPanel
                 layer={layer}
                 onLayerChange={onLayerChange}
                 filterGroup={(g) => g.title !== 'Transform' && g.title !== 'Appearance' && g.title !== 'Geometry' && g.title !== 'Spatial mesh'}
               />
-            )}
+            </>)}
             {layer.type === 'model3d' && activeTab === 'properties' && <>
               <p className="text-xs text-gray-400">Move and resize the box with the 2D tools. The 2D Timeline animates its outer frame.</p>
               {layer.model3d && <ModelBoxViewControls data={layer.model3d} assets={scene?.assets ?? []}
@@ -613,14 +640,7 @@ export default function PropertiesPanel({
                   </Field>
                 </Row2>
                 <Field label="Fill Type">
-                  <select
-                    aria-label="Fill Type" value={layer.style.fill?.type ?? 'none'}
-                    onChange={event => update({ style: { ...layer.style!, fill: withFillType(layer.style?.fill, event.target.value as ShapeFill['type']) } })}
-                    className="w-full bg-gray-800 border border-gray-600 rounded px-2 py-1 text-xs text-gray-200 focus:outline-none focus:border-blue-500"
-                  >
-                    <option value="none">None</option><option value="solid">Color</option>
-                    <option value="gradient">Gradient</option><option value="image">Image</option>
-                  </select>
+                  <FillTypeSelect fill={fill} onChange={value => update({ style: { ...layer.style, fill: value } })} />
                 </Field>
                 {layer.style.fill?.type === 'solid' && (
                   <ParamBindButton
@@ -651,7 +671,7 @@ export default function PropertiesPanel({
                   </Field>
                 )}
                 {layer.style.fill?.type === 'image' && layer.style.fill.image && <ImagePaintControls
-                  value={layer.style.fill.image} assets={scene?.assets ?? []}
+                  value={layer.style.fill.image} assets={scene?.assets ?? []} source={imageSource}
                   onImport={onImportPaintImage ? file => onImportPaintImage(file, layer.id) : undefined}
                   onChange={image => update({ style: { ...layer.style!, fill: { ...layer.style!.fill!, image } } })} />}
                 {(layer.shapeKind === 'rect' || (!layer.shapeKind && layer.shape === 'rect')) && (
@@ -1340,6 +1360,7 @@ export default function PropertiesPanel({
             {/* ── Image properties ──────────────────────────────────── */}
             {layer.type === 'image' && layer.image && layer.size && (
               <Section title="Image">
+                {imageSource}
                 <Row2>
                   <Field label="Width">
                     <NumInput propertyPath="size.width" fieldLabel="Width" value={layer.size.width} min={1}
@@ -1579,359 +1600,7 @@ export default function PropertiesPanel({
             </Section>
             </>)}{/* end of Interact tab */}
 
-            {/* ── Masks + Plugin Effects (Effects tab) ──────────────── */}
-            {layer.type !== 'group' && layer.type !== 'repeater' && activeTab === 'effects' && (<>
-            <Section title="Masks" helpTopic="editor/properties/masks">
-              <div className="text-[10px] text-gray-500 leading-snug pb-1">
-                Use another layer&apos;s shape to cut out / reveal this layer.
-                Multiple masks composite in array order.
-              </div>
-              <div className="flex gap-1.5 pb-1.5">
-                <select
-                  defaultValue=""
-                  onChange={(e) => {
-                    const maskId = e.target.value
-                    if (!maskId) return
-                    update({
-                      masks: [
-                        ...(layer.masks ?? []),
-                        { id: `mask_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-                          maskLayerId: maskId, mode: 'add', opacity: 1 },
-                      ],
-                    })
-                    e.target.value = ''
-                  }}
-                  className="flex-1 bg-gray-800 border border-gray-600 rounded px-1.5 py-1 text-[11px] text-gray-200
-                             focus:outline-none focus:border-blue-500"
-                >
-                  <option value="" disabled>+ Add mask from layer…</option>
-                  {sceneLite.layers
-                    .filter(l => l.id !== layer.id && l.type !== 'audio')
-                    .map(l => (
-                      <option key={l.id} value={l.id}>{l.name} ({l.type})</option>
-                    ))}
-                </select>
-              </div>
-              {(layer.masks ?? []).map((mask, i) => {
-                const ml = sceneLite.layers.find(l => l.id === mask.maskLayerId)
-                return (
-                  <div key={mask.id} className="border border-gray-700 rounded p-1.5 space-y-1.5 mb-1.5">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[11px] text-gray-300 truncate">
-                        {ml?.name ?? '(missing layer)'}
-                      </span>
-                      <button
-                        onClick={() => update({
-                          masks: layer.masks!.filter((_, idx) => idx !== i),
-                        })}
-                        className="text-[10px] text-gray-500 hover:text-red-400"
-                      >✕</button>
-                    </div>
-                    <Row2>
-                      <Field label="Mode">
-                        <select
-                          value={mask.mode}
-                          onChange={(e) => update({
-                            masks: layer.masks!.map((m, idx) => idx === i
-                              ? { ...m, mode: e.target.value as 'add'|'subtract'|'intersect' } : m),
-                          })}
-                          className="w-full bg-gray-800 border border-gray-600 rounded px-1.5 py-1 text-[11px] text-gray-200
-                                     focus:outline-none focus:border-blue-500"
-                        >
-                          <option value="add">Add</option>
-                          <option value="subtract">Subtract</option>
-                          <option value="intersect">Intersect</option>
-                        </select>
-                      </Field>
-                      <Field label="Opacity">
-                        <NumInput value={mask.opacity ?? 1} min={0} max={1} step={0.05}
-                          onChange={(v) => update({
-                            masks: layer.masks!.map((m, idx) => idx === i ? { ...m, opacity: v } : m),
-                          })} />
-                      </Field>
-                    </Row2>
-                    <Row2>
-                      <Field label="Feather (px)">
-                        <NumInput value={mask.feather ?? 0} min={0} max={50} step={1}
-                          onChange={(v) => update({
-                            masks: layer.masks!.map((m, idx) => idx === i ? { ...m, feather: v } : m),
-                          })} />
-                      </Field>
-                      <label className="flex flex-col gap-0.5">
-                        <span className="text-[10px] text-gray-500 uppercase tracking-wide">Inverted</span>
-                        <label className="flex items-center h-[26px]">
-                          <input
-                            type="checkbox"
-                            checked={!!mask.inverted}
-                            onChange={(e) => update({
-                              masks: layer.masks!.map((m, idx) => idx === i ? { ...m, inverted: e.target.checked } : m),
-                            })}
-                            className="accent-blue-500"
-                          />
-                        </label>
-                      </label>
-                    </Row2>
-                  </div>
-                )
-              })}
-            </Section>
-
-            {/* ── Plugin Effects (Glow / Blur / Shadow / Inner / Tint / Vignette) ─── */}
-            <Section title="Plugin Effects">
-              <div className="text-[10px] text-gray-500 leading-snug pb-1">
-                Effects render in chain order — earlier effects are processed first.
-              </div>
-              <div className="flex gap-1 flex-wrap pb-1.5">
-                {([
-                  ['blur',        'Blur'],
-                  ['glow',        'Glow'],
-                  ['shadow',      'Shadow'],
-                  ['innerShadow', 'Inner Shadow'],
-                  ['innerGlow',   'Inner Glow'],
-                  ['tint',        'Tint'],
-                  ['vignette',    'Vignette'],
-                ] as Array<[PluginEffectType, string]>).map(([type, label], index) => (
-                  <button
-                    key={type}
-                    onClick={() => update({
-                      effectsChain: [...(layer.effectsChain ?? []), defaultEffectFor(type)],
-                    })}
-                    type="button" aria-label={`Add ${label}`} title={`Add ${label}`}
-                    className="grid h-16 w-16 justify-items-center content-center gap-0.5 rounded border border-slate-700 bg-slate-900 p-1 text-center text-[10px] leading-tight text-gray-200 hover:border-blue-400 focus-visible:outline focus-visible:outline-blue-300"
-                  >
-                    <span aria-hidden="true" className="block h-8 w-8 rounded" style={{
-                      backgroundImage: 'url(/desktop/effect-atlas.png)', backgroundSize: '400% 200%',
-                      backgroundPosition: `${(index % 4) * 100 / 3}% ${index < 4 ? 0 : 100}%`,
-                    }} />
-                    {label}
-                  </button>
-                ))}
-              </div>
-              {(layer.effectsChain ?? []).map((eff, i) => (
-                <div key={eff.id} className="border border-gray-700 rounded p-1.5 space-y-1.5 mb-1.5">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-1.5">
-                      <input
-                        type="checkbox"
-                        checked={eff.enabled}
-                        onChange={(e) => update({
-                          effectsChain: layer.effectsChain!.map((x, idx) => idx === i ? { ...x, enabled: e.target.checked } : x),
-                        })}
-                        className="accent-blue-500"
-                      />
-                      <span className="text-[11px] font-medium capitalize text-gray-300">{eff.type}</span>
-                    </div>
-                    <button
-                      onClick={() => update({
-                        effectsChain: layer.effectsChain!.filter((_, idx) => idx !== i),
-                      })}
-                      className="text-[10px] text-gray-500 hover:text-red-400"
-                    >✕</button>
-                  </div>
-                  {/* Param fields per effect type */}
-                  {eff.type === 'blur' && (
-                    <Field label="Radius (px)">
-                      <NumInput value={(eff.params.radius as number) ?? 4} min={0} max={50}
-                        onChange={(v) => update({
-                          effectsChain: layer.effectsChain!.map((x, idx) => idx === i
-                            ? { ...x, params: { ...x.params, radius: v } } : x),
-                        })} />
-                    </Field>
-                  )}
-                  {eff.type === 'glow' && (<>
-                    <Row2>
-                      <Field label="Color">
-                        <ColorInput value={(eff.params.color as string) ?? '#FFFFFF'}
-                          onChange={(v) => update({
-                            effectsChain: layer.effectsChain!.map((x, idx) => idx === i
-                              ? { ...x, params: { ...x.params, color: v } } : x),
-                          })} />
-                      </Field>
-                      <Field label="Radius">
-                        <NumInput value={(eff.params.radius as number) ?? 8} min={0} max={50}
-                          onChange={(v) => update({
-                            effectsChain: layer.effectsChain!.map((x, idx) => idx === i
-                              ? { ...x, params: { ...x.params, radius: v } } : x),
-                          })} />
-                      </Field>
-                    </Row2>
-                    <Field label="Intensity (0-1)">
-                      <NumInput value={(eff.params.intensity as number) ?? 0.8} min={0} max={1} step={0.05}
-                        onChange={(v) => update({
-                          effectsChain: layer.effectsChain!.map((x, idx) => idx === i
-                            ? { ...x, params: { ...x.params, intensity: v } } : x),
-                        })} />
-                    </Field>
-                  </>)}
-                  {eff.type === 'shadow' && (<>
-                    <Row2>
-                      <Field label="Color">
-                        <ColorInput value={(eff.params.color as string) ?? '#000000'}
-                          onChange={(v) => update({
-                            effectsChain: layer.effectsChain!.map((x, idx) => idx === i
-                              ? { ...x, params: { ...x.params, color: v } } : x),
-                          })} />
-                      </Field>
-                      <Field label="Blur">
-                        <NumInput value={(eff.params.blur as number) ?? 4} min={0} max={50}
-                          onChange={(v) => update({
-                            effectsChain: layer.effectsChain!.map((x, idx) => idx === i
-                              ? { ...x, params: { ...x.params, blur: v } } : x),
-                          })} />
-                      </Field>
-                    </Row2>
-                    <Row2>
-                      <Field label="Offset X">
-                        <NumInput value={(eff.params.offsetX as number) ?? 2} min={-50} max={50}
-                          onChange={(v) => update({
-                            effectsChain: layer.effectsChain!.map((x, idx) => idx === i
-                              ? { ...x, params: { ...x.params, offsetX: v } } : x),
-                          })} />
-                      </Field>
-                      <Field label="Offset Y">
-                        <NumInput value={(eff.params.offsetY as number) ?? 2} min={-50} max={50}
-                          onChange={(v) => update({
-                            effectsChain: layer.effectsChain!.map((x, idx) => idx === i
-                              ? { ...x, params: { ...x.params, offsetY: v } } : x),
-                          })} />
-                      </Field>
-                    </Row2>
-                    <Field label="Opacity (0-1)">
-                      <NumInput value={(eff.params.opacity as number) ?? 0.5} min={0} max={1} step={0.05}
-                        onChange={(v) => update({
-                          effectsChain: layer.effectsChain!.map((x, idx) => idx === i
-                            ? { ...x, params: { ...x.params, opacity: v } } : x),
-                        })} />
-                    </Field>
-                  </>)}
-                  {eff.type === 'innerShadow' && (<>
-                    <Row2>
-                      <Field label="Color">
-                        <ColorInput value={(eff.params.color as string) ?? '#000000'}
-                          onChange={(v) => update({
-                            effectsChain: layer.effectsChain!.map((x, idx) => idx === i
-                              ? { ...x, params: { ...x.params, color: v } } : x),
-                          })} />
-                      </Field>
-                      <Field label="Blur">
-                        <NumInput value={(eff.params.blur as number) ?? 6} min={0} max={50}
-                          onChange={(v) => update({
-                            effectsChain: layer.effectsChain!.map((x, idx) => idx === i
-                              ? { ...x, params: { ...x.params, blur: v } } : x),
-                          })} />
-                      </Field>
-                    </Row2>
-                    <Row2>
-                      <Field label="Offset X">
-                        <NumInput value={(eff.params.offsetX as number) ?? 2} min={-50} max={50}
-                          onChange={(v) => update({
-                            effectsChain: layer.effectsChain!.map((x, idx) => idx === i
-                              ? { ...x, params: { ...x.params, offsetX: v } } : x),
-                          })} />
-                      </Field>
-                      <Field label="Offset Y">
-                        <NumInput value={(eff.params.offsetY as number) ?? 2} min={-50} max={50}
-                          onChange={(v) => update({
-                            effectsChain: layer.effectsChain!.map((x, idx) => idx === i
-                              ? { ...x, params: { ...x.params, offsetY: v } } : x),
-                          })} />
-                      </Field>
-                    </Row2>
-                    <Field label="Opacity (0-1)">
-                      <NumInput value={(eff.params.opacity as number) ?? 0.5} min={0} max={1} step={0.05}
-                        onChange={(v) => update({
-                          effectsChain: layer.effectsChain!.map((x, idx) => idx === i
-                            ? { ...x, params: { ...x.params, opacity: v } } : x),
-                        })} />
-                    </Field>
-                  </>)}
-                  {eff.type === 'innerGlow' && (<>
-                    <Row2>
-                      <Field label="Color">
-                        <ColorInput value={(eff.params.color as string) ?? '#FFFFFF'}
-                          onChange={(v) => update({
-                            effectsChain: layer.effectsChain!.map((x, idx) => idx === i
-                              ? { ...x, params: { ...x.params, color: v } } : x),
-                          })} />
-                      </Field>
-                      <Field label="Radius">
-                        <NumInput value={(eff.params.radius as number) ?? 10} min={0} max={80}
-                          onChange={(v) => update({
-                            effectsChain: layer.effectsChain!.map((x, idx) => idx === i
-                              ? { ...x, params: { ...x.params, radius: v } } : x),
-                          })} />
-                      </Field>
-                    </Row2>
-                    <Field label="Intensity (0-1)">
-                      <NumInput value={(eff.params.intensity as number) ?? 0.8} min={0} max={1} step={0.05}
-                        onChange={(v) => update({
-                          effectsChain: layer.effectsChain!.map((x, idx) => idx === i
-                            ? { ...x, params: { ...x.params, intensity: v } } : x),
-                        })} />
-                    </Field>
-                  </>)}
-                  {eff.type === 'tint' && (<>
-                    <Row2>
-                      <Field label="Color">
-                        <ColorInput value={(eff.params.color as string) ?? '#3B82F6'}
-                          onChange={(v) => update({
-                            effectsChain: layer.effectsChain!.map((x, idx) => idx === i
-                              ? { ...x, params: { ...x.params, color: v } } : x),
-                          })} />
-                      </Field>
-                      <Field label="Strength (0-1)">
-                        <NumInput value={(eff.params.strength as number) ?? 0.5} min={0} max={1} step={0.05}
-                          onChange={(v) => update({
-                            effectsChain: layer.effectsChain!.map((x, idx) => idx === i
-                              ? { ...x, params: { ...x.params, strength: v } } : x),
-                          })} />
-                      </Field>
-                    </Row2>
-                    <Field label="Blend">
-                      <select
-                        value={(eff.params.blend as string) ?? 'overlay'}
-                        onChange={(e) => update({
-                          effectsChain: layer.effectsChain!.map((x, idx) => idx === i
-                            ? { ...x, params: { ...x.params, blend: e.target.value } } : x),
-                        })}
-                        className="w-full bg-gray-800 border border-gray-600 rounded px-1.5 py-1 text-[11px] text-gray-200 focus:outline-none focus:border-blue-500"
-                      >
-                        <option value="multiply">Multiply (darken)</option>
-                        <option value="screen">Screen (lighten)</option>
-                        <option value="overlay">Overlay (contrast)</option>
-                        <option value="color">Color (hue replace)</option>
-                      </select>
-                    </Field>
-                  </>)}
-                  {eff.type === 'vignette' && (<>
-                    <Row2>
-                      <Field label="Color">
-                        <ColorInput value={(eff.params.color as string) ?? '#000000'}
-                          onChange={(v) => update({
-                            effectsChain: layer.effectsChain!.map((x, idx) => idx === i
-                              ? { ...x, params: { ...x.params, color: v } } : x),
-                          })} />
-                      </Field>
-                      <Field label="Strength (0-1)">
-                        <NumInput value={(eff.params.strength as number) ?? 0.5} min={0} max={1} step={0.05}
-                          onChange={(v) => update({
-                            effectsChain: layer.effectsChain!.map((x, idx) => idx === i
-                              ? { ...x, params: { ...x.params, strength: v } } : x),
-                          })} />
-                      </Field>
-                    </Row2>
-                    <Field label="Inner Stop (0-1, where vignette starts)">
-                      <NumInput value={(eff.params.innerStop as number) ?? 0.4} min={0} max={1} step={0.05}
-                        onChange={(v) => update({
-                          effectsChain: layer.effectsChain!.map((x, idx) => idx === i
-                            ? { ...x, params: { ...x.params, innerStop: v } } : x),
-                        })} />
-                    </Field>
-                  </>)}
-                </div>
-              ))}
-            </Section>
-
+            {layer.type !== 'group' && layer.type !== 'repeater' && activeTab === 'motion' && (<>
             {/* ── Motion Blur ──────────────────────────────────────────── */}
             {(() => {
               const mb = layer.motionBlur
@@ -1988,7 +1657,7 @@ export default function PropertiesPanel({
                 </Section>
               )
             })()}
-            </>)}{/* end of Effects tab */}
+            </>)}{/* end of Motion Blur */}
 
             {/* ── Follow Path + Motion Path (Motion tab) ────────────── */}
             {layer.type !== 'group' && layer.type !== 'repeater' && activeTab === 'motion' && (<>
@@ -1999,12 +1668,15 @@ export default function PropertiesPanel({
                 <span className="text-gray-400"> followPath.progress</span> to override.
               </div>
               <Field label="Path Layer">
-                <select
+                <div className="flex items-center gap-1">
+                <select aria-label="Motion path layer"
                   value={layer.followPath?.pathLayerId ?? ''}
                   onChange={(e) => {
                     const id = e.target.value
                     if (!id) {
                       update({ followPath: undefined })
+                    } else if (onAssignMotionPath) {
+                      onAssignMotionPath(layer.id, id)
                     } else {
                       update({
                         followPath: {
@@ -2020,11 +1692,17 @@ export default function PropertiesPanel({
                 >
                   <option value="">(none)</option>
                   {sceneLite.layers
-                    .filter(l => l.type === 'path' && l.path && l.id !== layer.id)
+                    .filter(l => l.type === 'path' && (l.path?.anchors.length ?? 0) >= 2 && l.id !== layer.id)
                     .map(l => (
                       <option key={l.id} value={l.id}>{l.name}</option>
                     ))}
                 </select>
+                {onPickMotionPath && <button type="button" aria-label="Pick motion path on canvas"
+                  aria-pressed={!!pickingMotionPath} title="Pick motion path on canvas"
+                  disabled={!!layer.locked || !!layer.frozen || !!layer.instanceOf}
+                  className="min-h-7 min-w-8 rounded border border-slate-600 hover:border-sky-400 aria-pressed:bg-blue-700 disabled:opacity-40"
+                  onClick={() => onPickMotionPath(layer.id)}>+</button>}
+                </div>
               </Field>
               {layer.followPath?.pathLayerId && (<>
                 <Field label="Progress (0-1)">
@@ -2069,7 +1747,8 @@ export default function PropertiesPanel({
             </Section>
 
             {/* ── Motion Path ───────────────────────────────────────── */}
-            <Section title="Motion Path">
+            <details className="p-2">
+              <summary className="cursor-pointer text-xs text-slate-400">Advanced SVG motion path</summary>
               <Field label="SVG Path (use motionPath.offset track to animate)">
                 <textarea
                   value={layer.motionPath?.pathData ?? ''}
@@ -2097,7 +1776,7 @@ export default function PropertiesPanel({
                   Auto-rotate to path tangent
                 </label>
               )}
-            </Section>
+            </details>
             </>)}{/* end of Motion tab */}
 
             {/* Group / Repeater: helpful tab content reminder */}

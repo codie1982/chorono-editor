@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { gradientStops } from './gradientStops'
+import { addGradientStop, gradientStops, sampleGradientColor } from './gradientStops'
 import { withSplineFillChoice, splineFillChoice } from './splineFillChoice'
 import { GradientRegistry } from '../export/vector/SVGStyleBuilder'
 import { emptyScene, newSplineLayerFromData } from '../defaults'
@@ -22,6 +22,19 @@ describe('Spline advanced fill contract', () => {
     expect(stops[1].color).toBe('rgba(255,0,0,0.25098)')
     expect(stops[1].color).toBe(stops[2].color)
     expect(gradient.stops[0].color).toBe('#ff000080')
+  })
+  it.each(['linear', 'radial', 'angle', 'reflected', 'diamond'] as const)('preserves a biased color mix in %s paint and portable JSON', type => {
+    const authored: GradientFill = { type, stops: [{ offset: 1, color: '#ffffff' }, { offset: 0, color: '#000000', midpoint: .25 }] }
+    const offset = type === 'reflected' ? .625 : .25
+    const paint = gradientStops(authored)
+    expect(paint).toContainEqual({ offset, color: 'rgba(128,128,128,1)' })
+    expect(sampleGradientColor(paint, offset)).toBe('rgba(128,128,128,1)')
+    const added = addGradientStop(authored, .25)
+    expect(added.stops[2]).toEqual({ offset: .25, color: '#808080' })
+    expect(authored.stops).toHaveLength(2)
+    const layer = newSplineLayerFromData(createCircleSpline({ radius: 40 }))
+    layer.style = { fill: { type: 'gradient', gradient: added } }
+    expect(parseSceneJson(JSON.stringify({ ...emptyScene(), layers: [layer] })).layers[0].style?.fill?.gradient).toEqual(added)
   })
   it('uses repeating image paint for Pattern and preserves placement across None', () => {
     const fill = withSplineFillChoice(undefined, 'pattern')

@@ -75,7 +75,8 @@ function sceneName(history: HistoryState, value: string, except?: string): strin
  * has never seen become available by reference. Known asset revisions stay
  * local, including earlier Undo states. Standalone 3D records follow the
  * current project snapshot, so a stale 2D scene cannot replace them.
- * An optional playhead captures the departing position; new scenes start at zero. */
+ * New scenes start at zero with the default background and inherit dimensions
+ * and timing. An optional playhead captures the departing position. */
 export function activateProject2DScene(history: HistoryState, id: string,
   { name, playhead }: { name?: string; playhead?: Project2DPlayhead } = {}): HistoryState {
   const activeId = history.workspace2D?.activeId ?? INITIAL_2D_SCENE_ID
@@ -86,9 +87,11 @@ export function activateProject2DScene(history: HistoryState, id: string,
   let target = entries.find(entry => entry.id === id)?.history
   if (name !== undefined) {
     if (entries.length >= MAX_PROJECT_2D_SCENES || entries.some(entry => entry.id === id)) throw new Error('Cannot add another 2D scene to this project.')
-    const composition = { ...active.composition, id: sceneName(history, name) }
-    const timeline = { ...newTimeline(), durationMs: composition.durationMs }
-    target = initHistory({ ...emptyScene(), composition, timelines: [timeline], assets: active.assets, assetCollections: active.assetCollections, projectModelScenes: active.projectModelScenes })
+    const fresh = emptyScene()
+    const { width, height, frameRate, durationMs } = active.composition
+    const composition = { ...fresh.composition, id: sceneName(history, name), width, height, frameRate, durationMs }
+    const timeline = { ...newTimeline(), durationMs }
+    target = initHistory({ ...fresh, composition, timelines: [timeline], assets: active.assets, assetCollections: active.assetCollections, projectModelScenes: active.projectModelScenes })
   }
   if (!target) throw new Error('The 2D scene no longer exists.')
 

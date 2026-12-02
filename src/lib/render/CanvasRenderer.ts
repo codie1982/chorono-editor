@@ -167,7 +167,7 @@ export class CanvasRenderer {
     const paint = new PaintFrame(layers.length, layerIndex, l => rendererRegistry.find(l),
       options.optimizePaint !== false && safeCaller && validArea ? area : null, selected,
       effect => effectRegistry.get(effect.type)?.alphaSafe === true)
-    const lod = options.lod && !scene.layers.some(l=>l.surfaceInk2d?.enabled||l.strand2d?.enabled) && !scene.composition.depth25d?.enabled && safeCaller && validArea ? new GroupLodFrame(sourceScene, layerIndex, overrides, timeMs,
+    const lod = options.lod && !scene.layers.some(l=>l.surfaceInk2d?.enabled||l.surfaceMask2d?.enabled||l.strand2d?.enabled) && !scene.composition.depth25d?.enabled && safeCaller && validArea ? new GroupLodFrame(sourceScene, layerIndex, overrides, timeMs,
       new Set([...Array.from(options.selectedLayerIds ?? []), ...(selectedLayerId ? [selectedLayerId] : [])]),
       rendererRegistry, this.lodCache, options.lod, area, paint) : undefined
     let completed = false
@@ -330,7 +330,7 @@ export class CanvasRenderer {
       if (plugin) {
         const hasEffectsChain = (layer.effectsChain?.filter(e => e.enabled).length ?? 0) > 0
         const hasMasks        = (layer.masks?.length ?? 0) > 0
-        const needsOffscreen  = hasEffectsChain || hasMasks || !!(layer.surfaceInk2d?.enabled&&layer.surfaceInk2d.strength)
+        const needsOffscreen  = hasEffectsChain || hasMasks || !!layer.surfaceMask2d?.enabled || !!(layer.surfaceInk2d?.enabled&&layer.surfaceInk2d.strength)
 
         if (needsOffscreen) {
           // ── Offscreen pipeline ───────────────────────────────────────────

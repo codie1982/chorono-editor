@@ -119,6 +119,18 @@ export class SnapEngine {
   resolvePoint(point: Vec2, context: CanvasSnapContext): SnapResult {
     const vertex = this.settings.enabled && this.settings.targets.vertex
       ? nearestSplineVertex(context.splineVertices ?? [], point, this.radiusWorld(context.zoom)) : undefined
+    const radius = this.radiusWorld(context.zoom)
+    let distance = vertex ? Math.hypot(vertex.x - point.x, vertex.y - point.y) : radius
+    let helper: NonNullable<CanvasSnapContext['helperTargets']>[number] | undefined
+    if (this.settings.enabled && this.settings.targets.guides) {
+      for (const target of context.helperTargets ?? []) {
+        const delta = Math.hypot(target.point.x - point.x, target.point.y - point.y)
+        if (delta < distance) { helper = target; distance = delta }
+      }
+    }
+    if (helper) return { snapped: true, point: helper.point, delta: { x: helper.point.x - point.x, y: helper.point.y - point.y },
+      guides: [], candidate: { type: helper.kind === 'tangent' ? 'pathTangent' : 'guide', point: helper.point,
+        priority: 1, label: helper.kind === 'tangent' ? 'Tangent contact' : 'Viewport helper' } }
     if (vertex) return { snapped: true, point: { x: vertex.x, y: vertex.y }, delta: { x: vertex.x - point.x, y: vertex.y - point.y }, guides: [],
       candidate: { type: 'vertex', point: { x: vertex.x, y: vertex.y }, priority: 1, label: 'Spline vertex', sourceLayerId: vertex.layerId, vertex } }
     return this.snapRect({ ...point, width: 0, height: 0 }, context)

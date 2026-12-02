@@ -159,9 +159,30 @@ Native Edit Poly also supports `edit_model3d_poly({layerId,objectId,edit})`.
 After a fresh scene read, pass exactly one version1 request:
 `{kind:'inset-face',mode:'polygon',selectionIds:[faceId],parameters:{distance:0.1}}`,
 `{kind:'target-weld',mode:'vertex',selectionIds:[sourceId,targetId],parameters:{}}`,
-or `{kind:'dissolve-edge',mode:'edge',selectionIds:[edgeId],parameters:{}}`.
+`{kind:'dissolve-edge',mode:'edge',selectionIds:[edgeId],parameters:{}}`, or
+`{kind:'connect-edges',mode:'edge',selectionIds:[edgeA,edgeB],parameters:{}}`.
+Connect accepts two or more distinct logical edges in a compatible planar convex
+quad strip or ring. It splits each selected edge once at its midpoint and creates
+one segment per matched quad. Incident faces share the new vertex and interpolate
+corner UVs independently. Crossing or unmatched selections are rejected.
 Distances are local metres. Inset uses equal planar edge offsets; Weld preserves
 the target ID/coordinate and separate UV corners. Dissolve accepts two coplanar
 faces and rejects UV/material/normal discontinuities. Removed pins/pack targets,
 invalid topology, collisions and budgets reject atomically. Each command is one
 Undo and persists with the Edit Poly recipe. Existing face Extrude remains valid.
+
+Component Edit Poly also offers single-strip `chamfer-edges` on disjoint sharp
+edges in a closed convex mesh, `extrude-boundary` in Edge/Border mode with
+signed local-metre distance and normal or local-axis direction,
+single-face `bevel-face` with signed height (`distance`) and planar `inset`,
+`cap-border` on one complete planar loop and `bridge` for two open edges,
+two equal-arity interior faces or two complete matching boundary loops.
+Bridge uses integer `twist` steps for face and border loops. Get current logical
+IDs and use the published tool schema.
+
+Use `transfer_model3d_mesh({layerId,objectId,edit})` for static native meshes.
+`{kind:'attach-object',sourceId}` consumes the source mesh, preserving its
+evaluated placement, UV and materials as elements of the target.
+`{kind:'detach-element',faceIds}` moves whole connected elements to a new
+object and leaves at least one behind. Both bake evaluated modifier stacks
+and publish a single Undo. Resolve external object bindings first.

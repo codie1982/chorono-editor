@@ -3,12 +3,19 @@ import type { ChronoScene } from '../types'
 import type { CloneForestCommand } from '../clone/CloneForestTypes'
 import type { ArraySettings } from './ArrayTypes'
 
+/** A world-space reflection origin and its UI movement restriction. */
+export interface MirrorAxis { x: number; y: number; axis: 'x' | 'y'; movement: 'x' | 'y' | 'both' }
+
 export interface ArrayForestOptions {
   sourceIds: readonly string[]
   primaryId?: string
   timeMs: number
+  /** Optional scope of duplicated tracks. Displayed pose still uses the composition frame. */
+  timelineIds?: readonly string[]
   settings: ArraySettings
   pivotMode?: 'selectionCenter' | 'active'
+  /** Mirrors reuse the native editable copy and preview pipeline with explicit world transforms. */
+  mirrorAxes?: readonly MirrorAxis[]
 }
 export interface ArrayForestSummary {
   sourceRoots: number; sourceLayers: number; totalOccurrences: number

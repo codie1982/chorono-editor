@@ -1,3 +1,5 @@
+import type { ViewportCalibration, ViewportHelper } from './ViewportMeasurement'
+
 /** Serializable editor reference line in composition pixels, independent of
  * layer transforms, cameras and renderers. `v` fixes x; `h` fixes y. Locking
  * prevents interactive moves, not snapping. Hidden lines do not snap. IDs are
@@ -16,4 +18,6 @@ export interface SceneGuide {
 export interface SceneGuideData {
   version: 1
   guides: SceneGuide[]
+  calibration?: ViewportCalibration
+  helpers?: ViewportHelper[]
 }

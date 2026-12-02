@@ -293,3 +293,9 @@ Bend/Twist, volumetric characters and 3D IK are separate capabilities.
 Basic runtime/SVG refuse active perspective. Web output declares depth-25d and
 v2 spatial-cards-25d; published Player/runtime/SDK versions remain unsupported.
 Inspect actual render_preview frames, validate, and report real export warnings.
+
+### Desktop 2D appearance and measurements
+
+Use `edit_2d_effect_stack` and `edit_2d_masks`, or `layer.editEffect(operation)` and `layer.editMask(operation)`, for row-ID operations. Read ordered source rows first. Reordering or removing a row can be refused when an existing track, expression or binding uses its indexed address. For native geometry modifiers on shapes, splines and 2D meshes, inspect `edit_2d_modifier_stack` capability descriptors and use their supported source types. `assign_layer_image` and `layer.assignImage(assetId)` reuse an existing image asset. Gradient stops expose `offset`, `color`, optional `opacity` and optional `midpoint` through the layer style schema.
+
+Use `measure_2d` or `scene.measure({kind,points,layerId?,timeMs?})` to query composition-space points. A tangent query with a source layer uses one origin point and returns candidate contacts. `edit_viewport_helpers` and `scene.editViewportHelpers(operation)` persist calibration and helper records. `set_spline_dimension` and `layer.setSplineDimension({dimension,value,unit?,segmentId?,timeMs?})` use the viewport unit by default. Segment length uses a stable segment ID.

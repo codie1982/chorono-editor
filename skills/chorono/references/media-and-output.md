@@ -58,7 +58,7 @@ The outer `Layer.transform` remains 2D composition pixels. `model3d.position/rot
 
 The native Modeling Add menu arms mouse creation. Box/Cylinder/Cone use base drag → release → free mouse height → second click; Sphere/Plane and Rectangle/Circle curves use one drag; Ellipse uses two radii. XY/XZ/YZ planes, scene units, numeric completion and Escape cancellation share one local Undo, then one main Apply. Native parametric meshes use source v4, editable meshes/stacks v5, and scenes carrying independent Shape curves v6 (modeling v1 or v2). Shape source is `model3d.shapes` version1; derived lines/cubic snapshots are not ordinary JSON caches. Curves support selection, Inspector, independent Duplicate and portable/raster output. Their initial GLB profile explicitly requires a generated surface; native curves use Classic WebGL2 and are unsupported in Player/runtime/SDK. The Curve3D profile snapshot preserves local controls and displays any increased sampling tolerance; existing sample/collision budgets still apply. See the [creation contract](../../../src/lib/model3d/modeling/creation/README.md).
 
-For structural MCP authoring, discover the actual schemas of `extrude_model3d_face`, `edit_model3d_poly`, `edit_model3d_modifier_stack`, `duplicate_model3d_objects` and `array_model3d_objects`. Native mouse creation/Shape addition has no scripting tool; do not invent one. Get a fresh scene revision/readToken before supported structural edits.
+For structural MCP authoring, discover the actual schemas of `extrude_model3d_face`, `edit_model3d_poly`, `transfer_model3d_mesh`, `edit_model3d_modifier_stack`, `duplicate_model3d_objects` and `array_model3d_objects`. Native mouse creation/Shape addition has no scripting tool; do not invent one. Get a fresh scene revision/readToken before supported structural edits.
 
 Use prepared raster previews/image sequences and portable source. Basic/native runtime and standalone HTML exports reject boxed 3D; SVG reports unsupported-layer warnings. Internal surfaces cap the long side at 2048 pixels in this first slice. A boxed scene can display its active output camera, a chosen scene camera, a movable box camera, or an imported image/video in the same 2D layer. Full rig/IK editing, 3D physics and a separate full 3D workspace remain outside this scope. Native clip playback and scoped private key editing do not imply bone-curve import to the main Timeline.
 
@@ -246,8 +246,9 @@ retain source values with reversed winding; rim charts use boundary arclength.
 
 Bevel settings are `{width,segments}`; defaults are `.05 m` radius and one
 segment. Width is the circular rolling-ball radius, not edge-to-edge distance.
-Segments 1–8 preserve face contacts and add radial junction patches. The first
-profile includes every sharp edge of a closed outward convex planar polyhedron.
+Segments 1–8 preserve face contacts and add radial junction patches. Bevel
+includes every sharp edge of a closed outward convex polyhedron. A simple
+warped quad can be split along its outward supporting diagonal for evaluation.
 Open, concave, coplanar-edge or incompatible corner neighborhoods require
 preparation; excessive width/overlap and budgets reject before source mutation.
 Each output face has independent UV charts; retained faces interpolate existing
@@ -284,12 +285,33 @@ Native Edit Poly also supports `edit_model3d_poly({layerId,objectId,edit})`.
 After a fresh scene read, pass exactly one version1 request:
 `{kind:'inset-face',mode:'polygon',selectionIds:[faceId],parameters:{distance:0.1}}`,
 `{kind:'target-weld',mode:'vertex',selectionIds:[sourceId,targetId],parameters:{}}`,
-or `{kind:'dissolve-edge',mode:'edge',selectionIds:[edgeId],parameters:{}}`.
+`{kind:'dissolve-edge',mode:'edge',selectionIds:[edgeId],parameters:{}}`, or
+`{kind:'connect-edges',mode:'edge',selectionIds:[edgeA,edgeB],parameters:{}}`.
+Connect accepts two or more distinct logical edges in a compatible planar convex
+quad strip or ring. It splits each selected edge once at its midpoint and creates
+one segment per matched quad. Incident faces share the new vertex and interpolate
+corner UVs independently. Crossing or unmatched selections are rejected.
 Distances are local metres. Inset uses equal planar edge offsets; Weld preserves
 the target ID/coordinate and separate UV corners. Dissolve accepts two coplanar
 faces and rejects UV/material/normal discontinuities. Removed pins/pack targets,
 invalid topology, collisions and budgets reject atomically. Each command is one
 Undo and persists with the Edit Poly recipe. Existing face Extrude remains valid.
+
+Component Edit Poly also offers single-strip `chamfer-edges` on disjoint sharp
+edges in a closed convex mesh, `extrude-boundary` in Edge/Border mode with
+signed local-metre distance and normal or local-axis direction,
+single-face `bevel-face` with signed height (`distance`) and planar `inset`,
+`cap-border` on one complete planar loop and `bridge` for two open edges,
+two equal-arity interior faces or two complete matching boundary loops.
+Bridge uses integer `twist` steps for face and border loops. Get current logical
+IDs and use the published tool schema.
+
+Use `transfer_model3d_mesh({layerId,objectId,edit})` for static native meshes.
+`{kind:'attach-object',sourceId}` consumes the source mesh, preserving its
+evaluated placement, UV and materials as elements of the target.
+`{kind:'detach-element',faceIds}` moves whole connected elements to a new
+object and leaves at least one behind. Both bake evaluated modifier stacks
+and publish a single Undo. Resolve external object bindings first.
 
 The native3D stack also accepts `splineExtrude`, `sweep`, `lathe`, `bend`,
 `pathDeform`. Add one row, then update settings using the actual capability

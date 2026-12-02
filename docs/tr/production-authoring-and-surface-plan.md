@@ -32,6 +32,9 @@ Z1 native görsel ve birleşik kabulü `1a3b702b` kaynak commit'inde geçti:
 D2 deforme UV izi ve D3 fiziksel çökme ayrı geliştirmeler
 olarak kalır. [Kaynak ve kabul profili](contact-motion2d.md).
 
+**v0.6.0 çalışma ağacı:** D2'nin düz Mesh2D için zamanlı UV maskesi profili
+[Mesh2D dinamik yüzey maskesi](mesh-skin2d.md#mesh2d-dinamik-yüzey-maskesi) kaydında açıklanır.
+
 **Bağımsız Texture Mode.** `codex/editor-v0.6.2` tabanından açılan Texture
 çalışma ağacında pano (katman/kare/belge) ve seçili piksel dönüşümlerinin
 ardından Lasso, Magic Wand ve Flood Fill uygulandı. Lasso örnekleme, 2D

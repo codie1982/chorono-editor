@@ -12,6 +12,7 @@ import { ModifierActionIcon } from './ModifierActionIcon'
 import { ModifierSettingsForm } from './ModifierSettingsForm'
 import { ModifierSourceSettings } from './ModifierSourceSettings'
 
+const rowDragType = 'application/x-chorono-modifier-row'
 const iconButton = 'flex min-h-8 min-w-8 items-center justify-center rounded text-gray-300 hover:bg-gray-700 focus-visible:outline focus-visible:outline-orange-300 disabled:opacity-30'
 type Draft = { base: ModifierRecord; patch: Readonly<Record<string, unknown>> }
 
@@ -119,17 +120,28 @@ export default function ModifierStackPanel(props: GeometryEditPanelProps & { lay
     {status && <p role="status" className="text-gray-300">{status}</p>}
     <div ref={list} role="region" tabIndex={0} className="space-y-1 overflow-y-auto overscroll-contain rounded border border-gray-700 bg-gray-950/40 p-2 focus-visible:outline focus-visible:outline-orange-300"
       style={{ maxHeight: 'min(18rem, 35vh)' }} aria-label="Ordered modifiers">
-      <button type="button" onClick={() => setSelected('source')} aria-pressed={selected === 'source'} className={`min-h-9 w-full rounded border px-2.5 py-1.5 text-left ${selected === 'source' ? 'border-orange-400/60 bg-orange-500/10' : 'border-gray-700 bg-gray-800'}`}>
+      <button type="button" onClick={() => { setSelected('source'); props.onQuickSelect?.(undefined) }} aria-pressed={selected === 'source'} className={`min-h-9 w-full rounded border px-2.5 py-1.5 text-left ${selected === 'source' ? 'border-orange-400/60 bg-orange-500/10' : 'border-gray-700 bg-gray-800'}`}>
         Source · {stack.source.kind === 'shape' ? stack.source.sources.length > 1 ? `Union (${stack.source.sources.length})` : 'Basic Shape' : stack.source.kind === 'spline' ? 'Spline' : '2D Mesh'}
       </button>
       {stack.modifiers.map((record, index) => {
         const descriptor = geometryModifierRegistry.get(record.type).descriptor, dirty = record.id in patches, rowDisabled=disabled||!!descriptor.spatial25d&&props.viewportProjection!=='perspective'
-        return <div key={record.id} data-modifier-id={record.id} className={`flex flex-wrap items-center gap-0.5 rounded border ${selected === record.id ? 'border-orange-400/60 bg-orange-500/10' : 'border-gray-700 bg-gray-800'}`}>
+        return <div key={record.id} data-modifier-id={record.id}
+          onDragOver={event => { if (!rowDisabled && event.dataTransfer.types.includes(rowDragType)) event.preventDefault() }}
+          onDrop={event => {
+            event.preventDefault()
+            const id = event.dataTransfer.getData(rowDragType)
+            const from = stack.modifiers.findIndex(item => item.id === id)
+            if (!rowDisabled && from >= 0 && from !== index)
+              run(() => makeMoveModifierCmd(props.getScene(), layer.id, id, index - from), 'Modifier moved.')
+          }} className={`flex flex-wrap items-center gap-0.5 rounded border ${selected === record.id ? 'border-orange-400/60 bg-orange-500/10' : 'border-gray-700 bg-gray-800'}`}>
           <label title={record.enabled ? 'Disable modifier' : 'Enable modifier'} className="flex min-h-9 min-w-8 items-center justify-center">
             <input type="checkbox" aria-label={`Enable ${descriptor.label} ${index + 1}`} checked={record.enabled} disabled={rowDisabled}
               className="accent-orange-400" onChange={e => run(() => makeToggleModifierCmd(props.getScene(), layer.id, record.id, e.currentTarget.checked), 'Modifier state updated.')} />
           </label>
-          <button type="button" aria-pressed={selected === record.id} onClick={() => setSelected(record.id)} className={`min-h-9 min-w-16 flex-1 px-1 py-1.5 text-left focus-visible:outline focus-visible:outline-orange-300 ${record.enabled ? '' : 'text-gray-400'}`}>
+          <button type="button" aria-pressed={selected === record.id} draggable={!rowDisabled} onDragStart={event => {
+            event.dataTransfer.setData(rowDragType, record.id)
+            event.dataTransfer.effectAllowed = 'move'
+          }} onClick={() => { setSelected(record.id); props.onQuickSelect?.({ kind: 'geometry', id: record.id }) }} className={`min-h-9 min-w-16 flex-1 px-1 py-1.5 text-left focus-visible:outline focus-visible:outline-orange-300 ${record.enabled ? '' : 'text-gray-400'}`}>
             <span className="mr-1 text-gray-500">{index + 1}.</span>{descriptor.label}{dirty ? ' •' : ''}{!record.enabled ? ' · Off' : ''}
           </button>
           <div className="ml-auto flex items-center">

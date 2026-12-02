@@ -16,6 +16,7 @@
     "spatial-cards-25d": "Tilted 2D cards and animated optical camera (schema v2)",
     "foot-contact-2d": "Explicit planar foot stance and bounded pelvis compensation",
     "surface-ink-2d": "Receiver-owned planar contact coverage mask",
+    "mesh-surface-mask-2d": "Solver-free sparse Mesh2D UV coverage bake",
     "bone-strands-2d": "Deterministic planar bone and skin spring strands",
     "vertex-depth-25d": "Fixed-topology XYZ mesh and deferred spatial Bend/Twist"
   },
@@ -40,6 +41,7 @@
           "spatial-cards-25d": "unsupported",
           "foot-contact-2d": "unsupported",
           "surface-ink-2d": "unsupported",
+          "mesh-surface-mask-2d": "unsupported",
           "bone-strands-2d": "unsupported",
           "vertex-depth-25d": "unsupported"
         },
@@ -59,6 +61,7 @@
           "spatial-cards-25d": "unsupported",
           "foot-contact-2d": "unsupported",
           "surface-ink-2d": "unsupported",
+          "mesh-surface-mask-2d": "unsupported",
           "bone-strands-2d": "unsupported",
           "vertex-depth-25d": "unsupported"
         }
@@ -84,6 +87,7 @@
           "spatial-cards-25d": "unsupported",
           "foot-contact-2d": "unsupported",
           "surface-ink-2d": "unsupported",
+          "mesh-surface-mask-2d": "unsupported",
           "bone-strands-2d": "unsupported",
           "vertex-depth-25d": "unsupported"
         },
@@ -103,6 +107,7 @@
           "spatial-cards-25d": "unsupported",
           "foot-contact-2d": "unsupported",
           "surface-ink-2d": "unsupported",
+          "mesh-surface-mask-2d": "unsupported",
           "bone-strands-2d": "unsupported",
           "vertex-depth-25d": "unsupported"
         }
@@ -128,6 +133,7 @@
           "spatial-cards-25d": "unsupported",
           "foot-contact-2d": "unsupported",
           "surface-ink-2d": "unsupported",
+          "mesh-surface-mask-2d": "unsupported",
           "bone-strands-2d": "unsupported",
           "vertex-depth-25d": "unsupported"
         }
@@ -153,6 +159,7 @@
           "spatial-cards-25d": "unsupported",
           "foot-contact-2d": "unsupported",
           "surface-ink-2d": "unsupported",
+          "mesh-surface-mask-2d": "unsupported",
           "bone-strands-2d": "unsupported",
           "vertex-depth-25d": "unsupported"
         }
@@ -178,6 +185,7 @@
           "spatial-cards-25d": "unsupported",
           "foot-contact-2d": "unsupported",
           "surface-ink-2d": "unsupported",
+          "mesh-surface-mask-2d": "unsupported",
           "bone-strands-2d": "unsupported",
           "vertex-depth-25d": "unsupported"
         }

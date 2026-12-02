@@ -61,12 +61,13 @@ const TYPE_BADGES: Record<AssetType, { bg: string; fg: string; icon: string }> =
   spriteSheet: { bg: 'bg-teal-900/50',    fg: 'text-teal-300',    icon: '⊞' },
   gif:         { bg: 'bg-pink-900/50',    fg: 'text-pink-300',    icon: '⟳' },
   meshDeformation: { bg: 'bg-cyan-900/50', fg: 'text-cyan-300', icon: '⌁' },
+  meshSurfaceMask: { bg: 'bg-blue-950', fg: 'text-blue-300', icon: 'UV' },
   particlePlayback: { bg: 'bg-blue-950', fg: 'text-blue-300', icon: '◌' },
 }
 
 const MEDIA_FILTERS: Record<string, readonly Asset['type'][]> = {
   Images: ['image', 'svg', 'gif', 'spriteSheet'], Videos: ['video'], Audio: ['audio'],
-  Models: ['model3d'], Fonts: ['font'], Other: ['lottie', 'meshDeformation'],
+  Models: ['model3d'], Fonts: ['font'], Other: ['lottie', 'meshDeformation', 'meshSurfaceMask'],
 }
 
 /** Browse assets used by the document or jump to the wider folder library. */
@@ -275,6 +276,9 @@ export default function AssetsPanel({ scene, editor, onSelectLayer, onImportFile
         {visibleAssets.slice(index * 2, index * 2 + 2).map(a => {
           const refCount = assetIndex.getRefCount(a.id)
           const badge    = TYPE_BADGES[a.type]
+          const dropHelp = desktop && a.type === 'image'
+            ? 'Drag onto an object to assign or onto empty canvas to add'
+            : 'Drag onto a 2D mesh to assign'
           return (
             <div
               key={a.id}
@@ -282,7 +286,7 @@ export default function AssetsPanel({ scene, editor, onSelectLayer, onImportFile
               draggable={isTextureAsset(a)}
               onDragStart={event => startTextureDrag(event, a)}
               onDoubleClick={() => { if (isTextureAsset(a)) onEditTexture?.(a) }}
-              title={isTextureAsset(a) ? (onEditTexture ? 'Double-click to edit · Drag onto a 2D mesh to assign' : 'Drag onto a 2D mesh to assign its texture') : undefined}
+              title={isTextureAsset(a) ? (onEditTexture ? `Double-click to edit · ${dropHelp}` : dropHelp) : undefined}
               className="border border-gray-700 rounded overflow-hidden bg-gray-900/50 group hover:border-blue-500/60 transition-colors"
               onContextMenu={(e) => {
                 e.preventDefault()

@@ -20,6 +20,17 @@ regular browser and 3D material-slot editor keep the existing overlay host.
 Model UV and material context belong to the material-slot editor opened
 through **Edit Texture** in 3D Modeling.
 
+An editable 2D layer opens its assigned static image directly on viewport
+double-click. Quick Appearance and Properties share **Assign Image** and
+**New Image**. Dropping a static source over an editable layer assigns the
+asset ID to its native image slot. Drop over empty canvas to insert a layer.
+A new image opens a size dialog in Texture Mode and remains a draft until
+**Apply & return** registers and assigns it. Opening an assigned image
+shows the originating layer and its active sharing count in the scene.
+Apply updates the same asset ID and returns to 2D. Image placement, UVs and
+transforms are owned by each layer. Native static resolution is used up to
+4096 pixels per side, subject to the existing render memory budgets.
+
 After packaging the desktop renderer, run
 `npm run desktop:smoke -- --texture-home --screenshot` to exercise the texture library
 using a temporary editor profile.

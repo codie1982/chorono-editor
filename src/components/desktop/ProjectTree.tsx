@@ -38,11 +38,13 @@ export function ProjectTree({ projects, scene, sceneActions, scenes2D, onImport,
   const [selectedKey, setSelectedKey] = useState<string>()
   const [folderRequest, setFolderRequest] = useState<FolderRequest>()
   const picker = useRef<HTMLInputElement>(null)
+  const rawButton = useRef<HTMLButtonElement>(null)
   const pickerDestination = useRef<string>(undefined)
   const [clipboard, setClipboard] = useState<{ projectKey: string; source: string; kind: 'copy' | 'move' }>()
   const [dropPath, setDropPath] = useState<string>()
   const [expanded, setExpanded] = useState(new Set(['2d-mode', '3d-mode', '2d-scenes', '3d-scenes', 'content', 'assets']))
   const tree = useMemo(() => projectTreeRows(scene, projects.tree, scenes2D.scenes), [scene.projectModelScenes, scene.assets, projects.tree, scenes2D.scenes])
+  const raw = tree[0]?.children?.find(node => node.file?.path === 'assets/raw')
   const projectKey = projects.project?.key
   const clip = clipboard?.projectKey === projectKey ? clipboard : undefined
   const canManage = !sceneActions.disabled && !projects.busy
@@ -57,6 +59,18 @@ export function ProjectTree({ projects, scene, sceneActions, scenes2D, onImport,
 
   /** Reveal a successful transfer's destination without collapsing other folders. */
   const expandFolder = (key: string) => setExpanded(previous => new Set(Array.from(previous).concat(key)))
+
+  /** Reveal the shared Raw folder even when the tree is scrolled or filtered. */
+  const showRaw = () => {
+    if (!raw) return
+    setSearch('')
+    setSelectedKey(raw.key)
+    setExpanded(previous => new Set(Array.from(previous).concat('assets', raw.key)))
+    requestAnimationFrame(() => {
+      rawButton.current?.focus({ preventScroll: true })
+      rawButton.current?.scrollIntoView({ block: 'nearest' })
+    })
+  }
 
   /** Resolve against the live tree so rename, Undo and file refresh cannot
    * leave footer commands pointing at an obsolete entry. */
@@ -179,6 +193,7 @@ export function ProjectTree({ projects, scene, sceneActions, scenes2D, onImport,
   const rows = (nodes: ProjectTreeRow[], level = 0) => <ul aria-label={level ? undefined : 'Project files'}>
     {nodes.map(node => {
       const isScene = !!node.sceneId && !node.group
+      const folderRow = !!node.children && !isScene
       const actions = node.scene2D ? scenes2D : sceneActions
       const open = expanded.has(node.key) || !!query
       const current = node.active || (!!active3D && !node.scene2D && isScene && active3D === node.sceneId)
@@ -193,11 +208,11 @@ export function ProjectTree({ projects, scene, sceneActions, scenes2D, onImport,
       const draggable = !!projectKey && canManage && (!!entryPath || !!onImport && !!file && canDragProjectAsset(file) ||
         !!onPlaceMedia && canPlaceProjectMedia(node.asset))
       return <li key={node.key}>
-        <div className="desktop-project-node" style={{ paddingInlineStart: 5 + level * 13 }}>
+        <div className="desktop-project-node" style={{ paddingInlineStart: 5 + level * 16 }}>
           {isScene && node.children ? <button type="button" className="desktop-project-disclosure" aria-label={`${open ? 'Collapse' : 'Expand'} ${node.name}`}
             aria-expanded={open} disabled={!!query} onClick={() => toggle(node.key)}><WelcomeIcon name="chevron" size={12} /></button>
-            : <span className="desktop-project-disclosure-spacer" aria-hidden="true" />}
-          <button type="button" className="desktop-project-tree-row" aria-expanded={node.children && !isScene ? open : undefined}
+            : !folderRow && <span className="desktop-project-disclosure-spacer" aria-hidden="true" />}
+          <button type="button" ref={node.key === raw?.key ? rawButton : undefined} className="desktop-project-tree-row" aria-expanded={node.children && !isScene ? open : undefined}
             aria-pressed={isScene || !node.children ? selectedKey === node.key : undefined}
             data-project-cut={clip?.kind === 'move' && clip.source === file?.path || undefined}
             data-project-drop-target={!!folderPath && dropPath === folderPath || undefined}
@@ -283,7 +298,7 @@ export function ProjectTree({ projects, scene, sceneActions, scenes2D, onImport,
             } : undefined}
             onDrop={folderPath && canManage ? event => { void dropFile(event, folderPath) } : undefined}
             title={node.sceneSource?.path ?? file?.path ?? (isScene ? 'Double-click or Enter to open · F2 to rename' : openTexture ? 'Open in Texture Edit' : node.name)}>
-            {!isScene && node.children && <span className="desktop-project-chevron" aria-hidden="true"><WelcomeIcon name="chevron" size={12} /></span>}
+            {folderRow && <span className="desktop-project-chevron" aria-hidden="true"><WelcomeIcon name="chevron" size={12} /></span>}
             <span className="desktop-project-icon" data-icon={icon}><WelcomeIcon name={icon} size={15} /></span>
             <span className="desktop-project-label">{node.name}</span>
             {(node.key === '2d-scenes' || node.key === '3d-scenes') &&
@@ -300,6 +315,7 @@ export function ProjectTree({ projects, scene, sceneActions, scenes2D, onImport,
     <header className="desktop-project-tree-title" onContextMenu={event => { setMenuRoot(true); menu.open(event) }}>
       <WelcomeIcon name="assets" size={16} />
       <strong title={projects.project?.folder}>{projects.project?.name ?? scene.composition.id ?? 'Project'}</strong>
+      {raw && <button type="button" className="desktop-project-button" aria-label="Open Raw folder" onClick={showRaw}>Raw</button>}
       <button type="button" className="desktop-menu-trigger" aria-label="Project actions" aria-haspopup="menu"
         onClick={event => { setMenuRoot(true); menu.open(contextMenuAnchor(event.currentTarget)) }}><WelcomeIcon name="more" size={16} /></button>
       {onClose && <button type="button" className="desktop-menu-trigger" aria-label="Close Project" onClick={onClose}>×</button>}

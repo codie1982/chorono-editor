@@ -15,6 +15,7 @@ const guides: Partial<Record<DocumentationTopic, string>> = {
   'editor/3d': 'Choose 3D Modeling → New 3D viewport, or open a GLB or embedded glTF. Apply edits and save the project from File.',
   'editor/3d#use-3d-inside-a-2d-composition': 'Import new 3D content in 3D Modeling. To edit an existing boxed 3D layer, double-click it in 2D Graphics. Use Properties → 3D box picture to select a camera, image or video.',
   'editor/3d/modeling': 'Add a primitive, then select it in Scene Explorer or the viewport. Use Inspector for exact transforms and Viewport settings to split the view.',
+  'editor/3d/modeling#select-mesh-components': 'In Edit Mesh, use Grow Selection, Shrink Selection or Invert Selection. In Vertex mode, select edges or faces by vertex with Any or All matching. In Face mode, select faces by angle. Toggle Ignore Backfacing independently of X-Ray selection.',
   'editor/3d/modeling#set-up-cameras-and-lights': 'Add a Camera or Light from the viewport. Use Viewport settings → Use view for output to frame the shot, or choose a camera in Render.',
   'editor/3d/uv': 'Select a primitive or imported mesh and choose a UV channel. Select faces, preview a projection or unwrap, then apply it in UV Layout.',
   'editor/3d/uv#check-and-pack-the-layout': 'Check overlap, stretch and texel density in UV Quality. In Pack UV Islands, choose tiles and padding, then preview the pack before applying it.',
@@ -48,7 +49,10 @@ export function DesktopHelperDocs({ open, onClose }: { open: boolean; onClose():
   }, [open])
   useEffect(() => { if (open && !detached) field.current?.focus() }, [open, detached])
   const keywords = query.trim().toLowerCase().split(/\s+/)
-  const matches = catalog.filter(([id, title]) => keywords.every(term => `${title} ${id}`.toLowerCase().includes(term)))
+  const matches = catalog.filter(([id, title]) => {
+    const searchable = `${title} ${id} ${guides[id] ?? ''}`.toLowerCase()
+    return keywords.every(term => searchable.includes(term))
+  })
   const content = <div className="desktop-helper-content">
     <label className="sr-only" htmlFor="helper-docs-search">Search Helper Docs</label>
     <input ref={field} id="helper-docs-search" type="search" value={query} onChange={event => setQuery(event.target.value)}

@@ -16,6 +16,7 @@ import type { ProjectModelAssetGroup } from '@/lib/model3d/source/projectModelSc
 import { reportImportResult } from './import/reportImportResult'
 
 type ImportPort = Pick<ImportManager, 'importFile' | 'importFileAs' | 'importUrl' | 'importClipboardItem' | 'preflight' | 'canImport'>
+interface PaintImageImportTarget { assetId?: string; expected?: string }
 type FileImportOptions = Pick<BaseImportOptions, 'viewportDrop' | 'timelineId' | 'startMs'> & Pick<LottieImportOptions, 'dotLottieAnimationId'>
 export interface UseImportOptions {
   dispatchCommand: (command: EditorCommand) => void
@@ -41,7 +42,7 @@ export interface UseImportReturn {
   importFile: (file: File, options?: FileImportOptions) => Promise<ImportResult | null>
   importProjectModel: (file: File, sceneName?: string) => Promise<ImportResult | null>
   importProjectSceneAsset: (file: File, sceneId: string, group: ProjectModelAssetGroup) => Promise<boolean>
-  importPaintImage: (file: File, layerId?: string) => Promise<ImportResult | null>
+  importPaintImage: (file: File, layerId?: string, target?: PaintImageImportTarget) => Promise<ImportResult | null>
   importFiles: (files: FileList | File[]) => Promise<ImportResult[]>
   importUrl: (url: string) => Promise<ImportResult | null>
   importFromClipboard: () => Promise<ImportResult | null>
@@ -170,10 +171,10 @@ export function useImport(options: UseImportOptions): UseImportReturn {
 
   /** Reuse bounded static-image probing, URL leases and document cancellation;
    * only the final transaction differs from ordinary image-layer insertion. */
-  const importPaintImage = useCallback((file: File, layerId?: string) => run<ImportResult | null>(file.name, null, async (op, port) => {
+  const importPaintImage = useCallback((file: File, layerId?: string, target?: PaintImageImportTarget) => run<ImportResult | null>(file.name, null, async (op, port) => {
     const source = optionsRef.current.getScene?.()
     if (!source) throw new Error('Image paint import requires the current scene host.')
-    const expected = imagePaintTargetSignature(source, layerId)
+    const expected = target?.expected ?? imagePaintTargetSignature(source, layerId)
     const result = await port.importFile(file, {}, op.report, { signal: op.signal })
     try {
       if (!op.isCurrent()) return null
@@ -181,8 +182,11 @@ export function useImport(options: UseImportOptions): UseImportReturn {
       if (error) throw new Error(error.message)
       const asset = result.assets.length === 1 ? result.assets[0] : undefined
       if (!asset || asset.type !== 'image') throw new Error('Choose a static PNG, JPEG, WebP or AVIF image.')
-      optionsRef.current.dispatchCommand(makeImportImagePaintCmd(asset, expected, layerId))
-      if (op.isCurrent()) toast.success(`Image paint imported: ${file.name}`)
+      if (optionsRef.current.canWriteProjectAssets?.() === false) throw new Error('Finish the active draft or gesture before assigning the image.')
+      const known = target?.assetId ? optionsRef.current.getScene?.().assets.find(item => item.id === target.assetId) : undefined
+      const adopted = known ?? (target?.assetId ? { ...asset, id: target.assetId } : asset)
+      optionsRef.current.dispatchCommand(makeImportImagePaintCmd(adopted, expected, layerId))
+      if (op.isCurrent()) toast.success(`Image assigned: ${file.name}`)
       return result
     } finally { releaseImportSources(result) }
   }), [run])

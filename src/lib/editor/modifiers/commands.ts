@@ -19,7 +19,7 @@ function editable(scene: ChronoScene, id: string): Layer {
   const layer = scene.layers.find(item => item.id === id)
   if (!layer || layer.locked || layer.frozen || layer.hidden || layer.instanceOf || layer.booleanResultFor || layer.booleanOperation)
     throw new Error('Select an unlocked independent geometry source.')
-  assertLayerAncestors(scene, layer)
+  assertLayerAncestors(scene, layer, { editable: true })
   const reason = modifierGeometryDriverReason(scene, layer)
   if (reason) throw new Error(reason)
   return layer
@@ -130,11 +130,14 @@ export function makeRemoveModifierCmd(scene: ChronoScene, layerId: string, id: s
 }
 /** Ordered move uses the same evaluator as settings/render/output. No silent
  * source-type adaptation or automatic target remapping is performed. */
-export function makeMoveModifierCmd(scene: ChronoScene, layerId: string, id: string, direction: -1 | 1): EditorCommand {
+export function makeMoveModifierCmd(scene: ChronoScene, layerId: string, id: string, direction: number): EditorCommand {
   const layer = editable(scene, layerId), stack = modifierStackService.stackFor(layer)
   const index = stack.modifiers.findIndex(item => item.id === id), next = index + direction
-  if (index < 0 || next < 0 || next >= stack.modifiers.length) throw new Error('Modifier cannot move past the stack boundary.')
-  const modifiers = [...stack.modifiers]; [modifiers[index], modifiers[next]] = [modifiers[next], modifiers[index]]
+  if (index < 0 || !Number.isInteger(direction) || direction === 0 || next < 0 || next >= stack.modifiers.length)
+    throw new Error('Modifier cannot move past the stack boundary.')
+  const modifiers = [...stack.modifiers]
+  const [moved] = modifiers.splice(index, 1)
+  modifiers.splice(next, 0, moved)
   return replace(scene, layer, { ...stack, modifiers }, 'Reorder modifiers')
 }
 /** Explicitly collapse a validated stack to ordinary editable geometry. */

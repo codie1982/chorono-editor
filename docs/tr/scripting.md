@@ -168,3 +168,35 @@ Katman `z/tiltXDeg/tiltYDeg`, kamera `cameraZ/cameraX/cameraY` ve
 anahtarlanır. `depth25d`/`camera25d` planar `transform` alanından ayrıdır;
 `transform.z` yoktur. Mevcut kamera grubu XY/TRS alanları optik değildir.
 [Kullanım, sürüm geçişi, örnek ve açık sınırlar](depth25d.md).
+
+## Masaüstü 2D araçları
+
+MCP yazma komutlarından önce `get_scene` ile güncel `expectedRevision` ve `readToken` alın. `get_capabilities({toolName})` komutun güncel şemasını verir. QuickJS örneğindeki `hero`, `guide`, `mask` ve `assetId` mevcut sahne referanslarıdır.
+
+```javascript
+hero.followPath(guide.id, { seedIfEmpty: true, timelineId: "main" });
+hero.editEffect({ kind: "add", id: "soften", type: "blur", params: { radius: 6 } });
+hero.editMask({ kind: "add", id: "cutout", maskLayerId: mask.id, mode: "subtract" });
+hero.assignImage(assetId);
+const copies = scene.array([hero.id], { pattern: "path", pathLayerId: guide.id, count: 4, orientation: "normal" });
+const mirrored = scene.mirror([hero.id], [{ axis: "x", x: 240, y: 0 }]);
+const result = scene.measure({ kind: "distance", points: [{ x: 0, y: 0 }, { x: 30, y: 40 }] });
+```
+
+| İşlem | MCP | QuickJS |
+| --- | --- | --- |
+| Motion Path bağla | `assign_motion_path` | `layer.followPath(pathId, options)` |
+| Görüntü efekti ve siluet maskesi | `edit_2d_effect_stack`, `edit_2d_masks` | `layer.editEffect(operation)`, `layer.editMask(operation)` |
+| Geometri modifier | `edit_2d_modifier_stack` | `layer.geometry2d('edit_2d_modifier_stack', settings)` |
+| Çoklu Clone, Array, Mirror | `clone_layers`, `array_layer`, `mirror_layers` | `scene.cloneLayers(ids, options)`, `scene.array(ids, layout, options)`, `scene.mirror(ids, axes, options)` |
+| Image ve gradient | `assign_layer_image`, `replace_layer_fields` | `layer.assignImage(assetId)`, `layer.patch({style: ...})` |
+| Ölçüm ve yardımcı nesneler | `measure_2d`, `edit_viewport_helpers` | `scene.measure(query)`, `scene.editViewportHelpers(operation)` |
+| Spline boyutu | `set_spline_dimension` | `layer.setSplineDimension({dimension, value, unit?, segmentId?, timeMs?})` |
+
+Motion Path tekrar bağlanırken mevcut progress keyframe’leri ve belirtilmeyen ayarlar korunur. `seedIfEmpty` yalnızca belirtilen veya varsayılan timeline’da boş progress kanalını doldurur. Efekt ve maskeler kalıcı satır kimliği kullanır. Mevcut indeks tabanlı animasyon adreslerini kaydıracak yığın düzenlemeleri hata verir. Geometri modifier komutları Basic Shape, Spline ve Mesh2D üzerinde kaynağa uygun modifier’ları gösterir.
+
+Path Array’in varsayılan `count` değeri yeni kopyaları sayar. Linear ve Radial’da sayı kaynağı içerir. Grid’de toplam `columns × rows` yerleşim vardır. `sourcePolicy` bu varsayılanı değiştirir. Path yönü `fixed`, `tangent` veya `normal` olabilir. Çoklu seçim komutları varsayılan olarak tüm timeline’ları kopyalar. `timelineIds` bu kapsamı daraltır. `timeMs` yerleşim hesabında kompozisyon zamanıdır. Mirror’da `x` düşey doğru üzerinden X koordinatını, `y` yatay doğru üzerinden Y koordinatını yansıtır.
+
+Image ataması mevcut ve paylaşılabilir asset kimliği kullanır. Gradient duraklarının `offset` değeri 0–1, `opacity` değeri 0–100 ve isteğe bağlı `midpoint` değeri 0 ile 1 arasındadır. MCP’de `replace_layer_fields` iç içe kayıtları bütün olarak değiştirir. Aynı `style` içindeki diğer alanları gönderdiğiniz kayda dahil edin.
+
+Yardımcı nesne noktaları kompozisyon pikseliyle saklanır. Kalibrasyon fiziksel inç başına piksel cinsindendir ve ölçüm çıktısı piksel ile seçilen px/cm/in değerini verir. Tek noktalı teğet sorgusu hedef katman kimliğiyle birlikte kullanılır. Spline ölçüsü ayarlarken `segmentLength` sabit segment kimliği ister. Yay uzunluğu mevcut Bézier toleransını kullanır. Dekoratif yuvarlatılmış köşelerin tek eksende ölçeklenmesi eğriyi düzenlenebilir geometriye dönüştürür.

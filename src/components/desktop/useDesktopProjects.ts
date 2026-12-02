@@ -146,7 +146,8 @@ export function useDesktopProjects({ scene, documentSignal, getRevision, getHist
       const { name, custom } = settings
       const revision = getRevision()
       if (!settings.copy) {
-        const initial = createWelcomeProject({ ...settings, name: name.trim() })
+        // The scene factory needs a name before the desktop store names the folder and first scene.
+        const initial = createWelcomeProject({ ...settings, name: name.trim() || 'Untitled Project' })
         await open(await api.create({ name, custom, scene: JSON.stringify(initial) }), revision, 'created')
         return
       }

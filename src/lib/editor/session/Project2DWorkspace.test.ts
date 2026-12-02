@@ -63,6 +63,24 @@ it('isolates timelines and both Undo/Redo stacks across switching and portable r
   } finally { output.release() }
 })
 
+it('starts a new viewport with a white background and restores the previous scene appearance on return', () => {
+  const source = emptyScene()
+  const image = { version: 1 as const, assetId: 'paper' }
+  source.composition = { ...source.composition, width: 960, height: 540, frameRate: 24, durationMs: 2500,
+    backgroundColor: '#234567', backgroundFill: { type: 'image', image }, backgroundInExport: false,
+    audioVolume: .4, audioMuted: true }
+  source.assets = [{ id: 'paper', name: 'Paper', type: 'image', url: 'data:image/png;base64,AA==' }]
+  source.layers = [newRectLayer()]
+  const current = activateProject2DScene(initHistory(source), 'second', { name: 'Fresh' })
+  expect(current.present.composition).toEqual({ ...emptyScene().composition,
+    id: 'Fresh', width: 960, height: 540, frameRate: 24, durationMs: 2500 })
+  expect(current.present.layers).toEqual([])
+  expect(current.present.timelines).toHaveLength(1)
+  expect(current.present.timelines[0].durationMs).toBe(2500)
+  expect(current.present.assets).toBe(source.assets)
+  expect(activateProject2DScene(current, 'main').present.composition).toEqual(source.composition)
+})
+
 it('saves a single scene playhead and resolves a removed timeline by fallback', () => {
   const base = emptyScene()
   const scene = { ...base, timelines: [{ ...newTimeline(), id: 'first' }, { ...newTimeline(), id: 'selected' }] }

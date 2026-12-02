@@ -16,6 +16,7 @@ import { makeTransformMeshGeometryCmd } from '@/lib/editor/modifiers/commands'
 import { nearestSplineVertex } from '@/lib/snap/splineVertexSnap'
 import type { SplineVertexTarget } from '@/lib/snap/SnapCandidate'
 import { constrainAxisDelta } from '@/lib/canvas/math/transformAxes'
+import { resizeCenteredOrigin } from '@/lib/editor/layerTransforms'
 
 type GeometryDrag = Exclude<ActiveDrag, { kind: 'move' | 'rotate' | 'scaleAxis' }>
 interface GeometryPreviewInput {
@@ -154,13 +155,10 @@ export function previewGeometryDrag({ base, drag, event, delta, snap, resolveSna
     }
   }
   const { x: left, y: top } = offsetFor(size)
-  // The custom pivot is authored independently of geometry size. Keep a fixed:
-  // M = T(x+a) R S T(-a); preserving the opposite corner requires only R·S
-  // times its local size shift. Proportional reanchoring would change the
-  // transform at every other key time even though only this pose was edited.
   const shift = Matrix2D.rotation(displayed.rotationDeg).scale(displayed.scaleX, displayed.scaleY).applyToVector({ x: left, y: top })
-  const preview = previewTransform(base, original, displayed, { ...displayed, x: displayed.x + shift.x, y: displayed.y + shift.y },
-    `W ${Math.round(size.width)}   H ${Math.round(size.height)}`)
+  const moved = { ...displayed, x: displayed.x + shift.x, y: displayed.y + shift.y }
+  const transform = resizeCenteredOrigin(base, original, size, moved)
+  const preview = previewTransform(base, original, displayed, transform, `W ${Math.round(size.width)}   H ${Math.round(size.height)}`)
   const next = preview.changes[0]?.next ?? original
   const properties = [...(preview.changes[0]?.changedProperties ?? [])]
   if (size.width !== original.size.width) properties.push('size.width')

@@ -40,7 +40,7 @@ const facade = `
   for (const property of ['pos','opacity','rotation','scale','size','fill','text','cornerRadius','blendMode','name','type']) {
     Object.defineProperty(Layer.prototype, property, { get() { return call('layer.get', this.id, property); }, set(value) { call('layer.set', this.id, property, value); } });
   }
-  for (const method of ['font','stroke','shapeParam','interactive','followPath','configureParticles','key','audioGain','audioFades','moveAudio','trimAudio']) {
+  for (const method of ['font','stroke','shapeParam','interactive','followPath','editEffect','editMask','assignImage', 'setSplineDimension','configureParticles','key','audioGain','audioFades','moveAudio','trimAudio']) {
     Layer.prototype[method] = function(...args) { call('layer.method', this.id, method, ...args); return this; };
   }
   class Timeline {
@@ -83,7 +83,11 @@ const facade = `
     get layers() { return call('scene.layers').map(id => new Layer(id)); },
     remove: layer => call('scene.remove', typeof layer === 'string' ? layer : layer.id),
     clone: (layer, ...args) => call('scene.clone', layer.id, ...args).map(id => new Layer(id)),
-    array: (layer, ...args) => call('scene.array', layer.id, ...args).map(id => new Layer(id)),
+    array: (source, ...args) => call('scene.array', Array.isArray(source) ? source : source.id, ...args).map(id => new Layer(id)),
+    cloneLayers: (...args) => call('scene.cloneLayers', ...args).map(id => new Layer(id)),
+    measure: query => call('scene.measure', query),
+    editViewportHelpers: operation => call('scene.editViewportHelpers', operation),
+    mirror: (...args) => call('scene.mirror', ...args).map(id => new Layer(id)),
     addEmitter: (...args) => new Layer(call('scene.addEmitter', ...args)),
     addPath: (...args) => new Layer(call('scene.addPath', ...args)),
     addSpline: (...args) => { const id = call('scene.addSpline', ...args); return id ? new Layer(id) : null; },
@@ -132,7 +136,7 @@ export async function runSafeScript(code: string, initial: ChronoScene, timeoutM
     const keyframes = scene.timelines.reduce((n, tl) => n + tl.tracks.reduce((m, tr) => m + tr.keyframes.length, 0), 0)
     if (keyframes > LIMITS.keyframes) throw budgetError = new Error('Keyframe limit exceeded')
   } }, line => { if (logs.length < 200 && line.length < 4096) logs.push(line) })
-  const layerMethods = new Set(['geometry2d', 'rig2d', 'get', 'set', 'patch', 'font', 'stroke', 'shapeParam', 'parent', 'interactive', 'followPath', 'configureParticles', 'key', 'audioGain', 'audioFades', 'moveAudio', 'trimAudio', 'splitAudio'])
+  const layerMethods = new Set(['geometry2d', 'rig2d', 'get', 'set', 'patch', 'font', 'stroke', 'shapeParam', 'parent', 'interactive', 'followPath', 'editEffect', 'editMask', 'assignImage', 'setSplineDimension', 'configureParticles', 'key', 'audioGain', 'audioFades', 'moveAudio', 'trimAudio', 'splitAudio'])
   const layerProperties = new Set(['data', 'pos', 'opacity', 'rotation', 'scale', 'size', 'fill', 'text', 'cornerRadius', 'blendMode', 'name', 'type'])
   const sceneCollections = new Set(['assets', 'assetCollections', 'parameters', 'triggers', 'bindings', 'parameterWires', 'stateMachines', 'initialState', 'particlePresets'])
   const timelineMethods = new Set(['set', 'track', 'removeTrack', 'modifier', 'bake', 'key'])
@@ -179,17 +183,19 @@ export async function runSafeScript(code: string, initial: ChronoScene, timeoutM
       else if (op === 'scene.addStateMachine') {
         const machine = api.addStateMachine(...args as [string?])
         value = machine.id
-      } else if (op === 'scene.remove' || op === 'scene.clone' || op === 'scene.array') {
+      } else if (op === 'scene.cloneLayers' || op === 'scene.mirror' || op === 'scene.array') {
+        const operation = op.slice(6) as 'array' | 'cloneLayers' | 'mirror'
+        const source = operation === 'array' && typeof args[0] === 'string' ? api.get(args[0]) : args[0]
+        if (!source || !(source instanceof LayerHandle) && (!Array.isArray(source) || source.some(id => typeof id !== 'string')))
+          throw new Error('Supply an existing layer or a list of layer IDs.')
+        value = (api[operation] as Function)(source, ...args.slice(1)).map((layer: LayerHandle) => layer.id)
+      } else if (op === 'scene.remove' || op === 'scene.clone') {
         const handle = api.get(args[0])
         if (!handle) throw new Error('Layer not found')
         if (op === 'scene.clone') assertCloneBudget(scene, handle.id, args[1] ?? 1)
-        if (op === 'scene.array') {
-          const options = args[1] ?? {}
-          assertCloneBudget(scene, handle.id, options.pattern === 'grid' ? (options.rows ?? 3) * (options.columns ?? 3) : (options.count ?? 10))
-        }
         value = (api[op.slice(6) as 'clone'] as Function)(handle, ...args.slice(1))
         if (Array.isArray(value)) value = value.map((l: LayerHandle) => l.id)
-      } else if (op.startsWith('scene.') && ['add', 'get', 'find', 'addEmitter', 'addPath', 'addSpline', 'composition', 'createTimeline', 'timeline', 'useTimeline', 'cloneTimeline', 'deleteTimeline', 'addParam', 'addTrigger', 'wire', 'log', 'stateMachine', 'removeStateMachine', 'audioClip', 'setInitialState', 'editEntity', 'updateParam', 'removeParam', 'updateTrigger', 'removeTrigger', 'updateWire', 'removeWire', 'addBinding', 'updateBinding', 'removeBinding'].includes(op.slice(6))) {
+      } else if (op.startsWith('scene.') && ['add', 'get', 'find', 'addEmitter', 'addPath', 'addSpline', 'composition', 'createTimeline', 'timeline', 'useTimeline', 'cloneTimeline', 'deleteTimeline', 'addParam', 'addTrigger', 'wire', 'log', 'stateMachine', 'removeStateMachine', 'audioClip', 'setInitialState', 'editEntity', 'updateParam', 'removeParam', 'updateTrigger', 'removeTrigger', 'updateWire', 'removeWire', 'addBinding', 'updateBinding', 'removeBinding', 'measure', 'editViewportHelpers'].includes(op.slice(6))) {
         value = (api[op.slice(6) as 'add'] as Function)(...args)
         if (value instanceof LayerHandle || value instanceof TimelineHandle || value instanceof StateMachineHandle) value = value.id
       } else if (op.startsWith('layer.')) {

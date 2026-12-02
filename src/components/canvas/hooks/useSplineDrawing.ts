@@ -17,6 +17,7 @@ import { useSplineBoxDrawing } from '@/components/splineEdit/drawing/useSplineBo
 import { useSplineStrokeDrawing } from '@/components/splineEdit/drawing/useSplineStrokeDrawing'
 import { SplineLineDraft } from '@/components/splineEdit/drawing/SplineLineDraft'
 import type { PointerGestureSample } from '../interactions/PointerGestureSession'
+import { defaultViewportCalibration, formatViewportLength } from '@/lib/geometry/guides/ViewportMeasurement'
 import { pathToSvgString } from '@/lib/geometry'
 import type { SnapResult } from '@/lib/snap/SnapCandidate'
 
@@ -158,11 +159,14 @@ export function useSplineDrawing(opts: UseSplineDrawingOptions): UseSplineDrawin
     const placed = translateSplineData(gen, spec.centerX, spec.centerY)
     const d = pathToSvgString(splineToPathDefinition(placed))
     setSplinePreview({ d, fill: kind !== 'arc' && kind !== 'spiral' })
+    const calibration = sceneRef.current?.editorGuides?.calibration ?? defaultViewportCalibration
+    const format = (pixels: number) => formatViewportLength(pixels, calibration)
+    const width = Math.abs(p.x - box.startX), height = Math.abs(p.y - box.startY)
     setDragHud({
       x: e.clientX, y: e.clientY,
-      label: `${Math.round(Math.abs(p.x - box.startX))} × ${Math.round(Math.abs(p.y - box.startY))}`,
+      label: kind === 'circle' ? 'R ' + format(Math.min(width, height) / 2) : `${format(width)} × ${format(height)}`,
     })
-  }, [clientToComp, setDragHud])
+  }, [clientToComp, setDragHud, sceneRef])
 
   const handleSplineBoxUp = useCallback((e: PointerGestureSample) => {
     const box = splineBoxRef.current

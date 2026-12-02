@@ -3,6 +3,7 @@ import type { LayerRendererPlugin } from '@/lib/registry/LayerRendererRegistry'
 import type { Layer } from '@/lib/types'
 import type { RenderContext } from '../RenderContext'
 import { isMesh2DPinSelectionCurrent, resolveMesh2DDeformation } from '@/lib/mesh2d'
+import { compositeMeshSurfaceMask } from '../surfaceInk2d/SurfaceMaskRender'
 import { drawMesh2DLayer, drawMesh2DPins, drawMesh2DWireframe } from '../mesh2dRenderer'
 import { renderMesh2DOnGPU } from '../gpu/mesh2d/Mesh2DGPUDispatch'
 import { drawMesh2DBoundaryStroke } from '../mesh2dBoundaryStroke'
@@ -17,13 +18,14 @@ export const mesh2DRendererPlugin: LayerRendererPlugin = {
       ...(layer.mesh2d?.appearance?.kind === 'texture' && layer.mesh2d.appearance.textureAssetId
         ? [layer.mesh2d.appearance.textureAssetId]
         : []),
+      ...(layer.surfaceMask2d?.enabled && layer.surfaceMask2d.look.textureAssetId ? [layer.surfaceMask2d.look.textureAssetId] : []),
       ...(layer.mesh2d?.deformation?.assetId ? [layer.mesh2d.deformation.assetId] : []),
     ],
   }),
   paint: {
     alphaSafe: true,
     regionSafe: true,
-    staticRasterSafe: layer => !layer.mesh2d?.skin && !imagePaint(layer.style?.fill),
+    staticRasterSafe: layer => !layer.surfaceMask2d?.enabled && !layer.mesh2d?.skin && !imagePaint(layer.style?.fill),
     // A deformation frame is asset/time dependent while this conservative
     // paint contract is not. Opt out instead of culling against rest bounds.
     localBounds: layer => layer.mesh2d && !layer.mesh2d.deformation && !layer.style?.stroke
@@ -44,6 +46,7 @@ export const mesh2DRendererPlugin: LayerRendererPlugin = {
     if (!texture || renderMesh2DOnGPU(ctx, layer, texture, deformation.positions ?? layer.mesh2d?.geometry.positions ?? []) !== 'rendered') {
       drawMesh2DLayer(ctx.canvas, layer, ctx.overrides, texture, deformation.positions, ctx.assets, ctx.paramValues)
     }
+    compositeMeshSurfaceMask(ctx, layer, deformation.positions ?? layer.mesh2d?.geometry.positions ?? [])
     drawMesh2DBoundaryStroke(ctx.canvas, layer, ctx.overrides, deformation.positions ?? layer.mesh2d?.geometry.positions ?? [], ctx.assets)
   },
   renderEditorOverlay(ctx: RenderContext, layer: Layer, preferences): void {

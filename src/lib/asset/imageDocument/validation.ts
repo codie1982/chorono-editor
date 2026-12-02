@@ -1,7 +1,7 @@
 import { assertSceneGuides } from '../../geometry/guides/sceneGuideData'
 import type { Asset } from '../../types'
 import { IMAGE_CLIP_VERTEX_LIMIT,type LayeredImageDocument } from './types'
-export const IMAGE_DOCUMENT_LIMITS = Object.freeze({dimension:2048,layers:64,frames:64,operations:10000,points:100000,sourceChars:12*1024**2})
+export const IMAGE_DOCUMENT_LIMITS = Object.freeze({dimension:4096,animatedDimension:2048,layers:64,frames:64,operations:10000,points:100000,sourceChars:12*1024**2})
 const record=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v)
 const finite=(v:unknown,min:number,max:number):v is number=>typeof v==='number'&&Number.isFinite(v)&&v>=min&&v<=max
 const id=(v:unknown):v is string=>typeof v==='string'&&v.length>0&&v.length<=128&&!['__proto__','prototype','constructor'].includes(v)
@@ -20,9 +20,13 @@ function fail():never {throw new Error('Invalid or oversized layered image sourc
  * fail atomically. Empty documents/cels and transparent canvases are supported. */
 export function assertImageDocument(value:unknown):asserts value is LayeredImageDocument {
   if(!record(value)||![1,2,3,4].includes(Number(value.schemaVersion))||typeof value.schemaVersion!=='number'||!id(value.id)||typeof value.name!=='string'||value.name.length>200
-    ||!finite(value.width,1,2048)||!Number.isInteger(value.width)||!finite(value.height,1,2048)||!Number.isInteger(value.height)
+    ||!finite(value.width,1,IMAGE_DOCUMENT_LIMITS.dimension)||!Number.isInteger(value.width)
+    ||!finite(value.height,1,IMAGE_DOCUMENT_LIMITS.dimension)||!Number.isInteger(value.height)
     ||!finite(value.fps,1,60)||!Array.isArray(value.frames)||!value.frames.length||value.frames.length>64||!value.frames.every(id)
     ||new Set(value.frames).size!==value.frames.length||!Array.isArray(value.layers)||value.layers.length>64)fail()
+  if(value.frames.length>1 && ((value.width as number)>IMAGE_DOCUMENT_LIMITS.animatedDimension || (value.height as number)>IMAGE_DOCUMENT_LIMITS.animatedDimension)) {
+    throw new Error('Sprite frames support at most 2048 × 2048 pixels.')
+  }
   assertSceneGuides(value.editorGuides)
   if(value.editorGuides?.guides.some(guide=>!Number.isInteger(guide.position)))throw new Error('Texture guides require integer document-pixel positions.')
   const frames=new Set(value.frames as string[]),layers=new Map<string,Record<string,unknown>>(),ids=new Set<string>();let operations=0,points=0,clipVertices=0

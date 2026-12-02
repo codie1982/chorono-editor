@@ -2,6 +2,7 @@ import { describeParticleSchema } from './particles/describeParticleSchema'
 import { PARTICLE_NODE_KINDS, particleNodeDefinition } from '@/lib/particles/graph'
 import { particleParameterSchema, defaultParticleParameters } from '@/lib/particles/simulation/ParticleParameterSchema'
 import { particleGraphEditSchema } from '@/lib/particles/simulation/ParticleGraphEditSchema'
+import { registerModel3DMeshTransferActions } from '../editor/geometryAuthoring/Model3DMeshTransferActions'
 import { registerModel3DPolyEditActions } from '../editor/geometryAuthoring/Model3DPolyEditActions'
 import { registerModel3DExtrudeActions } from '../editor/geometryAuthoring/Model3DExtrudeActions'
 import { registerModel3DStackActions } from '../editor/geometryAuthoring/Model3DStackActions'
@@ -22,6 +23,9 @@ import { keyframeInputSchema } from '../animation/typedValueSchema'
 import { layerPatchSchema, particlePatchSchema } from './schema/registryPayloadSchemas'
 import { modifierSchema } from './schema/modifierSchema'
 import { trackPatchSchema } from './schema/trackPatchSchema'
+import { assertChangedGradientPaint } from '../script/validation/ScriptPaintValues'
+import { registerMeasurementActions } from '../editor/guides/registerMeasurements'
+import { registerLayerAppearanceActions } from '../editor/appearance/registerAppearance'
 import { registerMesh2DModelingActions } from '../editor/geometryAuthoring/Mesh2DModelingActions'
 import { registerMesh2DAppearanceActions } from '../editor/geometryAuthoring/Mesh2DAppearanceActions'
 import { registerMeshSkinActions } from '../editor/geometryAuthoring/MeshSkinActions'
@@ -111,6 +115,10 @@ export function bootstrapMCPActions(): Promise<void> {
       const layer = api.get(p.layerId)
       if (!layer) throw new Error('Layer not found')
       if ('id' in p.patch || 'type' in p.patch) throw new Error('Cannot change object id or type')
+      if ('style' in p.patch) {
+        const before = layer.data
+        assertChangedGradientPaint(before, { ...before, style: p.patch.style })
+      }
       layer.set(p.patch)
     })
     register('update_model3d', 'Deep-merge static boxed 3D model pose, camera and lighting settings, with optional outer 2D box size. Omitted fields and source asset identity remain unchanged. One Undo step; internal model channels are not keyed on the main 2D Timeline.',
@@ -148,9 +156,12 @@ export function bootstrapMCPActions(): Promise<void> {
     registerMesh2DAppearanceActions(actionRegistry)
     registerMeshSkinActions(actionRegistry)
     registerDepth25DActions(actionRegistry)
+    registerLayerAppearanceActions(actionRegistry)
+    registerMeasurementActions(actionRegistry)
     registerMesh2DModelingActions(actionRegistry)
     registerModel3DExtrudeActions(actionRegistry)
     registerModel3DPolyEditActions(actionRegistry)
+    registerModel3DMeshTransferActions(actionRegistry)
     registerModel3DStackActions(actionRegistry)
     registerModel3DObjectCopyActions(actionRegistry)
     registerModel3DObjectArrayActions(actionRegistry)

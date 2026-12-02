@@ -38,6 +38,7 @@ export class RuntimeValidator {
     try{assertSceneStrands(scene)}catch(error){errors.push({code:'INVALID_STRAND',message:String(error)})}
     if(scene.layers.some(l=>l.strand2d?.enabled))warnings.push({code:'REQUIRES_STRAND',message:'Automatic strands require the updated editor evaluator. Use raster output or bake bone motion for older players.'})
     try{assertSceneSurfaceInk(scene)}catch(error){errors.push({code:'INVALID_SURFACE_INK',message:String(error)})}
+    if(scene.layers.some(l=>l.surfaceMask2d?.enabled))warnings.push({code:'REQUIRES_SURFACE_INK',message:'Baked Mesh2D surface masks require the flat raster renderer.'})
     if(scene.layers.some(l=>l.surfaceInk2d?.enabled))warnings.push({code:'REQUIRES_SURFACE_INK',message:'Dynamic surface coverage requires the editor raster renderer; older players and SVG output are unsupported.'})
     try{assertSceneContacts(scene)}catch(error){errors.push({code:'INVALID_FOOT_CONTACT',message:String(error)})}
     if(scene.layers.some(l=>l.footContact2d?.plants.length))warnings.push({code:'REQUIRES_FOOT_CONTACT',message:'Foot contacts require the updated scene evaluator; use raster output or a validated motion bake for older players.'})
