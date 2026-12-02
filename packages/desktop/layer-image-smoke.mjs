@@ -112,7 +112,8 @@ try {
   const texture = page.getByRole('region', { name: 'Texture Mode editor' })
   const fillTextureLayer = async () => {
     await texture.getByLabel('Image painting canvas', { exact: true }).click({ button: 'right' })
-    await texture.getByRole('menuitem', { name: 'Katmanı doldur', exact: true }).click()
+    await page.getByRole('menu', { name: 'Tuval işlemleri', exact: true })
+      .getByRole('menuitem', { name: 'Katmanı doldur', exact: true }).click()
   }
 
   const viewport = page.getByTestId('canvas-viewport')
@@ -249,7 +250,8 @@ try {
   await page.getByRole('tab', { name: 'Properties', exact: true }).click()
   const meshQuick = quick.getByRole('region', { name: 'Mesh texture', exact: true })
   const meshProperties = page.getByRole('region', { name: 'Mesh Appearance', exact: true }).and(inProperties)
-  await meshQuick.waitFor()
+  await quick.getByRole('heading', { name: 'Mesh Appearance', exact: true }).waitFor()
+  assert.equal(await meshQuick.count(), 0)
   for (const [axis, value] of [['X', '390'], ['Y', '30']]) {
     const input = page.getByRole('textbox', { name: axis, exact: true }).and(inProperties)
     await input.fill(value)
