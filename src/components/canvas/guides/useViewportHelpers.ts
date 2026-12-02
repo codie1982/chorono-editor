@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import type { ChronoScene, Layer } from '@/lib/types'
 import type { Vec2 } from '@/lib/geometry/CoordinateSystem'
 import type { Matrix2D } from '@/lib/geometry/Matrix2D'
@@ -9,18 +9,19 @@ import { defaultViewportCalibration, helperPointCount,
   type HelperKind, type ViewportCalibration, type ViewportHelper } from '@/lib/geometry/guides/ViewportMeasurement'
 
 /** Keep placement and tangent candidates transient. Each finished annotation
- * or unit setting is one source edit, so it persists and participates in Undo. */
-export function useViewportHelpers({ scene, document, getScene, dispatch, selected, matrix, blocked }: {
+ * or unit setting is one source edit, so it persists and participates in Undo.
+ * Borrows the host window only for Escape listeners; detaching or unmounting
+ * removes those listeners and never owns or closes the native window. */
+export function useViewportHelpers({ scene, document, getScene, dispatch, selected, matrix, blocked, ownerWindow }: {
   scene: ChronoScene; document: AbortSignal | undefined; getScene(): ChronoScene; dispatch?: (command: EditorCommand) => void;
-  selected: Layer | null | undefined; matrix: Matrix2D | null | undefined; blocked: boolean
+  selected: Layer | null | undefined; matrix: Matrix2D | null | undefined; blocked: boolean; ownerWindow?: Window | null
 }) {
   const [kind, setKind] = useState<HelperKind>()
   const [draft, setDraft] = useState<Vec2[]>([])
   const [candidates, setCandidates] = useState<Vec2[]>([])
   const [message, setMessage] = useState('')
-  const [open, setOpen] = useState(false)
-  const cancel = () => { setKind(undefined); setDraft([]); setCandidates([]); setMessage('') }
-  useEffect(() => { cancel() }, [document, selected?.id])
+  const cancel = useCallback(() => { setKind(undefined); setDraft([]); setCandidates([]); setMessage('') }, [])
+  useEffect(() => { cancel() }, [document, selected?.id, cancel])
   useEffect(() => {
     if (!kind) return
     const key = (event: KeyboardEvent) => {
@@ -28,9 +29,10 @@ export function useViewportHelpers({ scene, document, getScene, dispatch, select
       event.preventDefault()
       cancel()
     }
-    window.addEventListener('keydown', key, true)
-    return () => window.removeEventListener('keydown', key, true)
-  }, [kind])
+    const targets = new Set([window, ownerWindow].filter((target): target is Window => !!target))
+    targets.forEach(target => target.addEventListener('keydown', key, true))
+    return () => targets.forEach(target => target.removeEventListener('keydown', key, true))
+  }, [kind, cancel, ownerWindow])
   const calibration = scene.editorGuides?.calibration ?? defaultViewportCalibration
   const helpers = scene.editorGuides?.helpers ?? []
   const save = (operation: ViewportHelperEdit) => {
@@ -64,7 +66,7 @@ export function useViewportHelpers({ scene, document, getScene, dispatch, select
     if (points.length === helperPointCount[kind]) finish(kind, points)
     else setDraft(points)
   }
-  return { open, setOpen, kind, start: (next: HelperKind) => { cancel(); setKind(next) }, cancel, choose, finish,
+  return { kind, start: (next: HelperKind) => { cancel(); setKind(next) }, cancel, choose, finish,
     draft, candidates, helpers, calibration, message, blocked,
     calibrate: (next: ViewportCalibration) => save({ kind: 'calibrate', calibration: next }),
     update: (helper: ViewportHelper) => save({ kind: 'update', id: helper.id, patch: { points: helper.points, locked: helper.locked, hidden: helper.hidden } }),

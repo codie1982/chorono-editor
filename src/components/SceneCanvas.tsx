@@ -15,6 +15,8 @@ import { DocumentationHelp } from '@/components/help/DocumentationHelp'
 import {
   useRef, useEffect, useCallback, useState, useMemo,
 } from 'react'
+import { createPortal } from 'react-dom'
+import { PanelOwnerDocument } from '@/components/ui/panelOwnerDocument'
 import type { Asset, ChronoScene, Layer, BezierPath, Timeline } from '@/lib/types'
 import type { TimelineGhostSettings } from '@/lib/types/editor'
 import { projectFrameFonts, projectFrameFontOverrides } from '@/lib/render/media/projectFrameFonts'
@@ -90,7 +92,7 @@ import type { PluginEffectType } from '@/lib/editor/defaultPluginEffect'
 import { geometryModifierRegistry } from '@/lib/modifiers'
 import { QuickGeometrySettings } from './canvas/controls/QuickGeometrySettings'
 import { useViewportHelpers } from './canvas/guides/useViewportHelpers'
-import { ViewportHelpersWindow } from './canvas/guides/ViewportHelpersWindow'
+import { ViewportHelpersPanel } from './canvas/guides/ViewportHelpersPanel'
 import { ViewportHelpersOverlay } from './canvas/guides/ViewportHelpersOverlay'
 import { makeSplineDimensionCmd } from '@/lib/editor/spline/splineDimensions'
 import { toast } from '@/lib/toast/toast'
@@ -301,8 +303,9 @@ interface Props {
   showMotionPathByDefault?: boolean
   onMotionPathVisibilityChange?: (visible: boolean) => void
   recordDuringPlayback?: boolean
+  /** Dock-owned host; the canvas keeps measurement placement and commands. */
+  viewportHelpersHost?: HTMLElement | null
   /** Mount the desktop appearance panel for supported single-layer selections. */
-  viewportHelperRequest?: number
   onEditEffect?(layerId: string, operation: EffectEdit): void
   onEditMask?(layerId: string, operation: MaskEdit): void
   onAddEffect?(layerId: string, type: PluginEffectType): void
@@ -406,7 +409,7 @@ export default function SceneCanvas({
   overrides: runtimeOverrides, paramValues, previewMode, isPlaying, onLayerClickInPreview, onLayerDragInPreview,
   panMode: controlledPanMode, onPanModeChange, toolMode, onToolModeChange, snap,
   onSelectByGeometry, selectionContainMode = 'touching', selectionStyle = 'box', transformSpace = 'scene',
-  viewportHelperRequest, onAddEffect, onEditEffect, onEditMask, quickStackTarget, onClearQuickStackTarget,
+  viewportHelpersHost, onAddEffect, onEditEffect, onEditMask, quickStackTarget, onClearQuickStackTarget,
   fullscreen, showMotionPathByDefault, onMotionPathVisibilityChange, recordDuringPlayback, onQuickAppearanceChange, onToggleFullscreen,
   menuHandlers, onAfterLayerCommit, onAfterCloneDrag, buildLayerCommitCommands,
   contentInspection = false,
@@ -1310,10 +1313,11 @@ export default function SceneCanvas({
 
   const viewportHelpers = useViewportHelpers({ scene, document: editor.getDocumentSignal(), getScene: editor.getScene,
     dispatch: editor.dispatchCommand, selected: selectedFrameLayer, matrix: selectedWorldMatrix,
+    ownerWindow: viewportHelpersHost?.ownerDocument.defaultView,
     blocked: hideEditorUI || spatialView || isPlaying || arrayEditing || motionEditing || placingShape || !!contentInspection ||
       !!pathPickMode || editor.isTransactionActive() })
-  const showViewportHelpers = viewportHelpers.setOpen
-  useEffect(() => { if (viewportHelperRequest) showViewportHelpers(true) }, [viewportHelperRequest, showViewportHelpers])
+  const cancelViewportHelper = viewportHelpers.cancel
+  useEffect(() => { if (!viewportHelpersHost) cancelViewportHelper() }, [viewportHelpersHost, cancelViewportHelper])
 
   const quickSelection = !geometryEditing || geometryEditMode === 'object'
   const quickLayer = onQuickAppearanceChange && quickSelection && !multiSelectionBounds && !isPlaying && !dragRef.current &&
@@ -2122,7 +2126,8 @@ export default function SceneCanvas({
               </>}
         </NumericPropertyProvider>}
       </QuickAppearanceWindow>}
-      {viewportHelpers.open && !hideEditorUI && <ViewportHelpersWindow tool={viewportHelpers} />}
+      {viewportHelpersHost && !hideEditorUI && createPortal(
+        <PanelOwnerDocument.Provider value={viewportHelpersHost.ownerDocument}><ViewportHelpersPanel tool={viewportHelpers} /></PanelOwnerDocument.Provider>, viewportHelpersHost)}
       <SelectionGapControls measurements={measurements} names={measurementNames} />
       {!hideEditorUI && offArtboardDiagnostic && <div role="status" className="absolute bottom-14 left-3 z-30 max-w-sm rounded border border-slate-600 bg-slate-950/95 px-2 py-1 text-xs text-slate-300">{offArtboardDiagnostic}</div>}
       {(measurements.diagnostic || (measurements.plan && (measurements.plan.truncated || measurements.plan.diagnostics.length > 0))) && <div

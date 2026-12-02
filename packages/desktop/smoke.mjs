@@ -7,6 +7,7 @@ import { basename, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { _electron as electron } from 'playwright'
+import { exerciseViewportHelpers } from './viewport-helpers-smoke.mjs'
 import { armLoopGlb } from './fixtures/arm-loop-glb.mjs'
 import { liveUnwrapFixture, textureBakeCageFixture, textureGraphFixture, textureNormalBakeFixture, textureSurfaceSeamFixture, uvBrushFixture, uvGroupFixture, uvJoinFixture, uvMipFixture, uvPackFixture, uvQualityFixture, uvTransformFixture, uvUdimFixture, workspaceFixture } from './workspace-fixture.mjs'
 
@@ -7247,6 +7248,10 @@ async function smoke() {
     const layers = page.getByRole('tree', { name: 'Timeline layer hierarchy' })
     const headline = layers.getByRole('treeitem', { name: 'Editable headline', exact: true })
     await headline.waitFor()
+    if (process.argv.includes('--viewport-helpers')) {
+      await exerciseViewportHelpers(application, page, profile, desktopOutput, process.argv.includes('--screenshot'))
+      return
+    }
     if (process.argv.includes('--texture-home')) {
       await exerciseTextureHome(application, page, process.argv.includes('--screenshot'))
       console.log('Packaged texture library, draft protection, Apply and asset double-click verified.')

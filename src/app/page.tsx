@@ -253,7 +253,7 @@ import '@/components/desktop/desktopEditor.css'
 const WORKBENCH_PANEL_IDS = [
   'layers', 'sceneExplorer', 'canvas', 'stateMachine', 'properties', 'timeline', 'curveEditor', 'dopeSheet',
   'projectTree', 'curveModifiers', 'parameters', 'events', 'motionBinding', 'wiring', 'selection', 'runtimePreview', 'assets',
-  'particles', 'physicsSimulations', 'jobsBake', 'player', 'scriptConsole', 'resourceMonitor', 'geometryEdit', 'geometryModifiers', 'motionKeys', 'layerEffects',
+  'particles', 'physicsSimulations', 'jobsBake', 'player', 'scriptConsole', 'resourceMonitor', 'geometryEdit', 'geometryModifiers', 'motionKeys', 'layerEffects', 'viewportHelpers',
 ]
 const REQUIRED_DESKTOP_2D_PANELS = ['canvas'] as const
 
@@ -273,7 +273,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   const [showViewportGallery, setShowViewportGallery] = useState(false)
   const [graphicsViewportLayout, setGraphicsViewportLayout] = useState<ViewportGalleryLayout>('mosaic')
   const [showHelperDocs, setShowHelperDocs] = useState(false)
-  const [viewportHelperRequest, setViewportHelperRequest] = useState(0)
+  const [viewportHelpersHost, setViewportHelpersHost] = useState<HTMLDivElement | null>(null)
   const [showDesktopSettings, setShowDesktopSettings] = useState(false)
   const [desktopMotionPath, setDesktopMotionPath] = useState(true)
   const [quickAppearance, setQuickAppearance] = useState(true)
@@ -1921,6 +1921,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
       { id: 'geometryModifiers', title: 'Modifiers', render: () => null },
       { id: 'layerEffects', title: 'Effects', render: () => null },
       { id: 'motionKeys', title: 'Motion Keys', render: () => null },
+      { id: 'viewportHelpers', title: 'Viewport Helpers', render: () => null },
       { id: 'timeline',       title: 'Timeline',       render: () => null },
       { id: 'curveEditor',    title: 'Curve Editor',   render: () => null },
       { id: 'dopeSheet',      title: 'Dope Sheet',     render: () => null },
@@ -2264,7 +2265,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
           tools: graphicsOpen ? [...([['Select', 'select'], ['Pan', 'pan'], ['Pen', 'pen'], ['Move', 'move'], ['Rotate', 'rotate'],
             ['Scale', 'scale'], ['Anchor / Pivot', 'anchor'], ['Texture', 'texture']] as const)
             .map(([label, mode]) => editorMenuAction(label, () => activateViewportTool(viewportTools, mode))),
-            editorMenuAction('Viewport Helpers…', () => setViewportHelperRequest(request => request + 1))] : [],
+            editorMenuAction('Viewport Helpers…', () => dock.dispatchRestorePanel('viewportHelpers', 'properties'))] : [],
         }} />}
 
       {/* ── Toolbar ────────────────────────────────────────────────── */}
@@ -2497,7 +2498,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
                     onMotionPathVisibilityChange={desktop ? updateDesktopMotionPath : undefined}
                     recordDuringPlayback={recordingViewport}
                     onQuickAppearanceChange={(quickAppearance || activeQuickStackTarget) && !hideMainDock && !welcome.isOpen ? updateLayer : undefined}
-                    viewportHelperRequest={viewportHelperRequest}
+                    viewportHelpersHost={viewportHelpersHost}
                     onAddEffect={addLayerEffect} onEditEffect={editLayerEffect} onEditMask={editLayerMask} quickStackTarget={activeQuickStackTarget}
                     onClearQuickStackTarget={() => setQuickStackTarget(undefined)}
                     arrayAuthoring={arrayAuthoring}
@@ -2835,6 +2836,10 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
               { id: 'geometryEdit', title: 'Edit', render: () => renderGeometryPanel(desktop ? 'tools' : undefined) },
               { id: 'geometryModifiers', title: 'Modifiers', render: () => renderGeometryPanel('modifiers') },
               { id: 'layerEffects', title: 'Effects', render: () => <LayerEffectsPanel layer={selectedLayer} onAdd={addLayerEffect} /> },
+              {
+                id: 'viewportHelpers', title: 'Viewport Helpers',
+                render: () => <div ref={setViewportHelpersHost} className="min-h-0 flex-1 overflow-y-auto" />,
+              },
               {
                 id: 'motionKeys', title: 'Motion Keys',
                 render: () => <MotionKeysPanel active={motionKeyEditing} layerName={selectedLayer?.name} controlsRef={setMotionControlsHost} />,
