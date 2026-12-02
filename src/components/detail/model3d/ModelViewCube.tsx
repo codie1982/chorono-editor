@@ -5,7 +5,8 @@ import type { ModelViewCamera } from '@/lib/model3d/inspection/types'
 import { VIEW_DIRECTIONS, cameraForViewDirection, type ViewDirection } from '@/lib/model3d/inspection/viewDirections'
 import { orbitCamera } from '@/lib/model3d/source/cameraGesture'
 import { cameraScreenAxes } from '@/lib/model3d/inspection/cameraNavigation'
-import { modelViewPreset } from '@/lib/model3d/inspection/viewPresets'
+import { MODEL_VIEW_SHORTCUTS } from '@/lib/model3d/inspection/viewShortcuts'
+import { modelViewPreset, type ModelViewPreset } from '@/lib/model3d/inspection/viewPresets'
 
 type Axis = 'x' | 'y' | 'z'
 interface Face { axis: Axis; sign: -1 | 1 }
@@ -36,7 +37,9 @@ interface Drag { pointerId: number; x: number; y: number; start: ModelViewCamera
  * unobtrusive edge hit regions retain the 26 canonical directions without a
  * drawn 3×3 face grid. Pointer drag orbits with the existing camera gesture;
  * no GPU context, scene source, history entry or global listener is owned. */
-export function ModelViewCube({ camera, onCamera, compact }: { camera: ModelViewCamera; onCamera(camera: ModelViewCamera): void; compact?: boolean }) {
+export function ModelViewCube({ camera, onCamera, onViewKey, compact }: {
+  camera: ModelViewCamera; onCamera(camera: ModelViewCamera): void; onViewKey(event: ReactKeyboardEvent): boolean; compact?: boolean
+}) {
   const drag = useRef<Drag | null>(null), animation = useRef<number | null>(null), latestCamera = useRef(camera), latestCallback = useRef(onCamera)
   latestCamera.current = camera; latestCallback.current = onCamera
   useEffect(() => () => { if (animation.current !== null) cancelAnimationFrame(animation.current) }, [])
@@ -58,6 +61,7 @@ export function ModelViewCube({ camera, onCamera, compact }: { camera: ModelView
   const onDown = (event: ReactPointerEvent<SVGSVGElement>) => {
     if (event.button !== 0) return
     stopAnimation(); event.preventDefault(); event.stopPropagation()
+    event.currentTarget.focus({ preventScroll: true })
     const id = (event.target as Element).closest('[data-view-direction]')?.getAttribute('data-view-direction')
     drag.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, start: camera, direction: VIEW_DIRECTIONS.find(value => value.id === id), moved: false }
     event.currentTarget.setPointerCapture(event.pointerId)
@@ -94,7 +98,7 @@ export function ModelViewCube({ camera, onCamera, compact }: { camera: ModelView
   const compass = camera.yaw * Math.PI / 180
   const roll = (camera.roll ?? 0) * Math.PI / 180
   const compassPoint = (x: number, y: number) => ({ x: x * Math.cos(roll) - y * Math.sin(roll), y: x * Math.sin(roll) + y * Math.cos(roll) })
-  return <div className={`absolute top-3 right-3 z-10 ${compact ? 'w-28' : 'w-44'} rounded-lg border border-slate-500/70 bg-slate-950/85 p-1 shadow-lg select-none`} aria-label="3D view navigation">
+  return <div className={`absolute top-3 right-3 z-10 ${compact ? 'w-28' : 'w-44'} rounded-lg border border-slate-500/70 bg-slate-950/85 p-1 shadow-lg select-none`} aria-label="3D view navigation" onKeyDown={event => { if (onViewKey(event)) stopAnimation() }}>
     <svg viewBox="-88 -88 176 176" className={`block ${compact ? 'h-24' : 'h-40'} w-full touch-none cursor-grab active:cursor-grabbing focus-visible:outline focus-visible:outline-cyan-300`} role="group" tabIndex={0}
       aria-label="View cube; click a face, edge or corner, drag to orbit, or use arrow keys"
       onKeyDown={event => {
@@ -113,10 +117,14 @@ export function ModelViewCube({ camera, onCamera, compact }: { camera: ModelView
         const points = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, v]) => projection.point(facePoint(face, u, v)))
         const center = facePoint(face, 0, 0)
         const direction = VIEW_DIRECTIONS.find(item => item.x === center.x && item.y === center.y && item.z === center.z)!
+        const shortcut = MODEL_VIEW_SHORTCUTS[direction.label.toLowerCase() as ModelViewPreset]
         return <polygon key={`${face.axis}${face.sign}`} points={points.map(point => `${point.x},${point.y}`).join(' ')} data-view-direction={direction.id}
-          role="button" tabIndex={0} aria-label={`${direction.label} view`} onKeyDown={event => onKey(event, direction)}
+          role="button" tabIndex={0} aria-label={`${direction.label} view`} aria-keyshortcuts={shortcut}
+          onKeyDown={event => onKey(event, direction)}
           fill={depth > .7 ? '#334155' : '#273548'} stroke="#94a3b8" strokeWidth=".85"
-          className="cursor-pointer hover:fill-cyan-700 focus-visible:stroke-cyan-300 focus-visible:stroke-[3px] outline-none" />
+          className="cursor-pointer hover:fill-cyan-700 focus-visible:stroke-cyan-300 focus-visible:stroke-[3px] outline-none">
+          {shortcut && <title>{direction.label} view · {shortcut}</title>}
+        </polygon>
       })}
       {edges.map(direction => {
         const ends = ([-1, 1] as const).map(sign => projection.point({ x: direction.x || sign, y: direction.y || sign, z: direction.z || sign }))
@@ -149,7 +157,8 @@ export function ModelViewCube({ camera, onCamera, compact }: { camera: ModelView
     </div>
     <div className="mt-1 flex justify-center gap-1 border-t border-slate-700 pt-1" role="group" aria-label="3D projection">
       {([['perspective', 'Perspective'], ['orthographic', 'Orthographic'], ['isometric', 'Isometric']] as const).map(([preset, label]) =>
-        <button key={preset} type="button" aria-label={`${label} view`} title={`${label} view`} aria-pressed={preset === 'isometric' ? isIsometric : preset === camera.projection && !isIsometric}
+        <button key={preset} type="button" aria-label={`${label} view`} title={`${label} view · ${MODEL_VIEW_SHORTCUTS[preset]}`} aria-keyshortcuts={MODEL_VIEW_SHORTCUTS[preset]}
+          aria-pressed={preset === 'isometric' ? isIsometric : preset === camera.projection && !isIsometric}
           className={`flex h-7 ${compact ? 'min-w-7' : 'min-w-8'} items-center justify-center rounded border border-slate-600 bg-slate-800 text-slate-100 hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-cyan-300 aria-pressed:bg-sky-700`}
           onClick={() => onCamera(modelViewPreset(camera, preset))}><ProjectionIcon kind={preset} /></button>)}
     </div>

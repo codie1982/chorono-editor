@@ -4,6 +4,7 @@ import type { ModelMeasurementSettings } from '@/lib/model3d/measurement/modelMe
 import { fromModelMeters, toModelMeters } from '@/lib/model3d/measurement/modelMeasurement'
 import type { ViewportFrame } from '@/lib/model3d/inspection/viewportFrame'
 import { ModelNumber } from './ModelNumber'
+import { modelViewportDisplays, readViewportDisplay, type ModelViewportDisplay } from '@/lib/model3d/inspection/viewportDisplay'
 import type { ModelSceneObject } from '@/lib/model3d/source/modelSceneObjects'
 import { MODEL_VIEW_LABELS, type ModelViewPreset } from '@/lib/model3d/inspection/viewPresets'
 import { AXIS_VIEW_PRESETS, MODEL_VIEWPORT_LAYOUTS, VIEWPORT_TOOLBAR_EDGES,
@@ -33,7 +34,7 @@ function SettingsSection({ title, expanded, onToggle, children }: {
  * Sections expose only capabilities with real consumers; unavailable geometry
  * LOD is described as status rather than an inert select. */
 export function ModelViewportSettings({ settings, showGrid, gridAvailable, onShowGrid, onChange, disabled, pane, sources, onView,
-  layout, onLayout, onToolbar, onPointDirection, safeArea, onSafeArea, clipNear, clipFar, onClipNear, onClipFar, frame, onFrame, onUseView, onFrameSelection }: {
+  layout, onLayout, onToolbar, onPointDirection, safeArea, onSafeArea, clipNear, clipFar, onClipNear, onClipFar, frame, onFrame, onUseView, onFrameSelection, onSceneCameras, onDisplay }: {
   settings: ModelMeasurementSettings; showGrid: boolean; gridAvailable: boolean; onShowGrid(value: boolean): void
   onChange(patch: Partial<ModelMeasurementSettings>): void; disabled: boolean
   pane: ModelViewportPanePreferences; sources: readonly ModelSceneObject[]; onView(value: string): void
@@ -42,7 +43,7 @@ export function ModelViewportSettings({ settings, showGrid, gridAvailable, onSho
   safeArea: boolean; onSafeArea(value: boolean): void
   clipNear: number; clipFar: number; onClipNear(value: number): void; onClipFar(value: number): void
   frame: ViewportFrame; onFrame(value: ViewportFrame): void
-  onUseView(): void; onFrameSelection(): void
+  onUseView(): void; onFrameSelection(): void; onSceneCameras(): void; onDisplay(display: ModelViewportDisplay): void
 }) {
   const [open, setOpen] = useState<ReadonlySet<SectionId>>(() => new Set(initialOpen))
   const section = (id: SectionId, title: string, children: ReactNode) => <SettingsSection title={title} expanded={open.has(id)}
@@ -62,6 +63,14 @@ export function ModelViewportSettings({ settings, showGrid, gridAvailable, onSho
         </select></label>
     </div>
     {section('view', 'View', <>
+      <label className="block space-y-1"><span>Viewport display</span>
+        <select className={selectClass} value={pane.display ?? 'material'} onChange={event => {
+          const display = readViewportDisplay(event.target.value)
+          if (display) onDisplay(display)
+        }}>
+          {Object.entries(modelViewportDisplays).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+        </select>
+      </label>
       <label className="block space-y-1"><span>View source</span>
         <select className={selectClass} value={source ? `source:${source.id}` : pane.preset ? `preset:${pane.preset}` : 'inspection'} onChange={event => onView(event.target.value)}>
           <option value="inspection">Inspection view</option>
@@ -77,6 +86,7 @@ export function ModelViewportSettings({ settings, showGrid, gridAvailable, onSho
           <option value="">Scene target</option>
           {AXIS_VIEW_PRESETS.map(key => <option key={key} value={key}>{MODEL_VIEW_LABELS[key]}</option>)}
         </select></label>}
+      <button type="button" className={actionClass} onClick={onSceneCameras}>Scene cameras · C</button>
       <button type="button" disabled={disabled} className={actionClass} onClick={onUseView}>Use view for output</button>
       <button type="button" className={actionClass} onClick={onFrameSelection}>Frame selection · Z</button>
     </>)}

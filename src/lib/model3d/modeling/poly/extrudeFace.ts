@@ -5,7 +5,8 @@ import { uvEdgeId } from '../../uv/uvTopology'
 import { meshConnectivity } from './meshConnectivity'
 import { editableMeshSnapshot } from './editableMeshSource'
 import { meshFaceAreaVector, triangulateMesh } from './meshTriangulation'
-import { assertExtrudeCollisionFree } from './extrudeCollision'
+import { assertExtrudeCollisionFree, assertMeshSelfIntersectionFree } from './extrudeCollision'
+import { planarFaceOffset } from './planarFaceOffset'
 
 export interface PolySurface {
   readonly mesh: MeshSnapshot
@@ -20,8 +21,11 @@ export interface PolySurface {
  * indices; replay is protected by the operation's topology fingerprint.
  * Cap corners retain IDs/UV values, side UVs use normalized perimeter and 0..1
  * height in every channel, with independent cap/side corner ownership.
+ * Optional Face Bevel offset uses signed local metres (positive inward), moving
+ * the cap footprint before height is applied and recomputing tapered side normals.
  * Rejects concavity, invalid/budgeted output and intersections before return. */
-export function extrudeFace(input: PolySurface, faceId: string, distance: number, operationId: string): PolySurface {
+export function extrudeFace(input: PolySurface, faceId: string, distance: number, operationId: string, inset = 0): PolySurface {
+  if (!Number.isFinite(inset) || Math.abs(inset) > 1000) throw new Error('Face Bevel inset must be within ±1000 m.')
   if (!Number.isFinite(distance) || Math.abs(distance) > 1000) throw new Error('Extrude distance must be finite and within ±1000 m.')
   const face = input.mesh.faces.find(value => value.id === faceId)
   if (!face) throw new Error(`Needs Rebind: Extrude face ${faceId} is missing.`)
@@ -48,7 +52,8 @@ export function extrudeFace(input: PolySurface, faceId: string, distance: number
   const faceName = allocate('f', input.mesh.faces.map(value => value.id))
   const cornerId = allocate('h', input.mesh.halfEdges.map(value => value.id))
   const edgeId = allocate('e', input.mesh.edges.map(value => value.id))
-  const added = points.map(p => ({ id: vertexId(), position: { x: p.x + distance * n.x, y: p.y + distance * n.y, z: p.z + distance * n.z } }))
+  const footprint = Math.abs(inset) > epsilon ? planarFaceOffset(points, n, inset, epsilon, 'Face Bevel') : points
+  const added = footprint.map(p => ({ id: vertexId(), position: { x: p.x + distance * n.x, y: p.y + distance * n.y, z: p.z + distance * n.z } }))
   const cap: MeshFace = { ...face, corners: face.corners.map((corner, i) => ({ ...corner, vertexId: added[i].id })) }
   const lengths = points.map((p, i) => { const q = points[(i + 1) % points.length]; return Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z) })
   const perimeter = lengths.reduce((sum, length) => sum + length, 0)
@@ -59,7 +64,10 @@ export function extrudeFace(input: PolySurface, faceId: string, distance: number
     const cross = { x: (b.y - a.y) * n.z - (b.z - a.z) * n.y,
       y: (b.z - a.z) * n.x - (b.x - a.x) * n.z, z: (b.x - a.x) * n.y - (b.y - a.y) * n.x }
     const length = Math.hypot(cross.x, cross.y, cross.z) * Math.sign(distance)
-    const normal = { x: cross.x / length, y: cross.y / length, z: cross.z / length }
+    const tapered = footprint === points ? undefined : meshFaceAreaVector([a, b, added[next].position, added[i].position])
+    const size = tapered ? Math.hypot(tapered.x, tapered.y, tapered.z) : length
+    const normal = tapered ? { x: tapered.x / size, y: tapered.y / size, z: tapered.z / size }
+      : { x: cross.x / length, y: cross.y / length, z: cross.z / length }
     const uv = [[offsets[i], 0], [offsets[i + 1], 0], [offsets[i + 1], 1], [offsets[i], 1]] as const
     const ids = [corner.vertexId, face.corners[next].vertexId, added[next].id, added[i].id]
     const corners = ids.map((vertexId, j) => ({ vertexId, halfEdgeId: cornerId(), normal, uv: [uv[j][0], 1 - uv[j][1]] as const }))
@@ -70,7 +78,8 @@ export function extrudeFace(input: PolySurface, faceId: string, distance: number
   editableMeshSnapshot({ version: 1, topologyRevision: 0, positionRevision: 0, attributeRevision: 0,
     vertices: mesh.vertices.map(({ id, position }) => ({ id, position })), faces,
     edges: mesh.edges.map(({ id, vertices }) => ({ id, vertices })) })
-  assertExtrudeCollisionFree(mesh, new Set([faceId, ...sides.map(side => side.id)]), epsilon, operationId)
+  if (footprint === points) assertExtrudeCollisionFree(mesh, new Set([faceId, ...sides.map(side => side.id)]), epsilon, operationId)
+  else assertMeshSelfIntersectionFree(mesh, epsilon, 'Face Bevel')
   const uv: PrimitiveUvSource = { ...input.uv, channels: input.uv.channels.map(channel => {
     const corners = { ...channel.corners }, values = { ...channel.points }
     const pointId = allocate('p', Object.keys(values))

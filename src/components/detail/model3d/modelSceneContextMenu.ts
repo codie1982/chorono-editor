@@ -15,6 +15,8 @@ export interface ModelSceneMenuOptions {
   onDuplicate?(): void
   onReferenceClone?(): void
   referenceCloneReason?: string
+  onMirror?(): void
+  mirrorReason?: string
   onArray?(): void
   onLineClone?(): void
   arrayReason?: string
@@ -43,6 +45,8 @@ export function buildModelSceneContextMenu(options: ModelSceneMenuOptions): Menu
       disabledReason: options.arrayReason, onSelect: options.onLineClone }] : []),
     ...(options.onArray ? [{ kind: 'action' as const, label: 'Array…', disabled: sourceDisabled || !!options.arrayReason,
       disabledReason: options.arrayReason, onSelect: options.onArray }] : []),
+    ...(options.onMirror ? [{ kind: 'action' as const, label: 'Mirror…', disabled: sourceDisabled || !!options.mirrorReason,
+      disabledReason: options.mirrorReason, onSelect: options.onMirror }] : []),
     { kind: 'action', label: 'Select all scene objects', shortcut: '⌘A', disabled: selectableCount === 0, onSelect: options.onSelectAll },
     { kind: 'action', label: 'Clear selection', disabled: selectionCount === 0, onSelect: options.onClearSelection },
     { kind: 'action', label: isolationActive ? 'Exit isolation' : 'Isolate selection', disabled: !isolationActive && selectionCount === 0, onSelect: options.onToggleIsolation },

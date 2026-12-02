@@ -1,5 +1,6 @@
 'use client'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { NumericRangePopover } from './NumericRangePopover'
 import { useNumericPropertyInput } from './expressions/NumericPropertyContext'
 import { CalculationButton } from './expressions/CalculationButton'
 import { PropertyFormulaEditor } from './expressions/PropertyFormulaEditor'
@@ -31,6 +32,20 @@ interface Props {
   /** Explicit owning numeric source path; schema scopes may supply it instead. */
   propertyPath?: string
   fieldLabel?: string
+  /** Authored default for right-click reset, in the field's own units. */
+  resetValue?: number
+  /** Counts and other discrete fields accept complete signed integers. */
+  integer?: boolean
+  /** Clamp typed values on commit when the field uses interactive saturation. */
+  clampInput?: boolean
+}
+
+const decimalDraft = /^[+-]?(?:(?:\d+(?:[.,]\d*)?|[.,]\d+)(?:e[+-]?\d*)?|[.,]?)$/i
+const integerDraft = /^[+-]?\d*$/
+
+/** Apply an editor interaction's inclusive bounds in display units. */
+function bounded(value: number, min = -Infinity, max = Infinity): number {
+  return Math.min(max, Math.max(min, value))
 }
 
 /**
@@ -46,7 +61,10 @@ interface Props {
  * that draft, preserving the component's existing external-update policy.
  * Registered numeric fields expose fx/double-click for a saved constant formula;
  * a saved recipe makes the literal read-only until explicit Convert to value.
- * Full-string/bounds errors keep the draft and previous source unchanged.
+ * Invalid characters are rejected at entry. Literal bounds are validated on
+ * commit, with opt-in saturation for count fields. Step buttons and range
+ * gestures share the field limits. Right-click opens a finite-range slider or
+ * resets to the authored default (zero when unspecified).
  * Click-without-drag focuses the decimal text field as usual.
  *
  * Hold SHIFT while dragging for 10× sensitivity; ALT for 0.1× (fine adjust).
@@ -54,7 +72,7 @@ interface Props {
 export default function ScrubInput({
   value, onChange, onValidDraft, min, max, step = 1,
   sensitivity, className = '',
-  placeholder, disableScrub, disabled, title, propertyPath, fieldLabel,
+  placeholder, disableScrub, disabled, title, propertyPath, fieldLabel, resetValue, integer, clampInput,
 }: Props) {
   const candidate = useNumericPropertyInput(propertyPath, fieldLabel)
   let property = candidate
@@ -71,6 +89,13 @@ export default function ScrubInput({
   // A selection/path change closes the old draft instead of retargeting it.
   useEffect(() => { setFormulaEditor(null) }, [propertyKey])
   const [error, setError] = useState('')
+  const [rangeAnchor, setRangeAnchor] = useState<HTMLInputElement>()
+  const canEdit = !disabled && !saved && !live
+  const hasRange = min !== undefined && max !== undefined && Number.isFinite(min) && Number.isFinite(max) && min < max
+  const inputLabel = property?.label ?? fieldLabel ?? placeholder ?? 'value'
+  const hasFormulaControl = !!property || !candidate
+  const increment = Number.isFinite(step) && step > 0 ? step : 1
+  useEffect(() => { setRangeAnchor(undefined) }, [canEdit, hasRange, propertyKey])
   // Internal text state lets the user type "3.5" without React clobbering it
   // mid-edit. We commit on blur / Enter.
   const [text, setText] = useState<string>(String(shownValue))
@@ -96,12 +121,50 @@ export default function ScrubInput({
   const handleBlur = () => {
     if (!dirtyRef.current) return
     dirtyRef.current = false
-    const result = inspectNumericLiteral(text, { min, max }), current = latest.current
-    setError(result.error ?? '')
-    if (!result.error) onValidDraft?.()
-    if (result.value !== null && result.value !== current.value) current.onChange(result.value)
-    else if (!result.error) setText(String(current.value))
+    const result = inspectNumericLiteral(text.replace(',', '.'), clampInput ? {} : { min, max })
+    if (result.value === null) {
+      setError(result.error ?? '')
+      return
+    }
+    commitValue(result.value)
   }
+
+  /** Publish a changed display-unit value once, or just resync the draft. */
+  const commitValue = (next: number) => {
+    if (!canEdit || !Number.isFinite(next)) return
+    if (integer && !Number.isInteger(next)) {
+      setError('Enter a whole number.')
+      return
+    }
+    const value = bounded(next, min, max), current = latest.current
+    dirtyRef.current = false
+    setError('')
+    setText(String(value))
+    onValidDraft?.()
+    if (value !== current.value) current.onChange(value)
+  }
+
+  /** Step from a usable typed draft, with the controlled value as fallback. */
+  const stepValue = (direction: 1 | -1) => {
+    const draft = dirtyRef.current ? inspectNumericLiteral(text.replace(',', '.')).value : null
+    const base = draft ?? latest.current.value
+    commitValue(Number((base + direction * increment).toPrecision(15)))
+  }
+
+  /** A bounded field uses its slider, while open ranges reset the literal. */
+  const activateSecondaryControl = (anchor: HTMLInputElement) => {
+    if (hasRange) {
+      dirtyRef.current = false
+      setText(String(latest.current.value))
+      setError('')
+      setRangeAnchor(anchor)
+    } else {
+      commitValue(Number.isFinite(resetValue) ? resetValue! : 0)
+    }
+  }
+
+  const secondaryHint = hasRange ? ' · Right-click to open slider' : ' · Right-click to reset'
+  const hint = 'Drag horizontally to scrub · Shift = 10× · Alt = 0.1×' + (canEdit ? secondaryHint : '')
 
   // Scrubber state
   const [scrubbing, setScrubbing] = useState(false)
@@ -145,9 +208,8 @@ export default function ScrubInput({
 
     let next = dragRef.current.startVal + dx * perPx
     if (step > 0) next = Math.round(next / step) * step
-    if (min !== undefined) next = Math.max(min, next)
-    if (max !== undefined) next = Math.min(max, next)
-    onChange(next)
+    next = bounded(next, min, max)
+    if (next !== latest.current.value) latest.current.onChange(next)
   }
 
   const handlePointerUp = (e: React.PointerEvent<HTMLInputElement>) => {
@@ -190,8 +252,9 @@ export default function ScrubInput({
       <input
         type="text"
         disabled={disabled}
-        inputMode="decimal"
+        inputMode={integer ? 'numeric' : 'decimal'}
         aria-label={property?.label ?? fieldLabel}
+        aria-keyshortcuts={canEdit ? 'ArrowUp ArrowDown Shift+F10' : undefined}
         readOnly={!!saved || !!live}
         aria-invalid={!!error || !!liveError}
         onDoubleClick={event => {
@@ -201,14 +264,38 @@ export default function ScrubInput({
         }}
         value={text}
         placeholder={placeholder}
-        title={title ?? 'Drag horizontally to scrub · Shift = 10× · Alt = 0.1×'}
+        title={title ?? hint}
+        onContextMenu={event => {
+          if (!canEdit) return
+          event.preventDefault()
+          event.stopPropagation()
+          activateSecondaryControl(event.currentTarget)
+        }}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
-        onChange={(e) => { dirtyRef.current = true; setText(e.target.value); setError('') }}
+        onChange={event => {
+          const draft = event.currentTarget.value.trim()
+          if (!(integer ? integerDraft : decimalDraft).test(draft)) {
+            setError(integer ? 'Enter a whole number.' : 'Enter a complete finite number.')
+            return
+          }
+          dirtyRef.current = true
+          setText(draft)
+          setError('')
+        }}
         onBlur={handleBlur}
-        onKeyDown={(e) => {
+        onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => {
+          if (e.nativeEvent.isComposing) return
+          if (canEdit && (e.key === 'ContextMenu' || e.shiftKey && e.key === 'F10')) {
+            e.preventDefault(); e.stopPropagation()
+            activateSecondaryControl(e.currentTarget)
+          }
+          if (canEdit && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.altKey && !e.ctrlKey && !e.metaKey) {
+            e.preventDefault(); e.stopPropagation()
+            stepValue(e.key === 'ArrowUp' ? 1 : -1)
+          }
           if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); e.currentTarget.blur() }
           if (e.key === 'Escape') {
             e.preventDefault(); e.stopPropagation(); setError('')
@@ -220,13 +307,28 @@ export default function ScrubInput({
         className={`relative z-10 w-full bg-gray-800 border border-gray-600 rounded px-2 py-1 text-xs text-gray-200
           focus:outline-none focus:border-blue-500
           ${scrubbing ? 'cursor-ew-resize select-none' : 'cursor-ew-resize'}
-          ${property || !candidate ? 'pr-8' : ''} ${saved || live ? 'text-violet-200' : ''} ${className}`}
+          ${hasFormulaControl ? (canEdit ? 'pr-12' : 'pr-8') : (canEdit ? 'pr-5' : '')}
+          ${saved || live ? 'text-violet-200' : ''} ${className}`}
         style={{ touchAction: 'none' }}
       />
       {property && <button type="button" aria-label={`Edit expression for ${property.label}`} title={live ? `Live formula: ${live.formula}` : saved ? `Saved formula: ${saved.formula}` : 'Edit a numeric formula'}
         onMouseDown={event => event.preventDefault()} onClick={event => { event.preventDefault(); event.stopPropagation(); openFormula() }}
         className={`absolute right-0 top-0 z-20 h-7 w-8 rounded-r text-xs focus-visible:outline focus-visible:outline-blue-400 ${saved || live ? 'text-violet-200 bg-violet-900/50' : 'text-gray-400 hover:bg-gray-700'}`}>fx</button>}
-      {!candidate && <span className="absolute right-0 top-0 z-20"><CalculationButton label={fieldLabel ?? placeholder ?? 'value'} value={shownValue} kind="number" min={min} max={max} disabled={disabled} onResult={result => onChange(result as number)} /></span>}
+      {!candidate && <span className="absolute right-0 top-0 z-20"><CalculationButton label={fieldLabel ?? placeholder ?? 'value'} value={shownValue} kind="number" min={min} max={max} disabled={disabled} onResult={result => commitValue(result as number)} /></span>}
+      {canEdit && <span className={`absolute top-px z-20 flex h-[26px] w-4 flex-col rounded border-l border-gray-600 ${hasFormulaControl ? 'right-8' : 'right-px'}`}>
+        {([1, -1] as const).map(direction => {
+          const up = direction === 1
+          const atLimit = !dirtyRef.current && (up ? max !== undefined && shownValue >= max : min !== undefined && shownValue <= min)
+          return <button key={direction} type="button" disabled={atLimit}
+            aria-label={(up ? 'Increase ' : 'Decrease ') + inputLabel} title={up ? 'Increase' : 'Decrease'}
+            onMouseDown={event => event.preventDefault()} onClick={() => stepValue(direction)}
+            className="flex min-h-0 flex-1 items-center justify-center text-gray-300 hover:bg-gray-700 focus-visible:outline focus-visible:outline-sky-400 disabled:opacity-30">
+            <svg aria-hidden="true" width="8" height="6" viewBox="0 0 8 6"><path d={up ? 'M1 4.5 4 1.5l3 3' : 'm1 1.5 3 3 3-3'} fill="none" stroke="currentColor" /></svg>
+          </button>
+        })}
+      </span>}
+      {rangeAnchor && canEdit && hasRange && <NumericRangePopover anchor={rangeAnchor} label={inputLabel}
+        value={shownValue} min={min} max={max} step={step} onCommit={commitValue} onClose={() => setRangeAnchor(undefined)} />}
       {!live && saved && saved.value !== value && <p className="mt-1 text-[11px] text-amber-300">Source changed; formula was not reapplied.</p>}
       {liveError && <p role="alert" className="mt-1 text-[11px] text-amber-300">{liveError}</p>}
       {error && <p role="alert" className="mt-1 text-[11px] text-amber-300">{error}</p>}

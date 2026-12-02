@@ -143,10 +143,16 @@ export function runModelingAcceptance(fixturePath?: string) {
     const scene = emptyScene(), assets = fixtures[0].assets
     const layer = { ...newModelLayer('composition_model', 'asset', 'Acceptance composite'), model3d: fixtures[0].layers[0].model3d!, size: { width: 400, height: 300 } }
     layer.transform = { ...layer.transform, x: 40, y: 30 }
-    let subdiv = edit(fixtures[2].layers[0].model3d!, 'shape', { kind: 'remove', id: 'mod' })
+    const bevelBase = edit(fixtures[2].layers[0].model3d!, 'shape', { kind: 'remove', id: 'mod' })
+    const baseMesh = evaluatePolyObject(bevelBase.modeling!.objects[0]).mesh
+    const corner = baseMesh.vertices.find(({ position: p }) => p.x === .5 && p.y === .5 && p.z === .5)!
+    const warped = appendPolyEdit(bevelBase, 'shape', { kind: 'move-vertices', mode: 'vertex', selectionIds: [corner.id],
+      parameters: { offsets: [{ x: .08, y: .16, z: .11 }] } }, 'warp_corner')
+    let subdiv = bevelBase
     subdiv = edit(edit(subdiv, 'shape', { kind: 'add', id: 'mod', type: 'subdivision' }), 'shape', { kind: 'update', id: 'mod', settings: { renderLevels: 2, surface: 'limit' } })
     const project = { ...scene, assets, layers: [layer], composition: { ...scene.composition, width: 480, height: 360 },
-      projectModelScenes: [...fixtures.map((f, i) => ({ id: `acceptance_${i}`, name: `Acceptance ${names[i]}`, model3d: f.layers[0].model3d! })), { id: 'acceptance_subdivision', name: 'Acceptance Subdivision', model3d: subdiv }] }
+      projectModelScenes: [...fixtures.map((f, i) => ({ id: `acceptance_${i}`, name: `Acceptance ${names[i]}`, model3d: f.layers[0].model3d! })), { id: 'acceptance_warped_bevel', name: 'Acceptance Warped Bevel', model3d: warped },
+        { id: 'acceptance_subdivision', name: 'Acceptance Subdivision', model3d: subdiv }] }
     parseSceneJson(JSON.stringify(project), true); writeFileSync(fixturePath, JSON.stringify(project))
   }
   polyStackEvaluator.clear(); gc()

@@ -1,7 +1,7 @@
 'use client'
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import DockLayout from '@/components/dock/DockLayout'
-import DockOuterEdges from '@/components/dock/DockOuterEdges'
+import DockOuterEdges, { ROOT_LEAF_ID } from '@/components/dock/DockOuterEdges'
 import { DockDragProvider } from '@/components/dock/dragContext'
 import { findLeafOfPanel } from '@/components/dock/layoutOps'
 import { DockPanelWindowPortals, dockedPanelLayout, dockWindowSections, useDockPanelWindows } from '@/components/desktop/DockPanelWindows'
@@ -11,11 +11,12 @@ import type { PanelRegistry } from '@/components/dock/registry'
 import { useDockLayout } from '@/components/dock/useDockLayout'
 import { createMaterialPair, createModelPanelLayout, findMaterialPair, migrateMaterialDock, modelDockProfile, modelPanelOrder,
   MATERIAL_PREVIEW_RATIO, MODEL_PANEL_STORAGE_KEY, REQUIRED_MATERIAL_PANELS, REQUIRED_MODEL_PANELS, type ModelDockLayout } from './modelPanelLayout'
+import type { ModelPanelRequest } from './ModelDesktopWorkspaceMenus'
 import styles from '../ItemDetailWorkspace.module.css'
 
 /** Owns only the 3D editor's local arrangement. Source edits and selections
  * live in the model detail workspace; layout changes never enter scene Undo. */
-export function ModelPanelDock({ registry, focused, layout, desktop, panelRequest, revealViewport }: { registry: PanelRegistry; focused: boolean; layout: ModelDockLayout; desktop?: boolean; panelRequest?: { panel: string }; revealViewport?: number }) {
+export function ModelPanelDock({ registry, focused, layout, desktop, panelRequest, revealViewport }: { registry: PanelRegistry; focused: boolean; layout: ModelDockLayout; desktop?: boolean; panelRequest?: ModelPanelRequest; revealViewport?: number }) {
   const ids = modelPanelOrder(layout)
   const material = layout === 'material'
   const required: readonly string[] = material ? REQUIRED_MATERIAL_PANELS : REQUIRED_MODEL_PANELS
@@ -69,7 +70,7 @@ export function ModelPanelDock({ registry, focused, layout, desktop, panelReques
     event.currentTarget.querySelectorAll<HTMLButtonElement>('button')[next]?.focus()
   }
   /** Restore a missing panel or activate its existing dock tab and compact view. */
-  const { dispatchRestorePanel } = dock
+  const { dispatchRestorePanel, dispatchDrop } = dock
   const showPanel = useCallback((id: string) => {
     dispatchRestorePanel(id, id === 'properties' || id === 'timeline' ? 'viewport' : 'explorer')
     setCompactPanel(id)
@@ -79,9 +80,13 @@ export function ModelPanelDock({ registry, focused, layout, desktop, panelReques
     if (!panelRequest || panelRequest === handledPanel.current || focused) return
     handledPanel.current = panelRequest
     const detached = windows.openWindows.find(({ id }) => id === panelRequest.panel)
-    if (detached) detached.child.focus()
+    if (panelRequest.dockEdge) {
+      if (detached) windows.closeWindow(detached.id)
+      dispatchDrop(panelRequest.panel, ROOT_LEAF_ID, panelRequest.dockEdge)
+      setCompactPanel(panelRequest.panel)
+    } else if (detached) detached.child.focus()
     else showPanel(panelRequest.panel)
-  }, [panelRequest, focused, windows.openWindows, showPanel])
+  }, [panelRequest, focused, windows.openWindows, windows.closeWindow, dispatchDrop, showPanel])
   const menuRegistry = new Map(Array.from(registry).filter(([id]) => ids.includes(id)))
   const dockRegistry: PanelRegistry = windows.enabled ? new Map(Array.from(registry, ([id, panel]) => [
     id, ids.includes(id) ? { ...panel, openInWindow: () => windows.openWindow(panel) } : panel,

@@ -30,20 +30,53 @@ async function openProject(page, path) {
 async function exerciseDesktopModelMenus(application, page) {
   const navigation = page.getByRole('navigation', { name: '3D workspace · Beta' })
   const modeling = navigation.getByRole('button', { name: 'Modeling', exact: true })
-  const tools = navigation.getByRole('group', { name: '3D modeling tools' })
+  const tools = page.getByRole('toolbar', { name: '3D modeling tools' })
   const navUv = navigation.getByRole('button', { name: 'UV', exact: true })
   await modeling.focus()
   await page.keyboard.press('Tab')
-  await expect(tools.getByRole('button', { name: 'Object Tools', exact: true })).toBeFocused()
+  await expect(navUv).toBeFocused()
+  await tools.getByRole('button', { name: 'Object Tools', exact: true }).focus()
   await page.keyboard.press('Tab')
   await expect(tools.getByRole('button', { name: 'Snap Off', exact: true })).toBeFocused()
   await page.keyboard.press('Tab')
-  await expect(navUv).toBeFocused()
-  const modeEnd = await modeling.boundingBox(), toolbox = await tools.boundingBox(), uvStart = await navUv.boundingBox()
-  assert.ok(modeEnd.x + modeEnd.width < toolbox.x && toolbox.x + toolbox.width < uvStart.x)
+  await expect(tools.getByRole('button', { name: 'Selection Area', exact: true })).toBeFocused()
+  const layoutRow = await navigation.boundingBox(), commandRow = await tools.boundingBox()
+  assert.ok(layoutRow.y + layoutRow.height <= commandRow.y)
+  await tools.getByRole('button', { name: 'Selection Area', exact: true }).press('Enter')
+  await expect(page.getByRole('menuitem', { name: 'Rectangular Selection', exact: true })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(tools.getByRole('button', { name: 'Selection Area', exact: true })).toBeFocused()
+
+  const dock = page.getByRole('region', { name: '3D panel workspace', exact: true })
+  const palette = dock.locator('[data-dock-leaf][data-panel="modeling-toolbox"]')
+  const dockPlacement = tools.getByRole('button', { name: 'Modeling Toolbox Placement', exact: true })
+  const viewportLeaf = dock.locator('[data-dock-leaf][data-panel="viewport"]')
+  const place = async edge => {
+    await dockPlacement.press('Enter')
+    await page.getByRole('menuitem', { name: `Dock toolbox ${edge}`, exact: true }).click()
+    await expect(palette).toBeVisible()
+    const pane = await viewportLeaf.boundingBox(), box = await palette.boundingBox()
+    if (edge === 'left') assert.ok(box.x + box.width <= pane.x)
+    if (edge === 'right') assert.ok(pane.x + pane.width <= box.x)
+    if (edge === 'bottom') assert.ok(pane.y + pane.height <= box.y)
+  }
+  for (const edge of ['left', 'right', 'bottom']) await place(edge)
+  await expect(palette.getByRole('button', { name: 'Select All', exact: true })).toBeEnabled()
+  await page.getByRole('treeitem', { name: 'Box', exact: true }).click()
+  await palette.getByRole('button', { name: 'Mirror…', exact: true }).click()
+  const mirror = page.getByRole('region', { name: 'Object Mirror', exact: true })
+  await expect(mirror).toBeVisible()
+  await mirror.getByRole('button', { name: 'Cancel Mirror', exact: true }).click()
+  await tools.getByRole('button', { name: 'Array…', exact: true }).click()
+  const array = page.getByRole('region', { name: 'Object Array', exact: true })
+  await expect(array).toBeVisible()
+  await array.getByRole('button', { name: 'Cancel Array', exact: true }).click()
+  await page.screenshot({ path: join(directory, 'modeling-toolbox-bottom.png') })
 
   await chooseCommand(page, 'Rendering', 'Material Editor')
   await expect(navigation.getByRole('button', { name: 'Material', exact: true })).toHaveAttribute('aria-current', 'page')
+  await expect(tools).toHaveCount(0)
+  await expect(palette).toHaveCount(0)
   await expect(page.getByRole('region', { name: 'Material graph', exact: true })).toBeVisible()
   await chooseCommand(page, 'Window', 'Hide Material Slots')
   await chooseCommand(page, 'Rendering', 'Material Library')
@@ -62,6 +95,9 @@ async function exerciseDesktopModelMenus(application, page) {
   await expect(page.getByRole('region', { name: 'Chorono Render settings' })).toBeVisible()
   await chooseCommand(page, 'Modifiers', 'XForm')
   const stack = page.getByRole('region', { name: 'Modifier stack' })
+  await expect(palette).toBeVisible()
+  await chooseCommand(page, 'Window', 'Hide Modeling Toolbox')
+  await expect(palette).toHaveCount(0)
   await expect(stack.getByRole('button', { name: /^Inspect XForm / })).toBeVisible()
   await chooseCommand(page, 'Edit', 'Undo')
   await expect(stack.getByRole('button', { name: /^Inspect XForm / })).toHaveCount(0)
@@ -80,23 +116,301 @@ async function exerciseDesktopModelMenus(application, page) {
   await expect(viewport.getByRole('button', { name: 'Lasso', exact: true })).toHaveAttribute('aria-pressed', 'true')
   await chooseCommand(page, 'Tools', 'Rectangular Selection')
 
-  const resize = width => application.evaluate(({ BrowserWindow }, value) => BrowserWindow.getAllWindows()[0].setContentSize(value, 1000), width)
-  await resize(820)
+  const resize = (width, height) => application.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setContentSize(...size), [width, height])
+  await resize(820, 560)
   const chooser = navigation.getByRole('combobox', { name: '3D workspace' })
   await expect(chooser).toBeVisible()
   await chooseCommand(page, 'Rendering', 'Material Editor')
   await expect(chooser).toHaveValue('material')
   await expect(page.getByRole('region', { name: 'Material graph', exact: true })).toBeVisible()
   await chooser.selectOption('modeling')
+  const cameraTools = viewport.getByRole('group', { name: 'Camera navigation', exact: true })
+  for (const name of ['Pan', 'Orbit', 'Dolly', 'Frame selection']) {
+    await expect(cameraTools.getByRole('button', { name, exact: true })).toBeInViewport()
+  }
   await tools.getByRole('button', { name: 'Snap Off', exact: true }).click()
   const snap = page.getByRole('group', { name: '3D Snap', exact: true })
   const bounds = await snap.boundingBox()
   assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= await page.evaluate(() => innerWidth))
   await page.screenshot({ path: join(directory, 'modeling-compact-toolbar.png') })
   await page.keyboard.press('Escape')
-  await resize(1440)
+  await dockPlacement.press('Enter')
+  await page.getByRole('menuitem', { name: 'Dock toolbox right', exact: true }).click()
+  const toolboxTab = dock.getByRole('tab', { name: 'Modeling Toolbox', exact: true })
+  await expect(toolboxTab).toHaveAttribute('aria-selected', 'true')
+  await expect(dock.getByRole('tabpanel', { name: 'Modeling Toolbox', exact: true })
+    .getByRole('button', { name: 'Select All', exact: true })).toBeVisible()
+  await chooseCommand(page, 'Window', 'Hide Modeling Toolbox')
+  await resize(1440, 900)
   await expect(modeling).toBeVisible()
   await page.screenshot({ path: join(directory, 'modeling-toolbar.png') })
+}
+
+/** Exercise keyboard and physical pointer routing against the real viewport's
+ * saved local camera. The fixture has one modeling pane at this point. */
+async function exerciseViewportShortcuts(page, sceneId) {
+  const viewport = page.getByRole('region', { name: '3D viewport 1', exact: true })
+  const canvas = viewport.locator('canvas'), host = canvas.locator('..')
+  const navigation = viewport.getByRole('group', { name: 'Camera navigation', exact: true })
+  const tools = viewport.getByRole('toolbar', { name: '3D viewport tools', exact: true })
+  const camera = () => page.evaluate(id => {
+    const prefix = 'chorono.modelViewport.v1.'
+    const suffix = JSON.stringify([id, 'modeling']).slice(1)
+    const key = Object.keys(localStorage).find(key => key.startsWith(prefix) && key.endsWith(',' + suffix))
+    return key ? JSON.parse(localStorage.getItem(key)).panes[0].camera : undefined
+  }, sceneId)
+  const read = async () => {
+    await expect.poll(camera).toBeDefined()
+    return camera()
+  }
+  const drag = async (dx, dy, ...held) => {
+    const bounds = await canvas.boundingBox(), x = bounds.x + bounds.width * .32, y = bounds.y + bounds.height * .58
+    for (const key of held) await page.keyboard.down(key)
+    try {
+      await page.mouse.move(x, y); await page.mouse.down()
+      try { await page.mouse.move(x + dx, y + dy, { steps: 4 }) } finally { await page.mouse.up() }
+    } finally { for (const key of held.reverse()) await page.keyboard.up(key) }
+  }
+
+  for (const [key, view] of [['t', 'Top'], ['l', 'Left'], ['r', 'Right'], ['b', 'Bottom'], ['r', 'Right']]) {
+    await host.press(key)
+    await expect(viewport.getByLabel('Current viewport view')).toHaveText(view)
+  }
+  await host.press('e')
+  await expect(tools.getByRole('button', { name: 'Rotate', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await host.press('v')
+  // Axis presets keep the nearest equivalent yaw to avoid a full-turn jump.
+  await expect.poll(async () => (((await camera())?.yaw ?? NaN) % 360 + 360) % 360).toBe(90)
+
+  const before = await read()
+  await drag(40, 15, 'Meta')
+  await expect.poll(async () => (await camera()).yaw).toBeCloseTo(before.yaw + 16)
+  const orbited = await read()
+  await drag(40, 15, 'Shift')
+  await expect.poll(async () => (await camera()).targetY).not.toBe(orbited.targetY)
+  assert.equal((await read()).yaw, orbited.yaw)
+  await expect(tools.getByRole('button', { name: 'Select', exact: true })).toHaveAttribute('aria-pressed', 'true')
+
+  const cube = viewport.getByRole('group', { name: /^View cube;/ })
+  await cube.press('t')
+  await expect(viewport.getByLabel('Current viewport view')).toHaveText('Top')
+  await expect(cube.getByRole('button', { name: 'Top view', exact: true })).toHaveAttribute('aria-keyshortcuts', 'T')
+  await navigation.getByRole('button', { name: 'Pan', exact: true }).press('l')
+  await expect(viewport.getByLabel('Current viewport view')).toHaveText('Left')
+
+  const dolly = navigation.getByRole('button', { name: 'Dolly', exact: true })
+  await host.focus()
+  await page.keyboard.down('z')
+  try {
+    await expect.poll(async () => (await camera()).targetY).not.toBe(orbited.targetY)
+    const framed = await read()
+    await drag(0, 40, 'Shift')
+    await expect.poll(async () => (await camera()).distance).toBeGreaterThan(framed.distance)
+    await expect(dolly).toHaveAttribute('aria-pressed', 'false')
+  } finally { await page.keyboard.up('z') }
+
+  const startDistance = (await read()).distance
+  await host.press('Shift+z')
+  await expect(dolly).toHaveAttribute('aria-pressed', 'true')
+  await drag(0, -40)
+  await expect.poll(async () => (await camera()).distance).toBeLessThan(startDistance)
+  const nearer = (await read()).distance
+  await dolly.click()
+  await expect(dolly).toHaveAttribute('aria-pressed', 'false')
+  await expect(tools.getByRole('button', { name: 'Select', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await drag(0, 40, 'Shift', 'z')
+  await expect.poll(async () => (await camera()).distance).toBeGreaterThan(nearer)
+  await expect(dolly).toHaveAttribute('aria-pressed', 'true')
+
+  const beforeFrame = await read()
+  await host.press('z')
+  await expect.poll(camera).not.toEqual(beforeFrame)
+  const framed = await read()
+  assert.ok([framed.targetX, framed.targetY, framed.targetZ].every(Number.isFinite))
+  await host.press('e')
+  for (const name of ['Pan', 'Orbit', 'Dolly']) {
+    const toggle = navigation.getByRole('button', { name, exact: true })
+    await toggle.click()
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+    const beforeDrag = await read()
+    await drag(18, 24)
+    const field = name === 'Pan' ? 'targetY' : name === 'Orbit' ? 'yaw' : 'distance'
+    await expect.poll(async () => (await camera())[field]).not.toBe(beforeDrag[field])
+    await toggle.click()
+    await expect(tools.getByRole('button', { name: 'Rotate', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  }
+  const frame = navigation.getByRole('button', { name: 'Frame selection', exact: true })
+  await frame.click()
+  await expect(host).toBeFocused()
+  await host.press('v')
+}
+
+/** Mirror an original through native project commands. Cancel is view-only;
+ * Apply creates separately selectable copies with one undo checkpoint. */
+async function exerciseObjectMirror(application, page) {
+  const viewport = page.getByRole('region', { name: '3D viewport 1', exact: true })
+  const tool = page.getByRole('region', { name: 'Object Mirror', exact: true })
+  const x = tool.getByRole('checkbox', { name: 'Mirror X', exact: true })
+  const y = tool.getByRole('checkbox', { name: 'Mirror Y', exact: true })
+  const z = tool.getByRole('checkbox', { name: 'Mirror Z', exact: true })
+  const guide = viewport.getByLabel('Object Mirror preview bounds')
+  const box = page.getByRole('treeitem', { name: 'Box', exact: true })
+  const detail = page.getByRole('region', { name: 'Item detail editor', exact: true })
+
+  await chooseCommand(page, 'Tools', 'Mirror…')
+  await expect(tool).toBeVisible()
+  await expect(x).toBeChecked()
+  await expect(guide).toBeAttached()
+  await page.keyboard.press('Escape')
+  await expect(tool).toHaveCount(0)
+  await expect(guide).toHaveCount(0)
+  await expect(page.getByRole('treeitem', { name: /^Box Mirror/ })).toHaveCount(0)
+
+  await viewport.locator('canvas').click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Mirror…', exact: true }).click()
+  await expect(guide).toBeAttached()
+  await tool.getByRole('button', { name: 'Cancel Mirror', exact: true }).click()
+  await expect(guide).toHaveCount(0)
+
+  const resize = width => application.evaluate(({ BrowserWindow }, value) => BrowserWindow.getAllWindows()[0].setContentSize(value, 1000), width)
+  await resize(820)
+  const workspace = page.getByRole('navigation', { name: '3D workspace · Beta' })
+  await expect(workspace.getByRole('combobox', { name: '3D workspace' })).toBeVisible()
+  await chooseCommand(page, 'Tools', 'Mirror…')
+  await expect(tool.getByRole('button', { name: 'Apply Mirror', exact: true })).toBeInViewport()
+  const bounds = await tool.boundingBox()
+  assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= 820)
+  await page.screenshot({ path: join(directory, 'modeling-object-mirror-compact.png') })
+  await tool.getByRole('button', { name: 'Cancel Mirror', exact: true }).click()
+  await resize(1440)
+  await expect(workspace.getByRole('button', { name: 'Modeling', exact: true })).toBeVisible()
+
+  await page.getByRole('button', { name: 'Object Tools', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Mirror…', exact: true }).click()
+  await y.check(); await z.check()
+  for (const axis of ['X', 'Y', 'Z']) {
+    const field = tool.getByRole('textbox', { name: 'Plane ' + axis + ' (cm)', exact: true })
+    await field.fill('140'); await field.press('Enter')
+  }
+  await expect(tool.getByRole('status')).toHaveText('3 new objects')
+  await expect(guide.locator('g')).toHaveCount(3)
+  await page.screenshot({ path: join(directory, 'modeling-object-mirror.png') })
+  await tool.getByRole('button', { name: 'Apply Mirror', exact: true }).click()
+  await expect(tool).toHaveCount(0)
+  const copies = page.getByRole('treeitem', { name: /^Box Mirror [XYZ]$/ })
+  await expect(copies).toHaveCount(3)
+  await expect(box).toBeVisible()
+  await detail.getByRole('button', { name: 'Undo', exact: true }).click()
+  await expect(copies).toHaveCount(0)
+  await detail.getByRole('button', { name: 'Redo', exact: true }).click()
+  await expect(copies).toHaveCount(3)
+  await box.click()
+}
+
+/** Exercise the real menus and compare viewport pixels before any source edit. */
+async function exerciseViewportQuickControls(page) {
+  const viewport = page.getByRole('region', { name: '3D viewport 1', exact: true })
+  const canvas = viewport.locator('canvas'), host = canvas.locator('..')
+  const preferences = viewport.getByRole('button', { name: 'Viewport settings', exact: true })
+  const settings = viewport.getByRole('region', { name: '3D viewport settings', exact: true })
+  const display = settings.getByRole('combobox', { name: 'Viewport display', exact: true })
+  const grid = settings.getByRole('checkbox', { name: 'Grid on viewport floor', exact: true })
+  const quick = viewport.getByRole('menu', { name: '3D quick menu', exact: true })
+  const cameras = viewport.getByRole('region', { name: '3D scene cameras', exact: true })
+  const detail = page.getByRole('region', { name: 'Item detail editor', exact: true })
+  const undo = detail.getByRole('button', { name: 'Undo', exact: true })
+
+  await preferences.click()
+  await expect(display).toHaveValue('material')
+  await grid.uncheck()
+  await page.keyboard.press('Escape')
+  await host.press('z')
+  const undoWasEnabled = await undo.isEnabled()
+  const coverage = () => canvas.evaluate(element => {
+    const ctx = element.getContext('2d')
+    const { data } = ctx.getImageData(0, 0, element.width, element.height)
+    let sample = 0
+    for (let i = 3; i < data.length; i += 16) if (data[i]) sample++
+    return sample
+  })
+  const changeDisplay = async key => {
+    await preferences.click()
+    await display.selectOption(key)
+    await page.keyboard.press('Escape')
+    await expect(viewport).toHaveAttribute('data-viewport-display', key)
+  }
+  await changeDisplay('shaded')
+  await expect.poll(coverage).toBeGreaterThan(1000)
+  const filled = await coverage()
+  await changeDisplay('edged-faces')
+  await expect.poll(coverage).toBeGreaterThan(filled * .5)
+  await page.screenshot({ path: join(directory, 'viewport-edged-faces.png') })
+  await changeDisplay('wireframe')
+  await expect.poll(coverage).toBeLessThan(filled * .5)
+  assert.ok(await coverage() > 0)
+  await page.screenshot({ path: join(directory, 'viewport-wireframe.png') })
+  await changeDisplay('realtime')
+  await expect.poll(coverage).toBeGreaterThan(filled * .5)
+  await expect(viewport.getByLabel('Visible grid spacing')).toHaveCount(0)
+  await expect(viewport.getByRole('combobox', { name: 'Modeling mode' })).toBeDisabled()
+  await changeDisplay('material')
+  assert.equal(await undo.isEnabled(), undoWasEnabled)
+  await preferences.click()
+  await grid.check()
+  await page.keyboard.press('Escape')
+
+  const bounds = await canvas.boundingBox()
+  await page.mouse.move(bounds.x + 5, bounds.y + bounds.height - 5)
+  await host.press('Space')
+  await expect(quick).toHaveAttribute('data-radial', 'true')
+  const menu = await quick.boundingBox()
+  assert.ok(menu.x >= bounds.x && menu.y >= bounds.y && menu.x + menu.width <= bounds.x + bounds.width
+    && menu.y + menu.height <= bounds.y + bounds.height)
+  await expect(quick.getByRole('menuitem', { name: 'Add object…' })).toBeFocused()
+  await page.keyboard.press('ArrowRight')
+  await expect(quick.getByRole('menuitem', { name: 'Scene cameras' })).toBeFocused()
+  await page.screenshot({ path: join(directory, 'viewport-quick-menu.png') })
+  await page.keyboard.press('Escape')
+  await expect(quick).toHaveCount(0)
+  await expect(host).toBeFocused()
+
+  await page.mouse.move(bounds.x, 22)
+  await host.press('Space')
+  const centered = await quick.boundingBox()
+  assert.ok(Math.abs(centered.x + centered.width / 2 - bounds.x - bounds.width / 2) <= 2)
+  await quick.getByRole('menuitem', { name: 'Edit Mesh', exact: true }).click()
+  await expect(viewport.getByRole('combobox', { name: 'Modeling mode' })).toHaveValue('mesh')
+  await host.press('Space')
+  await quick.getByRole('menuitem', { name: 'Object Mode', exact: true }).click()
+  await expect(viewport.getByRole('combobox', { name: 'Modeling mode' })).toHaveValue('object')
+
+  await host.press('Space')
+  await quick.getByRole('menuitem', { name: 'Assign material…', exact: true }).click()
+  await expect(page.getByRole('tab', { name: 'Material Slots', exact: true })).toBeVisible()
+  const workspace = page.getByRole('navigation', { name: '3D workspace · Beta' })
+  await workspace.getByRole('button', { name: 'Modeling', exact: true }).click()
+  await host.press('Space')
+  await quick.getByRole('menuitem', { name: 'Render…', exact: true }).click()
+  await expect(page.getByRole('region', { name: 'Chorono Render settings' })).toBeVisible()
+  await workspace.getByRole('button', { name: 'Modeling', exact: true }).click()
+
+  await host.press('c')
+  await expect(cameras.getByText('No scene cameras')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await host.press('Space')
+  await quick.getByRole('menuitem', { name: 'Add object…', exact: true }).click()
+  const add = viewport.getByRole('region', { name: 'Add 3D object', exact: true })
+  await add.getByRole('button', { name: 'Add camera', exact: true }).click()
+  await add.getByRole('button', { name: 'perspective', exact: true }).click()
+  await host.press('c')
+  await cameras.getByRole('button', { name: 'Camera 1', exact: true }).click()
+  await expect(viewport.getByLabel('Current viewport view')).toHaveText('Camera 1')
+  await preferences.click()
+  await settings.getByRole('button', { name: 'Scene cameras · C', exact: true }).click()
+  await cameras.getByRole('button', { name: 'Return to inspection view', exact: true }).click()
+  await undo.click()
+  await expect(page.getByRole('treeitem', { name: 'Camera 1', exact: true })).toHaveCount(0)
+  await page.getByRole('treeitem', { name: 'Box', exact: true }).click()
 }
 
 /** Drag regions through the normal Select tools in every mesh component mode. */
@@ -169,7 +483,7 @@ async function exerciseMeshContextMenu(page) {
   await expect(array.getByRole('button', { name: 'Apply Array', exact: true })).toBeEnabled()
   await array.getByRole('button', { name: 'Cancel Array', exact: true }).click()
   await chooseCommand(page, 'Tools', 'Enable 3D Snap')
-  const snap = page.getByRole('group', { name: '3D modeling tools' }).getByRole('button', { name: 'Snap On', exact: true })
+  const snap = page.getByRole('toolbar', { name: '3D modeling tools' }).getByRole('button', { name: 'Snap On', exact: true })
   await expect(snap).toBeVisible()
   await chooseCommand(page, 'Tools', '3D Snap Settings…')
   await expect(page.getByRole('checkbox', { name: 'Enable 3D Snap', exact: true })).toBeFocused()
@@ -214,6 +528,14 @@ async function exerciseMeshContextMenu(page) {
   await exerciseComponentRegions(page, viewport, canvas)
   await canvas.locator('..').press('3')
   await expect(component.getByRole('button', { name: 'Face', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  const selectionHelp = inspector.getByRole('link', { name: /^Help: 3D mesh component selection/ })
+  await expect(selectionHelp).toBeVisible()
+  const selectionUrl = new URL(await selectionHelp.getAttribute('href'))
+  assert.equal(selectionUrl.pathname, '/docs/editor/3d/modeling')
+  assert.equal(selectionUrl.hash, '#select-mesh-components')
+  assert.equal(selectionUrl.searchParams.get('utm_source'), 'chorono_editor')
+  await selectionHelp.focus()
+  await expect(selectionHelp).toBeFocused()
   const frontOnly = inspector.getByRole('checkbox', { name: 'Ignore Backfacing', exact: true })
   const through = inspector.getByRole('checkbox', { name: 'X-Ray selection', exact: true })
   await frontOnly.check()
@@ -344,6 +666,108 @@ async function stopTestApplication(application) {
   } finally { clearTimeout(timer) }
 }
 
+/** Open a unit box with two UV channels, then use the real Edge Ring and
+ * Connect controls. The same connected topology must roundtrip through GLB,
+ * the detail draft and its single Undo/Redo. */
+async function exerciseEdgeRingConnect(application, page, workspace) {
+  await page.getByRole('list', { name: 'Project 3D scenes' }).getByRole('button', { name: 'Acceptance Edge Ring', exact: true }).click()
+  await page.getByRole('treeitem', { name: 'Box', exact: true }).click()
+  const viewport = page.getByRole('region', { name: '3D viewport 1', exact: true })
+  await chooseCommand(page, 'Views', 'Front View')
+  await viewport.getByRole('button', { name: 'Orthographic view', exact: true }).click()
+  await viewport.getByRole('button', { name: 'Frame selection', exact: true }).click()
+  const mode = viewport.getByRole('combobox', { name: 'Modeling mode', exact: true })
+  const inspector = page.getByRole('region', { name: 'Mesh selection', exact: true })
+  const topology = inspector.getByLabel('Mesh topology', { exact: true })
+  const enterAndReadTopology = async expected => {
+    await mode.selectOption('mesh')
+    await inspector.getByText('Topology details', { exact: true }).click()
+    await expect(topology).toHaveText(expected)
+  }
+  await enterAndReadTopology('Vertices8Edges12Faces6')
+  await viewport.getByRole('group', { name: 'Mesh components', exact: true }).getByRole('button', { name: 'Edge', exact: true }).click()
+  const connect = inspector.getByRole('button', { name: 'Connect edges', exact: true })
+  await expect(connect).toBeDisabled()
+  const outline = viewport.locator('polygon[stroke="#67e8f955"]').filter({ visible: true }).first()
+  const point = await outline.evaluate(element => {
+    const svg = element.ownerSVGElement
+    const points = Array.from({ length: element.points.numberOfItems }, (_, index) => element.points.getItem(index))
+    const midpoints = points.map((a, i) => {
+      const b = points[(i + 1) % points.length], center = svg.createSVGPoint()
+      center.x = (a.x + b.x) / 2; center.y = (a.y + b.y) / 2
+      return center.matrixTransform(svg.getScreenCTM())
+    })
+    const left = midpoints.reduce((a, b) => a.x < b.x ? a : b)
+    return { x: left.x, y: left.y }
+  })
+  await page.mouse.click(point.x, point.y)
+  await expect(inspector.getByText('1 edge selected', { exact: true })).toBeVisible()
+  const meshCommands = page.getByRole('toolbar', { name: '3D modeling tools', exact: true }).getByRole('button', { name: 'Mesh Commands', exact: true })
+  await meshCommands.click()
+  const commands = page.getByRole('menu', { name: 'Mesh Commands actions', exact: true })
+  await expect(commands.getByRole('menuitem', { name: 'Connect edges', exact: true })).toBeDisabled()
+  await commands.getByRole('menuitem', { name: 'Edge Ring', exact: true }).click()
+  await expect(inspector.getByText('4 edges selected', { exact: true })).toBeVisible()
+  await expect(connect).toBeEnabled()
+  await connect.click()
+  const preview = inspector.getByRole('group', { name: 'Connect preview actions', exact: true })
+  await expect(topology).toHaveText('Vertices12Edges20Faces10')
+  await page.screenshot({ path: join(directory, 'modeling-edge-ring-preview.png') })
+  await preview.getByRole('button', { name: 'Cancel Connect', exact: true }).click()
+  await expect(topology).toHaveText('Vertices8Edges12Faces6')
+  await viewport.locator('canvas').locator('..').press('Shift+F10')
+  await page.getByRole('menuitem', { name: 'Connect edges', exact: true }).click()
+  await preview.getByRole('button', { name: 'Commit Connect', exact: true }).click()
+  await expect(preview).toHaveCount(0)
+  await expect(topology).toHaveText('Vertices12Edges20Faces10')
+  const detail = page.getByRole('region', { name: 'Item detail editor', exact: true })
+  // A history change replaces the topology and invalidates component IDs.
+  await detail.getByRole('button', { name: 'Undo', exact: true }).click()
+  await expect(mode).toHaveValue('object')
+  await enterAndReadTopology('Vertices8Edges12Faces6')
+  await detail.getByRole('button', { name: 'Redo', exact: true }).click()
+  await expect(mode).toHaveValue('object')
+  await enterAndReadTopology('Vertices12Edges20Faces10')
+  await workspace.getByRole('button', { name: 'Export', exact: true }).click()
+  const glb = await saveModelGlb(application, page, join(directory, 'modeling-edge-ring.glb'))
+  const primitives = glb.meshes.flatMap(mesh => mesh.primitives)
+  assert.ok(primitives.every(primitive => primitive.attributes.TEXCOORD_1 !== undefined))
+  assert.equal(primitives.reduce((sum, primitive) => sum + glb.accessors[primitive.indices].count, 0), 60)
+  await detail.getByRole('button', { name: 'Apply & return', exact: true }).click()
+}
+
+/** Add Bevel through the actual desktop command to an authored Edit Poly
+ * box whose three incident quads were warped by one vertex movement. */
+async function exerciseWarpedBevel(application, page, workspace) {
+  await page.getByRole('list', { name: 'Project 3D scenes' }).getByRole('button', { name: 'Acceptance Warped Bevel', exact: true }).click()
+  await page.getByRole('treeitem', { name: 'Box', exact: true }).click()
+  const mode = page.getByRole('combobox', { name: 'Modeling mode', exact: true })
+  await mode.selectOption('mesh')
+  const components = page.getByRole('group', { name: 'Mesh components', exact: true })
+  await components.getByRole('button', { name: 'Element', exact: true }).click()
+  await chooseCommand(page, 'Modifiers', 'Bevel')
+  await page.getByRole('button', { name: /^Inspect Bevel / }).click()
+  const detail = page.getByRole('region', { name: 'Item detail editor', exact: true })
+  const width = detail.getByRole('textbox', { name: 'Width (radius) (cm)', exact: true })
+  const segments = detail.getByRole('textbox', { name: 'Segments', exact: true })
+  await expect(width).toHaveValue('5')
+  await width.fill('10'); await width.press('Enter')
+  await segments.fill('3'); await segments.press('Enter')
+  await detail.getByRole('button', { name: 'Undo', exact: true }).click()
+  await expect(segments).toHaveValue('1')
+  await detail.getByRole('button', { name: 'Redo', exact: true }).click()
+  await expect(segments).toHaveValue('3')
+  await expect(detail.getByText(/nonplanar face|no compatible rolling-ball miter/)).toHaveCount(0)
+  await page.getByRole('button', { name: 'Frame selection', exact: true }).click()
+  await page.screenshot({ path: join(directory, 'modeling-warped-bevel.png') })
+  await workspace.getByRole('button', { name: 'Export', exact: true }).click()
+  const glb = await saveModelGlb(application, page, join(directory, 'modeling-warped-bevel.glb'))
+  const primitives = glb.meshes.flatMap(mesh => mesh.primitives)
+  assert.ok(primitives.some(primitive => primitive.attributes.TEXCOORD_1 !== undefined))
+  assert.ok(primitives.reduce((count, primitive) => count + glb.accessors[primitive.indices].count, 0) > 250)
+  await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
+}
+
 /** Exercise real packaged controls in an isolated profile. Reuses the normal
  * smoke download/menu/GLB helpers. No editor internals or source state is
  * injected; input is a generated valid project selected by native UI. Exports,
@@ -364,10 +788,23 @@ async function modelingSmoke() {
     report.gpu = await application.evaluate(({ app }) => app.getGPUInfo('basic'))
     await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1440, 1000))
     await page.getByRole('button', { name: 'Open editor', exact: true }).click()
-    await openProject(page, fixture)
     const fixtureSource = JSON.parse(await readFile(fixture, 'utf8'))
+    const ringFixture = structuredClone(fixtureSource.projectModelScenes.find(scene => scene.name === 'Acceptance Mirror'))
+    ringFixture.id = 'acceptance_edge_ring'
+    ringFixture.name = 'Acceptance Edge Ring'
+    delete ringFixture.model3d.modeling.objects[0].modifierStack
+    fixtureSource.projectModelScenes.push(ringFixture)
+    const fixturePath = join(profile, 'modeling-with-edge-ring.chorono.json')
+    await writeFile(fixturePath, JSON.stringify(fixtureSource))
+    await openProject(page, fixturePath)
     const modes = page.getByRole('navigation', { name: 'Editor mode' }), workspace = page.getByRole('navigation', { name: '3D workspace · Beta' })
     await modes.getByRole('button', { name: '3D Modeling', exact: true }).click()
+    await exerciseEdgeRingConnect(application, page, workspace)
+    report.edgeRingConnect = true
+    console.log('Packaged Edge Ring Connect: four edges, 12/20/10 topology, Cancel, Undo/Redo and two UV channels in GLB passed')
+    await exerciseWarpedBevel(application, page, workspace)
+    report.warpedBevel = true
+    console.log('Packaged Bevel after Edit Poly vertex move: add, width, segments, Undo/Redo and GLB passed')
     for (const [name, label, value] of cases) {
       await page.getByRole('list', { name: 'Project 3D scenes' }).getByRole('button', { name: `Acceptance ${name}`, exact: true }).click()
       const object = name === 'Shell' || name === 'Inset' ? 'Plane' : 'Box'
@@ -382,12 +819,21 @@ async function modelingSmoke() {
         await page.getByRole('treeitem', { name: 'Box Copy', exact: true }).waitFor()
         await page.getByRole('button', { name: 'Undo', exact: true }).click()
         await page.getByRole('treeitem', { name: 'Box', exact: true }).click()
+        await exerciseViewportShortcuts(page, fixtureSource.projectModelScenes.find(scene => scene.name === 'Acceptance Mirror').id)
+        report.viewportShortcuts = true
+        console.log('Packaged viewport shortcuts: four views, orbit/pan, Dolly, frame and camera toggles passed')
+        await exerciseObjectMirror(application, page)
+        report.objectMirror = true
+        console.log('Packaged Object Mirror: three axes, preview, Cancel, Apply and Undo/Redo passed')
+        await exerciseViewportQuickControls(page)
+        report.viewportQuickControls = true
+        console.log('Packaged quick menu: bounded placement, edit/material/render routing, scene cameras and five viewport displays passed')
         await exerciseNativeModelPanels(application, page)
         report.detachedPanels = true
         console.log('Packaged Inspector and 3D Viewport: detached input and docking passed')
         await exerciseDesktopModelMenus(application, page)
         report.modelMenuRoutes = true
-        console.log('Packaged 3D menus: workspace and panel routing, toolbar order, compact layout and modifier Undo passed')
+        console.log('Packaged 3D menus: pinned Edit actions, left/right/bottom Toolbox, compact tabs and modifier Undo passed')
       }
       if (name === 'Inset') {
         await exerciseMeshContextMenu(page)
@@ -397,6 +843,63 @@ async function modelingSmoke() {
         console.log('Packaged 3D tools: scene menus, five component gizmos, region selection and component Undo/Redo passed')
       }
       await page.getByRole('tab', { name: 'Modifiers', exact: true }).click()
+      if (name === 'Array') {
+        const stack = page.getByRole('region', { name: 'Modifier stack', exact: true })
+        const count = stack.getByRole('textbox', { name: 'Count (includes source)', exact: true })
+        const initial = await count.inputValue()
+        for (const [draft, bounded, direction] of [['-133', '1', 'Decrease'], ['129', '128', 'Increase']]) {
+          await count.fill(draft)
+          await count.press('Tab')
+          await expect(count).toHaveValue(bounded)
+          await expect(stack.getByRole('button', { name: direction + ' Count (includes source)', exact: true })).toBeDisabled()
+          await expect(stack.getByText(/Array requires count/)).toHaveCount(0)
+          await stack.getByRole('button', { name: 'Cancel modifier', exact: true }).click()
+          await expect(count).toHaveValue(initial)
+        }
+        await chooseCommand(page, 'Tools', 'Array…')
+        const objectArray = page.getByRole('region', { name: 'Object Array', exact: true })
+        const objectCount = objectArray.getByRole('textbox', { name: 'Count (includes source)', exact: true })
+        await objectCount.fill('129')
+        await objectCount.press('Tab')
+        await expect(objectCount).toHaveValue('16')
+        await expect(objectArray.getByRole('button', { name: 'Increase Count (includes source)', exact: true })).toBeDisabled()
+        await objectArray.getByRole('combobox', { name: 'Pattern', exact: true }).selectOption('grid')
+        const columns = objectArray.getByRole('textbox', { name: 'Columns · X', exact: true })
+        const levels = objectArray.getByRole('textbox', { name: 'Levels · Y', exact: true })
+        await columns.fill('99')
+        await columns.press('Tab')
+        await expect(columns).toHaveValue('8')
+        await expect(levels).toHaveValue('1')
+        await expect(objectArray.getByRole('button', { name: 'Increase Levels · Y', exact: true })).toBeDisabled()
+        await expect(objectArray.getByRole('status')).toHaveText('15 new objects · 16 object limit')
+        await expect(objectArray.getByRole('alert')).toHaveCount(0)
+        await objectArray.getByRole('button', { name: 'Cancel Array', exact: true }).click()
+        await expect(objectArray).toHaveCount(0)
+        report.arrayCountBounds = true
+        console.log('Packaged Array counts: mesh 1–128, object 1–16, grid axis limits and Cancel passed')
+
+        await chooseCommand(page, 'Modifiers', 'Array Objects…')
+        await expect(objectArray).toBeVisible()
+        await objectArray.getByRole('button', { name: 'Cancel Array', exact: true }).click()
+        await expect(objectArray).toHaveCount(0)
+        await stack.getByRole('combobox', { name: 'Add modifier', exact: true }).selectOption({ label: 'Array Objects…' })
+        await expect(objectArray).toBeVisible()
+        await expect(stack.getByRole('button', { name: /^Inspect Array / })).toHaveCount(1)
+        await objectCount.fill('2')
+        await objectCount.press('Tab')
+        await objectArray.getByRole('button', { name: 'Apply Array', exact: true }).click()
+        const copy = page.getByRole('treeitem', { name: 'Box Array 2', exact: true })
+        await expect(copy).toBeVisible()
+        await page.getByRole('button', { name: 'Undo', exact: true }).click()
+        await expect(copy).toHaveCount(0)
+        await page.getByRole('button', { name: 'Redo', exact: true }).click()
+        await expect(copy).toBeVisible()
+        await page.getByRole('treeitem', { name: 'Box', exact: true }).click()
+        await page.getByRole('tab', { name: 'Modifiers', exact: true }).click()
+        await expect(stack.getByRole('button', { name: /^Inspect Array / })).toHaveCount(1)
+        report.objectArrayEntry = true
+        console.log('Packaged Array Object Mode: both modifier entries, separate copy and Undo/Redo passed')
+      }
       if (name === 'Skin') {
         await page.getByRole('combobox', { name: 'Native active bone', exact: true }).selectOption('bone_tip')
         await expect(page.getByRole('textbox', { name: 'Native bone name', exact: true })).toHaveValue('Tip')
@@ -416,6 +919,8 @@ async function modelingSmoke() {
       const primitives = glb.meshes.flatMap(mesh => mesh.primitives)
       assert.ok(primitives.length); assert.ok(primitives.some(p => p.attributes.TEXCOORD_1 !== undefined))
       assert.ok(glb.accessors.every(a => !a.min || [...a.min, ...a.max].every(Number.isFinite)))
+      if (name === 'Array') assert.equal(glb.nodes.filter(node => /^Box[ _]Array[ _]2$/.test(node.name ?? '') && node.mesh !== undefined).length, 1)
+      if (name === 'Mirror') assert.equal(glb.nodes.filter(node => /^Box[ _]Mirror[ _][XYZ]$/.test(node.name ?? '') && node.mesh !== undefined).length, 3)
       if (name === 'Subdivision') assert.ok(primitives.reduce((n, p) => n+glb.accessors[p.indices].count, 0) > 24*6)
       if (name === 'Skin') assert.equal(glb.skins, undefined)
       await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
@@ -423,15 +928,55 @@ async function modelingSmoke() {
       console.log(`Packaged ${name}: Undo/Redo, UV/material GLB passed`)
     }
     const savedPath = join(directory, 'modeling-saved.chorono.json'), saved = await saveProject(application, page, savedPath)
-    assert.equal(saved.projectModelScenes.length, 11)
+    assert.equal(saved.projectModelScenes.length, fixtureSource.projectModelScenes.length)
+    const ring = saved.projectModelScenes.find(s => s.name === 'Acceptance Edge Ring').model3d.modeling.objects[0]
+    const connect = ring.editPoly?.operations.at(-1) ?? ring.modifierStack.modifiers.at(-1).settings.source.operations.at(-1)
+    assert.equal(connect.kind, 'connect-edges')
+    assert.equal(connect.selectionIds.length, 4)
+    const warped = saved.projectModelScenes.find(s => s.name === 'Acceptance Warped Bevel').model3d.modeling.objects[0].modifierStack.modifiers
+    assert.equal(warped[0].type, 'editPoly')
+    assert.deepEqual(warped.at(-1).settings, { width: .1, segments: 3 })
+    const [mirrorSource, ...mirrors] = saved.projectModelScenes.find(s => s.name === 'Acceptance Mirror').model3d.modeling.objects
+    assert.equal(mirrors.length, 3)
+    for (const [i, axis] of ['x', 'y', 'z'].entries()) {
+      assert.ok(mirrors[i].editableMesh)
+      assert.equal(mirrors[i].modifierStack, undefined)
+      assert.ok(Math.abs(mirrors[i].position[axis] - (2.8 - mirrorSource.position[axis])) < 1e-8)
+    }
+    const [arraySource, arrayCopy] = saved.projectModelScenes.find(s => s.name === 'Acceptance Array').model3d.modeling.objects
+    assert.notEqual(arraySource.id, arrayCopy.id)
+    assert.equal(arrayCopy.name, 'Box Array 2')
+    assert.equal(arrayCopy.position.x - arraySource.position.x, 2)
+    assert.equal(arraySource.modifierStack.modifiers.filter(modifier => modifier.type === 'array').length, 1)
     const skin = saved.projectModelScenes.find(s => s.name === 'Acceptance Skin').model3d.modeling.objects[0].modifierStack.modifiers.at(-1).settings.source
     assert.equal(skin.bones.find(b => b.id === 'bone_tip').poseDelta.rotation.z, 20); assert.equal(skin.morphs[0].id, 'corrective_test')
     await chooseCommand(page, 'Edit', 'Undo'); const undone = await saveProject(application, page, join(profile, 'undone.json'))
-    assert.equal(undone.projectModelScenes.at(-1).model3d.modeling.objects[0].modifierStack.modifiers.at(-1).settings.renderLevels, 2)
+    assert.equal(undone.projectModelScenes.find(s => s.name === 'Acceptance Subdivision').model3d.modeling.objects[0].modifierStack.modifiers.at(-1).settings.renderLevels, 2)
     await chooseCommand(page, 'Edit', 'Redo'); await saveProject(application, page, savedPath)
     await modes.getByRole('button', { name: '2D Graphics', exact: true }).click()
     await openProject(page, savedPath)
     await modes.getByRole('button', { name: '3D Modeling', exact: true }).click()
+    const scenes = page.getByRole('list', { name: 'Project 3D scenes' })
+    await scenes.getByRole('button', { name: 'Acceptance Edge Ring', exact: true }).click()
+    await page.getByRole('treeitem', { name: 'Box', exact: true }).click()
+    await page.getByRole('combobox', { name: 'Modeling mode', exact: true }).selectOption('mesh')
+    const reloaded = page.getByRole('region', { name: 'Mesh selection', exact: true })
+    await reloaded.getByText('Topology details', { exact: true }).click()
+    await expect(reloaded.getByLabel('Mesh topology', { exact: true })).toHaveText('Vertices12Edges20Faces10')
+    await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
+    await scenes.getByRole('button', { name: 'Acceptance Warped Bevel', exact: true }).click()
+    await page.getByRole('treeitem', { name: 'Box', exact: true }).click()
+    await page.getByRole('tab', { name: 'Modifiers', exact: true }).click()
+    await page.getByRole('button', { name: /^Inspect Bevel / }).click()
+    await expect(page.getByRole('textbox', { name: 'Width (radius) (cm)', exact: true })).toHaveValue('10')
+    await expect(page.getByRole('textbox', { name: 'Segments', exact: true })).toHaveValue('3')
+    await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
+    await page.getByRole('list', { name: 'Project 3D scenes' }).getByRole('button', { name: 'Acceptance Mirror', exact: true }).click()
+    await expect(page.getByRole('treeitem', { name: /^Box Mirror [XYZ]$/ })).toHaveCount(3)
+    await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
+    await page.getByRole('list', { name: 'Project 3D scenes' }).getByRole('button', { name: 'Acceptance Array', exact: true }).click()
+    await expect(page.getByRole('treeitem', { name: 'Box Array 2', exact: true })).toBeVisible()
+    await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
     await page.getByRole('list', { name: 'Project 3D scenes' }).getByRole('button', { name: 'Acceptance Subdivision', exact: true }).click()
     await page.getByRole('treeitem', { name: 'Box', exact: true }).click(); await page.getByRole('tab', { name: 'Modifiers', exact: true }).click()
     await expect(page.getByRole('textbox', { name: 'Render Levels', exact: true })).toHaveValue('3')

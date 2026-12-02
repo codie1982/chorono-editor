@@ -1,3 +1,4 @@
+import type { ModelViewportDisplay } from './viewportDisplay'
 import type { SkinScreenVertex } from '../modeling/organic/nativeWeightBrush'
 import type { Model3DData, Model3DResource } from '../types'
 import type { ModelVector } from '../content/types'
@@ -23,6 +24,8 @@ export interface ModelViewCamera { yaw: number; pitch: number; roll?: number; di
 export interface ModelInspection { polyXray?: boolean; polyIgnoreBackfacing?: boolean; polySnapMidpoints?: boolean; camera: ModelViewCamera; selection?: ModelSelection; selections?: readonly ModelSelection[]; isolated?: readonly ModelSelection[]; showGrid?: boolean; grid?: import('../measurement/modelMeasurement').ModelMeasurementSettings; clipNear?: number; clipFar?: number
   /** Camera guide aspect and the scene source whose own guide is hidden. */
   outputAspect?: number; viewedSceneObjectId?: string
+  /** Optional editor-only display for a draw. */
+  display?: ModelViewportDisplay
   vertexGizmoIds?: readonly string[]
   /** Native object whose posed joints are projected into this editor viewport. */
   nativeRigObjectId?: string

@@ -10,6 +10,7 @@ import { assertPrimitiveUvSource } from '../../uv/primitiveUvValidation'
 import { editPrimitiveUv } from '../../uv/primitiveUvChannels'
 import { topologyFingerprint } from './contracts'
 import { emptyScene } from '../../../defaults'
+import { makePolyEditCommand } from '../../../editor/geometryAuthoring/Model3DPolyEditActions'
 import { makeModel3DStackCommand } from '../../../editor/geometryAuthoring/Model3DStackActions'
 import { parseSceneJson } from '../../../format/scene/SceneJsonConverter'
 import { ModelClipDraft } from '../../../editor/detail/ModelClipDraft'
@@ -90,6 +91,72 @@ describe('M06 convex rolling-ball Bevel', () => {
     expect(stage(copy.model3d!)).toEqual(stage(next.layers[0].model3d!))
     const collapsed = edit(next.layers[0].model3d!, 'shape', { kind: 'collapse' })
     expect(stage(collapsed)).toEqual(stage(next.layers[0].model3d!)); validateModel(collapsed)
+  })
+
+  it.each([[1, .2], [3, .2], [1, -.2], [3, -.2]])('rounds an edited box at %i segments after a Y move of %f m', (segments, lift) => {
+    const data = source(), input = stage(data)
+    const moved = input.mesh.vertices.find(({ position: p }) => p.x === .5 && p.y === .5 && p.z === .5)!
+    const basis = { ...emptyScene(), layers: [{ ...newModelLayer('model', 'asset'), model3d: data }], assets: [{ id: 'asset', type: 'model3d' as const, name: 'Empty', url: 'data:model/gltf+json;base64,e30=' }] }
+    const move = makePolyEditCommand(basis, 'model', 'shape', { kind: 'move-vertices', mode: 'vertex', selectionIds: [moved.id],
+      parameters: { offsets: [{ x: 0, y: lift, z: 0 }] } }, 'move_corner')!
+    const edited = move.execute(basis), editedModel = edited.layers[0].model3d!, warped = stage(editedModel)
+    const before = JSON.stringify(editedModel)
+    expect(() => triangulateMesh(warped.mesh, { planarOnly: true })).toThrow('nonplanar face')
+    const command = makeModel3DStackCommand(edited, 'model', 'shape', { kind: 'add', type: 'bevel', id: 'bevel_edit' })!
+    const changed = command.execute(edited)
+    const model = edit(changed.layers[0].model3d!, 'shape', { kind: 'update', id: 'bevel_edit', settings: { width: .1, segments } })
+    const { mesh, uv } = stage(model)
+    expect(meshBorderEdges(mesh)).toHaveLength(0)
+    expect(meshElements(mesh)).toHaveLength(1)
+    expect(mesh.vertices.length - mesh.edges.length + mesh.faces.length).toBe(2)
+    expect(volume(mesh)).toBeGreaterThan(.8)
+    expect(volume(mesh)).toBeLessThan(1 + (lift > 0 ? lift / 3 : lift / 6))
+    assertPrimitiveUvSource(uv, mesh)
+    for (const expected of [[-.5, -.4, -.4], [-.4, -.5, -.4], [-.4, -.4, -.5]])
+      expect(mesh.vertices.some(({ position: p }) => Math.hypot(p.x - expected[0], p.y - expected[1], p.z - expected[2]) < 1e-10)).toBe(true)
+    expect(command.undo(changed)).toEqual(edited)
+    expect(stage(parseSceneJson(JSON.stringify(changed), true).layers[0].model3d!).mesh).toEqual(stage(changed.layers[0].model3d!).mesh)
+    expect(JSON.stringify(editedModel)).toBe(before)
+  })
+
+  it('inherits UV pins, slot policies and vertex masks when an edit warps three incident quads', () => {
+    const data = source(), input = stage(data)
+    const moved = input.mesh.vertices.find(({ position: p }) => p.x === .5 && p.y === .5 && p.z === .5)!
+    const scene = { ...emptyScene(), layers: [{ ...newModelLayer('model', 'asset'), model3d: data }] }
+    const move = makePolyEditCommand(scene, 'model', 'shape', { kind: 'move-vertices', mode: 'vertex', selectionIds: [moved.id],
+      parameters: { offsets: [{ x: .08, y: .16, z: .11 }] } }, 'move_xyz')!
+    const warped = stage(move.execute(scene).layers[0].model3d!)
+    const face = warped.mesh.faces.filter(face => face.corners.some(corner => corner.vertexId === moved.id))[0]
+    const pin = face.corners.find(corner => corner.vertexId === moved.id)!.halfEdgeId
+    const channel = { ...warped.uv.channels[0], pins: { [pin]: { uv: [.25, .5] as const } },
+      winding: { [face.id]: -1 as const }, packing: { version: 1 as const, tiles: {}, rules: [{ faces: [face.id], policy: { rotation: true as const } }] } }
+    const authored = { ...warped, mask: [moved.id], faceSlots: { [face.id]: 'slot' }, uv: { ...warped.uv, channels: [channel, { ...channel, id: 'uv_second', name: 'Extra', set: 1 }] } }
+    const result = bevel({ width: .05, segments: 3 }).execute(authored, {})
+    const repeat = bevel({ width: .055, segments: 3 }).execute(authored, {})
+    expect(topologyFingerprint(result.mesh)).toEqual(topologyFingerprint(repeat.mesh))
+    expect(meshBorderEdges(result.mesh)).toHaveLength(0)
+    expect(result.mask?.length).toBeGreaterThan(3)
+    expect(result.mask?.length).toBeLessThan(result.mesh.vertices.length)
+    for (const channel of result.uv.channels) {
+      expect(channel.pins?.[pin]).toEqual({ uv: [.25, .5] })
+      const faces = channel.packing!.rules[0].faces
+      expect(faces).toHaveLength(2)
+      for (const id of faces) {
+        expect(result.faceSlots[id]).toBe('slot')
+        expect(channel.winding?.[id]).toBe(-1)
+      }
+    }
+  })
+
+  it('keeps a recessed nonconvex corner intact when Bevel is rejected', () => {
+    const data = source(), cube = stage(data)
+    const moved = cube.mesh.vertices.find(({ position: p }) => p.x === .5 && p.y === .5 && p.z === .5)!
+    const scene = { ...emptyScene(), layers: [{ ...newModelLayer('model', 'asset'), model3d: data }] }
+    const move = makePolyEditCommand(scene, 'model', 'shape', { kind: 'move-vertices', mode: 'vertex', selectionIds: [moved.id],
+      parameters: { offsets: [{ x: -.6, y: -.6, z: -.6 }] } }, 'recess')!
+    const edited = move.execute(scene), before = JSON.stringify(edited)
+    expect(() => makeModel3DStackCommand(edited, 'model', 'shape', { kind: 'add', type: 'bevel', id: 'bevel_nonconvex' })).toThrow('convex')
+    expect(JSON.stringify(edited)).toBe(before)
   })
 
   it('rejects invalid profiles, widths, segments and resource budgets before mutation', () => {

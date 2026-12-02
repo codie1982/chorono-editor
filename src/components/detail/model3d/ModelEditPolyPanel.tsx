@@ -1,5 +1,6 @@
 'use client'
-import { useRef } from 'react'
+import { useEffect, useRef } from 'react'
+import { DocumentationHelp } from '@/components/help/DocumentationHelp'
 import { edgeSelectionActions, type EdgeSelectionAction } from '@/lib/model3d/modeling/poly/edgeSelection'
 import { ModelExtrudeControls } from './ModelExtrudeControls'
 import type { useFaceExtrude } from './useFaceExtrude'
@@ -7,7 +8,7 @@ import type { usePolyEditTools } from './usePolyEditTools'
 import { ModelPolyToolControls } from './ModelPolyToolControls'
 import { meshModeShortcuts } from '@/lib/model3d/modeling/poly/editModeShortcuts'
 import { ModelMeshModeButtons } from './ModelMeshModeButtons'
-import { meshSelectAllLabels, meshSelectionActions, meshToolsForSelection, type MeshSelectionCommand, type MeshTool } from './modelMeshTools'
+import { meshSelectAllLabels, meshSelectionActions, meshToolsForSelection, type MeshSelectionCommand, type MeshTool, type MeshElementAvailability } from './modelMeshTools'
 import { ModelNumber } from './ModelNumber'
 import { triangulateMesh } from '@/lib/model3d/modeling/poly/meshTriangulation'
 import { evaluatePolyObject, objectMeshSnapshot } from '@/lib/model3d/modeling/poly/editableMesh'
@@ -26,9 +27,10 @@ const OBJECT_SURFACE = '@surface'
 
 /** View-local component selection and explicit editable-base conversion.
  * Measurements consume the same logical mesh as picking and raster output. */
-export function ModelEditPolyPanel({ data, object, selection, onMode, onEdgePattern, onSelectionStep, onExit, onFaceMaterial, onConvert, onXray,
+export function ModelEditPolyPanel({ data, object, selection, onMode, onEdgePattern, onSelectionStep, onExit, onFaceMaterial, onConvert, onXray, elements: elementAvailability,
   onIgnoreBackfacing, onTool, onSelectAll, onClear, extrusion, polyTools, selectionQueries }: {
   extrusion: ReturnType<typeof useFaceExtrude>; polyTools: ReturnType<typeof usePolyEditTools>; data: Model3DData; object: PrimitiveObject; selection: PolyEditSelection
+  elements?: MeshElementAvailability
   onMode(mode: PolySelectionMode): void; onEdgePattern(action: EdgeSelectionAction): void; onExit(): void
   onSelectionStep(action: PolySelectionStepAction): void
   onConvert(): void; onXray(value: boolean): void; onFaceMaterial(action: FaceMaterialAction): void
@@ -41,6 +43,7 @@ export function ModelEditPolyPanel({ data, object, selection, onMode, onEdgePatt
   }
 }) {
   const inspector = useRef<HTMLElement>(null)
+  const previewTrigger = useRef<MeshTool>()
   const active = extrusion.active || polyTools.active
   const display = (polyTools.data ?? extrusion.data)?.modeling?.objects.find(item => item.id === object.id) ?? object
   const mesh = objectMeshSnapshot(display), measure = modelMeasurement(data), elements = meshElements(mesh), border = meshBorderEdges(mesh)
@@ -50,8 +53,22 @@ export function ModelEditPolyPanel({ data, object, selection, onMode, onEdgePatt
     : selection.mode === 'border' ? count === 1 ? 'border edge' : 'border edges'
       : `${selection.mode === 'polygon' ? 'face' : selection.mode}${count === 1 ? '' : 's'}`
   const modeLabel = meshModeShortcuts.find(item => item.mode === selection.mode)?.label ?? 'Object'
-  const commands = meshToolsForSelection(selection)
+  const commands = active ? [] : meshToolsForSelection(selection, mesh, elementAvailability)
+  const geometry = commands.filter(item => !item.selectionOnly)
+  const selectionTools = commands.filter(item => item.selectionOnly)
   const queries = meshSelectionActions(selection.mode, count > 0, selection.mode !== 'border' || border.length > 0)
+  const invert = queries.find(query => query.id === 'invert')
+  const directional = queries.filter(query => query.id !== 'invert')
+  useEffect(() => {
+    if (!previewTrigger.current) return
+    const root = inspector.current
+    const target = active ? root?.querySelector<HTMLElement>('[data-mesh-preview-fields] input, [data-mesh-preview-fields] select')
+      ?? root?.querySelector<HTMLButtonElement>('[data-mesh-preview-actions] button:not(:disabled)')
+      : root?.querySelector<HTMLButtonElement>(`[data-mesh-tool="${previewTrigger.current}"]:not(:disabled)`)
+        ?? root?.querySelector<HTMLButtonElement>(`[data-mesh-component="${selection.mode}"]`)
+    target?.focus({ preventScroll: true })
+    if (!active) previewTrigger.current = undefined
+  }, [active, selection.mode])
   /** Conversion removes the Vertex buttons. Move focus to the selected
    * component mode button, which stays mounted across the conversion. */
   const runQuery = (id: MeshSelectionCommand) => {
@@ -60,9 +77,19 @@ export function ModelEditPolyPanel({ data, object, selection, onMode, onEdgePatt
     const mode = id === 'edges-by-vertex' ? 'edge' : 'polygon'
     inspector.current?.querySelector<HTMLButtonElement>(`[data-mesh-component="${mode}"]`)?.focus({ preventScroll: true })
   }
-  const selectionHint = selection.mode === 'border' ? border.length ? 'Select an open edge to select its boundary.' : 'This mesh has no open boundaries.'
-    : selection.mode === 'element' ? 'Select a face to select its connected element.'
-      : commands.find(tool => tool.disabled)?.hint
+  /** Select Linked enters Element mode and keeps keyboard focus in the panel. */
+  const runSelectionTool = (tool: MeshTool) => {
+    onTool(tool)
+    inspector.current?.querySelector<HTMLButtonElement>('[data-mesh-component="element"]')?.focus({ preventScroll: true })
+  }
+  const selectionHint = selection.mode === 'border' ? border.length ? 'Pick an open edge to select its boundary.' : 'This mesh has no open boundaries.'
+    : selection.mode === 'element' && !count ? 'Pick a face to select its connected element.' : undefined
+  const geometryHint = geometry.length > 0 && geometry.every(tool => tool.disabled) ? geometry[0].hint : undefined
+  /** Start from the panel and return to its invoking button after the preview. */
+  const runGeometry = (tool: MeshTool) => {
+    previewTrigger.current = tool
+    onTool(tool)
+  }
   return <section ref={inspector} className={styles.inspector} aria-label="Mesh selection">
     <div className={styles.row}>
       <p className={styles.muted}>{object.editableMesh ? 'Editable Mesh' : 'Parametric source'}</p>
@@ -72,64 +99,65 @@ export function ModelEditPolyPanel({ data, object, selection, onMode, onEdgePatt
       <ModelMeshModeButtons mode={selection.mode} onMode={onMode} disabled={active} className={styles.modeButtons} label="Component type" />
       <div className={styles.row}>
         <p role="status" aria-atomic="true" className={styles.heading}>{count} {noun} selected</p>
-        <label className={styles.actions}>
-          <input type="checkbox" disabled={active} checked={selection.xray ?? false} onChange={event => onXray(event.target.checked)} />
-          X-Ray selection
-        </label>
+        {selection.mode !== 'object' && <DocumentationHelp topic="editor/3d/modeling#select-mesh-components" compact />}
       </div>
-      {selection.mode !== 'object' && <label className={styles.actions}>
-        <input type="checkbox" disabled={active} checked={selection.ignoreBackfacing ?? false}
-          onChange={event => onIgnoreBackfacing(event.target.checked)} />
-        Ignore Backfacing
-      </label>}
       {count === 1 && selection.mode !== 'object' && <p className={styles.muted} aria-label="Selected component properties">
         {selection.mode === 'element' ? `${selection.ids.length} faces in connected element`
           : selection.ids.length === 1 ? describeComponent(mesh, selection.mode, selection.ids[0], measure)
             : `${selection.ids.length} edges in boundary loop`}
       </p>}
-      <dl className={styles.stats} aria-label="Mesh topology">
-        <div><dt>Vertices</dt><dd>{mesh.vertices.length}</dd></div>
-        <div><dt>Edges</dt><dd>{mesh.edges.length}</dd></div>
-        <div><dt>Faces</dt><dd>{mesh.faces.length}</dd></div>
-      </dl>
     </div>
-    {selection.mode === 'edge' && <section className={styles.toolArea} aria-label="Edge selection tools">
-      <h3 className={styles.heading}>Edge selection</h3>
-      {!count && <p className={styles.muted}>Select a starting edge.</p>}
-      <div className={styles.actions}>
-        {edgeSelectionActions.map(({ id, label, description }) => <button key={id} type="button" className={styles.button}
-          disabled={active || !count} title={description} onClick={() => onEdgePattern(id)}>{label}</button>)}
-      </div>
-    </section>}
     <section className={styles.toolArea} aria-label={`${modeLabel} tools`}>
       <h3 className={styles.heading}>{modeLabel} tools</h3>
       {extrusion.active && <ModelExtrudeControls data={data} tool={extrusion} />}
-      {polyTools.active && <ModelPolyToolControls data={data} tool={polyTools} />}
+      {polyTools.active && <ModelPolyToolControls data={data} tool={polyTools} attachSources={elementAvailability?.attachSources} />}
       {!active && <>
-        {selectionHint && <p className={styles.muted}>{selectionHint}</p>}
-        <div className={styles.actions}>
-          {commands.map(({ tool, label, disabled, hint }) => <button type="button" key={tool} className={styles.button}
-            disabled={disabled} title={disabled ? hint : undefined} onClick={() => onTool(tool)}>{label}</button>)}
-        </div>
-        {selection.mode !== 'object' && <div className={styles.actions}>
-          <button type="button" className={styles.button} disabled={selection.mode === 'border' && !border.length}
-            onClick={onSelectAll}>{meshSelectAllLabels[selection.mode]}</button>
-          <button type="button" className={styles.button} disabled={!selection.ids.length} onClick={onClear}>Clear component selection</button>
-          {supportsPolySelectionStep(selection.mode) && polySelectionStepActions.map(({ id, label }) =>
-            <button key={id} type="button" className={styles.button} disabled={!selection.ids.length}
-              onClick={() => onSelectionStep(id)}>{label}</button>)}
-        </div>}
-        {selection.mode === 'vertex' && <label className={styles.row}>Vertex match
-          <select className={styles.select} value={selectionQueries.vertexMatch}
-            onChange={event => selectionQueries.onVertexMatch(event.target.value === 'all' ? 'all' : 'any')}>
-            <option value="any">Any vertex</option><option value="all">All vertices</option>
-          </select>
-        </label>}
-        {selection.mode === 'polygon' && <ModelNumber label="Face angle (°)" value={selectionQueries.faceAngle}
-          onChange={selectionQueries.onFaceAngle} step={1} min={0} max={180} />}
-        {!!queries.length && <div className={styles.actions}>
-          {queries.map(({ id, label, disabled }) => <button key={id} type="button" className={styles.button}
-            disabled={disabled} onClick={() => runQuery(id)}>{label}</button>)}
+        {geometry.length > 0 && <section className={styles.commandGroup} aria-label="Geometry">
+          <h4 className={styles.heading}>Geometry</h4>
+          <div className={styles.commandGrid}>
+            {geometry.map(({ tool, label, disabled, hint }) => <button type="button" key={tool} data-mesh-tool={tool} className={styles.button}
+              disabled={disabled} title={hint} onClick={() => runGeometry(tool)}>{label}</button>)}
+          </div>
+          {geometryHint && <p className={styles.muted}>{geometryHint}</p>}
+        </section>}
+        {selection.mode !== 'object' && <section className={styles.commandGroup} aria-label="Selection tools">
+          <h4 className={styles.heading}>Selection</h4>
+          {selectionHint && <p className={styles.muted}>{selectionHint}</p>}
+          {selection.mode === 'edge' && <div className={styles.commandGrid} role="group" aria-label="Edge selection tools">
+            {edgeSelectionActions.map(({ id, label, description }) => <button key={id} type="button" className={styles.button}
+              disabled={!count} title={description} onClick={() => onEdgePattern(id)}>{label}</button>)}
+          </div>}
+          <div className={styles.commandGrid}>
+            <button type="button" className={styles.button} disabled={selection.mode === 'border' && !border.length}
+              onClick={onSelectAll}>{meshSelectAllLabels[selection.mode]}</button>
+            <button type="button" className={styles.button} disabled={!selection.ids.length} onClick={onClear}>Clear component selection</button>
+            {supportsPolySelectionStep(selection.mode) && polySelectionStepActions.map(({ id, label }) =>
+              <button key={id} type="button" className={styles.button} disabled={!selection.ids.length}
+                onClick={() => onSelectionStep(id)}>{label}</button>)}
+            {selectionTools.map(({ tool, label, disabled, hint }) => <button type="button" key={tool} className={styles.button}
+              disabled={disabled} title={hint} onClick={() => runSelectionTool(tool)}>{label}</button>)}
+            {invert && <button type="button" className={styles.button} disabled={invert.disabled}
+              onClick={() => runQuery(invert.id)}>{invert.label}</button>}
+          </div>
+        </section>}
+        {directional.length > 0 && <section className={styles.commandGroup} aria-label="Selection queries">
+          {selection.mode === 'vertex' && <label className={styles.row}>Vertex match
+            <select className={styles.select} value={selectionQueries.vertexMatch}
+              onChange={event => selectionQueries.onVertexMatch(event.target.value === 'all' ? 'all' : 'any')}>
+              <option value="any">Any vertex</option><option value="all">All vertices</option>
+            </select>
+          </label>}
+          {selection.mode === 'polygon' && <ModelNumber label="Face angle (°)" value={selectionQueries.faceAngle}
+            onChange={selectionQueries.onFaceAngle} step={1} min={0} max={180} />}
+          <div className={styles.commandGrid}>
+            {directional.map(({ id, label, disabled }) => <button key={id} type="button" className={styles.button}
+              disabled={disabled} onClick={() => runQuery(id)}>{label}</button>)}
+          </div>
+        </section>}
+        {selection.mode !== 'object' && <div className={styles.filterRow} role="group" aria-label="Selection filters">
+          <label><input type="checkbox" checked={selection.xray ?? false} onChange={event => onXray(event.target.checked)} />X-Ray selection</label>
+          <label><input type="checkbox" checked={selection.ignoreBackfacing ?? false}
+            onChange={event => onIgnoreBackfacing(event.target.checked)} />Ignore Backfacing</label>
         </div>}
       </>}
     </section>
@@ -137,7 +165,12 @@ export function ModelEditPolyPanel({ data, object, selection, onMode, onEdgePatt
       && <FaceMaterialControls data={data} object={object} faceIds={selection.ids} onAssign={onFaceMaterial} />}
     <details className={styles.details}>
       <summary>Topology details</summary>
-      <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 tabular-nums">
+      <dl className={styles.stats} aria-label="Mesh topology">
+        <div><dt>Vertices</dt><dd>{mesh.vertices.length}</dd></div>
+        <div><dt>Edges</dt><dd>{mesh.edges.length}</dd></div>
+        <div><dt>Faces</dt><dd>{mesh.faces.length}</dd></div>
+      </dl>
+      <dl className="mt-2 grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 tabular-nums">
         <dt>Border edges</dt><dd>{border.length}</dd>
         <dt>Connected elements</dt><dd>{elements.length}</dd>
       </dl>

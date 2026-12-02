@@ -5,6 +5,7 @@ import { copyModelObjects, type ModelObjectCloneMode } from '../../model3d/model
 import { copyModelTracks } from '../../model3d/modeling/object-tools/copyModelTracks'
 import { MODEL_CONTENT_ROOT } from '../../model3d/animation/ModelContentAnimation'
 import { makeModel3DContentCommand } from './Model3DContentCommand'
+import { reserveCloneId } from '../../clone/reserveCloneId'
 
 /** Prepare native Copy once for both UI and MCP. The generic 2D copy payload,
  * target parser and key allocator are shared; no synthetic Layer or Vec2 cast
@@ -16,11 +17,7 @@ export function makeModelObjectCopyCommand(scene: ChronoScene, layerId: string, 
   if (!Array.isArray(objectIds) || !objectIds.length || objectIds.length > 15 || objectIds.some(id => typeof id !== 'string') || new Set(objectIds).size !== objectIds.length) throw new Error('Select 1–15 different native objects to copy.')
   const source = scene.layers.find(layer => layer.id === layerId)?.model3d
   const reserved = new Set([...(source?.modeling?.objects ?? []), ...(source?.shapes?.objects ?? [])].map(object => object.id))
-  const copies = objectIds.map(sourceId => {
-    let id = `copy_${crypto.randomUUID().replaceAll('-', '')}`
-    while (reserved.has(id)) id = `copy_${crypto.randomUUID().replaceAll('-', '')}`
-    reserved.add(id); return { sourceId, id }
-  })
+  const copies = objectIds.map(sourceId => ({ sourceId, id: reserveCloneId(reserved, () => `copy_${crypto.randomUUID().replaceAll('-', '')}`) }))
   const ids = Object.fromEntries(copies.map(copy => [copy.sourceId, copy.id]))
   const base = makeModel3DContentCommand(scene, layerId, mode === 'reference' ? 'Reference Clone 3D objects' : 'Duplicate 3D objects', data => {
     const result = copyModelObjects(data, copies, offset, mode)

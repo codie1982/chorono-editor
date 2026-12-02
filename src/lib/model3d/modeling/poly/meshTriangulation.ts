@@ -32,6 +32,20 @@ export function triangulateConvexMesh(mesh: MeshSnapshot): readonly MeshRenderTr
   return triangles
 }
 
+/** Measure a simple polygon in local metres. Planarity uses its area-normal
+ * plane through the first corner and a diagonal-relative length tolerance.
+ * Degenerate faces are reported separately by the triangulator. */
+export function meshPolygonFrame(points: readonly ModelVector[]) {
+  const origin = points[0], { x: nx, y: ny, z: nz } = meshFaceAreaVector(points)
+  const diagonal = Math.hypot(...(['x', 'y', 'z'] as const).map(axis => Math.max(...points.map(p => p[axis])) - Math.min(...points.map(p => p[axis]))))
+  const epsilon = Math.max(1e-9, diagonal * 1e-8), magnitude = Math.hypot(nx, ny, nz)
+  const axis = Math.abs(nx) >= Math.abs(ny) && Math.abs(nx) >= Math.abs(nz) ? 0 : Math.abs(ny) >= Math.abs(nz) ? 1 : 2
+  const [x, y, z] = [nx / magnitude, ny / magnitude, nz / magnitude]
+  const nonplanar = magnitude > epsilon ** 2 && points.some(p =>
+    Math.abs((p.x - origin.x) * x + (p.y - origin.y) * y + (p.z - origin.z) * z) > epsilon)
+  return { origin, axis, epsilon, degenerate: magnitude <= epsilon ** 2, nonplanar }
+}
+
 /** Triangulate bounded, simple polygons in their dominant plane using
  * Newell's area vector and the existing earcut backend. Corner references and
  * input winding survive; generated diagonals remain render-only. Rejects holes,
@@ -47,16 +61,11 @@ export function triangulateMesh(mesh: MeshSnapshot, options: { readonly planarOn
   const result: MeshRenderTriangle[] = []
   for (const face of mesh.faces) {
     const points = face.corners.map(corner => positions.get(corner.vertexId)!)
-    const origin = points[0]
-    const { x: nx, y: ny, z: nz } = meshFaceAreaVector(points)
-    const diagonal = Math.hypot(...(['x', 'y', 'z'] as const).map(axis => Math.max(...points.map(p => p[axis])) - Math.min(...points.map(p => p[axis]))))
-    const epsilon = Math.max(1e-9, diagonal * 1e-8), magnitude = Math.hypot(nx, ny, nz)
-    if (magnitude <= epsilon ** 2) throw new Error(`DEGENERATE: face ${face.id} has negligible area.`)
-    const normal = [nx / magnitude, ny / magnitude, nz / magnitude]
-    const axis = Math.abs(nx) >= Math.abs(ny) && Math.abs(nx) >= Math.abs(nz) ? 0 : Math.abs(ny) >= Math.abs(nz) ? 1 : 2
+    const { origin, axis, epsilon, degenerate, nonplanar } = meshPolygonFrame(points)
+    if (degenerate) throw new Error(`DEGENERATE: face ${face.id} has negligible area.`)
+    if (nonplanar && (options.planarOnly || points.length !== 4)) throw new Error(`UNSUPPORTED: nonplanar face ${face.id}.`)
     const ring = points.map(p => {
       const delta = [p.x - origin.x, p.y - origin.y, p.z - origin.z]
-      if (Math.abs(delta.reduce((sum, value, i) => sum + value * normal[i], 0)) > epsilon && (options.planarOnly || points.length !== 4)) throw new Error(`UNSUPPORTED: nonplanar face ${face.id}.`)
       return { x: delta[(axis + 1) % 3], y: delta[(axis + 2) % 3] }
     })
     for (let i = 0; i < ring.length; i++) {

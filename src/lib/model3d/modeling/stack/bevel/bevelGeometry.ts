@@ -2,7 +2,7 @@ import { Vector3 } from 'three'
 import type { MeshFace, MeshSnapshot, MeshVertex } from '../../poly/meshSnapshot'
 import { meshConnectivity } from '../../poly/meshConnectivity'
 import { meshBoundaryLoops } from '../../poly/meshBoundaryLoops'
-import { meshFaceAreaVector, triangulateMesh } from '../../poly/meshTriangulation'
+import { convexPolyhedronFrame } from '../../poly/convexPolyhedronFrame'
 import { generatedPolyIds } from '../generatedPolyIds'
 import { shellOffsets } from '../shell/shellOffsets'
 
@@ -12,7 +12,7 @@ export interface BevelGeometry {
   readonly vertexParents: ReadonlyMap<string, string>
 }
 
-/** Rolling-ball bevel for closed, outward convex planar polyhedra. Width is
+/** Generate the strips and caps of a closed, convex rolling-ball bevel. Width is
  * the circle radius in object-local metres. Incident offset-plane fits locate
  * each ball centre; spherical interpolation joins face contacts along edges.
  * One segment uses planar junction polygons; higher levels use radial triangle
@@ -20,33 +20,26 @@ export interface BevelGeometry {
  * Rejects coplanar edges, incompatible offset fits, concavity, short-edge
  * overlap and work beyond the editable/collision budget before publication.
  * IDs depend on stage/source roles and discrete segments, never width/storage.
- * Source is borrowed and immutable; returned buffers belong to this result. */
-export function bevelGeometry(source: MeshSnapshot, width: number, segments: number, stageId: string): BevelGeometry {
+ * When miterOrigins is supplied, source is already the inward-offset core.
+ * Its original junctions give the radial cap directions. Source is borrowed;
+ * returned geometry belongs to this result. */
+export function bevelGeometry(source: MeshSnapshot, width: number, segments: number, stageId: string, miterOrigins?: ReadonlyMap<string, Vector3>): BevelGeometry {
   const c = source.halfEdges.length, e = source.edges.length, v = source.vertices.length
   const verticesCount = c + 2 * e * (segments - 1) + (segments > 1 ? v : 0)
   const faceCount = source.faces.length + e * segments + (segments > 1 ? 2 * e * segments : v)
   const triangleCount = c - 2 * source.faces.length + 2 * e * segments + (segments > 1 ? 2 * e * segments : c - 2 * v)
   if (verticesCount > 8192 || faceCount > 8192 || c * 2 + 10 * e * segments > 32768 || triangleCount * (triangleCount - 1) / 2 > 2_000_000
     || source.faces.length * v > 2_000_000) throw new Error('Bevel exceeds the editable mesh or collision budget.')
-  if (source.edges.some(edge => edge.halfEdgeIds.length !== 2)) throw new Error('Bevel requires a closed convex manifold. Close open boundaries first.')
-  triangulateMesh(source, { planarOnly: true })
-  const positions = new Map(source.vertices.map(vertex => [vertex.id, new Vector3(vertex.position.x, vertex.position.y, vertex.position.z)]))
-  const normals = new Map(source.faces.map(face => {
-    const area = meshFaceAreaVector(face.corners.map(corner => positions.get(corner.vertexId)!))
-    return [face.id, new Vector3(area.x, area.y, area.z).normalize()]
+  const { positions, normals, epsilon } = convexPolyhedronFrame(source, 'Bevel')
+  const offsets = miterOrigins ? new Map(source.vertices.map(({ id }) => {
+    const d = miterOrigins.get(id)!.clone().sub(positions.get(id)!).multiplyScalar(1 / width)
+    return [id, { x: d.x, y: d.y, z: d.z }]
+  })) : shellOffsets(source, 'even', 20)
+  const centres = miterOrigins ? positions : new Map(source.vertices.map(({ id }) => {
+    const d = offsets.get(id)!
+    return [id, positions.get(id)!.clone().addScaledVector(new Vector3(d.x, d.y, d.z), -width)]
   }))
-  const diameter = Math.max(...source.vertices.map(vertex => positions.get(vertex.id)!.distanceTo(positions.get(source.vertices[0].id)!)))
-  const epsilon = Math.max(1e-9, diameter * 1e-8)
-  for (const face of source.faces) {
-    const origin = positions.get(face.corners[0].vertexId)!, n = normals.get(face.id)!
-    for (const point of Array.from(positions.values())) if (point.clone().sub(origin).dot(n) > epsilon) throw new Error('Bevel first profile requires an outward convex polyhedron.')
-  }
-  const offsets = shellOffsets(source, 'even', 20)
-  const centres = new Map(source.vertices.map(vertex => {
-    const d = offsets.get(vertex.id)!
-    return [vertex.id, positions.get(vertex.id)!.clone().addScaledVector(new Vector3(d.x, d.y, d.z), -width)]
-  }))
-  for (const face of source.faces) for (const corner of face.corners) {
+  if (!miterOrigins) for (const face of source.faces) for (const corner of face.corners) {
     const d = offsets.get(corner.vertexId)!
     if (Math.abs(normals.get(face.id)!.dot(new Vector3(d.x, d.y, d.z)) - 1) > 1e-7) throw new Error('Bevel corner has no compatible rolling-ball miter.')
   }

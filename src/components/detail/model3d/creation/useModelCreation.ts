@@ -8,7 +8,7 @@ import type { ModelInspection, ModelResourceLookup, ModelSelection } from '@/lib
 import type { ChronoScene } from '@/lib/types'
 import { PointerGestureSession } from '@/components/canvas/interactions/PointerGestureSession'
 import { constructionFrame, constructionHeight, constructionPoint, type ConstructionPlane, type ConstructionView } from '@/lib/model3d/modeling/creation/constructionGeometry'
-import { commitCreation, creationDimensions, type CreationDraft, type ModelCreationKind } from '@/lib/model3d/modeling/creation/creationSource'
+import { commitCreation, creationDimensions, type CreationStage, type CreationDraft, type ModelCreationKind } from '@/lib/model3d/modeling/creation/creationSource'
 import { SHAPE_SELECTION_INSTANCE } from '@/lib/model3d/modeling/creation/nativeShapeSource'
 import { PRIMITIVE_SELECTION_INSTANCE } from '@/lib/model3d/modeling/poly/primitiveSource'
 import { projectScenePoint } from '@/lib/model3d/inspection/sceneTargetProjection'
@@ -19,8 +19,7 @@ import { modelMeasurement } from '@/lib/model3d/measurement/modelMeasurement'
 import { usePanelOwnerDocument } from '@/components/ui/panelOwnerDocument'
 import { modelSnapGridStep, type ModelSnapSettings } from '../ModelSnapControls'
 
-type Stage = 'base' | 'secondary'
-interface Entry { basis: ChronoScene; view: ConstructionView; value: CreationDraft; stage: Stage; rect: DOMRect; element: HTMLElement; pointerId: number; lastX: number; lastY: number; releaseY: number; releaseHeight: number | undefined; invalid?: boolean; step: number; snap(point: { x: number; y: number; z: number }): { x: number; y: number; z: number } }
+interface Entry { basis: ChronoScene; view: ConstructionView; value: CreationDraft; stage: CreationStage; rect: DOMRect; element: HTMLElement; pointerId: number; lastX: number; lastY: number; releaseY: number; releaseHeight: number | undefined; invalid?: boolean; step: number; snap(point: { x: number; y: number; z: number }): { x: number; y: number; z: number } }
 /** One exclusive creation transaction per pane. Pressed base drags reuse the
  * shared2D pointer owner; a bounded hover listener owns only the second stage.
  * Runtime previews never enter source/Undo. Blur, stale source, scope changes,
@@ -30,7 +29,7 @@ export function useModelCreation(model: ModelClipEditor, resource: Model3DResour
   onCreated: (selection: ModelSelection) => void, onActive: (active: boolean) => void) {
   const ownerWindow = usePanelOwnerDocument()?.defaultView
   const [kind, setKind] = useState<ModelCreationKind>(), [plane, setPlane] = useState<ConstructionPlane>('xz')
-  const [draft, setDraft] = useState<CreationDraft>(), [stage, setStage] = useState<Stage>('base'), [error, setError] = useState<string>()
+  const [draft, setDraft] = useState<CreationDraft>(), [stage, setStage] = useState<CreationStage>('base'), [error, setError] = useState<string>()
   const entry = useRef<Entry>(), pressed = useRef<PointerGestureSession>(), latest = useRef(model); latest.current = model
   const scheduled = useRef<number>(), pending = useRef<(() => void)>()
   const stopFrame = () => { if (scheduled.current !== undefined) cancelAnimationFrame(scheduled.current); scheduled.current = undefined; pending.current = undefined }

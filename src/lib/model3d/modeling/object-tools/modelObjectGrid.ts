@@ -10,7 +10,7 @@ export const defaultModelObjectGrid: Readonly<ModelObjectGrid> = { pattern: 'gri
 
 export const modelObjectGridFields = [
   ...([{ key: 'columns', label: 'Columns · X' }, { key: 'rows', label: 'Rows · Z' }, { key: 'levels', label: 'Levels · Y' }] as const)
-    .map(field => ({ ...field, kind: 'number' as const, min: 1, max: 16, step: 1 })),
+    .map(field => ({ ...field, kind: 'number' as const, min: 1, max: 16, step: 1, integer: true, clampInput: true })),
   ...(['X', 'Y', 'Z'] as const).map(axis => ({ key: `step${axis}`, label: `Step ${axis}`, kind: 'number' as const, unit: 'm', step: .1 })),
 ] as const
 

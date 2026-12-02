@@ -1,5 +1,7 @@
 import { PolyModifier } from './PolyModifier'
 import type { PolyStage } from './polyStackSource'
+import { bevelSupportFacets } from './bevel/bevelSupportFacets'
+import { bevelOffsetCore } from './bevel/bevelOffsetCore'
 import { bevelGeometry } from './bevel/bevelGeometry'
 import { bevelUvSource } from './bevel/bevelUvSource'
 import { meshSnapshotToEditableSource } from '../poly/editableMeshSource'
@@ -29,14 +31,24 @@ export class BevelModifier extends PolyModifier {
   protected evaluate(input: PolyStage): PolyStage {
     const width = this.settings.width as number
     if (!width) return input
-    const result = bevelGeometry(input.mesh, width, this.settings.segments as number, this.id), mesh = result.mesh
+    const support = bevelSupportFacets(input.mesh, this.id)
+    const core = support && bevelOffsetCore(support, width, this.id)
+    const result = bevelGeometry(core?.mesh ?? input.mesh, width, this.settings.segments as number, this.id, core?.miterOrigins)
+    const mesh = result.mesh
     meshSnapshotToEditableSource(mesh)
     const origin = mesh.vertices[0].position, diameter = Math.max(...mesh.vertices.map(({ position: p }) => Math.hypot(p.x - origin.x, p.y - origin.y, p.z - origin.z)))
     assertMeshSelfIntersectionFree(mesh, Math.max(1e-9, diameter * 1e-8), 'Bevel')
-    const uv = bevelUvSource(input.uv, input.mesh, mesh, this.id)
+    const uv = bevelUvSource(input.uv, support?.mesh ?? input.mesh, mesh, this.id, support)
     assertPrimitiveUvSource(uv, mesh)
     const selected = input.mask && new Set(input.mask), faceSlots: Record<string, string> = {}
-    for (const face of mesh.faces) { const slot = input.faceSlots[result.parents.get(face.id)!]; if (slot) faceSlots[face.id] = slot }
-    return { mesh, uv, faceSlots, mask: selected ? mesh.vertices.filter(vertex => selected.has(result.vertexParents.get(vertex.id)!)).map(vertex => vertex.id) : null }
+    for (const face of mesh.faces) {
+      const parent = result.parents.get(face.id)!, slot = input.faceSlots[support?.faceParents.get(parent) ?? parent]
+      if (slot) faceSlots[face.id] = slot
+    }
+    const mask = selected ? mesh.vertices.filter(vertex => {
+      const parent = result.vertexParents.get(vertex.id)!
+      return selected.has(core?.vertexParents.get(parent) ?? parent)
+    }).map(vertex => vertex.id) : null
+    return { mesh, uv, faceSlots, mask }
   }
 }

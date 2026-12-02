@@ -9,7 +9,8 @@ import { fromModelMeters, modelMeasurement, toModelMeters } from '@/lib/model3d/
 
 /** Typed polygon primitive controls. All edits replace one serializable object
  * and pass through the host's validation and local history. Transient name
- * typing remains local until blur/Enter to avoid one Undo per keystroke. */
+ * typing remains local until blur/Enter to avoid one Undo per keystroke.
+ * Source lengths remain metres while the input and suffix use scene units. */
 export function ModelPrimitiveInspector({ data, object, onChange }: { data: Model3DData; object: PrimitiveObject; onChange(data: Model3DData): void }) {
   const [name, setName] = useState(object.name)
   useEffect(() => setName(object.name), [object.id, object.name])
@@ -28,7 +29,7 @@ export function ModelPrimitiveInspector({ data, object, onChange }: { data: Mode
   const number = (label: string, value: number, update: (next: number) => PrimitiveObject, min?: number, max?: number) =>
     <ModelNumber key={label} keyPath={channelFor(label)} label={label} value={value} min={min} max={max} onChange={next => change(() => update(next))} />
   const length = (label: string, meters: number, update: (nextMeters: number) => PrimitiveObject, min?: number, max?: number) =>
-    <ModelNumber key={`${label}-${settings.unit}-${settings.pixelsPerInch}`} keyPath={channelFor(label)} label={`${label} (${settings.unit})`} value={fromModelMeters(meters, settings)}
+    <ModelNumber key={`${label}-${settings.unit}-${settings.pixelsPerInch}`} keyPath={channelFor(label)} label={label} unit={settings.unit} value={fromModelMeters(meters, settings)}
       min={min === undefined ? undefined : fromModelMeters(min, settings)} max={max === undefined ? undefined : fromModelMeters(max, settings)}
       onChange={value => change(() => update(toModelMeters(value, settings)))} />
   const geometry = object.geometry
@@ -47,7 +48,7 @@ export function ModelPrimitiveInspector({ data, object, onChange }: { data: Mode
     </label>
     <div className="flex items-center gap-2"><label className="flex items-center gap-2"><input type="checkbox" checked={object.visible !== false}
       onChange={event => change(value => ({ ...value, visible: event.target.checked }))} />Visible</label><ModelKeyButton path={`${keyRoot}.visible`} /></div>
-    {!object.editableMesh && !referenceSource && <fieldset className="space-y-2 border-t border-gray-700 pt-2"><legend>Geometry · {settings.unit}</legend>
+    {!object.editableMesh && !referenceSource && <fieldset className="space-y-2 border-t border-gray-700 pt-2"><legend>Geometry</legend>
       {geometry.kind === 'box' ? <>
         {length('Width (X)', geometry.width, next => ({ ...object, geometry: { ...geometry, width: next } }), .001, 1000)}
         {length('Height (Y)', geometry.height, next => ({ ...object, geometry: { ...geometry, height: next } }), .001, 1000)}
@@ -61,7 +62,7 @@ export function ModelPrimitiveInspector({ data, object, onChange }: { data: Mode
       </>}
     </fieldset>}
     {(['position', 'rotation'] as const).map(field => <fieldset key={field} className="space-y-2 border-t border-gray-700 pt-2">
-      <legend>{field === 'rotation' ? 'Rotation · degrees' : `Position · ${settings.unit}`}</legend>
+      <legend>{field === 'rotation' ? 'Rotation · degrees' : 'Position'}</legend>
       {(['x', 'y', 'z'] as const).map(axis => field === 'position'
         ? length(`${field} ${axis.toUpperCase()}`, object[field][axis], next => ({ ...object, [field]: { ...object[field], [axis]: next } }), -1e5, 1e5)
         : number(`${field} ${axis.toUpperCase()}`, object[field][axis], next => ({ ...object, [field]: { ...object[field], [axis]: next } }), -1e5, 1e5))}

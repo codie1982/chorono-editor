@@ -2,6 +2,10 @@ import type { DockNode, DockSplit } from '@/components/dock/types'
 import { dropPanel, findLeafOfPanel, setSplitRatio } from '@/components/dock/layoutOps'
 import type { ModelWorkspace } from './modelWorkspaces'
 
+export const MODELING_TOOLBOX_PANEL = 'modeling-toolbox'
+export const MODELING_TOOLBOX_EDGES = ['left', 'right', 'bottom'] as const
+export type ModelingToolboxEdge = typeof MODELING_TOOLBOX_EDGES[number]
+
 export const MODEL_PANEL_STORAGE_KEY = 'chorono.model3d.panels.v2'
 export const REQUIRED_MODEL_PANELS = ['explorer', 'viewport'] as const
 export const REQUIRED_MATERIAL_PANELS = [...REQUIRED_MODEL_PANELS, 'material-graph'] as const
@@ -26,6 +30,7 @@ export function modelPanelOrder(workspace: ModelDockLayout): string[] {
   if (task) dock.push(task)
   dock.push('explorer', 'properties')
   if (workspace === 'animation') dock.push('timeline')
+  if (workspace === 'modeling') dock.push(MODELING_TOOLBOX_PANEL)
   return dock
 }
 

@@ -7,6 +7,10 @@ import { addPrimitive } from '@/lib/model3d/modeling/poly/primitiveSource'
 import { editPolyModifierStack } from '@/lib/model3d/modeling/stack/polyStackActions'
 import { ModelModifierStackPanel } from './ModelModifierStackPanel'
 import { ModelArrayFields } from './ModelArrayFields'
+import { ModelPrimitiveInspector } from './ModelPrimitiveInspector'
+import { ModelNumber } from './ModelNumber'
+import { ModelScenePlacementInspector } from './ModelScenePlacementInspector'
+import { DEFAULT_MODEL_MEASUREMENT } from '@/lib/model3d/measurement/modelMeasurement'
 import { usePolyStackEditor } from './usePolyStackEditor'
 import type { ModelClipEditor } from '../ModelContentTimeline'
 import '@/lib/registry/bootstrap'
@@ -41,5 +45,71 @@ it('keeps Pattern, Count and Center in one real native preview/Undo and cancels 
     expect(state()).toMatchObject({ history: 1, settings: { pattern: 'radial', count: 4, centerX: -2 } })
     act(() => renderer.root.findAllByType('button').find(button => button.children.join('') === 'Test Undo')!.props.onClick())
     expect(state()).toMatchObject({ history: 0, settings: { pattern: 'linear', count: 3, centerX: 0 } })
+  } finally { act(() => renderer.unmount()) }
+})
+
+it('keeps Array Count in the descriptor range before preview and stops the stepper at both bounds', () => {
+  const onChange = vi.fn(), measure = DEFAULT_MODEL_MEASUREMENT
+  const settings = { pattern: 'linear', mode: 'incremental', count: 3, stepX: 2, stepY: 0, stepZ: 0 }
+  const render = (count: number) => <ModelArrayFields settings={{ ...settings, count }} measure={measure} onChange={onChange} />
+  let renderer: ReturnType<typeof create>
+  act(() => { renderer = create(render(3)) })
+  try {
+    const count = () => renderer.root.findAllByType('input').find(input => input.props['aria-label'] === 'Count (includes source)')!
+    const button = (direction: string) => renderer.root.findAllByType('button')
+      .find(control => control.props['aria-label'] === direction + ' Count (includes source)')!
+    const enter = (value: string) => {
+      act(() => count().props.onChange({ currentTarget: { value } }))
+      act(() => count().props.onBlur())
+    }
+    expect(count().props.type).toBe('text')
+    enter('-133')
+    expect(onChange).toHaveBeenLastCalledWith({ count: 1 })
+    act(() => renderer.update(render(1)))
+    expect(button('Decrease').props.disabled).toBe(true)
+    enter('129')
+    expect(onChange).toHaveBeenLastCalledWith({ count: 128 })
+    act(() => renderer.update(render(128)))
+    expect(button('Increase').props.disabled).toBe(true)
+    enter('12cats')
+    expect(count().props.value).toBe('128')
+    expect(onChange).toHaveBeenCalledTimes(2)
+    act(() => button('Decrease').props.onClick())
+    expect(onChange).toHaveBeenLastCalledWith({ count: 127 })
+  } finally { act(() => renderer.unmount()) }
+})
+
+it('renders the primitive length unit outside the field and converts decimal input to metres', () => {
+  const inventory = { revision: '0'.repeat(64), nodes: [], clips: [], materials: {}, textures: [], textureColorSpaces: [] }
+  const data = addPrimitive(newModelLayer('model', 'asset').model3d!, inventory, 'box', 'shape')
+  const object = data.modeling!.objects[0]
+  const onChange = vi.fn()
+  let renderer!: ReturnType<typeof create>
+  act(() => { renderer = create(<ModelPrimitiveInspector data={data} object={object} onChange={onChange} />) })
+  try {
+    const field = renderer.root.findAllByType(ModelNumber).find(control => control.props.label === 'Width (X)')!
+    const input = field.findByType('input')
+    const suffix = field.findAllByType('span')
+      .find(span => span.props['aria-hidden'] && span.children.join('') === 'cm')
+    expect(suffix).toBeDefined()
+    expect(input.props.value).not.toContain('cm')
+    act(() => input.props.onChange({ currentTarget: { value: '140,5' } }))
+    act(() => input.props.onBlur())
+    expect(onChange.mock.lastCall![0].modeling!.objects[0].geometry.width).toBeCloseTo(1.405)
+  } finally { act(() => renderer.unmount()) }
+})
+
+it('moves Scene Placement units beside the input while preserving the accessible field name', () => {
+  const data = newModelLayer('model', 'asset').model3d!
+  let renderer!: ReturnType<typeof create>
+  act(() => { renderer = create(<ModelScenePlacementInspector data={data} onChange={vi.fn()} />) })
+  try {
+    const position = renderer.root.findAllByType(ModelNumber).find(control => control.props.label === 'Position X (cm)')!
+    const input = position.findByType('input')
+    const captions = position.findAllByType('span').map(span => ({ text: span.children.join(''), decorative: span.props['aria-hidden'] }))
+    expect(input.props['aria-label']).toBe('Position X (cm)')
+    expect(input.props.value).toBe('0')
+    expect(captions).toContainEqual({ text: 'Position X', decorative: undefined })
+    expect(captions).toContainEqual({ text: 'cm', decorative: 'true' })
   } finally { act(() => renderer.unmount()) }
 })

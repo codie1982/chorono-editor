@@ -62,6 +62,10 @@ For sorting, reuse the language/library operation or existing sorting utility wh
 - Exceptions are allowed for justified algorithm cohesion, generated/integration constraints, compatibility or measured performance. Explain the specific reason near the class and in the change description, including a follow-up boundary if relevant. Routine exceptions do not require a separate user approval step.
 - Existing large files are migrated incrementally when the relevant responsibility is changed. This rule does not authorize an unrelated repository-wide rewrite.
 
+### Editor numeric controls
+
+- Use the shared `ScrubInput` for new editable numeric settings. Pass the field's units, bounds and steps where applicable. This keeps horizontal scrubbing, keyboard entry and FX consistently available. Pass `resetValue` when a field has an authored default so right-click resets it. Use the field's registered property path for saved scene formulas and standalone calculation for tool settings. A range slider may accompany the shared field when useful.
+
 ### Class and function documentation
 
 - Document new or materially changed classes and functions above their declarations using clear JSDoc/TSDoc. Documentation may be longer than the implementation when the contract needs it; the previous blanket prohibition on comments no longer applies.
