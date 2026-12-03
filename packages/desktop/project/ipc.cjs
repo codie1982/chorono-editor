@@ -35,7 +35,7 @@ function registerProjects({ window, origin, profile, documents }) {
     readRecentPreview: (key, relative) => store.readRecentPreview(key, relative),
     removeRecent: key => store.removeRecent(key),
     activate: key => store.activate(key),
-    save: (key, scene, checkpoint, previews) => store.save(key, scene, checkpoint === true, previews),
+    save: (key, scene, diskRevision, checkpoint, previews) => store.save(key, scene, diskRevision, checkpoint === true, previews),
     rename: (key, name) => store.rename(key, name),
     duplicate: key => store.duplicate(key),
     trash: key => store.trash(key, async project => {

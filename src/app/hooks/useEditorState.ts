@@ -19,6 +19,7 @@ import { CommittedSnapshot } from '@/lib/editor/persistence/recovery/CommittedSn
 import { HISTORY_POLICY, type HistoryBudgetResult, type HistoryPolicy } from '@/lib/editor/history/historyBudget'
 import { prepareHistory } from '@/lib/editor/history/HistoryGraph'
 import { assertDepth25DEditView, type Depth25DView } from '@/lib/depth25d/authoringView'
+import { dispatchGameCommand, selectGameLevel, stepGameHistory, type GameWorkspace } from '@/lib/editor/session/GameWorkspace'
 
 // ── Transaction ref ────────────────────────────────────────────────────────────
 // A transaction lets a drag op preview many intermediate scenes without each
@@ -85,6 +86,12 @@ export interface EditorStateReturn {
   clearLayerMeta: () => void
 }
 
+interface GameEditorState {
+  dispatchGameCommand: (command: EditorCommand<GameWorkspace['present']>) => void
+  selectGameLevel: (id: string) => void
+  stepGameHistory: (direction: 'undo' | 'redo') => void
+}
+
 /**
  * Central editor state: history stack + transaction system.
  *
@@ -103,7 +110,7 @@ export interface EditorStateReturn {
  * Layout setup/cleanup supports StrictMode replay through the pool's deferred
  * final release. Reset discards both history and an in-progress transaction.
  */
-export function useEditorState(initialScene: ChronoScene, restoredHistory?: HistoryState, historyPolicy: Readonly<HistoryPolicy> = HISTORY_POLICY): EditorStateReturn {
+export function useEditorState(initialScene: ChronoScene, restoredHistory?: HistoryState, historyPolicy: Readonly<HistoryPolicy> = HISTORY_POLICY): EditorStateReturn & GameEditorState {
   const [viewportProjection, setProjection] = useState<Depth25DView>((restoredHistory?.present??initialScene).composition.depth25d?.enabled ? 'perspective' : 'flat2d')
   const projectionRef = useRef(viewportProjection)
   const setViewportProjection = useCallback((view: Depth25DView) => { projectionRef.current = view; setProjection(view) }, [])
@@ -301,6 +308,16 @@ export function useEditorState(initialScene: ChronoScene, restoredHistory?: Hist
     dispatchCommand,
     beginTransaction, previewTransaction, commitTransaction, cancelTransaction,
     undo, redo, resetScene, resetHistory, setProject2DWorkspace, recordProject2DPlayhead,
+    dispatchGameCommand(command) {
+      if (txRef.current) throw new Error('Finish the current gesture first.')
+      updateHistory(current => dispatchGameCommand(current, command))
+    },
+    selectGameLevel(id) {
+      if (!txRef.current) updateHistory(current => selectGameLevel(current, id))
+    },
+    stepGameHistory(direction) {
+      if (!txRef.current) updateHistory(current => stepGameHistory(current, direction))
+    },
     layerMetaById,
     getSiblingsInArray,
     clearLayerMeta,

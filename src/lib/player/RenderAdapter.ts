@@ -37,6 +37,8 @@ export interface CanvasRenderAdapterOptions {
   hdrCanvas?: HTMLCanvasElement
   hdrEnabled?: boolean
   onDynamicRangeChange?: (range: 'sdr' | 'hdr') => void
+  /** A nested visual has its own authored pivot and layers over transparency. */
+  background?: 'scene' | 'transparent'
 }
 
 /**
@@ -82,7 +84,7 @@ export class CanvasRenderAdapter extends RenderAdapter {
     syncVideoFrame(frame.scene, assets, frame.timeMs, { playing: false, speed: 1, overrides: frame.overrides })
     const paint = (renderer: CanvasRenderer, context: CanvasRenderingContext2D) =>
       renderer.render(context, frame.scene, frame.timeMs, null, assets,
-        { overrides: frame.overrides, paramValues: frame.paramValues, renderMode: 'preview' })
+        { overrides: frame.overrides, paramValues: frame.paramValues, renderMode: 'preview', background: this.options.background })
     // These passes contain RGBA8 intermediates. Present such scenes with their
     // existing SDR effect pipeline until those intermediates can retain HDR.
     const range = this.hdr && !frame.scene.layers.some(layer =>

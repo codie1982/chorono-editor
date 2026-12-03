@@ -34,11 +34,12 @@ test('folder projects isolate names, keep media and versions, and reject linked 
     const names = await fs.readdir(join(folder, 'assets/images'))
     assert.equal(names.length, 1)
     assert.equal(await fs.readFile(join(folder, 'assets/images', names[0]), 'utf8'), 'hero')
-    await store.save(first.project.key, first.scene, true)
+    assert.deepEqual(await store.save(first.project.key, first.scene, first.diskRevision, true),
+      { ok: true, diskRevision: first.diskRevision, checkpointSaved: true })
     const entries = await store.tree(first.project.key)
     const version = entries.find(item => item.name === 'versions').children[0]
     assert.equal(await store.readVersion(first.project.key, version.path), first.scene)
-    await assert.rejects(store.save(second.project.key, second.scene, false), /Open this project/)
+    await assert.rejects(store.save(second.project.key, second.scene, second.diskRevision, false), /Open this project/)
     await fs.symlink(join(profile, 'recent-projects.json'), join(folder, 'assets/images/link.json'))
     await assert.rejects(store.readAsset(first.project.key, 'assets/images/link.json'), /links outside/)
     const runtime = store.reserveDownload('Scene.web-player__session_0123a.json')
@@ -83,7 +84,8 @@ test('scene organizers mirror files and keep the same paths on rename and versio
     await assert.rejects(store.readAsset(key, original.path + '/textures/../scene.chorono.json'), /Invalid project path/)
 
     source.projectModelScenes[0].name = 'Studio Renamed'
-    await store.save(key, JSON.stringify(source), true)
+    const saved = await store.save(key, JSON.stringify(source), opened.diskRevision, true)
+    assert.equal(saved.ok, true)
     const renamed = (await sceneFolders(store, key, '3d')).find(folder => folder.sceneId === 'studio')
     assert.equal(renamed.path, original.path)
     const descriptor = JSON.parse(await fs.readFile(join(opened.project.folder, renamed.path, 'scene.chorono.json'), 'utf8'))
@@ -96,7 +98,7 @@ test('scene organizers mirror files and keep the same paths on rename and versio
     await fs.writeFile(join(legacy, 'scene.chorono.json'), JSON.stringify({ version: 1, id: 'studio', name: 'Studio', files: [] }))
     await fs.writeFile(join(legacy, 'images', 'manual.png'), 'legacy image')
     source.projectModelScenes[0].assetGroups.textures = []
-    await store.save(key, JSON.stringify(source), false)
+    assert.equal((await store.save(key, JSON.stringify(source), saved.diskRevision, false)).ok, true)
     const removed = (await sceneFolders(store, key, '3d')).find(folder => folder.sceneId === 'studio')
     assert.equal(removed.sceneFiles.some(entry => entry.id === 'texture'), false)
     assert.equal(Buffer.from(await store.readAsset(key, file)).toString(), 'paint')
@@ -147,7 +149,7 @@ test('folder save, copy and versions keep inactive 2D scenes with shared and pri
     assert.match(privateAsset.url, /^assets\/images\/private-/)
     assert.equal((await fs.readFile(join(copy.project.folder, privateAsset.url), 'utf8')), 'private')
 
-    await store.save(copy.project.key, copy.scene, true)
+    assert.equal((await store.save(copy.project.key, copy.scene, copy.diskRevision, true)).ok, true)
     assert.equal((await store.openFolder(copy.project.folder)).scene, copy.scene)
     const version = (await store.tree(copy.project.key)).find(item => item.path === 'versions').children[0]
     assert.equal(await store.readVersion(copy.project.key, version.path), copy.scene)
@@ -162,13 +164,14 @@ test('renaming, duplicating and trashing recent projects preserves ownership and
     const store = new ProjectStore(root, root)
     const scene = { composition: { id: 'Opening' }, layers: [], timelines: [], assets: [],
       editorSession: { version: 1 }, projectModelScenes: [{ id: 'studio', name: 'Studio' }] }
-    const { project } = await store.create({ name: 'Sequence', scene: JSON.stringify(scene), custom: false })
+    const { project, diskRevision } = await store.create({ name: 'Sequence', scene: JSON.stringify(scene), custom: false })
     store.activate(project.key)
     const source = JSON.parse(await fs.readFile(join(project.folder, 'content/main.chorono.json'), 'utf8'))
     const webp = Buffer.from('UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA', 'base64')
     assert.equal(webp.readUInt32LE(4), webp.length - 8)
     const data = 'data:image/webp;base64,' + webp.toString('base64')
-    await store.save(project.key, JSON.stringify(source), true, { '2d': { main: data }, '3d': { studio: 'data:image/png;base64,AAAA' } })
+    assert.equal((await store.save(project.key, JSON.stringify(source), diskRevision, true,
+      { '2d': { main: data }, '3d': { studio: 'data:image/png;base64,AAAA' } })).ok, true)
     const [folder] = await sceneFolders(store, project.key, '2d')
     assert.equal(folder.scenePreview, folder.path + '/preview.webp')
     assert.deepEqual(Buffer.from(await store.readAsset(project.key, folder.scenePreview)), webp)
@@ -311,5 +314,167 @@ test('settings default folder survives a new store and controls folder creation'
     assert.equal(created.project.folder, join(destination, 'Settings Project'))
     await reopened.setDefaultFolder(null)
     assert.equal(await first.configuredDefaultFolder(), join(profile, 'Chorono Projects'))
+  } finally { await fs.rm(root, { recursive: true, force: true }) }
+})
+
+test('two brokers saving the same opened revision produce one source and one checkpoint', async () => {
+  const root = await fs.realpath(await fs.mkdtemp(join(tmpdir(), 'chorono-project-revision-')))
+  try {
+    const profile = await fs.mkdtemp(join(root, 'profile-'))
+    const a = new ProjectStore(root, root), b = new ProjectStore(profile, root)
+    const source = { composition: { id: 'Initial' }, layers: [], timelines: [], assets: [] }
+    const first = await a.create({ name: 'Revision', scene: JSON.stringify(source), custom: false })
+    const stale = await b.openFolder(first.project.folder)
+    assert.equal(stale.diskRevision, first.diskRevision)
+    const { key, folder } = first.project
+    a.activate(key)
+    b.activate(key)
+
+    const left = JSON.stringify({ ...source, composition: { id: 'Left' } })
+    const right = JSON.stringify({ ...source, composition: { id: 'Right' } })
+    const results = await Promise.all([
+      a.save(key, left, first.diskRevision, true),
+      b.save(key, right, stale.diskRevision, true),
+    ])
+    const saved = results.find(result => result.ok)
+    assert.equal(results.filter(result => result.ok).length, 1)
+    assert.equal(saved.checkpointSaved, true)
+    assert.deepEqual(results.find(result => !result.ok), { ok: false, code: 'REVISION_CONFLICT' })
+
+    const latest = await b.openRecent(key)
+    assert.equal(latest.diskRevision, saved.diskRevision)
+    assert.equal(latest.scene, results[0].ok ? left : right)
+    const [checkpoint, ...others] = await fs.readdir(join(folder, 'versions'))
+    assert.equal(others.length, 0)
+    assert.equal(await b.readVersion(key, 'versions/' + checkpoint), latest.scene)
+
+    const restored = await b.save(key, first.scene, latest.diskRevision, false)
+    assert.deepEqual(restored, { ok: true, diskRevision: first.diskRevision })
+  } finally { await fs.rm(root, { recursive: true, force: true }) }
+})
+
+test('external source changes reject a stale save before and during preparation', async () => {
+  const root = await fs.realpath(await fs.mkdtemp(join(tmpdir(), 'chorono-project-external-revision-')))
+  try {
+    const store = new ProjectStore(root, root)
+    const source = { composition: { id: 'Initial' }, layers: [], timelines: [], assets: [] }
+    const { project, diskRevision } = await store.create({ name: 'External Revision', scene: JSON.stringify(source), custom: false })
+    store.activate(project.key)
+    const filename = join(project.folder, 'content/main.chorono.json')
+    const [view] = await sceneFolders(store, project.key, '2d')
+    const mirror = join(project.folder, view.sceneSource.path)
+    const savedMirror = await fs.readFile(mirror, 'utf8')
+    const external = JSON.stringify({ ...source, composition: { id: 'Changed outside' } })
+    let prepareCount = 0
+    store.renderEnvironments.mirror = async () => {
+      prepareCount++
+      await fs.writeFile(filename, external + '\n')
+    }
+    await fs.writeFile(filename, external)
+    const candidate = JSON.stringify({ ...source, composition: { id: 'Draft' } })
+    assert.deepEqual(await store.save(project.key, candidate, diskRevision, true), { ok: false, code: 'REVISION_CONFLICT' })
+    assert.equal(prepareCount, 0)
+
+    const reloaded = await store.openRecent(project.key)
+    assert.deepEqual(await store.save(project.key, candidate, reloaded.diskRevision, true), { ok: false, code: 'REVISION_CONFLICT' })
+    assert.equal(prepareCount, 1)
+    assert.equal(await fs.readFile(filename, 'utf8'), external + '\n')
+    assert.equal(await fs.readFile(mirror, 'utf8'), savedMirror)
+    assert.deepEqual(await fs.readdir(join(project.folder, 'versions')), [])
+    assert.deepEqual((await fs.readdir(join(project.folder, 'content'))).sort(), ['.chorono-save.lock', 'main.chorono.json'])
+  } finally { await fs.rm(root, { recursive: true, force: true }) }
+})
+
+test('a checkpoint failure returns the successfully published project revision', async () => {
+  const root = await fs.realpath(await fs.mkdtemp(join(tmpdir(), 'chorono-project-checkpoint-failure-')))
+  try {
+    const store = new ProjectStore(root, root)
+    const source = { composition: { id: 'Initial' }, layers: [], timelines: [], assets: [] }
+    const opened = await store.create({ name: 'Failed Checkpoint', scene: JSON.stringify(source), custom: false })
+    const { key, folder } = opened.project
+    store.activate(key)
+    await fs.rmdir(join(folder, 'versions'))
+    const draft = JSON.stringify({ ...source, composition: { id: 'Saved' } })
+    const result = await store.save(key, draft, opened.diskRevision, true)
+    assert.equal(result.ok, true)
+    assert.equal(result.checkpointSaved, false)
+    assert.notEqual(result.diskRevision, opened.diskRevision)
+    assert.equal((await store.openRecent(key)).scene, draft)
+    assert.equal((await store.save(key, opened.scene, result.diskRevision, false)).ok, true)
+  } finally { await fs.rm(root, { recursive: true, force: true }) }
+})
+
+test('a save failure reports whether the source was actually published', async () => {
+  const root = await fs.realpath(await fs.mkdtemp(join(tmpdir(), 'chorono-project-views-failure-')))
+  try {
+    const store = new ProjectStore(root, root)
+    const source = { composition: { id: 'Initial' }, layers: [], timelines: [], assets: [] }
+    const opened = await store.create({ name: 'Views Failure', scene: JSON.stringify(source), custom: false })
+    const { key, folder } = opened.project
+    store.activate(key)
+    const views = join(folder, 'assets/scenes/2d')
+    await fs.rename(views, views + '.old')
+    await fs.writeFile(views, 'occupied')
+    const invalid = JSON.stringify({ ...source, projectModelScenes: [{ id: 'bad-model', name: 'Invalid', assetGroups: { models: 'invalid' } }] })
+    await assert.rejects(store.save(key, invalid, opened.diskRevision, false), /Invalid 3D scene asset links/)
+    assert.equal((await store.openRecent(key)).diskRevision, opened.diskRevision)
+
+    const draft = JSON.stringify({ ...source, composition: { id: 'Saved' } })
+    const published = await store.save(key, draft, opened.diskRevision, true)
+    assert.equal(published.ok, true)
+    assert.equal(published.mirrorsSaved, false)
+    assert.equal(published.checkpointSaved, true)
+    assert.equal((await store.openRecent(key)).scene, draft)
+
+    await fs.unlink(views)
+    await fs.rename(views + '.old', views)
+    assert.deepEqual(await store.save(key, draft, published.diskRevision, false), { ok: true, diskRevision: published.diskRevision })
+    const [view] = await sceneFolders(store, key, '2d')
+    assert.equal(JSON.parse(await fs.readFile(join(folder, view.sceneSource.path), 'utf8')).source.composition.id, 'Saved')
+  } finally { await fs.rm(root, { recursive: true, force: true }) }
+})
+
+test('Game session v3 survives native copy, save, checkpoint and reopen with its 2D entries', async () => {
+  const root = await fs.realpath(await fs.mkdtemp(join(tmpdir(), 'chorono-game-workspace-')))
+  try {
+    const store = new ProjectStore(root, root)
+    const layers = [], timelines = [], assets = []
+    const game = { version: 1, games: [{ id: 'valley', name: 'Valley', levelIds: ['court'], entryLevelId: 'court' }],
+      levels: [{ id: 'court', name: 'Courtyard', width: 640, height: 480, entities: [], spawns: [], exits: [] }], definitions: [] }
+    const gameWorkspace = { present: game, past: [null], future: [], activeLevelId: 'court' }
+    const history = { version: 1, nodes: [], past: [], future: [], droppedSteps: 0 }
+    const workspace2D = { activeId: 'active', scenes: [{ id: 'menu', present: { composition: { id: 'Menu' }, layers, timelines, assets }, history }, { id: 'active' }] }
+    const scene = { composition: { id: 'Opening' }, layers, timelines, assets,
+      editorSession: { version: 3, sessionId: 'original', history, workspace2D, gameWorkspace } }
+    const opened = await store.create({ name: 'Valley', scene: JSON.stringify(scene), custom: false, preserveComposition: true })
+    const { key, id } = opened.project
+    store.activate(key)
+    const expected = { ...scene.editorSession, sessionId: id }
+    assert.deepEqual(JSON.parse(opened.scene).editorSession, expected)
+    assert.deepEqual((await sceneFolders(store, key, '2d')).map(folder => folder.sceneId).sort(), ['active', 'menu'])
+    assert.equal((await store.save(key, opened.scene, opened.diskRevision, true)).ok, true)
+    const version = (await store.tree(key)).find(item => item.name === 'versions').children[0]
+    assert.deepEqual(JSON.parse(await store.readVersion(key, version.path)).editorSession, expected)
+
+    const copied = await store.duplicate(key)
+    const reopened = await store.openRecent(copied.key)
+    assert.deepEqual(JSON.parse(reopened.scene).editorSession, { ...expected, sessionId: copied.id })
+    assert.notEqual(reopened.diskRevision, opened.diskRevision)
+
+    const draft = JSON.parse(opened.scene)
+    draft.editorSession.gameWorkspace.present.levels[0].name = 'Unsaved courtyard'
+    const otherProfile = await fs.mkdtemp(join(root, 'game-editor-'))
+    const secondEditor = new ProjectStore(otherProfile, root)
+    const secondOpen = await secondEditor.openFolder(opened.project.folder)
+    secondEditor.activate(key)
+    const winner = JSON.parse(secondOpen.scene)
+    winner.editorSession.gameWorkspace.present.levels[0].name = 'Saved courtyard'
+    assert.equal((await secondEditor.save(key, JSON.stringify(winner), secondOpen.diskRevision, false)).ok, true)
+    assert.deepEqual(await store.save(key, JSON.stringify(draft), opened.diskRevision, false), { ok: false, code: 'REVISION_CONFLICT' })
+
+    const draftCopy = await store.create({ name: 'Valley Draft', scene: JSON.stringify(draft), custom: false, preserveComposition: true })
+    const restoredCopy = await store.openRecent(draftCopy.project.key)
+    assert.deepEqual(JSON.parse(restoredCopy.scene).editorSession, { ...draft.editorSession, sessionId: draftCopy.project.id })
+    assert.deepEqual(JSON.parse((await store.openRecent(key)).scene).editorSession, winner.editorSession)
   } finally { await fs.rm(root, { recursive: true, force: true }) }
 })

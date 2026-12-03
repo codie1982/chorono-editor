@@ -56,13 +56,16 @@ async function readBounded(filename, limit) {
   } finally { await file.close() }
 }
 
-/** Publish a completed file on the same volume. Errors leave the last saved
- * version intact. The temporary file never appears in the project tree. */
-async function writeAtomic(filename, content) {
+/** Publish a completed file on the same volume. An optional publish guard
+ * runs after staging and returns false to leave the previous file intact.
+ * Errors propagate and temporary files stay hidden from the project tree. */
+async function writeAtomic(filename, content, canPublish) {
   const temporary = path.join(path.dirname(filename), '.chorono-' + randomUUID())
   try {
     await io.writeFile(temporary, content, { flag: 'wx', mode: 0o600 })
+    if (canPublish && !await canPublish()) return false
     await io.rename(temporary, filename)
+    return true
   } finally { await io.rm(temporary, { force: true }) }
 }
 

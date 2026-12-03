@@ -31,7 +31,13 @@ export type RecentViewport = {
 export type RecentProjectViewports = { '2d': RecentViewport[]; '3d': RecentViewport[] }
 export type ProjectOpenTarget = { kind: keyof RecentProjectViewports; sceneId?: string }
 
-export interface OpenedDesktopProject { project: DesktopProject; scene: string }
+export interface OpenedDesktopProject { project: DesktopProject; scene: string; diskRevision: string }
+
+/** Native save compares the byte revision returned by the open or previous
+ * save. Both expected conflicts leave the editor's unsaved source available. */
+export type DesktopProjectSaveResult =
+  | { ok: true; diskRevision: string; checkpointSaved?: boolean; mirrorsSaved?: false }
+  | { ok: false; code: 'REVISION_CONFLICT' | 'PROJECT_BUSY' }
 
 /** Bounded WebP data URLs, indexed by the same stable IDs as the folder source. */
 export type ViewportPreviews = { '2d': Record<string, string>; '3d': Record<string, string> }
@@ -54,7 +60,7 @@ export interface DesktopProjects {
   readRecentPreview(key: string, path: string): Promise<Uint8Array>
   removeRecent(key: string): Promise<void>
   activate(key: string | null): Promise<void>
-  save(key: string, scene: string, checkpoint: boolean, previews?: ViewportPreviews): Promise<void>
+  save(key: string, scene: string, diskRevision: string, checkpoint: boolean, previews?: ViewportPreviews): Promise<DesktopProjectSaveResult>
   rename(key: string, name: string): Promise<DesktopProject>
   duplicate(key: string): Promise<DesktopProject>
   trash(key: string): Promise<boolean>

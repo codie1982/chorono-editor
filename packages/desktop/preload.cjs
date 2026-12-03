@@ -1,7 +1,8 @@
-const { contextBridge, ipcRenderer, webUtils } = require('electron')
+const { contextBridge, ipcRenderer, webFrame, webUtils } = require('electron')
 
 // Keep desktop detection compatible with the editor and detached panels.
 contextBridge.exposeInMainWorld('choronoDesktop', true)
+contextBridge.exposeInMainWorld('choronoDesktopZoom', () => webFrame.getZoomFactor())
 // Main process marks installed production launches; renderer URL is always loopback.
 contextBridge.exposeInMainWorld('choronoAnalyticsEnvironment',
   process.argv.includes('--chorono-analytics-production') ? 'production' : 'test')
@@ -28,7 +29,7 @@ contextBridge.exposeInMainWorld('choronoProjects', {
   readRecentPreview: (key, path) => ipcRenderer.invoke('chorono:projects', 'readRecentPreview', key, path),
   removeRecent: key => ipcRenderer.invoke('chorono:projects', 'removeRecent', key),
   activate: key => ipcRenderer.invoke('chorono:projects', 'activate', key),
-  save: (key, scene, checkpoint, previews) => ipcRenderer.invoke('chorono:projects', 'save', key, scene, checkpoint, previews),
+  save: (key, scene, diskRevision, checkpoint, previews) => ipcRenderer.invoke('chorono:projects', 'save', key, scene, diskRevision, checkpoint, previews),
   rename: (key, name) => ipcRenderer.invoke('chorono:projects', 'rename', key, name),
   duplicate: key => ipcRenderer.invoke('chorono:projects', 'duplicate', key),
   trash: key => ipcRenderer.invoke('chorono:projects', 'trash', key),

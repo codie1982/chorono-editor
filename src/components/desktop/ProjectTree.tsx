@@ -13,6 +13,7 @@ import type { useProject2DScenes } from './useProject2DScenes'
 import { ProjectAssetFolderDialog, type FolderRequest } from './ProjectAssetFolderDialog'
 import type { AssetFolderOperation } from './desktopProjects'
 import type { DesktopProjectController } from './useDesktopProjects'
+import { GAME_COMPOSITION_DRAG_TYPE } from './game/gameAuthoring'
 
 export interface ProjectSceneTreeActions {
   disabled: boolean
@@ -26,10 +27,11 @@ export interface ProjectSceneTreeActions {
 
 /** Browse live 2D and 3D scenes and the current folder's files in one tree. Native
  * paths are borrowed only from the broker. Scene commands use stable IDs. */
-export function ProjectTree({ projects, scene, sceneActions, scenes2D, onImport, onPlaceMedia, onEditTexture, onHome, onClose, active3D }: {
+export function ProjectTree({ projects, scene, sceneActions, scenes2D, onImport, onPlaceMedia, onEditTexture, onHome, onClose, active3D, gameCompositionDrag }: {
   projects: DesktopProjectController; scene: ChronoScene; sceneActions: ProjectSceneTreeActions
   scenes2D: Pick<ReturnType<typeof useProject2DScenes>, 'scenes' | 'canCreate' | 'create' | 'open' | 'rename'>
   onImport?(file: File): unknown; onPlaceMedia?(asset: Asset): void; onEditTexture?(asset: Asset): void; onHome(): void; onClose?(): void; active3D?: string
+  gameCompositionDrag?: boolean
 }) {
   const menu = useContextMenu()
   const [menuRoot, setMenuRoot] = useState(false)
@@ -207,6 +209,7 @@ export function ProjectTree({ projects, scene, sceneActions, scenes2D, onImport,
       const destination = folderPath ?? (entryPath ? entryPath.slice(0, entryPath.lastIndexOf('/')) : undefined)
       const draggable = !!projectKey && canManage && (!!entryPath || !!onImport && !!file && canDragProjectAsset(file) ||
         !!onPlaceMedia && canPlaceProjectMedia(node.asset))
+      const compositionDrag = gameCompositionDrag && canManage && node.scene2D && !node.sceneFile ? node.sceneId : undefined
       return <li key={node.key}>
         <div className="desktop-project-node" style={{ paddingInlineStart: 5 + level * 16 }}>
           {isScene && node.children ? <button type="button" className="desktop-project-disclosure" aria-label={`${open ? 'Collapse' : 'Expand'} ${node.name}`}
@@ -277,9 +280,12 @@ export function ProjectTree({ projects, scene, sceneActions, scenes2D, onImport,
               })
               else void pasteFiles(destination)
             } : undefined}
-            draggable={draggable}
+            draggable={draggable || !!compositionDrag}
             onDragStart={event => {
-              if (draggable && projectKey) startProjectAssetDrag(event.dataTransfer, projectKey, file, node.asset, !!onImport || !!onPlaceMedia)
+              if (compositionDrag) {
+                event.dataTransfer.effectAllowed = 'copy'
+                event.dataTransfer.setData(GAME_COMPOSITION_DRAG_TYPE, compositionDrag)
+              } else if (draggable && projectKey) startProjectAssetDrag(event.dataTransfer, projectKey, file, node.asset, !!onImport || !!onPlaceMedia)
               else event.preventDefault()
             }}
             onDragEnd={() => setDropPath(undefined)}

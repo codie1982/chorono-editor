@@ -1,4 +1,6 @@
 import type { UvPoint } from '../modelUvChannels'
+import { Bounds } from '@/lib/geometry/Bounds'
+import { segmentBoxInterval } from '@/lib/geometry/segmentBoxInterval'
 import type { UvTopology } from '../uvTopology'
 import type { UvTransformPoint, UvTransformSelection } from './uvTransformSelection'
 
@@ -98,19 +100,10 @@ function closestUvSegment([x, y]: UvPoint, targets: ReturnType<typeof geometrySn
 /** Intersect the segment parameter range with both tile slabs. Snap searches
  * the resulting finite segment, including its intersections with tile edges. */
 function clipUvSegment([a, b]: UvSegment, limits: UvPoint): UvSegment | undefined {
-  let enter = 0, leave = 1
-  for (let axis = 0; axis < 2; axis++) {
-    const delta = b[axis] - a[axis]
-    if (delta === 0) {
-      if (a[axis] < 0 || a[axis] > limits[axis]) return undefined
-      continue
-    }
-    const low = -a[axis] / delta, high = (limits[axis] - a[axis]) / delta
-    enter = Math.max(enter, Math.min(low, high))
-    leave = Math.min(leave, Math.max(low, high))
-    if (enter > leave) return undefined
-  }
+  const interval = segmentBoxInterval({ x: a[0], y: a[1] },
+    { x: b[0] - a[0], y: b[1] - a[1] }, new Bounds(0, 0, limits[0], limits[1]))
+  if (!interval) return undefined
   const at = (t: number): UvPoint => [0, 1].map(axis =>
     Math.max(0, Math.min(limits[axis], a[axis] + (b[axis] - a[axis]) * t))) as [number, number]
-  return [at(enter), at(leave)]
+  return [at(interval.enter), at(interval.exit)]
 }

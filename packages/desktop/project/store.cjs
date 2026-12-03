@@ -4,10 +4,11 @@ const path = require('node:path')
 const { createHash, randomUUID } = require('node:crypto')
 const { MANIFEST, SCENE, FOLDERS, SCENE_LIMIT, projectPath, readBounded, writeAtomic, parseScene, safeName, listTree, ensureProjectDirectory } = require('./files.cjs')
 
-const { mirrorProjectScenes, identifySceneFolders, isSceneAssetPath, describeProjectViewports, readProjectPreview } = require('./scenes.cjs')
+const { prepareProjectSceneMirrors, mirrorProjectScenes, identifySceneFolders, isSceneAssetPath, describeProjectViewports, readProjectPreview } = require('./scenes.cjs')
 const { ensureModeFolders, attachModeAssets, describeAssetLocations, changeAssetFolder, importAssetFiles } = require('./assetFolders.cjs')
 const { generateProjectName } = require('./projectNames.cjs')
 const { RenderEnvironments } = require('./renderEnvironments.cjs')
+const { readProjectRevision, readProjectSource, sourceRevision, withProjectRevisionLock } = require('./sourceRevision.cjs')
 
 const VERSION_NAME = /^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z-[a-f0-9]{8}\.chorono\.json$/
 const RECENT_LIMIT = 40
@@ -118,23 +119,23 @@ class ProjectStore {
     const manifest = { id: randomUUID(), name: entered || (number === 1 ? name : name + ' ' + number), createdAt: new Date().toISOString() }
     for (const folder of FOLDERS) await io.mkdir(projectPath(root, folder, true))
     if (!entered && input.preserveComposition !== true) scene.composition.id = manifest.name
-    if ([1, 2].includes(scene.editorSession?.version)) scene.editorSession.sessionId = manifest.id
+    if ([1, 2, 3].includes(scene.editorSession?.version)) scene.editorSession.sessionId = manifest.id
     const serialized = JSON.stringify(scene, null, 2)
-    await mirrorProjectScenes(root, scene, input.previews)
+    await mirrorProjectScenes(root, prepareProjectSceneMirrors(scene), input.previews)
     await this.renderEnvironments.mirror(root, scene)
     await writeAtomic(projectPath(root, SCENE, true), serialized)
     await writeAtomic(projectPath(root, MANIFEST, true), JSON.stringify({ ...manifest, version: 1, entry: SCENE }, null, 2))
-    return { project: await this.#remember(root, manifest), scene: serialized }
+    return { project: await this.#remember(root, manifest), scene: serialized, diskRevision: sourceRevision(serialized) }
   }
 
   /** Open archives only through the picker or the known recent-project index. */
   async openFolder(folder) {
     const root = await io.realpath(folder)
     const manifest = await this.#manifest(root)
-    const scene = (await readBounded(projectPath(root, SCENE), SCENE_LIMIT)).toString('utf8')
+    const source = await readProjectSource(root)
     // Older projects can still be opened from a read-only volume.
     await ensureProjectDirectory(root, 'assets/raw').catch(() => undefined)
-    return { project: await this.#remember(root, manifest), scene }
+    return { project: await this.#remember(root, manifest), ...source }
   }
 
   async openRecent(key) {
@@ -196,7 +197,7 @@ class ProjectStore {
     const name = project.name.slice(0, 70) + ' Copy'
     const scene = parseScene((await readBounded(projectPath(project.folder, SCENE), SCENE_LIMIT)).toString('utf8'))
     const manifest = { id: randomUUID(), name, createdAt: new Date().toISOString() }
-    if ([1, 2].includes(scene.editorSession?.version)) scene.editorSession.sessionId = manifest.id
+    if ([1, 2, 3].includes(scene.editorSession?.version)) scene.editorSession.sessionId = manifest.id
     let root
     const stem = safeName(project.name.slice(0, 60)) + ' Copy'
     for (let count = 1; count <= 1000; count++) {
@@ -259,17 +260,37 @@ class ProjectStore {
     return this.#active.folder
   }
 
-  async save(key, text, checkpoint, previews) {
+  /** Compare against the exact source observed by the editor, then recheck
+   * after staging the authoritative file. Cooperating brokers hold the lock
+   * through publication and regeneration of saved scene views. Errors in
+   * derived outputs still return the published source revision. */
+  async save(key, text, expectedDiskRevision, checkpoint, previews) {
     const root = this.#root(key)
+    const projectId = this.#active.id
+    if (typeof expectedDiskRevision !== 'string' || !/^[a-f0-9]{64}$/u.test(expectedDiskRevision)) throw new Error('Open the current project source before saving it.')
     const scene = parseScene(text)
-    await mirrorProjectScenes(root, scene, previews)
-    await this.renderEnvironments.mirror(root, scene)
-    const source = projectPath(root, SCENE, true)
-    if (checkpoint) {
-      const stamp = new Date().toISOString().replace(/[:.]/g, '-') + '-' + randomUUID().slice(0, 8) + '.chorono.json'
-      await writeAtomic(projectPath(root, 'versions/' + stamp, true), text)
-    }
-    await writeAtomic(source, text)
+    return withProjectRevisionLock(root, async () => {
+      const matchesDisk = async () => {
+        try { return (await this.#manifest(root)).id === projectId && await readProjectRevision(root) === expectedDiskRevision }
+        catch { return false }
+      }
+      if (!await matchesDisk()) return { ok: false, code: 'REVISION_CONFLICT' }
+
+      const mirrors = prepareProjectSceneMirrors(scene)
+      await this.renderEnvironments.mirror(root, scene)
+      const published = await writeAtomic(projectPath(root, SCENE, true), text, matchesDisk)
+      if (!published) return { ok: false, code: 'REVISION_CONFLICT' }
+
+      const result = { ok: true, diskRevision: sourceRevision(text) }
+      try { await mirrorProjectScenes(root, mirrors, previews) }
+      catch { result.mirrorsSaved = false }
+      if (checkpoint) {
+        const stamp = new Date().toISOString().replace(/[:.]/g, '-') + '-' + randomUUID().slice(0, 8) + '.chorono.json'
+        try { result.checkpointSaved = await writeAtomic(projectPath(root, 'versions/' + stamp, true), text) }
+        catch { result.checkpointSaved = false }
+      }
+      return result
+    })
   }
 
   async readVersion(key, relative) {

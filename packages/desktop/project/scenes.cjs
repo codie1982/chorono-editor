@@ -23,7 +23,7 @@ function folderName(id) {
  * before any per-scene file is published. Previous history stays in the archive. */
 function project2DEntries(project) {
   const session = project.editorSession
-  const workspace = session?.version === 2 ? session.workspace2D : { activeId: 'main', scenes: [{ id: 'main' }] }
+  const workspace = [2, 3].includes(session?.version) ? session.workspace2D : { activeId: 'main', scenes: [{ id: 'main' }] }
   if (!Array.isArray(workspace?.scenes) || workspace.scenes.length > SCENE_LIMITS['2d']) throw new Error('Invalid project 2D scene list.')
   const ids = new Set()
   const scenes = workspace.scenes.map(entry => {
@@ -126,14 +126,24 @@ function referencedModeAssets(source, ids) {
   return found
 }
 
+/** Validate scene and media references before publishing the primary project
+ * file. This preparation is pure and leaves its inputs intact. */
+function prepareProjectSceneMirrors(project) {
+  const scenes2D = project2DScenes(project), models = project.projectModelScenes ?? []
+  if (!Array.isArray(models) || models.length > SCENE_LIMITS['3d']) throw new Error('A folder project supports up to 1000 3D scenes.')
+  for (const scene of models) {
+    if (typeof scene?.id !== 'string' || !scene.id || typeof scene.name !== 'string') throw new Error('Invalid project scene identity.')
+    if (GROUPS.some(group => !Array.isArray(scene.assetGroups?.[group] ?? []))) throw new Error('Invalid 3D scene asset links.')
+  }
+  const assets = new Map(project.assets.filter(asset => typeof asset?.id === 'string').map(asset => [asset.id, asset]))
+  return { scenes2D, models, assets, originalAssets: project.assets }
+}
+
 /** Materialize each saved scene under assets/scenes. 2D sources refer to
  * shared media paths; 3D retains organizer groups and their editable source.
  * Files are saved views of the portable workspace, which remains the owner
  * of shared assets, Undo/Redo and scene switching. Legacy folders are kept. */
-async function mirrorProjectScenes(root, project, previews) {
-  const scenes2D = project2DScenes(project), models = project.projectModelScenes ?? []
-  if (!Array.isArray(models) || models.length > SCENE_LIMITS['3d']) throw new Error('A folder project supports up to 1000 3D scenes.')
-  const assets = new Map(project.assets.filter(asset => typeof asset?.id === 'string').map(asset => [asset.id, asset]))
+async function mirrorProjectScenes(root, { scenes2D, models, assets, originalAssets }, previews) {
   const mirrored = new Map()
   const sharedPath = async asset => {
     let byUrl = mirrored.get(asset?.id)
@@ -154,7 +164,7 @@ async function mirrorProjectScenes(root, project, previews) {
   await ensureProjectDirectory(root, SCENES + '/2d')
   await ensureProjectDirectory(root, SCENES + '/3d')
   // Keep the active scene's library filename for a shared ID/source revision.
-  for (const asset of project.assets) {
+  for (const asset of originalAssets) {
     const file = await sharedPath(asset)
     registerGraphics(asset, file)
     if (file && modelAssetIds.has(asset.id)) modeViews['3d'].set(file, { id: asset.id, path: file })
@@ -172,7 +182,6 @@ async function mirrorProjectScenes(root, project, previews) {
     await writePreview(root, directory, previews?.['2d']?.[id])
   }
   for (const scene of models) {
-    if (typeof scene?.id !== 'string' || !scene.id || typeof scene.name !== 'string') throw new Error('Invalid project scene identity.')
     const directory = SCENES + '/3d/' + folderName(scene.id)
     await ensureProjectDirectory(root, directory)
     const files = []
@@ -182,7 +191,6 @@ async function mirrorProjectScenes(root, project, previews) {
       const subfolder = directory + '/' + group
       await ensureProjectDirectory(root, subfolder)
       const links = scene.assetGroups?.[group] ?? []
-      if (!Array.isArray(links)) throw new Error('Invalid 3D scene asset links.')
       for (const id of new Set(group === 'models' ? modelIds.concat(links) : links)) {
         const asset = assets.get(id)
         const file = await mirrorAsset(root, subfolder, asset)
@@ -254,4 +262,4 @@ function isSceneAssetPath(relative) {
   return /^scenes\/[a-f0-9]{24}\/(models|textures|images)\/.+/u.test(relative)
 }
 
-module.exports = { mirrorProjectScenes, identifySceneFolders, isSceneAssetPath, describeProjectViewports, readProjectPreview }
+module.exports = { prepareProjectSceneMirrors, mirrorProjectScenes, identifySceneFolders, isSceneAssetPath, describeProjectViewports, readProjectPreview }

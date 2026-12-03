@@ -22,18 +22,8 @@ import { assertSceneModifierStacks } from '../../modifiers'
 import { assertSplineInterpolation } from '../../spline/sampling/interpolation'
 import { assertSceneSkinData } from '../../mesh2d/skin2d'
 import { assertDepth25DScene } from '../../depth25d'
-
-/** Shared recognition for an editable scene source. Merge keeps the historical
- * 1.x/layers/composition minimum; complete document opening additionally requires
- * the arrays consumed unconditionally by editor hooks. This is structural
- * recognition, not deep layer/topology/security validation or normalization. */
-export function isChoronoScene(value: unknown, complete = false): value is ChronoScene {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
-  const scene = value as Record<string, unknown>
-  if (typeof scene.formatVersion !== 'string' || !scene.formatVersion.startsWith('1.') || !Array.isArray(scene.layers)
-    || !scene.composition || typeof scene.composition !== 'object' || Array.isArray(scene.composition)) return false
-  return !complete || ['assets', 'timelines', 'parameters', 'bindings', 'triggers'].every(key => Array.isArray(scene[key]))
-}
+import { isChoronoScene } from './sceneRecognition'
+export { isChoronoScene } from './sceneRecognition'
 
 /** Convert decoded JSON to a scene without cloning, changing IDs, normalizing
  * URLs, or dropping unknown serializable fields. Syntax errors remain SyntaxError;

@@ -57,6 +57,24 @@ describe('ChronoPlayer — timeline evaluation parity', () => {
 })
 
 describe('ChronoPlayer — playback control', () => {
+  it('uses the injected time for trigger segments even when the global playhead is unchanged', () => {
+    const tl = { ...timeline([track('layers.l1.opacity', [kf(0, 0), kf(1000, 1)])]),
+      segments: [{ id: 'segment', startMs: 200, endMs: 600 }] }
+    const s = scene({
+      layers: [layer({ id: 'l1' })],
+      timelines: [tl],
+      triggers: [{ id: 'trigger', event: { type: 'customEvent', refId: 'run' }, actions: [{ type: 'playSegment', segmentId: 'segment' }] }],
+    })
+    let now = 50
+    const player = new ChronoPlayer(s, null, { now: () => now })
+    player.fireEvent({ type: 'customEvent', refId: 'run' })
+    expect(player.tick(0).segmentState?.startWallTimeMs).toBe(50)
+    expect(player.tick(0).overrides.get('layers.l1.opacity')).toBeCloseTo(.2)
+    expect(player.tick(0).overrides.get('layers.l1.opacity')).toBeCloseTo(.2)
+    now += 100
+    expect(player.tick(0).overrides.get('layers.l1.opacity')).toBeCloseTo(.3)
+  })
+
   it('reports an unsupported feature before replacing the playing scene', () => {
     const current = scene({ layers: [layer({ id: 'current' })] })
     const future = { ...scene(), playbackRequirements: { version: 1, features: ['future-renderer'] } }

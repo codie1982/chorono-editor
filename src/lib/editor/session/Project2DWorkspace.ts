@@ -122,6 +122,7 @@ export function activateProject2DScene(history: HistoryState, id: string,
     : entry.id === id ? { id, playhead: entry.playhead } : entry)
   if (name !== undefined) scenes.push({ id })
   return { present: reconcile(target.present), past: target.past.map(reconcile), future: target.future.map(reconcile),
+    ...(history.gameWorkspace ? { gameWorkspace: history.gameWorkspace } : {}),
     workspace2D: { activeId: id, scenes } }
 }
 

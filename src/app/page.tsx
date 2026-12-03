@@ -226,6 +226,7 @@ import {
 import { targetsLayer } from '@/lib/timeline/TrackTargetParser'
 // ── Mode system bootstrap ─────────────────────────────────────────────────────
 import '@/lib/modes/bootstrap'
+import { modeRegistry } from '@/lib/modes/ModeRegistry'
 import type { DesktopMode, DesktopWorkspaceEntry } from '@/components/desktop/DesktopModeSelector'
 import { DesktopHeader } from '@/components/desktop/DesktopHeader'
 import type { ViewportGalleryLayout, ViewportGalleryProps } from '@/components/desktop/DesktopViewportGallery'
@@ -234,7 +235,9 @@ import { defaultModelRenderSettings } from '@/lib/model3d/renderSettings/modelRe
 import type { ProjectOpenTarget } from '@/components/desktop/desktopProjects'
 import { DesktopProjectCenter } from '@/components/desktop/DesktopProjectCenter'
 import { ProjectTree, type ProjectSceneTreeActions } from '@/components/desktop/ProjectTree'
-import { activateProject2DScene, project2DPlayhead } from '@/lib/editor/session/Project2DWorkspace'
+import { activateProject2DScene, INITIAL_2D_SCENE_ID, project2DPlayhead } from '@/lib/editor/session/Project2DWorkspace'
+import { makeGameCommand } from '@/lib/editor/session/GameWorkspace'
+import { downloadGameWebPackage } from '@/lib/game/export/GameWebPackage'
 import { useProject2DScenes } from '@/components/desktop/useProject2DScenes'
 import { ProjectSceneNameDialog } from '@/components/desktop/ProjectSceneNameDialog'
 import { LayerMediaDeletionDialog } from '@/components/desktop/LayerMediaDeletionDialog'
@@ -245,6 +248,8 @@ import { DesktopHelperDocs } from '@/components/desktop/DesktopHelperDocs'
 import { DockPanelWindowPortals, dockedPanelLayout, dockWindowSections, useDockPanelWindows } from '@/components/desktop/DockPanelWindows'
 import { DesktopViewportWorkspace } from '@/components/desktop/DesktopViewportWorkspace'
 import { DesktopGameWorkspace } from '@/components/desktop/DesktopGameWorkspace'
+import { useGameDock } from '@/components/desktop/game/GameDock'
+import { GameCompositionView } from '@/components/desktop/GameCompositionView'
 import { desktopCreateSections, editorMenuAction } from '@/components/desktop/DesktopMenuBar'
 import { desktopRender } from '@/components/desktop/desktopRender'
 import { isDesktopEditor } from '@/components/desktop/desktopEnvironment'
@@ -270,6 +275,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   // Recovery mounts this workspace in the renderer, after the desktop preload.
   const desktop = isDesktopEditor()
   const [desktopMode, setDesktopMode] = useState<DesktopMode>('2d')
+  const [gamePreviewActive, setGamePreviewActive] = useState(false)
   const [showViewportGallery, setShowViewportGallery] = useState(false)
   const [graphicsViewportLayout, setGraphicsViewportLayout] = useState<ViewportGalleryLayout>('mosaic')
   const [showHelperDocs, setShowHelperDocs] = useState(false)
@@ -567,6 +573,9 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   const detailHeaderRef = useInactiveDetailSurface<HTMLElement>(!!detail.session)
   const hideMainDock = !!detail.session || !graphicsOpen
   const panelWindows = useDockPanelWindows('graphics', desktop && !hideMainDock && displayAvailable)
+  const gameWorkspace = editor.committedHistory.gameWorkspace
+  const gameDock = useGameDock(desktop && desktopMode === 'game' && displayAvailable, gamePreviewActive,
+    !!gameWorkspace?.present?.levels.length)
   const [floatingPanels, setFloatingPanels] = useState<Record<string, { x: number; y: number } | null>>({})
   const [floatingReady, setFloatingReady] = useState(false)
   useEffect(() => {
@@ -891,6 +900,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
    * A live draft or transaction retains ownership until it is closed. */
   const changeDesktopWorkspace = (entry: DesktopWorkspaceEntry, captureOutgoing = true, closedTextureDraft = false) => {
     if (detail.session || textureEditing && !closedTextureDraft || editor.isTransactionActive()) return
+    if (entry === 'game' && !modeRegistry.has('game-engine')) return
     if (entry === 'home') { showProjectCenter(); return }
     const mode = entry === 'graphics' ? '2d' : entry
     if (desktopModeRef.current === mode) return
@@ -1700,9 +1710,10 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
     setFullscreenCanvas(false)
     setShowViewportGallery(true)
   }
+  const projectTreeInGallery = desktopMode === '3d' || editing2d && showViewportGallery
   const revealProjectTree = () => {
     if (graphicsOpen && !detail.session) dock.dispatchRestorePanel('projectTree', 'sceneExplorer')
-    else if ((desktopMode === '3d' || showViewportGallery) && !detail.session) setShowModelProjectTree(value => !value)
+    else if (projectTreeInGallery && !detail.session) setShowModelProjectTree(value => !value)
     else setShowProjectDrawer(value => !value)
   }
   const saveFolderProject = () => projects.project ? projects.save() : showProjectCenter(true)
@@ -2003,6 +2014,26 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
     selectLayer(null)
     setSelectedTl(project2DPlayhead(next).timelineId)
   })
+  const gameCompositionSources = useMemo(() => {
+    const current = editor.committedHistory
+    const entries = current.workspace2D?.scenes ?? [{ id: INITIAL_2D_SCENE_ID, history: undefined }]
+    return new Map(entries.map(entry => [entry.id, entry.history?.present ?? current.present]))
+  }, [editor.committedHistory])
+  const gameCompositions = Array.from(gameCompositionSources, ([id, source]) => ({
+    id, name: source.composition.id, width: source.composition.width, height: source.composition.height,
+  }))
+  const undoGame = () => { if (!gamePreviewActive) editor.stepGameHistory('undo') }
+  const redoGame = () => { if (!gamePreviewActive) editor.stepGameHistory('redo') }
+  const exportGame = (levelId: string) => {
+    const source = editor.getCommittedHistory().gameWorkspace?.present
+    if (!source) return
+    const signal = editor.getDocumentSignal()
+    void downloadGameWebPackage(source, levelId, gameCompositionSources, signal)
+      .then(() => { if (!signal.aborted) toast.success('Web game package ready') })
+      .catch((error: unknown) => {
+        if (!signal.aborted) toast.error('Could not export web game', { detail: error instanceof Error ? error.message : String(error) })
+      })
+  }
   /** Route stable project scene IDs into Modeling without replacing the active
    * document. A live model draft must finish before another scene can open. */
   const openDesktopProjectScene = (id: string) => {
@@ -2094,7 +2125,9 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   /** Reuse the Project organizer in the dock, Modeling hub and draft drawer. */
   const renderDesktopProjectTree = (onClose?: () => void) => <ProjectTree key={sessionIdentity.id} projects={projects}
     scene={editor.committedScene} sceneActions={sceneActions} scenes2D={scenes2D} onImport={graphicsOpen && !detail.session ? importAnyFile : undefined}
-    onPlaceMedia={graphicsOpen && !detail.session ? placeProjectMedia : undefined} onEditTexture={openProjectTexture} onHome={() => showProjectCenter()} onClose={onClose} active3D={detail.session?.projectModel ? detail.session.layer.id : undefined} />
+    onPlaceMedia={graphicsOpen && !detail.session ? placeProjectMedia : undefined} onEditTexture={openProjectTexture} onHome={() => showProjectCenter()}
+    onClose={onClose} active3D={detail.session?.projectModel ? detail.session.layer.id : undefined}
+    gameCompositionDrag={desktopMode === 'game' && !gamePreviewActive} />
   const importDesktopModel = () => openDocumentFilePicker({ accept: '.glb,.gltf', getDocumentSignal: editor.getDocumentSignal,
     onFiles: files => { void openDesktopModel(files[0]) } })
   const [modelTransferStatus, setModelTransferStatus] = useState('')
@@ -2214,7 +2247,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
         menu={{ file: fileMenuProps, detailOpen: !!detail.session || textureEditing, modelDetail: !!detail.session?.animation, compositionOpen: graphicsOpen,
           importItems: desktopMode === '3d' && !editing2d
             ? [editorMenuAction('3D Model or Scene…', () => void importDesktopScene(), projectSceneCommandsBlocked || modelTransferBusy)] : [],
-          viewportLabel: editing2d ? '2D Graphics' : '3D Modeling',
+          viewportLabel: editing2d ? '2D Graphics' : desktopMode === 'game' ? 'Game' : '3D Modeling',
           viewportItems: editing2d ? [
             editorMenuAction('New 2D Viewport…', scenes2D.create, projectSceneCommandsBlocked || !scenes2D.canCreate),
             editorMenuAction('Viewports', showGraphicsGallery),
@@ -2226,13 +2259,14 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
           projectItems: [
             editorMenuAction('New Project…', () => showProjectCenter(), projects.busy),
             editorMenuAction('Open Project Folder…', projects.openFolder, projects.busy),
+            editorMenuAction('Reload Project from Disk…', projects.reload, !projects.project || projects.busy),
             editorMenuAction('Save Project', saveFolderProject, projects.busy),
             editorMenuAction('Save as Folder Project…', () => showProjectCenter(true), projects.busy),
             editorMenuAction('Save Project Version', () => projects.save(true), !projects.project || projects.busy),
           ],
           windows: [
             { label: 'Workspace', items: [
-              ...(!graphicsOpen ? [editorMenuAction(((desktopMode === '3d' || showViewportGallery) && !detail.session ? showModelProjectTree : showProjectDrawer) ? 'Hide Project' : 'Show Project', revealProjectTree)] : []),
+              ...(!graphicsOpen ? [editorMenuAction((projectTreeInGallery && !detail.session ? showModelProjectTree : showProjectDrawer) ? 'Hide Project' : 'Show Project', revealProjectTree)] : []),
               editorMenuAction('Settings…', () => setShowDesktopSettings(true)),
               editorMenuAction('Helper Docs', () => setShowHelperDocs(true)),
             ] },
@@ -2241,8 +2275,12 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
               reset: () => { setFloatingPanels({}); dock.resetLayout() },
               animation: () => { setFloatingPanels({}); dock.applyLayoutPreset(defaultLayout({ assetsOnLeft: true, preset: 'animation' })) },
               required: REQUIRED_DESKTOP_2D_PANELS }) : []),
+            ...(desktopMode === 'game' ? gameDock.windowSections : []),
           ],
-          edit: graphicsOpen || desktopMode === '3d' ? [
+          edit: desktopMode === 'game' ? [
+            editorMenuAction('Undo', undoGame, gamePreviewActive || !gameWorkspace?.past.length),
+            editorMenuAction('Redo', redoGame, gamePreviewActive || !gameWorkspace?.future.length),
+          ] : graphicsOpen || desktopMode === '3d' ? [
             editorMenuAction('Undo', undo, !canUndo), editorMenuAction('Redo', redo, !canRedo),
             ...(graphicsOpen && !detail.session ? [
               { ...editorMenuAction('Cut', cutSelectedLayers, !selectedLayerId), shortcut: '⌘X' },
@@ -2257,7 +2295,8 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
               editorMenuAction('Mirror Tool…', () => openArrayModal('mirror'), !selectedLayerId || projectSceneCommandsBlocked),
             ] : []),
           ] : [],
-          create: graphicsOpen ? desktopCreateSections(addContextItem)
+          create: desktopMode === 'game' ? gameDock.createSections
+            : graphicsOpen ? desktopCreateSections(addContextItem)
             : desktopMode === '3d' ? [{ label: '3D scenes', items: [
               editorMenuAction('New 3D scene', createDesktopModel, importActiveCount > 0),
               editorMenuAction('Open GLB / glTF', importDesktopModel, importActiveCount > 0),
@@ -2267,6 +2306,14 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
             .map(([label, mode]) => editorMenuAction(label, () => activateViewportTool(viewportTools, mode))),
             editorMenuAction('Viewport Helpers…', () => dock.dispatchRestorePanel('viewportHelpers', 'properties'))] : [],
         }} />}
+
+      {desktop && projects.diskConflict && <div className="desktop-surface flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-2 text-xs">
+        <p role="alert" className="break-words text-amber-200">{projects.diskConflict}</p>
+        <div role="group" aria-label="Project save conflict" className="flex flex-wrap gap-2">
+          <button type="button" className="desktop-project-button" disabled={projects.busy} onClick={projects.reload}>Reload Project from Disk…</button>
+          <button type="button" className="desktop-project-button" disabled={projects.busy} onClick={() => showProjectCenter(true)}>Save as Folder Project…</button>
+        </div>
+      </div>}
 
       {/* ── Toolbar ────────────────────────────────────────────────── */}
       {detail.session?.animation ? <ModelDetailHeaderHost desktop={desktop} name={detail.session.layer.name} fileMenu={desktop ? undefined : <FileMenu {...fileMenuProps} detailEditing />} /> : graphicsOpen && <header ref={detailHeaderRef} aria-hidden={detail.session ? true : undefined} data-panel="canvas" className={`flex min-w-0 flex-nowrap items-center gap-2 px-3 py-2 border-b shrink-0 ${desktop ? 'desktop-surface desktop-composition-toolbar' : 'border-gray-700 bg-gray-900'}`} data-testid="editor-toolbar">
@@ -3105,7 +3152,25 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
           {desktopMode === 'texture' && <TextureWorkspace key={activeTexture?.surfaceMask?.id ?? activeTexture?.layerTarget?.id ?? activeTexture?.asset?.id ?? 'texture'} editor={editor} embedded onEditingChange={setTextureEditing}
             initialAsset={activeTexture?.asset} layerTarget={activeTexture?.layerTarget} surfaceMask={activeTexture?.surfaceMask} meshTexture={activeTexture?.meshTexture} onClose={() => changeDesktopWorkspace('graphics')}
             onDocumentClose={() => activeTexture?.layerTarget ? changeDesktopWorkspace('graphics', false, true) : setTextureWorkspace(null)} />}
-          {desktopMode === 'game' && <DesktopGameWorkspace scene={editor.committedScene} assets={assetCache} />}
+          {desktopMode === 'game' && <DesktopGameWorkspace
+            key={sessionIdentity.id} dock={gameDock} source={gameWorkspace?.present ?? undefined} activeLevelId={gameWorkspace?.activeLevelId}
+            onSelectLevel={editor.selectGameLevel}
+            onEdit={(label, update) => {
+              try { editor.dispatchGameCommand(makeGameCommand(label, update)); return true }
+              catch (error) {
+                toast.error(label, { detail: error instanceof Error ? error.message : String(error) })
+                return false
+              }
+            }}
+            onUndo={undoGame} onRedo={redoGame}
+            canUndo={!!gameWorkspace?.past.length} canRedo={!!gameWorkspace?.future.length}
+            compositions={gameCompositions} onOpenComposition={scenes2D.open}
+            onPreviewActiveChange={setGamePreviewActive}
+            onExport={exportGame}
+            renderVisual={(id, timeMs) => {
+              const source = gameCompositionSources.get(id)
+              return source ? <GameCompositionView scene={source} timeMs={timeMs} /> : null
+            }} />}
           {desktop && showProjectDrawer && <div className="desktop-project-drawer desktop-surface">
             {renderDesktopProjectTree(() => setShowProjectDrawer(false))}
           </div>}
