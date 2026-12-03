@@ -1,6 +1,8 @@
 import { measureJson } from '../format/json'
 import type { GameComponent, GameProjectSourceV1, GameTransform2D } from './types'
 import { isGameComponentFieldOverride, isGameVariantPatch } from './presentation/variantFields'
+import { assertGameSettings } from './setup/gameSettings'
+import { assertGameLibraryFolders } from './libraryFolders'
 import { GAME_COMPONENT_FIELDS, GAME_COMPONENT_FIELD_IDS, GAME_TRANSFORM_FIELDS, GAME_TRANSFORM_FIELD_IDS,
   gameComponentFieldValue, isGameComponentFieldValue } from './componentRegistry'
 
@@ -68,6 +70,7 @@ export function assertGameProject(input: unknown): asserts input is GameProjectS
   unique(source.games, 32, 'game')
   unique(source.levels, 128, 'level')
   unique(source.definitions, 512, 'entity definition')
+  assertGameLibraryFolders(source.libraryFolders)
   if (source.sceneModules !== undefined) {
     unique(source.sceneModules, 128, 'scene module')
     for (const module of source.sceneModules) {
@@ -94,6 +97,7 @@ export function assertGameProject(input: unknown): asserts input is GameProjectS
   for (const game of source.games) {
     if (!name(game.name) || !Array.isArray(game.levelIds) || !game.levelIds.length || game.levelIds.length > 128 || !game.levelIds.every(id)
       || new Set(game.levelIds).size !== game.levelIds.length || !game.levelIds.includes(game.entryLevelId)) throw new Error(`Invalid game definition ${game.id}.`)
+    if (game.settings !== undefined) assertGameSettings(game.settings)
   }
   for (const definition of source.definitions) {
     if (!name(definition.name) || !Number.isSafeInteger(definition.revision) || definition.revision < 1) throw new Error(`Invalid definition ${definition.id}.`)

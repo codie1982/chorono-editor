@@ -13,7 +13,7 @@ import { toast } from '@/lib/toast/toast'
  * 2D scene. Dialogs are scoped to the document in which they were opened. */
 export function useProject2DScenes(editor: EditorStateReturn, canManage: boolean,
   readPlayhead: () => Project2DPlayhead, onOpen: (history: HistoryState) => void) {
-  const [dialog, setDialog] = useState<{ id?: string; name: string; document: AbortSignal }>()
+  const [dialog, setDialog] = useState<{ id?: string; name: string; document: AbortSignal; onCreated?(id: string): void }>()
   const history = editor.committedHistory
   const scenes = useMemo(() => project2DSceneList(history), [history])
   const canEdit = () => canManage && !editor.isTransactionActive()
@@ -22,12 +22,12 @@ export function useProject2DScenes(editor: EditorStateReturn, canManage: boolean
     canCreate: scenes.length < MAX_PROJECT_2D_SCENES,
     dialog: dialog && !dialog.document.aborted ? dialog : undefined,
     closeDialog: () => setDialog(undefined),
-    create() {
+    create(onCreated?: (id: string) => void) {
       if (!canEdit() || scenes.length >= MAX_PROJECT_2D_SCENES) return
       const names = new Set(scenes.map(scene => scene.name.toLowerCase()))
       let number = scenes.length + 1
       while (names.has(`2d scene ${number}`)) number++
-      setDialog({ name: `2D Scene ${number}`, document: editor.getDocumentSignal() })
+      setDialog({ name: `2D Scene ${number}`, document: editor.getDocumentSignal(), onCreated })
     },
     open(id: string) {
       if (!canEdit()) return
@@ -42,7 +42,11 @@ export function useProject2DScenes(editor: EditorStateReturn, canManage: boolean
       if (!dialog || dialog.document.aborted || !canEdit()) return 'Finish the current operation before editing the scene.'
       const history = editor.getCommittedHistory()
       try {
-        if (!dialog.id) onOpen(activateProject2DScene(history, crypto.randomUUID(), { name: value, playhead: readPlayhead() }))
+        if (!dialog.id) {
+          const id = crypto.randomUUID()
+          onOpen(activateProject2DScene(history, id, { name: value, playhead: readPlayhead() }))
+          dialog.onCreated?.(id)
+        }
         else if (scenes.some(scene => scene.id === dialog.id && scene.active)) {
           const composition = history.present.composition
           const name = renameActiveProject2DScene(history, value)

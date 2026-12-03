@@ -4,10 +4,15 @@ import { useEffect, useRef, useState } from 'react'
 import { WelcomeIcon } from '@/components/welcome/WelcomeIcon'
 import { GAME_STEP_HZ } from '@/lib/game/runtime/GameClock'
 import type { GameBehaviorEvent } from '@/lib/game/runtime'
+import type { GameDisplaySettings } from '@/lib/game/setup/gameSettings'
 import type { Level } from '@/lib/game/types'
 import { GameViewport, type GameVisualRenderer } from './GameViewport'
+import { GameViewportSettings, gameViewportDisplay, useGameViewportPreferences } from './GameViewportSettings'
 import type { GameCompositionOption, GamePlacement } from './gameAuthoring'
+import { DEFAULT_GAME_EDITOR_CAMERA, zoomGameEditorCamera } from './gameViewportGeometry'
 import { useGamePreview, type GamePreviewFactory } from './useGamePreview'
+import { useGameViewportFps } from './useGameViewportFps'
+import viewportStyles from './gameViewportSettings.module.css'
 import styles from './gameWorkspace.module.css'
 
 const directions = [
@@ -17,22 +22,34 @@ const directions = [
   { name: 'right', glyph: '→', x: 1, y: 0 },
 ] as const
 
-/** Expose preview transport, game input and debug information alongside the isolated viewport. */
-export function GamePreview({ level, levels, prepare, selectedId, compositions, renderVisual, issues, onSelect, onPlaceVisual, onActiveChange, onExport }: {
+/** Expose preview transport, game input, local viewport preferences, and
+ * optional diagnostic lines for the editor console. The design display is
+ * sourced from the active game; legacy levels preview at their own ratio. */
+export function GamePreview({ level, levels, prepare, selectedId, compositions, renderVisual, issues, display, onSelect, onPlaceVisual,
+  onPlaceDefinition, onDiagnostics, onActiveChange, onExport }: {
   level: Level; levels: readonly Level[]; prepare: GamePreviewFactory; selectedId?: string
   compositions: readonly GameCompositionOption[]; renderVisual?: GameVisualRenderer
-  issues: readonly string[]; onExport?(): void
+  issues: readonly string[]; display?: GameDisplaySettings; onExport?(): void
   onSelect(id?: string): void; onPlaceVisual(composition: GameCompositionOption, placement: GamePlacement): void; onActiveChange(active: boolean): void
+  onPlaceDefinition?(id: string, placement: GamePlacement): void; onDiagnostics?(lines: readonly string[]): void
 }) {
   const preview = useGamePreview(onActiveChange)
   const viewport = useRef<HTMLDivElement>(null)
   const transport = useRef<HTMLButtonElement>(null)
   const touches = useRef(new Map<number, { x: number; y: number }>())
-  const [showDebug, setShowDebug] = useState(true)
+  const diagnostics = useRef<readonly string[]>()
+  const { preferences, setPreferences } = useGameViewportPreferences()
+  const [settings, setSettings] = useState<'viewport' | 'preview'>()
+  const [camera, setCamera] = useState(DEFAULT_GAME_EDITOR_CAMERA)
+  const design: GameDisplaySettings = display ?? { width: level.width, height: level.height, scaling: 'fit' }
+  const device = gameViewportDisplay(preferences, design)
   const [input, setInput] = useState({ x: 0, y: 0 })
   const keys = useRef(new Map<string, { x: number; y: number }>())
   const active = preview.mode !== 'stopped'
   const running = preview.mode === 'playing'
+  const realtimeEdit = !active && preferences.realtime
+  const presentationClock = running ? 'playing' : realtimeEdit ? 'editing' : undefined
+  const { fps, onPresented } = useGameViewportFps(preferences.showFps ? presentationClock : undefined)
   const target = preview.frame?.actors.find(actor => actor.id === preview.frame?.targetId)
   const lastEvent = preview.lastEvent
   const eventTarget = preview.frame?.actors.find(actor => actor.id === lastEvent?.targetId)
@@ -76,9 +93,17 @@ export function GamePreview({ level, levels, prepare, selectedId, compositions, 
   }
 
   useEffect(() => {
-    if (!active) return
-    window.addEventListener('blur', clear)
-    return () => window.removeEventListener('blur', clear)
+    const doc = viewport.current?.ownerDocument
+    const view = doc?.defaultView
+    if (!active || !doc || !view) return
+    /** Hidden tabs can miss keyboard and pointer release events. */
+    const onVisibility = () => { if (doc.hidden) clear() }
+    view.addEventListener('blur', clear)
+    doc.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      view.removeEventListener('blur', clear)
+      doc.removeEventListener('visibilitychange', onVisibility)
+    }
     // Session input is read through a ref and remains current across animation frames.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active])
@@ -89,7 +114,19 @@ export function GamePreview({ level, levels, prepare, selectedId, compositions, 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [preview.levelId])
 
-  return <section className={styles.center} aria-label="Game viewport">
+  useEffect(() => {
+    if (!onDiagnostics) return
+    const lines = [...issues, ...(preview.error ? [preview.error] : []), ...preview.trace.map(({ event, entityName }) =>
+      `Tick ${event.tick} · ${entityName} · ${behaviorLabel(event)}`)]
+    if (diagnostics.current?.length === lines.length && diagnostics.current.every((line, index) => line === lines[index])) return
+    diagnostics.current = lines
+    onDiagnostics(lines)
+  }, [issues, onDiagnostics, preview.error, preview.trace])
+
+  /** Zoom around the center of the design screen for keyboard and button controls. */
+  const zoomFromCenter = (factor: number) => setCamera(current => zoomGameEditorCamera(current, factor, { x: 0, y: 0 }))
+
+  return <section className={`${styles.center} ${viewportStyles.panel}`} aria-label="Game viewport">
     <header className={styles.viewportHeader}>
       <div className={styles.viewportTitle}>
         <WelcomeIcon name="viewport" size={15} />
@@ -107,15 +144,40 @@ export function GamePreview({ level, levels, prepare, selectedId, compositions, 
         <button type="button" className="desktop-project-button" disabled={!active}
           onClick={stop}><WelcomeIcon name="stop" size={14} />Stop</button>
       </div>
-      <label className={styles.debugToggle}><input type="checkbox" checked={showDebug} onChange={event => setShowDebug(event.currentTarget.checked)} /> Colliders</label>
+      <div className={viewportStyles.controls} role="group" aria-label="Viewport camera">
+        <button type="button" className="desktop-project-button" data-icon-only disabled={running || camera.zoom <= 0.25}
+          aria-label="Zoom out" title="Zoom out" onClick={() => zoomFromCenter(0.8)}><WelcomeIcon name="minus" size={14} /></button>
+        <button type="button" className="desktop-project-button" data-icon-only disabled={running || camera.zoom >= 8}
+          aria-label="Zoom in" title="Zoom in" onClick={() => zoomFromCenter(1.25)}><WelcomeIcon name="plus" size={14} /></button>
+        <button type="button" className="desktop-project-button" data-icon-only disabled={running} aria-label="Frame level"
+          title="Frame level" onClick={() => setCamera(DEFAULT_GAME_EDITOR_CAMERA)}><WelcomeIcon name="fit" size={14} /></button>
+      </div>
+      <div className={viewportStyles.controls} role="group" aria-label="Viewport display controls">
+        <button type="button" className="desktop-project-button" aria-haspopup="dialog" aria-label="Viewport Settings" title="Viewport Settings"
+          onClick={() => setSettings('viewport')}><WelcomeIcon name="settings" size={14} /><span data-compact-hide>Viewport Settings</span></button>
+        <button type="button" className="desktop-project-button" aria-haspopup="dialog" aria-label="Game Preview" title="Game Preview"
+          onClick={() => setSettings('preview')}><WelcomeIcon name="viewport" size={14} /><span data-compact-hide>Game Preview</span></button>
+      </div>
       {onExport && <button type="button" className="desktop-project-button" disabled={active || issues.length > 0}
         onClick={onExport}>Export Web Game…</button>}
     </header>
+    {settings && <GameViewportSettings pane={settings} preferences={preferences} display={design}
+      onChange={setPreferences} onClose={() => setSettings(undefined)} />}
     {(preview.error || issues.length > 0) && <p role="alert" className={styles.error}>{issues.length > 0 ? issues.join('\n') : preview.error}</p>}
     <div ref={viewport} className={styles.interactionArea} tabIndex={0} role="group" aria-label="Game input viewport"
+      title={!running ? 'Middle drag or Alt + arrow keys to pan. Scroll to zoom.' : undefined}
       aria-describedby={active ? 'game-preview-input-help' : undefined} onBlur={event => {
         if (!event.currentTarget.contains(event.relatedTarget)) clear()
       }} onKeyDown={event => {
+        if (!running && event.altKey && !event.ctrlKey && !event.metaKey && event.target === event.currentTarget && event.code.startsWith('Arrow')) {
+          const direction = keyDirection(event.code)
+          if (direction) {
+            event.preventDefault(); event.stopPropagation()
+            const distance = Math.min(design.width, design.height) / 20
+            setCamera(current => ({ ...current, x: current.x - direction.x * distance, y: current.y - direction.y * distance }))
+            return
+          }
+        }
         if (!active || event.altKey || event.ctrlKey || event.metaKey) return
         if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); stop(); return }
         if (preview.session.current?.input.press(event.code)) {
@@ -129,9 +191,11 @@ export function GamePreview({ level, levels, prepare, selectedId, compositions, 
           if (keys.current.delete(event.code)) updateInputDisplay()
         }
       }}>
-      <GameViewport level={level} frame={preview.frame} selectedId={selectedId} showDebug={showDebug}
+      <GameViewport level={level} frame={preview.frame} selectedId={selectedId} showDebug={preferences.showColliders} showGrid={preferences.showGrid}
+        realtimeEdit={realtimeEdit} canEdit={!active} display={device.display} device={device.preview} projection={preferences.projection}
+        camera={running ? DEFAULT_GAME_EDITOR_CAMERA : camera} onCamera={running ? undefined : setCamera} onPresented={onPresented}
         timeMs={(tick - (running && tick > 0 ? 1 - (preview.frame?.alpha ?? 0) : 0)) * (1000 / GAME_STEP_HZ)} interpolate={running}
-        compositions={compositions} renderVisual={renderVisual} onSelect={onSelect} onPlaceVisual={onPlaceVisual} />
+        compositions={compositions} renderVisual={renderVisual} onSelect={onSelect} onPlaceVisual={onPlaceVisual} onPlaceDefinition={onPlaceDefinition} />
       {active && <div className={styles.inputControls}>
         {hint?.kind === 'hint' && <p className={styles.hint} role="status">{hint.text}</p>}
         <span id="game-preview-input-help">WASD or arrow keys to move. E to interact.</span>
@@ -165,6 +229,10 @@ export function GamePreview({ level, levels, prepare, selectedId, compositions, 
     <footer className={styles.status} aria-label="Game preview status">
       {active && <span>Running instance</span>}
       <span>{running ? 'Running' : active ? 'Paused' : 'Editing'}</span>
+      <span>{preferences.projection === '2d' ? '2D' : '2.5D'}</span>
+      <span title="Preview resolution">{device.preview.width} × {device.preview.height}</span>
+      {preferences.showFps && <span title="Measured viewport frames per second">{fps ?? '—'} FPS</span>}
+      {active && <span>Simulation {GAME_STEP_HZ} Hz</span>}
       {preview.frame && <>
         <span>Tick {tick}</span><span>Move {input.x}, {input.y}</span>
         {preview.frame.health !== undefined && <span>Health {preview.frame.health}</span>}

@@ -22,7 +22,7 @@
   min-block-size: 360px;
 }
 
-.dockWorkbench[data-compact] { min-block-size: 610px; }
+.dockWorkbench[data-compact] { min-block-size: 780px; }
 .dockWorkbench[data-compact] [role='separator'] { display: none; }
 .dock { display: flex; flex: 1; flex-direction: column; min-block-size: 0; min-inline-size: 0; background: var(--desktop-panel); }
 .explorer { border-inline-end: 1px solid var(--desktop-line); }
@@ -36,6 +36,11 @@
 .dockTitle { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-weight: 650; }
 .dockTitle small { color: var(--desktop-muted); font-size: 11px; font-weight: 400; }
 .dockContent { flex: 1; min-block-size: 0; overflow: auto; }
+.output { padding: 8px 12px; overflow-wrap: anywhere; color: var(--desktop-muted); }
+.output ul { display: grid; gap: 6px; padding: 0; margin: 0; list-style: none; }
+.output li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
+.output dl { display: grid; grid-template-columns: max-content 1fr; gap: 3px 10px; margin: 0; }
+.output dt { color: var(--desktop-text); }
 .explorerGroup { display: grid; gap: 4px; padding: 10px 8px; border-block-end: 1px solid var(--desktop-line); }
 .groupTitle { display: flex; align-items: center; justify-content: space-between; min-block-size: 23px; gap: 8px; padding-inline: 2px; }
 .groupTitle h3 { font-weight: 650; }

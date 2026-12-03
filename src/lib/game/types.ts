@@ -1,5 +1,6 @@
 import type { GameBehaviorBinding, GameBehaviorGraph } from './behavior/types'
 import type { GameSceneModule, GameVariant } from './presentation/types'
+import type { GameSettings } from './setup/gameSettings'
 
 /** Authored 2D pose in parent-local design units. Rotation is clockwise in degrees. */
 export interface GameTransform2D {
@@ -74,6 +75,7 @@ export interface GameDefinition {
   entryLevelId: string
   inputProfile?: 'keyboard-touch'
   buildProfile?: 'web' | 'mac-arm64'
+  settings?: GameSettings
 }
 
 /** Project-wide Game source. No media handles, editor selections or runtime state. */
@@ -85,4 +87,6 @@ export interface GameProjectSourceV1 {
   behaviorGraphs?: readonly GameBehaviorGraph[]
   /** Repeatable 2D visual hierarchies referencing the existing object definitions. */
   sceneModules?: readonly GameSceneModule[]
+  /** Optional Content Library locations keyed by stable asset kind and ID. */
+  libraryFolders?: Readonly<Record<string, string>>
 }

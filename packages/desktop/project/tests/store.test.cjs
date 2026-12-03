@@ -434,6 +434,73 @@ test('a save failure reports whether the source was actually published', async (
   } finally { await fs.rm(root, { recursive: true, force: true }) }
 })
 
+test('a first Game adds canonical folders inside the existing project and preserves legacy scenes', async () => {
+  const root = await fs.realpath(await fs.mkdtemp(join(tmpdir(), 'chorono-game-folders-')))
+  try {
+    const store = new ProjectStore(root, root)
+    const canvas = { composition: { id: 'Illustrations' }, layers: [], timelines: [], assets: [] }
+    const workspace2D = { activeId: 'active', scenes: [{ id: 'menu', present: canvas }, { id: 'active' }] }
+    const opened = await store.create({ name: 'Game Folders', custom: false,
+      scene: JSON.stringify({ ...canvas, editorSession: { version: 2, workspace2D } }) })
+    const { key, folder, id } = opened.project
+    store.activate(key)
+    assert.equal((await store.tree(key)).some(item => item.path === 'game'), false)
+    const before = await sceneFolders(store, key, '2d')
+    const snapshotPaths = before.map(item => item.sceneSource.path)
+    const beforeSnapshots = await Promise.all(snapshotPaths.map(path => fs.readFile(join(folder, path), 'utf8')))
+
+    const game = { version: 1, games: [{ id: 'valley', name: 'Valley', levelIds: ['court'], entryLevelId: 'court' }],
+      levels: [{ id: 'court', name: 'Courtyard', width: 960, height: 540, entities: [], spawns: [], exits: [] }],
+      definitions: [], libraryFolders: { 'level/court': 'game/levels/Outdoor' } }
+    const gameWorkspace = { present: game, past: [null], future: [], activeLevelId: 'court' }
+    const savedSource = JSON.stringify({ ...canvas, editorSession: { version: 3, sessionId: id, workspace2D, gameWorkspace } })
+    const saved = await store.save(key, savedSource, opened.diskRevision, true)
+    assert.equal(saved.ok, true)
+    assert.equal(saved.checkpointSaved, true)
+    assert.equal(saved.mirrorsSaved, undefined)
+    assert.match(saved.diskRevision, /^[a-f0-9]{64}$/)
+    assert.notEqual(saved.diskRevision, opened.diskRevision)
+    const folders = ['ai', 'components', 'config', 'core', 'data', 'game-flow', 'game-objects', 'gameplay',
+      'input', 'levels', 'physics', 'prefabs', 'scripts', 'settings', 'ui']
+    assert.deepEqual((await fs.readdir(join(folder, 'game'))).sort(), folders)
+    const list = await store.tree(key)
+    const library = list.find(item => item.path === 'game')
+    assert.ok(list.find(item => item.path === 'assets'))
+    assert.equal(library.assetLocation, 'root')
+    assert.deepEqual(library.children.map(item => item.path).sort(), folders.map(name => 'game/' + name))
+    assert.equal(library.children.find(item => item.name === 'levels').assetLocation, 'root')
+    assert.equal(library.children.find(item => item.name === 'config').assetLocation, undefined)
+    assert.equal(library.children.find(item => item.name === 'settings').assetLocation, undefined)
+    assert.deepEqual((await sceneFolders(store, key, '2d')).map(item => item.sceneSource.path), snapshotPaths)
+    assert.deepEqual(await Promise.all(snapshotPaths.map(path => fs.readFile(join(folder, path), 'utf8'))), beforeSnapshots)
+
+    const notes = join(root, 'scene-notes.txt')
+    await fs.writeFile(notes, 'Courtyard blockout')
+    await store.changeAssetFolder(key, { kind: 'create', destination: 'game/levels', name: 'Outdoor' })
+    await store.importAssetFiles(key, 'game/levels/Outdoor', [notes])
+    assert.equal(await fs.readFile(notes, 'utf8'), 'Courtyard blockout')
+    await assert.rejects(store.importAssetFiles(key, 'game/settings', [notes]), /Choose a folder/)
+    await assert.rejects(store.changeAssetFolder(key, { kind: 'create', destination: 'game/config', name: 'Unsafe' }), /Choose a folder/)
+    await assert.rejects(store.changeAssetFolder(key, { kind: 'rename', source: 'game/levels', name: 'Unsafe' }), /custom asset/)
+    await assert.rejects(store.readAsset(key, 'game/levels/../settings/scene-notes.txt'), /Invalid project path/)
+
+    const restart = new ProjectStore(root, root)
+    const reopened = await restart.openRecent(key)
+    restart.activate(reopened.project.key)
+    assert.equal(reopened.project.id, id)
+    assert.equal(reopened.diskRevision, saved.diskRevision)
+    assert.equal(reopened.scene, savedSource)
+    assert.equal(Buffer.from(await restart.readAsset(key, 'game/levels/Outdoor/scene-notes.txt')).toString(), 'Courtyard blockout')
+    await assert.rejects(restart.readAsset(key, 'game/levels/Outdoor/scene-notes.txt', 4), /file is too large/)
+    const gameRoot = (await restart.tree(key)).find(item => item.path === 'game')
+    const [outdoor] = gameRoot.children.find(item => item.name === 'levels').children
+    assert.equal(outdoor.assetLocation, 'entry')
+    assert.equal(outdoor.children[0].assetLocation, 'entry')
+    const version = (await restart.tree(key)).find(item => item.name === 'versions').children[0]
+    assert.equal(await restart.readVersion(key, version.path), savedSource)
+  } finally { await fs.rm(root, { recursive: true, force: true }) }
+})
+
 test('Game session v3 survives native copy, save, checkpoint and reopen with its 2D entries', async () => {
   const root = await fs.realpath(await fs.mkdtemp(join(tmpdir(), 'chorono-game-workspace-')))
   try {
@@ -451,6 +518,7 @@ test('Game session v3 survives native copy, save, checkpoint and reopen with its
     store.activate(key)
     const expected = { ...scene.editorSession, sessionId: id }
     assert.deepEqual(JSON.parse(opened.scene).editorSession, expected)
+    assert.equal((await fs.stat(join(opened.project.folder, 'game/levels'))).isDirectory(), true)
     assert.deepEqual((await sceneFolders(store, key, '2d')).map(folder => folder.sceneId).sort(), ['active', 'menu'])
     assert.equal((await store.save(key, opened.scene, opened.diskRevision, true)).ok, true)
     const version = (await store.tree(key)).find(item => item.name === 'versions').children[0]

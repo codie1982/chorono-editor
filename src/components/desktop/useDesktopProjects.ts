@@ -17,7 +17,8 @@ const recoveredConflict = 'This recovered draft has no known disk revision. Your
 /** Owns the association between one live editor document and its folder.
  * All scene reads use the normal portable loader. Disk operations serialize
  * committed source and never change the saved revision on a stale result. */
-export function useDesktopProjects({ scene, documentSignal, getRevision, getHistory, sessionId, recoveredId, load, adopt, canSwitch, getPreviews, onTrashActive, onProjectReady }: {
+export function useDesktopProjects({ scene, documentSignal, getRevision, getHistory, sessionId, recoveredId, load, adopt, canSwitch, getPreviews,
+  onTrashActive, onProjectReady, onAssetFolderChanged }: {
   scene: ChronoScene
   documentSignal: AbortSignal
   getRevision(): number
@@ -30,6 +31,7 @@ export function useDesktopProjects({ scene, documentSignal, getRevision, getHist
   getPreviews(): ViewportPreviews
   onTrashActive(): void
   onProjectReady(showGallery: boolean, target?: ProjectOpenTarget): void
+  onAssetFolderChanged?(operation: AssetFolderOperation): void
 }) {
   const api = desktopProjects()
   const operation = useOutputOperation(documentSignal)
@@ -180,15 +182,16 @@ export function useDesktopProjects({ scene, documentSignal, getRevision, getHist
 
   /** Keep the authoritative disk token separate from the local editor revision.
    * A conflict leaves both the token and the draft available for recovery. */
-  const save = (checkpoint = false) => {
-    if (!api || !project || !canSwitch()) return
+  const save = async (checkpoint = false): Promise<boolean> => {
+    if (!api || !project || !canSwitch()) return false
     const expectedDiskRevision = diskRevision.current
     if (!expectedDiskRevision) {
       setDiskConflict(recoveredConflict)
-      return
+      return false
     }
     const revision = getRevision()
-    void run(async () => {
+    let saved = false
+    await run(async () => {
       const previews = getPreviews()
       await operation.run(signal => acquireSceneText(scene, 'editor-json', { session: { sessionId, history: getHistory() } }, { signal }),
         async (lease, context) => {
@@ -207,6 +210,7 @@ export function useDesktopProjects({ scene, documentSignal, getRevision, getHist
           }
           diskRevision.current = result.diskRevision
           if (!context.isCurrent()) return
+          saved = true
           setDiskConflict(null)
           setSavedRevision(revision)
           editorAnalytics.project('saved', 'folder')
@@ -216,6 +220,7 @@ export function useDesktopProjects({ scene, documentSignal, getRevision, getHist
           else toast.success(checkpoint ? 'Project version saved' : 'Project saved', { detail: project.folder })
         }, message => { setError(message); toast.error('Could not save project', { detail: message }) })
     })
+    return saved
   }
 
   const restore = (file: ProjectFile) => {
@@ -304,7 +309,11 @@ export function useDesktopProjects({ scene, documentSignal, getRevision, getHist
     useDefault: () => setLocation(''),
     refreshTree: () => void run(refreshTree),
     changeAssetFolder: (operation: AssetFolderOperation) => api && project && canSwitch()
-      ? run(async () => { await api.changeAssetFolder(project.key, operation); await refreshTree() })
+      ? run(async () => {
+        await api.changeAssetFolder(project.key, operation)
+        if (!documentSignal.aborted && active.current?.key === project.key) onAssetFolderChanged?.(operation)
+        await refreshTree()
+      })
       : Promise.resolve(false),
     importAssetFiles: (destination: string, files: File[]) => api && project && canSwitch()
       ? run(async () => { await api.importAssetFiles(project.key, destination, files); await refreshTree() })

@@ -8,7 +8,9 @@ import type { Model3DData, Model3DResource } from '@/lib/model3d/types'
 import { defaultModelRenderSettings } from '@/lib/model3d/renderSettings/modelRenderSettings'
 import type { ModelResourceLookup } from '@/lib/model3d/inspection/types'
 import type { ChronoScene } from '@/lib/types'
+import { editorMediaProbes } from '@/lib/asset/metadata/editorMediaProbes'
 import { desktopProjects, type ProjectFile, type ViewportPreviews } from './desktopProjects'
+import { matchesNativeRasterPreview, NATIVE_RASTER_PREVIEW_MAX_BYTES, type NativeRasterPreviewMime } from './nativeRasterPreview'
 
 export type ViewportKind = keyof ViewportPreviews
 
@@ -94,26 +96,45 @@ export function viewportPreviewPaths(tree: ProjectFile[], kind: ViewportKind) {
   return new Map(group?.children?.flatMap(file => file.sceneId && file.scenePreview ? [[file.sceneId, file.scenePreview] as const] : []))
 }
 
+/** Bake one static tile from a native raster using shared, budgeted decoding.
+ * The tile owns only the reduced capture. The native image lease is short-lived. */
+async function captureNativeRaster(bytes: Uint8Array, mime: NativeRasterPreviewMime, signal: AbortSignal) {
+  if (signal.aborted || !matchesNativeRasterPreview(bytes, mime)) return
+  const lease = await editorMediaProbes.preview(new File([new Uint8Array(bytes)], 'thumbnail-source', { type: mime }), { signal })
+  try {
+    if (signal.aborted) return
+    const target = previewCanvas(lease.width, lease.height)
+    if (!target) return
+    target.context.drawImage(lease.element, 0, 0, target.canvas.width, target.canvas.height)
+    return encodePreview(target.canvas)
+  } finally { lease.release() }
+}
+
 /** Read saved images only once a card is visible. Each card owns its object
- * URL and ignores retired results on project switch or unmount. */
-export function useSavedViewportPreview(key?: string, path?: string, recent = false) {
+ * URL and ignores retired results on project switch or unmount. A native
+ * raster request lowers the broker's byte limit and publishes a reduced tile. */
+export function useSavedViewportPreview(key?: string, path?: string, recent = false, rasterMime?: NativeRasterPreviewMime) {
   const ref = useRef<HTMLSpanElement>(null)
-  const [loaded, setLoaded] = useState<{ key: string; path: string; url: string }>()
+  const [loaded, setLoaded] = useState<{ key: string; path: string; url: string; rasterMime?: NativeRasterPreviewMime }>()
   useEffect(() => {
     const api = desktopProjects(), element = ref.current
     if (!api || !key || !path || !element) return
-    let url: string | undefined, cancelled = false
+    const controller = new AbortController()
+    let objectUrl: string | undefined
     const observer = new IntersectionObserver(entries => {
       if (!entries.some(entry => entry.isIntersecting)) return
       observer.disconnect()
-      void (recent ? api.readRecentPreview(key, path) : api.readAsset(key, path)).then(bytes => {
-        if (cancelled) return
-        url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: 'image/webp' }))
-        setLoaded({ key, path, url })
+      const read = recent ? api.readRecentPreview(key, path)
+        : api.readAsset(key, path, rasterMime && NATIVE_RASTER_PREVIEW_MAX_BYTES)
+      void read.then(async bytes => {
+        if (controller.signal.aborted) return
+        const url = rasterMime ? await captureNativeRaster(bytes, rasterMime, controller.signal)
+          : objectUrl = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: 'image/webp' }))
+        if (url && !controller.signal.aborted) setLoaded({ key, path, url, rasterMime })
       }).catch(() => undefined)
     })
     observer.observe(element)
-    return () => { cancelled = true; observer.disconnect(); if (url) URL.revokeObjectURL(url) }
-  }, [key, path, recent])
-  return { ref, url: loaded?.key === key && loaded?.path === path ? loaded?.url : undefined }
+    return () => { controller.abort(); observer.disconnect(); if (objectUrl) URL.revokeObjectURL(objectUrl) }
+  }, [key, path, recent, rasterMime])
+  return { ref, url: loaded?.key === key && loaded?.path === path && loaded?.rasterMime === rasterMime ? loaded?.url : undefined }
 }

@@ -14,6 +14,7 @@ import { ProjectAssetFolderDialog, type FolderRequest } from './ProjectAssetFold
 import type { AssetFolderOperation } from './desktopProjects'
 import type { DesktopProjectController } from './useDesktopProjects'
 import { GAME_COMPOSITION_DRAG_TYPE } from './game/gameAuthoring'
+import type { GameProjectSourceV1 } from '@/lib/game/types'
 
 export interface ProjectSceneTreeActions {
   disabled: boolean
@@ -27,11 +28,14 @@ export interface ProjectSceneTreeActions {
 
 /** Browse live 2D and 3D scenes and the current folder's files in one tree. Native
  * paths are borrowed only from the broker. Scene commands use stable IDs. */
-export function ProjectTree({ projects, scene, sceneActions, scenes2D, onImport, onPlaceMedia, onEditTexture, onHome, onClose, active3D, gameCompositionDrag }: {
+export function ProjectTree({ projects, scene, sceneActions, scenes2D, onImport, onPlaceMedia, onEditTexture, onHome, onClose, active3D,
+  gameCompositionDrag, game, onOpenGameLevel }: {
   projects: DesktopProjectController; scene: ChronoScene; sceneActions: ProjectSceneTreeActions
   scenes2D: Pick<ReturnType<typeof useProject2DScenes>, 'scenes' | 'canCreate' | 'create' | 'open' | 'rename'>
   onImport?(file: File): unknown; onPlaceMedia?(asset: Asset): void; onEditTexture?(asset: Asset): void; onHome(): void; onClose?(): void; active3D?: string
   gameCompositionDrag?: boolean
+  game?: GameProjectSourceV1
+  onOpenGameLevel?(id: string): void
 }) {
   const menu = useContextMenu()
   const [menuRoot, setMenuRoot] = useState(false)
@@ -44,8 +48,9 @@ export function ProjectTree({ projects, scene, sceneActions, scenes2D, onImport,
   const pickerDestination = useRef<string>(undefined)
   const [clipboard, setClipboard] = useState<{ projectKey: string; source: string; kind: 'copy' | 'move' }>()
   const [dropPath, setDropPath] = useState<string>()
-  const [expanded, setExpanded] = useState(new Set(['2d-mode', '3d-mode', '2d-scenes', '3d-scenes', 'content', 'assets']))
-  const tree = useMemo(() => projectTreeRows(scene, projects.tree, scenes2D.scenes), [scene.projectModelScenes, scene.assets, projects.tree, scenes2D.scenes])
+  const [expanded, setExpanded] = useState(new Set(['2d-mode', '3d-mode', '2d-scenes', '3d-scenes', 'content', 'assets', 'game']))
+  const tree = useMemo(() => projectTreeRows(scene, projects.tree, scenes2D.scenes, game),
+    [scene.projectModelScenes, scene.assets, projects.tree, scenes2D.scenes, game])
   const raw = tree[0]?.children?.find(node => node.file?.path === 'assets/raw')
   const projectKey = projects.project?.key
   const clip = clipboard?.projectKey === projectKey ? clipboard : undefined
@@ -204,6 +209,9 @@ export function ProjectTree({ projects, scene, sceneActions, scenes2D, onImport,
       const texture = node.asset
       const openTexture = canManage && texture && isTextureAsset(texture) && onEditTexture
         ? () => onEditTexture(texture) : undefined
+      const gameLevelId = node.gameLevelId
+      const openGame = canManage && gameLevelId && onOpenGameLevel ? () => onOpenGameLevel(gameLevelId) : undefined
+      const openItem = openGame ?? openTexture
       const entryPath = file?.assetLocation === 'entry' ? file.path : undefined
       const folderPath = file?.assetLocation && file.children ? file.path : undefined
       const destination = folderPath ?? (entryPath ? entryPath.slice(0, entryPath.lastIndexOf('/')) : undefined)
@@ -224,7 +232,7 @@ export function ProjectTree({ projects, scene, sceneActions, scenes2D, onImport,
             data-project-2d-scene={node.scene2D && !node.sceneFile ? node.sceneId : undefined}
             data-project-scene={isScene && !node.scene2D && !node.sceneFile ? node.sceneId : undefined} data-project-model-group={node.assetFolder ? node.group : undefined}
             onClick={() => { setSelectedKey(node.key); if (node.children && !isScene && !query) toggle(node.key) }}
-            onDoubleClick={isScene && canManage ? () => actions.open(node.sceneId!) : openTexture}
+            onDoubleClick={isScene && canManage ? () => actions.open(node.sceneId!) : openItem}
             onContextMenu={event => { setSelectedKey(node.key); setMenuRoot(false); menu.open(event) }}
             onKeyDown={event => {
               if (isContextKey(event)) {
@@ -252,9 +260,9 @@ export function ProjectTree({ projects, scene, sceneActions, scenes2D, onImport,
                 setFolderRequest({ kind: 'rename', path: entryPath, name: node.name })
                 return
               }
-              if (openTexture && event.key === 'Enter') {
+              if (openItem && event.key === 'Enter') {
                 event.preventDefault(); event.stopPropagation()
-                openTexture()
+                openItem()
                 return
               }
               if (!isScene || !canManage || (event.key !== 'Enter' && (event.key !== 'F2' || node.sceneFile))) return

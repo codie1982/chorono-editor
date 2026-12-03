@@ -1,18 +1,21 @@
 import type { Asset, ChronoScene } from '@/lib/types'
 import { PROJECT_MODEL_ASSET_GROUPS, projectModelGroupAssets, type ProjectModelAssetGroup } from '@/lib/model3d/source/projectModelScenes'
 import type { ProjectFile } from './desktopProjects'
+import { GAME_FOLDERS, gameLibraryFolderLabel } from '@/lib/game/libraryFolders'
+import type { GameProjectSourceV1 } from '@/lib/game/types'
 
 export type ProjectTreeIcon = 'assets' | 'viewport' | 'box' | 'folder' | 'image' | 'film' | 'audio' | 'font' | 'file' | 'history' | 'export'
 
 const folderIcons: Readonly<Record<string, ProjectTreeIcon>> = {
   assets: 'assets', images: 'image', textures: 'image', videos: 'film', audio: 'audio', fonts: 'font', models: 'box',
-  '2d-mode': 'viewport', '3d-mode': 'box', versions: 'history', output: 'export', '2d-scenes': 'viewport', '3d-scenes': 'box',
+  '2d-mode': 'viewport', '3d-mode': 'box', versions: 'history', output: 'export', '2d-scenes': 'viewport', '3d-scenes': 'box', game: 'viewport',
 }
 
 /** Give category shortcuts their media icons and regular entries their filesystem shapes. */
 export function projectTreeIcon(row: ProjectTreeRow): ProjectTreeIcon {
   if (row.sceneFile) return 'file'
   if (row.sceneId && !row.group) return row.scene2D ? 'viewport' : 'box'
+  if (row.gameLevelId) return 'viewport'
   if (!row.children) return 'file'
   const category = row.category ?? (row.assetFolder ? row.group : undefined)
   return folderIcons[row.key] ?? (category ? folderIcons[category] : undefined) ?? 'folder'
@@ -44,6 +47,7 @@ export interface ProjectTreeRow {
   asset?: Asset
   linked?: boolean
   assetFolder?: boolean
+  gameLevelId?: string
   category?: MediaCategory
 }
 
@@ -74,12 +78,46 @@ function sceneFileRow(folder: ProjectFile | undefined, id: string, scene2D = fal
   return file ? [{ ...fileRow(file), sceneId: id, scene2D, sceneFile: true }] : []
 }
 
+/** Combine saved folders and live Game records. Portable projects can still
+ * browse levels and definitions before saving a native folder. */
+function gameSourceRow(source: GameProjectSourceV1 | undefined, saved?: ProjectFile): ProjectTreeRow | undefined {
+  if (!source?.games.length && !saved?.children) return
+  const root: ProjectTreeRow = { key: 'game', name: 'Game', file: saved, children: saved?.children?.map(fileRow) ?? [] }
+  /** Resolve and create a virtual row for a Game folder missing on disk. */
+  const folder = (path: string): ProjectTreeRow => {
+    let branch = root
+    for (const part of path.split('/').slice(1)) {
+      const key = branch.key + '/' + part
+      let child = branch.children!.find(item => item.key === key && item.children)
+      const label = branch === root ? gameLibraryFolderLabel(part) : part
+      if (!child) { child = { key, name: label, children: [] }; branch.children!.push(child) }
+      else if (branch === root) child.name = label
+      branch = child
+    }
+    return branch
+  }
+  for (const segment of Object.keys(GAME_FOLDERS)) folder('game/' + segment)
+  for (const level of source?.levels ?? []) {
+    const key = 'level/' + level.id
+    folder(source?.libraryFolders?.[key] ?? 'game/levels').children!.push({
+      key: 'game/' + key, name: level.name, gameLevelId: level.id,
+    })
+  }
+  for (const definition of source?.definitions ?? []) {
+    const key = 'definition/' + definition.id
+    folder(source?.libraryFolders?.[key] ?? 'game/game-objects').children!.push({ key: 'game/' + key, name: definition.name })
+  }
+  return root
+}
+
 /** Project live scene links over the saved filesystem snapshot. New and
  * renamed scenes appear immediately. A saved path enables Finder and drag
  * actions only when the broker still lists it in this project. */
 export function projectTreeRows(scene: Pick<ChronoScene, 'projectModelScenes' | 'assets'>, files: ProjectFile[],
-  scenes2D: readonly { id: string; name: string; active: boolean }[] = []): ProjectTreeRow[] {
+  scenes2D: readonly { id: string; name: string; active: boolean }[] = [], game?: GameProjectSourceV1): ProjectTreeRow[] {
   const library = files.find(file => file.path === 'assets')
+  const savedGame = files.find(file => file.path === 'game')
+  const gameTree = gameSourceRow(game, savedGame)
   const sceneLibrary = library?.children?.find(file => file.path === 'assets/scenes')
   const twoD = sceneLibrary?.children?.find(file => file.name === '2d')
   const threeD = sceneLibrary?.children?.find(file => file.name === '3d')
@@ -167,5 +205,5 @@ export function projectTreeRows(scene: Pick<ChronoScene, 'projectModelScenes' | 
     ...(library?.children ?? []).filter(file => file !== sceneLibrary && !roots.includes(file)
       && !Object.hasOwn(mediaCategories, file.name) && file.name !== 'raw' && file.name !== 'asset-modes.chorono.json').map(fileRow),
   ] }
-  return [assetTree, ...files.filter(file => file !== library && file !== legacy).map(fileRow)]
+  return [assetTree, ...(gameTree ? [gameTree] : []), ...files.filter(file => file !== library && file !== legacy && file !== savedGame).map(fileRow)]
 }

@@ -51,7 +51,7 @@ function registerProjects({ window, origin, profile, documents }) {
     changeAssetFolder: (key, operation) => store.changeAssetFolder(key, operation),
     importAssetFiles: (key, destination, paths) => store.importAssetFiles(key, destination, paths),
     readVersion: (key, relative) => store.readVersion(key, relative),
-    readAsset: (key, relative) => store.readAsset(key, relative),
+    readAsset: (key, relative, maxBytes) => store.readAsset(key, relative, maxBytes),
     reveal: (key, relative) => shell.showItemInFolder(store.reveal(key, relative)),
   }
 

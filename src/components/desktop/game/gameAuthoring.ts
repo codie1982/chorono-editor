@@ -96,7 +96,10 @@ export function createGameEntity(level: Level, kind: GameEntityPreset, placement
  */
 export function deleteGameLevel(source: GameProjectSourceV1, levelId: string): GameProjectSourceV1 {
   if (!source.levels.some(level => level.id === levelId)) return source
-  return { ...source, levels: source.levels.filter(level => level.id !== levelId), games: source.games.flatMap(game => {
+  const key = 'level/' + levelId
+  const libraryFolders = source.libraryFolders?.[key]
+    ? Object.fromEntries(Object.entries(source.libraryFolders).filter(([item]) => item !== key)) : source.libraryFolders
+  return { ...source, ...(libraryFolders && { libraryFolders }), levels: source.levels.filter(level => level.id !== levelId), games: source.games.flatMap(game => {
     if (!game.levelIds.includes(levelId)) return [game]
     const levelIds = game.levelIds.filter(id => id !== levelId)
     return levelIds.length ? [{ ...game, levelIds, entryLevelId: game.entryLevelId === levelId ? levelIds[0] : game.entryLevelId }] : []

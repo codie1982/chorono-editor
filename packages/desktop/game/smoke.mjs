@@ -14,6 +14,8 @@ if (!['editor', 'editor-web', 'player'].includes(target) || !app || extra) {
 const fixture = await realpath(await mkdtemp(join(tmpdir(), 'chorono-game-electron-')))
 const screenshots = fileURLToPath(new URL('../../../build/desktop/game-qa/', import.meta.url))
 const projectName = 'Game Package A Smoke'
+const gameName = 'Valley Gate Smoke'
+const libraryDefinition = 'Gate Source'
 await mkdir(screenshots, { recursive: true })
 
 /** Launch one packaged target with isolated recovery and a fresh native loopback host. */
@@ -80,6 +82,119 @@ async function showGamePanel(page, title, panel) {
   await panel.waitFor()
 }
 
+/** Create the first Game under this project, retaining the wizard's authored defaults. */
+async function runGameSetup(page) {
+  const setup = page.getByRole('dialog', { name: 'Game Setup', exact: true })
+  await setup.waitFor()
+  assert.equal(await setup.getByRole('radio', { name: /Blank 2D/ }).isChecked(), true)
+  assert.equal(await setup.getByRole('radio', { name: /Blank 3D/ }).isDisabled(), true)
+  const next = setup.getByRole('button', { name: 'Next', exact: true })
+  await tabTo(page, next)
+  await page.keyboard.press('Enter')
+  const name = setup.getByRole('textbox', { name: 'Game name', exact: true })
+  await tabTo(page, name)
+  await name.fill(gameName)
+  await setup.getByRole('combobox', { name: 'Resolution preset', exact: true }).selectOption('portrait')
+  await enter(next)
+  await setup.getByText('1080 × 1920 px', { exact: true }).waitFor()
+  await setup.getByText('Current project / Game', { exact: true }).waitFor()
+  await enter(setup.getByRole('button', { name: 'Create Game', exact: true }))
+  await setup.waitFor({ state: 'hidden' })
+}
+
+/** Reopen the same game defaults from the application menu and apply an undoable display edit. */
+async function exerciseGameSettings(page) {
+  await chooseCommand(page, 'Game', 'Game Settings…')
+  const settings = page.getByRole('dialog', { name: 'Game Settings', exact: true })
+  const search = settings.getByRole('searchbox', { name: 'Search Game Settings', exact: true })
+  const preset = settings.getByRole('combobox', { name: 'Resolution preset', exact: true })
+  await search.fill('resolution')
+  await preset.waitFor()
+  assert.equal(await preset.inputValue(), 'portrait')
+  await preset.selectOption('landscape')
+  await enter(settings.getByRole('button', { name: 'Apply', exact: true }))
+  await settings.getByText('Settings applied.', { exact: true }).waitFor()
+  await enter(settings.getByRole('button', { name: 'Cancel', exact: true }))
+  await settings.waitFor({ state: 'hidden' })
+  await page.getByLabel('Game preview status').getByText('1920 × 1080', { exact: true }).waitFor()
+}
+
+/** Verify editor presentation settings, a square preview frame and the separation of display FPS and ticks. */
+async function exerciseViewportSettings(workspace, page) {
+  const status = workspace.getByLabel('Game preview status')
+  const settingsButton = workspace.getByRole('button', { name: 'Viewport Settings', exact: true })
+  const settings = page.getByRole('dialog', { name: 'Viewport Settings', exact: true })
+  await enter(settingsButton)
+  const view = settings.getByRole('combobox', { name: 'View', exact: true })
+  assert.equal(await view.locator('option[value="3d"]').isDisabled(), true)
+  await view.selectOption('2.5d')
+  await enter(settings.getByRole('button', { name: 'Done', exact: true }))
+  await status.getByText('2.5D', { exact: true }).waitFor()
+  await enter(settingsButton)
+  await view.selectOption('2d')
+  const realtime = settings.getByRole('checkbox', { name: 'Realtime editing', exact: true })
+  await realtime.uncheck()
+  await enter(settings.getByRole('button', { name: 'Done', exact: true }))
+  await status.getByText('— FPS', { exact: true }).waitFor()
+  await enter(settingsButton)
+  await realtime.check()
+  await enter(settings.getByRole('button', { name: 'Done', exact: true }))
+  await status.getByText(/^[1-9]\d* FPS$/).waitFor()
+
+  const previewButton = workspace.getByRole('button', { name: 'Game Preview', exact: true })
+  const preview = page.getByRole('dialog', { name: 'Game Preview Settings', exact: true })
+  const resolution = preview.getByRole('combobox', { name: 'Preview resolution', exact: true })
+  await enter(previewButton)
+  await resolution.selectOption('square')
+  await enter(preview.getByRole('button', { name: 'Done', exact: true }))
+  await status.getByText('1080 × 1080', { exact: true }).waitFor()
+  const stage = workspace.getByRole('group', { name: 'Game input viewport' }).locator('[data-panning]')
+  assert.ok(await stage.evaluate(element => {
+    const { width, height } = element.getBoundingClientRect()
+    return width > 0 && Math.abs(width - height) <= 1
+  }), 'The preview frame must have a square aspect ratio.')
+  await enter(previewButton)
+  await resolution.selectOption('design')
+  await enter(preview.getByRole('button', { name: 'Done', exact: true }))
+  await status.getByText('1920 × 1080', { exact: true }).waitFor()
+}
+
+/** Navigate the actual library, change its view, then author one definition in the selected folder. */
+async function exerciseContentLibrary(page, explorer) {
+  const sources = explorer.getByRole('navigation', { name: 'Content Library sources', exact: true })
+  const location = explorer.getByRole('navigation', { name: 'Content Library location', exact: true })
+  const cards = explorer.getByRole('list', { name: 'Folder contents', exact: true })
+  const actions = explorer.getByRole('group', { name: 'Content Library actions', exact: true })
+  const levels = () => location.getByRole('button', { name: 'Levels', exact: true })
+  await enter(sources.getByRole('button', { name: 'Levels', exact: true }))
+  await cards.getByRole('button', { name: 'Level 1 Level', exact: true }).waitFor()
+  assert.equal(await levels().getAttribute('aria-current'), 'location')
+  await enter(location.getByRole('button', { name: 'Previous folder', exact: true }))
+  assert.equal(await location.getByRole('button', { name: 'Game', exact: true }).getAttribute('aria-current'), 'location')
+  await enter(location.getByRole('button', { name: 'Next folder', exact: true }))
+  assert.equal(await levels().getAttribute('aria-current'), 'location')
+  const search = explorer.getByRole('searchbox', { name: 'Search library assets', exact: true })
+  await search.fill('missing-game-library-item')
+  await explorer.getByText('No matching assets.', { exact: true }).waitFor()
+  await search.fill('')
+  await enter(explorer.locator('summary').filter({ hasText: 'Library settings' }))
+  await explorer.getByRole('combobox', { name: 'View', exact: true }).selectOption('columns')
+  assert.equal(await cards.getAttribute('data-view'), 'columns')
+  await enter(sources.getByRole('button', { name: 'GameObjects', exact: true }))
+  await enter(actions.getByRole('button', { name: 'Add', exact: true }))
+  await enter(page.getByRole('menuitem', { name: 'Object definition', exact: true }))
+  const create = page.getByRole('dialog', { name: 'New object definition', exact: true })
+  const name = create.getByRole('textbox', { name: 'Object definition name', exact: true })
+  await name.fill(libraryDefinition)
+  await name.press('Enter')
+  const card = cards.getByRole('button', { name: new RegExp(`^${libraryDefinition} Object definition`) })
+  await card.waitFor()
+  await card.press('Space')
+  assert.equal(await card.getAttribute('aria-pressed'), 'true')
+  await explorer.getByRole('group', { name: 'Selected asset actions', exact: true })
+    .getByRole('button', { name: 'Place in level', exact: true }).waitFor()
+}
+
 /** Exercise Package A authoring with the same controls as a keyboard user. */
 async function authorStarterLevel(page, native) {
   const releaseNotes = page.getByRole('button', { name: 'Close release notes' })
@@ -92,11 +207,9 @@ async function authorStarterLevel(page, native) {
   assert.ok(await gameTab.evaluate(tab => tab.getBoundingClientRect().right <= innerWidth))
   await enter(gameTab)
   const workspace = page.getByRole('region', { name: 'Game workspace', exact: true })
-  const create = workspace.getByRole('button', { name: 'Create level', exact: true })
-  await tabTo(page, create)
-  await page.keyboard.press('Enter')
-  const newLevel = page.getByRole('dialog', { name: 'New level', exact: true })
-  await newLevel.getByRole('textbox', { name: 'Level name', exact: true }).press('Enter')
+  await runGameSetup(page)
+  await exerciseGameSettings(page)
+  await exerciseViewportSettings(workspace, page)
 
   const explorer = workspace.getByRole('complementary', { name: 'Game explorer', exact: true })
   const inspector = workspace.getByRole('complementary', { name: 'Inspector', exact: true })
@@ -106,6 +219,7 @@ async function authorStarterLevel(page, native) {
   const collider = inspector.getByRole('textbox', { name: 'Collider width', exact: true })
   const speed = inspector.getByRole('textbox', { name: 'Player speed', exact: true })
   await sceneObject('Level 1').waitFor()
+  await exerciseContentLibrary(page, explorer)
   await enter(sceneObject('Add empty object'))
   const newObject = page.getByRole('dialog', { name: 'New object', exact: true })
   await newObject.getByRole('textbox', { name: 'Object name', exact: true }).press('Enter')
@@ -144,7 +258,9 @@ async function authorStarterLevel(page, native) {
   const status = workspace.getByLabel('Game preview status')
   await enter(transport.getByRole('button', { name: 'Play', exact: true }))
   await status.getByText('Running instance', { exact: true }).waitFor()
+  await status.getByText('Simulation 60 Hz', { exact: true }).waitFor()
   await enter(transport.getByRole('button', { name: 'Pause', exact: true }))
+  await status.getByText('Paused', { exact: true }).waitFor()
   const tick = async () => Number((await status.getByText(/^Tick /).textContent()).slice(5))
   const previous = await tick()
   await enter(transport.getByRole('button', { name: 'Step', exact: true }))
@@ -180,6 +296,15 @@ async function saveFolder(application, page, copyName = projectName, action) {
   return { folder, data: JSON.parse(await readFile(join(folder, manifest.entry), 'utf8')) }
 }
 
+/** Check that the native Game library lives inside the ordinary folder project. */
+async function verifyGameFolders(folder) {
+  const paths = await readdir(join(folder, 'game'), { withFileTypes: true })
+  assert.deepEqual(paths.filter(path => path.isDirectory()).map(path => path.name).sort(), [
+    'ai', 'components', 'config', 'core', 'data', 'game-flow', 'game-objects', 'gameplay',
+    'input', 'levels', 'physics', 'prefabs', 'scripts', 'settings', 'ui',
+  ])
+}
+
 /** Check the source provenance captured by the saved history, including the exact atomic dependency step. */
 function verifySavedStarter(data) {
   assert.equal(data.editorSession.version, 3)
@@ -187,6 +312,17 @@ function verifySavedStarter(data) {
   assert.equal(game.present.levels.length, 1)
   const [level] = game.present.levels
   assert.equal(level.id, game.activeLevelId)
+  const [definition] = game.present.definitions
+  assert.equal(definition.name, libraryDefinition)
+  assert.equal(game.present.libraryFolders[`definition/${definition.id}`], 'game/game-objects')
+  assert.equal(game.past[0], null)
+  assert.equal(game.past[1].levels.length, 1)
+  assert.deepEqual(game.past[1].games[0].settings.display, { width: 1080, height: 1920, scaling: 'fit' })
+  const [gameSource] = game.present.games
+  assert.equal(gameSource.name, gameName)
+  assert.equal(gameSource.entryLevelId, level.id)
+  assert.equal(gameSource.settings.editorStartupLevelId, level.id)
+  assert.deepEqual(gameSource.settings.display, { width: 1920, height: 1080, scaling: 'fit' })
   assert.deepEqual(level.entities.map(entity => entity.name), ['Player', 'Wall', 'Wall', 'Sensor'])
   assert.equal(new Set(level.entities.map(entity => entity.id)).size, 4)
   const [player, wallA, wallB, sensor] = level.entities
@@ -227,6 +363,41 @@ async function reopenFolder(application, page, folder, expected) {
   await page.screenshot({ path: join(screenshots, 'editor-A-reopened.png') })
 }
 
+/** Save through Game Settings and verify that its own fresh command reached the native project. */
+async function persistGameSettings(page, folder) {
+  await chooseCommand(page, 'Game', 'Game Settings…')
+  const settings = page.getByRole('dialog', { name: 'Game Settings', exact: true })
+  const version = settings.getByRole('textbox', { name: 'Game version', exact: true })
+  assert.equal(await version.inputValue(), '1.0.0')
+  await version.fill('1.1.0')
+  await enter(settings.getByRole('button', { name: 'Save', exact: true }))
+  await settings.waitFor({ state: 'hidden' })
+  const manifest = JSON.parse(await readFile(join(folder, 'project.chorono.json'), 'utf8'))
+  const saved = JSON.parse(await readFile(join(folder, manifest.entry), 'utf8'))
+  assert.equal(saved.editorSession.gameWorkspace.present.games[0].settings.version, '1.1.0')
+}
+
+/** Import a real image through the library broker and require a decoded card. */
+async function exerciseNativeLibraryImport(page, folder) {
+  const source = fileURLToPath(new URL('../../../public/desktop/chorono-icon.png', import.meta.url))
+  const asset = join(fixture, 'gate-reference.png')
+  await writeFile(asset, await readFile(source))
+  const explorer = page.getByRole('complementary', { name: 'Game explorer', exact: true })
+  const library = explorer.getByRole('navigation', { name: 'Content Library sources', exact: true })
+  await enter(library.getByRole('button', { name: 'Levels', exact: true }))
+  const actions = explorer.getByRole('group', { name: 'Content Library actions', exact: true })
+  assert.equal(await actions.getByRole('button', { name: 'Import', exact: true }).isEnabled(), true)
+  await actions.locator('input[type="file"]').setInputFiles(asset)
+  const card = explorer.getByRole('list', { name: 'Folder contents', exact: true })
+    .getByRole('button', { name: /^gate-reference\.png/ })
+  await card.scrollIntoViewIfNeeded()
+  const image = card.locator('img')
+  await image.waitFor()
+  await page.waitForFunction(img => img.complete && img.naturalWidth > 0, await image.elementHandle())
+  assert.deepEqual(await readFile(join(folder, 'game', 'levels', 'gate-reference.png')), await readFile(asset))
+  await page.screenshot({ path: join(screenshots, 'editor-A-content-library.png') })
+}
+
 /** Drag an actual Project composition after leaving the 2D gallery, then
  * open its linked source and undo the placement back in Game. */
 async function exerciseCompositionSource(page) {
@@ -238,6 +409,14 @@ async function exerciseCompositionSource(page) {
   await enter(game)
   await chooseCommand(page, 'Window', 'Show Project')
   const project = page.getByRole('region', { name: 'Project tree', exact: true })
+  const gameRoot = project.getByRole('button', { name: 'Game', exact: true })
+  if (await gameRoot.getAttribute('aria-expanded') !== 'true') await enter(gameRoot)
+  const levels = project.getByRole('button', { name: 'Levels', exact: true })
+  if (await levels.getAttribute('aria-expanded') !== 'true') await enter(levels)
+  await project.getByRole('button', { name: 'Level 1', exact: true }).waitFor()
+  const objects = project.getByRole('button', { name: 'GameObjects', exact: true })
+  if (await objects.getAttribute('aria-expanded') !== 'true') await enter(objects)
+  await project.getByRole('button', { name: libraryDefinition, exact: true }).waitFor()
   const composition = project.locator('[data-project-2d-scene]').first()
   await composition.waitFor()
   assert.equal(await composition.getAttribute('draggable'), 'true')
@@ -315,20 +494,24 @@ try {
   activePage = page
   if (target === 'editor') {
     await authorStarterLevel(page, application)
-    const saved = await saveFolder(application, page)
+    const saveAll = page.getByRole('group', { name: 'Content Library actions', exact: true }).getByRole('button', { name: 'Save All', exact: true })
+    const saved = await saveFolder(application, page, projectName, saveAll)
     const expected = verifySavedStarter(saved.data)
+    await verifyGameFolders(saved.folder)
     await application.close()
     application = undefined
     application = await launchPackaged(join(fixture, 'reopened-profile'))
     const reopened = await editorPage(application, errors)
     activePage = reopened
     await reopenFolder(application, reopened, saved.folder, expected)
+    await persistGameSettings(reopened, saved.folder)
+    await exerciseNativeLibraryImport(reopened, saved.folder)
     await exerciseCompositionSource(reopened)
     await exerciseSaveConflict(application, reopened, saved.folder)
-    console.log('Game Package A: keyboard at 200%, one dependency Undo/Redo, composition drag/open, folder reopen and save conflict passed.')
+    console.log('Game Package A: Setup, Settings, preview FPS and tick, Content Library and imported thumbnail, native Game folders, keyboard at 200%, dependency Undo/Redo, 2D composition, reopen and save conflict passed.')
   } else if (target === 'editor-web') {
     await authorStarterLevel(page)
-    console.log('Game Package A: browser-host authoring and one dependency Undo/Redo passed. Native folder operations are covered by editor.')
+    console.log('Game Package A: browser-host Setup, Settings, viewport, Content Library, authoring and dependency Undo/Redo passed.')
   } else {
     await page.getByRole('status').filter({ hasText: 'Ready. Select Start to play.' }).waitFor()
     assert.match(page.url(), /^chorono-game:/)

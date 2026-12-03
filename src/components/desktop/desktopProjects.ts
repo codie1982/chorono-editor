@@ -69,7 +69,7 @@ export interface DesktopProjects {
   changeAssetFolder(key: string, operation: AssetFolderOperation): Promise<void>
   importAssetFiles(key: string, destination: string, files: File[]): Promise<void>
   readVersion(key: string, path: string): Promise<string>
-  readAsset(key: string, path: string): Promise<Uint8Array>
+  readAsset(key: string, path: string, maxBytes?: number): Promise<Uint8Array>
   reveal(key: string, path: string): Promise<void>
   onFilesChanged(callback: (error?: string) => void): () => void
 }

@@ -238,6 +238,7 @@ import { ProjectTree, type ProjectSceneTreeActions } from '@/components/desktop/
 import { activateProject2DScene, INITIAL_2D_SCENE_ID, project2DPlayhead } from '@/lib/editor/session/Project2DWorkspace'
 import { makeGameCommand } from '@/lib/editor/session/GameWorkspace'
 import { downloadGameWebPackage } from '@/lib/game/export/GameWebPackage'
+import { relocateGameLibraryFolders, withGameLibraryFolder, type GameLibrarySourceKind } from '@/lib/game/libraryFolders'
 import { useProject2DScenes } from '@/components/desktop/useProject2DScenes'
 import { ProjectSceneNameDialog } from '@/components/desktop/ProjectSceneNameDialog'
 import { LayerMediaDeletionDialog } from '@/components/desktop/LayerMediaDeletionDialog'
@@ -249,6 +250,8 @@ import { DockPanelWindowPortals, dockedPanelLayout, dockWindowSections, useDockP
 import { DesktopViewportWorkspace } from '@/components/desktop/DesktopViewportWorkspace'
 import { DesktopGameWorkspace } from '@/components/desktop/DesktopGameWorkspace'
 import { useGameDock } from '@/components/desktop/game/GameDock'
+import type { GameBuildOutput } from '@/components/desktop/game/GameOutputPanels'
+import type { GameSourceEdit } from '@/components/desktop/game/gameAuthoring'
 import { GameCompositionView } from '@/components/desktop/GameCompositionView'
 import { desktopCreateSections, editorMenuAction } from '@/components/desktop/DesktopMenuBar'
 import { desktopRender } from '@/components/desktop/desktopRender'
@@ -304,7 +307,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   }
   const [showProjectDrawer, setShowProjectDrawer] = useState(false)
   const [showModelProjectTree, setShowModelProjectTree] = useState(true)
-  const [sceneNameDialog, setSceneNameDialog] = useState<{ id?: string; name: string; document: AbortSignal }>()
+  const [sceneNameDialog, setSceneNameDialog] = useState<{ id?: string; name: string; document: AbortSignal; gameFolder?: string }>()
   const [saveProjectCopy, setSaveProjectCopy] = useState(false)
   const desktopModeRef = useRef<DesktopMode>('2d')
   const editing2d = desktopMode === '2d'
@@ -574,6 +577,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   const hideMainDock = !!detail.session || !graphicsOpen
   const panelWindows = useDockPanelWindows('graphics', desktop && !hideMainDock && displayAvailable)
   const gameWorkspace = editor.committedHistory.gameWorkspace
+  const [gameBuildOutput, setGameBuildOutput] = useState<GameBuildOutput>()
   const gameDock = useGameDock(desktop && desktopMode === 'game' && displayAvailable, gamePreviewActive,
     !!gameWorkspace?.present?.levels.length)
   const [floatingPanels, setFloatingPanels] = useState<Record<string, { x: number; y: number } | null>>({})
@@ -873,11 +877,13 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
 
   /** Reuse the document-scoped model importer. A completed model can only
    * open a draft while its document and 3D workspace are still active. */
-  const openDesktopModel = async (file: File, sceneName?: string) => {
+  const openDesktopModel = async (file: File, sceneName?: string, gameFolder?: string) => {
     const documentSignal = editor.getDocumentSignal()
     const imported = await importProjectModel(file, sceneName)
     const model = imported?.layers.find(layer => layer.type === 'model3d')
-    if (model && !documentSignal.aborted && desktopModeRef.current === '3d') openItemDetail(model.id)
+    if (!model || documentSignal.aborted) return
+    placeGameLibrarySource('model', model.id, gameFolder)
+    if (desktopModeRef.current === '3d') openItemDetail(model.id)
   }
 
   /** Sample the outgoing scene before switching modes, replacing its history
@@ -1674,11 +1680,33 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
     setSelectedTl(project2DPlayhead(history).timelineId)
   }, [editor.resetHistory, sessionIdentity.adopt, selectLayer, previews.reset])
 
+  /** Dispatch Game source and asset links with the same validation and Undo owner as levels. */
+  const editGameSource: GameSourceEdit = (label, update) => {
+    try { editor.dispatchGameCommand(makeGameCommand(label, update)); return true }
+    catch (error) {
+      toast.error(label, { detail: error instanceof Error ? error.message : String(error) })
+      return false
+    }
+  }
+  /** Catalog placement leaves storage and editing with the asset's original owner. */
+  const placeGameLibrarySource = (kind: GameLibrarySourceKind, id: string, folder?: string) => {
+    if (!folder || !editor.getCommittedHistory().gameWorkspace?.present) return
+    editGameSource('Organize Game asset', source => withGameLibraryFolder(source!, kind, id, folder))
+  }
+
   const projects = useDesktopProjects({
     scene: editor.committedScene, documentSignal: importDocument, getRevision: editor.getRevision,
     getHistory: getProjectHistoryForSave, sessionId: sessionIdentity.id, recoveredId: session.restored ? session.id : undefined,
     load: openSceneFile, adopt: adoptProjectScene,
     getPreviews: () => { captureGraphics(); return previews.snapshot() },
+    onAssetFolderChanged: operation => {
+      if (operation.kind === 'create' || operation.kind === 'copy' || !operation.source.startsWith('game/')) return
+      if (!editor.getCommittedHistory().gameWorkspace?.present?.libraryFolders) return
+      const end = operation.source.lastIndexOf('/')
+      const destination = operation.kind === 'rename' ? operation.source.slice(0, end + 1) + operation.name.trim()
+        : operation.kind === 'merge' ? operation.destination : operation.destination + operation.source.slice(end)
+      editGameSource('Update Game folder links', source => relocateGameLibraryFolders(source!, operation.source, destination))
+    },
     onTrashActive: () => {
       adoptProjectScene(createWelcomeProject({ name: 'Untitled Project', presetId: 'youtube', frameRate: 30 }))
       setShowViewportGallery(true)
@@ -2028,10 +2056,19 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
     const source = editor.getCommittedHistory().gameWorkspace?.present
     if (!source) return
     const signal = editor.getDocumentSignal()
+    if (gameBuildOutput?.document === signal && gameBuildOutput.state === 'building') return
+    setGameBuildOutput({ document: signal, state: 'building', message: 'Preparing web game package…' })
     void downloadGameWebPackage(source, levelId, gameCompositionSources, signal)
-      .then(() => { if (!signal.aborted) toast.success('Web game package ready') })
+      .then(() => {
+        if (signal.aborted) return
+        setGameBuildOutput({ document: signal, state: 'ready', message: 'Web game package ready.' })
+        toast.success('Web game package ready')
+      })
       .catch((error: unknown) => {
-        if (!signal.aborted) toast.error('Could not export web game', { detail: error instanceof Error ? error.message : String(error) })
+        if (signal.aborted) return
+        const detail = error instanceof Error ? error.message : String(error)
+        setGameBuildOutput({ document: signal, state: 'failed', message: detail })
+        toast.error('Could not export web game', { detail })
       })
   }
   /** Route stable project scene IDs into Modeling without replacing the active
@@ -2045,13 +2082,13 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
 
   /** Open a name form scoped to the current document. New scenes allow the
    * suggested name to be replaced before any asset is imported. */
-  const createDesktopModel = () => {
+  const createDesktopModel = (gameFolder?: string) => {
     if (projectSceneCommandsBlocked || editor.isTransactionActive()) return
     const models = editor.getCommittedScene().projectModelScenes ?? []
     let number = models.length + 1
     const names = new Set(models.map(model => model.name.normalize('NFC').trim().toLowerCase()))
     while (names.has(`3d scene ${number}`)) number++
-    setSceneNameDialog({ name: `3D Scene ${number}`, document: editor.getDocumentSignal() })
+    setSceneNameDialog({ name: `3D Scene ${number}`, document: editor.getDocumentSignal(), gameFolder })
   }
   const renameDesktopModel = (id: string) => {
     if (projectSceneCommandsBlocked || editor.isTransactionActive()) return
@@ -2067,7 +2104,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
       if (sceneNameDialog.id) dispatchCommand(makeRenameProjectModelCmd(sceneNameDialog.id, name))
       else {
         changeDesktopWorkspace('3d')
-        void openDesktopModel(createEmptyModelFile(), name)
+        void openDesktopModel(createEmptyModelFile(), name, sceneNameDialog.gameFolder)
       }
     } catch (error) { return (error as Error).message }
   }
@@ -2127,6 +2164,12 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
     scene={editor.committedScene} sceneActions={sceneActions} scenes2D={scenes2D} onImport={graphicsOpen && !detail.session ? importAnyFile : undefined}
     onPlaceMedia={graphicsOpen && !detail.session ? placeProjectMedia : undefined} onEditTexture={openProjectTexture} onHome={() => showProjectCenter()}
     onClose={onClose} active3D={detail.session?.projectModel ? detail.session.layer.id : undefined}
+    game={gameWorkspace?.present ?? undefined} onOpenGameLevel={id => {
+      if (projectSceneCommandsBlocked || gamePreviewActive || editor.isTransactionActive()) return
+      changeDesktopWorkspace('game')
+      editor.selectGameLevel(id)
+      setShowProjectDrawer(false)
+    }}
     gameCompositionDrag={desktopMode === 'game' && !gamePreviewActive} />
   const importDesktopModel = () => openDocumentFilePicker({ accept: '.glb,.gltf', getDocumentSignal: editor.getDocumentSignal,
     onFiles: files => { void openDesktopModel(files[0]) } })
@@ -2295,6 +2338,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
               editorMenuAction('Mirror Tool…', () => openArrayModal('mirror'), !selectedLayerId || projectSceneCommandsBlocked),
             ] : []),
           ] : [],
+          game: desktopMode === 'game' ? gameDock.gameSections : undefined,
           create: desktopMode === 'game' ? gameDock.createSections
             : graphicsOpen ? desktopCreateSections(addContextItem)
             : desktopMode === '3d' ? [{ label: '3D scenes', items: [
@@ -3155,16 +3199,17 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
           {desktopMode === 'game' && <DesktopGameWorkspace
             key={sessionIdentity.id} dock={gameDock} source={gameWorkspace?.present ?? undefined} activeLevelId={gameWorkspace?.activeLevelId}
             onSelectLevel={editor.selectGameLevel}
-            onEdit={(label, update) => {
-              try { editor.dispatchGameCommand(makeGameCommand(label, update)); return true }
-              catch (error) {
-                toast.error(label, { detail: error instanceof Error ? error.message : String(error) })
-                return false
-              }
-            }}
+            onEdit={editGameSource}
             onUndo={undoGame} onRedo={redoGame}
             canUndo={!!gameWorkspace?.past.length} canRedo={!!gameWorkspace?.future.length}
             compositions={gameCompositions} onOpenComposition={scenes2D.open}
+            library={{ scene: editor.committedScene, project: projects, previews: previews.images,
+              onOpenComposition: scenes2D.open, onOpenModel: openDesktopProjectScene,
+              onNewComposition: folder => scenes2D.create(id => placeGameLibrarySource('composition', id, folder)),
+              onNewModel: createDesktopModel, onSave: saveFolderProject }}
+            timelineSources={gameCompositionSources}
+            buildOutput={gameBuildOutput?.document === importDocument ? gameBuildOutput : undefined}
+            onSaveGameSettings={saveFolderProject}
             onPreviewActiveChange={setGamePreviewActive}
             onExport={exportGame}
             renderVisual={(id, timeMs) => {

@@ -52,10 +52,11 @@ export function desktopCreateSections(add: (type: string) => void): ToolbarMenuS
 
 /** Visible Electron command bar. It consumes editor callbacks and gives live
  * detail workspaces slots for their own history, tools and panel commands. */
-export function DesktopMenuBar({ file, edit, create, tools, windows, detailOpen, modelDetail, textureDetail, compositionOpen, onShowDocs, projectItems, viewportItems, viewportLabel, importItems }: {
+export function DesktopMenuBar({ file, edit, create, tools, windows, detailOpen, modelDetail, textureDetail, compositionOpen, onShowDocs, projectItems, viewportItems, viewportLabel, importItems, game }: {
   file: ComponentProps<typeof FileMenu>; edit: readonly MenuActionItem[]; create: readonly ToolbarMenuSection[]
   viewportItems: readonly MenuActionItem[]; viewportLabel: string; projectItems: readonly MenuActionItem[]; tools: readonly MenuActionItem[]; windows: readonly ToolbarMenuSection[]; detailOpen: boolean; modelDetail?: boolean; compositionOpen: boolean; onShowDocs(): void
   importItems?: readonly MenuActionItem[]
+  game?: readonly ToolbarMenuSection[]
   /** The embedded image document supplies its own commands. Help stays global. */
   textureDetail?: boolean
 }) {
@@ -84,6 +85,7 @@ export function DesktopMenuBar({ file, edit, create, tools, windows, detailOpen,
       }))} />}
       {menu('Edit', edit)}
       {scoped('Create', create)}
+      {game && <DropdownButton label="Game" sections={game} appearance="desktop-menu" />}
       {menu('Tools', tools)}
       {modelDetail && (['Views', 'Modifiers', 'Animation', 'Graph Editors', 'Rendering'] as const).map(name =>
         <div key={name} className="flex">{scoped(name, [])}</div>)}

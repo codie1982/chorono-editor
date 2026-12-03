@@ -9,6 +9,7 @@ const { ensureModeFolders, attachModeAssets, describeAssetLocations, changeAsset
 const { generateProjectName } = require('./projectNames.cjs')
 const { RenderEnvironments } = require('./renderEnvironments.cjs')
 const { readProjectRevision, readProjectSource, sourceRevision, withProjectRevisionLock } = require('./sourceRevision.cjs')
+const { ensureGameFolders, hasGameSource, gameAssetLocation } = require('./gameFolders.cjs')
 
 const VERSION_NAME = /^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z-[a-f0-9]{8}\.chorono\.json$/
 const RECENT_LIMIT = 40
@@ -118,6 +119,7 @@ class ProjectStore {
     if (!root) throw new Error('Choose a different project name or location.')
     const manifest = { id: randomUUID(), name: entered || (number === 1 ? name : name + ' ' + number), createdAt: new Date().toISOString() }
     for (const folder of FOLDERS) await io.mkdir(projectPath(root, folder, true))
+    if (hasGameSource(scene)) await ensureGameFolders(root)
     if (!entered && input.preserveComposition !== true) scene.composition.id = manifest.name
     if ([1, 2, 3].includes(scene.editorSession?.version)) scene.editorSession.sessionId = manifest.id
     const serialized = JSON.stringify(scene, null, 2)
@@ -282,7 +284,10 @@ class ProjectStore {
       if (!published) return { ok: false, code: 'REVISION_CONFLICT' }
 
       const result = { ok: true, diskRevision: sourceRevision(text) }
-      try { await mirrorProjectScenes(root, mirrors, previews) }
+      try {
+        if (hasGameSource(scene)) await ensureGameFolders(root)
+        await mirrorProjectScenes(root, mirrors, previews)
+      }
       catch { result.mirrorsSaved = false }
       if (checkpoint) {
         const stamp = new Date().toISOString().replace(/[:.]/g, '-') + '-' + randomUUID().slice(0, 8) + '.chorono.json'
@@ -301,7 +306,7 @@ class ProjectStore {
 
   async tree(key) {
     const root = this.#root(key)
-    const tree = await listTree(root, [MANIFEST, 'content', 'assets', 'scenes', 'output', 'runtime', 'versions'])
+    const tree = await listTree(root, [MANIFEST, 'content', 'assets', 'game', 'scenes', 'output', 'runtime', 'versions'])
     await attachModeAssets(root, tree.find(item => item.path === 'assets'))
     const files = await identifySceneFolders(root, tree)
     describeAssetLocations(files)
@@ -312,12 +317,15 @@ class ProjectStore {
   async changeAssetFolder(key, operation) {
     const root = this.#root(key)
     await ensureModeFolders(root)
+    if (typeof operation?.destination === 'string' && gameAssetLocation(operation.destination.split('/'), true)) await ensureGameFolders(root)
     await changeAssetFolder(root, operation)
   }
 
   /** Copy native picker or drag sources into the active project's asset folder. */
   async importAssetFiles(key, destination, paths) {
-    await importAssetFiles(this.#root(key), destination, paths)
+    const root = this.#root(key)
+    if (typeof destination === 'string' && gameAssetLocation(destination.split('/'), true)) await ensureGameFolders(root)
+    await importAssetFiles(root, destination, paths)
   }
 
   reveal(key, relative) { return projectPath(this.#root(key), relative) }
@@ -328,9 +336,13 @@ class ProjectStore {
   /** Read an environment from the active project or the unsaved draft store. */
   renderEnvironment(hash, key) { return this.renderEnvironments.source(hash, key ? this.#root(key) : undefined) }
 
-  async readAsset(key, relative) {
-    if (typeof relative !== 'string' || (!relative.startsWith('assets/') && !isSceneAssetPath(relative))) throw new Error('Choose an asset inside the project.')
-    return new Uint8Array(await readBounded(projectPath(this.#root(key), relative), SCENE_LIMIT))
+  /** Read an owned project asset. Consumers such as thumbnail cards can lower
+   * the byte budget without increasing the broker's project-wide asset limit. */
+  async readAsset(key, relative, maxBytes = SCENE_LIMIT) {
+    if (typeof relative !== 'string' || (!relative.startsWith('assets/') && !isSceneAssetPath(relative)
+      && gameAssetLocation(relative.split('/'), false) !== 'entry')) throw new Error('Choose an asset inside the project.')
+    if (!Number.isSafeInteger(maxBytes) || maxBytes <= 0) throw new Error('Choose a positive project asset size limit.')
+    return new Uint8Array(await readBounded(projectPath(this.#root(key), relative), Math.min(maxBytes, SCENE_LIMIT)))
   }
 
   /** Reserve a unique download target synchronously before Chromium starts.

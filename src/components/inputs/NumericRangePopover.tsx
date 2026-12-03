@@ -14,6 +14,7 @@ interface Props {
 }
 
 /** A field-width range control rendered above dock clipping in its owning window.
+ * A modal's controls stay inside its top layer so the slider can take focus.
  * Pointer movement updates the displayed draft and releases one committed value.
  * The native range commits keyboard adjustments directly. Escape, lost capture,
  * scrolling, and unmount discard an unfinished drag and clean up the timer. */
@@ -76,6 +77,6 @@ export function NumericRangePopover({ anchor, label, value, min, max, step, onCo
           }
         }} />
     </div>,
-    anchor.ownerDocument.body,
+    anchor.closest('dialog[open]') ?? anchor.ownerDocument.body,
   )
 }

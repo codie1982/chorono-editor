@@ -4,11 +4,19 @@ import { useCallback, useEffect, useMemo, useState, type ComponentProps } from '
 import { WelcomeIcon } from '@/components/welcome/WelcomeIcon'
 import { describeLevelIssues, reparentGameEntity, resolveLevelEntities } from '@/lib/game/project'
 import { createGameLevelSession } from '@/lib/game/runtime/createGameLevelSession'
+import { withGameLibraryFolder } from '@/lib/game/libraryFolders'
+import { applyGameSettings, createConfiguredGame, gameEditorStartupLevel, gameSettingsFor, type GameSetupRequest } from '@/lib/game/setup/gameSettings'
 import type { GameProjectSourceV1, Level, SceneEntity } from '@/lib/game/types'
+import type { ChronoScene } from '@/lib/types'
 import { GameExplorer } from './game/GameExplorer'
-import { GameDockLayout, type GameCreateAction, type useGameDock } from './game/GameDock'
+import type { GameLibraryHost } from './game/GameContentLibrary'
+import type { GameLibraryItem } from './game/gameLibraryCatalog'
+import { GameDockLayout, type GameEntityCreateAction, type useGameDock } from './game/GameDock'
 import { GameInspector } from './game/GameInspector'
+import { gameOutputPanels, type GameBuildOutput } from './game/GameOutputPanels'
 import { GamePreview } from './game/GamePreview'
+import { GameSettingsDialog } from './game/GameSettingsDialog'
+import { GameSetupDialog } from './game/GameSetupDialog'
 import type { GameVisualRenderer } from './game/GameViewport'
 import type { GamePreviewFactory } from './game/useGamePreview'
 import { duplicateGameLevel, duplicateGameObject } from './game/cloneGameRecords'
@@ -29,6 +37,10 @@ export interface DesktopGameWorkspaceProps {
   canRedo: boolean
   compositions: readonly GameCompositionOption[]
   onOpenComposition(id: string): void
+  library?: GameLibraryHost
+  timelineSources?: ReadonlyMap<string, ChronoScene>
+  buildOutput?: GameBuildOutput
+  onSaveGameSettings?(): boolean | void | Promise<boolean | void>
   renderVisual?: GameVisualRenderer
   onPreviewActiveChange?(active: boolean): void
   onExport?(levelId: string): void
@@ -45,12 +57,20 @@ function ManagedGamePreview(props: ComponentProps<typeof GamePreview>) {
 
 /** Orchestrate desktop Game authoring. Source changes use editor commands; preview and selection are local. */
 export function DesktopGameWorkspace({ source, dock, activeLevelId, onSelectLevel, onEdit, onUndo, onRedo, canUndo, canRedo,
-  compositions, onOpenComposition, renderVisual, onPreviewActiveChange, onExport }: DesktopGameWorkspaceProps) {
-  const level = source?.levels.find(item => item.id === activeLevelId) ?? source?.levels[0]
+  compositions, onOpenComposition, library, timelineSources, buildOutput, onSaveGameSettings,
+  renderVisual, onPreviewActiveChange, onExport }: DesktopGameWorkspaceProps) {
+  const game = source?.games.find(item => activeLevelId && item.levelIds.includes(activeLevelId)) ?? source?.games[0]
+  const fallbackLevelId = source && game ? gameEditorStartupLevel(game, source.levels) : undefined
+  const level = source?.levels.find(item => item.id === activeLevelId)
+    ?? source?.levels.find(item => item.id === fallbackLevelId) ?? source?.levels[0]
   const [selection, setSelection] = useState<{ levelId: string; entityId: string }>()
   const [locked, setLocked] = useState(false)
+  const [setupOpen, setSetupOpen] = useState(() => !source?.games.length)
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const [initialNameOpen, setInitialNameOpen] = useState(false)
-  const [shellPreset, setShellPreset] = useState<Exclude<GameCreateAction, 'level'>>()
+  const [shellPreset, setShellPreset] = useState<GameEntityCreateAction>()
+  const [asset, setAsset] = useState<GameLibraryItem>()
+  const [diagnostics, setDiagnostics] = useState<readonly string[]>([])
   const selected = selection && level && selection.levelId === level.id ? level.entities.find(entity => entity.id === selection.entityId) : undefined
   const scene = useMemo(() => {
     if (!level || !source) return
@@ -61,7 +81,9 @@ export function DesktopGameWorkspace({ source, dock, activeLevelId, onSelectLeve
     new Set(compositions.map(composition => composition.id))) : [], [level, source, compositions])
   useEffect(() => {
     dock.requestCreate.current = action => {
-      if (action === 'level') setInitialNameOpen(true)
+      if (action === 'setup') setSetupOpen(true)
+      else if (action === 'settings') setSettingsOpen(true)
+      else if (action === 'level') setInitialNameOpen(true)
       else setShellPreset(action)
     }
     return () => { dock.requestCreate.current = null }
@@ -74,26 +96,41 @@ export function DesktopGameWorkspace({ source, dock, activeLevelId, onSelectLeve
   }, [onPreviewActiveChange])
 
   /** Create and select a new level with one editor command. */
-  const createLevel = (name: string): string | undefined => {
+  const createLevel = (name: string, folder?: string): string | undefined => {
     try {
       const created = createGameLevel(source?.levels.length ?? 0, name)
-      if (onEdit('Create level', current => addGameLevel(current, created, level?.id)) === false) return 'The level could not be created.'
+      if (onEdit('Create level', current => withGameLibraryFolder(addGameLevel(current, created, level?.id),
+        'level', created.id, folder)) === false) return 'The level could not be created.'
       setSelection(undefined)
       onSelectLevel(created.id)
     } catch (error) { return error instanceof Error ? error.message : String(error) }
   }
 
+  /** Run the selected starter template as a single change to this project. */
+  const createGame = (request: GameSetupRequest) => {
+    if (locked) return false
+    const initial = createGameLevel(source?.levels.length ?? 0)
+    const starter = request.template === 'top-down'
+      ? { ...initial, entities: [createGameEntity(initial, 'player')] }
+      : initial
+    const gameId = crypto.randomUUID()
+    if (onEdit('Create game', current => createConfiguredGame(current, request, starter, gameId)) === false) return false
+    setSelection(undefined)
+    onSelectLevel(starter.id)
+    return true
+  }
+  const setup = setupOpen && <GameSetupDialog onCreate={createGame} onClose={() => setSetupOpen(false)} />
+
   if (!source || !level || !scene) return <section className={`${styles.workspace} ${styles.start}`} aria-label="Game workspace">
     <div className={styles.startContent}>
       <WelcomeIcon name="game" size={36} />
-      <h1>Create a game level</h1>
-      <p>Place a player, walls and a sensor, then test them in the viewport.</p>
-      <button type="button" className="desktop-project-button desktop-primary" onClick={() => setInitialNameOpen(true)}>
-        <WelcomeIcon name="plus" size={15} /> Create level
+      <h1>Create a game</h1>
+      <p>Choose a template and set up your first level.</p>
+      <button type="button" className="desktop-project-button desktop-primary" onClick={() => setSetupOpen(true)}>
+        <WelcomeIcon name="plus" size={15} /> New Game…
       </button>
     </div>
-    {initialNameOpen && <ProjectSceneNameDialog kind="game-level" initialName="Level 1" rename={false}
-      onClose={() => setInitialNameOpen(false)} onSubmit={createLevel} />}
+    {setup}
   </section>
 
   /** Route an edit to the displayed level and preserve any unrelated source state. */
@@ -101,6 +138,33 @@ export function DesktopGameWorkspace({ source, dock, activeLevelId, onSelectLeve
 
   /** Record a controlled selection against its level so stale selections cannot bleed between levels. */
   const select = (id?: string) => setSelection(id === undefined ? undefined : { levelId: level.id, entityId: id })
+
+  /** Create an empty reusable definition in the selected Game folder. */
+  const createDefinition = (value: string, folder?: string): string | undefined => {
+    if (locked) return 'Stop the preview before editing.'
+    try {
+      const definition = { id: crypto.randomUUID(), name: validGameName(value), revision: 1, components: [] }
+      if (onEdit('Create object definition', current => {
+        if (!current) throw new Error('The game source is no longer available.')
+        return withGameLibraryFolder({ ...current, definitions: [...current.definitions, definition] }, 'definition', definition.id, folder)
+      }) === false) return 'The object definition could not be created.'
+    } catch (error) { return error instanceof Error ? error.message : String(error) }
+  }
+
+  /** Place a stable definition reference after checking the active level's player role. */
+  const placeDefinition = (id: string, placement?: GamePlacement) => {
+    if (locked) return
+    const definition = source.definitions.find(item => item.id === id)
+    if (!definition) return
+    const entity = { ...createGameEntity(level, 'empty', placement, definition.name), definitionId: id }
+    if (editLevel('Place object definition', current => {
+      if (definition.components.some(component => component.type === 'player2d')
+        && scene.entities.some(item => item.components.some(component => component.type === 'player2d'))) {
+        throw new Error('This level already has a player.')
+      }
+      return { ...current, entities: [...current.entities, entity] }
+    }) !== false) select(entity.id)
+  }
 
   /** Add any supported starter entity through the same command path as composition placement. */
   const add = (kind: GameEntityPreset, placement?: GamePlacement, name?: string): string | undefined => {
@@ -177,7 +241,9 @@ export function DesktopGameWorkspace({ source, dock, activeLevelId, onSelectLeve
     if (!locked && (event.shiftKey ? canRedo : canUndo)) (event.shiftKey ? onRedo : onUndo)()
   }}>
     <GameDockLayout dock={dock}
-      explorer={<GameExplorer level={level} levels={source.levels} selected={selected} locked={locked} compositions={compositions}
+      explorer={<GameExplorer level={level} levels={source.levels} source={source} selected={selected} locked={locked} compositions={compositions}
+        library={library && { ...library, onInspect: item => { setAsset(item); library.onInspect?.(item) } }}
+        onCreateDefinition={createDefinition} onPlaceDefinition={placeDefinition}
         playerId={scene.entities.find(entity => entity.components.some(component => component.type === 'player2d'))?.id}
         hasPlayer={scene.entities.some(entity => entity.components.some(component => component.type === 'player2d'))}
         canUndo={canUndo} canRedo={canRedo} onUndo={onUndo} onRedo={onRedo} onCreateLevel={createLevel}
@@ -187,13 +253,22 @@ export function DesktopGameWorkspace({ source, dock, activeLevelId, onSelectLeve
           if (editLevel('Reparent object', current => reparentGameEntity(current, entityId, parentId)) !== false) select(entityId)
         }} />}
       viewport={<ManagedGamePreview key={level.id} level={scene} levels={source.levels} prepare={prepare} onActiveChange={changePreview} selectedId={selected?.id}
+        display={game && gameSettingsFor(game).display} onDiagnostics={setDiagnostics} onPlaceDefinition={placeDefinition}
         compositions={compositions} renderVisual={renderVisual} issues={issues} onSelect={select} onPlaceVisual={add}
         onExport={onExport && (() => onExport(level.id))} />}
       inspector={<GameInspector source={source} level={level} entity={selected} resolvedEntity={resolvedSelection}
         disabled={locked} compositions={compositions} onOpenComposition={onOpenComposition} onEdit={onEdit}
         onEditLevel={editLevel} onEditEntity={(id, label, update) => editLevel(label, current => ({ ...current,
           entities: current.entities.map(entity => entity.id === id ? update(entity) : entity),
-        }))} />} />
+        }))} />}
+      output={gameOutputPanels({ scene, timelines: timelineSources, openComposition: locked ? undefined : onOpenComposition,
+        diagnostics: Array.from(new Set([...issues, ...diagnostics])), asset, build: buildOutput })} />
+    {setup}
+    {game && settingsOpen && <GameSettingsDialog key={game.id} game={game} levels={source.levels}
+      onApply={draft => onEdit('Update Game Settings', current => {
+        if (!current) throw new Error('The game source is no longer available.')
+        return applyGameSettings(current, game.id, draft)
+      })} onSave={onSaveGameSettings} onClose={() => setSettingsOpen(false)} />}
     {initialNameOpen && <ProjectSceneNameDialog kind="game-level" initialName={`Level ${source.levels.length + 1}`} rename={false}
       onClose={() => setInitialNameOpen(false)} onSubmit={createLevel} />}
     {shellPreset && <ProjectSceneNameDialog kind="game-object"

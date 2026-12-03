@@ -1,4 +1,5 @@
 import type { GameBehaviorBinding, GameBehaviorGraph } from '@/lib/game/behavior'
+import { withGameLibraryFolder } from '@/lib/game/libraryFolders'
 import { resolveLevelEntities } from '@/lib/game/project'
 import type { GameProjectSourceV1, Level, SceneEntity } from '@/lib/game/types'
 import { addGameLevel, editGameLevel } from './gameAuthoring'
@@ -117,7 +118,7 @@ export function duplicateGameLevel(source: GameProjectSourceV1, levelId: string)
   const level = source.levels.find(item => item.id === levelId)
   if (!level) throw new Error('The level is no longer available.')
   const copy = cloneRecords(source, level, level.entities, true)
-  const next = addGameLevel(source, {
+  const next = withGameLibraryFolder(addGameLevel(source, {
     ...level, id: copy.levelId, name: copiedName(level.name), entities: copy.copiedEntities, exits: copy.copiedExits,
     spawns: copy.copiedSpawns,
     ...(level.behaviors ? { behaviors: copy.copiedBindings } : {}),
@@ -125,6 +126,6 @@ export function duplicateGameLevel(source: GameProjectSourceV1, levelId: string)
       ...variant, id: newId(),
       patches: variant.patches.map(patch => ({ ...patch, entityId: copy.entities.get(patch.entityId) ?? patch.entityId })),
     })) } : {}),
-  }, levelId)
+  }, levelId), 'level', copy.levelId, source.libraryFolders?.['level/' + levelId])
   return { levelId: copy.levelId, source: copy.graphs.length ? { ...next, behaviorGraphs: [...(next.behaviorGraphs ?? []), ...copy.graphs] } : next }
 }
