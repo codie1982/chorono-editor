@@ -2,6 +2,7 @@ import { Matrix2D } from '@/lib/geometry/Matrix2D'
 import { transformBounds } from '@/lib/geometry/boundsMath'
 import type { Vec2 } from '@/lib/geometry/CoordinateSystem'
 import type { GameDisplaySettings } from '@/lib/game/setup/gameSettings'
+import { gameDisplayTransform } from '@/lib/game/render/gameDisplayTransform'
 
 export interface GameViewportSize { readonly width: number; readonly height: number }
 export type GameViewportProjection = '2d' | '2.5d'
@@ -32,16 +33,7 @@ export function resolveGameViewportGeometry(available: GameViewportSize, world: 
   if (available.width <= 0 || available.height <= 0) return
   const frameFit = Math.min(available.width / preview.width, available.height / preview.height, 2)
   const frame = { width: preview.width * frameFit, height: preview.height * frameFit }
-  const x = preview.width / display.width
-  const y = preview.height / display.height
-  const fit = Math.min(x, y)
-  const uniform = display.scaling === 'fill' ? Math.max(x, y)
-    : display.scaling === 'integer' && fit >= 1 ? Math.floor(fit) : fit
-  // Small previews use Fit when a whole pixel multiple cannot fit.
-  const scaleX = frameFit * (display.scaling === 'stretch' ? x : uniform)
-  const scaleY = frameFit * (display.scaling === 'stretch' ? y : uniform)
-  const designToFrame = Matrix2D.translation((frame.width - display.width * scaleX) / 2,
-    (frame.height - display.height * scaleY) / 2).scale(scaleX, scaleY)
+  const designToFrame = Matrix2D.scale(frameFit).multiply(gameDisplayTransform(display, preview, display.scaling))
 
   const worldToProjected = projection === '2.5d' ? isometric : planar
   const bounds = transformBounds({ x: 0, y: 0, ...world }, worldToProjected)

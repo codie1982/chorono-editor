@@ -14,6 +14,7 @@ const templates: readonly { id: string; label: string; description: string; choi
   { id: 'top-down', label: 'Top Down', description: 'Player and four-direction movement.', choice: 'top-down' },
   { id: 'platformer', label: 'Platformer', description: 'Requires platform movement.' },
   { id: 'isometric', label: 'Isometric', description: 'Requires isometric tools.' },
+  // TODO(Game Setup GS-3D-01): Enable Blank 3D with the versioned spatial template and validated starter assets.
   { id: 'blank-3d', label: 'Blank 3D', description: 'Requires 3D Game runtime.' },
 ]
 const steps = ['Template', 'Project defaults', 'Review'] as const

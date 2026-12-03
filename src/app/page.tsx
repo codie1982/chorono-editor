@@ -2057,8 +2057,15 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
     if (!source) return
     const signal = editor.getDocumentSignal()
     if (gameBuildOutput?.document === signal && gameBuildOutput.state === 'building') return
+    const game = source.games.find(item => item.levelIds.includes(levelId))
+    if (!game) {
+      const detail = 'The current level does not belong to a game.'
+      setGameBuildOutput({ document: signal, state: 'failed', message: detail })
+      toast.error('Could not export web game', { detail })
+      return
+    }
     setGameBuildOutput({ document: signal, state: 'building', message: 'Preparing web game package…' })
-    void downloadGameWebPackage(source, levelId, gameCompositionSources, signal)
+    void downloadGameWebPackage(source, { gameId: game.id }, gameCompositionSources, signal)
       .then(() => {
         if (signal.aborted) return
         setGameBuildOutput({ document: signal, state: 'ready', message: 'Web game package ready.' })

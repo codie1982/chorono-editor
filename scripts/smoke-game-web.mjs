@@ -48,6 +48,19 @@ try {
   await expectStatus('Ready. Select Start to play.')
   await page.getByRole('button', { name: 'Start', exact: true }).click()
   await expectStatus('Courtyard')
+  const canvas = page.getByLabel('Game viewport')
+  await page.waitForFunction(element => {
+    const ctx = element.getContext('2d')
+    const color = x => [...ctx.getImageData(x, Math.floor(element.height / 4), 1, 1).data].join(',')
+    return color(0) === '16,21,30,255' && color(Math.floor(element.width / 2)) === '23,31,45,255'
+  }, await canvas.elementHandle())
+  const picture = await canvas.evaluate(element => {
+    const row = element.getContext('2d').getImageData(0, Math.floor(element.height / 4), element.width, 1).data
+    return { backing: element.width, css: element.clientWidth,
+      width: Array.from({ length: element.width }).filter((_, index) => row[4 * index] === 23).length }
+  })
+  assert.ok(Math.abs(picture.width - 240 * picture.backing / picture.css) <= 2,
+    'The configured 120px design must use a centered two-times integer scale.')
   await page.waitForTimeout(75)
   await page.keyboard.press('e')
   await page.keyboard.down('d')
@@ -60,7 +73,6 @@ try {
   await page.reload()
   await page.getByRole('button', { name: 'Continue' }).click()
   await expectStatus('Bridge')
-  const canvas = page.getByLabel('Game viewport')
   await canvas.waitFor()
   const nonBackground = await canvas.evaluate(element => {
     const data = element.getContext('2d').getImageData(0, 0, element.width, element.height).data

@@ -1,6 +1,7 @@
 import { createBuildInfo } from '../../version/createBuildInfo'
 import { createEmptyGameProject } from '../project'
 import type { GameDefinition, GameProjectSourceV1, Level } from '../types'
+import { gameMetadataIssue, sameGameMetadata, type GameMetadata } from './gameMetadata'
 
 export const GAME_DISPLAY_SCALING = ['fit', 'fill', 'stretch', 'integer'] as const
 export const GAME_DISPLAY_MAX = 8192
@@ -17,6 +18,8 @@ export const GAME_DISPLAY_PRESETS = [
   { id: 'landscape', label: '16:9 Landscape', width: 1920, height: 1080 },
   { id: 'portrait', label: '9:16 Portrait', width: 1080, height: 1920 },
   { id: 'square', label: '1:1 Square', width: 1080, height: 1080 },
+  { id: 'classic', label: '4:3 Classic', width: 1600, height: 1200 },
+  { id: 'ultrawide', label: '21:9 Ultrawide', width: 2520, height: 1080 },
 ] as const
 
 export type GameTemplate = 'blank-2d' | 'top-down'
@@ -29,6 +32,7 @@ export interface GameSettings {
   readonly version: string
   readonly display: GameDisplaySettings
   readonly editorStartupLevelId?: string
+  readonly metadata?: GameMetadata
 }
 
 export const DEFAULT_GAME_SETTINGS: GameSettings = Object.freeze({
@@ -85,7 +89,7 @@ export function assertGameSettings(input: unknown): asserts input is GameSetting
   const settings = input as GameSettings | undefined
   if (!settings || settings.schemaVersion !== 1) throw new Error('Unsupported Game Settings version.')
   if (settings.template !== 'blank-2d' && settings.template !== 'top-down') throw new Error('Choose a supported game template.')
-  const issue = gameVersionIssue(settings.version) ?? gameDisplayIssue(settings.display)
+  const issue = gameVersionIssue(settings.version) ?? gameDisplayIssue(settings.display) ?? gameMetadataIssue(settings.metadata)?.message
   if (issue) throw new Error(issue)
   if (settings.editorStartupLevelId !== undefined
     && (typeof settings.editorStartupLevelId !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(settings.editorStartupLevelId))) {
@@ -143,6 +147,7 @@ export function applyGameSettings(source: GameProjectSourceV1, gameId: string, d
   if (game.name === draft.name.trim() && game.entryLevelId === draft.entryLevelId && game.buildProfile === draft.buildProfile
     && settings.template === draft.settings.template && settings.version === draft.settings.version
     && settings.editorStartupLevelId === draft.settings.editorStartupLevelId
+    && sameGameMetadata(settings.metadata, draft.settings.metadata)
     && settings.display.width === draft.settings.display.width && settings.display.height === draft.settings.display.height
     && settings.display.scaling === draft.settings.display.scaling) return source
   const next: GameDefinition = {

@@ -158,7 +158,7 @@ export function GamePreview({ level, levels, prepare, selectedId, compositions, 
         <button type="button" className="desktop-project-button" aria-haspopup="dialog" aria-label="Game Preview" title="Game Preview"
           onClick={() => setSettings('preview')}><WelcomeIcon name="viewport" size={14} /><span data-compact-hide>Game Preview</span></button>
       </div>
-      {onExport && <button type="button" className="desktop-project-button" disabled={active || issues.length > 0}
+      {onExport && <button type="button" className="desktop-project-button" disabled={active}
         onClick={onExport}>Export Web Game…</button>}
     </header>
     {settings && <GameViewportSettings pane={settings} preferences={preferences} display={design}

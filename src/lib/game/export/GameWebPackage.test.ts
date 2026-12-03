@@ -2,6 +2,7 @@ import { expect, it, vi } from 'vitest'
 import { unzipSync } from 'fflate'
 import type { GameProjectSourceV1, Level } from '../types'
 import { acquireGameWebPackage, gameLevelClosure } from './GameWebPackage'
+import { DEFAULT_GAME_SETTINGS } from '../setup/gameSettings'
 
 const bridge: Level = {
   id: 'bridge', name: 'Bridge', width: 128, height: 128, spawns: [{ id: 'arrival', name: 'Arrival', x: 40, y: 30 }], exits: [],
@@ -40,4 +41,23 @@ it('rejects a broken spawn ahead of bundle loading and traverses cycles once', a
   expect(fetcher).not.toHaveBeenCalled()
   const cycle = { ...game, levels: [square, { ...bridge, exits: [{ id: 'return', entityId: 'walker', levelId: 'square', spawnId: 'arrival' }] }] }
   expect(gameLevelClosure(cycle, 'square').map(level => level.id)).toEqual(['square', 'bridge'])
+})
+
+it('packages the named game from its saved entry with its authored display', async () => {
+  const display = { width: 120, height: 240, scaling: 'integer' } as const
+  const configured: GameProjectSourceV1 = {
+    ...game,
+    games: [...game.games, { ...game.games[0], id: 'second', entryLevelId: 'bridge',
+      settings: { ...DEFAULT_GAME_SETTINGS, editorStartupLevelId: 'square', display } }],
+  }
+  const output = await acquireGameWebPackage(configured, { gameId: 'second' }, new Map(), { fetch: async () => new Response('runtime') })
+  try {
+    const files = unzipSync(new Uint8Array(await output.lease.value.arrayBuffer()))
+    const content = JSON.parse(new TextDecoder().decode(files['game.json']))
+    expect(content.id).toBe('second')
+    expect(content.entryLevelId).toBe('bridge')
+    expect(content.project.levels.map((level: Level) => level.id)).toEqual(['bridge'])
+    expect(content.project.games[0].settings.display).toEqual(display)
+    expect(configured.games[1].settings?.editorStartupLevelId).toBe('square')
+  } finally { output.lease.release() }
 })

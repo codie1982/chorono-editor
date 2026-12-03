@@ -69,3 +69,17 @@ it('rejects invalid display, unsupported versions and links outside the edited g
   expect(() => assertGameProject({ ...source, games: [{ ...game, settings: { ...draft.settings, schemaVersion: 2 } }] }))
     .toThrow('Unsupported Game Settings version')
 })
+
+it('round trips authored general metadata and rejects invalid source before commit', () => {
+  const request = { name: 'Game', template: 'blank-2d' as const, display: portrait }
+  const command = makeGameCommand('Create Game', source => createConfiguredGame(source, request, level, 'game'))
+  const before = dispatchGameCommand(initHistory(emptyScene()), command)
+  const draft = { name: 'Game', entryLevelId: level.id, settings: { ...DEFAULT_GAME_SETTINGS,
+    metadata: { company: 'Chorono', buildNumber: 12, locale: 'tr-TR', homepage: 'https://example.com' } } }
+  const after = dispatchGameCommand(before, makeGameCommand('Game metadata', source => applyGameSettings(source!, 'game', draft)))
+  const state = readSessionProject(JSON.parse(JSON.stringify(makeSessionProject(after, 'project')))).history
+  expect(state.gameWorkspace?.present?.games[0].settings?.metadata).toEqual(draft.settings.metadata)
+  expect(stepGameHistory(state, 'undo').gameWorkspace?.present).toEqual(before.gameWorkspace?.present)
+  expect(() => applyGameSettings(after.gameWorkspace!.present!, 'game', { ...draft,
+    settings: { ...draft.settings, metadata: { ...draft.settings.metadata, buildNumber: 0 } } })).toThrow('build number')
+})

@@ -2,6 +2,8 @@
 
 import { useId, useRef, useState, type FormEvent } from 'react'
 import { useNativeModal } from '@/components/ui/useNativeModal'
+import ScrubInput from '@/components/inputs/ScrubInput'
+import { GAME_BUILD_NUMBER_MAX, GAME_METADATA_TEXT_FIELDS, gameMetadataIssue, type GameMetadata } from '@/lib/game/setup/gameMetadata'
 import {
   DEFAULT_GAME_SETTINGS, gameDisplayIssue, gameNameIssue, gameSettingsFor, gameVersionIssue, type GameSettingsDraft,
 } from '@/lib/game/setup/gameSettings'
@@ -10,9 +12,10 @@ import { GameDisplayFields, GameTargetField } from './GameSetupFields'
 import styles from './gameSetup.module.css'
 
 const sections = [
-  { id: 'general', label: 'General', keywords: 'name version identity template' },
+  { id: 'general', label: 'General', keywords: 'project name version identity template build number language ' +
+    GAME_METADATA_TEXT_FIELDS.map(field => field.label.toLowerCase()).join(' ') },
   { id: 'startup', label: 'Startup & Flow', keywords: 'entry level editor runtime opening scene game play' },
-  { id: 'display', label: 'Display & Window', keywords: 'resolution screen width height pixel portrait landscape square scaling mode aspect 9:16 16:9 1:1 fit fill stretch integer' },
+  { id: 'display', label: 'Display & Window', keywords: 'resolution screen width height pixel portrait landscape square scaling mode aspect 9:16 16:9 1:1 4:3 21:9 fit fill stretch integer' },
   { id: 'platforms', label: 'Platforms', keywords: 'build target export web macOS arm64 package' },
 ] as const
 type SectionId = typeof sections[number]['id']
@@ -51,6 +54,8 @@ export function GameSettingsDialog({ game, levels, onApply, onSave, onClose }: {
   const shown = matches.find(item => item.id === section) ?? matches[0]
   const available = levels.filter(level => game.levelIds.includes(level.id))
   const editorLevelId = draft.settings.editorStartupLevelId ?? ''
+  const metadata = draft.settings.metadata
+  const invalidMetadataField = errorSection === 'general' ? gameMetadataIssue(metadata)?.field : undefined
   const availableLevel = (id: string) => available.some(level => level.id === id)
   useNativeModal(dialog, 'input[type="search"]')
 
@@ -61,6 +66,11 @@ export function GameSettingsDialog({ game, levels, onApply, onSave, onClose }: {
     setErrorSection(undefined)
     setApplied(false)
   }
+
+  /** Keep publishing metadata with the Game draft until the project command commits it. */
+  const editMetadata = (change: Partial<GameMetadata>) => edit({
+    settings: { ...draft.settings, metadata: { ...metadata, ...change } },
+  })
 
   /** Route validation feedback to the relevant section, even when filtered out. */
   const report = (sectionId: SectionId, reason: string) => {
@@ -75,6 +85,13 @@ export function GameSettingsDialog({ game, levels, onApply, onSave, onClose }: {
     const invalidInput = form.querySelector<HTMLElement>('[data-display-settings] [aria-invalid="true"]')
     const nameIssue = gameNameIssue(draft.name) ?? gameVersionIssue(draft.settings.version.trim())
     if (nameIssue) { report('general', nameIssue); return false }
+    const metadataIssue = gameMetadataIssue(metadata)
+    const invalidBuildNumber = form.querySelector<HTMLElement>('[data-game-build-number] [aria-invalid="true"]')
+    if (metadataIssue || invalidBuildNumber) {
+      report('general', metadataIssue?.message ?? 'Correct the build number before applying.')
+      if (shown?.id === 'general') invalidBuildNumber?.focus()
+      return false
+    }
     if (!availableLevel(draft.entryLevelId)) { report('startup', 'Choose a runtime entry level in this game.'); return false }
     if (editorLevelId && !availableLevel(editorLevelId)) { report('startup', 'Choose an editor startup level in this game.'); return false }
     const displayIssue = gameDisplayIssue(draft.settings.display)
@@ -155,6 +172,24 @@ export function GameSettingsDialog({ game, levels, onApply, onSave, onClose }: {
               <dt>Game ID</dt><dd>{game.id}</dd>
               <dt>Template</dt><dd>{draft.settings.template === 'top-down' ? 'Top Down' : 'Blank 2D'}</dd>
             </dl>
+            <div className={styles.control} data-game-build-number>
+              <span>Build number</span>
+              <ScrubInput fieldLabel="Build number" value={metadata?.buildNumber ?? 1} integer
+                step={1} min={1} max={GAME_BUILD_NUMBER_MAX} resetValue={1} clampInput={false}
+                onChange={buildNumber => editMetadata({ buildNumber })} />
+            </div>
+            {GAME_METADATA_TEXT_FIELDS.map(({ key, label, limit }) => {
+              const invalid = key === invalidMetadataField
+              const props = {
+                value: metadata?.[key] ?? '', maxLength: limit, 'aria-invalid': invalid,
+                'aria-describedby': invalid ? errorId : undefined,
+                onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+                  editMetadata({ [key]: event.currentTarget.value || undefined }),
+              }
+              return <label className={styles.control} key={key}><span>{label}</span>
+                {key === 'description' ? <textarea rows={3} {...props} /> : <input {...props} />}
+              </label>
+            })}
             {fieldError('general')}
           </section>
           <section className={styles.fields} aria-label="Startup & Flow" hidden={shown?.id !== 'startup'}>

@@ -12,8 +12,12 @@ function submit(renderer: ReactTestRenderer, action?: 'apply' | 'save') {
   return renderer.root.findByType('form').props.onSubmit({
     preventDefault() {},
     nativeEvent: { submitter: action ? { getAttribute: () => action } : null },
-    currentTarget: { querySelector: () => renderer.root.findAllByType('input')
-      .find(input => input.props['aria-label'] && input.props['aria-invalid']) },
+    currentTarget: { querySelector: (selector: string) => {
+      const group = selector.includes('data-game-build-number') ? 'data-game-build-number'
+        : selector.includes('data-display-settings') ? 'data-display-settings' : undefined
+      const scope = group ? renderer.root.findByProps({ [group]: true }) : renderer.root
+      return scope.findAllByType('input').find(input => input.props['aria-label'] && input.props['aria-invalid'])
+    } },
   })
 }
 
@@ -51,6 +55,14 @@ it('searches settings, keeps invalid numeric drafts across navigation, and retri
   try {
     const search = (value: string) => act(() => renderer.root.findByProps({ type: 'search' }).props.onChange({ currentTarget: { value } }))
     const section = (label: string) => renderer.root.findByProps({ 'aria-label': label, hidden: false })
+    search('support url')
+    const support = () => section('General').findAllByType('label')
+      .find(label => label.findAllByType('span').some(span => span.children.join('') === 'Support URL'))!.findByType('input')
+    act(() => support().props.onChange({ currentTarget: { value: 'file:///support' } }))
+    await act(async () => { await submit(renderer, 'save') })
+    expect(support().props['aria-invalid']).toBe(true)
+    expect(apply).not.toHaveBeenCalled()
+    act(() => support().props.onChange({ currentTarget: { value: 'https://example.com/support' } }))
     search('resolution')
     const width = () => section('Display & Window').findAllByType('input').find(input => input.props['aria-label'] === 'Width (px)')!
     act(() => width().props.onChange({ currentTarget: { value: '0' } }))
@@ -67,6 +79,7 @@ it('searches settings, keeps invalid numeric drafts across navigation, and retri
     expect(close).not.toHaveBeenCalled()
     await act(async () => { await submit(renderer, 'save') })
     expect(apply).toHaveBeenCalledTimes(1)
+    expect(apply.mock.calls[0][0].settings.metadata.support).toBe('https://example.com/support')
     expect(save).toHaveBeenCalledTimes(2)
     expect(close).toHaveBeenCalledTimes(1)
   } finally { act(() => renderer.unmount()) }

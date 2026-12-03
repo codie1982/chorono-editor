@@ -1,5 +1,7 @@
 import type { ChronoScene } from '../../types'
 import type { GameFrame } from '../runtime'
+import type { GameDisplaySettings } from '../setup/gameSettings'
+import { gameDisplayTransform } from './gameDisplayTransform'
 import { createGameVisualPlayback } from './GameVisualPlayback'
 
 interface ActorVisual {
@@ -14,10 +16,12 @@ export class WebGameCanvas {
   private readonly context: CanvasRenderingContext2D
   private readonly players = new Map<string, ActorVisual>()
 
-  constructor(private readonly canvas: HTMLCanvasElement, private readonly sources: ReadonlyMap<string, ChronoScene>) {
+  constructor(private readonly canvas: HTMLCanvasElement, private readonly sources: ReadonlyMap<string, ChronoScene>,
+    private readonly display?: GameDisplaySettings) {
     const context = canvas.getContext('2d')
     if (!context) throw new Error('A 2D game canvas is unavailable.')
     this.context = context
+    if (display) canvas.dataset.gameDisplay = display.scaling
   }
 
   /** Replace the visual set as one operation. A failed visual leaves the previous
@@ -47,16 +51,54 @@ export class WebGameCanvas {
     }
     this.dispose()
     candidate.forEach((visual, id) => this.players.set(id, visual))
-    const scale = Math.min(1, 1600 / frame.width, 900 / frame.height)
-    this.canvas.width = Math.max(1, Math.round(frame.width * scale))
-    this.canvas.height = Math.max(1, Math.round(frame.height * scale))
+    if (!this.display) this.resizeBacking(frame, 1)
+  }
+
+  /** Fit the canvas backing into the existing pixel budget. Authored Integer
+   * scaling is evaluated in CSS pixels, independently of backing downsampling. */
+  private resizeBacking(size: Readonly<{ width: number; height: number }>, pixelRatio: number): void {
+    const scale = Math.min(pixelRatio, 1600 / size.width, 900 / size.height)
+    const width = Math.max(1, Math.round(size.width * scale))
+    const height = Math.max(1, Math.round(size.height * scale))
+    if (this.canvas.width !== width) this.canvas.width = width
+    if (this.canvas.height !== height) this.canvas.height = height
+  }
+
+  /** Compose the device scaling and initial orthographic world fit. The design
+   * boundary clips the game picture even when Fill crops it at the viewport. */
+  private frameTransform(frame: GameFrame): boolean {
+    const ctx = this.context
+    const display = this.display
+    if (!display) {
+      ctx.save()
+      ctx.setTransform(this.canvas.width / frame.width, 0, 0, this.canvas.height / frame.height, 0, 0)
+      return true
+    }
+    const width = this.canvas.clientWidth, height = this.canvas.clientHeight
+    if (!width || !height) return false
+    this.resizeBacking({ width, height }, this.canvas.ownerDocument.defaultView?.devicePixelRatio || 1)
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
+    ctx.fillStyle = '#10151e'
+    ctx.fillRect(0, 0, this.canvas.width, this.canvas.height)
+    const device = gameDisplayTransform(display, { width, height }, display.scaling)
+    const x = this.canvas.width / width, y = this.canvas.height / height
+    ctx.save()
+    ctx.setTransform(device.a * x, 0, 0, device.d * y, device.e * x, device.f * y)
+    ctx.beginPath()
+    ctx.rect(0, 0, display.width, display.height)
+    ctx.clip()
+    ctx.fillStyle = '#171f2d'
+    ctx.fillRect(0, 0, display.width, display.height)
+    const world = gameDisplayTransform(frame, display, 'fit')
+    ctx.transform(world.a, 0, 0, world.d, world.e, world.f)
+    return true
   }
 
   /** Draw interpolated world poses. The existing 2D player samples once per tick
    * and may redraw its own media independently of gameplay. */
   draw(frame: GameFrame): void {
     const ctx = this.context
-    ctx.setTransform(this.canvas.width / frame.width, 0, 0, this.canvas.height / frame.height, 0, 0)
+    if (!this.frameTransform(frame)) return
     ctx.fillStyle = '#171f2d'
     ctx.fillRect(0, 0, frame.width, frame.height)
     frame.actors.forEach((actor, index) => {
@@ -86,6 +128,7 @@ export class WebGameCanvas {
       }
       ctx.restore()
     })
+    ctx.restore()
   }
 
   /** Release every actor visual and its media pins; repeat teardown is safe. */

@@ -8,6 +8,7 @@ import { assertPlaybackCompatibility } from '../../player/PlaybackCompatibility'
 import { assertGameProject } from '../validation'
 import { describeLevelIssues, resolveLevelEntities } from '../project'
 import { createGameLevelSession } from '../runtime/createGameLevelSession'
+import { resolveGameLaunch } from '../setup/gameLaunch'
 import type { GameProjectSourceV1, Level } from '../types'
 import { GAME_PACKAGE_BYTES, GAME_PLAYER_VERSION, type GamePackageContent, type GamePackageManifest } from './packageFormat'
 import { gamePlayerHtml } from './gamePlayerHtml'
@@ -40,11 +41,13 @@ async function integrity(input: ArrayBuffer): Promise<string> {
 /** Pin the selected game and its composition sources through package creation.
  * Required invalid references or failed embedding abort before publication.
  * The caller owns the finished ZIP lease and must release it. */
-export async function acquireGameWebPackage(project: GameProjectSourceV1, entryLevelId: string,
+export async function acquireGameWebPackage(project: GameProjectSourceV1, target: { gameId: string } | string,
   compositions: ReadonlyMap<string, ChronoScene>, options: { signal?: AbortSignal; runtimeUrl?: string; fetch?: typeof fetch } = {}) {
   const { signal, runtimeUrl = '/game/chorono-game.generated.js' } = options
   const fetcher = options.fetch ?? globalThis.fetch
   assertGameProject(project)
+  const { game, level: entry } = resolveGameLaunch(project, target)
+  const entryLevelId = entry.id
   const levels = gameLevelClosure(project, entryLevelId)
   const ids = new Set(compositions.keys()), visualIds = new Set<string>()
   const availableAssets = new Map(Array.from(compositions.values()).flatMap(scene => scene.assets.map(asset => [asset.id, asset] as const)))
@@ -68,8 +71,6 @@ export async function acquireGameWebPackage(project: GameProjectSourceV1, entryL
     }
   }
   const sources = Array.from(visualIds).sort().map(id => ({ id, scene: compositions.get(id)! }))
-  const game = project.games.find(candidate => candidate.levelIds.includes(entryLevelId))
-  if (!game) throw new Error('The starting level does not belong to a game.')
   const definitionIds = new Set(levels.flatMap(level => level.entities.flatMap(entity => entity.definitionId ? [entity.definitionId] : [])))
   const packageSource = { ...project, levels, behaviorGraphs, definitions: project.definitions.filter(definition => definitionIds.has(definition.id)),
     games: [{ ...game, entryLevelId, levelIds: levels.map(level => level.id) }] }
@@ -110,9 +111,9 @@ export async function acquireGameWebPackage(project: GameProjectSourceV1, entryL
 }
 
 /** Deliver the same bounded web package from the editor's browser host. */
-export async function downloadGameWebPackage(project: GameProjectSourceV1, entryLevelId: string,
+export async function downloadGameWebPackage(project: GameProjectSourceV1, target: { gameId: string } | string,
   compositions: ReadonlyMap<string, ChronoScene>, signal?: AbortSignal): Promise<void> {
-  const { lease, filename } = await acquireGameWebPackage(project, entryLevelId, compositions, { signal })
+  const { lease, filename } = await acquireGameWebPackage(project, target, compositions, { signal })
   try { downloadOutput(lease, value => value, filename) }
   finally { lease.release() }
 }

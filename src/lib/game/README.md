@@ -10,6 +10,9 @@ behavior trace.
 
 ## Editor authoring
 
+The [Game Setup implementation plan](setup/README.md) tracks the 2D
+report acceptance and the later 2.5D and 3D profiles.
+
 The first visit opens **Game Setup**. Choose **Blank 2D** or **Top Down**,
 name the game, pick a design resolution, and review the configuration.
 **Create Game** adds the game and its first level in one Undo step. The
@@ -134,8 +137,11 @@ keyboard controls work at the native 820 × 560 minimum and 200% scale.
 
 ## Web and macOS
 
-**Export Web Game…** packages the selected level and its connected
-destinations. It embeds reachable visual and sound sources, uses the generated
+**Export Web Game…** selects the game containing the current editor level
+and packages the game's saved runtime entry and its connected destinations.
+The standalone canvas applies the game design size and scaling to the device
+area. Older Game sources without display settings keep their level aspect.
+The package embeds reachable visual and sound sources, uses the generated
 player from `npm run build:game`, and pins the runtime and JSON content with
 SHA-256. Extract the four files into a static HTTP directory and open
 `index.html`. Use HTTPS or localhost for checkpoint storage. Optional

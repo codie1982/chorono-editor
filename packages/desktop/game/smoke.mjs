@@ -431,11 +431,18 @@ async function persistGameSettings(page, folder) {
   const version = settings.getByRole('textbox', { name: 'Game version', exact: true })
   assert.equal(await version.inputValue(), '1.0.0')
   await version.fill('1.1.0')
+  await settings.getByRole('textbox', { name: 'Company', exact: true }).fill('Chorono')
+  await settings.getByRole('textbox', { name: 'Build number', exact: true }).fill('12')
+  await page.keyboard.press('Tab')
+  await settings.screenshot({ path: join(screenshots, 'editor-game-general-settings.png') })
   await enter(settings.getByRole('button', { name: 'Save', exact: true }))
   await settings.waitFor({ state: 'hidden' })
   const manifest = JSON.parse(await readFile(join(folder, 'project.chorono.json'), 'utf8'))
   const saved = JSON.parse(await readFile(join(folder, manifest.entry), 'utf8'))
-  assert.equal(saved.editorSession.gameWorkspace.present.games[0].settings.version, '1.1.0')
+  const authored = saved.editorSession.gameWorkspace.present.games[0].settings
+  assert.equal(authored.version, '1.1.0')
+  assert.equal(authored.metadata.company, 'Chorono')
+  assert.equal(authored.metadata.buildNumber, 12)
 }
 
 /** Import a real image through the library broker and require a decoded card. */
@@ -590,6 +597,17 @@ try {
     assert.match(page.url(), /^chorono-game:/)
     await page.getByRole('button', { name: 'Start', exact: true }).click()
     await page.getByRole('status').filter({ hasText: 'Courtyard' }).waitFor()
+    if (process.env.CHORONO_EXPECT_CONFIGURED_GAME === '1') {
+      const canvas = page.getByLabel('Game viewport')
+      assert.equal(await canvas.getAttribute('data-game-display'), 'integer')
+      await page.waitForFunction(element => {
+        const context = element.getContext('2d')
+        const y = Math.floor(element.height / 4)
+        const outside = context.getImageData(0, y, 1, 1).data
+        const inside = context.getImageData(Math.floor(element.width / 2), y, 1, 1).data
+        return outside[0] === 16 && outside[3] === 255 && inside[0] === 23 && inside[3] === 255
+      }, await canvas.elementHandle())
+    }
     await page.waitForTimeout(75)
     await page.keyboard.press('e')
     await page.keyboard.down('d')

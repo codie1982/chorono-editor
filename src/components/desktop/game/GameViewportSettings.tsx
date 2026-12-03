@@ -77,6 +77,7 @@ export function GameViewportSettings({ pane, preferences, display, onChange, onC
   const dialog = useRef<HTMLDialogElement>(null)
   const title = pane === 'viewport' ? 'Viewport Settings' : 'Game Preview Settings'
   const device = previewSize(preferences, display)
+  // TODO(Game Setup GS-3D-02): Bind 3D settings to the spatial renderer, camera, picking and capability checks.
   useNativeModal(dialog, 'select')
 
   /** Update a temporary device profile while keeping the project design size. */

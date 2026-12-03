@@ -89,7 +89,7 @@
 .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .control { display: grid; gap: 4px; min-width: 0; }
 .control > span { color: var(--desktop-muted); font-size: .8125rem; }
-.control > :is(input, select) {
+.control > :is(input, select, textarea) {
   width: 100%;
   min-width: 0;
   min-height: 30px;

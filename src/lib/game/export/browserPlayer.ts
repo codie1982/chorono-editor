@@ -2,6 +2,7 @@ import { BoundedBinaryReader } from '../../resources/io'
 import { isChoronoScene } from '../../format/scene/sceneRecognition'
 import { assertGameProject } from '../validation'
 import { WebGameCanvas } from '../render/WebGameCanvas'
+import { resolveGameLaunch } from '../setup/gameLaunch'
 import { GAME_PACKAGE_BYTES, GAME_PLAYER_VERSION, type GamePackageContent, type GamePackageManifest } from './packageFormat'
 import { GameCheckpointStore, IndexedDbGameCheckpointStorage, type GameCheckpointSnapshot } from '../save'
 import { WebGameRun } from './WebGameRun'
@@ -40,9 +41,10 @@ async function mountGame(): Promise<void> {
   const status = document.querySelector('#status') as HTMLParagraphElement
   const viewport = document.querySelector('#viewport') as HTMLCanvasElement
   const content = await readPackage()
-  const level = content.project.levels.find(item => item.id === content.entryLevelId)
-  if (!level) throw new Error('The starting level is missing.')
-  const canvas = new WebGameCanvas(viewport, new Map(content.visuals.map(item => [item.id, item.scene])))
+  const { game, level, display } = resolveGameLaunch(content.project, { gameId: content.id })
+  if (level.id !== content.entryLevelId) throw new Error('The packaged Game entry level is inconsistent.')
+  // TODO(Game Setup GS-3D-03–05): Select the spatial runtime and renderer from the verified package capability.
+  const canvas = new WebGameCanvas(viewport, new Map(content.visuals.map(item => [item.id, item.scene])), display)
   const report = (message: string) => { status.textContent = message }
   const run = new WebGameRun(content, canvas, report)
   const start = document.querySelector('#start') as HTMLButtonElement
@@ -56,7 +58,7 @@ async function mountGame(): Promise<void> {
   let checkpoint: GameCheckpointSnapshot | undefined
   let saving = false
   let handle = 0, previous: number | undefined
-  document.querySelector('#title')!.textContent = content.project.games.find(game => game.id === content.id)?.name ?? level.name
+  document.querySelector('#title')!.textContent = game.name
   document.querySelector<HTMLElement>('#controls')!.hidden = false
   document.querySelector<HTMLElement>('#help')!.hidden = false
   report('Ready. Select Start to play.')

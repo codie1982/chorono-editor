@@ -13,6 +13,7 @@ html{color-scheme:dark}body{margin:0;background:#10151e;color:#edf2f9;font:15px 
 [hidden]{display:none!important}
 main{max-width:1100px;margin:auto;padding:1rem;display:grid;gap:.75rem}
 h1,p{margin:0}h1{font-size:1.2rem}canvas{width:100%;max-height:68vh;object-fit:contain;background:#171f2d;outline-offset:3px}
+canvas[data-game-display]{height:68vh;object-fit:fill}
 #controls{display:flex;align-items:center;flex-wrap:wrap;gap:.35rem}
 button{font:inherit;color:inherit;background:#26364c;border:1px solid #557092;border-radius:.35rem;padding:.55rem .8rem;min-height:44px;touch-action:none}
 button:focus-visible,canvas:focus-visible{outline:2px solid #acddff}button:disabled{opacity:.5}
