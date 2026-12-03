@@ -159,12 +159,31 @@ async function exerciseViewportSettings(workspace, page) {
   await status.getByText('1920 × 1080', { exact: true }).waitFor()
 }
 
+/** Locate the default full-width lower panel on both wide and compact workbenches. */
+async function verifyContentLibraryDock(workspace) {
+  const explorer = workspace.getByRole('complementary', { name: 'Game explorer', exact: true })
+  const library = workspace.getByRole('region', { name: 'Content Library', exact: true })
+  const tab = workspace.getByRole('tab', { name: 'Content Library', exact: true })
+  await library.waitFor()
+  assert.equal(await tab.getAttribute('aria-selected'), 'true')
+  assert.equal(await explorer.getByRole('navigation', { name: 'Content Library sources', exact: true }).count(), 0)
+  const viewport = workspace.getByRole('region', { name: 'Game viewport', exact: true })
+  const [workbenchBox, viewportBox, libraryBox] = await Promise.all([workspace.boundingBox(), viewport.boundingBox(), library.boundingBox()])
+  assert.ok(workbenchBox && viewportBox && libraryBox && libraryBox.y >= viewportBox.y + viewportBox.height - 1
+    && libraryBox.width >= 0.95 * workbenchBox.width, 'Content Library spans the lower dock below the viewport.')
+  await enter(tab.locator('..').getByRole('tab', { name: 'Timeline', exact: true }))
+  await library.waitFor({ state: 'hidden' })
+  await enter(tab)
+  await library.waitFor()
+  return library
+}
+
 /** Navigate the actual library, change its view, then author one definition in the selected folder. */
-async function exerciseContentLibrary(page, explorer) {
-  const sources = explorer.getByRole('navigation', { name: 'Content Library sources', exact: true })
-  const location = explorer.getByRole('navigation', { name: 'Content Library location', exact: true })
-  const cards = explorer.getByRole('list', { name: 'Folder contents', exact: true })
-  const actions = explorer.getByRole('group', { name: 'Content Library actions', exact: true })
+async function exerciseContentLibrary(page, library) {
+  const sources = library.getByRole('navigation', { name: 'Content Library sources', exact: true })
+  const location = library.getByRole('navigation', { name: 'Content Library location', exact: true })
+  const cards = library.getByRole('list', { name: 'Folder contents', exact: true })
+  const actions = library.getByRole('group', { name: 'Content Library actions', exact: true })
   const levels = () => location.getByRole('button', { name: 'Levels', exact: true })
   await enter(sources.getByRole('button', { name: 'Levels', exact: true }))
   await cards.getByRole('button', { name: 'Level 1 Level', exact: true }).waitFor()
@@ -173,12 +192,12 @@ async function exerciseContentLibrary(page, explorer) {
   assert.equal(await location.getByRole('button', { name: 'Game', exact: true }).getAttribute('aria-current'), 'location')
   await enter(location.getByRole('button', { name: 'Next folder', exact: true }))
   assert.equal(await levels().getAttribute('aria-current'), 'location')
-  const search = explorer.getByRole('searchbox', { name: 'Search library assets', exact: true })
+  const search = library.getByRole('searchbox', { name: 'Search library assets', exact: true })
   await search.fill('missing-game-library-item')
-  await explorer.getByText('No matching assets.', { exact: true }).waitFor()
+  await library.getByText('No matching assets.', { exact: true }).waitFor()
   await search.fill('')
-  await enter(explorer.locator('summary').filter({ hasText: 'Library settings' }))
-  await explorer.getByRole('combobox', { name: 'View', exact: true }).selectOption('columns')
+  await enter(library.locator('summary').filter({ hasText: 'Library settings' }))
+  await library.getByRole('combobox', { name: 'View', exact: true }).selectOption('columns')
   assert.equal(await cards.getAttribute('data-view'), 'columns')
   await enter(sources.getByRole('button', { name: 'GameObjects', exact: true }))
   await enter(actions.getByRole('button', { name: 'Add', exact: true }))
@@ -191,8 +210,14 @@ async function exerciseContentLibrary(page, explorer) {
   await card.waitFor()
   await card.press('Space')
   assert.equal(await card.getAttribute('aria-pressed'), 'true')
-  await explorer.getByRole('group', { name: 'Selected asset actions', exact: true })
+  await library.getByRole('group', { name: 'Selected asset actions', exact: true })
     .getByRole('button', { name: 'Place in level', exact: true }).waitFor()
+  const workspace = page.getByRole('region', { name: 'Game workspace', exact: true })
+  await enter(workspace.getByRole('tab', { name: 'Asset Details', exact: true }))
+  await workspace.getByRole('region', { name: 'Asset details', exact: true }).getByText(libraryDefinition, { exact: true }).waitFor()
+  await enter(workspace.getByRole('tab', { name: 'Content Library', exact: true }))
+  assert.equal(await card.getAttribute('aria-pressed'), 'true')
+  assert.equal(await cards.getAttribute('data-view'), 'columns')
 }
 
 /** Exercise Package A authoring with the same controls as a keyboard user. */
@@ -219,7 +244,7 @@ async function authorStarterLevel(page, native) {
   const collider = inspector.getByRole('textbox', { name: 'Collider width', exact: true })
   const speed = inspector.getByRole('textbox', { name: 'Player speed', exact: true })
   await sceneObject('Level 1').waitFor()
-  await exerciseContentLibrary(page, explorer)
+  await exerciseContentLibrary(page, await verifyContentLibraryDock(workspace))
   await enter(sceneObject('Add empty object'))
   const newObject = page.getByRole('dialog', { name: 'New object', exact: true })
   await newObject.getByRole('textbox', { name: 'Object name', exact: true }).press('Enter')
@@ -342,6 +367,40 @@ function verifySavedStarter(data) {
   return game
 }
 
+/** Store an older customized wide dock in the independent reopened profile. */
+async function seedLegacyGameDock(page) {
+  const leaf = id => ({ kind: 'leaf', id: id + '-leaf', panels: [id], activeIndex: 0 })
+  const layout = { kind: 'split', id: 'game-main-and-output', direction: 'v', ratio: 0.72, children: [
+    { kind: 'split', id: 'game-dock-left', direction: 'h', ratio: 0.23, children: [
+      leaf('game-explorer'),
+      { kind: 'split', id: 'game-dock-right', direction: 'h', ratio: 0.64,
+        children: [leaf('game-viewport'), leaf('game-inspector')] },
+    ] },
+    { kind: 'leaf', id: 'game-output-leaf', panels: ['game-timeline', 'game-build-output', 'game-console', 'game-asset-details'], activeIndex: 2 },
+  ] }
+  await page.evaluate(legacy => {
+    localStorage.setItem('chorono.gameDockLayout.v1', JSON.stringify(legacy))
+    localStorage.setItem('chorono.gameDock.outputAdded.v1', 'true')
+  }, layout)
+  return layout
+}
+
+/** Require the new tab to join the saved lower leaf without changing the workspace split. */
+async function verifyMigratedGameDock(page, legacy) {
+  const handle = await page.waitForFunction(() => {
+    const saved = JSON.parse(localStorage.getItem('chorono.gameDockLayout.v1') ?? 'null')
+    return saved?.children?.[1]?.panels?.includes('game-content-library') && saved
+  })
+  const layout = await handle.jsonValue()
+  const [main, lower] = layout.children
+  assert.equal(layout.direction, legacy.direction)
+  assert.equal(layout.ratio, legacy.ratio)
+  assert.deepEqual(main, legacy.children[0])
+  assert.equal(lower.id, legacy.children[1].id)
+  assert.deepEqual(lower.panels, [...legacy.children[1].panels, 'game-content-library'])
+  assert.equal(lower.panels[lower.activeIndex], 'game-content-library')
+}
+
 /** Reopen with no local recovery, then use the ordinary portable save to inspect the reopened in-memory source. */
 async function reopenFolder(application, page, folder, expected) {
   const releaseNotes = page.getByRole('button', { name: 'Close release notes' })
@@ -351,6 +410,7 @@ async function reopenFolder(application, page, folder, expected) {
   await enter(center.getByRole('button', { name: 'Open Project Folder…', exact: true }))
   await center.waitFor({ state: 'hidden' })
   if (await releaseNotes.isVisible()) await releaseNotes.press('Enter')
+  const legacy = await seedLegacyGameDock(page)
   const mode = page.getByRole('navigation', { name: 'Editor mode' })
   const gameTab = mode.getByRole('button', { name: 'Game', exact: true })
   await gameTab.click({ trial: true })
@@ -358,6 +418,7 @@ async function reopenFolder(application, page, folder, expected) {
   const explorer = page.getByRole('complementary', { name: 'Game explorer', exact: true })
   await explorer.getByRole('button', { name: 'Player', exact: true }).waitFor()
   assert.equal(await explorer.getByRole('button', { name: 'Wall', exact: true }).count(), 2)
+  await verifyMigratedGameDock(page, legacy)
   const reopened = await saveProject(application, page, join(fixture, 'reopened.chorono.json'))
   assert.deepEqual(reopened.editorSession.gameWorkspace, expected)
   await page.screenshot({ path: join(screenshots, 'editor-A-reopened.png') })
@@ -382,13 +443,20 @@ async function exerciseNativeLibraryImport(page, folder) {
   const source = fileURLToPath(new URL('../../../public/desktop/chorono-icon.png', import.meta.url))
   const asset = join(fixture, 'gate-reference.png')
   await writeFile(asset, await readFile(source))
-  const explorer = page.getByRole('complementary', { name: 'Game explorer', exact: true })
-  const library = explorer.getByRole('navigation', { name: 'Content Library sources', exact: true })
-  await enter(library.getByRole('button', { name: 'Levels', exact: true }))
-  const actions = explorer.getByRole('group', { name: 'Content Library actions', exact: true })
+  const workspace = page.getByRole('region', { name: 'Game workspace', exact: true })
+  const library = await verifyContentLibraryDock(workspace)
+  await chooseCommand(page, 'Window', 'Hide Content Library')
+  await library.waitFor({ state: 'hidden' })
+  await workspace.getByRole('tab', { name: 'Content Library', exact: true }).waitFor({ state: 'hidden' })
+  await chooseCommand(page, 'Window', 'Show Content Library')
+  await library.waitFor()
+  assert.equal(await workspace.getByRole('tab', { name: 'Content Library', exact: true }).getAttribute('aria-selected'), 'true')
+  const sources = library.getByRole('navigation', { name: 'Content Library sources', exact: true })
+  await enter(sources.getByRole('button', { name: 'Levels', exact: true }))
+  const actions = library.getByRole('group', { name: 'Content Library actions', exact: true })
   assert.equal(await actions.getByRole('button', { name: 'Import', exact: true }).isEnabled(), true)
   await actions.locator('input[type="file"]').setInputFiles(asset)
-  const card = explorer.getByRole('list', { name: 'Folder contents', exact: true })
+  const card = library.getByRole('list', { name: 'Folder contents', exact: true })
     .getByRole('button', { name: /^gate-reference\.png/ })
   await card.scrollIntoViewIfNeeded()
   const image = card.locator('img')
@@ -494,7 +562,8 @@ try {
   activePage = page
   if (target === 'editor') {
     await authorStarterLevel(page, application)
-    const saveAll = page.getByRole('group', { name: 'Content Library actions', exact: true }).getByRole('button', { name: 'Save All', exact: true })
+    const saveAll = page.getByRole('region', { name: 'Content Library', exact: true })
+      .getByRole('group', { name: 'Content Library actions', exact: true }).getByRole('button', { name: 'Save All', exact: true })
     const saved = await saveFolder(application, page, projectName, saveAll)
     const expected = verifySavedStarter(saved.data)
     await verifyGameFolders(saved.folder)
@@ -506,9 +575,13 @@ try {
     await reopenFolder(application, reopened, saved.folder, expected)
     await persistGameSettings(reopened, saved.folder)
     await exerciseNativeLibraryImport(reopened, saved.folder)
+    const reopenedWindow = await application.browserWindow(reopened)
+    await reopenedWindow.evaluate(window => window.setContentSize(1280, 800))
+    await reopened.waitForFunction(() => innerWidth === 1280 && innerHeight === 800)
+    await verifyContentLibraryDock(reopened.getByRole('region', { name: 'Game workspace', exact: true }))
     await exerciseCompositionSource(reopened)
     await exerciseSaveConflict(application, reopened, saved.folder)
-    console.log('Game Package A: Setup, Settings, preview FPS and tick, Content Library and imported thumbnail, native Game folders, keyboard at 200%, dependency Undo/Redo, 2D composition, reopen and save conflict passed.')
+    console.log('Game Package A: Setup, Settings, preview FPS and tick, lower-dock Content Library migration, visibility and imported thumbnail, native Game folders, keyboard at 200%, dependency Undo/Redo, 2D composition, reopen and save conflict passed.')
   } else if (target === 'editor-web') {
     await authorStarterLevel(page)
     console.log('Game Package A: browser-host Setup, Settings, viewport, Content Library, authoring and dependency Undo/Redo passed.')

@@ -241,8 +241,13 @@ export default function DockLeafComponent({
       {/* Panel body — flex container so children using flex-1 / h-full
           / w-full all fill the available area regardless of style choice. */}
       <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+        {leaf.panels.map(id => {
+          const definition = registry.get(id)
+          return definition?.keepMounted && <div key={id} hidden={id !== activePanelId}
+            style={id === activePanelId ? { display: 'contents' } : undefined}>{definition.render()}</div>
+        })}
         {activeDef
-          ? activeDef.render()
+          ? !activeDef.keepMounted && activeDef.render()
           : <div className="p-6 text-xs text-gray-600 text-center">Empty panel</div>}
       </div>
 

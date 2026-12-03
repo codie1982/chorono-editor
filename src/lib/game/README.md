@@ -27,11 +27,11 @@ applies Keep World from the same project command used by the Inspector.
 The level Inspector owns spawn and exit records. The Window menu controls
 the Game dock and its separate panels. A narrow dock groups the Explorer and
 Inspector behind tabs while keeping the viewport available. The lower
-dock holds linked composition timelines, diagnostics, Asset Details and
-the latest web package result.
+dock opens on **Content Library** and also holds linked composition
+timelines, diagnostics, Asset Details and the latest web package result.
 
-Expand **Content Library** in Game Explorer to browse the **Game** and
-shared **Assets** folder trees. The right side supports tiles, list and
+Select the **Content Library** tab below the viewport to browse the **Game**
+and shared **Assets** folder trees. The right side supports tiles, list and
 columns, a type filter and file search. Use **Add → Level** or
 **Object definition** to author resources in the current Game folder.
 The Production assets submenu opens the existing 2D and 3D creation
@@ -67,7 +67,7 @@ values. Older full component overrides retain their IDs and ownership.
 Their field reset copies the definition's current value. The component reset
 resumes inheritance for the whole role.
 
-Drag a 2D composition from the Project organizer or Game Explorer into the
+Drag a 2D composition from the Project organizer or Content Library into the
 viewport to create a visual instance. **Open composition** opens its original
 2D source. Save a folder project through **File**. If another editor saved a
 new revision, the current draft stays open with **Reload Project from Disk**
@@ -90,9 +90,10 @@ against the v0.6.0 Game worktree.
 The Game Setup smoke also checks the portrait wizard value in the saved
 history, landscape defaults after Apply, a square preview with measured
 FPS, and the separate fixed-step clock. Content Library coverage includes
-folder navigation, list settings, creation of a definition in its chosen
-folder, a decoded PNG preview after native import, and reopening the same
-Game source from the ordinary folder project.
+its own full-width lower tab on wide and compact workbenches, folder
+navigation, list settings, creation of a definition in its chosen folder,
+a decoded PNG preview after native import, and reopening the same Game
+source from the ordinary folder project.
 
 Run `node packages/desktop/game/smoke.mjs editor <application.app>` against
 the production macOS editor to exercise the normal folder, portable project

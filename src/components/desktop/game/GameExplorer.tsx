@@ -3,16 +3,15 @@
 import { useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react'
 import ContextMenu, { useContextMenu, type MenuItem } from '@/components/ui/ContextMenu'
 import { WelcomeIcon } from '@/components/welcome/WelcomeIcon'
-import type { GameProjectSourceV1, Level, SceneEntity } from '@/lib/game/types'
+import type { Level, SceneEntity } from '@/lib/game/types'
 import { ProjectSceneNameDialog } from '../ProjectSceneNameDialog'
-import { GameContentLibrary, type GameLibraryHost } from './GameContentLibrary'
-import { GAME_ENTITY_DRAG_TYPE, type GameCompositionOption, type GameEntityPreset } from './gameAuthoring'
+import { GAME_ENTITY_DRAG_TYPE, type GameEntityPreset } from './gameAuthoring'
 import libraryStyles from './gameContentLibrary.module.css'
 import styles from './gameWorkspace.module.css'
 
 type RowTarget = { kind: 'level' | 'object'; id: string; name: string }
-type NameAction = RowTarget | { kind: 'level' | 'object' | 'definition'; name: string; folder?: string; id?: never }
-const nameDialogKinds = { level: 'game-level', object: 'game-object', definition: 'game-definition' } as const
+type NameAction = RowTarget | { kind: RowTarget['kind']; name: string; id?: never }
+const nameDialogKinds = { level: 'game-level', object: 'game-object' } as const
 
 interface GameExplorerProps {
   levels: readonly Level[]
@@ -21,15 +20,9 @@ interface GameExplorerProps {
   locked: boolean
   hasPlayer: boolean
   playerId?: string
-  compositions: readonly GameCompositionOption[]
-  source?: GameProjectSourceV1
-  library?: GameLibraryHost
   canUndo: boolean
   canRedo: boolean
-  onCreateLevel(name: string, folder?: string): string | undefined
-  onCreateDefinition?(name: string, folder?: string): string | undefined
-  onOpenDefinition?(id: string): void
-  onPlaceDefinition?(id: string): void
+  onCreateLevel(name: string): string | undefined
   onRename(target: RowTarget, name: string): string | undefined
   onCreateObject(name: string): string | undefined
   onSelectLevel(id: string): void
@@ -69,8 +62,8 @@ function placedRows(entities: readonly SceneEntity[]) {
 /** Select named levels and source objects. Buttons, keyboard shortcuts and the
  * context menu use the same command callbacks when docked or detached.
  */
-export function GameExplorer({ levels, level, selected, locked, hasPlayer, playerId, compositions, source, library, canUndo, canRedo,
-  onCreateLevel, onCreateDefinition, onOpenDefinition, onPlaceDefinition, onRename, onCreateObject, onSelectLevel, onSelect,
+export function GameExplorer({ levels, level, selected, locked, hasPlayer, playerId, canUndo, canRedo,
+  onCreateLevel, onRename, onCreateObject, onSelectLevel, onSelect,
   onAdd, onDuplicate, onDelete, onReparent, onUndo, onRedo }: GameExplorerProps) {
   const rows = useMemo(() => placedRows(level.entities), [level.entities])
   const [nameAction, setNameAction] = useState<NameAction>()
@@ -195,11 +188,6 @@ export function GameExplorer({ levels, level, selected, locked, hasPlayer, playe
           </div>}
         </div>
       </details>
-      <GameContentLibrary key={library?.project.project?.id ?? source?.games[0]?.id} source={source} host={library}
-        compositions={compositions} locked={locked} onOpenLevel={onSelectLevel} onPlaceComposition={onAdd}
-        onOpenDefinition={onOpenDefinition} onPlaceDefinition={onPlaceDefinition}
-        onCreateLevel={folder => setNameAction({ kind: 'level', name: `Level ${levels.length + 1}`, folder })}
-        onCreateDefinition={onCreateDefinition ? folder => setNameAction({ kind: 'definition', name: 'Object Definition', folder }) : undefined} />
     </div>
     <footer className={styles.explorerHistory} aria-label="Game edit history">
       <button type="button" className="desktop-project-button" disabled={locked || !canUndo} onClick={onUndo}>Undo</button>
@@ -210,9 +198,7 @@ export function GameExplorer({ levels, level, selected, locked, hasPlayer, playe
       initialName={nameAction.name} rename={!!nameAction.id} onClose={() => setNameAction(undefined)} onSubmit={name => {
         if (locked) return 'Stop the preview before editing.'
         if (nameAction.id !== undefined) return onRename(nameAction, name)
-        if (nameAction.kind === 'level') return onCreateLevel(name, nameAction.folder)
-        if (nameAction.kind === 'definition') return onCreateDefinition?.(name, nameAction.folder)
-        return onCreateObject(name)
+        return nameAction.kind === 'level' ? onCreateLevel(name) : onCreateObject(name)
       }} />}
   </aside>
 }

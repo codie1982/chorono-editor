@@ -9,7 +9,7 @@ import { applyGameSettings, createConfiguredGame, gameEditorStartupLevel, gameSe
 import type { GameProjectSourceV1, Level, SceneEntity } from '@/lib/game/types'
 import type { ChronoScene } from '@/lib/types'
 import { GameExplorer } from './game/GameExplorer'
-import type { GameLibraryHost } from './game/GameContentLibrary'
+import { GameContentLibrary, type GameLibraryHost } from './game/GameContentLibrary'
 import type { GameLibraryItem } from './game/gameLibraryCatalog'
 import { GameDockLayout, type GameEntityCreateAction, type useGameDock } from './game/GameDock'
 import { GameInspector } from './game/GameInspector'
@@ -139,6 +139,9 @@ export function DesktopGameWorkspace({ source, dock, activeLevelId, onSelectLeve
   /** Record a controlled selection against its level so stale selections cannot bleed between levels. */
   const select = (id?: string) => setSelection(id === undefined ? undefined : { levelId: level.id, entityId: id })
 
+  /** Clear instance selection when either dock opens another level. */
+  const selectLevel = (id: string) => { select(); onSelectLevel(id) }
+
   /** Create an empty reusable definition in the selected Game folder. */
   const createDefinition = (value: string, folder?: string): string | undefined => {
     if (locked) return 'Stop the preview before editing.'
@@ -241,13 +244,11 @@ export function DesktopGameWorkspace({ source, dock, activeLevelId, onSelectLeve
     if (!locked && (event.shiftKey ? canRedo : canUndo)) (event.shiftKey ? onRedo : onUndo)()
   }}>
     <GameDockLayout dock={dock}
-      explorer={<GameExplorer level={level} levels={source.levels} source={source} selected={selected} locked={locked} compositions={compositions}
-        library={library && { ...library, onInspect: item => { setAsset(item); library.onInspect?.(item) } }}
-        onCreateDefinition={createDefinition} onPlaceDefinition={placeDefinition}
+      explorer={<GameExplorer level={level} levels={source.levels} selected={selected} locked={locked}
         playerId={scene.entities.find(entity => entity.components.some(component => component.type === 'player2d'))?.id}
         hasPlayer={scene.entities.some(entity => entity.components.some(component => component.type === 'player2d'))}
         canUndo={canUndo} canRedo={canRedo} onUndo={onUndo} onRedo={onRedo} onCreateLevel={createLevel}
-        onSelectLevel={id => { select(); onSelectLevel(id) }} onSelect={select} onAdd={add} onDelete={remove} onDuplicate={duplicate}
+        onSelectLevel={selectLevel} onSelect={select} onAdd={add} onDelete={remove} onDuplicate={duplicate}
         onRename={rename} onCreateObject={name => add('empty', undefined, name)}
         onReparent={(entityId, parentId) => {
           if (editLevel('Reparent object', current => reparentGameEntity(current, entityId, parentId)) !== false) select(entityId)
@@ -261,6 +262,10 @@ export function DesktopGameWorkspace({ source, dock, activeLevelId, onSelectLeve
         onEditLevel={editLevel} onEditEntity={(id, label, update) => editLevel(label, current => ({ ...current,
           entities: current.entities.map(entity => entity.id === id ? update(entity) : entity),
         }))} />}
+      library={<GameContentLibrary key={library?.project.project?.id ?? source.games[0]?.id} source={source}
+        host={library && { ...library, onInspect: item => { setAsset(item); library.onInspect?.(item) } }}
+        compositions={compositions} locked={locked} onOpenLevel={selectLevel} onPlaceComposition={add}
+        onPlaceDefinition={placeDefinition} onCreateLevel={createLevel} onCreateDefinition={createDefinition} />}
       output={gameOutputPanels({ scene, timelines: timelineSources, openComposition: locked ? undefined : onOpenComposition,
         diagnostics: Array.from(new Set([...issues, ...diagnostics])), asset, build: buildOutput })} />
     {setup}

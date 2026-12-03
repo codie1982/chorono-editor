@@ -8,6 +8,7 @@ import type { GameProjectSourceV1 } from '@/lib/game/types'
 import type { ChronoScene } from '@/lib/types'
 import type { ProjectFile } from '../desktopProjects'
 import { ProjectAssetFolderDialog } from '../ProjectAssetFolderDialog'
+import { ProjectSceneNameDialog } from '../ProjectSceneNameDialog'
 import type { DesktopProjectController } from '../useDesktopProjects'
 import { GAME_COMPOSITION_DRAG_TYPE, type GameCompositionOption } from './gameAuthoring'
 import {
@@ -36,8 +37,8 @@ interface GameContentLibraryProps {
   compositions: readonly GameCompositionOption[]
   host?: GameLibraryHost
   locked: boolean
-  onCreateLevel(folder?: string): void
-  onCreateDefinition?(folder?: string): void
+  onCreateLevel(name: string, folder?: string): string | undefined
+  onCreateDefinition?(name: string, folder?: string): string | undefined
   onOpenLevel(id: string): void
   onOpenDefinition?(id: string): void
   onPlaceComposition(composition: GameCompositionOption): void
@@ -76,6 +77,7 @@ export function GameContentLibrary({ source, host, locked, compositions, onCreat
   const [query, setQuery] = useState('')
   const [type, setType] = useState<GameLibraryFilterType>('all')
   const [folderRequest, setFolderRequest] = useState<string>()
+  const [sourceRequest, setSourceRequest] = useState<{ kind: 'game-level' | 'game-definition'; folder?: string }>()
   const fileInput = useRef<HTMLInputElement>(null)
   const addTrigger = useRef<HTMLButtonElement>(null)
   const menu = useContextMenu()
@@ -169,83 +171,81 @@ export function GameContentLibrary({ source, host, locked, compositions, onCreat
       onSelect: () => { if (folderPath) setFolderRequest(folderPath) }, disabledReason: 'Select a folder in a saved project.' },
     { kind: 'separator' },
     { kind: 'action', label: 'Level', disabled: !canCreateSource, icon: <WelcomeIcon name="grid" size={15} />,
-      onSelect: () => onCreateLevel(gameDestination) },
+      onSelect: () => setSourceRequest({ kind: 'game-level', folder: gameDestination }) },
     ...(onCreateDefinition ? [{ kind: 'action' as const, label: 'Object definition', disabled: !canCreateSource,
-      icon: <WelcomeIcon name="box" size={15} />, onSelect: () => onCreateDefinition(gameDestination) }] : []),
+      icon: <WelcomeIcon name="box" size={15} />,
+      onSelect: () => setSourceRequest({ kind: 'game-definition', folder: gameDestination }) }] : []),
     ...(canCreateSource && (host?.onNewComposition || host?.onNewModel) ? [{ kind: 'submenu' as const, label: 'Production assets', items: [
       ...(host?.onNewComposition ? [{ kind: 'action' as const, label: '2D composition', onSelect: () => host.onNewComposition?.(gameDestination) }] : []),
       ...(host?.onNewModel ? [{ kind: 'action' as const, label: '3D scene', onSelect: () => host.onNewModel?.(gameDestination) }] : []),
     ] }] : []),
   ]
 
-  return <>
-    <details open className={styles.section}>
-      <summary><WelcomeIcon name="chevron" size={13} />Content Library</summary>
-      <div className={styles.library}>
-        <div className={styles.toolbar} role="group" aria-label="Content Library actions">
-          <button ref={addTrigger} type="button" className="desktop-project-button" disabled={locked}
-            aria-expanded={menu.isOpen} aria-haspopup="menu" onClick={showAddMenu}><WelcomeIcon name="plus" size={14} />Add</button>
-          <button type="button" className="desktop-project-button" disabled={!canUseFiles} onClick={() => fileInput.current?.click()}>
-            <WelcomeIcon name="download" size={14} />Import</button>
-          <button type="button" className="desktop-project-button" disabled={locked || !host || project?.busy} onClick={host?.onSave}>
-            <WelcomeIcon name="save" size={14} />Save All</button>
-          <input ref={fileInput} hidden type="file" multiple onChange={event => {
-            const files = Array.from(event.currentTarget.files ?? [])
-            event.currentTarget.value = ''
-            if (canUseFiles && folderPath && files.length) void project.importAssetFiles(folderPath, files)
-          }} />
-        </div>
-        <nav aria-label="Content Library location" className={styles.location}>
-          <button type="button" className="desktop-project-button" aria-label="Previous folder" title="Previous folder" disabled={back === undefined}
-            onClick={() => { if (back !== undefined) showFolder(navigation.entries[back], back) }}><WelcomeIcon name="arrow" size={14} style={{ transform: 'rotate(180deg)' }} /></button>
-          <button type="button" className="desktop-project-button" aria-label="Next folder" title="Next folder" disabled={forward === undefined}
-            onClick={() => { if (forward !== undefined) showFolder(navigation.entries[forward], forward) }}><WelcomeIcon name="arrow" size={14} /></button>
-          <ol>{crumbs.map(crumb => <li key={crumb.id}>
-            <button type="button" aria-current={crumb.id === folder.id ? 'location' : undefined} title={crumb.name}
-              onClick={() => showFolder(crumb.id)}>{crumb.name}</button>
-          </li>)}</ol>
-        </nav>
-        <div className={styles.filters}>
-          <label className={styles.search}><WelcomeIcon name="search" size={14} />
-            <input type="search" placeholder="Search assets" aria-label="Search library assets" value={query}
-              onChange={event => setQuery(event.currentTarget.value)} onKeyDown={event => event.stopPropagation()} />
-          </label>
-          <select aria-label="Asset type filter" value={type} onChange={event => setType(event.currentTarget.value as typeof type)}>
-            <option value="all">All types</option>
-            {Object.entries(GAME_LIBRARY_KIND).map(([kind, label]) => <option key={kind} value={kind}>{label}</option>)}
-            <optgroup label="Media">
-              {Object.entries(GAME_LIBRARY_ASSET_TYPES).map(([type, label]) => <option key={type} value={`media/${type}`}>{label}</option>)}
-            </optgroup>
-          </select>
-        </div>
-        <GameLibrarySettings settings={settings} onChange={setSettings} />
-        <div className={styles.browser} data-sources={settings.showSources}>
-          {settings.showSources && <GameLibrarySources catalog={catalog} folder={folder.id} showEmpty={settings.showEmpty}
-            expanded={expanded} onNavigate={showFolder} onExpand={id => setExpanded(previous => {
-              const next = new Set(previous)
-              if (next.has(id)) next.delete(id)
-              else next.add(id)
-              return next
-            })} />}
-          <GameLibraryCards items={items} catalog={catalog} active={selected?.id} view={settings.view} thumbnailSize={settings.thumbnailSize}
-            projectKey={project?.project?.key} onSelect={select} onOpen={open}
-            getDragType={item => locked ? undefined : item.kind === 'composition' ? GAME_COMPOSITION_DRAG_TYPE
-              : item.kind === 'definition' && onPlaceDefinition ? GAME_DEFINITION_DRAG_TYPE : undefined}
-            empty={query || type !== 'all' ? 'No matching assets.' : 'This folder is empty.'} />
-        </div>
-        {selected && <div className={styles.toolbar} role="group" aria-label="Selected asset actions">
-          {canOpen && <button type="button" className="desktop-project-button" disabled={locked} onClick={() => open(selected)}>Open source</button>}
-          {placement && <button type="button" className="desktop-project-button" disabled={locked} onClick={() => onPlaceComposition(placement)}>Place in level</button>}
-          {selected.kind === 'definition' && onPlaceDefinition && selected.sourceId && <button type="button" className="desktop-project-button"
-            disabled={locked} onClick={() => { if (selected.sourceId) onPlaceDefinition(selected.sourceId) }}>Place in level</button>}
-          {selected.path && project?.project && <button type="button" className="desktop-project-button" disabled={project.busy}
-            onClick={() => { if (selected.path) project.reveal(selected.path) }}>Reveal in Finder</button>}
-          <button type="button" className="desktop-project-button" aria-pressed={favorites.includes(selected.id)}
-            onClick={() => toggleFavorite(selected)}>{favorites.includes(selected.id) ? 'Remove favorite' : 'Add to favorites'}</button>
-        </div>}
-        {project?.error && !folderRequest && <p role="alert" className={styles.empty}>{project.error}</p>}
+  return <section className={styles.library} aria-label="Content Library">
+    <div className={styles.libraryBar}>
+      <div className={styles.toolbar} role="group" aria-label="Content Library actions">
+        <button ref={addTrigger} type="button" className="desktop-project-button" disabled={locked}
+          aria-expanded={menu.isOpen} aria-haspopup="menu" onClick={showAddMenu}><WelcomeIcon name="plus" size={14} />Add</button>
+        <button type="button" className="desktop-project-button" disabled={!canUseFiles} onClick={() => fileInput.current?.click()}>
+          <WelcomeIcon name="download" size={14} />Import</button>
+        <button type="button" className="desktop-project-button" disabled={locked || !host || project?.busy} onClick={host?.onSave}>
+          <WelcomeIcon name="save" size={14} />Save All</button>
+        <input ref={fileInput} hidden type="file" multiple onChange={event => {
+          const files = Array.from(event.currentTarget.files ?? [])
+          event.currentTarget.value = ''
+          if (canUseFiles && folderPath && files.length) void project.importAssetFiles(folderPath, files)
+        }} />
       </div>
-    </details>
+      <nav aria-label="Content Library location" className={styles.location}>
+        <button type="button" className="desktop-project-button" aria-label="Previous folder" title="Previous folder" disabled={back === undefined}
+          onClick={() => { if (back !== undefined) showFolder(navigation.entries[back], back) }}><WelcomeIcon name="arrow" size={14} style={{ transform: 'rotate(180deg)' }} /></button>
+        <button type="button" className="desktop-project-button" aria-label="Next folder" title="Next folder" disabled={forward === undefined}
+          onClick={() => { if (forward !== undefined) showFolder(navigation.entries[forward], forward) }}><WelcomeIcon name="arrow" size={14} /></button>
+        <ol>{crumbs.map(crumb => <li key={crumb.id}>
+          <button type="button" aria-current={crumb.id === folder.id ? 'location' : undefined} title={crumb.name}
+            onClick={() => showFolder(crumb.id)}>{crumb.name}</button>
+        </li>)}</ol>
+      </nav>
+      <div className={styles.filters}>
+        <label className={styles.search}><WelcomeIcon name="search" size={14} />
+          <input type="search" placeholder="Search assets" aria-label="Search library assets" value={query}
+            onChange={event => setQuery(event.currentTarget.value)} onKeyDown={event => event.stopPropagation()} />
+        </label>
+        <select aria-label="Asset type filter" value={type} onChange={event => setType(event.currentTarget.value as typeof type)}>
+          <option value="all">All types</option>
+          {Object.entries(GAME_LIBRARY_KIND).map(([kind, label]) => <option key={kind} value={kind}>{label}</option>)}
+          <optgroup label="Media">
+            {Object.entries(GAME_LIBRARY_ASSET_TYPES).map(([type, label]) => <option key={type} value={`media/${type}`}>{label}</option>)}
+          </optgroup>
+        </select>
+      </div>
+      <GameLibrarySettings settings={settings} onChange={setSettings} />
+    </div>
+    <div className={styles.browser} data-sources={settings.showSources}>
+      {settings.showSources && <GameLibrarySources catalog={catalog} folder={folder.id} showEmpty={settings.showEmpty}
+        expanded={expanded} onNavigate={showFolder} onExpand={id => setExpanded(previous => {
+          const next = new Set(previous)
+          if (next.has(id)) next.delete(id)
+          else next.add(id)
+          return next
+        })} />}
+      <GameLibraryCards items={items} catalog={catalog} active={selected?.id} view={settings.view} thumbnailSize={settings.thumbnailSize}
+        projectKey={project?.project?.key} onSelect={select} onOpen={open}
+        getDragType={item => locked ? undefined : item.kind === 'composition' ? GAME_COMPOSITION_DRAG_TYPE
+          : item.kind === 'definition' && onPlaceDefinition ? GAME_DEFINITION_DRAG_TYPE : undefined}
+        empty={query || type !== 'all' ? 'No matching assets.' : 'This folder is empty.'} />
+    </div>
+    {selected && <div className={styles.toolbar} role="group" aria-label="Selected asset actions">
+      {canOpen && <button type="button" className="desktop-project-button" disabled={locked} onClick={() => open(selected)}>Open source</button>}
+      {placement && <button type="button" className="desktop-project-button" disabled={locked} onClick={() => onPlaceComposition(placement)}>Place in level</button>}
+      {selected.kind === 'definition' && onPlaceDefinition && selected.sourceId && <button type="button" className="desktop-project-button"
+        disabled={locked} onClick={() => { if (selected.sourceId) onPlaceDefinition(selected.sourceId) }}>Place in level</button>}
+      {selected.path && project?.project && <button type="button" className="desktop-project-button" disabled={project.busy}
+        onClick={() => { if (selected.path) project.reveal(selected.path) }}>Reveal in Finder</button>}
+      <button type="button" className="desktop-project-button" aria-pressed={favorites.includes(selected.id)}
+        onClick={() => toggleFavorite(selected)}>{favorites.includes(selected.id) ? 'Remove favorite' : 'Add to favorites'}</button>
+    </div>}
+    {project?.error && !folderRequest && <p role="alert" className={styles.empty}>{project.error}</p>}
     <details className={styles.section}>
       <summary><WelcomeIcon name="chevron" size={13} />Favorites</summary>
       {favoriteItems.length ? <ul className={styles.favorites}>
@@ -262,5 +262,13 @@ export function GameContentLibrary({ source, host, locked, compositions, onCreat
     {folderRequest && project && <ProjectAssetFolderDialog
       request={{ kind: 'create', path: folderRequest, name: '' }} tree={[]} error={project.error}
       onClose={() => setFolderRequest(undefined)} onSubmit={project.changeAssetFolder} />}
-  </>
+    {sourceRequest && <ProjectSceneNameDialog kind={sourceRequest.kind} rename={false}
+      initialName={sourceRequest.kind === 'game-level' ? `Level ${(source?.levels.length ?? 0) + 1}` : 'Object Definition'}
+      onClose={() => setSourceRequest(undefined)} onSubmit={name => {
+        if (locked) return 'Stop the preview before editing.'
+        return sourceRequest.kind === 'game-level'
+          ? onCreateLevel(name, sourceRequest.folder)
+          : onCreateDefinition?.(name, sourceRequest.folder)
+      }} />}
+  </section>
 }

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import DockLayout from '@/components/dock/DockLayout'
 import { DockDragProvider } from '@/components/dock/dragContext'
-import { findLeafOfPanel } from '@/components/dock/layoutOps'
+import { addPanelToLayout, findLeaf, findLeafOfPanel } from '@/components/dock/layoutOps'
 import { makeRegistry } from '@/components/dock/registry'
 import type { DockLeaf, DockNode } from '@/components/dock/types'
 import type { ToolbarMenuSection } from '@/components/TopToolbar/DropdownButton'
@@ -16,6 +16,9 @@ const explorerId = 'game-explorer'
 const inspectorId = 'game-inspector'
 const compactToolsId = 'game-compact-tools'
 const compactOutputId = 'game-compact-output'
+const outputLeafId = 'game-output-leaf'
+const libraryMigrationKey = 'chorono.gameDock.contentLibraryAdded.v1'
+const libraryTab = { id: 'game-content-library', title: 'Content Library' } as const
 const outputTabs = [
   { id: 'game-timeline', title: 'Timeline' },
   { id: 'game-console', title: 'Console' },
@@ -23,8 +26,9 @@ const outputTabs = [
   { id: 'game-build-output', title: 'Build Output' },
 ] as const
 export type GameOutputTab = (typeof outputTabs)[number]['id']
-const outputIds = outputTabs.map(tab => tab.id)
-const panelIds = [explorerId, viewportId, inspectorId, ...outputIds]
+const bottomTabs = [libraryTab, ...outputTabs] as const
+const bottomIds = bottomTabs.map(tab => tab.id)
+const panelIds = [explorerId, viewportId, inspectorId, ...bottomIds]
 const requiredPanels = [viewportId]
 export type GameCreateAction = 'setup' | 'settings' | 'level' | 'empty' | 'player' | 'wall' | 'sensor'
 export type GameEntityCreateAction = Exclude<GameCreateAction, 'setup' | 'settings' | 'level'>
@@ -33,7 +37,7 @@ const panelCommands = makeRegistry([
   { id: explorerId, title: 'Game Explorer', render: () => null },
   { id: viewportId, title: 'Game Viewport', closable: false, render: () => null },
   { id: inspectorId, title: 'Game Inspector', render: () => null },
-  ...outputTabs.map(tab => ({ ...tab, render: () => null })),
+  ...bottomTabs.map(tab => ({ ...tab, render: () => null })),
 ])
 
 /** Create one stable Game leaf per panel. The layout uses the shared native dock. */
@@ -50,18 +54,26 @@ function defaultGameLayout(): DockNode {
 }
 
 /** Extend the editable area with a tabbed lower dock using the existing layout model. */
-function withOutputDock(main: DockNode): DockNode {
-  return { kind: 'split', id: 'game-main-and-output', direction: 'v', ratio: .76, children: [
-    main, { kind: 'leaf', id: 'game-output-leaf', panels: [...outputIds], activeIndex: 0 },
+function withOutputDock(main: DockNode, panels: readonly string[] = bottomIds): DockNode {
+  return { kind: 'split', id: 'game-main-and-output', direction: 'v', ratio: .68, children: [
+    main, { kind: 'leaf', id: outputLeafId, panels: [...panels], activeIndex: 0 },
   ] }
 }
 
-/** Add the lower dock once to an existing Game layout while keeping its splits. */
+/** Restore Content Library in the lower dock, preserving existing tab splits. */
+function showLibraryAtBottom(layout: DockNode): DockNode {
+  const existing = findLeafOfPanel(layout, libraryTab.id)
+  const anchor = findLeaf(layout, outputLeafId)?.panels[0]
+  if (existing || anchor) return addPanelToLayout(layout, libraryTab.id, anchor)
+  return withOutputDock(layout, [libraryTab.id])
+}
+
+/** Add new panels once. Subsequent loads honor an explicitly closed Library. */
 function migrateGameLayout(layout: DockNode): DockNode {
-  const key = 'chorono.gameDock.outputAdded.v1'
-  if (window.localStorage.getItem(key)) return layout
-  window.localStorage.setItem(key, 'true')
-  return outputIds.some(id => findLeafOfPanel(layout, id)) ? layout : withOutputDock(layout)
+  if (window.localStorage.getItem(libraryMigrationKey) || findLeafOfPanel(layout, libraryTab.id)) return layout
+  const oldOutputKey = 'chorono.gameDock.outputAdded.v1'
+  return !window.localStorage.getItem(oldOutputKey) && !outputTabs.some(tab => findLeafOfPanel(layout, tab.id))
+    ? withOutputDock(layout) : showLibraryAtBottom(layout)
 }
 
 /** Give the shell's Window menu and Game workbench one layout and popout owner. */
@@ -70,11 +82,21 @@ export function useGameDock(enabled: boolean, locked = false, hasLevel = false) 
     enabled, storageKey: 'chorono.gameDockLayout.v1', createDefault: defaultGameLayout, requiredPanelIds: requiredPanels,
     migrateSaved: migrateGameLayout,
   })
+  useEffect(() => {
+    if (!enabled) return
+    // The saved layout is read by useDockLayout before recording the migration.
+    try { window.localStorage.setItem(libraryMigrationKey, 'true') } catch { /* Session layout is still usable. */ }
+  }, [enabled])
   const windows = useDockPanelWindows('game', enabled && hasLevel)
   const requestCreate = useRef<((action: GameCreateAction) => void) | null>(null)
+  /** Restore the Library to the lower dock even after the entire leaf was closed. */
+  const restorePanel = (id: string) => {
+    if (id === libraryTab.id) layout.applyLayoutPreset(showLibraryAtBottom(layout.layout))
+    else layout.dispatchRestorePanel(id)
+  }
   const windowSections = dockWindowSections({
     layout: layout.layout, registry: panelCommands, panels: windows, required: requiredPanels,
-    show: layout.dispatchRestorePanel, hide: layout.dispatchClosePanel, reset: layout.resetLayout,
+    show: restorePanel, hide: layout.dispatchClosePanel, reset: layout.resetLayout,
   })
   const createSections: ToolbarMenuSection[] = [{ label: 'Game source', items: ([
     ['level', 'New level…'], ['empty', 'New object…'], ['player', 'Add player…'], ['wall', 'Add wall…'], ['sensor', 'Add sensor…'],
@@ -86,7 +108,7 @@ export function useGameDock(enabled: boolean, locked = false, hasLevel = false) 
     { kind: 'action', label: 'Game Settings…', disabled: locked || !hasLevel, onSelect: () => requestCreate.current?.('settings') },
   ] }]
   return {
-    layout, windows, locked, requestCreate, createSections, gameSections,
+    layout, windows, locked, requestCreate, createSections, gameSections, restorePanel,
     windowSections: !hasLevel ? [] : locked ? windowSections.map(section => ({
       ...section, items: section.items.map(item => ({ ...item, disabled: true })),
     })) : windowSections,
@@ -98,13 +120,14 @@ type GameDock = ReturnType<typeof useGameDock>
 /** Render the shared dock and windows. At narrow zoom, keep the viewport above
  * a tabbed Explorer/Inspector region while retaining the saved wide layout.
  */
-export function GameDockLayout({ dock, explorer, viewport, inspector, output }: {
-  dock: GameDock; explorer: ReactNode; viewport: ReactNode; inspector: ReactNode; output: Record<GameOutputTab, ReactNode>
+export function GameDockLayout({ dock, explorer, viewport, inspector, library, output }: {
+  dock: GameDock; explorer: ReactNode; viewport: ReactNode; inspector: ReactNode
+  library: ReactNode; output: Record<GameOutputTab, ReactNode>
 }) {
   const container = useRef<HTMLDivElement>(null)
   const [narrow, setNarrow] = useState(false)
   const [compactTab, setCompactTab] = useState(explorerId)
-  const [compactOutput, setCompactOutput] = useState<GameOutputTab>(outputIds[0])
+  const [compactOutput, setCompactOutput] = useState<(typeof bottomIds)[number]>(libraryTab.id)
   useEffect(() => {
     if (!container.current || typeof ResizeObserver === 'undefined') return
     const observer = new ResizeObserver(([entry]) => setNarrow(entry.contentRect.width < 700))
@@ -121,9 +144,9 @@ export function GameDockLayout({ dock, explorer, viewport, inspector, output }: 
       leaf(viewportId), { kind: 'leaf', id: compactToolsId, panels: tools, activeIndex },
     ],
   } : leaf(viewportId)
-  const compactOutputs = outputIds.filter(id => !!findLeafOfPanel(visible, id))
+  const compactOutputs = bottomIds.filter(id => !!findLeafOfPanel(visible, id))
   const compact: DockNode = compactOutputs.length ? {
-    kind: 'split', id: 'game-compact-stack', direction: 'v', ratio: .77, children: [
+    kind: 'split', id: 'game-compact-stack', direction: 'v', ratio: .68, children: [
       compactMain, { kind: 'leaf', id: compactOutputId, panels: compactOutputs,
         activeIndex: Math.max(0, compactOutputs.indexOf(compactOutput)) },
     ],
@@ -135,7 +158,8 @@ export function GameDockLayout({ dock, explorer, viewport, inspector, output }: 
     { id: viewportId, title: 'Game Viewport', closable: false, render: () => viewport },
     { id: inspectorId, title: 'Game Inspector', render: () => inspector, closable: !locked,
       openInWindow: locked ? undefined : () => windows.openWindow(panelCommands.get(inspectorId)!) },
-    ...outputTabs.map(tab => ({ ...tab, render: () => output[tab.id], closable: !locked,
+    ...bottomTabs.map(tab => ({ ...tab, render: () => tab.id === libraryTab.id ? library : output[tab.id], closable: !locked,
+      keepMounted: tab.id === libraryTab.id,
       openInWindow: locked ? undefined : () => windows.openWindow(panelCommands.get(tab.id)!) })),
   ])
   return <div ref={container} className={styles.dockWorkbench} data-compact={narrow || undefined}>
@@ -145,13 +169,13 @@ export function GameDockLayout({ dock, explorer, viewport, inspector, output }: 
       <DockLayout node={narrow ? compact : visible} registry={registry} theme="model3d"
         onTabSelect={(id, panel) => {
           if (id === compactToolsId) setCompactTab(panel)
-          else if (id === compactOutputId) setCompactOutput(outputIds.find(outputId => outputId === panel) ?? compactOutput)
+          else if (id === compactOutputId) setCompactOutput(bottomIds.find(outputId => outputId === panel) ?? compactOutput)
           else if (!locked || id !== findLeafOfPanel(visible, viewportId)?.id) layout.dispatchTab(id, panel)
         }}
         onClosePanel={locked ? undefined : layout.dispatchClosePanel}
         onResize={narrow || locked ? () => {} : layout.dispatchResize}
         onCollapse={narrow || locked ? undefined : layout.dispatchCollapse} />
     </DockDragProvider>
-    <DockPanelWindowPortals panels={windows} registry={registry} onDock={layout.dispatchRestorePanel} />
+    <DockPanelWindowPortals panels={windows} registry={registry} onDock={dock.restorePanel} />
   </div>
 }
