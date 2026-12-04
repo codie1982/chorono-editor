@@ -35,8 +35,15 @@ export function assertDepth25DEditView(before: ChronoScene, after: ChronoScene, 
     for(const track of timeline.tracks)if(spatialTrack(track.target)
       &&after.layers.some(l=>l.id===track.target.split('.')[1])&&!updated.tracks.some(t=>t.target===track.target))throw new Error('Spatial keys are read-only in Flat view.')
   }
-  const spatialBindings=(scene:ChronoScene)=>JSON.stringify([scene.bindings?.filter(b=>b.target.type==='layerProperty'&&spatialPath(b.target.property??'')&&(!copies.has(b.target.layerId??'')||old.has(b.target.layerId??''))),scene.parameterWires?.filter(w=>spatialPath(w.target.propertyPath??'')&&(!copies.has(w.target.layerId??'')||old.has(w.target.layerId??'')))])
-  if(spatialBindings(before)!==spatialBindings(after))throw new Error('Switch to Perspective before changing spatial drivers.')
+  // Missing optional collections and empty collections contribute the same
+  // spatial drivers. Adding the first flat Wire must remain a flat edit.
+  const includeDriver = (id = '') => !copies.has(id) || old.has(id)
+  const spatialBindings = (scene: ChronoScene) => JSON.stringify([
+    (scene.bindings ?? []).filter(binding => binding.target.type === 'layerProperty'
+      && spatialPath(binding.target.property ?? '') && includeDriver(binding.target.layerId)),
+    (scene.parameterWires ?? []).filter(wire => spatialPath(wire.target.propertyPath ?? '') && includeDriver(wire.target.layerId)),
+  ])
+  if (spatialBindings(before) !== spatialBindings(after)) throw new Error('Switch to Perspective before changing spatial drivers.')
   const tracks = new Map(before.timelines.flatMap(t => t.tracks.map(track => [t.id + ':' + track.target, track] as const)))
   for (const timeline of after.timelines) for (const track of timeline.tracks) {
     if (!spatialTrack(track.target)) continue
