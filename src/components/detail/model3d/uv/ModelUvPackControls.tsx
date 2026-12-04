@@ -12,6 +12,7 @@ import { ModelUvPackLockControls, ModelUvPackTileControls } from './ModelUvPackP
 import { ModelUvPackGroups } from './ModelUvPackGroups'
 import { BASE_UV_TILE } from '@/lib/model3d/uv/uvTiles'
 import { ModelNumber } from '../ModelNumber'
+import { ModelUvAction } from './ModelUvAction'
 import styles from '../ModelTaskWorkspace.module.css'
 import type { useModelUvProjection } from './useModelUvProjection'
 
@@ -152,21 +153,22 @@ export function ModelUvPackControls({ projection, channel, topology, disabled, o
       </>}
       <div className={styles.uvActions}>
         {pack.solving ? <>
-          <button type="button" className={styles.listButton} onClick={pack.stop}>Stop pack search</button>
-          {quality && <button type="button" className={styles.listButton} onClick={projection.cancel}>Cancel pack</button>}
+          <ModelUvAction label="Stop pack search" icon="stop" hint="Stop searching for an island packing arrangement." onClick={pack.stop} />
+          {quality && <ModelUvAction label="Cancel pack" icon="cancel" hint="Discard the current UV packing preview." onClick={projection.cancel} />}
         </> : pack.search ? <>
-          <button type="button" className={styles.primary} disabled={!pack.result} onClick={projection.apply}>Apply best</button>
-          <button type="button" className={styles.listButton} onClick={pack.resume}>Continue pack search</button>
-          <button type="button" className={styles.listButton} onClick={projection.cancel}>Cancel pack</button>
+          <ModelUvAction label="Apply best" icon="apply" hint="Commit the best verified candidate." disabled={!pack.result} onClick={projection.apply} />
+          <ModelUvAction label="Continue pack search" icon="play" hint="Resume search from the current best candidate." onClick={pack.resume} />
+          <ModelUvAction label="Cancel pack" icon="cancel" hint="Discard the current UV packing preview." onClick={projection.cancel} />
         </> : pack.result ? <>
-          <button type="button" className={styles.primary} onClick={projection.apply}>Apply pack</button>
-          <button type="button" className={styles.listButton} onClick={projection.cancel}>Cancel pack</button>
-        </> : <button type="button" className={styles.primary} disabled={locked} onClick={() => pack.preview({ profile, rotate,
+          <ModelUvAction label="Apply pack" icon="apply" hint="Commit the packed UV island placement." onClick={projection.apply} />
+          <ModelUvAction label="Cancel pack" icon="cancel" hint="Discard the current UV packing preview." onClick={projection.cancel} />
+        </> : <ModelUvAction label="Preview pack" icon="mosaic" hint="Preview island packing with the current tile, padding, and search options."
+          disabled={locked} onClick={() => pack.preview({ profile, rotate,
             allowHoles: profile === 'contour' && allowHoles, gap, border, rasterCell,
             mip: filter === 'manual' ? undefined : { filter, level: mipLevel, footprintScale },
             region: customRegion ? region : undefined, reserved: useReserved ? [reserved] : undefined,
             targetTiles: destination === undefined ? undefined : [destination], scale: scalePercent / 100 },
-          quality ? { seed, candidates, seconds } : undefined)}>Preview pack</button>}
+          quality ? { seed, candidates, seconds } : undefined)} />}
       </div>
     </details>
   </section>

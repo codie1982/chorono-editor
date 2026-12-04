@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { MAX_UV_COORDINATE, MODEL_UV_ATTRIBUTES, type ModelUvChannel, type ModelUvEdit, type UvPoint } from '@/lib/model3d/uv/modelUvChannels'
 import { ModelNumber } from '../ModelNumber'
+import { ModelUvAction } from './ModelUvAction'
 import styles from '../ModelTaskWorkspace.module.css'
 
 /** Present stable mesh-local channels. Selection of an edit target is view
@@ -31,12 +32,13 @@ export function ModelUvControls({ channels, channel, pointId, pointIds, disabled
         </select>
       </label>
       <div className={styles.uvActions}>
-        <button type="button" className={styles.listButton} disabled={disabled || channels.length >= MODEL_UV_ATTRIBUTES.length}
-          onClick={() => onEdit({ kind: 'duplicate', channelId: channel.id, id: `uv_${crypto.randomUUID().replaceAll('-', '')}` })}>Duplicate UV channel</button>
-        <button type="button" className={styles.listButton} disabled={disabled || index === 0}
-          onClick={() => onEdit({ kind: 'reorder', channelId: channel.id, offset: -1 })}>Move up</button>
-        <button type="button" className={styles.listButton} disabled={disabled || index === channels.length - 1}
-          onClick={() => onEdit({ kind: 'reorder', channelId: channel.id, offset: 1 })}>Move down</button>
+        <ModelUvAction label="Duplicate UV channel" icon="copy" hint="Create an independent copy of this UV channel."
+          disabled={disabled || channels.length >= MODEL_UV_ATTRIBUTES.length}
+          onClick={() => onEdit({ kind: 'duplicate', channelId: channel.id, id: `uv_${crypto.randomUUID().replaceAll('-', '')}` })} />
+        <ModelUvAction label="Move up" icon="stepBack" hint="Reorder the active UV channel."
+          disabled={disabled || index === 0} onClick={() => onEdit({ kind: 'reorder', channelId: channel.id, offset: -1 })} />
+        <ModelUvAction label="Move down" icon="stepForward" hint="Reorder the active UV channel."
+          disabled={disabled || index === channels.length - 1} onClick={() => onEdit({ kind: 'reorder', channelId: channel.id, offset: 1 })} />
       </div>
       <ChannelName key={`${channel.id}:${channel.name}`} channel={channel} disabled={disabled} onEdit={onEdit} />
       <dl className={styles.facts}><dt>Render attribute</dt><dd>UV{channel.set}</dd></dl>
@@ -66,7 +68,7 @@ function ChannelName({ channel, disabled, onEdit }: {
     <label className={styles.field}>Channel name
       <input value={name} maxLength={60} onChange={event => setName(event.target.value)} disabled={disabled} />
     </label>
-    <button type="submit" className={styles.listButton} disabled={disabled || !name.trim() || name.trim() === channel.name}>Rename channel</button>
+    <ModelUvAction type="submit" label="Rename channel" icon="edit" hint="Apply the new name to the active UV channel." disabled={disabled || !name.trim() || name.trim() === channel.name} />
   </form>
 }
 
@@ -82,8 +84,8 @@ function PointCoordinates({ point, disabled, apply }: {
     <ModelNumber label="V" step={.01} min={-MAX_UV_COORDINATE} max={MAX_UV_COORDINATE} value={uv[1]}
       onChange={value => setUv(current => [current[0], value])} disabled={disabled} />
     <div className={styles.uvActions}>
-      <button type="button" className={styles.primary} disabled={disabled || !dirty} onClick={() => apply(uv)}>Apply UV point</button>
-      {dirty && <button type="button" className={styles.listButton} onClick={() => setUv(point)}>Cancel point edit</button>}
+      <ModelUvAction label="Apply UV point" icon="apply" hint="Commit these U and V coordinates." disabled={disabled || !dirty} onClick={() => apply(uv)} />
+      {dirty && <ModelUvAction label="Cancel point edit" icon="cancel" hint="Restore the saved point coordinates." onClick={() => setUv(point)} />}
     </div>
   </div>
 }

@@ -26,6 +26,7 @@ import { ImageToolRail, ImageToolSettings, imageToolShortcuts } from './ImageWor
 import { ImageWorkspaceMenu, type ImageMenuItem } from './ImageWorkspaceMenu'
 import { ImageColorDock, type ImageColorTab } from './ImageColorDock'
 import { ImageChannelPreview, type ImageViewChannel } from './ImageChannelPreview'
+import { TextureEditPanelDock } from './TextureEditPanelDock'
 import styles from './imageEditor.module.css'
 
 /** A single-frame consumer borrows composited draft pixels and adopts the
@@ -121,6 +122,8 @@ export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onAp
     size: binding ? 24 : 12, opacity: 1, flow: 1, hardness: binding ? 1 : .8, color: '#d97347',
   })
   const snap = useSnapSettings({ storageKey: 'chorono.texture-viewport-grid.v1' })
+  const [rulers, setRulers] = useState(true)
+  const [guides, setGuides] = useState(true)
   const rasterSnap = useMemo(() => ({ ...snap.settings, grid: { ...snap.settings.grid, sizePx: Math.round(snap.settings.grid.sizePx) } }), [snap.settings])
   const [tolerance, setTolerance] = useState(24)
   const [wandSoftness, setWandSoftness] = useState(0)
@@ -130,13 +133,12 @@ export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onAp
   const [maskView, setMaskView] = useState(false)
   const [playing, setPlaying] = useState(false)
   const [inspector, setInspector] = useState(false)
+  const [inspectorRequest, showBoundInspector] = useState(0)
   const [inspectorPanel, setInspectorPanel] = useState<ImageInspectorPanel>('properties')
   const [repeat, setRepeat] = useState(false)
   const [cleanFrame, setCleanFrame] = useState<{ canvas: HTMLCanvasElement } | null>(null)
   const [colorTab, setColorTab] = useState<ImageColorTab>(doc.frames.length > 1 ? 'palette' : binding || meshTexture ? 'navigator' : 'color')
   const [channel, setChannel] = useState<ImageViewChannel>('rgba')
-  const [rulers, setRulers] = useState(true)
-  const [guides, setGuides] = useState(true)
   const fitCanvas = useRef<(() => void) | null>(null)
   const channelFilterId = useId().replaceAll(':', '') + '-texture-channel'
   const [showGuide, setShowGuide] = useState(true)
@@ -433,18 +435,72 @@ export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onAp
     ]} />}
     <ImageWorkspaceMenu label="Görünüm" items={[
       { label: 'Tuvali sığdır', invoke: () => fitCanvas.current?.() },
-      { label: 'Cetveller', pressed: rulers, invoke: () => setRulers(value => !value) },
-      { label: 'Kılavuzlar', pressed: guides, invoke: () => setGuides(value => !value) },
+      { label: 'Cetveller', pressed: rulers, invoke: () => setRulers(!rulers) },
+      { label: 'Kılavuzlar', pressed: guides, invoke: () => setGuides(!guides) },
       { label: 'Izgara', pressed: snap.settings.grid.visible, invoke: () => snap.setGridVisible(!snap.settings.grid.visible) },
-      { label: 'Kılavuza yapış', pressed: snap.settings.targets.guides, disabled: busy,
+      { label: 'Kılavuza yapış', pressed: snap.settings.targets.guides, disabled: busy || !snap.settings.enabled,
         invoke: () => snap.setTarget('guides', !snap.settings.targets.guides) },
-      { label: 'Izgaraya yapış', pressed: snap.settings.targets.grid, disabled: busy || !snap.settings.grid.visible,
+      { label: 'Izgaraya yapış', pressed: snap.settings.targets.grid, disabled: busy || !snap.settings.enabled || !snap.settings.grid.visible,
         invoke: () => snap.setTarget('grid', !snap.settings.targets.grid) },
     ]} />
     <span className={styles.grow} />
-    <button type="button" className={styles.inspectorToggle} ref={inspectorToggle} aria-expanded={inspector}
-      onClick={() => { setViewDraft(undefined); setInspector(!inspector) }}>Inspector</button>
+    <button type="button" className={styles.inspectorToggle} ref={inspectorToggle} aria-expanded={binding?.preview ? undefined : inspector}
+      onClick={() => {
+        setViewDraft(undefined)
+        if (binding?.preview) showBoundInspector(value => value + 1)
+        else setInspector(!inspector)
+      }}>Inspector</button>
   </nav>
+
+  const paintPanel = <section className={styles.paintArea} aria-label="Image viewport">
+    <div className={styles.documentBar}>
+      <label className={styles.documentTab}>
+        <span aria-hidden="true">▧</span><input aria-label="Image document name" type="text" key={doc.id + doc.name} defaultValue={doc.name} maxLength={200}
+          disabled={busy} onBlur={event => { if (event.target.value !== doc.name) run({ kind: 'metadata', name: event.target.value }) }}
+          onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur() }} />
+        {store.dirty && <span className={styles.draftMark} aria-label="Unsaved draft">•</span>}
+      </label>
+      <span className={styles.grow} /><span className={styles.documentProfile}>RGBA / 8 · sRGB</span>
+    </div>
+    {channel !== 'rgba' && <ImageChannelPreview id={channelFilterId} channel={channel} />}
+    <ImageCanvas store={store} frame={frame} selected={selected} target={target} tool={tool} brush={brush}
+      tolerance={tolerance} wandSoftness={wandSoftness} wandConnectivity={wandConnectivity} pixelExact={view === 'sprite'} snap={rasterSnap} images={images} zoom={zoom} onZoom={setZoom} onion={view === 'sprite' && onion}
+      maskView={maskView} onBusy={setGesture} onError={report} uvGuide={showGuide ? binding?.uvGuide : undefined}
+      onComposite={!loading && (binding?.onComposite || wantsCleanFrame || maskView || view === 'sprite' && onion) ? onComposite : undefined} clipboardShortcut={clipboardShortcut}
+      onSelectionControls={setSelection} previewDocument={previewDocument} sourcesReady={ready} sample={sample}
+      repeat={showRepeat} repeatFrame={cleanFrame} rulers={rulers} guides={guides} fitRef={fitCanvas} onPickColor={setColor} onTool={setTool}
+      canvasFilter={channel === 'rgba' || target === 'mask' && maskView ? undefined : `url("#${channelFilterId}")`}
+      canvasTitle={`${viewLabels[view]} · ${doc.width} × ${doc.height} px`}
+      disabled={pending || !ready || playing || activeDialog || !!previewDocument} />
+    <div className={styles.viewportBar}>
+      <label><input type="checkbox" checked={rulers} onChange={event => setRulers(event.target.checked)} />Cetveller</label>
+      <label><input type="checkbox" checked={guides} onChange={event => setGuides(event.target.checked)} />Kılavuzlar</label>
+      <ImageSnapControls snap={snap} disabled={busy} />
+      {view === 'texture' && <button type="button" aria-pressed={repeat} onClick={() => setRepeat(!repeat)}>Repeat</button>}
+      {binding && <label><input type="checkbox" checked={showGuide} onChange={event => setShowGuide(event.target.checked)} />
+        {binding.partialGuide ? 'Partial UV guide' : 'UV guide'}</label>}
+      {target === 'mask' && <label><input aria-label="Show mask only" type="checkbox" checked={maskView}
+        onChange={event => setMaskView(event.target.checked)} />Siyah-beyaz maske</label>}
+      <span className={styles.grow} />
+      <span className={styles.viewStatus}>{viewLabels[view]} · Kare {frameIndex + 1} / {doc.frames.length}</span>
+    </div>
+  </section>
+  const inspectorDock = <div className={`${styles.dock} ${binding?.preview ? styles.boundInspector : inspector ? styles.dockOpen : ''}`} ref={dock}>
+    <ImageColorDock color={brush.color} onColor={setColor} tab={colorTab} onTab={setColorTab}
+      frame={cleanFrame} width={doc.width} height={doc.height} onFit={() => fitCanvas.current?.()} disabled={busy} />
+    <ImageLayerPanel document={doc} selected={selected} frame={frame} images={images} onSelect={pickLayer} target={target}
+      disabled={busy} run={run} onPreview={preview} selection={selection} readEffectInput={readEffectInput} requestSample={requestSample}
+      panel={inspectorPanel} onPanel={setInspectorPanel} onAddLayer={addWorkspaceLayer} channel={channel} onChannel={setChannel} />
+    {!layerTarget && editor && (asset || !assetWorkspace) && <fieldset className={styles.applyOptions} disabled={busy}>
+      {asset && <label>Apply scope<select aria-label="Apply scope" value={scope} onChange={event => setScope(event.target.value as ApplyScope)}>
+        <option value="new">New asset</option>{meshTexture && <option value="mesh">Copy for this mesh</option>}
+        <option value="shared">Update shared asset</option>
+      </select></label>}
+      {scope === 'shared' && <p className={styles.note}>Updates every reference to {asset?.name}.</p>}
+      {scope === 'new' && !assetWorkspace && <label><input type="checkbox" aria-label="Add image to scene" checked={addLayer}
+        onChange={event => setAddLayer(event.target.checked)} />Add to scene</label>}
+    </fieldset>}
+  </div>
 
   return <section className={`${styles.workspace} ${assetWorkspace ? styles.embedded : ''}`} ref={root}
     role={assetWorkspace ? 'region' : 'dialog'} aria-modal={assetWorkspace ? undefined : true} aria-label="Texture Mode editor" tabIndex={-1}
@@ -462,6 +518,7 @@ export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onAp
         return
       }
       if (event.key === 'Escape') {
+        if ((event.target as HTMLElement).ownerDocument !== event.currentTarget.ownerDocument) return
         event.preventDefault()
         if (pending) activeJob.current?.abort()
         else if (sample) sample.cancel()
@@ -506,58 +563,10 @@ export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onAp
         <span className={styles.targetLabel} title={targetLabel}>{targetLabel}</span>
       </fieldset>
       {error && <p className={styles.error} role="alert">{error}</p>}
-      <div className={`${styles.body} ${binding?.preview ? styles.boundBody : ''}`}>
+      <div className={`${styles.body} ${binding?.preview ? styles.panelBody : ''}`}>
         <ImageToolRail tool={tool} onTool={setTool} disabled={busy} mask={target === 'mask'} advanced={isF1} color={brush.color} onColor={setColor} />
-        {binding?.preview && <div className={styles.boundPreview}>{binding.preview}</div>}
-        <section className={styles.paintArea} aria-label="Image viewport">
-          <div className={styles.documentBar}>
-            <label className={styles.documentTab}>
-              <span aria-hidden="true">▧</span><input aria-label="Image document name" type="text" key={doc.id + doc.name} defaultValue={doc.name} maxLength={200}
-                disabled={busy} onBlur={event => { if (event.target.value !== doc.name) run({ kind: 'metadata', name: event.target.value }) }}
-                onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur() }} />
-              {store.dirty && <span className={styles.draftMark} aria-label="Unsaved draft">•</span>}
-            </label>
-            <span className={styles.grow} /><span className={styles.documentProfile}>RGBA / 8 · sRGB</span>
-          </div>
-          {channel !== 'rgba' && <ImageChannelPreview id={channelFilterId} channel={channel} />}
-          <ImageCanvas store={store} frame={frame} selected={selected} target={target} tool={tool} brush={brush}
-            tolerance={tolerance} wandSoftness={wandSoftness} wandConnectivity={wandConnectivity} pixelExact={view === 'sprite'} snap={rasterSnap} images={images} zoom={zoom} onZoom={setZoom} onion={view === 'sprite' && onion}
-            maskView={maskView} onBusy={setGesture} onError={report} uvGuide={showGuide ? binding?.uvGuide : undefined}
-            onComposite={!loading && (binding?.onComposite || wantsCleanFrame || maskView || view === 'sprite' && onion) ? onComposite : undefined} clipboardShortcut={clipboardShortcut}
-            onSelectionControls={setSelection} previewDocument={previewDocument} sourcesReady={ready} sample={sample}
-            repeat={showRepeat} repeatFrame={cleanFrame} rulers={rulers} guides={guides} fitRef={fitCanvas} onPickColor={setColor} onTool={setTool}
-            canvasFilter={channel === 'rgba' || target === 'mask' && maskView ? undefined : `url("#${channelFilterId}")`}
-            canvasTitle={`${viewLabels[view]} · ${doc.width} × ${doc.height} px`}
-            disabled={pending || !ready || playing || activeDialog || !!previewDocument} />
-          <div className={styles.viewportBar}>
-            <label><input type="checkbox" checked={rulers} onChange={event => setRulers(event.target.checked)} />Cetveller</label>
-            <label><input type="checkbox" checked={guides} onChange={event => setGuides(event.target.checked)} />Kılavuzlar</label>
-            <ImageSnapControls snap={snap} disabled={busy} />
-            {view === 'texture' && <button type="button" aria-pressed={repeat} onClick={() => setRepeat(!repeat)}>Repeat</button>}
-            {binding && <label><input type="checkbox" checked={showGuide} onChange={event => setShowGuide(event.target.checked)} />
-              {binding.partialGuide ? 'Partial UV guide' : 'UV guide'}</label>}
-            {target === 'mask' && <label><input aria-label="Show mask only" type="checkbox" checked={maskView}
-              onChange={event => setMaskView(event.target.checked)} />Siyah-beyaz maske</label>}
-            <span className={styles.grow} />
-            <span className={styles.viewStatus}>{viewLabels[view]} · Kare {frameIndex + 1} / {doc.frames.length}</span>
-          </div>
-        </section>
-        <div className={`${styles.dock} ${inspector ? styles.dockOpen : ''}`} ref={dock}>
-          <ImageColorDock color={brush.color} onColor={setColor} tab={colorTab} onTab={setColorTab}
-            frame={cleanFrame} width={doc.width} height={doc.height} onFit={() => fitCanvas.current?.()} disabled={busy} />
-          <ImageLayerPanel document={doc} selected={selected} frame={frame} images={images} onSelect={pickLayer} target={target}
-            disabled={busy} run={run} onPreview={preview} selection={selection} readEffectInput={readEffectInput} requestSample={requestSample}
-            panel={inspectorPanel} onPanel={setInspectorPanel} onAddLayer={addWorkspaceLayer} channel={channel} onChannel={setChannel} />
-          {!layerTarget && editor && (asset || !assetWorkspace) && <fieldset className={styles.applyOptions} disabled={busy}>
-            {asset && <label>Apply scope<select aria-label="Apply scope" value={scope} onChange={event => setScope(event.target.value as ApplyScope)}>
-              <option value="new">New asset</option>{meshTexture && <option value="mesh">Copy for this mesh</option>}
-              <option value="shared">Update shared asset</option>
-            </select></label>}
-            {scope === 'shared' && <p className={styles.note}>Updates every reference to {asset?.name}.</p>}
-            {scope === 'new' && !assetWorkspace && <label><input type="checkbox" aria-label="Add image to scene" checked={addLayer}
-              onChange={event => setAddLayer(event.target.checked)} />Add to scene</label>}
-          </fieldset>}
-        </div>
+        {binding?.preview ? <TextureEditPanelDock paint={paintPanel} inspector={inspectorDock} preview={binding.preview}
+          blocked={busy || activeDialog} inspectorRequest={inspectorRequest} /> : <>{paintPanel}{inspectorDock}</>}
       </div>
       {!staticTarget && view === 'sprite' && <section className={styles.timeline} aria-label="Sprite zaman çizelgesi">
         <div className={styles.timelineBar}>

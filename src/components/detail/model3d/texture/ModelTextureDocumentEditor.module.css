@@ -26,3 +26,19 @@
 .canvas:active {
   cursor: grabbing;
 }
+.header span {
+  min-width: 0;
+}
+.header small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ie-muted);
+}
+.header button {
+  flex: none;
+}
+.error {
+  padding: 6px 10px;
+}

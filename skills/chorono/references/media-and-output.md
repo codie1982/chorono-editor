@@ -192,7 +192,7 @@ report it unsupported.
 
 Use `edit_model3d_modifier_stack({layerId,objectId,edit})` for a native 3D
 object's retained-base stack. Read the source and use its expectedRevision/readToken.
-`edit` supports add (`type: editPoly|select|xform|mirror|subdivision|shell`, stable new `id`), update
+`edit` supports add (`type: editPoly|select|xform|mirror|subdivision|shell|uvwMap`, stable new `id`), update
 (`id,settings`), select (`id,vertexIds`), toggle (`id,enabled`), move
 (`id,direction:-1|1`, toward base/output), remove, applyThrough, and collapse.
 Storage order runs base to output. A Select row produces a hard vertex mask;
@@ -204,6 +204,24 @@ Extrude commands; new Extrude appends to an enabled tail Edit Poly or creates
 one at output. Invalid topology/dependencies fail atomically with Needs Rebind.
 Apply Through bakes a prefix while retaining its mask for remaining rows.
 Collapse bakes the evaluated mesh/UV/slots. Both are undoable source commands.
+
+For native UVW Map, add a row with `type:'uvwMap'` and a stable modifier ID.
+The initial snapshot fits Box to the mesh. Update `channelId`, `mapping`
+and `frame` to project another way. Mapping kinds are `planar`, `box`,
+`cylinder`, `sphere`, `shrinkWrap`, `face` and `xyz`. Angular methods
+take axis x/y/z. Cylinder uses `caps` to opt into planar cap projection.
+The frame uses `space:'gizmo'`, object-local `origin` and optional
+`dimensions` in metres, `rotation` in XYZ degrees and a positive
+`size`. Optional U/V pairs are `tile`, `offset` and `physicalSize`
+in metres per repeat for supported methods. A face subset carries
+`scope:{faceIds,fingerprint}` from the current row input. Use one XYZ row
+with `mapping:{kind:'xyz',cells:8}` for a rest-space 3D checker. Place
+topology operations before that row. Its target UV channel provides the
+layout for a 256–1024 px sRGB GLB export bake. The supported profile has
+one opaque material, complete checker coverage and nonoverlapping UVs
+in tile 1001. Export changes its cloned material only. Collapse still
+requires a baked scene texture.
+
 
 Mirror keeps legacy `{offset}` local-X separate copies (default -1 m). Advanced
 optional settings: `axes` (unique x/y/z), `offsetY/Z` metres, `bisect`,

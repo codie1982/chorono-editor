@@ -5,6 +5,9 @@ import { ModelCreationWire } from './creation/ModelCreationWire'
 import { ModelCreationDimensions } from './creation/ModelCreationDimensions'
 import { objectMeshSnapshot } from '@/lib/model3d/modeling/poly/editableMesh'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { acceptTextureDrag, droppedTexture } from '@/components/panels/assets/textureAssetDrag'
+import type { Asset } from '@/lib/asset/types'
+import type { ModelTextureAssignment } from '@/lib/model3d/texture/modelTextureSets'
 import type { TextureFaceHit } from '@/lib/model3d/texture/textureFaceIds'
 import type { Model3DData, Model3DResource } from '@/lib/model3d/types'
 import type { ModelGizmo, ModelInspection, ModelResourceLookup, ModelSelection, ModelTextureSurfaceTarget, ModelViewCamera } from '@/lib/model3d/inspection/types'
@@ -94,7 +97,7 @@ const componentSelectionTools = MODEL_VIEWPORT_TOOLS.filter(({ id }) => id === '
 export function ModelViewport({ model, resource, lookup, selection, selections, isolated, onSelect, onSelectMany, pane, onPaneChange, controls, index, onUseView, workspace,
   onMeasurementChange, sourceDisabled: draftDisabled, onSelectAll, onDeleteSelected, onOpenContextMenu, onOpenMeshContextMenu, onSelectAllComponents,
   addAssets, candidate, onCandidate, canAddPrimitive, canAddModel, canAddSceneObject, onCreated, onCreationActive, onAddModel, onAddCamera, onAddLight, editSelection, onEditPick, onExitEditMode, outputAspect = 1,
-  desktop, desktopSceneTools, toolsHost, modelingContext, modelingMenu, duplicationRequest, onMaterial, onRender, contextLabel, rigView, rigInstanceId, rigPreview, nativeRig, uvPreview, uvSelection, uvGizmo, surfacePaint, textureFacePick, weightPaint, emitterEditor }: {
+  desktop, desktopSceneTools, toolsHost, modelingContext, modelingMenu, duplicationRequest, onMaterial, onRender, contextLabel, rigView, rigInstanceId, rigPreview, nativeRig, uvPreview, uvSelection, uvGizmo, surfacePaint, textureFacePick, textureDrop, weightPaint, emitterEditor }: {
   desktop?: boolean; toolsHost?: HTMLDivElement | null; pane: ModelViewportPanePreferences; onPaneChange(patch: Partial<ModelViewportPanePreferences>): void
   desktopSceneTools?: ToolbarMenuSection
   emitterEditor?: ModelSimulationRuntime
@@ -130,6 +133,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   uvGizmo?: UvGizmoControls
   surfacePaint?: ModelSurfacePaint
   weightPaint?: ModelWeightPaint
+  textureDrop?: { assets: readonly Asset[]; onDrop(target: ModelTextureAssignment, image: Asset): void; onMiss(): void }
   textureFacePick?: { target: ModelTextureSurfaceTarget; onPick(hit: TextureFaceHit, mode: SelectionMode): void }
 }) {
   const canvas = useRef<HTMLCanvasElement>(null), host = useRef<HTMLDivElement>(null), area = useRef<HTMLDivElement>(null), latest = useRef(model)
@@ -719,7 +723,19 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
           if (!isModelNavigationTool(nextTool) || !e.repeat) chooseTool(nextTool)
         }
       }}>
-      <canvas ref={canvas} id={index === 0 ? 'model-detail-canvas' : `model-detail-canvas-${index + 1}`} aria-label="3D model view" className={`absolute inset-0 w-full h-full touch-none ${creation.kind || line.armed || emitterPick ? 'cursor-crosshair' : tool === 'pan' ? 'cursor-grab' : tool === 'orbit' ? 'cursor-move' : tool === 'dolly' ? 'cursor-ns-resize' : uvPicking || surfaceTool || textureFaceTool || weightTool || editSelection?.mode === 'edge' ? 'cursor-crosshair' : 'cursor-default'}`} onPointerMove={event => { hoverGrid(event); weightStroke.hover(event) }} onPointerLeave={() => { setGridCursor(undefined); weightStroke.leave() }} onPointerDown={e => {
+      <canvas ref={canvas} id={index === 0 ? 'model-detail-canvas' : `model-detail-canvas-${index + 1}`} aria-label="3D model view" className={`absolute inset-0 w-full h-full touch-none ${creation.kind || line.armed || emitterPick ? 'cursor-crosshair' : tool === 'pan' ? 'cursor-grab' : tool === 'orbit' ? 'cursor-move' : tool === 'dolly' ? 'cursor-ns-resize' : uvPicking || surfaceTool || textureFaceTool || weightTool || editSelection?.mode === 'edge' ? 'cursor-crosshair' : 'cursor-default'}`}
+        onDragOver={!sourceDisabled && textureDrop ? acceptTextureDrag : undefined}
+        onDrop={event => {
+          if (!textureDrop || sourceDisabled || model.editor.isTransactionActive()) return
+          const image = droppedTexture(event, textureDrop.assets)
+          if (!image) return
+          const bounds = event.currentTarget.getBoundingClientRect()
+          const target = resource?.inspector?.pickTextureAssignment?.(sourceData, event.clientX - bounds.left,
+            event.clientY - bounds.top, size.width, size.height, view, lookup)
+          if (target) textureDrop.onDrop(target, image)
+          else textureDrop.onMiss()
+        }}
+        onPointerMove={event => { hoverGrid(event); weightStroke.hover(event) }} onPointerLeave={() => { setGridCursor(undefined); weightStroke.leave() }} onPointerDown={e => {
         const navigation = modelPrimaryNavigation(e, tool, zHeld.current)
         if (cleanPreview) {
           const mode = navigation ?? (e.button !== 0 ? inspectionPointerMode(e.button, e.shiftKey, e.altKey, e.ctrlKey) : null)

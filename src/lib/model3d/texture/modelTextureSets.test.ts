@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
+import { assignModelBaseColor } from './assignModelBaseColor'
 import type { Asset } from '../../asset/types'
 import { withModelContent } from '../content/modelContent'
-import { bindActiveMeshBakes, bindModelTextureStack, modelTextureStackContext, modelTextureStackHasOutput } from './modelTextureStackBinding'
+import { bindActiveMeshBakes, bindModelTextureStack, modelExplicitBaseColorReady, modelTextureStackContext, modelTextureStackHasOutput } from './modelTextureStackBinding'
 import { editImportedUv, importedUvChannels } from '../uv/importedUvChannels'
 import type { ModelInventory } from '../content/types'
 import { addPrimitive } from '../modeling/poly/primitiveSource'
@@ -9,7 +10,7 @@ import type { TextureBrushPreset } from './textureBrushPresets'
 import { modelDefaults } from '../source/modelDefaults'
 import { removeModelSceneObjects } from '../source/modelSceneDeletion'
 import { assertModelTextureImages, assertModelTextureSets, assertTextureSetInventory, modelTextureAssetIds,
-  modelTextureSet, remapModelTextureImages, writeModelTextureSet, type ModelTextureSet } from './modelTextureSets'
+  modelTextureInputImage, modelTextureSet, remapModelTextureImages, writeModelTextureSet, type ModelTextureSet } from './modelTextureSets'
 
 /** Two slots borrow one material but use independent decoded mesh addresses. */
 function doors() {
@@ -66,6 +67,28 @@ describe('portable model Texture Sets', () => {
     const remap = remapModelTextureImages(edit, new Map([['scarlet', 'red']]))
     expect(modelTextureSet(remap, a.assignment)).toEqual({ ...a, images: { map: 'red' } })
     expect(modelTextureAssetIds(remap)).toEqual(['red', 'jade'])
+  })
+
+  it('publishes/remaps a static Base Color override on one material assignment', () => {
+    const { data, inventory, a, b } = doors()
+    const source = writeModelTextureSet(data, b.assignment, b)
+    const image: Asset = { id: 'photo', type: 'image', name: 'Photo', url: 'blob:photo', width: 32, height: 16 }
+    const result = assignModelBaseColor(source, a.assignment, image, inventory, 'uv_source1')
+    const linked = modelTextureSet(result, a.assignment)!
+    expect(result.content).toBe(source.content)
+    expect(modelTextureSet(result, b.assignment)).toBe(b)
+    expect(linked).toMatchObject({ uvChannelId: 'uv_source1', resolution: [32, 16], baseColorAsset: image.id })
+    expect(linked.baseColorDocument).toBeUndefined()
+    expect(modelTextureInputImage(linked, 'map')).toBe(image.id)
+    const sampler = bindModelTextureStack(linked, importedUvChannels(inventory.uvMeshes!.n0[0]),
+      () => ({ naturalWidth: 32, naturalHeight: 16 } as HTMLImageElement))
+    expect(modelExplicitBaseColorReady(sampler)).toBe(true)
+    const reopened = JSON.parse(JSON.stringify(result)) as typeof result
+    assertModelTextureImages(reopened, [image, { ...image, id: 'jade' }])
+    const remapped = remapModelTextureImages(reopened, new Map([['photo', 'photo-copy']]))
+    expect(modelTextureSet(remapped, a.assignment)?.baseColorAsset).toBe('photo-copy')
+    const removed = assignModelBaseColor(result, a.assignment, undefined, inventory)
+    expect(modelTextureAssetIds(removed)).toEqual(['jade'])
   })
 
   it('rejects duplicate ownership, a missing UV set and non-image references', () => {

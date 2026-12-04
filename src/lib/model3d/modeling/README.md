@@ -777,6 +777,55 @@ Testler bu koordinatları, bir/üç segmentte kapalı Euler 2 topolojiyi,
 reddini doğrular.
 
 
+## UVW Map ve modifier alt modları
+
+`stack/UvMapModifier.ts`, M42'nin yüz köşesi başına eşleme sözleşmesini
+mevcut `PolyModifier` yığınına bağlar. `uvProjectionFrame.ts` içindeki
+ortak çerçeve, sayısal alanları ve 3D tutamaçları aynı Project işlemiyle
+birleştirir. Native kayıtta gizmo nesneye göre metre, XYZ Euler derece ve
+tam boyutlarla tanımlanır. Fit boyutu açıkça hesaplar. Planar, Box ve
+Cylindrical ayrı fiziksel tekrar boyutları kabul eder. U/V Tile ve Offset
+oluşan UV değerlerine uygulanır. UDIM karo adresi, Texture Edit ve atlas
+kaynağının seçimidir.
+
+Bir 40 × 30 × 20 cm kutuya 10 cm desen ölçeği verildiğinde ön, yan ve üst
+yüzlerin tekrar sayıları 4 × 2, 3 × 2 ve 4 × 3'tür. Cylindrical'da yeni Cap
+seçeneği açıkça kapak adalarını seçer. Eski seçenek değeri bulunmayan
+reçeteler yan şeridin 2/3 yüksekliğini korur. Küre ve Shrink Wrap
+seçeneklerinde boylam dalı her yüzün köşelerinde süreklilik gözetir.
+Shrink Wrap pozitif eksen kutbunu karonun merkezine, karşı kutbu kare
+çevresine yerleştirir. Face bir mantıksal dörtgeni tam kareye ve tek
+üçgeni üçgensel yarıya eşler. Seçili yüz kapsamı girdi topolojisi
+parmak iziyle doğrulanır. Modifier gizmosu tekrar uygulandığında aynı
+kanalın doku bağlantıları ve kapsam dışındaki düzenlemeleri korunur.
+
+XYZ to UVW native yığınında rest-space Vec3 koordinatlarını damalı
+prosedürel materyale taşır. Gizmo alt modundaki U/V Tile ve Offset
+bu koordinatları, Mapping alt modundaki Checker Cells ise tekrar
+frekansını ayarlar. Yığın satırından sonraki XForm, Bend, Path Deform ve
+Skin gibi topolojiyi koruyan aşamalar damayı yüzeyle birlikte taşır.
+Topoloji değiştiren aşamalar XYZ to UVW satırının önüne yerleştirilir.
+WebGL görünümü ve raster sahne, aynı Vec3 örnekleyicisini kullanır.
+GLB, tüm yüzleri kaplayan tek opak materyali ve tek karoda çakışmasız
+bake UV kanalını doğrular. Bu profilde damayı 256–1024 px sRGB Base
+Color dokusu olarak dışa aktarma kopyasına işler. Katmanlı kaynak,
+UVW Map ve sahnenin canlı materyali yerinde kalır. Geometri kapsamı,
+materyal veya UV düzeni profili aştığında tanı gösterilir. Collapse
+işlemi hâlâ sahne içinde uygulanmış bir 2D doku bake'i gerektirir.
+
+Native Inspector ve MCP `edit_model3d_modifier_stack` aynı doğrulama
+ve Undo komutuna bağlıdır. Inspector sayısal ve gizmo değişikliklerini
+uygulamadan önce önizler. Yeni parametreler bu profilde statiktir. Timeline, Wire Parameters, State Machine ve SceneAPI için
+UVW Map düzenleme girişi kapsam dışıdır. Sürüm uyumluluğu ve GPU
+örnekleme yüzeyi kabul kaydında ayrı izlenir. Kaynak ayarları portable
+projede korunur. Çizim Vec3'ü ve gizmo etkileşim durumu runtime'a aittir.
+
+Sayısal kaynaklar M42/M43 s.23 ve UV Texture Teknik Kitapçık v2 §4.1–4.5,
+§8.1, §12.3'tür. Eski el kitabındaki Z-yukarı örnek, yerel seçilebilir
+eksenler ve Y-yukarı sahne sözleşmesine uyarlanır. Doğrulama örnekleri
+[UVW Map testlerinde](stack/uvMap.test.ts) ve
+[projeksiyon testlerinde](../uv/uvProjectionFrame.test.ts) bulunur.
+
 ## Q1-D / Inset, Target Weld ve Dissolve · uygulandı
 
 Başvuru: ana kitap §7.3 s.25–26, §7.6 s.27, §7.8 s.28; modifier

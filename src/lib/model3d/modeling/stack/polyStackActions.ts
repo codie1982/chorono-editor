@@ -5,10 +5,11 @@ import { meshSnapshotToEditableSource } from '../poly/editableMeshSource'
 import { evaluatePolyObject } from '../poly/evaluatePolyObject'
 import { topologyFingerprint } from './contracts'
 import { polyModifierRegistry } from './polyModifiers'
+import { evaluateUvMap, readUvMapSettings } from './UvMapModifier'
 import { polyModifierRecords, type PolyOutputAttributes } from './polyStackSource'
 
 export type PolyStackEdit =
-  | { kind: 'add'; type: 'editPoly' | 'select' | 'xform' | 'mirror' | 'subdivision' | 'shell' | 'bevel' | 'array' | 'splineExtrude' | 'sweep' | 'lathe' | 'bend' | 'pathDeform' | 'skin'; id: string }
+  | { kind: 'add'; type: 'editPoly' | 'select' | 'xform' | 'mirror' | 'subdivision' | 'shell' | 'bevel' | 'array' | 'splineExtrude' | 'sweep' | 'lathe' | 'bend' | 'pathDeform' | 'skin' | 'uvwMap'; id: string }
   | { kind: 'update'; id: string; settings: Readonly<Record<string, unknown>> }
   | { kind: 'select'; id: string; vertexIds: readonly string[] }
   | { kind: 'toggle'; id: string; enabled: boolean }
@@ -39,13 +40,28 @@ export function editPolyModifierStack(data: Model3DData, objectId: string, edit:
     if (records.slice(0, count).some(record => record.enabled && record.type === 'subdivision' && record.settings.renderLevels !== undefined && record.settings.renderLevels !== record.settings.levels))
       throw new Error('Choose equal viewport/render Levels before baking Subdivision. This explicitly selects the baked resolution and preserves texture face ownership.')
     const result = evaluatePolyObject(object, count), remaining = records.slice(count)
+    if (result.restUvw) throw new Error('XYZ to UVW needs a 2D texture bake before collapsing its modifier.')
     updated = { ...updated, editableMesh: meshSnapshotToEditableSource(result.mesh), uv: structuredClone(result.uv), faceSlots: { ...result.faceSlots },
       modifierStack: remaining.length ? { version: 1, modifiers: remaining, ...(result.mask !== null && { baseMask: result.mask }),
         outputs: Object.fromEntries(Object.entries(object.modifierStack?.outputs ?? {}).filter(([id]) => remaining.some(record => record.id === id))) } : undefined }
   } else {
     if (index < 0) throw new Error('Modifier no longer exists.')
     const before = modifiers[index]
-    if (edit.kind === 'update') modifiers[index] = { ...before, settings: { ...before.settings, ...structuredClone(edit.settings) } }
+    if (edit.kind === 'update') {
+      modifiers[index] = { ...before, settings: { ...before.settings, ...structuredClone(edit.settings) } }
+      const outputs = updated.modifierStack?.outputs
+      const attributes = outputs?.[edit.id]
+      if (before.type === 'uvwMap' && attributes?.uv) {
+        // UV Layout writes to the last stage. Re-project its authored snapshot
+        // so attached textures and unselected corners survive a gizmo edit.
+        const settings = readUvMapSettings(modifiers[index].settings)
+        if (settings.mapping.kind !== 'xyz') {
+          const input = evaluatePolyObject(object, index)
+          const uv = evaluateUvMap({ ...input, uv: attributes.uv }, settings).uv
+          updated = { ...updated, modifierStack: { ...updated.modifierStack!, outputs: { ...outputs, [edit.id]: { ...attributes, uv } } } }
+        }
+      }
+    }
     if (edit.kind === 'select') {
       if (before.type !== 'select') throw new Error('Choose a Select modifier.')
       modifiers[index] = { ...before, settings: { vertexIds: [...edit.vertexIds], inputFingerprint: topologyFingerprint(evaluatePolyObject(object, index).mesh) } }

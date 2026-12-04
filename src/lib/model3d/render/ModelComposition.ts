@@ -19,7 +19,9 @@ import { SHAPE_SELECTION_INSTANCE } from '../modeling/creation/nativeShapeSource
 import { nativeShapeGlbBlockers } from './modelGlbReport'
 import { evaluatePolyObject } from '../modeling/poly/evaluatePolyObject'
 import type { MeshBakeMode } from '../texture/bake/textureBakeSource'
-import { AmbientLight, Box3, Box3Helper, Color, DirectionalLight, Group, Line, MathUtils, Mesh, OrthographicCamera, PerspectiveCamera, Plane, Points, Raycaster, Scene, Vector2, Vector3, SkinnedMesh, WebGLRenderer, type Camera, type Material, type Object3D, type Texture } from 'three'
+import { AmbientLight, Box3, Box3Helper, Color, DirectionalLight, Group, Line, MathUtils, Mesh, MeshStandardMaterial, OrthographicCamera, PerspectiveCamera, Plane, Points, Raycaster, Scene, Vector2, Vector3, SkinnedMesh, WebGLRenderer, type Camera, type Material, type Object3D, type Texture } from 'three'
+import { bakeNativeRestUvwTexture, type NativeRestUvwBakePlan } from './nativeRestUvwBake'
+import { NATIVE_REST_UVW_ATTRIBUTE } from './nativeRestUvwMaterial'
 import { nativeGlbGeometryNotes, inspectGlbMaterials, type GlbTextureNotice, type ModelGlbReport } from './modelGlbReport'
 import { inspectGlbUvLayouts } from '../uv/pack/glbUvLayouts'
 import { clone as cloneSkeleton } from 'three/addons/utils/SkeletonUtils.js'
@@ -34,6 +36,7 @@ import { captureTextureBake } from './captureTextureBake'
 import type { TextureFaceHit, TextureFaceIdSource } from '../texture/textureFaceIds'
 import { importedTextureTopology, modelTextureFaceSource, nativeTextureTopology } from './modelTextureFaceSource'
 import { modelTextureStackContext, type ModelTextureSampling } from '../texture/modelTextureStackBinding'
+import type { ModelTextureAssignment } from '../texture/modelTextureSets'
 import { ModelPose } from './ModelPose'
 import { ModelInspectionGrid } from './ModelInspectionGrid'
 import { ModelSelectionOutline } from './ModelSelectionOutline'
@@ -115,7 +118,8 @@ export class ModelComposition {
         working.pose.sampleBaked(instance, bakedFrame, stacks)
         working.rigGuides = undefined
       } else working.rigGuides = working.pose.sample(instance, data.content?.explode ?? 0, !!editView, id, stacks, editView?.rigPreview,
-        editView?.importedRig?.rest && editView.importedRig.target.instanceId === id ? editView.importedRig.target : undefined)
+        editView?.importedRig?.rest && editView.importedRig.target.instanceId === id ? editView.importedRig.target : undefined,
+        editView?.uvTexturePreview)
       working.pose.setInspectionIsolation(editView?.isolated && new Set(editView.isolated.filter(s => s.instanceId === id).map(s => s.nodeId)))
       working.pose.setShadows(shadows)
     }
@@ -123,7 +127,7 @@ export class ModelComposition {
     const nativeSource = nativeSkinRecord(nativeObject)?.settings.source
     this.nativeRig = nativeSource && nativeObject ? { objectId: nativeObject.id, source: nativeSource } : undefined
     this.shapes.configure(data.shapes, !!editView, editView?.isolated && new Set(editView.isolated.filter(s => s.instanceId === SHAPE_SELECTION_INSTANCE).map(s => s.nodeId)))
-    this.primitives.configure(data.modeling, shadows, !!editView, stacks)
+    this.primitives.configure(data.modeling, shadows, !!editView, stacks, editView?.uvTexturePreview)
     this.primitives.setInspectionIsolation(editView?.isolated && new Set(editView.isolated.filter(s => s.instanceId === PRIMITIVE_SELECTION_INSTANCE).map(s => s.nodeId)))
     const selected = editView?.selections ?? (editView?.selection ? [editView.selection] : [])
     this.sceneObjects.configure(data.sceneObjects?.objects ?? [], editView && {
@@ -176,6 +180,11 @@ export class ModelComposition {
       refreshSkinBounds(node); helper.box.setFromObject(node); helper.visible = !helper.box.isEmpty()
     })
   }
+  /** Resolve the native checker shader capability before renderer selection. */
+  requiresRestUvwSampling(): boolean {
+    return this.primitives.requiresRestUvwSampling()
+  }
+
   /** Borrow studio lighting for one synchronous draw. Scale directional lights
    * as a group and restore their authored intensities before inspection/export. */
   draw(renderer: WebGLRenderer, studio?: Texture, intensity = 0,
@@ -280,29 +289,45 @@ export class ModelComposition {
    * shared texture image bytes remain borrowed until the operation resolves. */
   async exportGlb(): Promise<Uint8Array> {
     if (this.shapes.root.children.some(node => node.visible)) throw new Error('Native Shape curves require a surface snapshot before GLB export.')
-    const { blockers } = inspectGlbMaterials(this.placement)
+    const uvwBakePlans = new Map<Mesh['geometry'], NativeRestUvwBakePlan>()
+    const { blockers } = inspectGlbMaterials(this.placement, uvwBakePlans)
     if (blockers.length) throw new Error(blockers[0])
     const exportScene = new Scene(), placement = cloneSkeleton(this.placement), light = this.key.clone(), camera = this.camera.clone()
-    const geometries = new Set<Mesh['geometry']>(), materials = new Set<Material>()
-    placement.traverse(node => {
-      if (!(node instanceof Mesh) && !(node instanceof Line)) return
-      node.geometry = node.geometry.clone(); geometries.add(node.geometry)
-      const cloned = (Array.isArray(node.material) ? node.material.map(material => material.clone()) : node.material.clone())
-      node.material = cloned; for (const material of Array.isArray(cloned) ? cloned : [cloned]) materials.add(material)
-    })
-    light.lookAt(this.key.target.position)
-    light.target.position.set(0, 0, -1); light.add(light.target)
-    camera.name = 'Chorono Output'
-    exportScene.add(placement, camera)
-    if (this.key.intensity > 0) exportScene.add(light)
-    exportScene.add(this.sceneObjects.exportLights())
+    const geometries = new Set<Mesh['geometry']>(), materials = new Set<Material>(), textures = new Set<Texture>()
     try {
+      placement.traverse(node => {
+        if (!(node instanceof Mesh) && !(node instanceof Line)) return
+        const uvw = uvwBakePlans.get(node.geometry)
+        node.geometry = node.geometry.clone(); geometries.add(node.geometry)
+        const cloned = Array.isArray(node.material) ? node.material.map(material => material.clone()) : node.material.clone()
+        node.material = cloned
+        for (const material of Array.isArray(cloned) ? cloned : [cloned]) materials.add(material)
+        if (uvw && cloned instanceof MeshStandardMaterial) {
+          const texture = bakeNativeRestUvwTexture(uvw)
+          textures.add(texture)
+          cloned.map = texture
+          cloned.color.setRGB(1, 1, 1)
+          delete cloned.userData.choronoRestUvw
+          node.geometry.deleteAttribute(NATIVE_REST_UVW_ATTRIBUTE)
+          // Three's BufferGeometry clone borrows userData by reference.
+          node.geometry.userData = { ...node.geometry.userData }
+          delete node.geometry.userData.choronoRestUvwBakeSet
+        }
+      })
+      light.lookAt(this.key.target.position)
+      light.target.position.set(0, 0, -1); light.add(light.target)
+      camera.name = 'Chorono Output'
+      exportScene.add(placement, camera)
+      if (this.key.intensity > 0) exportScene.add(light)
+      exportScene.add(this.sceneObjects.exportLights())
       const { GLTFExporter } = await import('three/addons/exporters/GLTFExporter.js')
       const result = await new GLTFExporter().parseAsync(exportScene, { binary: true, onlyVisible: true, animations: [], includeCustomExtensions: false })
       if (!(result instanceof ArrayBuffer)) throw new Error('3D output exporter did not return a binary GLB.')
       return new Uint8Array(result)
     } finally {
-      geometries.forEach(value => value.dispose()); materials.forEach(value => value.dispose())
+      geometries.forEach(value => value.dispose())
+      materials.forEach(value => value.dispose())
+      textures.forEach(value => value.dispose())
       exportScene.clear()
     }
   }
@@ -460,6 +485,35 @@ export class ModelComposition {
   /** Detach face IDs and evaluated UV triangles without changing selection. */
   textureFaceIds(data: Model3DData, target: ModelTextureSurfaceTarget, options?: Parameters<TextureFaceIdSource['read']>[0]) {
     return this.textureSlot(data, target)?.faces().read(options)
+  }
+
+  /** Resolve the frontmost visible mesh's assignment without taking a
+   * selection dependency. Imported slots retain source revision identity. */
+  pickTextureAssignment(data: Model3DData, x: number, y: number, width: number, height: number): ModelTextureAssignment | null {
+    const hit = this.frontUvHit(x, y, width, height)
+    if (!(hit?.object instanceof Mesh) || hit.faceIndex == null || frozenInHierarchy(hit.object)) return null
+    const objectId: string | undefined = hit.object.userData.choronoPrimitiveId
+    if (objectId) {
+      const object = data.modeling?.objects.find(value => value.id === objectId)
+      if (!object || object.referenceOf) return null
+      const faceId: string | undefined = hit.object.geometry.userData.choronoFaceIds?.[hit.faceIndex]
+      if (!faceId) return null
+      const slotId = evaluatePolyObject(object).faceSlots?.[faceId] ?? 'base'
+      return { kind: 'primitive', objectId, slotId }
+    }
+    const binding = hit.object.userData.choronoMaterialSlots as ModelMeshMaterialSlots | undefined
+    const slot = binding?.slots[hit.face?.materialIndex ?? 0]
+    if (!binding || !slot) return null
+    for (let node: Object3D | null = hit.object; node; node = node.parent) {
+      if (node.userData.choronoNode !== binding.ownerId) continue
+      for (const [instanceId, { pose, source }] of Array.from(this.poses)) {
+        if (pose.getNode(binding.ownerId) === node) return {
+          kind: 'imported', instanceId, revision: source.inventory.revision,
+          nodeId: binding.ownerId, meshId: binding.meshId, slotId: slot.id,
+        }
+      }
+    }
+    return null
   }
 
   /** Pick a visible source face under a client-space point for a categorical mask. */

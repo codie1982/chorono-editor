@@ -14,8 +14,8 @@ function limitGridAxis(settings: Readonly<Record<string, unknown>>, axis: 'colum
 
 /** Use the same unit-aware fields for M02, Array and Line Clone. Object Array
  * adds grid dimensions; Line Clone displays new copies and keeps source index0. */
-export function ModelArrayFields({ settings, measure, profile, countLimit, onChange }: {
-  settings: Readonly<Record<string, unknown>>; measure: ModelMeasurementSettings; profile?: 'array' | 'line'; countLimit?: number
+export function ModelArrayFields({ settings, measure, profile, countLimit, onChange, part }: {
+  settings: Readonly<Record<string, unknown>>; measure: ModelMeasurementSettings; profile?: 'array' | 'line'; countLimit?: number; part?: 'pattern' | 'placement'
   onChange(patch: Readonly<Record<string, unknown>>): void
 }) {
   const isLine = profile === 'line'
@@ -36,7 +36,8 @@ export function ModelArrayFields({ settings, measure, profile, countLimit, onCha
         if (!isLine) return field
         return field.key.startsWith('step') && settings.mode === 'total' ? { ...field, label: field.label.replace('Step', 'Span') } : field
       })
-  return <ModelModifierFields descriptor={{ type: 'array', label: 'Array', category: 'Modeling', fields, addable: true }}
+  return <ModelModifierFields descriptor={{ type: 'array', label: 'Array', category: 'Modeling', addable: true,
+      fields: part ? fields.filter(field => ['pattern', 'count'].includes(field.key) === (part === 'pattern')) : fields }}
     settings={isLine ? { ...settings, count: Number(settings.count) - 1 } : settings} measure={measure}
     onChange={patch => onChange(isLine && typeof patch.count === 'number' ? { ...patch, count: patch.count + 1 } : patch)} />
 }

@@ -1,3 +1,4 @@
+import { evaluatedImportedUvChannels } from '../resources/readModelUvLayouts'
 import { ModelImportedSkinGeometry } from './ModelImportedSkinGeometry'
 import { assertImportedSkinInventory } from '../modeling/organic/importedSkinSource'
 import { Mesh, MeshPhysicalMaterial, MeshStandardMaterial, SRGBColorSpace, TangentSpaceNormalMap, type BufferGeometry, type Material, type Object3D, type Texture } from 'three'
@@ -12,17 +13,19 @@ import type { MaterialTexturePortId } from '../material/materialGraph'
 import { applyPbrSurface, cloneMaterialForPose, pbrAlphaMode } from '../material/pbrSurface'
 import type { ModelMeshMaterialSlots } from '../resources/indexModelMaterialSlots'
 import type { ModelPreparedSource } from '../resources/modelInventory'
-import { assertImportedUvInventory, importedUvChannels } from '../uv/importedUvChannels'
+import { assertImportedUvInventory } from '../uv/importedUvChannels'
 import { MODEL_UV_ATTRIBUTES } from '../uv/modelUvChannels'
 import { assertGraphTextureUv, ModelGraphTextures } from './ModelGraphTextures'
 import { bindModelReprojections, type ModelReprojectedMaps } from './modelReprojectionBinding'
 import { modelBakeTargetKey } from './modelBakeTangents'
-import { bindActiveMeshBakes, bindModelTextureStack, modelBaseColorDocumentReady, modelTextureStackHasOutput, type ModelTextureStackBinding, type ModelTextureStackContext } from '../texture/modelTextureStackBinding'
-import { hasModelMeshBakes } from '../texture/modelTextureSets'
+import { bindActiveMeshBakes, bindModelTextureStack, modelExplicitBaseColorReady, modelTextureStackHasOutput, type ModelTextureStackBinding, type ModelTextureStackContext } from '../texture/modelTextureStackBinding'
+import { explicitModelBaseColorImage, hasModelMeshBakes } from '../texture/modelTextureSets'
 import { usesTextureFaceIds } from '../texture/textureFaceIds'
 import { importedTextureTopology, modelTextureFaceSource } from './modelTextureFaceSource'
 import { ModelPoseUvGeometry } from './ModelPoseUvGeometry'
 import { applySparseTexturePages } from './modelSparseTexturePages'
+import type { ModelUvFaceTarget, ModelUvTexturePreview } from '../inspection/types'
+import { applyModelUvTexturePreview, modelUvTexturePreviewSet } from './modelUvTexturePreview'
 
 interface MaterialCopy { material: Material; baseline?: MeshStandardMaterial; reservation?: ResourceReservation }
 interface MeshBinding { mesh: Mesh; geometry: BufferGeometry; originals: readonly Material[]; wasArray: boolean; binding?: ModelMeshMaterialSlots }
@@ -37,6 +40,8 @@ interface PreparedMaterial {
   deriveTangents: boolean
   explicitTangents: boolean
   bakedNormal: boolean
+  uvPreview?: Texture
+  uvPreviewTile?: number
 }
 
 /** Owns pose materials, sampled textures and derived UV geometry. Equivalent
@@ -61,7 +66,8 @@ export class ModelPoseMaterials {
 
   /** Apply one absolute sample. Stage variant materials and derived geometry
    * before switching mesh references, so original imports stay immutable. */
-  sample(instance?: ModelContentInstance, instanceId = 'primary', stacks?: ModelTextureStackContext, rest?: { nodeId: string; meshId?: string }): void {
+  sample(instance?: ModelContentInstance, instanceId = 'primary', stacks?: ModelTextureStackContext,
+    rest?: Pick<ModelUvFaceTarget, 'nodeId' | 'meshId'>, uvTexturePreview?: ModelUvTexturePreview): void {
     if (instance?.meshSkins) assertImportedSkinInventory(instance, this.source.inventory)
     if (instance?.materialBindings) assertImportedMaterialBindings(instance, this.source.inventory)
     if (instance?.meshUvs || instance?.materialUvBindings) assertImportedUvInventory(instance, this.source.inventory)
@@ -73,8 +79,8 @@ export class ModelPoseMaterials {
       const updates = this.meshes.map(({ mesh, geometry, originals, wasArray, binding }) => {
         const descriptor = binding && this.source.inventory.uvMeshes?.[binding.ownerId]?.find(mesh => mesh.id === binding.meshId)
         const authored = binding && instance?.meshUvs?.[binding.ownerId]?.[binding.meshId]
-        const channels = descriptor ? importedUvChannels(descriptor, authored) : []
-        const changes = authored?.channels.filter(channel => channel.set !== channel.sourceSet || Object.keys(channel.points).length || Object.keys(channel.corners ?? {}).length) ?? []
+        const channels = descriptor ? evaluatedImportedUvChannels(geometry, descriptor, authored) : []
+        const changes = authored ? channels.filter(channel => channel.set !== channel.sourceSet || Object.keys(channel.points).length || Object.keys(channel.corners ?? {}).length) : []
         const requests = originals.map((original, i) => {
           const slot = binding?.slots[i]
           const originalId: string = original.userData.choronoMaterial ?? ''
@@ -96,12 +102,12 @@ export class ModelPoseMaterials {
           const owned = binding && slot ? stacks?.setFor({
             kind: 'imported', instanceId, revision: this.source.inventory.revision, nodeId: binding.ownerId, meshId: binding.meshId, slotId: slot.id,
           }) : undefined
-          const set = !selected.graph || hasModelMeshBakes(owned) || owned?.reprojections?.length || owned?.baseColorDocument ? owned : undefined
+          const set = !selected.graph || hasModelMeshBakes(owned) || owned?.reprojections?.length || explicitModelBaseColorImage(owned) ? owned : undefined
           const stack = set && stacks ? bindModelTextureStack(set, channels, stacks.image, stacks.requireImage, stacks.sampling) : undefined
           const graph = selected.graph ?? evaluateMaterialTextureGraph(selected.surface?.graph, selected.uniform,
             port => modelTextureStackHasOutput(stack, port)).output
           return { original, originalId, id, sets, channels, surface: selected.surface,
-            stack: stack && (set?.baseColorDocument || set?.reprojections?.length || hasModelMeshBakes(set) || Object.values(graph).some(materialTextureUsesLayerStack)) ? stack : undefined, graph }
+            stack: stack && (explicitModelBaseColorImage(set) || set?.reprojections?.length || hasModelMeshBakes(set) || Object.values(graph).some(materialTextureUsesLayerStack)) ? stack : undefined, graph }
         })
         const deriveTangents = geometry.hasAttribute('tangent') && requests.some(({ surface, graph, sets }) => {
           if (graph.normalMap) return true
@@ -110,6 +116,11 @@ export class ModelPoseMaterials {
             || changes.some(channel => channel.set === (sets.normalMap ?? normal.channel)))
         })
         const evaluatedGeometry = this.geometries.resolve(geometry, changes, deriveTangents)
+        const previewSet = binding && modelUvTexturePreviewSet(uvTexturePreview, {
+          instanceId, nodeId: binding.ownerId, meshId: binding.meshId,
+        }, channels, evaluatedGeometry)
+        const uvPreview = uvTexturePreview && previewSet !== undefined
+          ? this.graphTextures.resolveUvTexturePreview(uvTexturePreview, previewSet) : undefined
         const bakedStacks = requests.map(({ stack, surface }) => stack && hasModelMeshBakes(stack.set) && surface
           ? bindActiveMeshBakes(stack, modelBakeTargetKey(evaluatedGeometry, stack.uvSet)) : stack)
         const transfers = requests.map(({ channels, stack }) => bindModelReprojections(evaluatedGeometry, channels, stack))
@@ -118,15 +129,15 @@ export class ModelPoseMaterials {
           const stack = bakedStacks[materialIndex]
           const transfer = transfers[materialIndex]
           const bakedNormal = !!(stack?.activeBakes?.normalMap?.length || transfer?.normalMap)
-          const baseColor = modelBaseColorDocumentReady(stack)
+          const baseColor = modelExplicitBaseColorReady(stack)
           const output: SampledMaps = {
             ...graph,
             ...(bakedNormal && { normalMap: { layerStack: 'normalMap' } }),
             ...(stack?.activeBakes?.aoMap?.length && { aoMap: { layerStack: 'aoMap' } }),
             ...(baseColor && { map: { layerStack: 'map' } }),
           }
-          const variant = deriveTangents || explicitTangents || !!stack || Object.keys(sets).length > 0
-          const key = variant ? JSON.stringify([id, deriveTangents, explicitTangents, sets, stack?.set.id]) : id
+          const variant = deriveTangents || explicitTangents || !!stack || !!uvPreview || Object.keys(sets).length > 0
+          const key = variant ? JSON.stringify([id, deriveTangents, explicitTangents, sets, stack?.set.id, uvPreview?.channel]) : id
           const byId = next.get(original) ?? new Map<string, MaterialCopy>()
           const existing = byId.get(key)
           if (existing) return existing.material
@@ -139,7 +150,8 @@ export class ModelPoseMaterials {
               stack.set.assignment.slotId, wasArray ? materialIndex : undefined),
           } : stack
           const textures = this.prepareTextures(surface, output, sets, boundStack, transfer, !!surface && pbrAlphaMode(surface, copy.baseline) === 'mask')
-          prepared.set(copy.material, { copy, surface, graph: output, textures, deriveTangents, explicitTangents, bakedNormal })
+          prepared.set(copy.material, { copy, surface, graph: output, textures, deriveTangents, explicitTangents, bakedNormal,
+            uvPreview, uvPreviewTile: uvTexturePreview?.tile })
           byId.set(key, copy)
           next.set(original, byId)
           return copy.material
@@ -220,8 +232,9 @@ export class ModelPoseMaterials {
 
   /** Publish a validated variant after all resources and mesh attributes
    * have passed staging, preserving the original pose on allocation failure. */
-  private applyCopy({ copy, surface, graph, textures, deriveTangents, explicitTangents, bakedNormal }: PreparedMaterial): void {
+  private applyCopy({ copy, surface, graph, textures, deriveTangents, explicitTangents, bakedNormal, uvPreview, uvPreviewTile }: PreparedMaterial): void {
     const { material, baseline } = copy
+    applyModelUvTexturePreview(material, uvPreview, uvPreviewTile)
     if (!surface || !(material instanceof MeshStandardMaterial)) return
     applyPbrSurface(material, surface, baseline)
     material.userData.choronoTextureGraph = Object.keys(graph).length > 0

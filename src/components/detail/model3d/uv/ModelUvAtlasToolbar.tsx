@@ -1,0 +1,65 @@
+'use client'
+
+import type { UvComponentMode } from '@/lib/model3d/uv/uvTopology'
+import { ModelUvAction } from './ModelUvAction'
+import type { ModelUvAtlasActions } from './useModelUvAtlasActions'
+import styles from './ModelUvAtlasToolbar.module.css'
+
+export type UvAtlasTool = 'select' | 'box' | 'move' | 'rotate'
+
+const components = [
+  { mode: 'point', label: 'Vertex', icon: 'point', hint: 'Select individual UV vertices.' },
+  { mode: 'edge', label: 'Edge', icon: 'edge', hint: 'Select UV edges and seam boundaries.' },
+  { mode: 'face', label: 'Face', icon: 'face', hint: 'Select the UV representation of a model face.' },
+  { mode: 'island', label: 'Island', icon: 'island', hint: 'Select a connected UV island.' },
+] as const
+
+const tools = [
+  { id: 'select', label: 'Select UVs', icon: 'select', hint: 'Pick a UV component.' },
+  { id: 'box', label: 'Box select UV', icon: 'marquee', hint: 'Drag a rectangle around UV components.' },
+  { id: 'move', label: 'Move UVs', icon: 'move', hint: 'Drag selected UV components to a new position.' },
+  { id: 'rotate', label: 'Rotate UVs', icon: 'rotate', hint: 'Drag around the center of the UV selection.' },
+] as const
+
+/** Put the component modes and direct editing actions on the atlas, using
+ * the same selection, pin settings and preview commands as the inspector. */
+export function ModelUvAtlasToolbar({ mode, onMode, tool, onTool, actions, live, onLive, disabled, canSelect, canClear, onClear }: {
+  mode: UvComponentMode
+  onMode(mode: UvComponentMode): void
+  tool: UvAtlasTool
+  onTool(tool: UvAtlasTool): void
+  actions: ModelUvAtlasActions
+  live: boolean
+  onLive(): void
+  disabled: boolean
+  canSelect: boolean
+  canClear: boolean
+  onClear(): void
+}) {
+  return <div role="toolbar" aria-label="UV Layout tools" className={styles.toolbar}>
+    <div role="group" aria-label="UV selection modes" className={styles.group}>
+      {components.map(({ mode: value, label, icon, hint }) => <ModelUvAction key={value} label={label} icon={icon} hint={hint}
+        aria-pressed={mode === value} disabled={disabled || !canSelect} onClick={() => { if (mode !== value) onMode(value) }} />)}
+    </div>
+    <div role="group" aria-label="UV transform tools" className={styles.group}>
+      {tools.map(({ id, label, icon, hint }) => <ModelUvAction key={id} label={label} icon={icon} hint={hint}
+        aria-pressed={tool === id} disabled={disabled || !canSelect} onClick={() => onTool(tool === id ? 'select' : id)} />)}
+      <ModelUvAction label="Clear UV selection" icon="clearSelection" hint="Deselect components in the linked UV views."
+        disabled={disabled || !canClear} onClick={onClear} />
+    </div>
+    <div role="group" aria-label="UV pins and joins" className={styles.group}>
+      <ModelUvAction label="Pin selected UVs" icon="pin" hint="Pin selected vertices using the active constraint and weight."
+        disabled={disabled || !actions.canPin} onClick={() => actions.pin()} />
+      <ModelUvAction label="Unpin selected UVs" icon="unpin" hint="Remove pin constraints from selected vertices."
+        disabled={disabled || !actions.canUnpin} onClick={() => actions.pin(true)} />
+      <ModelUvAction label="Live Unwrap" icon="refresh" hint="Drag pin targets to unwrap their UV islands interactively."
+        aria-pressed={live} disabled={!actions.canToggleLive} onClick={onLive} />
+      <ModelUvAction label="Cut UV" icon="cut" hint="Split UVs along the selected two-sided edges."
+        disabled={disabled || !actions.canCut} onClick={actions.cut} />
+      <ModelUvAction label="Preview Stitch" icon="link" hint="Align matching seams using the UV Join settings."
+        disabled={disabled || !actions.canStitch} onClick={actions.stitch} />
+      <ModelUvAction label="Preview Weld" icon="weld" hint="Join the selected matching UV vertices or seams."
+        disabled={disabled || !actions.canWeld} onClick={actions.weld} />
+    </div>
+  </div>
+}

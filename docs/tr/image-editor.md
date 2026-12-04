@@ -328,7 +328,62 @@ bağlamıdır. İkinci bir katman/boyama motoru veya ayrı texture asset türü
 oluşturulmaz. Bir doku birden fazla modelde kullanılabildiğinden, kaynak belgeye
 tek bir `modelId` veya `isModelTexture` bayrağı eklenmez. Materyal bağlantısı
 tüketiciye aittir; editör açılırken seçili kullanım bağlamı ayrıca taşınır.
-Bu bölüm hedef davranışı tanımlar; henüz mevcut arayüz yeteneği değildir.
+v0.6.0’da 3D şeridindeki **UVW Map**, **UV Layout** (`⌘2`) ve
+**Texture Edit** (`⌘3`) görünümlerini açar. Her iki görünümün panel düzeni ve
+viewport tercihleri kendi profilinden yüklenir. Ana **Texture Edit** girişi
+bağımsız proje görsellerini açar.
+
+- **UV Layout → Textures → Edit** ve **UVW Map → Texture Edit → UV-linked textures**
+  aynı katmanlı doku düzenleyicisini açar. Etkin atlas kanalı ve karo bağlantıyı
+  belirler. 3D önizleme, seçili mesh’in o karoyu örnekleyen yüzeylerine fırça
+  sonucunu canlı yansıtır. UV çizgileri yardımcı katmandır.
+- Önizleme etkin viewport kamerasından başlar. Sürükleme orbit, Shift veya orta
+  tuşla sürükleme pan ve tekerlek zoom yapar. Reset view açılış kamerasına döner.
+- Texture Edit'in **3D Preview** paneli bir sekme olarak sürüklenebilir.
+  **Open 3D Preview in Window** ayrı bir masaüstü penceresi açar. **Dock panel**
+  paneli kayıtlı yerine getirir. **Dock as tab…** ile **Image viewport** veya
+  **Inspector** grubuna eklenir. Kamera ve boyama taslağı panel yerleşiminden ayrıdır.
+- **Add texture… → Create Texture** etkin UV karosunun ölçülerinde bir taslak
+  açar. **Asset Library…** projedeki görüntüyü karoya bağlar. **Import Image…**
+  yerel görüntüler ekler. Yeni doku ve atlas bağı **Apply texture copy** ile
+  tek sahne taslak adımında yayınlanır.
+- **Material → Base Color image → Asset Library…** seçili materyal yuvasına
+  statik bir proje görüntüsü bağlar. **Import Image…**, yerel görüntüyü alıp
+  aynı adımda yuvaya bağlar. Kütüphaneden 3D Viewport'a sürükleme,
+  imleç altındaki görünür yüzeyin materyal yuvasını hedefler. Bağ görüntü
+  varlığını paylaşabilir. **Edit Texture**, düzenlemeyi bu yuvaya özel bir
+  kopya olarak uygular. Yüzey eşlemesi 1001 karosunu kullanır.
+- Atlas dokusunda Apply, düzenlenebilir bir kopyayı hedef karo bağlantısına
+  tek bir 3D taslak Undo adımında yazar. Material Texture Set içinden açılan
+  Base Color belgesi, kendi materyal slotunun bağlantısını aynı kayıt akışıyla
+  günceller. Her iki işlemde proje kaynağı **Apply & return** ile uygulanır.
+- Atlas önizlemesinin geçici örnekleyicisi editöre aittir. Inspector, Timeline,
+  Wire Parameters, State Machine, MCP ve SceneAPI için yeni alan veya işlem
+  eklenmez. Player ve export mevcut materyal ve Texture Set kaynaklarını
+  kullanır. Atlas bağlantısı ve yeni düzenlenebilir görüntü normal taşınabilir
+  proje kaydıyla geri açılır.
+
+Önizleme, UV atlasıyla aynı `uvTileOrigin` hesabını kullanır. Örneğin 1013
+karosunun başlangıcı U=2, V=1'dir. Render adaptörü glTF’nin aşağı yönlü V
+koordinatını atlasın yukarı yönlü V koordinatına çevirir ve bu karonun içindeki
+pikselleri canlı tuvalden okur. Diğer karolar mevcut materyali örnekler.
+[3D Teknik El Kitabı, §10.7–10.8 ve §11.1](references/chorono-3d-teknik-el-kitabi-v1.pdf)
+
+**UV Layout araçları.** Face, Vertex ve Edge seçimi ile Move ve Rotate
+atlasın araç çubuğundan kullanılabilir. Sync Selection açıkken 3D yüzey
+seçimi UV karşılığını, atlas seçimi model karşılığını vurgular. Inspector
+tek yüzeyde Face ID, çoklu seçimde adet gösterir. Pin, Cut, Stitch ve Weld
+aynı mesh ve kanal kapsamına bağlıdır.
+
+**Projeksiyon ve içe aktarılan mesh.** Project, 3D Viewport'ta görünen
+gizmo çerçevesinden etkin UV kanalına önizleme üretir. Apply tek taslak
+Undo adımıdır. Modifiers içindeki UVW Map, eşleme ve gizmo ayarlarını
+portable projede saklar. Bir glTF mesh'i için bu profil mevcut UV
+özniteliğini ve en fazla 8.192 vertex ile 8.192 üçgeni kullanır. Gizmo
+hareketleri modelin kaynak koordinatlarına göre saklanır. Real-world size
+ve üç bileşenli XYZ checker native mesh profilinde sunulur.
+
+Aşağıdaki geliştirme hedefleri, mevcut girişlere ek olarak planlanan davranışları açıklar.
 
 | Bağlam | Çalışma alanı | Kaynak ve tüketici |
 | --- | --- | --- |

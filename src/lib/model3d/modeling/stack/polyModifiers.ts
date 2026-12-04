@@ -1,3 +1,4 @@
+import { UvMapModifier, defaultUvMapSettings } from './UvMapModifier'
 import { SkinModifier } from './SkinModifier'
 import { createNativeSkin } from '../organic/nativeSkinBinding'
 import { BendModifier, defaultBendSettings } from './BendModifier'
@@ -37,6 +38,8 @@ export const polyModifierRegistry = new ModifierRegistry<PolyStage, PolyStackCon
 
   .register({ descriptor: new ArrayModifier({ id: 'descriptor', type: 'array', version: 1, enabled: true, settings: {} }).descriptor,
     create: record => new ArrayModifier(record), defaults: () => ({ ...defaultArraySettings }) })
+  .register({ descriptor: new UvMapModifier({ id: 'descriptor', type: 'uvwMap', version: 1, enabled: true, settings: {} }).descriptor,
+    create: record => new UvMapModifier(record), defaults: input => ({ ...defaultUvMapSettings(input) }) })
 
 
 for (const type of ['splineExtrude', 'sweep', 'lathe'] as const) polyModifierRegistry.register({

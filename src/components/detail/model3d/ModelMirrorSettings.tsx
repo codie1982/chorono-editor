@@ -11,13 +11,14 @@ const button = 'min-h-7 rounded border border-slate-600 px-2 hover:bg-slate-700 
 /** Native M01 controls use the shared preview lease. Explicit clipping capture
  * stores input boundary IDs once; later position edits cannot cross the plane.
  * Plane/threshold UI uses scene units, portable source always uses metres. */
-export function ModelMirrorSettings({ object, id, settings, measure, tool, onChange }: {
+export function ModelMirrorSettings({ object, id, settings, measure, tool, onChange, part }: {
   object: PrimitiveObject; id: string; settings: Readonly<Record<string, unknown>>; measure: ReturnType<typeof modelMeasurement>
-  tool: ReturnType<typeof usePolyStackEditor>; onChange: (patch: Readonly<Record<string, unknown>>) => void
+  tool: ReturnType<typeof usePolyStackEditor>; part?: 'plane' | 'seam'; onChange: (patch: Readonly<Record<string, unknown>>) => void
 }) {
   const value = settings as MirrorSettings, axes = value.axes ?? ['x'], flipped = value.flipAxes ?? []
   return <>
     <p>Local axis planes · boundary-only merge · UV seams retained</p>
+    {part !== 'seam' && <>
     {mirrorAxes.map(axis => <div key={axis} className="space-y-1">
       <label className="flex gap-2"><input type="checkbox" aria-label={`Mirror axis ${axis.toUpperCase()}`} checked={axes.includes(axis)} disabled={axes.length === 1 && axes.includes(axis)}
         onChange={event => onChange({ axes: mirrorAxes.filter(a => a === axis ? event.target.checked : axes.includes(a)) })} />Axis {axis.toUpperCase()}</label>
@@ -29,6 +30,8 @@ export function ModelMirrorSettings({ object, id, settings, measure, tool, onCha
       </>}
     </div>)}
     <label className="flex gap-2"><input type="checkbox" checked={value.bisect ?? false} onChange={event => onChange({ bisect: event.target.checked })} />Bisect input</label>
+    </>}
+    {part !== 'plane' && <>
     <label className="flex gap-2"><input type="checkbox" checked={value.merge ?? false} onChange={event => onChange({ merge: event.target.checked })} />Merge boundary seam</label>
     <ModelNumber label={`Merge threshold (${measure.unit})`} value={fromModelMeters(value.mergeThreshold ?? 1e-5, measure)} step={.001}
       onChange={v => onChange({ mergeThreshold: toModelMeters(v, measure) })} />
@@ -42,5 +45,6 @@ export function ModelMirrorSettings({ object, id, settings, measure, tool, onCha
       }}>Capture clipping seam</button>
       <button type="button" className={button} disabled={tool.active || !value.clipping} onClick={() => tool.execute({ kind: 'update', id, settings: { clipping: null } })}>Clear clipping</button>
     </div>
+    </>}
   </>
 }

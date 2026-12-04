@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type KeyboardEventHandler, type ReactNode } from 'react'
 import type { EditorStateReturn } from '@/app/hooks/useEditorState'
 import type { ItemDetailSession } from '@/lib/editor/detail'
 import { DesktopMenuSlot, editorMenuAction } from '@/components/desktop/DesktopMenuBar'
@@ -14,10 +14,11 @@ const button = detailButton
  * draft; this shell owns Back/Cancel confirmation and the single atomic main
  * commit. No source history or camera state leaks across editor contexts.
  */
-export function DetailWorkspaceShell({ session, main, draft, dirty, draftError, clipMode = false, focus: controlledFocus, onFocusChange, onEscape, onClose, onApplied, children, desktop, editSections = [], fileSections = [] }: {
+export function DetailWorkspaceShell({ session, main, draft, dirty, draftError, clipMode = false, focus: controlledFocus, onFocusChange, onShortcut, onEscape, onClose, onApplied, children, desktop, editSections = [], fileSections = [] }: {
   session: ItemDetailSession; main: EditorStateReturn; draft: EditorStateReturn; dirty: boolean; desktop?: boolean
   draftError?: string | null; clipMode?: boolean; focus?: boolean; onFocusChange?(focused: boolean): void;
   /** Return true after consuming Escape for a nested view-only mode. */
+  onShortcut?: KeyboardEventHandler<HTMLElement>
   onEscape?(): boolean; onClose(): void; onApplied?(): void; children: ReactNode; editSections?: readonly ToolbarMenuSection[]; fileSections?: readonly ToolbarMenuSection[]
 }) {
   const [error, setError] = useState<string | null>(null), [confirmExit, setConfirmExit] = useState(false), [localFocus, setLocalFocus] = useState(false)
@@ -46,7 +47,7 @@ export function DetailWorkspaceShell({ session, main, draft, dirty, draftError, 
     changed ? setConfirmExit(true) : onClose()
   }
   return <section aria-label="Item detail editor" data-panel="itemDetail" className={`${styles.workspace} ${focus ? styles.focus : ''}`}
-    onKeyDown={event => {
+    onKeyDownCapture={onShortcut} onKeyDown={event => {
       // Detail owns source shortcuts while main dispatch is suspended. Native
       // text inputs retain their browser Undo. Escape never discards a draft.
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z' && !['INPUT', 'TEXTAREA', 'SELECT'].includes((event.target as HTMLElement).tagName)) {

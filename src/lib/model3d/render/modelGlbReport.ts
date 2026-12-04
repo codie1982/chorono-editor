@@ -1,3 +1,4 @@
+import { planNativeRestUvwBake, type NativeRestUvwBakePlan } from './nativeRestUvwBake'
 import type { Model3DData } from '../types'
 import { resolvePrimitiveReference } from '../modeling/poly/primitiveReference'
 import { nativeSkinRecord } from '../modeling/organic/nativeRigState'
@@ -57,8 +58,8 @@ function metalRoughIssue(material: MeshStandardMaterial): GlbMaterialEntry | und
 /** Examine only visible mesh draw ranges, grouping shared material instances.
  * Borrow the evaluated Three scene without exporting or allocating image
  * copies. The report contains only strings and numbers and outlives the pose. */
-export function inspectGlbMaterials(root: Object3D): Pick<ModelGlbReport, 'materials' | 'blockers'> {
-  const uses = new Map<Material, { count: number; convertNormal: boolean }>()
+export function inspectGlbMaterials(root: Object3D, uvwBakePlans?: Map<BufferGeometry, NativeRestUvwBakePlan>): Pick<ModelGlbReport, 'materials' | 'blockers'> {
+  const uses = new Map<Material, { count: number; convertNormal: boolean; uvw?: ReturnType<typeof planNativeRestUvwBake> }>()
   root.traverseVisible(node => {
     if (!(node instanceof Mesh)) return
     const geometry: BufferGeometry = node.geometry
@@ -66,10 +67,13 @@ export function inspectGlbMaterials(root: Object3D): Pick<ModelGlbReport, 'mater
     const materials = Array.isArray(bound)
       ? new Set(geometry.groups.filter(group => group.count > 0).map(group => bound[group.materialIndex ?? 0]))
       : new Set([bound])
+    const checker = Array.from(materials).some(material => material?.userData.choronoRestUvw) ? planNativeRestUvwBake(node) : undefined
+    if (checker && 'plan' in checker) uvwBakePlans?.set(geometry, checker.plan)
     for (const material of Array.from(materials)) {
       if (!material) continue
       const usage = uses.get(material) ?? { count: 0, convertNormal: false }
       usage.count++
+      if (checker && material.userData.choronoRestUvw && (!usage.uvw || 'reason' in checker)) usage.uvw = checker
       if (material instanceof MeshStandardMaterial && material.normalMap) {
         // Match GLTFExporter’s tangent-dependent sign conversion on the actual geometry.
         usage.convertNormal ||= material.normalScale.x < 0
@@ -80,7 +84,7 @@ export function inspectGlbMaterials(root: Object3D): Pick<ModelGlbReport, 'mater
   })
   const materials = Array.from(uses, ([material, usage], index) => ({
     name: material.name || `Material ${index + 1}`, meshCount: usage.count,
-    entries: materialEntries(material, usage.convertNormal),
+    entries: materialEntries(material, usage.convertNormal, usage.uvw),
   }))
   const blockers = materials.flatMap(report => report.entries.flatMap(entry =>
     entry.status === 'needs-bake' ? [`${report.name} · ${entry.feature}. ${entry.detail}`] : []))
@@ -89,7 +93,7 @@ export function inspectGlbMaterials(root: Object3D): Pick<ModelGlbReport, 'mater
 
 /** Describe the supported core PBR surface, bound texture paths and known
  * export conversions. Custom shader programs have no GLB material mapping. */
-function materialEntries(material: Material, convertNormal: boolean): GlbMaterialEntry[] {
+function materialEntries(material: Material, convertNormal: boolean, uvw?: ReturnType<typeof planNativeRestUvwBake>): GlbMaterialEntry[] {
   if (!(material instanceof MeshStandardMaterial)) {
     if (material instanceof MeshBasicMaterial)
       return [{ feature: 'Unlit surface', status: 'native', detail: 'KHR_materials_unlit' }]
@@ -103,6 +107,9 @@ function materialEntries(material: Material, convertNormal: boolean): GlbMateria
   const alpha = material.transparent ? 'Blend' : material.alphaTest > 0 ? `Mask (${material.alphaTest})` : 'Opaque'
   const entries: GlbMaterialEntry[] = [{ feature: 'PBR surface', status: 'native',
     detail: [`Metallic / roughness · ${alpha}`, ...extensions].join(' · ') }]
+  if (uvw) entries.push('plan' in uvw ? { feature: 'XYZ to UVW', status: 'baked',
+    detail: `GLB bakes the rest-space checker to ${uvw.plan.size} × ${uvw.plan.size} Base Color on UV${uvw.plan.uvSet}.` }
+    : { feature: 'XYZ to UVW', status: 'needs-bake', detail: uvw.reason })
   for (const [slot, label] of MODEL_TEXTURE_INPUTS) {
     const texture = material[slot]
     if (!texture) continue

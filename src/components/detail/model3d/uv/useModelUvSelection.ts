@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { combineLayerSelection, createLayerSelection } from '@/lib/selection/layerSelection'
 import type { SelectionMode } from '@/lib/selection/selectionGesture'
-import { uvComponentFaces, uvComponentIds, type UvComponentMode, type UvTopology } from '@/lib/model3d/uv/uvTopology'
+import { uvComponentFaces, type UvComponentMode, type UvTopology } from '@/lib/model3d/uv/uvTopology'
 
 type Surface = 'atlas' | 'viewport'
 interface ScopedSelection {
@@ -22,7 +22,6 @@ export function useModelUvSelection(scope: string, topology?: UvTopology) {
   const active = state.scope === scope ? state : { ...empty, scope }
   const { mode, atlas } = active
   const viewport = sync ? atlas : active.viewport
-  const ids = useMemo(() => topology ? uvComponentIds(topology, mode) : [], [topology, mode])
   const atlasFaces = useMemo(() => topology ? uvComponentFaces(topology, mode, atlas) : new Set<string>(), [topology, mode, atlas])
   useEffect(() => { setState(current => current.scope === scope ? current : { ...empty, scope }) }, [scope])
   const previous = useRef({ scope, topology })
@@ -68,7 +67,7 @@ export function useModelUvSelection(scope: string, topology?: UvTopology) {
     })
   }
   return {
-    mode, sync, atlas, viewport, atlasFaces, ids, select,
+    mode, sync, atlas, viewport, atlasFaces, select,
     changeMode: (mode: UvComponentMode) => setState({ ...empty, scope, mode }),
     selectFaces: (ids: readonly string[]) => setState({ ...empty, scope, mode: 'face', atlas: ids, viewport: ids }),
     setSync: (value: boolean) => {

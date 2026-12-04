@@ -36,7 +36,7 @@ export function ModelViewportTools({ tool, tools, onChange, children, vertical, 
 }
 
 /** Stroke glyphs inherit the dark toolbar's active and hover colors. */
-function ModelToolIcon({ kind }: { kind: ModelViewportTool | 'frame' }) {
+export function ModelToolIcon({ kind }: { kind: ModelViewportTool | 'frame' }) {
   const common = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const }
   return <svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" {...common}>
     {kind === 'select' ? <path d="M4 2v15l4-4 3.5 5 2-1.3-3.4-5L16 10 4 2Z" />

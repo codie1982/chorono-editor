@@ -32,6 +32,8 @@ export interface ModelTextureSet {
   readonly resolution: UvPoint
   /** Explicit model-bound editable image for Base Color tile 1001. */
   readonly baseColorDocument?: string
+  /** Explicit assignment-local static image for Base Color tile 1001. */
+  readonly baseColorAsset?: string
   readonly images: Readonly<Partial<Record<MaterialTexturePortId, string>>>
   readonly reprojections?: readonly TextureReprojectionRecord[]
   readonly aoBakes?: readonly AoBakeRecord[]
@@ -75,6 +77,7 @@ export function modelTextureAssetIds(data?: Model3DData, includeUvTextures = tru
   for (const set of data?.textureSets?.sets ?? []) {
     for (const id of Object.values(set.images)) ids.add(id)
     if (set.baseColorDocument) ids.add(set.baseColorDocument)
+    if (set.baseColorAsset) ids.add(set.baseColorAsset)
     for (const bake of set.normalBakes ?? []) ids.add(bake.assetId)
     for (const bake of set.aoBakes ?? []) ids.add(bake.assetId)
     for (const record of set.reprojections ?? []) ids.add(record.assetId)
@@ -91,6 +94,7 @@ export function remapModelTextureImages(data: Model3DData, ids: ReadonlyMap<stri
   const remap = <T extends MeshBakeRecord | TextureReprojectionRecord>(record: T): T => ({ ...record, assetId: ids.get(record.assetId) ?? record.assetId })
   return { ...mappedUv, textureSets: { ...source, sets: source.sets.map(set => ({
     ...set, ...(set.baseColorDocument && { baseColorDocument: ids.get(set.baseColorDocument) ?? set.baseColorDocument }),
+    ...(set.baseColorAsset && { baseColorAsset: ids.get(set.baseColorAsset) ?? set.baseColorAsset }),
     ...(set.normalBakes && { normalBakes: set.normalBakes.map(remap) }),
     ...(set.reprojections && { reprojections: set.reprojections.map(remap) }),
     ...(set.aoBakes && { aoBakes: set.aoBakes.map(remap) }),
@@ -106,10 +110,13 @@ export function assertModelTextureImages(data: Model3DData | undefined, assets: 
   if (ids.some(id => !images.has(id)))
     throw new Error('A model texture refers to a missing project image.')
   for (const set of data?.textureSets?.sets ?? []) {
-    if (!set.baseColorDocument) continue
-    const asset = assets.find(value => value.id === set.baseColorDocument)
-    if (asset?.editableImage?.frames?.length !== 1)
+    const image = explicitModelBaseColorImage(set)
+    if (!image) continue
+    const asset = assets.find(value => value.id === image)
+    if (set.baseColorDocument && asset?.editableImage?.frames?.length !== 1)
       throw new Error('A Base Color document must refer to an editable single-frame image.')
+    if (set.baseColorAsset && asset?.editableImage && asset.editableImage.frames.length !== 1)
+      throw new Error('A Base Color image must be static.')
   }
 }
 
@@ -161,8 +168,9 @@ export function assertModelTextureSets(data: Model3DData): void {
         : object.uv ? object.uv.channels.some(channel => channel.id === set.uvChannelId) : set.uvChannelId === DEFAULT_PRIMITIVE_UV_ID
       if (!valid) throw new Error('The Texture Set UV channel is missing from its primitive.')
     }
-    if (set.baseColorDocument !== undefined && (typeof set.baseColorDocument !== 'string' || !set.baseColorDocument || set.baseColorDocument.length > 160))
-      throw new Error('Invalid model Base Color document reference.')
+    if (set.baseColorDocument !== undefined && set.baseColorAsset !== undefined
+      || [set.baseColorDocument, set.baseColorAsset].some(id => id !== undefined && (typeof id !== 'string' || !id || id.length > 160)))
+      throw new Error('Invalid model Base Color source reference.')
     assertMeshBakeRecords(set.normalBakes, 'normal')
     assertMeshBakeRecords(set.aoBakes, 'ao')
     assertReprojectionRecords(set.reprojections)
@@ -201,7 +209,28 @@ export function assertTextureSetInventory(data: Model3DData, set: ModelTextureSe
 }
 
 
-/** Resolve the document-owned Base Color source before a legacy map link. */
+/** Resolve an assignment-local Base Color override. Legacy Layer Stack
+ * inputs still enter through their authored material graph connection. */
+export function explicitModelBaseColorImage(set?: ModelTextureSet): string | undefined {
+  return set?.baseColorDocument ?? set?.baseColorAsset
+}
+
+/** Resolve the assignment image before a legacy Layer Stack map link. */
 export function modelTextureInputImage(set: ModelTextureSet, port: MaterialTexturePortId): string | undefined {
-  return port === 'map' ? set.baseColorDocument ?? set.images.map : set.images[port]
+  return port === 'map' ? explicitModelBaseColorImage(set) ?? set.images.map : set.images[port]
+}
+
+/** Replace an exact assignment's Base Color independently of other PBR ports.
+ * Published image documents arm the re-edit path; static images remain
+ * original shared project assets. A previous map reprojection is stale. */
+export function withModelBaseColorImage(set: ModelTextureSet, image?: Pick<Asset, 'id' | 'type' | 'editableImage'>): ModelTextureSet {
+  if (image && (image.type !== 'image' || image.editableImage && image.editableImage.frames.length !== 1))
+    throw new Error('Choose a static image for Base Color.')
+  const document = image?.editableImage ? image.id : undefined
+  const asset = image && !document ? image.id : undefined
+  if (!set.images.map && set.baseColorDocument === document && set.baseColorAsset === asset) return set
+  const images = { ...set.images }
+  delete images.map
+  return { ...set, images, baseColorDocument: document, baseColorAsset: asset,
+    reprojections: set.reprojections?.filter(record => record.port !== 'map') }
 }

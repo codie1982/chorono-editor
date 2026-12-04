@@ -62,7 +62,7 @@
 .modelInspectorSection[open] > summary { margin-bottom:8px; }
 .modelWorkspaceChooser:focus-visible, .modelInspectorTabs button:focus-visible, .modelInspectorSection > summary:focus-visible { outline:2px solid var(--desktop-focus, #38bdf8); outline-offset:-2px; }
 @media(max-width:899px) {
-  .modelHeaderNavigation .workspaceTab, .modelInlineNavigation .workspaceTab { display:none; }
+  .modelHeaderNavigation > .workspaceTab, .modelInlineNavigation > .workspaceTab { display:none; }
   .modelWorkspaceChooser { display:block; }
 }
 
@@ -84,3 +84,7 @@
 .modelEditingToolbar :is(.modelHeaderTools > div > button,.modelHeaderTools summary,.modelCommandGroup button,.modelToolbarDock button):hover:not(:disabled) { border-color:var(--desktop-focus,#84c1ff); }
 .modelEditingToolbar :is(button[aria-expanded='true'],summary[data-enabled='true']) { background:var(--desktop-accent,#1e55d6); border-color:var(--desktop-focus,#84c1ff); }
 .modelEditingToolbar :is(button,summary):focus-visible { outline:2px solid var(--desktop-focus,#84c1ff); outline-offset:2px; }
+.modelWorkspaceSurface { display:flex; flex:1; min-width:0; min-height:0; }
+.uvwWorkspaceTabs { display:flex; align-items:center; gap:2px; margin-inline-end:2px; padding-inline-end:6px; border-inline-end:1px solid var(--desktop-line, #32445d); }
+.uvwWorkspaceTabs .workspaceTab { padding-inline:8px; border-color:transparent; white-space:nowrap; }
+.uvwWorkspaceTabs .activeWorkspaceTab { border-color:var(--desktop-focus, #84c1ff); background:var(--desktop-raised, #19283c); }

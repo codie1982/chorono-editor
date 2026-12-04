@@ -55,6 +55,10 @@ export class ThreeModelBackend {
           configure(data, 1, 1, lookup)
           return world.textureFaceIds(data, target, options)
         },
+        pickTextureAssignment: (data, x, y, w, h, view, lookup) => {
+          configure(data, w, h, lookup, view)
+          return world.pickTextureAssignment(data, x, y, w, h)
+        },
         pickTextureFace: (data, target, x, y, w, h, view, lookup) => {
           configure(data, w, h, lookup, view)
           return world.pickTextureFace(data, target, x, y, w, h)
@@ -139,7 +143,9 @@ export class ThreeModelBackend {
         const utilityDisplay = utilityViewportDisplay(inspection?.display)
         const shadows = !utilityDisplay && sceneShadowsEnabled(data, !!inspection && inspection.display !== 'realtime')
         const extendedRange = isExtendedCanvasContext(context)
-        const live = allowClustered && !utilityDisplay && data.realtimeEngine === 'gpu-webgpu-clustered' && !extendedRange
+        // The interactive canvas shader is applied by the WebGL material path.
+        const live = allowClustered && !utilityDisplay && !inspection?.uvTexturePreview && !world.requiresRestUvwSampling()
+          && data.realtimeEngine === 'gpu-webgpu-clustered' && !extendedRange
         const livePixels = live ? world.withRenderView((scene, camera) =>
           clustered.draw(scene, camera, w, h, { exposure, shadows, environment: intensity }), lighting) : null
         const pixels = livePixels ?? (this.surface ??= new ModelGpuSurface()).draw(w, h, utilityDisplay ? 1 : exposure, !utilityDisplay && intensity > 0, (renderer, studio) => {

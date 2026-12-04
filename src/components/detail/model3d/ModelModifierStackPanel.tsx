@@ -7,10 +7,14 @@ import { ModelCurveSourceControls } from './ModelCurveSourceControls'
 import { useState } from 'react'
 import type { Model3DData } from '@/lib/model3d/types'
 import type { PrimitiveObject } from '@/lib/model3d/modeling/poly/primitiveSource'
-import type { PolyEditSelection } from '@/lib/model3d/modeling/poly/editSelection'
+import type { PolyEditSelection, PolySelectionMode } from '@/lib/model3d/modeling/poly/editSelection'
 import { polySelectionVertexIds } from '@/lib/model3d/modeling/poly/editSelection'
 import { objectMeshSnapshot } from '@/lib/model3d/modeling/poly/editableMesh'
 import type { EditPolySource } from '@/lib/model3d/modeling/poly/editPolySource'
+import { readUvMapSettings } from '@/lib/model3d/modeling/stack/UvMapModifier'
+import { topologyFingerprint } from '@/lib/model3d/modeling/stack/contracts'
+import { primitiveUvProjectionFaces } from '@/lib/model3d/uv/primitiveUvChannels'
+import { xformFieldLimits } from '@/lib/model3d/modeling/stack/XFormModifier'
 import { polyModifierRecords } from '@/lib/model3d/modeling/stack/polyStackSource'
 import { polyModifierRegistry } from '@/lib/model3d/modeling/stack/polyModifiers'
 import type { ModelVector } from '@/lib/model3d/content/types'
@@ -22,6 +26,9 @@ import { ModelMirrorSettings } from './ModelMirrorSettings'
 import { ModelArrayFields } from './ModelArrayFields'
 import { MODEL_OBJECT_ARRAY_LABEL, type ModelObjectArrayEntry } from './ModelObjectArrayTool'
 import { ModelModifierFields } from './ModelModifierFields'
+import { ModelUvMapModifierSettings, type UvModifierGizmo } from './ModelUvMapModifierSettings'
+
+export type { UvModifierGizmo } from './ModelUvMapModifierSettings'
 import type { usePolyStackEditor } from './usePolyStackEditor'
 
 import styles from './ModelMeshInspector.module.css'
@@ -29,7 +36,7 @@ import { ModelEditPreviewActions } from './ModelEditPreviewActions'
 
 const editPolyOperationLabels = {
   'target-weld': 'Target Weld', 'dissolve-edge': 'Dissolve', 'connect-edges': 'Connect',
-  'chamfer-edges': 'Chamfer', 'extrude-boundary': 'Extrude Boundary', 'cap-border': 'Cap Border',
+  'chamfer-edges': 'Chamfer', 'fillet-edges': 'Fillet', 'extrude-boundary': 'Extrude Boundary', 'cap-border': 'Cap Border',
   'bevel-face': 'Bevel Face', bridge: 'Bridge',
 } as const
 
@@ -38,25 +45,60 @@ const choices = polyModifierRegistry.list()
 const categories = Array.from(new Set(choices.map(item => item.category)))
 type Tool = ReturnType<typeof usePolyStackEditor>
 
+const editPolyModes: Readonly<Record<string, PolySelectionMode>> = {
+  Vertex: 'vertex', Edge: 'edge', Face: 'polygon', Border: 'border', Element: 'element',
+}
+
+const modifierModes: Readonly<Record<string, readonly string[]>> = {
+  editPoly: Object.keys(editPolyModes), select: ['Selection'], xform: ['Transform', 'Gizmo'], mirror: ['Plane', 'Seam'],
+  subdivision: ['Levels', 'Creases'], shell: ['Thickness', 'Rim'], bevel: ['Profile'], array: ['Pattern', 'Placement'],
+  splineExtrude: ['Source', 'Parameters'], sweep: ['Source', 'Parameters'], lathe: ['Source', 'Parameters'],
+  bend: ['Gizmo', 'Limits'], pathDeform: ['Path', 'Gizmo', 'Placement'], skin: ['Skeleton', 'Weights', 'Pose'],
+  uvwMap: ['Mapping', 'Gizmo'],
+}
+
+/** Share scalar controls between the complete properties view and each
+ * modifier's focused workflow. Descriptor validation and units stay intact. */
+function fieldInMode(type: string, mode: string, key: string): boolean {
+  if (mode === 'All settings') return true
+  if (type === 'shell') return (key === 'rim' || key === 'miterLimit') === (mode === 'Rim')
+  if (type === 'bend' || type === 'pathDeform') {
+    const inFrame = key.startsWith('center') || key.startsWith('rotate')
+    return mode !== 'Path' && inFrame === (mode === 'Gizmo')
+  }
+  return mode !== 'Source'
+}
+
 /** Stack storage runs base-to-output; the visible list reverses that order.
  * Each row keeps its stable ID through toggles, moves and Undo. Numerical edits
  * use the shared preview lease, with explicit Commit/Cancel and last-good mesh.
  * Select captures existing component selection at that row's input stage. */
-export function ModelModifierStackPanel({ data, object, selection, tool, splineSources, objectArray }: {
+export function ModelModifierStackPanel({ data, object, selection, tool, splineSources, objectArray, onUvGizmoChange, onMeshMode }: {
   data: Model3DData; object: PrimitiveObject; selection: PolyEditSelection | null; tool: Tool; splineSources?: readonly Layer[]
   objectArray?: ModelObjectArrayEntry
+  onUvGizmoChange?(gizmo?: UvModifierGizmo): void
+  onMeshMode?(mode: PolySelectionMode): void
 }) {
   const [activeId, setActiveId] = useState<string>()
-  const [skinTask, setSkinTask] = useState<'skeleton' | 'weights' | 'pose'>('skeleton')
+  const [activeMode, setActiveMode] = useState<{ id: string; label: string }>()
   const [skinBoneId, setSkinBoneId] = useState('bone_root')
   const records = polyModifierRecords(object), active = records.find(record => record.id === activeId) ?? records.at(-1)
   const pending = tool.value?.kind === 'update' && tool.value.id === active?.id ? tool.value.settings : undefined
   const settings = pending ? { ...active!.settings, ...pending } : active?.settings
   const skinSource = active?.type === 'skin' ? settings?.source as NativeSkinSource | undefined : undefined
+  const uvMap = active?.type === 'uvwMap'
+  const mode = activeMode && activeMode.id === active?.id ? activeMode.label : uvMap ? 'Mapping' : active?.type === 'skin' ? 'Skeleton' : 'All settings'
+  const skinTask = mode.toLowerCase() as 'skeleton' | 'weights' | 'pose'
   const measure = modelMeasurement(data)
   const index = active ? records.indexOf(active) : -1
   const stackFull = records.length >= 32
-  const label = active ? polyModifierRegistry.get(active.type).descriptor.label : ''
+  const descriptor = active && polyModifierRegistry.get(active.type).descriptor
+  const input = uvMap ? evaluatePolyObject(object, index) : undefined
+  const inputFingerprint = input ? topologyFingerprint(input.mesh) : ''
+  const projectFaces = input ? primitiveUvProjectionFaces(input.mesh) : undefined
+  const uvCapture = input ? { fingerprint: inputFingerprint,
+    faceIds: selection?.objectId === object.id && selection.mode === 'polygon' && selection.sourceFingerprint === inputFingerprint ? selection.ids : [] } : undefined
+  const label = descriptor?.label ?? ''
   const sourceName = object.editableMesh ? 'Editable Mesh' : object.geometry.kind[0].toUpperCase() + object.geometry.kind.slice(1)
   const patch = (changed: Readonly<Record<string, unknown>>) => tool.update({ kind: 'update', id: active!.id, settings: { ...pending, ...changed } })
   return <section aria-label="Modifier stack" data-model-command-preview className={styles.inspector}>
@@ -111,25 +153,42 @@ export function ModelModifierStackPanel({ data, object, selection, tool, splineS
         <button type="button" className={button} disabled={tool.active} aria-label={`Remove ${label} ${active.id}`}
           onClick={() => tool.execute({ kind: 'remove', id: active.id })}>Remove</button>
       </div>
-      {['shell', 'bevel', 'splineExtrude', 'sweep', 'lathe', 'bend', 'pathDeform'].includes(active.type) && <ModelModifierFields descriptor={polyModifierRegistry.get(active.type).descriptor} settings={settings} measure={measure} onChange={patch} />}
-      {['splineExtrude', 'sweep', 'lathe', 'pathDeform'].includes(active.type) && <ModelCurveSourceControls kind={active.type} settings={settings} sources={splineSources} nativeShapes={active.type === 'lathe' ? undefined : data.shapes?.objects} measure={measure} onChange={patch} />}
+      <label className={styles.row}>{active.type === 'skin' ? 'Skin task' : 'Submode'}
+        <select className={styles.select} aria-label={active.type === 'skin' ? 'Skin task' : 'Modifier submode'} value={active.type === 'skin' ? skinTask : mode}
+          disabled={tool.active} onChange={event => {
+            const value = event.target.value
+            const label = active.type === 'skin' ? value[0].toUpperCase() + value.slice(1) : value
+            setActiveMode({ id: active.id, label })
+            if (active.type === 'editPoly' && editPolyModes[label]) onMeshMode?.(editPolyModes[label])
+          }}>
+          {!uvMap && active.type !== 'skin' && <option>All settings</option>}
+          {modifierModes[active.type]?.map(label => <option key={label} value={active.type === 'skin' ? label.toLowerCase() : label}>{label}</option>)}
+        </select>
+      </label>
+      {uvMap && input && projectFaces && <ModelUvMapModifierSettings id={active.id}
+        settings={readUvMapSettings(tool.error ? active.settings : settings)} faces={projectFaces}
+        channels={input.uv.channels} measure={measure} capture={uvCapture} allowXyz
+        mode={mode === 'Gizmo' ? 'gizmo' : 'mapping'} onChange={patch} onGizmoChange={onUvGizmoChange} />}
+      {descriptor && ['shell', 'bevel', 'splineExtrude', 'sweep', 'lathe', 'bend', 'pathDeform'].includes(active.type) && <ModelModifierFields
+        descriptor={{ ...descriptor, fields: descriptor.fields.filter(field => fieldInMode(active.type, mode, field.key)) }}
+        settings={settings} measure={measure} onChange={patch} />}
+      {['splineExtrude', 'sweep', 'lathe', 'pathDeform'].includes(active.type) && ['All settings', 'Source', 'Path'].includes(mode) && <ModelCurveSourceControls kind={active.type} settings={settings} sources={splineSources} nativeShapes={active.type === 'lathe' ? undefined : data.shapes?.objects} measure={measure} onChange={patch} />}
       {skinSource && <>
-        <label>Skin task <select className={styles.select} value={skinTask}
-          onChange={event => setSkinTask(event.target.value as typeof skinTask)}>
-          <option value="skeleton">Skeleton</option><option value="weights">Weights</option><option value="pose">Pose</option>
-        </select></label>
         <ModelNativeSkinSettings source={skinSource} mesh={evaluatePolyObject(object, index).mesh} measure={measure}
           task={skinTask} boneId={resolveNativeBone(skinSource, skinBoneId).id} onBone={setSkinBoneId} onChange={source => patch({ source })} />
       </>}
-      {active.type === 'array' && <><p>Mesh-local occurrences · source included · independent topology</p><ModelArrayFields settings={settings} measure={measure} onChange={patch} /></>}
-      {active.type === 'subdivision' && <ModelSubdivisionSettings object={object} id={active.id} settings={settings} selection={selection} tool={tool} />}
-      {active.type === 'mirror' && <ModelMirrorSettings object={object} id={active.id} settings={settings} measure={measure} tool={tool} onChange={patch} />}
-      {active.type === 'xform' && (['translation', 'rotation', 'scale', 'pivot', 'gizmoRotation'] as const).map(field => {
-        const vector = settings[field] as ModelVector
+      {active.type === 'array' && <><p>Mesh-local occurrences · source included · independent topology</p><ModelArrayFields settings={settings} measure={measure} onChange={patch} part={mode === 'Pattern' ? 'pattern' : mode === 'Placement' ? 'placement' : undefined} /></>}
+      {active.type === 'subdivision' && <ModelSubdivisionSettings object={object} id={active.id} settings={settings} selection={selection} tool={tool} part={mode === 'Levels' ? 'levels' : mode === 'Creases' ? 'creases' : undefined} />}
+      {active.type === 'mirror' && <ModelMirrorSettings object={object} id={active.id} settings={settings} measure={measure} tool={tool} onChange={patch} part={mode === 'Plane' ? 'plane' : mode === 'Seam' ? 'seam' : undefined} />}
+      {active.type === 'xform' && (['translation', 'rotation', 'scale', 'pivot', 'gizmoRotation'] as const)
+        .filter(field => mode === 'All settings' || (field === 'pivot' || field === 'gizmoRotation') === (mode === 'Gizmo')).map(field => {
+        const vector = settings[field] as ModelVector, limits = xformFieldLimits(field)
         const length = field === 'translation' || field === 'pivot', label = field === 'gizmoRotation' ? 'Gizmo rotation' : field[0].toUpperCase() + field.slice(1)
         return <div key={field} className="space-y-1"><h4 className="text-slate-400">{label}{length ? ` · ${measure.unit}` : field.includes('otation') ? ' · degrees' : ''}</h4>
           {(['x', 'y', 'z'] as const).map(axis => <ModelNumber key={axis} label={`${label} ${axis.toUpperCase()}`}
-            value={length ? fromModelMeters(vector[axis], measure) : vector[axis]} step={field === 'scale' ? .1 : 1}
+            value={length ? fromModelMeters(vector[axis], measure) : vector[axis]}
+            min={length ? fromModelMeters(limits.min, measure) : limits.min}
+            max={length ? fromModelMeters(limits.max, measure) : limits.max} step={field === 'scale' ? .1 : 1}
             onChange={value => patch({ ...settings, [field]: { ...vector, [axis]: length ? toModelMeters(value, measure) : value } })} />)}
         </div>
       })}
@@ -147,7 +206,9 @@ export function ModelModifierStackPanel({ data, object, selection, tool, splineS
       </>}
       {active.type === 'editPoly' && <>
         <p>{(settings.source as EditPolySource).operations.length} operations · Native mesh tools append to an enabled tail Edit Poly.</p>
-        {(settings.source as EditPolySource).operations.map((operation, i) => operation.kind === 'extrude-face' || operation.kind === 'inset-face' ? <ModelNumber key={operation.id} label={`${operation.kind === 'inset-face' ? 'Inset' : 'Extrude'} ${i + 1} (${measure.unit})`}
+        {(settings.source as EditPolySource).operations.map((operation, i) => ({ operation, i }))
+          .filter(({ operation }) => !editPolyModes[mode] || operation.mode === editPolyModes[mode])
+          .map(({ operation, i }) => operation.kind === 'extrude-face' || operation.kind === 'inset-face' ? <ModelNumber key={operation.id} label={`${operation.kind === 'inset-face' ? 'Inset' : 'Extrude'} ${i + 1} (${measure.unit})`}
           value={fromModelMeters(operation.parameters.distance, measure)} onChange={value => {
             const source = settings.source as EditPolySource
             patch({ source: { ...source, operations: source.operations.map(item => item === operation ? { ...operation, parameters: { distance: toModelMeters(value, measure) } } : item) } })

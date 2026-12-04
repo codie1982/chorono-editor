@@ -7,13 +7,24 @@ import type { ModelUvScreenFace } from './modelUvLayout'
 import type { MeshBakeMode, TextureBakeMeshes } from '../texture/bake/textureBakeSource'
 import type { ReprojectPort, TextureReprojectionSurface } from '../texture/reproject/textureReprojection'
 import type { TextureFaceHit, TextureFaceIdDomain, TextureFaceIdSource } from '../texture/textureFaceIds'
+import type { ModelTextureAssignment } from '../texture/modelTextureSets'
 import type { ModelTextureImageLookup } from '../texture/modelTextureStackBinding'
 import type { ModelRigPreview } from '../rig/modelRigPreview'
 import type { ModelIkStatus } from '../rig/modelRigSource'
 import type { ScreenBounds, TextureSurfaceFrame } from '../texture/textureSurfaceProjection'
+import type { ModelAxis, ModelAxisBasis, ModelTransformSpace } from './modelTransformSpace'
 export interface ModelSelection { instanceId: string; nodeId: string }
 /** Exact editable mesh within a selected imported node, or a native primitive. */
 export interface ModelUvFaceTarget extends ModelSelection { meshId?: string }
+/** Synchronous editor paint preview for one mesh-local channel and UDIM tile.
+ * The caller owns the canvas and increments revision when its pixels change. */
+export interface ModelUvTexturePreview {
+  readonly target: ModelUvFaceTarget
+  readonly uvChannelId: string
+  readonly tile: number
+  readonly image: HTMLCanvasElement
+  readonly revision: number
+}
 /** The Texture Set's exact material-slot address and evaluated UV set. */
 export interface ModelTextureSurfaceTarget extends ModelUvFaceTarget { slotId: string; uvSet: number; revision?: string }
 /** Detached inspection camera. Roll is clockwise in screen space and defaults
@@ -27,11 +38,14 @@ export interface ModelInspection { polyXray?: boolean; polyIgnoreBackfacing?: bo
   /** Optional editor-only display for a draw. */
   display?: ModelViewportDisplay
   vertexGizmoIds?: readonly string[]
+  /** Editor-only orientation for the active transform handles. */
+  transformSpace?: ModelTransformSpace
   /** Native object whose posed joints are projected into this editor viewport. */
   nativeRigObjectId?: string
   /** Revision-owned imported mesh and optional rest-only chain overlay. */
   importedRig?: { target: ModelUvFaceTarget; source?: import('../modeling/organic/nativeSkinSource').NativeSkinSource; rest?: boolean }
   rigPreview?: ModelRigPreview
+  uvTexturePreview?: ModelUvTexturePreview
 }
 export interface ModelResourceLookup {
   (assetId: string): Model3DResource | undefined
@@ -42,6 +56,10 @@ export interface ModelResourceLookup {
   readonly requireTextureImages?: boolean
 }
 export interface ModelGizmo { origin: { x: number; y: number }; axes: Record<'x' | 'y' | 'z', { x: number; y: number }>; unitsPerHandle: Record<'x' | 'y' | 'z', number>; localUnitsPerPresentation: number
+  /** Unit directions in the edited source and world spaces, frozen at acquisition. */
+  sourceAxes?: ModelAxisBasis; worldAxes?: ModelAxisBasis; rotationAxes?: ModelAxisBasis; transformSpace?: ModelTransformSpace
+  /** A coincident authored scale axis can be adjusted without introducing shear. */
+  scaleAxes?: Partial<Record<ModelAxis, ModelAxis>>
   /** Projected selected-object radius in CSS pixels for editor-only rings. */
   screenRadius: number }
 /** Borrowed source points in simulation metres. Results only contain viewport CSS geometry. */
@@ -88,6 +106,10 @@ export interface ModelInspector {
    * can request a bounded prefix; masks use the complete category domain. */
   textureFaceIds?(data: Model3DData, target: ModelTextureSurfaceTarget, resources?: ModelResourceLookup,
     options?: Parameters<TextureFaceIdSource['read']>[0]): TextureFaceIdDomain | undefined
+  /** Resolve the visible triangle's actual editable source assignment for
+   * a texture dropped in viewport CSS pixels. */
+  pickTextureAssignment?(data: Model3DData, x: number, y: number, width: number, height: number,
+    view: ModelInspection, resources?: ModelResourceLookup): ModelTextureAssignment | null
   /** Pick one visible face restricted to the Texture Set material slot. */
   pickTextureFace?(data: Model3DData, target: ModelTextureSurfaceTarget, x: number, y: number, width: number, height: number,
     view: ModelInspection, resources?: ModelResourceLookup): TextureFaceHit | null

@@ -1,17 +1,15 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ImageEditorWorkspace, type ImageTextureBinding } from '@/components/imageEditor/ImageEditorWorkspace'
+import { useMemo, useState } from 'react'
+import type { ImageTextureBinding } from '@/components/imageEditor/ImageEditorWorkspace'
 import { editImageDocument, imageId, newImageDocument, type ImageDocumentSnapshot } from '@/lib/asset/imageDocument'
 import { imageDocumentFromAsset } from '@/lib/asset/imageDocument/sceneAdapter'
 import type { Asset } from '@/lib/asset/types'
 import type { ModelResourceLookup, ModelViewCamera } from '@/lib/model3d/inspection/types'
 import type { Model3DData, Model3DResource } from '@/lib/model3d/types'
-import { orbitCamera } from '@/lib/model3d/source/cameraGesture'
-import { zoomCamera } from '@/lib/model3d/inspection/cameraNavigation'
 import { writeModelTextureSet, type ModelTextureSet } from '@/lib/model3d/texture/modelTextureSets'
 import type { TextureFaceIdDomain } from '@/lib/model3d/texture/textureFaceIds'
-import styles from './ModelTextureDocumentEditor.module.css'
+import { ModelLinkedTextureEditor, type LinkedTexturePreview } from './ModelLinkedTextureEditor'
 
 const previewAssetId = '__draft_base_color__'
 
@@ -28,11 +26,6 @@ interface TextureDocumentEditorOptions {
   partialGuide?: boolean
   assertCurrent?: () => void
   onApply: ImageTextureBinding['onApply']
-}
-
-interface CompositeFrame {
-  canvas: HTMLCanvasElement
-  revision: number
 }
 
 /** Project exact slot triangles in U-right and image Y-down coordinates. The
@@ -62,62 +55,25 @@ function openTextureDocument(name: string, resolution: readonly [number, number]
  * to the owning model draft while the workspace still holds all image leases. */
 export function ModelTextureDocumentEditor({ options, onClose }: { options: TextureDocumentEditorOptions; onClose(): void }) {
   const [initial] = useState(() => openTextureDocument(options.name, options.set.resolution, options.seed, options.assets))
-  const [frame, setFrame] = useState<CompositeFrame>()
-  const onComposite = useCallback((canvas: HTMLCanvasElement) => {
-    setFrame(previous => ({ canvas, revision: (previous?.revision ?? 0) + 1 }))
-  }, [])
-  return <ImageEditorWorkspace initial={initial} onClose={onClose} binding={{
+  const { data, set, lookup, camera, resource } = options
+  const draft = useMemo(() => writeModelTextureSet(data, set.assignment, {
+    ...set, baseColorDocument: previewAssetId, baseColorAsset: undefined, reprojections: set.reprojections?.filter(record => record.port !== 'map'),
+  }), [data, set])
+  const preview: LinkedTexturePreview = {
+    label: 'Live Base Color model',
+    details: options.name,
+    camera,
+    draw(context, width, height, camera, frame) {
+      const imageForAsset = Object.assign(
+        (id: string) => id === previewAssetId ? frame?.canvas : lookup.imageForAsset?.(id),
+        { revision: (id: string) => id === previewAssetId ? frame?.revision : lookup.imageForAsset?.revision?.(id) },
+      )
+      const resources = Object.assign((id: string) => lookup(id), { imageForAsset })
+      resource.draw(context, frame ? draft : data, width, height, resources, { camera, showGrid: false })
+    },
+  }
+  return <ModelLinkedTextureEditor initial={initial} onClose={onClose} preview={preview} binding={{
     name: `${options.name} · Base Color`, uvGuide: options.uvGuide, partialGuide: options.partialGuide,
-    assertCurrent: options.assertCurrent, onApply: options.onApply, onComposite,
-    preview: <TextureDocumentPreview options={options} frame={frame} />,
+    assertCurrent: options.assertCurrent, onApply: options.onApply,
   }} />
-}
-
-/** Synchronously draw the normal model backend into an owned presentation
- * canvas. Each revision invalidates a borrowed live sampler between strokes.
- * Camera gestures affect this preview only. */
-function TextureDocumentPreview({ options, frame }: { options: TextureDocumentEditorOptions; frame?: CompositeFrame }) {
-  const canvas = useRef<HTMLCanvasElement>(null)
-  const pointer = useRef<{ id: number; x: number; y: number; camera: ModelViewCamera } | undefined>(undefined)
-  const [camera, setCamera] = useState(options.camera)
-  const [size, setSize] = useState({ width: 1, height: 1 })
-  const { data, set, lookup, resource } = options
-  const draft = useMemo(() => writeModelTextureSet(data, set.assignment, { ...set, baseColorDocument: previewAssetId, reprojections: set.reprojections?.filter(record => record.port !== 'map') }), [data, set])
-  useEffect(() => {
-    const target = canvas.current
-    if (!target) return
-    const observer = new ResizeObserver(([entry]) => setSize({
-      width: Math.max(1, Math.round(entry.contentRect.width)), height: Math.max(1, Math.round(entry.contentRect.height)),
-    }))
-    observer.observe(target)
-    return () => observer.disconnect()
-  }, [])
-  useEffect(() => {
-    const context = canvas.current?.getContext('2d')
-    if (!context) return
-    const imageForAsset = Object.assign(
-      (id: string) => id === previewAssetId ? frame?.canvas : lookup.imageForAsset?.(id),
-      { revision: (id: string) => id === previewAssetId ? frame?.revision : lookup.imageForAsset?.revision?.(id) },
-    )
-    const resources = Object.assign((id: string) => lookup(id), { imageForAsset })
-    context.clearRect(0, 0, size.width, size.height)
-    resource.draw(context, frame ? draft : data, size.width, size.height, resources, { camera, showGrid: false })
-  }, [camera, data, draft, frame, lookup, resource, size])
-  return <section className={styles.preview} aria-label="Live model preview">
-    <div className={styles.header}><span>3D Preview</span>
-      <button type="button" onClick={() => setCamera(options.camera)}>Reset view</button>
-    </div>
-    <canvas ref={canvas} className={styles.canvas} width={size.width} height={size.height} aria-label="Live Base Color model"
-      onPointerDown={event => {
-        if (event.button !== 0) return
-        pointer.current = { id: event.pointerId, x: event.clientX, y: event.clientY, camera }
-        event.currentTarget.setPointerCapture(event.pointerId)
-      }}
-      onPointerMove={event => {
-        const active = pointer.current
-        if (active?.id === event.pointerId) setCamera(orbitCamera(active.camera, event.clientX - active.x, event.clientY - active.y))
-      }}
-      onLostPointerCapture={() => { pointer.current = undefined }}
-      onWheel={event => setCamera(current => zoomCamera(current, Math.exp(-event.deltaY * .001)))} />
-  </section>
 }

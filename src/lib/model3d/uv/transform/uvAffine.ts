@@ -20,7 +20,7 @@ export function affineUvPoint(points: readonly UvPoint[], resolution: UvPoint, o
   const { pivot, offset: [du, dv], angle, scale: [su, sv], units } = options
   if (![du, dv, angle, su, sv].every(Number.isFinite) || su <= 0 || sv <= 0)
     throw new Error('UV transform requires finite inputs and positive scale.')
-  const [u, v] = transformPivot(points, pivot)
+  const [u, v] = resolveUvTransformPivot(points, pivot)
   const [w, h] = units === 'texels' ? resolution : [1, 1]
   const signU = mirror === 'u' ? -1 : 1, signV = mirror === 'v' ? -1 : 1
   return ([x, y]: UvPoint): UvPoint => {
@@ -32,7 +32,7 @@ export function affineUvPoint(points: readonly UvPoint[], resolution: UvPoint, o
 
 /** Resolve a common pivot in authored UV space. Centroid is unweighted
  * across distinct selected UV point fans. Numeric pivots are U/V positions. */
-function transformPivot(points: readonly UvPoint[], pivot: UvPivot): UvPoint {
+export function resolveUvTransformPivot(points: readonly UvPoint[], pivot: UvPivot): UvPoint {
   if (typeof pivot !== 'string') {
     if (!validUvPoint(pivot)) throw new Error('Enter a valid U/V pivot.')
     return pivot

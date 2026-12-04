@@ -20,8 +20,9 @@ export interface ModelViewportLayoutControls {
  * preferences are persisted, by the caller's stable scene/workspace key.
  * The session's memory survives dock remounts before a debounced disk write.
  * Compact tabs retain mounted panes and suspend hidden pane rendering. */
-export function ModelViewportLayout({ storageKey, initialCamera, memory, children }: {
+export function ModelViewportLayout({ storageKey, initialCamera, memory, onActiveCamera, children }: {
   storageKey: string; initialCamera: ModelViewCamera; memory: Map<string, ModelViewportPreferences>
+  onActiveCamera?(camera: ModelViewCamera): void
   children(pane: ModelViewportPanePreferences, onChange: (patch: Partial<ModelViewportPanePreferences>) => void, controls: ModelViewportLayoutControls, index: number): ReactNode
 }) {
   const [preferences, setPreferences] = useState(() => {
@@ -36,6 +37,8 @@ export function ModelViewportLayout({ storageKey, initialCamera, memory, childre
   const { layout, panes, ratios } = preferences
   const spec = MODEL_VIEWPORT_LAYOUTS[layout]
   const activePane = Math.min(active, spec.count - 1)
+  const activeCamera = panes[activePane].camera
+  useLayoutEffect(() => { onActiveCamera?.(activeCamera) }, [activeCamera, onActiveCamera])
   const visible = size.width > 0 && size.height > 0
   const compact = (spec.columns === 2 && size.width < minWidth * 2) || (spec.rows === 2 && size.height < minHeight * 2)
   const savedRatio = ratios[layout] ?? { x: layout === 'three' ? .58 : .5, y: .5 }

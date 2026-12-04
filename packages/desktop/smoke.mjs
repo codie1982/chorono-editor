@@ -16,6 +16,20 @@ const desktopOutput = process.env.CHORONO_DESKTOP_OUTPUT_ROOT ?? join(root, 'bui
 const executablePath = join(desktopOutput, 'mac-arm64/Chorono Editor.app/Contents/MacOS/Chorono Editor')
 const fixture = join(root, 'examples/first-animation/first-animation.chorono.json')
 
+/** Open a visible 3D workspace, resolving UVW Map's subviews after entry. */
+async function openModelWorkspace(navigation, name) {
+  const uvw = name === 'UV Layout' || name === 'Texture Edit'
+  const label = uvw ? 'UVW Map' : name
+  const button = navigation.getByRole('button', { name: label, exact: true })
+  const chooser = navigation.getByRole('combobox', { name: '3D workspace', exact: true })
+  const views = navigation.getByRole('tablist', { name: 'UVW Map views', exact: true })
+  if (!uvw || !await views.isVisible()) {
+    if (await chooser.isVisible()) await chooser.selectOption({ label })
+    else await button.click()
+  }
+  if (uvw) await views.getByRole('tab', { name, exact: true }).click()
+}
+
 /** Addresses the visible window command bar and its anchored command menu. */
 function commandMenu(page, name) {
   const trigger = page.getByRole('navigation', { name: 'Application menu' }).getByRole('button', { name, exact: true })
@@ -1319,7 +1333,7 @@ async function exerciseImportedSkeletonLoops(application, page, profile, screens
   const [picker] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Open GLB / glTF', exact: true }).click()])
   await picker.setFiles(asset)
   const nav = page.getByRole('navigation', { name: '3D workspace · Beta' })
-  const go = name => nav.getByRole('button', { name, exact: true }).click()
+  const go = name => openModelWorkspace(nav, name)
   const tasks = page.getByRole('group', { name: 'Animation task', exact: true })
   const choose = name => tasks.getByText(name, { exact: true }).click()
   const mesh = page.getByRole('treeitem', { name: 'Left Arm', exact: true })
@@ -1433,11 +1447,11 @@ async function exerciseProductionDesigns(application, page, profile, screenshot)
   const [picker] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Open GLB / glTF', exact: true }).click()])
   await picker.setFiles(file)
   const nav = page.getByRole('navigation', { name: '3D workspace · Beta' })
-  const go = name => nav.getByRole('button', { name, exact: true }).click()
+  const go = name => openModelWorkspace(nav, name)
   await nav.getByRole('button', { name: 'Modeling', exact: true }).waitFor()
   const imports = page.getByRole('alert').filter({ hasText: 'Imported ' }).getByTitle('Dismiss')
   while (await imports.count()) await imports.last().click()
-  assert.deepEqual(await nav.locator(':scope > button').allTextContents(), ['Modeling', 'UV', 'Texture', 'Material', 'Animation', 'Simulation', 'Export', 'Render'])
+  assert.deepEqual(await nav.locator(':scope > button').allTextContents(), ['Modeling', 'UVW Map', 'Material', 'Animation', 'Simulation', 'Export', 'Render'])
   const pickChest = async () => {
     await page.getByRole('searchbox', { name: 'Search 3D scene' }).fill('Body / blue chest')
     await page.getByRole('treeitem', { name: 'Body / blue chest', exact: true }).click()
@@ -1455,11 +1469,11 @@ async function exerciseProductionDesigns(application, page, profile, screenshot)
     await resizeWindow(application, page, 1440, 900)
   }
 
-  await go('UV')
+  await go('UV Layout')
   const atlas = page.getByRole('region', { name: 'UV layout', exact: true })
   await capture('uv', 'UV Layout', () => atlas.getByRole('img', { name: 'Source UV outlines', exact: true }).waitFor())
 
-  await go('Texture')
+  await go('Texture Edit')
   const image = page.getByRole('region', { name: 'Texture preview', exact: true })
   await page.getByRole('heading', { name: 'Material Inputs', exact: true }).waitFor()
   await capture('texture', 'Texture Preview', () => image.getByText('64 × 64 px', { exact: true }).waitFor())
@@ -2074,7 +2088,7 @@ async function exerciseMaskAndNormal(application, page, profile, screenshot) {
   while (await notices.count()) await notices.last().click()
   await page.getByRole('button', { name: 'Edit material', exact: true }).click()
   const workspace = page.getByRole('navigation', { name: '3D workspace · Beta' })
-  const go = name => workspace.getByRole('button', { name, exact: true }).click()
+  const go = name => openModelWorkspace(workspace, name)
   const library = page.getByRole('region', { name: 'Material node library', exact: true })
   const add = name => library.getByRole('button', { name: `Add ${name}`, exact: true }).click()
   const graph = page.getByRole('region', { name: 'Material graph', exact: true })
@@ -2190,7 +2204,7 @@ async function exerciseProceduralMaps(application, page, profile, screenshot) {
   const editMaterial = () => page.getByRole('button', { name: 'Edit material', exact: true }).click()
   await editMaterial()
   const workspace = page.getByRole('navigation', { name: '3D workspace · Beta' })
-  const go = name => workspace.getByRole('button', { name, exact: true }).click()
+  const go = name => openModelWorkspace(workspace, name)
   const library = page.getByRole('region', { name: 'Material node library', exact: true })
   const add = name => library.getByRole('button', { name: `Add ${name}`, exact: true }).click()
   const graph = page.getByRole('region', { name: 'Material graph', exact: true })
@@ -2371,7 +2385,7 @@ async function exerciseMaterialPresets(application, page, profile, screenshot) {
   await page.getByRole('button', { name: 'Edit material', exact: true }).click()
   const notices = page.getByRole('alert').getByTitle('Dismiss')
   while (await notices.count()) await notices.last().click()
-  const go = name => page.getByRole('navigation', { name: '3D workspace · Beta' }).getByRole('button', { name, exact: true }).click()
+  const go = name => openModelWorkspace(page.getByRole('navigation', { name: '3D workspace · Beta' }), name)
   const graph = page.getByRole('region', { name: 'Material graph', exact: true })
   const node = graph.getByRole('region', { name: 'Node connections', exact: true }).getByRole('button', { name: 'Base Material', exact: true })
   const settings = graph.getByRole('complementary', { name: 'Material node settings' })
@@ -2446,7 +2460,7 @@ async function exercisePrimitiveUv(application, page, profile, screenshot) {
   await modes.getByRole('button', { name: '3D Modeling', exact: true }).click()
   await createNamedScene(page, 'UV channels')
   const workspaces = page.getByRole('navigation', { name: '3D workspace · Beta' })
-  const go = name => workspaces.getByRole('button', { name, exact: true }).click()
+  const go = name => openModelWorkspace(workspaces, name)
   await workspaces.getByRole('button', { name: 'Modeling', exact: true }).waitFor()
   const firstView = page.getByRole('region', { name: '3D viewport 1', exact: true })
   await firstView.getByRole('button', { name: 'Add 3D object', exact: true }).click()
@@ -2458,7 +2472,7 @@ async function exercisePrimitiveUv(application, page, profile, screenshot) {
   const control = name => inspector.getByRole('button', { name, exact: true })
   const editChannel = inspector.getByRole('combobox', { name: 'Edit channel' })
   const field = name => inspector.getByRole('textbox', { name, exact: true })
-  await go('UV')
+  await go('UV Layout')
   await control('Duplicate UV channel').press('Enter')
   const uv1 = await editChannel.inputValue()
   assert.match(uv1, /^uv_[a-z0-9]+$/)
@@ -2477,7 +2491,7 @@ async function exercisePrimitiveUv(application, page, profile, screenshot) {
   await settings.getByRole('combobox', { name: 'UV set', exact: true }).selectOption('1')
   await connectMaterialGraphPorts(connections, 'UV on UV Transform 1', 'UV on Checker 1')
   await connectMaterialGraphPorts(connections, 'Color Texture on Checker 1', 'Base Color Map on Material Output')
-  await go('UV')
+  await go('UV Layout')
 
   const viewport = page.getByRole('region', { name: '3D viewport 1', exact: true }).locator('canvas')
   const canvas = await viewport.elementHandle()
@@ -2530,10 +2544,10 @@ async function exercisePrimitiveUv(application, page, profile, screenshot) {
   assert.deepEqual([base.id, base.set, base.points.p0], ['uv_default', 0, [0, 1]])
   await scene.click()
   await page.getByRole('treeitem', { name: 'Plane', exact: true }).click()
-  await go('UV')
+  await go('UV Layout')
   await editChannel.selectOption(uv1)
   await atlas.getByText(/U 0\.375 · V 0\.625/).waitFor()
-  await go('Texture')
+  await go('Texture Edit')
   const set = page.getByRole('region', { name: 'Texture Set', exact: true })
   await set.getByRole('button', { name: 'Create Texture Set', exact: true }).click()
   await set.getByRole('combobox', { name: 'Texture set UV channel', exact: true }).selectOption(uv1)
@@ -2541,7 +2555,7 @@ async function exercisePrimitiveUv(application, page, profile, screenshot) {
   await go('Material')
   await connectLayerStackOutput(page)
   if (screenshot) {
-    await go('Texture')
+    await go('Texture Edit')
     await page.screenshot({ path: join(desktopOutput, '3d-texture-group-mask.png'), animations: 'disabled' })
   }
   await go('Export')
@@ -2579,7 +2593,7 @@ async function exercisePrimitiveUv(application, page, profile, screenshot) {
   await modes.getByRole('button', { name: '3D Modeling', exact: true }).click()
   await scene.dblclick()
   await page.getByRole('treeitem', { name: 'Plane', exact: true }).click()
-  await go('Texture')
+  await go('Texture Edit')
   const layers = page.getByRole('region', { name: 'Texture layers', exact: true })
   await layers.getByRole('button', { name: 'Fill 3', exact: true }).click()
   await layers.getByRole('button', { name: 'Edit mask', exact: true }).click()
@@ -2689,7 +2703,7 @@ async function prepareImportedUvDoors(page, profile, name) {
   const [picker] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Open GLB / glTF', exact: true }).click()])
   await picker.setFiles(fixture)
   const workspaces = page.getByRole('navigation', { name: '3D workspace · Beta' })
-  const go = name => workspaces.getByRole('button', { name, exact: true }).click()
+  const go = name => openModelWorkspace(workspaces, name)
   const search = page.getByRole('searchbox', { name: 'Search 3D scene' })
   const pickDoor = async name => {
     await search.fill(name)
@@ -2718,7 +2732,7 @@ async function prepareImportedUvDoors(page, profile, name) {
   const uv = page.getByRole('region', { name: 'UV inspector', exact: true })
   const editChannel = uv.getByRole('combobox', { name: 'Edit channel', exact: true })
   const field = name => uv.getByRole('textbox', { name, exact: true })
-  await go('UV')
+  await go('UV Layout')
   await uv.getByRole('combobox', { name: 'Mesh', exact: true }).selectOption('g0')
   await uv.getByRole('button', { name: 'Duplicate UV channel', exact: true }).press('Enter')
   const detail = await editChannel.inputValue()
@@ -2729,7 +2743,7 @@ async function prepareImportedUvDoors(page, profile, name) {
   await baseUv.selectOption(detail)
   await slots.getByText('2 parts use this material', { exact: true }).waitFor()
 
-  await go('UV')
+  await go('UV Layout')
   return { fixture, modes, go, pickDoor, baseUv, uv, field, editChannel, detail }
 }
 
@@ -2801,7 +2815,7 @@ async function exerciseImportedUv(application, page, profile, screenshot) {
   assert.equal(instance.materials.m0.graph.nodes.find(node => node.kind === 'checker').tilesU, 8)
   await scene.click()
   await pickDoor('Door B')
-  await go('UV')
+  await go('UV Layout')
   await editChannel.selectOption(detail)
   await uv.getByRole('combobox', { name: 'Point', exact: true }).selectOption('p88')
   await atlas.getByText(/p88 · U 0\.420 · V 0\.580/).waitFor()
@@ -2832,6 +2846,19 @@ function glbUvDrawStream(bytes, glb, primitive, set) {
   })
 }
 
+/** Choose exact source components, including overlapping UVs, without materializing a full inspector list. */
+async function chooseUvComponents(panel, ids) {
+  const lookup = panel.getByRole('textbox', { name: 'UV component IDs', exact: true })
+  if (!await lookup.isVisible()) await panel.getByText('Select by ID', { exact: true }).click()
+  await lookup.fill((Array.isArray(ids) ? ids : [ids]).join(' '))
+  await panel.getByRole('button', { name: 'Select UV components by ID', exact: true }).click()
+}
+
+async function selectedUvComponents(page) {
+  const atlas = page.getByRole('region', { name: 'UV layout', exact: true })
+  return (await atlas.getAttribute('data-uv-selection') ?? '').split(' ').filter(Boolean)
+}
+
 /** Project exact source faces in the packaged viewport. Compare saved
  * geometry and UVs by original triangle corner, including shared vertices. */
 async function exerciseUvProjection(application, page, profile, screenshot) {
@@ -2840,7 +2867,6 @@ async function exerciseUvProjection(application, page, profile, screenshot) {
   const source = await readFile(fixture)
   const gltf = JSON.parse(source.subarray(20, 20 + source.readUInt32LE(12)).toString())
   const sourceStream = glbUvDrawStream(source, gltf, doorPaintPrimitive(gltf, 'Door B'), 0)
-  const faces = uv.getByRole('listbox', { name: 'Projection faces', exact: true })
   const method = uv.getByRole('combobox', { name: 'Projection', exact: true })
   const preview = uv.getByRole('button', { name: 'Preview projection', exact: true })
   const apply = uv.getByRole('button', { name: 'Apply projection', exact: true })
@@ -2879,17 +2905,17 @@ async function exerciseUvProjection(application, page, profile, screenshot) {
     assert.deepEqual(await readGlbImagePixels(page, file, glb, maps[1], [[16, 16], [48, 16]]),
       [[19, 52, 74, 255], [242, 241, 208, 255]])
     if (screenshot) await writeFile(join(desktopOutput, `${kind}-selected-door-faces.glb`), bytes)
-    await go('UV')
+    await go('UV Layout')
   }
 
   await viewport.getByRole('button', { name: 'Frame selection', exact: true }).click()
   const pick = uv.getByRole('button', { name: 'Pick faces in viewport', exact: true })
-  await pick.click()
+  assert.equal(await pick.getAttribute('aria-pressed'), 'true')
   const box = await viewport.locator('canvas').boundingBox()
   await viewport.locator('canvas').click({ position: { x: box.width / 2, y: box.height * .66 } })
-  assert.equal(await faces.locator('option:checked').count(), 1)
-  await pick.click()
-  await faces.selectOption(['f44'])
+  assert.equal((await selectedUvComponents(page)).length, 1)
+  await uv.locator('[data-uv-selection-info]').filter({ hasText: /Face ID f/ }).waitFor()
+  await chooseUvComponents(uv, ['f44'])
   const before = await read()
   await capture('3d-planar-before.png')
   await preview.click()
@@ -2912,7 +2938,7 @@ async function exerciseUvProjection(application, page, profile, screenshot) {
   const frontUv = ([x, y]) => [.5 + x / .93, 1 - y / .93]
   await exportAndCheck('planar', [44], (_, position) => frontUv(position))
 
-  await faces.selectOption(['f36', 'f37', 'f44', 'f45'])
+  await chooseUvComponents(uv, ['f36', 'f37', 'f44', 'f45'])
   await method.selectOption('box')
   const boxCanvas = await viewport.locator('canvas').elementHandle()
   const beforeBox = await boxCanvas.evaluate(element => element.toDataURL())
@@ -2945,7 +2971,7 @@ async function exerciseUvProjection(application, page, profile, screenshot) {
   assert.deepEqual(Object.keys(corners).sort(), [36, 37, 44, 45].flatMap(face => [0, 1, 2].map(i => `c${3 * face + i}`)).sort())
   await scene.click()
   await pickDoor('Door B')
-  await go('UV')
+  await go('UV Layout')
   await uv.getByRole('combobox', { name: 'Edit channel', exact: true }).selectOption(detail)
   await uv.getByRole('combobox', { name: 'Point', exact: true }).selectOption('c132')
   await page.getByRole('region', { name: 'UV layout', exact: true }).getByText(/c132 · U 0\.177 · V 1\.000/).waitFor()
@@ -3007,11 +3033,10 @@ function verifyAngularUvDrawStream(kind, original, projected, unselected) {
 async function exerciseAngularUvProjection(application, page, profile, screenshot) {
   const modes = page.getByRole('navigation', { name: 'Editor mode' })
   const workspaces = page.getByRole('navigation', { name: '3D workspace · Beta' })
-  const go = name => workspaces.getByRole('button', { name, exact: true }).click()
+  const go = name => openModelWorkspace(workspaces, name)
   const viewport = page.getByRole('region', { name: '3D viewport 1', exact: true })
   const inspector = page.getByRole('region', { name: 'UV inspector', exact: true })
   const controls = name => inspector.getByRole('button', { name, exact: true })
-  const selectFaces = inspector.getByRole('listbox', { name: 'Projection faces', exact: true })
   const canvasLocator = viewport.locator('canvas')
 
   for (const [kind, label, skippedFace] of [['cylinder', 'Cylinder', 14], ['sphere', 'Sphere', 182]]) {
@@ -3038,23 +3063,23 @@ async function exerciseAngularUvProjection(application, page, profile, screensho
       return { file, glb, bytes, primitive, stream: glbUvDrawStream(bytes, glb, primitive, 0) }
     }
     const original = await exportStream(`${kind}-before-projection.glb`)
-    await go('UV')
+    await go('UV Layout')
     await viewport.getByRole('button', { name: 'Frame selection', exact: true }).click()
     if (kind === 'cylinder') {
       const component = inspector.getByRole('combobox', { name: 'UV component', exact: true })
-      const edges = inspector.getByRole('listbox', { name: 'UV edges', exact: true })
       await component.selectOption('edge')
-      await edges.selectOption('v0_v2')
+      await chooseUvComponents(inspector, 'v0_v2')
       await controls('Edge loop').click()
-      assert.equal(await edges.locator('option:checked').count(), 24)
-      await edges.selectOption(['v0_v2', 'v1_v3'])
+      assert.equal((await selectedUvComponents(page)).length, 24)
+      await chooseUvComponents(inspector, ['v0_v2', 'v1_v3'])
       await controls('Shortest edge path').click()
-      assert.equal(await edges.locator('option:checked').count(), 3)
+      assert.equal((await selectedUvComponents(page)).length, 3)
       await component.selectOption('face')
     }
-    const options = await selectFaces.getByRole('option').evaluateAll(items => items.map(option => option.value))
-    assert.equal(options.length, kind === 'cylinder' ? 26 : 384)
-    await selectFaces.selectOption(options.filter(id => id !== `f${skippedFace}`))
+    const atlas = page.getByRole('region', { name: 'UV layout', exact: true })
+    const count = kind === 'cylinder' ? 26 : 384
+    assert.equal(await atlas.locator('[data-uv-face]').count(), count)
+    await chooseUvComponents(inspector, Array.from({ length: count }, (_, i) => `f${i}`).filter(id => id !== `f${skippedFace}`))
     await inspector.getByRole('combobox', { name: 'Projection', exact: true }).selectOption(kind)
     assert.equal(await inspector.getByRole('combobox', { name: 'Projection axis', exact: true }).inputValue(), 'y')
     const canvas = await canvasLocator.elementHandle()
@@ -3112,7 +3137,6 @@ async function exerciseUvSeams(application, page, profile, screenshot) {
   const original = glbUvDrawStream(source, sourceGlb, doorPaintPrimitive(sourceGlb, 'Door B'), 0)
   const selection = uv.getByRole('region', { name: 'UV selection', exact: true })
   const mode = selection.getByRole('combobox', { name: 'UV component', exact: true })
-  const list = name => selection.getByRole('listbox', { name, exact: true })
   const button = name => selection.getByRole('button', { name, exact: true })
   const atlas = page.getByRole('region', { name: 'UV layout', exact: true })
   const viewport = page.getByRole('region', { name: '3D viewport 1', exact: true })
@@ -3121,7 +3145,7 @@ async function exerciseUvSeams(application, page, profile, screenshot) {
   await viewport.getByRole('button', { name: 'Frame selection', exact: true }).click()
 
   // The lower painted quad has two indexed triangles (f44 and f45).
-  await list('Projection faces').selectOption('f44')
+  await chooseUvComponents(selection, 'f44')
   assert.equal(await overlay.getAttribute('data-uv-selection'), 'f44')
   const path = overlay.locator('path').first()
   await page.waitForFunction(el => el.getAttribute('d')?.startsWith('M'), await path.elementHandle())
@@ -3135,9 +3159,9 @@ async function exerciseUvSeams(application, page, profile, screenshot) {
   }
 
   await mode.selectOption('point')
-  await list('UV points').selectOption('p88')
+  await chooseUvComponents(selection, 'p88')
   assert.equal(await overlay.getAttribute('data-uv-selection'), 'p88')
-  await button('Pick points in viewport').click()
+  assert.equal(await button('Pick points in viewport').getAttribute('aria-pressed'), 'true')
   await canvas.click({ position: near(vertices[2]) })
   assert.equal(await atlas.getAttribute('data-uv-selection'), 'p89')
 
@@ -3163,36 +3187,36 @@ async function exerciseUvSeams(application, page, profile, screenshot) {
   const edge = 'v89_v90', middle = { x: (vertices[1].x + vertices[2].x) / 2, y: (vertices[1].y + vertices[2].y) / 2 }
   await canvas.click({ position: near(middle) })
   assert.equal(await atlas.getAttribute('data-uv-selection'), edge)
-  const option = list('UV edges').locator(`option[value="${edge}"]`)
+  const selectionInfo = selection.locator('[data-uv-selection-info]')
   const read = () => canvas.evaluate(el => el.toDataURL())
   const before = await read()
   const undo = page.getByRole('button', { name: 'Undo', exact: true }).last()
   const redo = page.getByRole('button', { name: 'Redo', exact: true }).last()
   await button('Mark Seam').click()
-  assert.match(await option.textContent(), /Seam/)
+  await selectionInfo.filter({ hasText: '· Seam' }).waitFor()
   assert.equal(await read(), before)
   await button('Clear Seam').click()
-  assert.equal(await option.textContent(), edge)
+  assert.equal(await selectionInfo.textContent(), '1 edge selected')
   await undo.press('Enter')
-  assert.match(await option.textContent(), /Seam/)
+  await selectionInfo.filter({ hasText: '· Seam' }).waitFor()
   await mode.selectOption('island')
-  assert.equal(await list('UV islands').locator('option[value="i45"]').count(), 0)
+  assert.equal(await atlas.locator('[data-uv-component="i45"]').count(), 0)
   await mode.selectOption('edge')
-  await list('UV edges').selectOption(edge)
+  await chooseUvComponents(selection, edge)
   await button('Cut UV').click()
-  assert.match(await option.textContent(), /Cut/)
+  await selectionInfo.filter({ hasText: '· Cut' }).waitFor()
   assert.equal(await read(), before)
   await undo.press('Enter')
-  assert.match(await option.textContent(), /Seam/)
+  await selectionInfo.filter({ hasText: '· Seam' }).waitFor()
   await redo.press('Enter')
-  assert.match(await option.textContent(), /Cut/)
+  await selectionInfo.filter({ hasText: '· Cut' }).waitFor()
   await mode.selectOption('island')
-  await list('UV islands').selectOption('i45')
+  await chooseUvComponents(selection, 'i45')
   assert.equal(await overlay.getAttribute('data-uv-selection'), 'i45')
   if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-uv-seam-selection.png'), animations: 'disabled' })
 
   await mode.selectOption('point')
-  await list('UV points').selectOption('c135')
+  await chooseUvComponents(selection, 'c135')
   await uv.getByRole('combobox', { name: 'Point', exact: true }).selectOption('c135')
   await enterNumber(field('U'), .25)
   await enterNumber(field('V'), .25)
@@ -3221,10 +3245,11 @@ async function exerciseUvSeams(application, page, profile, screenshot) {
   assert.deepEqual(Object.keys(channel.corners).sort(), ['c135', 'c137'])
   await scene.click()
   await pickDoor('Door B')
-  await go('UV')
+  await go('UV Layout')
   await uv.getByRole('combobox', { name: 'Edit channel', exact: true }).selectOption(detail)
   await mode.selectOption('edge')
-  assert.match(await option.textContent(), /Cut/)
+  await chooseUvComponents(selection, edge)
+  await selectionInfo.filter({ hasText: '· Cut' }).waitFor()
   await page.getByRole('button', { name: 'Cancel', exact: true }).click()
   await chooseCommand(page, 'Edit', 'Undo')
   await chooseCommand(page, 'Edit', 'Undo')
@@ -3239,7 +3264,7 @@ async function exerciseUvProjectionFrames(application, page, profile, screenshot
   const name = 'UV projection controls'
   const modes = page.getByRole('navigation', { name: 'Editor mode' })
   const workspaces = page.getByRole('navigation', { name: '3D workspace · Beta' })
-  const go = name => workspaces.getByRole('button', { name, exact: true }).click()
+  const go = name => openModelWorkspace(workspaces, name)
   await modes.getByRole('button', { name: '3D Modeling', exact: true }).click()
   await createNamedScene(page, name)
   const viewport = page.getByRole('region', { name: '3D viewport 1', exact: true })
@@ -3262,9 +3287,8 @@ async function exerciseUvProjectionFrames(application, page, profile, screenshot
     return glbUvDrawStream(bytes, glb, primitive, 0)
   }
   const original = await exportBox('uv-frame-source.glb')
-  await go('UV')
+  await go('UV Layout')
   const uv = page.getByRole('region', { name: 'UV inspector', exact: true })
-  const faces = uv.getByRole('listbox', { name: 'Projection faces', exact: true })
   const input = label => uv.getByRole('textbox', { name: label, exact: true })
   const action = label => uv.getByRole('button', { name: label, exact: true })
   const space = uv.getByRole('combobox', { name: 'Projection space', exact: true })
@@ -3273,7 +3297,7 @@ async function exerciseUvProjectionFrames(application, page, profile, screenshot
   const aspect = uv.getByRole('checkbox', { name: 'Correct texture aspect', exact: true })
   await viewport.getByRole('button', { name: 'Frame selection', exact: true }).click()
 
-  await faces.selectOption('f0')
+  await chooseUvComponents(uv, 'f0')
   await space.selectOption('world')
   await axis.selectOption('z')
   await preview.click()
@@ -3287,21 +3311,21 @@ async function exerciseUvProjectionFrames(application, page, profile, screenshot
   const canvas = viewport.locator('canvas')
   const read = () => canvas.evaluate(element => element.toDataURL())
   const world = await read()
-  await faces.selectOption('f1')
+  await chooseUvComponents(uv, 'f1')
   await space.selectOption('gizmo')
   await action('Reproject last').click()
   await cancel.waitFor()
   assert.equal(await space.inputValue(), 'world')
   assert.equal(await axis.inputValue(), 'x')
-  assert.equal(await faces.locator('option:checked').getAttribute('value'), 'f0')
+  assert.deepEqual(await selectedUvComponents(page), ['f0'])
   assert.equal(await read(), world)
   await cancel.click()
   const worldUvs = await exportBox('uv-world-aspect-box.glb')
   assert.deepEqual(worldUvs, original.map(({ position, uv }, i) =>
     ({ position, uv: i < 6 ? [.5 + position[0] / 2, .5 - position[1]] : uv })))
 
-  await go('UV')
-  await faces.selectOption('f0')
+  await go('UV Layout')
+  await chooseUvComponents(uv, 'f0')
   await space.selectOption('gizmo')
   await axis.selectOption('z')
   const handle = viewport.getByRole('button', { name: 'Move UV projection gizmo', exact: true })
@@ -3311,6 +3335,20 @@ async function exerciseUvProjectionFrames(application, page, profile, screenshot
   await page.mouse.move(start.x + start.width / 2 + 24, start.y + start.height / 2 + 12, { steps: 6 })
   await page.mouse.up()
   assert.notEqual(Number(await input('Gizmo origin X').inputValue()), 0)
+  await viewport.getByRole('button', { name: 'Rotate projection', exact: true }).click()
+  const rotateHandle = viewport.getByRole('button', { name: 'Rotate UV projection gizmo Y', exact: true })
+  await rotateHandle.press('ArrowUp')
+  await rotateHandle.press('ArrowRight')
+  const turned = ['X', 'Y', 'Z'].map(axis => input(`Gizmo rotation ${axis}`).inputValue())
+  assert.ok((await Promise.all(turned)).some(value => Math.abs(Number(value)) > 0))
+  await viewport.getByRole('button', { name: 'Scale projection', exact: true }).click()
+  const lengthX = await input('Gizmo length X').inputValue()
+  const scaleHandle = viewport.getByRole('button', { name: 'Scale UV projection gizmo X', exact: true })
+  await scaleHandle.press('Shift+ArrowRight')
+  await scaleHandle.press('Shift+ArrowUp')
+  assert.notEqual(await input('Gizmo length X').inputValue(), lengthX)
+  await enterNumber(input('Gizmo rotation X'), 0)
+  await enterNumber(input('Gizmo rotation Z'), 0)
   await enterNumber(input('Gizmo origin X'), 0)
   await enterNumber(input('Gizmo origin Y'), .25)
   await enterNumber(input('Gizmo origin Z'), 0)
@@ -3328,7 +3366,7 @@ async function exerciseUvProjectionFrames(application, page, profile, screenshot
   const gizmoUvs = await exportBox('uv-gizmo-box.glb')
   assert.deepEqual(gizmoUvs, original.map(({ position, uv }, i) =>
     ({ position, uv: i < 6 ? [.5 + position[0] / 4, .5 - (position[1] - .25) / 2] : uv })))
-  await go('UV')
+  await go('UV Layout')
   await resizeWindow(application, page, 820, 560)
   await page.getByRole('tablist', { name: '3D panels', exact: true }).getByRole('tab', { name: 'Inspector', exact: true }).click()
   assert.equal(await space.inputValue(), 'gizmo')
@@ -3351,7 +3389,7 @@ async function exerciseUvLscm(application, page, profile, screenshot) {
   await modes.getByRole('button', { name: '3D Modeling', exact: true }).click()
   await createNamedScene(page, name)
   const workspaces = page.getByRole('navigation', { name: '3D workspace · Beta' })
-  const go = label => workspaces.getByRole('button', { name: label, exact: true }).click()
+  const go = name => openModelWorkspace(workspaces, name)
   const viewport = page.getByRole('region', { name: '3D viewport 1', exact: true })
   await viewport.getByRole('button', { name: 'Add 3D object', exact: true }).click()
   await page.getByRole('button', { name: /^Add Box/ }).press('ArrowDown')
@@ -3363,7 +3401,7 @@ async function exerciseUvLscm(application, page, profile, screenshot) {
   await page.getByRole('region', { name: 'Material node library', exact: true }).getByRole('button', { name: 'Add Checker', exact: true }).click()
   await connectMaterialGraphPorts(connections, 'Color Texture on Checker 1', 'Base Color Map on Material Output')
 
-  await go('UV')
+  await go('UV Layout')
   const uv = page.getByRole('region', { name: 'UV inspector', exact: true })
   const selection = uv.getByRole('region', { name: 'UV selection', exact: true })
   const mode = selection.getByRole('combobox', { name: 'UV component', exact: true })
@@ -3379,11 +3417,11 @@ async function exerciseUvLscm(application, page, profile, screenshot) {
     await enterNumber(uv.getByRole('textbox', { name: 'V', exact: true }), .25)
     await uv.getByRole('button', { name: 'Apply UV point', exact: true }).press('Enter')
   }
-  await selection.getByRole('listbox', { name: 'UV points', exact: true }).selectOption(['p0', 'p1'])
+  await chooseUvComponents(selection, ['p0', 'p1'])
   await button('Pin selected UVs').click()
   assert.equal(await atlas.locator('[data-uv-pin="hard"]').count(), 2)
   await mode.selectOption('face')
-  await selection.getByRole('listbox', { name: 'Projection faces', exact: true }).selectOption('f0')
+  await chooseUvComponents(selection, 'f0')
   const canvas = await viewport.locator('canvas').elementHandle()
   const read = () => canvas.evaluate(el => el.toDataURL())
   const waitForImage = (original, equals) => page.waitForFunction(({ canvas, original, equals }) =>
@@ -3429,7 +3467,7 @@ async function exerciseUvLscm(application, page, profile, screenshot) {
   assert.deepEqual(saved.pins, { h0: { uv: [.125, .25] }, h1: { uv: [.625, .25] } })
   await scene.click()
   await page.getByRole('treeitem', { name: 'Plane', exact: true }).click()
-  await go('UV')
+  await go('UV Layout')
   assert.equal(await atlas.locator('[data-uv-pin="hard"]').count(), 2)
   await page.getByRole('button', { name: 'Cancel', exact: true }).click()
   await chooseCommand(page, 'Edit', 'Undo')
@@ -3447,9 +3485,8 @@ async function exerciseImportedUvLscm(application, page, profile, screenshot) {
   const source = await readFile(fixture)
   const sourceGlb = JSON.parse(source.subarray(20, 20 + source.readUInt32LE(12)).toString())
   const original = glbUvDrawStream(source, sourceGlb, doorPaintPrimitive(sourceGlb, 'Door B'), 0)
-  const faces = uv.getByRole('listbox', { name: 'Projection faces', exact: true })
   const unwrap = uv.getByRole('region', { name: 'UV Unwrap', exact: true })
-  await faces.selectOption('f44')
+  await chooseUvComponents(uv, 'f44')
   await unwrap.getByRole('button', { name: 'Preview unwrap', exact: true }).click()
   await unwrap.getByRole('status').filter({ hasText: /1 chart · 0 cuts/ }).waitFor()
   await unwrap.getByRole('button', { name: 'Apply unwrap', exact: true }).click()
@@ -3499,7 +3536,7 @@ async function exerciseUvLiveUnwrap(application, page, profile, screenshot) {
   await page.getByRole('searchbox', { name: 'Search 3D scene' }).fill('BentPatch')
   await page.getByRole('treeitem', { name: 'BentPatch', exact: true }).click()
   const workspaces = page.getByRole('navigation', { name: '3D workspace · Beta' })
-  const go = label => workspaces.getByRole('button', { name: label, exact: true }).click()
+  const go = name => openModelWorkspace(workspaces, name)
   await go('Material')
   const graph = page.getByRole('region', { name: 'Material graph', exact: true })
   const connections = graph.getByRole('region', { name: 'Node connections', exact: true })
@@ -3515,7 +3552,7 @@ async function exerciseUvLiveUnwrap(application, page, profile, screenshot) {
     return { file, glb, primitive, bytes, stream: glbUvDrawStream(bytes, glb, primitive, 0) }
   }
   const original = await exportPatch('live-unwrap-source.glb')
-  await go('UV')
+  await go('UV Layout')
   const uv = page.getByRole('region', { name: 'UV inspector', exact: true })
   const selection = uv.getByRole('region', { name: 'UV selection', exact: true })
   const unwrap = uv.getByRole('region', { name: 'UV Unwrap', exact: true })
@@ -3532,7 +3569,7 @@ async function exerciseUvLiveUnwrap(application, page, profile, screenshot) {
   const redo = page.getByRole('button', { name: 'Redo', exact: true }).last()
   await viewport.getByRole('button', { name: 'Frame selection', exact: true }).click()
   await selection.getByRole('combobox', { name: 'UV component', exact: true }).selectOption('point')
-  await selection.getByRole('listbox', { name: 'UV points', exact: true }).selectOption(['p0', 'p8'])
+  await chooseUvComponents(selection, ['p0', 'p8'])
   await button('Pin selected UVs').click()
   await unwrap.getByRole('checkbox', { name: 'Live Unwrap', exact: true }).check()
   const firstPin = atlas.locator('[data-uv-live-pin="c0"]')
@@ -3651,10 +3688,9 @@ async function exerciseUvConvexAndRelax(page, go, exportPatch, before, screensho
   const undo = page.getByRole('button', { name: 'Undo', exact: true }).last()
   const redo = page.getByRole('button', { name: 'Redo', exact: true }).last()
   const selectPatch = async () => {
-    await go('UV')
+    await go('UV Layout')
     await selection.getByRole('combobox', { name: 'UV component', exact: true }).selectOption('face')
-    await selection.getByRole('listbox', { name: 'Projection faces', exact: true })
-      .selectOption(Array.from({ length: 8 }, (_, i) => `f${i}`))
+    await chooseUvComponents(selection, Array.from({ length: 8 }, (_, i) => `f${i}`))
   }
   const screenshotUv = async name => {
     if (screenshot) await page.screenshot({ path: join(desktopOutput, name), animations: 'disabled' })
@@ -3757,7 +3793,7 @@ async function openUvVerificationPatch(application, page, profile, name, nodeNam
   }
   await pickPatch()
   const workspaces = page.getByRole('navigation', { name: '3D workspace · Beta' })
-  const go = label => workspaces.getByRole('button', { name: label, exact: true }).click()
+  const go = name => openModelWorkspace(workspaces, name)
   if (checker) {
     await go('Material')
     const connections = page.getByRole('region', { name: 'Node connections', exact: true })
@@ -3794,7 +3830,7 @@ async function exerciseUvJoining(application, page, profile, screenshot, previou
   const name = 'UV join patch'
   const { mode, go, pickPatch, exportPatch } = await openUvVerificationPatch(application, page, profile, name, 'JoinPatch', uvJoinFixture())
   const original = await exportPatch('uv-join-original.glb')
-  await go('UV')
+  await go('UV Layout')
   const uv = page.getByRole('region', { name: 'UV inspector', exact: true })
   const selection = uv.getByRole('region', { name: 'UV selection', exact: true })
   const joinPanel = uv.getByRole('region', { name: 'UV Join', exact: true })
@@ -3802,9 +3838,11 @@ async function exerciseUvJoining(application, page, profile, screenshot, previou
   const viewport = page.getByRole('region', { name: '3D viewport 1', exact: true })
   const button = (panel, label) => panel.getByRole('button', { name: label, exact: true })
   const point = id => atlas.locator(`[data-uv-point="${id}"]`)
-  const select = (mode, label, ids) => selection.getByRole('combobox', { name: 'UV component', exact: true }).selectOption(mode)
-    .then(() => selection.getByRole('listbox', { name: label, exact: true }).selectOption(ids))
-  const selectEdge = () => select('edge', 'UV edges', 'v0_v1')
+  const select = async (mode, ids) => {
+    await selection.getByRole('combobox', { name: 'UV component', exact: true }).selectOption(mode)
+    await chooseUvComponents(selection, ids)
+  }
+  const selectEdge = () => select('edge', 'v0_v1')
   const setUv = (id, u, v) => editProjectUvPoint(uv, id, u, v)
   const reopenJoin = async label => {
     if (!(await button(joinPanel, label).isVisible())) await joinPanel.locator('summary').click()
@@ -3837,7 +3875,7 @@ async function exerciseUvJoining(application, page, profile, screenshot, previou
   await waitImage(separated, false)
   await canvas.dispose()
 
-  await select('point', 'UV points', ['p0', 'p1', 'c3', 'c4'])
+  await select('point', ['p0', 'p1', 'c3', 'c4'])
   await reopenJoin('Preview Weld')
   await button(joinPanel, 'Preview Weld').click()
   await button(joinPanel, 'Apply Weld').click()
@@ -3876,7 +3914,7 @@ async function exerciseUvJoining(application, page, profile, screenshot, previou
   await mode('3D Modeling')
   await scene.dblclick()
   await pickPatch()
-  await go('UV')
+  await go('UV Layout')
   await point('c0').waitFor()
   assert.equal(await point('c4').count(), 0)
   await selectEdge()
@@ -3898,7 +3936,7 @@ async function exerciseUvTransforms(application, page, profile, screenshot, prev
   const name = 'UV transform patch'
   const { mode, go, pickPatch, exportPatch } = await openUvVerificationPatch(application, page, profile, name, 'TransformPatch', uvTransformFixture())
   const original = await exportPatch('uv-transform-source.glb')
-  await go('UV')
+  await go('UV Layout')
   const uv = page.getByRole('region', { name: 'UV inspector', exact: true })
   const selection = uv.getByRole('region', { name: 'UV selection', exact: true })
   const panel = uv.getByRole('region', { name: 'UV Transform', exact: true })
@@ -3908,9 +3946,9 @@ async function exerciseUvTransforms(application, page, profile, screenshot, prev
   const winding = panel.getByLabel('UV winding', { exact: true })
   const button = label => panel.getByRole('button', { name: label, exact: true })
   const undo = page.getByRole('button', { name: 'Undo', exact: true }).last()
-  const select = async (component, list, ids) => {
+  const select = async (component, ids) => {
     await selection.getByRole('combobox', { name: 'UV component', exact: true }).selectOption(component)
-    await selection.getByRole('listbox', { name: list, exact: true }).selectOption(ids)
+    await chooseUvComponents(selection, ids)
   }
   const selectTool = async name => {
     if (!(await edit.isVisible())) await panel.locator('summary').click()
@@ -3924,8 +3962,64 @@ async function exerciseUvTransforms(application, page, profile, screenshot, prev
   }
 
   await viewport.getByRole('button', { name: 'Frame selection', exact: true }).click()
+  const toolbar = atlas.getByRole('toolbar', { name: 'UV Layout tools', exact: true })
+  const toScreen = (u, v) => atlas.getByRole('img', { name: 'Source UV outlines', exact: true }).evaluate((svg, [x, y]) => {
+    const point = new DOMPoint(20 + 280 * x, 300 - 280 * y).matrixTransform(svg.getScreenCTM())
+    return [point.x, point.y]
+  }, [u, v])
+  const start = await toScreen(.4375, .53125), moved = await toScreen(.5625, .53125), turned = await toScreen(.46875, .4375)
+  const drag = async (end, beforeRelease) => {
+    await page.mouse.move(...start)
+    await page.mouse.down()
+    await page.mouse.move(...end, { steps: 6 })
+    await beforeRelease?.()
+    await page.mouse.up()
+  }
+  const expectGesturePoint = async (u, v) => {
+    const point = await atlas.locator('[data-uv-point="p2"]').elementHandle()
+    await page.waitForFunction(({ point, x, y }) => Math.abs(Number(point.getAttribute('cx')) - x) < 1 &&
+      Math.abs(Number(point.getAttribute('cy')) - y) < 1, { point, x: 20 + 280 * u, y: 300 - 280 * v })
+    await point.dispose()
+  }
+  await page.mouse.click(...start)
+  assert.deepEqual(await selectedUvComponents(page), ['f0'])
+  assert.equal(await viewport.getByLabel('UV viewport selection', { exact: true }).getAttribute('data-uv-selection'), 'f0')
+  const info = selection.locator('[data-uv-selection-info]')
+  assert.equal(await info.textContent(), 'Face ID f0')
+  await chooseUvComponents(selection, ['f0', 'f1'])
+  assert.equal(await info.textContent(), '2 faces selected')
+  const moveUv = toolbar.getByRole('button', { name: 'Move UVs', exact: true })
+  await moveUv.hover()
+  await page.locator('[role="tooltip"]').filter({ hasText: 'Drag selected UV components to a new position.' }).waitFor()
+  await moveUv.click()
+  await drag(moved, async () => {
+    await expectGesturePoint(.5, .625)
+    await page.keyboard.press('Escape')
+  })
+  await expectPoint('p2', [.375, .625])
+  await drag(moved)
+  await expectGesturePoint(.5, .625)
+  await undo.press('Enter')
+  await expectPoint('p2', [.375, .625])
+  await toolbar.getByRole('button', { name: 'Rotate UVs', exact: true }).click()
+  await drag(turned)
+  await expectGesturePoint(.375, .375)
+  await undo.press('Enter')
+  await expectPoint('p2', [.375, .625])
+
+  await toolbar.getByRole('button', { name: 'Vertex', exact: true }).click()
+  await chooseUvComponents(selection, 'p2')
+  const unwrap = uv.getByRole('region', { name: 'UV Unwrap', exact: true })
+  await unwrap.getByRole('combobox', { name: 'UV pin constraint', exact: true }).selectOption('soft')
+  await enterNumber(unwrap.getByRole('textbox', { name: 'UV pin weight', exact: true }), 25)
+  await toolbar.getByRole('button', { name: 'Pin selected UVs', exact: true }).click()
+  await atlas.locator('[data-uv-point="p2"][data-uv-pin="soft"]').waitFor()
+  await undo.press('Enter')
+  await atlas.locator('[data-uv-point="p2"][data-uv-pin="soft"]').waitFor({ state: 'hidden' })
+  await toolbar.getByRole('button', { name: 'Select UVs', exact: true }).click()
+
   await editProjectUvPoint(uv, 'p2', .40625, .625)
-  await select('edge', 'UV edges', 'v0_v2')
+  await select('edge', 'v0_v2')
   await selectTool('align')
   await panel.getByRole('combobox', { name: 'Align direction', exact: true }).selectOption('v')
   await button('Preview Align').click()
@@ -3936,7 +4030,7 @@ async function exerciseUvTransforms(application, page, profile, screenshot, prev
   await undo.press('Enter')
   await expectPoint('p2', [.375, .625])
 
-  await select('island', 'UV islands', 'i0')
+  await select('island', 'i0')
   await selectTool('affine')
   await enterNumber(panel.getByRole('textbox', { name: 'Edit texture width', exact: true }), 2048)
   await enterNumber(panel.getByRole('textbox', { name: 'Edit texture height', exact: true }), 4096)
@@ -3961,8 +4055,8 @@ async function exerciseUvTransforms(application, page, profile, screenshot, prev
     [.5, .5625], [.5, .4375], [.25, .5625], [.5, .4375], [.5, .5625], [.75, .4375],
   ])
 
-  await go('UV')
-  await select('island', 'UV islands', 'i0')
+  await go('UV Layout')
+  await select('island', 'i0')
   await selectTool('mirror')
   await button('Preview Mirror').click()
   await button('Apply Mirror').waitFor()
@@ -3975,7 +4069,7 @@ async function exerciseUvTransforms(application, page, profile, screenshot, prev
   await undo.press('Enter')
   await winding.filter({ hasText: '2 mirrored · 0 folded · 0 collapsed' }).waitFor()
 
-  await select('point', 'UV points', 'p0')
+  await select('point', 'p0')
   // Use the inspector's five decimal places while keeping the point in the
   // same pixel-edge and texel-center snapping cells.
   const unsnappedUv = [.51313, .43812]
@@ -4024,7 +4118,7 @@ async function exerciseUvTransforms(application, page, profile, screenshot, prev
   await mode('3D Modeling')
   await scene.dblclick()
   await pickPatch()
-  await go('UV')
+  await go('UV Layout')
   await selectTool('mirror')
   await winding.filter({ hasText: '2 mirrored · 0 folded · 0 collapsed' }).waitFor()
   await expectPoint('p0', centerUv)
@@ -4079,14 +4173,14 @@ async function exerciseUvQuality(application, page, profile, screenshot, previou
   }
   const pickIsland = async () => {
     await selection.getByRole('combobox', { name: 'UV component', exact: true }).selectOption('island')
-    await selection.getByRole('listbox', { name: 'UV islands', exact: true }).selectOption('i0')
+    await chooseUvComponents(selection, 'i0')
   }
   const corner = atlas.locator('[data-uv-point="p0"]')
   const expectU = async u => {
     await corner.waitFor()
     assert.ok(Math.abs(Number(await corner.getAttribute('cx')) - (20 + 280 * u)) < 1e-7)
   }
-  await go('UV')
+  await go('UV Layout')
   await viewport.getByRole('button', { name: 'Frame selection', exact: true }).click()
   await analyze('2.0000 normalized units²', '181.02 px/normalized unit')
   await pickIsland()
@@ -4094,12 +4188,12 @@ async function exerciseUvQuality(application, page, profile, screenshot, previou
 
   await go('Modeling')
   await calibrateUvWidth(page, 1)
-  await go('UV')
+  await go('UV Layout')
   await analyze('1.0000 m²', '256.00 px/m')
   await panel.getByText('1.000×', { exact: true }).first().waitFor()
   await go('Modeling')
   await enterNumber(page.getByRole('textbox', { name: 'Node scale X', exact: true }), 2)
-  await go('UV')
+  await go('UV Layout')
   await viewport.getByRole('button', { name: 'Frame selection', exact: true }).click()
   await analyze('2.0000 m²', '181.02 px/m')
   await panel.getByText('2.000×', { exact: true }).first().waitFor()
@@ -4117,7 +4211,7 @@ async function exerciseUvQuality(application, page, profile, screenshot, previou
   await undo.press('Enter')
 
   const original = await exportPatch('uv-density-source.glb')
-  await go('UV')
+  await go('UV Layout')
   await pickIsland()
   if (!(await button('Analyze UVs').isVisible())) await panel.locator('summary').click()
   await enterNumber(panel.getByRole('textbox', { name: 'UV target density (px/m)', exact: true }), 512 / Math.sqrt(2))
@@ -4159,7 +4253,7 @@ async function exerciseUvBrush(application, page, profile, screenshot, previousP
   const name = 'UV brush patch'
   const { mode, go, pickPatch, exportPatch } = await openUvVerificationPatch(application, page, profile, name, 'BrushPatch', uvBrushFixture())
   const before = await exportPatch('uv-brush-source.glb')
-  await go('UV')
+  await go('UV Layout')
   const uv = page.getByRole('region', { name: 'UV inspector', exact: true })
   const panel = uv.getByRole('region', { name: 'UV Brush', exact: true })
   const selection = uv.getByRole('region', { name: 'UV selection', exact: true })
@@ -4209,14 +4303,14 @@ async function exerciseUvBrush(application, page, profile, screenshot, previousP
 
   await viewport.getByRole('button', { name: 'Frame selection', exact: true }).click()
   await selection.getByRole('combobox', { name: 'UV component', exact: true }).selectOption('point')
-  await selection.getByRole('listbox', { name: 'UV points', exact: true }).selectOption('p7')
+  await chooseUvComponents(selection, 'p7')
   const unwrap = uv.getByRole('region', { name: 'UV Unwrap', exact: true })
   const pin = unwrap.getByRole('button', { name: 'Pin selected UVs', exact: true })
   if (!(await pin.isVisible())) await unwrap.getByText('Pins', { exact: true }).click()
   await pin.click()
   await atlas.locator('[data-uv-point="p7"][data-uv-pin="hard"]').waitFor()
   await selection.getByRole('combobox', { name: 'UV component', exact: true }).selectOption('face')
-  await selection.getByRole('listbox', { name: 'Projection faces', exact: true }).selectOption([])
+  await chooseUvComponents(selection, [])
   const height = quality.getByRole('textbox', { name: 'Measure texture height', exact: true })
   if (!(await height.isVisible())) await quality.locator('summary').first().click()
   await enterNumber(height, 2048)
@@ -4253,7 +4347,7 @@ async function exerciseUvBrush(application, page, profile, screenshot, previousP
   const relaxedFile = 'uv-brush-relax.glb'
   await checkExport(await exportPatch(relaxedFile), relaxedFile)
 
-  await go('UV')
+  await go('UV Layout')
   await undo.press('Enter')
   await open()
   assert.deepEqual(await points(), original)
@@ -4280,7 +4374,7 @@ async function exerciseUvBrush(application, page, profile, screenshot, previousP
   await mode('3D Modeling')
   await page.getByRole('list', { name: 'Project 3D scenes' }).getByRole('button', { name, exact: true }).dblclick()
   await pickPatch()
-  await go('UV')
+  await go('UV Layout')
   assert.deepEqual(await points(), unfolded)
   await atlas.locator('[data-uv-point="p7"][data-uv-pin="hard"]').waitFor()
   await page.getByRole('button', { name: /Back$/ }).click()
@@ -4297,7 +4391,7 @@ async function exerciseUvPack(application, page, profile, screenshot, previousPr
   const { mode, go, pickPatch, exportPatch } = await openUvVerificationPatch(application, page, profile, name,
     hole ? 'PackFrame' : 'PackNotch', uvPackFixture(hole))
   const baseline = await exportPatch(`${fileStem}-source.glb`)
-  await go('UV')
+  await go('UV Layout')
   const uv = page.getByRole('region', { name: 'UV inspector', exact: true })
   const panel = uv.getByRole('region', { name: 'Pack UV Islands', exact: true })
   const atlas = page.getByRole('region', { name: 'UV layout', exact: true })
@@ -4382,11 +4476,11 @@ async function exerciseUvPack(application, page, profile, screenshot, previousPr
   assert.equal(Math.min(outline[0], outline[1]), 4)
 
   if (!hole) {
-    await go('UV')
+    await go('UV Layout')
     await open()
     const selection = uv.getByRole('region', { name: 'UV selection', exact: true })
     await selection.getByRole('combobox', { name: 'UV component', exact: true }).selectOption('island')
-    await selection.getByRole('listbox', { name: 'UV islands', exact: true }).selectOption('i6')
+    await chooseUvComponents(selection, 'i6')
     await panel.getByRole('checkbox', { name: 'Allow quarter turns', exact: true }).uncheck()
     const reserved = panel.getByRole('checkbox', { name: 'Reserve an atlas region', exact: true })
     if (!(await reserved.isVisible())) await panel.getByText('Region and search', { exact: true }).click()
@@ -4419,7 +4513,7 @@ async function exerciseUvPack(application, page, profile, screenshot, previousPr
   await mode('3D Modeling')
   await page.getByRole('list', { name: 'Project 3D scenes' }).getByRole('button', { name, exact: true }).dblclick()
   await pickPatch()
-  await go('UV')
+  await go('UV Layout')
   if (hole) assert.deepEqual(await svgPoints(), preview)
   else {
     const reopened = await exportPatch('uv-pack-region-reopened.glb')
@@ -4440,7 +4534,7 @@ async function exerciseUvUdim(application, page, profile, screenshot, previousPr
   const baseline = await exportPatch('uv-udim-source.glb')
   await go('Modeling')
   await calibrateUvWidth(page, 1.125 + 600 / 4096)
-  await go('UV')
+  await go('UV Layout')
   const uv = page.getByRole('region', { name: 'UV inspector', exact: true })
   const panel = uv.getByRole('region', { name: 'Pack UV Islands', exact: true })
   const atlas = page.getByRole('region', { name: 'UV layout', exact: true })
@@ -4454,7 +4548,7 @@ async function exerciseUvUdim(application, page, profile, screenshot, previousPr
   const destination = panel.getByRole('combobox', { name: 'Pack destination', exact: true })
   const allowed = panel.getByRole('listbox', { name: 'Allowed island tiles', exact: true })
   const undo = page.getByRole('button', { name: 'Undo', exact: true }).last(), redo = page.getByRole('button', { name: 'Redo', exact: true }).last()
-  const choose = ids => selection.getByRole('listbox', { name: 'UV islands', exact: true }).selectOption(ids)
+  const choose = ids => chooseUvComponents(selection, ids)
   const useIslands = () => selection.getByRole('combobox', { name: 'UV component', exact: true }).selectOption('island')
   const openPack = async () => { if (!(await button('Preview pack').isVisible())) await panel.locator('summary').first().click() }
   const openLocks = async () => { if (!(await check('Lock island position').isVisible())) await panel.getByText('Island pack locks', { exact: true }).click() }
@@ -4569,7 +4663,7 @@ async function exerciseUvUdim(application, page, profile, screenshot, previousPr
   await mode('3D Modeling')
   await page.getByRole('list', { name: 'Project 3D scenes' }).getByRole('button', { name, exact: true }).dblclick()
   await pickPatch()
-  await go('UV')
+  await go('UV Layout')
   await openPack()
   await atlasTile.selectOption('1002')
   assert.deepEqual(await point('p4'), packed)
@@ -4598,7 +4692,7 @@ async function exerciseUvGroups(application, page, profile, screenshot, previous
   const selection = uv.getByRole('region', { name: 'UV selection', exact: true })
   const quality = uv.getByRole('region', { name: 'UV Quality', exact: true })
   const button = label => pack.getByRole('button', { name: label, exact: true })
-  const choose = ids => selection.getByRole('listbox', { name: 'UV islands', exact: true }).selectOption(ids)
+  const choose = ids => chooseUvComponents(selection, ids)
   const useIslands = () => selection.getByRole('combobox', { name: 'UV component', exact: true }).selectOption('island')
   const openGroups = async () => {
     if (!(await button('Preview pack').isVisible())) await pack.locator('summary').first().click()
@@ -4628,7 +4722,7 @@ async function exerciseUvGroups(application, page, profile, screenshot, previous
     await quality.getByText('Unstack for unique bakes', { exact: true }).waitFor()
   }
 
-  await go('UV')
+  await go('UV Layout')
   await page.getByRole('region', { name: '3D viewport 1', exact: true }).getByRole('button', { name: 'Frame selection', exact: true }).click()
   await openGroups()
   for (const side of ['width', 'height']) await enterNumber(pack.getByRole('textbox', { name: `Pack texture ${side}`, exact: true }), 4096)
@@ -4657,7 +4751,7 @@ async function exerciseUvGroups(application, page, profile, screenshot, previous
   assert.deepEqual(rigid.stream.slice(12), baseline.stream.slice(12))
   if (screenshot) await writeFile(join(desktopOutput, rigidFile), rigid.bytes)
 
-  await go('UV')
+  await go('UV Layout')
   await openGroups()
   await button('Dissolve group').click()
   await useIslands()
@@ -4713,7 +4807,7 @@ async function exerciseUvGroups(application, page, profile, screenshot, previous
   await mode('3D Modeling')
   await page.getByRole('list', { name: 'Project 3D scenes' }).getByRole('button', { name, exact: true }).dblclick()
   await pickPatch()
-  await go('UV')
+  await go('UV Layout')
   assert.deepEqual(await point('p4'), master)
   await analyze(/^0$/)
   await page.getByRole('button', { name: /Back$/ }).click()
@@ -4728,7 +4822,7 @@ async function exerciseUvMip(application, page, profile, screenshot, previousPro
   const name = 'UV mip clearance'
   const { mode, go, pickPatch, exportPatch } = await openUvVerificationPatch(application, page, profile, name, 'MipPatch', uvMipFixture())
   const baseline = await exportPatch('uv-mip-source.glb')
-  await go('UV')
+  await go('UV Layout')
   const uv = page.getByRole('region', { name: 'UV inspector', exact: true })
   const atlas = page.getByRole('region', { name: 'UV layout', exact: true })
   const pack = uv.getByRole('region', { name: 'Pack UV Islands', exact: true })
@@ -4737,7 +4831,7 @@ async function exerciseUvMip(application, page, profile, screenshot, previousPro
   const box = label => pack.getByRole('textbox', { name: label, exact: true })
   const check = label => pack.getByRole('checkbox', { name: label, exact: true })
   const button = label => pack.getByRole('button', { name: label, exact: true })
-  const choose = ids => selection.getByRole('listbox', { name: 'UV islands', exact: true }).selectOption(ids)
+  const choose = ids => chooseUvComponents(selection, ids)
   const undo = page.getByRole('button', { name: 'Undo', exact: true }).last()
   const redo = page.getByRole('button', { name: 'Redo', exact: true }).last()
   const point = async id => {
@@ -4830,7 +4924,7 @@ async function exerciseUvMip(application, page, profile, screenshot, previousPro
   await mode('3D Modeling')
   await page.getByRole('list', { name: 'Project 3D scenes' }).getByRole('button', { name, exact: true }).dblclick()
   await pickPatch()
-  await go('UV')
+  await go('UV Layout')
   await openPack()
   await atlasTile.selectOption('1002')
   assert.deepEqual(await point('p4'), fromTile2)
@@ -4845,7 +4939,7 @@ async function exerciseUvPackCheckpoint(application, page, profile, screenshot, 
   const name = 'UV pack checkpoint'
   const { mode, go, exportPatch } = await openUvVerificationPatch(application, page, profile, name, 'PackNotch', uvPackFixture())
   const baseline = await exportPatch('uv-checkpoint-source.glb')
-  await go('UV')
+  await go('UV Layout')
   const uv = page.getByRole('region', { name: 'UV inspector', exact: true })
   const pack = uv.getByRole('region', { name: 'Pack UV Islands', exact: true })
   const atlas = page.getByRole('region', { name: 'UV layout', exact: true })
@@ -4942,7 +5036,7 @@ async function exerciseUvPackCheckpoint(application, page, profile, screenshot, 
 async function exerciseUvAtlasReference(application, page, profile, screenshot, previousProject) {
   const name = 'UV atlas reference'
   const { mode, go, pickPatch, exportPatch } = await openUvVerificationPatch(application, page, profile, name, 'UdimPatch', uvUdimFixture())
-  await go('UV')
+  await go('UV Layout')
   const pack = page.getByRole('region', { name: 'Pack UV Islands', exact: true })
   await pack.locator('summary').first().click()
   await pack.getByText('UDIM tile dimensions', { exact: true }).click()
@@ -4952,7 +5046,7 @@ async function exerciseUvAtlasReference(application, page, profile, screenshot, 
   await page.getByRole('list', { name: 'Project 3D scenes' }).getByRole('button', { name, exact: true }).dblclick()
   await pickPatch()
   const baseline = await exportPatch('uv-reference-before.glb')
-  await go('UV')
+  await go('UV Layout')
 
   const atlas = page.getByRole('region', { name: 'UV layout', exact: true })
   const display = atlas.getByRole('region', { name: 'UV atlas display', exact: true })
@@ -5025,7 +5119,7 @@ async function exerciseUvAtlasReference(application, page, profile, screenshot, 
   assert.notEqual(await reference().getAttribute('src'), initialSource)
   assert.deepEqual(await history(), previousHistory)
   await resizeWindow(application, page, 820, 620)
-  await page.getByRole('tab', { name: 'UV Layout', exact: true }).click()
+  await page.getByRole('tablist', { name: '3D panels', exact: true }).getByRole('tab', { name: 'UV Layout', exact: true }).click()
   await tile.selectOption('1002')
   await reference().waitFor()
   if (!(await display.isVisible())) await atlas.getByRole('button', { name: 'Display', exact: true }).click()
@@ -5038,7 +5132,7 @@ async function exerciseUvAtlasReference(application, page, profile, screenshot, 
   const exported = await exportPatch('uv-reference-after.glb')
   assert.deepEqual(exported.bytes, baseline.bytes)
   if (screenshot) await writeFile(join(desktopOutput, 'uv-atlas-source.glb'), exported.bytes)
-  await go('UV')
+  await go('UV Layout')
   await tile.selectOption('1002')
   await svg.locator('[data-uv-atlas-reference="1002"] img').waitFor()
   if (!(await display.isVisible())) await atlas.getByRole('button', { name: 'Display', exact: true }).click()
@@ -5057,6 +5151,53 @@ async function exerciseUvAtlasReference(application, page, profile, screenshot, 
   console.log('UV atlas reference: oriented pixels, checker visibility, failed replacement, UDIM and compact UI verified. GLB, project and history unchanged.')
 }
 
+/** Exercise the UVW Map row on authored primitives and imported glTF, using
+ * the actual panel and stored portable recipes. */
+async function exerciseUvModifierAuthoring(application, page, profile, previousProject) {
+  const importedName = 'Imported UVW Map'
+  const { mode, go } = await openUvVerificationPatch(application, page, profile, importedName, 'SurfaceSeam',
+    textureSurfaceSeamFixture(), false)
+  const tab = page.getByRole('tab', { name: 'Modifiers', exact: true })
+  await go('Modeling')
+  await tab.click()
+  const imported = page.getByRole('region', { name: 'Imported modifier stack', exact: true })
+  await imported.getByRole('button', { name: 'Add UVW Map', exact: true }).click()
+  await imported.getByRole('combobox', { name: 'UVW mapping', exact: true }).selectOption('planar')
+  await imported.getByRole('button', { name: 'Gizmo', exact: true }).click()
+  await page.getByRole('button', { name: 'Move UV projection gizmo', exact: true }).waitFor()
+  await imported.getByRole('button', { name: 'Apply UVW Map', exact: true }).click()
+  await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
+  const importedProject = await saveProject(application, page, join(profile, 'uvw-imported-modifier.chorono.json'))
+  const importedSource = importedProject.projectModelScenes.find(scene => scene.name === importedName).model3d.content.instances.primary
+  const importedMaps = Object.values(importedSource.meshUvs).flatMap(meshes => Object.values(meshes)).flatMap(mesh => mesh.maps ?? [])
+  assert.equal(importedMaps.length, 1)
+  assert.equal(importedMaps[0].settings.mapping.kind, 'planar')
+
+  const nativeName = 'Native UVW Map'
+  await createNamedScene(page, nativeName)
+  await chooseCommand(page, 'Create', 'Box')
+  await finishNumericPrimitive(page)
+  await tab.click()
+  const native = page.getByRole('region', { name: 'Modifier stack', exact: true })
+  await native.getByRole('combobox', { name: 'Add modifier', exact: true }).selectOption('uvwMap')
+  await native.getByRole('combobox', { name: 'Modifier submode', exact: true }).selectOption('Gizmo')
+  await page.getByRole('button', { name: 'Move UV projection gizmo', exact: true }).waitFor()
+  await native.getByRole('combobox', { name: 'Modifier submode', exact: true }).selectOption('Mapping')
+  const mapping = native.getByRole('combobox', { name: 'UVW mapping', exact: true })
+  assert.deepEqual(await mapping.locator('option').evaluateAll(nodes => nodes.map(node => node.value)),
+    ['planar', 'cylinder', 'sphere', 'shrinkWrap', 'box', 'face', 'xyz'])
+  await mapping.selectOption('xyz')
+  await native.getByRole('button', { name: 'Commit modifier', exact: true }).click()
+  await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
+  const nativeProject = await saveProject(application, page, join(profile, 'uvw-native-modifier.chorono.json'))
+  const box = nativeProject.projectModelScenes.find(scene => scene.name === nativeName).model3d.modeling.objects[0]
+  assert.equal(box.modifierStack.modifiers[0].type, 'uvwMap')
+  assert.equal(box.modifierStack.modifiers[0].settings.mapping.kind, 'xyz')
+  await mode('2D Graphics')
+  await openUvVerificationProject(page, previousProject)
+  console.log('Native and imported UVW Map modifier, gizmo mode and portable projection settings verified.')
+}
+
 /** Encode a directional PNG for real native file-picker tests. */
 async function textureImageFixture(page, name, colors) {
   const encoded = await page.evaluate(colors => {
@@ -5073,12 +5214,217 @@ async function textureImageFixture(page, name, colors) {
   return { name, mimeType: 'image/png', buffer: Buffer.from(encoded, 'base64') }
 }
 
+/** Check UVW navigation and the live image editor for a single authored UV tile. */
+async function exerciseUvTextureDocument(application, page, profile, screenshot, previousProject) {
+  const name = 'UVW linked texture'
+  const { mode, pickPatch, exportPatch } = await openUvVerificationPatch(application, page, profile, name, 'SurfaceSeam', textureSurfaceSeamFixture(), false)
+  const nav = page.getByRole('navigation', { name: '3D workspace · Beta' })
+  const views = nav.getByRole('tablist', { name: 'UVW Map views', exact: true })
+  const activeView = label => views.getByRole('tab', { name: label, exact: true }).and(page.locator('[aria-selected="true"]'))
+  const atlas = page.getByRole('region', { name: 'UV layout', exact: true })
+  const viewport = page.getByRole('region', { name: '3D viewport 1', exact: true })
+  await resizeWindow(application, page, 1440, 900)
+  assert.deepEqual(await nav.locator(':scope > button').allTextContents(),
+    ['Modeling', 'UVW Map', 'Material', 'Animation', 'Simulation', 'Export', 'Render'])
+  await nav.getByRole('button', { name: 'Modeling', exact: true }).focus()
+  await page.keyboard.press('Meta+3')
+  await activeView('Texture Edit').waitFor()
+  assert.equal(await activeView('Texture Edit').evaluate(tab => tab === document.activeElement), true)
+  const texture = page.getByRole('region', { name: 'Texture preview', exact: true })
+  await texture.waitFor()
+  await viewport.waitFor()
+  await page.keyboard.press('Meta+2')
+  await activeView('UV Layout').waitFor()
+  assert.equal(await activeView('UV Layout').evaluate(tab => tab === document.activeElement), true)
+  await atlas.waitFor()
+  await resizeWindow(application, page, 820, 560)
+  const compact = nav.getByRole('combobox', { name: '3D workspace', exact: true })
+  assert.equal(await compact.inputValue(), 'uvw')
+  await openModelWorkspace(nav, 'Texture Edit')
+  const panels = page.getByRole('tablist', { name: '3D panels', exact: true })
+  await panels.getByRole('tab', { name: 'Texture Preview', exact: true }).click()
+  await texture.waitFor()
+  await panels.getByRole('tab', { name: '3D Viewport', exact: true }).click()
+  await viewport.waitFor()
+  await resizeWindow(application, page, 1440, 900)
+  await openModelWorkspace(nav, 'UV Layout')
+
+  const pack = page.getByRole('region', { name: 'Pack UV Islands', exact: true })
+  const dimensions = pack.getByText('UDIM tile dimensions', { exact: true })
+  if (!await dimensions.isVisible()) await pack.locator('summary').first().click()
+  const saveTile = pack.getByRole('button', { name: 'Save tile dimensions', exact: true })
+  if (!await saveTile.isVisible()) await dimensions.click()
+  await saveTile.click()
+  const tile = atlas.getByRole('combobox', { name: 'Atlas tile', exact: true })
+  const textures = atlas.getByRole('region', { name: 'UV textures', exact: true })
+  const edit = (filename, region = textures) => region.getByRole('button', { name: `Edit ${filename}`, exact: true })
+  const editor = page.getByRole('dialog', { name: 'Texture Mode editor', exact: true })
+  const canvas = editor.getByLabel('Image painting canvas', { exact: true })
+  const model = editor.getByLabel('Live UV texture model', { exact: true })
+  const openAddTexture = async (name, region = textures) => {
+    await region.getByRole('button', { name: 'Add texture…', exact: true }).click()
+    await region.page().getByRole('menu', { name: 'Add texture… actions', exact: true })
+      .getByRole('menuitem', { name, exact: true }).click()
+  }
+  const original = [76, 161, 131, 255], painted = [212, 42, 105, 255]
+  const first = 'linked-tile-1001.png', second = 'linked-tile-1002.png'
+  if (!await textures.isVisible()) await atlas.getByRole('button', { name: 'Textures', exact: true }).click()
+  for (const [id, filename, color] of [['1001', first, '#a7bfd4'], ['1002', second, '#4ca183']]) {
+    await tile.selectOption(id)
+    const [picker] = await Promise.all([page.waitForEvent('filechooser'),
+      openAddTexture('Import Image…')])
+    await picker.setFiles(await textureImageFixture(page, filename, Array(4).fill(color)))
+    await edit(filename).waitFor()
+  }
+  const expectPixel = async rgba => {
+    await canvas.waitFor()
+    await page.waitForFunction(({ element, rgba }) => {
+      const pixel = element.getContext('2d').getImageData(element.width / 2, element.height / 2, 1, 1).data
+      return pixel.every((value, index) => value === rgba[index])
+    }, { element: await canvas.elementHandle(), rgba })
+  }
+  const paint = async (editButton, detach = false) => {
+    await editButton.click()
+    await editor.getByText('UV tile 1002', { exact: true }).waitFor()
+    await expectPixel(original)
+    assert.ok(await editor.getByRole('img', { name: 'UV layout overlay', exact: true }).locator('path').first().getAttribute('d'))
+    await editor.getByLabel('Brush color', { exact: true }).fill('#d42a69')
+    await editor.getByLabel('Brush size', { exact: true }).fill('32')
+    await model.waitFor()
+    let child
+    if (detach) {
+      ;[child] = await Promise.all([application.waitForEvent('window'),
+        editor.getByRole('button', { name: 'Open 3D Preview in Window', exact: true }).click()])
+      await page.bringToFront()
+    }
+    const preview = child ? child.getByLabel('Live UV texture model', { exact: true }) : model
+    await preview.waitFor()
+    const frame = await preview.elementHandle()
+    const before = await frame.evaluate(async element => {
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      return element.toDataURL()
+    })
+    const box = await canvas.boundingBox()
+    await page.mouse.move(box.x + .4 * box.width, box.y + .5 * box.height)
+    await page.mouse.down()
+    try {
+      await page.mouse.move(box.x + .6 * box.width, box.y + .5 * box.height, { steps: 6 })
+      await expectPixel(painted)
+      await (child ?? page).waitForFunction(({ frame, before }) => frame.toDataURL() !== before, { frame, before })
+    } finally {
+      await page.mouse.up()
+      await frame.dispose()
+    }
+    if (child) {
+      const dockAsTab = child.getByRole('combobox', { name: 'Dock 3D Preview as tab', exact: true })
+      await Promise.all([child.waitForEvent('close'), dockAsTab.selectOption({ label: 'Inspector' }).catch(error => {
+        if (!child.isClosed()) throw error
+      })])
+      await model.waitFor()
+      const group = editor.getByRole('tablist', { name: 'Panel tabs', exact: true })
+        .filter({ has: editor.getByRole('tab', { name: '3D Preview', exact: true }) })
+      await group.getByRole('tab', { name: 'Inspector', exact: true }).waitFor()
+      await group.getByRole('tab', { name: '3D Preview', exact: true }).waitFor()
+    }
+  }
+  const close = () => editor.getByRole('button', { name: 'Back', exact: true }).click()
+  await paint(edit(second), true)
+  await close()
+  await editor.getByRole('button', { name: 'Discard draft', exact: true }).click()
+  await editor.waitFor({ state: 'hidden' })
+  await openAddTexture('Create Texture')
+  await editor.getByText('UV tile 1002', { exact: true }).waitFor()
+  await close()
+  await editor.waitFor({ state: 'hidden' })
+  await activeView('Texture Edit').waitFor()
+  const inspector = page.getByRole('region', { name: 'Texture inspector', exact: true })
+  await inspector.getByRole('heading', { name: 'UV-linked textures', exact: true }).waitFor()
+  assert.equal(await inspector.getByRole('combobox', { name: 'Atlas UV channel', exact: true }).inputValue(), 'uv_source0')
+  assert.equal(await inspector.getByRole('combobox', { name: 'Atlas tile', exact: true }).inputValue(), '1002')
+  const linkedTextures = inspector.getByRole('region', { name: 'UV textures', exact: true })
+  await openAddTexture('Asset Library…', linkedTextures)
+  await linkedTextures.getByRole('button', { name: `Choose image ${first}`, exact: true }).click()
+  await edit(first, linkedTextures).waitFor()
+  await linkedTextures.getByRole('button', { name: `Remove ${first} from UV tile`, exact: true }).click()
+  await paint(edit(second, linkedTextures))
+  if (screenshot) await page.screenshot({ path: join(desktopOutput, 'uvw-linked-texture.png'), animations: 'disabled' })
+  await editor.getByRole('button', { name: 'Apply texture copy', exact: true }).click()
+  await editor.waitFor({ state: 'hidden' })
+  await openAddTexture('Create Texture', linkedTextures)
+  const created = 'Created UV tile'
+  const documentName = editor.getByRole('textbox', { name: 'Image document name', exact: true })
+  await documentName.fill(created)
+  await documentName.press('Tab')
+  await editor.getByRole('button', { name: 'Apply texture copy', exact: true }).click()
+  await editor.waitFor({ state: 'hidden' })
+  await edit(created, linkedTextures).waitFor()
+  await openModelWorkspace(nav, 'Material')
+  const baseColor = page.getByRole('region', { name: 'Base Color image', exact: true })
+  const imported = 'direct-base-color.png'
+  const [baseImagePicker] = await Promise.all([page.waitForEvent('filechooser'),
+    baseColor.getByRole('button', { name: 'Import Image…', exact: true }).click()])
+  await baseImagePicker.setFiles(await textureImageFixture(page, imported, Array(4).fill('#a638ba')))
+  await baseColor.getByText(imported, { exact: true }).waitFor()
+  await baseColor.getByRole('button', { name: 'Asset Library…', exact: true }).click()
+  await baseColor.getByRole('button', { name: `Choose image ${first}`, exact: true }).click()
+  await baseColor.getByRole('button', { name: 'Asset Library…', exact: true }).click()
+  await viewport.getByRole('button', { name: 'Frame selection', exact: true }).click()
+  const renderCanvas = viewport.getByLabel('3D model view', { exact: true })
+  const canvasBounds = await renderCanvas.boundingBox()
+  await baseColor.getByRole('button', { name: `Choose image ${created}`, exact: true }).dragTo(renderCanvas, {
+    targetPosition: { x: canvasBounds.width * .46, y: canvasBounds.height * .5 },
+  })
+  await baseColor.getByText(created, { exact: true }).and(baseColor.locator('p')).waitFor()
+  await baseColor.getByRole('button', { name: `Choose image ${first}`, exact: true }).click()
+  await baseColor.getByRole('button', { name: 'Edit Texture', exact: true }).click()
+  await editor.getByLabel('Live Base Color model', { exact: true }).waitFor()
+  await close()
+  await editor.waitFor({ state: 'hidden' })
+  await activeView('Texture Edit').waitFor()
+  const output = await exportPatch('base-color-project-asset.glb')
+  const baseMap = output.glb.materials[output.primitive.material].pbrMetallicRoughness.baseColorTexture
+  assert.ok(baseMap)
+  assert.deepEqual(await readGlbImagePixels(page, output.path, output.glb, baseMap, [[8, 8]]), [[167, 191, 212, 255]])
+  await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
+  const savedPath = join(profile, 'uvw-linked-texture.chorono.json')
+  const saved = await saveProject(application, page, savedPath)
+  const instance = saved.projectModelScenes.find(scene => scene.name === name).model3d.content.instances.primary
+  const links = Object.values(instance.meshUvs)[0].g0.channels.find(channel => channel.id === 'uv_source0').textures
+  assert.deepEqual(links.map(link => link.tile), [1001, 1002, 1002])
+  const [unchanged, edited, authored] = links.map(link => saved.assets.find(asset => asset.id === link.assetId))
+  const sets = saved.projectModelScenes.find(scene => scene.name === name).model3d.textureSets.sets
+  assert.equal(sets[0].baseColorAsset, unchanged.id)
+  assert.equal(authored.name, created)
+  assert.ok(authored.editableImage)
+  assert.equal(unchanged.name, first)
+  assert.equal(unchanged.editableImage, undefined)
+  assert.equal(edited.name, second)
+  assert.ok(edited.editableImage)
+
+  await mode('2D Graphics')
+  await openUvVerificationProject(page, savedPath)
+  await mode('3D Modeling')
+  await page.getByRole('list', { name: 'Project 3D scenes' }).getByRole('button', { name, exact: true }).dblclick()
+  await pickPatch()
+  await openModelWorkspace(nav, 'UV Layout')
+  await tile.selectOption('1002')
+  if (!await textures.isVisible()) await atlas.getByRole('button', { name: 'Textures', exact: true }).click()
+  await edit(second).click()
+  await expectPixel(painted)
+  await close()
+  await editor.waitFor({ state: 'hidden' })
+  await page.getByRole('button', { name: 'Cancel', exact: true }).last().click()
+  await mode('2D Graphics')
+  await openUvVerificationProject(page, previousProject)
+  console.log('UVW Map navigation, native preview docking, live atlas painting, image create, asset library and Base Color assignment verified.')
+}
+
 /** Paint on a real GLB's slot UVs, observe the transient viewport before
  * releasing the brush, and verify separate live, portable and GLB sources. */
 async function exerciseTextureDocument(application, page, profile, screenshot, previousProject) {
   const name = 'Texture Mode doors'
   const { modes, go, pickDoor, detail } = await prepareImportedUvDoors(page, profile, name)
-  await go('Texture')
+  await go('Texture Edit')
   const controls = page.getByRole('region', { name: 'Texture Set', exact: true })
   const field = label => controls.getByRole('combobox', { name: label, exact: true })
   const create = () => controls.getByRole('button', { name: 'Create Texture Set', exact: true }).click()
@@ -5172,7 +5518,7 @@ async function exerciseTextureDocument(application, page, profile, screenshot, p
   await openUvVerificationProject(page, savedPath)
   await modes.getByRole('button', { name: '3D Modeling', exact: true }).click()
   await page.getByRole('list', { name: 'Project 3D scenes', exact: true }).getByRole('button', { name, exact: true }).dblclick()
-  await go('Texture')
+  await go('Texture Edit')
   for (const [door, id, expected] of [['Door A', unique, [39, 170, 87, 255]], ['Door B', original, [210, 48, 52, 255]]]) {
     await pickDoor(door)
     assert.equal(await source.inputValue(), id)
@@ -5233,7 +5579,7 @@ async function exerciseTextureSetSources(application, page, profile, screenshot,
   }
 
   await pickDoor('Door A')
-  await go('Texture')
+  await go('Texture Edit')
   await createSet()
   await enterNumber(number('Texture set width'), 2048)
   await enterNumber(number('Texture set height'), 1024)
@@ -5385,7 +5731,7 @@ async function exerciseTextureSetSources(application, page, profile, screenshot,
   await modes.getByRole('button', { name: '3D Modeling', exact: true }).click()
   await openScene()
   await pickDoor('Door B')
-  await go('Texture')
+  await go('Texture Edit')
   assert.equal(await combobox('Texture set UV channel').inputValue(), detail)
   await verifyImage('jade-source.png', [40, 119, 90, 255])
   await combobox('Texture set channel').selectOption({ label: 'Roughness · Linear' })
@@ -5467,13 +5813,13 @@ async function connectLayerStackOutput(page, roughness = false) {
 async function exerciseTextureSurfaceUdim(application, page, profile, screenshot, previousProject) {
   const name = 'Surface seam painting'
   const { mode, go, pickPatch } = await openUvVerificationPatch(application, page, profile, name, 'SurfaceSeam', textureSurfaceSeamFixture())
-  await go('UV')
+  await go('UV Layout')
   const pack = page.getByRole('region', { name: 'Pack UV Islands', exact: true })
   await pack.locator('summary').first().click()
   await pack.getByText('UDIM tile dimensions', { exact: true }).click()
   await enterNumber(pack.getByRole('textbox', { name: 'UDIM width (px)', exact: true }), 2048)
   await pack.getByRole('button', { name: 'Save tile dimensions', exact: true }).click()
-  await go('Texture')
+  await go('Texture Edit')
   const set = page.getByRole('region', { name: 'Texture Set', exact: true })
   await set.getByRole('button', { name: 'Create Texture Set', exact: true }).click()
   const tile = page.getByRole('combobox', { name: 'Texture tile', exact: true })
@@ -5544,7 +5890,7 @@ async function exerciseTextureSurfaceUdim(application, page, profile, screenshot
     [[255, 154, 88, 255], [255, 154, 88, 255], [0, 0, 0, 0]])
   if (screenshot) await writeFile(join(desktopOutput, 'layer-stack-udim.glb'), await readFile(file))
 
-  await go('Texture')
+  await go('Texture Edit')
   const button = label => layers.getByRole('button', { name: label, exact: true })
   const number = label => layers.getByRole('textbox', { name: label, exact: true })
   const presets = layers.locator('details[aria-label="Brush presets"]')
@@ -5609,7 +5955,7 @@ async function exerciseTextureSurfaceUdim(application, page, profile, screenshot
     [[0, 0, 0, 0], [255, 154, 88, 255]])
   if (screenshot) await writeFile(join(desktopOutput, 'layer-stack-face-id-mask.glb'), await readFile(maskedFile))
 
-  await go('Texture')
+  await go('Texture Edit')
   await button('Edit mask').click()
   await button('Add Paint Layer').click()
   await layers.getByRole('combobox', { name: 'Brush tool', exact: true }).selectOption('polygon-fill')
@@ -5677,7 +6023,7 @@ async function exerciseTextureSurfaceUdim(application, page, profile, screenshot
   await mode('3D Modeling')
   await page.getByRole('list', { name: 'Project 3D scenes' }).getByRole('button', { name, exact: true }).dblclick()
   await pickPatch()
-  await go('Texture')
+  await go('Texture Edit')
   await button('Paint 1').click()
   await loadPreset()
   await button('Edit mask').click()
@@ -5694,7 +6040,7 @@ async function exerciseTextureSurfaceUdim(application, page, profile, screenshot
  * invalidates its diagnostics as soon as the cage settings change. */
 async function exerciseTextureBakeCage(application, page, profile, screenshot, previousProject) {
   const { mode, go } = await openUvVerificationPatch(application, page, profile, 'Bake cage preparation', 'Bake Low', textureBakeCageFixture())
-  await go('Texture')
+  await go('Texture Edit')
   await page.getByRole('region', { name: 'Texture Set', exact: true }).getByRole('button', { name: 'Create Texture Set', exact: true }).click()
   const bake = page.locator('details[aria-label="Texture Bake"]')
   await bake.locator('summary').click()
@@ -5760,7 +6106,7 @@ async function exerciseTextureNormalBake(application, page, profile, screenshot,
   }
   await hideHigh.click()
   await pickPatch()
-  await go('Texture')
+  await go('Texture Edit')
   const set = page.getByRole('region', { name: 'Texture Set', exact: true })
   await set.getByRole('button', { name: 'Create Texture Set', exact: true }).click()
   await set.getByRole('combobox', { name: 'Texture set UV channel', exact: true }).selectOption('uv_source1')
@@ -5840,7 +6186,7 @@ async function exerciseTextureNormalBake(application, page, profile, screenshot,
   await mode('3D Modeling')
   await page.getByRole('list', { name: 'Project 3D scenes' }).getByRole('button', { name, exact: true }).dblclick()
   await pickPatch()
-  await go('Texture')
+  await go('Texture Edit')
   await set.getByRole('combobox', { name: 'Texture set channel', exact: true }).selectOption('normalMap')
   await verifyPixel(mapped)
   await page.getByRole('button', { name: /Back$/ }).click()
@@ -5865,7 +6211,7 @@ async function exerciseTextureAoBake(application, page, profile, screenshot, pre
   }
   await hide.click()
   await pickPatch()
-  await go('Texture')
+  await go('Texture Edit')
   const set = page.getByRole('region', { name: 'Texture Set', exact: true })
   await set.getByRole('button', { name: 'Create Texture Set', exact: true }).click()
   await set.getByRole('combobox', { name: 'Texture set UV channel', exact: true }).selectOption('uv_source1')
@@ -5936,7 +6282,7 @@ async function exerciseTextureAoBake(application, page, profile, screenshot, pre
   await mode('3D Modeling')
   await page.getByRole('list', { name: 'Project 3D scenes' }).getByRole('button', { name, exact: true }).dblclick()
   await pickPatch()
-  await go('Texture')
+  await go('Texture Edit')
   await set.getByRole('combobox', { name: 'Texture set channel', exact: true }).selectOption('aoMap')
   await mapped.waitFor()
   const reopened = await exportPatch('p4-cage-ao-reopened.glb')
@@ -5961,7 +6307,7 @@ async function exerciseTextureReprojection(application, page, profile, screensho
   await page.getByRole('searchbox', { name: 'Search 3D scene' }).fill('Normal High')
   await page.getByRole('button', { name: 'Hide Normal High', exact: true }).click()
   await pickPatch()
-  await go('Texture')
+  await go('Texture Edit')
   const set = page.getByRole('region', { name: 'Texture Set', exact: true })
   await set.getByRole('button', { name: 'Create Texture Set', exact: true }).click()
   for (const axis of ['width', 'height'])
@@ -6072,7 +6418,7 @@ async function exerciseTextureReprojection(application, page, profile, screensho
   await page.getByRole('list', { name: 'Project 3D scenes' }).getByRole('button', { name, exact: true }).dblclick()
   await pickPatch()
   await compareGlb('p4-uv-reprojection-reopen.glb')
-  await go('UV')
+  await go('UV Layout')
   const uvInspector = page.getByRole('region', { name: 'UV inspector', exact: true })
   const editChannel = uvInspector.getByRole('combobox', { name: 'Edit channel', exact: true })
   await editChannel.selectOption('uv_source1')
@@ -6083,7 +6429,7 @@ async function exerciseTextureReprojection(application, page, profile, screensho
   assert.equal(await notices.getByText(/Reproject again/).count(), 2)
   await page.getByRole('button', { name: 'Undo', exact: true }).last().press('Enter')
   await notices.waitFor({ state: 'hidden' })
-  await go('UV')
+  await go('UV Layout')
   await editChannel.selectOption('uv_source0')
   await editProjectUvPoint(uvInspector, 'p0', .04, 0)
   await go('Export')
@@ -7257,12 +7603,29 @@ async function smoke() {
       console.log('Packaged texture library, draft protection, Apply and asset double-click verified.')
       return
     }
-    if (process.argv.includes('--texture-bindings')) {
+    if (process.argv.includes('--uvw-modifiers')) {
+      const original = join(profile, 'uvw-modifier-source.chorono.json')
+      await saveProject(application, page, original)
+      await exerciseUvModifierAuthoring(application, page, profile, original)
+      return
+    }
+    if (process.argv.includes('--uvw-tools')) {
+      const original = join(profile, 'uv-tools-source.chorono.json')
+      const screenshot = process.argv.includes('--screenshot')
+      await saveProject(application, page, original)
+      await exerciseUvTransforms(application, page, profile, screenshot, original)
+      await exerciseUvProjectionFrames(application, page, profile, screenshot)
+      return
+    }
+    if (process.argv.includes('--texture-bindings') || process.argv.includes('--uvw-texture')) {
       const original = join(profile, 'texture-bindings-source.chorono.json')
       const screenshot = process.argv.includes('--screenshot')
       await saveProject(application, page, original)
-      await exerciseTextureDocument(application, page, profile, screenshot, original)
-      await exerciseTextureSurfaceUdim(application, page, profile, screenshot, original)
+      await exerciseUvTextureDocument(application, page, profile, screenshot, original)
+      if (process.argv.includes('--texture-bindings')) {
+        await exerciseTextureDocument(application, page, profile, screenshot, original)
+        await exerciseTextureSurfaceUdim(application, page, profile, screenshot, original)
+      }
       return
     }
     assert.equal(await page.locator('script[src*="googletagmanager.com"]').count(), 0)
@@ -7406,6 +7769,7 @@ async function smoke() {
     await exerciseUvMip(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
     await exerciseUvPackCheckpoint(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
     await exerciseUvAtlasReference(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
+    await exerciseUvTextureDocument(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
     await exerciseTextureSetSources(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
     await exerciseTextureDocument(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
     await exerciseTextureSurfaceUdim(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))

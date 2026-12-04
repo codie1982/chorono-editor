@@ -1,6 +1,7 @@
 import type { ModifierRecord } from '../../../modifiers/types'
 import { ModifierStack } from '../../../modifiers/ModifierStack'
 import { polyModifierRegistry } from './polyModifiers'
+import { topologyFingerprint } from './contracts'
 import type { PolyStackContext, PolyStage } from './polyStackSource'
 
 interface Checkpoint { signature: string; value: PolyStage }
@@ -41,7 +42,12 @@ export class PolyStackEvaluator {
       const record = records[index], signature = JSON.stringify([record, context.outputs?.[record.id]])
       const previous = cached?.steps[index]
       reusable = reusable && previous?.signature === signature
+      const before = value
       value = reusable ? previous!.value : new ModifierStack({ version: 1, source: value, modifiers: [record] }, polyModifierRegistry, { validateValue }).execute(context)
+      if (before.restUvw && (!value.restUvw || before.mesh.faces !== value.mesh.faces
+        && topologyFingerprint(value.mesh) !== before.restUvw.fingerprint)) {
+        throw new Error('Move topology-changing modifiers before XYZ to UVW to retain its rest coordinate binding.')
+      }
       steps.push({ signature, value })
     }
     // Prefix inspection can keep a compatible longer cached tail. It must not
@@ -49,6 +55,7 @@ export class PolyStackEvaluator {
     const kept = reusable && cached && cached.steps.length > steps.length ? cached.steps : steps
     const estimate = (stage: PolyStage) => stage.mesh.vertices.length * 96 + stage.mesh.halfEdges.length * 192
       + stage.uv.channels.reduce((sum, channel) => sum + Object.keys(channel.points).length * 96, 0) + (stage.faceDomain?.parents.size ?? 0) * 96
+      + (stage.restUvw ? stage.restUvw.vertices.size * 96 + stage.restUvw.faces.size * 48 + stage.restUvw.fingerprint.length * 2 : 0)
     const bytes = estimate(source) + kept.reduce((sum, step) => sum + estimate(step.value) + step.signature.length * 2, 0)
     if (cached) { this.entries = this.entries.filter(entry => entry !== cached); this.bytes -= cached.bytes }
     if (bytes <= 16 * 1024 ** 2) {

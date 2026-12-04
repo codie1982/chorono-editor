@@ -3,7 +3,7 @@
 import type { Asset } from '@/lib/asset/types'
 import { MODEL_TEXTURE_INPUTS } from '@/lib/model3d/material/materialTextureInputs'
 import type { MaterialTexturePortId } from '@/lib/model3d/material/materialGraph'
-import { modelTextureInputImage, type ModelTextureSet } from '@/lib/model3d/texture/modelTextureSets'
+import { explicitModelBaseColorImage, modelTextureInputImage, withModelBaseColorImage, type ModelTextureSet } from '@/lib/model3d/texture/modelTextureSets'
 import { BASE_UV_TILE } from '@/lib/model3d/uv/uvTiles'
 import type { ModelUvChannel } from '@/lib/model3d/uv/modelUvChannels'
 import { ModelNumber } from '../ModelNumber'
@@ -60,14 +60,18 @@ export function ModelTextureSetControls({ assignment, assignments, channels, set
           {tile === BASE_UV_TILE && <label className={styles.field}>{input[1]} source
             <select value={modelTextureInputImage(set, port) ?? ''} disabled={disabled} onChange={event => {
               const next = event.target.value, linked = { ...set.images }
-              const document = port === 'map' && images.find(image => image.id === next)?.editableImage?.frames.length === 1
-              if (next && !document) linked[port] = next
-              else delete linked[port]
-              onUpdate({ ...set, images: linked, baseColorDocument: port === 'map' ? document ? next : undefined : set.baseColorDocument })
+              const image = images.find(image => image.id === next)
+              if (port === 'map' && (explicitModelBaseColorImage(set) || image?.editableImage)) {
+                onUpdate(withModelBaseColorImage(set, image))
+              } else {
+                if (next) linked[port] = next
+                else delete linked[port]
+                onUpdate({ ...set, images: linked })
+              }
               onPort(port)
             }}>
               <option value="">Choose project image</option>
-              {images.map(image => <option key={image.id} value={image.id}>{image.name}</option>)}
+              {images.filter(image => port !== 'map' || !image.editableImage || image.editableImage.frames.length === 1).map(image => <option key={image.id} value={image.id}>{image.name}</option>)}
             </select>
           </label>}
           {port === 'map' && tile === BASE_UV_TILE && <button type="button" className={styles.listButton}

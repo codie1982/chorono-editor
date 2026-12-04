@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import type { QuadFlowDirection, QuadFlowLength } from '@/lib/model3d/uv/quadFlow/planUvQuadFlow'
 import type { useModelUvProjection } from './useModelUvProjection'
+import { ModelUvAction } from './ModelUvAction'
 import styles from '../ModelTaskWorkspace.module.css'
 
 /** Choose the active quad and traversal within the existing face selection.
@@ -46,11 +47,12 @@ export function ModelUvQuadFlowControls({ projection, disabled }: {
       </div>}
       <div className={styles.uvActions}>
         {quadFlow.result ? <>
-          <button type="button" className={styles.primary} onClick={projection.apply}>Apply Quad Flow</button>
-          <button type="button" className={styles.listButton} onClick={projection.cancel}>Cancel Quad Flow</button>
-        </> : quadFlow.solving ? <button type="button" className={styles.listButton} onClick={quadFlow.stop}>Stop Quad Flow</button>
-          : <button type="button" className={styles.primary} disabled={locked || !quadFlow.activeFace || projection.selected.size < 2}
-            onClick={() => quadFlow.activeFace && quadFlow.preview({ activeFace: quadFlow.activeFace, length, direction })}>Preview Quad Flow</button>}
+          <ModelUvAction label="Apply Quad Flow" icon="apply" hint="Commit the propagated quad UVs." onClick={projection.apply} />
+          <ModelUvAction label="Cancel Quad Flow" icon="cancel" hint="Discard the quad flow preview." onClick={projection.cancel} />
+        </> : quadFlow.solving ? <ModelUvAction label="Stop Quad Flow" icon="stop" hint="Stop calculating quad flow." onClick={quadFlow.stop} />
+          : <ModelUvAction label="Preview Quad Flow" icon="grid" hint="Preview propagating UVs from the active quad."
+            disabled={locked || !quadFlow.activeFace || projection.selected.size < 2}
+            onClick={() => quadFlow.activeFace && quadFlow.preview({ activeFace: quadFlow.activeFace, length, direction })} />}
       </div>
     </details>
   </section>

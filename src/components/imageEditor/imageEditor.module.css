@@ -1,4 +1,4 @@
-.workspace {
+.workspace, .boundPreview {
   --ie-bg: #0d141f;
   --ie-panel: #162130;
   --ie-raised: #192737;
@@ -12,6 +12,8 @@
   --ie-strip: #0f1824;
   --ie-blue: #70aef9;
   --ie-line-blue: #4b87cd;
+}
+.workspace {
   position: fixed;
   inset: 0;
   z-index: 100;
@@ -97,9 +99,12 @@
 .workspace .optionsBar input[type=color] { width: 28px; height: 26px; padding: 1px; }
 .targetLabel { margin-inline-start: auto; min-width: 0; max-width: 240px; padding: 4px 8px; border: 1px solid #345b85; border-radius: 3px; background: var(--ie-accent); color: #b9d9ff; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
 .body { display: grid; grid-template-columns: 48px minmax(0, 1fr) 310px; grid-template-rows: minmax(0, 1fr); min-height: 0; flex: 1; position: relative; }
-.boundBody { grid-template-columns: 48px minmax(215px, .9fr) minmax(0, 1fr) 310px; }
-.boundPreview { min-width: 0; min-height: 0; display: grid; border-inline-end: 1px solid var(--ie-border); }
-.paintArea { position: relative; display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); min-width: 0; min-height: 0; }
+.panelBody { grid-template-columns: 48px minmax(0, 1fr); }
+.texturePanelDock { display: flex; flex-direction: column; min-width: 0; min-height: 0; position: relative; }
+.texturePanelDock [data-dock-tabs] button { min-height: 0; padding: 0; border-radius: 0; }
+.restoreTexturePanel { align-self: flex-start; margin: 4px; }
+.boundPreview { flex: 1; min-width: 0; min-height: 0; display: grid; color: var(--ie-text); }
+.paintArea { flex: 1; position: relative; display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); min-width: 0; min-height: 0; }
 .documentBar { min-height: 32px; padding-inline-end: 10px; background: var(--ie-strip); }
 .workspace .documentTab { display: flex; gap: 5px; width: min(100%, 235px); min-width: 95px; padding: 0 11px; align-self: stretch; background: var(--ie-raised); border-block-end: 2px solid var(--ie-blue); }
 .workspace .documentTab input { width: 100%; min-width: 0; min-height: 25px; background: transparent; border: 0; padding: 1px 0; text-overflow: ellipsis; }
@@ -118,7 +123,7 @@
 .workspace .railColor { width: 27px; height: 24px; padding: 2px; flex-shrink: 0; }
 .toolPopup { position: fixed; z-index: 110; display: grid; min-width: 150px; padding: 4px; background: #182535; border: 1px solid #455e79; border-radius: 4px; box-shadow: 0 8px 21px #0008; }
 .workspace .toolPopup button { text-align: start; min-height: 27px; padding: 3px 8px; }
-.dock { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: auto; background: var(--ie-panel); border-inline-start: 1px solid var(--ie-border); scrollbar-width: thin; }
+.dock { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: auto; background: var(--ie-panel); border-inline-start: 1px solid var(--ie-border); scrollbar-width: thin; }
 .side { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 200px; }
 .colorDock, .propertiesSection { flex-shrink: 0; border-block-end: 1px solid var(--ie-border); }
 .panelTabs { display: flex; min-height: 29px; padding: 0 6px; gap: 4px; background: var(--ie-strip); border-block-end: 1px solid var(--ie-border); }
@@ -314,18 +319,12 @@
 }
 @media (max-width: 1060px) {
   .body { grid-template-columns: 44px minmax(0, 1fr) 264px; }
-  .boundBody { grid-template-columns: 44px minmax(175px, .8fr) minmax(0, 1fr) 264px; }
-}
-@media (max-width: 920px) {
-  .boundBody { grid-template-columns: 44px minmax(0, 1fr) 264px; grid-template-rows: minmax(100px, 28%) minmax(0, 1fr); }
-  .boundBody > .rail, .boundBody > .dock { grid-row: 1 / -1; }
-  .boundBody > .boundPreview { grid-area: 1 / 2; border-block-end: 1px solid var(--ie-border); }
-  .boundBody > .paintArea { grid-area: 2 / 2; }
+  .body.panelBody { grid-template-columns: 44px minmax(0, 1fr); }
 }
 @media (max-width: 850px) {
-  .body, .boundBody { grid-template-columns: 44px minmax(0, 1fr); }
+  .body { grid-template-columns: 44px minmax(0, 1fr); }
   .workspace .inspectorToggle { display: block; }
-  .dock { display: none; }
+  .dock:not(.boundInspector) { display: none; }
   .dockOpen { position: absolute; display: flex; inset: 0 0 0 auto; width: min(310px, calc(100% - 44px)); z-index: 21; box-shadow: -10px 0 20px #0008; }
   .editorHeader, .optionsBar, .viewportBar { padding-inline: 7px; gap: 5px; }
   .menuBar { flex-wrap: wrap; }
