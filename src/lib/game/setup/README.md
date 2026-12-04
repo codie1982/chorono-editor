@@ -1,23 +1,23 @@
 # Game Setup 2D uygulama planı
 
-Dayanak: Chorono Game Setup Teknik Raporu v1.0, s. 2–14. Game mevcut Project ve taşınabilir oturum içinde çalışır. Tek Game çalışma alanı kullanılır. Başlangıç commit'i 5bc4d0b9.
+Dayanak: Chorono Game Setup Teknik Raporu v1.0, s. 2–14 ve Game Geliştirme Mimari Sözleşmesi v1.0, §6 ve §21. Bu alt plan alan ve şablon ayrıntılarını taşır. Uygulama bağımlılığı, kapsam, kapılar ve test izlenebilirliği için [ana geliştirme planı](../roadmap/README.md) kullanılır.
 
 ## Uygulama sırası
 
-Öncelik editör. Bağımsız giriş ve ekran bağlantısının ilk artışı aşağıda kayıtlıdır. Kalan sıra, önce Game Settings şeması ve ayar kapsamları, sonra Startup/Camera, Input/Physics/Audio ve varlık seçicilerin editör yüzeyleri, ardından Setup şablon üreticileri ve Game menüleridir. Editör kabulü klavye, kayıt/yeniden açma ve Undo üzerinden yapılır. Örnek oyun üretimi ve bağımsız yayınlama kabulü bu editör teslimlerinin ardından ele alınır.
+Öncelik editör. G0/WP-01'deki fark ve ölçüm kaydıyla başla. G1'de WP-04/05 ile minimum Setup, doğrulama ve Undo/kaydet/aç iş akışını tamamla. Aynı küçük sahne teknik kabul için bağımsız pakette açılır. G4/WP-08/09 ayar kapsamları, Startup/Camera, Input/Physics/Audio, varlık seçiciler ve ortak komutları genişletir. G6 şablon ve Game editörü kabulüdür. G7 paketleme ürünleştirme, G8/G9 örnek projeler ve yayın adayı kapsamıdır.
 
 ### 1. Kaynak ve ilk uçtan uca bağlantı — s. 5–6, 9, 11–12
 
 - Mevcut Game komutu, Undo/Redo, v3 proje zarfı ve atomik dosya kaydını kullan. İlk artışta kayıtlı runtime girişini ve tasarım çözünürlüğü/ölçekleme ayarlarını Web ve macOS'un paylaştığı oynatıcıya bağla. Seçili bölüm editör önizlemesine aittir. Eski kaynaklar bölüm oranıyla açılır.
-- Ayarların tipini, birimini, aralığını, varsayılanını, kaynak türünü, izinli kapsamını, uygulanma zamanını ve capability'sini tanımla. Öncelik engine → şablon (oluşturma anında) → Game → platform → yetkili build profili → level → component. Oyuncu tercihleri izinli runtime alanlarını kullanır. Değerle birlikte kapsamı çöz. Override kaldırılınca mirası geri getir.
-- Ayarları tek doğrulanmış Game snapshot'ında sakla. Game/Config için okunabilir çıktılar gerekiyorsa aynı snapshot'tan üret. Eski varsayılanları migrate et. Bozuk sürüm/değer/referans alan konumuyla raporlanır. Editör startup tercihi, son bölüm seçimi ve viewport tercihleri kullanıcı kapsamında kalır.
+- Ayarların tipini, birimini, aralığını, varsayılanını, kaynak türünü, izinli kapsamını, uygulanma zamanını ve capability'sini tanımla. Öncelik engine → Game → platform → yetkili build profili → level → component. Şablon yalnız oluştururken başlangıç kaynak değerini üretir. Oyuncu tercihleri izinli runtime alanlarını kullanır. Değerle birlikte kapsamı çöz. Override kaldırılınca mirası geri getir.
+- Ayarları tek doğrulanmış Game snapshot'ında sakla. Game/Config için okunabilir çıktılar gerekiyorsa aynı snapshot'tan üret. Eski varsayılanları migrate et. Bozuk sürüm/değer/referans alan konumuyla raporlanır. Editör startup tercihini mevcut kaynaktan workspace'e taşı. Son bölüm seçimi ve viewport tercihleri de workspace'e aittir. Kayıtlı EntryFlow runtime paketine girer.
 - Content Library ve mevcut varlık sahipleri ID, tip, revizyon ve önizlemenin kaynağıdır. Game bağımlılıklarını geçişli çöz. Geçerli level döngüleri ile hatalı varlık döngülerini ayır. Pakette çözülen kaynak revizyonunu ve hash'i sabitle.
 - **Kabul GS-02/03/04/06/07.** Eski Game açılır. Reddedilen kayıt taslağı/geçmişi korur. Farklı platform override'ı diğer hedefi etkilemez. İlk artışta bağımsız paket kayıtlı girişten açılır ve yayınlanan piksellerde kayıtlı Display ayarı görülür.
 
 ### 2. Şablonlar, Game Setup ve Game Settings — s. 3–6, 12–14
 
-- **Blank 2D** boş level, spawn, varsayılan kamera, input/fizik. **Top Down** dört yön kontrolü, üstten kamera ve sıfır yerçekimi. **Platformer / Side Scroller** prefab, zemin, takip kamerası, yatay hareket ve zıplama. **Puzzle** örnek hedef, etkileşim, tamamlanma akışı. **Visual Novel** diyalog, seçim, UI akışı ve ilerleme. Şablonlar ilgili runtime tüketicisi kabul edildikçe açılır.
-- Template → Project defaults → Review. Ad ve mevcut Project konumu, kalite, yön ve tasarım boyutu, desteklenen platformlar ve isteğe bağlı starter content. Review üretilecek level/asset/flow ve ayarı gösterir. Üretici tipli kayıtları hazırlar, referans doğrulandıktan sonra tek Undo ile uygular.
+- **Blank 2D** boş level, kamera, input/fizik preset'i ve Start→LoadLevel EntryFlow üretir. Player ve spawn yalnız şablon veya oyun kuralı gerekiyorsa zorunludur. **Top Down** dört yön kontrolü, üstten kamera ve sıfır yerçekimi. **Platformer** prefab, zemin, takip kamerası, yatay hareket ve zıplama. **Puzzle** UI, pointer, etkileşim ve tamamlanma akışı. Side Scroller ve Visual Novel ek şablon kapsamıdır. Etkinleşme ilgili runtime capability ve editör kabulüne bağlıdır.
+- Template → Project defaults → Review. Ad ve mevcut Project konumu, dimension, kalite, yön ve tasarım boyutu, fizik/input preset'i, etkin platform profilleri ve isteğe bağlı starter content. Review üretilecek level/asset/flow ve ayarı gösterir. Üretici tipli kayıtları hazırlar, referans doğrulandıktan sonra tek Undo ile uygular.
 - **Project** General. **Game** Startup & Flow, Gameplay, Display & Window, Camera. **Engine** Rendering, Physics & Collision, Input, Audio, Layers & Tags, Performance, Asset Management. **Services** Save & Persistence, Localization, Multiplayer. **Publishing** Platforms, Build & Packaging.
 - Game kimliği, sürüm/build no, geliştirici/açıklama, web/destek/lisans/gizlilik, ikon/thumbnail, varsayılan dil. Tipli asset picker. Ayar penceresi yeniden boyutlanır, alan ve açıklama aranır. Reset, Apply, Save, Cancel, alan hatası, kapsam ve anında/restart/rebuild bilgisi. Capability eksiğinde açıklamalı pasif durum.
 - **Kabul GS-01/02.** Her etkin şablon normal editörde oluşturulur, tek Undo ile geri alınır, yeniden açılır, bağımsız oyunda çalışır. Kısmi üretim olmaz. Klavye ve %200 ölçek tamamlanır.
@@ -49,7 +49,7 @@ Dayanak: Chorono Game Setup Teknik Raporu v1.0, s. 2–14. Game mevcut Project v
 - Web statik alt dizin, macOS ARM64 .app, Windows çalıştırılabilir oyun/kurucu ve gerçek OS smoke. Linux opsiyonel. Android/iOS Faz 2. Seçilebilir hedefler çalışan adaptör ve araç zinciri gerektirir. Dağıtım ve imza ayrı yayın adımıdır.
 - **Kabul GS-01–08.** Her biri için fixture, beklenen ve gözlenen sonuç, OS/tarayıcı ve commit. Tam test, MCP ve üretim derlemesi. Gerçek editör ve bağımsız player/host smoke. Windows desteği gerçek Windows kanıtıyla açılır.
 
-## 2.5D ve 3D sırası
+## V2 · 2.5D ve V3 · 3D sırası
 
 1. **2.5D.** İzometrik şablon, ayak noktası/sıralama, tilemap/derinlik, ortografik kamera ve planar collider. Web/macOS aynı level'ı doğrular.
 2. **3D kaynak ve Setup (GS-3D-01).** Tek Game içinde sürümlü spatial dimension/capability. Blank 3D kamera/ışık/spawn/fizik/giriş üretir. Sağ elli Y-yukarı, metre/saniye/radyan. 2D ve 3D transform/asset sahibi açık adaptör kullanır.

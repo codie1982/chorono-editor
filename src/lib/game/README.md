@@ -1,5 +1,9 @@
 # Game workspace
 
+The [Game development roadmap](roadmap/README.md) follows architecture contract
+v1.0. It records the repo baseline, G0–G9 delivery gates, acceptance tests and
+the editor-first sequence.
+
 The desktop Game tab edits a project-owned level. Create a game, add a
 player, wall and sensor, then use Play, Pause, Step and Stop. Drag a project 2D
 composition into the viewport to borrow its visuals. The Inspector opens the
@@ -10,8 +14,8 @@ behavior trace.
 
 ## Editor authoring
 
-The [Game Setup implementation plan](setup/README.md) tracks the 2D
-report acceptance and the later 2.5D and 3D profiles.
+The [Game Setup implementation plan](setup/README.md) details the settings,
+templates and acceptance cases within the roadmap.
 
 The first visit opens **Game Setup**. Choose **Blank 2D** or **Top Down**,
 name the game, pick a design resolution, and review the configuration.
