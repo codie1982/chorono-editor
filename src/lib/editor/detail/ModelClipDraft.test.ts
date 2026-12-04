@@ -3,6 +3,7 @@ import { emptyScene, newRectLayer, newTimeline } from '../../defaults'
 import { newModelLayer } from '../../model3d/source/modelDefaults'
 import { addPrimitive } from '../../model3d/modeling/poly/primitiveSource'
 import { writeModelTextureSet } from '../../model3d/texture/modelTextureSets'
+import { assignModelBaseColor } from '../../model3d/texture/assignModelBaseColor'
 import { ItemDetailSession } from './ItemDetailSession'
 import { addModelClip, ModelClipDraft, modelClipCommand } from './ModelClipDraft'
 import { makeAddKfCmd, makeKeyframeLayerSnapshotCmd, makeMoveKfCmd, makeUpdateKfValueCmd } from '../commands-keyframe'
@@ -87,6 +88,24 @@ describe('private model detail clip draft', () => {
     expect(() => content.validateLayer({ ...content.layer, parentId: 'parent' })).toThrow('cannot change')
     const cmd = session.prepareClipApply(draft, source, 4, session.document)!
     expect(() => cmd.execute({ ...source })).toThrow('stale')
+  })
+  it('adopts a newly imported static Base Color image only with its binding', () => {
+    const source = fixture(), session = open(source), content = session.animation!
+    const layer = content.initial.layers[0]
+    const inventory: ModelInventory = { revision: 'a'.repeat(64), nodes: [], clips: [], materials: {}, textures: [], textureColorSpaces: [] }
+    const primitive = addPrimitive(layer.model3d!, inventory, 'plane', 'plane')
+    const image = { type: 'image' as const, id: 'plain-photo', name: 'Photo.png', width: 1, height: 1,
+      url: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRvoAAAAASUVORK5CYII=' }
+    const assignment = { kind: 'primitive', objectId: 'plane', slotId: 'base' } as const
+    const cmd = modelClipCommand(content, 'Import Base Color image', scene => ({
+      ...scene, assets: [...scene.assets, image],
+      layers: [{ ...layer, model3d: assignModelBaseColor(primitive, assignment, image) }],
+    }))
+    const next = cmd.execute(content.initial)
+    expect(next.assets.at(-1)).toBe(image)
+    expect(next.layers[0].model3d?.textureSets?.sets[0].baseColorAsset).toBe(image.id)
+    expect(cmd.undo(next)).toBe(content.initial)
+    expect(() => content.model({ ...next, layers: [{ ...layer, model3d: primitive }] })).toThrow('only add images referenced')
   })
   it('commits and undoes only a generated normal image referenced by its model draft', () => {
     const source = fixture(), session = open(source), content = session.animation!

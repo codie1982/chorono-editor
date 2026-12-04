@@ -2,7 +2,7 @@ import type { Asset } from '../../asset/types'
 import { imageDocumentAssetIds } from '../../asset/imageDocument/validation'
 import type { Model3DData } from '../types'
 import { modelUvTextureAssetIds } from '../uv/uvTextureAssets'
-import { modelTextureAssetIds } from './modelTextureSets'
+import { explicitModelBaseColorImage, modelTextureAssetIds } from './modelTextureSets'
 
 /** Image sources reachable through Base Color assignments and UV links. Image
  * operations sample preview bitmaps so this walk only follows source edges of
@@ -10,7 +10,10 @@ import { modelTextureAssetIds } from './modelTextureSets'
 export function modelTextureDocumentAssetIds(model: Model3DData, assets: readonly Asset[]): Set<string> {
   const index = new Map(assets.map(asset => [asset.id, asset]))
   const linked = modelUvTextureAssetIds(model)
-  for (const set of model.textureSets?.sets ?? []) if (set.baseColorDocument) linked.add(set.baseColorDocument)
+  for (const set of model.textureSets?.sets ?? []) {
+    const image = explicitModelBaseColorImage(set)
+    if (image) linked.add(image)
+  }
   const used = new Set(linked)
   for (const id of Array.from(linked)) {
     const document = index.get(id)?.editableImage
