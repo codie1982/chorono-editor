@@ -71,6 +71,12 @@ For sorting, reuse the language/library operation or existing sorting utility wh
 - Keep fixed-topology mesh deformation distinct from variable-topology Blob/fluid surfaces. Reuse contour/triangulation helpers through contracts rather than forcing both into one incompatible cache format.
 - Persist versioned serializable source data, stable IDs and cache/asset manifests. Keep runtime classes, DOM/GPU objects and dense per-frame buffers outside ordinary scene JSON and undo snapshots; manage their ownership and budgets explicitly.
 
+### Cross-surface feature acceptance
+
+- For each new or materially changed feature, audit its public fields, operations and events across Inspector/Timeline/FX, Wire Parameters, State Machine (parameters, guards, actions and state-owned timelines), MCP tools and SceneAPI Script. Include affected preview, save/reopen, Player/runtime and export paths in the same change.
+- Expose each applicable capability through the owning schema, typed channel or validated command. Use stable IDs, matching units and the same validation, Undo and evaluation contracts across entry points. Publish the actual MCP schema and QuickJS SceneAPI capability, and update the distributable skill and reference docs in the same change.
+- Record supported, intentionally unsupported and inapplicable surfaces with the reason and user-visible behavior. Verify supported create/edit/read/playback paths and explicit rejection of unsupported operations. A visible picker entry or registered tool alone does not complete acceptance.
+
 ### Verification and maintainer handoff
 
 - Every change description explains the problem, owning module, reused/extended helpers, public contract changes, validation and material limitations. Explain justified size or architecture exceptions.
