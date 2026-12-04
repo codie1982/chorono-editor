@@ -93,9 +93,10 @@ export function bindActiveMeshBakes(stack: ModelTextureStackBinding, targetKey: 
   return { ...stack, activeBakes }
 }
 
-/** Exact assignment override from Texture Mode. Legacy image links retain
- * their existing Layer Stack routing. Output reports unavailable source images. */
-export function modelExplicitBaseColorReady(binding?: ModelTextureStackBinding): boolean {
+/** Check the exact assignment image before its owner samples it. Older sets
+ * use a legacy override. Graph-owned sets are only evaluated at an Image Texture node. */
+export function modelExplicitBaseColorReady(binding?: ModelTextureStackBinding, viaGraph = false): boolean {
+  if (!!binding?.set.baseColorFromGraph !== viaGraph) return false
   const id = explicitModelBaseColorImage(binding?.set)
   if (!binding || !id) return false
   const ready = readyImage(binding.image(id))

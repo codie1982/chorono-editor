@@ -1,10 +1,11 @@
 'use client'
 
-import { useMemo, useRef, useState } from 'react'
+import { useMemo, useRef } from 'react'
 import { ModelToolIcon } from '../ModelViewportTools'
 import type { ModelVector } from '@/lib/model3d/content/types'
 import { modelAxes, orientModelRotation, type ModelAxis } from '@/lib/model3d/inspection/modelTransformSpace'
 import { moveScenePointInView, projectScenePoint, type ProjectedScenePoint } from '@/lib/model3d/inspection/sceneTargetProjection'
+import type { ModelTransformTool } from '@/lib/model3d/inspection/transformSelection'
 import type { ModelViewCamera } from '@/lib/model3d/inspection/types'
 import { uvGizmoViewportSpace } from '@/lib/model3d/uv/uvGizmoViewportSpace'
 import type { UvProjectionOptions } from '@/lib/model3d/uv/uvProjection'
@@ -22,7 +23,6 @@ const tools = [
   { id: 'rotate', label: 'Rotate', description: 'Rotate around a projection axis' },
   { id: 'scale', label: 'Scale', description: 'Change the projection dimensions' },
 ] as const
-type GizmoTool = typeof tools[number]['id']
 type CameraBounds = Pick<ProjectedScenePoint, 'x' | 'y'>
 
 /** Match the U/V axes of the signed planar projector. Their signs do not
@@ -85,7 +85,7 @@ interface GizmoDrag {
   options: UvProjectionOptions
   owner: NonNullable<ReturnType<typeof uvGizmoViewportSpace>>
   center: ProjectedScenePoint
-  tool: GizmoTool
+  tool: ModelTransformTool
   axis: ModelAxis
   direction: ModelVector
   endpoint: CameraBounds
@@ -115,10 +115,10 @@ function dragFrame(drag: GizmoDrag, dx: number, dy: number): UvProjectionFrame {
 /** Draw the authoritative projector in the active viewport and give pointer
  * and keyboard handles one set of frame updates. Escape restores a drag's
  * starting frame. Closing a projection preview remains the draft's job. */
-export function ModelUvGizmoOverlay({ gizmo, camera, width, height, clipNear, clipFar }: {
+export function ModelUvGizmoOverlay({ gizmo, camera, width, height, clipNear, clipFar, tool, onToolChange }: {
   gizmo: UvGizmoControls; camera: ModelViewCamera; width: number; height: number; clipNear: number; clipFar: number
+  tool: ModelTransformTool; onToolChange(tool: ModelTransformTool): void
 }) {
-  const [tool, setTool] = useState<GizmoTool>('move')
   const drag = useRef<GizmoDrag>()
   const { frame, options, onFrame, ownerMatrix } = gizmo
   const owner = useMemo(() => uvGizmoViewportSpace(ownerMatrix), [ownerMatrix])
@@ -143,7 +143,7 @@ export function ModelUvGizmoOverlay({ gizmo, camera, width, height, clipNear, cl
     {onFrame && <>
       <div role="toolbar" aria-label="UV projection gizmo tools" className="absolute bottom-8 right-3 z-[6] flex gap-1 rounded border border-slate-600 bg-slate-900 p-1">
         {tools.map(({ id, label, description }) => <button key={id} type="button"
-          aria-label={`${label} projection`} aria-pressed={id === tool} title={description} onClick={() => setTool(id)}
+          aria-label={`${label} projection`} aria-pressed={id === tool} title={description} onClick={() => onToolChange(id)}
           className={`grid size-7 place-items-center rounded border text-amber-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-300 ${id === tool ? 'border-amber-300 bg-amber-950' : 'border-transparent bg-slate-800'}`}>
           <ModelToolIcon kind={id} />
         </button>)}

@@ -9,10 +9,11 @@ type Surface = 'atlas' | 'viewport'
 interface ScopedSelection {
   scope: string
   mode: UvComponentMode
+  active: boolean
   atlas: readonly string[]
   viewport: readonly string[]
 }
-const empty: ScopedSelection = { scope: '', mode: 'face', atlas: [], viewport: [] }
+const empty: ScopedSelection = { scope: '', mode: 'face', active: true, atlas: [], viewport: [] }
 
 /** Own per-mesh/channel component selection. Sync shares the atlas selection
  * with every pane, while an independent view can keep its own component IDs. */
@@ -20,7 +21,7 @@ export function useModelUvSelection(scope: string, topology?: UvTopology) {
   const [state, setState] = useState(empty)
   const [sync, setSync] = useState(true)
   const active = state.scope === scope ? state : { ...empty, scope }
-  const { mode, atlas } = active
+  const { mode, atlas, active: modeActive } = active
   const viewport = sync ? atlas : active.viewport
   const atlasFaces = useMemo(() => topology ? uvComponentFaces(topology, mode, atlas) : new Set<string>(), [topology, mode, atlas])
   useEffect(() => { setState(current => current.scope === scope ? current : { ...empty, scope }) }, [scope])
@@ -62,13 +63,20 @@ export function useModelUvSelection(scope: string, topology?: UvTopology) {
     const key = sync ? 'atlas' : surface
     setState(current => {
       const basis = current.scope === scope ? current : { ...empty, scope }
+      if (!basis.active) return basis
       const selected = combineLayerSelection(createLayerSelection(basis[key]), values, operation)
       return { ...basis, [key]: Array.from(selected.selectedIds) }
     })
   }
   return {
-    mode, sync, atlas, viewport, atlasFaces, select,
+    mode, active: modeActive, sync, atlas, viewport, atlasFaces, select,
     changeMode: (mode: UvComponentMode) => setState({ ...empty, scope, mode }),
+    /** Clear all component selection when the toolbar turns a mode off. */
+    toggleMode: (mode: UvComponentMode) => setState(current => {
+      const basis = current.scope === scope ? current : empty
+      return { ...empty, scope, mode, active: basis.mode !== mode || !basis.active }
+    }),
+    disableMode: () => setState({ ...empty, scope, mode, active: false }),
     selectFaces: (ids: readonly string[]) => setState({ ...empty, scope, mode: 'face', atlas: ids, viewport: ids }),
     setSync: (value: boolean) => {
       if (!value) setState({ ...active, viewport: atlas })

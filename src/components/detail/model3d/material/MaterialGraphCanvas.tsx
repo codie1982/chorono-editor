@@ -5,7 +5,7 @@ import { encodeMaterialColor } from '@/lib/model3d/material/materialColor'
 import type { evaluateMaterialGraph } from '@/lib/model3d/material/evaluateMaterialGraph'
 import { isMaterialTextureSample, type evaluateMaterialTextureGraph, type MaterialTextureInput, type MaterialTextureSample } from '@/lib/model3d/material/evaluateMaterialTextureGraph'
 import { applyMaterialImageMask, blendMaterialImagePixels, fillMaterialImageChannel, type MaterialImagePixels } from '@/lib/model3d/material/materialImageBlend'
-import { connectMaterialPorts, MATERIAL_GRAPH_POSITION_LIMIT, MAX_MATERIAL_GRAPH_NODES, materialGraphPorts, materialNodeKind, sameMaterialPort, type MaterialGraph, type MaterialGraphKind, type MaterialGraphNode, type MaterialGraphPoint, type MaterialPort, type MaterialPortRef } from '@/lib/model3d/material/materialGraph'
+import { MATERIAL_GRAPH_POSITION_LIMIT, MAX_MATERIAL_GRAPH_NODES, materialGraphPorts, materialNodeKind, sameMaterialPort, type MaterialGraph, type MaterialGraphKind, type MaterialGraphNode, type MaterialGraphPoint, type MaterialPort, type MaterialPortRef } from '@/lib/model3d/material/materialGraph'
 import { drawTextureStackAtlas } from '@/lib/model3d/texture/drawTextureStackAtlas'
 import { textureStackAtlasLayout } from '@/lib/model3d/texture/textureStackAtlas'
 import type { ModelTextureStackBinding } from '@/lib/model3d/texture/modelTextureStackBinding'
@@ -16,20 +16,20 @@ import type { ModelTextureInputSpec } from '../texture/ModelTextureInput'
 import { MATERIAL_NODE_CATALOG, MATERIAL_NODE_TRANSFER, readMaterialNodeRequest, type AddMaterialNode } from './materialNodeCreation'
 import { useMaterialGraphGeometry } from './useMaterialGraphGeometry'
 import { useMaterialGraphNavigation, type MaterialGraphCamera } from './useMaterialGraphNavigation'
+import { materialCablePath, materialSocketKey as socketKey, useMaterialWireGesture } from './useMaterialWireGesture'
 import styles from './ModelMaterialNodes.module.css'
 
 export interface MaterialImageNode { input: ModelTextureInputSpec; name: string; index: number }
 type MaterialSample = ReturnType<typeof evaluateMaterialGraph>
-const socketKey = (direction: 'in' | 'out', { node, port }: MaterialPortRef) => `${direction}:${node}.${port}`
 const arrows = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as const
 const directionFor = (key: string) => arrows[key as keyof typeof arrows]
-const textureSourceKinds = new Set<MaterialGraphKind>(['bitmap', 'checker', 'noise', 'layerStack'])
+const textureSourceKinds = new Set<MaterialGraphKind>(['bitmap', 'projectImage', 'checker', 'noise', 'layerStack'])
 const processingKinds = new Set<MaterialGraphKind>(['mix', 'channelExtract', 'compositeColor', 'mask', 'normalDecode'])
 
 /** Use stable IDs internally and readable local ordinals for duplicate node types. */
 export function materialNodeTitle(node: MaterialGraphNode, nodes: readonly MaterialGraphNode[]): string {
   const kind = node.kind === 'number' ? node.channel : node.kind
-  const name = MATERIAL_NODE_CATALOG.find(([entry]) => entry === kind)?.[1]
+  const name = kind === 'projectImage' ? 'Image Texture' : MATERIAL_NODE_CATALOG.find(([entry]) => entry === kind)?.[1]
   const matching = nodes.filter(other => other.kind === node.kind && (node.kind !== 'number' || other.kind === 'number' && other.channel === node.channel))
   return `${name} ${matching.indexOf(node) + 1}`
 }
@@ -42,13 +42,15 @@ export function MaterialGraphCanvas({ graph, sample, textures, hasBitmaps, image
   selected?: string; disabled?: boolean; onSelect(id: string): void; onChange(next: MaterialGraph): void
   cameraMemory: Map<string, MaterialGraphCamera>; materialKey: string; imageOptions: readonly MaterialImageNode[]; onAdd: AddMaterialNode
 }) {
-  const [pending, setPending] = useState<MaterialPortRef>(), [input, setInput] = useState<MaterialPortRef>()
   const [message, setMessage] = useState('')
   const [addMenu, setAddMenu] = useState<{ x: number; y: number; position: MaterialGraphPoint; keyboard: boolean }>()
   const canvas = useRef<HTMLDivElement>(null)
   const nav = useMaterialGraphNavigation(cameraMemory, materialKey)
+  const wire = useMaterialWireGesture(nav, graph, disabled, onChange, setMessage)
+  const showBase = graph.links.some(link => link.from.node === 'base')
+  const outputOnly = !showBase && !graph.nodes.length && !images.length
   const geometry = useMaterialGraphGeometry(canvas, nav.current, JSON.stringify([
-    graph.nodes.map(node => node.id), images.map(({ input }) => input[0]),
+    graph.version, showBase, graph.nodes.map(node => node.id), images.map(({ input }) => input[0]),
   ]))
   const [drag, setDrag] = useState<{ id: string; position: MaterialGraphPoint }>()
   const swallowClick = useRef(false)
@@ -83,8 +85,7 @@ export function MaterialGraphCanvas({ graph, sample, textures, hasBitmaps, image
   }
   /** Keep the graph point fixed while the shared context menu adjusts its screen position. */
   const openAddMenu = (x: number, y: number, bounds: DOMRect, keyboard = false) => {
-    setPending(undefined)
-    setInput(undefined)
+    wire.clear()
     setMessage('')
     setAddMenu({ x, y, position: graphPointAt(x, y, bounds), keyboard })
   }
@@ -131,22 +132,16 @@ export function MaterialGraphCanvas({ graph, sample, textures, hasBitmaps, image
       }}>{children}</NodeCard>
   }
 
-  /** Complete one pending connection. A replaced input and its new link share one Undo step. */
-  const connect = (to: MaterialPortRef) => {
-    if (disabled || !pending) return
-    const next = connectMaterialPorts(graph, pending, to)
-    if (!next) { setMessage('Use compatible ports and avoid loops.'); return }
-    onChange(next)
-    setPending(undefined)
-    setInput(undefined)
-    setMessage('')
-  }
   /** Remove a chosen input link without changing the source node or other consumers. */
   const disconnect = (to: MaterialPortRef) => {
     onChange({ ...graph, links: graph.links.filter(link => !sameMaterialPort(link.to, to)) })
-    setInput(undefined)
+    wire.clear()
   }
-  const selectedLink = input && graph.links.find(link => sameMaterialPort(link.to, input))
+  const pickedInput = wire.picked?.direction === 'in' ? wire.picked.ref : undefined
+  const selectedLink = pickedInput && graph.links.find(link => sameMaterialPort(link.to, pickedInput))
+  const wireOrigin = wire.preview && point(socketKey(wire.preview.origin.direction, wire.preview.origin.ref))
+  const wireTarget = wire.preview?.target
+  const wireEnd = (wireTarget && point(socketKey(wireTarget.direction, wireTarget.ref))) ?? wire.preview?.point
   const links = [
     ...graph.links.map(({ from, to }) => {
       const kind = materialNodeKind(graph, to.node)
@@ -160,24 +155,15 @@ export function MaterialGraphCanvas({ graph, sample, textures, hasBitmaps, image
     const ref = { node: id, port: port.id }
     const isOutput = direction === 'out'
     const link = graph.links.find(link => sameMaterialPort(isOutput ? link.from : link.to, ref))
+    const endpoint = { ref, direction, type: port.type }
+    const picked = wire.picked?.direction === direction && sameMaterialPort(wire.picked.ref, ref)
+    const target = wire.preview?.target
     return <button type="button" key={port.id} className={styles.socket} data-direction={direction} data-type={port.type}
+      data-port-node={id} data-port-id={port.id} data-wire-target={!!target && target.direction === direction && sameMaterialPort(target.ref, ref)}
       data-linked={!!link} aria-label={`${isOutput ? 'Output' : 'Input'} ${port.label} on ${title}`}
-      aria-pressed={isOutput ? !!pending && sameMaterialPort(pending, ref) : !!input && sameMaterialPort(input, ref)}
-      title={link ? `${port.label} · connected` : port.label} disabled={disabled} draggable={isOutput && !disabled}
-      onClick={() => {
-        setMessage('')
-        if (isOutput) { setPending(ref); setInput(undefined) }
-        else if (pending) connect(ref)
-        else setInput(ref)
-      }}
-      onDragStart={isOutput ? event => {
-        event.dataTransfer.setData('text/plain', port.label)
-        event.dataTransfer.effectAllowed = 'link'
-        setInput(undefined); setMessage(''); setPending(ref)
-      } : undefined}
-      onDragEnd={isOutput ? () => setPending(undefined) : undefined}
-      onDragOver={!isOutput && pending ? event => { event.preventDefault(); event.dataTransfer.dropEffect = 'link' } : undefined}
-      onDrop={!isOutput ? event => { event.preventDefault(); connect(ref) } : undefined}
+      aria-pressed={!!picked} title={link ? `${port.label} · connected` : port.label} disabled={disabled}
+      onPointerDown={event => wire.start(event, endpoint)}
+      onClick={event => wire.choose(endpoint, event.detail === 0)}
       onKeyDown={!isOutput && link ? event => {
         if (event.key !== 'Delete' && event.key !== 'Backspace') return
         event.preventDefault(); event.stopPropagation(); disconnect(ref)
@@ -193,7 +179,7 @@ export function MaterialGraphCanvas({ graph, sample, textures, hasBitmaps, image
       {texture ? <TexturePreview texture={texture} draw={drawTexture} stack={stack} />
         : <div className={styles.preview} style={{ backgroundColor: typeof preview === 'string' ? preview
         : typeof preview === 'number' ? `hsl(0 0% ${preview * 100}%)` : preview ? encodeMaterialColor(preview) : undefined }}>
-        <output>{node?.kind === 'uvTransform' ? `UV${node.transform.set}` : node?.kind === 'layerStack' ? 'No texture source' : typeof preview === 'number' ? preview.toFixed(2)
+        <output>{node?.kind === 'uvTransform' ? `UV${node.transform.set}` : node?.kind === 'layerStack' || node?.kind === 'projectImage' ? 'No texture source' : typeof preview === 'number' ? preview.toFixed(2)
           : typeof preview === 'string' ? preview : preview && encodeMaterialColor(preview)}</output>
       </div>}
       <div className={styles.sockets}>
@@ -206,11 +192,11 @@ export function MaterialGraphCanvas({ graph, sample, textures, hasBitmaps, image
     </>)
   }
   return <div className={styles.graphArea} onKeyDown={event => {
-    if (event.key === 'Escape' && (pending || input)) { setPending(undefined); setInput(undefined); setMessage(''); event.stopPropagation() }
+    if (event.key === 'Escape' && wire.picked) { wire.clear(); setMessage(''); event.stopPropagation() }
   }}>
     <div className={styles.graphStatus}>
       <span role="status" title={message || 'Right-click to add a node. Drag to pan. Scroll to zoom.'}>
-        {message || (pending ? 'Choose an input port' : 'Right-click to add · Scroll to zoom')}
+        {message || (wire.picked ? `Choose an ${wire.picked.direction === 'out' ? 'input' : 'output'} port` : 'Right-click to add · Scroll to zoom')}
       </span>
       {selectedLink && <button type="button" disabled={disabled} onClick={() => disconnect(selectedLink.to)}>Disconnect</button>}
       <div className={styles.zoomControls} role="group" aria-label="Graph navigation">
@@ -252,18 +238,20 @@ export function MaterialGraphCanvas({ graph, sample, textures, hasBitmaps, image
         else return
         event.preventDefault(); event.stopPropagation()
       }}>
-      <div ref={canvas} data-graph-canvas="" data-graph-version={graph.version} className={styles.canvas}
+      <div ref={canvas} data-graph-canvas="" data-graph-version={graph.version} data-output-only={outputOnly} className={styles.canvas}
         style={{ transform: `translate(${nav.camera.x}px, ${nav.camera.y}px) scale(${nav.camera.zoom})` }}>
         <svg aria-hidden="true" className={styles.wires}>
           {links.map(({ from, to, color }) => {
             const start = point(from), end = point(to)
             if (!start || !end) return null
-            const handle = Math.max(14, Math.min(72, Math.abs(end.x - start.x) * .45))
-            return <path key={to} data-link={to} data-type={color} d={`M ${start.x} ${start.y} C ${start.x + handle} ${start.y}, ${end.x - handle} ${end.y}, ${end.x} ${end.y}`} />
+            return <path key={to} data-link={to} data-type={color} d={materialCablePath(start, end)} />
           })}
+          {wire.preview && wireOrigin && wireEnd &&
+            <path data-wire-preview="" data-type={wire.preview.origin.type} vectorEffect="non-scaling-stroke"
+              d={wire.preview.origin.direction === 'out' ? materialCablePath(wireOrigin, wireEnd) : materialCablePath(wireEnd, wireOrigin)} />}
         </svg>
         <div className={styles.column}>
-          {card('base', 'Base Material', 'base')}
+          {showBase && card('base', 'Base Material', 'base')}
           {graph.nodes.filter(node => !textureSourceKinds.has(node.kind) && !processingKinds.has(node.kind))
             .map(node => card(node.id, materialNodeTitle(node, graph.nodes), node.kind, node))}
         </div>

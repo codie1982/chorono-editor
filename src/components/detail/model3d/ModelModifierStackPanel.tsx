@@ -11,7 +11,7 @@ import type { PolyEditSelection, PolySelectionMode } from '@/lib/model3d/modelin
 import { polySelectionVertexIds } from '@/lib/model3d/modeling/poly/editSelection'
 import { objectMeshSnapshot } from '@/lib/model3d/modeling/poly/editableMesh'
 import type { EditPolySource } from '@/lib/model3d/modeling/poly/editPolySource'
-import { readUvMapSettings } from '@/lib/model3d/modeling/stack/UvMapModifier'
+import { readUvMapSettings, type UvMapSettings } from '@/lib/model3d/modeling/stack/UvMapModifier'
 import { topologyFingerprint } from '@/lib/model3d/modeling/stack/contracts'
 import { primitiveUvProjectionFaces } from '@/lib/model3d/uv/primitiveUvChannels'
 import { xformFieldLimits } from '@/lib/model3d/modeling/stack/XFormModifier'
@@ -67,6 +67,14 @@ function fieldInMode(type: string, mode: string, key: string): boolean {
     return mode !== 'Path' && inFrame === (mode === 'Gizmo')
   }
   return mode !== 'Source'
+}
+
+/** Keep schema-valid draft controls visible when their geometric projection
+ * fails. An invalid field shape cannot be passed to the gizmo renderer. */
+function uvMapInspectorSettings(settings: Readonly<Record<string, unknown>>,
+  committed: Readonly<Record<string, unknown>>): UvMapSettings {
+  try { return readUvMapSettings(settings) }
+  catch { return readUvMapSettings(committed) }
 }
 
 /** Stack storage runs base-to-output; the visible list reverses that order.
@@ -155,7 +163,7 @@ export function ModelModifierStackPanel({ data, object, selection, tool, splineS
       </div>
       <label className={styles.row}>{active.type === 'skin' ? 'Skin task' : 'Submode'}
         <select className={styles.select} aria-label={active.type === 'skin' ? 'Skin task' : 'Modifier submode'} value={active.type === 'skin' ? skinTask : mode}
-          disabled={tool.active} onChange={event => {
+          disabled={tool.active && !uvMap} onChange={event => {
             const value = event.target.value
             const label = active.type === 'skin' ? value[0].toUpperCase() + value.slice(1) : value
             setActiveMode({ id: active.id, label })
@@ -166,7 +174,7 @@ export function ModelModifierStackPanel({ data, object, selection, tool, splineS
         </select>
       </label>
       {uvMap && input && projectFaces && <ModelUvMapModifierSettings id={active.id}
-        settings={readUvMapSettings(tool.error ? active.settings : settings)} faces={projectFaces}
+        settings={uvMapInspectorSettings(settings, active.settings)} faces={projectFaces}
         channels={input.uv.channels} measure={measure} capture={uvCapture} allowXyz
         mode={mode === 'Gizmo' ? 'gizmo' : 'mapping'} onChange={patch} onGizmoChange={onUvGizmoChange} />}
       {descriptor && ['shell', 'bevel', 'splineExtrude', 'sweep', 'lathe', 'bend', 'pathDeform'].includes(active.type) && <ModelModifierFields

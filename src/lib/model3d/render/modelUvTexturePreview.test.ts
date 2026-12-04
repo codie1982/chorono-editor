@@ -64,6 +64,7 @@ describe('live UV atlas model preview', () => {
         expect(shader.fragmentShader).toContain('1.0 - vChoronoUvTexturePreview.y')
         expect(shader.fragmentShader).toContain('1.0 - choronoPaintUv.y')
         expect(shader.fragmentShader).toContain('lessThan(choronoPaintUv, vec2(1.0))')
+        expect(shader.fragmentShader).toContain('mix(diffuseColor.rgb, choronoBaseDiffuseColor.rgb * paint.rgb, paint.a)')
         expect(shader.fragmentShader).toContain('#include <map_fragment>')
         expect(shader.uniforms.choronoUvPreviewMap.value).toMatchObject({ image: preview.image, channel: 1, flipY: false })
       }, balancedPbrLighting)
@@ -101,6 +102,12 @@ describe('live UV atlas model preview', () => {
     try {
       world.configure(model, 120, 120, undefined, { camera: modelBoxCamera(model), uvTexturePreview: preview })
       expect(shaderFrom('plate')?.uniforms.choronoUvPreviewMap.value).toMatchObject({ channel: 0 })
+      const checker = { ...preview, tile: 'checker' } as const
+      world.configure(model, 120, 120, undefined, { camera: modelBoxCamera(model), uvTexturePreview: checker })
+      const checked = shaderFrom('plate')
+      expect(checked?.uniforms.choronoUvPreviewChecker.value).toBe(true)
+      expect(checked?.uniforms.choronoUvPreviewOrigin.value).toMatchObject({ x: 0, y: 0 })
+      expect(checked?.fragmentShader).toContain('fract(choronoPaintUv)')
       expect(shaderFrom('spare')?.uniforms.choronoUvPreviewMap).toBeUndefined()
       world.configure(model, 120, 120, undefined, { camera: modelBoxCamera(model) })
       expect(shaderFrom('plate')?.uniforms.choronoUvPreviewMap).toBeUndefined()

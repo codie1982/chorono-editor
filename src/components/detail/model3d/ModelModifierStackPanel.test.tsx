@@ -5,7 +5,7 @@ import { emptyScene } from '@/lib/defaults'
 import { newModelLayer } from '@/lib/model3d/source/modelDefaults'
 import { addPrimitive } from '@/lib/model3d/modeling/poly/primitiveSource'
 import { editPolyModifierStack } from '@/lib/model3d/modeling/stack/polyStackActions'
-import { ModelModifierStackPanel } from './ModelModifierStackPanel'
+import { ModelModifierStackPanel, type UvModifierGizmo } from './ModelModifierStackPanel'
 import { ModelArrayFields } from './ModelArrayFields'
 import { ModelPrimitiveInspector } from './ModelPrimitiveInspector'
 import { ModelNumber } from './ModelNumber'
@@ -16,6 +16,51 @@ import type { ModelClipEditor } from '../ModelContentTimeline'
 import '@/lib/registry/bootstrap'
 
 afterEach(() => vi.unstubAllGlobals())
+
+it('shows the pending Planar diagnostic and recovers with a Box gizmo edit in one Undo step', () => {
+  vi.stubGlobal('window', new EventTarget())
+  const inventory = { revision: '0'.repeat(64), nodes: [], clips: [], materials: {}, textures: [], textureColorSpaces: [] }
+  const layer = newModelLayer('model', 'asset')
+  layer.model3d = editPolyModifierStack(addPrimitive(layer.model3d!, inventory, 'box', 'shape'), 'shape', { kind: 'add', type: 'uvwMap', id: 'mapping' })
+  const scene = { ...emptyScene(), layers: [layer] }
+  const reportGizmo = vi.fn<(gizmo?: UvModifierGizmo) => void>()
+  function Host() {
+    const editor = useEditorState(scene), model = { editor, playback: { handlePause() {} }, setError: vi.fn(),
+      commandForLayer: () => ({ label: 'Validate', execute: (value: typeof scene) => value, undo: (value: typeof scene) => value }) } as unknown as ModelClipEditor
+    const tool = usePolyStackEditor(editor, model, 'shape', true), data = editor.scene.layers[0].model3d!
+    const object = data.modeling!.objects[0]
+    return <><ModelModifierStackPanel data={data} object={object} selection={null} tool={tool} onUvGizmoChange={reportGizmo} />
+      <output>{JSON.stringify({ history: editor.committedHistory.past.length, object })}</output>
+      <button onClick={editor.undo}>Test Undo</button></>
+  }
+  let renderer!: ReturnType<typeof create>
+  act(() => { renderer = create(<Host />) })
+  try {
+    const select = (name: string) => renderer.root.findAllByType('select').find(control => control.props['aria-label'] === name)!
+    const button = (name: string) => renderer.root.findAllByType('button').find(control => control.children.join('') === name)!
+    const state = () => JSON.parse(renderer.root.findByType('output').children.join(''))
+    const change = (name: string, value: string) => act(() => select(name).props.onChange({ target: { value } }))
+    const original = state().object
+    change('UVW mapping', 'planar')
+    expect(select('UVW mapping').props.value).toBe('planar')
+    expect(renderer.root.findByProps({ role: 'alert' }).children.join('')).toContain('edge-on to Planar')
+    expect(button('Commit modifier').props.disabled).toBe(true)
+    expect(select('Modifier submode').props.disabled).toBe(false)
+    change('UVW mapping', 'box')
+    change('Modifier submode', 'Gizmo')
+    const gizmo = reportGizmo.mock.lastCall?.[0]!
+    expect(gizmo.mapping).toEqual({ kind: 'box' })
+    act(() => gizmo.update({ ...gizmo.frame, origin: { ...gizmo.frame.origin, y: .125 } }))
+    expect(state().history).toBe(0)
+    expect(button('Commit modifier').props.disabled).toBeFalsy()
+    act(() => button('Commit modifier').props.onClick())
+    expect(state()).toMatchObject({ history: 1, object: { ...original, modifierStack: {
+      modifiers: [{ settings: { mapping: { kind: 'box' }, frame: { origin: { y: .125 } } } }],
+    } } })
+    act(() => button('Test Undo').props.onClick())
+    expect(state()).toEqual({ history: 0, object: original })
+  } finally { act(() => renderer.unmount()) }
+})
 
 it('keeps Pattern, Count and Center in one real native preview/Undo and cancels the whole next preview', () => {
   vi.stubGlobal('window', new EventTarget())

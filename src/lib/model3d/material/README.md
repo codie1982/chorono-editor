@@ -5,10 +5,13 @@ Material, Texture and Export, with a two-door GLB for checking material
 slots and sharing.
 
 Material Graph edits the selected primitive or imported material in its
-owning model draft. Add nodes from Node Library and connect a named output
-to an input by dragging or by selecting both socket buttons. Selecting a
-connected input exposes Disconnect. Delete also disconnects a focused
-input. Apply commits the draft to the project.
+owning model draft. New graphs open with Material Output and the editable PBR
+settings underneath. Add nodes from Node Library and connect named inputs and
+outputs from either direction by dragging or selecting both socket buttons.
+During a drag, the provisional curve and target highlight use the same port
+validator as the final link. Releasing on a valid socket is one Undo step.
+Selecting a connected input exposes Disconnect. Delete also disconnects a
+focused input. Apply commits the draft to the project.
 
 Drag a library entry onto the graph to place its upper-left corner at the
 drop point. In the compact panel, right-click the graph and choose a node
@@ -67,11 +70,12 @@ Socket centers are measured relative to their cards. Cables and cards
 share the same graph positions and camera transform, so a move does not
 require remeasuring the DOM at every pointer event.
 
-Base Material exposes Base Color, Specular, Roughness and Metallic. Its
-values come from the current sampled base surface, including existing
-layers. Older files keep their appearance and can edit those layers from
-the Base Material node settings. An unconnected Material Output input
-inherits its corresponding base value.
+Material Output shows the selected material's Base Color, Specular, Roughness
+and Metallic values as inherited inputs. A connected input also shows its
+source and a shortcut to that node. The inspector reuses the same material
+commands and registered keyframe channels. Explicit links from legacy Base
+Material keep that card visible and read the same sampled base surface,
+including existing layers.
 
 Add two Color nodes, set them to red and blue, and connect their single
 outputs to Color 1 and Color 2 on Mix Color. Connect the Mix Color output
@@ -85,6 +89,17 @@ separate PBR texture inputs. These bindings use the model's UVs and
 embedded asset revision. Color and Mix Color ports carry uniform color
 values. An Image Texture drives its texture input independently of the
 uniform Base Color multiplier.
+
+Choosing a project image in Material or publishing its Texture Edit copy
+routes it through **Image Texture → Base Color Map**. The graph node reads
+that assignment's existing Texture Set image and UV channel. Its optional
+Fallback Map retains the previous graph source for other users of the same
+material. Older Texture Sets still apply their assignment overlay under the
+legacy contract. On graph-routed sets, disconnecting the graph removes its
+use of the image while keeping the texture available to edit or reconnect.
+The same pose binding feeds viewport and GLB. Wire motion and target
+highlight are transient editor state. Material source changes use the normal
+private scene draft Undo and Apply lifecycle.
 
 Graph v2 also saves Bitmap, UV Transform and Channel Extract as typed,
 connectable cards. Bitmap references an image in the model revision and

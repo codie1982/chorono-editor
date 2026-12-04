@@ -16,12 +16,13 @@ import type { ModelAxis, ModelAxisBasis, ModelTransformSpace } from './modelTran
 export interface ModelSelection { instanceId: string; nodeId: string }
 /** Exact editable mesh within a selected imported node, or a native primitive. */
 export interface ModelUvFaceTarget extends ModelSelection { meshId?: string }
-/** Synchronous editor paint preview for one mesh-local channel and UDIM tile.
+/** Synchronous editor paint preview for one mesh-local channel and UDIM tile,
+ * or a repeating diagnostic checker for the same selected mesh and channel.
  * The caller owns the canvas and increments revision when its pixels change. */
 export interface ModelUvTexturePreview {
   readonly target: ModelUvFaceTarget
   readonly uvChannelId: string
-  readonly tile: number
+  readonly tile: number | 'checker'
   readonly image: HTMLCanvasElement
   readonly revision: number
 }

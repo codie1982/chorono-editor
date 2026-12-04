@@ -7,7 +7,7 @@ import type { Model3DData } from '@/lib/model3d/types'
 import type { UvPin, UvPoint, UvWindingPatch } from '@/lib/model3d/uv/modelUvChannels'
 import type { UvProjectionFace, UvProjectionOptions } from '@/lib/model3d/uv/uvProjection'
 import { defaultUvProjectionFrame, fitUvProjectionFrame, projectUvInFrame, type UvProjectionFrame } from '@/lib/model3d/uv/uvProjectionFrame'
-import type { UvTopology } from '@/lib/model3d/uv/uvTopology'
+import { uvProjectionBoundaryCuts, type UvTopology } from '@/lib/model3d/uv/uvTopology'
 import { uvSolverWorker } from '@/lib/model3d/uv/UvSolverWorkerClient'
 import type { UvQuadFlowOptions } from '@/lib/model3d/uv/quadFlow/planUvQuadFlow'
 import type { UvRelaxOptions } from '@/lib/model3d/uv/unwrap/relaxModelUv'
@@ -180,9 +180,11 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
     try {
       const source = basis.layers[0].model3d!
       const world = recipe.frame.space === 'local' ? undefined : query.world(source)
-      const projected = projectUvInFrame(faces, new Set(recipe.ids), recipe.options, recipe.frame, world)
+      const projectedFaces = new Set(recipe.ids)
+      const projected = projectUvInFrame(faces, projectedFaces, recipe.options, recipe.frame, world)
       stage({ kind: 'projection', recipe }, source,
-        { corners: projected, winding: Object.fromEntries(recipe.ids.map(id => [id, null])) })
+        { corners: projected, cuts: uvProjectionBoundaryCuts(query.topology, projectedFaces), detach: 'boundary',
+          winding: Object.fromEntries(recipe.ids.map(id => [id, null])) })
     } catch (error) {
       setPending(current => current?.result.kind === 'projection' ? undefined : current)
       report('projection', error)
@@ -296,7 +298,7 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
       return
     }
     const owner = direct.current ??= { basis, scope, selected }
-    if (owner.basis !== basis || owner.scope !== scope || owner.selected !== selected) {
+    if (owner.basis !== basis || owner.scope !== scope || !sameUvFaceScope(owner.selected, selected)) {
       cancelDrag()
       return
     }
@@ -321,7 +323,7 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
   }
   useEffect(() => {
     const owner = direct.current
-    if (owner && (owner.basis !== basis || owner.scope !== scope || owner.selected !== selected || disabled)) {
+    if (owner && (owner.basis !== basis || owner.scope !== scope || !sameUvFaceScope(owner.selected, selected) || disabled)) {
       direct.current = undefined
       setPending(current => current?.direct ? undefined : current)
     }
@@ -337,7 +339,10 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
       if (scene !== active.basis) throw new Error('The model changed. Preview the UV edit again.')
       return { ...scene, layers: [{ ...scene.layers[0], model3d: active.applied }] }
     })
-    if (result.kind === 'projection') setRecipes(current => new Map(current).set(scope, result.recipe))
+    if (result.kind === 'projection' && draft.getCommittedScene() !== active.basis) {
+      setRecipes(current => new Map(current).set(scope, result.recipe))
+      query.selectFaces(result.recipe.ids)
+    }
     if (result.kind === 'live-unwrap') live.cancel()
     setPending(undefined)
     setPackSession(undefined)
@@ -466,6 +471,12 @@ export function useModelUvProjection(draft: EditorStateReturn, model: ModelClipE
       error: failure?.scope === scope && (failure.kind === 'stitch' || failure.kind === 'weld') ? failure.message : undefined,
     },
   }
+}
+
+/** A fresh topology preview can produce a new Set with the same authored IDs. */
+function sameUvFaceScope(first: ReadonlySet<string>, second: ReadonlySet<string>): boolean {
+  if (first === second) return true
+  return first.size === second.size && Array.from(first).every(id => second.has(id))
 }
 
 /** These isolated UV tools claim Escape for their preview or worker. */

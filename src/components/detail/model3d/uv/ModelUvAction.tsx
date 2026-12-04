@@ -19,12 +19,12 @@ const uvIcons = {
   eye: 'M2 10s3-5 8-5 8 5 8 5-3 5-8 5-8-5-8-5Zm10 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z',
 } as const
 
-type IconName = keyof typeof uvIcons | ComponentProps<typeof WelcomeIcon>['name'] | 'select' | 'move' | 'rotate'
+type IconName = keyof typeof uvIcons | ComponentProps<typeof WelcomeIcon>['name'] | 'select' | 'move' | 'rotate' | 'scale'
 
 /** Use the common dock-aware icon action and accessible description. Atlas
  * vertex, seam and fill cues share the 3D viewport's line weight. */
 export function ModelUvAction({ icon, ...button }: Omit<ComponentProps<typeof EditIconButton>, 'icon'> & { icon: IconName }) {
-  const glyph = icon === 'move' || icon === 'rotate' || icon === 'select' ? <ModelToolIcon kind={icon} />
+  const glyph = icon === 'move' || icon === 'rotate' || icon === 'scale' || icon === 'select' ? <ModelToolIcon kind={icon} />
     : icon in uvIcons ? <svg width="17" height="17" viewBox="0 0 20 20" fill={icon === 'face' ? 'currentColor' : 'none'}
       stroke="currentColor" strokeWidth={icon === 'edge' || icon === 'point' ? 2 : 1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d={uvIcons[icon as keyof typeof uvIcons]} />

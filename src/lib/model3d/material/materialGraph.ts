@@ -3,7 +3,7 @@ import { MODEL_TEXTURE_INPUTS } from './materialTextureInputs'
 export const MAX_MATERIAL_GRAPH_NODES = 24
 export const MATERIAL_GRAPH_POSITION_LIMIT = 16_384
 
-export type MaterialGraphKind = 'base' | 'output' | 'color' | 'mix' | 'number' | 'material' | 'bitmap' | 'uvTransform' | 'channelExtract' | 'compositeColor' | 'mask' | 'normalDecode' | 'checker' | 'noise' | 'layerStack'
+export type MaterialGraphKind = 'base' | 'output' | 'color' | 'mix' | 'number' | 'material' | 'bitmap' | 'uvTransform' | 'channelExtract' | 'compositeColor' | 'mask' | 'normalDecode' | 'checker' | 'noise' | 'layerStack' | 'projectImage'
 export const MATERIAL_IMAGE_CHANNELS = ['r', 'g', 'b', 'a'] as const
 export type MaterialImageChannel = typeof MATERIAL_IMAGE_CHANNELS[number]
 export type MaterialNormalConvention = 'opengl' | 'directx'
@@ -29,6 +29,7 @@ export type MaterialGraphNode = { id: string } & (
   | { kind: 'compositeColor'; opacity: number }
   | { kind: 'mask' }
   | { kind: 'layerStack' }
+  | { kind: 'projectImage' }
   | ({ kind: 'checker' } & MaterialCheckerSettings)
   | ({ kind: 'noise' } & MaterialNoiseSettings)
   | { kind: 'normalDecode'; convention: MaterialNormalConvention; strength: number }
@@ -76,16 +77,16 @@ const inputPorts = {
   mask: [image, { ...scalar, id: 'coverage', label: 'Coverage' }],
   normalDecode: [data],
   checker: [uv], noise: [uv], bitmap: [uv], uvTransform: [], channelExtract: [data], layerStack: [],
+  projectImage: [{ ...image, id: 'fallback', label: 'Fallback Map' }],
 } satisfies Record<MaterialGraphKind, readonly MaterialPort[]>
 const outputPorts = { base: SURFACE_PORTS, color: [color], number: [number], material: SURFACE_PORTS, output: [], mix: [color, image],
   bitmap: [image, data, { ...scalar, id: 'alpha', label: 'Alpha' }], uvTransform: [uv], channelExtract: [scalar],
   checker: [image], noise: [image, { ...scalar, label: 'Noise Texture' }],
-  compositeColor: [image], mask: [image], normalDecode: [normal], layerStack: MATERIAL_TEXTURE_PORTS } satisfies Record<MaterialGraphKind, readonly MaterialPort[]>
+  compositeColor: [image], mask: [image], normalDecode: [normal], layerStack: MATERIAL_TEXTURE_PORTS, projectImage: [image] } satisfies Record<MaterialGraphKind, readonly MaterialPort[]>
 
-export const DEFAULT_MATERIAL_GRAPH: MaterialGraph = {
-  version: 1, nodes: [],
-  links: SURFACE_PORTS.map(({ id }) => ({ from: { node: 'base', port: id }, to: { node: 'output', port: id } })),
-}
+/** New materials edit unconnected output values directly. Saved graphs can
+ * still address the legacy Base Material node and its existing links. */
+export const DEFAULT_MATERIAL_GRAPH: MaterialGraph = { version: 1, nodes: [], links: [] }
 
 /** Return typed sockets in UI tab order. The original two-argument contract
  * returns v1 sockets, including the two uniform inputs on Mix Color. */
@@ -172,6 +173,7 @@ function validNode(node: MaterialGraphNode, version: MaterialGraph['version']): 
     case 'channelExtract': return version === 2 && MATERIAL_IMAGE_CHANNELS.includes(node.channel)
     case 'compositeColor': return version === 2 && unit(node.opacity)
     case 'layerStack':
+    case 'projectImage':
     case 'mask': return version === 2
     case 'checker': return version === 2 && hex(node.colorA) && hex(node.colorB)
       && integer(node.tilesU, 1, MATERIAL_PATTERN_LIMITS.tiles) && integer(node.tilesV, 1, MATERIAL_PATTERN_LIMITS.tiles)

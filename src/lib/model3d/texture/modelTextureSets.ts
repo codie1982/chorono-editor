@@ -34,6 +34,8 @@ export interface ModelTextureSet {
   readonly baseColorDocument?: string
   /** Explicit assignment-local static image for Base Color tile 1001. */
   readonly baseColorAsset?: string
+  /** Base Color reaches the material through an Image Texture graph node. */
+  readonly baseColorFromGraph?: true
   readonly images: Readonly<Partial<Record<MaterialTexturePortId, string>>>
   readonly reprojections?: readonly TextureReprojectionRecord[]
   readonly aoBakes?: readonly AoBakeRecord[]
@@ -168,7 +170,8 @@ export function assertModelTextureSets(data: Model3DData): void {
         : object.uv ? object.uv.channels.some(channel => channel.id === set.uvChannelId) : set.uvChannelId === DEFAULT_PRIMITIVE_UV_ID
       if (!valid) throw new Error('The Texture Set UV channel is missing from its primitive.')
     }
-    if (set.baseColorDocument !== undefined && set.baseColorAsset !== undefined
+    if (set.baseColorFromGraph !== undefined && set.baseColorFromGraph !== true
+      || set.baseColorDocument !== undefined && set.baseColorAsset !== undefined
       || [set.baseColorDocument, set.baseColorAsset].some(id => id !== undefined && (typeof id !== 'string' || !id || id.length > 160)))
       throw new Error('Invalid model Base Color source reference.')
     assertMeshBakeRecords(set.normalBakes, 'normal')

@@ -21,7 +21,7 @@
 .previewBar { display:flex; flex:none; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px; padding:8px 10px; background:var(--desktop-panel,#111c2c); border-bottom:1px solid var(--desktop-line,#32445d); }
 .previewBar strong { font-weight:600; overflow-wrap:anywhere; }
 .previewStage { flex:1; min-height:0; min-width:0; display:flex; align-items:center; justify-content:center; padding:16px; container-type:size; }
-.previewStage canvas,.previewStage svg { width:min(100cqw,100cqh,480px); height:auto; max-width:100%; max-height:100%; }
+.previewStage canvas,.previewStage > svg { width:min(100cqw,100cqh,480px); height:auto; max-width:100%; max-height:100%; }
 .previewStage canvas { border:1px solid var(--desktop-line,#32445d); background-color:#142136; background-image:conic-gradient(#1c2b43 25%,#142136 0 50%,#1c2b43 0 75%,#142136 0); background-size:24px 24px; }
 .previewStage p { max-width:34ch; text-align:center; color:var(--desktop-muted,#a9b8cc); }
 .previewFooter { flex:none; padding:6px 10px; border-top:1px solid var(--desktop-line,#32445d); color:var(--desktop-muted,#a9b8cc); }

@@ -139,7 +139,7 @@ export class PrimitiveScene {
         nativeTextureTopology(entry.faceDomain?.mesh ?? entry.topology), slot, undefined, { slotId: slot, faceSlots: object.faceSlots, faceAliases: entry.faceDomain?.parents }) }
       if (stack && hasModelMeshBakes(stack.set)) stack = bindActiveMeshBakes(stack, modelBakeTargetKey(geometry, stack.uvSet))
       const graph = evaluateMaterialTextureGraph(surface.graph, evaluateMaterialGraph(surface).input,
-        port => modelTextureStackHasOutput(stack, port)).output
+        port => modelTextureStackHasOutput(stack, port), () => modelExplicitBaseColorReady(stack, true)).output
       const textures = new Map<MaterialTexturePortId, Texture>()
       const baseColor = modelExplicitBaseColorReady(stack)
       const transfers = bindModelReprojections(geometry, channels, stack)
@@ -159,7 +159,7 @@ export class PrimitiveScene {
 
   /** Apply placement, visibility and the staged per-slot surface bindings. */
   private applyObject(entry: PrimitiveEntry, object: PrimitiveObject, source: ModelModelingSource, shadows: boolean, inspection: boolean,
-    maps: ReadonlyMap<string, TextureBindings>, uvPreview?: Texture, uvPreviewTile?: number): void {
+    maps: ReadonlyMap<string, TextureBindings>, uvPreview?: Texture, uvPreviewTile?: ModelUvTexturePreview['tile']): void {
     const mesh = entry.mesh
     entry.visible = object.visible !== false && (inspection || object.renderable !== false)
     mesh.visible = entry.visible

@@ -41,7 +41,7 @@ interface PreparedMaterial {
   explicitTangents: boolean
   bakedNormal: boolean
   uvPreview?: Texture
-  uvPreviewTile?: number
+  uvPreviewTile?: ModelUvTexturePreview['tile']
 }
 
 /** Owns pose materials, sampled textures and derived UV geometry. Equivalent
@@ -95,7 +95,7 @@ export class ModelPoseMaterials {
           if (!selected) {
             const surface = importedMaterialSurface(instance, this.source.inventory, id)
             const uniform = surface?.graph?.nodes.some(node => node.kind === 'mix') ? evaluateMaterialGraph(surface).input : undefined
-            const usesStack = surface?.graph?.nodes.some(node => node.kind === 'layerStack')
+            const usesStack = surface?.graph?.nodes.some(node => node.kind === 'layerStack' || node.kind === 'projectImage')
             selected = { surface, uniform, graph: usesStack ? undefined : evaluateMaterialTextureGraph(surface?.graph, uniform).output }
             surfaces.set(id, selected)
           }
@@ -105,7 +105,7 @@ export class ModelPoseMaterials {
           const set = !selected.graph || hasModelMeshBakes(owned) || owned?.reprojections?.length || explicitModelBaseColorImage(owned) ? owned : undefined
           const stack = set && stacks ? bindModelTextureStack(set, channels, stacks.image, stacks.requireImage, stacks.sampling) : undefined
           const graph = selected.graph ?? evaluateMaterialTextureGraph(selected.surface?.graph, selected.uniform,
-            port => modelTextureStackHasOutput(stack, port)).output
+            port => modelTextureStackHasOutput(stack, port), () => modelExplicitBaseColorReady(stack, true)).output
           return { original, originalId, id, sets, channels, surface: selected.surface,
             stack: stack && (explicitModelBaseColorImage(set) || set?.reprojections?.length || hasModelMeshBakes(set) || Object.values(graph).some(materialTextureUsesLayerStack)) ? stack : undefined, graph }
         })

@@ -1,7 +1,7 @@
 import type { UvCornerEdit } from '../uvCornerEdit'
 import type { UvPin, UvPoint, UvWinding } from '../modelUvChannels'
 import type { UvTopology } from '../uvTopology'
-import { validateUvCoordinateEdit } from '../validateUvCoordinateEdit'
+import { existingUvFaceOverlaps, validateUvCoordinateEdit } from '../validateUvCoordinateEdit'
 import { assertUvResolution } from '../uvMetricSpace'
 import { expectedUvWinding } from '../uvWinding'
 import { affineUvPoint, type UvAffineOptions, type UvAxis, type UvPivot } from './uvAffine'
@@ -30,7 +30,9 @@ export interface UvTransformResult extends UvCornerEdit {
 
 /** Build a detached UV edit over selected corner fans with exact pins and
  * source UV ownership intact. Only the explicit whole-island Mirror changes
- * expected winding. Check changed triangles against the rest of the channel. */
+ * expected winding. Check changed triangles against the rest of the channel.
+ * Affine edits can move a face out of overlaps left by projection while
+ * still rejecting new overlap pairs or winding changes. */
 export function planUvTransform({ topology, scope, pins, resolution, operation }: UvTransformRequest): UvTransformResult {
   assertUvResolution(resolution)
   const selection = resolveUvTransformSelection(topology, scope)
@@ -75,7 +77,7 @@ export function planUvTransform({ topology, scope, pins, resolution, operation }
   }
   if (!pointCount) throw new Error(operation.kind === 'snap' ? 'No selected UV can snap within the chosen reach.' : 'The UV edit would make no change.')
 
-  validateUvCoordinateEdit(topology, corners, winding)
+  validateUvCoordinateEdit(topology, corners, winding, operation.kind === 'affine' ? existingUvFaceOverlaps(topology) : undefined)
   return { operation: operation.kind, corners, points, pointCount, winding: mirror ? winding : undefined,
     mirroredCount: Object.values(winding).filter(sign => sign === -1).length }
 }

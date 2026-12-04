@@ -54,6 +54,8 @@ interface ImageEditorWorkspaceProps {
   initial?: ImageDocumentSnapshot
   binding?: ImageTextureBinding
   assetWorkspace?: boolean
+  /** Host a linked draft inside the current Texture Edit workspace. */
+  boundWorkspace?: boolean
   layerTarget?: LayerTextureTarget
   meshTexture?: { layerId: string; expectedAssetId: string }
 }
@@ -96,7 +98,7 @@ function useImageWorkspaceSources(snapshot: ImageDocumentSnapshot, onError: (err
 /** Coordinates one raster document across Image, Sprite, and Texture views.
  * Source history belongs to the draft. The surrounding editor receives an
  * atomic result only after a frozen output job and target validation succeed. */
-export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onApplied, initial, binding, assetWorkspace = false, meshTexture, layerTarget }: ImageEditorWorkspaceProps) {
+export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onApplied, initial, binding, assetWorkspace = false, boundWorkspace = false, meshTexture, layerTarget }: ImageEditorWorkspaceProps) {
   const clipboardShortcut = useRef<ImageClipboardShortcut>(null)
   const [store] = useState(() => {
     const draft = initial ?? imageDocumentFromAsset(asset, assets)
@@ -371,7 +373,8 @@ export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onAp
   const targetLabel = selection?.quickMask ? 'Hızlı Maske' : target === 'mask'
     ? `${currentLayer?.name ?? 'Katman'} › Maske › ${currentLayer?.mask?.scope === 'all' ? 'Tüm kareler' : frameLabel}`
     : `${currentLayer?.name ?? 'Görüntü'} › Görüntü › ${frameLabel}`
-  const applyLabel = binding || scope === 'mesh' ? 'Apply texture copy' : assetWorkspace && !layerTarget ? 'Save as Asset' : 'Apply & return'
+  const embedded = assetWorkspace || boundWorkspace
+  const applyLabel = boundWorkspace ? 'Save & return' : binding || scope === 'mesh' ? 'Apply texture copy' : assetWorkspace && !layerTarget ? 'Save as Asset' : 'Apply & return'
 
   const fileCommands: ImageMenuItem[] = [
     ...(!staticTarget ? [
@@ -379,7 +382,7 @@ export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onAp
       { label: 'Kaynağı aç', disabled: busy, invoke: () => requestAction('open') },
     ] : []),
     { label: 'Import image', disabled: busy, invoke: () => imageInput.current?.click() },
-    { label: 'Kaynağı kaydet', disabled: busy, invoke: () => save() },
+    { label: boundWorkspace ? 'Save & return' : 'Kaynağı kaydet', disabled: busy, invoke: () => boundWorkspace ? apply() : save() },
   ]
   const historyCommands: ImageMenuItem[] = [
     { label: 'Undo', shortcut: '⌘Z', disabled: !store.canUndo || busy, invoke: () => { setViewDraft(undefined); store.undo() } },
@@ -400,7 +403,7 @@ export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onAp
   </div>
   const workspaceCommands = <nav className={styles.menuBar} aria-label="Image Editor menüsü">
     <button type="button" className={styles.backCommand} onClick={() => requestAction('close')}>
-      {layerTarget ? 'Back to scene' : assetWorkspace ? 'Kütüphaneye dön' : 'Back'}
+      {boundWorkspace ? 'Cancel texture edit' : layerTarget ? 'Back to scene' : assetWorkspace ? 'Kütüphaneye dön' : 'Back'}
     </button>
     <ImageWorkspaceMenu label={assetWorkspace ? 'Belge' : 'Dosya'}
       items={assetWorkspace ? [...fileCommands, ...historyCommands] : fileCommands} />
@@ -502,8 +505,8 @@ export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onAp
     </fieldset>}
   </div>
 
-  return <section className={`${styles.workspace} ${assetWorkspace ? styles.embedded : ''}`} ref={root}
-    role={assetWorkspace ? 'region' : 'dialog'} aria-modal={assetWorkspace ? undefined : true} aria-label="Texture Mode editor" tabIndex={-1}
+  return <section className={`${styles.workspace} ${embedded ? styles.embedded : ''}`} ref={root}
+    role={embedded ? 'region' : 'dialog'} aria-modal={embedded ? undefined : true} aria-label="Texture Mode editor" tabIndex={-1}
     onKeyDown={event => {
       event.stopPropagation()
       if (event.defaultPrevented) return
@@ -530,7 +533,7 @@ export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onAp
         else requestAction('close')
       } else if (!activeDialog && !field && !busy && clipboardShortcut.current?.(event)) event.preventDefault()
       else if (!activeDialog && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
-        event.preventDefault(); if (!busy) save()
+        event.preventDefault(); if (!busy) boundWorkspace ? apply() : save()
       } else if (!activeDialog && !field && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z') {
         event.preventDefault(); if (!busy) { setViewDraft(undefined); event.shiftKey ? store.redo() : store.undo() }
       } else if (!activeDialog && !field && !busy && !event.metaKey && !event.ctrlKey && !event.altKey) {
@@ -539,7 +542,7 @@ export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onAp
       }
     }}>
     <div className={styles.editorContent} ref={content}>
-      {assetWorkspace ? <header className={`${styles.editorHeader} ${styles.embeddedEditorHeader}`} aria-label="Texture çalışma çubuğu">
+      {embedded ? <header className={`${styles.editorHeader} ${styles.embeddedEditorHeader}`} aria-label="Texture çalışma çubuğu">
         {workspaceCommands}
         <span className={styles.grow} />
         {viewControls}

@@ -10,9 +10,10 @@ import styles from '../ModelTaskWorkspace.module.css'
 
 /** Expose the selected material slot's Base Color source and the shared
  * Texture Edit action. Other users of the material keep their own bindings. */
-export function ModelMaterialBaseColor({ assets, imageId, disabled, onSource, onEdit }: {
+export function ModelMaterialBaseColor({ assets, imageId, source, disabled, onSource, onEdit }: {
   assets: readonly Asset[]
   imageId?: string
+  source?: 'Material Graph' | 'Assignment image' | 'Available to link'
   disabled: boolean
   onSource(asset?: Asset): void
   onEdit(): void
@@ -24,7 +25,10 @@ export function ModelMaterialBaseColor({ assets, imageId, disabled, onSource, on
   const name = assets.find(asset => asset.id === imageId)?.name
   return <section className={styles.section} aria-label="Base Color image">
     <h3>Base Color image</h3>
-    {name && <p>{name}</p>}
+    {name && <div>
+      <p>{name}</p>
+      {source && <small className={styles.muted}>{source}</small>}
+    </div>}
     <input ref={input} hidden type="file" accept={STATIC_IMAGE_ACCEPT}
       onChange={event => {
         const file = event.currentTarget.files?.[0]

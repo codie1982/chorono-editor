@@ -6,6 +6,7 @@ import { uvTileOrigin, validUvTile } from '../uv/uvTiles'
 interface PreviewUniforms {
   choronoUvPreviewMap: { value: Texture | null }
   choronoUvPreviewOrigin: { value: Vector2 }
+  choronoUvPreviewChecker: { value: boolean }
 }
 interface MaterialState {
   attribute: typeof MODEL_UV_ATTRIBUTES[number] | undefined
@@ -18,7 +19,8 @@ const states = new WeakMap<Material, MaterialState>()
 export function modelUvTexturePreviewSet(preview: ModelUvTexturePreview | undefined, target: ModelUvFaceTarget,
   channels: readonly Pick<ModelUvChannel, 'id' | 'set'>[], geometry: BufferGeometry): number | undefined {
   if (!preview || preview.target.instanceId !== target.instanceId || preview.target.nodeId !== target.nodeId ||
-      preview.target.meshId !== target.meshId || !validUvTile(preview.tile) || !preview.image.width || !preview.image.height) return undefined
+      preview.target.meshId !== target.meshId || (preview.tile !== 'checker' && !validUvTile(preview.tile)) ||
+      !preview.image.width || !preview.image.height) return undefined
   const set = channels.find(channel => channel.id === preview.uvChannelId)?.set
   return set !== undefined && geometry.hasAttribute(MODEL_UV_ATTRIBUTES[set]) ? set : undefined
 }
@@ -27,7 +29,7 @@ export function modelUvTexturePreviewSet(preview: ModelUvTexturePreview | undefi
  * addressed tile. The canvas uses sRGB and top-down image rows, while the
  * shader input uses glTF V-down coordinates. The separate uniform neither
  * replaces the saved map nor enters any Three exporter. */
-export function applyModelUvTexturePreview(material: Material, texture?: Texture, tile?: number): void {
+export function applyModelUvTexturePreview(material: Material, texture?: Texture, tile?: ModelUvTexturePreview['tile']): void {
   if (!(material instanceof MeshStandardMaterial || material instanceof MeshBasicMaterial)) return
   const attribute = texture && tile !== undefined ? MODEL_UV_ATTRIBUTES[texture.channel] : undefined
   let state = states.get(material)
@@ -35,6 +37,7 @@ export function applyModelUvTexturePreview(material: Material, texture?: Texture
   if (!state) {
     state = { attribute: undefined, uniforms: {
       choronoUvPreviewMap: { value: null }, choronoUvPreviewOrigin: { value: new Vector2() },
+      choronoUvPreviewChecker: { value: false },
     } }
     states.set(material, state)
     const binding = state
@@ -54,19 +57,27 @@ export function applyModelUvTexturePreview(material: Material, texture?: Texture
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', `#include <common>\n${varying}
 uniform sampler2D choronoUvPreviewMap;
-uniform vec2 choronoUvPreviewOrigin;`)
+uniform vec2 choronoUvPreviewOrigin;
+uniform bool choronoUvPreviewChecker;`)
         .replace('#include <logdepthbuf_fragment>', `#include <logdepthbuf_fragment>
 vec4 choronoBaseDiffuseColor = diffuseColor;`)
         .replace('#include <color_fragment>', `
 vec2 choronoPaintUv = vec2(vChoronoUvTexturePreview.x, 1.0 - vChoronoUvTexturePreview.y) - choronoUvPreviewOrigin;
-if (all(greaterThanEqual(choronoPaintUv, vec2(0.0))) && all(lessThan(choronoPaintUv, vec2(1.0)))) {
-  diffuseColor = choronoBaseDiffuseColor * texture2D(choronoUvPreviewMap, vec2(choronoPaintUv.x, 1.0 - choronoPaintUv.y));
+if (choronoUvPreviewChecker) {
+  vec2 checkerUv = fract(choronoPaintUv);
+  vec3 checkerColor = texture2D(choronoUvPreviewMap, vec2(checkerUv.x, 1.0 - checkerUv.y)).rgb;
+  diffuseColor.rgb = mix(diffuseColor.rgb, checkerColor, 0.8);
+} else if (all(greaterThanEqual(choronoPaintUv, vec2(0.0))) && all(lessThan(choronoPaintUv, vec2(1.0)))) {
+  vec4 paint = texture2D(choronoUvPreviewMap, vec2(choronoPaintUv.x, 1.0 - choronoPaintUv.y));
+  diffuseColor.rgb = mix(diffuseColor.rgb, choronoBaseDiffuseColor.rgb * paint.rgb, paint.a);
 }
 #include <color_fragment>`)
     }
   }
   state.uniforms.choronoUvPreviewMap.value = texture ?? null
-  if (attribute && tile !== undefined) state.uniforms.choronoUvPreviewOrigin.value.set(...uvTileOrigin(tile))
+  state.uniforms.choronoUvPreviewChecker.value = tile === 'checker'
+  if (attribute && typeof tile === 'number') state.uniforms.choronoUvPreviewOrigin.value.set(...uvTileOrigin(tile))
+  else if (attribute) state.uniforms.choronoUvPreviewOrigin.value.set(0, 0)
   if (state.attribute !== attribute) {
     state.attribute = attribute
     material.needsUpdate = true

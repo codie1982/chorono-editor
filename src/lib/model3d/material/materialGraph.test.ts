@@ -1,7 +1,7 @@
 import { MeshPhysicalMaterial, MeshStandardMaterial, Texture } from 'three'
 import { describe, expect, it } from 'vitest'
 import { evaluateMaterialGraph } from './evaluateMaterialGraph'
-import { connectMaterialPorts, DEFAULT_MATERIAL_GRAPH, MATERIAL_GRAPH_POSITION_LIMIT, materialGraphPorts, validMaterialGraph, type MaterialGraph } from './materialGraph'
+import { connectMaterialPorts, DEFAULT_MATERIAL_GRAPH, MATERIAL_GRAPH_POSITION_LIMIT, SURFACE_PORTS, materialGraphPorts, validMaterialGraph, type MaterialGraph } from './materialGraph'
 import { applyPbrSurface, cloneMaterialForPose, validPbrSurface } from './pbrSurface'
 
 const base = { color: '#404040', roughness: .37, metalness: .2, opacity: 1 }
@@ -28,8 +28,17 @@ describe('typed material graph', () => {
     expect(evaluateMaterialGraph({ ...base, graph }).output).toEqual({ color: '#bc00bc', roughness: .37, metalness: .2, specular: .35 })
   })
 
+  it('opens new graphs at Material Output and retains saved explicit Base Material links', () => {
+    const legacy: MaterialGraph = { ...DEFAULT_MATERIAL_GRAPH,
+      links: SURFACE_PORTS.map(({ id }) => ({ from: { node: 'base', port: id }, to: { node: 'output', port: id } })) }
+    expect(DEFAULT_MATERIAL_GRAPH.links).toEqual([])
+    expect(validMaterialGraph(JSON.parse(JSON.stringify(legacy)))).toBe(true)
+    expect(evaluateMaterialGraph({ ...base, graph: legacy }).output).toEqual(evaluateMaterialGraph(base).output)
+  })
+
   it('allows fan-out and rejects mismatched sockets and cycles', () => {
-    const first = connectMaterialPorts(graph, { node: 'base', port: 'color' }, { node: 'blend', port: 'color1' })!
+    const legacy = { ...graph, links: SURFACE_PORTS.map(({ id }) => ({ from: { node: 'base', port: id }, to: { node: 'output', port: id } })) }
+    const first = connectMaterialPorts(legacy, { node: 'base', port: 'color' }, { node: 'blend', port: 'color1' })!
     expect(first.links.filter(link => link.from.node === 'base' && link.from.port === 'color')).toHaveLength(2)
     expect(connectMaterialPorts(first, { node: 'base', port: 'specular' }, { node: 'blend', port: 'color2' })).toBeUndefined()
     expect(connectMaterialPorts(first, { node: 'blend', port: 'color' }, { node: 'blend', port: 'color2' })).toBeUndefined()

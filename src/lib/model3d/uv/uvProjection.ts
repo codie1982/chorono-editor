@@ -47,8 +47,8 @@ export function projectUvFaces(faces: readonly UvProjectionFace[], options: UvPr
   faces.forEach((face, index) => {
     const normal = normals[index]
     const direction = options.kind === 'box' ? dominantAxis(normal) : axis
-    if (Math.abs(normal[direction]) <= Math.hypot(...normal) * 1e-8)
-      throw new Error(`Face ${face.id} is edge-on to this projection. Choose a different axis or Box.`)
+    if (options.kind === 'planar' && Math.abs(normal[direction]) <= Math.hypot(...normal) * 1e-8)
+      throw new Error(`Face ${face.id} is edge-on to Planar projection on ${'XYZ'[direction]}. Change the projection axis or gizmo, or choose Box.`)
     const sign = options.kind === 'box' ? normal[direction] < 0 ? -1 : 1 : planarSign
     const key = `${direction}/${sign}`
     const group = groups.get(key) ?? { direction, points: [], min: [Infinity, Infinity], max: [-Infinity, -Infinity] }

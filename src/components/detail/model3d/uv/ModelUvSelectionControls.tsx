@@ -18,7 +18,7 @@ export function ModelUvSelectionControls({ topology, selection, disabled, pickin
   onPicking?(): void
   onEdgeEdit(operation: UvEdgeEdit, ids: readonly string[]): void
 }) {
-  const { mode, atlas, sync, select, changeMode, setSync } = selection
+  const { mode, active, atlas, sync, select, changeMode, disableMode, setSync } = selection
   const label = { point: 'points', edge: 'edges', face: 'faces', island: 'islands' }[mode]
   const [pathError, setPathError] = useState(false)
   const [lookupIds, setLookupIds] = useState('')
@@ -40,7 +40,13 @@ export function ModelUvSelectionControls({ topology, selection, disabled, pickin
   return <section aria-label="UV selection" className={styles.section}>
     <h3>UV Selection</h3>
     <label className={styles.field}>UV component
-      <select value={mode} disabled={disabled} onChange={event => { setPathError(false); changeMode(event.target.value as UvComponentMode) }}>
+      <select value={active ? mode : 'none'} disabled={disabled} onChange={event => {
+        setPathError(false)
+        const next = event.target.value
+        if (next === 'none') disableMode()
+        else changeMode(next as UvComponentMode)
+      }}>
+        <option value="none">None</option>
         <option value="point">Point</option><option value="edge">Edge</option>
         <option value="face">Face</option><option value="island">Island</option>
       </select>
@@ -48,13 +54,13 @@ export function ModelUvSelectionControls({ topology, selection, disabled, pickin
     <label className="flex items-center gap-2"><input type="checkbox" checked={sync} disabled={disabled}
       onChange={event => setSync(event.target.checked)} />Sync UV selection</label>
     {onPicking && <ModelUvAction label={`Pick ${label} in viewport`} icon="select"
-      hint="Pick UV components directly on the model surface." aria-pressed={picking} disabled={disabled} onClick={onPicking} />}
+      hint="Pick UV components directly on the model surface." aria-pressed={active && picking} disabled={disabled || !active} onClick={onPicking} />}
     <div role="status" className={styles.muted} data-uv-selection-info="">
-      {atlas.length === 1 && mode === 'face' ? `Face ID ${atlas[0]}`
+      {!active ? 'UV component selection off' : atlas.length === 1 && mode === 'face' ? `Face ID ${atlas[0]}`
         : `${atlas.length} ${atlas.length === 1 ? label.slice(0, -1) : label} selected`}
       {atlas.length === 1 && mode === 'edge' && (topology.cuts.has(atlas[0]) ? ' · Cut' : topology.seams.has(atlas[0]) ? ' · Seam' : '')}
     </div>
-    <details>
+    {active && <details>
       <summary className={styles.muted}>Select by ID</summary>
       <form className={styles.uvControls} onSubmit={event => { event.preventDefault(); if (!disabled) choose() }}>
         <label className={styles.field}>UV component IDs
@@ -64,8 +70,8 @@ export function ModelUvSelectionControls({ topology, selection, disabled, pickin
         <ModelUvAction type="submit" label="Select UV components by ID" icon="select" hint="Replace selection using matching component IDs." disabled={disabled} />
         {lookupError && <p role="alert">{lookupError}</p>}
       </form>
-    </details>
-    {mode === 'edge' && <div className={styles.uvActions}>
+    </details>}
+    {active && mode === 'edge' && <div className={styles.uvActions}>
       <ModelUvAction icon="refresh" label="Edge loop" hint="Select the connected edge loop." disabled={disabled || edges.length !== 1}
         onClick={() => { setPathError(false); select('atlas', uvEdgeLoop(topology, edges[0])) }} />
       <ModelUvAction icon="edge" label="Shortest edge path" hint="Select the shortest UV edge path." disabled={disabled || edges.length !== 2} onClick={takePath} />

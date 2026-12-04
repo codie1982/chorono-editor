@@ -4,6 +4,8 @@ import { validUvPoint, type UvPoint } from '../modelUvChannels'
 export type UvPivot = 'bounds' | 'centroid' | 'origin' | UvPoint
 export type UvTransformUnits = 'texels' | 'uv'
 export type UvAxis = 'u' | 'v'
+export type UvDragTool = 'move' | 'rotate' | 'scale'
+export type UvDragAxis = UvAxis | 'both'
 
 export interface UvAffineOptions {
   readonly pivot: UvPivot
@@ -11,6 +13,31 @@ export interface UvAffineOptions {
   readonly offset: UvPoint
   readonly angle: number
   readonly scale: UvPoint
+}
+
+/** Convert an atlas drag to a positive scale or a signed transform about a
+ * fixed authored UV pivot. With a tile resolution, rotate in physical texels
+ * so a rectangular texture keeps its proportions. A press directly on the
+ * pivot uses a small diagonal UV reference for scale. */
+export function uvAffineDrag(tool: UvDragTool, axis: UvDragAxis, pivot: UvPoint, start: UvPoint, end: UvPoint,
+  resolution?: UvPoint): UvAffineOptions {
+  const [w, h] = resolution ?? [1, 1]
+  const du = (end[0] - start[0]) * w, dv = (end[1] - start[1]) * h
+  const u = (start[0] - pivot[0]) * w, v = (start[1] - pivot[1]) * h
+  const neutral: UvAffineOptions = { pivot, units: resolution ? 'texels' : 'uv', offset: [0, 0], angle: 0, scale: [1, 1] }
+  if (tool === 'move') return { ...neutral, offset: [axis === 'v' ? 0 : du, axis === 'u' ? 0 : dv] }
+  if (tool === 'rotate') {
+    const towardU = (end[0] - pivot[0]) * w, towardV = (end[1] - pivot[1]) * h
+    if (Math.hypot(u, v) < 1e-6 || Math.hypot(towardU, towardV) < 1e-6) return neutral
+    return { ...neutral, angle: Math.atan2(u * towardV - v * towardU, u * towardU + v * towardV) * 180 / Math.PI }
+  }
+  const positive = (value: number) => Math.min(10000, Math.max(.0001, value))
+  const ratio = (delta: number, arm: number, span: number) => positive(1 + delta / (Math.abs(arm) < 1e-6 ? .05 * span : arm))
+  if (axis === 'u') return { ...neutral, scale: [ratio(du, u, w), 1] }
+  if (axis === 'v') return { ...neutral, scale: [1, ratio(dv, v, h)] }
+  const [ru, rv] = Math.hypot(u, v) < 1e-6 ? [.05 * w, .05 * h] : [u, v]
+  const uniform = positive(1 + (ru * du + rv * dv) / (ru * ru + rv * rv))
+  return { ...neutral, scale: [uniform, uniform] }
 }
 
 /** Prepare a fixed pivoted scale/rotation/translation in UV or actual texel

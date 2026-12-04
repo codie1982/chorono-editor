@@ -5,7 +5,9 @@ import { ImageEditorWorkspace, type ImageTextureBinding } from '@/components/ima
 import type { ImageDocumentSnapshot } from '@/lib/asset/imageDocument'
 import { panCamera, zoomCamera } from '@/lib/model3d/inspection/cameraNavigation'
 import type { ModelViewCamera } from '@/lib/model3d/inspection/types'
+import type { ModelUvScreenFace } from '@/lib/model3d/inspection/modelUvLayout'
 import { orbitCamera } from '@/lib/model3d/source/cameraGesture'
+import { ModelUvViewportOverlay, type ModelUvViewportSelection } from '../uv/ModelUvViewportOverlay'
 import styles from './ModelTextureDocumentEditor.module.css'
 
 interface CompositeFrame {
@@ -19,6 +21,7 @@ export interface LinkedTexturePreview {
   label: string
   details: string
   camera: ModelViewCamera
+  selection?: { value: ModelUvViewportSelection; project(width: number, height: number, camera: ModelViewCamera): readonly ModelUvScreenFace[] }
   draw(context: CanvasRenderingContext2D, width: number, height: number, camera: ModelViewCamera, frame?: CompositeFrame): void
 }
 
@@ -37,7 +40,7 @@ export function ModelLinkedTextureEditor({ initial, binding, preview, onClose }:
   const onComposite = useCallback((canvas: HTMLCanvasElement) => {
     setFrame(previous => ({ canvas, revision: (previous?.revision ?? 0) + 1 }))
   }, [])
-  return <ImageEditorWorkspace initial={initial} onClose={onClose} binding={{
+  return <ImageEditorWorkspace initial={initial} onClose={onClose} boundWorkspace binding={{
     ...binding, onComposite, preview: <LinkedTexturePreviewCanvas preview={preview} frame={frame} camera={camera} setCamera={setCamera} />,
   }} />
 }
@@ -52,6 +55,7 @@ function LinkedTexturePreviewCanvas({ preview, frame, camera, setCamera }: {
   const pointer = useRef<{ id: number; x: number; y: number; camera: ModelViewCamera; pan: boolean }>()
   const [size, setSize] = useState({ width: 1, height: 1 })
   const [error, setError] = useState<string>()
+  const [faces, setFaces] = useState<readonly ModelUvScreenFace[]>([])
   useEffect(() => {
     const target = canvas.current
     if (!target) return
@@ -67,8 +71,10 @@ function LinkedTexturePreviewCanvas({ preview, frame, camera, setCamera }: {
     context.clearRect(0, 0, size.width, size.height)
     try {
       preview.draw(context, size.width, size.height, camera, frame)
+      setFaces(preview.selection?.project(size.width, size.height, camera) ?? [])
       setError(undefined)
     } catch (failure) {
+      setFaces([])
       setError(failure instanceof Error ? failure.message : String(failure))
     }
   }, [preview, camera, frame, size])
@@ -77,7 +83,7 @@ function LinkedTexturePreviewCanvas({ preview, frame, camera, setCamera }: {
       <span title={preview.details}><small>{preview.details}</small></span>
       <button type="button" onClick={() => setCamera(preview.camera)}>Reset view</button>
     </div>
-    <canvas ref={canvas} className={styles.canvas} width={size.width} height={size.height} aria-label={preview.label}
+    <div className={styles.previewSurface}><canvas ref={canvas} className={styles.canvas} width={size.width} height={size.height} aria-label={preview.label}
       onPointerDown={event => {
         if (event.button !== 0 && event.button !== 1) return
         event.preventDefault()
@@ -92,6 +98,8 @@ function LinkedTexturePreviewCanvas({ preview, frame, camera, setCamera }: {
       }}
       onLostPointerCapture={() => { pointer.current = undefined }}
       onWheel={event => setCamera(current => zoomCamera(current, Math.exp(-event.deltaY * .001)))} />
+      {preview.selection && <ModelUvViewportOverlay selection={preview.selection.value} faces={faces} width={size.width} height={size.height} />}
+    </div>
     {error && <p className={styles.error} role="alert">{error}</p>}
   </section>
 }

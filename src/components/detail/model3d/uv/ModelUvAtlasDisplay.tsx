@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef } from 'react'
 import { atlasX, atlasY, UV_ATLAS_TILE_SIZE } from './uvAtlasCoordinates'
-import type { useModelUvAtlasDisplay } from './useModelUvAtlasDisplay'
+import { UV_CHECKER, type useModelUvAtlasDisplay } from './useModelUvAtlasDisplay'
 import styles from '../ModelTaskWorkspace.module.css'
 
 /** Edit view settings for the active atlas tile. The file input has no path
@@ -18,6 +18,8 @@ export function ModelUvAtlasDisplayControls({ id, tile, display }: {
     <div className={styles.uvActions}>
       <label><input type="checkbox" checked={display.checker}
         onChange={event => display.setChecker(event.target.checked)} /> Checker background</label>
+      <label><input type="checkbox" checked={display.checkerOnModel} disabled={!display.checker}
+        onChange={event => display.setCheckerOnModel(event.target.checked)} /> Show on Model</label>
       {reference && <label><input type="checkbox" checked={display.showReference}
         onChange={event => display.setShowReference(event.target.checked)} /> Show reference image</label>}
     </div>
@@ -57,13 +59,13 @@ export function ModelUvAtlasBackdrop({ tile, display, texture }: {
     return () => { if (image.parentNode === target) target.removeChild(image) }
   }, [image])
 
-  const x = atlasX(0), y = atlasY(1), size = UV_ATLAS_TILE_SIZE, cell = size / 8
+  const x = atlasX(0), y = atlasY(1), size = UV_ATLAS_TILE_SIZE, cell = size / UV_CHECKER.cells
   return <g pointerEvents="none" aria-hidden="true">
     {display.checker && <>
       <defs><pattern id={pattern} x={x} y={y} width={2 * cell} height={2 * cell} patternUnits="userSpaceOnUse">
-        <rect width={2 * cell} height={2 * cell} fill="#273850" />
-        <rect width={cell} height={cell} fill="#142338" />
-        <rect x={cell} y={cell} width={cell} height={cell} fill="#142338" />
+        <rect width={2 * cell} height={2 * cell} fill={UV_CHECKER.light} />
+        <rect width={cell} height={cell} fill={UV_CHECKER.dark} />
+        <rect x={cell} y={cell} width={cell} height={cell} fill={UV_CHECKER.dark} />
       </pattern></defs>
       <rect data-uv-atlas-checker={tile} x={x} y={y} width={size} height={size} fill={`url(#${pattern})`} />
     </>}

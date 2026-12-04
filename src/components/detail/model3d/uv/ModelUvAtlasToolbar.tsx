@@ -5,7 +5,7 @@ import { ModelUvAction } from './ModelUvAction'
 import type { ModelUvAtlasActions } from './useModelUvAtlasActions'
 import styles from './ModelUvAtlasToolbar.module.css'
 
-export type UvAtlasTool = 'select' | 'box' | 'move' | 'rotate'
+export type UvAtlasTool = 'select' | 'box' | 'move' | 'rotate' | 'scale'
 
 const components = [
   { mode: 'point', label: 'Vertex', icon: 'point', hint: 'Select individual UV vertices.' },
@@ -19,12 +19,13 @@ const tools = [
   { id: 'box', label: 'Box select UV', icon: 'marquee', hint: 'Drag a rectangle around UV components.' },
   { id: 'move', label: 'Move UVs', icon: 'move', hint: 'Drag selected UV components to a new position.' },
   { id: 'rotate', label: 'Rotate UVs', icon: 'rotate', hint: 'Drag around the center of the UV selection.' },
+  { id: 'scale', label: 'Scale UVs', icon: 'scale', hint: 'Drag a handle to resize the selected UV components.' },
 ] as const
 
 /** Put the component modes and direct editing actions on the atlas, using
  * the same selection, pin settings and preview commands as the inspector. */
 export function ModelUvAtlasToolbar({ mode, onMode, tool, onTool, actions, live, onLive, disabled, canSelect, canClear, onClear }: {
-  mode: UvComponentMode
+  mode?: UvComponentMode
   onMode(mode: UvComponentMode): void
   tool: UvAtlasTool
   onTool(tool: UvAtlasTool): void
@@ -39,11 +40,11 @@ export function ModelUvAtlasToolbar({ mode, onMode, tool, onTool, actions, live,
   return <div role="toolbar" aria-label="UV Layout tools" className={styles.toolbar}>
     <div role="group" aria-label="UV selection modes" className={styles.group}>
       {components.map(({ mode: value, label, icon, hint }) => <ModelUvAction key={value} label={label} icon={icon} hint={hint}
-        aria-pressed={mode === value} disabled={disabled || !canSelect} onClick={() => { if (mode !== value) onMode(value) }} />)}
+        aria-pressed={mode === value} disabled={disabled || !canSelect} onClick={() => onMode(value)} />)}
     </div>
     <div role="group" aria-label="UV transform tools" className={styles.group}>
       {tools.map(({ id, label, icon, hint }) => <ModelUvAction key={id} label={label} icon={icon} hint={hint}
-        aria-pressed={tool === id} disabled={disabled || !canSelect} onClick={() => onTool(tool === id ? 'select' : id)} />)}
+        aria-pressed={tool === id} disabled={disabled || !canSelect || !mode} onClick={() => onTool(tool === id ? 'select' : id)} />)}
       <ModelUvAction label="Clear UV selection" icon="clearSelection" hint="Deselect components in the linked UV views."
         disabled={disabled || !canClear} onClick={onClear} />
     </div>

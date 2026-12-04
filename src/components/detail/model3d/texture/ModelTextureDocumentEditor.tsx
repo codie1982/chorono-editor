@@ -24,6 +24,7 @@ interface TextureDocumentEditorOptions {
   assets: Asset[]
   uvGuide: string
   partialGuide?: boolean
+  selection?: LinkedTexturePreview['selection']
   assertCurrent?: () => void
   onApply: ImageTextureBinding['onApply']
 }
@@ -57,12 +58,14 @@ export function ModelTextureDocumentEditor({ options, onClose }: { options: Text
   const [initial] = useState(() => openTextureDocument(options.name, options.set.resolution, options.seed, options.assets))
   const { data, set, lookup, camera, resource } = options
   const draft = useMemo(() => writeModelTextureSet(data, set.assignment, {
-    ...set, baseColorDocument: previewAssetId, baseColorAsset: undefined, reprojections: set.reprojections?.filter(record => record.port !== 'map'),
+    ...set, baseColorDocument: previewAssetId, baseColorAsset: undefined, baseColorFromGraph: undefined,
+    reprojections: set.reprojections?.filter(record => record.port !== 'map'),
   }), [data, set])
   const preview: LinkedTexturePreview = {
     label: 'Live Base Color model',
     details: options.name,
     camera,
+    selection: options.selection,
     draw(context, width, height, camera, frame) {
       const imageForAsset = Object.assign(
         (id: string) => id === previewAssetId ? frame?.canvas : lookup.imageForAsset?.(id),

@@ -788,6 +788,11 @@ Cylindrical ayrı fiziksel tekrar boyutları kabul eder. U/V Tile ve Offset
 oluşan UV değerlerine uygulanır. UDIM karo adresi, Texture Edit ve atlas
 kaynağının seçimidir.
 
+**Gizmo** alt modunda 3D araç çubuğundan veya kısayollardan seçilen Move,
+Rotate ve Scale araçları projeksiyon çerçevesini düzenler. Geçersiz Planar önizlemede
+Inspector denenen yöntemi ve ekseni gösterir. Box her yüz için baskın
+normal eksenini kullanır. Alt mod geçişleri aynı Commit/Cancel önizlemesine bağlıdır.
+
 Bir 40 × 30 × 20 cm kutuya 10 cm desen ölçeği verildiğinde ön, yan ve üst
 yüzlerin tekrar sayıları 4 × 2, 3 × 2 ve 4 × 3'tür. Cylindrical'da yeni Cap
 seçeneği açıkça kapak adalarını seçer. Eski seçenek değeri bulunmayan
@@ -825,6 +830,19 @@ Sayısal kaynaklar M42/M43 s.23 ve UV Texture Teknik Kitapçık v2 §4.1–4.5,
 eksenler ve Y-yukarı sahne sözleşmesine uyarlanır. Doğrulama örnekleri
 [UVW Map testlerinde](stack/uvMap.test.ts) ve
 [projeksiyon testlerinde](../uv/uvProjectionFrame.test.ts) bulunur.
+
+**UV Layout** tuvalinde Vertex, Edge, Face ve Island seçimleri U/V eksenleriyle
+birlikte çerçevelenir. Move serbest veya eksen boyunca taşır. Rotate çerçeve
+merkezini, Scale eksen ve köşe tutamaçlarını kullanır. Sürükleme canlı önizleme,
+fareyi bırakma tek taslak Undo adımı üretir. Esc önizlemeyi iptal eder.
+Aynı bileşen düğmesine yeniden basmak modu ve seçimi kapatır.
+
+Seçili yüz projeksiyonunda Apply, yeni UV sınırını ve yüz seçimini birlikte
+hazırlar. Sınırdaki UV koordinatları aynı olsa bile yüz bağımsız taşınabilir.
+Elle yapılan affine dönüşüm kaynakta zaten örtüşen yüzleri birbirinden
+ayırmaya izin verir. Yeni örtüşmeler, katlanan yüzler ve sabit pin ihlalleri
+doğrulamada reddedilir. Mevcut köşe, UV kanalı ve dikiş kayıtları taşınabilir
+projede saklanır.
 
 ## Q1-D / Inset, Target Weld ve Dissolve · uygulandı
 

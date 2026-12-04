@@ -13,6 +13,7 @@ import type { PrimitiveUvChannel } from '@/lib/model3d/uv/primitiveUvChannels'
 import { selectionModeForModifiers, type SelectionMode } from '@/lib/selection/selectionGesture'
 import { pointInRect } from '@/lib/selection/canvasShapes'
 import type { UvTopology } from '@/lib/model3d/uv/uvTopology'
+import { resolveUvTransformSelection } from '@/lib/model3d/uv/transform/uvTransformSelection'
 import type { PackRect } from '@/lib/model3d/uv/pack/uvPackGeometry'
 import { uvPackTiles } from '@/lib/model3d/uv/pack/uvPackingSource'
 import { BASE_UV_TILE, uvTileOrigin } from '@/lib/model3d/uv/uvTiles'
@@ -26,6 +27,7 @@ import type { useModelUvAtlasDisplay } from './useModelUvAtlasDisplay'
 import { atlasX, atlasY, UV_ATLAS_TILE_SIZE } from './uvAtlasCoordinates'
 import { ModelUvAction } from './ModelUvAction'
 import { ModelUvAtlasToolbar, type UvAtlasTool } from './ModelUvAtlasToolbar'
+import { ModelUvAtlasTransformGizmo } from './ModelUvAtlasTransformGizmo'
 import { useModelUvAtlasTransform, type UvAtlasTransformOwner } from './useModelUvAtlasTransform'
 import type { ModelUvAtlasActions } from './useModelUvAtlasActions'
 import styles from '../ModelTaskWorkspace.module.css'
@@ -52,7 +54,7 @@ export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selecte
 }) {
   const [tool, setTool] = useState<UvAtlasTool>('select')
   const boxSelect = tool === 'box'
-  const direct = tool === 'move' || tool === 'rotate'
+  const direct = tool === 'move' || tool === 'rotate' || tool === 'scale'
   const [showDisplay, setShowDisplay] = useState(false)
   const [showTextures, setShowTextures] = useState(true)
   const [activeTexture, setActiveTexture] = useState<{ scope: string; tile: number; id: string }>()
@@ -73,7 +75,8 @@ export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selecte
   }, [pack, onViewTile])
   const atlasBrush = useModelUvAtlasBrush(origin, resolution, brush)
   const brushEnabled = !!brush?.enabled
-  const marqueeEnabled = boxSelect && !!onSelect && !brushEnabled
+  const modeActive = selection?.active ?? true
+  const marqueeEnabled = modeActive && boxSelect && !!onSelect && !brushEnabled
   const svg = useRef<SVGSVGElement>(null), pinGesture = useRef<PointerGestureSession>()
   const transform = useModelUvAtlasTransform({ tool, owner: transformOwner, root: svg, topology, origin, resolution })
   const liveRef = useRef(live)
@@ -86,6 +89,13 @@ export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selecte
   const [bounds, setBounds] = useState<{ x: number; y: number; w: number; h: number }>()
   const mode = selection?.mode ?? 'face'
   const selected = useMemo(() => new Set(selection?.atlas), [selection?.atlas])
+  const componentScope = useMemo(() => selection?.active && selection.atlas.length
+    ? { mode: selection.mode, ids: selection.atlas } : undefined, [selection?.active, selection?.mode, selection?.atlas])
+  const transformPoints = useMemo(() => {
+    if (!topology || !componentScope) return []
+    try { return resolveUvTransformSelection(topology, componentScope).points.map(vertex => vertex.point) }
+    catch { return [] }
+  }, [topology, componentScope])
   const paths = useMemo(() => {
     const at = (u: number, v: number) => point(u - originU, v - originV)
     if (imported && channel) {
@@ -116,6 +126,9 @@ export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selecte
   const outlines = useMemo(() => paths.map(face => face.path).join(''), [paths])
   const highlighted = useMemo(() => mode === 'face' || mode === 'island'
     ? paths.filter(face => selectedFaces?.has(face.id)).map(face => face.path).join('') : '', [paths, selectedFaces, mode])
+  const faceTargets = useMemo(() => direct && selectedFaces?.size
+    ? [...paths.filter(face => !selectedFaces.has(face.id)), ...paths.filter(face => selectedFaces.has(face.id))]
+    : paths, [paths, direct, selectedFaces])
   const pinHandles = useMemo(() => {
     const pinned = new Map<string, 'hard' | 'soft'>()
     if (!channel?.pins || !topology) return pinned
@@ -132,6 +145,9 @@ export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selecte
       return `M${point(a[0] - originU, a[1] - originV)}L${point(b[0] - originU, b[1] - originV)}`
     }).join(''),
   })), [topology, channel, originU, originV])
+  const edgeTargets = useMemo(() => direct && mode === 'edge' && selected.size && edges
+    ? [...edges.filter(edge => !selected.has(edge.id)), ...edges.filter(edge => selected.has(edge.id))]
+    : edges, [edges, direct, mode, selected])
   /** Convert pointer motion to the atlas viewBox and include fully enclosed components. */
   const marquee = (event: PointerEvent<SVGSVGElement>) => {
     const transform = event.currentTarget.getScreenCTM()
@@ -167,12 +183,12 @@ export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selecte
   /** In a transform tool, grab the selected set or the clicked component
    * before the first pointer sample. Selection chords stay click-only. */
   const beginTransform = (id: string, event: PointerEvent<SVGElement>) => {
-    if (!direct || !selection || !onSelect || !transformOwner || event.button !== 0) return
+    if (!direct || !selection?.active || !onSelect || !transformOwner || brushEnabled || event.button !== 0) return
     const operation = selectionModeForModifiers(event)
     if (operation !== 'replace') { event.stopPropagation(); onSelect([id], operation); return }
     const ids = selected.has(id) ? selection.atlas : [id]
     if (!selected.has(id)) onSelect(ids, 'replace')
-    transform(event, { mode, ids })
+    transform.begin(event, { mode, ids })
   }
   /** Capture the stable atlas surface so stage rerenders can move or split
    * the visible UV corner without ending the native pointer gesture. */
@@ -202,7 +218,8 @@ export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selecte
       diagnostics: { owner: 'uv-live-pin' },
     }, { pointerId: event.pointerId, currentTarget: root, button: event.button, pointerType: event.pointerType })
   }
-  const active = pointId && (!topology || topology.points.has(pointId)) && channel?.points[pointId]
+  const active = modeActive && pointId && (!topology || topology.points.has(pointId)) && channel?.points[pointId]
+  const handlesEnabled = !!transformOwner && !brushEnabled && (!!onSelect && !actions?.locked || transformOwner.dragging)
   return <section aria-label="UV layout" data-uv-selection={selection?.atlas.join(' ')} data-uv-atlas-tile={tile} className={`${styles.preview} ${styles.uvAtlasLayout}`}>
     <div className={styles.previewBar}><strong>{channel?.name ?? layout?.name ?? 'UV layout'}</strong>
       {tiles.size > 1 && <select className={styles.listButton} aria-label="Atlas tile" value={tile} onChange={event => {
@@ -215,8 +232,14 @@ export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selecte
         aria-expanded={showDisplay} aria-controls={displayId} onClick={() => setShowDisplay(value => !value)} />}
       {textureActions && <ModelUvAction label="Textures" icon="image" hint="Show textures linked to the active UV tile."
         aria-expanded={showTextures} aria-controls={showTextures ? texturePanelId : undefined} onClick={() => setShowTextures(value => !value)} />}
-      {actions && topology && selection && <ModelUvAtlasToolbar mode={mode}
-        onMode={selection.changeMode} tool={tool} onTool={setTool} actions={actions} live={!!live?.enabled}
+      {actions && topology && selection && <ModelUvAtlasToolbar mode={modeActive ? mode : undefined}
+        onMode={next => {
+          if (modeActive && next === mode) { setTool('select'); if (live?.enabled) live.setEnabled(false) }
+          selection.toggleMode(next)
+        }} tool={tool} onTool={next => {
+          setTool(next)
+          if (next !== 'select' && live?.enabled) live.setEnabled(false)
+        }} actions={actions} live={!!live?.enabled}
         onLive={() => { setTool('select'); live?.setEnabled(!live.enabled) }} disabled={brushEnabled}
         canSelect={!!onSelect && !actions.locked} canClear={!!onSelect && !actions.locked && !!selection.atlas.length}
         onClear={() => onSelect?.([], 'replace')} />}
@@ -237,9 +260,11 @@ export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selecte
       }} />}
     {outlines && showDisplay && <ModelUvAtlasDisplayControls id={displayId} display={display} tile={tile} />}
     <div className={styles.previewStage}>{outlines ? <svg ref={svg} role="img" aria-label="Source UV outlines" viewBox="0 0 320 320"
-      style={marqueeEnabled || brush?.canDraw || direct ? { cursor: direct ? 'move' : 'crosshair', touchAction: 'none' } : undefined}
+      style={marqueeEnabled || brush?.canDraw || modeActive && direct ? {
+        cursor: direct && modeActive ? 'move' : 'crosshair', touchAction: 'none',
+      } : undefined}
       onClick={event => {
-        if (tool === 'select' && !brushEnabled && !(event.target as Element).closest('[data-uv-face], [data-uv-edge], [data-uv-point], [data-uv-live-pin]'))
+        if (modeActive && tool === 'select' && !brushEnabled && !(event.target as Element).closest('[data-uv-face], [data-uv-edge], [data-uv-point], [data-uv-live-pin]'))
           onSelect?.([], 'replace')
       }}
       onPointerDown={brushEnabled ? atlasBrush.begin : marqueeEnabled ? marquee : undefined}
@@ -269,26 +294,26 @@ export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selecte
             stroke={highlighted ? '#fbbf24' : cut ? '#22d3ee' : '#f472b6'} strokeWidth={highlighted ? 3 : 2}
             strokeDasharray={marked && !cut ? '5 3' : undefined} /> : null
         })}
-        {onSelect && !boxSelect && !brushEnabled && (mode === 'face' || mode === 'island') && paths.map(({ id, path }) => {
+        {modeActive && onSelect && !boxSelect && !brushEnabled && (mode === 'face' || mode === 'island') && faceTargets.map(({ id, path }) => {
           const component = mode === 'island' ? topology?.faceIsland.get(id) : id
           return component && <path key={id} d={path} fill="transparent" stroke="transparent" data-uv-face={id}
             data-uv-component={component} strokeWidth="4" className={styles.uvPoint}
             onPointerDown={event => beginTransform(component, event)}
             onClick={event => { if (!direct) onSelect([component], selectionModeForModifiers(event)) }}><title>{component}</title></path>
         })}
-        {onSelect && !boxSelect && !brushEnabled && mode === 'edge' && edges?.map(({ id, path }) => <path key={id} d={path} fill="none" stroke="transparent"
+        {modeActive && onSelect && !boxSelect && !brushEnabled && mode === 'edge' && edgeTargets?.map(({ id, path }) => <path key={id} d={path} fill="none" stroke="transparent"
           strokeWidth="8" data-uv-edge={id} className={styles.uvPoint}
           onPointerDown={event => beginTransform(id, event)}
           onClick={event => { if (!direct) onSelect([id], selectionModeForModifiers(event)) }}><title>{id}</title></path>)}
         {channel && Object.entries(channel.points).map(([id, [u, v]]) => {
-          const highlighted = mode === 'point' && selected.has(id) || id === pointId
+          const highlighted = modeActive && (mode === 'point' && selected.has(id) || id === pointId)
           // Imported channels retain backing vertices for untouched corners.
           // Draw only points referenced by the displayed topology.
           if (topology && !topology.points.has(id)) return null
           const pin = pinHandles.get(id)
           return <circle key={id} data-uv-point={id} data-uv-pin={pin} cx={atlasX(u - originU)} cy={atlasY(v - originV)} r={highlighted ? 5 : 3}
             fill={highlighted ? '#fbbf24' : pin === 'hard' ? '#fb7185' : pin ? '#c084fc' : '#82ccff'} className={styles.uvPoint}
-            pointerEvents={boxSelect || brushEnabled || mode !== 'point' && !!onSelect ? 'none' : undefined}
+            pointerEvents={!modeActive || boxSelect || brushEnabled || mode !== 'point' && !!onSelect ? 'none' : undefined}
             onPointerDown={event => { if (mode === 'point') beginTransform(id, event) }}
             onClick={event => {
               if (direct) return
@@ -296,7 +321,7 @@ export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selecte
               else onPoint(id)
             }}><title>{pin ? `${id} · ${pin} pin` : id}</title></circle>
         })}
-        {!boxSelect && !brushEnabled && mode === 'point' && live?.enabled && live.handles.map(handle => {
+        {modeActive && !boxSelect && !brushEnabled && mode === 'point' && live?.enabled && live.handles.map(handle => {
           const moved = live.state?.handle.id === handle.id
           const target = moved && live.state ? live.state.target : handle.target
           return <circle key={handle.id} data-uv-live-pin={handle.id} aria-label={`Move UV pin ${handle.pointId}`}
@@ -310,11 +335,17 @@ export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selecte
         {brush?.canDraw && <UvBrushOverlay hover={atlasBrush.hover} stroke={atlasBrush.stroke}
           radius={brush.settings.radius} resolution={resolution} />}
       </svg>
+      {componentScope && !brushEnabled && <ModelUvAtlasTransformGizmo points={transformPoints} origin={origin} tool={tool}
+        enabled={handlesEnabled} onBegin={(event, axis) => transform.begin(event, componentScope, axis)}
+        onNudge={(axis, dx, dy, large) => transform.nudge(componentScope, axis, dx, dy, large)} />}
       {bounds && <rect x={bounds.x} y={bounds.y} width={bounds.w} height={bounds.h} fill="#38bdf828" stroke="#38bdf8" pointerEvents="none" />}
       <g fontSize="10" fill="#b4c7df"><text x="16" y="23" textAnchor="end">{originV + 1}</text>
         <text x="16" y="305" textAnchor="end">{originV}</text><text x="299" y="314">{originU + 1}</text></g>
     </svg> : <p>Select a mesh with UV coordinates in the Scene Explorer.</p>}</div>
-    {outlines && <div className={styles.previewFooter}>{tiles.size > 1 ? `Tile ${tile} · ${resolution[0]} × ${resolution[1]} px` : 'Unit tile'} · {active ? `${pointId} · U ${active[0].toFixed(3)} · V ${active[1].toFixed(3)}` : 'source coordinates'}</div>}
+    {outlines && <div className={styles.previewFooter}>
+      {tiles.size > 1 ? `Tile ${tile} · ${resolution[0]} × ${resolution[1]} px` : 'Unit tile'} · {active ? `${pointId} · U ${active[0].toFixed(3)} · V ${active[1].toFixed(3)}` : 'source coordinates'}
+      {modeActive && direct && transformOwner?.error && <div role="status" className="text-red-300">{transformOwner.error}</div>}
+    </div>}
   </section>
 }
 

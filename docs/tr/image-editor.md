@@ -344,9 +344,10 @@ bağımsız proje görsellerini açar.
   paneli kayıtlı yerine getirir. **Dock as tab…** ile **Image viewport** veya
   **Inspector** grubuna eklenir. Kamera ve boyama taslağı panel yerleşiminden ayrıdır.
 - **Add texture… → Create Texture** etkin UV karosunun ölçülerinde bir taslak
-  açar. **Asset Library…** projedeki görüntüyü karoya bağlar. **Import Image…**
-  yerel görüntüler ekler. Yeni doku ve atlas bağı **Apply texture copy** ile
-  tek sahne taslak adımında yayınlanır.
+  açar ve 3D şeridindeki **Texture Edit** görünümüne geçer. **Asset Library…**
+  projedeki görüntüyü karoya bağlar. **Import Image…** yerel görüntüler ekler.
+  **Save & return** yeni doku ile atlas bağını tek sahne taslak adımında
+  yayınlar. Kaydetme ve iptal, işlemin başladığı görünüme döner.
 - **Material → Base Color image → Asset Library…** seçili materyal yuvasına
   statik bir proje görüntüsü bağlar. **Import Image…**, yerel görüntüyü alıp
   aynı adımda yuvaya bağlar. Kütüphaneden 3D Viewport'a sürükleme,
@@ -369,18 +370,28 @@ koordinatını atlasın yukarı yönlü V koordinatına çevirir ve bu karonun i
 pikselleri canlı tuvalden okur. Diğer karolar mevcut materyali örnekler.
 [3D Teknik El Kitabı, §10.7–10.8 ve §11.1](references/chorono-3d-teknik-el-kitabi-v1.pdf)
 
-**UV Layout araçları.** Face, Vertex ve Edge seçimi ile Move ve Rotate
-atlasın araç çubuğundan kullanılabilir. Sync Selection açıkken 3D yüzey
-seçimi UV karşılığını, atlas seçimi model karşılığını vurgular. Inspector
-tek yüzeyde Face ID, çoklu seçimde adet gösterir. Pin, Cut, Stitch ve Weld
-aynı mesh ve kanal kapsamına bağlıdır.
+**UV Layout araçları.** Face, Vertex, Edge ve Island seçimlerinde Move,
+Rotate ve Scale tutamaçları U/V düzleminde görünür. Etkin bileşen modu
+düğmesine tekrar tıklamak seçimi temizler. Sync Selection açıkken 3D yüzey
+seçimi UV karşılığını, atlas seçimi model karşılığını vurgular. Texture Edit
+3D önizlemesi atlas seçimini gösterir. Inspector tek yüzeyde Face ID, çoklu
+seçimde adet gösterir. Pin, Cut, Stitch ve Weld aynı mesh ve kanalı kullanır.
+
+**Checker ve paketleme.** Checker background, sekiz hücreli deseni atlasın
+altında gösterir. Show on Model aynı deseni seçili modelin etkin UV kanalında
+tekrarlar. Bu örnekleyici viewport'a aittir. Pack UV Islands, seçili veya
+uygun adaları karonun piksel boyutu, ada aralığı ve kenar payına göre sınar.
+Fit to Tile gerektiğinde serbest adaları aynı oranda küçültür.
+Preserve Texel Density seçili hedefte mevcut ölçekte arama yapar.
 
 **Projeksiyon ve içe aktarılan mesh.** Project, 3D Viewport'ta görünen
 gizmo çerçevesinden etkin UV kanalına önizleme üretir. Apply tek taslak
-Undo adımıdır. Modifiers içindeki UVW Map, eşleme ve gizmo ayarlarını
+Undo adımıdır. Projeksiyondan sonra seçili yüz atlas üzerinde düzenlenebilir.
+Modifiers içindeki UVW Map, eşleme ve gizmo ayarlarını
 portable projede saklar. Bir glTF mesh'i için bu profil mevcut UV
 özniteliğini ve en fazla 8.192 vertex ile 8.192 üçgeni kullanır. Gizmo
-hareketleri modelin kaynak koordinatlarına göre saklanır. Real-world size
+hareketleri modelin kaynak koordinatlarına göre saklanır ve projeksiyon
+çerçevesini değiştirir. Real-world size
 ve üç bileşenli XYZ checker native mesh profilinde sunulur.
 
 Aşağıdaki geliştirme hedefleri, mevcut girişlere ek olarak planlanan davranışları açıklar.
