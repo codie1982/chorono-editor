@@ -4,7 +4,9 @@ import { canonicalJson, hashCanonicalRecords } from '@/lib/hash/CanonicalRecordH
 import { measureJson } from '@/lib/format/json'
 import { ParticleGraphCompiler, PARTICLE_NODE_KINDS, particleGraphTopologySchema } from '../graph'
 import type { ParticleNodeKind } from '../graph'
-import { defaultParticleParameters, particleParameterSchema } from './ParticleParameterSchema'
+import { DEFAULT_PARTICLE_GRID, defaultParticleParameters, particleParameterSchema } from './ParticleParameterSchema'
+import { particlePhysicsTopology } from './ParticlePresentationGraph'
+import { particleLifetimeRange } from './ParticleLifetimeRange'
 import type { ParticleNodeParameters, ParticleSimulationSource } from './ParticleSimulationSource'
 
 const id = { type: 'string', pattern: '^[A-Za-z0-9_-]{1,96}$' }
@@ -28,7 +30,8 @@ export const particleSimulationSourceSchema = {
         metersPerPixel: { type: 'number', minimum: 0.000001, maximum: 1 }, maxParticles: { type: 'integer', minimum: 1, maximum: 4096 }, maxEventsPerTick: { type: 'integer', minimum: 1, maximum: 32768 } } },
     colliders: { type: 'array', maxItems: 256, items: { type: 'object', additionalProperties: false,
       required: ['id', 'objectId', 'enabled', 'profile', 'thicknessMeters'], properties: {
-        id, objectId: id, enabled: { type: 'boolean' }, profile: { enum: ['solid2d', 'outline2d', 'plane3d', 'sphere3d', 'box3d'] },
+        id, objectId: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,128}$' }, sourceKind: { const: 'helper' },
+        enabled: { type: 'boolean' }, profile: { enum: ['solid2d', 'outline2d', 'plane3d', 'sphere3d', 'box3d'] },
         thicknessMeters: { type: 'number', minimum: 0, maximum: 10 },
         primitive: { type: 'object', required: ['center', 'normal', 'halfExtents', 'radius'], additionalProperties: false,
           properties: { center: vector3, normal: vector3, halfExtents: vector3, radius: { type: 'number', exclusiveMinimum: 0, maximum: 1e6 } } },
@@ -76,15 +79,28 @@ export class ParticleProgramCompiler {
     const parameters: Record<string, ParticleNodeParameters> = {}
     for (const node of asset.topology.nodes) {
       const kind = node.kind as ParticleNodeKind, raw = asset.parameters[node.id] ?? {}
-      const p = { ...defaultParticleParameters(kind, dimensions), ...raw }
+      const p = { ...defaultParticleParameters(kind, dimensions), ...(raw.shape === 'grid' ? DEFAULT_PARTICLE_GRID : {}), ...raw }
       if (kind === 'state.writeAttribute' && raw.value === undefined && !['position', 'velocity'].includes(node.types?.attribute ?? 'position')) p.value = 0
       for (const key of ['position', 'extent', 'velocity', 'velocityJitter', 'acceleration'] as const) {
         if (p[key] && p[key]!.length !== dimensions) throw new Error(`Particle node ${node.id}.${key}: vector dimension mismatch`)
       }
+      if (p.lifetimeMinSeconds !== undefined || p.lifetimeMaxSeconds !== undefined) {
+        if (dimensions !== 2) throw new Error(`Particle node ${node.id}: lifetime ranges require plane2d`)
+        particleLifetimeRange(p, node.id)
+      }
       if (p.extent?.some(n => n < 0) || p.velocityJitter?.some(n => n < 0)) throw new Error(`Particle node ${node.id}: negative extent/jitter`)
-      if (p.shape && (dimensions === 2 ? ['box', 'sphere'] : ['rectangle', 'circle', 'path']).includes(p.shape)) throw new Error(`Particle node ${node.id}: unsupported emitter profile`)
+      if (p.shape && (dimensions === 2 ? ['box', 'sphere'] : ['rectangle', 'circle', 'path', 'pointHelper', 'recordedParticle', 'grid']).includes(p.shape)) throw new Error(`Particle node ${node.id}: unsupported emitter profile`)
+      if (p.shape === 'grid' && p.gridColumns! * p.gridRows! > Math.min(settings.maxParticles, settings.maxEventsPerTick))
+        throw new Error(`Particle node ${node.id}: Grid birth count exceeds particle or event capacity`)
       if (kind === 'source.emitMesh' && (dimensions !== 2 || !p.sourceLayerId)) throw new Error(`Particle node ${node.id}: emitMesh requires a supported 2D source layer`)
       if (p.shape === 'path' && !p.sourceLayerId) throw new Error(`Particle node ${node.id}: path source is missing`)
+      if (p.shape === 'pointHelper' && !p.pointHelperId) throw new Error(`Particle node ${node.id}: choose a Point Helper`)
+      if (p.shape === 'recordedParticle' && (!p.recordingLayerId || !p.recordingParticleId))
+        throw new Error(`Particle node ${node.id}: choose an applied recording and a stable particle ID`)
+      if (p.shape === 'recordedParticle' && p.recordingEventId && kind !== 'source.emitBurst')
+        throw new Error(`Particle node ${node.id}: a recorded event requires a burst source`)
+      if (p.followSurface && kind !== 'source.emitMesh' && p.shape !== 'path')
+        throw new Error(`Particle node ${node.id}: Follow Surface requires geometry emission`)
       if (p.component === 'z' && dimensions === 2) throw new Error(`Particle node ${node.id}: no z component in plane2d`)
       if (kind === 'data.scalar' && typeof p.value !== 'number' || kind === 'data.vector' && (!Array.isArray(p.value) || p.value.length !== dimensions)) throw new Error(`Particle node ${node.id}: literal type mismatch`)
       if (node.types?.numeric === 'int' && (!Number.isSafeInteger(p.value) || (node.types.unit ?? '1') !== '1')) throw new Error(`Particle node ${node.id}: Int requires an exact dimensionless integer`)
@@ -112,7 +128,10 @@ export class ParticleProgramCompiler {
     for (const node of asset.topology.nodes) {
       const kind = node.kind, p = parameters[node.id]
       if ((kind.startsWith('state.') || kind.startsWith('select.') || kind.startsWith('solve.') || kind.startsWith('output.')) && !input(node.id, 'particles')) throw new Error(`Particle node ${node.id}: particles input is required`)
+      if (p.helperId && (dimensions !== 2 || node.types?.windMode === 'targetVelocity' || input(node.id, 'acceleration')))
+        throw new Error(`Particle node ${node.id}: a scene acceleration helper requires an unconnected 2D acceleration input`)
       if (['event.filter', 'event.spawn', 'solve.resolveCollision'].includes(kind) && !input(node.id, 'events')) throw new Error(`Particle node ${node.id}: events input is required`)
+      if (p.shape === 'grid' && input(node.id, 'count')) throw new Error(`Particle node ${node.id}: Grid derives count from columns and rows. Disconnect count.`)
       if (kind === 'data.transform' && !input(node.id, 'value')) throw new Error(`Particle node ${node.id}: value input is required`)
       if (kind === 'state.writeAttribute' && !input(node.id, 'value') && !p.broadcast) throw new Error(`Particle node ${node.id}: literal attribute assignment needs explicit Broadcast`)
       if (dimensions === 2 && input(node.id, 'z')) throw new Error(`Particle node ${node.id}: explicit projection required for z`)
@@ -129,6 +148,7 @@ export class ParticleProgramCompiler {
     for (const collider of source.colliders) {
       if (colliderIds.has(collider.id)) throw new Error('Duplicate particle collider ID')
       colliderIds.add(collider.id)
+      if (collider.sourceKind === 'helper' && dimensions !== 2) throw new Error('Scene physics helpers require 2D particle colliders')
       if (dimensions === 2 ? !['solid2d', 'outline2d'].includes(collider.profile) : !['plane3d', 'sphere3d', 'box3d'].includes(collider.profile)) throw new Error('Collider spatial profile mismatch')
       if (dimensions === 3 && (!collider.primitive || collider.primitive.halfExtents.some(n => n <= 0)
         || Math.abs(Math.hypot(...collider.primitive.normal) - 1) > 1e-7)) throw new Error('Invalid explicit 3D collider proxy')
@@ -138,8 +158,10 @@ export class ParticleProgramCompiler {
     if (!Number.isSafeInteger(ticks) || ticks < 1 || ticks > 36000) throw new Error('Particle duration must align to a bounded integer tick')
     const normalized: ParticleSimulationSource = { ...source, asset: { ...asset, parameters } }
     assertParticleProgramOwnership(normalized)
-    const graph = { ...asset.topology, nodes: [...asset.topology.nodes].sort((a, b) => a.id < b.id ? -1 : 1), links: [...asset.topology.links].sort((a, b) => canonicalJson(a).localeCompare(canonicalJson(b), 'en')) }
-    const hashSource = { ...normalized, asset: { ...normalized.asset, topology: graph, positions: {}, parameters: Object.fromEntries(Object.entries(parameters).map(([id, value]) => [id, nodes.get(id)?.kind === 'output.debug' ? {} : value])) } }
+    const physical = particlePhysicsTopology(normalized)
+    const graph = { ...physical, nodes: [...physical.nodes].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0), links: [...physical.links].sort((a, b) => canonicalJson(a).localeCompare(canonicalJson(b), 'en')) }
+    const hashParameters = Object.fromEntries(physical.nodes.map(({ id, kind }) => [id, kind === 'output.debug' ? {} : parameters[id]]))
+    const hashSource = { ...normalized, asset: { ...normalized.asset, topology: graph, positions: {}, parameters: hashParameters } }
     return { source: normalized, nodeOrder: result.nodeOrder, dimensions,
       sourceHash: hashCanonicalRecords('particle-program-v1', [canonicalJson(hashSource)]) }
   }

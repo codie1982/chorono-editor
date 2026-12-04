@@ -4,11 +4,19 @@ import { segmentControls } from '../corners/segmentGeometry'
 
 /** Boundary controls in the edited layer's local px. sourceEdgeId is set only
  * for this spline's own edges, so imported ID collisions cannot skip cutters. */
-export interface SplineEdgeBoundary { key: string; sourceEdgeId?: string; controls: readonly Vec2[] }
+export interface SplineEdgeBoundary {
+  key: string
+  sourceEdgeId?: string
+  objectKey?: string
+  controls: readonly Vec2[]
+  /** Stable scene identity supplied by the editor boundary reader. */
+  source?: { readonly layerId: string; readonly edgeId: string }
+}
 /** Borrow normalized source controls without touching IDs or allocating source
  * records. Other layers' transformed boundaries may be appended by an adapter. */
 export function splineEdgeBoundaries(data: SplinePathData): SplineEdgeBoundary[] {
-  return Object.keys(data.segments).map(id => ({ key: id, sourceEdgeId: id, controls: segmentControls(data, id) }))
+  return Object.values(data.subShapes).flatMap(object => object.contourIds.flatMap(contourId =>
+    data.contours[contourId].segmentIds.map(id => ({ key: id, sourceEdgeId: id, objectKey: object.id, controls: segmentControls(data, id) }))))
 }
 /** Validate bounded synchronous interaction workloads before pair searches.
  * Refuse a large edit instead of freezing the UI or silently omitting cutters. */

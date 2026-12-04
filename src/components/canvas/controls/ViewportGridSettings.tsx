@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { CalculationNumberInput } from '@/components/inputs/CalculationNumberInput'
-import { GRID_SPACING_MIN, GRID_SPACING_MAX, validGridSpacing } from '@/lib/snap/gridSettings'
+import { DEFAULT_VIEWPORT_GRID_COLOR, GRID_SPACING_MIN, GRID_SPACING_MAX, validGridSpacing } from '@/lib/snap/gridSettings'
 
 export interface ViewportGridSettingsProps {
   showGrid: boolean
@@ -9,6 +9,10 @@ export interface ViewportGridSettingsProps {
   onToggleGridFront(): void
   gridSize: number
   onGridSizeChange(value: number): void
+  gridColor?: string
+  onGridColorChange?(value: string): void
+  showMeasurementGuides?: boolean
+  onToggleMeasurementGuides?(): void
 }
 
 /** Non-modal viewport preferences, never project source or Undo data. Spacing
@@ -47,6 +51,15 @@ export function ViewportGridSettings(p: ViewportGridSettingsProps & { onClose():
       </span>
     </label>
     <p className="text-[11px] text-gray-400">{p.wholePixels ? 'Whole document pixels' : 'Composition pixels'} · 1–10,000 px. Also used by Snap to Grid.</p>
+    {p.onGridColorChange && <label className="flex items-center justify-between gap-3">
+      <span>Grid color</span>
+      <input type="color" value={p.gridColor ?? DEFAULT_VIEWPORT_GRID_COLOR}
+        onChange={event => p.onGridColorChange?.(event.target.value)}
+        className="h-8 w-12 rounded border border-gray-600 bg-gray-800 px-1 focus-visible:outline focus-visible:outline-blue-400" />
+    </label>}
+    {p.onToggleMeasurementGuides && <label className="flex items-center gap-2">
+      <input type="checkbox" checked={!!p.showMeasurementGuides} onChange={p.onToggleMeasurementGuides} />Measurement Guides
+    </label>}
     <p className="border-t border-gray-700 pt-2 text-[11px] text-gray-400">Editor overlay only. Hidden in preview and exports.</p>
   </section>
 }

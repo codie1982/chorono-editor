@@ -51,6 +51,27 @@ describe('BakeService typed job lifecycle', () => {
     service.dispose()
   })
 
+  it.each(['cancelled', 'stale'] as const)('releases an executor-owned result when publication becomes %s', async terminal => {
+    let current = true
+    const discard = vi.fn()
+    const service = new BakeService({ executor: { submit: async work => {
+      const result = await work(new AbortController().signal)
+      queueMicrotask(() => {
+        if (terminal === 'cancelled') job.cancel()
+        else current = false
+      })
+      return result
+    } } })
+    const job = service.createJob({
+      kind: 'test', label: 'Late publication', source: source(), isSourceCurrent: () => current,
+      prepare: () => 'candidate', discardPreview: discard,
+    })
+    await job.start()
+    expect(job.getSnapshot()).toMatchObject({ status: terminal, preview: undefined })
+    expect(discard).toHaveBeenCalledExactlyOnceWith('candidate')
+    service.dispose()
+  })
+
   it('invalidates a running preview when its source changes', async () => {
     const service = new BakeService(), entered = deferred<void>(), release = deferred<string>(), discard = vi.fn()
     let current = true

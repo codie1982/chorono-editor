@@ -35,7 +35,9 @@ export interface FractureBondOverlayFrame {
  * Endpoints follow the exact world matrices of fragment centroids. Before the
  * topology event both endpoints use the source matrix; afterwards each follows
  * its generated fragment. Realized break state is derived from persisted
- * solver events. The resolver never mutates selection or scene data.
+ * solver events. An explicit record only supplies its own bonds. A null
+ * record selection previews the newest bonded bake. The resolver never
+ * mutates selection or scene data.
  */
 export class FractureBondOverlayResolver {
   private readonly componentResolver = new FractureClusterComponents()
@@ -47,10 +49,9 @@ export class FractureBondOverlayResolver {
     overrides?: OverrideMap,
   ): FractureBondOverlayFrame | null {
     const records = scene.physics?.rigidBakes ?? []
-    const requested = recordId ? records.find(record => record.id === recordId) : undefined
-    const record = requested?.recipe.fractureClusters?.length
-      ? requested
-      : [...records].reverse().find(candidate => candidate.recipe.fractureClusters?.length)
+    const record = recordId === null
+      ? [...records].reverse().find(candidate => candidate.recipe.fractureClusters?.length)
+      : records.find(candidate => candidate.id === recordId)
     const cluster = record?.recipe.fractureClusters?.[0]
     const event = record?.recipe.fractureEvents?.find(candidate => candidate.id === cluster?.eventId)
     const generation = scene.physics?.fractureGenerations?.find(candidate => (
@@ -59,7 +60,7 @@ export class FractureBondOverlayResolver {
     const source = generation && scene.layers.find(layer => layer.id === generation.source.ownerId)
     if (!record || !cluster || !event || !generation || !source) return null
     const eventTimeMs = record.recipe.startTimeMs + event.timeMs
-    const afterEvent = timeMs + 1e-7 >= eventTimeMs
+    const useFragmentPoses = !!record.recipe.appliedFracture || timeMs + 1e-7 >= eventTimeMs
     const layerById = new Map(scene.layers.map(layer => [layer.id, layer]))
     const fragmentById = new Map(generation.fragments.map(fragment => [fragment.id, fragment]))
     const resolveMatrix = createLayerWorldMatrixResolver(scene, timeMs, overrides)
@@ -70,8 +71,8 @@ export class FractureBondOverlayResolver {
     const bonds = cluster.graph.bonds.flatMap(bond => {
       const a = fragmentById.get(bond.fragmentAId)
       const b = fragmentById.get(bond.fragmentBId)
-      const layerA = afterEvent ? layerById.get(bond.fragmentAId) : source
-      const layerB = afterEvent ? layerById.get(bond.fragmentBId) : source
+      const layerA = useFragmentPoses ? layerById.get(bond.fragmentAId) : source
+      const layerB = useFragmentPoses ? layerById.get(bond.fragmentBId) : source
       if (!a || !b || !layerA || !layerB) return []
       return [toOverlayItem(bond, resolveMatrix(layerA).applyToPoint(a.centroidPx),
         resolveMatrix(layerB).applyToPoint(b.centroidPx), breaks.get(bond.bondId), record.recipe.startTimeMs, timeMs)]
@@ -91,7 +92,7 @@ function toOverlayItem(
   frameTimeMs: number,
 ): FractureBondOverlayItem {
   const breakTimeMs = realized ? startTimeMs + realized.timeMs : undefined
-  const broken = breakTimeMs !== undefined && frameTimeMs + 1e-7 >= breakTimeMs
+  const broken = bond.initialState === 'broken' || (breakTimeMs !== undefined && frameTimeMs + 1e-7 >= breakTimeMs)
   return {
     bondId: bond.bondId,
     fragmentAId: bond.fragmentAId,

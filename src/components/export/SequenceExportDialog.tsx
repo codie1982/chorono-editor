@@ -69,6 +69,7 @@ export default function SequenceExportDialog({ scene, assets, onClose, onExporte
       title="Export Image Sequence"
       helpTopic="export/sequence"
       onClose={onClose}
+      embeddedBusy={busy}
       maxWidth="max-w-md"
       footer={
         <>

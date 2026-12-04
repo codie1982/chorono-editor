@@ -49,9 +49,6 @@ export function CompactLayerKeys(props: Props) {
   const activeTrack = scalableTracks.find(track => track.keyframes.some(key => selected.has(key.id))) ?? scalableTracks[0]
 
   return <div className="compact-layer-keys">
-    {tracks.map(track => <KeyGroupRange key={track.target} track={track} label={track.target.split('.').slice(2).join('.')}
-      previewMs={previewMs} msToX={msToX} width={width} selected={track === activeTrack}
-      scale={!props.locked && track === activeTrack ? props.keyGroupScale : undefined} />)}
     <KeyGlyphLayer shape="rectangle" points={points} width={width} height={height} label={props.name} selected={selected}
       onPointerDown={(point, event) => begin(point.sourceIndex, event)}
       onSelect={(point, event) => props.onSelect(point.id, event.shiftKey)}
@@ -67,6 +64,10 @@ export function CompactLayerKeys(props: Props) {
           onPointerDown={event => begin(point.sourceIndex, event)}
           onContextMenu={event => props.onMenu?.(target, key.id, event)}
           onDoubleClick={event => { if (!props.locked) props.onEdit?.(target, key.id, event) }} />
-      }} />
+      }}>
+      {tracks.map(track => <KeyGroupRange key={track.target} track={track} label={track.target.split('.').slice(2).join('.')}
+        previewMs={previewMs} msToX={msToX} width={width} selected={track === activeTrack}
+        scale={!props.locked && track === activeTrack ? props.keyGroupScale : undefined} />)}
+    </KeyGlyphLayer>
   </div>
 }

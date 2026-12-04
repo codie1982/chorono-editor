@@ -1,5 +1,6 @@
 'use client'
 import { makeSurfaceMaskAsset } from '@/lib/mesh2d/surfaceMask/codec'
+import { previewDynamicMesh } from '@/lib/mesh2d/surfaceMask/dynamicCommands'
 import { surfaceMaskForDocument } from '@/lib/mesh2d/surfaceMask/controller'
 import { particleBakeForDocument } from '@/lib/particles/bake/ParticleBakeController'
 import type { LayerTextureTarget } from '@/components/imageEditor/ImageEditorWorkspace'
@@ -14,7 +15,7 @@ import { useSelectionTimelineReveal } from '@/components/layerHierarchy/useSelec
 import { useItemDetail, useInactiveDetailSurface } from '@/components/detail/useItemDetail'
 import { ItemDetailWorkspace } from '@/components/detail/ItemDetailWorkspace'
 import { ModelDetailHeaderHost } from '@/components/detail/model3d/ModelDetailHeaderHost'
-import type { Layer, ChronoScene, TimelineSettings } from '@/lib/types'
+import type { AnimatableValue, Layer, ChronoScene, TimelineSettings } from '@/lib/types'
 import { DEFAULT_TIMELINE_SETTINGS } from '@/lib/types'
 import {
   emptyScene,
@@ -23,6 +24,8 @@ import {
 } from '@/lib/defaults'
 import { layerRegistry } from '@/lib/registry'
 import { useShapeCreationTool } from '@/components/canvas/placement/useShapeCreationTool'
+import { prepareBoneChain, previewBoneChainWeights } from '@/lib/rig2d/boneChain'
+import type { BoneDraftChoice } from '@/components/rig2d/BoneViewport'
 import { ensureInteractionTracePersistence } from '@/components/canvas/interactions/diagnostics'
 import { acquireDiagnosticSharing } from '@/lib/diagnostics/browser/sharing'
 import { DiagnosticConsentPrompt } from '@/components/resources/diagnostics/DiagnosticConsentPrompt'
@@ -67,7 +70,8 @@ import AgentHandoffDialog from '@/components/agentHandoff/AgentHandoffDialog'
 import { buildAgentHandoffPrompt, captureAgentHandoffContext, type AgentHandoffContext, type AgentHandoffRequest } from '@/lib/agentHandoff/prompt'
 import { agentHandoffStore } from '@/lib/agentHandoff/store'
 import { editorDocumentEpoch } from '@/lib/mcp/source/EditorSourceIdentity'
-import ProjectMenu from '@/components/TopToolbar/ProjectMenu'
+import ProjectMenu, { type ProjectMenuProps } from '@/components/TopToolbar/ProjectMenu'
+import type { CompositionExportFormat } from '@/components/TopToolbar/exportMenuItems'
 import { SessionOutputProvider, useSessionIdentity } from '@/components/editorSession/SessionOutputContext'
 import { createChoronoDemo } from '@/lib/editor/demo/createChoronoDemo'
 import { readSessionProject } from '@/lib/editor/session/SessionProject'
@@ -91,7 +95,7 @@ import {
 } from '@/lib/editor/commands-layer'
 import { makeAssignMotionPathCmd } from '@/lib/editor/commands-motion-path'
 import { makeBulkDeleteKfCmd, makeKeyframeLayerSnapshotCmd, type KfDeletion } from '@/lib/editor/commands-keyframe'
-import { buildViewportKeyframeCommands, type ViewportLayerChange } from '@/lib/editor/viewportKeyframes'
+import { buildViewportTransformCommands, type PlanViewportTransform } from '@/lib/editor/viewportTransformEdits'
 import { makeAddLayerToTimelineCmd, makeRemoveLayerFromTimelineCmd } from '@/lib/editor/commands-timeline'
 import { makeBatchCmd } from '@/lib/editor/commands-batch'
 import { makeUpdateCompositionCmd } from '@/lib/editor/commands-composition'
@@ -133,12 +137,14 @@ import { LayerEffectsPanel } from '@/components/panels/LayerEffectsPanel'
 import type { PluginEffectType } from '@/lib/editor/defaultPluginEffect'
 import { makeEditLayerEffectCmd, makeEditLayerMaskCmd, type EffectEdit, type MaskEdit } from '@/lib/editor/appearance/appearanceCommands'
 import PropertiesPanel from '@/components/PropertiesPanel'
-import GeometryEditPanel, { type GeometryModifierPreview } from '@/components/editorGeometry/GeometryEditPanel'
+import GeometryEditPanel from '@/components/editorGeometry/GeometryEditPanel'
+import { useModifierStackSession } from '@/components/editorGeometry/useModifierStackSession'
+import { MESH_UV_MAP_TYPE } from '@/lib/modifiers/mesh/MeshUVMapModifier'
 import type { SkinPaintSettings } from '@/components/skin2d/SkinPaintSettings'
 import { modifierOutputReadOnly } from '@/lib/modifiers'
 import { SplineModeControls } from '@/components/splineEdit/SplineModeControls'
 import { useGeometryEditMode, type GeometryEditLevel } from '@/components/editorGeometry/useGeometryEditMode'
-import type { MeshSelectionSummary } from '@/components/canvas/mesh2d/meshEditSelection'
+import { defaultMeshEditTools, type MeshEditTools, type MeshSelectionSummary } from '@/components/canvas/mesh2d/meshEditSelection'
 import { useSplineDrawingPreferences } from '@/components/splineEdit/useSplineDrawingPreferences'
 import { splineEditTools } from '@/components/splineEdit/tools/splineEditTools'
 import { SplineEditInspector } from '@/components/splineEdit/SplineEditInspector'
@@ -153,8 +159,11 @@ import { useSplineOutline } from '@/components/splineEdit/outline/useSplineOutli
 import { SplineToolsPanel } from '@/components/splineEdit/SplineToolsPanel'
 import type { SplineEditMode } from '@/lib/spline/selection'
 import { useSplineTangentClipboard } from '@/components/splineEdit/useSplineTangentClipboard'
+import { useSplinePointAuthoring } from '@/components/splineEdit/useSplinePointAuthoring'
 import { useSplineEditSelection, type SplineEditRequest } from '@/components/splineEdit/useSplineEditSelection'
 import { NumericPropertyProvider } from '@/components/inputs/expressions/NumericPropertyContext'
+import { helperKindForAddItem } from '@/components/layers/add/buildAddLayerMenu'
+import type { HelperPlacementRequest } from '@/components/canvas/guides/useViewportHelpers'
 import { textToSplineData } from '@/lib/text/GlyphOutlineExtractor'
 import { newSplineLayerFromData } from '@/lib/defaults'
 import TimelinePanel   from '@/components/TimelinePanel'
@@ -164,11 +173,8 @@ import JsonModal       from '@/components/JsonModal'
 import WireParameterModal  from '@/components/wiring/WireParameterModal'
 import { useWireModal }    from '@/app/hooks/useWireModal'
 import FileMenu        from '@/components/TopToolbar/FileMenu'
-import RasterExportDialog from '@/components/export/RasterExportDialog'
-import SVGExportDialog   from '@/components/export/SVGExportDialog'
-import SequenceExportDialog from '@/components/export/SequenceExportDialog'
-import RenderSettingsDialog from '@/components/export/RenderSettingsDialog'
-import { LottieExportDialog, type EditableAnimationExportFormat } from '@/components/export/LottieExportDialog'
+import { CompositionExportForm } from '@/components/export/CompositionExportForm'
+import { DesktopExportDialog } from '@/components/export/DesktopExportDialog'
 import {useSceneOutputActions} from './hooks/useSceneOutputActions'
 import ImportUrlModal    from '@/components/modals/ImportUrlModal'
 import ImportPreviewModal from '@/components/modals/ImportPreviewModal'
@@ -194,9 +200,27 @@ import AssetsPanel         from '@/components/panels/AssetsPanel'
 import StateMachinePanel       from '@/components/panels/StateMachinePanel'
 import ScriptConsolePanel      from '@/components/panels/ScriptConsolePanel'
 import ParticlePanel       from '@/components/particles/ParticlePanel'
+import { useParticleKeyDraft } from '@/components/particles/useParticleKeyDraft'
 import { useParticleSimulationSession } from '@/components/particles/useParticleSimulationSession'
-import PhysicsSimulationsPanel from '@/components/physics/PhysicsSimulationsPanel'
+import PhysicsSimulationsPanel, { LegacyFractureBakes } from '@/components/physics/PhysicsSimulationsPanel'
+import { makeEditPhysicsWorldCmd } from '@/lib/editor/physics/worldCommands'
+import { makeAddPhysicsClothCmd, makeRemovePhysicsClothCmd, makeSetPhysicsClothPinsCmd,
+  makeUpdatePhysicsClothCmd } from '@/lib/editor/physics/clothCommands'
 import { usePhysicsBakeController } from '@/components/physics/usePhysicsBakeController'
+import { PhysicsRopePanel } from '@/components/physics/rope/PhysicsRopePanel'
+import { usePhysicsRopeBake } from '@/components/physics/rope/usePhysicsRopeBake'
+import { useRopeViewportAuthoring } from '@/components/physics/rope/useRopeViewportAuthoring'
+import { PhysicsClothPanel } from '@/components/physics/cloth/PhysicsClothPanel'
+import { usePhysicsClothBake } from '@/components/physics/cloth/usePhysicsClothBake'
+import { PhysicsFluidPanel } from '@/components/physics/fluid/PhysicsFluidPanel'
+import { usePhysicsFluidBake } from '@/components/physics/fluid/usePhysicsFluidBake'
+import { makeAddPhysicsFluidCmd, makeRemovePhysicsFluidCmd, makeUpdatePhysicsFluidCmd } from '@/lib/editor/physics/fluidCommands'
+import { PhysicsGasPanel } from '@/components/physics/gas/PhysicsGasPanel'
+import { usePhysicsGasBake } from '@/components/physics/gas/usePhysicsGasBake'
+import { makeAddPhysicsGasCmd, makeRemovePhysicsGasCmd, makeUpdatePhysicsGasCmd } from '@/lib/editor/physics/gasCommands'
+import { useDestructionPreview } from '@/components/destruction/useDestructionPreview'
+import { DestructionPanel } from '@/components/destruction/DestructionPanel'
+import { AppliedFracturePhysics } from '@/components/destruction/AppliedFracturePhysics'
 import { DEFAULT_PHYSICS_VIEWPORT_OVERLAY_SETTINGS } from '@/components/physics/PhysicsViewportOverlayState'
 import JobsBakePanel from '@/components/bake/JobsBakePanel'
 import { GradientPreviewProvider } from '@/components/paint/GradientPreview'
@@ -253,7 +277,7 @@ import '@/components/desktop/desktopEditor.css'
 const WORKBENCH_PANEL_IDS = [
   'layers', 'sceneExplorer', 'canvas', 'stateMachine', 'properties', 'timeline', 'curveEditor', 'dopeSheet',
   'projectTree', 'curveModifiers', 'parameters', 'events', 'motionBinding', 'wiring', 'selection', 'runtimePreview', 'assets',
-  'particles', 'physicsSimulations', 'jobsBake', 'player', 'scriptConsole', 'resourceMonitor', 'geometryEdit', 'geometryModifiers', 'motionKeys', 'layerEffects', 'viewportHelpers',
+  'particles', 'physicsSimulations', 'destruction', 'jobsBake', 'player', 'scriptConsole', 'resourceMonitor', 'geometryEdit', 'motionKeys', 'layerEffects', 'viewportHelpers',
 ]
 const REQUIRED_DESKTOP_2D_PANELS = ['canvas'] as const
 
@@ -274,6 +298,9 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   const [graphicsViewportLayout, setGraphicsViewportLayout] = useState<ViewportGalleryLayout>('mosaic')
   const [showHelperDocs, setShowHelperDocs] = useState(false)
   const [viewportHelpersHost, setViewportHelpersHost] = useState<HTMLDivElement | null>(null)
+  const [helperPlacementRequest, setHelperPlacementRequest] = useState<HelperPlacementRequest>()
+  const acknowledgeHelperPlacement = useCallback((request: HelperPlacementRequest) =>
+    setHelperPlacementRequest(pending => pending === request ? undefined : pending), [])
   const [showDesktopSettings, setShowDesktopSettings] = useState(false)
   const [desktopMotionPath, setDesktopMotionPath] = useState(true)
   const [quickAppearance, setQuickAppearance] = useState(true)
@@ -312,6 +339,10 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   const [textureEditing, setTextureEditing] = useState(false)
   const [textureWorkspace, setTextureWorkspace] = useState<{ asset?: TextureSourceAsset; layerTarget?: LayerTextureTarget; meshTexture?: { layerId: string; expectedAssetId: string }; surfaceMask?: { id: string; timeMs: number }; document: AbortSignal } | null>(null)
   const physicsBake = usePhysicsBakeController(editor)
+  const ropeBake = usePhysicsRopeBake(editor)
+  const clothBake = usePhysicsClothBake(editor)
+  const liquidBake = usePhysicsFluidBake(editor)
+  const smokeBake = usePhysicsGasBake(editor)
   const particleSimulation = useParticleSimulationSession(editor)
   const particleBake = particleBakeForDocument(editor)
   const surfaceMask = surfaceMaskForDocument(editor)
@@ -363,9 +394,10 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   const [splineDrawTargetId, setSplineDrawTargetId] = useState<string | null>(null)
   const [splineContinuationPointId, setSplineContinuationPointId] = useState<string | null>(null)
   const [pendingSplineResult, setPendingSplineResult] = useState<SplineEditRequest | null>(null)
+  const [fractureGuideDrawDocument, setFractureGuideDrawDocument] = useState<AbortSignal>()
+  const [finishFractureGuideToken, setFinishFractureGuideToken] = useState(0)
   const splineDrawingPreferences = useSplineDrawingPreferences()
   const { mode: toolMode, setMode: setToolMode, setPan: setPanMode, togglePan, chooseTool, selectionStyle, setSelectionStyle, transformSpace, setTransformSpace } = useToolMode()
-  const changeToolMode = chooseTool
   const [manualPreview, setManualPreview] = useState(false)
   const [selectedTlId,     setSelectedTl]    = useState(() => project2DPlayhead(editor.committedHistory).timelineId)
   const [showJson,        setShowJson]      = useState(false)
@@ -430,22 +462,20 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   const dockContainerRef = useRef<HTMLDivElement | null>(null)
   const layerFocusDocument = editor.getDocumentSignal()
   const layerIsolation = useLayerIsolation(scene, layerFocusDocument)
-  const [modifierPreview, setModifierPreview] = useState<GeometryModifierPreview | null>(null)
-  const modifierPreviewScene = useMemo(() => {
-    if (!modifierPreview || modifierPreview.source.id !== selectedLayerId ||
-        scene.layers.find(layer => layer.id === selectedLayerId) !== modifierPreview.source) return
-    return { ...layerIsolation.scene, layers: layerIsolation.scene.layers.map(layer =>
-      layer.id === selectedLayerId ? { ...modifierPreview.layer, hidden: layer.hidden } : layer) }
-  }, [modifierPreview, selectedLayerId, scene.layers, layerIsolation.scene])
   const surfacePreviewScene = useMemo(() => {
     const look = surfaceMask.getPreviewLook(), clip = surfaceJob?.status === 'preview-ready' ? surfaceJob.preview : undefined
-    if (!look || !clip || surfaceJob?.source.ownerId !== selectedLayerId) return modifierPreviewScene
-    const base = modifierPreviewScene ?? layerIsolation.scene
+    if (!clip || surfaceJob?.source.ownerId !== selectedLayerId) return undefined
+    const base = layerIsolation.scene
+    if (clip.version === 2) {
+      const request = surfaceMask.getDynamicRequest()
+      return request && previewDynamicMesh(base, request, 'contact_preview_' + surfaceJob.id, clip)
+    }
+    if (!look) return undefined
     const asset = makeSurfaceMaskAsset('surface_mask_preview_' + surfaceJob.id, 'Surface mask preview', clip)
     return { ...base, assets: [...base.assets, asset], layers: base.layers.map(layer => layer.id !== selectedLayerId ? layer : {
       ...layer, surfaceMask2d: { version: 1 as const, assetId: asset.id, look, recipe: clip.recipe, enabled: true },
     }) }
-  }, [layerIsolation.scene, modifierPreviewScene, selectedLayerId, surfaceJob, surfaceMask])
+  }, [layerIsolation.scene, selectedLayerId, surfaceJob, surfaceMask])
   /** UUID-based keyframe multi-selection — survives drag, persists across renders */
   const [storedSelectedKfIds, setSelectedKfIds] = useState<Set<string>>(() => new Set())
   /** A motion-key tool owns canvas arrows/delete while editing its selection. */
@@ -507,10 +537,47 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   const splineTangentClipboard = useSplineTangentClipboard(editor.getDocumentSignal())
   const splineEdit = useSplineEditSelection(selectedLayerIds.size <= 1 ? selectedLayer : null, editor.getDocumentSignal())
   const geometryEdit = useGeometryEditMode(selectedLayerIds.size === 1 ? selectedLayer : null, splineEdit, editor.getDocumentSignal())
+  const modifierSession = useModifierStackSession(selectedLayerId ?? undefined, editor.getDocumentSignal())
+  const meshTextureDocument = editor.getDocumentSignal()
+  const [meshTextureScope, setMeshTextureScope] = useState<{ layerId: string; modifierId?: string; document: AbortSignal }>()
+  const meshUVRows = useMemo(() => selectedLayer?.type === 'mesh2d'
+    ? selectedLayer.modifierStack?.modifiers.filter(record => record.enabled && record.type === MESH_UV_MAP_TYPE)
+    : undefined, [selectedLayer?.type, selectedLayer?.modifierStack])
+  const activeMeshTexture = meshTextureScope?.layerId === selectedLayerId && selectedLayerIds.size === 1 &&
+    meshTextureScope.document === meshTextureDocument &&
+    (!meshTextureScope.modifierId || meshUVRows?.some(row => row.id === meshTextureScope.modifierId)) ? meshTextureScope : undefined
+  const meshUVEditId = toolMode === 'texture' ? activeMeshTexture?.modifierId : undefined
+  const beginMeshTexture = useCallback((modifierId?: string) => {
+    if (selectedLayer?.type !== 'mesh2d' || selectedLayerIds.size !== 1) return
+    geometryEdit.exit()
+    setMeshTextureScope({ layerId: selectedLayer.id, modifierId, document: meshTextureDocument })
+    setToolMode('texture')
+  }, [geometryEdit.exit, meshTextureDocument, selectedLayer?.id, selectedLayer?.type, selectedLayerIds.size, setToolMode])
+  const changeToolMode = useCallback((mode: ToolMode) => {
+    if (mode === 'texture' && selectedLayer?.type === 'mesh2d' && selectedLayerIds.size === 1) {
+      const modifierId = (meshUVRows?.find(row => row.id === modifierSession.selected) ?? meshUVRows?.at(-1))?.id
+      beginMeshTexture(modifierId)
+      return
+    }
+    if (mode !== 'pan') setMeshTextureScope(undefined)
+    chooseTool(mode)
+  }, [beginMeshTexture, chooseTool, selectedLayer?.type, selectedLayerIds.size, meshUVRows, modifierSession.selected])
+  useEffect(() => {
+    if (!meshTextureScope || activeMeshTexture && (toolMode === 'texture' || toolMode === 'pan')) return
+    setMeshTextureScope(undefined)
+    if (toolMode === 'texture') setToolMode('select')
+  }, [activeMeshTexture, meshTextureScope, setToolMode, toolMode])
   const [editPivot,setEditPivot]=useState<{x:number;y:number}|null>(null)
   const [skinPaint, setSkinPaint] = useState<SkinPaintSettings | null>(null)
   useEffect(() => setSkinPaint(null), [editor.getDocumentSignal()])
   const [meshSelection, setMeshSelection] = useState<MeshSelectionSummary | null>(null)
+  const [meshEditTools, setMeshEditTools] = useState<MeshEditTools>(defaultMeshEditTools)
+  const changeMeshEditTools = useCallback((patch: Partial<MeshEditTools>) => {
+    setMeshEditTools(previous => ({ ...previous, ...patch }))
+  }, [])
+  useEffect(() => {
+    setMeshEditTools(previous => previous.targetWeld ? { ...previous, targetWeld: false } : previous)
+  }, [selectedLayerId, geometryEdit.active, geometryEdit.mode, editor.getDocumentSignal()])
   const componentSelectionKey = JSON.stringify([selectedLayerId,geometryEdit.active,geometryEdit.mode,selectedLayer?.mesh2d ? meshSelection?.ids : splineEdit.ids])
   useEffect(()=>setEditPivot(null),[componentSelectionKey,editor.getDocumentSignal()])
   useEffect(() => {
@@ -586,6 +653,10 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
     const next = { ...current }; delete next[id]; return next
   })
   const visibleDock = Object.keys(floatingPanels).reduce((tree, id) => removePanel(tree, id), dockedPanelLayout(dock.layout, panelWindows))
+  const destructionLeaf = findLeafOfPanel(visibleDock, 'destruction')
+  const destructionActive = (destructionLeaf && !destructionLeaf.collapsed
+    && destructionLeaf.panels[destructionLeaf.activeIndex] === 'destruction')
+    || panelWindows.openWindows.some(panel => panel.id === 'destruction') || Object.hasOwn(floatingPanels, 'destruction')
   const floatingPanelDocuments = useMemo(() => panelWindows.openWindows.map(({ body }) => body.ownerDocument), [panelWindows.openWindows])
   const detailBackgroundRef = useInactiveDetailSurface<HTMLDivElement>(hideMainDock)
   const [detailTimeMs, setDetailTimeMs] = useState(0)
@@ -621,6 +692,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   const playbackScene = useMemo(() => mcpTimelineIds ? { ...scene, timelines: scene.timelines.filter(t => mcpTimelineIds.includes(t.id)), stateMachines: [] } : scene, [scene, mcpTimelineIds])
   const runtime = useInteractiveRuntime(playbackScene, { playbackDriven: isPlaying })
   const mcp = useMCPBridge({ editor, assets: assetCache, selectedTimelineId: selectedTlId, currentTimeMs, isPlaying,
+    simulationFamilyBake: { rope: ropeBake, cloth: clothBake, liquid: liquidBake, smoke: smokeBake },
     getLayerSelection: () => layerSelection,
     getLiveFrame: () => frame,
     getDisplayedRig: () => ({ frame, autoKey: isAutoKeyActive(), clock: expressionAuthoringClock, editingBlocked: isPlaying || manualPreview || !!runtime.segmentState }),
@@ -649,10 +721,10 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   }, [])
   const handleAgentHandoff = useCallback((request: AgentHandoffRequest) => {
     if (!mcp.connected || !mcp.sessionId) {
-      toast.warning('MCP bağlantısı gerekli', {
+      toast.warning('MCP connection required', {
         detail: mcp.enabled
-          ? 'Agent → Agent connections veya üst araç çubuğundaki MCP düğmesinden “Connect this editor” seçin.'
-          : 'MCP servisini başlatın, ardından Agent → Agent connections veya üst araç çubuğundaki MCP düğmesinden editörü bağlayın.',
+          ? 'Choose “Connect this editor” in Agent → Agent connections or use the MCP button in the top toolbar.'
+          : 'Start the MCP service, then connect the editor through Agent → Agent connections or the MCP button in the top toolbar.',
       })
       return
     }
@@ -690,7 +762,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   //   • autoKeyMode === 'auto'   → always (paused or playing)
   //   • autoKeyMode === 'record' → only WHEN PLAYBACK IS RUNNING
   //     (mimics 3ds Max / Maya record mode — live performance capture).
-  // Manual mode never auto-writes; user must press K or use ◆ buttons.
+  // Manual mode adds keys only through Set Key and other explicit key commands.
   const isAutoKeyActive = useCallback((): boolean => {
     const mode = timelineSettings.autoKeyMode
       ?? (timelineSettings.autoKeyframe ? 'auto' : 'manual')
@@ -741,7 +813,38 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
     timelineId: selectedTlId, documentSignal: layerFocusDocument, editor,
     enabled: !detail.session && !manualPreview && !isPlaying, onReveal: showSelectionInTimeline })
   const seekAuthoring = useCallback((ms: number) => { handlePause(); handleSeek(ms) }, [handlePause, handleSeek])
+  const splinePointAuthoring = useSplinePointAuthoring({ scene, editor, layerId: splineEdit.layerId, pointIds: splineEdit.ids,
+    active: splineEdit.active && splineEdit.mode === 'point' && !manualPreview && !runtime.segmentState && !detail.session,
+    timelineId: selectedTlId, timeMs: currentTimeMs, timeBasis: !activeKeyRange && isPlaying ? 'globalPlayback' : 'local',
+    auto: isAutoKeyActive(), activateTimeline: setSelectedTl,
+    getTimeMs: isPlaying ? getCurrentTimeMs : undefined })
+  const splineInspectorOverrides = useMemo(() => {
+    if (!splinePointAuthoring.overrides.size) return frame.overrides
+    const pose = new Map(frame.overrides)
+    splinePointAuthoring.overrides.forEach((value, path) => { pose.delete(path); pose.set(path, value) })
+    return pose
+  }, [frame.overrides, splinePointAuthoring.overrides])
+  const [meshUVDraft, setMeshUVDraft] = useState<{ scene: ChronoScene; timelineId: string; timeMs: number;
+    layerId: string; modifierId: string; values: ReadonlyMap<string, AnimatableValue> }>()
+  const activeUVDraft = meshUVDraft && meshUVDraft.layerId === selectedLayerId && meshUVDraft.modifierId === meshUVEditId &&
+    meshUVDraft.timelineId === selectedTlId && meshUVDraft.timeMs === currentTimeMs && !isPlaying &&
+    (meshUVDraft.scene === scene || editor.isTransactionActive()) ? meshUVDraft.values : undefined
+  useEffect(() => { if (meshUVDraft && !activeUVDraft) setMeshUVDraft(undefined) }, [meshUVDraft, activeUVDraft])
+  const commitUVPose = (values: ReadonlyMap<string, AnimatableValue>) => {
+    if (!selectedLayerId || !meshUVEditId) return
+    setMeshUVDraft({ scene: editor.getScene(), timelineId: selectedTlId, timeMs: currentTimeMs,
+      layerId: selectedLayerId, modifierId: meshUVEditId, values: new Map([...Array.from(activeUVDraft ?? []), ...Array.from(values)]) })
+  }
+  const exitMeshTexture = () => {
+    if (activeUVDraft) setMeshUVDraft(undefined)
+    else changeToolMode('select')
+  }
+  const uvKeyInput = activeUVDraft && selectedLayerId ? { label: 'UV placement', values: activeUVDraft,
+    paths: Array.from(activeUVDraft.keys(), key => key.slice(`layers.${selectedLayerId}.`.length)) } : undefined
+  const particleDraft = useParticleKeyDraft({ scene, layerId: selectedLayerId, timelineId: selectedTlId,
+    timeMs: currentTimeMs, enabled: selectedLayer?.type === 'particleEmitter' && !isPlaying && !manualPreview && !runtime.segmentState })
   const timelineAuthoring = useTimelineAuthoring({ scene, editor, timelineId: selectedTlId,
+    focusedKeyInput: uvKeyInput ?? splinePointAuthoring.keyInput ?? particleDraft.keyInput,
     selectedId: isolatedPrimaryId, selectedIds: isolatedSelectedIds, selectedKeyIds: selectedKfIds, layerScope: layerIsolation.contentScope,
     currentTimeMs, isPlaying, timeBasis: activeKeyRange ? 'local' : 'global', enabled: !manualPreview && !runtime.segmentState, onSeek: seekAuthoring, onActivateTimeline: setSelectedTl })
 
@@ -778,6 +881,18 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   }, [])
 
   const selectArrayRoots = useCallback((ids: readonly string[]) => replaceLayerSelection(ids, ids[0] ?? null), [replaceLayerSelection])
+  const destruction = useDestructionPreview(editor, scene, selectedLayerId, currentTimeMs,
+    !isPlaying && !manualPreview && editor.viewportProjection !== 'perspective')
+  const fractureGuideDrawing = fractureGuideDrawDocument === layerFocusDocument && destruction.canEdit
+    && !runtime.segmentState && toolMode === 'spline-draw' && splineDrawKind === 'line'
+  useEffect(() => {
+    if (!fractureGuideDrawDocument || fractureGuideDrawing) return
+    setFractureGuideDrawDocument(undefined)
+    if (toolMode === 'spline-draw') {
+      setSplineDrawKind(null)
+      setToolMode('select')
+    }
+  }, [fractureGuideDrawDocument, fractureGuideDrawing, toolMode, setToolMode])
   const arrayAuthoring = useArrayAuthoring({ editor, scene, timeMs: currentTimeMs,
     selectedLayerIds, selectedLayerId, onSelectLayers: selectArrayRoots })
 
@@ -794,12 +909,42 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
     warning: message => { if (message) toast.warning('Add Spline', { detail: message }) } })
   const shapeCreation = useShapeCreationTool({ toolMode, setToolMode, onSelect: selectLayer,
     documentSignal: editor.getDocumentSignal(), getScene: editor.getScene })
+  const [bonePlacement, setBonePlacement] = useState<{ meshId?: string; document: AbortSignal; timeMs: number }>()
+  const cancelBonePlacement = useCallback(() => {
+    setBonePlacement(undefined)
+    setToolMode(previous => previous === 'bone-draw' ? 'select' : previous)
+  }, [setToolMode])
+  useEffect(() => {
+    if (bonePlacement && (toolMode !== 'bone-draw' || bonePlacement.document !== editor.getDocumentSignal() ||
+      bonePlacement.timeMs !== currentTimeMs || manualPreview || isPlaying || runtime.segmentState ||
+      editor.viewportProjection === 'perspective')) cancelBonePlacement()
+  }, [bonePlacement, toolMode, editor.getDocumentSignal, editor.viewportProjection, currentTimeMs,
+    manualPreview, isPlaying, runtime.segmentState, cancelBonePlacement])
+  const getBonePlacement = (choice: BoneDraftChoice) => {
+    const current = editor.getScene()
+    if (!bonePlacement || bonePlacement.document.aborted || editor.isTransactionActive()) throw new Error('Finish the current edit before creating bones.')
+    const mesh = current.layers.find(layer => layer.id === choice.bindMeshId)
+    return { current, options: { ...choice, parentId: mesh?.parentId, timeMs: currentTimeMs, frame: frame.overrides } }
+  }
+  const commitBonePlacement = (choice: BoneDraftChoice) => {
+    const { current, options } = getBonePlacement(choice)
+    const plan = prepareBoneChain(current, options)
+    dispatchCommand(plan.command)
+    cancelBonePlacement()
+    selectLayer(choice.bindMeshId ?? plan.upperId)
+    if (choice.bindMeshId) dock.dispatchRestorePanel('geometryEdit', 'properties')
+  }
   useEffect(() => {
     if (manualPreview || runtime.segmentState || isPlaying) shapeCreation.close()
   }, [manualPreview, runtime.segmentState, isPlaying, shapeCreation.close])
 
   /** Reveal the existing dock tab, respecting a user's moved/collapsed layout. */
-  const openSplineTools = useCallback(() => dock.dispatchRestorePanel('geometryEdit', 'properties'), [dock.dispatchRestorePanel])
+  const selectModifierRow = modifierSession.setSelected
+  const openSplineTools = useCallback(() => {
+    selectModifierRow('source')
+    setQuickStackTarget(undefined)
+    dock.dispatchRestorePanel('geometryEdit', 'properties')
+  }, [dock.dispatchRestorePanel, selectModifierRow])
   const editBooleanOperation = (id: string) => { booleanPreview.openOperation(id); openSplineTools() }
   /** A list context command may target a not-yet-selected spline. Defer mode
    * entry until its controller has adopted that layer; never enter on the old
@@ -829,10 +974,6 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
     if (!layer || !['spline', 'mesh2d'].includes(layer.type) || layer.locked || layer.hidden || layer.frozen || layer.instanceOf) return
     setToolMode('select'); geometryEdit.enter(mode); openSplineTools()
   }, [isPlaying, manualPreview, detail.session, editor, selectedLayerIds.size, selectedLayerId, setToolMode, geometryEdit.enter, openSplineTools])
-  useEffect(() => {
-    if (selectedLayer?.spline && !isPlaying && !manualPreview && !detail.session) openSplineTools()
-  }, [selectedLayer?.id, splineEdit.active, isPlaying, manualPreview, !!detail.session, openSplineTools])
-
   // External edits, undo and document replacement can remove selected layers.
   // Keep surviving members instead of clearing the whole selection.
   useEffect(() => {
@@ -1005,13 +1146,56 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   /** Arm a captured target intent without source writes. Add in edit appends;
    * Continue additionally pins one endpoint. Selection changes cannot redirect
    * an in-progress gesture into a different spline. */
-  const armSplineDrawing = useCallback((kind: SplinePrimitiveKind, targetId: string | null, endpointId?: string) => {
+  const armSplineDrawing = useCallback((kind: SplinePrimitiveKind, targetId: string | null, endpointId?: string, purpose?: 'fractureGuide') => {
     if (editor.isTransactionActive()) return
     shapeCreation.close(); setManualPreview(false); runtime.stopSegment(); handlePause()
     setSplineDrawTargetId(targetId); setSplineContinuationPointId(endpointId ?? null)
+    setFractureGuideDrawDocument(purpose === 'fractureGuide' ? editor.getDocumentSignal() : undefined)
     setSplineDrawKind(kind); setToolMode('spline-draw')
-    if (kind === 'line') openSplineTools()
-  }, [editor.isTransactionActive, shapeCreation.close, runtime.stopSegment, handlePause, setToolMode, openSplineTools])
+    if (kind === 'line' && !purpose) openSplineTools()
+  }, [editor.isTransactionActive, editor.getDocumentSignal, shapeCreation.close, runtime.stopSegment, handlePause, setToolMode, openSplineTools])
+
+  /** Both completion and explicit cancellation disarm the viewport draft. */
+  const stopSplineDrawing = () => {
+    setSplineDrawKind(null); setToolMode('select'); setSplineDrawTargetId(null); setSplineContinuationPointId(null)
+    setFractureGuideDrawDocument(undefined)
+  }
+
+  /** Reuse the normal native Line gesture and commit its new guide directly
+   * into Destruction. Existing layer selection and dock focus stay intact. */
+  const drawFractureSplineGuide = () => {
+    if (!destruction.canEdit || runtime.segmentState || editor.isTransactionActive()) return
+    arrayAuthoring.close(); setPathPickMode(null); cancelBonePlacement()
+    setHelperPlacementRequest(undefined); setPanMode(false); setMotionKeyEditing(false)
+    geometryEdit.exit()
+    armSplineDrawing('line', null, undefined, 'fractureGuide')
+  }
+
+  /** Arm the common helper tool. An initiating dock can bind the exact
+   * successfully authored Point without replacing itself with Helpers. */
+  const armViewportHelperPlacement = useCallback((kind: HelperPlacementRequest['kind'],
+    options: Omit<HelperPlacementRequest, 'kind' | 'document'> = {}) => {
+    if (editor.isTransactionActive()) return
+    if (editor.viewportProjection === 'perspective') {
+      toast.warning('Switch to Flat 2D to place a viewport helper')
+      return
+    }
+    arrayAuthoring.close(); setPathPickMode(null); cancelBonePlacement()
+    shapeCreation.close()
+    setManualPreview(false); runtime.stopSegment(); handlePause()
+    setToolMode('select'); setPanMode(false); setMotionKeyEditing(false)
+    setSplineDrawKind(null); setSplineDrawTargetId(null); setSplineContinuationPointId(null)
+    geometryEdit.exit()
+    if (!options.onPlaced && !options.onCapture) dock.dispatchRestorePanel('viewportHelpers', 'properties')
+    setHelperPlacementRequest({ kind, document: editor.getDocumentSignal(), ...options })
+  }, [editor.isTransactionActive, editor.viewportProjection, editor.getDocumentSignal, arrayAuthoring.close,
+    cancelBonePlacement, shapeCreation.close, runtime.stopSegment, handlePause, setToolMode, setPanMode,
+    geometryEdit.exit, dock.dispatchRestorePanel])
+  const ropeAuthoring = useRopeViewportAuthoring(editor, armViewportHelperPlacement, selectLayer, currentTimeMs)
+  const selectedRopePhysics = scene.physics?.world?.ropes?.some(rope => rope.layerId === selectedLayerId)
+  const selectedClothPhysics = scene.physics?.world?.cloths?.some(cloth => cloth.layerId === selectedLayerId)
+  const selectedLiquidPhysics = scene.physics?.world?.fluids?.some(fluid => fluid.layerId === selectedLayerId)
+  const selectedSmokePhysics = scene.physics?.world?.gases?.some(gas => gas.layerId === selectedLayerId)
 
   // ── Layer commands ───────────────────────────────────────────────────────
   /** Activate native creation from registry defaults, or use the layer's
@@ -1021,8 +1205,29 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   const addLayer = useCallback((kind: string, origin?: { x: number; y: number }) => {
     if (editor.isTransactionActive()) return
     if (kind === 'empty3dScene') { void importAnyFile(createEmptyModelFile()); return }
+    const helperKind = helperKindForAddItem(kind)
+    if (helperKind) { armViewportHelperPlacement(helperKind); return }
     arrayAuthoring.close()
     setPathPickMode(null)
+    if (kind === 'bone2d') {
+      if (editor.viewportProjection === 'perspective') {
+        toast.warning('Switch to Flat 2D to draw bones')
+        return
+      }
+      shapeCreation.close()
+      setManualPreview(false); runtime.stopSegment(); handlePause()
+      setPanMode(false); setMotionKeyEditing(false)
+      setSplineDrawKind(null); setSplineDrawTargetId(null); setSplineContinuationPointId(null)
+      geometryEdit.exit()
+      setSkinPaint(null)
+      setBonePlacement({ meshId: selectedLayer?.mesh2d && !selectedLayer.mesh2d.skin && !selectedLayer.mesh2d.deformation
+        && !selectedLayer.locked && !selectedLayer.instanceOf ? selectedLayer.id : undefined,
+      document: editor.getDocumentSignal(), timeMs: currentTimeMs })
+      setToolMode('bone-draw')
+      return
+    }
+    cancelBonePlacement()
+    setHelperPlacementRequest(undefined)
     // BL-73 — Spline primitives are mouse-drawn, not instantly placed. Clicking
     // one enters draw mode; the canvas handles the create/append gesture.
     const splineKind = SPLINE_MENU_TO_KIND[kind]
@@ -1056,8 +1261,10 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
     if (kind === 'bezierPath' || kind === 'motionPath') {
       setToolMode('pen')
     }
-  }, [dispatchCommand, selectLayer, editor.isTransactionActive, arrayAuthoring.close, handlePause,
-    shapeCreation.choose, shapeCreation.close, runtime.stopSegment, importAnyFile])
+  }, [dispatchCommand, selectLayer, editor.isTransactionActive, editor.viewportProjection, editor.getDocumentSignal,
+    arrayAuthoring.close, handlePause, setPanMode, setToolMode, geometryEdit.exit, armViewportHelperPlacement,
+    shapeCreation.choose, shapeCreation.close, runtime.stopSegment, importAnyFile, armSplineDrawing,
+    selectedLayer, currentTimeMs, cancelBonePlacement])
 
   // BL-73 Sprint 6 — Convert a text layer into editable spline glyph outlines.
   // Async: lazily fetches + parses the font (opentype.js) before building the
@@ -1469,16 +1676,17 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
     }
   }, [scene.layers, selectedLayerIds, dispatchCommand])
 
-  // Snapshot any animatable properties that changed between prev → next.
-  // Called after a Layer property mutation when auto-key is active.
+  /** Snapshot changed quick-appearance values while Auto or playing REC is active. */
   const autoKeyChangedProps = useCallback((prev: Layer, next: Layer) => {
-    if (!selectedTlId) return
+    if (!selectedTlId || !isAutoKeyActive()) return
     const candidates: string[] = [
       'opacity',
       'transform.x', 'transform.y',
       'transform.scaleX', 'transform.scaleY',
       'transform.rotationDeg',
       'text.fontSize', 'text.letterSpacing', 'text.lineHeight',
+      'style.fill.opacity', 'style.stroke.opacity',
+      'effects.blur', 'effects.brightness', 'effects.contrast', 'effects.saturate',
     ]
     const changed = candidates.filter((p) => {
       const a = readNumber(prev, p), b = readNumber(next, p)
@@ -1486,43 +1694,29 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
     })
     if (changed.length === 0) return
 
-    // Auto/REC mode keys every changed property. Manual mode keys ONLY the
-    // properties that already have a keyframe: a keyframed value is what the
-    // canvas renders, so without re-keying it the layer snaps back to its
-    // keyframed position on mouse-up. Properties with no track stay a plain
-    // base-value edit — manual mode still never CREATES new keyframes.
-    let toKey = changed
-    if (!isAutoKeyActive()) {
-      const tl = scene.timelines.find((t) => t.id === selectedTlId)
-      if (!tl) return
-      toKey = changed.filter((p) =>
-        tl.tracks.some((t) => t.target === `layers.${next.id}.${p}` && t.keyframes.length > 0),
-      )
-    }
-    if (toKey.length === 0) return
-    dispatchCommand(makeKeyframeLayerSnapshotCmd(selectedTlId, next, timelineAuthoring.localTimeMs, toKey))
-  }, [selectedTlId, timelineAuthoring.localTimeMs, dispatchCommand, isAutoKeyActive, scene.timelines])
+    dispatchCommand(makeKeyframeLayerSnapshotCmd(selectedTlId, next, timelineAuthoring.localTimeMs, changed))
+  }, [selectedTlId, timelineAuthoring.localTimeMs, dispatchCommand, isAutoKeyActive])
 
   const viewportKeyTimeMs = selectedTlId ? timelineAuthoring.localTimeMs : currentTimeMs
-  const recordingViewport = timelineSettings.autoKeyMode === 'record' && isPlaying && !manualPreview && !runtime.segmentState
+  const viewportRecordArmed = timelineSettings.autoKeyMode === 'record'
+  const recordingViewport = viewportRecordArmed && isPlaying && !manualPreview && !runtime.segmentState
 
-  /** Compose viewport keys with its source-layer commands in one transaction.
-   * Read the synchronous current scene so a fast final pointer sample never
-   * keys a stale React render; unchanged animated channels remain untouched. */
-  const viewportKeyCommands = useCallback((changes: readonly ViewportLayerChange[]) =>
-    buildViewportKeyframeCommands(editor.getScene(), changes, {
-      timelineId: selectedTlId,
-      timeMs: recordingViewport ? getCurrentTimeMs() : viewportKeyTimeMs,
-      timeBasis: recordingViewport && !activeKeyRange ? 'globalPlayback' : 'local',
-      autoKeyframe: isAutoKeyActive(),
-    }), [editor.getScene, selectedTlId, viewportKeyTimeMs, recordingViewport, getCurrentTimeMs, activeKeyRange, isAutoKeyActive])
+  /** Author viewport gestures against their immutable start source. Recording
+   * samples are already in the selected timeline's frame clock. */
+  const planViewportTransform = useCallback<PlanViewportTransform>((source, changes, recording) =>
+    buildViewportTransformCommands(source, changes, {
+      timelineId: selectedTlId, timeMs: viewportKeyTimeMs, timeBasis: 'local',
+      autoKeyframe: isAutoKeyActive(), manualPositionOffset: true,
+    }, recording), [selectedTlId, viewportKeyTimeMs, isAutoKeyActive])
 
   const [quickStackTarget, setQuickStackTarget] = useState<{ layerId: string; kind: 'effect' | 'geometry'; id: string }>()
-  const activeQuickStackTarget = quickStackTarget?.layerId === selectedLayerId &&
+  const uvQuickTarget = useMemo(() => meshUVEditId && selectedLayerId
+    ? { layerId: selectedLayerId, kind: 'geometry' as const, id: meshUVEditId } : undefined, [meshUVEditId, selectedLayerId])
+  const activeQuickStackTarget = uvQuickTarget ?? (quickStackTarget?.layerId === selectedLayerId &&
     (quickStackTarget.kind === 'effect'
       ? selectedLayer?.effectsChain?.some(row => row.id === quickStackTarget.id)
       : selectedLayer?.modifierStack?.modifiers.some(row => row.id === quickStackTarget.id))
-    ? quickStackTarget : undefined
+    ? quickStackTarget : undefined)
   useEffect(() => {
     setQuickStackTarget(previous => previous?.layerId === selectedLayerId ? previous : undefined)
   }, [selectedLayerId])
@@ -1550,7 +1744,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
     if (!editLayerEffect(layerId, { kind: 'add', id, type })) return
     selectLayer(layerId)
     setQuickStackTarget({ layerId, kind: 'effect', id })
-    dock.dispatchRestorePanel('geometryModifiers', 'properties')
+    dock.dispatchRestorePanel('geometryEdit', 'properties')
   }, [editLayerEffect, selectLayer, dock.dispatchRestorePanel])
 
   const updateLayer = useCallback((next: Layer) => {
@@ -1630,16 +1824,9 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   // ── Shared viewport precision settings; the main Snap menu owns the UI. ──
   const snap = useSnapSettings({ persistEnabled: desktop })
 
-  // ── Manual preview-mode toggle (so user can test draggable / tappable
-  //    layers without setting up segments / clicking the Preview tab) ──────
-  // BL-80 — raster image export dialog visibility.
-  const [showRasterExport, setShowRasterExport] = useState(false)
-  // BL-84 — SVG (vector) export dialog visibility.
-  const [showSvgExport, setShowSvgExport] = useState(false)
-  // BL-83 — image sequence (ZIP) export dialog visibility.
-  const [showSequenceExport, setShowSequenceExport] = useState(false)
-  const [showRenderSettings, setShowRenderSettings] = useState(false)
-  const [lottieExportFormat,setLottieExportFormat]=useState<EditableAnimationExportFormat|null>(null)
+  const [webExportFormat, setWebExportFormat] = useState<CompositionExportFormat | null>(null)
+  const [desktopExportDocument, setDesktopExportDocument] = useState<AbortSignal | null>(null)
+  const closeDesktopExport = useCallback(() => setDesktopExportDocument(null), [])
 
   // Save the live bookmark alongside existing scene history. Scrubbing,
   // playback, and render/export continue to use their normal time owners.
@@ -1647,7 +1834,8 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   const getProjectHistoryForSave = useCallback(() => desktop || editor.getCommittedHistory().workspace2D
     ? editor.recordProject2DPlayhead(readProjectPlayhead()) : editor.getCommittedHistory(),
   [desktop, editor.getCommittedHistory, editor.recordProject2DPlayhead, readProjectPlayhead])
-  const {saveSceneJson,copySceneJson,exportSceneHtml,exportRuntimeJson,exportWebPlayerJson}=useSceneOutputActions(editor.committedScene,importDocument,getProjectHistoryForSave)
+  const sceneOutput = useSceneOutputActions(editor.committedScene, importDocument, getProjectHistoryForSave)
+  const { saveSceneJson, copySceneJson, exportSceneHtml, exportRuntimeJson, exportWebPlayerJson } = sceneOutput
 
   /** Replace the current scene through the shared history and identity boundary. */
   const adoptProjectScene = useCallback((parsed: ChronoScene, id?: string, target?: ProjectOpenTarget) => {
@@ -1840,7 +2028,8 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
     try {
       const command = buildViewportNudgeCommand(editor.getScene(), ids, { x: dx, y: dy }, {
         inspectionProjection:editor.viewportProjection,
-        timelineId: selectedTlId, timeMs: viewportKeyTimeMs, timeBasis: 'local', autoKeyframe: isAutoKeyActive(), overrides: frame.overrides,
+        timelineId: selectedTlId, timeMs: viewportKeyTimeMs, timeBasis: 'local',
+        autoKeyframe: isAutoKeyActive(), manualPositionOffset: true, overrides: frame.overrides,
       })
       if (command) dispatchCommand(command)
     } catch (error) {
@@ -1863,9 +2052,11 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
     onStepForward: (frames) => handleSeek(Math.min(maxDuration, currentTimeMs + (frames * 1000) / frameRate)),
     onNudgeSelected: nudgeSelected,
     onGeometryEditMode: enterGeometryEditLevel,
+    onMeshGeometryEditMode: selectedLayer?.type === 'mesh2d' ? enterGeometryEditLevel : undefined,
     onClearSelection: () => {
       // An armed/active authoring tool consumes the first Escape itself.
-      if (shapeCreation.kind || toolMode === 'pen' || toolMode === 'spline-draw' || pathPickMode || motionKeyEditing || arrayAuthoring.active || fullscreenCanvas) return
+      if (shapeCreation.kind || toolMode === 'pen' || toolMode === 'spline-draw' || toolMode === 'bone-draw' || pathPickMode || motionKeyEditing || arrayAuthoring.active || fullscreenCanvas) return
+      if (activeMeshTexture && toolMode === 'texture') { exitMeshTexture(); return }
       if (geometryEdit.active) { exitGeometryEditLevel(); return }
       selectLayer(null); setSelectedKfIds(new Set())
     },
@@ -1917,8 +2108,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
       { id: 'canvas',         title: 'Canvas',         render: () => null },
       { id: 'stateMachine',   title: 'State Machine',  render: () => null },
       { id: 'properties',     title: 'Properties',     render: () => null },
-      { id: 'geometryEdit', title: 'Edit', render: () => null },
-      { id: 'geometryModifiers', title: 'Modifiers', render: () => null },
+      { id: 'geometryEdit', title: 'Edit & Modifiers', render: () => null },
       { id: 'layerEffects', title: 'Effects', render: () => null },
       { id: 'motionKeys', title: 'Motion Keys', render: () => null },
       { id: 'viewportHelpers', title: 'Viewport Helpers', render: () => null },
@@ -1936,6 +2126,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
       { id: 'assets',         title: 'Assets',         render: () => null },
       { id: 'particles',      title: 'Particle',       render: () => null },
       { id: 'physicsSimulations', title: 'Physics',    render: () => null },
+      { id: 'destruction', title: 'Destruction', render: () => null },
       { id: 'jobsBake',       title: 'Jobs & Bake',    render: () => null },
       { id: 'scriptConsole',  title: 'Script',         render: () => null },
       { id: 'resourceMonitor', title: 'Resources & Performance', render: () => null },
@@ -1956,13 +2147,13 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
     onOpenSceneJson: openSceneJson,
     onSaveSceneJson: saveSceneJson,
     onExportRuntime: exportRuntimeJson,
-    onExportLottie: () => setLottieExportFormat('json'),
-    onExportDotLottie: () => setLottieExportFormat('package'),
-    onExportAfterEffects: () => setLottieExportFormat('after-effects'),
-    onExportImage: () => setShowRasterExport(true),
-    onExportSvg: () => setShowSvgExport(true),
-    onExportSequence: () => setShowSequenceExport(true),
-    onRender: () => setShowRenderSettings(true),
+    onExportLottie: () => setWebExportFormat('lottie'),
+    onExportDotLottie: () => setWebExportFormat('dotlottie'),
+    onExportAfterEffects: () => setWebExportFormat('after-effects'),
+    onExportImage: () => setWebExportFormat('image'),
+    onExportSvg: () => setWebExportFormat('svg'),
+    onExportSequence: () => setWebExportFormat('sequence'),
+    onRender: () => setWebExportFormat('render'),
     onExportHtml: exportSceneHtml,
     onExportWebPlayer: exportWebPlayerJson,
     onCopySceneJson: copySceneJson,
@@ -1975,6 +2166,18 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
     dockLayout: dock.layout,
     onRestorePanel: dock.dispatchRestorePanel,
   }
+  const projectFile: ProjectMenuProps = {
+    sessionInfo: { id: sessionIdentity.id, undo: editor.committedHistory.past.length, redo: editor.committedHistory.future.length },
+    mounted: fileVersioning.mounted, state: fileVersioning.state, directoryName: fileVersioning.directoryName,
+    lastSavedAt: fileVersioning.lastSavedAt, snapshotCount: fileVersioning.snapshotCount, isSupported: fileVersioning.isSupported,
+    onPickDirectory: fileVersioning.pickDirectory, onSaveSnapshot: fileVersioning.saveSnapshotNow,
+    onSaveSceneJson: saveSceneJson, onCopySceneJson: copySceneJson, onInspectJson: () => setShowJson(true),
+    exports: fileMenuProps,
+  }
+  const exportForm = (format: CompositionExportFormat, onClose: () => void) =>
+    <CompositionExportForm key={format} format={format} scene={scene} committedScene={editor.committedScene}
+      assets={assetCache} timeMs={currentTimeMs} selectedTimelineId={selectedTlId ?? undefined}
+      documentSignal={importDocument} output={sceneOutput} onClose={onClose} />
 
   const viewportTools: ToolGroupProps = {
     mode: toolMode, transformSpace, onTransformSpaceChange: setTransformSpace, onChange: changeToolMode,
@@ -2211,7 +2414,8 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
         name={detail.session?.layer.name ?? scene.composition.id} onChange={changeDesktopWorkspace}
         project={projects.project?.name} projectDirty={projects.dirty} onShowProject={revealProjectTree} onShowViewports={graphicsOpen && !detail.session ? showGraphicsGallery : undefined}
         status={<LocalRecoveryStatus status={recovery} sessionId={sessionIdentity.id} history={editor.committedHistory} budget={editor.historyBudget} />}
-        menu={{ file: fileMenuProps, detailOpen: !!detail.session || textureEditing, modelDetail: !!detail.session?.animation, compositionOpen: graphicsOpen,
+        menu={{ file: fileMenuProps, projectFile, onOpenExport: () => setDesktopExportDocument(importDocument),
+          detailOpen: !!detail.session || textureEditing, modelDetail: !!detail.session?.animation, compositionOpen: graphicsOpen,
           importItems: desktopMode === '3d' && !editing2d
             ? [editorMenuAction('3D Model or Scene…', () => void importDesktopScene(), projectSceneCommandsBlocked || modelTransferBusy)] : [],
           viewportLabel: editing2d ? '2D Graphics' : '3D Modeling',
@@ -2313,28 +2517,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
 
         {/* File versioning: choose folder + auto-save + timestamped snapshots */}
         <div className="ml-auto shrink-0 2xl:ml-0">{!desktop && <LocalRecoveryStatus status={recovery} sessionId={sessionIdentity.id} history={editor.committedHistory} budget={editor.historyBudget} />}</div>
-        <ProjectMenu
-          sessionInfo={{id:sessionIdentity.id,undo:editor.committedHistory.past.length,redo:editor.committedHistory.future.length}}
-          mounted={fileVersioning.mounted}
-          state={fileVersioning.state}
-          directoryName={fileVersioning.directoryName}
-          lastSavedAt={fileVersioning.lastSavedAt}
-          snapshotCount={fileVersioning.snapshotCount}
-          isSupported={fileVersioning.isSupported}
-          onPickDirectory={fileVersioning.pickDirectory}
-          onSaveSnapshot={fileVersioning.saveSnapshotNow}
-          onSaveSceneJson={saveSceneJson}
-          onCopySceneJson={copySceneJson}
-          onInspectJson={() => setShowJson(true)}
-          exports={{ onExportRuntime: exportRuntimeJson, onExportImage: () => setShowRasterExport(true),
-            onExportLottie: () => setLottieExportFormat('json'),
-            onExportDotLottie: () => setLottieExportFormat('package'),
-            onExportAfterEffects: () => setLottieExportFormat('after-effects'),
-            onExportSvg: () => setShowSvgExport(true),
-            onExportSequence: () => setShowSequenceExport(true),
-            onRender: () => setShowRenderSettings(true),
-            onExportHtml: exportSceneHtml, onExportWebPlayer: exportWebPlayerJson }}
-        />
+        {!desktop && <ProjectMenu {...projectFile} />}
 
         <InteractivePreviewButton layers={scene.layers} active={manualPreview}
           onToggle={() => { if (!editor.isTransactionActive()) setManualPreview(value => !value) }} />
@@ -2353,22 +2536,30 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
             style={{ visibility: hideMainDock ? 'hidden' : undefined }}>
           {!fullscreenCanvas && <DockOuterEdges containerRef={dockContainerRef} />}
           {(() => {
-            const renderGeometryPanel = (view?: 'tools' | 'modifiers') => <SplineToolsPanel contained booleanPreview={booleanPreview} showBooleanPreview={!splineEdit.active || booleanPreview.active}
-                  lineDrawing={toolMode === 'spline-draw' && splineDrawKind === 'line' ? { autoClose: splineDrawingPreferences.autoClose, onAutoClose: splineDrawingPreferences.setAutoClose } : undefined}>
+            const renderGeometryPanel = () => <SplineToolsPanel contained booleanPreview={booleanPreview} showBooleanPreview={!splineEdit.active || booleanPreview.active}
+                  lineDrawing={toolMode === 'spline-draw' && splineDrawKind === 'line' && !fractureGuideDrawing ? { autoClose: splineDrawingPreferences.autoClose, onAutoClose: splineDrawingPreferences.setAutoClose, onCancel: stopSplineDrawing } : undefined}>
                 <NumericPropertyProvider scene={scene} layerId={selectedLayerId ?? undefined} dispatch={dispatchCommand} getScene={editor.getScene}
-                  isTransactionActive={editor.isTransactionActive} timeMs={currentTimeMs} timelineId={selectedTlId ?? undefined} frame={frame} externalTime={expressionAuthoringClock}>
-                <GeometryEditPanel onEditMeshTexture={openProjectTexture} quickSelection={activeQuickStackTarget} onEditEffect={editLayerEffect}
+                  isTransactionActive={editor.isTransactionActive} timeMs={currentTimeMs} timelineId={selectedTlId ?? undefined} frame={frame}
+                  externalTime={expressionAuthoringClock} keyTimeMs={timelineAuthoring.localTimeMs} seekKeyTime={seekAuthoring} poseDraft={activeUVDraft}>
+                <GeometryEditPanel surfaceMaskController={surfaceMask} onEditMeshTexture={openProjectTexture} quickSelection={activeQuickStackTarget} onEditEffect={editLayerEffect}
+                  modifierSession={modifierSession}
+                  meshUVEditId={meshUVEditId} onToggleMeshUV={id => {
+                    if (meshUVEditId === id) { changeToolMode('select'); return }
+                    beginMeshTexture(id)
+                  }}
+                  onOpenProperties={() => dock.dispatchRestorePanel('properties')}
                   onQuickSelect={selection => setQuickStackTarget(selection && selectedLayerId ? { ...selection, layerId: selectedLayerId } : undefined)}
-                  view={view} onModifierPreview={view === 'modifiers' ? setModifierPreview : undefined} key={selectedLayerId ?? 'none'} layer={selectedLayer} selectedPointId={splineEdit.mode === 'point' ? splineEdit.ids[0] ?? null : null}
+                  view="combined" onShowSource={() => { if (!geometryEdit.active) enterGeometryEditLevel('point') }} key={selectedLayerId ?? 'none'} layer={selectedLayer} selectedPointId={splineEdit.mode === 'point' ? splineEdit.ids[0] ?? null : null}
                   editMode={geometryEdit} viewportProjection={editor.viewportProjection} spatialTimelineId={selectedTlId??undefined}
                   spatialKeyTimeMs={expressionAuthoringClock?.timelineId===selectedTlId?expressionAuthoringClock.localTimeMs:currentTimeMs}
                   onSelectSpatialVertices={ids=>{if(selectedLayer?.mesh2d)setMeshSelection({layerId:selectedLayer.id,mode:'point',ids,topologyHash:selectedLayer.mesh2d.geometry.topology.topologyHash,modifierId:null,selected:ids.length,vertices:selectedLayer.mesh2d.geometry.topology.vertexIds.length,edges:0,faces:0,quads:0})}}
                   skinPaint={skinPaint} onSkinPaint={setSkinPaint}
-                  meshSelection={meshSelection} pivot={editPivot} setPivot={setEditPivot} componentFrame={transformSpace} editTime={currentTimeMs} editOverrides={frame.overrides}
+                  meshSelection={meshSelection} meshEditTools={meshEditTools} onMeshEditToolsChange={changeMeshEditTools} pivot={editPivot} setPivot={setEditPivot} componentFrame={transformSpace} editTime={currentTimeMs} editOverrides={frame.overrides}
                   onSplineSourceBaked={id => splineEdit.focusResult({ layerId: id, mode: 'object' })}
                   selectedIds={Array.from(isolatedSelectedIds)} conversionDisabled={isPlaying || manualPreview || !!detail.session}
                   splineModeControls={<SplineModeControls controller={splineEdit} editActive={geometryEdit.active} onExit={exitGeometryEditLevel}
                     disabled={modifierOutputReadOnly(selectedLayer) || isPlaying || manualPreview || !!detail.session || !!selectedLayer?.locked || !!selectedLayer?.hidden || !!selectedLayer?.frozen || !!selectedLayer?.instanceOf} />}
+                  selectedSegmentIds={splineEdit.mode === 'edge' ? splineEdit.bank.edge : []}
                   selectedPointIds={splineEdit.mode === 'point' ? splineEdit.bank.point : []}
                   selectedObjectIds={splineEdit.mode === 'object' ? splineEdit.bank.object : []}
                   selectedContourIds={splineEdit.mode === 'object' ? Array.from(new Set(splineEdit.bank.object.flatMap(id => selectedLayer?.spline?.subShapes[id]?.contourIds ?? []))) : []}
@@ -2376,13 +2567,13 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
                   isTransactionActive={editor.isTransactionActive} dispatchCommand={dispatchCommand}
                   onSelectLayer={id => selectLayer(id)} onClearPoint={splineEdit.clear} onLayerChange={updateLayer}
                   splineSourceSettings={selectedLayer?.spline && !selectedLayer.booleanResultFor && splineEdit.layerId === selectedLayer.id ? (
-                    <SplineEditInspector pivot={editPivot} setPivot={setEditPivot} componentFrame={transformSpace} tangentClipboard={splineTangentClipboard} modeControls={false} layer={selectedLayer} controller={splineEdit} getScene={editor.getScene} dispatchCommand={dispatchCommand}
+                    <SplineEditInspector pivot={editPivot} setPivot={setEditPivot} componentFrame={transformSpace} tangentClipboard={splineTangentClipboard} modeControls={false} showOutlineCollapse={false} layer={selectedLayer} controller={splineEdit} getScene={editor.getScene} dispatchCommand={dispatchCommand}
                           outline={splineOutline} band={splineBand}
                           chamfer={splineChamfer}
-                          fillet={splineFillet}
-                          overrides={frame.overrides} disabled={isPlaying || manualPreview || !!detail.session}
+                          fillet={splineFillet} pointAuthoring={splinePointAuthoring}
+                          overrides={splineInspectorOverrides} disabled={isPlaying || manualPreview || !!detail.session}
                           timeMs={currentTimeMs} onSelectLayer={selectLayer} isTransactionActive={editor.isTransactionActive}
-                          drawingLine={toolMode === 'spline-draw' && splineDrawKind === 'line'} autoClose={splineDrawingPreferences.autoClose} onAutoClose={splineDrawingPreferences.setAutoClose}
+                          drawingLine={toolMode === 'spline-draw' && splineDrawKind === 'line' && !fractureGuideDrawing} autoClose={splineDrawingPreferences.autoClose} onAutoClose={splineDrawingPreferences.setAutoClose}
                           onBeginAttach={() => { setSplineDrawKind(null); setSplineDrawTargetId(null); setSplineContinuationPointId(null); setToolMode('select'); setPanMode(false) }}
                           onDraw={(kind, endpointId) => armSplineDrawing(kind, selectedLayer.id, endpointId)} />
                   ) : undefined} />
@@ -2409,7 +2600,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
                     isBooleanMember={id => !!booleanOwner(scene, id)}
                     onIsolateLayers={layerIsolation.enter}
                     onAdd={addLayer}
-                    activeAddKind={shapeCreation.kind}
+                    activeAddKind={toolMode === 'bone-draw' ? 'bone2d' : shapeCreation.kind}
                     getDocumentSignal={editor.getDocumentSignal}
                     onAddImage={addImageLayerFromFile}
                     onAddVideo={addVideoLayerFromFile}
@@ -2496,10 +2687,21 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
                     <LayerIsolationBar count={layerIsolation.roots.length} onExit={layerIsolation.exit} />
                     <div className="flex flex-1 min-h-0 min-w-0"><SceneCanvas showMotionPathByDefault={desktop && desktopMotionPath}
                     onMotionPathVisibilityChange={desktop ? updateDesktopMotionPath : undefined}
+                    splinePointAuthoring={splinePointAuthoring}
+                    meshUVModifierId={meshUVEditId} meshTextureEditing={!!activeMeshTexture}
+                    meshUVKeyframing={{ timelineId: selectedTlId, timeMs: viewportKeyTimeMs, timeBasis: 'local', autoKeyframe: isAutoKeyActive() }}
+                    meshUVDraft={activeUVDraft} onCommitMeshUVDraft={commitUVPose} onExitMeshTexture={exitMeshTexture}
+                    recordArmed={viewportRecordArmed}
                     recordDuringPlayback={recordingViewport}
+                    recordClock={recordingViewport ? {
+                      timelineId: selectedTlId, timeBasis: activeKeyRange ? 'local' : 'globalPlayback', getTimeMs: getCurrentTimeMs,
+                    } : undefined}
+                    manualTimelineId={!isAutoKeyActive() ? selectedTlId : undefined}
                     onQuickAppearanceChange={(quickAppearance || activeQuickStackTarget) && !hideMainDock && !welcome.isOpen ? updateLayer : undefined}
                     viewportHelpersHost={viewportHelpersHost}
-                    onAddEffect={addLayerEffect} onEditEffect={editLayerEffect} onEditMask={editLayerMask} quickStackTarget={activeQuickStackTarget}
+                    helperPlacementRequest={helperPlacementRequest} onHelperPlacementHandled={acknowledgeHelperPlacement}
+                    onAddEffect={addLayerEffect} onEditEffect={editLayerEffect}
+                    onEditMask={editLayerMask} quickStackTarget={activeQuickStackTarget}
                     onClearQuickStackTarget={() => setQuickStackTarget(undefined)}
                     arrayAuthoring={arrayAuthoring}
                     imageActions={desktop ? imageActions : undefined}
@@ -2542,11 +2744,22 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
                     shapePlacementLayer={shapeCreation.template}
                     shapePlacementHint={shapeCreation.hint}
                     onShapePlacementComplete={shapeCreation.complete}
+                    bonePlacement={toolMode === 'bone-draw' && bonePlacement
+                      ? { initialMeshId: bonePlacement.meshId, commit: commitBonePlacement, cancel: cancelBonePlacement,
+                        previewWeights: choice => { const { current, options } = getBonePlacement(choice); return previewBoneChainWeights(current, options) } } : undefined}
                     scene={scene} displayScene={layerIsolation.scene} modifierPreviewScene={isPlaying || manualPreview ? undefined : surfacePreviewScene}
                     pivotPicking={pivotPicking}
                     ikDiagnostics={frame.ikDiagnostics}
                     onRigDragPreview={frame.ikDiagnostics.size || rigDragOverrides.size ? setRigDragOverrides : undefined}
                     physicsOverlay={physicsViewportOverlay}
+                    destructionPreview={destruction.preview}
+                    destructionFragmentPickIds={destructionActive ? destruction.directFragmentIds : undefined}
+                    destructionSplineGuide={destruction.settings.splineGuide}
+                    destructionGuides={{
+                      guides: destruction.viewportGuides, selectedGuideId: destruction.selectedGuideId,
+                      onSelectGuide: destruction.selectGuide, onMoveCenter: destruction.moveGuideCenter,
+                      onChangeRadius: (id, radiusPx) => destruction.updateGuide(id, { radiusPx }),
+                    }}
                     onPhysicsBondSelect={bondId => setPhysicsViewportOverlay(previous => ({
                       ...previous,
                       selectedBondId: bondId,
@@ -2612,15 +2825,18 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
                     splineDrawKind={splineDrawKind}
                     splineAppendTargetId={splineDrawTargetId}
                     splineContinuationPointId={splineContinuationPointId}
-                    splineAutoClose={splineDrawingPreferences.autoClose}
+                    splineAutoClose={!fractureGuideDrawing && splineDrawingPreferences.autoClose}
+                    fractureGuideDrawing={fractureGuideDrawing}
+                    finishFractureGuideToken={finishFractureGuideToken}
                     onDrawSplineLine={(targetId, endpointId) => {
                       if (editor.isTransactionActive()) return
                       selectLayer(targetId)
                       armSplineDrawing('line', targetId, endpointId)
                     }}
                     onSplineDrawCommit={result => {
-                      setSplineDrawKind(null); setToolMode('select'); setSplineDrawTargetId(null); setSplineContinuationPointId(null)
-                      if (result) setPendingSplineResult(result)
+                      if (fractureGuideDrawing && result) destruction.bindSplineGuide(result.layerId)
+                      stopSplineDrawing()
+                      if (!fractureGuideDrawing && result) setPendingSplineResult(result)
                     }}
                     splineEdit={splineEdit}
                     geometryEditActive={geometryEdit.active}
@@ -2628,6 +2844,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
                     geometryEditMode={geometryEdit.mode}
                     onEnterGeometryEdit={enterGeometryEditLevel}
                     editPivot={editPivot} meshSelection={meshSelection} onMeshSelectionChange={setMeshSelection}
+                    meshEditTools={meshEditTools} onMeshEditToolsChange={changeMeshEditTools}
                     skinPaint={!isPlaying && skinPaint?.layerId === selectedLayerId ? skinPaint : null}
                     onOpenSplineTools={openSplineTools}
                     booleanPreview={booleanPreview.result}
@@ -2650,12 +2867,12 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
                     onToggleFullscreen={() => setFullscreenCanvas((v) => !v)}
                     onAfterLayerCommit={autoKeyChangedProps}
                     onAfterCloneDrag={rememberDuplicatePattern}
-                    buildLayerCommitCommands={viewportKeyCommands}
+                    planTransform={planViewportTransform}
                     ghostSettings={ghostSettings}
                     selectedTimeline={selectedTimelineForGhost}
                     selectedKeyframeIds={selectedKfIds}
                     onSelectKeyframes={setSelectedKfIds}
-                    onSeekKeyframe={handleSeek}
+                    onSeekKeyframe={seekAuthoring}
                     onMotionEditingChange={setMotionKeyEditing}
                     motionControlsHost={motionControlsHost}
                     onOpenMotionControls={() => dock.dispatchRestorePanel('motionKeys', 'properties')}
@@ -2783,6 +3000,8 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
                       </button>
                     </div>}
                     <PropertiesPanel
+                      viewportProjection={editor.viewportProjection}
+                      spatialEditsDisabled={isPlaying || manualPreview || !!detail.session}
                       surfaceMask={surfaceMask}
                       onPickSurfaceSource={(layerId, particle) => setSurfaceSourcePick({ layerId, particle, document: importDocument })}
                       pickedSurfaceSource={pickedSurfaceSource}
@@ -2833,8 +3052,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
                   </div>
                 ),
               },
-              { id: 'geometryEdit', title: 'Edit', render: () => renderGeometryPanel(desktop ? 'tools' : undefined) },
-              { id: 'geometryModifiers', title: 'Modifiers', render: () => renderGeometryPanel('modifiers') },
+              { id: 'geometryEdit', title: 'Edit & Modifiers', render: renderGeometryPanel },
               { id: 'layerEffects', title: 'Effects', render: () => <LayerEffectsPanel layer={selectedLayer} onAdd={addLayerEffect} /> },
               {
                 id: 'viewportHelpers', title: 'Viewport Helpers',
@@ -3006,6 +3224,13 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
               {
                 id: 'particles', title: 'Particle',
                 render: () => (
+                  <NumericPropertyProvider scene={scene} layerId={selectedLayerId ?? undefined}
+                    dispatch={dispatchCommand} getScene={editor.getScene} isTransactionActive={editor.isTransactionActive}
+                    timeMs={currentTimeMs} timelineId={selectedTlId ?? undefined} frame={frame}
+                    externalTime={expressionAuthoringClock} keyTimeMs={timelineAuthoring.localTimeMs}
+                    seekKeyTime={seekAuthoring} poseDraft={particleDraft.values}
+                    keyAuthoring={{ auto: isAutoKeyActive(), playing: isPlaying, hold: particleDraft.hold,
+                      blocked: manualPreview || !!runtime.segmentState || isPlaying && !isAutoKeyActive() }}>
                   <ParticlePanel
                     scene={scene}
                     selectedLayer={selectedLayer}
@@ -3017,6 +3242,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
                     onSeek={handleSeek}
                     onPause={handlePause}
                   />
+                  </NumericPropertyProvider>
                 ),
               },
               {
@@ -3029,10 +3255,67 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
                     currentTimeMs={currentTimeMs}
                     controller={physicsBake}
                     onOpenParticles={() => dock.dispatchRestorePanel('particles')}
+                    onEditWorld={edit => dispatchCommand(makeEditPhysicsWorldCmd(edit))}
                     viewportOverlay={physicsViewportOverlay}
                     onViewportOverlayChange={setPhysicsViewportOverlay}
+                    rope={{ resume: selectedRopePhysics || (!selectedClothPhysics && !!ropeBake.ropeId),
+                      panel: <PhysicsRopePanel scene={scene} selectedLayerId={selectedLayerId} disabled={!destruction.canEdit || !!runtime.segmentState}
+                        controller={ropeBake} onCreateWorld={() => dispatchCommand(makeEditPhysicsWorldCmd({ kind: 'create', timelineId: selectedTlId }))}
+                        onAddRope={ropeAuthoring.add} onUpdateRope={ropeAuthoring.update} onRemoveRope={ropeAuthoring.remove}
+                        onPickEndpoint={ropeAuthoring.pickEndpoint} /> }}
+                    cloth={{ resume: selectedClothPhysics || (!selectedRopePhysics && !!clothBake.targetId),
+                      panel: <PhysicsClothPanel scene={scene} selectedLayerId={selectedLayerId} disabled={!destruction.canEdit || !!runtime.segmentState}
+                        controller={clothBake} onCreateWorld={() => dispatchCommand(makeEditPhysicsWorldCmd({ kind: 'create', timelineId: selectedTlId }))}
+                        onAddCloth={layerId => dispatchCommand(makeAddPhysicsClothCmd(layerId))}
+                        onUpdateCloth={settings => dispatchCommand(makeUpdatePhysicsClothCmd(settings))}
+                        onRemoveCloth={id => dispatchCommand(makeRemovePhysicsClothCmd(id))}
+                        onSetPins={(id, preset) => dispatchCommand(makeSetPhysicsClothPinsCmd(id, preset))}
+                        onOpenMeshEdit={layerId => {
+                          if (selectedLayerId === layerId && selectedLayerIds.size === 1) enterGeometryEditLevel('point')
+                          else { selectLayer(layerId); openSplineTools() }
+                        }} /> }}
+                    liquid={{ resume: selectedLiquidPhysics || (!selectedRopePhysics && !selectedClothPhysics && !!liquidBake.targetId),
+                      panel: <PhysicsFluidPanel scene={scene} selectedLayerId={selectedLayerId} disabled={!destruction.canEdit || !!runtime.segmentState}
+                        controller={liquidBake} onEditWorld={edit => dispatchCommand(makeEditPhysicsWorldCmd(
+                          edit.kind === 'create' ? { ...edit, timelineId: selectedTlId } : edit))}
+                        onAddFluid={id => dispatchCommand(makeAddPhysicsFluidCmd(id))}
+                        onUpdateFluid={settings => dispatchCommand(makeUpdatePhysicsFluidCmd(settings))}
+                        onRemoveFluid={id => dispatchCommand(makeRemovePhysicsFluidCmd(id))} onUpdateLayer={updateLayer} /> }}
+                    smoke={{ resume: selectedSmokePhysics || (!selectedRopePhysics && !selectedClothPhysics && !selectedLiquidPhysics && !!smokeBake.targetId),
+                      panel: <PhysicsGasPanel scene={scene} selectedLayerId={selectedLayerId} disabled={!destruction.canEdit || !!runtime.segmentState}
+                        controller={smokeBake} onEditWorld={edit => dispatchCommand(makeEditPhysicsWorldCmd(
+                          edit.kind === 'create' ? { ...edit, timelineId: selectedTlId } : edit))}
+                        onAddGas={id => dispatchCommand(makeAddPhysicsGasCmd(id))}
+                        onUpdateGas={settings => dispatchCommand(makeUpdatePhysicsGasCmd(settings))}
+                        onRemoveGas={id => dispatchCommand(makeRemovePhysicsGasCmd(id))} onUpdateLayer={updateLayer} /> }}
                   />
                 ),
+              },
+              {
+                id: 'destruction', title: 'Destruction',
+                render: () => <DestructionPanel controller={destruction}
+                  resumePhysics={physicsBake.descriptor?.appliedFractureRequest?.documentSignal === editor.getDocumentSignal() && !!physicsBake.snapshot}
+                  physics={<AppliedFracturePhysics scene={scene} selectedLayerId={selectedLayerId} canEdit={destruction.canEdit}
+                    controller={physicsBake} onOpenPhysics={() => dock.dispatchRestorePanel('physicsSimulations')}
+                    viewportOverlay={physicsViewportOverlay} onViewportOverlayChange={setPhysicsViewportOverlay} />}
+                  onAddGuidePoint={ownerWindow => armViewportHelperPlacement('point', { ownerWindow,
+                    onPlaced: helper => destruction.addGuide(helper.id), canPlace: destruction.canPlaceGuidePoint })}
+                  onAddGlassCenter={ownerWindow => armViewportHelperPlacement('point', { ownerWindow,
+                    onPlaced: helper => destruction.bindGlassCenter(helper.id), canPlace: destruction.canPlaceGlassCenter })}
+                  splineGuideDrawing={fractureGuideDrawing} onDrawSplineGuide={drawFractureSplineGuide}
+                  onFinishSplineGuide={() => setFinishFractureGuideToken(previous => previous + 1)}
+                  onCancelSplineGuide={stopSplineDrawing}
+                  legacyBakes={<LegacyFractureBakes
+                  scene={scene}
+                  selectedLayerId={selectedLayerId}
+                  selectedTimelineId={selectedTlId}
+                  currentTimeMs={currentTimeMs}
+                  controller={physicsBake}
+                  onOpenParticles={() => dock.dispatchRestorePanel('particles')}
+                  onEditWorld={edit => dispatchCommand(makeEditPhysicsWorldCmd(edit))}
+                  viewportOverlay={physicsViewportOverlay}
+                  onViewportOverlayChange={setPhysicsViewportOverlay}
+                />} />,
               },
               {
                 id: 'jobsBake', title: 'Jobs & Bake',
@@ -3170,80 +3453,10 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
         onClose={() => setShowDesktopSettings(false)} />}
       {showHelp && <ShortcutHelpModal initialMode={detail.session?.animation ? '3d' : '2d'} onClose={() => setShowHelp(false)} />}
 
-      {/* ── BL-80 Raster image export (PNG / WEBP / JPEG) ─────────────── */}
-      {showRasterExport && (
-        <RasterExportDialog
-          scene={scene}
-          documentSignal={importDocument}
-          assets={assetCache}
-          timeMs={currentTimeMs}
-          onClose={() => setShowRasterExport(false)}
-          onExported={(filename, warnings) => {
-            if (warnings.length > 0) {
-              toast.success(`Exported ${filename}`, { detail: warnings.join(' ') })
-            } else {
-              toast.success(`Exported ${filename}`)
-            }
-          }}
-          onError={(message) => toast.error('Image export failed', { detail: message })}
-        />
-      )}
-
-      {/* ── BL-84 SVG (vector) export ─────────────────────────────────── */}
-      {showSvgExport && (
-        <SVGExportDialog
-          scene={scene}
-          documentSignal={importDocument}
-          timeMs={currentTimeMs}
-          onClose={() => setShowSvgExport(false)}
-          onExported={(filename, warnings) => {
-            if (warnings.length > 0) {
-              toast.success(`Exported ${filename}`, { detail: warnings.join(' ') })
-            } else {
-              toast.success(`Exported ${filename}`)
-            }
-          }}
-          onError={(message) => toast.error('SVG export failed', { detail: message })}
-        />
-      )}
-
-      {/* ── BL-83 Image sequence export (ZIP) ─────────────────────────── */}
-      {showSequenceExport && (
-        <SequenceExportDialog
-          scene={scene}
-          documentSignal={importDocument}
-          assets={assetCache}
-          onClose={() => setShowSequenceExport(false)}
-          onExported={(filename, frameCount, warnings) => {
-            const base = `Exported ${filename} (${frameCount} frames)`
-            if (warnings.length > 0) toast.success(base, { detail: warnings.join(' ') })
-            else toast.success(base)
-          }}
-          onError={(message) => toast.error('Sequence export failed', { detail: message })}
-        />
-      )}
-
-      {lottieExportFormat&&<LottieExportDialog scene={editor.committedScene} format={lottieExportFormat} selectedTimelineId={selectedTlId}
-        documentSignal={importDocument} onClose={()=>setLottieExportFormat(null)}
-        onExported={filename=>toast.success(`Exported ${filename}`)} />}
-
-      {showRenderSettings && (
-        <RenderSettingsDialog
-          scene={scene}
-          assets={assetCache}
-          currentTimeMs={currentTimeMs}
-          selectedTimelineId={selectedTlId}
-          documentSignal={importDocument}
-          onClose={() => setShowRenderSettings(false)}
-          onCompleted={(completion, warnings) => {
-            const message = completion.filename ? `Rendered ${completion.filename} (${completion.frameCount} frames)` : completion.backend === 'chorono'
-              ? `Opened ${completion.intent === 'still' ? 'current frame' : `${completion.frameCount}-frame video source`} in Chorono Render`
-              : `Rendered ${completion.filename ?? (completion.artifact === 'png' ? 'PNG' : 'PNG sequence')} with the built-in renderer`
-            toast.success(message, warnings.length ? { detail: warnings.join(' ') } : undefined)
-          }}
-          onError={(message) => toast.error('Render failed', { detail: message })}
-        />
-      )}
+      {webExportFormat && exportForm(webExportFormat, () => setWebExportFormat(null))}
+      {desktopExportDocument === importDocument && !importDocument.aborted && <DesktopExportDialog
+        documentSignal={importDocument} onClose={closeDesktopExport}
+        renderForm={format => exportForm(format, closeDesktopExport)} />}
 
       {/* ── Import from URL (BL-09) ──────────────────────────────────── */}
       {importUrlDocument === importDocument && !importDocument.aborted && (

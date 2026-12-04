@@ -39,6 +39,7 @@ export class FractureMesh2DClipper {
       }),
       geometry: Object.freeze({
         ...components[0].geometry,
+        ...(source.geometry.textureWrap ? { textureWrap: source.geometry.textureWrap } : {}),
         ...(source.geometry.textureReferenceBounds
           ? { textureReferenceBounds: Object.freeze({ ...source.geometry.textureReferenceBounds }) }
           : {}),

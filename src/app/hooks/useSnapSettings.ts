@@ -1,7 +1,7 @@
 'use client'
 import { DEFAULT_SNAP_RADIUS_PX } from '@/lib/snap/SnapEngine'
 import { useState, useMemo, useEffect } from 'react'
-import { validGridSpacing } from '@/lib/snap/gridSettings'
+import { DEFAULT_VIEWPORT_GRID_COLOR, validGridColor, validGridSpacing } from '@/lib/snap/gridSettings'
 import { readViewportGrid, writeViewportGrid, VIEWPORT_GRID_STORAGE_KEY } from '@/lib/snap/ViewportGridPreferences'
 
 /**
@@ -39,6 +39,7 @@ export interface SnapSettings {
     sizePx: number
     visible: boolean
     inFront: boolean
+    color: string
     /** Subdivisions between major lines. UI-only for now (BL-26). */
     subdivisions: number
   }
@@ -69,7 +70,7 @@ const DEFAULTS: SnapSettings = {
     vertex:  true,
     segment: true,
   },
-  grid:  { sizePx: 20, subdivisions: 4, visible: false, inFront: false },
+  grid:  { sizePx: 20, subdivisions: 4, visible: false, inFront: false, color: DEFAULT_VIEWPORT_GRID_COLOR },
   angle: { enabled: false, stepDeg: 15 },
   scale: { enabled: false, stepPercent: 5 },
 }
@@ -83,6 +84,7 @@ export interface SnapSettingsHook {
   setGridSize:       (v: number)  => void
   setGridVisible:    (v: boolean) => void
   setGridInFront:    (v: boolean) => void
+  setGridColor:      (v: string)  => void
   setGridSubdivs:    (v: number)  => void
   setAngleEnabled:   (v: boolean) => void
   setAngleStep:      (v: number)  => void
@@ -126,6 +128,7 @@ export function useSnapSettings({ persist = true, storageKey = VIEWPORT_GRID_STO
     setGridSize:     (v) => { if (validGridSpacing(v)) setSettings((s) => ({ ...s, grid: { ...s.grid, sizePx: v } })) },
     setGridVisible:  (v) => setSettings(s => ({ ...s, grid: { ...s.grid, visible: v } })),
     setGridInFront:  (v) => setSettings(s => ({ ...s, grid: { ...s.grid, inFront: v } })),
+    setGridColor:    (v) => { if (validGridColor(v)) setSettings(s => ({ ...s, grid: { ...s.grid, color: v } })) },
     setGridSubdivs:  (v) => setSettings((s) => ({ ...s, grid: { ...s.grid, subdivisions: v } })),
     setAngleEnabled: (v) => setSettings((s) => ({ ...s, angle: { ...s.angle, enabled: v } })),
     setAngleStep:    (v) => { if (Number.isFinite(v) && v >= 1 && v <= 180) setSettings((s) => ({ ...s, angle: { ...s.angle, stepDeg: v } })) },

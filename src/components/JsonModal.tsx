@@ -94,7 +94,7 @@ export default function JsonModal({ scene, onClose,documentSignal,onSaveProject 
 
         {actionError&&<p role="alert" className="p-2 text-xs text-red-400">{actionError}</p>}
         {!!result?.warnings.length&&<p role="status" className="p-2 text-xs text-amber-300">{result.warnings.join(' ')}</p>}
-        <pre className="flex-1 overflow-auto p-4 text-xs text-gray-300 font-mono leading-relaxed
+        <pre className="flex-1 select-text overflow-auto p-4 text-xs text-gray-300 font-mono leading-relaxed
                         bg-gray-950 rounded-b-lg">
           <code>{preview.error||json.slice(0,200000)}{json.length>200000&&'\n… Preview limited to 200,000 characters. Copy or download includes the complete JSON.'}</code>
         </pre>

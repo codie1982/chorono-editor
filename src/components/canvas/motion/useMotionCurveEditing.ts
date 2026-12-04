@@ -9,6 +9,9 @@ import { MotionKeyDragSession } from './MotionKeyDragSession'
 
 interface Options {
   model: TrajectoryModel; editor: EditorStateReturn; canvasRef?: RefObject<HTMLCanvasElement>; zoom: number; enabled: boolean
+  /** In passive mode, hit-test only the context-menu event on the viewport.
+   * Primary pointer input remains owned by the layer or canvas underneath. */
+  passiveHost?: RefObject<HTMLElement>
   onSelect: (ids: Set<string>) => void; onSeek?: (timeMs: number) => void; onWarning: (message: string) => void
 }
 
@@ -19,16 +22,18 @@ interface Options {
 export function useMotionCurveEditing(options: Options) {
   const latest = useRef(options); latest.current = options
   const [hover, setHover] = useState<TrajectoryHit | null>(null)
-  const [menu, setMenu] = useState<{ x: number; y: number; hit?: TrajectoryHit; node?: TrajectoryNode } | null>(null)
+  const [menu, setMenu] = useState<{ x: number; y: number; hit?: TrajectoryHit; node?: TrajectoryNode
+    source: ReturnType<EditorStateReturn['getScene']> } | null>(null)
   const session = useRef<MotionKeyDragSession | null>(null), { model } = options
   const signal = options.editor.getDocumentSignal()
   useEffect(() => {
     setHover(null); setMenu(null)
     return () => { session.current?.cancel(false, 'motion-curve-scope-change'); session.current = null }
-  }, [model.timelineId, model.layerId, options.enabled, signal])
+  }, [model.timelineId, model.layerId, options.enabled, options.passiveHost, signal])
   /** Apply one prepared edit and publish only native directly addressed keys. */
   const apply = (prepare: () => TrajectoryEditResult, time?: number) => {
     try {
+      if (options.editor.isTransactionActive() || menu && options.editor.getScene() !== menu.source) { setMenu(null); return }
       const result = prepare(); if (result.command) options.editor.dispatchCommand(result.command)
       options.onSelect(new Set(result.selectedIds)); if (time != null) options.onSeek?.(time)
       if (result.diagnostics.length) options.onWarning(result.diagnostics.join(' '))
@@ -40,17 +45,34 @@ export function useMotionCurveEditing(options: Options) {
     const canvas = options.canvasRef?.current
     if (options.enabled && canvas) setHover(hitTrajectory(model, canvasPointerWorld(canvas, event.clientX, event.clientY), 10 / options.zoom))
   }
-  const context = (event: React.MouseEvent, node?: TrajectoryNode) => {
-    if (!options.enabled || !options.canvasRef?.current) return
-    event.preventDefault(); event.stopPropagation()
+  /** Open from a real node or a measured trajectory hit. Misses bubble to
+   * the existing viewport/layer menu and never claim the event. */
+  const context = (event: React.MouseEvent | MouseEvent, node?: TrajectoryNode, passive = false) => {
+    if (options.editor.isTransactionActive() || (!options.enabled && !passive) || !options.canvasRef?.current) return
     const hit = node ? undefined : hitTrajectory(model, canvasPointerWorld(options.canvasRef.current, event.clientX, event.clientY), 10 / options.zoom) ?? undefined
-    if (node || hit) setMenu({ x: event.clientX, y: event.clientY, hit, node })
+    if (!node && !hit) return
+    event.preventDefault(); event.stopPropagation()
+    setMenu({ x: event.clientX, y: event.clientY, hit, node, source: options.editor.getScene() })
   }
-  const items: MenuItem[] = menu?.hit ? [
-    { kind: 'action', label: 'Add keyframe here', onSelect: () => {
-      const hit = menu.hit!, sample = model.context && projectTrajectoryPosition(model.context, hit.timeMs)
-      if (sample) apply(() => setTrajectoryPoint(options.editor.getScene(), { ...scope, timeMs: hit.timeMs, worldPoint: sample.world }), hit.timeMs)
-    } },
+  const passiveContext = useRef(context); passiveContext.current = context
+  useEffect(() => {
+    const host = options.passiveHost?.current
+    if (!host) return
+    const open = (event: MouseEvent) => {
+      const target = event.target as Element | null
+      if (target?.closest?.('button,input,select,textarea,[role="menu"],[data-motion-node-id],[data-handle],[data-viewport-cursor-block]')) return
+      passiveContext.current(event, undefined, true)
+    }
+    host.addEventListener('contextmenu', open, true)
+    return () => host.removeEventListener('contextmenu', open, true)
+  }, [options.passiveHost])
+  const add: MenuItem = { kind: 'action', label: 'Add keyframe here', onSelect: () => {
+    const hit = menu?.hit
+    const sample = hit && model.context && projectTrajectoryPosition(model.context, hit.timeMs)
+    if (hit && sample) apply(() => setTrajectoryPoint(options.editor.getScene(), { ...scope, timeMs: hit.timeMs, worldPoint: sample.world }), hit.timeMs)
+  } }
+  const items: MenuItem[] = menu?.hit ? options.passiveHost ? [add] : [
+    add,
     { kind: 'separator' },
     ...(['linear', 'easeIn', 'easeOut', 'easeInOut', 'hold', 'customBezier'] as const).map((type, i) => ({
       kind: 'action' as const, label: ['Set segment Linear', 'Set segment Ease In', 'Set segment Ease Out', 'Set segment Ease In Out', 'Set segment Hold', 'Set segment Bezier'][i],

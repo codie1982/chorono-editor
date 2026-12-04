@@ -10,7 +10,7 @@ export class SubdivisionModifier extends MeshModifier {
   static readonly descriptor: GeometryModifierDescriptor = { type: 'meshSubdivision', label: 'Subdivision', category: 'mesh', inputs: ['mesh2d'], output: 'mesh2d', addable: true,
     description: 'Delaunay creates a boundary-constrained triangle mesh. Grid creates square cells with fitted boundary transitions. Higher levels reduce cell size.',
     fields: [{ key: 'algorithm', label: 'Algorithm', kind: 'select', options: [{ value: 'delaunay', label: 'Delaunay' }, { value: 'grid', label: 'Grid / Karelaj' }] },
-      { key: 'levels', label: 'Levels', kind: 'number', min: 0, max: 4, step: 1 },
+      { key: 'levels', label: 'Levels', kind: 'number', min: 0, max: 4, step: 1, integer: true },
       { key: 'cellSizePx', label: 'Base cell size', kind: 'number', min: 1, max: 10000, step: 1, unit: 'px' }] }
   readonly descriptor = SubdivisionModifier.descriptor
   /** Delaunay is primary; one level samples at half the base cell size. */

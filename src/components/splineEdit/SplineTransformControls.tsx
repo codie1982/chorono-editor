@@ -1,6 +1,7 @@
 'use client'
 import { useState } from 'react'
 import { CalculationNumberInput } from '../inputs/CalculationNumberInput'
+import { SplineActionButton } from './tools/SplineActionButton'
 
 /** Delta-only local transform form. Apply makes one undoable geometry command;
  * values are UI state, never serialized transform layers or animation channels.
@@ -17,9 +18,9 @@ export function SplineTransformControls({ disabled, onApply }: { disabled: boole
         onCalculate={value => { if (Number.isFinite(value)) setValues(before => ({ ...before, [field]: value })) }}
         onChange={event => { if (event.target.value !== '' && Number.isFinite(+event.target.value)) setValues(before => ({ ...before, [field]: +event.target.value })) }} />
     </label>)}</div>
-    <button type="button" className="rounded border border-blue-500 px-2 py-1.5 disabled:opacity-40" onClick={() => {
+    <SplineActionButton label="Apply selection transform" glyph="apply" run={() => {
       onApply({ ...values, scaleX: values.scaleX / 100, scaleY: values.scaleY / 100 })
-    }}>Apply selection transform</button>
+    }} />
     <p className="text-gray-400">Around the selected anchors’ center. Move, Rotate and Scale tools also drag the selected geometry.</p>
   </fieldset>
 }

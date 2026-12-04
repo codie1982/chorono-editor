@@ -1,25 +1,39 @@
 import { isSpatialMeshModifierType } from '../mesh2d/spatial25d/types'
 import type { Layer } from '../types'
 import type { ChronoScene } from '../types'
+import { newDepth25DCamera } from './camera'
 const spatialPath=(path:string)=>/^(?:depth25d|camera25d|mesh2d\.(?:spatial|spatialOperations))(?:\.|$)/.test(path)
 const drivers=(layer:Layer|undefined)=>JSON.stringify([layer?.propertyExpressions?.fields,layer?.inputExpressions?.fields,layer?.paramBindings].map(fields=>Object.entries(fields??{}).filter(([path])=>spatialPath(path))))
 const meshSpatialState=(layer:Layer|undefined)=>JSON.stringify({depth:layer?.mesh2d?.spatial,operations:layer?.mesh2d?.spatialOperations,modifiers:layer?.modifierStack?.modifiers.filter(m=>isSpatialMeshModifierType(m.type))??[]})
 const spatialTrack=(target:string)=>/^layers\.[^.]+\.(?:depth25d|camera25d|mesh2d\.(?:spatial|spatialOperations))\./.test(target)
 export type Depth25DView = 'flat2d' | 'perspective'
-/** Editor-only inspection projection. Never persist this copy or dispatch it as
- * source; output always receives the original scene's camera-enabled setting. */
+const previewScenes = new WeakMap<ChronoScene, ChronoScene>()
+
+/** Editor-only inspection projection. With no authored camera, borrow one
+ * default view per immutable source snapshot. Never persist this copy or its
+ * synthetic camera; output always receives the original scene. */
 export function depth25DInspectionScene(scene: ChronoScene, view: Depth25DView): ChronoScene {
   const settings = scene.composition.depth25d
-  const enabled = view === 'perspective' && scene.layers.some(layer=>layer.id===settings?.cameraId&&!!layer.camera25d)
-  return !!settings?.enabled === enabled ? scene : { ...scene, composition: { ...scene.composition,
-    depth25d: settings ? { ...settings, enabled } : undefined } }
+  if (view === 'flat2d') return settings?.enabled
+    ? { ...scene, composition: { ...scene.composition, depth25d: { ...settings, enabled: false } } }
+    : scene
+  if (settings && scene.layers.some(layer => layer.id === settings.cameraId && layer.camera25d)) {
+    return settings.enabled ? scene : { ...scene, composition: { ...scene.composition, depth25d: { ...settings, enabled: true } } }
+  }
+  const cached = previewScenes.get(scene)
+  if (cached) return cached
+  const camera = newDepth25DCamera()
+  const preview: ChronoScene = { ...scene, layers: [...scene.layers, camera], composition: { ...scene.composition,
+    depth25d: { ...settings, schemaVersion: settings?.schemaVersion ?? 1, enabled: true, cameraId: camera.id } } }
+  previewScenes.set(scene, preview)
+  return preview
 }
 /** Central editor admission: flat inspection may preserve/delete/copy existing
  * spatial data, but cannot assign depth/tilt/camera poses or their keys. Undo,
  * load and playback are not edits and do not use this guard. copies maps new
  * IDs to existing source IDs; only unchanged copied spatial payload is admitted. */
 export function assertDepth25DEditView(before: ChronoScene, after: ChronoScene, view: Depth25DView, copies: ReadonlyMap<string,string> = new Map()): void {
-  if (before === after || view==='perspective'&&after.layers.some(layer=>layer.id===after.composition.depth25d?.cameraId&&layer.camera25d)) return
+  if (before === after || view === 'perspective') return
   const old = new Map(before.layers.map(layer => [layer.id, layer]))
   for (const layer of after.layers) {
     const previous = old.get(layer.id)
@@ -36,7 +50,7 @@ export function assertDepth25DEditView(before: ChronoScene, after: ChronoScene, 
       &&after.layers.some(l=>l.id===track.target.split('.')[1])&&!updated.tracks.some(t=>t.target===track.target))throw new Error('Spatial keys are read-only in Flat view.')
   }
   const spatialBindings=(scene:ChronoScene)=>JSON.stringify([scene.bindings?.filter(b=>b.target.type==='layerProperty'&&spatialPath(b.target.property??'')&&(!copies.has(b.target.layerId??'')||old.has(b.target.layerId??''))),scene.parameterWires?.filter(w=>spatialPath(w.target.propertyPath??'')&&(!copies.has(w.target.layerId??'')||old.has(w.target.layerId??'')))])
-  if(spatialBindings(before)!==spatialBindings(after))throw new Error('Switch to Perspective before changing spatial drivers.')
+  if (spatialBindings(before) !== spatialBindings(after)) throw new Error('Switch to Perspective before changing spatial drivers.')
   const tracks = new Map(before.timelines.flatMap(t => t.tracks.map(track => [t.id + ':' + track.target, track] as const)))
   for (const timeline of after.timelines) for (const track of timeline.tracks) {
     if (!spatialTrack(track.target)) continue

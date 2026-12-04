@@ -1,4 +1,4 @@
-import { shouldAutoClose } from '@/lib/spline/creation/autoClose'
+import { canAutoCloseNewSplineLine, shouldAutoClose } from '@/lib/spline/creation/autoClose'
 import type { SplineVertexTarget, Vec2 } from '@/lib/snap/SnapCandidate'
 
 /** Mutable, transient placed-anchor owner for one Line draw in composition px.
@@ -37,6 +37,11 @@ export class SplineLineDraft {
    * Actual open-endpoint joins remain the existing native command's job. */
   finishesAt(vertex?: SplineVertexTarget): boolean {
     return !!vertex && !!this.optionsValue.targetId && vertex.layerId === this.optionsValue.targetId
+  }
+  /** Explicit completion closes a fresh Line only with four distinct placed
+   * points. Stop counting at four; a continuation keeps its endpoint policy. */
+  closesOnFinish(autoClose: boolean): boolean {
+    return autoClose && !this.endpointId && canAutoCloseNewSplineLine(this.pointsValue)
   }
   /** One real segment is enough to finish open; explicit joins can have no new
    * intermediate anchor. Continue may close an already three-anchor contour. */

@@ -1,9 +1,12 @@
-import type { ChronoScene, Layer } from '../types'
+import type { AnimatableValue, ChronoScene, Layer } from '../types'
 import type { ModifierGeometry, GeometryModifierStackData } from './geometryTypes'
 import { geometryModifierRegistry } from './builtins'
 import { canonicalJson } from '../hash/CanonicalRecordHash'
-import { modifierEditsInputSpline, ModifierStackService } from './ModifierStackService'
+import { ModifierStackService } from './ModifierStackService'
+import { assertModifierParameterTracks, hasModifierParameterAnimation, modifierParameterChannel, modifierParameterTarget, sampleModifierParameter } from './parameterAnimation'
+import type { ModifierRecord } from './types'
 import { modifierGeometryDriverReason } from './sourcePolicy'
+import { sourceEditingIndex } from './sourceEditing'
 
 export const modifierStackService = new ModifierStackService(geometryModifierRegistry)
 interface CacheEntry { source: WeakRef<GeometryModifierStackData>; geometry: ModifierGeometry; bytes: number }
@@ -33,13 +36,83 @@ function geometryFor(stack: GeometryModifierStackData, layerId: string): Modifie
  * with the source recipe removed, so repeated frame materialization is safe.
  * Invalid external recipes hide only that layer in viewport; strict IO/output
  * admission throws instead of exporting a stale result or fallback source. */
-export function projectModifierLayer(layer: Layer, strict = false): Layer {
+export function projectModifierLayer(layer: Layer, strict = false, cacheGeometry = true): Layer {
   if (!layer.modifierStack || layer.instanceOf) return layer
   try {
-    const result = modifierStackService.withGeometry(layer, layer.modifierStack, geometryFor(layer.modifierStack, layer.id))
+    const stack = layer.modifierStack
+    const geometry = cacheGeometry ? geometryFor(stack, layer.id) : modifierStackService.evaluator.execute(stack, { layerId: layer.id })
+    const result = modifierStackService.withGeometry(layer, stack, geometry)
     return { ...result, modifierStack: undefined }
   } catch (error) { if (strict) throw error; return { ...layer, modifierStack: undefined, hidden: true } }
 }
+
+/** Evaluate one sample against its declared setting before staging a record.
+ * Disabled rows keep authored settings. Runtime and explicit playhead Collapse
+ * use the same rounding, clamping, validation and stage identity. */
+function sampledModifierRecord(layer: Layer, path: string, sample: AnimatableValue,
+  records: ReadonlyMap<string, ModifierRecord> | undefined, strict: boolean): ModifierRecord | undefined {
+  const channel = modifierParameterChannel(layer, path)
+  if (!channel?.record.enabled) return undefined
+  const value = sampleModifierParameter(channel, sample)
+  if (value === undefined) {
+    if (strict) throw new Error(`Invalid evaluated value for ${layer.name} · ${channel.label}.`)
+    return undefined
+  }
+  if (value === channel.value) return undefined
+  const record = records?.get(channel.record.id) ?? channel.record
+  return { ...record, settings: { ...record.settings, [channel.field.key]: value } }
+}
+
+/** Apply the scene frame's sparse modifier overrides to one borrowed recipe.
+ * Other layers and nonmodifier channels are ignored. Input settings are never
+ * mutated, the derived recipe is uncached, and an invalid sample rejects. */
+export function sampleModifierStackForFrame(layer: Layer, stack: GeometryModifierStackData,
+  overrides: ReadonlyMap<string, AnimatableValue>): GeometryModifierStackData {
+  const records = new Map<string, ModifierRecord>()
+  overrides.forEach((sample, target) => {
+    const address = modifierParameterTarget(target)
+    if (address?.layerId !== layer.id) return
+    const record = sampledModifierRecord(layer, address.path, sample, records, true)
+    if (record) records.set(record.id, record)
+  })
+  return records.size ? { ...stack, modifiers: stack.modifiers.map(record => records.get(record.id) ?? record) } : stack
+}
+
+/**
+ * Project only the animated owners over an ordinary static projection.
+ * Overrides are sparse full targets in the shared scene frame. Each changed
+ * recipe borrows its authored source and untouched stages, and is evaluated
+ * once. Sampled recipes and derived geometry are never retained by the cache.
+ */
+export function projectAnimatedModifierStacks(source: ChronoScene, projected: ChronoScene,
+  overrides: ReadonlyMap<string, AnimatableValue>, strict = false): ChronoScene {
+  if (source === projected || !overrides.size) return projected
+  const edits = new Map<string, { layer: Layer; records: Map<string, ModifierRecord> }>()
+  let sources: Map<string, Layer> | undefined
+  overrides.forEach((sample, target) => {
+    const address = modifierParameterTarget(target)
+    if (!address) return
+    sources ??= new Map(source.layers.filter(layer => layer.modifierStack).map(layer => [layer.id, layer]))
+    const layer = sources.get(address.layerId)
+    if (!layer) return
+    let edit = edits.get(layer.id)
+    const record = sampledModifierRecord(layer, address.path, sample, edit?.records, strict)
+    if (!record) return
+    if (!edit) {
+      edit = { layer, records: new Map() }
+      edits.set(layer.id, edit)
+    }
+    edit.records.set(record.id, record)
+  })
+  if (!edits.size) return projected
+  return { ...projected, layers: projected.layers.map(layer => {
+    const edit = edits.get(layer.id), stack = edit?.layer.modifierStack
+    if (!edit || !stack) return layer
+    const modifiers = stack.modifiers.map(record => edit.records.get(record.id) ?? record)
+    return projectModifierLayer({ ...edit.layer, modifierStack: { ...stack, modifiers } }, strict, false)
+  }) }
+}
+
 /** Project stack owners before Boolean operands; instances resolve from those
  * ordinary visual sources in the existing instance adapter. Original JSON stays
  * untouched. Legacy scenes without stacks preserve exact object identity. */
@@ -54,6 +127,7 @@ export function projectModifierStacks(scene: ChronoScene, strict = false): Chron
 /** Source admission re-evaluates every stack, including disabled-record schema.
  * The derived snapshots need not be trusted or persisted as authority. */
 export function assertSceneModifierStacks(scene: ChronoScene): void {
+  assertModifierParameterTracks(scene)
   for (const layer of scene.layers) if (layer.modifierStack) {
     if (layer.geometryConversion) throw new Error('A layer cannot have both a legacy conversion recipe and a modifier stack.')
     const reason = modifierGeometryDriverReason(scene, layer)
@@ -61,13 +135,37 @@ export function assertSceneModifierStacks(scene: ChronoScene): void {
     modifierStackService.evaluator.validate(layer.modifierStack)
     if (!layer.instanceOf) {
       const canonical = modifierStackService.execute(layer, layer.modifierStack)
-      if (modifierEditsInputSpline(layer) && canonicalJson(layer.spline) !== canonicalJson(canonical.spline)) throw new Error('Live Outline authoring geometry differs from its editable input source.')
+      if (sourceEditingIndex(layer.modifierStack, geometryModifierRegistry) !== undefined &&
+          canonicalJson(layer.spline) !== canonicalJson(canonical.spline)) throw new Error('Live Outline authoring geometry differs from its editable input source.')
     }
   }
+}
+
+/** Editor-only migration from v1 files that retained the output snapshot in
+ * layer.spline. The portable recipe already owns the original geometry. Only
+ * affected Spline layers are replaced, retaining unrelated references and IDs. */
+export function normalizeSceneSplineModifierSources(scene: ChronoScene): ChronoScene {
+  let changed = false
+  const layers = scene.layers.map(layer => {
+    if (layer.type !== 'spline' || layer.instanceOf || !layer.modifierStack) return layer
+    const spline = modifierStackService.splineInput(layer, layer.modifierStack)
+    if (!spline || layer.spline === spline || layer.spline && canonicalJson(layer.spline) === canonicalJson(spline)) return layer
+    changed = true
+    return { ...layer, spline }
+  })
+  return changed ? { ...scene, layers } : scene
 }
 /** Strict portable runtime geometry. Source recipes belong only in editable
  * project JSON; disabled operations are reflected in the flattened output. */
 export function flattenModifierStacksForOutput(scene: ChronoScene): ChronoScene {
   assertSceneModifierStacks(scene)
-  return projectModifierStacks(scene, true)
+  if (hasModifierParameterAnimation(scene)) throw new Error('Runtime JSON cannot evaluate animated modifier geometry. Use editable Scene JSON or render an image sequence.')
+  const projected = projectModifierStacks(scene, true)
+  let changed = false
+  const timelines = projected.timelines.map(timeline => {
+    if (!timeline.tracks.some(track => modifierParameterTarget(track.target))) return timeline
+    changed = true
+    return { ...timeline, tracks: timeline.tracks.filter(track => !modifierParameterTarget(track.target)) }
+  })
+  return changed ? { ...projected, timelines } : projected
 }

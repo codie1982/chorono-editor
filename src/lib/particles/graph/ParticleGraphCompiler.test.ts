@@ -19,9 +19,9 @@ function codes(value: unknown): string[] {
 }
 
 describe('particle topology compiler front end', () => {
-  it('recognizes exactly the 24 phase-one IDs without promising executable support', () => {
-    expect(PARTICLE_NODE_KINDS).toHaveLength(24)
-    expect(new Set(PARTICLE_NODE_KINDS).size).toBe(24)
+  it('recognizes the base IDs and 2D distance extension without promising executable support', () => {
+    expect(PARTICLE_NODE_KINDS).toHaveLength(25)
+    expect(new Set(PARTICLE_NODE_KINDS).size).toBe(25)
     for (const kind of PARTICLE_NODE_KINDS) {
       expect(particleNodeDefinition({ id: 'node', kind })).toBeDefined()
       expect(compiler.compile(graph([{ id: 'node', kind }]))).toEqual({ ok: true, nodeOrder: ['node'], executable: false })

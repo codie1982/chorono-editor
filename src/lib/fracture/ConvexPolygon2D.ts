@@ -2,6 +2,13 @@ import type { FractureBounds2D, FracturePoint2D } from '@/lib/types/fracture'
 
 const EPSILON = 1e-9
 
+/** Distinguish a rejected convex shell from invalid coordinates or an empty polygon. */
+export class NonConvexFracturePolygonError extends Error {
+  constructor(label: string) {
+    super(`${label} must be strictly convex`)
+  }
+}
+
 /**
  * Immutable validated convex polygon calculations for fracture generation.
  *
@@ -115,7 +122,7 @@ function normalizeLoose(input: readonly FracturePoint2D[]): FracturePoint2D[] {
 function assertConvex(points: readonly FracturePoint2D[], label: string): void {
   for (let index = 0; index < points.length; index++) {
     if (cross(points[index], points[(index + 1) % points.length], points[(index + 2) % points.length]) <= EPSILON) {
-      throw new Error(`${label} must be strictly convex`)
+      throw new NonConvexFracturePolygonError(label)
     }
   }
 }

@@ -31,9 +31,9 @@ export function SurfaceMaskPanel({ layer, scene, timeMs, controller, onOpen, onC
   const [look, setLook] = useState<SurfaceMaskLook>(() => layer.surfaceMask2d?.look ?? { color: '#3355cc' })
   const [error, setError] = useState('')
   const snapshot = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot)
-  const job = snapshot?.source.ownerId === layer.id ? snapshot : null
+  const job = snapshot?.kind === 'meshSurfaceMask' && snapshot.source.ownerId === layer.id ? snapshot : null
   const active = job?.status === 'queued' || job?.status === 'running' || job?.status === 'committing'
-  const preview = job?.status === 'preview-ready' ? job.preview : undefined
+  const preview = job?.status === 'preview-ready' && job.preview?.version === 1 ? job.preview : undefined
   const particle = recipe.rule === 'particleHit' || recipe.rule === 'particleProjection'
   const candidates = scene.layers.filter(item => item.id !== layer.id && !item.hidden && (particle ? item.type === 'particleEmitter' : item.type !== 'audio'))
   const binding = layer.surfaceMask2d

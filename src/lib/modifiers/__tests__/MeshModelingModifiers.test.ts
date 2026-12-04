@@ -9,6 +9,8 @@ import { defaultRuntimeSceneCompiler } from '../../export/runtime/RuntimeSceneCo
 import { resolveInstanceLayer } from '../../clone/InstanceResolver'
 import { Mesh2DTopologyHasher } from '../../geometry/mesh2d/Mesh2DTopologyHasher'
 import { Mesh2DTopologyValidator } from '../../geometry/mesh2d/Mesh2DTopologyValidator'
+import { MeshComponentSelection } from '../../geometry/mesh2d/selection/MeshComponentSelection'
+import { Matrix2D } from '../../geometry/Matrix2D'
 import type { ChronoScene } from '../../types'
 
 /** Small independent mesh with exact UVs and visible boundary motion. */
@@ -52,6 +54,27 @@ describe('registered Mesh Smooth / Subdivision stack', () => {
     expect(disabled.layers[0].mesh2d!.geometry).toEqual(subdivided.scene.layers[0].mesh2d!.geometry)
     const removed = makeRemoveModifierCmd(smoothed.scene, 'mesh', smoothed.modifierId).execute(smoothed.scene)
     expect(removed.layers[0].mesh2d!.geometry).toEqual(subdivided.scene.layers[0].mesh2d!.geometry)
+  })
+  it('captures exact Face Smooth scope and preserves untouched vertices, UVs, topology and Undo', () => {
+    const layer = { ...fixture().layers[0], mesh2d: new StructuredGridMesh2DGenerator().generate({ width: 100, height: 60, columns: 2, rows: 2 }) }
+    const before = { ...emptyScene(), layers: [layer] }, geometry = layer.mesh2d.geometry
+    const mesh = new MeshComponentSelection(geometry, Matrix2D.identity())
+    const scope = { kind: 'meshComponents', mode: 'face', ids: [mesh.faces[0].id], topologyHash: geometry.topology.topologyHash } as const
+    expect(() => prepareAddModifier(before, layer.id, 'meshSubdivision', scope)).toThrow(/whole mesh/)
+    expect(() => prepareAddModifier(before, layer.id, 'meshSmooth', { ...scope, topologyHash: 'stale' })).toThrow(/changed/)
+    expect(() => prepareAddModifier(before, layer.id, 'meshSmooth', { ...scope, ids: ['missing'] })).toThrow(/no longer exists/)
+    const plan = prepareAddModifier(before, layer.id, 'meshSmooth', scope)
+    expect(plan.warning).toBeUndefined()
+    const after = plan.command.execute(before), result = after.layers[0].mesh2d!.geometry
+    expect(result.positions.slice(0, 2)).toEqual([6.25, 3.75])
+    for (const vertex of [2, 5, 6, 7, 8]) {
+      expect(result.positions.slice(vertex * 2, vertex * 2 + 2)).toEqual(geometry.positions.slice(vertex * 2, vertex * 2 + 2))
+    }
+    expect(result.topology).toEqual(geometry.topology)
+    expect(result.uvs).toEqual(geometry.uvs)
+    const restored = parseSceneJson(JSON.stringify(after), true)
+    expect(makeExecuteModifierStackCmd(restored, layer.id).execute(restored).layers[0].mesh2d!.geometry).toEqual(result)
+    expect(plan.command.undo(after)).toBe(before)
   })
   it.each(['delaunay', 'grid'] as const)('keeps %s results through portable load, clone/instance, render, Bake and runtime', algorithm => {
     const added = add(fixture(), 'meshSubdivision')

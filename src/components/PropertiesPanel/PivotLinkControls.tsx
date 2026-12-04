@@ -27,7 +27,7 @@ export function PivotLinkControls({ layer, scene, picking, diagnostics = EMPTY_I
   const name = (id: string) => scene.layers.find(item => item.id === id)?.name ?? '(missing layer)'
   const ik = layer.twoBoneIK2d
   const poseEdits = layer.pivotLink2d ? picking.unlinkEdits() : []
-  const channelNames = { x: 'X', y: 'Y', rotationDeg: 'Dönüş' }
+  const channelNames = { x: 'X', y: 'Y', rotationDeg: 'Rotation' }
   const current = diagnostics.get(layer.id)
   const influence = current && current.status !== 'inactive' ? current.weight : ik?.weight ?? 1
   const chains = selectedIKDiagnostics(diagnostics, new Set([layer.id]))
@@ -43,11 +43,11 @@ export function PivotLinkControls({ layer, scene, picking, diagnostics = EMPTY_I
         <div className="flex flex-wrap gap-2">
           <button className={control} disabled={disabled || !!pick} onClick={() => apply({ kind: 'unlink' })}>Unlink pivots</button>
           <button className={control} disabled={disabled || !!pick} onClick={() => apply({ kind: 'unlinkKeepPose' })}>
-            Pozu koruyarak ayır
+            Unlink and keep pose
           </button>
         </div>
-        {poseEdits.length > 0 && <p className="text-gray-400">Bu karede kaydedilecek değerler: {poseEdits.map(edit =>
-          channelNames[edit.key] + (edit.keyed ? ' (anahtar)' : '')).join(', ')}.</p>}</>
+        {poseEdits.length > 0 && <p className="text-gray-400">Saved at this frame: {poseEdits.map(edit =>
+          channelNames[edit.key] + (edit.keyed ? ' (key)' : '')).join(', ')}.</p>}</>
         : <button className={control} disabled={disabled || !!pick} onClick={() => begin('driver')}>Pick driver in viewport</button>}
     </section>
     <section className="space-y-2 border-t border-gray-700 pt-3">
@@ -55,7 +55,8 @@ export function PivotLinkControls({ layer, scene, picking, diagnostics = EMPTY_I
         <h3 className="font-semibold">Two-bone IK</h3>
         <DocumentationHelp topic="editor/properties/link-ik#set-up-two-bone-ik" compact />
       </div>
-      {ik ? <><p>Lower segment · {name(ik.lowerId)}<br/>IK target · {name(ik.targetId)}</p>
+      {ik ? <><p>Lower segment · {name(ik.lowerId)}<br/>IK target · {name(ik.targetId)}<br/>
+        Tip offset · {formatDistance.format(ik.tip.x)}, {formatDistance.format(ik.tip.y)} px</p>
         <fieldset disabled={disabled || !!pick || !current || current.status === 'inactive'} className="space-y-2 rounded border border-gray-700 p-2">
           <legend className="px-1 font-medium">IK / FK</legend>
           <label className="flex items-center justify-between gap-2">IK weight (%)

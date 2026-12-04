@@ -5,6 +5,8 @@ export interface SourceTransformChange {
   prev: Layer
   next: Layer
   changedProperties: string[]
+  positionDelta: { x: number; y: number }
+  displayedStart: Readonly<Transform>
 }
 
 const CHANNELS = ['x', 'y', 'rotationDeg', 'scaleX', 'scaleY', 'anchorX', 'anchorY'] as const
@@ -28,5 +30,7 @@ export function sourceTransformChange(target: Pick<PreparedTransformTarget,'orig
   if (!edited.length) return null
   const next = { ...target.originalLayer, transform: { ...target.originalLayer.transform } }
   for (const channel of edited) next.transform[channel] = finalTransform[channel]
-  return { prev: target.originalLayer, next, changedProperties: edited.map(channel => `transform.${channel}`) }
+  return { prev: target.originalLayer, next, changedProperties: edited.map(channel => `transform.${channel}`),
+    positionDelta: { x: finalTransform.x - target.transform.x, y: finalTransform.y - target.transform.y },
+    displayedStart: target.transform }
 }

@@ -31,6 +31,9 @@ it('loads accepted exact channels with the solver disconnected and releases inde
     expect(updates).toBe(1)
     unsubscribe()
     await expect(session.prepareFrame(applied, layer, 700)).rejects.toThrow(/outside the recorded interval/)
+    expect(session.frame(layer.id)).toBeUndefined()
+    expect(session.getStatus(layer.id)).toMatchObject({ state: 'failed', playback: true })
+    expect((await session.prepareFrame(applied, layer, 500)).tick).toBe(5)
   } finally { session.dispose(); preview.release(); particlePlaybackAssetService.clearIdle() }
   expect(budget.getSnapshot().chargedBytes).toBe(0)
 })
@@ -52,4 +55,32 @@ it('preserves the maximum uint64 decimal identity without a JS Number conversion
     firstTick: 0, dependencyHash: 'uint64-fixture', frames: [exact] })
   const codec = new ParticlePlaybackCodec(), loaded = await codec.decode(await codec.encode(clip))
   expect(loaded.frame(0)?.particles[0].particleId).toBe(id)
+})
+
+it('holds published composition ticks and reads the terminal record across seeks without leaking future state', async () => {
+  const initial = particle2DFixture(1), emitter = initial.layers[1], config = emitter.particleEmitter!, source = config.simulation!
+  const layer = { ...emitter, startMs: 100, particleEmitter: { ...config, simulation: {
+    ...source, settings: { ...source.settings, durationSeconds: 1.5 },
+  } } }
+  const scene = { ...initial, layers: [initial.layers[0], layer] }
+  const budget = new ResourceBudget({ maxBytes: 128 * 1024 ** 2 }), session = new ParticleSimulationSession(budget)
+  const recipe = createParticleBakeRecipe(scene, layer, 0, 12, 1024 * 1024)
+  const preview = await new ParticleBakeAdapter(scene, budget).prepare(recipe, { signal: new AbortController().signal, reportProgress: () => {} })
+  try {
+    const url = preview.withEncodedBytes(bytes => `data:application/octet-stream;base64,${Buffer.from(bytes).toString('base64')}`)
+    const applied = makeApplyParticleBakeCmd(recipe, { id: 'terminal', name: 'clip', type: 'particlePlayback', url }, 'gen-death').execute(scene)
+    const baked = applied.layers[1]
+    expect((await session.prepareFrame(applied, baked, 1099.99)).tick).toBe(9)
+    session.select(baked.id, '1')
+    expect((await session.prepareFrame(applied, baked, 1300)).tick).toBe(12)
+    expect(session.selectedDeath(baked.id)).toMatchObject({ tick: 10, event: { type: 'death', reason: 'lifetime' } })
+    expect((await session.prepareFrame(applied, baked, 1099.99)).tick).toBe(9)
+    expect(session.selectedDeath(baked.id)).toBeUndefined()
+    await expect(session.prepareFrame(applied, baked, 99)).rejects.toThrow(/outside the recorded interval/)
+    expect(session.frame(baked.id)).toBeUndefined()
+    const moved = { ...baked, startMs: 400 }
+    expect((await session.prepareFrame({ ...applied, layers: [applied.layers[0], moved] }, moved, 600)).tick).toBe(5)
+    expect(session.getStatus(baked.id).stale).toBe(true)
+  } finally { session.dispose(); preview.release(); particlePlaybackAssetService.clearIdle() }
+  expect(budget.getSnapshot().chargedBytes).toBe(0)
 })

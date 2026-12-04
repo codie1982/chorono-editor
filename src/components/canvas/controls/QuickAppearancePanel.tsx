@@ -5,6 +5,8 @@ import type { Asset, GradientFill, Layer, ShapeStyle } from '@/lib/types'
 import { LayerImageActions, type LayerImageActionHandlers } from '@/components/paint/LayerImageActions'
 import ColorInput from '@/components/inputs/ColorInput'
 import ScrubInput from '@/components/inputs/ScrubInput'
+import { TextInput } from '@/components/inputs/TextInput'
+import { CheckboxControl, SelectControl } from '@/components/inputs/NativeFieldControls'
 import { GradientRamp } from '@/components/paint/GradientRamp'
 import { addGradientStop, gradientInsertionOffset, MAX_GRADIENT_STOPS } from '@/lib/paint/gradientStops'
 import Mesh2DTextureControls from '@/components/PropertiesPanel/Mesh2DTextureControls'
@@ -12,6 +14,7 @@ import { ImageFitSelect } from '@/components/paint/ImagePaintControls'
 import { withStrokeType, strokeType } from '@/lib/paint/paintSource'
 import { canAssignLayerImage } from '@/lib/paint/layerImage'
 import { splineFillChoice, withSplineFillChoice, type SplineFillChoice } from '@/lib/paint/splineFillChoice'
+import { syncTextLayerSize } from '@/lib/text/measureText'
 
 const field = 'min-w-0 w-full rounded border border-slate-600 bg-slate-900 px-1.5 py-1 text-xs text-slate-100'
 
@@ -54,15 +57,17 @@ export function QuickAppearancePanel({ layer, assets, onChange, selectedStop, on
 
   return <>
     {isImage && imageSource}
-    {layer.text && <><label className="grid gap-1">Text<textarea className={field} value={layer.text.value}
-      onChange={event => onChange({ ...layer, text: { ...layer.text!, value: event.target.value } })} /></label>
-      <ColorInput fieldLabel="Text color" value={layer.text.color} onChange={color => onChange({ ...layer, text: { ...layer.text!, color } })} />
-      {amount('Font size', layer.text.fontSize, fontSize => onChange({ ...layer, text: { ...layer.text!, fontSize } }),
+    {layer.text && <><div className="grid gap-1"><span>Text</span>
+      <TextInput propertyPath="text.value" fieldLabel="Text" value={layer.text.value} multiline
+        onChange={value => onChange(syncTextLayerSize({ ...layer, text: { ...layer.text!, value } }, assets))} />
+      </div>
+      <ColorInput propertyPath="text.color" fieldLabel="Text color" value={layer.text.color} onChange={color => onChange({ ...layer, text: { ...layer.text!, color } })} />
+      {amount('Font size', layer.text.fontSize, fontSize => onChange(syncTextLayerSize({ ...layer, text: { ...layer.text!, fontSize } }, assets)),
         { min: 1, max: 1024, propertyPath: 'text.fontSize' })}
     </>}
     {hasFill && <>
       <label className="quick-appearance-field"><span>Fill type</span>
-        <select className={field} value={meshImage ? 'image' : splineFillChoice(fill)} onChange={event => {
+        <SelectControl className="w-full" value={meshImage ? 'image' : splineFillChoice(fill)} onChange={event => {
           const choice = event.target.value as SplineFillChoice
           if (isMesh) {
             setPendingMeshImage(choice === 'image')
@@ -77,7 +82,7 @@ export function QuickAppearancePanel({ layer, assets, onChange, selectedStop, on
           <option value="radial">Radial Gradient</option><option value="angle">Angle Gradient</option><option value="reflected">Reflected Gradient</option><option value="diamond">Diamond Gradient</option>
           {(isMesh || imageSource || fill?.type === 'image') && <option value="image" disabled={!isMesh && !imageSource}>Image</option>}
           {((isSpline && imageSource) || (fill?.type === 'image' && fill.image?.repeat)) && <option value="pattern">Pattern Fill</option>}
-        </select>
+        </SelectControl>
       </label>
       {isMesh && meshImage && <Mesh2DTextureControls compact layer={layer} allAssets={assets}
         onLayerChange={next => { setPendingMeshImage(true); onChange(next) }} imageActions={canEditImage ? imageActions : undefined} />}
@@ -91,7 +96,9 @@ export function QuickAppearancePanel({ layer, assets, onChange, selectedStop, on
           percent => setStyle({ fill: { ...fill, image: { ...splineImage, scale: percent / 100 } } }),
           { min: 1, max: 10000 })}
       </>}
-      {!meshImage && fill?.type === 'solid' && <ColorInput fieldLabel="Quick fill color" value={fill.color ?? '#3B82F6'}
+      {!meshImage && fill && fill.type !== 'none' && amount('Fill opacity', fill.opacity ?? 100,
+        opacity => setStyle({ fill: { ...fill, opacity } }), { min: 0, max: 100, propertyPath: 'style.fill.opacity' })}
+      {!meshImage && fill?.type === 'solid' && <ColorInput propertyPath="style.fill.color" fieldLabel="Quick fill color" value={fill.color ?? '#3B82F6'}
         onChange={color => setStyle({ fill: { ...fill, color } })} />}
       {!meshImage && gradient && fill && <>
         <GradientRamp gradient={gradient} onChange={setGradient} onSelect={onSelectStop} selectedStop={stopIndex} />
@@ -114,13 +121,13 @@ export function QuickAppearancePanel({ layer, assets, onChange, selectedStop, on
     {layer.video && <>
       {amount('Playback volume', layer.video.volume ?? 1, volume => onChange({ ...layer, video: { ...layer.video!, volume } }),
         { min: 0, max: 1, step: 0.05, propertyPath: 'video.volume' })}
-      <label className="flex items-center gap-2"><input type="checkbox" checked={!!layer.video.loop}
+      <label className="flex items-center gap-2"><CheckboxControl checked={!!layer.video.loop}
         onChange={event => onChange({ ...layer, video: { ...layer.video!, loop: event.target.checked } })} />Loop</label>
     </>}
     {layer.frameSequence && <>
       {amount('Frames per second', layer.frameSequence.fps, fps => onChange({ ...layer, frameSequence: { ...layer.frameSequence!, fps } }),
         { min: 1, max: 240, propertyPath: 'frameSequence.fps' })}
-      <label className="flex items-center gap-2"><input type="checkbox" checked={layer.frameSequence.loop ?? true}
+      <label className="flex items-center gap-2"><CheckboxControl checked={layer.frameSequence.loop ?? true}
         onChange={event => onChange({ ...layer, frameSequence: { ...layer.frameSequence!, loop: event.target.checked } })} />Loop</label>
     </>}
     {layer.repeater && amount('Copies', layer.repeater.count, count => onChange({ ...layer, repeater: { ...layer.repeater!, count: Math.round(count) } }),
@@ -128,24 +135,26 @@ export function QuickAppearancePanel({ layer, assets, onChange, selectedStop, on
     {layer.audio && <>
       {amount('Volume', layer.audio.volume ?? 1, volume => onChange({ ...layer, audio: { ...layer.audio!, volume } }),
         { min: 0, max: 1, step: 0.05, propertyPath: 'audio.volume' })}
-      <label className="flex items-center gap-2"><input type="checkbox" checked={!!layer.audio.muted}
+      <label className="flex items-center gap-2"><CheckboxControl checked={!!layer.audio.muted}
         onChange={event => onChange({ ...layer, audio: { ...layer.audio!, muted: event.target.checked } })} />Mute</label>
     </>}
     {hasFill && !isMesh && <>
       <label className="quick-appearance-field"><span>Stroke</span>
-        <select className={field} value={strokeMode} onChange={event => setStyle({ stroke: withStrokeType(stroke, event.target.value as 'none' | 'solid') })}>
+        <SelectControl className="w-full" value={strokeMode} onChange={event => setStyle({ stroke: withStrokeType(stroke, event.target.value as 'none' | 'solid') })}>
           <option value="none">None</option><option value="solid">Color</option>
           {(strokeMode === 'gradient' || strokeMode === 'pattern') && <option value={strokeMode} disabled>{strokeMode}</option>}
-        </select>
+        </SelectControl>
       </label>
       {stroke && strokeMode !== 'none' && <>
-        {strokeMode === 'solid' && <ColorInput fieldLabel="Quick stroke color" value={stroke.color} onChange={color => setStyle({ stroke: { ...stroke, color } })} />}
+        {strokeMode === 'solid' && <ColorInput propertyPath="style.stroke.color" fieldLabel="Quick stroke color" value={stroke.color} onChange={color => setStyle({ stroke: { ...stroke, color } })} />}
         {amount('Stroke width', stroke.width, width => setStyle({ stroke: { ...stroke, width } }),
           { min: 0, max: 500, propertyPath: 'style.stroke.width' })}
+        {amount('Stroke opacity', stroke.opacity ?? 100, opacity => setStyle({ stroke: { ...stroke, opacity } }),
+          { min: 0, max: 100, propertyPath: 'style.stroke.opacity' })}
         {hasPathStroke && <label className="quick-appearance-field"><span>Line cap</span>
-          <select className={field} value={stroke.lineCap ?? 'butt'} onChange={event => setStyle({ stroke: { ...stroke, lineCap: event.target.value as 'butt' | 'round' | 'square' } })}>
+          <SelectControl className="w-full" value={stroke.lineCap ?? 'butt'} onChange={event => setStyle({ stroke: { ...stroke, lineCap: event.target.value as 'butt' | 'round' | 'square' } })}>
             <option value="butt">Flat</option><option value="round">Round</option><option value="square">Square</option>
-          </select></label>}
+          </SelectControl></label>}
       </>}
       {layer.type === 'shape' && (layer.shapeKind ?? layer.shape) === 'rect' &&
         amount('Corner radius', style.cornerRadius ?? 0, cornerRadius => setStyle({ cornerRadius }),

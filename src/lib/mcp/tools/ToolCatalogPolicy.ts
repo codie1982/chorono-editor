@@ -1,5 +1,6 @@
 import { INSPECT_MODEL_IK, SET_MODEL_IK } from '../model3d/modelRigTools'
 import { RIG_WRITE_NAMES, RIG_DIAGNOSTICS } from '../rig2d/tools'
+import { FRACTURE_TOOLS } from '../fracture/tools'
 
 /** Published discovery profiles. Standard is the focused authoring surface;
  * legacy preserves the pre-1.1 names in tools/list for existing integrations.
@@ -25,20 +26,20 @@ export const TOOL_ALIASES: Readonly<Record<string, string>> = Object.freeze({
  * native mutations can be schema-discovered and invoked inside batch_actions;
  * clients needing every historical tool directly select the legacy profile. */
 export const STANDARD_TOOL_NAMES: readonly string[] = Object.freeze([
-  ...Array.from(RIG_WRITE_NAMES), RIG_DIAGNOSTICS.name,
+  ...Array.from(RIG_WRITE_NAMES), RIG_DIAGNOSTICS.name, ...FRACTURE_TOOLS.map(tool => tool.name),
   'list_sessions', 'get_capabilities', 'get_handoff_context', 'get_scene', 'list_layers', 'get_layer',
   'list_timelines', 'get_timeline', 'list_assets', 'create_layer', 'update_layer',
-  'edit_2d_effect_stack', 'edit_2d_masks', 'assign_layer_image', 'measure_2d', 'edit_viewport_helpers', 'set_spline_dimension',
+  'edit_2d_effect_stack', 'edit_2d_masks', 'assign_layer_image', 'measure_2d', 'edit_viewport_helpers', 'set_dynamic_mesh', 'set_spline_dimension',
   'resolve_spline_boolean', 'transform_mesh2d_vertices', 'convert_layer_to_spline', 'edit_mesh2d_topology', 'edit_2d_modifier_stack',
   'convert_layer_to_mesh2d', 'split_mesh2d_edge', 'apply_mesh2d_subdivision',
-  'create_mesh2d_from_source', 'regenerate_mesh2d', 'set_mesh2d_texture',
-  'set_mesh2d_pins', 'set_mesh2d_deformation', 'bind_mesh2d_skin', 'edit_mesh2d_skin', 'get_mesh2d_skin', 'configure_depth25d',
+  'create_mesh2d_from_source', 'regenerate_mesh2d', 'set_mesh2d_grid', 'get_mesh2d_selection', 'set_mesh2d_texture', 'set_mesh2d_uv_map',
+  'set_mesh2d_pins', 'set_mesh2d_deformation', 'create_mesh2d_bone_chain', 'bind_mesh2d_skin', 'edit_mesh2d_skin', 'get_mesh2d_skin', 'configure_depth25d',
   'bake_rigid_bodies', 'bake_voronoi_fracture',
-  'prepare_rigid_body_bake', 'prepare_voronoi_fracture_bake', 'get_bake_job',
+  'prepare_dynamic_mesh_bake', 'prepare_physics_world_bake', 'prepare_physics_simulation_bake', 'edit_physics_simulation', 'prepare_rigid_body_bake', 'prepare_voronoi_fracture_bake', 'get_bake_job',
   'preview_bake_job', 'cancel_bake_job', 'discard_bake_job', 'commit_bake_job',
-  'inspect_physics_bake', 'clear_physics_bake',
-  'get_particle_node_catalog', 'edit_particle_graph', 'inspect_particle_simulation', 'control_particle_capture', 'export_particle_capture', 'prepare_particle_bake', 'get_particle_bake', 'commit_particle_bake',
-  'upsert_keyframes', 'create_timeline', 'update_timeline', 'clone_layer',
+  'get_physics_world', 'edit_physics_world', 'inspect_physics_bake', 'clear_physics_bake',
+  'get_particle_node_catalog', 'edit_particle_graph', 'set_particle_appearance', 'inspect_particle_simulation', 'measure_particle_geometry', 'control_particle_capture', 'export_particle_capture', 'prepare_particle_bake', 'get_particle_bake', 'commit_particle_bake',
+  'upsert_keyframes', 'edit_timeline_keys', 'offset_layer_position', 'create_timeline', 'update_timeline', 'clone_layer',
   'array_layer', 'clone_layers', 'mirror_layers', 'group_layers', 'ungroup_layer', 'delete_layer', 'run_script',
   'apply_script_plan', 'prepare_spline_edit', 'apply_spline_edit', 'discard_spline_edit', 'batch_actions', 'render_preview', 'evaluate_frame',
   INSPECT_MODEL_IK, SET_MODEL_IK, 'start_model3d_render', 'get_model3d_render_job', 'cancel_model3d_render',

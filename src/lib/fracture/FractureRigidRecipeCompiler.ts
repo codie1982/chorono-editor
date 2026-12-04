@@ -262,7 +262,9 @@ function copyRealization(current: RigidBodyBakeRecipe, stored: RigidBodyBakeReci
   return { ...withoutHash, recipeHash: hashRigidBodyBakeRecipe(withoutHash) }
 }
 
-function compoundSourceGeometry(region: FractureSourceRegion) {
+/** Use the source's existing triangulation as non-overlapping convex collider
+ * parts. Input and output vertices share source-local composition pixels. */
+export function compoundSourceGeometry(region: FractureSourceRegion) {
   const indices = region.geometry.topology.triangleIndices
   const colliderParts = Array.from({ length: indices.length / 3 }, (_, triangleIndex) => (
     indices.slice(triangleIndex * 3, triangleIndex * 3 + 3).map(vertexIndex => ({

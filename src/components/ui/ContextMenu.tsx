@@ -1,6 +1,6 @@
 'use client'
 import {
-  useEffect, useRef, useState, useCallback, type ReactNode,
+  useEffect, useId, useRef, useState, useCallback, type ReactNode,
 } from 'react'
 import { createPortal } from 'react-dom'
 import { usePanelOwnerDocument } from './panelOwnerDocument'
@@ -31,12 +31,13 @@ export interface MenuActionItem {
   onSelect:  () => void
 }
 
-export interface MenuSeparatorItem { kind: 'separator' }
+export interface MenuSeparatorItem { kind: 'separator'; heading?: string }
 
 export interface MenuSubmenuItem {
   kind:      'submenu'
   label:     string
   disabled?: boolean
+  icon?: ReactNode
   items:     MenuItem[]
 }
 
@@ -71,9 +72,10 @@ interface ContextMenuProps {
  */
 export default function ContextMenu({ x, y, items, onClose, label, autoFocus, portalTarget }: ContextMenuProps) {
   const doc = usePanelOwnerDocument()
+  const menuId = useId()
   if (!doc) return null
   return createPortal(
-    <MenuLayer x={x} y={y} items={items} onClose={onClose} label={label} autoFocus={autoFocus} root />,
+    <MenuLayer x={x} y={y} items={items} onClose={onClose} label={label} autoFocus={autoFocus} menuId={menuId} root />,
     portalTarget ?? doc.body,
   )
 }
@@ -88,6 +90,7 @@ interface LayerProps {
   items: MenuItem[]
   onClose: () => void
   autoFocus?: boolean
+  menuId: string
   /** True only for the outermost menu — drives the global click/escape listeners. */
   root?: boolean
   label?: string
@@ -102,7 +105,7 @@ interface LayerProps {
 const SUBMENU_CLOSE_DELAY_MS = 220   // grace window after losing hover
 
 function MenuLayer({
-  x, y, parentLeft, items, onClose, autoFocus, root, label, reportHover, onBack,
+  x, y, parentLeft, items, onClose, autoFocus, root, label, reportHover, onBack, menuId,
 }: LayerProps) {
   const ref = useRef<HTMLDivElement>(null)
   /** Which submenu item is currently expanded (by index in `items`). */
@@ -164,11 +167,8 @@ function MenuLayer({
   useEffect(() => {
     const viewport = ref.current?.ownerDocument.defaultView
     if (!root || !viewport) return
-    const onDown = (e: MouseEvent) => {
-      // Walk both the parent menu DOM and any open submenu's DOM. Because
-      // submenus are sibling MenuLayers we can't use ref.contains alone —
-      // delegate to the data-attribute walk.
-      if (!isInsideAnyMenu(e.target as Node)) onClose()
+    const onDown = (event: MouseEvent) => {
+      if (!isInsideMenu(event.target as Node | null, menuId)) onClose()
     }
     // The detail workspace stops bubbling keys. Consume Escape before it can
     // act on the underlying draft, including when the mouse-opened menu lacks focus.
@@ -177,15 +177,17 @@ function MenuLayer({
       e.preventDefault()
       onClose()
     }
-    viewport.addEventListener('mousedown', onDown, true)
+    // Viewport gestures can cancel pointerdown and suppress the following
+    // mousedown. Close before the underlying gesture handles the pointer.
+    viewport.addEventListener('pointerdown', onDown, true)
     viewport.addEventListener('contextmenu', onDown, true)
     viewport.addEventListener('keydown', onKey, true)
     return () => {
-      viewport.removeEventListener('mousedown', onDown, true)
+      viewport.removeEventListener('pointerdown', onDown, true)
       viewport.removeEventListener('contextmenu', onDown, true)
       viewport.removeEventListener('keydown', onKey, true)
     }
-  }, [root, onClose])
+  }, [root, onClose, menuId])
 
   /** Row-hover: opens a submenu when its row is entered; switches to a new
    *  submenu when a different submenu row is entered. Hovering an action
@@ -217,6 +219,7 @@ function MenuLayer({
         aria-label={label}
         tabIndex={label ? -1 : undefined}
         data-context-menu="true"
+        data-context-menu-owner={menuId}
         className="fixed z-[9999] min-w-[220px] py-1 rounded-md
                    bg-gray-900 border border-gray-700 shadow-2xl text-gray-200
                    select-none"
@@ -249,7 +252,9 @@ function MenuLayer({
         {label && root && <div className="px-3 py-2 text-xs font-semibold text-gray-300">{label}</div>}
         {items.map((item, i) => {
           if (item.kind === 'separator') {
-            return <div key={`sep-${i}`} className="my-1 h-px bg-gray-800" />
+            return item.heading
+              ? <div key={`sep-${i}`} role="presentation" className="mx-2 mt-1 border-t border-gray-700 px-1 pb-0.5 pt-1.5 text-[10px] font-medium text-gray-400">{item.heading}</div>
+              : <div key={`sep-${i}`} role="separator" className="my-1 h-px bg-gray-800" />
           }
           const isOpen = openSub === i
           return (
@@ -287,6 +292,7 @@ function MenuLayer({
           y={subAnchor.top}
           parentLeft={subAnchor.left}
           items={(items[openSub] as MenuSubmenuItem).items}
+          menuId={menuId}
           label={label ? (items[openSub] as MenuSubmenuItem).label : undefined}
           onClose={onClose}
           autoFocus={focusSub}
@@ -360,13 +366,11 @@ function Row({ item, isOpen, onEnter, onActivate }: {
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
-/** A click anywhere inside ANY context-menu DOM tree (parent or any submenu)
- *  counts as "inside" — submenus are sibling portals so we can't use parent
- *  containment, we walk by data attribute instead. */
-function isInsideAnyMenu(node: Node | null): boolean {
+/** The root and sibling submenus share an owner, even in a detached document. */
+function isInsideMenu(node: Node | null, menuId: string): boolean {
   let n: Node | null = node
   while (n) {
-    if (n.nodeType === 1 && (n as Element).getAttribute('data-context-menu') === 'true') return true
+    if (n.nodeType === 1 && (n as Element).getAttribute('data-context-menu-owner') === menuId) return true
     n = n.parentNode
   }
   return false

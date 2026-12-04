@@ -10,6 +10,8 @@ import { ClientConnections, type MCPClientIdentity } from './source/ClientConnec
 import { ReadAccessRegistry } from './source/ReadAccessRegistry'
 import { SourceAccessError, sourceFailure } from './source/SourceAccessError'
 import { isSourceMutation } from './source/ToolSourcePolicy'
+import type { ScriptParticleHostRequest } from './particles/ScriptParticleHostRequest'
+import { APPLY_FRACTURE, DISCARD_FRACTURE, PREPARE_APPLIED_FRACTURE_BAKE, PREPARE_FRACTURE } from './fracture/tools'
 import type { SourceAuthorization } from './source/EditorSourceIdentity'
 import { summarizeSourceChanges } from './source/SourceChangeSummary'
 import { MCPBakeJobOwnership, type MCPBakeJobOwner } from './bake/MCPBakeJobOwnership'
@@ -30,7 +32,7 @@ const clients = state.clients ??= new ClientConnections(() => randomBytes(32).to
   cancelOwnedBakeJobs(bakeJobs.releaseClient(id))
 })
 
-const BAKE_START_TOOLS = new Set(['prepare_rigid_body_bake', 'prepare_voronoi_fracture_bake'])
+const BAKE_START_TOOLS = new Set(['prepare_dynamic_mesh_bake', 'prepare_physics_world_bake', 'prepare_physics_simulation_bake', 'prepare_rigid_body_bake', 'prepare_voronoi_fracture_bake', PREPARE_APPLIED_FRACTURE_BAKE])
 const BAKE_JOB_TOOLS = new Set(['get_bake_job', 'preview_bake_job', 'cancel_bake_job', 'discard_bake_job', 'commit_bake_job'])
 
 const plans = new PreparedPlanStore(state.plans, id => reads.revoke({ planId: id }))
@@ -151,7 +153,7 @@ export async function callEditorTool(requestedName: string, args: JsonObject, cl
   if (name === 'list_projects') return { projects: await listProjects() }
   const session = chooseSession(args.sessionId)
   const sourceWrite = isSourceMutation(name)
-  if (sourceWrite || name === 'get_scene' || name === 'discard_spline_edit' || name === 'get_handoff_context') clients.verify(client)
+  if (sourceWrite || name === 'get_scene' || name === 'discard_spline_edit' || name === DISCARD_FRACTURE || name === 'get_handoff_context') clients.verify(client)
   if (BAKE_JOB_TOOLS.has(name)) {
     const identity = clients.verify(client)
     bakeJobs.require(String(args.jobId), identity.id, session.id)
@@ -190,34 +192,62 @@ export async function callEditorTool(requestedName: string, args: JsonObject, cl
       const scope = { clientId: identity.id, sessionId: session.id, documentEpoch: before.documentEpoch, revision: before.revision }
       if (name === 'get_scene') return { ...before, ...reads.issue(scope) }
       if (args.expectedRevision !== before.revision) throw new SourceAccessError('SOURCE_REVISION_CONFLICT')
-      reads.consume(args.readToken, scope, ['apply_script_plan', 'apply_spline_edit'].includes(name) ? args.planId : undefined)
+      reads.consume(args.readToken, scope, ['apply_script_plan', 'apply_spline_edit', APPLY_FRACTURE].includes(name) ? args.planId : undefined)
       authorization = { documentEpoch: before.documentEpoch, expectedRevision: before.revision,
         authoring: { actor: { kind: 'agent', name: identity.label }, transactionId: randomUUID(), ...(args.requestId ? { requestId: args.requestId } : {}) },
         ...(name === 'load_project' ? { sourceMode: 'restore' } : name === 'import_asset' ? { sourceMode: 'import' } : {}) }
     }
-    if (name === 'discard_spline_edit') {
+    const startBake = async (tool: string, input: JsonObject) => {
+      const started = await ask(session, tool, input, 30000, authorization)
+      const jobId = started?.bakeJob?.jobId
+      if (typeof jobId !== 'string') throw new Error('Editor did not return a persistent bake job id')
+      // Particle candidates use the document's existing controller and its
+      // dedicated status, discard and commit lifecycle.
+      if (tool !== 'prepare_particle_bake') bakeJobs.register(jobId, client!.id, session.id)
+      return started
+    }
+    const executeScriptParticle = async (request: ScriptParticleHostRequest, source: Snapshot) => {
+      const input = { ...request.input, expectedRevision: source.revision }
+      await validateToolCall(request.name, input)
+      const response = await ask(session, request.name, input, 30000, authorization)
+      clients.verify(client)
+      return request.name === 'control_particle_capture'
+        ? { revision: source.revision, particleCapture: response }
+        : { revision: source.revision, particleRead: response }
+    }
+    if (name === 'discard_spline_edit' || name === DISCARD_FRACTURE) {
       const plan = plans.get(args.planId)
       if (!plan) return { discarded: false }
-      if (plan.kind !== 'spline' || plan.clientId !== client?.id || plan.sessionId !== session.id) throw new Error('Spline plan belongs to another client/session or is not a spline plan.')
+      const kind = name === DISCARD_FRACTURE ? 'fracture' : 'spline'
+      if (plan.kind !== kind || plan.clientId !== client?.id || plan.sessionId !== session.id)
+        throw new Error('Geometry plan belongs to another client/session or has a different kind.')
       plans.delete(args.planId); return { discarded: true }
     }
-    if (name === 'prepare_spline_edit') {
-      const source = before!, prepared = await ask(session, name, args, 60000, authorization)
+    const prepareGeometryPlan = async (tool: string, input: JsonObject) => {
+      const source = before!, prepared = await ask(session, tool, input, 60000, authorization)
       clients.verify(client)
       if (prepared.revision !== source.revision || prepared.documentEpoch !== source.documentEpoch) throw new SourceAccessError('SOURCE_REVISION_CONFLICT')
       const planId = randomUUID(), access = reads.issue({ clientId: client!.id, sessionId: session.id, documentEpoch: source.documentEpoch, revision: source.revision }, planId)
-      try { plans.put(planId, { kind: 'spline', clientId: client!.id, sessionId: session.id, documentEpoch: source.documentEpoch, revision: source.revision,
+      try { plans.put(planId, { kind: tool === PREPARE_FRACTURE ? 'fracture' : 'spline',
+        clientId: client!.id, sessionId: session.id, documentEpoch: source.documentEpoch, revision: source.revision,
         scene: prepared.scene, result: prepared.result, authoringHints: prepared.authoringHints, commandCount: prepared.commandCount, logs: [], expiresAt: access.readTokenExpiresAtMs }) }
       catch (error) { reads.revoke({ planId }); throw error }
       const { scene: _scene, authoringHints: _hints, revision: _revision, documentEpoch: _epoch, ...metadata } = prepared
       return { ...metadata, planId, revision: source.revision, documentEpoch: source.documentEpoch, ...access, dryRun: true, changeSummary: summarizeSourceChanges(source.scene, prepared.scene) }
     }
+    const startHostRequest = (tool: string, input: JsonObject) => tool === PREPARE_FRACTURE
+      ? prepareGeometryPlan(tool, input) : startBake(tool, input)
+    if (name === 'prepare_spline_edit' || name === PREPARE_FRACTURE) return prepareGeometryPlan(name, args)
     if (name === 'run_script') {
       const source = before!
       const generated = await runSafeScript(args.code, source.scene)
       clients.verify(client)
       const summary = { ...summarize(generated.scene), logs: generated.logs, commandCount: generated.commandCount,
-        changeSummary: summarizeSourceChanges(source.scene, generated.scene) }
+        changeSummary: summarizeSourceChanges(source.scene, generated.scene),
+        ...(generated.bakeRequest ? { pendingBake: generated.bakeRequest.name } : {}),
+        ...(generated.particleRequest?.name === 'control_particle_capture'
+          ? { pendingParticleCapture: generated.particleRequest.name }
+          : generated.particleRequest ? { pendingParticleRead: generated.particleRequest.name } : {}) }
       if (args.dryRun) {
         const planId = randomUUID()
         const access = reads.issue({ clientId: client!.id, sessionId: session.id, documentEpoch: source.documentEpoch, revision: source.revision }, planId)
@@ -226,25 +256,40 @@ export async function callEditorTool(requestedName: string, args: JsonObject, cl
         catch (error) { reads.revoke({ planId }); throw error }
         return { planId, revision: source.revision, documentEpoch: source.documentEpoch, ...access, dryRun: true, ...summary }
       }
+      if (generated.bakeRequest) {
+        const { name, input } = generated.bakeRequest
+        const request = { ...input, expectedRevision: source.revision, readToken: args.readToken }
+        await validateToolCall(name, request)
+        return { ...summary, ...await startHostRequest(name, request) }
+      }
+      if (generated.particleRequest) return { ...summary, ...await executeScriptParticle(generated.particleRequest, source) }
       const applied = generated.commandCount ? await ask(session, 'apply_scene', { scene: generated.scene, authoringHints: generated.authoringHints, expectedRevision: source.revision, label: 'MCP script' }, 30000, authorization) : { revision: source.revision }
       return { ...applied, ...summary }
     }
-    if (name === 'apply_script_plan' || name === 'apply_spline_edit') {
+    if (name === 'apply_script_plan' || name === 'apply_spline_edit' || name === APPLY_FRACTURE) {
       const plan = plans.get(args.planId)
       if (!plan || plan.sessionId !== session.id || plan.clientId !== client?.id || plan.expiresAt < Date.now()) throw new Error('Script plan expired or belongs to a different client/session')
-      if ((plan.kind ?? 'script') !== (name === 'apply_spline_edit' ? 'spline' : 'script')) throw new Error('Use the matching script/spline Apply tool for this plan.')
+      const kind = name === APPLY_FRACTURE ? 'fracture' : name === 'apply_spline_edit' ? 'spline' : 'script'
+      if ((plan.kind ?? 'script') !== kind) {
+        const target = kind === 'fracture' || plan.kind === 'fracture' ? 'script/spline/fracture' : 'script/spline'
+        throw new Error('Use the matching ' + target + ' Apply tool for this plan.')
+      }
       if (plan.documentEpoch !== before!.documentEpoch || plan.revision !== before!.revision) throw new SourceAccessError('SOURCE_REVISION_CONFLICT')
-      const result = plan.commandCount ? await ask(session, 'apply_scene', { scene: plan.scene, authoringHints: plan.authoringHints, expectedRevision: plan.revision, label: name === 'apply_spline_edit' ? 'MCP spline edit' : 'MCP script plan' }, 30000, authorization) : { revision: plan.revision }
+      const bakeRequest = plan.kind === 'script' ? plan.bakeRequest : undefined
+      const particleRequest = plan.kind === 'script' ? plan.particleRequest : undefined
+      let started: unknown
+      if (bakeRequest) {
+        const request = { ...bakeRequest.input, expectedRevision: plan.revision, readToken: args.readToken }
+        await validateToolCall(bakeRequest.name, request)
+        started = await startHostRequest(bakeRequest.name, request)
+      }
+      const result = bakeRequest ? started as JsonObject : particleRequest ? await executeScriptParticle(particleRequest, before!)
+        : plan.commandCount ? await ask(session, 'apply_scene', { scene: plan.scene, authoringHints: plan.authoringHints, expectedRevision: plan.revision,
+          label: kind === 'fracture' ? 'Apply Fracture' : kind === 'spline' ? 'MCP spline edit' : 'MCP script plan' }, 30000, authorization) : { revision: plan.revision }
       plans.delete(args.planId)
-      return { ...result, logs: plan.logs, commandCount: plan.commandCount, ...(plan.kind === 'spline' ? { result: plan.result } : {}), ...summarize(plan.scene) }
+      return { ...result, logs: plan.logs, commandCount: plan.commandCount, ...(kind !== 'script' ? { result: plan.result } : {}), ...summarize(plan.scene) }
     }
-    if (BAKE_START_TOOLS.has(name)) {
-      const started = await ask(session, name, args, 30000, authorization)
-      const jobId = started?.bakeJob?.jobId
-      if (typeof jobId !== 'string') throw new Error('Editor did not return a persistent bake job id')
-      bakeJobs.register(jobId, client!.id, session.id)
-      return started
-    }
+    if (BAKE_START_TOOLS.has(name)) return startBake(name, args)
     if (BAKE_JOB_TOOLS.has(name)) {
       const value = await ask(session, name, args, 30000, authorization)
       if (name === 'discard_bake_job') bakeJobs.remove(String(args.jobId))

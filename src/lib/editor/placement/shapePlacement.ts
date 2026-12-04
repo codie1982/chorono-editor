@@ -1,4 +1,5 @@
 import type { Layer, ShapeKind, ShapeParams, Vec2 } from '../../types'
+import { assertPlacementCoordinates, assertPlacementDimensions, closedPlacementBox, positiveDimension } from './placementBox'
 
 type PlaceableShapeKind = ShapeKind | 'circle'
 
@@ -25,7 +26,7 @@ const RADIAL_KINDS = new Set<PlaceableShapeKind>([
 export function canPlaceShape(layer: Layer): boolean {
   const kind = layer.shapeKind ?? layer.shape
   return layer.type === 'shape' && kind !== undefined && SUPPORTED_KINDS.has(kind)
-    && layer.size !== undefined && finitePositive(layer.size.width) && finitePositive(layer.size.height)
+    && layer.size !== undefined && positiveDimension(layer.size.width) && positiveDimension(layer.size.height)
 }
 
 /** Creates one immutable shape from a composition-space pointer gesture.
@@ -53,22 +54,13 @@ export function placeShapeInGesture(template: Layer, start: Vec2, end: Vec2,
   options: ShapePlacementOptions = {}): Layer {
   if (!canPlaceShape(template)) throw new Error('Unsupported shape placement template')
   if (template.parentId) throw new Error('Shape placement requires a root factory template')
-  if (![start.x, start.y, end.x, end.y].every(Number.isFinite)) {
-    throw new Error('Shape placement requires finite composition coordinates')
-  }
+  assertPlacementCoordinates(start, end)
   const kind = (template.shapeKind ?? template.shape)!
   if (kind === 'line' || kind === 'arrow') return placeSegment(template, kind, start, end, options)
 
   const original = template.size!
-  let width = original.width, height = original.height, x = start.x, y = start.y
-  if (!options.useDefaultSize) {
-    const dx = end.x - start.x, dy = end.y - start.y
-    width = Math.max(1, Math.abs(dx)); height = Math.max(1, Math.abs(dy))
-    if (options.constrain || RADIAL_KINDS.has(kind)) width = height = Math.max(width, height)
-    x = dx < 0 ? start.x - width : start.x
-    y = dy < 0 ? start.y - height : start.y
-  }
-  assertDimensions(x, y, width, height)
+  const { x, y, width, height } = closedPlacementBox(start, end, original,
+    options.useDefaultSize, options.constrain || RADIAL_KINDS.has(kind))
   const radialRatio = Math.min(width, height) / Math.min(original.width, original.height)
   const shapeParams = options.useDefaultSize ? template.shapeParams
     : resizeParameters(template.shapeParams, kind, radialRatio, height / original.height)
@@ -90,7 +82,7 @@ function placeSegment(template: Layer, kind: 'line' | 'arrow', start: Vec2, end:
     if (Math.abs(y2) < 1e-12 * length) y2 = 0
   }
   const width = Math.max(1, Math.abs(x2)), height = Math.max(1, Math.abs(y2))
-  assertDimensions(start.x, start.y, width, height)
+  assertPlacementDimensions(start.x, start.y, width, height)
   return { ...template, size: { width, height },
     shapeParams: { ...template.shapeParams, kind, x2, y2 },
     transform: { ...template.transform, x: start.x, y: start.y, scaleX: 1, scaleY: 1,
@@ -112,14 +104,4 @@ function resizeParameters(params: ShapeParams | undefined, kind: PlaceableShapeK
   }
   if (kind === 'wave' && params.amplitude !== undefined) result.amplitude = params.amplitude * heightRatio
   return result
-}
-
-/** Positive finite dimensions are required by the existing primitive converters. */
-function finitePositive(value: number): boolean { return Number.isFinite(value) && value > 0 }
-
-/** Reject subtraction/normalization overflow rather than serializing invalid geometry. */
-function assertDimensions(x: number, y: number, width: number, height: number): void {
-  if (![x, y, x + width, y + height].every(Number.isFinite) || !finitePositive(width) || !finitePositive(height)) {
-    throw new Error('Shape placement dimensions overflowed')
-  }
 }

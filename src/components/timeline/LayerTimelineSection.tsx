@@ -1,4 +1,6 @@
 'use client'
+import { modifierParameterChannel, modifierParameterChannels } from '@/lib/modifiers/parameterAnimation'
+import { splinePointTrackLabel } from '@/lib/spline/animation/pointPosition'
 import { handleLayerTreeKey } from '@/components/layerHierarchy/LayerTreeKeyboard'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Asset, Layer, Track, EasingType, AnimatableProperty, ParameterWire } from '@/lib/types'
@@ -177,6 +179,9 @@ export default function LayerTimelineSection({
     if (animatedPaths.has(p.path)) return false
     return isPropertyAnimatableOn(p, layer.type)
   })
+  for (const { path, label } of modifierParameterChannels(layer)) {
+    if (!animatedPaths.has(path)) availableProps.push({ path, label, group: 'Modifiers' })
+  }
 
   return (
     <div {...attributes} data-layer-depth={depth} data-context-only={contextOnly || undefined} className={`${isInSet && !isPrimary ? 'bg-blue-950/30' : ''}`}>
@@ -398,7 +403,7 @@ export default function LayerTimelineSection({
               <span className="flex-1 truncate text-[10px] font-mono text-gray-400 cursor-pointer hover:text-gray-200"
                     title={`${track.target}${track.outOfRange ? `  ·  OOR: ${track.outOfRange.before ?? 'constant'} ◀ ▶ ${track.outOfRange.after ?? 'constant'}` : ''}`}
                     onClick={() => onAddKeyframeAtPlayhead(track.target)}>
-                {propPath}
+                {splinePointTrackLabel(layer, propPath) ?? modifierParameterChannel(layer, propPath)?.label ?? propPath}
                 {track.outOfRange && (track.outOfRange.before !== 'constant' || track.outOfRange.after !== 'constant') && (
                   <span className="ml-1 text-purple-400" title="Out-of-Range behavior set">●</span>
                 )}
@@ -448,14 +453,13 @@ export default function LayerTimelineSection({
                 visibleStartMs={visibleStartMs} visibleEndMs={visibleEndMs}
                 msToScreenPx={msToScreenPx} emphasized={graphMode}
               />
-              {compact && !graphMode && <div className="compact-layer-keys">
-                <KeyGroupRange track={track} label={propPath} previewMs={previewMs} msToX={msToScreenPx} width={trackWidth}
-                  scale={layer.locked || layer.frozen ? undefined : keyGroupScale} />
-              </div>}
-              <TrackKeyframes rectangle={compact} track={track} width={trackWidth} height={rowH} graph={graphMode} locked={!!layer.locked}
+              <TrackKeyframes rectangle={compact} track={track} width={trackWidth} height={rowH} graph={graphMode} locked={!!(layer.locked || layer.frozen)}
                 msToX={msToScreenPx} previewMs={previewMs} selected={selectedKfIds} onSelect={onSelectKf}
                 onDelete={onDeleteKf} onEasing={onSetEasing} onBeginDrag={onBeginKfDrag}
-                onContextMenu={onKfContextMenu} onDoubleClick={onKfDoubleClick} />
+                onContextMenu={onKfContextMenu} onDoubleClick={onKfDoubleClick}>
+                {compact && !graphMode && <KeyGroupRange track={track} label={propPath} previewMs={previewMs} msToX={msToScreenPx} width={trackWidth}
+                  scale={layer.locked || layer.frozen ? undefined : keyGroupScale} />}
+              </TrackKeyframes>
             </div>
           </div>
         )

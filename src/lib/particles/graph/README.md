@@ -83,6 +83,55 @@ Future execution/Bake uses the existing `SimulationClock` and `BakeService`.
 
 ## First numerical kernel
 
+### 2D emission sources
+
+Rate and Burst support primitive positions, Point Helpers, actual scene
+outlines and filled surfaces, and an applied particle recording. Choose
+**Scene geometry**, a geometry source, and **Surface emission** set to
+**Boundary** or **Interior**. An open spline or path supplies a boundary.
+Interior requires a closed material region. Existing seed and birth ordinals
+still select the initial sample through the same world-length or triangle-area
+distribution.
+
+**Follow Surface** captures the birth edge fraction or triangle barycentric
+coordinate and follows the evaluated local geometry and world transforms.
+It gives attached particles a kinematic world position and velocity. Free
+particles use the usual emitter offset, forces, and collision integration.
+On Follow, the saved Free offset remains available when switching back.
+For a native spline Boundary, the birth sampler weights canonical segments by
+world-pixel Bézier arc length and captures the directed segment ID and local
+curve parameter t. It shares a 0.25 world-pixel length tolerance across source
+segments and uses the exact curve for position. Animating handles can change
+the tessellation while retaining the original material t. A removed or
+reconnected segment, or a change in its curve degree, reports an invalid
+attachment. Free retains the original flattened birth sampler and seed.
+Mesh2D and legacy contour attachments retain their existing connectivity
+checks. The fixed-profile environment supports baked Mesh2D deformation.
+Live skinned geometry still requires a deformation clip.
+
+**Recorded Particle** uses an independent emitter's applied 2D recording and
+the stable decimal particle ID shown in its Inspector. Ordinary rate or burst
+samples hold the previous complete recorded tick. Within a substep birth's
+first interval they use its exact birth position. They skip unavailable or
+dead particles. A Burst with a **Recorded event ID** uses the exact event
+position and schedules its birth at the event time plus **Event delay (s)**.
+The source event ID stays on the child birth. The applied clip is borrowed
+through the media owner, with no producer solver startup. Older event records
+without an exact point require a new bake for that event.
+
+Technical handbook v1.1 pp. 8–9, 19, 23, 25 and 26–27 supply stable material
+identity, staged events, barycentric interpolation, SI units and birth timing. Frame projection converts
+evaluated composition pixels to metres once. At 100 px per second and
+0.01 m/px, a particle following a rigidly moving surface travels 0.5 m after
+0.5 s. The same Free particle at 0.25 m/s travels 0.125 m. For a cubic with
+uniform x controls on 0..100 px, one outgoing y control at 40 px, and zero
+other y controls, the follower at t = 0.25 has local position
+(25, 16.875) px even if the newly curved shape tessellates into more samples.
+An applied Mesh2D clip fixture interpolates each vertex to (1.5x, y + 10 px)
+at 500 ms. The preserved barycentric weights give the same affine change
+to the attached particle. The fixture goes through the binary clip codec,
+the resource owner and a complete solver tick.
+
 `runtime/ParticleEmissionAccumulator.ts` is an isolated stateful-profile birth
 scheduler, not a replacement for `computeSpawnParams`. Each emitter generation
 owns one instance. The caller passes `SimulationClock.stepDurationMs / 1000`

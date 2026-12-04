@@ -89,13 +89,14 @@ describe('live Outline source/evaluated ownership', () => {
     expect(baked.layers[0].modifierStack).toBeUndefined(); expect(baked.layers[0].spline).toEqual(projectModifierLayer(on.layers[0], true).spline)
     expect(baked.layers[0].spline).not.toEqual(on.layers[0].spline); expect(bake.undo(baked)).toBe(on)
   })
-  it('does not grant arbitrary generated stacks point editing, even when Outline is added', () => {
+  it('keeps the original source editable when Outline is reordered with other spline modifiers', () => {
     const first = live(), added = prepareAddModifier(first.scene, first.layer.id, 'pathResample').command.execute(first.scene)
-    expect(modifierOutputReadOnly(added.layers[0])).toBe(true)
-    expect(() => editableSplineLayer(added, first.layer.id)).toThrow(/generated/)
+    expect(modifierOutputReadOnly(added.layers[0])).toBe(false)
+    expect(editableSplineLayer(added, first.layer.id).spline).toEqual(first.layer.spline)
+    expect(projectModifierLayer(added.layers[0], true).spline).not.toEqual(first.layer.spline)
     expect(() => prepareAddModifier(first.scene, first.layer.id, 'liveOutline')).toThrow(/already/)
     const move = makeMoveModifierCmd(added, first.layer.id, first.plan.modifierId, 1).execute(added)
-    expect(modifierOutputReadOnly(move.layers[0])).toBe(true)
+    expect(editableSplineLayer(move, first.layer.id).spline).toEqual(first.layer.spline)
   })
   it('persists source and paint across portable/clone/runtime/SVG, retaining delimited holes', () => {
     const result = live(fixture(createDonutSpline({ outerRadius: 60, innerRadius: 25 }))), id = Object.keys(result.layer.spline!.subShapes)[0]

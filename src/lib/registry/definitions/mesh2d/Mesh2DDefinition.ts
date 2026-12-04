@@ -1,3 +1,5 @@
+import { modifierStackService } from '@/lib/modifiers/scene'
+import { meshModifierRestIdentity } from '@/lib/modifiers/mesh/restIdentity'
 import { MESH_DEPTH_ENVELOPES } from '@/lib/mesh2d/spatial25d/channels'
 import { DEFAULT_TRANSFORM } from '@/lib/defaults'
 import {
@@ -17,13 +19,14 @@ import { appearanceGroup, fillGroup, geometryGroup, transformGroup } from '../sh
 
 let mesh2DCounter = 0
 const generator = new StructuredGridMesh2DGenerator()
+const defaultGridSegments = 1
 const splineGenerator = new SplineBoundaryMesh2DGenerator()
 const shapeGenerator = new ShapeBoundaryMesh2DGenerator()
 
 /** Creates a complete, portable structured-grid Mesh2D layer. */
 export function newStructuredGridMesh2DLayer(): Layer {
   mesh2DCounter++
-  const mesh2d = generator.generate({ width: 240, height: 160, columns: 8, rows: 6 })
+  const mesh2d = generator.generate({ width: 240, height: 160, columns: defaultGridSegments, rows: defaultGridSegments })
   return {
     id: `mesh2d_${Date.now().toString(36)}_${mesh2DCounter}`,
     name: `Mesh2D Grid ${mesh2DCounter}`,
@@ -42,19 +45,27 @@ export function newStructuredGridMesh2DLayer(): Layer {
  * The operation is pure and returns a full layer snapshot suitable for one
  * `makeUpdateLayerCmd` undo step. A pivot that was centered on the previous
  * source remains centered after resizing; a custom pivot is preserved.
- * Invalid or over-budget recipes throw before the source layer is changed.
+ * Invalid or over-budget data and changes to bound rest geometry throw.
+ * An existing modifier stack is re-evaluated against the new grid recipe.
  */
 export function regenerateStructuredGridMesh2DLayer(
   layer: Layer,
   source: StructuredGridMesh2DSource,
 ): Layer {
   if (layer.type !== 'mesh2d' || !layer.mesh2d) throw new Error('Expected a structured-grid Mesh2D layer')
-  const previous = layer.mesh2d.source
-  if (previous.kind !== 'structuredGrid') throw new Error('Expected a structured-grid Mesh2D source')
+  const stack = layer.modifierStack
+  const input = stack?.source.kind === 'mesh2d' ? stack.source.mesh : layer.mesh2d
+  const previous = input.source
+  if (previous.kind !== 'structuredGrid' || stack && stack.source.kind !== 'mesh2d')
+    throw new Error('Expected a structured-grid Mesh2D source')
   const mesh2d = generator.generate(source)
+  const { pins, deformation, skin, spatial } = layer.mesh2d
+  if ((pins?.vertexIds.length || deformation || skin || spatial)
+    && meshModifierRestIdentity(input.geometry) !== meshModifierRestIdentity(mesh2d.geometry))
+    throw new Error('Detach pins, skin, deformation or vertex depth before regenerating this Grid.')
   const centeredX = Math.abs(layer.transform.anchorX - previous.width / 2) <= 1e-9
   const centeredY = Math.abs(layer.transform.anchorY - previous.height / 2) <= 1e-9
-  return {
+  const resized: Layer = {
     ...layer,
     size: { width: source.width, height: source.height },
     transform: {
@@ -62,8 +73,11 @@ export function regenerateStructuredGridMesh2DLayer(
       anchorX: centeredX ? source.width / 2 : layer.transform.anchorX,
       anchorY: centeredY ? source.height / 2 : layer.transform.anchorY,
     },
-    mesh2d: { ...mesh2d, skin: layer.mesh2d.skin, spatial:layer.mesh2d.spatial, spatialOperations:layer.mesh2d.spatialOperations },
+    mesh2d: { ...layer.mesh2d, ...mesh2d },
   }
+  return stack
+    ? modifierStackService.execute(resized, { ...stack, source: { kind: 'mesh2d', mesh: { ...input, ...mesh2d } } })
+    : resized
 }
 
 /**
@@ -232,12 +246,10 @@ function copyMeshStyle(sourceLayer: Layer): NonNullable<Layer['style']> {
 }
 
 const meshGeometryGroup = (): PropertyGroup => geometryGroup([
+  { id: 'meshColumns', path: 'mesh2d.source.columns', group: 'Geometry', label: 'Horizontal Segments', valueType: 'number', animatable: false, defaultValue: defaultGridSegments, min: 1, max: 256, step: 1 },
+  { id: 'meshRows', path: 'mesh2d.source.rows', group: 'Geometry', label: 'Vertical Segments', valueType: 'number', animatable: false, defaultValue: defaultGridSegments, min: 1, max: 256, step: 1 },
   { id: 'meshWidth', path: 'mesh2d.source.width', group: 'Geometry', label: 'Width', valueType: 'number', animatable: false, defaultValue: 240, min: 1, max: 8192, step: 1 },
   { id: 'meshHeight', path: 'mesh2d.source.height', group: 'Geometry', label: 'Height', valueType: 'number', animatable: false, defaultValue: 160, min: 1, max: 8192, step: 1 },
-  { id: 'meshColumns', path: 'mesh2d.source.columns', group: 'Geometry', label: 'Columns', valueType: 'number', animatable: false, defaultValue: 8, min: 1, max: 256, step: 1,
-    help: 'Horizontal cell count. Changing it regenerates topology and invalidates future topology-bound data.' },
-  { id: 'meshRows', path: 'mesh2d.source.rows', group: 'Geometry', label: 'Rows', valueType: 'number', animatable: false, defaultValue: 6, min: 1, max: 256, step: 1,
-    help: 'Vertical cell count. Changing it regenerates topology and invalidates future topology-bound data.' },
   { id: 'meshDiagonal', path: 'mesh2d.source.diagonal', group: 'Geometry', label: 'Quad Diagonal', valueType: 'select', animatable: false, defaultValue: 'topLeftToBottomRight', fullWidth: true,
     options: [
       { value: 'topLeftToBottomRight', label: 'Top-left → bottom-right' },

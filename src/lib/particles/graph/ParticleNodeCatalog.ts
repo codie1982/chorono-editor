@@ -29,6 +29,7 @@ export const PARTICLE_NODE_KINDS = [
   'field.gravity', 'field.wind', 'field.drag', 'select.group', 'select.attribute',
   'solve.integrate', 'solve.queryCollision', 'solve.resolveCollision', 'event.filter', 'event.spawn',
   'data.scalar', 'data.vector', 'data.sampleCurve', 'data.transform', 'output.particles', 'output.debug',
+  'output.distanceToPoint',
 ] as const
 export type ParticleNodeKind = typeof PARTICLE_NODE_KINDS[number]
 
@@ -41,7 +42,7 @@ export const PARTICLE_NODE_TYPE_KEYS: Readonly<Partial<Record<ParticleNodeKind, 
 }
 
 /**
- * Resolve the 24 phase-one socket signatures. Defaults are world space, dimensionless
+ * Resolve the registered particle socket signatures. Defaults are world space, dimensionless
  * data, position attribute and acceleration wind. Literal → field broadcast and
  * field combination are deliberately not implicit; a topology check cannot add kernels.
  * Each call owns its arrays; no mutable catalogue state is shared between callers.
@@ -80,6 +81,7 @@ export function particleNodeDefinition(node: ParticleGraphNode): ParticleNodeDef
     case 'data.vector': return def('data', ['x', 'y', 'z'].map(id => port(id, scalarKind, unit)), [port('value', vectorKind, unit, space)])
     case 'data.sampleCurve': return def('data', [port('time', scalarKind, 's')], [port('value', scalarKind, unit)])
     case 'data.transform': return def('data', [port('value', vectorKind, unit, space === 'world' ? 'emitter' : 'world')], [port('value', vectorKind, unit, space)])
+    case 'output.distanceToPoint': return def('output', [particles], [particles])
     case 'output.particles': return def('output', [particles], [])
     case 'output.debug': return def('output', [particles, events], [])
     default: return undefined

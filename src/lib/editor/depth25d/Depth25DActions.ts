@@ -1,5 +1,7 @@
+import Ajv from 'ajv'
 import type { ChronoScene, Layer } from '../../types'
 import type { ActionRegistry } from '../../ai/ActionRegistry'
+import type { AIToolProperty } from '../../ai/types'
 import type { EditorCommand } from '../commands-keyframe'
 import { prepareSetKey } from '../../timeline/authoring/setKey'
 import { newDepth25DCamera } from '../../depth25d/camera'
@@ -7,13 +9,18 @@ import { assertDepth25DScene, assertDepth25DZ, DEPTH25D_LIMIT } from '../../dept
 import { assertLayerAncestors } from '../../scene/hierarchy/assertLayerAncestors'
 import { SPATIAL_CAMERA_CHANNELS } from '../../depth25d/spatialChannels'
 import { drivenChannelReason } from '../../timeline/authoring/keyableChannels'
+import type { Depth25DLayerZRange } from '../../depth25d/types'
+import { assertLayerZRange, DEFAULT_LAYER_Z_RANGE } from '../../depth25d/validation'
 
 export interface ConfigureDepth25D {
   viewportMode?: 'flat2d' | 'perspective';
   tiltXDeg?: number; tiltYDeg?: number; cameraX?: number; cameraY?: number; cameraRotationXDeg?: number; cameraRotationYDeg?: number; cameraRotationZDeg?: number;
   enabled?: boolean; cameraId?: string; cameraZ?: number; focalLength?: number; near?: number
   layerId?: string; z?: number; timelineId?: string; timeMs?: number
+  layerZRange?: Depth25DLayerZRange
 }
+
+export type ConfigureDepth25DSource = Omit<ConfigureDepth25D, 'viewportMode'>
 
 /** One atomic source command with a transient editor-view hint for UI/native MCP. Enabling creates an
  * empty camera controller only when none exists. Disabling retains depth/keys.
@@ -21,19 +28,27 @@ export interface ConfigureDepth25D {
  * plain numeric edits refuse existing drivers/keys. No projected XY is persisted. */
 export function makeConfigureDepth25DCmd(scene: ChronoScene, options: ConfigureDepth25D): EditorCommand {
   let next = scene
+  const settings = scene.composition.depth25d
+  const layerZRange = options.layerZRange ?? settings?.layerZRange
+  if (options.layerZRange !== undefined) assertLayerZRange(options.layerZRange)
+  if (options.z !== undefined) {
+    const { min, max } = layerZRange ?? DEFAULT_LAYER_Z_RANGE
+    assertDepth25DZ(options.z)
+    if (options.z < min || options.z > max) throw new Error(`Layer depth must be within ${min} to ${max} px.`)
+  }
   const extended = [options.tiltXDeg, options.tiltYDeg, options.cameraX, options.cameraY, options.cameraRotationXDeg, options.cameraRotationYDeg, options.cameraRotationZDeg].some(value => value !== undefined)
   let camera = scene.layers.find(layer => layer.id === (options.cameraId ?? scene.composition.depth25d?.cameraId) && layer.camera25d)
   if (options.cameraId && !camera) throw new Error('Choose an existing 2.5D camera controller.')
-  const needsCamera = extended || options.enabled === true || options.cameraZ !== undefined || options.focalLength !== undefined || options.near !== undefined || [options.cameraX, options.cameraY, options.cameraRotationXDeg, options.cameraRotationYDeg, options.cameraRotationZDeg].some(value => value !== undefined)
-  if(options.viewportMode==='perspective'&&!camera&&!needsCamera)throw new Error('Create a 2.5D camera with enabled:true before selecting Perspective inspection.')
+  const needsCamera = options.enabled === true || options.cameraZ !== undefined || options.focalLength !== undefined || options.near !== undefined || [options.cameraX, options.cameraY, options.cameraRotationXDeg, options.cameraRotationYDeg, options.cameraRotationZDeg].some(value => value !== undefined)
   if (!camera && needsCamera) {
     camera = scene.layers.find(layer => layer.camera25d) ?? newDepth25DCamera()
     if (!scene.layers.includes(camera)) next = { ...next, layers: [...next.layers, camera] }
   }
-  if (options.enabled !== undefined || options.cameraId || needsCamera) {
-    next = { ...next, composition: { ...next.composition, depth25d: { schemaVersion: extended || scene.composition.depth25d?.schemaVersion === 2 ? 2 : 1,
-      enabled: options.enabled ?? scene.composition.depth25d?.enabled ?? false,
-      cameraId: camera?.id ?? scene.composition.depth25d?.cameraId ?? '' } } }
+  if (options.enabled !== undefined || options.cameraId || needsCamera || extended || options.layerZRange !== undefined) {
+    next = { ...next, composition: { ...next.composition, depth25d: { ...settings,
+      schemaVersion: extended || settings?.schemaVersion === 2 ? 2 : 1,
+      enabled: options.enabled ?? settings?.enabled ?? false,
+      cameraId: camera?.id ?? settings?.cameraId ?? '', ...(options.layerZRange ? { layerZRange: { ...options.layerZRange } } : {}) } } }
   }
   const update = (layer: Layer, z: number | undefined, settings?: NonNullable<Layer['camera25d']>, field = 'depth25d.z') => {
     assertLayerAncestors(next, layer, { editable: true })
@@ -77,7 +92,6 @@ export function makeConfigureDepth25DCmd(scene: ChronoScene, options: ConfigureD
       update({ ...current, camera25d: { ...current.camera25d!, schemaVersion: 2, [field]: current.camera25d?.[field] ?? 0 } }, values[i], undefined, 'camera25d.' + field)
     } })
   }
-  if (extended) next = { ...next, composition: { ...next.composition, depth25d: { ...next.composition.depth25d!, schemaVersion: 2 } } }
   assertDepth25DScene(next)
   const result = next
   return { viewportProjection: options.viewportMode ?? (options.enabled === true ? 'perspective' : undefined), label: 'Configure 2.5D viewport', execute: current => {
@@ -86,18 +100,35 @@ export function makeConfigureDepth25DCmd(scene: ChronoScene, options: ConfigureD
   }, undo: () => scene }
 }
 
+const z = { type: 'number', minimum: -DEPTH25D_LIMIT, maximum: DEPTH25D_LIMIT, description: 'Z in composition pixels, positive away from camera.' }
+const depthSourceProperties: Record<string, AIToolProperty> = {
+  tiltXDeg: z, tiltYDeg: z, cameraX: z, cameraY: z, cameraRotationXDeg: z, cameraRotationYDeg: z, cameraRotationZDeg: z,
+  enabled: { type: 'boolean', description: 'Saved output projection; absent legacy scenes stay flat.' }, cameraId: { type: 'string', description: 'Existing camera controller ID; omit to reuse/create on enable.' }, cameraZ: z,
+  focalLength: { type: 'number', minimum: 1, maximum: DEPTH25D_LIMIT, description: 'Static focal distance in px; default 1000.' }, near: { type: 'number', minimum: 1, maximum: DEPTH25D_LIMIT, description: 'Static near clip distance in px; default 1.' },
+  layerId: { type: 'string', description: 'Existing visual layer/group for a local depth edit.' }, z,
+  layerZRange: { type: 'object', properties: { min: z, max: z }, required: ['min', 'max'], additionalProperties: false,
+    description: 'Inclusive authoring limits for new layer Z values and explicit Z keys. Existing animation and camera are unchanged.' },
+  timelineId: { type: 'string', description: 'Explicit Timeline for spatial keys; requires timeMs.' }, timeMs: { type: 'number', minimum: 0, description: 'Explicit Timeline time in ms for spatial keys.' },
+}
+const validateDepthSource = new Ajv({ strict: false }).compile<ConfigureDepth25DSource>({
+  type: 'object', additionalProperties: false, properties: depthSourceProperties,
+})
+
+/** Prepare the same authored depth edit for a source-only script draft. The
+ * schema excludes editor inspection mode; the host still owns view admission. */
+export function makeConfigureDepth25DSourceCmd(scene: ChronoScene, options: unknown): EditorCommand {
+  if (!validateDepthSource(options)) throw new Error('Invalid 2.5D source options. Use the native viewport command to change inspection mode.')
+  const { viewportProjection: _view, ...command } = makeConfigureDepth25DCmd(scene, options)
+  return command
+}
+
 /** Native API uses the same guarded command as the visible viewport controls. */
 export function registerDepth25DActions(registry: ActionRegistry): void {
   if (registry.get('configure_depth25d')) return
-  const z = { type: 'number' as const, minimum: -DEPTH25D_LIMIT, maximum: DEPTH25D_LIMIT, description: 'Z in composition pixels, positive away from camera.' }
   registry.register({ id: 'depth25d.configure', toolName: 'configure_depth25d',
     description: 'Independent 2.5D cards in the 2D editor. enabled controls saved output; viewportMode controls transient inspection. Flat inspection locks spatial edits. Layer z/tiltXDeg/tiltYDeg and camera XYZ/rotation are keyable through timelineId/timeMs. Optical XY offsets start at composition center; legacy group TRS stays non-optical. Existing drivers/keys are preserved; 3D workspace is unaffected.',
     parameters: { type: 'object', properties: {
+      ...depthSourceProperties,
       viewportMode: { type: 'string', enum: ['flat2d', 'perspective'], description: 'Transient editor inspection view; never changes output camera.' },
-      tiltXDeg: z, tiltYDeg: z, cameraX: z, cameraY: z, cameraRotationXDeg: z, cameraRotationYDeg: z, cameraRotationZDeg: z,
-      enabled: { type: 'boolean', description: 'Saved output projection; absent legacy scenes stay flat.' }, cameraId: { type: 'string', description: 'Existing camera controller ID; omit to reuse/create on enable.' }, cameraZ: z,
-      focalLength: { type: 'number', minimum: 1, maximum: DEPTH25D_LIMIT, description: 'Static focal distance in px; default 1000.' }, near: { type: 'number', minimum: 1, maximum: DEPTH25D_LIMIT, description: 'Static near clip distance in px; default 1.' },
-      layerId: { type: 'string', description: 'Existing visual layer/group for a local depth edit.' }, z,
-      timelineId: { type: 'string', description: 'Explicit Timeline for spatial keys; requires timeMs.' }, timeMs: { type: 'number', minimum: 0, description: 'Explicit Timeline time in ms for spatial keys.' },
     } }, toCommand: (p: ConfigureDepth25D, source) => makeConfigureDepth25DCmd(source, p) })
 }

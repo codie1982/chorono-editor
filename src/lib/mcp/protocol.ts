@@ -27,25 +27,32 @@ export interface BridgeJob { id: string; method: string; args: JsonObject; sourc
 export interface Snapshot { scene: ChronoScene; revision: number; documentEpoch: string; transactionActive: boolean; selectedTimelineId?: string; currentTimeMs?: number; selected?: SceneSelection | null }
 export interface ToolDefinition { name: string; description: string; inputSchema: JsonObject; annotations?: { readOnlyHint: boolean; destructiveHint?: boolean; idempotentHint?: boolean; openWorldHint?: boolean } }
 
-export function assertJson(value: unknown): void {
+/** Allow the validated particle appearance DTO only while reading a complete
+ * scene. Generic mutation payloads must use the dedicated appearance operation. */
+export function assertJson(value: unknown, sceneAppearance = false): void {
   let nodes = 0
-  function visit(input: unknown, depth: number) {
-    if (++nodes > 600000 || depth > 48) throw new Error('JSON structure limit exceeded')
+  const path: string[] = []
+  function visit(input: unknown) {
+    if (++nodes > 600000 || path.length > 48) throw new Error('JSON structure limit exceeded')
     if (typeof input === 'number' && !Number.isFinite(input)) throw new Error('Non-finite numbers are not allowed')
     if (!input || typeof input !== 'object') return
     for (const [key, item] of Object.entries(input)) {
-      if (['__proto__', 'constructor', 'prototype'].includes(key)) throw new Error(`Unsafe property '${key}'`)
-      visit(item, depth + 1)
+      const appearance = sceneAppearance && path.length === 4 && path[0] === 'layers' && /^(0|[1-9]\d*)$/.test(path[1])
+        && path[2] === 'particleEmitter' && path[3] === 'rendering'
+      if (key === '__proto__' || key === 'constructor' || key === 'prototype' && !appearance) throw new Error(`Unsafe property '${key}'`)
+      path.push(key)
+      visit(item)
+      path.pop()
     }
   }
-  visit(value, 0)
+  visit(value)
 }
 
 export function assertScene(value: unknown): asserts value is ChronoScene {
   // Preflight before traversal/stringification: cycle/depth/size rejection must
   // not itself allocate a complete oversized serialized project.
   measureJson(value,{maxChars:LIMITS.sceneBytes,maxBytes:LIMITS.sceneBytes*3})
-  assertJson(value)
+  assertJson(value, true)
   const scene = value as ChronoScene
   if (!scene || !scene.composition || !Array.isArray(scene.layers) || !Array.isArray(scene.timelines) || !Array.isArray(scene.assets) || !Array.isArray(scene.parameters) || !Array.isArray(scene.bindings) || !Array.isArray(scene.triggers)) throw new Error('Invalid Chorono scene')
   if (!String(scene.formatVersion).startsWith('1.')) throw new Error('Unsupported scene version')

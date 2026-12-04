@@ -27,6 +27,8 @@ export interface GeometryModifierDescriptor extends ModifierDescriptor {
    * Distinct from result-point identity preservation. Admitted only for a single
    * terminal owner with a source-preserving conversion prefix. */
   readonly sourceEditing?: 'inputSpline'
+  /** Accepts a captured stable vertex subset of the evaluated Mesh input. */
+  readonly meshVertexScope?: boolean
   /** Existing records/programmatic callers remain supported; hidden from new UI instances. */
   readonly legacySplineTool?: boolean
 }

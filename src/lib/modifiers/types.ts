@@ -2,6 +2,8 @@
 export interface ModifierRecord {
   readonly id: string
   readonly type: string
+  /** Optional display name. The ID and strategy type still own all references. */
+  readonly name?: string
   readonly version: 1
   readonly enabled: boolean
   readonly settings: Readonly<Record<string, unknown>>
@@ -16,12 +18,14 @@ export interface ModifierStackData<TSource> {
 export interface ModifierField {
   readonly key: string
   readonly label: string
-  readonly kind: 'number' | 'text' | 'select' | 'boolean' | 'asset' | 'points' | 'contours' | 'objects'
+  readonly kind: 'number' | 'text' | 'select' | 'boolean' | 'asset' | 'points' | 'segments' | 'contours' | 'objects'
   readonly min?: number
   readonly max?: number
   readonly step?: number
   /** Whole-number input. Bounds still apply independently of the step size. */
   readonly integer?: boolean
+  /** Declared default for a scalar setting omitted from older recipe records. */
+  readonly animationDefault?: number | boolean | string
   /** Saturate literal input at the field's inclusive UI limits. */
   readonly clampInput?: boolean
   readonly unit?: string

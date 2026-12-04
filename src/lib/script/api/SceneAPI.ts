@@ -1,5 +1,10 @@
 import { makeEditViewportHelperCmd, measureViewport, type MeasurementQuery, type ViewportHelperEdit } from '../../editor/guides/measurementCommands'
+import { makePhysicsWorldActionCommand, readPhysicsWorld } from '../../editor/physics/PhysicsWorldActions'
+import { inspectFractureManifest } from '../../fracture/manifestInspection'
+import { makeSimulationFamilyCommand } from '../../editor/physics/SimulationFamilyActions'
+import type { PhysicsWorldEdit } from '../../physics/worldAuthoring'
 import { makeUpdateCompositionCmd } from '../../editor/commands-composition'
+import { makeConfigureDepth25DSourceCmd, type ConfigureDepth25DSource } from '../../editor/depth25d/Depth25DActions'
 // ── SceneAPI (BL-76) ──────────────────────────────────────────────────────────
 // The `scene` object exposed to authoring scripts. Wraps the existing command
 // system so script edits get full undo/redo + scene consistency for free.
@@ -85,6 +90,8 @@ export interface SceneAPI {
    * synchronizes only its duration when composition duration changes. Omission
    * keeps legacy metadata-only behavior; FPS never retimes existing keys. */
   composition(patch?: Partial<Composition>, options?: { timelineId?: string }): Composition
+  /** Edit authored 2.5D settings, camera, depth and explicit spatial keys. */
+  configureDepth25D(options: ConfigureDepth25DSource): void
   readonly timelines: Timeline[]
   createTimeline(options: { id: string; durationMs?: number; loop?: boolean; autoplay?: boolean }): TimelineHandle
   timeline(id: string): TimelineHandle
@@ -114,6 +121,13 @@ export interface SceneAPI {
   array(source: LayerHandle | readonly string[], opts: FlatArrayParams, options?: PlacementTiming & { timelineId?: string }): LayerHandle[]
   measure(query: MeasurementQuery): ReturnType<typeof measureViewport>
   editViewportHelpers(operation: ViewportHelperEdit): void
+  /** Read the persisted Physics Scene or null. */
+  physicsWorld(): ReturnType<typeof readPhysicsWorld>
+  /** Read one detached page of an applied fracture generation. */
+  inspectFractureGeometry(input: Parameters<typeof inspectFractureManifest>[1]): ReturnType<typeof inspectFractureManifest>
+  /** Apply one reversible, validated Physics Scene edit. */
+  editPhysicsWorld(operation: PhysicsWorldEdit): void
+  editPhysicsSimulation(operation: unknown): void
   cloneLayers(ids: readonly string[], options?: { count?: number; mode?: CloneMode; offsetX?: number; offsetY?: number; timelineIds?: readonly string[]; duplicateAnimation?: boolean }): LayerHandle[]
   mirror(ids: readonly string[], axes: readonly MirrorOrigin[], options?: PlacementTiming): LayerHandle[]
   /** Add a bezier path layer from [x,y] points. Returns the path handle. */
@@ -316,7 +330,12 @@ export function createSceneAPI(
     },
 
     measure: query => measureViewport(host.getScene(), query),
+    physicsWorld: () => copyScriptData(readPhysicsWorld(host.getScene())),
+    inspectFractureGeometry: input => copyScriptData(inspectFractureManifest(host.getScene(), input)),
+    editPhysicsWorld: operation => host.applyCommand(makePhysicsWorldActionCommand(operation)),
+    editPhysicsSimulation: operation => host.applyCommand(makeSimulationFamilyCommand(host.getScene(), operation)),
     editViewportHelpers: operation => host.applyCommand(makeEditViewportHelperCmd(host.getScene(), operation)),
+    configureDepth25D: options => host.applyCommand(makeConfigureDepth25DSourceCmd(host.getScene(), options)),
 
     cloneLayers(ids, options = {}): LayerHandle[] {
       const cmd = clonePlacedLayers(host.getScene(), { sourceIds: ids, ...options })

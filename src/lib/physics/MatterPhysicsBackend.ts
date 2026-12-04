@@ -12,16 +12,12 @@ import type { RigidPose2D } from './RigidVisualTransform'
 import { FractureExplosionImpulseResolver } from '@/lib/fracture/FractureExplosionImpulseResolver'
 import { MatterBodyFactory } from './MatterBodyFactory'
 import { MatterFractureClusterRuntime } from './MatterFractureClusterRuntime'
-
-const MATTER_BASE_DELTA_MS = 1000 / 60
-
-interface ImpactCandidate {
-  readonly event: RigidFractureEvent
-  readonly contactBodyId: string
-  readonly relativeNormalSpeedPxPerSecond: number
-  readonly contactPointPx: { readonly x: number; readonly y: number }
-  readonly contactNormal: { readonly x: number; readonly y: number }
-}
+import { MatterRigidBodyDrivers } from './MatterRigidBodyDrivers'
+import { MATTER_BASE_DELTA_MS } from './MatterContactVelocity'
+import { appliedFractureStrikeLoad, MatterFractureImpactGate, type MatterFractureImpact } from './MatterFractureImpact'
+import { applyMatterFractureRadialImpulse } from './MatterFractureImpulse'
+import { applyConservedMatterClusterField, rotateMatterVector } from './MatterFractureClusterDynamics'
+import { applyMatterEnvironmentAcceleration } from './MatterEnvironmentAcceleration'
 
 /**
  * Matter.js implementation of the fixed-step 2D rigid backend.
@@ -45,9 +41,10 @@ export class MatterPhysicsBackend implements PhysicsBackend {
   private readonly pendingEvents: RigidBodySolverEvent[] = []
   private readonly eventKeys = new Set<string>()
   private readonly activatedFractureEvents = new Set<string>()
-  private readonly impactCandidates = new Map<string, ImpactCandidate>()
+  private impactGate: MatterFractureImpactGate | undefined
   private readonly explosionResolver = new FractureExplosionImpulseResolver()
   private bodyFactory: MatterBodyFactory | undefined
+  private drivers: MatterRigidBodyDrivers | undefined
   private clusterRuntime: MatterFractureClusterRuntime | undefined
   private readonly sleepListeners = new Map<string, {
     body: Matter.Body
@@ -62,15 +59,22 @@ export class MatterPhysicsBackend implements PhysicsBackend {
       throw new Error('Matter physics backend version does not match the recipe')
     }
     const engine = Matter.Engine.create({ enableSleeping: true })
-    engine.gravity.x = recipe.gravityMetersPerSecondSquared.x * recipe.pixelsPerMeter
-    engine.gravity.y = recipe.gravityMetersPerSecondSquared.y * recipe.pixelsPerMeter
+    const hasGravityHelper = recipe.environment?.accelerations.some(field => field.kind === 'gravity')
+    engine.gravity.x = hasGravityHelper ? 0 : recipe.gravityMetersPerSecondSquared.x * recipe.pixelsPerMeter
+    engine.gravity.y = hasGravityHelper ? 0 : recipe.gravityMetersPerSecondSquared.y * recipe.pixelsPerMeter
     engine.gravity.scale = 1e-6
     this.engine = engine
     this.recipe = recipe
     this.bodyFactory = new MatterBodyFactory(recipe)
+    this.drivers = new MatterRigidBodyDrivers()
+    this.impactGate = new MatterFractureImpactGate(Boolean(recipe.appliedFracture), recipe.fractureEvents)
     this.clusterRuntime = new MatterFractureClusterRuntime(engine, this.bodyFactory, recipe, event => {
       this.recordEvent('bond-break', event.bodyIds, undefined, event.evidence)
     })
+    if (recipe.appliedFracture && recipe.fractureEvents?.some(event => event.waitForTrigger)) {
+      Matter.Events.on(engine, 'beforeSolve', () => this.impactGate?.beforeSolve(this.bodies,
+        this.currentStepTimeMs - this.elapsedMs))
+    }
     Matter.Events.on(engine, 'collisionStart', event => this.recordCollisions('contact-start', event.pairs))
     Matter.Events.on(engine, 'collisionEnd', event => this.recordCollisions('contact-end', event.pairs))
     const created: Matter.Body[] = []
@@ -80,13 +84,7 @@ export class MatterPhysicsBackend implements PhysicsBackend {
       if (input.activation) continue
       const body = this.createBody(input, input.centerPx, input.angleDeg)
       created.push(body)
-      if (input.motionType === 'dynamic') {
-        Matter.Body.setVelocity(body, {
-          x: input.initialVelocityPxPerSecond.x * MATTER_BASE_DELTA_MS / 1000,
-          y: input.initialVelocityPxPerSecond.y * MATTER_BASE_DELTA_MS / 1000,
-        })
-        Matter.Body.setAngularVelocity(body, input.initialAngularVelocityDegPerSecond * Math.PI / 180 * MATTER_BASE_DELTA_MS / 1000)
-      }
+      if (!this.impactGate.hold(body, input)) this.drivers.register(body, input)
     }
     Matter.Composite.add(engine.world, created)
   }
@@ -97,19 +95,24 @@ export class MatterPhysicsBackend implements PhysicsBackend {
     if (!Number.isFinite(deltaMs) || deltaMs <= 0) throw new RangeError('Physics step must be positive and finite')
     this.currentTick += 1
     this.currentStepTimeMs = this.elapsedMs + deltaMs
+    this.drivers?.prepareStep((this.recipe?.startTimeMs ?? 0) + this.currentStepTimeMs, deltaMs)
+    if (this.recipe?.environment) {
+      const physical = this.recipe.appliedFracture ? Matter.Composite.allBodies(this.engine.world) : this.bodies
+      applyMatterEnvironmentAcceleration(physical, this.recipe.environment.accelerations, this.recipe.pixelsPerMeter)
+    }
     Matter.Engine.update(this.engine, deltaMs)
     this.elapsedMs = this.currentStepTimeMs
     for (const event of this.recipe?.fractureEvents ?? []) {
       if (this.activatedFractureEvents.has(event.id)) continue
       if (event.trigger?.kind === 'impact') {
-        const candidate = this.impactCandidates.get(event.id)
+        const candidate = this.impactGate?.candidate(event.id)
         if (candidate) this.activateFracture(event, candidate)
       } else if (event.timeMs <= this.elapsedMs + 1e-7) {
         this.activateFracture(event)
       }
     }
     this.clusterRuntime?.afterStep(deltaMs, this.elapsedMs)
-    this.impactCandidates.clear()
+    this.impactGate?.endStep()
   }
 
   /** Reads one detached composition-space pose without exposing Matter state. */
@@ -119,6 +122,14 @@ export class MatterPhysicsBackend implements PhysicsBackend {
     const body = this.bodies.get(bodyId)
     if (!body) {
       const snapshot = this.snapshots.get(bodyId)
+      if (snapshot?.activation && this.recipe?.appliedFracture) {
+        const source = this.bodies.get(snapshot.activation.sourceBodyId)
+        if (source) {
+          const offset = rotateMatterVector(snapshot.activation.sourceLocalOffsetPx, source.angle)
+          return { centerX: source.position.x + offset.x, centerY: source.position.y + offset.y,
+            angleDeg: source.angle * 180 / Math.PI }
+        }
+      }
       if (snapshot?.activation) return {
         centerX: snapshot.centerPx.x,
         centerY: snapshot.centerPx.y,
@@ -147,6 +158,7 @@ export class MatterPhysicsBackend implements PhysicsBackend {
   /** Idempotently clears the owned world and every body reference. */
   dispose(): void {
     if (!this.engine) return
+    Matter.Events.off(this.engine, 'beforeSolve')
     Matter.Events.off(this.engine, 'collisionStart')
     Matter.Events.off(this.engine, 'collisionEnd')
     this.sleepListeners.forEach(({ body, onStart, onEnd }) => {
@@ -161,6 +173,7 @@ export class MatterPhysicsBackend implements PhysicsBackend {
     this.engine = undefined
     this.recipe = undefined
     this.bodyFactory = undefined
+    this.drivers = undefined
     this.clusterRuntime?.dispose()
     this.clusterRuntime = undefined
     this.elapsedMs = 0
@@ -169,7 +182,7 @@ export class MatterPhysicsBackend implements PhysicsBackend {
     this.pendingEvents.length = 0
     this.eventKeys.clear()
     this.activatedFractureEvents.clear()
-    this.impactCandidates.clear()
+    this.impactGate = undefined
   }
 
   private createBody(input: RigidBodySnapshot, center: { x: number; y: number }, angleDeg: number): Matter.Body {
@@ -178,7 +191,10 @@ export class MatterPhysicsBackend implements PhysicsBackend {
     this.bodies.set(input.bodyId, body)
     if (input.motionType === 'dynamic') {
       const onStart = () => this.recordEvent('sleep-start', [input.bodyId])
-      const onEnd = () => this.recordEvent('sleep-end', [input.bodyId])
+      const onEnd = () => {
+        this.drivers?.onWake(body)
+        this.recordEvent('sleep-end', [input.bodyId])
+      }
       Matter.Events.on(body, 'sleepStart', onStart)
       Matter.Events.on(body, 'sleepEnd', onEnd)
       this.sleepListeners.set(input.bodyId, { body, onStart, onEnd })
@@ -193,7 +209,10 @@ export class MatterPhysicsBackend implements PhysicsBackend {
         this.clusterRuntime?.collisionBodyId(pair.bodyB) ?? bodyId(pair.bodyB),
       ].sort(compareRigidBodyIds)
       if (bodyIds[0] && bodyIds[1] && bodyIds[0] !== bodyIds[1]) this.recordEvent(kind, bodyIds)
-      if (kind === 'contact-start') this.captureImpactCandidates(pair)
+      if (kind === 'contact-start') {
+        this.drivers?.onCollision(pair.collision, pair.collision.parentA ?? pair.bodyA, pair.collision.parentB ?? pair.bodyB)
+        this.impactGate?.captureNative(pair.collision, this.activatedFractureEvents)
+      }
     })
   }
 
@@ -220,50 +239,13 @@ export class MatterPhysicsBackend implements PhysicsBackend {
     }))
   }
 
-  /** Captures the strongest qualifying pre-solve contact for each impact event. */
-  private captureImpactCandidates(pair: Matter.Pair): void {
-    const events = this.recipe?.fractureEvents ?? []
-    const bodyA = pair.collision.parentA ?? pair.bodyA
-    const bodyB = pair.collision.parentB ?? pair.bodyB
-    const idA = bodyId(bodyA), idB = bodyId(bodyB)
-    for (const event of events) {
-      if (event.trigger?.kind !== 'impact' || this.activatedFractureEvents.has(event.id)) continue
-      const sourceIsA = idA === event.sourceBodyId
-      const sourceIsB = idB === event.sourceBodyId
-      if (!sourceIsA && !sourceIsB) continue
-      const contactBody = sourceIsA ? bodyB : bodyA
-      const contactBodyId = sourceIsA ? idB : idA
-      if (!event.trigger.colliderBodyIds.includes(contactBodyId)) continue
-      const sourceBody = sourceIsA ? bodyA : bodyB
-      const point = contactPoint(pair, sourceBody, contactBody)
-      const pairNormal = pair.collision.normal
-      const normal = sourceIsA
-        ? { x: pairNormal.x, y: pairNormal.y }
-        : { x: -pairNormal.x, y: -pairNormal.y }
-      const sourceVelocity = velocityAtPoint(sourceBody, point)
-      const contactVelocity = velocityAtPoint(contactBody, point)
-      const closingPerBaseDelta = (contactVelocity.x - sourceVelocity.x) * normal.x
-        + (contactVelocity.y - sourceVelocity.y) * normal.y
-      const speed = Math.max(0, closingPerBaseDelta * 1000 / MATTER_BASE_DELTA_MS)
-      if (speed + 1e-7 < event.trigger.minimumRelativeNormalSpeedPxPerSecond) continue
-      const previous = this.impactCandidates.get(event.id)
-      if (!previous || speed > previous.relativeNormalSpeedPxPerSecond) {
-        this.impactCandidates.set(event.id, {
-          event,
-          contactBodyId,
-          relativeNormalSpeedPxPerSecond: speed,
-          contactPointPx: point,
-          contactNormal: normal,
-        })
-      }
-    }
-  }
-
   /** Atomically replaces one source body with precompiled convex fragments. */
-  private activateFracture(event: RigidFractureEvent, impact?: ImpactCandidate): void {
+  private activateFracture(event: RigidFractureEvent, impact?: MatterFractureImpact): void {
     if (!this.engine) throw new Error('Matter physics backend is not initialized')
     const source = this.bodies.get(event.sourceBodyId)
+    if (source) this.impactGate?.release(event.sourceBodyId, source)
     if (!source || source.isStatic) throw new Error(`Fracture source body is unavailable: ${event.sourceBodyId}`)
+    const applied = Boolean(this.recipe?.appliedFracture)
     const fragmentSnapshots = event.fragmentBodyIds.map(bodyId => {
       if (this.bodies.has(bodyId)) throw new Error(`Fracture fragment is already active: ${bodyId}`)
       const snapshot = this.snapshots.get(bodyId)
@@ -273,31 +255,10 @@ export class MatterPhysicsBackend implements PhysicsBackend {
       }
       return snapshot
     })
-    const cluster = this.clusterRuntime?.supports(event.id)
+    const clusters = this.clusterRuntime?.supports(event.id)
       ? this.clusterRuntime.activate(event, source, fragmentSnapshots)
       : undefined
-    const explosionDeltas = !cluster && event.explosion
-      ? this.explosionResolver.resolve(event.explosion, source.angle, fragmentSnapshots.map(snapshot => ({
-        sourceLocalOffsetPx: snapshot.activation!.sourceLocalOffsetPx,
-      })))
-      : undefined
-    const fragments = cluster ? [cluster] : fragmentSnapshots.map((snapshot, index) => {
-      const offset = rotate(snapshot.activation!.sourceLocalOffsetPx, source.angle)
-      const body = this.createBody(snapshot, {
-        x: source.position.x + offset.x,
-        y: source.position.y + offset.y,
-      }, source.angle * 180 / Math.PI)
-      const delta = explosionDeltas?.[index]
-      Matter.Body.setVelocity(body, {
-        x: source.velocity.x - source.angularVelocity * offset.y
-          + (delta?.linearVelocityPxPerSecond.x ?? 0) * MATTER_BASE_DELTA_MS / 1000,
-        y: source.velocity.y + source.angularVelocity * offset.x
-          + (delta?.linearVelocityPxPerSecond.y ?? 0) * MATTER_BASE_DELTA_MS / 1000,
-      })
-      Matter.Body.setAngularVelocity(body, source.angularVelocity
-        + (delta?.angularVelocityDegPerSecond ?? 0) * Math.PI / 180 * MATTER_BASE_DELTA_MS / 1000)
-      return body
-    })
+    const fragments = clusters ?? this.createLooseFragments(event, source, fragmentSnapshots, applied)
     Matter.Composite.remove(this.engine.world, source)
     Matter.Composite.add(this.engine.world, fragments)
     this.activatedFractureEvents.add(event.id)
@@ -312,33 +273,55 @@ export class MatterPhysicsBackend implements PhysicsBackend {
       contactPointPx: impact.contactPointPx,
       contactNormal: impact.contactNormal,
     } : { eventId: event.id, triggerKind: 'time' })
+    if (applied && impact && clusters) {
+      this.clusterRuntime?.applyInitialStrike(event.id, impact.contactPointPx, appliedFractureStrikeLoad(source, impact),
+        impact.relativeNormalSpeedPxPerSecond)
+    }
+  }
+
+  /** Prepare loose bodies before publishing. The applied profile inherits
+   * both parent momenta, then adds any explicit external radial impulse. The
+   * legacy state transfer and deterministic artistic velocity remain intact. */
+  private createLooseFragments(event: RigidFractureEvent, source: Matter.Body,
+    snapshots: readonly RigidBodySnapshot[], applied: boolean,
+  ): Matter.Body[] {
+    const explosionDeltas = event.explosion
+      ? this.explosionResolver.resolve(event.explosion, source.angle, snapshots.map(snapshot => ({
+        sourceLocalOffsetPx: snapshot.activation!.sourceLocalOffsetPx,
+      })))
+      : undefined
+    const fragments = snapshots.map((snapshot, index) => {
+      const offset = rotateMatterVector(snapshot.activation!.sourceLocalOffsetPx, source.angle)
+      const body = this.createBody(snapshot, {
+        x: source.position.x + offset.x,
+        y: source.position.y + offset.y,
+      }, source.angle * 180 / Math.PI)
+      if (!applied) {
+        const delta = explosionDeltas?.[index]
+        Matter.Body.setVelocity(body, {
+          x: source.velocity.x - source.angularVelocity * offset.y
+            + (delta?.linearVelocityPxPerSecond.x ?? 0) * MATTER_BASE_DELTA_MS / 1000,
+          y: source.velocity.y + source.angularVelocity * offset.x
+            + (delta?.linearVelocityPxPerSecond.y ?? 0) * MATTER_BASE_DELTA_MS / 1000,
+        })
+        Matter.Body.setAngularVelocity(body, source.angularVelocity
+          + (delta?.angularVelocityDegPerSecond ?? 0) * Math.PI / 180 * MATTER_BASE_DELTA_MS / 1000)
+      }
+      return body
+    })
+    if (applied) {
+      applyConservedMatterClusterField(source, fragments)
+      const profile = event.radialImpulse
+      if (profile && this.recipe) {
+        for (const body of fragments) applyMatterFractureRadialImpulse(body, profile, [body.position], this.recipe.pixelsPerMeter)
+      }
+    }
+    return fragments
   }
 }
 
 function bodyId(body: Matter.Body): string {
   return body.parent?.label || body.label
-}
-
-function rotate(point: { readonly x: number; readonly y: number }, angleRadians: number): { x: number; y: number } {
-  const cosine = Math.cos(angleRadians), sine = Math.sin(angleRadians)
-  return { x: cosine * point.x - sine * point.y, y: sine * point.x + cosine * point.y }
-}
-
-function contactPoint(pair: Matter.Pair, bodyA: Matter.Body, bodyB: Matter.Body): { x: number; y: number } {
-  const vertices = (pair.collision.supports ?? []).filter((vertex): vertex is Matter.Vector => !!vertex)
-  if (!vertices.length) return { x: (bodyA.position.x + bodyB.position.x) / 2, y: (bodyA.position.y + bodyB.position.y) / 2 }
-  return {
-    x: vertices.reduce((sum, vertex) => sum + vertex.x, 0) / vertices.length,
-    y: vertices.reduce((sum, vertex) => sum + vertex.y, 0) / vertices.length,
-  }
-}
-
-function velocityAtPoint(body: Matter.Body, point: { readonly x: number; readonly y: number }): { x: number; y: number } {
-  const offsetX = point.x - body.position.x, offsetY = point.y - body.position.y
-  return {
-    x: body.velocity.x - body.angularVelocity * offsetY,
-    y: body.velocity.y + body.angularVelocity * offsetX,
-  }
 }
 
 function cloneFractureEvidence(value: RigidBodyFractureSolverEvidence): RigidBodyFractureSolverEvidence {

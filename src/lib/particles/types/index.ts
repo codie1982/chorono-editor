@@ -21,8 +21,9 @@ export type {
 export type {
   ParticleBlendMode,
   ParticleGlowConfig, ParticleBlurConfig,
-  ParticleRenderingConfig,
+  ParticleRenderingConfig, ParticleAppearancePrototype, ParticleDisplayLimits,
 } from './ParticleRenderingTypes'
+export { MAX_PARTICLE_DISPLAY_LIMIT } from './ParticleRenderingTypes'
 
 export type {
   ParticleChannels,

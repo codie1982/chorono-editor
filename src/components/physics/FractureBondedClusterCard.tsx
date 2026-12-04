@@ -33,7 +33,9 @@ export default function FractureBondedClusterCard({ recipe }: { readonly recipe:
       </li>)}
       {breaks.length > 4 && <li className="text-cyan-400">+{breaks.length - 4} more break events</li>}
     </ol>}
-    <p className="mt-2 text-[9px] leading-4 text-gray-500">Break events and action schedules are portable. Select a bond on Canvas, then use Re-bake → Edit Source for Group, Split, Unbreakable, Break at playhead or Reset Damage. Diagnostics never appear in final render or export.</p>
+    <p className="mt-2 text-[9px] leading-4 text-gray-500">{recipe.appliedFracture
+      ? 'Break events travel with the bake. Use Re-bake to edit the cluster strength and damage settings.'
+      : 'Break events and action schedules are portable. Select a bond on Canvas, then use Re-bake → Edit Source for Group, Split, Unbreakable, Break at playhead or Reset Damage. Diagnostics never appear in final render or export.'}</p>
   </section>
 }
 

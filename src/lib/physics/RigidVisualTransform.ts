@@ -1,4 +1,5 @@
-import type { RigidBodySnapshot } from '@/lib/types/physics'
+import { Matrix2D } from '@/lib/geometry/Matrix2D'
+import type { AppliedFractureBakeBinding, RigidBodySnapshot } from '@/lib/types/physics'
 
 export interface RigidPose2D {
   readonly centerX: number
@@ -73,6 +74,15 @@ export function visualTransformFromRigidPose(body: RigidBodySnapshot, pose: Rigi
     y: pose.centerY - visual.anchorY - offset.y,
     rotationDeg: pose.angleDeg,
   }
+}
+
+/** Adapt a world pose back to the existing applied fragment's group-local
+ * transform. The authored fragment anchor is its own centre of mass. A
+ * static positive uniform group scale keeps rotation representable as TRS. */
+export function appliedFragmentTransformFromPose(body: RigidBodySnapshot, pose: RigidPose2D,
+  group: AppliedFractureBakeBinding): { x: number; y: number; rotationDeg: number } {
+  const point = new Matrix2D(...group.worldToGroup).applyToPoint({ x: pose.centerX, y: pose.centerY })
+  return { x: point.x - body.visual.anchorX, y: point.y - body.visual.anchorY, rotationDeg: pose.angleDeg - group.groupAngleDeg }
 }
 
 function rotate(x: number, y: number, degrees: number): { x: number; y: number } {

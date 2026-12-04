@@ -7,6 +7,7 @@ export type Mesh2DDeformationStatus =
   | 'clipMissing'
   | 'topologyMismatch'
   | 'vertexCountMismatch'
+  | 'recipeMismatch'
   | 'invalidBinding'
 
 export interface Mesh2DDeformationResolution {
@@ -35,6 +36,7 @@ export function resolveMesh2DDeformation(
   if (!clip) return { status: 'clipMissing' }
   if (clip.topologyHash !== mesh.geometry.topology.topologyHash) return { status: 'topologyMismatch' }
   if (clip.vertexCount !== mesh.geometry.topology.vertexIds.length) return { status: 'vertexCountMismatch' }
+  if (binding.sourceRecipeHash && binding.sourceRecipeHash !== clip.sourceRecipeHash) return { status: 'recipeMismatch' }
   const localTimeMs = (compositionTimeMs - binding.startTimeMs) * binding.playbackRate
   return { status: 'playing', positions: clip.samplePositions(localTimeMs, binding.loop) }
 }

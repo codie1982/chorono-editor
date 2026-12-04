@@ -8,6 +8,9 @@ import { ParticleEvaluator } from '@/lib/particles/runtime/ParticleEvaluator'
 import { ParticleRandom } from '@/lib/particles/runtime/ParticleRandom'
 import { hashCanonicalRecords } from '@/lib/hash/CanonicalRecordHash'
 import { paintParticleBatch } from './particlePaint'
+import { selectParticleDisplay } from '@/lib/particles/appearance/particleDisplaySelection'
+import { prepareParticlePrototype } from './particlePrototypePaint'
+import { prepareParticleDistanceScale } from '@/lib/particles/appearance/particleDistanceScale'
 
 /** Draw exact fixed-tick states using existing visual curves/shapes. CPU reference has no implicit GPU solver fallback. */
 export function renderParticleSimulation(ctx: RenderContext, layer: Layer): void {
@@ -16,14 +19,26 @@ export function renderParticleSimulation(ctx: RenderContext, layer: Layer): void
   const frames = ctx.assets.particleFrames
   const frame = frames?.request(ctx.sourceScene ?? ctx.scene, layer, ctx.timeMs)
   if (!frame) {
-    if (ctx.assets.finalOutput) throw new Error(frames?.getStatus(layer.id).error ?? 'Particle simulation frame has not been prepared')
-    if (ctx.renderMode !== 'editor') return
-    ctx.canvas.save(); ctx.canvas.fillStyle = '#fbbf24'; ctx.canvas.font = '12px sans-serif'
-    ctx.canvas.fillText(frames?.getStatus(layer.id).error ?? 'Preparing particle simulation…', 0, 0); ctx.canvas.restore(); return
+    const error = frames?.getStatus(layer.id).error
+    if (ctx.assets.finalOutput) throw new Error(error ?? 'Particle simulation frame has not been prepared')
+    drawParticleDiagnostic(ctx, error ?? 'Preparing particle simulation…')
+    return
+  }
+  const appearance = source.asset.topology.spatialMode === 'plane2d' ? cfg.rendering : undefined
+  let prototype: ReturnType<typeof prepareParticlePrototype>
+  let distanceScale: ReturnType<typeof prepareParticleDistanceScale>
+  try {
+    prototype = prepareParticlePrototype(ctx, layer, appearance?.prototype)
+    distanceScale = prepareParticleDistanceScale(source, ctx.scene, ctx.timeMs, ctx.overrides, ctx.layerIndex)
+  } catch (error) {
+    if (ctx.assets.finalOutput) throw error
+    drawParticleDiagnostic(ctx, error instanceof Error ? error.message : 'Particle appearance is unavailable.')
+    return
   }
   const inverse = resolveLayerWorldMatrix(layer, ctx.scene, ctx.timeMs, ctx.overrides, ctx.layerIndex).invert()
   const evaluator = new ParticleEvaluator(cfg)
-  const instances = frame.particles.filter(particle => particle.alive).map(particle => {
+  const samples = selectParticleDisplay(frame.particles, frame.identity.seed, appearance?.displayLimits, ctx.assets.finalOutput)
+  const instances = samples.map(particle => {
     // Draw-only RNG is independently addressed; the uint64 inspection ID stays a string.
     const random = new ParticleRandom(parseInt(hashCanonicalRecords('particle-appearance-v1', [String(source.instance.seed), particle.particleId]).slice(0, 8), 16))
     const palette = cfg.particle.palette ?? []
@@ -35,13 +50,21 @@ export function renderParticleSimulation(ctx: RenderContext, layer: Layer): void
       rotationVelocity: random.range(cfg.animation.rotationVelocity?.min ?? 0, cfg.animation.rotationVelocity?.max ?? 0),
       baseColor: color ?? { r: 255, g: 255, b: 255, a: 255 }, shape: cfg.particle.shape, seedPhase: 0, positionTarget: { x: 0, y: 0 } })
     evaluator.evaluateAppearance(instance, frame.timeSeconds * 1000)
+    if (distanceScale) instance.currentScale *= distanceScale(particle.position)
     return instance
   })
-  paintParticleBatch(ctx.canvas, cfg, instances)
-  if (ctx.renderMode === 'editor' && frames?.getStatus(layer.id).state === 'preparing') {
-    ctx.canvas.save(); ctx.canvas.fillStyle = '#fbbf24'; ctx.canvas.font = '12px sans-serif'
-    ctx.canvas.fillText(`Solving · last complete tick ${frame.tick}`, 0, -15); ctx.canvas.restore()
-  }
+  paintParticleBatch(ctx.canvas, cfg, instances, undefined, prototype)
+  if (frames?.getStatus(layer.id).state === 'preparing') drawParticleDiagnostic(ctx, `Solving · last complete tick ${frame.tick}`, -15)
+}
+
+/** Report missing/invalid borrowed art on the editor overlay, never in clean content. */
+function drawParticleDiagnostic(ctx: RenderContext, message: string, y = 0): void {
+  if (ctx.renderMode !== 'editor') return
+  ctx.canvas.save()
+  ctx.canvas.fillStyle = '#fbbf24'
+  ctx.canvas.font = '12px sans-serif'
+  ctx.canvas.fillText(message, 0, y)
+  ctx.canvas.restore()
 }
 
 /** Selected ID gizmos are view-only: position, 0.1-second velocity vector, contact points and world normals. Never exported. */

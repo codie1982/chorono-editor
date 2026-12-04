@@ -168,12 +168,12 @@ export const particleEmitterDefinition: LayerDefinition = {
           {
             id: 'pe.ltMin', path: 'particleEmitter.animation.lifetimeMs.min',
             group: 'Animation', label: 'Lifetime Min (ms)',
-            valueType: 'number', animatable: false, defaultValue: 800, min: 50, step: 50,
+            valueType: 'number', animatable: true, defaultValue: 800, min: 50, step: 50,
           },
           {
             id: 'pe.ltMax', path: 'particleEmitter.animation.lifetimeMs.max',
             group: 'Animation', label: 'Lifetime Max (ms)',
-            valueType: 'number', animatable: false, defaultValue: 1600, min: 50, step: 50,
+            valueType: 'number', animatable: true, defaultValue: 1600, min: 50, step: 50,
           },
           {
             id: 'pe.offX.min', path: 'particleEmitter.animation.positionOffset.x.min',

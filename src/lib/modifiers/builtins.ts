@@ -12,13 +12,16 @@ import { FilletModifier } from './spline/FilletModifier'
 import { SmoothModifier } from './mesh/SmoothModifier'
 import { SubdivisionModifier } from './mesh/SubdivisionModifier'
 import { MeshTransformModifier } from './mesh/MeshTransformModifier'
+import { DynamicMeshModifier } from './mesh/DynamicMeshModifier'
 import { MeshDeformationModifier } from './mesh/MeshDeformationModifier'
+import { MeshUVMapModifier } from './mesh/MeshUVMapModifier'
 import { OffsetPathModifier } from './spline/OffsetPathModifier'
 import { RoundCornersModifier } from './spline/RoundCornersModifier'
 import { PathSimplifyModifier } from './spline/PathSimplifyModifier'
 import { PathSmoothingModifier } from './spline/PathSmoothingModifier'
 import { PathResampleModifier } from './spline/PathResampleModifier'
 import { ZigZagModifier } from './spline/ZigZagModifier'
+import { NoiseModifier } from './spline/NoiseModifier'
 import { PuckerBloatModifier } from './spline/PuckerBloatModifier'
 import { LiveOutlineModifier } from './spline/LiveOutlineModifier'
 import { StrokeToPathModifier } from './spline/StrokeToPathModifier'
@@ -29,9 +32,9 @@ import { SplineRepeaterModifier } from './spline/SplineRepeaterModifier'
 export function createGeometryModifierRegistry(): GeometryModifierRegistry {
   const registry = new ModifierRegistry<ModifierGeometry, ModifierContext, GeometryModifierDescriptor>()
   for (const implementation of [ConvertSplineModifier, ConvertMeshModifier, OffsetModifier, OutlineModifier,
-    ChamferModifier, FilletModifier, SmoothModifier, SubdivisionModifier, MeshTransformModifier, MeshDeformationModifier, MeshSpatialBendModifier, MeshSpatialTwistModifier,
+    ChamferModifier, FilletModifier, SmoothModifier, SubdivisionModifier, MeshTransformModifier, MeshDeformationModifier, DynamicMeshModifier, MeshSpatialBendModifier, MeshSpatialTwistModifier, MeshUVMapModifier,
     OffsetPathModifier, RoundCornersModifier, PathSimplifyModifier, PathSmoothingModifier,
-    PathResampleModifier, ZigZagModifier, PuckerBloatModifier, SplineRepeaterModifier, StrokeToPathModifier, LiveOutlineModifier]) {
+    PathResampleModifier, ZigZagModifier, NoiseModifier, PuckerBloatModifier, SplineRepeaterModifier, StrokeToPathModifier, LiveOutlineModifier]) {
     registry.register({ descriptor: implementation.descriptor, create: record => new implementation(record), defaults: implementation.defaults })
   }
   return registry

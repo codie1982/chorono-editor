@@ -4,7 +4,7 @@ import { prepareConvertModifierStack } from '@/lib/editor/modifiers/commands'
 import { MeshComponentSelection } from '@/lib/geometry/mesh2d/selection/MeshComponentSelection'
 import { resolveLayerWorldMatrix } from '@/lib/geometry/resolveLayerWorldMatrix'
 import { Mesh2DBoundaryRingExtractor } from '@/lib/geometry/mesh2d/Mesh2DBoundaryRingExtractor'
-import { current, fixture, frames, click, key, choose, pointer, client, canvas, assert } from './splineHarness'
+import { current, fixture, frames, click, key, pointer, client, canvas, assert, armSplineInFixture } from './splineHarness'
 
 /** Exercise authored controls through the real edit dock and pointer surface,
  * then feed the resulting closed geometry to the same conversion as the menu. */
@@ -24,7 +24,7 @@ export async function checkSplineDrawingMesh() {
   await frames()
   const data = () => current().editor.getScene().layers[0].spline!
   const pen = async (points: number[][]) => {
-    await choose('Add spline object', 'custom')
+    await armSplineInFixture('custom')
     for (const [x, y, dx = 0, dy = 0] of points) {
       const p = client({ x, y }),
         end = client({ x: x + dx, y: y + dy })
@@ -116,7 +116,7 @@ export async function checkSplineDrawingMesh() {
   await click('Undo')
   key('3')
   await frames()
-  await choose('Add spline object', 'freehand')
+  await armSplineInFixture('freehand')
   pointer(canvas(), 'pointerdown', client({ x: 30, y: 30 }))
   for (const [x, y] of [
     [48, 32],
@@ -131,7 +131,7 @@ export async function checkSplineDrawingMesh() {
     'Freehand gesture missed',
   )
   await click('Undo')
-  await choose('Add spline object', 'spiral')
+  await armSplineInFixture('spiral')
   pointer(canvas(), 'pointerdown', client({ x: 30, y: 30 }))
   pointer(window, 'pointerup', client({ x: 85, y: 85 }))
   await frames()

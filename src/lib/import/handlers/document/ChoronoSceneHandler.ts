@@ -70,6 +70,10 @@ function patchLayerIds(layer: Layer, remap: Map<string, string>): Layer {
     patched.style = { ...patched.style, fill: { ...patched.style.fill, image: { ...patched.style.fill.image, assetId: remap.get(patched.style.fill.image.assetId)! } } }
   }
   if (patched.model3d) patched.model3d = remapModelTextureImages(patched.model3d, remap)
+  const config = patched.particleEmitter, prototype = config?.rendering?.prototype
+  if (config && prototype?.kind === 'image' && remap.has(prototype.assetId)) {
+    patched.particleEmitter = { ...config, rendering: { ...config.rendering, prototype: { ...prototype, assetId: remap.get(prototype.assetId)! } } }
+  }
   return patched
 }
 

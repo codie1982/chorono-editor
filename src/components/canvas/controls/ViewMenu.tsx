@@ -11,6 +11,8 @@ interface ViewMenuProps extends ViewportGridSettingsProps {
   showGuides:    boolean; onToggleGuides:    () => void
   showMeasurements?: boolean; onToggleMeasurements?: () => void
   showMeshTriangles?: boolean; onToggleMeshTriangles?: () => void
+  showFragmentColors?: boolean; onToggleFragmentColors?: () => void
+  showFragmentTopology?: boolean; onToggleFragmentTopology?: () => void
 }
 
 /** View toggles and a compact settings popover share one outside-click boundary.
@@ -46,6 +48,8 @@ export function ViewMenu(p: ViewMenuProps) {
   ]
   if (p.onToggleMeasurements) rows.push({ label: 'Show selection gaps', value: !!p.showMeasurements, onToggle: p.onToggleMeasurements })
   if (p.onToggleMeshTriangles) rows.push({ label: 'Show mesh topology', value: !!p.showMeshTriangles, onToggle: p.onToggleMeshTriangles })
+  if (p.onToggleFragmentColors) rows.push({ label: 'Fragment Colors', value: !!p.showFragmentColors, onToggle: p.onToggleFragmentColors })
+  if (p.onToggleFragmentTopology) rows.push({ label: 'Fragment Topology', value: !!p.showFragmentTopology, onToggle: p.onToggleFragmentTopology })
 
   return (
     <div ref={ref} className="relative">
@@ -64,13 +68,14 @@ export function ViewMenu(p: ViewMenuProps) {
           {settingsOpen ? <ViewportGridSettings {...p} onClose={() => { setSettingsOpen(false); requestAnimationFrame(() => gear.current?.focus()) }} /> : <>{p.projection && <div className="flex flex-wrap gap-2 border-b border-gray-700 p-2">{p.projection}</div>}{rows.map((r) => (
             <div key={r.label} className="flex items-center">
             <button
+              aria-label={r.label}
               aria-pressed={r.value}
               onClick={r.onToggle}
               className="w-full flex items-center justify-between gap-2 px-3 py-1.5 text-xs
                          text-gray-200 hover:bg-gray-800 cursor-pointer focus-visible:outline focus-visible:outline-blue-400"
             >
               <span className="flex items-center gap-2">
-                <span className="w-3 inline-block">{r.value ? '✓' : ''}</span>
+                <span className="w-3 inline-block" aria-hidden="true">{r.value ? '✓' : ''}</span>
                 {r.label}
               </span>
               {r.kbd && <span className="text-[10px] font-mono text-gray-500">{r.kbd}</span>}

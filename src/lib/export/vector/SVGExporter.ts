@@ -1,3 +1,5 @@
+import { hasDynamicMeshPlayback } from '../../mesh2d/surfaceMask/dynamicMask'
+import { hasModifierParameterAnimation } from '../../modifiers/parameterAnimation'
 import { assertNoParticleSimulation } from '@/lib/particles/adapters/ParticleOutputCapabilities'
 import { splinePaintGroups } from '../../spline/paint/objectPaint'
 import { splineToPathDefinition } from '../../spline/splineToPath'
@@ -73,8 +75,9 @@ const SUPPORTED = new Set<Layer['type']>(['shape', 'path', 'spline', 'text', 'gr
  * Invalid/oversized geometry, cycles and unsupported precision reject before
  * dense conversion. Unsupported layer kinds retain their existing warnings. */
 export function exportSVG(scene: ChronoScene, opts: SVGExportOptions = {}): SVGExportResult {
+  if (opts.animated && hasModifierParameterAnimation(scene)) throw new Error('Animated SVG cannot evaluate modifier geometry. Export a static SVG at the selected frame or render an image sequence.')
   assertNoParticleSimulation(scene, 'SVG')
-  if (scene.layers.some(layer => layer.surfaceMask2d?.enabled)) throw new Error('SVG does not support baked Mesh2D surface masks. Use raster output.')
+  if (scene.layers.some(layer => layer.surfaceMask2d?.enabled || hasDynamicMeshPlayback(layer))) throw new Error('SVG does not support baked Mesh2D surface masks. Use raster output.')
   if(scene.layers.some(l=>l.surfaceInk2d?.enabled))throw new Error('SVG cannot render dynamic surface coverage. Use raster output.')
   if(opts.animated&&scene.layers.some(l=>l.strand2d?.enabled))throw new Error('Animated SVG cannot evaluate automatic strands. Use raster output or bake bone motion.')
   if(opts.animated&&scene.layers.some(l=>l.footContact2d?.plants.length))throw new Error('Animated SVG cannot evaluate foot contacts. Use raster output or bake the constrained motion.')
@@ -94,7 +97,7 @@ export function exportSVG(scene: ChronoScene, opts: SVGExportOptions = {}): SVGE
   if(frame.strandIssues?.length)throw new Error('Invalid spring strand: '+frame.strandIssues.map(p=>p.message).join('; '))
   if(frame.contactIssues?.length)throw new Error('Invalid foot contact: '+frame.contactIssues.map(p=>p.message).join('; '))
   const overrides = frame.overrides
-  scene = materializeRenderScene(scene, overrides)
+  scene = materializeRenderScene(scene, overrides, undefined, true)
   preflightSvgOutput(scene,opts.animated??false,limits)
 
   // Solo filter mirrors CanvasRenderer: if any layer is soloed, only soloed

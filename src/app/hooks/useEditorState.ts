@@ -1,6 +1,6 @@
 'use client'
 import { rememberProject2DPlayhead, type Project2DPlayhead, type Project2DWorkspace } from '@/lib/editor/session/Project2DWorkspace'
-import { assertSceneModifierStacks } from '@/lib/modifiers'
+import { assertSceneModifierStacks, normalizeSceneSplineModifierSources } from '@/lib/modifiers'
 import { assertSceneBooleanOperations } from '@/lib/booleanOperations/validation'
 import { useState, useRef, useCallback, useLayoutEffect, useEffect } from 'react'
 import type { ChronoScene } from '@/lib/types'
@@ -33,6 +33,13 @@ interface Transaction {
  * existing authoring contract. Metadata does not permit changing copied depth. */
 function copiedLayers(command:EditorCommand):ReadonlyMap<string,string> {
   return new Map((commandAuthoringHints(command).copies??[]).flatMap(copy=>copy.from[0]==='layer'&&copy.to[0]==='layer'?[[copy.to[1],copy.from[1]]]:[]))
+}
+
+/** Adopt source geometry in legacy Spline modifier snapshots at document
+ * ingress, including restored Undo/Redo items, without creating an edit. */
+function normalizeModifierHistory(history: HistoryState): HistoryState {
+  return { ...history, present: normalizeSceneSplineModifierSources(history.present),
+    past: history.past.map(normalizeSceneSplineModifierSources), future: history.future.map(normalizeSceneSplineModifierSources) }
 }
 
 export interface EditorStateReturn {
@@ -111,7 +118,8 @@ export function useEditorState(initialScene: ChronoScene, restoredHistory?: Hist
     ? assetSourcePool.getSourceBytes(asset.url) ?? asset.metadata?.filesize ?? HISTORY_POLICY.maxBytes : 0 }
   const budgetRef = useRef<HistoryBudgetResult>()
   const [history, setHistory] = useState<HistoryState>(() => {
-    budgetRef.current = prepareHistory(restoredHistory ?? initHistory(initialScene), policy); return budgetRef.current.history
+    budgetRef.current = prepareHistory(normalizeModifierHistory(restoredHistory ?? initHistory(initialScene)), policy)
+    return budgetRef.current.history
   })
   const txRef = useRef<Transaction | null>(null)
   const historyRef = useRef(history)
@@ -165,9 +173,6 @@ export function useEditorState(initialScene: ChronoScene, restoredHistory?: Hist
   const scene   = history.present
   const canUndo = history.past.length > 0
   const canRedo = history.future.length > 0
-  useEffect(()=>{
-    if(viewportProjection==='perspective'&&!scene.layers.some(layer=>layer.id===scene.composition.depth25d?.cameraId&&layer.camera25d))setViewportProjection('flat2d')
-  },[scene,viewportProjection,setViewportProjection])
 
   // ── Normal command dispatch ────────────────────────────────────────────────
   const dispatchCommand = useCallback((cmd: EditorCommand) => {
@@ -242,7 +247,7 @@ export function useEditorState(initialScene: ChronoScene, restoredHistory?: Hist
     documentRef.current!.replace()
     setViewportProjection(next.composition.depth25d?.enabled ? 'perspective' : 'flat2d')
     txRef.current = null
-    updateHistory(() => initHistory(next))
+    updateHistory(() => initHistory(normalizeSceneSplineModifierSources(next)))
     setLayerMetaById({})
   }, [updateHistory,setViewportProjection])
 
@@ -252,7 +257,7 @@ export function useEditorState(initialScene: ChronoScene, restoredHistory?: Hist
     for (const value of [next.present, ...next.past, ...next.future]) { assertSceneBooleanOperations(value); assertSceneModifierStacks(value); assertAuthoringData(value.authoring) }
     documentRef.current!.replace(); txRef.current = null
     setViewportProjection(next.present.composition.depth25d?.enabled ? 'perspective' : 'flat2d')
-    updateHistory(() => next); setLayerMetaById({})
+    updateHistory(() => normalizeModifierHistory(next)); setLayerMetaById({})
   }, [updateHistory,setViewportProjection])
 
   /** Store a validated inactive edit as one project change. The current

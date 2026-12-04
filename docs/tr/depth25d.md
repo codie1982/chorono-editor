@@ -9,18 +9,21 @@ Resim bir karttır: X/Y eğimi hacimli karakter, yan/arka çizim veya per-vertex
 
 ## Kullanım ve görünüm/çıktı ayrımı
 
-1. **Viewport projection → 2.5D · Perspective** seç. Kamera yoksa boş bir
-   **2.5D Camera** grubu oluşturulur ve ilk perspektif çıktı etkinleşir.
+1. **Viewport projection → 2.5D · Perspective** seç. Kayıtlı kamera yoksa
+   editör geçici bir önizleme kamerası kullanır.
 2. **Depth** panelindeki **Perspective output**, projeye kaydedilen çıktı
-   kamerasını açar/kapatır. **Viewport projection** ise yalnız editör incelemesidir;
+   kamerasını açar/kapatır ve gerekirse bir **2.5D Camera** oluşturur.
+   **Viewport projection** ise yalnız editör incelemesidir;
    Undo, source revision veya JSON'a yazılmaz. Düz görünümde çalışırken çıktı
    perspektif kalabilir; perspektifte incelerken çıktı düz kalabilir.
-3. **2D · Flat view** derinlik, X/Y eğimi, kamera pozu ve bu kanalların
+3. **2D · Flat view** seçildiğinde **Depth** paneli kapanır. Derinlik, X/Y eğimi, kamera pozu ve bu kanalların
    anahtarlarını salt okunur yapar. Ortak editör komut ve transaction sınırı da
    kilidi uygular; Inspector/Timeline/MCP komutları kilidi aşmaz. Silme, Undo/Redo,
    açma, oynatma ve mevcut veriyi taşıyan native Copy/Instance bundan ayrıdır.
-4. Perspektifte seçili nesnenin **Layer Z**, **Layer X tilt**, **Layer Y tilt**
-   alanlarını Apply ile düzenle. Kamera için **Z**, optik **X/Y**, **X/Y/Z rotation**
+4. Perspektifte seçili nesnenin yerel Z değerini **Properties → Transform → Depth**
+   üzerinden düzenle. **Depth → Layer depth range** yeni Z değerlerini ve key'leri
+   sınırlar. Aralığın değiştirilmesi eski değerlere ve oynatmaya dokunmaz.
+   Katman eğimleri Depth menüsündedir. Kamera için **Z**, optik **X/Y**, **X/Y/Z rotation**
    alanları vardır. Focal distance / Near clip statiktir.
 5. Timeline seçip **Key** kullan. Kaynak sabit değeri değişmeden normal track
    oluşur; kimlik, easing, çakışma ve sürücü sahipliği mevcut `prepareSetKey`
@@ -119,6 +122,10 @@ kuralları aynen geçerlidir. `viewportMode` geçici inceleme; `enabled` çıkt�
 ```
 
 Son satır çıktı kamerasını ve kaynak revision/history'yi değiştirmez.
+
+QuickJS içinde `scene.configureDepth25D({layerId:'character-id',z:50})`
+aynı kaynak komutunu kullanır. `viewportMode` için önce native araçla
+Perspective görünümüne geçilir. Script değişiklikleri kaynak planına girer.
 
 ## Çıktı ve açık sınırlar
 

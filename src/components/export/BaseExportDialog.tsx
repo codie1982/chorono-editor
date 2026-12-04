@@ -1,5 +1,5 @@
 'use client'
-import type { ReactNode } from 'react'
+import { createContext, useContext, useLayoutEffect, useId, type ReactNode } from 'react'
 import { DocumentationHelp } from '@/components/help/DocumentationHelp'
 import type { DocumentationTopic } from '@/components/help/documentation'
 
@@ -16,10 +16,12 @@ export function Field({ label, children }: { label: string; children: ReactNode 
 interface Props {
   title: string
   /** Guide for this output format; opening it never closes the dialog. */
-  helpTopic: DocumentationTopic
+  helpTopic?: DocumentationTopic
   onClose: () => void
   /** Block overlay + ✕ close (e.g. while an export is running). */
   closeDisabled?: boolean
+  /** Report active output to the desktop shell without changing web dismissal. */
+  embeddedBusy?: boolean
   /** Panel max-width utility class. Default 'max-w-md'. */
   maxWidth?: string
   /** Dialog body (Fields, options…). */
@@ -28,15 +30,29 @@ interface Props {
   footer: ReactNode
 }
 
+/** Desktop Export supplies a single native dialog. Embedded forms report when
+ * their existing output operation must keep that window and format selection open. */
+export const EmbeddedExportBusyContext = createContext<((busy: boolean) => void) | null>(null)
+
 /**
  * Shared modal shell for export dialogs (raster / SVG / sequence): backdrop,
  * centred panel, header with ✕, body, and a right-aligned footer. Each dialog
  * supplies its own options, action buttons and format-specific help topic.
  */
 export default function BaseExportDialog({
-  title, helpTopic, onClose, closeDisabled = false, maxWidth = 'max-w-md', children, footer,
+  title, helpTopic, onClose, closeDisabled = false, embeddedBusy = closeDisabled, maxWidth = 'max-w-md', children, footer,
 }: Props) {
-  const titleId = `export-dialog-${title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`
+  const titleId = useId()
+  const reportBusy = useContext(EmbeddedExportBusyContext)
+  useLayoutEffect(() => { reportBusy?.(embeddedBusy) }, [reportBusy, embeddedBusy])
+  if (reportBusy) return <section aria-labelledby={titleId} className="flex min-w-0 flex-1 flex-col p-4 sm:p-5">
+    <div className="mb-4 flex items-center justify-between gap-3">
+      <h3 id={titleId} className="text-sm font-semibold text-gray-100">{title}</h3>
+      {helpTopic && <DocumentationHelp topic={helpTopic} />}
+    </div>
+    <div className="min-w-0 flex-1">{children}</div>
+    <div className="flex flex-wrap justify-end gap-2 pt-3">{footer}</div>
+  </section>
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm"
@@ -51,7 +67,7 @@ export default function BaseExportDialog({
       >
         <div className="flex items-center justify-between mb-4">
           <h2 id={titleId} className="text-sm font-semibold text-gray-200 uppercase tracking-wider">{title}</h2>
-          <DocumentationHelp topic={helpTopic} className="ml-auto mr-2" />
+          {helpTopic && <DocumentationHelp topic={helpTopic} className="ml-auto mr-2" />}
           <button
             type="button"
             aria-label={`Close ${title}`}

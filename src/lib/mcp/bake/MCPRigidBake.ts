@@ -8,7 +8,9 @@ import { makeApplyVoronoiFractureBakeCmd, makeReplaceVoronoiFractureBakeCmd } fr
 import type { EditorCommand } from '@/lib/editor/commands-keyframe'
 import { FractureRigidRecipeCompiler } from '@/lib/fracture/FractureRigidRecipeCompiler'
 import { FractureRecursiveRecipeCompiler } from '@/lib/fracture/FractureRecursiveRecipeCompiler'
-import { PhysicsBakeRecipeFactory } from '@/lib/physics/PhysicsBakeRecipeFactory'
+import { physicsWorldBakeInput } from '@/lib/physics/worldAuthoring'
+import { compileAppliedFractureBake, isAppliedFractureBakeCurrent, type AppliedFractureBakeInput } from '@/lib/physics/AppliedFractureBakeCompiler'
+import { PhysicsBakeRecipeFactory, type RigidBakeRecipeInput } from '@/lib/physics/PhysicsBakeRecipeFactory'
 import { RigidBodySceneCompiler } from '@/lib/physics/RigidBodySceneCompiler'
 import { clearRigidBakeOwnedContent, type RigidBakeConflictPolicy } from '@/lib/physics/RigidBakeSceneMutation'
 import type { ChronoScene } from '@/lib/types'
@@ -125,6 +127,35 @@ export interface MCPPhysicsBakeDefinition {
 
 /** Compile a rigid-body request without starting a solver or mutating source. */
 export function compileMCPRigidBake(scene: ChronoScene, input: MCPRigidBakeInput): MCPPhysicsBakeDefinition {
+  return compileRigidBake(scene, input)
+}
+
+/** Compile the saved world using the same explicit membership as the Physics
+ * panel. Its settings and geometry must still match when preview is applied.
+ */
+export function compileMCPPhysicsWorldBake(scene: ChronoScene): MCPPhysicsBakeDefinition {
+  const world = scene.physics?.world
+  const definition = compileRigidBake(scene, physicsWorldBakeInput(scene))
+  return { ...definition, isSourceCurrent: current => current.physics?.world === world && definition.isSourceCurrent(current) }
+}
+
+/** Start motion from one already applied fracture. The cluster and peer
+ * compiler shares the saved world with the native Fracture Physics panel.
+ * Publication adds Timeline playback for existing layer IDs only. */
+export function compileMCPAppliedFractureBake(scene: ChronoScene, input: AppliedFractureBakeInput): MCPPhysicsBakeDefinition {
+  const recipe = compileAppliedFractureBake(scene, input)
+  const generation = scene.physics!.fractureGenerations!.find(item => item.generationId === input.generationId)!
+  return {
+    mode: 'fracture', label: 'Applied fracture physics · ' + generation.generationId,
+    sourceLayerId: generation.source.ownerId, recipe, generation, defaultConflictPolicy: 'reject',
+    isSourceCurrent: current => isAppliedFractureBakeCurrent(current, recipe),
+    createCommand: preview => makeApplyRigidBodyBakeCmd({ recipe: preview.recipe, tracks: preview.tracks,
+      sampleCount: preview.report.sampleCount }),
+  }
+}
+
+function compileRigidBake(scene: ChronoScene, input: RigidBakeRecipeInput &
+  Pick<MCPRigidBakeInput, 'recordId' | 'replaceRecordId' | 'replaceEdited'>): MCPPhysicsBakeDefinition {
   assertReplacementInput(input)
   const sourceScene = replacementSource(scene, input.replaceRecordId)
   const recipe = new PhysicsBakeRecipeFactory().compileRigid(sourceScene, input)

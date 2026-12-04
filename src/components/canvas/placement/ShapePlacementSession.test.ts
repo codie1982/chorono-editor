@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { EditorStateReturn } from '@/app/hooks/useEditorState'
-import type { ChronoScene } from '@/lib/types'
+import type { ChronoScene, Layer } from '@/lib/types'
 import type { EditorCommand } from '@/lib/editor/commands-keyframe'
 import { emptyScene, newRectLayer } from '@/lib/defaults'
+import { newStructuredGridMesh2DLayer } from '@/lib/registry/definitions/mesh2d/Mesh2DDefinition'
 import { ShapePlacementSession } from './ShapePlacementSession'
 
 const sample = (clientX: number, clientY: number, pointerId = 7, shiftKey = false) =>
@@ -10,8 +11,8 @@ const sample = (clientX: number, clientY: number, pointerId = 7, shiftKey = fals
 
 /** The real placement geometry/commands/pointer lifecycle with deterministic
  * storage and a scaled, panned canvas rectangle as platform adapters. */
-function fixture() {
-  const existing = newRectLayer(), template = newRectLayer()
+function fixture(template: Layer = newRectLayer(), snapPoint?: (point: { x: number; y: number }) => { x: number; y: number }) {
+  const existing = newRectLayer()
   const base = { ...emptyScene(), layers: [existing] }
   let source: ChronoScene = base, active = true
   const controller = new AbortController(), events = new EventTarget(), capture = new EventTarget()
@@ -26,7 +27,7 @@ function fixture() {
     cancelTransaction: (options?: { preserveScene?: boolean }) => { active = false; if (!options?.preserveScene) source = base },
   } as unknown as EditorStateReturn
   const session = new ShapePlacementSession({ getEditor: () => editor, template, canvas: capture as unknown as HTMLCanvasElement,
-    start: sample(150, 100), eventTarget: events as unknown as Window, onDraft, onClose, onWarning })
+    start: sample(150, 100), eventTarget: events as unknown as Window, onDraft, onClose, onWarning, snapPoint })
   const emit = (type: string, fields: object) => events.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), fields))
   return { base, template, session, capture, onClose, onDraft, onWarning, history, release, emit,
     source: () => source,
@@ -156,5 +157,47 @@ describe('shape Add placement gesture', () => {
     expect(h.history).toEqual([])
     expect(h.onClose).toHaveBeenCalledExactlyOnceWith(undefined)
     expect(h.release).toHaveBeenCalledWith(7)
+  })
+})
+
+describe('structured-grid Add placement', () => {
+  it('snaps both corners and creates native local vertices at the final release size in one commit', () => {
+    const template = newStructuredGridMesh2DLayer()
+    const snapPoint = ({ x, y }: { x: number; y: number }) => ({
+      x: Math.round(x / 50) * 50, y: Math.round(y / 50) * 50,
+    })
+    const h = fixture(template, snapPoint)
+    h.session.sample(sample(113, 188))
+    expect(h.source().layers[1].size).toEqual({ width: 50, height: 200 })
+    expect(h.history).toHaveLength(0)
+
+    h.session.finish(sample(223, 188))
+    const mesh = h.source().layers[1]
+    expect(mesh.id).toBe(template.id)
+    expect(mesh.mesh2d?.source).toMatchObject({ width: 150, height: 200, columns: 1, rows: 1 })
+    expect(mesh.transform).toMatchObject({ x: 100, y: 100, anchorX: 75, anchorY: 100, scaleX: 1, scaleY: 1 })
+    expect(mesh.mesh2d?.geometry.positions).toEqual([0, 0, 150, 0, 0, 200, 150, 200])
+    expect(mesh.mesh2d?.geometry.uvs).toEqual([0, 0, 1, 0, 0, 1, 1, 1])
+    expect(mesh.mesh2d?.geometry.topology.topologyHash).toBe(template.mesh2d?.geometry.topology.topologyHash)
+    expect(h.history).toEqual([h.base])
+    expect(h.onClose).toHaveBeenCalledExactlyOnceWith(template.id)
+  })
+
+  it('cancels a grid preview and places the default grid on a deliberate click', () => {
+    const template = newStructuredGridMesh2DLayer()
+    const drawing = fixture(template)
+    drawing.session.sample(sample(120, 82, 7, true))
+    expect(drawing.source().layers[1].mesh2d?.source).toMatchObject({ width: 60, height: 60 })
+    drawing.emit('keydown', { key: 'Escape' })
+    expect(drawing.source()).toBe(drawing.base)
+    expect(drawing.history).toEqual([])
+
+    const click = fixture(template)
+    click.session.finish(sample(150, 100))
+    const mesh = click.source().layers[1]
+    expect(mesh.mesh2d).toBe(template.mesh2d)
+    expect(mesh.size).toEqual({ width: 240, height: 160 })
+    expect(mesh.transform).toMatchObject({ x: 100, y: 100, anchorX: 120, anchorY: 80 })
+    expect(click.history).toEqual([click.base])
   })
 })

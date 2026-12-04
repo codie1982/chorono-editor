@@ -2,6 +2,7 @@ import { describeParticleSchema } from './particles/describeParticleSchema'
 import { PARTICLE_NODE_KINDS, particleNodeDefinition } from '@/lib/particles/graph'
 import { particleParameterSchema, defaultParticleParameters } from '@/lib/particles/simulation/ParticleParameterSchema'
 import { particleGraphEditSchema } from '@/lib/particles/simulation/ParticleGraphEditSchema'
+import { MAX_PARTICLE_DISPLAY_LIMIT } from '@/lib/particles/types/ParticleRenderingTypes'
 import { registerModel3DMeshTransferActions } from '../editor/geometryAuthoring/Model3DMeshTransferActions'
 import { registerModel3DPolyEditActions } from '../editor/geometryAuthoring/Model3DPolyEditActions'
 import { registerModel3DExtrudeActions } from '../editor/geometryAuthoring/Model3DExtrudeActions'
@@ -20,13 +21,18 @@ import { layerRegistry } from '../registry'
 import { makeAddAudioClipCmd, makePatchAudioClipCmd, makeMoveAudioClipCmd, makeTrimAudioClipCmd, makeSplitAudioClipCmd, makeSetAudioGainKeyCmd } from '../editor/commands-audio'
 import { dbToGain } from '../audio/audioClip'
 import { keyframeInputSchema } from '../animation/typedValueSchema'
+import { prepareTimelineKeyEdit, timelineKeyEditSchema } from '../timeline/authoring/editTimelineKeys'
+import { prepareLayerPositionOffset } from '../editor/viewportTransformEdits'
 import { layerPatchSchema, particlePatchSchema } from './schema/registryPayloadSchemas'
 import { modifierSchema } from './schema/modifierSchema'
 import { trackPatchSchema } from './schema/trackPatchSchema'
 import { assertChangedGradientPaint } from '../script/validation/ScriptPaintValues'
+import { registerPhysicsWorldActions } from '../editor/physics/PhysicsWorldActions'
+import { registerSimulationFamilyActions } from '../editor/physics/SimulationFamilyActions'
 import { registerMeasurementActions } from '../editor/guides/registerMeasurements'
 import { registerLayerAppearanceActions } from '../editor/appearance/registerAppearance'
 import { registerMesh2DModelingActions } from '../editor/geometryAuthoring/Mesh2DModelingActions'
+import { registerDynamicMeshActions } from '../editor/geometryAuthoring/DynamicMeshActions'
 import { registerMesh2DAppearanceActions } from '../editor/geometryAuthoring/Mesh2DAppearanceActions'
 import { registerMeshSkinActions } from '../editor/geometryAuthoring/MeshSkinActions'
 import { registerDepth25DActions } from '../editor/depth25d/Depth25DActions'
@@ -139,10 +145,24 @@ export function bootstrapMCPActions(): Promise<void> {
     })
     register('update_track', 'Shallowly configure one track on an existing timeline, creating an empty track if absent. Each provided field replaces in full, including keyframes/controller/modifiers. Prefer set_keyframes for individual key upserts and add_modifier to append one modifier. One undo step.', { timelineId, target, patch: trackPatchSchema() }, ['timelineId', 'target', 'patch'], (p, api) => { api.timeline(p.timelineId).track(p.target, p.patch) })
     register('remove_track', 'Remove an animation track from an explicit timeline.', { timelineId, target }, ['timelineId', 'target'], (p, api) => { api.timeline(p.timelineId).removeTrack(p.target) })
+    actionRegistry.register<{ timelineId: string; edit: unknown }>({ id: 'mcp.editTimelineKeys', toolName: 'edit_timeline_keys',
+      description: 'Move or delete exact key IDs on one Timeline, or toggle one layer property at an exact Timeline-local time. Moves are simultaneous and reject occupied destinations. Toggle removes the matching key within 1e-6 ms, otherwise uses an explicit value or samples the authored channel. One Undo step.',
+      parameters: { type: 'object', properties: { timelineId, edit: timelineKeyEditSchema }, required: ['timelineId', 'edit'] },
+      toCommand: (args, scene) => prepareTimelineKeyEdit(scene, args.timelineId, args.edit) })
+    actionRegistry.register<{ timelineId: string; layerId: string; delta: { x: number; y: number } }>({ id: 'mcp.offsetLayerPosition', toolName: 'offset_layer_position',
+      description: 'Apply the viewport Manual move semantics. Shift one editable layer’s base position and all its existing X/Y keys on the owning Timeline by the same parent-space pixel delta. Never inserts keys. One Undo step.',
+      parameters: { type: 'object', properties: { timelineId, layerId, delta: {
+        type: 'object', description: 'Layer parent-space displacement in pixels.', properties: {
+          x: { ...num, description: 'Horizontal displacement in pixels.' }, y: { ...num, description: 'Vertical displacement in pixels.' },
+        }, required: ['x', 'y'], additionalProperties: false,
+      } }, required: ['timelineId', 'layerId', 'delta'] },
+      toCommand: (args, scene) => prepareLayerPositionOffset(scene, args.timelineId, args.layerId, args.delta) })
     register('add_modifier', 'Append a scalar numeric modifier to one track, creating an empty track if needed, in one undo step. Registered kinds/default parameters are described in modifier. Track timeWarp is configured with update_track; legacy modifier kind timeWarp is a no-op.', { timelineId, target, modifier: modifierSchema() }, ['timelineId', 'target', 'modifier'], (p, api) => { api.timeline(p.timelineId).modifier(p.target, p.modifier) })
     register('bake_track', 'Convert a scalar numeric track to linear keys in a local-ms window (default full timeline). Removes controller/OOR/modifiers/time remapping globally; keeps unrelated metadata and keys outside the window. FPS is positive up to 240; tolerance 0..1 bounds normalized vertical simplification error at samples, not continuous error. At most 20000 samples; rejects stale/non-finite source. One undo.', { timelineId, target, fps: { ...num, exclusiveMinimum: 0, maximum: 240, description: 'Samples per second, greater than zero up to 240; default 60.' }, tolerance: { ...num, minimum: 0, maximum: 1, description: 'Normalized vertical simplification error at sampled points, 0..1; default 0.005.' }, startMs: { ...num, minimum: 0, description: 'Local timeline start time in milliseconds; defaults to zero.' }, endMs: { ...num, minimum: 0, description: 'Local timeline end time in milliseconds; defaults to timeline duration.' } }, ['timelineId', 'target'], (p, api) => { api.timeline(p.timelineId).bake(p.target, p.fps, p.tolerance, { startMs: p.startMs, endMs: p.endMs }) })
-    actionRegistry.register({ id: 'mcp.particleNodeCatalog', toolName: 'get_particle_node_catalog', description: 'Read the 24 phase-one particle node port signatures, SI parameters/defaults and bounded CPU-reference profile. Graph execution validation remains separate from editable drafts.', parameters: { type: 'object', properties: {} }, read: () => JSON.stringify(PARTICLE_NODE_KINDS.map(kind => ({ kind,
-      definition: particleNodeDefinition({ id: 'catalog', kind }), parameters: particleParameterSchema(kind), defaults2d: defaultParticleParameters(kind, 2), defaults3d: defaultParticleParameters(kind, 3) }))) })
+    actionRegistry.register({ id: 'mcp.particleNodeCatalog', toolName: 'get_particle_node_catalog', description: 'Read particle node port signatures, SI parameters/defaults and 2D-specific graph extensions. Graph execution validation remains separate from editable drafts.', parameters: { type: 'object', properties: {} }, read: () => JSON.stringify(PARTICLE_NODE_KINDS.map(kind => ({ kind,
+      definition: particleNodeDefinition({ id: 'catalog', kind }), parameters: particleParameterSchema(kind), defaults2d: defaultParticleParameters(kind, 2),
+      ...(kind === 'output.distanceToPoint' ? { spatialModes: ['plane2d'] } : { defaults3d: defaultParticleParameters(kind, 3) }),
+    }))) })
     register('edit_particle_graph', 'Edit an existing versioned particle graph atomically using the same typed transaction as the native editor. Invalid types/cycles preserve source; incomplete drafts remain editable.', { layerId, edit: { ...describeParticleSchema(particleGraphEditSchema), description: 'One atomic typed graph edit shared with the native editor. External copy/paste bindings are preserved.' } }, ['layerId', 'edit'], (p, api) => {
       const layer = api.get(p.layerId)
       if (!layer) throw new Error('Particle layer is missing')
@@ -153,11 +173,34 @@ export function bootstrapMCPActions(): Promise<void> {
       if (!handle || handle.type !== 'particleEmitter') throw new Error('Particle emitter not found')
       handle.configureParticles(p.config)
     })
+    const drawLimit = { type: 'integer', minimum: 0, maximum: MAX_PARTICLE_DISPLAY_LIMIT }
+    register('set_particle_appearance', 'Set validated draw-only artwork and display limits on an existing 2D particle graph. Physics, IDs and accepted playback remain unchanged.', {
+      layerId,
+      source: { description: 'Use a built-in particle shape, a supported vector layer, or an existing image asset.', anyOf: [
+        { type: 'object', additionalProperties: false, required: ['kind'], properties: { kind: { const: 'primitive', description: 'Use the emitter’s built-in particle shape.' } } },
+        { type: 'object', additionalProperties: false, required: ['kind', 'layerId'], properties: {
+          kind: { const: 'sceneLayer', description: 'Use a compatible layer’s intrinsic vector artwork.' }, layerId } },
+        { type: 'object', additionalProperties: false, required: ['kind', 'assetId'], properties: {
+          kind: { const: 'image', description: 'Use an existing imported image asset.' }, assetId: { type: 'string', minLength: 1, maxLength: 256, description: 'Stable scene image asset ID.' } } },
+      ] },
+      displayLimits: { type: 'object', description: 'Independent viewport and final particle submission caps.', additionalProperties: false,
+        required: ['viewport', 'final'], properties: {
+          viewport: { ...drawLimit, description: 'Maximum drawn particles in the editor viewport. Zero hides the art.' },
+          final: { ...drawLimit, description: 'Maximum drawn particles in prepared final raster output. Zero hides the art.' },
+        } },
+    }, ['layerId'], (p, api) => {
+      const layer = api.get(p.layerId)
+      if (!layer) throw new Error('Particle layer is missing')
+      layer.particles.appearance({ ...(p.source === undefined ? {} : { source: p.source }), ...(p.displayLimits === undefined ? {} : { displayLimits: p.displayLimits }) })
+    })
     registerMesh2DAppearanceActions(actionRegistry)
+    registerDynamicMeshActions(actionRegistry)
     registerMeshSkinActions(actionRegistry)
     registerDepth25DActions(actionRegistry)
     registerLayerAppearanceActions(actionRegistry)
     registerMeasurementActions(actionRegistry)
+    registerPhysicsWorldActions(actionRegistry)
+    registerSimulationFamilyActions(actionRegistry)
     registerMesh2DModelingActions(actionRegistry)
     registerModel3DExtrudeActions(actionRegistry)
     registerModel3DPolyEditActions(actionRegistry)

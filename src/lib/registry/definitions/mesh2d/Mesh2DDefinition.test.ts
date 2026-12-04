@@ -12,7 +12,12 @@ import {
   regenerateStructuredGridMesh2DLayer,
 } from './Mesh2DDefinition'
 import { newLineLayer, newRectLayer, newRingLayer, newSplineLayerFromData } from '@/lib/defaults'
+import { modifierStackService } from '@/lib/modifiers'
+import { MeshUVMapModifier } from '@/lib/modifiers/mesh/MeshUVMapModifier'
+import { selectMesh2DPinPreset, setMesh2DTexture } from '@/lib/mesh2d/Mesh2DAuthoring'
 import { createRectangleSpline } from '@/lib/spline/primitives/createRectangleSpline'
+import { MeshComponentSelection } from '@/lib/geometry/mesh2d/selection/MeshComponentSelection'
+import { Matrix2D } from '@/lib/geometry/Matrix2D'
 
 describe('structured-grid Mesh2D layer definition', () => {
   it('creates a complete validated default layer', () => {
@@ -21,22 +26,49 @@ describe('structured-grid Mesh2D layer definition', () => {
     expect(layer.size).toEqual({ width: 240, height: 160 })
     expect(layer.transform.anchorX).toBe(120)
     expect(layer.transform.anchorY).toBe(80)
-    expect(layer.mesh2d?.geometry.positions).toHaveLength(63 * 2)
-    expect(layer.mesh2d?.geometry.topology.triangleIndices).toHaveLength(8 * 6 * 2 * 3)
+    expect(layer.mesh2d?.geometry.positions).toHaveLength(4 * 2)
+    expect(layer.mesh2d?.geometry.topology.triangleIndices).toHaveLength(2 * 3)
     expect(layer.mesh2d?.geometry.topology.topologyHash).toMatch(/^[0-9a-f]{16}$/)
   })
 
   it('regenerates derived geometry as one immutable layer snapshot', () => {
     const original = newStructuredGridMesh2DLayer()
     const before = JSON.stringify(original)
-    const updated = mesh2DDefinition.applyPropertyChange!(original, 'mesh2d.source.columns', 4)
+    const horizontal = mesh2DDefinition.applyPropertyChange!(original, 'mesh2d.source.columns', 4)
+    const updated = mesh2DDefinition.applyPropertyChange!(horizontal, 'mesh2d.source.rows', 3)
     expect(updated).not.toBe(original)
-    expect(updated.mesh2d?.source.kind).toBe('structuredGrid')
-    if (updated.mesh2d?.source.kind !== 'structuredGrid') throw new Error('Expected structured-grid source')
-    expect(updated.mesh2d.source.columns).toBe(4)
-    expect(updated.mesh2d?.geometry.positions).toHaveLength((4 + 1) * (6 + 1) * 2)
-    expect(updated.mesh2d?.geometry.topology.topologyHash).not.toBe(original.mesh2d?.geometry.topology.topologyHash)
+    expect(horizontal.mesh2d?.source).toMatchObject({ columns: 4, rows: 1 })
+    expect(updated.mesh2d?.source).toMatchObject({ columns: 4, rows: 3 })
+    const geometry = updated.mesh2d!.geometry
+    const components = new MeshComponentSelection(geometry, Matrix2D.identity())
+    // Four horizontal cells and three vertical cells have 16 horizontal and
+    // 15 vertical segments. Renderer triangles do not add logical edges.
+    expect([components.points.length, components.edges.length, components.faces.length]).toEqual([20, 31, 12])
+    expect(geometry.topology.triangleIndices.length / 3).toBe(24)
+    expect(components.points.length - components.edges.length + components.faces.length).toBe(1)
+    expect(geometry.topology.topologyHash).not.toBe(original.mesh2d?.geometry.topology.topologyHash)
     expect(JSON.stringify(original)).toBe(before)
+  })
+
+  it('re-evaluates UV Map against the new grid and keeps the assigned texture', () => {
+    const original = setMesh2DTexture(newStructuredGridMesh2DLayer(), 'fabric', 'nearest')
+    const stack = { ...modifierStackService.stackFor(original), modifiers: [{
+      id: 'uv', type: 'meshUVMap', version: 1 as const, enabled: true,
+      settings: { ...MeshUVMapModifier.defaults(), offsetX: 24 },
+    }] }
+    const mapped = modifierStackService.execute(original, stack)
+    const resized = mesh2DDefinition.applyPropertyChange!(mapped, 'mesh2d.source.rows', 3)
+    expect(resized.mesh2d?.geometry.positions).toHaveLength(16)
+    expect(resized.mesh2d?.geometry.uvs[0]).toBeCloseTo(-0.1)
+    expect(resized.mesh2d?.appearance).toEqual(original.mesh2d?.appearance)
+    expect(resized.modifierStack?.modifiers).toEqual(stack.modifiers)
+    expect(resized.modifierStack?.source).toMatchObject({ mesh: { source: { rows: 3, columns: 1 } } })
+  })
+
+  it('preserves pinned rest geometry when a new subdivision is requested', () => {
+    const grid = selectMesh2DPinPreset(newStructuredGridMesh2DLayer(), 'corners')
+    expect(() => mesh2DDefinition.applyPropertyChange!(grid, 'mesh2d.source.columns', 2)).toThrow(/Detach pins/)
+    expect(grid.mesh2d?.pins?.vertexIds).toHaveLength(4)
   })
 
   it('recentres a centred pivot on resize but preserves a custom pivot', () => {

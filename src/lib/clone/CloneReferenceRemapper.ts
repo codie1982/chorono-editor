@@ -1,4 +1,5 @@
 import type { Layer } from '../types'
+import { remapDynamicMeshReferences } from '../mesh2d/surfaceMask/dynamicReferences'
 import { remapPropertyExpressions } from '../expression/properties/remapPropertyExpressions'
 
 /** Remap typed layer references within a cloned forest. Inputs are borrowed;
@@ -9,7 +10,8 @@ export function remapCloneLayerReferences(layer: Layer, ids: Readonly<Record<str
   const ref = (id: string) => ids[id] ?? id
   const area = layer.particleEmitter?.emitter.area
   const simulation = layer.particleEmitter?.simulation
-  return { ...layer,
+  const prototype = layer.particleEmitter?.rendering?.prototype
+  return remapDynamicMeshReferences({ ...layer,
     ...(layer.strand2d?{strand2d:{...layer.strand2d,nodes:layer.strand2d.nodes.map(ref),colliders:layer.strand2d.colliders.map(c=>({...c,layerId:ref(c.layerId)}))}}:{}),
     ...(layer.surfaceMask2d ? { surfaceMask2d: { ...layer.surfaceMask2d, recipe: { ...layer.surfaceMask2d.recipe, sourceId: ref(layer.surfaceMask2d.recipe.sourceId) } } } : {}),
     ...(layer.surfaceInk2d?{surfaceInk2d:{...layer.surfaceInk2d,erasures:layer.surfaceInk2d.erasures.map(e=>({...e,footId:ref(e.footId)}))}}:{}),
@@ -31,16 +33,22 @@ export function remapCloneLayerReferences(layer: Layer, ids: Readonly<Record<str
     ...(layer.masks ? { masks: layer.masks.map(mask => ({ ...mask, maskLayerId: ref(mask.maskLayerId) })) } : {}),
     ...(layer.repeater ? { repeater: { ...layer.repeater, sourceLayerId: ref(layer.repeater.sourceLayerId) } } : {}),
     ...(layer.motionBlur?.bakedGroupId ? { motionBlur: { ...layer.motionBlur, bakedGroupId: ref(layer.motionBlur.bakedGroupId) } } : {}),
-    ...(layer.particleEmitter && (area || simulation) ? { particleEmitter: { ...layer.particleEmitter,
+    ...(layer.particleEmitter && (area || simulation || prototype?.kind === 'sceneLayer') ? { particleEmitter: { ...layer.particleEmitter,
       emitter: { ...layer.particleEmitter.emitter, area: { ...area,
         ...(area?.pathLayerId ? { pathLayerId: ref(area.pathLayerId) } : {}),
         ...(area?.sourceLayerId ? { sourceLayerId: ref(area.sourceLayerId) } : {}),
       } },
+      ...(prototype?.kind === 'sceneLayer' ? { rendering: { ...layer.particleEmitter.rendering,
+        prototype: { ...prototype, layerId: ref(prototype.layerId) },
+      } } : {}),
       ...(simulation ? { simulation: { ...simulation,
-        colliders: simulation.colliders.map(collider => ({ ...collider, objectId: ref(collider.objectId) })),
+        colliders: simulation.colliders.map(collider => ({ ...collider, objectId: collider.sourceKind === 'helper' ? collider.objectId : ref(collider.objectId) })),
         asset: { ...simulation.asset, parameters: Object.fromEntries(Object.entries(simulation.asset.parameters).map(([id, parameters]) => [id,
-          parameters.sourceLayerId ? { ...parameters, sourceLayerId: ref(parameters.sourceLayerId) } : parameters])) },
+          parameters.sourceLayerId || parameters.targetLayerId ? { ...parameters,
+            ...(parameters.sourceLayerId ? { sourceLayerId: ref(parameters.sourceLayerId) } : {}),
+            ...(parameters.targetLayerId ? { targetLayerId: ref(parameters.targetLayerId) } : {}),
+          } : parameters])) },
       } } : {}),
     } } : {}),
-  }
+  }, ref)
 }

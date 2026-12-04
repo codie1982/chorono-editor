@@ -22,6 +22,9 @@ import { assertSceneModifierStacks } from '../../modifiers'
 import { assertSplineInterpolation } from '../../spline/sampling/interpolation'
 import { assertSceneSkinData } from '../../mesh2d/skin2d'
 import { assertDepth25DScene } from '../../depth25d'
+import { assertBoneGuide2D } from '../../rig2d/types'
+import { assertSceneFluidBindings } from '../../simulation/fluid/PhysicsFluidAuthoring'
+import { assertSceneGasBindings } from '../../simulation/gas/PhysicsGasAuthoring'
 
 /** Shared recognition for an editable scene source. Merge keeps the historical
  * 1.x/layers/composition minimum; complete document opening additionally requires
@@ -54,6 +57,7 @@ export function validateSceneJsonValue(scene: unknown, complete = false): Chrono
     : 'Not a valid Chorono scene: expected version 1.x, a composition object and a layers array.')
   scene.layers.forEach(layer => {
     assertModelLayer(layer, scene.layers)
+    assertBoneGuide2D(layer)
     assertModelTextureImages(layer.model3d, scene.assets ?? [])
   })
   assertProjectModelScenes(scene)
@@ -63,6 +67,8 @@ export function validateSceneJsonValue(scene: unknown, complete = false): Chrono
   assertSceneStrands(scene)
   assertSceneSurfaceInk(scene)
   assertSceneSurfaceMasks(scene)
+  assertSceneFluidBindings(scene)
+  assertSceneGasBindings(scene)
   assertSceneSpatialMeshes(scene)
   scene.layers.forEach(layer => { for (const object of Object.values(layer.spline?.subShapes ?? {})) if (object.interpolation !== undefined) assertSplineInterpolation(object.interpolation) })
   scene.layers.forEach(layer => assertModelClipOwnership(scene, layer))

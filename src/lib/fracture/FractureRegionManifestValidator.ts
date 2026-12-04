@@ -1,4 +1,5 @@
 import { containsMesh2DPoint, Mesh2DTopologyValidator } from '@/lib/geometry/mesh2d'
+import { canonicalJson } from '@/lib/hash/CanonicalRecordHash'
 import type {
   FractureBounds2D,
   FracturePoint2D,
@@ -9,6 +10,10 @@ import type {
 import { ConvexPolygon2D } from './ConvexPolygon2D'
 import { FractureFragmentAdjacencyBuilder } from './FractureFragmentAdjacencyBuilder'
 import { hashFractureRegionGeneration } from './FractureManifestHash'
+import { normalizeFractureMaskMap } from './FractureMaskMapSettings'
+import { normalizeFracturePattern } from './FracturePatternSettings'
+import { normalizeFractureSplineGuide } from './FractureSplineGuide'
+import { FRACTURE_MAX_SITE_COUNT, FRACTURE_MIN_SITE_COUNT, normalizeFractureVariableDistribution } from './FractureVariableDistribution'
 
 /**
  * Validates a portable FRACTURE1 manifest without rerunning D3 or clipping.
@@ -94,16 +99,59 @@ export class FractureRegionManifestValidator {
 }
 
 function assertHeader(generation: FractureRegionGeneration): void {
-  if (!generation || generation.schemaVersion !== 2 || generation.generationIndex !== 0
-    || generation.algorithm?.id !== 'd3-delaunay-region' || generation.algorithm.version !== '6.0.4'
-    || generation.algorithm.compilerVersion !== 1) throw new Error('Unsupported fracture region generation schema')
+  const algorithm = generation?.algorithm
+  const authoring = generation?.geometryAuthoring
+  const cut = algorithm?.id === 'spline-cut-region' && algorithm.version === '1' && authoring?.splineGuide?.mode === 'cut'
+    && !authoring.pattern && !authoring.maskMap
+  const voronoi = algorithm?.id === 'd3-delaunay-region' && algorithm.version === '6.0.4'
+    && authoring?.splineGuide?.mode !== 'cut' && !authoring?.pattern && !authoring?.maskMap
+  const patterned = algorithm?.id === 'pattern-region' && algorithm.version === '1' && authoring?.pattern
+    && !authoring.distribution && !authoring.splineGuide && !authoring.maskMap
+  const mask = algorithm?.id === 'mask-map-region' && algorithm.version === '1' && authoring?.maskMap
+    && !authoring.splineGuide && !authoring.pattern && !authoring.distribution
+  if (!generation || generation.schemaVersion !== 2 || !Number.isSafeInteger(generation.generationIndex) || generation.generationIndex < 0
+    || (!cut && !voronoi && !patterned && !mask) || algorithm?.compilerVersion !== 1) throw new Error('Unsupported fracture region generation schema')
   if (!/^[\w-]{1,110}$/.test(generation.generationId)
     || !/^[\w-]{1,128}$/.test(generation.parentId)
     || generation.parentId !== generation.source.ownerId) throw new Error('Invalid fracture region scene ids')
   if (!Number.isSafeInteger(generation.rootSeed) || generation.rootSeed < 0 || generation.rootSeed > 0xffffffff
     || !Number.isSafeInteger(generation.generationAttempt) || generation.generationAttempt < 0
-    || !Number.isSafeInteger(generation.requestedFragmentCount) || generation.requestedFragmentCount < 2
-    || generation.requestedFragmentCount > 100) throw new Error('Invalid fracture region generation parameters')
+    || !Number.isSafeInteger(generation.requestedFragmentCount) || generation.requestedFragmentCount < FRACTURE_MIN_SITE_COUNT
+    || generation.requestedFragmentCount > FRACTURE_MAX_SITE_COUNT) throw new Error('Invalid fracture region generation parameters')
+  if (authoring !== undefined && (authoring?.schemaVersion !== 1 || !/^[a-f0-9]{16}$/.test(authoring.sourceFingerprint)
+    || !Number.isFinite(authoring.minimumAreaRatio) || authoring.minimumAreaRatio < 0 || authoring.minimumAreaRatio >= 1)) {
+    throw new Error('Invalid geometry-only fracture authoring provenance')
+  }
+  const lineage = authoring?.lineage
+  if (generation.generationIndex === 0 ? lineage !== undefined
+    : !lineage || typeof lineage.parentGenerationId !== 'string' || !/^[\w-]{1,110}$/.test(lineage.parentGenerationId)
+      || lineage.parentGenerationId === generation.generationId || lineage.parentFragmentId !== generation.source.ownerId) {
+    throw new Error('Invalid geometry-only fracture lineage')
+  }
+  if (authoring?.distribution !== undefined && canonicalJson(normalizeFractureVariableDistribution(authoring.distribution))
+    !== canonicalJson(authoring.distribution)) {
+    throw new Error('Fracture distribution provenance is not canonical')
+  }
+  if (authoring?.splineGuide !== undefined && canonicalJson(normalizeFractureSplineGuide(authoring.splineGuide))
+    !== canonicalJson(authoring.splineGuide)) {
+    throw new Error('Fracture Spline guide provenance is not canonical')
+  }
+  if (authoring?.splineGuide?.mode === 'density' && !authoring.distribution) {
+    throw new Error('Spline density requires Variable distribution provenance')
+  }
+  if (authoring?.pattern !== undefined && canonicalJson(normalizeFracturePattern(authoring.pattern)) !== canonicalJson(authoring.pattern)) {
+    throw new Error('Fracture pattern provenance is not canonical')
+  }
+  if (mask) {
+    const { assetRevision, ...profile } = authoring.maskMap!
+    if (!/^[a-f0-9]{16}$/.test(assetRevision) || canonicalJson(normalizeFractureMaskMap(profile)) !== canonicalJson(profile)) {
+      throw new Error('Fracture Mask Map provenance is not canonical')
+    }
+  }
+  if ((cut || mask) && (generation.generationAttempt !== 0 || generation.fragments.length !== generation.requestedFragmentCount
+    || generation.fragments.some((fragment, i) => fragment.cellIndex !== i || fragment.componentIndex !== 0 || !fragment.containsSeed))) {
+    throw new Error(mask ? 'Invalid Mask Map component ownership' : 'Invalid Spline cut component ownership')
+  }
 }
 
 function triangleMetrics(fragment: FractureRegionFragmentGeometry) {

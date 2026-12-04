@@ -23,8 +23,12 @@ export interface CanvasRendererOptions {
   gridVisible?: boolean
   /** false paints behind content; omitted retains the historical front grid. */
   gridInFront?: boolean
+  /** Six-digit sRGB hex; omitted keeps the default viewport grid color. */
+  gridColor?: string
   /** Viewport-only fixed-topology diagnostic for selected Mesh2D layers. */
   meshTrianglesVisible?: boolean
+  /** A paused UV edit can request an editor-only diagnostic texture. */
+  meshUVCheckerLayerId?: string
   /** Timeline / runtime override map (already merged upstream). */
   overrides?: OverrideMap
   paramValues?: Map<string, string | number | boolean>

@@ -44,6 +44,7 @@ export class WebGLMesh2DBackend extends Mesh2DGPUBackend {
   private matrixLocation: WebGLUniformLocation | null = null
   private alphaLocation: WebGLUniformLocation | null = null
   private textureLocation: WebGLUniformLocation | null = null
+  private repeatLocation: WebGLUniformLocation | null = null
   private capacityBytes = 0
   private sourceWidth = 0
   private sourceHeight = 0
@@ -80,10 +81,18 @@ export class WebGLMesh2DBackend extends Mesh2DGPUBackend {
 
   get canvas(): HTMLCanvasElement { return this.glCanvas }
 
+  /** WebGL1 allows repeating only power-of-two images. The actual context
+   * matters because WebGL2 creation can fall back to WebGL1. */
+  supportsTextureRepeat(width: number, height: number): boolean {
+    return this.isGL2 || (Number.isInteger(Math.log2(width)) && Number.isInteger(Math.log2(height)))
+  }
+
   /** Draws and exposes one transparent full-backing pass for synchronous composition. */
   draw(params: Mesh2DGPUDrawParams): boolean {
     if (this.disposed || this._contextLost || !this.available) return false
     if (!this.valid(params)) return false
+    const repeat = params.textureWrap === 'repeat'
+    if (repeat && !this.supportsTextureRepeat(params.sourceWidth, params.sourceHeight)) return false
     const capacity = growCapacity(this.capacityBytes, params.vertices.byteLength)
     const bytes = gpuColorBytes(params.backingWidth, params.backingHeight)
       + gpuColorBytes(params.sourceWidth, params.sourceHeight) + capacity * 2 + 256
@@ -100,8 +109,9 @@ export class WebGLMesh2DBackend extends Mesh2DGPUBackend {
       gl.bindTexture(gl.TEXTURE_2D, this.texture)
       gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 1)
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0)
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+      const wrap = repeat ? gl.REPEAT : gl.CLAMP_TO_EDGE
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap)
       const filter = params.sampling === 'nearest' ? gl.NEAREST : gl.LINEAR
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter)
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter)
@@ -116,6 +126,7 @@ export class WebGLMesh2DBackend extends Mesh2DGPUBackend {
       ))
       gl.uniform1f(this.alphaLocation, Math.max(0, Math.min(1, params.alpha)))
       gl.uniform1i(this.textureLocation, 0)
+      gl.uniform1i(this.repeatLocation, Number(repeat))
       this.bindAttributes()
       gl.enable(gl.BLEND); gl.blendEquation(gl.FUNC_ADD); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
       const query = this.probe.begin()
@@ -173,6 +184,7 @@ export class WebGLMesh2DBackend extends Mesh2DGPUBackend {
     this.matrixLocation = gl.getUniformLocation(this.program, 'u_matrix')
     this.alphaLocation = gl.getUniformLocation(this.program, 'u_alpha')
     this.textureLocation = gl.getUniformLocation(this.program, 'u_texture')
+    this.repeatLocation = gl.getUniformLocation(this.program, 'u_repeat')
     gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE)
   }
 
@@ -213,10 +225,11 @@ function shaderSource(webgl2: boolean): { vertex: string; fragment: string } {
   const body = `precision mediump float;
 uniform sampler2D u_texture;
 uniform float u_alpha;
+uniform bool u_repeat;
 VARYING_IN vec2 v_uv;
 FRAGMENT_OUT
 void main() {
-  if (v_uv.x < 0.0 || v_uv.x > 1.0 || v_uv.y < 0.0 || v_uv.y > 1.0) discard;
+  if (!u_repeat && (v_uv.x < 0.0 || v_uv.x > 1.0 || v_uv.y < 0.0 || v_uv.y > 1.0)) discard;
   FRAG_COLOR = texture2D(u_texture, v_uv) * u_alpha;
 }`
   if (!webgl2) return {

@@ -189,7 +189,7 @@ export function buildCanvasMenu(args: BuildMenuArgs): MenuItem[] {
     sep(),
 
     action('Create clipping path', undefined, h.createClippingPath, multi),
-    action('Create mask',          undefined, h.createMask, multi),
+    ...(h.createMask ? [action('Create mask', undefined, h.createMask, multi)] : []),
 
     sep(),
 

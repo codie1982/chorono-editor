@@ -28,7 +28,18 @@ export function splineTopologySignature(data: SplinePathData): string {
     contours: data.contours, subShapes: Object.values(data.subShapes).map(s => [s.id, s.contourIds]),
   })])
 }
+/** Identity of the selected edges only. Geometry and unrelated topology edits
+ * may change freely, but deleting or reusing a target edge is a conflict. */
+export function splineEdgeTargetSignature(data: SplinePathData, ids: readonly string[]): string {
+  return hashCanonicalRecords('modifier-spline-edges-v1', [...ids].sort().map(id => {
+    const edge = data.segments[id]
+    return canonicalJson([id, edge?.fromPointId ?? null, edge?.toPointId ?? null])
+  }))
+}
 /** Reject stale scoped selections rather than rebinding an ID to a new corner. */
 export function assertModifierTargets(data: SplinePathData, settings: Readonly<Record<string, unknown>>): void {
   if (settings.selectionTopology !== undefined && settings.selectionTopology !== splineTopologySignature(data)) throw new Error('Upstream topology changed. Reselect this modifier’s targets.')
+  if (settings.edgeTopology !== undefined && (!Array.isArray(settings.segmentIds) ||
+    settings.edgeTopology !== splineEdgeTargetSignature(data, settings.segmentIds)))
+    throw new Error('Upstream edge targets changed. Reselect this modifier’s edges.')
 }

@@ -8,8 +8,9 @@ import {
 } from '@/lib/geometry'
 import type { Layer } from '@/lib/types'
 import type { Mesh2DGeometry } from '@/lib/types/mesh2d'
-import type { FractureBounds2D, FracturePoint2D } from '@/lib/types/fracture'
+import type { FractureBounds2D, FracturePoint2D, FractureRegionSourceGeometry } from '@/lib/types/fracture'
 import { ConvexPolygon2D } from './ConvexPolygon2D'
+import { hashFractureRegionSource } from './FractureManifestHash'
 
 const MIN_TRIANGLE_DOUBLE_AREA = 1e-10
 
@@ -29,6 +30,17 @@ export interface FractureSourceRegion {
   readonly boundsPx: FractureBounds2D
   readonly areaPx2: number
   readonly isSingleConvexRing: boolean
+}
+
+/** Record the exact borrowed source region shared by portable generators. */
+export function snapshotFractureRegionSource(ownerId: string, region: FractureSourceRegion): FractureRegionSourceGeometry {
+  return Object.freeze({
+    ownerId, revision: hashFractureRegionSource(ownerId, region.geometry), topologyHash: region.geometry.topology.topologyHash,
+    rings: Object.freeze(region.rings.map(ring => Object.freeze({
+      points: ring.points, signedDoubleArea: ring.signedDoubleArea, parentIndex: ring.parentIndex, depth: ring.depth, role: ring.role,
+    }))),
+    areaPx2: region.areaPx2, boundsPx: Object.freeze({ ...region.boundsPx }),
+  })
 }
 
 /**

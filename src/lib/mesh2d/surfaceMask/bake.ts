@@ -5,10 +5,7 @@ import { evaluateSceneFrame } from '../../runtime/evaluateSceneFrame'
 import { materializeRenderScene } from '../../render/materializeOverrides'
 import { createLayerWorldMatrixResolver } from '../../geometry/resolveLayerWorldMatrix'
 import { canonicalJson, hashCanonicalRecords } from '../../hash/CanonicalRecordHash'
-import { ParticleProgramCompiler } from '../../particles/simulation/ParticleProgramCompiler'
-import { evaluatedParticleSourceHash } from '../../particles/simulation/ParticleSourceIdentity'
-import { particleSceneDependencyHash } from '../../particles/adapters/ParticleSceneDependencies'
-import { particlePlaybackAssetService } from '../../particles/playback/ParticlePlaybackAssetService'
+import { acquireSurfaceParticlePlayback } from './surfaceParticles'
 import { meshDeformationAssetService } from '../../asset/meshDeformation'
 import { resolveMesh2DDeformation } from '../deformation/resolveMesh2DDeformation'
 import type { MeshDeformationClip } from '../deformation/MeshDeformationClip'
@@ -146,22 +143,9 @@ async function sampleMotion(recipe: SurfaceMaskRecipe, frame: FrameReader, add: 
 
 async function sampleParticles(scene: ChronoScene, source: Layer, targetId: string, recipe: SurfaceMaskRecipe, frame: FrameReader,
   add: (stamp: SurfaceStamp | null) => void, signal: AbortSignal, yieldProgress: (index: number, count: number) => Promise<void>) {
-  const simulation = source.particleEmitter?.simulation, playback = source.particleEmitter?.playback
-  const asset = scene.assets.find(asset => asset.id === playback?.assetId)
-  if (!simulation || simulation.asset.topology.spatialMode !== 'plane2d' || !playback?.enabled || !asset)
-    throw new Error('Apply a 2D particle Bake to the source before baking its surface mask.')
-  if (new ParticleProgramCompiler().compile(simulation).sourceHash !== playback.sourceHash ||
-      particleSceneDependencyHash(scene, simulation, source.id) !== playback.dependencyHash)
-    throw new Error('The particle source changed. Re-bake its playback first.')
-  const lease = await particlePlaybackAssetService.acquire(asset, { signal })
+  const playback = await acquireSurfaceParticlePlayback(scene, source, recipe, signal)
+  const { clip, simulation, origin, first, last, meters } = playback
   try {
-    const clip = lease.value, origin = source.startMs ?? 0, step = 1000 / clip.identity.stepHz, meters = simulation.settings.metersPerPixel
-    if (clip.identity.sourceHash !== evaluatedParticleSourceHash(playback.sourceHash, playback.dependencyHash) || clip.dependencyHash !== playback.dependencyHash)
-      throw new Error('The particle playback does not match its source.')
-    const last = Math.min(Math.round(simulation.settings.durationSeconds * clip.identity.stepHz), Math.ceil((recipe.endMs - origin) / step))
-    const first = Math.max(0, Math.floor((recipe.startMs - origin) / step))
-    if (last >= first && (clip.firstTick > first || clip.lastTick < last))
-      throw new Error('The particle bake does not cover the requested range.')
     const touched = new Set<string>()
     for (let tick = first, work = 0; tick <= last; tick++) {
       if (tick % 16 === 0) await yieldProgress(tick - first, last - first)
@@ -189,7 +173,7 @@ async function sampleParticles(scene: ChronoScene, source: Layer, targetId: stri
         }
       }
     }
-  } finally { lease.release() }
+  } finally { playback.release() }
 }
 
 /** One BakeService adapter. Evaluates in fixed composition time, borrows any

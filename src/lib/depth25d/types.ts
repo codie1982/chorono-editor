@@ -1,5 +1,13 @@
-/** Portable opt-in planar perspective. No 3D workspace/camera is referenced. */
-export interface Depth25DSettings { readonly schemaVersion: 1 | 2; readonly enabled: boolean; readonly cameraId: string }
+/** Inclusive composition pixel limits for new local layer depth edits. */
+export interface Depth25DLayerZRange { readonly min: number; readonly max: number }
+/** Portable opt-in planar perspective. The optional authoring range leaves
+ * previously authored depths and playback unchanged. No 3D camera is used. */
+export interface Depth25DSettings {
+  readonly schemaVersion: 1 | 2
+  readonly enabled: boolean
+  readonly cameraId: string
+  readonly layerZRange?: Depth25DLayerZRange
+}
 /** Local card Z in composition pixels and optional X/Y Euler tilt in degrees.
  * V1 depths add. V2 composes through the full parent spatial transform. */
 export interface Depth25DLayer { readonly z: number; readonly tiltXDeg?: number; readonly tiltYDeg?: number }

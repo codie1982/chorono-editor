@@ -9,7 +9,7 @@ export const modelWorkspaces = [
   { id: 'texture', label: 'Texture', helpTopic: 'editor/3d/texture' },
   { id: 'material', label: 'Material', helpTopic: 'editor/3d/material' },
   { id: 'animation', label: 'Animation', helpTopic: 'editor/3d/animation' },
-  { id: 'simulation', label: 'Simulation', helpTopic: 'editor/layers/particles' },
+  { id: 'simulation', label: 'Simulation', helpTopic: 'editor/3d/simulation' },
   { id: 'export', label: 'Export', helpTopic: 'editor/3d/export' },
   { id: 'render', label: 'Render', helpTopic: 'editor/3d/render' },
 ] as const satisfies readonly { id: string; label: string; helpTopic: DocumentationTopic }[]
