@@ -2,7 +2,51 @@
 
 Mimari dayanak **Chorono Game Geliştirme Mimari Sözleşmesi v1.0**, 4 Aralık 2026. Game Setup Teknik Raporu'nun alan ve şablon ayrıntıları [Game Setup alt planında](../setup/README.md) sürer. Bu dosya uygulama sırası, modül sınırları ve kabul kanıtlarının ana kaydıdır.
 
+Chorono Engineering & Development yol haritasındaki **CORE-01**, **REN-01**, **MEM-01** ve **GAME-01** bu planın yeniden kullanım dayanaklarıdır. Ortak Project ve AssetRegistry, kimlik ve revizyon üzerinden çalışır. UI, komut ve Undo sahibine gider. Editör ve runtime çizim için değerlendirilmiş snapshot kullanır. Varlık lease'leri ve render backend'i ölçülebilir. [Chorono Editor teknik yol haritası](https://chatgpt.com/space/page_4ed469b8bb14819193b1198fec4e2548)
+
 Mevcut çalışma dalı **codex/editor-v0.6.0-game-mode**, incelenen ürün commit'i **3a444a82**. Plan aşaması G0/WP-01. Aşağıdaki durumlar o commit'te bulunan kanıtı gösterir. Bir kapı ancak tüm zorunlu sonuçları aynı referans profilde doğrulandığında kapanır.
+
+## Ekranlara göre ayrıntılı iş listesi
+
+| Kullanıcı işi | Görünür sonuç | İlgili plan |
+| --- | --- | --- |
+| İlk oyunu kur, ayarını bul ve kaydet | Sihirbaz adımları, kapsamı belli Game Settings, klavye ve hata kurtarma | [Game Setup ve Game Settings](../setup/README.md) |
+| Bölüm oluştur, projeden içerik bul, sahneye yerleştir ve düzenle | Sol Levels/Scene Objects, alt Content Library, Scene viewport, sağ Inspector, prefab ve timeline | [İçerik ve sahne](content-and-scene/README.md) |
+| Oyunu çalıştır, sorunu incele, davranış ve akış kur | Play Game/Play Current Level, action ve fizik, graph/canvas, animasyon, HUD, mixer, TileMap ve save | [Play ve oyun mantığı](play-and-logic/README.md) |
+| Hedef seç, doğrula, paketi üret ve aç | Profil, hata konumu, progress/cancel, çıktı/revizyon, temiz açılış ve sürüm kabulü | [Build ve kabul](build-and-acceptance/README.md) |
+
+Her ayrıntı planı başlangıçtaki kullanıcı durumunu, giriş kontrolünü, kaydın sahibini, iptal ve hata davranışını, ardından geçen testte görülecek sonucu açıklar. Sayfa içindeki mevcut ve planlanan davranışlar sürüm durumuyla etiketlenir. **G1** işlerini önce uygula. **G4–G6** panellerinin tasarımını erken doğrula ve çalışan altyapıya sırayla bağla.
+
+## Masaüstü kullanıcı deneyimi
+
+**Yerleşim.** Mevcut Chorono başlığı, eski Project Center ve dock sistemi kullanılır. Game girişinde aktif proje ve bölüm görünür. File, Edit, Create, Game, Tools, Build, Window ve Help, mevcut menü sahibinin aynı komut kimliklerini gösterir. Game Settings projenin oyun ayarlarını, Inspector seçili öğeyi açar. Oyun oturumu başladığında kullanıcı görünür **Play**, **Paused** veya **Stopping** durumu görür.
+
+Geniş pencere için panel taslağı
+
+    Chorono · Project · Game                 Aktif bölüm · Kayıt durumu
+    File   Edit   Create   Game   Tools   Build   Window   Help
+    ┌──────────────┬────────────────────────────────────┬──────────────┐
+    │ Levels       │ Scene | Game Preview | Belgeler   │ Inspector    │
+    │ Scene Objects│ Viewport · Play · Pause · Stop     │ Öğe ve kapsam│
+    │              │                                    │ Alanlar      │
+    ├──────────────┴────────────────────────────────────┴──────────────┤
+    │ Content Library | Timeline | Console | Profiler | Build Output   │
+    │ Klasör ağacı    │ Bulunan varlıklar ve önizlemeler                 │
+    └──────────────────────────────────────────────────────────────────┘
+
+| Alan | Geniş yerleşim | Dar yerleşim ve %200 ölçek |
+| --- | --- | --- |
+| Başlık ve araçlar | Proje, aktif bölüm ve çalışma durumu. Kaydet/Play/Stop gibi sık eylemler erişilebilir. | İkincil araçlar mevcut menülere taşınabilir. Klavyeyle eşdeğer komutlar ve açık menü odağı görünür. |
+| Sol Explorer | Levels ve Scene Objects bölümleri ayrı, aynı aktif level kimliğine bağlı | Inspector ile araç sekmeleri arasında geçilir. Seçim, kaydırma ve aktif bölüm taşınır. |
+| Orta viewport | Scene önizleme ve Game Preview; G5/G6'da belge sekmelerinden graph/Flow/Animation | Alt dock ve paneller klavyeyle erişilebilir. Minimum çalışma alanında yatay taşma olmaz. Oyun giriş odağı diğer kontrolleri ele geçirmez. |
+| Sağ Inspector | Üstte seçilen öğe ve kapsam, ardından gerçek property kontrolleri | Alan grupları katlanabilir. Hatalı veya odaklı alan sabit başlık ya da footer arkasında kalmaz. |
+| Alt dock | Content Library tam genişlikte kendi sekmesi. Timeline, Console, Profiler, Asset Details ve Build Output kendi görevinde | Aktif alt sekme, klasör ve varlık seçimi korunur. Açma/kapatma ve Window ile geri getirme klavyeyle tamamlanır. |
+
+**Ortak etkileşimler.** Klavye odağı görünür. Tab sırası okuma sırasıyla uyumludur. Enter seçili komutu, Esc açılır yüzeyden dönüşü sağlar. Drag, reparent ve yerleştirme işlerinde menü veya klavye yolu bulunur. Hata mesajı alanın yanında kalır ve gerektiğinde kaynağa odaklar. Bekleyen işlemde eylem ve ilerleme görünür. Hazır olmayan eylem gerekli capability veya açık düzeltme yolunu gösterir. Seçili durum, kayıt ve hata yalnız renkle ifade edilmez.
+
+**Görsel dil.** Chorono'nun lacivert yüzeyleri, semantik renk token'ları, mevcut ikonlar ve sayı kontrolleri kullanılır. Yüksek kontrastlı odak, anlamlı durum metni, makul panel yoğunluğu ve kullanıcı varlıklarının kendi renkleri korunur. Kritik kontroller tab, tıklama ve dokunmatik profil geçerliyse dokunma ile çalışır. 1440×900, 1280×800 ve 820×560/%200 kabul senaryoları ayrı kaydedilir.
+
+**İlk kullanıcı testi.** Kullanıcı mevcut Project'ten Game Setup'ı açar, Blank 2D oluşturur ve oyuncusuz sahneyi açar. Content Library'den bir hazır kaynağı sahneye ekler. Inspector'da sayısal bir değeri değiştirir, Undo ve Redo yapar. Kaydedip açtıktan sonra aynı level ve asset ID'si korunur. Game Settings'te kayıtlı çözünürlüğü ve Game Preview'da geçici cihazı düzenler. Play esnasında Stop odağı editör aracına geri döndürür. Asgari harekete izin veren G1 test sahnesi aynı komutlarla kaydedilir. Aynı kaynak, editörde ve bağımsız pakette aynı girişle ölçülür.
 
 ## Kapsam ve ürün kararları
 
