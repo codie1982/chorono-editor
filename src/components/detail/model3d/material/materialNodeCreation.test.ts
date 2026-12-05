@@ -32,6 +32,15 @@ describe('material graph cable insertion', () => {
     expect(graph.nodes).toEqual([])
   })
 
+  it('connects a map directly to a new Material Output in one edit', () => {
+    const fresh: ModelMaterialTarget = { ...target, surface: { ...target.surface, graph: undefined } }
+    const origin: MaterialEndpoint = { ref: { node: 'output', port: 'map' }, direction: 'in', type: 'texture-color' }
+    const result = createMaterialNode(fresh, { kind: 'mix' }, { x: -80, y: 20 }, { origin, newPort: 'image' })?.patch.graph
+    expect(result?.nodes.map(node => node.kind)).toEqual(['mix'])
+    expect(result?.links).toEqual([{ from: { node: result?.nodes[0].id, port: 'image' }, to: origin.ref }])
+    expect(validMaterialGraph(result)).toBe(true)
+  })
+
   it('rejects stale inputs and mismatched ports without leaving an orphan', () => {
     expect(createMaterialNode(target, { kind: 'specular' }, undefined, { origin: input, newPort: 'value' })).toBeUndefined()
     expect(createMaterialNode(target, { kind: 'color' }, undefined,

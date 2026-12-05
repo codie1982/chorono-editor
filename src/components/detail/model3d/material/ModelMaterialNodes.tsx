@@ -3,7 +3,7 @@
 import type { ModelMaterial } from '@/lib/model3d/content/types'
 import { evaluateMaterialGraph } from '@/lib/model3d/material/evaluateMaterialGraph'
 import { evaluateMaterialTextureGraph } from '@/lib/model3d/material/evaluateMaterialTextureGraph'
-import { DEFAULT_MATERIAL_GRAPH, MATERIAL_TEXTURE_PORTS, SURFACE_PORTS, type MaterialGraphNode, type MaterialTexturePortId } from '@/lib/model3d/material/materialGraph'
+import { materialGraphForEditing, MATERIAL_TEXTURE_PORTS, SURFACE_PORTS, type MaterialGraphNode, type MaterialTexturePortId } from '@/lib/model3d/material/materialGraph'
 import type { Model3DResource } from '@/lib/model3d/types'
 import { MODEL_TEXTURE_INPUTS } from '@/lib/model3d/material/materialTextureInputs'
 import { ModelTextureInput, type ModelTextureInputSpec } from '../texture/ModelTextureInput'
@@ -30,8 +30,8 @@ export function ModelMaterialNodes({ target, active, onSelect, disabled, onChang
 }) {
   if (!target) return <section aria-label={area === 'graph' ? 'Material graph' : 'Material node settings'} className={area === 'graph' ? styles.panel : styles.settings}>
     <p className={styles.empty}>Select an editable PBR material in Material Slots.</p></section>
-  const graph = target.surface.graph ?? DEFAULT_MATERIAL_GRAPH
-  const sample = evaluateMaterialGraph(target.surface)
+  const graph = materialGraphForEditing(target.surface.graph)
+  const sample = evaluateMaterialGraph({ ...target.surface, graph })
   const textures = evaluateMaterialTextureGraph(graph, sample.input, port => modelTextureStackHasOutput(stack, port),
     () => modelExplicitBaseColorReady(stack, true))
   const images = MODEL_TEXTURE_INPUTS.flatMap(input => {

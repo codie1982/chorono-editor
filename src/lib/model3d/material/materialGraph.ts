@@ -93,6 +93,15 @@ const outputPorts = { base: SURFACE_PORTS, color: [color], number: [number], mat
  * still address the legacy Base Material node and its existing links. */
 export const DEFAULT_MATERIAL_GRAPH: MaterialGraph = { version: 1, nodes: [], links: [] }
 
+/** Expose map sockets from the first edit. A legacy same-port link from
+ * Base Material to Output supplies exactly the value the unconnected input
+ * already reads. Preserve other links, node IDs and positions, and leave the
+ * saved graph untouched until an edit publishes this graph. */
+export function materialGraphForEditing(graph = DEFAULT_MATERIAL_GRAPH): MaterialGraph {
+  const links = graph.links.filter(({ from, to }) => from.node !== 'base' || to.node !== 'output' || from.port !== to.port)
+  return graph.version === 2 && links.length === graph.links.length ? graph : { ...graph, version: 2, links }
+}
+
 /** Return typed sockets in UI tab order. The original two-argument contract
  * returns v1 sockets, including the two uniform inputs on Mix Color. */
 export function materialGraphPorts(kind: MaterialGraphKind, direction: 'input' | 'output', version: MaterialGraph['version'] = 1): readonly MaterialPort[] {

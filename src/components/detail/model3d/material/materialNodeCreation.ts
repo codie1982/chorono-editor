@@ -1,6 +1,6 @@
 import type { ModelMaterial } from '@/lib/model3d/content/types'
 import { evaluateMaterialGraph } from '@/lib/model3d/material/evaluateMaterialGraph'
-import { connectMaterialPorts, DEFAULT_MATERIAL_CHECKER, DEFAULT_MATERIAL_NOISE, DEFAULT_MATERIAL_GRAPH, DEFAULT_MATERIAL_UV, materialGraphPorts, MAX_MATERIAL_GRAPH_NODES, type MaterialGraph, type MaterialGraphKind, type MaterialGraphNode, type MaterialGraphPoint, type MaterialPort, type MaterialPortRef } from '@/lib/model3d/material/materialGraph'
+import { connectMaterialPorts, DEFAULT_MATERIAL_CHECKER, DEFAULT_MATERIAL_NOISE, DEFAULT_MATERIAL_UV, materialGraphForEditing, materialGraphPorts, MAX_MATERIAL_GRAPH_NODES, type MaterialGraph, type MaterialGraphKind, type MaterialGraphNode, type MaterialGraphPoint, type MaterialPort, type MaterialPortRef } from '@/lib/model3d/material/materialGraph'
 import { MODEL_TEXTURE_INPUTS } from '@/lib/model3d/material/materialTextureInputs'
 import type { ModelTextureInputSpec } from '../texture/ModelTextureInput'
 import type { ModelMaterialTarget } from './modelMaterialTarget'
@@ -65,7 +65,7 @@ export function defaultMaterialImage(target: ModelMaterialTarget, [slot, , space
  * Legacy image cards address the existing PBR slot and reuse its color-space contract. */
 export function createMaterialNode(target: ModelMaterialTarget, request: MaterialNodeRequest, position?: MaterialGraphPoint, link?: MaterialNodeConnection):
   { patch: Partial<ModelMaterial>; selection: MaterialNodeSelection } | undefined {
-  const graph = target.surface.graph ?? DEFAULT_MATERIAL_GRAPH
+  const graph = materialGraphForEditing(target.surface.graph)
   if (request.kind === 'image') {
     if (link) return
     const input = MODEL_TEXTURE_INPUTS.find(([slot]) => slot === request.slot)
@@ -99,9 +99,8 @@ export function createMaterialNode(target: ModelMaterialTarget, request: Materia
     case 'normalDecode': node = { id, kind, convention: 'opengl', strength: 1 }; break
     default: node = { id, kind: 'number', channel: kind, value: output[kind] }
   }
-  const version = v2Kinds.has(kind) ? 2 : graph.version
   const layout = position ? { positions: { ...graph.positions, [id]: position } } : {}
-  const added: MaterialGraph = { ...graph, version, nodes: [...graph.nodes, node], ...layout }
+  const added: MaterialGraph = { ...graph, nodes: [...graph.nodes, node], ...layout }
   let connected: MaterialGraph | undefined = added
   if (link) {
     const port = { node: id, port: link.newPort }, endpoint = link.origin.ref

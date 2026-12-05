@@ -2008,6 +2008,11 @@ async function exerciseMaterialReference(application, page, profile, screenshot)
   const color = page.getByRole('region', { name: 'PBR material', exact: true }).getByLabel('Base color', { exact: true })
   assert.equal(await color.inputValue(), '#b6402c')
   const output = graph.getByRole('article', { name: 'Material Output', exact: true })
+  assert.equal(await graph.getByRole('button', { name: 'Base Material', exact: true }).count(), 0)
+  for (const map of ['Base Color', 'Emission', 'Occlusion', 'Roughness', 'Metallic', 'Normal']) {
+    const input = output.getByRole('button', { name: `Input ${map} Map on Material Output`, exact: true })
+    assert.equal(await input.getAttribute('data-linked'), 'false')
+  }
   const inlineColor = output.getByLabel('Base Color on Material Output', { exact: true })
   const inlineRoughness = output.getByRole('spinbutton', { name: 'Roughness on Material Output', exact: true })
   const panelRoughness = page.getByRole('region', { name: 'PBR material', exact: true }).getByLabel('Roughness', { exact: true })

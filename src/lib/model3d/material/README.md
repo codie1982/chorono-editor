@@ -73,13 +73,15 @@ Socket centers are measured relative to their cards. Cables and cards
 share the same graph positions and camera transform, so a move does not
 require remeasuring the DOM at every pointer event.
 
-Material Output shows the selected material's Base Color, Specular, Roughness
-and Metallic values as inherited inputs. A connected input also shows its
+A new graph opens with Material Output. Its Base Color, Specular, Roughness
+and Metallic inputs use the material values until connected, and its map inputs
+are available immediately. The editor hides redundant same-port Base Material
+links from older graphs. A connected input also shows its
 sampled value in the card and a shortcut to its source in the inspector.
 The Material Output, Material and legacy Base Material cards expose editable
 values beside their sockets. Inline controls and the inspector use the same
-material commands and registered keyframe channels. Explicit links from legacy Base
-Material keep that card visible and read the same sampled base surface,
+material commands and registered keyframe channels. Legacy Base Material
+routes through other ports or cards keep the card visible and read the sampled base surface,
 including existing layers.
 
 Add two Color nodes, set them to red and blue, and connect their single
