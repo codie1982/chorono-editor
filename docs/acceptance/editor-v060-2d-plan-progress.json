@@ -488,5 +488,54 @@
       "git diff --check"
     ],
     "limitation": "Native File → Open Scene JSON is verified. MCP load_project rejects the particle appearance prototype field."
+  },
+  "mcpSceneApiAcceptance": {
+    "date": "2026-12-04",
+    "scope": "A1–G6 authoring operations and the dependencies required by both MCP and QuickJS.",
+    "baseCommit": "efa230c2a260a1b5da2b043e7a503cb3589821c2",
+    "catalog": {
+      "standardTools": 130,
+      "legacyTools": 167,
+      "validatedAliases": 9
+    },
+    "regression": {
+      "suitesPassed": 802,
+      "casesPassed": 5576,
+      "combinedRun": "799 suites and 5566 cases passed. Three test workers timed out before running their suites.",
+      "workerRetry": "The remaining three suites and ten cases passed in a dedicated single-worker run."
+    },
+    "buildChecks": [
+      "Next production build and type check",
+      "MCP server build and catalog check",
+      "CLI build and distributable reference comparison",
+      "Playback compatibility manifest check across sibling workspaces"
+    ],
+    "verifiedBrowserFixtures": {
+      "C5": {
+        "surfaces": [
+          "MCP",
+          "QuickJS"
+        ],
+        "resolution": 128,
+        "updatedTexels": 512,
+        "portableRoundTrip": true,
+        "undoExact": true
+      },
+      "F7": {
+        "surfaces": [
+          "MCP",
+          "QuickJS"
+        ],
+        "areaPx2": 4000,
+        "areasPx2": [
+          2000,
+          2000
+        ],
+        "actualWorker": true,
+        "pngEqual": true,
+        "undoExact": true
+      }
+    },
+    "remaining": "Desktop gestures and visual acceptance remain separate from source API acceptance. See the local v0.6.0 development plan."
   }
 }

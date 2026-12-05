@@ -46,11 +46,11 @@ export function PivotLinkControls({ layer, scene, picking, section, diagnostics 
         <div className="flex flex-wrap gap-2">
           <button className={control} disabled={disabled || !!pick} onClick={() => apply({ kind: 'unlink' })}>Unlink pivots</button>
           <button className={control} disabled={disabled || !!pick} onClick={() => apply({ kind: 'unlinkKeepPose' })}>
-            Pozu koruyarak ayır
+            Unlink and keep pose
           </button>
         </div>
-        {poseEdits.length > 0 && <p className="text-gray-400">Bu karede kaydedilecek değerler: {poseEdits.map(edit =>
-          channelNames[edit.key] + (edit.keyed ? ' (anahtar)' : '')).join(', ')}.</p>}</>
+        {poseEdits.length > 0 && <p className="text-gray-400">Saved at this frame: {poseEdits.map(edit =>
+          channelNames[edit.key] + (edit.keyed ? ' (key)' : '')).join(', ')}.</p>}</>
         : <button className={control} disabled={disabled || !!pick} onClick={() => begin('driver')}>Pick driver in viewport</button>}
     </section>}
     <section className={`space-y-2 ${setup ? 'border-t border-gray-700 pt-3' : ''}`}>
