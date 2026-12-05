@@ -32,6 +32,7 @@ import { createNativeSkin } from '../modeling/organic/nativeSkinBinding'
 import { withNativeSkin } from '../modeling/organic/nativeSkinCommands'
 import { addPrimitive, PRIMITIVE_SELECTION_INSTANCE, updatePrimitive } from '../modeling/poly/primitiveSource'
 import { primitiveMeshSnapshot } from '../modeling/poly/meshSnapshot'
+import { changePrimitiveSegments } from '../modeling/poly/primitiveSegmentActions'
 import { primitiveUvSource } from '../uv/primitiveUvChannels'
 import { neutralFaceValues, withModelFace, type ModelFaceSettings } from '../face/modelFaceSource'
 import { withModelIk, type ModelIkSettings } from '../rig/modelRigSource'
@@ -292,6 +293,35 @@ describe('3D1–3D2 inspection and private PBR state', () => {
       const json = JSON.parse(new TextDecoder().decode(glb.subarray(20, 20 + view.getUint32(12, true))))
       expect(json.nodes.find((node: { name?: string }) => node.name === 'Native Test Box')).toMatchObject({ mesh: expect.any(Number) })
       expect(json.nodes.find((node: { name?: string }) => node.name === 'Native Test Box').skin).toBeUndefined()
+    } finally { world.dispose(); session.close() }
+  })
+  it('publishes one primitive segment edit and exports the reorganized box triangles after reopening', async () => {
+    const original = scene(), layer = original.layers[0]
+    const baseline = addPrimitive(layer.model3d!, source.inventory, 'box', 'segmentedBox')
+    layer.model3d = baseline
+    const session = new ItemDetailSession(original, 3, new AbortController().signal, layer.id)
+    const content = session.animation!
+    content.registerInventory('asset', source.inventory)
+    const world = new ModelComposition(source, () => undefined)
+    try {
+      const x = changePrimitiveSegments(baseline, 'segmentedBox', 'x', 2)
+      const y = changePrimitiveSegments(x, 'segmentedBox', 'y', 3)
+      const authored = changePrimitiveSegments(y, 'segmentedBox', 'z', 4)
+      const command = session.prepareClipApply({ ...content.initial, layers: [{ ...content.layer, model3d: authored }] },
+        original, 3, session.document)!
+      const saved = command.execute(original), reopened = parseSceneJson(JSON.stringify(saved), true)
+      const model = reopened.layers[0].model3d!
+      expect(model.modeling?.objects[0].geometry.segments).toEqual({ x: 2, y: 3, z: 4 })
+      expect(command.undo(saved).layers[0].model3d).toEqual(baseline)
+      const copied = cloneSingleLayer(reopened.layers[0]).clonedLayer
+      expect(copied.model3d?.modeling?.objects[0].geometry.segments).toEqual({ x: 2, y: 3, z: 4 })
+      world.configure(model, 320, 240)
+      const bytes = await world.exportGlb(), view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+      const json = JSON.parse(new TextDecoder().decode(bytes.subarray(20, 20 + view.getUint32(12, true))))
+      const mesh = json.meshes[json.nodes.find((node: { name?: string }) => node.name === 'Box').mesh]
+      const primitive = mesh.primitives[0]
+      const corners = json.accessors[primitive.indices ?? primitive.attributes.POSITION].count
+      expect(corners).toBe(52 * 2 * 3)
     } finally { world.dispose(); session.close() }
   })
   it('exports authored output camera and scene without editor overlays', async () => {

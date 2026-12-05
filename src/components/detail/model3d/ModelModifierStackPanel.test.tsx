@@ -161,6 +161,24 @@ it('renders the primitive length unit outside the field and converts decimal inp
   } finally { act(() => renderer.unmount()) }
 })
 
+it('writes a whole-number Box segment edit from the Geometry inspector', () => {
+  const inventory = { revision: '0'.repeat(64), nodes: [], clips: [], materials: {}, textures: [], textureColorSpaces: [] }
+  const data = addPrimitive(newModelLayer('model', 'asset').model3d!, inventory, 'box', 'shape')
+  const onChange = vi.fn()
+  let renderer!: ReturnType<typeof create>
+  act(() => { renderer = create(<ModelPrimitiveInspector data={data} object={data.modeling!.objects[0]} onChange={onChange} />) })
+  try {
+    const fields = renderer.root.findAllByType(ModelNumber).filter(control => control.props.label.startsWith('Segments '))
+    expect(fields.map(field => field.props.label)).toEqual(['Segments X', 'Segments Y', 'Segments Z'])
+    const input = fields[2].findByType('input')
+    expect(input.props.inputMode).toBe('numeric')
+    act(() => input.props.onChange({ currentTarget: { value: '4' } }))
+    act(() => input.props.onBlur())
+    expect(onChange).toHaveBeenCalledOnce()
+    expect(onChange.mock.lastCall![0].modeling.objects[0].geometry.segments).toEqual({ z: 4 })
+  } finally { act(() => renderer.unmount()) }
+})
+
 it('moves Scene Placement units beside the input while preserving the accessible field name', () => {
   const data = newModelLayer('model', 'asset').model3d!
   let renderer!: ReturnType<typeof create>

@@ -21,13 +21,14 @@ const button = 'rounded border border-[var(--desktop-line,#32445d)] px-2 py-1.5 
 
 /** Show native Skin controls for the Animation task. The shared model draft
  * owns the reversible preview and the source command. */
-export function ModelNativeRigWorkspace({ data, object, task, boneId, onBone, disabled, preview, onStage, onAdd, onRemove, weightPaint, loopTool, testPose, manualControls }: {
+export function ModelNativeRigWorkspace({ data, object, task, boneId, onBone, disabled, preview, onStage, onAdd, onRemove, weightPaint, loopTool, testPose, manualControls, moveError }: {
   data: Model3DData; object: PrimitiveObject; task: Exclude<ModelAnimationTask, 'motion'>; boneId: string
   onBone(id: string): void; disabled: boolean
   preview: { active: boolean; value?: NativeSkinSource; error?: string; commit(): void; cancel(): void }
   weightPaint?: WeightPaintControls
   testPose?: NativeSkinTestPoseControls
   manualControls?: ReactNode
+  moveError?: string
   loopTool?: ReturnType<typeof useNativeLoopChain>
   onStage(source: NativeSkinSource): void; onAdd(source: NativeSkinSource, label?: string): void; onRemove(): void
 }) {
@@ -37,6 +38,7 @@ export function ModelNativeRigWorkspace({ data, object, task, boneId, onBone, di
     <header className={styles.panelHeader}><h2>{object.name}</h2><p>Native Skin</p></header>
     <fieldset className="min-w-0 space-y-3 p-3 text-xs" disabled={disabled}>
       {task === 'skeleton' && manualControls}
+      {moveError && <p role="alert" className="text-amber-200">{moveError}</p>}
       {loopTool && <ModelLoopChainControls tool={loopTool} />}
       {!loopTool?.draft && (source ? <>
         <ModelNativeSkinSettings source={source} mesh={mesh} measure={modelMeasurement(data)}

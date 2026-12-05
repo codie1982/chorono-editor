@@ -1,5 +1,18 @@
 import type { ModelViewCamera } from '../inspection/types'
 
+export const modelGridModes = ['infinite', 'finite', 'hidden'] as const
+export type ModelGridMode = typeof modelGridModes[number]
+
+/** Decode an optional pane preference independently of its camera. */
+export function readModelGridMode(value: unknown): ModelGridMode | undefined {
+  return modelGridModes.find(mode => mode === value)
+}
+
+/** Advance an inspection pane through its three display modes. */
+export function nextModelGridMode(mode: ModelGridMode): ModelGridMode {
+  return modelGridModes[(modelGridModes.indexOf(mode) + 1) % modelGridModes.length]
+}
+
 /** Largest 1–2–5 factor no greater than the requested positive span. The
  * caller supplies a bounded, dimensionless ratio; this never edits scene data. */
 export function gridStep(requested: number): number {

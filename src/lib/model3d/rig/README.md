@@ -54,13 +54,36 @@ authoring path owns Undo. A no-op removal leaves the revision unchanged.
 
 ## Native procedural objects
 
-Select a native primitive, then use Animation → Skeleton → Add Skin.
+Select a native primitive, then open **IK / Rig → Skeleton** to draw or bind a chain.
 Skeleton edits or adds joints in object-local metres and XYZ degrees.
 Rebind to Rest captures inverse bind matrices and resets test deltas.
 Weights edits the same stable source vertices across UV seams. Pose / Face
 edits FK deltas and bind-space corrective targets, including a local-angle
 driver. Commit rig records one native draft edit. Apply & return publishes
 the draft to the owning project.
+
+Select a joint in the main viewport or Skeleton list, then use **Move Joint**
+or press **W**. The handles move the joint along the selected world axis or
+plane. In **Skeleton**, the drag adjusts the rest joint. A bound joint
+stages **Update Bind** for acceptance. In **Pose / Face**, moving a native
+joint updates its pose translation in local metres without recapturing
+inverse binds. Release applies one draft edit. Escape during a drag
+discards the temporary pose. The same Pose / Face control moves authored
+Loop Skin joints on an imported GLB mesh in its bind-local coordinate system.
+
+Right-click an authored row in **Skeleton** and choose **Delete Bone**.
+Deleting a parent confirms the full descendant count. One Undo restores
+the entire branch, including affected weights, helpers and correctives.
+A vertex with surviving influences keeps their relative proportions. An
+unweighted vertex uses its undeformed input. A corrective whose driving
+bone was removed keeps its deltas at zero weight for reassignment. An
+imported GLB retains its original bones. This action applies to the
+Chorono-authored skeleton, native Skin, or imported Loop Skin recipe.
+
+Movement and deletion here edit the existing static rig recipe in the
+private 3D draft. The rest and pose fields share the Inspector source and
+portable project representation. The structural controls have no
+Timeline, Wire Parameters, State Machine, MCP or SceneAPI authoring endpoints.
 
 The v0.6.3 Q1-O Skin row and source version are preserved. This branch
 accepts the single Skin row on its existing procedural primitive mesh.

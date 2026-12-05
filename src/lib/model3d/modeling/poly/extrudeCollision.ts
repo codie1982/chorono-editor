@@ -4,6 +4,8 @@ import type { MeshSnapshot } from './meshSnapshot'
 import { triangulateMesh } from './meshTriangulation'
 
 type Point = readonly [number, number, number]
+type Triangle = { face: string; ids: readonly string[]; points: readonly Point[]; min: Point; max: Point }
+const collisionBudget = 2_000_000
 const subtract = (a: Point, b: Point): Point => [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 const dot = (a: Point, b: Point) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 const cross = (a: Point, b: Point): Point => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
@@ -21,31 +23,64 @@ export function assertExtrudeCollisionFree(mesh: MeshSnapshot, changed: Readonly
 /** Full local-metre surface guard for topology-producing operations. Checks
  * every distinct-face triangle pair using the same robust predicates as
  * Extrude. Shared topological vertices/edges may touch; positive overlap and
- * crossings reject. A 2M raw-pair cap bounds synchronous CPU work. Pure. */
-export function assertMeshSelfIntersectionFree(mesh: MeshSnapshot, epsilon: number, label: string): void {
-  assertSurfaceCollisions(mesh, null, epsilon, label)
+ * crossings reject. Most authoring tools retain the 2M all-pairs admission
+ * cap. Fixed-topology Skin can use a conservative sweep with the same cap
+ * on visited candidates. Both paths run the same exact narrow phase. */
+export function assertMeshSelfIntersectionFree(mesh: MeshSnapshot, epsilon: number, label: string,
+  admission: 'all-pairs' | 'sweep' = 'all-pairs'): void {
+  assertSurfaceCollisions(mesh, null, epsilon, label, admission)
 }
 
 /** Shared pair preparation and narrow phase. null selects a full-surface
  * audit; a face set retains Extrude's changed-versus-retained contract. */
-function assertSurfaceCollisions(mesh: MeshSnapshot, changed: ReadonlySet<string> | null, epsilon: number, label: string): void {
+function assertSurfaceCollisions(mesh: MeshSnapshot, changed: ReadonlySet<string> | null, epsilon: number, label: string,
+  admission: 'all-pairs' | 'sweep' = 'all-pairs'): void {
   const positions = new Map(mesh.vertices.map(vertex => [vertex.id, point(vertex.position)]))
-  const triangles = triangulateMesh(mesh).map(triangle => ({ face: triangle.faceId,
-    ids: triangle.corners.map(corner => corner.vertexId), points: triangle.corners.map(corner => positions.get(corner.vertexId)!) }))
+  const triangles: Triangle[] = triangulateMesh(mesh).map(triangle => {
+    const ids = triangle.corners.map(corner => corner.vertexId)
+    const points = ids.map(id => positions.get(id)!)
+    const [a, b, c] = points
+    return { face: triangle.faceId, ids, points,
+      min: [Math.min(a[0], b[0], c[0]), Math.min(a[1], b[1], c[1]), Math.min(a[2], b[2], c[2])],
+      max: [Math.max(a[0], b[0], c[0]), Math.max(a[1], b[1], c[1]), Math.max(a[2], b[2], c[2])] }
+  })
+  if (admission === 'sweep' && !changed) { auditSweep(triangles, epsilon, label); return }
   const added = changed ? triangles.filter(triangle => changed.has(triangle.face)) : triangles
   const retained = changed ? triangles.filter(triangle => !changed.has(triangle.face)) : triangles
-  if ((changed ? added.length * retained.length : triangles.length * (triangles.length - 1) / 2) > 2_000_000) throw new Error(`${label} collision budget exceeded.`)
+  if ((changed ? added.length * retained.length : triangles.length * (triangles.length - 1) / 2) > collisionBudget) throw new Error(`${label} collision budget exceeded.`)
   for (let i = 0; i < added.length; i++) for (let j = changed ? 0 : i + 1; j < retained.length; j++) {
-    const a = added[i], b = retained[j]
-    if (a.face === b.face) continue
-    if ([0, 1, 2].some(axis => Math.max(...a.points.map(p => p[axis])) < Math.min(...b.points.map(p => p[axis])) - epsilon
-      || Math.max(...b.points.map(p => p[axis])) < Math.min(...a.points.map(p => p[axis])) - epsilon)) continue
-    const shared = a.ids.filter(id => b.ids.includes(id)).map(id => positions.get(id)!)
-    const allowed = (p: Point) => shared.some(q => Math.hypot(...subtract(p, q)) <= epsilon)
-      || shared.length === 2 && onSegment(p, shared[0], shared[1], epsilon)
-    if (crosses(a.points, b.points, epsilon, allowed) || crosses(b.points, a.points, epsilon, allowed))
-      throw new Error(`SELF_INTERSECTION: ${label} intersects face ${b.face}.`)
+    auditTrianglePair(added[i], retained[j], epsilon, label)
   }
+}
+
+/** Visit X-overlapping bounds in stable order (local metres). Once a start
+ * lies beyond the first triangle's end plus tolerance, all later bounds are
+ * disjoint. Charge each visited candidate, even if Y or Z rejects it. */
+function auditSweep(triangles: Triangle[], epsilon: number, label: string): void {
+  triangles.sort((a, b) => a.min[0] - b.min[0])
+  let visited = 0
+  for (let i = 0; i < triangles.length; i++) {
+    const a = triangles[i]
+    for (let j = i + 1; j < triangles.length; j++) {
+      const b = triangles[j]
+      if (a.max[0] < b.min[0] - epsilon) break
+      if (++visited > collisionBudget) throw new Error(`${label} collision budget exceeded.`)
+      auditTrianglePair(a, b, epsilon, label)
+    }
+  }
+}
+
+/** Apply the same contact rules after conservative bound rejection. */
+function auditTrianglePair(a: Triangle, b: Triangle, epsilon: number, label: string): void {
+  if (a.face === b.face) return
+  for (let axis = 0; axis < 3; axis++) {
+    if (a.max[axis] < b.min[axis] - epsilon || b.max[axis] < a.min[axis] - epsilon) return
+  }
+  const shared = a.points.filter((_point, index) => b.ids.includes(a.ids[index]))
+  const allowed = (p: Point) => shared.some(q => Math.hypot(...subtract(p, q)) <= epsilon)
+    || shared.length === 2 && onSegment(p, shared[0], shared[1], epsilon)
+  if (crosses(a.points, b.points, epsilon, allowed) || crosses(b.points, a.points, epsilon, allowed))
+    throw new Error(`SELF_INTERSECTION: ${label} intersects face ${b.face}.`)
 }
 
 /** Closed segment membership only permits the exact shared topological edge. */

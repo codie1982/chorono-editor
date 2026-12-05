@@ -19,6 +19,6 @@ export class SkinModifier extends PolyModifier {
   }
   protected evaluate(input: PolyStage): PolyStage {
     const source = this.settings.source as NativeSkinSource
-    return deformPolyStage(input, nativeSkinVertexEvaluator(input.mesh, source).position, 'Native Skin')
+    return deformPolyStage(input, nativeSkinVertexEvaluator(input.mesh, source).position, 'Native Skin', 'sweep')
   }
 }

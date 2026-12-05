@@ -13,7 +13,8 @@ import { assertMeshSelfIntersectionFree } from '../poly/extrudeCollision'
  * surface, deliberately replacing custom normals; tangents/bounds derive later.
  * Invalid face collapse, topology and self-intersection reject atomically.
  * Nonplanar simple quads use the existing deterministic render triangulation. */
-export function deformPolyStage(input: PolyStage, map: (p: ModelVector, id: string) => ModelVector, label: string): PolyStage {
+export function deformPolyStage(input: PolyStage, map: (p: ModelVector, id: string) => ModelVector, label: string,
+  collisionAdmission: 'all-pairs' | 'sweep' = 'all-pairs'): PolyStage {
   const selected = input.mask && new Set(input.mask)
   if (selected?.size === 0) return input
   const vertices = input.mesh.vertices.map(vertex => selected && !selected.has(vertex.id) ? vertex : { ...vertex, position: map(vertex.position, vertex.id) })
@@ -26,7 +27,7 @@ export function deformPolyStage(input: PolyStage, map: (p: ModelVector, id: stri
     return { ...face, corners: face.corners.map(corner => ({ ...corner, normal: { x: normal.x, y: normal.y, z: normal.z } })) }
   })
   const mesh = { ...input.mesh, vertices, faces }
-  meshSnapshotToEditableSource(mesh); assertMeshSelfIntersectionFree(mesh, 1e-8, label)
+  meshSnapshotToEditableSource(mesh); assertMeshSelfIntersectionFree(mesh, 1e-8, label, collisionAdmission)
   const halves = new Map(mesh.halfEdges.map(h => [h.id, h])), openFaces = new Set(meshBorderEdges(mesh).map(e => halves.get(e.halfEdgeIds[0])!.faceId))
   const oldTriangles = triangulateMesh(input.mesh), triangles = triangulateMesh(mesh)
   for (const component of meshElements(mesh)) if (!component.some(id => openFaces.has(id))) {

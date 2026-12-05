@@ -233,6 +233,12 @@ parametre değişikliği kabulü geçti. Genel masaüstü testi Texture Set dosy
 ekleme, Texture Edit yeniden açma, klasör projesi ve yeniden başlatma dahil
 baştan sona geçti. [M06 teknik sözleşmesi](../../src/lib/model3d/modeling/README.md#m06--bevel-ilk-profil--uygulandı).
 
+**5 Aralık 2026 · v0.6.0 primitive segment düzenleme.** Geometry Inspector
+Box, Plane, Sphere, Cylinder ve Cone için şekle uygun tam sayı segment
+alanları sunar. Eski varsayılan topoloji korunur. Box 2×3×4 için 52 quad,
+proje Undo, yeniden açma, kopya ve GLB üçgen erişicisi otomatik testlerde
+doğrulandı. [Segment ve topoloji sözleşmesi](../../src/lib/model3d/modeling/README.md#primitive-segmentleri).
+
 **2 Aralık 2026 · v0.6.0 3D Array sayı sınırı kabulü.** Taban
 `7c1a85e2` üzerindeki entegrasyon ağacında 5.176 otomatik test, MCP ve
 üretim derlemesi ile paketli 3D Modeling testi geçti. Mesh Array'de yazılan

@@ -19,6 +19,7 @@ export interface ModelBoneHandle {
 }
 
 export interface ModelBoneViewportControls {
+  scope: string
   handles: readonly ModelBoneHandle[]
   segments: readonly { id: string; head: ModelVector; tail: ModelVector }[]
   activeId?: string
@@ -30,7 +31,7 @@ export interface ModelBoneViewportControls {
   trail: readonly ModelVector[]
   place(x: number, y: number, camera: ModelViewCamera, width: number, height: number, near: number, far: number): void
   select(id: string): void
-  setMove(): void
+  setMove(enabled?: boolean): void
   finish(): void
   cancel(): void
   linkTarget(target: import('@/lib/model3d/inspection/types').ModelSelection): void

@@ -1,6 +1,10 @@
 import { meshConnectivity } from './meshConnectivity'
 import type { ModelVector } from '../../content/types'
 import type { PrimitiveGeometry } from './primitiveSource'
+import { assertPrimitiveSegments, hasCustomPrimitiveSegments, primitiveSegmentValue } from './primitiveSegments'
+import { planarPrimitiveSegments, radialPrimitiveSegments } from './primitiveSegmentMesh'
+
+export { primitiveFaceCount } from './primitiveSegments'
 
 export interface MeshVertex { readonly id: string; readonly position: ModelVector; readonly outgoingHalfEdgeId?: string }
 export interface MeshCorner { readonly halfEdgeId: string; readonly vertexId: string; readonly uv: readonly [number, number]; readonly normal: ModelVector }
@@ -10,34 +14,36 @@ export interface MeshEdge { readonly id: string; readonly vertices: readonly [st
 /** Immutable local-metre edit topology. Corner attributes belong to faces;
  * triangles used by the GPU are deliberately absent from editable edges. */
 export interface MeshSnapshot { readonly vertices: readonly MeshVertex[]; readonly edges: readonly MeshEdge[]; readonly faces: readonly MeshFace[]; readonly halfEdges: readonly MeshHalfEdge[] }
-/** v4 sources have an implicit v1 generator because their schema predates the
- * field. A future changed algorithm must use a new source/generator version. */
-export const PRIMITIVE_MESH_GENERATOR_VERSION = 1
-const radialSegments = 24
-const sphereRows = 16
 export interface PrimitiveMeshSnapshot extends MeshSnapshot {
-  readonly generatorVersion: typeof PRIMITIVE_MESH_GENERATOR_VERSION
+  readonly generatorVersion: 1 | 2
   readonly sourceKind: PrimitiveGeometry['kind']
 }
 
-/** Count stable logical faces without allocating a topology snapshot. */
-export function primitiveFaceCount(kind: PrimitiveGeometry['kind']): number {
-  switch (kind) {
-    case 'box': return 6
-    case 'plane': return 1
-    case 'sphere': return sphereRows * radialSegments
-    case 'cylinder': return radialSegments + 2
-    case 'cone': return radialSegments + 1
-  }
+/** The default mesh keeps its historical IDs, corner data and fingerprint.
+ * Custom segment counts select the v2 generator. Editable conversion keeps
+ * this namespace because retained parameters are conversion provenance. */
+export function primitiveMeshGeneratorVersion(geometry: PrimitiveGeometry): 1 | 2 {
+  return hasCustomPrimitiveSegments(geometry) ? 2 : 1
 }
 
-/** Build deterministic logical topology from a parametric primitive. Segment
- * counts are fixed at 24 around and 16 high for this first authoring slice.
- * IDs depend on topology indices, not dimensions, so resizing retains picks. */
+/** Build deterministic logical topology from validated source parameters.
+ * IDs depend on topology indices, not dimensions, so resizing retains picks.
+ * An explicit segment change creates a different topology revision. */
 export function primitiveMeshSnapshot(geometry: PrimitiveGeometry): PrimitiveMeshSnapshot {
+  assertPrimitiveSegments(geometry)
+  const generatorVersion = primitiveMeshGeneratorVersion(geometry)
   const positions: ModelVector[] = [], loops: number[][] = []
+  const radialSegments = geometry.kind === 'box' || geometry.kind === 'plane' ? 0 : primitiveSegmentValue(geometry, 'radial')
   const vertex = (x: number, y: number, z: number) => { positions.push({ x, y, z }); return positions.length - 1 }
-  if (geometry.kind === 'box') {
+  let sideFaceCount = radialSegments
+  let cornerUvs: (readonly (readonly [number, number])[])[] | undefined
+  if (generatorVersion === 2) {
+    const draft = geometry.kind === 'box' || geometry.kind === 'plane'
+      ? planarPrimitiveSegments(geometry) : radialPrimitiveSegments(geometry)
+    positions.push(...draft.positions); loops.push(...draft.loops)
+    cornerUvs = draft.cornerUvs
+    sideFaceCount = draft.sideFaceCount ?? 0
+  } else if (geometry.kind === 'box') {
     const x = geometry.width / 2, y = geometry.height / 2, z = geometry.depth / 2
     vertex(-x, -y, -z); vertex(x, -y, -z); vertex(x, y, -z); vertex(-x, y, -z)
     vertex(-x, -y, z); vertex(x, -y, z); vertex(x, y, z); vertex(-x, y, z)
@@ -47,6 +53,7 @@ export function primitiveMeshSnapshot(geometry: PrimitiveGeometry): PrimitiveMes
     vertex(-x, 0, -z); vertex(x, 0, -z); vertex(x, 0, z); vertex(-x, 0, z)
     loops.push([0, 3, 2, 1])
   } else if (geometry.kind === 'sphere') {
+    const sphereRows = primitiveSegmentValue(geometry, 'latitude')
     const top = vertex(0, geometry.radius, 0), rings: number[][] = []
     for (let j = 1; j < sphereRows; j++) {
       const theta = Math.PI * j / sphereRows, ring: number[] = []
@@ -83,14 +90,14 @@ export function primitiveMeshSnapshot(geometry: PrimitiveGeometry): PrimitiveMes
         const delta = subtract(positions[i], a)
         const point = positions[i]
         const cornerNormal = geometry.kind === 'sphere' ? normalize(point)
-          : geometry.kind === 'cylinder' && index < radialSegments ? normalize({ x: point.x, y: 0, z: point.z })
-            : geometry.kind === 'cone' && index < radialSegments && i !== 0
-              ? normalize({ x: point.x, y: geometry.radius * geometry.radius / geometry.height, z: point.z }) : normal
+          : geometry.kind === 'cylinder' && index < sideFaceCount ? normalize({ x: point.x, y: 0, z: point.z })
+            : geometry.kind === 'cone' && index < sideFaceCount && i !== 0
+              ? normalize({ x: point.x, y: geometry.radius * (generatorVersion === 1 ? geometry.radius : Math.hypot(point.x, point.z)) / geometry.height, z: point.z }) : normal
         return { halfEdgeId: `h${start + corner}`, vertexId: `v${i}`,
-          uv: [dot(delta, uAxis), dot(delta, vAxis)] as const, normal: cornerNormal }
+          uv: cornerUvs?.[index][corner] ?? [dot(delta, uAxis), dot(delta, vAxis)] as const, normal: cornerNormal }
       }) }
   })
-  return { generatorVersion: PRIMITIVE_MESH_GENERATOR_VERSION, sourceKind: geometry.kind, ...indexedMeshSnapshot(positions, faces) }
+  return { generatorVersion, sourceKind: geometry.kind, ...indexedMeshSnapshot(positions, faces) }
 }
 
 /** Build ordered logical connectivity for indexed vN faces. Callers supply

@@ -162,7 +162,7 @@ export class ModelComposition {
     } else if (!this.key.castShadow && this.shadowStorage) this.releaseShadow()
     // Inspection helpers are independent of imported content. Raster/output
     // callers omit inspection and cannot accidentally render the grid.
-    this.inspectionGrid.configure(c, width, height, editView?.showGrid === true, editView?.grid)
+    this.inspectionGrid.configure(c, width, height, editView?.gridMode ?? (editView?.showGrid === true ? 'infinite' : 'hidden'), editView?.grid)
     this.currentInspection = inspection; this.scene.updateMatrixWorld(true)
     const meshSelection = selected.filter(value => value.instanceId !== SCENE_OBJECT_SELECTION_INSTANCE)
     const helpers = [this.selection, ...this.extraSelections]

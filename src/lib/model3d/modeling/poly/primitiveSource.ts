@@ -1,5 +1,7 @@
 import { primitiveReferenceRemovalReason, resolvePrimitiveReference } from './primitiveReference'
 import { evaluatePolyObject } from './evaluatePolyObject'
+import { primitiveMeshSnapshot } from './meshSnapshot'
+import { assertPrimitiveSegments, hasCustomPrimitiveSegments, type PrimitiveSegmentValues } from './primitiveSegments'
 import type { EditPolySource } from './editPolySource'
 import type { PolyModifierStackSource } from '../stack/polyStackSource'
 import { editableMeshSnapshot, type EditableMeshSource } from './editableMesh'
@@ -14,11 +16,12 @@ import { primitiveSurfaceDefaults, validPbrSurface, type PbrSurfaceOptions } fro
 import { primitiveMaterialAssetId, primitiveMaterialSlotId, validPrimitiveFaceId, type PrimitiveMaterialAsset } from './primitiveMaterialSlots'
 
 export type PrimitiveKind = 'box' | 'sphere' | 'cylinder' | 'cone' | 'plane'
-export type PrimitiveGeometry =
+export type PrimitiveGeometry = (
   | { kind: 'box'; width: number; height: number; depth: number }
   | { kind: 'plane'; width: number; depth: number }
   | { kind: 'sphere'; radius: number }
   | { kind: 'cylinder' | 'cone'; radius: number; height: number }
+) & { segments?: PrimitiveSegmentValues }
 
 /** Portable polygon primitive owned by one 3D scene. Geometry parameters and
  * placement use metres; rotation uses degrees in Y-up XYZ space.
@@ -100,13 +103,14 @@ export function assertModelingSource(source: ModelModelingSource): void {
       || !validPbrSurface({ ...primitiveSurfaceDefaults, ...object.material, color: object.color }))) throw new Error('Invalid 3D primitive material.')
     const geometry = object.geometry
     if (!geometry || !['box', 'sphere', 'cylinder', 'cone', 'plane'].includes(geometry.kind)) throw new Error('Unknown 3D primitive geometry.')
-    if (geometry.kind === 'box' ? !only(geometry, ['kind', 'width', 'height', 'depth']) || !finite(geometry.width, .001, 1000) || !finite(geometry.height, .001, 1000) || !finite(geometry.depth, .001, 1000)
-      : geometry.kind === 'plane' ? !only(geometry, ['kind', 'width', 'depth']) || !finite(geometry.width, .001, 1000) || !finite(geometry.depth, .001, 1000)
-      : geometry.kind === 'sphere' ? !only(geometry, ['kind', 'radius']) || !finite(geometry.radius, .001, 500)
-      : !only(geometry, ['kind', 'radius', 'height']) || !finite(geometry.radius, .001, 500) || !finite(geometry.height, .001, 1000)) throw new Error('Invalid 3D primitive dimensions.')
+    if (geometry.kind === 'box' ? !only(geometry, ['kind', 'width', 'height', 'depth', 'segments']) || !finite(geometry.width, .001, 1000) || !finite(geometry.height, .001, 1000) || !finite(geometry.depth, .001, 1000)
+      : geometry.kind === 'plane' ? !only(geometry, ['kind', 'width', 'depth', 'segments']) || !finite(geometry.width, .001, 1000) || !finite(geometry.depth, .001, 1000)
+      : geometry.kind === 'sphere' ? !only(geometry, ['kind', 'radius', 'segments']) || !finite(geometry.radius, .001, 500)
+      : !only(geometry, ['kind', 'radius', 'height', 'segments']) || !finite(geometry.radius, .001, 500) || !finite(geometry.height, .001, 1000)) throw new Error('Invalid 3D primitive dimensions.')
+    assertPrimitiveSegments(geometry)
     if ((object.editableMesh !== undefined || object.editPoly !== undefined) && source.version !== 2) throw new Error('Editable mesh requires modeling source version 2.')
     const mesh = object.editableMesh !== undefined ? editableMeshSnapshot(object.editableMesh) : undefined
-    if (object.uv !== undefined) assertPrimitiveUvSource(object.uv, mesh || geometry.kind)
+    if (object.uv !== undefined) assertPrimitiveUvSource(object.uv, mesh ?? (hasCustomPrimitiveSegments(geometry) ? primitiveMeshSnapshot(geometry) : geometry.kind))
     if (source.version === 1 && object.modifierStack !== undefined) assertNativeSkinStack(object.modifierStack)
     assertPrimitiveSlots(object, source.materials)
     if (object.editPoly !== undefined || object.modifierStack !== undefined) { evaluatePolyObject(object); evaluatePolyObject(object, undefined, 'render') }

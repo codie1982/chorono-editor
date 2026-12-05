@@ -1,9 +1,10 @@
 import { withPolyUv } from '../modeling/poly/editPolyActions'
 import { meshUvSource } from './meshUvSource'
 import { assertPrimitiveUvSource } from './primitiveUvValidation'
+import { hasCustomPrimitiveSegments } from '../modeling/poly/primitiveSegments'
 /** The kind-only validation cache describes the default topology. */
 function primitiveUvValidationTarget(object: PrimitiveObject) {
-  return object.editableMesh || object.editPoly || object.modifierStack || 'radialSegments' in object.geometry
+  return object.editableMesh || object.editPoly || object.modifierStack || hasCustomPrimitiveSegments(object.geometry)
     ? objectMeshSnapshot(object) : object.geometry.kind
 }
 

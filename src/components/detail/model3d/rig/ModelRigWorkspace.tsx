@@ -2,7 +2,11 @@
 
 import type { ModelNodeInfo, ModelVector } from '@/lib/model3d/content/types'
 import type { ModelRigProjection } from '@/lib/model3d/inspection/types'
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
+import ContextMenu from '@/components/ui/ContextMenu'
+import { contextMenuAnchor, isContextKey, projectAction } from '@/components/desktop/projectMenus'
+import { nativeBoneBranch } from '@/lib/model3d/rig/nativeSkeletonAuthoring'
+import type { NativeBone } from '@/lib/model3d/modeling/organic/nativeSkinSource'
 import styles from '../ModelTaskWorkspace.module.css'
 
 /** Report the current sampled IK issue in the viewport's status stack. */
@@ -54,13 +58,21 @@ export function ModelRigOverlay({ projection: { joints, target, pole, fkHelpers 
   </>
 }
 
-/** Browse the joints from the selected asset. Parent IDs refer to the same
- * decoded GLB inventory as the viewport and never author pose keys. */
-export function ModelRigSkeleton({ target, nodes, active, emptyMessage, onSelect }: {
+/** Browse the joints from the selected asset or authored rig. Only owned
+ * bones provide the contextual deletion action. The owner commits the edit. */
+export function ModelRigSkeleton({ target, nodes, active, emptyMessage, onSelect, deletion }: {
   target?: string; nodes: readonly ModelNodeInfo[]; active?: string; emptyMessage?: string; onSelect(nodeId: string): void
+  deletion?: { scope: string; bones: readonly NativeBone[]; remove(nodeId: string): void }
 }) {
+  const [menu, setMenu] = useState<{ scope: string; id: string; x: number; y: number; anchor: HTMLButtonElement }>()
   const joints = nodes.filter(node => node.kind === 'Bone')
   const byId = new Map(nodes.map(node => [node.id, node]))
+  const menuJoint = menu && deletion?.scope === menu.scope ? byId.get(menu.id) : undefined
+  const editableIds = new Set(deletion?.bones.map(bone => bone.id))
+  const count = menuJoint && deletion ? nativeBoneBranch(deletion.bones, menuJoint.id).size : 0
+  const open = (joint: ModelNodeInfo, anchor: HTMLButtonElement, x: number, y: number) => {
+    if (deletion && editableIds.has(joint.id)) setMenu({ scope: deletion.scope, id: joint.id, anchor, x, y })
+  }
   /** Count bone ancestors through intermediary glTF groups, bounded by inventory size. */
   const depth = (node: ModelNodeInfo) => {
     let level = 0, parent = node.parentId
@@ -73,10 +85,30 @@ export function ModelRigSkeleton({ target, nodes, active, emptyMessage, onSelect
   }
   return <section aria-label="Rig skeleton" className={styles.panel}>
     <header className={styles.panelHeader}><h2>{target ?? 'Skeleton'}</h2><p>Skeleton</p></header>
-    {joints.length ? <div className={styles.list}>{joints.map(joint => <button key={joint.id} type="button" className={styles.listButton}
-      aria-pressed={active === joint.id} onClick={() => onSelect(joint.id)} style={{ marginInlineStart: depth(joint) * 10 }}>
-      {joint.name}
-    </button>)}</div> : <p className={styles.muted}>{emptyMessage ?? 'Select an imported model with a skeleton.'}</p>}
+    {joints.length ? <div className={styles.list}>{joints.map(joint => {
+      const editable = editableIds.has(joint.id)
+      return <button key={joint.id} type="button" className={styles.listButton}
+        aria-pressed={active === joint.id} onClick={() => onSelect(joint.id)} style={{ marginInlineStart: depth(joint) * 10 }}
+        aria-haspopup={editable ? 'menu' : undefined} aria-keyshortcuts={editable ? 'Shift+F10' : undefined}
+        onContextMenu={editable ? event => {
+          event.preventDefault(); event.stopPropagation(); open(joint, event.currentTarget, event.clientX, event.clientY)
+        } : undefined}
+        onKeyDown={editable ? event => {
+          if (!isContextKey(event)) return
+          event.preventDefault(); event.stopPropagation()
+          const { clientX, clientY } = contextMenuAnchor(event.currentTarget)
+          open(joint, event.currentTarget, clientX, clientY)
+        } : undefined}>
+        {joint.name}
+      </button>
+    })}</div> : <p className={styles.muted}>{emptyMessage ?? 'Select an imported model with a skeleton.'}</p>}
+    {menu && deletion && menuJoint && count > 0 && <ContextMenu x={menu.x} y={menu.y} label={`${menuJoint.name} actions`}
+      autoFocus portalTarget={menu.anchor.closest('dialog')} items={[
+        projectAction('Delete Bone', 'trash', () => {
+          if (count > 1 && !menu.anchor.ownerDocument.defaultView?.confirm(`Delete “${menuJoint.name}” and its ${count - 1} descendant ${count === 2 ? 'bone' : 'bones'}?`)) return
+          deletion.remove(menuJoint.id)
+        }),
+      ]} onClose={() => { setMenu(undefined); menu.anchor.focus({ preventScroll: true }) }} />}
   </section>
 }
 

@@ -43,16 +43,43 @@ export function assertImportedSkinInventory(instance: ModelContentInstance, inve
       throw new Error('Imported mesh Skin belongs to a missing primitive or a different asset revision.')
 }
 
-/** Replace one revision-scoped imported Skin from a validated committed basis.
- * The draft caller owns history, and never writes into the GLB asset. */
-export function withImportedSkin(data: Model3DData, target: ModelUvFaceTarget, inventory: ModelInventory, mesh: MeshSnapshot, source: NativeSkinSource): Model3DData {
+/** Replace or remove one revision-scoped imported Skin recipe. The draft
+ * caller owns history. Source GLB geometry, bones and other recipes are preserved. */
+export function withImportedSkin(data: Model3DData, target: ModelUvFaceTarget, inventory: ModelInventory, mesh: MeshSnapshot, source: NativeSkinSource | null): Model3DData {
   const content = data.content, instance = content?.instances[target.instanceId], node = instance?.nodes[target.nodeId]
   if (!content || !instance || !node || !target.meshId || instance.revision !== inventory.revision) throw new Error('The imported mesh is no longer available.')
   if (instance.frozen || instance.visible === false || node.frozen || !node.visible) throw new Error('Show and unfreeze the imported mesh before editing its Skin.')
-  const rows = instance.meshSkins?.[target.nodeId]
-  const next: ModelContentInstance = { ...instance, meshSkins: { ...instance.meshSkins, [target.nodeId]: { ...rows, [target.meshId]: source } } }
+  if (!inventory.uvMeshes?.[target.nodeId]?.some(entry => entry.id === target.meshId))
+    throw new Error('Imported mesh Skin belongs to a missing primitive or a different asset revision.')
+  const next = replaceImportedSkinRow(instance, target.nodeId, target.meshId, source)
+  if (next === instance) return data
   assertImportedSkinSource(next)
   assertImportedSkinInventory(next, inventory)
-  nativeSkinVertexEvaluator(mesh, source)
+  if (source) nativeSkinVertexEvaluator(mesh, source)
   return { ...data, content: { ...content, instances: { ...content.instances, [target.instanceId]: next } } }
+}
+
+/** Sample a finite joint-pose-only edit on an admitted existing recipe.
+ * The caller's draft commit still validates the complete source and address. */
+export function previewImportedSkinTransforms(data: Model3DData, target: ModelUvFaceTarget, source: NativeSkinSource): Model3DData {
+  const content = data.content
+  const instance = content?.instances[target.instanceId]
+  if (!content || !instance || !target.meshId || !instance.meshSkins?.[target.nodeId]?.[target.meshId]) return data
+  const next = replaceImportedSkinRow(instance, target.nodeId, target.meshId, source)
+  return { ...data, content: { ...content, instances: { ...content.instances, [target.instanceId]: next } } }
+}
+
+/** Swap one mesh recipe table row and prune empty containers after deletion. */
+function replaceImportedSkinRow(instance: ModelContentInstance, nodeId: string, meshId: string, source: NativeSkinSource | null): ModelContentInstance {
+  const { meshSkins: previous, ...unchangedInstance } = instance
+  const rows = { ...previous?.[nodeId] }
+  if (source) rows[meshId] = source
+  else {
+    if (!Object.hasOwn(rows, meshId)) return instance
+    delete rows[meshId]
+  }
+  const meshSkins = { ...previous }
+  if (Object.keys(rows).length) meshSkins[nodeId] = rows
+  else delete meshSkins[nodeId]
+  return Object.keys(meshSkins).length ? { ...unchangedInstance, meshSkins } : unchangedInstance
 }

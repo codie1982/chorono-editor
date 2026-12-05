@@ -1,5 +1,6 @@
 import { Euler, MathUtils, Matrix4, Quaternion, Vector3 } from 'three'
 import type { ModelVector } from '../content/types'
+import { modelPlacementMatrix } from '../modeling/object-tools/modelPlacementMatrix'
 import { assertNativeBones, nativeBoneMatrices, zeroBoneTransform, type BoneTransform, type NativeBone } from '../modeling/organic/nativeSkinSource'
 
 interface NativeSkeletonSegment {
@@ -28,6 +29,37 @@ export function nativeSkeletonSegments(bones: readonly NativeBone[], pose = fals
     const connectedToParent = !!parent && sameJoint(head, segment(frames.get(parent.id)!, parent.displayLength).tail)
     return { boneId, parentId: bone.parentId, connectedToParent, head: plainPoint(head), tail: plainPoint(tail) }
   })
+}
+
+/** Collect the selected bone and all descendants, regardless of storage order.
+ * Missing IDs produce an empty set. The source hierarchy must be admitted. */
+export function nativeBoneBranch(bones: readonly NativeBone[], boneId: string): ReadonlySet<string> {
+  const descendants = new Map<string, string[]>()
+  const queue: string[] = []
+  for (const bone of bones) {
+    if (bone.id === boneId) queue.push(boneId)
+    if (!bone.parentId) continue
+    const children = descendants.get(bone.parentId)
+    if (children) children.push(bone.id)
+    else descendants.set(bone.parentId, [bone.id])
+  }
+  for (let index = 0; index < queue.length; index++) queue.push(...descendants.get(queue[index]) ?? [])
+  return new Set(queue)
+}
+
+/** Capture a converter from mesh-local joint head to a bone's local pose
+ * translation. FK factors the head as parent pose · rest local · pose delta.
+ * Reuse the inverse parent-and-rest frame for all samples of a single drag. */
+export function nativeBonePoseTranslation(bones: readonly NativeBone[], boneId: string): ((head: ModelVector) => ModelVector) | undefined {
+  const bone = bones.find(entry => entry.id === boneId)
+  if (!bone) return
+  const frames = nativeBoneMatrices(bones)
+  const delta = modelPlacementMatrix({ ...bone.poseDelta, scale: 1 })
+  const toPose = delta.multiply(frames.get(boneId)!.clone().invert())
+  return head => {
+    const local = point(head).applyMatrix4(toPose)
+    return plainPoint(point(local))
+  }
 }
 
 /** Append one bone for each new endpoint. A new chain starts with two picked

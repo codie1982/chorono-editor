@@ -2,6 +2,7 @@
 import { useId, useState, type ReactNode } from 'react'
 import type { ModelMeasurementSettings } from '@/lib/model3d/measurement/modelMeasurement'
 import { fromModelMeters, toModelMeters } from '@/lib/model3d/measurement/modelMeasurement'
+import { readModelGridMode, type ModelGridMode } from '@/lib/model3d/measurement/gridSpacing'
 import type { ViewportFrame } from '@/lib/model3d/inspection/viewportFrame'
 import { ModelNumber } from './ModelNumber'
 import { modelViewportDisplays, readViewportDisplay, type ModelViewportDisplay } from '@/lib/model3d/inspection/viewportDisplay'
@@ -33,10 +34,10 @@ function SettingsSection({ title, expanded, onToggle, children }: {
 /** View-local projection, source preview, toolbar and overlay controls.
  * Sections expose only capabilities with real consumers; unavailable geometry
  * LOD is described as status rather than an inert select. */
-export function ModelViewportSettings({ settings, showGrid, gridAvailable, onShowGrid, onChange, disabled, pane, sources, onView,
+export function ModelViewportSettings({ settings, gridMode, gridAvailable, gridShortcut, onGridMode, onChange, disabled, pane, sources, onView,
   layout, onLayout, onToolbar, onPointDirection, safeArea, onSafeArea, safeFrame, safeFrameShortcut, onSafeFrame,
   clipNear, clipFar, authoredClipping, onClipNear, onClipFar, frame, onFrame, onUseView, onFrameSelection, onSceneCameras, onDisplay }: {
-  settings: ModelMeasurementSettings; showGrid: boolean; gridAvailable: boolean; onShowGrid(value: boolean): void
+  settings: ModelMeasurementSettings; gridMode: ModelGridMode; gridAvailable: boolean; gridShortcut?: string; onGridMode(value: ModelGridMode): void
   onChange(patch: Partial<ModelMeasurementSettings>): void; disabled: boolean
   pane: ModelViewportPanePreferences; sources: readonly ModelSceneObject[]; onView(value: string): void
   layout: ModelViewportLayoutId; onLayout?(value: ModelViewportLayoutId): void; onToolbar(value: ViewportToolbarEdge): void
@@ -93,7 +94,12 @@ export function ModelViewportSettings({ settings, showGrid, gridAvailable, onSho
       <button type="button" className={actionClass} onClick={onFrameSelection}>Frame selection · Z</button>
     </>)}
     {section('guides', 'Guides', <>
-      <label className="flex items-center gap-2"><input type="checkbox" checked={showGrid && gridAvailable} disabled={!gridAvailable} onChange={event => onShowGrid(event.target.checked)} />Grid on viewport floor</label>
+      <label className="block space-y-1"><span>Floor grid{gridShortcut && ` · ${gridShortcut}`}</span>
+        <select className={selectClass} value={gridAvailable ? gridMode : 'hidden'} disabled={!gridAvailable}
+          onChange={event => { const next = readModelGridMode(event.target.value); if (next) onGridMode(next) }}>
+          <option value="infinite">Infinite</option><option value="finite">Finite</option><option value="hidden">Hidden</option>
+        </select>
+      </label>
       {!gridAvailable && <p className="text-[11px] text-slate-400">The Render workspace hides the editor grid.</p>}
       <fieldset disabled={disabled} className="space-y-2">
         <ModelNumber key={`grid-${settings.unit}-${settings.pixelsPerInch}`} label={`Base grid spacing (${settings.unit})`} value={grid}

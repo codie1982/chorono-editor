@@ -4,9 +4,10 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { PointerGestureSession, type PointerGestureSample } from '@/components/canvas/interactions/PointerGestureSession'
 import type { ModelViewCamera } from '@/lib/model3d/inspection/types'
 import { MODEL_VIEW_LABELS } from '@/lib/model3d/inspection/viewPresets'
-import { decodeModelViewportPreferences, MODEL_VIEWPORT_LAYOUTS, promoteRigViewport, rigPreviewView, viewportSplitRatio,
-  type ModelViewportLayoutId, type ModelViewportPanePreferences, type ModelViewportPreferences } from './modelViewportPreferences'
+import { decodeModelViewportPreferences, MODEL_VIEWPORT_LAYOUTS, promoteRigViewport, rigPreviewView, saveRigViewport, viewportSplitRatio,
+  type ModelViewportLayoutId, type ModelViewportPanePreferences, type ModelViewportPreferences, type RigViewportSlot } from './modelViewportPreferences'
 import { ModelRigViewportMenu } from './rig/ModelRigViewportMenu'
+import { ModelRigViewTransfer } from './rig/ModelRigViewTransfer'
 
 const minWidth = 186, minHeight = 148
 const rigSpec = { areas: '"a b" "a c" "a d"', columns: 2, rows: 3, count: 4 }
@@ -18,6 +19,7 @@ export interface ModelViewportLayoutControls {
   layout: ModelViewportLayoutId
   onLayout(layout: ModelViewportLayoutId): void
   layoutLocked?: boolean
+  saveView?: ReactNode
   /** Present in a rig preview. Copy its view to the main editor on click. */
   onPromote?(): void
 }
@@ -37,8 +39,11 @@ export function ModelViewportLayout({ storageKey, initialCamera, memory, rig = f
   })
   const [active, setActive] = useState(0)
   const [size, setSize] = useState({ width: 0, height: 0 })
+  const [savedSlot, setSavedSlot] = useState<RigViewportSlot>()
   const host = useRef<HTMLDivElement>(null)
   const focusFirstPane = useRef(false)
+  const focusMainView = useRef(false)
+  const feedbackTimer = useRef<ReturnType<typeof setTimeout>>()
   const gesture = useRef<PointerGestureSession | null>(null)
   const { layout, panes, ratios } = preferences
   const spec = rig ? rigSpec : MODEL_VIEWPORT_LAYOUTS[layout]
@@ -66,6 +71,10 @@ export function ModelViewportLayout({ storageKey, initialCamera, memory, rig = f
       focusFirstPane.current = false
       host.current?.querySelector<HTMLButtonElement>('[data-viewport-settings]')?.focus({ preventScroll: true })
     }
+    if (focusMainView.current) {
+      focusMainView.current = false
+      host.current?.querySelector<HTMLElement>('[data-model-viewport-canvas]')?.focus({ preventScroll: true })
+    }
   }, [memory, storageKey, preferences])
   useEffect(() => {
     const flush = () => { try { localStorage.setItem(storageKey, JSON.stringify(memory.get(storageKey))) } catch { /* Profiles may disable storage. */ } }
@@ -79,6 +88,15 @@ export function ModelViewportLayout({ storageKey, initialCamera, memory, rig = f
     return () => window.clearTimeout(timer)
   }, [storageKey, preferences])
   useEffect(() => () => { gesture.current?.dispose(); gesture.current = null }, [layout, compact, visible])
+  useEffect(() => () => { clearTimeout(feedbackTimer.current) }, [])
+
+  /** Save a UI preference and briefly identify the destination without touching scene history. */
+  const saveView = (slot: RigViewportSlot, step: boolean) => {
+    setPreferences(current => saveRigViewport(current, slot, step))
+    clearTimeout(feedbackTimer.current)
+    setSavedSlot(slot)
+    feedbackTimer.current = setTimeout(() => setSavedSlot(undefined), 1000)
+  }
 
   const setLayout = (next: ModelViewportLayoutId) => {
     if (rig) return
@@ -126,8 +144,9 @@ export function ModelViewportLayout({ storageKey, initialCamera, memory, rig = f
   return <div ref={host} className="relative flex h-full min-h-0 min-w-0 flex-col overflow-hidden" aria-label="3D viewport layout">
     {compact && <div role="group" aria-label="Switch viewport" className="flex shrink-0 gap-1 overflow-auto bg-slate-900 p-1">
       {panes.slice(0, spec.count).map((pane, index) => <button key={index} type="button" onClick={() => setActive(index)} aria-pressed={activePane === index}
-        className="shrink-0 rounded px-2 py-1 text-xs text-slate-200 focus-visible:outline focus-visible:outline-sky-400 aria-pressed:bg-sky-900">
-        {rig ? index ? MODEL_VIEW_LABELS[pane.preset ?? pane.camera.projection] : 'Main view' : `Viewport ${index + 1}`}</button>)}
+        data-rig-view-slot={rig && index > 0 ? index : undefined}
+        className={`shrink-0 rounded px-2 py-1 text-xs text-slate-200 focus-visible:outline focus-visible:outline-sky-400 aria-pressed:bg-sky-900 ${savedSlot === index ? 'ring-2 ring-inset ring-yellow-400' : ''}`}>
+        {rig ? index ? `${index} · ${MODEL_VIEW_LABELS[pane.preset ?? pane.camera.projection]}` : 'Main view' : `Viewport ${index + 1}`}</button>)}
     </div>}
     <div className="relative grid min-h-0 min-w-0 flex-1" style={{
       gridTemplateAreas: compact ? '"a"' : spec.areas,
@@ -139,20 +158,24 @@ export function ModelViewportLayout({ storageKey, initialCamera, memory, rig = f
         const shown = !compact || activePane === index
         const preview = rig && index > 0
         return <div key={index} className="relative min-h-0 min-w-0 overflow-hidden" style={{ gridArea: compact ? 'a' : paneAreas[index] }} hidden={!shown}
+          data-rig-view-slot={preview ? index : undefined}
           onFocusCapture={() => setActive(index)} onPointerDownCapture={() => setActive(index)}>
           {children(pane, patch => patchPane(index, patch), {
             active: rig ? index === 0 : activePane === index, visible: visible && shown, layout, onLayout: setLayout,
+            saveView: rig && index === 0 && shown ? <ModelRigViewTransfer layout={host} nextSlot={preferences.nextRigSlot ?? 1} onSave={saveView} /> : undefined,
             layoutLocked: rig, onPromote: preview ? () => {
-              if (compact) focusFirstPane.current = true
+              focusMainView.current = true
               setPreferences(current => promoteRigViewport(current, index))
               setActive(0)
             } : undefined,
           }, index)}
           {preview && <ModelRigViewportMenu pane={pane} index={index} onView={preset => patchPane(index, rigPreviewView(pane.camera, preset))} />}
+          {savedSlot === index && <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-[41] ring-2 ring-inset ring-yellow-400" />}
         </div>
       })}
       {visible && !compact && spec.columns === 2 && divider('x', x, { left: `${x * 100}%` })}
       {visible && !compact && spec.rows === 2 && divider('y', y, { top: `${y * 100}%`, left: layout === 'three' ? `${x * 100}%` : 0 })}
     </div>
+    {rig && <span role="status" className="sr-only">{savedSlot && `View saved to Rig preview ${savedSlot}.`}</span>}
   </div>
 }

@@ -14,9 +14,9 @@ export type ModelViewportMenu = 'add' | 'settings' | 'cameras'
 /** Keep menu triggers and overlays inside their own viewport. The active
  * visible pane supplies the desktop command slots and retains keyboard focus
  * when its popup is dismissed with Escape. */
-export function ModelViewportToolbar({ menu, onMenu, edge, tool, tools, onTool, selectionControls, add, settings, cameras, desktopCommands, modelingTools, createSections, viewSections, onFrame, onViewKey }: {
+export function ModelViewportToolbar({ menu, onMenu, edge, tool, tools, onTool, selectionControls, saveView, add, settings, cameras, desktopCommands, modelingTools, createSections, viewSections, onFrame, onViewKey }: {
   menu: ModelViewportMenu | null; onMenu(menu: ModelViewportMenu | null): void
-  edge: ViewportToolbarEdge; tool: ModelViewportTool; onTool(tool: ModelViewportTool): void; selectionControls?: ReactNode
+  edge: ViewportToolbarEdge; tool: ModelViewportTool; onTool(tool: ModelViewportTool): void; selectionControls?: ReactNode; saveView?: ReactNode
   add: ReactNode; settings: ReactNode; cameras?: ReactNode; desktopCommands: boolean; tools: typeof MODEL_VIEWPORT_TOOLS
   onViewKey(event: ReactKeyboardEvent): boolean
   modelingTools?: readonly ToolbarMenuSection[]; createSections: readonly ToolbarMenuSection[]; viewSections: readonly ToolbarMenuSection[]; onFrame?(): void
@@ -65,6 +65,7 @@ export function ModelViewportToolbar({ menu, onMenu, edge, tool, tools, onTool, 
           <path d="M2.5 5.5h10v9h-10zM12.5 8l5-2.5v9l-5-2.5" />
         </svg>
       </button>}
+      {saveView}
       <ModelViewportTools tool={tool} tools={tools} onChange={onTool} vertical={vertical} onFrame={onFrame}>
         {selectionControls}
       </ModelViewportTools>

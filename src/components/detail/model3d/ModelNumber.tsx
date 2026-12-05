@@ -10,15 +10,15 @@ import { ModelKeyButton, useModelAnimationScrubCommit } from './ModelAnimationKe
  * inspector. Older call sites encode a known measurement unit in the label;
  * preserve their accessible name and move only the visible unit. Values and
  * limits are already in the indicated display unit. */
-export function ModelNumber({ label, value, onChange, step = .1, disabled = false, min, max, layout = 'row', keyPath, unit, integer, clampInput }: {
+export function ModelNumber({ label, value, onChange, step = .1, disabled = false, min, max, layout = 'row', keyPath, unit, integer, clampInput, commitScrubOnRelease }: {
   label: string; value: number; onChange(value: number): void; step?: number; disabled?: boolean; min?: number; max?: number;
-  layout?: 'row' | 'column'; keyPath?: string; unit?: string; integer?: boolean; clampInput?: boolean
+  layout?: 'row' | 'column'; keyPath?: string; unit?: string; integer?: boolean; clampInput?: boolean; commitScrubOnRelease?: boolean
 }) {
   const display = Number(value.toFixed(Math.abs(value) < .001 ? 8 : 5))
   const embeddedUnit = unit ? null : label.match(/ \((m|cm|in|px|deg|degrees|°)\)$/)
   const displayUnit = unit ?? embeddedUnit?.[1]
   const visibleLabel = embeddedUnit ? label.slice(0, embeddedUnit.index) : label
-  const commitScrubOnRelease = useModelAnimationScrubCommit(keyPath)
+  const commitAnimationScrub = useModelAnimationScrubCommit(keyPath)
   const wire = useModelWireField(keyPath)
   return <div className={`min-w-0 gap-2 text-xs ${layout === 'row' ? 'flex items-center justify-between' : 'flex flex-col'}`}>
     <span className="flex min-w-0 items-center gap-1" onContextMenu={wire && !wire.disabled && !disabled ? event => {
@@ -35,7 +35,7 @@ export function ModelNumber({ label, value, onChange, step = .1, disabled = fals
       </button>}
     </span>
     <span className={`${layout === 'row' ? 'w-36 max-w-[67%] shrink-0' : 'w-full'} flex items-center gap-1`}>
-      <ScrubInput value={display} onChange={onChange} step={step} min={min} max={max} disabled={disabled || wire?.driven} commitScrubOnRelease={commitScrubOnRelease}
+      <ScrubInput value={display} onChange={onChange} step={step} min={min} max={max} disabled={disabled || wire?.driven} commitScrubOnRelease={commitScrubOnRelease ?? commitAnimationScrub}
         integer={integer} clampInput={clampInput} fieldLabel={unit ? `${label} (${unit})` : label} className="text-right" />
       {displayUnit && <span aria-hidden="true" className="shrink-0 text-gray-400">
         {displayUnit === 'degrees' || displayUnit === 'deg' ? '°' : displayUnit}

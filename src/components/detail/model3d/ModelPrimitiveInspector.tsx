@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import type { Model3DData } from '@/lib/model3d/types'
 import type { PrimitiveObject } from '@/lib/model3d/modeling/poly/primitiveSource'
 import { updatePrimitive } from '@/lib/model3d/modeling/poly/primitiveSource'
+import { ModelPrimitiveSegments } from './ModelPrimitiveSegments'
 import { ModelNumber } from './ModelNumber'
 import { ModelKeyButton } from './ModelAnimationKeyContext'
 import { fromModelMeters, modelMeasurement, toModelMeters } from '@/lib/model3d/measurement/modelMeasurement'
@@ -60,6 +61,7 @@ export function ModelPrimitiveInspector({ data, object, onChange }: { data: Mode
         {length('Radius', geometry.radius, next => ({ ...object, geometry: { ...geometry, radius: next } }), .001, 500)}
         {geometry.kind !== 'sphere' && length('Height (Y)', geometry.height, next => ({ ...object, geometry: { ...geometry, height: next } }), .001, 1000)}
       </>}
+      <ModelPrimitiveSegments data={data} object={object} onChange={onChange} />
     </fieldset>}
     {(['position', 'rotation'] as const).map(field => <fieldset key={field} className="space-y-2 border-t border-gray-700 pt-2">
       <legend>{field === 'rotation' ? 'Rotation · degrees' : 'Position'}</legend>

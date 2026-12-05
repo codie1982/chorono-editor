@@ -5,6 +5,8 @@ import { cameraGesture } from '../source/cameraGesture'
 import type { ModelViewCamera } from './types'
 import { model3dShortcutDefinitions } from './viewShortcuts'
 import { modelPrimaryNavigation, modelViewportToolForKey } from './viewportTools'
+import { shortcutRegistry } from '../../shortcuts'
+import { modelGridModes, nextModelGridMode } from '../measurement/gridSpacing'
 
 const camera = (): ModelViewCamera => ({ ...modelDefaults().camera, projection: 'perspective', orthoHeight: 2.8 })
 
@@ -32,7 +34,7 @@ describe('3D viewport shortcuts and projection presets', () => {
         if (def.id.startsWith('model3d.tool.')) expect(modelViewportToolForKey(key, shift)).toBe(def.id.slice('model3d.tool.'.length))
         else if (def.id.startsWith('model3d.view.')) expect(modelViewPresetForKey(key)).toBeDefined()
         else if (def.id === 'model3d.nav.safeFrame') expect(def.binding).toEqual({ type: 'keyboard', key: 'f', shift: true })
-        else if (def.id === 'model3d.rig.moveJoint') expect(def.binding).toEqual({ type: 'keyboard', key: 'w' })
+        else if (def.id === 'model3d.nav.cycleGrid') expect(def.binding).toEqual({ type: 'keyboard', key: 'g' })
         else expect([' ', 'c']).toContain(key)
       }
       expect(def.contexts).toEqual(['model3d'])
@@ -43,7 +45,8 @@ describe('3D viewport shortcuts and projection presets', () => {
       { type: 'keyboard', key: 'backspace' },
       { type: 'keyboard', key: 'f10', shift: true },
     ])
-    expect(['V', 'G', 'E', 'S', 'H', 'O'].map(key => modelViewportToolForKey(key))).toEqual(['select', 'move', 'rotate', 'scale', 'pan', 'orbit'])
+    expect(['V', 'W', 'E', 'S', 'H', 'O'].map(key => modelViewportToolForKey(key))).toEqual(['select', 'move', 'rotate', 'scale', 'pan', 'orbit'])
+    expect(modelViewportToolForKey('g')).toBeUndefined()
     expect(modelViewportToolForKey('p')).toBeUndefined()
     expect(modelViewportToolForKey('r')).toBeUndefined()
     expect(modelViewportToolForKey('z')).toBeUndefined()
@@ -57,6 +60,14 @@ describe('3D viewport shortcuts and projection presets', () => {
     expect(tilted.camera.pitch).toBe(35)
     expect(cameraGesture(source, 100, 50, 'roll').camera).toMatchObject({ yaw: source.camera.yaw, pitch: source.camera.pitch, roll: 40 })
     expect(source).toEqual(before)
+  })
+
+  it('cycles the 3D grid without changing the 2D Move shortcut', () => {
+    expect(modelGridModes.map(nextModelGridMode)).toEqual(['finite', 'hidden', 'infinite'])
+    const key = (value: string) => ({ key: value, metaKey: false, altKey: false, ctrlKey: false, shiftKey: false } as KeyboardEvent)
+    expect(shortcutRegistry.resolve(key('g'), 'model3d')).toBe('model3d.nav.cycleGrid')
+    expect(shortcutRegistry.resolve(key('w'), 'model3d')).toBe('model3d.tool.move')
+    expect(shortcutRegistry.resolve(key('g'), 'canvas')).toBe('canvas.tool.move')
   })
 
   it('prioritizes temporary primary drags while retaining independent camera modes and other mouse buttons', () => {

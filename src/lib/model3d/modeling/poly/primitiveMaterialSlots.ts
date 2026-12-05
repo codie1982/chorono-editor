@@ -13,8 +13,8 @@ export const primitiveMaterialSlotId = /^(base|slot_[a-z0-9]{1,64})$/
 export function validPrimitiveFaceId(source: PrimitiveGeometry['kind'] | PrimitiveObject, id: string): boolean {
   if (typeof source !== 'string' && (source.editPoly || source.modifierStack)) return evaluatePolyObject(source).mesh.faces.some(face => face.id === id)
   if (typeof source !== 'string' && source.editableMesh) return source.editableMesh.faces.some(face => face.id === id)
-  const kind = typeof source === 'string' ? source : source.geometry.kind
-  return /^f(0|[1-9]\d*)$/.test(id) && Number(id.slice(1)) < primitiveFaceCount(kind)
+  const geometry = typeof source === 'string' ? source : source.geometry
+  return /^f(0|[1-9]\d*)$/.test(id) && Number(id.slice(1)) < primitiveFaceCount(geometry)
 }
 
 /** Resolve a validated local slot or the primitive's original PBR surface.

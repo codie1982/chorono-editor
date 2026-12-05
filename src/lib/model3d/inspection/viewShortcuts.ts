@@ -32,7 +32,7 @@ export const model3dShortcutDefinitions: ShortcutDefinition[] = [
   { id: 'model3d.nav.quickMenu', label: 'Open 3D quick menu', contexts: ['model3d'], binding: { type: 'keyboard', key: ' ' } },
   { id: 'model3d.nav.sceneCameras', label: 'Open scene cameras', contexts: ['model3d'], binding: { type: 'keyboard', key: 'c' } },
   { id: 'model3d.nav.safeFrame', label: 'Toggle camera safe frame', contexts: ['model3d'], binding: { type: 'keyboard', key: 'f', shift: true } },
-  { id: 'model3d.rig.moveJoint', label: 'Move joint in Rig viewport', contexts: ['model3d'], binding: { type: 'keyboard', key: 'w' } },
+  { id: 'model3d.nav.cycleGrid', label: 'Cycle grid display', contexts: ['model3d'], binding: { type: 'keyboard', key: 'g' } },
   { id: 'model3d.nav.pinch', label: 'Trackpad pinch to zoom', contexts: ['model3d'], binding: { type: 'gesture', gesture: 'pinch', fingers: 2 } },
   { id: 'model3d.nav.trackpadRoll', label: 'Trackpad rotate to roll', description: 'Available in Safari; use Shift+right drag in other desktop browsers', contexts: ['model3d'], binding: { type: 'gesture', gesture: 'rotate', fingers: 2 } },
   { id: 'model3d.nav.rollMouse', label: 'Roll view (Chorono)', contexts: ['model3d'], binding: { type: 'gesture', gesture: 'drag', button: 'right', modifiers: ['shift'] } },
@@ -49,7 +49,7 @@ export const model3dShortcutDefinitions: ShortcutDefinition[] = [
   { id: 'model3d.nav.panShift', label: 'Pan with Shift', contexts: ['model3d'], binding: { type: 'gesture', gesture: 'drag', button: 'left', modifiers: ['shift'] } },
   { id: 'model3d.nav.dollyLeft', label: 'Move closer or farther with the Dolly tool', contexts: ['model3d'], binding: { type: 'gesture', gesture: 'drag', button: 'left' } },
   ...MODEL_VIEWPORT_TOOLS.map(tool => ({
-    id: `model3d.tool.${tool.id}`, label: `${tool.label} tool`, contexts: ['model3d'] as ShortcutDefinition['contexts'],
+    id: `model3d.tool.${tool.id}`, label: tool.id === 'move' ? 'Move object or rig joint' : `${tool.label} tool`, contexts: ['model3d'] as ShortcutDefinition['contexts'],
     binding: { type: 'keyboard' as const, key: tool.key.toLowerCase(), ...(tool.shift && { shift: true }) },
   })),
   ...Object.entries(MODEL_VIEW_KEY_ACTIONS).map(([key]) => ({

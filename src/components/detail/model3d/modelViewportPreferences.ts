@@ -1,6 +1,7 @@
 import { readViewportDisplay, type ModelViewportDisplay } from '@/lib/model3d/inspection/viewportDisplay'
 import type { ModelViewCamera } from '@/lib/model3d/inspection/types'
 import { MODEL_VIEW_LABELS, modelViewPreset, type ModelViewPreset } from '@/lib/model3d/inspection/viewPresets'
+import { readModelGridMode, type ModelGridMode } from '@/lib/model3d/measurement/gridSpacing'
 
 export const MODEL_VIEWPORT_LAYOUTS = {
   single: { label: 'Single viewport', areas: '"a"', columns: 1, rows: 1, count: 1 },
@@ -15,6 +16,8 @@ export type ViewportToolbarEdge = typeof VIEWPORT_TOOLBAR_EDGES[number]
 export const AXIS_VIEW_PRESETS = ['front', 'back', 'left', 'right', 'top', 'bottom'] as const
 export type AxisViewPreset = typeof AXIS_VIEW_PRESETS[number]
 const rigPreviewDefaults = ['top', 'left', 'right'] as const
+export const rigViewportSlots = [1, 2, 3] as const
+export type RigViewportSlot = typeof rigViewportSlots[number]
 
 export interface ModelViewportPanePreferences {
   camera: ModelViewCamera
@@ -23,6 +26,7 @@ export interface ModelViewportPanePreferences {
   sourceId?: string
   pointDirection?: AxisViewPreset
   display?: ModelViewportDisplay
+  gridMode?: ModelGridMode
   /** A rig pane camera is automatically framed once, then belongs to the user. */
   rigFramed?: true
 }
@@ -31,6 +35,7 @@ export interface ModelViewportPreferences {
   layout: ModelViewportLayoutId
   ratios: Partial<Record<ModelViewportLayoutId, { x: number; y: number }>>
   panes: readonly ModelViewportPanePreferences[]
+  nextRigSlot?: RigViewportSlot
 }
 
 /** Constrain a divider fraction to keep both panes usable at the current
@@ -63,7 +68,9 @@ export function decodeModelViewportPreferences(raw: string | null, camera: Model
     }
     const panes = defaults.panes.map((pane, index): ModelViewportPanePreferences => {
       const entry = Array.isArray(saved.panes) ? saved.panes[index] : undefined
-      if (!entry || typeof entry !== 'object' || rig && index > 0 && entry.rigFramed !== true) return pane
+      if (!entry || typeof entry !== 'object') return pane
+      const gridMode = readModelGridMode(entry.gridMode)
+      if (rig && index > 0 && entry.rigFramed !== true) return { ...pane, gridMode }
       const view = entry.camera
       const validView = view && [view.yaw, view.pitch, view.roll ?? 0, view.targetX, view.targetY, view.targetZ, view.distance, view.fov, view.orthoHeight].every(Number.isFinite)
         && view.distance > 0 && view.fov > 0 && view.fov < 180 && view.orthoHeight > 0
@@ -74,11 +81,13 @@ export function decodeModelViewportPreferences(raw: string | null, camera: Model
         preset: validView ? (entry.preset && Object.hasOwn(MODEL_VIEW_LABELS, entry.preset) ? entry.preset : undefined) : pane.preset,
         sourceId: typeof entry.sourceId === 'string' && entry.sourceId ? entry.sourceId : undefined,
         display: readViewportDisplay(entry.display),
+        gridMode,
         pointDirection: entry.pointDirection && AXIS_VIEW_PRESETS.includes(entry.pointDirection) ? entry.pointDirection : undefined,
         rigFramed: rig && validView && entry.rigFramed === true ? true : undefined,
       }
     })
-    return { layout, ratios, panes }
+    const nextRigSlot = rig ? rigViewportSlots.find(slot => slot === saved.nextRigSlot) : undefined
+    return { layout, ratios, panes, ...(nextRigSlot && { nextRigSlot }) }
   } catch { return defaults }
 }
 
@@ -88,14 +97,28 @@ export function rigPreviewView(camera: ModelViewCamera, preset: ModelViewPreset)
   return { camera: modelViewPreset({ ...camera, projection: preset === 'perspective' ? 'perspective' : 'orthographic' }, preset), preset }
 }
 
+/** Copy an inspection camera without linking either pane to a scene object. */
+function copyRigView(pane: ModelViewportPanePreferences, from: ModelViewportPanePreferences): ModelViewportPanePreferences {
+  const camera = { ...from.camera, ...(from.camera.clipping && { clipping: { ...from.camera.clipping } }) }
+  return { ...pane, camera, preset: from.preset, sourceId: undefined, pointDirection: undefined, rigFramed: true }
+}
+
+/** Store a detached copy of the main view in one auxiliary slot. A stepped
+ * save advances the next destination; an explicit drop keeps that order. */
+export function saveRigViewport(preferences: ModelViewportPreferences, slot: RigViewportSlot, step: boolean): ModelViewportPreferences {
+  if (!preferences.panes[slot]) return preferences
+  return {
+    ...preferences,
+    panes: preferences.panes.map((pane, index) => index === slot ? copyRigView(pane, preferences.panes[0]) : pane),
+    nextRigSlot: step ? rigViewportSlots[slot % rigViewportSlots.length] : preferences.nextRigSlot,
+  }
+}
+
 /** Copy the selected thumbnail's view into the main pane. Toolbar, shading
  * and all thumbnails stay independent of that camera promotion. */
 export function promoteRigViewport(preferences: ModelViewportPreferences, index: number): ModelViewportPreferences {
   const preview = preferences.panes[index]
   if (index < 1 || !preview) return preferences
   const [main, ...thumbnails] = preferences.panes
-  return { ...preferences, panes: [
-    { ...main, camera: { ...preview.camera }, preset: preview.preset, sourceId: undefined, pointDirection: undefined, rigFramed: true },
-    ...thumbnails,
-  ] }
+  return { ...preferences, panes: [copyRigView(main, preview), ...thumbnails] }
 }

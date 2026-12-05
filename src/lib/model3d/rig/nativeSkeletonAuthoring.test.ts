@@ -11,7 +11,7 @@ import { nativeSkinRecord } from '../modeling/organic/nativeRigState'
 import { nativeGlbGeometryNotes } from '../render/modelGlbReport'
 import { newModelLayer, validateModel } from '../source/modelDefaults'
 import { bindModelRigSkeleton, withModelRigSkeleton } from './modelRigSkeletons'
-import { extendNativeSkeleton, moveNativeSkeletonJoint, nativeSkeletonSegments } from './nativeSkeletonAuthoring'
+import { extendNativeSkeleton, moveNativeSkeletonJoint, nativeBoneBranch, nativeBonePoseTranslation, nativeSkeletonSegments } from './nativeSkeletonAuthoring'
 import '../../registry/bootstrap'
 
 const inventory = { revision: '0'.repeat(64), nodes: [], clips: [], materials: {}, textures: [], textureColorSpaces: [] }
@@ -51,6 +51,29 @@ describe('native rest skeleton authoring', () => {
     expectPoint(look(movedBranch, 'bone_3').tail, p(0, 3, .5))
     expectPoint(look(movedBranch, 'bone_4').tail, p(1, 1, 0))
     expect(() => moveNativeSkeletonJoint(branch, 'bone_1', 'tail', p(0, 0, 0))).toThrow('distinct')
+  })
+
+  it('converts a translated posed head through the rotated parent and rest frames', () => {
+    const [root, child] = extendNativeSkeleton([], [p(0, 0, 0), p(0, 1, 0), p(0, 1, 1)])
+    const bones = [
+      { ...root, poseDelta: { position: p(2, 0, 0), rotation: p(0, 0, 90) } },
+      { ...child, poseDelta: { position: p(0, 1, 0), rotation: p(10, 20, 30) } },
+    ]
+    const target = p(1, -2, 1)
+    const convert = nativeBonePoseTranslation(bones, child.id)!
+    // The parent turns local +X into +Y. The child's rest swing turns
+    // its +Y into parent +Z and its +Z into parent −Y.
+    expectPoint(convert(target), p(-2, 1, 0))
+    const moved = [bones[0], { ...bones[1], poseDelta: { ...bones[1].poseDelta, position: convert(target) } }]
+    expectPoint(nativeSkeletonSegments(moved, true)[1].head, target)
+    expect(nativeSkeletonSegments(moved)).toEqual(nativeSkeletonSegments(bones))
+    expect(nativeBonePoseTranslation(bones, 'missing')).toBeUndefined()
+  })
+
+  it('collects every descendant, even in reverse storage order', () => {
+    const branch = extendNativeSkeleton(makeBones(), [p(1, 1, 0)], 'bone_1').reverse()
+    expect(Array.from(nativeBoneBranch(branch, 'bone_2'))).toEqual(['bone_2', 'bone_3'])
+    expect(Array.from(nativeBoneBranch(branch, 'missing'))).toEqual([])
   })
 })
 

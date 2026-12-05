@@ -34,6 +34,40 @@ Kitap önerisiyle dalın sözleşmesi ayrıştığında uyarlamayı ve doğrulam
 
 Görseldeki mesh seçim, Edit Edges ve Subdivision kontrolleri için [Inspector teknik eki](inspector/README.md) kitap kapsamını, mevcut uygulamayı ve yeni araç sözleşmelerini kaydeder.
 
+## Primitive segmentleri
+
+**Modeling → Inspector → Geometry** altında Box için X, Y ve Z, Plane için
+X ve Z, Sphere için boylam ve enlem, Cylinder ve Cone için çevre ve yükseklik
+ayarlanır. Sayılar tam sayı aralıklardır. Metin onayı veya sayısal sürüklemenin
+bırakılması tek draft komutuyla kaynak geometriyi değiştirir. Apply & return
+proje Undo adımını oluşturur.
+
+Kaynakta segment belirtilmediğinde v1 üreticinin tam yüz, köşe ve UV kayıtları
+korunur. Box ve Plane eksen başına 1, Sphere 24×16, Cylinder ve Cone 24×1
+başlangıç değerlerini kullanır. Bu değerlerden sapıldığında v2 üretici seçilir.
+İki düz yüzün ortak Box kenarı aynı tamsayı ızgara noktalarına bağlanır. Düz
+yüzlerde UV aralıkları yerel metreyle, eğri gövdelerde UV aralıkları birim
+UV şeridiyle ölçülür. Sphere kutupları ve Cone tepesi tek geometrik verteks
+kullanır. Silindir ve koni kapakları düz n-gon olarak kalır. Topoloji sınırı
+primitive başına 4096 yüz ve eksen başına 128 aralıktır.
+
+MeshSnapshot, UVW Map, yüz materyalleri, seçim, Convert ve PrimitiveScene
+üreticinin aynı mantıksal verisini kullanır. Reference Clone kaynak objenin
+segmentlerini alır. Düzenlenmiş UV, yüz materyali, bileşen seçimi, Skin,
+yüz boyaması veya bake ile bağlı kaynaklarda Geometry kontrolü bağlantıyı
+korumak için değişikliğin neden engellendiğini gösterir. Segment sayısı
+yapısal modelleme girdisidir. Timeline, 3D Wire, State Machine, SceneAPI ve
+MCP için yeni bir animasyon veya değişiklik kanalı tanımlanmaz. Proje JSON
+segment sayılarını saklar. GLB değerlendirilen üçgenleri taşır.
+
+Referanslar ana 3D el kitabı §§2.3–2.6 ve §3.1, s. 7–9 ve §8.1, s. 30,
+Model Edit el kitabı §§2–3, s. 4–5, O02, s. 10 ve §9, s. 11. Yerel metre,
+manifold yelpazelere ve topoloji parmak izine mevcut mesh sözleşmesi sahip
+çıkar. Box 2×3×4 için bağımsız hesap 2(2×3 + 3×4 + 2×4) = 52 quad ve
+312 GLB üçgen köşesi verir. Otomatik kabul, v1 kaynak
+eşitliğini, beş şeklin manifold ve winding kontrollerini, UV sürekliliğini,
+topolojiye bağlı kaynakları, proje Undo, kopya ve GLB erişicisini kapsar.
+
 ## Mevcut taban ve yeniden kullanım
 
 - [MeshSnapshot](poly/meshSnapshot.ts) primitive'lerden mantıksal vertex,
@@ -1114,6 +1148,22 @@ TRS'nin tek uygulanması, normalized weights, rest/topoloji rebind, independent
 IBM, bind-before-Skin ve angle driver testlerini taşır.
 `nativeSkinCommands.test.ts` Subdivision→Skin, iki UV/material, native Undo/Redo,
 portable/draft/clone/Collapse/tangent, projected skeleton ve export notunu sınar.
+
+**Skin Bend Test.** Ana kitap §8 (s. 30–31) ve §9 (s. 41), Model Edit kitabı
+§9 (s. 11–12) ve M36 (s. 22) uyarınca LBS, yerel metre ve bağ matrisi korunur.
+Geçici açı yerel Euler derecesidir. Bir worker yalnız son istenen açı için
+viewport yığınını hesaplar. Dört görünüm aynı geçici mesh sonucunu kullanır.
+Testi bitirme veya hedef değiştirme bekleyen işi iptal eder. Sınır aşıldığında
+geçerli sahne pozu ve neden gösterilir. Test pozu geçmişe, Wire, Timeline,
+MCP veya export kaynağına yazılmaz. Kaynak Skin düzenlemesi preview ve render
+yığınlarını doğrulamaya devam eder.
+
+Skin çarpışma sorgusu, elenmesi kesin olan X sınır kutusu çiftlerini atlar.
+Kalan adaylarda aynı 1e−8 m temas toleransı, robust üçgen sorgusu ve 2M işlem
+sınırı uygulanır. 2.976 üçgenli Subdivision → Skin regresyonu, merkezdeki Z
+ekseninde 90° için `(x, y, z) → (−y, x, z)` sonucunu, UV ve kenar kimliklerini
+doğrular. Worker zamanlaması testi en fazla bir eşzamanlı örnek, son açı ve
+iptal sonrası durumun korunmasını kontrol eder.
 
 
 ## İleri Mirror / Subdivision profili · 28 Kasım 2026

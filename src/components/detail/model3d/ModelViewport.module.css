@@ -19,6 +19,11 @@
 .trigger:hover,.trigger[aria-expanded='true'] { background:var(--desktop-accent,#155e75); }
 .toolButton[aria-pressed='true'] { background:#075985; color:white; border-color:#0ea5e9; box-shadow:inset 0 -2px var(--desktop-focus,#84c1ff); }
 .trigger:focus-visible { outline:2px solid var(--desktop-focus,#67e8f9); outline-offset:-2px; }
+.trigger.saveRigView { display:flex; width:auto; gap:5px; padding:0 6px; font-size:11px; white-space:nowrap; touch-action:none; }
+.toolbar[data-vertical='true'] .saveRigViewLabel { display:none; }
+@container (max-width: 360px) {
+  .saveRigViewLabel { display:none; }
+}
 .popup { position:absolute; z-index:38; left:4px; top:44px; width:min(19rem,calc(100% - 8px)); max-height:calc(100% - 48px); overflow:auto; border:1px solid #475569; border-radius:5px; background:var(--desktop-panel,#111827); color:#e2e8f0; box-shadow:0 8px 24px #0009; }
 .popup[data-popup='add'] { width:min(13rem,calc(100% - 8px)); }
 .viewport[data-edge='bottom'] .popup { top:auto; bottom:44px; }

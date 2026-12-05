@@ -19,12 +19,25 @@ tanımlar.
 
 IK / Rig çalışma alanında **Skeleton**, **Skin** ve **Pose / Face** kurulum
 görevlerini açar. Animation tüm sahnenin kliplerini düzenler. Rig görünümü
-seçili modelleri ve görünür grup üyelerini izole eder. İçe aktarılan bir
-kemik seçildiğinde ilişkili karakterin mesh'leri de görünür kalır. Sağda Top, Left ve
-Right ile başlayan üç bağımsız görünüm vardır. Açı menüsü her küçük görünümü
-ayrı değiştirir. Küçük görünümü tıklamak kadrajını ana alana kopyalar.
-Kamera tercihleri sahne ve çalışma alanına göre yerel olarak saklanır.
-Dar panelde görünümler sekmelerle açılır.
+seçili modelleri ve görünür grup üyelerini izole eder. Boş alana tıklama seçim
+vurgusunu kaldırır ve son model veya grubu aynı görev boyunca görünür tutar.
+Görev değişince görünüm güncel seçimle başlar. Uygun hedef olmadığında Rig ve
+UVW Map, viewport içinde **Open Scene Explorer** eylemini sunar. İçe aktarılan bir
+kemik seçildiğinde ilişkili karakterin mesh'leri de görünür kalır. Sağda Top, Left
+ve Right ile başlayan üç sabit yardımcı görünüm vardır. Başlıktaki menü altı
+eksen açısını, Perspective ve Isometric'i sunar. Yardımcı görünümün
+görüntüsüne tıklamak veya odaktayken Enter'a basmak kadrajı ana alana kopyalar.
+Ana viewport'taki **Save View** düğmesi açı, projeksiyon ve kadrajı sırayla
+1, 2 ve 3 numaralı görünümlere kaydeder. Düğmeyi belirli bir görünüme
+veya dar düzende onun sekmesine sürükle. Klavyeyle hedefi doğrudan seçmek
+için düğme odaktayken 1, 2 veya 3'e bas. Hedef
+bir saniye sarı çerçeveyle işaretlenir. Kamera tercihleri sahne ve çalışma
+alanına göre yerel olarak saklanır.
+
+Odaktaki 3D viewport'ta **G**, sonsuz, sınırlı ve gizli zemin grid'i arasında
+geçiş yapar. Sınırlı grid dünya merkezinde 20 × 20 ana aralık kaplar.
+Grid görünümü viewport tercihidir. **W**, Modeling'de Move aracını ve uygun
+Rig bağlamında eklem taşıma eksenlerini açar.
 
 Skeleton'da **Add Bone** ile ana viewport'a tıkla ve **Finish chain** veya
 Enter ile bitir. Inspector'daki metre alanları aynı çizimi klavyeyle
