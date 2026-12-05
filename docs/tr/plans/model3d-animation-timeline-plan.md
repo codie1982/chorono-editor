@@ -1,7 +1,7 @@
 # 3D Animation Timeline, Dope Sheet ve Curve Editor planı
 
 **5 Aralık 2026 görünüm güncellemesi.** Kurulum için **IK / Rig** ayrı
-çalışma alanıdır ve **Animation** öncesinde görünür. Skeleton, Weights ve
+çalışma alanıdır ve **Animation** öncesinde görünür. Skeleton, Skin ve
 Pose / Face seçili yerel modeli veya içe aktarılmış örneği odaklar. Animation
 tüm sahneyi gösterir ve seçili klipte kayıtlı karakter kontrollerini, kameraları
 ve ışıkları düzenler. Bu belge özel timeline ve kanal sözleşmesinin sahibidir.
@@ -71,6 +71,16 @@ timeline yüksekliği ayarlanabilir.
   kaldırılması, o kaynağa ait özel anahtarları aynı Undo adımında kaldırır.
   Kayıtlı anahtarlar ortak kare değerlendirmesinden geçer. Auto Key, layout
   ve overlay için MCP, SceneAPI veya dışa aktarma komutu eklenmez.
+- **Curve Editor** sayısal aralığa Sine, seed'li Noise ve Expression
+  uygular. Önizleme ardından **Bake to Keys** sonucu bir Undo adımında
+  klibin anahtarlarına yazar. Tangent profilleri, sayısal anahtar araçları
+  ve desteklenen Out of Range ayarları özel 3D klipte açılır.
+  [Curve araçlarının kapsamı](../procedural-authoring.md)
+- **Dope Sheet** Insert, Insert Hold, Delete, Reverse, Scale Time ve
+  aralık kopyala/yapıştır işlemlerini klibin kanallarında çalıştırır.
+  Yumuşak seçim, range tutamaçları ve zaman notları yerel zaman
+  sözleşmesini kullanır. Ortak 2D panelin ses satırları 3D özel klibin
+  kaynak şemasına girmez. [Dope Sheet sözleşmesi](../../../src/lib/dope-sheet/README.md)
 
 3D teknik el kitabı §16.1 ve §16.2 ortak veri ve etkin Auto Key durumunu,
 §16.6 ise dünya uzayındaki hareket izini tarif eder. Buradaki portabl kaynak
@@ -110,12 +120,12 @@ görünür ve keylenebilir olacak. 3D sahnenin dışındaki 2D kutu transform/op
 keyleri bu panelde görünmeyecek; onlar ana 2D Timeline'da kalacak. İki klibin
 değeri aynı çıktı karesinde mevcut frame değerlendirme sırasıyla birleşecek.
 
-Mevcut `ModelContentTimeline` özel klip, Set Key, key satırları ve Curve
-görünümü sunuyor. `MODEL_CONTENT_PATHS` sahne yerleşimi ve çıktı kamerasını;
-`modelContentPaths` imported instance/node için XYZ kanallarını zaten tanıyor.
-`ModelClipDraft` iç klipleri ana Timeline'dan ayrı sahipleniyor. Eksikler:
-authored primitive kanalları yok, key listesi düz, gerçek 3D Dope Sheet
-bağlanmamış, Curve/Dope etiketleri nesne ağacını ve eksenleri göstermiyor.
+Mevcut `ModelContentTimeline` özel klip, seçili nesnenin kanal ağacı,
+Set Key, Dope Sheet ve Curve görünümünü sunar. `MODEL_CONTENT_PATHS`
+sahne yerleşimi ve çıktı kamerasını, `modelContentPaths` imported
+instance/node için XYZ kanallarını tanır. Yerel primitive kanalları
+kararlı nesne adresleriyle çözülür. `ModelClipDraft` iç klipleri ana
+Timeline'dan ayrı sahiplenir.
 
 ## Görünüm ve etkileşim
 
@@ -136,9 +146,10 @@ bağlanmamış, Curve/Dope etiketleri nesne ağacını ve eksenleri göstermiyor
 - Properties'te keylenebilir alanın yanında mevcut zamanda key var/yok durumu
   ve tek kanallı **Set Key** eylemi bulunur. Üst Set Key seçili nesnenin veya
   seçili kanal grubunun uygun alanlarına uygulanır; `All` bütün 3D sahneye
-  sessizce key basmaz. Seçili klip varken mevcut inspector düzenleme davranışı
-  yerel zamanda key yazar; bu durum UI'da açıkça gösterilir. Klip yokken alan
-  statik kaynağı düzenler. İnceleme kamerası ve viewport gezinmesi key yazmaz.
+  sessizce key basmaz. Seçili klipte **Auto Key** açıkken değişen uygun alanlar
+  yerel zamanda key yazar. Kapalıyken yukarıdaki taban poz ve konum key'i
+  taşıma davranışı geçerlidir. Klip yokken alan statik kaynağı düzenler.
+  İnceleme kamerası ve viewport gezinmesi key yazmaz.
 - Key sürükleme, çoklu seçim, silme, easing, numerik değer düzenleme, Undo,
   Cancel/Apply ve tek ana Undo adımı mevcut ortak Timeline komutlarıyla çalışır.
   Clip seçimi, panel açık/kapalı durumu ve seçili keyler kaynakta tutulmaz.

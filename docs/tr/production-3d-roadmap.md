@@ -23,7 +23,9 @@ adapter'larını aşamalandırır. Bu planın modelleme/UV/rig/Render kaynaklar�
 capability ve source revision ile tüketilir; offline render veya kaynak
 modelleme desteği canlı Game3D desteği sayılmaz.
 
-İlk kayıt 17 Kasım 2026. Son plan güncellemesi 28 Kasım 2026. Durum: plan.
+İlk kayıt 17 Kasım 2026. Son plan güncellemesi 5 Aralık 2026.
+Uygulama ve kabul durumu [0.6.0 envanterinde](#21-v060-uygulama-ve-kabul-envanteri)
+izlenir.
 Bu plan, eski [birleşik 2D/3D sırasındaki](plans/geometry-material-boxed3d-sequence.md)
 3D işleri ile [3D entegrasyon mimarisini](multi-mode-architecture.md) ve
 önceden CFX10–CFX11 olarak kaydedilen compositing/kamera kapsamını tek yerde
@@ -138,6 +140,26 @@ düzenlemez. Bu karar, 2D işlerinin güncel Mesh2D → BakeService → fizik ve
 sonraki sırasını değiştirmez; Character Motion kendi karar kapılı backlog'unda
 kalır. 3D4'ün dar final
 render/2D katman bağlantısı, genel 2D canonical export fazının kabulü sayılmaz.
+
+### 2.1. v0.6.0 uygulama ve kabul envanteri
+
+Kod denetimi `codex/editor-v0.6.0` dalındaki `5da01cac` tabanına göre
+yapıldı. Kayıtlı test ve paket sonuçları ilgili kaynak commit'ine aittir.
+[30 Kasım entegrasyon kaydı](../acceptance/editor-v060-integration.json)
+önceki tabanın sonuçlarını içerir.
+
+| Alan | v0.6.0 kaynakta uygulanan teslim | Kayıtlı doğrulama |
+| --- | --- | --- |
+| Proje girişi ve 3D sahneler | Home → Image Editor → 2D Graphics & Animation → 3D Modeling & Animation. Home'da son projeler gerçek, hesap/kütüphane/sürüm/haber/blog içerikleri örnek veri. Image Editor ve 2D sahneler oluşturma sayfası ve galeriyle açılır. 3D kartından doğrudan Modeling açılır. Boş belge adı üretilir. Galerilerde yeniden adlandırma, kopyalama ve kaldırma vardır. | `e145a3e5`, `b8733617`, `85d4f501`. Masaüstü başlangıç, galeri ve sahne kartı senaryoları. [3D Mode akışı](3d-modeling-roadmap.md#2-workspaceler) |
+| Modeling, seçim ve kısayollar | Add Object alt menüleri tıklamayla açılır. Box, Plane ve Rectangle tabanında `⌘` en/boyu eşitler, `Shift` başlangıç noktasını merkez alır. İkisi birlikte kullanılabilir. Edge Ring/Loop seçimi, Connect kesim sayısı ve bileşen hareketleri geri getirildi. Yerel Object Snap tek eksende grid, pivot, görünür köşe ve kenar ortasına hizalar. Nesne kopyalama, grid/line Array ve Mirror Object Tools'da çalışır. | `194da49e`, `e31f816d` ve [yerel Object Snap kabulü](../acceptance/model3d-object-snap.json). 5.291 test, iki UV setli GLB, Undo/Redo, taşınabilir kayıt ve paketli kısayol kontrolleri `e31f816d` kaydında. |
+| GLB/glTF, kamera, ışık, Render | İçe aktarılan modelin kökü tüm modeli, alt düğümleri yerel dönüşümü düzenler. Kamera ve ışık gövdesi ile hedefi ayrı seçilir, Scene Explorer eşzamanlı güncellenir. Hedef X/Y/Z taşınır. Gövde döndüğünde hedef gövde çevresinde döner. Bu nesnelere Scale uygulanmaz. Render, Export'tan önce gelir. Kamerasız sahnede son viewport açısından etkin kamera oluşturulur. | `2db61b91`, `26ab497b`, `194da49e`, `85d4f501`. Paketli import, kamera/ışık hareketi, hedef seçimi ve ilk render kamerası kontrolleri. |
+| UVW Map, Texture Preview ve Image Editor | Seçili mesh izole edilir, kadraja alınır ve orbit odağı olur. 3D ve UV Layout bölge seçimi eşzamanlıdır. UVW projeksiyon, gizmo, atlas dönüşümü, fit/pack ve tek doku tekrar görünümü mevcut. **Add Texture…** slot ve PBR kanalını seçer, gerekirse materyal oluşturur. Texture Preview kanal/karo küçük resimlerini gösterir. **Edit** seçili kaynak ve UV bağlamını Image Editor'a taşır. Desteklenen gömülü GLB görseli UV üstünde gösterilir ve düzenlenebilir kopyası üretilebilir. | `4ce57cb9`, `ebe3b35a`, `3ec5f8c1`, `194da49e`, `85d4f501`. Yerel ve içe aktarılan UV/doku gidiş-dönüş smoke senaryoları. [UV iş akışı](../../src/lib/model3d/uv/WORKFLOW.md) · [Image Editor bağlantısı](image-editor.md) |
+| Material Graph ve atama | Sağdaki sabit **Material Output**, harita girişlerini doğrudan alır. **New Material** bağımsız kaynak açar. **Assign Material** açık materyali seçili model/yuvalara uygular. **Replace Material…** etkin yuvayı değiştirir. **Used By** model ve yuvayı listeler, seçim/izolasyon/freeze işlemlerini açar. Sağdaki **Node Properties**, üstte **Add Node**, bağlama göre sağ tık ve viewport sol altında yakınlaştırma/fit bulunur. İlk wire tıklaması seçer, ikincisi bağlantıyı koparır. Düğüm çift tıklamayla kadraja alınır, X veya Delete/Backspace ile kaldırılır. | `3ec5f8c1`, `364e7d4c`, `85d4f501`. Graph, slot ataması ve bağlantı regresyonları. [Material Graph sözleşmesi](../../src/lib/model3d/material/README.md) |
+| Ortak Auto Layout | Material Graph, 2D/3D Particle Graph ve State Machine kartları akışa göre sıralanır. Bağlantısız kartlar sağda alt alta yerleşir. Sabit Material Output bulunduğu konumu korur. Yerleşim bir Undo adımıdır. Yoğun grafikler ve geri dönüş bağlantıları kesişim oluşturabilir. | `3ec5f8c1`. [Yerleşim algoritması ve kapsamı](../../src/lib/core/graph/README.md) |
+| Animation, Curve Editor ve Dope Sheet | **C** menüsünden kamera ekleme/geçiş, gerçek kare kamera kartları, kırmızı **Auto Key** durumu, Auto Key kapalıyken konum key'lerini taşıma, düzenlenebilir konum izleri, duraklatıldığında önceki üç kareyi gösteren Ghost ve dört layout. Curve Editor Sine/Noise/Expression için önizleme ve **Bake to Keys**, tangent ve zaman araçları sağlar. Dope Sheet aralık, ripple, hold, reverse, clipboard, yumuşak seçim ve notları düzenler. | `85d4f501`. 5.341 test, MCP/desktop derlemeleri ve 10 paketli smoke senaryosu. [Animation Timeline](plans/model3d-animation-timeline-plan.md) · [Curve araçları](procedural-authoring.md) · [Dope Sheet kapsamı](../../src/lib/dope-sheet/README.md) |
+| IK / Rig kurulumu | Seçili model ve grup üyeleri izole görünür. Top, Left ve Right küçük viewport'larının açıları bağımsızdır. Küçük görünüm kadrajını ana viewport'a kopyalar ve kendi pozunu korur. **Add Bone** elle zincir çizer, **W** eklem taşıma eksenlerini açar. **Link Model** düzenlenebilir yerel mesh'i Skin'e bağlar, **Bend active bone** ağırlık kontrolü için geçici poz verir. | `78ce2dd5`. 5.348 regresyon, MCP/üretim derlemesi ve paketli manuel rig, yerel Skin, içe aktarılan rig ve Animation kontrolleri. [Kurulum ve kaynak profili](plans/3d-animation-character-plan.md#0-elle-kemik-çizimi-skin-ve-bağımsız-rig-görünümleri) |
+| 3D Wire Parameters | Inspector ve **Graph Editors → Wire Parameters** üzerinden ilk sayısal profil. Yerel/ithal dönüşümler, yerel parametrik ölçüler, kamera ve noktasal/spot/yönlü ışık alanları desteklenir. Sahne bağlantıları ve eski Skeleton Wire aynı bağımlılık sırasıyla değerlendirilir. Tek etkin yazar, döngü tanısı, Undo ve taşınabilir kayıt vardır. | `48342740`. 5.360 test ve paketli Box → Sphere → Light örneğinde 2 → 7 → 14, kaydet/aç. [Kanal ve kabul sözleşmesi](plans/3d-wire-parameters-plan.md) |
+| Simulation | Bağımsız 3D sahnede Particle Graph, viewport emitter yerleştirme, Box/Sphere/Plane ile statik temas, tick ve partikül inceleme, sınırlı JSON/CSV capture ve taşınabilir kaynak. | [Paketli 3D Simulation kabulü ve profil sınırları](plans/v0.6.6-3d-simulation-acceptance.md) · [0.6.0 entegrasyon kaydı](../acceptance/editor-v060-integration.json) |
 
 ## 3. Teslim aşamaları
 
@@ -273,7 +295,7 @@ varsayılan yüzey görünümünü koruyarak seçili yuvaya ayrı bir materyal
 oluşturur ve grafiğini açar. Atanmış bir materyal için aynı menü **Assign
 Material…** ve **Edit Material** sunar. Material Graph’ta açılan kaynak
 seçili model ve yuvayı izler. **New Material** bağımsız bir kaynak oluşturur.
-**Assign to Selection** seçili modellere açık materyali uygular.
+**Assign Material** seçili modellere açık materyali uygular.
 
 **Kamera lensi ve kadrajı.** Kamera Inspector’ında **Lens & Framing**, perspektif
 sensör ayarlarını ve aynı dikey FOV değerinin iki girişini sunar. Odak uzaklığı
@@ -308,9 +330,9 @@ Aşağıdaki Q kimlikleri yalnız 3D4 içinde kullanılır; başka belgelerdeki 
 | 3D4/Q0 — temel ve ölçüm | Q0-A envanter, Q0-B kaynak/birim/topoloji ve ölçüm, Q0-C preview/commit/cancel ve ortak UI–MCP işlemi. | Kaynak revizyonu, yetenek tablosu, referans sahneler ve Q1'i engelleyen açıkların kapanış kaydı. |
 | 3D4/Q1 — geometri | Q1-A editable mesh, UV0/UV1 saklama ve topoloji aktarımı. Q1-B seçim, Q1-C tek yüz Extrude, Q1-D Weld/Dissolve/Inset, Q1-E stack, Q1-F Mirror/Subdivision ile Shell/Bevel/Array. Q1-G ayrı spline üreticileri, Bend ve `DEF-PATH-001`. | İlk zincir primitive → editable mesh → Extrude → Mirror → portable → 2D/raster. Sonraki araçlar ayrı sayısal test, Undo ve kayıt kabulü alır. |
 | 3D4/Q1-O — organik risk kapısı | Q1-A ve sınırlı Subdivision hazır olduğunda ortak kemik ID, rest/bind/pose, LBS, elle tanımlı ağırlık ve corrective morph ile iç deneme. | Baş kontrol kafesi ve bükülen parmakta UV/subdivision/skin birlikte doğrulanır. |
-| 3D4/Q2 — ilk birleşik kalite | Q2-A [UV düzenleme](plans/uv-channel-texture-plan.md), Q2-B PBR slotları, Q2-C katmanlı doku ve normal/AO bake, Q2-D Q1-O kaynaklı asgari el/bilek ve poz bağlantıları. Amber cam, anisotropic metal ve ten. | Sabit kameralı GPU sahnesinde kavanoz, kap ve el. UV0/UV1, dikiş/tangent, stroke Undo, bake, GLB çevrimi ve temas tanıları. |
+| 3D4/Q2 — ilk birleşik kalite | Q2-A [UV düzenleme](../../src/lib/model3d/uv/WORKFLOW.md), Q2-B PBR slotları, Q2-C katmanlı doku ve normal/AO bake, Q2-D Q1-O kaynaklı asgari el/bilek ve poz bağlantıları. Amber cam, anisotropic metal ve ten. | Sabit kameralı GPU sahnesinde kavanoz, kap ve el. UV0/UV1, dikiş/tangent, stroke Undo, bake, GLB çevrimi ve temas tanıları. |
 | 3D4/Q3 — karakter üretimi | Sabit topolojili multires sculpt, simetri/maskeler, yüz/el modelleri, saç tutamları ve kıyafet. Topoloji değişiminde açık aktarım/yeniden bağlama. | Aynı karakter çok açılı ve düzenlenebilir kalır. Sculpt Undo, bağlı UV ve bind/morph kaynakları ile model dalı doğrulanır. |
-| 3D4/Q4 — birleşik Animation | AN-F1 v0.6.5 iskelet, LBS/ağırlık, yüz, FK/IK, klip, kopya ve Character Package bake. AN-F2 ileri kontrol, corrective, katman/Mixer ve temas. | v0.6.5 A8, F1-01–05 ve F1-07 paket kısmı. v0.8.0 A7, F1-06 ve F1-07 Game oynatma kısmı. |
+| 3D4/Q4 — birleşik Animation ve Rig | AN-F1 v0.6.5 iskelet, LBS/ağırlık, yüz, FK/IK, klip, kopya ve Character Package bake. AN-F2 ileri kontrol, corrective, katman/Mixer ve temas. [Modüler Rig ve Pose](plans/3d-modular-rig-plan.md) genel kontrol, ölçüm ve parça yeniden kullanımını izler. | v0.6.5 A8, F1-01–05 ve F1-07 paket kısmı. v0.8.0 A7, F1-06 ve F1-07 Game oynatma kısmı. Genel model rig'i kendi kabul senaryolarıyla doğrulanır. |
 | 3D4/Q5 — üretim paketi | Sürümlü tarifler, kamera/atölye, portable manifest, hedef bazında çıktı ön kontrolü, sürdürülebilir render işi ve 2D katman bağlantısı. | 1080×1920, 30 FPS, 10 saniye/300 kare. Aynı kaynaktan kare, kesinti/sürdürme, stale/re-bake ve iki 2D kutu bağımsızlığı. GLB dönüştürme/kayıp raporu. |
 
 Sıra: **Q0 → Q1 ve onun içindeki erken Q1-O → Q2 → Q3 → Q4 → Q5**.
@@ -336,7 +358,7 @@ pack/UDIM, P3 Texture Paint ve katmanlar, P4 bake/repaint/export, P5 ölçek
 ve kalite kapıları. P0 önce yerel primitive dilimiyle başlar. İthal mesh
 provenance ve mantıksal UV bağı sonraki P0 alt teslimidir. 80 senaryo ve
 eş koşullu Headus karşılaştırması UV teknik planında izlenir.
-[UV teknik planı](plans/uv-channel-texture-plan.md)
+[UV teknik kapsamı ve kabul](../../src/lib/model3d/uv/WORKFLOW.md)
 
 **25 Kasım 2026 · UV planı.** Q0 mevcut primitive/glTF UV'lerini, materyal
 slotlarını ve çıktı yolunu denetler. Q1, yüz köşesi kimliklerini ve topoloji
@@ -344,22 +366,21 @@ remap'ini hazırlar. Q1'de desteklenen UV0/UV1 kaynakta saklanır ve topoloji
 değişiminde kanal kanal aktarılır. Q2, UV düzenlemelerini 3D detay
 editörüne açar. 2D ile kanal/slot sözleşmesi ve UV düzlemi araçları uygun
 olduğunda paylaşılır. 3D projeksiyon, tangent temeli, unwrap ve GLB
-adaptörü 3D hattına aittir. [UV teknik planı](plans/uv-channel-texture-plan.md)
+adaptörü 3D hattına aittir. [UV teknik kapsamı ve kabul](../../src/lib/model3d/uv/WORKFLOW.md)
 
 ### 3.1.1. Animation — üç faz ve ilerleme sırası
 
-**IK / Rig** seçili modelde Skeleton, Weights ve Pose / Face kurulumunu
+**IK / Rig** seçili modelde Skeleton, Skin ve Pose / Face kurulumunu
 açar. **Animation** sahnenin kliplerini ve kayıtlı rig kontrollerini
 düzenler. İki çalışma alanı belgeyi, seçimi ve komut geçmişini paylaşır.
 Kurulum rest/bind/skin kaynağını, anahtarlama seçili klibi değiştirir.
 UI/UX seçenekleri, kart bağımlılıkları,
 T01–T25 eşlemesi ve kabul fixture'ları [ayrıntılı plandadır](plans/3d-animation-character-plan.md).
 
-**v0.6.0 kod denetimi · `528a68b0`.** Ayrı Rig Setup sekmesi mevcut ve içe
-aktarılan model üzerinde geçici FK/IK/morph denemesi sunuyor. A1 bunları
-Animation içine taşır ve kayıtlı Wire Parameters bağlantılarını korur.
-3D klip, portable ve raster akışı doğrulandı. Kalıcı karakter kaynakları,
-bind/ağırlık düzenleme, karakter bake'i ve Game tüketici yolu açık.
+**İlk v0.6.0 kod denetimi · `528a68b0`.** O tarihte Rig Setup, ithal model
+üzerinde geçici FK/IK/morph denemesi sunuyordu. Sonraki çalışmada
+`85d4f501` ve `78ce2dd5` ile güncel **IK / Rig** ve **Animation** akışları
+uygulandı. İlk kart denetimi başlangıç durumunu gösterir.
 [Kart bazında kod ve test kanıtı](plans/3d-animation-character-plan.md#9-v060-kod-denetimi)
 
 **IK ve skin işlevlerinin 3D'ye genişletilmesi.** V6-A2/A3 mevcut işlevleri
@@ -377,9 +398,9 @@ girişi [teknik kararlarda](plans/3d-animation-character-plan.md#11-a1a2-teknik-
 
 | Faz / sıra | İlerleme teslimi | Bağımlılık ve kapı | Durum |
 | --- | --- | --- | --- |
-| AN-F1 / A0 | Kod/komut/kanal envanteri, teknik kaynak ve sayısal fixture | Q0. V2 teknik kaynak ve tam humanoid fixture. | İlk sayısal profil ve Game paket girişi belirlendi. Tam humanoid fixture bekliyor. |
-| AN-F1 / A1 | Animation görevleri, Rig navigasyonunun kaldırılması, sürümlü kaynak/ortak UI–MCP | A0. Kimlik, revision, Undo ve Apply/Cancel | Animation kabuğu, ortak kayıtlı IK ve yerel iskelet düzenleme çalışır. |
-| AN-F1 / A2–A3 | Humanoid iskelet, FK/iki kemik IK, bind/LBS ve Weight Paint | A1 ve Q1-O temel doğrulaması. Rest/bind ve ağırlık kabulü. | İçe aktarılan 3D IK ve Q1-O yerel bind, LBS, sayısal ağırlık taşındı. Yerel Weight Paint ve kilitler eklendi. Humanoid kabulü bekliyor. |
+| AN-F1 / A0 | Kod/komut/kanal envanteri, teknik kaynak ve sayısal fixture | Q0. V2 teknik kaynak ve humanoid fixture. | İlk sayısal profil ve Game paket girişi belirlendi. Snow A8 fixture'ı aşağıdaki kabulde kayıtlıdır. |
+| AN-F1 / A1 | IK / Rig kurulum görevleri, tüm sahnede Animation ve sürümlü kaynak/ortak UI–MCP | A0. Kimlik, revision, Undo ve Apply/Cancel | Ayrı Rig/Animation alanları, kayıtlı IK ve yerel iskelet düzenleme çalışır. |
+| AN-F1 / A2–A3 | Humanoid iskelet, FK/iki kemik IK, bind/LBS ve Weight Paint | A1 ve Q1-O temel doğrulaması. Rest/bind ve ağırlık kabulü. | İçe aktarılan 3D IK ve Q1-O yerel bind, LBS, sayısal ağırlık taşındı. Yerel Weight Paint ve kilitler eklendi. Sınırlı Snow humanoid profili A8'de doğrulandı. |
 | AN-F1 / A2 · Skeleton araçları | [Loop’tan kemik zinciri ve yerel FK helper](plans/3d-animation-character-plan.md#loop-ile-iskelet-ve-fk-helper) | Yerel ve içe aktarılan GLB mesh’lerinde üç rest kesiti, tek Undo ve ortak FK/LBS. GLB Skin ve morfları korunur. | v0.6.5 A8 kabulüne dahil. |
 | AN-F1 / A4 | Yedi statik yüz kanalı, içe aktarılan kemik/morph bağları, ortak önizleme ve kayıt | A2/A3 ve aynı mesh morph/skin sırası | İlk dilim uygulandı |
 | AN-F1 / A5 | İthal rig poz kaydı, skaler/quaternion klip key’leri ve iki klip geçiş önizlemesi | A4, mutlak seek ve tek kanal yazarı | İlk dilim uygulandı |
@@ -395,7 +416,17 @@ navigasyon ve dağıtım v0.9.0 kapsamındadır. v0.6.5 A8,
 AN-F2/F3 kapalıyken Character Package’ın çevrimdışı doğrulanmasını,
 düzenlenebilir kaynağın açılmasını ve bake kare çizimini sınar.
 
-3D sahne kanalları, materyal, modifier ve rig için [3D Wire Parameters planı](plans/3d-wire-parameters-plan.md) ayrı kabul adımları tanımlar.
+### 3.1.2. Planlanan 3D genişlemeleri
+
+| Alan | Sonraki teslim | Kabul kapısı |
+| --- | --- | --- |
+| Rig / Pose ve Wire | Aynı karede **IK → ölçüm → maskeli Poz Öğret** ve kontrol panosu. Ardından parça paleti, rol/soket, otomatik eklem önerisi, elle düzeltme, ayna, kılavuzdan kontrol üretme, poz koruyan IK/FK, yüz panosu ve uzun zincir çözücüleri. | Kavrayan el ve bardak, iki farklı modele aynı el parçası, sekiz bağımsız kol ve dokuzuncu kol ekleme. [Modüler Rig kabul sırası](plans/3d-modular-rig-plan.md#teslim-sırası-ve-kabul) |
+| 3D kanal kapsamı | Sahne Wire kataloğunu materyal/graph, modifier, rig ve çözücü girişleriyle genişlet. Tür, birim, yazma sahibi, kaydet/aç, Undo, Timeline ve değerlendirme sırası her kanal için doğrulanır. State Machine, MCP, SceneAPI ve Player yetenekleri ilgili kabul adımında açılır. | Tek yazar, eski Skeleton kaydı, ters sırada değerlendirme ve kararlı adresler. [Wire teslim sırası](plans/3d-wire-parameters-plan.md#teslim-sırası) |
+| Object Align ve Snap | Ayrı **Align** komutuyla nesne pivotu veya merkezi üzerinden eksen/düzlem hizalama. Yüz normali ve ithal düğüm hizalaması sahiplik ve koordinat uzayı doğrulandıktan sonra açılır. | Native ve ithal fixture, seçim ve hedef eksen kontrolü, tek Undo ve kaydet/aç. [İlk Snap profili](../../src/lib/model3d/modeling/object-tools/README.md#obj-snap-3d-001-uygulaması) |
+| İçe aktarılan doku örnekleyicisi | Dönüşümlü glTF örnekleyicilerin düzenlenebilir kopyasında UV seti, offset, rotation, repeat ve wrap davranışını koru. | Aynı sahnede UV Layout, Image Editor, viewport ve desteklenen GLB çıktısının görünüm eşliği. Şimdiki düzenleme desteği kayıpsız temsil edilebilen kaynaklara bağlıdır. [Image Editor bağlantısı](image-editor.md) |
+| Node yerleşimi | Mevcut Auto Layout'ı port sırası, uzun bağlantılar, sabit kartlar ve yoğun grafikler için iyileştir. | Sabit Output ve bağlantısız kart sırası korunur. Aynı girdi aynı konumları verir. Kesişim ve kart çakışması temsilî Material/Particle/State Machine grafikleriyle ölçülür. |
+| Kamera ve Render optiği | Hedeften veya bağımsız netleme mesafesi, key'li odak geçişi, f-stop ve DOF, ardından pozlama/ISO/enstantane ve lens kaydırma. Kamera içinden yapılan hareketler ve görüntüyü inceleme hareketleri kendi kaynak profillerine bağlanır. Shot kesmeleri Render sekansı içinde izlenir. | İki odak düzlemi, değişmeyen kadraj, viewport ve final renderer yetenekleri, eski kamera kaynaklarının aynı görüntüsü. Yeni alanların Timeline/Wire ve çıktı destek profili kendi kabulünü alır. |
+| Mekanik rig, yol ve zemin | Aynı parçalarla teker, piston ve süspansiyon. İlk profil kinematik yol takibi, statik zemin sorgusu ve teker başına temas. Yay-sönüm, lastik/çarpışma ve dinamik bake sonraki simülasyon diliminde. | Yol uzunluğu/dönüş sayısı, tek teker tümseği, geri/ileri gezinme eşliği ve desteklenen bake. [Mekanik ve zemin planı](plans/3d-modular-rig-plan.md#mekanik-parçalar-yol-ve-temas) |
 
 ### 3.2. İleri compositing ve kamera çözümü sınırları
 
@@ -490,7 +521,7 @@ bake manifest'i ve exporter hedefleri [3D entegrasyon mimarisindedir](multi-mode
 
 | İşlem | Değiştirilen kaynak | Erişim |
 | --- | --- | --- |
-| Mesh, modifier, UV, texture, materyal, rig rest/bind ve ağırlık | 3D varlık kaynağı. Paylaşılan düzenleme açık seçilir. Make Unique hedefe özel kaynak oluşturur. | Kutulu/bağımsız 3D: mesh/yüzey kendi görevlerinde; rig rest/bind ve ağırlık Animation → İskelet/Ağırlık içinde. |
+| Mesh, modifier, UV, texture, materyal, rig rest/bind ve ağırlık | 3D varlık kaynağı. Paylaşılan düzenleme açık seçilir. Make Unique hedefe özel kaynak oluşturur. | Mesh/yüzey kendi çalışma alanlarında. Rest/bind, ağırlık ve poz denemesi **IK / Rig** altında. |
 | Poz denemesi ve klip düzenleme | Önizleme geçici poz taşır. Açık Set Key veya klip düzenlemesi seçilen hareket kaynağını değiştirir. Mevcut kutu içi özel 3D klipler içerik belgesinde kalır. | Kutulu ve bağımsız 3D Animation alanı. Render'dan bir 3D kaynak klibi düzenlenirken sahip ve hedef klip görünür. |
 | Shot, klip instance hızı/trim/döngü, film kamerası ve final işi | Render sekansı, klip instance zaman eşlemesi, shot override ve render manifesti. | Render Timeline, Camera/Shot ve Render Queue. |
 | 3D sahne kamerası, ışık, inceleme kamerası | Sahne kamerası ve ışık 3D belgeye yazılır. İnceleme kamerası yalnız viewport oturumuna aittir. | 3D detay veya 3D Mode. Render shot kamerası, varlık kamerasını açık referansla kullanabilir. |
