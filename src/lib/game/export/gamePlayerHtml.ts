@@ -16,7 +16,7 @@ h1,p{margin:0}h1{font-size:1.2rem}canvas{display:block;width:100%;max-height:68v
 canvas[data-game-display]{height:68vh;object-fit:fill}
 #viewport-frame{position:relative}
 #ui-screen-controls{position:absolute;inset:0;pointer-events:none}
-#ui-screen-controls[data-game-ui-controls=pause]{pointer-events:auto}
+#ui-screen-controls[data-game-ui-controls=pause],#ui-screen-controls[data-game-ui-controls=main-menu]{pointer-events:auto}
 #ui-screen-controls>button{position:absolute;min-height:0;min-width:0;padding:0;border:0;border-radius:0;background:transparent;pointer-events:auto;touch-action:manipulation}
 #ui-screen-controls>button:focus-visible{outline-offset:-2px}
 .screen-reader-only{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}

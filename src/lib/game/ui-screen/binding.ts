@@ -2,9 +2,11 @@ import type { SceneParameter, SceneParameterValue } from '../../types'
 import { gameHudHealth, gameHudHealthDisplay } from '../hud/gameHudPresentation'
 import type { GameFrame } from '../runtime/GameSession'
 import { isGameSourceName } from '../sourceValidation'
+import type { EntityDefinition } from '../types'
 import { describeGameUiScreenButtonIssue, resolveGameUiScreenButtons } from './interaction'
 import { GAME_UI_SCREEN_ROLES, type GameHudCompositionLink, type GameUiScreenElement, type GameUiScreenParameterBinding,
   type GameUiScreenRole, type GameUiScreenV1 } from './types'
+import { resolveGameUiScreenVisualLink } from './visualLink'
 
 /** A linked 2D source contributes the parameter identities visible in its
  * retained revision. The caller owns the rest of the source and its lifetime. */
@@ -33,10 +35,16 @@ export function gameUiScreenParameterCandidates(source?: GameUiScreenComposition
 /** Report one linked layer's missing source or stale target, including all
  * stable identities so the same message can locate the edit and build issue. */
 export function describeGameUiScreenElementIssue(screenId: string, element: GameUiScreenElement,
-  compositions: ReadonlyMap<string, GameUiScreenCompositionSource>): string | undefined {
-  if (element.kind !== 'composition') return
-  return describeGameUiScreenCompositionIssue(`UI Screen ${screenId} · Layer ${element.id}`, element,
-    compositions.get(element.compositionId))
+  compositions: ReadonlyMap<string, GameUiScreenCompositionSource>, definitions?: readonly EntityDefinition[]): string | undefined {
+  const location = `UI Screen ${screenId} · Layer ${element.id}`
+  try {
+    const link = resolveGameUiScreenVisualLink(element, definitions)
+    if (link) return describeGameUiScreenCompositionIssue(location, element.kind === 'composition' ? element : link,
+      compositions.get(link.compositionId))
+  } catch (error) {
+    if (!(error instanceof Error)) throw error
+    return `${location}: ${error.message}`
+  }
 }
 
 /** Resolve optional normalized parameter input against the retained 2D source
@@ -53,10 +61,11 @@ export function describeGameUiScreenCompositionIssue(location: string, link: Gam
 /** Report the first unresolved source link in serialized layer order. The
  * per-layer variant lets the Inspector highlight an individual target. */
 export function describeGameUiScreenIssue(screen: GameUiScreenV1,
-  compositions: ReadonlyMap<string, GameUiScreenCompositionSource>): string | undefined {
+  compositions: ReadonlyMap<string, GameUiScreenCompositionSource>, definitions?: readonly EntityDefinition[]): string | undefined {
   for (const element of screen.elements) {
-    const issue = element.kind === 'button' ? describeGameUiScreenButtonIssue(screen.id, screen.role, element)
-      : describeGameUiScreenElementIssue(screen.id, element, compositions)
+    if (element.kind === 'button' && !element.visible) continue
+    const issue = (element.kind === 'button' && describeGameUiScreenButtonIssue(screen.id, screen.role, element))
+      || describeGameUiScreenElementIssue(screen.id, element, compositions, definitions)
     if (issue) return issue
   }
 }
@@ -74,42 +83,61 @@ export function requireGameUiScreenRole(id: string, screens: readonly GameUiScre
 /** Validate an optional screen against the pinned Game and composition
  * records for Play and Build. No reference is repaired or mutated. */
 export function resolveGameUiScreenForRun(hudScreenId: string | undefined, screens: readonly GameUiScreenV1[] | undefined,
-  compositions: ReadonlyMap<string, GameUiScreenCompositionSource>): GameUiScreenV1 | undefined {
-  return resolveGameAssignedScreen(hudScreenId, screens, compositions, 'hud')
+  compositions: ReadonlyMap<string, GameUiScreenCompositionSource>, definitions?: readonly EntityDefinition[]): GameUiScreenV1 | undefined {
+  return resolveGameAssignedScreen(hudScreenId, screens, compositions, 'hud', definitions)
 }
 
 /** Validate the assigned Pause screen and its Resume control at its authored
  * size before preparing a world. Device cropping is tested again by the host. */
 export function resolveGamePauseScreenForRun(pauseScreenId: string | undefined, screens: readonly GameUiScreenV1[] | undefined,
-  compositions: ReadonlyMap<string, GameUiScreenCompositionSource>): GameUiScreenV1 | undefined {
-  const screen = resolveGameAssignedScreen(pauseScreenId, screens, compositions, 'pause')
+  compositions: ReadonlyMap<string, GameUiScreenCompositionSource>, definitions?: readonly EntityDefinition[]): GameUiScreenV1 | undefined {
+  const screen = resolveGameAssignedScreen(pauseScreenId, screens, compositions, 'pause', definitions)
   if (screen && !resolveGameUiScreenButtons(screen).some(({ element }) => element.action === 'resume')) {
     throw new Error(`UI Screen ${screen.id}: Add a visible Resume button inside the Pause screen.`)
   }
   return screen
 }
 
+/** Require an on-screen Start action so a first-time player can launch even
+ * when the checkpoint backend reports no available Continue route. */
+export function resolveGameMainMenuScreenForRun(mainMenuScreenId: string | undefined, screens: readonly GameUiScreenV1[] | undefined,
+  compositions: ReadonlyMap<string, GameUiScreenCompositionSource>, definitions?: readonly EntityDefinition[]): GameUiScreenV1 | undefined {
+  const screen = resolveGameAssignedScreen(mainMenuScreenId, screens, compositions, 'main-menu', definitions)
+  if (screen && !resolveGameUiScreenButtons(screen).some(({ element }) => element.action === 'startGame')) {
+    throw new Error(`UI Screen ${screen.id}: Add a visible Start Game button inside the Main Menu screen.`)
+  }
+  return screen
+}
+
 /** Share role and layer validation between the assigned screen routes. */
 function resolveGameAssignedScreen(id: string | undefined, screens: readonly GameUiScreenV1[] | undefined,
-  compositions: ReadonlyMap<string, GameUiScreenCompositionSource>, role: GameUiScreenRole): GameUiScreenV1 | undefined {
+  compositions: ReadonlyMap<string, GameUiScreenCompositionSource>, role: GameUiScreenRole,
+  definitions?: readonly EntityDefinition[]): GameUiScreenV1 | undefined {
   if (id === undefined) return
   const screen = requireGameUiScreenRole(id, screens, role)
-  const issue = describeGameUiScreenIssue(screen, compositions)
+  const issue = describeGameUiScreenIssue(screen, compositions, definitions)
   if (issue) throw new Error(issue)
   return screen
 }
 
 /** Describe the same admission failure without throwing in editor feedback. */
 export function describeGameHudScreenIssue(hudScreenId: string | undefined, screens: readonly GameUiScreenV1[] | undefined,
-  compositions: ReadonlyMap<string, GameUiScreenCompositionSource>): string | undefined {
-  try { resolveGameUiScreenForRun(hudScreenId, screens, compositions) }
+  compositions: ReadonlyMap<string, GameUiScreenCompositionSource>, definitions?: readonly EntityDefinition[]): string | undefined {
+  try { resolveGameUiScreenForRun(hudScreenId, screens, compositions, definitions) }
   catch (error) { if (error instanceof Error) return error.message; throw error }
 }
 
 /** Return the same Pause-link failure to Game Settings without throwing. */
 export function describeGamePauseScreenIssue(pauseScreenId: string | undefined, screens: readonly GameUiScreenV1[] | undefined,
-  compositions: ReadonlyMap<string, GameUiScreenCompositionSource>): string | undefined {
-  try { resolveGamePauseScreenForRun(pauseScreenId, screens, compositions) }
+  compositions: ReadonlyMap<string, GameUiScreenCompositionSource>, definitions?: readonly EntityDefinition[]): string | undefined {
+  try { resolveGamePauseScreenForRun(pauseScreenId, screens, compositions, definitions) }
+  catch (error) { if (error instanceof Error) return error.message; throw error }
+}
+
+/** Expose the Main Menu's Play diagnostics in Startup & Flow before launching. */
+export function describeGameMainMenuScreenIssue(mainMenuScreenId: string | undefined, screens: readonly GameUiScreenV1[] | undefined,
+  compositions: ReadonlyMap<string, GameUiScreenCompositionSource>, definitions?: readonly EntityDefinition[]): string | undefined {
+  try { resolveGameMainMenuScreenForRun(mainMenuScreenId, screens, compositions, definitions) }
   catch (error) { if (error instanceof Error) return error.message; throw error }
 }
 

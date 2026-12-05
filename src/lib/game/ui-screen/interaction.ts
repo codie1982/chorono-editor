@@ -1,11 +1,11 @@
 import type { PathBounds } from '../../geometry/computePathBounds'
 import { visibleGameDesignBounds, type GameDisplaySize } from '../render/gameDisplayTransform'
 import { resolveGameUiScreenLayout } from './layout'
-import type { GameUiScreenAction, GameUiScreenButton, GameUiScreenRole, GameUiScreenV1 } from './types'
+import type { GameUiScreenAction, GameUiScreenActionAvailability, GameUiScreenButton, GameUiScreenRole, GameUiScreenV1 } from './types'
 
 const actionsByRole: Readonly<Record<GameUiScreenRole, readonly GameUiScreenAction[]>> = {
   hud: ['pause'],
-  'main-menu': [],
+  'main-menu': ['startGame', 'continueGame'],
   pause: ['resume'],
   result: [],
 }
@@ -13,6 +13,12 @@ const actionsByRole: Readonly<Record<GameUiScreenRole, readonly GameUiScreenActi
 /** List the production actions available to one screen role. */
 export function gameUiScreenActionsForRole(role: GameUiScreenRole): readonly GameUiScreenAction[] {
   return actionsByRole[role]
+}
+
+/** Pending validation and a missing checkpoint both disable Continue. A
+ * launch in progress locks every action until the host publishes its result. */
+export function gameUiScreenActionEnabled(action: GameUiScreenAction, availability?: GameUiScreenActionAvailability): boolean {
+  return !availability?.busy && (action !== 'continueGame' || availability?.canContinue === true)
 }
 
 /** Use an author's accessibility label or the same text painted by the button. */

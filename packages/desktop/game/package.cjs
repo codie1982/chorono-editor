@@ -26,6 +26,7 @@ const BEHAVIOR_PROFILES = new Map([
   [19, { programVersion: 2, registryVersion: 5, abiVersion: 2 }],
   [20, { programVersion: 2, registryVersion: 6, abiVersion: 2 }],
   [21, { programVersion: 2, registryVersion: 7, abiVersion: 2 }],
+  [22, { programVersion: 2, registryVersion: 7, abiVersion: 2 }],
 ])
 const FILES = Object.freeze({
   'index.html': { type: 'text/html', maxBytes: 64 * 1024 },

@@ -130,7 +130,7 @@ it('binds authored layers by stable identity and samples health without recordin
     choose('Text content source', 'player.health')
     act(() => button('Add Shape').props.onClick())
     choose('Shape fill source', 'player.health.ratio')
-    act(() => button('Add 2D Source').props.onClick())
+    act(() => button('Add 2D Source').props.onClick({ currentTarget: { focus: vi.fn() } }))
     choose('2D composition', 'artwork')
     act(() => button('Add Layer').props.onClick())
     expect(select('Target parameter').findAllByType('option').map(option => option.props.value)).toEqual(['', 'opacity'])

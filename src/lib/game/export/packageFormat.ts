@@ -3,8 +3,8 @@ import type { GAME_BEHAVIOR_PROGRAM_VERSION, GAME_BEHAVIOR_REGISTRY_VERSION, Gam
 import type { GAME_BEHAVIOR_WASM_ABI } from '../behavior/wasm/engine'
 import type { GameProjectSourceV1 } from '../types'
 
-/** Player 21 adds reusable Setup Flow assets and typed parameter data pins. */
-export const GAME_PLAYER_VERSION = 21
+/** Player 22 adds authored Main Menu controls, linked 2D artwork and checkpoints. */
+export const GAME_PLAYER_VERSION = 22
 export const GAME_PACKAGE_BYTES = 48 * 1024 ** 2
 export const GAME_PACKAGE_VISUAL_LIMIT = 128
 

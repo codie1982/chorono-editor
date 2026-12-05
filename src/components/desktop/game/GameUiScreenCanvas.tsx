@@ -2,8 +2,10 @@
 
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { sampleGameUiComposition } from '@/lib/game/render/gameUiComposition'
+import { resolveGameUiScreenArtwork } from '@/lib/game/render/gameUiScreenArtwork'
 import { gameUiScreenCanvasPixels } from '@/lib/game/render/GameUiScreenPainter'
 import { GAME_DISPLAY_PRESETS } from '@/lib/game/setup/gameSettings'
+import type { EntityDefinition } from '@/lib/game/types'
 import {
   gameUiScreenFill, gameUiScreenParameterCandidates, gameUiScreenParameterValues, gameUiScreenText, resolveGameUiScreenLayout,
   sampleGameUiScreenHealth, type GameUiScreenElement, type GameUiScreenV1, type GameUiScreenValues,
@@ -23,17 +25,21 @@ const previewDevices = [
 export type GameUiScreenPreview = 'design' | typeof previewDevices[number]['id']
 const DEFAULT_PREVIEW_HEALTH = 85
 const EMPTY_COMPOSITIONS: ReadonlyMap<string, ChronoScene> = new Map()
+const EMPTY_DEFINITIONS: readonly EntityDefinition[] = []
+type ScreenArtwork = NonNullable<ReturnType<typeof resolveGameUiScreenArtwork>>
 
 /** Check the same composition limits as Play before mounting a native canvas.
  * Keep valid layers in paint order and diagnose the unavailable layer locally. */
-function resolvePreviewArtwork(screen: GameUiScreenV1, sources: ReadonlyMap<string, ChronoScene>) {
-  const artwork = new Map<string, ChronoScene | string>()
+function resolvePreviewArtwork(screen: GameUiScreenV1, sources: ReadonlyMap<string, ChronoScene>, definitions: readonly EntityDefinition[]) {
+  const artwork = new Map<string, ScreenArtwork | string>()
   let pixels = 0
   for (const element of screen.elements) {
-    if (!element.visible || element.kind !== 'composition') continue
+    if (!element.visible || (element.kind !== 'composition' && !(element.kind === 'button' && element.visualDefinitionId))) continue
     try {
-      pixels = gameUiScreenCanvasPixels({ ...screen, elements: [element] }, sources, pixels)
-      artwork.set(element.id, sources.get(element.compositionId)!)
+      const visual = resolveGameUiScreenArtwork(element, sources, definitions)
+      if (!visual) continue
+      pixels = gameUiScreenCanvasPixels({ ...screen, elements: [element] }, sources, pixels, definitions)
+      artwork.set(element.id, visual)
     } catch (error) {
       artwork.set(element.id, error instanceof Error ? error.message : String(error))
     }
@@ -48,9 +54,11 @@ function relativeBox(box: { x: number; y: number; width: number; height: number 
 }
 
 /** Display authored layers through the shared design-to-device transform, with editor-only selection and guide overlays. */
-export function GameUiScreenCanvas({ screen, compositionSources = EMPTY_COMPOSITIONS, selected, preview, guides, onPreview, onGuides, onSelect }: {
+export function GameUiScreenCanvas({ screen, compositionSources = EMPTY_COMPOSITIONS, definitions = EMPTY_DEFINITIONS,
+  selected, preview, guides, onPreview, onGuides, onSelect }: {
   screen: GameUiScreenV1
   compositionSources?: ReadonlyMap<string, ChronoScene>
+  definitions?: readonly EntityDefinition[]
   selected?: string
   preview: GameUiScreenPreview
   guides: boolean
@@ -64,7 +72,7 @@ export function GameUiScreenCanvas({ screen, compositionSources = EMPTY_COMPOSIT
   const [timeMs, setTimeMs] = useState(0)
   const [testData, setTestData] = useState(false)
   const [health, setHealth] = useState(DEFAULT_PREVIEW_HEALTH)
-  const artwork = useMemo(() => resolvePreviewArtwork(screen, compositionSources), [screen, compositionSources])
+  const artwork = useMemo(() => resolvePreviewArtwork(screen, compositionSources, definitions), [screen, compositionSources, definitions])
   const hasBindings = screen.elements.some(element => element.kind === 'text' ? element.textBinding
     : element.kind === 'shape' ? element.fillBinding : element.kind === 'composition' && element.parameterBinding)
   const hasAnimatedSource = Array.from(artwork.values()).some(entry => typeof entry !== 'string')
@@ -123,13 +131,14 @@ export function GameUiScreenCanvas({ screen, compositionSources = EMPTY_COMPOSIT
           {layout.elements.filter(({ element }) => element.visible).map(({ element, bounds }) => <button type="button"
             key={element.id} data-game-ui-screen-element={element.id} data-selected={designMode && selected === element.id}
             className={styles.canvasLayer} style={{ ...relativeBox(bounds, design),
-              backgroundColor: element.kind === 'button' ? element.color : undefined }} tabIndex={-1}
+              backgroundColor: element.kind === 'button' && !element.visualDefinitionId ? element.color : undefined }} tabIndex={-1}
             aria-label={`Select ${element.name} on canvas`} onClick={event => { event.stopPropagation(); onSelect(element.id) }}>
-            {element.kind === 'shape'
-              ? <GameUiScreenShape element={element} values={values} />
-              : element.kind === 'composition'
-                ? <LinkedCompositionPreview element={element} artwork={artwork.get(element.id)} values={values} timeMs={timeMs} />
-                : <span className={styles.displayText} data-button-label={element.kind === 'button'} style={{
+            {element.kind === 'shape' && <GameUiScreenShape element={element} values={values} />}
+            {(element.kind === 'composition' || (element.kind === 'button' && element.visualDefinitionId)) &&
+              <LinkedArtworkPreview element={element} artwork={artwork.get(element.id)} values={values} timeMs={timeMs} />}
+            {(element.kind === 'text' || (element.kind === 'button' && element.text)) &&
+              <span className={styles.displayText} data-button-label={element.kind === 'button'}
+                data-button-artwork={element.kind === 'button' && !!element.visualDefinitionId} style={{
                 color: element.kind === 'button' ? element.textColor : element.color,
                 fontSize: `${element.fontSize * scaleY * 100 / artboard.width}cqw`,
                 // Keep the line width in authored pixels when Stretch scales each axis differently.
@@ -161,20 +170,27 @@ function GameUiScreenShape({ element, values }: {
   </span>
 }
 
-/** Sample an intact linked revision through the ordinary 2D composition view.
- * Missing or incompatible bindings remain on the source's authored defaults. */
-function LinkedCompositionPreview({ element, artwork, values, timeMs }: {
-  element: Extract<GameUiScreenElement, { kind: 'composition' }>
-  artwork?: ChronoScene | string
+/** Sample the same pinned source and crop as Play through the existing
+ * 2D composition renderer. Positions stay in source-canvas pixels until the
+ * crop is mapped to the button's independently authored hit region. */
+function LinkedArtworkPreview({ element, artwork, values, timeMs }: {
+  element: Extract<GameUiScreenElement, { kind: 'composition' | 'button' }>
+  artwork?: ScreenArtwork | string
   values: GameUiScreenValues
   timeMs: number
 }) {
-  const source = typeof artwork === 'string' ? undefined : artwork
-  const parameterValues = useMemo(() => gameUiScreenParameterCandidates(source).some(parameter => parameter.id === element.parameterBinding?.parameterId)
+  const visual = typeof artwork === 'string' ? undefined : artwork
+  const source = visual?.scene
+  const parameterValues = useMemo(() => element.kind === 'composition' &&
+    gameUiScreenParameterCandidates(source).some(parameter => parameter.id === element.parameterBinding?.parameterId)
     ? gameUiScreenParameterValues(element, values) : undefined, [source, values, element])
   const sample = useMemo(() => source ? sampleGameUiComposition(source, timeMs, parameterValues) : undefined,
     [source, timeMs, parameterValues])
-  return source && sample
-    ? <GameCompositionView scene={source} timeMs={timeMs} sample={sample} />
-    : <span className={styles.missingSource} title={typeof artwork === 'string' ? artwork : undefined}>2D preview unavailable</span>
+  if (!source || !sample) return <span className={styles.missingSource}
+    title={typeof artwork === 'string' ? artwork : undefined}>2D preview unavailable</span>
+  const crop = visual?.crop
+  const drawing = <GameCompositionView scene={source} timeMs={timeMs} sample={sample} />
+  return crop ? <span className={styles.croppedArtwork} style={relativeBox({
+    x: -crop.x, y: -crop.y, width: source.composition.width, height: source.composition.height,
+  }, crop)}>{drawing}</span> : drawing
 }

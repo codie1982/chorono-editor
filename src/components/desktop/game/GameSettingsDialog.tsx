@@ -11,9 +11,9 @@ import {
   DEFAULT_GAME_SETTINGS, GAME_TEMPLATE_LABELS, gameDisplayIssue, gameNameIssue, gameSettingsFor, gameVersionIssue, type GameSettingsDraft,
 } from '@/lib/game/setup/gameSettings'
 import { GAME_STEP_HZ } from '@/lib/game/runtime/GameClock'
-import type { GameDefinition, Level, SceneEntity } from '@/lib/game/types'
+import type { EntityDefinition, GameDefinition, Level, SceneEntity } from '@/lib/game/types'
 import {
-  describeGameHudCompositionIssue, describeGameHudScreenIssue, describeGamePauseScreenIssue, gameUiScreenParameterCandidates,
+  describeGameHudCompositionIssue, describeGameHudScreenIssue, describeGameMainMenuScreenIssue, describeGamePauseScreenIssue, gameUiScreenParameterCandidates,
   type GameHudCompositionSource, type GameUiScreenV1,
 } from '@/lib/game/ui-screen'
 import { GameCameraSettings } from './GameCameraSettings'
@@ -30,7 +30,7 @@ import styles from './gameSetup.module.css'
 const sections = [
   { id: 'general', label: 'General', keywords: 'project name version identity template build number language default level profile 2d 2.5d isometric ' +
     GAME_METADATA_TEXT_FIELDS.map(field => field.label.toLowerCase()).join(' ') },
-  { id: 'startup', label: 'Startup & Flow', keywords: 'entryflow entry level editor runtime opening scene game play load node' },
+  { id: 'startup', label: 'Startup & Flow', keywords: 'entryflow entry level editor runtime opening scene game play load node main menu start continue checkpoint' },
   { id: 'gameplay', label: 'Gameplay', keywords: 'hud health pause resume screen ui safe area insets anchors label margin preview link 2d motion graphics composition' },
   { id: 'display', label: 'Display & Window', keywords: 'resolution screen width height pixel portrait landscape square scaling mode aspect 9:16 16:9 1:1 4:3 21:9 fit fill stretch integer' },
   { id: 'camera', label: 'Camera', keywords: 'camera2d orthographic game frame center world coverage inspector follow target dead zone smoothing bounds camera zone' },
@@ -58,7 +58,7 @@ function searchSections(query: string) {
 /** Search and edit the current Game definition. Apply uses the project's
  * command owner. Save follows Apply with the owner's normal project save. */
 export function GameSettingsDialog({ game, levels, activeLevel, cameraActors, hudCompositions, renderHudComposition,
-  uiScreens, uiScreenSources = EMPTY_HUD_SOURCES, onOpenUiScreen,
+  uiScreens, uiScreenSources = EMPTY_HUD_SOURCES, uiDefinitions, onOpenUiScreen,
   editorStartupLevelId, onApply, onSave, onClose, onPlayFlow, onOpenCamera, onOpenHudComposition }: {
   game: GameDefinition
   levels: readonly Level[]
@@ -68,6 +68,7 @@ export function GameSettingsDialog({ game, levels, activeLevel, cameraActors, hu
   renderHudComposition?: GameVisualRenderer
   uiScreens?: readonly GameUiScreenV1[]
   uiScreenSources?: ReadonlyMap<string, GameHudCompositionSource>
+  uiDefinitions?: readonly EntityDefinition[]
   onOpenUiScreen?(id: string, opener: HTMLButtonElement): void
   editorStartupLevelId?: string
   onApply(draft: GameSettingsDraft, editorStartupLevelId?: string): boolean | void
@@ -94,6 +95,8 @@ export function GameSettingsDialog({ game, levels, activeLevel, cameraActors, hu
   const rememberedHud = useRef(draft.settings.hud)
   const hudScreens = uiScreens?.filter(screen => screen.role === 'hud') ?? []
   const pauseScreens = uiScreens?.filter(screen => screen.role === 'pause') ?? []
+  const mainMenuScreens = uiScreens?.filter(screen => screen.role === 'main-menu') ?? []
+  const mainMenuScreenId = draft.settings.mainMenuScreenId
   const hudScreenId = draft.settings.hudScreenId
   const hudComposition = draft.settings.hudComposition
   const hudSource = hudComposition && uiScreenSources.get(hudComposition.compositionId)
@@ -104,13 +107,14 @@ export function GameSettingsDialog({ game, levels, activeLevel, cameraActors, hu
   const selectedHudScreen = uiScreens?.find(screen => screen.id === hudScreenId)
   const selectedPauseScreen = uiScreens?.find(screen => screen.id === pauseScreenId)
   const hasHudPicker = !!hudComposition || directChoices.length > 0 || hudScreenId !== undefined || hudScreens.length > 0
-  const hudScreenIssue = hudComposition ? undefined : describeGameHudScreenIssue(hudScreenId, uiScreens, uiScreenSources)
+  const hudScreenIssue = hudComposition ? undefined : describeGameHudScreenIssue(hudScreenId, uiScreens, uiScreenSources, uiDefinitions)
   const directHudIssue = describeGameHudCompositionIssue(hudComposition, uiScreenSources)
   const boundParameter = hudComposition?.parameterBinding?.parameterId
   const hudParameters = gameUiScreenParameterCandidates(hudSource)
   const parameterUnavailable = !!hudSource && boundParameter !== undefined && !hudParameters.some(parameter => parameter.id === boundParameter)
   const hudPickerIssue = parameterUnavailable ? undefined : directHudIssue ?? hudScreenIssue
-  const pauseScreenIssue = describeGamePauseScreenIssue(pauseScreenId, uiScreens, uiScreenSources)
+  const pauseScreenIssue = describeGamePauseScreenIssue(pauseScreenId, uiScreens, uiScreenSources, uiDefinitions)
+  const mainMenuIssue = describeGameMainMenuScreenIssue(mainMenuScreenId, uiScreens, uiScreenSources, uiDefinitions)
   const matches = searchSections(query)
   const shown = matches.find(item => item.id === section) ?? matches[0]
   const available = levels.filter(level => game.levelIds.includes(level.id))
@@ -222,6 +226,10 @@ export function GameSettingsDialog({ game, levels, activeLevel, cameraActors, hu
       report('gameplay', pauseScreenIssue)
       return false
     }
+    if (mainMenuIssue && mainMenuScreenId !== game.settings?.mainMenuScreenId) {
+      report('startup', mainMenuIssue)
+      return false
+    }
     const invalidCalibration = form.querySelector<HTMLElement>('[data-game-input-settings] [aria-invalid="true"]')
     if (invalidCalibration) {
       report('input', 'Correct the highlighted calibration setting before applying.')
@@ -331,9 +339,18 @@ export function GameSettingsDialog({ game, levels, activeLevel, cameraActors, hu
           </section>
           <section className={styles.fields} aria-label="Startup & Flow" hidden={shown?.id !== 'startup'}>
             <h3>Startup &amp; Flow</h3>
+            <GameUiScreenSettingsField label="Main Menu screen" region="Game Main Menu selection"
+              value={mainMenuScreenId ?? ''} sourceId={mainMenuScreenId} alternatives={[[ '', 'Default startup' ]]} screens={mainMenuScreens}
+              openLabel="Open Main Menu" openScreen={mainMenuScreens.find(screen => screen.id === mainMenuScreenId)} onOpen={onOpenUiScreen}
+              onChange={value => {
+                if (!value || mainMenuScreens.some(screen => screen.id === value)) {
+                  edit({ settings: { ...draft.settings, mainMenuScreenId: value || undefined } })
+                }
+              }} issue={mainMenuIssue} showIssue={error !== mainMenuIssue} dirty={dirty} saving={saving} />
             <GameEntryFlowFields levels={available} editorLevelId={editorLevelId} entryLevelId={draft.entryLevelId}
-              entryFlow={draft.entryFlow} savedFlow={game.entryFlow} onEntryLevelChange={editEntryLevel}
-              onEditorLevelChange={id => { setEditorLevelId(id); edit() }} onPlayFlow={saving ? undefined : onPlayFlow}
+              entryFlow={draft.entryFlow} savedFlow={game.entryFlow} mainMenu={mainMenuScreens.find(screen => screen.id === mainMenuScreenId)}
+              onEntryLevelChange={editEntryLevel}
+              onEditorLevelChange={id => { setEditorLevelId(id); edit() }} onPlayFlow={saving || mainMenuIssue ? undefined : onPlayFlow}
               navigationBlocked={dirty} />
             {fieldError('startup')}
           </section>

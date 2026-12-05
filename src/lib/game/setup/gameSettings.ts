@@ -56,6 +56,8 @@ export interface GameSettings {
   readonly hudComposition?: GameHudCompositionLink
   /** Stable project-owned Pause UI Screen ID for the modal transport. */
   readonly pauseScreenId?: string
+  /** Stable project-owned UI Screen ID presented before the Runtime Entry. */
+  readonly mainMenuScreenId?: string
   /** Legacy persisted key read during workspace migration. */
   readonly editorStartupLevelId?: string
   readonly metadata?: GameMetadata
@@ -182,6 +184,7 @@ export function assertGameSettings(input: unknown): asserts input is GameSetting
     }
   }
   if (settings.pauseScreenId !== undefined && !isGameSourceId(settings.pauseScreenId)) throw new Error('Invalid Pause Screen identity.')
+  if (settings.mainMenuScreenId !== undefined && !isGameSourceId(settings.mainMenuScreenId)) throw new Error('Invalid Main Menu Screen identity.')
   const issue = gameVersionIssue(settings.version) ?? gameDisplayIssue(settings.display) ?? gameMetadataIssue(settings.metadata)?.message
   if (issue) throw new Error(issue)
   if (settings.editorStartupLevelId !== undefined
@@ -249,8 +252,10 @@ export function applyGameSettings(source: GameProjectSourceV1, gameId: string, d
   const hudScreenId = Object.hasOwn(draft.settings, 'hudScreenId') ? draft.settings.hudScreenId : settings.hudScreenId
   const hudComposition = Object.hasOwn(draft.settings, 'hudComposition') ? draft.settings.hudComposition : settings.hudComposition
   const pauseScreenId = Object.hasOwn(draft.settings, 'pauseScreenId') ? draft.settings.pauseScreenId : settings.pauseScreenId
+  const mainMenuScreenId = Object.hasOwn(draft.settings, 'mainMenuScreenId') ? draft.settings.mainMenuScreenId : settings.mainMenuScreenId
   if (hudScreenId !== undefined && hudScreenId !== settings.hudScreenId) requireGameUiScreenRole(hudScreenId, source.uiScreens, 'hud')
   if (pauseScreenId !== undefined && pauseScreenId !== settings.pauseScreenId) requireGameUiScreenRole(pauseScreenId, source.uiScreens, 'pause')
+  if (mainMenuScreenId !== undefined && mainMenuScreenId !== settings.mainMenuScreenId) requireGameUiScreenRole(mainMenuScreenId, source.uiScreens, 'main-menu')
   let levels = source.levels
   if (draft.levelPhysics) {
     const owner = available.find(level => level.id === draft.levelPhysics?.levelId)
@@ -277,6 +282,7 @@ export function applyGameSettings(source: GameProjectSourceV1, gameId: string, d
     && settings.hudScreenId === hudScreenId
     && sameGameHudComposition(settings.hudComposition, hudComposition)
     && settings.pauseScreenId === pauseScreenId
+    && settings.mainMenuScreenId === mainMenuScreenId
     && sameGameMetadata(settings.metadata, draft.settings.metadata)
     && settings.display.width === draft.settings.display.width && settings.display.height === draft.settings.display.height
     && settings.display.scaling === draft.settings.display.scaling) return levels === source.levels ? source : { ...source, levels }
@@ -298,6 +304,8 @@ export function applyGameSettings(source: GameProjectSourceV1, gameId: string, d
   } else delete nextSettings.hudComposition
   if (pauseScreenId !== undefined) nextSettings.pauseScreenId = pauseScreenId
   else delete nextSettings.pauseScreenId
+  if (mainMenuScreenId !== undefined) nextSettings.mainMenuScreenId = mainMenuScreenId
+  else delete nextSettings.mainMenuScreenId
   const next = withoutLegacyGameEditorStartup({
     ...game, name: draft.name.trim(), entryLevelId: draft.entryLevelId, buildProfile: draft.buildProfile,
     ...(entryFlow && { entryFlow }),

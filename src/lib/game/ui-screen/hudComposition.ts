@@ -1,5 +1,6 @@
 import type { Composition } from '../../types'
 import { gameDisplayIssue, type GameSettings } from '../setup/gameSettings'
+import type { EntityDefinition } from '../types'
 import { createGameUiScreen, createGameUiScreenElement } from './authoring'
 import { describeGameUiScreenCompositionIssue, resolveGameUiScreenForRun, type GameUiScreenCompositionSource } from './binding'
 import type { GameHudCompositionLink, GameUiScreenV1 } from './types'
@@ -29,8 +30,9 @@ export function describeGameHudCompositionIssue(link: GameHudCompositionLink | u
  * Center anchors keep the origin fixed in a symmetric Fill crop. This adapter
  * is a transient screen for the shared painter and is never saved as an asset. */
 export function resolveGameHudForRun(settings: Pick<GameSettings, 'hudComposition' | 'hudScreenId' | 'display'> | undefined,
-  screens: readonly GameUiScreenV1[] | undefined, compositions: ReadonlyMap<string, GameHudCompositionSource>): GameUiScreenV1 | undefined {
-  if (!settings?.hudComposition) return resolveGameUiScreenForRun(settings?.hudScreenId, screens, compositions)
+  screens: readonly GameUiScreenV1[] | undefined, compositions: ReadonlyMap<string, GameHudCompositionSource>,
+  definitions?: readonly EntityDefinition[]): GameUiScreenV1 | undefined {
+  if (!settings?.hudComposition) return resolveGameUiScreenForRun(settings?.hudScreenId, screens, compositions, definitions)
   const link = settings.hudComposition
   const issue = describeGameHudCompositionIssue(link, compositions)
   if (issue) throw new Error(issue)

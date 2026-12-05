@@ -1,12 +1,18 @@
 import type { GameDisplayInsets } from '../render/gameDisplayTransform'
-import { GAME_FLOW_TRANSPORT_LABELS, type GameFlowTransportAction } from '../setup/gameFlowTransport'
+import { GAME_FLOW_TRANSPORT_LABELS } from '../setup/gameFlowTransport'
 import type { GameDisplaySettings } from '../setup/gameSettings'
 import type { GameShape2DKind } from '../types'
 
 export const GAME_UI_SCREEN_ROLES = { hud: 'HUD', 'main-menu': 'Main Menu', pause: 'Pause', result: 'Result' } as const
 export type GameUiScreenRole = keyof typeof GAME_UI_SCREEN_ROLES
-export const GAME_UI_SCREEN_ACTION_LABELS = GAME_FLOW_TRANSPORT_LABELS
-export type GameUiScreenAction = GameFlowTransportAction
+export const GAME_UI_SCREEN_ACTION_LABELS = { ...GAME_FLOW_TRANSPORT_LABELS, startGame: 'Start Game', continueGame: 'Continue' } as const
+export type GameUiScreenAction = keyof typeof GAME_UI_SCREEN_ACTION_LABELS
+
+/** Menu availability supplied by the host after checking its checkpoint and launch state. */
+export interface GameUiScreenActionAvailability {
+  readonly canContinue?: boolean
+  readonly busy?: boolean
+}
 
 export const GAME_UI_SCREEN_ANCHORS_X = ['left', 'center', 'right'] as const
 export const GAME_UI_SCREEN_ANCHORS_Y = ['top', 'center', 'bottom'] as const
@@ -40,6 +46,8 @@ export interface GameUiScreenButton extends GameUiScreenElementBase {
   readonly accessibleName: string
   readonly tabOrder: number
   readonly action?: GameUiScreenAction
+  /** Stable Game library definition for a linked composition or planar layer. */
+  readonly visualDefinitionId?: string
 }
 
 /** A normalized Health ratio published to an existing numeric 2D parameter. */

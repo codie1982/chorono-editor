@@ -3,16 +3,17 @@
 import { useLayoutEffect, useRef } from 'react'
 import { GameUiScreenControls } from '@/lib/game/render/GameUiScreenControls'
 import type { GameDisplaySize } from '@/lib/game/render/gameDisplayTransform'
-import type { GameUiScreenAction, GameUiScreenV1 } from '@/lib/game/ui-screen'
+import type { GameUiScreenAction, GameUiScreenActionAvailability, GameUiScreenV1 } from '@/lib/game/ui-screen'
 import styles from './gameUiScreen.module.css'
 
 /** Give the editor preview the same native control surface as the Player.
  * It persists across HUD/Pause swaps to retain the originating focus target. */
-export function GameUiScreenActions({ screen, device, size, gamepadAllowed, onAction, focusFallback }: {
+export function GameUiScreenActions({ screen, device, size, gamepadAllowed, availability, onAction, focusFallback }: {
   screen?: GameUiScreenV1
   device: GameDisplaySize
   size: GameDisplaySize
   gamepadAllowed: boolean
+  availability?: GameUiScreenActionAvailability
   onAction(action: GameUiScreenAction): void
   focusFallback(): HTMLElement | null
 }) {
@@ -28,7 +29,7 @@ export function GameUiScreenActions({ screen, device, size, gamepadAllowed, onAc
   const { width, height } = device
   const { width: cssWidth, height: cssHeight } = size
   useLayoutEffect(() => {
-    controls.current?.update(screen, { width, height }, { width: cssWidth, height: cssHeight }, gamepadAllowed)
-  }, [screen, width, height, cssWidth, cssHeight, gamepadAllowed])
+    controls.current?.update(screen, { width, height }, { width: cssWidth, height: cssHeight }, gamepadAllowed, availability)
+  }, [screen, width, height, cssWidth, cssHeight, gamepadAllowed, availability])
   return <div className={styles.screenControls} ref={host} />
 }

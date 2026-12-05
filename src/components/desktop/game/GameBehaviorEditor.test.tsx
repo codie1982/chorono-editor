@@ -275,9 +275,9 @@ it('retains the exact graph, data node and pin when Play fails admission', () =>
   let renderer!: ReactTestRenderer
   act(() => { renderer = create(<PreviewHarness />) })
   try {
-    act(() => preview.start('intro', () => {
+    act(() => { preview.start('intro', () => {
       throw new GameBehaviorCompileError('door', 'The saved Hand layer is missing.', 'hand', 'layerId')
-    }))
+    }) })
     expect(preview.mode).toBe('stopped')
     expect(preview.error).toContain('The saved Hand layer is missing.')
     expect(preview.errorLocation).toMatchObject({ graphId: 'door', nodeId: 'hand', pinId: 'layerId', levelId: 'intro' })

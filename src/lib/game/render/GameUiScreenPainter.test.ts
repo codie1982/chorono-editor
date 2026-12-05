@@ -1,7 +1,8 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { emptyScene, newRectLayer } from '../../defaults'
 import type { GameFrame } from '../runtime'
-import { createGameUiScreen, createGameUiScreenElement } from '../ui-screen'
+import type { EntityDefinition } from '../types'
+import { createGameUiScreen, createGameUiScreenElement, createGameUiScreenVisualButton } from '../ui-screen'
 import { gameUiScreenCanvasPixels, GameUiScreenPainter } from './GameUiScreenPainter'
 import { createGameVisualPlayback } from './GameVisualPlayback'
 
@@ -132,4 +133,30 @@ it('checks the canvas budget first and releases prepared consumers if a later al
   playbackFactory.mockReturnValueOnce(first).mockImplementationOnce(() => { throw new Error('Canvas unavailable') })
   expect(() => new GameUiScreenPainter(twoLinks, new Map([['art', artwork]]), owner)).toThrow('Canvas unavailable')
   expect(first.dispose).toHaveBeenCalledExactlyOnceWith()
+})
+
+it('paints the selected Motion rectangle into each button instead of the full composition', () => {
+  const motionLayer = newRectLayer()
+  const source = { ...artwork, layers: [
+    { ...motionLayer, id: 'plate', transform: { ...motionLayer.transform, x: 200, y: 100, anchorX: 0, anchorY: 0 } },
+    { ...newRectLayer(), id: 'unrelated', solo: true },
+  ] }
+  const definition: EntityDefinition = { id: 'menu-artwork', name: 'Menu artwork', revision: 1, components: [{
+    id: 'motion-artwork', type: 'visual2d', compositionId: 'art', sourceLayerId: 'plate',
+  }] }
+  const start = { ...createGameUiScreenVisualButton('start', definition), action: 'startGame' as const, text: 'Start' }
+  const cont = { ...start, id: 'continue', action: 'continueGame' as const, text: 'Continue', y: 100 }
+  const { owner, canvases } = recordOwner()
+  const { ctx, calls } = recordCanvas()
+  playbackFactory.mockReturnValueOnce(recordPlayback()).mockReturnValueOnce(recordPlayback())
+  const menu = { ...createGameUiScreen('menu', 'Main Menu', 'main-menu'), elements: [start, cont] }
+  const painter = new GameUiScreenPainter(menu, new Map([['art', source]]), owner, undefined, [definition])
+  try {
+    painter.draw(ctx, design, design, undefined, 250)
+    const sampled = playbackFactory.mock.calls[0][1]
+    expect(sampled.layers.map(({ id, solo }) => [id, !!solo])).toEqual([['plate', true], ['unrelated', false]])
+    expect(calls.drawImage.mock.calls).toEqual(canvases.map(canvas => [canvas, 200, 100, 160, 80, 0, 0, 250, 68]))
+    expect(calls.fillText.mock.calls.map(([text]) => text)).toEqual(['Start', 'Continue'])
+    expect(source.layers[1].solo).toBe(true)
+  } finally { painter.dispose() }
 })

@@ -43,6 +43,8 @@ export function assertGameUiScreenElement(element: GameUiScreenElement): void {
     && (element.kind !== 'button' || typeof element.action !== 'string' || !Object.hasOwn(GAME_UI_SCREEN_ACTION_LABELS, element.action))) {
     throw invalid('action')
   }
+  if ('visualDefinitionId' in element && element.visualDefinitionId !== undefined
+    && (element.kind !== 'button' || !isGameSourceId(element.visualDefinitionId))) throw invalid('visualDefinitionId')
   if (element.kind === 'text' || element.kind === 'button') {
     if (typeof element.text !== 'string' || element.text.length > GAME_UI_SCREEN_TEXT_MAX) throw invalid('text')
     if (!inRange(element.fontSize, 1, GAME_UI_SCREEN_FONT_MAX)) throw invalid('fontSize')

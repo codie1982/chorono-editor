@@ -4,19 +4,22 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import { GameUiScreenPainter } from '@/lib/game/render/GameUiScreenPainter'
 import type { GameDisplaySize } from '@/lib/game/render/gameDisplayTransform'
 import type { GameFrame } from '@/lib/game/runtime'
-import { gameUiScreenText, sampleGameUiScreenValues, type GameUiScreenV1 } from '@/lib/game/ui-screen'
+import { gameUiScreenText, sampleGameUiScreenValues, type GameUiScreenActionAvailability, type GameUiScreenV1 } from '@/lib/game/ui-screen'
+import type { EntityDefinition } from '@/lib/game/types'
 import type { ChronoScene } from '@/lib/types'
 
 const emptyScenes: ReadonlyMap<string, ChronoScene> = new Map()
 
 /** Draw the same pinned HUD as the standalone player, over the preview's device
  * frame. This surface never consumes gameplay pointer or keyboard events. */
-export function GameUiScreenOverlay({ screen, sources = emptyScenes, device, size, frame, independentClock = false }: {
+export function GameUiScreenOverlay({ screen, sources = emptyScenes, definitions, device, size, frame, availability, independentClock = false }: {
   screen: GameUiScreenV1
   sources?: ReadonlyMap<string, ChronoScene>
+  definitions?: readonly EntityDefinition[]
   device: GameDisplaySize
   size: GameDisplaySize
-  frame: GameFrame
+  frame?: GameFrame
+  availability?: GameUiScreenActionAvailability
   independentClock?: boolean
 }) {
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -28,14 +31,14 @@ export function GameUiScreenOverlay({ screen, sources = emptyScenes, device, siz
     const surface = canvas.current!
     try {
       const owned = new GameUiScreenPainter(screen, sources, surface.ownerDocument,
-        () => repaint.current?.(independentClock ? menuTime.current : undefined))
+        () => repaint.current?.(independentClock ? menuTime.current : undefined), definitions)
       painter.current = owned
       setIssue(undefined)
       return () => { repaint.current = undefined; painter.current = undefined; owned.dispose() }
     } catch (error) {
       setIssue(error instanceof Error ? error.message : String(error))
     }
-  }, [screen, sources, independentClock])
+  }, [screen, sources, definitions, independentClock])
   useLayoutEffect(() => {
     const surface = canvas.current!
     const ctx = surface.getContext('2d')
@@ -46,11 +49,11 @@ export function GameUiScreenOverlay({ screen, sources = emptyScenes, device, siz
     if (surface.height !== height) surface.height = height
     repaint.current = timeMs => {
       ctx.clearRect(0, 0, width, height)
-      try { painter.current?.draw(ctx, device, { width, height }, frame, timeMs) }
+      try { painter.current?.draw(ctx, device, { width, height }, frame, timeMs, availability) }
       catch (error) { setIssue(error instanceof Error ? error.message : String(error)) }
     }
     repaint.current(independentClock ? menuTime.current : undefined)
-  }, [screen, sources, device, size, frame, independentClock])
+  }, [screen, sources, definitions, device, size, frame, availability, independentClock])
   useLayoutEffect(() => {
     if (!independentClock) return
     const owner = canvas.current?.ownerDocument

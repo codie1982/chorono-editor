@@ -5,7 +5,8 @@ import {
 } from '../hud/gameHudPresentation'
 import type { GameFrame } from '../runtime'
 import { DEFAULT_GAME_SETTINGS, type GameDisplaySettings } from '../setup/gameSettings'
-import { sampleGameUiScreenValues, type GameUiScreenV1 } from '../ui-screen'
+import type { EntityDefinition } from '../types'
+import { sampleGameUiScreenValues, type GameUiScreenActionAvailability, type GameUiScreenV1 } from '../ui-screen'
 import { gameActorFallbackAppearance } from './gameActorFallbackAppearance'
 import { gameCamera2DWorldToDesign } from './gameCamera2D'
 import { gameDisplayTransform } from './gameDisplayTransform'
@@ -40,12 +41,14 @@ export class WebGameCanvas {
   private hudVisual?: CompositionVisual & { timeMs: number }
   private uiPainter?: GameUiScreenPainter
   private pausePainter?: GameUiScreenPainter
+  private mainMenuPainter?: GameUiScreenPainter
   private pauseTimeMs?: number
   private lastFrame?: GameFrame
 
   constructor(private readonly canvas: HTMLCanvasElement, private readonly sources: ReadonlyMap<string, ChronoScene>,
     private readonly display?: GameDisplaySettings, private readonly hud?: GameHudSourceV1,
-    private readonly hudScreen?: GameUiScreenV1, private readonly pauseScreen?: GameUiScreenV1) {
+    private readonly hudScreen?: GameUiScreenV1, private readonly pauseScreen?: GameUiScreenV1,
+    private readonly definitions?: readonly EntityDefinition[]) {
     const context = canvas.getContext('2d')
     if (!context) throw new Error('A 2D game canvas is unavailable.')
     this.context = context
@@ -58,7 +61,8 @@ export class WebGameCanvas {
     let hudVisual = this.hudVisual
     let uiPainter = this.uiPainter
     let pausePainter = this.pausePainter
-    let pixels = (hudVisual ? hudVisual.canvas.width * hudVisual.canvas.height : uiPainter?.pixels ?? 0) + (pausePainter?.pixels ?? 0)
+    let pixels = (hudVisual ? hudVisual.canvas.width * hudVisual.canvas.height : uiPainter?.pixels ?? 0)
+      + (pausePainter?.pixels ?? 0) + (this.mainMenuPainter?.pixels ?? 0)
     const prepare = (id: string, owner: string, sourceLayerId?: string): CompositionVisual => {
       const scene = this.sources.get(id)
       if (!scene) throw new Error(`Missing composition for ${owner}.`)
@@ -73,17 +77,17 @@ export class WebGameCanvas {
     }
     try {
       if (!uiPainter && this.hudScreen) {
+        pixels = gameUiScreenCanvasPixels(this.hudScreen, this.sources, pixels, this.definitions)
         uiPainter = new GameUiScreenPainter(this.hudScreen, this.sources, this.canvas.ownerDocument, () => {
           if (this.lastFrame) this.draw(this.lastFrame)
-        })
-        pixels += uiPainter.pixels
+        }, this.definitions)
       }
       if (!hudVisual && this.hud?.compositionId) hudVisual = { ...prepare(this.hud.compositionId, 'the Health HUD'), timeMs: -1 }
       if (!pausePainter && this.pauseScreen) {
-        pixels = gameUiScreenCanvasPixels(this.pauseScreen, this.sources, pixels)
+        pixels = gameUiScreenCanvasPixels(this.pauseScreen, this.sources, pixels, this.definitions)
         pausePainter = new GameUiScreenPainter(this.pauseScreen, this.sources, this.canvas.ownerDocument, () => {
           if (this.pauseTimeMs !== undefined && this.lastFrame) this.draw(this.lastFrame)
-        })
+        }, this.definitions)
       }
       for (const actor of frame.actors) {
         if (!actor.compositionId) continue
@@ -97,6 +101,7 @@ export class WebGameCanvas {
       throw error
     }
     this.releaseWorldVisuals()
+    this.releaseMainMenuVisuals()
     candidate.forEach((visual, id) => this.players.set(id, visual))
     this.hudVisual = hudVisual
     this.uiPainter = uiPainter
@@ -115,6 +120,22 @@ export class WebGameCanvas {
   /** Select the Pause layer and its UI-only time independently of simulation. */
   setPausePresentation(timeMs?: number): void {
     this.pauseTimeMs = timeMs
+  }
+
+  /** Paint the pinned startup screen on its own wall-time clock. GameRun
+   * has no world until a menu action successfully prepares one. */
+  drawMainMenu(screen: GameUiScreenV1, timeMs: number, availability: GameUiScreenActionAvailability): void {
+    this.canvas.dataset.gameDisplay = screen.display.scaling
+    this.canvas.dataset.gameUiScreen = screen.id
+    const device = { width: this.canvas.clientWidth, height: this.canvas.clientHeight }
+    if (!device.width || !device.height) return
+    this.resizeBacking(device, this.canvas.ownerDocument.defaultView?.devicePixelRatio || 1)
+    this.mainMenuPainter ??= new GameUiScreenPainter(screen, this.sources, this.canvas.ownerDocument, undefined, this.definitions)
+    const ctx = this.context
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
+    ctx.fillStyle = '#10151e'
+    ctx.fillRect(0, 0, this.canvas.width, this.canvas.height)
+    this.mainMenuPainter.draw(ctx, device, this.canvas, undefined, timeMs, availability)
   }
 
   /** Retain the legacy linear canvas for camera-free 2D releases. Authored
@@ -289,9 +310,18 @@ export class WebGameCanvas {
     this.players.clear()
   }
 
+  /** Release startup artwork after world admission or host teardown. */
+  private releaseMainMenuVisuals(): void {
+    if (!this.mainMenuPainter) return
+    this.mainMenuPainter.dispose()
+    this.mainMenuPainter = undefined
+    delete this.canvas.dataset.gameUiScreen
+  }
+
   /** Release both world- and Game-owned visuals. Repeat teardown is safe. */
   dispose(): void {
     this.releaseWorldVisuals()
+    this.releaseMainMenuVisuals()
     this.hudVisual?.playback.dispose()
     this.hudVisual = undefined
     this.lastFrame = undefined

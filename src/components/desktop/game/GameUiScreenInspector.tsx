@@ -1,14 +1,16 @@
 'use client'
 
 import { useId, useState, type ChangeEvent, type KeyboardEvent } from 'react'
+import { findGameLayerArtwork } from '@/lib/game/render/gameLayerVisual'
 import { DEFAULT_GAME_SETTINGS, GAME_DISPLAY_MAX, GAME_DISPLAY_PRESETS, GAME_DISPLAY_SCALING } from '@/lib/game/setup/gameSettings'
+import type { EntityDefinition } from '@/lib/game/types'
 import type { ChronoScene } from '@/lib/types'
 import {
-  createGameUiScreenElement, describeGameUiScreenButtonIssue, gameUiScreenActionsForRole,
+  createGameUiScreenElement, describeGameUiScreenButtonIssue, describeGameUiScreenElementIssue, gameUiScreenActionsForRole,
   GAME_UI_SCREEN_ACTION_LABELS, GAME_UI_SCREEN_DEFAULT_SAFE_AREA, GAME_UI_SCREEN_FONT_MAX, GAME_UI_SCREEN_POSITION_MAX,
   GAME_UI_SCREEN_ANCHORS_X, GAME_UI_SCREEN_ANCHORS_Y, GAME_UI_SCREEN_ROLES, GAME_UI_SCREEN_SAFE_AREA_MAX,
   GAME_UI_SCREEN_SIZE_MAX, GAME_UI_SCREEN_TAB_ORDER_MAX, GAME_UI_SCREEN_TEXT_MAX,
-  type GameUiScreenButton, type GameUiScreenElement, type GameUiScreenRole, type GameUiScreenV1,
+  resolveGameUiScreenVisualLink, type GameUiScreenButton, type GameUiScreenElement, type GameUiScreenRole, type GameUiScreenV1,
 } from '@/lib/game/ui-screen'
 import { NameField, NumberField } from './GameInspectorInputs'
 import { GameUiScreenLayerData } from './GameUiScreenLayerData'
@@ -17,6 +19,7 @@ import fields from './gameSetup.module.css'
 import styles from './gameUiScreen.module.css'
 
 const safeAreaEdges = ['top', 'right', 'bottom', 'left'] as const
+const emptyCompositions: ReadonlyMap<string, ChronoScene> = new Map()
 const capitalized = (value: string) => value[0].toUpperCase() + value.slice(1)
 const anchors = GAME_UI_SCREEN_ANCHORS_Y.flatMap(y => GAME_UI_SCREEN_ANCHORS_X.map(x => ({ x, y,
   value: `${x}-${y}`, label: x === 'center' && y === 'center' ? 'Center' : `${capitalized(y)} ${capitalized(x)}` })))
@@ -85,13 +88,15 @@ export function GameUiScreenProperties({ screen, disabled, onEdit }: {
 }
 
 /** Edit one layer by stable identity. The owning project resolves the current record before each update. */
-export function GameUiScreenLayerProperties({ element, screenId, screenRole, disabled, compositions, compositionSources, onOpenComposition, onEdit }: {
+export function GameUiScreenLayerProperties({ element, screenId, screenRole, disabled, compositions, compositionSources = emptyCompositions,
+  definitions, onOpenComposition, onEdit }: {
   element: GameUiScreenElement
   screenId: string
   screenRole: GameUiScreenRole
   disabled: boolean
   compositions: readonly GameCompositionOption[]
   compositionSources?: ReadonlyMap<string, ChronoScene>
+  definitions: readonly EntityDefinition[]
   onOpenComposition?(id: string): void
   onEdit: LayerEdit
 }) {
@@ -99,6 +104,7 @@ export function GameUiScreenLayerProperties({ element, screenId, screenRole, dis
     : createGameUiScreenElement(element.id, element.kind)
   const labelX = element.anchorX === 'right' ? 'Right edge' : capitalized(element.anchorX)
   const labelY = element.anchorY === 'bottom' ? 'Bottom edge' : capitalized(element.anchorY)
+  const artworkId = element.kind === 'button' ? element.visualDefinitionId : undefined
   return <>
     <fieldset className={styles.properties} disabled={disabled}>
       <legend>Layer</legend>
@@ -116,6 +122,8 @@ export function GameUiScreenLayerProperties({ element, screenId, screenRole, dis
         disabled={disabled} onEdit={onEdit} />
       : <GameUiScreenLayerData element={element} disabled={disabled} compositions={compositions}
         compositionSources={compositionSources} onOpenComposition={onOpenComposition} onEdit={onEdit} />}
+    {element.kind === 'button' && artworkId && <GameUiScreenButtonArtwork element={element} screenId={screenId}
+      disabled={disabled} definitions={definitions} sources={compositionSources} onOpenComposition={onOpenComposition} />}
     <fieldset className={styles.properties} disabled={disabled}>
       <legend>Layout</legend>
       <label className={fields.control}>
@@ -172,10 +180,33 @@ export function GameUiScreenLayerProperties({ element, screenId, screenRole, dis
           <option value="rectangle">Rectangle</option><option value="ellipse">Ellipse</option>
         </select>
       </label>}
-      <ScreenTextField hex label={element.kind === 'button' ? 'Background color' : 'Color'} value={element.color} maxLength={7}
-        onChange={color => onEdit('Set UI Screen Layer Color', current => ({ ...current, color }))} />
+      {!artworkId && <ScreenTextField hex label={element.kind === 'button' ? 'Background color' : 'Color'} value={element.color} maxLength={7}
+        onChange={color => onEdit('Set UI Screen Layer Color', current => ({ ...current, color }))} />}
     </fieldset>}
   </>
+}
+
+/** Show the reusable Game asset and direct source without changing button layout or behavior. */
+function GameUiScreenButtonArtwork({ element, screenId, disabled, definitions, sources, onOpenComposition }: {
+  element: GameUiScreenButton
+  screenId: string
+  disabled: boolean
+  definitions: readonly EntityDefinition[]
+  sources: ReadonlyMap<string, ChronoScene>
+  onOpenComposition?(id: string): void
+}) {
+  const definition = definitions.find(definition => definition.id === element.visualDefinitionId)
+  const sourceIssue = describeGameUiScreenElementIssue(screenId, element, sources, definitions)
+  const link = sourceIssue ? undefined : resolveGameUiScreenVisualLink(element, definitions)
+  const issue = sourceIssue ?? (link?.layerId && !findGameLayerArtwork(sources.get(link.compositionId), link.layerId)
+    ? 'The linked 2D Motion layer is unavailable. Relink the Game asset from Content Library.' : undefined)
+  return <fieldset className={styles.properties} disabled={disabled}>
+    <legend>Linked 2D Motion</legend>
+    <p className={styles.fieldHint}>{definition?.name ?? element.visualDefinitionId}</p>
+    {link && onOpenComposition && <button type="button" className="desktop-project-button"
+      onClick={() => onOpenComposition(link.compositionId)}>Open 2D Source</button>}
+    {issue && <small className={fields.fieldError} role="status">{issue}</small>}
+  </fieldset>
 }
 
 /** Author focus metadata and one action allowed by the containing screen role. */
@@ -206,6 +237,7 @@ function GameUiScreenButtonInteraction({ element, defaults, screenId, role, disa
       </select>
     </label>
     {issue && <small className={fields.fieldError} role="status" id={issueId}>{issue}</small>}
+    {element.action === 'continueGame' && <p className={styles.fieldHint}>Available when the game has a valid checkpoint.</p>}
     <ScreenTextField label="Accessible name" value={element.accessibleName} maxLength={120}
       onChange={value => onEdit('Set UI Screen Button Accessible Name', current => current.kind === 'button'
         ? { ...current, accessibleName: value.trim() } : current)} />

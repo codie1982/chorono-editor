@@ -21,7 +21,7 @@ import { createGameLevelEntrySession, createGameLevelSession } from '../runtime'
 import { resolveGameLaunch } from '../setup/gameLaunch'
 import { gameSettingsFor, withoutLegacyGameEditorStartup } from '../setup/gameSettings'
 import type { GameProjectSourceV1, Level } from '../types'
-import { resolveGameHudForRun, resolveGamePauseScreenForRun } from '../ui-screen'
+import { resolveGameHudForRun, resolveGameMainMenuScreenForRun, resolveGamePauseScreenForRun, resolveGameUiScreenVisualLink } from '../ui-screen'
 import { GAME_PACKAGE_BYTES, GAME_PACKAGE_VISUAL_LIMIT, GAME_PLAYER_VERSION, type GamePackageContent, type GamePackageManifest } from './packageFormat'
 import { gamePlayerHtml } from './gamePlayerHtml'
 
@@ -60,17 +60,16 @@ export async function acquireGameWebPackage(project: GameProjectSourceV1, target
   assertGameProject(project)
   const { game, level: entry, flow } = resolveGameLaunch(project, target)
   const settings = gameSettingsFor(game)
-  const { input, display, hud, hudComposition, pauseScreenId } = settings
+  const { input, display, hud, hudComposition, pauseScreenId, mainMenuScreenId } = settings
   const entryLevelId = entry.id
   const levels = gameLevelClosure(project, entryLevelId)
   const ids = new Set(compositions.keys()), visualIds = new Set<string>()
-  const hudScreen = resolveGameHudForRun(settings, project.uiScreens, compositions)
-  const pauseScreen = resolveGamePauseScreenForRun(pauseScreenId, project.uiScreens, compositions)
+  const hudScreen = resolveGameHudForRun(settings, project.uiScreens, compositions, project.definitions)
+  const pauseScreen = resolveGamePauseScreenForRun(pauseScreenId, project.uiScreens, compositions, project.definitions)
+  const mainMenu = resolveGameMainMenuScreenForRun(mainMenuScreenId, project.uiScreens, compositions, project.definitions)
+  const screens = [hudScreen, pauseScreen, mainMenu].filter(screen => screen !== undefined)
   let screenPixels = 0
-  if (hudScreen) {
-    screenPixels = gameUiScreenCanvasPixels(hudScreen, compositions)
-    for (const element of hudScreen.elements) if (element.kind === 'composition') visualIds.add(element.compositionId)
-  } else {
+  if (!hudScreen) {
     const hudIssue = describeGameHudIssue(hud, ids)
     if (hudIssue) throw new Error(hudIssue)
     if (hud?.compositionId) {
@@ -78,9 +77,14 @@ export async function acquireGameWebPackage(project: GameProjectSourceV1, target
       visualIds.add(hud.compositionId)
     }
   }
-  if (pauseScreen) {
-    screenPixels = gameUiScreenCanvasPixels(pauseScreen, compositions, screenPixels)
-    for (const element of pauseScreen.elements) if (element.kind === 'composition') visualIds.add(element.compositionId)
+  const definitionIds = new Set(levels.flatMap(level => level.entities.flatMap(entity => entity.definitionId ? [entity.definitionId] : [])))
+  for (const screen of screens) {
+    screenPixels = gameUiScreenCanvasPixels(screen, compositions, screenPixels, project.definitions)
+    for (const element of screen.elements) {
+      const link = resolveGameUiScreenVisualLink(element, project.definitions)
+      if (link) visualIds.add(link.compositionId)
+      if (element.kind === 'button' && element.visualDefinitionId) definitionIds.add(element.visualDefinitionId)
+    }
   }
   const availableAssets = new Map(Array.from(compositions.values()).flatMap(scene => scene.assets.map(asset => [asset.id, asset] as const)))
   const graphs = new Set(levels.flatMap(level => (level.behaviors ?? []).map(binding => binding.graphId)))
@@ -124,14 +128,13 @@ export async function acquireGameWebPackage(project: GameProjectSourceV1, target
     throw new Error(`Game package supports up to ${GAME_PACKAGE_VISUAL_LIMIT} referenced 2D compositions.`)
   }
   const sources = Array.from(visualIds).sort().map(id => ({ id, scene: compositions.get(id)! }))
-  const definitionIds = new Set(levels.flatMap(level => level.entities.flatMap(entity => entity.definitionId ? [entity.definitionId] : [])))
   const definitions = project.definitions.filter(definition => definitionIds.has(definition.id))
   const setupFlowIds = new Set(definitions.flatMap(definition => definition.setupFlow ? [definition.setupFlow.flowId] : []))
   const packageSource = { ...project, levels, behaviorGraphs, definitions,
     games: [{ ...withoutLegacyGameEditorStartup(game), entryLevelId, ...(flow && { entryFlow: flow }), levelIds: levels.map(level => level.id) }] }
   if (setupFlowIds.size) packageSource.setupFlows = project.setupFlows?.filter(flow => setupFlowIds.has(flow.id))
   else delete packageSource.setupFlows
-  const uiScreens = [hudComposition ? undefined : hudScreen, pauseScreen].filter(screen => screen !== undefined)
+  const uiScreens = screens.filter(screen => !hudComposition || screen !== hudScreen)
   if (uiScreens.length) packageSource.uiScreens = uiScreens
   else delete packageSource.uiScreens
   if (project.libraryFolders && (project.uiScreens?.length || project.setupFlows?.length)) {

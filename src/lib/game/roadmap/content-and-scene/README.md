@@ -75,7 +75,7 @@ Sol Game Explorer, **Levels** ve **Scene Objects** bölümlerini açar. Orta vie
 | **Code Component** | TypeScript kaynağı oluşturur. Actor Inspector'da girişler tipli parametrelere bağlanır. |
 | **Setup Flow** | Üye şablonları ve girişleri ayrı bir varlıkta saklar. Nesne Atölyesi'nin Construction alanı varlığı bağlar ve üretilen hiyerarşiyi gösterir. |
 | **Logic & Animation → Animation Controller** | Var olan 2D kompozisyonda paylaşılan Animation Controller oluşturur. Klip ve Speed Blend bağları düzenlenebilir. |
-| **UI Screen** | Düzenlenebilir ekran belgesi oluşturur. Atanmış HUD ve Pause ekranları Play'de çalışır. Main Menu ve Result için Flow bağlantıları açık. |
+| **UI Screen** | Düzenlenebilir ekran belgesi oluşturur. Atanmış HUD, Pause ve Main Menu ekranları Play'de çalışır. Result Flow bağlantısı planlandı. |
 | **Production assets → 2D Scene** | 2D Graphics kaynak sahnesi oluşturur ve karttan tekrar açılır. Kaynak Game Actor'ına bağlanabilir. |
 | **Production assets → 3D Scene** | 3D Modeling kaynak sahnesi oluşturur ve karttan tekrar açılır. Bağlı görsel 3D Scene görünümüne yerleştirilebilir. Tam 3D Game yürütme profili açık. |
 | **Production assets → Image…** | Görseli içe alır. Kaynak Texture Edit'te açılabilir ve **Use as Sprite** ile Actor'a bağlanabilir. |
@@ -123,7 +123,7 @@ Karttaki **Reimport…** güncellenmiş dosyayı seçtirir. Project sahne kimli�
 
 Alt Content Library'deki **2D Motion** bölümü mevcut Project'in 2D kaynaklarını kart olarak gösterir. Kartın **Import to Game** eyleminde hedef Game klasörü seçilir. Eklenen Game varlığı kendi kimliğini ve özgün 2D kaynak referansını taşır.
 
-**Planlanan UI Screen akışı.** Game klasöründeki kartı UI Screen'e sürükle veya **Place as Button** seç. Her yerleştirme bağımsız ekran örneği oluşturur. Inspector'daki konum, efekt ve olay bu örneğe yazılır. 2D Motion kaynak kartında özgün çizim açılır. Game kartındaki **Reimport** içe alınan görsel revizyonunu yeniler ve yerleştirilmiş düğmelerin ayarlarını korur. İlk kabul aynı karttan iki düğme üretir ve bunları Start Game ile Continue'ya bağlar. [Main Menu kabulü](../play-and-logic/README.md#main-menu-start-ve-continue--tasarım-önerisi)
+**UI Screen akışı.** UI Screen'de **Add Imported Button** düğmesine bas, içe alınmış varlığı seç ve **Place as Button** kullan. Her yerleştirme bağımsız ekran örneği oluşturur. Inspector'daki konum, etiket ve eylem örneğe yazılır. **Open 2D Source** özgün çizimi açar. Aynı varlık Start Game ve Continue düğmelerinde ayrı eylemlerle kullanılabilir. [Main Menu kabulü](../play-and-logic/README.md#main-menu-start-ve-continue)
 
 **Scene'e yerleştirme.** 2D Motion bileşeni, Texture çıktısı ve 3D model, bağlı Game kartından Scene viewport'a Actor olarak yerleştirilebilir. Fizik, collision ve diğer Game bileşenleri sağ Inspector'da düzenlenir. [Kaynak türleri, profil kuralları ve kabul](../spatial-authoring/README.md#3-content-libraryden-bağlı-kaynak-yerleştir)
 

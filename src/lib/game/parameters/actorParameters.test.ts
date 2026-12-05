@@ -175,6 +175,6 @@ it('wires Number, Boolean, Option and Actor values through the same compiled gam
     } finally { session.stop() }
   }
   const wrongUnits: GameBehaviorGraph = { ...graph, dataNodes: graph.dataNodes.map(node => node.id === 'width-value'
-    && node.type === 'parameterValue' ? { ...node, port: { type: 'number', unit: 'seconds' } } : node) }
+    && node.type === 'parameterValue' ? { ...node, port: { type: 'number' as const, unit: 'seconds' } } : node) }
   expect(() => compileGameBehaviorProgram(wrongUnits)).toThrow(/seconds cannot feed distance/)
 })

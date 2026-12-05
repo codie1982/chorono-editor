@@ -13,8 +13,8 @@ import { gameCamera2DProjectedRect, gameCamera2DWorldCorners, gameWorldProjectio
 import { interpolateGameActorPose } from '@/lib/game/render/interpolateGameActorPose'
 import { sampleGameCamera2D } from '@/lib/game/render/sampleGameCamera2D'
 import type { GameDisplaySettings } from '@/lib/game/setup/gameSettings'
-import type { GameLevelProfile, Level } from '@/lib/game/types'
-import type { GameUiScreenAction, GameUiScreenV1 } from '@/lib/game/ui-screen'
+import type { EntityDefinition, GameLevelProfile, Level } from '@/lib/game/types'
+import type { GameUiScreenAction, GameUiScreenActionAvailability, GameUiScreenV1 } from '@/lib/game/ui-screen'
 import { transformBounds } from '@/lib/geometry/boundsMath'
 import type { Matrix2D } from '@/lib/geometry/Matrix2D'
 import type { LayerSelection } from '@/lib/selection/layerSelection'
@@ -153,7 +153,7 @@ export function GameViewport({ level, frame, timeMs, interpolate, showDebug, sho
   showActorGizmos, showCameraGizmos, showLightGizmos, actorSelection, cameraSelected, spawnSelectedId,
   compositions, renderVisual, display, device, projection, profile, camera, onCamera, onPresented,
   onSelect, onSelectCamera, onSelectSpawn, onSelectRole, onPlaceVisual, onPlaceSprite, onPlaceDefinition, placement, transform, hud, hudScreen, hudSources,
-  pauseScreen, uiActions }: {
+  pauseScreen, mainMenu, uiDefinitions, uiActions }: {
   level: Level; frame?: GameFrame; timeMs: number; interpolate: boolean; showDebug: boolean; actorSelection: LayerSelection
   showGrid: boolean; showCameraFrame: boolean; view: 'scene' | 'preview'; realtimeEdit: boolean; cameraSelected: boolean
   showEmitterGizmos?: boolean; emitterSources?: ReadonlyMap<string, ChronoScene>
@@ -173,6 +173,8 @@ export function GameViewport({ level, frame, timeMs, interpolate, showDebug, sho
   hudScreen?: GameUiScreenV1
   hudSources?: ReadonlyMap<string, ChronoScene>
   pauseScreen?: GameUiScreenV1
+  mainMenu?: { screen: GameUiScreenV1; availability: GameUiScreenActionAvailability }
+  uiDefinitions?: readonly EntityDefinition[]
   uiActions?: { active: boolean; gamepadAllowed: boolean; focusFallback(): HTMLElement | null; onAction(action: GameUiScreenAction): void }
 }) {
   const host = useRef<HTMLDivElement>(null)
@@ -359,7 +361,7 @@ export function GameViewport({ level, frame, timeMs, interpolate, showDebug, sho
         event.preventDefault()
         onPlaceVisual(composition, position)
       }}>
-      <div className={viewportStyles.design}
+      {!mainMenu && <div className={viewportStyles.design}
         style={{ width: geometry.design.width, height: geometry.design.height, transform: cssMatrix(geometry.designToFrame) }}
         onClick={event => { if (event.currentTarget === event.target && canEdit) onSelect() }}>
         <div className={styles.world} data-grid={showGrid} style={{ width, height, transform: cssMatrix(geometry.worldToDesign) }} onClick={event => {
@@ -410,13 +412,15 @@ export function GameViewport({ level, frame, timeMs, interpolate, showDebug, sho
         </svg>}
         {hud && frame && hudHealth !== undefined && <GameHudOverlay hud={hud} design={geometry.design} device={device}
           scaling={scaling} health={hudHealth} artwork={hud.compositionId ? renderVisual?.(hud.compositionId, gameHudTimeMs(frame)) : undefined} />}
-      </div>
-      {!canEdit && hudScreen && frame && <GameUiScreenOverlay screen={hudScreen} sources={hudSources}
+      </div>}
+      {mainMenu && <GameUiScreenOverlay screen={mainMenu.screen} sources={hudSources} definitions={uiDefinitions}
+        device={device} size={geometry.frame} availability={mainMenu.availability} independentClock />}
+      {!canEdit && hudScreen && frame && <GameUiScreenOverlay screen={hudScreen} sources={hudSources} definitions={uiDefinitions}
         device={device} size={geometry.frame} frame={frame} />}
-      {!canEdit && pauseScreen && frame && <GameUiScreenOverlay screen={pauseScreen} sources={hudSources}
+      {!canEdit && pauseScreen && frame && <GameUiScreenOverlay screen={pauseScreen} sources={hudSources} definitions={uiDefinitions}
         device={device} size={geometry.frame} frame={frame} independentClock />}
-      {!canEdit && frame && uiActions && <GameUiScreenActions screen={pauseScreen ?? (uiActions.active ? hudScreen : undefined)}
-        device={device} size={geometry.frame} gamepadAllowed={uiActions.gamepadAllowed}
+      {!canEdit && (frame || mainMenu) && uiActions && <GameUiScreenActions screen={mainMenu?.screen ?? pauseScreen ?? (uiActions.active ? hudScreen : undefined)}
+        device={device} size={geometry.frame} gamepadAllowed={uiActions.gamepadAllowed} availability={mainMenu?.availability}
         onAction={uiActions.onAction} focusFallback={uiActions.focusFallback} />}
       {canEdit && worldToFrame && <GameSceneGizmos actors={level.entities} spawns={level.spawns}
         actorSelection={actorSelection} spawnSelectedId={spawnSelectedId} frame={geometry.frame} worldToFrame={worldToFrame}

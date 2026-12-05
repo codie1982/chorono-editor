@@ -1,9 +1,10 @@
 import { withGameLibraryFolder, withoutGameLibraryFolder } from '../libraryFolders'
 import type { GameDisplayInsets } from '../render/gameDisplayTransform'
 import { DEFAULT_GAME_SETTINGS, type GameDisplaySettings } from '../setup/gameSettings'
-import type { GameProjectSourceV1 } from '../types'
-import type { GameUiScreenElement, GameUiScreenRole, GameUiScreenV1 } from './types'
+import type { EntityDefinition, GameProjectSourceV1 } from '../types'
+import type { GameUiScreenButton, GameUiScreenElement, GameUiScreenRole, GameUiScreenV1 } from './types'
 import { assertGameUiScreen, assertGameUiScreenElement, GAME_UI_SCREEN_ELEMENT_LIMIT, GAME_UI_SCREEN_LIMIT } from './validation'
+import { gameUiScreenVisualDefinition } from './visualLink'
 
 export const GAME_UI_SCREEN_DEFAULT_SAFE_AREA: GameDisplayInsets = Object.freeze({
   top: 0.05,
@@ -40,6 +41,17 @@ export function createGameUiScreenElement(id: string, kind: GameUiScreenElement[
   return kind === 'text'
     ? { ...base, kind, name: 'Text', color: '#e8eef9', text: 'New text', fontSize: 28 }
     : { ...base, kind, name: 'Shape', color: '#55c6af', shape: 'rectangle' }
+}
+
+/** Make one independently editable button from an imported Game asset. Its
+ * label defaults to the card name and the artwork stays linked by definition. */
+export function createGameUiScreenVisualButton(id: string, definition: EntityDefinition, name = definition.name): GameUiScreenButton {
+  if (!gameUiScreenVisualDefinition(definition)) throw new Error('Choose an imported 2D Motion layer or composition.')
+  const element: GameUiScreenButton = {
+    ...createGameUiScreenElement(id, 'button'), name, accessibleName: name, text: '', visualDefinitionId: definition.id,
+  }
+  assertGameUiScreenElement(element)
+  return element
 }
 
 /** Insert or update a document by stable ID, with optional folder placement

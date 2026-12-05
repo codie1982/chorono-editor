@@ -1,13 +1,18 @@
 import { readStandardGamepad } from '../input/browserGamepad'
-import type { GameUiScreenAction, GameUiScreenV1 } from '../ui-screen'
-import { gameUiScreenButtonLabel, resolveGameUiScreenButtons } from '../ui-screen'
+import type { GameUiScreenAction, GameUiScreenActionAvailability, GameUiScreenV1 } from '../ui-screen'
+import { GAME_UI_SCREEN_ACTION_LABELS, gameUiScreenActionEnabled, gameUiScreenButtonLabel, resolveGameUiScreenButtons } from '../ui-screen'
 import type { GameDisplaySize } from './gameDisplayTransform'
 
 type Activation = (action: GameUiScreenAction) => void
 
+/** Pause and Main Menu own modal keyboard and gamepad navigation while shown. */
+function isMenu(screen?: GameUiScreenV1): boolean {
+  return screen?.role === 'pause' || screen?.role === 'main-menu'
+}
+
 /** Place accessible actions over the same device geometry used by the
  * canvas painter. The host owns all game state changes. This instance owns
- * DOM listeners, focus restoration and the Pause-menu controller poll. */
+ * DOM listeners, focus restoration and the menu controller poll. */
 export class GameUiScreenControls {
   private readonly owner: Document
   private readonly lifetime = new AbortController()
@@ -21,6 +26,7 @@ export class GameUiScreenControls {
   private acceptHeld = false
   private request?: number
   private gamepadAllowed = false
+  private availability?: GameUiScreenActionAvailability
 
   constructor(private readonly host: HTMLElement, private readonly fallback: () => HTMLElement | null,
     private readonly activate: Activation) {
@@ -38,11 +44,14 @@ export class GameUiScreenControls {
   /** Reconcile live extents without remounting focused buttons on each frame.
    * `device` is the renderer's logical input to the display transform, while
    * `size` is this host's CSS pixel extent after the editor fits a preview.
-   * Return whether the device can show at least one authored control. */
-  update(screen: GameUiScreenV1 | undefined, device: GameDisplaySize, size: GameDisplaySize, gamepadAllowed: boolean): boolean {
-    const entering = screen?.role === 'pause' && this.screen?.role !== 'pause'
-    const leaving = screen?.role !== 'pause' && this.screen?.role === 'pause'
+   * A disabled button keeps its artwork and native semantic state but leaves
+   * navigation. Return whether the device can show an authored control. */
+  update(screen: GameUiScreenV1 | undefined, device: GameDisplaySize, size: GameDisplaySize, gamepadAllowed: boolean,
+    availability?: GameUiScreenActionAvailability): boolean {
+    const entering = isMenu(screen) && screen !== this.screen
+    const leaving = isMenu(this.screen) && !isMenu(screen)
     const hadFocus = this.host.contains(this.owner.activeElement)
+    this.availability = availability
     if (entering) {
       const focused = this.owner.activeElement as HTMLElement | null
       this.opener = focused && focused !== this.owner.body && focused !== this.owner.documentElement ? focused : undefined
@@ -53,7 +62,7 @@ export class GameUiScreenControls {
       this.buttons.clear()
       this.screen = screen
       if (screen) {
-        this.host.setAttribute('role', screen.role === 'pause' ? 'dialog' : 'group')
+        this.host.setAttribute('role', isMenu(screen) ? 'dialog' : 'group')
         this.host.setAttribute('aria-label', screen.name)
       } else {
         this.host.removeAttribute('role')
@@ -79,6 +88,7 @@ export class GameUiScreenControls {
         this.buttons.set(element.id, button)
         this.host.insertBefore(button, this.host.children[index] ?? null)
       }
+      button.disabled = !gameUiScreenActionEnabled(element.action, availability)
       Object.assign(button.style, { left: `${bounds.x * sx}px`, top: `${bounds.y * sy}px`,
         width: `${bounds.width * sx}px`, height: `${bounds.height * sy}px`, zIndex: String(zIndex) })
     })
@@ -90,7 +100,10 @@ export class GameUiScreenControls {
       if (hadFocus) this.restoreFocus()
       this.opener = undefined
       this.openerId = undefined
-    } else if (screen?.role === 'pause' && hadFocus && !this.host.contains(this.owner.activeElement)) this.focusFirst()
+    } else if (isMenu(screen) && hadFocus) {
+      const focused = this.owner.activeElement
+      if (!this.host.contains(focused) || focused === this.host || focused?.matches(':disabled')) this.focusFirst()
+    }
     if (this.gamepadAllowed !== gamepadAllowed) this.resetPad()
     this.gamepadAllowed = gamepadAllowed
     this.schedulePoll()
@@ -107,7 +120,7 @@ export class GameUiScreenControls {
   }
 
   private focusFirst(): void {
-    const first = this.host.querySelector('button') ?? this.host
+    const first = this.host.querySelector<HTMLButtonElement>('button:enabled') ?? this.host
     first.focus({ preventScroll: true })
   }
 
@@ -118,7 +131,7 @@ export class GameUiScreenControls {
   }
 
   private moveFocus(direction: number): void {
-    const controls = Array.from(this.host.querySelectorAll('button'))
+    const controls = Array.from(this.host.querySelectorAll<HTMLButtonElement>('button:enabled'))
     if (!controls.length) return
     const selected = controls.indexOf(this.owner.activeElement as HTMLButtonElement)
     const index = selected === -1 ? 0 : (selected + direction + controls.length) % controls.length
@@ -127,25 +140,24 @@ export class GameUiScreenControls {
 
   private onClick = (event: MouseEvent): void => {
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-game-ui-action]')
-    if (!button || !this.host.contains(button)) return
-    const action = button.dataset.gameUiAction
-    if (action === 'pause' || action === 'resume') {
-      event.stopPropagation()
-      this.activate(action)
-    }
+    if (!button || this.buttons.get(button.dataset.gameUiButton ?? '') !== button) return
+    const action = button.dataset.gameUiAction as GameUiScreenAction
+    if (!Object.hasOwn(GAME_UI_SCREEN_ACTION_LABELS, action)) return
+    event.stopPropagation()
+    if (!button.disabled && gameUiScreenActionEnabled(action, this.availability)) this.activate(action)
   }
 
   private onKeyDown = (event: KeyboardEvent): void => {
     if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return
     if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault()
-    if (this.screen?.role !== 'pause') return
+    if (!isMenu(this.screen)) return
     event.stopPropagation()
     const direction = event.key === 'Tab' ? (event.shiftKey ? -1 : 1)
       : ['ArrowDown', 'ArrowRight'].includes(event.key) ? 1 : ['ArrowUp', 'ArrowLeft'].includes(event.key) ? -1 : 0
     if (direction && this.buttons.size > 0) {
       event.preventDefault()
       if (!event.repeat) this.moveFocus(direction)
-    } else if (event.key === 'Escape') {
+    } else if (event.key === 'Escape' && this.screen?.role === 'pause') {
       event.preventDefault()
       if (!event.repeat) this.activate('resume')
     }
@@ -161,7 +173,7 @@ export class GameUiScreenControls {
   }
 
   private schedulePoll(): void {
-    if (this.screen?.role !== 'pause' || !this.gamepadAllowed) { this.cancelPoll(); return }
+    if (!isMenu(this.screen) || !this.gamepadAllowed) { this.cancelPoll(); return }
     if (this.request === undefined) this.request = this.owner.defaultView?.requestAnimationFrame(this.poll)
   }
 
@@ -185,7 +197,7 @@ export class GameUiScreenControls {
     const accept = !!pad.buttons[0]?.pressed
     if (!direction && !accept) this.padReady = true
     if (this.padReady && direction && this.direction === 0) this.moveFocus(direction)
-    if (this.padReady && accept && !this.acceptHeld && this.owner.activeElement?.matches('button')) {
+    if (this.padReady && accept && !this.acceptHeld && this.owner.activeElement?.matches('button:enabled')) {
       (this.owner.activeElement as HTMLButtonElement).click()
     }
     this.direction = direction

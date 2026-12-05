@@ -22,6 +22,7 @@ import { authorLight2D, verifyLight2DPlayer } from './light2d-smoke.mjs'
 import { authorUiScreen, verifyReopenedUiScreen } from './ui-screen-smoke.mjs'
 import { authorUiScreenHud, verifyEditorUiScreenHud, verifyStandaloneUiScreenHud } from './ui-screen-hud-smoke.mjs'
 import { authorPauseScreens, authorVisualCodePause, verifyPauseScreenEditor, verifyPauseScreenPlayer, verifyVisualCodePausePlayer } from './pause-screen-smoke.mjs'
+import { authorAndVerifyMainMenu, verifyReopenedMainMenu } from './main-menu-smoke.mjs'
 import { authorCompositionHud, verifyCompositionHud } from './composition-hud-smoke.mjs'
 import { verifyCompositionImport } from './composition-import-smoke.mjs'
 import { verifyIKEditor } from './ik-editor-smoke.mjs'
@@ -30,8 +31,8 @@ import { authorIKChains } from './ik-chains-smoke.mjs'
 import { authorSpeedBlend, verifySpeedBlendPlayer } from './speed-blend-smoke.mjs'
 
 const [target, app, extra] = process.argv.slice(2)
-if (!['editor', 'editor-components', 'editor-actor-parameters', 'editor-tools', 'editor-transform', 'editor-multiselect', 'editor-profiles', 'editor-collision', 'editor-workshop', 'editor-visual-code', 'editor-typed-grip', 'editor-animation-controller', 'editor-speed-blend', 'editor-side-scroller', 'editor-input-map', 'editor-camera-follow', 'editor-hud', 'editor-emitter', 'editor-light2d', 'editor-ui-screen', 'editor-ui-screen-hud', 'editor-ui-screen-pause', 'editor-composition-hud', 'editor-g1', 'editor-linked-model', 'editor-reimport', 'editor-composition-import', 'editor-ik', 'editor-ik-targets', 'editor-ik-chains', 'editor-web', 'player', 'profile-player', 'workshop-player'].includes(target) || !app || extra) {
-  throw new Error('Usage: node packages/desktop/game/smoke.mjs editor|editor-components|editor-tools|editor-transform|editor-multiselect|editor-profiles|editor-collision|editor-workshop|editor-visual-code|editor-typed-grip|editor-animation-controller|editor-speed-blend|editor-side-scroller|editor-input-map|editor-camera-follow|editor-hud|editor-emitter|editor-light2d|editor-ui-screen|editor-ui-screen-hud|editor-ui-screen-pause|editor-composition-hud|editor-g1|editor-linked-model|editor-reimport|editor-composition-import|editor-ik|editor-ik-targets|editor-ik-chains|player <application.app>, editor-web <local URL>, or profile-player|workshop-player <exported.chorono-game.zip>')
+if (!['editor', 'editor-components', 'editor-actor-parameters', 'editor-tools', 'editor-transform', 'editor-multiselect', 'editor-profiles', 'editor-collision', 'editor-workshop', 'editor-visual-code', 'editor-typed-grip', 'editor-animation-controller', 'editor-speed-blend', 'editor-side-scroller', 'editor-input-map', 'editor-camera-follow', 'editor-hud', 'editor-emitter', 'editor-light2d', 'editor-ui-screen', 'editor-main-menu', 'editor-ui-screen-hud', 'editor-ui-screen-pause', 'editor-composition-hud', 'editor-g1', 'editor-linked-model', 'editor-reimport', 'editor-composition-import', 'editor-ik', 'editor-ik-targets', 'editor-ik-chains', 'editor-web', 'player', 'profile-player', 'workshop-player'].includes(target) || !app || extra) {
+  throw new Error('Usage: node packages/desktop/game/smoke.mjs editor|editor-components|editor-tools|editor-transform|editor-multiselect|editor-profiles|editor-collision|editor-workshop|editor-visual-code|editor-typed-grip|editor-animation-controller|editor-speed-blend|editor-side-scroller|editor-input-map|editor-camera-follow|editor-hud|editor-emitter|editor-light2d|editor-ui-screen|editor-main-menu|editor-ui-screen-hud|editor-ui-screen-pause|editor-composition-hud|editor-g1|editor-linked-model|editor-reimport|editor-composition-import|editor-ik|editor-ik-targets|editor-ik-chains|player <application.app>, editor-web <local URL>, or profile-player|workshop-player <exported.chorono-game.zip>')
 }
 const standaloneExport = target === 'profile-player' || target === 'workshop-player'
 const fixture = await realpath(await mkdtemp(join(tmpdir(), 'chorono-game-electron-')))
@@ -3934,7 +3935,7 @@ try {
     const files = await exportWebLevel(application, page, join(directory, `${name}.chorono-game.zip`))
     const content = JSON.parse(Buffer.from(files['game.json']).toString('utf8'))
     const manifest = JSON.parse(Buffer.from(files['manifest.json']).toString('utf8'))
-    assert.equal(manifest.runtimeVersion, 21)
+    assert.equal(manifest.runtimeVersion, 22)
     assert.equal(manifest.behavior.registryVersion, 7)
     const program = content.behaviorPrograms.find(program => program.id === 'station-flow')
     if (multiChain) {
@@ -4073,10 +4074,10 @@ try {
     await player.getByRole('button', { name: 'Resume', exact: true }).waitFor()
     await player.screenshot({ path: join(directory, '08-macos-player.png') })
     await writeFile(join(directory, 'evidence.json'), JSON.stringify({
-      version: 21, undoRedo: true, nativeReopen: true, nativePlayPausedAtTick: 1, webAndMacPackagePaused: true,
+      version: 22, undoRedo: true, nativeReopen: true, nativePlayPausedAtTick: 1, webAndMacPackagePaused: true,
       parameterId: expected.present.definitions[0].parameters.fields[0].id,
     }, null, 2) + '\n')
-    console.log(`Actor parameters, Construction, TypeScript Code Component, Undo, native reopen and Player 21 verified: ${directory}`)
+    console.log(`Actor parameters, Construction, TypeScript Code Component, Undo, native reopen and Player 22 verified: ${directory}`)
   } else if (target === 'editor-components') {
     const directory = await mkdtemp(join(screenshots, 'component-view-'))
     const saved = await authorComponentDefinition(application, page, directory)
@@ -4230,7 +4231,7 @@ try {
     const manifest = JSON.parse(Buffer.from(landscapeFiles['manifest.json']).toString('utf8'))
     const wideContent = JSON.parse(Buffer.from(landscapeFiles['game.json']).toString('utf8'))
     const tallContent = JSON.parse(Buffer.from(portraitFiles['game.json']).toString('utf8'))
-    assert.equal(manifest.runtimeVersion, 21)
+    assert.equal(manifest.runtimeVersion, 22)
     assert.deepEqual(wideContent.project.levels, tallContent.project.levels)
     assert.equal(wideContent.project.levels[0].camera2d.follow.targetId, authored.playerId)
     assert.deepEqual(tallContent.project.games[0].settings.display, { width: 1080, height: 1920, scaling: 'fit' })
@@ -4297,7 +4298,7 @@ try {
     application = undefined
     activePage = undefined
     const manifest = JSON.parse(Buffer.from(portraitFiles['manifest.json']).toString('utf8'))
-    assert.equal(manifest.runtimeVersion, 21)
+    assert.equal(manifest.runtimeVersion, 22)
     browser = await chromium.launch({ headless: true, ...(process.env.CHORONO_SMOKE_CHROME ? { executablePath: process.env.CHORONO_SMOKE_CHROME } : {}) })
     const webLandscape = await withWebGame(browser, landscapeFiles, errors, '/hud/landscape/',
       player => verifyStandaloneHud(player, join(directory, '05-web-landscape.png')))
@@ -4332,7 +4333,7 @@ try {
     const files = await exportWebLevel(application, page, join(directory, 'bound-ui-screen.chorono-game.zip'))
     const manifest = JSON.parse(Buffer.from(files['manifest.json']).toString('utf8'))
     const content = JSON.parse(Buffer.from(files['game.json']).toString('utf8'))
-    assert.equal(manifest.runtimeVersion, 21)
+    assert.equal(manifest.runtimeVersion, 22)
     assert.deepEqual(content.project.uiScreens, [screen])
     assert.equal(content.project.games[0].settings.hudScreenId, screen.id)
     assert.deepEqual(content.visuals.map(visual => visual.id), [ids.composition])
@@ -4369,7 +4370,7 @@ try {
     const files = await exportWebLevel(application, page, join(directory, 'composition-hud.chorono-game.zip'))
     const manifest = JSON.parse(Buffer.from(files['manifest.json']).toString('utf8'))
     const content = JSON.parse(Buffer.from(files['game.json']).toString('utf8'))
-    assert.equal(manifest.runtimeVersion, 21)
+    assert.equal(manifest.runtimeVersion, 22)
     assert.equal(content.project.uiScreens, undefined)
     assert.deepEqual(content.project.games[0].settings.hudComposition, state.present.games[0].settings.hudComposition)
     assert.deepEqual(content.visuals.map(visual => visual.id), [ids.composition])
@@ -4407,7 +4408,7 @@ try {
     const files = await exportWebLevel(application, page, join(directory, 'pause-screen.chorono-game.zip'))
     const manifest = JSON.parse(Buffer.from(files['manifest.json']).toString('utf8'))
     const content = JSON.parse(Buffer.from(files['game.json']).toString('utf8'))
-    assert.equal(manifest.runtimeVersion, 21)
+    assert.equal(manifest.runtimeVersion, 22)
     assert.equal(manifest.behavior.registryVersion, 7)
     assert.deepEqual(content.project.behaviorGraphs, graphWorkspace.present.behaviorGraphs)
     const program = content.behaviorPrograms.find(program => program.id === graphEditor.graphId)
@@ -4451,7 +4452,7 @@ try {
     const files = await exportWebLevel(application, page, join(directory, 'particles.chorono-game.zip'))
     const content = JSON.parse(Buffer.from(files['game.json']).toString('utf8'))
     const manifest = JSON.parse(Buffer.from(files['manifest.json']).toString('utf8'))
-    assert.equal(manifest.runtimeVersion, 21)
+    assert.equal(manifest.runtimeVersion, 22)
     assert.deepEqual(content.visuals.map(visual => visual.id), [ids.composition])
     assert.deepEqual(content.project.levels[0].entities, state.present.levels[0].entities)
     await application.close()
@@ -4474,6 +4475,26 @@ try {
       editor: { expected, observed }, chromium: web, macOS,
     }, null, 2) + '\n')
     console.log(`Analytical Particle Emitter Scene/Preview, chromium and exact ARM64 package verified: ${directory}`)
+  } else if (target === 'editor-main-menu') {
+    const directory = await mkdtemp(join(screenshots, 'main-menu-'))
+    const { workspace, ids, projectName: name } = await authorAndVerifyMainMenu({
+      application, page, directory, fixture, enter, chooseCommand, runGameSetup,
+      editField: editInspectorField, saveProject, usePortraitPreview,
+      capture: captureGameWindow, dismissToasts: dismissSceneSmokeToasts,
+    })
+    const saved = await saveFolder(application, page, name)
+    assert.deepEqual(saved.data.editorSession.gameWorkspace, workspace)
+    await application.close()
+    application = await launchPackaged(join(fixture, 'main-menu-reopened-profile'))
+    activePage = await editorPage(application, errors)
+    await verifyReopenedMainMenu({ application, page: activePage, folder: saved.folder, fixture,
+      workspace, enter, chooseNativeFolder, saveProject })
+    await writeFile(join(directory, 'evidence.json'), JSON.stringify({
+      ids, displayProfiles: ['16:9', '9:16'], continueDisabledWithoutCheckpoint: true,
+      startLevel: 'Level 1', changedEntry: 'Editor Stage', continuedLevel: 'Level 1',
+      actionUndoRedo: true, nativeFolderReopen: true, previewCheckpointIsolatedFromFreshProfile: true,
+    }, null, 2) + '\n')
+    console.log(`Authored Main Menu, 2D import, Start, valid Continue and native folder reopen verified: ${directory}`)
   } else if (target === 'editor-ui-screen') {
     const directory = await mkdtemp(join(screenshots, 'ui-screen-authoring-'))
     const authored = await authorUiScreen({ application, page, fixture, directory, enter, tabTo, compact: setWorkArea,
@@ -4507,7 +4528,7 @@ try {
     const files = await exportWebLevel(application, page, join(directory, 'point-light.chorono-game.zip'))
     const content = JSON.parse(Buffer.from(files['game.json']).toString('utf8'))
     const manifest = JSON.parse(Buffer.from(files['manifest.json']).toString('utf8'))
-    assert.equal(manifest.runtimeVersion, 21)
+    assert.equal(manifest.runtimeVersion, 22)
     assert.deepEqual(content.visuals, [])
     assert.deepEqual(content.project.levels[0].entities, state.present.levels[0].entities)
     await application.close()
@@ -4555,7 +4576,7 @@ try {
     const files = await exportWebLevel(application, page, join(directory, 'input-map.chorono-game.zip'))
     const content = JSON.parse(Buffer.from(files['game.json']).toString('utf8'))
     const manifest = JSON.parse(Buffer.from(files['manifest.json']).toString('utf8'))
-    assert.equal(manifest.runtimeVersion, 21)
+    assert.equal(manifest.runtimeVersion, 22)
     assert.equal(content.project.games.length, 1)
     assert.equal(content.id, authored.gameId)
     assert.deepEqual(content.project.games[0].settings.input, authored.mappings)
@@ -4596,7 +4617,7 @@ try {
     const files = await exportWebLevel(application, page, join(directory, 'side-scroller.chorono-game.zip'))
     const content = JSON.parse(Buffer.from(files['game.json']).toString('utf8'))
     const manifest = JSON.parse(Buffer.from(files['manifest.json']).toString('utf8'))
-    assert.equal(manifest.runtimeVersion, 21)
+    assert.equal(manifest.runtimeVersion, 22)
     const level = content.project.levels.find(item => item.id === authored.levelId)
     assert.deepEqual(level.physics2d, authored.physics)
     const controller = level.entities.find(item => item.name === 'Player').components.find(item => item.type === 'animationController2d')
@@ -4626,7 +4647,7 @@ try {
     const files = await exportWebLevel(application, page, join(directory, 'speed-blend.chorono-game.zip'))
     const content = JSON.parse(Buffer.from(files['game.json']).toString('utf8'))
     const manifest = JSON.parse(Buffer.from(files['manifest.json']).toString('utf8'))
-    assert.equal(manifest.runtimeVersion, 21)
+    assert.equal(manifest.runtimeVersion, 22)
     const state = content.visuals[0].scene.stateMachines.find(machine => machine.id === ids.machine).states[0]
     assert.deepEqual(state.speedBlend, { version: 1, samples: [
       { speed: 0, timelineId: ids.idleClip }, { speed: 80, timelineId: 'walk-clip' }, { speed: 200, timelineId: ids.runClip },
@@ -4655,7 +4676,7 @@ try {
     const files = await exportWebLevel(application, page, join(directory, 'animation-controller.chorono-game.zip'))
     const content = JSON.parse(Buffer.from(files['game.json']).toString('utf8'))
     const manifest = JSON.parse(Buffer.from(files['manifest.json']).toString('utf8'))
-    assert.equal(manifest.runtimeVersion, 21)
+    assert.equal(manifest.runtimeVersion, 22)
     assert.equal(content.entryLevelId, authored.ids.level)
     assert.equal(content.visuals.length, 1)
     assert.equal(content.visuals[0].id, authored.ids.composition)
@@ -4696,7 +4717,7 @@ try {
     const [program] = content.behaviorPrograms
     assert.equal(program.version, 2)
     assert.equal(program.reachableData.length, 5)
-    assert.equal(manifest.runtimeVersion, 21)
+    assert.equal(manifest.runtimeVersion, 22)
     assert.equal(manifest.behavior.wasmIntegrity, `sha256-${createHash('sha256').update(files['behavior.wasm']).digest('base64')}`)
     await application.close()
     application = undefined
@@ -4751,7 +4772,7 @@ try {
     assert.equal(program.instructions[hintPc].text, visualCodeHint)
     const manifest = JSON.parse(Buffer.from(files['manifest.json']).toString('utf8'))
     const wasmIntegrity = `sha256-${createHash('sha256').update(files['behavior.wasm']).digest('base64')}`
-    assert.equal(manifest.runtimeVersion, 21)
+    assert.equal(manifest.runtimeVersion, 22)
     assert.deepEqual(manifest.behavior, { programVersion: 2, registryVersion: 7, abiVersion: 2, wasmIntegrity })
     const actor = expected.present.levels[0].entities.find(item => item.id === actorId)
     assert.ok(actor)

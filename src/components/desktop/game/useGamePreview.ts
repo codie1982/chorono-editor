@@ -7,11 +7,13 @@ import { pollGamepad } from '@/lib/game/input/browserGamepad'
 import type { GameInputTraceRow } from '@/lib/game/input/gameInputTrace'
 import { allowsGameInputDevice, type GamePreviewInputSource } from '@/lib/game/input/inputPresentation'
 import type { GameBehaviorEvent, GameFrame, GameSession } from '@/lib/game/runtime'
+import type { GameCheckpointSnapshot } from '@/lib/game/save'
 import { dispatchGameFlowTransport, type GameFlowTransportAction } from '@/lib/game/setup/gameFlowTransport'
 import type { GameBehaviorDebugBridge, GamePreviewMode } from './gameBehaviorDebugBridge'
 
 export type { GamePreviewMode } from './gameBehaviorDebugBridge'
 export type GamePreviewFactory = (levelId: string, start?: { spawnId?: string; health?: number; consumed?: readonly string[] }) => GameSession
+export interface GamePreviewEntry { session: GameSession; spawnId?: string; tick?: number; consumed?: readonly string[] }
 
 /** The authored location reported when the preview host cannot admit an executable graph. */
 export interface GameBehaviorPreviewIssue {
@@ -46,6 +48,8 @@ export function useGamePreview(onActiveChange: (active: boolean) => void, debug?
   const factory = useRef<GamePreviewFactory>()
   const levelId = useRef<string>()
   const fromSavedEntry = useRef(false)
+  const spawnId = useRef<string>()
+  const elapsedTicks = useRef(0)
   const consumed = useRef(new Set<string>())
   const [mode, setMode] = useState<GamePreviewMode>('stopped')
   const [menuOpen, setMenuOpen] = useState(false)
@@ -133,6 +137,8 @@ export function useGamePreview(onActiveChange: (active: boolean) => void, debug?
     factory.current = undefined
     levelId.current = undefined
     fromSavedEntry.current = false
+    spawnId.current = undefined
+    elapsedTicks.current = 0
     consumed.current.clear()
     debug?.clear()
     setFrame(undefined)
@@ -155,15 +161,26 @@ export function useGamePreview(onActiveChange: (active: boolean) => void, debug?
   /** Begin playback from a fresh validated level snapshot. An optional saved
    * entry factory selects the initial pose. Transitions still use explicit spawns.
    */
-  const start = (startLevelId: string, prepare: GamePreviewFactory, enter?: () => GameSession) => {
-    if (session.current) return
+  const start = (startLevelId: string, prepare: GamePreviewFactory, enter?: () => GamePreviewEntry, keepMenuOnFailure = false): boolean => {
+    if (session.current) return false
+    let entry: GamePreviewEntry
     try {
-      const next = enter ? enter() : prepare(startLevelId)
+      entry = enter ? enter() : { session: prepare(startLevelId) }
+    } catch (reason) {
+      if (keepMenuOnFailure) setFailure(previewFailure(reason, startLevelId))
+      else fail(reason, startLevelId)
+      return false
+    }
+    try {
+      const next = entry.session
       session.current = next
       onReleaseInput?.()
       factory.current = prepare
       levelId.current = startLevelId
       fromSavedEntry.current = enter !== undefined
+      spawnId.current = entry.spawnId
+      elapsedTicks.current = entry.tick ?? 0
+      consumed.current = new Set(entry.consumed)
       next.play()
       attachInputTrace(next)
       attachDebugger(next, startLevelId)
@@ -171,7 +188,18 @@ export function useGamePreview(onActiveChange: (active: boolean) => void, debug?
       setFailure(undefined)
       setMode('playing')
       onActiveChange(true)
-    } catch (reason) { fail(reason, startLevelId) }
+      return true
+    } catch (reason) { fail(reason, startLevelId); return false }
+  }
+
+  /** Capture the current committed tick at its named spawn for preview-only storage. */
+  const checkpoint = (gameId: string): GameCheckpointSnapshot | undefined => {
+    const current = session.current
+    const currentLevel = levelId.current
+    const currentSpawn = spawnId.current
+    if (!current || !currentLevel || !currentSpawn || !fromSavedEntry.current) return
+    return { version: 1, gameId, levelId: currentLevel, spawnId: currentSpawn, tick: elapsedTicks.current + current.frame.tick,
+      progress: { health: current.frame.health ?? 100 }, consumed: Array.from(new Set(Array.from(consumed.current).concat(current.consumedEntityIds))) }
   }
 
   /** Stage a requested level at its spawn. Retain the active world if staging fails. */
@@ -185,6 +213,8 @@ export function useGamePreview(onActiveChange: (active: boolean) => void, debug?
       if (running) next.play()
       session.current = next
       levelId.current = request.levelId
+      spawnId.current = request.spawnId
+      elapsedTicks.current += current.frame.tick
       current.input.setObserver(undefined)
       current.stop()
       onReleaseInput?.()
@@ -358,6 +388,7 @@ export function useGamePreview(onActiveChange: (active: boolean) => void, debug?
   }, [mode, menuOpen, onActiveChange, viewport])
 
   return { session, mode, menuOpen, frame, lastEvent, trace, inputTrace, inputCapture, levelId: levelId.current, fromSavedEntry: fromSavedEntry.current,
-    error: failure?.message, errorLocation: failure?.location, start, pause: () => pause(), requestFlowAction,
+    error: failure?.message, errorLocation: failure?.location, clearError: () => setFailure(undefined), start,
+    canCheckpoint: fromSavedEntry.current && !!spawnId.current, checkpoint, pause: () => pause(), requestFlowAction,
     resume, consumeInputPause, step, stop, releaseInput: clearInput }
 }

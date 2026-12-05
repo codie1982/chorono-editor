@@ -436,3 +436,26 @@ it('selects and reopens only eligible Pause screens and keeps invalid drafts rep
     expect(apply.mock.calls[1][0].settings.pauseScreenId).toBeUndefined()
   } finally { act(() => renderer.unmount()) }
 })
+
+it('assigns a Main Menu in Startup & Flow only after its Start action has been authored', async () => {
+  const level: Level = { id: 'yard', name: 'Yard', width: 640, height: 360, entities: [], spawns: [], exits: [] }
+  const game: GameDefinition = { id: 'game', name: 'Game', levelIds: [level.id], entryLevelId: level.id }
+  const valid = { ...createGameUiScreen('menu', 'Main Menu', 'main-menu'),
+    elements: [{ ...createGameUiScreenElement('start', 'button'), action: 'startGame' as const }] }
+  const draft = createGameUiScreen('draft', 'Empty Menu', 'main-menu')
+  const apply = vi.fn()
+  let renderer!: ReactTestRenderer
+  act(() => { renderer = create(<GameSettingsDialog game={game} levels={[level]}
+    uiScreens={[valid, draft, createGameUiScreen('pause', 'Pause', 'pause')]} onApply={apply} onClose={vi.fn()} />) })
+  const menuSelect = () => renderer.root.findByProps({ 'aria-label': 'Game Main Menu selection' }).findByType('select')
+  try {
+    expect(menuSelect().findAllByType('option').map(option => option.props.value)).toEqual(['', 'menu', 'draft'])
+    act(() => menuSelect().props.onChange({ currentTarget: { value: 'draft' } }))
+    expect(menuSelect().props['aria-invalid']).toBe(true)
+    await act(async () => { await submit(renderer, 'apply') })
+    expect(apply).not.toHaveBeenCalled()
+    act(() => menuSelect().props.onChange({ currentTarget: { value: 'menu' } }))
+    await act(async () => { await submit(renderer, 'apply') })
+    expect(apply.mock.calls[0][0].settings.mainMenuScreenId).toBe('menu')
+  } finally { act(() => renderer.unmount()) }
+})

@@ -129,6 +129,7 @@
 }
 .canvasLayer[data-selected='true'] { outline: 1px solid var(--desktop-focus); outline-offset: -1px; }
 .canvasArtwork { display: block; width: 100%; height: 100%; }
+.croppedArtwork { position: absolute; pointer-events: none; }
 .missingSource { padding: 2px 4px; color: var(--desktop-muted); font-size: .75rem; }
 .displayText {
   display: block;
@@ -145,6 +146,7 @@
   align-content: center;
   text-align: center;
 }
+.displayText[data-button-artwork='true'] { position: relative; }
 .emptyScreen {
   z-index: 2;
   display: grid;

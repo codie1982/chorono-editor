@@ -2,16 +2,17 @@ import { emptyScene, newRectLayer, newTimeline } from '../../../defaults'
 import type { ChronoScene } from '../../../types'
 import { createValleyBehaviorGraphs } from '../../behavior'
 import { GAME_BEHAVIOR_WASM_URL } from '../../behavior/wasm/artifact'
-import type { GameComponent, GameProjectSourceV1, SceneEntity } from '../../types'
+import type { EntityDefinition, GameComponent, GameProjectSourceV1, SceneEntity } from '../../types'
 import { acquireGameWebPackage } from '../GameWebPackage'
 import { createGameEntryFlow } from '../../setup/gameEntryFlow'
 import { DEFAULT_GAME_SETTINGS } from '../../setup/gameSettings'
+import { createGameUiScreen, createGameUiScreenVisualButton } from '../../ui-screen'
 
 /** Keep the real package validation, portable scene conversion and pinned player
  * for both browser fixtures. The returned bytes outlive the package lease. */
-async function packFixture(project: GameProjectSourceV1, compositionId: string, art: ChronoScene,
+async function packFixture(project: GameProjectSourceV1, sources: ReadonlyMap<string, ChronoScene>,
   runtime: Uint8Array<ArrayBuffer>, wasm: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> {
-  const result = await acquireGameWebPackage(project, { gameId: project.games[0].id }, new Map([[compositionId, art]]), {
+  const result = await acquireGameWebPackage(project, { gameId: project.games[0].id }, sources, {
     fetch: async input => new Response(input === GAME_BEHAVIOR_WASM_URL ? wasm : runtime),
   })
   try { return new Uint8Array(await result.lease.value.arrayBuffer()) }
@@ -19,7 +20,8 @@ async function packFixture(project: GameProjectSourceV1, compositionId: string, 
 }
 
 /** A small authored scene opening one of two shared-definition gates. */
-export async function makeWebGameFixture(runtime: Uint8Array<ArrayBuffer>, wasm: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> {
+export async function makeWebGameFixture(runtime: Uint8Array<ArrayBuffer>, wasm: Uint8Array<ArrayBuffer>,
+  withMainMenu = false): Promise<Uint8Array<ArrayBuffer>> {
   const body = (id: string, x: number, y: number, components: readonly GameComponent[]): SceneEntity =>
     ({ id, name: id, transform: { x, y, rotation: 0, scaleX: 1, scaleY: 1 }, components })
   const player: GameComponent[] = [
@@ -58,7 +60,29 @@ export async function makeWebGameFixture(runtime: Uint8Array<ArrayBuffer>, wasm:
   art.layers = [{ ...rectangle, size: { width: 16, height: 16 },
     transform: { ...rectangle.transform, x: 12, y: 12, anchorX: 8, anchorY: 8 },
     style: { ...rectangle.style, fill: { type: 'solid', color: '#77dfff' } } }]
-  return packFixture(project, 'playerArt', art, runtime, wasm)
+  const sources = new Map([['playerArt', art]])
+  if (!withMainMenu) return packFixture(project, sources, runtime, wasm)
+  const buttonArt = emptyScene()
+  buttonArt.composition = { ...buttonArt.composition, width: 200, height: 96 }
+  const buttonFace = newRectLayer()
+  buttonArt.layers = [{ ...buttonFace, id: 'button-face', size: { width: 170, height: 64 },
+    transform: { ...buttonFace.transform, x: 15, y: 16, anchorX: 85, anchorY: 32 },
+    style: { ...buttonFace.style, fill: { type: 'solid', color: '#502d93' } } }]
+  sources.set('button-art', buttonArt)
+  const button: EntityDefinition = { id: 'menu-button-art', name: 'Motion Button', revision: 1,
+    components: [{ id: 'visual', type: 'visual2d', compositionId: 'button-art', sourceLayerId: 'button-face' }] }
+  const menu = { ...createGameUiScreen('main-menu', 'Main Menu', 'main-menu', { width: 400, height: 225, scaling: 'fit' }), elements: [
+    { ...createGameUiScreenVisualButton('start-button', button), accessibleName: 'Start Game', text: 'Start Game', action: 'startGame' as const,
+      anchorX: 'center' as const, y: 30, width: 184, height: 56, fontSize: 21 },
+    { ...createGameUiScreenVisualButton('continue-button', button), accessibleName: 'Continue', text: 'Continue', action: 'continueGame' as const,
+      anchorX: 'center' as const, y: 114, width: 184, height: 56, fontSize: 21, tabOrder: 1 },
+  ] }
+  const menuGameId = 'main-menu-smoke'
+  const authored = { ...project, definitions: [...project.definitions, button], uiScreens: [menu], games: [{ ...project.games[0],
+    id: menuGameId, entryLevelId: 'bridge', entryFlow: createGameEntryFlow(menuGameId, 'courtyard'),
+    settings: { ...project.games[0].settings!, mainMenuScreenId: menu.id },
+  }] }
+  return packFixture(authored, sources, runtime, wasm)
 }
 
 /** A 10 × 10 grid of animated linked visuals. Each 64 px composition owns
@@ -96,5 +120,5 @@ export async function makeWebGameBaselineFixture(runtime: Uint8Array<ArrayBuffer
       spawns: [], exits: [],
     }],
   }
-  return packFixture(project, compositionId, art, runtime, wasm)
+  return packFixture(project, new Map([[compositionId, art]]), runtime, wasm)
 }

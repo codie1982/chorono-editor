@@ -16,7 +16,7 @@ import type { SceneParameter } from '../../types'
 import { acquireGameWebPackage, gameLevelClosure } from './GameWebPackage'
 import { DEFAULT_GAME_SETTINGS } from '../setup/gameSettings'
 import { createGameEntryFlow } from '../setup/gameEntryFlow'
-import { createGameUiScreen, createGameUiScreenElement, putGameUiScreen } from '../ui-screen'
+import { createGameUiScreen, createGameUiScreenElement, createGameUiScreenVisualButton, putGameUiScreen } from '../ui-screen'
 
 const bridge: Level = {
   id: 'bridge', name: 'Bridge', width: 128, height: 128, spawns: [{ id: 'arrival', name: 'Arrival', x: 40, y: 30 }], exits: [],
@@ -49,7 +49,7 @@ it('pins a closed, relative static package and verifies the exact manifest diges
     const sri = async (input: Uint8Array) => 'sha256-' + btoa(String.fromCharCode(...Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', Uint8Array.from(input))))))
     expect(manifest.contentIntegrity).toBe(await sri(files['game.json']))
     expect(manifest.runtimeIntegrity).toBe(await sri(files['game.js']))
-    expect(manifest.runtimeVersion).toBe(21)
+    expect(manifest.runtimeVersion).toBe(22)
     expect(manifest.behavior).toEqual({ programVersion: 2, registryVersion: 7, abiVersion: 2, wasmIntegrity: await sri(files['behavior.wasm']) })
     expect(files['behavior.wasm']).toEqual(new Uint8Array(fixtureWasm))
     expect(decoder.decode(files['index.html'])).toContain(`src="./game.js" integrity="${manifest.runtimeIntegrity}"`)
@@ -156,6 +156,32 @@ it('packages a linked 2D HUD composition with no authored Game UI Screen', async
     expect(parsed.project.games[0].settings.hudComposition).toEqual(hudComposition)
     expect(parsed.visuals).toMatchObject([{ id: compositionId, scene: { composition: art.composition, parameters: [parameter] } }])
   } finally { output.lease.release() }
+})
+
+it('pins Main Menu button artwork that is shared by the controls and unused by the level', async () => {
+  const layer = { ...newRectLayer(), id: 'button-layer' }
+  const art = { ...emptyScene(), layers: [layer] }
+  const definition: EntityDefinition = { id: 'menu-button', name: 'Motion Button', revision: 1,
+    components: [{ id: 'visual', type: 'visual2d', compositionId: 'motion', sourceLayerId: layer.id }] }
+  const screen = { ...createGameUiScreen('main', 'Main Menu', 'main-menu'), elements: [
+    { ...createGameUiScreenVisualButton('start', definition), accessibleName: 'Start Game', action: 'startGame' as const },
+    { ...createGameUiScreenVisualButton('continue', definition), accessibleName: 'Continue', action: 'continueGame' as const, y: 100 },
+  ] }
+  const source: GameProjectSourceV1 = { ...game, definitions: [definition], uiScreens: [screen], games: [{ ...game.games[0],
+    settings: { ...DEFAULT_GAME_SETTINGS, mainMenuScreenId: screen.id },
+  }] }
+  const fetcher = vi.fn(fixtureFetch())
+  await expect(acquireGameWebPackage(source, 'square', new Map(), { fetch: fetcher })).rejects.toThrow('2D composition motion is missing')
+  expect(fetcher).not.toHaveBeenCalled()
+  const result = await acquireGameWebPackage(source, 'square', new Map([['motion', art]]), { fetch: fetcher })
+  try {
+    const files = unzipSync(new Uint8Array(await result.lease.value.arrayBuffer()))
+    const { project, visuals } = JSON.parse(new TextDecoder().decode(files['game.json']))
+    expect(project.uiScreens).toEqual([screen])
+    expect(project.definitions).toEqual([definition])
+    expect(project.games[0].settings.mainMenuScreenId).toBe(screen.id)
+    expect(visuals.map((visual: { id: string }) => visual.id)).toEqual(['motion'])
+  } finally { result.lease.release() }
 })
 
 it('packages a planar world light as Actor source without adding visual assets', async () => {

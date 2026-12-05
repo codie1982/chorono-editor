@@ -2,18 +2,19 @@ import type { ChronoScene } from '../../types'
 import { assertPlaybackCompatibility } from '../../player/PlaybackCompatibility'
 import { gameHudTimeMs } from '../hud/gameHudPresentation'
 import type { GameFrame } from '../runtime'
+import type { EntityDefinition } from '../types'
 import {
-  gameUiScreenFill, gameUiScreenParameterValues, gameUiScreenText, resolveGameUiScreenLayout, sampleGameUiScreenValues,
-  type GameUiScreenV1,
+  gameUiScreenActionEnabled, gameUiScreenFill, gameUiScreenParameterValues, gameUiScreenText, resolveGameUiScreenLayout,
+  sampleGameUiScreenValues, type GameUiScreenActionAvailability, type GameUiScreenV1,
 } from '../ui-screen'
 import type { GameDisplaySize } from './gameDisplayTransform'
 import { drawGameShape2D } from './gameShape2D'
 import { sampleGameUiComposition } from './gameUiComposition'
+import { resolveGameUiScreenArtwork } from './gameUiScreenArtwork'
 import { gameVisualCanvasPixels } from './gameVisualBudget'
 import { createGameVisualPlayback } from './GameVisualPlayback'
 
-interface UiVisual {
-  readonly scene: ChronoScene
+interface UiVisual extends NonNullable<ReturnType<typeof resolveGameUiScreenArtwork>> {
   readonly canvas: HTMLCanvasElement
   readonly playback: ReturnType<typeof createGameVisualPlayback>
   timeMs?: number
@@ -22,15 +23,17 @@ interface UiVisual {
 
 /** Count each visible link as a separate playback instance and enforce the shared
  * Game composition limit before preparing any offscreen surfaces. */
-export function gameUiScreenCanvasPixels(screen: GameUiScreenV1, sources: ReadonlyMap<string, ChronoScene>, pixels = 0): number {
+export function gameUiScreenCanvasPixels(screen: GameUiScreenV1, sources: ReadonlyMap<string, ChronoScene>, pixels = 0,
+  definitions?: readonly EntityDefinition[]): number {
   for (const layer of screen.elements) {
-    if (!layer.visible || layer.kind !== 'composition') continue
+    if (!layer.visible) continue
     const owner = `UI Screen ${screen.name} / ${layer.name}`
-    const scene = sources.get(layer.compositionId)
-    if (!scene) throw new Error(`${owner}: Missing 2D composition ${layer.compositionId}.`)
-    try { assertPlaybackCompatibility(scene) }
-    catch (error) { throw new Error(`${owner}: ${error instanceof Error ? error.message : String(error)}`) }
-    pixels = gameVisualCanvasPixels(scene, owner, pixels)
+    let artwork: ReturnType<typeof resolveGameUiScreenArtwork>
+    try {
+      artwork = resolveGameUiScreenArtwork(layer, sources, definitions)
+      if (artwork) assertPlaybackCompatibility(artwork.scene)
+    } catch (error) { throw new Error(`${owner}: ${error instanceof Error ? error.message : String(error)}`) }
+    if (artwork) pixels = gameVisualCanvasPixels(artwork.scene, owner, pixels)
   }
   return pixels
 }
@@ -44,17 +47,19 @@ export class GameUiScreenPainter {
   private readonly visuals = new Map<string, UiVisual>()
 
   constructor(private readonly screen: GameUiScreenV1, sources: ReadonlyMap<string, ChronoScene>, owner: Document,
-    onResourceRedraw?: () => void) {
-    this.pixels = gameUiScreenCanvasPixels(screen, sources)
+    onResourceRedraw?: () => void, definitions?: readonly EntityDefinition[]) {
+    this.pixels = gameUiScreenCanvasPixels(screen, sources, 0, definitions)
     try {
       for (const layer of screen.elements) {
-        if (!layer.visible || layer.kind !== 'composition') continue
-        const scene = sources.get(layer.compositionId)!
+        if (!layer.visible) continue
+        const artwork = resolveGameUiScreenArtwork(layer, sources, definitions)
+        if (!artwork) continue
+        const { scene } = artwork
         const canvas = owner.createElement('canvas')
         canvas.width = scene.composition.width
         canvas.height = scene.composition.height
         const playback = createGameVisualPlayback(canvas, scene, onResourceRedraw)
-        this.visuals.set(layer.id, { scene, canvas, playback })
+        this.visuals.set(layer.id, { ...artwork, canvas, playback })
       }
     } catch (cause) {
       this.dispose()
@@ -66,7 +71,7 @@ export class GameUiScreenPainter {
    * backing resolution. Fill clips the authored shape from its leading edge.
    * The caller owns clearing and the presentation surface. */
   draw(ctx: CanvasRenderingContext2D, device: GameDisplaySize, backing: GameDisplaySize,
-    frame?: GameFrame, menuTimeMs?: number): void {
+    frame?: GameFrame, menuTimeMs?: number, availability?: GameUiScreenActionAvailability): void {
     const { placement, elements } = resolveGameUiScreenLayout(this.screen, device)
     const sx = backing.width / device.width, sy = backing.height / device.height
     const timeMs = menuTimeMs ?? (frame ? gameHudTimeMs(frame) : 0)
@@ -86,6 +91,20 @@ export class GameUiScreenPainter {
           ctx.beginPath()
           ctx.rect(0, 0, element.kind === 'shape' ? width * gameUiScreenFill(element, values) : width, height)
           ctx.clip()
+          if (element.kind === 'button' && element.action && !gameUiScreenActionEnabled(element.action, availability)) ctx.globalAlpha = 0.45
+          const visual = this.visuals.get(element.id)
+          if (visual) {
+            const link = element.kind === 'composition' ? element : undefined
+            const parameter = link?.parameterBinding ? values.healthRatio : undefined
+            if (visual.timeMs !== timeMs || visual.parameterValue !== parameter) {
+              visual.playback.renderSample(sampleGameUiComposition(visual.scene, timeMs, link && gameUiScreenParameterValues(link, values)))
+              visual.timeMs = timeMs
+              visual.parameterValue = parameter
+            }
+            const crop = visual.crop
+            if (crop) ctx.drawImage(visual.canvas, crop.x, crop.y, crop.width, crop.height, 0, 0, width, height)
+            else ctx.drawImage(visual.canvas, 0, 0, width, height)
+          }
           if (element.kind === 'text') {
             ctx.font = `${element.fontSize}px system-ui, sans-serif`
             ctx.fillStyle = element.color
@@ -96,8 +115,10 @@ export class GameUiScreenPainter {
             ctx.translate(width / 2, height / 2)
             drawGameShape2D(ctx, { kind: element.shape, width, height, color: element.color })
           } else if (element.kind === 'button') {
-            ctx.fillStyle = element.color
-            ctx.fillRect(0, 0, width, height)
+            if (!visual) {
+              ctx.fillStyle = element.color
+              ctx.fillRect(0, 0, width, height)
+            }
             ctx.font = `600 ${element.fontSize}px system-ui, sans-serif`
             ctx.fillStyle = element.textColor
             ctx.textAlign = 'center'
@@ -105,16 +126,6 @@ export class GameUiScreenPainter {
             const inset = Math.min(12, width / 8)
             const lineHeight = element.fontSize * 1.2
             drawScreenText(ctx, element.text, width - inset * 2, height, lineHeight, width / 2)
-          } else {
-            const visual = this.visuals.get(element.id)
-            if (!visual) continue
-            const parameter = element.parameterBinding ? values.healthRatio : undefined
-            if (visual.timeMs !== timeMs || visual.parameterValue !== parameter) {
-              visual.playback.renderSample(sampleGameUiComposition(visual.scene, timeMs, gameUiScreenParameterValues(element, values)))
-              visual.timeMs = timeMs
-              visual.parameterValue = parameter
-            }
-            ctx.drawImage(visual.canvas, 0, 0, width, height)
           }
         } finally { ctx.restore() }
       }

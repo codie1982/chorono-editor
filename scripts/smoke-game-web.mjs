@@ -29,6 +29,7 @@ try {
   const { makeWebGameFixture, makeWebGameBaselineFixture } = require(bundled)
   const zip = await (baseline ? makeWebGameBaselineFixture : makeWebGameFixture)(runtime, wasm)
   const files = unzipSync(zip)
+  const menuFiles = baseline ? undefined : unzipSync(await makeWebGameFixture(runtime, wasm, true))
   await mkdir(output, { recursive: true })
   const directory = baseline ? await mkdtemp(join(output, 'g1-sprite-baseline-')) : join(output, 'web')
   await mkdir(directory, { recursive: true })
@@ -39,9 +40,10 @@ try {
     'manifest.json': 'application/json', 'behavior.wasm': 'application/wasm' }
   server = createServer((request, response) => {
     if (request.url === '/favicon.ico') { response.writeHead(204).end(); return }
-    const key = request.url?.replace(/^\/demo\/nested\//, '') || 'index.html'
-    if (!Object.hasOwn(contentTypes, key)) { response.writeHead(404).end(); return }
-    response.writeHead(200, { 'Content-Type': contentTypes[key], 'Content-Length': files[key].length }).end(files[key])
+    const source = request.url?.startsWith('/demo/menu/') ? menuFiles : files
+    const key = request.url?.replace(/^\/demo\/(?:nested|menu)\//, '') || 'index.html'
+    if (!source || !Object.hasOwn(contentTypes, key)) { response.writeHead(404).end(); return }
+    response.writeHead(200, { 'Content-Type': contentTypes[key], 'Content-Length': source[key].length }).end(source[key])
   })
   await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve))
   browser = await chromium.launch({ headless: !headed, ...(process.env.CHORONO_SMOKE_CHROME ? { executablePath: process.env.CHORONO_SMOKE_CHROME } : {}) })
@@ -59,11 +61,96 @@ try {
   } else {
     await verifyValleyGate(browser, page, url, errors)
     await verifyInvalidBehaviorResources(browser, url, files)
+    await verifyAuthoredMainMenu(browser, new URL('../menu/', url).href)
   }
 } finally {
   await browser?.close()
   await new Promise(resolve => server ? server.close(() => resolve()) : resolve())
   await rm(fixture, { recursive: true, force: true })
+}
+
+/** Exercise authored keyboard/touch actions and prove that Continue refreshes
+ * the stored generation before admission, even after the button was enabled. */
+async function verifyAuthoredMainMenu(browser, url) {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } })
+  const errors = []
+  page.on('pageerror', error => errors.push(error.message))
+  const status = text => page.getByRole('status').filter({ hasText: text }).waitFor()
+  const viewport = page.getByLabel('Game viewport')
+  const start = page.getByRole('button', { name: 'Start Game', exact: true })
+  const resume = page.getByRole('button', { name: 'Continue', exact: true })
+  try {
+    await page.goto(url)
+    await status('No saved game.')
+    assert.equal(await resume.isDisabled(), true)
+    assert.equal(await viewport.getAttribute('data-game-tick'), null)
+    const hit = await start.boundingBox()
+    assert.ok(hit)
+    await page.waitForFunction(({ canvas, hit }) => {
+      const bounds = canvas.getBoundingClientRect()
+      const x = Math.floor((hit.x + hit.width * .86 - bounds.x) * canvas.width / bounds.width)
+      const y = Math.floor((hit.y + hit.height * .22 - bounds.y) * canvas.height / bounds.height)
+      return Array.from(canvas.getContext('2d').getImageData(x, y, 1, 1).data).join(',') === '80,45,147,255'
+    }, { canvas: await viewport.elementHandle(), hit })
+    await page.screenshot({ path: join(output, 'web-main-menu-empty.png') })
+
+    await start.focus()
+    await page.keyboard.press('Enter')
+    await status('Courtyard')
+    await page.waitForFunction(canvas => canvas.dataset.gamePlayerX === '30' && canvas.dataset.gamePlayerY === '48', await viewport.elementHandle())
+    await page.waitForTimeout(75)
+    await page.keyboard.press('e')
+    await page.keyboard.down('d')
+    await page.waitForTimeout(600)
+    await page.keyboard.up('d')
+    await page.keyboard.press('e')
+    await status('Bridge')
+    await page.getByRole('button', { name: 'Save checkpoint' }).click()
+    await status('Checkpoint saved.')
+
+    await page.reload()
+    await status('Continue is available.')
+    assert.equal(await resume.isEnabled(), true)
+    await page.screenshot({ path: join(output, 'web-main-menu-continue.png') })
+    await start.focus()
+    await page.keyboard.press('ArrowDown')
+    assert.equal(await resume.evaluate(element => document.activeElement === element), true)
+    await page.keyboard.press('Enter')
+    await status('Bridge')
+    await page.waitForFunction(canvas => canvas.dataset.gamePlayerX === '34' && canvas.dataset.gamePlayerY === '48', await viewport.elementHandle())
+
+    await page.reload()
+    await status('Continue is available.')
+    await page.evaluate(() => new Promise((resolve, reject) => {
+      const request = indexedDB.open('chorono-game-checkpoints-v1', 1)
+      request.onerror = () => reject(request.error)
+      request.onsuccess = () => {
+        const db = request.result
+        const tx = db.transaction('slots', 'readwrite')
+        const slots = tx.objectStore('slots')
+        const key = 'player:main-menu-smoke:main-menu-smoke:main'
+        const entry = slots.get(key)
+        entry.onsuccess = () => slots.put({ ...entry.result, current: { ...entry.result.current, payload: '{}' } }, key)
+        tx.oncomplete = () => { db.close(); resolve() }
+        tx.onabort = () => { db.close(); reject(tx.error) }
+      }
+    }))
+    await resume.click()
+    await status('The saved game is damaged.')
+    assert.equal(await resume.isDisabled(), true)
+    assert.equal(await viewport.getAttribute('data-game-tick'), null)
+    assert.deepEqual(errors, [])
+  } finally { await page.close() }
+
+  const mobile = await browser.newPage({ viewport: { width: 405, height: 720 }, hasTouch: true, isMobile: true })
+  try {
+    await mobile.goto(url)
+    await mobile.getByRole('status').filter({ hasText: 'No saved game.' }).waitFor()
+    await mobile.screenshot({ path: join(output, 'web-main-menu-touch.png') })
+    await mobile.getByRole('button', { name: 'Start Game', exact: true }).tap()
+    await mobile.getByRole('status').filter({ hasText: 'Courtyard' }).waitFor()
+  } finally { await mobile.close() }
+  console.log('Authored Main Menu: shared 2D artwork, keyboard Start and Continue, checkpoint spawn, changed-after-load rejection, and 9:16 touch passed.')
 }
 
 /** Prove bad payloads stop at startup, before the first tick or controller input. */

@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { createEmptyGameProject } from '../project'
+import type { EntityDefinition } from '../types'
 import { assertGameProject } from '../validation'
 import {
-  createGameUiScreen, createGameUiScreenElement, describeGameHudScreenIssue, describeGamePauseScreenIssue,
-  gameUiScreenActionsForRole, gameUiScreenButtonLabel, resolveGamePauseScreenForRun, resolveGameUiScreenButtons,
+  createGameUiScreen, createGameUiScreenElement, createGameUiScreenVisualButton, describeGameHudScreenIssue,
+  describeGameMainMenuScreenIssue, describeGamePauseScreenIssue, gameUiScreenActionEnabled, gameUiScreenActionsForRole,
+  gameUiScreenButtonLabel, resolveGameMainMenuScreenForRun, resolveGamePauseScreenForRun, resolveGameUiScreenButtons,
+  resolveGameUiScreenVisualLink,
   type GameUiScreenButton,
 } from './index'
 
@@ -39,7 +42,7 @@ describe('UI Screen Button authoring and admission', () => {
     const assigned = (button: GameUiScreenButton) => ({ ...screen, elements: [button] })
     expect(gameUiScreenActionsForRole('pause')).toEqual(['resume'])
     expect(gameUiScreenActionsForRole('hud')).toEqual(['pause'])
-    expect(gameUiScreenActionsForRole('main-menu')).toEqual([])
+    expect(gameUiScreenActionsForRole('main-menu')).toEqual(['startGame', 'continueGame'])
     expect(gameUiScreenButtonLabel({ ...resume, text: ' Continue ', accessibleName: ' ' })).toBe('Continue')
     expect(gameUiScreenButtonLabel({ ...resume, text: '▶', accessibleName: ' Resume Game ' })).toBe('Resume Game')
     expect(resolveGamePauseScreenForRun(undefined, undefined, new Map())).toBeUndefined()
@@ -63,6 +66,31 @@ describe('UI Screen Button authoring and admission', () => {
     expect(describeGameHudScreenIssue('hud', [{ ...valid, id: 'hud', role: 'hud' }], new Map()))
       .toContain('action resume is unavailable')
   })
+})
+
+it('round trips separate menu actions with shared 2D artwork and checks launch and checkpoint availability', () => {
+  const definition: EntityDefinition = { id: 'button-art', name: 'Artwork', revision: 1, components: [{
+    id: 'motion-visual', type: 'visual2d', compositionId: 'motion', sourceLayerId: 'art',
+  }] }
+  const start = { ...createGameUiScreenVisualButton('start', definition, 'Start'), action: 'startGame' as const }
+  const cont = { ...createGameUiScreenVisualButton('continue', definition, 'Continue'), y: 90, action: 'continueGame' as const }
+  const menu = { ...createGameUiScreen('menu', 'Menu', 'main-menu'), elements: [start, cont] }
+  const source: unknown = JSON.parse(JSON.stringify({ ...createEmptyGameProject(), definitions: [definition], uiScreens: [menu] }))
+  assertGameProject(source)
+  const restored = source.uiScreens![0]
+  expect(restored.elements.map(element => resolveGameUiScreenVisualLink(element, source.definitions)))
+    .toEqual(Array(2).fill({ compositionId: 'motion', layerId: 'art' }))
+  expect(resolveGameUiScreenButtons(restored).map(({ element }) => element.action)).toEqual(['startGame', 'continueGame'])
+  const sources = new Map([['motion', {}]])
+  expect(resolveGameMainMenuScreenForRun(menu.id, source.uiScreens, sources, source.definitions)).toEqual(menu)
+  expect(describeGameMainMenuScreenIssue(menu.id, [menu], sources)).toBe('UI Screen menu · Layer start: Game artwork button-art is missing.')
+  expect(describeGameMainMenuScreenIssue(menu.id, [menu], new Map(), [definition])).toContain('2D composition motion is missing')
+  expect(describeGameMainMenuScreenIssue(menu.id, [{ ...menu, elements: [cont] }], sources, [definition])).toContain('Add a visible Start Game button')
+  expect(gameUiScreenActionEnabled('startGame')).toBe(true)
+  expect(gameUiScreenActionEnabled('continueGame')).toBe(false)
+  expect(gameUiScreenActionEnabled('continueGame', { canContinue: false })).toBe(false)
+  expect(gameUiScreenActionEnabled('continueGame', { canContinue: true })).toBe(true)
+  expect(gameUiScreenActionEnabled('continueGame', { canContinue: true, busy: true })).toBe(false)
 })
 
 describe('UI Screen Button device regions', () => {

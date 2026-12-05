@@ -51,7 +51,7 @@ import { GameSettingsDialog } from './game/GameSettingsDialog'
 import { GameSetupDialog } from './game/GameSetupDialog'
 import { GameUiScreenCreateDialog } from './game/GameUiScreenCreateDialog'
 import { GameUiScreenDocument } from './game/GameUiScreenDocument'
-import { createGameUiScreen, putGameUiScreen, resolveGameHudForRun, resolveGamePauseScreenForRun,
+import { createGameUiScreen, putGameUiScreen, resolveGameHudForRun, resolveGameMainMenuScreenForRun, resolveGamePauseScreenForRun,
   type GameUiScreenRole, type GameUiScreenV1 } from '@/lib/game/ui-screen'
 import type { GameVisualRenderer } from './game/GameViewport'
 import type { GamePreviewFactory } from './game/useGamePreview'
@@ -189,17 +189,26 @@ export function DesktopGameWorkspace({ documentId, source, dock, activeGameId, a
   const previewSettings = previewGame?.settings
   const hud = previewSettings?.hudComposition || previewSettings?.hudScreenId !== undefined ? undefined : previewSettings?.hud
   const hudSources = (previewSources.current ? previewSources.current.scenes : playSources) ?? emptyHudSources
-  const hudScreens = (previewSources.current?.project ?? source)?.uiScreens
+  const previewProject = previewSources.current?.project ?? source
+  const hudScreens = previewProject?.uiScreens
+  const uiDefinitions = previewProject?.definitions
+  const { mainMenuScreen, mainMenuIssue } = useMemo(() => {
+    try {
+      const screen = resolveGameMainMenuScreenForRun(previewSettings?.mainMenuScreenId, hudScreens, hudSources, uiDefinitions)
+      if (screen) gameUiScreenCanvasPixels(screen, hudSources, 0, uiDefinitions)
+      return { mainMenuScreen: screen }
+    } catch (error) { return { mainMenuIssue: error instanceof Error ? error.message : String(error) } }
+  }, [previewSettings?.mainMenuScreenId, hudScreens, hudSources, uiDefinitions])
   const { hudScreen, pauseScreen, screenIssue, screenPixels } = useMemo(() => {
     try {
-      const hudScreen = resolveGameHudForRun(previewSettings, hudScreens, hudSources)
-      const pauseScreen = resolveGamePauseScreenForRun(previewSettings?.pauseScreenId, hudScreens, hudSources)
+      const hudScreen = resolveGameHudForRun(previewSettings, hudScreens, hudSources, uiDefinitions)
+      const pauseScreen = resolveGamePauseScreenForRun(previewSettings?.pauseScreenId, hudScreens, hudSources, uiDefinitions)
       const legacyArt = hud?.compositionId && hudSources.get(hud.compositionId)
-      const hudPixels = hudScreen ? gameUiScreenCanvasPixels(hudScreen, hudSources)
+      const hudPixels = hudScreen ? gameUiScreenCanvasPixels(hudScreen, hudSources, 0, uiDefinitions)
         : pauseScreen && legacyArt ? gameVisualCanvasPixels(legacyArt, 'Health HUD') : 0
-      return { hudScreen, pauseScreen, screenPixels: pauseScreen ? gameUiScreenCanvasPixels(pauseScreen, hudSources, hudPixels) : hudPixels }
+      return { hudScreen, pauseScreen, screenPixels: pauseScreen ? gameUiScreenCanvasPixels(pauseScreen, hudSources, hudPixels, uiDefinitions) : hudPixels }
     } catch (error) { return { screenIssue: error instanceof Error ? error.message : String(error) } }
-  }, [previewSettings, hud, hudScreens, hudSources])
+  }, [previewSettings, hud, hudScreens, hudSources, uiDefinitions])
   const scene = useMemo(() => {
     if (!level || !source) return
     try { return resolveLevelEntities(source, level) } catch { return level }
@@ -605,6 +614,11 @@ export function DesktopGameWorkspace({ documentId, source, dock, activeGameId, a
     else selectLevel(copiedId, game?.levelIds.includes(id) ? game.id : undefined)
   }
 
+  /** Pin one source for the menu and subsequent worlds in the same preview. */
+  const pinPreview = () => {
+    previewSources.current ??= { project: source, scenes: playSources, options: viewportCompositions, gameId: game?.id }
+  }
+
   /** Draw from the same admitted source as the fixed sampler if a separate
    * editor session changes this project's 2D composition during Play. */
   const admitPreview = (session: GameSession) => {
@@ -612,7 +626,7 @@ export function DesktopGameWorkspace({ documentId, source, dock, activeGameId, a
       try { assertGameWorldVisualBudget(session.frame, hudSources, screenPixels) }
       catch (error) { session.stop(); throw error }
     }
-    previewSources.current ??= { project: source, scenes: playSources, options: viewportCompositions, gameId: game?.id }
+    pinPreview()
     return session
   }
   /** Refuse to start a runtime session if source references or supported geometry are invalid. */
@@ -626,16 +640,20 @@ export function DesktopGameWorkspace({ documentId, source, dock, activeGameId, a
       compositionSources: pinned ? pinned.scenes : playSources, createHandSampler: createGameHandPoseSampler,
       createAnimator: createGameActorAnimator }, settings.input, settings.display))
   }
-  const savedEntry = game && {
-    levelId: gameEntryLevelId(game),
+  const savedEntry = previewGame && previewProject && {
+    levelId: gameEntryLevelId(previewGame),
+    pin: pinPreview,
+    gamepadAllowed: previewSettings?.input?.devices.gamepad ?? true,
+    checkpoint: mainMenuScreen && { projectId: documentId, gameId: previewGame.id, project: previewProject },
     start: () => {
-      const { level: entryLevel } = resolveGameLaunch(source, { gameId: game.id })
-      const entryIssues = describeLevelIssues(source, entryLevel, compositionIds, playSources)
+      const { level: entryLevel } = resolveGameLaunch(previewProject, { gameId: previewGame.id })
+      const entryIssues = describeLevelIssues(previewProject, entryLevel, compositionIds, hudSources)
       if (hudIssue) entryIssues.push(hudIssue)
       if (entryIssues.length) throw new Error(entryIssues.join('\n'))
       if (!behaviorEngine) throw new Error(behaviorEngineError ?? 'The Game behavior engine is loading.')
-      return admitPreview(createGameLevelEntrySession(source, entryLevel.id, { engine: behaviorEngine, audioAssetIds, compositionSources: playSources,
-        createHandSampler: createGameHandPoseSampler, createAnimator: createGameActorAnimator }, game.settings?.input, display).session)
+      const entry = createGameLevelEntrySession(previewProject, entryLevel.id, { engine: behaviorEngine, audioAssetIds, compositionSources: hudSources,
+        createHandSampler: createGameHandPoseSampler, createAnimator: createGameActorAnimator }, previewSettings?.input, display)
+      return { session: admitPreview(entry.session), spawnId: entry.spawnId }
     },
   }
   const multipleActors = actorIds.length > 1
@@ -702,6 +720,7 @@ export function DesktopGameWorkspace({ documentId, source, dock, activeGameId, a
         profilePreview={profileDraft?.candidate && profileDraft.profile}
         playFlowRequested={playFlowRequested} onPlayFlowHandled={clearFlowRequest} cameraSelected={cameraSelected}
         display={display} hud={hud} hudScreen={hudScreen} pauseScreen={pauseScreen} hudSources={hudSources}
+        uiDefinitions={uiDefinitions} mainMenuScreen={mainMenuScreen} mainMenuIssue={mainMenuIssue}
         onDiagnostics={setDiagnostics} onPlaceDefinition={placeDefinition} onPlaceSprite={placeSprite}
         emitterSources={timelineSources}
         compositions={previewSources.current?.options ?? viewportCompositions}
@@ -763,7 +782,7 @@ export function DesktopGameWorkspace({ documentId, source, dock, activeGameId, a
       locked={locked} onCreate={createUiScreen} onClose={() => setUiScreenRequest(undefined)} />}
     {uiScreenRequest?.kind === 'open' && <GameUiScreenDocument key={uiScreenId} workspace={workspaceRoot}
       screen={source.uiScreens?.find(item => item.id === uiScreenId)} opener={uiScreenRequest.opener}
-      compositions={compositions} compositionSources={timelineSources}
+      compositions={compositions} compositionSources={timelineSources} definitions={source.definitions}
       onOpenComposition={locked ? undefined : id => { setUiScreenRequest(undefined); onOpenComposition(id) }}
       locked={locked} onEdit={editUiScreen} onUndo={onUndo} onRedo={onRedo} canUndo={canUndo} canRedo={canRedo}
       getLibraryOpener={libraryUiScreenOpener} onClose={() => setUiScreenRequest(undefined)} />}
@@ -772,7 +791,7 @@ export function DesktopGameWorkspace({ documentId, source, dock, activeGameId, a
       requested={profileDraft.profile} issue={profileDraft.issue} onApply={applyProfile}
       onCancel={() => setProfileChange(undefined)} />}
     {game && settingsOpen && <GameSettingsDialog key={game.id} game={game} levels={source.levels} editorStartupLevelId={editorStartup}
-      uiScreens={source.uiScreens} uiScreenSources={timelineSources}
+      uiScreens={source.uiScreens} uiScreenSources={timelineSources} uiDefinitions={source.definitions}
       onOpenUiScreen={locked ? undefined : (id, opener) => {
         setSettingsOpen(false)
         setUiScreenRequest({ kind: 'open', id, opener, reveal: true })
