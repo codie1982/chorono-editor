@@ -471,6 +471,8 @@ değişiklikler gerçek render kareleriyle doğrulanır.
 
 ## 6. Ayrı karar gerektiren genişlemeler
 
+Modeling’de hazırlanan 3D sahnelerin ve tekil modellerin Game Content Library üzerinden kaynakla bağlı yerleştirilmesi Game V2/V3 kapsamındadır. Sahne ve model düğümü kimlikleri, kaynak düzenlemeye dönüş ve Game paketindeki bağımlılık kabulü [Game kaynak yerleştirme planında](../../src/lib/game/roadmap/spatial-authoring/README.md#3-content-libraryden-bağlı-kaynak-yerleştir) izlenir.
+
 3D Mode, kaynak asset'i aynı 3D çekirdek üzerinde düzenleyen üç ana moddan
 biridir. Bağımsız descriptor/kabuk teslimi aktif 3D0–3D6 teknik sırasını
 kendiliğinden yeniden sıralamaz; ilk kutulu 3D ve 3D4 çekirdeği aşamalı besler.

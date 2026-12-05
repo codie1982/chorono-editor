@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Chorono · Game Editor Tasarımları</title>
+  <link rel="stylesheet" href="game-viewport.css">
+  <link rel="stylesheet" href="game-editor-designs.css">
+  <link rel="stylesheet" href="game-content-library.css">
+  <link rel="stylesheet" href="game-inspector-collision.css">
+  <link rel="stylesheet" href="game-animation-graph.css">
+  <link rel="stylesheet" href="game-component-view.css">
+  <link rel="stylesheet" href="game-ui-screen.css">
+  <script defer src="game-viewport-scene.js"></script>
+  <script defer src="game-content-library.js"></script>
+  <script defer src="game-component-view.js"></script>
+  <script defer src="game-inspector-collision.js"></script>
+  <script defer src="game-animation-graph.js"></script>
+  <script defer src="game-object-workshop.js"></script>
+  <script defer src="game-ui-screen.js"></script>
+  <script defer src="game-editor-designs.js"></script>
+</head>
+<body class="design-suite">
+  <header class="appbar">
+    <div class="brand"><span class="brandmark" aria-hidden="true"></span> Chorono</div>
+    <div class="app-menu" aria-label="Üst menü taslağı">
+      <span>File</span><span>Edit</span><span>Create</span><span>Tools</span><span>Window</span><span>Help</span>
+    </div>
+    <details class="mock-game-menu"><summary>Game <span class="chevron" aria-hidden="true"></span></summary>
+      <div class="popover"><a href="game-setup.html">New Game…</a><a href="game-settings.html">Game Settings…</a><a href="?screen=ui">UI Screen…</a></div>
+    </details>
+    <div class="modes" aria-label="Çalışma alanları">
+      <span>Home</span><span>2D Graphics</span><span>3D Modeling</span><span class="current">Game</span>
+    </div>
+    <div class="app-project">Kapı Atölyesi <small>Tasarım prototipi</small></div>
+  </header>
+  <nav class="design-navigation" aria-label="Game arayüzleri">
+    <a href="game-viewport.html">Game Viewport</a>
+    <a href="?screen=library" data-design="library">Content Library</a>
+    <a href="?screen=ui" data-design="ui">UI Screen</a>
+    <a href="?screen=inspector" data-design="inspector">Actor Inspector</a>
+    <a href="?screen=component" data-design="component">Component View</a>
+    <a href="?screen=collision" data-design="collision">Collision Editor</a>
+    <a href="?screen=workshop" data-design="workshop">Nesne Atölyesi</a>
+    <a href="?screen=animation" data-design="animation">Animation Controller</a>
+    <a href="?screen=code" data-design="code">Visual Code</a>
+  </nav>
+  <main id="design-screen" class="design-screen" aria-label="Game tasarımı"></main>
+  <footer class="statusbar">
+    <span id="design-name">Content Library</span>
+    <span>Kapı Atölyesi · Game</span>
+  </footer>
+</body>
+</html>

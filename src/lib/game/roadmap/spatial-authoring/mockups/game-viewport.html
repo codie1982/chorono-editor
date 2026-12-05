@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Chorono · Game Viewport Taslağı</title>
+  <link rel="stylesheet" href="game-viewport.css">
+  <script defer src="game-viewport-scene.js"></script>
+  <script defer src="game-viewport-world.js"></script>
+  <script defer src="game-viewport-settings.js"></script>
+  <script defer src="game-viewport-mock.js"></script>
+</head>
+<body>
+  <header class="appbar">
+    <div class="brand"><span class="brandmark" aria-hidden="true"></span> Chorono</div>
+    <div class="app-menu" aria-label="Üst menü taslağı">
+      <span>File</span><span>Edit</span><span>Create</span><span>Tools</span><span>Window</span><span>Help</span>
+    </div>
+    <details class="mock-game-menu"><summary>Game <span class="chevron" aria-hidden="true"></span></summary>
+      <div class="popover"><a href="game-setup.html">New Game…</a><a href="game-settings.html">Game Settings…</a></div>
+    </details>
+    <div class="modes" aria-label="Çalışma alanları">
+      <span>Home</span><span>2D Graphics</span><span>3D Modeling</span><span class="current">Game</span>
+    </div>
+    <div class="app-project">Kapı Atölyesi <small>Tasarım taslağı</small></div>
+  </header>
+
+  <main class="workbench">
+    <aside class="explorer panel" aria-label="Game Explorer">
+      <h2 class="panel-heading">Game Explorer</h2>
+      <label class="explorer-search"><span class="sr-only">Actor ara</span><input id="actor-search" type="search" placeholder="Actor ara…"></label>
+      <div class="tree-group">
+        <h3>Levels</h3>
+        <div class="tree-row level"><span class="tree-icon">▦</span> Atölye <span id="tree-profile" class="tag">2D</span></div>
+      </div>
+      <div class="tree-group">
+        <h3 class="scene-actor-title">Scene Actors <output id="actor-match-count" aria-label="Görünen Actor sayısı">7</output></h3>
+        <button type="button" class="tree-row actor-row" data-actor="player"><span class="tree-icon" aria-hidden="true">♙</span> Player</button>
+        <button type="button" class="tree-row actor-row" data-actor="camera"><span class="tree-icon" aria-hidden="true">▣</span> Camera2D</button>
+        <button type="button" class="tree-row actor-row" data-actor="light"><span class="tree-icon" aria-hidden="true">☼</span> Point Light 2D</button>
+        <button type="button" class="tree-row actor-row" data-actor="emitter"><span class="tree-icon" aria-hidden="true">✦</span> Particle Emitter</button>
+        <button type="button" class="tree-row actor-row selected" data-actor="door"><span class="tree-icon" aria-hidden="true">▾</span> Door Assembly</button>
+        <div class="tree-row child" data-actor-part><span class="tree-icon">□</span> Frame</div>
+        <div class="tree-row child" data-actor-part><span class="tree-icon">□</span> Leaf</div>
+        <div class="tree-row child" data-actor-part><span class="tree-icon">◇</span> Handle</div>
+        <button type="button" class="tree-row actor-row" data-actor="trigger"><span class="tree-icon" aria-hidden="true">◇</span> Gate Trigger</button>
+        <button type="button" class="tree-row actor-row" data-actor="ground"><span class="tree-icon" aria-hidden="true">▱</span> Ground</button>
+        <div id="created-objects"></div>
+      </div>
+    </aside>
+
+    <section class="viewport" id="viewport" aria-label="Game Viewport">
+      <div class="tab-strip viewport-tabs" aria-label="Viewport görünümleri">
+        <button type="button" id="scene-view" aria-pressed="true">Scene</button>
+        <button type="button" id="game-preview" aria-pressed="false">Game Preview</button>
+        <span class="level-path">Kapı Atölyesi <span aria-hidden="true">›</span> Atölye</span>
+      </div>
+      <div class="viewport-bar">
+        <div class="viewport-actions">
+          <button class="control profile-control" id="profile-trigger" aria-expanded="false" aria-controls="profile-menu">
+            <span class="field-label">Level Profile</span><strong id="profile-value">2D</strong><span class="chevron" aria-hidden="true"></span>
+          </button>
+          <button class="control primary" id="create-trigger" aria-expanded="false" aria-controls="create-menu">
+            <span class="plus" aria-hidden="true">+</span> Create <span class="chevron" aria-hidden="true"></span>
+          </button>
+        </div>
+        <div class="viewport-options">
+          <button class="control composition-control" id="composition-trigger" aria-expanded="false" aria-controls="composition-menu">
+            <span class="field-label">Composition</span><strong id="composition-ratio">16:9</strong><span class="chevron" aria-hidden="true"></span>
+          </button>
+          <button type="button" class="control toggle" id="artwork-toggle" aria-pressed="true" title="2D sahne görselini aç veya kapat">Artwork</button>
+          <button type="button" class="control toggle" id="fit-level" aria-pressed="false" title="Tüm bölüm haritasını görünür alana sığdır">Fit Level</button>
+          <span id="view-label" class="camera-label">Top</span>
+          <button id="grid-toggle" class="control toggle" aria-pressed="true">Grid</button>
+          <button id="collision-toggle" class="control toggle" aria-pressed="false">Colliders</button>
+          <button id="overlays-trigger" class="control" aria-expanded="false" aria-controls="overlays-menu">Overlays<span class="chevron" aria-hidden="true"></span></button>
+          <button id="settings-trigger" type="button" class="control settings-trigger" aria-expanded="false" aria-controls="settings-menu"><span aria-hidden="true">⚙</span> <span>View Settings</span></button>
+        </div>
+        <div id="preview-controls" class="preview-controls" aria-label="Oyun önizleme kontrolleri" hidden>
+          <button type="button" class="control primary" id="play-toggle" aria-pressed="false">Play</button>
+          <button type="button" class="control" id="preview-step">Step</button>
+          <button type="button" class="control" id="preview-reset">Reset</button>
+          <div class="preview-directions" aria-label="Hareket">
+            <button type="button" class="control" data-direction="-1" aria-label="Sola ilerle">←</button>
+            <button type="button" class="control" data-direction="1" aria-label="Sağa ilerle">→</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="view-context" id="view-context" aria-label="Viewport durumu">
+        <span><strong id="context-projection">Ortografik</strong><small id="context-scope">Scene</small></span>
+        <span><strong id="context-camera">Camera2D</strong><small id="context-camera-mode">Player takibi</small></span>
+        <span><strong id="context-display">1920 × 1080</strong><small id="context-device">Tasarım</small></span>
+        <span id="context-render" role="status">Çizim hazır</span>
+      </div>
+
+      <div class="scene" id="scene">
+        <canvas id="scene-canvas" role="img" aria-label="Atölye sahnesinde seçili kapı ve dönüşüm tutamaçları"></canvas>
+        <canvas id="art-world" role="img" aria-label="Atölye haritası ve oyun kamerasının görüntü alanı" hidden></canvas>
+        <div class="composition-mask" id="composition-mask" hidden>
+          <div class="composition-frame" id="composition-frame">
+            <span class="safe-area-guide" id="safe-area-guide" hidden>Safe area</span>
+            <span class="composition-label">Game Camera</span>
+            <span class="composition-size" id="composition-size">1920 × 1080 px</span>
+          </div>
+        </div>
+        <div class="environment-view" id="environment-view" hidden role="img" aria-label="Güneşle aydınlanmış 3D arazi, bitki örtüsü ve ahşap kapı">
+          <div class="environment-light"></div>
+          <span class="environment-brush" id="environment-brush" aria-hidden="true" hidden></span>
+        </div>
+        <span class="viewport-badge" id="projection-label">2D · Oyun düzlemi</span>
+        <span class="scene-status" id="scene-status" role="status" aria-live="polite">Door Assembly seçili</span>
+
+        <section id="profile-menu" class="popover header-menu profile-menu" hidden aria-label="Level Profile seçenekleri">
+          <h2>Level Profile</h2>
+          <button data-profile="2d" class="menu-row"><span class="menu-symbol">2D</span><span><strong>2D</strong><small>Shape · Düzlemsel fizik</small></span><span class="profile-check" aria-hidden="true"></span></button>
+          <button data-profile="25d" class="menu-row"><span class="menu-symbol">2.5</span><span><strong>2.5D</strong><small>Shape · İzometrik dünya · V2</small></span><span class="profile-check" aria-hidden="true"></span></button>
+          <button data-profile="3d" class="menu-row"><span class="menu-symbol">3D</span><span><strong>3D</strong><small>Primitive · Uzamsal fizik · V3</small></span><span class="profile-check" aria-hidden="true"></span></button>
+          <p class="menu-note">Profil bölümle kaydedilir. Taslakta üç profil incelenebilir.</p>
+        </section>
+        <section id="create-menu" class="popover header-menu create-menu" hidden aria-label="Create seçenekleri">
+          <h2 id="create-heading">2D Shapes</h2>
+          <div id="create-options"></div>
+          <div class="menu-divider"></div>
+          <button class="menu-row" data-shape="Actor"><span class="menu-symbol">+</span> Empty Actor</button>
+          <button class="menu-row" data-shape="Trigger"><span class="menu-symbol dashed">□</span> Trigger</button>
+          <p id="create-note" class="menu-note">Oyun düzleminde oluşturulur.</p>
+        </section>
+        <section id="composition-menu" class="popover header-menu" hidden aria-label="Kompozisyon oranları">
+          <h2>Composition</h2>
+          <button data-composition="landscape" class="menu-row"><span class="menu-symbol">▭</span><span><strong>16:9</strong><small>1920 × 1080 px</small></span></button>
+          <button data-composition="portrait" class="menu-row"><span class="menu-symbol">▯</span><span><strong>9:16</strong><small>1080 × 1920 px</small></span></button>
+          <button data-composition="square" class="menu-row"><span class="menu-symbol">□</span><span><strong>1:1</strong><small>1080 × 1080 px</small></span></button>
+          <button data-composition="custom" class="menu-row" hidden><span class="menu-symbol">◇</span><span><strong id="custom-ratio">Custom</strong><small id="custom-size"></small></span></button>
+        </section>
+        <section id="overlays-menu" class="popover header-menu" hidden aria-label="Editör katmanları">
+          <h2>Scene Overlays</h2>
+          <button type="button" data-overlay="actors" class="menu-row overlay-row" aria-pressed="true">Actor Icons</button>
+          <button type="button" data-overlay="camera" class="menu-row overlay-row" aria-pressed="true">Camera Frame</button>
+          <button type="button" data-overlay="lights" class="menu-row overlay-row" aria-pressed="true">Light Gizmos</button>
+          <button type="button" data-overlay="particles" class="menu-row overlay-row" aria-pressed="true">Emitter Gizmos</button>
+          <button type="button" data-overlay="gizmos" class="menu-row overlay-row" aria-pressed="true">Transform Gizmos</button>
+        </section>
+        <section id="settings-menu" class="popover header-menu view-settings" hidden aria-label="Viewport ayarları"></section>
+      </div>
+
+      <footer class="viewport-footer">
+        <span id="coordinate-space">XY düzlemi · tasarım birimi</span>
+        <span id="preview-hint" hidden><kbd>A</kbd> <kbd>D</kbd> veya <kbd>←</kbd> <kbd>→</kbd> ile yürü</span>
+        <div id="footer-tool-context"><span>Local</span><span class="footer-separator">|</span><span id="footer-tool">Move</span></div>
+      </footer>
+    </section>
+
+    <aside class="inspector panel" aria-label="Actor Inspector taslağı">
+      <h2 class="panel-heading">Inspector <small>Scene instance</small></h2>
+      <div class="inspector-selection">
+        <span class="inspector-symbol" id="inspector-symbol" aria-hidden="true">◇</span>
+        <div><strong id="inspector-actor">Door Assembly</strong><div class="muted" id="inspector-source">Object Definition · Door</div></div>
+      </div>
+      <section class="inspector-group">
+        <h3><span aria-hidden="true">▾</span> Transform</h3>
+        <div class="inspector-row"><span>Space</span><output>Local</output></div>
+        <div class="inspector-row"><span>Position</span><div id="axes-values" class="axis-fields"></div></div>
+        <div class="inspector-row"><span>Rotation</span><output id="rotation-value">0°</output></div>
+        <div class="inspector-row"><span>Scale</span><output id="scale-value">1.00</output></div>
+      </section>
+      <section class="inspector-group">
+        <h3><span aria-hidden="true">▾</span> Components</h3>
+        <div class="inspector-row"><span id="visual-type">Visual 2D</span><small class="muted" id="visual-status">Linked</small></div>
+        <div class="inspector-row"><span id="collider-type">Box Collider 2D</span><small class="muted" id="collider-status">Static</small></div>
+        <a class="control component-view-link" id="open-component-view" href="game-editor-designs.html?screen=component">Open Component View <span aria-hidden="true">↗</span></a>
+      </section>
+      <section class="inspector-group scene-links">
+        <h3>Scene Binding</h3>
+        <div class="inspector-row"><span>Layer</span><output id="actor-layer">Gameplay</output></div>
+        <div class="inspector-row"><span>Tag</span><output id="actor-tag">Interactable</output></div>
+        <div class="inspector-row"><span>Scope</span><output>Atölye</output></div>
+        <a class="control" href="game-editor-designs.html?screen=inspector">Open Actor Inspector <span aria-hidden="true">↗</span></a>
+      </section>
+    </aside>
+
+    <aside class="tool-dock" aria-label="Viewport araçları">
+      <button class="tool" type="button" data-tool="Select" aria-pressed="false" title="Select"><i data-icon="Select"></i><span>Select</span></button>
+      <button class="tool" type="button" data-tool="Move" aria-pressed="true" title="Move"><i data-icon="Move"></i><span>Move</span></button>
+      <button class="tool" type="button" data-tool="Rotate" aria-pressed="false" title="Rotate"><i data-icon="Rotate"></i><span>Rotate</span></button>
+      <button class="tool" type="button" data-tool="Scale" aria-pressed="false" title="Scale"><i data-icon="Scale"></i><span>Scale</span></button>
+      <button class="tool" type="button" data-tool="Pivot" aria-pressed="false" title="Pivot"><i data-icon="Pivot"></i><span>Pivot</span></button>
+      <div class="rail-divider"></div>
+      <button class="tool" type="button" data-tool="Clone" aria-pressed="false" aria-expanded="false" aria-controls="tool-panel" title="Clone"><i data-icon="Clone"></i><span>Clone</span></button>
+      <button class="tool" type="button" data-tool="Array" aria-pressed="false" aria-expanded="false" aria-controls="tool-panel" title="Array"><i data-icon="Array"></i><span>Array</span></button>
+      <button class="tool" type="button" data-tool="Mirror" aria-pressed="false" aria-expanded="false" aria-controls="tool-panel" title="Mirror"><i data-icon="Mirror"></i><span>Mirror</span></button>
+      <div class="rail-divider world-tool" hidden></div>
+      <button class="tool world-tool" type="button" data-tool="Environment" aria-label="Environment" aria-pressed="false" aria-expanded="false" aria-controls="tool-panel" title="Environment" hidden><i data-icon="Environment"></i><span>Env</span></button>
+      <button class="tool world-tool" type="button" data-tool="Lights" aria-pressed="false" aria-expanded="false" aria-controls="tool-panel" title="Lights" hidden><i data-icon="Lights"></i><span>Lights</span></button>
+      <button class="tool world-tool" type="button" data-tool="Terrain" aria-pressed="false" aria-expanded="false" aria-controls="tool-panel" title="Terrain" hidden><i data-icon="Terrain"></i><span>Terrain</span></button>
+      <button class="tool world-tool" type="button" data-tool="Foliage" aria-pressed="false" aria-expanded="false" aria-controls="tool-panel" title="Foliage" hidden><i data-icon="Foliage"></i><span>Foliage</span></button>
+      <button class="tool world-tool" type="button" data-tool="Multi-Edit" aria-label="Multi-Edit" aria-pressed="false" aria-expanded="false" aria-controls="tool-panel" title="Multi-Edit" hidden><i data-icon="Multi-Edit"></i><span>Multi</span></button>
+    </aside>
+
+    <section id="tool-panel" class="popover tool-panel" hidden aria-labelledby="tool-title">
+      <div class="popover-title"><h2 id="tool-title">Array</h2><button class="close" id="tool-close" type="button" aria-label="Araç ayarlarını kapat">×</button></div>
+      <p id="tool-subtitle" class="tool-subtitle">Door Assembly</p>
+      <div id="tool-fields"></div>
+      <p id="tool-summary" class="tool-summary" aria-live="polite"></p>
+      <div class="tool-footer">
+        <button class="control" id="tool-cancel" type="button">Cancel <kbd>Esc</kbd></button>
+        <button class="control primary" id="tool-apply" type="button">Apply</button>
+      </div>
+    </section>
+  </main>
+
+  <section class="library panel" aria-label="Content Library taslağı">
+    <div class="tab-strip library-tabs"><h2><a href="game-editor-designs.html?screen=library">Content Library</a></h2><span>Timeline</span><span>Console</span></div>
+    <div class="library-content">
+      <div class="library-tree">
+        <h3>Project</h3>
+        <span class="folder selected">▾ Game / Content</span>
+        <span class="folder">▸ 2D Graphics</span>
+        <span class="folder">▸ 3D Modeling</span>
+      </div>
+      <div class="library-files">
+        <div class="library-path">Game <span aria-hidden="true">›</span> Content</div>
+        <div class="assets">
+          <div class="asset selected"><div class="thumbnail door-thumb"><span></span></div><strong>Door</strong><small>Object Definition</small></div>
+          <div class="asset"><div class="thumbnail frame-thumb"><span></span></div><strong>Door Frame</strong><small>3D Scene</small></div>
+          <div class="asset"><div class="thumbnail composition-thumb"><span></span></div><strong>Workshop</strong><small>2D Composition</small></div>
+          <div class="asset"><div class="thumbnail player-thumb"></div><strong>Traveler</strong><small>Sprite</small></div>
+          <div class="asset"><div class="thumbnail world-thumb"></div><strong>Forest Path</strong><small>Texture</small></div>
+        </div>
+      </div>
+    </div>
+  </section>
+  <footer class="statusbar">
+    <span>Game Viewport</span>
+    <span id="profile-stage">V1 · 2D</span>
+  </footer>
+</body>
+</html>

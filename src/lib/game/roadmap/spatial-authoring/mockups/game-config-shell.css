@@ -1,0 +1,68 @@
+.config-desktop {
+  height: 100dvh;
+  min-height: 300px;
+  grid-template-rows: 48px minmax(0, 1fr) 27px;
+}
+.config-appbar { gap: 13px; position: relative; z-index: 2; }
+.config-appbar .app-menu { gap: 13px; }
+.config-appbar .modes { gap: 3px; }
+.config-command { position: relative; }
+#config-game-menu { display: flex; align-items: center; gap: 8px; padding: 6px 9px; border: 1px solid transparent; border-radius: 4px; background: transparent; color: var(--text); }
+#config-game-menu[aria-expanded="true"], #config-game-menu:hover { background: #1d324c; border-color: #355477; }
+.config-menu-items { position: absolute; left: 0; top: calc(100% + 4px); min-width: 194px; padding: 5px; }
+.config-menu-items button { display: block; width: 100%; text-align: left; background: transparent; border: 0; border-radius: 4px; padding: 8px 10px; white-space: nowrap; }
+.config-menu-items button:focus-visible, .config-menu-items button:hover:not(:disabled) { background: #26466f; outline-offset: -2px; }
+.config-menu-items button:disabled { opacity: .5; cursor: default; }
+.config-editor { min-height: 0; display: grid; grid-template-columns: var(--sidebar) minmax(0, 1fr) var(--inspector); grid-template-rows: minmax(0, 1fr) 155px; }
+.config-explorer { border-right: 1px solid var(--line); }
+.config-context { border-left: 1px solid var(--line); }
+.config-scene { min-width: 0; display: grid; grid-template-rows: 35px minmax(0, 1fr); }
+.config-stage { position: relative; display: grid; place-items: center; min-height: 0; overflow: hidden; background: radial-gradient(ellipse, #192b43, #0b1728 78%); }
+.config-stage.has-game { background-color: #132135; background-image: linear-gradient(#2a416560 1px, transparent 1px), linear-gradient(90deg, #2a416560 1px, transparent 1px); background-size: 28px 28px; background-position: center; }
+.config-stage.has-art { background: #142338 url("game-viewport-world.jpg") center 60% / cover no-repeat; }
+.config-empty { text-align: center; padding: 20px; }
+.config-empty h1 { font-size: 23px; font-weight: 680; }
+.config-empty p { color: #bfd1e7; margin-block: 6px 16px; }
+.config-composition { position: relative; width: min(73%, 45vh * var(--config-aspect, 1.778)); aspect-ratio: var(--config-aspect, 1.778); max-height: 90%; border: 1px solid #91c6ff; box-shadow: 0 0 0 100vmax #050e1e63; }
+.config-composition > span { position: absolute; top: 7px; left: 7px; padding: 3px 6px; border-radius: 4px; background: #10243aef; color: #e0edff; font-size: 11px; white-space: nowrap; }
+.config-dock { min-width: 0; grid-column: 1/-1; border-top: 1px solid var(--line); background: #101b2c; }
+.config-dock .tab-strip { height: 35px; }
+.config-dock-path { display: flex; align-items: center; gap: 6px; margin: 10px 14px; color: #a9bdd6; font-size: 12px; }
+.config-summary-row { display: flex; justify-content: space-between; gap: 8px; padding: 5px 6px; color: var(--muted); }
+.config-summary-row output { color: #d5e8ff; }
+.config-desktop .statusbar a { color: #c2d7f3; text-decoration: none; }
+.config-desktop .statusbar a:hover { color: var(--focus); }
+.config-dialog {
+  box-sizing: border-box;
+  width: min(1138px, calc(100vi - 48px));
+  height: min(760px, calc(100dvb - 82px));
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  border: 1px solid #426082;
+  border-radius: 11px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 26px 90px #020712cf, 0 1px 2px #050914;
+  overflow: hidden;
+}
+.config-dialog::backdrop { background: rgb(4 10 20 / .59); }
+.config-body { min-width: 0; min-height: 0; height: 100%; }
+.config-body > * { min-width: 0; }
+.config-body h1:focus { outline: none; }
+
+@media (max-width: 1120px) {
+  .config-appbar .app-menu { gap: 8px; }
+}
+@media (max-width: 860px) {
+  .config-desktop { grid-template-rows: 42px minmax(0, 1fr) 24px; }
+  .config-editor { grid-template-rows: minmax(0, 1fr) 96px; }
+  .config-dialog { width: calc(100vi - 24px); height: calc(100dvb - 46px); border-radius: 8px; }
+}
+@media (max-width: 560px) {
+  .config-appbar { gap: 8px; padding-inline: 8px; }
+  .config-appbar .modes { display: none; }
+  .config-context, .config-explorer { display: none; }
+  .config-editor { grid-template-columns: minmax(0, 1fr); }
+  .config-dialog { width: calc(100vi - 12px); height: calc(100dvb - 12px); }
+}
