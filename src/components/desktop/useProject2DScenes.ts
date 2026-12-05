@@ -25,10 +25,7 @@ export function useProject2DScenes(editor: EditorStateReturn, canManage: boolean
     closeDialog: () => setDialog(undefined),
     create() {
       if (!canEdit() || scenes.length >= MAX_PROJECT_2D_SCENES) return
-      const names = new Set(scenes.map(scene => scene.name.toLowerCase()))
-      let number = scenes.length + 1
-      while (names.has(`2d scene ${number}`)) number++
-      setDialog({ name: `2D Scene ${number}`, document: editor.getDocumentSignal() })
+      setDialog({ name: '', document: editor.getDocumentSignal() })
     },
     open(id: string) {
       if (!canEdit()) return

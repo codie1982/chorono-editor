@@ -6,11 +6,13 @@ import type { Asset } from '@/lib/types'
 import { newImageDocument, type ImageDocumentSnapshot } from '@/lib/asset/imageDocument'
 import { readImageDocumentPackage } from '@/lib/asset/imageDocument/output'
 import { imageDocumentFromAsset } from '@/lib/asset/imageDocument/sceneAdapter'
+import { resolveDocumentName } from '@/lib/editor/documentName'
 import AssetThumbnail from '../panels/assets/AssetThumbnail'
 import { isTextureAsset } from '../panels/assets/textureAssetDrag'
 import { SurfaceMaskTextureView } from '../PropertiesPanel/SurfaceMaskTextureView'
 import { ImageEditorWorkspace, type LayerTextureTarget } from './ImageEditorWorkspace'
 import { TextureCreationPage } from './TextureCreationPage'
+import { TextureProjectGallery } from './TextureProjectGallery'
 import styles from './imageEditor.module.css'
 
 interface TextureWorkspaceProps {
@@ -53,6 +55,8 @@ export function TextureWorkspace({
   const [error, setError] = useState(initial.error)
   const [loading, setLoading] = useState(false)
   const [saved, setSaved] = useState(false)
+  const [creating, setCreating] = useState(false)
+  const restoreNewFocus = useRef(false)
   const input = useRef<HTMLInputElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const load = useRef<AbortController | null>(null)
@@ -69,7 +73,10 @@ export function TextureWorkspace({
   function open(asset?: Asset) {
     try {
       setSaved(false)
-      setEntry({ asset, draft: imageDocumentFromAsset(asset, assets) })
+      const draft = asset ? imageDocumentFromAsset(asset, assets) : {
+        document: newImageDocument(undefined, undefined, resolveDocumentName('', assets.map(source => source.name))), assets: [],
+      }
+      setEntry({ asset, draft })
       setError('')
     } catch (cause) { setError(String(cause)) }
   }
@@ -115,24 +122,20 @@ export function TextureWorkspace({
     {loading && <p role="status" className={styles.note}>Opening source…</p>}
     {error && <p role="alert" className={styles.error}>{error}</p>}
   </>
-  const library = <>
-    <TextureCollection title="Texture projects" assets={projects} open={open} disabled={loading} />
-    {!projects.length && <p className={styles.note}>Saved textures appear here.</p>}
-    {sources.length > 0 && <TextureCollection title="Image sources" assets={sources} open={open} disabled={loading} />}
-  </>
   if (embedded) return <div className={styles.startPage} onKeyDown={event => event.stopPropagation()}>
     {packageInput}
-    <TextureCreationPage busy={loading} library={
-      <div className={styles.startLibrary}>
-        {openPackage}
-        {messages}
-        {library}
-      </div>
-    } onCreate={draft => {
-      setSaved(false)
-      setError('')
-      setEntry({ draft })
-    }} />
+    {creating ? <TextureCreationPage occupiedNames={assets.map(asset => asset.name)}
+      onCancel={() => { restoreNewFocus.current = true; setCreating(false) }}
+      onCreate={draft => {
+        setCreating(false)
+        setSaved(false)
+        setError('')
+        setEntry({ draft })
+      }} /> : <TextureProjectGallery projects={projects} sources={sources} loading={loading} messages={messages}
+        focusNew={restoreNewFocus.current} onOpenPackage={() => input.current?.click()} onOpen={asset => {
+          restoreNewFocus.current = false
+          open(asset)
+        }} onNew={() => { restoreNewFocus.current = false; setCreating(true) }} />}
   </div>
 
   return <section className={styles.workspace}
@@ -147,7 +150,11 @@ export function TextureWorkspace({
     </header>
     {packageInput}
     {messages}
-    <main className={styles.homeContent}>{library}</main>
+    <main className={styles.homeContent}>
+      <TextureCollection title="Texture projects" assets={projects} open={open} disabled={loading} />
+      {!projects.length && <p className={styles.note}>Saved textures appear here.</p>}
+      {sources.length > 0 && <TextureCollection title="Image sources" assets={sources} open={open} disabled={loading} />}
+    </main>
   </section>
 }
 

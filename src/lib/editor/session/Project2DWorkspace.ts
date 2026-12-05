@@ -2,6 +2,7 @@ import type { ChronoScene, Composition } from '../../types'
 import { emptyScene, newTimeline } from '../../defaults'
 import { compositionSettingsValid } from '../../scene/compositionSettings'
 import { projectModelGroupAssets } from '../../model3d/source/projectModelScenes'
+import { resolveDocumentName } from '../documentName'
 import { prepareHistory } from '../history/HistoryGraph'
 import { initHistory, pushHistory, type HistoryState, type SceneHistory } from '../history'
 
@@ -80,7 +81,8 @@ function sceneName(history: HistoryState, value: string, except?: string): strin
  * current project snapshot, so a stale 2D scene cannot replace them.
  * New scenes start at zero and use the validated setup settings in pixels,
  * milliseconds and frames per second. Older callers inherit size and timing.
- * An optional playhead captures the departing position. */
+ * A blank creation name selects an unused demo title. An optional playhead
+ * captures the departing position. */
 export function activateProject2DScene(history: HistoryState, id: string,
   { name, playhead, settings }: { name?: string; playhead?: Project2DPlayhead; settings?: Project2DSceneSettings } = {}): HistoryState {
   const activeId = history.workspace2D?.activeId ?? INITIAL_2D_SCENE_ID
@@ -95,7 +97,8 @@ export function activateProject2DScene(history: HistoryState, id: string,
     const { width, height, frameRate, durationMs, backgroundColor } = settings ?? { ...active.composition, backgroundColor: fresh.composition.backgroundColor }
     if (settings && (!compositionSettingsValid(settings) || !Number.isInteger(width) || !Number.isInteger(height)
       || !/^#[a-f0-9]{6}$/i.test(backgroundColor))) throw new Error('Enter valid canvas dimensions, timing and background color.')
-    const composition = { ...fresh.composition, id: sceneName(history, name), width, height, frameRate, durationMs, backgroundColor }
+    const title = sceneName(history, resolveDocumentName(name, project2DSceneList(history).map(entry => entry.name)))
+    const composition = { ...fresh.composition, id: title, width, height, frameRate, durationMs, backgroundColor }
     const timeline = { ...newTimeline(), durationMs }
     target = initHistory({ ...fresh, composition, timelines: [timeline], assets: active.assets, assetCollections: active.assetCollections, projectModelScenes: active.projectModelScenes })
   }

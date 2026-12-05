@@ -1,23 +1,23 @@
 'use client'
 
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { useState, type FormEvent } from 'react'
 import { DesktopCreationPage } from '@/components/desktop/DesktopCreationPage'
 import ScrubInput from '@/components/inputs/ScrubInput'
 import styles from '@/components/desktop/DesktopCreationPage.module.css'
 import { editImageDocument, IMAGE_DOCUMENT_LIMITS, newImageDocument, type ImageDocumentSnapshot } from '@/lib/asset/imageDocument'
 import { imageSheetLayout } from '@/lib/asset/imageDocument/output'
+import { resolveDocumentName } from '@/lib/editor/documentName'
 
 const presets = [256, 512, 1024, 2048]
-const defaultName = 'Untitled image'
 
 /** Collect the initial canvas and optional sprite timing. Creation prepares a
  * validated document in memory; the image editor still owns publishing it. */
-export function TextureCreationPage({ onCreate, busy, library }: {
+export function TextureCreationPage({ onCreate, onCancel, occupiedNames }: {
   onCreate(draft: ImageDocumentSnapshot): void
-  busy: boolean
-  library: ReactNode
+  onCancel(): void
+  occupiedNames: readonly string[]
 }) {
-  const [name, setName] = useState(defaultName)
+  const [name, setName] = useState('')
   const [size, setSize] = useState({ width: 512, height: 512 })
   const [sizeRevision, setSizeRevision] = useState(0)
   const [animated, setAnimated] = useState(false)
@@ -30,12 +30,11 @@ export function TextureCreationPage({ onCreate, busy, library }: {
   /** Open the requested canvas only when typed inputs and sprite output fit. */
   const create = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (busy) return
     const invalid = event.currentTarget.querySelector<HTMLInputElement>('input[aria-invalid="true"]')
     if (invalid) { invalid.focus(); return }
     setError('')
     try {
-      let document = newImageDocument(size.width, size.height, name.trim() || defaultName)
+      let document = newImageDocument(size.width, size.height, resolveDocumentName(name, occupiedNames))
       if (animated) {
         document = editImageDocument(document, { kind: 'metadata', fps })
         for (let index = 1; index < frames; index++) document = editImageDocument(document, { kind: 'addFrame' })
@@ -47,7 +46,7 @@ export function TextureCreationPage({ onCreate, busy, library }: {
     }
   }
 
-  return <DesktopCreationPage title="Image Editor" icon="image" description="Create a texture or an animated sprite." aside={<>
+  return <DesktopCreationPage title="New image" icon="image" description="Create a texture or an animated sprite." onBack={onCancel} aside={
     <section className={styles.summary} aria-label="Canvas preview">
       <h2>Canvas preview</h2>
       <div className={styles.preview} aria-hidden="true">
@@ -58,12 +57,12 @@ export function TextureCreationPage({ onCreate, busy, library }: {
         {animated && <span>{frames} frames · {fps} FPS</span>}
       </div>
     </section>
-    {library}
-  </>}>
-    <form className={styles.form} aria-label="Create an image" aria-busy={busy} onSubmit={create}>
+  }>
+    <form className={styles.form} aria-label="Create an image" onSubmit={create}>
       <div className={styles.fields}>
         <label className={styles.field}>Document name
-          <input autoFocus type="text" value={name} maxLength={200} onChange={event => setName(event.target.value)} />
+          <input autoFocus type="text" placeholder="Leave blank for an automatic name"
+            value={name} maxLength={200} onChange={event => setName(event.target.value)} />
         </label>
         <label className={styles.field}>Document type
           <select value={animated ? 'sprite' : 'texture'} onChange={event => {
@@ -113,7 +112,8 @@ export function TextureCreationPage({ onCreate, busy, library }: {
       </div>}
       {error && <p role="alert" className={styles.error}>{error}</p>}
       <div className={styles.actions}>
-        <button type="submit" className="desktop-project-button desktop-primary" disabled={busy}>Create image</button>
+        <button type="submit" className="desktop-project-button desktop-primary">Create image</button>
+        <button type="button" className="desktop-project-button" onClick={onCancel}>Cancel</button>
       </div>
     </form>
   </DesktopCreationPage>

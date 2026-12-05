@@ -83,6 +83,7 @@ import { renderWorkMonitor } from '@/lib/resources/performance/RenderWorkMonitor
 import { useWelcomeScreen } from '@/components/welcome/useWelcomeScreen'
 import { useReleaseNotes } from '@/components/releaseNotes/useReleaseNotes'
 import { createWelcomeProject, type WelcomeProjectSettings } from '@/lib/editor/welcomeProject'
+import { resolveDocumentName } from '@/lib/editor/documentName'
 import {
   makeAddLayerCmd, makeDeleteLayerCmd, makeUpdateLayerCmd, makeToggleLayerCmd,
   makeDuplicateLayerCmd, makeMoveLayerCmd,
@@ -2068,12 +2069,8 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   /** Open 3D setup in the selected project before importing its empty scene. */
   const createDesktopModel = () => {
     if (projectSceneCommandsBlocked || editor.isTransactionActive()) return
-    const models = editor.getCommittedScene().projectModelScenes ?? []
-    let number = models.length + 1
-    const names = new Set(models.map(model => model.name.normalize('NFC').trim().toLowerCase()))
-    while (names.has(`3d scene ${number}`)) number++
     changeDesktopWorkspace('3d')
-    setSceneNameDialog({ name: `3D Scene ${number}`, document: editor.getDocumentSignal() })
+    setSceneNameDialog({ name: '', document: editor.getDocumentSignal() })
   }
   const renameDesktopModel = (id: string) => {
     if (projectSceneCommandsBlocked || editor.isTransactionActive()) return
@@ -2107,7 +2104,8 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   const submitDesktopModel = async (value: string, { width, height }: Project2DSceneSettings) => {
     if (!sceneNameDialog || sceneNameDialog.document.aborted || projectSceneCommandsBlocked || editor.isTransactionActive())
       return 'Finish the current project operation before creating a scene.'
-    const name = validateProjectModelName(editor.getCommittedScene(), value)
+    const scene = editor.getCommittedScene()
+    const name = validateProjectModelName(scene, resolveDocumentName(value, scene.projectModelScenes?.map(model => model.name)))
     if (!await openDesktopModel(createEmptyModelFile(), name, { width, height })) return 'Could not create the 3D scene. Try again.'
   }
   /** Reserve a folder and document for the file picker lifetime. Imports add
@@ -3173,7 +3171,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
               onBrowseActive={kind => openDesktopEntry(kind === '3d' ? '3d' : 'graphics')} />
           </div>}
           {desktop && !desktopHome && creatingScene && sceneSetup && !detail.session && <div className="absolute inset-0">
-            <DesktopSceneCreation key={editing2d ? '2d' : '3d'} kind={editing2d ? '2D' : '3D'} name={sceneSetup.name}
+            <DesktopSceneCreation key={editing2d ? '2d' : '3d'} kind={editing2d ? '2D' : '3D'}
               initial={{ ...scene.composition, ...(editing2d ? {} : defaultModelRenderSettings()), backgroundColor: '#ffffff' }}
               onCreate={editing2d ? scenes2D.submitName : submitDesktopModel}
               onClose={editing2d ? scenes2D.closeDialog : () => setSceneNameDialog(undefined)} />

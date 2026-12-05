@@ -1,6 +1,6 @@
 # Masaüstü projelerinde 2D sahneler
 
-**File → New 2D Viewport…**, **Project → New 2D scene…** ve galeri üst çubuğundaki **New 2D Viewport** oluşturma sayfasını açar. Burada sahne adını, hazır veya özel tuval boyutunu, FPS, süre ve arka plan rengini ayarlayın. Mevcut boyut ve zaman ayarları başlangıç değerleridir. **Create scene** boş tuvali ve sıfırdan başlayan kendi timeline’ını açar. Project panelinde bir sahneye çift tıklayın veya Enter'a basın. F2 ile adını değiştirin. Etkin sahne Project ağacında işaretlenir.
+**File → New 2D Viewport…**, **Project → New 2D scene…** ve galeri üst çubuğundaki **New 2D Viewport** oluşturma sayfasını açar. Burada sahne adını, hazır veya özel tuval boyutunu, FPS, süre ve arka plan rengini ayarlayın. Mevcut boyut ve zaman ayarları başlangıç değerleridir. **Create scene** boş tuvali ve sıfırdan başlayan kendi timeline’ını açar. 2D veya 3D sahnenin adını boş bırakırsanız kullanılmayan bir örnek ad atanır. Project panelinde bir sahneye çift tıklayın veya Enter'a basın. F2 ile adını değiştirin. Etkin sahne Project ağacında işaretlenir.
 
 Örneğin önce **Giriş** sahnesine bir metin ve anahtar kare ekleyin. **Kapanış** adlı yeni sahnede başka bir animasyon oluşturun. Giriş'e dönünce yalnız o sahnenin katmanları, timeline'ları ve Geri Al/Yinele yığınları yüklenir. Dosya menüsündeki **Save Project** ve **Save Project Version** bütün sahneleri ve etkin sahne seçimini kaydeder. Eski tek sahneli projeler mevcut içerikleriyle açılır. Runtime, görüntü ve video çıktıları etkin sahne üzerinden alınır.
 

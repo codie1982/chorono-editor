@@ -93,6 +93,14 @@ it('adopts configured canvas and timeline settings without changing another scen
   expect(() => activateProject2DScene(initial, 'invalid', { name: 'Invalid', settings: { ...settings, width: 10000 } })).toThrow(/valid canvas/)
 })
 
+it('assigns an unused demo name on blank creation and still requires a name when renaming', () => {
+  const source = emptyScene()
+  source.composition.id = 'AMBER ORBIT'
+  const created = activateProject2DScene(initHistory(source), 'motion', { name: ' \t ' })
+  expect(created.present.composition.id).toBe('Paper Horizon')
+  expect(() => renameInactiveProject2DScene(created, 'main', ' ')).toThrow(/Enter a scene name/)
+})
+
 it('saves a single scene playhead and resolves a removed timeline by fallback', () => {
   const base = emptyScene()
   const scene = { ...base, timelines: [{ ...newTimeline(), id: 'first' }, { ...newTimeline(), id: 'selected' }] }

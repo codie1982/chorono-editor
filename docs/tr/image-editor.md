@@ -263,11 +263,14 @@ Kaydedilen tarif, seçili bölgenin halkalarını saklar. Magic Wand seçimi ve
 
 ## Kullanım
 
-1. Masaüstü başlığındaki **Image Editor** sayfasından belge adını ve tuval
-   boyutunu seç. **Animated sprite** için kare sayısı ve FPS de girilebilir.
+1. Masaüstü başlığındaki **Image Editor**, projenin kayıtlı görüntü ve
+   sprite çalışmalarını galeride açar. Mevcut bir kartı seç veya **New
+   image** ile tam sayfa oluşturma formuna geç. Belge adını boş bırakırsan
+   mevcut adlarla çakışmayan bir örnek ad atanır. Tuval boyutunu ve
+   **Animated sprite** için kare sayısı ile FPS'yi seç.
 2. **Create image** ayarları düzenleme tuvaline taşır. Statik görüntüler
    en fazla 4096 × 4096 px, sprite kareleri 2048 × 2048 px olabilir.
-   Proje kütüphanesindeki bir kartı açarak kayıtlı kaynağı düzenle.
+   **Save as Asset** belgeyi projeye kaydeder ve galeriye döner.
    Tarayıcıdaki **Texture View** alanında **New texture / sprite** ile boş
    bir belge oluşturabilirsin. Assets panelindeki bir image/spriteSheet
    nesnesine çift tıklamak veya **Edit texture** eylemini kullanmak aynı

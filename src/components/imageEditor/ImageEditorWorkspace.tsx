@@ -4,6 +4,7 @@ import { useState, useRef, useEffect, useCallback, useMemo, useSyncExternalStore
 import type { ReactNode } from 'react'
 import type { Asset } from '@/lib/types'
 import type { EditorStateReturn } from '@/app/hooks/useEditorState'
+import { resolveDocumentName } from '@/lib/editor/documentName'
 import {
   ImageDocumentRenderer, ImageDocumentStore, newImageDocument, editImageDocument, imageDocumentAssetIds, imageId, IMAGE_DOCUMENT_LIMITS,
   type ImageEdit, type LayeredImageDocument, type ImageDocumentSnapshot,
@@ -149,6 +150,7 @@ export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onAp
   const [error, setError] = useState('')
   const [confirm, setConfirm] = useState<DraftAction | null>(null)
   const [newDialog, setNewDialog] = useState(Boolean(layerTarget && !asset))
+  const [newName, setNewName] = useState('')
   const [width, setWidth] = useState(layerTarget?.width ?? 512)
   const [height, setHeight] = useState(layerTarget?.height ?? 512)
   const [scope, setScope] = useState<ApplyScope>(meshTexture ? 'mesh' : 'new')
@@ -321,7 +323,7 @@ export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onAp
 
   function performAction(action: DraftAction) {
     if (action === 'close') onClose()
-    else if (action === 'new') setNewDialog(true)
+    else if (action === 'new') { setNewName(''); setNewDialog(true) }
     else openInput.current?.click()
   }
 
@@ -640,11 +642,18 @@ export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onAp
     {newDialog && <div className={styles.overlay}>
       <form className={styles.dialog} data-draft-dialog aria-label="New image document" onSubmit={event => {
         event.preventDefault()
-        try { replaceDraft(newImageDocument(width, height, layerTarget ? layerTarget.name + ' image' : undefined), []); setNewDialog(false); setError('') }
+        try {
+          const name = layerTarget ? layerTarget.name + ' image' : resolveDocumentName(newName, [doc.name, ...assets.map(asset => asset.name)])
+          replaceDraft(newImageDocument(width, height, name), [])
+          setNewDialog(false)
+          setError('')
+        }
         catch (cause) { report(String(cause)) }
       }}>
         <h2>{layerTarget ? 'New image canvas' : 'New image / sprite canvas'}</h2>
-        <label>Width<input data-dialog-focus aria-label="New image width" type="number" min={1} max={IMAGE_DOCUMENT_LIMITS.dimension} value={width} onChange={event => setWidth(Number(event.target.value))} /></label>
+        {!layerTarget && <label>Document name<input data-dialog-focus maxLength={200} value={newName}
+          placeholder="Leave blank for an automatic name" onChange={event => setNewName(event.target.value)} /></label>}
+        <label>Width<input data-dialog-focus={layerTarget ? true : undefined} aria-label="New image width" type="number" min={1} max={IMAGE_DOCUMENT_LIMITS.dimension} value={width} onChange={event => setWidth(Number(event.target.value))} /></label>
         <label>Height<input aria-label="New image height" type="number" min={1} max={IMAGE_DOCUMENT_LIMITS.dimension} value={height} onChange={event => setHeight(Number(event.target.value))} /></label>
         {error && <p role="alert" className={styles.error}>{error}</p>}
         <div className={styles.row}>

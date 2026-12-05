@@ -18,14 +18,13 @@ const limits = COMPOSITION_SETTINGS_LIMITS
 /** Collect a named scene and its initial output size before opening the editor.
  * 2D timing is saved in milliseconds. The host validates the name and applies
  * the draft to its project only on successful submission. */
-export function DesktopSceneCreation({ kind, name: suggestedName, initial, onCreate, onClose }: {
+export function DesktopSceneCreation({ kind, initial, onCreate, onClose }: {
   kind: '2D' | '3D'
-  name: string
   initial: Project2DSceneSettings
   onCreate(name: string, settings: Project2DSceneSettings): string | undefined | Promise<string | undefined>
   onClose(): void
 }) {
-  const [name, setName] = useState(suggestedName)
+  const [name, setName] = useState('')
   const [draft, setDraft] = useState(initial)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -65,7 +64,8 @@ export function DesktopSceneCreation({ kind, name: suggestedName, initial, onCre
       <div className={styles.summaryLine}><span>{width} × {height} px</span>{is2d && <span>{frameRate} FPS · {durationMs / 1000} s</span>}</div>
     </section>}>
     <form className={styles.form} onSubmit={create} aria-busy={busy}>
-      <label className={styles.field}>Scene name<input autoFocus required maxLength={80} value={name} disabled={busy}
+      <label className={styles.field}>Scene name<input autoFocus maxLength={80} value={name} disabled={busy}
+        placeholder="Leave blank for an automatic name"
         onChange={event => { setName(event.currentTarget.value); setError('') }} /></label>
       <fieldset disabled={busy}>
         <legend>{is2d ? 'Canvas size' : 'Render frame'}</legend>
