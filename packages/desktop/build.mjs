@@ -50,7 +50,8 @@ export async function packageMacApp() {
       electronVersion: require('electron/package.json').version,
       electronDist: join(require('electron'), '../../../..'),
       directories: { output: resolve(process.env.CHORONO_DESKTOP_OUTPUT_ROOT ?? join(root, 'build', 'desktop')) },
-      files: ['main.cjs', 'editorHost.cjs', 'preload.cjs', 'project/*.cjs', 'project/game-folders.json', 'render/*.cjs', 'package.json', '!**/node_modules/**'],
+      files: ['main.cjs', 'editorHost.cjs', 'preload.cjs', 'project/*.cjs', 'project/game-folders.json', 'render/*.cjs',
+        'game/checkpointFile.cjs', 'game/checkpointIpc.cjs', 'package.json', '!**/node_modules/**'],
       npmRebuild: false,
       extraResources: [
         // Standalone runtime needs modules, not workspace CLI links with untraced targets.

@@ -153,7 +153,7 @@ export function GameViewport({ level, frame, timeMs, interpolate, showDebug, sho
   showActorGizmos, showCameraGizmos, showLightGizmos, actorSelection, cameraSelected, spawnSelectedId,
   compositions, renderVisual, display, device, projection, profile, camera, onCamera, onPresented,
   onSelect, onSelectCamera, onSelectSpawn, onSelectRole, onPlaceVisual, onPlaceSprite, onPlaceDefinition, placement, transform, hud, hudScreen, hudSources,
-  pauseScreen, mainMenu, uiDefinitions, uiActions }: {
+  pauseScreen, flowScreen, uiDefinitions, uiActions }: {
   level: Level; frame?: GameFrame; timeMs: number; interpolate: boolean; showDebug: boolean; actorSelection: LayerSelection
   showGrid: boolean; showCameraFrame: boolean; view: 'scene' | 'preview'; realtimeEdit: boolean; cameraSelected: boolean
   showEmitterGizmos?: boolean; emitterSources?: ReadonlyMap<string, ChronoScene>
@@ -173,7 +173,7 @@ export function GameViewport({ level, frame, timeMs, interpolate, showDebug, sho
   hudScreen?: GameUiScreenV1
   hudSources?: ReadonlyMap<string, ChronoScene>
   pauseScreen?: GameUiScreenV1
-  mainMenu?: { screen: GameUiScreenV1; availability: GameUiScreenActionAvailability }
+  flowScreen?: { screen?: GameUiScreenV1; availability?: GameUiScreenActionAvailability; fallback?: ReactNode }
   uiDefinitions?: readonly EntityDefinition[]
   uiActions?: { active: boolean; gamepadAllowed: boolean; focusFallback(): HTMLElement | null; onAction(action: GameUiScreenAction): void }
 }) {
@@ -361,7 +361,7 @@ export function GameViewport({ level, frame, timeMs, interpolate, showDebug, sho
         event.preventDefault()
         onPlaceVisual(composition, position)
       }}>
-      {!mainMenu && <div className={viewportStyles.design}
+      {!flowScreen && <div className={viewportStyles.design}
         style={{ width: geometry.design.width, height: geometry.design.height, transform: cssMatrix(geometry.designToFrame) }}
         onClick={event => { if (event.currentTarget === event.target && canEdit) onSelect() }}>
         <div className={styles.world} data-grid={showGrid} style={{ width, height, transform: cssMatrix(geometry.worldToDesign) }} onClick={event => {
@@ -413,14 +413,17 @@ export function GameViewport({ level, frame, timeMs, interpolate, showDebug, sho
         {hud && frame && hudHealth !== undefined && <GameHudOverlay hud={hud} design={geometry.design} device={device}
           scaling={scaling} health={hudHealth} artwork={hud.compositionId ? renderVisual?.(hud.compositionId, gameHudTimeMs(frame)) : undefined} />}
       </div>}
-      {mainMenu && <GameUiScreenOverlay screen={mainMenu.screen} sources={hudSources} definitions={uiDefinitions}
-        device={device} size={geometry.frame} availability={mainMenu.availability} independentClock />}
-      {!canEdit && hudScreen && frame && <GameUiScreenOverlay screen={hudScreen} sources={hudSources} definitions={uiDefinitions}
+      {flowScreen?.screen && <GameUiScreenOverlay screen={flowScreen.screen} sources={hudSources} definitions={uiDefinitions}
+        device={device} size={geometry.frame} availability={flowScreen.availability} independentClock />}
+      {flowScreen?.fallback}
+      {!flowScreen && !canEdit && hudScreen && frame && <GameUiScreenOverlay screen={hudScreen} sources={hudSources} definitions={uiDefinitions}
         device={device} size={geometry.frame} frame={frame} />}
-      {!canEdit && pauseScreen && frame && <GameUiScreenOverlay screen={pauseScreen} sources={hudSources} definitions={uiDefinitions}
+      {!flowScreen && !canEdit && pauseScreen && frame && <GameUiScreenOverlay screen={pauseScreen} sources={hudSources} definitions={uiDefinitions}
         device={device} size={geometry.frame} frame={frame} independentClock />}
-      {!canEdit && (frame || mainMenu) && uiActions && <GameUiScreenActions screen={mainMenu?.screen ?? pauseScreen ?? (uiActions.active ? hudScreen : undefined)}
-        device={device} size={geometry.frame} gamepadAllowed={uiActions.gamepadAllowed} availability={mainMenu?.availability}
+      {!canEdit && (frame || flowScreen?.screen) && uiActions && <GameUiScreenActions
+        screen={flowScreen ? flowScreen.screen : pauseScreen ?? (uiActions.active ? hudScreen : undefined)}
+        device={device} size={geometry.frame} gamepadAllowed={uiActions.gamepadAllowed} availability={flowScreen?.availability}
+        trapTab={flowScreen?.screen?.role !== 'main-menu'}
         onAction={uiActions.onAction} focusFallback={uiActions.focusFallback} />}
       {canEdit && worldToFrame && <GameSceneGizmos actors={level.entities} spawns={level.spawns}
         actorSelection={actorSelection} spawnSelectedId={spawnSelectedId} frame={geometry.frame} worldToFrame={worldToFrame}

@@ -213,7 +213,7 @@ function FlowTraceRows({ view, graphId, targets, titles, onFocusNode }: TraceRow
           onClick={() => onFocusNode(request.nodeId)}>{title}</button> : <code>{request.nodeId}</code>}
         <span className={styles.dim}>{actorName} · Game Flow</span>
       </span>
-      <span className={styles.outcome} data-outcome="committed">{GAME_FLOW_TRANSPORT_LABELS[request.action]} requested</span>
+      <span className={styles.outcome} data-outcome="committed">{request.action === 'finish' ? `Finish Game · ${request.outcome}` : GAME_FLOW_TRANSPORT_LABELS[request.action]} requested</span>
     </li>
   })}</ol>
 }

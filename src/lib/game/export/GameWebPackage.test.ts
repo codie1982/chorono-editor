@@ -15,7 +15,7 @@ import type { EntityDefinition, GameProjectSourceV1, Level } from '../types'
 import type { SceneParameter } from '../../types'
 import { acquireGameWebPackage, gameLevelClosure } from './GameWebPackage'
 import { DEFAULT_GAME_SETTINGS } from '../setup/gameSettings'
-import { createGameEntryFlow } from '../setup/gameEntryFlow'
+import { createGameEntryFlow, setGameEntryFlowSpawn } from '../setup/gameEntryFlow'
 import { createGameUiScreen, createGameUiScreenElement, createGameUiScreenVisualButton, putGameUiScreen } from '../ui-screen'
 
 const bridge: Level = {
@@ -49,8 +49,8 @@ it('pins a closed, relative static package and verifies the exact manifest diges
     const sri = async (input: Uint8Array) => 'sha256-' + btoa(String.fromCharCode(...Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', Uint8Array.from(input))))))
     expect(manifest.contentIntegrity).toBe(await sri(files['game.json']))
     expect(manifest.runtimeIntegrity).toBe(await sri(files['game.js']))
-    expect(manifest.runtimeVersion).toBe(22)
-    expect(manifest.behavior).toEqual({ programVersion: 2, registryVersion: 7, abiVersion: 2, wasmIntegrity: await sri(files['behavior.wasm']) })
+    expect(manifest.runtimeVersion).toBe(23)
+    expect(manifest.behavior).toEqual({ programVersion: 2, registryVersion: 8, abiVersion: 2, wasmIntegrity: await sri(files['behavior.wasm']) })
     expect(files['behavior.wasm']).toEqual(new Uint8Array(fixtureWasm))
     expect(decoder.decode(files['index.html'])).toContain(`src="./game.js" integrity="${manifest.runtimeIntegrity}"`)
     const parsed = JSON.parse(decoder.decode(files['game.json']))
@@ -135,6 +135,31 @@ it('requires a usable Resume action and packages the assigned Pause screen and i
     const parsed = JSON.parse(new TextDecoder().decode(files['game.json']))
     expect(parsed.project.uiScreens).toEqual([hud, { ...pause, elements: [backdrop, resume] }])
     expect(parsed.visuals.map(({ id }: { id: string }) => id)).toEqual(['pause-art'])
+  } finally { output.lease.release() }
+})
+
+it('pins Loading and Result artwork and the selected entry spawn independently of Main Menu', async () => {
+  const loading = { ...createGameUiScreen('loading', 'Loading', 'loading'),
+    elements: [createGameUiScreenElement('art', 'composition', 'loading-art')] }
+  const result = { ...createGameUiScreen('result', 'Result', 'result'), elements: [
+    createGameUiScreenElement('art', 'composition', 'result-art'),
+    { ...createGameUiScreenElement('retry', 'button'), text: 'Retry', action: 'retryGame' as const },
+  ] }
+  const entryFlow = setGameEntryFlowSpawn(createGameEntryFlow('valley', 'square'), 'arrival')
+  const settings = { ...DEFAULT_GAME_SETTINGS, loadingScreenId: loading.id, resultScreenId: result.id }
+  const project = { ...game, games: [{ ...game.games[0], entryFlow, settings }], uiScreens: [loading, result] }
+  const fetcher = vi.fn(fixtureFetch())
+  await expect(acquireGameWebPackage(project, { gameId: 'valley' }, new Map([['loading-art', emptyScene()]]), { fetch: fetcher }))
+    .rejects.toThrow('2D composition result-art is missing')
+  expect(fetcher).not.toHaveBeenCalled()
+  const sources = new Map([['loading-art', emptyScene()], ['result-art', emptyScene()], ['unused', emptyScene()]])
+  const output = await acquireGameWebPackage(project, { gameId: 'valley' }, sources, { fetch: fetcher })
+  try {
+    const files = unzipSync(new Uint8Array(await output.lease.value.arrayBuffer()))
+    const parsed = JSON.parse(new TextDecoder().decode(files['game.json']))
+    expect(parsed.project.uiScreens).toEqual([loading, result])
+    expect(parsed.project.games[0].entryFlow.loadLevel.spawnId).toBe('arrival')
+    expect(parsed.visuals.map(({ id }: { id: string }) => id)).toEqual(['loading-art', 'result-art'])
   } finally { output.lease.release() }
 })
 

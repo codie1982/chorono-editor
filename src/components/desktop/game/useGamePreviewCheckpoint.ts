@@ -1,7 +1,8 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { GameCheckpointStore, IndexedDbGameCheckpointStorage, type GameCheckpointLoadResult, type GameCheckpointSnapshot } from '@/lib/game/save'
+import { createGameCheckpointStorage, GAME_CHECKPOINT_SLOTS, GameCheckpointStore,
+  type GameCheckpointLoadResult, type GameCheckpointSnapshot } from '@/lib/game/save'
 import type { GameProjectSourceV1 } from '@/lib/game/types'
 
 export interface GamePreviewCheckpointScope {
@@ -10,8 +11,9 @@ export interface GamePreviewCheckpointScope {
   readonly project: GameProjectSourceV1
 }
 
-type CheckpointStatus = GameCheckpointLoadResult['status'] | 'checking' | 'unavailable'
-const messages: Record<CheckpointStatus, string> = {
+type SlotStatus = GameCheckpointLoadResult['status'] | 'checking' | 'unavailable'
+type SlotSummary = { status: 'unavailable' } | GameCheckpointLoadResult
+const messages: Record<SlotStatus, string> = {
   checking: 'Checking for a checkpoint…',
   empty: 'No checkpoint yet.',
   incompatible: 'The checkpoint level or spawn is unavailable.',
@@ -19,18 +21,19 @@ const messages: Record<CheckpointStatus, string> = {
   unsupported: 'The checkpoint was written by an unsupported version.',
   unavailable: 'Preview checkpoint storage is unavailable.',
   ready: 'Checkpoint available.',
-  recovered: 'Previous verified checkpoint available.',
+  recovered: 'The checkpoint is damaged. A previous verified save is available.',
 }
 
-/** Read and update one preview-only slot. Abort reads when the menu closes and
- * discard storage results from previous documents. Continue verifies again
- * against the pinned Game before handing the checkpoint to the caller. */
+/** Own the preview slot list and selected slot for one project/game. A closed
+ * menu cancels its read, and a stale read cannot start a new world. Saves and
+ * explicit recovery commit against the observed generation in storage. */
 export function useGamePreviewCheckpoint(scope: GamePreviewCheckpointScope | undefined, menuOpen: boolean) {
   const connection = useRef<{ store: GameCheckpointStore; lifetime: AbortController }>()
-  const attempt = useRef<{ request: AbortController; restoring: boolean }>()
+  const restoring = useRef<AbortController>()
+  const refresh = useRef<AbortController>()
   const writing = useRef(false)
-  const [status, setStatus] = useState<CheckpointStatus>('checking')
-  const [loading, setLoading] = useState(false)
+  const [slotId, setSlotId] = useState<string>(GAME_CHECKPOINT_SLOTS[0].id)
+  const [slots, setSlots] = useState<Readonly<Record<string, SlotSummary>>>({})
   const [saving, setSaving] = useState(false)
   const [saveStatus, setSaveStatus] = useState<string>()
   const projectId = scope?.projectId, gameId = scope?.gameId, project = scope?.project
@@ -38,9 +41,10 @@ export function useGamePreviewCheckpoint(scope: GamePreviewCheckpointScope | und
   useEffect(() => {
     setSaveStatus(undefined)
     setSaving(false)
+    setSlots({})
     if (!project || !projectId || !gameId) return
     const lifetime = new AbortController()
-    const storage = new IndexedDbGameCheckpointStorage(globalThis.indexedDB)
+    const storage = createGameCheckpointStorage()
     try { connection.current = { store: new GameCheckpointStore(storage, { namespace: 'preview', projectId, gameId }, project), lifetime } }
     catch { storage.close() }
     return () => {
@@ -51,63 +55,83 @@ export function useGamePreviewCheckpoint(scope: GamePreviewCheckpointScope | und
     }
   }, [projectId, gameId, project])
 
-  /** Cancel only the menu request. An already-issued save belongs to the preview scope. */
-  const cancel = () => {
-    attempt.current?.request.abort()
-    attempt.current = undefined
-    setStatus('checking')
-    setLoading(false)
-  }
+  /** Abort startup reads without cancelling a save already issued by the user. */
+  const cancel = () => { restoring.current?.abort(); restoring.current = undefined }
 
-  /** Read the verified slot, optionally using the same result to restore a world. */
-  const read = async (restore?: (snapshot: GameCheckpointSnapshot) => void) => {
-    if (attempt.current) return
-    const current = connection.current
-    if (!current) { setStatus('unavailable'); return }
+  /** List all slots concurrently while keeping one revision of the Game. */
+  const listSlots = async () => {
+    refresh.current?.abort()
     const request = new AbortController()
-    const signal = AbortSignal.any([request.signal, current.lifetime.signal])
-    attempt.current = { request, restoring: !!restore }
-    setStatus('checking')
-    if (restore) setLoading(true)
-    try {
-      const result = await current.store.load('main', signal)
-      if (signal.aborted) return
-      setStatus(result.status)
-      if ('snapshot' in result) restore?.(result.snapshot)
-    } catch { if (!signal.aborted) setStatus('unavailable') }
-    finally {
-      if (attempt.current?.request === request) {
-        attempt.current = undefined
-        setLoading(false)
-      }
-    }
+    refresh.current = request
+    const current = connection.current
+    const signal = current ? AbortSignal.any([request.signal, current.lifetime.signal]) : request.signal
+    const values = await Promise.all(GAME_CHECKPOINT_SLOTS.map(async ({ id }): Promise<[string, SlotSummary]> => {
+      try { if (current) return [id, await current.store.load(id, signal)] }
+      catch { /* Preserve the other slot summaries if one slot is unavailable. */ }
+      return [id, { status: 'unavailable' }]
+    }))
+    if (!signal.aborted) setSlots(Object.fromEntries(values))
   }
 
   useEffect(() => {
-    if (menuOpen) void read()
-    return cancel
-    // Operations use the connection for the committed project identity above.
+    if (menuOpen) {
+      setSaveStatus(undefined)
+      void listSlots()
+    }
+    return () => { refresh.current?.abort(); cancel() }
+    // The connection above is keyed to this exact source revision.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [menuOpen, projectId, gameId, project])
 
-  /** Persist the detached tick with the observed generation as a write guard. */
-  const save = async (snapshot: GameCheckpointSnapshot) => {
+  /** Feedback describes the active slot, so discard the last slot's message. */
+  const selectSlot = (id: string) => {
+    setSlotId(id)
+    setSaveStatus(undefined)
+  }
+
+  /** Revalidate the selected slot at activation. A damaged head requires the
+   * explicit Recover Previous command before Continue can admit a world. */
+  const read = async (): Promise<GameCheckpointSnapshot | undefined> => {
+    const current = connection.current
+    if (!current || restoring.current) return
+    const request = new AbortController()
+    restoring.current = request
+    const signal = AbortSignal.any([request.signal, current.lifetime.signal])
+    try {
+      const value = await current.store.load(slotId, signal)
+      if (signal.aborted) return
+      setSlots(previous => ({ ...previous, [slotId]: value }))
+      if (value.status === 'ready') return value.snapshot
+    } catch {
+      if (!signal.aborted) setSlots(previous => ({ ...previous, [slotId]: { status: 'unavailable' } }))
+    } finally { if (restoring.current === request) restoring.current = undefined }
+  }
+
+  /** Save a committed tick or promote the last verified backup to a new head. */
+  const write = async (snapshot?: GameCheckpointSnapshot) => {
     const current = connection.current
     if (!current || writing.current) return
     writing.current = true
     setSaving(true)
-    setSaveStatus('Saving checkpoint…')
+    setSaveStatus(snapshot ? 'Saving checkpoint…' : 'Recovering previous checkpoint…')
     const { signal } = current.lifetime
     try {
-      const before = await current.store.load('main', signal)
-      const result = await current.store.save('main', snapshot, before.generation, signal)
-      if (!signal.aborted) setSaveStatus(result.status === 'saved' ? 'Checkpoint saved.' : `Checkpoint was not saved (${result.status}).`)
-    } catch { if (!signal.aborted) setSaveStatus('Could not save the checkpoint.') }
+      const before = await current.store.load(slotId, signal)
+      const result = snapshot ? await current.store.save(slotId, snapshot, before.generation, signal)
+        : await current.store.recoverPrevious(slotId, before.generation, signal)
+      if (!signal.aborted) {
+        setSaveStatus(result.status === 'saved' ? snapshot ? 'Checkpoint saved.' : 'Previous checkpoint recovered.'
+          : `Checkpoint ${snapshot ? 'save' : 'recovery'} did not complete (${result.status}).`)
+        await listSlots()
+      }
+    } catch { if (!signal.aborted) setSaveStatus('Could not update the checkpoint.') }
     finally {
       if (!signal.aborted) { writing.current = false; setSaving(false) }
     }
   }
 
-  return { canContinue: status === 'ready' || status === 'recovered', loading, message: messages[status],
-    saveStatus, storageReady: !!connection.current, saving, isRestoring: () => attempt.current?.restoring === true, cancel, read, save }
+  const selected = slots[slotId]
+  return { slotId, selectSlot, slots, canContinue: selected?.status === 'ready', canRecover: selected?.status === 'recovered',
+    message: messages[selected?.status ?? 'checking'], saveStatus, storageReady: !!connection.current, saving,
+    cancel, read, write }
 }

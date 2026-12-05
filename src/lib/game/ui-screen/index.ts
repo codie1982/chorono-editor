@@ -6,9 +6,10 @@ export { GAME_UI_SCREEN_DEFAULT_SAFE_AREA, createGameUiScreen, createGameUiScree
 export { GAME_UI_SCREEN_ACCESSIBLE_NAME_MAX, GAME_UI_SCREEN_ELEMENT_LIMIT, GAME_UI_SCREEN_FONT_MAX, GAME_UI_SCREEN_LIMIT,
   GAME_UI_SCREEN_POSITION_MAX, GAME_UI_SCREEN_SAFE_AREA_MAX, GAME_UI_SCREEN_SIZE_MAX, GAME_UI_SCREEN_TAB_ORDER_MAX, GAME_UI_SCREEN_TEXT_MAX } from './validation'
 export { resolveGameUiScreenLayout, type GameUiScreenLayout } from './layout'
-export { describeGameHudScreenIssue, describeGameMainMenuScreenIssue, describeGamePauseScreenIssue, describeGameUiScreenElementIssue,
+export { describeGameHudScreenIssue, describeGameLoadingScreenIssue, describeGameMainMenuScreenIssue, describeGamePauseScreenIssue,
+  describeGameResultScreenIssue, describeGameUiScreenElementIssue,
   describeGameUiScreenIssue, gameUiScreenFill, gameUiScreenParameterCandidates, gameUiScreenParameterValues, gameUiScreenText,
-  resolveGameMainMenuScreenForRun, resolveGamePauseScreenForRun, resolveGameUiScreenForRun,
+  resolveGameLoadingScreenForRun, resolveGameMainMenuScreenForRun, resolveGamePauseScreenForRun, resolveGameResultScreenForRun, resolveGameUiScreenForRun,
   sampleGameUiScreenHealth, sampleGameUiScreenValues, type GameUiScreenCompositionSource, type GameUiScreenValues } from './binding'
 export { describeGameUiScreenButtonIssue, gameUiScreenActionEnabled, gameUiScreenActionsForRole, gameUiScreenButtonLabel,
   resolveGameUiScreenButtons, type GameUiScreenButtonRegion } from './interaction'

@@ -41,7 +41,7 @@ export class WebGameCanvas {
   private hudVisual?: CompositionVisual & { timeMs: number }
   private uiPainter?: GameUiScreenPainter
   private pausePainter?: GameUiScreenPainter
-  private mainMenuPainter?: GameUiScreenPainter
+  private flowPainter?: { readonly id: string; readonly painter: GameUiScreenPainter }
   private pauseTimeMs?: number
   private lastFrame?: GameFrame
 
@@ -62,7 +62,7 @@ export class WebGameCanvas {
     let uiPainter = this.uiPainter
     let pausePainter = this.pausePainter
     let pixels = (hudVisual ? hudVisual.canvas.width * hudVisual.canvas.height : uiPainter?.pixels ?? 0)
-      + (pausePainter?.pixels ?? 0) + (this.mainMenuPainter?.pixels ?? 0)
+      + (pausePainter?.pixels ?? 0) + (this.flowPainter?.painter.pixels ?? 0)
     const prepare = (id: string, owner: string, sourceLayerId?: string): CompositionVisual => {
       const scene = this.sources.get(id)
       if (!scene) throw new Error(`Missing composition for ${owner}.`)
@@ -101,7 +101,7 @@ export class WebGameCanvas {
       throw error
     }
     this.releaseWorldVisuals()
-    this.releaseMainMenuVisuals()
+    this.releaseFlowVisuals()
     candidate.forEach((visual, id) => this.players.set(id, visual))
     this.hudVisual = hudVisual
     this.uiPainter = uiPainter
@@ -122,20 +122,24 @@ export class WebGameCanvas {
     this.pauseTimeMs = timeMs
   }
 
-  /** Paint the pinned startup screen on its own wall-time clock. GameRun
-   * has no world until a menu action successfully prepares one. */
-  drawMainMenu(screen: GameUiScreenV1, timeMs: number, availability: GameUiScreenActionAvailability): void {
+  /** Paint a pinned full-screen Flow surface on its UI clock. A Result can
+   * read the completed frame while Loading and Main Menu draw without it. */
+  drawFlowScreen(screen: GameUiScreenV1, timeMs: number, availability: GameUiScreenActionAvailability, frame?: GameFrame): void {
+    if (this.flowPainter?.id !== screen.id) {
+      this.releaseFlowVisuals()
+      this.flowPainter = { id: screen.id,
+        painter: new GameUiScreenPainter(screen, this.sources, this.canvas.ownerDocument, undefined, this.definitions) }
+    }
     this.canvas.dataset.gameDisplay = screen.display.scaling
     this.canvas.dataset.gameUiScreen = screen.id
     const device = { width: this.canvas.clientWidth, height: this.canvas.clientHeight }
     if (!device.width || !device.height) return
     this.resizeBacking(device, this.canvas.ownerDocument.defaultView?.devicePixelRatio || 1)
-    this.mainMenuPainter ??= new GameUiScreenPainter(screen, this.sources, this.canvas.ownerDocument, undefined, this.definitions)
     const ctx = this.context
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.fillStyle = '#10151e'
     ctx.fillRect(0, 0, this.canvas.width, this.canvas.height)
-    this.mainMenuPainter.draw(ctx, device, this.canvas, undefined, timeMs, availability)
+    this.flowPainter.painter.draw(ctx, device, this.canvas, frame, timeMs, availability)
   }
 
   /** Retain the legacy linear canvas for camera-free 2D releases. Authored
@@ -188,6 +192,12 @@ export class WebGameCanvas {
   draw(frame: GameFrame): void {
     const ctx = this.context
     const display = this.frameDisplay(frame)
+    if (this.flowPainter) {
+      this.releaseFlowVisuals()
+      if (this.hudScreen) this.canvas.dataset.gameUiScreen = this.hudScreen.id
+      if (display) this.canvas.dataset.gameDisplay = display.scaling
+      else delete this.canvas.dataset.gameDisplay
+    }
     const deviceSize = { width: this.canvas.clientWidth, height: this.canvas.clientHeight }
     if (!this.frameTransform(frame, display, deviceSize)) return
     try {
@@ -310,18 +320,18 @@ export class WebGameCanvas {
     this.players.clear()
   }
 
-  /** Release startup artwork after world admission or host teardown. */
-  private releaseMainMenuVisuals(): void {
-    if (!this.mainMenuPainter) return
-    this.mainMenuPainter.dispose()
-    this.mainMenuPainter = undefined
+  /** Release the previously visible Flow artwork when the active route changes. */
+  private releaseFlowVisuals(): void {
+    if (!this.flowPainter) return
+    this.flowPainter.painter.dispose()
+    this.flowPainter = undefined
     delete this.canvas.dataset.gameUiScreen
   }
 
   /** Release both world- and Game-owned visuals. Repeat teardown is safe. */
   dispose(): void {
     this.releaseWorldVisuals()
-    this.releaseMainMenuVisuals()
+    this.releaseFlowVisuals()
     this.hudVisual?.playback.dispose()
     this.hudVisual = undefined
     this.lastFrame = undefined

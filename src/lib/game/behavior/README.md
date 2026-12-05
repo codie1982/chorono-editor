@@ -108,4 +108,10 @@ The TypeScript compiler emits opcode 12, and the C++/WASM kernel runs the same h
 
 **Trace → Committed Game Flow requests** shows the admitted request and links to the source node. The shared Flow transport clears held gameplay input on Pause and Resume. The Pause screen's independent presentation clock continues while simulation waits. Standalone Player 14 pins registry 3 and ABI 2. The macOS shell continues to serve older packages with their pinned scripts and modules.
 
+## Finish Game and Result
+
+Add **Game Flow → Finish Game** in Visual Code, set **Game outcome** to Won or Lost, and connect an event such as **On Enter**. TypeScript Code Components can call `game.finishGame("won")` or `game.finishGame("lost")`. Player 23 uses behavior registry 8. The compiler emits opcode 16 and the ABI 2 action adapter runs the checked operand through the same bounded C++/WASM control path as other host actions.
+
+The first committed Flow request at a tick owns transport. Finish holds the terminal tick and discards a pending exit at that boundary. The independent Result screen clock continues. Retry prepares a fresh entry at the authored spawn and keeps the terminal world when preparation fails. [GameRun lifecycle checks](../runtime/GameRun.test.ts)
+
 This profile supports fixed axis-aligned solid boxes, sensors, one moving player, and bounded synchronous graph operations. Keyboard and touch state are sampled in host delivery order. Timestamp remapping, dynamic rigid bodies, general graph functions and async continuations require additional profiles. See the Game technical plan pp. 4–7 and Technical Contract v2 §§ 7–8, 14.4, 15.1 and 25.1–25.2.

@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState, type RefObject } from 'react'
-import { GameBehaviorCompileError } from '@/lib/game/behavior'
+import { GameBehaviorCompileError, type GameLevelRequest, type GameOutcome } from '@/lib/game/behavior'
 import { GameBehaviorDebugger } from '@/lib/game/behavior/debugger'
 import { pollGamepad } from '@/lib/game/input/browserGamepad'
 import type { GameInputTraceRow } from '@/lib/game/input/gameInputTrace'
@@ -43,7 +43,7 @@ const inputTraceLimit = 32
 
 /** Own one disposable game session. Browser frames supply elapsed milliseconds to the session's clock. */
 export function useGamePreview(onActiveChange: (active: boolean) => void, debug?: GameBehaviorDebugBridge, onReleaseInput?: () => void,
-  viewport?: RefObject<HTMLElement>, inputSource: GamePreviewInputSource = 'auto', hasPauseScreen = false) {
+  viewport?: RefObject<HTMLElement>, inputSource: GamePreviewInputSource = 'auto', hasPauseScreen = false, deferTransitions = false) {
   const session = useRef<GameSession | null>(null)
   const factory = useRef<GamePreviewFactory>()
   const levelId = useRef<string>()
@@ -53,6 +53,10 @@ export function useGamePreview(onActiveChange: (active: boolean) => void, debug?
   const consumed = useRef(new Set<string>())
   const [mode, setMode] = useState<GamePreviewMode>('stopped')
   const [menuOpen, setMenuOpen] = useState(false)
+  const [outcome, setOutcome] = useState<GameOutcome>()
+  const result = useRef<GameOutcome>()
+  const [pendingLevel, setPendingLevel] = useState<GameLevelRequest>()
+  const pending = useRef<{ request: GameLevelRequest; session: GameSession; running: boolean }>()
   const inMenu = useRef(false)
   const pauseAvailable = useRef(hasPauseScreen)
   pauseAvailable.current = hasPauseScreen
@@ -137,6 +141,10 @@ export function useGamePreview(onActiveChange: (active: boolean) => void, debug?
     factory.current = undefined
     levelId.current = undefined
     fromSavedEntry.current = false
+    result.current = undefined
+    pending.current = undefined
+    setOutcome(undefined)
+    setPendingLevel(undefined)
     spawnId.current = undefined
     elapsedTicks.current = 0
     consumed.current.clear()
@@ -158,22 +166,28 @@ export function useGamePreview(onActiveChange: (active: boolean) => void, debug?
     setFailure(previewFailure(reason, failedLevel))
   }
 
-  /** Begin playback from a fresh validated level snapshot. An optional saved
-   * entry factory selects the initial pose. Transitions still use explicit spawns.
+  /** Admit a fresh entry or retry after Result. Keep the finished world if a
+   * retry fails and use the entry factory to honor the authored spawn.
    */
   const start = (startLevelId: string, prepare: GamePreviewFactory, enter?: () => GamePreviewEntry, keepMenuOnFailure = false): boolean => {
-    if (session.current) return false
+    const previousWorld = session.current
+    if (previousWorld && !result.current) return false
     let entry: GamePreviewEntry
     try {
       entry = enter ? enter() : { session: prepare(startLevelId) }
     } catch (reason) {
-      if (keepMenuOnFailure) setFailure(previewFailure(reason, startLevelId))
+      if (keepMenuOnFailure || previousWorld) setFailure(previewFailure(reason, startLevelId))
       else fail(reason, startLevelId)
       return false
     }
     try {
       const next = entry.session
+      next.play()
+      previousWorld?.input.setObserver(undefined)
+      previousWorld?.stop()
       session.current = next
+      result.current = undefined
+      setOutcome(undefined)
       onReleaseInput?.()
       factory.current = prepare
       levelId.current = startLevelId
@@ -181,7 +195,6 @@ export function useGamePreview(onActiveChange: (active: boolean) => void, debug?
       spawnId.current = entry.spawnId
       elapsedTicks.current = entry.tick ?? 0
       consumed.current = new Set(entry.consumed)
-      next.play()
       attachInputTrace(next)
       attachDebugger(next, startLevelId)
       publish(next.frame)
@@ -197,16 +210,15 @@ export function useGamePreview(onActiveChange: (active: boolean) => void, debug?
     const current = session.current
     const currentLevel = levelId.current
     const currentSpawn = spawnId.current
-    if (!current || !currentLevel || !currentSpawn || !fromSavedEntry.current) return
+    if (!current || !currentLevel || !currentSpawn || !fromSavedEntry.current || pending.current || result.current) return
     return { version: 1, gameId, levelId: currentLevel, spawnId: currentSpawn, tick: elapsedTicks.current + current.frame.tick,
       progress: { health: current.frame.health ?? 100 }, consumed: Array.from(new Set(Array.from(consumed.current).concat(current.consumedEntityIds))) }
   }
 
-  /** Stage a requested level at its spawn. Retain the active world if staging fails. */
-  const transition = (current: GameSession, running: boolean) => {
-    const request = current.takeLevelRequest()
+  /** Admit a requested level at its spawn. Retain the active world if staging fails. */
+  const enterLevel = (current: GameSession, request: GameLevelRequest, running: boolean) => {
     const prepare = factory.current
-    if (!request || !prepare) return
+    if (!prepare || session.current !== current) return
     current.consumedEntityIds.forEach(id => consumed.current.add(id))
     try {
       const next = prepare(request.levelId, { spawnId: request.spawnId, health: current.frame.health, consumed: Array.from(consumed.current) })
@@ -229,6 +241,25 @@ export function useGamePreview(onActiveChange: (active: boolean) => void, debug?
     }
   }
 
+  /** Present the destination at a complete tick before the host commits it. */
+  const transition = (current: GameSession, running: boolean) => {
+    const request = current.takeLevelRequest()
+    if (!request) return
+    if (!deferTransitions) { enterLevel(current, request, running); return }
+    clearInput('Preparing next level')
+    pending.current = { request, session: current, running }
+    setPendingLevel(request)
+  }
+
+  /** Resolve or cancel only the still-pending request for this world. */
+  const completeTransition = (admit: boolean) => {
+    const next = pending.current
+    if (!next) return
+    pending.current = undefined
+    setPendingLevel(undefined)
+    if (admit) enterLevel(next.session, next.request, next.running && !next.session.isPaused)
+  }
+
   /** Freeze or resume the simulation while preserving its snapshot. */
   const pause = (showMenu = false) => {
     const current = session.current
@@ -248,12 +279,12 @@ export function useGamePreview(onActiveChange: (active: boolean) => void, debug?
 
   const resume = () => {
     const current = session.current
-    if (!current?.isPaused) return
+    if (!current?.isPaused || pending.current || result.current) return
     if (current.input.map || inMenu.current) clearInput('Preview resumed')
     inMenu.current = false
     setMenuOpen(false)
     current.play()
-    if (consumeBehaviorPause(current)) return
+    if (consumeBehaviorFlow(current, true)) return
     // A hit and a transition may commit on the same tick. The inspected
     // world stays active until transport explicitly allows its replacement.
     transition(current, true)
@@ -268,17 +299,26 @@ export function useGamePreview(onActiveChange: (active: boolean) => void, debug?
   /** Author-facing UI actions and mapped Pause emit the same transport request. */
   const requestFlowAction = (action: GameFlowTransportAction) => {
     const current = session.current
-    if (!current) return false
+    if (!current || pending.current || result.current) return false
     return dispatchGameFlowTransport(action, current.isPaused ? 'paused' : 'playing',
       { pause: () => pause(pauseAvailable.current), resume })
   }
 
   /** Apply the first committed request from the active world, after a
    * breakpoint has released its tick and before any level handoff. */
-  const consumeBehaviorPause = (current: GameSession): boolean => {
-    if (session.current !== current || current.isPaused) return false
+  const consumeBehaviorFlow = (current: GameSession, running: boolean): boolean => {
+    if (session.current !== current) return false
     const request = current.takeFlowRequest()
-    return !!request && request.tick === current.frame.tick && requestFlowAction(request.action)
+    if (!request || request.tick !== current.frame.tick) return false
+    if (request.action === 'pause') return running && requestFlowAction('pause')
+    current.takeLevelRequest()
+    result.current = request.outcome
+    setOutcome(request.outcome)
+    clearInput('Game finished')
+    current.pause()
+    publish(current.frame)
+    setMode('paused')
+    return true
   }
 
   /** Dispatch an authored Pause edge at the transport boundary. A frame that
@@ -292,17 +332,17 @@ export function useGamePreview(onActiveChange: (active: boolean) => void, debug?
   /** Execute exactly one fixed tick. Retain the paused transport state. */
   const step = () => {
     let current = session.current
-    if (!current?.isPaused || inMenu.current) return
+    if (!current?.isPaused || inMenu.current || pending.current || result.current) return
     try {
       if (current.frame.flowRequest || current.frame.levelRequest) {
         current.step()
-        current.takeFlowRequest()
+        if (consumeBehaviorFlow(current, false)) return
         transition(current, false)
         current = session.current
-        if (!current) return
+        if (!current || pending.current) return
       }
       publish(current.step())
-      current.takeFlowRequest()
+      if (consumeBehaviorFlow(current, false)) return
       transition(current, false)
     } catch (reason) { fail(reason) }
   }
@@ -345,7 +385,7 @@ export function useGamePreview(onActiveChange: (active: boolean) => void, debug?
   }, [debug])
 
   useEffect(() => {
-    if (mode === 'stopped' || menuOpen) return
+    if (mode === 'stopped' || menuOpen || pendingLevel || outcome) return
     const map = session.current?.input.map
     if (mode === 'paused' && (!map?.devices.gamepad || map.gamepad.buttons.pause === undefined)) return
     const owner = viewport?.current?.ownerDocument ?? document
@@ -354,7 +394,7 @@ export function useGamePreview(onActiveChange: (active: boolean) => void, debug?
     let request: number
     const advance = (now: number) => {
       const current = session.current
-      if (!current) return
+      if (!current || pending.current || result.current) return
       try {
         const activeElement = owner.activeElement
         const ownsInput = !owner.hidden && owner.hasFocus() && !!activeElement && viewport?.current?.contains(activeElement) === true
@@ -369,7 +409,7 @@ export function useGamePreview(onActiveChange: (active: boolean) => void, debug?
             setMode('paused')
             return
           }
-          if (consumeBehaviorPause(current)) return
+          if (consumeBehaviorFlow(current, true)) return
           transition(current, true)
         }
         previous = now
@@ -385,10 +425,10 @@ export function useGamePreview(onActiveChange: (active: boolean) => void, debug?
     }
     // The workspace supplies a stable active-state setter. Each play starts a new elapsed-time baseline.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, menuOpen, onActiveChange, viewport])
+  }, [mode, menuOpen, pendingLevel, outcome, onActiveChange, viewport])
 
-  return { session, mode, menuOpen, frame, lastEvent, trace, inputTrace, inputCapture, levelId: levelId.current, fromSavedEntry: fromSavedEntry.current,
+  return { session, mode, menuOpen, outcome, pendingLevel, completeTransition, frame, lastEvent, trace, inputTrace, inputCapture, levelId: levelId.current, fromSavedEntry: fromSavedEntry.current,
     error: failure?.message, errorLocation: failure?.location, clearError: () => setFailure(undefined), start,
-    canCheckpoint: fromSavedEntry.current && !!spawnId.current, checkpoint, pause: () => pause(), requestFlowAction,
+    canCheckpoint: fromSavedEntry.current && !!spawnId.current && !pendingLevel && !outcome, checkpoint, pause: () => pause(), requestFlowAction,
     resume, consumeInputPause, step, stop, releaseInput: clearInput }
 }

@@ -188,6 +188,28 @@
 }
 .lastEvent { color: var(--desktop-focus); }
 .hint { flex-basis: 100%; color: var(--desktop-focus); }
+
+.checkpointBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-block-end: 1px solid var(--desktop-line);
+}
+.checkpointBar label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-inline-size: 0; font-size: 12px; }
+.checkpointBar select {
+  max-inline-size: 100%;
+  min-block-size: 28px;
+  padding-inline: 6px;
+  border: 1px solid var(--desktop-line);
+  border-radius: 4px;
+  background: var(--desktop-bg);
+  color: var(--desktop-text);
+}
+.checkpointBar select:focus-visible { outline: 2px solid var(--desktop-focus); outline-offset: 1px; }
+.flowFallback { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 12px; text-align: center; }
+.flowFallback strong { font-size: 1.15rem; }
 .trace { max-block-size: 105px; overflow: auto; padding: 4px 12px; border-block-start: 1px solid var(--desktop-line); }
 .inputTrace {
   min-block-size: 24px;

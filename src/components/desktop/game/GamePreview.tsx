@@ -10,10 +10,10 @@ import {
 import { resolveGameLevelProfile } from '@/lib/game/levelProfile'
 import { GAME_STEP_HZ } from '@/lib/game/runtime/GameClock'
 import type { GameBehaviorEvent } from '@/lib/game/runtime'
-import type { GameCheckpointSnapshot } from '@/lib/game/save'
+import { GAME_CHECKPOINT_SLOTS, type GameCheckpointSnapshot } from '@/lib/game/save'
 import type { GameDisplaySettings } from '@/lib/game/setup/gameSettings'
 import type { GameLevelProfile, GameModelLink, Level } from '@/lib/game/types'
-import type { GameUiScreenAction } from '@/lib/game/ui-screen'
+import type { GameUiScreenAction, GameUiScreenV1 } from '@/lib/game/ui-screen'
 import type { ChronoScene } from '@/lib/types'
 import { GameViewport, type GameVisualRenderer } from './GameViewport'
 import { GameSpatialViewport } from './GameSpatialViewport'
@@ -23,6 +23,7 @@ import type { GameCompositionOption, GamePlacement } from './gameAuthoring'
 import { DEFAULT_GAME_EDITOR_CAMERA, zoomGameEditorCamera } from './gameViewportGeometry'
 import { useGamePreview, type GameBehaviorPreviewIssue, type GamePreviewEntry, type GamePreviewFactory } from './useGamePreview'
 import { useGamePreviewCheckpoint, type GamePreviewCheckpointScope } from './useGamePreviewCheckpoint'
+import { useGamePreviewLoading } from './useGamePreviewLoading'
 import type { GameBehaviorDebugBridge } from './gameBehaviorDebugBridge'
 import { useGameViewportFps } from './useGameViewportFps'
 import viewportStyles from './gameViewportSettings.module.css'
@@ -51,7 +52,7 @@ export function GamePreview({ level, levels, prepare, savedEntry, behaviorEngine
   playFlowRequested, onPlayFlowHandled, actorSelection, cameraSelected, spawnSelectedId, compositions,
   renderVisual, issues, display, editorView, onEditorView, onSelect, onSelectCamera, onSelectSpawn, onSelectRole,
   onPlaceVisual, onPlaceSprite, onPlaceModel, modelSources, onPlaceDefinition, onDiagnostics, onActiveChange, onExport,
-  placement, transform, sceneAuthoring, profilePreview, hud, hudScreen, pauseScreen, hudSources, uiDefinitions, mainMenuScreen, mainMenuIssue, emitterSources }: {
+  placement, transform, sceneAuthoring, profilePreview, hud, hudScreen, pauseScreen, hudSources, uiDefinitions, mainMenuScreen, loadingScreen, resultScreen, mainMenuIssue, emitterSources }: {
   level: Level; levels: readonly Level[]; prepare: GamePreviewFactory; savedEntry?: SavedGameEntry
   behaviorEngineReady: boolean; behaviorEngineError?: string
   debug?: GameBehaviorDebugBridge
@@ -80,7 +81,9 @@ export function GamePreview({ level, levels, prepare, savedEntry, behaviorEngine
   pauseScreen?: ComponentProps<typeof GameViewport>['pauseScreen']
   hudSources?: ComponentProps<typeof GameViewport>['hudSources']
   uiDefinitions?: ComponentProps<typeof GameViewport>['uiDefinitions']
-  mainMenuScreen?: NonNullable<ComponentProps<typeof GameViewport>['mainMenu']>['screen']
+  mainMenuScreen?: GameUiScreenV1
+  loadingScreen?: GameUiScreenV1
+  resultScreen?: GameUiScreenV1
   mainMenuIssue?: string
   emitterSources?: ReadonlyMap<string, ChronoScene>
 }) {
@@ -89,7 +92,8 @@ export function GamePreview({ level, levels, prepare, savedEntry, behaviorEngine
   const resetTouches = useCallback(() => touches.current.clear(), [])
   const { preferences, setPreferences } = useGameViewportPreferences()
   const inputSource = preferences.inputSource
-  const preview = useGamePreview(onActiveChange, debug, resetTouches, viewport, inputSource, !!pauseScreen)
+  const preview = useGamePreview(onActiveChange, debug, resetTouches, viewport, inputSource, !!pauseScreen, true)
+  const loading = useGamePreviewLoading(viewport)
   const transport = useRef<HTMLButtonElement>(null)
   const gameTransport = useRef<HTMLButtonElement>(null)
   const diagnostics = useRef<readonly string[]>()
@@ -98,15 +102,18 @@ export function GamePreview({ level, levels, prepare, savedEntry, behaviorEngine
   const [camera, setCamera] = useState(DEFAULT_GAME_EDITOR_CAMERA)
   const [mainMenuOpen, setMainMenuOpen] = useState(false)
   const menuScreen = mainMenuOpen ? mainMenuScreen : undefined
+  const loadingLevel = levels.find(item => item.id === preview.pendingLevel?.levelId)
+  const loadingLabel = loading.load?.label ?? (preview.pendingLevel && (loadingLevel?.name ?? preview.pendingLevel.levelId))
+  const inFlow = !!loadingLabel || !!preview.outcome || mainMenuOpen
   const checkpointScope = savedEntry?.checkpoint
   const checkpoint = useGamePreviewCheckpoint(checkpointScope, mainMenuOpen)
   const authoredDesign: GameDisplaySettings = display ?? { width: level.width, height: level.height, scaling: 'fit' }
   const cameraDesign = preview.frame?.cameraDesign
   const design = cameraDesign ? { ...authoredDesign, ...cameraDesign } : authoredDesign
   const device = gameViewportDisplay(preferences, design)
-  const active = mainMenuOpen || preview.mode !== 'stopped'
+  const active = inFlow || preview.mode !== 'stopped'
   const visibleIssues = active && preview.levelId !== level.id ? noIssues : issues
-  const running = preview.mode === 'playing'
+  const running = preview.mode === 'playing' && !inFlow
   const input = preview.session.current?.input
   const inputMap = input?.map
   const jumpEnabled = input?.supportsJump === true
@@ -117,7 +124,7 @@ export function GamePreview({ level, levels, prepare, savedEntry, behaviorEngine
   const admittedTouch = allowsGameInputDevice(inputSource, 'touch', inputMap, jumpEnabled)
   const helpSource = deviceInUse ?? 'auto'
   const inputHelp = useMemo(() => gameInputHelp(inputMap, jumpEnabled, helpSource), [inputMap, jumpEnabled, helpSource])
-  const inputStatus = mainMenuOpen ? 'Main Menu'
+  const inputStatus = inFlow ? loadingLabel ? 'Loading' : preview.outcome ? 'Result' : 'Main Menu'
     : !active ? 'Play to capture'
     : deviceInUse && !allowsGameInputDevice(inputSource, deviceInUse, inputMap, jumpEnabled) ? 'Unavailable for this Game'
       : !running ? 'Paused'
@@ -146,48 +153,86 @@ export function GamePreview({ level, levels, prepare, savedEntry, behaviorEngine
   const activeLevel = levels.find(item => item.id === preview.levelId) ?? level
   const hint = preview.trace.findLast(item => item.levelId === preview.levelId && item.event.kind === 'hint' && tick - item.event.tick <= 150)?.event
 
-  /** Start the same saved entry from the transport or the Startup & Flow panel. */
-  const playSaved = useCallback(() => {
-    if (active || !savedEntry || !behaviorEngineReady) return
+  /** Pin the menu and its eventual world to one project revision. */
+  const openMainMenu = () => {
+    if (!savedEntry || mainMenuIssue) return
     preview.clearError()
-    if (mainMenuIssue) return
-    if (mainMenuScreen) {
-      savedEntry.pin()
-      setMainMenuOpen(true)
-      onActiveChange(true)
-      return
-    }
-    preview.start(savedEntry.levelId, prepare, savedEntry.start)
-    if (preview.session.current) viewport.current?.focus({ preventScroll: true })
-  }, [active, savedEntry, behaviorEngineReady, mainMenuIssue, mainMenuScreen, onActiveChange, preview, prepare])
+    savedEntry.pin()
+    setMainMenuOpen(true)
+    onActiveChange(true)
+  }
 
-  /** Both authored entry controls admit a world before closing the menu. */
-  const begin = (snapshot?: GameCheckpointSnapshot) => {
-    if (!mainMenuOpen || !savedEntry) return
-    const enter = snapshot ? () => ({
+  /** Stage a verified checkpoint or the authored entry before closing the current screen. */
+  const begin = (entryLevelId: string, enter?: () => GamePreviewEntry, snapshot?: GameCheckpointSnapshot) => {
+    const candidate = snapshot ? () => ({
       session: prepare(snapshot.levelId, { spawnId: snapshot.spawnId,
         health: typeof snapshot.progress.health === 'number' ? snapshot.progress.health : undefined, consumed: snapshot.consumed }),
       spawnId: snapshot.spawnId, tick: snapshot.tick, consumed: snapshot.consumed,
-    }) : savedEntry.start
-    if (preview.start(snapshot?.levelId ?? savedEntry.levelId, prepare, enter, true)) {
+    }) : enter
+    if (preview.start(snapshot?.levelId ?? entryLevelId, prepare, candidate, mainMenuOpen || !!preview.outcome)) {
       setMainMenuOpen(false)
       viewport.current?.focus({ preventScroll: true })
     }
   }
 
-  /** Route menu selection and in-world Pause and Resume through their respective lifecycle. */
-  const activateScreen = (action: GameUiScreenAction) => {
-    if (action === 'pause' || action === 'resume') { preview.requestFlowAction(action); return }
-    if (!mainMenuOpen || checkpoint.isRestoring()) return
-    if (action === 'startGame') begin()
-    else if (action === 'continueGame' && checkpoint.canContinue) void checkpoint.read(begin)
+  /** Defer preparation until the Loading screen has painted. */
+  const requestEntry = (continueGame = false) => {
+    if (!savedEntry) return
+    const selected = checkpoint.slots[checkpoint.slotId]
+    const target = continueGame && selected && 'snapshot' in selected ? selected.snapshot.levelId : savedEntry.levelId
+    preview.clearError()
+    loading.queue({ label: levels.find(item => item.id === target)?.name ?? target,
+      async admit(signal) {
+        const snapshot = continueGame ? await checkpoint.read() : undefined
+        if (!signal.aborted && (!continueGame || snapshot)) begin(savedEntry.levelId, savedEntry.start, snapshot)
+      },
+      cancel() {
+        checkpoint.cancel()
+        if (!mainMenuOpen && !preview.outcome) onActiveChange(false)
+      },
+    })
   }
+
+  /** Start the same saved route from the transport or the Startup & Flow panel. */
+  const playSaved = () => {
+    if (active || !savedEntry || !behaviorEngineReady || mainMenuIssue) return
+    if (mainMenuScreen) openMainMenu()
+    else { savedEntry.pin(); onActiveChange(true); requestEntry() }
+  }
+
+  /** Route startup, terminal and in-world UI actions through their lifecycle. */
+  const activateScreen = (action: GameUiScreenAction) => {
+    if (action === 'cancelLoad') { loading.cancel(); preview.completeTransition(false); return }
+    if (loadingLabel) return
+    if (action === 'pause' || action === 'resume') { preview.requestFlowAction(action); return }
+    if (preview.outcome) {
+      if (action === 'retryGame') {
+        if (preview.fromSavedEntry) requestEntry()
+        else loading.queue({ label: activeLevel.name, admit: () => begin(activeLevel.id) })
+      } else if (action === 'mainMenu') { preview.stop(); openMainMenu() }
+    } else if (mainMenuOpen) {
+      if (action === 'startGame') requestEntry()
+      else if (action === 'continueGame' && checkpoint.canContinue && !checkpoint.saving) requestEntry(true)
+    }
+  }
+
+  useEffect(() => {
+    if (!preview.pendingLevel) return
+    loading.queue({ label: loadingLevel?.name ?? preview.pendingLevel.levelId,
+      admit() { preview.completeTransition(true); viewport.current?.focus({ preventScroll: true }) },
+      cancel() { preview.completeTransition(false); viewport.current?.focus({ preventScroll: true }) },
+    })
+    // The job belongs only to this committed level request.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [preview.pendingLevel])
 
   useEffect(() => {
     if (!playFlowRequested || !behaviorEngineReady && !behaviorEngineError) return
     playSaved()
     onPlayFlowHandled?.()
-  }, [playFlowRequested, behaviorEngineReady, behaviorEngineError, onPlayFlowHandled, playSaved])
+    // Play Flow requests are consumed once from the current authored entry.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playFlowRequested, behaviorEngineReady, behaviorEngineError])
 
   /** Keep per-pointer direction so multi-touch controls can produce diagonals. */
   const setTouch = (id: number, direction?: { x: number; y: number }) => {
@@ -202,7 +247,8 @@ export function GamePreview({ level, levels, prepare, savedEntry, behaviorEngine
 
   /** Handle the editor-facing Stop action and return focus to the repeatable Play button. */
   const stop = () => {
-    const previous = mainMenuOpen || preview.fromSavedEntry ? gameTransport.current : transport.current
+    const previous = inFlow || preview.fromSavedEntry ? gameTransport.current : transport.current
+    loading.cancel()
     checkpoint.cancel()
     setMainMenuOpen(false)
     preview.stop()
@@ -242,6 +288,34 @@ export function GamePreview({ level, levels, prepare, savedEntry, behaviorEngine
   /** Zoom around the center of the design screen for keyboard and button controls. */
   const zoomFromCenter = (factor: number) => setCamera(current => zoomGameEditorCamera(current, factor, { x: 0, y: 0 }))
 
+  const outcomeLabel = preview.outcome === 'won' ? 'Game won' : 'Game lost'
+  const flowScreen: ComponentProps<typeof GameViewport>['flowScreen'] = loadingLabel ? {
+    screen: loadingScreen, availability: { busy: true, canCancelLoad: true },
+    fallback: !loadingScreen && <div className={styles.flowFallback} role="group" aria-label="Loading screen">
+      <strong>Loading</strong><span>{loadingLabel}</span>
+      <button type="button" className="desktop-project-button" onClick={() => activateScreen('cancelLoad')}>Cancel load</button>
+    </div>,
+  } : preview.outcome ? {
+    screen: resultScreen,
+    fallback: !resultScreen && <div className={styles.flowFallback} role="group" aria-label="Result screen">
+      <strong>{outcomeLabel}</strong>
+      <div className={styles.transport}>
+        <button type="button" className="desktop-project-button desktop-primary" onClick={() => activateScreen('retryGame')}>Retry</button>
+        {savedEntry && <button type="button" className="desktop-project-button" onClick={() => activateScreen('mainMenu')}>Main Menu</button>}
+      </div>
+    </div>,
+  } : mainMenuOpen ? {
+    screen: menuScreen, availability: { canContinue: checkpoint.canContinue && !checkpoint.saving },
+    fallback: !menuScreen && <div className={styles.flowFallback} role="group" aria-label="Main Menu">
+      <strong>Main Menu</strong>
+      <div className={styles.transport}>
+        <button type="button" className="desktop-project-button desktop-primary" onClick={() => activateScreen('startGame')}>Start Game</button>
+        <button type="button" className="desktop-project-button" disabled={!checkpoint.canContinue || checkpoint.saving}
+          onClick={() => activateScreen('continueGame')}>Continue</button>
+      </div>
+    </div>,
+  } : undefined
+
   return <section className={`${styles.center} ${viewportStyles.panel}`} aria-label="Game viewport">
     <header className={styles.viewportHeader}>
       <div className={viewportStyles.views} role="group" aria-label="Game viewport views">
@@ -254,7 +328,7 @@ export function GamePreview({ level, levels, prepare, savedEntry, behaviorEngine
       </div>
       <div className={styles.viewportTitle}>
         <WelcomeIcon name="viewport" size={15} />
-        <span title={menuScreen?.name ?? activeLevel.name}>{menuScreen?.name ?? activeLevel.name}</span>
+        <span title={flowScreen?.screen?.name ?? activeLevel.name}>{flowScreen?.screen?.name ?? activeLevel.name}</span>
       </div>
       <div className={styles.transport} role="group" aria-label="Game preview controls">
         <button type="button" ref={transport} className="desktop-project-button desktop-primary"
@@ -263,18 +337,22 @@ export function GamePreview({ level, levels, prepare, savedEntry, behaviorEngine
           if (active) preview.resume()
           else preview.start(level.id, prepare)
           viewport.current?.focus({ preventScroll: true })
-        }} disabled={mainMenuOpen || !active && (!behaviorEngineReady || issues.length > 0)}><WelcomeIcon name={running ? 'pause' : 'play'} size={14} />{running ? 'Pause' : preview.mode === 'paused' ? 'Resume' : 'Play'}</button>
-        <button type="button" className="desktop-project-button" disabled={preview.mode !== 'paused' || preview.menuOpen}
+        }} disabled={inFlow || !active && (!behaviorEngineReady || issues.length > 0)}><WelcomeIcon name={running ? 'pause' : 'play'} size={14} />{running ? 'Pause' : preview.mode === 'paused' ? 'Resume' : 'Play'}</button>
+        <button type="button" className="desktop-project-button" disabled={inFlow || preview.mode !== 'paused' || preview.menuOpen}
           onClick={preview.step}><WelcomeIcon name="stepForward" size={14} />Step</button>
         <button type="button" className="desktop-project-button" disabled={!active}
           onClick={stop}><WelcomeIcon name="stop" size={14} />Stop</button>
         {savedEntry && <button type="button" ref={gameTransport} className="desktop-project-button" disabled={active || !behaviorEngineReady || !!mainMenuIssue}
           title="Play from the saved runtime entry" onClick={playSaved}>Play Game</button>}
-        {checkpointScope && preview.canCheckpoint && <button type="button" className="desktop-project-button"
+        {savedEntry && !mainMenuScreen && !active && <button type="button" className="desktop-project-button"
+          onClick={openMainMenu} disabled={!behaviorEngineReady || !!mainMenuIssue}>Checkpoints…</button>}
+        {loadingLabel && loadingScreen && <button type="button" className="desktop-project-button"
+          onClick={() => activateScreen('cancelLoad')}>Cancel Loading</button>}
+        {checkpointScope && preview.canCheckpoint && !inFlow && <button type="button" className="desktop-project-button"
           disabled={checkpoint.saving || !checkpoint.storageReady} title="Save a checkpoint for editor preview"
           onClick={() => {
             const snapshot = preview.checkpoint(checkpointScope.gameId)
-            if (snapshot) void checkpoint.save(snapshot)
+            if (snapshot) void checkpoint.write(snapshot)
           }}>Save Checkpoint</button>}
       </div>
       <div className={viewportStyles.controls} role="group" aria-label="Viewport camera">
@@ -295,6 +373,23 @@ export function GamePreview({ level, levels, prepare, savedEntry, behaviorEngine
       {onExport && <button type="button" className="desktop-project-button" disabled={active}
         onClick={onExport}>Export Web Game…</button>}
     </header>
+    {checkpointScope && !loadingLabel && (mainMenuOpen || preview.canCheckpoint) && <div className={styles.checkpointBar} role="group" aria-label="Checkpoint slots">
+      <label>Checkpoint slot
+        <select value={checkpoint.slotId} disabled={checkpoint.saving} onChange={event => checkpoint.selectSlot(event.currentTarget.value)}>
+          {GAME_CHECKPOINT_SLOTS.map(({ id, label }) => {
+            const record = checkpoint.slots[id]
+            if (!record) return <option key={id} value={id}>{label}</option>
+            const snapshot = 'snapshot' in record ? record.snapshot : undefined
+            const savedLevel = snapshot && levels.find(item => item.id === snapshot.levelId)
+            const savedSpawn = snapshot && savedLevel?.spawns.find(item => item.id === snapshot.spawnId)
+            const detail = snapshot ? `${savedLevel?.name ?? snapshot.levelId} / ${savedSpawn?.name ?? snapshot.spawnId} · Tick ${snapshot.tick}` : record.status
+            return <option key={id} value={id}>{label} · {detail}{record.status === 'recovered' ? ' · recoverable' : ''}</option>
+          })}
+        </select>
+      </label>
+      {mainMenuOpen && checkpoint.canRecover && <button type="button" className="desktop-project-button"
+        disabled={checkpoint.saving} onClick={() => void checkpoint.write()}>Recover Previous</button>}
+    </div>}
     {canNavigate && sceneAuthoring}
     {settings && <GameViewportSettings pane={settings} preferences={preferences} display={design} projection={projection} spatial={spatial}
       onChange={setPreferences} onClose={() => setSettings(undefined)} />}
@@ -304,15 +399,16 @@ export function GamePreview({ level, levels, prepare, savedEntry, behaviorEngine
       <button type="button" className="desktop-project-button" onClick={event =>
         onInspectBehaviorFailure(preview.errorLocation!, event.currentTarget)}>Open failed node</button>}
     <div ref={viewport} className={styles.interactionArea} data-spatial={!!spatial} tabIndex={0} role="group" aria-label="Game input viewport"
+      aria-busy={loadingLabel ? true : undefined}
       data-game-tick={preview.frame ? tick : undefined} data-game-player-x={player?.x} data-game-player-y={player?.y}
       title={canNavigate ? 'Middle drag or Alt + arrow keys to pan. Scroll to zoom.' : undefined}
-      aria-describedby={active && !mainMenuOpen && !preview.menuOpen ? 'game-preview-input-help' : undefined} onBlur={event => {
+      aria-describedby={active && !inFlow && !preview.menuOpen ? 'game-preview-input-help' : undefined} onBlur={event => {
         if (!event.currentTarget.contains(event.relatedTarget)) preview.releaseInput('Viewport lost focus')
       }} onKeyDown={event => {
-        if (mainMenuOpen && event.key === 'Escape' && !event.defaultPrevented) {
+        if (inFlow && event.key === 'Escape' && !event.defaultPrevented) {
           event.preventDefault()
           event.stopPropagation()
-          if (!event.repeat) stop()
+          if (!event.repeat) { if (loadingLabel) activateScreen('cancelLoad'); else stop() }
           return
         }
         if (canNavigate && event.altKey && !event.ctrlKey && !event.metaKey && event.target === event.currentTarget && event.code.startsWith('Arrow')) {
@@ -324,7 +420,7 @@ export function GamePreview({ level, levels, prepare, savedEntry, behaviorEngine
             return
           }
         }
-        if (!active || mainMenuOpen || preview.menuOpen || event.defaultPrevented || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey) return
+        if (!active || inFlow || preview.menuOpen || event.defaultPrevented || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey) return
         const session = preview.session.current
         if (!session) return
         if (!session.input.map && event.key === 'Escape') {
@@ -351,9 +447,8 @@ export function GamePreview({ level, levels, prepare, savedEntry, behaviorEngine
         onPlace={onPlaceModel} onSelect={onSelect} /> :
       <GameViewport level={level} frame={preview.frame} actorSelection={actorSelection} cameraSelected={cameraSelected} view={view === 'spatial' ? 'scene' : view}
         hud={hud} hudScreen={hudScreen} hudSources={hudSources} pauseScreen={preview.menuOpen ? pauseScreen : undefined}
-        uiDefinitions={uiDefinitions} mainMenu={menuScreen && { screen: menuScreen,
-          availability: { canContinue: checkpoint.canContinue, busy: checkpoint.loading } }}
-        uiActions={active && (menuScreen || hudScreen || pauseScreen) ? {
+        uiDefinitions={uiDefinitions} flowScreen={flowScreen}
+        uiActions={active && (flowScreen?.screen || hudScreen || pauseScreen) ? {
           active: running,
           gamepadAllowed: (inputSource === 'auto' || inputSource === 'gamepad')
             && (inputMap?.devices.gamepad ?? savedEntry?.gamepadAllowed ?? true),
@@ -371,7 +466,7 @@ export function GamePreview({ level, levels, prepare, savedEntry, behaviorEngine
         onSelectSpawn={onSelectSpawn} onSelectRole={onSelectRole}
         onPlaceVisual={onPlaceVisual} onPlaceSprite={onPlaceSprite} onPlaceDefinition={onPlaceDefinition}
         placement={canNavigate ? placement : undefined} transform={canNavigate ? transform : undefined} />}
-      {active && !mainMenuOpen && !preview.menuOpen && <div className={styles.inputControls}>
+      {active && !inFlow && !preview.menuOpen && <div className={styles.inputControls}>
         {hint?.kind === 'hint' && <p className={styles.hint} role="status">{hint.text}</p>}
         <span id="game-preview-input-help">{inputHelp}</span>
         {admittedTouch && Object.values(touch).some(Boolean) && <div className={styles.touchPad} role="group" aria-label="Touch controls">
@@ -429,16 +524,16 @@ export function GamePreview({ level, levels, prepare, savedEntry, behaviorEngine
       </ol>
     </details>}
     <footer className={styles.status} aria-label="Game preview status">
-      {active && !mainMenuOpen && <span>Running instance</span>}
-      <span>{mainMenuOpen ? 'Main Menu' : running ? 'Running' : active ? 'Paused' : 'Editing'}</span>
+      {active && !inFlow && <span>Running instance</span>}
+      <span role={loadingLabel || preview.outcome ? 'status' : undefined}>{loadingLabel ? `Loading · ${loadingLabel}` : preview.outcome ? `Result · ${outcomeLabel}` : mainMenuOpen ? 'Main Menu' : running ? 'Running' : active ? 'Paused' : 'Editing'}</span>
       <span>{spatial ? '3D Scene' : projection === '2d' ? '2D' : '2.5D'}</span>
       {!spatial && <span title={canNavigate ? 'Design resolution' : 'Preview resolution'}>
         {canNavigate ? `${design.width} × ${design.height}` : `${device.preview.width} × ${device.preview.height}`}
       </span>}
       {preferences.showFps && !spatial && <span title="Measured viewport frames per second">{fps ?? '—'} FPS</span>}
-      {active && !mainMenuOpen && <span>Simulation {GAME_STEP_HZ} Hz</span>}
+      {active && !inFlow && <span>Simulation {GAME_STEP_HZ} Hz</span>}
       {mainMenuOpen && <span role="status" aria-label="Preview checkpoint status">{checkpoint.message}</span>}
-      {!mainMenuOpen && checkpoint.saveStatus && <span role="status">{checkpoint.saveStatus}</span>}
+      {checkpoint.saveStatus && <span role="status">{checkpoint.saveStatus}</span>}
       {view === 'preview' && <span role="status" aria-label="Preview input status">Input · {sourceLabel} · {inputStatus}</span>}
       {preview.frame && <>
         <span>Tick {tick}</span><span>Move {moveX}, {moveY}</span>
@@ -474,7 +569,7 @@ function behaviorLabel(event: GameBehaviorEvent): string {
     case 'heal': return `Healed ${event.amount} · health ${event.health}`
     case 'sound': return 'Sound requested'
     case 'levelRequest': return 'Level transition requested'
-    case 'flowRequest': return 'Pause Game requested'
+    case 'flowRequest': return event.action === 'finish' ? `Game finished · ${event.outcome}` : 'Pause Game requested'
     case 'fault': return `${event.graphId}/${event.nodeId}: ${event.message}`
   }
 }

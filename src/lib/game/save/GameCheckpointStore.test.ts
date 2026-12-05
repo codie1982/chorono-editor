@@ -87,6 +87,20 @@ describe('GameCheckpointStore', () => {
     expect(await saves.load('main')).toMatchObject({ status: 'ready', generation: 3, snapshot: { tick: 102 } })
   })
 
+  it('promotes a verified previous checkpoint only on explicit recovery of the observed generation', async () => {
+    const db = new MemoryCheckpoints(), saves = new GameCheckpointStore(db, scope, project)
+    await saves.save('main', snapshot, 0)
+    await saves.save('main', { ...snapshot, tick: 101 }, 1)
+    expect(await saves.recoverPrevious('main', 2)).toEqual({ status: 'no-backup', generation: 2 })
+    const slot = db.records.get(key)!
+    db.records.set(key, { ...slot, current: undefined })
+    expect(await saves.recoverPrevious('main', 1)).toEqual({ status: 'conflict', generation: 2 })
+    expect(await saves.load('main')).toEqual({ status: 'recovered', generation: 2, snapshotGeneration: 1, snapshot })
+    expect(await saves.recoverPrevious('main', 2)).toEqual({ status: 'saved', generation: 3 })
+    expect(await saves.load('main')).toEqual({ status: 'ready', generation: 3, snapshotGeneration: 3, snapshot })
+    expect(db.records.get(key)?.backup?.generation).toBe(1)
+  })
+
   it('preserves a newer format and detects missing references without rolling back progress', async () => {
     const db = new MemoryCheckpoints(), saves = new GameCheckpointStore(db, scope, project)
     await saves.save('main', snapshot, 0)
@@ -98,8 +112,7 @@ describe('GameCheckpointStore', () => {
     db.records.set(key, { ...original, current: future })
     expect(await saves.load('main')).toEqual({ status: 'unsupported', generation: 2 })
     expect(await saves.save('main', { ...snapshot, tick: 102 }, 2)).toEqual({ status: 'unsupported', generation: 2 })
-    expect(db.records.get(key)?.current).toEqual(future)
-    expect(db.records.get(key)?.backup).toEqual(original.backup)
+    expect(db.records.get(key)).toEqual({ ...original, current: future })
   })
 
   it('rejects invalid data and leaves a cancelled generation unpublished and unreused', async () => {

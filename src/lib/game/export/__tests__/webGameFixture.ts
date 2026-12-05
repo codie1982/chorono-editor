@@ -4,9 +4,9 @@ import { createValleyBehaviorGraphs } from '../../behavior'
 import { GAME_BEHAVIOR_WASM_URL } from '../../behavior/wasm/artifact'
 import type { EntityDefinition, GameComponent, GameProjectSourceV1, SceneEntity } from '../../types'
 import { acquireGameWebPackage } from '../GameWebPackage'
-import { createGameEntryFlow } from '../../setup/gameEntryFlow'
+import { createGameEntryFlow, setGameEntryFlowSpawn } from '../../setup/gameEntryFlow'
 import { DEFAULT_GAME_SETTINGS } from '../../setup/gameSettings'
-import { createGameUiScreen, createGameUiScreenVisualButton } from '../../ui-screen'
+import { createGameUiScreen, createGameUiScreenVisualButton, type GameUiScreenAction } from '../../ui-screen'
 
 /** Keep the real package validation, portable scene conversion and pinned player
  * for both browser fixtures. The returned bytes outlive the package lease. */
@@ -21,7 +21,7 @@ async function packFixture(project: GameProjectSourceV1, sources: ReadonlyMap<st
 
 /** A small authored scene opening one of two shared-definition gates. */
 export async function makeWebGameFixture(runtime: Uint8Array<ArrayBuffer>, wasm: Uint8Array<ArrayBuffer>,
-  withMainMenu = false): Promise<Uint8Array<ArrayBuffer>> {
+  variant: boolean | 'flow' = false): Promise<Uint8Array<ArrayBuffer>> {
   const body = (id: string, x: number, y: number, components: readonly GameComponent[]): SceneEntity =>
     ({ id, name: id, transform: { x, y, rotation: 0, scaleX: 1, scaleY: 1 }, components })
   const player: GameComponent[] = [
@@ -61,7 +61,7 @@ export async function makeWebGameFixture(runtime: Uint8Array<ArrayBuffer>, wasm:
     transform: { ...rectangle.transform, x: 12, y: 12, anchorX: 8, anchorY: 8 },
     style: { ...rectangle.style, fill: { type: 'solid', color: '#77dfff' } } }]
   const sources = new Map([['playerArt', art]])
-  if (!withMainMenu) return packFixture(project, sources, runtime, wasm)
+  if (!variant) return packFixture(project, sources, runtime, wasm)
   const buttonArt = emptyScene()
   buttonArt.composition = { ...buttonArt.composition, width: 200, height: 96 }
   const buttonFace = newRectLayer()
@@ -77,12 +77,32 @@ export async function makeWebGameFixture(runtime: Uint8Array<ArrayBuffer>, wasm:
     { ...createGameUiScreenVisualButton('continue-button', button), accessibleName: 'Continue', text: 'Continue', action: 'continueGame' as const,
       anchorX: 'center' as const, y: 114, width: 184, height: 56, fontSize: 21, tabOrder: 1 },
   ] }
-  const menuGameId = 'main-menu-smoke'
+  const menuGameId = variant === 'flow' ? 'flow-smoke' : 'main-menu-smoke'
   const authored = { ...project, definitions: [...project.definitions, button], uiScreens: [menu], games: [{ ...project.games[0],
     id: menuGameId, entryLevelId: 'bridge', entryFlow: createGameEntryFlow(menuGameId, 'courtyard'),
     settings: { ...project.games[0].settings!, mainMenuScreenId: menu.id },
   }] }
-  return packFixture(authored, sources, runtime, wasm)
+  if (variant !== 'flow') return packFixture(authored, sources, runtime, wasm)
+  const action = (id: string, label: string, value: GameUiScreenAction, y: number, tabOrder = 0) => ({
+    ...createGameUiScreenVisualButton(id, button), accessibleName: label, text: label, action: value,
+    anchorX: 'center' as const, y, width: 184, height: 56, fontSize: 21, tabOrder,
+  })
+  const loading = { ...createGameUiScreen('loading', 'Loading', 'loading', menu.display),
+    elements: [action('cancel', 'Cancel loading', 'cancelLoad', 114)] }
+  const result = { ...createGameUiScreen('result', 'Result', 'result', menu.display), elements: [
+    action('retry', 'Retry', 'retryGame', 30), action('return', 'Main Menu', 'mainMenu', 114, 1),
+  ] }
+  const [courtyard, bridge] = authored.levels
+  const flow: GameProjectSourceV1 = { ...authored, uiScreens: [menu, loading, result], games: [{ ...authored.games[0],
+    entryFlow: setGameEntryFlowSpawn(authored.games[0].entryFlow, 'selected'),
+    settings: { ...authored.games[0].settings, loadingScreenId: loading.id, resultScreenId: result.id },
+  }], levels: [{ ...courtyard, spawns: [...courtyard.spawns, { id: 'selected', name: 'Selected spawn', x: 40, y: 48 }] },
+    { ...bridge, entities: [...bridge.entities, body('finish-marker', 34, 48, dial)],
+      behaviors: [{ entityId: 'finish-marker', graphId: 'finish' }] }],
+  behaviorGraphs: [...(authored.behaviorGraphs ?? []), { version: 2, id: 'finish', name: 'Finish', entries: { interact: 'complete' },
+    nodes: [{ id: 'complete', type: 'finishGame', outcome: 'won' }], dataNodes: [], dataLinks: [] }],
+  }
+  return packFixture(flow, sources, runtime, wasm)
 }
 
 /** A 10 × 10 grid of animated linked visuals. Each 64 px composition owns

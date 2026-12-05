@@ -109,6 +109,24 @@ export function resolveGameMainMenuScreenForRun(mainMenuScreenId: string | undef
   return screen
 }
 
+/** Resolve optional artwork shown during preparation. Cancel is optional
+ * because the host can provide its own cancellation control. */
+export function resolveGameLoadingScreenForRun(loadingScreenId: string | undefined, screens: readonly GameUiScreenV1[] | undefined,
+  compositions: ReadonlyMap<string, GameUiScreenCompositionSource>, definitions?: readonly EntityDefinition[]): GameUiScreenV1 | undefined {
+  return resolveGameAssignedScreen(loadingScreenId, screens, compositions, 'loading', definitions)
+}
+
+/** Validate Result before starting a session so the assigned screen always
+ * exposes a visible path to retry or return to the menu. */
+export function resolveGameResultScreenForRun(resultScreenId: string | undefined, screens: readonly GameUiScreenV1[] | undefined,
+  compositions: ReadonlyMap<string, GameUiScreenCompositionSource>, definitions?: readonly EntityDefinition[]): GameUiScreenV1 | undefined {
+  const screen = resolveGameAssignedScreen(resultScreenId, screens, compositions, 'result', definitions)
+  if (screen && resolveGameUiScreenButtons(screen).length === 0) {
+    throw new Error(`UI Screen ${screen.id}: Add a visible Retry or Main Menu button inside the Result screen.`)
+  }
+  return screen
+}
+
 /** Share role and layer validation between the assigned screen routes. */
 function resolveGameAssignedScreen(id: string | undefined, screens: readonly GameUiScreenV1[] | undefined,
   compositions: ReadonlyMap<string, GameUiScreenCompositionSource>, role: GameUiScreenRole,
@@ -138,6 +156,20 @@ export function describeGamePauseScreenIssue(pauseScreenId: string | undefined, 
 export function describeGameMainMenuScreenIssue(mainMenuScreenId: string | undefined, screens: readonly GameUiScreenV1[] | undefined,
   compositions: ReadonlyMap<string, GameUiScreenCompositionSource>, definitions?: readonly EntityDefinition[]): string | undefined {
   try { resolveGameMainMenuScreenForRun(mainMenuScreenId, screens, compositions, definitions) }
+  catch (error) { if (error instanceof Error) return error.message; throw error }
+}
+
+/** Use Loading playback diagnostics in the Startup & Flow chooser. */
+export function describeGameLoadingScreenIssue(loadingScreenId: string | undefined, screens: readonly GameUiScreenV1[] | undefined,
+  compositions: ReadonlyMap<string, GameUiScreenCompositionSource>, definitions?: readonly EntityDefinition[]): string | undefined {
+  try { resolveGameLoadingScreenForRun(loadingScreenId, screens, compositions, definitions) }
+  catch (error) { if (error instanceof Error) return error.message; throw error }
+}
+
+/** Use Result playback diagnostics in the Startup & Flow chooser. */
+export function describeGameResultScreenIssue(resultScreenId: string | undefined, screens: readonly GameUiScreenV1[] | undefined,
+  compositions: ReadonlyMap<string, GameUiScreenCompositionSource>, definitions?: readonly EntityDefinition[]): string | undefined {
+  try { resolveGameResultScreenForRun(resultScreenId, screens, compositions, definitions) }
   catch (error) { if (error instanceof Error) return error.message; throw error }
 }
 

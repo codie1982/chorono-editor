@@ -80,6 +80,7 @@ export function compileGameCodeComponent(graph: GameBehaviorGraph, text: string)
     if (method === 'setCollider' && args.length === 1 && typeof a === 'boolean') return { id, type: 'setCollider', enabled: a, next }
     if (method === 'playSound' && args.length === 1 && isGameSourceId(a)) return { id, type: 'playSound', assetId: a, next }
     if (method === 'pauseGame' && !args.length) return { id, type: 'pauseGame', next }
+    if (method === 'finishGame' && args.length === 1 && (a === 'won' || a === 'lost')) return { id, type: 'finishGame', outcome: a, next }
     if (method === 'moveHinge' && args.length === 2 && (a === 'openOnce' || a === 'toggle') && typeof b === 'number'
       && Number.isSafeInteger(b) && b >= 0 && b <= 36000) return { id, type: 'moveHinge', mode: a, durationTicks: b, next }
     return reject(expression, `Unsupported game.${method} call or incompatible arguments.`)

@@ -8,7 +8,7 @@ import { isGameSourceId } from '../sourceValidation'
 import type { GameDefinition, GameLevelProfile, GameProjectSourceV1, GameSideScrollerPhysics2D, Level } from '../types'
 import { isGameUiScreenParameterBinding, requireGameUiScreenRole } from '../ui-screen/binding'
 import type { GameHudCompositionLink } from '../ui-screen/types'
-import { assertGameEntryFlow, createGameEntryFlow, gameEntryFlowTarget, gameEntryLevelId, retargetGameEntryFlow, type GameEntryFlowV1 } from './gameEntryFlow'
+import { assertGameEntryFlow, createGameEntryFlow, gameEntryFlowTarget, gameEntryLevelId, gameEntrySpawnIssue, retargetGameEntryFlow, type GameEntryFlowV1 } from './gameEntryFlow'
 import { gameMetadataIssue, sameGameMetadata, type GameMetadata } from './gameMetadata'
 
 export type { GameHudCompositionLink } from '../ui-screen/types'
@@ -58,6 +58,10 @@ export interface GameSettings {
   readonly pauseScreenId?: string
   /** Stable project-owned UI Screen ID presented before the Runtime Entry. */
   readonly mainMenuScreenId?: string
+  /** Stable project-owned UI Screen ID shown while preparing a world. */
+  readonly loadingScreenId?: string
+  /** Stable project-owned UI Screen ID shown once the world has finished. */
+  readonly resultScreenId?: string
   /** Legacy persisted key read during workspace migration. */
   readonly editorStartupLevelId?: string
   readonly metadata?: GameMetadata
@@ -185,6 +189,8 @@ export function assertGameSettings(input: unknown): asserts input is GameSetting
   }
   if (settings.pauseScreenId !== undefined && !isGameSourceId(settings.pauseScreenId)) throw new Error('Invalid Pause Screen identity.')
   if (settings.mainMenuScreenId !== undefined && !isGameSourceId(settings.mainMenuScreenId)) throw new Error('Invalid Main Menu Screen identity.')
+  if (settings.loadingScreenId !== undefined && !isGameSourceId(settings.loadingScreenId)) throw new Error('Invalid Loading Screen identity.')
+  if (settings.resultScreenId !== undefined && !isGameSourceId(settings.resultScreenId)) throw new Error('Invalid Result Screen identity.')
   const issue = gameVersionIssue(settings.version) ?? gameDisplayIssue(settings.display) ?? gameMetadataIssue(settings.metadata)?.message
   if (issue) throw new Error(issue)
   if (settings.editorStartupLevelId !== undefined
@@ -242,7 +248,8 @@ export function applyGameSettings(source: GameProjectSourceV1, gameId: string, d
   assertGameSettings(draft.settings)
   assertGameBuildProfile(draft.buildProfile)
   const available = source.levels.filter(level => game.levelIds.includes(level.id))
-  if (!available.some(level => level.id === draft.entryLevelId)) throw new Error('Choose a runtime entry level in this game.')
+  const entry = available.find(level => level.id === draft.entryLevelId)
+  if (!entry) throw new Error('Choose a runtime entry level in this game.')
   const settings = gameSettingsFor(game)
   const defaultLevelProfile = draft.settings.defaultLevelProfile ?? settings.defaultLevelProfile
   const defaultPhysics2d = Object.prototype.hasOwnProperty.call(draft.settings, 'defaultPhysics2d')
@@ -253,9 +260,13 @@ export function applyGameSettings(source: GameProjectSourceV1, gameId: string, d
   const hudComposition = Object.hasOwn(draft.settings, 'hudComposition') ? draft.settings.hudComposition : settings.hudComposition
   const pauseScreenId = Object.hasOwn(draft.settings, 'pauseScreenId') ? draft.settings.pauseScreenId : settings.pauseScreenId
   const mainMenuScreenId = Object.hasOwn(draft.settings, 'mainMenuScreenId') ? draft.settings.mainMenuScreenId : settings.mainMenuScreenId
+  const loadingScreenId = Object.hasOwn(draft.settings, 'loadingScreenId') ? draft.settings.loadingScreenId : settings.loadingScreenId
+  const resultScreenId = Object.hasOwn(draft.settings, 'resultScreenId') ? draft.settings.resultScreenId : settings.resultScreenId
   if (hudScreenId !== undefined && hudScreenId !== settings.hudScreenId) requireGameUiScreenRole(hudScreenId, source.uiScreens, 'hud')
   if (pauseScreenId !== undefined && pauseScreenId !== settings.pauseScreenId) requireGameUiScreenRole(pauseScreenId, source.uiScreens, 'pause')
   if (mainMenuScreenId !== undefined && mainMenuScreenId !== settings.mainMenuScreenId) requireGameUiScreenRole(mainMenuScreenId, source.uiScreens, 'main-menu')
+  if (loadingScreenId !== undefined && loadingScreenId !== settings.loadingScreenId) requireGameUiScreenRole(loadingScreenId, source.uiScreens, 'loading')
+  if (resultScreenId !== undefined && resultScreenId !== settings.resultScreenId) requireGameUiScreenRole(resultScreenId, source.uiScreens, 'result')
   let levels = source.levels
   if (draft.levelPhysics) {
     const owner = available.find(level => level.id === draft.levelPhysics?.levelId)
@@ -270,6 +281,8 @@ export function applyGameSettings(source: GameProjectSourceV1, gameId: string, d
   if (entryFlow !== undefined) {
     assertGameEntryFlow(entryFlow, gameId)
     if (gameEntryFlowTarget(entryFlow) !== draft.entryLevelId) throw new Error('Choose the Load Level node destination in Startup & Flow.')
+    const spawnIssue = gameEntrySpawnIssue(entryFlow, entry)
+    if (spawnIssue) throw new Error(spawnIssue)
   }
   if (settings.editorStartupLevelId === undefined
     && game.name === draft.name.trim() && game.entryLevelId === draft.entryLevelId && game.buildProfile === draft.buildProfile
@@ -283,6 +296,7 @@ export function applyGameSettings(source: GameProjectSourceV1, gameId: string, d
     && sameGameHudComposition(settings.hudComposition, hudComposition)
     && settings.pauseScreenId === pauseScreenId
     && settings.mainMenuScreenId === mainMenuScreenId
+    && settings.loadingScreenId === loadingScreenId && settings.resultScreenId === resultScreenId
     && sameGameMetadata(settings.metadata, draft.settings.metadata)
     && settings.display.width === draft.settings.display.width && settings.display.height === draft.settings.display.height
     && settings.display.scaling === draft.settings.display.scaling) return levels === source.levels ? source : { ...source, levels }
@@ -306,6 +320,10 @@ export function applyGameSettings(source: GameProjectSourceV1, gameId: string, d
   else delete nextSettings.pauseScreenId
   if (mainMenuScreenId !== undefined) nextSettings.mainMenuScreenId = mainMenuScreenId
   else delete nextSettings.mainMenuScreenId
+  if (loadingScreenId !== undefined) nextSettings.loadingScreenId = loadingScreenId
+  else delete nextSettings.loadingScreenId
+  if (resultScreenId !== undefined) nextSettings.resultScreenId = resultScreenId
+  else delete nextSettings.resultScreenId
   const next = withoutLegacyGameEditorStartup({
     ...game, name: draft.name.trim(), entryLevelId: draft.entryLevelId, buildProfile: draft.buildProfile,
     ...(entryFlow && { entryFlow }),

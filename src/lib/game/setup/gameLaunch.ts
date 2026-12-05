@@ -1,16 +1,18 @@
 import type { GameDefinition, GameProjectSourceV1, Level } from '../types'
-import { gameEntryFlowTarget, retargetGameEntryFlow, type GameEntryFlowV1 } from './gameEntryFlow'
+import { gameEntryFlowTarget, gameEntrySpawnIssue, retargetGameEntryFlow, type GameEntryFlowV1 } from './gameEntryFlow'
 import type { GameDisplaySettings } from './gameSettings'
 
 interface GameLaunch {
   readonly game: GameDefinition
   readonly level: Level
+  readonly spawnId?: string
   readonly display?: GameDisplaySettings
   readonly flow?: GameEntryFlowV1
 }
 
 /** Resolve a saved game entry by stable ID. A string selects an explicit level
- * for existing package callers. Invalid links fail before resource acquisition. */
+ * for existing package callers. The explicit spawn is validated in the chosen
+ * level before resource acquisition. The runtime owns automatic placement. */
 export function resolveGameLaunch(project: GameProjectSourceV1, target: { gameId: string } | string): GameLaunch {
   const game = typeof target === 'string'
     ? project.games.find(item => item.levelIds.includes(target))
@@ -24,5 +26,8 @@ export function resolveGameLaunch(project: GameProjectSourceV1, target: { gameId
     const source = flow ? `EntryFlow ${flow.id} · Load Level (${flow.loadLevel.id}): ` : ''
     throw new Error(`${source}Missing Game level ${levelId}.`)
   }
-  return { game, level, display: game.settings?.display, flow }
+  const spawnIssue = gameEntrySpawnIssue(flow, level)
+  if (spawnIssue) throw new Error(spawnIssue)
+  const spawnId = flow?.loadLevel.spawnId
+  return { game, level, display: game.settings?.display, flow, ...(spawnId !== undefined && { spawnId }) }
 }

@@ -459,3 +459,37 @@ it('assigns a Main Menu in Startup & Flow only after its Start action has been a
     expect(apply.mock.calls[0][0].settings.mainMenuScreenId).toBe('menu')
   } finally { act(() => renderer.unmount()) }
 })
+
+it('chooses Loading, Result and an explicit spawn as one saved Flow draft', async () => {
+  const yard: Level = { id: 'yard', name: 'Yard', width: 640, height: 360, entities: [], exits: [],
+    spawns: [{ id: 'yard-spawn', name: 'Courtyard', x: 40, y: 80 }] }
+  const bridge: Level = { ...yard, id: 'bridge', name: 'Bridge', spawns: [{ id: 'high', name: 'High bridge', x: 25, y: 100 }] }
+  const game: GameDefinition = { id: 'game', name: 'Game', levelIds: ['yard', 'bridge'], entryLevelId: 'yard' }
+  const loading = createGameUiScreen('loading', 'Loading', 'loading')
+  const draftResult = createGameUiScreen('draft-result', 'Draft Result', 'result')
+  const result = { ...createGameUiScreen('result', 'Result', 'result'), elements: [
+    { ...createGameUiScreenElement('retry', 'button'), action: 'retryGame' as const },
+  ] }
+  const apply = vi.fn()
+  let renderer!: ReactTestRenderer
+  act(() => { renderer = create(<GameSettingsDialog game={game} levels={[yard, bridge]}
+    uiScreens={[loading, draftResult, result]} onApply={apply} onClose={vi.fn()} />) })
+  const startup = () => renderer.root.findByProps({ 'aria-label': 'Startup levels' }).findAllByType('select')
+  const screen = (role: string) => renderer.root.findByProps({ 'aria-label': `Game ${role} selection` }).findByType('select')
+  const choose = (field: ReturnType<typeof screen>, value: string) => act(() => field.props.onChange({ currentTarget: { value } }))
+  try {
+    choose(startup()[2], 'yard-spawn')
+    choose(startup()[1], 'bridge')
+    expect(startup()[2].props.value).toBe('')
+    expect(startup()[2].findAllByType('option').map(option => option.props.value)).toEqual(['', 'high'])
+    choose(startup()[2], 'high')
+    choose(screen('Loading'), 'loading')
+    choose(screen('Result'), 'draft-result')
+    await act(async () => { await submit(renderer, 'apply') })
+    expect(apply).not.toHaveBeenCalled()
+    choose(screen('Result'), 'result')
+    await act(async () => { await submit(renderer, 'apply') })
+    expect(apply.mock.calls[0][0]).toMatchObject({ entryLevelId: 'bridge',
+      entryFlow: { loadLevel: { levelId: 'bridge', spawnId: 'high' } }, settings: { loadingScreenId: 'loading', resultScreenId: 'result' } })
+  } finally { act(() => renderer.unmount()) }
+})

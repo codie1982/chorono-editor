@@ -84,7 +84,7 @@ export function GameCodeComponentEditor({ graph, disabled, debug, canReload, onE
         <details className={styles.output}><summary>Supported events and calls</summary>
           <p>Use <code>onEnter()</code> or <code>onInteract()</code>. Bind each input name in the Actor Inspector.</p>
           <pre>{'if (game.parameter("enabled") === true) {\n  game.setParameter("enabled", false);\n  game.showHint("Activated");\n}'}</pre>
-          <p>Other calls include <code>setCollider</code>, <code>playSound</code>, <code>pauseGame</code> and <code>moveHinge</code>.</p>
+          <p>Other calls include <code>setCollider</code>, <code>playSound</code>, <code>pauseGame</code>, <code>finishGame(&quot;won&quot;)</code> and <code>moveHinge</code>.</p>
         </details>
         {diagnostic && <div className={styles.output}>
           <p role={diagnostic.error ? 'alert' : 'status'}>{diagnostic.message}</p>

@@ -9,5 +9,5 @@ export { GAME_BEHAVIOR_ENTRIES, GAME_BEHAVIOR_NODE_LABELS, GAME_BEHAVIOR_NODE_LI
 export { createValleyBehaviorGraphs } from './valleyBehaviors'
 export type {
   GameBehaviorBinding, GameBehaviorConfiguration, GameBehaviorEntry, GameBehaviorEvent, GameBehaviorFlowRequest,
-  GameBehaviorDataLink, GameBehaviorDataNode, GameBehaviorDataPort, GameBehaviorGraph, GameBehaviorNode, GameLevelRequest,
+  GameBehaviorDataLink, GameBehaviorDataNode, GameBehaviorDataPort, GameBehaviorGraph, GameBehaviorNode, GameLevelRequest, GameOutcome,
 } from './types'

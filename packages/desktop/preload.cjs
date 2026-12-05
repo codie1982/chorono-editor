@@ -7,6 +7,11 @@ contextBridge.exposeInMainWorld('choronoDesktopZoom', () => webFrame.getZoomFact
 contextBridge.exposeInMainWorld('choronoAnalyticsEnvironment',
   process.argv.includes('--chorono-analytics-production') ? 'production' : 'test')
 
+contextBridge.exposeInMainWorld('choronoGameCheckpoints', {
+  read: key => ipcRenderer.invoke('chorono:game-checkpoint-read', key),
+  compareAndSwap: (key, revision, next) => ipcRenderer.invoke('chorono:game-checkpoint-write', key, revision, next),
+})
+
 contextBridge.exposeInMainWorld('choronoRender', Object.fromEntries([
   'formats', 'importScene', 'exportScene', 'pickHdr', 'begin', 'put', 'submit', 'list', 'cancel', 'retry', 'frame', 'exportOutput', 'cancelExport',
 ].map(command => [command, (...args) => ipcRenderer.invoke('chorono:render', command, ...args)])))

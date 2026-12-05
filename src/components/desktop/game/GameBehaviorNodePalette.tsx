@@ -13,7 +13,7 @@ const operationGroups = [
   { title: 'Actions', operations: ['moveHinge', 'toggleSwitch', 'moveDoor', 'setCollider', 'hint', 'heal', 'playSound'] },
   { title: 'Animation', operations: ['setIKTarget', 'clearIKTarget'] },
   { title: 'Parameters', operations: ['parameterValue', 'compareValue', 'readParameter', 'setParameter'] },
-  { title: 'Game Flow', operations: ['pauseGame', 'requestLevel'] },
+  { title: 'Game Flow', operations: ['pauseGame', 'requestLevel', 'finishGame'] },
 ] as const satisfies readonly { title: string; operations: readonly GameBehaviorKind[] }[]
 
 /** Search registered operations. Legacy nodes requiring a target or sound ID

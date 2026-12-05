@@ -245,3 +245,72 @@ it('leaves a paused world ready to continue after a rejected candidate renderer 
   expect(run.checkpoint()).toMatchObject({ tick: 3, levelId: 'garden', spawnId: 'arrival' })
   run.dispose()
 })
+
+it.each(['load', 'cancel', 'fail'] as const)('holds the source tick during Loading and can %s a pending level', decision => {
+  const { ports, observed } = nullHost()
+  const run = new GameRun(project(), 'game', { ...ports, deferLevelTransition: true, renderer: {
+    ...ports.renderer,
+    load(frame) {
+      if (decision === 'fail' && frame.width === 200) throw new Error('Cannot prepare Garden')
+      ports.renderer.load(frame)
+    },
+  } })
+  run.load()
+  run.resume()
+  run.input!.press('KeyD')
+  run.advance(100)
+  expect(run.pendingLevel).toMatchObject({ levelId: 'garden', spawnId: 'arrival', tick: 1 })
+  expect(run.frame?.tick).toBe(1)
+  expect(run.canCheckpoint).toBe(false)
+  expect(observed).not.toContain('createAudio:2')
+  run.advance(1000)
+  expect(run.frame?.tick).toBe(1)
+  if (decision === 'cancel') run.cancelLevelTransition()
+  else expect(run.completeLevelTransition()).toBe(decision === 'load')
+  expect(run.pendingLevel).toBeUndefined()
+  expect(run.completeLevelTransition()).toBe(false)
+  expect(run.frame?.actors[0].x).toBe(decision === 'load' ? 80 : 31)
+  expect(observed.includes('disposeAudio:1')).toBe(decision === 'load')
+  run.advance(17)
+  expect(run.frame?.actors[0].x).toBe(decision === 'load' ? 80 : 31)
+  run.dispose()
+})
+
+it.each(['won', 'lost'] as const)('finishes %s on a committed tick and retries at the authored spawn', outcome => {
+  const source = project()
+  const route: GameBehaviorGraph = { id: 'route', name: 'Finish', version: 2, entries: { enter: 'finish' },
+    nodes: [{ id: 'finish', type: 'finishGame', outcome, next: 'exit' }, { id: 'exit', type: 'requestLevel' }], dataNodes: [], dataLinks: [] }
+  const game = source.games[0], flow = game.entryFlow!
+  const home = source.levels[0]
+  const start = { id: 'chosen', name: 'Chosen spawn', x: 30, y: 20 }
+  const { ports } = nullHost()
+  let rejectRetry = false
+  const run = new GameRun({ ...source, games: [{ ...game, entryFlow: { ...flow, loadLevel: { ...flow.loadLevel, spawnId: start.id } } }],
+    levels: [{ ...home, spawns: [{ ...home.spawns[0], x: 10 }, start] }, source.levels[1]], behaviorGraphs: [route],
+  }, game.id, { ...ports, renderer: { ...ports.renderer, load(frame) {
+    if (rejectRetry) throw new Error('Retry failed')
+    ports.renderer.load(frame)
+  } } })
+  run.load()
+  expect(run.checkpoint()).toMatchObject({ spawnId: 'chosen', tick: 0 })
+  run.resume()
+  run.input!.press('KeyD')
+  expect(run.advance(100)).toMatchObject({ action: 'finish', outcome, tick: 1 })
+  expect(run.outcome).toBe(outcome)
+  expect(run.state).toBe('paused')
+  expect(run.frame?.levelRequest).toBeUndefined()
+  expect(run.pendingLevel).toBeUndefined()
+  expect(run.checkpoint()).toBeUndefined()
+  run.step()
+  expect(run.frame?.tick).toBe(1)
+  rejectRetry = true
+  expect(() => run.retry()).toThrow('Retry failed')
+  expect(run.outcome).toBe(outcome)
+  expect(run.frame?.tick).toBe(1)
+  rejectRetry = false
+  run.retry()
+  expect(run.outcome).toBeUndefined()
+  expect(run.frame?.actors[0].x).toBe(30)
+  expect(run.checkpoint()).toMatchObject({ spawnId: 'chosen', tick: 0 })
+  run.dispose()
+})

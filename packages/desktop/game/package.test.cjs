@@ -11,16 +11,16 @@ const { ENTRY, ORIGIN, gameResourceName, gameResponse, readGamePackage } = requi
 function digest(value) { return `sha256-${createHash('sha256').update(value).digest('base64')}` }
 
 /** Reconstruct the manifest contract. The legacy fixture has a minimal
- * module exporting ABI 1. Players 4 through 22 use ABI 2. */
+ * module exporting ABI 1. Players 4 through 23 use ABI 2. */
 function fixture(name = 'Valley Gate', runtimeVersion = 2) {
   const script = 'document.title = "Ready";'
   const content = JSON.stringify({ version: 1, id: 'valley', project: { games: [{ id: 'valley', name }] } })
   const manifest = { version: 1, runtimeVersion, contentIntegrity: digest(content), runtimeIntegrity: digest(script) }
   const wasm = runtimeVersion === 3 ? Buffer.from('0061736d010000000105016000017f030201000707010361626900000a0601040041010b', 'hex')
-    : runtimeVersion >= 4 && runtimeVersion <= 22 ? readFileSync(join(__dirname, '../../../public/game/chorono-behavior.wasm')) : undefined
+    : runtimeVersion >= 4 && runtimeVersion <= 23 ? readFileSync(join(__dirname, '../../../public/game/chorono-behavior.wasm')) : undefined
   if (wasm) {
     const version = runtimeVersion === 3 ? 1 : 2
-    manifest.behavior = { programVersion: version, registryVersion: runtimeVersion >= 21 ? 7 : runtimeVersion >= 20 ? 6 : runtimeVersion >= 19 ? 5 : runtimeVersion >= 18 ? 4 : runtimeVersion >= 14 ? 3 : version,
+    manifest.behavior = { programVersion: version, registryVersion: runtimeVersion >= 23 ? 8 : runtimeVersion >= 21 ? 7 : runtimeVersion >= 20 ? 6 : runtimeVersion >= 19 ? 5 : runtimeVersion >= 18 ? 4 : runtimeVersion >= 14 ? 3 : version,
       abiVersion: version, wasmIntegrity: digest(wasm) }
   }
   const html = `<script type="module" src="./game.js" integrity="${manifest.runtimeIntegrity}"></script>`
@@ -52,13 +52,13 @@ test('reads all four exact bytes and keeps the same identity across renamed buil
   })
 })
 
-test('still opens Player 1–21 packages and rejects unrecognized runtime versions', async () => {
-  for (let player = 1; player <= 21; player++) {
+test('still opens Player 1–22 packages and rejects unrecognized runtime versions', async () => {
+  for (let player = 1; player <= 22; player++) {
     await withPackage(fixture('Legacy game', player), async root => {
       assert.equal((await readGamePackage(root)).name, 'Legacy game')
     })
   }
-  await withPackage(fixture('Future game', 23), async root => {
+  await withPackage(fixture('Future game', 24), async root => {
     await assert.rejects(readGamePackage(root), /runtime version/)
   })
 })
@@ -116,8 +116,8 @@ test('Player 1 and 2 keep the legacy CSP and omit the behavior resource', async 
   })
 })
 
-test('serves the exact Player 22 module bytes and scopes WASM compilation to its package policy', async () => {
-  const files = fixture('Behavior game', 22)
+test('serves the exact Player 23 module bytes and scopes WASM compilation to its package policy', async () => {
+  const files = fixture('Behavior game', 23)
   await withPackage(files, async root => {
     const loaded = await readGamePackage(root)
     const url = `${ORIGIN}/behavior.wasm`

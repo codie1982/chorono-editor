@@ -3,14 +3,18 @@ import { GAME_FLOW_TRANSPORT_LABELS } from '../setup/gameFlowTransport'
 import type { GameDisplaySettings } from '../setup/gameSettings'
 import type { GameShape2DKind } from '../types'
 
-export const GAME_UI_SCREEN_ROLES = { hud: 'HUD', 'main-menu': 'Main Menu', pause: 'Pause', result: 'Result' } as const
+export const GAME_UI_SCREEN_ROLES = { hud: 'HUD', 'main-menu': 'Main Menu', loading: 'Loading', pause: 'Pause', result: 'Result' } as const
 export type GameUiScreenRole = keyof typeof GAME_UI_SCREEN_ROLES
-export const GAME_UI_SCREEN_ACTION_LABELS = { ...GAME_FLOW_TRANSPORT_LABELS, startGame: 'Start Game', continueGame: 'Continue' } as const
+export const GAME_UI_SCREEN_ACTION_LABELS = {
+  ...GAME_FLOW_TRANSPORT_LABELS, startGame: 'Start Game', continueGame: 'Continue',
+  cancelLoad: 'Cancel loading', retryGame: 'Retry', mainMenu: 'Main Menu',
+} as const
 export type GameUiScreenAction = keyof typeof GAME_UI_SCREEN_ACTION_LABELS
 
 /** Menu availability supplied by the host after checking its checkpoint and launch state. */
 export interface GameUiScreenActionAvailability {
   readonly canContinue?: boolean
+  readonly canCancelLoad?: boolean
   readonly busy?: boolean
 }
 

@@ -95,17 +95,17 @@ export function createGameLevelSession(source: GameProjectSourceV1, levelId: str
   return createResolvedSession(source, resolveGameLevel(source, levelId), start, executable, inputMap, cameraDesign)
 }
 
-/** Start a saved Game entry. The first spawn supplies the initial position and
- * checkpoint identity only when the resolved level contains a player. Legacy
- * playerless levels may retain unused spawns without requiring a migration.
+/** Start a saved Game entry. An explicit spawn must have a resolved player.
+ * Legacy entries use the first spawn when a player is present, leaving unused
+ * spawns in playerless levels available for future authoring.
  * Use the launching Game's input map and camera design for this session. */
 export function createGameLevelEntrySession(source: GameProjectSourceV1, levelId: string, executable?: GameBehaviorExecutable,
-  inputMap?: GameInputMap, cameraDesign?: GameCameraDesign): {
+  inputMap?: GameInputMap, cameraDesign?: GameCameraDesign, explicitSpawnId?: string): {
   session: GameSession
   spawnId?: string
 } {
   const level = resolveGameLevel(source, levelId)
   const firstSpawn = level.spawns[0]
-  const spawnId = firstSpawn && gamePlayer(level) ? firstSpawn.id : undefined
+  const spawnId = explicitSpawnId ?? (firstSpawn && gamePlayer(level) ? firstSpawn.id : undefined)
   return { session: createResolvedSession(source, level, { spawnId }, executable, inputMap, cameraDesign), spawnId }
 }

@@ -45,7 +45,7 @@ export async function packageGameMacApp(input, output) {
     shell = await mkdtemp(join(tmpdir(), 'chorono-game-shell-'))
     const assets = join(stage, 'game')
     const builderOutput = join(stage, 'builder')
-    const shellFiles = ['package.json', 'main.cjs', 'package.cjs']
+    const shellFiles = ['package.json', 'main.cjs', 'package.cjs', 'preload.cjs', 'checkpointFile.cjs', 'checkpointIpc.cjs']
     await Promise.all(shellFiles.map(name => copyFile(join(directory, name), join(shell, name))))
     await mkdir(assets)
     await Promise.all(Object.entries(packageData.files).map(([name, bytes]) => writeFile(join(assets, name), bytes, { flag: 'wx' })))

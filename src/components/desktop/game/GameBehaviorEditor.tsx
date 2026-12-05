@@ -125,7 +125,7 @@ export function GameBehaviorEditor({ graph, source, compositions, level, actorId
         const graph = upgradeGameBehaviorGraph(before)
         return { ...graph, dataNodes: [...graph.dataNodes, node] }
       }
-      const needsTypedGraph = node.type === 'branchCondition' || node.type === 'moveHinge' || node.type === 'pauseGame'
+      const needsTypedGraph = node.type === 'branchCondition' || node.type === 'moveHinge' || node.type === 'pauseGame' || node.type === 'finishGame'
         || node.type === 'setIKTarget' || node.type === 'clearIKTarget' || node.type === 'setParameter'
       const graph = needsTypedGraph ? upgradeGameBehaviorGraph(before) : before
       return { ...graph, nodes: [...graph.nodes, node] }

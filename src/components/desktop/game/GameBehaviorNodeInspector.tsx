@@ -142,6 +142,12 @@ function GameBehaviorOperands({ node, sockets, disabled, onChange }: {
     case 'pauseGame': return <p className={styles.muted}>
       Pauses after the current tick completes. The Pause screen assigned in Game Settings opens if available.
     </p>
+    case 'finishGame': return <label className={styles.field}>Outcome
+      <select aria-label="Game outcome" value={node.outcome} disabled={disabled}
+        onChange={event => onChange({ ...node, outcome: event.currentTarget.value === 'lost' ? 'lost' : 'won' })}>
+        <option value="won">Won</option><option value="lost">Lost</option>
+      </select>
+    </label>
     default: return null
   }
 }

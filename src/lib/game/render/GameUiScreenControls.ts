@@ -5,14 +5,15 @@ import type { GameDisplaySize } from './gameDisplayTransform'
 
 type Activation = (action: GameUiScreenAction) => void
 
-/** Pause and Main Menu own modal keyboard and gamepad navigation while shown. */
+/** Gameplay HUD stays non-modal. Flow screens own keyboard and gamepad focus. */
 function isMenu(screen?: GameUiScreenV1): boolean {
-  return screen?.role === 'pause' || screen?.role === 'main-menu'
+  return !!screen && screen.role !== 'hud'
 }
 
 /** Place accessible actions over the same device geometry used by the
  * canvas painter. The host owns all game state changes. This instance owns
- * DOM listeners, focus restoration and the menu controller poll. */
+ * DOM listeners, focus restoration and the menu controller poll. A host with
+ * adjacent native controls can opt out of trapping Tab inside the canvas. */
 export class GameUiScreenControls {
   private readonly owner: Document
   private readonly lifetime = new AbortController()
@@ -29,7 +30,7 @@ export class GameUiScreenControls {
   private availability?: GameUiScreenActionAvailability
 
   constructor(private readonly host: HTMLElement, private readonly fallback: () => HTMLElement | null,
-    private readonly activate: Activation) {
+    private readonly activate: Activation, private readonly trapTab = true) {
     this.owner = host.ownerDocument
     host.tabIndex = -1
     host.addEventListener('keydown', this.onKeyDown, { signal: this.lifetime.signal })
@@ -152,14 +153,17 @@ export class GameUiScreenControls {
     if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault()
     if (!isMenu(this.screen)) return
     event.stopPropagation()
-    const direction = event.key === 'Tab' ? (event.shiftKey ? -1 : 1)
+    const direction = event.key === 'Tab' && this.trapTab ? (event.shiftKey ? -1 : 1)
       : ['ArrowDown', 'ArrowRight'].includes(event.key) ? 1 : ['ArrowUp', 'ArrowLeft'].includes(event.key) ? -1 : 0
     if (direction && this.buttons.size > 0) {
       event.preventDefault()
       if (!event.repeat) this.moveFocus(direction)
-    } else if (event.key === 'Escape' && this.screen?.role === 'pause') {
-      event.preventDefault()
-      if (!event.repeat) this.activate('resume')
+    } else if (event.key === 'Escape') {
+      const action = this.screen?.role === 'pause' ? 'resume' : this.screen?.role === 'loading' ? 'cancelLoad' : undefined
+      if (action && gameUiScreenActionEnabled(action, this.availability)) {
+        event.preventDefault()
+        if (!event.repeat) this.activate(action)
+      }
     }
   }
 

@@ -262,6 +262,9 @@ function lowerInstruction(graphId: string, node: GameBehaviorNode, addresses: Re
         : { ...actor, type, opcode: GAME_BEHAVIOR_OPCODES[type] }
     }
     case 'pauseGame': return { type, opcode: GAME_BEHAVIOR_OPCODES[type], next }
+    case 'finishGame':
+      if (node.outcome === 'won' || node.outcome === 'lost') return { type, opcode: GAME_BEHAVIOR_OPCODES[type], outcome: node.outcome, next }
+      throw invalid('outcome')
   }
   throw invalid()
 }

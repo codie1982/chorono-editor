@@ -6,8 +6,9 @@ import type { GameUiScreenAction, GameUiScreenActionAvailability, GameUiScreenBu
 const actionsByRole: Readonly<Record<GameUiScreenRole, readonly GameUiScreenAction[]>> = {
   hud: ['pause'],
   'main-menu': ['startGame', 'continueGame'],
+  loading: ['cancelLoad'],
   pause: ['resume'],
-  result: [],
+  result: ['retryGame', 'mainMenu'],
 }
 
 /** List the production actions available to one screen role. */
@@ -15,9 +16,10 @@ export function gameUiScreenActionsForRole(role: GameUiScreenRole): readonly Gam
   return actionsByRole[role]
 }
 
-/** Pending validation and a missing checkpoint both disable Continue. A
- * launch in progress locks every action until the host publishes its result. */
+/** Pending validation disables Continue. A launch in progress leaves only
+ * its cancellable operation available until the host publishes a result. */
 export function gameUiScreenActionEnabled(action: GameUiScreenAction, availability?: GameUiScreenActionAvailability): boolean {
+  if (action === 'cancelLoad') return availability?.canCancelLoad === true
   return !availability?.busy && (action !== 'continueGame' || availability?.canContinue === true)
 }
 

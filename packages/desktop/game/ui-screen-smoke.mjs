@@ -96,7 +96,7 @@ export async function authorUiScreen({ application, page, fixture, directory, en
   await name.fill(screenName)
   const role = select(create, 'Screen role')
   assert.deepEqual(await role.locator('option').evaluateAll(options => options.map(option => option.value)),
-    ['hud', 'main-menu', 'pause', 'result'])
+    ['hud', 'main-menu', 'loading', 'pause', 'result'])
   await tabTo(page, role)
   await role.selectOption('hud')
   const [creationDialog, creationName, creationRole] = await Promise.all([create, name, role].map(locator => locator.boundingBox()))

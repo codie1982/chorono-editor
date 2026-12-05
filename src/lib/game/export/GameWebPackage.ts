@@ -21,7 +21,8 @@ import { createGameLevelEntrySession, createGameLevelSession } from '../runtime'
 import { resolveGameLaunch } from '../setup/gameLaunch'
 import { gameSettingsFor, withoutLegacyGameEditorStartup } from '../setup/gameSettings'
 import type { GameProjectSourceV1, Level } from '../types'
-import { resolveGameHudForRun, resolveGameMainMenuScreenForRun, resolveGamePauseScreenForRun, resolveGameUiScreenVisualLink } from '../ui-screen'
+import { resolveGameHudForRun, resolveGameLoadingScreenForRun, resolveGameMainMenuScreenForRun, resolveGamePauseScreenForRun,
+  resolveGameResultScreenForRun, resolveGameUiScreenVisualLink } from '../ui-screen'
 import { GAME_PACKAGE_BYTES, GAME_PACKAGE_VISUAL_LIMIT, GAME_PLAYER_VERSION, type GamePackageContent, type GamePackageManifest } from './packageFormat'
 import { gamePlayerHtml } from './gamePlayerHtml'
 
@@ -58,16 +59,18 @@ export async function acquireGameWebPackage(project: GameProjectSourceV1, target
   const { signal, runtimeUrl = '/game/chorono-game.generated.js' } = options
   const fetcher = options.fetch ?? globalThis.fetch
   assertGameProject(project)
-  const { game, level: entry, flow } = resolveGameLaunch(project, target)
+  const { game, level: entry, flow, spawnId } = resolveGameLaunch(project, target)
   const settings = gameSettingsFor(game)
-  const { input, display, hud, hudComposition, pauseScreenId, mainMenuScreenId } = settings
+  const { input, display, hud, hudComposition, pauseScreenId, mainMenuScreenId, loadingScreenId, resultScreenId } = settings
   const entryLevelId = entry.id
   const levels = gameLevelClosure(project, entryLevelId)
   const ids = new Set(compositions.keys()), visualIds = new Set<string>()
   const hudScreen = resolveGameHudForRun(settings, project.uiScreens, compositions, project.definitions)
   const pauseScreen = resolveGamePauseScreenForRun(pauseScreenId, project.uiScreens, compositions, project.definitions)
   const mainMenu = resolveGameMainMenuScreenForRun(mainMenuScreenId, project.uiScreens, compositions, project.definitions)
-  const screens = [hudScreen, pauseScreen, mainMenu].filter(screen => screen !== undefined)
+  const loading = resolveGameLoadingScreenForRun(loadingScreenId, project.uiScreens, compositions, project.definitions)
+  const result = resolveGameResultScreenForRun(resultScreenId, project.uiScreens, compositions, project.definitions)
+  const screens = [hudScreen, pauseScreen, mainMenu, loading, result].filter(screen => screen !== undefined)
   let screenPixels = 0
   if (!hudScreen) {
     const hudIssue = describeGameHudIssue(hud, ids)
@@ -113,7 +116,7 @@ export async function acquireGameWebPackage(project: GameProjectSourceV1, target
     const issues = describeLevelIssues(project, level, ids, compositions)
     if (issues.length) throw new Error(`${level.name}: ${issues[0]}`)
     const candidate = level.id === entryLevelId
-      ? createGameLevelEntrySession(project, level.id, executable, input, display).session
+      ? createGameLevelEntrySession(project, level.id, executable, input, display, spawnId).session
       : createGameLevelSession(project, level.id, {}, executable, input, display)
     try { assertGameWorldVisualBudget(candidate.frame, compositions, screenPixels) }
     finally { candidate.stop() }

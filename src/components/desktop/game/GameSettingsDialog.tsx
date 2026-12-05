@@ -5,7 +5,8 @@ import { useNativeModal } from '@/components/ui/useNativeModal'
 import ScrubInput from '@/components/inputs/ScrubInput'
 import { assertGameHud, DEFAULT_GAME_HUD } from '@/lib/game/hud/gameHud'
 import { assertGameInputMap } from '@/lib/game/input/gameInputMap'
-import { createGameEntryFlow, gameEntryFlowConnectionIssue, gameEntryLevelId, retargetGameEntryFlow } from '@/lib/game/setup/gameEntryFlow'
+import { createGameEntryFlow, gameEntryFlowConnectionIssue, gameEntryLevelId, gameEntrySpawnIssue, retargetGameEntryFlow,
+  setGameEntryFlowSpawn } from '@/lib/game/setup/gameEntryFlow'
 import { GAME_BUILD_NUMBER_MAX, GAME_METADATA_TEXT_FIELDS, gameMetadataIssue, type GameMetadata } from '@/lib/game/setup/gameMetadata'
 import {
   DEFAULT_GAME_SETTINGS, GAME_TEMPLATE_LABELS, gameDisplayIssue, gameNameIssue, gameSettingsFor, gameVersionIssue, type GameSettingsDraft,
@@ -13,7 +14,8 @@ import {
 import { GAME_STEP_HZ } from '@/lib/game/runtime/GameClock'
 import type { EntityDefinition, GameDefinition, Level, SceneEntity } from '@/lib/game/types'
 import {
-  describeGameHudCompositionIssue, describeGameHudScreenIssue, describeGameMainMenuScreenIssue, describeGamePauseScreenIssue, gameUiScreenParameterCandidates,
+  describeGameHudCompositionIssue, describeGameHudScreenIssue, describeGameLoadingScreenIssue, describeGameMainMenuScreenIssue,
+  describeGamePauseScreenIssue, describeGameResultScreenIssue, gameUiScreenParameterCandidates,
   type GameHudCompositionSource, type GameUiScreenV1,
 } from '@/lib/game/ui-screen'
 import { GameCameraSettings } from './GameCameraSettings'
@@ -30,7 +32,7 @@ import styles from './gameSetup.module.css'
 const sections = [
   { id: 'general', label: 'General', keywords: 'project name version identity template build number language default level profile 2d 2.5d isometric ' +
     GAME_METADATA_TEXT_FIELDS.map(field => field.label.toLowerCase()).join(' ') },
-  { id: 'startup', label: 'Startup & Flow', keywords: 'entryflow entry level editor runtime opening scene game play load node main menu start continue checkpoint' },
+  { id: 'startup', label: 'Startup & Flow', keywords: 'entryflow entry level spawn editor runtime opening scene game play loading result node main menu start retry continue checkpoint' },
   { id: 'gameplay', label: 'Gameplay', keywords: 'hud health pause resume screen ui safe area insets anchors label margin preview link 2d motion graphics composition' },
   { id: 'display', label: 'Display & Window', keywords: 'resolution screen width height pixel portrait landscape square scaling mode aspect 9:16 16:9 1:1 4:3 21:9 fit fill stretch integer' },
   { id: 'camera', label: 'Camera', keywords: 'camera2d orthographic game frame center world coverage inspector follow target dead zone smoothing bounds camera zone' },
@@ -42,6 +44,11 @@ type SectionId = typeof sections[number]['id']
 const BUILT_IN_HUD = ':legacy'
 const COMPOSITION_HUD_PREFIX = ':2d:'
 const EMPTY_HUD_SOURCES: ReadonlyMap<string, GameHudCompositionSource> = new Map()
+const flowScreenFields = [
+  { field: 'mainMenuScreenId', role: 'main-menu', label: 'Main Menu', fallback: 'Default startup', describe: describeGameMainMenuScreenIssue },
+  { field: 'loadingScreenId', role: 'loading', label: 'Loading', fallback: 'Built-in Loading screen', describe: describeGameLoadingScreenIssue },
+  { field: 'resultScreenId', role: 'result', label: 'Result', fallback: 'Built-in Result screen', describe: describeGameResultScreenIssue },
+] as const
 
 /** Take an isolated form snapshot from the current authored game. */
 function draftFor(game: GameDefinition): GameSettingsDraft {
@@ -95,8 +102,13 @@ export function GameSettingsDialog({ game, levels, activeLevel, cameraActors, hu
   const rememberedHud = useRef(draft.settings.hud)
   const hudScreens = uiScreens?.filter(screen => screen.role === 'hud') ?? []
   const pauseScreens = uiScreens?.filter(screen => screen.role === 'pause') ?? []
-  const mainMenuScreens = uiScreens?.filter(screen => screen.role === 'main-menu') ?? []
-  const mainMenuScreenId = draft.settings.mainMenuScreenId
+  const flowScreens = flowScreenFields.map(field => {
+    const id = draft.settings[field.field]
+    const screens = uiScreens?.filter(screen => screen.role === field.role) ?? []
+    return { ...field, id, screens, screen: screens.find(screen => screen.id === id),
+      issue: field.describe(id, uiScreens, uiScreenSources, uiDefinitions) }
+  })
+  const [mainMenu, loading, result] = flowScreens
   const hudScreenId = draft.settings.hudScreenId
   const hudComposition = draft.settings.hudComposition
   const hudSource = hudComposition && uiScreenSources.get(hudComposition.compositionId)
@@ -114,7 +126,6 @@ export function GameSettingsDialog({ game, levels, activeLevel, cameraActors, hu
   const parameterUnavailable = !!hudSource && boundParameter !== undefined && !hudParameters.some(parameter => parameter.id === boundParameter)
   const hudPickerIssue = parameterUnavailable ? undefined : directHudIssue ?? hudScreenIssue
   const pauseScreenIssue = describeGamePauseScreenIssue(pauseScreenId, uiScreens, uiScreenSources, uiDefinitions)
-  const mainMenuIssue = describeGameMainMenuScreenIssue(mainMenuScreenId, uiScreens, uiScreenSources, uiDefinitions)
   const matches = searchSections(query)
   const shown = matches.find(item => item.id === section) ?? matches[0]
   const available = levels.filter(level => game.levelIds.includes(level.id))
@@ -163,6 +174,11 @@ export function GameSettingsDialog({ game, levels, activeLevel, cameraActors, hu
     entryFlow: draft.entryFlow ? retargetGameEntryFlow(draft.entryFlow, entryLevelId) : createGameEntryFlow(game.id, entryLevelId),
   })
 
+  /** Upgrade a legacy entry only when an explicit runtime spawn is selected. */
+  const editEntrySpawn = (spawnId?: string) => edit({
+    entryFlow: setGameEntryFlowSpawn(draft.entryFlow ?? createGameEntryFlow(game.id, draft.entryLevelId), spawnId),
+  })
+
   /** Route validation feedback to the relevant section, even when filtered out. */
   const report = (sectionId: SectionId, reason: string) => {
     setQuery('')
@@ -183,9 +199,11 @@ export function GameSettingsDialog({ game, levels, activeLevel, cameraActors, hu
       if (shown?.id === 'general') invalidBuildNumber?.focus()
       return false
     }
+    const entryLevel = available.find(level => level.id === draft.entryLevelId)
     const connectionIssue = draft.entryFlow && gameEntryFlowConnectionIssue(draft.entryFlow)
-    if (connectionIssue || !availableLevel(draft.entryLevelId)) {
-      report('startup', connectionIssue ?? 'Choose a runtime entry level in this game.')
+    const spawnIssue = entryLevel && gameEntrySpawnIssue(draft.entryFlow, entryLevel)
+    if (connectionIssue || spawnIssue || !entryLevel) {
+      report('startup', connectionIssue ?? spawnIssue ?? 'Choose a runtime entry level in this game.')
       return false
     }
     if (editorLevelId && !availableLevel(editorLevelId)) { report('startup', 'Choose an editor startup level in this game.'); return false }
@@ -226,8 +244,9 @@ export function GameSettingsDialog({ game, levels, activeLevel, cameraActors, hu
       report('gameplay', pauseScreenIssue)
       return false
     }
-    if (mainMenuIssue && mainMenuScreenId !== game.settings?.mainMenuScreenId) {
-      report('startup', mainMenuIssue)
+    const flowScreenIssue = flowScreens.find(({ field, id, issue }) => issue && id !== game.settings?.[field])?.issue
+    if (flowScreenIssue) {
+      report('startup', flowScreenIssue)
       return false
     }
     const invalidCalibration = form.querySelector<HTMLElement>('[data-game-input-settings] [aria-invalid="true"]')
@@ -339,18 +358,20 @@ export function GameSettingsDialog({ game, levels, activeLevel, cameraActors, hu
           </section>
           <section className={styles.fields} aria-label="Startup & Flow" hidden={shown?.id !== 'startup'}>
             <h3>Startup &amp; Flow</h3>
-            <GameUiScreenSettingsField label="Main Menu screen" region="Game Main Menu selection"
-              value={mainMenuScreenId ?? ''} sourceId={mainMenuScreenId} alternatives={[[ '', 'Default startup' ]]} screens={mainMenuScreens}
-              openLabel="Open Main Menu" openScreen={mainMenuScreens.find(screen => screen.id === mainMenuScreenId)} onOpen={onOpenUiScreen}
-              onChange={value => {
-                if (!value || mainMenuScreens.some(screen => screen.id === value)) {
-                  edit({ settings: { ...draft.settings, mainMenuScreenId: value || undefined } })
-                }
-              }} issue={mainMenuIssue} showIssue={error !== mainMenuIssue} dirty={dirty} saving={saving} />
+            {flowScreens.map(({ field, label, fallback, id, screens, screen, issue }) =>
+              <GameUiScreenSettingsField key={field} label={`${label} screen`} region={`Game ${label} selection`}
+                value={id ?? ''} sourceId={id} alternatives={[[ '', fallback ]]} screens={screens}
+                openLabel={`Open ${label}`} openScreen={screen} onOpen={onOpenUiScreen} onChange={value => {
+                  if (!value || screens.some(candidate => candidate.id === value)) {
+                    edit({ settings: { ...draft.settings, [field]: value || undefined } })
+                  }
+                }} issue={issue} showIssue={error !== issue} dirty={dirty} saving={saving} />)}
             <GameEntryFlowFields levels={available} editorLevelId={editorLevelId} entryLevelId={draft.entryLevelId}
-              entryFlow={draft.entryFlow} savedFlow={game.entryFlow} mainMenu={mainMenuScreens.find(screen => screen.id === mainMenuScreenId)}
-              onEntryLevelChange={editEntryLevel}
-              onEditorLevelChange={id => { setEditorLevelId(id); edit() }} onPlayFlow={saving || mainMenuIssue ? undefined : onPlayFlow}
+              entryFlow={draft.entryFlow} savedFlow={game.entryFlow} mainMenu={mainMenu.screen}
+              loadingScreen={loading.screen} resultScreen={result.screen}
+              onEntryLevelChange={editEntryLevel} onEntrySpawnChange={editEntrySpawn}
+              onEditorLevelChange={id => { setEditorLevelId(id); edit() }}
+              onPlayFlow={saving || flowScreens.some(screen => screen.issue) ? undefined : onPlayFlow}
               navigationBlocked={dirty} />
             {fieldError('startup')}
           </section>

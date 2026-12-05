@@ -91,6 +91,7 @@ export function newGameBehaviorNode(id: string, kind: GameBehaviorKind, required
     case 'playSound': return { id, type: kind, assetId: required.trim() }
     case 'toggleSwitch': return { id, type: kind }
     case 'requestLevel': return { id, type: kind }
+    case 'finishGame': return { id, type: kind, outcome: 'won' }
     case 'pauseGame':
     case 'setIKTarget':
     case 'clearIKTarget': return { id, type: kind }

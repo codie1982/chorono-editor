@@ -18,12 +18,14 @@ import { WebGameCanvas } from '../render/WebGameCanvas'
 import { gameUiScreenCanvasPixels } from '../render/GameUiScreenPainter'
 import { GameUiScreenControls } from '../render/GameUiScreenControls'
 import { gameVisualCanvasPixels } from '../render/gameVisualBudget'
-import { resolveGameHudForRun, resolveGameMainMenuScreenForRun, resolveGamePauseScreenForRun, type GameUiScreenAction } from '../ui-screen'
+import { resolveGameHudForRun, resolveGameLoadingScreenForRun, resolveGameMainMenuScreenForRun, resolveGamePauseScreenForRun,
+  resolveGameResultScreenForRun, type GameUiScreenAction, type GameUiScreenV1 } from '../ui-screen'
 import { GameRun, type GameFrame } from '../runtime'
 import type { GameFlowTransportAction } from '../setup/gameFlowTransport'
 import { resolveGameLaunch } from '../setup/gameLaunch'
 import { GAME_PACKAGE_BYTES, GAME_PACKAGE_VISUAL_LIMIT, GAME_PLAYER_VERSION, type GamePackageContent, type GamePackageManifest } from './packageFormat'
-import { GameCheckpointStore, IndexedDbGameCheckpointStorage, type GameCheckpointLoadResult, type GameCheckpointSnapshot } from '../save'
+import { createGameCheckpointStorage, GAME_CHECKPOINT_SLOTS, GameCheckpointStore, type GameCheckpointSnapshot } from '../save'
+import { GamePlayerCheckpointSlots } from './GamePlayerCheckpointSlots'
 
 /** Read and integrity-check the package through relative, bounded inputs. */
 async function readPackage() {
@@ -59,16 +61,21 @@ async function readPackage() {
     const hudScreen = resolveGameHudForRun(launch.game.settings, uiScreens, compositionSources, definitions)
     const pauseScreen = resolveGamePauseScreenForRun(launch.game.settings?.pauseScreenId, uiScreens, compositionSources, definitions)
     const mainMenu = resolveGameMainMenuScreenForRun(launch.game.settings?.mainMenuScreenId, uiScreens, compositionSources, definitions)
+    const loading = resolveGameLoadingScreenForRun(launch.game.settings?.loadingScreenId, uiScreens, compositionSources, definitions)
+    const result = resolveGameResultScreenForRun(launch.game.settings?.resultScreenId, uiScreens, compositionSources, definitions)
     let reserved = 0
     if (hudScreen) reserved = gameUiScreenCanvasPixels(hudScreen, compositionSources, reserved, definitions)
     else {
       const hud = launch.game.settings?.hud
       const hudIssue = describeGameHudIssue(hud, compositionSources)
       if (hudIssue) throw new Error(hudIssue)
-      if ((pauseScreen || mainMenu) && hud?.compositionId) reserved = gameVisualCanvasPixels(compositionSources.get(hud.compositionId)!, 'Health HUD')
+      if ((pauseScreen || mainMenu || loading || result) && hud?.compositionId) {
+        reserved = gameVisualCanvasPixels(compositionSources.get(hud.compositionId)!, 'Health HUD')
+      }
     }
-    if (pauseScreen) reserved = gameUiScreenCanvasPixels(pauseScreen, compositionSources, reserved, definitions)
-    if (mainMenu) gameUiScreenCanvasPixels(mainMenu, compositionSources, reserved, definitions)
+    for (const screen of [pauseScreen, mainMenu, loading, result]) {
+      if (screen) reserved = gameUiScreenCanvasPixels(screen, compositionSources, reserved, definitions)
+    }
     const graphs = payload.project.behaviorGraphs ?? []
     if (!Array.isArray(payload.behaviorPrograms) || payload.behaviorPrograms.length !== graphs.length) {
       throw new Error('Invalid Game behavior program catalog.')
@@ -85,8 +92,15 @@ async function readPackage() {
     })
     const behavior: GameBehaviorExecutable = { engine, programs, compositionSources, createHandSampler: createGameHandPoseSampler,
       createAnimator: createGameActorAnimator, audioAssetIds: payload.audio.map(asset => asset.id) }
-    return { content: payload, launch, compositionSources, behavior, hudScreen, pauseScreen, mainMenu }
+    return { content: payload, launch, compositionSources, behavior, hudScreen, pauseScreen, mainMenu, loading, result }
   } finally { content.release() }
+}
+
+interface PlayerPreparation {
+  readonly cancellation: AbortController
+  readonly cancel: () => void
+  admit?: () => void
+  presented: boolean
 }
 
 /** Bind DOM input and animation frames to the shared Game run. Blur or
@@ -95,7 +109,8 @@ async function mountGame(): Promise<void> {
   const status = document.querySelector('#status') as HTMLParagraphElement
   const viewport = document.querySelector('#viewport') as HTMLCanvasElement
   const viewportFrame = document.querySelector('#viewport-frame') as HTMLDivElement
-  const { content, behavior, launch: { game, level, display }, compositionSources, hudScreen, pauseScreen, mainMenu } = await readPackage()
+  const { content, behavior, launch: { game, level, display }, compositionSources, hudScreen, pauseScreen, mainMenu,
+    loading: loadingScreen, result: resultScreen } = await readPackage()
   if (level.id !== content.entryLevelId) throw new Error('The packaged Game entry level is inconsistent.')
   const hud = hudScreen ? undefined : game.settings?.hud
   // TODO(Game Setup GS-3D-03–05): Select the spatial runtime and renderer from the verified package capability.
@@ -121,11 +136,20 @@ async function mountGame(): Promise<void> {
       clear: () => { canvas.dispose(); updateHealthMeter() },
     },
     createAudio: () => new GameAudioPlayback(content.audio),
+    deferLevelTransition: true,
     report,
   })
   const start = document.querySelector('#start') as HTMLButtonElement
   const resume = document.querySelector('#continue') as HTMLButtonElement
   const save = document.querySelector('#save') as HTMLButtonElement
+  const checkpointControls = document.querySelector('#checkpoint-controls') as HTMLDivElement
+  const checkpointSlot = document.querySelector('#checkpoint-slot') as HTMLSelectElement
+  const checkpointDetail = document.querySelector('#checkpoint-detail') as HTMLSpanElement
+  const recoverCheckpoint = document.querySelector('#recover-checkpoint') as HTMLButtonElement
+  const flowControls = document.querySelector('#flow-controls') as HTMLDivElement
+  const cancelLoad = document.querySelector('#cancel-load') as HTMLButtonElement
+  const retryGame = document.querySelector('#retry-game') as HTMLButtonElement
+  const mainMenuButton = document.querySelector('#return-main-menu') as HTMLButtonElement
   const pause = document.querySelector('#pause-playback') as HTMLButtonElement
   const touchControls = document.querySelector('#touch-controls') as HTMLDivElement
   const jump = document.querySelector('#jump') as HTMLButtonElement
@@ -137,43 +161,70 @@ async function mountGame(): Promise<void> {
   const heldDirections = new Map<number, { x: number; y: number }>()
   const lifetime = new AbortController()
   const options = { signal: lifetime.signal }
-  const storage = window.isSecureContext && window.indexedDB ? new IndexedDbGameCheckpointStorage(window.indexedDB) : undefined
-  const checkpoints = storage ? new GameCheckpointStore(storage, { namespace: 'player', projectId: content.id, gameId: content.id }, content.project) : undefined
-  let generation = 0
-  let checkpoint: GameCheckpointSnapshot | undefined
-  let checking = !!checkpoints
-  let starting = false
-  let saving = false
-  let handle = 0, previous: number | undefined
-  let mainMenuTimeMs = 0
+  const storage = window.isSecureContext ? createGameCheckpointStorage() : undefined
+  const store = storage && new GameCheckpointStore(storage, { namespace: 'player', projectId: content.id, gameId: content.id }, content.project)
+  const checkpoints = new GamePlayerCheckpointSlots(store, lifetime.signal, () => syncCheckpoints())
+  const levelById = new Map(content.project.levels.map(item => [item.id, item] as const))
+  let preparation: PlayerPreparation | undefined
+  let handle: number | undefined, previous: number | undefined
+  let activeFlowScreen: GameUiScreenV1 | undefined, flowTimeMs = 0
   let pauseTimeMs: number | undefined
   let pausedByBehavior = false
   let sideScroller: boolean | undefined
   let renderedState: typeof run.state | undefined
+  let renderedPhase: string | undefined
   let wasPlayingBeforePageHide = false
   let worldInput = run.input
   const uiControls = new GameUiScreenControls(document.querySelector<HTMLElement>('#ui-screen-controls')!,
-    () => viewport, action => { requestUiAction(action) })
-  const actionAvailability = () => ({ canContinue: !!checkpoint, busy: starting })
+    () => viewport, action => { requestUiAction(action) }, false)
+  const actionAvailability = () => ({ canContinue: !!checkpoints.snapshot && !checkpoints.busy,
+    busy: !!preparation, canCancelLoad: !!preparation })
+  const fullScreen = () => preparation ? loadingScreen : run.outcome ? resultScreen : run.state === 'ready' ? mainMenu : undefined
+  const phase = () => preparation ? 'loading' : run.outcome ? 'result' : run.state === 'ready' ? 'menu' : 'world'
   /** Align native actions with the CSS extent used to paint the current screen. */
   const syncUiScreen = () => {
     const size = { width: viewport.clientWidth, height: viewport.clientHeight }
-    const screen = run.state === 'ready' ? mainMenu : pauseTimeMs !== undefined ? pauseScreen : run.state === 'playing' ? hudScreen : undefined
+    const current = phase()
+    const screen = fullScreen() ?? (current === 'world'
+      ? pauseTimeMs !== undefined ? pauseScreen : run.state === 'playing' ? hudScreen : undefined : undefined)
     const gamepadAllowed = (run.input?.map ?? game.settings?.input)?.devices.gamepad ?? true
     const visibleActions = uiControls.update(screen, size, size, gamepadAllowed, actionAvailability())
     if (screen?.role === 'pause') pause.hidden = visibleActions
+    cancelLoad.hidden = current !== 'loading' || visibleActions
+    retryGame.hidden = current !== 'result' || visibleActions
+    mainMenuButton.hidden = retryGame.hidden
+    flowControls.hidden = cancelLoad.hidden && retryGame.hidden && mainMenuButton.hidden
+  }
+  /** Keep the native slot selection visible and keyboard reachable beside
+   * the authored controls, with progress read from the verified record. */
+  const syncCheckpoints = () => {
+    const selected = checkpoints.snapshot ?? checkpoints.previousSnapshot
+    const savedLevel = selected && levelById.get(selected.levelId)
+    const savedSpawn = savedLevel?.spawns.find(item => item.id === selected?.spawnId)
+    const detail = selected && savedLevel && savedSpawn
+      ? `${savedLevel.name} · ${savedSpawn.name} · Tick ${selected.tick}${checkpoints.previousSnapshot ? ` · ${checkpoints.message}` : ''}`
+      : checkpoints.message
+    if (checkpointDetail.textContent !== detail) checkpointDetail.textContent = detail
+    recoverCheckpoint.hidden = !checkpoints.previousSnapshot
+    recoverCheckpoint.disabled = checkpoints.busy || !!preparation
+    checkpointSlot.disabled = !!preparation || !checkpoints.canChangeSlot
+    checkpointSlot.value = checkpoints.slot
+    resume.hidden = !!mainMenu || !checkpoints.snapshot || phase() !== 'menu'
+    resume.disabled = checkpoints.busy
+    save.disabled = !run.canCheckpoint || !checkpoints.canSave || !!preparation
+    if (phase() === 'menu' && mainMenu && !checkpoints.busy) report(checkpoints.message)
+    syncUiScreen()
   }
   const screenResize = new ResizeObserver(syncUiScreen)
   screenResize.observe(viewport)
   document.querySelector('#title')!.textContent = game.name
   document.querySelector<HTMLElement>('#controls')!.hidden = false
-  start.hidden = !!mainMenu
-  help.hidden = !!mainMenu
-  save.hidden = !!mainMenu
-  if (mainMenu) {
-    viewportFrame.hidden = false
-    viewport.hidden = false
-    canvas.drawMainMenu(mainMenu, mainMenuTimeMs, actionAvailability())
+  checkpointControls.hidden = !checkpoints.available
+  for (const slot of GAME_CHECKPOINT_SLOTS) {
+    const option = document.createElement('option')
+    option.value = slot.id
+    option.text = slot.label
+    checkpointSlot.add(option)
   }
   /** Reconcile input when changing levels or restoring a checkpoint. Each
    * world owns its own bindings and starts without held buttons. */
@@ -184,18 +235,26 @@ async function mountGame(): Promise<void> {
     }
     const canJump = worldInput?.supportsJump ?? (level.physics2d !== undefined)
     const state = run.state
-    if (sideScroller === canJump && renderedState === state) return
+    const current = phase()
+    if (sideScroller === canJump && renderedState === state && renderedPhase === current) return
+    const phaseChanged = renderedPhase !== current
     sideScroller = canJump
     renderedState = state
+    renderedPhase = current
     const map = worldInput?.map ?? game.settings?.input
     const touch = gameTouchControls(map, canJump)
-    const playing = state === 'playing'
+    const worldActive = current === 'world' && (state === 'playing' || state === 'paused')
+    const playing = worldActive && state === 'playing'
     const authoredPause = pauseTimeMs !== undefined
-    const authoredMenu = state === 'ready' && !!mainMenu
     const focused = document.activeElement
-    pause.hidden = authoredPause || !map && !pausedByBehavior || state === 'ready' || state === 'disposed'
+    start.hidden = current !== 'menu' || !!mainMenu
+    save.hidden = !worldActive
+    help.hidden = !worldActive
+    viewportFrame.hidden = current === 'menu' && !mainMenu
+    viewport.hidden = viewportFrame.hidden
+    pause.hidden = !worldActive || authoredPause || !map && !pausedByBehavior
     pause.textContent = playing ? 'Pause' : 'Resume'
-    touchControls.hidden = authoredMenu || authoredPause || !Object.values(touch).some(Boolean)
+    touchControls.hidden = !worldActive || authoredPause || !Object.values(touch).some(Boolean)
     jump.hidden = !touch.jump
     interact.hidden = !touch.interact
     touchPause.hidden = !touch.pause || pause.hidden
@@ -205,7 +264,9 @@ async function mountGame(): Promise<void> {
     for (const button of moves) button.hidden = !touch.movement || canJump && button.dataset.move?.startsWith('0,') === true
     if (focused instanceof HTMLButtonElement && inputTargets.has(focused) && (focused.hidden || focused.disabled)) viewport.focus()
     help.textContent = gameInputHelp(map, canJump)
-    syncUiScreen()
+    syncCheckpoints()
+    if (phaseChanged && !cancelLoad.hidden) cancelLoad.focus({ preventScroll: true })
+    if (phaseChanged && !retryGame.hidden) retryGame.focus({ preventScroll: true })
   }
   /** Match presentation to committed transport. The runtime can also freeze
    * between keyboard input and rendering when Visual Code requests Pause. */
@@ -222,117 +283,184 @@ async function mountGame(): Promise<void> {
   }
   /** Route an authored or mapped action to the current run. */
   const requestFlowAction = (action: GameFlowTransportAction) => {
-    if (!run.requestFlowAction(action)) return false
+    if (phase() !== 'world' || !run.requestFlowAction(action)) return false
     presentFlowAction(action)
     return true
   }
-  /** Startup actions can run before GameRun owns a world. Pause and Resume
-   * keep using the loaded-world transport. */
+  /** Route approved actions from authored controls and their native fallbacks. */
   const requestUiAction = (action: GameUiScreenAction) => {
-    if (action === 'startGame' || action === 'continueGame') {
-      void begin(action === 'continueGame')
-    } else requestFlowAction(action)
+    switch (action) {
+      case 'startGame': begin(); break
+      case 'continueGame': begin(true); break
+      case 'retryGame': begin(false, true); break
+      case 'mainMenu':
+        if (run.outcome && !preparation) {
+          run.stop()
+          previous = undefined
+          syncControls()
+          if (mainMenu) void checkpoints.refresh()
+          else { report('Ready. Select Start to play.'); start.focus() }
+        }
+        break
+      case 'cancelLoad': cancelPreparation(); break
+      default: requestFlowAction(action)
+    }
   }
   /** Gameplay inputs request transport before presentation advances the clock. */
   const consumePause = () => {
-    if (!run.input?.takePause(run.frame?.tick) || pauseTimeMs !== undefined) return false
+    if (phase() !== 'world' || !run.input?.takePause(run.frame?.tick) || pauseTimeMs !== undefined) return false
     return requestFlowAction(run.state === 'paused' ? 'resume' : 'pause')
   }
-  /** Refresh availability from verified storage, keeping the observed slot
-   * generation for checkpoint save CAS. Failed reads clear stale availability. */
-  const refreshCheckpoint = async () => {
-    if (!checkpoints) return
-    checking = true
-    try {
-      const value = await checkpoints.load('main', lifetime.signal)
-      if (lifetime.signal.aborted) return
-      generation = value.generation
-      checkpoint = value.status === 'ready' || value.status === 'recovered' ? value.snapshot : undefined
-      resume.hidden = !!mainMenu || !checkpoint
-      if (mainMenu && run.state === 'ready') report(checkpointMessage(value.status))
-    } catch (error) {
-      if (lifetime.signal.aborted) return
-      checkpoint = undefined
-      resume.hidden = true
-      if (run.state === 'ready') report(mainMenu ? 'Saved game storage is unavailable.' : String(error))
-    } finally {
-      checking = false
-      if (!lifetime.signal.aborted) syncUiScreen()
+  const schedulePresentation = () => {
+    if (handle === undefined) handle = requestAnimationFrame(present)
+  }
+  /** Lock one candidate and give the Loading UI a visible paint before doing
+   * world preparation. Until admission, cancel leaves the old world in place. */
+  const showPreparing = (name: string, cancel: () => void): PlayerPreparation => {
+    const pending = { cancellation: new AbortController(), presented: false, cancel }
+    preparation = pending
+    previous = undefined
+    heldDirections.clear()
+    run.input?.clear()
+    syncControls()
+    report(`Loading ${name}…`)
+    schedulePresentation()
+    return pending
+  }
+  /** Leave the loading phase. A cancelled or failed candidate republishes the
+   * previously committed frame or menu without applying a simulation tick. */
+  const settlePreparation = (pending: PlayerPreparation, admit?: () => void) => {
+    if (preparation !== pending) return
+    preparation = undefined
+    pending.cancellation.abort()
+    previous = undefined
+    if (admit) admit()
+    else {
+      pending.cancel()
+      if (run.frame && !run.outcome) canvas.draw(run.frame)
     }
+    syncControls()
+  }
+  const cancelPreparation = () => {
+    if (!preparation) return
+    settlePreparation(preparation)
+    if (run.outcome) report(run.outcome === 'won' ? 'Game completed.' : 'Game over.')
+    else if (run.frame) report('Level loading cancelled.')
+    else if (!mainMenu) report('Ready. Select Start to play.')
   }
   const present = (now: number) => {
+    handle = undefined
     try {
       if (document.hidden) {
         previous = undefined
-        handle = requestAnimationFrame(present)
+        schedulePresentation()
         return
       }
+      const current = phase()
       const focused = document.activeElement
       const input = run.input
-      const playing = run.state === 'playing'
-      if (input && pauseTimeMs === undefined && (playing || input.map)) {
+      const playing = current === 'world' && run.state === 'playing'
+      if (current === 'world' && input && pauseTimeMs === undefined && (playing || input.map)) {
         const hasGameFocus = focused && (inputTargets.has(focused) || viewportFrame.contains(focused))
         pollGamepad(input, document.hasFocus() && hasGameFocus ? window.navigator : undefined, !playing)
       }
       if (!consumePause()) {
         const elapsed = previous === undefined ? 0 : now - previous
-        if (mainMenu && run.state === 'ready') {
-          mainMenuTimeMs += Math.max(0, elapsed)
-          canvas.drawMainMenu(mainMenu, mainMenuTimeMs, actionAvailability())
-        } else if (pauseTimeMs !== undefined && run.frame) {
-          pauseTimeMs += Math.max(0, elapsed)
-          canvas.setPausePresentation(pauseTimeMs)
-          canvas.draw(run.frame)
-        } else {
-          const flow = run.advance(elapsed)
-          if (flow) presentFlowAction(flow.action, true)
+        const screen = fullScreen()
+        if (screen !== activeFlowScreen) { activeFlowScreen = screen; flowTimeMs = 0 }
+        if (screen) {
+          flowTimeMs += Math.max(0, elapsed)
+          canvas.drawFlowScreen(screen, flowTimeMs, actionAvailability(), current === 'result' ? run.frame : undefined)
+        } else if (current === 'world') {
+          if (pauseTimeMs !== undefined && run.frame) {
+            pauseTimeMs += Math.max(0, elapsed)
+            canvas.setPausePresentation(pauseTimeMs)
+            canvas.draw(run.frame)
+          } else {
+            const flow = run.advance(elapsed)
+            if (flow?.action === 'pause') presentFlowAction('pause', true)
+            if (run.outcome) {
+              heldDirections.clear()
+              pauseTimeMs = undefined
+              report(run.outcome === 'won' ? 'Game completed.' : 'Game over.')
+            }
+          }
         }
         previous = now
+        if (preparation) {
+          const pending = preparation
+          if (pending.presented && pending.admit) settlePreparation(pending, pending.admit)
+          else pending.presented = true
+        } else if (run.pendingLevel) {
+          const next = run.pendingLevel
+          const pending = showPreparing(levelById.get(next.levelId)?.name ?? 'level', () => run.cancelLevelTransition())
+          pending.admit = () => {
+            run.completeLevelTransition()
+            if (run.frame) canvas.draw(run.frame)
+            viewport.focus({ preventScroll: true })
+          }
+        }
       }
       syncControls()
-      save.disabled = !checkpoints || checking || saving || !run.canCheckpoint
-      handle = requestAnimationFrame(present)
+      if (phase() !== 'menu' || mainMenu) schedulePresentation()
     } catch (error) {
+      if (preparation) settlePreparation(preparation)
       if (run.state === 'playing') run.pause()
       syncControls()
       report(String(error))
     }
   }
-  /** Admit one startup action. Continue revalidates the checkpoint in storage
-   * before creating a world, including changes since the first menu read. */
-  const begin = async (useCheckpoint = false) => {
-    if (run.state !== 'ready' || starting || useCheckpoint && (!checkpoint || checking)) return
-    starting = true
-    if (useCheckpoint) syncUiScreen()
-    try {
-      if (useCheckpoint) {
-        await refreshCheckpoint()
-        if (!checkpoint || lifetime.signal.aborted) return
-      }
-      run.load(useCheckpoint ? checkpoint : undefined)
-      run.resume()
-      viewport.hidden = false
-      viewportFrame.hidden = false
-      help.hidden = false
-      save.hidden = false
-      previous = undefined
-      syncControls()
-      viewport.focus()
-      start.disabled = true
-      resume.disabled = true
-      if (!mainMenu) handle = requestAnimationFrame(present)
-    } catch (error) { report(String(error)) }
-    finally {
-      starting = false
-      if (!lifetime.signal.aborted) syncUiScreen()
+  /** Admit one startup action. Continue revalidates the chosen slot, while
+   * Retry prepares the authored entry without dropping the previous Result. */
+  const begin = (useCheckpoint = false, retry = false) => {
+    if (preparation || (retry ? !run.outcome : run.state !== 'ready')
+      || useCheckpoint && (!checkpoints.snapshot || checkpoints.busy)) return
+    const admit = (snapshot?: GameCheckpointSnapshot) => {
+      try {
+        if (retry) run.retry()
+        else run.load(snapshot)
+        run.resume()
+        previous = undefined
+        syncControls()
+        viewport.focus({ preventScroll: true })
+        schedulePresentation()
+      } catch (error) { syncControls(); report(String(error)) }
     }
+    const pending = showPreparing(useCheckpoint ? levelById.get(checkpoints.snapshot!.levelId)?.name ?? 'checkpoint' : level.name, () => {})
+    if (!useCheckpoint) {
+      pending.admit = () => admit()
+      return
+    }
+    const signal = AbortSignal.any([lifetime.signal, pending.cancellation.signal])
+    void checkpoints.refresh(signal).then(() => {
+      if (signal.aborted) return
+      const snapshot = checkpoints.snapshot
+      if (snapshot) pending.admit = () => admit(snapshot)
+      else {
+        settlePreparation(pending)
+        report(checkpoints.message)
+      }
+    })
   }
   syncControls()
-  report(mainMenu ? checkpoints ? 'Checking for a saved game…' : 'Saved game storage is unavailable.' : 'Ready. Select Start to play.')
-  void refreshCheckpoint()
-  if (mainMenu) handle = requestAnimationFrame(present)
-  start.addEventListener('click', () => { void begin() }, options)
-  resume.addEventListener('click', () => { void begin(true) }, options)
+  report(mainMenu ? checkpoints.message : 'Ready. Select Start to play.')
+  void checkpoints.refresh()
+  if (mainMenu) schedulePresentation()
+  start.addEventListener('click', () => begin(), options)
+  resume.addEventListener('click', () => begin(true), options)
+  cancelLoad.addEventListener('click', () => requestUiAction('cancelLoad'), options)
+  retryGame.addEventListener('click', () => requestUiAction('retryGame'), options)
+  mainMenuButton.addEventListener('click', () => requestUiAction('mainMenu'), options)
+  checkpointSlot.addEventListener('change', () => { void checkpoints.select(checkpointSlot.value) }, options)
+  document.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || event.defaultPrevented || !preparation) return
+    event.preventDefault()
+    if (!event.repeat) cancelPreparation()
+  }, options)
+  recoverCheckpoint.addEventListener('click', () => {
+    void checkpoints.recover().then(message => { if (message) report(message) })
+      .catch(error => { if (!lifetime.signal.aborted) report(String(error)) })
+  }, options)
   pause.addEventListener('click', () => {
     requestFlowAction(run.state === 'playing' ? 'pause' : 'resume')
     if (run.state === 'playing') viewport.focus()
@@ -343,16 +471,13 @@ async function mountGame(): Promise<void> {
   }, options)
   save.addEventListener('click', () => {
     const snapshot = run.checkpoint()
-    if (!snapshot || !checkpoints || saving) return
-    saving = true
-    void checkpoints.save('main', snapshot, generation, lifetime.signal).then(result => {
-      if (result.status === 'saved') generation = result.generation
-      report(result.status === 'saved' ? 'Checkpoint saved.' : `Checkpoint ${result.status}.`)
-    }).catch(error => { if (!lifetime.signal.aborted) report(String(error)) }).finally(() => { saving = false })
+    if (!snapshot) return
+    void checkpoints.save(snapshot).then(message => { if (message) report(message) })
+      .catch(error => { if (!lifetime.signal.aborted) report(String(error)) })
   }, options)
   viewport.addEventListener('keydown', event => {
     const input = run.input
-    if (pauseTimeMs !== undefined || !input || event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey
+    if (phase() !== 'world' || pauseTimeMs !== undefined || !input || event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey
       || run.state !== 'playing' && !input.acceptsPauseKey(event.code)) return
     if (!input.map && pauseScreen && event.key === 'Escape' && run.state === 'playing') {
       event.preventDefault()
@@ -376,7 +501,7 @@ async function mountGame(): Promise<void> {
   const setDirection = (id: number, direction?: { x: number; y: number }) => {
     if (direction) heldDirections.set(id, direction)
     else heldDirections.delete(id)
-    if (run.state !== 'playing') return
+    if (phase() !== 'world' || run.state !== 'playing') return
     let x = 0, y = 0
     heldDirections.forEach(value => { x += value.x; y += value.y })
     run.input?.setTouchMove(Math.sign(x), Math.sign(y))
@@ -384,7 +509,7 @@ async function mountGame(): Promise<void> {
   moves.forEach((button, index) => {
     const [x, y] = button.dataset.move!.split(',').map(Number)
     button.addEventListener('pointerdown', event => {
-      if (run.state !== 'playing' || event.button !== 0) return
+      if (phase() !== 'world' || run.state !== 'playing' || event.button !== 0) return
       event.preventDefault()
       button.setPointerCapture(event.pointerId)
       setDirection(event.pointerId, { x, y })
@@ -393,7 +518,7 @@ async function mountGame(): Promise<void> {
       button.addEventListener(type, event => setDirection((event as PointerEvent).pointerId), options)
     }
     button.addEventListener('keydown', event => {
-      if (run.state !== 'playing' || (event.key !== ' ' && event.key !== 'Enter')) return
+      if (phase() !== 'world' || run.state !== 'playing' || (event.key !== ' ' && event.key !== 'Enter')) return
       event.preventDefault()
       if (!event.repeat) setDirection(-1 - index, { x, y })
     }, options)
@@ -407,20 +532,22 @@ async function mountGame(): Promise<void> {
   }
   for (const button of [pause, jump, interact, touchPause]) button.addEventListener('keydown', suppressRepeat, options)
   jump.addEventListener('click', event => {
-    if (run.state !== 'playing') return
+    if (phase() !== 'world' || run.state !== 'playing') return
     run.input?.touchJump()
     if (event.detail > 0) viewport.focus()
   }, options)
   interact.addEventListener('click', event => {
-    if (run.state !== 'playing') return
+    if (phase() !== 'world' || run.state !== 'playing') return
     run.input?.touchInteract()
     if (event.detail > 0) viewport.focus()
   }, options)
   window.addEventListener('pagehide', event => {
+    if (preparation) cancelPreparation()
     wasPlayingBeforePageHide = run.state === 'playing'
     if (wasPlayingBeforePageHide) run.pause()
     releaseInput()
-    cancelAnimationFrame(handle)
+    if (handle !== undefined) cancelAnimationFrame(handle)
+    handle = undefined
     if (event.persisted) return
     screenResize.disconnect()
     uiControls.dispose()
@@ -435,20 +562,8 @@ async function mountGame(): Promise<void> {
     if (wasPlayingBeforePageHide && run.state === 'paused') run.resume()
     if (run.state === 'ready' && !mainMenu) return
     syncControls()
-    handle = requestAnimationFrame(present)
+    schedulePresentation()
   }, options)
-}
-
-/** Describe checkpoint admission while the authored Main Menu is visible. */
-function checkpointMessage(status: GameCheckpointLoadResult['status']): string {
-  switch (status) {
-    case 'ready': return 'Continue is available.'
-    case 'recovered': return 'Continue is available from the last verified save.'
-    case 'empty': return 'No saved game.'
-    case 'corrupt': return 'The saved game is damaged.'
-    case 'incompatible': return 'The saved game no longer matches this project.'
-    case 'unsupported': return 'The saved game requires a newer player.'
-  }
 }
 
 void mountGame().catch(error => { document.querySelector('#status')!.textContent = String(error) })

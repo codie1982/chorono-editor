@@ -2,6 +2,7 @@ const { mkdirSync } = require('node:fs')
 const { join } = require('node:path')
 const { app, BrowserWindow, dialog, Menu, protocol, session } = require('electron')
 const { ENTRY, gameResourceName, gameResponse, readGamePackage } = require('./package.cjs')
+const { registerGameCheckpoints } = require('./checkpointIpc.cjs')
 
 const SCHEME = 'chorono-game'
 const { gameIdentity } = require('./package.json')
@@ -22,7 +23,7 @@ function useGameProfile() {
 }
 
 /** Serve verified files from one origin in a sandboxed renderer. The player
- * has no Node/IPC bridge and cannot request network or other local resources. */
+ * can access its scoped checkpoint bridge and its packaged resources. */
 async function launchGame() {
   const game = await readGamePackage(join(process.resourcesPath, 'game'))
   if (game.identity !== gameIdentity) throw new Error('The bundle contains a different game.')
@@ -38,8 +39,11 @@ async function launchGame() {
   gameWindow = new BrowserWindow({
     title: game.name, width: 1120, height: 790, minWidth: 500, minHeight: 460,
     show: false, backgroundColor: '#10151e',
-    webPreferences: { session: partition, sandbox: true, contextIsolation: true, nodeIntegration: false },
+    webPreferences: { session: partition, sandbox: true, contextIsolation: true, nodeIntegration: false,
+      preload: join(__dirname, 'preload.cjs') },
   })
+  registerGameCheckpoints({ window: gameWindow, profile: app.getPath('userData'), namespace: 'player', gameIdentity,
+    allowsUrl: url => url === ENTRY })
   gameWindow.webContents.on('will-frame-navigate', event => {
     if (event.url !== ENTRY || !event.isMainFrame) event.preventDefault()
   })

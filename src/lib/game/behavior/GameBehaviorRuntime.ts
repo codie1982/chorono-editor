@@ -365,8 +365,10 @@ export class GameBehaviorRuntime {
             node.type === 'setIKTarget' ? node.target : undefined, node.chainId))
           break
         case 'pauseGame':
+        case 'finishGame':
           if (!flow) {
-            flow = { action: 'pause', tick, entityId, graphId: graph.id, nodeId }
+            const location = { tick, entityId, graphId: graph.id, nodeId }
+            flow = node.type === 'finishGame' ? { ...location, action: 'finish', outcome: node.outcome } : { ...location, action: 'pause' }
             local.push({ kind: 'flowRequest', ...flow })
           }
           break

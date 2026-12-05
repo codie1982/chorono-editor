@@ -39,7 +39,7 @@ Mevcut Chorono modalı, koyu semantik yüzeyler, arama ve sabit eylem alanı kul
 | Kategori | Kullanıcı kararı ve kontrol | Sahiplik, doğrulama ve teslim |
 | --- | --- | --- |
 | **Project / General** | Game name, salt okunur Game ID, sürüm, build numarası, firma, açıklama, web/destek/lisans/gizlilik ve locale. Daha sonra Icon ve Thumbnail pickeri. | Metin sınırları, HTTP(S) ve locale doğrulaması mevcut. G4 picker erişilen varlığın tipini denetler. |
-| **Game / Startup & Flow** | Editor Startup Level, Runtime Entry ve Main Menu screen. | Editor Startup workspace'te saklanır. Main Menu Game kaynağında atanır. Start Game kayıtlı EntryFlow'u ve Continue doğrulanmış checkpoint'i açar. |
+| **Game / Startup & Flow** | Editor Startup Level, Runtime entry level ve spawn, Main Menu, Loading ve Result screen. | Editor Startup workspace'te saklanır. Ekran atamaları Game kaynağındadır. Start Game seçili bölüm ve spawn'ı, Continue doğrulanmış checkpoint'i açar. |
 | **Game / Gameplay** | Player prefab/controller, HUD, spawn, pause ve respawn politikası. | G3 boş alanı oyun kuralıyla doğrular. Blank 2D oyuncu olmadan açılır. Level override izinleri alan bazlıdır. |
 | **Game / Display & Window** | Kaydedilen **Design Resolution**, Width/Height ve Fit/Fill/Stretch/Integer. Pencere ölçüsü, yön, safe area ve target FPS hedefe bağlanır. | 16:9 (1920×1080) Fit başlangıcı. 9:16 (1080×1920), 1:1 (1080×1080), 4:3, 21:9 ve 1–8192 px Custom. 2D Scene'de **Game Frame** bu kaynağı, Game Preview geçici cihaz ölçüsünü gösterir. |
 | **Game / Camera** | G1'de etkin bölümün Camera2D adı, Game Frame oranı, merkezi, dünya kapsamı ve Scene Inspector'a geçiş. | Camera2D bölüm kaynağında saklanır. G3 takip ve sınırları, G6 PPU, pixel perfect ve kayıtlı profil bağlarını ekler. |

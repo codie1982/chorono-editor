@@ -1,6 +1,6 @@
 # Game UI Screen
 
-Game UI Screen belgeleri HUD, Main Menu, Pause ve Result arayüzlerinin bağımsız yazarlık kaynağıdır. Content Library üzerinden oluşturulan bir belge boş başlar. Metin ve şekil katmanlarına proje içinde kararlı kimlikler atanır. Game proje geçmişi belge ve klasör konumunu aynı düzenleme adımında saklar.
+Game UI Screen belgeleri HUD, Main Menu, Loading, Pause ve Result arayüzlerinin bağımsız yazarlık kaynağıdır. Content Library üzerinden oluşturulan bir belge boş başlar. Metin ve şekil katmanlarına proje içinde kararlı kimlikler atanır. Game proje geçmişi belge ve klasör konumunu aynı düzenleme adımında saklar.
 
 ## Kaynak ve yerleşim
 
@@ -41,3 +41,9 @@ HUD’daki **Pause** düğmesini ve Pause ekranındaki **Resume** düğmesini In
 Her düğme `visualDefinitionId` ile Game kitaplık tanımına bağlanır. Kaynak Motion kimliği tanımda kalır ve `resolveGameUiScreenVisualLink` ile çözülür. Ortak çizici yalnızca seçilen katman ağacını örnekler, ilk kare sınırındaki kaynak piksellerini düğmenin tasarım alanına eşler ve varsa Game etiketini üstte çizer. Kısmi cihaz kırpması hem çizimi hem tıklama sınırını etkiler. Menünün sunum saati akarken dünya simülasyonu giriş seçimini bekler.
 
 Continue, oturumun checkpoint deposundan doğrulanmış hedef elde edilene kadar pasif çizilir ve klavye/gamepad odağına girmez. Eylem başladığında host tüm menü düğmelerini kilitler. Start kayıtlı Runtime Entry’yi, Continue geçerli checkpoint’in bölüm ve spawn’ını kullanır.
+
+## Loading ve Result
+
+Content Library'de Loading rolünde bir UI Screen oluştur. Hazırlık sırasında göstermek istediğin katmanları ekle ve isteğe bağlı bir Button'a **Cancel loading** bağla. Bu eylem iptal edilebilir hazırlık sırasında etkinleşir. Result rolündeki bir ekrana **Retry** veya **Main Menu** eylemi olan, tasarım alanında görünen bir düğme ekle. Her iki ekranı **Game Settings → Startup & Flow** altında ata.
+
+Game ayarı seçilen kaynakların kimliklerini `loadingScreenId` ve `resultScreenId` alanlarında saklar. `resolveGameLoadingScreenForRun` ve `resolveGameResultScreenForRun` rolü, görünür eylemleri ve 2D kaynakları doğrular. Ekranlar ortak `GameUiScreenPainter` ile çizilir. Eylem erişilebilirliği ve odak `GameUiScreenControls` üzerinden yönetilir. Loading ve Result da aynı ekran dönüşümünü, kırpmayı ve 2D katman kullanımını paylaşır.

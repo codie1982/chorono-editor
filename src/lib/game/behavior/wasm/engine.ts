@@ -70,10 +70,11 @@ export async function createWasmGameBehaviorEngine(bytes: ArrayBuffer | Uint8Arr
       const expected = instruction && GAME_BEHAVIOR_OPCODES[instruction.type]
       const validOpcode = typeof expected === 'number' && expected === instruction.opcode
         && (program.version === 2 || expected < GAME_BEHAVIOR_OPCODES.branchCondition)
-      // IK opcodes are host actions with the ordinary action control shape.
+      // Typed host actions share the ordinary action control shape.
       // The ABI 2 VM owns the budget and edges. The visited PC selects the
       // exact validated operation in the host instead of widening the ABI.
-      const hostAction = instruction?.type === 'setIKTarget' || instruction?.type === 'clearIKTarget' || instruction?.type === 'setParameter'
+      const hostAction = instruction?.type === 'setIKTarget' || instruction?.type === 'clearIKTarget'
+        || instruction?.type === 'setParameter' || instruction?.type === 'finishGame'
       words.setInt32(offset, validOpcode ? (hostAction ? GAME_BEHAVIOR_OPCODES.toggleSwitch : expected) : InvalidWord, true)
       words.setInt32(offset + 4, optionalAddress(branch ? instruction.ifFalse : instruction?.next), true)
       words.setInt32(offset + 8, branch ? optionalAddress(instruction.ifTrue) : InvalidWord, true)

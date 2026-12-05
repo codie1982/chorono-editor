@@ -30,6 +30,7 @@ try {
   const zip = await (baseline ? makeWebGameBaselineFixture : makeWebGameFixture)(runtime, wasm)
   const files = unzipSync(zip)
   const menuFiles = baseline ? undefined : unzipSync(await makeWebGameFixture(runtime, wasm, true))
+  const flowFiles = baseline ? undefined : unzipSync(await makeWebGameFixture(runtime, wasm, 'flow'))
   await mkdir(output, { recursive: true })
   const directory = baseline ? await mkdtemp(join(output, 'g1-sprite-baseline-')) : join(output, 'web')
   await mkdir(directory, { recursive: true })
@@ -40,8 +41,8 @@ try {
     'manifest.json': 'application/json', 'behavior.wasm': 'application/wasm' }
   server = createServer((request, response) => {
     if (request.url === '/favicon.ico') { response.writeHead(204).end(); return }
-    const source = request.url?.startsWith('/demo/menu/') ? menuFiles : files
-    const key = request.url?.replace(/^\/demo\/(?:nested|menu)\//, '') || 'index.html'
+    const source = request.url?.startsWith('/demo/flow/') ? flowFiles : request.url?.startsWith('/demo/menu/') ? menuFiles : files
+    const key = request.url?.replace(/^\/demo\/(?:nested|menu|flow)\//, '') || 'index.html'
     if (!source || !Object.hasOwn(contentTypes, key)) { response.writeHead(404).end(); return }
     response.writeHead(200, { 'Content-Type': contentTypes[key], 'Content-Length': source[key].length }).end(source[key])
   })
@@ -62,6 +63,7 @@ try {
     await verifyValleyGate(browser, page, url, errors)
     await verifyInvalidBehaviorResources(browser, url, files)
     await verifyAuthoredMainMenu(browser, new URL('../menu/', url).href)
+    await verifyGameFlow(browser, new URL('../flow/', url).href)
   }
 } finally {
   await browser?.close()
@@ -121,20 +123,7 @@ async function verifyAuthoredMainMenu(browser, url) {
 
     await page.reload()
     await status('Continue is available.')
-    await page.evaluate(() => new Promise((resolve, reject) => {
-      const request = indexedDB.open('chorono-game-checkpoints-v1', 1)
-      request.onerror = () => reject(request.error)
-      request.onsuccess = () => {
-        const db = request.result
-        const tx = db.transaction('slots', 'readwrite')
-        const slots = tx.objectStore('slots')
-        const key = 'player:main-menu-smoke:main-menu-smoke:main'
-        const entry = slots.get(key)
-        entry.onsuccess = () => slots.put({ ...entry.result, current: { ...entry.result.current, payload: '{}' } }, key)
-        tx.oncomplete = () => { db.close(); resolve() }
-        tx.onabort = () => { db.close(); reject(tx.error) }
-      }
-    }))
+    await damageCheckpoint(page, 'player:main-menu-smoke:main-menu-smoke:main')
     await resume.click()
     await status('The saved game is damaged.')
     assert.equal(await resume.isDisabled(), true)
@@ -151,6 +140,109 @@ async function verifyAuthoredMainMenu(browser, url) {
     await mobile.getByRole('status').filter({ hasText: 'Courtyard' }).waitFor()
   } finally { await mobile.close() }
   console.log('Authored Main Menu: shared 2D artwork, keyboard Start and Continue, checkpoint spawn, changed-after-load rejection, and 9:16 touch passed.')
+}
+
+/** Damage only the copied smoke slot's head, leaving the backup bytes intact. */
+async function damageCheckpoint(page, key) {
+  await page.evaluate(key => new Promise((resolve, reject) => {
+    const request = indexedDB.open('chorono-game-checkpoints-v1', 1)
+    request.onerror = () => reject(request.error)
+    request.onsuccess = () => {
+      const db = request.result
+      const tx = db.transaction('slots', 'readwrite')
+      const slots = tx.objectStore('slots')
+      const entry = slots.get(key)
+      entry.onsuccess = () => slots.put({ ...entry.result, current: { ...entry.result.current, payload: '{}' } }, key)
+      tx.oncomplete = () => { db.close(); resolve() }
+      tx.onabort = () => { db.close(); reject(tx.error) }
+    }
+  }), key)
+}
+
+/** Run the authored Loading, explicit spawn and terminal Result in Chromium.
+ * Leave Slot 1 empty and promote Slot 2's previous generation after damage. */
+async function verifyGameFlow(browser, url) {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } })
+  const errors = []
+  page.on('pageerror', error => errors.push(error.message))
+  const status = text => page.getByRole('status').filter({ hasText: text }).waitFor()
+  const button = name => page.getByRole('button', { name, exact: true })
+  const viewport = page.getByLabel('Game viewport')
+  const slots = page.getByRole('combobox', { name: 'Checkpoint slot' })
+  try {
+    await page.goto(url)
+    await status('No saved game.')
+    await button('Start Game').focus()
+    await page.keyboard.press('Tab')
+    assert.equal(await slots.evaluate(element => document.activeElement === element), true, 'The checkpoint picker is reachable from the authored menu.')
+    await slots.selectOption('slot-2')
+    await status('No saved game.')
+    await page.evaluate(() => {
+      const canvas = document.querySelector('#viewport')
+      const seen = [canvas.dataset.gameUiScreen]
+      window.gameFlowSmoke = { seen, cancelled: false }
+      new MutationObserver(() => {
+        const screen = canvas.dataset.gameUiScreen
+        if (seen.at(-1) !== screen) seen.push(screen)
+        if (screen !== 'loading' || window.gameFlowSmoke.cancelled) return
+        const cancel = document.querySelector('[data-game-ui-action="cancelLoad"]:enabled')
+        if (!cancel) throw new Error('The authored Loading action is not enabled.')
+        window.gameFlowSmoke.cancelled = true
+        cancel.click()
+      }).observe(canvas, { attributes: true, attributeFilter: ['data-game-ui-screen'] })
+    })
+    await button('Start Game').click()
+    await page.waitForFunction(() => window.gameFlowSmoke.cancelled && document.querySelector('#viewport').dataset.gameUiScreen === 'main-menu')
+    assert.equal(await viewport.getAttribute('data-game-tick'), null)
+    await button('Start Game').click()
+    await status('Courtyard')
+    const atSelectedSpawn = async () => page.waitForFunction(canvas => canvas.dataset.gamePlayerX === '40' && canvas.dataset.gamePlayerY === '48',
+      await viewport.elementHandle())
+    await atSelectedSpawn()
+    await button('Save checkpoint').click()
+    await status('Checkpoint saved.')
+    await viewport.focus()
+    await page.keyboard.press('e')
+    await page.keyboard.down('d')
+    await page.waitForTimeout(600)
+    await page.keyboard.up('d')
+    await page.keyboard.press('e')
+    await status('Bridge')
+    await button('Save checkpoint').click()
+    await status('Checkpoint saved.')
+    assert.equal(await page.evaluate(() => window.gameFlowSmoke.seen.filter(screen => screen === 'loading').length >= 3), true)
+    await viewport.focus()
+    await page.keyboard.press('e')
+    await status('Game completed.')
+    await page.getByRole('dialog', { name: 'Result' }).waitFor()
+    const tick = await viewport.getAttribute('data-game-tick')
+    await page.waitForTimeout(80)
+    assert.equal(await viewport.getAttribute('data-game-tick'), tick)
+    await page.screenshot({ path: join(output, 'web-game-flow-result.png') })
+    await button('Retry').click()
+    await status('Courtyard')
+    await atSelectedSpawn()
+
+    await page.reload()
+    await status('No saved game.')
+    assert.equal(await slots.inputValue(), 'main')
+    assert.equal(await button('Continue').isDisabled(), true)
+    await slots.selectOption('slot-2')
+    await status('Continue is available.')
+    await damageCheckpoint(page, 'player:flow-smoke:flow-smoke:slot-2')
+    await button('Continue').click()
+    await button('Recover Previous').waitFor()
+    assert.equal(await button('Continue').isDisabled(), true)
+    assert.equal(await viewport.getAttribute('data-game-tick'), null)
+    await page.screenshot({ path: join(output, 'web-game-flow-recover.png') })
+    await button('Recover Previous').click()
+    await status('Previous checkpoint recovered.')
+    await button('Continue').click()
+    await status('Courtyard')
+    await atSelectedSpawn()
+    assert.deepEqual(errors, [])
+  } finally { await page.close() }
+  console.log('Game Flow: authored Loading and Cancel, chosen entry spawn, terminal Result and Retry, independent slots and verified previous-generation restore passed.')
 }
 
 /** Prove bad payloads stop at startup, before the first tick or controller input. */

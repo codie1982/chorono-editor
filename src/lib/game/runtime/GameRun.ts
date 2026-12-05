@@ -1,6 +1,6 @@
 import type { GameCheckpointSnapshot } from '../save/checkpoint'
 import type { GameBehaviorExecutable } from '../behavior/engine'
-import type { GameBehaviorFlowRequest } from '../behavior'
+import type { GameBehaviorFlowRequest, GameLevelRequest, GameOutcome } from '../behavior'
 import type { GameInputMap } from '../input/gameInputMap'
 import { resolveGameLaunch } from '../setup/gameLaunch'
 import { gameSettingsFor } from '../setup/gameSettings'
@@ -45,6 +45,8 @@ export interface GameRunPorts {
   report(message: string): void
   /** Optional committed gameplay capture. The host owns recording retention. */
   recordInput?(record: GameActionTick, globalTick: number, levelId: string): void
+  /** Hold a level request at its committed tick so the host can present Loading. */
+  readonly deferLevelTransition?: boolean
 }
 
 interface World {
@@ -65,6 +67,8 @@ export class GameRun {
   private readonly inputMap?: GameInputMap
   private readonly cameraDesign: GameCameraDesign
   private disposed = false
+  private transitionRequest?: GameLevelRequest
+  private result?: GameOutcome
 
   constructor(private readonly project: GameProjectSourceV1, private readonly gameId: string,
     private readonly ports: GameRunPorts) {
@@ -81,7 +85,9 @@ export class GameRun {
 
   get frame(): GameFrame | undefined { return this.world?.session.frame }
   get input(): GameInput | undefined { return this.world?.session.input }
-  get canCheckpoint(): boolean { return !!this.world?.spawnId }
+  get canCheckpoint(): boolean { return !!this.world?.spawnId && !this.transitionRequest && !this.result }
+  get pendingLevel(): GameLevelRequest | undefined { return this.transitionRequest }
+  get outcome(): GameOutcome | undefined { return this.result }
 
   /** Prepare a paused entry or a checkpoint already validated by storage.
    * Failed admission leaves the runner ready for another load. */
@@ -96,14 +102,27 @@ export class GameRun {
       this.open({ session, levelId, spawnId, consumed: new Set(consumed), elapsedTicks: tick })
       return
     }
-    const { level } = resolveGameLaunch(this.project, { gameId: this.gameId })
-    const { session, spawnId } = createGameLevelEntrySession(this.project, level.id, this.ports.behavior, this.inputMap, this.cameraDesign)
+    this.openEntry()
+  }
+
+  /** Stage a fresh entry while retaining the terminal world until admission. */
+  retry(): void {
+    if (!this.result) throw new Error('Retry is available after the Game finishes.')
+    this.openEntry()
+    this.result = undefined
+  }
+
+  /** Admit the authored starting level and spawn for Start and Retry. */
+  private openEntry(): void {
+    const { level, spawnId: targetSpawn } = resolveGameLaunch(this.project, { gameId: this.gameId })
+    const { session, spawnId } = createGameLevelEntrySession(this.project, level.id, this.ports.behavior, this.inputMap, this.cameraDesign, targetSpawn)
     this.open({ session, levelId: level.id, spawnId, consumed: new Set(), elapsedTicks: 0 })
   }
 
   /** Resume a loaded world. Browser hosts call this from the start gesture. */
   resume(): void {
     this.requireState('resume', 'paused')
+    if (this.result) throw new Error('Retry the finished Game before resuming.')
     const world = this.world!
     const { session, audio } = world
     session.play()
@@ -122,6 +141,7 @@ export class GameRun {
   /** Route a user or authored Game Flow action while this run owns a live
    * world. Resume releases stale input before activating any pending level. */
   requestFlowAction(action: GameFlowTransportAction): boolean {
+    if (this.result || this.transitionRequest) return false
     return dispatchGameFlowTransport(action, this.state, {
       pause: () => this.pause(),
       resume: () => {
@@ -134,22 +154,23 @@ export class GameRun {
   /** Advance and present one complete tick at a paused world boundary. */
   step(): void {
     this.requireState('step', 'paused')
+    if (this.result || this.transitionRequest) return
     const world = this.world!
     this.present(world, world.session.step(), false)
   }
 
-  /** Consume nonnegative elapsed wall milliseconds. Return the graph's
-   * committed request only when the run entered authored Pause this frame. */
+  /** Consume nonnegative elapsed wall milliseconds and return a committed
+   * Pause or Finish request at most once. Pending transitions hold the tick. */
   advance(delta: number): GameBehaviorFlowRequest | undefined {
     const world = this.world
-    if (!world || world.session.isPaused) return
+    if (!world || world.session.isPaused || this.transitionRequest || this.result) return
     return this.present(world, world.session.advance(delta), true)
   }
 
   /** Capture committed progress. The named spawn supplies the restore position. */
   checkpoint(): GameCheckpointSnapshot | undefined {
     const world = this.world
-    if (!world?.spawnId) return
+    if (!world?.spawnId || !this.canCheckpoint) return
     const { session, levelId, spawnId, elapsedTicks } = world
     return {
       version: 1, gameId: this.gameId, levelId, spawnId, tick: elapsedTicks + session.frame.tick,
@@ -160,6 +181,8 @@ export class GameRun {
 
   /** Release exactly one loaded world, then accept another load on this run. */
   stop(): void {
+    this.transitionRequest = undefined
+    this.result = undefined
     const world = this.world
     if (!world) return
     this.world = undefined
@@ -173,8 +196,8 @@ export class GameRun {
     this.stop()
   }
 
-  /** Publish events once, then resolve Pause before considering a same-tick
-   * level request. Step consumes Flow while remaining in debugger transport. */
+  /** Publish events once, then resolve Game Flow before a same-tick level request.
+   * An explicit Finish supersedes a queued exit and freezes the terminal tick. */
   private present(world: World, frame: GameFrame, playing: boolean): GameBehaviorFlowRequest | undefined {
     const { session, audio } = world
     for (const event of frame.behaviorEvents) {
@@ -186,7 +209,16 @@ export class GameRun {
     }
     if (this.world !== world) return
     const flow = session.takeFlowRequest()
-    if (playing && flow?.tick === frame.tick && this.requestFlowAction(flow.action)) return flow
+    if (flow?.tick === frame.tick) {
+      if (flow.action === 'finish') {
+        this.result = flow.outcome
+        session.takeLevelRequest()
+        session.pause()
+        this.ports.renderer.draw(session.frame)
+        return flow
+      }
+      if (playing && this.requestFlowAction(flow.action)) return flow
+    }
     this.transition(world)
     if (this.world) this.ports.renderer.draw(this.world.session.frame)
   }
@@ -194,21 +226,41 @@ export class GameRun {
   /** Admit the queued level, if any. Flow Pause keeps this request in the
    * old world until explicit Resume, which drains it before another tick. */
   private transition(world: World): void {
+    const request = world.session.takeLevelRequest()
+    if (!request) return
+    this.transitionRequest = request
+    if (this.ports.deferLevelTransition) world.session.input.clear('Preparing next level')
+    else this.completeLevelTransition()
+  }
+
+  /** Admit one pending destination. A failed candidate retains the previous
+   * world, which resumes from its last committed tick on the next advance. */
+  completeLevelTransition(): boolean {
+    const world = this.world
+    const request = this.transitionRequest
+    if (!world || !request) return false
+    this.transitionRequest = undefined
     const { session } = world
     const frame = session.frame
-    const request = session.takeLevelRequest()
-    if (request) {
-      try {
-        const consumed = this.consumedFor(world)
-        const candidate = createGameLevelSession(this.project, request.levelId, {
-          spawnId: request.spawnId, health: frame.health, consumed: Array.from(consumed),
-        }, this.ports.behavior, this.inputMap, this.cameraDesign)
-        this.open({
-          session: candidate, levelId: request.levelId, spawnId: request.spawnId,
-          elapsedTicks: world.elapsedTicks + frame.tick, consumed,
-        }, !session.isPaused)
-      } catch (error) { this.ports.report(`Could not enter the next level. ${String(error)}`) }
+    try {
+      const consumed = this.consumedFor(world)
+      const candidate = createGameLevelSession(this.project, request.levelId, {
+        spawnId: request.spawnId, health: frame.health, consumed: Array.from(consumed),
+      }, this.ports.behavior, this.inputMap, this.cameraDesign)
+      this.open({ session: candidate, levelId: request.levelId, spawnId: request.spawnId,
+        elapsedTicks: world.elapsedTicks + frame.tick, consumed }, !session.isPaused)
+      return true
+    } catch (error) {
+      this.ports.report(`Could not enter the next level. ${String(error)}`)
+      return false
     }
+  }
+
+  /** Discard a pending destination before admission while keeping this world. */
+  cancelLevelTransition(): void {
+    if (!this.transitionRequest) return
+    this.transitionRequest = undefined
+    this.input?.clear('Level loading cancelled')
   }
 
   /** Carry forward distinct consumed entity IDs in first-consumption order. */

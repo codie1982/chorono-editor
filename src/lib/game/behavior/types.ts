@@ -8,6 +8,7 @@ export type GameParameterPort = { readonly type: 'number'; readonly unit: string
   | { readonly type: 'boolean' | 'option' | 'actor' }
 
 export type GameBehaviorEntry = 'interact' | 'enter' | 'exit' | 'doorOpened' | 'doorClosed' | 'overlap'
+export type GameOutcome = 'won' | 'lost'
 
 type Branch = { readonly ifTrue: string; readonly ifFalse?: string }
 type Action = { readonly next?: string }
@@ -35,6 +36,7 @@ export type GameBehaviorNode = GameBehaviorNodeV1 | { readonly id: string } & (
   | { readonly type: 'branchCondition'; readonly mode: 'true' | 'rising'; readonly ifTrue?: string; readonly ifFalse?: string }
   | ({ readonly type: 'moveHinge'; readonly mode: 'openOnce' | 'toggle'; readonly durationTicks: number } & Action)
   | ({ readonly type: 'pauseGame' } & Action)
+  | ({ readonly type: 'finishGame'; readonly outcome: GameOutcome } & Action)
   | ({ readonly type: 'setIKTarget'; readonly actorId?: string; readonly chainId?: string; readonly target?: GameIKTarget } & Action)
   | ({ readonly type: 'clearIKTarget'; readonly actorId?: string; readonly chainId?: string } & Action)
   | ({ readonly type: 'setParameter'; readonly parameterId: string; readonly value: GameParameterValue; readonly port?: GameParameterPort } & Action)
@@ -113,13 +115,12 @@ export interface GameLevelRequest {
 
 /** One authored transport request from a successful invocation. The world
  * exposes the first request at its committed tick for the host to consume. */
-export interface GameBehaviorFlowRequest {
-  readonly action: 'pause'
+export type GameBehaviorFlowRequest = {
   readonly tick: number
   readonly entityId: string
   readonly graphId: string
   readonly nodeId: string
-}
+} & ({ readonly action: 'pause' } | { readonly action: 'finish'; readonly outcome: GameOutcome })
 
 export type GameBehaviorEvent = { readonly tick: number; readonly entityId: string } & (
   | { readonly kind: 'parameter'; readonly parameterId: string; readonly value: GameParameterValue }

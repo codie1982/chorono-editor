@@ -4,8 +4,9 @@ import type { EntityDefinition } from '../types'
 import { assertGameProject } from '../validation'
 import {
   createGameUiScreen, createGameUiScreenElement, createGameUiScreenVisualButton, describeGameHudScreenIssue,
-  describeGameMainMenuScreenIssue, describeGamePauseScreenIssue, gameUiScreenActionEnabled, gameUiScreenActionsForRole,
-  gameUiScreenButtonLabel, resolveGameMainMenuScreenForRun, resolveGamePauseScreenForRun, resolveGameUiScreenButtons,
+  describeGameMainMenuScreenIssue, describeGamePauseScreenIssue, describeGameResultScreenIssue, gameUiScreenActionEnabled, gameUiScreenActionsForRole,
+  gameUiScreenButtonLabel, resolveGameLoadingScreenForRun, resolveGameMainMenuScreenForRun, resolveGamePauseScreenForRun,
+  resolveGameResultScreenForRun, resolveGameUiScreenButtons,
   resolveGameUiScreenVisualLink,
   type GameUiScreenButton,
 } from './index'
@@ -66,6 +67,24 @@ describe('UI Screen Button authoring and admission', () => {
     expect(describeGameHudScreenIssue('hud', [{ ...valid, id: 'hud', role: 'hud' }], new Map()))
       .toContain('action resume is unavailable')
   })
+})
+
+it('allows cancellation during Loading and requires Result to offer a visible exit', () => {
+  const sources = new Map()
+  const loading = { ...createGameUiScreen('loading', 'Loading', 'loading'), elements: [
+    { ...createGameUiScreenElement('cancel', 'button'), action: 'cancelLoad' as const },
+  ] }
+  const result = createGameUiScreen('result', 'Result', 'result')
+  expect(resolveGameLoadingScreenForRun(loading.id, [loading], sources)).toBe(loading)
+  expect(gameUiScreenActionEnabled('cancelLoad', { busy: true, canCancelLoad: true })).toBe(true)
+  expect(gameUiScreenActionEnabled('cancelLoad', { busy: true })).toBe(false)
+  expect(gameUiScreenActionEnabled('retryGame', { busy: true })).toBe(false)
+  expect(describeGameResultScreenIssue(result.id, [result], sources)).toContain('Add a visible Retry or Main Menu button')
+  for (const action of ['retryGame', 'mainMenu'] as const) {
+    const withExit = { ...result, elements: [{ ...createGameUiScreenElement('exit', 'button'), action }] }
+    expect(resolveGameResultScreenForRun(result.id, [withExit], sources)).toBe(withExit)
+    expect(() => assertGameProject({ ...createEmptyGameProject(), uiScreens: [loading, withExit] })).not.toThrow()
+  }
 })
 
 it('round trips separate menu actions with shared 2D artwork and checks launch and checkpoint availability', () => {
