@@ -10,7 +10,7 @@ import { useInactiveSurface } from '@/components/ui/useInactiveSurface'
 import type { PanelRegistry } from '@/components/dock/registry'
 import { useDockLayout } from '@/components/dock/useDockLayout'
 import { createMaterialPair, createModelPanelLayout, findMaterialPair, migrateMaterialDock, modelPanelOrder,
-  MATERIAL_PREVIEW_RATIO, MODEL_PANEL_STORAGE_KEY, REQUIRED_MATERIAL_PANELS, REQUIRED_MODEL_PANELS, type ModelAnimationLayout, type ModelDockLayout } from './modelPanelLayout'
+  MATERIAL_PREVIEW_RATIO, MODEL_PANEL_STORAGE_KEY, MODEL_WIRE_PANEL, REQUIRED_MATERIAL_PANELS, REQUIRED_MODEL_PANELS, type ModelAnimationLayout, type ModelDockLayout } from './modelPanelLayout'
 import type { ModelPanelRequest } from './ModelDesktopWorkspaceMenus'
 import styles from '../ItemDetailWorkspace.module.css'
 
@@ -77,7 +77,7 @@ export function ModelPanelDock({ registry, focused, layout, animationLayout = 't
   /** Restore a missing panel or activate its existing dock tab and compact view. */
   const { dispatchRestorePanel, dispatchDrop } = dock
   const showPanel = useCallback((id: string) => {
-    const neighbor = id === 'texture-image' ? 'atlas' : id === 'properties' || id === 'timeline' || id === 'curve-editor' ? 'viewport' : 'explorer'
+    const neighbor = id === MODEL_WIRE_PANEL ? 'properties' : id === 'texture-image' ? 'atlas' : id === 'properties' || id === 'timeline' || id === 'curve-editor' ? 'viewport' : 'explorer'
     dispatchRestorePanel(id, neighbor)
     setCompactPanel(id)
   }, [dispatchRestorePanel])

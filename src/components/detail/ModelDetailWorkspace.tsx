@@ -124,7 +124,10 @@ import { useModelClipEditor } from './useModelClipEditor'
 import { ModelContentTimeline, type ModelAnimationView } from './ModelContentTimeline'
 import { ModelPanelDock } from './model3d/ModelPanelDock'
 import { ModelEditingToolbar, ModelToolbox } from './model3d/ModelEditingToolbar'
-import { MODELING_TOOLBOX_PANEL, MODEL_ANIMATION_LAYOUTS, readModelAnimationLayout, type ModelAnimationLayout } from './model3d/modelPanelLayout'
+import { MODELING_TOOLBOX_PANEL, MODEL_WIRE_PANEL, MODEL_ANIMATION_LAYOUTS, readModelAnimationLayout, type ModelAnimationLayout } from './model3d/modelPanelLayout'
+import { ModelWireFieldContext } from './model3d/ModelWireFieldContext'
+import { ModelWirePanel } from './model3d/ModelWirePanel'
+import { useModelWireEditor } from './model3d/useModelWireEditor'
 import { ModelMeshInspectorTabs, type ModelMeshInspectorTab } from './model3d/ModelMeshInspectorTabs'
 import { ModelEditPolyPanel } from './model3d/ModelEditPolyPanel'
 import { modelingToolSections, type FaceMaterialAction } from './model3d/modelingToolSections'
@@ -1992,6 +1995,11 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     setPanelRequest({ workspace: next, panel, animationView })
   }
   const activePanelRequest = panelRequest?.workspace === workspace ? panelRequest : undefined
+  const wires = useModelWireEditor(content, draft, {
+    disabled: menuBlocked || manualRigPending || !!model.crossfade,
+    onOpen: () => openPanel('modeling', MODEL_WIRE_PANEL),
+    pause: pauseModel,
+  })
   const contextMaterialSlot = workspace === 'modeling' && meshMenuTarget
     ? resolveModelMaterialSlot(inspectorData, meshMenuTarget,
       selection && modelSelectionKey(meshMenuTarget) === modelSelectionKey(selection) ? activeSlot?.id : undefined,
@@ -2327,6 +2335,10 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
         onPaths={() => setMotionPaths(value => !value)} onGhost={() => setMotionGhost(value => !value)} />}
       {workspace === 'simulation' && <ModelSimulationTransport model={model} runtime={simulation} />}
     </div> },
+    { id: MODEL_WIRE_PANEL, title: 'Wire Parameters', render: () => <div className={styles.modelPanelScroll}>
+      <ModelWirePanel key={wires.request.revision} data={wires.data} targetHint={wires.request.target}
+        disabled={wires.disabled} unavailableTargets={wires.unavailableTargets} onSave={wires.save} onRemove={wires.remove} />
+    </div> },
     { id: 'properties', title: workspace === 'render' ? 'Properties' : workspace === 'material' ? 'Node Properties' : 'Inspector', render: () => {
       if (workspace === 'render') return <ModelAnimationKeyProvider value={keyActions}>
         <ModelRenderPanel data={data} resource={primary} lookup={lookup} onChange={change} disabled={stale}
@@ -2367,7 +2379,8 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
         && selections.length === 1 && !instance?.frozen && !instance?.nodes[selectedNode.id]?.frozen
       const meshInspector = workspace === 'modeling' && (!!selectedPrimitive || !!importedUvAvailable)
       const previewActive = extrusion.active || polyTools.active || modifierTool.active || !!importedUvMapPreview
-      const controls = <ModelAnimationKeyProvider value={keyActions}><fieldset disabled={stale || creationOwner !== undefined} className="flex flex-col gap-3 min-w-0">
+      const controls = <ModelWireFieldContext.Provider value={wires}>
+        <ModelAnimationKeyProvider value={keyActions}><fieldset disabled={stale || creationOwner !== undefined} className="flex flex-col gap-3 min-w-0">
           {workspace === 'modeling' && selectedPrimitive && propertiesTab === 'modifiers' ? <>
             <ModelModifierStackPanel key={selectedPrimitive.id} data={data} object={selectedPrimitive} selection={editSelection} tool={modifierTool}
               onUvGizmoChange={setNativeUvGizmo} onMeshMode={mode => {
@@ -2419,7 +2432,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
             <ModelScenePlacementInspector data={data} onChange={change} />
           </details>}
           </>}
-      </fieldset></ModelAnimationKeyProvider>
+      </fieldset></ModelAnimationKeyProvider></ModelWireFieldContext.Provider>
       return <div className={styles.modelPanelScroll}>
         {renderTaskInspector ? renderTaskInspector() : <>
           {workspace === 'modeling' ? <header className={styles.modelInspectorTarget}>
@@ -2489,7 +2502,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
       }
     }}
     focus={focused} onFocusChange={setFocused} onEscape={() => { if (manualRig.draft || manualRig.picking || manualRig.restPending) { manualRig.cancel(); return true } if (loopTool.draft) { loopTool.cancel(); return true } if (modifierTool.active) { modifierTool.cancel(); return true } if (extrusion.active) { extrusion.cancel(); return true } if (polyTools.active) { polyTools.cancel(); return true } if (!editSelection) return false; setEditSelection(null); return true }} onClose={onClose}>
-    {desktop && <ModelDesktopWorkspaceMenus open={openPanel} editMesh={() => {
+    {desktop && <ModelDesktopWorkspaceMenus open={openPanel} openWires={wires.open} editMesh={() => {
       enterMeshEdit(selectedPrimitive, selections.length)
       openPanel('modeling', 'properties')
     }} inspectModifiers={inspectModifiers} addModifier={type => {

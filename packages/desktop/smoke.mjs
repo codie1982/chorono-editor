@@ -1131,6 +1131,122 @@ export async function finishNumericPrimitive(page) {
   }
 }
 
+/** Verify scene-owned Wire authoring through both inspector and Graph Editors. */
+async function exerciseSceneWire(application, page, profile, screenshot) {
+  await resizeWindow(application, page, 1600, 1000)
+  const mode = page.getByRole('navigation', { name: 'Editor mode', exact: true })
+    .getByRole('button', { name: '3D Modeling & Animation', exact: true })
+  await mode.click()
+  const name = 'Scene Wire'
+  await createNamedScene(page, name)
+  const scene = page.getByRole('list', { name: 'Project 3D scenes' }).getByRole('button', { name, exact: true })
+  const properties = page.getByRole('region', { name: 'Primitive properties', exact: true })
+  const position = axis => properties.getByRole('textbox', { name: new RegExp(`^position ${axis} `) })
+  const light = page.getByRole('region', { name: 'light properties' })
+  const intensity = light.getByRole('textbox', { name: 'Intensity', exact: true })
+  const viewport = page.getByRole('region', { name: '3D viewport 1', exact: true })
+  const explorer = page.getByRole('tree', { name: '3D Scene Explorer', exact: true })
+  const pick = object => explorer.getByRole('treeitem', { name: object, exact: true }).click()
+  const inspector = () => page.getByRole('tab', { name: 'Inspector', exact: true }).click()
+  const panel = page.getByRole('region', { name: '3D Wire Parameters', exact: true })
+  const command = name => panel.getByRole('button', { name, exact: true })
+  const field = name => panel.getByRole('textbox', { name, exact: true })
+  const menu = () => chooseCommand(page, 'Graph Editors', 'Wire Parameters')
+  const endpoint = (side, type) => panel.getByRole('combobox', { name: `Wire ${side} ${type}`, exact: true })
+  const setEndpoint = async (side, object, channel) => {
+    await endpoint(side, 'object').selectOption({ label: object })
+    await endpoint(side, 'channel').selectOption({ label: channel })
+  }
+  const expectNumber = async (field, value, disabled) => {
+    const input = await field.elementHandle()
+    assert.ok(input)
+    try {
+      await page.waitForFunction(({ input, value, disabled }) => input.isConnected && Number(input.value) === value
+        && input.disabled === disabled, { input, value, disabled })
+    } finally { await input.dispose() }
+  }
+
+  await chooseCommand(page, 'Create', 'Box')
+  await finishNumericPrimitive(page)
+  await enterNumber(position('X'), 200)
+  await chooseCommand(page, 'Create', 'Sphere')
+  await finishNumericPrimitive(page)
+  await viewport.getByRole('button', { name: 'Add 3D object', exact: true }).click()
+  await page.getByRole('button', { name: 'Add light', exact: true }).click()
+  await page.getByRole('button', { name: /^point$/i }).click()
+  const originalIntensity = Number(await intensity.inputValue())
+  assert.ok(Number.isFinite(originalIntensity))
+
+  await pick('Sphere')
+  await properties.getByRole('button', { name: 'Wire Parameter for position Y', exact: true }).click()
+  const sphereY = await endpoint('target', 'channel').inputValue()
+  assert.match(sphereY, /^model3d\.modeling\.objectsById\..+\.position\.y$/)
+  await setEndpoint('source', 'Box', 'Position X · m')
+  const boxX = await endpoint('source', 'channel').inputValue()
+  await enterNumber(field('Multiplier'), 3)
+  await enterNumber(field('Offset (m)'), 1)
+  await command('Add wire').click()
+  await panel.getByRole('status').filter({ hasText: 'Wire added.' }).waitFor()
+
+  await inspector()
+  await expectNumber(position('Y'), 700, true)
+  await page.getByRole('button', { name: 'Undo', exact: true }).click()
+  await expectNumber(position('Y'), 0, false)
+  await page.getByRole('button', { name: 'Redo', exact: true }).click()
+  await expectNumber(position('Y'), 700, true)
+
+  await menu()
+  await setEndpoint('source', 'Sphere', 'Position Y · m')
+  await setEndpoint('target', 'Point Light', 'Intensity')
+  const lightIntensity = await endpoint('target', 'channel').inputValue()
+  await enterNumber(field('Multiplier'), 2)
+  await command('Add wire').click()
+  await panel.getByRole('status').filter({ hasText: 'Wire added.' }).waitFor()
+  if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-scene-wire.png'), animations: 'disabled' })
+
+  await inspector()
+  await pick('Point Light')
+  await expectNumber(intensity, 14, true)
+  await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
+  const path = join(profile, 'scene-wire.chorono.json')
+  const document = await saveProject(application, page, path)
+  const saved = document.projectModelScenes.find(record => record.name === name)
+  assert.ok(saved)
+  const model = saved.model3d
+  assert.equal(model.modeling.objects.find(object => object.name === 'Box').position.x, 2)
+  assert.equal(model.modeling.objects.find(object => object.name === 'Sphere').position.y, 0)
+  assert.equal(model.sceneObjects.objects.find(object => object.name === 'Point Light').intensity, originalIntensity)
+  assert.deepEqual(model.wires.connections.map(({ id, ...wire }) => wire), [
+    { source: boxX, target: sphereY, multiplier: 3, offset: 1, enabled: true },
+    { source: sphereY, target: lightIntensity, multiplier: 2, offset: 0, enabled: true },
+  ])
+
+  const [picker] = await Promise.all([page.waitForEvent('filechooser'), chooseCommand(page, 'File', 'Open Scene JSON…')])
+  await picker.setFiles(path)
+  await page.getByText(`Loaded scene from ${basename(path)}`, { exact: true }).waitFor()
+  await mode.click()
+  await scene.click()
+  await pick('Point Light')
+  await inspector()
+  await expectNumber(intensity, 14, true)
+
+  await menu()
+  const lightWire = panel.getByRole('button', { name: 'Edit wire from Sphere · Position Y to Point Light · Intensity', exact: true })
+  await lightWire.click()
+  await panel.getByRole('checkbox', { name: 'Enable wire', exact: true }).uncheck()
+  await command('Save wire').click()
+  await panel.getByRole('status').filter({ hasText: 'Wire updated.' }).waitFor()
+  await inspector()
+  await expectNumber(intensity, originalIntensity, false)
+  await menu()
+  await lightWire.click()
+  await command('Remove wire').click()
+  await lightWire.waitFor({ state: 'hidden' })
+  await page.getByRole('button', { name: 'Undo', exact: true }).click()
+  await lightWire.getByText('Disabled', { exact: true }).waitFor()
+  console.log('3D scene Wire: Inspector and graph entry, 2 → 7 → 14, Undo/Redo, portable reopen, disable and remove verified.')
+}
+
 /** Exercise drawing, portable skeleton binding and the independent Rig viewport rail. */
 async function exerciseManualRig(application, page, profile) {
   await resizeWindow(application, page, 1600, 1000)
@@ -8831,6 +8947,10 @@ async function smoke() {
     if (process.argv.includes('--model-creation-menu')) {
       await resizeWindow(application, page, 1440, 900)
       await exerciseModelMenuRender(application, page, profile)
+      return
+    }
+    if (process.argv.includes('--scene-wire')) {
+      await exerciseSceneWire(application, page, profile, process.argv.includes('--screenshot'))
       return
     }
     if (process.argv.includes('--manual-rig')) {

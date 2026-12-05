@@ -395,6 +395,8 @@ navigasyon ve dağıtım v0.9.0 kapsamındadır. v0.6.5 A8,
 AN-F2/F3 kapalıyken Character Package’ın çevrimdışı doğrulanmasını,
 düzenlenebilir kaynağın açılmasını ve bake kare çizimini sınar.
 
+3D sahne kanalları, materyal, modifier ve rig için [3D Wire Parameters planı](plans/3d-wire-parameters-plan.md) ayrı kabul adımları tanımlar.
+
 ### 3.2. İleri compositing ve kamera çözümü sınırları
 
 3D5'te mevcut 2D affine transform'a z eklenmez. Kutulu 3D'nin ayrı

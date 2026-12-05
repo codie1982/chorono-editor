@@ -10,6 +10,7 @@ import { assertTrackValues, isJointQuaternionTarget } from '../../animation/type
 import { assertModelChannelValue, readModelChannelValue } from './modelChannels'
 import { isPrimitiveChannel } from './modelPrimitiveChannels'
 import { modelFaceAddress } from './modelCharacterPath'
+import { modelWireTargetPaths } from '../wiring/modelWireSource'
 
 /** Private stable root; no scene layer IDs enter persisted clip targets. */
 export const MODEL_CONTENT_ROOT = 'content'
@@ -28,6 +29,7 @@ const easingTypes = new Set<string>([...SIMPLE_EASING_TYPES, 'customBezier'])
 export function assertModelContentAnimation(value: ModelContentAnimation, data?: Model3DData): void {
   measureJson(value, { maxBytes: 4 * 1024 ** 2, maxChars: 4 * 1024 ** 2, maxNodes: 100000 })
   if (!value || ![1, 2, 3].includes(value.version) || !Array.isArray(value.clips) || value.clips.length > MAX_MODEL_CLIPS) throw new Error('Invalid or oversized model clips.')
+  const affectedByWire = modelWireTargetPaths(data)
   const allowed = new Set(modelChannels(data))
   const v1 = new Set(Array.from(allowed).filter(path => !isPrimitiveChannel(path) && !path.startsWith('model3d.sceneObjects.') && !path.startsWith('model3d.lighting.')
     && !path.includes('.materials.') && !path.includes('.light.') && !path.includes('.environment.')))
@@ -41,6 +43,9 @@ export function assertModelContentAnimation(value: ModelContentAnimation, data?:
     const targets = new Set<string>()
     for (const track of clip.tracks) {
       const target = parseTrackTarget(track.target)
+      if (target?.entityType === 'layer' && affectedByWire.has(target.propertyPath)) {
+        throw new Error('A 3D Wire cannot target a channel with authored clip keys.')
+      }
       if (!target || target.entityType !== 'layer' || target.entityId !== MODEL_CONTENT_ROOT || !allowed.has(target.propertyPath)
         || value.version === 1 && !v1.has(target.propertyPath)
         || value.version < 3 && (isJointQuaternionTarget(target.propertyPath) || modelFaceAddress(target.propertyPath))

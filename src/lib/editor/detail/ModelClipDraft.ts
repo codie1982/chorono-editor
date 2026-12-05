@@ -15,6 +15,7 @@ import { isJointQuaternionTarget } from '../../animation/typedValues'
 import { modelFaceAddress } from '../../model3d/animation/modelCharacterPath'
 import { parseTrackTarget, remapTrackTarget } from '../../timeline/TrackTargetParser'
 import type { EditorCommand } from '../commands-keyframe'
+import { pruneModelWires } from '../../model3d/wiring/modelWireSource'
 
 /** Owns the projection/conversion boundary for one model detail draft. The main
  * source is borrowed, never copied into the local Timeline. Private targets use
@@ -114,8 +115,8 @@ export class ModelClipDraft {
       }) }
     assertModelContentAnimation(animation, draft.layers[0].model3d)
     if (animation.clips.length && this.owner.model3d!.version === 1 && this.owner.model3d!.animation !== undefined) throw new Error('Existing v1 animation metadata is preserved; convert it explicitly before creating authored clips.')
-    // The draft owns the whole unbound collection, including consumption by Bind Skin.
-    const { rigSkeletons: _previousRigSkeletons, ...previousModel } = this.owner.model3d!
+    // The draft owns both collections, including removal of their last entry.
+    const { rigSkeletons: _previousRigSkeletons, wires: _previousWires, ...previousModel } = this.owner.model3d!
     const model = { ...previousModel, ...draft.layers[0].model3d!,
       ...(draft.layers[0].model3d?.modeling ? { version: draft.layers[0].model3d!.version >= 5 ? draft.layers[0].model3d!.version : 4 as const, ...(animation.clips.length || this.owner.model3d!.animation ? { animation } : {}) }
         : draft.layers[0].model3d?.content ? { version: 3 as const, ...(animation.clips.length || this.owner.model3d!.animation ? { animation } : {}) }
@@ -133,7 +134,18 @@ export class ModelClipDraft {
  */
 export function modelClipCommand(session: ModelClipDraft, label: string, change: (scene: ChronoScene) => ChronoScene): EditorCommand {
   let before: ChronoScene | undefined
-  return { label, execute(scene) { const next = change(scene); session.model(next); before = scene; return next }, undo: scene => before ?? scene }
+  return { label, execute(scene) {
+    const next = change(scene)
+    const previous = scene.layers[0]?.model3d
+    const layer = next.layers[0]
+    // Structural edits may remove a channel while retaining the existing wire list.
+    const source = layer?.model3d
+    const model3d = source && source !== previous && source.wires === previous?.wires ? pruneModelWires(source) : source
+    const normalized = model3d === source ? next : { ...next, layers: [{ ...layer, model3d }, ...next.layers.slice(1)] }
+    session.model(normalized)
+    before = scene
+    return normalized
+  }, undo: scene => before ?? scene }
 }
 
 /** Create and activate a private clip. When passed a prepared import inventory,

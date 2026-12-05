@@ -3,6 +3,7 @@ import { dropPanel, findLeafOfPanel, setSplitRatio } from '@/components/dock/lay
 import type { ModelWorkspace } from './modelWorkspaces'
 
 export const MODELING_TOOLBOX_PANEL = 'modeling-toolbox'
+export const MODEL_WIRE_PANEL = 'wire-parameters'
 export const MODELING_TOOLBOX_EDGES = ['left', 'right', 'bottom'] as const
 export type ModelingToolboxEdge = typeof MODELING_TOOLBOX_EDGES[number]
 
@@ -41,7 +42,7 @@ export function modelPanelOrder(workspace: ModelDockLayout, animationLayout: Mod
     dock.push('timeline')
     if (animationLayout === 'combined') dock.push('curve-editor')
   }
-  if (workspace === 'modeling') dock.push(MODELING_TOOLBOX_PANEL)
+  if (workspace === 'modeling') dock.push(MODEL_WIRE_PANEL, MODELING_TOOLBOX_PANEL)
   return dock
 }
 

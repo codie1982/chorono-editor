@@ -16,6 +16,7 @@ import { isSceneCameraChannel, readSceneCameraChannel, sceneCameraChannelPaths, 
  */
 export { MODEL_CONTENT_PATHS } from './modelBaseChannels'
 import { MODEL_CONTENT_PATHS } from './modelBaseChannels'
+import { modelWireTargetPaths } from '../wiring/modelWireSource'
 
 /** Read an authored channel without migrating old JSON. Legacy cameras omit
  * roll, whose mathematical default is zero degrees. Other missing leaves stay
@@ -129,7 +130,8 @@ export function modelChannelPaths(data?: Model3DData): readonly string[] {
  * inputs or the procedural turntable. Source and renderer use the same list. */
 export function modelChannels(data?: Model3DData): readonly string[] {
   const content: ModelContent | undefined = data?.content
-  const driven = new Set(Object.values(content?.parameters ?? {}).map(p => p.target))
+  const driven = new Set(modelWireTargetPaths(data))
+  for (const parameter of Object.values(content?.parameters ?? {})) driven.add(parameter.target)
   if (content?.turntable.enabled) driven.add('model3d.rotation.y')
   return modelChannelPaths(data).filter(path => {
     if (driven.has(path)) return false

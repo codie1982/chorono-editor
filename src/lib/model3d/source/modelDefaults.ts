@@ -13,6 +13,7 @@ import { assertModelBoxView } from './modelBoxView'
 import { assertModelSimulation } from '../simulation/modelSimulation'
 import { assertModelTextureSets } from '../texture/modelTextureSets'
 import { assertModelRigSkeletons } from '../rig/modelRigSkeletonSource'
+import { assertModelWires } from '../wiring/modelWireSource'
 /** Source box dimensions in composition pixels, independently of GPU surface resolution. */
 export const MAX_MODEL_BOX_SIDE = 4096
 /** Fresh owned source defaults; camera points at the imported framing center. */
@@ -51,6 +52,7 @@ export function validateModel(data: Model3DData): void {
   else if (data.modeling) throw new Error('3D modeling requires source version 4.')
   if (data.shapes) { if (data.version !== 6) throw new Error('Native Shapes require source version 6.'); assertNativeShapes(data.shapes); if (data.shapes.objects.length + (data.modeling?.objects.length ?? 0) > 16 || data.shapes.objects.some(o => data.modeling?.objects.some(p => p.id === o.id))) throw new Error('Native object budget or identity collision.') }
   assertModelTextureSets(data)
+  assertModelWires(data)
   if (data.version < 4 && data.measurement) throw new Error('3D measurement settings require source version 4.')
   if (data.version < 4 && Object.values(data.content?.instances ?? {}).some(instance => instance.calibration))
     throw new Error('3D physical calibration requires source version 4.')

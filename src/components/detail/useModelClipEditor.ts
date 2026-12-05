@@ -11,6 +11,7 @@ import { makeKeyframeLayerSnapshotCmd } from '@/lib/editor/commands-keyframe'
 import { makeUpdateLayerCmd } from '@/lib/editor/commands-layer'
 import { contentTimelineContext } from '@/lib/timeline/authoring/TimelineAuthoringContext'
 import { modelEditBase } from '@/lib/model3d/content/modelEditBase'
+import { pruneModelWires } from '@/lib/model3d/wiring/modelWireSource'
 import { evaluateModelDetailFrame } from '@/lib/model3d/animation/evaluateModelDetailFrame'
 import { modelChannels, readModelChannelValue, sameModelChannelValue } from '@/lib/model3d/animation/modelChannels'
 import { offsetModelPositionKeys } from '@/lib/model3d/animation/offsetModelPositionKeys'
@@ -94,8 +95,13 @@ export function useModelClipEditor(content: ModelClipDraft, draft: EditorStateRe
    * offset to the active clip's existing track and its authored base together.
    */
   const commandForLayer = (next: Layer, base = draft.getCommittedScene()): EditorCommand => {
+    const layer = base.layers[0]
+    if (next.model3d && next.model3d.wires === layer.model3d?.wires) {
+      const model3d = pruneModelWires(next.model3d)
+      if (model3d !== next.model3d) next = { ...next, model3d }
+    }
     content.validateLayer(next, base.assets)
-    const layer = base.layers[0], paths = modelChannels(next.model3d)
+    const paths = modelChannels(next.model3d)
       .filter(path => readModelChannelValue(frame.layer, path) !== undefined && !sameModelChannelValue(readModelChannelValue(next, path), readModelChannelValue(frame.layer, path)))
     const recording = inMotion && autoKey && !!timeline
     const staticLayer = modelEditBase(next, layer, frame.layer, recording)
