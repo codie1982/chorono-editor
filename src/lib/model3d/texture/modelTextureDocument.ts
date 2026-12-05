@@ -4,13 +4,14 @@ import type { Model3DData } from '../types'
 import { modelUvTextureAssetIds } from '../uv/uvTextureAssets'
 import { explicitModelBaseColorImage, modelTextureAssetIds } from './modelTextureSets'
 
-/** Image sources reachable through Base Color assignments and UV links. Image
+/** Image sources reachable through material input assignments and UV links. Image
  * operations sample preview bitmaps so this walk only follows source edges of
  * linked documents. No assets are changed. */
 export function modelTextureDocumentAssetIds(model: Model3DData, assets: readonly Asset[]): Set<string> {
   const index = new Map(assets.map(asset => [asset.id, asset]))
   const linked = modelUvTextureAssetIds(model)
   for (const set of model.textureSets?.sets ?? []) {
+    for (const image of Object.values(set.images)) if (image) linked.add(image)
     const image = explicitModelBaseColorImage(set)
     if (image) linked.add(image)
   }
