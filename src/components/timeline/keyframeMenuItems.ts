@@ -237,8 +237,8 @@ export function buildOutOfRangeSubmenu(
       onSelect: () =>
         onSet(
           which === 'before'
-            ? { before: mode, after }
-            : { before, after: mode },
+            ? { ...current, version: 2, before: mode, after }
+            : { ...current, version: 2, before, after: mode },
         ),
     }))
 

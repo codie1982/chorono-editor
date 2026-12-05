@@ -7,6 +7,7 @@ export const modelWorkspaces = [
   { id: 'modeling', label: 'Modeling', shortcut: '1', helpTopic: 'editor/3d/modeling' },
   { id: 'uv', label: 'UVW Map', shortcut: '2', helpTopic: 'editor/3d/uv' },
   { id: 'material', label: 'Material', shortcut: '4', helpTopic: 'editor/3d/material' },
+  { id: 'rig', label: 'IK / Rig', helpTopic: 'editor/3d/animation' },
   { id: 'animation', label: 'Animation', shortcut: '5', helpTopic: 'editor/3d/animation' },
   { id: 'simulation', label: 'Simulation', helpTopic: 'editor/3d' },
   { id: 'render', label: 'Render', helpTopic: 'editor/3d/render' },

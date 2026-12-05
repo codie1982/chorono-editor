@@ -73,6 +73,7 @@
 .uvAtlasLayout:focus-visible,.section h3:focus-visible { outline:2px solid var(--desktop-focus,#84c1ff); outline-offset:-2px; }
 .uvAtlasLayout > .previewStage { overflow:hidden; }
 .uvAtlasLayout > .previewStage > svg { overflow:visible; }
+.uvAtlasTextureControls { flex:none; max-height:35%; overflow:auto; border-bottom:1px solid var(--desktop-line,#32445d); background:var(--desktop-panel,#111c2c); }
 .uvTextureList { display:grid; gap:4px; margin:4px 0; max-height:232px; overflow:auto; padding:2px; }
 .uvTextureRow { display:flex; flex-wrap:wrap; align-items:center; gap:4px; }
 .uvTextureRow button:first-child { flex:1 1 110px; display:grid; text-align:start; overflow-wrap:anywhere; }
@@ -83,6 +84,17 @@
 .textureResolution { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,112px),1fr)); gap:8px; }
 .texturePreviewDock { display:flex; flex-direction:column; height:100%; min-height:0; min-width:0; }
 .texturePreviewBody { flex:1; min-height:0; min-width:0; }
+.texturePreviewStrip { display:flex; align-items:flex-start; gap:8px; padding:6px 10px; border-bottom:1px solid var(--desktop-line,#32445d); }
+.texturePreviewStrip ul { display:flex; min-width:0; flex:1; gap:6px; margin:0; padding:2px; overflow-x:auto; list-style:none; }
+.texturePreviewStrip > button { white-space:nowrap; }
+.textureThumbnail { display:flex; width:150px; align-items:center; gap:6px; padding:4px; text-align:start; border:1px solid var(--desktop-line,#32445d); border-radius:4px; background:var(--desktop-panel,#111c2c); }
+.textureThumbnail[aria-pressed="true"] { border-color:var(--desktop-focus,#84c1ff); background:var(--desktop-raised,#19283c); }
+.textureThumbnail:focus-visible { outline:2px solid var(--desktop-focus,#84c1ff); outline-offset:1px; }
+.textureThumbnailImage { display:grid; place-items:center; flex:none; width:48px; height:32px; overflow:hidden; background:var(--desktop-bg,#0d1524); }
+.textureThumbnailImage :is(img,canvas) { max-width:100%; max-height:100%; object-fit:contain; }
+.textureThumbnailLabels { display:grid; min-width:0; gap:2px; }
+.textureThumbnailLabels :is(strong,span) { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.textureThumbnailLabels span { color:var(--desktop-muted,#a9b8cc); font-size:10px; }
 .textureTileBar { display:flex; align-items:center; flex-wrap:wrap; gap:6px 12px; padding:6px 10px; border-bottom:1px solid var(--desktop-line,#32445d); background:var(--desktop-raised,#19283c); font-size:12px; }
 .textureTileBar label { display:flex; align-items:center; flex-wrap:wrap; gap:6px 8px; min-width:0; }
 .textureTileBar select { min-height:30px; max-width:100%; padding:2px 24px 2px 7px; border:1px solid var(--desktop-line,#32445d); border-radius:4px; background-color:var(--desktop-panel,#111c2c); color:var(--desktop-text,#f1f5fa); font-variant-numeric:tabular-nums; }

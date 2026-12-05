@@ -75,7 +75,7 @@ function Host() {
       <button data-action="pair" onClick={() => setKeys(new Set(['hero-0-key-0', 'hero-0-key-1']))}>Select first key pair</button>
       <button data-action="undo" onClick={editor.undo}>Undo</button><button data-action="redo" onClick={editor.redo}>Redo</button>
       <button data-action="seek500" onClick={() => paused(500)}>Seek 500</button>
-      <button data-action="copy" onClick={clipboard.copySelected}>Copy keys</button><button data-action="paste" onClick={() => clipboard.pasteAtPlayhead()}>Paste keys</button>
+      <button data-action="copy" onClick={() => clipboard.copySelected()}>Copy keys</button><button data-action="paste" onClick={() => clipboard.pasteAtPlayhead()}>Paste keys</button>
       <button data-action="controller" onClick={() => editor.dispatchCommand(makeSetTrackControllerCmd('active', 'layers.hero-0.transform.x', undefined, { type: 'waveform', waveform: { ...DEFAULT_WAVEFORM_PARAMS } }))}>Drive first channel</button>
       <button data-action="dialog" onClick={() => setDialog(true)}>Open dialog</button>
       <button data-action="rejected-gesture" onClick={() => {

@@ -13,6 +13,7 @@ import type { ModelRigPreview } from '../rig/modelRigPreview'
 import type { ModelIkStatus } from '../rig/modelRigSource'
 import type { ScreenBounds, TextureSurfaceFrame } from '../texture/textureSurfaceProjection'
 import type { ModelAxis, ModelAxisBasis, ModelTransformSpace } from './modelTransformSpace'
+import type { ModelCameraClipping } from '../source/modelSceneObjects'
 export interface ModelSelection { instanceId: string; nodeId: string }
 /** Exact editable mesh within a selected imported node, or a native primitive. */
 export interface ModelUvFaceTarget extends ModelSelection { meshId?: string }
@@ -30,7 +31,7 @@ export interface ModelUvTexturePreview {
 export interface ModelTextureSurfaceTarget extends ModelUvFaceTarget { slotId: string; uvSet: number; revision?: string }
 /** Detached inspection camera. Roll is clockwise in screen space and defaults
  * to zero for old source; projection and orthographic height are view-local. */
-export interface ModelViewCamera { yaw: number; pitch: number; roll?: number; distance: number; targetX: number; targetY: number; targetZ: number; fov: number; projection: 'perspective' | 'orthographic'; orthoHeight: number }
+export interface ModelViewCamera { yaw: number; pitch: number; roll?: number; distance: number; targetX: number; targetY: number; targetZ: number; fov: number; projection: 'perspective' | 'orthographic'; orthoHeight: number; clipping?: ModelCameraClipping }
 /** Editor-only inspection state. Selection/isolation are view-local; helpers
  * never enter portable source, Undo history or raster output. */
 export interface ModelInspection { polyXray?: boolean; polyIgnoreBackfacing?: boolean; polySnapMidpoints?: boolean; camera: ModelViewCamera; selection?: ModelSelection; selections?: readonly ModelSelection[]; isolated?: readonly ModelSelection[]; showGrid?: boolean; grid?: import('../measurement/modelMeasurement').ModelMeasurementSettings; clipNear?: number; clipFar?: number
@@ -82,6 +83,9 @@ export interface ModelWorldBounds { width: number; length: number; height: numbe
 export interface ModelWorldMeasurement { selected: ModelWorldBounds; instance?: ModelWorldBounds }
 export interface ModelJointPoint { id: string; parentId?: string; x: number; y: number }
 export interface ModelRigProjection { joints: readonly ModelJointPoint[]; fkHelpers?: readonly (ModelJointPoint & { name: string })[]; target?: { x: number; y: number }; pole?: { x: number; y: number }; ikStatus?: ModelIkStatus }
+/** Detached imported node position and parent basis at one sampled time. The
+ * matrix is column-major from glTF parent-local units to scene-world space. */
+export interface ModelImportedPositionFrame { world: ModelVector; parentToWorld: readonly number[]; editable: boolean }
 /** No browser or Three ownership escapes this interface. Coordinates for pick
  * and gizmo use CSS box pixels, y down; model positions use glTF local units. */
 export interface ModelInspector {
@@ -98,6 +102,8 @@ export interface ModelInspector {
     view: ModelInspection, resources?: ModelResourceLookup): import('../simulation/modelEmitterGeometry').EmitterPoint | undefined
   measure(data: Model3DData, selection: ModelSelection, view: ModelInspection, resources?: ModelResourceLookup): ModelWorldMeasurement | null
   frame(data: Model3DData, view: ModelInspection, resources?: ModelResourceLookup): { target: ModelVector; distance: number; orthoHeight: number } | null
+  /** Read the visible imported node's pose without configuring the viewport or drawing. */
+  importedPositionFrame?(data: Model3DData, selection: ModelSelection, resources?: ModelResourceLookup): ModelImportedPositionFrame | undefined
   /** Project visible joint origins of one imported instance into viewport CSS pixels. */
   projectSkeleton?(data: Model3DData, instanceId: string, width: number, height: number, view: ModelInspection, resources?: ModelResourceLookup): ModelRigProjection
   /** Return the frontmost visible UV face of the active mesh under a CSS pixel. */

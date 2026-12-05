@@ -30,7 +30,8 @@ import { rectInsideRect, rectIntersectsRect, rectInsideCircle, rectIntersectsCir
 import type { SelectionRegion } from '../../selection/selectionGesture'
 import type { Model3DData, Model3DResource } from '../types'
 import { MODEL_INSTANCE_NODE_ID } from '../inspection/modelSelection'
-import type { ModelEmitterProjection, ModelEmitterProjectionInput, ModelGizmo, ModelInspection, ModelJointPoint, ModelResourceLookup, ModelRigProjection, ModelSelection, ModelTextureSurfaceTarget, ModelUvFaceTarget, ModelWorldBounds, ModelWorldMeasurement } from '../inspection/types'
+import type { ModelEmitterProjection, ModelEmitterProjectionInput, ModelGizmo, ModelImportedPositionFrame, ModelInspection, ModelJointPoint, ModelResourceLookup, ModelRigProjection, ModelSelection, ModelTextureSurfaceTarget, ModelUvFaceTarget, ModelWorldBounds, ModelWorldMeasurement } from '../inspection/types'
+import type { ModelContentInstance } from '../content/types'
 import type { ModelRigGuidePoints } from './applyModelIk'
 import type { ModelPreparedSource } from '../resources/modelInventory'
 import { captureTextureBake } from './captureTextureBake'
@@ -48,7 +49,7 @@ import { PrimitiveScene } from '../modeling/poly/PrimitiveScene'
 import { PRIMITIVE_SELECTION_INSTANCE } from '../modeling/poly/primitiveSource'
 import { PrimitivePolyView } from '../modeling/poly/PrimitivePolyView'
 import type { PolyProjection, PolySelectionMode } from '../modeling/poly/editSelection'
-import { isPunctualSceneLight, SCENE_OBJECT_SELECTION_INSTANCE, sceneShadowsEnabled } from '../source/modelSceneObjects'
+import { isPunctualSceneLight, MODEL_CAMERA_CLIPPING_DEFAULTS, SCENE_OBJECT_SELECTION_INSTANCE, sceneShadowsEnabled } from '../source/modelSceneObjects'
 import { ModelSceneObjectView } from './ModelSceneObjectView'
 import { balancedPbrLighting, type LiveGpuPbrSettings } from '../renderSettings/modelRenderSettings'
 import { modelBoxCamera } from '../source/modelBoxView'
@@ -106,17 +107,9 @@ export class ModelComposition {
       throw new Error('A baked frame requires one isolated character without editor inspection overrides.')
     const keep = new Set(entries.map(([id]) => id))
     for (const [id, old] of Array.from(this.poses)) if (!keep.has(id)) { old.pose.dispose(); this.poses.delete(id) }
-    this.placement.position.set(data.position.x, data.position.y, data.position.z)
-    this.placement.rotation.set(...(['x', 'y', 'z'] as const).map(k => MathUtils.degToRad(data.rotation[k])) as [number, number, number])
-    if (data.content?.turntable.enabled) this.placement.rotation.y += MathUtils.degToRad(data.content.turntable.speed * (data.content.timeMs ?? 0) / 1000)
-    this.placement.scale.setScalar(data.scale)
+    this.applyPlacement(data)
     for (const [id, instance] of entries) {
-      const resource = instance && id !== 'primary' ? lookup?.(instance.assetId) : undefined
-      const source = id === 'primary' ? this.primary : resource && this.sourceFor(resource)
-      if (!source) throw new Error(`3D assembly asset '${instance?.assetId}' is not prepared.`)
-      let working = this.poses.get(id)
-      if (working && working.source !== source) { working.pose.dispose(); this.poses.delete(id); working = undefined }
-      if (!working) { working = { source, pose: new ModelPose(source) }; this.poses.set(id, working); working.pose.attachTo(this.placement) }
+      const working = this.poseEntry(id, instance, lookup)
       if (bakedFrame && instance) {
         working.pose.sampleBaked(instance, bakedFrame, stacks)
         working.rigGuides = undefined
@@ -149,9 +142,11 @@ export class ModelComposition {
     // A yaw-relative horizontal up vector keeps the top/bottom views stable.
     this.camera.up.set(0, 1, 0)
     if (Math.abs(c.pitch) === 90) this.camera.up.set(-Math.sin(yaw) * Math.sign(c.pitch), 0, -Math.cos(yaw) * Math.sign(c.pitch))
-    // Editor clipping is view-local. Source/output renders retain their fixed
-    // defaults and never inherit inspection settings.
-    this.camera.near = inspection?.clipNear ?? .001; this.camera.far = inspection?.clipFar ?? 10000; this.camera.lookAt(target)
+    // Editor overrides never enter output. An authored camera supplies its
+    // own clip planes to preview, raster output and GLB, with legacy defaults.
+    this.camera.near = inspection?.clipNear ?? c.clipping?.near ?? MODEL_CAMERA_CLIPPING_DEFAULTS.near
+    this.camera.far = inspection?.clipFar ?? c.clipping?.far ?? MODEL_CAMERA_CLIPPING_DEFAULTS.far
+    this.camera.lookAt(target)
     this.camera.rotateZ(MathUtils.degToRad(c.roll ?? 0))
     this.camera.updateProjectionMatrix(); this.camera.updateMatrixWorld(true)
     this.linePickThreshold = (c.projection === 'orthographic' ? c.orthoHeight : 2 * c.distance * Math.tan(MathUtils.degToRad(c.fov / 2))) / height * 6
@@ -183,6 +178,43 @@ export class ModelComposition {
       if (outlined.has(node)) return
       refreshSkinBounds(node); helper.box.setFromObject(node); helper.visible = !helper.box.isEmpty()
     })
+  }
+  /** Reuse the sampled actor pose and scene roots for an imported-node guide.
+   * This synchronous CPU query only prepares that occurrence. No camera,
+   * unrelated objects or GPU storage are configured and no handle is returned. */
+  importedPositionFrame(data: Model3DData, selection: ModelSelection, lookup?: ModelResourceLookup): ModelImportedPositionFrame | undefined {
+    const { instanceId, nodeId } = selection
+    const instance = data.content?.instances[instanceId]
+    if (!instance?.nodes[nodeId]) return
+    this.applyPlacement(data)
+    const { pose } = this.poseEntry(instanceId, instance, lookup)
+    pose.sample(instance, data.content?.explode ?? 0, true, instanceId)
+    const node = pose.getNode(nodeId)
+    if (!node?.parent || !visibleInHierarchy(node)) return
+    const { x, y, z } = node.getWorldPosition(new Vector3())
+    const parent = node.parent.matrixWorld, determinant = parent.determinant()
+    return { world: { x, y, z }, parentToWorld: parent.toArray(),
+      editable: Number.isFinite(determinant) && determinant !== 0 && !frozenInHierarchy(node) }
+  }
+  /** Map authored scene TRS and turntable time through the shared scene root. */
+  private applyPlacement(data: Model3DData): void {
+    this.placement.position.set(data.position.x, data.position.y, data.position.z)
+    this.placement.rotation.set(...(['x', 'y', 'z'] as const).map(k => MathUtils.degToRad(data.rotation[k])) as [number, number, number])
+    if (data.content?.turntable.enabled) this.placement.rotation.y += MathUtils.degToRad(data.content.turntable.speed * (data.content.timeMs ?? 0) / 1000)
+    this.placement.scale.setScalar(data.scale)
+  }
+  /** Acquire a prepared occurrence pose from the existing composition cache. */
+  private poseEntry(id: string, instance?: ModelContentInstance, lookup?: ModelResourceLookup) {
+    const resource = instance && id !== 'primary' ? lookup?.(instance.assetId) : undefined
+    const source = id === 'primary' ? this.primary : resource && this.sourceFor(resource)
+    if (!source) throw new Error(`3D assembly asset '${instance?.assetId}' is not prepared.`)
+    const previous = this.poses.get(id)
+    if (previous?.source === source) return previous
+    if (previous) { previous.pose.dispose(); this.poses.delete(id) }
+    const entry = { source, pose: new ModelPose(source), rigGuides: undefined as ModelRigGuidePoints | undefined }
+    this.poses.set(id, entry)
+    entry.pose.attachTo(this.placement)
+    return entry
   }
   /** Resolve the native checker shader capability before renderer selection. */
   requiresRestUvwSampling(): boolean {

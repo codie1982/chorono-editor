@@ -12,7 +12,7 @@ import {runtimePackageInScope} from '../runtime/RuntimeOutput'
 import {legacyRuntimeInScope} from '../runtime/LegacyRuntimeOutput'
 import {defaultRuntimeSceneCompiler} from '../runtime/RuntimeSceneCompiler'
 import {portableSceneInScope} from '../portable'
-import {webPlaybackRequirements} from '../../player/PlaybackCompatibility'
+import {assertLegacyCurvePlayback,webPlaybackRequirements} from '../../player/PlaybackCompatibility'
 import {svgInScope} from '../vector/SVGOutput'
 import type {ResourceLease} from '../../resources/residency'
 import type {SceneTextKind,SceneTextOptions,TextOutputResult,TextDownloadResult} from './types'
@@ -95,6 +95,7 @@ export async function sceneTextInScope(scene:ChronoScene,kind:SceneTextKind,scop
  */
 async function htmlInScope(scene:ChronoScene,scope:OutputScope,signal:AbortSignal|undefined,options:SceneTextOptions):Promise<TextOutputResult>{
   scene = flattenBooleanOperationsForOutput(withoutProjectModelScenes(scene))
+  assertLegacyCurvePlayback(scene, 'Standalone HTML')
   scene = { ...scene, composition: compositionForOutput(scene.composition) }
   const temporary=scope.child()
   try{

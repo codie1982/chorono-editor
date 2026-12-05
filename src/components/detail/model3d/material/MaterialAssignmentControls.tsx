@@ -1,5 +1,6 @@
 'use client'
 
+import { useEffect, useRef } from 'react'
 import { modelSelectionKey } from '@/lib/model3d/inspection/modelSelection'
 import type { ModelMaterialUser } from '@/lib/model3d/material/modelMaterialAssignment'
 import styles from '../ModelTaskWorkspace.module.css'
@@ -15,15 +16,24 @@ export interface MaterialReplacement {
 
 /** Surface explicit model assignments and their scene actions independently
  * of the graph's node controls. Selection and isolation remain transient. */
-export function MaterialAssignmentControls({ editor, replacement, blocked, onSelect, onIsolate, onFrozen, isIsolated }: {
+export function MaterialAssignmentControls({ editor, replacement, blocked, onSelect, onIsolate, onFrozen, isIsolated, focusChooser, onFocusChooser }: {
   editor: ReturnType<typeof useMaterialWorkspaceAssignment>; replacement?: MaterialReplacement; blocked: boolean
   onSelect(user: ModelMaterialUser): void; onIsolate(user: ModelMaterialUser): void
   onFrozen(user: ModelMaterialUser, frozen: boolean): void; isIsolated(user: ModelMaterialUser): boolean
+  focusChooser?: boolean
+  onFocusChooser?(): void
 }) {
+  const chooser = useRef<HTMLSelectElement>(null)
+  useEffect(() => {
+    if (focusChooser && !blocked && chooser.current) {
+      chooser.current.focus({ preventScroll: true })
+      onFocusChooser?.()
+    }
+  }, [focusChooser, blocked, onFocusChooser])
   return <section aria-label="Material assignment" className={styles.panel}>
     <fieldset className={styles.section} disabled={blocked}>
       <label className={styles.field}>Open Material
-        <select value={editor.openedKey} onChange={event => editor.open(event.target.value)}>
+        <select ref={chooser} value={editor.openedKey} onChange={event => editor.open(event.target.value)}>
           <option value="">Selected material slot</option>
           {editor.choices.map(choice => <option key={choice.id} value={choice.id}>{choice.name}</option>)}
         </select>

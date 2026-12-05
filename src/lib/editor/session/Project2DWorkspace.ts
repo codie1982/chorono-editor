@@ -2,7 +2,7 @@ import type { ChronoScene, Composition } from '../../types'
 import { emptyScene, newTimeline } from '../../defaults'
 import { compositionSettingsValid } from '../../scene/compositionSettings'
 import { projectModelGroupAssets } from '../../model3d/source/projectModelScenes'
-import { resolveDocumentName } from '../documentName'
+import { resolveCopyName, resolveDocumentName } from '../documentName'
 import { prepareHistory } from '../history/HistoryGraph'
 import { initHistory, pushHistory, type HistoryState, type SceneHistory } from '../history'
 
@@ -151,4 +151,58 @@ export function renameInactiveProject2DScene(history: HistoryState, id: string, 
 /** Validate an active scene's new name before dispatching a composition command. */
 export function renameActiveProject2DScene(history: HistoryState, value: string): string {
   return sceneName(history, value, history.workspace2D?.activeId ?? INITIAL_2D_SCENE_ID)
+}
+
+/** Duplicate the current source of one scene under a fresh stable ID and reset
+ * that copy's private Undo stack. Shared asset and 3D records remain borrowed. */
+export function duplicateProject2DScene(history: HistoryState, id: string, copyId: string): Project2DWorkspace {
+  const workspace: Project2DWorkspace = history.workspace2D ?? { activeId: INITIAL_2D_SCENE_ID, scenes: [{ id: INITIAL_2D_SCENE_ID }] }
+  const index = workspace.scenes.findIndex(entry => entry.id === id)
+  if (index < 0) throw new Error('The 2D scene no longer exists.')
+  if (workspace.scenes.length >= MAX_PROJECT_2D_SCENES || workspace.scenes.some(entry => entry.id === copyId))
+    throw new Error('Cannot add another 2D scene to this project.')
+  const entry = workspace.scenes[index]
+  const { assets, assetCollections, projectModelScenes: _, ...data } = (entry.history ?? history).present
+  const copy = structuredClone(data)
+  const name = resolveCopyName(copy.composition.id, project2DSceneList(history).map(scene => scene.name))
+  const present = { ...copy, composition: { ...copy.composition, id: name }, assets, assetCollections,
+    projectModelScenes: history.present.projectModelScenes }
+  return { ...workspace, scenes: [...workspace.scenes.slice(0, index + 1), { id: copyId, history: initHistory(present) },
+    ...workspace.scenes.slice(index + 1)] }
+}
+
+export interface RemovedProject2DScene {
+  readonly entry: Project2DScene & { history: SceneHistory }
+  readonly index: number
+}
+
+/** Remove one organizer entry. If it was active, attach its history and
+ * playhead by activating the nearest surviving scene first. No layer or asset
+ * is explicitly erased. The caller retains the removed entry for session Undo. */
+export function removeProject2DScene(history: HistoryState, id: string, playhead: Project2DPlayhead): {
+  history: HistoryState; removed: RemovedProject2DScene
+} {
+  const workspace = history.workspace2D
+  if (!workspace || workspace.scenes.length < 2) throw new Error('Keep at least one 2D scene in the project.')
+  const index = workspace.scenes.findIndex(entry => entry.id === id)
+  if (index < 0) throw new Error('The 2D scene no longer exists.')
+  const current = id === workspace.activeId
+    ? activateProject2DScene(history, workspace.scenes[index + 1]?.id ?? workspace.scenes[index - 1].id, { playhead })
+    : history
+  const remaining = current.workspace2D!
+  const entry = remaining.scenes[index]
+  if (!entry.history) throw new Error('The scene cannot be removed while it is active.')
+  return { history: { ...current, workspace2D: { ...remaining, scenes: remaining.scenes.filter(scene => scene.id !== id) } },
+    removed: { index, entry: { ...entry, history: entry.history } } }
+}
+
+/** Restore a recently removed entry at its original slot without replacing
+ * newer edits in the active or other saved scenes. */
+export function restoreProject2DScene(history: HistoryState, removed: RemovedProject2DScene): Project2DWorkspace {
+  const workspace = history.workspace2D
+  if (!workspace || workspace.scenes.length >= MAX_PROJECT_2D_SCENES || workspace.scenes.some(entry => entry.id === removed.entry.id))
+    throw new Error('The 2D scene cannot be restored here.')
+  const sourceName = removed.entry.history.present.composition.id
+  sceneName(history, sourceName)
+  return { ...workspace, scenes: [...workspace.scenes.slice(0, removed.index), removed.entry, ...workspace.scenes.slice(removed.index)] }
 }

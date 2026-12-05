@@ -41,7 +41,7 @@ export function ModelDesktopWorkspaceMenus({ open, editMesh, inspectModifiers, a
         : editorMenuAction(item.type === 'array' ? 'Mesh Array' : item.label, () => addModifier(item.type), addDisabled)) }))]} />
     <DesktopMenuSlot name="Animation" sections={[
       { label: 'Clips & Keyframes', items: [route('3D Timeline', 'animation', 'timeline', 'timeline')] },
-      { label: 'Rigging', items: [route('Rig Setup', 'animation', 'properties'), route('Skeleton', 'animation', 'skeleton')] },
+      { label: 'Rigging', items: [route('Rig Setup', 'rig', 'properties'), route('Skeleton', 'rig', 'skeleton')] },
     ]} />
     <DesktopMenuSlot name="Graph Editors" sections={[{ label: 'Animation Tracks', items: [
       route('Curve Editor', 'animation', 'timeline', 'curve'),

@@ -1,7 +1,10 @@
 import type { Asset } from '../../asset/types'
 import type { ModelInventory } from '../content/types'
 import type { MaterialTexturePortId } from '../material/materialGraph'
+import { boundMaterialId } from '../material/importedMaterialBindings'
 import { linkModelTextureInput } from '../material/modelBaseColorGraph'
+import { ensureExplicitModelMaterial } from '../material/modelMaterialSlot'
+import { PRIMITIVE_SELECTION_INSTANCE } from '../modeling/poly/primitiveSource'
 import type { Model3DData } from '../types'
 import type { ModelUvChannel, UvPoint } from '../uv/modelUvChannels'
 import { BASE_UV_TILE } from '../uv/uvTiles'
@@ -26,9 +29,21 @@ export function assignModelUvTexture(data: Model3DData, assignment: ModelTexture
     ...(port === 'normalMap' && edited.normalBakes && { normalBakes: edited.normalBakes.filter(bake => bake.tile !== BASE_UV_TILE) }),
     ...(port === 'aoMap' && edited.aoBakes && { aoBakes: edited.aoBakes.filter(bake => bake.tile !== BASE_UV_TILE) }),
   }
+  let prepared = data
   if (assignment.kind === 'imported') {
     if (!inventory) throw new Error('The source mesh is unavailable.')
     assertTextureSetInventory(data, next, inventory)
+    const { instanceId, nodeId, slotId } = assignment
+    const slot = inventory.materialSlots?.[nodeId]?.find(item => item.id === slotId)
+    const instance = data.content?.instances[instanceId]
+    // Explicit overrides can supply the entire surface when an older loaded
+    // revision has no baseline material record. Only the default needs promotion.
+    if (slot && boundMaterialId(instance, nodeId, slot) === inventory.implicitMaterialId)
+      prepared = ensureExplicitModelMaterial(data, { instanceId, nodeId, slotId }, () => inventory)
+  } else {
+    prepared = ensureExplicitModelMaterial(data, {
+      instanceId: PRIMITIVE_SELECTION_INSTANCE, nodeId: assignment.objectId, slotId: assignment.slotId,
+    }, () => inventory)
   }
-  return linkModelTextureInput(writeModelTextureSet(data, assignment, next), assignment, port, inventory)
+  return linkModelTextureInput(writeModelTextureSet(prepared, assignment, next), assignment, port, inventory)
 }

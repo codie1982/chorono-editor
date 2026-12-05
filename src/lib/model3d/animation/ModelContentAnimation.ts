@@ -5,6 +5,7 @@ import { measureJson } from '../../format/json'
 import { parseTrackTarget } from '../../timeline/TrackTargetParser'
 import { boundedKeyTime } from '../../timeline/authoring/keyTimePolicy'
 import { SIMPLE_EASING_TYPES } from '../../animation/typedValueSchema'
+import { assertCurveRange } from '../../animation/out-of-range/types'
 import { assertTrackValues, isJointQuaternionTarget } from '../../animation/typedValues'
 import { assertModelChannelValue, readModelChannelValue } from './modelChannels'
 import { isPrimitiveChannel } from './modelPrimitiveChannels'
@@ -44,7 +45,9 @@ export function assertModelContentAnimation(value: ModelContentAnimation, data?:
         || value.version === 1 && !v1.has(target.propertyPath)
         || value.version < 3 && (isJointQuaternionTarget(target.propertyPath) || modelFaceAddress(target.propertyPath))
         || targets.has(track.target) || !Array.isArray(track.keyframes) || track.controller && track.controller.type !== 'keyframe'
-        || track.modifiers?.length || track.timeWarp || track.easeCurve || track.multiplierCurve || track.outOfRange || track.multiplierAmplitude !== undefined) throw new Error('Unsupported model clip track or signal processor.')
+        || track.modifiers?.length || track.timeWarp || track.easeCurve || track.multiplierCurve
+        || track.outOfRange && track.outOfRange.version !== 2 || track.multiplierAmplitude !== undefined) throw new Error('Unsupported model clip track or signal processor.')
+      if (track.outOfRange) assertCurveRange(track.outOfRange, clip.durationMs)
       const authored = readModelChannelValue({ model3d: data } as import('../../types').Layer, target.propertyPath)
       targets.add(track.target); assertTrackValues(track, authored ?? (target.propertyPath.endsWith('.visible') ? true : target.propertyPath.endsWith('.color') ? '#ffffff' : 0))
       for (const key of track.keyframes) {

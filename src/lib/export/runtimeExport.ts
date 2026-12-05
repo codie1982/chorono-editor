@@ -1,6 +1,7 @@
 import { assertNoParticleSimulation } from '@/lib/particles/adapters/ParticleOutputCapabilities'
 import { hasSpatialMesh } from '../mesh2d/spatial25d/validation'
 import { flattenBooleanOperationsForOutput } from '../booleanOperations/projectOperations'
+import { assertLegacyCurvePlayback } from '../player/PlaybackCompatibility'
 import { assertModelPlaybackExport } from '../model3d/source/modelCapabilities'
 // ── Runtime JSON Export ──────────────────────────────────────────────────────
 // Strips editor-only metadata so the resulting JSON is the minimal scene the
@@ -65,6 +66,7 @@ export function exportToRuntime(scene: ChronoScene, opts: RuntimeExportOptions =
   } = opts
   scene = withoutAuthoring(scene)
   const compiled = defaultRuntimeSceneCompiler.compile(scene)
+  assertLegacyCurvePlayback(compiled, 'Basic runtime export')
   const frameRate = Math.max(1, compiled.composition.frameRate)
 
   return {

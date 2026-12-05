@@ -38,8 +38,11 @@ export function boundModelFaceChannels(face?: ModelFaceSettings): readonly FaceC
 
 /** Exact registered character leaves for the already-bound imported instance. */
 export function modelCharacterPaths(instanceId: string, instance: ModelContentInstance): string[] {
+  const ikRoot = `model3d.content.instances.${instanceId}.rig.ik`
   return [...Object.keys(instance.jointRotations ?? {}).map(id => modelJointRotationPath(instanceId, id)),
-    ...boundModelFaceChannels(instance.face).map(channel => modelFaceValuePath(instanceId, channel))]
+    ...boundModelFaceChannels(instance.face).map(channel => modelFaceValuePath(instanceId, channel)),
+    ...(instance.rig?.ik ? [`${ikRoot}.influence`,
+      ...['targetOffset', 'poleOffset'].flatMap(field => ['x', 'y', 'z'].map(axis => `${ikRoot}.${field}.${axis}`))] : [])]
 }
 
 /** Read a literal A4 value key or a regular model channel; never creates data. */

@@ -107,6 +107,8 @@ export type EasingType =
 
 export interface EasingDefinition {
   type: EasingType
+  /** Hold normally uses the leading value. Right holds use the next value strictly after the leading key. */
+  holdSide?: 'right'
   /** Only used when type === 'customBezier' */
   bezier?: { cx1: number; cy1: number; cx2: number; cy2: number }
 }

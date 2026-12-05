@@ -9,22 +9,27 @@ import { DesktopMenuSlot } from '@/components/desktop/DesktopMenuBar'
 import { useInactiveSurface } from '@/components/ui/useInactiveSurface'
 import type { PanelRegistry } from '@/components/dock/registry'
 import { useDockLayout } from '@/components/dock/useDockLayout'
-import { createMaterialPair, createModelPanelLayout, findMaterialPair, migrateMaterialDock, modelDockProfile, modelPanelOrder,
-  MATERIAL_PREVIEW_RATIO, MODEL_PANEL_STORAGE_KEY, REQUIRED_MATERIAL_PANELS, REQUIRED_MODEL_PANELS, type ModelDockLayout } from './modelPanelLayout'
+import { createMaterialPair, createModelPanelLayout, findMaterialPair, migrateMaterialDock, modelPanelOrder,
+  MATERIAL_PREVIEW_RATIO, MODEL_PANEL_STORAGE_KEY, REQUIRED_MATERIAL_PANELS, REQUIRED_MODEL_PANELS, type ModelAnimationLayout, type ModelDockLayout } from './modelPanelLayout'
 import type { ModelPanelRequest } from './ModelDesktopWorkspaceMenus'
 import styles from '../ItemDetailWorkspace.module.css'
 
 /** Owns only the 3D editor's local arrangement. Source edits and selections
  * live in the model detail workspace; layout changes never enter scene Undo. */
-export function ModelPanelDock({ registry, focused, layout, desktop, panelRequest, revealViewport }: { registry: PanelRegistry; focused: boolean; layout: ModelDockLayout; desktop?: boolean; panelRequest?: ModelPanelRequest; revealViewport?: number }) {
-  const ids = modelPanelOrder(layout)
+export function ModelPanelDock({ registry, focused, layout, animationLayout = 'timeline', desktop, panelRequest, revealViewport }: {
+  registry: PanelRegistry; focused: boolean; layout: ModelDockLayout; animationLayout?: ModelAnimationLayout
+  desktop?: boolean; panelRequest?: ModelPanelRequest; revealViewport?: number
+}) {
+  const ids = modelPanelOrder(layout, animationLayout)
   const material = layout === 'material'
   const required: readonly string[] = material ? REQUIRED_MATERIAL_PANELS : REQUIRED_MODEL_PANELS
-  const createDefault = useCallback(() => createModelPanelLayout(layout), [layout])
-  const profile = modelDockProfile(layout)
+  const createDefault = useCallback(() => createModelPanelLayout(layout, animationLayout), [layout, animationLayout])
+  const profile = layout
+  const layoutStorage = layout === 'simulation' ? 'simulation-workspace'
+    : layout === 'animation' && animationLayout !== 'timeline' ? `animation-${animationLayout}` : profile
   const dock = useDockLayout(ids, {
     // The first Simulation layout predates its separate systems shelf.
-    storageKey: `${MODEL_PANEL_STORAGE_KEY}.${layout === 'simulation' ? 'simulation-workspace' : profile}`, createDefault,
+    storageKey: `${MODEL_PANEL_STORAGE_KEY}.${layoutStorage}`, createDefault,
     requiredPanelIds: required, migrateSaved: material ? migrateMaterialDock : undefined,
   })
   const ref = useRef<HTMLDivElement>(null)
@@ -72,7 +77,7 @@ export function ModelPanelDock({ registry, focused, layout, desktop, panelReques
   /** Restore a missing panel or activate its existing dock tab and compact view. */
   const { dispatchRestorePanel, dispatchDrop } = dock
   const showPanel = useCallback((id: string) => {
-    const neighbor = id === 'texture-image' ? 'atlas' : id === 'properties' || id === 'timeline' ? 'viewport' : 'explorer'
+    const neighbor = id === 'texture-image' ? 'atlas' : id === 'properties' || id === 'timeline' || id === 'curve-editor' ? 'viewport' : 'explorer'
     dispatchRestorePanel(id, neighbor)
     setCompactPanel(id)
   }, [dispatchRestorePanel])

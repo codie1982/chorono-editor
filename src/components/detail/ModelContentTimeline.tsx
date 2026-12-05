@@ -28,16 +28,18 @@ const compactButton = `${detailButton} !px-2 !py-1`
  * history as keys; shortening a clip never silently trims existing keys. Clip
  * selection is a preview choice; only Use in scene changes the saved default.
  */
-export function ModelContentTimeline({ content, model, selection, selectionName, onSelectObject, inventory, viewRequest }: { content: ModelClipDraft; model: ModelClipEditor; selection?: ModelSelection; selectionName?: string; onSelectObject?(selection: ModelSelection): void; inventory?: ModelInventory; viewRequest?: { animationView?: ModelAnimationView } }) {
+export function ModelContentTimeline({ content, model, selection, selectionName, onSelectObject, inventory, viewRequest, initialView = 'timeline' }: {
+  content: ModelClipDraft; model: ModelClipEditor; selection?: ModelSelection; selectionName?: string; onSelectObject?(selection: ModelSelection): void
+  inventory?: ModelInventory; viewRequest?: { animationView?: ModelAnimationView }; initialView?: ModelAnimationView
+}) {
   const { editor, timeline, playback, context } = model
   const channels = modelChannels(model.previewLayer.model3d)
   const data = model.previewLayer.model3d
   const targetName = selectionName ?? modelSelectionName(data, selection) ?? '3D scene'
   const [channel, setChannel] = useState('selected')
-  const [view, setView] = useState<ModelAnimationView>(viewRequest?.animationView ?? 'timeline')
+  const [view, setView] = useState<ModelAnimationView>(viewRequest?.animationView ?? initialView)
   useEffect(() => { if (viewRequest?.animationView) setView(viewRequest.animationView) }, [viewRequest])
-  const { setSelectedKeys } = model
-  useEffect(() => { setChannel('selected'); setSelectedKeys(new Set()) }, [selection?.instanceId, selection?.nodeId, setSelectedKeys])
+  useEffect(() => { setChannel('selected') }, [selection?.instanceId, selection?.nodeId])
   const selectedChannels = selection
     ? channels.filter(path => modelTrackBelongsToSelection(`layers.${model.previewLayer.id}.${path}`, selection))
     : channels.filter(path => MODEL_CONTENT_PATHS.includes(path))
@@ -97,6 +99,10 @@ export function ModelContentTimeline({ content, model, selection, selectionName,
           playback.handlePause(); editor.dispatchCommand(makeKeyframeLayerSnapshotCmd(timeline.id, model.previewLayer, playback.currentTimeMs,
             keyChannels, context))
         }}>◆ Set Key</button>
+        <button type="button" className={`${compactButton} ${model.autoKey ? '!border-red-400 !bg-red-900 text-white' : ''}`}
+          aria-label="Auto Key" aria-pressed={model.autoKey}
+          title="Record changed properties at the active clip playhead"
+          onClick={() => model.setAutoKey(!model.autoKey)}>Auto Key · {model.autoKey ? 'On' : 'Off'}</button>
       </div>
       <div role="tablist" aria-label="3D animation views" className="flex shrink-0 gap-1 border-b border-slate-700 bg-[#101b2d] px-3 py-1">
         {(['timeline', 'dope', 'curve'] as const).map(item => <button key={item} type="button" role="tab" aria-selected={view === item}

@@ -1,6 +1,7 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { modelSelectionKey } from '@/lib/model3d/inspection/modelSelection'
 import type { ModelSelection } from '@/lib/model3d/inspection/types'
 import { assignOpenModelMaterial, modelMaterialAssignmentReason, modelMaterialScope, modelMaterialUsers, newUnassignedModelMaterial,
   openModelMaterialKey, selectedModelMaterialSlots, type ModelMaterialInventory, type ModelMaterialSlotAddress, type OpenModelMaterial } from '@/lib/model3d/material/modelMaterialAssignment'
@@ -8,15 +9,22 @@ import { PRIMITIVE_SELECTION_INSTANCE } from '@/lib/model3d/modeling/poly/primit
 import type { Model3DData } from '@/lib/model3d/types'
 import { modelMaterialName, modelMaterialTarget } from './modelMaterialTarget'
 
-/** Resolve the opened material independently of scene selection. Explicitly
- * opened materials stay active until the user follows the selected slot again.
- * Unassigned assets and assignment batches use validated draft commands. */
+/** Follow the effective slot when the selected object or slot changes. An
+ * explicitly chosen catalog asset stays pinned for that target, including
+ * through graph edits and material replacement in the same slot. */
 export function useMaterialWorkspaceAssignment({ active, data, context, selections, slot, inventoryFor, blocked, commit }: {
   active: boolean; data: Model3DData; context?: OpenModelMaterial; selections: readonly ModelSelection[]; slot?: ModelMaterialSlotAddress
   inventoryFor: ModelMaterialInventory; blocked: boolean
   commit(label: string, edit: (current: Model3DData) => Model3DData): boolean
 }) {
-  const [opened, setOpened] = useState<OpenModelMaterial>()
+  const selectionKey = JSON.stringify([selections.map(modelSelectionKey).sort(), slot && modelSelectionKey(slot), slot?.slotId,
+    slot && inventoryFor(slot.instanceId)?.revision])
+  const [explicit, setExplicit] = useState<{ selectionKey: string; material: OpenModelMaterial }>()
+  const opened = explicit?.selectionKey === selectionKey ? explicit.material : undefined
+  useEffect(() => {
+    setExplicit(current => current?.selectionKey === selectionKey ? current : undefined)
+  }, [selectionKey])
+  const setOpened = (material?: OpenModelMaterial) => setExplicit(material ? { selectionKey, material } : undefined)
   const explicitTarget = active && modelMaterialTarget(data, opened, inventoryFor)
   const material = active ? explicitTarget && opened ? opened : context : undefined
   const target = material ? explicitTarget || modelMaterialTarget(data, material, inventoryFor) : undefined
@@ -29,7 +37,7 @@ export function useMaterialWorkspaceAssignment({ active, data, context, selectio
     const instance = instanceId ? data.content?.instances[instanceId] : undefined
     const inventory = instanceId ? inventoryFor(instanceId) : undefined
     if (!instanceId || !instance || !inventory || instance.revision !== inventory.revision) return []
-    return [...Object.keys(inventory.materials), ...Object.keys(instance.materialAssets ?? {})].map(id => ({
+    return [...Object.keys(inventory.materials).filter(id => id !== inventory.implicitMaterialId), ...Object.keys(instance.materialAssets ?? {})].map(id => ({
       material: { kind: 'imported' as const, instanceId, id }, name: `${instance.name} · ${modelMaterialName(inventory, id, instance)}`,
     }))
   }) : []

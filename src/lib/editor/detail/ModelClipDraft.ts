@@ -101,7 +101,7 @@ export class ModelClipDraft {
     }
     if (Object.keys(draft.initialState).some(key => key !== 'activeClipId')) throw new Error('The model draft changed unrelated state.')
     const hasExtendedChannels = draft.timelines.some(timeline => timeline.tracks.some(track =>
-      /\.model3d\.(modeling|lighting)\./.test(track.target) || /\.model3d\.content\.(light|environment)\./.test(track.target) || track.target.includes('.materials.')))
+      /\.model3d\.(modeling|lighting|sceneObjects)\./.test(track.target) || /\.model3d\.content\.(light|environment)\./.test(track.target) || track.target.includes('.materials.')))
     const hasCharacterKeys = draft.timelines.some(timeline => timeline.tracks.some(track =>
       isJointQuaternionTarget(track.target) || modelFaceAddress(parseTrackTarget(track.target)?.propertyPath ?? '')))
     const previousVersion = this.owner.model3d?.animation?.version ?? 1

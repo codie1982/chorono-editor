@@ -271,6 +271,11 @@ Kaydedilen tarif, seçili bölgenin halkalarını saklar. Magic Wand seçimi ve
 2. **Create image** ayarları düzenleme tuvaline taşır. Statik görüntüler
    en fazla 4096 × 4096 px, sprite kareleri 2048 × 2048 px olabilir.
    **Save as Asset** belgeyi projeye kaydeder ve galeriye döner.
+   Kartın **…** düğmesi, sağ tık menüsü ve **Shift+F10** kısayolu
+   **Rename…**, **Duplicate** ve **Delete…** seçeneklerini açar. Kopya yeni
+   varlık ve belge kimlikleriyle açılır. Görüntüyü sahne, arka plan, başka
+   bir belge veya 3D materyal kullanıyorsa önce bağlantıyı kaldırın.
+   Silme işlemini galerideki **Undo** düğmesiyle veya **Cmd/Ctrl+Z** ile geri alın.
    Tarayıcıdaki **Texture View** alanında **New texture / sprite** ile boş
    bir belge oluşturabilirsin. Assets panelindeki bir image/spriteSheet
    nesnesine çift tıklamak veya **Edit texture** eylemini kullanmak aynı
@@ -368,12 +373,17 @@ kalır ve 3D yüzey materyali kendi grafiğinden örneklenir.
   **Open 3D Preview in Window** ayrı bir masaüstü penceresi açar. **Dock panel**
   paneli kayıtlı yerine getirir. **Dock as tab…** ile **Image viewport** veya
   **Inspector** grubuna eklenir. Kamera ve boyama taslağı panel yerleşiminden ayrıdır.
-- **Add texture… → Create Texture** etkin UV karosunun ölçülerinde bir taslak
-  açar ve uygulamanın ana **Texture Edit** moduna geçer. **Asset Library…**
-  projedeki görüntüyü seçili hedefe bağlar. **Import Image…** yerel görüntüler
-  ekler. Materyal girdisinde görüntü atama kapsamındadır. Aynı materyali paylaşan
-  diğer yuvalar kendi görüntülerini veya mevcut grafik bağlantısını kullanır.
-  İptal, UV seçimini ve önceki görüntüyü korur.
+- **UV Layout → Add texture…** içinde yuva ve giriş seçilir. Girişte başka
+  bir görüntü bağlıysa adı kaynak seçiminden önce gösterilir. **Create Texture**
+  etkin karonun ölçülerinde Image Editor taslağı açar, **Asset Library…**
+  projedeki bir görüntüyü bağlar ve **Import Image…** yerel dosya ekler.
+  Varsayılan yüzeyle açılan bir yerel ya da içe aktarılmış yuvada materyal
+  ve görüntü ataması tek geri alma adımında oluşturulur. GLB’deki mevcut
+  açık materyal yuvalarının adresleri korunur.
+- Atama sonrası **Texture Preview** seçilir. Üstteki küçük önizlemeler etkin
+  UV kanalındaki yuva ve girişleri, gömülü görüntüleri ve seçili karonun atlas
+  referanslarını gösterir. **Edit Texture** seçili kaynağı, izole model ve mevcut
+  UV seçimiyle açar. **Save & return** aynı görüntünün önizlemesine döner.
 - **Material → Base Color image → Asset Library…** seçili materyal yuvasına
   statik bir proje görüntüsü bağlar. **Import Image…**, yerel görüntüyü alıp
   aynı adımda yuvaya bağlar. Kütüphaneden 3D Viewport'a sürükleme,

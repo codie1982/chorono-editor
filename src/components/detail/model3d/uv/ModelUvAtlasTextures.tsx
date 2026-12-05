@@ -28,6 +28,7 @@ export interface UvTextureActions {
   readonly activeReferenceId?: string
   readonly singleImage: boolean
   readonly destinationLabel: string
+  readonly replacedImageName?: string
   readonly materialImages: readonly UvMaterialTextureRow[]
   selectReference(id: string): void
   create(tile: number): void
@@ -38,11 +39,12 @@ export interface UvTextureActions {
 
 /** Import into the destination selected in the UV inspector. An atlas
  * reference accepts multiple assets; each material input owns one image. */
-export function ModelUvAtlasTextures({ id, tile, links, actions }: {
+export function ModelUvAtlasTextures({ id, tile, links, actions, showImages = true }: {
   id: string
   tile: number
   links: readonly ModelUvTextureLink[]
   actions: UvTextureActions
+  showImages?: boolean
 }) {
   const input = useRef<HTMLInputElement>(null)
   const [library, setLibrary] = useState(false)
@@ -63,13 +65,14 @@ export function ModelUvAtlasTextures({ id, tile, links, actions }: {
           event.currentTarget.value = ''
           if (!actions.disabled) void importImages(files, assets => actions.add(tile, assets))
         }} />
-      <DropdownButton label="Add texture…" appearance="desktop-menu" disabled={actions.disabled || busy}
+      <DropdownButton label={showImages ? 'Add texture…' : 'Choose source…'} appearance="desktop-menu" disabled={actions.disabled || busy}
         sections={[{ label: actions.destinationLabel, items: [
           { kind: 'action', label: 'Create Texture', icon: <WelcomeIcon name="plus" size={15} />, onSelect: () => actions.create(tile) },
           { kind: 'action', label: 'Asset Library…', icon: <WelcomeIcon name="assets" size={15} />, onSelect: () => setLibrary(open => !open) },
           { kind: 'action', label: 'Import Image…', icon: <WelcomeIcon name="folder" size={15} />, onSelect: () => input.current?.click() },
         ] }]} />
     </div>
+    {actions.replacedImageName && <p className={styles.muted}>Replaces {actions.replacedImageName} in this input.</p>}
     {library && <ModelTextureAssetLibrary assets={choices} disabled={actions.disabled || busy} onSelect={asset => {
       try {
         actions.add(tile, [asset])
@@ -77,7 +80,7 @@ export function ModelUvAtlasTextures({ id, tile, links, actions }: {
         setLibrary(false)
       } catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)) }
     }} />}
-    {(!!links.length || !!actions.materialImages.length) && <ul className={styles.uvTextureList} aria-label="Textures on this tile">
+    {showImages && (!!links.length || !!actions.materialImages.length) && <ul className={styles.uvTextureList} aria-label="Textures on this tile">
       {actions.materialImages.map(row => <li key={row.key} className={styles.uvTextureRow}>
         <button type="button" className={styles.listButton} aria-pressed={row.active}
           onClick={row.preview} onDoubleClick={() => { if (!actions.disabled && !busy && !row.editUnavailable) row.edit() }}>

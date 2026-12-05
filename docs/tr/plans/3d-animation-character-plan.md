@@ -1,9 +1,10 @@
 # 3D Animation — birleşik rig ve karakter üretim planı
 
-28 Kasım 2026 · Durum: v0.6.5 geliştirmesi başladı. Faz 1 kabulü bekliyor.
-Kullanıcı kararı: ayrı **Rig çalışma alanı kaldırılır**. İskelet, skin, yüz,
-poz ve hareket araçları **3D → Animation** içinde geliştirilir. Faz 1,
-**v0.6.5 sürüm kapsamıdır**; Faz 2 ve Faz 3 için sürüm atanmadı.
+5 Aralık 2026 · **IK / Rig** çalışma alanı seçili modelde Skeleton, Weights
+ve Pose / Face kurulumunu gösterir. **3D → Animation** tüm sahnenin klibini
+ve kayıtlı rig kontrollerini düzenler. 28 Kasım tarihli geliştirici fazları,
+kapsam ve önceki test kayıtları aşağıdadır. Faz 1 için v0.6.5 planı izlenir.
+Faz 2 ve Faz 3 için sürüm atanmadı.
 
 ## 1. Kaynak, öncelik ve kapsam
 
@@ -397,7 +398,7 @@ tick'ten hız alır. Baked joint/morph klibi canlı IK'yi tekrar çalıştırmaz
 Stop, instance ve kaynak kiralarını bırakır. Bu girişin uçtan uca denemesi
 v0.8.0 A7 işidir.
 
-A1–A2 ilk dilimi Animation → Pose / Face → IK içindeki Save IK ve Remove
+A1–A2 ilk dilimi IK / Rig → Pose / Face → IK içindeki Save IK ve Remove
 saved IK eylemlerini açar. A1 MCP dilimi `inspect_model3d_ik` ve
 `set_model3d_ik` ile aynı kayıtlı zinciri 2D kompozisyondaki 3D kaynak
 katmanı ya da bağımsız proje 3D sahnesinde hedefler. Okuma ID'leri gerçek
@@ -527,7 +528,7 @@ hesabı yerel sayısal ve fırça yollarında kullanır. v0.10.0 Mesh2D
 
 ## 14. A4 temel yüz kontrolleri
 
-**Animation → Pose / Face → Face Rig → Face bindings** içe aktarılmış
+**IK / Rig → Pose / Face → Face Rig → Face bindings** içe aktarılmış
 bir glTF örneğine yedi kontrolü bağlar. Çene ve gözler kemik kimliğiyle,
 göz kırpma ve gülümsemenin sağ/sol kanalları mesh kimliği ve hedef
 indeksiyle atanır. Kısmi profil desteklenir. Örneğin tek bir Smile hedefi

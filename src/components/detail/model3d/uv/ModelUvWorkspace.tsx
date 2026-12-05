@@ -35,7 +35,7 @@ import styles from '../ModelTaskWorkspace.module.css'
 
 /** Display imported triangles or a native primitive's logical face corners.
  * U increases right and V up. An unsegmented texture repeats past its unit square. */
-export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selectedFaces, topology, selection, live, brush, pack, activeQuad, qualityColors, display, texture, viewTile, onViewTile, onSelect, onPoint, actions, transformOwner, joinPreview, pinPreview }: {
+export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selectedFaces, topology, selection, live, brush, pack, activeQuad, qualityColors, display, texture, textureControls, viewTile, onViewTile, onSelect, onPoint, actions, transformOwner, joinPreview, pinPreview }: {
   layout?: ModelUvLayout; mesh?: MeshSnapshot; imported?: ModelUvEditableMesh; channel?: ModelUvChannel; pointId?: string
   selectedFaces?: ReadonlySet<string>; topology?: UvTopology; selection?: ReturnType<typeof useModelUvSelection>
   live?: ReturnType<typeof useModelUvProjection>['live']
@@ -45,6 +45,7 @@ export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selecte
   qualityColors?: ReadonlyMap<string, string>
   display: ReturnType<typeof useModelUvAtlasDisplay>
   texture?: { asset?: Asset; embedded?: EmbeddedAtlasImage; visible: boolean; toggle(): void }
+  textureControls?: ReactNode
   actions?: ModelUvAtlasActions
   transformOwner?: UvAtlasTransformOwner
   joinPreview?: { label: 'Stitch' | 'Weld'; apply(): void; cancel(): void }
@@ -56,7 +57,9 @@ export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selecte
   const [tool, setTool] = useState<UvAtlasTool>('select')
   const direct = isUvAtlasTransformTool(tool)
   const [showDisplay, setShowDisplay] = useState(false)
+  const [showTextureControls, setShowTextureControls] = useState(false)
   const displayId = useId()
+  const textureControlsId = useId()
   const tileClipId = useId()
   const tiles = useMemo(() => {
     const base = uvPackTiles(channel?.packing, brush?.resolution ?? [1024, 1024])
@@ -229,6 +232,8 @@ export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selecte
         aria-expanded={showDisplay} aria-controls={displayId} onClick={() => setShowDisplay(value => !value)} />}
       {(texture?.asset || texture?.embedded) && <ModelUvAction label="Show texture" icon="image" shortcut="textures" hint="Toggle the selected image behind the UV wireframe."
         aria-pressed={texture.visible} onClick={texture.toggle} />}
+      {textureControls && <button type="button" className={styles.listButton} aria-expanded={showTextureControls} aria-controls={textureControlsId}
+        onClick={() => setShowTextureControls(value => !value)}>Add texture…</button>}
       {actions && topology && selection && <ModelUvAtlasToolbar mode={modeActive ? mode : undefined}
         onMode={next => {
           if (modeActive && next === mode) { setTool('select'); if (live?.enabled) live.setEnabled(false) }
@@ -251,6 +256,7 @@ export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selecte
       </>}
     </div>
     {outlines && showDisplay && <ModelUvAtlasDisplayControls id={displayId} display={display} tile={tile} />}
+    {textureControls && showTextureControls && <div id={textureControlsId} className={styles.uvAtlasTextureControls}>{textureControls}</div>}
     <div className={styles.previewStage} onPointerDownCapture={event => event.currentTarget.closest('section')?.focus({ preventScroll: true })}
       onPointerDown={region.enabled ? region.begin : undefined} style={region.enabled ? { touchAction: 'none' } : undefined}>
       {outlines ? <svg ref={svg} role="img" aria-label="Source UV outlines" viewBox={`${x} ${y} ${width} ${height}`}

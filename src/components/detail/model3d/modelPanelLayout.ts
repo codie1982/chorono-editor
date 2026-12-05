@@ -9,19 +9,26 @@ export type ModelingToolboxEdge = typeof MODELING_TOOLBOX_EDGES[number]
 export const MODEL_PANEL_STORAGE_KEY = 'chorono.model3d.panels.v2'
 export const REQUIRED_MODEL_PANELS = ['explorer', 'viewport'] as const
 export const REQUIRED_MATERIAL_PANELS = [...REQUIRED_MODEL_PANELS, 'material-graph'] as const
-/** Skeleton and Pose share the former rig dock arrangement inside Animation. */
-export type ModelDockLayout = ModelWorkspace | 'animation-rig'
-const shelves: Partial<Record<ModelDockLayout, string>> = { material: 'materials', 'animation-rig': 'skeleton' }
+/** Keep the rig shelf in the existing persisted rig layout profile. */
+export type ModelDockLayout = ModelWorkspace
+const shelves: Partial<Record<ModelDockLayout, string>> = { material: 'materials', rig: 'skeleton' }
 const secondary: Partial<Record<ModelDockLayout, string>> = { uv: 'atlas' }
 export const MATERIAL_PREVIEW_RATIO = .4
+export const MODEL_ANIMATION_LAYOUTS = {
+  timeline: 'Timeline',
+  dope: 'Dope Sheet',
+  curve: 'Curve Editor',
+  combined: 'Timeline + Curves',
+} as const
+export type ModelAnimationLayout = keyof typeof MODEL_ANIMATION_LAYOUTS
 
-/** Reuse the legacy rig layout profile so existing dock sizes and tabs survive. */
-export function modelDockProfile(layout: ModelDockLayout): string {
-  return layout === 'animation-rig' ? 'rig' : layout
+/** Fall back to the viewport-over-Timeline arrangement for older profiles. */
+export function readModelAnimationLayout(value: string | null): ModelAnimationLayout {
+  return value && Object.hasOwn(MODEL_ANIMATION_LAYOUTS, value) ? value as ModelAnimationLayout : 'timeline'
 }
 
 /** List openable panels in compact navigation order for the active workspace. */
-export function modelPanelOrder(workspace: ModelDockLayout): string[] {
+export function modelPanelOrder(workspace: ModelDockLayout, animationLayout: ModelAnimationLayout = 'timeline'): string[] {
   if (workspace === 'render') return ['explorer', 'viewport', 'properties']
   if (workspace === 'simulation') return ['viewport', 'simulation-systems', 'simulation-graph', 'explorer', 'properties']
   const dock = ['viewport']
@@ -30,19 +37,26 @@ export function modelPanelOrder(workspace: ModelDockLayout): string[] {
   if (task) dock.push(task)
   dock.push('explorer', 'properties')
   if (workspace === 'uv') dock.push('texture-image')
-  if (workspace === 'animation') dock.push('timeline')
+  if (workspace === 'animation') {
+    dock.push('timeline')
+    if (animationLayout === 'combined') dock.push('curve-editor')
+  }
   if (workspace === 'modeling') dock.push(MODELING_TOOLBOX_PANEL)
   return dock
 }
 
 /** Initial 3D arrangement: one object tree at left, viewport in the middle,
  * and object properties at right. This is view state, not scene data. */
-export function createModelPanelLayout(workspace: ModelDockLayout = 'modeling'): DockNode {
+export function createModelPanelLayout(workspace: ModelDockLayout = 'modeling', animationLayout: ModelAnimationLayout = 'timeline'): DockNode {
   const material = workspace === 'material'
   const shelf = shelves[workspace], companion = secondary[workspace]
   const viewport: DockNode = { kind: 'leaf', id: 'model-viewport', panels: ['viewport'], activeIndex: 0 }
   if (workspace === 'simulation') return createSimulationLayout(viewport)
-  const stage: DockNode = material ? createMaterialPair() : companion ? { kind: 'split', id: 'model-preview-pair', direction: 'h', ratio: .52, children: [
+  const curveAtRight = workspace === 'animation' && (animationLayout === 'curve' || animationLayout === 'combined')
+  const curvePanel = animationLayout === 'curve' ? 'timeline' : 'curve-editor'
+  const stage: DockNode = curveAtRight ? { kind: 'split', id: 'model-animation-views', direction: 'h', ratio: .52, children: [
+    viewport, { kind: 'leaf', id: 'model-curve-editor', panels: [curvePanel], activeIndex: 0 },
+  ] } : material ? createMaterialPair() : companion ? { kind: 'split', id: 'model-preview-pair', direction: 'h', ratio: .52, children: [
     viewport, { kind: 'leaf', id: 'model-companion', panels: [companion], activeIndex: 0 },
   ] } : viewport
   const main: DockNode = { kind: 'split', id: 'model-root', direction: 'h', ratio: material ? .15 : .19, children: [
@@ -52,7 +66,7 @@ export function createModelPanelLayout(workspace: ModelDockLayout = 'modeling'):
       { kind: 'leaf', id: 'model-properties', panels: ['properties'], activeIndex: 0 },
     ] },
   ] }
-  return workspace === 'animation'
+  return workspace === 'animation' && animationLayout !== 'curve'
     ? { kind: 'split', id: 'model-animation-root', direction: 'v', ratio: .6, children: [
       main, { kind: 'leaf', id: 'model-timeline', panels: ['timeline'], activeIndex: 0 },
     ] }

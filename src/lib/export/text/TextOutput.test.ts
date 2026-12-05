@@ -7,6 +7,7 @@ import {exportToRuntime} from '../runtimeExport'
 import {ShapeToPathConverter} from '../../geometry'
 import {clipAcceptanceScene} from '../../model3d/__tests__/clipAcceptanceScene'
 import {binaryGlbBytes} from '../../model3d/__tests__/fixtures'
+import {assertPlaybackCompatibility} from '../../player/PlaybackCompatibility'
 import {parseSceneJson} from '../../format/scene/SceneJsonConverter'
 
 describe('owned text output',()=>{
@@ -29,6 +30,42 @@ describe('owned text output',()=>{
         expect(loaded.timelines).toEqual(scene.timelines)
       } finally { file.release() }
     } finally { URL.revokeObjectURL(url); resources.dispose() }
+  })
+
+  it('declares new curve requirements from both scene curves and private 3D clips', async () => {
+    const scene = clipAcceptanceScene(), resources = new OutputResources()
+    scene.timelines[0].tracks[0].outOfRange = { version: 2, before: 'constant', after: 'constant', rangeStartMs: 200 }
+    const leading = scene.layers[0].model3d!.animation!.clips[0].tracks[0].keyframes[0]
+    leading.easing = { type: 'hold', holdSide: 'right' }
+    leading.tangentMode = 'broken'
+    try {
+      const pin = await acquireSceneText(scene, 'web-player-json', {}, { resources })
+      try {
+        const output = JSON.parse(pin.value.text)
+        expect(output.playbackRequirements.features).toEqual(['web-player-json', 'boxed-3d', 'curve-out-of-range-v2', 'right-sided-hold'])
+        expect(() => assertPlaybackCompatibility(output)).toThrow(/curve-out-of-range-v2, right-sided-hold/)
+        expect(output.layers[0].model3d.animation.clips[0].tracks[0].keyframes[0].easing.holdSide).toBe('right')
+      } finally { pin.release() }
+    } finally { resources.dispose() }
+  })
+
+  it('rejects unsupported authored interpolation in legacy runtime and standalone HTML outputs', async () => {
+    const scene = emptyScene(), layer = newRectLayer(), timeline = newTimeline(), resources = new OutputResources()
+    scene.layers = [layer]
+    scene.timelines = [{ ...timeline, tracks: [{ target: `layers.${layer.id}.transform.x`, keyframes: [
+      { id: 'lead', value: 0, timeMs: 0, easing: { type: 'hold', holdSide: 'right' } },
+      { id: 'end', value: 100, timeMs: 100, easing: { type: 'linear' } },
+    ] }] }]
+    expect(() => exportToRuntime(scene)).toThrow(/right-sided-hold/)
+    expect(() => exportHTML(scene)).toThrow(/right-sided-hold/)
+    try {
+      for (const kind of ['legacy-runtime-json', 'runtime-json', 'html'] as const) {
+        await expect(acquireSceneText(scene, kind, {}, { resources })).rejects.toThrow(/right-sided-hold/)
+      }
+      const editor = await acquireSceneText(scene, 'editor-json', {}, { resources })
+      try { expect(JSON.parse(editor.value.text).timelines[0].tracks[0].keyframes[0].easing.holdSide).toBe('right') }
+      finally { editor.release() }
+    } finally { resources.dispose() }
   })
 
   it('preserves existing editor/HTML/legacy-runtime bytes, exact metadata and final output lifetime',async()=>{

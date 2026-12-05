@@ -23,8 +23,8 @@ const axisColors: Record<string, string> = { x: '#f87171', y: '#4ade80', z: '#60
 export function modelTrackPresentation(data: Model3DData | undefined, path: string): ModelTrackPresentation {
   const parts = path.split('.'), axis = parts.at(-1) ?? '', color = axisColors[axis] ?? '#67e8f9'
   const unit = path.includes('.nodes.') && /\.(position|scale)\./.test(path) ? 'glTF'
-    : /\.(position|geometry)\./.test(path) || /\.camera\.(distance|target[XYZ])$/.test(path) || path.endsWith('.orthoHeight') ? 'm'
-      : /\.rotation\.|\.camera\.(yaw|pitch|roll|fov)$/.test(path) ? 'deg'
+    : /\.(position|geometry|target)\./.test(path) || /\.camera\.(distance|target[XYZ])$/.test(path) || path.endsWith('.orthoHeight') ? 'm'
+      : /\.rotation\.|\.(yaw|pitch|roll|fov)$/.test(path) ? 'deg'
         : path.endsWith('.timeMs') ? 'ms' : ''
   const finish = (group: string, section: string, label: string): ModelTrackPresentation => ({ group, section, label, color, unit })
   if (parts[1] === 'modeling' && parts[2] === 'objectsById') {
@@ -34,6 +34,10 @@ export function modelTrackPresentation(data: Model3DData | undefined, path: stri
   }
   if (parts[1] === 'camera') return finish('Output camera', parts[2].startsWith('target') ? 'Target' : 'Camera',
     parts[2].startsWith('target') ? parts[2].slice(-1).toUpperCase() : title(parts[2]))
+  if (parts[1] === 'sceneObjects' && parts[2] === 'objectsById') {
+    const object = data?.sceneObjects?.objects.find(item => item.id === parts[3])
+    return finish(object?.name ?? parts[3], title(object?.kind ?? 'Scene'), parts[5] ? `${title(parts[4])} ${title(parts[5])}` : title(parts[4]))
+  }
   if (parts[1] === 'content' && parts[2] === 'view') return finish('Output camera', 'Projection', title(parts.at(-1) ?? ''))
   if (parts[1] === 'lighting') return finish('Light & environment', 'Lighting', title(parts[2]))
   if (parts[1] === 'content' && parts[2] === 'instances') {

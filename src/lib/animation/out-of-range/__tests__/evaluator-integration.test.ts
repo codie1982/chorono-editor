@@ -87,3 +87,34 @@ describe('evaluateTrack with out-of-range (BL-45)', () => {
     })
   })
 })
+
+describe('version 2 curve ranges', () => {
+  it('uses finite boundary slopes without changing legacy linear or a held step', () => {
+    const legacy = makeRampTrack({ before: 'linear', after: 'linear' })
+    expect(evaluateTrack(legacy, 1200)).toBe(100)
+    const track = { ...legacy, outOfRange: { ...legacy.outOfRange!, version: 2 as const } }
+    expect(evaluateTrack(track, -200)).toBeCloseTo(-20, 7)
+    expect(evaluateTrack(track, 1200)).toBeCloseTo(120, 7)
+    track.keyframes[0].easing = { type: 'hold' }
+    expect(evaluateTrack(track, 1100)).toBe(100)
+  })
+
+  it('uses signed cycles before the first key and preserves exact keyed values', () => {
+    const track = makeRampTrack({ version: 2, before: 'relativeRepeat', after: 'relativeRepeat' })
+    expect(evaluateTrack(track, -2250)).toBeCloseTo(-225, 8)
+    expect(evaluateTrack(track, -250)).toBeCloseTo(-25, 8)
+    expect(evaluateTrack(track, 1000)).toBe(100)
+    expect(evaluateTrack(track, 1250)).toBeCloseTo(125, 8)
+  })
+
+  it('uses a padded Loop seam while Cycle keeps the terminal value until wrap', () => {
+    const track = makeRampTrack({ version: 2, before: 'loop', after: 'loop', rangeEndMs: 1400 })
+    expect(evaluateTrack(track, 1000)).toBe(100)
+    expect(evaluateTrack(track, 1200)).toBe(50)
+    expect(evaluateTrack(track, 1400)).toBe(0)
+    expect(evaluateTrack(track, 1600)).toBeCloseTo(20, 8)
+    expect(evaluateTrack(track, -200)).toBe(50)
+    track.outOfRange!.after = 'cycle'
+    expect(evaluateTrack(track, 1200)).toBe(100)
+  })
+})

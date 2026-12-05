@@ -14,6 +14,7 @@ const xyz = (v: { x: number; y: number; z: number }, degrees = false) => ({ x: d
  * by the resource; only serializable metadata is exposed to consumers. */
 export function prepareModelSource(root: Object3D, clips: readonly AnimationClip[], parser: GLTFParser | undefined, revision: string): ModelPreparedSource {
   const associations = parser?.associations, materials = new Map<string, Material>(), textures: Texture[] = [], textureIds = new Map<Texture, number>()
+  const implicitMaterialId = parser ? `m${parser.json.materials?.length ?? 0}` : undefined
   for (const [object, ref] of Array.from(associations ?? [])) if (object instanceof Texture) {
     const index = (ref as { textures?: number }).textures
     if (!object.matrixAutoUpdate && object.rotation) {
@@ -30,8 +31,9 @@ export function prepareModelSource(root: Object3D, clips: readonly AnimationClip
     node.userData.choronoNode = ref?.nodes === undefined ? undefined : `n${ref.nodes}`
     if (node instanceof Mesh) for (const material of Array.isArray(node.material) ? node.material : [node.material]) {
       const ref = associations?.get(material) as { materials?: number } | undefined
-      if (ref?.materials === undefined) delete material.userData.choronoMaterial
-      else { const id = `m${ref.materials}`; material.userData.choronoMaterial = id; materials.set(id, material) }
+      const id = ref?.materials !== undefined ? `m${ref.materials}` : material instanceof MeshStandardMaterial ? implicitMaterialId : undefined
+      if (id === undefined) delete material.userData.choronoMaterial
+      else { material.userData.choronoMaterial = id; materials.set(id, material) }
     }
   })
   const defaults: Record<string, ModelMaterial> = {}
@@ -68,6 +70,7 @@ export function prepareModelSource(root: Object3D, clips: readonly AnimationClip
     return typeof sourceName === 'string' && sourceName.trim() ? [[id, sourceName.trim().slice(0, 120)]] : []
   })))
   return { root, clips, materials, textures, inventory: { revision, nodes, materials: Object.freeze(defaults),
-    materialNames, ...indexModelMaterialSlots(root),
+    materialNames, ...indexModelMaterialSlots(root, implicitMaterialId),
+    ...(implicitMaterialId && defaults[implicitMaterialId] ? { implicitMaterialId } : {}),
     textures: textures.map((t, i) => t?.name || `Texture ${i}`), textureColorSpaces: textures.map(t => t.colorSpace === SRGBColorSpace ? 'srgb' : 'linear'), clips: clips.map((clip, i) => ({ id: `c${i}`, name: clip.name || `Clip ${i + 1}`, durationMs: clip.duration * 1000, channels: (parser?.json.animations?.[i]?.channels ?? []).map((c: { target: { node: number; path: string } }) => ({ nodeId: `n${c.target.node}`, field: c.target.path === 'translation' ? 'position' : c.target.path })) })) } }
 }

@@ -2,6 +2,7 @@ import { assertNoParticleSimulation } from '@/lib/particles/adapters/ParticleOut
 import { withoutProjectModelScenes } from '../../model3d/source/projectModelScenes'
 import { compositionForOutput } from '../../paint/paintSource'
 import { flattenBooleanOperationsForOutput } from '../../booleanOperations/projectOperations'
+import { assertLegacyCurvePlayback } from '../../player/PlaybackCompatibility'
 import { assertModelPlaybackExport } from '../../model3d/source/modelCapabilities'
 // ── htmlExport ────────────────────────────────────────────────────────────────
 //
@@ -57,6 +58,7 @@ export function exportHTML(scene: ChronoScene, opts: HTMLExportOptions = {}): HT
   scene = flattenBooleanOperationsForOutput(withoutProjectModelScenes(scene))
   assertNoParticleSimulation(scene, 'Standalone HTML')
   assertModelPlaybackExport(scene)
+  assertLegacyCurvePlayback(scene, 'Standalone HTML')
   const output = { ...scene, composition: compositionForOutput(scene.composition) }
   return renderHTMLDocument(output.composition,embedJson(output),opts)
 }

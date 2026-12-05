@@ -31,6 +31,7 @@ describe('3D viewport shortcuts and projection presets', () => {
         const { key, shift } = def.binding
         if (def.id.startsWith('model3d.tool.')) expect(modelViewportToolForKey(key, shift)).toBe(def.id.slice('model3d.tool.'.length))
         else if (def.id.startsWith('model3d.view.')) expect(modelViewPresetForKey(key)).toBeDefined()
+        else if (def.id === 'model3d.nav.safeFrame') expect(def.binding).toEqual({ type: 'keyboard', key: 'f', shift: true })
         else expect([' ', 'c']).toContain(key)
       }
       expect(def.contexts).toEqual(['model3d'])

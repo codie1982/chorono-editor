@@ -4,7 +4,8 @@ import { emptyScene, newRectLayer, newTimeline } from '../../defaults'
 import { acquireSceneText } from '../../export/text'
 import type { ChronoScene } from '../../types'
 import { initHistory, pushHistory, redoHistory, undoHistory } from '../history'
-import { activateProject2DScene, project2DPlayhead, project2DSceneList, rememberProject2DPlayhead, renameInactiveProject2DScene } from './Project2DWorkspace'
+import { activateProject2DScene, duplicateProject2DScene, project2DPlayhead, project2DSceneList, removeProject2DScene,
+  rememberProject2DPlayhead, renameInactiveProject2DScene, restoreProject2DScene } from './Project2DWorkspace'
 import { makeSessionProject, readSessionProject } from './SessionProject'
 
 /** A and B deliberately reuse timelines and layer IDs to exercise scope. */
@@ -14,6 +15,29 @@ function frame(name: string, time: number, scene = emptyScene()): ChronoScene {
     tracks: [{ id: 'track', target: 'layers.rect.opacity', keyframes: [{ id: 'key', timeMs: time - 10, value: 0.5, easing: { type: 'linear' as const } }] }] }
   return { ...scene, layers: [layer], timelines: [timeline] }
 }
+
+it('duplicates the current source independently and removes/restores the active slot with its original history', () => {
+  const source = frame('Original', 1200)
+  const starting = initHistory({ ...source, composition: { ...source.composition, id: 'Opening' } })
+  const edited = pushHistory(starting, { ...starting.present, layers: [{ ...source.layers[0], name: 'Edited' }] })
+  const duplicated = { ...edited, workspace2D: duplicateProject2DScene(edited, 'main', 'copy') }
+  const copy = duplicated.workspace2D.scenes[1].history!
+  expect(copy.present.composition.id).toBe('Opening Copy')
+  expect(copy.present.layers).toEqual(edited.present.layers)
+  expect(copy.present.layers[0]).not.toBe(edited.present.layers[0])
+  expect(copy.present.assets).toBe(edited.present.assets)
+  expect(copy.past).toHaveLength(0)
+
+  const { history, removed } = removeProject2DScene(duplicated, 'main', { timeMs: 50, timelineId: 'timeline' })
+  expect(project2DSceneList(history).map(scene => scene.id)).toEqual(['copy'])
+  expect(removed.entry.history.past).toBe(edited.past)
+  expect(removed.entry.playhead?.timeMs).toBe(50)
+  expect(() => removeProject2DScene(history, 'copy', { timeMs: 0 })).toThrow(/at least one/)
+  const restored = { ...history, workspace2D: restoreProject2DScene(history, removed) }
+  expect(project2DSceneList(restored).map(scene => scene.id)).toEqual(['main', 'copy'])
+  expect(restored.present).toBe(history.present)
+  expect(activateProject2DScene(restored, 'main').present.layers[0].name).toBe('Edited')
+})
 
 it('isolates timelines and both Undo/Redo stacks across switching and portable reopen', async () => {
   const empty = emptyScene(), intro = { ...empty, composition: { ...empty.composition, id: 'Intro' } }

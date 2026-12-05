@@ -29,6 +29,11 @@ export function binaryGlbBytes(): ArrayBuffer {
   const document = triangleDocument(), binary = new Uint8Array(new Float32Array([-1, -1, 0, 1, -1, 0, 0, 1, 0]).buffer)
   document.buffers = [{ byteLength: binary.length }]
   document.nodes.push({ name: 'Imported parent', translation: [3, 2, 1], children: [0] }); document.scenes[0].nodes = [1]
+  return binaryModelBytes(document, binary)
+}
+
+/** Serialize detached fixture JSON with its single, 4-byte-aligned BIN chunk. */
+export function binaryModelBytes(document: ReturnType<typeof triangleDocument>, binary: Uint8Array): ArrayBuffer {
   const json = new Uint8Array(modelBytes(document)), padded = Math.ceil(json.length / 4) * 4
   const bytes = new Uint8Array(28 + padded + binary.length), view = new DataView(bytes.buffer)
   view.setUint32(0, 0x46546c67, true); view.setUint32(4, 2, true); view.setUint32(8, bytes.length, true)

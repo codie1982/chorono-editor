@@ -34,14 +34,16 @@ function SettingsSection({ title, expanded, onToggle, children }: {
  * Sections expose only capabilities with real consumers; unavailable geometry
  * LOD is described as status rather than an inert select. */
 export function ModelViewportSettings({ settings, showGrid, gridAvailable, onShowGrid, onChange, disabled, pane, sources, onView,
-  layout, onLayout, onToolbar, onPointDirection, safeArea, onSafeArea, clipNear, clipFar, onClipNear, onClipFar, frame, onFrame, onUseView, onFrameSelection, onSceneCameras, onDisplay }: {
+  layout, onLayout, onToolbar, onPointDirection, safeArea, onSafeArea, safeFrame, safeFrameShortcut, onSafeFrame,
+  clipNear, clipFar, authoredClipping, onClipNear, onClipFar, frame, onFrame, onUseView, onFrameSelection, onSceneCameras, onDisplay }: {
   settings: ModelMeasurementSettings; showGrid: boolean; gridAvailable: boolean; onShowGrid(value: boolean): void
   onChange(patch: Partial<ModelMeasurementSettings>): void; disabled: boolean
   pane: ModelViewportPanePreferences; sources: readonly ModelSceneObject[]; onView(value: string): void
   layout: ModelViewportLayoutId; onLayout(value: ModelViewportLayoutId): void; onToolbar(value: ViewportToolbarEdge): void
   onPointDirection(value?: AxisViewPreset): void
   safeArea: boolean; onSafeArea(value: boolean): void
-  clipNear: number; clipFar: number; onClipNear(value: number): void; onClipFar(value: number): void
+  safeFrame: boolean; safeFrameShortcut: string; onSafeFrame(value: boolean): void
+  clipNear: number; clipFar: number; authoredClipping?: boolean; onClipNear(value: number): void; onClipFar(value: number): void
   frame: ViewportFrame; onFrame(value: ViewportFrame): void
   onUseView(): void; onFrameSelection(): void; onSceneCameras?(): void; onDisplay(display: ModelViewportDisplay): void
 }) {
@@ -103,19 +105,24 @@ export function ModelViewportSettings({ settings, showGrid, gridAvailable, onSho
       <p className="text-[11px] leading-4 text-slate-400">Major spacing grows with zoom. Subdivisions split each major square; both use real scene units.</p>
     </>)}
     {section('frame', 'Framing', <>
+      <label className="flex items-center gap-2"><input type="checkbox" checked={safeFrame} onChange={event => onSafeFrame(event.target.checked)} />Show Safe Frame{safeFrameShortcut && ` · ${safeFrameShortcut}`}</label>
       <label className="flex items-center gap-2"><input type="checkbox" checked={safeArea} onChange={event => onSafeArea(event.target.checked)} />90% safe area guide</label>
       <label className="block space-y-1"><span>Viewport shape</span>
         <select className={selectClass} aria-label="Viewport shape" value={frame} onChange={event => onFrame(event.target.value as ViewportFrame)}>
           <option value="fill">Fill window</option><option value="square">Square</option><option value="output">Output aspect ratio</option>
         </select></label>
-      <p className="text-[11px] leading-4 text-slate-400">Output aspect ratio uses the Render workspace’s image size. The safe area is an editor guide.</p>
+      <p className="text-[11px] leading-4 text-slate-400">Safe Frame uses the Render workspace’s output aspect ratio.</p>
     </>)}
     {section('depth', 'View depth', <>
       <div className="grid grid-cols-2 gap-2">
-        <ModelNumber layout="column" label="Near clip (m)" value={clipNear} min={.001} max={clipFar - .001} step={.001} onChange={onClipNear} />
-        <ModelNumber layout="column" label="Far clip (m)" value={clipFar} min={clipNear + .001} max={100000} step={1} onChange={onClipFar} />
+        <ModelNumber layout="column" label="Near clip (m)" value={clipNear} min={.001} max={clipFar - .001} step={.001}
+          disabled={authoredClipping} onChange={onClipNear} />
+        <ModelNumber layout="column" label="Far clip (m)" value={clipFar} min={clipNear + .001} max={100000} step={1}
+          disabled={authoredClipping} onChange={onClipFar} />
       </div>
-      <p className="text-[11px] leading-4 text-slate-400">Objects outside this camera distance are clipped in the editor view. Export keeps its own camera limits.</p>
+      <p className="text-[11px] leading-4 text-slate-400">{authoredClipping
+        ? 'This view uses the selected camera’s output clipping planes. Edit them in the camera Inspector.'
+        : 'These inspection limits apply only to this pane. For output, use the camera Inspector.'}</p>
     </>)}
     {section('units', 'Measurement units', <>
       <fieldset disabled={disabled} className="space-y-2">

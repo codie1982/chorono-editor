@@ -4,6 +4,7 @@
 // API. Returns a RuntimePackage containing the lean runtime JSON + any
 // warnings. Throws RuntimeExportError on validation failures.
 
+import { assertLegacyCurvePlayback } from '../player/PlaybackCompatibility'
 import type { ChronoScene } from '../types'
 import type { RuntimePackage, RuntimeValidationResult } from '../types/runtime'
 import { defaultRuntimeValidator, RuntimeValidator } from './RuntimeValidator'
@@ -30,9 +31,11 @@ export class RuntimeExporter {
         validation,
       )
     }
+    const runtime = this.optimizer.optimize(scene)
+    assertLegacyCurvePlayback(runtime, 'Runtime JSON')
     return {
       version:  '1.0',
-      runtime:  this.optimizer.optimize(scene),
+      runtime,
       warnings: validation.warnings,
     }
   }

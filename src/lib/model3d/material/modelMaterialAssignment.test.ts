@@ -5,6 +5,8 @@ import type { ModelInventory, ModelNodeInfo } from '../content/types'
 import { addPrimitive, PRIMITIVE_SELECTION_INSTANCE as NATIVE } from '../modeling/poly/primitiveSource'
 import { modelDefaults, validateModel } from '../source/modelDefaults'
 import type { Model3DData } from '../types'
+import { primitiveSlotSurface } from '../modeling/poly/primitiveMaterialSlots'
+import { ensureExplicitModelMaterial, resolveModelMaterialSlot } from './modelMaterialSlot'
 import { assignOpenModelMaterial, modelMaterialAssignmentReason, modelMaterialUsers, newUnassignedModelMaterial, selectedModelMaterialSlots } from './modelMaterialAssignment'
 
 const node = (id: string, parentId: string | null): ModelNodeInfo => ({
@@ -23,6 +25,18 @@ const imported = (nodeId: string) => ({ instanceId: 'primary', nodeId })
 const inventoryFor = () => inventory
 const authored = { kind: 'native', id: 'pbr_material' } as const
 const importedAuthored = { kind: 'imported', instanceId: 'primary', id: 'u_material' } as const
+
+it('promotes the selected default surface to a unique asset while retaining the original appearance', () => {
+  const base = addPrimitive(addPrimitive(modelDefaults('assembly'), inventory, 'box', 'box'), inventory, 'sphere', 'sphere')
+  const slot = resolveModelMaterialSlot(base, native('box'), undefined, inventoryFor)!
+  expect(slot.implicit).toBe(true)
+  const original = base.modeling!.objects[0]
+  const next = ensureExplicitModelMaterial(base, slot.address, inventoryFor, () => 'boxsurface')
+  expect(next.modeling!.objects[0].materialSlots?.base).toBe('pbr_boxsurface')
+  expect(next.modeling!.materials?.pbr_boxsurface.surface).toEqual(primitiveSlotSurface(base.modeling, original, 'base'))
+  expect(next.modeling!.objects[1]).toBe(base.modeling!.objects[1])
+  expect(ensureExplicitModelMaterial(next, slot.address, inventoryFor, () => 'another')).toBe(next)
+})
 
 /** Native members share one persistent scene asset after explicit assignment. */
 it('creates a material without replacing any slot, then applies one by identity to all selected native meshes', () => {

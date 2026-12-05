@@ -1,6 +1,6 @@
 'use client'
 import ScrubInput from '@/components/inputs/ScrubInput'
-import { ModelKeyButton } from './ModelAnimationKeyContext'
+import { ModelKeyButton, useModelAnimationScrubCommit } from './ModelAnimationKeyContext'
 
 /** The 3D inspectors share the 2D text-and-scrub numeric control. Drafts and
  * bounds are validated by ScrubInput before source or view-local callbacks run;
@@ -16,10 +16,11 @@ export function ModelNumber({ label, value, onChange, step = .1, disabled = fals
   const embeddedUnit = unit ? null : label.match(/ \((m|cm|in|px|deg|degrees|°)\)$/)
   const displayUnit = unit ?? embeddedUnit?.[1]
   const visibleLabel = embeddedUnit ? label.slice(0, embeddedUnit.index) : label
+  const commitScrubOnRelease = useModelAnimationScrubCommit(keyPath)
   return <div className={`min-w-0 gap-2 text-xs ${layout === 'row' ? 'flex items-center justify-between' : 'flex flex-col'}`}>
     <span className="min-w-0">{visibleLabel}</span>
     <span className={`${layout === 'row' ? 'w-36 max-w-[67%] shrink-0' : 'w-full'} flex items-center gap-1`}>
-      <ScrubInput value={display} onChange={onChange} step={step} min={min} max={max} disabled={disabled}
+      <ScrubInput value={display} onChange={onChange} step={step} min={min} max={max} disabled={disabled} commitScrubOnRelease={commitScrubOnRelease}
         integer={integer} clampInput={clampInput} fieldLabel={unit ? `${label} (${unit})` : label} className="text-right" />
       {displayUnit && <span aria-hidden="true" className="shrink-0 text-gray-400">
         {displayUnit === 'degrees' || displayUnit === 'deg' ? '°' : displayUnit}

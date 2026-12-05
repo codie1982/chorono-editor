@@ -1,9 +1,8 @@
 'use client'
 
-import { useId, useRef } from 'react'
-import ContextMenu, { useContextMenu } from '@/components/ui/ContextMenu'
+import { useId } from 'react'
 import { WelcomeIcon } from '@/components/welcome/WelcomeIcon'
-import { contextMenuAnchor, isContextKey, projectAction } from './projectMenus'
+import { DesktopGalleryCard } from './DesktopGalleryCard'
 import { useSavedViewportPreview, type ViewportKind } from './viewportPreviews'
 
 /** Card layout is a presentation preference for the 2D workspace. */
@@ -21,6 +20,7 @@ export type ViewportGalleryProps = {
   recent?: boolean
   busy?: boolean
   createDisabled?: boolean
+  removeDisabled?: boolean
   onOpen(id: string): void
   onRename?(id: string): void
   onDuplicate?(id: string): void
@@ -36,17 +36,13 @@ function ViewportTile({ scene, gallery }: { scene: ViewportCard; gallery: Viewpo
   const saved = useSavedViewportPreview(captured ? undefined : projectKey, savedPaths.get(scene.id), gallery.recent)
   const image = captured ?? saved.url
   const sizeId = useId()
-  const menu = useContextMenu()
-  const cardButton = useRef<HTMLButtonElement>(null)
-  const hasActions = !!(onRename && onDuplicate && onRemove)
-  return <li className="desktop-viewport-card" data-active={scene.active || undefined}
-    onContextMenu={hasActions && !busy ? menu.open : undefined}>
-    <button type="button" className="desktop-viewport-open" disabled={busy} aria-current={scene.active ? 'true' : undefined}
-      ref={cardButton} aria-keyshortcuts={hasActions ? 'Shift+F10 F2' : onRename ? 'F2' : undefined}
-      title={scene.name} aria-label={scene.name} aria-describedby={sizeId} onClick={() => onOpen(scene.id)} onKeyDown={event => {
-        if (hasActions && isContextKey(event)) { event.preventDefault(); menu.open(contextMenuAnchor(event.currentTarget)) }
-        if (onRename && event.key === 'F2') { event.preventDefault(); onRename(scene.id) }
-      }}>
+  return <DesktopGalleryCard name={scene.name} descriptionId={sizeId} active={scene.active} disabled={busy}
+    onOpen={() => onOpen(scene.id)} onRename={onRename && (() => onRename(scene.id))}
+    removeLabel={kind === '2d' ? 'Delete…' : 'Remove…'}
+    actions={onRename && onDuplicate && onRemove ? {
+      rename: () => onRename(scene.id), duplicate: () => onDuplicate(scene.id), remove: () => onRemove(scene.id),
+      duplicateDisabled: gallery.createDisabled, removeDisabled: gallery.removeDisabled,
+    } : undefined}>
       <span ref={saved.ref} className="desktop-viewport-image"
         style={gallery.layout === 'mosaic' ? { aspectRatio: `${scene.size.width} / ${scene.size.height}` } : undefined}>
         {image ? <img src={image} alt="" /> : <WelcomeIcon name={kind === '2d' ? 'viewport' : 'box'} size={34} />}
@@ -55,23 +51,7 @@ function ViewportTile({ scene, gallery }: { scene: ViewportCard; gallery: Viewpo
         <span>{scene.name}</span>
         <small id={sizeId}>{scene.size.width} × {scene.size.height}</small>
       </span>
-    </button>
-    {onRename && <button type="button" className="desktop-viewport-rename desktop-menu-trigger" aria-label={`Rename ${scene.name}`}
-      title="Rename viewport (F2)" disabled={busy} onClick={() => onRename(scene.id)}><WelcomeIcon name="edit" size={14} /></button>}
-    {!busy && menu.state && onRename && onDuplicate && onRemove && <ContextMenu {...menu.state} label={`${scene.name} actions`}
-      portalTarget={cardButton.current?.closest('dialog') ?? undefined}
-      items={[
-        projectAction('Open', 'arrow', () => onOpen(scene.id)),
-        projectAction('Rename…', 'edit', () => onRename(scene.id)),
-        projectAction('Duplicate', 'copy', () => onDuplicate(scene.id)),
-        { kind: 'separator' },
-        projectAction('Remove…', 'trash', () => onRemove(scene.id)),
-      ]}
-      onClose={() => {
-        if (cardButton.current?.ownerDocument.activeElement?.closest('[data-context-menu]')) cardButton.current.focus({ preventScroll: true })
-        menu.close()
-      }} autoFocus />}
-  </li>
+  </DesktopGalleryCard>
 }
 
 /** Shared keyboard-operable scene cards. The 2D workspace can use columns

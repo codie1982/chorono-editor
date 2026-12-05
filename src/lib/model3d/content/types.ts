@@ -77,6 +77,8 @@ export interface ModelInventory {
   materials: Readonly<Record<string, ModelMaterial>>; textures: readonly string[]; textureColorSpaces: readonly ('srgb' | 'linear')[]
   /** Display names supplied by the import. Stable revision-bound IDs still identify the material. */
   materialNames?: Readonly<Record<string, string>>
+  /** Revision-bound template for glTF primitives with no explicit material. */
+  implicitMaterialId?: string
   /** Direct geometry slots by owning glTF node, in decoded primitive order. */
   materialSlots?: Readonly<Record<string, readonly ModelImportedMaterialSlot[]>>
   uvMeshes?: Readonly<Record<string, readonly ImportedUvMesh[]>>

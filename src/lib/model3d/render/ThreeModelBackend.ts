@@ -97,6 +97,11 @@ export class ThreeModelBackend {
         gizmo: (data, w, h, view, lookup) => { configure(data, w, h, lookup, view); return world.gizmo(w, h) },
         measure: (data, selection, view, lookup) => { configure(data, 600, 400, lookup, view); return world.measure(selection) },
         frame: (data, view, lookup) => { configure(data, 1, 1, lookup, view); return world.frame() },
+        importedPositionFrame: (data, selection, lookup) => {
+          if (disposed) throw new Error('3D resource lease has expired.')
+          validateModelPlacement(data)
+          return world.importedPositionFrame(data, selection, lookup)
+        },
         poly: {
           project: (data, id, w, h, view, lookup) => { configure(data, w, h, lookup, view); return world.projectPoly(id, w, h) },
           pick: (data, id, mode, x, y, w, h, view, lookup) => { configure(data, w, h, lookup, view); return world.pickPoly(id, mode, x, y, w, h) },

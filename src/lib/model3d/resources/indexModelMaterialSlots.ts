@@ -13,9 +13,10 @@ export interface ModelMeshMaterialSlots {
 /** Tag decoded meshes with their direct glTF owner and slot per Three material
  * index. Slot IDs follow decoded primitive order within that owner and are valid
  * only for the exact asset revision. Geometry and material indices are preserved. */
-export function indexModelMaterialSlots(root: Object3D): Pick<ModelInventory, 'materialSlots' | 'uvMeshes'> {
+export function indexModelMaterialSlots(root: Object3D, implicitMaterialId?: string): Pick<ModelInventory, 'materialSlots' | 'uvMeshes'> {
   const uvMeshes = new Map<string, ImportedUvMesh[]>()
   const owners = new Map<string, ModelImportedMaterialSlot[]>()
+  const implicit: { ownerId: string; meshId: string; slots: (ModelImportedMaterialSlot | null)[]; index: number }[] = []
   root.traverse(mesh => {
     if (!(mesh instanceof Mesh)) return
     delete mesh.userData.choronoMaterialSlots
@@ -50,16 +51,29 @@ export function indexModelMaterialSlots(root: Object3D): Pick<ModelInventory, 'm
     meshes.push(Object.freeze({ id: meshId, vertexCount, triangleCount, uvSets: Object.freeze(uvSets),
       ...(drawVertices && { drawVertices }), ...(edgeIds && { edgeIds }), ...(cornerVertices && { cornerVertices }) }))
     uvMeshes.set(ownerId, meshes)
-    const slots = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).map(material => {
+    const materialList = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
+    const slots = materialList.map(material => {
       const materialId: string | undefined = material.userData.choronoMaterial
-      if (!materialId) return null
+      if (!materialId || materialId === implicitMaterialId) return null
       const slot = Object.freeze({ id: `p${direct.length}`, materialId, meshId })
       direct.push(slot)
       return slot
     })
     if (direct.length) owners.set(ownerId, direct)
     mesh.userData.choronoMaterialSlots = { ownerId, meshId, slots } satisfies ModelMeshMaterialSlots
+    materialList.forEach((material, index) => {
+      if (implicitMaterialId && material.userData.choronoMaterial === implicitMaterialId) implicit.push({ ownerId, meshId, slots, index })
+    })
   })
+  // Append the new default slots after explicit bindings so existing saved
+  // material assignations and Texture Sets keep their original pN addresses.
+  if (implicitMaterialId) for (const { ownerId, meshId, slots, index } of implicit) {
+    const direct = owners.get(ownerId) ?? []
+    const slot = Object.freeze({ id: `p${direct.length}`, materialId: implicitMaterialId, meshId })
+    slots[index] = slot
+    direct.push(slot)
+    owners.set(ownerId, direct)
+  }
   return {
     materialSlots: Object.freeze(Object.fromEntries(Array.from(owners, ([id, slots]) => [id, Object.freeze(slots)]))),
     uvMeshes: Object.freeze(Object.fromEntries(Array.from(uvMeshes, ([id, meshes]) => [id, Object.freeze(meshes)]))),

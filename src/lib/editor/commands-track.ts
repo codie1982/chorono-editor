@@ -5,7 +5,7 @@
 
 import type { ChronoScene, Track, Keyframe } from '../types/core'
 import type { EditorCommand } from './commands-keyframe'
-import type { OutOfRangeSettings } from '../animation/out-of-range/types'
+import { assertCurveRange, type OutOfRangeSettings } from '../animation/out-of-range/types'
 import type { CurveModifier } from '../animation/modifiers/types'
 import { isScalarNumericTrack } from '../animation/typedValues'
 import { assertTimelineEditTarget } from '../timeline/authoring/timelinePropertyScope'
@@ -27,7 +27,11 @@ export function makeSetOutOfRangeCmd(
 ): EditorCommand {
   return {
     label: 'Set Out of Range',
-    execute: (scene) => { assertTimelineEditTarget(scene, timelineId, target, context); return updateOutOfRange(scene, timelineId, target, nextSettings) },
+    execute: (scene) => {
+      assertTimelineEditTarget(scene, timelineId, target, context)
+      if (nextSettings?.version === 2) assertCurveRange(nextSettings, scene.timelines.find(item => item.id === timelineId)?.durationMs)
+      return updateOutOfRange(scene, timelineId, target, nextSettings)
+    },
     undo: (scene) => updateOutOfRange(scene, timelineId, target, prevSettings),
   }
 }

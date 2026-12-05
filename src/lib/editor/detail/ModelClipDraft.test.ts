@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { emptyScene, newRectLayer, newTimeline } from '../../defaults'
 import { newModelLayer } from '../../model3d/source/modelDefaults'
+import { addSceneObject, cameraFromView } from '../../model3d/source/modelSceneObjects'
+import { writeModelChannelValue } from '../../model3d/animation/modelChannels'
 import { addPrimitive } from '../../model3d/modeling/poly/primitiveSource'
 import { modelTextureInputImage, writeModelTextureSet } from '../../model3d/texture/modelTextureSets'
 import { assignModelBaseColor } from '../../model3d/texture/assignModelBaseColor'
@@ -165,6 +167,29 @@ describe('private model detail clip draft', () => {
     expect(keyed.timelines[0].tracks[0].target).toBe(`layers.model.${channel}`)
     expect(command.undo(draft)).toBe(content.initial)
     expect(content.initial.layers[0].model3d).toMatchObject({ version: 1 })
+  })
+  it('promotes a camera-only private clip and replaces one key at the exact local playhead', () => {
+    const source = fixture(), layer = source.layers[1]
+    const camera = cameraFromView('shot', { yaw: 0, pitch: 0, roll: 0, distance: 3, targetX: 0,
+      targetY: 0, targetZ: 0, fov: 45, projection: 'perspective', orthoHeight: 3 })
+    source.layers[1] = { ...layer, model3d: addSceneObject(layer.model3d!, camera) }
+    const session = open(source), content = session.animation!
+    const create = addModelClip(content), clip = create.execute(content.initial)
+    const context = contentTimelineContext(clip, 'model', create.clipId)
+    const path = 'model3d.sceneObjects.objectsById.shot.position.x'
+    const timeMs = 17.25
+    const saveKey = (draft: ChronoScene, x: number) => {
+      const captured = writeModelChannelValue(draft.layers[0], path, x)
+      const command = makeKeyframeLayerSnapshotCmd(create.clipId, captured, timeMs, [path], context)
+      return modelClipCommand(content, 'Edit camera key', command.execute).execute(draft)
+    }
+    const keyed = saveKey(clip, 1), updated = saveKey(keyed, 2)
+    const model = content.model(updated)
+    expect(model.animation?.version).toBe(2)
+    expect(model.animation?.clips[0].tracks).toMatchObject([{ target: `layers.content.${path}`, keyframes: [
+      { id: keyed.timelines[0].tracks[0].keyframes[0].id, timeMs, value: 2 },
+    ] }])
+    expect(model.sceneObjects?.objects[0].position.x).toBe(0)
   })
   it('keeps version 1 opaque animation metadata unchanged and refuses an implicit conversion', () => {
     const source = fixture()

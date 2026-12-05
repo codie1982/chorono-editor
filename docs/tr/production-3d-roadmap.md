@@ -1,8 +1,9 @@
 # Chorono 3D — geliştirme yol haritası
 
-**28 Kasım 2026 · Birleşik Animation ve karakter kararı:** Ayrı Rig çalışma
-alanı kaldırıldı; iskelet, ağırlık, poz/yüz ve hareket **3D → Animation**
-içinde geliştirilir. [Üç fazlı ayrıntılı plan](plans/3d-animation-character-plan.md)
+**5 Aralık 2026 · IK / Rig ve Animation çalışma alanları.** **IK / Rig**,
+seçili modelde iskelet, ağırlık ve poz/yüz kurulumunu açar. **Animation**,
+sahnenin kliplerini ve kayıtlı rig kontrollerini gösterir.
+[Üç fazlı ayrıntılı plan](plans/3d-animation-character-plan.md)
 AN-F1 editör ve Character Package teslimini [v0.6.5 / V6-A](plans/v0.6.5-master-plan.md)
 kapsamına alır. Dar Game önizlemesi [v0.8.0’a](plans/3d-animation-character-plan.md#2-ana-planla-eşleme-ve-bağımlılıklar)
 taşındı. AN-F2 üretim araçları ve AN-F3 uzmanlık paketleri sonraki teslimlerdir.
@@ -265,6 +266,36 @@ komutu son etkin 3D viewport kadrajını alır ve kamerayı etkin Render
 kamerası olarak seçer. Kamera, sahnenin diğer düzenlemeleriyle birlikte
 **Apply & return** ile projeye uygulanır.
 
+**3D sahne oluşturma ve materyal ataması.** **New 3D scene**, otomatik bir
+adla ve 1080 × 1080 başlangıç karesiyle Modeling’i açar. Çıktı boyutu
+Render’da değiştirilebilir. Nesne menüsündeki **Create & Assign Material**,
+varsayılan yüzey görünümünü koruyarak seçili yuvaya ayrı bir materyal
+oluşturur ve grafiğini açar. Atanmış bir materyal için aynı menü **Assign
+Material…** ve **Edit Material** sunar. Material Graph’ta açılan kaynak
+seçili model ve yuvayı izler. **New Material** bağımsız bir kaynak oluşturur.
+**Assign to Selection** seçili modellere açık materyali uygular.
+
+**Kamera lensi ve kadrajı.** Kamera Inspector’ında **Lens & Framing**, perspektif
+sensör ayarlarını ve aynı dikey FOV değerinin iki girişini sunar. Odak uzaklığı
+milimetre cinsindendir. Etkin sensör yüksekliği sensör genişliğinin Render
+en-boy oranına bölünmesiyle elde edilir. Dikey FOV, bu yüksekliğin yarısının
+odak uzaklığına oranından türetilir. Sensör değiştiğinde odak uzaklığı
+desteklenen FOV aralığında korunur. Eski kameralar mevcut kadrajlarını korur
+ve Full Frame varsayımıyla odak uzaklığı gösterir. Ortografik kadraj sahne
+birimlerine göre yüksekliği kullanır.
+
+Kameranın **Clipping planes** değerleri kaynak belgede dünya metresi
+olarak saklanır. Seçilen kamera önizlemesi, raster çıktı ve GLB aynı düzlemleri
+kullanır. Bağımsız viewport limitleri oturuma aittir. **Show Safe Frame**
+(varsayılan `Shift+F`) etkin pane’i Render boyutlarının oranına sığdırır. Bu
+işlem etkin Render kamerası seçimini ve belgeyi değiştirmez. **PBR scene
+exposure** yalnız GPU PBR profiline ait ortak sahne ayarıdır. Sensör ve kırpma
+düzlemleri statik kamera kaynağıdır. Animasyon mevcut dikey FOV kanalını
+kullanır. Kamera optiğinin yeni statik alanları için Wire, State Machine,
+MCP ve SceneAPI düzenleyicisi tanımlı değildir. Fiziksel alan derinliği,
+ISO, diyafram, enstantane ve lens kaydırma mevcut renderer kapsamının
+dışındadır.
+
 ### 3.1. 3D4 — onaylanan geliştirme programı
 
 Durum: **plan kaydı; uygulama/kabul bekliyor**. Ayrıntılı sözleşmenin sahibi
@@ -317,10 +348,11 @@ adaptörü 3D hattına aittir. [UV teknik planı](plans/uv-channel-texture-plan.
 
 ### 3.1.1. Animation — üç faz ve ilerleme sırası
 
-Rig ayrı workspace değildir. Animation içinde **İskelet, Ağırlık, Poz/Yüz,
-Hareket** görevleri aynı belge, seçim ve komut geçmişini paylaşır. Kurulum
-rest/bind/skin varlığını, hareket seçilen klibi değiştirir; görev geçişi
-kaynakları birbirine dönüştürmez. UI/UX seçenekleri, kart bağımlılıkları,
+**IK / Rig** seçili modelde Skeleton, Weights ve Pose / Face kurulumunu
+açar. **Animation** sahnenin kliplerini ve kayıtlı rig kontrollerini
+düzenler. İki çalışma alanı belgeyi, seçimi ve komut geçmişini paylaşır.
+Kurulum rest/bind/skin kaynağını, anahtarlama seçili klibi değiştirir.
+UI/UX seçenekleri, kart bağımlılıkları,
 T01–T25 eşlemesi ve kabul fixture'ları [ayrıntılı plandadır](plans/3d-animation-character-plan.md).
 
 **v0.6.0 kod denetimi · `528a68b0`.** Ayrı Rig Setup sekmesi mevcut ve içe
@@ -338,7 +370,7 @@ ve kalıcı rig aynı 3D çözümü çağırır. Poz koruyan IK/FK geçişi AN-F
 izler. [İşlev eşlemesi ve kabul](plans/3d-animation-character-plan.md#101-mevcut-işlevleri-iki-boyut-için-genişletme-kararı)
 
 v0.6.5 A1–A2 ilk dilimi içe aktarılmış örneğe varlık revizyonuna bağlı
-iki kemik IK kaydı ekler. Animation → Pose / Face → IK önizlemesi ve
+iki kemik IK kaydı ekler. IK / Rig → Pose / Face → IK önizlemesi ve
 kaydedilen rig aynı analitik XYZ çözümünü kullanır. Pozitif uniform dönüşüm
 profili, sayısal IK ve skin kabulü ile Game önizlemesinin Character Package
 girişi [teknik kararlarda](plans/3d-animation-character-plan.md#11-a1a2-teknik-kararları) tanımlıdır.

@@ -16,6 +16,8 @@ interface Props {
   onRangeSelect?: (startMs: number, endMs: number, addToExisting: boolean) => void
   /** BL-11: Ctrl/Cmd+Click on ruler → drop a marker at the clicked time. */
   onCreateMarker?: (timeMs: number) => void
+  /** Optional display unit. Authored times and callbacks stay in milliseconds. */
+  frameStepMs?: number
 }
 
 /**
@@ -31,7 +33,7 @@ interface Props {
 export default function TimelineRuler(props: Props) {
   const {
     durationMs, currentTimeMs, totalContentPx, scrollLeftPx,
-    msToScreenPx, clientXToMs, onSeek, onRangeSelect, onCreateMarker,
+    msToScreenPx, clientXToMs, onSeek, onRangeSelect, onCreateMarker, frameStepMs,
   } = props
 
   const scrub = usePlayheadScrub({ onSeek, clientXToMs, durationMs })
@@ -96,7 +98,8 @@ export default function TimelineRuler(props: Props) {
   // ── Compute visible tick positions ────────────────────────────────────────
   const ticks = useMemo(() => {
     if (durationMs <= 0 || totalContentPx <= 0) return []
-    const interval = computeTickIntervalMs(totalContentPx, durationMs)
+    const approximate = computeTickIntervalMs(totalContentPx, durationMs)
+    const interval = frameStepMs ? Math.max(1, Math.round(approximate / frameStepMs)) * frameStepMs : approximate
     const startMs  = Math.floor(scrollLeftPx / totalContentPx * durationMs / interval) * interval
     const endMs    = durationMs
     const out: number[] = []
@@ -105,7 +108,7 @@ export default function TimelineRuler(props: Props) {
       if (out.length > 200) break  // safety against runaway loop
     }
     return out
-  }, [durationMs, totalContentPx, scrollLeftPx])
+  }, [durationMs, totalContentPx, scrollLeftPx, frameStepMs])
 
   const playheadX = msToScreenPx(currentTimeMs)
 
@@ -139,7 +142,7 @@ export default function TimelineRuler(props: Props) {
           <div key={ms} className="absolute top-0 h-full" style={{ left: `${x}px` }}>
             <div className="w-px h-full bg-gray-600" />
             <span className="absolute bottom-0.5 left-1 text-[9px] text-gray-500 font-mono whitespace-nowrap">
-              {ms >= 1000 ? `${(ms / 1000).toFixed(ms % 1000 === 0 ? 0 : 1)}s` : `${Math.round(ms)}`}
+              {frameStepMs ? `${Math.round(ms / frameStepMs)}f` : ms >= 1000 ? `${(ms / 1000).toFixed(ms % 1000 === 0 ? 0 : 1)}s` : `${Math.round(ms)}`}
             </span>
           </div>
         )
@@ -152,7 +155,8 @@ export default function TimelineRuler(props: Props) {
           style={{ left: `${rangeRect.x}px`, width: `${rangeRect.w}px` }}
         >
           <div className="absolute -top-px left-0 right-0 text-center text-[9px] font-mono text-amber-300 whitespace-nowrap">
-            {Math.round(rangeRect.lo)} – {Math.round(rangeRect.hi)}ms
+            {frameStepMs ? `${+(rangeRect.lo / frameStepMs).toFixed(2)} – ${+(rangeRect.hi / frameStepMs).toFixed(2)}f`
+              : `${Math.round(rangeRect.lo)} – ${Math.round(rangeRect.hi)}ms`}
           </div>
         </div>
       )}

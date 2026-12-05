@@ -27,6 +27,8 @@ interface Props {
   placeholder?: string
   /** Disable the scrub-drag behaviour but keep keyboard editing. */
   disableScrub?: boolean
+  /** Keep a local number draft during a drag and commit it once on release. */
+  commitScrubOnRelease?: boolean
   disabled?: boolean
   title?: string
   /** Explicit owning numeric source path; schema scopes may supply it instead. */
@@ -72,7 +74,7 @@ function bounded(value: number, min = -Infinity, max = Infinity): number {
 export default function ScrubInput({
   value, onChange, onValidDraft, min, max, step = 1,
   sensitivity, className = '',
-  placeholder, disableScrub, disabled, title, propertyPath, fieldLabel, resetValue, integer, clampInput,
+  placeholder, disableScrub, commitScrubOnRelease, disabled, title, propertyPath, fieldLabel, resetValue, integer, clampInput,
 }: Props) {
   const candidate = useNumericPropertyInput(propertyPath, fieldLabel)
   let property = candidate
@@ -169,7 +171,7 @@ export default function ScrubInput({
   // Scrubber state
   const [scrubbing, setScrubbing] = useState(false)
   const [barVisible, setBarVisible] = useState(false)
-  const dragRef = useRef<{ startX: number; startVal: number } | null>(null)
+  const dragRef = useRef<{ startX: number; startVal: number; draft?: number } | null>(null)
   const fadeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const movedRef = useRef(false)   // distinguish click-to-focus from drag
 
@@ -209,17 +211,25 @@ export default function ScrubInput({
     let next = dragRef.current.startVal + dx * perPx
     if (step > 0) next = Math.round(next / step) * step
     next = bounded(next, min, max)
-    if (next !== latest.current.value) latest.current.onChange(next)
+    if (commitScrubOnRelease) {
+      dragRef.current.draft = next
+      setText(String(next))
+    } else if (next !== latest.current.value) latest.current.onChange(next)
   }
 
   const handlePointerUp = (e: React.PointerEvent<HTMLInputElement>) => {
-    if (!dragRef.current) return
-    const wasScrubbing = scrubbing
+    const drag = dragRef.current
+    if (!drag) return
+    const wasScrubbing = movedRef.current
     dragRef.current = null
-    e.currentTarget.releasePointerCapture?.(e.pointerId)
+    if (e.currentTarget.hasPointerCapture?.(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId)
     setScrubbing(false)
 
     if (wasScrubbing) {
+      if (commitScrubOnRelease) {
+        if (e.type === 'pointerup' && drag.startVal === latest.current.value && drag.draft !== undefined) commitValue(drag.draft)
+        else setText(String(latest.current.value))
+      }
       // Keep bar visible for 3s, then fade out
       if (fadeTimerRef.current) clearTimeout(fadeTimerRef.current)
       fadeTimerRef.current = setTimeout(() => {
@@ -243,7 +253,7 @@ export default function ScrubInput({
   const hi = max ?? Math.max(100, Math.abs(Number(value)) * 2 || 100)
   const span = hi - lo
   const pct = span > 0
-    ? Math.max(0, Math.min(1, (Number(value) - lo) / span)) * 100
+    ? Math.max(0, Math.min(1, ((dragRef.current?.draft ?? Number(value)) - lo) / span)) * 100
     : 50
 
   // ── Render ─────────────────────────────────────────────────────────────
@@ -275,6 +285,7 @@ export default function ScrubInput({
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
+        onLostPointerCapture={commitScrubOnRelease ? handlePointerUp : undefined}
         onChange={event => {
           const draft = event.currentTarget.value.trim()
           if (!(integer ? integerDraft : decimalDraft).test(draft)) {

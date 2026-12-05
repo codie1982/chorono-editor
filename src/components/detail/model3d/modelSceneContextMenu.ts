@@ -11,6 +11,13 @@ export interface ModelSceneMenuOptions {
   editModeReason?: string
   editing?: boolean
   onEditMode?(): void
+  material?: {
+    implicit: boolean
+    reason?: string
+    onCreateAndAssign(): void
+    onAssign(): void
+    onEdit(): void
+  }
   duplicateReason?: string
   onDuplicate?(): void
   onReferenceClone?(): void
@@ -30,11 +37,21 @@ export interface ModelSceneMenuOptions {
  * when the draft is stale or a selected imported node is not removable. */
 export function buildModelSceneContextMenu(options: ModelSceneMenuOptions): MenuItem[] {
   const { selectionCount, selectableCount, removableCount, isolationActive, sourceDisabled, visibility } = options
+  const material = options.material
   const items: MenuItem[] = [
     ...(options.onRename ? [{ kind: 'action' as const, label: 'Rename', disabled: sourceDisabled, onSelect: options.onRename }, { kind: 'separator' as const }] : []),
     { kind: 'action', label: options.editing ? 'Exit Edit Mode' : 'Edit Mesh', disabled: sourceDisabled || !options.onEditMode || !options.editing && !!options.editModeReason,
       disabledReason: !options.onEditMode ? 'Edit Mesh is unavailable here.' : options.editing ? undefined : options.editModeReason,
       onSelect: () => options.onEditMode?.() },
+    ...(material ? material.implicit ? [
+      { kind: 'action' as const, label: 'Create & Assign Material', disabled: sourceDisabled || !!material.reason,
+        disabledReason: material.reason, onSelect: material.onCreateAndAssign },
+    ] : [
+      { kind: 'action' as const, label: 'Assign Material…', disabled: sourceDisabled || !!material.reason,
+        disabledReason: material.reason, onSelect: material.onAssign },
+      { kind: 'action' as const, label: 'Edit Material', disabled: sourceDisabled || !!material.reason,
+        disabledReason: material.reason, onSelect: material.onEdit },
+    ] : []),
     { kind: 'separator' },
     ...(options.view ? [options.view] : []),
     ...(options.onDuplicate ? [{ kind: 'action' as const, label: 'Clone', shortcut: '⌘D', disabled: sourceDisabled || !!options.duplicateReason,

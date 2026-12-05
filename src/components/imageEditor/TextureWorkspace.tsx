@@ -2,11 +2,13 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from 'react'
 import type { EditorStateReturn } from '@/app/hooks/useEditorState'
-import type { Asset } from '@/lib/types'
+import type { Asset, ChronoScene } from '@/lib/types'
 import { newImageDocument, type ImageDocumentSnapshot } from '@/lib/asset/imageDocument'
 import { readImageDocumentPackage } from '@/lib/asset/imageDocument/output'
 import { imageDocumentFromAsset } from '@/lib/asset/imageDocument/sceneAdapter'
+import { makeDeleteGalleryImageCmd, makeDuplicateGalleryImageCmd, makeRenameGalleryImageCmd } from '@/lib/asset/imageDocument/galleryCommands'
 import { resolveDocumentName } from '@/lib/editor/documentName'
+import { ProjectSceneNameDialog } from '@/components/desktop/ProjectSceneNameDialog'
 import AssetThumbnail from '../panels/assets/AssetThumbnail'
 import { isTextureAsset } from '../panels/assets/textureAssetDrag'
 import { SurfaceMaskTextureView } from '../PropertiesPanel/SurfaceMaskTextureView'
@@ -56,6 +58,8 @@ export function TextureWorkspace({
   const [loading, setLoading] = useState(false)
   const [saved, setSaved] = useState(false)
   const [creating, setCreating] = useState(false)
+  const [rename, setRename] = useState<{ asset: Asset; signal: AbortSignal }>()
+  const [recentDelete, setRecentDelete] = useState<{ name: string; result: ChronoScene }>()
   const restoreNewFocus = useRef(false)
   const input = useRef<HTMLInputElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
@@ -68,6 +72,28 @@ export function TextureWorkspace({
     return () => onEditingChange?.(false)
   }, [editing, onEditingChange])
   useEffect(() => { if (!editing) heading.current?.focus() }, [editing])
+
+  /** Gallery operations use the live editor snapshot and keep drafts private. */
+  const getActions = editor ? (asset: Asset) => ({
+    rename: () => setRename({ asset, signal: editor.getDocumentSignal() }),
+    duplicate: () => {
+      if (editor.isTransactionActive()) return
+      try { editor.dispatchCommand(makeDuplicateGalleryImageCmd(editor.getScene(), asset.id)); setError('') }
+      catch (cause) { setError((cause as Error).message) }
+    },
+    remove: () => {
+      if (editor.isTransactionActive()) return
+      try {
+        const history = editor.getCommittedHistory()
+        const otherScenes = history.workspace2D?.scenes.flatMap(scene => scene.history ? [scene.history.present] : [])
+        const command = makeDeleteGalleryImageCmd(history.present, asset.id, otherScenes)
+        if (!confirm(`Delete “${asset.name}” from the image collection?`)) return
+        editor.dispatchCommand(command)
+        setRecentDelete({ name: asset.name, result: editor.getScene() })
+        setError('')
+      } catch (cause) { setError((cause as Error).message) }
+    },
+  }) : undefined
 
   /** Open the current scene asset by reference, or create a blank draft. */
   function open(asset?: Asset) {
@@ -121,8 +147,21 @@ export function TextureWorkspace({
     {saved && <p role="status" className={styles.status}>Saved to project assets.</p>}
     {loading && <p role="status" className={styles.note}>Opening source…</p>}
     {error && <p role="alert" className={styles.error}>{error}</p>}
+    {recentDelete && editor?.committedScene === recentDelete.result && <p role="status" className={styles.status}>
+      Deleted {recentDelete.name}. <button type="button" className="desktop-menu-trigger underline" onClick={() => {
+        if (!editor.isTransactionActive() && editor.getScene() === recentDelete.result) editor.undo()
+        setRecentDelete(undefined)
+      }}>Undo</button>
+    </p>}
   </>
-  if (embedded) return <div className={styles.startPage} onKeyDown={event => event.stopPropagation()}>
+  if (embedded) return <div className={styles.startPage} onKeyDown={event => {
+    event.stopPropagation()
+    if (!editor || creating || rename || event.defaultPrevented || editor.isTransactionActive() || event.altKey
+      || !(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'z') return
+    event.preventDefault()
+    if (event.shiftKey) editor.redo()
+    else editor.undo()
+  }}>
     {packageInput}
     {creating ? <TextureCreationPage occupiedNames={assets.map(asset => asset.name)}
       onCancel={() => { restoreNewFocus.current = true; setCreating(false) }}
@@ -131,11 +170,17 @@ export function TextureWorkspace({
         setSaved(false)
         setError('')
         setEntry({ draft })
-      }} /> : <TextureProjectGallery projects={projects} sources={sources} loading={loading} messages={messages}
+      }} /> : <TextureProjectGallery projects={projects} sources={sources} loading={loading} messages={messages} getActions={getActions}
         focusNew={restoreNewFocus.current} onOpenPackage={() => input.current?.click()} onOpen={asset => {
           restoreNewFocus.current = false
           open(asset)
         }} onNew={() => { restoreNewFocus.current = false; setCreating(true) }} />}
+    {rename && !rename.signal.aborted && editor && <ProjectSceneNameDialog initialName={rename.asset.name} kind="image" rename
+      onClose={() => setRename(undefined)} onSubmit={value => {
+        if (rename.signal.aborted || editor.isTransactionActive()) return 'Finish the current project operation before renaming the image.'
+        try { editor.dispatchCommand(makeRenameGalleryImageCmd(editor.getScene(), rename.asset.id, value)); setError('') }
+        catch (cause) { return (cause as Error).message }
+      }} />}
   </div>
 
   return <section className={styles.workspace}

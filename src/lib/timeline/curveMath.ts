@@ -214,8 +214,8 @@ export function buildCurvePathSegments(track: Track, vp: CurveViewport): CurvePa
   if (track.keyframes.length < 1) return empty
 
   const sortedKfs = [...track.keyframes].sort((a, b) => a.timeMs - b.timeMs)
-  const rangeStart = sortedKfs[0].timeMs
-  const rangeEnd   = sortedKfs[sortedKfs.length - 1].timeMs
+  const rangeStart = track.outOfRange?.rangeStartMs ?? sortedKfs[0].timeMs
+  const rangeEnd = track.outOfRange?.rangeEndMs ?? sortedKfs[sortedKfs.length - 1].timeMs
 
   const stepPx = 2
   const steps = Math.max(8, Math.min(2048, Math.floor(vp.widthPx / stepPx)))
