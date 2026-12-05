@@ -88,6 +88,9 @@ export class ModelComposition {
     this.placement.add(this.primitives.root, this.shapes.root, this.particles.root)
     this.selection.visible = false
   }
+  /** Detach the owned mesh/shape pose for a host scene. Cameras, lighting and
+   * inspection guides stay private to Modeling. Dispose still owns the pose. */
+  detachPlacement(): Group { return this.placement.removeFromParent() }
   /** Prepare CPU state only, with no native render allocation or clock. Missing
    * resources/revisions fail explicitly rather than silently omitting a model. */
   configure(data: Model3DData, width: number, height: number, lookup?: ModelResourceLookup, inspection?: ModelInspection, requireTextureImages = lookup?.requireTextureImages, sampling: ModelTextureSampling = 'atlas', bakedFrame?: BakedCharacterFrame): void {

@@ -1,35 +1,78 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState, type ComponentProps } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
 import { WelcomeIcon } from '@/components/welcome/WelcomeIcon'
-import { describeLevelIssues, reparentGameEntity, resolveLevelEntities } from '@/lib/game/project'
-import { createGameLevelSession } from '@/lib/game/runtime/createGameLevelSession'
+import { gameEditorStartupPreference } from '@/lib/editor/session/GameWorkspace'
+import { placeGameAssembly } from '@/lib/game/assembly'
+import type { GameBehaviorEngine } from '@/lib/game/behavior/engine'
+import { GAME_BEHAVIOR_WASM_URL, loadGameBehaviorEngine } from '@/lib/game/behavior/wasm/artifact'
+import { assignGameObjectDefinition } from '@/lib/game/componentAuthoring'
+import { describeGameHudIssue } from '@/lib/game/hud/describeGameHudIssue'
+import { resolveGameLevelProfile } from '@/lib/game/levelProfile'
+import { describeGameEmitterIssue } from '@/lib/game/particles/gameParticleEmitter'
+import { describeLevelIssues, reparentGameEntity, resolveGameComponents, resolveLevelEntities } from '@/lib/game/project'
+import { createGameCamera2D } from '@/lib/game/render/gameCamera2D'
+import { createGameLevelEntrySession, createGameLevelSession } from '@/lib/game/runtime/createGameLevelSession'
+import type { GameSession } from '@/lib/game/runtime'
+import { createGameHandPoseSampler } from '@/lib/game/render/GameHandPoseSampler'
+import { gameUiScreenCanvasPixels } from '@/lib/game/render/GameUiScreenPainter'
+import { assertGameWorldVisualBudget, gameVisualCanvasPixels } from '@/lib/game/render/gameVisualBudget'
+import { prepareGameLayerArtwork } from '@/lib/game/render/gameLayerVisual'
+import { createGameActorAnimator } from '@/lib/game/animation/GameActorAnimator'
+import type { GameTransformTarget } from '@/lib/game/sceneTransforms'
 import { withGameLibraryFolder } from '@/lib/game/libraryFolders'
-import { applyGameSettings, createConfiguredGame, gameEditorStartupLevel, gameSettingsFor, type GameSetupRequest } from '@/lib/game/setup/gameSettings'
-import type { GameProjectSourceV1, Level, SceneEntity } from '@/lib/game/types'
+import { canPlaceGameSprite, collectGameSpriteVisuals } from '@/lib/game/sprite/gameSpriteSource'
+import { gameModelKey } from '@/lib/game/model/gameModelLink'
+import { collectGameModelVisuals, resolveGameModel } from '@/lib/game/model/gameModelSources'
+import type { GameModelLink } from '@/lib/game/types'
+import { gameEntryLevelId } from '@/lib/game/setup/gameEntryFlow'
+import { planGameLevelProfile } from '@/lib/game/setup/gameLevelProfile'
+import { resolveGameLaunch } from '@/lib/game/setup/gameLaunch'
+import { applyGameSettings, createConfiguredGame, gameDefaultLevelProfile, gameEditorStartupLevel, gameSettingsFor, type GameSetupRequest } from '@/lib/game/setup/gameSettings'
+import type { GameAnimationBinding, GameLevelProfile, GameProjectSourceV1, Level, SceneEntity } from '@/lib/game/types'
 import type { ChronoScene } from '@/lib/types'
+import { GameAnimationDocument, type GameAnimationDocumentRequest } from './game/GameAnimationDocument'
+import type { GameAnimationAuthoringEdit } from '@/lib/game/animation/animationAuthoring'
+import { GameBehaviorDocument, type GameBehaviorDocumentRequest } from './game/GameBehaviorDocument'
+import { GameBehaviorDebugBridge } from './game/gameBehaviorDebugBridge'
 import { GameExplorer } from './game/GameExplorer'
 import { GameContentLibrary, type GameLibraryHost } from './game/GameContentLibrary'
-import type { GameLibraryItem } from './game/gameLibraryCatalog'
+import { gameAnimationLibraryItemId, type GameLibraryItem } from './game/gameLibraryCatalog'
 import { GameDockLayout, type GameEntityCreateAction, type useGameDock } from './game/GameDock'
 import { GameInspector } from './game/GameInspector'
+import { emptyGameActorSelection, gameActorRows, retainGameSceneSelection, selectGameSceneActor,
+  type GameActorSelectionModifiers, type GameDefinitionInspection, type GameInspectionMemory, type GameSceneSelection } from './game/gameInspection'
 import { gameOutputPanels, type GameBuildOutput } from './game/GameOutputPanels'
 import { GamePreview } from './game/GamePreview'
+import { GameParticleEmitterDialog } from './game/GameParticleEmitterDialog'
+import { GameLevelProfileDialog, GameSceneAuthoringBar } from './game/GameSceneAuthoringBar'
+import { GameSceneTools, defaultGamePlacementRequest } from './game/GameSceneTools'
 import { GameSettingsDialog } from './game/GameSettingsDialog'
 import { GameSetupDialog } from './game/GameSetupDialog'
+import { GameUiScreenCreateDialog } from './game/GameUiScreenCreateDialog'
+import { GameUiScreenDocument } from './game/GameUiScreenDocument'
+import { createGameUiScreen, putGameUiScreen, resolveGameHudForRun, resolveGamePauseScreenForRun,
+  type GameUiScreenRole, type GameUiScreenV1 } from '@/lib/game/ui-screen'
 import type { GameVisualRenderer } from './game/GameViewport'
 import type { GamePreviewFactory } from './game/useGamePreview'
+import { useGamePlacement } from './game/useGamePlacement'
+import { useGameSceneTransform } from './game/useGameSceneTransform'
 import { duplicateGameLevel, duplicateGameObject } from './game/cloneGameRecords'
-import { addGameLevel, createGameEntity, createGameLevel, deleteGameEntity, deleteGameLevel, editGameLevel, validGameName,
+import { addGameLevel, createGameEntity, createGameLevel, createGameStarterLevel, deleteGameEntity, deleteGameLevel, editGameLevel, relinkGameActorEmitter, validGameName,
   type GameCompositionOption, type GameEntityPreset, type GamePlacement, type GameSourceEdit } from './game/gameAuthoring'
 import { ProjectSceneNameDialog } from './ProjectSceneNameDialog'
 import styles from './game/gameWorkspace.module.css'
 
+const emptyHudSources: ReadonlyMap<string, ChronoScene> = new Map()
+
 export interface DesktopGameWorkspaceProps {
+  documentId: string
   source?: GameProjectSourceV1
   dock: ReturnType<typeof useGameDock>
+  activeGameId?: string
   activeLevelId?: string
-  onSelectLevel(id: string): void
+  editorStartupLevels?: Readonly<Record<string, string>>
+  onSelectLevel(id: string, gameId?: string): void
   onEdit: GameSourceEdit
   onUndo(): void
   onRedo(): void
@@ -37,13 +80,18 @@ export interface DesktopGameWorkspaceProps {
   canRedo: boolean
   compositions: readonly GameCompositionOption[]
   onOpenComposition(id: string): void
+  onOpenEmitterSource?(compositionId: string, layerId: string): void
+  onOpenAnimationSource?(compositionId: string, machineId: string, timelineId?: string): void
+  onEditAnimationSource?(request: GameAnimationDocumentRequest, compositionId: string, edit: GameAnimationAuthoringEdit, speedParameterId?: string): boolean
+  onCreateAnimationSource?(compositionId: string, edit: Extract<GameAnimationAuthoringEdit, { kind: 'create' }>): GameAnimationBinding
   library?: GameLibraryHost
   timelineSources?: ReadonlyMap<string, ChronoScene>
+  visualSources?: ReadonlyMap<string, ChronoScene>
   buildOutput?: GameBuildOutput
   onSaveGameSettings?(): boolean | void | Promise<boolean | void>
   renderVisual?: GameVisualRenderer
   onPreviewActiveChange?(active: boolean): void
-  onExport?(levelId: string): void
+  onExport?(gameId: string): void
 }
 
 /** When a layout rebuild unmounts a preview, its local session stops and its
@@ -56,29 +104,121 @@ function ManagedGamePreview(props: ComponentProps<typeof GamePreview>) {
 }
 
 /** Orchestrate desktop Game authoring. Source changes use editor commands; preview and selection are local. */
-export function DesktopGameWorkspace({ source, dock, activeLevelId, onSelectLevel, onEdit, onUndo, onRedo, canUndo, canRedo,
-  compositions, onOpenComposition, library, timelineSources, buildOutput, onSaveGameSettings,
+export function DesktopGameWorkspace({ documentId, source, dock, activeGameId, activeLevelId, editorStartupLevels, onSelectLevel, onEdit, onUndo, onRedo, canUndo, canRedo,
+  compositions, onOpenComposition, onOpenEmitterSource, onOpenAnimationSource, onEditAnimationSource, onCreateAnimationSource, library, timelineSources, visualSources, buildOutput, onSaveGameSettings,
   renderVisual, onPreviewActiveChange, onExport }: DesktopGameWorkspaceProps) {
-  const game = source?.games.find(item => activeLevelId && item.levelIds.includes(activeLevelId)) ?? source?.games[0]
-  const fallbackLevelId = source && game ? gameEditorStartupLevel(game, source.levels) : undefined
-  const level = source?.levels.find(item => item.id === activeLevelId)
+  const game = source?.games.find(item => item.id === activeGameId)
+    ?? source?.games.find(item => activeLevelId && item.levelIds.includes(activeLevelId)) ?? source?.games[0]
+  const editorStartup = game && gameEditorStartupPreference(editorStartupLevels, game.id)
+  const fallbackLevelId = source && game ? gameEditorStartupLevel(game, source.levels, editorStartup) : undefined
+  const level = source?.levels.find(item => item.id === activeLevelId && (!game || game.levelIds.includes(item.id)))
     ?? source?.levels.find(item => item.id === fallbackLevelId) ?? source?.levels[0]
-  const [selection, setSelection] = useState<{ levelId: string; entityId: string }>()
+  const { inspectionMemory } = dock
+  const playSources = visualSources ?? timelineSources
+  const viewportCompositions = useMemo(() => [...compositions, ...Array.from(visualSources ?? [])
+    .filter(([id]) => !timelineSources?.has(id))
+    .map(([id, scene]) => ({ id, name: scene.composition.id, width: scene.composition.width, height: scene.composition.height }))],
+  [compositions, timelineSources, visualSources])
+  const remembered = inspectionMemory.current?.documentId === documentId ? inspectionMemory.current : undefined
+  const [selection, setSelection] = useState<GameSceneSelection | undefined>(() => remembered?.selection)
+  const [definitionInspection, setDefinitionInspection] = useState<GameDefinitionInspection | undefined>(() => remembered?.definition)
+  const [component, setComponent] = useState<GameInspectionMemory['component']>(() => remembered?.component)
+  const [focusActorComponent, setFocusActorComponent] = useState(false)
+  const [definitionFocus, setDefinitionFocus] = useState(0)
+  const libraryOpener = useRef<HTMLButtonElement>()
+  const libraryPanel = useRef<HTMLElement>(null)
   const [locked, setLocked] = useState(false)
+  const [emitterDialog, setEmitterDialog] = useState<{
+    levelId: string
+    current?: { actorId: string; compositionId: string; emitterLayerId: string }
+  }>()
+  const previewSources = useRef<{ project: GameProjectSourceV1; scenes?: ReadonlyMap<string, ChronoScene>;
+    options: readonly GameCompositionOption[]; gameId?: string }>()
+  const workspaceRoot = useRef<HTMLElement>(null)
+  const debug = useMemo(() => new GameBehaviorDebugBridge(), [documentId])
+  const [behaviorDocument, setBehaviorDocument] = useState<GameBehaviorDocumentRequest>()
+  const [animationDocument, setAnimationDocument] = useState<GameAnimationDocumentRequest>()
+  const [uiScreenRequest, setUiScreenRequest] = useState<
+    { kind: 'create'; folder?: string; opener: HTMLElement }
+    | { kind: 'open'; id: string; opener: HTMLElement; reveal?: boolean }
+  >()
+  const [behaviorEngine, setBehaviorEngine] = useState<GameBehaviorEngine>()
+  const [behaviorEngineError, setBehaviorEngineError] = useState<string>()
+  const hasGame = !!game
+  useEffect(() => {
+    if (!hasGame) return
+    const request = new AbortController()
+    void loadGameBehaviorEngine(GAME_BEHAVIOR_WASM_URL, request.signal).then(engine => {
+      if (!request.signal.aborted) { setBehaviorEngine(engine); setBehaviorEngineError(undefined) }
+    }, reason => {
+      if (!request.signal.aborted) setBehaviorEngineError(`Could not load the Game behavior engine. ${String(reason)}`)
+    })
+    return () => request.abort()
+  }, [hasGame])
+  const [viewportView, setViewportView] = useState<'scene' | 'spatial' | 'preview'>(() => remembered?.viewportView ?? 'scene')
+  const [profileChange, setProfileChange] = useState<{
+    source: GameProjectSourceV1; levelId: string; profile: GameLevelProfile; candidate?: GameProjectSourceV1; issue?: string
+  }>()
   const [setupOpen, setSetupOpen] = useState(() => !source?.games.length)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [playFlowRequested, setPlayFlowRequested] = useState(false)
   const [initialNameOpen, setInitialNameOpen] = useState(false)
   const [shellPreset, setShellPreset] = useState<GameEntityCreateAction>()
   const [asset, setAsset] = useState<GameLibraryItem>()
   const [diagnostics, setDiagnostics] = useState<readonly string[]>([])
-  const selected = selection && level && selection.levelId === level.id ? level.entities.find(entity => entity.id === selection.entityId) : undefined
+  const selectionForLevel = useMemo(() => retainGameSceneSelection(selection, level), [selection, level])
+  const actorSelection = selectionForLevel?.kind === 'entity' ? selectionForLevel.actors : emptyGameActorSelection
+  const selected = level?.entities.find(entity => entity.id === actorSelection.primaryId)
+  const rows = useMemo(() => gameActorRows(level?.entities ?? []), [level?.entities])
+  const actorOrder = useMemo(() => rows.map(row => row.entity.id), [rows])
+  const actorIds = useMemo(() => Array.from(actorSelection.selectedIds), [actorSelection])
+  const target = useMemo<GameTransformTarget | undefined>(() => {
+    if (!actorSelection.primaryId || definitionInspection) return
+    return actorIds.length === 1 ? actorSelection.primaryId : { ids: actorIds, primaryId: actorSelection.primaryId }
+  }, [actorIds, actorSelection.primaryId, definitionInspection])
+  const toolsEditable = !locked && viewportView === 'scene'
+  const placement = useGamePlacement({ source, levelId: level?.id, target, editable: toolsEditable, onEdit,
+    onSelect: id => { if (level) setSelection(selectGameSceneActor(level.id, undefined, actorOrder, id)) } })
+  const transform = useGameSceneTransform({ source, level, target, editable: toolsEditable, onEdit })
+  const initialComponent = component?.entityId === selected?.id && component?.levelId === level?.id ? component : undefined
+  const cameraSelected = selectionForLevel?.kind === 'camera' && level?.camera2d?.id === selectionForLevel.id
+  const spawnSelectedId = selectionForLevel?.kind === 'spawn' ? selectionForLevel.id : undefined
+  const display = game && gameSettingsFor(game).display
+  const pinnedGame = previewSources.current?.project.games.find(item => item.id === previewSources.current?.gameId)
+  const previewGame = previewSources.current ? pinnedGame : game
+  const previewSettings = previewGame?.settings
+  const hud = previewSettings?.hudComposition || previewSettings?.hudScreenId !== undefined ? undefined : previewSettings?.hud
+  const hudSources = (previewSources.current ? previewSources.current.scenes : playSources) ?? emptyHudSources
+  const hudScreens = (previewSources.current?.project ?? source)?.uiScreens
+  const { hudScreen, pauseScreen, screenIssue, screenPixels } = useMemo(() => {
+    try {
+      const hudScreen = resolveGameHudForRun(previewSettings, hudScreens, hudSources)
+      const pauseScreen = resolveGamePauseScreenForRun(previewSettings?.pauseScreenId, hudScreens, hudSources)
+      const legacyArt = hud?.compositionId && hudSources.get(hud.compositionId)
+      const hudPixels = hudScreen ? gameUiScreenCanvasPixels(hudScreen, hudSources)
+        : pauseScreen && legacyArt ? gameVisualCanvasPixels(legacyArt, 'Health HUD') : 0
+      return { hudScreen, pauseScreen, screenPixels: pauseScreen ? gameUiScreenCanvasPixels(pauseScreen, hudSources, hudPixels) : hudPixels }
+    } catch (error) { return { screenIssue: error instanceof Error ? error.message : String(error) } }
+  }, [previewSettings, hud, hudScreens, hudSources])
   const scene = useMemo(() => {
     if (!level || !source) return
     try { return resolveLevelEntities(source, level) } catch { return level }
   }, [level, source])
   const resolvedSelection = scene?.entities.find(entity => entity.id === selected?.id)
-  const issues = useMemo(() => level && source ? describeLevelIssues(source, level,
-    new Set(compositions.map(composition => composition.id))) : [], [level, source, compositions])
+  const audioAssetIds = useMemo(() => timelineSources && Array.from(new Set(Array.from(timelineSources.values())
+    .flatMap(project => project.assets.filter(item => item.type === 'audio').map(item => item.id)))), [timelineSources])
+  const compositionIds = useMemo(() => new Set(viewportCompositions.map(composition => composition.id)), [viewportCompositions])
+  const hudIssue = screenIssue ?? describeGameHudIssue(hud, compositionIds)
+  const issues = useMemo(() => {
+    const levelIssues = level && source ? describeLevelIssues(source, level, compositionIds, playSources) : []
+    return hudIssue ? [...levelIssues, hudIssue] : levelIssues
+  }, [level, source, compositionIds, playSources, hudIssue])
+  const profileDraft = toolsEditable && profileChange?.levelId === level?.id && profileChange?.source === source ? profileChange : undefined
+  useEffect(() => { if (profileChange && !profileDraft) setProfileChange(undefined) }, [profileChange, profileDraft])
+  useLayoutEffect(() => {
+    if (selection !== selectionForLevel) setSelection(selectionForLevel)
+    inspectionMemory.current = { documentId, selection: selectionForLevel, definition: definitionInspection, component, viewportView }
+  }, [inspectionMemory, documentId, selection, selectionForLevel, definitionInspection, component, viewportView])
   useEffect(() => {
     dock.requestCreate.current = action => {
       if (action === 'setup') setSetupOpen(true)
@@ -91,32 +231,37 @@ export function DesktopGameWorkspace({ source, dock, activeLevelId, onSelectLeve
 
   /** Lock authoring during preview while preserving the separate editor and runtime histories. */
   const changePreview = useCallback((active: boolean) => {
+    if (!active) previewSources.current = undefined
     setLocked(active)
     onPreviewActiveChange?.(active)
   }, [onPreviewActiveChange])
+  const clearFlowRequest = useCallback(() => setPlayFlowRequested(false), [])
 
   /** Create and select a new level with one editor command. */
   const createLevel = (name: string, folder?: string): string | undefined => {
     try {
-      const created = createGameLevel(source?.levels.length ?? 0, name)
-      if (onEdit('Create level', current => withGameLibraryFolder(addGameLevel(current, created, level?.id),
+      const created = createGameLevel(source?.levels.length ?? 0, name, {
+        design: display, profile: gameDefaultLevelProfile(game), physics2d: gameSettingsFor(game).defaultPhysics2d,
+      })
+      if (onEdit('Create level', current => withGameLibraryFolder(addGameLevel(current, created, level?.id, game?.id),
         'level', created.id, folder)) === false) return 'The level could not be created.'
       setSelection(undefined)
-      onSelectLevel(created.id)
+      setDefinitionInspection(undefined)
+      setViewportView('scene')
+      onSelectLevel(created.id, game?.id)
     } catch (error) { return error instanceof Error ? error.message : String(error) }
   }
 
   /** Run the selected starter template as a single change to this project. */
   const createGame = (request: GameSetupRequest) => {
     if (locked) return false
-    const initial = createGameLevel(source?.levels.length ?? 0)
-    const starter = request.template === 'top-down'
-      ? { ...initial, entities: [createGameEntity(initial, 'player')] }
-      : initial
+    const starter = createGameStarterLevel(source?.levels.length ?? 0, request)
     const gameId = crypto.randomUUID()
     if (onEdit('Create game', current => createConfiguredGame(current, request, starter, gameId)) === false) return false
     setSelection(undefined)
-    onSelectLevel(starter.id)
+    setDefinitionInspection(undefined)
+    setViewportView('scene')
+    onSelectLevel(starter.id, gameId)
     return true
   }
   const setup = setupOpen && <GameSetupDialog onCreate={createGame} onClose={() => setSetupOpen(false)} />
@@ -136,37 +281,203 @@ export function DesktopGameWorkspace({ source, dock, activeLevelId, onSelectLeve
   /** Route an edit to the displayed level and preserve any unrelated source state. */
   const editLevel = (label: string, update: (level: Level) => Level) => !locked && onEdit(label, current => editGameLevel(current, level.id, update))
 
-  /** Record a controlled selection against its level so stale selections cannot bleed between levels. */
-  const select = (id?: string) => setSelection(id === undefined ? undefined : { levelId: level.id, entityId: id })
+  /** Stage a projection for review after checking the active level and its resources. */
+  const requestProfile = (profile: GameLevelProfile) => {
+    if (!toolsEditable || profile === resolveGameLevelProfile(level)) return
+    const draft = { source, levelId: level.id, profile }
+    try {
+      setProfileChange({ ...draft, candidate: planGameLevelProfile(source, level.id, profile,
+        new Set(compositions.map(composition => composition.id))) })
+    } catch (error) {
+      setProfileChange({ ...draft, issue: error instanceof Error ? error.message : String(error) })
+    }
+  }
+
+  /** Replace the validated source in one Undo command, guarded against stale dialogs. */
+  const applyProfile = (): string | undefined => {
+    const candidate = profileDraft?.candidate
+    if (!candidate) return 'The profile change is no longer available.'
+    if (onEdit('Change Level Profile', current => {
+      if (current !== profileDraft.source) throw new Error('The level changed. Review the profile again.')
+      return candidate
+    }) === false) return 'The profile change could not be applied.'
+    placement.cancel()
+    transform.cancel()
+    setProfileChange(undefined)
+  }
+
+  /** Record one shared Explorer/viewport selection against the active Level. */
+  const select = (id?: string, modifiers?: GameActorSelectionModifiers) => {
+    if (locked) return
+    setDefinitionInspection(undefined)
+    setFocusActorComponent(false)
+    setSelection(current => selectGameSceneActor(level.id, current, actorOrder, id, modifiers))
+  }
+  /** Inspect the shared source without changing scene selection or issuing an Undo command. */
+  const openDefinition = (id: string, componentId?: string, opener?: HTMLButtonElement) => {
+    if (locked) return
+    libraryOpener.current = opener
+    setFocusActorComponent(false)
+    setDefinitionInspection({ id, componentId, returnToLibrary: !!opener })
+    setDefinitionFocus(request => request + 1)
+    dock.revealInspector()
+  }
+  /** Return to the same Actor stack or to the Library control that launched source inspection. */
+  const closeDefinition = () => {
+    setDefinitionInspection(undefined)
+    const original = libraryOpener.current
+    const opener = original?.isConnected ? original : definitionInspection?.returnToLibrary
+      ? Array.from(libraryPanel.current?.querySelectorAll<HTMLButtonElement>('[data-library-item]') ?? [])
+        .find(button => button.dataset.libraryItem === `definition/${definitionInspection.id}`)
+      : undefined
+    libraryOpener.current = undefined
+    if (!selected && opener?.isConnected) {
+      opener.ownerDocument.defaultView?.focus()
+      opener.ownerDocument.defaultView?.requestAnimationFrame(() => {
+        if (opener.isConnected) opener.focus()
+      })
+    } else if (selected) setFocusActorComponent(true)
+  }
+  /** Open the library source in place. Only the currently selected matching
+   * Actor supplies a runtime instance for the Controller's live trace. */
+  const openLibraryAnimation = (compositionId: string, machineId: string, opener: HTMLButtonElement) => {
+    const project = previewSources.current?.project ?? source
+    const actor = project.levels.find(item => item.id === level.id)?.entities.find(item => item.id === selected?.id)
+    const definition = project.definitions.find(item => item.id === actor?.definitionId)
+    const components = actor ? resolveGameComponents(actor, definition) : []
+    const visual = components.find(item => item.type === 'visual2d')
+    const binding = components.find(item => item.type === 'animationController2d')
+    setAnimationDocument({ kind: 'source', compositionId, machineId, opener,
+      actor: actor && visual?.compositionId === compositionId && binding?.stateMachineId === machineId
+        ? { actorId: actor.id, levelId: level.id } : undefined })
+  }
+  const openedAnimationId = animationDocument?.kind === 'source'
+    ? gameAnimationLibraryItemId(animationDocument.compositionId, animationDocument.machineId) : undefined
+  const createLibraryAnimation = onCreateAnimationSource && animationDocument?.kind === 'create-source'
+    ? (compositionId: string, edit: Extract<GameAnimationAuthoringEdit, { kind: 'create' }>) => {
+      if (locked) return false
+      const binding = onCreateAnimationSource(compositionId, edit)
+      setAnimationDocument({ kind: 'source', compositionId, machineId: binding.stateMachineId,
+        opener: animationDocument.opener, preferLibraryCard: true })
+      return true
+    } : undefined
+  /** Find a replacement card after docking remounts the lower library panel. */
+  const libraryAnimationOpener = (compositionId: string, machineId: string) => {
+    const id = gameAnimationLibraryItemId(compositionId, machineId)
+    return Array.from(libraryPanel.current?.querySelectorAll<HTMLButtonElement>('[data-library-item]') ?? [])
+      .find(button => button.dataset.libraryItem === id)
+  }
+  const uiScreenId = uiScreenRequest?.kind === 'open' ? uiScreenRequest.id : undefined
+  /** Create a blank source in the active project's history, then open its workbench. */
+  const createUiScreen = (name: string, role: GameUiScreenRole): boolean | string => {
+    if (locked || uiScreenRequest?.kind !== 'create') return false
+    const { folder, opener } = uiScreenRequest
+    try {
+      const screen = createGameUiScreen(crypto.randomUUID(), validGameName(name), role, display)
+      if (onEdit('Create UI Screen', current => {
+        if (!current) throw new Error('The Game project is missing.')
+        return putGameUiScreen(current, screen, folder)
+      }) === false) return false
+      setUiScreenRequest({ kind: 'open', id: screen.id, opener, reveal: true })
+      return true
+    } catch (error) { return error instanceof Error ? error.message : String(error) }
+  }
+  /** Apply edits against the live screen identity so Undo restores the same asset. */
+  const editUiScreen = (label: string, update: (screen: GameUiScreenV1) => GameUiScreenV1) => {
+    if (locked || !uiScreenId) return false
+    return onEdit(label, current => {
+      const screen = current?.uiScreens?.find(item => item.id === uiScreenId)
+      if (!current || !screen) throw new Error('The UI Screen is no longer in this project.')
+      return putGameUiScreen(current, update(screen))
+    }) !== false
+  }
+  /** Find the current card even when the Content Library was moved to another dock. */
+  const libraryUiScreenOpener = () => Array.from(libraryPanel.current?.querySelectorAll<HTMLButtonElement>('[data-library-item]') ?? [])
+    .find(button => button.dataset.libraryItem === `ui-screen/${uiScreenId}`)
+  /** Open the camera Inspector without adding a scene entity to the level. */
+  const selectCamera = (id = level.camera2d?.id) => {
+    if (!locked && id) {
+      setDefinitionInspection(undefined)
+      setSelection({ levelId: level.id, kind: 'camera', id })
+      setViewportView('scene')
+      dock.revealInspector()
+    }
+  }
+  /** Focus an authored Level spawn by its ID without moving the entry point. */
+  const selectSpawn = (id: string) => {
+    if (locked || !level.spawns.some(spawn => spawn.id === id)) return
+    setDefinitionInspection(undefined)
+    setSelection({ levelId: level.id, kind: 'spawn', id })
+    setViewportView('scene')
+    dock.revealInspector()
+  }
+  /** Route a Scene icon or outline to the same Actor component stack as the Inspector. */
+  const selectRole = (entityId: string, role: 'light2d' | 'boxCollider2d' | 'trigger2d',
+    components = scene.entities.find(entity => entity.id === entityId)?.components) => {
+    const item = components?.find(candidate => candidate.type === role)
+    if (locked || !item) return
+    select(entityId)
+    setComponent({ levelId: level.id, entityId, id: item.id, role })
+    setFocusActorComponent(true)
+    dock.revealInspector()
+  }
+  /** Materialize the current full-level default for legacy levels on explicit request. */
+  const addCamera = () => {
+    if (locked || level.camera2d) return
+    const camera = createGameCamera2D(crypto.randomUUID(), level, display ?? level)
+    if (editLevel('Add Camera2D', current => current.camera2d ? current : { ...current, camera2d: camera }) !== false) {
+      selectCamera(camera.id)
+    }
+  }
 
   /** Clear instance selection when either dock opens another level. */
-  const selectLevel = (id: string) => { select(); onSelectLevel(id) }
+  const selectLevel = (id: string, ownerId?: string) => {
+    select(); setViewportView('scene')
+    onSelectLevel(id, ownerId ?? (game?.levelIds.includes(id) ? game.id : undefined))
+  }
+
+  /** Switch Game ownership even when both Games share the displayed Level. */
+  const selectGame = (id: string) => {
+    const next = source.games.find(item => item.id === id)
+    if (!next || locked) return
+    const chosen = gameEditorStartupLevel(next, source.levels, gameEditorStartupPreference(editorStartupLevels, id))
+    if (chosen) selectLevel(chosen, id)
+  }
 
   /** Create an empty reusable definition in the selected Game folder. */
-  const createDefinition = (value: string, folder?: string): string | undefined => {
-    if (locked) return 'Stop the preview before editing.'
+  const createDefinition = (value: string, folder?: string): { id: string } | { error: string } => {
+    if (locked) return { error: 'Stop the preview before editing.' }
     try {
       const definition = { id: crypto.randomUUID(), name: validGameName(value), revision: 1, components: [] }
       if (onEdit('Create object definition', current => {
         if (!current) throw new Error('The game source is no longer available.')
         return withGameLibraryFolder({ ...current, definitions: [...current.definitions, definition] }, 'definition', definition.id, folder)
-      }) === false) return 'The object definition could not be created.'
-    } catch (error) { return error instanceof Error ? error.message : String(error) }
+      }) === false) return { error: 'The object definition could not be created.' }
+      return { id: definition.id }
+    } catch (error) { return { error: error instanceof Error ? error.message : String(error) } }
   }
 
   /** Place a stable definition reference after checking the active level's player role. */
   const placeDefinition = (id: string, placement?: GamePlacement) => {
     if (locked) return
-    const definition = source.definitions.find(item => item.id === id)
-    if (!definition) return
-    const entity = { ...createGameEntity(level, 'empty', placement, definition.name), definitionId: id }
-    if (editLevel('Place object definition', current => {
-      if (definition.components.some(component => component.type === 'player2d')
-        && scene.entities.some(item => item.components.some(component => component.type === 'player2d'))) {
-        throw new Error('This level already has a player.')
+    let entityId: string | undefined
+    const result = onEdit('Place object definition', current => {
+      const definition = current?.definitions.find(item => item.id === id)
+      const authoredLevel = current?.levels.find(item => item.id === level.id)
+      if (!current || !definition || !authoredLevel) throw new Error('The level or object definition is missing.')
+      const visual = definition.components.find(component => component.type === 'visual2d')
+      if (visual?.sourceLayerId) {
+        const source = timelineSources?.get(visual.compositionId)
+        if (!source) throw new Error(`Missing 2D composition ${visual.compositionId}.`)
+        prepareGameLayerArtwork(source, visual.sourceLayerId)
       }
-      return { ...current, entities: [...current.entities, entity] }
-    }) !== false) select(entity.id)
+      const entity = createGameEntity(authoredLevel, 'empty', placement, definition.name)
+      entityId = entity.id
+      if (definition.assembly) return placeGameAssembly(current, level.id, { ...entity, definitionId: id }, () => crypto.randomUUID())
+      const placed = editGameLevel(current, level.id, next => ({ ...next, entities: [...next.entities, entity] }))
+      return assignGameObjectDefinition(placed, level.id, entity.id, id)
+    })
+    if (result !== false && entityId) select(entityId)
   }
 
   /** Add any supported starter entity through the same command path as composition placement. */
@@ -180,8 +491,70 @@ export function DesktopGameWorkspace({ source, dock, activeLevelId, onSelectLeve
       if (editLevel(`Add ${entity.name}`, current => ({ ...current, entities: [...current.entities, entity] })) === false) {
         return 'The object could not be added.'
       }
-      select(entity.id)
+      if (kind === 'light2d') selectRole(entity.id, kind, entity.components)
+      else select(entity.id)
     } catch (error) { return error instanceof Error ? error.message : String(error) }
+  }
+
+  /** Place a separate Actor with an image-backed Visual2D. Shared image
+   * identity and footprint reuse keep repeated placements on one draw source. */
+  const placeSprite = (id: string, placement?: GamePlacement) => {
+    const image = library?.scene.assets.find(asset => asset.id === id)
+    if (locked || !canPlaceGameSprite(image)) return
+    let actorId: string | undefined
+    const result = onEdit('Place sprite', current => {
+      if (!current) throw new Error('The Game project is missing.')
+      const linked = collectGameSpriteVisuals(current).find(visual => visual.sprite.assetId === id)
+      const visual = linked ?? { type: 'visual2d' as const, compositionId: `sprite_${crypto.randomUUID()}`,
+        sprite: { assetId: id, width: image.width, height: image.height } }
+      return editGameLevel(current, level.id, live => {
+        const actor = createGameEntity(live, 'empty', placement, image.name.trim().slice(0, 80) || 'Sprite')
+        actorId = actor.id
+        return { ...live, entities: [...live.entities, { ...actor, components: [{ ...visual, id: crypto.randomUUID() }] }] }
+      })
+    })
+    if (result !== false && actorId) { setViewportView('scene'); select(actorId) }
+  }
+
+  /** Place a Game Actor without writing into Modeling. A source refresh can
+   * only change its derived visual, while this command owns the Actor pose. */
+  const placeModel = (model: GameModelLink, placement?: GamePlacement) => {
+    const item = resolveGameModel(library?.scene.projectModelScenes ?? [], model)
+    if (locked || !item) return
+    let actorId: string | undefined
+    const result = onEdit('Place 3D Actor', current => {
+      if (!current) throw new Error('The Game project is missing.')
+      const linked = collectGameModelVisuals(current).find(visual => gameModelKey(visual.model) === gameModelKey(model))
+      const compositionId = linked?.compositionId ?? `model_${crypto.randomUUID()}`
+      return editGameLevel(current, level.id, live => {
+        const actor = createGameEntity(live, 'empty', placement, item.name.trim().slice(0, 80) || '3D Actor')
+        actorId = actor.id
+        return { ...live, entities: [...live.entities, { ...actor, components: [{ id: crypto.randomUUID(), type: 'visual2d', compositionId, model }] }] }
+      })
+    })
+    if (result !== false && actorId) { setViewportView('spatial'); select(actorId); dock.revealInspector() }
+  }
+
+  /** Admit the selected composition before applying a placement or relink. */
+  const applyEmitter = (composition: GameCompositionOption, layerId: string): string | undefined => {
+    if (!emitterDialog || emitterDialog.levelId !== level.id || locked) return 'The Scene is no longer available.'
+    const link = { type: 'visual2d' as const, compositionId: composition.id, emitterLayerId: layerId }
+    const issue = describeGameEmitterIssue(link, timelineSources?.get(composition.id))
+    if (issue) return issue
+    const current = emitterDialog.current
+    if (current) {
+      try {
+        const result = onEdit('Relink Particle Emitter', project => {
+          if (!project) throw new Error('The Game project is no longer available.')
+          return relinkGameActorEmitter(project, level.id, current, link)
+        })
+        if (result === false) return 'The Particle Emitter could not be relinked.'
+      } catch (error) { return error instanceof Error ? error.message : String(error) }
+    } else {
+      const error = add({ ...composition, emitterLayerId: layerId })
+      if (error) return error
+    }
+    setEmitterDialog(undefined)
   }
 
   /** Rename a level or an object without changing its stable identity. */
@@ -198,11 +571,11 @@ export function DesktopGameWorkspace({ source, dock, activeLevelId, onSelectLeve
     } catch (error) { return error instanceof Error ? error.message : String(error) }
   }
 
-  /** Delete one source record. Selection follows the nearest surviving level. */
+  /** Delete a row's source record. The selection retains surviving IDs. */
   const remove = ({ kind, id }: { kind: 'level' | 'object'; id: string }) => {
     if (locked) return
     if (kind === 'object') {
-      if (editLevel('Delete object', current => deleteGameEntity(current, id)) !== false && id === selected?.id) select()
+      editLevel('Delete object', current => deleteGameEntity(current, id))
       return
     }
     if (onEdit('Delete level', current => current ? deleteGameLevel(current, id) : source) !== false && level.id === id) {
@@ -219,7 +592,7 @@ export function DesktopGameWorkspace({ source, dock, activeLevelId, onSelectLeve
     const result = onEdit(kind === 'level' ? 'Duplicate level' : 'Duplicate object', current => {
       if (!current) throw new Error('The game source is no longer available.')
       if (kind === 'level') {
-        const copy = duplicateGameLevel(current, id)
+        const copy = duplicateGameLevel(current, id, game?.levelIds.includes(id) ? game.id : undefined)
         copiedId = copy.levelId
         return copy.source
       }
@@ -229,13 +602,51 @@ export function DesktopGameWorkspace({ source, dock, activeLevelId, onSelectLeve
     })
     if (result === false || !copiedId) return
     if (kind === 'object') select(copiedId)
-    else { select(); onSelectLevel(copiedId) }
+    else selectLevel(copiedId, game?.levelIds.includes(id) ? game.id : undefined)
   }
 
+  /** Draw from the same admitted source as the fixed sampler if a separate
+   * editor session changes this project's 2D composition during Play. */
+  const admitPreview = (session: GameSession) => {
+    if (screenPixels !== undefined && (hudScreen || pauseScreen)) {
+      try { assertGameWorldVisualBudget(session.frame, hudSources, screenPixels) }
+      catch (error) { session.stop(); throw error }
+    }
+    previewSources.current ??= { project: source, scenes: playSources, options: viewportCompositions, gameId: game?.id }
+    return session
+  }
   /** Refuse to start a runtime session if source references or supported geometry are invalid. */
-  const prepare: GamePreviewFactory = (id, start) => createGameLevelSession(source, id, start)
+  const prepare: GamePreviewFactory = (id, start) => {
+    if (!behaviorEngine) throw new Error(behaviorEngineError ?? 'The Game behavior engine is loading.')
+    const pinned = previewSources.current
+    const project = pinned?.project ?? source
+    const owner = pinned ? project.games.find(item => item.id === pinned.gameId) : game
+    const settings = gameSettingsFor(owner)
+    return admitPreview(createGameLevelSession(project, id, start, { engine: behaviorEngine, audioAssetIds,
+      compositionSources: pinned ? pinned.scenes : playSources, createHandSampler: createGameHandPoseSampler,
+      createAnimator: createGameActorAnimator }, settings.input, settings.display))
+  }
+  const savedEntry = game && {
+    levelId: gameEntryLevelId(game),
+    start: () => {
+      const { level: entryLevel } = resolveGameLaunch(source, { gameId: game.id })
+      const entryIssues = describeLevelIssues(source, entryLevel, compositionIds, playSources)
+      if (hudIssue) entryIssues.push(hudIssue)
+      if (entryIssues.length) throw new Error(entryIssues.join('\n'))
+      if (!behaviorEngine) throw new Error(behaviorEngineError ?? 'The Game behavior engine is loading.')
+      return admitPreview(createGameLevelEntrySession(source, entryLevel.id, { engine: behaviorEngine, audioAssetIds, compositionSources: playSources,
+        createHandSampler: createGameHandPoseSampler, createAnimator: createGameActorAnimator }, game.settings?.input, display).session)
+    },
+  }
+  const multipleActors = actorIds.length > 1
+  const primaryRoot = level.entities.find(actor => actor.id === transform.overlay?.frame.primaryRootId)
+  const transformActorName = multipleActors
+    ? transform.fieldState?.request.kind === 'pivot'
+      ? `Active root · ${primaryRoot?.name ?? selected?.name ?? 'Actor'}`
+      : `${actorIds.length} Actors · ${transform.overlay?.frame.rootIds.length ?? actorIds.length} roots`
+    : selected?.name
 
-  return <section className={styles.workspace} aria-label="Game workspace" onKeyDown={event => {
+  return <section ref={workspaceRoot} tabIndex={-1} className={styles.workspace} aria-label="Game workspace" onKeyDown={event => {
     if (event.defaultPrevented || event.altKey || (!event.metaKey && !event.ctrlKey) || event.key.toLowerCase() !== 'z') return
     const target = event.target as Node
     if (target.nodeType === 1 && (target as Element).closest('input,textarea,select,[contenteditable="true"]')) return
@@ -243,39 +654,147 @@ export function DesktopGameWorkspace({ source, dock, activeLevelId, onSelectLeve
     event.stopPropagation()
     if (!locked && (event.shiftKey ? canRedo : canUndo)) (event.shiftKey ? onRedo : onUndo)()
   }}>
-    <GameDockLayout dock={dock}
-      explorer={<GameExplorer level={level} levels={source.levels} selected={selected} locked={locked}
+    <GameDockLayout dock={dock} onViewportMove={debug.releaseInput}
+      sceneTools={<GameSceneTools editable={toolsEditable} hasActor={Boolean(target)} multipleActors={multipleActors}
+        placement={placement.request && selected && { request: placement.request, actorName: multipleActors ? `${actorIds.length} Actors` : selected.name,
+          summary: placement.summary, error: placement.error }}
+        transform={transform.fieldState && transformActorName && { ...transform.fieldState, actorName: transformActorName } || undefined}
+        onSelect={() => { placement.cancel(); transform.cancel() }}
+        onOpen={kind => { transform.cancel(); placement.open(defaultGamePlacementRequest(kind)) }}
+        onChange={placement.change} onApply={placement.apply} onCancel={placement.cancel}
+        onOpenTransform={kind => { placement.cancel(); transform.open(kind) }}
+        onChangeTransform={request => transform.change({ request })}
+        onChangeTransformSnap={snap => transform.change({ snap })}
+        onToggleTransformOptions={() => transform.change({ optionsOpen: !transform.fieldState?.optionsOpen })}
+        onApplyTransform={transform.apply} onCancelTransform={transform.cancel} />}
+      explorer={<GameExplorer level={level} levels={source.levels} rows={rows} actorSelection={actorSelection}
+        games={source.games} gameId={game?.id} onSelectGame={selectGame}
+        selected={selected} cameraSelected={cameraSelected} spawnSelectedId={spawnSelectedId} onSelectSpawn={selectSpawn} locked={locked}
         playerId={scene.entities.find(entity => entity.components.some(component => component.type === 'player2d'))?.id}
         hasPlayer={scene.entities.some(entity => entity.components.some(component => component.type === 'player2d'))}
         canUndo={canUndo} canRedo={canRedo} onUndo={onUndo} onRedo={onRedo} onCreateLevel={createLevel}
-        onSelectLevel={selectLevel} onSelect={select} onAdd={add} onDelete={remove} onDuplicate={duplicate}
+        onSelectLevel={id => selectLevel(id)} onSelect={select} onSelectCamera={() => selectCamera()} onAdd={add} onDelete={remove} onDuplicate={duplicate}
         onRename={rename} onCreateObject={name => add('empty', undefined, name)}
         onReparent={(entityId, parentId) => {
-          if (editLevel('Reparent object', current => reparentGameEntity(current, entityId, parentId)) !== false) select(entityId)
+          if (editLevel('Reparent object', current => reparentGameEntity(current, entityId, parentId)) !== false
+            && !actorSelection.selectedIds.has(entityId)) select(entityId)
         }} />}
-      viewport={<ManagedGamePreview key={level.id} level={scene} levels={source.levels} prepare={prepare} onActiveChange={changePreview} selectedId={selected?.id}
-        display={game && gameSettingsFor(game).display} onDiagnostics={setDiagnostics} onPlaceDefinition={placeDefinition}
-        compositions={compositions} renderVisual={renderVisual} issues={issues} onSelect={select} onPlaceVisual={add}
-        onExport={onExport && (() => onExport(level.id))} />}
+      viewport={<ManagedGamePreview key={level.id} level={scene} levels={source.levels} prepare={prepare} savedEntry={savedEntry}
+        behaviorEngineReady={!!behaviorEngine} behaviorEngineError={behaviorEngineError} debug={debug}
+        onInspectBreakpoint={(hit, runtimeLevelId, opener) => setBehaviorDocument(previous => ({
+          graphId: hit.graphId, levelId: runtimeLevelId, actorId: hit.entityId, opener,
+          focusNodeId: hit.nodeId, focusRequest: (previous?.focusRequest ?? 0) + 1,
+        }))}
+        onInspectBehaviorFailure={(issue, opener) => {
+          if (!source.behaviorGraphs?.some(graph => graph.id === issue.graphId)) return
+          const bound = source.levels.find(item => item.id === issue.levelId)?.behaviors?.filter(item => item.graphId === issue.graphId)
+          setBehaviorDocument(previous => ({
+            graphId: issue.graphId, levelId: issue.levelId, actorId: bound?.length === 1 ? bound[0].entityId : undefined, opener,
+            focusNodeId: issue.nodeId, focusRequest: (previous?.focusRequest ?? 0) + 1,
+            admissionDiagnostic: { source, message: issue.message, nodeId: issue.nodeId, pinId: issue.pinId },
+          }))
+        }}
+        onActiveChange={changePreview} actorSelection={actorSelection}
+        modelSources={library && visualSources} onPlaceModel={placeModel}
+        editorView={viewportView} onEditorView={setViewportView} placement={placement.plan ?? transform.preview} transform={transform.overlay}
+        sceneAuthoring={<GameSceneAuthoringBar profile={resolveGameLevelProfile(level)} disabled={!toolsEditable}
+          onProfile={requestProfile} onCreate={add} onPlaceEmitter={() => setEmitterDialog({ levelId: level.id })} />}
+        profilePreview={profileDraft?.candidate && profileDraft.profile}
+        playFlowRequested={playFlowRequested} onPlayFlowHandled={clearFlowRequest} cameraSelected={cameraSelected}
+        display={display} hud={hud} hudScreen={hudScreen} pauseScreen={pauseScreen} hudSources={hudSources}
+        onDiagnostics={setDiagnostics} onPlaceDefinition={placeDefinition} onPlaceSprite={placeSprite}
+        emitterSources={timelineSources}
+        compositions={previewSources.current?.options ?? viewportCompositions}
+        renderVisual={renderVisual && ((id, timeMs, sample, _source, layerId) => renderVisual(id, timeMs, sample, previewSources.current?.scenes?.get(id), layerId))}
+        issues={issues} onSelect={select} onSelectCamera={() => selectCamera()} onSelectSpawn={selectSpawn}
+        onSelectRole={selectRole} spawnSelectedId={spawnSelectedId} onPlaceVisual={add}
+        onExport={onExport && game && (() => onExport(game.id))} />}
       inspector={<GameInspector source={source} level={level} entity={selected} resolvedEntity={resolvedSelection}
-        disabled={locked} compositions={compositions} onOpenComposition={onOpenComposition} onEdit={onEdit}
+        selectedEntityIds={actorIds}
+        definitionInspection={definitionInspection} definitionFocus={definitionFocus}
+        initialComponentId={initialComponent?.id} initialComponentRole={initialComponent?.role} focusActorComponent={focusActorComponent}
+        onComponentSelect={(id, role) => { if (selected) setComponent({ levelId: level.id, entityId: selected.id, id, role }) }}
+        onDefinitionComponentSelect={id => setDefinitionInspection(current => current?.componentId === id || !current
+          ? current : { ...current, componentId: id })}
+        onOpenDefinition={openDefinition} onCloseDefinition={closeDefinition}
+        cameraSelected={cameraSelected} spawnSelectedId={spawnSelectedId} cameraActors={scene.entities}
+        display={display ?? level} onSelectCamera={() => selectCamera()}
+        onCreateCamera={addCamera} onSelectLevel={() => select()}
+        disabled={locked} compositions={compositions} renderVisual={renderVisual} onOpenComposition={onOpenComposition} onEdit={onEdit}
+        onOpenMotionLayer={library?.onOpenMotionLayer}
+        textureAssets={library?.scene.assets} onOpenTexture={library?.onOpenImage}
+        modelScenes={library?.scene.projectModelScenes} onOpenModel={library?.onEditGameModel}
+        onOpenEmitterSource={onOpenEmitterSource}
+        onRelinkEmitter={(actorId, compositionId, emitterLayerId) =>
+          setEmitterDialog({ levelId: level.id, current: { actorId, compositionId, emitterLayerId } })}
+        onOpenBehavior={setBehaviorDocument}
+        compositionSources={timelineSources} onOpenAnimationController={setAnimationDocument} canCreateAnimationController={!!onEditAnimationSource}
+        onCreateComposition={library?.onNewComposition}
         onEditLevel={editLevel} onEditEntity={(id, label, update) => editLevel(label, current => ({ ...current,
           entities: current.entities.map(entity => entity.id === id ? update(entity) : entity),
         }))} />}
-      library={<GameContentLibrary key={library?.project.project?.id ?? source.games[0]?.id} source={source}
+      library={<GameContentLibrary key={library?.project.project?.id ?? source.games[0]?.id} documentId={documentId}
+        viewMemory={dock.libraryViewMemory} panelRef={libraryPanel} source={source}
         host={library && { ...library, onInspect: item => { setAsset(item); library.onInspect?.(item) } }}
-        compositions={compositions} locked={locked} onOpenLevel={selectLevel} onPlaceComposition={add}
-        onPlaceDefinition={placeDefinition} onCreateLevel={createLevel} onCreateDefinition={createDefinition} />}
+        compositions={compositions} locked={locked} onOpenLevel={selectLevel} onPlaceComposition={add} onPlaceSprite={placeSprite} onPlaceModel={placeModel}
+        onOpenDefinition={(id, opener) => openDefinition(id, undefined, opener)}
+        animationSources={timelineSources}
+        onOpenAnimationController={openLibraryAnimation} onOpenAnimationSource={onOpenAnimationSource}
+        onCreateAnimationController={onCreateAnimationSource && ((opener, compositionId) =>
+          setAnimationDocument({ kind: 'create-source', compositionId, opener }))}
+        revealedSourceId={uiScreenRequest?.kind === 'open' && uiScreenRequest.reveal ? `ui-screen/${uiScreenRequest.id}`
+          : animationDocument?.kind === 'source' && animationDocument.preferLibraryCard ? openedAnimationId : undefined}
+        onCreateUiScreen={(opener, folder) => setUiScreenRequest({ kind: 'create', opener, folder })}
+        onOpenUiScreen={(id, opener) => setUiScreenRequest({ kind: 'open', id, opener })}
+        onPlaceDefinition={placeDefinition} onCreateLevel={createLevel} onCreateDefinition={createDefinition} onEdit={onEdit}
+        openedBehaviorId={behaviorDocument?.graphId} onOpenBehavior={setBehaviorDocument} />}
       output={gameOutputPanels({ scene, timelines: timelineSources, openComposition: locked ? undefined : onOpenComposition,
         diagnostics: Array.from(new Set([...issues, ...diagnostics])), asset, build: buildOutput })} />
+    {behaviorDocument && <GameBehaviorDocument key={behaviorDocument.graphId} request={behaviorDocument} source={source}
+      workspace={workspaceRoot} compositions={timelineSources} locked={locked} debug={debug} onEdit={onEdit} onClose={() => setBehaviorDocument(undefined)} />}
+    {animationDocument && <GameAnimationDocument key={animationDocument.kind === 'source' ? openedAnimationId
+      : animationDocument.kind === 'create-source' ? 'library-animation-create'
+        : JSON.stringify([animationDocument.levelId, animationDocument.actorId, animationDocument.mode])}
+      request={animationDocument} source={previewSources.current?.project ?? source} workspace={workspaceRoot}
+      compositions={previewSources.current?.scenes ?? timelineSources} debug={debug}
+      locked={locked} onEdit={onEditAnimationSource} onCreateSource={createLibraryAnimation}
+      getLibraryOpener={libraryAnimationOpener} onOpenSource={onOpenAnimationSource} onClose={() => setAnimationDocument(undefined)} />}
+    {uiScreenRequest?.kind === 'create' && <GameUiScreenCreateDialog workspace={workspaceRoot} opener={uiScreenRequest.opener}
+      locked={locked} onCreate={createUiScreen} onClose={() => setUiScreenRequest(undefined)} />}
+    {uiScreenRequest?.kind === 'open' && <GameUiScreenDocument key={uiScreenId} workspace={workspaceRoot}
+      screen={source.uiScreens?.find(item => item.id === uiScreenId)} opener={uiScreenRequest.opener}
+      compositions={compositions} compositionSources={timelineSources}
+      onOpenComposition={locked ? undefined : id => { setUiScreenRequest(undefined); onOpenComposition(id) }}
+      locked={locked} onEdit={editUiScreen} onUndo={onUndo} onRedo={onRedo} canUndo={canUndo} canRedo={canRedo}
+      getLibraryOpener={libraryUiScreenOpener} onClose={() => setUiScreenRequest(undefined)} />}
     {setup}
-    {game && settingsOpen && <GameSettingsDialog key={game.id} game={game} levels={source.levels}
-      onApply={draft => onEdit('Update Game Settings', current => {
+    {profileDraft && <GameLevelProfileDialog levelName={level.name} current={resolveGameLevelProfile(level)}
+      requested={profileDraft.profile} issue={profileDraft.issue} onApply={applyProfile}
+      onCancel={() => setProfileChange(undefined)} />}
+    {game && settingsOpen && <GameSettingsDialog key={game.id} game={game} levels={source.levels} editorStartupLevelId={editorStartup}
+      uiScreens={source.uiScreens} uiScreenSources={timelineSources}
+      onOpenUiScreen={locked ? undefined : (id, opener) => {
+        setSettingsOpen(false)
+        setUiScreenRequest({ kind: 'open', id, opener, reveal: true })
+      }}
+      activeLevel={level} cameraActors={scene.entities} hudCompositions={compositions} renderHudComposition={renderVisual}
+      onOpenHudComposition={locked ? undefined : id => {
+        setSettingsOpen(false)
+        onOpenComposition(id)
+      }} onOpenCamera={locked ? undefined : () => {
+        setSettingsOpen(false)
+        if (level.camera2d) selectCamera()
+        else addCamera()
+      }}
+      onPlayFlow={locked ? undefined : () => { setSettingsOpen(false); setPlayFlowRequested(true) }}
+      onApply={(draft, startupLevelId) => onEdit('Update Game Settings', current => {
         if (!current) throw new Error('The game source is no longer available.')
         return applyGameSettings(current, game.id, draft)
-      })} onSave={onSaveGameSettings} onClose={() => setSettingsOpen(false)} />}
+      }, { gameId: game.id, levelId: startupLevelId })} onSave={onSaveGameSettings} onClose={() => setSettingsOpen(false)} />}
     {initialNameOpen && <ProjectSceneNameDialog kind="game-level" initialName={`Level ${source.levels.length + 1}`} rename={false}
       onClose={() => setInitialNameOpen(false)} onSubmit={createLevel} />}
+    {emitterDialog?.levelId === level.id && !locked && <GameParticleEmitterDialog compositions={compositions} current={emitterDialog.current}
+      onApply={applyEmitter} onCancel={() => setEmitterDialog(undefined)} />}
     {shellPreset && <ProjectSceneNameDialog kind="game-object"
       initialName={shellPreset === 'empty' ? 'Object' : shellPreset[0].toUpperCase() + shellPreset.slice(1)} rename={false}
       onClose={() => setShellPreset(undefined)} onSubmit={name => add(shellPreset, undefined, name)} />}

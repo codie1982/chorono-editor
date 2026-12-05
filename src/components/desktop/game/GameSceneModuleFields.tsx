@@ -19,6 +19,7 @@ export function GameSceneModuleFields({ source, level, entity, compositions, dis
   const [selection, setSelection] = useState<string>()
   const modules = source.sceneModules ?? []
   const module = modules.find(item => item.id === selection) ?? modules[0]
+  const assembled = entity?.assemblyMember || source.definitions.find(item => item.id === entity?.definitionId)?.assembly?.members.length
   const save = () => {
     if (entity) onEdit('Save scene module', current => {
       if (!current) throw new Error('The Game project is missing.')
@@ -53,8 +54,8 @@ export function GameSceneModuleFields({ source, level, entity, compositions, dis
       </select>
     </label>}
     <div className={styles.groupActions}>
-      {entity && <button type="button" className="desktop-project-button" disabled={disabled || !!entity.parentId || modules.length >= 128}
-        onClick={save}>Save selection as module</button>}
+      {entity && <button type="button" className="desktop-project-button" disabled={disabled || !!entity.parentId || !!assembled || modules.length >= 128}
+        title={assembled ? 'Place the assembly’s Object Definition from Content Library.' : undefined} onClick={save}>Save selection as module</button>}
       {module && <button type="button" className="desktop-project-button" disabled={disabled}
         onClick={place}>Place module</button>}
     </div>

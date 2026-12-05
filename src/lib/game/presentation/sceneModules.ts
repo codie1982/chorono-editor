@@ -40,6 +40,9 @@ export function saveGameSceneModule(source: GameProjectSourceV1, levelId: string
   const templates: GameSceneModule['members'] = members.map(entity => {
     const effective = resolved.get(entity.id)!
     if (entity.definitionId && !definitions.has(entity.definitionId)) throw new Error(`Missing definition for ${entity.name}.`)
+    if (entity.assemblyMember || entity.definitionId && definitions.get(entity.definitionId)?.assembly?.members.length) {
+      throw new Error(`${entity.name} belongs to an Object Workshop assembly. Place its Object Definition from Content Library.`)
+    }
     if (effective.components.some(component => component.type !== 'visual2d')) {
       throw new Error(`Scene module member ${entity.name} must contain only 2D visuals.`)
     }
@@ -71,6 +74,7 @@ export function placeGameSceneModule(source: GameProjectSourceV1, levelId: strin
   for (const member of module.members) if (member.definitionId) {
     const definition = definitions.get(member.definitionId)
     if (!definition) throw new Error(`Missing module definition for ${member.name}.`)
+    if (definition.assembly?.members.length) throw new Error(`Module member ${member.name} requires a flat visual definition.`)
     for (const component of definition.components) {
       if (component.type !== 'visual2d') throw new Error(`Unsupported module component on ${member.name}.`)
       if (!compositions.has(component.compositionId)) throw new Error(`Missing module composition for ${member.name}.`)

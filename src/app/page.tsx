@@ -235,10 +235,21 @@ import { defaultModelRenderSettings } from '@/lib/model3d/renderSettings/modelRe
 import type { ProjectOpenTarget } from '@/components/desktop/desktopProjects'
 import { DesktopProjectCenter } from '@/components/desktop/DesktopProjectCenter'
 import { ProjectTree, type ProjectSceneTreeActions } from '@/components/desktop/ProjectTree'
-import { activateProject2DScene, INITIAL_2D_SCENE_ID, project2DPlayhead } from '@/lib/editor/session/Project2DWorkspace'
+import { activateProject2DScene, INITIAL_2D_SCENE_ID, project2DPlayhead, withProjectReimportedAssets } from '@/lib/editor/session/Project2DWorkspace'
 import { makeGameCommand } from '@/lib/editor/session/GameWorkspace'
+import { importedCompositionSource } from '@/lib/editor/session/External2DComposition'
+import { applyGameAnimationEdit, applyGameAnimationSourceEdit, type GameAnimationAuthoringEdit } from '@/lib/game/animation/animationAuthoring'
+import { setGameActorAnimationBinding } from '@/lib/game/componentAuthoring'
 import { downloadGameWebPackage } from '@/lib/game/export/GameWebPackage'
+import { collectGameSpriteVisuals } from '@/lib/game/sprite/gameSpriteSource'
+import { resolveGameSpriteScenes } from '@/lib/game/sprite/gameSpriteVisual'
+import { resolveGameModel, resolveGameModelVisuals } from '@/lib/game/model/gameModelSources'
+import type { GameModelLink } from '@/lib/game/types'
+import { PRIMITIVE_SELECTION_INSTANCE } from '@/lib/model3d/modeling/poly/primitiveSource'
+import { SHAPE_SELECTION_INSTANCE } from '@/lib/model3d/modeling/creation/nativeShapeSource'
 import { relocateGameLibraryFolders, withGameLibraryFolder, type GameLibrarySourceKind } from '@/lib/game/libraryFolders'
+import { gameParticleEmitterOptions } from '@/lib/game/particles/gameParticleEmitter'
+import { resolveGameComponents } from '@/lib/game/project'
 import { useProject2DScenes } from '@/components/desktop/useProject2DScenes'
 import { ProjectSceneNameDialog } from '@/components/desktop/ProjectSceneNameDialog'
 import { LayerMediaDeletionDialog } from '@/components/desktop/LayerMediaDeletionDialog'
@@ -249,6 +260,7 @@ import { DesktopHelperDocs } from '@/components/desktop/DesktopHelperDocs'
 import { DockPanelWindowPortals, dockedPanelLayout, dockWindowSections, useDockPanelWindows } from '@/components/desktop/DockPanelWindows'
 import { DesktopViewportWorkspace } from '@/components/desktop/DesktopViewportWorkspace'
 import { DesktopGameWorkspace } from '@/components/desktop/DesktopGameWorkspace'
+import type { GameAnimationDocumentRequest } from '@/components/desktop/game/GameAnimationDocument'
 import { useGameDock } from '@/components/desktop/game/GameDock'
 import type { GameBuildOutput } from '@/components/desktop/game/GameOutputPanels'
 import type { GameSourceEdit } from '@/components/desktop/game/gameAuthoring'
@@ -279,6 +291,8 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   const desktop = isDesktopEditor()
   const [desktopMode, setDesktopMode] = useState<DesktopMode>('2d')
   const [gamePreviewActive, setGamePreviewActive] = useState(false)
+  const gamePreviewActiveRef = useRef(gamePreviewActive)
+  gamePreviewActiveRef.current = gamePreviewActive
   const [showViewportGallery, setShowViewportGallery] = useState(false)
   const [graphicsViewportLayout, setGraphicsViewportLayout] = useState<ViewportGalleryLayout>('mosaic')
   const [showHelperDocs, setShowHelperDocs] = useState(false)
@@ -610,6 +624,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
     try {
       if (!standalone && (motionKeyEditing || toolMode === 'shape-draw' || toolMode === 'spline-draw')) throw new Error('Finish the current drawing or motion-key tool before opening content.')
       detail.open(id); setDetailTimeMs(currentTimeMs); handlePause()
+      return true
     }
     catch (error) { toast.warning('Cannot edit content', { detail: error instanceof Error ? error.message : String(error) }) }
   }, [detail.open, currentTimeMs, handlePause, motionKeyEditing, toolMode, editor.getCommittedScene])
@@ -857,8 +872,9 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   // Routes any File through ImportManager → atomic command → dispatch.
   // All media/document pickers below use this document-scoped pipeline.
   const {
-    importFile: importAnyFile, importProjectModel, importProjectSceneAsset, importPaintImage,
+    importFile: importAnyFile, importProjectModel, importProjectSceneAsset, importProjectImage, reimportProjectAsset, importPaintImage,
     openScene: openSceneFile,
+    importCompositionFile,
     importFiles: importAnyFiles,
     importUrl: importAnyUrl,
     importFromClipboard: importAnyClipboard,
@@ -869,7 +885,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   } = useImport({
     dispatchCommand, getDocumentSignal: editor.getDocumentSignal, getScene: editor.getScene,
     allowCompositionModels: !desktop,
-    canWriteProjectAssets: () => !detail.session && !textureEditing && !editor.isTransactionActive(),
+    canWriteProjectAssets: () => !detail.session && !textureEditing && !gamePreviewActive && !editor.isTransactionActive(),
     selectedTimelineId: selectedTlId, currentTimeMs,
     onSelectLayer: (id) => selectLayer(id),
     onSelectTimeline: setSelectedTl,
@@ -928,6 +944,13 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   // Sprite-sheet import: an image awaiting grid configuration.
   const [pendingSprite, setPendingSprite] = useState<{ file: File; document: AbortSignal } | null>(null)
   const importDocument = editor.getDocumentSignal()
+  const [gameModelEdit, setGameModelEdit] = useState<{ document: AbortSignal; link: GameModelLink }>()
+  const activeGameModelEdit = gameModelEdit?.document === importDocument ? gameModelEdit.link : undefined
+  useEffect(() => {
+    if (!gameModelEdit || detail.session) return
+    setGameModelEdit(undefined)
+    if (activeGameModelEdit && !gameModelEdit.document.aborted) changeDesktopWorkspace('game', false)
+  }, [gameModelEdit, activeGameModelEdit, detail.session, changeDesktopWorkspace])
   const activeTexture = textureWorkspace?.document === importDocument ? textureWorkspace : null
 
   /** Open the source in the current document, using the desktop workspace
@@ -1680,9 +1703,9 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
     setSelectedTl(project2DPlayhead(history).timelineId)
   }, [editor.resetHistory, sessionIdentity.adopt, selectLayer, previews.reset])
 
-  /** Dispatch Game source and asset links with the same validation and Undo owner as levels. */
-  const editGameSource: GameSourceEdit = (label, update) => {
-    try { editor.dispatchGameCommand(makeGameCommand(label, update)); return true }
+  /** Publish Game source commands and the optional editor startup setting through the workspace owner. */
+  const editGameSource: GameSourceEdit = (label, update, startup) => {
+    try { editor.dispatchGameCommand(makeGameCommand(label, update), startup); return true }
     catch (error) {
       toast.error(label, { detail: error instanceof Error ? error.message : String(error) })
       return false
@@ -2021,6 +2044,49 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
     penAuto: selectedLayer?.type === 'path', containMode: selectionContainMode, onContainModeChange: setSelectionContainMode,
   }
   const projectSceneCommandsBlocked = !!detail.session || textureEditing || !!activeTexture || importActiveCount > 0 || projects.busy
+
+  /** The library imports into the shared image collection and reveals the
+   * adopted source in Game; opening the card is a separate navigation action. */
+  const pickGameLibraryImage = (onAdded: (id: string) => void) => {
+    openDocumentFilePicker({ accept: 'image/png,image/jpeg,image/webp,image/avif', getDocumentSignal: editor.getDocumentSignal,
+      onFiles: async ([file]) => {
+        if (desktopModeRef.current !== 'game' || editor.isTransactionActive()) return
+        const asset = await importProjectImage(file)
+        if (asset && desktopModeRef.current === 'game') onAdded(asset.id)
+      } })
+  }
+  /** Reimport is an explicit file choice for the captured asset ID in this
+   * document. The import pipeline validates before replacing its revision. */
+  const pickGameLibraryReimport = (asset: ChronoScene['assets'][number]) => {
+    if (projectSceneCommandsBlocked || gamePreviewActive || editor.isTransactionActive()) return
+    openDocumentFilePicker({ accept: asset.type === 'model3d' ? '.glb,.gltf' : 'image/png,image/jpeg,image/webp,image/avif',
+      getDocumentSignal: editor.getDocumentSignal, onFiles: ([file]) => {
+        if (desktopModeRef.current === 'game' && !editor.isTransactionActive()) void reimportProjectAsset(file, asset)
+      } })
+  }
+  /** A file-backed composition keeps its project entry and all Game references
+   * when refreshed. Capture the source at picker launch to detect a later edit. */
+  const pickGameCompositionFile = (request: { folder: string; onAdded: (id: string) => void } | { id: string }) => {
+    if (projectSceneCommandsBlocked || gamePreviewActiveRef.current || editor.isTransactionActive()) return
+    const id = 'id' in request ? request.id : crypto.randomUUID()
+    const previous = 'id' in request ? importedCompositionSource(editor.getCommittedHistory(), id) : undefined
+    const target = 'folder' in request ? { folder: request.folder } : previous && { previous }
+    if (!target) return
+    openDocumentFilePicker({ accept: '.json,application/json', getDocumentSignal: editor.getDocumentSignal,
+      onFiles: async ([file]) => {
+        if (desktopModeRef.current !== 'game' || gamePreviewActiveRef.current || editor.isTransactionActive()) return
+        const adopted = await importCompositionFile(file, id, source => {
+          if (desktopModeRef.current !== 'game' || gamePreviewActiveRef.current) {
+            throw new Error('Finish Game Preview and return to Content Library before importing.')
+          }
+          editor.publishExternalComposition(id, file.name, source, target)
+        })
+        if (adopted) {
+          if ('onAdded' in request) request.onAdded(id)
+          toast.success('folder' in request ? '2D Composition imported' : '2D Composition reimported')
+        }
+      } })
+  }
   const scenes2D = useProject2DScenes(editor, !projectSceneCommandsBlocked, readProjectPlayhead, next => {
     captureGraphics()
     changeDesktopWorkspace('graphics')
@@ -2045,27 +2111,122 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   const gameCompositionSources = useMemo(() => {
     const current = editor.committedHistory
     const entries = current.workspace2D?.scenes ?? [{ id: INITIAL_2D_SCENE_ID, history: undefined }]
-    return new Map(entries.map(entry => [entry.id, entry.history?.present ?? current.present]))
+    return new Map(entries.map(entry => [entry.id, entry.history
+      ? withProjectReimportedAssets(entry.history.present, current.present.assets) : current.present]))
   }, [editor.committedHistory])
-  const gameCompositions = Array.from(gameCompositionSources, ([id, source]) => ({
-    id, name: source.composition.id, width: source.composition.width, height: source.composition.height,
-  }))
-  const undoGame = () => { if (!gamePreviewActive) editor.stepGameHistory('undo') }
-  const redoGame = () => { if (!gamePreviewActive) editor.stepGameHistory('redo') }
-  const exportGame = (levelId: string) => {
+  const gameCompositions = useMemo(() => {
+    const files = new Map(editor.committedHistory.workspace2D?.scenes.map(entry => [entry.id, entry.externalFileName]))
+    return Array.from(gameCompositionSources, ([id, source]) => ({
+      id, name: source.composition.id, width: source.composition.width, height: source.composition.height,
+      externalFileName: files.get(id), emitters: gameParticleEmitterOptions(source), source,
+    }))
+  }, [gameCompositionSources, editor.committedHistory.workspace2D])
+  const sharedSpriteTextures = useMemo(() => new Set(collectGameSpriteVisuals(gameWorkspace?.present)
+    .map(visual => visual.sprite.assetId)), [gameWorkspace?.present])
+  const gameVisualSources = useMemo(() => new Map([
+    ...Array.from(gameCompositionSources),
+    ...Array.from(resolveGameSpriteScenes(gameWorkspace?.present, editor.committedScene.assets)),
+    ...Array.from(resolveGameModelVisuals(gameWorkspace?.present, editor.committedScene)),
+  ]), [gameCompositionSources, gameWorkspace?.present, editor.committedScene.assets, editor.committedScene.projectModelScenes])
+  const [gameMachineSource, setGameMachineSource] = useState<{ document: AbortSignal; machineId: string; request: number }>()
+  const activeGameMachineSource = gameMachineSource?.document === importDocument ? gameMachineSource : undefined
+
+  /** Open the original Motion source at the linked layer. Missing layers open
+   * their composition so the authored source can still be repaired. */
+  const openGameMotionLayer = (compositionId: string, layerId: string) => {
+    const source = gameCompositionSources.get(compositionId)
+    if (!source || !scenes2D.open(compositionId)) return false
+    if (source.layers.some(layer => layer.id === layerId)) selectLayer(layerId)
+    return true
+  }
+
+  /** Open the existing particle authoring panel after normal source navigation. */
+  const openGameEmitterSource = (compositionId: string, layerId: string) => {
+    if (!openGameMotionLayer(compositionId, layerId)) return
+    dock.dispatchRestorePanel('particles', 'properties')
+  }
+
+  /** Open the saved 2D source and its exact machine or clip through the usual
+   * scene navigation, retaining each workspace's project history. */
+  const openGameAnimationSource = (compositionId: string, machineId: string, timelineId?: string) => {
+    const source = gameCompositionSources.get(compositionId)
+    if (!source || !scenes2D.open(compositionId)) return
+    if (timelineId && source.timelines.some(timeline => timeline.id === timelineId)) {
+      selectTimeline(timelineId)
+      dock.dispatchRestorePanel('timeline')
+      return
+    }
+    const document = editor.getDocumentSignal()
+    setGameMachineSource(previous => ({ document, machineId, request: (previous?.request ?? 0) + 1 }))
+    dock.dispatchRestorePanel('stateMachine', 'canvas')
+  }
+  /** Edit the linked 2D source through project history. Actor creation also
+   * saves the returned binding in the same operation. */
+  const editGameAnimationSource = (request: GameAnimationDocumentRequest, compositionId: string,
+    edit: GameAnimationAuthoringEdit, speedParameterId?: string) => {
+    if (gamePreviewActive) throw new Error('Stop Game Play before editing the Animation Controller.')
+    if (request.kind === 'source') {
+      if (request.compositionId !== compositionId || edit.kind === 'create') throw new Error('The Animation Controller source changed. Reopen it from Content Library.')
+      editor.dispatchGameAnimationCommand(compositionId,
+        scene => applyGameAnimationSourceEdit(scene, request.machineId, edit, speedParameterId))
+      return true
+    }
+    if (request.kind === 'create-source') throw new Error('Create the Controller in its selected 2D composition first.')
+    const game = editor.getCommittedHistory().gameWorkspace?.present
+    const actor = game?.levels.find(level => level.id === request.levelId)?.entities.find(entity => entity.id === request.actorId)
+    if (!game || !actor) throw new Error('The Actor no longer exists.')
+    const definition = game.definitions.find(item => item.id === actor.definitionId)
+    const components = resolveGameComponents(actor, definition)
+    const visual = components.find(component => component.type === 'visual2d')
+    const binding = components.find(component => component.type === 'animationController2d')
+    if (visual?.compositionId !== compositionId) throw new Error('The linked 2D source changed. Reopen the Animation Controller.')
+    let result: ReturnType<typeof applyGameAnimationEdit> | undefined
+    const command = edit.kind === 'create' ? makeGameCommand('Create Animation Controller', current => {
+      if (!current || !result) throw new Error('The Controller source could not be created.')
+      return setGameActorAnimationBinding(current, request.levelId, request.actorId, result.binding, () => crypto.randomUUID())
+    }) : undefined
+    editor.dispatchGameAnimationCommand(compositionId, scene => {
+      result = applyGameAnimationEdit(scene, binding, edit)
+      return result.scene
+    }, command)
+    return true
+  }
+  /** Create a reusable Controller in the explicitly chosen 2D composition. */
+  const createGameLibraryAnimation = (compositionId: string, edit: Extract<GameAnimationAuthoringEdit, { kind: 'create' }>) => {
+    if (gamePreviewActive) throw new Error('Stop Game Play before creating the Animation Controller.')
+    let created: ReturnType<typeof applyGameAnimationEdit> | undefined
+    editor.dispatchGameAnimationCommand(compositionId, scene => {
+      created = applyGameAnimationEdit(scene, undefined, edit)
+      return created.scene
+    })
+    if (!created) throw new Error('The Controller source could not be created.')
+    return created.binding
+  }
+  /** Surface a paired animation history conflict without replacing either owner. */
+  const stepGameEdit = (direction: 'undo' | 'redo') => {
+    if (gamePreviewActive) return
+    try { editor.stepGameHistory(direction) }
+    catch (error) {
+      toast.error(direction === 'undo' ? 'Undo Game edit' : 'Redo Game edit',
+        { detail: error instanceof Error ? error.message : String(error) })
+    }
+  }
+  const undoGame = () => stepGameEdit('undo')
+  const redoGame = () => stepGameEdit('redo')
+  const exportGame = (gameId: string) => {
     const source = editor.getCommittedHistory().gameWorkspace?.present
     if (!source) return
     const signal = editor.getDocumentSignal()
     if (gameBuildOutput?.document === signal && gameBuildOutput.state === 'building') return
-    const game = source.games.find(item => item.levelIds.includes(levelId))
+    const game = source.games.find(item => item.id === gameId)
     if (!game) {
-      const detail = 'The current level does not belong to a game.'
+      const detail = 'The selected Game is no longer available.'
       setGameBuildOutput({ document: signal, state: 'failed', message: detail })
       toast.error('Could not export web game', { detail })
       return
     }
     setGameBuildOutput({ document: signal, state: 'building', message: 'Preparing web game package…' })
-    void downloadGameWebPackage(source, { gameId: game.id }, gameCompositionSources, signal)
+    void downloadGameWebPackage(source, { gameId: game.id }, gameVisualSources, signal)
       .then(() => {
         if (signal.aborted) return
         setGameBuildOutput({ document: signal, state: 'ready', message: 'Web game package ready.' })
@@ -2085,6 +2246,15 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
     changeDesktopWorkspace('3d')
     setShowProjectDrawer(false)
     openItemDetail(id)
+  }
+
+  /** Use the original Modeling draft and restore Game after Apply or Close. */
+  const editGameModel = (link: GameModelLink) => {
+    if (projectSceneCommandsBlocked || editor.isTransactionActive()
+      || !resolveGameModel(editor.getCommittedScene().projectModelScenes ?? [], link)) return
+    if (!openItemDetail(link.sceneId)) return
+    setGameModelEdit({ document: importDocument, link })
+    changeDesktopWorkspace('3d', false)
   }
 
   /** Open a name form scoped to the current document. New scenes allow the
@@ -2855,7 +3025,8 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
               {
                 id: 'stateMachine', title: 'State Machine',
                 render: () => (
-                  <StateMachinePanel scene={scene} editor={editor} runtime={runtime} />
+                  <StateMachinePanel key={activeGameMachineSource?.request} scene={scene} editor={editor} runtime={runtime}
+                    initialMachineId={activeGameMachineSource?.machineId} />
                 ),
               },
               {
@@ -3201,27 +3372,40 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
                 onImport: importDesktopModel, onOpenBoxed: openItemDetail,
               }} />}
           {desktopMode === 'texture' && <TextureWorkspace key={activeTexture?.surfaceMask?.id ?? activeTexture?.layerTarget?.id ?? activeTexture?.asset?.id ?? 'texture'} editor={editor} embedded onEditingChange={setTextureEditing}
+            sharedImageIds={sharedSpriteTextures}
             initialAsset={activeTexture?.asset} layerTarget={activeTexture?.layerTarget} surfaceMask={activeTexture?.surfaceMask} meshTexture={activeTexture?.meshTexture} onClose={() => changeDesktopWorkspace('graphics')}
             onDocumentClose={() => activeTexture?.layerTarget ? changeDesktopWorkspace('graphics', false, true) : setTextureWorkspace(null)} />}
           {desktopMode === 'game' && <DesktopGameWorkspace
-            key={sessionIdentity.id} dock={gameDock} source={gameWorkspace?.present ?? undefined} activeLevelId={gameWorkspace?.activeLevelId}
+            key={sessionIdentity.id} documentId={sessionIdentity.id} dock={gameDock} source={gameWorkspace?.present ?? undefined}
+            activeGameId={gameWorkspace?.activeGameId} activeLevelId={gameWorkspace?.activeLevelId}
+            editorStartupLevels={gameWorkspace?.editorStartupLevels}
             onSelectLevel={editor.selectGameLevel}
             onEdit={editGameSource}
             onUndo={undoGame} onRedo={redoGame}
             canUndo={!!gameWorkspace?.past.length} canRedo={!!gameWorkspace?.future.length}
-            compositions={gameCompositions} onOpenComposition={scenes2D.open}
+            compositions={gameCompositions} onOpenComposition={scenes2D.open} onOpenEmitterSource={openGameEmitterSource}
+            onOpenAnimationSource={openGameAnimationSource}
+            onEditAnimationSource={editGameAnimationSource}
+            onCreateAnimationSource={createGameLibraryAnimation}
             library={{ scene: editor.committedScene, project: projects, previews: previews.images,
-              onOpenComposition: scenes2D.open, onOpenModel: openDesktopProjectScene,
-              onNewComposition: folder => scenes2D.create(id => placeGameLibrarySource('composition', id, folder)),
+              onOpenComposition: scenes2D.open, onOpenModel: openDesktopProjectScene, onEditGameModel: editGameModel,
+              onOpenMotionLayer: openGameMotionLayer,
+              onOpenImage: openProjectTexture, onImportImage: projectSceneCommandsBlocked ? undefined : pickGameLibraryImage,
+              onReimport: pickGameLibraryReimport, reimportBusy: projectSceneCommandsBlocked,
+              onImportComposition: (folder, onAdded) => pickGameCompositionFile({ folder, onAdded }),
+              onReimportComposition: id => pickGameCompositionFile({ id }),
+              onNewComposition: scenes2D.canCreate && !projectSceneCommandsBlocked
+                ? folder => scenes2D.create(id => placeGameLibrarySource('composition', id, folder)) : undefined,
               onNewModel: createDesktopModel, onSave: saveFolderProject }}
             timelineSources={gameCompositionSources}
+            visualSources={gameVisualSources}
             buildOutput={gameBuildOutput?.document === importDocument ? gameBuildOutput : undefined}
             onSaveGameSettings={saveFolderProject}
             onPreviewActiveChange={setGamePreviewActive}
             onExport={exportGame}
-            renderVisual={(id, timeMs) => {
-              const source = gameCompositionSources.get(id)
-              return source ? <GameCompositionView scene={source} timeMs={timeMs} /> : null
+            renderVisual={(id, timeMs, sample, pinnedSource, sourceLayerId) => {
+              const source = pinnedSource ?? gameVisualSources.get(id)
+              return source ? <GameCompositionView scene={source} timeMs={timeMs} sample={sample} sourceLayerId={sourceLayerId} /> : null
             }} />}
           {desktop && showProjectDrawer && <div className="desktop-project-drawer desktop-surface">
             {renderDesktopProjectTree(() => setShowProjectDrawer(false))}
@@ -3229,6 +3413,10 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
           {desktop && <DesktopHelperDocs open={showHelperDocs} onClose={() => setShowHelperDocs(false)} />}
           {detail.session && <ItemDetailWorkspace key={detail.session.id} session={detail.session} editor={editor}
             timeMs={detailTimeMs} onClose={detail.close} desktop={desktop} projectKey={projects.project?.key}
+            initialModelSelection={activeGameModelEdit?.part && (activeGameModelEdit.part.kind === 'instance'
+              ? { instanceId: activeGameModelEdit.part.id }
+              : { instanceId: activeGameModelEdit.part.kind === 'primitive' ? PRIMITIVE_SELECTION_INSTANCE : SHAPE_SELECTION_INSTANCE,
+                nodeId: activeGameModelEdit.part.id })}
             onApplied={desktop && detail.session.projectModel
               ? image => previews.remember('3d', detail.session!.layer.id, image) : undefined} />}
         </div>

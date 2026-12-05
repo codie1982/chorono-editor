@@ -7,7 +7,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 export function ProjectSceneNameDialog({ initialName, rename, kind = '3D', onClose, onSubmit }: {
   initialName: string
   rename: boolean
-  kind?: '2D' | '3D' | 'project' | 'game-level' | 'game-object' | 'game-definition'
+  kind?: '2D' | '3D' | 'project' | 'game-level' | 'game-object' | 'game-definition' | 'game-behavior' | 'game-code' | 'game-setup-flow'
   onClose(): void
   onSubmit(value: string): string | undefined
 }) {
@@ -32,7 +32,8 @@ export function ProjectSceneNameDialog({ initialName, rename, kind = '3D', onClo
     else onClose()
   }
   const subject = { '2D': 'scene', '3D': 'scene', project: 'project', 'game-level': 'level',
-    'game-object': 'object', 'game-definition': 'object definition' }[kind]
+    'game-object': 'object', 'game-definition': 'object definition', 'game-behavior': 'behavior graph', 'game-code': 'code component',
+    'game-setup-flow': 'setup flow' }[kind]
   const renameAction = rename || kind === 'project'
   const title = `${renameAction ? 'Rename' : 'New'} ${subject === 'scene' ? `${kind} scene` : subject}`
   return <dialog ref={dialog} className="desktop-project-center desktop-scene-name" aria-label={title}

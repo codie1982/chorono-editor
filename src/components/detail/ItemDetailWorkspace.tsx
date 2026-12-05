@@ -66,6 +66,7 @@ function StaticDetailWorkspace({ session, editor: main, timeMs, onClose, desktop
 }
 
 /** Route by actual detail capability; each context owns a separate hook lifetime. */
-export function ItemDetailWorkspace(props: Parameters<typeof StaticDetailWorkspace>[0] & { projectKey?: string; onApplied?(image: string | undefined): void }) {
+export function ItemDetailWorkspace(props: Parameters<typeof StaticDetailWorkspace>[0] & Pick<Parameters<typeof ModelDetailWorkspace>[0],
+  'projectKey' | 'onApplied' | 'initialModelSelection'>) {
   return props.session.animation ? <ModelDetailWorkspace {...props} /> : <StaticDetailWorkspace {...props} />
 }

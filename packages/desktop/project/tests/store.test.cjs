@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict')
 const fs = require('node:fs/promises')
-const { basename, join } = require('node:path')
+const { basename, dirname, join } = require('node:path')
 const { tmpdir } = require('node:os')
 const { test } = require('node:test')
 const { ProjectStore } = require('../store.cjs')
@@ -382,6 +382,95 @@ test('external source changes reject a stale save before and during preparation'
     assert.equal(await fs.readFile(mirror, 'utf8'), savedMirror)
     assert.deepEqual(await fs.readdir(join(project.folder, 'versions')), [])
     assert.deepEqual((await fs.readdir(join(project.folder, 'content'))).sort(), ['.chorono-save.lock', 'main.chorono.json'])
+  } finally { await fs.rm(root, { recursive: true, force: true }) }
+})
+
+test('an interrupted Game source commit preserves the last revision, scene mirror and checkpoint', async context => {
+  const root = await fs.realpath(await fs.mkdtemp(join(tmpdir(), 'chorono-game-save-interruption-')))
+  try {
+    const store = new ProjectStore(root, root)
+    const source = {
+      composition: { id: 'Opening' }, assets: [], layers: [], timelines: [],
+      editorSession: {
+        version: 3, sessionId: 'original',
+        history: { version: 1, nodes: [], past: [], future: [], droppedSteps: 0 },
+        workspace2D: { activeId: 'main', scenes: [{ id: 'main' }] },
+        gameWorkspace: {
+          past: [null], future: [], activeLevelId: 'court',
+          present: {
+            version: 1, games: [{ id: 'game', name: 'Game', entryLevelId: 'court', levelIds: ['court'] }],
+            levels: [{ id: 'court', name: 'Courtyard', width: 640, height: 480, entities: [], spawns: [], exits: [] }],
+            definitions: [],
+          },
+        },
+      },
+    }
+    const opened = await store.create({ name: 'Interrupted Game Save', scene: JSON.stringify(source), custom: false, preserveComposition: true })
+    const { key, folder } = opened.project
+    const contentDirectory = join(folder, 'content')
+    const authoritativeFile = join(contentDirectory, 'main.chorono.json')
+    const versionsDirectory = join(folder, 'versions')
+    store.activate(key)
+    const committed = await store.save(key, opened.scene, opened.diskRevision, true)
+    assert.deepEqual(committed, { ok: true, diskRevision: opened.diskRevision, checkpointSaved: true })
+    const [view] = await sceneFolders(store, key, '2d')
+    const mirrorFile = join(folder, view.sceneSource.path)
+    const beforeMirror = await fs.readFile(mirrorFile, 'utf8')
+    const versions = await fs.readdir(versionsDirectory)
+    assert.equal(versions.length, 1)
+
+    const edited = JSON.parse(opened.scene)
+    edited.composition.id = 'Revised Opening'
+    edited.editorSession.gameWorkspace.present.levels[0].name = 'Revised Courtyard'
+    const draft = JSON.stringify(edited)
+    const writeFile = fs.writeFile
+    const rename = fs.rename
+    const injections = [
+      {
+        label: 'disk full after a partial temporary write', method: 'writeFile', original: writeFile, code: 'ENOSPC',
+        matches: ([file, text]) => dirname(file) === contentDirectory && basename(file).startsWith('.chorono-') && text === draft,
+        stage: async ([file, , options]) => writeFile(file, draft.slice(0, 24), options),
+      },
+      {
+        label: 'rename fails after the full temporary write', method: 'rename', original: rename, code: 'EIO',
+        matches: ([, destination]) => destination === authoritativeFile,
+        stage: async ([temporary]) => assert.equal(await fs.readFile(temporary, 'utf8'), draft),
+      },
+    ]
+    for (const injection of injections) await context.test(injection.label, async testContext => {
+      let interrupted = 0
+      testContext.mock.method(fs, injection.method, async (...args) => {
+        if (!injection.matches(args)) return injection.original(...args)
+        await injection.stage(args)
+        interrupted++
+        throw Object.assign(new Error(injection.label), { code: injection.code })
+      })
+      await assert.rejects(store.save(key, draft, committed.diskRevision, true), { code: injection.code })
+      assert.equal(interrupted, 1)
+      assert.deepEqual((await fs.readdir(contentDirectory)).sort(), ['.chorono-save.lock', 'main.chorono.json'])
+      assert.equal(await fs.readFile(mirrorFile, 'utf8'), beforeMirror)
+      assert.deepEqual(await fs.readdir(versionsDirectory), versions)
+      const readerProfile = await fs.mkdtemp(join(root, 'fresh-reader-'))
+      const reader = new ProjectStore(readerProfile, root)
+      const reopened = await reader.openFolder(folder)
+      reader.activate(reopened.project.key)
+      assert.equal(reopened.scene, opened.scene)
+      assert.equal(reopened.diskRevision, committed.diskRevision)
+      assert.equal(await reader.readVersion(key, 'versions/' + versions[0]), opened.scene)
+    })
+
+    const retry = await store.save(key, draft, committed.diskRevision, true)
+    assert.equal(retry.ok, true)
+    assert.equal(retry.checkpointSaved, true)
+    assert.notEqual(retry.diskRevision, committed.diskRevision)
+    const reopened = await store.openFolder(folder)
+    assert.equal(reopened.scene, draft)
+    assert.equal(reopened.diskRevision, retry.diskRevision)
+    assert.equal(JSON.parse(await fs.readFile(mirrorFile, 'utf8')).source.composition.id, 'Revised Opening')
+    const afterVersions = await fs.readdir(versionsDirectory)
+    assert.equal(afterVersions.length, 2)
+    assert.equal(await store.readVersion(key, 'versions/' + versions[0]), opened.scene)
+    assert.equal(await store.readVersion(key, 'versions/' + afterVersions.find(name => name !== versions[0])), draft)
   } finally { await fs.rm(root, { recursive: true, force: true }) }
 })
 

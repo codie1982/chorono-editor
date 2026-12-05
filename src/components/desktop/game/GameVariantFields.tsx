@@ -2,12 +2,14 @@
 
 import { useMemo, useState } from 'react'
 import ScrubInput from '@/components/inputs/ScrubInput'
+import { makeGameComponentFieldOverride } from '@/lib/game/componentRegistry'
 import { resolveLevelEntities } from '@/lib/game/project'
 import { applyGameVariant } from '@/lib/game/presentation/applyGameVariant'
 import { GAME_VARIANT_FIELDS, gameVariantFieldsFor, gameVariantValue } from '@/lib/game/presentation/variantFields'
-import type { GameVariant, GameVariantField, GameVariantPatch } from '@/lib/game/presentation/types'
+import type { GameVariant, GameVariantField } from '@/lib/game/presentation/types'
 import type { GameProjectSourceV1, Level } from '@/lib/game/types'
 import { editGameLevel, type GameCompositionOption, type GameSourceEdit } from './gameAuthoring'
+import { GameShapeFieldInput } from './GameShapeFieldInput'
 import styles from './gameWorkspace.module.css'
 
 /** Author saved level variants and apply the whole selected option through
@@ -52,12 +54,9 @@ export function GameVariantFields({ source, level, compositions, disabled, onEdi
   }
   const addPatch = () => {
     if (!entity || !field) return
-    let patch: GameVariantPatch
-    if (field === 'visual2d.compositionId' && typeof value === 'string' && compositions.some(item => item.id === value)) {
-      patch = { entityId: entity.id, field, value }
-    } else if (field !== 'visual2d.compositionId' && typeof value === 'number') {
-      patch = { entityId: entity.id, field, value }
-    } else return
+    const override = makeGameComponentFieldOverride(field, value)
+    if (!override || (override.field === 'visual2d.compositionId' && !compositions.some(item => item.id === override.value))) return
+    const patch = { entityId: entity.id, ...override }
     update('Set variant property', previous => ({
       ...previous, patches: [...previous.patches.filter(item => item.entityId !== patch.entityId || item.field !== patch.field), patch],
     }))
@@ -122,18 +121,22 @@ export function GameVariantFields({ source, level, compositions, disabled, onEdi
             {choices.map(item => <option key={item} value={item}>{GAME_VARIANT_FIELDS[item].label}</option>)}
           </select>
         </label>
-        {definition.kind === 'composition' ? <label className={styles.field}><span>Composition value</span>
+        {definition.kind === 'composition' && <label className={styles.field}><span>Composition value</span>
           <select className={styles.input} value={typeof value === 'string' ? value : ''} disabled={disabled}
             onChange={event => setDraft(event.currentTarget.value)}>
             {typeof value === 'string' && !compositions.some(item => item.id === value) && <option value={value}>Missing composition</option>}
             {compositions.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select>
-        </label> : <div className={styles.field}>
+        </label>}
+        {definition.kind === 'number' && <div className={styles.field}>
           <span>Property value</span>
           <ScrubInput fieldLabel="Variant property value" className={styles.numeric} disabled={disabled}
             value={typeof value === 'number' ? value : definition.min} min={definition.min} max={definition.max}
             resetValue={typeof current === 'number' ? current : undefined} onChange={setDraft} />
         </div>}
+        {(definition.kind === 'shapeKind' || definition.kind === 'color') && typeof value === 'string' &&
+          <GameShapeFieldInput kind={definition.kind} label={definition.label} value={value}
+            disabled={disabled} onChange={setDraft} />}
         <button type="button" className="desktop-project-button" disabled={disabled || variant.patches.length >= 256}
           onClick={addPatch}>Set variant value</button>
       </fieldset>}

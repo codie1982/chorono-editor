@@ -7,7 +7,7 @@ import { gameLibraryBreadcrumbs, gameLibraryItemType, type GameLibraryCatalog, t
 import styles from './gameContentLibrary.module.css'
 
 export type LibraryView = 'tiles' | 'list' | 'columns'
-interface LibraryViewSettings {
+export interface LibraryViewSettings {
   view: LibraryView
   thumbnailSize: 'small' | 'medium' | 'large'
   showSources: boolean
@@ -36,7 +36,9 @@ export function libraryIcon(item: GameLibraryItem): ComponentProps<typeof Welcom
       default: return 'assets'
     }
   }
-  const icons = { folder: 'folder', level: 'grid', definition: 'box', composition: 'image', model: 'box', file: 'file' } as const
+  const icons = { folder: 'folder', level: 'grid', definition: 'box', behavior: 'code', animation: 'film',
+    'ui-screen': 'layers', 'setup-flow': 'layers', composition: 'image', 'motion-layer': 'layers', model: 'box', 'model-part': 'box', file: 'file',
+    'missing-source': 'file' } as const
   return icons[item.kind]
 }
 
@@ -45,7 +47,7 @@ export function libraryIcon(item: GameLibraryItem): ComponentProps<typeof Welcom
 export function GameLibraryThumbnail({ item, projectKey }: { item: GameLibraryItem; projectKey?: string }) {
   const saved = useSavedViewportPreview(item.preview ? undefined : projectKey, item.previewPath, false, item.previewMime)
   const url = item.preview ?? saved.url
-  return <span className={styles.thumb} ref={saved.ref} aria-hidden="true">
+  return <span className={styles.thumb} data-kind={item.kind} ref={saved.ref} aria-hidden="true">
     <WelcomeIcon name={libraryIcon(item)} size={23} />
     {url && <img key={url} src={url} alt="" loading="lazy" draggable={false} onError={event => { event.currentTarget.hidden = true }} />}
   </span>
@@ -53,7 +55,7 @@ export function GameLibraryThumbnail({ item, projectKey }: { item: GameLibraryIt
 
 /** Display the same items through native buttons for keyboard, pointer and
  * drag interactions. Enter opens a source while Space selects its card. */
-export function GameLibraryCards({ items, view, thumbnailSize, catalog, projectKey, active, onSelect, onOpen, getDragType, empty }: {
+export function GameLibraryCards({ items, view, thumbnailSize, catalog, projectKey, active, onSelect, onOpen, getDragType, getDragValue, empty }: {
   items: readonly GameLibraryItem[]
   view: LibraryView
   thumbnailSize: LibraryViewSettings['thumbnailSize']
@@ -61,29 +63,33 @@ export function GameLibraryCards({ items, view, thumbnailSize, catalog, projectK
   projectKey?: string
   active?: string
   onSelect(item: GameLibraryItem): void
-  onOpen(item: GameLibraryItem): void
+  onOpen(item: GameLibraryItem, opener: HTMLButtonElement): void
   getDragType(item: GameLibraryItem): string | undefined
+  getDragValue?(item: GameLibraryItem): string | undefined
   empty: ReactNode
 }) {
   /** Send only the owning source identity to the Game viewport. */
   const drag = (event: DragEvent<HTMLButtonElement>, item: GameLibraryItem) => {
     const type = getDragType(item)
-    if (!type || !item.sourceId) return
+    const value = getDragValue?.(item) ?? item.sourceId
+    if (!type || !value) return
     event.dataTransfer.effectAllowed = 'copy'
-    event.dataTransfer.setData(type, item.sourceId)
+    event.dataTransfer.setData(type, value)
   }
   if (!items.length) return <p className={styles.empty}>{empty}</p>
   return <ul className={styles.cards} data-view={view} data-thumbnails={thumbnailSize} aria-label="Folder contents">
     {items.map(item => <li key={item.id}>
-      <button type="button" aria-pressed={active === item.id} title={item.name} draggable={!!getDragType(item)}
-        onClick={() => item.kind === 'folder' ? onOpen(item) : onSelect(item)} onDragStart={event => drag(event, item)}
-        onDoubleClick={() => { if (item.kind !== 'folder') onOpen(item) }} onKeyDown={event => {
-          if (event.key === 'Enter') { event.preventDefault(); event.stopPropagation(); onOpen(item) }
+      <button type="button" data-library-item={item.id} aria-pressed={active === item.id}
+        title={item.sourceLabel ? `${item.name} · ${item.sourceLabel}` : item.name} draggable={!!getDragType(item)}
+        onClick={event => item.kind === 'folder' ? onOpen(item, event.currentTarget) : onSelect(item)} onDragStart={event => drag(event, item)}
+        onDoubleClick={event => { if (item.kind !== 'folder') onOpen(item, event.currentTarget) }} onKeyDown={event => {
+          if (event.key === 'Enter') { event.preventDefault(); event.stopPropagation(); onOpen(item, event.currentTarget) }
         }}>
         <GameLibraryThumbnail item={item} projectKey={projectKey} />
         <span className={styles.cardName}>{item.name}</span>
         <span className={styles.cardRole}>{gameLibraryItemType(item)}</span>
-        {view === 'columns' && <span className={styles.cardPath} title={item.path}>{item.path ?? gameLibraryBreadcrumbs(catalog, item.folder).map(node => node.name).join(' / ')}</span>}
+        {item.sourceLabel ? <span className={styles.cardSource} title={item.sourceLabel}>{item.sourceLabel}</span>
+          : view === 'columns' && <span className={styles.cardPath} title={item.path}>{item.path ?? gameLibraryBreadcrumbs(catalog, item.folder).map(node => node.name).join(' / ')}</span>}
       </button>
     </li>)}
   </ul>

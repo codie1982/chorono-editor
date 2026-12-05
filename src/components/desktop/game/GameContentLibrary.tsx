@@ -1,21 +1,33 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
+import { createGameSetupFlow, GAME_SETUP_FLOW_FOLDER } from '@/lib/game/parameters/setupFlowAuthoring'
+import { GameSetupFlowEditor } from './GameSetupFlowEditor'
+
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type MutableRefObject, type RefObject } from 'react'
 import ContextMenu, { useContextMenu, type MenuItem } from '@/components/ui/ContextMenu'
 import { WelcomeIcon } from '@/components/welcome/WelcomeIcon'
-import { isGameLibraryFolder } from '@/lib/game/libraryFolders'
-import type { GameProjectSourceV1 } from '@/lib/game/types'
-import type { ChronoScene } from '@/lib/types'
+import { isTextureAsset } from '@/components/panels/assets/textureAssetDrag'
+import { appendGameBehaviorGraph, createGameBehaviorGraph, createGameCodeComponent } from '@/lib/game/behavior/authoring'
+import { isGameLibraryFolder, withGameLibraryFolder } from '@/lib/game/libraryFolders'
+import { prepareGameLayerArtwork } from '@/lib/game/render/gameLayerVisual'
+import { gameVisualLink, gameVisualLinkKey, gameVisualLinkOptions, gameVisualLinkUses, relinkGameVisuals, type GameVisualLinkUse } from '@/lib/game/gameVisualLinks'
+import type { GameModelLink, GameProjectSourceV1 } from '@/lib/game/types'
+import { GAME_MODEL_DRAG_TYPE, gameModelKey } from '@/lib/game/model/gameModelLink'
+import type { Asset, ChronoScene } from '@/lib/types'
 import type { ProjectFile } from '../desktopProjects'
 import { ProjectAssetFolderDialog } from '../ProjectAssetFolderDialog'
 import { ProjectSceneNameDialog } from '../ProjectSceneNameDialog'
 import type { DesktopProjectController } from '../useDesktopProjects'
-import { GAME_COMPOSITION_DRAG_TYPE, type GameCompositionOption } from './gameAuthoring'
+import { GAME_COMPOSITION_DRAG_TYPE, GAME_SPRITE_DRAG_TYPE, validGameName, type GameCompositionOption, type GameSourceEdit } from './gameAuthoring'
+import { canPlaceGameSprite } from '@/lib/game/sprite/gameSpriteSource'
+import type { OpenGameBehaviorDocument } from './GameBehaviorDocument'
+import { GameRelinkSourceDialog } from './GameRelinkSourceDialog'
 import {
-  filterGameLibrary, GAME_DEFINITION_DRAG_TYPE, GAME_LIBRARY_ASSET_TYPES, GAME_LIBRARY_KIND,
+  filterGameLibrary, GAME_BEHAVIOR_DEFAULT_FOLDER, GAME_DEFINITION_DRAG_TYPE, GAME_LIBRARY_ASSET_TYPES, GAME_LIBRARY_KIND,
   gameLibraryBreadcrumbs, makeGameLibraryCatalog, type GameLibraryFilterType, type GameLibraryItem,
 } from './gameLibraryCatalog'
 import { GameLibraryCards, GameLibrarySettings, GameLibrarySources, libraryIcon, libraryViewDefaults } from './GameLibraryViews'
+import type { LibraryViewSettings } from './GameLibraryViews'
 import styles from './gameContentLibrary.module.css'
 
 /** Native and production workspaces remain the owners of source operations. */
@@ -24,28 +36,64 @@ export interface GameLibraryHost {
   project: Pick<DesktopProjectController, 'project' | 'tree' | 'busy' | 'error' | 'changeAssetFolder' | 'importAssetFiles' | 'reveal'>
   previews?: ReadonlyMap<string, string>
   onOpenComposition(id: string): void
+  onOpenMotionLayer?(compositionId: string, layerId: string): void
   onOpenModel(id: string): void
+  onEditGameModel?(model: GameModelLink): void
+  onOpenImage?(asset: Asset): void
   onOpenFile?(file: ProjectFile): void
   onNewComposition?(folder?: string): void
   onNewModel?(folder?: string): void
+  onImportImage?(onAdded: (id: string) => void): void
+  onImportComposition?(folder: string, onAdded: (id: string) => void): void
+  onReimportComposition?(id: string): void
+  onReimport?(asset: Asset): void
+  reimportBusy?: boolean
   onSave(): void
   onInspect?(item: GameLibraryItem | undefined): void
 }
 
 interface GameContentLibraryProps {
+  documentId: string
+  viewMemory: MutableRefObject<GameLibraryViewMemory | undefined>
+  panelRef: RefObject<HTMLElement>
   source?: GameProjectSourceV1
   compositions: readonly GameCompositionOption[]
+  animationSources?: ReadonlyMap<string, ChronoScene>
   host?: GameLibraryHost
   locked: boolean
   onCreateLevel(name: string, folder?: string): string | undefined
-  onCreateDefinition?(name: string, folder?: string): string | undefined
+  onCreateDefinition?(name: string, folder?: string): { id: string } | { error: string }
+  onEdit?: GameSourceEdit
+  onOpenBehavior: OpenGameBehaviorDocument
+  openedBehaviorId?: string
+  onOpenAnimationController?(compositionId: string, machineId: string, opener: HTMLButtonElement): void
+  onOpenAnimationSource?(compositionId: string, machineId: string): void
+  onCreateAnimationController?(opener: HTMLButtonElement, compositionId?: string): void
+  revealedSourceId?: string
+  onCreateUiScreen?(opener: HTMLButtonElement, folder?: string): void
+  onOpenUiScreen?(id: string, opener: HTMLButtonElement): void
   onOpenLevel(id: string): void
-  onOpenDefinition?(id: string): void
+  onOpenDefinition?(id: string, opener?: HTMLButtonElement): void
   onPlaceComposition(composition: GameCompositionOption): void
+  onPlaceSprite?(id: string): void
+  onPlaceModel?(link: GameModelLink): void
   onPlaceDefinition?(id: string): void
 }
 
 type Navigation = { entries: string[]; index: number }
+
+/** Session-local library view across dock reparenting and 2D/3D visits. It
+ * carries navigation and stable card keys without retaining document assets. */
+export interface GameLibraryViewMemory {
+  readonly documentId: string
+  readonly navigation: Navigation
+  readonly expanded: ReadonlySet<string>
+  readonly active?: Pick<GameLibraryItem, 'id' | 'folder'>
+  readonly settings: LibraryViewSettings
+  readonly query: string
+  readonly type: GameLibraryFilterType
+  readonly sourceReveal?: string
+}
 const emptyScene: GameLibraryHost['scene'] = { assets: [] }
 const emptyTree: ProjectFile[] = []
 
@@ -60,24 +108,55 @@ function storedFavorites(key: string): string[] {
 
 /** Browse Game and shared project records without importing source state into
  * the navigator. Native commands target the currently selected folder path. */
-export function GameContentLibrary({ source, host, locked, compositions, onCreateLevel, onCreateDefinition,
-  onOpenLevel, onOpenDefinition, onPlaceComposition, onPlaceDefinition }: GameContentLibraryProps) {
+export function GameContentLibrary({ documentId, viewMemory, panelRef: libraryRoot, source, host, locked, compositions, animationSources,
+  onCreateLevel, onCreateDefinition, onEdit, onOpenBehavior, openedBehaviorId, onOpenAnimationController, onOpenAnimationSource,
+  onCreateAnimationController, revealedSourceId, onCreateUiScreen, onOpenUiScreen,
+  onOpenLevel, onOpenDefinition, onPlaceComposition, onPlaceSprite, onPlaceModel, onPlaceDefinition }: GameContentLibraryProps) {
   const scene = host?.scene ?? emptyScene
   const project = host?.project
   const tree = project?.tree ?? emptyTree
   const previews = host?.previews
   const scope = project?.project?.id ?? source?.games[0]?.id ?? 'portable'
-  const catalog = useMemo(() => makeGameLibraryCatalog({ source, scene, tree, compositions, previews }),
-    [source, scene, tree, compositions, previews])
-  const [navigation, setNavigation] = useState<Navigation>({ entries: ['game'], index: 0 })
-  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set(['game']))
-  const [active, setActive] = useState<GameLibraryItem>()
+  const sourceCompositions = useMemo(() => animationSources ?? new Map(compositions.flatMap(item =>
+    item.source ? [[item.id, item.source] as const] : [])), [animationSources, compositions])
+  const linkOptions = useMemo(() => gameVisualLinkOptions(scene, sourceCompositions), [scene, sourceCompositions])
+  const sourceUses = useMemo(() => gameVisualLinkUses(source), [source])
+  const missingSources = useMemo(() => {
+    const valid = new Set(linkOptions.map(option => gameVisualLinkKey(option.link)))
+    return sourceUses.filter(item => !valid.has(gameVisualLinkKey(item.link)))
+  }, [sourceUses, linkOptions])
+  const catalog = useMemo(() => makeGameLibraryCatalog({ source, scene, tree, compositions, previews, animationSources, missingSources }),
+    [source, scene, tree, compositions, previews, animationSources, missingSources])
+  const [relink, setRelink] = useState<GameVisualLinkUse>()
+  const [repairMessage, setRepairMessage] = useState<string>()
+  const byId = useMemo(() => {
+    const results = new Map<string, GameLibraryItem>()
+    catalog.contents.forEach(cards => {
+      for (const item of cards) if (!results.has(item.id)) results.set(item.id, item)
+    })
+    return results
+  }, [catalog])
+  const remembered = viewMemory.current?.documentId === documentId ? viewMemory.current : undefined
+  const [navigation, setNavigation] = useState<Navigation>(() => remembered?.navigation ?? { entries: ['game'], index: 0 })
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => remembered?.expanded ?? new Set(['game']))
+  const [active, setActive] = useState<GameLibraryItem | undefined>(() => {
+    const key = remembered?.active
+    return key && (catalog.contents.get(key.folder)?.find(item => item.id === key.id) ?? byId.get(key.id))
+  })
+  const announceRestoredCard = useRef(!!active)
+  const sourceReveal = useRef(remembered?.sourceReveal)
   const [favorites, setFavorites] = useState(() => storedFavorites('chorono.game.library.favorites.' + scope))
-  const [settings, setSettings] = useState(libraryViewDefaults)
-  const [query, setQuery] = useState('')
-  const [type, setType] = useState<GameLibraryFilterType>('all')
+  const [settings, setSettings] = useState(() => remembered?.settings ?? libraryViewDefaults)
+  const [query, setQuery] = useState(() => remembered?.query ?? '')
+  const [type, setType] = useState<GameLibraryFilterType>(() => remembered?.type ?? 'all')
   const [folderRequest, setFolderRequest] = useState<string>()
-  const [sourceRequest, setSourceRequest] = useState<{ kind: 'game-level' | 'game-definition'; folder?: string }>()
+  const [sourceRequest, setSourceRequest] = useState<{ kind: 'game-level' | 'game-definition' | 'game-behavior' | 'game-code' | 'game-setup-flow'; folder?: string }>()
+  const [setupFlowId, setSetupFlowId] = useState<string>()
+  const createdSetupFlow = useRef<string>()
+  const openSetupFlow = source?.setupFlows?.find(item => item.id === setupFlowId)
+  const createdBehavior = useRef<string>()
+  const [createdId, setCreatedId] = useState<string>()
+  const [motionIssue, setMotionIssue] = useState<string>()
   const fileInput = useRef<HTMLInputElement>(null)
   const addTrigger = useRef<HTMLButtonElement>(null)
   const menu = useContextMenu()
@@ -86,25 +165,53 @@ export function GameContentLibrary({ source, host, locked, compositions, onCreat
   const crumbs = gameLibraryBreadcrumbs(catalog, folder.id)
   const items = useMemo(() => filterGameLibrary(catalog, folder.id, { ...settings, query, type }),
     [catalog, folder.id, settings, query, type])
-  const byId = useMemo(() => {
-    const results = new Map<string, GameLibraryItem>()
-    catalog.contents.forEach(cards => {
-      for (const item of cards) if (!results.has(item.id)) results.set(item.id, item)
-    })
-    return results
-  }, [catalog])
   const byFolder = active && catalog.contents.get(active.folder)?.find(item => item.id === active.id)
   const selected = active ? byFolder ?? byId.get(active.id) : undefined
-  const folderPath = folder.file?.assetLocation && folder.file.path
+  const selectedModelScene = selected?.model && scene.projectModelScenes?.find(model => model.id === selected.model?.sceneId)
+  const modelPart = selected?.model?.part
+  const fileAsset = selectedModelScene && (modelPart
+    ? modelPart.kind === 'instance' && (selectedModelScene.model3d.content?.instances[modelPart.id]?.assetId
+      ?? (modelPart.id === 'primary' ? selectedModelScene.model3d.assetId : undefined))
+    : selectedModelScene.model3d.assetId)
+  const reimportAsset = selected?.asset ?? (fileAsset ? scene.assets.find(asset => asset.id === fileAsset) : undefined)
+  const canReimport = host?.onReimport && reimportAsset && (reimportAsset.type === 'image'
+    || reimportAsset.type === 'model3d' && (reimportAsset.storage?.originalFileName ?? reimportAsset.name) !== 'Empty 3D Scene.gltf')
+  const selectedDefinition = selected?.kind === 'definition' ? source?.definitions.find(item => item.id === selected.sourceId) : undefined
+  const definitionVisual = selectedDefinition?.components.find(component => component.type === 'visual2d')
+  const selectedLink = selected?.missingSource?.link ?? (selected?.model ? { kind: 'model' as const, model: selected.model }
+    : selected?.asset?.type === 'image' ? { kind: 'sprite' as const, assetId: selected.asset.id }
+      : selected?.kind === 'composition' && selected.sourceId ? { kind: 'composition' as const, compositionId: selected.sourceId }
+        : selected?.kind === 'motion-layer' && selected.compositionId && selected.sourceId
+          ? { kind: 'layer' as const, compositionId: selected.compositionId, layerId: selected.sourceId }
+          : definitionVisual ? gameVisualLink(definitionVisual) : undefined)
+  const selectedUse = selectedLink && sourceUses.find(item => gameVisualLinkKey(item.link) === gameVisualLinkKey(selectedLink))
+  const selectedAnimation = selected?.kind === 'animation' ? selected : undefined
+  const selectedImage = !!(host?.onOpenImage && selected?.asset && isTextureAsset(selected.asset))
+  const folderPath = !folder.sourceOnly && folder.file?.assetLocation ? folder.file.path : undefined
   const canUseFiles = !locked && !!folderPath && !!project?.project && !project.busy
-  const gameDestination = isGameLibraryFolder(folder.id) && folder.id !== 'game' ? folder.id : undefined
+  const gameDestination = !folder.sourceOnly && isGameLibraryFolder(folder.id) && folder.id !== 'game' ? folder.id : undefined
   const canCreateSource = !locked && (!folder.id.startsWith('game/') || !!gameDestination)
   const placement = selected?.kind === 'composition' ? compositions.find(option => option.id === selected.sourceId) : undefined
+  const compositionGameFolder = placement ? source?.libraryFolders?.[`composition/${placement.id}`] : undefined
+  const selectedMotionLayer = selected?.kind === 'motion-layer' ? selected : undefined
   const inspect = host?.onInspect
+  const createdFolder = createdId ? source?.libraryFolders?.[createdId] : undefined
+  const created = createdId && ((createdFolder && catalog.contents.get(createdFolder)?.find(item => item.id === createdId))
+    || byId.get(createdId))
+
+  useLayoutEffect(() => {
+    viewMemory.current = { documentId, navigation, expanded, settings, query, type,
+      active: selected && { id: selected.id, folder: selected.folder }, sourceReveal: sourceReveal.current }
+  }, [viewMemory, documentId, navigation, expanded, selected, settings, query, type])
 
   // Keep Asset Details aligned with owner edits and undo while a card is selected.
   useEffect(() => {
+    if (announceRestoredCard.current) {
+      announceRestoredCard.current = false
+      inspect?.(selected)
+    }
     if (!active || (selected && active.name === selected.name && active.folder === selected.folder
+      && active.sourceLabel === selected.sourceLabel
       && active.path === selected.path && active.preview === selected.preview && active.previewPath === selected.previewPath
       && active.previewMime === selected.previewMime)) return
     setActive(selected)
@@ -112,17 +219,51 @@ export function GameContentLibrary({ source, host, locked, compositions, onCreat
   }, [active, selected, inspect])
 
   /** Keep navigation selection distinct from active objects in the level. */
-  const select = (item?: GameLibraryItem) => { setActive(item); inspect?.(item) }
+  const select = useCallback((item?: GameLibraryItem) => { setMotionIssue(undefined); setActive(item); inspect?.(item) }, [inspect])
 
   /** Choose a folder, revealing its source ancestors and recording one visit. */
-  const showFolder = (id: string, index?: number) => {
-    if (id === folder.id || !catalog.folders.has(id)) return
-    setNavigation(previous => index === undefined
-      ? { entries: [...previous.entries.slice(0, previous.index + 1), id], index: previous.index + 1 }
-      : { ...previous, index })
-    setExpanded(previous => new Set([...Array.from(previous), ...gameLibraryBreadcrumbs(catalog, id).map(node => node.id)]))
-    select()
-  }
+  const showFolder = useCallback((id: string, index?: number, item?: GameLibraryItem) => {
+    if (!catalog.folders.has(id)) return
+    if (id !== folder.id) {
+      setNavigation(previous => index === undefined
+        ? { entries: [...previous.entries.slice(0, previous.index + 1), id], index: previous.index + 1 }
+        : { ...previous, index })
+      setExpanded(previous => new Set([...Array.from(previous), ...gameLibraryBreadcrumbs(catalog, id).map(node => node.id)]))
+      select(item)
+    } else if (item) select(item)
+  }, [catalog, folder.id, select])
+
+  /** Reveal file-backed cards in their owning folders and focus them once shown. */
+  useEffect(() => {
+    if (!created || sourceRequest) return
+    const card = items.find(item => item.id === created.id)
+    if (!card) {
+      if (created.kind === 'asset' || created.kind === 'composition') {
+        setQuery('')
+        setType('all')
+        showFolder(created.folder)
+      }
+      return
+    }
+    const button = Array.from(libraryRoot.current?.querySelectorAll<HTMLButtonElement>('[data-library-item]') ?? [])
+      .find(item => item.dataset.libraryItem === created.id)
+    setCreatedId(undefined)
+    select(card)
+    if (!openedBehaviorId) button?.focus()
+  }, [created, sourceRequest, items, libraryRoot, openedBehaviorId, select, showFolder])
+
+  /** Reveal a successful source creation after its card reaches this catalog.
+   * Leave keyboard focus in the open workbench until it returns to the card. */
+  useLayoutEffect(() => {
+    if (!revealedSourceId || sourceReveal.current === revealedSourceId) return
+    const item = byId.get(revealedSourceId)
+    if (!item) return
+    sourceReveal.current = revealedSourceId
+    const revealedType = type === 'all' ? type : item.kind
+    if (type !== revealedType) setType(revealedType)
+    if (query && !filterGameLibrary(catalog, item.folder, { ...settings, query, type: revealedType }).some(card => card.id === item.id)) setQuery('')
+    showFolder(item.folder, undefined, item)
+  }, [byId, catalog, query, revealedSourceId, settings, showFolder, type])
 
   /** Move through the valid part of the browser history after a folder change. */
   const priorLocation = (offset: -1 | 1) => {
@@ -134,18 +275,88 @@ export function GameContentLibrary({ source, host, locked, compositions, onCreat
   const back = priorLocation(-1), forward = priorLocation(1)
 
   /** Send activation to the original editor or navigate a folder card. */
-  const open = (item: GameLibraryItem) => {
+  const open = (item: GameLibraryItem, opener: HTMLButtonElement) => {
     if (item.kind === 'folder') { if (item.sourceId) showFolder(item.sourceId); return }
     select(item)
+    if (item.kind === 'behavior' && item.sourceId) { onOpenBehavior({ graphId: item.sourceId, opener }); return }
+    if (item.kind === 'animation' && item.compositionId && item.sourceId) {
+      onOpenAnimationController?.(item.compositionId, item.sourceId, opener)
+      return
+    }
     if (locked) return
+    if (item.kind === 'setup-flow' && item.sourceId) { setSetupFlowId(item.sourceId); return }
     if (item.kind === 'level' && item.sourceId) onOpenLevel(item.sourceId)
-    if (item.kind === 'definition' && item.sourceId) onOpenDefinition?.(item.sourceId)
+    if (item.kind === 'ui-screen' && item.sourceId) onOpenUiScreen?.(item.sourceId, opener)
+    if (item.kind === 'definition' && item.sourceId) onOpenDefinition?.(item.sourceId, opener)
     if (item.kind === 'composition' && item.sourceId) host?.onOpenComposition(item.sourceId)
+    if (item.kind === 'motion-layer' && item.compositionId && item.sourceId) host?.onOpenMotionLayer?.(item.compositionId, item.sourceId)
+    if (item.kind === 'model-part' && item.model) host?.onEditGameModel?.(item.model)
     if (item.kind === 'model' && item.sourceId) host?.onOpenModel(item.sourceId)
+    if (item.asset && isTextureAsset(item.asset) && host?.onOpenImage) { host.onOpenImage(item.asset); return }
     if (item.file && (item.kind === 'file' || item.kind === 'asset')) host?.onOpenFile?.(item.file)
   }
-  const canOpen = selected && (selected.kind === 'level' || !!(selected.kind === 'definition' && onOpenDefinition)
-    || !!(host && (selected.kind === 'model' || selected.kind === 'composition' || (selected.file && host.onOpenFile))))
+  const canOpen = selected && (selected.kind === 'level' || !!(selected.kind === 'definition' && onOpenDefinition) || selected.kind === 'behavior'
+    || selected.kind === 'setup-flow'
+    || !!(selectedAnimation && onOpenAnimationController)
+    || !!(selected.kind === 'ui-screen' && onOpenUiScreen)
+    || selectedImage || !!(host && (selected.kind === 'model' || selected.kind === 'model-part' || selected.kind === 'composition'
+      || (selectedMotionLayer && host.onOpenMotionLayer) || (selected.file && host.onOpenFile))))
+
+  /** Import an individually addressed source as a reusable Object Definition.
+   * Validate before committing and focus the same definition on repeated import. */
+  const importMotionLayer = () => {
+    if (locked || !selectedMotionLayer || !source || !onEdit) return
+    const { compositionId, sourceId, name } = selectedMotionLayer
+    const composition = compositions.find(item => item.id === compositionId)?.source
+    if (!composition || !compositionId || !sourceId) { setMotionIssue('The 2D Motion source is missing.'); return }
+    try { prepareGameLayerArtwork(composition, sourceId) }
+    catch (error) { setMotionIssue((error as Error).message); return }
+    const previous = source.definitions.find(definition => definition.components.some(component =>
+      component.type === 'visual2d' && component.compositionId === compositionId && component.sourceLayerId === sourceId))
+    const id = previous?.id ?? crypto.randomUUID()
+    const destination = source.libraryFolders?.[`definition/${id}`] ?? 'game/game-objects'
+    if (!previous && onEdit('Import 2D Motion layer', current => {
+      if (!current) throw new Error('The Game project is missing.')
+      return { ...current, definitions: [...current.definitions, { id, name: validGameName(name.trim().slice(0, 80)), revision: 1,
+        components: [{ id: crypto.randomUUID(), type: 'visual2d', compositionId, sourceLayerId: sourceId }] }] }
+    }) === false) return
+    setQuery('')
+    setType('all')
+    showFolder(destination)
+    setCreatedId(`definition/${id}`)
+  }
+
+  /** Link an existing Project composition into GameObjects without copying the
+   * 2D source. The one Game command owns the link and its Undo/Redo step. */
+  const importComposition = () => {
+    if (locked || !placement || !source || !onEdit) return
+    const key = `composition/${placement.id}`
+    const destination = compositionGameFolder ?? 'game/game-objects'
+    if (!compositionGameFolder && onEdit('Import composition to Game', current => {
+      if (!current) throw new Error('The Game project is missing.')
+      return withGameLibraryFolder(current, 'composition', placement.id, destination)
+    }) === false) return
+    setQuery('')
+    setType('all')
+    showFolder(destination)
+    setCreatedId(key)
+  }
+
+  /** Create a reusable blank graph in the current Game folder without adding an Actor. */
+  const createGraph = (value: string, folder?: string, code = false) => {
+    if (!onEdit) return 'Behavior graph creation is unavailable.'
+    try {
+      const create = code ? createGameCodeComponent : createGameBehaviorGraph
+      const draft = create(crypto.randomUUID(), validGameName(value))
+      if (onEdit(code ? 'Create Code Component' : 'Create behavior graph', current => {
+        if (!current) throw new Error('The Game project is missing.')
+        return appendGameBehaviorGraph(current, draft, folder)
+      }) === false) return 'The behavior graph could not be created.'
+      showFolder(folder ?? GAME_BEHAVIOR_DEFAULT_FOLDER)
+      setCreatedId(`behavior/${draft.id}`)
+      createdBehavior.current = draft.id
+    } catch (error) { return error instanceof Error ? error.message : String(error) }
+  }
 
   /** Save explicit shortcuts by stable source ID, including renamed sources. */
   const toggleFavorite = (item: GameLibraryItem) => {
@@ -166,6 +377,11 @@ export function GameContentLibrary({ source, host, locked, compositions, onCreat
     { kind: 'submenu', label: 'Get content', items: [
       { kind: 'action', label: 'Import files', disabled: !canUseFiles, onSelect: () => fileInput.current?.click(),
         disabledReason: 'Select a folder in a saved project.' },
+      ...(host?.onImportComposition ? [{ kind: 'action' as const, label: 'Import 2D Composition…',
+        icon: <WelcomeIcon name="download" size={15} />,
+        disabled: locked || !source || host.reimportBusy,
+        onSelect: () => host.onImportComposition?.(gameDestination ?? 'game/game-objects', id => setCreatedId(`composition/${id}`)),
+      }] : []),
     ] },
     { kind: 'action', label: 'New folder', disabled: !canUseFiles, icon: <WelcomeIcon name="folder" size={15} />,
       onSelect: () => { if (folderPath) setFolderRequest(folderPath) }, disabledReason: 'Select a folder in a saved project.' },
@@ -175,13 +391,36 @@ export function GameContentLibrary({ source, host, locked, compositions, onCreat
     ...(onCreateDefinition ? [{ kind: 'action' as const, label: 'Object definition', disabled: !canCreateSource,
       icon: <WelcomeIcon name="box" size={15} />,
       onSelect: () => setSourceRequest({ kind: 'game-definition', folder: gameDestination }) }] : []),
-    ...(canCreateSource && (host?.onNewComposition || host?.onNewModel) ? [{ kind: 'submenu' as const, label: 'Production assets', items: [
-      ...(host?.onNewComposition ? [{ kind: 'action' as const, label: '2D composition', onSelect: () => host.onNewComposition?.(gameDestination) }] : []),
-      ...(host?.onNewModel ? [{ kind: 'action' as const, label: '3D scene', onSelect: () => host.onNewModel?.(gameDestination) }] : []),
+    ...(onEdit ? [{ kind: 'action' as const, label: 'Behavior Graph', disabled: !canCreateSource,
+      icon: <WelcomeIcon name="code" size={15} />,
+      onSelect: () => setSourceRequest({ kind: 'game-behavior', folder: gameDestination }) },
+    { kind: 'action' as const, label: 'Code Component', disabled: !canCreateSource,
+      icon: <WelcomeIcon name="code" size={15} />,
+      onSelect: () => setSourceRequest({ kind: 'game-code', folder: gameDestination }) },
+    { kind: 'action' as const, label: 'Setup Flow', disabled: !canCreateSource,
+      icon: <WelcomeIcon name="layers" size={15} />,
+      onSelect: () => setSourceRequest({ kind: 'game-setup-flow', folder: gameDestination }) }] : []),
+    ...(onCreateUiScreen ? [{ kind: 'action' as const, label: 'UI Screen', disabled: !canCreateSource,
+      icon: <WelcomeIcon name="layers" size={15} />,
+      onSelect: () => { if (addTrigger.current) onCreateUiScreen(addTrigger.current, gameDestination) } }] : []),
+    ...(onCreateAnimationController ? [{ kind: 'submenu' as const, label: 'Logic & Animation', items: [
+      { kind: 'action' as const, label: 'Animation Controller', icon: <WelcomeIcon name="film" size={15} />,
+        disabled: locked || !compositions.length, disabledReason: 'Create a 2D composition before adding a Controller.',
+        onSelect: () => {
+          const opener = addTrigger.current
+          const compositionId = selectedAnimation?.compositionId ?? (selected?.kind === 'composition' ? selected.sourceId : undefined)
+          if (opener) onCreateAnimationController(opener, compositionId)
+        } },
+    ] }] : []),
+    ...(canCreateSource && (host?.onNewComposition || host?.onNewModel || host?.onImportImage) ? [{ kind: 'submenu' as const, label: 'Production assets', items: [
+      ...(host?.onNewComposition ? [{ kind: 'action' as const, label: '2D Scene', onSelect: () => host.onNewComposition?.(gameDestination) }] : []),
+      ...(host?.onNewModel ? [{ kind: 'action' as const, label: '3D Scene', onSelect: () => host.onNewModel?.(gameDestination) }] : []),
+      ...(host?.onImportImage ? [{ kind: 'action' as const, label: 'Image…', icon: <WelcomeIcon name="image" size={15} />,
+        onSelect: () => host.onImportImage?.(id => setCreatedId(`asset/${id}`)) }] : []),
     ] }] : []),
   ]
 
-  return <section className={styles.library} aria-label="Content Library">
+  return <section ref={libraryRoot} className={styles.library} aria-label="Content Library">
     <div className={styles.libraryBar}>
       <div className={styles.toolbar} role="group" aria-label="Content Library actions">
         <button ref={addTrigger} type="button" className="desktop-project-button" disabled={locked}
@@ -232,12 +471,48 @@ export function GameContentLibrary({ source, host, locked, compositions, onCreat
       <GameLibraryCards items={items} catalog={catalog} active={selected?.id} view={settings.view} thumbnailSize={settings.thumbnailSize}
         projectKey={project?.project?.key} onSelect={select} onOpen={open}
         getDragType={item => locked ? undefined : item.kind === 'composition' ? GAME_COMPOSITION_DRAG_TYPE
+          : item.model && onPlaceModel ? GAME_MODEL_DRAG_TYPE
+          : canPlaceGameSprite(item.asset) && onPlaceSprite ? GAME_SPRITE_DRAG_TYPE
           : item.kind === 'definition' && onPlaceDefinition ? GAME_DEFINITION_DRAG_TYPE : undefined}
+        getDragValue={item => item.model ? gameModelKey(item.model) : item.sourceId}
         empty={query || type !== 'all' ? 'No matching assets.' : 'This folder is empty.'} />
     </div>
+    {created && !items.some(item => item.id === created.id) && <div className={styles.toolbar} role="status">
+      <span>{created.name} was created.</span>
+      <button type="button" className="desktop-project-button" onClick={() => {
+        setQuery('')
+        setType('all')
+        showFolder(created.folder)
+      }}>Reveal asset</button>
+    </div>}
     {selected && <div className={styles.toolbar} role="group" aria-label="Selected asset actions">
-      {canOpen && <button type="button" className="desktop-project-button" disabled={locked} onClick={() => open(selected)}>Open source</button>}
+      {canOpen && <button type="button" className="desktop-project-button" disabled={locked && selected.kind !== 'behavior' && !selectedAnimation}
+        onClick={event => open(selected, event.currentTarget)}>{selected.kind === 'ui-screen' ? 'Open UI Screen'
+          : selectedAnimation ? 'Open Controller' : selectedImage ? 'Open in Texture Edit' : 'Open source'}</button>}
+      {selectedAnimation && onOpenAnimationSource && <button type="button" className="desktop-project-button" disabled={locked}
+        onClick={() => {
+          if (selectedAnimation.compositionId && selectedAnimation.sourceId) onOpenAnimationSource(selectedAnimation.compositionId, selectedAnimation.sourceId)
+        }}>Open 2D Source</button>}
+      {source && onEdit && placement && selected.folder !== compositionGameFolder &&
+        <button type="button" className="desktop-project-button" disabled={locked} onClick={importComposition}>
+          {compositionGameFolder ? 'Reveal in Game' : 'Import to Game'}
+        </button>}
+      {source && onEdit && selectedMotionLayer && <button type="button" className="desktop-project-button" disabled={locked}
+        onClick={importMotionLayer}>Import to Game</button>}
+      {motionIssue && <span role="alert">{motionIssue}</span>}
       {placement && <button type="button" className="desktop-project-button" disabled={locked} onClick={() => onPlaceComposition(placement)}>Place in level</button>}
+      {onPlaceSprite && canPlaceGameSprite(selected.asset) && selected.sourceId &&
+        <button type="button" className="desktop-project-button" disabled={locked}
+          onClick={() => { if (selected.sourceId) onPlaceSprite(selected.sourceId) }}>Use as Sprite</button>}
+      {onPlaceModel && selected.model && <button type="button" className="desktop-project-button" disabled={locked}
+        onClick={() => { if (selected.model) onPlaceModel(selected.model) }}>Place as 3D Actor</button>}
+      {canReimport && <button type="button" className="desktop-project-button" disabled={locked || host?.reimportBusy}
+        onClick={() => host?.onReimport?.(reimportAsset)}>Reimport…</button>}
+      {placement?.externalFileName && host?.onReimportComposition && <button type="button" className="desktop-project-button"
+        disabled={locked || host.reimportBusy} title={`Replace source from ${placement.externalFileName}`}
+        onClick={() => host.onReimportComposition?.(placement.id)}>Reimport…</button>}
+      {onEdit && selectedUse && <button type="button" className="desktop-project-button" disabled={locked}
+        onClick={() => { setRepairMessage(undefined); setRelink(selectedUse) }}>Relink…</button>}
       {selected.kind === 'definition' && onPlaceDefinition && selected.sourceId && <button type="button" className="desktop-project-button"
         disabled={locked} onClick={() => { if (selected.sourceId) onPlaceDefinition(selected.sourceId) }}>Place in level</button>}
       {selected.path && project?.project && <button type="button" className="desktop-project-button" disabled={project.busy}
@@ -245,15 +520,34 @@ export function GameContentLibrary({ source, host, locked, compositions, onCreat
       <button type="button" className="desktop-project-button" aria-pressed={favorites.includes(selected.id)}
         onClick={() => toggleFavorite(selected)}>{favorites.includes(selected.id) ? 'Remove favorite' : 'Add to favorites'}</button>
     </div>}
+    {repairMessage && <p role="status" className={styles.empty}>{repairMessage}</p>}
+    {relink && <GameRelinkSourceDialog source={relink} disabled={locked}
+      options={linkOptions.filter(option => option.link.kind === relink.link.kind && gameVisualLinkKey(option.link) !== gameVisualLinkKey(relink.link))}
+      onClose={() => setRelink(undefined)} onApply={replacement => {
+        try {
+          if (!onEdit || !source || locked) return 'The Game project is busy.'
+          if (replacement.kind === 'layer') {
+            const composition = sourceCompositions.get(replacement.compositionId)
+            if (!composition) return 'The replacement composition is unavailable.'
+            prepareGameLayerArtwork(composition, replacement.layerId)
+          }
+          const result = onEdit('Relink source', current => {
+            if (!current) throw new Error('The Game project is missing.')
+            return relinkGameVisuals(current, relink.link, replacement)
+          })
+          if (result === false) return 'The source reference could not be updated.'
+          setRepairMessage('Linked source updated.')
+        } catch (error) { return error instanceof Error ? error.message : String(error) }
+      }} />}
     {project?.error && !folderRequest && <p role="alert" className={styles.empty}>{project.error}</p>}
     <details className={styles.section}>
       <summary><WelcomeIcon name="chevron" size={13} />Favorites</summary>
       {favoriteItems.length ? <ul className={styles.favorites}>
         {favoriteItems.map(item => <li key={item.id}>
           <button type="button" className={styles.sourceName} title={item.name} onClick={() => {
-            showFolder(item.folder); setQuery(''); setType('all'); select(item)
+            showFolder(item.folder, undefined, item); setQuery(''); setType('all')
           }}
-            onDoubleClick={() => open(item)}><WelcomeIcon name={libraryIcon(item)} size={14} /><span>{item.name}</span></button>
+            onDoubleClick={event => open(item, event.currentTarget)}><WelcomeIcon name={libraryIcon(item)} size={14} /><span>{item.name}</span></button>
         </li>)}
       </ul> : <p className={styles.empty}>No favorites yet.</p>}
     </details>
@@ -263,12 +557,43 @@ export function GameContentLibrary({ source, host, locked, compositions, onCreat
       request={{ kind: 'create', path: folderRequest, name: '' }} tree={[]} error={project.error}
       onClose={() => setFolderRequest(undefined)} onSubmit={project.changeAssetFolder} />}
     {sourceRequest && <ProjectSceneNameDialog kind={sourceRequest.kind} rename={false}
-      initialName={sourceRequest.kind === 'game-level' ? `Level ${(source?.levels.length ?? 0) + 1}` : 'Object Definition'}
-      onClose={() => setSourceRequest(undefined)} onSubmit={name => {
+      initialName={sourceRequest.kind === 'game-level' ? `Level ${(source?.levels.length ?? 0) + 1}`
+        : sourceRequest.kind === 'game-behavior' ? 'Behavior Graph' : sourceRequest.kind === 'game-code' ? 'Code Component'
+          : sourceRequest.kind === 'game-setup-flow' ? 'Setup Flow' : 'Object Definition'}
+      onClose={() => {
+        setSourceRequest(undefined)
+        const graphId = createdBehavior.current
+        createdBehavior.current = undefined
+        if (graphId) onOpenBehavior({ graphId, opener: addTrigger.current, preferLibraryCard: true })
+        if (createdSetupFlow.current) {
+          setSetupFlowId(createdSetupFlow.current)
+          createdSetupFlow.current = undefined
+        }
+      }} onSubmit={name => {
         if (locked) return 'Stop the preview before editing.'
-        return sourceRequest.kind === 'game-level'
-          ? onCreateLevel(name, sourceRequest.folder)
-          : onCreateDefinition?.(name, sourceRequest.folder)
+        if (sourceRequest.kind === 'game-level') return onCreateLevel(name, sourceRequest.folder)
+        if (sourceRequest.kind === 'game-behavior') return createGraph(name, sourceRequest.folder)
+        if (sourceRequest.kind === 'game-code') return createGraph(name, sourceRequest.folder, true)
+        if (sourceRequest.kind === 'game-setup-flow') {
+          try {
+            const id = crypto.randomUUID()
+            if (!onEdit || onEdit('Create Setup Flow', current => {
+              if (!current) throw new Error('The Game project is missing.')
+              return createGameSetupFlow(current, id, validGameName(name), sourceRequest.folder)
+            }) === false) return 'The Setup Flow could not be created.'
+            showFolder(sourceRequest.folder ?? GAME_SETUP_FLOW_FOLDER)
+            setCreatedId(`setup-flow/${id}`)
+            createdSetupFlow.current = id
+            return
+          } catch (error) { return (error as Error).message }
+        }
+        const result = onCreateDefinition?.(name, sourceRequest.folder)
+        if (!result) return 'Object definition creation is unavailable.'
+        if ('error' in result) return result.error
+        showFolder(sourceRequest.folder ?? 'game/game-objects')
+        setCreatedId('definition/' + result.id)
       }} />}
+    {openSetupFlow && onEdit && <GameSetupFlowEditor flow={openSetupFlow} compositions={compositions} disabled={locked}
+      onEdit={onEdit} onClose={() => setSetupFlowId(undefined)} />}
   </section>
 }

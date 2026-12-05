@@ -39,6 +39,8 @@ export interface CanvasRenderAdapterOptions {
   onDynamicRangeChange?: (range: 'sdr' | 'hdr') => void
   /** A nested visual has its own authored pivot and layers over transparency. */
   background?: 'scene' | 'transparent'
+  /** A host compositing this canvas should repaint after media invalidation. */
+  onResourceRedraw?: () => void
 }
 
 /**
@@ -98,7 +100,12 @@ export class CanvasRenderAdapter extends RenderAdapter {
   /** Redraw the latest frame after resources or the display configuration change. */
   private invalidate = (): void => {
     if (this.redraw !== null || !this.current) return
-    this.redraw = requestAnimationFrame(() => { this.redraw = null; if (this.current) this.render(this.current) })
+    this.redraw = requestAnimationFrame(() => {
+      this.redraw = null
+      if (!this.current) return
+      this.render(this.current)
+      this.options.onResourceRedraw?.()
+    })
   }
 
   /** Only switch DOM surfaces and notify the host after a frame was presented. */

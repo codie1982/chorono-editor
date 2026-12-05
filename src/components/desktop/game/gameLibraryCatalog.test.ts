@@ -1,8 +1,13 @@
 import { expect, it } from 'vitest'
+import { emptyScene } from '@/lib/defaults'
+import { appendGameBehaviorGraph, createGameBehaviorGraph } from '@/lib/game/behavior/authoring'
+import { assertGameProject } from '@/lib/game/validation'
 import type { GameProjectSourceV1 } from '@/lib/game/types'
+import { createGameUiScreen, putGameUiScreen } from '@/lib/game/ui-screen'
 import type { ProjectFile } from '../desktopProjects'
 import { matchesNativeRasterPreview } from '../nativeRasterPreview'
-import { filterGameLibrary, gameLibraryBreadcrumbs, makeGameLibraryCatalog, type GameLibraryFilter } from './gameLibraryCatalog'
+import { filterGameLibrary, gameAnimationLibraryItemId, gameLibraryBreadcrumbs, gameLibraryItemType,
+  makeGameLibraryCatalog, type GameLibraryFilter } from './gameLibraryCatalog'
 
 const tree: ProjectFile[] = [{ name: 'game', path: 'game', children: [
   { name: 'game-objects', path: 'game/game-objects', assetLocation: 'root', children: [] },
@@ -54,6 +59,79 @@ it('filters the current folder and changes recursion, type and path search indep
     .toEqual(['composition/door'])
   expect(filterGameLibrary(catalog, 'game', { ...filter, showEmpty: false }).map(item => item.name))
     .toEqual(['Levels', 'GameObjects'])
+})
+
+it('keeps reusable Behavior Graphs in the selected Game folder through portable save and reopen', () => {
+  const path = 'game/game-objects/Doors/Logic'
+  const signal = createGameBehaviorGraph('signal', 'Door Signal')
+  const other = createGameBehaviorGraph('welcome', 'Welcome')
+  const authored = appendGameBehaviorGraph(appendGameBehaviorGraph(source, signal, path), other)
+  const reopened: GameProjectSourceV1 = JSON.parse(JSON.stringify(authored))
+  assertGameProject(reopened)
+  const catalog = makeGameLibraryCatalog({ ...sources, source: reopened })
+  expect(catalog.contents.get(path)).toEqual([{ id: 'behavior/signal', sourceId: 'signal', name: 'Door Signal', kind: 'behavior', folder: path }])
+  expect(catalog.contents.get('game/scripts')).toMatchObject([{ id: 'behavior/welcome', kind: 'behavior' }])
+  expect(filterGameLibrary(catalog, 'game', { ...filter, type: 'behavior', query: 'Signal' }).map(item => item.id)).toEqual(['behavior/signal'])
+  expect(reopened.levels).toEqual(source.levels)
+  expect(appendGameBehaviorGraph.bind(undefined, authored, signal)).toThrow('must be unique')
+})
+
+it('projects identically named 2D Controllers as distinct searchable cards', () => {
+  const animation = emptyScene()
+  const machine = { id: 'motion', name: 'Locomotion', initialStateId: '', states: [], transitions: [] }
+  const animationSources = new Map([
+    ['watch', { ...animation, composition: { ...animation.composition, id: 'Watchmaker' }, stateMachines: [machine] }],
+    ['hills', { ...animation, composition: { ...animation.composition, id: 'Highlands' }, stateMachines: [machine] }],
+  ])
+  const catalog = makeGameLibraryCatalog({ ...sources, animationSources })
+  const path = 'game/scripts/animation'
+  const ids = [gameAnimationLibraryItemId('watch', 'motion'), gameAnimationLibraryItemId('hills', 'motion')]
+  expect(catalog.folders.get(path)).toMatchObject({ sourceOnly: true })
+  expect(catalog.folders.get(path)?.file).toBeUndefined()
+  expect(gameLibraryBreadcrumbs(catalog, path).map(folder => folder.name)).toEqual(['Game', 'Scripts', 'Animation'])
+  const found = filterGameLibrary(catalog, 'game', { ...filter, type: 'animation' })
+  expect(found.map(item => item.id)).toEqual(ids)
+  expect(found.map(gameLibraryItemType)).toEqual(['Animation Controller', 'Animation Controller'])
+  expect(found.map(item => item.sourceId)).toEqual(['motion', 'motion'])
+  expect(found.map(item => item.compositionId)).toEqual(['watch', 'hills'])
+  expect(found.every(item => item.path === undefined)).toBe(true)
+  expect(filterGameLibrary(catalog, 'game', { ...filter, query: 'Highlands' }).map(item => item.id)).toEqual([ids[1]])
+
+  const renamed = makeGameLibraryCatalog({ ...sources, animationSources: new Map([['watch', {
+    ...animation, composition: { ...animation.composition, id: 'Valley Studio' }, stateMachines: [{ ...machine, name: 'Walk' }],
+  }]]) })
+  expect(renamed.contents.get(path)).toMatchObject([{ id: ids[0], name: 'Walk', sourceLabel: 'Valley Studio' }])
+})
+
+it('reveals UI Screens in the standard UI folder or their authored portable folder', () => {
+  const standard = createGameUiScreen('pause', 'Pause Sheet', 'pause')
+  const custom = createGameUiScreen('status', 'Status Overlay', 'hud')
+  const folder = 'game/ui/Shared'
+  const authored = putGameUiScreen(putGameUiScreen(source, standard), custom, folder)
+  const reopened: GameProjectSourceV1 = JSON.parse(JSON.stringify(authored))
+  assertGameProject(reopened)
+  const catalog = makeGameLibraryCatalog({ ...sources, source: reopened })
+  expect(catalog.contents.get('game/ui')).toContainEqual({
+    id: 'ui-screen/pause', sourceId: 'pause', sourceLabel: 'Pause', name: 'Pause Sheet', kind: 'ui-screen', folder: 'game/ui',
+  })
+  expect(filterGameLibrary(catalog, 'game', { ...filter, type: 'ui-screen', query: 'status' })).toMatchObject([
+    { id: 'ui-screen/status', sourceId: 'status', sourceLabel: 'HUD', folder },
+  ])
+  expect(gameLibraryBreadcrumbs(catalog, folder).map(node => node.name)).toEqual(['Game', 'UI', 'Shared'])
+})
+
+it('preserves the native destination when a native folder also hosts the Animation cards', () => {
+  const path = 'game/scripts/animation'
+  const folder: ProjectFile = { name: 'animation', path, assetLocation: 'entry', children: [] }
+  const animation = emptyScene()
+  const catalog = makeGameLibraryCatalog({ ...sources, tree: [{ name: 'game', path: 'game', children: [
+    { name: 'scripts', path: 'game/scripts', children: [folder] },
+  ] }], animationSources: new Map([['anim', {
+    ...animation, stateMachines: [{ id: 'sole', name: 'Walk', initialStateId: '', states: [], transitions: [] }],
+  }]]) })
+  expect(catalog.folders.get(path)?.file).toBe(folder)
+  expect(catalog.folders.get(path)?.sourceOnly).toBeUndefined()
+  expect(catalog.contents.get(path)).toMatchObject([{ kind: 'animation', sourceId: 'sole' }])
 })
 
 it('requests raster previews for native asset entries and skips vector and protected files', () => {

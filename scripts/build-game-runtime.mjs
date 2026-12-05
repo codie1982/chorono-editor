@@ -1,5 +1,6 @@
 import { build } from 'esbuild'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -8,6 +9,17 @@ import Ajv from 'ajv'
 import standalone from 'ajv/dist/standalone/index.js'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
+const behaviorDirectory = join(root, 'src/lib/game/behavior/wasm')
+const [behaviorBytes, behaviorSource, behaviorBuild] = await Promise.all([
+  readFile(join(root, 'public/game/chorono-behavior.wasm')),
+  readFile(join(behaviorDirectory, 'behavior_vm.cpp')),
+  readFile(join(behaviorDirectory, 'behaviorWasmBuild.json'), 'utf8').then(JSON.parse),
+])
+const behaviorIntegrity = `sha256-${createHash('sha256').update(behaviorBytes).digest('base64')}`
+if (behaviorIntegrity !== behaviorBuild.integrity || createHash('sha256').update(behaviorSource).digest('hex') !== behaviorBuild.sourceSha256
+  || !WebAssembly.validate(behaviorBytes)) {
+  throw new Error('Game behavior WASM and source must match the pinned build. Run npm run build:game:behavior.')
+}
 const directory = await mkdtemp(join(tmpdir(), 'chorono-game-schemas-'))
 try {
   const schemaModule = join(directory, 'schemas.cjs')

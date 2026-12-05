@@ -1,6 +1,7 @@
 // ── Timeline Commands ─────────────────────────────────────────────────────────
 
 import type { ChronoScene, Timeline, TimelineMarker, TimelineEvent } from '../types'
+import { chronoStateTimelineIds } from '../types/statemachine-chorono'
 import type { EditorCommand } from './commands-keyframe'
 import { newTimeline } from '../defaults'
 
@@ -30,7 +31,7 @@ export function makeDeleteTimelineCmd(tl: Timeline): EditorCommand {
 
 /** Shared by the UI and script commands so state-machine references stay valid. */
 export function getTimelineDeletionBlockReason(scene: ChronoScene, timelineId: string): string | null {
-  const machine = scene.stateMachines?.find((sm) => sm.states.some((state) => state.timelineId === timelineId))
+  const machine = scene.stateMachines?.find(sm => sm.states.some(state => chronoStateTimelineIds(state).includes(timelineId)))
   if (machine) return `Timeline is used by state machine "${machine.name || machine.id}". Reassign its states before deleting it.`
   const audio = scene.layers.find(layer => layer.type === 'audio' && layer.audio?.timelineId === timelineId)
   return audio ? `Timeline owns audio clip "${audio.name || audio.id}". Move the clip to another timeline or project audio before deleting it.` : null

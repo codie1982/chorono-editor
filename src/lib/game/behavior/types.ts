@@ -1,4 +1,13 @@
-export type GameBehaviorEntry = 'interact' | 'enter' | 'exit' | 'doorOpened' | 'doorClosed'
+import type { GameIKTarget } from '../ik/types'
+import type { GameParameterValue } from '../parameters/types'
+
+export type GameParameterComparison = 'equal' | 'atMost' | 'atLeast'
+
+/** Wire contract distinct from the selected field's stable identity. */
+export type GameParameterPort = { readonly type: 'number'; readonly unit: string }
+  | { readonly type: 'boolean' | 'option' | 'actor' }
+
+export type GameBehaviorEntry = 'interact' | 'enter' | 'exit' | 'doorOpened' | 'doorClosed' | 'overlap'
 
 type Branch = { readonly ifTrue: string; readonly ifFalse?: string }
 type Action = { readonly next?: string }
@@ -6,7 +15,7 @@ type Action = { readonly next?: string }
 /** Authored operations in the first bounded, synchronous Game behavior profile.
  * External switch and exit IDs can be bound per scene instance.
  */
-export type GameBehaviorNode = { readonly id: string } & (
+export type GameBehaviorNodeV1 = { readonly id: string } & (
   | ({ readonly type: 'branchSwitch'; readonly switchId?: string } & Branch)
   | ({ readonly type: 'branchDoorOpen' } & Branch)
   | ((
@@ -20,22 +29,67 @@ export type GameBehaviorNode = { readonly id: string } & (
     ) & Action)
 )
 
-/** Saved graph revision in the current operation schema. Runtime compilation
- * detaches the node values from the editable source.
- */
-export interface GameBehaviorGraph {
+/** Execution operations supported by the second source profile. A missing
+ * successor ends an invocation. A condition reads a connected Boolean pin. */
+export type GameBehaviorNode = GameBehaviorNodeV1 | { readonly id: string } & (
+  | { readonly type: 'branchCondition'; readonly mode: 'true' | 'rising'; readonly ifTrue?: string; readonly ifFalse?: string }
+  | ({ readonly type: 'moveHinge'; readonly mode: 'openOnce' | 'toggle'; readonly durationTicks: number } & Action)
+  | ({ readonly type: 'pauseGame' } & Action)
+  | ({ readonly type: 'setIKTarget'; readonly actorId?: string; readonly chainId?: string; readonly target?: GameIKTarget } & Action)
+  | ({ readonly type: 'clearIKTarget'; readonly actorId?: string; readonly chainId?: string } & Action)
+  | ({ readonly type: 'setParameter'; readonly parameterId: string; readonly value: GameParameterValue; readonly port?: GameParameterPort } & Action)
+)
+
+/** Pure authored data operations. Socket offsets are local design units on
+ * their source layer or assembly member. World points are resolved by Play. */
+export type GameBehaviorDataNode = { readonly id: string } & (
+  | { readonly type: 'handPoint'; readonly compositionId: string; readonly layerId: string; readonly x: number; readonly y: number }
+  | { readonly type: 'gripPoint'; readonly memberId: string; readonly x: number; readonly y: number }
+  | { readonly type: 'distance2d' }
+  | { readonly type: 'distanceConstant'; readonly value: number }
+  | { readonly type: 'atMost' }
+  | { readonly type: 'booleanConstant'; readonly value: boolean }
+  | { readonly type: 'readParameter'; readonly parameterId: string; readonly compare: GameParameterComparison; readonly value: GameParameterValue }
+  | { readonly type: 'parameterValue'; readonly parameterId: string; readonly port: GameParameterPort }
+  | { readonly type: 'compareValue'; readonly port: GameParameterPort; readonly compare: GameParameterComparison }
+)
+
+export interface GameBehaviorDataPort {
+  readonly nodeId: string
+  readonly pinId: string
+}
+
+/** A stable authored output-to-input data connection. Exec connections remain
+ * on the owning instruction so the two pin families cannot share a target. */
+export interface GameBehaviorDataLink {
+  readonly from: GameBehaviorDataPort
+  readonly to: GameBehaviorDataPort
+}
+
+interface GameBehaviorGraphSource {
   readonly id: string
   readonly name: string
-  readonly version: 1
   readonly entries: Readonly<Partial<Record<GameBehaviorEntry, string>>>
   readonly nodes: readonly GameBehaviorNode[]
+  /** Authored TypeScript for a Code Component. Saved with its lowered graph. */
+  readonly code?: { readonly version: 1; readonly text: string }
 }
+
+/** Saved graphs keep their original version. Draft v2 sockets and unconnected
+ * pins can be repaired in the editor before an executable graph is admitted. */
+export type GameBehaviorGraph = GameBehaviorGraphSource & (
+  | { readonly version: 1; readonly dataNodes?: never; readonly dataLinks?: never }
+  | { readonly version: 2; readonly dataNodes: readonly GameBehaviorDataNode[]; readonly dataLinks: readonly GameBehaviorDataLink[] }
+)
 
 export interface GameBehaviorBinding {
   readonly entityId: string
   readonly graphId: string
   readonly switchId?: string
   readonly exitId?: string
+  readonly parameterBindings?: readonly { readonly id: string; readonly parameterId: string }[]
+  /** Rebind authored Actor literals when placement or Level IDs are copied. */
+  readonly parameterActorRemaps?: readonly { readonly id: string; readonly actorId: string }[]
 }
 
 /** A level-bound set of authored graphs and starting health for its one player. */
@@ -57,12 +111,24 @@ export interface GameLevelRequest {
   readonly spawnId: string
 }
 
+/** One authored transport request from a successful invocation. The world
+ * exposes the first request at its committed tick for the host to consume. */
+export interface GameBehaviorFlowRequest {
+  readonly action: 'pause'
+  readonly tick: number
+  readonly entityId: string
+  readonly graphId: string
+  readonly nodeId: string
+}
+
 export type GameBehaviorEvent = { readonly tick: number; readonly entityId: string } & (
+  | { readonly kind: 'parameter'; readonly parameterId: string; readonly value: GameParameterValue }
   | { readonly kind: 'switch'; readonly value: boolean }
   | { readonly kind: 'doorStarted' | 'doorOpened' | 'doorClosed'; readonly revision: number }
   | { readonly kind: 'hint'; readonly text: string }
   | { readonly kind: 'heal'; readonly amount: number; readonly health: number }
   | { readonly kind: 'sound'; readonly assetId: string }
   | { readonly kind: 'levelRequest'; readonly levelId: string; readonly spawnId: string }
+  | ({ readonly kind: 'flowRequest' } & GameBehaviorFlowRequest)
   | { readonly kind: 'fault'; readonly graphId: string; readonly nodeId: string; readonly message: string }
 )

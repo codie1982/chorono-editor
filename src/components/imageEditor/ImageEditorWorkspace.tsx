@@ -53,6 +53,7 @@ interface ImageEditorWorkspaceProps {
   initial?: ImageDocumentSnapshot
   binding?: ImageTextureBinding
   assetWorkspace?: boolean
+  preferSharedAsset?: boolean
   layerTarget?: LayerTextureTarget
   meshTexture?: { layerId: string; expectedAssetId: string }
 }
@@ -95,7 +96,7 @@ function useImageWorkspaceSources(snapshot: ImageDocumentSnapshot, onError: (err
 /** Coordinates one raster document across Image, Sprite, and Texture views.
  * Source history belongs to the draft. The surrounding editor receives an
  * atomic result only after a frozen output job and target validation succeed. */
-export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onApplied, initial, binding, assetWorkspace = false, meshTexture, layerTarget }: ImageEditorWorkspaceProps) {
+export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onApplied, initial, binding, assetWorkspace = false, preferSharedAsset, meshTexture, layerTarget }: ImageEditorWorkspaceProps) {
   const clipboardShortcut = useRef<ImageClipboardShortcut>(null)
   const [store] = useState(() => {
     const draft = initial ?? imageDocumentFromAsset(asset, assets)
@@ -147,7 +148,7 @@ export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onAp
   const [newDialog, setNewDialog] = useState(Boolean(layerTarget && !asset))
   const [width, setWidth] = useState(layerTarget?.width ?? 512)
   const [height, setHeight] = useState(layerTarget?.height ?? 512)
-  const [scope, setScope] = useState<ApplyScope>(meshTexture ? 'mesh' : 'new')
+  const [scope, setScope] = useState<ApplyScope>(meshTexture ? 'mesh' : preferSharedAsset && asset ? 'shared' : 'new')
   const [addLayer, setAddLayer] = useState(!asset && !assetWorkspace && !meshTexture && !layerTarget)
   const [selection, setSelection] = useState<ImageSelectionControls | null>(null)
   const [viewDraft, setViewDraft] = useState<{ base: LayeredImageDocument; preview: LayeredImageDocument }>()
@@ -369,7 +370,9 @@ export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onAp
   const targetLabel = selection?.quickMask ? 'Hızlı Maske' : target === 'mask'
     ? `${currentLayer?.name ?? 'Katman'} › Maske › ${currentLayer?.mask?.scope === 'all' ? 'Tüm kareler' : frameLabel}`
     : `${currentLayer?.name ?? 'Görüntü'} › Görüntü › ${frameLabel}`
-  const applyLabel = binding || scope === 'mesh' ? 'Apply texture copy' : assetWorkspace && !layerTarget ? 'Save as Asset' : 'Apply & return'
+  const applyLabel = binding || scope === 'mesh' ? 'Apply texture copy'
+    : preferSharedAsset && scope === 'shared' ? 'Update linked texture'
+      : assetWorkspace && !layerTarget ? 'Save as Asset' : 'Apply & return'
 
   const fileCommands: ImageMenuItem[] = [
     ...(!staticTarget ? [

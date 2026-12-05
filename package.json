@@ -27,6 +27,7 @@
     "perf:serve": "node scripts/perf/serve.mjs",
     "build:runtime": "tsup",
     "build:game": "node scripts/build-game-runtime.mjs",
+    "build:game:behavior": "node scripts/build-game-behavior-wasm.mjs",
     "game:smoke:web": "node scripts/smoke-game-web.mjs",
     "build:runtime:render3d": "node scripts/build-runtime-render3d.mjs",
     "compat:check": "node scripts/check-playback-compatibility.mjs",

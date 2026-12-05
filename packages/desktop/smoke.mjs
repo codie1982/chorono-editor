@@ -1092,7 +1092,7 @@ async function exerciseModelingDesign(application, page, viewport, profile, scre
 
 async function exerciseModes(application, page, profile, screenshot) {
   const nav = page.getByRole('navigation', { name: 'Editor mode' })
-  assert.deepEqual(await nav.getByRole('button').allTextContents(), ['Home', '2D Graphics', '3D Modeling', 'Texture Edit'])
+  assert.deepEqual(await nav.getByRole('button').allTextContents(), ['Home', '2D Graphics', '3D Modeling', 'Texture Edit', 'Game'])
   const mode = name => nav.getByRole('button', { name, exact: true })
   assert.equal(await mode('2D Graphics').getAttribute('aria-pressed'), 'true')
 

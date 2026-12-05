@@ -1,0 +1,135 @@
+import { afterEach, expect, it, vi } from 'vitest'
+import { emptyScene, newRectLayer } from '../../defaults'
+import type { GameFrame } from '../runtime'
+import { createGameUiScreen, createGameUiScreenElement } from '../ui-screen'
+import { gameUiScreenCanvasPixels, GameUiScreenPainter } from './GameUiScreenPainter'
+import { createGameVisualPlayback } from './GameVisualPlayback'
+
+vi.mock('./GameVisualPlayback', () => ({ createGameVisualPlayback: vi.fn() }))
+
+const playbackFactory = vi.mocked(createGameVisualPlayback)
+afterEach(() => { playbackFactory.mockReset() })
+
+const screen = createGameUiScreen('test-hud', 'Test HUD', 'hud', { width: 1000, height: 500, scaling: 'fit' })
+const device = { width: 500, height: 1000 }
+const backing = { width: 1000, height: 2000 }
+const design = { width: 1000, height: 500 }
+const layer = createGameUiScreenElement('animated', 'composition', 'art')
+const artwork = {
+  ...emptyScene(),
+  layers: [{ ...newRectLayer(), id: 'plate', paramBindings: { opacity: 'opacity' } }],
+  parameters: [
+    { id: 'opacity', name: 'Flash', type: 'number' as const, defaultValue: 0.42 },
+    { id: 'unrelated', name: 'Other', type: 'number' as const, defaultValue: 3 },
+  ],
+}
+
+/** Keep the presentation clock fixed and vary health independently of world coordinates. */
+function frameAtHealth(health: number): GameFrame {
+  return {
+    tick: 6, alpha: 1, width: 400, height: 300, profile: '2d', health, droppedMs: 0,
+    actors: [{ id: 'player', name: 'Player', isPlayer: true, x: health, y: 40, rotation: 0, scaleX: 1, scaleY: 1 }],
+    previousActors: [], events: [], behaviorEvents: [],
+  }
+}
+
+/** Observe the concrete draw calls before browser rasterization. */
+function recordCanvas() {
+  const calls = {
+    setTransform: vi.fn(), save: vi.fn(), restore: vi.fn(), translate: vi.fn(),
+    beginPath: vi.fn(), rect: vi.fn(), clip: vi.fn(), ellipse: vi.fn(), fill: vi.fn(),
+    drawImage: vi.fn(), fillText: vi.fn(), measureText: vi.fn((value: string) => ({ width: value.length * 10 })),
+  }
+  return { calls, ctx: calls as unknown as CanvasRenderingContext2D }
+}
+
+/** Supply a separate offscreen surface for each linked visual, as a browser document would. */
+function recordOwner() {
+  const canvases: { width: number; height: number }[] = []
+  const createElement = vi.fn(() => {
+    const canvas = { width: 0, height: 0 }
+    canvases.push(canvas)
+    return canvas
+  })
+  return { canvases, createElement, owner: { createElement } as unknown as Document }
+}
+
+/** A playback double observes sampled state and records its lifetime. */
+function recordPlayback() {
+  return { sample: vi.fn(), renderSample: vi.fn(), dispose: vi.fn() }
+}
+
+it.each([0, 85, 100])('fits portrait and clips a fixed right-anchored ellipse at %i Health', health => {
+  const { owner, createElement } = recordOwner()
+  const { calls, ctx } = recordCanvas()
+  const painter = new GameUiScreenPainter({ ...screen, elements: [
+    { ...createGameUiScreenElement('fill', 'shape'), shape: 'ellipse', width: 200, height: 68, x: 12, y: 10,
+      anchorX: 'right', anchorY: 'bottom', fillBinding: 'player.health.ratio' },
+    { ...createGameUiScreenElement('value', 'text'), width: 64, height: 34, x: 10, y: 5, fontSize: 20,
+      text: 'Fallback', textBinding: 'player.health' },
+  ] }, new Map(), owner)
+  try {
+    painter.draw(ctx, device, backing, frameAtHealth(health))
+    // Fit centers 500 × 250 CSS px inside the 500 × 1000 device. DPR 2
+    // gives one backing px per design px and a 750 backing px y offset.
+    expect(calls.setTransform.mock.calls).toEqual([[1, 0, 0, 1, 0, 750]])
+    // The safe right and bottom edges are (950, 475). Subtract margins and
+    // full dimensions to get (738, 397), even when the fill width is zero.
+    expect(calls.translate.mock.calls).toEqual([[738, 397], [100, 34], [-100, -34], [60, 30]])
+    expect(calls.rect.mock.calls).toEqual([[0, 0, 1000, 500], [0, 0, health * 2, 68], [0, 0, 64, 34]])
+    expect(calls.ellipse).toHaveBeenCalledExactlyOnceWith(100, 34, 100, 34, 0, 0, 2 * Math.PI)
+    expect(calls.fillText).toHaveBeenCalledExactlyOnceWith(String(health), 0, 0)
+    expect(calls.clip).toHaveBeenCalledTimes(3)
+    expect(calls.restore.mock.calls.length).toBe(calls.save.mock.calls.length)
+    expect(createElement).not.toHaveBeenCalled()
+  } finally { painter.dispose() }
+})
+
+it('samples one local parameter override without changing siblings or source defaults', () => {
+  const { owner, createElement, canvases } = recordOwner()
+  const { calls, ctx } = recordCanvas()
+  const bound = recordPlayback()
+  const unbound = recordPlayback()
+  playbackFactory.mockReturnValueOnce(bound).mockReturnValueOnce(unbound)
+  const onResourceRedraw = vi.fn()
+  const painter = new GameUiScreenPainter({ ...screen, elements: [
+    { ...layer, parameterBinding: { source: 'player.health.ratio', parameterId: 'opacity' } },
+    { ...layer, id: 'unbound' }, { ...layer, id: 'hidden', visible: false },
+  ] }, new Map([['art', artwork]]), owner, onResourceRedraw)
+  try {
+    expect(createElement.mock.calls).toEqual([['canvas'], ['canvas']])
+    expect(painter.pixels).toBe(2 * artwork.composition.width * artwork.composition.height)
+    expect(playbackFactory.mock.calls).toEqual([
+      [canvases[0], artwork, onResourceRedraw], [canvases[1], artwork, onResourceRedraw],
+    ])
+    const frame = frameAtHealth(85)
+    painter.draw(ctx, design, design, frame)
+    painter.draw(ctx, design, design, frame)
+    painter.draw(ctx, design, design, frameAtHealth(100))
+    expect(bound.renderSample.mock.calls.map(([sample]) => sample.paramValues)).toEqual([
+      new Map([['opacity', 0.85], ['unrelated', 3]]), new Map([['opacity', 1], ['unrelated', 3]]),
+    ])
+    expect(bound.renderSample.mock.calls.map(([sample]) => sample.overrides.get('layers.plate.opacity'))).toEqual([0.85, 1])
+    expect(unbound.renderSample).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      timeMs: 100, paramValues: new Map([['opacity', 0.42], ['unrelated', 3]]), overrides: new Map([['layers.plate.opacity', 0.42]]),
+    }))
+    expect(calls.drawImage).toHaveBeenCalledTimes(6)
+    expect(artwork.parameters[0].defaultValue).toBe(0.42)
+  } finally { painter.dispose() }
+  expect(bound.dispose).toHaveBeenCalledExactlyOnceWith()
+  expect(unbound.dispose).toHaveBeenCalledExactlyOnceWith()
+})
+
+it('checks the canvas budget first and releases prepared consumers if a later allocation fails', () => {
+  const { owner, createElement } = recordOwner()
+  const source = { ...artwork, composition: { ...artwork.composition, width: 4096, height: 4096 } }
+  const twoLinks = { ...screen, elements: [layer, { ...layer, id: 'second', name: 'Second' }] }
+  expect(() => new GameUiScreenPainter(twoLinks, new Map([['art', source]]), owner)).toThrow('Second: Game composition canvas budget exceeded')
+  expect(createElement).not.toHaveBeenCalled()
+  expect(gameUiScreenCanvasPixels({ ...screen, elements: [layer, { ...layer, id: 'hidden', visible: false }] },
+    new Map([['art', source]]))).toBe(4096 * 4096)
+  const first = recordPlayback()
+  playbackFactory.mockReturnValueOnce(first).mockImplementationOnce(() => { throw new Error('Canvas unavailable') })
+  expect(() => new GameUiScreenPainter(twoLinks, new Map([['art', artwork]]), owner)).toThrow('Canvas unavailable')
+  expect(first.dispose).toHaveBeenCalledExactlyOnceWith()
+})

@@ -20,7 +20,7 @@ async function canonicalDestination(path) {
   }
 }
 
-/** Refuse output within the exact four-file source directory. */
+/** Keep build output outside the manifest's exact input file set. */
 function assertSeparateSource(source, output) {
   const path = relative(source, output)
   if (!path || (!isAbsolute(path) && path !== '..' && !path.startsWith('../'))) throw new Error('Choose an output root outside the extracted game package.')

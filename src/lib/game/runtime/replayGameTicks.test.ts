@@ -1,7 +1,14 @@
 import { expect, it } from 'vitest'
+import { readFile } from 'node:fs/promises'
 import { createValleyBehaviorGraphs } from '../behavior'
+import { compileGameBehaviorProgram } from '../behavior/compiler'
+import type { GameBehaviorExecutable } from '../behavior/engine'
+import { createWasmGameBehaviorEngine } from '../behavior/wasm/engine'
+import { DEFAULT_GAME_INPUT_MAP } from '../input/gameInputMap'
+import { pollGamepad } from '../input/browserGamepad'
 import type { GameComponent, GameProjectSourceV1, Level, SceneEntity } from '../types'
-import { replayGameTicks, type GameReplayEdge } from '.'
+import { replayGameTicks, type GameActionRecordingV1, type GameActionTick, type GameReplayEdge, type GameReplayTrace, type GameSession } from '.'
+import type { GameInput } from './GameInput'
 import { createGameLevelSession } from './createGameLevelSession'
 
 function actor(id: string, x: number, components: readonly GameComponent[]): SceneEntity {
@@ -58,20 +65,91 @@ const recording: readonly GameReplayEdge[] = [
   { tick: 100, code: 'KeyD', type: 'press' }, { tick: 101, code: 'KeyD', type: 'release' },
 ]
 
-it('replays 600 render-independent ticks, passing through only the west gate with exact progress', () => {
+/** Map named test inputs to the same controls through each real device path. */
+function testDevice(device: 'keyboard' | 'gamepad' | 'touch', input: GameInput) {
+  let axis = 0, button = false
+  const poll = () => pollGamepad(input, { getGamepads: () => [{
+    connected: true, mapping: 'standard', id: 'Standard test device', index: 0,
+    axes: [axis, 0, 0, 0], buttons: [false, false, button].map(pressed => ({ pressed, touched: pressed, value: Number(pressed) })),
+  }] })
+  if (device === 'gamepad') poll()
+  return (edge: GameReplayEdge) => {
+    const pressed = edge.type === 'press'
+    if (device === 'keyboard') {
+      if (pressed) input.press(edge.code)
+      else input.release(edge.code)
+      return
+    }
+    if (edge.code === 'KeyE') {
+      if (device === 'touch' && pressed) input.touchInteract()
+      else if (device === 'gamepad') button = pressed
+    } else {
+      axis = pressed ? edge.code === 'KeyA' ? -1 : 1 : 0
+      if (device === 'touch') input.setTouchMove(axis, 0)
+    }
+    if (device === 'gamepad') poll()
+  }
+}
+
+/** Play one authored Level path from controlled device events or an already
+ * captured logical stream. Presentation may complete multiple steps before
+ * the host sees the frame. The recorder takes every completed tick. */
+function playActionRecording(device: 'keyboard' | 'gamepad' | 'touch', captured?: {
+  readonly recording: GameActionRecordingV1; readonly presentationHz: number
+}) {
+  const source = valleySource()
+  const frames: GameActionTick[] = []
+  const consumed = new Set<string>()
+  const open = (levelId: string, spawnId?: string, health = 85) => {
+    const world = createGameLevelSession(source, levelId, { spawnId, health, consumed: Array.from(consumed) }, undefined, DEFAULT_GAME_INPUT_MAP)
+    world.setInputRecorder(frame => frames.push(frame))
+    if (captured) world.play()
+    return world
+  }
+  let active = open('courtyard'), dispatch = testDevice(device, active.input)
+  let edgeIndex = 0
+  const transitions: NonNullable<GameReplayTrace['transition']>[] = []
+  const events: GameReplayTrace['events'][number][] = []
+  const behaviorEvents: GameReplayTrace['behaviorEvents'][number][] = []
+  for (let presentation = 0; presentation < 1800 && frames.length < 600; presentation++) {
+    const next = frames.length + 1
+    while (!captured && recording[edgeIndex]?.tick === next) dispatch(recording[edgeIndex++])
+    const frame = captured ? active.advance(1000 / captured.presentationHz, () => captured.recording.ticks[frames.length]) : active.step()
+    events.push(...frame.events)
+    behaviorEvents.push(...frame.behaviorEvents)
+    if (frame.levelRequest) {
+      transitions.push(frame.levelRequest)
+      const { levelId, spawnId } = frame.levelRequest
+      active.consumedEntityIds.forEach(id => consumed.add(id))
+      active.stop()
+      active = open(levelId, spawnId, frame.health)
+      dispatch = testDevice(device, active.input)
+    }
+  }
+  expect(frames).toHaveLength(600)
+  const final = { tick: active.frame.tick, health: active.frame.health, actors: active.frame.actors }
+  active.stop()
+  return { frames, transitions, events, behaviorEvents, final }
+}
+
+it('replays 600 ticks with reference and packaged WASM, passing through the same west gate', async () => {
   const source = valleySource()
   const clone = structuredClone(source)
   const priorConsumed = new Set<string>()
-  const renderFree = () => replayGameTicks(createGameLevelSession(source, 'courtyard', { health: 85 }), 600, recording, (request, active) => {
+  const programs = new Map(source.behaviorGraphs?.map(graph => [graph.id, compileGameBehaviorProgram(graph)] as const))
+  const engine = await createWasmGameBehaviorEngine(await readFile('public/game/chorono-behavior.wasm'))
+  const renderFree = (execution?: GameBehaviorExecutable) => replayGameTicks(
+    createGameLevelSession(source, 'courtyard', { health: 85 }, execution), 600, recording, (request, active) => {
     active.consumedEntityIds.forEach(id => priorConsumed.add(id))
     expect(active.frame.actors.find(actor => actor.id === 'gateB')?.doorProgress).toBeUndefined()
     return createGameLevelSession(source, request.levelId, {
       spawnId: request.spawnId, health: active.frame.health, consumed: Array.from(priorConsumed),
-    })
+    }, execution)
   })
   const first = renderFree()
-  const second = renderFree()
+  const second = renderFree({ engine, programs })
   expect(first.trace).toEqual(second.trace)
+  expect(first.session.frame).toEqual(second.session.frame)
   expect(first.trace.flatMap(item => item.transition ? [item.transition] : [])).toEqual([
     { tick: 54, entityId: 'gateA', levelId: 'bridge', spawnId: 'west' },
   ])
@@ -86,4 +164,58 @@ it('replays 600 render-independent ticks, passing through only the west gate wit
   expect(restored.consumedEntityIds).toEqual(['pickup'])
   expect(restored.frame.actors.find(actor => actor.id === 'pickup')?.hidden).toBe(true)
   expect(restored.step().health).toBe(85)
+})
+
+it('plays authored physical codes through the pinned action map and keeps replay on fixed ticks', () => {
+  const source = valleySource()
+  const input = { ...DEFAULT_GAME_INPUT_MAP, keyboard: { 'move-left': ['KeyF'], pause: ['Escape'] } } as const
+  const edges = [
+    { tick: 1, code: 'KeyF', type: 'press' }, { tick: 2, code: 'KeyF', type: 'release' },
+    { tick: 2, code: 'Escape', type: 'press' },
+  ] as const
+  const authored = createGameLevelSession(source, 'bridge', {}, undefined, input)
+  const result = replayGameTicks(authored, 2, edges)
+  expect(result.session.frame).toMatchObject({ tick: 2, actors: [{ id: 'playerB', x: 60, y: 10 }] })
+  expect(result.session.input.takePause()).toBe(false)
+  expect(() => replayGameTicks(createGameLevelSession(source, 'bridge'), 2, edges)).toThrow('Invalid tick or action')
+})
+
+it('captures the same 600 gameplay ticks from keyboard, standard gamepad and touch and replays them at 30/60/120 Hz', async () => {
+  const keyboard = playActionRecording('keyboard')
+  expect(playActionRecording('gamepad')).toEqual(keyboard)
+  expect(playActionRecording('touch')).toEqual(keyboard)
+  expect(keyboard.frames).toHaveLength(600)
+  expect(keyboard.frames[53].tick).toBe(54)
+  expect(keyboard.frames[54].tick).toBe(1)
+  expect(keyboard.transitions).toEqual([{ tick: 54, entityId: 'gateA', levelId: 'bridge', spawnId: 'west' }])
+  expect(keyboard.final).toMatchObject({ tick: 546, health: 100, actors: [{ x: 40, y: 10 }] })
+  const recorded: GameActionRecordingV1 = JSON.parse(JSON.stringify({ version: 1, ticks: keyboard.frames }))
+  for (const presentationHz of [30, 60, 120]) {
+    expect(playActionRecording('keyboard', { recording: recorded, presentationHz })).toEqual(keyboard)
+  }
+
+  const source = valleySource()
+  const engine = await createWasmGameBehaviorEngine(await readFile('public/game/chorono-behavior.wasm'))
+  const programs = new Map(source.behaviorGraphs?.map(graph => [graph.id, compileGameBehaviorProgram(graph)] as const))
+  const executable = { engine, programs }
+  const result = replayGameTicks(createGameLevelSession(source, 'courtyard', { health: 85 }, executable), 600, recorded,
+    (transition, active) => createGameLevelSession(source, transition.levelId, {
+      spawnId: transition.spawnId, health: active.frame.health, consumed: active.consumedEntityIds,
+    }, executable))
+  expect(result.trace.flatMap(tick => tick.events)).toEqual(keyboard.events)
+  expect(result.trace.flatMap(tick => tick.behaviorEvents)).toEqual(keyboard.behaviorEvents)
+  expect(result.session.frame).toMatchObject(keyboard.final)
+  result.session.stop()
+})
+
+it('rejects invalid future action values before replay changes the world', () => {
+  const session: GameSession = createGameLevelSession(valleySource(), 'bridge')
+  const good = { tick: 1, clearGeneration: 0, sample: { x: 1, y: 0, interactions: 0 } }
+  const bad = { ...good, tick: 2, sample: { ...good.sample, y: 1 } }
+  expect(() => replayGameTicks(session, 2, { version: 1, ticks: [good, bad] })).toThrow('Invalid Game action tick')
+  expect(session.frame.tick).toBe(0)
+  const wrongLocalTick = { ...good, tick: 2 }
+  expect(() => session.step(wrongLocalTick)).toThrow('Expected Game action tick 1')
+  expect(session.frame.tick).toBe(0)
+  session.stop()
 })

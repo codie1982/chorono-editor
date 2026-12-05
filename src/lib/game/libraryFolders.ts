@@ -4,7 +4,7 @@ import type { GameProjectSourceV1 } from './types'
 /** Shared folder names for the project broker and the unsaved Game tree. */
 export const GAME_FOLDERS = gameFolders
 
-export type GameLibrarySourceKind = 'level' | 'definition' | 'composition' | 'model'
+export type GameLibrarySourceKind = 'level' | 'definition' | 'behavior' | 'composition' | 'model' | 'ui-screen' | 'setup-flow'
 
 /** Resolve the display label of an authored category or a user-owned folder. */
 export function gameLibraryFolderLabel(segment: string): string {
@@ -26,7 +26,7 @@ export function isGameLibraryFolder(value: unknown): value is string {
 export function assertGameLibraryFolders(folders: unknown): void {
   if (folders === undefined) return
   if (!folders || typeof folders !== 'object' || Array.isArray(folders)
-    || Object.entries(folders).some(([key, path]) => !/^(level|definition|composition|model)\/[A-Za-z0-9_-]{1,128}$/.test(key)
+    || Object.entries(folders).some(([key, path]) => !/^(level|definition|behavior|composition|model|ui-screen|setup-flow)\/[A-Za-z0-9_-]{1,128}$/.test(key)
       || !isGameLibraryFolder(path))) {
     throw new Error('Invalid Game library folder references.')
   }
@@ -38,7 +38,18 @@ export function withGameLibraryFolder(source: GameProjectSourceV1, kind: GameLib
   folder?: string): GameProjectSourceV1 {
   if (folder === undefined) return source
   if (!isGameLibraryFolder(folder)) throw new Error('Choose an editable Game folder.')
-  return { ...source, libraryFolders: { ...source.libraryFolders, [`${kind}/${id}`]: folder } }
+  const key = `${kind}/${id}`
+  if (source.libraryFolders?.[key] === folder) return source
+  return { ...source, libraryFolders: { ...source.libraryFolders, [key]: folder } }
+}
+
+/** Remove a deleted asset's folder link, preserving every other placement. */
+export function withoutGameLibraryFolder(source: GameProjectSourceV1, kind: GameLibrarySourceKind, id: string): GameProjectSourceV1 {
+  const key = `${kind}/${id}`
+  if (!source.libraryFolders?.[key]) return source
+  const libraryFolders = { ...source.libraryFolders }
+  delete libraryFolders[key]
+  return { ...source, libraryFolders }
 }
 
 /** Repoint placements beneath a renamed or moved native folder. The asset IDs

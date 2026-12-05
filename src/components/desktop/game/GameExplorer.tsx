@@ -1,11 +1,13 @@
 'use client'
 
-import { useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react'
+import { useRef, useState, type DragEvent, type KeyboardEvent } from 'react'
 import ContextMenu, { useContextMenu, type MenuItem } from '@/components/ui/ContextMenu'
 import { WelcomeIcon } from '@/components/welcome/WelcomeIcon'
-import type { Level, SceneEntity } from '@/lib/game/types'
+import type { GameDefinition, Level, SceneEntity } from '@/lib/game/types'
+import type { LayerSelection } from '@/lib/selection/layerSelection'
 import { ProjectSceneNameDialog } from '../ProjectSceneNameDialog'
 import { GAME_ENTITY_DRAG_TYPE, type GameEntityPreset } from './gameAuthoring'
+import { gameActorSelectionModifiers, type GameActorSelectionModifiers } from './gameInspection'
 import libraryStyles from './gameContentLibrary.module.css'
 import styles from './gameWorkspace.module.css'
 
@@ -16,7 +18,14 @@ const nameDialogKinds = { level: 'game-level', object: 'game-object' } as const
 interface GameExplorerProps {
   levels: readonly Level[]
   level: Level
+  games?: readonly GameDefinition[]
+  gameId?: string
+  onSelectGame?(id: string): void
+  rows: readonly { entity: SceneEntity; depth: number }[]
+  actorSelection: LayerSelection
   selected?: SceneEntity
+  cameraSelected: boolean
+  spawnSelectedId?: string
   locked: boolean
   hasPlayer: boolean
   playerId?: string
@@ -26,7 +35,9 @@ interface GameExplorerProps {
   onRename(target: RowTarget, name: string): string | undefined
   onCreateObject(name: string): string | undefined
   onSelectLevel(id: string): void
-  onSelect(id?: string): void
+  onSelect(id?: string, modifiers?: GameActorSelectionModifiers): void
+  onSelectCamera(): void
+  onSelectSpawn?(id: string): void
   onAdd(kind: GameEntityPreset): void
   onDuplicate(target: RowTarget): void
   onDelete(target: RowTarget): void
@@ -35,43 +46,19 @@ interface GameExplorerProps {
   onRedo(): void
 }
 
-/** Flatten the attachment forest for keyboard traversal while retaining its
- * visible hierarchy. A missing parent remains a visible, repairable row.
- */
-function placedRows(entities: readonly SceneEntity[]) {
-  const ids = new Set(entities.map(entity => entity.id))
-  const byParent = new Map<string | undefined, SceneEntity[]>()
-  for (const entity of entities) {
-    const parent = entity.parentId && ids.has(entity.parentId) ? entity.parentId : undefined
-    const siblings = byParent.get(parent) ?? []
-    siblings.push(entity)
-    byParent.set(parent, siblings)
-  }
-  const rows: Array<{ entity: SceneEntity; depth: number }> = [], visited = new Set<string>()
-  const append = (entity: SceneEntity, depth: number) => {
-    if (visited.has(entity.id)) return
-    visited.add(entity.id)
-    rows.push({ entity, depth })
-    for (const child of byParent.get(entity.id) ?? []) append(child, depth + 1)
-  }
-  for (const root of byParent.get(undefined) ?? []) append(root, 0)
-  for (const entity of entities) append(entity, 0)
-  return rows
-}
-
 /** Select named levels and source objects. Buttons, keyboard shortcuts and the
  * context menu use the same command callbacks when docked or detached.
  */
-export function GameExplorer({ levels, level, selected, locked, hasPlayer, playerId, canUndo, canRedo,
-  onCreateLevel, onRename, onCreateObject, onSelectLevel, onSelect,
+export function GameExplorer({ levels, level, games, gameId, onSelectGame, rows, actorSelection, selected, cameraSelected, spawnSelectedId, locked, hasPlayer, playerId, canUndo, canRedo,
+  onCreateLevel, onRename, onCreateObject, onSelectLevel, onSelect, onSelectCamera, onSelectSpawn,
   onAdd, onDuplicate, onDelete, onReparent, onUndo, onRedo }: GameExplorerProps) {
-  const rows = useMemo(() => placedRows(level.entities), [level.entities])
   const [nameAction, setNameAction] = useState<NameAction>()
   const [target, setTarget] = useState<RowTarget>()
   const returnFocus = useRef<HTMLButtonElement | null>(null)
   const menu = useContextMenu()
   const activeLevel: RowTarget = { kind: 'level', id: level.id, name: level.name }
-  const activeObject: RowTarget | undefined = selected && { kind: 'object', id: selected.id, name: selected.name }
+  const activeObject: RowTarget | undefined = actorSelection.selectedIds.size === 1 && selected
+    ? { kind: 'object', id: selected.id, name: selected.name } : undefined
   const noDuplicate = (item: RowTarget) => item.kind === 'object' && item.id === playerId
   const rename = (item: RowTarget) => setNameAction(item)
   const closeMenu = () => { menu.close(); returnFocus.current?.focus({ preventScroll: true }) }
@@ -79,10 +66,16 @@ export function GameExplorer({ levels, level, selected, locked, hasPlayer, playe
   /** Dispatch the row's edit command without depending on a previous selection. */
   const rowKey = (event: KeyboardEvent<HTMLButtonElement>, item: RowTarget) => {
     const key = event.key
+    const modifiers = gameActorSelectionModifiers(event)
     if (key === 'ArrowDown' || key === 'ArrowUp') {
       const list = event.currentTarget.closest('ul')
-      const controls = Array.from(list?.querySelectorAll<HTMLButtonElement>('button') ?? [])
-      controls[controls.indexOf(event.currentTarget) + (key === 'ArrowDown' ? 1 : -1)]?.focus()
+      const range = modifiers.range && item.kind === 'object'
+      const controls = Array.from(list?.querySelectorAll<HTMLButtonElement>(range ? '[data-game-actor-row]' : 'button') ?? [])
+      const next = controls[controls.indexOf(event.currentTarget) + (key === 'ArrowDown' ? 1 : -1)]
+      next?.focus()
+      if (range && next?.dataset.gameActorRow) onSelect(next.dataset.gameActorRow, { ...modifiers, keyboardAnchor: item.id })
+    } else if (item.kind === 'object' && (key === 'Enter' || key === ' ') && (modifiers.range || modifiers.additive)) {
+      onSelect(item.id, modifiers)
     } else if (key === 'F2') rename(item)
     else if (key === 'Delete') onDelete(item)
     else if ((event.metaKey || event.ctrlKey) && key.toLowerCase() === 'd') {
@@ -134,6 +127,12 @@ export function GameExplorer({ levels, level, selected, locked, hasPlayer, playe
       <details className={libraryStyles.section} aria-label="Levels" open>
         <summary><WelcomeIcon name="chevron" size={13} />Levels</summary>
         <div className={`${styles.explorerGroup} ${libraryStyles.groupBody}`}>
+          {games && games.length > 1 && onSelectGame && <label className={styles.explorerGame}>
+            <span>Game</span>
+            <select value={gameId} disabled={locked} onChange={event => onSelectGame(event.target.value)}>
+              {games.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+            </select>
+          </label>}
           <div className={styles.groupActions}>
             <button type="button" className="desktop-project-button" aria-label="Create level" title="Create level"
               disabled={locked} onClick={() => setNameAction({ kind: 'level', name: `Level ${levels.length + 1}` })}>Create level</button>
@@ -163,16 +162,26 @@ export function GameExplorer({ levels, level, selected, locked, hasPlayer, playe
             <button type="button" className="desktop-project-button" disabled={locked} onClick={() => onAdd('wall')}>Add wall</button>
             <button type="button" className="desktop-project-button" disabled={locked} onClick={() => onAdd('sensor')}>Add sensor</button>
           </div>
-          <button type="button" className={styles.row} aria-pressed={!selected} disabled={locked}
+          <button type="button" className={styles.row} aria-pressed={!selected && !cameraSelected && !spawnSelectedId} disabled={locked}
             onClick={() => onSelect()} onDragOver={allowObjectDrop} onDrop={event => dropObject(event)}>
             <WelcomeIcon name="layers" size={14} /><span>Level properties</span>
           </button>
           <ul className={styles.list}>
+            {level.camera2d && <li><button type="button" className={styles.row} aria-pressed={cameraSelected} disabled={locked}
+              onClick={onSelectCamera}><WelcomeIcon name="viewport" size={14} /><span>{level.camera2d.name}</span></button></li>}
+            {onSelectSpawn && level.spawns.map(spawn => <li key={`spawn/${spawn.id}`}>
+              <button type="button" className={styles.row} aria-label={`Spawn ${spawn.name}`} title={`Spawn · ${spawn.name}`}
+                aria-pressed={spawnSelectedId === spawn.id} data-game-spawn-row={spawn.id} disabled={locked} onClick={() => onSelectSpawn(spawn.id)}>
+                <WelcomeIcon name="record" size={14} /><span>{spawn.name}</span>
+              </button>
+            </li>)}
             {rows.map(({ entity, depth }) => {
               const row: RowTarget = { ...entity, kind: 'object' }
-              return <li key={entity.id}><button type="button" aria-pressed={entity.id === selected?.id} title={entity.name}
+              return <li key={entity.id}><button type="button" aria-pressed={actorSelection.selectedIds.has(entity.id)} title={entity.name}
+                data-game-actor-row={entity.id} data-primary={entity.id === actorSelection.primaryId} aria-current={entity.id === actorSelection.primaryId || undefined}
                 className={styles.row} style={{ paddingInlineStart: 6 + Math.min(depth, 8) * 10 }}
-                disabled={locked} draggable={!locked} onClick={() => onSelect(entity.id)} onKeyDown={event => rowKey(event, row)}
+                disabled={locked} draggable={!locked} onClick={event => onSelect(entity.id, gameActorSelectionModifiers(event))}
+                onKeyDown={event => rowKey(event, row)}
                 onContextMenu={event => openMenu(event, row)} onDragStart={event => {
                   event.dataTransfer.effectAllowed = 'move'
                   event.dataTransfer.setData(GAME_ENTITY_DRAG_TYPE, `${level.id}/${entity.id}`)

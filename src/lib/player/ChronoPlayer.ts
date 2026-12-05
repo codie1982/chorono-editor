@@ -1,3 +1,4 @@
+import type { RigGoalOverrides } from '../rig2d/frame'
 // ── ChronoPlayer ──────────────────────────────────────────────────────────────
 //
 // Framework-free runtime player. The React-free port of useInteractiveRuntime +
@@ -229,7 +230,7 @@ export class ChronoPlayer {
   //
   // Pure enough to call from Node tests with an explicit time. Returns the
   // evaluated frame and renders it through the adapter when one is attached.
-  tick(globalTimeMs: number): FrameResult {
+  tick(globalTimeMs: number, rigGoalOverrides?: RigGoalOverrides): FrameResult {
     const scene = this._scene
     const paramValues = buildParamValues(scene.parameters, this._paramOverrides)
     const wallMs = this.now()
@@ -264,7 +265,7 @@ export class ChronoPlayer {
       baseOverrides = evaluateTimelines(scene.timelines, globalTimeMs, externalTime)
     }
 
-    const driverFrame = evaluateSceneFrame(scene, globalTimeMs, { baseOverrides, paramValues, externalTime, timelineWeights })
+    const driverFrame = evaluateSceneFrame(scene, globalTimeMs, { baseOverrides, paramValues, externalTime, timelineWeights, rigGoalOverrides })
     const overrides = driverFrame.overrides
 
     const activeTimelineId = smActiveTimelineId

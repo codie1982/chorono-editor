@@ -187,8 +187,9 @@ import styles from './ItemDetailWorkspace.module.css'
  * feed inspection/rendering; edits go through validated native key commands.
  * Imported GLB skeleton/animation data remains outside this numeric clip editor.
  */
-export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, projectKey, onApplied }: {
+export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, projectKey, onApplied, initialModelSelection }: {
   session: ItemDetailSession; editor: EditorStateReturn; timeMs: number; onClose(): void; desktop?: boolean; projectKey?: string; onApplied?(image: string | undefined): void
+  initialModelSelection?: { instanceId: string; nodeId?: string }
 }) {
   const content = session.animation!
   const draft = useEditorState(content.initial, undefined, DRAFT_HISTORY)
@@ -220,7 +221,9 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
   } : undefined
   const simulationAvailable = !!desktop && !!session.projectModel
   const model = useModelClipEditor(content, draft, simulationAvailable && workspace === 'simulation')
-  const [selected, setSelected] = useState(() => createLayerSelection([])), [isolatedKeys, setIsolatedKeys] = useState<readonly string[] | undefined>()
+  const [selected, setSelected] = useState(() => createLayerSelection(initialModelSelection?.nodeId
+    ? [modelSelectionKey({ instanceId: initialModelSelection.instanceId, nodeId: initialModelSelection.nodeId })] : []))
+  const [isolatedKeys, setIsolatedKeys] = useState<readonly string[] | undefined>()
   const [menu, setMenu] = useState<({ x: number; y: number; anchor?: HTMLElement; actions?: ModelViewportContextActions } & (
     | { kind: 'scene'; keys: readonly string[]; target?: ModelSelection; visibility?: ModelTreeVisibility; rename?: { id: string; name: string } }
     | { kind: 'mesh'; objectId: string }
@@ -308,6 +311,16 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
   const assets = useAssetCache(demanded)
   const simulation = useModelSimulation(model, simulationAvailable, workspace === 'simulation')
   const lookup = useMemo(() => Object.assign(modelResourceLookup(assets), { simulationFrames: simulation.frames }), [assets, simulation.frames])
+  const initialInstance = useRef(initialModelSelection?.nodeId ? undefined : initialModelSelection?.instanceId)
+  useEffect(() => {
+    const instanceId = initialInstance.current
+    if (!instanceId) return
+    const resource = lookup(data.content?.instances[instanceId]?.assetId ?? data.assetId)
+    if (!resource) return
+    initialInstance.current = undefined
+    const node = resource.inventory?.nodes[0]
+    if (node) setSelected(selection => selection.primaryId ? selection : createLayerSelection([modelSelectionKey({ instanceId, nodeId: node.id })]))
+  }, [data, lookup])
   const primary = lookup(data.assetId)
   const selectedResource = selection ? lookup(data.content?.instances[selection.instanceId]?.assetId ?? data.assetId) : primary
   const selectedNativeMesh = selection?.instanceId === PRIMITIVE_SELECTION_INSTANCE

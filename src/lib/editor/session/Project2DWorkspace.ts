@@ -1,4 +1,5 @@
-import type { ChronoScene } from '../../types'
+import type { Asset, ChronoScene } from '../../types'
+import { imageDocumentAssetIds } from '../../asset/imageDocument/validation'
 import { emptyScene, newTimeline } from '../../defaults'
 import { projectModelGroupAssets } from '../../model3d/source/projectModelScenes'
 import { prepareHistory } from '../history/HistoryGraph'
@@ -13,6 +14,8 @@ export interface Project2DPlayhead {
 export interface Project2DScene {
   readonly id: string
   readonly playhead?: Project2DPlayhead
+  /** Display provenance for a composition imported from a scene file. */
+  readonly externalFileName?: string
   /** Only the active entry borrows the editor's live history. */
   readonly history?: SceneHistory
 }
@@ -24,6 +27,28 @@ export interface Project2DWorkspace {
 
 export const INITIAL_2D_SCENE_ID = 'main'
 export const MAX_PROJECT_2D_SCENES = 64
+
+/** Resolve explicitly refreshed files against the active project's asset
+ * records. Existing local edits to other asset IDs keep their own owners. A
+ * normal Undo of a refresh can supply the previous revision of a known ID. */
+export function withProjectReimportedAssets(scene: ChronoScene, projectAssets: readonly Asset[]): ChronoScene {
+  if (scene.assets === projectAssets) return scene
+  const active = new Map(projectAssets.map(asset => [asset.id, asset]))
+  const assets = scene.assets.map(asset => {
+    const next = active.get(asset.id)
+    return next?.type === asset.type && (next.metadata?.reimported || asset.metadata?.reimported) ? next : asset
+  })
+  if (!assets.some((asset, index) => asset !== scene.assets[index])) return scene
+  const ids = new Set(assets.map(asset => asset.id))
+  for (const asset of assets) {
+    if (!asset.metadata?.reimported || !asset.editableImage) continue
+    for (const id of imageDocumentAssetIds(asset.editableImage)) {
+      const dependency = active.get(id)
+      if (dependency && !ids.has(id)) { assets.push(dependency); ids.add(id) }
+    }
+  }
+  return { ...scene, assets }
+}
 
 /** Existing single-scene projects receive a stable first entry within their own
  * project. Listing reads each scene’s live name and composition dimensions in pixels. */
@@ -117,11 +142,13 @@ export function activateProject2DScene(history: HistoryState, id: string,
     }
     return { ...scene, assets, ...(modelsChanged ? { projectModelScenes: active.projectModelScenes } : {}) }
   }
-  const { workspace2D: _, ...outgoing } = history
+  const { present, past, future } = history
+  const outgoing = { present, past, future }
   const scenes = entries.map(entry => entry.id === activeId ? { ...entry, history: outgoing }
-    : entry.id === id ? { id, playhead: entry.playhead } : entry)
+    : entry.id === id ? { ...entry, history: undefined } : entry)
   if (name !== undefined) scenes.push({ id })
-  return { present: reconcile(target.present), past: target.past.map(reconcile), future: target.future.map(reconcile),
+  return { present: withProjectReimportedAssets(reconcile(target.present), active.assets),
+    past: target.past.map(reconcile), future: target.future.map(reconcile),
     ...(history.gameWorkspace ? { gameWorkspace: history.gameWorkspace } : {}),
     workspace2D: { activeId: id, scenes } }
 }

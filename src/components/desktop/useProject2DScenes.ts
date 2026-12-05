@@ -29,10 +29,14 @@ export function useProject2DScenes(editor: EditorStateReturn, canManage: boolean
       while (names.has(`2d scene ${number}`)) number++
       setDialog({ name: `2D Scene ${number}`, document: editor.getDocumentSignal(), onCreated })
     },
-    open(id: string) {
-      if (!canEdit()) return
-      try { onOpen(activateProject2DScene(editor.getCommittedHistory(), id, { playhead: readPlayhead() })) }
-      catch (error) { toast.error('Could not open 2D scene', { detail: (error as Error).message }) }
+    /** Return admission so a caller can open a source-local panel after the scene. */
+    open(id: string): boolean {
+      if (!canEdit()) return false
+      try { onOpen(activateProject2DScene(editor.getCommittedHistory(), id, { playhead: readPlayhead() })); return true }
+      catch (error) {
+        toast.error('Could not open 2D scene', { detail: (error as Error).message })
+        return false
+      }
     },
     rename(id: string) {
       const scene = scenes.find(item => item.id === id)

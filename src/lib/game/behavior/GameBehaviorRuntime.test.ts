@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest'
+import { readFile } from 'node:fs/promises'
 import type { GameComponent, Level, SceneEntity } from '../types'
 import { GameSession } from '../runtime'
+import { GameBehaviorDebugger } from './debugger'
 import { GameBehaviorRuntime } from './GameBehaviorRuntime'
+import { gameBehaviorReferenceEngine } from './engine'
+import { createWasmGameBehaviorEngine } from './wasm/engine'
 import { compileGameBehaviors, createValleyBehaviorGraphs, type GameBehaviorGraph } from '.'
 
 const trigger = { id: 'sensor', type: 'trigger2d', width: 1, height: 10, priority: 0 } as const
@@ -140,5 +144,62 @@ describe('Game behavior runtime', () => {
     const session = new GameSession(source, { graphs: [graph], bindings })
     session.input.pressInteract()
     expect(session.step().behaviorEvents).toMatchObject([{ kind: 'fault', graphId: 'test', nodeId: 'collider' }])
+  })
+
+  it.each(['reference', 'WASM'] as const)('commits only the first successful Pause Game request in dispatch order (%s)', async engineKind => {
+    const graph: GameBehaviorGraph = {
+      id: 'pause-on-entry', name: 'Pause on entry', version: 2, entries: { enter: 'branch' },
+      nodes: [
+        { id: 'branch', type: 'branchCondition', mode: 'true', ifTrue: 'pause' },
+        { id: 'pause', type: 'pauseGame', next: 'collider' },
+        { id: 'collider', type: 'setCollider', enabled: false, next: 'cue' },
+        { id: 'cue', type: 'hint', text: 'Invocation finished.' },
+      ],
+      dataNodes: [{ id: 'condition', type: 'booleanConstant', value: true }],
+      dataLinks: [{ from: { nodeId: 'condition', pinId: 'result' }, to: { nodeId: 'branch', pinId: 'condition' } }],
+    }
+    const actorIds = ['faulted', 'first', 'second']
+    const source = level(...actorIds.map(id => entity(id, 5, [trigger])))
+    const bindings = actorIds.map(entityId => ({ entityId, graphId: graph.id }))
+    const enter = (targetId: string) => ({ type: 'enter' as const, tick: 1, actorId: 'player', targetId })
+    const request = { action: 'pause', tick: 1, entityId: 'first', graphId: graph.id, nodeId: 'pause' }
+    const engine = engineKind === 'reference' ? gameBehaviorReferenceEngine
+      : await createWasmGameBehaviorEngine(await readFile('public/game/chorono-behavior.wasm'))
+    const runtime = new GameBehaviorRuntime(source, { graphs: [graph], bindings }, { engine })
+    const reject = (entityId: string) => entityId === 'faulted' ? 'Collider change was rejected.' : undefined
+    const debug = new GameBehaviorDebugger()
+    debug.configure({ trace: true, breakpoints: [] })
+    expect(runtime.tick(1, actorIds.map(enter), new Set(), reject, debug)).toEqual([
+      { kind: 'fault', tick: 1, entityId: 'faulted', graphId: graph.id, nodeId: 'collider', message: 'Collider change was rejected.' },
+      { kind: 'flowRequest', ...request },
+      { kind: 'hint', tick: 1, entityId: 'first', text: 'Invocation finished.' },
+      { kind: 'hint', tick: 1, entityId: 'second', text: 'Invocation finished.' },
+    ])
+    expect(debug.snapshot().rows.filter(row => row.nodeId === 'pause').map(row => [row.entityId, row.outcome]))
+      .toEqual([['faulted', 'discarded'], ['first', 'committed'], ['second', 'committed']])
+    expect(runtime.flowRequest).toEqual(request)
+    expect(runtime.takeFlowRequest()).toEqual(request)
+    expect(runtime.takeFlowRequest()).toBeUndefined()
+  })
+
+  it('bounds instructions across invocations and drops the effects of an incomplete invocation in both engines', async () => {
+    const graph: GameBehaviorGraph = {
+      id: 'guarded', name: 'Guarded', version: 1, entries: { enter: 'n000' },
+      nodes: Array.from({ length: 100 }, (_, i) => ({ id: `n${String(i).padStart(3, '0')}`, type: 'hint', text: String(i),
+        next: i < 99 ? `n${String(i + 1).padStart(3, '0')}` : undefined })),
+    }
+    const source = level(entity('sensor', 5, [trigger]))
+    const configuration = { graphs: [graph], bindings: [{ entityId: 'sensor', graphId: graph.id }] }
+    const enter = { type: 'enter', tick: 1, actorId: 'player', targetId: 'sensor' } as const
+    const wasm = await createWasmGameBehaviorEngine(await readFile('public/game/chorono-behavior.wasm'))
+    for (const engine of [gameBehaviorReferenceEngine, wasm]) {
+      const runtime = new GameBehaviorRuntime(source, configuration, { engine })
+      const events = runtime.tick(1, Array(42).fill(enter), new Set(), () => undefined)
+      expect(events.filter(event => event.kind === 'hint')).toHaveLength(4000)
+      expect(events.filter(event => event.kind === 'fault')).toEqual([{
+        kind: 'fault', tick: 1, entityId: 'sensor', graphId: 'guarded', nodeId: 'n096', message: 'Game behavior instruction budget exceeded.',
+      }])
+      expect(runtime.tick(2, [{ ...enter, tick: 2 }], new Set(), () => undefined)).toHaveLength(100)
+    }
   })
 })

@@ -1,16 +1,27 @@
-import type { GameProjectSourceV1 } from '@/lib/game/types'
+import type { GameModelLink, GameProjectSourceV1 } from '@/lib/game/types'
+import { gameModelKey } from '@/lib/game/model/gameModelLink'
+import { gameModelParts } from '@/lib/game/model/gameModelSources'
 import { GAME_FOLDERS, gameLibraryFolderLabel, isGameLibraryFolder } from '@/lib/game/libraryFolders'
+import { GAME_UI_SCREEN_ROLES } from '@/lib/game/ui-screen'
 import type { Asset, ChronoScene } from '@/lib/types'
 import type { ProjectFile } from '../desktopProjects'
 import { nativeRasterPreviewMime, type NativeRasterPreviewMime } from '../nativeRasterPreview'
 import { projectTreeRows, type ProjectTreeRow } from '../projectTreeRows'
 import { viewportPreviewPaths } from '../viewportPreviews'
+import type { GameCompositionOption } from './gameAuthoring'
+import { gameLayerOptions } from '@/lib/game/gameLayerSource'
+import { gameVisualLinkKey, type GameVisualLinkUse } from '@/lib/game/gameVisualLinks'
+import { GAME_SETUP_FLOW_FOLDER } from '@/lib/game/parameters/setupFlowAuthoring'
 
 export const GAME_DEFINITION_DRAG_TYPE = 'application/x-chorono-game-definition'
+export const GAME_BEHAVIOR_DEFAULT_FOLDER = 'game/scripts'
+export const GAME_UI_SCREEN_DEFAULT_FOLDER = 'game/ui'
+const GAME_ANIMATION_FOLDER = GAME_BEHAVIOR_DEFAULT_FOLDER + '/animation'
 
 export const GAME_LIBRARY_KIND = {
   folder: 'Folder', level: 'Level', definition: 'Object definition', composition: '2D composition',
-  model: '3D scene', asset: 'Asset', file: 'File',
+  behavior: 'Behavior Graph', animation: 'Animation Controller', 'ui-screen': 'UI Screen', 'setup-flow': 'Setup Flow',
+  model: '3D scene', 'model-part': '3D model', 'motion-layer': '2D Motion layer', asset: 'Asset', file: 'File', 'missing-source': 'Missing source',
 } as const
 
 export const GAME_LIBRARY_ASSET_TYPES: Record<Asset['type'], string> = {
@@ -29,6 +40,10 @@ export interface GameLibraryItem {
   kind: GameLibraryKind
   folder: string
   sourceId?: string
+  compositionId?: string
+  sourceLabel?: string
+  model?: GameModelLink
+  missingSource?: GameVisualLinkUse
   path?: string
   file?: ProjectFile
   asset?: Asset
@@ -42,6 +57,7 @@ export interface GameLibraryFolder {
   name: string
   parent?: string
   file?: ProjectFile
+  sourceOnly?: boolean
 }
 
 export interface GameLibraryCatalog {
@@ -53,14 +69,22 @@ export interface GameLibrarySource {
   source?: GameProjectSourceV1
   scene: Pick<ChronoScene, 'projectModelScenes' | 'assets'>
   tree: ProjectFile[]
-  compositions: readonly { id: string; name: string }[]
+  compositions: readonly GameCompositionOption[]
   previews?: ReadonlyMap<string, string>
+  animationSources?: ReadonlyMap<string, Pick<ChronoScene, 'composition' | 'stateMachines'>>
+  missingSources?: readonly GameVisualLinkUse[]
+}
+
+/** State Machine IDs are scoped to their 2D source. Keep the tuple unambiguous
+ * for selection, favorites and focus even when names or IDs repeat. */
+export function gameAnimationLibraryItemId(compositionId: string, machineId: string): string {
+  return 'animation/' + JSON.stringify([compositionId, machineId])
 }
 
 /** Project the existing 2D/3D asset tree and authored Game records into one
  * browse view. The live project owns the sources and files. Links and previews
  * stay keyed by source ID across renames and placement in a different level. */
-export function makeGameLibraryCatalog({ source, scene, tree, compositions, previews }: GameLibrarySource): GameLibraryCatalog {
+export function makeGameLibraryCatalog({ source, scene, tree, compositions, previews, animationSources, missingSources }: GameLibrarySource): GameLibraryCatalog {
   const folders = new Map<string, GameLibraryFolder>()
   const contents = new Map<string, GameLibraryItem[]>()
   const saved2D = viewportPreviewPaths(tree, '2d')
@@ -74,9 +98,9 @@ export function makeGameLibraryCatalog({ source, scene, tree, compositions, prev
   }
 
   /** Register a searchable folder and its navigation card. */
-  const addFolder = (id: string, name: string, parent?: string, file?: ProjectFile) => {
+  const addFolder = (id: string, name: string, parent?: string, file?: ProjectFile, sourceOnly = false) => {
     if (folders.has(id)) return
-    folders.set(id, { id, name, parent, file })
+    folders.set(id, { id, name, parent, file, ...(sourceOnly ? { sourceOnly: true } : {}) })
     if (parent) add({ id: 'folder/' + id, name, kind: 'folder', folder: parent, sourceId: id, path: file?.path })
   }
 
@@ -93,7 +117,10 @@ export function makeGameLibraryCatalog({ source, scene, tree, compositions, prev
     if (row.sceneFile) return
     if (row.sceneId && !row.group) {
       const kind = row.scene2D ? 'composition' : 'model'
+      const emitters = row.scene2D ? compositions.find(source => source.id === row.sceneId)?.emitters?.length : undefined
       add({ id: kind + '/' + row.sceneId, name: row.name, kind, folder, sourceId: row.sceneId,
+        ...(kind === 'model' && { model: { sceneId: row.sceneId } }),
+        ...(emitters && { sourceLabel: emitters === 1 ? 'Particle Emitter' : `${emitters} Particle Emitters` }),
         path: row.sceneSource?.path, preview: previews?.get((row.scene2D ? '2d:' : '3d:') + row.sceneId),
         previewPath: (row.scene2D ? saved2D : saved3D).get(row.sceneId) })
     } else if (row.asset) {
@@ -110,6 +137,15 @@ export function makeGameLibraryCatalog({ source, scene, tree, compositions, prev
 
   const nativeGame = tree.find(file => file.path === 'game')
   addFolder('game', 'Game', undefined, nativeGame)
+  if (missingSources?.length) {
+    addFolder('missing-sources', 'Missing Sources', 'game', undefined, true)
+    for (const source of missingSources) add({
+      id: 'missing/' + gameVisualLinkKey(source.link), kind: 'missing-source', folder: 'missing-sources',
+      name: source.name, sourceLabel: source.link.kind === 'sprite' ? 'Texture'
+        : source.link.kind === 'model' ? '3D model' : '2D Motion',
+      missingSource: source,
+    })
+  }
   /** Read Game folders from the host tree and fill missing standard nodes in
    * portable documents, before adding source-owned asset cards. */
   const gameRow = (file: ProjectFile, parent: string) => {
@@ -129,6 +165,31 @@ export function makeGameLibraryCatalog({ source, scene, tree, compositions, prev
   const assets = projectTreeRows(scene, tree, compositions.map(item => ({ ...item, active: false }))).find(row => row.key === 'assets')
   addFolder('assets', 'Assets', undefined, assets?.file)
   for (const child of assets?.children ?? []) sharedRow(child, 'assets')
+
+  addFolder('3d-modeling', '3D Modeling', undefined, undefined, true)
+  for (const owner of scene.projectModelScenes ?? []) {
+    const folder = `3d-modeling/${owner.id}`
+    addFolder(folder, owner.name, '3d-modeling', undefined, true)
+    const preview = previews?.get('3d:' + owner.id)
+    const previewPath = saved3D.get(owner.id)
+    add({ id: 'model/' + owner.id, kind: 'model', folder, name: owner.name, sourceId: owner.id,
+      model: { sceneId: owner.id }, preview, previewPath })
+    for (const { link, name } of gameModelParts(owner, scene.assets)) {
+      add({ id: 'model-part/' + gameModelKey(link), kind: 'model-part', folder, name, sourceId: link.part.id,
+        model: link, sourceLabel: owner.name })
+    }
+  }
+
+  addFolder('2d-motion', '2D Motion', undefined, undefined, true)
+  for (const composition of compositions) {
+    if (!composition.source) continue
+    const folder = `2d-motion/${composition.id}`
+    addFolder(folder, composition.name, '2d-motion', undefined, true)
+    for (const layer of gameLayerOptions(composition.source)) {
+      add({ id: `motion-layer/${composition.id}/${layer.id}`, kind: 'motion-layer', folder, name: layer.name,
+        compositionId: composition.id, sourceId: layer.id, sourceLabel: layer.type === 'group' ? 'Group' : composition.name })
+    }
+  }
 
   /** Resolve the authored folder link independently from the source ID. Missing
    * saved folders stay browsable as virtual folders in a portable project. */
@@ -150,16 +211,39 @@ export function makeGameLibraryCatalog({ source, scene, tree, compositions, prev
   }
   for (const definition of source?.definitions ?? []) {
     const id = 'definition/' + definition.id
-    const sourceId = definition.components.find(component => component.type === 'visual2d')?.compositionId
+    const visual = definition.components.find(component => component.type === 'visual2d')
+    const sourceId = visual?.compositionId
     add({ id, name: definition.name, kind: 'definition', folder: linkedFolder(id, 'game/game-objects'),
-      sourceId: definition.id, preview: sourceId ? previews?.get('2d:' + sourceId) : undefined,
-      previewPath: sourceId ? saved2D.get(sourceId) : undefined })
+      sourceId: definition.id, ...(visual?.sourceLayerId && { sourceLabel: 'Linked 2D Motion layer' }),
+      preview: sourceId && !visual?.sourceLayerId ? previews?.get('2d:' + sourceId) : undefined,
+      previewPath: sourceId && !visual?.sourceLayerId ? saved2D.get(sourceId) : undefined })
+  }
+  for (const graph of source?.behaviorGraphs ?? []) {
+    const id = 'behavior/' + graph.id
+    add({ id, name: graph.name, kind: 'behavior', folder: linkedFolder(id, GAME_BEHAVIOR_DEFAULT_FOLDER), sourceId: graph.id,
+      ...(graph.code && { sourceLabel: 'Code Component · TypeScript' }) })
+  }
+  for (const flow of source?.setupFlows ?? []) {
+    const id = 'setup-flow/' + flow.id
+    add({ id, name: flow.name, kind: 'setup-flow', folder: linkedFolder(id, GAME_SETUP_FLOW_FOLDER), sourceId: flow.id })
+  }
+  for (const screen of source?.uiScreens ?? []) {
+    const id = 'ui-screen/' + screen.id
+    add({ id, name: screen.name, kind: 'ui-screen', folder: linkedFolder(id, GAME_UI_SCREEN_DEFAULT_FOLDER),
+      sourceId: screen.id, sourceLabel: GAME_UI_SCREEN_ROLES[screen.role] })
   }
   for (const item of Array.from(contents.values()).flat()) {
     if (item.kind !== 'composition' && item.kind !== 'model') continue
     const folder = linkedFolder(item.id, item.folder)
     if (folder !== item.folder) add({ ...item, folder })
   }
+  animationSources?.forEach(({ composition, stateMachines }, compositionId) => {
+    for (const machine of stateMachines ?? []) {
+      addFolder(GAME_ANIMATION_FOLDER, 'Animation', GAME_BEHAVIOR_DEFAULT_FOLDER, undefined, true)
+      add({ id: gameAnimationLibraryItemId(compositionId, machine.id), name: machine.name, kind: 'animation',
+        folder: GAME_ANIMATION_FOLDER, sourceId: machine.id, compositionId, sourceLabel: composition.id })
+    }
+  })
 
   return { folders, contents }
 }
@@ -208,6 +292,7 @@ export function filterGameLibrary(catalog: GameLibraryCatalog, folder: string, f
       if (filter.type !== 'all' && item.kind !== filter.type && `media/${getLibraryAssetType(item)}` !== filter.type) continue
       if (query) {
         const candidates = [item.name]
+        if (item.sourceLabel) candidates.push(item.sourceLabel)
         if (filter.searchPaths) candidates.push(item.path ?? item.folder, gameLibraryBreadcrumbs(catalog, item.folder).map(node => node.name).join('/'))
         if (filter.searchTypes) candidates.push(gameLibraryItemType(item))
         if (!candidates.some(value => value.toLocaleLowerCase().includes(query))) continue

@@ -44,6 +44,8 @@ export interface SMRuntimeEvent {
   to?: string
   /** transitionFired — the triggering event, or null for guard-only. */
   event?: string | null
+  /** Stable ID of the edge selected from competing transitions. */
+  transitionId?: string
   /** blendStarted — the cross-fading timelines + duration. */
   fromTimelineId?: string
   toTimelineId?: string
@@ -152,7 +154,7 @@ export class StateMachineRuntime {
         durationMs: this.blend.durationMs,
       })
     }
-    this.onEvent?.({ type: 'transitionFired', from, to: t.to, event })
+    this.onEvent?.({ type: 'transitionFired', from, to: t.to, event, transitionId: t.id })
     this.onEvent?.({ type: 'stateChanged', from, to: t.to })
     return actions
   }

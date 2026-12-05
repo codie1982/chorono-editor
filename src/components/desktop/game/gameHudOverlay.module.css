@@ -1,0 +1,22 @@
+.panel {
+  position: absolute;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+}
+.artwork, .frame { position: absolute; inset: 0; }
+.frame { box-sizing: border-box; }
+.readout {
+  position: absolute;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  line-height: 1;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.readout span { overflow: hidden; text-overflow: ellipsis; }
+.readout strong { overflow: hidden; font-weight: inherit; }
+.track { position: absolute; overflow: hidden; }
+.track div { height: 100%; }

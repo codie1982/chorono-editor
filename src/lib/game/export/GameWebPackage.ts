@@ -5,12 +5,24 @@ import { downloadOutput, editorOutputResources, outputJson } from '../../export/
 import { embedAssetSourcesInScope, portableSceneInScope } from '../../export/portable/PortableSceneOutput'
 import { ZipWriter } from '../../export/sequence/ZipWriter'
 import { assertPlaybackCompatibility } from '../../player/PlaybackCompatibility'
+import { compileGameBehaviorProgram } from '../behavior/compiler'
+import { gameBehaviorReferenceEngine, type GameBehaviorExecutable } from '../behavior/engine'
+import { GAME_BEHAVIOR_PROGRAM_VERSION, GAME_BEHAVIOR_REGISTRY_VERSION, gameBehaviorReachableInstructions } from '../behavior/program'
+import { GAME_BEHAVIOR_WASM_FILE, GAME_BEHAVIOR_WASM_INTEGRITY, GAME_BEHAVIOR_WASM_MAX_BYTES, GAME_BEHAVIOR_WASM_URL } from '../behavior/wasm/artifact'
+import { GAME_BEHAVIOR_WASM_ABI } from '../behavior/wasm/engine'
 import { assertGameProject } from '../validation'
+import { describeGameHudIssue } from '../hud/describeGameHudIssue'
 import { describeLevelIssues, resolveLevelEntities } from '../project'
-import { createGameLevelSession } from '../runtime/createGameLevelSession'
+import { createGameHandPoseSampler } from '../render/GameHandPoseSampler'
+import { gameUiScreenCanvasPixels } from '../render/GameUiScreenPainter'
+import { assertGameWorldVisualBudget, gameVisualCanvasPixels } from '../render/gameVisualBudget'
+import { createGameActorAnimator } from '../animation/GameActorAnimator'
+import { createGameLevelEntrySession, createGameLevelSession } from '../runtime'
 import { resolveGameLaunch } from '../setup/gameLaunch'
+import { gameSettingsFor, withoutLegacyGameEditorStartup } from '../setup/gameSettings'
 import type { GameProjectSourceV1, Level } from '../types'
-import { GAME_PACKAGE_BYTES, GAME_PLAYER_VERSION, type GamePackageContent, type GamePackageManifest } from './packageFormat'
+import { resolveGameHudForRun, resolveGamePauseScreenForRun } from '../ui-screen'
+import { GAME_PACKAGE_BYTES, GAME_PACKAGE_VISUAL_LIMIT, GAME_PLAYER_VERSION, type GamePackageContent, type GamePackageManifest } from './packageFormat'
 import { gamePlayerHtml } from './gamePlayerHtml'
 
 /** Follow outgoing level references in stable discovery order. Gameplay cycles
@@ -46,14 +58,41 @@ export async function acquireGameWebPackage(project: GameProjectSourceV1, target
   const { signal, runtimeUrl = '/game/chorono-game.generated.js' } = options
   const fetcher = options.fetch ?? globalThis.fetch
   assertGameProject(project)
-  const { game, level: entry } = resolveGameLaunch(project, target)
+  const { game, level: entry, flow } = resolveGameLaunch(project, target)
+  const settings = gameSettingsFor(game)
+  const { input, display, hud, hudComposition, pauseScreenId } = settings
   const entryLevelId = entry.id
   const levels = gameLevelClosure(project, entryLevelId)
   const ids = new Set(compositions.keys()), visualIds = new Set<string>()
+  const hudScreen = resolveGameHudForRun(settings, project.uiScreens, compositions)
+  const pauseScreen = resolveGamePauseScreenForRun(pauseScreenId, project.uiScreens, compositions)
+  let screenPixels = 0
+  if (hudScreen) {
+    screenPixels = gameUiScreenCanvasPixels(hudScreen, compositions)
+    for (const element of hudScreen.elements) if (element.kind === 'composition') visualIds.add(element.compositionId)
+  } else {
+    const hudIssue = describeGameHudIssue(hud, ids)
+    if (hudIssue) throw new Error(hudIssue)
+    if (hud?.compositionId) {
+      screenPixels = gameVisualCanvasPixels(compositions.get(hud.compositionId)!, 'Health HUD')
+      visualIds.add(hud.compositionId)
+    }
+  }
+  if (pauseScreen) {
+    screenPixels = gameUiScreenCanvasPixels(pauseScreen, compositions, screenPixels)
+    for (const element of pauseScreen.elements) if (element.kind === 'composition') visualIds.add(element.compositionId)
+  }
   const availableAssets = new Map(Array.from(compositions.values()).flatMap(scene => scene.assets.map(asset => [asset.id, asset] as const)))
   const graphs = new Set(levels.flatMap(level => (level.behaviors ?? []).map(binding => binding.graphId)))
   const behaviorGraphs = (project.behaviorGraphs ?? []).filter(graph => graphs.has(graph.id))
-  const soundIds = new Set(behaviorGraphs.flatMap(graph => graph.nodes.flatMap(node => node.type === 'playSound' ? [node.assetId] : [])))
+  const behaviorPrograms = behaviorGraphs.map(compileGameBehaviorProgram)
+  const soundIds = new Set(behaviorPrograms.flatMap(program => {
+    const addresses = program.version === 2 ? gameBehaviorReachableInstructions(program) : program.nodeIds.map((_, pc) => pc)
+    return addresses.flatMap(pc => {
+      const node = program.instructions[pc]
+      return node.type === 'playSound' ? [node.assetId] : []
+    })
+  }))
   const audio = Array.from(soundIds).sort().map(id => {
     const asset = availableAssets.get(id)
     if (asset?.type !== 'audio') throw new Error(`Missing Game sound ${id}.`)
@@ -61,26 +100,58 @@ export async function acquireGameWebPackage(project: GameProjectSourceV1, target
     void runtime
     return source
   })
+  const executable: GameBehaviorExecutable = {
+    engine: gameBehaviorReferenceEngine, compositionSources: compositions, createHandSampler: createGameHandPoseSampler,
+    createAnimator: createGameActorAnimator,
+    programs: new Map(behaviorPrograms.map(program => [program.id, program])), audioAssetIds: audio.map(asset => asset.id),
+  }
   for (const level of levels) {
-    const issues = describeLevelIssues(project, level, ids)
+    const issues = describeLevelIssues(project, level, ids, compositions)
     if (issues.length) throw new Error(`${level.name}: ${issues[0]}`)
-    createGameLevelSession(project, level.id).stop()
-    for (const exit of level.exits) createGameLevelSession(project, exit.levelId, { spawnId: exit.spawnId }).stop()
+    const candidate = level.id === entryLevelId
+      ? createGameLevelEntrySession(project, level.id, executable, input, display).session
+      : createGameLevelSession(project, level.id, {}, executable, input, display)
+    try { assertGameWorldVisualBudget(candidate.frame, compositions, screenPixels) }
+    finally { candidate.stop() }
+    for (const exit of level.exits) {
+      createGameLevelSession(project, exit.levelId, { spawnId: exit.spawnId }, executable, input, display).stop()
+    }
     for (const entity of resolveLevelEntities(project, level).entities) for (const component of entity.components) {
       if (component.type === 'visual2d') visualIds.add(component.compositionId)
     }
   }
+  if (visualIds.size > GAME_PACKAGE_VISUAL_LIMIT) {
+    throw new Error(`Game package supports up to ${GAME_PACKAGE_VISUAL_LIMIT} referenced 2D compositions.`)
+  }
   const sources = Array.from(visualIds).sort().map(id => ({ id, scene: compositions.get(id)! }))
   const definitionIds = new Set(levels.flatMap(level => level.entities.flatMap(entity => entity.definitionId ? [entity.definitionId] : [])))
-  const packageSource = { ...project, levels, behaviorGraphs, definitions: project.definitions.filter(definition => definitionIds.has(definition.id)),
-    games: [{ ...game, entryLevelId, levelIds: levels.map(level => level.id) }] }
+  const definitions = project.definitions.filter(definition => definitionIds.has(definition.id))
+  const setupFlowIds = new Set(definitions.flatMap(definition => definition.setupFlow ? [definition.setupFlow.flowId] : []))
+  const packageSource = { ...project, levels, behaviorGraphs, definitions,
+    games: [{ ...withoutLegacyGameEditorStartup(game), entryLevelId, ...(flow && { entryFlow: flow }), levelIds: levels.map(level => level.id) }] }
+  if (setupFlowIds.size) packageSource.setupFlows = project.setupFlows?.filter(flow => setupFlowIds.has(flow.id))
+  else delete packageSource.setupFlows
+  const uiScreens = [hudComposition ? undefined : hudScreen, pauseScreen].filter(screen => screen !== undefined)
+  if (uiScreens.length) packageSource.uiScreens = uiScreens
+  else delete packageSource.uiScreens
+  if (project.libraryFolders && (project.uiScreens?.length || project.setupFlows?.length)) {
+    packageSource.libraryFolders = Object.fromEntries(Object.entries(project.libraryFolders)
+      .filter(([key]) => !key.startsWith('ui-screen/') && (!key.startsWith('setup-flow/') || setupFlowIds.has(key.slice('setup-flow/'.length)))))
+  }
   const lease = await assetSourcePool.withAssets([...sources.flatMap(value => value.scene.assets), ...audio], () =>
     editorOutputResources.run(async (scope, active) => {
       const reader = new BoundedBinaryReader({ maxBytes: 24 * 1024 ** 2, budget: scope.budget })
       const response = await fetcher(runtimeUrl, { signal: active })
       const runtime = await reader.readResponse(response, { signal: active })
-      const zip = new ZipWriter({ scope, maxBytes: 96 * 1024 ** 2, maxEntries: 4 })
+      let wasm: Awaited<ReturnType<BoundedBinaryReader['readResponse']>> | undefined
+      const zip = new ZipWriter({ scope, maxBytes: 96 * 1024 ** 2, maxEntries: 5 })
       try {
+        const wasmReader = new BoundedBinaryReader({ maxBytes: GAME_BEHAVIOR_WASM_MAX_BYTES, budget: scope.budget })
+        wasm = await wasmReader.readResponse(await fetcher(GAME_BEHAVIOR_WASM_URL, {
+          signal: active, integrity: GAME_BEHAVIOR_WASM_INTEGRITY,
+        }), { signal: active })
+        const wasmIntegrity = await integrity(wasm.buffer)
+        if (wasmIntegrity !== GAME_BEHAVIOR_WASM_INTEGRITY) throw new Error('Game behavior WASM integrity check failed.')
         const visuals: GamePackageContent['visuals'][number][] = []
         for (const source of sources) {
           assertPlaybackCompatibility(source.scene)
@@ -89,22 +160,25 @@ export async function acquireGameWebPackage(project: GameProjectSourceV1, target
           visuals.push({ id: source.id, scene })
         }
         await embedAssetSourcesInScope(audio, scope, active, fetcher, true)
-        const content: GamePackageContent = { version: 1, id: game.id, entryLevelId, project: packageSource, visuals, audio }
+        const content: GamePackageContent = { version: 1, id: game.id, entryLevelId, project: packageSource, behaviorPrograms, visuals, audio }
         const json = outputJson(scope, content, { maxChars: GAME_PACKAGE_BYTES, maxBytes: GAME_PACKAGE_BYTES })
         const bytes = scope.own(Math.max(1, json.value.length * 3), () => new TextEncoder().encode(json.value))
         const manifest: GamePackageManifest = {
           version: 1, runtimeVersion: GAME_PLAYER_VERSION, contentIntegrity: await integrity(bytes.value.buffer),
           runtimeIntegrity: await integrity(runtime.buffer),
+          behavior: { programVersion: GAME_BEHAVIOR_PROGRAM_VERSION, registryVersion: GAME_BEHAVIOR_REGISTRY_VERSION,
+            abiVersion: GAME_BEHAVIOR_WASM_ABI, wasmIntegrity },
         }
         scope.check(active)
         await zip.addBlob('index.html', new Blob([gamePlayerHtml(manifest)], { type: 'text/html' }), active)
         await zip.addBlob('manifest.json', new Blob([JSON.stringify(manifest)], { type: 'application/json' }), active)
         await zip.addBlob('game.json', new Blob([bytes.value.buffer], { type: 'application/json' }), active)
         await zip.addBlob('game.js', new Blob([runtime.buffer], { type: 'text/javascript' }), active)
+        await zip.addBlob(GAME_BEHAVIOR_WASM_FILE, new Blob([wasm.buffer], { type: 'application/wasm' }), active)
         const output = zip.finishOwned()
         scope.adopt(output)
         return output.value
-      } finally { runtime.release(); zip.dispose() }
+      } finally { wasm?.release(); runtime.release(); zip.dispose() }
     }, { signal }))
   const name = game.name.trim().replace(/[^A-Za-z0-9_-]+/g, '-').slice(0, 80) || 'game'
   return { lease, filename: `${name}.chorono-game.zip` }

@@ -44,6 +44,7 @@ export function gameOutputPanels({ scene, timelines, openComposition, diagnostic
       {asset ? <dl>
         <dt>Name</dt><dd>{asset.name}</dd>
         <dt>Type</dt><dd>{gameLibraryItemType(asset)}</dd>
+        {asset.sourceLabel && <><dt>2D source</dt><dd>{asset.sourceLabel}</dd></>}
         <dt>Location</dt><dd>{asset.path ?? asset.folder}</dd>
       </dl> : <p>Select an item in Content Library.</p>}
     </section>,

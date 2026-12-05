@@ -3,21 +3,30 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { useNativeModal } from '@/components/ui/useNativeModal'
 import { WelcomeIcon } from '@/components/welcome/WelcomeIcon'
+import { DEFAULT_GAME_INPUT_MAP, type GameInputMap } from '@/lib/game/input/gameInputMap'
 import {
-  DEFAULT_GAME_SETTINGS, gameDisplayIssue, gameNameIssue, type GameSetupRequest, type GameTemplate,
+  DEFAULT_GAME_SETTINGS, gameDisplayIssue, gameNameIssue, gameSetupPhysics, type GameSetupRequest, type GameTemplate,
 } from '@/lib/game/setup/gameSettings'
-import { GameDisplayFields, GameTargetField } from './GameSetupFields'
+import { GAME_LEVEL_PROFILES } from '@/lib/game/levelProfile'
+import { GameDisplayFields, GameLevelProfileField, GameMovementBindings, GamePhysicsFields, GameTargetField } from './GameSetupFields'
 import styles from './gameSetup.module.css'
 
 const templates: readonly { id: string; label: string; description: string; choice?: GameTemplate }[] = [
-  { id: 'blank', label: 'Blank 2D', description: 'Empty level with a start point.', choice: 'blank-2d' },
+  { id: 'blank', label: 'Blank 2D', description: 'Empty level. Add a player or spawn point when you need one.', choice: 'blank-2d' },
   { id: 'top-down', label: 'Top Down', description: 'Player and four-direction movement.', choice: 'top-down' },
-  { id: 'platformer', label: 'Platformer', description: 'Requires platform movement.' },
-  { id: 'isometric', label: 'Isometric', description: 'Requires isometric tools.' },
+  { id: 'side-scroller', label: 'Side Scroller', description: 'Horizontal movement, jumping and a solid starting floor.', choice: 'side-scroller' },
+  { id: 'platformer', label: 'Platformer', description: 'Multi-platform starter.' },
+  { id: 'isometric', label: 'Isometric', description: 'Requires an authored isometric starter kit.' },
   // TODO(Game Setup GS-3D-01): Enable Blank 3D with the versioned spatial template and validated starter assets.
   { id: 'blank-3d', label: 'Blank 3D', description: 'Requires 3D Game runtime.' },
 ]
 const steps = ['Template', 'Project defaults', 'Review'] as const
+const inputPresets: readonly { id: string; label: string; input?: GameInputMap }[] = [
+  { id: 'built-in', label: 'Built-in controls (template default)' },
+  { id: 'standard', label: 'Keyboard + Gamepad + Touch', input: DEFAULT_GAME_INPUT_MAP },
+  { id: 'keyboard-touch', label: 'Keyboard + Touch', input: { ...DEFAULT_GAME_INPUT_MAP, devices: { keyboard: true, gamepad: false, touch: true } } },
+  { id: 'keyboard', label: 'Keyboard only', input: { ...DEFAULT_GAME_INPUT_MAP, devices: { keyboard: true, gamepad: false, touch: false } } },
+]
 
 /** Collect one new game in a private draft. Only Create Game calls the project
  * owner. A rejected command leaves the wizard and its draft open. */
@@ -33,6 +42,8 @@ export function GameSetupDialog({ onCreate, onClose }: {
     name: 'Game', template: DEFAULT_GAME_SETTINGS.template, display: DEFAULT_GAME_SETTINGS.display, buildProfile: 'web',
   }))
   const [error, setError] = useState<string>()
+  const physics2d = gameSetupPhysics(draft)
+  const inputPreset = inputPresets.find(preset => preset.input === draft.input) ?? inputPresets[0]
   useNativeModal(ref, 'input[type="radio"]:checked')
   useEffect(() => {
     if (step > 0) progressHeading.current?.focus()
@@ -81,7 +92,7 @@ export function GameSetupDialog({ onCreate, onClose }: {
           <legend>Choose a game template</legend>
           {templates.map(item => <label className={styles.template} key={item.id}>
             <input type="radio" name="game-template" disabled={!item.choice} checked={item.choice === draft.template}
-              onChange={() => { if (item.choice) edit({ template: item.choice }) }} />
+              onChange={() => { if (item.choice && item.choice !== draft.template) edit({ template: item.choice, defaultPhysics2d: undefined }) }} />
             <span className={styles.templateIcon}><WelcomeIcon name={item.id === 'blank-3d' ? 'box' : 'game'} size={22} /></span>
             <span><strong>{item.label}</strong><small>{item.description}</small></span>
           </label>)}
@@ -92,7 +103,24 @@ export function GameSetupDialog({ onCreate, onClose }: {
             <input value={draft.name} maxLength={120} aria-invalid={!!error && !!gameNameIssue(draft.name)}
               aria-describedby={error ? errorId : undefined} onChange={event => edit({ name: event.currentTarget.value })} />
           </label>
+          <GameLevelProfileField value={draft.defaultLevelProfile} onChange={defaultLevelProfile => edit({ defaultLevelProfile })} />
           <GameDisplayFields display={draft.display} onChange={display => edit({ display })} />
+          <div className={styles.settingsCard}>
+            <h4>Physics &amp; Collision</h4>
+            <GamePhysicsFields physics2d={physics2d} defaultScope onChange={value => edit({ defaultPhysics2d: value ?? null })} />
+          </div>
+          <div className={styles.settingsCard}>
+            <h4>Device controls</h4>
+            <label className={styles.control}><span>Input preset</span>
+              <select value={inputPreset.id} onChange={event => {
+                const preset = inputPresets.find(item => item.id === event.currentTarget.value)
+                if (preset) edit({ input: preset.input })
+              }}>
+                {inputPresets.map(preset => <option value={preset.id} key={preset.id}>{preset.label}</option>)}
+              </select>
+            </label>
+            {physics2d && !draft.input && <GameMovementBindings sideScroller />}
+          </div>
           <GameTargetField value={draft.buildProfile} onChange={buildProfile => edit({ buildProfile })} />
         </section>}
         {step === 2 && <section className={styles.fields} aria-label="Review game">
@@ -100,6 +128,13 @@ export function GameSetupDialog({ onCreate, onClose }: {
           <dl className={styles.summary}>
             <dt>Game name</dt><dd>{draft.name.trim()}</dd>
             <dt>Template</dt><dd>{templates.find(item => item.choice === draft.template)?.label}</dd>
+            <dt>Initial content</dt><dd>{draft.template === 'side-scroller' ? 'Player, Start spawn and solid ground'
+              : draft.template === 'top-down' ? 'Level with a player and Start spawn' : 'Empty level'}</dd>
+            <dt>Level profile</dt><dd>{GAME_LEVEL_PROFILES.find(profile => profile.id === (draft.defaultLevelProfile ?? '2d'))?.label}</dd>
+            <dt>Physics</dt><dd>{physics2d ? `Side Scroller · Gravity ${physics2d.gravityY} du/s²` : 'Top Down'}</dd>
+            <dt>Input</dt><dd>{inputPreset.label}</dd>
+            <dt>Game camera</dt><dd>Orthographic · Frame initial level</dd>
+            <dt>Runtime entry</dt><dd>Start → Load initial level</dd>
             <dt>Design resolution</dt><dd>{draft.display.width} × {draft.display.height} px</dd>
             <dt>Build target</dt><dd>{draft.buildProfile === 'mac-arm64' ? 'macOS ARM64' : draft.buildProfile === 'web' ? 'Web' : 'Choose at export'}</dd>
             <dt>Location</dt><dd>Current project / Game</dd>

@@ -1,20 +1,24 @@
 'use client'
 
 import type { GameProjectSourceV1, Level } from '@/lib/game/types'
+import { setGameLevelPhysics } from '@/lib/game/setup/gameSettings'
 import { NameField, NumberField } from './GameInspectorInputs'
+import { GamePhysicsFields } from './GameSetupFields'
 import { deleteGameSpawn, type GameSourceEdit } from './gameAuthoring'
 import styles from './gameWorkspace.module.css'
 
 type Exit = Level['exits'][number]
 type Spawn = Level['spawns'][number]
 
-/** Edit level-owned spawn and exit records using their persistent IDs. Missing
+/** Edit level-owned spawn and exit records using their persistent IDs. When a
+ * spawn is selected, show its fields in the dedicated Inspector context. Missing
  * links remain visible for repair while every edit goes through project Undo.
  */
-export function GameLevelDetails({ source, level, disabled, onEditLevel }: {
+export function GameLevelDetails({ source, level, disabled, spawnSelectedId, onEditLevel }: {
   source: GameProjectSourceV1
   level: Level
   disabled: boolean
+  spawnSelectedId?: string
   onEdit: GameSourceEdit
   onEditLevel(label: string, edit: (level: Level) => Level): void
 }) {
@@ -29,6 +33,18 @@ export function GameLevelDetails({ source, level, disabled, onEditLevel }: {
     }))
   }
 
+  /** Use the same saved fields in the Level and single-spawn contexts. */
+  const spawnFields = (spawn: Spawn) => <fieldset key={spawn.id} className={styles.fields} data-game-spawn-fields={spawn.id}>
+    <legend>Spawn · {spawn.name}</legend>
+    <NameField label="Spawn name" disabled={disabled} value={spawn.name} onChange={name => editSpawn(spawn.id, { name })} />
+    <NumberField label="Spawn X" unit="design units" disabled={disabled} value={spawn.x} min={0} max={level.width}
+      onChange={x => editSpawn(spawn.id, { x })} />
+    <NumberField label="Spawn Y" unit="design units" disabled={disabled} value={spawn.y} min={0} max={level.height}
+      onChange={y => editSpawn(spawn.id, { y })} />
+    <button type="button" className="desktop-project-button" disabled={disabled}
+      aria-label={`Delete spawn ${spawn.name}`} onClick={() => onEditLevel('Delete spawn point', current => deleteGameSpawn(current, spawn.id))}>Delete spawn</button>
+  </fieldset>
+
   /** Update the destination pair or ownership of one exit in a single edit. */
   const editExit = (id: string, change: Partial<Pick<Exit, 'entityId' | 'levelId' | 'spawnId'>>) => {
     onEditLevel('Edit level exit', current => ({
@@ -36,15 +52,15 @@ export function GameLevelDetails({ source, level, disabled, onEditLevel }: {
     }))
   }
 
+  const selectedSpawn = spawnSelectedId && level.spawns.find(spawn => spawn.id === spawnSelectedId)
+  if (selectedSpawn) return spawnFields(selectedSpawn)
   return <>
-    {level.spawns.map(spawn => <fieldset key={spawn.id} className={styles.fields}>
-      <legend>Spawn · {spawn.name}</legend>
-      <NameField label="Spawn name" disabled={disabled} value={spawn.name} onChange={name => editSpawn(spawn.id, { name })} />
-      <NumberField label="Spawn X" disabled={disabled} value={spawn.x} min={0} max={level.width} onChange={x => editSpawn(spawn.id, { x })} />
-      <NumberField label="Spawn Y" disabled={disabled} value={spawn.y} min={0} max={level.height} onChange={y => editSpawn(spawn.id, { y })} />
-      <button type="button" className="desktop-project-button" disabled={disabled}
-        aria-label={`Delete spawn ${spawn.name}`} onClick={() => onEditLevel('Delete spawn point', current => deleteGameSpawn(current, spawn.id))}>Delete spawn</button>
-    </fieldset>)}
+    <fieldset className={styles.fields}>
+      <legend>Physics &amp; Collision</legend>
+      <GamePhysicsFields physics2d={level.physics2d} disabled={disabled}
+        onChange={physics2d => onEditLevel('Update level physics', current => setGameLevelPhysics(current, physics2d))} />
+    </fieldset>
+    {level.spawns.map(spawnFields)}
     {level.exits.map(exit => {
       const destination = source.levels.find(candidate => candidate.id === exit.levelId)
       const owner = level.entities.find(entity => entity.id === exit.entityId)

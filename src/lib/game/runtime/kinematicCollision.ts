@@ -16,6 +16,19 @@ export function strictlyInsideBox(box: Bounds, point: Vec2): boolean {
   return point.x > box.x && point.x < box.maxX && point.y > box.y && point.y < box.maxY
 }
 
+/** Find support on an expanded box's horizontal face. Positive horizontal
+ * overlap excludes corner grazes. The vertical comparison allows only a few
+ * rounding units so an exact endpoint can rest on a face without a sweep hit.
+ * Y grows down. The top face has normal -1 and the bottom face has normal +1.
+ */
+export function touchesHorizontalBoxFace(point: Vec2, solids: readonly Bounds[], normalY: -1 | 1): boolean {
+  return solids.some(box => {
+    const y = normalY === -1 ? box.y : box.maxY
+    const tolerance = 4 * Number.EPSILON * Math.max(1, Math.abs(point.y), Math.abs(y))
+    return point.x > box.x && point.x < box.maxX && Math.abs(point.y - y) <= tolerance
+  })
+}
+
 /** Construct a centered, axis-aligned box in Level units, expanded by the
  * moving actor's extents for a point sweep (Minkowski sum of the two boxes).
  */
@@ -40,7 +53,9 @@ export function sweepBoxInterior(origin: Vec2, delta: Vec2, box: Bounds) {
  * components of the remaining displacement and continue on the wall tangent.
  * Simultaneous face hits block both axes. The path lists the actual legs in
  * chronological order so sensors never sample motion through blocked walls.
- * If the bounded slide loop ends, any residual motion is discarded.
+ * Each axis in `normals` reports its blocking face (-1/0/+1). A segment that
+ * terminates exactly on a face may have no interior hit. If the bounded slide
+ * loop ends, any residual motion is discarded.
  */
 export function moveAgainstBoxes(origin: Vec2, delta: Vec2, solids: readonly Bounds[]) {
   const legs: MovementLeg[] = []
@@ -48,6 +63,8 @@ export function moveAgainstBoxes(origin: Vec2, delta: Vec2, solids: readonly Bou
   let remaining = delta
   let start = 0
   let duration = 1
+  let normalX = 0
+  let normalY = 0
   for (let slide = 0; slide < maxSlides && (remaining.x !== 0 || remaining.y !== 0); slide++) {
     let fraction = 1
     let blockedX = false
@@ -81,11 +98,13 @@ export function moveAgainstBoxes(origin: Vec2, delta: Vec2, solids: readonly Bou
     position = next
     start += duration * fraction
     duration *= 1 - fraction
+    if (blockedX) normalX = -Math.sign(remaining.x)
+    if (blockedY) normalY = -Math.sign(remaining.y)
     remaining = {
       x: blockedX ? 0 : remaining.x * (1 - fraction),
       y: blockedY ? 0 : remaining.y * (1 - fraction),
     }
   }
   if (duration > 0) legs.push({ origin: position, delta: { x: 0, y: 0 }, start, duration })
-  return { position, legs }
+  return { position, legs, normals: { x: normalX, y: normalY } }
 }

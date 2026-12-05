@@ -27,7 +27,7 @@ interface AddSMTransitionParams {
 }
 interface SetInitialStateParams { smId: string; stateId: string }
 
-const GUARD_OPS = ['>', '<', '==', '!=']
+const GUARD_OPS: SMGuard['op'][] = ['>', '>=', '<', '<=', '==', '!=']
 
 let smTransSeq = 0
 

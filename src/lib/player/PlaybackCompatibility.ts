@@ -6,12 +6,16 @@ type PlaybackFeature = keyof typeof manifest.features
 type PlaybackRequirement = { version: number; features: PlaybackFeature[] }
 
 const runtime: { current: string; releases: Readonly<Record<string, Readonly<Record<string, string>>>> } = manifest.targets.runtime
+const inclusiveGuards = 'state-machine-inclusive-guards' satisfies PlaybackFeature
 export const playbackRuntimeVersion = runtime.current
 
 /** Add the playback contract to portable web exports. HDR is a display option,
  * so the same exported scene can still play on an SDR display. */
-export function webPlaybackRequirements(scene: Pick<ChronoScene, 'layers'> & Partial<Pick<ChronoScene, 'composition'>>): PlaybackRequirement {
+export function webPlaybackRequirements(scene: Pick<ChronoScene, 'layers'> & Partial<Pick<ChronoScene, 'composition' | 'stateMachines'>>): PlaybackRequirement {
   const features: PlaybackFeature[] = ['web-player-json']
+  if (scene.stateMachines?.some(machine => machine.transitions.some(({ guard }) => guard?.op === '>=' || guard?.op === '<='))) {
+    features.push(inclusiveGuards)
+  }
   if (scene.layers.some(layer => layer.particleEmitter?.mode === 'simulation')) features.push('particle-simulation-v1')
   if (scene.layers.some(layer => layer.type === 'model3d')) features.push('boxed-3d')
   if (scene.layers.some(layer => layer.model3d?.modeling?.version === 2)) features.push('editable-poly-3d')
@@ -40,6 +44,9 @@ export function assertPlaybackCompatibility(scene: { playbackRequirements?: unkn
   }
   const support = runtime.releases[playbackRuntimeVersion]
   const unavailable = requirement.features.filter(feature => {
+    // This source build owns the shared guard evaluator. The compatibility
+    // matrix separately tracks support in published sibling runtime versions.
+    if (feature === inclusiveGuards) return false
     if (!Object.prototype.hasOwnProperty.call(support, feature)) return true
     const state = support[feature]
     return state !== 'supported' && state !== 'conditional'

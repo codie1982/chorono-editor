@@ -3,8 +3,19 @@ import type { LocalIKDiagnostic } from './diagnostics'
 import type { Layer } from '../types'
 import { getLayerValue, type OverrideMap } from '../evaluator'
 import { dependencyOrder } from '../core/graph/dependencyOrder'
-import { isVec2 } from '../geometry/CoordinateSystem'
+import { isVec2, type Vec2 } from '../geometry/CoordinateSystem'
 import { followPivot, readJoint, solveTwoBone, type JointPose } from './pose'
+
+/** Session or preview goal in the chain parent's coordinates, keyed by upper
+ * layer ID. Overrides one solve without moving its authored target layer. */
+/** Frame-local IK goals. Parent-local units are the default. */
+export interface RigGoal {
+  readonly point: Vec2
+  readonly weight: number
+  readonly space?: 'composition'
+  readonly influence?: number
+}
+export type RigGoalOverrides = ReadonlyMap<string, RigGoal>
 
 /** First release uses ordinary siblings and their shared parent's axes. Path
  * motion owns a later render stage, so a path-driven pivot is ineligible.
@@ -82,7 +93,7 @@ export function assertLinkPlan(layers: readonly Layer[], before: readonly Layer[
  * still consume their supplied final pose. IK pairs cannot be fixed partially. */
 export function applyPivotLinks(layers: readonly Layer[], base: OverrideMap,
   report?: (owner: Layer, result: LocalIKDiagnostic) => void,
-  singularParent?: (id: string) => boolean, fixed?: ReadonlySet<string>): OverrideMap {
+  singularParent?: (id: string) => boolean, fixed?: ReadonlySet<string>, goals?: RigGoalOverrides): OverrideMap {
   const plan = linkPlan(layers)
   if (!plan) return base
   for (const id of Array.from(plan.invalid)) {
@@ -114,8 +125,16 @@ export function applyPivotLinks(layers: readonly Layer[], base: OverrideMap,
         if (!plan.invalid.has(id)) report?.(layer, { status: 'inactive', reason: 'singular-parent' })
         continue
       }
-      const weight = Math.max(0, Math.min(1, getLayerValue(base, layer.id, 'twoBoneIK2d.weight', ik.weight ?? 1)))
-      const solved = solveTwoBone(root, elbow, readJoint(plan.byId.get(ik.targetId)!, result).pivot, ik, driverPose?.angle, weight)
+      const goal = goals?.get(id)
+      const authoredWeight = getLayerValue(base, layer.id, 'twoBoneIK2d.weight', ik.weight ?? 1)
+      const authoredPoint = readJoint(plan.byId.get(ik.targetId)!, result).pivot
+      const influence = goal?.influence ?? 1
+      const weight = Math.max(0, Math.min(1, goal ? authoredWeight + (goal.weight - authoredWeight) * influence : authoredWeight))
+      const target = goal ? {
+        x: authoredPoint.x + (goal.point.x - authoredPoint.x) * influence,
+        y: authoredPoint.y + (goal.point.y - authoredPoint.y) * influence,
+      } : authoredPoint
+      const solved = solveTwoBone(root, elbow, target, ik, driverPose?.angle, weight)
       write(layer, solved.upper)
       write(lower, solved.lower)
       report?.(layer, solved.diagnostic)

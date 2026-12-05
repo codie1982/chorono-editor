@@ -120,6 +120,8 @@ export interface AssetMetadata {
   tags?: string[]
   /** Free-form notes */
   notes?: string
+  /** This file revision was explicitly published for the entire project. */
+  reimported?: true
 }
 
 // ── Runtime (not persisted) ───────────────────────────────────────────────────

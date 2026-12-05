@@ -1,12 +1,13 @@
 import type { Vec2 } from '@/lib/geometry/CoordinateSystem'
-import type { Level, SceneEntity } from '../types'
+import type { GameAnimationFrameSample } from '../animation/contracts'
+import type { GameAssemblySweep } from '../assembly/gameAssemblyMotion'
+import { readGameLight2D, readGameShape2D } from '../componentRegistry'
+import { assertGameAttachedBoxMotion, gameWorldBoxSize, type GameBoxSize } from '../gameBox2D'
+import { assertGameSideScrollerPhysics, gameSideScrollerPlayerSettings, type GameSideScrollerPlayerSettings } from '../physics2d'
+import { gameAssemblyActorIds } from '../project'
+import type { GameLight2D, GameShape2D, Level, SceneEntity } from '../types'
 import type { GameSensor } from './contacts'
 import { expandedGameBox, strictlyInsideBox } from './kinematicCollision'
-
-interface BoxSize {
-  readonly width: number
-  readonly height: number
-}
 
 /** Detached world-space render values. Positions and box dimensions use Level
  * design units, rotation is clockwise degrees, and player velocity is units/s.
@@ -20,28 +21,50 @@ export interface GameActorFrame extends Vec2 {
   readonly scaleX: number
   readonly scaleY: number
   readonly compositionId?: string
-  readonly collider?: BoxSize
-  readonly trigger?: BoxSize
+  readonly sourceLayerId?: string
+  readonly shape?: GameShape2D
+  readonly light2d?: GameLight2D
+  readonly collider?: GameBoxSize
+  readonly trigger?: GameBoxSize
   readonly isPlayer: boolean
+  readonly assemblyStructure?: boolean
+  readonly assemblySweep?: GameAssemblySweep
   readonly velocity?: Readonly<Vec2>
+  /** Contact with an enabled top face at the end of the Side Scroller tick. */
+  readonly grounded?: boolean
   readonly hidden?: boolean
   readonly doorProgress?: number
   readonly doorAngleDegrees?: number
+  readonly hingeAngleDegrees?: number
+  readonly animation?: GameAnimationFrameSample
 }
+
+/** Stable startup geometry diagnostics used by the player and editor drafts. */
+export interface GameStartupIssue {
+  readonly key: 'bounds' | `solid:${string}`
+  readonly message: string
+}
+
+/** Reject the first startup issue for ordinary Play admission. */
+function rejectStartupIssue(issue: GameStartupIssue): never { throw new Error(issue.message) }
 
 /** Prepare immutable geometry from an already resolved Level. Parent links
  * describe attachment only. Their transforms have already been composed into
  * Level space. This profile has one moving player and fixed box/trigger shapes.
- * Fail before starting on unresolved geometry, invalid bounds or overlap.
+ * Fail on unresolved geometry. Play rejects invalid player bounds or overlaps.
+ * Authoring can observe those startup issues without stopping at the first one.
  */
-export function prepareGameLevel(level: Level, absentActors: readonly string[] = []) {
+export function prepareGameLevel(level: Level, absentActors: readonly string[] = [],
+  reportStartupIssue: (issue: GameStartupIssue) => void = rejectStartupIssue) {
   if (!Number.isFinite(level.width) || !Number.isFinite(level.height) || level.width <= 0 || level.height <= 0) {
     throw new RangeError('Game level dimensions must be positive and finite.')
   }
+  if (level.physics2d !== undefined) assertGameSideScrollerPhysics(level.physics2d)
   const actors: GameActorFrame[] = []
-  let player: { index: number; speed: number; collider: BoxSize } | undefined
+  let player: { index: number; speed: number; collider: GameBoxSize; sideScroller?: GameSideScrollerPlayerSettings } | undefined
   const priorities = new Map<string, number>()
   const entities = new Map(level.entities.map(entity => [entity.id, entity]))
+  const assemblyActors = gameAssemblyActorIds(level.entities)
   if (entities.size !== level.entities.length) throw new Error('Game actor IDs must be unique.')
   for (const entity of level.entities) {
     const base = entity.transform
@@ -49,11 +72,13 @@ export function prepareGameLevel(level: Level, absentActors: readonly string[] =
       throw new Error(`Invalid game transform: ${entity.name}.`)
     }
     const visual = entity.components.find(component => component.type === 'visual2d')
+    const shape = readGameShape2D(entity.components)
+    const light2d = readGameLight2D(entity.components)
     const solid = entity.components.find(component => component.type === 'boxCollider2d')
     const trigger = entity.components.find(component => component.type === 'trigger2d')
     const controller = entity.components.find(component => component.type === 'player2d')
-    const collider = solid && scaledBoxSize(solid, entity)
-    const triggerSize = trigger && scaledBoxSize(trigger, entity)
+    const collider = solid && gameWorldBoxSize(solid, entity)
+    const triggerSize = trigger && gameWorldBoxSize(trigger, entity)
     if (trigger) {
       if (!Number.isFinite(trigger.priority)) throw new Error(`Invalid trigger priority: ${entity.name}.`)
       priorities.set(entity.id, trigger.priority)
@@ -62,10 +87,15 @@ export function prepareGameLevel(level: Level, absentActors: readonly string[] =
       if (player) throw new Error('The first Game 2D profile supports a single player.')
       if (!collider) throw new Error(`The player needs a Box Collider 2D: ${entity.name}.`)
       if (!Number.isFinite(controller.speed) || controller.speed < 0) throw new Error(`Invalid player speed: ${entity.name}.`)
-      player = { index: actors.length, speed: controller.speed, collider }
+      player = { index: actors.length, speed: controller.speed, collider,
+        ...(level.physics2d && { sideScroller: gameSideScrollerPlayerSettings(controller) }) }
     }
     actors.push({
       id: entity.id, name: entity.name, ...base, compositionId: visual?.compositionId,
+      ...(visual?.sourceLayerId && { sourceLayerId: visual.sourceLayerId }),
+      ...(shape && { shape }),
+      ...(light2d && { light2d }),
+      ...(assemblyActors.has(entity.id) && { assemblyStructure: true }),
       collider, trigger: triggerSize, isPlayer: !!controller, ...(controller ? { velocity: { x: 0, y: 0 } } : {}),
     })
   }
@@ -78,16 +108,14 @@ export function prepareGameLevel(level: Level, absentActors: readonly string[] =
     const { width, height } = player.collider
     if (actor.x < width / 2 || actor.x > level.width - width / 2
       || actor.y < height / 2 || actor.y > level.height - height / 2) {
-      throw new Error('The player starts outside the level bounds.')
+      reportStartupIssue({ key: 'bounds', message: 'The player starts outside the level bounds.' })
     }
     for (const entity of level.entities) {
       if (isAttachedTo(entity, actor.id, entities)) movedIds.add(entity.id)
     }
     for (const shape of actors) {
       if (movedIds.has(shape.id)) {
-        if (shape.trigger || (!shape.isPlayer && shape.collider)) {
-          throw new Error(`Moving trigger or secondary collider is unsupported: ${shape.name}.`)
-        }
+        assertGameAttachedBoxMotion(shape)
       } else {
         if (shape.collider) solidActors.set(shape.id, expandedGameBox(shape, shape.collider.width, shape.collider.height, width, height))
         if (shape.trigger) sensors.push({
@@ -102,8 +130,10 @@ export function prepareGameLevel(level: Level, absentActors: readonly string[] =
       expandedGameBox({ x: level.width / 2, y: -.5 }, level.width, 1, width, height),
       expandedGameBox({ x: level.width / 2, y: level.height + .5 }, level.width, 1, width, height),
     )
-    if (Array.from(solidActors).some(([id, box]) => !absentActors.includes(id) && strictlyInsideBox(box, actor))) {
-      throw new Error('The player starts inside a solid box.')
+    for (const [id, box] of Array.from(solidActors)) {
+      if (!absentActors.includes(id) && strictlyInsideBox(box, actor)) {
+        reportStartupIssue({ key: `solid:${id}`, message: 'The player starts inside a solid box.' })
+      }
     }
   }
   return { actors, solidActors, borders, sensors, player, movedIds }
@@ -120,20 +150,4 @@ function isAttachedTo(entity: SceneEntity, rootId: string, parents: ReadonlyMap<
     node = parent
   }
   throw new Error(`Cyclic Game actor parent: ${entity.id}.`)
-}
-
-/** A mirrored or half-turn box remains axis aligned. Other rotations and
- * nonfinite or empty extents are unsupported in the initial physical profile.
- */
-function scaledBoxSize(box: BoxSize, entity: SceneEntity): BoxSize {
-  const { rotation, scaleX, scaleY } = entity.transform
-  if (Math.abs(rotation - Math.round(rotation / 180) * 180) > 1e-9) {
-    throw new Error(`Rotated boxes cannot enter the Game 2D preview: ${entity.name}.`)
-  }
-  const width = box.width * Math.abs(scaleX)
-  const height = box.height * Math.abs(scaleY)
-  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
-    throw new Error(`Invalid game box dimensions: ${entity.name}.`)
-  }
-  return { width, height }
 }

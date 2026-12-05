@@ -45,6 +45,9 @@ export interface Model3DResource {
   /** Only callers providing live presentation may opt into the authored live engine. */
   draw(context: CanvasRenderingContext2D, data: Model3DData, width: number, height: number, resources?: import('./inspection/types').ModelResourceLookup,
     inspection?: import('./inspection/types').ModelInspection, allowClustered?: boolean, bakedFrame?: import('./character/bakedCharacter').BakedCharacterFrame): void
+  /** Prepare a pose for an external camera/depth buffer. The caller owns the
+   * placement lifetime and pins all source resources until disposal. */
+  createPlacement?(data: Model3DData, resources?: import('./inspection/types').ModelResourceLookup): ModelPlacementView
   /** Bake one isolated imported character while the caller pins this resource. */
   bakeCharacter?(model: Model3DData, options: import('./character/bakeCharacter').CharacterBakeOptions): Promise<import('./character/bakedCharacter').BakedCharacter>
   /** Draw one decoded embedded image into the caller's pixel box, preserving aspect ratio.
@@ -65,5 +68,11 @@ export interface Model3DResource {
   /** Freeze the current authored output pose as a GLB. The caller keeps all
    * source leases until the operation resolves. */
   exportGlb?(data: Model3DData, width: number, height: number, resources?: import('./inspection/types').ModelResourceLookup): Promise<Uint8Array>
+  dispose(): void
+}
+
+/** Mutable draw node, independent of every other instance of the same source. */
+export interface ModelPlacementView {
+  readonly root: import('three').Group
   dispose(): void
 }

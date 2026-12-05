@@ -1,16 +1,26 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { WelcomeIcon } from '@/components/welcome/WelcomeIcon'
+import type { GameBehaviorDebugVisit } from '@/lib/game/behavior/debugger'
+import type { GameHudSourceV1 } from '@/lib/game/hud/gameHud'
+import {
+  allowsGameInputDevice, GAME_INPUT_SOURCE_LABELS, gameInputHelp, gameTouchControls,
+} from '@/lib/game/input/inputPresentation'
+import { resolveGameLevelProfile } from '@/lib/game/levelProfile'
 import { GAME_STEP_HZ } from '@/lib/game/runtime/GameClock'
-import type { GameBehaviorEvent } from '@/lib/game/runtime'
+import type { GameBehaviorEvent, GameSession } from '@/lib/game/runtime'
 import type { GameDisplaySettings } from '@/lib/game/setup/gameSettings'
-import type { Level } from '@/lib/game/types'
+import type { GameLevelProfile, GameModelLink, Level } from '@/lib/game/types'
+import type { ChronoScene } from '@/lib/types'
 import { GameViewport, type GameVisualRenderer } from './GameViewport'
+import { GameSpatialViewport } from './GameSpatialViewport'
+import { GameInputTraceTable } from './GameInputTraceTable'
 import { GameViewportSettings, gameViewportDisplay, useGameViewportPreferences } from './GameViewportSettings'
 import type { GameCompositionOption, GamePlacement } from './gameAuthoring'
 import { DEFAULT_GAME_EDITOR_CAMERA, zoomGameEditorCamera } from './gameViewportGeometry'
-import { useGamePreview, type GamePreviewFactory } from './useGamePreview'
+import { useGamePreview, type GameBehaviorPreviewIssue, type GamePreviewFactory } from './useGamePreview'
+import type { GameBehaviorDebugBridge } from './gameBehaviorDebugBridge'
 import { useGameViewportFps } from './useGameViewportFps'
 import viewportStyles from './gameViewportSettings.module.css'
 import styles from './gameWorkspace.module.css'
@@ -21,75 +31,136 @@ const directions = [
   { name: 'down', glyph: '↓', x: 0, y: 1 },
   { name: 'right', glyph: '→', x: 1, y: 0 },
 ] as const
+const noIssues: readonly string[] = []
+
+interface SavedGameEntry {
+  levelId: string
+  start(): GameSession
+}
 
 /** Expose preview transport, game input, local viewport preferences, and
  * optional diagnostic lines for the editor console. The design display is
  * sourced from the active game; legacy levels preview at their own ratio. */
-export function GamePreview({ level, levels, prepare, selectedId, compositions, renderVisual, issues, display, onSelect, onPlaceVisual,
-  onPlaceDefinition, onDiagnostics, onActiveChange, onExport }: {
-  level: Level; levels: readonly Level[]; prepare: GamePreviewFactory; selectedId?: string
+export function GamePreview({ level, levels, prepare, savedEntry, behaviorEngineReady, behaviorEngineError, debug, onInspectBreakpoint, onInspectBehaviorFailure,
+  playFlowRequested, onPlayFlowHandled, actorSelection, cameraSelected, spawnSelectedId, compositions,
+  renderVisual, issues, display, editorView, onEditorView, onSelect, onSelectCamera, onSelectSpawn, onSelectRole,
+  onPlaceVisual, onPlaceSprite, onPlaceModel, modelSources, onPlaceDefinition, onDiagnostics, onActiveChange, onExport,
+  placement, transform, sceneAuthoring, profilePreview, hud, hudScreen, pauseScreen, hudSources, emitterSources }: {
+  level: Level; levels: readonly Level[]; prepare: GamePreviewFactory; savedEntry?: SavedGameEntry
+  behaviorEngineReady: boolean; behaviorEngineError?: string
+  debug?: GameBehaviorDebugBridge
+  onInspectBreakpoint?(visit: GameBehaviorDebugVisit, levelId: string, opener: HTMLButtonElement): void
+  onInspectBehaviorFailure?(issue: GameBehaviorPreviewIssue, opener: HTMLButtonElement): void
+  actorSelection: ComponentProps<typeof GameViewport>['actorSelection']
+  playFlowRequested?: boolean; onPlayFlowHandled?(): void; cameraSelected: boolean; spawnSelectedId?: string
   compositions: readonly GameCompositionOption[]; renderVisual?: GameVisualRenderer
   issues: readonly string[]; display?: GameDisplaySettings; onExport?(): void
-  onSelect(id?: string): void; onPlaceVisual(composition: GameCompositionOption, placement: GamePlacement): void; onActiveChange(active: boolean): void
+  editorView: 'scene' | 'spatial' | 'preview'; onEditorView(view: 'scene' | 'spatial' | 'preview'): void
+  onSelect: ComponentProps<typeof GameViewport>['onSelect']
+  onPlaceVisual(composition: GameCompositionOption, placement: GamePlacement): void; onActiveChange(active: boolean): void
+  onPlaceSprite?: ComponentProps<typeof GameViewport>['onPlaceSprite']
+  modelSources?: ReadonlyMap<string, ChronoScene>
+  onPlaceModel?(link: GameModelLink, placement: GamePlacement): void
+  onSelectCamera(): void
+  onSelectSpawn?: ComponentProps<typeof GameViewport>['onSelectSpawn']
+  onSelectRole?: ComponentProps<typeof GameViewport>['onSelectRole']
   onPlaceDefinition?(id: string, placement: GamePlacement): void; onDiagnostics?(lines: readonly string[]): void
+  placement?: ComponentProps<typeof GameViewport>['placement']
+  transform?: ComponentProps<typeof GameViewport>['transform']
+  sceneAuthoring?: ReactNode
+  profilePreview?: GameLevelProfile
+  hud?: GameHudSourceV1
+  hudScreen?: ComponentProps<typeof GameViewport>['hudScreen']
+  pauseScreen?: ComponentProps<typeof GameViewport>['pauseScreen']
+  hudSources?: ComponentProps<typeof GameViewport>['hudSources']
+  emitterSources?: ReadonlyMap<string, ChronoScene>
 }) {
-  const preview = useGamePreview(onActiveChange)
-  const viewport = useRef<HTMLDivElement>(null)
-  const transport = useRef<HTMLButtonElement>(null)
   const touches = useRef(new Map<number, { x: number; y: number }>())
-  const diagnostics = useRef<readonly string[]>()
+  const viewport = useRef<HTMLDivElement>(null)
+  const resetTouches = useCallback(() => touches.current.clear(), [])
   const { preferences, setPreferences } = useGameViewportPreferences()
+  const inputSource = preferences.inputSource
+  const preview = useGamePreview(onActiveChange, debug, resetTouches, viewport, inputSource, !!pauseScreen)
+  const transport = useRef<HTMLButtonElement>(null)
+  const gameTransport = useRef<HTMLButtonElement>(null)
+  const diagnostics = useRef<readonly string[]>()
   const [settings, setSettings] = useState<'viewport' | 'preview'>()
+  const [showInputTrace, setShowInputTrace] = useState(false)
   const [camera, setCamera] = useState(DEFAULT_GAME_EDITOR_CAMERA)
-  const design: GameDisplaySettings = display ?? { width: level.width, height: level.height, scaling: 'fit' }
+  const authoredDesign: GameDisplaySettings = display ?? { width: level.width, height: level.height, scaling: 'fit' }
+  const cameraDesign = preview.frame?.cameraDesign
+  const design = cameraDesign ? { ...authoredDesign, ...cameraDesign } : authoredDesign
   const device = gameViewportDisplay(preferences, design)
-  const [input, setInput] = useState({ x: 0, y: 0 })
-  const keys = useRef(new Map<string, { x: number; y: number }>())
   const active = preview.mode !== 'stopped'
+  const visibleIssues = active && preview.levelId !== level.id ? noIssues : issues
   const running = preview.mode === 'playing'
+  const input = preview.session.current?.input
+  const inputMap = input?.map
+  const jumpEnabled = input?.supportsJump === true
+  const movement = input?.movement
+  const touch = gameTouchControls(inputMap, jumpEnabled)
+  const deviceInUse = inputSource === 'auto' ? input?.activeDevice : inputSource
+  const admittedKeyboard = allowsGameInputDevice(inputSource, 'keyboard', inputMap, jumpEnabled)
+  const admittedTouch = allowsGameInputDevice(inputSource, 'touch', inputMap, jumpEnabled)
+  const helpSource = deviceInUse ?? 'auto'
+  const inputHelp = useMemo(() => gameInputHelp(inputMap, jumpEnabled, helpSource), [inputMap, jumpEnabled, helpSource])
+  const inputStatus = !active ? 'Play to capture'
+    : deviceInUse && !allowsGameInputDevice(inputSource, deviceInUse, inputMap, jumpEnabled) ? 'Unavailable for this Game'
+      : !running ? 'Paused'
+        : !preview.inputCapture.focused ? 'Focus viewport to capture'
+          : deviceInUse === 'gamepad' && !preview.inputCapture.gamepadConnected ? 'No standard controller' : 'Capturing'
+  const sourceLabel = inputSource === 'auto' && deviceInUse
+    ? `Auto · ${GAME_INPUT_SOURCE_LABELS[deviceInUse]}` : GAME_INPUT_SOURCE_LABELS[inputSource]
+  const moveX = inputMap || jumpEnabled ? Number((movement?.x ?? 0).toFixed(2)) : Math.sign(movement?.x ?? 0)
+  const moveY = inputMap ? Number((movement?.y ?? 0).toFixed(2)) : Math.sign(movement?.y ?? 0)
+  const view = active ? 'preview' : editorView
+  const canNavigate = view === 'scene'
+  const spatial = view === 'spatial' && !!modelSources && !!onPlaceModel
+  const profile = preview.frame?.profile ?? resolveGameLevelProfile(level)
+  const compositionProfile = canNavigate ? profilePreview ?? profile : profile
+  const projection = canNavigate && !profilePreview && preferences.projection !== 'profile' ? preferences.projection : compositionProfile
   const realtimeEdit = !active && preferences.realtime
-  const presentationClock = running ? 'playing' : realtimeEdit ? 'editing' : undefined
+  const presentationClock = running ? 'playing' : realtimeEdit && !spatial ? 'editing' : undefined
   const { fps, onPresented } = useGameViewportFps(preferences.showFps ? presentationClock : undefined)
   const target = preview.frame?.actors.find(actor => actor.id === preview.frame?.targetId)
+  const player = preview.frame?.actors.find(actor => actor.isPlayer)
   const lastEvent = preview.lastEvent
   const eventTarget = preview.frame?.actors.find(actor => actor.id === lastEvent?.targetId)
   const tick = preview.frame?.tick ?? 0
+  const trackedCamera = cameraDesign ? preview.frame?.camera2d : undefined
+  const cameraWidth = cameraDesign && trackedCamera ? trackedCamera.viewHeight * cameraDesign.width / cameraDesign.height : undefined
   const activeLevel = levels.find(item => item.id === preview.levelId) ?? level
   const hint = preview.trace.findLast(item => item.levelId === preview.levelId && item.event.kind === 'hint' && tick - item.event.tick <= 150)?.event
 
-  /** Reflect the current input in the Debug panel. The session owns aggregation for movement. */
-  const updateInputDisplay = () => {
-    let x = 0, y = 0
-    for (const direction of [...Array.from(keys.current.values()), ...Array.from(touches.current.values())]) {
-      x += direction.x
-      y += direction.y
-    }
-    setInput({ x: Math.sign(x), y: Math.sign(y) })
-  }
+  /** Start the same saved entry from the transport or the Startup & Flow panel. */
+  const playSaved = useCallback(() => {
+    if (active || !savedEntry || !behaviorEngineReady) return
+    preview.start(savedEntry.levelId, prepare, savedEntry.start)
+    if (preview.session.current) viewport.current?.focus({ preventScroll: true })
+  }, [active, savedEntry, behaviorEngineReady, preview, prepare])
 
-  /** Forget held keys and touch directions on blur, stop and focus transfer out of the viewport. */
-  const clear = () => {
-    keys.current.clear()
-    touches.current.clear()
-    preview.session.current?.input.clear()
-    setInput({ x: 0, y: 0 })
-  }
+  useEffect(() => {
+    if (!playFlowRequested || !behaviorEngineReady && !behaviorEngineError) return
+    playSaved()
+    onPlayFlowHandled?.()
+  }, [playFlowRequested, behaviorEngineReady, behaviorEngineError, onPlayFlowHandled, playSaved])
 
   /** Keep per-pointer direction so multi-touch controls can produce diagonals. */
   const setTouch = (id: number, direction?: { x: number; y: number }) => {
+    const session = preview.session.current
+    if (!session || session.isPaused || !admittedTouch) return
     if (direction) touches.current.set(id, direction)
     else touches.current.delete(id)
     let x = 0, y = 0
     touches.current.forEach(touch => { x += touch.x; y += touch.y })
-    preview.session.current?.input.setTouchMove(Math.sign(x), Math.sign(y))
-    updateInputDisplay()
+    session.input.setTouchMove(Math.sign(x), Math.sign(y))
   }
 
   /** Handle the editor-facing Stop action and return focus to the repeatable Play button. */
   const stop = () => {
-    clear()
+    const previous = preview.fromSavedEntry ? gameTransport.current : transport.current
     preview.stop()
-    transport.current?.focus()
+    requestAnimationFrame(() => previous?.focus({ preventScroll: true }))
   }
 
   useEffect(() => {
@@ -97,11 +168,16 @@ export function GamePreview({ level, levels, prepare, selectedId, compositions, 
     const view = doc?.defaultView
     if (!active || !doc || !view) return
     /** Hidden tabs can miss keyboard and pointer release events. */
-    const onVisibility = () => { if (doc.hidden) clear() }
-    view.addEventListener('blur', clear)
+    const onVisibility = () => { if (doc.hidden) preview.releaseInput('Preview hidden') }
+    const onWindowBlur = () => { preview.releaseInput('Preview window lost focus') }
+    // A child control can consume keyup after a key was pressed on the viewport.
+    const releaseKey = (event: KeyboardEvent) => { preview.session.current?.input.release(event.code) }
+    view.addEventListener('blur', onWindowBlur)
+    view.addEventListener('keyup', releaseKey, true)
     doc.addEventListener('visibilitychange', onVisibility)
     return () => {
-      view.removeEventListener('blur', clear)
+      view.removeEventListener('blur', onWindowBlur)
+      view.removeEventListener('keyup', releaseKey, true)
       doc.removeEventListener('visibilitychange', onVisibility)
     }
     // Session input is read through a ref and remains current across animation frames.
@@ -109,115 +185,180 @@ export function GamePreview({ level, levels, prepare, selectedId, compositions, 
   }, [active])
 
   useEffect(() => {
-    if (preview.levelId) clear()
-    // Release stale pointer and keyboard directions when the running world changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [preview.levelId])
-
-  useEffect(() => {
     if (!onDiagnostics) return
-    const lines = [...issues, ...(preview.error ? [preview.error] : []), ...preview.trace.map(({ event, entityName }) =>
+    const lines = [...visibleIssues, ...(preview.error ? [preview.error] : []), ...preview.trace.map(({ event, entityName }) =>
       `Tick ${event.tick} · ${entityName} · ${behaviorLabel(event)}`)]
     if (diagnostics.current?.length === lines.length && diagnostics.current.every((line, index) => line === lines[index])) return
     diagnostics.current = lines
     onDiagnostics(lines)
-  }, [issues, onDiagnostics, preview.error, preview.trace])
+  }, [visibleIssues, onDiagnostics, preview.error, preview.trace])
 
   /** Zoom around the center of the design screen for keyboard and button controls. */
   const zoomFromCenter = (factor: number) => setCamera(current => zoomGameEditorCamera(current, factor, { x: 0, y: 0 }))
 
   return <section className={`${styles.center} ${viewportStyles.panel}`} aria-label="Game viewport">
     <header className={styles.viewportHeader}>
+      <div className={viewportStyles.views} role="group" aria-label="Game viewport views">
+        <button type="button" className="desktop-project-button" disabled={active}
+          aria-pressed={view === 'scene'} onClick={() => onEditorView('scene')}>Scene</button>
+        {modelSources && onPlaceModel && <button type="button" className="desktop-project-button" disabled={active}
+          aria-pressed={view === 'spatial'} onClick={() => onEditorView('spatial')}>3D Scene</button>}
+        <button type="button" className="desktop-project-button" disabled={active}
+          aria-pressed={view === 'preview'} onClick={() => onEditorView('preview')}>Game Preview</button>
+      </div>
       <div className={styles.viewportTitle}>
         <WelcomeIcon name="viewport" size={15} />
         <span title={activeLevel.name}>{activeLevel.name}</span>
       </div>
       <div className={styles.transport} role="group" aria-label="Game preview controls">
-        <button type="button" ref={transport} className="desktop-project-button desktop-primary" onClick={() => {
-          if (running) { clear(); preview.pause(); return }
+        <button type="button" ref={transport} className="desktop-project-button desktop-primary"
+          title={active ? undefined : 'Play current level'} onClick={() => {
+          if (running) { preview.pause(); return }
           if (active) preview.resume()
           else preview.start(level.id, prepare)
           viewport.current?.focus({ preventScroll: true })
-        }} disabled={!active && issues.length > 0}><WelcomeIcon name={running ? 'pause' : 'play'} size={14} />{running ? 'Pause' : active ? 'Resume' : 'Play'}</button>
-        <button type="button" className="desktop-project-button" disabled={preview.mode !== 'paused'}
+        }} disabled={!active && (!behaviorEngineReady || issues.length > 0)}><WelcomeIcon name={running ? 'pause' : 'play'} size={14} />{running ? 'Pause' : active ? 'Resume' : 'Play'}</button>
+        <button type="button" className="desktop-project-button" disabled={preview.mode !== 'paused' || preview.menuOpen}
           onClick={preview.step}><WelcomeIcon name="stepForward" size={14} />Step</button>
         <button type="button" className="desktop-project-button" disabled={!active}
           onClick={stop}><WelcomeIcon name="stop" size={14} />Stop</button>
+        {savedEntry && <button type="button" ref={gameTransport} className="desktop-project-button" disabled={active || !behaviorEngineReady}
+          title="Play from the saved runtime entry" onClick={playSaved}>Play Game</button>}
       </div>
       <div className={viewportStyles.controls} role="group" aria-label="Viewport camera">
-        <button type="button" className="desktop-project-button" data-icon-only disabled={running || camera.zoom <= 0.25}
+        <button type="button" className="desktop-project-button" data-icon-only disabled={!canNavigate || camera.zoom <= 0.25}
           aria-label="Zoom out" title="Zoom out" onClick={() => zoomFromCenter(0.8)}><WelcomeIcon name="minus" size={14} /></button>
-        <button type="button" className="desktop-project-button" data-icon-only disabled={running || camera.zoom >= 8}
+        <button type="button" className="desktop-project-button" data-icon-only disabled={!canNavigate || camera.zoom >= 8}
           aria-label="Zoom in" title="Zoom in" onClick={() => zoomFromCenter(1.25)}><WelcomeIcon name="plus" size={14} /></button>
-        <button type="button" className="desktop-project-button" data-icon-only disabled={running} aria-label="Frame level"
+        <button type="button" className="desktop-project-button" data-icon-only disabled={!canNavigate} aria-label="Frame level"
           title="Frame level" onClick={() => setCamera(DEFAULT_GAME_EDITOR_CAMERA)}><WelcomeIcon name="fit" size={14} /></button>
       </div>
       <div className={viewportStyles.controls} role="group" aria-label="Viewport display controls">
         <button type="button" className="desktop-project-button" aria-haspopup="dialog" aria-label="Viewport Settings" title="Viewport Settings"
           onClick={() => setSettings('viewport')}><WelcomeIcon name="settings" size={14} /><span data-compact-hide>Viewport Settings</span></button>
-        <button type="button" className="desktop-project-button" aria-haspopup="dialog" aria-label="Game Preview" title="Game Preview"
-          onClick={() => setSettings('preview')}><WelcomeIcon name="viewport" size={14} /><span data-compact-hide>Game Preview</span></button>
+        <button type="button" className="desktop-project-button" aria-haspopup="dialog" aria-label="Preview device" title="Preview device"
+          onClick={() => { if (!active) onEditorView('preview'); setSettings('preview') }}>
+          <WelcomeIcon name="viewport" size={14} /><span data-compact-hide>Preview device</span></button>
       </div>
       {onExport && <button type="button" className="desktop-project-button" disabled={active}
         onClick={onExport}>Export Web Game…</button>}
     </header>
-    {settings && <GameViewportSettings pane={settings} preferences={preferences} display={design}
+    {canNavigate && sceneAuthoring}
+    {settings && <GameViewportSettings pane={settings} preferences={preferences} display={design} projection={projection} spatial={spatial}
       onChange={setPreferences} onClose={() => setSettings(undefined)} />}
-    {(preview.error || issues.length > 0) && <p role="alert" className={styles.error}>{issues.length > 0 ? issues.join('\n') : preview.error}</p>}
-    <div ref={viewport} className={styles.interactionArea} tabIndex={0} role="group" aria-label="Game input viewport"
-      title={!running ? 'Middle drag or Alt + arrow keys to pan. Scroll to zoom.' : undefined}
+    {(preview.error || behaviorEngineError || visibleIssues.length > 0) &&
+      <p role="alert" className={styles.error}>{preview.error ?? behaviorEngineError ?? visibleIssues.join('\n')}</p>}
+    {preview.errorLocation && onInspectBehaviorFailure &&
+      <button type="button" className="desktop-project-button" onClick={event =>
+        onInspectBehaviorFailure(preview.errorLocation!, event.currentTarget)}>Open failed node</button>}
+    <div ref={viewport} className={styles.interactionArea} data-spatial={!!spatial} tabIndex={0} role="group" aria-label="Game input viewport"
+      data-game-tick={active ? tick : undefined} data-game-player-x={player?.x} data-game-player-y={player?.y}
+      title={canNavigate ? 'Middle drag or Alt + arrow keys to pan. Scroll to zoom.' : undefined}
       aria-describedby={active ? 'game-preview-input-help' : undefined} onBlur={event => {
-        if (!event.currentTarget.contains(event.relatedTarget)) clear()
+        if (!event.currentTarget.contains(event.relatedTarget)) preview.releaseInput('Viewport lost focus')
       }} onKeyDown={event => {
-        if (!running && event.altKey && !event.ctrlKey && !event.metaKey && event.target === event.currentTarget && event.code.startsWith('Arrow')) {
-          const direction = keyDirection(event.code)
+        if (canNavigate && event.altKey && !event.ctrlKey && !event.metaKey && event.target === event.currentTarget && event.code.startsWith('Arrow')) {
+          const direction = editorPanDirection(event.code)
           if (direction) {
             event.preventDefault(); event.stopPropagation()
-            const distance = Math.min(design.width, design.height) / 20
+            const distance = Math.min(event.currentTarget.clientWidth, event.currentTarget.clientHeight) / 20
             setCamera(current => ({ ...current, x: current.x - direction.x * distance, y: current.y - direction.y * distance }))
             return
           }
         }
-        if (!active || event.altKey || event.ctrlKey || event.metaKey) return
-        if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); stop(); return }
-        if (preview.session.current?.input.press(event.code)) {
+        if (!active || preview.menuOpen || event.defaultPrevented || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey) return
+        const session = preview.session.current
+        if (!session) return
+        if (!session.input.map && event.key === 'Escape') {
+          event.preventDefault()
+          event.stopPropagation()
+          if (!event.repeat) {
+            if (pauseScreen && running) preview.requestFlowAction('pause')
+            else stop()
+          }
+          return
+        }
+        if (!admittedKeyboard || event.target !== event.currentTarget || session.isPaused && !session.input.acceptsPauseKey(event.code)) return
+        if (session.input.press(event.code, event.repeat)) {
           event.preventDefault(); event.stopPropagation()
-          const direction = keyDirection(event.code)
-          if (direction) { keys.current.set(event.code, direction); updateInputDisplay() }
+          preview.consumeInputPause()
         }
       }} onKeyUp={event => {
-        if (preview.session.current?.input.release(event.code)) {
+        if (admittedKeyboard && preview.session.current?.input.release(event.code) && event.target === event.currentTarget) {
           event.preventDefault(); event.stopPropagation()
-          if (keys.current.delete(event.code)) updateInputDisplay()
         }
       }}>
-      <GameViewport level={level} frame={preview.frame} selectedId={selectedId} showDebug={preferences.showColliders} showGrid={preferences.showGrid}
-        realtimeEdit={realtimeEdit} canEdit={!active} display={device.display} device={device.preview} projection={preferences.projection}
-        camera={running ? DEFAULT_GAME_EDITOR_CAMERA : camera} onCamera={running ? undefined : setCamera} onPresented={onPresented}
+      {view === 'spatial' && modelSources && onPlaceModel ? <GameSpatialViewport level={level} visuals={modelSources}
+        selected={actorSelection.selectedIds} showGrid={preferences.showGrid} showColliders={preferences.showColliders}
+        onPlace={onPlaceModel} onSelect={onSelect} /> :
+      <GameViewport level={level} frame={preview.frame} actorSelection={actorSelection} cameraSelected={cameraSelected} view={view === 'spatial' ? 'scene' : view}
+        hud={hud} hudScreen={hudScreen} hudSources={hudSources} pauseScreen={preview.menuOpen ? pauseScreen : undefined}
+        uiActions={active && (hudScreen || pauseScreen) ? {
+          active: running,
+          gamepadAllowed: (inputSource === 'auto' || inputSource === 'gamepad') && (inputMap?.devices.gamepad ?? true),
+          focusFallback: () => viewport.current,
+          onAction: preview.requestFlowAction,
+        } : undefined}
+        showDebug={canNavigate && preferences.showColliders} showGrid={canNavigate && preferences.showGrid}
+        showCameraFrame={preferences.showCameraFrame} showEmitterGizmos={preferences.showEmitterGizmos} emitterSources={emitterSources}
+        showActorGizmos={preferences.showActorGizmos} showCameraGizmos={preferences.showCameraGizmos} showLightGizmos={preferences.showLightGizmos}
+        spawnSelectedId={spawnSelectedId}
+        realtimeEdit={realtimeEdit} display={device.display} device={device.preview} projection={projection} profile={compositionProfile}
+        camera={canNavigate ? camera : DEFAULT_GAME_EDITOR_CAMERA} onCamera={canNavigate ? setCamera : undefined} onPresented={onPresented}
         timeMs={(tick - (running && tick > 0 ? 1 - (preview.frame?.alpha ?? 0) : 0)) * (1000 / GAME_STEP_HZ)} interpolate={running}
-        compositions={compositions} renderVisual={renderVisual} onSelect={onSelect} onPlaceVisual={onPlaceVisual} onPlaceDefinition={onPlaceDefinition} />
-      {active && <div className={styles.inputControls}>
+        compositions={compositions} renderVisual={renderVisual} onSelect={onSelect} onSelectCamera={onSelectCamera}
+        onSelectSpawn={onSelectSpawn} onSelectRole={onSelectRole}
+        onPlaceVisual={onPlaceVisual} onPlaceSprite={onPlaceSprite} onPlaceDefinition={onPlaceDefinition}
+        placement={canNavigate ? placement : undefined} transform={canNavigate ? transform : undefined} />}
+      {active && !preview.menuOpen && <div className={styles.inputControls}>
         {hint?.kind === 'hint' && <p className={styles.hint} role="status">{hint.text}</p>}
-        <span id="game-preview-input-help">WASD or arrow keys to move. E to interact.</span>
-        <div className={styles.touchPad} role="group" aria-label="Touch movement">
-          {directions.map((direction, index) => <button type="button" key={direction.name} aria-label={`Move ${direction.name}`}
+        <span id="game-preview-input-help">{inputHelp}</span>
+        {admittedTouch && Object.values(touch).some(Boolean) && <div className={styles.touchPad} role="group" aria-label="Touch controls">
+          {touch.movement && directions.filter(direction => !jumpEnabled || direction.y === 0).map((direction, index) => <button type="button"
+            key={direction.name} aria-label={`Move ${direction.name}`} disabled={!running} data-gameplay-control
+            data-moving={running && isMovementDirection(direction, movement) ? '' : undefined}
             className="desktop-project-button" onPointerDown={event => {
               if (event.button !== 0) return
+              event.preventDefault()
               event.currentTarget.setPointerCapture?.(event.pointerId)
               setTouch(event.pointerId, direction)
             }} onPointerUp={event => setTouch(event.pointerId)} onPointerCancel={event => setTouch(event.pointerId)}
             onLostPointerCapture={event => setTouch(event.pointerId)}
             onKeyDown={event => {
               if (event.key !== ' ' && event.key !== 'Enter') return
-              event.preventDefault(); event.stopPropagation(); setTouch(-1 - index, direction)
+              event.preventDefault(); event.stopPropagation()
+              if (!event.repeat) setTouch(-1 - index, direction)
             }} onKeyUp={event => {
               if (event.key !== ' ' && event.key !== 'Enter') return
               event.preventDefault(); event.stopPropagation(); setTouch(-1 - index)
-            }}><span aria-hidden="true">{direction.glyph}</span></button>)}
-          <button type="button" className="desktop-project-button" onClick={() => preview.session.current?.input.pressInteract()}>Interact</button>
-        </div>
+            }} onBlur={() => setTouch(-1 - index)}><span aria-hidden="true">{direction.glyph}</span></button>)}
+          {touch.jump && <button type="button" className="desktop-project-button" disabled={!running} data-gameplay-control onKeyDown={event => {
+            if (event.repeat && (event.key === ' ' || event.key === 'Enter')) event.preventDefault()
+          }} onClick={() => {
+            const session = preview.session.current
+            if (session && !session.isPaused) session.input.touchJump()
+          }}>Jump</button>}
+          {touch.interact && <button type="button" className="desktop-project-button" disabled={!running} data-gameplay-control onKeyDown={event => {
+            if (event.repeat && (event.key === ' ' || event.key === 'Enter')) event.preventDefault()
+          }} onClick={() => {
+            const session = preview.session.current
+            if (session && !session.isPaused) session.input.touchInteract()
+          }}>Interact</button>}
+          {touch.pause && <button type="button" className="desktop-project-button"
+            aria-label={running ? 'Pause with touch' : 'Resume with touch'} onKeyDown={event => {
+              if (event.repeat && (event.key === ' ' || event.key === 'Enter')) event.preventDefault()
+            }} onClick={() => {
+              preview.session.current?.input.touchPause()
+              preview.consumeInputPause()
+            }}>{running ? 'Menu' : 'Resume'}</button>}
+        </div>}
       </div>}
     </div>
+    {active && <details className={styles.inputTrace} open={showInputTrace}
+      onToggle={event => setShowInputTrace(event.currentTarget.open)}>
+      <summary>Input trace</summary>
+      {showInputTrace && <GameInputTraceTable rows={preview.inputTrace} />}
+    </details>}
     {active && preview.trace.length > 0 && <details className={styles.trace}>
       <summary>Behavior trace</summary>
       <ol aria-label="Recent behavior events">
@@ -229,13 +370,27 @@ export function GamePreview({ level, levels, prepare, selectedId, compositions, 
     <footer className={styles.status} aria-label="Game preview status">
       {active && <span>Running instance</span>}
       <span>{running ? 'Running' : active ? 'Paused' : 'Editing'}</span>
-      <span>{preferences.projection === '2d' ? '2D' : '2.5D'}</span>
-      <span title="Preview resolution">{device.preview.width} × {device.preview.height}</span>
-      {preferences.showFps && <span title="Measured viewport frames per second">{fps ?? '—'} FPS</span>}
+      <span>{spatial ? '3D Scene' : projection === '2d' ? '2D' : '2.5D'}</span>
+      {!spatial && <span title={canNavigate ? 'Design resolution' : 'Preview resolution'}>
+        {canNavigate ? `${design.width} × ${design.height}` : `${device.preview.width} × ${device.preview.height}`}
+      </span>}
+      {preferences.showFps && !spatial && <span title="Measured viewport frames per second">{fps ?? '—'} FPS</span>}
       {active && <span>Simulation {GAME_STEP_HZ} Hz</span>}
+      {view === 'preview' && <span role="status" aria-label="Preview input status">Input · {sourceLabel} · {inputStatus}</span>}
       {preview.frame && <>
-        <span>Tick {tick}</span><span>Move {input.x}, {input.y}</span>
-        {preview.frame.health !== undefined && <span>Health {preview.frame.health}</span>}
+        <span>Tick {tick}</span><span>Move {moveX}, {moveY}</span>
+        {trackedCamera && <span aria-label="Runtime Camera2D"
+          data-game-camera-x={trackedCamera.x} data-game-camera-y={trackedCamera.y}
+          data-game-camera-width={cameraWidth} data-game-camera-height={trackedCamera.viewHeight}>
+          Camera · {Number(trackedCamera.x.toFixed(2))}, {Number(trackedCamera.y.toFixed(2))}
+        </span>}
+        {preview.frame.breakpoint && <span aria-label="Breakpoint hit">
+          Breakpoint · tick {preview.frame.breakpoint.tick}
+          {onInspectBreakpoint && <button type="button" className="desktop-project-button" onClick={event => {
+            if (preview.frame?.breakpoint) onInspectBreakpoint(preview.frame.breakpoint, activeLevel.id, event.currentTarget)
+          }}>Inspect breakpoint</button>}
+        </span>}
+        {!hud && !hudScreen && preview.frame.health !== undefined && <span>Health {preview.frame.health}</span>}
         {preview.frame.droppedMs > 0 && <span>Dropped {Math.round(preview.frame.droppedMs)} ms</span>}
         {target && <span>Target {target.name}</span>}
         {lastEvent && <span className={styles.lastEvent} aria-live="polite">{lastEvent.type} {eventTarget?.name ?? lastEvent.targetId} · tick {lastEvent.tick}</span>}
@@ -247,6 +402,7 @@ export function GamePreview({ level, levels, prepare, selectedId, compositions, 
 /** Format runtime events with actionable diagnostics for rejected graph instructions. */
 function behaviorLabel(event: GameBehaviorEvent): string {
   switch (event.kind) {
+    case 'parameter': return `Parameter ${event.parameterId} · ${event.value ?? 'None'}`
     case 'switch': return event.value ? 'Dial on' : 'Dial off'
     case 'doorStarted': return 'Door motion started'
     case 'doorOpened': return 'Door opened'
@@ -255,14 +411,21 @@ function behaviorLabel(event: GameBehaviorEvent): string {
     case 'heal': return `Healed ${event.amount} · health ${event.health}`
     case 'sound': return 'Sound requested'
     case 'levelRequest': return 'Level transition requested'
+    case 'flowRequest': return 'Pause Game requested'
     case 'fault': return `${event.graphId}/${event.nodeId}: ${event.message}`
   }
 }
 
-/** Identify held keyboard movement for debug display. Runtime input remains the authority. */
-function keyDirection(code: string) {
-  if (code === 'KeyW' || code === 'ArrowUp') return directions[0]
-  if (code === 'KeyA' || code === 'ArrowLeft') return directions[1]
-  if (code === 'KeyS' || code === 'ArrowDown') return directions[2]
-  if (code === 'KeyD' || code === 'ArrowRight') return directions[3]
+/** Match the pad to the runtime vector, including remapped or analog Move. */
+function isMovementDirection(direction: { x: number; y: number }, movement?: { x: number; y: number }): boolean {
+  if (!movement) return false
+  return direction.x !== 0 ? Math.sign(movement.x) === direction.x : Math.sign(movement.y) === direction.y
+}
+
+/** Resolve fixed Scene camera shortcuts. Play input comes from the admitted map. */
+function editorPanDirection(code: string) {
+  if (code === 'ArrowUp') return directions[0]
+  if (code === 'ArrowLeft') return directions[1]
+  if (code === 'ArrowDown') return directions[2]
+  if (code === 'ArrowRight') return directions[3]
 }

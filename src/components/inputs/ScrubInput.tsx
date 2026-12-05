@@ -13,6 +13,12 @@ interface Props {
   /** Called when a typed draft parses within bounds even if it equals the
    * controlled value and therefore does not dispatch `onChange`. */
   onValidDraft?: () => void
+  /** Restore controlled text after a source owner rejects an update. */
+  resetRevision?: number
+  /** Abandon the draft when the owning source snapshot is superseded. */
+  sourceRevision?: object
+  /** Display a blank Mixed literal. Value anchors scrubs, steps and calculations. */
+  mixed?: boolean
   min?:      number
   max?:      number
   step?:     number
@@ -61,6 +67,8 @@ function bounded(value: number, min = -Infinity, max = Infinity): number {
  * that draft, preserving the component's existing external-update policy.
  * Registered numeric fields expose fx/double-click for a saved constant formula;
  * a saved recipe makes the literal read-only until explicit Convert to value.
+ * A mixed selection instead displays a blank literal and accepts an explicit
+ * number even if it equals the numeric fallback used for scrubbing.
  * Invalid characters are rejected at entry. Literal bounds are validated on
  * commit, with opt-in saturation for count fields. Step buttons and range
  * gestures share the field limits. Right-click opens a finite-range slider or
@@ -70,7 +78,7 @@ function bounded(value: number, min = -Infinity, max = Infinity): number {
  * Hold SHIFT while dragging for 10× sensitivity; ALT for 0.1× (fine adjust).
  */
 export default function ScrubInput({
-  value, onChange, onValidDraft, min, max, step = 1,
+  value, onChange, onValidDraft, resetRevision, sourceRevision, mixed = false, min, max, step = 1,
   sensitivity, className = '',
   placeholder, disableScrub, disabled, title, propertyPath, fieldLabel, resetValue, integer, clampInput,
 }: Props) {
@@ -95,24 +103,27 @@ export default function ScrubInput({
   const inputLabel = property?.label ?? fieldLabel ?? placeholder ?? 'value'
   const hasFormulaControl = !!property || !candidate
   const increment = Number.isFinite(step) && step > 0 ? step : 1
-  useEffect(() => { setRangeAnchor(undefined) }, [canEdit, hasRange, propertyKey])
+  useEffect(() => { setRangeAnchor(undefined) }, [canEdit, hasRange, propertyKey, sourceRevision])
   // Internal text state lets the user type "3.5" without React clobbering it
   // mid-edit. We commit on blur / Enter.
-  const [text, setText] = useState<string>(String(shownValue))
+  const literal = mixed ? '' : String(shownValue)
+  const [text, setText] = useState(literal)
   const dirtyRef = useRef(false)
-  const latest = useRef({ value: shownValue, onChange, propertyKey })
+  const latest = useRef({ value: shownValue, literal, mixed, onChange, propertyKey, resetRevision, sourceRevision })
   // Invalidate a typed draft before effects as well: blur can arrive between
   // an external value's render and its passive text-sync effect.
-  if (!Object.is(latest.current.value, shownValue) || latest.current.propertyKey !== propertyKey) dirtyRef.current = false
-  latest.current = { value: shownValue, onChange, propertyKey }
-  useEffect(() => { dirtyRef.current = false; setText(String(shownValue)); setError('') }, [shownValue, propertyKey])
+  if (!Object.is(latest.current.value, shownValue) || latest.current.mixed !== mixed
+    || latest.current.propertyKey !== propertyKey || latest.current.resetRevision !== resetRevision
+    || latest.current.sourceRevision !== sourceRevision) dirtyRef.current = false
+  latest.current = { value: shownValue, literal, mixed, onChange, propertyKey, resetRevision, sourceRevision }
+  useEffect(() => { dirtyRef.current = false; setText(literal); setError('') }, [literal, shownValue, propertyKey, resetRevision, sourceRevision])
 
   /** Open only this source field, carrying any uncommitted/invalid typed draft.
    * Clear blur ownership before native modal focus moves away from the input. */
   const openFormula = () => {
     if (!property) return
     setFormulaEditor({ target: propertyKey, formula: dirtyRef.current || error ? text : undefined })
-    dirtyRef.current = false; setText(String(shownValue)); setError('')
+    dirtyRef.current = false; setText(literal); setError('')
   }
 
   /** Commit only a changed, finite typed draft. Clear ownership before invoking
@@ -121,6 +132,7 @@ export default function ScrubInput({
   const handleBlur = () => {
     if (!dirtyRef.current) return
     dirtyRef.current = false
+    if (mixed && !text) return
     const result = inspectNumericLiteral(text.replace(',', '.'), clampInput ? {} : { min, max })
     if (result.value === null) {
       setError(result.error ?? '')
@@ -141,7 +153,7 @@ export default function ScrubInput({
     setError('')
     setText(String(value))
     onValidDraft?.()
-    if (value !== current.value) current.onChange(value)
+    if (current.mixed || value !== current.value) current.onChange(value)
   }
 
   /** Step from a usable typed draft, with the controlled value as fallback. */
@@ -155,7 +167,7 @@ export default function ScrubInput({
   const activateSecondaryControl = (anchor: HTMLInputElement) => {
     if (hasRange) {
       dirtyRef.current = false
-      setText(String(latest.current.value))
+      setText(latest.current.literal)
       setError('')
       setRangeAnchor(anchor)
     } else {
@@ -169,24 +181,24 @@ export default function ScrubInput({
   // Scrubber state
   const [scrubbing, setScrubbing] = useState(false)
   const [barVisible, setBarVisible] = useState(false)
-  const dragRef = useRef<{ startX: number; startVal: number } | null>(null)
+  const dragRef = useRef<{ pointerId: number; startX: number; startVal: number } | null>(null)
   const fadeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const movedRef = useRef(false)   // distinguish click-to-focus from drag
 
   // ── Drag math ──────────────────────────────────────────────────────────
   const handlePointerDown = (e: React.PointerEvent<HTMLInputElement>) => {
-    if (disableScrub || saved || live || e.button !== 0) return
+    if (disableScrub || !canEdit || e.button !== 0) return
     // If the input already has focus, don't start a scrub — let user edit text.
-    if (document.activeElement === e.currentTarget) return
+    if (e.currentTarget.ownerDocument.activeElement === e.currentTarget) return
 
-    dragRef.current = { startX: e.clientX, startVal: Number(value) || 0 }
+    dragRef.current = { pointerId: e.pointerId, startX: e.clientX, startVal: Number(value) || 0 }
     movedRef.current = false
     // Capture pointer so we get move/up even if user drags off the input.
     e.currentTarget.setPointerCapture(e.pointerId)
   }
 
   const handlePointerMove = (e: React.PointerEvent<HTMLInputElement>) => {
-    if (!dragRef.current) return
+    if (dragRef.current?.pointerId !== e.pointerId) return
     const dx = e.clientX - dragRef.current.startX
     // Only count as a drag after 2px movement (lets a tiny shake count as click)
     if (Math.abs(dx) < 2 && !movedRef.current) return
@@ -209,17 +221,21 @@ export default function ScrubInput({
     let next = dragRef.current.startVal + dx * perPx
     if (step > 0) next = Math.round(next / step) * step
     next = bounded(next, min, max)
-    if (next !== latest.current.value) latest.current.onChange(next)
+    if (latest.current.mixed || next !== latest.current.value) latest.current.onChange(next)
   }
 
-  const handlePointerUp = (e: React.PointerEvent<HTMLInputElement>) => {
-    if (!dragRef.current) return
-    const wasScrubbing = scrubbing
+  /** Release an owned drag once. Native cancellation can remove capture first. */
+  const releaseDrag = (target: HTMLInputElement, pointerId: number) => {
+    if (dragRef.current?.pointerId !== pointerId) return false
     dragRef.current = null
-    e.currentTarget.releasePointerCapture?.(e.pointerId)
+    if (target.hasPointerCapture(pointerId)) target.releasePointerCapture(pointerId)
     setScrubbing(false)
+    return true
+  }
 
-    if (wasScrubbing) {
+  /** End a live scrub or discard its visual feedback after cancellation. */
+  const handlePointerUp = (e: React.PointerEvent<HTMLInputElement>) => {
+    if (releaseDrag(e.currentTarget, e.pointerId) && scrubbing) {
       // Keep bar visible for 3s, then fade out
       if (fadeTimerRef.current) clearTimeout(fadeTimerRef.current)
       fadeTimerRef.current = setTimeout(() => {
@@ -229,6 +245,11 @@ export default function ScrubInput({
       // Prevent the click-to-focus default so we don't open the keyboard cursor
       e.preventDefault()
     }
+  }
+
+  /** Clear drag state on Escape, pointer cancellation or lost capture. */
+  const cancelDrag = (target: HTMLInputElement, pointerId: number) => {
+    if (releaseDrag(target, pointerId)) setBarVisible(false)
   }
 
   // Cleanup pending timers on unmount
@@ -254,6 +275,7 @@ export default function ScrubInput({
         disabled={disabled}
         inputMode={integer ? 'numeric' : 'decimal'}
         aria-label={property?.label ?? fieldLabel}
+        aria-description={mixed ? 'Mixed values' : undefined}
         aria-keyshortcuts={canEdit ? 'ArrowUp ArrowDown Shift+F10' : undefined}
         readOnly={!!saved || !!live}
         aria-invalid={!!error || !!liveError}
@@ -263,7 +285,7 @@ export default function ScrubInput({
           openFormula()
         }}
         value={text}
-        placeholder={placeholder}
+        placeholder={mixed ? 'Mixed' : placeholder}
         title={title ?? hint}
         onContextMenu={event => {
           if (!canEdit) return
@@ -274,7 +296,8 @@ export default function ScrubInput({
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerUp}
+        onPointerCancel={event => cancelDrag(event.currentTarget, event.pointerId)}
+        onLostPointerCapture={event => cancelDrag(event.currentTarget, event.pointerId)}
         onChange={event => {
           const draft = event.currentTarget.value.trim()
           if (!(integer ? integerDraft : decimalDraft).test(draft)) {
@@ -300,7 +323,8 @@ export default function ScrubInput({
           if (e.key === 'Escape') {
             e.preventDefault(); e.stopPropagation(); setError('')
             dirtyRef.current = false
-            setText(String(latest.current.value))
+            if (dragRef.current) cancelDrag(e.currentTarget, dragRef.current.pointerId)
+            setText(latest.current.literal)
             e.currentTarget.blur()
           }
         }}
@@ -308,6 +332,7 @@ export default function ScrubInput({
           focus:outline-none focus:border-blue-500
           ${scrubbing ? 'cursor-ew-resize select-none' : 'cursor-ew-resize'}
           ${hasFormulaControl ? (canEdit ? 'pr-12' : 'pr-8') : (canEdit ? 'pr-5' : '')}
+          ${mixed ? 'placeholder:text-slate-300' : ''}
           ${saved || live ? 'text-violet-200' : ''} ${className}`}
         style={{ touchAction: 'none' }}
       />
@@ -318,7 +343,7 @@ export default function ScrubInput({
       {canEdit && <span className={`absolute top-px z-20 flex h-[26px] w-4 flex-col rounded border-l border-gray-600 ${hasFormulaControl ? 'right-8' : 'right-px'}`}>
         {([1, -1] as const).map(direction => {
           const up = direction === 1
-          const atLimit = !dirtyRef.current && (up ? max !== undefined && shownValue >= max : min !== undefined && shownValue <= min)
+          const atLimit = !mixed && !dirtyRef.current && (up ? max !== undefined && shownValue >= max : min !== undefined && shownValue <= min)
           return <button key={direction} type="button" disabled={atLimit}
             aria-label={(up ? 'Increase ' : 'Decrease ') + inputLabel} title={up ? 'Increase' : 'Decrease'}
             onMouseDown={event => event.preventDefault()} onClick={() => stepValue(direction)}

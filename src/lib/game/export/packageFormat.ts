@@ -1,8 +1,12 @@
 import type { Asset, ChronoScene } from '../../types'
+import type { GAME_BEHAVIOR_PROGRAM_VERSION, GAME_BEHAVIOR_REGISTRY_VERSION, GameBehaviorProgram } from '../behavior/program'
+import type { GAME_BEHAVIOR_WASM_ABI } from '../behavior/wasm/engine'
 import type { GameProjectSourceV1 } from '../types'
 
-export const GAME_PLAYER_VERSION = 1
+/** Player 21 adds reusable Setup Flow assets and typed parameter data pins. */
+export const GAME_PLAYER_VERSION = 21
 export const GAME_PACKAGE_BYTES = 48 * 1024 ** 2
+export const GAME_PACKAGE_VISUAL_LIMIT = 128
 
 /** Runtime-readable source closure. 2D visuals are portable composition snapshots. */
 export interface GamePackageContent {
@@ -10,6 +14,7 @@ export interface GamePackageContent {
   id: string
   entryLevelId: string
   project: GameProjectSourceV1
+  behaviorPrograms: readonly GameBehaviorProgram[]
   visuals: readonly { id: string; scene: ChronoScene }[]
   audio: readonly Asset[]
 }
@@ -20,4 +25,10 @@ export interface GamePackageManifest {
   runtimeVersion: typeof GAME_PLAYER_VERSION
   contentIntegrity: string
   runtimeIntegrity: string
+  behavior: {
+    programVersion: typeof GAME_BEHAVIOR_PROGRAM_VERSION
+    registryVersion: typeof GAME_BEHAVIOR_REGISTRY_VERSION
+    abiVersion: typeof GAME_BEHAVIOR_WASM_ABI
+    wasmIntegrity: string
+  }
 }

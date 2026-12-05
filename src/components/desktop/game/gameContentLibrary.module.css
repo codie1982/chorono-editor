@@ -86,14 +86,17 @@
   grid-row: span 2; border-radius: 3px; overflow: hidden; color: var(--desktop-muted); background: var(--desktop-bg);
 }
 .thumb img { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; object-fit: contain; background: var(--desktop-bg); }
+.thumb[data-kind='animation'] { color: #a5a5ff; }
 .cards[data-view='tiles'] .thumb { inline-size: 100%; block-size: auto; min-block-size: 28px; aspect-ratio: 4 / 3; grid-row: auto; }
-.cardName, .cardRole, .cardPath { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cardRole, .cardPath { font-size: .9em; color: var(--desktop-muted); }
+.cardName, .cardRole, .cardPath, .cardSource { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cardRole, .cardPath, .cardSource { font-size: .9em; color: var(--desktop-muted); }
 .cardPath { grid-column: 1 / -1; }
+.cardSource { grid-column: 2; }
+.cards[data-view='tiles'] .cardSource { grid-column: 1; }
 @container library (min-width: 410px) {
   .cards[data-view='columns'] button { grid-template-columns: auto minmax(0, 1fr) minmax(0, .6fr) minmax(0, 1fr); align-items: center; }
   .cards[data-view='columns'] .thumb { grid-row: auto; }
-  .cards[data-view='columns'] .cardPath { grid-column: auto; }
+  .cards[data-view='columns'] :is(.cardPath, .cardSource) { grid-column: auto; }
 }
 .empty { min-inline-size: 0; margin: 0; padding: 6px; color: var(--desktop-muted); overflow-wrap: anywhere; }
 .favorites { padding: 0 6px 6px; }

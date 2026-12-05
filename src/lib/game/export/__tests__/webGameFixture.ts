@@ -1,11 +1,25 @@
-import { emptyScene, newRectLayer } from '../../../defaults'
+import { emptyScene, newRectLayer, newTimeline } from '../../../defaults'
+import type { ChronoScene } from '../../../types'
 import { createValleyBehaviorGraphs } from '../../behavior'
+import { GAME_BEHAVIOR_WASM_URL } from '../../behavior/wasm/artifact'
 import type { GameComponent, GameProjectSourceV1, SceneEntity } from '../../types'
 import { acquireGameWebPackage } from '../GameWebPackage'
+import { createGameEntryFlow } from '../../setup/gameEntryFlow'
 import { DEFAULT_GAME_SETTINGS } from '../../setup/gameSettings'
 
+/** Keep the real package validation, portable scene conversion and pinned player
+ * for both browser fixtures. The returned bytes outlive the package lease. */
+async function packFixture(project: GameProjectSourceV1, compositionId: string, art: ChronoScene,
+  runtime: Uint8Array<ArrayBuffer>, wasm: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> {
+  const result = await acquireGameWebPackage(project, { gameId: project.games[0].id }, new Map([[compositionId, art]]), {
+    fetch: async input => new Response(input === GAME_BEHAVIOR_WASM_URL ? wasm : runtime),
+  })
+  try { return new Uint8Array(await result.lease.value.arrayBuffer()) }
+  finally { result.lease.release() }
+}
+
 /** A small authored scene opening one of two shared-definition gates. */
-export async function makeWebGameFixture(runtime: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> {
+export async function makeWebGameFixture(runtime: Uint8Array<ArrayBuffer>, wasm: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> {
   const body = (id: string, x: number, y: number, components: readonly GameComponent[]): SceneEntity =>
     ({ id, name: id, transform: { x, y, rotation: 0, scaleX: 1, scaleY: 1 }, components })
   const player: GameComponent[] = [
@@ -44,9 +58,43 @@ export async function makeWebGameFixture(runtime: Uint8Array<ArrayBuffer>): Prom
   art.layers = [{ ...rectangle, size: { width: 16, height: 16 },
     transform: { ...rectangle.transform, x: 12, y: 12, anchorX: 8, anchorY: 8 },
     style: { ...rectangle.style, fill: { type: 'solid', color: '#77dfff' } } }]
-  const result = await acquireGameWebPackage(project, { gameId: 'valley-smoke' }, new Map([['playerArt', art]]), {
-    fetch: async () => new Response(runtime),
-  })
-  try { return new Uint8Array(await result.lease.value.arrayBuffer()) }
-  finally { result.lease.release() }
+  return packFixture(project, 'playerArt', art, runtime, wasm)
+}
+
+/** A 10 × 10 grid of animated linked visuals. Each 64 px composition owns
+ * a real timeline and fits the same visual staging budget as a shipped game. */
+export async function makeWebGameBaselineFixture(runtime: Uint8Array<ArrayBuffer>, wasm: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> {
+  const gameId = 'g1-sprite-baseline', levelId = 'sprite-grid', compositionId = 'moving-sprite'
+  const size = { width: 960, height: 540 }
+  const art = emptyScene()
+  art.composition = { ...art.composition, id: compositionId, width: 64, height: 64, durationMs: 1000 }
+  const shape = newRectLayer()
+  shape.id = 'sprite'
+  shape.size = { width: 16, height: 16 }
+  shape.transform = { ...shape.transform, x: 8, y: 24, anchorX: 8, anchorY: 8 }
+  shape.style = { ...shape.style, fill: { type: 'solid', color: '#5ce4f6' } }
+  art.layers = [shape]
+  art.timelines = [{ ...newTimeline(), id: 'horizontal-motion', loop: true, layerIds: [shape.id], tracks: [{
+    target: 'layers.sprite.transform.x',
+    keyframes: [8, 40, 8].map((value, index) => ({
+      id: `motion-${index}`, timeMs: index * 500, value, easing: { type: 'linear' },
+    })),
+  }] }]
+  const project: GameProjectSourceV1 = {
+    version: 1,
+    games: [{ id: gameId, name: 'G1 Sprite Baseline', levelIds: [levelId], entryLevelId: levelId,
+      entryFlow: createGameEntryFlow(gameId, levelId), settings: { ...DEFAULT_GAME_SETTINGS, display: { ...size, scaling: 'fit' } } }],
+    definitions: [],
+    levels: [{
+      id: levelId, name: 'Sprite Grid', ...size,
+      camera2d: { id: 'grid-camera', name: 'Grid Camera', x: 480, y: 270, viewHeight: 540 },
+      entities: Array.from({ length: 100 }, (_, index) => ({
+        id: `sprite-${index}`, name: `Sprite ${index + 1}`,
+        transform: { x: 66 + index % 10 * 92, y: 45 + Math.floor(index / 10) * 50, rotation: 0, scaleX: 1, scaleY: 1 },
+        components: [{ id: 'visual', type: 'visual2d', compositionId }],
+      })),
+      spawns: [], exits: [],
+    }],
+  }
+  return packFixture(project, compositionId, art, runtime, wasm)
 }

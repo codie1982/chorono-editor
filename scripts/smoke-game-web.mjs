@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
@@ -7,8 +8,14 @@ import { join } from 'node:path'
 import { build } from 'esbuild'
 import { unzipSync } from 'fflate'
 import { chromium } from 'playwright'
+import { measureGameWebBaseline } from './game-web-baseline.mjs'
 
 const output = 'build/desktop/game-qa'
+const args = process.argv.slice(2).join(' ')
+assert.ok(['', '--baseline', '--baseline --dry-run'].includes(args), 'Usage: npm run game:smoke:web -- [--baseline [--dry-run]]')
+const baseline = args.startsWith('--baseline')
+const dryRun = args.endsWith('--dry-run')
+const headed = baseline && process.env.CHORONO_GAME_BASELINE_HEADED === '1'
 const fixture = await mkdtemp(join(tmpdir(), 'chorono-game-smoke-'))
 const require = createRequire(import.meta.url)
 let browser, server
@@ -16,15 +23,20 @@ try {
   const bundled = join(fixture, 'fixture.cjs')
   await build({ entryPoints: ['src/lib/game/export/__tests__/webGameFixture.ts'], outfile: bundled, bundle: true,
     platform: 'node', format: 'cjs', logOverride: { 'empty-import-meta': 'silent' } })
-  const runtime = await readFile('public/game/chorono-game.generated.js')
-  const zip = await require(bundled).makeWebGameFixture(runtime)
+  const [runtime, wasm] = await Promise.all([
+    readFile('public/game/chorono-game.generated.js'), readFile('public/game/chorono-behavior.wasm'),
+  ])
+  const { makeWebGameFixture, makeWebGameBaselineFixture } = require(bundled)
+  const zip = await (baseline ? makeWebGameBaselineFixture : makeWebGameFixture)(runtime, wasm)
   const files = unzipSync(zip)
-  const directory = join(output, 'web')
+  await mkdir(output, { recursive: true })
+  const directory = baseline ? await mkdtemp(join(output, 'g1-sprite-baseline-')) : join(output, 'web')
   await mkdir(directory, { recursive: true })
   await Promise.all(Object.entries(files).map(([name, bytes]) => writeFile(join(directory, name), bytes)))
-  await writeFile(join(output, 'valley-gate.chorono-game.zip'), zip)
+  await writeFile(baseline ? join(directory, 'sprite-grid.chorono-game.zip') : join(output, 'valley-gate.chorono-game.zip'), zip)
 
-  const contentTypes = { 'index.html': 'text/html', 'game.js': 'text/javascript', 'game.json': 'application/json', 'manifest.json': 'application/json' }
+  const contentTypes = { 'index.html': 'text/html', 'game.js': 'text/javascript', 'game.json': 'application/json',
+    'manifest.json': 'application/json', 'behavior.wasm': 'application/wasm' }
   server = createServer((request, response) => {
     if (request.url === '/favicon.ico') { response.writeHead(204).end(); return }
     const key = request.url?.replace(/^\/demo\/nested\//, '') || 'index.html'
@@ -32,18 +44,60 @@ try {
     response.writeHead(200, { 'Content-Type': contentTypes[key], 'Content-Length': files[key].length }).end(files[key])
   })
   await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve))
-  browser = await chromium.launch({ headless: true, ...(process.env.CHORONO_SMOKE_CHROME ? { executablePath: process.env.CHORONO_SMOKE_CHROME } : {}) })
-  const page = await browser.newPage({ viewport: { width: 1050, height: 750 }, hasTouch: true })
+  browser = await chromium.launch({ headless: !headed, ...(process.env.CHORONO_SMOKE_CHROME ? { executablePath: process.env.CHORONO_SMOKE_CHROME } : {}) })
+  const page = await browser.newPage(baseline
+    ? { viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 }
+    : { viewport: { width: 1050, height: 750 }, hasTouch: true })
   page.setDefaultTimeout(15_000)
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
   page.on('console', message => { if (message.type() === 'error') errors.push(message.text()) })
   page.on('requestfailed', request => errors.push(`${request.url()}: ${request.failure()?.errorText}`))
+  const url = `http://127.0.0.1:${server.address().port}/demo/nested/`
+  if (baseline) {
+    await measureGameWebBaseline({ browser, page, url, directory, files, errors, dryRun, headed })
+  } else {
+    await verifyValleyGate(browser, page, url, errors)
+    await verifyInvalidBehaviorResources(browser, url, files)
+  }
+} finally {
+  await browser?.close()
+  await new Promise(resolve => server ? server.close(() => resolve()) : resolve())
+  await rm(fixture, { recursive: true, force: true })
+}
+
+/** Prove bad payloads stop at startup, before the first tick or controller input. */
+async function verifyInvalidBehaviorResources(browser, url, files) {
+  const page = await browser.newPage()
+  try {
+    await page.route('**/behavior.wasm', route => route.fulfill({ contentType: 'application/wasm', body: Buffer.from('tampered') }))
+    await page.goto(url)
+    await page.getByRole('status').filter({ hasText: 'Could not load the verified Game behavior module' }).waitFor()
+    assert.equal(await page.getByRole('button', { name: 'Start', exact: true }).isVisible(), false)
+    await page.unroute('**/behavior.wasm')
+
+    const content = JSON.parse(Buffer.from(files['game.json']).toString())
+    const manifest = JSON.parse(Buffer.from(files['manifest.json']).toString())
+    assert.ok(content.behaviorPrograms.length > 0)
+    content.behaviorPrograms[0].nodeIds[0] = 'wrong-source-node'
+    const changed = JSON.stringify(content)
+    manifest.contentIntegrity = 'sha256-' + createHash('sha256').update(changed).digest('base64')
+    await page.route('**/manifest.json', route => route.fulfill({ json: manifest }))
+    await page.route('**/game.json', route => route.fulfill({ contentType: 'application/json', body: changed }))
+    await page.reload()
+    await page.getByRole('status').filter({ hasText: 'cooked behavior program does not match its source' }).waitFor()
+    assert.equal(await page.getByRole('button', { name: 'Start', exact: true }).isVisible(), false)
+    console.log(`Player ${manifest.runtimeVersion} blocked a tampered WASM module and an inconsistent cooked program before Start.`)
+  } finally { await page.close() }
+}
+
+/** Exercise the legacy movement, touch and checkpoint fixture independently
+ * of the sprite workload. Both use the same static package and browser path. */
+async function verifyValleyGate(browser, page, url, errors) {
   const expectStatus = async expected => {
     try { await page.getByRole('status').filter({ hasText: expected }).waitFor() }
     catch (error) { throw new Error(`Expected ${expected}, player reported ${await page.getByRole('status').textContent()}: ${errors.join('\n')}\n${error.message}`) }
   }
-  const url = `http://127.0.0.1:${server.address().port}/demo/nested/`
   await page.goto(url)
   await expectStatus('Ready. Select Start to play.')
   await page.getByRole('button', { name: 'Start', exact: true }).click()
@@ -74,12 +128,11 @@ try {
   await page.getByRole('button', { name: 'Continue' }).click()
   await expectStatus('Bridge')
   await canvas.waitFor()
-  const nonBackground = await canvas.evaluate(element => {
+  await page.waitForFunction(element => {
     const data = element.getContext('2d').getImageData(0, 0, element.width, element.height).data
     for (let i = 0; i < data.length; i += 4) if (data[i + 2] > 100) return true
     return false
-  })
-  assert.equal(nonBackground, true, 'The restored frame must include the composition-backed player.')
+  }, await canvas.elementHandle())
   assert.deepEqual(errors, [])
   await page.screenshot({ path: join(output, 'web-bridge.png') })
   console.log('Valley Gate web package: nested HTTP path, live keyboard exit, checkpoint reload and rendered composition passed.')
@@ -105,8 +158,4 @@ try {
   assert.deepEqual(errors, [])
   await mobile.screenshot({ path: join(output, 'web-touch-bridge.png') })
   console.log('Valley Gate touch controls passed in a Chromium mobile viewport.')
-} finally {
-  await browser?.close()
-  await new Promise(resolve => server ? server.close(() => resolve()) : resolve())
-  await rm(fixture, { recursive: true, force: true })
 }

@@ -122,6 +122,7 @@
 .fieldError { margin: 0; font-size: .8125rem; }
 .status { color: var(--desktop-muted); }
 .scope { margin-inline-end: auto; align-self: center; color: var(--desktop-muted); font-size: .8125rem; }
+.scopeName { display: inline-block; max-inline-size: min(20ch, 100%); overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; white-space: nowrap; }
 .settingsBody {
   display: grid;
   grid-template-columns: minmax(130px, 25%) minmax(0, 1fr);
@@ -146,6 +147,69 @@
   border-color: var(--desktop-line);
 }
 .sectionNav button[aria-current="true"] { color: var(--desktop-focus); }
+.startupGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  align-items: start;
+  gap: 10px;
+}
+.settingsCard {
+  display: grid;
+  min-width: 0;
+  gap: 10px;
+  padding: 12px;
+  background: var(--desktop-bg);
+  border: 1px solid var(--desktop-line);
+  border-radius: 6px;
+}
+.settingsCard[hidden] { display: none; }
+.settingsCard h4 { margin: 0; font-size: .875rem; font-weight: 650; }
+.settingsCard small { color: var(--desktop-muted); font-size: .75rem; }
+.settingsCard button { justify-self: start; max-width: 100%; }
+.settingsCard .control > select { background: var(--desktop-panel); }
+.settingsCard .control > label { color: var(--desktop-muted); font-size: .8125rem; }
+.flowCard { grid-column: 1 / -1; }
+.entryFlowNodes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 22px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.entryFlowNodes li {
+  position: relative;
+  display: grid;
+  gap: 2px;
+  padding: 6px 8px;
+  border: 1px solid var(--desktop-line);
+  border-radius: 4px;
+  font-size: .8125rem;
+  overflow-wrap: anywhere;
+  background: var(--desktop-panel);
+}
+.entryFlowNodes li:first-child::after {
+  position: absolute;
+  inset-inline-start: calc(100% + 4px);
+  inset-block-start: 50%;
+  inline-size: 14px;
+  border-block-start: 1px solid var(--desktop-focus);
+  content: "";
+}
+.entryFlowNodes span { color: var(--desktop-muted); }
+.cameraSettingFrame {
+  display: grid;
+  place-items: center;
+  min-height: 92px;
+  background: var(--desktop-panel);
+  border-radius: 4px;
+}
+.cameraSettingFrame span {
+  box-sizing: border-box;
+  max-width: calc(100% - 12px);
+  border: 1px solid var(--desktop-focus);
+  border-radius: 2px;
+}
 .reset { justify-self: start; }
 .visuallyHidden {
   position: absolute;

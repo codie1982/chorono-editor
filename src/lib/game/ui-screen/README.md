@@ -1,0 +1,35 @@
+# Game UI Screen
+
+Game UI Screen belgeleri HUD, Main Menu, Pause ve Result arayüzlerinin bağımsız yazarlık kaynağıdır. Content Library üzerinden oluşturulan bir belge boş başlar. Metin ve şekil katmanlarına proje içinde kararlı kimlikler atanır. Game proje geçmişi belge ve klasör konumunu aynı düzenleme adımında saklar.
+
+## Kaynak ve yerleşim
+
+`GameProjectSourceV1.uiScreens` isteğe bağlıdır. Her belge kendi tasarım çözünürlüğünü ve kenar paylarını taşır. Yeni ekran, oluşturma anındaki Game ekran ayarlarının kopyasını alır. Cihaz önizlemesi geçicidir. Fit, Fill, Stretch ve Integer dönüşümleri Game ekran dönüşümüyle aynıdır.
+
+Ölçüler tasarım pikselidir ve dizi sırası arkadan öne çizim sırasını belirler. Sol ve üst anchor için pozitif ofset içeri doğru gider. Sağ ve alt anchor için pozitif ofset kenardan içeri doğru gider. Merkez anchor için pozitif ofset sağa veya aşağıya gider. Güvenli alan, ilgili katmanın anchor bölgesidir ve katman ölçülerini değiştirmez. Fill kırpmasında anchor bölgesi cihazda görünen tasarım alanına göre hesaplanır.
+
+İlk yazarlık yolu `createGameUiScreen(id, name, role, display)`, `createGameUiScreenElement(id, kind)` ve `putGameUiScreenElement(screen, element)` ile belgeyi hazırlar. `putGameUiScreen(project, screen, folder)` aynı Game kaynak işlemi içinde belgeyi ve konumunu kaydeder. `resolveGameUiScreenLayout(screen, device)` kaynak verisini değiştirmeden tasarım pikseli cinsinden katman sınırlarını ve cihaz dönüşümünü döndürür.
+
+## HUD ve veri bağları
+
+**2D Motion Graphics HUD.** HUD kompozisyonunu 2D Graphics’te tasarla ve Project’e kaydet. **Game Settings → Gameplay → HUD screen → 2D Motion Graphics** altından özgün kompozisyonu seç. Game ayarı `hudComposition.compositionId` alanında 2D belge kimliğini tutar. İsteğe bağlı **HUD health parameter**, tamamlanmış tick’in `player.health.ratio` değerini kaynakta seçtiğin sayısal parametreye verir. **Open 2D Source** aynı 2D belgeyi açar. Oyun tasarımı kompozisyonun çözünürlüğünü kullanır ve Game’in ölçekleme politikasını uygular. Game UI belgesi veya kaynak katmanı kopyası oluşmaz. Play ile paket kaynak revizyonunu sabitler ve Player 15 aynı kompozisyonu ekran koordinatında çizer.
+
+Game Settings seçili ekranı kararlı kimliğiyle `hudScreenId` alanında saklar. Seçili belge HUD rolünde olmalıdır. Bu ekran kaydedilmiş Health HUD v1 bileşeninden önce gelir. Bağ kaldırıldığında Game'in kayıtlı Health HUD ayarları kullanılabilir.
+
+Metin katmanının `textBinding` alanı `player.health` puanını gösterir. Şeklin `fillBinding` alanı `player.health.ratio` değerine göre tam yerleşim alanını sol kenardan kırpar. Örneğin 200 px genişlik ve 85 sağlık, anchor'ı sabit tutup 170 px dolum gösterir. Kontrollü oyuncusu olmayan Level'da metin ve şekil, yazarlık değerlerini kullanır. Sıfır sağlık metinde 0 ve dolumda sıfır uzunluk üretir.
+
+`createGameUiScreenElement(id, 'composition', compositionId)` mevcut 2D kaynağa bağlantı kurar. `parameterBinding` isteğe bağlı olarak sağlık oranını kararlı parametre kimliğine gönderir. Hedefin sayısal, sonlu varsayılanlı ve kaynakta benzersiz olması gerekir. Kaynağın varsayılan değerleri ve zaman çizelgesi 2D belgesinde kalır. `resolveGameUiScreenForRun` kayıtlı Game seçimini ve 2D bağlantıları hazırlanan kaynaklarla doğrular. Eksik ekran, rol, kaynak ve parametre sorunları kaynak kimlikleriyle bildirilir.
+
+Oyun verisini tamamlanmış tick'ten `sampleGameUiScreenValues` okur. Tasarımcı önizlemesi aynı tipli hesaplamayı `sampleGameUiScreenHealth` üzerinden geçici değerle kullanır.
+
+**Kullanım.** Content Library'de HUD rolünde bir UI Screen oluştur. Metin ve şekil ekle, Inspector'da **Data** bölümünden sağlık ve sağlık oranını bağla. **Add 2D Source**, aynı projedeki kompozisyonu kendi katmanı olarak ekler. Sayısal parametreyi seç ve **Open 2D Source** ile 2D belgesine dön. Game Settings'in **Gameplay** bölümünde ekranı HUD olarak ata. Ekran seçimi, katmanlar ve bağlar proje geçmişiyle kaydolur.
+
+Play açıldığında Game seçimi ve kaynakları sabitlenir. Editör ve Player 12, `GameUiScreenPainter` ile aynı tasarım-pikseli yerleşimini kamera çiziminden sonra cihaza uygular. Bağlı 2D katmanlar ortak zaman çizelgesi ve özellik değerlendirmesini kullanır. Sağlık değeri değiştiğinde yalnız o katmanın çizim örneğine parametre verilir. Medya hazır olduğunda mevcut örnek yeniden çizilir ve Game tick'i ilerlemez. Stop, ekranın kaynak tutamaçlarını bırakır. Paket yalnız Game Settings'te atanmış ekranı ve onun ihtiyaç duyduğu 2D kaynakları taşır.
+
+## Button ve Pause ataması
+
+Button katmanı, normal yerleşim alanlarıyla birlikte metin, metin rengi, arka plan, erişilebilir ad, Tab sırası ve Game Flow eylemini kaydeder. Erişilebilir ad boşsa görünen metin kullanılır. Tab sırası artan değerle ve eşitlikte kaydedilen katman sırasıyla çözülür. HUD için Pause, Pause ekranı için Resume seçilebilir. Eylemi eksik taslak kaydedilebilir. Play ve Build atanan ekranın görünen düğmelerini ve Pause ekranındaki erişilebilir Resume kontrolünü doğrular.
+
+Game Settings içindeki `pauseScreenId` bir Pause belgesini kararlı kimliğiyle bağlar. HUD ataması ayrı bir kayıttır. `resolveGameUiScreenButtons` çizim yerleşiminden CSS cihaz koordinatlarında odak ve pointer bölgeleri üretir. Cihaz veya tahta sınırında kırpılan alan hit sınırında da kırpılır. Tamamen kırpılan düğme odak sırasına girmez. Örtüşen düğmelerde öndeki katman pointer alır. Play ve Build aynı kaynak konumuna sahip tanılama ile eksik ya da uyumsuz bağlantıyı bildirir.
+
+HUD’daki **Pause** düğmesini ve Pause ekranındaki **Resume** düğmesini Inspector’ın **Interaction** alanında bağla. İki ekranı **Game Settings → Gameplay** altında ata. Play ve Player 13, `dispatchGameFlowTransport` üzerinden oturumu yönlendirir. Pause açıldığında dünya tamamlanmış tick’te bekler. Bağlı 2D Pause katmanı ayrı sunum saati ile ilerler ve sekme gizlendiğinde bekler. Klavye, dokunmatik ve standart gamepad menü odağını kullanır. Resume tutulmuş oyun girdisini temizler ve geçerli açan kontrole veya viewport’a döner. Cihaz dönüşümü tasarlanmış Resume düğmelerini tamamen kırparsa bağımsız oyuncunun mevcut Resume kontrolü klavye ve dokunmatik için görünür. Paket atanmış ekranları ve bağlı 2D kaynaklarını içerir.

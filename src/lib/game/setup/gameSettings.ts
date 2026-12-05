@@ -1,7 +1,17 @@
 import { createBuildInfo } from '../../version/createBuildInfo'
+import { assertGameHud, sameGameHud, type GameHudSourceV1 } from '../hud/gameHud'
+import { assertGameInputMap, sameGameInputMap, type GameInputMap } from '../input/gameInputMap'
+import { isGameLevelProfile, resolveGameLevelProfile } from '../levelProfile'
+import { assertGameSideScrollerPhysics, DEFAULT_GAME_SIDE_SCROLLER_PHYSICS } from '../physics2d'
 import { createEmptyGameProject } from '../project'
-import type { GameDefinition, GameProjectSourceV1, Level } from '../types'
+import { isGameSourceId } from '../sourceValidation'
+import type { GameDefinition, GameLevelProfile, GameProjectSourceV1, GameSideScrollerPhysics2D, Level } from '../types'
+import { isGameUiScreenParameterBinding, requireGameUiScreenRole } from '../ui-screen/binding'
+import type { GameHudCompositionLink } from '../ui-screen/types'
+import { assertGameEntryFlow, createGameEntryFlow, gameEntryFlowTarget, gameEntryLevelId, retargetGameEntryFlow, type GameEntryFlowV1 } from './gameEntryFlow'
 import { gameMetadataIssue, sameGameMetadata, type GameMetadata } from './gameMetadata'
+
+export type { GameHudCompositionLink } from '../ui-screen/types'
 
 export const GAME_DISPLAY_SCALING = ['fit', 'fill', 'stretch', 'integer'] as const
 export const GAME_DISPLAY_MAX = 8192
@@ -22,7 +32,8 @@ export const GAME_DISPLAY_PRESETS = [
   { id: 'ultrawide', label: '21:9 Ultrawide', width: 2520, height: 1080 },
 ] as const
 
-export type GameTemplate = 'blank-2d' | 'top-down'
+export const GAME_TEMPLATE_LABELS = { 'blank-2d': 'Blank 2D', 'top-down': 'Top Down', 'side-scroller': 'Side Scroller' } as const
+export type GameTemplate = keyof typeof GAME_TEMPLATE_LABELS
 
 /** Optional, versioned game defaults stored with the Game definition.
  * The runtime entry and package target are still owned by GameDefinition. */
@@ -31,6 +42,21 @@ export interface GameSettings {
   readonly template: GameTemplate
   readonly version: string
   readonly display: GameDisplaySettings
+  /** Applies only when authoring a new level. Existing levels own their profile. */
+  readonly defaultLevelProfile?: GameLevelProfile
+  /** New levels inherit this value. Existing levels own their physics. */
+  readonly defaultPhysics2d?: GameSideScrollerPhysics2D
+  /** Device bindings applied to every level on the next Play. Omission reads the built-in controls. */
+  readonly input?: GameInputMap
+  /** Legacy screen-space presentation for controlled-player health. */
+  readonly hud?: GameHudSourceV1
+  /** Stable project-owned HUD UI Screen ID. The linked screen takes precedence over the legacy widget. */
+  readonly hudScreenId?: string
+  /** A 2D composition presented as the whole HUD on the next Play or Build. */
+  readonly hudComposition?: GameHudCompositionLink
+  /** Stable project-owned Pause UI Screen ID for the modal transport. */
+  readonly pauseScreenId?: string
+  /** Legacy persisted key read during workspace migration. */
   readonly editorStartupLevelId?: string
   readonly metadata?: GameMetadata
 }
@@ -47,19 +73,68 @@ export interface GameSetupRequest {
   template: GameTemplate
   display: GameDisplaySettings
   buildProfile?: GameDefinition['buildProfile']
+  defaultLevelProfile?: GameLevelProfile
+  /** null is an explicit Top Down choice in the creation draft. */
+  defaultPhysics2d?: GameSideScrollerPhysics2D | null
+  input?: GameInputMap
 }
 
 export interface GameSettingsDraft {
   name: string
   entryLevelId: string
+  entryFlow?: GameEntryFlowV1
   buildProfile?: GameDefinition['buildProfile']
   settings: GameSettings
+  levelPhysics?: { levelId: string; physics2d?: GameSideScrollerPhysics2D }
 }
 
 /** Resolve immutable defaults for a legacy game while leaving its stored
  * definition and existing entry level untouched. */
 export function gameSettingsFor(game?: GameDefinition): GameSettings {
   return game?.settings ?? DEFAULT_GAME_SETTINGS
+}
+
+/** Resolve the new-level default for an existing Game or an empty workspace. */
+export function gameDefaultLevelProfile(game?: GameDefinition): GameLevelProfile {
+  return resolveGameLevelProfile({ profile: game?.settings?.defaultLevelProfile })
+}
+
+/** Resolve the new game's initial and future level physics. An explicit
+ * Top Down selection can override the starter template. */
+export function gameSetupPhysics(request: GameSetupRequest): GameSideScrollerPhysics2D | undefined {
+  if (request.defaultPhysics2d === null) return undefined
+  return request.defaultPhysics2d ?? (request.template === 'side-scroller' ? DEFAULT_GAME_SIDE_SCROLLER_PHYSICS : undefined)
+}
+
+/** Compare two resolved 2D presets without depending on object identity. */
+function sameGamePhysics(a: GameSideScrollerPhysics2D | undefined, b: GameSideScrollerPhysics2D | undefined): boolean {
+  return a === b || (a?.kind === b?.kind && a?.gravityY === b?.gravityY && a?.maxFallSpeed === b?.maxFallSpeed)
+}
+
+/** Compare the selected source and optional data target without creating Undo
+ * history for a reopened draft with equivalent values. */
+function sameGameHudComposition(a?: GameHudCompositionLink, b?: GameHudCompositionLink): boolean {
+  return a === b || (a?.compositionId === b?.compositionId && a?.parameterBinding?.source === b?.parameterBinding?.source
+    && a?.parameterBinding?.parameterId === b?.parameterBinding?.parameterId)
+}
+
+/** Replace the authored level physics. Top Down deliberately serializes as
+ * omission to preserve the existing Level contract. */
+export function setGameLevelPhysics(level: Level, physics2d?: GameSideScrollerPhysics2D): Level {
+  if (physics2d !== undefined) assertGameSideScrollerPhysics(physics2d)
+  if (sameGamePhysics(level.physics2d, physics2d)) return level
+  if (physics2d) return { ...level, physics2d: { ...physics2d } }
+  const { physics2d: _sideScroller, ...planar } = level
+  return planar
+}
+
+/** Remove editor-only startup metadata from a migrated or packaged Game without
+ * rewriting its runtime entry or other source data. Legacy inputs remain intact. */
+export function withoutLegacyGameEditorStartup(game: GameDefinition): GameDefinition {
+  if (!game.settings || !('editorStartupLevelId' in game.settings)) return game
+  const settings = { ...game.settings }
+  delete settings.editorStartupLevelId
+  return { ...game, settings }
 }
 
 /** Check the name shown in the wizard and also used by Game Settings. */
@@ -88,7 +163,25 @@ export function gameVersionIssue(value: string): string | undefined {
 export function assertGameSettings(input: unknown): asserts input is GameSettings {
   const settings = input as GameSettings | undefined
   if (!settings || settings.schemaVersion !== 1) throw new Error('Unsupported Game Settings version.')
-  if (settings.template !== 'blank-2d' && settings.template !== 'top-down') throw new Error('Choose a supported game template.')
+  if (typeof settings.template !== 'string' || !Object.prototype.hasOwnProperty.call(GAME_TEMPLATE_LABELS, settings.template)) {
+    throw new Error('Choose a supported game template.')
+  }
+  if (settings.defaultLevelProfile !== undefined && !isGameLevelProfile(settings.defaultLevelProfile)) {
+    throw new Error('Choose a supported default Game level profile.')
+  }
+  if (settings.defaultPhysics2d !== undefined) assertGameSideScrollerPhysics(settings.defaultPhysics2d)
+  if (settings.input !== undefined) assertGameInputMap(settings.input)
+  if (settings.hud !== undefined) assertGameHud(settings.hud)
+  if (settings.hudScreenId !== undefined && !isGameSourceId(settings.hudScreenId)) throw new Error('Invalid HUD Screen identity.')
+  const hudComposition = settings.hudComposition
+  if (hudComposition !== undefined) {
+    if (!hudComposition || typeof hudComposition !== 'object' || Array.isArray(hudComposition)
+      || !isGameSourceId(hudComposition.compositionId)) throw new Error('Invalid HUD 2D composition at hudComposition.compositionId.')
+    if (hudComposition.parameterBinding !== undefined && !isGameUiScreenParameterBinding(hudComposition.parameterBinding)) {
+      throw new Error('Invalid HUD 2D parameter at hudComposition.parameterBinding.')
+    }
+  }
+  if (settings.pauseScreenId !== undefined && !isGameSourceId(settings.pauseScreenId)) throw new Error('Invalid Pause Screen identity.')
   const issue = gameVersionIssue(settings.version) ?? gameDisplayIssue(settings.display) ?? gameMetadataIssue(settings.metadata)?.message
   if (issue) throw new Error(issue)
   if (settings.editorStartupLevelId !== undefined
@@ -97,10 +190,11 @@ export function assertGameSettings(input: unknown): asserts input is GameSetting
   }
 }
 
-/** Resolve the configured editor startup level, then the runtime entry and
- * finally another available level. Reading this does not edit any level. */
-export function gameEditorStartupLevel(game: GameDefinition, levels: readonly Level[]): string | undefined {
-  const candidates = [game.settings?.editorStartupLevelId, game.entryLevelId, ...game.levelIds]
+/** Resolve the workspace's optional startup preference, then the runtime
+ * destination and first available level. Older sources can supply the same
+ * preference until they reach the workspace migration boundary. */
+export function gameEditorStartupLevel(game: GameDefinition, levels: readonly Level[], workspaceLevelId?: string): string | undefined {
+  const candidates = [workspaceLevelId ?? game.settings?.editorStartupLevelId, gameEntryLevelId(game), ...game.levelIds]
   return candidates.find(id => levels.some(level => level.id === id && game.levelIds.includes(level.id)))
 }
 
@@ -116,21 +210,27 @@ export function createConfiguredGame(source: GameProjectSourceV1 | undefined, re
   const issue = gameNameIssue(request.name)
   if (issue) throw new Error(issue)
   assertGameBuildProfile(request.buildProfile)
+  const physics2d = gameSetupPhysics(request)
   const settings: GameSettings = {
     ...DEFAULT_GAME_SETTINGS, template: request.template, display: { ...request.display },
-    editorStartupLevelId: initialLevel.id,
+    ...(request.defaultLevelProfile !== undefined && { defaultLevelProfile: request.defaultLevelProfile }),
+    ...(physics2d && { defaultPhysics2d: { ...physics2d } }),
+    ...(request.input !== undefined && { input: request.input }),
   }
   assertGameSettings(settings)
   const game: GameDefinition = {
     id: gameId, name: request.name.trim(), levelIds: [initialLevel.id], entryLevelId: initialLevel.id,
+    entryFlow: createGameEntryFlow(gameId, initialLevel.id),
     inputProfile: 'keyboard-touch', buildProfile: request.buildProfile, settings,
   }
   const original = source ?? createEmptyGameProject()
-  return { ...original, games: [...original.games, game], levels: [...original.levels, initialLevel] }
+  const starter = setGameLevelPhysics(initialLevel, physics2d)
+  const level = request.defaultLevelProfile === undefined ? starter : { ...starter, profile: request.defaultLevelProfile }
+  return { ...original, games: [...original.games, game], levels: [...original.levels, level] }
 }
 
-/** Apply editable game defaults without moving or rewriting any level. Both
- * entry references are resolved against the current command snapshot. */
+/** Apply editable game defaults, runtime entry and any explicit level
+ * physics edit atomically. The workspace applies its startup preference. */
 export function applyGameSettings(source: GameProjectSourceV1, gameId: string, draft: GameSettingsDraft): GameProjectSourceV1 {
   const game = source.games.find(item => item.id === gameId)
   if (!game) throw new Error('The game was removed.')
@@ -140,19 +240,68 @@ export function applyGameSettings(source: GameProjectSourceV1, gameId: string, d
   assertGameBuildProfile(draft.buildProfile)
   const available = source.levels.filter(level => game.levelIds.includes(level.id))
   if (!available.some(level => level.id === draft.entryLevelId)) throw new Error('Choose a runtime entry level in this game.')
-  if (draft.settings.editorStartupLevelId && !available.some(level => level.id === draft.settings.editorStartupLevelId)) {
-    throw new Error('Choose an editor startup level in this game.')
-  }
   const settings = gameSettingsFor(game)
-  if (game.name === draft.name.trim() && game.entryLevelId === draft.entryLevelId && game.buildProfile === draft.buildProfile
+  const defaultLevelProfile = draft.settings.defaultLevelProfile ?? settings.defaultLevelProfile
+  const defaultPhysics2d = Object.prototype.hasOwnProperty.call(draft.settings, 'defaultPhysics2d')
+    ? draft.settings.defaultPhysics2d : settings.defaultPhysics2d
+  const input = Object.prototype.hasOwnProperty.call(draft.settings, 'input') ? draft.settings.input : settings.input
+  const hud = Object.prototype.hasOwnProperty.call(draft.settings, 'hud') ? draft.settings.hud : settings.hud
+  const hudScreenId = Object.hasOwn(draft.settings, 'hudScreenId') ? draft.settings.hudScreenId : settings.hudScreenId
+  const hudComposition = Object.hasOwn(draft.settings, 'hudComposition') ? draft.settings.hudComposition : settings.hudComposition
+  const pauseScreenId = Object.hasOwn(draft.settings, 'pauseScreenId') ? draft.settings.pauseScreenId : settings.pauseScreenId
+  if (hudScreenId !== undefined && hudScreenId !== settings.hudScreenId) requireGameUiScreenRole(hudScreenId, source.uiScreens, 'hud')
+  if (pauseScreenId !== undefined && pauseScreenId !== settings.pauseScreenId) requireGameUiScreenRole(pauseScreenId, source.uiScreens, 'pause')
+  let levels = source.levels
+  if (draft.levelPhysics) {
+    const owner = available.find(level => level.id === draft.levelPhysics?.levelId)
+    if (!owner) throw new Error('Choose a level in this game to edit its physics.')
+    const updated = setGameLevelPhysics(owner, draft.levelPhysics.physics2d)
+    if (updated !== owner) levels = source.levels.map(level => level === owner ? updated : level)
+  }
+  let entryFlow = draft.entryFlow ?? game.entryFlow
+  if (draft.entryFlow === undefined && draft.entryLevelId !== gameEntryLevelId(game)) {
+    entryFlow = entryFlow ? retargetGameEntryFlow(entryFlow, draft.entryLevelId) : createGameEntryFlow(gameId, draft.entryLevelId)
+  }
+  if (entryFlow !== undefined) {
+    assertGameEntryFlow(entryFlow, gameId)
+    if (gameEntryFlowTarget(entryFlow) !== draft.entryLevelId) throw new Error('Choose the Load Level node destination in Startup & Flow.')
+  }
+  if (settings.editorStartupLevelId === undefined
+    && game.name === draft.name.trim() && game.entryLevelId === draft.entryLevelId && game.buildProfile === draft.buildProfile
+    && game.entryFlow === entryFlow
     && settings.template === draft.settings.template && settings.version === draft.settings.version
-    && settings.editorStartupLevelId === draft.settings.editorStartupLevelId
+    && gameDefaultLevelProfile(game) === (defaultLevelProfile ?? '2d')
+    && sameGamePhysics(settings.defaultPhysics2d, defaultPhysics2d)
+    && sameGameInputMap(settings.input, input)
+    && sameGameHud(settings.hud, hud)
+    && settings.hudScreenId === hudScreenId
+    && sameGameHudComposition(settings.hudComposition, hudComposition)
+    && settings.pauseScreenId === pauseScreenId
     && sameGameMetadata(settings.metadata, draft.settings.metadata)
     && settings.display.width === draft.settings.display.width && settings.display.height === draft.settings.display.height
-    && settings.display.scaling === draft.settings.display.scaling) return source
-  const next: GameDefinition = {
-    ...game, name: draft.name.trim(), entryLevelId: draft.entryLevelId, buildProfile: draft.buildProfile,
-    settings: { ...settings, ...draft.settings, display: { ...settings.display, ...draft.settings.display } },
+    && settings.display.scaling === draft.settings.display.scaling) return levels === source.levels ? source : { ...source, levels }
+  const nextSettings = {
+    ...settings, ...draft.settings, display: { ...settings.display, ...draft.settings.display },
+    ...(defaultLevelProfile !== undefined && { defaultLevelProfile }),
   }
-  return { ...source, games: source.games.map(item => item === game ? next : item) }
+  if (defaultPhysics2d) nextSettings.defaultPhysics2d = { ...defaultPhysics2d }
+  else delete nextSettings.defaultPhysics2d
+  if (input) nextSettings.input = input
+  else delete nextSettings.input
+  if (hud) nextSettings.hud = hud
+  else delete nextSettings.hud
+  if (hudScreenId !== undefined) nextSettings.hudScreenId = hudScreenId
+  else delete nextSettings.hudScreenId
+  if (hudComposition) {
+    nextSettings.hudComposition = sameGameHudComposition(settings.hudComposition, hudComposition) ? settings.hudComposition
+      : { ...hudComposition, ...(hudComposition.parameterBinding && { parameterBinding: { ...hudComposition.parameterBinding } }) }
+  } else delete nextSettings.hudComposition
+  if (pauseScreenId !== undefined) nextSettings.pauseScreenId = pauseScreenId
+  else delete nextSettings.pauseScreenId
+  const next = withoutLegacyGameEditorStartup({
+    ...game, name: draft.name.trim(), entryLevelId: draft.entryLevelId, buildProfile: draft.buildProfile,
+    ...(entryFlow && { entryFlow }),
+    settings: nextSettings,
+  })
+  return { ...source, levels, games: source.games.map(item => item === game ? next : item) }
 }

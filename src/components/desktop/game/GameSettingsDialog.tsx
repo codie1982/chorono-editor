@@ -3,26 +3,50 @@
 import { useId, useRef, useState, type FormEvent } from 'react'
 import { useNativeModal } from '@/components/ui/useNativeModal'
 import ScrubInput from '@/components/inputs/ScrubInput'
+import { assertGameHud, DEFAULT_GAME_HUD } from '@/lib/game/hud/gameHud'
+import { assertGameInputMap } from '@/lib/game/input/gameInputMap'
+import { createGameEntryFlow, gameEntryFlowConnectionIssue, gameEntryLevelId, retargetGameEntryFlow } from '@/lib/game/setup/gameEntryFlow'
 import { GAME_BUILD_NUMBER_MAX, GAME_METADATA_TEXT_FIELDS, gameMetadataIssue, type GameMetadata } from '@/lib/game/setup/gameMetadata'
 import {
-  DEFAULT_GAME_SETTINGS, gameDisplayIssue, gameNameIssue, gameSettingsFor, gameVersionIssue, type GameSettingsDraft,
+  DEFAULT_GAME_SETTINGS, GAME_TEMPLATE_LABELS, gameDisplayIssue, gameNameIssue, gameSettingsFor, gameVersionIssue, type GameSettingsDraft,
 } from '@/lib/game/setup/gameSettings'
-import type { GameDefinition, Level } from '@/lib/game/types'
-import { GameDisplayFields, GameTargetField } from './GameSetupFields'
+import { GAME_STEP_HZ } from '@/lib/game/runtime/GameClock'
+import type { GameDefinition, Level, SceneEntity } from '@/lib/game/types'
+import {
+  describeGameHudCompositionIssue, describeGameHudScreenIssue, describeGamePauseScreenIssue, gameUiScreenParameterCandidates,
+  type GameHudCompositionSource, type GameUiScreenV1,
+} from '@/lib/game/ui-screen'
+import { GameCameraSettings } from './GameCameraSettings'
+import { GameEntryFlowFields } from './GameEntryFlowFields'
+import { GameHudSettings } from './GameHudSettings'
+import { GameHudCompositionSettings } from './GameHudCompositionSettings'
+import { GameInputSettings } from './GameInputSettings'
+import { GameUiScreenSettingsField } from './GameUiScreenSettingsField'
+import { GameDisplayFields, GameLevelProfileField, GamePhysicsFields, GameTargetField } from './GameSetupFields'
+import type { GameVisualRenderer } from './GameViewport'
+import type { GameCompositionOption } from './gameAuthoring'
 import styles from './gameSetup.module.css'
 
 const sections = [
-  { id: 'general', label: 'General', keywords: 'project name version identity template build number language ' +
+  { id: 'general', label: 'General', keywords: 'project name version identity template build number language default level profile 2d 2.5d isometric ' +
     GAME_METADATA_TEXT_FIELDS.map(field => field.label.toLowerCase()).join(' ') },
-  { id: 'startup', label: 'Startup & Flow', keywords: 'entry level editor runtime opening scene game play' },
+  { id: 'startup', label: 'Startup & Flow', keywords: 'entryflow entry level editor runtime opening scene game play load node' },
+  { id: 'gameplay', label: 'Gameplay', keywords: 'hud health pause resume screen ui safe area insets anchors label margin preview link 2d motion graphics composition' },
   { id: 'display', label: 'Display & Window', keywords: 'resolution screen width height pixel portrait landscape square scaling mode aspect 9:16 16:9 1:1 4:3 21:9 fit fill stretch integer' },
+  { id: 'camera', label: 'Camera', keywords: 'camera2d orthographic game frame center world coverage inspector follow target dead zone smoothing bounds camera zone' },
+  { id: 'physics', label: 'Physics & Collision', keywords: 'gravity fall speed sidescroller side scroller top down preset collision tick next play default level' },
+  { id: 'input', label: 'Input', keywords: 'input devices keyboard touch gamepad move jump space interact pause buttons controls action map bindings listen dead zone sensitivity invert test capture trace' },
   { id: 'platforms', label: 'Platforms', keywords: 'build target export web macOS arm64 package' },
 ] as const
 type SectionId = typeof sections[number]['id']
+const BUILT_IN_HUD = ':legacy'
+const COMPOSITION_HUD_PREFIX = ':2d:'
+const EMPTY_HUD_SOURCES: ReadonlyMap<string, GameHudCompositionSource> = new Map()
 
 /** Take an isolated form snapshot from the current authored game. */
 function draftFor(game: GameDefinition): GameSettingsDraft {
-  return { name: game.name, entryLevelId: game.entryLevelId, buildProfile: game.buildProfile, settings: gameSettingsFor(game) }
+  return { name: game.name, entryLevelId: gameEntryLevelId(game), entryFlow: game.entryFlow,
+    buildProfile: game.buildProfile, settings: gameSettingsFor(game), levelPhysics: undefined }
 }
 
 /** Match all search terms to a section and its authored field names. */
@@ -33,43 +57,106 @@ function searchSections(query: string) {
 
 /** Search and edit the current Game definition. Apply uses the project's
  * command owner. Save follows Apply with the owner's normal project save. */
-export function GameSettingsDialog({ game, levels, onApply, onSave, onClose }: {
+export function GameSettingsDialog({ game, levels, activeLevel, cameraActors, hudCompositions, renderHudComposition,
+  uiScreens, uiScreenSources = EMPTY_HUD_SOURCES, onOpenUiScreen,
+  editorStartupLevelId, onApply, onSave, onClose, onPlayFlow, onOpenCamera, onOpenHudComposition }: {
   game: GameDefinition
   levels: readonly Level[]
-  onApply(draft: GameSettingsDraft): boolean | void
+  activeLevel?: Level
+  cameraActors?: readonly SceneEntity[]
+  hudCompositions?: readonly GameCompositionOption[]
+  renderHudComposition?: GameVisualRenderer
+  uiScreens?: readonly GameUiScreenV1[]
+  uiScreenSources?: ReadonlyMap<string, GameHudCompositionSource>
+  onOpenUiScreen?(id: string, opener: HTMLButtonElement): void
+  editorStartupLevelId?: string
+  onApply(draft: GameSettingsDraft, editorStartupLevelId?: string): boolean | void
   onSave?(): boolean | void | Promise<boolean | void>
   onClose(): void
+  onPlayFlow?(): void
+  onOpenCamera?(): void
+  onOpenHudComposition?(compositionId: string): void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const errorId = useId()
   const [draft, setDraft] = useState(() => draftFor(game))
+  const [editorLevelId, setEditorLevelId] = useState(editorStartupLevelId)
   const [section, setSection] = useState<SectionId>('general')
   const [query, setQuery] = useState('')
   const [error, setError] = useState<string>()
   const [errorSection, setErrorSection] = useState<SectionId>()
   const [saving, setSaving] = useState(false)
   const [applied, setApplied] = useState(false)
+  const [dirty, setDirty] = useState(false)
   const [displayRevision, setDisplayRevision] = useState(0)
+  const [inputRevision, setInputRevision] = useState(0)
+  const [hudRevision, setHudRevision] = useState(0)
+  const rememberedHud = useRef(draft.settings.hud)
+  const hudScreens = uiScreens?.filter(screen => screen.role === 'hud') ?? []
+  const pauseScreens = uiScreens?.filter(screen => screen.role === 'pause') ?? []
+  const hudScreenId = draft.settings.hudScreenId
+  const hudComposition = draft.settings.hudComposition
+  const hudSource = hudComposition && uiScreenSources.get(hudComposition.compositionId)
+  const hudCompositionValue = hudComposition && COMPOSITION_HUD_PREFIX + hudComposition.compositionId
+  const directChoices = hudCompositions?.filter(item => uiScreenSources.has(item.id))
+    .map(item => [COMPOSITION_HUD_PREFIX + item.id, item.name] as const) ?? []
+  const pauseScreenId = draft.settings.pauseScreenId
+  const selectedHudScreen = uiScreens?.find(screen => screen.id === hudScreenId)
+  const selectedPauseScreen = uiScreens?.find(screen => screen.id === pauseScreenId)
+  const hasHudPicker = !!hudComposition || directChoices.length > 0 || hudScreenId !== undefined || hudScreens.length > 0
+  const hudScreenIssue = hudComposition ? undefined : describeGameHudScreenIssue(hudScreenId, uiScreens, uiScreenSources)
+  const directHudIssue = describeGameHudCompositionIssue(hudComposition, uiScreenSources)
+  const boundParameter = hudComposition?.parameterBinding?.parameterId
+  const hudParameters = gameUiScreenParameterCandidates(hudSource)
+  const parameterUnavailable = !!hudSource && boundParameter !== undefined && !hudParameters.some(parameter => parameter.id === boundParameter)
+  const hudPickerIssue = parameterUnavailable ? undefined : directHudIssue ?? hudScreenIssue
+  const pauseScreenIssue = describeGamePauseScreenIssue(pauseScreenId, uiScreens, uiScreenSources)
   const matches = searchSections(query)
   const shown = matches.find(item => item.id === section) ?? matches[0]
   const available = levels.filter(level => game.levelIds.includes(level.id))
-  const editorLevelId = draft.settings.editorStartupLevelId ?? ''
   const metadata = draft.settings.metadata
+  const levelPhysics = draft.levelPhysics && draft.levelPhysics.levelId === activeLevel?.id
+    ? draft.levelPhysics.physics2d : activeLevel?.physics2d
   const invalidMetadataField = errorSection === 'general' ? gameMetadataIssue(metadata)?.field : undefined
   const availableLevel = (id: string) => available.some(level => level.id === id)
   useNativeModal(dialog, 'input[type="search"]')
 
   /** Keep the settings draft private until Apply or Save succeeds. */
-  const edit = (change: Partial<GameSettingsDraft>) => {
-    setDraft(previous => ({ ...previous, ...change }))
+  const edit = (change?: Partial<GameSettingsDraft>) => {
+    if (change) setDraft(previous => ({ ...previous, ...change }))
     setError(undefined)
     setErrorSection(undefined)
     setApplied(false)
+    setDirty(true)
+  }
+
+  /** Select a HUD route by stable asset identity. The direct composition is
+   * the full HUD. Returning to the built-in option can reuse its draft values. */
+  const chooseHudScreen = (value: string) => {
+    const { settings } = draft
+    if (settings.hud) rememberedHud.current = settings.hud
+    if (value.startsWith(COMPOSITION_HUD_PREFIX)) {
+      if (!directChoices.some(([id]) => id === value)) return
+      const compositionId = value.slice(COMPOSITION_HUD_PREFIX.length)
+      if (compositionId === hudComposition?.compositionId) return
+      edit({ settings: { ...settings, hudComposition: { compositionId } } })
+    } else if (!value || value === BUILT_IN_HUD) {
+      const hud = value ? settings.hud ?? rememberedHud.current ?? DEFAULT_GAME_HUD : undefined
+      edit({ settings: { ...settings, hud, hudScreenId: undefined, hudComposition: undefined } })
+    } else if (hudScreens.some(screen => screen.id === value)) {
+      edit({ settings: { ...settings, hudScreenId: value, hudComposition: undefined } })
+    }
   }
 
   /** Keep publishing metadata with the Game draft until the project command commits it. */
   const editMetadata = (change: Partial<GameMetadata>) => edit({
     settings: { ...draft.settings, metadata: { ...metadata, ...change } },
+  })
+
+  /** Retarget the same two persisted nodes, or stage a flow for a legacy entry. */
+  const editEntryLevel = (entryLevelId: string) => edit({
+    entryLevelId,
+    entryFlow: draft.entryFlow ? retargetGameEntryFlow(draft.entryFlow, entryLevelId) : createGameEntryFlow(game.id, entryLevelId),
   })
 
   /** Route validation feedback to the relevant section, even when filtered out. */
@@ -92,24 +179,72 @@ export function GameSettingsDialog({ game, levels, onApply, onSave, onClose }: {
       if (shown?.id === 'general') invalidBuildNumber?.focus()
       return false
     }
-    if (!availableLevel(draft.entryLevelId)) { report('startup', 'Choose a runtime entry level in this game.'); return false }
+    const connectionIssue = draft.entryFlow && gameEntryFlowConnectionIssue(draft.entryFlow)
+    if (connectionIssue || !availableLevel(draft.entryLevelId)) {
+      report('startup', connectionIssue ?? 'Choose a runtime entry level in this game.')
+      return false
+    }
     if (editorLevelId && !availableLevel(editorLevelId)) { report('startup', 'Choose an editor startup level in this game.'); return false }
+    if (draft.levelPhysics && !availableLevel(draft.levelPhysics.levelId)) {
+      report('physics', 'The level for this physics edit is no longer available.')
+      return false
+    }
     const displayIssue = gameDisplayIssue(draft.settings.display)
     if (displayIssue || invalidInput) {
       report('display', displayIssue ?? 'Correct the highlighted setting before applying.')
       if (shown?.id === 'display') invalidInput?.focus()
       return false
     }
+    const invalidHud = form.querySelector<HTMLElement>('[data-game-hud-settings] input[aria-invalid="true"]')
+    try {
+      if (draft.settings.hud !== undefined) assertGameHud(draft.settings.hud)
+    } catch (reason) {
+      report('gameplay', reason instanceof Error ? reason.message : 'Correct the HUD settings before applying.')
+      if (shown?.id === 'gameplay') invalidHud?.focus()
+      return false
+    }
+    if (invalidHud) {
+      report('gameplay', 'Correct the highlighted HUD setting before applying.')
+      if (shown?.id === 'gameplay') invalidHud.focus()
+      return false
+    }
+    if (hudScreenIssue && hudScreenId !== game.settings?.hudScreenId) {
+      report('gameplay', hudScreenIssue)
+      return false
+    }
+    if (directHudIssue && (hudComposition?.compositionId !== game.settings?.hudComposition?.compositionId
+      || boundParameter !== game.settings?.hudComposition?.parameterBinding?.parameterId)) {
+      report('gameplay', directHudIssue)
+      if (shown?.id === 'gameplay') form.querySelector<HTMLElement>('[data-game-hud-settings] select[aria-invalid="true"]')?.focus()
+      return false
+    }
+    if (pauseScreenIssue && pauseScreenId !== game.settings?.pauseScreenId) {
+      report('gameplay', pauseScreenIssue)
+      return false
+    }
+    const invalidCalibration = form.querySelector<HTMLElement>('[data-game-input-settings] [aria-invalid="true"]')
+    if (invalidCalibration) {
+      report('input', 'Correct the highlighted calibration setting before applying.')
+      if (shown?.id === 'input') invalidCalibration.focus()
+      return false
+    }
+    try {
+      if (draft.settings.input !== undefined) assertGameInputMap(draft.settings.input)
+    } catch (reason) {
+      report('input', reason instanceof Error ? reason.message : 'Correct the Game input map before applying.')
+      return false
+    }
     try {
       if (!applied && onApply({
         ...draft, name: draft.name.trim(), settings: { ...draft.settings, version: draft.settings.version.trim() },
-      }) === false) {
+      }, editorLevelId) === false) {
         setError('The settings could not be applied. Your changes are still available.')
         return false
       }
       setError(undefined)
       setErrorSection(undefined)
       setApplied(true)
+      setDirty(false)
       return true
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'The settings could not be applied.')
@@ -170,8 +305,10 @@ export function GameSettingsDialog({ game, levels, onApply, onSave, onClose }: {
             </label>
             <dl className={styles.summary}>
               <dt>Game ID</dt><dd>{game.id}</dd>
-              <dt>Template</dt><dd>{draft.settings.template === 'top-down' ? 'Top Down' : 'Blank 2D'}</dd>
+              <dt>Template</dt><dd>{GAME_TEMPLATE_LABELS[draft.settings.template]}</dd>
             </dl>
+            <GameLevelProfileField value={draft.settings.defaultLevelProfile} onChange={defaultLevelProfile =>
+              edit({ settings: { ...draft.settings, defaultLevelProfile } })} />
             <div className={styles.control} data-game-build-number>
               <span>Build number</span>
               <ScrubInput fieldLabel="Build number" value={metadata?.buildNumber ?? 1} integer
@@ -194,23 +331,43 @@ export function GameSettingsDialog({ game, levels, onApply, onSave, onClose }: {
           </section>
           <section className={styles.fields} aria-label="Startup & Flow" hidden={shown?.id !== 'startup'}>
             <h3>Startup &amp; Flow</h3>
-            <label className={styles.control}><span>Editor startup level</span>
-              <select value={editorLevelId} onChange={event => edit({
-                settings: { ...draft.settings, editorStartupLevelId: event.currentTarget.value || undefined },
-              })}>
-                <option value="">Use runtime entry level</option>
-                {editorLevelId && !availableLevel(editorLevelId) && <option value={editorLevelId} disabled>Missing level</option>}
-                {available.map(level => <option key={level.id} value={level.id}>{level.name}</option>)}
-              </select>
-              <small>Used when the project has no saved level selection.</small>
-            </label>
-            <label className={styles.control}><span>Runtime entry level</span>
-              <select value={draft.entryLevelId} onChange={event => edit({ entryLevelId: event.currentTarget.value })}>
-                {!availableLevel(draft.entryLevelId) && <option value={draft.entryLevelId} disabled>Missing level</option>}
-                {available.map(level => <option key={level.id} value={level.id}>{level.name}</option>)}
-              </select>
-            </label>
+            <GameEntryFlowFields levels={available} editorLevelId={editorLevelId} entryLevelId={draft.entryLevelId}
+              entryFlow={draft.entryFlow} savedFlow={game.entryFlow} onEntryLevelChange={editEntryLevel}
+              onEditorLevelChange={id => { setEditorLevelId(id); edit() }} onPlayFlow={saving ? undefined : onPlayFlow}
+              navigationBlocked={dirty} />
             {fieldError('startup')}
+          </section>
+          <section className={styles.fields} aria-label="Gameplay" hidden={shown?.id !== 'gameplay'} data-game-hud-settings>
+            <h3>Gameplay</h3>
+            {hasHudPicker && <GameUiScreenSettingsField label="HUD screen" region="Game HUD selection"
+              value={hudCompositionValue ?? hudScreenId ?? (draft.settings.hud ? BUILT_IN_HUD : '')}
+              sourceId={hudComposition ? undefined : hudScreenId}
+              alternatives={[[ '', 'None' ], [BUILT_IN_HUD, 'Built-in Health HUD']]} screens={hudScreens}
+              directChoices={directChoices}
+              unavailableDirect={hudCompositionValue && hudComposition && !directChoices.some(([id]) => id === hudCompositionValue)
+                ? [hudCompositionValue, `Unavailable 2D composition · ${hudComposition.compositionId}`] : undefined}
+              openLabel="Open UI Screen" openScreen={hudComposition ? undefined : selectedHudScreen} onOpen={onOpenUiScreen} onChange={chooseHudScreen}
+              issue={hudPickerIssue} showIssue={error !== hudPickerIssue} dirty={dirty} saving={saving}>
+              {hudComposition && <GameHudCompositionSettings link={hudComposition} source={hudSource}
+                parameters={hudParameters} parameterUnavailable={parameterUnavailable}
+                issue={directHudIssue} showIssue={error !== directHudIssue} saving={saving} dirty={dirty} onOpen={onOpenHudComposition}
+                onChange={hudComposition => edit({ settings: { ...draft.settings, hudComposition } })} />}
+            </GameUiScreenSettingsField>}
+            <GameUiScreenSettingsField label="Pause screen" region="Game Pause selection"
+              value={pauseScreenId ?? ''} sourceId={pauseScreenId} alternatives={[[ '', 'Built-in Pause controls' ]]} screens={pauseScreens}
+              openLabel="Open Pause Screen" openScreen={selectedPauseScreen} onOpen={onOpenUiScreen}
+              onChange={value => {
+                if (!value || pauseScreens.some(screen => screen.id === value)) {
+                  edit({ settings: { ...draft.settings, pauseScreenId: value || undefined } })
+                }
+              }}
+              issue={pauseScreenIssue} showIssue={error !== pauseScreenIssue} dirty={dirty} saving={saving} />
+            {!hudComposition && hudScreenId === undefined && (!hasHudPicker || draft.settings.hud) && <GameHudSettings key={hudRevision}
+              hud={draft.settings.hud} display={draft.settings.display} showEnable={!hasHudPicker}
+              previewHealth={activeLevel?.initialHealth ?? 100} compositions={hudCompositions} renderVisual={renderHudComposition}
+              disabled={saving} active={shown?.id === 'gameplay'} navigationBlocked={dirty} onOpenSource={onOpenHudComposition}
+              onChange={hud => edit({ settings: { ...draft.settings, hud } })} />}
+            {fieldError('gameplay')}
           </section>
           <section className={styles.fields} aria-label="Display & Window" hidden={shown?.id !== 'display'} data-display-settings>
             <h3>Display &amp; Window</h3>
@@ -222,6 +379,34 @@ export function GameSettingsDialog({ game, levels, onApply, onSave, onClose }: {
               }}>Reset display defaults</button>
             {fieldError('display')}
           </section>
+          <section className={styles.fields} aria-label="Camera" hidden={shown?.id !== 'camera'}>
+            <h3>Camera</h3>
+            <GameCameraSettings level={activeLevel} actors={cameraActors} display={draft.settings.display}
+              onOpenCamera={saving ? undefined : onOpenCamera} navigationBlocked={dirty} />
+          </section>
+          <section className={styles.fields} aria-label="Physics & Collision" hidden={shown?.id !== 'physics'}>
+            <h3>Physics &amp; Collision</h3>
+            <dl className={styles.summary}><dt>Fixed tick</dt><dd>{GAME_STEP_HZ} Hz</dd></dl>
+            {activeLevel && <div className={styles.settingsCard}>
+              <h4>{activeLevel.name} · Next Play</h4>
+              <GamePhysicsFields physics2d={levelPhysics} disabled={saving} onChange={physics2d =>
+                edit({ levelPhysics: { levelId: activeLevel.id, physics2d } })} />
+            </div>}
+            <div className={styles.settingsCard}>
+              <h4>New levels</h4>
+              <GamePhysicsFields physics2d={draft.settings.defaultPhysics2d} defaultScope disabled={saving} onChange={defaultPhysics2d =>
+                edit({ settings: { ...draft.settings, defaultPhysics2d } })} />
+            </div>
+            {fieldError('physics')}
+          </section>
+          <section className={styles.fields} aria-label="Input" hidden={shown?.id !== 'input'} data-game-input-settings>
+            <h3>Input</h3>
+            <GameInputSettings key={inputRevision} input={draft.settings.input} savedInput={game.settings?.input}
+              active={shown?.id === 'input'} disabled={saving} levelName={activeLevel?.name}
+              sideScroller={activeLevel ? !!levelPhysics : !!draft.settings.defaultPhysics2d}
+              onChange={input => edit({ settings: { ...draft.settings, input } })} />
+            {fieldError('input')}
+          </section>
           <section className={styles.fields} aria-label="Platforms" hidden={shown?.id !== 'platforms'}>
             <h3>Platforms</h3>
             <GameTargetField value={draft.buildProfile} onChange={buildProfile => edit({ buildProfile })} />
@@ -231,9 +416,19 @@ export function GameSettingsDialog({ game, levels, onApply, onSave, onClose }: {
       {error && !errorSection && <p className={styles.error} id={errorId} role="alert">{error}</p>}
       {applied && !error && <p className={styles.status} role="status">Settings applied.</p>}
       <footer className={styles.footer}>
-        <p className={styles.scope}>Scope · Game defaults</p>
+        <p className={styles.scope}>Scope · {shown?.id === 'startup' ? 'Workspace and Game'
+          : shown?.id === 'camera' ? 'Level Camera2D' : shown?.id === 'physics' ? 'Level physics and Game defaults'
+            : shown?.id === 'input' || shown?.id === 'gameplay'
+              ? <><span className={styles.scopeName} title={game.name}>{game.name}</span> · All levels · Next Play</> : 'Game defaults'}</p>
         <button type="button" className="desktop-project-button" disabled={saving}
-          onClick={() => { edit(draftFor(game)); setDisplayRevision(value => value + 1) }}>Revert changes</button>
+          onClick={() => {
+            edit(draftFor(game))
+            setDirty(false)
+            setEditorLevelId(editorStartupLevelId)
+            setDisplayRevision(value => value + 1)
+            setInputRevision(value => value + 1)
+            setHudRevision(value => value + 1)
+          }}>Revert changes</button>
         <button type="button" className="desktop-project-button" onClick={onClose} disabled={saving}>Cancel</button>
         <button type="submit" value="apply" className="desktop-project-button" disabled={saving || applied}>Apply</button>
         <button type="submit" value="save" className="desktop-primary desktop-project-submit" disabled={saving}>{saving ? 'Saving…' : 'Save'}</button>

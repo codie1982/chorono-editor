@@ -1,0 +1,35 @@
+.editor, .readout { display: grid; gap: 8px; min-inline-size: 0; margin: 8px; padding: 8px; }
+.editor { border: 1px solid var(--desktop-line); border-radius: 5px; }
+.editor legend { padding-inline: 4px; }
+.editor legend, .metrics { font-size: .8125rem; color: var(--desktop-text); }
+.rows { display: grid; gap: 6px; }
+.row {
+  display: grid; grid-template-columns: minmax(130px, .8fr) minmax(160px, 1fr) auto auto;
+  align-items: center; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--desktop-line);
+}
+.row label { display: grid; gap: 3px; min-inline-size: 0; font-size: .75rem; color: var(--desktop-muted); }
+.row select {
+  max-inline-size: 100%; min-inline-size: 0; min-block-size: 28px; padding: 3px 5px; color: var(--desktop-text);
+  background: var(--desktop-bg); border: 1px solid var(--desktop-line); border-radius: 4px;
+}
+.actions, .metrics { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.metrics output { color: var(--desktop-focus); padding-inline-start: 5px; }
+.empty, .editor p { margin: 4px 8px; font-size: .8125rem; color: var(--desktop-muted); }
+.axis { position: relative; margin: 8px 5px; border-bottom: 2px solid var(--desktop-line); }
+.axis b, .axis i { position: absolute; transform: translateX(-50%); }
+.axis b { inline-size: 8px; block-size: 8px; border-radius: 50%; top: -3px; background: var(--desktop-muted); }
+.axis i { inline-size: 2px; block-size: 18px; top: -8px; background: var(--desktop-focus); }
+.readout table { inline-size: 100%; border-collapse: collapse; font-size: .8125rem; font-variant-numeric: tabular-nums; }
+.readout :is(th, td) { text-align: left; padding: 5px 6px; border-bottom: 1px solid var(--desktop-line); overflow-wrap: anywhere; }
+.readout th { font-weight: 550; }
+.readout progress {
+  appearance: none; inline-size: clamp(22px, 5vw, 76px); block-size: 9px; margin-inline-end: 7px;
+  border: 0; border-radius: 3px; overflow: hidden; background: var(--desktop-raised);
+}
+.readout progress::-webkit-progress-bar { background: var(--desktop-raised); }
+.readout progress::-webkit-progress-value { background: var(--desktop-focus); }
+.readout progress::-moz-progress-bar { background: var(--desktop-focus); }
+@media (max-width: 760px) {
+  .row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .readout progress { display: none; }
+}
