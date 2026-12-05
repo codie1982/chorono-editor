@@ -9,6 +9,7 @@ import { modelSelectionKey } from './modelSelection'
 import { emptyScene } from '../../defaults'
 import { newModelLayer } from '../source/modelDefaults'
 import { parseSceneJson } from '../../format/scene/SceneJsonConverter'
+import { addSceneObject, cameraFromView, MODEL_LIGHT_TYPES, updateSceneObject, withSceneLightType } from '../source/modelSceneObjects'
 
 const node = (id: string, parentId: string | null) => ({ id, parentId, name: id === 'n0' ? 'Assembly' : 'Cube', kind: 'Mesh', materialIds: ['m0'],
   position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0 }, scale: { x: 1, y: 1, z: 1 }, visible: true })
@@ -58,6 +59,38 @@ describe('3D Scene Explorer hierarchy and visibility', () => {
     const groups = buildModelSceneTree('Empty', withPlane, empty, lookup).children[0].children
     expect(groups.map(group => group.id)).toEqual(['group:box', 'group:plane'])
     expect(groups.flatMap(group => group.children.map(item => item.name))).toEqual(['Box', 'Plane'])
+  })
+
+  it('shows authored targets as searchable child pivots while preserving source selection identity', () => {
+    const base = modelDefaults()
+    const camera = cameraFromView('main', { ...base.camera, projection: 'perspective', orthoHeight: 3 }, 'Camera 1')
+    const free = { ...camera, id: 'free', name: 'Free camera', aim: 'free' as const }
+    const lamp = { kind: 'light' as const, id: 'lamp', name: 'Light', color: '#ffffff', intensity: 1, shadows: false,
+      position: camera.position, target: camera.target }
+    const model = MODEL_LIGHT_TYPES.reduce((data, type) => addSceneObject(data, withSceneLightType({ ...lamp, id: type, name: type }, type)),
+      addSceneObject(addSceneObject(base, camera), free))
+    const tree = buildModelSceneTree('Scene', model, undefined, lookup)
+    const [cameras, lights] = tree.children[0].children
+    const [body, freeCamera] = cameras.children
+    const [target] = body.children
+    const ownerKey = modelSelectionKey({ instanceId: '@scene', nodeId: camera.id })
+    expect(freeCamera.children).toEqual([])
+    expect(target).toEqual({ id: 'camera:main:target', name: 'Target', detail: 'Camera 1 Target',
+      kind: 'target', pivot: 'target', ownerKey, children: [] })
+    expect(body.selection).toEqual({ instanceId: '@scene', nodeId: camera.id })
+    expect(lights.children.map(owner => owner.children[0].ownerKey)).toEqual(MODEL_LIGHT_TYPES.map(nodeId => modelSelectionKey({ instanceId: '@scene', nodeId })))
+
+    const byName = searchModelSceneTree(tree, 'Camera 1 Target')!
+    expect(byName.children[0].children.map(group => group.id)).toEqual(['group:cameras'])
+    expect(byName.children[0].children[0].children).toEqual([body])
+    const byTarget = searchModelSceneTree(tree, 'Target')!
+    expect(byTarget.children[0].children.map(group => group.children.map(owner => owner.id))).toEqual([['camera:main'], lights.children.map(owner => owner.id)])
+    const isolated = buildModelSceneTree('Scene', model, undefined, lookup, new Set([ownerKey]))
+    expect(isolated.children[0].children[0].children[0]).toEqual(body)
+
+    const renamed = updateSceneObject(model, camera.id, object => ({ ...object, name: 'Entrance' }))
+    const renamedTarget = buildModelSceneTree('Scene', renamed, undefined, lookup).children[0].children[0].children[0].children[0]
+    expect(renamedTarget).toMatchObject({ id: target.id, detail: 'Entrance Target', ownerKey })
   })
 
   it('persists independent hide, freeze and output flags on real objects', () => {

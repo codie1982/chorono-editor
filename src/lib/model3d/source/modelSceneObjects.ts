@@ -34,6 +34,12 @@ export type ModelSceneLight = ModelPunctualLight | ModelAreaLight
 export type ModelSceneObject = ModelSceneCamera | ModelSceneLight
 export interface ModelSceneObjects { objects: ModelSceneObject[]; activeCameraId?: string }
 
+/** Whether the object's authored aim is available as an editor target. Older
+ * cameras with no explicit aim mode use a target, as do all light types. */
+export function hasModelSceneTarget(object: ModelSceneObject | undefined): boolean {
+  return !!object && (object.kind === 'light' || object.aim !== 'free')
+}
+
 /** Create or convert a light while preserving source identity and transform.
  * An old point lamp may have a coincident target. Area conversion resolves
  * that case to a valid world direction; ordinary punctual lights retain it. */

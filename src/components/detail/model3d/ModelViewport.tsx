@@ -48,7 +48,7 @@ import { viewportFrameSize, type ViewportFrame } from '@/lib/model3d/inspection/
 import { polySelectionVertexIds, type PolyEditSelection, type PolyProjection } from '@/lib/model3d/modeling/poly/editSelection'
 import { ModelPolyOverlay } from './ModelPolyOverlay'
 import { meshModeShortcuts } from '@/lib/model3d/modeling/poly/editModeShortcuts'
-import { MODEL_LIGHT_TYPES, SCENE_OBJECT_SELECTION_INSTANCE, updateSceneObject, viewFromCamera, type ModelLightType } from '@/lib/model3d/source/modelSceneObjects'
+import { hasModelSceneTarget, MODEL_LIGHT_TYPES, SCENE_OBJECT_SELECTION_INSTANCE, updateSceneObject, viewFromCamera, type ModelLightType } from '@/lib/model3d/source/modelSceneObjects'
 import { viewFromSceneLight } from '@/lib/model3d/inspection/sceneLightView'
 import { moveScenePointInView, projectScenePoint, scenePointGizmo } from '@/lib/model3d/inspection/sceneTargetProjection'
 import { ModelSceneAimHandle } from './ModelSceneAimHandle'
@@ -94,7 +94,7 @@ const componentSelectionTools = MODEL_VIEWPORT_TOOLS.filter(({ id }) => id === '
 /** One inspection pane over a shared model resource. Its local view and source
  * preview borrow the authored scene without writing it. Source operations use
  * explicit commands. Hidden panes suspend drawing and release pointer owners. */
-export function ModelViewport({ model, resource, lookup, selection, selections, isolated, lightFrameRequest, onSelect, onSelectMany, pane, onPaneChange, controls, index, onUseView, workspace,
+export function ModelViewport({ model, resource, lookup, selection, selections, isolated, sceneFrameRequest, sceneTargetSelected, onScenePivotSelect, onSelect, onSelectMany, pane, onPaneChange, controls, index, onUseView, workspace,
   onMeasurementChange, sourceDisabled: draftDisabled, onSelectAll, onDeleteSelected, onOpenContextMenu, onOpenMeshContextMenu, onSelectAllComponents,
   addAssets, candidate, onCandidate, canAddPrimitive, canAddModel, canAddSceneObject, onCreated, onCreationActive, onAddModel, onAddCamera, onAddLight, editSelection, onEditPick, onExitEditMode, outputAspect = 1,
   desktop, desktopSceneTools, toolsHost, modelingContext, modelingMenu, duplicationRequest, onMaterial, onRender, contextLabel, rigView, rigInstanceId, rigPreview, nativeRig, uvPreview, uvSelection, uvGizmo, uvChecker, surfacePaint, textureFacePick, textureDrop, weightPaint, emitterEditor }: {
@@ -103,7 +103,8 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   emitterEditor?: ModelSimulationRuntime
   controls: ModelViewportLayoutControls; index: number
   model: ModelClipEditor; resource?: Model3DResource; lookup: ModelResourceLookup; selection?: ModelSelection; selections: readonly ModelSelection[]; isolated?: readonly ModelSelection[];
-  lightFrameRequest?: { id: string; complete(): void }
+  sceneFrameRequest?: { id: string; complete(): void }
+  sceneTargetSelected?: boolean; onScenePivotSelect?(field: ModelScenePivot): void
   onSelect(s?: ModelSelection, mode?: SelectionMode): void; onSelectMany(s: readonly ModelSelection[], mode: SelectionMode): void;
   onUseView(camera: ModelViewCamera): void; workspace: ModelWorkspace
   onMeasurementChange(patch: Partial<ModelMeasurementSettings>): void; sourceDisabled: boolean; outputAspect?: number
@@ -173,12 +174,8 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   const sources = (uvWorkspace ? undefined : sourceData.sceneObjects?.objects) ?? []
   const previewSource = sources.find(object => object.id === pane.sourceId)
   const selectedSceneObject = selection?.instanceId === SCENE_OBJECT_SELECTION_INSTANCE ? sources.find(object => object.id === selection.nodeId) : undefined
-  const [sceneTargetId, setSceneTargetId] = useState<string>()
-  const hasSceneTarget = selectedSceneObject?.kind === 'light' || selectedSceneObject?.kind === 'camera' && selectedSceneObject.aim !== 'free'
-  const targetSelected = !!hasSceneTarget && selectedSceneObject?.id === sceneTargetId
-  useEffect(() => {
-    if (!hasSceneTarget || selectedSceneObject?.id !== sceneTargetId) setSceneTargetId(undefined)
-  }, [hasSceneTarget, selectedSceneObject?.id, sceneTargetId])
+  const hasSceneTarget = hasModelSceneTarget(selectedSceneObject)
+  const targetSelected = hasSceneTarget && sceneTargetSelected === true
   const availableTools = (inspectionTask || editSelection && editSelection.mode !== 'object') && !uvGizmo
     ? componentSelectionTools : MODEL_VIEWPORT_TOOLS
   const tools = selectedSceneObject
@@ -362,17 +359,19 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
     if (framedUvTarget.current === uvFocusKey || !controls.visible || pane.sourceId || !frame()) return
     framedUvTarget.current = uvFocusKey
   })
-  // A newly added light may start outside a narrow pane. Frame its body
-  // and target once, without changing authored placement or later navigation.
+  // The new camera can be at the inspection eye and a new light can start
+  // outside a narrow pane. Frame once, keeping authored views and placement.
   useEffect(() => {
-    if (!lightFrameRequest || !selection || selectedSceneObject?.kind !== 'light'
-      || lightFrameRequest.id !== selectedSceneObject.id || !controls.active || !controls.visible) return
+    if (!sceneFrameRequest || !selection || !selectedSceneObject
+      || sceneFrameRequest.id !== selectedSceneObject.id || !controls.active || !controls.visible) return
+    if (previewSource) { sceneFrameRequest.complete(); return }
     const inset = Math.min(82, size.width / 4, size.height / 4)
-    const fits = (['position', 'target'] as const).every(field => {
+    const fields: readonly ModelScenePivot[] = hasSceneTarget ? ['position', 'target'] : ['position']
+    const fits = fields.every(field => {
       const p = projectScenePoint(modelScenePivot(selectedSceneObject, field), viewedCamera, size.width, size.height, clipNear, clipFar)
       return !!p && p.x >= inset && p.x <= size.width - inset && p.y >= inset && p.y <= size.height - inset
     })
-    if (fits || frame([selection])) lightFrameRequest.complete()
+    if (fits || frame([selection])) sceneFrameRequest.complete()
   })
   const preset = (name: ModelViewPreset) => emitCamera(modelViewPreset(pane.camera, name), name)
   /** Bind context actions to the pane and the object under the pointer, even
@@ -588,10 +587,14 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
       error: failure => setError(String(failure)), diagnostics: { owner: 'model3d.inspection' },
     }, { pointerId, currentTarget, button })
   }
+  /** Keep navigation chords available while manipulating a camera or light. */
+  const editNavigation = (event: ReactPointerEvent<Element>) => modelPrimaryNavigation(event, tool, zHeld.current)
+    ?? (selectedSceneObject && !event.button && (event.altKey || event.ctrlKey)
+      ? inspectionPointerMode(event.button, event.shiftKey, event.altKey, event.ctrlKey) : null)
   /** Borrow the shared draft transaction for either a gizmo or an aim-point
    * drag. Other panes can inspect the same draft while the pointer owns it. */
   const beginEdit = (event: ReactPointerEvent<Element>, edit: ModelViewportEdit, clear: () => void, owner: string) => {
-    const navigation = modelPrimaryNavigation(event, tool, zHeld.current)
+    const navigation = editNavigation(event)
     if (navigation) { event.stopPropagation(); beginViewportPointer(event, navigation); return }
     if (event.button || sourceDisabled || gesture.current || model.editor.isTransactionActive()) return
     event.preventDefault(); event.stopPropagation()
@@ -647,11 +650,10 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
       }, () => setSnapHit(undefined), 'model3d.movePlane')
     } catch (failure) { setError(String(failure)) }
   }
-  /** Set the pane's editable aim point without changing the selected scene
-   * object, authored source or Undo history. The target can only move. */
+  /** Select the shared scene pivot without changing authored source or Undo history. */
   const chooseScenePivot = (field: ModelScenePivot) => {
     if (!editableSceneObject || model.editor.isTransactionActive()) return
-    setSceneTargetId(field === 'target' ? editableSceneObject.id : undefined)
+    onScenePivotSelect?.(field)
     if (field === 'target' || targetSelected) chooseTool('move')
   }
   /** Keep the freehand grab at the depth of its true scene point. Axis and
@@ -665,6 +667,16 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   const bodyHandle = scenePointHandle('position', projectedBody), targetHandle = scenePointHandle('target', projectedTarget)
   const targetMarkerOffset = projectedBody && projectedTarget && Math.hypot(projectedBody.x - projectedTarget.x, projectedBody.y - projectedTarget.y) < 24
     ? projectedTarget.x > size.width - 30 ? -28 : 28 : 0
+  /** Capture the point pressed by the user before shared selection changes.
+   * The very first drag uses that point, including Target → Body in one gesture. */
+  const beginScenePoint = (event: ReactPointerEvent<Element>, handle: NonNullable<typeof bodyHandle>) => {
+    const navigation = editNavigation(event)
+    if (navigation) { event.stopPropagation(); beginViewportPointer(event, navigation); return }
+    if (event.button || gesture.current || !editableSceneObject || model.editor.isTransactionActive()) return
+    chooseScenePivot(handle.field)
+    if (handle.field === 'target' || transformTool === 'move')
+      beginEdit(event, handle.edit, () => {}, `model3d.${editableSceneObject.kind}-${handle.field}`)
+  }
   /** Finish one source command through either the pane trigger or the
    * desktop Create menu. A failure leaves its controls available for retry. */
   const addObject = (action: () => void) => {
@@ -817,7 +829,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
           else textureDrop.onMiss()
         }}
         onPointerMove={event => { hoverGrid(event); weightStroke.hover(event) }} onPointerLeave={() => { setGridCursor(undefined); weightStroke.leave() }} onPointerDown={e => {
-        const navigation = modelPrimaryNavigation(e, tool, zHeld.current)
+        const navigation = editNavigation(e)
         if (cleanPreview) {
           const mode = navigation ?? (e.button !== 0 ? inspectionPointerMode(e.button, e.shiftKey, e.altKey, e.ctrlKey) : null)
           beginViewportPointer(e, mode)
@@ -892,10 +904,15 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
           }, { pointerId: e.pointerId, currentTarget: e.currentTarget })
           return
         }
-        if (!navigation && !editSelection && !uvWorkspace && !textureFaceTool && !emitterPick && !uvPreview && tool === 'select' && e.button === 0) {
+        if (!navigation && !editSelection && !uvWorkspace && !textureFaceTool && !emitterPick && !uvPreview && e.button === 0
+          && (tool === 'select' || bodyHandle && transformTool === 'move' && !e.altKey && !e.ctrlKey)) {
           const mode = selectionModeForModifiers(e)
-          const hit = resource.inspector?.pick(data, e.clientX - bounds.left, e.clientY - bounds.top, size.width, size.height, view, lookup)
-          if (!hit) {
+          const hit = inspector?.pick(data, e.clientX - bounds.left, e.clientY - bounds.top, size.width, size.height, view, lookup)
+          if (bodyHandle && !e.altKey && !e.ctrlKey && hit?.instanceId === SCENE_OBJECT_SELECTION_INSTANCE && hit.nodeId === editableSceneObject?.id) {
+            beginScenePoint(e, bodyHandle)
+            return
+          }
+          if (!hit && tool === 'select') {
             gesture.current = new SelectionRegionSession(start, selectionStyle, mode, {
               eventTarget: ownerWindow ?? window, world: point => ({ x: point.x - bounds.left, y: point.y - bounds.top }),
               current: () => latest.current.previewLayer.model3d === data && currentCamera.current === viewedCamera,
@@ -1009,12 +1026,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
         kind={editableSceneObject.kind} body={handle.field === 'position'} active={handle.active}
         dragEnabled={handle.field === 'target' || transformTool === 'move'}
         onSelect={() => chooseScenePivot(handle.field)}
-        onBegin={event => {
-          const navigation = modelPrimaryNavigation(event, tool, zHeld.current)
-          if (!event.button && !navigation) chooseScenePivot(handle.field)
-          if (navigation || handle.field === 'target' || transformTool === 'move')
-            beginEdit(event, handle.edit, () => {}, `model3d.${editableSceneObject.kind}-${handle.field}`)
-        }}
+        onBegin={event => beginScenePoint(event, handle)}
         onNudge={(dx, dy) => {
           if (model.editor.isTransactionActive() || handle.field === 'position' && transformTool !== 'move') return
           chooseScenePivot(handle.field)

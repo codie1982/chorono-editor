@@ -180,6 +180,10 @@ birlikte kadraja alır. Point Light’ın hedefi ışık görünümünü yönlen
 Viewport hareketleri mevcut Position, Target ve kamera Roll alanlarına yazılır.
 Kamera alanları mevcut klip kanallarını kullanır. Işık hedefi proje kaynağında
 saklanır. UV seçim bölgesi ile gövde ve hedef tutamacının seçimi editör durumudur.
+Scene Explorer, hedefli kameraların ve ışıkların altında **Target** satırı
+gösterir. Satır seçimi ile viewport’taki eksenler eşzamanlı güncellenir.
+Kamera **Free** moduna geçtiğinde hedef satırı kapanır. **Move** etkinken
+gövde işaretçisini doğrudan sürüklemek gövdeyi taşır.
 
 Aynı pakette sekiz yerel nesne için fareyle oluşturma, tabanda W/L veya R,
 ikinci aşamada H veya R₂, onay sonrası kılavuzun kapanması, Undo/Redo ve
