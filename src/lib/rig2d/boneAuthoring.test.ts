@@ -93,6 +93,20 @@ describe('drawn 2D bones', () => {
     expect(() => makeCreateRigIKTargetCommand(rig, { boneIds: ids })).toThrow(/existing IK constraint/)
   })
 
+  it('reads legacy length-only segments beside explicit chain segments without changing their source', () => {
+    const { linked, lower } = chain(), legacy = structuredClone(linked)
+    const bone = layer(legacy, lower.boneId)
+    bone.bone2d = { schemaVersion: 1, length: 20 }
+    const encoded = JSON.stringify(legacy)
+    const reopened = parseSceneJson(encoded, true)
+    expect(layer(reopened, lower.boneId).bone2d).toEqual({ schemaVersion: 1, length: 20 })
+    expect(rigBoneLocalSegment(layer(reopened, lower.boneId))).toEqual({ start: { x: 0, y: 0 }, end: { x: 20, y: 0 } })
+    expect(JSON.stringify(legacy)).toBe(encoded)
+    const explicit = parseSceneJson(JSON.stringify(linked), true)
+    expect(layer(explicit, lower.boneId).bone2d?.kind).toBe('segment')
+    expect(layer(explicit, lower.boneId).bone2d?.length).toBeCloseTo(20, 7)
+  })
+
   it('round-trips explicit bone geometry for skinning and independent copies', () => {
     const { linked, lower, parentId } = chain()
     const reopened = parseSceneJson(JSON.stringify(linked), true)

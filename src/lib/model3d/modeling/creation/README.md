@@ -344,7 +344,7 @@ GPU süre ölçümü yapılmadı. Ayrıntı ve sınırlamalar yukarıdaki kabul 
 - Oluşturma panelinde boyut, tel kafes önizleme rengi ve Sphere, Cylinder,
   Cone için tam sayı **Radial segments** ayarı bulunur. 3–64 aralığı geçerlidir.
   Eski dosyalar 24 segmentle aynı mesh ve kimlikleri üretir. 8 segmentli
-  Cylinder 16 köşe, 24 kenar ve 10 mantıksal yüz üretir. Farklı sayı `geometry.radialSegments`
+  Cylinder 16 köşe, 24 kenar ve 10 mantıksal yüz üretir. Farklı sayı `geometry.segments.radial`
   olarak v5/v6, modeling v2 profiline kaydedilir. Viewport, UV, yüz materyali
   ve mesh tabanlı çıktılar aynı topolojiyi kullanır. Web Player/Runtime
   `editable-poly-3d` uyumluluk kontrolü, yeni topolojiyi desteklemeyen
@@ -356,7 +356,7 @@ GPU süre ölçümü yapılmadı. Ayrıntı ve sınırlamalar yukarıdaki kabul 
 - **Space** halka menüsünü açar. Ekleme, kamera ve materyal seçenekleri kendi alt
   menülerinden seçilir. **Esc** önce bir menü seviyesi geri döner. Dar
   viewport aynı komutları iki sütunda gösterir.
-- Modeling viewport'unda **W/E/R** Move/Rotate/Scale açar. Sağ görünüm
+- Modeling viewport'unda **W/E/S** Move/Rotate/Scale açar. Sağ görünüm
   View Cube'da bulunur. Uygun mesh seçiliyken **1–5** Vertex, Edge, Face,
   Border ve Element arasında geçiş yapar. **⌘1–⌘5** Modeling, UV, Texture,
   Material ve Animation alanlarını açar. Scene Placement kontrollerine
@@ -375,5 +375,7 @@ GPU süre ölçümü yapılmadı. Ayrıntı ve sınırlamalar yukarıdaki kabul 
   aynı araç oturumuna aittir.
 
 3D Teknik El Kitabı v1 §4.1–4.6 (s. 11–14) ve §6.3–6.4 (s. 22) ile
-Model Edit ve Modifier Teknik El Kitabı v1.0 §3–4 (s. 5–6) başvuru olarak kullanıldı. Dalın W/E/R
+Model Edit ve Modifier Teknik El Kitabı v1.0 §3–4 (s. 5–6) başvuru olarak kullanıldı. Dalın W/E/S
 ve Face/Border sırası ürün davranışını izler.
+
+5 Aralık entegrasyonu: `geometry.radialSegments` kullanan eski v5/v6 kayıtlar v1 üreticiyle, aynı vertex/edge/face kimlikleri ve UV köşeleriyle açılır. Yeni oluşturma `geometry.segments.radial` kullanır. Tek primitive iki tarifi karıştıramaz. Eski tarifte yalnız 3–64 radyal sayı düzenlenebilir; mevcut segment komutu source biçimini korur. `legacyRadialSegments.test.ts`, e117d605 üreticisinin üç sabit mesh özetini ve portable yeniden açmayı doğrular.

@@ -28,14 +28,18 @@ export function primitiveSegmentChangeReason(data: Model3DData, object: Primitiv
 /** Change a single integer source count as one immutable draft edit.
  * Reject unsupported axes, budget overflow and stale/incompatible bindings
  * before returning the candidate. Existing procedural modifiers are evaluated
- * with the new topology using the normal source validation path. */
+ * with the new topology using the normal source validation path. Legacy radial
+ * records retain their generator and source field; other axes are rejected. */
 export function changePrimitiveSegments(data: Model3DData, objectId: string, axis: PrimitiveSegmentAxis, count: number): Model3DData {
   const object = data.modeling?.objects.find(candidate => candidate.id === objectId)
   if (!object) throw new Error('The primitive no longer exists.')
   if (primitiveSegmentValue(object.geometry, axis) === count) return data
   const reason = primitiveSegmentChangeReason(data, object)
   if (reason) throw new Error(reason)
-  const geometry = { ...object.geometry, segments: { ...object.geometry.segments, [axis]: count } }
+  const legacy = 'radialSegments' in object.geometry && object.geometry.radialSegments !== undefined
+  if (legacy && axis !== 'radial') throw new Error('Legacy radial-only primitives support the radial axis only.')
+  const geometry = legacy ? { ...object.geometry, radialSegments: count }
+    : { ...object.geometry, segments: { ...object.geometry.segments, [axis]: count } }
   assertPrimitiveSegments(geometry)
   const result = updatePrimitive(data, objectId, previous => ({ ...previous, geometry }))
   assertModelingSource(result.modeling!)

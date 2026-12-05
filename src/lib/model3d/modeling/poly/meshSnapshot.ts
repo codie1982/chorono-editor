@@ -20,10 +20,11 @@ export interface PrimitiveMeshSnapshot extends MeshSnapshot {
 }
 
 /** The default mesh keeps its historical IDs, corner data and fingerprint.
- * Custom segment counts select the v2 generator. Editable conversion keeps
- * this namespace because retained parameters are conversion provenance. */
+ * Multi-axis segment counts select the v2 generator. Legacy radialSegments
+ * records retain v1 ordering, corner UVs and identities without conversion.
+ * Editable conversion keeps this namespace because retained parameters are conversion provenance. */
 export function primitiveMeshGeneratorVersion(geometry: PrimitiveGeometry): 1 | 2 {
-  return hasCustomPrimitiveSegments(geometry) ? 2 : 1
+  return 'radialSegments' in geometry && geometry.radialSegments !== undefined ? 1 : hasCustomPrimitiveSegments(geometry) ? 2 : 1
 }
 
 /** Build deterministic logical topology from validated source parameters.

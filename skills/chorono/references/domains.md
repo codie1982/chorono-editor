@@ -379,14 +379,14 @@ Both surfaces return a job ID for `get_bake_job`, `preview_bake_job`,
 
 ### Native 3D modeling controls
 
-In Modeling, use W/E/R for Move/Rotate/Scale and 1–5 for Vertex, Edge,
+In Modeling, use W/E/S for Move/Rotate/Scale and 1–5 for Vertex, Edge,
 Face, Border and Element on an editable native mesh. ⌘1–⌘5 switch Modeling,
 UV, Texture, Material and Animation. For rectangular creation on a work plane,
 ⌘ locks a square base and Shift anchors it at the centre. Radial primitives
 are centre-first. Sphere, Cylinder and Cone support 3–64 radial segments in the
 creation panel (24 by default). The wire colour is an editor preview setting.
 Native v5/v6 source stores a custom segment count in
-`geometry.radialSegments` using modeling profile v2. Editor and mesh exports
+`geometry.segments.radial` using modeling profile v2. Editor and mesh exports
 use the authored topology. Released Web Player/Runtime packages reject
 `editable-poly-3d` through the playback compatibility check.
 MCP and QuickJS do not create primitives through this viewport gesture.
@@ -396,3 +396,5 @@ read, explicit object IDs and optional scene-local metre XYZ offset. The
 optional `cloneMode` is `copy` by default. Use `reference` for a linked native
 mesh occurrence with independent placement. In the editor, Shift-drag a Move
 axis for Copy and ⌘+Shift-drag for Reference Clone.
+
+Legacy v5/v6 radial-only records with `geometry.radialSegments` retain their v1 generator, vertex/face IDs and UV corners. New creation writes `geometry.segments.radial`. The two recipes cannot be combined on one primitive; legacy controls expose only the original 3–64 radial count.

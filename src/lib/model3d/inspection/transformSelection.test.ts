@@ -61,6 +61,19 @@ describe('3D viewport source transforms', () => {
     expect(() => transformSelection(frozen, assembly, 'move', 'y', 1)).toThrow('Unfreeze')
   })
 
+  it('keeps oriented assembly and node edits on their own placement after legacy import hydration', () => {
+    const original = modelDefaults('asset'), selection = { instanceId: 'primary', nodeId: MODEL_INSTANCE_NODE_ID }
+    const moved = transformSelection(original, selection, 'move', 'x', 2, inventory, { direction: { x: 0, y: 1, z: 0 } })
+    expect(moved.content!.instances.primary.position).toEqual({ x: 0, y: 2, z: 0 })
+    const node = { instanceId: 'primary', nodeId: 'n0' }
+    const edited = transformSelection(moved, node, 'move', 'x', 3, undefined, { direction: { x: 0, y: 0, z: 1 } })
+    expect(edited.content!.instances.primary.nodes.n0.position).toEqual({ x: 0, y: 0, z: 3 })
+    expect(edited.content!.instances.primary.position).toEqual({ x: 0, y: 2, z: 0 })
+    expect(original.content).toBeUndefined()
+    expect(moved.content!.instances.primary.nodes.n0.position).toEqual({ x: 0, y: 0, z: 0 })
+    expect(() => validateModel(edited)).not.toThrow()
+  })
+
   it('rejects missing references and invalid scale factors before a source write', () => {
     const data = source()
     expect(() => transformSelection(data, { instanceId: 'primary', nodeId: 'missing' }, 'move', 'x', 1)).toThrow('no longer available')

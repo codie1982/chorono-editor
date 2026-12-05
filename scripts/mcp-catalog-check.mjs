@@ -40,7 +40,7 @@ async function inspect(profile) {
       return JSON.parse(result.content[0].text)
     }
     const { tools } = await client.listTools(), summary = await call({ summary: true })
-    assert.equal(tools.length, profile === 'standard' ? 132 : 168)
+    assert.equal(tools.length, profile === 'standard' ? 134 : 170)
     assert.equal(summary.version, '2.1.0'); assert.equal(summary.sourceEditing.required, true)
     assert.equal(summary.sourceEditing.authoring.version, 1)
     assert.equal(summary.splineEditing.version, 1)
@@ -86,7 +86,7 @@ async function inspect(profile) {
       assert.deepEqual(modern.tool.inputSchema, legacy.tool.inputSchema)
     }
     const full = await call({})
-    assert.equal(full.tools.length, 168); assert.equal(typeof full.scripting, 'string')
+    assert.equal(full.tools.length, 170); assert.equal(typeof full.scripting, 'string')
     await writeFile(path.join(output, `${profile}-catalog.json`), JSON.stringify(tools, null, 2) + '\n')
     report.profiles[profile] = { tools: tools.length, schemaProperties: docs.count,
       undocumentedProperties: docs.missing.length, jsonBytes: Buffer.byteLength(JSON.stringify(tools)),

@@ -44,11 +44,12 @@ export function primitiveFaceCount(source: PrimitiveGeometry | PrimitiveKind): n
 }
 
 /** Resolve integer intervals on one valid axis. Missing values use the old
- * implicit sampling rate. An axis outside the shape's contract is a caller error. */
-export function primitiveSegmentValue(geometry: Pick<PrimitiveGeometry, 'kind' | 'segments'>, axis: PrimitiveSegmentAxis): number {
+ * implicit sampling rate. Legacy radial-only records retain their stored count.
+ * An axis outside the shape's contract is a caller error. */
+export function primitiveSegmentValue(geometry: Pick<PrimitiveGeometry, 'kind' | 'segments'> & { readonly radialSegments?: number }, axis: PrimitiveSegmentAxis): number {
   const field = fields[geometry.kind].find(item => item.axis === axis)
   if (!field) throw new Error('This primitive has no segment count for that axis.')
-  return geometry.segments?.[axis] ?? field.initial
+  return geometry.segments?.[axis] ?? (axis === 'radial' ? geometry.radialSegments : undefined) ?? field.initial
 }
 
 /** The exact v1 topology and corner IDs remain in use at the old defaults. */
@@ -57,9 +58,17 @@ export function hasCustomPrimitiveSegments(geometry: PrimitiveGeometry): boolean
 }
 
 /** Reject unknown axes, fractional counts and excessive combined topology
- * before creating corner lists, render buffers or editable mesh payloads. */
+ * before creating corner lists, render buffers or editable mesh payloads.
+ * Legacy radial-only v5/v6 records use their original 3–64 bounds and cannot
+ * mix with the newer multi-axis recipe, which has different topology/UV IDs. */
 export function assertPrimitiveSegments(geometry: PrimitiveGeometry): void {
   const { kind, segments } = geometry
+  if ('radialSegments' in geometry && geometry.radialSegments !== undefined) {
+    const count = geometry.radialSegments
+    if (!Number.isInteger(count) || count < MIN_PRIMITIVE_RADIAL_SEGMENTS || count > MAX_PRIMITIVE_RADIAL_SEGMENTS)
+      throw new Error('Invalid legacy radial segment count.')
+    if (segments !== undefined) throw new Error('Legacy radialSegments and segments cannot be combined.')
+  }
   if (segments === undefined) return
   if (!segments || typeof segments !== 'object' || Array.isArray(segments)) throw new Error('Invalid primitive segments.')
   for (const [axis, value] of Object.entries(segments)) {
@@ -73,6 +82,8 @@ export function assertPrimitiveSegments(geometry: PrimitiveGeometry): void {
 /** Use the same budget for input bounds and source validation. For valid
  * geometry the face count is monotonic and linear in each changed axis. */
 export function primitiveSegmentControls(geometry: PrimitiveGeometry) {
+  if ('radialSegments' in geometry && geometry.radialSegments !== undefined)
+    return [{ ...radial, value: geometry.radialSegments, max: MAX_PRIMITIVE_RADIAL_SEGMENTS }]
   const count = primitiveFaceCount(geometry)
   return fields[geometry.kind].map(field => {
     const value = primitiveSegmentValue(geometry, field.axis)
