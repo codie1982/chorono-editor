@@ -56,10 +56,12 @@ export async function verifyEditorTileMap({ application, page, fixture, director
   const bundle = join(fixture, 'tilemap-fixture.cjs')
   await build({ bundle: true, platform: 'node', format: 'cjs', entryPoints: ['packages/desktop/game/tilemap-fixture.ts'],
     outfile: bundle, logOverride: { 'empty-import-meta': 'silent' } })
-  const { makeTileMapEditorFixture, tileAtlasPng } = createRequire(import.meta.url)(bundle)
+  const { makeTileMapEditorFixture, makeTextureTileMapFixture, tileAtlasPng } = createRequire(import.meta.url)(bundle)
   const sourcePath = join(fixture, 'tilemap-source.chorono.json')
+  const textureSourcePath = join(fixture, 'texture-tilemap-source.chorono.json')
   const atlasPath = join(fixture, 'courtyard.png'), refreshPath = join(fixture, 'courtyard-updated.png')
   await Promise.all([writeFile(sourcePath, JSON.stringify(makeTileMapEditorFixture())),
+    makeTextureTileMapFixture(original).then(source => writeFile(textureSourcePath, JSON.stringify(source))),
     tileAtlasPng(1, original).then(bytes => writeFile(atlasPath, bytes)),
     tileAtlasPng(2, replacement).then(bytes => writeFile(refreshPath, bytes))])
   const window = await application.browserWindow(page)
@@ -67,11 +69,14 @@ export async function verifyEditorTileMap({ application, page, fixture, director
   const notes = button(page, 'Close release notes')
   await page.addLocatorHandler(notes, () => notes.press('Enter'))
   await enter(button(page, 'Open editor'))
-  const [picker] = await Promise.all([page.waitForEvent('filechooser'), chooseCommand(page, 'File', 'Open Scene JSON…')])
-  await picker.setFiles(sourcePath)
-  await page.getByText(`Loaded scene from ${basename(sourcePath)}`, { exact: true }).waitFor()
-  await dismissToasts(page)
-  await enter(button(page.getByRole('navigation', { name: 'Editor mode', exact: true }), 'Game'))
+  const game = button(page.getByRole('navigation', { name: 'Editor mode', exact: true }), 'Game')
+  const openFixture = async path => {
+    const [picker] = await Promise.all([page.waitForEvent('filechooser'), chooseCommand(page, 'File', 'Open Scene JSON…')])
+    await picker.setFiles(path)
+    await page.getByText(`Loaded scene from ${basename(path)}`, { exact: true }).waitFor()
+    await dismissToasts(page)
+    await enter(game)
+  }
   const library = page.getByRole('region', { name: 'Content Library', exact: true })
   const actions = library.getByRole('group', { name: 'Selected asset actions', exact: true })
   const explorer = page.getByRole('complementary', { name: 'Game explorer', exact: true })
@@ -103,17 +108,84 @@ export async function verifyEditorTileMap({ application, page, fixture, director
     return shown
   }
 
+  const createMap = async () => {
+    await enter(button(actions, 'Create TileMap'))
+    const settings = page.getByRole('dialog', { name: 'Create TileMap', exact: true })
+    await settings.getByRole('textbox', { name: 'TileMap name', exact: true }).fill(mapName)
+    for (const [field, value] of [['Columns',4], ['Rows',3], ['Cell width',32], ['Cell height',32], ['Origin X',128], ['Origin Y',64]]) {
+      await editField(settings, field, value)
+    }
+    await enter(button(settings, 'Create TileMap'))
+  }
+  const hideOverlay = async workbench => workbench.getByRole('checkbox', { name: 'Show collision' }).uncheck()
+  const sources = library.getByRole('navigation', { name: 'Content Library sources' })
+
+  // Use the same editable Texture output in both roles, then update the
+  // original through Texture Edit and explicitly refresh the Game revision.
+  await openFixture(textureSourcePath)
+  const textureSource = library.locator('button[data-library-item="asset/garden-sheet"]')
+  const textureAtlas = kind => library.getByRole('button', { name: new RegExp(`^Garden sheet ${kind} `) })
+  for (const kind of ['Sprite Sheet', 'Tileset']) {
+    await button(sources, 'Assets').click()
+    await library.getByRole('searchbox', { name: 'Search library assets' }).fill('Garden sheet')
+    await textureSource.click()
+    await button(actions, `Use as ${kind}`).click()
+    await textureAtlas(kind).waitFor()
+  }
+  await textureAtlas('Tileset').click()
+  await createMap()
+  await show(undefined, original[0], async (workbench, grid, stamp) => {
+    await stamp(0, 0)
+    await button(workbench, 'Collision').click()
+    await stamp(0, 0)
+    await hideOverlay(workbench)
+  })
+  const beforeTexture = (await read('before-texture-refresh')).present
+  assert.equal(beforeTexture.tileAtlases.length, 2)
+  for (const atlas of beforeTexture.tileAtlases) {
+    assert.equal(atlas.texture.assetId, 'garden-sheet')
+    assert.deepEqual([atlas.columns, atlas.rows, atlas.frameCount, atlas.fps], [2, 1, 2, 18])
+  }
+  const textureMap = beforeTexture.levels[0].tileMaps[0]
+  assert.equal(textureMap.collision[0], true)
+  const revealTextureTileset = async () => {
+    if (!await textureAtlas('Tileset').isVisible()) await button(sources, 'Textures').click()
+    await textureAtlas('Tileset').click()
+  }
+  await revealTextureTileset()
+  await button(actions, 'Open Texture Source').click()
+  const texture = page.getByRole('region', { name: 'Texture Mode editor', exact: true })
+  await texture.getByRole('spinbutton', { name: 'Sprite FPS' }).fill('24')
+  const painting = texture.getByLabel('Image painting canvas', { exact: true })
+  const brushColor = [217, 115, 71, 255]
+  await painting.click()
+  await page.waitForFunction(color => {
+    const canvas = document.querySelector('canvas[aria-label="Image painting canvas"]')
+    const pixels = canvas?.getContext('2d').getImageData(16, 16, 1, 1).data
+    return pixels && color.every((channel, index) => pixels[index] === channel)
+  }, brushColor)
+  await button(texture, 'Update linked texture').click()
+  await texture.waitFor({ state: 'hidden' })
+  await enter(game)
+  await revealTextureTileset()
+  await button(actions, 'Refresh from Texture').click()
+  await library.getByRole('status').filter({ hasText: 'The Game atlas was refreshed from Texture Edit.' }).waitFor()
+  const texturePixels = await show('06-texture-source-tilemap.png', brushColor, hideOverlay)
+  const textureStopX = await driveEditorPlayer(page, enter, true)
+  const afterTexture = (await read('after-texture-refresh', directory)).present
+  assert.deepEqual(afterTexture.levels[0].tileMaps[0], textureMap)
+  const textureRevision = afterTexture.tileAtlases.find(atlas => atlas.id === textureMap.atlasId)
+  assert.deepEqual([textureRevision.revision, textureRevision.fps], [2, 24])
+  await enter(undo)
+  await show(undefined, original[0], hideOverlay)
+  assert.deepEqual((await read('undo-texture-refresh')).present, beforeTexture)
+
+  await openFixture(sourcePath)
   const sheet = await importTileAtlas(page, { kind: 'sprite-sheet', name: 'Two-frame strip', path: atlasPath,
     capturePreview: () => capture(application, page, directory, '00-sprite-sheet.png') })
   const tileset = await importTileAtlas(page, { kind: 'tileset', name: tilesetName, path: atlasPath })
   await card('tileset').click()
-  await enter(button(actions, 'Create TileMap'))
-  const settings = page.getByRole('dialog', { name: 'Create TileMap', exact: true })
-  await settings.getByRole('textbox', { name: 'TileMap name', exact: true }).fill(mapName)
-  for (const [field, value] of [['Columns',4], ['Rows',3], ['Cell width',32], ['Cell height',32], ['Origin X',128], ['Origin Y',64]]) {
-    await editField(settings, field, value)
-  }
-  await enter(button(settings, 'Create TileMap'))
+  await createMap()
   await show('01-tile-map-collision.png', undefined, async (workbench, grid, stamp) => {
     await stamp(0, 0)
     await button(workbench, 'Tile 2').click()
@@ -145,13 +217,11 @@ export async function verifyEditorTileMap({ application, page, fixture, director
   assert.deepEqual((await read('undo-tilemap-erase')).present.levels[0].tileMaps[0], initial)
 
   const revealAtlas = async () => {
-    const sources = library.getByRole('navigation', { name: 'Content Library sources' })
     if (!await card('tileset').isVisible()) await sources.getByRole('button', { name: 'Textures', exact: true }).click()
     await card('tileset').click()
   }
   await revealAtlas()
   const reimport = await reimportTileAtlas(page, { name: tilesetName, path: refreshPath })
-  const hideOverlay = async workbench => workbench.getByRole('checkbox', { name: 'Show collision' }).uncheck()
   const newPixels = await show('02-reimported-tilemap.png', replacement[0], hideOverlay)
   const newStop = await driveEditorPlayer(page, enter, true)
   await enter(undo)
@@ -162,7 +232,8 @@ export async function verifyEditorTileMap({ application, page, fixture, director
   assert.deepEqual(saved.present.levels[0].tileMaps[0], initial)
   assert.equal(saved.present.tileAtlases.find(item => item.id === initial.atlasId).revision, 2)
   assert.equal(saved.present.tileAtlases.find(item => item.id === initial.atlasId).asset.width, 128)
-  return { map: initial, sheet, tileset, reimport, newPixels, previousPixels, through, restored, newStop, oldStop }
+  return { map: initial, sheet, tileset, reimport, newPixels, previousPixels, through, restored, newStop, oldStop,
+    texture: { assetId: textureRevision.texture.assetId, fps: textureRevision.fps, pixels: texturePixels, stopX: textureStopX } }
 }
 
 /** Sample the expected rendered crops, then hold movement into the wall for

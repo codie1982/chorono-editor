@@ -94,7 +94,7 @@ export function GameTileAtlasDialog({ request, disabled, onApply, onClose }: {
   const [fps, setFps] = useState(previous?.fps ?? DEFAULT_FPS)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string>()
-  const count = sprite && frameCount ? Math.min(frameCount, columns * rows) : columns * rows
+  const count = previous?.frameCount ?? (sprite && frameCount ? Math.min(frameCount, columns * rows) : columns * rows)
   const { sequence, gridIssue } = useMemo(() => {
     if (!image) return {}
     if (columns * rows > GAME_TILE_ATLAS_MAX_FRAMES) return { gridIssue: `Use at most ${GAME_TILE_ATLAS_MAX_FRAMES} cells.` }

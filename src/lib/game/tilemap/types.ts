@@ -24,6 +24,9 @@ export interface GameTileAtlasV1 {
   readonly rows: number
   readonly frameCount: number
   readonly fps: number
+  /** Editable project source for an explicitly refreshed portable atlas.
+   * The saved order lets refresh reject changes to existing frame ordinals. */
+  readonly texture?: { readonly assetId: string; readonly frameIds: readonly string[] }
 }
 
 /** An orthogonal Level map. Position is its upper-left in design units.

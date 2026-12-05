@@ -26,6 +26,7 @@ export function reimportGameTileAtlas(source: GameProjectSourceV1, atlasId: stri
   asset: GameTileAtlasImage): GameProjectSourceV1 {
   const current = source.tileAtlases?.find(item => item.id === atlasId)
   if (!current || current.revision !== expectedRevision) throw new Error('The atlas changed. Reopen its current revision.')
+  if (current.texture) throw new Error('Refresh the atlas from its linked Texture Edit source.')
   return putGameTileAtlas(source, { ...current, asset: { ...asset, id: current.asset.id } }, expectedRevision)
 }
 

@@ -35,6 +35,13 @@ export function assertGameTileAtlas(atlas: GameTileAtlasV1): void {
   if (!positiveInt(atlas.frameCount, atlas.columns * atlas.rows) || !Number.isFinite(atlas.fps) || atlas.fps < 1 || atlas.fps > 120) {
     throw new Error('Choose an in-grid frame count and a playback speed from 1 to 120 FPS.')
   }
+  const texture = atlas.texture
+  if (texture !== undefined && (!texture || !isGameSourceId(texture.assetId) || !Array.isArray(texture.frameIds)
+    || texture.frameIds.length < 2 || texture.frameIds.length !== atlas.frameCount
+    || Array.from(texture.frameIds).some(id => typeof id !== 'string' || !id.length || id.length > 128)
+    || new Set(texture.frameIds).size !== texture.frameIds.length)) {
+    throw new Error('Invalid Texture Edit atlas source or frame identities.')
+  }
 }
 
 /** Admit grid and extent before allocating any cell buffers. */

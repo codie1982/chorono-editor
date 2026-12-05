@@ -556,7 +556,9 @@ export function ImageEditorWorkspace({ asset, assets = [], editor, onClose, onAp
               <option value="new">New asset</option>{meshTexture && <option value="mesh">Copy for this mesh</option>}
               <option value="shared">Update shared asset</option>
             </select></label>}
-            {scope === 'shared' && <p className={styles.note}>Updates every reference to {asset?.name}.</p>}
+            {scope === 'shared' && <p className={styles.note}>{asset?.type === 'spriteSheet' && preferSharedAsset
+              ? 'Updates the shared source. Refresh linked Game atlases from Content Library.'
+              : `Updates every reference to ${asset?.name}.`}</p>}
             {scope === 'new' && !assetWorkspace && <label><input type="checkbox" aria-label="Add image to scene" checked={addLayer}
               onChange={event => setAddLayer(event.target.checked)} />Add to scene</label>}
           </fieldset>}

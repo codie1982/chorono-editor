@@ -2122,8 +2122,10 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
       externalFileName: files.get(id), emitters: gameParticleEmitterOptions(source), source,
     }))
   }, [gameCompositionSources, editor.committedHistory.workspace2D])
-  const sharedSpriteTextures = useMemo(() => new Set(collectGameSpriteVisuals(gameWorkspace?.present)
-    .map(visual => visual.sprite.assetId)), [gameWorkspace?.present])
+  const sharedSpriteTextures = useMemo(() => new Set([
+    ...collectGameSpriteVisuals(gameWorkspace?.present).map(visual => visual.sprite.assetId),
+    ...(gameWorkspace?.present?.tileAtlases?.flatMap(atlas => atlas.texture ? [atlas.texture.assetId] : []) ?? []),
+  ]), [gameWorkspace?.present])
   const gameVisualSources = useMemo(() => new Map([
     ...Array.from(gameCompositionSources),
     ...Array.from(resolveGameSpriteScenes(gameWorkspace?.present, editor.committedScene.assets)),

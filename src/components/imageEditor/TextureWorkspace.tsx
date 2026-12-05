@@ -94,7 +94,7 @@ export function TextureWorkspace({
 
   if (entry) return <ImageEditorWorkspace key={entry.draft.document.id} initial={entry.draft}
     asset={entry.asset} assets={assets} editor={editor} assetWorkspace={embedded} layerTarget={layerTarget}
-    preferSharedAsset={entry.asset?.type === 'image' && sharedImageIds?.has(entry.asset.id)}
+    preferSharedAsset={!!entry.asset && sharedImageIds?.has(entry.asset.id)}
     meshTexture={entry.asset?.id === meshTexture?.expectedAssetId ? meshTexture : undefined}
     onApplied={id => { setSaved(true); onApplied?.(id) }}
     onClose={() => { setEntry(null); onDocumentClose?.() }} />

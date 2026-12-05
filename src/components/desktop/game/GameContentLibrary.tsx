@@ -21,7 +21,8 @@ import type { DesktopProjectController } from '../useDesktopProjects'
 import { GAME_COMPOSITION_DRAG_TYPE, GAME_SPRITE_DRAG_TYPE, validGameName, type GameCompositionOption, type GameSourceEdit } from './gameAuthoring'
 import { canPlaceGameSprite } from '@/lib/game/sprite/gameSpriteSource'
 import { putGameTileAtlas, reimportGameTileAtlas } from '@/lib/game/tilemap/authoring'
-import type { GameTileAtlasV1 } from '@/lib/game/tilemap/types'
+import { acquireGameTextureAtlas, canUseTextureAtlas } from '@/lib/game/tilemap/textureAtlas'
+import type { GameTileAtlasKind, GameTileAtlasV1 } from '@/lib/game/tilemap/types'
 import type { OpenGameBehaviorDocument } from './GameBehaviorDocument'
 import { GameRelinkSourceDialog } from './GameRelinkSourceDialog'
 import { GameTileAtlasDialog, type GameTileAtlasRequest } from './GameTileAtlasDialog'
@@ -162,6 +163,14 @@ export function GameContentLibrary({ documentId, viewMemory, panelRef: libraryRo
   const [sourceRequest, setSourceRequest] = useState<{ kind: 'game-level' | 'game-definition' | 'game-behavior' | 'game-code' | 'game-setup-flow'; folder?: string }>()
   const [pendingAtlas, setAtlasRequest] = useState<{ documentId: string; request: GameTileAtlasRequest }>()
   const atlasRequest = pendingAtlas?.documentId === documentId ? pendingAtlas.request : undefined
+  const textureAtlasRead = useRef<AbortController>()
+  const latestTextureAssets = useRef(scene.assets)
+  const [readingTextureAtlas, setReadingTextureAtlas] = useState(false)
+  useLayoutEffect(() => { latestTextureAssets.current = scene.assets }, [scene.assets])
+  useLayoutEffect(() => {
+    if (locked) textureAtlasRead.current?.abort()
+    return () => textureAtlasRead.current?.abort()
+  }, [documentId, locked])
   const [setupFlowId, setSetupFlowId] = useState<string>()
   const createdSetupFlow = useRef<string>()
   const openSetupFlow = source?.setupFlows?.find(item => item.id === setupFlowId)
@@ -180,6 +189,8 @@ export function GameContentLibrary({ documentId, viewMemory, panelRef: libraryRo
   const selected = active ? byFolder ?? byId.get(active.id) : undefined
   const selectedAtlas = selected?.kind === 'sprite-sheet' || selected?.kind === 'tileset'
     ? source?.tileAtlases?.find(atlas => atlas.id === selected.sourceId) : undefined
+  const atlasTexture = selectedAtlas?.texture && scene.assets.find(asset => asset.id === selectedAtlas.texture?.assetId)
+  const selectedTextureAtlas = canUseTextureAtlas(selected?.asset) ? selected.asset : undefined
   const selectedModelScene = selected?.model && scene.projectModelScenes?.find(model => model.id === selected.model?.sceneId)
   const modelPart = selected?.model?.part
   const fileAsset = selectedModelScene && (modelPart
@@ -351,6 +362,49 @@ export function GameContentLibrary({ documentId, viewMemory, panelRef: libraryRo
       setQuery('')
       setType('all')
       setCreatedId(`tile-atlas/${atlas.id}`)
+    }
+  }
+
+  /** Adopt the current Texture output as a portable Game revision. Selection
+   * changes do not retarget it, and document exit cancels its pending read. */
+  const useTextureAtlas = async (asset: Asset, kind: GameTileAtlasKind, previous?: GameTileAtlasV1) => {
+    if (locked || !source || !onEdit || textureAtlasRead.current) return
+    const existing = source.tileAtlases?.find(atlas => atlas.kind === kind && atlas.texture?.assetId === asset.id)
+    if (existing && !previous) { setCreatedId(`tile-atlas/${existing.id}`); return }
+    setMotionIssue(undefined)
+    setRepairMessage(undefined)
+    const read = new AbortController()
+    textureAtlasRead.current = read
+    setReadingTextureAtlas(true)
+    try {
+      const atlas = await acquireGameTextureAtlas(asset, kind, previous, read.signal)
+      if (read.signal.aborted) return
+      if (latestTextureAssets.current.find(item => item.id === asset.id) !== asset) {
+        throw new Error('The Texture source changed. Select its current revision.')
+      }
+      if (atlas === previous) { setRepairMessage('The atlas already uses the current Texture output.'); return }
+      let atlasId = atlas.id
+      const accepted = onEdit(previous ? 'Refresh atlas from Texture' : `Use Texture as ${kind === 'tileset' ? 'Tileset' : 'Sprite Sheet'}`, current => {
+        if (!current) throw new Error('The Game project is missing.')
+        const currentAtlas = current.tileAtlases?.find(item => item.kind === kind && item.texture?.assetId === asset.id)
+        if (currentAtlas && !previous) { atlasId = currentAtlas.id; return current }
+        if (previous && currentAtlas !== previous) throw new Error('The Game atlas changed. Select its current revision.')
+        return putGameTileAtlas(current, atlas, previous?.revision)
+      })
+      if (accepted === false) throw new Error('The atlas could not be saved.')
+      if (previous) setRepairMessage('The Game atlas was refreshed from Texture Edit.')
+      else {
+        setQuery('')
+        setType('all')
+        setCreatedId(`tile-atlas/${atlasId}`)
+      }
+    } catch (error) {
+      if (!read.signal.aborted) setMotionIssue(error instanceof Error ? error.message : String(error))
+    } finally {
+      if (textureAtlasRead.current === read) {
+        textureAtlasRead.current = undefined
+        setReadingTextureAtlas(false)
+      }
     }
   }
 
@@ -556,8 +610,22 @@ export function GameContentLibrary({ documentId, viewMemory, panelRef: libraryRo
         onClick={event => open(selected, event.currentTarget)}>{selected.kind === 'ui-screen' ? 'Open UI Screen'
           : selectedAnimation ? 'Open Controller' : selectedImage ? 'Open in Texture Edit'
             : selectedAtlas ? 'Preview' : selected.kind === 'tile-map' ? 'Open TileMap' : 'Open source'}</button>}
-      {selectedAtlas && onEdit && <button type="button" className="desktop-project-button" disabled={locked}
+      {selectedAtlas && !selectedAtlas.texture && onEdit && <button type="button" className="desktop-project-button" disabled={locked}
         onClick={() => setAtlasRequest({ documentId, request: { kind: 'reimport', atlas: selectedAtlas } })}>Reimport…</button>}
+      {selectedAtlas?.texture && atlasTexture && host?.onOpenImage &&
+        <button type="button" className="desktop-project-button" disabled={locked || readingTextureAtlas}
+          onClick={() => host.onOpenImage?.(atlasTexture)}>Open Texture Source</button>}
+      {selectedAtlas?.texture && atlasTexture && onEdit &&
+        <button type="button" className="desktop-project-button" disabled={locked || readingTextureAtlas}
+          onClick={() => { void useTextureAtlas(atlasTexture, selectedAtlas.kind, selectedAtlas) }}>Refresh from Texture</button>}
+      {selectedAtlas?.texture && !atlasTexture && <span role="status">Texture source unavailable. Using the saved atlas revision.</span>}
+      {selectedTextureAtlas && source && onEdit && <>
+        <button type="button" className="desktop-project-button" disabled={locked || readingTextureAtlas}
+          onClick={() => { void useTextureAtlas(selectedTextureAtlas, 'sprite-sheet') }}>Use as Sprite Sheet</button>
+        <button type="button" className="desktop-project-button" disabled={locked || readingTextureAtlas}
+          onClick={() => { void useTextureAtlas(selectedTextureAtlas, 'tileset') }}>Use as Tileset</button>
+      </>}
+      {readingTextureAtlas && <span role="status">Reading Texture output…</span>}
       {selectedAtlas?.kind === 'tileset' && onCreateTileMap && <button type="button" className="desktop-project-button" disabled={locked}
         onClick={() => onCreateTileMap(selectedAtlas.id)}>Create TileMap</button>}
       {selectedAnimation && onOpenAnimationSource && <button type="button" className="desktop-project-button" disabled={locked}
