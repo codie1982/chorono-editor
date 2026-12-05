@@ -11,6 +11,7 @@ import { prepareModelSource } from './resources/modelInventory'
 import { ModelComposition } from './render/ModelComposition'
 import { addPrimitive, updatePrimitive, PRIMITIVE_SELECTION_INSTANCE } from './modeling/poly/primitiveSource'
 import { calibrateModelInstance, DEFAULT_MODEL_MEASUREMENT } from './measurement/modelMeasurement'
+import { addSceneObject, cameraFromView, SCENE_OBJECT_SELECTION_INSTANCE } from './source/modelSceneObjects'
 
 afterEach(() => vi.unstubAllGlobals())
 describe('explicit portable empty 3D scene', () => {
@@ -162,6 +163,21 @@ describe('explicit portable empty 3D scene', () => {
       world.configure(both, 600, 400, undefined, { camera })
       expect(world.pick(500, 200, 600, 400)).toEqual({ instanceId: PRIMITIVE_SELECTION_INSTANCE, nodeId: 'right' })
       expect(both.modeling!.objects.every(object => object.position.x === (object.id === 'right' ? 2 : 0))).toBe(true)
+
+      const selected = { instanceId: PRIMITIVE_SELECTION_INSTANCE, nodeId: 'right' }
+      const cameraTarget = { instanceId: SCENE_OBJECT_SELECTION_INSTANCE, nodeId: 'shot' }
+      const withCamera = addSceneObject(both, cameraFromView('shot', { ...camera, targetX: -2, distance: 1 }))
+      world.configure(withCamera, 600, 400, undefined, { camera, selection: cameraTarget })
+      const marker = world.gizmo(600, 400)!.origin
+      expect(world.pick(marker.x, marker.y, 600, 400)).toEqual(cameraTarget)
+      for (const display of ['material', 'realtime'] as const) {
+        world.configure(withCamera, 600, 400, undefined, { camera, display, selection: selected, isolated: [selected] })
+        expect(world.pick(marker.x, marker.y, 600, 400)).toBeNull()
+        expect(world.pick(300, 200, 600, 400)).toBeNull()
+        expect(world.frame()?.target).toEqual({ x: 2, y: 0, z: 0 })
+      }
+      world.configure(withCamera, 600, 400, undefined, { camera })
+      expect(world.pick(marker.x, marker.y, 600, 400)).toEqual(cameraTarget)
     } finally { world.dispose() }
   })
   it('isolates imported nodes only in inspection and restores the sampled pose', () => {

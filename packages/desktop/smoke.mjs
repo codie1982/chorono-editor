@@ -986,8 +986,7 @@ export async function finishNumericPrimitive(page) {
   }
 }
 
-/** Edit a real camera target, confirm one undo step, then check free-mode
- * rotation in place and numeric Area coverage on the same scene. */
+/** Check numeric Area coverage and each camera pivot through the real viewport. */
 export async function exerciseSceneCameraLights(page, viewport, screenshot) {
   await viewport.getByRole('button', { name: 'Add 3D object' }).click()
   await page.getByRole('button', { name: 'Add light', exact: true }).click()
@@ -1020,50 +1019,160 @@ export async function exerciseSceneCameraLights(page, viewport, screenshot) {
   assert.equal(await mode.inputValue(), 'target')
   const position = camera.getByRole('textbox', { name: 'Position Z', exact: true })
   await enterNumber(position, Math.round(Number(await position.inputValue()) * .45))
-  const eye = await position.inputValue()
-  const field = camera.getByRole('textbox', { name: 'Target Y', exact: true })
-  const original = await field.inputValue()
+  const axes = ['X', 'Y', 'Z']
+  const toolbar = viewport.getByRole('toolbar', { name: '3D viewport tools', exact: true })
+  const tool = name => toolbar.getByRole('button', { name, exact: true })
+  const read = (point, inspector = camera) => Promise.all(axes.map(async axis => Number(await inspector
+    .getByRole('textbox', { name: `${point} ${axis}`, exact: true }).inputValue())))
+  const compare = (point, expected) => page.waitForFunction(({ point, expected }) => ['X', 'Y', 'Z'].every((axis, index) => {
+    const field = document.querySelector(`input[aria-label="${point} ${axis}"]`)
+    return field && Math.abs(Number(field.value) - expected[index]) < .001
+  }), { point, expected })
+  const waitForChange = async (point, prior, axis, inspector = camera) => {
+    await page.waitForFunction(({ point, prior, axis }) => ['X', 'Y', 'Z'].some((name, index) => {
+      if (axis && name !== axis) return false
+      const field = document.querySelector(`input[aria-label="${point} ${name}"]`)
+      return field && Math.abs(Number(field.value) - prior[index]) > .001
+    }), { point, prior, axis })
+    return read(point, inspector)
+  }
+  const aim = (eye, point) => point.map((coordinate, index) => coordinate - eye[index])
+  /** Independent world-axis rotation fixture matching the documented 15-degree nudge. */
+  const rotatedAim = ([x, y, z], axis) => {
+    const sine = Math.sin(Math.PI / 12), cosine = Math.cos(Math.PI / 12)
+    if (axis === 'X') return [x, y * cosine - z * sine, y * sine + z * cosine]
+    if (axis === 'Y') return [x * cosine + z * sine, y, -x * sine + z * cosine]
+    return [x * cosine - y * sine, x * sine + y * cosine, z]
+  }
+  const selectTool = async name => { if (await tool(name).getAttribute('aria-pressed') !== 'true') await tool(name).click() }
+  const assertUnavailable = async name => {
+    if (await tool(name).count() && await tool(name).isEnabled()) await tool(name).click()
+    const axis = viewport.getByRole('button', { name: new RegExp(`^${name} (?:camera target |light target )?[XYZ] axis$`, 'i') })
+    assert.equal(await axis.count(), 0, `${name} has no axis handle for this pivot.`)
+  }
+  const dragY = async handle => {
+    await handle.waitFor()
+    const rect = await handle.boundingBox()
+    assert.ok(rect)
+    const x = rect.x + rect.width / 2, y = rect.y + rect.height / 2
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    try { await page.mouse.move(x, y - 26, { steps: 5 }) } finally { await page.mouse.up() }
+  }
+  const initialPosition = await read('Position')
+  const originalTarget = await read('Target')
   const target = viewport.getByRole('button', { name: 'Camera target', exact: true })
-  await target.waitFor()
-  const rect = await target.boundingBox()
-  await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2)
-  await page.mouse.down()
-  await page.mouse.move(rect.x + 48, rect.y - 10, { steps: 5 })
-  await page.mouse.up()
-  const moved = await field.inputValue()
-  assert.notEqual(moved, original)
-  assert.equal(await position.inputValue(), eye)
+  await target.click()
+  assert.equal(await target.getAttribute('aria-pressed'), 'true')
+  await assertUnavailable('Rotate')
+  await assertUnavailable('Scale')
+  await selectTool('Move')
+  const targetAxis = axis => viewport.getByRole('button', { name: `move camera target ${axis} axis`, exact: true })
+  await dragY(targetAxis('Y'))
+  const movedTarget = await waitForChange('Target', originalTarget, 'Y')
+  assert.equal(movedTarget[0], originalTarget[0]); assert.equal(movedTarget[2], originalTarget[2])
+  assert.deepEqual(await read('Position'), initialPosition)
   await chooseCommand(page, 'Edit', 'Undo')
-  await page.waitForFunction(value => document.querySelector('input[aria-label="Target Y"]')?.value === value, original, { timeout: 4000 })
+  await compare('Target', originalTarget)
   await chooseCommand(page, 'Edit', 'Redo')
-  await page.waitForFunction(value => document.querySelector('input[aria-label="Target Y"]')?.value === value, moved, { timeout: 4000 })
+  await compare('Target', movedTarget)
+  for (const axis of ['X', 'Z']) {
+    const prior = await read('Target'), index = axes.indexOf(axis)
+    await targetAxis(axis).press('ArrowRight')
+    const moved = await waitForChange('Target', prior, axis)
+    assert.deepEqual(moved.filter((_, i) => i !== index), prior.filter((_, i) => i !== index))
+    assert.deepEqual(await read('Position'), initialPosition)
+  }
   if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-camera-area-light-smoke.png') })
 
-  const positionY = camera.getByRole('textbox', { name: 'Position Y', exact: true })
-  const savedY = await positionY.inputValue()
   await viewport.getByRole('button', { name: 'Frame selection', exact: true }).click()
   const body = viewport.getByRole('button', { name: 'Move camera in view', exact: true })
-  await body.waitFor()
-  const bodyRect = await body.boundingBox()
-  await page.mouse.move(bodyRect.x + bodyRect.width / 2, bodyRect.y + bodyRect.height / 2)
-  await page.mouse.down()
-  await page.mouse.move(bodyRect.x + 35, bodyRect.y - 28, { steps: 5 })
-  await page.mouse.up()
-  assert.notEqual(await positionY.inputValue(), savedY)
-  assert.equal(await field.inputValue(), moved)
-  await chooseCommand(page, 'Edit', 'Undo')
-  await page.waitForFunction(value => document.querySelector('input[aria-label="Position Y"]')?.value === value, savedY, { timeout: 4000 })
+  await body.click()
+  assert.equal(await body.getAttribute('aria-pressed'), 'true')
+  const fixedTarget = await read('Target')
+  for (const axis of axes) {
+    const prior = await read('Position'), index = axes.indexOf(axis)
+    const handle = viewport.getByRole('button', { name: `move ${axis} axis`, exact: true })
+    if (axis === 'Y') await dragY(handle)
+    else await handle.press('ArrowRight')
+    const moved = await waitForChange('Position', prior, axis)
+    assert.deepEqual(moved.filter((_, i) => i !== index), prior.filter((_, i) => i !== index))
+    assert.deepEqual(await read('Target'), fixedTarget)
+  }
+  const eye = await read('Position')
+  await assertUnavailable('Scale')
+  await selectTool('Rotate')
+  for (const axis of axes) {
+    const prior = await read('Target'), previousAim = aim(eye, prior)
+    await viewport.getByRole('button', { name: `rotate ${axis} axis`, exact: true }).press('ArrowRight')
+    const moved = await waitForChange('Target', prior), nextAim = aim(eye, moved)
+    assert.deepEqual(await read('Position'), eye)
+    assert.ok(Math.abs(Math.hypot(...nextAim) - Math.hypot(...previousAim)) < .001)
+    assert.ok(rotatedAim(previousAim, axis).every((coordinate, index) => Math.abs(coordinate - nextAim[index]) < .001),
+      `Camera target follows the body’s ${axis}-axis rotation with its position fixed.`)
+  }
 
   await mode.selectOption('free')
   await target.waitFor({ state: 'hidden' })
   const yaw = camera.getByRole('textbox', { name: 'Yaw (deg)', exact: true })
   await enterNumber(yaw, 25)
-  assert.equal(await position.inputValue(), eye)
-  await viewport.getByRole('button', { name: 'Rotate', exact: true }).click()
+  assert.deepEqual(await read('Position'), eye)
+  await selectTool('Rotate')
   const rotate = viewport.getByRole('button', { name: 'rotate Y axis', exact: true })
   await rotate.press('ArrowRight')
   await page.waitForFunction(() => Number(document.querySelector('input[aria-label="Yaw (deg)"]')?.value) !== 25, undefined, { timeout: 4000 })
-  assert.equal(await position.inputValue(), eye)
+  assert.deepEqual(await read('Position'), eye)
+  await chooseView('Perspective')
+
+  const workspace = page.getByRole('navigation', { name: '3D workspace · Beta' })
+  await openModelWorkspace(workspace, 'Animation')
+  await viewport.getByRole('button', { name: 'Add 3D object', exact: true }).click()
+  await page.getByRole('button', { name: 'Add light', exact: true }).click()
+  await page.getByRole('button', { name: /^point$/i }).click()
+  const light = page.getByRole('region', { name: 'light properties', exact: true })
+  assert.equal(await light.getByRole('combobox', { name: 'Light type', exact: true }).inputValue(), 'point')
+  await viewport.getByRole('button', { name: 'Move light in view', exact: true }).waitFor()
+  await viewport.getByRole('button', { name: 'Light target', exact: true }).waitFor()
+  await selectTool('Move')
+  const fixedLightTarget = await read('Target', light)
+  for (const [index, axis] of axes.entries()) {
+    const prior = await read('Position', light)
+    await viewport.getByRole('button', { name: `move ${axis} axis`, exact: true }).press('ArrowRight')
+    const moved = await waitForChange('Position', prior, axis, light)
+    assert.deepEqual(moved.filter((_, i) => i !== index), prior.filter((_, i) => i !== index))
+    assert.deepEqual(await read('Target', light), fixedLightTarget)
+  }
+  const lightEye = await read('Position', light)
+  await chooseView('Right')
+  await page.mouse.move(canvas.x + canvas.width / 2, canvas.y + canvas.height / 2)
+  await page.mouse.wheel(0, 950)
+  const lightTarget = viewport.getByRole('button', { name: 'Light target', exact: true })
+  await lightTarget.click()
+  assert.equal(await lightTarget.getAttribute('aria-pressed'), 'true')
+  await assertUnavailable('Rotate')
+  await assertUnavailable('Scale')
+  await selectTool('Move')
+  for (const [index, axis] of axes.entries()) {
+    const prior = await read('Target', light)
+    const handle = viewport.getByRole('button', { name: `move light target ${axis} axis`, exact: true })
+    if (axis === 'Y') await dragY(handle)
+    else await handle.press('ArrowRight')
+    const moved = await waitForChange('Target', prior, axis, light)
+    assert.deepEqual(moved.filter((_, i) => i !== index), prior.filter((_, i) => i !== index))
+    assert.deepEqual(await read('Position', light), lightEye)
+  }
+  const lightBody = viewport.getByRole('button', { name: 'Move light in view', exact: true })
+  await viewport.getByRole('button', { name: 'Frame selection', exact: true }).click()
+  await lightBody.click()
+  assert.equal(await lightBody.getAttribute('aria-pressed'), 'true')
+  await assertUnavailable('Scale')
+  await selectTool('Rotate')
+  const priorLightTarget = await read('Target', light), previousLightAim = aim(lightEye, priorLightTarget)
+  await viewport.getByRole('button', { name: 'rotate Y axis', exact: true }).press('ArrowRight')
+  const movedLightTarget = await waitForChange('Target', priorLightTarget, undefined, light), nextLightAim = aim(lightEye, movedLightTarget)
+  assert.deepEqual(await read('Position', light), lightEye)
+  assert.ok(Math.abs(Math.hypot(...nextLightAim) - Math.hypot(...previousLightAim)) < .001)
+  assert.ok(rotatedAim(previousLightAim, 'Y').every((coordinate, index) => Math.abs(coordinate - nextLightAim[index]) < .001))
   await chooseView('Perspective')
 }
 
@@ -1168,9 +1277,6 @@ async function exerciseModes(application, page, profile, screenshot) {
   await page.getByRole('button', { name: 'Add 3D object' }).click()
   await page.getByRole('button', { name: 'Add camera', exact: true }).click()
   await page.getByRole('button', { name: /^perspective$/i }).click()
-  await firstViewport.getByRole('button', { name: 'Add 3D object' }).click()
-  await page.getByRole('button', { name: 'Add light', exact: true }).click()
-  await page.getByRole('button', { name: /^point$/i }).click()
   await resizeWindow(application, page, 1440, 900)
   await exerciseSceneCameraLights(page, firstViewport, screenshot)
   await page.getByRole('treeitem', { name: 'Box', exact: true }).click()
@@ -3991,6 +4097,89 @@ async function openUvVerificationPatch(application, page, profile, name, nodeNam
     return { path, glb, bytes, primitive, stream: glbUvDrawStream(bytes, glb, primitive, 0) }
   }
   return { mode, go, pickPatch, exportPatch }
+}
+
+/** A displaced source keeps its authored placement and gives UV panes an
+ * independent centered orbit and bidirectionally linked area selection. */
+async function exerciseUvInspectionViewport(page, output) {
+  await page.getByRole('navigation', { name: 'Editor mode' }).getByRole('button', { name: '3D Modeling', exact: true }).click()
+  await createNamedScene(page, 'UV inspection viewport')
+  const workspace = page.getByRole('navigation', { name: '3D workspace · Beta' })
+  const viewport = page.getByRole('region', { name: '3D viewport 1', exact: true })
+  const canvas = viewport.locator('canvas[aria-label="3D model view"]')
+  await viewport.getByRole('button', { name: 'Add 3D object' }).click()
+  await page.getByRole('button', { name: 'Add camera', exact: true }).click()
+  await page.getByRole('button', { name: /^perspective$/i }).click()
+  await chooseCommand(page, 'Create', 'Box')
+  await finishNumericPrimitive(page)
+  const position = page.getByRole('region', { name: 'Primitive properties', exact: true }).getByRole('textbox', { name: /^position X / })
+  await enterNumber(position, 425)
+  const cameras = viewport.getByRole('button', { name: 'Scene cameras', exact: true })
+  const cameraMenu = viewport.getByRole('region', { name: '3D scene cameras', exact: true })
+  await cameras.click()
+  await cameraMenu.getByRole('button', { name: 'Camera 1', exact: true }).waitFor()
+  await page.keyboard.press('Escape')
+  await openModelWorkspace(workspace, 'UV Layout')
+  await cameras.waitFor({ state: 'hidden' })
+
+  const camera = async () => {
+    const value = await page.waitForFunction(() => {
+      const key = Object.keys(localStorage).find(name => name.startsWith('chorono.modelViewport.v1.') && name.endsWith(',"uv"]'))
+      const camera = key && JSON.parse(localStorage.getItem(key)).panes[0].camera
+      return camera && Math.abs(camera.targetX - 4.25) < 1e-6 && camera
+    })
+    try { return await value.jsonValue() } finally { await value.dispose() }
+  }
+  const start = await camera()
+  const drag = async (x, y, nextX, nextY, onDrag) => {
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    try {
+      await page.mouse.move(nextX, nextY, { steps: 6 })
+      await onDrag?.()
+    } finally { await page.mouse.up() }
+  }
+  const nav = viewport.getByRole('group', { name: 'Camera navigation', exact: true })
+  const orbit = nav.getByRole('button', { name: 'Orbit', exact: true })
+  const { x, y, width, height } = await canvas.boundingBox()
+  await orbit.click()
+  await drag(x + width * .4, y + height * .6, x + width * .48, y + height * .62)
+  await page.waitForFunction(yaw => Object.keys(localStorage).some(name => name.startsWith('chorono.modelViewport.v1.') && name.endsWith(',"uv"]') &&
+    JSON.parse(localStorage.getItem(name)).panes[0].camera.yaw !== yaw), start.yaw)
+  const end = await camera()
+  assert.deepEqual([end.targetX, end.targetY, end.targetZ], [start.targetX, start.targetY, start.targetZ])
+  await orbit.click()
+
+  const atlas = page.getByRole('region', { name: 'UV layout', exact: true })
+  const atlasTools = atlas.getByRole('toolbar', { name: 'UV Layout tools', exact: true })
+  await atlasTools.getByRole('button', { name: 'Box select UV', exact: true }).click()
+  const outlines = atlas.getByRole('img', { name: 'Source UV outlines', exact: true })
+  const stage = await outlines.locator('..').boundingBox()
+  await drag(stage.x + 8, stage.y + 8, stage.x + stage.width - 8, stage.y + stage.height - 8,
+    () => atlas.locator('[data-uv-selection-region="box"]').waitFor({ timeout: 4000 }))
+  const atlasElement = await atlas.elementHandle()
+  await page.waitForFunction(el => el.getAttribute('data-uv-selection')?.trim().split(/\s+/).length === 6, atlasElement)
+  const overlay = viewport.getByLabel('UV viewport selection', { exact: true })
+  assert.equal(await overlay.getAttribute('data-uv-selection'), await atlas.getAttribute('data-uv-selection'))
+
+  const regions = viewport.getByRole('group', { name: '3D selection region', exact: true })
+  await regions.getByRole('button', { name: 'Square', exact: true }).click()
+  await drag(x + width * .08, y + height * .16, x + width * .82, y + height * .86)
+  await page.waitForFunction(el => {
+    const count = el.getAttribute('data-uv-selection')?.trim().split(/\s+/).filter(Boolean).length
+    return count > 1 && count < 6
+  }, atlasElement)
+  await atlasElement.dispose()
+  const faces = await selectedUvComponents(page)
+  assert.ok(faces.length > 1 && faces.length < 6, `Expected several front-facing box faces, got ${faces.join(' ')}`)
+  assert.equal(await overlay.getAttribute('data-uv-selection'), faces.join(' '))
+  if (output) await page.screenshot({ path: join(output, '3d-uv-inspection-viewport.png'), animations: 'disabled' })
+  await openModelWorkspace(workspace, 'Modeling')
+  assert.equal(Number(await position.inputValue()), 425)
+  await cameras.click()
+  await cameraMenu.getByRole('button', { name: 'Camera 1', exact: true }).waitFor()
+  await page.keyboard.press('Escape')
+  console.log('UVW Map: displaced model auto-frame and orbit, camera isolation, and linked area selection verified.')
 }
 
 /** Set one authored UV point using the numeric coordinate inspector. */
@@ -7951,6 +8140,24 @@ async function smoke() {
       await saveProject(application, page, original)
       await exerciseUvTransforms(application, page, profile, screenshot, original)
       await exerciseUvProjectionFrames(application, page, profile, screenshot)
+      return
+    }
+    if (process.argv.includes('--uvw-inspection')) {
+      await exerciseUvInspectionViewport(page, process.argv.includes('--screenshot') ? desktopOutput : undefined)
+      return
+    }
+    if (process.argv.includes('--scene-camera')) {
+      await resizeWindow(application, page, 1440, 900)
+      await page.getByRole('navigation', { name: 'Editor mode', exact: true }).getByRole('button', { name: '3D Modeling', exact: true }).click()
+      await createNamedScene(page, 'Camera and light pivot acceptance')
+      await chooseCommand(page, 'Create', 'Box')
+      await finishNumericPrimitive(page)
+      const viewport = page.getByRole('region', { name: '3D viewport 1', exact: true })
+      await viewport.getByRole('button', { name: 'Add 3D object', exact: true }).click()
+      await page.getByRole('button', { name: 'Add camera', exact: true }).click()
+      await page.getByRole('button', { name: /^perspective$/i }).click()
+      await exerciseSceneCameraLights(page, viewport, process.argv.includes('--screenshot'))
+      console.log('Camera and light axis moves, aim pivots, rotation, Undo/Redo, and Area coverage verified.')
       return
     }
     if (process.argv.includes('--material-graph')) {

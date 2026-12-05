@@ -1,4 +1,4 @@
-import type { ModelGizmo } from '../inspection/types'
+import type { ModelGizmo } from './types'
 
 type ScreenPoint = ModelGizmo['origin']
 

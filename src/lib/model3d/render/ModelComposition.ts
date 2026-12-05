@@ -7,7 +7,7 @@ import { projectNativeSkeleton } from '../inspection/projectNativeSkeleton'
 import { nativeSkinRecord } from '../modeling/organic/nativeRigState'
 import type { NativeSkinSource } from '../modeling/organic/nativeSkinSource'
 import { inspectModelTextureOutput } from './inspectModelTextureOutput'
-import { projectModelGizmoAxes } from './projectModelGizmo'
+import { projectModelGizmoAxes } from '../inspection/projectModelGizmo'
 import { ModelParticleView } from '../simulation/ModelParticleView'
 import { importedUvChannels } from '../uv/importedUvChannels'
 import { DEFAULT_PRIMITIVE_UV_ID } from '../uv/primitiveUvChannels'
@@ -96,6 +96,8 @@ export class ModelComposition {
   configure(data: Model3DData, width: number, height: number, lookup?: ModelResourceLookup, inspection?: ModelInspection, requireTextureImages = lookup?.requireTextureImages, sampling: ModelTextureSampling = 'atlas', bakedFrame?: BakedCharacterFrame): void {
     this.particles.configure(lookup?.simulationFrames)
     const editView = inspection?.display === 'realtime' ? undefined : inspection
+    const isolation = inspection?.isolated
+    this.particles.root.visible = !isolation
     const shadows = sceneShadowsEnabled(data, !!editView)
     const stacks = modelTextureStackContext(data.textureSets?.sets, lookup?.imageForAsset, requireTextureImages, sampling)
     const entries = data.content ? Object.entries(data.content.instances) : [['primary', undefined] as const]
@@ -120,20 +122,20 @@ export class ModelComposition {
       } else working.rigGuides = working.pose.sample(instance, data.content?.explode ?? 0, !!editView, id, stacks, editView?.rigPreview,
         editView?.importedRig?.rest && editView.importedRig.target.instanceId === id ? editView.importedRig.target : undefined,
         editView?.uvTexturePreview)
-      working.pose.setInspectionIsolation(editView?.isolated && new Set(editView.isolated.filter(s => s.instanceId === id).map(s => s.nodeId)))
+      working.pose.setInspectionIsolation(isolation && new Set(isolation.filter(s => s.instanceId === id).map(s => s.nodeId)))
       working.pose.setShadows(shadows)
     }
     const nativeObject = data.modeling?.objects.find(object => object.id === editView?.nativeRigObjectId)
     const nativeSource = nativeSkinRecord(nativeObject)?.settings.source
     this.nativeRig = nativeSource && nativeObject ? { objectId: nativeObject.id, source: nativeSource } : undefined
-    this.shapes.configure(data.shapes, !!editView, editView?.isolated && new Set(editView.isolated.filter(s => s.instanceId === SHAPE_SELECTION_INSTANCE).map(s => s.nodeId)))
+    this.shapes.configure(data.shapes, !!editView, isolation && new Set(isolation.filter(s => s.instanceId === SHAPE_SELECTION_INSTANCE).map(s => s.nodeId)))
     this.primitives.configure(data.modeling, shadows, !!editView, stacks, editView?.uvTexturePreview)
-    this.primitives.setInspectionIsolation(editView?.isolated && new Set(editView.isolated.filter(s => s.instanceId === PRIMITIVE_SELECTION_INSTANCE).map(s => s.nodeId)))
+    this.primitives.setInspectionIsolation(isolation && new Set(isolation.filter(s => s.instanceId === PRIMITIVE_SELECTION_INSTANCE).map(s => s.nodeId)))
     const selected = editView?.selections ?? (editView?.selection ? [editView.selection] : [])
     this.sceneObjects.configure(data.sceneObjects?.objects ?? [], editView && {
       outputAspect: editView.outputAspect ?? width / height, viewedId: editView.viewedSceneObjectId,
       selected: new Set(selected.filter(s => s.instanceId === SCENE_OBJECT_SELECTION_INSTANCE).map(s => s.nodeId)),
-      isolated: editView.isolated && new Set(editView.isolated.filter(s => s.instanceId === SCENE_OBJECT_SELECTION_INSTANCE).map(s => s.nodeId)),
+      isolated: isolation && new Set(isolation.filter(s => s.instanceId === SCENE_OBJECT_SELECTION_INSTANCE).map(s => s.nodeId)),
     })
     const c = inspection?.camera ?? modelBoxCamera(data)
     this.camera = c.projection === 'orthographic' ? this.orthographic : this.perspective
@@ -685,6 +687,9 @@ export class ModelComposition {
   frame() {
     const node = this.selected(); refreshSkinBounds(node ?? this.placement)
     const bounds = new Box3().setFromObject(node ?? this.placement)
+    const selected = this.currentInspection?.selection
+    const aim = selected?.instanceId === SCENE_OBJECT_SELECTION_INSTANCE ? this.sceneObjects.frameTarget(selected.nodeId) : undefined
+    if (aim) bounds.expandByPoint(new Vector3(aim.x, aim.y, aim.z))
     if (bounds.isEmpty()) return this.primary.root.userData.choronoEmptyScene === true
       ? { target: { x: 0, y: 0, z: 0 }, distance: 3.5, orthoHeight: 2.8 } : null
     const target = bounds.getCenter(new Vector3()), radius = Math.max(.01, bounds.getSize(new Vector3()).length() / 2)

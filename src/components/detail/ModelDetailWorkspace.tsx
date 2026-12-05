@@ -250,6 +250,10 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
   const [focused, setFocused] = useState(false)
   const [worldMeasurement, setWorldMeasurement] = useState<{ source: Model3DData; key: string; value: ModelWorldMeasurement | null } | null>(null)
   const selection = selected.primaryId ? modelSelectionFromKey(selected.primaryId) : undefined
+  const [lightToFrame, setLightToFrame] = useState<string>()
+  useEffect(() => {
+    if (lightToFrame && selection?.nodeId !== lightToFrame) setLightToFrame(undefined)
+  }, [lightToFrame, selection?.nodeId])
   const selections = useMemo(() => Array.from(selected.selectedIds, modelSelectionFromKey), [selected.selectedIds])
   const isolated = useMemo(() => isolatedKeys?.map(modelSelectionFromKey), [isolatedKeys])
   const isolatedKeySet = useMemo(() => isolatedKeys && new Set(isolatedKeys), [isolatedKeys])
@@ -432,6 +436,13 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
   const importedMeshes = uvNodeId ? selectedResource?.inventory?.uvMeshes?.[uvNodeId] : undefined
   const importedMesh = importedMeshes?.find(mesh => mesh.id === uvLocal?.meshId)
     ?? importedMeshes?.find(mesh => mesh.uvSets.length > 0) ?? importedMeshes?.[0]
+  // UV inspection follows the active model even with no active UV component.
+  // Keep the authoring view's manual isolation and source visibility separate.
+  const uvViewportInstanceId = uvwWorkspace && (selectedNativeMesh || selectedShape || selectedNode?.kind === 'Mesh' || importedMesh)
+    ? selection?.instanceId : undefined
+  const uvViewportNodeId = uvViewportInstanceId ? selection?.nodeId : undefined
+  const uvViewportIsolation = useMemo<readonly ModelSelection[]>(() => uvViewportInstanceId && uvViewportNodeId
+    ? [{ instanceId: uvViewportInstanceId, nodeId: uvViewportNodeId }] : [], [uvViewportInstanceId, uvViewportNodeId])
   const importedSourceUv = uvNodeId && importedMesh ? instance?.meshUvs?.[uvNodeId]?.[importedMesh.id] : undefined
   const importedUv = useMemo(() => uvNodeId && importedMesh ? selectedResource?.readUvMesh?.(uvNodeId, importedMesh, importedSourceUv) : undefined,
     [selectedResource, uvNodeId, importedMesh, importedSourceUv])
@@ -1974,7 +1985,10 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     </section> : <div className="flex h-full min-h-0 min-w-0 flex-col">
       <div className="min-h-0 min-w-0 flex-1"><ModelViewportLayout key={viewportStorageKey}
       storageKey={viewportStorageKey} initialCamera={initialCamera} memory={viewportMemory.current} onActiveCamera={rememberActiveTextureViewport}>
-      {(pane, onPaneChange, controls, index) => <ModelViewport desktop={desktop} toolsHost={toolsHost} model={model} resource={primary} lookup={lookup} selection={selection} selections={selections} isolated={isolated}
+      {(pane, onPaneChange, controls, index) => <ModelViewport desktop={desktop} toolsHost={toolsHost} model={model} resource={primary} lookup={lookup}
+        selection={uvwWorkspace ? uvViewportIsolation[0] : selection}
+        selections={uvwWorkspace ? uvViewportIsolation : selections} isolated={uvwWorkspace ? uvViewportIsolation : isolated}
+        lightFrameRequest={workspace === 'modeling' && lightToFrame ? { id: lightToFrame, complete: () => setLightToFrame(undefined) } : undefined}
         desktopSceneTools={{ label: 'Scene', items: [
           editorMenuAction('Scene Explorer', () => openPanel(workspace, 'explorer'), menuBlocked),
           editorMenuAction('Object Properties', () => { openPanel('modeling', 'properties'); setPropertiesTab('object') }, menuBlocked || !selection),
@@ -2032,7 +2046,10 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
           const light = withSceneLightType({ id, name: `${lightType[0].toUpperCase()}${lightType.slice(1)} Light`, kind: 'light',
             position: { x: camera.targetX + 3, y: camera.targetY + 5, z: camera.targetZ + 4 },
             target: { x: camera.targetX, y: camera.targetY, z: camera.targetZ }, color: '#ffffff', intensity: 3, shadows: false }, lightType)
-          change(addSceneObject(data, light)); select({ instanceId: SCENE_OBJECT_SELECTION_INSTANCE, nodeId: id }); setWorkspace('modeling')
+          change(addSceneObject(data, light))
+          select({ instanceId: SCENE_OBJECT_SELECTION_INSTANCE, nodeId: id })
+          setLightToFrame(id)
+          setWorkspace('modeling')
         }}
         onCreationActive={active => setCreationOwner(current => active ? index : current === index ? undefined : current)}
         onCreated={target => { selectCreatedObjects([target.nodeId]); setWorkspace('modeling') }}

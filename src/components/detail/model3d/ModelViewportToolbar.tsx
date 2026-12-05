@@ -17,7 +17,7 @@ export type ModelViewportMenu = 'add' | 'settings' | 'cameras'
 export function ModelViewportToolbar({ menu, onMenu, edge, tool, tools, onTool, selectionControls, add, settings, cameras, desktopCommands, modelingTools, createSections, viewSections, onFrame, onViewKey }: {
   menu: ModelViewportMenu | null; onMenu(menu: ModelViewportMenu | null): void
   edge: ViewportToolbarEdge; tool: ModelViewportTool; onTool(tool: ModelViewportTool): void; selectionControls?: ReactNode
-  add: ReactNode; settings: ReactNode; cameras: ReactNode; desktopCommands: boolean; tools: typeof MODEL_VIEWPORT_TOOLS
+  add: ReactNode; settings: ReactNode; cameras?: ReactNode; desktopCommands: boolean; tools: typeof MODEL_VIEWPORT_TOOLS
   onViewKey(event: ReactKeyboardEvent): boolean
   modelingTools?: readonly ToolbarMenuSection[]; createSections: readonly ToolbarMenuSection[]; viewSections: readonly ToolbarMenuSection[]; onFrame?(): void
 }) {
@@ -58,18 +58,18 @@ export function ModelViewportToolbar({ menu, onMenu, edge, tool, tools, onTool, 
           <path d="M16 13v6m-3-3h6" stroke="#67e8f9" strokeWidth="1.8" />
         </svg>
       </button>
-      <button type="button" ref={cameraTrigger} className={styles.trigger} aria-label="Scene cameras" aria-keyshortcuts="C"
+      {cameras && <button type="button" ref={cameraTrigger} className={styles.trigger} aria-label="Scene cameras" aria-keyshortcuts="C"
         title="Scene cameras · C" aria-expanded={menu === 'cameras'} aria-controls={menu === 'cameras' ? id : undefined}
         onClick={() => onMenu(menu === 'cameras' ? null : 'cameras')}>
         <svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round">
           <path d="M2.5 5.5h10v9h-10zM12.5 8l5-2.5v9l-5-2.5" />
         </svg>
-      </button>
+      </button>}
       <ModelViewportTools tool={tool} tools={tools} onChange={onTool} vertical={vertical} onFrame={onFrame}>
         {selectionControls}
       </ModelViewportTools>
     </div>
-    {menu && <section className={styles.popup} id={id} ref={panel} data-popup={menu} aria-label={menu === 'add' ? 'Add 3D object' : menu === 'cameras' ? '3D scene cameras' : '3D viewport settings'}>
+    {menu && (menu !== 'cameras' || cameras) && <section className={styles.popup} id={id} ref={panel} data-popup={menu} aria-label={menu === 'add' ? 'Add 3D object' : menu === 'cameras' ? '3D scene cameras' : '3D viewport settings'}>
       {menu === 'add' ? add : menu === 'cameras' ? cameras : settings}
     </section>}
     {desktopCommands && <>
@@ -80,7 +80,7 @@ export function ModelViewportToolbar({ menu, onMenu, edge, tool, tools, onTool, 
         editorMenuAction('Viewport settings…', () => onMenu('settings')),
       ] }]} />
       <DesktopMenuSlot name="Views" sections={[...viewSections, { label: 'Viewport Setup', items: [
-        { ...editorMenuAction('Scene Cameras…', () => onMenu('cameras')), shortcut: 'C' },
+        ...(cameras ? [{ ...editorMenuAction('Scene Cameras…', () => onMenu('cameras')), shortcut: 'C' }] : []),
         editorMenuAction('Viewport settings…', () => onMenu('settings')),
       ] }]} />
     </>}

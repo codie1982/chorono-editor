@@ -173,6 +173,14 @@ düğmesi tek tıklamayla seçimi kadraja alır.
 Paketli 3D test görünüm küpü ve araç çubuğundaki klavye odağını,
 her iki Z/Shift basış sırasını ve üç kamera düğmesiyle sürüklemeyi doğruladı.
 
+Modeling’de seçili hedefli kameranın ve ışığın gövdesi ile hedefi ayrı
+tutamaçlardır. Gövde X/Y/Z boyunca taşınır ve kendi konumu etrafında hedefiyle
+birlikte döner. Hedef X/Y/Z boyunca taşınır. Frame Selection iki noktayı
+birlikte kadraja alır. Point Light’ın hedefi ışık görünümünü yönlendirir.
+Viewport hareketleri mevcut Position, Target ve kamera Roll alanlarına yazılır.
+Kamera alanları mevcut klip kanallarını kullanır. Işık hedefi proje kaynağında
+saklanır. UV seçim bölgesi ile gövde ve hedef tutamacının seçimi editör durumudur.
+
 Aynı pakette sekiz yerel nesne için fareyle oluşturma, tabanda W/L veya R,
 ikinci aşamada H veya R₂, onay sonrası kılavuzun kapanması, Undo/Redo ve
 kaydedilen projenin yeniden açılması doğrulandı. Kılavuzun yerel metre

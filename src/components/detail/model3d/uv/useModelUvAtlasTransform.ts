@@ -8,7 +8,7 @@ import { resolveUvTransformPivot, uvAffineDrag, type UvDragAxis } from '@/lib/mo
 import type { UvTransformOperation } from '@/lib/model3d/uv/transform/planUvTransform'
 import { resolveUvTransformSelection, type UvTransformScope } from '@/lib/model3d/uv/transform/uvTransformSelection'
 import { PointerGestureSession, type PointerGestureSample } from '@/components/canvas/interactions/PointerGestureSession'
-import type { UvAtlasTool } from './ModelUvAtlasToolbar'
+import { isUvAtlasTransformTool, type UvAtlasTool } from './ModelUvAtlasToolbar'
 import { pointInUvAtlas } from './uvAtlasCoordinates'
 
 export interface UvAtlasTransformOwner {
@@ -41,7 +41,7 @@ export function useModelUvAtlasTransform({ tool, owner, root, topology, origin, 
   const begin = (event: PointerEvent<SVGElement>, selection: UvTransformScope, axis: UvDragAxis = 'both') => {
     const element = root.current
     const host = element?.ownerDocument.defaultView, transform = element?.getScreenCTM()
-    if (tool === 'select' || tool === 'box' || !element || !host || !transform || !owner || !topology ||
+    if (!isUvAtlasTransformTool(tool) || !element || !host || !transform || !owner || !topology ||
       gesture.current || !selection.ids.length || event.button !== 0) return
     const inverse = transform.inverse()
     const point = (sample: Pick<PointerGestureSample, 'clientX' | 'clientY'>): UvPoint => {
@@ -84,7 +84,7 @@ export function useModelUvAtlasTransform({ tool, owner, root, topology, origin, 
 
   /** Give a focused handle a discrete, undoable step in the current tile. */
   const nudge = (selection: UvTransformScope, axis: UvDragAxis, dx: number, dy: number, large: boolean) => {
-    if (tool === 'select' || tool === 'box' || !owner || !topology || gesture.current) return
+    if (!isUvAtlasTransformTool(tool) || !owner || !topology || gesture.current) return
     let points: readonly UvPoint[]
     try { points = resolveUvTransformSelection(topology, selection).points.map(vertex => vertex.point) }
     catch { return }

@@ -18,6 +18,8 @@ const uvIcons = {
   apply: 'm4 10 4 4 8-8',
   cancel: 'm5 5 10 10M15 5 5 15',
   marquee: 'M3 8V3h5m4 0h5v5m0 4v5h-5m-4 0H3v-5',
+  circleMarquee: 'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0Z',
+  lasso: 'M6 14c-3-1-4-5-1-8 3-4 10-4 12 0 3 5-3 9-8 7m-1 0c-6 2-3 6 0 4 2-2 1-4 0-4Z',
   eye: 'M2 10s3-5 8-5 8 5 8 5-3 5-8 5-8-5-8-5Zm10 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z',
 } as const
 
@@ -32,7 +34,7 @@ export function ModelUvAction({ icon, shortcut, hint, ...button }: Omit<Componen
   const glyph = icon === 'move' || icon === 'rotate' || icon === 'scale' || icon === 'select' ? <ModelToolIcon kind={icon} />
     : icon in uvIcons ? <svg width="17" height="17" viewBox="0 0 20 20" fill={icon === 'face' ? 'currentColor' : 'none'}
       stroke="currentColor" strokeWidth={icon === 'edge' || icon === 'point' ? 2 : 1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d={uvIcons[icon as keyof typeof uvIcons]} />
+      <path d={uvIcons[icon as keyof typeof uvIcons]} strokeDasharray={icon === 'circleMarquee' ? '2 2' : undefined} />
       {icon === 'point' && <circle cx="10" cy="4" r="2.5" fill="currentColor" />}
     </svg> : <WelcomeIcon name={icon as ComponentProps<typeof WelcomeIcon>['name']} size={17} />
   const id = shortcut && uvAtlasShortcutId(shortcut)

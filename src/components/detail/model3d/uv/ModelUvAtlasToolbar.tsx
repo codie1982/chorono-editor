@@ -1,11 +1,17 @@
 'use client'
 
 import type { UvComponentMode } from '@/lib/model3d/uv/uvTopology'
+import type { SelectionRegionStyle } from '@/lib/selection/selectionGesture'
 import { ModelUvAction } from './ModelUvAction'
 import type { ModelUvAtlasActions } from './useModelUvAtlasActions'
 import styles from './ModelUvAtlasToolbar.module.css'
 
-export type UvAtlasTool = 'select' | 'box' | 'move' | 'rotate' | 'scale'
+export type UvAtlasTool = 'select' | Exclude<SelectionRegionStyle, 'paint'> | 'move' | 'rotate' | 'scale'
+
+/** Only these tools can give a component or its handles transform ownership. */
+export function isUvAtlasTransformTool(tool: UvAtlasTool): tool is 'move' | 'rotate' | 'scale' {
+  return tool === 'move' || tool === 'rotate' || tool === 'scale'
+}
 
 const components = [
   { mode: 'point', label: 'Vertex', icon: 'point', hint: 'Select individual UV vertices.' },
@@ -15,8 +21,10 @@ const components = [
 ] as const
 
 const tools = [
-  { id: 'select', label: 'Select UVs', icon: 'select', hint: 'Pick a UV component.' },
-  { id: 'box', label: 'Box select UV', icon: 'marquee', hint: 'Drag a rectangle around UV components.' },
+  { id: 'select', label: 'Select UVs', icon: 'select', hint: 'Click a UV component or drag a box. Shift or Command adds; Alt removes.' },
+  { id: 'box', label: 'Box select UV', icon: 'marquee', hint: 'Drag a rectangle to select the UV components it touches.' },
+  { id: 'circle', label: 'Circle select UV', icon: 'circleMarquee', hint: 'Drag from the center of a circular UV selection.' },
+  { id: 'lasso', label: 'Lasso select UV', icon: 'lasso', hint: 'Draw a freehand selection around UV components.' },
   { id: 'move', label: 'Move UVs', icon: 'move', hint: 'Drag selected UV components to a new position.' },
   { id: 'rotate', label: 'Rotate UVs', icon: 'rotate', hint: 'Drag around the center of the UV selection.' },
   { id: 'scale', label: 'Scale UVs', icon: 'scale', hint: 'Drag a handle to resize the selected UV components.' },
@@ -43,7 +51,7 @@ export function ModelUvAtlasToolbar({ mode, onMode, tool, onTool, actions, live,
         aria-pressed={mode === value} disabled={disabled || !canSelect} onClick={() => onMode(value)} />)}
     </div>
     <div role="group" aria-label="UV transform tools" className={styles.group}>
-      {tools.map(({ id, label, icon, hint }) => <ModelUvAction key={id} shortcut={id} label={label} icon={icon} hint={hint}
+      {tools.map(({ id, label, icon, hint }) => <ModelUvAction key={id} shortcut={id === 'circle' || id === 'lasso' ? undefined : id} label={label} icon={icon} hint={hint}
         aria-pressed={tool === id} disabled={disabled || !canSelect || !mode} onClick={() => onTool(tool === id ? 'select' : id)} />)}
       <ModelUvAction label="Clear UV selection" shortcut="clear" icon="clearSelection" hint="Deselect components in the linked UV views."
         disabled={disabled || !canClear} onClick={onClear} />

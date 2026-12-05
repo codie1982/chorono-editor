@@ -3,6 +3,7 @@ import { cameraScreenAxes } from '../inspection/cameraNavigation'
 import { viewFromSceneLight } from '../inspection/sceneLightView'
 import type { ModelViewCamera } from '../inspection/types'
 import { MODEL_SPOT_HALF_ANGLE, viewFromCamera, type ModelSceneObject } from '../source/modelSceneObjects'
+import { effectiveSceneLightTarget } from '../source/modelLightAim'
 
 type GuidePoint = readonly [number, number, number]
 const origin = [0, 0, 0] as const
@@ -11,7 +12,7 @@ const lightFallback: ModelViewCamera = { yaw: 0, pitch: 0, distance: 1, targetX:
 /** Build owned, editor-only line vertices in the object's Y-up local frame,
  * looking along -Z. `outputAspect` is output width / height. Perspective and
  * ortho outlines use the actual aperture. Their drawn depth is limited for
- * visibility, while targeted cameras also show a line to the real point.
+ * visibility, while targeted cameras and lights show their actual aim point.
  * Area coverage flares from the rectangular emitter: each end radius is its
  * half size plus range × tan(half spread). No lighting is evaluated here. */
 export function createSceneGuideGeometry(object: ModelSceneObject, outputAspect: number): BufferGeometry {
@@ -23,7 +24,8 @@ export function createSceneGuideGeometry(object: ModelSceneObject, outputAspect:
     const angle = i * Math.PI / 16
     return pointAt(Math.cos(angle), Math.sin(angle))
   }))
-  const distance = Math.hypot(object.position.x - object.target.x, object.position.y - object.target.y, object.position.z - object.target.z)
+  const aim = object.kind === 'light' ? effectiveSceneLightTarget(object) : object.target
+  const distance = Math.hypot(object.position.x - aim.x, object.position.y - aim.y, object.position.z - aim.z)
 
   if (object.kind === 'camera') {
     const front = rectangle(.16, .11, 0), rear = rectangle(.16, .11, .18)
@@ -47,23 +49,28 @@ export function createSceneGuideGeometry(object: ModelSceneObject, outputAspect:
       line([sign * x, 0, 0], [sign * (x + extension), 0, -range])
       line([0, sign * y, 0], [0, sign * (y + extension), -range])
     }
-    line(origin, [0, 0, -range])
+    line(origin, [0, 0, -Math.max(range, distance)])
   } else if (object.lightType === 'spot') {
     const range = Math.min(3, Math.max(.5, distance)), radius = range * Math.tan(MODEL_SPOT_HALF_ANGLE)
     ring((cos, sin) => [radius * cos, radius * sin, -range])
     for (const sign of [-1, 1]) { line(origin, [sign * radius, 0, -range]); line(origin, [0, sign * radius, -range]) }
-    line(origin, [0, 0, -range])
+    line(origin, [0, 0, -Math.max(range, distance)])
   } else if (object.lightType === 'directional') {
     ring((cos, sin) => [.22 * cos, .22 * sin, 0])
     for (const x of [-.22, 0, .22]) {
       line([x, 0, 0], [x, 0, -1.15])
       line([x - .085, 0, -.94], [x, 0, -1.15]); line([x + .085, 0, -.94], [x, 0, -1.15])
     }
+    if (distance > 1.15) line([0, 0, -1.15], [0, 0, -distance])
   } else {
     const radius = .27
     ring((cos, sin) => [radius * cos, radius * sin, 0])
     ring((cos, sin) => [radius * cos, 0, radius * sin])
     ring((cos, sin) => [0, radius * cos, radius * sin])
+    line(origin, [0, 0, -distance])
+  }
+  if (object.kind === 'light') {
+    line([-.08, 0, -distance], [.08, 0, -distance]); line([0, -.08, -distance], [0, .08, -distance])
   }
   return new BufferGeometry().setAttribute('position', new Float32BufferAttribute(vertices, 3))
 }

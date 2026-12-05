@@ -151,6 +151,14 @@ Nesne oluşturma artı imleciyle gösterilir. 3D paneller sekme çubuğundan vey
 Window menüsünden Electron penceresine çıkarılır. Pencerenin başlığı
 taşınabilir, Dock panel paneli kayıtlı dock konumuna döndürür.
 
+**Işık konumu ve hedefi.** Point, Spot, Directional ve Area ışıklarında
+gövdeyi ve hedefi **Move** ile ayrı ayrı taşıyabilirsin. **Rotate** gövdeyi
+sabit tutup hedefi ışığın çevresinde döndürür. Inspector, **Position** ve
+**Target** koordinatlarını sahnenin görüntü biriminde gösterir. Point ışığın
+hedefi **View from Light** yönünü belirler. Işık her yöne yayılır. Spot ve
+Directional ışıklar hedefe bakar. Area hedefi viewport’taki kapsama alanını
+yönlendirir.
+
 **Bileşen seçimi ve taşıma.** Edge Loop düzenli quad komşuluğundan devam eder;
 Edge Ring quad'ın karşı kenarını izler. Select Parallel Edges son seçili
 kenarın iki yönüne beş derece tolerans uygular. Vertex, Edge, Face, Border ve

@@ -1,6 +1,7 @@
 import type { Model3DData } from '../types'
 import type { ModelViewCamera } from '../inspection/types'
 import { assertAreaLightCoverage, DEFAULT_AREA_COVERAGE, type ModelAreaLightCoverage } from './modelAreaLight'
+import { defaultModelAim, MODEL_SCENE_COORDINATE_LIMIT, modelAimDistance } from './modelAim'
 
 export const SCENE_OBJECT_SELECTION_INSTANCE = '@scene'
 export interface ScenePoint { x: number; y: number; z: number }
@@ -22,6 +23,7 @@ export const MODEL_SPOT_FOV = 120
 export const MODEL_SPOT_HALF_ANGLE = MODEL_SPOT_FOV * Math.PI / 360
 interface SceneLightBase extends SceneObjectBase {
   kind: 'light'
+  /** Point lights use the target for inspection. Directional light profiles use it to aim. */
   position: ScenePoint; target: ScenePoint; color: string; intensity: number; shadows: boolean
 }
 /** Punctual lamps contribute to the final render. Area coverage is editable
@@ -39,8 +41,7 @@ export function withSceneLightType(light: SceneLightBase & { area?: ModelAreaLig
   const { area, ...source } = light
   if (lightType !== 'area') return { ...source, lightType }
   const { position, target } = source
-  const aim = Math.hypot(position.x - target.x, position.y - target.y, position.z - target.z) >= MIN_SCENE_AIM_DISTANCE ? target
-    : { ...position, z: position.z > -999999 ? position.z - 1 : position.z + 1 }
+  const aim = modelAimDistance(position, target) >= MIN_SCENE_AIM_DISTANCE ? target : defaultModelAim(position)
   return { ...source, lightType, target: aim, area: area ?? { ...DEFAULT_AREA_COVERAGE } }
 }
 
@@ -114,18 +115,18 @@ export function assertSceneObjects(scene: ModelSceneObjects): void {
     const numbers = object.kind === 'camera'
       ? [object.position?.x, object.position?.y, object.position?.z, object.target?.x, object.target?.y, object.target?.z, object.roll, object.fov, object.orthoHeight]
       : [object.position?.x, object.position?.y, object.position?.z, object.target?.x, object.target?.y, object.target?.z, object.intensity]
-    if (numbers.some(value => !Number.isFinite(value) || Math.abs(value) > 1e6)) throw new Error('Invalid 3D scene object coordinates.')
+    if (numbers.some(value => !Number.isFinite(value) || Math.abs(value) > MODEL_SCENE_COORDINATE_LIMIT)) throw new Error('Invalid 3D scene object coordinates.')
     if (object.kind === 'camera') {
       if (object.projection !== 'perspective' && object.projection !== 'orthographic' || object.fov < 5 || object.fov > 150
         || object.aim !== undefined && object.aim !== 'free' && object.aim !== 'target'
-        || object.orthoHeight <= 0 || Math.hypot(object.position.x - object.target.x, object.position.y - object.target.y, object.position.z - object.target.z) < MIN_SCENE_AIM_DISTANCE)
+        || object.orthoHeight <= 0 || modelAimDistance(object.position, object.target) < MIN_SCENE_AIM_DISTANCE)
         throw new Error('Invalid 3D scene camera.')
     } else {
       if (!MODEL_LIGHT_TYPES.includes(object.lightType) || !/^#[0-9a-fA-F]{6}$/.test(object.color)
         || object.intensity < 0 || typeof object.shadows !== 'boolean') throw new Error('Invalid 3D scene light.')
       if (object.lightType === 'area') {
         assertAreaLightCoverage(object.area)
-        if (Math.hypot(object.position.x - object.target.x, object.position.y - object.target.y, object.position.z - object.target.z) < MIN_SCENE_AIM_DISTANCE)
+        if (modelAimDistance(object.position, object.target) < MIN_SCENE_AIM_DISTANCE)
           throw new Error('Area Light needs a direction. Its position and target must be at least 0.1 m apart.')
       }
     }

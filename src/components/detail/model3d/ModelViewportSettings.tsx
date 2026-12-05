@@ -43,7 +43,7 @@ export function ModelViewportSettings({ settings, showGrid, gridAvailable, onSho
   safeArea: boolean; onSafeArea(value: boolean): void
   clipNear: number; clipFar: number; onClipNear(value: number): void; onClipFar(value: number): void
   frame: ViewportFrame; onFrame(value: ViewportFrame): void
-  onUseView(): void; onFrameSelection(): void; onSceneCameras(): void; onDisplay(display: ModelViewportDisplay): void
+  onUseView(): void; onFrameSelection(): void; onSceneCameras?(): void; onDisplay(display: ModelViewportDisplay): void
 }) {
   const [open, setOpen] = useState<ReadonlySet<SectionId>>(() => new Set(initialOpen))
   const section = (id: SectionId, title: string, children: ReactNode) => <SettingsSection title={title} expanded={open.has(id)}
@@ -77,7 +77,7 @@ export function ModelViewportSettings({ settings, showGrid, gridAvailable, onSho
           <optgroup label="Inspection presets">
             {(Object.keys(MODEL_VIEW_LABELS) as ModelViewPreset[]).map(key => <option key={key} value={`preset:${key}`}>{MODEL_VIEW_LABELS[key]}</option>)}
           </optgroup>
-          {(['camera', 'light'] as const).map(kind => <optgroup key={kind} label={kind === 'camera' ? 'Scene cameras' : 'Light views'}>
+          {(['camera', 'light'] as const).filter(kind => sources.some(entry => entry.kind === kind)).map(kind => <optgroup key={kind} label={kind === 'camera' ? 'Scene cameras' : 'Light views'}>
             {sources.filter(entry => entry.kind === kind).map(entry => <option key={entry.id} value={`source:${entry.id}`}>{entry.name}</option>)}
           </optgroup>)}
         </select></label>
@@ -86,7 +86,7 @@ export function ModelViewportSettings({ settings, showGrid, gridAvailable, onSho
           <option value="">Scene target</option>
           {AXIS_VIEW_PRESETS.map(key => <option key={key} value={key}>{MODEL_VIEW_LABELS[key]}</option>)}
         </select></label>}
-      <button type="button" className={actionClass} onClick={onSceneCameras}>Scene cameras · C</button>
+      {onSceneCameras && <button type="button" className={actionClass} onClick={onSceneCameras}>Scene cameras · C</button>}
       <button type="button" disabled={disabled} className={actionClass} onClick={onUseView}>Use view for output</button>
       <button type="button" className={actionClass} onClick={onFrameSelection}>Frame selection · Z</button>
     </>)}

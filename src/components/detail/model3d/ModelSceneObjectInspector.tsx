@@ -4,6 +4,7 @@ import { fromModelMeters, modelMeasurement, toModelMeters } from '@/lib/model3d/
 import { MODEL_LIGHT_TYPES, updateSceneObject, viewFromCamera, withSceneLightType, type ModelCameraAim, type ModelLightType, type ModelSceneObject, type ScenePoint } from '@/lib/model3d/source/modelSceneObjects'
 import { orientFreeCamera, positionSceneCamera } from '@/lib/model3d/source/modelCameraAim'
 import { AREA_COVERAGE_LIMITS } from '@/lib/model3d/source/modelAreaLight'
+import { dragLightPosition, dragLightTarget, effectiveSceneLightTarget } from '@/lib/model3d/source/modelLightAim'
 import { ModelNumber } from './ModelNumber'
 
 /** Properties for a selected authored camera or light. Coordinates are world
@@ -12,7 +13,7 @@ export function ModelSceneObjectInspector({ data, object, onChange }: {
   data: Model3DData; object: ModelSceneObject; onChange(next: Model3DData): void
 }) {
   const settings = modelMeasurement(data)
-  const change = (next: ModelSceneObject) => onChange(updateSceneObject(data, object.id, () => next))
+  const change = (next: ModelSceneObject) => { if (next !== object) onChange(updateSceneObject(data, object.id, () => next)) }
   const point = (label: 'Position' | 'Target', value: ScenePoint, onPoint: (point: ScenePoint) => void) => <fieldset className="space-y-1 border-t border-slate-700 pt-2">
     <legend className="font-medium text-slate-200">{label} · {settings.unit}</legend>
     {(['x', 'y', 'z'] as const).map(axis => <ModelNumber key={`${label}-${axis}-${settings.unit}`} label={`${label} ${axis.toUpperCase()}`}
@@ -49,8 +50,9 @@ export function ModelSceneObjectInspector({ data, object, onChange }: {
         onChange={event => change(withSceneLightType(object, event.target.value as ModelLightType))}
         className="w-full rounded border border-slate-600 bg-slate-800 p-1.5 text-slate-100">
         {MODEL_LIGHT_TYPES.map(type => <option key={type} value={type}>{type[0].toUpperCase() + type.slice(1)}</option>)}</select></label>
-      {point('Position', object.position, position => change({ ...object, position }))}
-      {object.lightType !== 'point' && point('Target', object.target, target => change({ ...object, target }))}
+      {point('Position', object.position, position => change(dragLightPosition(object, position)))}
+      {point('Target', effectiveSceneLightTarget(object), target => change(dragLightTarget(object, target)))}
+      {object.lightType === 'point' && <p className="text-[11px] text-slate-400">The target controls View from Light. Point lights emit in every direction.</p>}
       {object.lightType === 'area' ? <fieldset className="space-y-1 border-t border-slate-700 pt-2">
         <legend className="font-medium text-slate-200">Area coverage</legend>
         {(['width', 'height', 'range', 'spread'] as const).map(field => {

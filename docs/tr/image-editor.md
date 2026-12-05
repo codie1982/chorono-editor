@@ -385,6 +385,14 @@ görünürlüğüdür. P ve Shift+P pin ekler ve kaldırır. L Live Unwrap, C Cu
 S Stitch ve Shift+S Weld işlemlerini açar. Araç ipuçları ve Keyboard Shortcuts
 penceresinin UV Layout bölümü aynı kayıtları kullanır.
 
+UV Layout’ta **Select UVs** ile tıklayarak tek bileşen, kutu sürükleyerek
+birden fazla bileşen seçilir. **Circle select UV** ve **Lasso select UV** alan
+seçiminin şeklini değiştirir. Shift veya ⌘ seçime ekler, Alt çıkarır.
+**Sync UV selection** açıkken UV Layout ve 3D Viewport seçimleri birbirini izler.
+UVW Map, etkin modeli ayrı bir görünümde kadraja alır ve orbit merkezini
+modelin sınırlarından hesaplar. 3D Viewport’ta **Square**, **Circle** ve
+**Lasso** etkin UV bileşenini öne bakan yüzlerin üzerinden seçer.
+
 Face, Vertex, Edge ve Island seçimlerinde Move,
 Rotate ve Scale tutamaçları U/V düzleminde görünür. Etkin bileşen modu
 düğmesine tekrar tıklamak seçimi temizler. Sync Selection açıkken 3D yüzey

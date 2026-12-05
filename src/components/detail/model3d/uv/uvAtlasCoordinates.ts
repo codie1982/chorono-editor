@@ -34,6 +34,12 @@ export function atlasY(v: number): number { return 300 - v * UV_ATLAS_TILE_SIZE 
 
 /** Map a client-space pointer to source UVs through the SVG transforms. */
 export function pointInUvAtlas(inverse: DOMMatrix, clientX: number, clientY: number): UvPoint {
-  const point = new DOMPoint(clientX, clientY).matrixTransform(inverse)
+  const point = pointInUvAtlasView(inverse, clientX, clientY)
   return [(point.x - 20) / UV_ATLAS_TILE_SIZE, (300 - point.y) / UV_ATLAS_TILE_SIZE]
+}
+
+/** Convert CSS pixels to SVG viewBox units. The inverse can be a legacy SVG
+ * matrix without DOMMatrix methods in desktop browser engines. */
+export function pointInUvAtlasView(inverse: DOMMatrix, clientX: number, clientY: number): DOMPoint {
+  return new DOMPoint(clientX, clientY).matrixTransform(inverse)
 }

@@ -1,6 +1,7 @@
 import { Vector3 } from 'three'
 import { cameraScreenAxes } from '../inspection/cameraNavigation'
 import { cameraFromView, MIN_SCENE_AIM_DISTANCE, viewFromCamera, type ModelSceneCamera, type ScenePoint } from './modelSceneObjects'
+import { MODEL_SCENE_COORDINATE_LIMIT, modelAimDistance, rotateModelAim } from './modelAim'
 
 /** Move the camera in world metres. A targeted camera keeps its point fixed.
  * A free camera carries its look reference so translation preserves orientation. */
@@ -22,18 +23,19 @@ export function orientFreeCamera(camera: ModelSceneCamera, yaw: number, pitch: n
   } }
 }
 
-/** Rotate a free camera about its own position and a world axis. Rotate both
+/** Rotate an authored camera about its own position and a world axis. Rotate both
  * the aim vector and the screen-up vector, recovering roll about the new aim
  * so turning around the viewing axis still has a visible effect. */
-export function rotateFreeCamera(camera: ModelSceneCamera, axis: keyof ScenePoint, degrees: number): ModelSceneCamera {
-  if (degrees === 0) return camera
+export function rotateSceneCamera(camera: ModelSceneCamera, axis: keyof ScenePoint, degrees: number): ModelSceneCamera {
+  if (degrees === 0 || !Number.isFinite(degrees)) return camera
   const radians = degrees * Math.PI / 180, spin = new Vector3()
   spin[axis] = 1
   const { position, target } = camera
-  const direction = new Vector3(target.x - position.x, target.y - position.y, target.z - position.z).applyAxisAngle(spin, radians)
+  const rotatedTarget = rotateModelAim(position, target, spin, radians, MIN_SCENE_AIM_DISTANCE)
+  if (!validCameraPoint(rotatedTarget) || modelAimDistance(position, rotatedTarget) < MIN_SCENE_AIM_DISTANCE) return camera
+  const next = { ...camera, target: rotatedTarget }
   const oldUp = cameraScreenAxes(viewFromCamera(camera)).up
   const rotatedUp = new Vector3(oldUp.x, oldUp.y, oldUp.z).applyAxisAngle(spin, radians)
-  const next = { ...camera, target: { x: position.x + direction.x, y: position.y + direction.y, z: position.z + direction.z } }
   const { right, up } = cameraScreenAxes({ ...viewFromCamera(next), roll: 0 })
   const alongUp = rotatedUp.x * up.x + rotatedUp.y * up.y + rotatedUp.z * up.z
   const alongRight = rotatedUp.x * right.x + rotatedUp.y * right.y + rotatedUp.z * right.z
@@ -44,7 +46,7 @@ export function rotateFreeCamera(camera: ModelSceneCamera, axis: keyof ScenePoin
  * A rejected pointer sample keeps the original camera and creates no history. */
 export function dragCameraTarget(camera: ModelSceneCamera, point: ScenePoint): ModelSceneCamera {
   const { position } = camera
-  return camera.aim !== 'free' && Math.hypot(point.x - position.x, point.y - position.y, point.z - position.z) >= MIN_SCENE_AIM_DISTANCE
+  return camera.aim !== 'free' && validCameraPoint(point) && modelAimDistance(position, point) >= MIN_SCENE_AIM_DISTANCE
     ? { ...camera, target: point } : camera
 }
 
@@ -52,6 +54,11 @@ export function dragCameraTarget(camera: ModelSceneCamera, point: ScenePoint): M
  * and free-mode translation carries the aim reference with the body. */
 export function dragCameraPosition(camera: ModelSceneCamera, position: ScenePoint): ModelSceneCamera {
   const moved = positionSceneCamera(camera, position)
-  return Math.hypot(position.x - moved.target.x, position.y - moved.target.y, position.z - moved.target.z) >= MIN_SCENE_AIM_DISTANCE
+  return validCameraPoint(position) && validCameraPoint(moved.target) && modelAimDistance(position, moved.target) >= MIN_SCENE_AIM_DISTANCE
     ? moved : camera
+}
+
+/** Keep both points inside the portable scene coordinate bounds. */
+function validCameraPoint(point: ScenePoint): boolean {
+  return [point.x, point.y, point.z].every(coordinate => Math.abs(coordinate) <= MODEL_SCENE_COORDINATE_LIMIT)
 }
