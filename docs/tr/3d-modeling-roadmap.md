@@ -7,12 +7,21 @@ belge ve taslak geçmişini kullanır. [Karakter planı](plans/3d-animation-char
 [Modüler Rig kabul sırası](plans/3d-modular-rig-plan.md)
 
 **5 Aralık 2026 · 3D simülasyon ve partikül kapsamı.**
+İki faz sınırı korunur: v0.6.0 V6-S, 24-node editör, tek yönlü nesne
+etkileşimi, exact partikül konum/event/hit denetimi, sınırlı capture ve
+3D primitive profilidir. İleri 3D aileler ve 48-node programı v0.10.0
+Faz 2 kapsamıdır. [V6-S başlangıç kaydı](plans/v0.6.6-particle-simulation-phase1-plan.md)
+bu sınırın kabul kanıtlarını taşır.
+
 [v0.6.0 Simulation Studio planı](plans/v0.6.0-simulation-studio-build-plan.md), Model bağlamından açılan
-**Simülasyonlar ve Deformasyonlar** çalışma alanını ekler. Seçili model,
+**Simülasyonlar ve Deformasyonlar** çalışma alanını tarif eder. Seçili model,
 scene/kamera/zaman korunur; ilk ana kabul 3D particle emitter/force/collision →
 preview → Bake/Apply → Render/cache playback'tir. Cloth/rope, rigid/prefracture,
 liquid/surface ve bounded gas/volume kendi kapılarında ilerler. Aynı ortak alan
 2D'den de açılır; particle graph yalnız particle bağlamında görünür.
+Bu geniş yapım taslağı, ileri ailelerin v0.6.0'da uygulandığı veya kabul
+edildiği anlamına gelmez. [Belge uzlaştırma kaydı](../acceptance/editor-v060-local-documents-2026-12-05.json)
+eski yerel metinleri ve korunan güncel kayıtları açıklar.
 
 **28 Kasım 2026 · Game3D tüketicisi:** [v0.9.0 Game3D V1](plans/v0.9.0-master-plan.md)
 mesh/material/texture ve destekli clip kaynaklarını mevcut 3D Mode'dan referanslar.

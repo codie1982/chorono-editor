@@ -7,6 +7,11 @@ tüm sahneyi gösterir ve seçili klipte kayıtlı karakter kontrollerini, kamer
 ve ışıkları düzenler. Bu belge özel timeline ve kanal sözleşmesinin sahibidir.
 [Birleşik karakter planı](3d-animation-character-plan.md)
 
+**5 Aralık 2026 belge uzlaştırması.** Yerel kopyadaki eski tek Animation
+alanı önerisi, yukarıdaki güncel kurulum/klip ayrımıyla güncellenmiştir.
+Auto Key, Motion Paths, Dope Sheet ve Curve Editor uygulama kayıtları
+korunur. [Karşılaştırma ve geri alınabilir eski metinler](../../acceptance/editor-v060-local-documents-2026-12-05.json)
+
 **Durum:** ilk uygulama, 16 Kasım 2026. Özel 3D klip, kanal sahipliği,
 Timeline/Dope Sheet/Curve Editor ve aşağıdaki kayıtlı kanallar çalışır. Son
 bölümdeki ileri kabul maddeleri ayrıca izlenir.

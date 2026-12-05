@@ -9,11 +9,20 @@ kapsamına alır. Dar Game önizlemesi [v0.8.0’a](plans/3d-animation-character
 taşındı. AN-F2 üretim araçları ve AN-F3 uzmanlık paketleri sonraki teslimlerdir.
 Bu kayıt uygulama/kabul ilanı değildir.
 
-**5 Aralık 2026 · Simulation Studio v0.6.0 kapsamı.**
+**5 Aralık 2026 · Simülasyon faz sınırı ve Studio taslağı.**
+v0.6.0 V6-S; 24-node editör, tek yönlü nesne etkileşimi, exact partikül
+konum/event/hit denetimi, sınırlı capture ve 3D primitive profilidir.
+İleri 3D aileler ve 48-node programı v0.10.0 Faz 2 kapsamındadır. Ortak
+Ground, yerçekimi/rüzgâr, ip, saç/kıl, Soft Body ve görsel partikül
+çoğaltma bu ileri programın ayrı kabul kapılarını korur.
+
 [Yapım planı](plans/v0.6.0-simulation-studio-build-plan.md) üç 3D Simulation
 ekranını, ortak Bake ve Render’ı, rijit cisim, kırılma, kumaş, sıvı ve gazı
-sahiplenir. İlk kabul mevcut 3D parçacıkla Bake ve Render zinciridir.
-Fizik aileleri kendi düzenleme araçları ve kabul deneyleriyle ilerler.
+tarif eden geniş taslaktır. İlk uçtan uca hedef mevcut 3D parçacıkla Bake
+ve Render zinciridir. Fizik aileleri kendi düzenleme araçları ve kabul
+deneyleriyle ilerler; taslağın dalda bulunması uygulama veya sürüm kabulü
+değildir. [Belge uzlaştırma kaydı](../acceptance/editor-v060-local-documents-2026-12-05.json)
+yerel plan farklarını ve güncel uygulama kayıtlarının korunmasını belgeler.
 
 **28 Kasım 2026 · Game3D V1 eşlemesi:** [v0.9.0](plans/v0.9.0-master-plan.md)
 ortak Game2D altyapısı üzerinde 3D runtime transform/renderer/camera/physics/query
@@ -476,7 +485,8 @@ el kitabındaki test atlası ve gereksinim kimlikleri depo testlerine bağlanır
 [§23, s. 88–89](references/chorono-3d-teknik-el-kitabi-v1.pdf#page=88)
 
 İlk ekran teslimleri mevcut 3D detay kabuğu üzerinde ilerler. Q1'de Modeling
-ve Modifier Stack, Q2'de UV/Material/Texture, Q3'te Sculpt, Q4'te Animation içindeki İskelet/Ağırlık/Poz-Yüz/Hareket, Q5'te Render/Package genişletilir. Her ekran açılış, boş
+ve Modifier Stack, Q2'de UV/Material/Texture, Q3'te Sculpt, Q4'te IK / Rig
+kurulumu ve Animation klipleri, Q5'te Render/Package genişletilir. Her ekran açılış, boş
 seçim, önizleme, hesaplama, iptal, hata ve geri alma durumlarıyla kabul edilir.
 [UI uygulama sözleşmeleri](plans/3d-ui-contracts.md) ·
 [El kitabı §4, s. 11–15](references/chorono-3d-teknik-el-kitabi-v1.pdf#page=11)

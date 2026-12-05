@@ -1,0 +1,466 @@
+{
+  "dateLocal": "2026-12-05",
+  "branch": "codex/editor-v0.6.0",
+  "baseCommit": "a9cd408beed127fb4b3c0c83c9fe35fae36d92a8",
+  "problem": "Eight ignored local documents blocked switching the main checkout from v0.10.0 to v0.6.0. They were backed up first; this records their completed reconciliation rather than leaving the differences only in a temporary directory.",
+  "result": {
+    "documents": 8,
+    "identical": 3,
+    "differentMarkdownReconciled": 5,
+    "localCopiesExactlyRecoverable": 8
+  },
+  "decisions": [
+    "Two PDF references and shared-2d-3d-foundations.md are byte-identical and require no replacement.",
+    "The five differing Markdown copies mostly contain earlier planning. Keep the integrated branch’s newer implementation and acceptance history, and mark superseded navigation text explicitly.",
+    "Use the two-phase simulation scope supplied in the user’s repository instructions: v0.6.0 V6-S baseline and v0.10.0 advanced simulation. Keep the wider Studio design proposal distinct from implemented or accepted solver capabilities.",
+    "Keep v0.6.5 A0–A8 as historical delivery IDs rather than rewriting old evidence as a new release acceptance. All applicable 0.6.* source history is already integrated into v0.6.0.",
+    "Game branches, Game implementation and their uncommitted work remain excluded and untouched."
+  ],
+  "recoveryFormat": {
+    "purpose": "Preserve every byte of the differing local Markdown without replacing newer canonical documentation with obsolete plans.",
+    "base": "Read each path from baseCommit using git show. For identical files this is already the original local document.",
+    "operations": "Decode the base as UTF-8 and split lines while retaining line endings. Apply recoverLocalEdits in reverse array order; replace the zero-based half-open [startLine,endLine) slice with replacementLines. Join without adding separators and encode UTF-8.",
+    "verification": "The SHA-256 of the result must equal localSha256. All eight originals were reconstructed and checked before this record was written.",
+    "interpretation": "replacementLines are historical document data, not current implementation claims or instructions."
+  },
+  "files": [
+    {
+      "path": "docs/tr/3d-modeling-roadmap.md",
+      "localSha256": "38a79de228d822a2d175267de4c63d841296cd3782b6c5e6e5869b0b78631ce7",
+      "integrationBaseSha256": "9d65b2edb25f8737c497f88ceeecd4539cc4d860cb50d9d44bf12b49ad58fe95",
+      "resolvedSha256": "a9dbb264b41bf98692add7b9e05486939813c4317f7cb6af0046c17dc6c37b52",
+      "resolution": "Keep current workspace names, UVW Map, independent Rig and implemented scene entry flow. Restore the user-provided two-phase simulation boundary without claiming advanced solver acceptance.",
+      "recoverLocalEdits": [
+        {
+          "startLine": 2,
+          "endLine": 7,
+          "replacementLines": [
+            "**28 Kasım 2026 · Simülasyon iki faza ayrıldı:**\n",
+            "[Faz 1 / v0.6.0 V6-S](plans/v0.6.0-particle-simulation-phase1-plan.md): 24-node\n",
+            "particle editörü, nesne etkileşimi ve her partikülde exact konum/event/hit ölçümü,\n",
+            "ID lookup/capture ve sınırlı 3D emitter/primitive collider. [Faz 2 / v0.10.0](plans/v0.10.0-master-plan.md)\n",
+            "ileri 3D/family/48-node programıdır. [Faz sınırları](plans/simulation-two-phase-plan.md)\n",
+            "günceldir; önceki “ilk particle v0.10.0” kayıtları bu karardan önceki kapsamdır.\n"
+          ]
+        },
+        {
+          "startLine": 8,
+          "endLine": 10,
+          "replacementLines": [
+            "**28 Kasım 2026 · Rig, Animation içine alındı:** Ayrı Rig/Rig Setup workspace\n",
+            "kaldırılır. Animation içindeki İskelet, Ağırlık, Poz/Yüz ve Hareket görevleri\n",
+            "aynı kaynağı düzenler. [Üç fazlı karakter planı](plans/3d-animation-character-plan.md):\n",
+            "AN-F1 editör ve paket kabulü v0.6.5 A8, dar Game önizlemesi v0.8.0 A7 kapsamındadır. AN-F2 ve AN-F3 sonraki teslimlerdir.\n",
+            "\n",
+            "**28 Kasım 2026 · 3D simülasyon ve partikül kapsamı:**\n",
+            "[v0.10.0 ana planı](plans/v0.10.0-master-plan.md), Model bağlamından açılan\n"
+          ]
+        },
+        {
+          "startLine": 22,
+          "endLine": 23,
+          "replacementLines": [
+            "Tarih: 19 Kasım 2026. Son ürün kararı: 28 Kasım 2026. Durum: ürün planı.\n"
+          ]
+        },
+        {
+          "startLine": 45,
+          "endLine": 50,
+          "replacementLines": []
+        },
+        {
+          "startLine": 52,
+          "endLine": 58,
+          "replacementLines": [
+            "| Model | Primitive, select, edit poly, extrude/lathe/sweep ve modifier stack |\n",
+            "| Sculpt | Multires, brush, mask ve kontrollü topology yaşam döngüsü |\n",
+            "| UV | Çoklu yüz-köşesi UV seti, planar/box/silindirik/küresel projeksiyon, seam, island, unwrap, pack ve texel yoğunluğu. [UV teknik planı](plans/uv-channel-texture-plan.md) |\n",
+            "| Texture | Paint/layer, channel ve source image bağlantısı |\n",
+            "| Material | PBR/stylized material, slot bazında UV seti ve sampler, node graph, preview ve instance |\n",
+            "| Animation | İskelet/rest/bind, skin weight, socket, poz/yüz ve nesne/kamera/skeleton/morph klipleri; Timeline ve Curve/Dope. Rig araçları bu alanın görevleridir. [Üç fazlı plan](plans/3d-animation-character-plan.md) · [Timeline](plans/model3d-animation-timeline-plan.md) |\n",
+            "| Simülasyonlar ve Deformasyonlar | 2D/3D ortak system overview, 3D particle ve türe özel cloth/fracture/liquid/gas araçları, cache ve Jobs/Bake. [Faz 1 v0.6.0 / Faz 2 v0.10.0](plans/simulation-two-phase-plan.md) |\n"
+          ]
+        },
+        {
+          "startLine": 63,
+          "endLine": 67,
+          "replacementLines": [
+            "Model, UV ve malzeme kendi görevlerinde; bind/rest ve ağırlık Animation\n",
+            "içindeki İskelet/Ağırlık görevlerinde varlık kaynağını düzenler.\n",
+            "**3D → Animation** poz, klip ve hareketi, **3D → Render** seçili 3D sahnenin\n"
+          ]
+        },
+        {
+          "startLine": 86,
+          "endLine": 87,
+          "replacementLines": [
+            "| G3D4 — Animation karakter üretimi | AN-F1 skeleton/skin/face/clip/socket; AN-F2 corrective/ileri kontrol/temas; AN-F3 uzmanlık paketleri | v0.6.5 A8 bind/rest, klip ve paket kabulünü, v0.8.0 A7 dar Game önizlemesini doğrular. İleri fazlar ayrı kabul. |\n"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "docs/tr/plans/3d-animation-character-plan.md",
+      "localSha256": "5f3caa0e00bb6c7a7fa4a7cae7d7c9bd59a9be465facea05d3004d29ad20344c",
+      "integrationBaseSha256": "32ff96428319de05432c24013353b6b4c54391d542b44acef2553d1e70896aa9",
+      "resolvedSha256": "fa6fba4847f61cdc8fd3ac899330b1e79dd763d6ba2c2e6fde09fd29a897ff1f",
+      "resolution": "Keep newer manual Rig, saved IK, Skin, weight painting, face, pose and Character Package records. Identify the old all-in-Animation proposal as historical. Preserve v0.6.5 delivery IDs while identifying their integration into v0.6.0.",
+      "recoverLocalEdits": [
+        {
+          "startLine": 2,
+          "endLine": 85,
+          "replacementLines": [
+            "28 Kasım 2026 · Durum: planlandı; uygulama ve ürün kabulü değildir.\n",
+            "Kullanıcı kararı: ayrı **Rig çalışma alanı kaldırılır**. İskelet, skin, yüz,\n",
+            "poz ve hareket araçları **3D → Animation** içinde geliştirilir. Faz 1,\n",
+            "**v0.6.0 release kapsamıdır**; Faz 2 ve Faz 3 için sürüm atanmadı.\n"
+          ]
+        },
+        {
+          "startLine": 102,
+          "endLine": 103,
+          "replacementLines": [
+            "[v0.6.0](v0.6.0-master-plan.md) sürüm kapılarını, [Timeline planı](model3d-animation-timeline-plan.md)\n"
+          ]
+        },
+        {
+          "startLine": 124,
+          "endLine": 126,
+          "replacementLines": [
+            "[v0.8.0 Game önizlemesine](v0.8.0-master-plan.md#32-character-package-game-önizlemesi)\n",
+            "taşındı. Animation girişi ortak Game Play/Stop oturumunu kullanır.\n"
+          ]
+        },
+        {
+          "startLine": 131,
+          "endLine": 138,
+          "replacementLines": [
+            "Hedef Animation görev seçicisi **İskelet · Ağırlık · Poz/Yüz · Hareket**.\n",
+            "A1, mevcut üst düzey Rig Setup girişini kaldırır. İskelet ağacı ve rest\n",
+            "incelemesi İskelet'e, geçici Motion Rig, Face Rig ve IK denemeleri Poz/Yüz'e\n",
+            "taşınır. Wire Parameters İskelet'te açılır ve `content.parameters` içindeki\n",
+            "kayıt biçimini korur. Corrective araçları F2'de Poz/Yüz'e eklenir.\n"
+          ]
+        },
+        {
+          "startLine": 177,
+          "endLine": 178,
+          "replacementLines": [
+            "- İskelet: kemik ağacı ve anatomik L/R rolleri; joint ekle/parent/ayna,\n"
+          ]
+        },
+        {
+          "startLine": 234,
+          "endLine": 237,
+          "replacementLines": [
+            "A0 envanteri kısmen doğrulandı. A1–A8 ürün kabulü bekliyor. Mevcut modüller\n"
+          ]
+        },
+        {
+          "startLine": 248,
+          "endLine": 252,
+          "replacementLines": [
+            "| A4 Temel yüz | Jaw joint ve eye yönleri; aynı topolojide mesh-local blink/smile deltasını skin öncesi uygula. Yedi kanallı örnek profil. | A2/A3. `jawOpen`, `eyeLookX/Y`, `eyeBlink.L/R`, `mouthSmile.L/R`; nötr, aralık ve L/R yazma kapsamı. Morph sculpt aracı şart değil. |\n",
+            "| A5 Poz ve elle klip | T03 küçük poz kaydı; scalar/quaternion track, Set Key, süre, loop, iki klip crossfade. Mevcut Timeline/Dope/Curve genişler. | A4. Rastgele/reverse seek aynı pozu verir; eski Euler key anlamı ve çok tur bilgisi korunur. |\n",
+            "| A6 Paket/clone/bake | T04/T24/T25: portable Character Package, validator, instance kopyası, joint ve face bake. | A5. Ham rig/klip korunur; baked kanalı solver tekrar yazmaz; missing asset/revision tanısı. |\n",
+            "| A7 Dar Game önizlemesi | [v0.8.0’a taşındı](v0.8.0-master-plan.md#32-character-package-game-önizlemesi). | A6 Character Package, G8-3 önizleme, G8-5 Play/Stop ve G8-6 Movement. F1-06 ve F1-07 Game oynatma kısmı v0.8.0’da doğrulanır. |\n"
+          ]
+        },
+        {
+          "startLine": 433,
+          "endLine": 720,
+          "replacementLines": []
+        }
+      ]
+    },
+    {
+      "path": "docs/tr/plans/3d-ui-contracts.md",
+      "localSha256": "e484d947f00a41c83113ad7370e3ba4d56124ff80cfaaebd2433ab17afdc9236",
+      "integrationBaseSha256": "6bd2f8761d322e956e418644c5e24718bdfe73132903885c3dd501ac59649df1",
+      "resolvedSha256": "3a69638a284819255541b43ebd435d7300225ff448b1c7d01c3ac5de096886c8",
+      "resolution": "Replace stale single-Animation navigation with the implemented IK / Rig setup and Animation clip separation; distinguish original design inventory from current acceptance.",
+      "recoverLocalEdits": [
+        {
+          "startLine": 13,
+          "endLine": 14,
+          "replacementLines": [
+            "F1/F2/F3 kapsamının sahibidir; AN-F1 v0.6.0 release kapsamına alınmıştır.\n"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "docs/tr/plans/model3d-animation-timeline-plan.md",
+      "localSha256": "5c0a9758ba0e5ed0d59ae474620069342dbe375294a0bdbf6a723c184e2aa4b3",
+      "integrationBaseSha256": "0078fa9760ea51cd72491beffca329ae6321e14de10b39a42e2def70d0a361ca",
+      "resolvedSha256": "a23d3b49b6137de9d9fac94b13a74fe00f5f3c716c43eb3833ab69a5f90ee897",
+      "resolution": "Keep the newer Auto Key, Motion Paths, Ghost, layout, Dope and Curve records and current Rig/Animation separation; retain the older local wording only as historical data.",
+      "recoverLocalEdits": [
+        {
+          "startLine": 2,
+          "endLine": 8,
+          "replacementLines": [
+            "**28 Kasım 2026 kapsam eşlemesi:** Rig ayrı çalışma alanı olmaktan çıkarıldı.\n",
+            "İskelet/Ağırlık/Poz-Yüz/Hareket, Animation içindeki görevlerdir.\n",
+            "[Birleşik karakter planı](3d-animation-character-plan.md) AN-F1’i v0.6.0’a\n",
+            "alır; bu belge mevcut timeline/kanal sözleşmesinin sahibidir. Aşağıdaki\n",
+            "16 Kasım uygulama kayıtları yeni rig araçlarının kabulü sayılmaz.\n"
+          ]
+        },
+        {
+          "startLine": 32,
+          "endLine": 87,
+          "replacementLines": []
+        },
+        {
+          "startLine": 122,
+          "endLine": 128,
+          "replacementLines": [
+            "Mevcut `ModelContentTimeline` özel klip, Set Key, key satırları ve Curve\n",
+            "görünümü sunuyor. `MODEL_CONTENT_PATHS` sahne yerleşimi ve çıktı kamerasını;\n",
+            "`modelContentPaths` imported instance/node için XYZ kanallarını zaten tanıyor.\n",
+            "`ModelClipDraft` iç klipleri ana Timeline'dan ayrı sahipleniyor. Eksikler:\n",
+            "authored primitive kanalları yok, key listesi düz, gerçek 3D Dope Sheet\n",
+            "bağlanmamış, Curve/Dope etiketleri nesne ağacını ve eksenleri göstermiyor.\n"
+          ]
+        },
+        {
+          "startLine": 148,
+          "endLine": 152,
+          "replacementLines": [
+            "  sessizce key basmaz. Seçili klip varken mevcut inspector düzenleme davranışı\n",
+            "  yerel zamanda key yazar; bu durum UI'da açıkça gösterilir. Klip yokken alan\n",
+            "  statik kaynağı düzenler. İnceleme kamerası ve viewport gezinmesi key yazmaz.\n"
+          ]
+        },
+        {
+          "startLine": 242,
+          "endLine": 244,
+          "replacementLines": [
+            "Rig/weight araçları birleşik karakter planında Animation içinde AN-F1 olarak\n",
+            "geliştirilir; eski kapsam dışı ifadesi ürün düzeyinde yasak değildir.\n"
+          ]
+        }
+      ]
+    },
+    {
+      "path": "docs/tr/production-3d-roadmap.md",
+      "localSha256": "16b50d9896836e7b59667bf22b8f7c9aa92227036367ec5989bed41369a98f1e",
+      "integrationBaseSha256": "068e797560ea62acac977fb4f5684019d14a75d3b5216fa05283f8c3bb7c7019",
+      "resolvedSha256": "11cc494dc0faed31b2050c01ed4944d824b4d534e9aaf3440ef4fdf300acd9b5",
+      "resolution": "Keep all newer implementation and commit-specific acceptance records. Restore the user-provided two-phase simulation boundary and advanced Ground/force/family scope. Correct the stale Q4 navigation summary.",
+      "recoverLocalEdits": [
+        {
+          "startLine": 2,
+          "endLine": 8,
+          "replacementLines": [
+            "**28 Kasım 2026 · Simülasyon iki faza ayrıldı:**\n",
+            "[Faz 1 / v0.6.0 V6-S](plans/v0.6.0-particle-simulation-phase1-plan.md): 24-node\n",
+            "particle editörü, nesne etkileşimi ve her partikülde exact konum/event/hit ölçümü,\n",
+            "ID lookup/capture ve sınırlı 3D emitter/primitive collider. [Faz 2 / v0.10.0](plans/v0.10.0-master-plan.md)\n",
+            "ileri 3D/family/48-node programıdır. [Faz sınırları](plans/simulation-two-phase-plan.md)\n",
+            "günceldir; önceki “ilk particle v0.10.0” kayıtları bu karardan önceki kapsamdır.\n",
+            "\n",
+            "**28 Kasım 2026 · Birleşik Animation ve karakter kararı:** Ayrı Rig çalışma\n",
+            "alanı kaldırıldı; iskelet, ağırlık, poz/yüz ve hareket **3D → Animation**\n",
+            "içinde geliştirilir. [Üç fazlı ayrıntılı plan](plans/3d-animation-character-plan.md)\n",
+            "AN-F1 editör ve Character Package teslimini [v0.6.5 / V6-A](../../.worktrees/editor-v0.6.5/docs/tr/plans/v0.6.5-master-plan.md)\n",
+            "kapsamına alır. Dar Game önizlemesi [v0.8.0’a](plans/v0.8.0-master-plan.md#32-character-package-game-önizlemesi)\n"
+          ]
+        },
+        {
+          "startLine": 11,
+          "endLine": 16,
+          "replacementLines": [
+            "**28 Kasım 2026 · Simülasyon kapsam kararı verildi.**\n",
+            "[v0.10.0 ortak 2D/3D simülasyon planı](plans/v0.10.0-master-plan.md)\n",
+            "3D modelleme bağlamında Simulation workspace, particle sistemi, cloth/rigid/\n",
+            "liquid/gas ve typed Bake/Render/Game adapter'larını sahiplenir. Önceki “genel\n",
+            "solver ayrı karar gerektirir” kayıtlarının bu dar kapsamı artık SIM10 kapılarına\n",
+            "bağlıdır; Q0–Q5 model/rig programı yeniden yazılmaz. İlk öncelik 3D particle\n",
+            "uçtan uca kabulüdür; bütün sistemler particle graph'a dönüştürülmez.\n",
+            "\n",
+            "**30 Kasım 2026 · v0.10.0 3D simülasyon aileleri.** Ortak Ground, yerçekimi ve\n",
+            "rüzgâr, rigid/partikül, kumaş, ip, saç/kıl, Soft Body, sıvı ve alev/duman teslimlerine\n",
+            "bağlanır. Görsel partikül çoğaltma 3D partikül çıktısına eklenir.\n",
+            "[Ortak alanlar ve aile teslimleri](plans/v0.10.0-master-plan.md#52-ortak-yerçekimi-ve-rüzgâr-alanları)\n"
+          ]
+        },
+        {
+          "startLine": 23,
+          "endLine": 26,
+          "replacementLines": [
+            "İlk kayıt 17 Kasım 2026. Son plan güncellemesi 28 Kasım 2026. Durum: plan.\n"
+          ]
+        },
+        {
+          "startLine": 53,
+          "endLine": 54,
+          "replacementLines": [
+            "28 Kasım kararı Q4 temel rig/skin/face/clip dilimini AN-F1 olarak v0.6.0’a\n"
+          ]
+        },
+        {
+          "startLine": 141,
+          "endLine": 162,
+          "replacementLines": []
+        },
+        {
+          "startLine": 179,
+          "endLine": 332,
+          "replacementLines": []
+        },
+        {
+          "startLine": 344,
+          "endLine": 345,
+          "replacementLines": [
+            "| 3D4/Q2 — ilk birleşik kalite | Q2-A [UV düzenleme](plans/uv-channel-texture-plan.md), Q2-B PBR slotları, Q2-C katmanlı doku ve normal/AO bake, Q2-D Q1-O kaynaklı asgari el/bilek ve poz bağlantıları. Amber cam, anisotropic metal ve ten. | Sabit kameralı GPU sahnesinde kavanoz, kap ve el. UV0/UV1, dikiş/tangent, stroke Undo, bake, GLB çevrimi ve temas tanıları. |\n"
+          ]
+        },
+        {
+          "startLine": 346,
+          "endLine": 347,
+          "replacementLines": [
+            "| 3D4/Q4 — birleşik Animation | AN-F1 v0.6.5 iskelet, LBS/ağırlık, yüz, FK/IK, klip, kopya ve Character Package bake. AN-F2 ileri kontrol, corrective, katman/Mixer ve temas. | v0.6.5 A8, F1-01–05 ve F1-07 paket kısmı. v0.8.0 A7, F1-06 ve F1-07 Game oynatma kısmı. |\n"
+          ]
+        },
+        {
+          "startLine": 351,
+          "endLine": 352,
+          "replacementLines": [
+            "v0.6.0’a öne alır; tam Q2/Q3 model/sanat üretimini beklemez veya tamamlandı\n"
+          ]
+        },
+        {
+          "startLine": 372,
+          "endLine": 373,
+          "replacementLines": [
+            "[UV teknik planı](plans/uv-channel-texture-plan.md)\n"
+          ]
+        },
+        {
+          "startLine": 380,
+          "endLine": 381,
+          "replacementLines": [
+            "adaptörü 3D hattına aittir. [UV teknik planı](plans/uv-channel-texture-plan.md)\n"
+          ]
+        },
+        {
+          "startLine": 384,
+          "endLine": 389,
+          "replacementLines": [
+            "Rig ayrı workspace değildir. Animation içinde **İskelet, Ağırlık, Poz/Yüz,\n",
+            "Hareket** görevleri aynı belge, seçim ve komut geçmişini paylaşır. Kurulum\n",
+            "rest/bind/skin varlığını, hareket seçilen klibi değiştirir; görev geçişi\n",
+            "kaynakları birbirine dönüştürmez. UI/UX seçenekleri, kart bağımlılıkları,\n"
+          ]
+        },
+        {
+          "startLine": 391,
+          "endLine": 395,
+          "replacementLines": [
+            "**v0.6.0 kod denetimi · `528a68b0`.** Ayrı Rig Setup sekmesi mevcut ve içe\n",
+            "aktarılan model üzerinde geçici FK/IK/morph denemesi sunuyor. A1 bunları\n",
+            "Animation içine taşır ve kayıtlı Wire Parameters bağlantılarını korur.\n",
+            "3D klip, portable ve raster akışı doğrulandı. Kalıcı karakter kaynakları,\n",
+            "bind/ağırlık düzenleme, karakter bake'i ve Game tüketici yolu açık.\n"
+          ]
+        },
+        {
+          "startLine": 404,
+          "endLine": 410,
+          "replacementLines": []
+        },
+        {
+          "startLine": 412,
+          "endLine": 418,
+          "replacementLines": [
+            "| AN-F1 / A0 | Kod/komut/kanal envanteri, teknik kaynak ve sayısal fixture | Q0; V2 teknik kaynak ve humanoid toleransları açık | Envanter kısmen doğrulandı |\n",
+            "| AN-F1 / A1 | Animation görevleri, Rig navigasyonunun kaldırılması, sürümlü kaynak/ortak UI–MCP | A0; kimlik, revision, Undo ve Apply/Cancel | Bekliyor |\n",
+            "| AN-F1 / A2–A3 | Humanoid iskelet, FK/iki kemik IK, bind/LBS ve Weight Paint | A1 ve Q1-O temel doğrulaması; rest/bind ve ağırlık invariants | Bekliyor |\n",
+            "| AN-F1 / A4–A5 | Yedi temel yüz kanalı, aynı rig'de poz, elle klip ve crossfade | A2/A3; typed scalar/quaternion, seek ve tek kanal yazarı | Bekliyor |\n"
+          ]
+        },
+        {
+          "startLine": 419,
+          "endLine": 421,
+          "replacementLines": [
+            "| AN-F1 / A7 | Character Package ile dar Game önizlemesi | G8-3, G8-5 ve G8-6. F1-06 ve F1-07 Game oynatma kısmı. | [v0.8.0’a taşındı](plans/v0.8.0-master-plan.md#32-character-package-game-önizlemesi) |\n",
+            "| AN-F1 / A8 | v0.6.5 V6-A birleşik kabulü | Ortak humanoid ile F1-01–05 ve F1-07 paket kısmı. Paketli Electron, UI/MCP, destekli render ve commit kanıtı. | Sıradaki iş |\n"
+          ]
+        },
+        {
+          "startLine": 423,
+          "endLine": 424,
+          "replacementLines": [
+            "| AN-F3 | Mocap/retarget, Motion Flow, Population, poz tabanlı kas helper ve seçilirse ileri karakter Soft Body | Her uzmanlık paketi ayrı seçilir. Sınırlı hacim Soft Body simülasyonu [v0.10.0 SIM10-6](plans/v0.10.0-master-plan.md#54-soft-body-fizik-hacmi-ve-kabulü) kapsamındadır | Bekliyor |\n"
+          ]
+        },
+        {
+          "startLine": 429,
+          "endLine": 441,
+          "replacementLines": []
+        },
+        {
+          "startLine": 535,
+          "endLine": 536,
+          "replacementLines": [
+            "| Mesh, modifier, UV, texture, materyal, rig rest/bind ve ağırlık | 3D varlık kaynağı. Paylaşılan düzenleme açık seçilir. Make Unique hedefe özel kaynak oluşturur. | Kutulu/bağımsız 3D: mesh/yüzey kendi görevlerinde; rig rest/bind ve ağırlık Animation → İskelet/Ağırlık içinde. |\n"
+          ]
+        },
+        {
+          "startLine": 592,
+          "endLine": 687,
+          "replacementLines": []
+        }
+      ]
+    },
+    {
+      "path": "docs/tr/references/Chorono_3dsMax_Karakter_Araclari_Incelemesi_v1.pdf",
+      "localSha256": "c344b588ee9b9b04eaad244b9912ac241b1b28e8a0a0542514fea9b5eceac378",
+      "integrationBaseSha256": "c344b588ee9b9b04eaad244b9912ac241b1b28e8a0a0542514fea9b5eceac378",
+      "resolvedSha256": "c344b588ee9b9b04eaad244b9912ac241b1b28e8a0a0542514fea9b5eceac378",
+      "resolution": "identical; existing tracked copy is already the complete local document",
+      "recoverLocalEdits": []
+    },
+    {
+      "path": "docs/tr/references/Chorono_Simulasyon_ve_Deformasyon_Teknik_Kitapcik_v1.pdf",
+      "localSha256": "eb132c03f161b211bb40786179e5b5af3e9817227472808829964ae80f0357ee",
+      "integrationBaseSha256": "eb132c03f161b211bb40786179e5b5af3e9817227472808829964ae80f0357ee",
+      "resolvedSha256": "eb132c03f161b211bb40786179e5b5af3e9817227472808829964ae80f0357ee",
+      "resolution": "identical; existing tracked copy is already the complete local document",
+      "recoverLocalEdits": []
+    },
+    {
+      "path": "docs/tr/shared-2d-3d-foundations.md",
+      "localSha256": "8c32911db481f1e1359033217024eb050b7d9a41a5fffd157e3cc104fab9d2b9",
+      "integrationBaseSha256": "8c32911db481f1e1359033217024eb050b7d9a41a5fffd157e3cc104fab9d2b9",
+      "resolvedSha256": "8c32911db481f1e1359033217024eb050b7d9a41a5fffd157e3cc104fab9d2b9",
+      "resolution": "identical; existing tracked copy is already the complete local document",
+      "recoverLocalEdits": []
+    }
+  ],
+  "checks": [
+    {
+      "check": "Eight backup checksums match the switch manifest",
+      "result": "passed"
+    },
+    {
+      "check": "All eight local originals are reconstructible byte-for-byte using this record and the preserved integration base",
+      "result": "passed"
+    },
+    {
+      "check": "Current canonical document SHA-256 matches resolvedSha256 for every path",
+      "result": "passed"
+    },
+    {
+      "check": "Current IK / Rig and Animation entries verified in src/components/detail/model3d/modelWorkspaces.ts and ModelDetailWorkspace.tsx",
+      "result": "passed"
+    },
+    {
+      "check": "New local documentation links resolve and git diff --check passes",
+      "result": "passed"
+    }
+  ],
+  "validationLimit": "Documentation only; application tests and build were not repeated. The source code remains the previously accepted integration; see editor-v060-non-game-integration-2026-12-05.json."
+}

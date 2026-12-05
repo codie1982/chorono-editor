@@ -6,6 +6,12 @@ ve kayıtlı rig kontrollerini düzenler. 28 Kasım tarihli geliştirici fazlar�
 kapsam ve önceki test kayıtları aşağıdadır. Faz 1 için v0.6.5 planı izlenir.
 Faz 2 ve Faz 3 için sürüm atanmadı.
 
+**Entegrasyon notu · 5 Aralık 2026.** v0.6.5 A0–A8 adları teslimlerin
+tarihsel kimliğidir; ilgili 0.6.* kaynakları artık v0.6.0 dalında birleşmiştir.
+Aşağıdaki kabul sonuçları kendi commit'lerine aittir. Eski yerel plandaki
+tek Animation alanı önerisi güncel IK / Rig ve Animation ayrımının yerine
+geçmez. [Belge uzlaştırması ve eski metinlerin korunması](../../acceptance/editor-v060-local-documents-2026-12-05.json)
+
 Humanoid, el, araç ve sekiz kollu ahtapot bu araçlarla kurulan şablon ve
 kabul örnekleridir. Bu plandaki anatomik roller ve humanoid kabulü karakter
 profiline aittir. Ortak Rig ve Pose kapsamını, değişken sayıda zinciri ve
@@ -161,14 +167,16 @@ token'ları korunur. Eski antrasit/bakır 3D taslağı kabuğu yeniden boyamaz.
 
 | Seçenek | Kazanç / maliyet | Karar |
 | --- | --- | --- |
-| A — Animation içinde dört görev, ortak viewport/Inspector ve gerektiğinde timeline | Kurulum ve hareket aynı seçim/oturumda kalır; bağlam başlığı gerekir. | Seçildi. |
+| A — Animation içinde dört görev, ortak viewport/Inspector ve gerektiğinde timeline | Kurulum ve hareket aynı seçim/oturumda kalır; bağlam başlığı gerekir. | 28 Kasım taslağı; güncel gezinme D seçeneğidir. |
 | B — Her şeyi tek uzun Inspector'a yığma | Az navigasyon; rest, ağırlık ve key kontrolleri karışır. | Kullanılmayacak. |
 | C — Sadece sihirbazla rig kurma | İlk kullanıcıya yardımcı; tekrar düzenleme ve uzman akışını sınırlar. | Ana kabuk değil; F1'de isteğe bağlı başlangıç kontrol listesi. |
+| D — IK / Rig kurulumu ve ayrı Animation, ortak belge ve geçmiş | Kurulum izole seçimle, klip tüm sahneyle çalışır. | Güncel uygulama. |
 
 ### Yerleşim ve görünür bağlam
 
 ```text
-3D > Animation > Karakter adı      [İskelet | Ağırlık | Poz/Yüz | Hareket]
+3D > IK / Rig > Karakter adı       [Skeleton | Skin | Pose / Face]
+3D > Animation                    [Sahne klibi | Timeline | Dope | Curve]
 Kaynak: Karakter A / r3            Bağlam: Rest veya Clip: Walk / yerel ms
 Explorer / Project  | Viewport / çalışma kamerası | Inspector | araç sütunu
                     | Timeline / Dope / Curve (Hareket; Poz'da isteğe bağlı)
@@ -243,7 +251,7 @@ A7, v0.8.0’da G8-3, G8-5 ve G8-6 üzerine alınır.
 | Kart | İş ve modül sınırı | Bağımlılık / kabul |
 | --- | --- | --- |
 | A0 Envanter ve teknik dayanak | [Kod denetimini](#9-v060-kod-denetimi) başlangıç al. V2 referans açığını, birim/matris sözleşmesini, humanoid fixture'ı ve Game adapter girişini doğrula. | Q0. Sayısal eşikleri, kullanılacak modülleri ve eksik işlerin sınırını fixturedan önce kaydet. |
-| A1 Kaynak/komut ve kabuk | Animation dört görevi, mevcut Rig panellerinin ve Wire Parameters'ın taşınması, sürümlü karakter kaynaklarına giriş ve ortak UI/MCP doğrulaması. | Kararlı bone/vertex ID, bind/source revision, Undo/Apply/Cancel. Masaüstü smoke menü, dar görünüm ve Wire kaydet/aç akışını Animation içinden doğrular. |
+| A1 Kaynak/komut ve kabuk | IK / Rig kurulum görevleri, Animation klipleri, mevcut Wire Parameters kayıtları, sürümlü karakter kaynaklarına giriş ve ortak UI/MCP doğrulaması. | Kararlı bone/vertex ID, bind/source revision, Undo/Apply/Cancel. Masaüstü smoke menü, dar görünüm ve Wire kaydet/aç akışını güncel girişlerden doğrular. |
 | A2 İskelet ve kontrol | T01/T02 dar sürümde guide/joint, parent, zincir, ad, L/R/ayna, FK, root/pelvis, temel omurga ve analitik iki kemik IK. Mevcut 3D IK önizleme matematiğini kalıcı rig değerlendirmesine genişlet. Hedef seçimi ve tanı akışını 2D ile eşle. | A1. Ortak `dependencyOrder` ile döngü tanısı. Düzlemsel karşılaştırma, 3D pole, sıfır uzunluk, erişim dışı hedef ve ölçekli parent fixture'ları. |
 | A3 Bind ve ağırlık | Ağırlık işlevlerini 2D ve 3D kaynak köşeleriyle çalışacak biçimde genişlet. 3D bind/LBS, segment mesafesi, görünür yüzey seçimi ve seam eşlemesini ilgili 3D girişlerine bağla. | A1 ve Q1-O'nun bind/LBS sayısal fixture'ı. 2D eski sahne davranışı, 3D bind/pose ve Weight Paint ayrı doğrulanır. Q1-O tam Subdivision/corrective kabulü kendi Q1 bağımlılıklarını izler. |
 | A4 Temel yüz | Jaw joint ve eye yönleri; aynı topolojide mesh-local blink/smile deltasını skin öncesi uygula. Yedi kanallı örnek profil. | A2/A3. v0.6.5 statik ilk dilim uygulandı. [Yüz kaynağı ve kullanım](#14-a4-temel-yüz-kontrolleri). Klip keyleme A5 kapsamında. |
@@ -487,12 +495,15 @@ Animasyonlu IK hedefleri ve QuickJS authoring sonraki iş kartlarındadır.
 
 ## 12. Rig Setup araçlarının Animation’a taşınması
 
+Bu başlık ilk taşıma kaydının bağlantı kimliğini korur. Güncel giriş
+**IK / Rig → Skeleton, Skin, Pose / Face**; klip anahtarlama **Animation**'dır.
+
 Kaynak, v0.6.3’teki Q1-O `0cfdf0c5` yerel Skin, kemik düzenleme ve
 bind-space corrective araçlarıdır. Seçili yerel primitive için Skeleton
 kemik ekleme, parent, rest ve Rebind işlemlerini açar. Weights sayısal
 ağırlık, tek köşe bağını bırakma ve mesafeye göre otomatik dağıtım sunar.
 Pose / Face yerel FK pozunu, bind-space corrective delta ve yerel açı
-sürücüsünü düzenler. İçe aktarılan glTF için Animation görevleri mevcut
+sürücüsünü düzenler. İçe aktarılan glTF için IK / Rig görevleri mevcut
 FK, ortak 3D IK, morph ve Wire Parameters akışını kullanır.
 
 Saklanan veri, mevcut `modifierStack.version: 1` içinde tek `skin` satırı
@@ -511,7 +522,7 @@ Tam humanoid kabulü ve native IK keyleme ayrı iş kartlarıdır.
 
 ### Loop ile iskelet ve FK helper
 
-Animation → Skeleton tek yerel Skin sahibini kullanır. **Chain from Loops**,
+IK / Rig → Skeleton tek yerel Skin sahibini kullanır. **Chain from Loops**,
 Modeling’in mantıksal mesh seçimini geçici kenar modunda açar. Viewport ve
 klavye listesi aynı kesitleri seçer. `closedEdgeLoops` düzenli quad
 bağlantılarını, cap çevresini ve kapalı mesh sınırını izler. Açık veya belirsiz
@@ -581,7 +592,7 @@ Loop FK kaynağı içeren belgede erken tanı verir.
 
 ## 13. A3 Weight Paint
 
-Animation → Weights, mevcut Skin satırı taşıyan yerel primitive'i düzenler.
+IK / Rig → Skin, mevcut Skin satırı taşıyan yerel primitive'i düzenler.
 Inspector aktif kemiği, kilidi, Add/Subtract/Replace/Smooth seçeneklerini,
 CSS pikseli yarıçapı ve falloff'u açar. Replace hedef yüzdeyi, diğer
 işlemler fırça gücünü kullanır. Sayısal kaynak köşesi ve ağırlık değeri
