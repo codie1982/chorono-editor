@@ -4,7 +4,7 @@ import { parseSceneJson } from '../../format/scene/SceneJsonConverter'
 import { newModelLayer } from '../../model3d/source/modelDefaults'
 import { projectModelGroupAssets, withoutProjectModelScenes } from '../../model3d/source/projectModelScenes'
 import { makeDeleteAssetCmd } from '../commands-import'
-import { makeImportProjectModelCmd, makeProjectModelAssetCmd, makeRenameProjectModelCmd } from '../commands-project-model'
+import { makeDuplicateProjectModelCmd, makeImportProjectModelCmd, makeProjectModelAssetCmd, makeRemoveProjectModelCmd, makeRenameProjectModelCmd } from '../commands-project-model'
 import { ItemDetailSession } from './ItemDetailSession'
 
 describe('standalone project 3D scenes', () => {
@@ -60,5 +60,42 @@ describe('standalone project 3D scenes', () => {
     expect(projectModelGroupAssets(detached.projectModelScenes![0], 'textures')).toEqual([])
     expect(detached.assets).toBe(saved.assets)
     expect(remove.undo(detached)).toEqual(saved)
+  })
+
+  it('duplicates a standalone scene with independent editable source and retains shared assets through removal and Undo', () => {
+    const modelAsset = { id: 'model', name: 'Empty.gltf', url: 'data:model/gltf+json,{}', type: 'model3d' as const }
+    const owner = newModelLayer('original', modelAsset.id)
+    const track = { target: 'layers.content.model3d.rotation.y', keyframes: [{ id: 'key', timeMs: 0, value: 20, easing: { type: 'linear' as const } }] }
+    owner.model3d = { ...owner.model3d!, version: 2, animation: { version: 1, activeClipId: 'turn', clips: [
+      { id: 'turn', name: 'Turn', durationMs: 1000, autoplay: false, loop: false, tracks: [track] },
+    ] } }
+    const composition = { ...emptyScene(), layers: [newRectLayer()] }
+    const initial = makeImportProjectModelCmd(owner, [modelAsset], 'Studio').execute(composition)
+    const linked = makeProjectModelAssetCmd('original', 'models', modelAsset.id, true).execute(initial)
+    const source = makeImportProjectModelCmd(newModelLayer('older-copy', modelAsset.id), [], 'studio copy').execute(linked)
+
+    const duplicate = makeDuplicateProjectModelCmd('original', 'copy')
+    const duplicated = duplicate.execute(source)
+    const [original, copy] = duplicated.projectModelScenes!
+    expect(duplicated.projectModelScenes?.map(record => [record.id, record.name])).toEqual([
+      ['original', 'Studio'], ['copy', 'Studio Copy 2'], ['older-copy', 'studio copy'],
+    ])
+    expect(copy.model3d).toEqual(original.model3d)
+    expect(copy.model3d.camera).not.toBe(original.model3d.camera)
+    expect(copy.model3d.animation?.clips[0].tracks[0]).not.toBe(track)
+    expect(copy.assetGroups?.models).toEqual([modelAsset.id])
+    expect(copy.assetGroups?.models).not.toBe(original.assetGroups?.models)
+    expect(duplicated.assets).toBe(source.assets)
+    expect(duplicated.layers).toBe(source.layers)
+    expect(duplicate.undo(duplicated)).toEqual(source)
+    expect(duplicate.execute(duplicate.undo(duplicated))).toEqual(duplicated)
+    expect(parseSceneJson(JSON.stringify(duplicated), true).projectModelScenes).toEqual(duplicated.projectModelScenes)
+
+    const remove = makeRemoveProjectModelCmd('copy')
+    const reduced = remove.execute(duplicated)
+    expect(reduced).toEqual(source)
+    expect(reduced.assets).toBe(duplicated.assets)
+    expect(remove.undo(reduced)).toEqual(duplicated)
+    expect(remove.execute(remove.undo(reduced))).toEqual(reduced)
   })
 })

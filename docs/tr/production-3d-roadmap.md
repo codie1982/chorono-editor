@@ -252,6 +252,19 @@ odağı alana iade etti. Paketli 3D Modeling, sekiz nesne türünün oluşturma
 ve genel masaüstü regresyonları aynı macOS paketiyle geçti.
 [Toolbox ve ortak kopyalama](../../src/lib/model3d/modeling/object-tools/README.md#object-mode-ve-ortak-kopyalama-sözleşmesi).
 
+**v0.6.0 çalışma alanı davranışları.** 3D Viewport'taki **Add Object**
+kategorileri tıklamayla açılır. 3D sahne kartının sağ tık menüsünde
+**Open**, **Rename…**, **Duplicate** ve **Remove…** bulunur. Kopya ayrı
+sahne ve özel animasyon klipleriyle düzenlenir, ortak medya kaynaklarını
+paylaşır. **Open GLB / glTF** ile açılan modelin tamamını taşımak,
+döndürmek veya tekdüze ölçeklemek için Scene Explorer'da modelin ana
+satırını seçin. Alt parça seçimi, o parçanın yerel değerlerini düzenler.
+**Render**, **Export** sekmesinden önce gelir. Sahneye ilk kamerayı
+eklemek için **Render → Camera and frame → Add Camera from View**
+komutu son etkin 3D viewport kadrajını alır ve kamerayı etkin Render
+kamerası olarak seçer. Kamera, sahnenin diğer düzenlemeleriyle birlikte
+**Apply & return** ile projeye uygulanır.
+
 ### 3.1. 3D4 — onaylanan geliştirme programı
 
 Durum: **plan kaydı; uygulama/kabul bekliyor**. Ayrıntılı sözleşmenin sahibi

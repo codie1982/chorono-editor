@@ -2,7 +2,7 @@ import { SHAPE_SELECTION_INSTANCE } from '../modeling/creation/nativeShapeSource
 import type { Model3DData, Model3DResource } from '../types'
 import type { ModelContentInstance, ModelInventory, ModelNodeInfo } from '../content/types'
 import type { ModelResourceLookup, ModelSelection } from './types'
-import { modelSelectionKey } from './modelSelection'
+import { MODEL_INSTANCE_NODE_ID, modelSelectionKey } from './modelSelection'
 import { PRIMITIVE_SELECTION_INSTANCE } from '../modeling/poly/primitiveSource'
 import { hasModelSceneTarget, SCENE_OBJECT_SELECTION_INSTANCE } from '../source/modelSceneObjects'
 import { boundMaterialId } from '../material/importedMaterialBindings'
@@ -30,7 +30,7 @@ export function buildModelSceneTree(name: string, data: Model3DData, primary: Mo
   for (const [id, instance] of instances) {
     const inventory = (id === 'primary' ? primary : lookup(instance?.assetId ?? ''))?.inventory
     if (id === 'primary' && (primary?.isExplicitEmptyScene || !data.assetId)) continue
-    const first = inventory?.nodes[0], selection = first && { instanceId: id, nodeId: first.id }
+    const selection = inventory && { instanceId: id, nodeId: MODEL_INSTANCE_NODE_ID }
     models.push({ id: `instance:${id}`, name: instance?.name ?? 'Model', kind: 'instance', selection,
       detail: inventory ? `${inventory.nodes.length} nodes` : 'Preparing 3D model',
       visibility: { kind: 'instance', instanceId: id, visible: instance?.visible !== false, frozen: instance?.frozen === true, renderable: instance?.renderable !== false },
@@ -80,9 +80,8 @@ export function buildModelSceneTree(name: string, data: Model3DData, primary: Mo
 
 /** A selected object keeps its subtree; otherwise retain only selected
  * descendants and their generated type groups. */
-function filterIsolated(item: ModelSceneTreeItem, keys: ReadonlySet<string>, ancestorSelected = false): ModelSceneTreeItem | null {
-  const selected = ancestorSelected || item.kind !== 'instance' && !!item.selection && keys.has(modelSelectionKey(item.selection))
-  if (selected) return item
+function filterIsolated(item: ModelSceneTreeItem, keys: ReadonlySet<string>): ModelSceneTreeItem | null {
+  if (item.selection && keys.has(modelSelectionKey(item.selection))) return item
   const children = item.children.map(child => filterIsolated(child, keys)).filter((child): child is ModelSceneTreeItem => !!child)
   return children.length || item.kind === 'scene' || item.id === 'collection' ? { ...item, children } : null
 }

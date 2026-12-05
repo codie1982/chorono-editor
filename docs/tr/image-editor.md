@@ -344,6 +344,17 @@ kalır ve 3D yüzey materyali kendi grafiğinden örneklenir.
   açar. 3D önizleme yalnızca seçili modeli gösterir. UV çizgileri yardımcı
   katmandır. **Save & return**, görüntü kopyasını ve seçili bağlantısını tek
   sahne taslak adımında yayınlar, ardından aynı UVW Map bağlamına döner.
+- İçe aktarılan GLB/glTF modelinin ilgili UV kanalında doğrudan kullanılan
+  görüntüler **Embedded image** olarak görünür. Görüntü satırını seçerek
+  UV çizgilerinin altında görüntüleyin veya **Edit Texture** ile özgün
+  çözünürlüğünde açın. Kaydedilen düzenleme, seçili materyal girişine ait
+  bir proje kopyasıdır. Kaynak model dosyası ve aynı görüntüyü kullanan diğer
+  materyal yuvaları kendi görüntülerini korur. Düzenlenebilir görüntü boyutu
+  en fazla 4096 × 4096 pikseldir. Örneklemesi kaydırılmış, ölçeklenmiş veya
+  döndürülmüş girişlerde (örneğin `KHR_texture_transform`) atlas özgün
+  görüntüyü gösterir ve **Edit Texture** devre dışı kalır. Kaydedilen kopya
+  Texture Set’in karo ve örnekleme kurallarını kullanır. GLB/glTF kaynağının
+  unit tile dışındaki sarma ve filtre ayarları kopyaya aktarılmaz.
 - Önizleme etkin viewport kamerasından başlar. Sürükleme orbit, Shift veya orta
   tuşla sürükleme pan ve tekerlek zoom yapar. Reset view açılış kamerasına döner.
 - Texture Edit'in **3D Preview** paneli bir sekme olarak sürüklenebilir.

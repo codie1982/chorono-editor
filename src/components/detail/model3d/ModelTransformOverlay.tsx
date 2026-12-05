@@ -29,10 +29,10 @@ function ringPath(axis: ModelAxis, camera: ModelViewCamera, gizmo: ModelGizmo): 
  * Rotate draws three camera-oriented rings; Scale draws an outer frame and
  * three square axis handles. All pointer edits still use the caller's owned
  * transaction, and focusable buttons preserve keyboard nudges. */
-export function ModelTransformOverlay({ gizmo, camera, tool, primitive, canTransform, width, height, hoveredAxis, activeAxis,
+export function ModelTransformOverlay({ gizmo, camera, tool, uniformScale, canTransform, width, height, hoveredAxis, activeAxis,
   onHover, onBegin, onNudge, onBeginPlane, target = 'object' }: {
-  target?: 'object' | 'emitter' | 'camera target' | 'light target'
-  gizmo: ModelGizmo; camera: ModelViewCamera; tool: ModelTransformTool | null; primitive: boolean; canTransform: boolean
+  target?: 'object' | 'emitter' | 'camera target' | 'light target' | 'model assembly'
+  gizmo: ModelGizmo; camera: ModelViewCamera; tool: ModelTransformTool | null; uniformScale: boolean; canTransform: boolean
   width: number; height: number; hoveredAxis: ModelAxis | null; activeAxis: ModelAxis | null
   onHover(axis: ModelAxis | null): void
   onBegin(axis: ModelAxis, projected: ModelGizmo, event: PointerEvent<Element>): void
@@ -93,8 +93,8 @@ export function ModelTransformOverlay({ gizmo, camera, tool, primitive, canTrans
         onKeyDown={event => onNudge(event.key === 'ArrowLeft' || event.key === 'ArrowRight' ? a : b, event)}>{plane.toUpperCase()}</button>
     })}
     {canTransform && tool && handles.map(({ axis, point, projected }) => <button key={axis} type="button"
-      aria-label={`${tool === 'scale' && primitive ? 'Uniform scale primitive' : `${tool} ${target === 'object' ? '' : `${target} `}${axis.toUpperCase()} axis`}`}
-      title={`${tool === 'scale' && primitive ? 'Uniform scale' : `${tool} ${axis.toUpperCase()}`} · drag or arrow keys`}
+      aria-label={`${tool === 'scale' && uniformScale ? `Uniform scale ${target === 'object' ? 'primitive' : target}` : `${tool} ${target === 'object' ? '' : `${target} `}${axis.toUpperCase()} axis`}`}
+      title={`${tool === 'scale' && uniformScale ? 'Uniform scale' : `${tool} ${axis.toUpperCase()}`} · drag or arrow keys`}
       className={`pointer-events-auto absolute flex items-center justify-center border-2 bg-gray-950 text-[10px] font-bold text-white shadow-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${tool === 'scale' ? 'h-6 w-6 rounded-sm' : tool === 'rotate' ? 'h-5 w-5 rounded-full' : 'h-8 w-8 rounded-full'} ${axis === 'x' ? 'border-red-400' : axis === 'y' ? 'border-green-400' : 'border-blue-400'} ${hoveredAxis === axis || activeAxis === axis ? 'ring-2 ring-white' : ''}`}
       style={{ left: point.x, top: point.y, transform: 'translate(-50%, -50%)' }} onKeyDown={event => onNudge(axis, event)}
       onPointerEnter={() => onHover(axis)} onPointerLeave={() => onHover(null)} onFocus={() => onHover(axis)} onBlur={() => onHover(null)}

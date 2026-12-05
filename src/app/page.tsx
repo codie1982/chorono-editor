@@ -239,7 +239,7 @@ import { useProject2DScenes } from '@/components/desktop/useProject2DScenes'
 import { ProjectSceneNameDialog } from '@/components/desktop/ProjectSceneNameDialog'
 import { LayerMediaDeletionDialog } from '@/components/desktop/LayerMediaDeletionDialog'
 import { validateProjectModelName, type ProjectModelAssetGroup } from '@/lib/model3d/source/projectModelScenes'
-import { makeRenameProjectModelCmd, makeProjectModelAssetCmd } from '@/lib/editor/commands-project-model'
+import { makeDuplicateProjectModelCmd, makeRemoveProjectModelCmd, makeRenameProjectModelCmd, makeProjectModelAssetCmd } from '@/lib/editor/commands-project-model'
 import { useDesktopProjects } from '@/components/desktop/useDesktopProjects'
 import { DesktopHelperDocs } from '@/components/desktop/DesktopHelperDocs'
 import { DockPanelWindowPortals, dockedPanelLayout, dockWindowSections, useDockPanelWindows } from '@/components/desktop/DockPanelWindows'
@@ -2044,6 +2044,20 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
     const record = editor.getCommittedScene().projectModelScenes?.find(model => model.id === id)
     if (record) setSceneNameDialog({ id, name: record.name, document: editor.getDocumentSignal() })
   }
+  /** Add a copy of the requested scene to the current project's organizer. */
+  const duplicateDesktopModel = (id: string) => {
+    if (projectSceneCommandsBlocked || editor.isTransactionActive()) return
+    try { dispatchCommand(makeDuplicateProjectModelCmd(id, crypto.randomUUID())) }
+    catch (error) { toast.warning('Could not duplicate the 3D scene', { detail: (error as Error).message }) }
+  }
+  /** Confirm the named scene before removing its reversible project entry. */
+  const removeDesktopModel = (id: string) => {
+    if (projectSceneCommandsBlocked || editor.isTransactionActive()) return
+    const record = editor.getCommittedScene().projectModelScenes?.find(model => model.id === id)
+    if (!record || !confirm(`Remove “${record.name}” from this project?`)) return
+    try { dispatchCommand(makeRemoveProjectModelCmd(id)) }
+    catch (error) { toast.warning('Could not remove the 3D scene', { detail: (error as Error).message }) }
+  }
   /** Submit against current source, while the form owns validation feedback. */
   const submitDesktopModelName = (value: string) => {
     if (!sceneNameDialog || sceneNameDialog.document.aborted || projectSceneCommandsBlocked || editor.isTransactionActive())
@@ -2142,7 +2156,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
       id, name, size: model3d.render ?? defaultModelRenderSettings(),
     })), images: previews.images, savedPaths: viewportPreviewPaths(projects.tree, '3d'),
     projectKey: projects.project?.key, busy: projectSceneCommandsBlocked, onOpen: openDesktopProjectScene,
-    onRename: renameDesktopModel, onNew: createDesktopModel,
+    onRename: renameDesktopModel, onDuplicate: duplicateDesktopModel, onRemove: removeDesktopModel, onNew: createDesktopModel,
   }
   const sceneLayerMenu: SceneExplorerMenuHandlers = {
     addLayer: addContextItem,

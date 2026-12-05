@@ -47,6 +47,9 @@ export interface Model3DResource {
     inspection?: import('./inspection/types').ModelInspection, allowClustered?: boolean, bakedFrame?: import('./character/bakedCharacter').BakedCharacterFrame): void
   /** Bake one isolated imported character while the caller pins this resource. */
   bakeCharacter?(model: Model3DData, options: import('./character/bakeCharacter').CharacterBakeOptions): Promise<import('./character/bakedCharacter').BakedCharacter>
+  /** Describe a decoded embedded image and the UV attribute used by its
+   * native sampler. Valid only within the owner's current resource lease. */
+  textureSource?(textureIndex: number): { width: number; height: number; uvSet: number; transformed?: boolean } | undefined
   /** Draw one decoded embedded image into the caller's pixel box, preserving aspect ratio.
    * Returns source dimensions for supported images. No image or texture ownership transfers. */
   drawTexturePreview?(context: CanvasRenderingContext2D, textureIndex: number, width: number, height: number): { width: number; height: number } | undefined

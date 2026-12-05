@@ -116,6 +116,16 @@ export class ThreeModelBackend {
       },
       readUvLayouts: nodeId => disposed ? [] : readModelUvLayouts(root, nodeId),
       readUvMesh: (nodeId, mesh, source) => disposed ? undefined : readModelUvMesh(root, nodeId, mesh, source),
+      textureSource: textureIndex => {
+        if (disposed) return undefined
+        const texture = source.textures[textureIndex]
+        const drawable = modelTextureImage(texture?.image)
+        if (!drawable) return undefined
+        const transformed = texture.matrixAutoUpdate
+          ? texture.offset.x !== 0 || texture.offset.y !== 0 || texture.repeat.x !== 1 || texture.repeat.y !== 1 || texture.rotation !== 0
+          : texture.matrix.elements.some((value, index) => value !== (index % 4 === 0 ? 1 : 0))
+        return { width: drawable.width, height: drawable.height, uvSet: texture.channel, transformed }
+      },
       drawTexturePreview: (context, textureIndex, width, height) => {
         if (disposed) return undefined
         const drawable = modelTextureImage(source.textures[textureIndex]?.image)

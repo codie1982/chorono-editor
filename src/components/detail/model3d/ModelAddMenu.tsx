@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useRef, useState, type PointerEvent } from 'react'
+import { useId, useState } from 'react'
 import type { ModelCreationKind } from '@/lib/model3d/modeling/creation/creationSource'
 import { MODEL_LIGHT_TYPES, type ModelLightType } from '@/lib/model3d/source/modelSceneObjects'
 
@@ -9,9 +9,8 @@ export const modelCreationGroups: readonly { label: string; kinds: readonly Mode
 ]
 export interface ModelAddAsset { id: string; name: string; ready: boolean }
 
-/** Vertical viewport Add menu. Subtype controls expand in the scrollable
- * pane-local menu; activation arms an interactive creation tool. Hold timers are
- * instance-local and released on unmount. */
+/** Disclose object categories inside the viewport menu on explicit activation.
+ * Selecting a subtype invokes its existing creation action. */
 export function ModelAddMenu({ assets, candidate, onCandidate, canAddPrimitive, canAddModel, canAddSceneObject, onAddPrimitive, onAddModel, onAddCamera, onAddLight, inQuickMenu = false }: {
   inQuickMenu?: boolean
   assets: readonly ModelAddAsset[]; canAddPrimitive: boolean; canAddModel: boolean; canAddSceneObject: boolean
@@ -20,50 +19,39 @@ export function ModelAddMenu({ assets, candidate, onCandidate, canAddPrimitive, 
   onAddCamera(projection: 'perspective' | 'orthographic'): void
   onAddLight(kind: ModelLightType): void
 }) {
-  const [expanded, setExpanded] = useState(false)
-  const [flyout, setFlyout] = useState<'camera' | 'light' | null>(null)
-  const hold = useRef<ReturnType<typeof setTimeout> | null>(null), suppressClick = useRef(false)
-  useEffect(() => () => { if (hold.current) clearTimeout(hold.current) }, [])
-  const cancelHold = () => { if (hold.current) clearTimeout(hold.current); hold.current = null }
-  const beginHold = (event: PointerEvent) => {
-    if (event.button !== 0 || !canAddPrimitive) return
-    cancelHold(); suppressClick.current = false
-    hold.current = setTimeout(() => { expanded || setExpanded(true); suppressClick.current = true; hold.current = null }, 450)
-  }
-  const add = (kind: ModelCreationKind) => { cancelHold(); onAddPrimitive(kind) }
+  const [expanded, setExpanded] = useState<'primitive' | 'camera' | 'light' | null>(null)
+  const id = useId()
   const chosenAsset = assets.find(asset => asset.id === candidate)
   return <div className="p-2 text-xs">
     {!inQuickMenu && <h2 className="mb-1 px-1 text-[11px] font-semibold uppercase tracking-wide text-cyan-300">Add object</h2>}
-    <div className="relative" onPointerLeave={() => { cancelHold(); setExpanded(false) }}>
-      {!inQuickMenu && <button type="button" aria-label="Add Box; hover or hold for polygon shapes" title="Add Box · hover or hold for more shapes"
-        aria-expanded={expanded} aria-haspopup="true" disabled={!canAddPrimitive}
-        onPointerEnter={event => { if (event.pointerType === 'mouse') setExpanded(true) }}
-        onPointerDown={beginHold} onPointerUp={cancelHold} onPointerCancel={cancelHold}
-        onKeyDown={event => { if (event.key === 'ArrowRight' || event.key === 'ArrowDown') { event.preventDefault(); setExpanded(true) } }}
-        onClick={() => { if (suppressClick.current) { suppressClick.current = false; return } add('box') }}
+    <div className="relative">
+      {!inQuickMenu && <button type="button" aria-expanded={expanded === 'primitive'}
+        aria-controls={expanded === 'primitive' ? id + '-primitive' : undefined} disabled={!canAddPrimitive}
+        onKeyDown={event => { if (event.key === 'ArrowRight' || event.key === 'ArrowDown') { event.preventDefault(); setExpanded('primitive') } }}
+        onClick={() => setExpanded(current => current === 'primitive' ? null : 'primitive')}
         className="flex h-9 w-full items-center gap-2 rounded border border-slate-600 bg-slate-800 px-2 text-left hover:border-cyan-500 hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-cyan-300 disabled:opacity-40">
         <PrimitiveIcon kind="box" /><span className="min-w-0 flex-1 truncate">Polygon / Primitive</span><span aria-hidden="true" className="text-slate-400">›</span>
       </button>}
-      {(expanded || inQuickMenu) && modelCreationGroups.map(group => <div key={group.label} role="group" aria-label={group.label}
+      {(expanded === 'primitive' || inQuickMenu) && <div id={id + '-primitive'}>{modelCreationGroups.map(group => <div key={group.label} role="group" aria-label={group.label}
         className="mt-1 flex flex-wrap items-center gap-1 rounded border border-slate-600 bg-[#172235] p-1">
         {(inQuickMenu || group.label === 'Shape curves') && <p className="w-full px-1 text-[10px] text-slate-400">{group.label}</p>}
         {group.kinds.map(kind => <button key={kind} type="button" aria-label={`Add ${kind}`} title={`Add ${kind}`}
-          disabled={!canAddPrimitive} onClick={() => add(kind)}
+          disabled={!canAddPrimitive} onClick={() => onAddPrimitive(kind)}
           className="flex h-8 w-8 shrink-0 items-center justify-center rounded border border-slate-600 bg-slate-800 text-slate-100 hover:border-cyan-400 hover:bg-sky-800 focus-visible:outline-2 focus-visible:outline-cyan-300 disabled:opacity-40">
           <PrimitiveIcon kind={kind} />
         </button>)}
-      </div>)}
+      </div>)}</div>}
     </div>
     <div className="mt-2 border-t border-slate-700 pt-2 space-y-1">
-      {(['camera', 'light'] as const).map(kind => <div key={kind} className="relative"
-        onPointerEnter={event => { if (event.pointerType === 'mouse') setFlyout(kind) }} onPointerLeave={() => setFlyout(null)}>
-        <button type="button" disabled={!canAddSceneObject} aria-label={`Add ${kind}`} aria-haspopup="true" aria-expanded={flyout === kind}
-          onClick={() => setFlyout(kind)}
-          onKeyDown={event => { if (event.key === 'ArrowRight') { event.preventDefault(); setFlyout(kind) } }}
+      {(['camera', 'light'] as const).map(kind => <div key={kind} className="relative">
+        <button type="button" disabled={!canAddSceneObject} aria-label={`Add ${kind}`} aria-expanded={expanded === kind}
+          aria-controls={expanded === kind ? id + '-' + kind : undefined}
+          onClick={() => setExpanded(current => current === kind ? null : kind)}
+          onKeyDown={event => { if (event.key === 'ArrowRight') { event.preventDefault(); setExpanded(kind) } }}
           className="flex h-9 w-full items-center gap-2 rounded border border-slate-600 bg-slate-800 px-2 text-left hover:border-cyan-500 hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-cyan-300 disabled:opacity-40">
           {kind === 'camera' ? <CameraIcon /> : <LightIcon />}<span className="flex-1 capitalize">{kind}</span><span aria-hidden="true">›</span>
         </button>
-        {flyout === kind && <div role="group" aria-label={`${kind} types`} className="mt-1 rounded border border-slate-600 bg-[#172235] p-1">
+        {expanded === kind && <div id={id + '-' + kind} role="group" aria-label={`${kind} types`} className="mt-1 rounded border border-slate-600 bg-[#172235] p-1">
           {(kind === 'camera' ? ['perspective', 'orthographic'] as const : MODEL_LIGHT_TYPES).map(option =>
             <button key={option} type="button" disabled={!canAddSceneObject} onClick={() => kind === 'camera'
               ? onAddCamera(option as 'perspective' | 'orthographic') : onAddLight(option as ModelLightType)}
@@ -72,9 +60,9 @@ export function ModelAddMenu({ assets, candidate, onCandidate, canAddPrimitive, 
       </div>)}
     </div>
     <div className="mt-2 border-t border-slate-700 pt-2">
-      <label className="block text-[11px] text-slate-400" htmlFor="model3d-add-import">Imported model</label>
+      <label className="block text-[11px] text-slate-400" htmlFor={id + '-import'}>Imported model</label>
       <div className="mt-1 flex gap-1">
-        <select id="model3d-add-import" aria-label="Imported model to add" value={candidate} onChange={event => onCandidate(event.target.value)}
+        <select id={id + '-import'} aria-label="Imported model to add" value={candidate} onChange={event => onCandidate(event.target.value)}
           className="min-w-0 flex-1 rounded border border-slate-600 bg-slate-800 px-1 text-xs text-slate-100 focus-visible:outline-2 focus-visible:outline-cyan-300">
           <option value="">Choose asset</option>{assets.map(asset => <option key={asset.id} value={asset.id}>{asset.name}</option>)}
         </select>

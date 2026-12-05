@@ -1,6 +1,7 @@
 import { SHAPE_SELECTION_INSTANCE } from '../modeling/creation/nativeShapeSource'
 import type { Model3DData } from '../types'
 import type { ModelSelection } from '../inspection/types'
+import { MODEL_INSTANCE_NODE_ID } from '../inspection/modelSelection'
 import { primitiveReferenceRemovalReason } from '../modeling/poly/primitiveReference'
 import { PRIMITIVE_SELECTION_INSTANCE } from '../modeling/poly/primitiveSource'
 import { retainModelTextureSets } from '../texture/modelTextureSets'
@@ -27,8 +28,9 @@ export function modelSceneDeletionTargets(data: Model3DData, selections: readonl
       if (primitives.has(selection.nodeId)) primitiveIds.add(selection.nodeId)
     } else if (selection.instanceId === SCENE_OBJECT_SELECTION_INSTANCE) {
       if (data.sceneObjects?.objects.some(object => object.id === selection.nodeId)) sceneObjectIds.add(selection.nodeId)
-    } else if (selection.instanceId !== 'primary' && data.content?.instances[selection.instanceId]?.nodes[selection.nodeId]) {
-      instanceIds.add(selection.instanceId)
+    } else if (selection.instanceId !== 'primary') {
+      const instance = data.content?.instances[selection.instanceId]
+      if (instance && (selection.nodeId === MODEL_INSTANCE_NODE_ID || instance.nodes[selection.nodeId])) instanceIds.add(selection.instanceId)
     }
   }
   return { primitiveIds: Array.from(primitiveIds), instanceIds: Array.from(instanceIds),

@@ -623,6 +623,122 @@ export async function createNamedScene(page, name) {
   await dialog.waitFor({ state: 'hidden' })
 }
 
+/** Verify click-owned creation menus and persist the first render camera from the inspection view. */
+async function exerciseModelMenuRender(application, page, profile) {
+  await page.getByRole('navigation', { name: 'Editor mode', exact: true }).getByRole('button', { name: '3D Modeling', exact: true }).click()
+  const name = 'Camera from view'
+  await createNamedScene(page, name)
+  const navigation = page.getByRole('navigation', { name: '3D workspace · Beta', exact: true })
+  const viewport = page.getByRole('region', { name: '3D viewport 1', exact: true })
+  await navigation.waitFor()
+  const chooser = navigation.getByRole('combobox', { name: '3D workspace', exact: true })
+  const order = await (await chooser.isVisible() ? chooser.getByRole('option') : navigation.getByRole('button')).allTextContents()
+  assert.ok(order.includes('Render') && order.includes('Export') && order.indexOf('Render') < order.indexOf('Export'), order.join(', '))
+
+  await viewport.getByRole('button', { name: 'Add 3D object', exact: true }).click()
+  const primitive = viewport.getByRole('button', { name: 'Polygon / Primitive', exact: true })
+  const camera = viewport.getByRole('button', { name: 'Add camera', exact: true })
+  const light = viewport.getByRole('button', { name: 'Add light', exact: true })
+  await primitive.hover()
+  assert.equal(await primitive.getAttribute('aria-expanded'), 'false')
+  await primitive.click()
+  const box = viewport.getByRole('button', { name: 'Add box', exact: true })
+  await box.waitFor()
+  await camera.hover()
+  assert.equal(await camera.getAttribute('aria-expanded'), 'false')
+  assert.equal(await primitive.getAttribute('aria-expanded'), 'true')
+  await camera.click()
+  assert.equal(await primitive.getAttribute('aria-expanded'), 'false')
+  await light.hover()
+  assert.equal(await light.getAttribute('aria-expanded'), 'false')
+  assert.equal(await camera.getAttribute('aria-expanded'), 'true')
+  await light.click()
+  assert.equal(await camera.getAttribute('aria-expanded'), 'false')
+  assert.equal(await light.getAttribute('aria-expanded'), 'true')
+  await light.click()
+  assert.equal(await light.getAttribute('aria-expanded'), 'false')
+  await primitive.press('Enter')
+  await box.click()
+  await finishNumericPrimitive(page)
+
+  const settings = await openViewportSettings(viewport)
+  const viewSource = settings.getByRole('combobox', { name: 'View source', exact: true })
+  await viewSource.selectOption({ label: 'Orthographic' })
+  await viewSource.selectOption({ label: 'Top' })
+  await page.keyboard.press('Escape')
+  await openModelWorkspace(navigation, 'Render')
+  const framing = page.getByRole('region', { name: 'Camera and frame', exact: true })
+  const add = framing.getByRole('button', { name: 'Add Camera from View', exact: true })
+  await add.click()
+  const renderCamera = framing.getByRole('combobox', { name: 'Render camera', exact: true })
+  assert.equal(await renderCamera.locator('option:checked').textContent(), 'Camera 1')
+  await add.waitFor({ state: 'hidden' })
+
+  await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
+  const project = await saveProject(application, page, join(profile, 'render-camera-from-view.chorono.json'))
+  const authored = project.projectModelScenes.find(scene => scene.name === name).model3d.sceneObjects
+  const selected = authored.objects.find(object => object.id === authored.activeCameraId)
+  assert.equal(selected.projection, 'orthographic')
+  for (const axis of ['x', 'z']) assert.ok(Math.abs(selected.position[axis] - selected.target[axis]) < 1e-6)
+  assert.ok(selected.position.y > selected.target.y)
+  console.log('Creation menu: click toggles and keyboard activation. Render: first camera uses the Top orthographic view and persists as active.')
+}
+
+/** Exercise pointer and keyboard scene card actions on an isolated project fixture. */
+async function exerciseSceneCardActions(application, page, profile) {
+  await resizeWindow(application, page, 1440, 900)
+  await page.getByRole('navigation', { name: 'Editor mode', exact: true }).getByRole('button', { name: '3D Modeling', exact: true }).click()
+  const original = 'Scene card fixture', renamed = 'Renamed scene fixture', copied = `${renamed} Copy`
+  await createNamedScene(page, original)
+  await chooseCommand(page, 'Create', 'Box')
+  await finishNumericPrimitive(page)
+  await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
+
+  const gallery = page.getByRole('list', { name: 'Project 3D scenes', exact: true })
+  const card = name => gallery.getByRole('button', { name, exact: true })
+  const action = (name, item) => page.getByRole('menu', { name: `${name} actions`, exact: true }).getByRole('menuitem', { name: item, exact: true })
+  await card(original).press('Shift+F10')
+  await action(original, 'Open').press('Escape')
+  assert.ok(await card(original).evaluate(element => element === document.activeElement))
+  await card(original).press('Shift+F10')
+  await action(original, 'Open').press('ArrowDown')
+  await page.keyboard.press('Enter')
+  const form = page.getByRole('dialog', { name: 'Rename 3D scene', exact: true })
+  await form.getByRole('textbox', { name: 'Scene name' }).fill(renamed)
+  await form.getByRole('button', { name: 'Rename scene', exact: true }).click()
+
+  await card(renamed).click({ button: 'right' })
+  await action(renamed, 'Duplicate').click()
+  await card(copied).click({ button: 'right' })
+  await action(copied, 'Open').click()
+  await chooseCommand(page, 'Create', 'Sphere')
+  await finishNumericPrimitive(page)
+  await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
+  const editedFile = join(profile, 'scene-card-copies.chorono.json')
+  const edits = await saveProject(application, page, editedFile)
+  const source = edits.projectModelScenes.find(model => model.name === renamed)
+  const copy = edits.projectModelScenes.find(model => model.name === copied)
+  assert.notEqual(source.id, copy.id)
+  assert.equal(source.model3d.assetId, copy.model3d.assetId)
+  assert.deepEqual(source.model3d.modeling.objects.map(object => object.name), ['Box'])
+  assert.deepEqual(copy.model3d.modeling.objects.map(object => object.name), ['Box', 'Sphere'])
+
+  await card(copied).click({ button: 'right' })
+  page.once('dialog', dialog => dialog.dismiss())
+  await action(copied, 'Remove…').click()
+  await card(copied).waitFor()
+  await card(copied).click({ button: 'right' })
+  page.once('dialog', dialog => dialog.accept())
+  await action(copied, 'Remove…').click()
+  await card(copied).waitFor({ state: 'detached' })
+  await chooseCommand(page, 'Edit', 'Undo')
+  await card(copied).waitFor()
+  await chooseCommand(page, 'Edit', 'Redo')
+  await card(copied).waitFor({ state: 'detached' })
+  await card(renamed).waitFor()
+  console.log('3D scene cards: keyboard and pointer menus, rename, independent copy, remove, Undo and Redo verified.')
+}
+
 /** Add, wire, validate, and undo typed nodes in the real saved-graph editor. */
 async function exerciseParticleGraph(page, graph, options) {
   const canvas = graph.getByRole('group', { name: 'Node canvas', exact: true })
@@ -1347,7 +1463,8 @@ async function exerciseModes(application, page, profile, screenshot) {
   assert.ok(await mode('2D Graphics').isDisabled())
   const firstViewport = page.getByRole('region', { name: '3D viewport 1', exact: true })
   await chooseCommand(page, 'Create', 'Add 3D object…')
-  await page.getByRole('button', { name: /^Add Box/ }).click()
+  await page.getByRole('button', { name: 'Polygon / Primitive', exact: true }).click()
+  await page.getByRole('button', { name: 'Add box', exact: true }).click()
   await finishNumericPrimitive(page)
   await exerciseModelingDesign(application, page, firstViewport, profile, screenshot)
   await page.getByRole('button', { name: 'Add 3D object' }).click()
@@ -1389,7 +1506,7 @@ async function exerciseModes(application, page, profile, screenshot) {
   await workspace.getByRole('button', { name: 'Modeling', exact: true }).waitFor()
   assert.equal(await page.getByRole('treeitem', { name: 'Box', exact: true }).count(), 0)
   await chooseCommand(page, 'Create', 'Add 3D object…')
-  await page.getByRole('button', { name: /^Add Box/ }).press('ArrowDown')
+  await page.getByRole('button', { name: 'Polygon / Primitive', exact: true }).press('ArrowDown')
   await page.getByRole('button', { name: 'Add sphere', exact: true }).click()
   await finishNumericPrimitive(page)
   await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
@@ -1455,7 +1572,7 @@ async function exerciseSkeletonLoops(application, page, profile, screenshot) {
   const button = name => rig.getByRole('button', { name, exact: true })
   const choose = name => tasks.getByText(name, { exact: true }).click()
   await viewport.getByRole('button', { name: 'Add 3D object', exact: true }).click()
-  await page.getByRole('button', { name: /^Add Box;/ }).press('ArrowDown')
+  await page.getByRole('button', { name: 'Polygon / Primitive', exact: true }).press('ArrowDown')
   await page.getByRole('button', { name: 'Add sphere', exact: true }).click()
   await finishNumericPrimitive(page)
   await nav.getByRole('button', { name: 'Animation', exact: true }).click()
@@ -2831,7 +2948,7 @@ async function exercisePrimitiveUv(application, page, profile, screenshot) {
   await workspaces.getByRole('button', { name: 'Modeling', exact: true }).waitFor()
   const firstView = page.getByRole('region', { name: '3D viewport 1', exact: true })
   await firstView.getByRole('button', { name: 'Add 3D object', exact: true }).click()
-  await page.getByRole('button', { name: /^Add Box/ }).press('ArrowDown')
+  await page.getByRole('button', { name: 'Polygon / Primitive', exact: true }).press('ArrowDown')
   await page.getByRole('button', { name: 'Add plane', exact: true }).press('Enter')
   await finishNumericPrimitive(page)
   const inspector = page.getByRole('region', { name: 'UV inspector', exact: true })
@@ -3409,7 +3526,7 @@ async function exerciseAngularUvProjection(application, page, profile, screensho
     const name = `${label} UV projection`
     await createNamedScene(page, name)
     await viewport.getByRole('button', { name: 'Add 3D object', exact: true }).click()
-    await page.getByRole('button', { name: /^Add Box/ }).press('ArrowDown')
+    await page.getByRole('button', { name: 'Polygon / Primitive', exact: true }).press('ArrowDown')
     await page.getByRole('button', { name: `Add ${kind}`, exact: true }).press('Enter')
     await finishNumericPrimitive(page)
 
@@ -3633,7 +3750,8 @@ async function exerciseUvProjectionFrames(application, page, profile, screenshot
   await createNamedScene(page, name)
   const viewport = page.getByRole('region', { name: '3D viewport 1', exact: true })
   await viewport.getByRole('button', { name: 'Add 3D object', exact: true }).click()
-  await page.getByRole('button', { name: /^Add Box/ }).press('Enter')
+  await page.getByRole('button', { name: 'Polygon / Primitive', exact: true }).press('Enter')
+  await page.getByRole('button', { name: 'Add box', exact: true }).press('Enter')
   await finishNumericPrimitive(page)
   await enterNumber(page.getByRole('region', { name: 'Primitive properties' }).getByRole('textbox', { name: 'rotation Y', exact: true }), 90)
   await go('Material')
@@ -3758,7 +3876,7 @@ async function exerciseUvLscm(application, page, profile, screenshot) {
   const go = name => openModelWorkspace(workspaces, name)
   const viewport = page.getByRole('region', { name: '3D viewport 1', exact: true })
   await viewport.getByRole('button', { name: 'Add 3D object', exact: true }).click()
-  await page.getByRole('button', { name: /^Add Box/ }).press('ArrowDown')
+  await page.getByRole('button', { name: 'Polygon / Primitive', exact: true }).press('ArrowDown')
   await page.getByRole('button', { name: 'Add plane', exact: true }).press('Enter')
   await finishNumericPrimitive(page)
   await go('Material')
@@ -5640,6 +5758,79 @@ async function exerciseUvAtlasReference(application, page, profile, screenshot, 
   console.log('UV atlas reference: oriented pixels, checker visibility, failed replacement, UDIM and compact UI verified. GLB, project and history unchanged.')
 }
 
+/** Import an untouched GLB from the gallery and verify assembly gestures,
+ * independent part controls, draft Undo/Redo and portable reopen. */
+async function exerciseImportedAssemblyTransform(application, page, profile) {
+  const name = 'Imported assembly transform'
+  await resizeWindow(application, page, 1440, 900)
+  const modeling = page.getByRole('navigation', { name: 'Editor mode' }).getByRole('button', { name: '3D Modeling', exact: true })
+  await modeling.click()
+  const file = join(profile, `${name}.glb`)
+  await writeFile(file, await readFile(join(root, 'examples/3d/chorono-door-material-study.glb')))
+  const [picker] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Open GLB / glTF', exact: true }).click()])
+  await picker.setFiles(file)
+  const explorer = page.getByRole('tree', { name: '3D Scene Explorer' })
+  const assembly = explorer.getByRole('treeitem', { name: 'Model', exact: true })
+  await assembly.click()
+  const notices = page.getByTitle('Dismiss', { exact: true })
+  while (await notices.count()) await notices.first().click()
+  const number = label => page.getByRole('textbox', { name: label, exact: true })
+  const waitForNumber = async (field, value) => page.waitForFunction(
+    ({ input, value }) => Number(input.value) === value, { input: await field.elementHandle(), value })
+  const x = number('Instance position X (cm)')
+  assert.equal(Number(await x.inputValue()), 0)
+  const viewport = page.getByRole('region', { name: '3D viewport 1', exact: true })
+  const host = viewport.getByLabel('3D model view', { exact: true }).locator('..')
+  await host.press('g')
+  const move = viewport.getByRole('button', { name: 'move model assembly X axis', exact: true })
+  await move.waitFor()
+  const axis = await move.boundingBox()
+  assert.ok(axis)
+  const axisX = axis.x + axis.width / 2, axisY = axis.y + axis.height / 2
+  await page.mouse.move(axisX, axisY)
+  await page.mouse.down()
+  await page.mouse.move(axisX + 44, axisY, { steps: 8 })
+  await page.mouse.up()
+  const draggedX = Number(await x.inputValue())
+  assert.ok(Math.abs(draggedX) > 1, `Expected pointer drag to move the imported assembly, got ${draggedX} cm`)
+  await page.getByRole('button', { name: 'Undo', exact: true }).last().click()
+  await waitForNumber(x, 0)
+  await page.getByRole('button', { name: 'Redo', exact: true }).last().click()
+  await waitForNumber(x, draggedX)
+  await enterNumber(x, 125)
+
+  await host.press('e')
+  const rotate = viewport.getByRole('button', { name: 'rotate model assembly Z axis', exact: true })
+  await rotate.press('ArrowRight')
+  await waitForNumber(number('Instance rotation Z (deg)'), 15)
+  await host.press('s')
+  await viewport.getByRole('button', { name: 'Uniform scale model assembly', exact: true }).first().press('ArrowRight')
+  await waitForNumber(number('Instance scale'), 1.05)
+
+  const search = page.getByRole('searchbox', { name: 'Search 3D scene', exact: true })
+  await search.fill('Door A')
+  await explorer.getByRole('treeitem', { name: 'Door A', exact: true }).click()
+  const localX = number('Node position X')
+  const partX = Number((Number(await localX.inputValue()) + .25).toFixed(5))
+  await enterNumber(localX, partX)
+  await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
+  const portable = join(profile, 'imported-assembly.chorono.json')
+  const project = await saveProject(application, page, portable)
+  const instance = project.projectModelScenes.find(scene => scene.name === name).model3d.content.instances.primary
+  assert.equal(instance.position.x, 1.25)
+  assert.equal(instance.rotation.z, 15)
+  assert.equal(instance.scale, 1.05)
+  assert.equal(instance.nodes.n1.position.x, partX)
+
+  await openUvVerificationProject(page, portable)
+  const gallery = page.getByRole('list', { name: 'Project 3D scenes', exact: true })
+  if (!await gallery.isVisible()) await modeling.click()
+  await gallery.getByRole('button', { name, exact: true }).click()
+  await assembly.click()
+  await waitForNumber(x, 125)
+  console.log('Imported GLB assembly: pointer transform, Undo/Redo, numeric placement, local part editing and portable reopen verified.')
+}
+
 /** Exercise the UVW Map row on authored primitives and imported glTF, using
  * the actual panel and stored portable recipes. */
 async function exerciseUvModifierAuthoring(application, page, profile, previousProject) {
@@ -6019,6 +6210,103 @@ async function exerciseUvTextureDocument(application, page, profile, screenshot,
   await mode('2D Graphics')
   await openUvVerificationProject(page, previousProject)
   console.log('UVW selection round-trip, embedded Texture Edit, native preview, paint, asset assignment and GLB texture verified.')
+}
+
+/** Verify source pixels, cancellation, publication and ownership for a real
+ * imported model containing two doors that share an embedded map. */
+async function exerciseImportedUvTexture(application, page, profile, previousProject) {
+  const name = 'Imported UV texture'
+  const source = textureGraphFixture(await readFile(join(root, 'examples/3d/chorono-door-material-study.glb')))
+  const { mode, go } = await openUvVerificationPatch(application, page, profile, name, 'Door A', source, false)
+  await resizeWindow(application, page, 1440, 900)
+  await go('UV Layout')
+  const atlas = page.getByRole('region', { name: 'UV layout', exact: true })
+  const textures = page.getByRole('region', { name: 'Textures', exact: true })
+  const embedded = atlas.locator('canvas[data-uv-embedded-texture="0"]')
+  const edit = textures.getByRole('button', { name: 'Edit Azure Grid', exact: true })
+  await embedded.waitFor()
+  const texels = canvas => {
+    const context = canvas.getContext('2d')
+    return [[8, 8], [55, 8], [32, 32], [8, 55], [55, 55]].flatMap(([x, y]) => Array.from(context.getImageData(x, y, 1, 1).data))
+  }
+  const original = await embedded.evaluate(texels)
+  assert.ok(original.some((value, index) => index % 4 === 3 && value), 'No native image pixels in the UV atlas.')
+  const toggle = textures.getByRole('checkbox', { name: 'Show texture in UV Layout', exact: true })
+  await toggle.uncheck()
+  await embedded.waitFor({ state: 'hidden' })
+  await toggle.check()
+  await embedded.waitFor()
+
+  const uvInspector = page.getByRole('region', { name: 'UV inspector', exact: true })
+  await chooseUvComponents(uvInspector, 'f0')
+  const editor = page.getByRole('region', { name: 'Texture Mode editor', exact: true })
+  const activeMode = page.getByRole('navigation', { name: 'Editor mode', exact: true })
+    .getByRole('button', { name: 'Texture Edit', exact: true, pressed: true })
+  const apply = editor.getByRole('button', { name: 'Save & return', exact: true })
+  const open = async () => {
+    await edit.click()
+    await activeMode.waitFor()
+    await editor.locator('svg[data-uv-selection="f0"]').waitFor()
+    await editor.locator('footer').getByText('Base color · UV tile 1001', { exact: true }).waitFor()
+    const canvas = editor.getByLabel('Image painting canvas', { exact: true })
+    await canvas.waitFor()
+    const element = await canvas.elementHandle()
+    try {
+      await page.waitForFunction(({ element, original }) => {
+        if (element.width !== 64 || element.height !== 64) return false
+        const context = element.getContext('2d')
+        const samples = [[8, 8], [55, 8], [32, 32], [8, 55], [55, 55]]
+          .flatMap(([x, y]) => Array.from(context.getImageData(x, y, 1, 1).data))
+        return samples.every((value, index) => Math.abs(value - original[index]) <= 1)
+      }, { element, original })
+    } finally { await element.dispose() }
+    return canvas
+  }
+  await open()
+  await editor.getByRole('button', { name: 'Cancel texture edit', exact: true }).click()
+  await editor.waitFor({ state: 'hidden' })
+  assert.deepEqual(await embedded.evaluate(texels), original)
+
+  const canvas = await open()
+  await editor.getByLabel('Brush color', { exact: true }).fill('#c62b71')
+  await canvas.click()
+  const element = await canvas.elementHandle()
+  try {
+    await page.waitForFunction(element => {
+      const context = element.getContext('2d')
+      return [198, 43, 113, 255].every((value, index) => Math.abs(context.getImageData(32, 32, 1, 1).data[index] - value) <= 1)
+    }, element)
+  } finally { await element.dispose() }
+  const outputName = 'Edited door base color'
+  await editor.getByRole('textbox', { name: 'Image document name', exact: true }).fill(outputName)
+  await editor.getByRole('textbox', { name: 'Image document name', exact: true }).press('Tab')
+  await apply.click()
+  await editor.waitFor({ state: 'hidden' })
+  await textures.getByRole('button', { name: `Edit ${outputName}`, exact: true }).waitFor()
+  await atlas.locator('image[data-uv-atlas-texture="1001"]').waitFor()
+  await embedded.waitFor({ state: 'hidden' })
+  assert.deepEqual(await selectedUvComponents(page), ['f0'])
+
+  await go('Modeling')
+  await page.getByRole('searchbox', { name: 'Search 3D scene' }).fill('Door B')
+  await page.getByRole('treeitem', { name: 'Door B', exact: true }).click()
+  await go('UV Layout')
+  await embedded.waitFor()
+  assert.deepEqual(await embedded.evaluate(texels), original)
+  await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
+  const saved = await saveProject(application, page, join(profile, 'imported-uv-texture.chorono.json'))
+  const item = saved.projectModelScenes.find(scene => scene.name === name)
+  const [set] = item.model3d.textureSets.sets
+  assert.equal(item.model3d.textureSets.sets.length, 1)
+  assert.equal(set.uvChannelId, 'uv_source0')
+  assert.deepEqual(set.resolution, [64, 64])
+  assert.equal(set.assignment.nodeId, 'n1')
+  const published = saved.assets.find(asset => asset.id === set.baseColorDocument)
+  assert.equal(published?.name, outputName)
+  assert.deepEqual([published.editableImage.width, published.editableImage.height], [64, 64])
+  await mode('2D Graphics')
+  await openUvVerificationProject(page, previousProject)
+  console.log('Embedded glTF atlas pixels, Texture Edit round trip and shared material preservation verified.')
 }
 
 /** Paint on a real GLB's slot UVs, observe the transient viewport before
@@ -7452,7 +7740,8 @@ async function exerciseFolderProject(application, page, profile, screenshot) {
   await createNamedScene(page, 'Folder studio')
   await page.locator('#desktop-menu-Create').getByRole('button', { name: 'Create', exact: true }).waitFor()
   await chooseCommand(page, 'Create', 'Add 3D object…')
-  await page.getByRole('button', { name: /^Add Box/ }).click()
+  await page.getByRole('button', { name: 'Polygon / Primitive', exact: true }).click()
+  await page.getByRole('button', { name: 'Add box', exact: true }).click()
   await finishNumericPrimitive(page)
   await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
 
@@ -7570,7 +7859,8 @@ async function exerciseProject2DScenes(application, page, profile) {
   await studioName.getByRole('button', { name: 'Create scene' }).click()
   await page.locator('#desktop-menu-Create').getByRole('button', { name: 'Create', exact: true }).waitFor()
   await chooseCommand(page, 'Create', 'Add 3D object…')
-  await page.getByRole('button', { name: /^Add Box/ }).click()
+  await page.getByRole('button', { name: 'Polygon / Primitive', exact: true }).click()
+  await page.getByRole('button', { name: 'Add box', exact: true }).click()
   await finishNumericPrimitive(page)
   await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
   const modeling = page.getByRole('region', { name: '3D Viewports', exact: true })
@@ -8210,6 +8500,10 @@ async function smoke() {
       await exerciseUvModifierAuthoring(application, page, profile, original)
       return
     }
+    if (process.argv.includes('--imported-assembly')) {
+      await exerciseImportedAssemblyTransform(application, page, profile)
+      return
+    }
     if (process.argv.includes('--uvw-tools')) {
       const original = join(profile, 'uv-tools-source.chorono.json')
       const screenshot = process.argv.includes('--screenshot')
@@ -8220,6 +8514,15 @@ async function smoke() {
     }
     if (process.argv.includes('--uvw-inspection')) {
       await exerciseUvInspectionViewport(page, process.argv.includes('--screenshot') ? desktopOutput : undefined)
+      return
+    }
+    if (process.argv.includes('--scene-card-actions')) {
+      await exerciseSceneCardActions(application, page, profile)
+      return
+    }
+    if (process.argv.includes('--model-creation-menu')) {
+      await resizeWindow(application, page, 1440, 900)
+      await exerciseModelMenuRender(application, page, profile)
       return
     }
     if (process.argv.includes('--scene-camera')) {
@@ -8249,6 +8552,12 @@ async function smoke() {
       const screenshot = process.argv.includes('--screenshot')
       await exerciseMaterialReference(application, page, profile, screenshot)
       await exerciseTextureGraph(application, page, profile, screenshot)
+      return
+    }
+    if (process.argv.includes('--imported-uv-texture')) {
+      const original = join(profile, 'imported-uv-texture-source.chorono.json')
+      await saveProject(application, page, original)
+      await exerciseImportedUvTexture(application, page, profile, original)
       return
     }
     if (process.argv.includes('--texture-bindings') || process.argv.includes('--uvw-texture')) {
@@ -8404,6 +8713,7 @@ async function smoke() {
     await exerciseUvPackCheckpoint(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
     await exerciseUvAtlasReference(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
     await exerciseUvTextureDocument(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
+    await exerciseImportedUvTexture(application, page, profile, join(profile, 'saved.chorono.json'))
     await exerciseTextureSetSources(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
     await exerciseTextureDocument(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))
     await exerciseTextureSurfaceUdim(application, page, profile, screenshot, join(profile, 'saved.chorono.json'))

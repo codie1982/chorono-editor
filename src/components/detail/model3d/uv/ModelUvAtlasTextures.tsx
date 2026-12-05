@@ -12,8 +12,9 @@ import styles from '../ModelTaskWorkspace.module.css'
 
 export interface UvMaterialTextureRow {
   readonly key: string
-  readonly asset: Asset
+  readonly name: string
   readonly binding: string
+  readonly editUnavailable?: string
   readonly active: boolean
   preview(): void
   edit(): void
@@ -79,11 +80,12 @@ export function ModelUvAtlasTextures({ id, tile, links, actions }: {
     {(!!links.length || !!actions.materialImages.length) && <ul className={styles.uvTextureList} aria-label="Textures on this tile">
       {actions.materialImages.map(row => <li key={row.key} className={styles.uvTextureRow}>
         <button type="button" className={styles.listButton} aria-pressed={row.active}
-          onClick={row.preview} onDoubleClick={() => { if (!actions.disabled && !busy) row.edit() }}>
-          <strong>{row.asset.name}</strong><span>{row.binding}</span>
+          onClick={row.preview} onDoubleClick={() => { if (!actions.disabled && !busy && !row.editUnavailable) row.edit() }}>
+          <strong>{row.name}</strong><span>{row.binding}</span>
+          {row.editUnavailable && <span>{row.editUnavailable}</span>}
         </button>
-        <button type="button" className={styles.listButton} aria-label={`Edit ${row.asset.name}`} title={`Open ${row.asset.name} in Texture Edit`}
-          disabled={actions.disabled || busy} onClick={row.edit}><WelcomeIcon name="edit" size={15} /></button>
+        <button type="button" className={styles.listButton} aria-label={`Edit ${row.name}`} title={row.editUnavailable ?? `Open ${row.name} in Texture Edit`}
+          disabled={actions.disabled || busy || !!row.editUnavailable} onClick={row.edit}><WelcomeIcon name="edit" size={15} /> Edit Texture</button>
         <button type="button" className={styles.listButton} disabled={actions.disabled || busy} onClick={row.material}>Open in Material</button>
       </li>)}
       {links.map(link => {

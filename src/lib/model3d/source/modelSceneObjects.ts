@@ -1,5 +1,6 @@
 import type { Model3DData } from '../types'
 import type { ModelViewCamera } from '../inspection/types'
+import { rollCamera } from '../inspection/cameraNavigation'
 import { assertAreaLightCoverage, DEFAULT_AREA_COVERAGE, type ModelAreaLightCoverage } from './modelAreaLight'
 import { defaultModelAim, MODEL_SCENE_COORDINATE_LIMIT, modelAimDistance } from './modelAim'
 
@@ -56,15 +57,20 @@ export function isPunctualSceneLight(object: ModelSceneObject): object is ModelP
   return object.kind === 'light' && object.lightType !== 'area'
 }
 
-/** Convert a view to an independent camera object. No legacy camera field is modified. */
+/** Capture an inspection view as an independent scene camera in world metres.
+ * At a vertical pole, the saved position cannot encode yaw. Fold that yaw
+ * into roll to preserve the screen axes after save and reopen. */
 export function cameraFromView(id: string, view: ModelViewCamera, name = 'Camera'): ModelSceneCamera {
   const yaw = view.yaw * Math.PI / 180, pitch = view.pitch * Math.PI / 180
   const target = { x: view.targetX, y: view.targetY, z: view.targetZ }
+  const vertical = Math.abs(view.pitch) === 90
+  const horizontal = vertical ? 0 : view.distance * Math.cos(pitch)
+  const roll = (vertical ? rollCamera(view, Math.sign(view.pitch) * view.yaw).roll : view.roll) ?? 0
   return { id, name, kind: 'camera', position: {
-    x: target.x + view.distance * Math.sin(yaw) * Math.cos(pitch),
+    x: target.x + horizontal * Math.sin(yaw),
     y: target.y + view.distance * Math.sin(pitch),
-    z: target.z + view.distance * Math.cos(yaw) * Math.cos(pitch),
-  }, target, roll: view.roll ?? 0, projection: view.projection, fov: view.fov, orthoHeight: view.orthoHeight }
+    z: target.z + horizontal * Math.cos(yaw),
+  }, target, roll, projection: view.projection, fov: view.fov, orthoHeight: view.orthoHeight }
 }
 
 /** Derive the renderer's orbit view from the authored position and target. */

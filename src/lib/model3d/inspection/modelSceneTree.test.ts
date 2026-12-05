@@ -5,7 +5,7 @@ import { modelDefaults, validateModel } from '../source/modelDefaults'
 import { addPrimitive } from '../modeling/poly/primitiveSource'
 import { buildModelSceneTree, searchModelSceneTree } from './modelSceneTree'
 import { setModelTreeFlag, setModelTreeVisibility } from '../source/modelVisibility'
-import { modelSelectionKey } from './modelSelection'
+import { MODEL_INSTANCE_NODE_ID, modelSelectionKey, selectableModelObjects } from './modelSelection'
 import { emptyScene } from '../../defaults'
 import { newModelLayer } from '../source/modelDefaults'
 import { parseSceneJson } from '../../format/scene/SceneJsonConverter'
@@ -28,6 +28,20 @@ describe('3D Scene Explorer hierarchy and visibility', () => {
     const search = searchModelSceneTree(tree, 'Cube')!
     expect(search.children[0].children.map(item => item.id)).toEqual(['group:models'])
     expect(search.children[0].children[0].children[0].children[0].children[0].name).toBe('Cube')
+  })
+
+  it('selects an imported assembly independently of its glTF root node', () => {
+    const data = modelDefaults('asset')
+    const assembly = { instanceId: 'primary', nodeId: MODEL_INSTANCE_NODE_ID }
+    const part = { instanceId: 'primary', nodeId: 'n0' }
+    const keys = new Set([modelSelectionKey(assembly)])
+    const tree = buildModelSceneTree('Scene', data, resource, lookup, keys)
+    const imported = tree.children[0].children[0].children[0]
+    expect(imported.selection).toEqual(assembly)
+    expect(imported.children[0].selection).toEqual(part)
+    expect(imported.children[0].children[0].selection).toEqual({ ...part, nodeId: 'n1' })
+    expect(selectableModelObjects(data, resource, lookup, keys)).toEqual([assembly])
+    expect(selectableModelObjects(data, resource, lookup)).toEqual([part, { ...part, nodeId: 'n1' }])
   })
 
   it('persists eye edits without losing child overrides and filters isolation', () => {

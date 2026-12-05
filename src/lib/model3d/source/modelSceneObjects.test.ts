@@ -5,6 +5,7 @@ import { dragCameraTarget, orientFreeCamera, rotateSceneCamera } from './modelCa
 import { transformSelection } from '../inspection/transformSelection'
 import { modelSceneDeletionTargets, removeModelSceneObjects } from './modelSceneDeletion'
 import { buildModelSceneTree } from '../inspection/modelSceneTree'
+import { cameraScreenAxes } from '../inspection/cameraNavigation'
 import { emptyScene } from '../../defaults'
 import { newModelLayer } from './modelDefaults'
 import { parseSceneJson } from '../../format/scene/SceneJsonConverter'
@@ -26,6 +27,19 @@ describe('authored 3D camera and light objects', () => {
     const scene = emptyScene(); scene.layers = [{ ...newModelLayer('three'), model3d: renamed }]
     expect(parseSceneJson(JSON.stringify(scene), true).layers[0].model3d?.sceneObjects).toEqual(renamed.sceneObjects)
     expect(buildModelSceneTree('Scene', renamed, undefined, () => undefined).children[0].children.find(group => group.id === 'group:cameras')?.children.map(item => item.name)).toEqual(['Camera', 'Detail'])
+  })
+
+  it.each([[90, 115], [-90, -65]])('preserves the view axes at %s degrees pitch on save', (pitch, expectedRoll) => {
+    const base = modelDefaults()
+    const inspection = { ...base.camera, targetX: 3, targetY: 2, targetZ: -7, yaw: 90, pitch, roll: 25,
+      projection: 'orthographic' as const, orthoHeight: 2.8 }
+    const camera = cameraFromView('vertical', inspection)
+    expect(camera.position).toEqual({ x: 3, y: 2 + Math.sign(pitch) * inspection.distance, z: -7 })
+    expect(camera.roll).toBe(expectedRoll)
+    const actual = cameraScreenAxes(viewFromCamera(camera)), expected = cameraScreenAxes(inspection)
+    for (const vector of ['right', 'up'] as const) {
+      for (const axis of ['x', 'y', 'z'] as const) expect(actual[vector][axis]).toBeCloseTo(expected[vector][axis], 12)
+    }
   })
 
   it('rejects a degenerate camera, duplicate identity and invalid light', () => {

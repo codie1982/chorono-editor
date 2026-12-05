@@ -29,6 +29,7 @@ import { editorResourceBudget, type ResourceReservation } from '../../resources/
 import { rectInsideRect, rectIntersectsRect, rectInsideCircle, rectIntersectsCircle, rectInsidePolygon, rectIntersectsPolygon, type SelectionContainMode } from '../../selection/canvasShapes'
 import type { SelectionRegion } from '../../selection/selectionGesture'
 import type { Model3DData, Model3DResource } from '../types'
+import { MODEL_INSTANCE_NODE_ID } from '../inspection/modelSelection'
 import type { ModelEmitterProjection, ModelEmitterProjectionInput, ModelGizmo, ModelInspection, ModelJointPoint, ModelResourceLookup, ModelRigProjection, ModelSelection, ModelTextureSurfaceTarget, ModelUvFaceTarget, ModelWorldBounds, ModelWorldMeasurement } from '../inspection/types'
 import type { ModelRigGuidePoints } from './applyModelIk'
 import type { ModelPreparedSource } from '../resources/modelInventory'
@@ -122,7 +123,8 @@ export class ModelComposition {
       } else working.rigGuides = working.pose.sample(instance, data.content?.explode ?? 0, !!editView, id, stacks, editView?.rigPreview,
         editView?.importedRig?.rest && editView.importedRig.target.instanceId === id ? editView.importedRig.target : undefined,
         editView?.uvTexturePreview)
-      working.pose.setInspectionIsolation(isolation && new Set(isolation.filter(s => s.instanceId === id).map(s => s.nodeId)))
+      const isolatedNodes = isolation && new Set(isolation.filter(s => s.instanceId === id).map(s => s.nodeId))
+      working.pose.setInspectionIsolation(isolatedNodes?.has(MODEL_INSTANCE_NODE_ID) ? undefined : isolatedNodes)
       working.pose.setShadows(shadows)
     }
     const nativeObject = data.modeling?.objects.find(object => object.id === editView?.nativeRigObjectId)
@@ -369,10 +371,15 @@ export class ModelComposition {
   selectPolyRegion(id: string, mode: PolySelectionMode, region: SelectionRegion, containment: SelectionContainMode, width: number, height: number): string[] {
     return this.polyView(id, width, height)?.selectRegion(mode, region, containment) ?? []
   }
-  private nodeFor(s: ModelSelection) { return s.instanceId === SCENE_OBJECT_SELECTION_INSTANCE ? this.sceneObjects.marker(s.nodeId)
-    : s.instanceId === SHAPE_SELECTION_INSTANCE ? this.shapes.getNode(s.nodeId)
-    : s.instanceId === PRIMITIVE_SELECTION_INSTANCE
-    ? this.primitives.getNode(s.nodeId) : this.poses.get(s.instanceId)?.pose.getNode(s.nodeId) }
+  /** Resolve a selection to its own transform pivot, including the assembly's
+   * placement group above the normalized glTF hierarchy. */
+  private nodeFor(s: ModelSelection) {
+    if (s.instanceId === SCENE_OBJECT_SELECTION_INSTANCE) return this.sceneObjects.marker(s.nodeId)
+    if (s.instanceId === SHAPE_SELECTION_INSTANCE) return this.shapes.getNode(s.nodeId)
+    if (s.instanceId === PRIMITIVE_SELECTION_INSTANCE) return this.primitives.getNode(s.nodeId)
+    const pose = this.poses.get(s.instanceId)?.pose
+    return s.nodeId === MODEL_INSTANCE_NODE_ID ? pose?.getMeasureRoot() : pose?.getNode(s.nodeId)
+  }
   private selected() { const s = this.currentInspection?.selection; return s ? this.nodeFor(s) : undefined }
   /** Project the prepared pose's visible imported bones. The 2D guide stays out of rendered/exported geometry. */
   projectSkeleton(instanceId: string, width: number, height: number): ModelRigProjection {
@@ -636,7 +643,8 @@ export class ModelComposition {
     const rect = projectedVisibleBounds(box, this.camera, width, height)
     const screenRadius = rect ? Math.max(52, Math.min(180, Math.max(rect.w, rect.h) * .62 + 12)) : 65
     return { ...handles, screenRadius,
-      localUnitsPerPresentation: s.instanceId === PRIMITIVE_SELECTION_INSTANCE || s.instanceId === SHAPE_SELECTION_INSTANCE || s.instanceId === SCENE_OBJECT_SELECTION_INSTANCE ? 1 : this.poses.get(s.instanceId)!.pose.radius }
+      localUnitsPerPresentation: s.nodeId === MODEL_INSTANCE_NODE_ID || s.instanceId === PRIMITIVE_SELECTION_INSTANCE
+        || s.instanceId === SHAPE_SELECTION_INSTANCE || s.instanceId === SCENE_OBJECT_SELECTION_INSTANCE ? 1 : this.poses.get(s.instanceId)!.pose.radius }
   }
   /** Project 3D Simulation guides without adding scene meshes, changing selection, or joining output. */
   projectEmitters(emitters: readonly ModelEmitterProjectionInput[], width: number, height: number): ModelEmitterProjection[] {

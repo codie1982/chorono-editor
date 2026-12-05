@@ -5,6 +5,10 @@ import type { Model3DData, Model3DResource } from '../types'
 import { PRIMITIVE_SELECTION_INSTANCE } from '../modeling/poly/primitiveSource'
 import { SCENE_OBJECT_SELECTION_INSTANCE } from '../source/modelSceneObjects'
 
+/** View-only selection of an imported assembly. Decoded glTF node IDs use
+ * n-prefixed indices, leaving this key distinct from every source node. */
+export const MODEL_INSTANCE_NODE_ID = '@instance'
+
 /** Stable view-local key for reusing the 2D selection-set policy. JSON encoding
  * avoids collisions between arbitrary imported instance and node identifiers. */
 export function modelSelectionKey(selection: ModelSelection): string {
@@ -29,6 +33,11 @@ export function selectableModelObjects(data: Model3DData, primary: Model3DResour
   for (const [instanceId, instance] of instances) {
     if (instanceId === 'primary' && primary?.isExplicitEmptyScene || instance?.visible === false || instance?.frozen) continue
     const inventory = (instanceId === 'primary' ? primary : lookup(instance?.assetId ?? ''))?.inventory
+    const assembly = { instanceId, nodeId: MODEL_INSTANCE_NODE_ID }
+    if (inventory && isolatedKeys?.has(modelSelectionKey(assembly))) {
+      result.push(assembly)
+      continue
+    }
     const nodes = new Map(inventory?.nodes.map(node => [node.id, node]) ?? [])
     const available = new Map<string, boolean>(), visiting = new Set<string>()
     const canSelect = (nodeId: string): boolean => {

@@ -2,6 +2,7 @@ import type { ChronoScene, Layer } from '@/lib/types'
 import { EditorPointerSession, type EditorPointerSample, type EditorPointerStart } from '@/components/canvas/interactions/EditorPointerSession'
 import type { ModelGizmo, ModelSelection } from '@/lib/model3d/inspection/types'
 import type { Model3DData } from '@/lib/model3d/types'
+import type { ModelInventory } from '@/lib/model3d/content/types'
 import { transformSelection, type ModelAxis, type ModelTransformTool } from '@/lib/model3d/inspection/transformSelection'
 import type { ModelClipEditor } from '../ModelContentTimeline'
 interface Preview { scene: ChronoScene; layer: Layer }
@@ -30,9 +31,11 @@ export class ModelViewportEditSession extends EditorPointerSession<Preview> {
 }
 
 /** Convert a drag on one projected axis into the model operation's local
- * units, degrees or scale factor. Collapsed axes contribute zero motion. */
-export function modelGizmoEdit(selection: ModelSelection, tool: ModelTransformTool, axis: ModelAxis, gizmo: ModelGizmo, resolveDelta: (delta: number) => number = delta => delta): ModelViewportEdit {
-  return (data, dx, dy) => transformSelection(data, selection, tool, axis, resolveDelta(gizmoAxisDelta(tool, axis, gizmo, dx, dy)))
+ * units, degrees or scale factor. The prepared inventory enables the first
+ * transform of an imported model in the same draft command. */
+export function modelGizmoEdit(selection: ModelSelection, tool: ModelTransformTool, axis: ModelAxis, gizmo: ModelGizmo,
+  resolveDelta: (delta: number) => number = delta => delta, inventory?: ModelInventory): ModelViewportEdit {
+  return (data, dx, dy) => transformSelection(data, selection, tool, axis, resolveDelta(gizmoAxisDelta(tool, axis, gizmo, dx, dy)), inventory)
 }
 
 /** Map CSS pixels on a single screen axis to the gesture's source unit. */

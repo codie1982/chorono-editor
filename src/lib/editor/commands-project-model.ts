@@ -1,6 +1,6 @@
 import type { Layer } from '../types'
 import type { Asset } from '../asset/types'
-import { assertProjectModelScenes, supportsProjectModelAsset, validateProjectModelName, type ProjectModelAssetGroup, type ProjectModelScene } from '../model3d/source/projectModelScenes'
+import { assertProjectModelScenes, projectModelCopyName, supportsProjectModelAsset, validateProjectModelName, type ProjectModelAssetGroup, type ProjectModelScene } from '../model3d/source/projectModelScenes'
 import { makeImportAssetsCmd } from './commands-import'
 import type { EditorCommand } from './commands-keyframe'
 
@@ -40,6 +40,49 @@ export function makeRenameProjectModelCmd(id: string, value: string): EditorComm
     },
     undo: scene => previousName === undefined ? scene : { ...scene,
       projectModelScenes: scene.projectModelScenes?.map(item => item.id === id ? { ...item, name: previousName! } : item) },
+  }
+}
+
+/** Copy editable scene source and organizer links. Private clips keep their
+ * serialized content root. Linked project assets retain their shared IDs. */
+export function makeDuplicateProjectModelCmd(id: string, copyId: string): EditorCommand {
+  return {
+    label: 'Duplicate 3D scene',
+    execute(scene) {
+      const models = scene.projectModelScenes ?? []
+      const index = models.findIndex(item => item.id === id)
+      if (index < 0) throw new Error('The 3D scene is no longer in this project.')
+      // Match the native project organizer's 3D scene limit.
+      if (models.length >= 1000) throw new Error('A folder project supports up to 1000 3D scenes.')
+      const model = models[index]
+      const copy = { ...structuredClone(model), id: copyId, name: projectModelCopyName(models, model.name) }
+      const next = { ...scene, projectModelScenes: [...models.slice(0, index + 1), copy, ...models.slice(index + 1)] }
+      assertProjectModelScenes(next)
+      return next
+    },
+    undo: scene => ({ ...scene, projectModelScenes: scene.projectModelScenes?.filter(item => item.id !== copyId) }),
+  }
+}
+
+/** Remove the scene entry in one Undo step. Restore its original order and
+ * source on Undo. Global assets remain available to the rest of the project. */
+export function makeRemoveProjectModelCmd(id: string): EditorCommand {
+  let previous: ProjectModelScene | undefined
+  let index = -1
+  return {
+    label: 'Remove 3D scene',
+    execute(scene) {
+      const models = scene.projectModelScenes ?? []
+      index = models.findIndex(item => item.id === id)
+      if (index < 0) throw new Error('The 3D scene is no longer in this project.')
+      previous = models[index]
+      return { ...scene, projectModelScenes: [...models.slice(0, index), ...models.slice(index + 1)] }
+    },
+    undo(scene) {
+      if (!previous) return scene
+      const models = scene.projectModelScenes ?? []
+      return { ...scene, projectModelScenes: [...models.slice(0, index), previous, ...models.slice(index)] }
+    },
   }
 }
 

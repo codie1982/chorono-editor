@@ -15,10 +15,11 @@ const noRealtimeSubscription = () => () => {}
 
 /** Organize authored render settings and live engine preferences. The
  * browser fallback retains its single-frame service and download. */
-export function ModelRenderPanel({ data, resource, lookup, onChange, disabled, production, sceneSettings, onLiveView }: {
+export function ModelRenderPanel({ data, resource, lookup, onChange, disabled, production, sceneSettings, onLiveView, onAddCameraFromView }: {
   data: Model3DData; resource?: Model3DResource; lookup: ModelResourceLookup
   onChange(data: Model3DData): void; disabled?: boolean; production?: ModelRenderProductionSource; sceneSettings?: ReactNode
   onLiveView?(): void
+  onAddCameraFromView?(): void
 }) {
   const value = data.render ?? defaultModelRenderSettings()
   const [view, setView] = useState<RenderInspectorView>('image')
@@ -28,7 +29,7 @@ export function ModelRenderPanel({ data, resource, lookup, onChange, disabled, p
     resource?.realtimeStatus ?? staticRealtimeStatus, staticRealtimeStatus)
   const cameras = data.sceneObjects?.objects.filter(object => object.kind === 'camera') ?? []
   const activeCamera = activeSceneCamera(data)
-  const blocker = !activeCamera ? (cameras.length ? 'Choose an enabled output camera.' : 'Add a camera in the viewport to render this scene.')
+  const blocker = !activeCamera ? (cameras.length ? 'Choose an enabled output camera.' : 'Add a camera from the viewport view to render this scene.')
     : !resource?.exportGlb ? 'The scene is still preparing.' : ''
   const [available, setAvailable] = useState<boolean | null>(null)
   const [serviceState, setServiceState] = useState('checking')
@@ -92,12 +93,14 @@ export function ModelRenderPanel({ data, resource, lookup, onChange, disabled, p
       <h3 className={styles.groupTitle}>Camera and frame</h3>
       <div className={styles.fields}>
         <label className={styles.field}>Render camera
-          <select value={data.sceneObjects?.activeCameraId ?? ''}
+          <select value={data.sceneObjects?.activeCameraId ?? ''} disabled={!cameras.length}
             onChange={event => onChange({ ...data, sceneObjects: { ...data.sceneObjects!, activeCameraId: event.target.value || undefined } })}>
             <option value="">Choose a camera</option>
             {cameras.map(camera => <option key={camera.id} value={camera.id} disabled={camera.renderable === false}>{camera.name}</option>)}
           </select>
         </label>
+        {!cameras.length && onAddCameraFromView && <button type="button" className={styles.button}
+          disabled={disabled || (data.sceneObjects?.objects.length ?? 0) >= 64} onClick={onAddCameraFromView}>Add Camera from View</button>}
         <div className={styles.pair}>
           <ModelNumber layout="column" label="Width (px)" value={value.width} min={32} max={2048} step={1} onChange={width => set({ width })} />
           <ModelNumber layout="column" label="Height (px)" value={value.height} min={32} max={2048} step={1} onChange={height => set({ height })} />

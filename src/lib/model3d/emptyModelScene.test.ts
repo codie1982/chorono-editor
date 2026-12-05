@@ -12,6 +12,8 @@ import { ModelComposition } from './render/ModelComposition'
 import { addPrimitive, updatePrimitive, PRIMITIVE_SELECTION_INSTANCE } from './modeling/poly/primitiveSource'
 import { calibrateModelInstance, DEFAULT_MODEL_MEASUREMENT } from './measurement/modelMeasurement'
 import { addSceneObject, cameraFromView, SCENE_OBJECT_SELECTION_INSTANCE } from './source/modelSceneObjects'
+import { MODEL_INSTANCE_NODE_ID } from './inspection/modelSelection'
+import { transformSelection } from './inspection/transformSelection'
 
 afterEach(() => vi.unstubAllGlobals())
 describe('explicit portable empty 3D scene', () => {
@@ -212,6 +214,27 @@ describe('explicit portable empty 3D scene', () => {
       world.configure(outputHidden, 600, 400)
       expect(world.measure({ instanceId: 'primary', nodeId: 'n1' })).toBeNull()
     } finally { world.dispose(); left.geometry.dispose(); right.geometry.dispose(); (left.material as MeshBasicMaterial).dispose(); (right.material as MeshBasicMaterial).dispose() }
+  })
+  it('moves the imported assembly pivot and all child bounds in scene-local metres', () => {
+    const root = new Group(), part = new Mesh(new BoxGeometry(1, 1, 1), new MeshBasicMaterial())
+    part.position.x = 1; root.add(part)
+    const parser = { associations: new Map([[part, { nodes: 0 }]]), json: { nodes: [{ name: 'Part' }] } } as unknown as GLTFParser
+    const source = prepareModelSource(root, [], parser, 'e'.repeat(64))
+    const raw = modelDefaults('imported'), selection = { instanceId: 'primary', nodeId: MODEL_INSTANCE_NODE_ID }
+    const camera = { ...raw.camera, yaw: 0, pitch: 0, projection: 'orthographic' as const, orthoHeight: 4 }
+    const world = new ModelComposition(source, () => undefined)
+    try {
+      const view = { camera, selection, isolated: [selection] }
+      world.configure(raw, 600, 400, undefined, view)
+      const before = world.frame()!.target.x, gizmo = world.gizmo(600, 400)!
+      const moved = transformSelection(raw, selection, 'move', 'x', .75, source.inventory)
+      world.configure(moved, 600, 400, undefined, view)
+      expect(world.frame()!.target.x - before).toBeCloseTo(.75)
+      expect(world.gizmo(600, 400)!.origin.x - gizmo.origin.x).toBeCloseTo(75)
+      expect(gizmo.localUnitsPerPresentation).toBe(1)
+      expect(world.measure({ instanceId: 'primary', nodeId: 'n0' })).not.toBeNull()
+      expect(moved.content!.instances.primary.nodes.n0.position.x).toBe(source.inventory.nodes[0].position.x)
+    } finally { world.dispose(); part.geometry.dispose(); part.material.dispose() }
   })
   it('projects saved camera roll in output and inspection without changing model placement', async () => {
     const gltf = await new GLTFLoader().parseAsync(JSON.stringify(emptyModelSceneDocument()), '')

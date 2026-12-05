@@ -4,7 +4,7 @@ import { ModelCreationPanel } from './creation/ModelCreationPanel'
 import { ModelCreationWire } from './creation/ModelCreationWire'
 import { ModelCreationDimensions } from './creation/ModelCreationDimensions'
 import { objectMeshSnapshot } from '@/lib/model3d/modeling/poly/editableMesh'
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { acceptTextureDrag, droppedTexture } from '@/components/panels/assets/textureAssetDrag'
 import type { Asset } from '@/lib/asset/types'
 import type { ModelTextureAssignment } from '@/lib/model3d/texture/modelTextureSets'
@@ -24,7 +24,7 @@ import { ModelSelectionControls, ModelSelectionRegion, type ModelSelectionStyle 
 import { SelectionRegionSession } from '@/components/canvas/interactions/SelectionRegionSession'
 import { selectionModeForModifiers, type SelectionMode, type SelectionRegion } from '@/lib/selection/selectionGesture'
 import type { SelectionContainMode } from '@/lib/selection/canvasShapes'
-import { modelSelectionFromKey, modelSelectionKey } from '@/lib/model3d/inspection/modelSelection'
+import { MODEL_INSTANCE_NODE_ID, modelSelectionFromKey, modelSelectionKey } from '@/lib/model3d/inspection/modelSelection'
 import { ModelViewCube } from './ModelViewCube'
 import { isModelNavigationTool, MODEL_VIEWPORT_TOOLS, modelPrimaryNavigation, modelViewportToolForKey, type ModelViewportTool } from '@/lib/model3d/inspection/viewportTools'
 import { appendPolyEdit } from '@/lib/model3d/modeling/poly/editPolyActions'
@@ -94,7 +94,7 @@ const componentSelectionTools = MODEL_VIEWPORT_TOOLS.filter(({ id }) => id === '
 /** One inspection pane over a shared model resource. Its local view and source
  * preview borrow the authored scene without writing it. Source operations use
  * explicit commands. Hidden panes suspend drawing and release pointer owners. */
-export function ModelViewport({ model, resource, lookup, selection, selections, isolated, sceneFrameRequest, sceneTargetSelected, onScenePivotSelect, onSelect, onSelectMany, pane, onPaneChange, controls, index, onUseView, workspace,
+export function ModelViewport({ model, resource, lookup, selection, selections, isolated, sceneFrameRequest, sceneTargetSelected, onScenePivotSelect, onSelect, onSelectMany, pane, onPaneChange, controls, index, onUseView, onActiveView, workspace,
   onMeasurementChange, sourceDisabled: draftDisabled, onSelectAll, onDeleteSelected, onOpenContextMenu, onOpenMeshContextMenu, onSelectAllComponents,
   addAssets, candidate, onCandidate, canAddPrimitive, canAddModel, canAddSceneObject, onCreated, onCreationActive, onAddModel, onAddCamera, onAddLight, editSelection, onEditPick, onExitEditMode, outputAspect = 1,
   desktop, desktopSceneTools, toolsHost, modelingContext, modelingMenu, duplicationRequest, onMaterial, onRender, contextLabel, rigView, rigInstanceId, rigPreview, nativeRig, uvPreview, uvSelection, uvGizmo, uvChecker, surfacePaint, textureFacePick, textureDrop, weightPaint, emitterEditor }: {
@@ -106,7 +106,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   sceneFrameRequest?: { id: string; complete(): void }
   sceneTargetSelected?: boolean; onScenePivotSelect?(field: ModelScenePivot): void
   onSelect(s?: ModelSelection, mode?: SelectionMode): void; onSelectMany(s: readonly ModelSelection[], mode: SelectionMode): void;
-  onUseView(camera: ModelViewCamera): void; workspace: ModelWorkspace
+  onUseView(camera: ModelViewCamera): void; onActiveView?(camera: ModelViewCamera): void; workspace: ModelWorkspace
   onMeasurementChange(patch: Partial<ModelMeasurementSettings>): void; sourceDisabled: boolean; outputAspect?: number
   onSelectAll(): void; onDeleteSelected(): void
   onOpenContextMenu(target: ModelSelection | undefined, x: number, y: number, anchor: HTMLElement, actions: ModelViewportContextActions): void
@@ -199,6 +199,9 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   const viewedCamera = useMemo(() => previewSource?.kind === 'camera' ? viewFromCamera(previewSource) : previewSource?.kind === 'light'
     ? viewFromSceneLight(previewSource, pane.camera, pane.pointDirection && modelViewPreset(pane.camera, pane.pointDirection)) : pane.camera,
   [previewSource, pane.camera, pane.pointDirection])
+  useLayoutEffect(() => {
+    if (controls.active && controls.visible) onActiveView?.(viewedCamera)
+  }, [controls.active, controls.visible, onActiveView, viewedCamera])
   const viewName = previewSource?.name ?? MODEL_VIEW_LABELS[pane.preset ?? viewedCamera.projection]
   useEffect(() => setSnapHit(undefined), [selection?.nodeId, viewedCamera, editSelection?.mode])
   currentCamera.current = viewedCamera
@@ -526,7 +529,11 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   const projectedPivot = targetSelected ? projectedTarget : projectedBody
   const activeGizmo = selectedSceneObject
     ? projectedPivot && scenePointGizmo(projectedPivot, viewedCamera, size.width, size.height) : gizmo
-  const primitive = selection?.instanceId === PRIMITIVE_SELECTION_INSTANCE || selection?.instanceId === SHAPE_SELECTION_INSTANCE
+  const assembly = selection?.nodeId === MODEL_INSTANCE_NODE_ID
+  const uniformScale = assembly || selection?.instanceId === PRIMITIVE_SELECTION_INSTANCE || selection?.instanceId === SHAPE_SELECTION_INSTANCE
+  const transformInventory = resource?.isExplicitEmptyScene ? undefined : resource?.inventory
+  const canTransform = !sourceDisabled && !!transformTool
+    && (!!data.content || !!transformInventory || selection?.instanceId === SCENE_OBJECT_SELECTION_INSTANCE)
   /** Commit one gesture's XYZ deltas as positions on the selected vertices
    * or as native object translation. Both paths use the same draft history. */
   const translate = (source: Model3DData, target: ModelSelection, offsets: Partial<Record<ModelAxis, number>>, operationId: string) => {
@@ -545,10 +552,10 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
       return moveModelScenePivot(object, 'target', { x: component('x'), y: component('y'), z: component('z') })
     })
     return (Object.entries(offsets) as [ModelAxis, number][]).reduce((next, [axis, delta]) =>
-      delta ? transformSelection(next, target, 'move', axis, delta) : next, source)
+      delta ? transformSelection(next, target, 'move', axis, delta, transformInventory) : next, source)
   }
   const nudge = (axis: ModelAxis, event: KeyboardEvent<HTMLButtonElement>) => {
-    if (!transformTool || !selection || sourceDisabled || model.editor.isTransactionActive()) return
+    if (!transformTool || !selection || !canTransform || model.editor.isTransactionActive()) return
     const direction = event.key === 'ArrowUp' || event.key === 'ArrowRight' ? 1 : event.key === 'ArrowDown' || event.key === 'ArrowLeft' ? -1 : 0
     if (!direction) return
     event.preventDefault(); event.stopPropagation()
@@ -556,7 +563,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
     try {
       const resolve = prepareModelSnapEdit(data, selection, transformTool, axis, snapSettings, resource?.inspector, view, size.width, size.height, lookup, setSnapHit)
       const next = vertexGizmoIds || targetSelected ? translate(data, selection, { [axis]: resolve(delta) }, `move_${crypto.randomUUID().replaceAll('-', '')}`)
-        : transformSelection(data, selection, transformTool, axis, resolve(delta))
+        : transformSelection(data, selection, transformTool, axis, resolve(delta), transformInventory)
       model.playback.handlePause(); model.updateLayer({ ...model.previewLayer, model3d: next }); setError(null)
     }
     catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)) }
@@ -624,20 +631,20 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
     catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)) }
   }
   const beginGizmo = (axis: ModelAxis, projected: ModelGizmo, event: ReactPointerEvent<Element>) => {
-    if (!selection || !transformTool || selection.instanceId !== SCENE_OBJECT_SELECTION_INSTANCE && !data.content) return
+    if (!selection || !transformTool || !canTransform) return
     try {
       const resolve = prepareModelSnapEdit(data, selection, transformTool, axis, snapSettings, resource?.inspector, view, size.width, size.height, lookup, setSnapHit)
       const id = `move_${crypto.randomUUID().replaceAll('-', '')}`
       const edit = vertexGizmoIds || targetSelected ? (source: Model3DData, dx: number, dy: number) =>
         translate(source, selection, { [axis]: resolve(gizmoAxisDelta('move', axis, projected, dx, dy)) }, id)
-        : modelGizmoEdit(selection, transformTool, axis, projected, resolve)
+        : modelGizmoEdit(selection, transformTool, axis, projected, resolve, transformInventory)
       beginEdit(event, edit, () => { setActiveAxis(null); setSnapHit(undefined) }, 'model3d.gizmo')
       if (event.defaultPrevented) { setActiveAxis(axis); setHoveredAxis(axis) }
     } catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)) }
   }
   /** Borrow the same transaction for a constrained two-axis drag. */
   const beginPlane = (plane: ModelMovePlane, event: ReactPointerEvent<Element>) => {
-    if (!activeGizmo || !selection || transformTool !== 'move') return
+    if (!activeGizmo || !selection || !canTransform || transformTool !== 'move') return
     try {
       const [a, b] = modelMovePlanes[plane]
       const planeSnap = { ...snapSettings, origins: false, vertices: false, midpoints: false }
@@ -1002,9 +1009,9 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
         draftBones={nativeRig?.draftBones} onHelper={nativeRig?.onHelper} width={size.width} height={size.height} />}
       {weightTool && <ModelWeightPaintOverlay source={weightStroke.preview ?? weightTool.source} boneId={weightTool.boneId}
         vertices={skinPoints} cursor={weightStroke.cursor} radius={weightTool.brush.radius} width={size.width} height={size.height} />}
-      {!uvGizmo && !creation.kind && !line.armed && activeGizmo && selection && <ModelTransformOverlay gizmo={activeGizmo} camera={viewedCamera} tool={transformTool} primitive={primitive}
-        canTransform={!sourceDisabled && !!transformTool && (!!data.content || selection.instanceId === SCENE_OBJECT_SELECTION_INSTANCE)} width={size.width} height={size.height} hoveredAxis={hoveredAxis} activeAxis={activeAxis}
-        target={targetSelected && editableSceneObject ? editableSceneObject.kind === 'light' ? 'light target' : 'camera target' : 'object'}
+      {!uvGizmo && !creation.kind && !line.armed && activeGizmo && selection && <ModelTransformOverlay gizmo={activeGizmo} camera={viewedCamera} tool={transformTool} uniformScale={uniformScale}
+        canTransform={canTransform} width={size.width} height={size.height} hoveredAxis={hoveredAxis} activeAxis={activeAxis}
+        target={targetSelected && editableSceneObject ? editableSceneObject.kind === 'light' ? 'light target' : 'camera target' : assembly ? 'model assembly' : 'object'}
         onHover={setHoveredAxis} onBegin={beginGizmo} onBeginPlane={beginPlane} onNudge={nudge} />}
       {gridCursor && !snapHit?.screen && <svg aria-hidden="true" data-grid-snap-cursor=""
         className="pointer-events-none absolute inset-0 z-[6] h-full w-full" viewBox={`0 0 ${size.width} ${size.height}`}>
@@ -1018,7 +1025,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
       </>}
       {emitterEditor && <ModelEmitterViewportOverlay editor={emitterEditor} projection={emitterProjection} width={size.width} height={size.height} />}
       {emitterGizmo && emitterEditor && !emitterEditor.pick && <ModelTransformOverlay target="emitter"
-        gizmo={emitterGizmo} camera={viewedCamera} tool="move" primitive={false} canTransform={!sourceDisabled}
+        gizmo={emitterGizmo} camera={viewedCamera} tool="move" uniformScale={false} canTransform={!sourceDisabled}
         width={size.width} height={size.height} hoveredAxis={hoveredAxis} activeAxis={activeAxis}
         onHover={setHoveredAxis} onBegin={beginEmitter} onNudge={nudgeEmitter} />}
       {editableSceneObject && [bodyHandle, targetHandle].map(handle => handle && <ModelSceneAimHandle key={handle.field}

@@ -17,15 +17,34 @@ export interface ProjectModelScene {
 
 export const PROJECT_MODEL_ASSET_GROUPS = { models: 'Models', textures: 'Textures', images: 'Images' } as const
 export type ProjectModelAssetGroup = keyof typeof PROJECT_MODEL_ASSET_GROUPS
+const NAME_LENGTH = 80
+const NAME_CONTROLS = /[\x00-\x1f\x7f-\x9f]/
+
+/** Fold scene names for comparisons while preserving their display case. */
+function projectModelNameKey(name: string): string {
+  return name.normalize('NFC').trim().toLowerCase()
+}
 
 /** Normalize a display name before authoring. Folder and clip identities use IDs. */
 export function validateProjectModelName(source: ChronoScene, value: string, exceptId?: string): string {
   const name = value.normalize('NFC').trim()
-  if (!name || name.length > 80 || /[\x00-\x1f\x7f-\x9f]/.test(name))
-    throw new Error('Enter a scene name between 1 and 80 characters.')
-  if (source.projectModelScenes?.some(model => model.id !== exceptId && model.name.normalize('NFC').trim().toLowerCase() === name.toLowerCase()))
+  if (!name || name.length > NAME_LENGTH || NAME_CONTROLS.test(name))
+    throw new Error(`Enter a scene name between 1 and ${NAME_LENGTH} characters.`)
+  if (source.projectModelScenes?.some(model => model.id !== exceptId && projectModelNameKey(model.name) === name.toLowerCase()))
     throw new Error('A 3D scene already uses this name.')
   return name
+}
+
+/** Pick an unused, valid copy name including for old imported filenames. */
+export function projectModelCopyName(models: readonly ProjectModelScene[], name: string): string {
+  const names = new Set(models.map(model => projectModelNameKey(model.name)))
+  const base = name.normalize('NFC').replace(new RegExp(NAME_CONTROLS.source, 'g'), '').trim() || '3D Scene'
+  for (let number = 1; ; number++) {
+    const suffix = number === 1 ? ' Copy' : ` Copy ${number}`
+    const prefix = base.slice(0, NAME_LENGTH - suffix.length).replace(/[\uD800-\uDBFF]$/, '').trimEnd()
+    const candidate = prefix + suffix
+    if (!names.has(projectModelNameKey(candidate))) return candidate
+  }
 }
 
 /** The organizer admits assets that match their selected group. Texture assets

@@ -22,7 +22,7 @@ import type { LiveUvPinHandle } from '@/lib/model3d/uv/unwrap/uvLivePinHandles'
 import type { useModelUvProjection } from './useModelUvProjection'
 import type { useModelUvSelection } from './useModelUvSelection'
 import { useModelUvAtlasBrush } from './useModelUvAtlasBrush'
-import { ModelUvAtlasBackdrop, ModelUvAtlasDisplayControls } from './ModelUvAtlasDisplay'
+import { ModelUvAtlasBackdrop, ModelUvAtlasDisplayControls, type EmbeddedAtlasImage } from './ModelUvAtlasDisplay'
 import type { useModelUvAtlasDisplay } from './useModelUvAtlasDisplay'
 import { atlasX, atlasY, UNIT_UV_ATLAS_BOUNDS, UV_ATLAS_TILE_SIZE, uvAtlasRect, uvAtlasRepeatBounds } from './uvAtlasCoordinates'
 import { ModelUvAction } from './ModelUvAction'
@@ -44,7 +44,7 @@ export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selecte
   activeQuad?: string
   qualityColors?: ReadonlyMap<string, string>
   display: ReturnType<typeof useModelUvAtlasDisplay>
-  texture?: { asset?: Asset; visible: boolean; toggle(): void }
+  texture?: { asset?: Asset; embedded?: EmbeddedAtlasImage; visible: boolean; toggle(): void }
   actions?: ModelUvAtlasActions
   transformOwner?: UvAtlasTransformOwner
   joinPreview?: { label: 'Stitch' | 'Weld'; apply(): void; cancel(): void }
@@ -227,7 +227,7 @@ export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selecte
       }}>{Array.from(tiles.keys(), id => <option key={id} value={id}>{id}</option>)}</select>}
       {outlines && <ModelUvAction label="Display" icon="eye" shortcut="display" hint="Choose which UV overlays appear in the atlas."
         aria-expanded={showDisplay} aria-controls={displayId} onClick={() => setShowDisplay(value => !value)} />}
-      {texture?.asset && <ModelUvAction label="Show texture" icon="image" shortcut="textures" hint="Toggle the selected image behind the UV wireframe."
+      {(texture?.asset || texture?.embedded) && <ModelUvAction label="Show texture" icon="image" shortcut="textures" hint="Toggle the selected image behind the UV wireframe."
         aria-pressed={texture.visible} onClick={texture.toggle} />}
       {actions && topology && selection && <ModelUvAtlasToolbar mode={modeActive ? mode : undefined}
         onMode={next => {
@@ -265,6 +265,7 @@ export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selecte
       onPointerLeave={brushEnabled ? atlasBrush.leave : undefined}>
       <defs><clipPath id={tileClipId}><rect {...uvAtlasRect(UNIT_UV_ATLAS_BOUNDS)} /></clipPath></defs>
       <ModelUvAtlasBackdrop tile={tile} display={display} bounds={gridBounds}
+        embedded={texture?.visible ? texture.embedded : undefined}
         texture={texture?.visible && textureElement instanceof HTMLImageElement ? textureElement : undefined} />
       <g clipPath={repeat ? undefined : `url(#${tileClipId})`}>
         {pack?.tiles.some(item => item.tile === tile) && <>

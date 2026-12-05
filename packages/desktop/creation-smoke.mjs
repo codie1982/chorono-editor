@@ -31,9 +31,10 @@ try {
     await createNamedScene(page, `Creation ${kind}`)
     const viewport = page.getByRole('region', { name: '3D viewport 1', exact: true }), name = kind[0].toUpperCase() + kind.slice(1)
     await viewport.getByRole('button', { name: 'Add 3D object', exact: true }).click()
-    await expect(page.getByRole('button', { name: /^Add Box;/ })).toBeEnabled()
-    if (kind === 'box') await page.getByRole('button', { name: /^Add Box;/ }).press('Enter')
-    else { await page.getByRole('button', { name: /^Add Box;/ }).press('ArrowDown'); await page.getByRole('button', { name: `Add ${kind}`, exact: true }).press('Enter') }
+    const category = page.getByRole('button', { name: 'Polygon / Primitive', exact: true })
+    await expect(category).toBeEnabled()
+    await category.press(kind === 'box' ? 'Enter' : 'ArrowDown')
+    await page.getByRole('button', { name: `Add ${kind}`, exact: true }).press('Enter')
     await page.getByLabel('Creation plane', { exact: true }).selectOption('xy')
     const r = await viewport.locator('canvas').boundingBox(), x = r.x + r.width * .33, y = r.y + r.height * .8
     const guide = viewport.getByRole('group', { name: 'Creation measurements', exact: true })
@@ -81,7 +82,8 @@ try {
   }
   await page.getByRole('list', { name: 'Project 3D scenes' }).getByRole('button', { name: 'Creation box', exact: true }).click()
   await page.getByRole('button', { name: 'Add 3D object', exact: true }).click()
-  await page.getByRole('button', { name: /^Add Box;/ }).press('Enter')
+  await page.getByRole('button', { name: 'Polygon / Primitive', exact: true }).press('Enter')
+  await page.getByRole('button', { name: 'Add box', exact: true }).press('Enter')
   await finishNumericPrimitive(page)
   await expect(page.getByRole('treeitem', { name: 'Box', exact: true })).toHaveCount(2)
   await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
