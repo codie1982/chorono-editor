@@ -4,6 +4,24 @@
 conversion stays in viewport right-click **Convert → Spline / 2D Mesh**. The dock
 contains edit-mode controls and a single persistent ordered modifier stack.
 
+Open **Rig** from the 2D toolbar or the selected layer's Properties to work on
+rigging. **Bones** holds pivot links, two-bone IK setup and joint limits,
+strands, and foot-contact controls. **Pose** holds IK/FK weight, pose matching,
+bend direction, and reach diagnostics. For a selected 2D Mesh, **Skin** binds,
+rebinds, or removes skin and **Weights** edits and paints it. Vertex, Edge, and
+Face in Weights select targets at their displayed positions in Flat view.
+Geometry gestures belong to Edit. The Rig dock uses the existing scene,
+timeline, and commands, including Undo and the MCP/SceneAPI authoring paths.
+[Rig dock integration](../rig2d/RigPanel.tsx)
+
+In **Bones**, **Add Bone** takes a start and an end click in Flat Canvas. After
+each commit, the next segment starts at the new tip. Re-arm the tool and pick
+an existing tip to start a branch. Shift-select two linked bone layers and use
+**Add IK** to place and select their target in the same Undo step as the
+constraint. The viewport draws the evaluated segment as an editor overlay.
+Bone lengths are static source data. The existing transform and IK channels
+own pose animation.
+
 ```tsx
 <GeometryEditPanel layer={selectedLayer} selectedIds={[selectedLayer.id]}
   selectedPointId={splineEdit.mode === 'point' ? splineEdit.ids[0] ?? null : null}

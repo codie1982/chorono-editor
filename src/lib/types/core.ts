@@ -355,6 +355,8 @@ export interface Layer {
   effectsChain?: PluginEffect[]
   /** Temporal trail effect driven by layer velocity. See renderMotionBlurTrails. */
   motionBlur?: MotionBlurConfig
+  /** Authoring segment measured from the anchor of an independent Group. */
+  bone2d?: import('../rig2d/types').RigBone2D
   pivotLink2d?: import('../rig2d/types').PivotLink2D
   twoBoneIK2d?: import('../rig2d/types').TwoBoneIK2D
   /** Explicit planar support and deterministic foot stance source. */

@@ -1,6 +1,7 @@
 import type { Layer } from '@/lib/types'
 import type { Mesh2DSource } from '@/lib/types/mesh2d'
-import type { MeshComponentMode } from '@/lib/geometry/mesh2d/selection/MeshComponentSelection'
+import { Matrix2D } from '@/lib/geometry/Matrix2D'
+import { MeshComponentSelection, type MeshComponentMode } from '@/lib/geometry/mesh2d/selection/MeshComponentSelection'
 
 export const MESH_EDIT_LEVELS = [
   { mode: 'point', label: 'Vertex', key: '1' },
@@ -22,6 +23,16 @@ export interface MeshSelectionSummary {
   readonly edges: number
   readonly faces: number
   readonly quads: number
+}
+
+/** Resolve a viewport component selection to unique source vertex IDs in mesh
+ * order. Stale selections from a different layer or topology have no target. */
+export function meshSelectionVertexIds(layer: Layer, selection: MeshSelectionSummary | null): readonly string[] {
+  const geometry = layer.mesh2d?.geometry
+  if (!geometry || !selection?.ids?.length || selection.layerId !== layer.id) return []
+  if (selection.topologyHash && selection.topologyHash !== geometry.topology.topologyHash) return []
+  const model = new MeshComponentSelection(geometry, Matrix2D.identity(), meshFaceSourceHint(layer))
+  return model.vertices(selection.mode, selection.ids)
 }
 
 /** A legacy generator is a safe cell-layout hint only while current connectivity

@@ -144,6 +144,9 @@ import { useSplineDrawingPreferences } from '@/components/splineEdit/useSplineDr
 import { splineEditTools } from '@/components/splineEdit/tools/splineEditTools'
 import { SplineEditInspector } from '@/components/splineEdit/SplineEditInspector'
 import { usePivotPicking } from '@/components/rig2d/usePivotPicking'
+import { RigPanel, type RigSection } from '@/components/rig2d/RigPanel'
+import { useRigBoneAuthoring } from '@/components/rig2d/useRigBoneAuthoring'
+import type { MeshComponentMode } from '@/lib/geometry/mesh2d/selection/MeshComponentSelection'
 import { useSplineAttachPicking } from '@/components/splineEdit/useSplineAttachPicking'
 import { booleanOwner } from '@/lib/editor/boolean/operationPlan'
 import { useBooleanPreview } from '@/components/booleanPreview/useBooleanPreview'
@@ -255,6 +258,7 @@ import { isDesktopEditor } from '@/components/desktop/desktopEnvironment'
 import '@/components/desktop/desktopEditor.css'
 
 const WORKBENCH_PANEL_IDS = [
+  'rig',
   'layers', 'sceneExplorer', 'canvas', 'stateMachine', 'properties', 'timeline', 'curveEditor', 'dopeSheet',
   'projectTree', 'curveModifiers', 'parameters', 'events', 'motionBinding', 'wiring', 'selection', 'runtimePreview', 'assets',
   'particles', 'physicsSimulations', 'jobsBake', 'player', 'scriptConsole', 'resourceMonitor', 'geometryEdit', 'geometryModifiers', 'motionKeys', 'layerEffects', 'viewportHelpers',
@@ -416,6 +420,10 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
     createDefault: createEditorLayout, requiredPanelIds: desktop ? REQUIRED_DESKTOP_2D_PANELS : undefined,
     migrateSaved: desktop ? migrateDesktopLayerDock : undefined,
   })
+  const rigLeaf = findLeafOfPanel(dock.layout, 'rig')
+  const rigVisible = !!rigLeaf && !rigLeaf.collapsed && rigLeaf.panels[rigLeaf.activeIndex] === 'rig'
+  const rigVisibleRef = useRef(rigVisible)
+  useEffect(() => { rigVisibleRef.current = rigVisible }, [rigVisible])
 
   // ── SM sub-mod toggle (BL-09) ────────────────────────────────────────────
   // The State Machine panel shares the canvas leaf as a tab. The toolbar
@@ -533,8 +541,15 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   const splineEdit = useSplineEditSelection(selectedLayerIds.size <= 1 ? selectedLayer : null, editor.getDocumentSignal())
   const geometryEdit = useGeometryEditMode(selectedLayerIds.size === 1 ? selectedLayer : null, splineEdit, editor.getDocumentSignal())
   const [editPivot,setEditPivot]=useState<{x:number;y:number}|null>(null)
+  const rigLayer = selectedLayerIds.size === 1 ? selectedLayer : null
+  const [rigSection, setRigSection] = useState<RigSection | null>(null)
+  const activeRigSection = rigSection ?? (rigLayer?.mesh2d ? 'skin' : 'bones')
+  const [skinSelectionMode, setSkinSelectionMode] = useState<MeshComponentMode>()
   const [skinPaint, setSkinPaint] = useState<SkinPaintSettings | null>(null)
-  useEffect(() => setSkinPaint(null), [editor.getDocumentSignal()])
+  useEffect(() => {
+    setSkinPaint(null)
+    setSkinSelectionMode(undefined)
+  }, [editor.getDocumentSignal(), rigLayer?.id, rigVisible, activeRigSection])
   const [meshSelection, setMeshSelection] = useState<MeshSelectionSummary | null>(null)
   const componentSelectionKey = JSON.stringify([selectedLayerId,geometryEdit.active,geometryEdit.mode,selectedLayer?.mesh2d ? meshSelection?.ids : splineEdit.ids])
   useEffect(()=>setEditPivot(null),[componentSelectionKey,editor.getDocumentSignal()])
@@ -723,8 +738,9 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
     return false
   }, [timelineSettings.autoKeyMode, timelineSettings.autoKeyframe, isPlaying])
 
-  const pivotPicking = usePivotPicking(scene, selectedLayer, currentTimeMs, frame, dispatchCommand,
-    editor.isTransactionActive, editor.getDocumentSignal(), isPlaying || manualPreview || !!runtime.segmentState, expressionAuthoringClock, isAutoKeyActive())
+  const rigReadOnly = isPlaying || manualPreview || !!runtime.segmentState || !!detail.session
+  const pivotPicking = usePivotPicking(scene, rigLayer, currentTimeMs, frame, dispatchCommand,
+    editor.isTransactionActive, editor.getDocumentSignal(), rigReadOnly, expressionAuthoringClock, isAutoKeyActive())
 
   /** Manual transport is local and paused; work-area playback never wraps an edit. */
   const isolatedSelectedIds = useMemo(() => layerIsolation.contentScope
@@ -824,6 +840,22 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
 
   /** Reveal the existing dock tab, respecting a user's moved/collapsed layout. */
   const openSplineTools = useCallback(() => dock.dispatchRestorePanel('geometryEdit', 'properties'), [dock.dispatchRestorePanel])
+  const openRig = useCallback(() => {
+    if (!rigVisible) setRigSection(rigLayer?.mesh2d ? 'skin' : 'bones')
+    dock.dispatchRestorePanel('rig', 'properties')
+  }, [dock.dispatchRestorePanel, rigVisible, rigLayer?.mesh2d])
+  const flatRigView = (editor.viewportProjection ?? (scene.composition.depth25d?.enabled ? 'perspective' : 'flat2d')) === 'flat2d'
+  const rigWeightsActive = rigVisible && activeRigSection === 'weights' && !!rigLayer?.mesh2d?.skin
+  const weightViewportAvailable = rigWeightsActive && flatRigView && !rigReadOnly &&
+    !!rigLayer && !rigLayer.locked && !rigLayer.hidden && !rigLayer.frozen && !rigLayer.instanceOf
+  /** Select mesh components for weights with the canvas' selection-only input.
+   * A brush that was active releases the pointer before selection starts. */
+  const selectWeightComponents = useCallback((mode: MeshComponentMode) => {
+    if (!weightViewportAvailable || editor.isTransactionActive()) return
+    setSkinPaint(current => current?.active ? { ...current, active: false } : current)
+    setToolMode('select')
+    setSkinSelectionMode(mode)
+  }, [weightViewportAvailable, editor.isTransactionActive, setToolMode])
   const editBooleanOperation = (id: string) => { booleanPreview.openOperation(id); openSplineTools() }
   /** A list context command may target a not-yet-selected spline. Defer mode
    * entry until its controller has adopted that layer; never enter on the old
@@ -849,12 +881,17 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   /** Digits enter one shared Edit level without changing source or restarting a session. */
   const enterGeometryEditLevel = useCallback((mode: GeometryEditLevel) => {
     if (isPlaying || manualPreview || detail.session || editor.isTransactionActive() || selectedLayerIds.size !== 1) return
+    if (rigWeightsActive) {
+      selectWeightComponents(mode === 'object' ? 'face' : mode)
+      return
+    }
     const layer = editor.getScene().layers.find(item => item.id === selectedLayerId)
     if (!layer || !['spline', 'mesh2d'].includes(layer.type) || layer.locked || layer.hidden || layer.frozen || layer.instanceOf) return
     setToolMode('select'); geometryEdit.enter(mode); openSplineTools()
-  }, [isPlaying, manualPreview, detail.session, editor, selectedLayerIds.size, selectedLayerId, setToolMode, geometryEdit.enter, openSplineTools])
+  }, [isPlaying, manualPreview, detail.session, editor, selectedLayerIds.size, selectedLayerId, setToolMode, geometryEdit.enter,
+    openSplineTools, rigWeightsActive, selectWeightComponents])
   useEffect(() => {
-    if (selectedLayer?.spline && !isPlaying && !manualPreview && !detail.session) openSplineTools()
+    if (!rigVisibleRef.current && selectedLayer?.spline && !isPlaying && !manualPreview && !detail.session) openSplineTools()
   }, [selectedLayer?.id, splineEdit.active, isPlaying, manualPreview, !!detail.session, openSplineTools])
 
   // External edits, undo and document replacement can remove selected layers.
@@ -1619,6 +1656,27 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   // and auto-creates a progress 0→1 animation.
   const [pathPickMode, setPathPickMode] = useState<{ targetLayerId: string } | null>(null)
 
+  const rigParentCandidate = rigLayer ?? (layerIsolation.roots.length === 1
+    ? scene.layers.find(layer => layer.id === layerIsolation.roots[0]) : undefined)
+  const rigParentId = rigParentCandidate?.type === 'group' && !rigParentCandidate.bone2d && !rigParentCandidate.camera25d
+    && !rigParentCandidate.instanceOf && !scene.layers.some(layer => layer.twoBoneIK2d?.targetId === rigParentCandidate.id)
+    ? rigParentCandidate.id : rigParentCandidate?.parentId
+  const boneToolsAvailable = rigVisible && activeRigSection === 'bones' && flatRigView && !rigReadOnly && !motionKeyEditing && !arrayAuthoring.active
+  const rigBones = useRigBoneAuthoring({
+    available: boneToolsAvailable, drawingToolSelected: !pathPickMode && (toolMode === 'select' || toolMode === 'pan'),
+    document: editor.getDocumentSignal(), scene, selection: isolatedSelectedIds, parentId: rigParentId, scope: layerIsolation.contentScope,
+    timeMs: currentTimeMs, overrides: frame.overrides, getScene: editor.getScene, isBusy: editor.isTransactionActive,
+    dispatch: dispatchCommand, selectBone: selectLayer,
+    prepareCanvas: () => {
+      pivotPicking.cancel()
+      setPathPickMode(null)
+      shapeCreation.close()
+      geometryEdit.exit()
+      setToolMode('select')
+    },
+    poseTarget: id => { selectLayer(id); setRigSection('pose') },
+  })
+
   // Escape leaves pick mode.
   useEffect(() => {
     if (!pathPickMode) return
@@ -1905,7 +1963,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
     onMeshGeometryEditMode: selectedLayer?.type === 'mesh2d' ? enterGeometryEditLevel : undefined,
     onClearSelection: () => {
       // An armed/active authoring tool consumes the first Escape itself.
-      if (shapeCreation.kind || toolMode === 'pen' || toolMode === 'spline-draw' || pathPickMode || motionKeyEditing || arrayAuthoring.active || fullscreenCanvas) return
+      if (rigBones.active || shapeCreation.kind || toolMode === 'pen' || toolMode === 'spline-draw' || pathPickMode || motionKeyEditing || arrayAuthoring.active || fullscreenCanvas) return
       if (geometryEdit.active) { exitGeometryEditLevel(); return }
       selectLayer(null); setSelectedKfIds(new Set())
     },
@@ -1967,6 +2025,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
       { id: 'geometryEdit', title: 'Edit', render: () => null },
       { id: 'geometryModifiers', title: 'Modifiers', render: () => null },
       { id: 'layerEffects', title: 'Effects', render: () => null },
+      { id: 'rig', title: 'Rig', render: () => null },
       { id: 'motionKeys', title: 'Motion Keys', render: () => null },
       { id: 'viewportHelpers', title: 'Viewport Helpers', render: () => null },
       { id: 'timeline',       title: 'Timeline',       render: () => null },
@@ -2355,6 +2414,8 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
       {detail.session?.animation && !activeLinkedTexture ? <ModelDetailHeaderHost desktop={desktop} name={detail.session.layer.name} fileMenu={desktop ? undefined : <FileMenu {...fileMenuProps} detailEditing />} /> : graphicsOpen && <header ref={detailHeaderRef} aria-hidden={detail.session ? true : undefined} data-panel="canvas" className={`flex min-w-0 flex-nowrap items-center gap-2 px-3 py-2 border-b shrink-0 ${desktop ? 'desktop-surface desktop-composition-toolbar' : 'border-gray-700 bg-gray-900'}`} data-testid="editor-toolbar">
         {!desktop && <FileMenu {...fileMenuProps} />}
         {!desktop && <button type="button" disabled={editor.isTransactionActive()||!!detail.session||isPlaying} className="px-3 py-1.5 text-xs rounded border border-gray-600 bg-gray-800 text-sky-200" onClick={() => setTextureWorkspace({ document: editor.getDocumentSignal() })}>Texture View</button>}
+        <button type="button" aria-pressed={rigVisible} disabled={!!detail.session} onClick={openRig}
+          className="rounded border border-gray-600 bg-gray-800 px-3 py-1.5 text-xs text-sky-200 hover:border-blue-400 focus-visible:outline-blue-400 aria-pressed:bg-blue-900 disabled:opacity-50">Rig</button>
 
         <MCPConnection ref={agentConnection} {...mcp} />
         <div className="w-px h-6 bg-gray-700 mx-1" />
@@ -2446,7 +2507,6 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
                   editMode={geometryEdit} viewportProjection={editor.viewportProjection} spatialTimelineId={selectedTlId??undefined}
                   spatialKeyTimeMs={expressionAuthoringClock?.timelineId===selectedTlId?expressionAuthoringClock.localTimeMs:currentTimeMs}
                   onSelectSpatialVertices={ids=>{if(selectedLayer?.mesh2d)setMeshSelection({layerId:selectedLayer.id,mode:'point',ids,topologyHash:selectedLayer.mesh2d.geometry.topology.topologyHash,modifierId:null,selected:ids.length,vertices:selectedLayer.mesh2d.geometry.topology.vertexIds.length,edges:0,faces:0,quads:0})}}
-                  skinPaint={skinPaint} onSkinPaint={setSkinPaint}
                   meshSelection={meshSelection} pivot={editPivot} setPivot={setEditPivot} componentFrame={transformSpace} editTime={currentTimeMs} editOverrides={frame.overrides}
                   onSplineSourceBaked={id => splineEdit.focusResult({ layerId: id, mode: 'object' })}
                   selectedIds={Array.from(isolatedSelectedIds)} conversionDisabled={isPlaying || manualPreview || !!detail.session}
@@ -2627,6 +2687,8 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
                     onShapePlacementComplete={shapeCreation.complete}
                     scene={scene} displayScene={layerIsolation.scene} modifierPreviewScene={isPlaying || manualPreview ? undefined : surfacePreviewScene}
                     pivotPicking={pivotPicking}
+                    boneAuthoring={rigVisible && (activeRigSection === 'bones' || activeRigSection === 'pose')
+                      ? { active: rigBones.active, onCommit: rigBones.commit, onCancel: rigBones.cancel } : undefined}
                     ikDiagnostics={frame.ikDiagnostics}
                     onRigDragPreview={frame.ikDiagnostics.size || rigDragOverrides.size ? setRigDragOverrides : undefined}
                     physicsOverlay={physicsViewportOverlay}
@@ -2711,7 +2773,9 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
                     geometryEditMode={geometryEdit.mode}
                     onEnterGeometryEdit={enterGeometryEditLevel}
                     editPivot={editPivot} meshSelection={meshSelection} onMeshSelectionChange={setMeshSelection}
-                    skinPaint={!isPlaying && skinPaint?.layerId === selectedLayerId ? skinPaint : null}
+                    skinPaint={weightViewportAvailable && skinPaint?.layerId === isolatedPrimaryId ? skinPaint : null}
+                    skinSelectionMode={weightViewportAvailable ? skinSelectionMode : undefined}
+                    onExitSkinSelection={() => setSkinSelectionMode(undefined)}
                     onOpenSplineTools={openSplineTools}
                     booleanPreview={booleanPreview.result}
                     outlinePreview={splineBand.worldResult ?? splineOutline.result}
@@ -2874,12 +2938,11 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
                         else handlePause()
                         setTextureWorkspace({ surfaceMask: { id, timeMs: currentTimeMs }, document: editor.getDocumentSignal() })
                       }}
-                      pivotPicking={pivotPicking}
                       onPickMotionPath={layerId => setPathPickMode(current =>
                         current?.targetLayerId === layerId ? null : { targetLayerId: layerId })}
                       pickingMotionPath={pathPickMode?.targetLayerId === selectedLayerId}
                       onAssignMotionPath={assignMotionPathToLayer}
-                      ikDiagnostics={frame.ikDiagnostics}
+                      onOpenRig={openRig}
                       expressionFrame={frame}
                       expressionExternalTime={expressionAuthoringClock}
                       getScene={editor.getScene}
@@ -2922,6 +2985,19 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
               {
                 id: 'viewportHelpers', title: 'Viewport Helpers',
                 render: () => <div ref={setViewportHelpersHost} className="min-h-0 flex-1 overflow-y-auto" />,
+              },
+              {
+                id: 'rig', title: 'Rig',
+                render: () => <NumericPropertyProvider scene={scene} layerId={rigLayer?.id} dispatch={dispatchCommand} getScene={editor.getScene}
+                  isTransactionActive={editor.isTransactionActive} timeMs={currentTimeMs} timelineId={selectedTlId || undefined} frame={frame} externalTime={expressionAuthoringClock}>
+                  <RigPanel section={activeRigSection} onSectionChange={setRigSection} onDone={() => dock.dispatchClosePanel('rig')}
+                    boneTools={{ active: rigBones.active, disabled: !boneToolsAvailable, canAddIK: rigBones.canAddIK,
+                      error: rigBones.error, onToggle: rigBones.toggle, onAddIK: rigBones.addIK }}
+                    layer={rigLayer} scene={scene} getScene={editor.getScene} dispatch={dispatchCommand}
+                    timeMs={currentTimeMs} overrides={frame.overrides} picking={pivotPicking} diagnostics={frame.ikDiagnostics}
+                    readOnly={rigReadOnly} flatView={flatRigView} selection={meshSelection} selectionMode={skinSelectionMode}
+                    onSelectMode={selectWeightComponents} paint={skinPaint} onPaint={setSkinPaint} />
+                </NumericPropertyProvider>,
               },
               {
                 id: 'motionKeys', title: 'Motion Keys',

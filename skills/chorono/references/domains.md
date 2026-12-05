@@ -2,6 +2,26 @@
 
 Read the connected `chorono://scripting` contract, capabilities and scene first. These namespaces edit the same native scene data as the editor. Use them through isolated MCP `run_script`, inspect a dry-run plan, commit that plan, then inspect real previews. Times on timelines are milliseconds; spline coordinates are layer-local; particle life positions are normalized to 0..1.
 
+## 2D bone chains
+
+Use stable IDs from the returned layer handles. The coordinates are composition
+pixels. An optional `parentId` places a root inside a group. Extensions inherit
+their driver's parent and start exactly at the driver's evaluated tip.
+
+```js
+const upper = scene.addRigBone({ start: { x: 80, y: 100 }, end: { x: 160, y: 100 } });
+const lower = scene.addRigBone({ driverId: upper.id, start: { x: 160, y: 100 }, end: { x: 210, y: 145 } });
+const target = scene.addRigIKTarget({ boneIds: [upper.id, lower.id] });
+scene.log(upper.get('bone2d').length, target.id);
+```
+
+`timelineId` can select a timeline explicitly. Otherwise these methods use the
+script's active or first timeline. `timeMs` is local on that timeline and
+composition time if the scene has no timeline. It defaults to 0. Bone length
+is static local-pixel source data. Animate bone/target transforms and the
+existing IK/FK weight channel. Select or move the target in the editor as an
+ordinary layer. The drawn bone guides belong to the editor viewport.
+
 ## Mesh2D and simulation bake
 
 Use `create_layer({kind:'mesh2d'})` for a structured grid. To derive fixed

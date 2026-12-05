@@ -123,7 +123,17 @@ not require changing local configuration.
 
 For Point/Edge/Object source edits and native spline CPU solvers, use the single prepare_spline_edit → inspect PNG/changeSummary → apply_spline_edit or discard_spline_edit workflow. It is not a mutation batch. Simple procedural source edits may use layer.spline.edit; asynchronous solvers are not synchronous script calls. Read [spline-editing.md](spline-editing.md) for exact boundaries.
 
-For 2D jointed parts use standalone pivot and IK tools at the paused playhead.
+To build an editable 2D bone chain, use `add_rig_bone_2d` with `start` and
+`end` in composition pixels. For an extension add `driverId`; the start snaps
+to the evaluated driver tip. Use `add_rig_ik_target_2d({boneIds:[id,id]})` for two
+consecutive bones. It creates and binds the lower-tip goal in one Undo. Both
+tools sample authored composition `timeMs` (default 0), work in native batches,
+and return the new layer ID in `addedLayerIds`. Use an isolated script when
+later steps need generated IDs, via `scene.addRigBone(options)` and
+`scene.addRigIKTarget(options)`. The returned Layer handles expose the detached
+bone record through `get('bone2d')`. [Example](domains.md#2d-bone-chains)
+
+For manual joint setup use standalone pivot and IK tools at the paused playhead.
 Link the lower to the upper with `link_layer_pivots_2d`, then call
 `bind_two_bone_ik_2d` with a separate sibling target at the tip.
 Animate that target using `upsert_keyframes`. Use `set_ik2d_joint_limits`

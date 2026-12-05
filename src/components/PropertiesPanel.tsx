@@ -1,7 +1,5 @@
 'use client'
-import type { IKDiagnostics } from '@/lib/rig2d/diagnostics'
-import type { PivotPicking } from './rig2d/usePivotPicking'
-import { PivotLinkControls } from './PropertiesPanel/PivotLinkControls'
+import { supportsPivotLink } from '@/lib/rig2d/frame'
 import { SplineAppearanceControls } from './paint/SplineAppearanceControls'
 import { SurfaceMaskPanel } from './PropertiesPanel/SurfaceMaskPanel'
 import type { SurfaceMaskController } from '@/lib/mesh2d/surfaceMask/controller'
@@ -48,11 +46,10 @@ import { ModelBoxViewControls } from '@/components/PropertiesPanel/ModelBoxViewC
 import { activeSceneCamera } from '@/lib/model3d/source/modelSceneObjects'
 
 // ── Tab definitions ──────────────────────────────────────────────────────────
-type PropTab = 'properties' | 'links' | 'motion' | 'interact'
+type PropTab = 'properties' | 'motion' | 'interact'
 
 const TABS: Array<{ id: PropTab; label: string; icon: string }> = [
   { id: 'properties', label: 'Properties', icon: '🎨' },
-  { id: 'links',      label: 'Link & IK',  icon: '↗' },
   { id: 'motion',     label: 'Motion',     icon: '🎬' },
   { id: 'interact',   label: 'Interact',   icon: '🖱' },
 ]
@@ -62,11 +59,11 @@ const TABS: Array<{ id: PropTab; label: string; icon: string }> = [
 
 interface Props {
   layer: Layer | null
-  pivotPicking?: PivotPicking
   onPickMotionPath?(layerId: string): void
   onAssignMotionPath?(layerId: string, pathId: string): void
   pickingMotionPath?: boolean
-  ikDiagnostics?: IKDiagnostics
+  /** Reveal the Rig dock for the current selection. */
+  onOpenRig?: () => void
   composition: Composition
   onLayerChange: (layer: Layer) => void
   onCompositionChange: (comp: Composition) => void
@@ -350,7 +347,7 @@ export default function PropertiesPanel({
   parameters = [], allLayers = [], allTimelines = [],
   onConvertToSpline,
   scene, parameterWires, onRequestNewWire, onEditWire,
-  dispatchCommand, pivotPicking, ikDiagnostics,
+  dispatchCommand, onOpenRig,
   currentTimeMs = 0, selectedTimelineId, onNormalizeAudio, getScene, isTransactionActive, expressionFrame, expressionExternalTime,
 }: Props) {
   // Convenience: bundle the wire-related props so we don't list them on
@@ -413,13 +410,21 @@ export default function PropertiesPanel({
         <span className="text-xs font-semibold text-gray-400 uppercase tracking-wider">
           {layer ? `Layer: ${layer.id}` : 'Properties'}
         </span>
-        <DocumentationHelp topic={layer ? propertyHelpTopics[activeTab] : 'editor/projects'} />
+        <div className="flex shrink-0 items-center gap-2">
+          {onOpenRig && layer && (supportsPivotLink(layer) || layer.mesh2d || layer.pivotLink2d || layer.twoBoneIK2d) && (
+            <button type="button" onClick={onOpenRig}
+              className="rounded border border-gray-600 px-2 py-1 text-xs text-gray-200 hover:border-blue-400 focus-visible:outline-blue-300">
+              Open Rig
+            </button>
+          )}
+          <DocumentationHelp topic={layer ? propertyHelpTopics[activeTab] : 'editor/projects'} />
+        </div>
       </div>
 
       {/* ── Tab bar — only visible when a layer is selected ── */}
       {layer && (
         <div className="flex overflow-x-auto border-b border-gray-800 shrink-0 bg-gray-950/60">
-          {TABS.filter(t => t.id !== 'links' || !!pivotPicking).map(t => (
+          {TABS.map(t => (
             <button
               key={t.id}
               onClick={() => setActiveTab(t.id)}
@@ -468,7 +473,6 @@ export default function PropertiesPanel({
         {/* ── Layer özellikleri ──────────────────────────────────────── */}
         {layer && (
           <>
-            {activeTab === 'links' && scene && pivotPicking && <PivotLinkControls key={layer.id} layer={layer} scene={scene} picking={pivotPicking} diagnostics={ikDiagnostics} />}
             {/* Schema-driven properties: rendered for layer types that DON'T
                 already have a rich hand-written UI (group, repeater).
                 particleEmitter has its own dedicated dock tab — see below for
@@ -1780,9 +1784,9 @@ export default function PropertiesPanel({
             </>)}{/* end of Motion tab */}
 
             {/* Group / Repeater: helpful tab content reminder */}
-            {(layer.type === 'group' || layer.type === 'repeater') && activeTab !== 'properties' && activeTab !== 'links' && (
+            {(layer.type === 'group' || layer.type === 'repeater') && activeTab !== 'properties' && (
               <p className="text-xs text-gray-600 text-center py-8 italic">
-                {layer.type === 'group' ? 'Groups' : 'Repeaters'} use the Properties and Link &amp; IK tabs.
+                Edit {layer.type === 'group' ? 'group' : 'repeater'} settings in Properties.
               </p>
             )}
           </>

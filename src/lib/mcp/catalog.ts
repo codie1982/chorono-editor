@@ -4,7 +4,7 @@ import { defaultShellSettings } from '../model3d/modeling/stack/ShellModifier'
 import { defaultSubdivisionSettings } from '../model3d/modeling/stack/SubdivisionModifier'
 import { defaultMirrorSettings } from '../model3d/modeling/stack/MirrorModifier'
 import { defaultXFormSettings } from '../model3d/modeling/stack/XFormModifier'
-import { rigScriptKinds } from '../script/api/rig2d'
+import { rigBoneScriptMethods, rigScriptKinds } from '../script/api/rig2d'
 import { geometryScriptOperations } from '../script/api/geometry2d'
 import { geometryModifierRegistry } from '../modifiers'
 import { SCRIPT_AUTHORING_CAPABILITIES } from '../script/validation/Script2DScope'
@@ -23,13 +23,14 @@ import { implementationToolName, type ToolCatalogProfile } from './tools/ToolCat
 import { assertSourceFields, isSourceMutation, SOURCE_EDITING_CAPABILITIES } from './source/ToolSourcePolicy'
 import { nativeToolArguments } from './source/NativeArguments'
 
-const scriptAuthoring = { ...SCRIPT_AUTHORING_CAPABILITIES, rig2d: rigScriptKinds, geometry2d: geometryScriptOperations }
+const scriptAuthoring = { ...SCRIPT_AUTHORING_CAPABILITIES, rig2d: rigScriptKinds, rigBoneMethods: rigBoneScriptMethods, geometry2d: geometryScriptOperations }
 
 export const SCRIPT_HELP = `Chorono SceneAPI ${MCP_VERSION}. The outer run_script call requires expectedRevision/readToken from get_scene. A dry run returns a NEW plan-bound readToken and revision for apply_script_plan; never rerun code to commit a plan. These authorization fields are not SceneAPI methods or scene data.
 Scripts are synchronous authoring operations; they create editable layers/tracks rather than running every playback frame.
 scene.add(kind) -> Layer; scene.get(id), scene.find(name), scene.layers; scene.remove(handle)
 scene.snapshot() returns the complete current scene as detached JSON, including optional authoring v1 metadata. Creation and field writers differ; missing attribution is unknown. The ledger is editor-managed, not an animation parameter or actor setter API. scene.assets/assetCollections/parameters/triggers/bindings/parameterWires/stateMachines/initialState are detached JSON getters. Editing these copies never changes the editor; use command methods. scene.setInitialState(object) replaces initialState.
 Layer: id/name/type getters; pos=[x,y], size=[w,h], opacity, rotation, scale=[x,y], fill, text, cornerRadius, blendMode
+scene.addRigBone({start:{x,y},end:{x,y},driverId?,parentId?,name?,timelineId?,timeMs?}) returns a Layer. Points are composition px; driverId snaps the start to that bone's evaluated tip. scene.addRigIKTarget({boneIds:[id,id],timelineId?,timeMs?}) creates and binds a goal at the lower tip and returns its Layer. These use the script's active timeline by default (timeMs is local, default 0), or composition time without a timeline. layer.get('bone2d') reads the detached source length in local px. Animate bones and targets through their transforms.
 layer.rig2d(action,{timeMs?,timelineId?,autoKey?}) samples the script timeline (scene.useTimeline or first, default 0 local ms). Writes return null; diagnostics returns this chain. Actions: link(driverId), ik(lowerId,targetId), unlink, unlinkKeepPose, clearIK, setJointLimit(joint,limit?), flip, preferPose, clearPreference, setWeight(weight 0..1), matchFK, matchIK, diagnostics. Use objects, e.g. {kind:'matchFK'}. Set keys via layer.key('twoBoneIK2d.weight',ms,value). Native set_ik2d_weight/match_ik2d_pose sample the paused editor.
 layer.geometry2d(toolName, options?) uses the native geometry schema with the receiving layer supplying layerId/sourceLayerId. Returns the affected layer ID or the new independent mesh ID. Supported names: ${geometryScriptOperations.join(', ')}. Discover individual schemas via get_capabilities({toolName}); edit_2d_modifier_stack also returns modifierDescriptors. Registered modifier settings are static; physics jobs and Boolean preview remain host workflows.
 Layer reads: layer.data is a detached complete Layer; layer.get('style.fill.color') reads a detached nested value (null if missing). Layer methods: set(Partial<Layer>) shallowly replaces nested objects; patch(deepPartial) recursively merges objects and replaces arrays/scalars/null, preserving unrelated nested settings. patch refuses id/type changes. font({family,size,weight,color,align}), stroke({color,width,opacity}), shapeParam(name,value), parent(handle|id|null), interactive(options), followPath(pathId,options), configureParticles(config), key(property,timeMs,value,easing)

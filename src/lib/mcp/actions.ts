@@ -29,6 +29,7 @@ import { registerLayerAppearanceActions } from '../editor/appearance/registerApp
 import { registerMesh2DModelingActions } from '../editor/geometryAuthoring/Mesh2DModelingActions'
 import { registerMesh2DAppearanceActions } from '../editor/geometryAuthoring/Mesh2DAppearanceActions'
 import { registerMeshSkinActions } from '../editor/geometryAuthoring/MeshSkinActions'
+import { registerRigBoneActions } from './rig2d/boneActions'
 import { registerDepth25DActions } from '../editor/depth25d/Depth25DActions'
 import { model3dPatchSchema, model3dBoxSchema } from './schema/model3dPatchSchema'
 import { patchModelPresentation } from '../model3d/source/modelPatch'
@@ -155,6 +156,7 @@ export function bootstrapMCPActions(): Promise<void> {
     })
     registerMesh2DAppearanceActions(actionRegistry)
     registerMeshSkinActions(actionRegistry)
+    registerRigBoneActions(actionRegistry)
     registerDepth25DActions(actionRegistry)
     registerLayerAppearanceActions(actionRegistry)
     registerMeasurementActions(actionRegistry)

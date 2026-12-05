@@ -14,15 +14,16 @@ const actions = new ActionRegistry()
 registerMeshSkinActions(actions)
 const control = 'min-h-9 rounded border border-gray-600 bg-gray-800 px-2 text-xs text-gray-100 focus-visible:outline focus-visible:outline-blue-400 disabled:opacity-40'
 
-/** Source-owned weight controls. All edits dispatch the same native actions as
- * MCP. Numeric selection editing is the keyboard alternative to viewport paint;
- * brush state is ephemeral and never enters scene JSON or Undo history. */
-export function MeshSkinPanel({ layer, scene, timeMs, vertexIds, dispatch, getScene, paint, onPaint, readOnly = false, overrides }: {
+/** Source-owned skin controls. The optional dock section exposes bind or weight
+ * tools in isolation; both use the same native actions as MCP. Numeric selection
+ * editing is the keyboard alternative to ephemeral viewport painting. */
+export function MeshSkinPanel({ layer, scene, timeMs, vertexIds, dispatch, getScene, paint, onPaint, readOnly = false, overrides, section }: {
   layer: Layer; scene: ChronoScene; timeMs: number; vertexIds: readonly string[]
   dispatch: (command: EditorCommand) => void; getScene: () => ChronoScene
   paint?: SkinPaintSettings | null; onPaint?: (settings: SkinPaintSettings | null) => void
   readOnly?: boolean
   overrides?: OverrideMap
+  section?: 'skin' | 'weights'
 }) {
   const skin = layer.mesh2d?.skin
   const [bones, setBones] = useState<string[]>(skin?.bones.map(b => b.layerId) ?? [])
@@ -45,9 +46,9 @@ export function MeshSkinPanel({ layer, scene, timeMs, vertexIds, dispatch, getSc
   const updatePaint = (patch: Partial<SkinPaintSettings>) => onPaint?.({ layerId: layer.id, boneId: activeBone,
     radius: 40, strength: .3, falloff: 1, mode: 'add', active: false, ...currentPaint, ...patch })
   return <section aria-label="Mesh skin" className="space-y-3 border-t border-gray-700 pt-3">
-    <h3 className="font-semibold">Skin weights</h3>
+    <h3 className="font-semibold">{section === 'skin' ? 'Skin binding' : 'Skin weights'}</h3>
     <p className="text-xs leading-5 text-gray-400">Bones deform individual vertices. Relative weights total 100%; deformation influence controls how far the surface follows.</p>
-    <details open={!skin}>
+    {section !== 'weights' && <details open={!skin}>
       <summary className="cursor-pointer py-2 font-medium">Bind bones · {bones.length} selected</summary>
       <div className="max-h-40 space-y-1 overflow-auto" aria-label="Skin bone selection">
         {candidates.map(bone => <label key={bone.id} className="flex min-h-9 items-center gap-2">
@@ -60,11 +61,11 @@ export function MeshSkinPanel({ layer, scene, timeMs, vertexIds, dispatch, getSc
         onClick={() => { try {
           dispatch(makeBindMeshSkinCommand(getScene(), { layerId: layer.id, boneIds: bones, timeMs, autoWeight: true }, overrides)); setError('')
         } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) } }}>{skin ? 'Rebind at current frame' : 'Bind and initialize weights'}</button>
-    </details>
+    </details>}
     <p role="status" className={`text-xs ${diagnostic.status === 'ready' ? 'text-emerald-300' : 'text-amber-200'}`}>
       {diagnostic.status === 'ready' ? `${skin!.bones.length} bones · ${diagnostic.unweighted} unbound vertices` : diagnostic.message ?? 'No skin bound'}
     </p>
-    {skin && <>
+    {skin && section !== 'skin' && <>
       <label className="flex flex-col gap-1">Active bone
         <select className={control} value={activeBone} onChange={e => { setBoneId(e.target.value); updatePaint({ boneId: e.target.value }) }}>
           {skin.bones.map(bone => <option key={bone.layerId} value={bone.layerId}>{scene.layers.find(l => l.id === bone.layerId)?.name ?? `${bone.layerId} (missing)`}</option>)}
@@ -105,11 +106,11 @@ export function MeshSkinPanel({ layer, scene, timeMs, vertexIds, dispatch, getSc
           onChange={e => updatePaint({ falloff: Math.max(0, Math.min(4, e.target.valueAsNumber || 0)) })} /></label>
         <p className="text-gray-400">One stroke = one Undo. Escape cancels. Numeric vertex weights remain available without painting.</p>
       </fieldset>}
-      <div className="grid grid-cols-2 gap-2">
-        <button className={control} type="button" disabled={disabled} onClick={() => execute('edit_mesh2d_skin', { operation: 'autoWeight' })}>Auto weights</button>
-        <button className={control} type="button" disabled={disabled} onClick={() => { execute('edit_mesh2d_skin', { operation: 'clear' }); onPaint?.(null) }}>Remove skin</button>
-      </div>
     </>}
+    {skin && <div className={section ? 'grid' : 'grid grid-cols-2 gap-2'}>
+      {section !== 'skin' && <button className={control} type="button" disabled={disabled} onClick={() => execute('edit_mesh2d_skin', { operation: 'autoWeight' })}>Auto weights</button>}
+      {section !== 'weights' && <button className={control} type="button" disabled={disabled} onClick={() => { execute('edit_mesh2d_skin', { operation: 'clear' }); onPaint?.(null) }}>Remove skin</button>}
+    </div>}
     {error && <p role="alert" className="rounded border border-red-800 p-2 text-red-200">{error}</p>}
   </section>
 }

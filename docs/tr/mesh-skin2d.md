@@ -65,7 +65,7 @@ sonunda kapatıldı; tekrar üretim komutu aşağıdadır.
 
 Public domain girişi `src/lib/mesh2d/skin2d/index.ts`; native command ve MCP
 metadata sahibi `src/lib/editor/geometryAuthoring/MeshSkinActions.ts`.
-Edit dock içindeki `MeshSkinPanel` ve canvas `SkinWeightOverlay` aynı authoring
+Rig dock içindeki `MeshSkinPanel` ve canvas `SkinWeightOverlay` aynı authoring
 hesaplarını kullanır. Var olan `pivotLink2d` ve `twoBoneIK2d` anlamları değişmez.
 
 `Mesh2DData.skin` v1; topology hash, rest identity, bone layer ID'leri,
@@ -111,8 +111,8 @@ rest görünümünü koruyabilir; final raster admission bozuk skin'i reddeder.
 
 1. Mesh'e yeterli Grid/Delaunay bölünmesi ekle ve topolojiyi sabitle.
 2. Mesh ile aynı grupta kontrol katmanlarını kur; gerekiyorsa pivot link/IK bağla.
-3. Edit → Skin weights: kemikleri seç; **Bind and initialize weights**.
-4. Active bone seç; Vertex/Edge/Face seçimiyle sayısal ağırlık uygula veya
+3. **Rig → Skin** içinde kemikleri seç ve **Bind and initialize weights** düğmesine bas.
+4. **Rig → Weights** içinde Active bone seç. Flat görünümde Vertex/Edge/Face seçimiyle sayısal ağırlık uygula veya
    **Paint and show weights** ile viewport'ta boya. Escape taslağı iptal eder.
 5. Kemik rotasyon/hedef kanallarını mevcut Timeline üzerinden animasyonla.
 

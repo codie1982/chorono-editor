@@ -25,7 +25,7 @@ export const TOOL_ALIASES: Readonly<Record<string, string>> = Object.freeze({
  * native mutations can be schema-discovered and invoked inside batch_actions;
  * clients needing every historical tool directly select the legacy profile. */
 export const STANDARD_TOOL_NAMES: readonly string[] = Object.freeze([
-  ...Array.from(RIG_WRITE_NAMES), RIG_DIAGNOSTICS.name,
+  ...Array.from(RIG_WRITE_NAMES), RIG_DIAGNOSTICS.name, 'add_rig_bone_2d', 'add_rig_ik_target_2d',
   'list_sessions', 'get_capabilities', 'get_handoff_context', 'get_scene', 'list_layers', 'get_layer',
   'list_timelines', 'get_timeline', 'list_assets', 'create_layer', 'update_layer',
   'edit_2d_effect_stack', 'edit_2d_masks', 'assign_layer_image', 'measure_2d', 'edit_viewport_helpers', 'set_spline_dimension',

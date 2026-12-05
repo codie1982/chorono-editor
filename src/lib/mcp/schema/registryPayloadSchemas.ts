@@ -33,6 +33,7 @@ export function layerPatchSchema(): Schema {
   }
   schema.properties.inputExpressions = inputExpressionSchema()
   schema.properties.propertyExpressions = propertyExpressionSchema()
+  schema.properties.bone2d = { not: {}, description: 'Read-only bone structure. Create bones with add_rig_bone_2d.' }
   return schema
 }
 

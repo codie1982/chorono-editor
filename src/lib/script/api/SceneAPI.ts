@@ -42,6 +42,7 @@ import { makeAddAudioClipCmd, type AddAudioClipOptions } from '../../editor/comm
 import { ExplorerAPI } from './ExplorerAPI'
 import { listScriptParticlePresets } from './ParticleHandle'
 import { ScriptSourceHost } from '../validation/ScriptSourceHost'
+import { scriptAddRigBone, scriptAddRigIKTarget, type ScriptRigBoneOptions, type ScriptRigTargetOptions } from './rig2d'
 
 /** Trusted composition option for native MCP command adapters only. It is not
  * a SceneAPI method/script argument. Native boxed-3D tools keep their published
@@ -120,6 +121,10 @@ export interface SceneAPI {
   addPath(points: [number, number][], opts?: { closed?: boolean; role?: 'visual' | 'motion'; x?: number; y?: number; name?: string }): LayerHandle
   /** Add an editable spline primitive (circle/rect/ellipse/arc/donut/ngon/star/line). */
   addSpline(kind: SplinePrimitiveKind, params: SplineGeneratorParams, opts?: { x?: number; y?: number; name?: string }): LayerHandle | null
+  /** Draw a 2D bone between composition points, or extend a driver at its evaluated tip. */
+  addRigBone(options: ScriptRigBoneOptions): LayerHandle
+  /** Create the goal for two consecutive bones and bind IK. Returns the goal handle. */
+  addRigIKTarget(options: ScriptRigTargetOptions): LayerHandle
   /** Add a scene parameter. Returns the parameter id. */
   addParam(id: string, defaultValue?: SceneParameterValue, opts?: { type?: SceneParameterType; name?: string; min?: number; max?: number }): string
   /** Add an event→action trigger. */
@@ -353,6 +358,9 @@ export function createSceneAPI(
       host.applyCommand(makeAddLayerCmd(layer))
       return new LayerHandle(layer.id, ctx)
     },
+
+    addRigBone: options => new LayerHandle(scriptAddRigBone(ctx, options), ctx),
+    addRigIKTarget: options => new LayerHandle(scriptAddRigIKTarget(ctx, options), ctx),
 
     addParam(id, defaultValue, opts): string {
       const type: SceneParameterType = opts?.type

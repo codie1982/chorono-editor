@@ -24,8 +24,6 @@ import { MeshFaceTopology } from '@/lib/geometry/mesh2d/selection/MeshFaceTopolo
 import { MESH_EDIT_LEVELS, meshFaceSourceHint, type MeshSelectionSummary } from '../canvas/mesh2d/meshEditSelection'
 import type { EffectEdit } from '@/lib/editor/appearance/appearanceCommands'
 import { EffectStackRows } from '../panels/EffectStackRows'
-import { MeshSkinPanel } from '../skin2d/MeshSkinPanel'
-import type { SkinPaintSettings } from '../skin2d/SkinPaintSettings'
 
 /** Viewport-only replacement for an unchanged committed layer. */
 export type GeometryModifierPreview = { source: Layer; layer: Layer }
@@ -35,8 +33,6 @@ export interface GeometryEditPanelProps extends Omit<SplineModelingPanelProps, '
   spatialTimelineId?:string
   spatialKeyTimeMs?:number
   onSelectSpatialVertices?:(ids:readonly string[])=>void
-  skinPaint?: SkinPaintSettings | null
-  onSkinPaint?: (settings: SkinPaintSettings | null) => void
   view?: 'tools' | 'modifiers'
   quickSelection?: { kind: 'effect' | 'geometry'; id: string }
   onEditEffect?(layerId: string, operation: EffectEdit): void
@@ -209,8 +205,6 @@ function MeshSettings({ layer, ...props }: GeometryEditPanelProps & { layer: Lay
     {props.view !== 'tools' && <ModifierStackPanel {...props} layer={layer} />}
     <MeshSpatialControls layer={layer} scene={scene} view={props.viewportProjection} disabled={disabled} vertexIds={Array.from(new Set(groups.flat()))} onSelectVertices={props.onSelectSpatialVertices}
       dispatch={props.dispatchCommand} timelineId={props.spatialTimelineId} keyTimeMs={props.spatialKeyTimeMs??props.editTime} overrides={props.editOverrides}/>
-    <MeshSkinPanel layer={layer} scene={scene} timeMs={props.editTime ?? 0} vertexIds={Array.from(new Set(groups.flat()))}
-      dispatch={props.dispatchCommand} getScene={props.getScene} paint={props.skinPaint} onPaint={props.onSkinPaint} readOnly={disabled} overrides={props.editOverrides} />
     {!editing && <details className="rounded border border-gray-700 p-2">
       <summary className="cursor-pointer font-semibold">Texture</summary>
       <Mesh2DSourcePanel layer={layer} allLayers={scene.layers} allAssets={scene.assets}

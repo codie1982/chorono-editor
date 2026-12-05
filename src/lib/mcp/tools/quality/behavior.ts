@@ -8,7 +8,7 @@ const READERS = new Set(['measure_2d', 'get_mesh2d_skin', 'get_particle_node_cat
   'inspect_physics_bake', 'get_model3d_render_job'])
 const APPEND_ONLY = new Set(['add_layer', 'create_object', 'create_timeline', 'clone_timeline', 'add_particle_emitter',
   'create_state_machine', 'add_sm_state', 'add_sm_transition', 'add_parameter', 'add_trigger', 'add_binding',
-  'add_parameter_wire', 'clone_layer', 'clone_layers', 'array_layer', 'mirror_layers', 'add_path', 'add_spline', 'add_audio_clip', 'add_modifier', 'import_asset'])
+  'add_parameter_wire', 'clone_layer', 'clone_layers', 'array_layer', 'mirror_layers', 'add_path', 'add_spline', 'add_audio_clip', 'add_modifier', 'import_asset', 'add_rig_bone_2d', 'add_rig_ik_target_2d'])
 const NEW_FILES = new Set(['render_audio_preview', 'export_audio', 'export_runtime', 'export_svg', 'export_sequence', 'render_2d', 'start_model3d_render'])
 const REMOTE_ASSETS = new Set(['inspect_particle_simulation', 'prepare_particle_bake', INSPECT_MODEL_IK, SET_MODEL_IK, 'render_preview', 'export_sequence', 'render_2d', 'render_audio_preview', 'export_audio', 'normalize_audio_clip', 'prepare_spline_edit', 'start_model3d_render'])
 const RUNTIME_JOB_CONTROLS = new Set(['control_particle_capture', 'prepare_particle_bake', 'get_particle_bake', 'export_particle_capture', 'prepare_rigid_body_bake', 'prepare_voronoi_fracture_bake', 'cancel_bake_job', 'discard_bake_job'])

@@ -3,6 +3,14 @@ import type { Layer } from '../types'
 import type { Vec2 } from '../geometry/CoordinateSystem'
 import { pruneFootContacts } from './contact2d/validation'
 
+/** Drawn segment on an independent Group layer. The origin is the layer anchor
+ * and the end lies along positive local X, measured in layer-local pixels.
+ * Existing layer transform, pivotLink2d and twoBoneIK2d own motion and links. */
+export interface RigBone2D {
+  readonly schemaVersion: 1
+  readonly length: number
+}
+
 /** Rigid link between sibling pivots. Bind coordinates are parent-local pixels
  * and degrees at the authoring frame. The layer retains its editable TRS. */
 export interface PivotLink2D {

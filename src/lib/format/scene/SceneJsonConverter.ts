@@ -3,6 +3,7 @@ import { assertEditableImages } from '../../asset/imageDocument/validation'
 import { assertModelTextureImages } from '../../model3d/texture/modelTextureSets'
 import { assertSceneSpatialMeshes } from '../../mesh2d/spatial25d/validation'
 import { assertSceneStrands } from '../../rig2d/strand2d/validation'
+import { assertSceneRigBones } from '../../rig2d/boneGeometry'
 import { assertSceneContacts } from '../../rig2d/contact2d/validation'
 import { assertSceneSurfaceInk } from '../../animation/surfaceInk2d'
 import { assertSceneSurfaceMasks } from '../../mesh2d/surfaceMask/codec'
@@ -60,6 +61,7 @@ export function validateSceneJsonValue(scene: unknown, complete = false): Chrono
   assertSceneSkinData(scene)
   assertDepth25DScene(scene)
   assertSceneContacts(scene)
+  assertSceneRigBones(scene)
   assertSceneStrands(scene)
   assertSceneSurfaceInk(scene)
   assertSceneSurfaceMasks(scene)

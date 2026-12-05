@@ -1,4 +1,5 @@
 import { SPLINE_SCRIPT_SURFACE } from '../script/api/splineSurface'
+import { rigBoneScriptMethods } from '../script/api/rig2d'
 import { commandAuthoringHints } from '../editor/authoring/AuthoringCommand'
 import { AuthoringHintCollector } from '../editor/authoring/AuthoringHints'
 import { getQuickJS } from 'quickjs-emscripten'
@@ -107,6 +108,7 @@ const facade = `
     wire: (...args) => call('scene.wire', ...args),
     log: (...args) => call('scene.log', ...args),
   };
+  for (const method of ${JSON.stringify(rigBoneScriptMethods)}) scene[method] = (...args) => new Layer(call('scene.' + method, ...args));
   for (const collection of ['assets','assetCollections','parameters','triggers','bindings','parameterWires','stateMachines','initialState','particlePresets']) Object.defineProperty(scene, collection, { get() { return call('scene.' + collection); } });
   for (const method of ['setInitialState','editEntity','removeStateMachine','updateParam','removeParam','updateTrigger','removeTrigger','updateWire','removeWire','addBinding','updateBinding','removeBinding']) scene[method] = (...args) => call('scene.' + method, ...args);
   globalThis.scene = Object.freeze(scene);
@@ -195,7 +197,7 @@ export async function runSafeScript(code: string, initial: ChronoScene, timeoutM
         if (op === 'scene.clone') assertCloneBudget(scene, handle.id, args[1] ?? 1)
         value = (api[op.slice(6) as 'clone'] as Function)(handle, ...args.slice(1))
         if (Array.isArray(value)) value = value.map((l: LayerHandle) => l.id)
-      } else if (op.startsWith('scene.') && ['add', 'get', 'find', 'addEmitter', 'addPath', 'addSpline', 'composition', 'createTimeline', 'timeline', 'useTimeline', 'cloneTimeline', 'deleteTimeline', 'addParam', 'addTrigger', 'wire', 'log', 'stateMachine', 'removeStateMachine', 'audioClip', 'setInitialState', 'editEntity', 'updateParam', 'removeParam', 'updateTrigger', 'removeTrigger', 'updateWire', 'removeWire', 'addBinding', 'updateBinding', 'removeBinding', 'measure', 'editViewportHelpers'].includes(op.slice(6))) {
+      } else if (op.startsWith('scene.') && ['add', 'get', 'find', 'addEmitter', 'addPath', 'addSpline', ...rigBoneScriptMethods, 'composition', 'createTimeline', 'timeline', 'useTimeline', 'cloneTimeline', 'deleteTimeline', 'addParam', 'addTrigger', 'wire', 'log', 'stateMachine', 'removeStateMachine', 'audioClip', 'setInitialState', 'editEntity', 'updateParam', 'removeParam', 'updateTrigger', 'removeTrigger', 'updateWire', 'removeWire', 'addBinding', 'updateBinding', 'removeBinding', 'measure', 'editViewportHelpers'].includes(op.slice(6))) {
         value = (api[op.slice(6) as 'add'] as Function)(...args)
         if (value instanceof LayerHandle || value instanceof TimelineHandle || value instanceof StateMachineHandle) value = value.id
       } else if (op.startsWith('layer.')) {

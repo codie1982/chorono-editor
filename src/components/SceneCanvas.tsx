@@ -1,6 +1,7 @@
 'use client'
 import { pickParticle } from '@/lib/particles/adapters/ParticleFrameGeometry'
 import { FootContactOverlay } from './rig2d/FootContactOverlay'
+import { BoneViewport, type BoneAuthoring } from './rig2d/BoneViewport'
 import { depth25DInspectionScene } from '@/lib/depth25d/authoringView'
 import { hasSpatial25D } from '@/lib/depth25d/SpatialFrame'
 import { modifierEditsInputSpline } from '@/lib/modifiers/ModifierStackService'
@@ -20,6 +21,8 @@ import { PanelOwnerDocument } from '@/components/ui/panelOwnerDocument'
 import type { Asset, ChronoScene, Layer, BezierPath, Timeline } from '@/lib/types'
 import type { TimelineGhostSettings } from '@/lib/types/editor'
 import { projectFrameFonts, projectFrameFontOverrides } from '@/lib/render/media/projectFrameFonts'
+import { materializeRenderScene } from '@/lib/render/materializeOverrides'
+import type { MeshComponentMode } from '@/lib/geometry/mesh2d/selection/MeshComponentSelection'
 import { hitTestLayer, hitTestLayersAt, type AssetElementMap } from '@/lib/renderer'
 import { resolveInstanceLayer } from '@/lib/clone/InstanceResolver'
 import { selectionGeometry, usesGeometryDrivenSelectionFrame } from './canvas/overlays/selectionGeometry'
@@ -178,6 +181,7 @@ interface Props {
   /** Draft geometry is painted without changing hit tests, snapping or source. */
   modifierPreviewScene?: ChronoScene
   pivotPicking?: PivotPicking
+  boneAuthoring?: BoneAuthoring
   ikDiagnostics?: IKDiagnostics
   onRigDragPreview?: (values: Map<string, number>) => void
   editor: EditorStateReturn
@@ -270,6 +274,9 @@ interface Props {
   onEnterGeometryEdit?: (mode: GeometryEditLevel) => void
   meshSelection?:MeshSelectionSummary|null
   onMeshSelectionChange?: (summary: MeshSelectionSummary | null) => void
+  /** Select weight targets at their displayed positions without editing geometry. */
+  skinSelectionMode?: MeshComponentMode
+  onExitSkinSelection?: () => void
   skinPaint?: SkinPaintSettings | null
   onOpenSplineTools?: () => void
   booleanPreview?: import('@/lib/geometry/boolean').BooleanResult | null
@@ -405,7 +412,7 @@ const NO_MOTION_KEYS: ReadonlySet<string> = new Set()
 
 export default function SceneCanvas({
   onProjectAssetDrop, onAssetImageDrop, onEditLayerImage, imageActions,
-  scene, displayScene = scene, modifierPreviewScene, pivotPicking, ikDiagnostics, onRigDragPreview, editor, getShortcutContext, timeMs, selectedLayerId, selectedLayerIds, selectionToolMode, assets, onSelectLayer, onSelectLayers, onPickSurfaceSource, onAgentHandoff, onAgentConnections,
+  scene, displayScene = scene, modifierPreviewScene, pivotPicking, boneAuthoring, ikDiagnostics, onRigDragPreview, editor, getShortcutContext, timeMs, selectedLayerId, selectedLayerIds, selectionToolMode, assets, onSelectLayer, onSelectLayers, onPickSurfaceSource, onAgentHandoff, onAgentConnections,
   textEditRequestId, onTextEditRequestDone,
   overrides: runtimeOverrides, paramValues, previewMode, isPlaying, onLayerClickInPreview, onLayerDragInPreview,
   panMode: controlledPanMode, onPanModeChange, toolMode, onToolModeChange, snap,
@@ -420,7 +427,7 @@ export default function SceneCanvas({
   arrayAuthoring, shapePlacementLayer = null, shapePlacementHint, onShapePlacementComplete,
   physicsOverlay, onPhysicsBondSelect,
   pathPickMode = null, onAssignPath, onExitPathPickMode,
-  splineDrawKind = null, splineAppendTargetId = null, splineContinuationPointId = null, splineAutoClose = false, onSplineDrawCommit, onDrawSplineLine, onSplinePointSelected, splineEdit: suppliedSplineEdit, editPivot, geometryEditActive = false, geometryEditMode = 'object', onExitGeometryEdit, onEnterGeometryEdit, meshSelection, onMeshSelectionChange, skinPaint, onOpenSplineTools, splineToolActions, splineTangentClipboard, booleanPreview, outlinePreview, chamferPreview, filletPreview, onEditOperation, onBooleanPreview,
+  splineDrawKind = null, splineAppendTargetId = null, splineContinuationPointId = null, splineAutoClose = false, onSplineDrawCommit, onDrawSplineLine, onSplinePointSelected, splineEdit: suppliedSplineEdit, editPivot, geometryEditActive = false, geometryEditMode = 'object', onExitGeometryEdit, onEnterGeometryEdit, meshSelection, onMeshSelectionChange, skinSelectionMode, onExitSkinSelection, skinPaint, onOpenSplineTools, splineToolActions, splineTangentClipboard, booleanPreview, outlinePreview, chamferPreview, filletPreview, onEditOperation, onBooleanPreview,
 }: Props) {
   const [hoveredPickPathId, setHoveredPickPathId] = useState<string | null>(null)
   const canvasRef    = useRef<HTMLCanvasElement>(null)
@@ -679,6 +686,15 @@ export default function SceneCanvas({
   // overrides so the dragged layer follows the cursor. Owned here because it's
   // shared by the move-drag path, the renderer, AND preview drag.
   const [dragOverrides, setDragOverrides] = useState<Map<string, number>>(new Map())
+  // Use the displayed pose for viewport overlays and selection, including a
+  // drag preview that has yet to commit its source transform.
+  const displayOverrides = useMemo(() => {
+    const frame = overrides ?? evaluateSceneFrame(scene, timeMs).overrides
+    if (dragOverrides.size === 0) return frame
+    const merged: OverrideMap = new Map(frame)
+    dragOverrides.forEach((value, key) => merged.set(key, value))
+    return merged
+  }, [overrides, scene, timeMs, dragOverrides])
 
   // ── Core transform/drag engine (move/resize/rotate/scale/anchor/path/spline) ─
   const snapLayerIds = useMemo(() => displayScene === scene ? undefined
@@ -717,18 +733,28 @@ export default function SceneCanvas({
     enabled: !spatialView && !hideEditorUI && !contentInspection && !motionEditing && !arrayEditing && !placingShape && toolMode !== 'spline-draw' && !pathPickMode,
     isSelecting: () => isSelectionActive(), warning: setTransformWarning })
   const preferredRegion = selectionToolMode?.replace('selection-', '') as SelectionRegionStyle | undefined
-  const geometryEditing = splineViewport.active || (geometryEditActive && !hideEditorUI && !contentInspection && !motionEditing && !arrayEditing && !placingShape)
+  const geometryToolsAvailable = !hideEditorUI && !contentInspection && !motionEditing && !arrayEditing && !placingShape
+  const skinSelecting = !!skinSelectionMode && !!splineSource?.mesh2d?.skin && !spatialView && geometryToolsAvailable
+  const geometryEditing = splineViewport.active || ((geometryEditActive || skinSelecting) && geometryToolsAvailable)
   const geometrySessionActive = geometryEditActive || splineEditController.active
   const spatialVertices=useSpatialMeshVertices({active:spatialView&&geometryEditing&&geometryEditMode==='point'&&!panMode&&toolMode!=='pan'&&!hideEditorUI,scene:inspectionScene,layer:splineSource,timeMs,overrides:geometryOverrides,zoom,selection:meshSelection,onSelectionChange:onMeshSelectionChange})
   const exitGeometryEdit = onExitGeometryEdit ?? splineEditController.exit
   const meshEditModifierId = useMeshEditSession(geometryEditActive, splineSource, editor.getDocumentSignal())
-  const meshComponents = useMeshViewportEditing({ editPivot, active: !spatialView && geometryEditing && !splineViewport.active && !panMode && toolMode !== 'pan',
-    mode: geometryEditMode, layer: splineSource, scene:inspectionScene, editor, timeMs, overrides, zoom, transformSpace, toolMode, canvasRef,
+  // Weight picking borrows the same evaluated mesh and topology as the brush.
+  // Source-mode coordinates and authoring commands keep their existing owner.
+  const skinSelectionFrame = useMemo(() => skinSelecting ? materializeRenderScene(inspectionScene, displayOverrides) : null,
+    [skinSelecting, inspectionScene, displayOverrides])
+  const meshComponents = useMeshViewportEditing({ editPivot: skinSelecting ? null : editPivot,
+    active: !spatialView && geometryEditing && !splineViewport.active && (skinSelecting || !panMode && toolMode !== 'pan'),
+    mode: skinSelecting ? skinSelectionMode : geometryEditMode,
+    layer: skinSelectionFrame ? skinSelectionFrame.layers.find(layer => layer.id === selectedLayerId) ?? null : splineSource,
+    scene: skinSelectionFrame ?? inspectionScene, editor, timeMs, overrides: skinSelecting ? displayOverrides : overrides,
+    zoom, transformSpace, toolMode, canvasRef, selectionOnly: skinSelecting,
     drag: { dragRef, startDrag }, modifierId: meshEditModifierId, warning: setTransformWarning, onSelectionChange: onMeshSelectionChange })
-  useGeometryEditKeyboard({ active: spatialVertices.active||!spatialView && geometryEditing && !splineViewport.active && !panMode && toolMode !== 'pan',spatial:spatialVertices.active,
+  useGeometryEditKeyboard({ active: spatialVertices.active || (!spatialView && geometryEditing && !splineViewport.active && !panMode && toolMode !== 'pan' && !(skinSelecting && skinPaint?.active)), spatial:spatialVertices.active,
     layer: splineSource, editor, timeMs, overrides, canvasRef, getContext: getShortcutContext,
-    modifierId: meshEditModifierId, selectedVertexIds: spatialVertices.active?spatialVertices.ids:meshComponents.active ? meshComponents.vertices : undefined,
-    wholeMesh: meshComponents.active && meshComponents.mode === 'object', clearSelection: spatialVertices.active?spatialVertices.clear:meshComponents.clear, selectAll: spatialVertices.active?spatialVertices.selectAll:meshComponents.selectAll, exit: onExitGeometryEdit, warning: setTransformWarning })
+    modifierId: skinSelecting ? null : meshEditModifierId, selectedVertexIds: spatialVertices.active?spatialVertices.ids:meshComponents.active ? meshComponents.vertices : undefined,
+    wholeMesh: meshComponents.active && meshComponents.mode === 'object', clearSelection: spatialVertices.active?spatialVertices.clear:meshComponents.clear, selectAll: spatialVertices.active?spatialVertices.selectAll:meshComponents.selectAll, exit: skinSelecting ? onExitSkinSelection : onExitGeometryEdit, warning: setTransformWarning })
   const regionStyle = selectionRegionForTool(toolMode, preferredRegion ?? selectionStyle) ?? (splineViewport.active && toolMode === 'pen' ? preferredRegion ?? selectionStyle ?? 'box' : null)
   const regionSelectionEnabled = !!regionStyle && !hideEditorUI && !panMode && !motionEditing && !arrayEditing && !placingShape && !pathPickMode
   const regionSelect = splineViewport.active
@@ -1185,19 +1211,6 @@ export default function SceneCanvas({
   [rawSelectedLayer, inspectionScene, spatialView, scene, overrides, timeMs])
   const selectedLayer = resolvedSelectedLayer && !selectedDepthVisible ? { ...resolvedSelectedLayer, hidden: true } : resolvedSelectedLayer
 
-  // BL-66 — Compute the LIVE rendered transform (motionPath / followPath /
-  // keyframe overrides applied) so the gizmo tracks the position the canvas
-  // is actually drawing the layer at. Falls back to the static transform
-  // when no overrides apply. `dragOverrides` ensures the frame moves
-  // smoothly mid-drag (preview transactions don't update overrides).
-  const displayOverrides = useMemo(() => {
-    const frame = overrides ?? evaluateSceneFrame(scene, timeMs).overrides
-    if (dragOverrides.size === 0) return frame
-    const merged: OverrideMap = new Map()
-    frame.forEach((v, k) => merged.set(k, v))
-    dragOverrides.forEach((v, k) => merged.set(k, v))
-    return merged
-  }, [overrides, scene, timeMs, dragOverrides])
   // Only visual geometry is projected. Gesture commands continue to borrow the
   // authored layer, so drawing a live size never stamps that size into source.
   const frameGeometryOverrides = useMemo(() => projectFrameFontOverrides(scene, displayOverrides, assets.fonts), [scene, displayOverrides, assets])
@@ -1247,6 +1260,10 @@ export default function SceneCanvas({
       return bounds ? unionBounds(value, bounds) : value
     }, null) : null, [scene.layers, selectedLayerIds, boundsForFrame, hideEditorUI])
 
+  const showBoneViewport = !!boneAuthoring && !spatialView && !hideEditorUI && !contentInspection && !motionEditing &&
+    !arrayEditing && !placingShape && !pivotPicking?.pick && !pathPickMode && !geometryEditing && toolMode !== 'spline-draw'
+  const drawingBone = showBoneViewport && boneAuthoring.active
+
   // ── 3DS Max-style gizmo visibility per toolMode ──────────────────────────
   // Each mode shows only its own handle set so the user always sees the
   // gizmo they're using. `select` is the legacy "everything visible" mode.
@@ -1260,7 +1277,7 @@ export default function SceneCanvas({
   // BL-66 — during playback / preview ALL gizmos are suppressed (editor chrome).
   // Gating the whole object here means showFrame (depends on gizmo.frame) and
   // every axis/ring/anchor handle below collapse to false in one place.
-  const gizmo = hideEditorUI || !!editingTextId || motionEditing || arrayEditing || placingShape || modelCamera.active || geometryEditing ? {
+  const gizmo = hideEditorUI || !!editingTextId || motionEditing || arrayEditing || placingShape || modelCamera.active || geometryEditing || drawingBone ? {
     frame: false, resize: false, cornerRot: false, ring: false,
     axisMove: false, axisScale: false, anchor: false,
   } : {
@@ -1449,7 +1466,8 @@ export default function SceneCanvas({
             e.preventDefault()
             beginSelectionDrag(regionStyle, selectionModeForModifiers(e), (e.clientX - rect.left) * width / rect.width,
               (e.clientY - rect.top) * height / rect.height, e.pointerId, { pointerId: e.pointerId, currentTarget: canvas })
-          } else onSelectLayer(null)
+          } else if (skinSelecting) meshComponents.clear()
+          else onSelectLayer(null)
         }
       }}
     >
@@ -1460,7 +1478,8 @@ export default function SceneCanvas({
       </div>}
       {geometryEditing && !splineViewport.active && <div role="status" aria-label="Viewport geometry edit mode"
         className="pointer-events-none absolute top-3 left-1/2 z-40 -translate-x-1/2 rounded border border-orange-400/70 bg-orange-950/95 px-3 py-1.5 text-xs font-semibold text-orange-100">
-        {splineSource?.type === 'mesh2d' ? `MESH EDIT · ${geometryEditMode[0].toUpperCase() + geometryEditMode.slice(1)}` : 'SPLINE EDIT · Modifiers'}
+        {skinSelecting ? `WEIGHTS · ${MESH_EDIT_LEVELS.find(level => level.mode === skinSelectionMode)?.label}`
+          : splineSource?.type === 'mesh2d' ? `MESH EDIT · ${geometryEditMode[0].toUpperCase() + geometryEditMode.slice(1)}` : 'SPLINE EDIT · Modifiers'}
       </div>}
       <div
         className="relative"
@@ -1484,7 +1503,7 @@ export default function SceneCanvas({
             if (event.button !== 0 || !ikDiagnostics?.size || measurementSelection.size !== 1 || !gizmo.frame || panMode ||
               pivotPicking?.pick || pathPickMode || contentInspection || (toolMode !== 'select' && toolMode !== 'move')) return
             const hit = event.target as Element
-            if (hit !== canvasRef.current && !hit.closest('[data-handle], [data-off-artboard-id]')) return
+            if (hit !== canvasRef.current && !hit.closest('[data-handle], [data-off-artboard-id], [data-rig-bone-hit]')) return
             const id = hitIKTargetMarker(event.currentTarget, event.clientX, event.clientY)
             if (id) handleLayerProxyPointerDown(id, event)
           }}
@@ -1537,7 +1556,7 @@ export default function SceneCanvas({
               // Bu sayede kullanıcı menü/araç çubuğuna gitmeden ek anchor
               // ekleyip mevcut anchorları sürükleyebilir.
               if(spatialView){setTransformWarning('Switch to Flat view to edit text or vector geometry.');return}
-              if (motionEditing || arrayEditing || placingShape || previewMode || editor.isTransactionActive() || isPlaying) return
+              if (skinSelecting || motionEditing || arrayEditing || placingShape || previewMode || editor.isTransactionActive() || isPlaying) return
               const cv = canvasRef.current
               if (!cv) return
               const rect = cv.getBoundingClientRect()
@@ -1667,6 +1686,10 @@ export default function SceneCanvas({
           {!spatialView && !hideEditorUI && <PivotLinkViewport key={pivotPicking?.pick?.step ?? 'inspect'} scene={geometryScene} selection={measurementSelection}
             timeMs={timeMs} overrides={frameGeometryOverrides} zoom={zoom} picking={pivotPicking} diagnostics={ikDiagnostics}
             viewportRef={containerRef} canvasRef={canvasRef} hitOptions={meshFrameQuery} />}
+          {showBoneViewport && <BoneViewport authoring={boneAuthoring} scene={geometryScene} selection={measurementSelection}
+            timeMs={timeMs} overrides={frameGeometryOverrides} zoom={zoom} document={editor.getDocumentSignal()}
+            getRevision={editor.getRevision} viewportRef={containerRef} canvasRef={canvasRef} panMode={panMode}
+            onBonePointerDown={handleLayerProxyPointerDown} />}
           {!hideEditorUI && physicsOverlay?.enabled && <PhysicsViewportOverlay
             scene={scene}
             timeMs={timeMs}
@@ -2212,6 +2235,12 @@ export default function SceneCanvas({
       {ctxMenu.isOpen && ctxTargetLayerId && (() => {
         const target = scene.layers.find((l) => l.id === ctxTargetLayerId)
         if (!target) { ctxMenu.close(); return null }
+        if (skinSelecting) return <ContextMenu x={ctxMenu.state!.x} y={ctxMenu.state!.y} onClose={ctxMenu.close}
+          items={[
+            { kind: 'action', label: 'Select all components', shortcut: '⌘A', onSelect: meshComponents.selectAll },
+            { kind: 'action', label: 'Clear component selection', onSelect: meshComponents.clear },
+            { kind: 'action', label: 'Exit weight selection', onSelect: () => onExitSkinSelection?.() },
+          ]} />
         if (target.type === 'mesh2d' && geometryEditActive && onEnterGeometryEdit) return <ContextMenu
           x={ctxMenu.state!.x} y={ctxMenu.state!.y} onClose={ctxMenu.close}
           items={[...MESH_EDIT_LEVELS.map(({ mode, label, key }) => ({ kind: 'action' as const, label: `Edit Mesh ${label}`, shortcut: key,

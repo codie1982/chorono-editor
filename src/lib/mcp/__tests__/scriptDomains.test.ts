@@ -18,7 +18,8 @@ const fixture = () => runSafeScript(`
 describe('QuickJS native script domains', () => {
   it('runs the canonical particle/spline/Explorer authoring example in the isolated bridge', async () => {
     const reference = await readFile(path.resolve('skills/chorono/references/domains.md'), 'utf8')
-    const blocks = Array.from(reference.matchAll(/```js\n([\s\S]*?)```/g), match => match[1])
+    const example = reference.split(/^## /m).find(section => section.startsWith('Build a path-emitter system with code\n')) ?? ''
+    const blocks = Array.from(example.matchAll(/```js\n([\s\S]*?)```/g), match => match[1])
     expect(blocks).toHaveLength(1)
     const result = await runSafeScript(blocks[0], emptyScene())
     assertScene(result.scene)

@@ -129,6 +129,14 @@ Wire önizlemesi ve runtime aynı güvenli parser/evaluator'ı kullanır. `sourc
 
 ## 2D geometri ve Link & IK
 
+`scene.addRigBone` kompozisyon pikselinde başlangıç ve bitiş noktalarını alır ve düzenlenebilir bir katman döndürür. Uçtan zincir uzatmak için `driverId` ver. `scene.addRigIKTarget` iki ardışık kemiğin kimliğini alıp alt uçta IK hedefini yaratır ve hedef katmanını döndürür. `timelineId` ve `timeMs` isteğe bağlıdır. Geçerli timeline varsayılan olarak seçilir ve yerel zamanda örneklenir. Bir timeline bulunmuyorsa zaman kompozisyon milisaniyesidir. `layer.get('bone2d')` kaynak uzunluğunu yerel pikselde okur.
+
+```javascript
+const upper = scene.addRigBone({start:{x:80,y:100}, end:{x:160,y:100}});
+const lower = scene.addRigBone({start:{x:160,y:100}, end:{x:210,y:145}, driverId:upper.id});
+const target = scene.addRigIKTarget({boneIds:[upper.id, lower.id]});
+```
+
 `layer.geometry2d(toolName, options?)` aynı adlı MCP komutunun seçeneklerini alır. Katman kimliğini receiver sağlar. Dönüş değeri etkilenen katman kimliğidir. `create_mesh2d_from_source` bağımsız bir katman üretip onun kimliğini döndürür. Örneğin `layer.geometry2d('convert_layer_to_mesh2d')` aynı katmanı dönüştürür. Ardından `layer.geometry2d('edit_2d_modifier_stack',{operation:{kind:'add',type:'meshSmooth'}})` Smooth ekler. Satır kimliği `layer.data.modifierStack.modifiers` üzerinden okunur.
 
 `layer.rig2d(action, {timelineId?, timeMs?, autoKey?})` geçerli script taslağını örnekler. Varsayılan zaman 0 ms, timeline scriptin seçtiği veya ilk timeline, Auto Key kapalıdır. Yazma sonucu `null`, tanı sonucu ilgili zincirin çözülen kaydıdır. Var olan ağırlık anahtarları Manual modunda da güncellenir. `setWeight` 0–1 aralığında harmanlar. `matchFK` ve `matchIK` poz koruyarak geçiş yapar.

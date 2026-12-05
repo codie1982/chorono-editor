@@ -15,6 +15,7 @@ import { assertTimelineContext, SCENE_TIMELINE_CONTEXT, type TimelineAuthoringCo
  * query does not validate Timeline identity or mutate source/runtime state.
  */
 export function isLayerTimelineProperty(layer: Layer, path: string, context: TimelineAuthoringContext = SCENE_TIMELINE_CONTEXT): boolean {
+  if (propertyPathsOverlap('bone2d', path)) return false
   if(propertyPathsOverlap('mesh2d.spatialOperations',path))return false
   if(propertyPathsOverlap('mesh2d.spatial',path))return context.kind==='scene'&&!!meshDepthConstraints(layer,path)
   if (layer.camera25d) return context.kind === 'scene' && (path==='depth25d.z'||path.startsWith('camera25d.')&&spatialChannel(path))
@@ -73,7 +74,7 @@ export function assertTimelineEditTarget(scene: ChronoScene, timelineId: string,
  * the original array identity is returned to preserve old memoization behavior. */
 export function layerTimelineTracks(layer: Layer, tracks: readonly Track[],
   context: TimelineAuthoringContext = SCENE_TIMELINE_CONTEXT): readonly Track[] {
-  if (context.kind === 'scene' && !layer.modifierStack && !layerRegistry.findForLayer(layer)?.timelineExcludedPaths?.length) return tracks
+  if (context.kind === 'scene' && !layer.bone2d && !layer.modifierStack && !layerRegistry.findForLayer(layer)?.timelineExcludedPaths?.length) return tracks
   const prefix = `layers.${layer.id}.`
   const visible = tracks.filter(track => track.target.startsWith(prefix) && isLayerTimelineProperty(layer, track.target.slice(prefix.length), context))
   return visible.length === tracks.length ? tracks : visible

@@ -6,7 +6,7 @@ export const SCRIPT_TRANSFORM_FIELDS = ['x', 'y', 'scaleX', 'scaleY', 'rotationD
 
 /** Discoverable script-write contract; native tools have their own capabilities. */
 export const SCRIPT_AUTHORING_CAPABILITIES = Object.freeze({ version: 1, scope: '2D',
-  protectedSubtrees: ['model3d', 'model3dInputValues'], boxed3DOuter2DFields: true,
+  protectedSubtrees: ['model3d', 'model3dInputValues', 'bone2d'], boxed3DOuter2DFields: true,
   staticWrites: 'reject-animated-or-driven-fields', locks: 'layer-and-ancestors',
   set: 'shallow-replacement', patch: 'recursive-record-merge-arrays-replace',
   validation: 'changed-fields-no-coercion', unchangedLegacyData: 'preserved',
@@ -17,6 +17,7 @@ export const SCRIPT_AUTHORING_CAPABILITIES = Object.freeze({ version: 1, scope: 
  * are authorized by this facade. Paths are layer-relative, not string values. */
 export function assertScript2DPath(path: string): void {
   if (/^(?:model3d|model3dInputValues)(?:\.|$)/.test(path)) throw new Error('Script edits are limited to 2D fields; use native 3D tools for internal content.')
+  if (/^bone2d(?:\.|$)/.test(path)) throw new Error('Bone geometry is static source data. Create it with scene.addRigBone and animate the layer transform.')
   if (path.startsWith('transform.') && !SCRIPT_TRANSFORM_FIELDS.some(field => path === `transform.${field}`)) throw new Error('Only 2D transform fields are supported by scripts.')
 }
 

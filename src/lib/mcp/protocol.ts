@@ -16,6 +16,7 @@ import type { SceneSelection } from './selection/SceneSelection'
 import { compositionSettingsValid } from '../scene/compositionSettings'
 import { assertSceneSurfaceMasks } from '../mesh2d/surfaceMask/codec'
 import { assertSceneSkinData } from '../mesh2d/skin2d'
+import { assertSceneRigBones } from '../rig2d/boneGeometry'
 import { assertDepth25DScene } from '../depth25d'
 
 export const MCP_VERSION = '2.1.0'
@@ -53,6 +54,7 @@ export function assertScene(value: unknown): asserts value is ChronoScene {
   assertScenePaint(scene)
   assertSceneSkinData(scene)
   assertSceneSurfaceMasks(scene)
+  assertSceneRigBones(scene)
   assertDepth25DScene(scene)
   assertSceneGuides(scene.editorGuides)
   assertAuthoringData(scene.authoring)
