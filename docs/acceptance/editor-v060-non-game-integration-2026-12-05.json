@@ -1,0 +1,337 @@
+{
+  "dateLocal": "2026-12-05",
+  "branch": "codex/editor-v0.6.0",
+  "testedSourceCommit": "4599a6cf91165fc5d3ae5a2cabafbd21b15c8ec9",
+  "scope": "Integrate all existing non-Game 0.6.* branches and authorized uncommitted work; then fast-forward simulation-studio to this integration. No release or publication.",
+  "originalTargetCommit": "129601b9d7c3c97c8df39039a0d253578a5dbea4",
+  "branchAncestryAtTestedCommit": {
+    "included": [
+      {
+        "branch": "codex/editor-0.6.0",
+        "commit": "dc3c39e1b4d114363477540ec6b7010e402d99c7",
+        "ancestor": true
+      },
+      {
+        "branch": "codex/editor-v0.6.0",
+        "commit": "4599a6cf91165fc5d3ae5a2cabafbd21b15c8ec9",
+        "ancestor": true
+      },
+      {
+        "branch": "codex/editor-v0.6.0-integration-20261130",
+        "commit": "1b1db904beebd6ba280b6c6023bc7fc93303561f",
+        "ancestor": true
+      },
+      {
+        "branch": "codex/editor-v0.6.0-rig-authoring",
+        "commit": "78ce2dd514c3ae0e4c94c80de580fff43937345f",
+        "ancestor": true
+      },
+      {
+        "branch": "codex/editor-v0.6.0-rig-viewport-fixes",
+        "commit": "d623f6e9afdb91c6818eca1f7c05ff4b75423fae",
+        "ancestor": true
+      },
+      {
+        "branch": "codex/editor-v0.6.0-simulation-studio",
+        "commit": "129601b9d7c3c97c8df39039a0d253578a5dbea4",
+        "ancestor": true
+      },
+      {
+        "branch": "codex/editor-v0.6.0-texture-f1",
+        "commit": "3f29ec11db7baa2f11b5f49eb7a74e1f74aa3e66",
+        "ancestor": true
+      },
+      {
+        "branch": "codex/editor-v0.6.0-wire-parameters",
+        "commit": "f401758a7629fb384d739607fed252885e9f4c5c",
+        "ancestor": true
+      },
+      {
+        "branch": "codex/editor-v0.6.0-workflow-batch",
+        "commit": "85d4f501a6f870f514ec2f0a53f855e2db6761d5",
+        "ancestor": true
+      },
+      {
+        "branch": "codex/editor-v0.6.1",
+        "commit": "cc20338ae2068c36ddd1551cb07a6f3ddda05612",
+        "ancestor": true
+      },
+      {
+        "branch": "codex/editor-v0.6.10",
+        "commit": "74a2be1aac5cf879567a5074df4a6f742165b305",
+        "ancestor": true
+      },
+      {
+        "branch": "codex/editor-v0.6.2",
+        "commit": "7eaa5945821dfbab2e3136c37dff9a90e8821082",
+        "ancestor": true
+      },
+      {
+        "branch": "codex/editor-v0.6.2-texture-tools",
+        "commit": "7eaa5945821dfbab2e3136c37dff9a90e8821082",
+        "ancestor": true
+      },
+      {
+        "branch": "codex/editor-v0.6.3",
+        "commit": "80119b98085bdae9f64747d934bde8871f5f346f",
+        "ancestor": true
+      },
+      {
+        "branch": "codex/editor-v0.6.5",
+        "commit": "c89ce25baf5259349c5a8511e4142b9387a619d6",
+        "ancestor": true
+      },
+      {
+        "branch": "codex/editor-v0.6.6",
+        "commit": "9dc5f038cad513e1984e58ae74e2d0a5030f9e53",
+        "ancestor": true
+      },
+      {
+        "branch": "codex/v0.6.0-authoring-wip-20261202",
+        "commit": "a8fa3eaf61e36c18290dce59a43f5bde76facad0",
+        "ancestor": true
+      },
+      {
+        "branch": "codex/v0.6.0-local-wip-20261205",
+        "commit": "e117d605336cba8381b5f6fd2afcc98df55ea994",
+        "ancestor": true
+      }
+    ],
+    "excluded": [
+      {
+        "branch": "codex/editor-v0.6.0-game-mode",
+        "commit": "2159a1d199860cec1b83f6d874737ae2a9a148d2",
+        "ancestor": false
+      },
+      {
+        "branch": "codex/v0.6.0-game2d-preview",
+        "commit": "5d9cc7d839883aab9dc06556ba7f9557ecfdbc14",
+        "ancestor": false
+      }
+    ],
+    "gameSourcesUnchangedFrom": "129601b9"
+  },
+  "incorporatedRemoteCommit": "0750fc83def5354b2fb56324d05227bb043a77e2",
+  "preservedWork": {
+    "localWipCheckpoint": "e117d605336cba8381b5f6fd2afcc98df55ea994",
+    "targetRigCheckpoint": "ed38904b",
+    "desktopRetentionCheckpoints": [
+      "1b1db904",
+      "80119b98",
+      "c89ce25b",
+      "9dc5f038",
+      "74a2be1a"
+    ],
+    "method": "Checkpoint dirty non-Game work before merging. Preserve source branches and merge history; no resets or deletion of source worktrees.",
+    "excludedWorktrees": "Both Game branches and their uncommitted work were left untouched.",
+    "unchangedGamePaths": [
+      "src/lib/game",
+      "src/components/desktop/DesktopGameWorkspace.tsx",
+      "src/components/desktop/game"
+    ]
+  },
+  "conflictResolution": [
+    "Preserved the target unified UVW Map, manual 3D Rig and pose drivers, viewport slots and camera behavior.",
+    "Retained incremental 2D bone drawing and the separate staged chain viewport. Legacy segment records without kind remain readable; new segment writes use an explicit kind.",
+    "Retained local settings, backup, typed wiring, particle authoring and mesh tools through their existing owners. Reused meshSelectionScope rather than duplicating face-hint logic.",
+    "Preserved render/*.cjs in both desktop build inventory and retention. Kept S as Scale and synchronized the documentation.",
+    "Applied the reviewed remote conflict plan after explicit user authorization. Kept historical remote acceptance data, pivot labels and skin selection/calculation controls.",
+    "Kept the authoritative MCP registration once: 134 standard tools, 170 legacy tools and 9 aliases.",
+    "Retained legacy radialSegments on its original generator rather than converting it to the newer multi-axis segments recipe, which has different vertex and UV identities."
+  ],
+  "compatibility": {
+    "legacyRadial": {
+      "profile": "Source v5/modeling v2, radialSegments integer 3..64 for sphere/cylinder/cone, without a simultaneous segments recipe.",
+      "owner": "src/lib/model3d/modeling/poly",
+      "behavior": "Reuse generator v1 for legacy radial-only projects, including radial edits. New multi-axis primitives retain generator v2.",
+      "test": "src/lib/model3d/modeling/poly/legacyRadialSegments.test.ts",
+      "independentExpectations": "At radial=8, sphere V/E/F=122/248/128, cylinder=16/24/10, cone=9/16/9. Each closed topology satisfies V-E+F=2.",
+      "exactArchivedComparison": [
+        {
+          "kind": "sphere",
+          "archivedSha256": "c9b65eb9454265b10cd2cc0927a3ab24d7a3fce76feaaeead4fc5e53eea9167a",
+          "vertices": 122,
+          "exactVertices": true,
+          "exactFaces": true,
+          "exactEdges": true,
+          "exactHalfEdges": true
+        },
+        {
+          "kind": "cylinder",
+          "archivedSha256": "cb75c4049605f31a01621a722ea4c0d926d67fde38f2c85e3f31bd76e563dcab",
+          "vertices": 16,
+          "exactVertices": true,
+          "exactFaces": true,
+          "exactEdges": true,
+          "exactHalfEdges": true
+        },
+        {
+          "kind": "cone",
+          "archivedSha256": "b74bb427985372a9c276690f7f72875e87dba05030bc0dae5578fe534a524389",
+          "vertices": 9,
+          "exactVertices": true,
+          "exactFaces": true,
+          "exactEdges": true,
+          "exactHalfEdges": true
+        }
+      ],
+      "acceptance": "Portable JSON roundtrip preserves source. Vertex, edge, face, half-edge and UV records match archived e117d605 snapshots; mixed profiles and invalid counts are rejected."
+    },
+    "publicSurfaces": "Preserve merged schema/command/history, Inspector, wiring, MCP and SceneAPI contracts; generated CLI skill references were rebuilt. Existing playback feature declarations remain authoritative. This integration does not promote unverified runtime/export features to supported.",
+    "boneSource": "Legacy implicit segment records survive save/reopen; newer guide records and both drawing workflows remain available."
+  },
+  "consultedReferences": [
+    {
+      "path": "docs/tr/references/Chorono_Simulasyon_ve_Deformasyon_Teknik_Kitapcik_v1.pdf",
+      "version": "1.1, 59 pages",
+      "physicalPages": [
+        9,
+        23,
+        27,
+        41,
+        43,
+        47,
+        51,
+        52
+      ],
+      "renderedEquationPages": [
+        27
+      ],
+      "contracts": "Seconds/metres; fixed-step integration v*=v+h(g+wF), x*=x+h*v*; emission accumulator integral R(t)dt, births=floor(A); stable particle IDs; separate serializable source, preview, applied playback and derived cache; one BakeService job owner.",
+      "mapping": "Preserved existing simulation/bake owners and typed Wire evaluation after keyframe sampling. No new solver formula or performance claim.",
+      "independentCheck": "Five 0.1 s left-endpoint ticks at 21,22.2,23.4,24.6,25.8 particles/s integrate to 11.7 particles and produce 11 births.",
+      "test": "src/lib/wiring/WireCoverage.test.ts, included in the passing combined regression suite"
+    },
+    {
+      "path": "docs/tr/references/chorono-3d-teknik-el-kitabi-v1.pdf",
+      "version": "v1",
+      "physicalPages": [
+        7,
+        9,
+        11,
+        12,
+        13,
+        14,
+        15,
+        20,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        33
+      ],
+      "contracts": "Right-handed Y-up metres, T*R*S and pivot-space p′=c+A(p-c); stable topology and source provenance; Euler V-E+F=2 for the closed primitive fixtures.",
+      "mapping": "Reuse the existing legacy mesh generator, primitive segment helpers and oriented transform path; test legacy radial identities and imported assembly transforms."
+    },
+    {
+      "path": "docs/tr/references/chorono-3d-model-edit-modifier-teknik-el-kitabi-v1.pdf",
+      "version": "v1",
+      "physicalPages": [
+        5,
+        6,
+        8,
+        9,
+        10
+      ],
+      "contracts": "O01/O02 object operations, pivot transform semantics, stable component identities and command ownership. Edge k-cut reference fraction i/(k+1).",
+      "mapping": "Preserve existing selection/transform and modifier commands and legacy topology identity. No replacement subdivision algorithm."
+    }
+  ],
+  "checks": [
+    {
+      "command": "npm test -- --maxWorkers=3 --testTimeout=20000 --hookTimeout=20000",
+      "result": "passed",
+      "files": 850,
+      "tests": 5815,
+      "failures": 0
+    },
+    {
+      "command": "NODE_OPTIONS=--max-old-space-size=8192 NEXT_TELEMETRY_DISABLED=1 npm run build",
+      "result": "passed",
+      "buildId": "p_nemj3ChthQcBcHrKm8v",
+      "note": "Initial default-heap type checking exhausted Node memory; the full build passed with an 8 GiB heap. No checks were disabled."
+    },
+    {
+      "command": "npm run mcp:build",
+      "result": "passed",
+      "warnings": "Eight existing import.meta-in-CommonJS warnings for browser worker entry points."
+    },
+    {
+      "command": "node scripts/mcp-catalog-check.mjs . <local-evidence>/mcp-final",
+      "result": "passed",
+      "report": {
+        "profiles": {
+          "standard": {
+            "tools": 134,
+            "schemaProperties": 2595,
+            "undocumentedProperties": 0,
+            "jsonBytes": 497735,
+            "summaryBytes": 19491,
+            "fullCapabilitiesBytes": 875430
+          },
+          "legacy": {
+            "tools": 170,
+            "schemaProperties": 3485,
+            "undocumentedProperties": 0,
+            "jsonBytes": 656803,
+            "summaryBytes": 20107,
+            "fullCapabilitiesBytes": 876046
+          }
+        },
+        "aliases": 9,
+        "passed": true
+      }
+    },
+    {
+      "command": "npm run cli:build",
+      "result": "passed"
+    },
+    {
+      "command": "node --test packages/desktop/desktopBuildRetention.test.mjs packages/desktop/project/tests/store.test.cjs packages/desktop/standaloneResources.test.mjs",
+      "result": "passed",
+      "tests": 10
+    },
+    {
+      "command": "npm run compat:check -- --workspace /Users/nilayerol/developer/caamtscr",
+      "result": "passed",
+      "note": "Registry consistency across sibling repositories; this does not convert unverified package capabilities to verified."
+    },
+    {
+      "command": "git diff --check",
+      "result": "passed"
+    },
+    {
+      "command": "Existing mesh-browser and mesh-texture-wrap fixtures, automated in installed Chrome",
+      "result": "passed",
+      "report": {
+        "passed": true,
+        "texture": {
+          "passed": true,
+          "tier": "webgl2",
+          "checks": [
+            "Native nearest repeat on positive and negative UVs on both axes",
+            "Native bilinear seam blends the two texture edges with expected weights",
+            "Canvas2D bilinear matches the GPU on both sides of the seam",
+            "Legacy No Tile discards exterior UVs and clamps linear inside sampling",
+            "Canvas2D nearest matches GPU texels"
+          ]
+        },
+        "raster": "PASS · portable v4 · raster 7663 bytes · Undo 0",
+        "viewport": "1440x1000",
+        "pageErrors": []
+      },
+      "visualInspection": "Inspected modeling-editor.png, portable-raster.png and texture-repeat.png. Cube geometry, grid, editor panels and portable raster rendered; no page errors."
+    }
+  ],
+  "localEvidenceDirectory": "/private/tmp/chorono-v060-integration-20261205",
+  "localEvidenceNote": "Logs and screenshots are local diagnostic artifacts. Essential results and archived mesh hashes are copied into this committed record.",
+  "limitations": [
+    "A newly packaged native Electron application and the complete desktop smoke matrix were not exercised in this integration; earlier acceptance records refer to their own commits.",
+    "No new advanced simulation feature or independent game workspace is accepted by synchronizing the simulation-studio branch.",
+    "No installer lifecycle changes were made; CLI test/pack and release signing/publishing were outside this integration check.",
+    "Handbook proposals and sample outputs are reference material, not measured acceptance results."
+  ]
+}
