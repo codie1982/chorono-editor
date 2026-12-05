@@ -1,5 +1,5 @@
 'use client'
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactElement } from 'react'
 import type { EditorStateReturn } from '@/app/hooks/useEditorState'
 import { useEditorState } from '@/app/hooks/useEditorState'
 import { useAssetCache } from '@/app/hooks/useAssetCache'
@@ -66,6 +66,10 @@ function StaticDetailWorkspace({ session, editor: main, timeMs, onClose, desktop
 }
 
 /** Route by actual detail capability; each context owns a separate hook lifetime. */
-export function ItemDetailWorkspace(props: Parameters<typeof StaticDetailWorkspace>[0] & { projectKey?: string; onApplied?(image: string | undefined): void }) {
+export function ItemDetailWorkspace(props: Parameters<typeof StaticDetailWorkspace>[0] & {
+  projectKey?: string
+  onApplied?(image: string | undefined): void
+  onLinkedTextureChange?(editor?: ReactElement): void
+}) {
   return props.session.animation ? <ModelDetailWorkspace {...props} /> : <StaticDetailWorkspace {...props} />
 }

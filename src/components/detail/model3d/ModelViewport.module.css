@@ -27,11 +27,19 @@
 .viewport[data-edge='right'] .popup { left:auto; right:46px; }
 
 .quickMenu { position:absolute; z-index:36; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px; padding:5px; overflow:auto; border:1px solid var(--desktop-line,#475569); border-radius:8px; background:var(--desktop-panel,#111c2c); box-shadow:0 12px 28px #0009; }
-.quickMenu[data-radial='true'] { display:block; padding:0; overflow:hidden; border-radius:50%; background:radial-gradient(circle,var(--desktop-raised,#19283c) 0 23%,var(--desktop-panel,#111c2c) 24%); }
+.quickMenu[data-radial='true'] { display:block; padding:0; overflow:visible; border:0; background:none; box-shadow:none; pointer-events:none; }
+.quickMenu[data-submenu='true'] { display:block; padding:0; }
+.quickSubmenuHeader { display:flex; align-items:center; gap:8px; padding:6px; border-bottom:1px solid var(--desktop-line,#475569); font-size:11px; }
+.quickSubmenuHeader button { flex:none; border:1px solid var(--desktop-line,#475569); border-radius:4px; padding:4px; }
+.quickSubmenuHeader button:hover { background:var(--desktop-raised,#19283c); }
+.quickSubmenuHeader button:focus-visible { outline:2px solid var(--desktop-focus,#84c1ff); }
 .quickCenter { position:absolute; inset:50% auto auto 50%; color:var(--desktop-muted,#a9b8cc); transform:translate(-50%,-50%); }
 .quickAction { display:flex; min-width:0; min-height:36px; align-items:center; justify-content:center; gap:4px; border:1px solid var(--desktop-line,#475569); border-radius:6px; background:var(--desktop-raised,#19283c); color:var(--desktop-text,#f1f5fa); font-size:11px; line-height:1.1; }
 .quickAction svg { flex:none; }
-.quickMenu[data-radial='true'] .quickAction { position:absolute; width:31%; min-height:42px; flex-direction:column; transform:translate(-50%,-50%); }
+.quickActionLabel { display:flex; align-items:center; justify-content:center; gap:4px; pointer-events:none; }
+.quickMenu[data-radial='true'] .quickAction { position:absolute; min-height:0; border:0; border-radius:0; background:var(--desktop-panel,#111c2c); pointer-events:auto; }
+.quickMenu[data-radial='true'] .quickActionLabel { position:absolute; width:72px; flex-direction:column; transform:translate(-50%,-50%); font-size:10px; line-height:1.15; }
+.quickMenu[data-radial='true'] .quickAction:enabled:is(:hover,:focus-visible) { background:var(--desktop-accent,#1e55d6); color:#fff; }
 .quickAction:enabled:hover { background:var(--desktop-accent,#1e55d6); }
 .quickAction:focus-visible { outline:2px solid var(--desktop-focus,#84c1ff); outline-offset:-2px; }
 .quickAction:disabled { opacity:.45; }

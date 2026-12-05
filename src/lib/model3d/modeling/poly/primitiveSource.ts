@@ -128,7 +128,8 @@ function assertPrimitiveMaterials(materials?: ModelModelingSource['materials']):
   if (!record(materials) || Object.keys(materials).length > 64) throw new Error('A 3D scene supports at most 64 modeling materials.')
   const fields = [...surfaceFields, 'color']
   for (const [id, material] of Object.entries(materials)) if (!primitiveMaterialAssetId.test(id) || !material
-    || !only(material, ['name', 'surface']) || typeof material.name !== 'string' || !material.name.trim() || material.name.length > 120
+    || !only(material, ['name', 'surface', 'copiedFrom']) || typeof material.name !== 'string' || !material.name.trim() || material.name.length > 120
+    || material.copiedFrom !== undefined && (typeof material.copiedFrom !== 'string' || material.copiedFrom.length > 200)
     || !material.surface || !only(material.surface, fields) || !validPbrSurface(material.surface)) throw new Error('Invalid modeling material.')
 }
 

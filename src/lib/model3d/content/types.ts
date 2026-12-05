@@ -33,7 +33,7 @@ export interface ModelContentInstance {
   position: ModelVector; rotation: ModelVector; scale: number
   nodes: Record<string, ModelNodePose>; materials: Record<string, ModelMaterial>
   /** Authored material identities. sourceId borrows the original glTF shading defaults and images. */
-  materialAssets?: Record<string, { name: string; sourceId?: string }>
+  materialAssets?: Record<string, { name: string; sourceId?: string; copiedFrom?: string }>
   /** Overrides keyed by owning glTF node and revision-bound primitive slot. */
   materialBindings?: Record<string, Record<string, string>>
   /** UV edits belong to one node and its decoded mesh of this exact revision. */

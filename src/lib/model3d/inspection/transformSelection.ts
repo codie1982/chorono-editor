@@ -2,8 +2,8 @@ import { SHAPE_SELECTION_INSTANCE, updateNativeShape } from '../modeling/creatio
 import type { Model3DData } from '../types'
 import type { ModelSelection } from './types'
 import { PRIMITIVE_SELECTION_INSTANCE, updatePrimitive } from '../modeling/poly/primitiveSource'
-import { MIN_SCENE_AIM_DISTANCE, SCENE_OBJECT_SELECTION_INSTANCE, updateSceneObject } from '../source/modelSceneObjects'
-import { positionSceneCamera, rotateFreeCamera } from '../source/modelCameraAim'
+import { SCENE_OBJECT_SELECTION_INSTANCE, updateSceneObject } from '../source/modelSceneObjects'
+import { dragCameraPosition, rotateFreeCamera } from '../source/modelCameraAim'
 
 export type ModelTransformTool = 'move' | 'rotate' | 'scale'
 export type ModelAxis = 'x' | 'y' | 'z'
@@ -18,10 +18,7 @@ export function transformSelection(data: Model3DData, selection: ModelSelection,
   if (selection.instanceId === SCENE_OBJECT_SELECTION_INSTANCE) return updateSceneObject(data, selection.nodeId, object => {
     if (tool === 'move') {
       const position = { ...object.position, [axis]: limit(object.position[axis] + delta, -1e5, 1e5) }
-      if (object.kind === 'camera') {
-        const moved = positionSceneCamera(object, position)
-        return Math.hypot(position.x - moved.target.x, position.y - moved.target.y, position.z - moved.target.z) >= MIN_SCENE_AIM_DISTANCE ? moved : object
-      }
+      if (object.kind === 'camera') return dragCameraPosition(object, position)
       const step = position[axis] - object.position[axis]
       return { ...object, position, target: { ...object.target, [axis]: object.target[axis] + step } }
     }

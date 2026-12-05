@@ -1,7 +1,7 @@
 export type ImageViewChannel = 'rgba' | 'r' | 'g' | 'b' | 'a'
 
 export const imageViewChannels = [
-  ['rgba', 'RGBA'], ['r', 'Kırmızı'], ['g', 'Yeşil'], ['b', 'Mavi'], ['a', 'Alfa'],
+  ['rgba', 'RGBA'], ['r', 'Red'], ['g', 'Green'], ['b', 'Blue'], ['a', 'Alpha'],
 ] as const satisfies readonly (readonly [ImageViewChannel, string])[]
 
 /** The optical channel view touches display CSS only. Clean canvas bytes,

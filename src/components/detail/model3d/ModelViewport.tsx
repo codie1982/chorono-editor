@@ -51,7 +51,7 @@ import { meshModeShortcuts } from '@/lib/model3d/modeling/poly/editModeShortcuts
 import { MODEL_LIGHT_TYPES, SCENE_OBJECT_SELECTION_INSTANCE, updateSceneObject, viewFromCamera, type ModelLightType } from '@/lib/model3d/source/modelSceneObjects'
 import { viewFromSceneLight } from '@/lib/model3d/inspection/sceneLightView'
 import { moveScenePointInView, projectScenePoint } from '@/lib/model3d/inspection/sceneTargetProjection'
-import { dragCameraTarget } from '@/lib/model3d/source/modelCameraAim'
+import { dragCameraPosition, dragCameraTarget } from '@/lib/model3d/source/modelCameraAim'
 import { ModelCameraTargetHandle } from './ModelCameraTargetHandle'
 import { ModelingViewportControls, type ModelingContextControls } from './ModelingViewportControls'
 import { ModelSnapControls, defaultModelSnap, modelSnapGridStep, type ModelSnapSettings } from './ModelSnapControls'
@@ -581,17 +581,28 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
       }, () => setSnapHit(undefined), 'model3d.movePlane')
     } catch (failure) { setError(String(failure)) }
   }
-  const targetCamera = !sourceDisabled && selectedSceneObject?.kind === 'camera' && selectedSceneObject.aim !== 'free'
+  const editableCamera = !sourceDisabled && selectedSceneObject?.kind === 'camera'
     && selectedSceneObject.visible !== false && !selectedSceneObject.frozen && selectedSceneObject.id !== previewSource?.id
     && (!isolated || isolated.some(item => item.instanceId === SCENE_OBJECT_SELECTION_INSTANCE && item.nodeId === selectedSceneObject.id)) ? selectedSceneObject : undefined
-  const targetProjection = targetCamera && projectScenePoint(targetCamera.target, viewedCamera, size.width, size.height, clipNear, clipFar)
-  const targetHandle = targetCamera && targetProjection && targetProjection.x >= 0 && targetProjection.x <= size.width && targetProjection.y >= 0 && targetProjection.y <= size.height
-    ? { point: targetProjection, edit: ((source, dx, dy) => updateSceneObject(source, targetCamera.id, object => object.kind === 'camera'
-      ? dragCameraTarget(object, moveScenePointInView(object.target, targetProjection, dx, dy)) : object)) as ModelViewportEdit } : undefined
+
+  /** Acquire a body or aim-point gesture at its own camera depth. A collapsed
+   * world axis can still be bypassed by dragging the body in the view plane. */
+  const cameraPointHandle = (field: 'position' | 'target') => {
+    if (!editableCamera || uvGizmo || (field === 'target' ? editableCamera.aim === 'free' : transformTool !== 'move' || !gizmo)) return undefined
+    const point = projectScenePoint(editableCamera[field], viewedCamera, size.width, size.height, clipNear, clipFar)
+    if (!point || point.x < 0 || point.x > size.width || point.y < 0 || point.y > size.height) return undefined
+    const edit: ModelViewportEdit = (source, dx, dy) => updateSceneObject(source, editableCamera.id, object => {
+      if (object.kind !== 'camera') return object
+      const moved = moveScenePointInView(object[field], point, dx, dy)
+      return field === 'position' ? dragCameraPosition(object, moved) : dragCameraTarget(object, moved)
+    })
+    return { point, edit }
+  }
+  const cameraPositionHandle = cameraPointHandle('position'), targetHandle = cameraPointHandle('target')
   /** Finish one source command through either the pane trigger or the
    * desktop Create menu. A failure leaves its controls available for retry. */
   const addObject = (action: () => void) => {
-    try { action(); setMenu(null); setError(null); host.current?.focus({ preventScroll: true }) }
+    try { action(); setMenu(null); setQuickMenu(undefined); setError(null); host.current?.focus({ preventScroll: true }) }
     catch (failure) { setError(String(failure)) }
   }
   const primitivesAvailable = canAddPrimitive && workspace === 'modeling' && !editSelection && !sourceDisabled
@@ -606,7 +617,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
       editorMenuAction(`${kind[0].toUpperCase() + kind.slice(1)} Light`,
         () => addObject(() => { creation.cancel(); onAddLight(kind, viewedCamera) }), !sceneObjectsAvailable)) },
   ] : []
-  const addMenu = <ModelAddMenu assets={addAssets} candidate={candidate} onCandidate={onCandidate}
+  const addMenu = (inQuickMenu = false) => <ModelAddMenu inQuickMenu={inQuickMenu} assets={addAssets} candidate={candidate} onCandidate={onCandidate}
     canAddPrimitive={primitivesAvailable} canAddModel={canAddModel && !sourceDisabled} canAddSceneObject={sceneObjectsAvailable}
     onAddPrimitive={kind => addObject(() => creation.arm(kind))} onAddModel={id => addObject(() => { creation.cancel(); onAddModel(id) })}
     onAddCamera={projection => addObject(() => { creation.cancel(); onAddCamera(projection, viewedCamera) })} onAddLight={kind => addObject(() => { creation.cancel(); onAddLight(kind, viewedCamera) })} />
@@ -626,11 +637,11 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   const cameras = sources.filter(source => source.kind === 'camera')
   const cameraMenu = <div className={styles.cameraMenu}>
     {previewSource && <button type="button" className={styles.cameraChoice} onClick={() => {
-      chooseView('inspection'); setMenu(null); host.current?.focus({ preventScroll: true })
+      chooseView('inspection'); setMenu(null); setQuickMenu(undefined); host.current?.focus({ preventScroll: true })
     }}>Return to inspection view</button>}
     {cameras.map(camera => <button key={camera.id} type="button" className={styles.cameraChoice}
       aria-pressed={pane.sourceId === camera.id} onClick={() => {
-        chooseView(`source:${camera.id}`); setMenu(null); host.current?.focus({ preventScroll: true })
+        chooseView(`source:${camera.id}`); setMenu(null); setQuickMenu(undefined); host.current?.focus({ preventScroll: true })
       }}>{camera.name}</button>)}
     {!cameras.length && <p tabIndex={0}>No scene cameras</p>}
   </div>
@@ -641,7 +652,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   return <section aria-label={`3D viewport ${index + 1}`} className={styles.viewport} data-edge={pane.toolbar} data-active={controls.active} data-viewport-display={display}
     onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) zHeld.current = false }}
     onKeyUp={event => { if (event.key.toLowerCase() === 'z') zHeld.current = false }}>
-    <ModelViewportToolbar onViewKey={handleViewKey} menu={menu} onMenu={setMenu} edge={pane.toolbar} tool={tool} tools={tools} onTool={chooseTool} add={addMenu} settings={settingsPanel} cameras={cameraMenu}
+    <ModelViewportToolbar onViewKey={handleViewKey} menu={menu} onMenu={setMenu} edge={pane.toolbar} tool={tool} tools={tools} onTool={chooseTool} add={addMenu()} settings={settingsPanel} cameras={cameraMenu}
       desktopCommands={!!desktop && controls.active && controls.visible} modelingTools={[
         ...modelingTools,
         ...(modelingContext && modelingMenu && !sourceDisabled ? [...modelingMenu, modelingSelectionSection] : []),
@@ -714,7 +725,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
         if (!e.shiftKey && (e.key === ' ' || e.key.toLowerCase() === 'c')) {
           e.preventDefault(); e.stopPropagation()
           if (e.repeat || gesture.current || line.armed || emitterPick || uvPicking || menu) return
-          if (e.key === ' ') setQuickMenu({ pointer: pointer.current })
+          if (e.key === ' ') { setMenu(null); setQuickMenu({ pointer: pointer.current }) }
           else setMenu('cameras')
           return
         }
@@ -892,14 +903,11 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
         gizmo={emitterGizmo} camera={viewedCamera} tool="move" primitive={false} canTransform={!sourceDisabled}
         width={size.width} height={size.height} hoveredAxis={hoveredAxis} activeAxis={activeAxis}
         onHover={setHoveredAxis} onBegin={beginEmitter} onNudge={nudgeEmitter} />}
-      {targetHandle && <ModelCameraTargetHandle point={targetHandle.point}
-        onBegin={event => {
-          beginEdit(event, targetHandle.edit, () => {}, 'model3d.camera-target')
-          if (event.defaultPrevented) event.currentTarget.focus({ preventScroll: true })
-        }}
+      {[cameraPositionHandle, targetHandle].map((handle, index) => handle && <ModelCameraTargetHandle key={index} point={handle.point} body={index === 0}
+        onBegin={event => beginEdit(event, handle.edit, () => {}, index === 0 ? 'model3d.camera-position' : 'model3d.camera-target')}
         onNudge={(dx, dy) => {
-          if (!model.editor.isTransactionActive()) model.updateLayer({ ...model.previewLayer, model3d: targetHandle.edit(data, dx, dy) })
-        }} />}
+          if (!model.editor.isTransactionActive()) model.updateLayer({ ...model.previewLayer, model3d: handle.edit(data, dx, dy) })
+        }} />)}
       {uvGizmo && <ModelUvGizmoOverlay gizmo={uvGizmo} camera={viewedCamera} width={size.width} height={size.height} clipNear={clipNear} clipFar={clipFar}
         tool={projectionTool} onToolChange={chooseTool} />}
       </>}
@@ -930,8 +938,8 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
       setQuickMenu(undefined)
       if (restoreFocus) host.current?.focus({ preventScroll: true })
     }} actions={[
-      { label: 'Add object…', icon: 'plus', disabled: quickLocked || !canOpenAddMenu, perform: () => setMenu('add') },
-      { label: 'Scene cameras', icon: 'film', perform: () => setMenu('cameras') },
+      { label: 'Add object…', icon: 'plus', disabled: quickLocked || !canOpenAddMenu, submenu: addMenu(true) },
+      { label: 'Scene cameras', icon: 'film', submenu: cameraMenu },
       { label: 'Render…', icon: 'image', disabled: quickLocked, perform: onRender },
       { label: editSelection ? 'Object Mode' : 'Edit Mesh', icon: 'edit',
         disabled: quickLocked || cleanPreview || !modelingContext || modelingContext.editingLocked || !editSelection && !!modelingContext.unavailable,

@@ -72,7 +72,8 @@ export function ModelPanelDock({ registry, focused, layout, desktop, panelReques
   /** Restore a missing panel or activate its existing dock tab and compact view. */
   const { dispatchRestorePanel, dispatchDrop } = dock
   const showPanel = useCallback((id: string) => {
-    dispatchRestorePanel(id, id === 'properties' || id === 'timeline' ? 'viewport' : 'explorer')
+    const neighbor = id === 'texture-image' ? 'atlas' : id === 'properties' || id === 'timeline' ? 'viewport' : 'explorer'
+    dispatchRestorePanel(id, neighbor)
     setCompactPanel(id)
   }, [dispatchRestorePanel])
   const handledPanel = useRef<typeof panelRequest>(undefined)

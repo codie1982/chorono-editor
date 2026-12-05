@@ -50,7 +50,7 @@ export function ImageBlendPicker({ blend, onChange, onPreview }: {
   }} onBlur={event => { if (open && !event.currentTarget.contains(event.relatedTarget)) close(false) }}>
     <button ref={trigger} type="button" aria-label={`Layer blend, ${label}`}
       aria-expanded={open} aria-controls={id} onClick={() => open ? close(false) : setOpen(true)}>
-      <span>Karışım</span><strong>{label}</strong>
+      <span>Blend</span><strong>{label}</strong>
     </button>
     {open && <div className={styles.blendOptions} id={id} aria-label="Blend modes" onPointerLeave={() => {
       const focused = root.current?.ownerDocument.activeElement as HTMLButtonElement | null

@@ -47,3 +47,11 @@ export function dragCameraTarget(camera: ModelSceneCamera, point: ScenePoint): M
   return camera.aim !== 'free' && Math.hypot(point.x - position.x, point.y - position.y, point.z - position.z) >= MIN_SCENE_AIM_DISTANCE
     ? { ...camera, target: point } : camera
 }
+
+/** Apply one camera-body drag in world metres. The targeted guide stays put,
+ * and free-mode translation carries the aim reference with the body. */
+export function dragCameraPosition(camera: ModelSceneCamera, position: ScenePoint): ModelSceneCamera {
+  const moved = positionSceneCamera(camera, position)
+  return Math.hypot(position.x - moved.target.x, position.y - moved.target.y, position.z - moved.target.z) >= MIN_SCENE_AIM_DISTANCE
+    ? moved : camera
+}

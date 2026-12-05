@@ -12,7 +12,7 @@ export const REQUIRED_MATERIAL_PANELS = [...REQUIRED_MODEL_PANELS, 'material-gra
 /** Skeleton and Pose share the former rig dock arrangement inside Animation. */
 export type ModelDockLayout = ModelWorkspace | 'animation-rig'
 const shelves: Partial<Record<ModelDockLayout, string>> = { material: 'materials', 'animation-rig': 'skeleton' }
-const secondary: Partial<Record<ModelDockLayout, string>> = { uv: 'atlas', texture: 'texture-image' }
+const secondary: Partial<Record<ModelDockLayout, string>> = { uv: 'atlas' }
 export const MATERIAL_PREVIEW_RATIO = .4
 
 /** Reuse the legacy rig layout profile so existing dock sizes and tabs survive. */
@@ -29,6 +29,7 @@ export function modelPanelOrder(workspace: ModelDockLayout): string[] {
   const task = secondary[workspace] ?? shelves[workspace]
   if (task) dock.push(task)
   dock.push('explorer', 'properties')
+  if (workspace === 'uv') dock.push('texture-image')
   if (workspace === 'animation') dock.push('timeline')
   if (workspace === 'modeling') dock.push(MODELING_TOOLBOX_PANEL)
   return dock

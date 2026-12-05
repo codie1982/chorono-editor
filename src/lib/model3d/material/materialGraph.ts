@@ -69,6 +69,10 @@ export const MATERIAL_TEXTURE_PORTS = [
   { id: 'normalMap', label: 'Normal Map', type: 'texture-normal' },
 ] as const satisfies readonly MaterialPort[]
 export type MaterialTexturePortId = typeof MATERIAL_TEXTURE_PORTS[number]['id']
+
+/** Match each assignment-local stack output with its typed graph fallback. */
+export function materialStackFallbackPort(port: MaterialTexturePortId): string { return `${port}Fallback` }
+
 const inputPorts = {
   base: [], color: [], number: [], material: [], output: [...SURFACE_PORTS, ...MATERIAL_TEXTURE_PORTS],
   mix: [{ ...color, id: 'color1', label: 'Color 1' }, { ...color, id: 'color2', label: 'Color 2' },
@@ -76,7 +80,8 @@ const inputPorts = {
   compositeColor: [{ ...image, id: 'background', label: 'Background' }, { ...image, id: 'foreground', label: 'Foreground' }],
   mask: [image, { ...scalar, id: 'coverage', label: 'Coverage' }],
   normalDecode: [data],
-  checker: [uv], noise: [uv], bitmap: [uv], uvTransform: [], channelExtract: [data], layerStack: [],
+  checker: [uv], noise: [uv], bitmap: [uv], uvTransform: [], channelExtract: [data],
+  layerStack: MATERIAL_TEXTURE_PORTS.map(port => ({ ...port, id: materialStackFallbackPort(port.id), label: `Fallback ${port.label}` })),
   projectImage: [{ ...image, id: 'fallback', label: 'Fallback Map' }],
 } satisfies Record<MaterialGraphKind, readonly MaterialPort[]>
 const outputPorts = { base: SURFACE_PORTS, color: [color], number: [number], material: SURFACE_PORTS, output: [], mix: [color, image],

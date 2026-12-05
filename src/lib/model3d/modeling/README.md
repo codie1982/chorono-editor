@@ -792,6 +792,8 @@ kaynağının seçimidir.
 Rotate ve Scale araçları projeksiyon çerçevesini düzenler. Geçersiz Planar önizlemede
 Inspector denenen yöntemi ve ekseni gösterir. Box her yüz için baskın
 normal eksenini kullanır. Alt mod geçişleri aynı Commit/Cancel önizlemesine bağlıdır.
+Önizleme, taslak modifier ayarlarını playhead'deki model karesine uygular.
+Animasyonla örneklenen nesne ve sahne dönüşümleri sürükleme boyunca korunur.
 
 Bir 40 × 30 × 20 cm kutuya 10 cm desen ölçeği verildiğinde ön, yan ve üst
 yüzlerin tekrar sayıları 4 × 2, 3 × 2 ve 4 × 3'tür. Cylindrical'da yeni Cap
@@ -1199,3 +1201,17 @@ sürer. [Birleşik kabul](../../../../docs/acceptance/model3d-v063-combined.json
 [ölçümler](../../../../docs/acceptance/model3d-v063-performance.json) ve
 [paket kanıtları](../../../../docs/acceptance/model3d-v063-electron.json) source
 commit, fiziksel cihaz, gerçek dosya boyutu/hash ve kapsam ayrımlarını taşır.
+
+### Viewport hızlı menüsü ve kamera taşıma
+
+Viewport'ta **Space** tuşu, imlecin yakınında segmentli hızlı menüyü açar.
+Ok tuşları segmentler arasında geçer. **Add object…** ve **Scene cameras**
+aynı menü içinde kendi seçeneklerini açar. **Escape** önce üst menüye,
+ardından viewport'a döner. Dar bölmeler aynı eylemleri kaydırılabilir bir
+listede gösterir.
+
+Seçili kamerayı X/Y/Z eksenlerinden veya mavi gövde tutamacından taşı.
+Gövde tutamacı, kameranın o anki derinliğinde viewport'a paralel hareket
+eder. **Targeted** modunda sarı hedef noktası bağımsızdır. **Free** modunda
+gövde hareketi yönünü korur. Editör pozisyonu metre olarak saklar ve
+Inspector'da etkin görüntü birimini kullanır. Bir sürükleme tek Undo adımıdır.

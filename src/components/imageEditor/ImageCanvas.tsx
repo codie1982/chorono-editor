@@ -579,19 +579,19 @@ export function ImageCanvas({store,frame,selected,target,tool,brush,tolerance,wa
   const tintTransform=selectionTransform&&`matrix(${selectionTransform.a},${selectionTransform.b},${selectionTransform.c},${selectionTransform.d},${selectionTransform.e*zoom},${selectionTransform.f*zoom})`
   const editableTarget=!!raster&&raster.visible&&!raster.locked&&(target==='mask'?!!raster.mask:raster.kind==='raster')
   const pixelActions:ImageMenuItem[]=[
-    {label:selection?'Seçimi doldur':'Katmanı doldur',disabled:blocked||!editableTarget||quickMask,invoke:()=>fillPixels(tool==='erase'?'erase':'paint',selection)},
-    {label:'Tümünü seç',disabled:blocked,invoke:selectAll},
-    {label:'Seçimi kaldır',disabled:blocked||!selection,invoke:()=>setSelection(null)},
-    {label:'Kes',disabled:blocked||!clipboardTarget||!selection?.width,invoke:()=>void copyPixels(true)},
-    {label:'Kopyala',disabled:blocked||!clipboardTarget||!selection?.width,invoke:()=>void copyPixels(false)},
-    {label:'Yapıştır',disabled:blocked||!clipboardTarget||!canPaste,invoke:pastePixels},
-    {label:'Dönüştür',disabled:blocked||!clipboardTarget||!selection?.width,invoke:beginTransform},
-    {label:'Pikselleri çoğalt',disabled:blocked||!clipboardTarget||!selection?.width,invoke:()=>movePixels({x:16,y:16},true)},
-    {label:target==='mask'?'Seçimi maskele':'Pikselleri sil',disabled:blocked||!editableTarget||!selection?.width,invoke:deletePixels},
+    {label:selection?'Fill selection':'Fill layer',disabled:blocked||!editableTarget||quickMask,invoke:()=>fillPixels(tool==='erase'?'erase':'paint',selection)},
+    {label:'Select all',disabled:blocked,invoke:selectAll},
+    {label:'Deselect',disabled:blocked||!selection,invoke:()=>setSelection(null)},
+    {label:'Cut',disabled:blocked||!clipboardTarget||!selection?.width,invoke:()=>void copyPixels(true)},
+    {label:'Copy',disabled:blocked||!clipboardTarget||!selection?.width,invoke:()=>void copyPixels(false)},
+    {label:'Paste',disabled:blocked||!clipboardTarget||!canPaste,invoke:pastePixels},
+    {label:'Transform',disabled:blocked||!clipboardTarget||!selection?.width,invoke:beginTransform},
+    {label:'Duplicate pixels',disabled:blocked||!clipboardTarget||!selection?.width,invoke:()=>movePixels({x:16,y:16},true)},
+    {label:target==='mask'?'Mask selection':'Delete pixels',disabled:blocked||!editableTarget||!selection?.width,invoke:deletePixels},
   ]
   return <div className={styles.viewportFrame} data-rulers={rulers}>
     {canvasTitle && <span className={styles.canvasCaption}>{maskView&&target==='mask'&&!quickMask
-      ? `Maske · ${raster?.name ?? ''}` : canvasTitle}</span>}
+      ? `Mask · ${raster?.name ?? ''}` : canvasTitle}</span>}
     <div className={styles.viewport} ref={setViewport}
       onContextMenu={e=>{
         e.preventDefault();e.stopPropagation()
@@ -744,18 +744,18 @@ export function ImageCanvas({store,frame,selected,target,tool,brush,tolerance,wa
     </div>}
     {!transforming&&<div className={styles.canvasTools}>
       {polygon.length>0&&<button disabled={blocked||polygon.length<3} onClick={finishPolygon}>Close polygon</button>}
-      {tool==='transform'&&<button type="button" disabled={blocked||!clipboardTarget||!selection?.width} onClick={beginTransform}>Dönüşümü başlat</button>}
-      <ImageWorkspaceMenu label="Piksel" className={styles.canvasMenu} items={pixelActions}/>
+      {tool==='transform'&&<button type="button" disabled={blocked||!clipboardTarget||!selection?.width} onClick={beginTransform}>Start transform</button>}
+      <ImageWorkspaceMenu label="Pixels" className={styles.canvasMenu} items={pixelActions}/>
       <button aria-label="Zoom out image" disabled={!!active} onClick={()=>onZoom(Math.max(.125,zoom/1.25))}>−</button><span>{Math.round(zoom*100)}%</span>
       <button aria-label="Zoom in image" disabled={!!active} onClick={()=>onZoom(Math.min(8,zoom*1.25))}>+</button>
       <button disabled={!!active} onClick={fit}>Fit</button>
       {interactive&&Math.max(document.width,document.height)>512&&<span role="status">Reduced-resolution preview</span>}
     </div>}
   </div>
-    {contextMenu&&!blocked&&<ContextMenu {...contextMenu} label="Tuval işlemleri" autoFocus
+    {contextMenu&&!blocked&&<ContextMenu {...contextMenu} label="Canvas actions" autoFocus
       onClose={()=>{setContextMenu(undefined);if(window.document.activeElement?.closest('[data-context-menu]'))canvas.current?.focus({preventScroll:true})}}
       items={[...pixelActions.map(item=>({kind:'action' as const,label:item.label,disabled:item.disabled,onSelect:item.invoke})),
-        {kind:'separator'},{kind:'action',label:'Tuvali sığdır',onSelect:fit}]}/>}
+        {kind:'separator'},{kind:'action',label:'Fit canvas',onSelect:fit}]}/>}
     {viewport&&canvas.current&&<ImageCanvasRulers viewport={viewport} canvas={canvas.current} document={document}
       store={store} zoom={zoom} snaps={active?.snaps} disabled={guideToolsDisabled} onBusy={onGuideBusy}
       rulers={rulers} guides={guides}/>}

@@ -37,7 +37,7 @@ import { ModelLoopChainControls } from './model3d/rig/ModelLoopChainControls'
 import { ModelNativeFkHelpers } from './model3d/rig/ModelNativeFkHelpers'
 import { importedLoopChain } from '@/lib/model3d/modeling/organic/importedLoopChain'
 import { IMPORTED_RIG_VERTEX_LIMIT, IMPORTED_RIG_TRIANGLE_LIMIT, IMPORTED_LOOP_PLANAR_DEVIATION } from '@/lib/model3d/modeling/organic/importedSkinSource'
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ModelTextureSurfaceTarget, ModelUvFaceTarget, ModelUvTexturePreview, ModelSelection, ModelViewCamera, ModelWorldMeasurement } from '@/lib/model3d/inspection/types'
 import type { Model3DData } from '@/lib/model3d/types'
 import { ModelTextureReprojectionControls, ModelTextureReprojectionPreview, type TextureReprojectionView } from './model3d/texture/ModelTextureReprojection'
@@ -51,10 +51,11 @@ import { imageDocumentFromAsset, makeApplyImageDocumentCmd } from '@/lib/asset/i
 import { modelClipCommand } from '@/lib/editor/detail'
 import { ModelTextureDocumentEditor, textureDocumentUvGuide } from './model3d/texture/ModelTextureDocumentEditor'
 import { ModelLinkedTextureEditor } from './model3d/texture/ModelLinkedTextureEditor'
-import { ModelUvLinkedTextures } from './model3d/uv/ModelUvLinkedTextures'
+import { ModelUvLinkedTextures, type UvTextureDestination } from './model3d/uv/ModelUvLinkedTextures'
 import { retainDraftTextureAssets } from '@/lib/model3d/texture/modelTextureDocument'
+import { assignModelUvTexture } from '@/lib/model3d/texture/assignModelUvTexture'
 import { assignModelBaseColor } from '@/lib/model3d/texture/assignModelBaseColor'
-import { linkModelBaseColorImage } from '@/lib/model3d/material/modelBaseColorGraph'
+import { linkModelBaseColorImage, linkModelTextureInput } from '@/lib/model3d/material/modelBaseColorGraph'
 import { ModelMaterialBaseColor } from './model3d/texture/ModelMaterialBaseColor'
 import { createMeshBakeAsset } from '@/lib/model3d/texture/bake/createMeshBakeAsset'
 import { MESH_BAKE_FIELDS, MESH_BAKE_PORTS, type MeshBakePort, type MeshBakeRecordBase } from '@/lib/model3d/texture/bake/meshBakeRecords'
@@ -106,7 +107,7 @@ import renderStyles from './model3d/ModelRenderWorkspace.module.css'
 import { desktopRender, type RenderScope } from '@/components/desktop/desktopRender'
 import { DesktopMenuSlot, editorMenuAction } from '@/components/desktop/DesktopMenuBar'
 import { evaluateModelDetailFrame } from '@/lib/model3d/animation/evaluateModelDetailFrame'
-import { isModelUVWWorkspace, modelWorkspaces, modelWorkspaceForShortcut, type ModelWorkspace } from './model3d/modelWorkspaces'
+import { modelWorkspaces, modelWorkspaceForShortcut, type ModelWorkspace } from './model3d/modelWorkspaces'
 import { ModelWorkspaceNavigation } from './model3d/ModelWorkspaceNavigation'
 import { ModelDesktopWorkspaceMenus, type ModelPanelRequest } from './model3d/ModelDesktopWorkspaceMenus'
 import type { EditorStateReturn } from '@/app/hooks/useEditorState'
@@ -174,9 +175,11 @@ import { ModelMaterialSlots } from './model3d/ModelMaterialSlots'
 import { ModelMaterialNodes, type MaterialNodeSelection } from './model3d/material/ModelMaterialNodes'
 import { createMaterialNode, type AddMaterialNode } from './model3d/material/materialNodeCreation'
 import type { MaterialGraphCamera } from './model3d/material/useMaterialGraphNavigation'
-import { ModelMaterialNodeLibrary } from './model3d/material/ModelMaterialNodeLibrary'
-import { modelMaterialName, modelMaterialTarget } from './model3d/material/modelMaterialTarget'
-import { importedMaterialSlots, importedMaterialUsers } from './model3d/material/importedMaterialView'
+import { modelMaterialName } from './model3d/material/modelMaterialTarget'
+import { importedMaterialSlots } from './model3d/material/importedMaterialView'
+import { MaterialAssignmentControls, type MaterialReplacement } from './model3d/material/MaterialAssignmentControls'
+import { useMaterialWorkspaceAssignment } from './model3d/material/useMaterialWorkspaceAssignment'
+import type { OpenModelMaterial } from '@/lib/model3d/material/modelMaterialAssignment'
 import { editImportedMaterialBinding } from '@/lib/model3d/material/importedMaterialBindings'
 import { editPrimitiveMaterial, primitiveSlotSurface, type PrimitiveMaterialScope } from '@/lib/model3d/modeling/poly/primitiveMaterialSlots'
 import type { ModelMaterial } from '@/lib/model3d/content/types'
@@ -194,15 +197,14 @@ import styles from './ItemDetailWorkspace.module.css'
  * feed inspection/rendering; edits go through validated native key commands.
  * Imported GLB skeleton/animation data remains outside this numeric clip editor.
  */
-export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, projectKey, onApplied }: {
+export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, projectKey, onApplied, onLinkedTextureChange }: {
   session: ItemDetailSession; editor: EditorStateReturn; timeMs: number; onClose(): void; desktop?: boolean; projectKey?: string; onApplied?(image: string | undefined): void
+  onLinkedTextureChange?(editor?: React.ReactElement): void
 }) {
   const content = session.animation!
   const draft = useEditorState(content.initial, undefined, DRAFT_HISTORY)
   const [workspace, setWorkspace] = useState<ModelWorkspace>('modeling')
   const [workspaceShortcut, setWorkspaceShortcut] = useState<{ key: string }>()
-  const uvwPanelId = useId()
-  const uvwActive = isModelUVWWorkspace(workspace)
   const renderScope: RenderScope | undefined = desktop && desktopRender() ? [projectKey, session.layer.id] : undefined
   const renderOutputs = useRenderOutputs(renderScope, workspace === 'render' || workspace === 'export')
   const [renderViewport, setRenderViewport] = useState<'scene' | 'result'>('scene')
@@ -268,12 +270,15 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
   const dockLayout = rigTask ? 'animation-rig' : workspace
   const [uvSet, setUvSet] = useState('UV0')
   const [uvViewTile, setUvViewTile] = useState(BASE_UV_TILE)
+  const [uvTextureVisible, setUvTextureVisible] = useState(true)
+  const [uvTextureReference, setUvTextureReference] = useState<{ scope: string; tile: number; assetId: string }>()
+  const [preferUvReference, setPreferUvReference] = useState(false)
+  const [materialFocusPort, setMaterialFocusPort] = useState<MaterialTexturePortId>()
   const [uvPick, setUvPick] = useState(true)
   const [uvEditTarget, setUvEditTarget] = useState<{ objectId: string; meshId?: string; channelId: string; pointId?: string }>()
-  const [textureEditor, setTextureEditor] = useState<React.ComponentProps<typeof ModelTextureDocumentEditor>['options']>()
-  const [uvTextureEditor, setUvTextureEditor] = useState<Omit<React.ComponentProps<typeof ModelLinkedTextureEditor>, 'onClose'>>()
+  const [linkedTextureEditor, setLinkedTextureEditor] = useState<React.ReactElement>()
   const textureReturnWorkspace = useRef<ModelWorkspace>()
-  const paintingTexture = !!(textureEditor || uvTextureEditor)
+  const paintingTexture = !!linkedTextureEditor
   const [textureIndex, setTextureIndex] = useState(0)
   const [texturePort, setTexturePort] = useState<MaterialTexturePortId>('map')
   const [textureDisplay, setTextureDisplay] = useState<'set' | 'embedded'>('set')
@@ -284,7 +289,6 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
   const [polygonFillMode, setPolygonFillMode] = useState<TexturePolygonFillMode>()
   const [textureFaces, setTextureFaces] = useState<{ scope: string; source: Model3DData; domain?: TextureFaceIdDomain }>()
   const [maskBrushValue, setMaskBrushValue] = useState(1)
-  const [texturePreviewTile, setTexturePreviewTile] = useState(BASE_UV_TILE)
   const [surfaceBrush, setSurfaceBrush] = useState({ enabled: false, diameter: 42 })
   const [brushSettings, setBrushSettings] = useState<Omit<TextureBrush, 'value'>>({
     operation: 'paint', diameter: 96, spacing: .2, flow: 1, opacity: 1, hardness: .85,
@@ -381,7 +385,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
   const selectedNode = selectedResource?.inventory?.nodes.find(node => node.id === selection?.nodeId)
   const selectedShape = selection?.instanceId === SHAPE_SELECTION_INSTANCE ? data.shapes?.objects.find(o => o.id === selection.nodeId) : undefined
   const activeObject = selectedShape?.name ?? selectedNativeMesh?.name ?? selectedSceneObject?.name ?? selectedNode?.name
-  const inspectImportedSource = workspace === 'material' || workspace === 'texture' || workspace === 'animation' || workspace === 'uv'
+  const inspectImportedSource = workspace === 'material' || workspace === 'animation' || workspace === 'uv'
     || workspace === 'modeling' && propertiesTab === 'modifiers'
   const inspectorData = useMemo(() => inspectImportedSource && primary?.inventory && !primary.isExplicitEmptyScene
     ? withModelContent(data, primary.inventory) : data, [inspectImportedSource, primary, data])
@@ -421,7 +425,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     ? withNativeSkin(data, nativeRigObject.id, { ...loopRestSource, morphs: [],
       bones: loopRestSource.bones.map(bone => ({ ...bone, poseDelta: zeroBoneTransform() })) })
     : undefined, [data, nativeRigObject?.id, loopRestSource])
-  const uvwWorkspace = workspace === 'uv' || workspace === 'texture'
+  const uvwWorkspace = workspace === 'uv'
   const uvNodeId = uvwWorkspace ? selectedNode?.id : undefined
   const uvScope = selectedPrimitive?.id ?? (uvNodeId && `${instanceId}:${uvNodeId}`)
   const uvLocal = uvEditTarget?.objectId === uvScope ? uvEditTarget : undefined
@@ -490,8 +494,8 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     : undefined
   const uvViewportSelection = uvSelectionScope && uvTopology && selection && uvSelection.active
     ? { target: { ...selection, meshId: importedMesh?.id }, topology: uvTopology,
-      mode: uvSelection.mode, selected: workspace === 'texture' ? uvSelection.atlas : uvSelection.viewport,
-      faceIds: workspace === 'texture' ? uvSelection.atlasFaces : uvComponentFaces(uvTopology, uvSelection.mode, uvSelection.viewport),
+      mode: uvSelection.mode, selected: uvSelection.viewport,
+      faceIds: uvComponentFaces(uvTopology, uvSelection.mode, uvSelection.viewport),
       picking: workspace === 'uv' && uvPick && !uvDisabled && !projection.data,
       onPick(ids: readonly string[], mode: SelectionMode) {
         uvSelection.select('viewport', ids, mode)
@@ -533,29 +537,62 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     return { id, materialId: id, name: asset ? asset.name : 'Surface', color: primitiveSlotSurface(data.modeling, selectedPrimitive, id).color }
   })
     : selectedNode && materialInventory ? importedMaterialSlots(materialInventory, instance, selectedNode.id) : []
-  const uvMeshSlot = workspace === 'texture' && uvLocal?.meshId && uvNodeId
-    ? materialInventory?.materialSlots?.[uvNodeId]?.find(slot => slot.meshId === uvLocal.meshId)?.id : undefined
-  const activeSlot = materialSlots.find(slot => slot.id === materialId)
-    ?? materialSlots.find(slot => slot.id === uvMeshSlot) ?? materialSlots[0]
+  const importedSlots = selectedNode && materialInventory?.materialSlots?.[selectedNode.id]
+  const uvSlotOptions = importedMesh ? materialSlots.filter(slot =>
+    importedSlots?.some(candidate => candidate.id === slot.id && candidate.meshId === importedMesh.id)) : materialSlots
+  const slotOptions = uvwWorkspace ? uvSlotOptions : materialSlots
+  const activeSlot = slotOptions.find(slot => slot.id === materialId) ?? slotOptions[0]
   const activeMaterial = activeSlot?.materialId
-  const materialTarget = workspace === 'material' ? modelMaterialTarget(inspectorData, selection, selectedPrimitive, materialInventory, activeMaterial) : undefined
-  const activeImportedSlot = selectedNode && materialInventory?.materialSlots?.[selectedNode.id]?.find(slot => slot.id === activeSlot?.id)
+  const materialSlotId = selectedPrimitive && activeSlot ? selectedPrimitive.materialSlots?.[activeSlot.id] : undefined
+  const materialContext: OpenModelMaterial | undefined = selectedPrimitive && activeSlot ? materialSlotId
+    ? { kind: 'native', id: materialSlotId } : { kind: 'surface', objectId: selectedPrimitive.id }
+    : activeMaterial && instance && selectedNode ? { kind: 'imported', instanceId, id: activeMaterial } : undefined
+  const materialSourceFor = (owner: string) => {
+    const source = inspectorData.content?.instances[owner]
+    return source ? lookup(source.assetId) : undefined
+  }
+  const materialBlocked = stale || creationOwner !== undefined || draft.isTransactionActive()
+  /** Apply a catalog/slot operation to committed source, preserving sampled
+   * values, UV bindings and the private detail session's single Undo step. */
+  const commitMaterialStructure = (label: string, edit: (current: typeof data) => typeof data) => {
+    if (materialBlocked || draft.isTransactionActive()) return false
+    model.playback.handlePause()
+    const before = draft.getCommittedScene()
+    model.change(label, scene => {
+      const layer = scene.layers[0], original = layer.model3d!
+      const current = inspectorData.content && primary?.inventory ? withModelContent(original, primary.inventory) : original
+      const next = edit(current)
+      return next === current ? scene : { ...scene, layers: [{ ...layer, model3d: retainModelTextureSets(next) }] }
+    })
+    return draft.getCommittedScene() !== before
+  }
+  const materialEditor = useMaterialWorkspaceAssignment({ active: workspace === 'material', data: inspectorData,
+    context: materialContext, selections, slot: selection && activeSlot ? { ...selection, slotId: activeSlot.id } : undefined,
+    inventoryFor: owner => materialSourceFor(owner)?.inventory, blocked: materialBlocked, commit: commitMaterialStructure })
+  const materialTarget = materialEditor.target
+  const materialPreviewSource = materialEditor.material?.kind === 'imported' ? materialSourceFor(materialEditor.material.instanceId) : selectedResource
+  const activeImportedSlot = importedSlots?.find(slot => slot.id === activeSlot?.id)
   const materialUvMesh = selectedNode && activeImportedSlot && materialInventory?.uvMeshes?.[selectedNode.id]
     ?.find(mesh => mesh.id === activeImportedSlot.meshId)
   const materialUvChannels = materialUvMesh && selectedNode
     ? importedUvChannels(materialUvMesh, instance?.meshUvs?.[selectedNode.id]?.[materialUvMesh.id]) : []
-  const textureAssignment: ModelTextureAssignment | undefined = (workspace !== 'texture' && workspace !== 'material') || selections.length !== 1 ? undefined
-    : selectedPrimitive && activeSlot ? { kind: 'primitive', objectId: selectedPrimitive.id, slotId: activeSlot.id }
-      : instance && selectedNode && activeImportedSlot && materialUvMesh ? { kind: 'imported', instanceId, nodeId: selectedNode.id,
-        revision: instance.revision, meshId: materialUvMesh.id, slotId: activeImportedSlot.id } : undefined
+  /** Retain the exact slot address for texture editing and Material handoff. */
+  const textureSlotAssignment = (slotId: string): ModelTextureAssignment | undefined => {
+    if (selections.length !== 1) return
+    if (selectedPrimitive) return selectedPrimitive.referenceOf ? undefined : { kind: 'primitive', objectId: selectedPrimitive.id, slotId }
+    const slot = importedSlots?.find(slot => slot.id === slotId)
+    if (instance && selectedNode && slot?.meshId) return { kind: 'imported', instanceId, nodeId: selectedNode.id,
+      revision: instance.revision, meshId: slot.meshId, slotId }
+  }
+  const textureAssignment = (uvwWorkspace || workspace === 'material') && activeSlot ? textureSlotAssignment(activeSlot.id) : undefined
   const textureChannels: readonly ModelUvChannel[] = textureAssignment?.kind === 'primitive' && selectedPrimitive
-    ? evaluatePolyObject(selectedPrimitive).uv.channels ?? [{ id: DEFAULT_PRIMITIVE_UV_ID, name: 'UV0', set: 0, points: {} }] : materialUvChannels
+    ? nativeUv?.channels ?? evaluatePolyObject(selectedPrimitive).uv.channels ?? [{ id: DEFAULT_PRIMITIVE_UV_ID, name: 'UV0', set: 0, points: {} }] : materialUvChannels
   const textureSet = textureAssignment && modelTextureSet(inspectorData, textureAssignment)
   const projectTextures = useMemo(() => draft.scene.assets.filter(asset => asset.type === 'image'), [draft.scene.assets])
-  const showTextureSet = workspace === 'texture' && textureDisplay === 'set' && !!textureSet
+  const showTextureSet = workspace === 'uv' && textureDisplay === 'set' && !!textureSet
   const textureUvChannel = textureChannels.find(channel => channel.id === textureSet?.uvChannelId)
   const textureTiles = textureSet ? modelTextureTileSizes(textureSet, textureUvChannel) : { [BASE_UV_TILE]: [1024, 1024] as UvPoint }
-  const textureTile = Object.hasOwn(textureTiles, texturePreviewTile) ? texturePreviewTile : BASE_UV_TILE
+  const textureTile = Object.hasOwn(textureTiles, uvViewTile) ? uvViewTile : BASE_UV_TILE
   const textureTileIds = Object.keys(textureTiles).map(Number)
   const textureLayer = textureSet?.layers?.find(layer => layer.id === textureLayerId && layer.port === texturePort)
   const editingTextureMask = !!textureLayer?.mask && textureLayer.id === textureMaskEditId
@@ -572,7 +609,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     && reprojection.basis === inspectorData && reprojection.media === lookup && textureTile === BASE_UV_TILE ? reprojection : undefined
   const savedReprojection = textureTile === BASE_UV_TILE && textureSet?.reprojections?.find(record => record.port === reprojectPort)
   const usesFaceIds = usesTextureFaceIds(textureSet?.layers)
-  const captureFaceIds = workspace === 'texture' && !!(textureLayer?.mask || polygonFillMode) || usesFaceIds
+  const captureFaceIds = workspace === 'uv' && !!(textureLayer?.mask || polygonFillMode) || usesFaceIds
   const faceScope = surfaceTarget && captureFaceIds ? JSON.stringify(surfaceTarget) : ''
   useEffect(() => {
     if (!faceScope || !surfaceTarget || !primary?.inspector?.textureFaceIds) return
@@ -581,7 +618,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     setTextureFaces({ scope: faceScope, source: data, domain })
   }, [faceScope, primary, data, lookup])
   const faceIds = textureFaces?.source === data && textureFaces.scope === faceScope ? textureFaces.domain : undefined
-  const rawStack = workspace === 'material' && textureSet && textureUvChannel && lookup.imageForAsset
+  const rawStack = workspace === 'material' && materialEditor.followSlot && textureSet && textureUvChannel && lookup.imageForAsset
     ? bindModelTextureStack(textureSet, textureChannels, lookup.imageForAsset) : undefined
   const materialStack = rawStack && faceIds ? { ...rawStack,
     faces: { key: faceScope, topology: faceIds.topology, read: () => faceIds } } : rawStack
@@ -602,14 +639,12 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
   const materialUvMaps = materialTarget && evaluateMaterialTextureGraph(materialTarget.surface.graph, undefined,
     port => modelTextureStackHasOutput(materialStack, port),
     () => modelExplicitBaseColorReady(materialStack, true)).output
-  const materialUvFields = materialUvChannels.length && materialTarget && selectedNode && activeImportedSlot
+  const materialUvFields = materialEditor.followSlot && materialUvChannels.length && materialTarget && selectedNode && activeImportedSlot
     ? MODEL_TEXTURE_INPUTS.flatMap(([id, label]) => {
       const map = materialUvMaps?.[id]
       const image = materialTarget.surface[id] ?? -1
       return map && materialTextureUsesLayerStack(map) ? [] : map || image >= 0 ? [{ id, label, value: instance?.materialUvBindings?.[selectedNode.id]?.[activeImportedSlot.id]?.[id] ?? '' }] : []
     }) : []
-  const materialUsers = useMemo(() => workspace === 'material' && materialInventory && instance && activeMaterial
-    ? importedMaterialUsers(materialInventory, instance, activeMaterial) : undefined, [workspace, activeMaterial, materialInventory, instance])
   const rigNodes = selectedResource?.inventory?.nodes ?? []
   const selectedJoint = selectedNode?.kind === 'Bone' ? selectedNode : undefined
   const rigRevision = selectedResource?.inventory?.revision
@@ -790,8 +825,12 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
         const assigned = writeModelTextureSet(source, textureAssignment, next)
         if (next && textureAssignment.kind === 'imported' && materialInventory) assertTextureSetInventory(assigned, next, materialInventory)
         const image = explicitModelBaseColorImage(next)
-        const model3d = image && image !== explicitModelBaseColorImage(textureSet)
+        let model3d = image && image !== explicitModelBaseColorImage(textureSet)
           ? linkModelBaseColorImage(assigned, textureAssignment, materialInventory) : assigned
+        for (const [port] of MODEL_TEXTURE_INPUTS) {
+          if (port !== 'map' && next?.images[port] && next.images[port] !== textureSet?.images[port])
+            model3d = linkModelTextureInput(model3d, textureAssignment, port, materialInventory)
+        }
         return { ...scene, layers: [{ ...layer, model3d }] }
       })
     } catch (failure) { model.setError(failure instanceof Error ? failure.message : String(failure)) }
@@ -832,18 +871,21 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
   const texturePreviewCamera = (): ModelViewCamera => {
     return activeTextureViewportCamera.current ?? initialCamera
   }
-  /** Keep the originating workspace and atlas selection while one linked draft owns Texture Edit. */
-  const enterLinkedTextureView = () => {
+  /** Hand the painter to the desktop Texture Edit shell. The 3D source and
+   * original workspace stay in this mounted owner until the painter returns. */
+  const enterLinkedTextureView = (editor: React.ReactElement) => {
     textureReturnWorkspace.current = workspace
     model.playback.handlePause()
+    setLinkedTextureEditor(editor)
+    if (onLinkedTextureChange) { onLinkedTextureChange(editor); return }
     setPanelRequest(undefined)
-    setWorkspace('texture')
+    setWorkspace('uv')
   }
   const closeLinkedTextureView = () => {
-    const origin = textureReturnWorkspace.current ?? 'texture'
+    const origin = textureReturnWorkspace.current ?? 'uv'
     textureReturnWorkspace.current = undefined
-    setUvTextureEditor(undefined)
-    setTextureEditor(undefined)
+    setLinkedTextureEditor(undefined)
+    onLinkedTextureChange?.()
     setWorkspace(origin)
     const item = modelWorkspaces.find(view => view.id === origin)
     if (item && 'shortcut' in item) setWorkspaceShortcut({ key: item.shortcut })
@@ -870,7 +912,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
         session.assertCurrent(main.getRevision(), main.getDocumentSignal(), main.isTransactionActive())
         if (draft.getCommittedScene() !== basis || draft.isTransactionActive()) throw new Error('The Texture Set changed while painting. Reopen the current slot.')
       }
-      setTextureEditor({
+      const options: React.ComponentProps<typeof ModelTextureDocumentEditor>['options'] = {
         name, set: textureSet, data: inspectorData, camera: texturePreviewCamera(), lookup, resource: primary,
         assets: basis.assets, seed, uvGuide: textureDocumentUvGuide(domain), partialGuide: domain.partial, selection: linkedTextureSelection(),
         assertCurrent: assertTextureTarget,
@@ -892,8 +934,8 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
           model.setError(null)
           setTextureDisplay('set')
         },
-      })
-      enterLinkedTextureView()
+      }
+      enterLinkedTextureView(<ModelTextureDocumentEditor options={options} onClose={closeLinkedTextureView} />)
       return true
     } catch (failure) { model.setError(failure instanceof Error ? failure.message : String(failure)); return false }
   }
@@ -1261,7 +1303,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     catch (failure) { model.setError(failure instanceof Error ? failure.message : String(failure)) }
   }
   /** Commit assignment and any new material together, retaining the current slot. */
-  const assignImportedMaterial = (kind: 'assign' | 'new' | 'unique', existingId?: string) => {
+  const assignImportedMaterial = (kind: 'assign' | 'unique', existingId?: string) => {
     if (!activeSlot || !instance || !materialInventory || !selectedNode || selections.length !== 1 || stale) return
     const id = existingId ?? `u_${crypto.randomUUID().replaceAll('-', '')}`
     const name = kind === 'unique' ? `${modelMaterialName(materialInventory, activeSlot.materialId, instance).slice(0, 104)} (Unique)` : 'New Material'
@@ -1285,6 +1327,37 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
       setMaterialId(result.slotId)
     } catch (failure) { model.setError(failure instanceof Error ? failure.message : String(failure)) }
   }
+  const materialReplacement: MaterialReplacement | undefined = selectedPrimitive && activeSlot && selections.length === 1 ? {
+    name: activeSlot.name, disabled: selectedPrimitive.frozen,
+    choices: [
+      ...(activeSlot.id === 'base' && materialSlotId ? [{ id: 'base', name: 'Object surface' }] : []),
+      ...Object.entries(modelingMaterials ?? {}).filter(([id]) => id !== materialSlotId).map(([id, asset]) => ({ id, name: asset.name })),
+    ],
+    replace: id => { materialEditor.follow(); assignPrimitiveMaterial({ slotId: activeSlot.id }, id === 'base' ? 'surface' : 'assign', id) },
+    makeUnique: () => { materialEditor.follow(); assignPrimitiveMaterial({ slotId: activeSlot.id }, 'unique') },
+  } : instance && materialInventory && selectedNode && activeSlot && activeImportedSlot && selections.length === 1 ? {
+    name: activeSlot.name, disabled: instance.frozen || instance.nodes[selectedNode.id]?.frozen,
+    choices: [...Object.keys(materialInventory.materials), ...Object.keys(instance.materialAssets ?? {})]
+      .filter(id => id !== activeMaterial).map(id => ({ id, name: modelMaterialName(materialInventory, id, instance) })),
+    replace: id => { materialEditor.follow(); assignImportedMaterial('assign', id) },
+    makeUnique: () => { materialEditor.follow(); assignImportedMaterial('unique') },
+  } : undefined
+  const materialAssignmentsView = () => <MaterialAssignmentControls editor={materialEditor} replacement={materialReplacement} blocked={materialBlocked}
+    onSelect={user => { materialEditor.pin(); setMaterialId(user.firstSlotId); select(user.selection) }}
+    isIsolated={user => isolatedKeys?.length === 1 && isolatedKeys[0] === modelSelectionKey(user.selection)}
+    onIsolate={user => {
+      materialEditor.pin()
+      setIsolatedKeys(current => {
+        const key = modelSelectionKey(user.selection)
+        return current?.length === 1 && current[0] === key ? undefined : [key]
+      })
+    }}
+    onFrozen={(user, frozen) => {
+      materialEditor.pin()
+      const { instanceId, nodeId } = user.selection
+      commitMaterialStructure(frozen ? 'Freeze material user' : 'Unfreeze material user', current => setModelTreeFlag(current,
+        { kind: instanceId === PRIMITIVE_SELECTION_INSTANCE ? 'primitive' : 'node', instanceId, nodeId, visible: true }, 'frozen', frozen, primary?.inventory))
+    }} />
   /** Only the live polygon edit session may route a face assignment to the draft. */
   const assignSelectedFaceMaterial = (action: FaceMaterialAction) => {
     if (workspace !== 'modeling' || !editSelection?.ids.length || editSelection.mode !== 'polygon' || editSelection.objectId !== selectedPrimitive?.id
@@ -1294,14 +1367,13 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
   /** Remember node selection only for its owning material slot. */
   const selectMaterialNode = (node?: MaterialNodeSelection) =>
     setMaterialNode(node && materialTarget ? { target: materialTarget.keyRoot, node } : undefined)
-  /** Commit node creation and its optional position as one edit. Positioned
-   * insertion keeps the settings pane height stable around the pointer. */
-  const addMaterialNode: AddMaterialNode = (request, position) => {
+  /** Commit node creation, its position and any compatible cable as one edit. */
+  const addMaterialNode: AddMaterialNode = (request, position, link) => {
     if (!materialTarget || stale) return
-    const next = createMaterialNode(materialTarget, request, position)
+    const next = createMaterialNode(materialTarget, request, position, link)
     if (!next) return
     updateMaterial(next.patch)
-    if (!position) selectMaterialNode(next.selection)
+    selectMaterialNode(next.selection)
   }
   /** Change the UV editor's target independently of the preview material. */
   const selectUvChannel = (channelId: string, pointId?: string) => {
@@ -1345,6 +1417,52 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
       assets: retainDraftTextureAssets(next, scene.assets, content.initial.assets) }
   }
   const uvTextureLinks = uvChannel?.textures ?? []
+  const uvTextureScope = uvSelectionScope
+  const uvAtlasTile = uvChannel?.packing?.tiles?.[uvViewTile] || uvTextureLinks.some(link => link.tile === uvViewTile)
+    ? uvViewTile : BASE_UV_TILE
+  const selectedReference = uvTextureReference?.scope === uvTextureScope && uvTextureReference.tile === uvAtlasTile
+    && uvTextureLinks.some(link => link.tile === uvAtlasTile && link.assetId === uvTextureReference.assetId)
+    ? uvTextureReference.assetId : uvTextureLinks.filter(link => link.tile === uvAtlasTile).at(-1)?.assetId
+  const assignedUvTexture = linkedTexture ? linkedTexture.id : undefined
+  const atlasTextureId = preferUvReference ? selectedReference ?? assignedUvTexture : assignedUvTexture ?? selectedReference
+  const atlasTexture = projectTextures.find(asset => asset.id === atlasTextureId)
+  const canAssignUvTexture = !!textureAssignment && !!uvChannel && !textureDisabled && uvAtlasTile === BASE_UV_TILE
+    && textureChannels.some(channel => channel.id === uvChannel.id) && (!textureSet || textureSet.uvChannelId === uvChannel.id)
+  const textureDestination: UvTextureDestination = canAssignUvTexture && !preferUvReference ? texturePort : 'reference'
+  type MaterialUvInput = { assignment: ModelTextureAssignment; port: MaterialTexturePortId }
+  const uvMaterialInput = textureDestination !== 'reference' && textureAssignment
+    ? { assignment: textureAssignment, port: textureDestination } : undefined
+  const textureInputName = (port: MaterialTexturePortId) => MODEL_TEXTURE_INPUTS.find(([id]) => id === port)![1]
+  /** Keep the visible reference choice in the workspace owner across the painter. */
+  const selectUvReference = (assetId: string) => {
+    setUvTextureReference({ scope: uvTextureScope, tile: uvAtlasTile, assetId })
+    setPreferUvReference(true)
+    setUvTextureVisible(true)
+    uvAtlasDisplay.setShowReference(false)
+  }
+  /** Pick an exact assignment and its output port before reviewing or editing. */
+  const selectUvMaterialInput = ({ assignment, port }: MaterialUvInput) => {
+    setMaterialId(assignment.slotId)
+    setTexturePort(port)
+    setTextureDisplay('set')
+    setPreferUvReference(false)
+    setUvTextureVisible(true)
+    uvAtlasDisplay.setShowReference(false)
+  }
+  /** Associate the image and route its port in the same scene command. */
+  const writeUvMaterialImage = (data: Model3DData, { assignment, port }: MaterialUvInput,
+    image: Pick<Asset, 'id' | 'type' | 'editableImage'>): Model3DData => {
+    if (!uvChannel) throw new Error('Select a UV channel.')
+    const source = assignment.kind === 'imported' && primary?.inventory ? withModelContent(data, primary.inventory) : data
+    return assignModelUvTexture(source, assignment, port, uvChannel, image, materialInventory)
+  }
+  /** Preserve shared image assets and the other input bindings on publication. */
+  const publishUvMaterialImage = (scene: ChronoScene, input: MaterialUvInput, image: Asset): ChronoScene => {
+    const layer = scene.layers[0]
+    const model3d = writeUvMaterialImage(layer.model3d!, input, image)
+    const assets = scene.assets.some(asset => asset.id === image.id) ? scene.assets : [...scene.assets, image]
+    return { ...scene, layers: [{ ...layer, model3d }], assets: retainDraftTextureAssets(model3d, assets, content.initial.assets) }
+  }
   const uvTextureBasis = draft.getCommittedScene()
   const uvTexturesDisabled = uvDisabled || !!projection.data || !uvChannel
   /** Reject a stale file chooser or image editor before adopting its assets. */
@@ -1356,68 +1474,91 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
   /** Add every selected image to the active tile as one reversible edit. */
   const addUvTextures = (tile: number, images: readonly Asset[]) => {
     assertUvTextureTarget()
+    if (uvMaterialInput) {
+      if (images.length !== 1) throw new Error('Choose one image for the material input.')
+      const input = uvMaterialInput
+      draft.dispatchCommand(modelClipCommand(content, `Assign ${textureInputName(input.port)} texture`, scene =>
+        publishUvMaterialImage(scene, input, images[0])))
+      selectUvMaterialInput(input)
+      return
+    }
     const links = images.filter(asset => !uvTextureLinks.some(link => link.tile === tile && link.assetId === asset.id))
       .map(asset => ({ tile, assetId: asset.id }))
     if (!links.length) return
     const newAssets = images.filter(asset => !uvTextureBasis.assets.some(previous => previous.id === asset.id))
     draft.dispatchCommand(modelClipCommand(content, 'Add UV textures', scene =>
       writeUvTextures({ ...scene, assets: [...scene.assets, ...newAssets] }, [...uvTextureLinks, ...links])))
+    selectUvReference(links.at(-1)!.assetId)
   }
   /** Borrow the selected mesh and UV tile for live compositing. Apply adopts
    * a new image and replaces this exact atlas link in one draft command. */
   const openUvTextureDraft = (tile: number, initial: ImageDocumentSnapshot, name: string,
-    selectTexture: (id: string) => void, link?: ModelUvTextureLink) => {
+    options: { link?: ModelUvTextureLink; input?: MaterialUvInput } = {}) => {
     try {
       assertUvTextureTarget()
       if (paintingTexture) return false
       if (!selection || !uvChannel || !primary) throw new Error('Select a mesh with an available 3D preview.')
       const target = { ...selection, meshId: importedMesh?.id }
-      const topology = uvTopology ?? (workspace === 'texture' && selectedPrimitive && uvMesh
-        ? buildUvTopology(primitiveUvProjectionFaces(uvMesh), uvChannel, corner => uvCornerPointId(uvChannel, corner))
-        : projectionFaces && buildUvTopology(projectionFaces, uvChannel, corner => uvCornerPointId(uvChannel, corner)))
-      const guide = uvTextureTileGuide(topology, tile)
-      const details = `${activeObject ?? session.layer.name} · ${uvChannel.name} · ${tile}`
+      const guide = uvTextureTileGuide(uvTopology, tile)
+      const { input, link } = options
+      const inputName = input && textureInputName(input.port)
+      const details = [activeObject ?? session.layer.name, inputName, uvChannel.name, tile].filter(Boolean).join(' · ')
+      const previewId = '__linked_uvw_material__'
+      const previewModel = input && writeUvMaterialImage(inspectorData, input, { id: previewId, type: 'image' })
       const { id: uvChannelId } = uvChannel
-      setUvTextureEditor({ initial, preview: {
+      const editor: Omit<React.ComponentProps<typeof ModelLinkedTextureEditor>, 'onClose'> = { initial, preview: {
         label: 'Live UV texture model', details, camera: texturePreviewCamera(), selection: linkedTextureSelection(),
         draw(context, width, height, camera, frame) {
-          primary.draw(context, inspectorData, width, height, lookup, {
+          const pausedData = frame && previewModel || inspectorData
+          const resources = frame && previewModel ? Object.assign((id: string) => lookup(id), { imageForAsset: Object.assign(
+            (id: string) => id === previewId ? frame.canvas : lookup.imageForAsset?.(id),
+            { revision: (id: string) => id === previewId ? frame.revision : lookup.imageForAsset?.revision?.(id) },
+          ) }) : lookup
+          primary.draw(context, pausedData, width, height, resources, {
             camera, showGrid: false, isolated: [selection],
-            uvTexturePreview: frame && { target, uvChannelId, tile, image: frame.canvas, revision: frame.revision },
+            uvTexturePreview: frame && !previewModel ? { target, uvChannelId, tile, image: frame.canvas, revision: frame.revision } : undefined,
           })
         },
       }, binding: {
-        name, statusLabel: `UV tile ${tile}`, ...guide,
+        name, statusLabel: inputName ? `${inputName} · UV tile ${tile}` : `UV tile ${tile}`, ...guide,
         assertCurrent: assertUvTextureTarget,
         onApply: (document, dependencies, url, bytes) => {
           assertUvTextureTarget()
           const copy = makeApplyImageDocumentCmd(uvTextureBasis, { ...document, id: imageId() }, dependencies, url, bytes)
-          draft.dispatchCommand(modelClipCommand(content, 'Apply UV texture copy', scene =>
-            writeUvTextures(copy.command.execute(scene), link
+          draft.dispatchCommand(modelClipCommand(content, inputName ? `Apply ${inputName} texture copy` : 'Apply UV texture copy', scene => {
+            const withCopy = copy.command.execute(scene)
+            if (input) {
+              const asset = withCopy.assets.find(asset => asset.id === copy.assetId)
+              if (!asset) throw new Error('The published texture image is unavailable.')
+              return publishUvMaterialImage(withCopy, input, asset)
+            }
+            return writeUvTextures(withCopy, link
               ? uvTextureLinks.map(entry => entry === link ? { ...entry, assetId: copy.assetId } : entry)
-              : [...uvTextureLinks, { tile, assetId: copy.assetId }])))
-          selectTexture(copy.assetId)
+              : [...uvTextureLinks, { tile, assetId: copy.assetId }])
+          }))
+          if (input) selectUvMaterialInput(input)
+          else selectUvReference(copy.assetId)
         },
-      } })
-      enterLinkedTextureView()
+      } }
+      enterLinkedTextureView(<ModelLinkedTextureEditor {...editor} onClose={closeLinkedTextureView} />)
       return true
     } catch (failure) { model.setError(failure instanceof Error ? failure.message : String(failure)); return false }
   }
   /** Seed the image editor from the asset while retaining this exact atlas link. */
-  const openUvTexture = (link: ModelUvTextureLink, asset: Asset, selectTexture: (id: string) => void) => {
-    try { openUvTextureDraft(link.tile, imageDocumentFromAsset(asset, uvTextureBasis.assets), asset.name, selectTexture, link) }
+  const openUvTexture = (link: ModelUvTextureLink, asset: Asset) => {
+    try { openUvTextureDraft(link.tile, imageDocumentFromAsset(asset, uvTextureBasis.assets), asset.name, { link }) }
     catch (failure) { model.setError(failure instanceof Error ? failure.message : String(failure)) }
   }
   /** Open an uncommitted document at the selected tile's aspect. Apply writes
-   * the source and atlas reference together, so cancelling creates neither. */
-  const createUvTexture = (tile: number, selectTexture: (id: string) => void) => {
+   * the source and selected link together, so cancelling creates neither. */
+  const createUvTexture = (tile: number) => {
     try {
       assertUvTextureTarget()
-      const [width, height] = uvChannel?.packing?.tiles?.[tile] ?? [1024, 1024]
+      const [width, height] = (uvMaterialInput && textureSet?.resolution) ?? uvChannel?.packing?.tiles?.[tile] ?? [1024, 1024]
       const scale = Math.min(1, IMAGE_DOCUMENT_LIMITS.dimension / Math.max(width, height))
-      const name = `${activeObject ?? 'Texture'} · ${tile}`.slice(0, 200)
+      const name = `${activeObject ?? 'Texture'} · ${uvMaterialInput ? textureInputName(uvMaterialInput.port) : tile}`.slice(0, 200)
       const document = newImageDocument(Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale)), name)
-      if (!openUvTextureDraft(tile, { document, assets: [] }, name, selectTexture)) return
+      if (!openUvTextureDraft(tile, { document, assets: [] }, name, { input: uvMaterialInput })) return
       setUvViewTile(tile)
     } catch (failure) { model.setError(failure instanceof Error ? failure.message : String(failure)) }
   }
@@ -1429,9 +1570,37 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
         writeUvTextures(scene, uvTextureLinks.filter(entry => entry !== link))))
     } catch (failure) { model.setError(failure instanceof Error ? failure.message : String(failure)) }
   }
-  const uvTextureActions = uvScope && uvChannel ? {
-    scope: JSON.stringify([uvScope, importedMesh?.id, uvChannel.id]), disabled: uvTexturesDisabled,
+  const uvMaterialRows = uvAtlasTile === BASE_UV_TILE && uvChannel ? uvSlotOptions.flatMap(slot => {
+    const assignment = textureSlotAssignment(slot.id)
+    const set = assignment && modelTextureSet(inspectorData, assignment)
+    if (!assignment || !set || set.uvChannelId !== uvChannel.id) return []
+    return MODEL_TEXTURE_INPUTS.flatMap(([port, label]) => {
+      const asset = projectTextures.find(image => image.id === modelTextureInputImage(set, port))
+      if (!asset) return []
+      const input = { assignment, port }
+      return [{ key: `${set.id}:${port}`, asset, binding: `${slot.name} · ${label}`,
+        active: !preferUvReference && activeSlot?.id === slot.id && texturePort === port,
+        preview: () => selectUvMaterialInput(input),
+        edit: () => {
+          try {
+            openUvTextureDraft(BASE_UV_TILE, imageDocumentFromAsset(asset, uvTextureBasis.assets), asset.name, { input })
+          } catch (failure) { model.setError(failure instanceof Error ? failure.message : String(failure)) }
+        },
+        material: () => {
+          selectUvMaterialInput(input)
+          materialEditor.follow()
+          setMaterialFocusPort(port)
+          openPanel('material', 'material-graph')
+        },
+      }]
+    })
+  }) : []
+  const uvTextureActions = uvTextureScope && uvChannel ? {
+    scope: uvTextureScope, disabled: uvTexturesDisabled, singleImage: !!uvMaterialInput,
+    destinationLabel: uvMaterialInput ? textureInputName(uvMaterialInput.port) : 'Atlas Reference',
+    activeReferenceId: preferUvReference || !linkedTexture ? selectedReference : undefined,
     assets: draft.scene.assets, create: createUvTexture, add: addUvTextures, open: openUvTexture, remove: removeUvTexture,
+    selectReference: selectUvReference, materialImages: uvMaterialRows,
   } : undefined
   /** Submit a seam or UV cut as one authored command against the current draft. */
   const applyUvEdges = (operation: UvEdgeEdit, ids: readonly string[]) => {
@@ -1469,8 +1638,89 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
       change({ ...inspectorData, content: { ...content, instances: { ...content.instances, [instanceId]: next } } })
     } catch (failure) { model.setError(failure instanceof Error ? failure.message : String(failure)) }
   }
+  const advancedUvTextureTools = () => <ModelTextureInspector target={activeObject ?? session.layer.name} resource={selectedResource} index={selectedTexture}
+      instances={Object.values(inspectorData.content?.instances ?? {}).filter(part => part.assetId === (instance?.assetId ?? data.assetId))}
+      onSelect={index => { setTextureIndex(index); setTextureDisplay('embedded') }}>
+      <ModelTextureSetControls assignment={activeSlot?.id} assignments={[]}
+        channels={textureAssignment ? textureChannels : []} set={textureSet} images={projectTextures}
+        port={texturePort} tile={textureTile} showingSet={showTextureSet} disabled={textureDisabled}
+        onAssignment={id => { setMaterialId(id); setTextureDisplay('set') }}
+        onPort={port => { setTexturePort(port); setTextureDisplay('set'); setPreferUvReference(false) }}
+        onCreate={() => {
+          if (!textureAssignment || !textureChannels[0]) return
+          const linkedChannel = textureAssignment.kind === 'primitive' || textureAssignment.meshId === importedMesh?.id
+            ? uvChannel?.id : undefined
+          const channel = textureChannels.find(channel => channel.id === linkedChannel)
+            ?? textureChannels.find(channel => channel.set === 0) ?? textureChannels[0]
+          editTextureSet({ id: `texture_${crypto.randomUUID().replaceAll('-', '')}`, assignment: textureAssignment,
+            uvChannelId: channel.id, resolution: channel.packing?.tiles?.[1001] ?? [1024, 1024], images: {} })
+          setTextureDisplay('set')
+        }}
+        onUpdate={editTextureSet} onRemove={() => editTextureSet()} onEditTexture={openTextureEditor} />
+      {textureSet && showTextureSet && <ModelTextureLayerControls layers={textureSet.layers ?? []} port={texturePort}
+        active={textureLayer} brush={textureBrush} disabled={textureDisabled} onSelect={setTextureLayerId}
+        surface={surfaceBrush} onSurface={setSurfaceBrush} editingMask={editingTextureMask} faceIds={faceIds}
+        polygonFill={polygonFillMode} onPolygonFill={setPolygonFillMode} canPickFaces={!!surfaceTarget && !!primary?.inspector?.pickTextureFace}
+        presets={textureSet.brushPresets ?? []} onPresets={(brushPresets, label) => editTextureSet({ ...textureSet, brushPresets }, label)}
+        onLoadPreset={preset => { updateTextureBrush(preset.brush); setSurfaceBrush(preset.viewport) }}
+        onEditingMask={editing => setTextureMaskEditId(editing ? textureLayer?.id : undefined)}
+        onEdit={(layers, label) => editTextureSet({ ...textureSet, layers }, label)}
+        onBrush={updateTextureBrush} />}
+      {showTextureSet && textureTile === BASE_UV_TILE && textureSet && textureUvChannel && surfaceTarget && reprojectPort
+        && primary?.inspector?.captureTextureReprojection && <ModelTextureReprojectionControls
+          key={`${bakeScope}:${reprojectPort}`} scope={bakeScope} basis={inspectorData} media={lookup} source={textureUvChannel}
+          channels={textureChannels} port={reprojectPort} disabled={textureDisabled}
+          onPreview={view => { setBakePreview(undefined); setReprojection(view); openPanel('uv', 'texture-image') }}
+          capture={(destination, mipLevel) => {
+            const surface = primary.inspector!.captureTextureReprojection!(inspectorData, surfaceTarget, destination.set, reprojectPort, lookup)
+            const request = readReprojectionSource(textureSet, textureChannels, lookup.imageForAsset!, reprojectPort, surface)
+            if (mipLevel === undefined) return request
+            const mesh = selectedPrimitive ? nativeSkinInputMesh(selectedPrimitive) : undefined
+            const native = mesh && selectedPrimitive ? primitiveUvSource(selectedPrimitive, mesh) : undefined
+            const imported = selectedNode && materialUvMesh ? selectedResource?.readUvMesh?.(selectedNode.id, materialUvMesh,
+              instance?.meshUvs?.[selectedNode.id]?.[materialUvMesh.id]) : undefined
+            const channel = (native?.channels ?? imported?.channels)?.find(item => item.id === destination.id)
+            const faces = mesh ? primitiveUvProjectionFaces(mesh) : imported?.projectionFaces
+            if (!channel || !faces) throw new Error('Mip padding needs the destination UV island topology.')
+            const topology = buildUvTopology(faces, channel, corner => uvCornerPointId(channel, corner))
+            return { ...request, mip: { level: mipLevel, faceIslands: Object.fromEntries(topology.faceIsland) } }
+          }} />}
+      {showTextureSet && textureSet && savedReprojection && <button type="button" className={taskStyles.listButton} disabled={textureDisabled}
+        onClick={() => editTextureSet({ ...textureSet, reprojections: textureSet.reprojections!.filter(record => record !== savedReprojection) },
+          'Remove texture reprojection')}>Remove reprojected copy</button>}
+      {showTextureSet && surfaceTarget && primary?.inspector?.captureTextureBake && <ModelTextureBakeControls
+        key={bakeScope} scope={bakeScope} sources={modelBakeSources(inspectorData, primary, lookup, surfaceTarget)}
+        basis={inspectorData} lookup={lookup} tile={textureTile} resolution={textureTiles[textureTile]} disabled={textureDisabled}
+        onPreview={view => { setReprojection(undefined); setBakePreview(view); openPanel('uv', 'texture-image') }}
+        capture={(source, mode) => primary.inspector!.captureTextureBake!(inspectorData, surfaceTarget, source, lookup, mode)} />}
+      {showTextureSet && MESH_BAKE_PORTS.filter(port => textureSet?.[MESH_BAKE_FIELDS[port]]?.some(item => item.tile === textureTile)).map(port =>
+        <button key={port} type="button" className={taskStyles.listButton} disabled={textureDisabled} onClick={() => changeMeshBake(port, true)}>
+          Remove baked {port === 'aoMap' ? 'AO' : 'normal'}
+        </button>)}
+    </ModelTextureInspector>
+  const materialEditorProps = {
+    target: materialTarget, stack: materialStack, drawTexture: materialPreviewSource?.drawTexturePreview,
+    cameraMemory: materialGraphCameras.current,
+    baseColorImageName: materialEditor.followSlot ? projectTextures.find(asset => asset.id === explicitModelBaseColorImage(textureSet))?.name : undefined,
+    onEditTexture: materialEditor.followSlot && textureSet && !textureDisabled ? openTextureEditor : undefined,
+    active: materialNode?.target === materialTarget?.keyRoot ? materialNode?.node : undefined,
+    onSelect: selectMaterialNode, disabled: stale, onChange: updateMaterial, onAdd: addMaterialNode,
+  }
   const taskInspector: Partial<Record<ModelWorkspace, () => React.ReactNode>> = {
     uv: () => <ModelUvInspector target={activeObject} layouts={uvLayouts} layout={uvLayout} onSelect={setUvSet}>
+      {uvTextureActions && uvChannel && <ModelUvLinkedTextures
+        key={uvTextureActions.scope} channel={uvChannel} actions={uvTextureActions} tile={uvAtlasTile}
+        onTile={setUvViewTile} slots={uvSlotOptions} assignment={activeSlot?.id} onSlot={setMaterialId}
+        destination={textureDestination} onDestination={value => {
+          setPreferUvReference(value === 'reference')
+          if (value !== 'reference') { setTexturePort(value); setTextureDisplay('set') }
+        }} canAssign={canAssignUvTexture} showTexture={uvTextureVisible} onShowTexture={setUvTextureVisible}
+        focusRequest={workspaceShortcut?.key === '3' ? workspaceShortcut : undefined}
+        onOpenPreview={() => openPanel('uv', 'texture-image')} />}
+      {(textureAssignment || selectedTexture !== undefined) && <details className={taskStyles.section}>
+        <summary>Texture Set and bake tools</summary>
+        {advancedUvTextureTools()}
+      </details>}
       {(importedMeshes?.length || activeUv && uvChannel && uvPointId) ? <>
         {importedMeshes && importedMesh && <div className={taskStyles.section}>
           <label className={taskStyles.field}>Mesh
@@ -1510,77 +1760,15 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
           onChannel={id => selectUvChannel(id, uvPointId)} onPoint={id => selectUvChannel(uvChannel.id, id)} onEdit={applyUvEdit} />}
       </> : undefined}
     </ModelUvInspector>,
-    texture: () => <ModelTextureInspector target={activeObject ?? session.layer.name} resource={selectedResource} index={selectedTexture}
-      instances={Object.values(inspectorData.content?.instances ?? {}).filter(part => part.assetId === (instance?.assetId ?? data.assetId))}
-      onSelect={index => { setTextureIndex(index); setTextureDisplay('embedded') }}>
-      {uvTextureActions && uvChannel && activeUv && <ModelUvLinkedTextures
-        key={uvTextureActions.scope} channel={uvChannel} channels={activeUv.channels} actions={uvTextureActions}
-        viewTile={uvViewTile} onViewTile={setUvViewTile} onChannel={id => selectUvChannel(id)} />}
-      <ModelTextureSetControls assignment={activeSlot?.id} assignments={materialSlots}
-        channels={textureAssignment ? textureChannels : []} set={textureSet} images={projectTextures}
-        port={texturePort} tile={textureTile} showingSet={showTextureSet} disabled={textureDisabled}
-        onAssignment={id => { setMaterialId(id); setTextureDisplay('set') }}
-        onPort={port => { setTexturePort(port); setTextureDisplay('set') }}
-        onCreate={() => {
-          if (!textureAssignment || !textureChannels[0]) return
-          const linkedChannel = textureAssignment.kind === 'primitive' || textureAssignment.meshId === importedMesh?.id
-            ? uvChannel?.id : undefined
-          const channel = textureChannels.find(channel => channel.id === linkedChannel)
-            ?? textureChannels.find(channel => channel.set === 0) ?? textureChannels[0]
-          editTextureSet({ id: `texture_${crypto.randomUUID().replaceAll('-', '')}`, assignment: textureAssignment,
-            uvChannelId: channel.id, resolution: channel.packing?.tiles?.[1001] ?? [1024, 1024], images: {} })
-          setTextureDisplay('set')
-        }}
-        onUpdate={editTextureSet} onRemove={() => editTextureSet()} onEditTexture={openTextureEditor} />
-      {textureSet && showTextureSet && <ModelTextureLayerControls layers={textureSet.layers ?? []} port={texturePort}
-        active={textureLayer} brush={textureBrush} disabled={textureDisabled} onSelect={setTextureLayerId}
-        surface={surfaceBrush} onSurface={setSurfaceBrush} editingMask={editingTextureMask} faceIds={faceIds}
-        polygonFill={polygonFillMode} onPolygonFill={setPolygonFillMode} canPickFaces={!!surfaceTarget && !!primary?.inspector?.pickTextureFace}
-        presets={textureSet.brushPresets ?? []} onPresets={(brushPresets, label) => editTextureSet({ ...textureSet, brushPresets }, label)}
-        onLoadPreset={preset => { updateTextureBrush(preset.brush); setSurfaceBrush(preset.viewport) }}
-        onEditingMask={editing => setTextureMaskEditId(editing ? textureLayer?.id : undefined)}
-        onEdit={(layers, label) => editTextureSet({ ...textureSet, layers }, label)}
-        onBrush={updateTextureBrush} />}
-      {showTextureSet && textureTile === BASE_UV_TILE && textureSet && textureUvChannel && surfaceTarget && reprojectPort
-        && primary?.inspector?.captureTextureReprojection && <ModelTextureReprojectionControls
-          key={`${bakeScope}:${reprojectPort}`} scope={bakeScope} basis={inspectorData} media={lookup} source={textureUvChannel}
-          channels={textureChannels} port={reprojectPort} disabled={textureDisabled}
-          onPreview={view => { setBakePreview(undefined); setReprojection(view) }}
-          capture={(destination, mipLevel) => {
-            const surface = primary.inspector!.captureTextureReprojection!(inspectorData, surfaceTarget, destination.set, reprojectPort, lookup)
-            const request = readReprojectionSource(textureSet, textureChannels, lookup.imageForAsset!, reprojectPort, surface)
-            if (mipLevel === undefined) return request
-            const mesh = selectedPrimitive ? nativeSkinInputMesh(selectedPrimitive) : undefined
-            const native = mesh && selectedPrimitive ? primitiveUvSource(selectedPrimitive, mesh) : undefined
-            const imported = selectedNode && materialUvMesh ? selectedResource?.readUvMesh?.(selectedNode.id, materialUvMesh,
-              instance?.meshUvs?.[selectedNode.id]?.[materialUvMesh.id]) : undefined
-            const channel = (native?.channels ?? imported?.channels)?.find(item => item.id === destination.id)
-            const faces = mesh ? primitiveUvProjectionFaces(mesh) : imported?.projectionFaces
-            if (!channel || !faces) throw new Error('Mip padding needs the destination UV island topology.')
-            const topology = buildUvTopology(faces, channel, corner => uvCornerPointId(channel, corner))
-            return { ...request, mip: { level: mipLevel, faceIslands: Object.fromEntries(topology.faceIsland) } }
-          }} />}
-      {showTextureSet && textureSet && savedReprojection && <button type="button" className={taskStyles.listButton} disabled={textureDisabled}
-        onClick={() => editTextureSet({ ...textureSet, reprojections: textureSet.reprojections!.filter(record => record !== savedReprojection) },
-          'Remove texture reprojection')}>Remove reprojected copy</button>}
-      {showTextureSet && surfaceTarget && primary?.inspector?.captureTextureBake && <ModelTextureBakeControls
-        key={bakeScope} scope={bakeScope} sources={modelBakeSources(inspectorData, primary, lookup, surfaceTarget)}
-        basis={inspectorData} lookup={lookup} tile={textureTile} resolution={textureTiles[textureTile]} disabled={textureDisabled}
-        onPreview={view => { setReprojection(undefined); setBakePreview(view) }}
-        capture={(source, mode) => primary.inspector!.captureTextureBake!(inspectorData, surfaceTarget, source, lookup, mode)} />}
-      {showTextureSet && MESH_BAKE_PORTS.filter(port => textureSet?.[MESH_BAKE_FIELDS[port]]?.some(item => item.tile === textureTile)).map(port =>
-        <button key={port} type="button" className={taskStyles.listButton} disabled={textureDisabled} onClick={() => changeMeshBake(port, true)}>
-          Remove baked {port === 'aoMap' ? 'AO' : 'normal'}
-        </button>)}
-    </ModelTextureInspector>,
     material: () => <>
-      {textureAssignment && <ModelMaterialBaseColor key={textureAssignmentKey(textureAssignment)} assets={projectTextures}
+      {materialAssignmentsView()}
+      {materialEditor.followSlot && textureAssignment && <ModelMaterialBaseColor key={textureAssignmentKey(textureAssignment)} assets={projectTextures}
         imageId={textureSet && modelTextureInputImage(textureSet, 'map')} disabled={textureDisabled}
         source={textureSet?.baseColorFromGraph ? materialUvMaps?.map && materialTextureUsesLayerStack(materialUvMaps.map)
           ? 'Material Graph' : 'Available to link' : 'Assignment image'}
         onSource={asset => setAssignmentBaseColor(textureAssignment, asset)}
         onEdit={openTextureEditor} />}
-      <ModelMaterialNodeLibrary key={materialTarget?.keyRoot} target={materialTarget} disabled={stale} onAdd={addMaterialNode} />
+      <ModelMaterialNodes {...materialEditorProps} area="properties" />
     </>,
   }
   const menuBlocked = paintingTexture || stale || creationOwner !== undefined || draft.isTransactionActive()
@@ -1712,7 +1900,8 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
         apply: projection.apply, cancel: projection.cancel } : undefined}
       pinPreview={projection.live.state ? { apply: projection.apply } : undefined}
       live={uvDisabled ? undefined : projection.live} brush={uvDisabled ? undefined : projection.brush} pack={projection.pack.result} qualityColors={qualityColors} display={uvAtlasDisplay}
-      textureActions={projectionScope ? uvTextureActions : undefined} viewTile={uvViewTile} onViewTile={setUvViewTile}
+      texture={{ asset: atlasTexture, visible: uvTextureVisible, toggle: () => setUvTextureVisible(show => !show) }}
+      viewTile={uvAtlasTile} onViewTile={setUvViewTile}
       activeQuad={projection.quadFlow.visible ? projection.quadFlow.activeFace : undefined}
       onSelect={uvTopology && !uvDisabled && !projection.data ? (ids, mode) => {
         uvSelection.select('atlas', ids, mode)
@@ -1720,7 +1909,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
       } : undefined}
       onPoint={id => uvChannel && !projection.data && selectUvChannel(uvChannel.id, id)} /> },
     { id: 'texture-image', title: 'Texture Preview', render: () => <ModelTexturePreviewDock tile={textureTile} tiles={textureTileIds}
-      onTile={tile => { setTexturePreviewTile(tile); setTextureDisplay('set') }}>
+      onTile={tile => { setUvViewTile(tile); setTextureDisplay('set') }}>
       {activeReprojection
         ? <ModelTextureReprojectionPreview view={activeReprojection} onApply={applyReprojection} onCancel={() => setReprojection(undefined)} />
         : activeBakePreview
@@ -1735,37 +1924,12 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
         : <ModelTexturePreview resource={selectedResource} index={selectedTexture} linked={linkedPreview} />}
     </ModelTexturePreviewDock> },
     { id: 'materials', title: 'Material Slots', render: () => <div className={styles.modelPanelScroll}>
-      <ModelMaterialSlots target={activeObject} slots={materialSlots} active={activeSlot?.id} users={materialUsers}
+      <ModelMaterialSlots target={activeObject} slots={materialSlots} active={activeSlot?.id}
         uv={materialUvFields.length && selectedNode && selections.length === 1 ? { fields: materialUvFields, channels: materialUvChannels,
           disabled: stale || instance?.frozen || instance?.nodes[selectedNode.id]?.frozen, bind: updateMaterialUv } : undefined}
-        assignment={selectedPrimitive && activeSlot && selections.length === 1 ? {
-          name: activeSlot.name, disabled: stale || selectedPrimitive.frozen,
-          choices: [
-            ...(activeSlot.id === 'base' && selectedPrimitive.materialSlots?.base ? [{ id: 'base', name: 'Object surface' }] : []),
-            ...Object.entries(modelingMaterials ?? {}).filter(([id]) => id !== selectedPrimitive.materialSlots?.[activeSlot.id])
-              .map(([id, asset]) => ({ id, name: asset.name })),
-          ],
-          assign: id => assignPrimitiveMaterial({ slotId: activeSlot.id }, id === 'base' ? 'surface' : 'assign', id),
-          create: () => assignPrimitiveMaterial({ slotId: activeSlot.id }, 'new'),
-          makeUnique: () => assignPrimitiveMaterial({ slotId: activeSlot.id }, 'unique'),
-        } : instance && materialInventory && selectedNode && activeSlot && selections.length === 1
-          && materialInventory.materialSlots?.[selectedNode.id]?.some(slot => slot.id === activeSlot.id) ? {
-            name: activeSlot.name, disabled: stale || instance.frozen || instance.nodes[selectedNode.id]?.frozen,
-            choices: [...Object.keys(materialInventory.materials), ...Object.keys(instance.materialAssets ?? {})]
-              .filter(id => id !== activeMaterial).map(id => ({ id, name: modelMaterialName(materialInventory, id, instance) })),
-            assign: id => assignImportedMaterial('assign', id), create: () => assignImportedMaterial('new'), makeUnique: () => assignImportedMaterial('unique'),
-          } : undefined}
-        onSelect={setMaterialId} onPickUser={nodeId => {
-          setMaterialId(materialUsers?.find(user => user.id === nodeId)?.slotId)
-          select({ instanceId, nodeId })
-        }} />
+        onSelect={id => { materialEditor.follow(); setMaterialId(id) }} />
     </div> },
-    { id: 'material-graph', title: 'Material Graph', closable: false, render: () => <ModelMaterialNodes target={materialTarget} stack={materialStack}
-      drawTexture={selectedResource?.drawTexturePreview} cameraMemory={materialGraphCameras.current}
-      baseColorImageName={projectTextures.find(asset => asset.id === explicitModelBaseColorImage(textureSet))?.name}
-      onEditTexture={textureSet && !textureDisabled ? openTextureEditor : undefined}
-      active={materialNode?.target === materialTarget?.keyRoot ? materialNode?.node : undefined}
-      onSelect={selectMaterialNode} disabled={stale} onChange={updateMaterial} onAdd={addMaterialNode} /> },
+    { id: 'material-graph', title: 'Material Graph', closable: false, render: () => <ModelMaterialNodes {...materialEditorProps} focusPort={materialFocusPort} /> },
     { id: 'simulation-systems', title: 'Systems', render: () => <ModelSimulationPanel model={model} runtime={simulation} inventory={primary?.inventory} onChange={change} disabled={stale} surface="systems" /> },
     { id: 'simulation-graph', title: 'Particle Graph', render: () => <ModelSimulationPanel model={model} runtime={simulation} onChange={change} disabled={stale} surface="graph" /> },
     { id: 'skeleton', title: 'Skeleton', render: () => <div className={styles.modelPanelScroll}>
@@ -1789,7 +1953,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
           catch (failure) { model.setError(failure instanceof Error ? failure.message : String(failure)) }
           setRenameRequest(null)
         }} onCancelRename={() => setRenameRequest(null)}
-        onMaterial={() => { setEditSelection(null); setWorkspace('material') }} onToggleIsolation={toggleIsolation}
+        onMaterial={() => { materialEditor.follow(); setEditSelection(null); setWorkspace('material') }} onToggleIsolation={toggleIsolation}
         onChange={change} onRemove={remove} disabled={stale || creationOwner !== undefined} />
     </div> },
     { id: 'viewport', title: workspace === 'render' && renderScope ? 'Render View' : '3D Viewport', closable: false,
@@ -1822,7 +1986,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
         onExitEditMode={loopTool.draft ? loopTool.cancel : () => setEditSelection(null)}
         onOpenMeshContextMenu={openMeshContextMenu} onSelectAllComponents={selectAllComponents}
         modelingContext={modelingContext} modelingMenu={modelingMenu} duplicationRequest={activeDuplicationRequest}
-        onMaterial={() => openPanel('material', 'materials')} onRender={() => openPanel('render', 'properties')}
+        onMaterial={() => { materialEditor.follow(); openPanel('material', 'materials') }} onRender={() => openPanel('render', 'properties')}
         onOpenContextMenu={(target, x, y, anchor, actions) => openContextMenu(target, undefined, x, y, undefined, anchor, actions)}
         pane={pane} onPaneChange={onPaneChange} controls={controls} index={index} workspace={workspace} sourceDisabled={creationOwner !== undefined && creationOwner !== index || viewportSourceDisabled} uvPreview={modifierTool.data ?? importedUvMapPreview ?? polyTools.data ?? extrusion.data ?? projection.data} uvSelection={uvViewportSelection}
         emitterEditor={workspace === 'simulation' ? simulation : undefined} uvChecker={uvChecker}
@@ -1897,7 +2061,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
       {inMotion && <ModelAnimationTransport model={model} />}
       {workspace === 'simulation' && <ModelSimulationTransport model={model} runtime={simulation} />}
     </div> },
-    { id: 'properties', title: workspace === 'simulation' ? 'Inspector' : workspace === 'render' ? 'Properties' : workspace === 'material' ? 'Node Library' : 'Inspector', render: () => {
+    { id: 'properties', title: workspace === 'render' ? 'Properties' : workspace === 'material' ? 'Node Properties' : 'Inspector', render: () => {
       if (workspace === 'render') return <ModelAnimationKeyProvider value={keyActions}>
         <ModelRenderPanel data={data} resource={primary} lookup={lookup} onChange={change} disabled={stale}
           onLiveView={() => setRenderViewport('scene')}
@@ -1988,7 +2152,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
               {selectedPrimitive && !editSelection && !meshEditReason(selectedPrimitive, selections.length) && <button type="button" className={styles.workspaceTab}
                 disabled={previewActive} onClick={() => enterMeshEdit(selectedPrimitive, selections.length)}>Edit Mesh</button>}
               {selections.length === 1 && activeMaterial && <button type="button" className={styles.workspaceTab} disabled={previewActive}
-                onClick={() => setWorkspace('material')}>Edit material</button>}
+                onClick={() => { materialEditor.follow(); setWorkspace('material') }}>Edit material</button>}
             </div>
           </header> : <h2 className="mb-3 text-sm">{workspace === 'animation' && activeObject ? activeObject : modelWorkspaces.find(item => item.id === workspace)!.label}</h2>}
           {meshInspector ? <ModelMeshInspectorTabs value={propertiesTab} onChange={setPropertiesTab} editing={!!editSelection}
@@ -2012,6 +2176,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     setWorkspace(next)
     return true
   }
+  if (paintingTexture && onLinkedTextureChange) return null
   return <DetailWorkspaceShell desktop={desktop} session={session} main={main} draft={draft} dirty={model.dirty} draftError={model.error}
     clipMode nestedEditor={paintingTexture} onApplied={onApplied ? () => {
       const applied = content.model(draft.getCommittedScene())
@@ -2032,7 +2197,10 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
       const document = event.currentTarget.ownerDocument
       const source = (event.target as HTMLElement).ownerDocument
       if (source !== document) document.defaultView?.focus()
-      if (switchWorkspace(next.id)) setWorkspaceShortcut({ key: next.shortcut })
+      if (switchWorkspace(next.id)) {
+        if (next.shortcut === '3') openPanel('uv', 'properties')
+        setWorkspaceShortcut({ key: next.shortcut })
+      }
     }}
     focus={focused} onFocusChange={setFocused} onEscape={() => { if (loopTool.draft) { loopTool.cancel(); return true } if (modifierTool.active) { modifierTool.cancel(); return true } if (extrusion.active) { extrusion.cancel(); return true } if (polyTools.active) { polyTools.cancel(); return true } if (!editSelection) return false; setEditSelection(null); return true }} onClose={onClose}>
     {desktop && <ModelDesktopWorkspaceMenus open={openPanel} editMesh={() => {
@@ -2043,7 +2211,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     }} blocked={menuBlocked} objectArray={objectArray} meshDisabled={menuBlocked || !!meshEditReason(selectedPrimitive, selections.length)}
       addDisabled={menuBlocked || !!meshEditReason(selectedPrimitive, selections.length) || (selectedPrimitive?.modifierStack?.modifiers.length ?? 0) >= 32} />}
     <ModelWorkspaceNavigation workspace={workspace} simulationAvailable={simulationAvailable} onWorkspace={switchWorkspace} locked={paintingTexture}
-      uvwPanelId={uvwPanelId} shortcutRequest={workspaceShortcut} />
+      shortcutRequest={workspaceShortcut} />
     {workspace === 'modeling' && <ModelEditingToolbar onToolsHost={setToolsHost}
       selection={[selectEverything, clearSelection]} duplication={editSelection ? undefined : [clone, array, mirror]}
       components={editSelection ? editSections.filter(section => section.items.length > 0) : undefined}
@@ -2055,12 +2223,9 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
       if (next !== 'motion') { model.endCrossfade(); model.playback.handlePause() }
       setAnimationTask(next)
     }} />}
-    <div className={styles.modelWorkspaceSurface} role={uvwActive ? 'tabpanel' : undefined}
-      id={uvwActive ? uvwPanelId : undefined} aria-labelledby={uvwActive ? `${uvwPanelId}-${workspace}` : undefined}>
-      {uvTextureEditor ? <ModelLinkedTextureEditor {...uvTextureEditor} onClose={closeLinkedTextureView} />
-        : textureEditor ? <ModelTextureDocumentEditor options={textureEditor} onClose={closeLinkedTextureView} />
-        : <ModelPanelDock key={dockLayout} registry={registry} focused={focused} layout={dockLayout} desktop={desktop} panelRequest={activePanelRequest}
-        revealViewport={workspace === 'render' ? revealRenderViewport : undefined} />}
+    <div className={styles.modelWorkspaceSurface}>
+      {linkedTextureEditor ?? <ModelPanelDock key={dockLayout} registry={registry} focused={focused} layout={dockLayout} desktop={desktop}
+        panelRequest={activePanelRequest} revealViewport={workspace === 'render' ? revealRenderViewport : undefined} />}
     </div>
     {menu && <PanelOwnerDocument.Provider value={menu.anchor?.ownerDocument ?? null}>
     {menu.kind === 'mesh' && editSelection?.objectId === menu.objectId && meshCommandOptions && !stale && <ContextMenu

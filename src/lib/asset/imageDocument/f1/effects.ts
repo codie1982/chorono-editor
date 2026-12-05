@@ -44,7 +44,7 @@ export const IMAGE_EFFECTS = {
     label: 'Hue / Saturation / Lightness', family: 'color', space: 'display-srgb-v1', fields: {
       hue: { label: 'Hue', min: -180, max: 180, step: 1, default: 0, unit: '°' },
       saturation: { label: 'Saturation', min: -1, max: 1, step: 0.01, default: 0 },
-      lightness: { label: 'HSL Açıklık', min: -1, max: 1, step: 0.01, default: 0 },
+      lightness: { label: 'HSL Lightness', min: -1, max: 1, step: 0.01, default: 0 },
     },
   },
   levels: {

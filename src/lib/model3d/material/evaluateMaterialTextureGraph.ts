@@ -1,4 +1,4 @@
-import { MATERIAL_TEXTURE_PORTS, type MaterialCheckerSettings, type MaterialNoiseSettings, type MaterialGraph, type MaterialImageChannel, type MaterialNormalConvention, type MaterialPortRef, type MaterialTexturePortId, type MaterialUvTransform } from './materialGraph'
+import { MATERIAL_TEXTURE_PORTS, materialStackFallbackPort, type MaterialCheckerSettings, type MaterialNoiseSettings, type MaterialGraph, type MaterialImageChannel, type MaterialNormalConvention, type MaterialPortRef, type MaterialTexturePortId, type MaterialUvTransform } from './materialGraph'
 import type { evaluateMaterialGraph } from './evaluateMaterialGraph'
 import type { LinearMaterialRgba, MaterialImageOperation } from './materialImageBlend'
 
@@ -57,7 +57,8 @@ export function evaluateMaterialTextureGraph(graph?: MaterialGraph, uniform?: Re
     }
     if (node?.kind === 'layerStack') {
       const channel = MATERIAL_TEXTURE_PORTS.find(({ id }) => id === (port || 'map'))?.id
-      if (channel && (!availableStack || availableStack(channel))) return { layerStack: channel }
+      if (channel) return !availableStack || availableStack(channel)
+        ? { layerStack: channel } : result(links.get(`${id}.${materialStackFallbackPort(channel)}`))
     }
     if (node?.kind === 'checker')
       return { pattern: 'checker', uv, colorA: node.colorA, colorB: node.colorB, tilesU: node.tilesU, tilesV: node.tilesV }

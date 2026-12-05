@@ -2,10 +2,10 @@
 
 import { useRef, useState, type PointerEvent } from 'react'
 import { connectMaterialPorts, sameMaterialPort, type MaterialGraph, type MaterialGraphPoint, type MaterialPort, type MaterialPortRef } from '@/lib/model3d/material/materialGraph'
+import type { MaterialEndpoint as Endpoint } from './materialNodeCreation'
 import type { useMaterialGraphNavigation } from './useMaterialGraphNavigation'
 
 type Direction = 'in' | 'out'
-type Endpoint = { ref: MaterialPortRef; direction: Direction; type: MaterialPort['type'] }
 type Preview = { origin: Endpoint; point: MaterialGraphPoint; target?: Endpoint }
 
 export const materialSocketKey = (direction: Direction, { node, port }: MaterialPortRef) => `${direction}:${node}.${port}`
@@ -27,7 +27,8 @@ function connection(graph: MaterialGraph, first: Endpoint, second: Endpoint): Ma
  * The terminating gesture validates against the latest graph and publishes at
  * most one edit. Same-direction, incompatible and cyclic drops leave links intact. */
 export function useMaterialWireGesture(nav: ReturnType<typeof useMaterialGraphNavigation>, graph: MaterialGraph,
-  disabled: boolean | undefined, onChange: (next: MaterialGraph) => void, report: (message: string) => void) {
+  disabled: boolean | undefined, onChange: (next: MaterialGraph) => void, report: (message: string) => void,
+  onBlankDrop: (origin: Endpoint, clientX: number, clientY: number) => void) {
   const [picked, setPicked] = useState<Endpoint>()
   const [preview, setPreview] = useState<Preview>()
   const suppressClick = useRef(false)
@@ -78,6 +79,11 @@ export function useMaterialWireGesture(nav: ReturnType<typeof useMaterialGraphNa
       clear()
       const target = endpointAt(sample.clientX, sample.clientY)
       if (target) finish(origin, target)
+      else if (!latest.current.disabled && origin.direction === 'in') {
+        const hit = viewport.ownerDocument.elementFromPoint(sample.clientX, sample.clientY)
+        if (hit && viewport.contains(hit) && !hit.closest('article,[data-wire-hit],[data-graph-control]'))
+          onBlankDrop(origin, sample.clientX, sample.clientY)
+      }
     }, () => {
       suppressClick.current = true
       clear()
@@ -93,5 +99,5 @@ export function useMaterialWireGesture(nav: ReturnType<typeof useMaterialGraphNa
     else setPicked(picked && sameMaterialPort(picked.ref, endpoint.ref) ? undefined : endpoint)
   }
 
-  return { picked, preview, clear, start, choose }
+  return { picked, preview, clear, start, choose, pick: setPicked }
 }

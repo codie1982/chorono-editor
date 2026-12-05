@@ -1,40 +1,66 @@
 'use client'
 
-import { useId, useState } from 'react'
+import { useEffect, useId, useRef } from 'react'
 import type { ModelUvChannel } from '@/lib/model3d/uv/modelUvChannels'
+import type { MaterialTexturePortId } from '@/lib/model3d/material/materialGraph'
+import { MODEL_TEXTURE_INPUTS } from '@/lib/model3d/material/materialTextureInputs'
 import { BASE_UV_TILE } from '@/lib/model3d/uv/uvTiles'
 import { ModelUvAtlasTextures, type UvTextureActions } from './ModelUvAtlasTextures'
 import styles from '../ModelTaskWorkspace.module.css'
 
-/** Expose the active mesh's UV image links from Texture Edit. The same
- * link controls in UV Layout and here publish through the 3D scene draft. */
-export function ModelUvLinkedTextures({ channel, channels, actions, viewTile, onViewTile, onChannel }: {
+export type UvTextureDestination = MaterialTexturePortId | 'reference'
+
+/** Show the chosen tile's atlas references and material inputs together.
+ * The selected destination affects new links, and leaves existing links visible. */
+export function ModelUvLinkedTextures({ channel, actions, tile, onTile, assignment, slots, onSlot, destination, onDestination,
+  canAssign, showTexture, onShowTexture, focusRequest, onOpenPreview }: {
   channel: ModelUvChannel
-  channels: readonly ModelUvChannel[]
   actions: UvTextureActions
-  viewTile: number
-  onViewTile(tile: number): void
-  onChannel(id: string): void
+  tile: number
+  onTile(tile: number): void
+  assignment?: string
+  slots: readonly { id: string; name: string }[]
+  onSlot(id: string): void
+  destination: UvTextureDestination
+  onDestination(next: UvTextureDestination): void
+  canAssign: boolean
+  showTexture: boolean
+  onShowTexture(show: boolean): void
+  focusRequest?: object
+  onOpenPreview(): void
 }) {
-  const id = useId()
-  const [activeId, setActiveId] = useState<string>()
-  const images = channel.textures ?? []
-  const tiles = Array.from(new Set([BASE_UV_TILE, ...images.map(image => image.tile),
+  const id = useId(), heading = useRef<HTMLHeadingElement>(null)
+  const links = channel.textures ?? []
+  const tiles = Array.from(new Set([BASE_UV_TILE, ...links.map(image => image.tile),
     ...Object.keys(channel.packing?.tiles ?? {}).map(Number)])).sort((a, b) => a - b)
-  const tile = tiles.includes(viewTile) ? viewTile : BASE_UV_TILE
-  return <div className={styles.section}>
-    <h3>UV-linked textures</h3>
-    <label className={styles.field}>Atlas UV channel
-      <select value={channel.id} onChange={event => onChannel(event.target.value)}>
-        {channels.map(channel => <option key={channel.id} value={channel.id}>{channel.name}</option>)}
-      </select>
-    </label>
-    <label className={styles.field}>Atlas tile
-      <select value={tile} onChange={event => onViewTile(Number(event.target.value))}>
+  useEffect(() => { if (focusRequest && heading.current?.getClientRects().length) heading.current.focus() }, [focusRequest])
+  return <section className={styles.section} aria-label="Textures">
+    <h3 ref={heading} tabIndex={-1}>Textures</h3>
+    {tiles.length > 1 && <label className={styles.field}>Atlas tile
+      <select value={tile} onChange={event => onTile(Number(event.target.value))}>
         {tiles.map(id => <option key={id} value={id}>{id}</option>)}
       </select>
+    </label>}
+    <label className={styles.field}>Material slot
+      <select value={assignment ?? ''} disabled={!slots.length || actions.disabled} onChange={event => onSlot(event.target.value)}>
+        {!slots.length && <option value="">No material slot</option>}
+        {slots.map(slot => <option key={slot.id} value={slot.id}>{slot.name}</option>)}
+      </select>
     </label>
-    <ModelUvAtlasTextures key={tile} id={id} tile={tile} links={images.filter(image => image.tile === tile)}
-      activeId={activeId} actions={actions} onSelect={setActiveId} />
-  </div>
+    <label className={styles.field}>Add texture to
+      <select value={destination} disabled={actions.disabled} onChange={event => onDestination(event.target.value as UvTextureDestination)}>
+        {MODEL_TEXTURE_INPUTS.map(([port, name, space]) =>
+          <option key={port} value={port} disabled={!canAssign}>{name} · {space === 'srgb' ? 'sRGB' : 'Linear'}</option>)}
+        <option value="reference">Atlas Reference</option>
+      </select>
+    </label>
+    {!canAssign && <p className={styles.muted}>{tile !== BASE_UV_TILE
+      ? 'Material input images use tile 1001. You can add an Atlas Reference on this tile.'
+      : 'To add a material input, select a slot using this UV channel.'}</p>}
+    <label className={styles.field}><input type="checkbox" checked={showTexture}
+      onChange={event => onShowTexture(event.target.checked)} /> Show texture in UV Layout</label>
+    <ModelUvAtlasTextures key={`${actions.scope}:${tile}:${assignment}:${destination}`} id={id} tile={tile}
+      links={links.filter(link => link.tile === tile)} actions={actions} />
+    <button type="button" className={styles.listButton} onClick={onOpenPreview}>Open Texture Preview</button>
+  </section>
 }

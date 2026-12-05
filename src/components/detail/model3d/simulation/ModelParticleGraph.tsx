@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
+import { layoutDirectedGraph } from '@/lib/core/graph/layoutDirectedGraph'
 import { useGraphNavigation, type GraphCamera, type GraphPoint } from '@/components/graph/useGraphNavigation'
 import { WelcomeIcon } from '@/components/welcome/WelcomeIcon'
 import { particleNodeDefinition, sameParticlePortType, type ParticleGraphLink, type ParticleNodeKind, type ParticlePort } from '@/lib/particles/graph'
@@ -47,8 +48,17 @@ export function ModelParticleGraph({ source, edit, emitterBindings, selected, se
   const position = (id: string) => draft[id] ?? source.asset.positions[id] ?? { x: Math.max(0, nodes.findIndex(node => node.id === id)) * 300, y: 40 }
   const cards = nodes.map(node => {
     const { inputs, outputs } = definitions.get(node.id)!
-    return { ...position(node.id), width: cardWidth, height: headerHeight + Math.max(inputs.length, outputs.length) * rowHeight }
+    return { id: node.id, ...position(node.id), width: cardWidth, height: headerHeight + Math.max(inputs.length, outputs.length) * rowHeight }
   })
+  /** Lay out typed nodes in one move through the owning emitter transaction. */
+  const autoLayout = () => {
+    const positions = layoutDirectedGraph(cards, links.map(link => ({
+      from: link.from.node, to: link.to.node,
+      fromOrder: definitions.get(link.from.node)?.outputs.findIndex(port => port.id === link.from.port),
+      toOrder: definitions.get(link.to.node)?.inputs.findIndex(port => port.id === link.to.port),
+    })))
+    if (run({ kind: 'move', positions })) nav.fit(cards.map(card => ({ ...card, ...positions[card.id] })))
+  }
   const output = wire && definitions.get(wire.node)?.outputs.find(port => port.id === wire.port)
   const pending = output ? wire : undefined
   const current = useRef({ edit, disabled })
@@ -204,6 +214,7 @@ export function ModelParticleGraph({ source, edit, emitterBindings, selected, se
     <ModelParticleGraphToolbar menu={menu} nodeCount={nodes.length} disabled={disabled}
       open={openFromToolbar} close={closeMenu} add={add} zoom={Math.round(nav.camera.zoom * 100)}
       actions={[
+        { icon: 'grid', label: 'Auto Layout', hint: 'Arrange connected nodes and stack unconnected nodes at the right.', disabled: disabled || !nodes.length, onClick: autoLayout },
         { icon: 'fit', label: 'Fit Graph', hint: 'Fit the full graph in the visible canvas.', onClick: () => nav.fit(cards) },
         { icon: 'copy', label: 'Copy Nodes', hint: 'Copy the selection, including connections between selected nodes.', disabled: disabled || !selected.length, onClick: copy },
         { icon: 'file', label: 'Paste Nodes', hint: 'Paste copied nodes into this graph.', disabled: disabled || !canPaste, onClick: paste },

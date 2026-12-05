@@ -7,7 +7,7 @@ import type { LayerImageActionHandlers } from '@/components/paint/LayerImageActi
 import { TextureWorkspace } from '@/components/imageEditor/TextureWorkspace'
 import type { Asset as TextureSourceAsset } from '@/lib/types'
 import { emptyModelSceneDocument } from '@/lib/model3d/source/emptyModelScene'
-import { useState, useCallback, useMemo, useRef, useEffect, useSyncExternalStore } from 'react'
+import { useState, useCallback, useMemo, useRef, useEffect, useSyncExternalStore, type ReactElement } from 'react'
 import { activateAddLayerItem } from '@/components/layers/add/activateAddLayerItem'
 import { hasItemDetailEntry } from '@/lib/editor/detail'
 import { useSelectionTimelineReveal } from '@/components/layerHierarchy/useSelectionTimelineReveal'
@@ -269,7 +269,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   useEffect(() => ensureInteractionTracePersistence(), [])
   // Recovery mounts this workspace in the renderer, after the desktop preload.
   const desktop = isDesktopEditor()
-  const [desktopMode, setDesktopMode] = useState<DesktopMode>('2d')
+  const [selectedDesktopMode, setDesktopMode] = useState<DesktopMode>('2d')
   const [showViewportGallery, setShowViewportGallery] = useState(false)
   const [graphicsViewportLayout, setGraphicsViewportLayout] = useState<ViewportGalleryLayout>('mosaic')
   const [showHelperDocs, setShowHelperDocs] = useState(false)
@@ -301,14 +301,32 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   const [sceneNameDialog, setSceneNameDialog] = useState<{ id?: string; name: string; document: AbortSignal }>()
   const [saveProjectCopy, setSaveProjectCopy] = useState(false)
   const desktopModeRef = useRef<DesktopMode>('2d')
-  const editing2d = desktopMode === '2d'
-  const graphicsOpen = editing2d && !showViewportGallery
   const previews = useViewportPreviews()
 
   // ── Central scene state with history + transactions ──────────────────────
   const [initialScene] = useState(() => session.scene ?? createChoronoDemo())
   const sessionIdentity = useSessionIdentity()!
   const editor = useEditorState(initialScene, session.history)
+  const detail = useItemDetail(editor)
+  const detailId = detail.session?.id
+  const [linkedTexture, setLinkedTexture] = useState<{ detailId: string; editor: ReactElement }>()
+  const activeLinkedTexture = linkedTexture && linkedTexture.detailId === detailId ? linkedTexture.editor : undefined
+  const desktopMode: DesktopMode = activeLinkedTexture ? 'texture' : selectedDesktopMode
+  const editing2d = desktopMode === '2d'
+  const graphicsOpen = editing2d && !showViewportGallery
+  /** Route the captured texture draft through Texture Edit while its source
+   * session stays mounted. Ignore a returning painter from a retired detail. */
+  const changeLinkedTexture = useCallback((imageEditor?: ReactElement) => {
+    if (!detailId) return
+    if (imageEditor) desktopModeRef.current = 'texture'
+    setLinkedTexture(current => imageEditor ? { detailId, editor: imageEditor }
+      : current?.detailId === detailId ? undefined : current)
+  }, [detailId])
+  useEffect(() => {
+    desktopModeRef.current = desktopMode
+    if (linkedTexture && linkedTexture.detailId !== detailId)
+      setLinkedTexture(current => current === linkedTexture ? undefined : current)
+  }, [desktopMode, linkedTexture, detailId])
   const [textureEditing, setTextureEditing] = useState(false)
   const [textureWorkspace, setTextureWorkspace] = useState<{ asset?: TextureSourceAsset; layerTarget?: LayerTextureTarget; meshTexture?: { layerId: string; expectedAssetId: string }; surfaceMask?: { id: string; timeMs: number }; document: AbortSignal } | null>(null)
   const physicsBake = usePhysicsBakeController(editor)
@@ -563,7 +581,6 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
     restore: { document: layerFocusDocument, timeMs: project2DPlayhead(editor.committedHistory).timeMs },
   })
 
-  const detail = useItemDetail(editor)
   const detailHeaderRef = useInactiveDetailSurface<HTMLElement>(!!detail.session)
   const hideMainDock = !!detail.session || !graphicsOpen
   const panelWindows = useDockPanelWindows('graphics', desktop && !hideMainDock && displayAvailable)
@@ -2211,7 +2228,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
         name={detail.session?.layer.name ?? scene.composition.id} onChange={changeDesktopWorkspace}
         project={projects.project?.name} projectDirty={projects.dirty} onShowProject={revealProjectTree} onShowViewports={graphicsOpen && !detail.session ? showGraphicsGallery : undefined}
         status={<LocalRecoveryStatus status={recovery} sessionId={sessionIdentity.id} history={editor.committedHistory} budget={editor.historyBudget} />}
-        menu={{ file: fileMenuProps, detailOpen: !!detail.session || textureEditing, modelDetail: !!detail.session?.animation, compositionOpen: graphicsOpen,
+        menu={{ file: fileMenuProps, detailOpen: !!detail.session || textureEditing, modelDetail: !!detail.session?.animation && !activeLinkedTexture, compositionOpen: graphicsOpen,
           importItems: desktopMode === '3d' && !editing2d
             ? [editorMenuAction('3D Model or Scene…', () => void importDesktopScene(), projectSceneCommandsBlocked || modelTransferBusy)] : [],
           viewportLabel: editing2d ? '2D Graphics' : '3D Modeling',
@@ -2269,7 +2286,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
         }} />}
 
       {/* ── Toolbar ────────────────────────────────────────────────── */}
-      {detail.session?.animation ? <ModelDetailHeaderHost desktop={desktop} name={detail.session.layer.name} fileMenu={desktop ? undefined : <FileMenu {...fileMenuProps} detailEditing />} /> : graphicsOpen && <header ref={detailHeaderRef} aria-hidden={detail.session ? true : undefined} data-panel="canvas" className={`flex min-w-0 flex-nowrap items-center gap-2 px-3 py-2 border-b shrink-0 ${desktop ? 'desktop-surface desktop-composition-toolbar' : 'border-gray-700 bg-gray-900'}`} data-testid="editor-toolbar">
+      {detail.session?.animation && !activeLinkedTexture ? <ModelDetailHeaderHost desktop={desktop} name={detail.session.layer.name} fileMenu={desktop ? undefined : <FileMenu {...fileMenuProps} detailEditing />} /> : graphicsOpen && <header ref={detailHeaderRef} aria-hidden={detail.session ? true : undefined} data-panel="canvas" className={`flex min-w-0 flex-nowrap items-center gap-2 px-3 py-2 border-b shrink-0 ${desktop ? 'desktop-surface desktop-composition-toolbar' : 'border-gray-700 bg-gray-900'}`} data-testid="editor-toolbar">
         {!desktop && <FileMenu {...fileMenuProps} />}
         {!desktop && <button type="button" disabled={editor.isTransactionActive()||!!detail.session||isPlaying} className="px-3 py-1.5 text-xs rounded border border-gray-600 bg-gray-800 text-sky-200" onClick={() => setTextureWorkspace({ document: editor.getDocumentSignal() })}>Texture View</button>}
 
@@ -3102,16 +3119,18 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
                 boxedModels: scene.layers.filter(layer => layer.type === 'model3d'), importing: importActiveCount > 0,
                 onImport: importDesktopModel, onOpenBoxed: openItemDetail,
               }} />}
-          {desktopMode === 'texture' && <TextureWorkspace key={activeTexture?.surfaceMask?.id ?? activeTexture?.layerTarget?.id ?? activeTexture?.asset?.id ?? 'texture'} editor={editor} embedded onEditingChange={setTextureEditing}
+          {desktopMode === 'texture' && <TextureWorkspace key={activeLinkedTexture ? `linked-texture:${detailId}` : activeTexture?.surfaceMask?.id ?? activeTexture?.layerTarget?.id ?? activeTexture?.asset?.id ?? 'texture'} editor={editor} embedded onEditingChange={setTextureEditing}
+            linkedEditor={activeLinkedTexture}
             initialAsset={activeTexture?.asset} layerTarget={activeTexture?.layerTarget} surfaceMask={activeTexture?.surfaceMask} meshTexture={activeTexture?.meshTexture} onClose={() => changeDesktopWorkspace('graphics')}
             onDocumentClose={() => activeTexture?.layerTarget ? changeDesktopWorkspace('graphics', false, true) : setTextureWorkspace(null)} />}
           {desktopMode === 'game' && <DesktopGameWorkspace scene={editor.committedScene} assets={assetCache} />}
-          {desktop && showProjectDrawer && <div className="desktop-project-drawer desktop-surface">
+          {desktop && showProjectDrawer && !activeLinkedTexture && <div className="desktop-project-drawer desktop-surface">
             {renderDesktopProjectTree(() => setShowProjectDrawer(false))}
           </div>}
           {desktop && <DesktopHelperDocs open={showHelperDocs} onClose={() => setShowHelperDocs(false)} />}
           {detail.session && <ItemDetailWorkspace key={detail.session.id} session={detail.session} editor={editor}
             timeMs={detailTimeMs} onClose={detail.close} desktop={desktop} projectKey={projects.project?.key}
+            onLinkedTextureChange={desktop ? changeLinkedTexture : undefined}
             onApplied={desktop && detail.session.projectModel
               ? image => previews.remember('3d', detail.session!.layer.id, image) : undefined} />}
         </div>

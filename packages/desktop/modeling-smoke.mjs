@@ -5,11 +5,11 @@ import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { _electron as electron } from 'playwright'
 import { expect } from 'playwright/test'
-import { chooseCommand, saveProject, saveModelGlb, smokePort } from './smoke.mjs'
+import { chooseCommand, createNamedScene, exerciseSceneCameraLights, finishNumericPrimitive, saveProject, saveModelGlb, smokePort } from './smoke.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const directory = resolve(process.env.CHORONO_DESKTOP_OUTPUT_ROOT ?? join(root, 'build/desktop'))
-const fixture = resolve(process.argv[2] ?? join(root, 'test-results/modeling/modeling.chorono.json'))
+const fixture = resolve(process.argv.slice(2).find(arg => !arg.startsWith('--')) ?? join(root, 'test-results/modeling/modeling.chorono.json'))
 const executablePath = join(directory, 'mac-arm64/Chorono Editor.app/Contents/MacOS/Chorono Editor')
 const version = JSON.parse(await readFile(new URL('./package.json', import.meta.url), 'utf8')).version
 const cases = [
@@ -399,11 +399,17 @@ async function exerciseViewportQuickControls(page) {
   await page.keyboard.press('Escape')
   await host.press('Space')
   await quick.getByRole('menuitem', { name: 'Add object…', exact: true }).click()
-  const add = viewport.getByRole('region', { name: 'Add 3D object', exact: true })
+  const add = viewport.getByRole('dialog', { name: 'Add object…', exact: true })
+  await expect(add.getByRole('button', { name: 'Add sphere', exact: true })).toBeVisible()
+  await expect(viewport.getByRole('region', { name: 'Add 3D object', exact: true })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(quick.getByRole('menuitem', { name: 'Add object…' })).toBeFocused()
+  await quick.getByRole('menuitem', { name: 'Add object…', exact: true }).click()
   await add.getByRole('button', { name: 'Add camera', exact: true }).click()
   await add.getByRole('button', { name: 'perspective', exact: true }).click()
-  await host.press('c')
-  await cameras.getByRole('button', { name: 'Camera 1', exact: true }).click()
+  await host.press('Space')
+  await quick.getByRole('menuitem', { name: 'Scene cameras', exact: true }).click()
+  await viewport.getByRole('dialog', { name: 'Scene cameras', exact: true }).getByRole('button', { name: 'Camera 1', exact: true }).click()
   await expect(viewport.getByLabel('Current viewport view')).toHaveText('Camera 1')
   await preferences.click()
   await settings.getByRole('button', { name: 'Scene cameras · C', exact: true }).click()
@@ -788,6 +794,21 @@ async function modelingSmoke() {
     report.gpu = await application.evaluate(({ app }) => app.getGPUInfo('basic'))
     await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1440, 1000))
     await page.getByRole('button', { name: 'Open editor', exact: true }).click()
+    if (process.argv.includes('--quick-controls')) {
+      await page.getByRole('navigation', { name: 'Editor mode' }).getByRole('button', { name: '3D Modeling', exact: true }).click()
+      await createNamedScene(page, 'Quick controls acceptance')
+      const viewport = page.getByRole('region', { name: '3D viewport 1', exact: true })
+      await viewport.getByRole('button', { name: 'Add 3D object', exact: true }).click()
+      await page.getByRole('button', { name: /^Add Box/ }).click()
+      await finishNumericPrimitive(page)
+      await exerciseViewportQuickControls(page)
+      await viewport.getByRole('button', { name: 'Add 3D object', exact: true }).click()
+      await page.getByRole('button', { name: 'Add camera', exact: true }).click()
+      await page.getByRole('button', { name: /^perspective$/i }).click()
+      await exerciseSceneCameraLights(page, viewport, process.argv.includes('--screenshot'))
+      console.log('Packaged quick menu and camera body/aim drag, inspector and undo verified.')
+      return
+    }
     const fixtureSource = JSON.parse(await readFile(fixture, 'utf8'))
     const ringFixture = structuredClone(fixtureSource.projectModelScenes.find(scene => scene.name === 'Acceptance Mirror'))
     ringFixture.id = 'acceptance_edge_ring'

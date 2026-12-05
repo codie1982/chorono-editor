@@ -1,6 +1,7 @@
 'use client'
 
 import { useRef, useState } from 'react'
+import { layoutDirectedGraph } from '@/lib/core/graph/layoutDirectedGraph'
 import { useGraphNavigation, type GraphCamera } from '@/components/graph/useGraphNavigation'
 import { PARTICLE_NODE_KINDS, particleNodeDefinition } from '@/lib/particles/graph/ParticleNodeCatalog'
 import type { ParticleGraphLink, ParticleGraphNode, ParticleNodeKind } from '@/lib/particles/graph'
@@ -27,7 +28,18 @@ export function ParticleGraphEditor({ source, edit, selected, select, fill = fal
   const [draft, setDraft] = useState<Record<string, { x: number; y: number }>>({})
   const { nodes, links } = source.asset.topology
   const position = (id: string) => draft[id] ?? source.asset.positions[id] ?? { x: Math.max(0, source.asset.topology.nodes.findIndex(node => node.id === id)) * 300, y: 40 }
-  const cards = nodes.map(node => ({ ...position(node.id), width: 260, height: 52 + Math.max(particleNodeDefinition(node)?.inputs.length ?? 0, particleNodeDefinition(node)?.outputs.length ?? 0) * 44 }))
+  const cards = nodes.map(node => ({ id: node.id, ...position(node.id), width: 260, height: 52 + Math.max(particleNodeDefinition(node)?.inputs.length ?? 0, particleNodeDefinition(node)?.outputs.length ?? 0) * 44 }))
+  /** Persist the complete arrangement as one editor undo step. */
+  const autoLayout = () => {
+    const definitions = new Map(nodes.map(node => [node.id, particleNodeDefinition(node)]))
+    const positions = layoutDirectedGraph(cards, links.map(link => ({
+      from: link.from.node, to: link.to.node,
+      fromOrder: definitions.get(link.from.node)?.outputs.findIndex(port => port.id === link.from.port),
+      toOrder: definitions.get(link.to.node)?.inputs.findIndex(port => port.id === link.to.port),
+    })))
+    edit({ kind: 'move', positions })
+    navigation.fit(cards.map(card => ({ ...card, ...positions[card.id] })))
+  }
   const duplicate = () => {
     const idMap = Object.fromEntries(selected.map(id => [id, crypto.randomUUID()]))
     edit({ kind: 'copy', ids: selected, idMap }); select(Object.values(idMap))
@@ -49,6 +61,7 @@ export function ParticleGraphEditor({ source, edit, selected, select, fill = fal
       <select aria-label="Node to add" className={action} value={kind} onChange={event => setKind(event.target.value as ParticleNodeKind)}>{PARTICLE_NODE_KINDS.filter(candidate => candidate === kind || JSON.stringify({ kind: candidate, ...particleNodeDefinition({ id: 'search', kind: candidate }) }).toLowerCase().includes(search.toLowerCase())).map(kind => <option key={kind}>{kind}</option>)}</select>
       <button className={action} onClick={() => { const id = crypto.randomUUID(); edit({ kind: 'add', node: { id, kind }, position: { x: (40 - navigation.camera.x) / navigation.camera.zoom, y: (40 - navigation.camera.y) / navigation.camera.zoom } }); select([id]) }}>Add node</button>
       <button className={action} onClick={() => navigation.fit(cards)}>Fit</button>
+      <button className={action} disabled={!nodes.length} onClick={autoLayout}>Auto Layout</button>
       <button className={action} disabled={!selected.length} onClick={copy}>Copy</button>
       <button className={action} disabled={!canPaste} onClick={paste}>Paste</button>
       <button className={action} disabled={!selected.length} onClick={duplicate}>Duplicate</button>

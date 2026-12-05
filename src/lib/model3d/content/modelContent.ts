@@ -86,7 +86,8 @@ function assertMaterialBindingSource(instance: ModelContentInstance): void {
   const { materials, materialAssets, materialBindings } = instance
   for (const [id, asset] of Object.entries(materialAssets ?? {}))
     if (!authoredMaterialId.test(id) || !materials[id] || !asset || typeof asset.name !== 'string' || !asset.name.trim() || asset.name.length > 120
-      || asset.sourceId !== undefined && !importedMaterialId.test(asset.sourceId)) throw new Error('Invalid authored 3D material.')
+      || asset.sourceId !== undefined && !importedMaterialId.test(asset.sourceId)
+      || asset.copiedFrom !== undefined && (typeof asset.copiedFrom !== 'string' || asset.copiedFrom.length > 200)) throw new Error('Invalid authored 3D material.')
   for (const [nodeId, slots] of Object.entries(materialBindings ?? {})) {
     if (!/^n\d+$/.test(nodeId) || !instance.nodes[nodeId] || !slots || typeof slots !== 'object' || Array.isArray(slots))
       throw new Error('Invalid 3D material owner.')

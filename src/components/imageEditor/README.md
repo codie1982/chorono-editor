@@ -4,7 +4,7 @@ In the desktop header, **Texture Edit** opens the texture library. It lists edit
 image documents saved in the current project and image or sprite-sheet
 sources. Select a card to edit it. Double-click an image or sprite-sheet
 asset in Assets, or press Enter on a linked texture asset in Project, to
-open the same detail directly. **Kütüphaneye dön** in the detail command strip returns
+open the same detail directly. **Back to library** in the detail command strip returns
 to the list.
 
 Use **New texture / sprite** to start a blank document, **Open source
@@ -30,7 +30,7 @@ document history owner.
 
 The desktop shell owns the product brand. In its Texture workspace, the
 embedded editor places document commands, activity views and output actions in
-one toolbar. The **Belge** menu includes source and history actions. The shell
+one toolbar. The **Document** menu includes source and history actions. The shell
 retains workspace navigation, project status and Help while the draft is open.
 
 An editable 2D layer opens its assigned static image directly on viewport

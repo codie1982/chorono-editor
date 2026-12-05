@@ -1,4 +1,6 @@
 'use client'
+import { makeBatchCmd } from '@/lib/editor/commands-batch'
+import { layoutDirectedGraph } from '@/lib/core/graph/layoutDirectedGraph'
 import { CalculationNumberInput } from '@/components/inputs/CalculationNumberInput'
 import { DocumentationHelp } from '@/components/help/DocumentationHelp'
 // ── StateMachinePanel (BL-09 Sprint 3) ───────────────────────────────────────
@@ -214,6 +216,17 @@ function Editor({
     editor.dispatchCommand(makeAddSMStateCmd(sm.id, newSMState(tl.id, `state ${states.length + 1}`)))
   }
 
+  /** Convert the common top-left card layout to stored state centres. */
+  const autoLayout = () => {
+    const positions = layoutDirectedGraph(states.map(state => ({ id: state.id, width: NODE_W, height: NODE_H + 36 })), sm.transitions)
+    const commands = states.flatMap(state => {
+      const position = positions[state.id]
+      const x = position.x + NODE_W / 2, y = position.y + NODE_H / 2 + 36
+      return x === state.x && y === state.y ? [] : [makeUpdateSMStateCmd(sm.id, state.id, { x, y })]
+    })
+    if (commands.length) editor.dispatchCommand(makeBatchCmd('Auto Layout State Machine', commands))
+  }
+
   // Live runtime introspection for test mode.
   const rt = runtime.smRuntimes.get(sm.id)
   const activeStateId = testMode ? rt?.currentStateId : undefined
@@ -227,6 +240,7 @@ function Editor({
       {/* Graph toolbar */}
       <div className="flex items-center gap-1.5 px-3 py-1 border-b border-gray-800 shrink-0">
         <button onClick={handleAddState} className="px-2 py-0.5 rounded bg-gray-700 hover:bg-gray-600">+ State</button>
+        <button type="button" disabled={!states.length} onClick={autoLayout} className="px-2 py-0.5 rounded bg-gray-700 hover:bg-gray-600">Auto Layout</button>
         <span className="text-[10px] text-gray-600">drag ◦ handle → connect</span>
         <label className="ml-auto flex items-center gap-1 cursor-pointer select-none">
           <input type="checkbox" checked={testMode} onChange={(e) => setTestMode(e.target.checked)} />

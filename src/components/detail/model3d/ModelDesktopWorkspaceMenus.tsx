@@ -51,7 +51,7 @@ export function ModelDesktopWorkspaceMenus({ open, editMesh, inspectModifiers, a
       { label: 'Scene Output', items: [route('Render Settings', 'render', 'properties'), route('Render View', 'render', 'viewport'),
         route('3D Export', 'export', 'properties')] },
       { label: 'Materials & Textures', items: [route('Material Editor', 'material', 'material-graph'),
-        route('Material Library', 'material', 'materials'), route('Texture Workspace', 'texture', 'texture-image')] },
+        route('Material Library', 'material', 'materials'), route('Texture Preview', 'uv', 'texture-image')] },
     ]} />
   </>
 }

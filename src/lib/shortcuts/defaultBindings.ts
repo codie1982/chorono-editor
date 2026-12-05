@@ -1,8 +1,11 @@
 import type { ShortcutDefinition } from './ShortcutDefinition'
 import { model3dShortcutDefinitions } from '../model3d/inspection/viewShortcuts'
 
+import { modelUvShortcutDefinitions } from '../model3d/uv/uvAtlasShortcuts'
+
 export const defaultBindings: ShortcutDefinition[] = [
   ...model3dShortcutDefinitions,
+  ...modelUvShortcutDefinitions,
   // ── Global ──────────────────────────────────────────────────────────────
   { id: 'global.undo',   label: 'Undo',   contexts: ['global'], binding: { type: 'keyboard', key: 'z', meta: true } },
   { id: 'global.redo',   label: 'Redo',   contexts: ['global'], binding: { type: 'keyboard', key: 'z', meta: true, shift: true } },

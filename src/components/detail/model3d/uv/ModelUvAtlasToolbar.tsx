@@ -39,27 +39,27 @@ export function ModelUvAtlasToolbar({ mode, onMode, tool, onTool, actions, live,
 }) {
   return <div role="toolbar" aria-label="UV Layout tools" className={styles.toolbar}>
     <div role="group" aria-label="UV selection modes" className={styles.group}>
-      {components.map(({ mode: value, label, icon, hint }) => <ModelUvAction key={value} label={label} icon={icon} hint={hint}
+      {components.map(({ mode: value, label, icon, hint }) => <ModelUvAction key={value} shortcut={value} label={label} icon={icon} hint={hint}
         aria-pressed={mode === value} disabled={disabled || !canSelect} onClick={() => onMode(value)} />)}
     </div>
     <div role="group" aria-label="UV transform tools" className={styles.group}>
-      {tools.map(({ id, label, icon, hint }) => <ModelUvAction key={id} label={label} icon={icon} hint={hint}
+      {tools.map(({ id, label, icon, hint }) => <ModelUvAction key={id} shortcut={id} label={label} icon={icon} hint={hint}
         aria-pressed={tool === id} disabled={disabled || !canSelect || !mode} onClick={() => onTool(tool === id ? 'select' : id)} />)}
-      <ModelUvAction label="Clear UV selection" icon="clearSelection" hint="Deselect components in the linked UV views."
+      <ModelUvAction label="Clear UV selection" shortcut="clear" icon="clearSelection" hint="Deselect components in the linked UV views."
         disabled={disabled || !canClear} onClick={onClear} />
     </div>
     <div role="group" aria-label="UV pins and joins" className={styles.group}>
-      <ModelUvAction label="Pin selected UVs" icon="pin" hint="Pin selected vertices using the active constraint and weight."
+      <ModelUvAction label="Pin selected UVs" shortcut="pin" icon="pin" hint="Pin selected vertices using the active constraint and weight."
         disabled={disabled || !actions.canPin} onClick={() => actions.pin()} />
-      <ModelUvAction label="Unpin selected UVs" icon="unpin" hint="Remove pin constraints from selected vertices."
+      <ModelUvAction label="Unpin selected UVs" shortcut="unpin" icon="unpin" hint="Remove pin constraints from selected vertices."
         disabled={disabled || !actions.canUnpin} onClick={() => actions.pin(true)} />
-      <ModelUvAction label="Live Unwrap" icon="refresh" hint="Drag pin targets to unwrap their UV islands interactively."
+      <ModelUvAction label="Live Unwrap" shortcut="live" icon="refresh" hint="Drag pin targets to unwrap their UV islands interactively."
         aria-pressed={live} disabled={!actions.canToggleLive} onClick={onLive} />
-      <ModelUvAction label="Cut UV" icon="cut" hint="Split UVs along the selected two-sided edges."
+      <ModelUvAction label="Cut UV" shortcut="cut" icon="cut" hint="Split UVs along the selected two-sided edges."
         disabled={disabled || !actions.canCut} onClick={actions.cut} />
-      <ModelUvAction label="Preview Stitch" icon="link" hint="Align matching seams using the UV Join settings."
+      <ModelUvAction label="Preview Stitch" shortcut="stitch" icon="link" hint="Align matching seams using the UV Join settings."
         disabled={disabled || !actions.canStitch} onClick={actions.stitch} />
-      <ModelUvAction label="Preview Weld" icon="weld" hint="Join the selected matching UV vertices or seams."
+      <ModelUvAction label="Preview Weld" shortcut="weld" icon="weld" hint="Join the selected matching UV vertices or seams."
         disabled={disabled || !actions.canWeld} onClick={actions.weld} />
     </div>
   </div>

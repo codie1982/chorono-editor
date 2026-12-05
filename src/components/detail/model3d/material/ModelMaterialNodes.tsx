@@ -3,7 +3,7 @@
 import type { ModelMaterial } from '@/lib/model3d/content/types'
 import { evaluateMaterialGraph } from '@/lib/model3d/material/evaluateMaterialGraph'
 import { evaluateMaterialTextureGraph } from '@/lib/model3d/material/evaluateMaterialTextureGraph'
-import { DEFAULT_MATERIAL_GRAPH, MATERIAL_TEXTURE_PORTS, SURFACE_PORTS, type MaterialGraphNode } from '@/lib/model3d/material/materialGraph'
+import { DEFAULT_MATERIAL_GRAPH, MATERIAL_TEXTURE_PORTS, SURFACE_PORTS, type MaterialGraphNode, type MaterialTexturePortId } from '@/lib/model3d/material/materialGraph'
 import type { Model3DResource } from '@/lib/model3d/types'
 import { MODEL_TEXTURE_INPUTS } from '@/lib/model3d/material/materialTextureInputs'
 import { ModelTextureInput, type ModelTextureInputSpec } from '../texture/ModelTextureInput'
@@ -21,13 +21,15 @@ import styles from './ModelMaterialNodes.module.css'
 export type MaterialNodeSelection = { kind: 'base' | 'output' } | { kind: 'image'; slot: ModelTextureInputSpec[0] } | { kind: 'node'; id: string }
 
 /** Own the material editor's selected controls and publish one patch per graph or PBR edit. */
-export function ModelMaterialNodes({ target, active, onSelect, disabled, onChange, onAdd, drawTexture, stack, cameraMemory, baseColorImageName, onEditTexture }: {
+export function ModelMaterialNodes({ target, active, onSelect, disabled, onChange, onAdd, drawTexture, stack, cameraMemory, baseColorImageName, onEditTexture, area = 'graph', focusPort }: {
   target?: ModelMaterialTarget; active?: MaterialNodeSelection; onSelect(node?: MaterialNodeSelection): void
   disabled?: boolean; onChange(patch: Partial<ModelMaterial>): void; drawTexture?: Model3DResource['drawTexturePreview']
   cameraMemory: Map<string, MaterialGraphCamera>; onAdd: AddMaterialNode; stack?: ModelTextureStackBinding
   baseColorImageName?: string; onEditTexture?(): void
+  area?: 'graph' | 'properties'; focusPort?: MaterialTexturePortId
 }) {
-  if (!target) return <section aria-label="Material graph" className={styles.panel}><p className={styles.empty}>Select an editable PBR material in Material Slots.</p></section>
+  if (!target) return <section aria-label={area === 'graph' ? 'Material graph' : 'Material node settings'} className={area === 'graph' ? styles.panel : styles.settings}>
+    <p className={styles.empty}>Select an editable PBR material in Material Slots.</p></section>
   const graph = target.surface.graph ?? DEFAULT_MATERIAL_GRAPH
   const sample = evaluateMaterialGraph(target.surface)
   const textures = evaluateMaterialTextureGraph(graph, sample.input, port => modelTextureStackHasOutput(stack, port),
@@ -51,6 +53,30 @@ export function ModelMaterialNodes({ target, active, onSelect, disabled, onChang
       if (entry) onSelect({ kind: 'image', slot: entry.input[0] })
     } else onSelect({ kind: 'node', id })
   }
+  const showBase = active?.kind === 'base' && graph.links.some(link => link.from.node === 'base')
+  const showOutput = !showBase && !image && !selected
+
+  /** Update values without touching identity, type or the connected ports. */
+  const updateNode = (id: string, changes: Partial<MaterialGraphNode>) => onChange({ graph: {
+    ...graph, nodes: graph.nodes.map(node => node.id === id ? { ...node, ...changes } as MaterialGraphNode : node),
+  } })
+  const update = (changes: Partial<MaterialGraphNode>) => { if (selected) updateNode(selected.id, changes) }
+  /** Remove one authored node or legacy image binding and its saved placement. */
+  const remove = (id: string) => {
+    const positions = { ...graph.positions }
+    delete positions[id]
+    const binding = images.find(({ input }) => id === `image:${input[0]}`)
+    onChange({ ...(binding ? { [binding.input[0]]: -1 } : {}), graph: { ...graph, nodes: graph.nodes.filter(node => node.id !== id),
+      links: graph.links.filter(link => link.from.node !== id && link.to.node !== id), ...(graph.positions ? { positions } : {}) } })
+    if (selected?.id === id || binding && image?.input[0] === binding.input[0]) onSelect(undefined)
+  }
+  if (area === 'graph') return <section aria-label="Material graph" className={styles.panel}>
+    <header className={styles.bar} title={target.title}>{target.title}</header>
+    <MaterialGraphCanvas key={target.keyRoot} materialKey={target.keyRoot} cameraMemory={cameraMemory} graph={graph} sample={sample} textures={textures}
+      target={target} images={images} drawTexture={drawTexture} stack={stack} surface={target.surface}
+      selected={selected?.id ?? (image ? `image:${image.input[0]}` : showBase ? 'base' : 'output')} disabled={disabled} focusPort={focusPort}
+      onSelect={select} onChange={next => onChange({ graph: next })} onSurfaceChange={onChange} onNodeChange={updateNode} imageOptions={imageOptions} onAdd={onAdd} onRemove={remove} />
+  </section>
   const sources: MaterialParameterSources = {}
   for (const { from, to } of graph.links) {
     if (to.node !== 'output') continue
@@ -68,29 +94,7 @@ export function ModelMaterialNodes({ target, active, onSelect, disabled, onChang
   }
   if (baseColorImageName && !stack?.set.baseColorFromGraph)
     sources.map = { name: `${baseColorImageName}${stack ? ` · UV${stack.uvSet}` : ''}`, detail: 'Assignment image', open: onEditTexture }
-  const showBase = active?.kind === 'base' && graph.links.some(link => link.from.node === 'base')
-  const showOutput = !showBase && !image && !selected
-
-  /** Update values without touching identity, type or the connected ports. */
-  const update = (changes: Partial<MaterialGraphNode>) => onChange({ graph: {
-    ...graph, nodes: graph.nodes.map(node => node.id === selected?.id ? { ...node, ...changes } as MaterialGraphNode : node),
-  } })
-  /** Remove a node, its incident links and its saved placement in one edit. */
-  const remove = (id: string) => {
-    const positions = { ...graph.positions }
-    delete positions[id]
-    onChange({ graph: { ...graph, nodes: graph.nodes.filter(node => node.id !== id),
-      links: graph.links.filter(link => link.from.node !== id && link.to.node !== id),
-      ...(graph.positions ? { positions } : {}) } })
-    onSelect(undefined)
-  }
-  return <section aria-label="Material graph" className={styles.panel}>
-    <header className={styles.bar} title={target.title}>{target.title}</header>
-    <MaterialGraphCanvas key={target.keyRoot} materialKey={target.keyRoot} cameraMemory={cameraMemory} graph={graph} sample={sample} textures={textures}
-      hasBitmaps={!!target.textures?.names.some(Boolean)} images={images} drawTexture={drawTexture} stack={stack}
-      selected={selected?.id ?? (image ? `image:${image.input[0]}` : showBase ? 'base' : 'output')} disabled={disabled}
-      onSelect={select} onChange={next => onChange({ graph: next })} imageOptions={imageOptions} onAdd={onAdd} />
-    <aside aria-label="Material node settings" className={styles.settings}>
+  return <aside aria-label="Material node settings" className={styles.settings}>
       <fieldset disabled={disabled}>
         {(showOutput || showBase) && <>
           <ModelMaterialPanel title={showBase ? 'Base Material' : 'Material Output'} surface={target.surface}
@@ -100,9 +104,7 @@ export function ModelMaterialNodes({ target, active, onSelect, disabled, onChang
         {image && target.textures && <>
           <ModelTextureInput input={image.input} textures={target.textures} value={image.index}
             onChange={texture => onChange({ [image.input[0]]: texture })} />
-          <div className={styles.actions}><button type="button" onClick={() => {
-            onChange({ [image.input[0]]: -1 }); onSelect(undefined)
-          }}>Disconnect image</button></div>
+          <div className={styles.actions}><button type="button" onClick={() => remove(`image:${image.input[0]}`)}>Disconnect image</button></div>
         </>}
         {selected && <>
           <legend>{materialNodeTitle(selected, graph.nodes)}</legend>
@@ -127,6 +129,5 @@ export function ModelMaterialNodes({ target, active, onSelect, disabled, onChang
           <div className={styles.actions}><button type="button" onClick={() => remove(selected.id)}>Remove node</button></div>
         </>}
       </fieldset>
-    </aside>
-  </section>
+  </aside>
 }

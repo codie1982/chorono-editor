@@ -5,7 +5,7 @@ import { primitiveSurfaceDefaults, type PbrSurface } from '../../material/pbrSur
 import { primitiveFaceCount } from './meshSnapshot'
 import type { ModelModelingSource, PrimitiveGeometry, PrimitiveObject } from './primitiveSource'
 
-export interface PrimitiveMaterialAsset { name: string; surface: PbrSurface }
+export interface PrimitiveMaterialAsset { name: string; surface: PbrSurface; copiedFrom?: string }
 export const primitiveMaterialAssetId = /^pbr_[a-z0-9]{1,64}$/
 export const primitiveMaterialSlotId = /^(base|slot_[a-z0-9]{1,64})$/
 

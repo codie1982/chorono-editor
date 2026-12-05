@@ -25,14 +25,14 @@ export function ImageSnapControls({ snap, disabled }: { snap: SnapSettingsHook; 
   }
   return <>
     <label><input type="checkbox" checked={grid.visible} disabled={disabled}
-      onChange={event => snap.setGridVisible(event.target.checked)} />Izgara</label>
+      onChange={event => snap.setGridVisible(event.target.checked)} />Grid</label>
     <label><input type="checkbox" checked={targets.pixel} disabled={disabled}
-      onChange={event => snap.setTarget('pixel', event.target.checked)} />Piksele yapış</label>
+      onChange={event => snap.setTarget('pixel', event.target.checked)} />Snap to pixels</label>
     <div ref={popover} className={styles.gridMenu} onKeyDown={event => {
       if (!open || event.key !== 'Escape' || event.defaultPrevented) return
       event.preventDefault(); event.stopPropagation(); close()
     }}>
-      <button ref={trigger} type="button" aria-label="Izgara ayarları" title="Izgara ayarları"
+      <button ref={trigger} type="button" aria-label="Grid settings" title="Grid settings"
         aria-expanded={open && !disabled} disabled={disabled} onClick={() => setOpen(value => !value)}>⚙</button>
       {open && !disabled && <div className="absolute left-0 bottom-full z-50 mb-1 rounded border border-gray-700 bg-gray-900 shadow-xl">
         <ViewportGridSettings showGrid={grid.visible} onToggleGrid={() => snap.setGridVisible(!grid.visible)}

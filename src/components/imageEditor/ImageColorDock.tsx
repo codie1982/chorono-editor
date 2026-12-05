@@ -79,25 +79,25 @@ export function ImageColorDock({ color, onColor, tab, onTab, frame, width, heigh
     if (/^[0-9a-f]{6}$/i.test(text)) onColor(`#${text.toLowerCase()}`)
     setTextDraft(undefined)
   }
-  return <fieldset className={styles.colorDock} disabled={disabled} aria-label="Renk ve tuval gezgini">
-    <div className={styles.panelTabs} role="group" aria-label="Renk paneli görünümleri">
-      {([['color', 'Renk'], ['palette', 'Palet'], ['navigator', 'Gezgin']] as const).map(([value, label]) =>
+  return <fieldset className={styles.colorDock} disabled={disabled} aria-label="Color and canvas navigator">
+    <div className={styles.panelTabs} role="group" aria-label="Color views">
+      {([['color', 'Color'], ['palette', 'Palette'], ['navigator', 'Navigator']] as const).map(([value, label]) =>
         <button type="button" key={value} aria-pressed={tab === value} onClick={() => onTab(value)}>{label}</button>)}
     </div>
     {tab === 'color' && <div className={styles.colorBody}>
       <div className={styles.colorArea}>
-        <button type="button" className={styles.saturation} aria-label={`Doygunluk ${Math.round(hsv.s * 100)}%, parlaklık ${Math.round(hsv.v * 100)}%`}
+        <button type="button" className={styles.saturation} aria-label={`Saturation ${Math.round(hsv.s * 100)}%, brightness ${Math.round(hsv.v * 100)}%`}
           style={{ '--paint-hue': `hsl(${hue} 100% 50%)` } as CSSProperties}
           onPointerDown={event => { if (event.button === 0) { event.currentTarget.setPointerCapture(event.pointerId); pick(event) } }}
           onPointerMove={event => { if (event.currentTarget.hasPointerCapture(event.pointerId)) pick(event) }} onKeyDown={key}>
           <span aria-hidden="true" style={{ left: `${hsv.s * 100}%`, top: `${(1 - hsv.v) * 100}%` }} />
         </button>
-        <input aria-label="Renk tonu" className={styles.hue} type="range" min={0} max={359} value={Math.round(hue) % 360}
+        <input aria-label="Hue" className={styles.hue} type="range" min={0} max={359} value={Math.round(hue) % 360}
           onChange={event => change(event.target.valueAsNumber, hsv.s, hsv.v)} />
       </div>
       <div className={styles.colorValues}>
         <label htmlFor={id} style={{ backgroundColor: color }} aria-hidden="true" />
-        <input id={id} type="text" aria-label="Fırça renk kodu" maxLength={7}
+        <input id={id} type="text" aria-label="Brush color hex" maxLength={7}
           value={textDraft?.base === color ? textDraft.text : color.toUpperCase()}
           onChange={event => setTextDraft({ base: color, text: event.target.value })} onBlur={commitText}
           onKeyDown={event => {
@@ -109,12 +109,12 @@ export function ImageColorDock({ color, onColor, tab, onTab, frame, width, heigh
     </div>}
     {tab === 'palette' && <div className={styles.palette}>
       {palette.map(hex => <button type="button" key={hex} title={hex.toUpperCase()}
-        aria-label={`Renk ${hex.toUpperCase()}`} aria-pressed={hex === color} style={{ '--swatch': hex } as CSSProperties}
+        aria-label={`Color ${hex.toUpperCase()}`} aria-pressed={hex === color} style={{ '--swatch': hex } as CSSProperties}
         onClick={() => onColor(hex)} />)}
     </div>}
     {tab === 'navigator' && <div className={styles.navigator}>
-      <canvas ref={preview} width={84} height={70} role="img" aria-label="Birleşik kare önizlemesi" />
-      <div><strong>{width} × {height} px</strong><button type="button" onClick={onFit}>Tuvali sığdır</button></div>
+      <canvas ref={preview} width={84} height={70} role="img" aria-label="Composited frame preview" />
+      <div><strong>{width} × {height} px</strong><button type="button" onClick={onFit}>Fit canvas</button></div>
     </div>}
   </fieldset>
 }

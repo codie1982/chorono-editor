@@ -1,6 +1,8 @@
 'use client'
 
 import type { ComponentProps } from 'react'
+import { shortcutRegistry } from '@/lib/shortcuts'
+import { uvAtlasShortcutId, type UvAtlasShortcut } from '@/lib/model3d/uv/uvAtlasShortcuts'
 import { EditIconButton } from '@/components/editorGeometry/EditIconButton'
 import { WelcomeIcon } from '@/components/welcome/WelcomeIcon'
 import { ModelToolIcon } from '../ModelViewportTools'
@@ -23,12 +25,18 @@ type IconName = keyof typeof uvIcons | ComponentProps<typeof WelcomeIcon>['name'
 
 /** Use the common dock-aware icon action and accessible description. Atlas
  * vertex, seam and fill cues share the 3D viewport's line weight. */
-export function ModelUvAction({ icon, ...button }: Omit<ComponentProps<typeof EditIconButton>, 'icon'> & { icon: IconName }) {
+export function ModelUvAction({ icon, shortcut, hint, ...button }: Omit<ComponentProps<typeof EditIconButton>, 'icon'> & {
+  icon: IconName
+  shortcut?: UvAtlasShortcut
+}) {
   const glyph = icon === 'move' || icon === 'rotate' || icon === 'scale' || icon === 'select' ? <ModelToolIcon kind={icon} />
     : icon in uvIcons ? <svg width="17" height="17" viewBox="0 0 20 20" fill={icon === 'face' ? 'currentColor' : 'none'}
       stroke="currentColor" strokeWidth={icon === 'edge' || icon === 'point' ? 2 : 1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d={uvIcons[icon as keyof typeof uvIcons]} />
       {icon === 'point' && <circle cx="10" cy="4" r="2.5" fill="currentColor" />}
     </svg> : <WelcomeIcon name={icon as ComponentProps<typeof WelcomeIcon>['name']} size={17} />
-  return <EditIconButton {...button} icon={glyph} />
+  const id = shortcut && uvAtlasShortcutId(shortcut)
+  const chord = id ? shortcutRegistry.displayString(id).replace(/^escape$/, 'Escape') : ''
+  return <EditIconButton {...button} icon={glyph} hint={chord ? `${hint ?? ''} Shortcut: ${chord}.` : hint}
+    data-uv-shortcut={id} aria-keyshortcuts={chord ? chord.replaceAll(' ', '') : undefined} />
 }

@@ -1,16 +1,17 @@
 'use client'
 
-import { useEffect, useLayoutEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { WelcomeIcon } from '@/components/welcome/WelcomeIcon'
 import type { ComponentProps } from 'react'
-import { viewportQuickMenuLayout, type ViewportMenuPoint } from './viewportQuickMenuLayout'
+import { viewportQuickMenuLayout, viewportQuickMenuSector, type ViewportMenuPoint } from './viewportQuickMenuLayout'
 import styles from './ModelViewport.module.css'
 
 export interface ViewportQuickAction {
   readonly label: string
   readonly icon: ComponentProps<typeof WelcomeIcon>['name']
   readonly disabled?: boolean
-  readonly perform: () => void
+  readonly perform?: () => void
+  readonly submenu?: ReactNode
 }
 
 /** A pane-local command menu shared by mouse and keyboard. Measured screen
@@ -24,12 +25,16 @@ export function ModelViewportQuickMenu({ actions, size, pointer, onClose }: {
 }) {
   const ref = useRef<HTMLDivElement>(null), close = useRef(onClose)
   close.current = onClose
+  const [active, setActive] = useState<string>()
+  const submenu = actions.find(action => action.label === active)
   const { radial, ...layout } = viewportQuickMenuLayout(size, pointer)
+  const last = useRef<string>()
   useLayoutEffect(() => {
     const menu = ref.current
-    const target = menu?.querySelector<HTMLElement>('button:not(:disabled)') ?? menu
-    target?.focus({ preventScroll: true })
-  }, [])
+    const items = Array.from(menu?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? [])
+    const target = active ? items[1] ?? items[0] : items.find(item => item.dataset.quickAction === last.current) ?? items[0]
+    ;(target ?? menu)?.focus({ preventScroll: true })
+  }, [active])
   useEffect(() => {
     const menu = ref.current
     if (!menu) return
@@ -40,9 +45,15 @@ export function ModelViewportQuickMenu({ actions, size, pointer, onClose }: {
     owner.addEventListener('pointerdown', dismiss, true)
     return () => owner.removeEventListener('pointerdown', dismiss, true)
   }, [])
-  return <div ref={ref} role="menu" tabIndex={-1} aria-label="3D quick menu" data-radial={radial} className={styles.quickMenu}
+  return <div ref={ref} role={submenu ? "dialog" : "menu"} tabIndex={-1} aria-label={submenu?.label ?? "3D quick menu"} data-radial={radial && !submenu} data-submenu={!!submenu} className={styles.quickMenu}
     style={layout} onKeyDown={event => {
-      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose(true); return }
+      if (event.key === 'Escape') {
+        event.preventDefault(); event.stopPropagation()
+        if (submenu) setActive(undefined)
+        else onClose(true)
+        return
+      }
+      if (submenu) return
       if (event.key === 'Tab') { event.preventDefault(); onClose(true); return }
       if (event.key === ' ' && event.repeat) { event.preventDefault(); return }
       const step = event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1
@@ -55,15 +66,23 @@ export function ModelViewportQuickMenu({ actions, size, pointer, onClose }: {
       const next = event.key === 'Home' ? 0 : event.key === 'End' ? enabled.length - 1 : (index + step + enabled.length) % enabled.length
       enabled[next].focus({ preventScroll: true })
     }}>
-    {radial && <span aria-hidden="true" className={styles.quickCenter}><WelcomeIcon name="viewport" size={22} /></span>}
-    {actions.map(({ label, icon, disabled, perform }, i) => {
-      const angle = i * Math.PI * 2 / actions.length - Math.PI / 2
-      const position = radial ? { left: `${50 + Math.cos(angle) * 28.5}%`, top: `${50 + Math.sin(angle) * 34}%` } : undefined
-      return <button type="button" role="menuitem" key={icon} disabled={disabled} tabIndex={-1} style={position}
-        onClick={() => { onClose(true); perform() }} className={styles.quickAction}>
-        <WelcomeIcon name={icon} size={19} />
-        <span>{label}</span>
-      </button>
-    })}
+    {submenu ? <>
+      <div className={styles.quickSubmenuHeader}><button type="button" onClick={() => setActive(undefined)}>‹ Back</button>
+        <strong>{submenu.label}</strong></div>
+      {submenu.submenu}
+    </> : <>
+      {radial && <span aria-hidden="true" className={styles.quickCenter}><WelcomeIcon name="viewport" size={22} /></span>}
+      {actions.map(({ label, icon, disabled, perform, submenu }, i) => {
+        const sector = radial ? viewportQuickMenuSector(i, actions.length) : undefined
+        return <button type="button" role="menuitem" key={label} aria-label={label} aria-haspopup={submenu ? "dialog" : undefined}
+          data-quick-action={label} disabled={disabled} tabIndex={-1} style={sector?.button} className={styles.quickAction}
+          onClick={() => {
+            if (submenu) { last.current = label; setActive(label); return }
+            onClose(true); perform?.()
+          }}>
+          <span className={styles.quickActionLabel} style={sector?.label}><WelcomeIcon name={icon} size={17} />{label}</span>
+        </button>
+      })}
+    </>}
   </div>
 }

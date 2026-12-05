@@ -22,7 +22,7 @@ const guides: Partial<Record<DocumentationTopic, string>> = {
   'editor/3d/texture': 'Choose a material assignment and create a Texture Set. Pick a UV channel, map and tile. Add a Paint Layer and paint in Texture Preview or on the model.',
   'editor/3d/texture#reproject-a-texture-to-another-uv-channel': 'Choose Base Color or a normal map on the base tile, select a destination UV channel and preview the reprojected copy before applying it.',
   'editor/3d/texture#bake-normal-and-ao-maps': 'Select the low-mesh assignment and destination tile. Choose a high mesh under Texture Bake, check the cage, then preview and apply a normal or AO map.',
-  'editor/3d/material': 'Select an object, slot or primitive face assignment. Use Node Library to add inputs and connect them in Graph. Inspect the result on the model.',
+  'editor/3d/material': 'Select an object or material slot and choose Add Node in Material Graph. Connect compatible ports and edit the selected node in Node Properties. Use Assign Material to apply a material to selected objects.',
   'editor/3d/animation': 'Open Animation and choose + Clip. Select a channel and set keys at two times, then inspect the move in Timeline, Dope Sheet or Curve Editor.',
   'editor/3d/animation#test-an-imported-rig': 'Open Animation and choose a bone in Skeleton to test FK or IK. Use Face Rig for imported blend shapes and Reset test pose to clear the preview.',
   'editor/3d/render': 'Choose Image Render and select an output camera. When the local renderer is ready, set the image size and format and choose Render frame.',

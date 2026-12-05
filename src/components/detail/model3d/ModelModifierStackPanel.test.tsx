@@ -1,7 +1,8 @@
 import { act, create } from 'react-test-renderer'
 import { afterEach, expect, it, vi } from 'vitest'
 import { useEditorState } from '@/app/hooks/useEditorState'
-import { emptyScene } from '@/lib/defaults'
+import { emptyScene, newTimeline } from '@/lib/defaults'
+import { evaluateModelDetailFrame } from '@/lib/model3d/animation/evaluateModelDetailFrame'
 import { newModelLayer } from '@/lib/model3d/source/modelDefaults'
 import { addPrimitive } from '@/lib/model3d/modeling/poly/primitiveSource'
 import { editPolyModifierStack } from '@/lib/model3d/modeling/stack/polyStackActions'
@@ -17,20 +18,27 @@ import '@/lib/registry/bootstrap'
 
 afterEach(() => vi.unstubAllGlobals())
 
-it('shows the pending Planar diagnostic and recovers with a Box gizmo edit in one Undo step', () => {
+it('keeps the sampled box placement through an invalid projection, a gizmo preview and Undo', () => {
   vi.stubGlobal('window', new EventTarget())
   const inventory = { revision: '0'.repeat(64), nodes: [], clips: [], materials: {}, textures: [], textureColorSpaces: [] }
   const layer = newModelLayer('model', 'asset')
   layer.model3d = editPolyModifierStack(addPrimitive(layer.model3d!, inventory, 'box', 'shape'), 'shape', { kind: 'add', type: 'uvwMap', id: 'mapping' })
-  const scene = { ...emptyScene(), layers: [layer] }
+  const clip = { ...newTimeline(), id: 'preview', layerIds: [layer.id], durationMs: 1000, tracks: [{
+    target: `layers.${layer.id}.model3d.modeling.objectsById.shape.position.x`,
+    keyframes: [{ id: 'start', timeMs: 0, value: 1, easing: { type: 'linear' as const } },
+      { id: 'end', timeMs: 1000, value: 1.5, easing: { type: 'linear' as const } }],
+  }] }
+  const scene = { ...emptyScene(), layers: [layer], timelines: [clip] }
   const reportGizmo = vi.fn<(gizmo?: UvModifierGizmo) => void>()
   function Host() {
-    const editor = useEditorState(scene), model = { editor, playback: { handlePause() {} }, setError: vi.fn(),
+    const editor = useEditorState(scene), previewLayer = evaluateModelDetailFrame(editor.scene, layer.id, 500).layer
+    const model = { editor, previewLayer, playback: { handlePause() {} }, setError: vi.fn(),
       commandForLayer: () => ({ label: 'Validate', execute: (value: typeof scene) => value, undo: (value: typeof scene) => value }) } as unknown as ModelClipEditor
-    const tool = usePolyStackEditor(editor, model, 'shape', true), data = editor.scene.layers[0].model3d!
+    const tool = usePolyStackEditor(editor, model, 'shape', true), data = previewLayer.model3d!
     const object = data.modeling!.objects[0]
     return <><ModelModifierStackPanel data={data} object={object} selection={null} tool={tool} onUvGizmoChange={reportGizmo} />
-      <output>{JSON.stringify({ history: editor.committedHistory.past.length, object })}</output>
+      <output>{JSON.stringify({ history: editor.committedHistory.past.length,
+        object: editor.scene.layers[0].model3d!.modeling!.objects[0], visibleX: (tool.data ?? data).modeling!.objects[0].position.x })}</output>
       <button onClick={editor.undo}>Test Undo</button></>
   }
   let renderer!: ReturnType<typeof create>
@@ -41,9 +49,12 @@ it('shows the pending Planar diagnostic and recovers with a Box gizmo edit in on
     const state = () => JSON.parse(renderer.root.findByType('output').children.join(''))
     const change = (name: string, value: string) => act(() => select(name).props.onChange({ target: { value } }))
     const original = state().object
+    expect(original.position.x).toBe(0)
+    expect(state().visibleX).toBe(1.25)
     change('UVW mapping', 'planar')
     expect(select('UVW mapping').props.value).toBe('planar')
     expect(renderer.root.findByProps({ role: 'alert' }).children.join('')).toContain('edge-on to Planar')
+    expect(state().visibleX).toBe(1.25)
     expect(button('Commit modifier').props.disabled).toBe(true)
     expect(select('Modifier submode').props.disabled).toBe(false)
     change('UVW mapping', 'box')
@@ -51,14 +62,20 @@ it('shows the pending Planar diagnostic and recovers with a Box gizmo edit in on
     const gizmo = reportGizmo.mock.lastCall?.[0]!
     expect(gizmo.mapping).toEqual({ kind: 'box' })
     act(() => gizmo.update({ ...gizmo.frame, origin: { ...gizmo.frame.origin, y: .125 } }))
-    expect(state().history).toBe(0)
+    expect(state()).toMatchObject({ history: 0, visibleX: 1.25 })
     expect(button('Commit modifier').props.disabled).toBeFalsy()
     act(() => button('Commit modifier').props.onClick())
-    expect(state()).toMatchObject({ history: 1, object: { ...original, modifierStack: {
+    expect(state()).toMatchObject({ history: 1, visibleX: 1.25, object: { ...original, modifierStack: {
       modifiers: [{ settings: { mapping: { kind: 'box' }, frame: { origin: { y: .125 } } } }],
     } } })
+    const committed = state()
+    const activeGizmo = reportGizmo.mock.lastCall?.[0]!
+    act(() => activeGizmo.update({ ...activeGizmo.frame, origin: { ...activeGizmo.frame.origin, y: .25 } }))
+    expect(state()).toEqual(committed)
+    act(() => button('Cancel modifier').props.onClick())
+    expect(state()).toEqual(committed)
     act(() => button('Test Undo').props.onClick())
-    expect(state()).toEqual({ history: 0, object: original })
+    expect(state()).toEqual({ history: 0, object: original, visibleX: 1.25 })
   } finally { act(() => renderer.unmount()) }
 })
 
@@ -69,7 +86,7 @@ it('keeps Pattern, Count and Center in one real native preview/Undo and cancels 
   layer.model3d = editPolyModifierStack(addPrimitive(layer.model3d!, inventory, 'box', 'shape'), 'shape', { kind: 'add', type: 'array', id: 'array' })
   const scene = { ...emptyScene(), layers: [layer] }
   function Host() {
-    const editor = useEditorState(scene), model = { editor, playback: { handlePause() {} }, setError: vi.fn(),
+    const editor = useEditorState(scene), model = { editor, previewLayer: editor.scene.layers[0], playback: { handlePause() {} }, setError: vi.fn(),
       commandForLayer: () => ({ label: 'Validate', execute: (value: typeof scene) => value, undo: (value: typeof scene) => value }) } as unknown as ModelClipEditor
     const tool = usePolyStackEditor(editor, model, 'shape', true), data = editor.scene.layers[0].model3d!
     return <><ModelModifierStackPanel data={data} object={data.modeling!.objects[0]} selection={null} tool={tool} />

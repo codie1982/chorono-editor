@@ -5,7 +5,8 @@ import type { ImageTextureBinding } from '@/components/imageEditor/ImageEditorWo
 import { editImageDocument, imageId, newImageDocument, type ImageDocumentSnapshot } from '@/lib/asset/imageDocument'
 import { imageDocumentFromAsset } from '@/lib/asset/imageDocument/sceneAdapter'
 import type { Asset } from '@/lib/asset/types'
-import type { ModelResourceLookup, ModelViewCamera } from '@/lib/model3d/inspection/types'
+import type { ModelResourceLookup, ModelSelection, ModelViewCamera } from '@/lib/model3d/inspection/types'
+import { PRIMITIVE_SELECTION_INSTANCE } from '@/lib/model3d/modeling/poly/primitiveSource'
 import type { Model3DData, Model3DResource } from '@/lib/model3d/types'
 import { writeModelTextureSet, type ModelTextureSet } from '@/lib/model3d/texture/modelTextureSets'
 import type { TextureFaceIdDomain } from '@/lib/model3d/texture/textureFaceIds'
@@ -61,6 +62,10 @@ export function ModelTextureDocumentEditor({ options, onClose }: { options: Text
     ...set, baseColorDocument: previewAssetId, baseColorAsset: undefined, baseColorFromGraph: undefined,
     reprojections: set.reprojections?.filter(record => record.port !== 'map'),
   }), [data, set])
+  const assignment = set.assignment
+  const isolated: readonly ModelSelection[] = assignment.kind === 'primitive'
+    ? [{ instanceId: PRIMITIVE_SELECTION_INSTANCE, nodeId: assignment.objectId }]
+    : [{ instanceId: assignment.instanceId, nodeId: assignment.nodeId }]
   const preview: LinkedTexturePreview = {
     label: 'Live Base Color model',
     details: options.name,
@@ -72,7 +77,7 @@ export function ModelTextureDocumentEditor({ options, onClose }: { options: Text
         { revision: (id: string) => id === previewAssetId ? frame?.revision : lookup.imageForAsset?.revision?.(id) },
       )
       const resources = Object.assign((id: string) => lookup(id), { imageForAsset })
-      resource.draw(context, frame ? draft : data, width, height, resources, { camera, showGrid: false })
+      resource.draw(context, frame ? draft : data, width, height, resources, { camera, showGrid: false, isolated })
     },
   }
   return <ModelLinkedTextureEditor initial={initial} onClose={onClose} preview={preview} binding={{

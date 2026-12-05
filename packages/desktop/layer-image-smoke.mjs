@@ -112,8 +112,8 @@ try {
   const texture = page.getByRole('region', { name: 'Texture Mode editor' })
   const fillTextureLayer = async () => {
     await texture.getByLabel('Image painting canvas', { exact: true }).click({ button: 'right' })
-    await page.getByRole('menu', { name: 'Tuval işlemleri', exact: true })
-      .getByRole('menuitem', { name: 'Katmanı doldur', exact: true }).click()
+    await page.getByRole('menu', { name: 'Canvas actions', exact: true })
+      .getByRole('menuitem', { name: 'Fill layer', exact: true }).click()
   }
 
   const viewport = page.getByTestId('canvas-viewport')

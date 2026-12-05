@@ -54,12 +54,12 @@ export function ImageTransformHandles({ selection, canvas, zoom, angle, xPercent
     onLostPointerCapture() { anchor.current = undefined },
   })
   const width = w * xPercent / 100, height = h * yPercent / 100
-  return <div className={styles.transformBounds} aria-label="Dönüşüm çerçevesi"
+  return <div className={styles.transformBounds} aria-label="Transform bounds"
     style={{ width, height, left: cx - width / 2, top: cy - height / 2, transform: `rotate(${angle}deg)` }}>
     {corners.map(([x, y], index) => <button type="button" key={index} tabIndex={-1}
-      aria-label={`Ölçek tutamacı ${index + 1}`} className={styles.transformHandle}
+      aria-label={`Scale handle ${index + 1}`} className={styles.transformHandle}
       style={{ left: x < 0 ? 0 : '100%', top: y < 0 ? 0 : '100%', cursor: x === y ? 'nwse-resize' : 'nesw-resize' }}
       {...bind('scale', x, y)} />)}
-    <button type="button" aria-label="Döndürme tutamacı" tabIndex={-1} className={styles.rotateHandle} {...bind('rotate')} />
+    <button type="button" aria-label="Rotate handle" tabIndex={-1} className={styles.rotateHandle} {...bind('rotate')} />
   </div>
 }

@@ -223,6 +223,18 @@ export function modelTextureInputImage(set: ModelTextureSet, port: MaterialTextu
   return port === 'map' ? explicitModelBaseColorImage(set) ?? set.images.map : set.images[port]
 }
 
+/** Replace one base-tile assignment image using the exact PBR port. */
+export function withModelTextureInputImage(set: ModelTextureSet, port: MaterialTexturePortId,
+  image?: Pick<Asset, 'id' | 'type' | 'editableImage'>): ModelTextureSet {
+  if (port === 'map') return withModelBaseColorImage(set, image)
+  if (image && (image.type !== 'image' || image.editableImage && image.editableImage.frames.length !== 1))
+    throw new Error('Choose a static image for the material input.')
+  const images = { ...set.images }
+  if (image) images[port] = image.id
+  else delete images[port]
+  return { ...set, images, reprojections: set.reprojections?.filter(record => record.port !== port) }
+}
+
 /** Replace an exact assignment's Base Color independently of other PBR ports.
  * Published image documents arm the re-edit path; static images remain
  * original shared project assets. A previous map reprojection is stale. */

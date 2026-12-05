@@ -12,7 +12,8 @@ export interface ModelAddAsset { id: string; name: string; ready: boolean }
 /** Vertical viewport Add menu. Subtype controls expand in the scrollable
  * pane-local menu; activation arms an interactive creation tool. Hold timers are
  * instance-local and released on unmount. */
-export function ModelAddMenu({ assets, candidate, onCandidate, canAddPrimitive, canAddModel, canAddSceneObject, onAddPrimitive, onAddModel, onAddCamera, onAddLight }: {
+export function ModelAddMenu({ assets, candidate, onCandidate, canAddPrimitive, canAddModel, canAddSceneObject, onAddPrimitive, onAddModel, onAddCamera, onAddLight, inQuickMenu = false }: {
+  inQuickMenu?: boolean
   assets: readonly ModelAddAsset[]; canAddPrimitive: boolean; canAddModel: boolean; canAddSceneObject: boolean
   candidate: string; onCandidate(id: string): void
   onAddPrimitive(kind: ModelCreationKind): void; onAddModel(assetId: string): void
@@ -32,9 +33,9 @@ export function ModelAddMenu({ assets, candidate, onCandidate, canAddPrimitive, 
   const add = (kind: ModelCreationKind) => { cancelHold(); onAddPrimitive(kind) }
   const chosenAsset = assets.find(asset => asset.id === candidate)
   return <div className="p-2 text-xs">
-    <h2 className="mb-1 px-1 text-[11px] font-semibold uppercase tracking-wide text-cyan-300">Add object</h2>
+    {!inQuickMenu && <h2 className="mb-1 px-1 text-[11px] font-semibold uppercase tracking-wide text-cyan-300">Add object</h2>}
     <div className="relative" onPointerLeave={() => { cancelHold(); setExpanded(false) }}>
-      <button type="button" aria-label="Add Box; hover or hold for polygon shapes" title="Add Box · hover or hold for more shapes"
+      {!inQuickMenu && <button type="button" aria-label="Add Box; hover or hold for polygon shapes" title="Add Box · hover or hold for more shapes"
         aria-expanded={expanded} aria-haspopup="true" disabled={!canAddPrimitive}
         onPointerEnter={event => { if (event.pointerType === 'mouse') setExpanded(true) }}
         onPointerDown={beginHold} onPointerUp={cancelHold} onPointerCancel={cancelHold}
@@ -42,10 +43,10 @@ export function ModelAddMenu({ assets, candidate, onCandidate, canAddPrimitive, 
         onClick={() => { if (suppressClick.current) { suppressClick.current = false; return } add('box') }}
         className="flex h-9 w-full items-center gap-2 rounded border border-slate-600 bg-slate-800 px-2 text-left hover:border-cyan-500 hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-cyan-300 disabled:opacity-40">
         <PrimitiveIcon kind="box" /><span className="min-w-0 flex-1 truncate">Polygon / Primitive</span><span aria-hidden="true" className="text-slate-400">›</span>
-      </button>
-      {expanded && modelCreationGroups.map(group => <div key={group.label} role="group" aria-label={group.label}
+      </button>}
+      {(expanded || inQuickMenu) && modelCreationGroups.map(group => <div key={group.label} role="group" aria-label={group.label}
         className="mt-1 flex flex-wrap items-center gap-1 rounded border border-slate-600 bg-[#172235] p-1">
-        {group.label === 'Shape curves' && <p className="w-full px-1 text-[10px] text-slate-400">Shapes · curves</p>}
+        {(inQuickMenu || group.label === 'Shape curves') && <p className="w-full px-1 text-[10px] text-slate-400">{group.label}</p>}
         {group.kinds.map(kind => <button key={kind} type="button" aria-label={`Add ${kind}`} title={`Add ${kind}`}
           disabled={!canAddPrimitive} onClick={() => add(kind)}
           className="flex h-8 w-8 shrink-0 items-center justify-center rounded border border-slate-600 bg-slate-800 text-slate-100 hover:border-cyan-400 hover:bg-sky-800 focus-visible:outline-2 focus-visible:outline-cyan-300 disabled:opacity-40">

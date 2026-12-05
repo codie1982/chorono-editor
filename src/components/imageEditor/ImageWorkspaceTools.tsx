@@ -12,11 +12,11 @@ const tools: readonly { id: ImageTool; label: string; icon: string; shortcut?: s
   { id: 'polygon', label: 'Polygon selection', icon: 'm12 3 8 5-2 10-9 3-6-7 3-8Z' },
   { id: 'wand', label: 'Magic Wand', icon: 'm4 19 11-11 4 4L8 23Zm8-8 4 4m3-12v5m-2-3h5M7 2v6M4 5h6', shortcut: 'W' },
   { id: 'pixels', label: 'Move pixels', icon: 'M3 8V3h5m8 0h5v5m0 8v5h-5m-8 0H3v-5m5-8 8 3-4 1-1 4Z', shortcut: 'M' },
-  { id: 'transform', label: 'Dönüştür', icon: 'M4 8V4h4m8 0h4v4m0 8v4h-4m-8 0H4v-4M9 15l6-6m-4 0h4v4', shortcut: 'T' },
+  { id: 'transform', label: 'Transform', icon: 'M4 8V4h4m8 0h4v4m0 8v4h-4m-8 0H4v-4M9 15l6-6m-4 0h4v4', shortcut: 'T' },
   { id: 'move', label: 'Move layer', icon: 'M12 3v18M3 12h18M9 6l3-3 3 3m-6 12 3 3 3-3M6 9l-3 3 3 3m12-6 3 3-3 3', shortcut: 'V' },
   { id: 'pan', label: 'Pan', icon: 'M7 13V7a1.5 1.5 0 0 1 3 0v3-5a1.5 1.5 0 0 1 3 0v5-4a1.5 1.5 0 0 1 3 0v5-3a1.5 1.5 0 0 1 3 0v7a6 6 0 0 1-6 6h-1l-7-7a1.5 1.5 0 0 1 2-1Z', shortcut: 'H' },
-  { id: 'inspect', label: 'Damlalık', icon: 'm12 7 5 5m-3-7 2-2a2 2 0 0 1 3 0l2 2a2 2 0 0 1 0 3l-2 2M12 7l-8 9-1 5 5-1 9-8', shortcut: 'I' },
-  { id: 'zoom', label: 'Yakınlaştırma', icon: 'M10 4a6 6 0 1 0 0 12 6 6 0 0 0 0-12Zm4.5 10.5L21 21M7 10h6m-3-3v6', shortcut: 'Z' },
+  { id: 'inspect', label: 'Eyedropper', icon: 'm12 7 5 5m-3-7 2-2a2 2 0 0 1 3 0l2 2a2 2 0 0 1 0 3l-2 2M12 7l-8 9-1 5 5-1 9-8', shortcut: 'I' },
+  { id: 'zoom', label: 'Zoom', icon: 'M10 4a6 6 0 1 0 0 12 6 6 0 0 0 0-12Zm4.5 10.5L21 21M7 10h6m-3-3v6', shortcut: 'Z' },
 ]
 
 const groups = [
@@ -25,9 +25,7 @@ const groups = [
 ] as const satisfies readonly (readonly ImageTool[])[]
 
 const toolbarNames: Partial<Record<ImageTool, string>> = {
-  move: 'Katmanı taşı', pixels: 'Pikselleri taşı', select: 'Dikdörtgen seçim', ellipse: 'Elips seçim',
-  lasso: 'Kement', polygon: 'Çokgen kement', wand: 'Sihirli değnek', brush: 'Fırça', erase: 'Silgi',
-  flood: 'Dolgu', pan: 'Kaydır',
+  select: 'Rectangle selection',
 }
 
 export const imageToolShortcuts = Object.fromEntries(tools.flatMap(({ id, shortcut }) =>
@@ -76,7 +74,7 @@ export function ImageToolRail({ tool, onTool, disabled, mask, advanced, color, o
       const item = tools.find(value => value.id === id) ?? tools.find(value => value.id === group[0])!
       const name = mask && item.id === 'brush' ? 'Reveal mask' : mask && item.id === 'erase' ? 'Hide mask' : item.label
       const multiple = available.length > 1
-      return <button type="button" key={group[0]} aria-label={name} title={`${toolbarNames[item.id] ?? name}${item.shortcut ? ` (${item.shortcut})` : ''}${multiple ? ' · Sağ tık: araç grubu' : ''}`}
+      return <button type="button" key={group[0]} aria-label={name} title={`${toolbarNames[item.id] ?? name}${item.shortcut ? ` (${item.shortcut})` : ''}${multiple ? ' · Right-click for more tools' : ''}`}
         aria-keyshortcuts={item.shortcut} aria-pressed={tool === item.id} aria-expanded={multiple ? open?.group[0] === group[0] : undefined}
         data-tool-group={multiple || undefined}
         disabled={blocked(item.id) && !multiple} onClick={event => {
@@ -95,9 +93,9 @@ export function ImageToolRail({ tool, onTool, disabled, mask, advanced, color, o
       </button>
     })}
     <span className={styles.railDivider} aria-hidden="true" />
-    <input className={styles.railColor} type="color" aria-label="Ön plan rengi" title="Ön plan rengi" value={color}
+    <input className={styles.railColor} type="color" aria-label="Foreground color" title="Foreground color" value={color}
       onChange={event => onColor(event.target.value)} />
-    {open && !disabled && <div className={styles.toolPopup} ref={popup} role="group" aria-label="Alt araçlar"
+    {open && !disabled && <div className={styles.toolPopup} ref={popup} role="group" aria-label="Tool variants"
       style={{ left: open.x, top: open.y }} onKeyDown={event => {
         if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); open.anchor.focus(); setOpen(undefined) }
       }}>
@@ -137,17 +135,17 @@ export function ImageToolSettings({ tool, brush, onBrush, tolerance, onTolerance
 
   return <div className={styles.toolSettings}>
     <strong>{toolbarNames[tool] ?? active?.label}</strong>
-    {tool === 'transform' && <span>{selection?.hasSelection ? 'Ölçek veya açı için seçime tıkla.' : 'Dönüştürmek için önce piksel alanı seç.'}</span>}
-    {(tool === 'brush' || tool === 'erase') && <select aria-label="Fırça ucu" value={tip} onChange={event => {
+    {tool === 'transform' && <span>{selection?.hasSelection ? 'Click the selection to scale or rotate.' : 'Select pixels to transform.'}</span>}
+    {(tool === 'brush' || tool === 'erase') && <select aria-label="Brush tip" value={tip} onChange={event => {
       const value = event.target.value
       onBrush({ ...brush, size: value === 'pixel' ? 1 : brush.size === 1 ? 12 : brush.size, hardness: value === 'soft' ? .65 : 1 })
-    }}><option value="soft">Yumuşak yuvarlak</option><option value="hard">Sert yuvarlak</option><option value="pixel">Piksel kalemi</option></select>}
-    {brushActive && !mask && <label>Renk<input aria-label="Brush color" type="color" value={brush.color}
+    }}><option value="soft">Soft round</option><option value="hard">Hard round</option><option value="pixel">Pixel pencil</option></select>}
+    {brushActive && !mask && <label>Color<input aria-label="Brush color" type="color" value={brush.color}
       onChange={event => onBrush({ ...brush, color: event.target.value })} /></label>}
-    {brushActive && tool !== 'flood' && <label>Boyut<input aria-label="Brush size" type="number" min={1} max={1024} value={brush.size}
+    {brushActive && tool !== 'flood' && <label>Size<input aria-label="Brush size" type="number" min={1} max={1024} value={brush.size}
       onChange={event => { const size = Number(event.target.value); if (size >= 1 && size <= 1024) onBrush({ ...brush, size }) }} /> px</label>}
     {brushActive && (tool === 'flood' ? (['opacity'] as const) : (['opacity', 'flow', 'hardness'] as const)).map(key =>
-      <label key={key}>{{ opacity: 'Opaklık', flow: 'Akış', hardness: 'Sertlik' }[key]}<input aria-label={`Brush ${key}`} type="range" min={key === 'flow' ? .01 : 0}
+      <label key={key}>{{ opacity: 'Opacity', flow: 'Flow', hardness: 'Hardness' }[key]}<input aria-label={`Brush ${key}`} type="range" min={key === 'flow' ? .01 : 0}
         max={1} step={.01} value={brush[key]} onChange={event => onBrush({ ...brush, [key]: Number(event.target.value) })} />
         <output>{Math.round(brush[key] * 100)}%</output></label>)}
     {(tool === 'wand' || tool === 'flood') && <label>Tolerance<input aria-label="Color tolerance" type="range" min={0} max={255}

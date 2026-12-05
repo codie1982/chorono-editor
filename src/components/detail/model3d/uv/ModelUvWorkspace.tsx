@@ -1,8 +1,9 @@
 'use client'
 
+import { shortcutRegistry } from '@/lib/shortcuts'
 import { useAssetCache } from '@/app/hooks/useAssetCache'
-import { ModelUvAtlasTextures, type UvTextureActions } from './ModelUvAtlasTextures'
-import { useEffect, useId, useMemo, useRef, useState, type PointerEvent } from 'react'
+import type { Asset } from '@/lib/asset/types'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import type { ModelUvEditableMesh, ModelUvLayout } from '@/lib/model3d/inspection/modelUvLayout'
 import type { ReactNode } from 'react'
 import type { MeshSnapshot } from '@/lib/model3d/modeling/poly/meshSnapshot'
@@ -24,7 +25,7 @@ import type { useModelUvSelection } from './useModelUvSelection'
 import { useModelUvAtlasBrush } from './useModelUvAtlasBrush'
 import { ModelUvAtlasBackdrop, ModelUvAtlasDisplayControls } from './ModelUvAtlasDisplay'
 import type { useModelUvAtlasDisplay } from './useModelUvAtlasDisplay'
-import { atlasX, atlasY, UV_ATLAS_TILE_SIZE } from './uvAtlasCoordinates'
+import { atlasX, atlasY, UNIT_UV_ATLAS_BOUNDS, UV_ATLAS_TILE_SIZE, uvAtlasRect, uvAtlasRepeatBounds } from './uvAtlasCoordinates'
 import { ModelUvAction } from './ModelUvAction'
 import { ModelUvAtlasToolbar, type UvAtlasTool } from './ModelUvAtlasToolbar'
 import { ModelUvAtlasTransformGizmo } from './ModelUvAtlasTransformGizmo'
@@ -33,8 +34,8 @@ import type { ModelUvAtlasActions } from './useModelUvAtlasActions'
 import styles from '../ModelTaskWorkspace.module.css'
 
 /** Display imported triangles or a native primitive's logical face corners.
- * U increases right and V up. The guide square displays one authored tile. */
-export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selectedFaces, topology, selection, live, brush, pack, activeQuad, qualityColors, display, textureActions, viewTile, onViewTile, onSelect, onPoint, actions, transformOwner, joinPreview, pinPreview }: {
+ * U increases right and V up. An unsegmented texture repeats past its unit square. */
+export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selectedFaces, topology, selection, live, brush, pack, activeQuad, qualityColors, display, texture, viewTile, onViewTile, onSelect, onPoint, actions, transformOwner, joinPreview, pinPreview }: {
   layout?: ModelUvLayout; mesh?: MeshSnapshot; imported?: ModelUvEditableMesh; channel?: ModelUvChannel; pointId?: string
   selectedFaces?: ReadonlySet<string>; topology?: UvTopology; selection?: ReturnType<typeof useModelUvSelection>
   live?: ReturnType<typeof useModelUvProjection>['live']
@@ -43,7 +44,7 @@ export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selecte
   activeQuad?: string
   qualityColors?: ReadonlyMap<string, string>
   display: ReturnType<typeof useModelUvAtlasDisplay>
-  textureActions?: UvTextureActions
+  texture?: { asset?: Asset; visible: boolean; toggle(): void }
   actions?: ModelUvAtlasActions
   transformOwner?: UvAtlasTransformOwner
   joinPreview?: { label: 'Stitch' | 'Weld'; apply(): void; cancel(): void }
@@ -56,19 +57,21 @@ export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selecte
   const boxSelect = tool === 'box'
   const direct = tool === 'move' || tool === 'rotate' || tool === 'scale'
   const [showDisplay, setShowDisplay] = useState(false)
-  const [showTextures, setShowTextures] = useState(true)
-  const [activeTexture, setActiveTexture] = useState<{ scope: string; tile: number; id: string }>()
-  const texturePanelId = useId()
   const displayId = useId()
-  const tiles = uvPackTiles(channel?.packing, brush?.resolution ?? [1024, 1024])
+  const tileClipId = useId()
+  const tiles = useMemo(() => {
+    const base = uvPackTiles(channel?.packing, brush?.resolution ?? [1024, 1024])
+    if (!channel?.textures?.length) return base
+    const result = new Map(base)
+    for (const { tile } of channel.textures) {
+      if (!result.has(tile)) result.set(tile, base.get(BASE_UV_TILE)!)
+    }
+    return result
+  }, [channel?.packing, channel?.textures, brush?.resolution])
   const tile = tiles.has(viewTile) ? viewTile : BASE_UV_TILE
-  const textureLinks = (channel?.textures ?? []).filter(link => link.tile === tile)
-  const textureScope = textureActions?.scope ?? ''
-  const preferred = activeTexture?.scope === textureScope && activeTexture.tile === tile ? activeTexture.id : undefined
-  const activeId = textureLinks.find(link => link.assetId === preferred)?.assetId ?? textureLinks.at(-1)?.assetId
-  const textureAsset = textureActions?.assets.find(asset => asset.id === activeId)
+  const textureAsset = texture?.asset
   const textureDemand = useMemo(() => textureAsset ? [textureAsset] : [], [textureAsset])
-  const textureElement = useAssetCache(textureDemand).get(activeId ?? '')
+  const textureElement = useAssetCache(textureDemand).get(textureAsset?.id ?? '')
   const origin = uvTileOrigin(tile), [originU, originV] = origin, resolution = tiles.get(tile)!
   useEffect(() => {
     if (pack?.tiles.length === 1) onViewTile(pack.tiles[0].tile)
@@ -79,6 +82,23 @@ export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selecte
   const marqueeEnabled = modeActive && boxSelect && !!onSelect && !brushEnabled
   const svg = useRef<SVGSVGElement>(null), pinGesture = useRef<PointerGestureSession>()
   const transform = useModelUvAtlasTransform({ tool, owner: transformOwner, root: svg, topology, origin, resolution })
+  const repeat = tiles.size === 1
+  const gridBounds = useMemo(() => repeat
+    ? uvAtlasRepeatBounds(visibleAtlasPoints(channel, topology, layout), [originU, originV])
+    : UNIT_UV_ATLAS_BOUNDS, [repeat, channel, topology, layout, originU, originV])
+  const viewScope = transformOwner?.scope ?? channel?.id ?? ''
+  const [framed, setFramed] = useState({ tile, scope: viewScope, bounds: gridBounds })
+  const editing = transformOwner?.dragging || !!live?.state || atlasBrush.stroke.length > 0
+  // Update the repeated background immediately. Fit the whole new extent when
+  // the gesture settles so the captured pointer transform keeps its scale.
+  useLayoutEffect(() => {
+    if (editing) return
+    setFramed(previous => previous.tile === tile && previous.scope === viewScope
+      && previous.bounds.every((value, index) => value === gridBounds[index]) ? previous
+      : { tile, scope: viewScope, bounds: gridBounds })
+  }, [editing, gridBounds, tile, viewScope])
+  const { x, y, width, height } = uvAtlasRect(editing && framed.tile === tile && framed.scope === viewScope
+    ? framed.bounds : gridBounds, 20)
   const liveRef = useRef(live)
   liveRef.current = live
   useEffect(() => () => {
@@ -170,7 +190,7 @@ export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selecte
     drag.current = undefined
     setBounds(undefined)
     if (!topology || !channel || !onSelect) return
-    const inside = ([u, v]: UvPoint) => u >= originU && u <= originU + 1 && v >= originV && v <= originV + 1
+    const inside = ([u, v]: UvPoint) => (repeat || u >= originU && u <= originU + 1 && v >= originV && v <= originV + 1)
       && pointInRect({ x: atlasX(u - originU), y: atlasY(v - originV) }, rect)
     const faceIds = Array.from(topology.faces.values()).filter(face => face.corners.every(corner => inside(corner.uv))).map(face => face.id)
     let ids: readonly string[] = faceIds
@@ -220,7 +240,17 @@ export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selecte
   }
   const active = modeActive && pointId && (!topology || topology.points.has(pointId)) && channel?.points[pointId]
   const handlesEnabled = !!transformOwner && !brushEnabled && (!!onSelect && !actions?.locked || transformOwner.dragging)
-  return <section aria-label="UV layout" data-uv-selection={selection?.atlas.join(' ')} data-uv-atlas-tile={tile} className={`${styles.preview} ${styles.uvAtlasLayout}`}>
+  return <section aria-label="UV layout" tabIndex={0} onKeyDown={event => {
+    if (event.defaultPrevented || event.repeat || event.nativeEvent.isComposing || editing
+      || (event.target as Element).closest?.('input, select, textarea, [contenteditable], [role="menu"], [role="dialog"]')) return
+    const id = shortcutRegistry.resolve(event.nativeEvent, 'modelUv')
+    if (!id?.startsWith('modelUv.')) return
+    const button = event.currentTarget.querySelector<HTMLButtonElement>(`[data-uv-shortcut="${id}"]:not(:disabled)`)
+    if (!button) return
+    event.preventDefault()
+    event.stopPropagation()
+    button.click()
+  }} data-uv-selection={selection?.atlas.join(' ')} data-uv-atlas-tile={tile} className={`${styles.preview} ${styles.uvAtlasLayout}`}>
     <div className={styles.previewBar}><strong>{channel?.name ?? layout?.name ?? 'UV layout'}</strong>
       {tiles.size > 1 && <select className={styles.listButton} aria-label="Atlas tile" value={tile} onChange={event => {
         pinGesture.current?.cancel('escape')
@@ -228,10 +258,10 @@ export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selecte
         setBounds(undefined)
         onViewTile(Number(event.target.value))
       }}>{Array.from(tiles.keys(), id => <option key={id} value={id}>{id}</option>)}</select>}
-      {outlines && <ModelUvAction label="Display" icon="eye" hint="Choose which UV overlays appear in the atlas."
+      {outlines && <ModelUvAction label="Display" icon="eye" shortcut="display" hint="Choose which UV overlays appear in the atlas."
         aria-expanded={showDisplay} aria-controls={displayId} onClick={() => setShowDisplay(value => !value)} />}
-      {textureActions && <ModelUvAction label="Textures" icon="image" hint="Show textures linked to the active UV tile."
-        aria-expanded={showTextures} aria-controls={showTextures ? texturePanelId : undefined} onClick={() => setShowTextures(value => !value)} />}
+      {texture?.asset && <ModelUvAction label="Show texture" icon="image" shortcut="textures" hint="Toggle the selected image behind the UV wireframe."
+        aria-pressed={texture.visible} onClick={texture.toggle} />}
       {actions && topology && selection && <ModelUvAtlasToolbar mode={modeActive ? mode : undefined}
         onMode={next => {
           if (modeActive && next === mode) { setTool('select'); if (live?.enabled) live.setEnabled(false) }
@@ -253,13 +283,8 @@ export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selecte
         <ModelUvAction label="Cancel pin move" icon="cancel" hint="Discard the live pin preview." onClick={live.cancel} />
       </>}
     </div>
-    {textureActions && showTextures && <ModelUvAtlasTextures key={`${textureScope}:${tile}`} id={texturePanelId} tile={tile}
-      actions={textureActions} links={textureLinks} activeId={activeId} onSelect={id => {
-        setActiveTexture({ scope: textureScope, tile, id })
-        display.setShowReference(false)
-      }} />}
     {outlines && showDisplay && <ModelUvAtlasDisplayControls id={displayId} display={display} tile={tile} />}
-    <div className={styles.previewStage}>{outlines ? <svg ref={svg} role="img" aria-label="Source UV outlines" viewBox="0 0 320 320"
+    <div className={styles.previewStage} onPointerDownCapture={event => event.currentTarget.closest('section')?.focus({ preventScroll: true })}>{outlines ? <svg ref={svg} role="img" aria-label="Source UV outlines" viewBox={`${x} ${y} ${width} ${height}`}
       style={marqueeEnabled || brush?.canDraw || modeActive && direct ? {
         cursor: direct && modeActive ? 'move' : 'crosshair', touchAction: 'none',
       } : undefined}
@@ -271,10 +296,10 @@ export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selecte
       onPointerMove={brushEnabled ? atlasBrush.move : marqueeEnabled ? marquee : undefined}
       onPointerLeave={brushEnabled ? atlasBrush.leave : undefined}
       onPointerUp={marqueeEnabled ? marquee : undefined} onPointerCancel={() => { drag.current = undefined; setBounds(undefined) }}>
-      <path d="M20 20H300V300H20Z" fill="#132236" stroke="#6580a4" />
-      <ModelUvAtlasBackdrop tile={tile} display={display} texture={textureElement && textureElement instanceof HTMLImageElement ? textureElement : undefined} />
-      <path d="M20 90H300M20 160H300M20 230H300M90 20V300M160 20V300M230 20V300" stroke="#344966" />
-      <svg x="20" y="20" width="280" height="280" viewBox="20 20 280 280" overflow="hidden">
+      <defs><clipPath id={tileClipId}><rect {...uvAtlasRect(UNIT_UV_ATLAS_BOUNDS)} /></clipPath></defs>
+      <ModelUvAtlasBackdrop tile={tile} display={display} bounds={gridBounds}
+        texture={texture?.visible && textureElement instanceof HTMLImageElement ? textureElement : undefined} />
+      <g clipPath={repeat ? undefined : `url(#${tileClipId})`}>
         {pack?.tiles.some(item => item.tile === tile) && <>
           {pack.region && <UvPackGuide rect={pack.region} />}
           {pack.reserved.map((rect, index) => <UvPackGuide key={index} rect={rect} reserved />)}
@@ -332,10 +357,10 @@ export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selecte
             <title>{`${handle.pointId} · ${handle.hard ? 'Hard' : 'Soft'} pin target`}</title>
           </circle>
         })}
-        {brush?.canDraw && <UvBrushOverlay hover={atlasBrush.hover} stroke={atlasBrush.stroke}
-          radius={brush.settings.radius} resolution={resolution} />}
-      </svg>
-      {componentScope && !brushEnabled && <ModelUvAtlasTransformGizmo points={transformPoints} origin={origin} tool={tool}
+      </g>
+      {brush?.canDraw && <g clipPath={`url(#${tileClipId})`}><UvBrushOverlay hover={atlasBrush.hover} stroke={atlasBrush.stroke}
+        radius={brush.settings.radius} resolution={resolution} /></g>}
+      {componentScope && !brushEnabled && <ModelUvAtlasTransformGizmo points={transformPoints} origin={origin} bounds={gridBounds} tool={tool}
         enabled={handlesEnabled} onBegin={(event, axis) => transform.begin(event, componentScope, axis)}
         onNudge={(axis, dx, dy, large) => transform.nudge(componentScope, axis, dx, dy, large)} />}
       {bounds && <rect x={bounds.x} y={bounds.y} width={bounds.w} height={bounds.h} fill="#38bdf828" stroke="#38bdf8" pointerEvents="none" />}
@@ -347,6 +372,20 @@ export function ModelUvAtlas({ layout, mesh, imported, channel, pointId, selecte
       {modeActive && direct && transformOwner?.error && <div role="status" className="text-red-300">{transformOwner.error}</div>}
     </div>}
   </section>
+}
+
+/** Frame points referenced by drawn faces. Imported channels can contain
+ * backing vertices no longer used by their current corner topology. */
+function* visibleAtlasPoints(channel?: ModelUvChannel, topology?: UvTopology, layout?: ModelUvLayout): Iterable<UvPoint> {
+  if (channel) {
+    for (const id of topology ? Array.from(topology.points.keys()) : Object.keys(channel.points)) {
+      const coordinate = channel.points[id]
+      if (coordinate) yield coordinate
+    }
+  } else if (layout) {
+    const values = layout.triangles
+    for (let i = 0; i < values.length; i += 2) yield [values[i], values[i + 1]]
+  }
 }
 
 /** Show authored normalized bounds under the packed UV outlines. Fill kept
@@ -371,7 +410,7 @@ export function ModelUvInspector({ target, layouts, layout, children, onSelect }
         {layout.triangles.length / 6 < layout.triangleCount && <><dt>Preview triangles</dt><dd>{(layout.triangles.length / 6).toLocaleString()}</dd></>}
       </dl></> : <p className={styles.muted}>No UV set is available for the selection.</p>}
     </div>}
-    {layout && <p className={styles.muted}>Imported UVs shown inside the 0–1 tile.</p>}
+    {layout && <p className={styles.muted}>Imported UVs shown in source coordinates.</p>}
   </section>
 }
 
