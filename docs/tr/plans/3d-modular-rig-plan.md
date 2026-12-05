@@ -55,47 +55,61 @@ zemin, aşamalı kabul ve rol eşleme kararları bu iş akışlarına uygulanır
 
 ## Poz Öğret ve IK sonrası ölçüm
 
-İlk sürücü bir sonlu skaler ve sıralı, benzersiz örnek noktaları taşır.
-Kullanıcı `0`'da açık eli, `0,5`'te bardak tutuşunu, `1`'de yumruğu
-kaydeder. Her örneğin kapsamı açık bir kanal maskesidir. Orta örnekte
-yalnız başparmağı düzeltmek diğer parmak örneklerini korur. Her kanal
-kendi kayıtlı örnekleri arasında değerlendirilir. Örnek noktalarında
-kayıtlı değer alınır, arada sayısal değerler tepki eğrisiyle
-ve dönüşler [mevcut quaternion interpolasyonuyla](../../../src/lib/geometry/UnitQuaternion.ts)
-örneklenir. Uçlar ilk ve son değerde kalır. Çok girişli poz düzeltmeleri
-için RBF ayrı kabul adımında, örnek noktalarında kaydedilen pozları ve
-yinelenen/tekil örneklerde tanıyı doğrulayan bir seçenek olur.
+**0.6.0 ilk profil.** İçe aktarılan rig'i **IK / Rig → Pose / Face**
+alanında aç. **Pose Driver → Angle measurement** altında doğrudan
+bağlı **Start bone** ve **End bone** ile **Reference node** ve yerel
+**Reference direction** seçilir. **Angle at pose 0** ve **Angle at
+pose 1** iki farklı derece değerini örnek aralığının uçlarına eşler.
+**Create pose driver** / **Save measurement** ayarları taslağa kaydeder.
+**Measured angle** ve **Pose position** örneklenmiş kareden okunur.
 
-Ölçüm aracı viewport'ta **Ölçülen parça** ve **Referans** seçtirir.
-İlk portlar iki nokta arası mesafe, referans ekseninde konum farkı ve
-referans çerçevesine göre açı verir. Mesafe kalibreli sahnede metre,
-açı derecedir. Yerel glTF biriminden sahne birimine dönüşüm portta
-gösterilir. Örnekte omuz–dirsek yönü göğsün yerel çerçevesinde tanımlanan
-aşağı yönle karşılaştırılır. Çözülmüş poz değerlendirilir. Göğüs ve kol
-aynı dönüşü yaptığında göreli açı korunur. Sıfır uzunluklu veya eksik
-referansa tanı verilir ve sürülen grup taban değere döner.
+**Teach Pose** geçici **Current FK test pose** veya mevcut isimli pozu
+örnek olarak alır. **Pose target** ile tek kemik seçilir. Bir isimli poz,
+tüm kemik offsetleriyle de kaydedilebilir. **Sample position** bir
+`[0, 1]` değeri alır. **Teach pose sample** aynı konumdaki seçili
+kemik değerini günceller. Diğer kemiklerin örnekleri korunur. Her
+kemik kendi örnekleri arasında [quaternion interpolasyonuyla](../../../src/lib/geometry/UnitQuaternion.ts)
+değerlendirilir. Aralık dışı değerler ilk ve son örneğe sınırlanır.
 
-Kare değerlendirmesi mevcut klip temelinden başlar. Kontrol ve Wire
-girdileri örneklenir, ilgili kol çözülür ve ölçülür, sonra ölçüme bağlı
-el pozları uygulanır. ([`modelContentClock`](../../../src/lib/model3d/animation/modelContentClock.ts)
-ve [`dependencyOrder`](../../../src/lib/core/graph/dependencyOrder.ts)
-yeniden kullanım noktalarıdır.) Her çözücü okuduğu ve yazdığı kanalları
-yayımlar. Kolu ölçen değer, kol çözümünün kendi hedefine geri bağlanamaz.
-Birden fazla etki tek karıştırıcının açık girişlerine gider. Pose ölçümü
-aynı karede ortak değerlendiriciden okunur. Render adaptörü o pozu çizer.
+Örnekte `90° → 0` açık eli, `35° → 1` kapalı eli verir. `62,5°`
+yarım aralığa düşer. Bardak tutuşu `0,5` konumunda öğretilir.
+**Held pose position** `0,5` iken **Hold pose** `1` olursa kol
+90°'ye çıktığında el bardak pozunda kalır. `0`'da el açılmayı izler.
+**Animation** içinde **Hold weight** ve **Held pose position**
+anahtarlanır. İki skaler, 3D Wire kataloğunda sırasıyla `hold` ve
+`holdPosition` olarak bulunur. Wire sahipliği olduğunda giriş alanı
+bağlantıyı gösterir. Taslak, **Apply & return** ile yayınlanır.
 
-**İlk uçtan uca örnek.** Üst kol açısı 35° ile 90° arasında el açılmasını
-`0` ile `1` arasına eşler. 62,5° için sonuç `0,5` olur. Aynı kemik
-pozu FK veya IK ile üretildiğinde ölçüm ve sonuç eşleşir. **Bardağı Tut**
-kontrolü bir karıştırıcı girişi olarak otomatik açılmayı azaltır.
-Tam tutuşta kol 90° olsa da el bardak pozunda kalır. Elin açılma kanalını
-karıştırıcı yazar. Klip, sürücü ve poz düzenlemeleri kaynakta izlenebilir.
+Kare, klip ve Wire örneklemesinden sonra FK veya kayıtlı iki segmentli IK
+pozunu çözer. Ölçüm, kemik yönüyle referans yönünün dünya uzayındaki
+işaretsiz açısıdır. Ardından öğretilen yerel kemik dönüşleri uygulanır.
+Sürücü örnekleri, iki noktanın veya referansın üst dalına geri yazamaz.
+Geçici FK testi yalnız öğretilmek üzere düzenlenen kemiğin o andaki
+pozuna öncelik verir. Sıfır uzunlukta ölçüm taban pozu korunur ve
+okuma **Unavailable** olur.
 
-Panoda grup adı, ölçüm birimi, değer ve sürücü durumu gösterilir.
-XY pedi iki ekseni bir işlemde düzenler. Aynı kanalın pano, Inspector,
-viewport ve Timeline değeri eşzamanlıdır. Pano tasarımı ve sürgü etkileşimi
-ayrı taslak işlemleridir. Auto Key açıkken düzenlenebilir kontrol için key
-yazılır. Wire'ın sürdüğü hedef, kullanıcıyı ilgili sürücüye yönlendirir.
+[Sayısal regresyon](../../../src/lib/model3d/render/applyModelPoseDriver.test.ts)
+`35°`, `62,5°` ve `90°` ölçümlerinde öğretilen `0°`, `40°` ve
+`70°` FK ofsetlerini doğrular. Aynı fixture'da tam hold ile `90°`
+ölçümü `40°` el ofsetini korur. FK ve IK aynı kol yönünü ürettiğinde
+ölçüm ve el pozu eşleşir. Character bake aynı karelerin kemik dönüşlerini
+yazar. Raster ve mevcut poz GLB aynı poz değerlendirmesini kullanır.
+Character Package için seçili modelin dışından gelen etkin sahne Wire
+bağlantıları önce koparılır.
+
+**İlk dilim kabulü.** 759 Vitest dosyasında 5.372 test geçti. MCP ve üretim
+derlemeleri tamamlandı. Apple Silicon macOS paketi yerel imza denetimini
+geçti. `npm run desktop:smoke -- --pose-driver --screenshot` FK/IK
+ölçümünü, üç poz örneğini, Hold, Undo/Redo, tek Inspector paneli ve
+taşınabilir projenin yeniden açılmasını doğruladı.
+
+**Sonraki profil.** Genel post-IK Wire çıkışı, mesafe/konum ölçümleri,
+düzenlenebilir pano ve XY pedi, çoklu sürücü ve RBF poz düzeltmeleri
+kendi kabul adımlarını izler. Parça paleti, araç ve runtime desteği
+aşağıdaki dilimlerde ayrıntılandırılır. MCP `inspect_model3d_ik` kayıtlı
+sürücü kaynağını `poseDriver` alanında okur. Sürücü ayarları ve örnekler
+native panel üzerinden düzenlenir. Web Player Scene bu canlı profili
+açık tanıyla reddeder.
 
 ## Mekanik parçalar, yol ve temas
 
@@ -122,7 +136,7 @@ profilinde kendi durumunu ve yeniden başlatma kurallarını taşır.
 
 | Dilim | Teslim | Kabul |
 | --- | --- | --- |
-| 1 · Kolu kaldırınca açılan el | Mevcut tek iki segmentli ithal IK, adlandırılmış poz ve Wire üzerine bir skaler Poz Öğret, açı ölçümü ve sürgülü pano. | Açık el/bardak/yumruk örnekleri, başparmak maskesi, 35°/62,5°/90° sayısal sonuçları, FK/IK ölçüm eşliği, bardağın bırakılmaması ve döngü reddi. |
+| 1 · Kolu kaldırınca açılan el | İçe aktarılan tek model örneğinde Pose Driver, açı ölçümü, maskeli FK örnekleri ve iki skaler Hold girişi. | 35°/62,5°/90° sayısal sonuçları, tam hold, FK/IK ölçüm eşliği, geçersiz ölçümde taban poza dönüş ve Character bake eşliği. [Test fixture'ı](../../../src/lib/model3d/render/applyModelPoseDriver.test.ts) |
 | 2 · Modüler kurulum ve palet | Rol/soket eşleme, tekrar kullanılabilir El/Kol/Bacak/Omurga/Teker/Piston, kılavuz önerisi ve ayna, FK/IK kontrol üretimi ve poz eşleme. | Aynı el iki farklı kemik adlandırması olan modele eşlenir. Eksik rol ve soket döngüsü yazmadan reddedilir. Yeniden üretim key'leri korur, IK/FK geçişinde uç ve eklem yönleri aynı kalır. Bir, iki, sekiz ve sonradan eklenen dokuzuncu zincir doğrulanır. |
 | 3 · Yüz ve ileri poz | Bağlı mevcut göz/çene/gülümseme rollerini ortak panoya bağla. Göz için XY pedi, sağ/sol gülümseme ve çene için sürgü. İhtiyaca göre çok girişli poz düzeltmesi. Uzun zincir IK'si çözücü profili olarak değerlendirilir. | Eksik yüz rolü tanısı, XY Undo ve Auto Key, iki rig örneğinde bağımsızlık. Uzun zincirde erişim, pole/kıvrılma ve degenerate durumlar kendi testlerine sahip olur. |
 | 4 · Kinematik araç ve zemin | Yol ilerlemesini uzunlukla örnekle. Tekerin direksiyon, dönme ve süspansiyon eksenlerini ayrı bağla. Düzlem ve sabit üçgen zemin için ortak en yakın temas sorgusu ekle. Temas mesafesinden sınırlı süspansiyon ve kasanın yatışı hesaplanır. Aynı temas portu ayak veya pistonda kullanılabilir. | Yarıçapı 0,5 m teker `π` m yol aldığında 360° döner. Sabit pozda tek teker altına 0,1 m tümsek konunca yalnız o tekerin ölçümü 0,1 m değişir. Temas kesilince uzama sınırı uygulanır. Geri/ileri scrub aynı sonucu verir. |

@@ -1247,6 +1247,102 @@ async function exerciseSceneWire(application, page, profile, screenshot) {
   console.log('3D scene Wire: Inspector and graph entry, 2 → 7 → 14, Undo/Redo, portable reopen, disable and remove verified.')
 }
 
+/** Teach local hand rotations in the packaged inspector and verify that the
+ * same source drives the rendered post-IK readout and a reopened project. */
+async function exercisePoseDriver(application, page, profile, screenshot) {
+  await resizeWindow(application, page, 1440, 900)
+  const name = 'Pose driver study'
+  const asset = join(profile, `${name}.gltf`)
+  await writeFile(asset, workspaceFixture(await readFile(join(root, 'examples/3d/chorono-robot.glb'))))
+  const mode = page.getByRole('navigation', { name: 'Editor mode' })
+    .getByRole('button', { name: '3D Modeling & Animation', exact: true })
+  await mode.click()
+  const [picker] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Open GLB / glTF', exact: true }).click()])
+  await picker.setFiles(asset)
+  const nav = page.getByRole('navigation', { name: '3D workspace · Beta' })
+  const inspector = page.getByRole('region', { name: 'Rig inspector', exact: true })
+  const skeleton = page.getByRole('region', { name: 'Rig skeleton', exact: true })
+  const panel = inspector.getByRole('region', { name: 'Pose Driver', exact: true })
+  const button = name => panel.getByRole('button', { name, exact: true })
+  const field = name => inspector.getByRole('textbox', { name, exact: true })
+  const angle = panel.locator('output[aria-label="Measured angle"]')
+  const position = panel.locator('output[aria-label="Driven pose position"]')
+  const readout = (locator, text) => locator.filter({ hasText: new RegExp(`^${text.replaceAll('.', '\\.')}\$`) }).waitFor()
+  const chooseTask = async () => {
+    await openModelWorkspace(nav, 'IK / Rig')
+    await page.getByRole('group', { name: 'Rig task', exact: true }).getByText('Pose / Face', { exact: true }).click()
+    await skeleton.getByRole('button', { name: 'Reach tip', exact: true }).click()
+  }
+  await chooseTask()
+  const rootSelect = panel.getByRole('combobox', { name: 'Start bone', exact: true })
+  await rootSelect.selectOption(await rootSelect.locator('option').filter({ hasText: /^Root joint · / }).getAttribute('value'))
+  await panel.getByRole('combobox', { name: 'Reference direction', exact: true }).selectOption('+X')
+  await button('Create pose driver').click()
+  await readout(angle, '90.0°')
+  await readout(position, '0.000')
+
+  const targetId = await panel.getByRole('combobox', { name: 'Pose target', exact: true }).inputValue()
+  assert.match(targetId, /^n\d+$/)
+  const teach = button('Teach pose sample')
+  await teach.click()
+  await enterNumber(field('FK Z (°)'), 45)
+  await enterNumber(field('Sample position'), .5)
+  await teach.click()
+  await enterNumber(field('FK Z (°)'), 90)
+  await enterNumber(field('Sample position'), 1)
+  await teach.click()
+  const samples = panel.getByRole('group', { name: 'Taught pose samples', exact: true })
+  await samples.getByRole('button', { name: '1 · 1 bones', exact: true }).waitFor()
+  assert.equal(await samples.getByRole('button').count(), 3)
+
+  await inspector.getByRole('button', { name: 'IK', exact: true }).click()
+  await inspector.getByRole('checkbox', { name: 'Preview IK', exact: true }).check()
+  await enterNumber(field('Target X'), .3)
+  await inspector.getByRole('button', { name: 'Save IK', exact: true }).click()
+  await page.waitForFunction(() => {
+    const value = Number.parseFloat(document.querySelector('output[aria-label="Measured angle"]')?.textContent ?? '')
+    return Number.isFinite(value) && Math.abs(value - 90) > .1
+  })
+  const solvedAngle = await angle.textContent()
+  const solvedPosition = await position.textContent()
+  assert.notEqual(solvedPosition, '0.500')
+  await panel.getByRole('slider', { name: 'Hold pose', exact: true }).press('End')
+  await readout(position, '0.500')
+  await readout(angle, solvedAngle)
+  await page.getByRole('button', { name: 'Undo', exact: true }).click()
+  await readout(position, solvedPosition)
+  await page.getByRole('button', { name: 'Redo', exact: true }).click()
+  await readout(position, '0.500')
+  assert.equal(await inspector.getByRole('region', { name: 'Character poses', exact: true }).count(), 1)
+  assert.equal(await panel.count(), 1)
+  if (screenshot) {
+    await panel.getByRole('heading', { name: 'Pose Driver', exact: true }).scrollIntoViewIfNeeded()
+    await page.screenshot({ path: join(desktopOutput, '3d-pose-driver.png'), animations: 'disabled' })
+  }
+
+  await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
+  const path = join(profile, 'pose-driver.chorono.json')
+  const document = await saveProject(application, page, path)
+  const instance = document.projectModelScenes.find(record => record.name === name).model3d.content.instances.primary
+  assert.equal(instance.poseDriver.hold, 1)
+  assert.equal(instance.poseDriver.holdPosition, .5)
+  assert.equal(instance.poseDriver.assetRevision, instance.revision)
+  assert.deepEqual(instance.poseDriver.samples.map(sample => sample.position), [0, .5, 1])
+  assert.ok(instance.rig?.ik)
+  for (const { position, joints } of instance.poseDriver.samples)
+    assert.ok(Math.abs(joints[targetId].z - Math.sin(position * Math.PI / 4)) < 1e-6)
+
+  const [reopen] = await Promise.all([page.waitForEvent('filechooser'), chooseCommand(page, 'File', 'Open Scene JSON…')])
+  await reopen.setFiles(path)
+  await page.getByText(`Loaded scene from ${basename(path)}`, { exact: true }).waitFor()
+  await mode.click()
+  await page.getByRole('list', { name: 'Project 3D scenes' }).getByRole('button', { name, exact: true }).click()
+  await chooseTask()
+  await readout(angle, solvedAngle)
+  await readout(position, '0.500')
+  console.log('Pose Driver: FK and post-IK angle, three taught samples, hold, Undo/Redo and portable reopen verified.')
+}
+
 /** Exercise drawing, portable skeleton binding and the independent Rig viewport rail. */
 async function exerciseManualRig(application, page, profile) {
   await resizeWindow(application, page, 1600, 1000)
@@ -8955,6 +9051,10 @@ async function smoke() {
     }
     if (process.argv.includes('--manual-rig')) {
       await exerciseManualRig(application, page, profile)
+      return
+    }
+    if (process.argv.includes('--pose-driver')) {
+      await exercisePoseDriver(application, page, profile, process.argv.includes('--screenshot'))
       return
     }
     if (process.argv.includes('--scene-camera')) {

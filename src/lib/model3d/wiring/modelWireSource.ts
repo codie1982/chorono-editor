@@ -2,6 +2,7 @@ import { dependencyOrder } from '../../core/graph/dependencyOrder'
 import { primitiveChannelPaths } from '../animation/modelPrimitiveChannels'
 import { sceneCameraChannelPaths } from '../animation/modelSceneCameraChannels'
 import { modelTrackPresentation } from '../animation/modelTrackPresentation'
+import { MODEL_POSE_DRIVER_CONTROLS, modelPoseDriverControlPath } from '../animation/modelCharacterPath'
 import { modelContentPaths } from '../content/modelContent'
 import type { ModelParameter } from '../content/types'
 import { orderedModelRigParameters } from '../rig/modelRigWires'
@@ -62,6 +63,8 @@ function modelWirePaths(data: Model3DData): readonly string[] {
   return [
     ...primitiveChannelPaths(data).filter(path => !/\.(visible|color)$/.test(path)),
     ...modelContentPaths(data.content).filter(path => supportedImportedPath(data, path)),
+    ...Object.entries(data.content?.instances ?? {}).flatMap(([id, instance]) => instance.poseDriver
+      ? MODEL_POSE_DRIVER_CONTROLS.map(control => modelPoseDriverControlPath(id, control)) : []),
     ...sceneCameraChannelPaths(data).filter(path => !path.endsWith('.color') && !areaLights.has(path.split('.')[3])),
   ]
 }

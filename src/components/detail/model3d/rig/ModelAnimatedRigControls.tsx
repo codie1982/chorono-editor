@@ -1,7 +1,7 @@
 'use client'
 
 import { faceChannelRange } from '@/lib/model3d/face/modelFaceSource'
-import { boundModelFaceChannels, modelFaceValuePath, writeModelCharacterValue } from '@/lib/model3d/animation/modelCharacterPath'
+import { MODEL_POSE_DRIVER_CONTROLS, boundModelFaceChannels, modelFaceValuePath, modelPoseDriverControlPath, writeModelCharacterValue } from '@/lib/model3d/animation/modelCharacterPath'
 import { FACE_LABELS } from '@/lib/model3d/animation/modelTrackPresentation'
 import type { ModelContentInstance } from '@/lib/model3d/content/types'
 import type { ModelClipEditor } from '../../ModelContentTimeline'
@@ -14,7 +14,8 @@ export function ModelAnimatedRigControls({ instance, instanceId, model }: {
 }) {
   const roles = boundModelFaceChannels(instance.face)
   const ik = instance.rig?.ik
-  if (!roles.length && !ik) return null
+  const driver = instance.poseDriver
+  if (!roles.length && !ik && !driver) return null
   const write = (path: string, value: number) => model.updateLayer(writeModelCharacterValue(model.previewLayer, path, value))
   const root = `model3d.content.instances.${instanceId}.rig.ik`
   return <details open className="min-w-0 space-y-2 border-t border-slate-700 pt-2 text-xs">
@@ -24,6 +25,11 @@ export function ModelAnimatedRigControls({ instance, instanceId, model }: {
       const [min, max] = faceChannelRange(role)
       return <ModelNumber key={role} label={FACE_LABELS[role]} keyPath={path} value={instance.face!.values[role]}
         min={min} max={max} step={.01} onChange={value => write(path, value)} />
+    })}
+    {driver && MODEL_POSE_DRIVER_CONTROLS.map(control => {
+      const path = modelPoseDriverControlPath(instanceId, control)
+      return <ModelNumber key={control} label={control === 'hold' ? 'Hold weight' : 'Held pose position'}
+        keyPath={path} value={driver[control]} min={0} max={1} step={.01} onChange={value => write(path, value)} />
     })}
     {ik && <>
       <ModelNumber label="IK influence" keyPath={`${root}.influence`} value={ik.influence} min={0} max={1} step={.01}

@@ -44,6 +44,7 @@ export function modelTrackPresentation(data: Model3DData | undefined, path: stri
     const instance = data?.content?.instances[parts[3]], name = instance?.name ?? parts[3]
     const face = modelFaceAddress(path)
     if (face) return finish(name, 'Face controls', FACE_LABELS[face.channel])
+    if (parts[4] === 'poseDriver') return finish(name, 'Pose driver', parts[5] === 'hold' ? 'Hold weight' : 'Held pose position')
     if (parts[4] === 'jointRotations') return finish(`${name} / ${instance?.nodes[parts[5]]?.name ?? parts[5]}`, 'Joint pose', 'Local rotation')
     if (parts[4] === 'nodes') return finish(`${name} / ${instance?.nodes[parts[5]]?.name ?? parts[5]}`, title(parts[6]), title(parts.at(-1) ?? ''))
     if (parts[4] === 'materials') return finish(`${name} / Material ${parts[5]}`, 'Material', title(parts[6]))

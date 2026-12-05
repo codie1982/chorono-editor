@@ -153,6 +153,54 @@ with a second authored clip. The preview uses absolute milliseconds and
 a shared authored fallback for missing channels. It does not modify the
 source clips or add a transport to the serialized model.
 
+### Pose Driver
+
+Open **IK / Rig → Pose / Face → Pose Driver** for one imported instance.
+Under **Angle measurement**, select a **Start bone**, its immediate child
+as **End bone**, and a **Reference node** with a local **Reference direction**.
+The measurement is the unsigned angle in degrees between the sampled bone
+segment and this reference direction in world space. **Angle at pose 0**
+and **Angle at pose 1** map distinct angles to the ends of the normalized
+pose range. The defaults are 90° and 35°.
+
+In **Teach Pose**, capture the **Current FK test pose** of one **Pose target**
+or choose a named pose. A named pose can teach its entire bone selection.
+**Teach pose sample** at a **Sample position** replaces only the taught
+bones at that position. For a hand, teach the open pose at 0, the cup grip
+at 0.5, and the closed pose at 1. At 62.5° the position is 0.5 with
+the default angles. **Hold pose** mixes the measured position with
+**Held pose position**. Set hold to 1 and the held position to 0.5 to
+keep the cup grip as the arm rises to 90°.
+
+Drive **Hold weight** and **Held pose position** in **Animation → Pose and
+IK animation** or connect their numeric `hold` / `holdPosition` channels
+through 3D Wire Parameters. An active Wire owns its target channel. **Measured
+angle** and **Pose position** are readouts for the evaluated frame.
+Changes use the 3D detail draft. **Apply & return** publishes one editor
+Undo entry to the portable project.
+
+[`modelPoseDriver.ts`](modelPoseDriver.ts) binds one v1 record to the
+imported asset revision. The driver accepts up to 32 sample positions
+and 64 driven bones. Each bone interpolates between its own taught local
+quaternions. Invalid ownership or references fail validation. Sampling
+an invalid direction preserves the evaluated base pose and clears the
+readout. [`ModelPose`](../render/ModelPose.ts) applies the driver after
+FK or IK sampling. An explicit FK test offset temporarily overrides the
+driven output of that bone. Angles, readouts and preview offsets remain
+derived.
+
+Raster, current-pose GLB, and Character Package bake use this evaluator.
+Current-pose GLB carries the sampled transform result. Verify numerical FK,
+IK, hold and baked-frame parity in
+[`applyModelPoseDriver.test.ts`](../render/applyModelPoseDriver.test.ts).
+Character Package isolation keeps same-character Wire links. Disconnect
+enabled incoming scene wires from outside the character before packaging.
+MCP's `inspect_model3d_ik` returns the saved `poseDriver` source or null.
+Authoring and
+sample capture are native editor operations. General post-IK Wire output,
+portable rig parts, vehicle controls and live Web Player/runtime support
+remain separate deliverables.
+
 ### Character Package v1
 
 In **Animation → Motion**, open **Character Package** in the Inspector.
@@ -181,5 +229,5 @@ try {
 The baked layout is glTF node-local translation/rotation/scale, visibility
 and mesh-local morph weights. A frame replaces authored node evaluations
 before skinning. Live native clips, quaternion offsets, facial bindings
-and IK are bypassed. Placement belongs to the caller. Package buffers and
+IK and pose drivers are bypassed. Placement belongs to the caller. Package buffers and
 transport state stay outside editable source and Undo.

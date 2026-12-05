@@ -49,6 +49,8 @@ export interface ModelContentInstance {
   face?: import('../face/modelFaceSource').ModelFaceSource
   jointRotations?: Readonly<Record<string, import('../../geometry/UnitQuaternion').UnitQuaternion>>
   poseLibrary?: readonly import('../animation/modelCharacterPose').SavedModelCharacterPose[]
+  /** Revision-bound scalar response to the solved arm direction. */
+  poseDriver?: import('../rig/modelPoseDriver').ModelPoseDriver
 }
 export interface ModelParameter {
   name: string; type: 'number' | 'boolean'; value: number | boolean

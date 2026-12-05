@@ -104,7 +104,7 @@ const componentSelectionTools = MODEL_VIEWPORT_TOOLS.filter(({ id }) => id === '
 export function ModelViewport({ model, resource, lookup, selection, selections, isolated, sceneFrameRequest, sceneTargetSelected, onScenePivotSelect, onSelect, onSelectMany, pane, onPaneChange, controls, index, onUseView, onActiveView, workspace,
   onMeasurementChange, sourceDisabled: draftDisabled, onSelectAll, onDeleteSelected, onOpenContextMenu, onOpenMeshContextMenu, onSelectAllComponents,
   addAssets, candidate, onCandidate, canAddPrimitive, canAddModel, canAddSceneObject, onCreated, onCreationActive, onAddModel, onAddCamera, onAddLight, editSelection, onEditPick, onExitEditMode, outputAspect = 1,
-  desktop, desktopSceneTools, toolsHost, modelingContext, modelingMenu, duplicationRequest, onMaterial, onRender, contextLabel, rigView, rigInstanceId, rigPreview, nativeRig, manualRig, uvPreview, uvSelection, uvGizmo, uvChecker, surfacePaint, textureFacePick, textureDrop, weightPaint, emitterEditor, meshInteraction, animationOverlays }: {
+  desktop, desktopSceneTools, toolsHost, modelingContext, modelingMenu, duplicationRequest, onMaterial, onRender, contextLabel, rigView, rigInstanceId, rigPreview, onPoseDriverMeasurement, nativeRig, manualRig, uvPreview, uvSelection, uvGizmo, uvChecker, surfacePaint, textureFacePick, textureDrop, weightPaint, emitterEditor, meshInteraction, animationOverlays }: {
   desktop?: boolean; toolsHost?: HTMLDivElement | null; pane: ModelViewportPanePreferences; onPaneChange(patch: Partial<ModelViewportPanePreferences>): void
   desktopSceneTools?: ToolbarMenuSection
   emitterEditor?: ModelSimulationRuntime
@@ -136,6 +136,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   rigView?: boolean
   rigInstanceId?: string
   rigPreview?: ModelRigPreview
+  onPoseDriverMeasurement?(value: ModelRigProjection['poseDriverMeasurement']): void
   manualRig?: ModelBoneViewportControls
   nativeRig?: { objectId?: string; activeBone?: string; data?: Model3DData; draftBones?: readonly string[]; onHelper?(id: string): void
     imported?: ModelInspection['importedRig']; loopMesh?: import('@/lib/model3d/modeling/poly/meshSnapshot').MeshSnapshot
@@ -211,6 +212,8 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   const emitterPick = !sourceDisabled ? emitterEditor?.pick : undefined
   const emitterSources = emitterEditor?.sources
   const [jointPoints, setJointPoints] = useState<ModelRigProjection | null>(null)
+  const poseDriverMeasurement = jointPoints?.poseDriverMeasurement
+  useEffect(() => onPoseDriverMeasurement?.(poseDriverMeasurement), [onPoseDriverMeasurement, poseDriverMeasurement])
   const gesture = useRef<{ dispose?(): void; cancel(...args: never[]): void } | null>(null)
   const nativeGesture = useRef<{ start: ModelViewCamera } | null>(null)
   const currentCamera = useRef(pane.camera), changePane = useRef(onPaneChange)

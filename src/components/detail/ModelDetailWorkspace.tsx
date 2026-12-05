@@ -19,12 +19,17 @@ import { ModelSimulationPanel } from './model3d/simulation/ModelSimulationPanel'
 import { ModelSimulationTransport } from './model3d/simulation/ModelSimulationTransport'
 import { defaultNativeWeightBrush } from '@/lib/model3d/modeling/organic/nativeWeightBrush'
 import type { ModelWeightPaint } from './model3d/rig/useModelWeightPaint'
-import { captureModelCharacterPose, type SavedModelCharacterPose } from '@/lib/model3d/animation/modelCharacterPose'
-import { applyModelPoseAtTime, clearModelJointOffset, editModelPoseInstance } from '@/lib/editor/detail/modelCharacterPoseCommand'
-import { modelFaceValuePath, boundModelFaceChannels } from '@/lib/model3d/animation/modelCharacterPath'
+import { canOffsetModelJoint, captureModelCharacterPose, type SavedModelCharacterPose } from '@/lib/model3d/animation/modelCharacterPose'
+import { applyModelPoseAtTime, clearModelJointOffset, editModelPoseDriver, editModelPoseInstance } from '@/lib/editor/detail/modelCharacterPoseCommand'
+import { modelFaceValuePath, boundModelFaceChannels, modelPoseDriverControlPath } from '@/lib/model3d/animation/modelCharacterPath'
+import { IDENTITY_QUATERNION, multiplyUnitRotations, xyzDegreeRotation } from '@/lib/geometry/UnitQuaternion'
+import type { ModelPoseDriver } from '@/lib/model3d/rig/modelPoseDriver'
+import type { ModelRigProjection } from '@/lib/model3d/inspection/types'
+import { modelWireTargetPaths } from '@/lib/model3d/wiring/modelWireSource'
 import { duplicateCharacter, projectCharacterScene } from '@/lib/model3d/character/characterSource'
 import { ModelCharacterPackagePanel } from './model3d/rig/ModelCharacterPackagePanel'
 import { ModelCharacterPoseControls } from './model3d/rig/ModelCharacterPoseControls'
+import { ModelPoseDriverControls } from './model3d/rig/ModelPoseDriverControls'
 import { hasFaceBinding, modelFaceJointIds, withModelFace, type ModelFaceSettings } from '@/lib/model3d/face/modelFaceSource'
 import { ModelNativeRigWorkspace } from './model3d/rig/ModelNativeRigWorkspace'
 import { useModelCommandPreview } from './model3d/useModelCommandPreview'
@@ -291,6 +296,9 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
   const [toolsHost, setToolsHost] = useState<HTMLDivElement | null>(null)
   const [creationOwner, setCreationOwner] = useState<number>()
   const [animationTask, setAnimationTask] = useState<ModelAnimationTask>('skeleton')
+  const [poseDriverReadout, setPoseDriverReadout] = useState<{
+    instanceId: string; revision: string; value: NonNullable<ModelRigProjection['poseDriverMeasurement']>
+  }>()
   const [animationLayout, setAnimationLayout] = useState<ModelAnimationLayout>('timeline')
   const [motionPaths, setMotionPaths] = useState(false)
   const [motionGhost, setMotionGhost] = useState(false)
@@ -468,6 +476,14 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     ? withModelContent(data, primary.inventory) : data, [inspectImportedSource, primary, data])
   const instanceId = (selectedNode || selectedAssembly) && selection ? selection.instanceId : 'primary'
   const instance = inspectorData.content?.instances[instanceId]
+  const authoredDriver = draft.scene.layers[0]?.model3d?.content?.instances[instanceId]?.poseDriver
+  const reportPoseDriver = useCallback((value: ModelRigProjection['poseDriverMeasurement']) => {
+    const revision = instance?.revision
+    setPoseDriverReadout(current => !revision || !value ? undefined
+      : current?.instanceId === instanceId && current.revision === revision
+        && current.value.angleDegrees === value.angleDegrees && current.value.position === value.position
+        ? current : { instanceId, revision, value })
+  }, [instanceId, instance?.revision])
   const rigViewportIsolation = useMemo<readonly ModelSelection[] | undefined>(() => {
     if (!rigTask || manualRig.picking) return undefined
     return rigViewportSelections(selections, id =>
@@ -884,6 +900,29 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     } catch (failure) { model.setError(failure instanceof Error ? failure.message : String(failure)) }
   }
   const characterReady = !!instance && !!primary?.inventory && rigNodes.some(node => node.kind === 'Bone' || !!node.morphTargets?.length)
+  /** Send the editable driver source to the same draft that owns IK and pose.
+   * Readouts and FK inspection values remain outside the authored snapshot. */
+  const changePoseDriver = (next: ModelPoseDriver | undefined) => {
+    const baseInventory = primary?.inventory, inventory = selectedResource?.inventory
+    if (!instance || stale || !baseInventory || !inventory || draft.isTransactionActive()) return
+    const basis = draft.getCommittedScene()
+    model.playback.handlePause()
+    model.change(next ? 'Edit taught pose driver' : 'Remove taught pose driver', scene => {
+      const layer = scene.layers[0]
+      const model3d = withModelContent(layer.model3d!, baseInventory)
+      const prepared = model3d === layer.model3d ? scene : { ...scene, layers: [{ ...layer, model3d }] }
+      return editModelPoseDriver(prepared, instanceId, next, inventory)
+    })
+    if (next && authoredDriver && next.samples !== authoredDriver.samples && draft.getCommittedScene() !== basis) setRigPreview(undefined)
+  }
+  /** Capture the selected bone's local FK offset independently of the driver
+   * result. An explicit FK test overrides that output in the viewport. */
+  const captureDriverJoint = (id: string) => {
+    if (!instance || !canOffsetModelJoint(instance, id) || !rigNodes.some(node => node.id === id && node.kind === 'Bone')) return undefined
+    const base = instance.jointRotations?.[id] ?? IDENTITY_QUATERNION
+    const delta = activeRigPreview?.rotations[id]
+    return delta ? multiplyUnitRotations(base, xyzDegreeRotation(delta)) : base
+  }
   /** Read the committed character with its complete private clips. The package
    * job can outlive a render, so check both draft and parent source before save. */
   const readCharacterSource = () => {
@@ -2045,6 +2084,16 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
         model.playback.handlePause()
         model.change('Clear joint offset', scene => clearModelJointOffset(scene, instanceId, selectedJoint.id))
       } : undefined} />
+  const drivenPoseControls = authoredDriver ? modelWireTargetPaths(data) : undefined
+  const poseDriverControls = rigTask === 'pose' && instance && rigNodes.some(node => node.kind === 'Bone') &&
+    <ModelPoseDriverControls key={`pose-driver:${instanceId}:${instance.revision}`} revision={instance.revision} nodes={rigNodes}
+      driver={authoredDriver} poses={instance.poseLibrary ?? []} selectedJointId={selectedJoint?.id}
+      measurement={authoredDriver && poseDriverReadout?.instanceId === instanceId && poseDriverReadout.revision === instance.revision
+        ? poseDriverReadout.value : undefined}
+      disabled={stale || instance.frozen || selections.length !== 1}
+      holdDisabled={drivenPoseControls?.has(modelPoseDriverControlPath(instanceId, 'hold'))}
+      holdPositionDisabled={drivenPoseControls?.has(modelPoseDriverControlPath(instanceId, 'holdPosition'))}
+      onChange={changePoseDriver} onCapture={captureDriverJoint} />
   const manualSkeletonControls = rigTask === 'skeleton' ? <ModelManualSkeletonTools
     tools={manualRig} disabled={stale || !!loopTool.draft || nativeRigPreview.active || importedSkin.preview.active} /> : undefined
   const renderTaskInspector = nativeRigObject && rigTask ? () => <ModelNativeRigWorkspace
@@ -2090,6 +2139,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
           ? current : { instanceId, revision: rigRevision, rotations: {}, morphWeights: {} }))
       }} />
     {rigTask === 'pose' && characterPoseControls}
+    {poseDriverControls}
   </ModelRigInspector></> : taskInspector[workspace]
   const commandMesh = editObject && objectMeshSnapshot(editObject)
   const elementTransferReason = editSelection?.mode === 'element' && editObject ? meshTransferReason(data, editObject) : undefined
@@ -2271,6 +2321,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
         } : undefined}
         contextLabel={workspace === 'render' ? undefined : activeSelectionName}
         rigView={!!rigTask}
+        onPoseDriverMeasurement={index === 0 && rigTask === 'pose' && authoredDriver ? reportPoseDriver : undefined}
         manualRig={loopTool.draft ? undefined : manualRig.viewport}
         rigInstanceId={nativeRigObject ? nativeSkin || loopPreview ? PRIMITIVE_SELECTION_INSTANCE : undefined
           : rigTask && (importedSkin.source || loopPreview || rigNodes.some(node => node.kind === 'Bone')) ? instanceId : undefined}

@@ -1,10 +1,11 @@
 import type { ChronoScene, AnimatableValue } from '../../types'
 import { applyModelCharacterPose, type ModelCharacterPose } from '../../model3d/animation/modelCharacterPose'
-import { boundModelFaceChannels, modelFaceValuePath, modelJointRotationPath } from '../../model3d/animation/modelCharacterPath'
+import { MODEL_POSE_DRIVER_CONTROLS, boundModelFaceChannels, modelFaceValuePath, modelJointRotationPath, modelPoseDriverControlPath } from '../../model3d/animation/modelCharacterPath'
 import { IDENTITY_QUATERNION } from '../../geometry/UnitQuaternion'
 import { contentTimelineContext } from '../../timeline/authoring/TimelineAuthoringContext'
 import { prepareSetKey } from '../../timeline/authoring/setKey'
-import type { ModelContentInstance } from '../../model3d/content/types'
+import type { ModelContentInstance, ModelInventory } from '../../model3d/content/types'
+import { assertModelPoseDriver, assertModelPoseDriverInventory, type ModelPoseDriver } from '../../model3d/rig/modelPoseDriver'
 
 /** Immutable scoped edit for a prepared imported instance. The owning model
  * draft validates both decoded IDs and clip writer ownership before publish. */
@@ -16,6 +17,26 @@ export function editModelPoseInstance(scene: ChronoScene, instanceId: string,
   const next = edit(instance)
   return { ...scene, layers: [{ ...layer, model3d: { ...model, content: { ...content,
     instances: { ...content.instances, [instanceId]: next } } } }] }
+}
+
+/** Edit one instance's taught response without sampling the active clip.
+ * Removing the response drops only its private control tracks. The draft
+ * command also prunes wires at those addresses and restores them on Undo. */
+export function editModelPoseDriver(scene: ChronoScene, instanceId: string, next: ModelPoseDriver | undefined,
+  inventory: ModelInventory): ChronoScene {
+  const edited = editModelPoseInstance(scene, instanceId, instance => {
+    if (instance.revision !== inventory.revision) throw new Error('The pose driver belongs to a different model revision.')
+    const { poseDriver: _previous, ...rest } = instance
+    const updated = next ? { ...rest, poseDriver: next } : rest
+    assertModelPoseDriver(updated)
+    assertModelPoseDriverInventory(updated, inventory)
+    return updated
+  })
+  if (next) return edited
+  const targets = new Set(MODEL_POSE_DRIVER_CONTROLS.map(control =>
+    `layers.${edited.layers[0].id}.${modelPoseDriverControlPath(instanceId, control)}`))
+  return { ...edited, timelines: edited.timelines.map(clip =>
+    ({ ...clip, tracks: clip.tracks.filter(track => !targets.has(track.target)) })) }
 }
 
 /** Apply a static pose or insert all of its atomic control keys at one local

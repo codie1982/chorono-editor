@@ -92,6 +92,29 @@ character's original assets, editable rig/keys and baked joint/morph
 clips. **Open Character Package** verifies an offline file. **Save
 editable 3D scene** extracts ordinary portable scene JSON.
 
+### Pose Driver on imported skeletons
+
+Use **IK / Rig → Pose / Face → Pose Driver** and **Angle measurement** to
+select **Start bone**, its child **End bone**, **Reference node**, and a local
+reference direction. The panel reads the angle after the FK or IK pose is
+evaluated. Teach FK test or named bone poses at normalized sample positions.
+For the grip example, angle 90° maps to open pose 0, angle 35° to closed
+pose 1, and position 0.5 contains the cup grip. Set **Hold pose** to 1 and
+**Held pose position** to 0.5 to keep that grip as the arm rises.
+
+Private Animation clips key **Hold weight** and **Held pose position**.
+The numeric 3D Wire catalogue exposes the same `hold` and `holdPosition`
+channels. The measured angle is currently a panel readout. The
+`inspect_model3d_ik` returns the detached authored `poseDriver` record
+or null. Setups and samples use the native editor. The MCP tool exposes no mutation
+or SceneAPI mutation for this record.
+
+Portable source keeps the editable setup. Raster, current-pose GLB and
+Character Package bake share the pose evaluator. Disconnect enabled
+incoming scene wires from outside the selected character before packaging.
+Web Player Scene rejects the live pose driver profile. See the
+[3D rig contract](../../../src/lib/model3d/rig/README.md#pose-driver).
+
 ### Saved IK on imported skeletons
 
 Use `inspect_model3d_ik({ownerId, instanceId})` to read the imported chains,

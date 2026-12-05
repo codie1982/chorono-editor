@@ -19,11 +19,13 @@ export function assertModelPlaybackExport(scene: Pick<ChronoScene, 'layers'>): v
   if (scene.layers.some(layer => layer.type === 'model3d')) throw new Error('Boxed 3D is not supported by basic/native runtime or standalone HTML export. Use Web Player Scene (JSON) for browser playback, or export raster output.')
 }
 
-/** Released Web Players predate 3D Wire, saved IK, face controls and authored Skin. Refuse a playback artifact that
+/** Released Web Players predate 3D Wire, pose drivers, saved IK, face controls and authored Skin. Refuse a playback artifact that
  * would reopen as an unposed model. Portable editor source remains valid. */
 export function assertModelWebPlaybackExport(scene: Pick<ChronoScene, 'layers'>): void {
   if (scene.layers.some(layer => layer.model3d?.wires?.connections.some(wire => wire.enabled)))
     throw new Error('Web Player Scene does not support 3D Wire Parameters. Save a portable editor project or export raster output.')
+  if (scene.layers.some(layer => Object.values(layer.model3d?.content?.instances ?? {}).some(instance => instance.poseDriver)))
+    throw new Error('Web Player Scene does not support 3D pose drivers. Save a portable editor project or bake the character.')
   const savedIk = scene.layers.some(layer => Object.values(layer.model3d?.content?.instances ?? {}).some(instance => instance.rig))
   const nativeSkin = scene.layers.some(layer => layer.model3d?.modeling?.objects.some(object => object.modifierStack))
   if (scene.layers.some(layer => Object.values(layer.model3d?.content?.instances ?? {}).some(instance => instance.face)))

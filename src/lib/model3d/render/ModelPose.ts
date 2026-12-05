@@ -1,6 +1,6 @@
 import { BAKED_TRANSFORM_STRIDE, bakedCharacterStride, type BakedCharacterFrame } from '../character/bakedCharacter'
 import { applyModelFace } from '../face/applyModelFace'
-import { assertModelFaceInventory } from '../face/modelFaceSource'
+import { assertModelFaceInventory, modelFaceJointIds } from '../face/modelFaceSource'
 import { modelFraming } from './modelFraming'
 import { AnimationMixer, Box3, Group, LoopOnce, MathUtils, Mesh, Object3D, Quaternion, SkinnedMesh, Vector3 } from 'three'
 import { clone } from 'three/addons/utils/SkeletonUtils.js'
@@ -11,7 +11,9 @@ import type { ModelTextureStackContext } from '../texture/modelTextureStackBindi
 import { ModelPoseMaterials } from './ModelPoseMaterials'
 import { applyModelRigPreview } from './applyModelRigPreview'
 import { applyModelIk, type ModelRigGuidePoints } from './applyModelIk'
+import { applyModelPoseDriver, type ModelPoseDriverMeasurement } from './applyModelPoseDriver'
 import { assertModelRigInventory } from '../rig/modelRigSource'
+import { assertModelPoseDriverInventory } from '../rig/modelPoseDriver'
 import type { ModelRigPreview } from '../rig/modelRigPreview'
 import type { ModelUvFaceTarget, ModelUvTexturePreview } from '../inspection/types'
 
@@ -31,6 +33,7 @@ export class ModelPose {
   private readonly mixer: AnimationMixer
   private reservation: ResourceReservation
   private disposed = false
+  private poseDriverMeasurement?: ModelPoseDriverMeasurement
   private readonly baselines: Map<string, ModelPreparedSource['inventory']['nodes'][number]>
   readonly radius: number
   constructor(private readonly source: ModelPreparedSource) {
@@ -72,6 +75,9 @@ export class ModelPose {
   /** Borrow a node for the adjacent Three composition's synchronous geometric
    * queries. Never pass this native handle into application/UI/source data. */
   getNode(id: string): Object3D | undefined { return this.nodes.get(id) }
+  /** Return the most recent evaluated driver readout without exposing native
+   * pose handles. Reset, baked playback and invalid measurements clear it. */
+  getPoseDriverMeasurement(): ModelPoseDriverMeasurement | undefined { return this.poseDriverMeasurement }
   /** Borrow only within the owning composition for world-bounds queries. */
   getMeasureRoot(): Object3D { return this.placement }
   /** Apply a temporary view filter after sample. Selected subtrees and their
@@ -98,8 +104,8 @@ export class ModelPose {
    * this pose; texture images remain borrowed. A matching test IK replaces
    * saved IK for this frame. Local quaternion offsets compound legacy TRS
    * without changing its Euler values. Test and saved face use one adapter.
-   * A failed saved solve blocks output and returns
-   * a diagnostic in inspection. */
+   * The driver samples the solved segment, then applies local offsets. A
+   * failed saved solve blocks output and returns a diagnostic in inspection. */
   sample(instance?: ModelContentInstance, explode = 0, inspection = false, instanceId = 'primary', stacks?: ModelTextureStackContext,
     preview?: ModelRigPreview, rest?: ModelUvFaceTarget, uvTexturePreview?: ModelUvTexturePreview): ModelRigGuidePoints | undefined {
     this.resetSample()
@@ -128,6 +134,7 @@ export class ModelPose {
     this.samplePlacement(instance, inspection, instanceId, stacks, rest, uvTexturePreview)
     if (instance?.rig) assertModelRigInventory(instance, this.source.inventory)
     if (instance?.face) assertModelFaceInventory(instance, this.source.inventory)
+    if (instance?.poseDriver) assertModelPoseDriverInventory(instance, this.source.inventory)
     if (instance?.jointRotations) {
       const offset = new Quaternion()
       for (const [id, q] of Object.entries(instance.jointRotations)) {
@@ -141,12 +148,18 @@ export class ModelPose {
       ? preview : undefined
     const face = test?.face ?? instance?.face
     if (face) applyModelFace(face, id => this.getNode(id))
-    if (test) return applyModelRigPreview(this.placement, id => this.getNode(id), test, saved, face)
-    if (!saved) return undefined
-    const result = applyModelIk(this.placement, this.getNode(saved.tipId), saved)
-    if (!result || !inspection && (result.status === 'unsupported-transform' || result.status === 'degenerate-chain'))
+    const nodeFor = (id: string) => this.getNode(id)
+    const guides = test ? applyModelRigPreview(this.placement, nodeFor, test, saved, face)
+      : saved ? applyModelIk(this.placement, this.getNode(saved.tipId), saved) : undefined
+    const invalidSolve = guides?.status === 'unsupported-transform' || guides?.status === 'degenerate-chain'
+    if (!test && saved && (!guides || !inspection && invalidSolve))
       throw new Error('Saved 3D IK requires a valid chain with positive, uniform transforms.')
-    return result
+    if (instance?.poseDriver && !invalidSolve && (guides || !test?.ik)) {
+      this.poseDriverMeasurement = applyModelPoseDriver(
+        instance.poseDriver, nodeFor, test?.rotations, test?.face && modelFaceJointIds(test.face),
+      )
+    }
+    return guides
   }
   /** Read one validated revision-bound frame in glTF-local units. Baked
    * channels replace all sampled node transforms and morph weights before
@@ -175,6 +188,7 @@ export class ModelPose {
   /** Reset owned nodes and unbind the previous frame's native mixer action. */
   private resetSample(): void {
     if (this.disposed) throw new Error('Expired 3D pose.')
+    this.poseDriverMeasurement = undefined
     this.mixer.stopAllAction()
     for (const r of this.rest) {
       r.node.position.copy(r.position); r.node.quaternion.copy(r.quaternion); r.node.scale.copy(r.scale); r.node.visible = r.visible

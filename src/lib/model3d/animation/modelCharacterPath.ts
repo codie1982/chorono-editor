@@ -8,6 +8,15 @@ import { writePropertyPath } from '../../scene/properties/writePropertyPath'
 export const modelJointRotationPath = (instanceId: string, boneId: string) =>
   `model3d.content.instances.${instanceId}.jointRotations.${boneId}` as const
 
+/** The two authored controls are scalar inputs. Solved measurements and
+ * taught rotations are evaluated later on the pose, outside clip and Wire targets. */
+export const MODEL_POSE_DRIVER_CONTROLS = ['hold', 'holdPosition'] as const
+export type ModelPoseDriverControl = typeof MODEL_POSE_DRIVER_CONTROLS[number]
+export const modelPoseDriverControlPath = (instanceId: string, control: ModelPoseDriverControl) =>
+  `model3d.content.instances.${instanceId}.poseDriver.${control}` as const
+export const isModelPoseDriverControlPath = (path: string): boolean =>
+  /^model3d\.content\.instances\.[^.]+\.poseDriver\.(hold|holdPosition)$/.test(path)
+
 /** Stable role path. The .L/.R suffix is part of the serialized value key. */
 export const modelFaceValuePath = (instanceId: string, channel: FaceChannel) =>
   `model3d.content.instances.${instanceId}.face.values.${channel}` as const
@@ -41,6 +50,7 @@ export function modelCharacterPaths(instanceId: string, instance: ModelContentIn
   const ikRoot = `model3d.content.instances.${instanceId}.rig.ik`
   return [...Object.keys(instance.jointRotations ?? {}).map(id => modelJointRotationPath(instanceId, id)),
     ...boundModelFaceChannels(instance.face).map(channel => modelFaceValuePath(instanceId, channel)),
+    ...(instance.poseDriver ? MODEL_POSE_DRIVER_CONTROLS.map(control => modelPoseDriverControlPath(instanceId, control)) : []),
     ...(instance.rig?.ik ? [`${ikRoot}.influence`,
       ...['targetOffset', 'poleOffset'].flatMap(field => ['x', 'y', 'z'].map(axis => `${ikRoot}.${field}.${axis}`))] : [])]
 }

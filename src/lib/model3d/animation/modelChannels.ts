@@ -2,7 +2,7 @@ import type { ModelContent } from '../content/types'
 import { isUnitQuaternion, type UnitQuaternion } from '../../geometry/UnitQuaternion'
 import { isJointQuaternionTarget } from '../../animation/typedValues'
 import { faceChannelRange } from '../face/modelFaceSource'
-import { modelCharacterPaths, modelFaceAddress, readModelCharacterValue, writeModelCharacterValue } from './modelCharacterPath'
+import { isModelPoseDriverControlPath, modelCharacterPaths, modelFaceAddress, readModelCharacterValue, writeModelCharacterValue } from './modelCharacterPath'
 import type { Layer } from '../../types'
 import type { Model3DData } from '../types'
 import { modelContentPaths } from '../content/modelContent'
@@ -65,6 +65,7 @@ export function channelRange(path: string): readonly [number, number] {
   if (path.endsWith('.orthoHeight')) return [.01, 1e6]
   if (/\.sceneObjects\..+\.intensity$/.test(path)) return [0, 1e5]
   if (path.endsWith('.rig.ik.influence')) return [0, 1]
+  if (isModelPoseDriverControlPath(path)) return [0, 1]
   if (/\.rig\.ik\.(targetOffset|poleOffset)\.[xyz]$/.test(path)) return [-10, 10]
   if (path.endsWith('.native.timeMs')) return [0, 86400000]
   if (path === 'model3d.content.explode') return [0, 10]

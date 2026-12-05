@@ -1,4 +1,4 @@
-import { modelFaceAddress, modelJointRotationPath } from './modelCharacterPath'
+import { MODEL_POSE_DRIVER_CONTROLS, modelFaceAddress, modelJointRotationPath, modelPoseDriverControlPath } from './modelCharacterPath'
 import type { ModelSelection } from '../inspection/types'
 import type { Model3DData } from '../types'
 import { PRIMITIVE_SELECTION_INSTANCE } from '../modeling/poly/primitiveSource'
@@ -22,7 +22,8 @@ export function modelTrackBelongsToSelection(target: string, selection?: ModelSe
   if (!selection) return true
   if (path === modelJointRotationPath(selection.instanceId, selection.nodeId)
     || modelFaceAddress(path)?.instanceId === selection.instanceId
-    || path.startsWith(`model3d.content.instances.${selection.instanceId}.rig.ik.`)) return true
+    || path.startsWith(`model3d.content.instances.${selection.instanceId}.rig.ik.`)
+    || MODEL_POSE_DRIVER_CONTROLS.some(control => path === modelPoseDriverControlPath(selection.instanceId, control))) return true
   if (selection.instanceId === SCENE_OBJECT_SELECTION_INSTANCE)
     return path.startsWith(`model3d.sceneObjects.objectsById.${selection.nodeId}.`)
   if (selection.nodeId === MODEL_INSTANCE_NODE_ID)
