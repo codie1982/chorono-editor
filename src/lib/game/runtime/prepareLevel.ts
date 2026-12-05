@@ -5,6 +5,7 @@ import { readGameLight2D, readGameShape2D } from '../componentRegistry'
 import { assertGameAttachedBoxMotion, gameWorldBoxSize, type GameBoxSize } from '../gameBox2D'
 import { assertGameSideScrollerPhysics, gameSideScrollerPlayerSettings, type GameSideScrollerPlayerSettings } from '../physics2d'
 import { gameAssemblyActorIds } from '../project'
+import { gameTileCollisionRects, gameTileMapVisualId } from '../tilemap/geometry'
 import type { GameLight2D, GameShape2D, Level, SceneEntity } from '../types'
 import type { GameSensor } from './contacts'
 import { expandedGameBox, strictlyInsideBox } from './kinematicCollision'
@@ -101,7 +102,7 @@ export function prepareGameLevel(level: Level, absentActors: readonly string[] =
   }
   const movedIds = new Set<string>()
   const solidActors = new Map<string, ReturnType<typeof expandedGameBox>>()
-  const borders: ReturnType<typeof expandedGameBox>[] = []
+  const fixedSolids: ReturnType<typeof expandedGameBox>[] = []
   const sensors: GameSensor[] = []
   if (player) {
     const actor = actors[player.index]
@@ -124,7 +125,7 @@ export function prepareGameLevel(level: Level, absentActors: readonly string[] =
         })
       }
     }
-    borders.push(
+    fixedSolids.push(
       expandedGameBox({ x: -.5, y: level.height / 2 }, 1, level.height, width, height),
       expandedGameBox({ x: level.width + .5, y: level.height / 2 }, 1, level.height, width, height),
       expandedGameBox({ x: level.width / 2, y: -.5 }, level.width, 1, width, height),
@@ -135,8 +136,18 @@ export function prepareGameLevel(level: Level, absentActors: readonly string[] =
         reportStartupIssue({ key: `solid:${id}`, message: 'The player starts inside a solid box.' })
       }
     }
+    for (const map of level.tileMaps ?? []) {
+      for (const tile of gameTileCollisionRects(map)) {
+        const box = expandedGameBox(tile, tile.width, tile.height, width, height)
+        fixedSolids.push(box)
+        if (strictlyInsideBox(box, actor)) {
+          reportStartupIssue({ key: `solid:${gameTileMapVisualId(level.id, map.id)}:${tile.index}`,
+            message: `The player starts inside TileMap ${map.name} at cell ${tile.index + 1}.` })
+        }
+      }
+    }
   }
-  return { actors, solidActors, borders, sensors, player, movedIds }
+  return { actors, solidActors, fixedSolids, sensors, player, movedIds }
 }
 
 /** Check one resolved attachment chain. Reject an unresolved or cyclic chain. */

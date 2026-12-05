@@ -6,6 +6,7 @@ import {
 import type { GameFrame } from '../runtime'
 import { DEFAULT_GAME_SETTINGS, type GameDisplaySettings } from '../setup/gameSettings'
 import type { EntityDefinition } from '../types'
+import { isGameTileMapVisualId } from '../tilemap/tileMapWorld'
 import { sampleGameUiScreenValues, type GameUiScreenActionAvailability, type GameUiScreenV1 } from '../ui-screen'
 import { gameActorFallbackAppearance } from './gameActorFallbackAppearance'
 import { gameCamera2DWorldToDesign } from './gameCamera2D'
@@ -72,7 +73,8 @@ export class WebGameCanvas {
       canvas.width = width
       canvas.height = height
       const artwork = sourceLayerId ? prepareGameLayerArtwork(scene, sourceLayerId) : undefined
-      return { canvas, playback: createGameVisualPlayback(canvas, artwork?.scene ?? scene),
+      const repaint = isGameTileMapVisualId(id) ? () => { if (this.lastFrame && !this.flowPainter) this.draw(this.lastFrame) } : undefined
+      return { canvas, playback: createGameVisualPlayback(canvas, artwork?.scene ?? scene, repaint),
         centerX: artwork?.centerX ?? width / 2, centerY: artwork?.centerY ?? height / 2 }
     }
     try {
@@ -209,7 +211,7 @@ export class WebGameCanvas {
       } finally { ctx.restore() }
       if (display) this.drawHud(frame, display, deviceSize)
     } finally { ctx.restore() }
-    if (this.uiPainter || this.pausePainter) this.lastFrame = frame
+    this.lastFrame = frame
     this.canvas.dataset.gameTick = String(frame.tick)
     const player = frame.actors.find(actor => actor.isPlayer)
     if (player) {
@@ -248,11 +250,13 @@ export class WebGameCanvas {
       if (actor.shape) {
         drawGameShape2D(ctx, actor.shape)
       } else if (visual) {
-        if (visual.tick !== frame.tick) {
+        const tileMap = isGameTileMapVisualId(actor.id)
+        if (visual.tick < 0 || (!tileMap && visual.tick !== frame.tick)) {
           if (actor.animation) visual.playback.renderSample(actor.animation)
           else visual.playback.sample(frame.tick * 1000 / 60)
           visual.tick = frame.tick
         }
+        if (tileMap) ctx.imageSmoothingEnabled = false
         ctx.drawImage(visual.canvas, -visual.centerX, -visual.centerY)
       } else if (fallback) {
         const { width, height, fill, stroke, rotation } = fallback

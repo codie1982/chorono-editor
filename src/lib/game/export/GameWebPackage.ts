@@ -20,6 +20,7 @@ import { createGameActorAnimator } from '../animation/GameActorAnimator'
 import { createGameLevelEntrySession, createGameLevelSession } from '../runtime'
 import { resolveGameLaunch } from '../setup/gameLaunch'
 import { gameSettingsFor, withoutLegacyGameEditorStartup } from '../setup/gameSettings'
+import { resolveGameTileMapScenes } from '../tilemap/tileMapVisual'
 import type { GameProjectSourceV1, Level } from '../types'
 import { resolveGameHudForRun, resolveGameLoadingScreenForRun, resolveGameMainMenuScreenForRun, resolveGamePauseScreenForRun,
   resolveGameResultScreenForRun, resolveGameUiScreenVisualLink } from '../ui-screen'
@@ -55,7 +56,7 @@ async function integrity(input: ArrayBuffer): Promise<string> {
  * Required invalid references or failed embedding abort before publication.
  * The caller owns the finished ZIP lease and must release it. */
 export async function acquireGameWebPackage(project: GameProjectSourceV1, target: { gameId: string } | string,
-  compositions: ReadonlyMap<string, ChronoScene>, options: { signal?: AbortSignal; runtimeUrl?: string; fetch?: typeof fetch } = {}) {
+  linkedCompositions: ReadonlyMap<string, ChronoScene>, options: { signal?: AbortSignal; runtimeUrl?: string; fetch?: typeof fetch } = {}) {
   const { signal, runtimeUrl = '/game/chorono-game.generated.js' } = options
   const fetcher = options.fetch ?? globalThis.fetch
   assertGameProject(project)
@@ -64,7 +65,9 @@ export async function acquireGameWebPackage(project: GameProjectSourceV1, target
   const { input, display, hud, hudComposition, pauseScreenId, mainMenuScreenId, loadingScreenId, resultScreenId } = settings
   const entryLevelId = entry.id
   const levels = gameLevelClosure(project, entryLevelId)
-  const ids = new Set(compositions.keys()), visualIds = new Set<string>()
+  const tileSources = resolveGameTileMapScenes({ levels, tileAtlases: project.tileAtlases })
+  const compositions = new Map([...Array.from(linkedCompositions), ...Array.from(tileSources)])
+  const ids = new Set(compositions.keys()), visualIds = new Set(tileSources.keys())
   const hudScreen = resolveGameHudForRun(settings, project.uiScreens, compositions, project.definitions)
   const pauseScreen = resolveGamePauseScreenForRun(pauseScreenId, project.uiScreens, compositions, project.definitions)
   const mainMenu = resolveGameMainMenuScreenForRun(mainMenuScreenId, project.uiScreens, compositions, project.definitions)
@@ -130,7 +133,9 @@ export async function acquireGameWebPackage(project: GameProjectSourceV1, target
   if (visualIds.size > GAME_PACKAGE_VISUAL_LIMIT) {
     throw new Error(`Game package supports up to ${GAME_PACKAGE_VISUAL_LIMIT} referenced 2D compositions.`)
   }
-  const sources = Array.from(visualIds).sort().map(id => ({ id, scene: compositions.get(id)! }))
+  // Tile artwork is regenerated from the pinned embedded Atlas in Player 25.
+  // Serializing the derived compositions would repeat a raster for every map.
+  const sources = Array.from(visualIds).sort().filter(id => !tileSources.has(id)).map(id => ({ id, scene: compositions.get(id)! }))
   const definitions = project.definitions.filter(definition => definitionIds.has(definition.id))
   const setupFlowIds = new Set(definitions.flatMap(definition => definition.setupFlow ? [definition.setupFlow.flowId] : []))
   const cookedLevels = project.prefabs?.length ? levels.map(level => ({ ...level, entities: level.entities.map(actor => {
@@ -140,14 +145,17 @@ export async function acquireGameWebPackage(project: GameProjectSourceV1, target
   const packageSource = { ...project, levels: cookedLevels, behaviorGraphs, definitions,
     games: [{ ...withoutLegacyGameEditorStartup(game), entryLevelId, ...(flow && { entryFlow: flow }), levelIds: levels.map(level => level.id) }] }
   delete packageSource.prefabs
+  const tileAtlasIds = new Set(levels.flatMap(level => level.tileMaps?.map(map => map.atlasId) ?? []))
+  if (tileAtlasIds.size) packageSource.tileAtlases = project.tileAtlases?.filter(atlas => tileAtlasIds.has(atlas.id))
+  else delete packageSource.tileAtlases
   if (setupFlowIds.size) packageSource.setupFlows = project.setupFlows?.filter(flow => setupFlowIds.has(flow.id))
   else delete packageSource.setupFlows
   const uiScreens = screens.filter(screen => !hudComposition || screen !== hudScreen)
   if (uiScreens.length) packageSource.uiScreens = uiScreens
   else delete packageSource.uiScreens
-  if (project.libraryFolders && (project.uiScreens?.length || project.setupFlows?.length || project.prefabs?.length)) {
+  if (project.libraryFolders && (project.uiScreens?.length || project.setupFlows?.length || project.prefabs?.length || project.tileAtlases?.length)) {
     packageSource.libraryFolders = Object.fromEntries(Object.entries(project.libraryFolders)
-      .filter(([key]) => !key.startsWith('ui-screen/') && !key.startsWith('prefab/')
+      .filter(([key]) => !key.startsWith('ui-screen/') && !key.startsWith('prefab/') && !key.startsWith('tile-atlas/')
         && (!key.startsWith('setup-flow/') || setupFlowIds.has(key.slice('setup-flow/'.length)))))
   }
   const lease = await assetSourcePool.withAssets([...sources.flatMap(value => value.scene.assets), ...audio], () =>

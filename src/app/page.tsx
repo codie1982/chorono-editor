@@ -243,6 +243,7 @@ import { setGameActorAnimationBinding } from '@/lib/game/componentAuthoring'
 import { downloadGameWebPackage } from '@/lib/game/export/GameWebPackage'
 import { collectGameSpriteVisuals } from '@/lib/game/sprite/gameSpriteSource'
 import { resolveGameSpriteScenes } from '@/lib/game/sprite/gameSpriteVisual'
+import { resolveGameTileMapScenes } from '@/lib/game/tilemap/tileMapVisual'
 import { resolveGameModel, resolveGameModelVisuals } from '@/lib/game/model/gameModelSources'
 import type { GameModelLink } from '@/lib/game/types'
 import { PRIMITIVE_SELECTION_INSTANCE } from '@/lib/model3d/modeling/poly/primitiveSource'
@@ -2127,6 +2128,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
     ...Array.from(gameCompositionSources),
     ...Array.from(resolveGameSpriteScenes(gameWorkspace?.present, editor.committedScene.assets)),
     ...Array.from(resolveGameModelVisuals(gameWorkspace?.present, editor.committedScene)),
+    ...Array.from(resolveGameTileMapScenes(gameWorkspace?.present)),
   ]), [gameCompositionSources, gameWorkspace?.present, editor.committedScene.assets, editor.committedScene.projectModelScenes])
   const [gameMachineSource, setGameMachineSource] = useState<{ document: AbortSignal; machineId: string; request: number }>()
   const activeGameMachineSource = gameMachineSource?.document === importDocument ? gameMachineSource : undefined

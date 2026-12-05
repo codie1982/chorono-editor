@@ -66,7 +66,7 @@ export class GameSession {
   readonly input: GameInput
   private readonly clock = new GameClock()
   private readonly prepared: ReturnType<typeof prepareGameLevel>
-  private readonly solids: ReturnType<typeof prepareGameLevel>['borders']
+  private readonly solids: ReturnType<typeof prepareGameLevel>['fixedSolids']
   private readonly sideScroller?: GameSideScrollerMotion
   private readonly assemblyMotion?: GameAssemblyMotion
   private readonly cameraTracker?: GameCamera2DTracker
@@ -87,7 +87,7 @@ export class GameSession {
     this.assemblyMotion = sources.spatial?.motion
     if (behavior) this.behavior = new GameBehaviorRuntime(level, behavior, executable, sources.bindings, sources.parameters)
     this.prepared = prepareGameLevel(level, this.consumedEntityIds)
-    this.solids = [...this.prepared.borders, ...Array.from(this.prepared.solidActors.values())]
+    this.solids = [...this.prepared.fixedSolids, ...Array.from(this.prepared.solidActors.values())]
     const player = this.prepared.player
     let initialActors: readonly GameActorFrame[] = this.prepared.actors
     if (level.physics2d && player?.sideScroller) {
@@ -341,7 +341,7 @@ export class GameSession {
   private collisionBoxes(): typeof this.solids {
     const behavior = this.behavior
     if (!behavior) return this.solids
-    const boxes = this.prepared.borders.slice()
+    const boxes = this.prepared.fixedSolids.slice()
     this.prepared.solidActors.forEach((box, id) => { if (behavior.isSolid(id)) boxes.push(box) })
     return boxes
   }

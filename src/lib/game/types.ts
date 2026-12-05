@@ -7,6 +7,7 @@ import type { GameIKBindings } from './ik/types'
 import type { GameParameterInput, GameParameterSchema } from './parameters/types'
 import type { GameSetupFlow, GameSetupFlowLink } from './parameters/setupFlow'
 import type { GamePrefab, GamePrefabMemberLink } from './prefab/types'
+import type { GameTileAtlasV1, GameTileMapV1 } from './tilemap/types'
 
 /** Authored 2D pose in parent-local design units. Rotation is clockwise in degrees. */
 export interface GameTransform2D {
@@ -221,6 +222,8 @@ export interface Level {
   behaviors?: readonly GameBehaviorBinding[]
   /** Saved, editor-applied sets of local component field values. */
   variants?: readonly GameVariant[]
+  /** Level-local orthogonal visual grids and their solid collision masks. */
+  tileMaps?: readonly GameTileMapV1[]
 }
 
 /** Ordered set of levels and the entry point for one game in the shared project. */
@@ -248,6 +251,8 @@ export interface GameProjectSourceV1 {
   sceneModules?: readonly GameSceneModule[]
   /** Reusable Actor hierarchies, including gameplay components and bindings. */
   prefabs?: readonly GamePrefab[]
+  /** Reusable Game Sprite Sheet and Tileset sources. */
+  tileAtlases?: readonly GameTileAtlasV1[]
   /** Reusable, author-owned screen-space interface documents. */
   uiScreens?: readonly GameUiScreenV1[]
   /** Optional Content Library locations keyed by stable asset kind and ID. */

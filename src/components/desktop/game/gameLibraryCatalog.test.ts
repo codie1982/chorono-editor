@@ -4,6 +4,8 @@ import { appendGameBehaviorGraph, createGameBehaviorGraph } from '@/lib/game/beh
 import { assertGameProject } from '@/lib/game/validation'
 import type { GameProjectSourceV1 } from '@/lib/game/types'
 import { assertGameLibraryFolders, withGameLibraryFolder } from '@/lib/game/libraryFolders'
+import { reimportGameTileAtlas } from '@/lib/game/tilemap/authoring'
+import type { GameTileAtlasV1 } from '@/lib/game/tilemap/types'
 import { createGameUiScreen, putGameUiScreen } from '@/lib/game/ui-screen'
 import type { ProjectFile } from '../desktopProjects'
 import { matchesNativeRasterPreview } from '../nativeRasterPreview'
@@ -75,6 +77,37 @@ it('keeps a Prefab in the authored Library folder and filters it independently f
   expect(catalog.contents.get(folder)).toMatchObject([{ id: 'prefab/door', sourceId: 'door', name: 'Door prefab', kind: 'prefab' }])
   expect(filterGameLibrary(catalog, 'game', { ...filter, type: 'prefab' }).map(item => item.id)).toEqual(['prefab/door'])
   expect(filterGameLibrary(catalog, 'game', { ...filter, type: 'definition' }).map(item => item.id)).toEqual(['definition/door'])
+})
+
+it('reopens linked atlas and TileMap cards, retaining the Tileset thumbnail identity on Reimport', () => {
+  const firstUrl = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAAD0lEQVR4nGP4P42BgeE/AAnuApWzvUzLAAAAAElFTkSuQmCC'
+  const secondUrl = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAAD0lEQVR4nGNIORHFwPAfAAiuAoYYpR5EAAAAAElFTkSuQmCC'
+  const tileset: GameTileAtlasV1 = { version: 1, id: 'blocks', name: 'Blocks', kind: 'tileset', revision: 1,
+    asset: { id: 'blocks-image', name: 'Blocks.png', type: 'spriteSheet', width: 2, height: 1, url: firstUrl, storage: { mode: 'embedded' } },
+    columns: 2, rows: 1, frameCount: 2, fps: 12 }
+  const spriteSheet: GameTileAtlasV1 = { ...tileset, id: 'walk', name: 'Walk', kind: 'sprite-sheet',
+    asset: { ...tileset.asset, id: 'walk-image', name: 'Walk.png' }, frameCount: 1 }
+  const authored = withGameLibraryFolder({ ...source, tileAtlases: [tileset, spriteSheet], levels: [{ ...source.levels[0], tileMaps: [
+    { version: 1, id: 'floor', name: 'Floor', atlasId: tileset.id, columns: 2, rows: 1, cellWidth: 16, cellHeight: 16,
+      x: 0, y: 0, tiles: [0, 1], collision: [true, false] },
+  ] }] }, 'tile-atlas', tileset.id, 'game/textures/Tiles')
+  const reopened = JSON.parse(JSON.stringify(authored)) as GameProjectSourceV1
+  assertGameProject(reopened)
+  const catalog = makeGameLibraryCatalog({ ...sources, source: reopened })
+  expect(filterGameLibrary(catalog, 'game', { ...filter, type: 'sprite-sheet' })).toMatchObject([
+    { id: 'tile-atlas/walk', sourceLabel: '2 × 1 · 1 frame', preview: firstUrl },
+  ])
+  expect(filterGameLibrary(catalog, 'game', { ...filter, type: 'tile-map' })).toMatchObject([
+    { id: 'tile-map/floor', tileMapLevelId: 'door', sourceLabel: 'Courtyard · 2 × 1 cells' },
+  ])
+  const updated = reimportGameTileAtlas(reopened, tileset.id, tileset.revision, { ...tileset.asset, url: secondUrl })
+  const updatedCatalog = makeGameLibraryCatalog({ ...sources, source: updated })
+  expect(updatedCatalog.contents.get('game/textures/Tiles')).toMatchObject([
+    { id: 'tile-atlas/blocks', kind: 'tileset', preview: secondUrl },
+  ])
+  expect(catalog.contents.get('game/textures/Tiles')).toMatchObject([
+    { id: 'tile-atlas/blocks', kind: 'tileset', preview: firstUrl },
+  ])
 })
 
 it('keeps reusable Behavior Graphs in the selected Game folder through portable save and reopen', () => {

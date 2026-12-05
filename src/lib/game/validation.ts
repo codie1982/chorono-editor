@@ -8,6 +8,7 @@ import { isGameLevelProfile } from './levelProfile'
 import { assertGameSideScrollerPhysics } from './physics2d'
 import type { EntityDefinition, GameAssemblyV1, GameCamera2DFollow, GameComponent, GameManipulationPivot2D, GameProjectSourceV1, GameTransform2D, Level, SceneEntity } from './types'
 import { GAME_PREFAB_MEMBER_LIMIT, type GamePrefab, type GamePrefabOwnedId } from './prefab/types'
+import { assertGameTileAtlases, assertGameTileMap } from './tilemap/validation'
 import { isGameComponentFieldOverride, isGameVariantPatch } from './presentation/variantFields'
 import { assertGameEntryFlow } from './setup/gameEntryFlow'
 import { assertGameSettings } from './setup/gameSettings'
@@ -297,6 +298,8 @@ export function assertGameProject(input: unknown): asserts input is GameProjectS
   unique(source.levels, 128, 'level')
   unique(source.definitions, 512, 'entity definition')
   assertGameLibraryFolders(source.libraryFolders)
+  const tileAtlases = assertGameTileAtlases(source.tileAtlases)
+  const tileMapIds = new Set<string>()
   assertGamePrefabs(source.prefabs)
   if (source.uiScreens !== undefined) assertGameUiScreens(source.uiScreens)
   if (source.setupFlows !== undefined) {
@@ -362,6 +365,14 @@ export function assertGameProject(input: unknown): asserts input is GameProjectS
     if (camera?.follow !== undefined) assertCamera2DFollow(camera.follow, level.id)
     if (level.initialHealth !== undefined && (!finite(level.initialHealth, 100) || level.initialHealth < 0)) throw new Error(`Invalid health in ${level.name}.`)
     unique(level.entities, GAME_LEVEL_ENTITY_LIMIT, 'entity')
+    if (level.tileMaps !== undefined) {
+      unique(level.tileMaps, 16, 'TileMap')
+      for (const map of level.tileMaps) {
+        if (tileMapIds.has(map.id)) throw new Error(`Duplicate TileMap identity ${map.id}.`)
+        assertGameTileMap(map, tileAtlases.get(map.atlasId))
+        tileMapIds.add(map.id)
+      }
+    }
     unique(level.spawns, 256, 'spawn')
     unique(level.exits, 256, 'exit')
     if (level.variants !== undefined) {

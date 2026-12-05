@@ -38,6 +38,7 @@ import {
 import viewportStyles from './gameViewportSettings.module.css'
 import styles from './gameWorkspace.module.css'
 import { findGameLayerArtwork } from '@/lib/game/render/gameLayerVisual'
+import { gameTileMapWorldVisuals, isGameTileMapVisualId } from '@/lib/game/tilemap/tileMapWorld'
 
 export type GameVisualRenderer = (compositionId: string, timeMs: number, sample?: GameActorFrame['animation'], source?: ChronoScene, sourceLayerId?: string) => ReactNode
 
@@ -78,11 +79,14 @@ function ViewportActor({ actor, previous, alpha, label, selected, primary, showD
 }) {
   const { x, y, rotation } = interpolateGameActorPose(actor, previous, alpha)
   const visual = actor.shape ? <GameShapeView shape={actor.shape} /> : actor.compositionId && renderVisual?.(actor.compositionId, timeMs, actor.animation, undefined, actor.sourceLayerId)
+  const tileMap = isGameTileMapVisualId(actor.id)
   const doorAngle = actor.doorAngleDegrees ?? 0
-  const visualStyle: CSSProperties = { ...visualSize(actor, composition), transform: `translate(-50%, -50%) rotate(${rotation + doorAngle}deg) scale(${actor.scaleX}, ${actor.scaleY})` }
+  const visualStyle: CSSProperties = { ...visualSize(actor, composition),
+    ...(tileMap && { imageRendering: 'pixelated' }),
+    transform: `translate(-50%, -50%) rotate(${rotation + doorAngle}deg) scale(${actor.scaleX}, ${actor.scaleY})` }
   const size = (showDebug && (actor.collider ?? actor.trigger)) || { width: 20, height: 20 }
   const targetStyle = visual ? visualStyle : { width: Math.max(24, size.width), height: Math.max(24, size.height) }
-  const fallback = !canSelect && !visual ? gameActorFallbackAppearance(actor) : undefined
+  const fallback = !canSelect && !visual && !tileMap ? gameActorFallbackAppearance(actor) : undefined
   const actorGizmo = showActorGizmos && !actor.light2d
   return <div className={styles.actor} style={{ left: x, top: y }} data-selected={selected} data-primary={primary} data-player={actor.isPlayer}
     data-game-actor={actor.id} data-game-actor-rotation={rotation + doorAngle}>
@@ -254,7 +258,7 @@ export function GameViewport({ level, frame, timeMs, interpolate, showDebug, sho
   const followGuides = canEdit && cameraSelected && showCameraFrame && geometry && level.camera2d
     ? resolveGameCameraFollowGuides(level, profile, level.camera2d, geometry.worldToDesign) : undefined
   const planarGuide = profile === '2d' && projection === '2d'
-  const sourceActors = useMemo(() => authoredActors(level.entities), [level.entities])
+  const sourceActors = useMemo(() => authoredActors([...gameTileMapWorldVisuals(level), ...level.entities]), [level])
   const ghosts = useMemo(() => placement ? authoredActors(placement.entities) : [], [placement])
   const mirror = placement?.mirrorLine
   const actors = frame?.actors ?? sourceActors
@@ -379,11 +383,12 @@ export function GameViewport({ level, frame, timeMs, interpolate, showDebug, sho
             if (actor.hidden) return null
             const old = frame?.previousActors[index]
             const composition = compositions.find(item => item.id === actor.compositionId)
+            const tileMap = isGameTileMapVisualId(actor.id)
             return <ViewportActor key={actor.id} actor={actor} previous={interpolate && old?.id === actor.id ? old : undefined}
               alpha={frame?.alpha ?? 1} label={actor.name} selected={canEdit && actorSelection.selectedIds.has(actor.id)}
               primary={canEdit && actor.id === actorSelection.primaryId}
-              canSelect={canEdit} showDebug={showDebug} showActorGizmos={showActorGizmos !== false}
-              composition={composition} timeMs={sampledTime} renderVisual={renderVisual}
+              canSelect={canEdit && !tileMap} showDebug={showDebug} showActorGizmos={showActorGizmos !== false}
+              composition={composition} timeMs={tileMap ? 0 : sampledTime} renderVisual={renderVisual}
               onSelect={modifiers => onSelect(actor.id, modifiers)}
               onSelectCollision={onSelectRole && (role => onSelectRole(actor.id, role))} />
           })}

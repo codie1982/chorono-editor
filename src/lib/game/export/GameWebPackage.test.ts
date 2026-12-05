@@ -50,7 +50,7 @@ it('pins a closed, relative static package and verifies the exact manifest diges
     const sri = async (input: Uint8Array) => 'sha256-' + btoa(String.fromCharCode(...Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', Uint8Array.from(input))))))
     expect(manifest.contentIntegrity).toBe(await sri(files['game.json']))
     expect(manifest.runtimeIntegrity).toBe(await sri(files['game.js']))
-    expect(manifest.runtimeVersion).toBe(24)
+    expect(manifest.runtimeVersion).toBe(25)
     expect(manifest.behavior).toEqual({ programVersion: 2, registryVersion: 9, abiVersion: 2, wasmIntegrity: await sri(files['behavior.wasm']) })
     expect(files['behavior.wasm']).toEqual(new Uint8Array(fixtureWasm))
     expect(decoder.decode(files['index.html'])).toContain(`src="./game.js" integrity="${manifest.runtimeIntegrity}"`)

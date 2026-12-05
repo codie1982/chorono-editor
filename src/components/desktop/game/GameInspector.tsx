@@ -38,7 +38,7 @@ export function GameInspector({ source, level, entity, selectedEntityIds, resolv
   onCreateComposition, onOpenBehavior, onOpenAnimationController, canCreateAnimationController,
   onEdit, onEditLevel, onEditEntity, onSelectCamera, onCreateCamera,
   onSelectLevel, onComponentSelect, onDefinitionComponentSelect, onOpenDefinition, onCloseDefinition,
-  onCreatePrefab, onOpenPrefabSource }: {
+  onCreatePrefab, onOpenPrefabSource, onCreateTileMap, onOpenTileMap }: {
   source: GameProjectSourceV1; level: Level; entity?: SceneEntity; selectedEntityIds?: readonly string[]; resolvedEntity?: SceneEntity
   definitionInspection?: GameDefinitionInspection; definitionFocus: number
   initialComponentId?: string; initialComponentRole?: string; focusActorComponent: boolean
@@ -71,6 +71,8 @@ export function GameInspector({ source, level, entity, selectedEntityIds, resolv
   onCloseDefinition(): void
   onCreatePrefab?(): void
   onOpenPrefabSource?(id: string): boolean
+  onCreateTileMap?(): void
+  onOpenTileMap?(id: string): void
 }) {
   if (definitionInspection) return <GameDefinitionInspector key={definitionInspection.id} source={source} inspection={definitionInspection}
     focusRequest={definitionFocus} hasActor={!!entity} disabled={disabled} compositions={compositions}
@@ -109,6 +111,12 @@ export function GameInspector({ source, level, entity, selectedEntityIds, resolv
         </button>
       </fieldset>
       <GameLevelDetails source={source} level={level} disabled={disabled} onEdit={onEdit} onEditLevel={onEditLevel} />
+      {onCreateTileMap && <fieldset className={styles.fields}>
+        <legend>TileMaps</legend>
+        {(level.tileMaps ?? []).map(map => <button type="button" key={map.id} className="desktop-project-button" disabled={disabled}
+          onClick={() => onOpenTileMap?.(map.id)}>{map.name}</button>)}
+        <button type="button" className="desktop-project-button" disabled={disabled} onClick={onCreateTileMap}>Create TileMap…</button>
+      </fieldset>}
       <GameSceneModuleFields source={source} level={level} compositions={compositions} disabled={disabled} onEdit={onEdit} />
       <GameVariantFields source={source} level={level} compositions={compositions} disabled={disabled} onEdit={onEdit} />
     </div>

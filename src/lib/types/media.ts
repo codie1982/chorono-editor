@@ -61,6 +61,8 @@ export interface FrameSequenceData {
   frameHeight: number
   /** Playback rate (frames per second). */
   fps: number
+  /** Pin one zero-based grid frame for a static crop. */
+  fixedFrame?: number
   /** Loop when the sequence ends. Default true. */
   loop?: boolean
   /** How a frame fits the layer size. Default 'contain'. */

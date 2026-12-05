@@ -112,9 +112,11 @@ export function duplicateGameLevel(source: GameProjectSourceV1, levelId: string,
   const level = source.levels.find(item => item.id === levelId)
   if (!level) throw new Error('The level is no longer available.')
   const copy = cloneRecords(source, level, level.entities, true)
-  const next = withGameLibraryFolder(addGameLevel(source, {
+  const tileMaps = level.tileMaps?.map(map => ({ ...map, id: newId() }))
+  let next = withGameLibraryFolder(addGameLevel(source, {
     ...level, id: copy.levelId, name: copiedName(level.name), entities: copy.copiedEntities, exits: copy.copiedExits,
     spawns: copy.copiedSpawns,
+    ...(tileMaps && { tileMaps }),
     ...(level.camera2d ? { camera2d: { ...level.camera2d, id: newId(), ...(level.camera2d.follow && {
       follow: { ...level.camera2d.follow, targetId: copy.entities.get(level.camera2d.follow.targetId) ?? level.camera2d.follow.targetId },
     }) } } : {}),
@@ -124,5 +126,8 @@ export function duplicateGameLevel(source: GameProjectSourceV1, levelId: string,
       patches: variant.patches.map(patch => ({ ...patch, entityId: copy.entities.get(patch.entityId) ?? patch.entityId })),
     })) } : {}),
   }, levelId, currentGameId), 'level', copy.levelId, source.libraryFolders?.['level/' + levelId])
+  tileMaps?.forEach((map, index) => {
+    next = withGameLibraryFolder(next, 'tile-map', map.id, source.libraryFolders?.[`tile-map/${level.tileMaps![index].id}`])
+  })
   return { levelId: copy.levelId, source: copy.graphs.length ? { ...next, behaviorGraphs: [...(next.behaviorGraphs ?? []), ...copy.graphs] } : next }
 }

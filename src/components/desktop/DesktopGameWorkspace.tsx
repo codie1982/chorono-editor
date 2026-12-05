@@ -22,6 +22,8 @@ import { createGameActorAnimator } from '@/lib/game/animation/GameActorAnimator'
 import type { GameTransformTarget } from '@/lib/game/sceneTransforms'
 import { withGameLibraryFolder } from '@/lib/game/libraryFolders'
 import { createGamePrefab, placeGamePrefab } from '@/lib/game/prefab'
+import { newGameTileMap, putGameTileMap } from '@/lib/game/tilemap/authoring'
+import type { GameTileMapDraft, GameTileMapV1, GameTilePaintLayer, GameTilePaintTool } from '@/lib/game/tilemap/types'
 import { canPlaceGameSprite, collectGameSpriteVisuals } from '@/lib/game/sprite/gameSpriteSource'
 import { gameModelKey } from '@/lib/game/model/gameModelLink'
 import { collectGameModelVisuals, resolveGameModel } from '@/lib/game/model/gameModelSources'
@@ -50,6 +52,8 @@ import { GameLevelProfileDialog, GameSceneAuthoringBar } from './game/GameSceneA
 import { GameSceneTools, defaultGamePlacementRequest } from './game/GameSceneTools'
 import { GameSettingsDialog } from './game/GameSettingsDialog'
 import { GameSetupDialog } from './game/GameSetupDialog'
+import { GameTileMapCreateDialog } from './game/GameTileMapCreateDialog'
+import { GameTileMapDocument } from './game/GameTileMapDocument'
 import { GameUiScreenCreateDialog } from './game/GameUiScreenCreateDialog'
 import { GameUiScreenDocument } from './game/GameUiScreenDocument'
 import { createGameUiScreen, putGameUiScreen, resolveGameHudForRun, resolveGameLoadingScreenForRun, resolveGameMainMenuScreenForRun,
@@ -168,6 +172,9 @@ export function DesktopGameWorkspace({ documentId, source, dock, activeGameId, a
   const [shellPreset, setShellPreset] = useState<GameEntityCreateAction>()
   const [prefabRequest, setPrefabRequest] = useState<{ levelId: string; rootId: string; name: string; folder?: string }>()
   const [prefabRevealId, setPrefabRevealId] = useState<string>()
+  const [tileMapRequest, setTileMapRequest] = useState<{ kind: 'create'; levelId: string; atlasId?: string; folder?: string }
+    | { kind: 'open'; levelId: string; mapId: string }>()
+  const [tileMapRevealId, setTileMapRevealId] = useState<string>()
   const [asset, setAsset] = useState<GameLibraryItem>()
   const [diagnostics, setDiagnostics] = useState<readonly string[]>([])
   const selectionForLevel = useMemo(() => retainGameSceneSelection(selection, level), [selection, level])
@@ -534,6 +541,52 @@ export function DesktopGameWorkspace({ documentId, source, dock, activeGameId, a
     if (result !== false && rootId) select(rootId)
   }
 
+  const tileMapLevel = source.levels.find(item => item.id === tileMapRequest?.levelId)
+  const tileMap = tileMapRequest?.kind === 'open' ? tileMapLevel?.tileMaps?.find(item => item.id === tileMapRequest.mapId) : undefined
+  const tileAtlas = source.tileAtlases?.find(item => item.id === tileMap?.atlasId)
+
+  /** Capture the active Level for creation before the native dialog opens. */
+  const requestTileMap = (atlasId?: string, folder?: string) => {
+    if (!locked) setTileMapRequest({ kind: 'create', levelId: level.id, atlasId, folder })
+  }
+
+  /** Open the map in its owning Level even when launched from another Level's Library. */
+  const openTileMap = (levelId: string, id: string) => {
+    if (locked || !source.levels.some(item => item.id === levelId && item.tileMaps?.some(map => map.id === id))) return
+    if (level.id !== levelId) selectLevel(levelId, source.games.find(item => item.levelIds.includes(levelId))?.id)
+    setTileMapRequest({ kind: 'open', levelId, mapId: id })
+  }
+
+  /** Publish the new map and Library location in one Game history entry. */
+  const createTileMap = (atlasId: string, draft: GameTileMapDraft) => {
+    if (locked || tileMapRequest?.kind !== 'create') throw new Error('The Game project is busy.')
+    const request = tileMapRequest
+    const id = crypto.randomUUID()
+    let rejection: unknown
+    const accepted = onEdit('Create TileMap', current => {
+      try {
+        const atlas = current?.tileAtlases?.find(item => item.id === atlasId)
+        if (!current || !atlas) throw new Error('The Tileset is unavailable.')
+        return withGameLibraryFolder(putGameTileMap(current, request.levelId, newGameTileMap(atlas, draft, id)), 'tile-map', id, request.folder)
+      } catch (error) { rejection = error; throw error }
+    })
+    if (accepted === false) throw rejection ?? new Error('The TileMap could not be created.')
+    setTileMapRequest({ kind: 'open', levelId: request.levelId, mapId: id })
+    setTileMapRevealId(`tile-map/${id}`)
+    dock.revealLibrary()
+  }
+
+  /** Commit a full stroke against the map snapshot from pointer-down. */
+  const paintTileMap = (previous: GameTileMapV1, next: GameTileMapV1, layer: GameTilePaintLayer, tool: GameTilePaintTool): boolean => {
+    if (locked || tileMapRequest?.kind !== 'open' || tileMapRequest.mapId !== previous.id) return false
+    const levelId = tileMapRequest.levelId
+    const label = `${tool[0].toUpperCase()}${tool.slice(1)} ${layer === 'collision' ? 'TileMap collision' : 'TileMap'}`
+    return onEdit(label, current => {
+      if (!current) throw new Error('The Game project is missing.')
+      return putGameTileMap(current, levelId, next, previous)
+    }) !== false
+  }
+
   /** Place a stable definition reference after checking the active level's player role. */
   const placeDefinition = (id: string, placement?: GamePlacement) => {
     if (locked) return
@@ -805,6 +858,7 @@ export function DesktopGameWorkspace({ documentId, source, dock, activeGameId, a
           ? current : { ...current, componentId: id })}
         onOpenDefinition={openDefinition} onCloseDefinition={closeDefinition}
         onCreatePrefab={canCreatePrefab ? requestPrefab : undefined} onOpenPrefabSource={openPrefabSource}
+        onCreateTileMap={() => requestTileMap()} onOpenTileMap={id => openTileMap(level.id, id)}
         cameraSelected={cameraSelected} spawnSelectedId={spawnSelectedId} cameraActors={scene.entities}
         display={display ?? level} onSelectCamera={() => selectCamera()}
         onCreateCamera={addCamera} onSelectLevel={() => select()}
@@ -828,13 +882,17 @@ export function DesktopGameWorkspace({ documentId, source, dock, activeGameId, a
         onOpenDefinition={(id, opener) => openDefinition(id, undefined, opener)}
         onOpenPrefabSource={openPrefabSource} onPlacePrefab={placePrefab}
         onCreatePrefab={canCreatePrefab ? requestPrefab : undefined}
+        onCreateTileMap={requestTileMap} onOpenTileMap={openTileMap}
         animationSources={timelineSources}
         onOpenAnimationController={openLibraryAnimation} onOpenAnimationSource={onOpenAnimationSource}
         onCreateAnimationController={onCreateAnimationSource && ((opener, compositionId) =>
           setAnimationDocument({ kind: 'create-source', compositionId, opener }))}
         revealedSourceId={uiScreenRequest?.kind === 'open' && uiScreenRequest.reveal ? `ui-screen/${uiScreenRequest.id}`
-          : animationDocument?.kind === 'source' && animationDocument.preferLibraryCard ? openedAnimationId : prefabRevealId}
-        onSourceRevealed={id => { if (id === prefabRevealId) setPrefabRevealId(undefined) }}
+          : animationDocument?.kind === 'source' && animationDocument.preferLibraryCard ? openedAnimationId : prefabRevealId ?? tileMapRevealId}
+        onSourceRevealed={id => {
+          if (id === prefabRevealId) setPrefabRevealId(undefined)
+          if (id === tileMapRevealId) setTileMapRevealId(undefined)
+        }}
         onCreateUiScreen={(opener, folder) => setUiScreenRequest({ kind: 'create', opener, folder })}
         onOpenUiScreen={(id, opener) => setUiScreenRequest({ kind: 'open', id, opener })}
         onPlaceDefinition={placeDefinition} onCreateLevel={createLevel} onCreateDefinition={createDefinition} onEdit={onEdit}
@@ -858,6 +916,12 @@ export function DesktopGameWorkspace({ documentId, source, dock, activeGameId, a
       onOpenComposition={locked ? undefined : id => { setUiScreenRequest(undefined); onOpenComposition(id) }}
       locked={locked} onEdit={editUiScreen} onUndo={onUndo} onRedo={onRedo} canUndo={canUndo} canRedo={canRedo}
       getLibraryOpener={libraryUiScreenOpener} onClose={() => setUiScreenRequest(undefined)} />}
+    {tileMapRequest?.kind === 'create' && <GameTileMapCreateDialog atlases={source.tileAtlases ?? []}
+      initialAtlasId={tileMapRequest.atlasId} levelName={tileMapLevel?.name ?? 'Level'} disabled={locked || !tileMapLevel}
+      onCreate={createTileMap} onClose={() => setTileMapRequest(undefined)} />}
+    {tileMapRequest?.kind === 'open' && <GameTileMapDocument key={tileMapRequest.mapId} map={tileMap} atlas={tileAtlas}
+      levelName={tileMapLevel?.name ?? 'Level'} disabled={locked} canUndo={canUndo} canRedo={canRedo}
+      onPaint={paintTileMap} onUndo={onUndo} onRedo={onRedo} onClose={() => setTileMapRequest(undefined)} />}
     {setup}
     {profileDraft && <GameLevelProfileDialog levelName={level.name} current={resolveGameLevelProfile(level)}
       requested={profileDraft.profile} issue={profileDraft.issue} onApply={applyProfile}

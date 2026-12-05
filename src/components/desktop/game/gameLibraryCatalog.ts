@@ -17,11 +17,14 @@ export const GAME_DEFINITION_DRAG_TYPE = 'application/x-chorono-game-definition'
 export const GAME_PREFAB_DRAG_TYPE = 'application/x-chorono-game-prefab'
 export const GAME_BEHAVIOR_DEFAULT_FOLDER = 'game/scripts'
 export const GAME_UI_SCREEN_DEFAULT_FOLDER = 'game/ui'
+export const GAME_TILE_ATLAS_DEFAULT_FOLDER = 'game/textures'
+export const GAME_TILE_MAP_DEFAULT_FOLDER = 'game/levels'
 const GAME_ANIMATION_FOLDER = GAME_BEHAVIOR_DEFAULT_FOLDER + '/animation'
 
 export const GAME_LIBRARY_KIND = {
   folder: 'Folder', level: 'Level', definition: 'Object definition', prefab: 'Prefab', composition: '2D composition',
   behavior: 'Behavior Graph', animation: 'Animation Controller', 'ui-screen': 'UI Screen', 'setup-flow': 'Setup Flow',
+  'sprite-sheet': 'Sprite Sheet', tileset: 'Tileset', 'tile-map': 'TileMap',
   model: '3D scene', 'model-part': '3D model', 'motion-layer': '2D Motion layer', asset: 'Asset', file: 'File', 'missing-source': 'Missing source',
 } as const
 
@@ -43,6 +46,7 @@ export interface GameLibraryItem {
   sourceId?: string
   compositionId?: string
   sourceLabel?: string
+  tileMapLevelId?: string
   model?: GameModelLink
   missingSource?: GameVisualLinkUse
   path?: string
@@ -209,6 +213,18 @@ export function makeGameLibraryCatalog({ source, scene, tree, compositions, prev
   for (const level of source?.levels ?? []) {
     const id = 'level/' + level.id
     add({ id, name: level.name, kind: 'level', folder: linkedFolder(id, 'game/levels'), sourceId: level.id })
+    for (const map of level.tileMaps ?? []) {
+      const id = `tile-map/${map.id}`
+      add({ id, name: map.name, kind: 'tile-map', folder: linkedFolder(id, GAME_TILE_MAP_DEFAULT_FOLDER), sourceId: map.id,
+        tileMapLevelId: level.id, sourceLabel: `${level.name} · ${map.columns} × ${map.rows} cells` })
+    }
+  }
+  if (source?.tileAtlases?.length) addFolder(GAME_TILE_ATLAS_DEFAULT_FOLDER, 'Textures', 'game')
+  for (const atlas of source?.tileAtlases ?? []) {
+    const id = `tile-atlas/${atlas.id}`
+    const unit = atlas.kind === 'tileset' ? 'tile' : 'frame'
+    add({ id, name: atlas.name, kind: atlas.kind, folder: linkedFolder(id, GAME_TILE_ATLAS_DEFAULT_FOLDER), sourceId: atlas.id,
+      preview: atlas.asset.url, sourceLabel: `${atlas.columns} × ${atlas.rows} · ${atlas.frameCount} ${unit}${atlas.frameCount === 1 ? '' : 's'}` })
   }
   for (const definition of source?.definitions ?? []) {
     const id = 'definition/' + definition.id

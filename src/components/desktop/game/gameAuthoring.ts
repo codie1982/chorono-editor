@@ -179,12 +179,13 @@ export function relinkGameActorEmitter(source: GameProjectSourceV1, levelId: str
  * Incoming exits retain their IDs for later repair or Undo.
  */
 export function deleteGameLevel(source: GameProjectSourceV1, levelId: string): GameProjectSourceV1 {
-  if (!source.levels.some(level => level.id === levelId)) return source
+  const level = source.levels.find(level => level.id === levelId)
+  if (!level) return source
   const entryOwner = source.games.find(game => game.entryFlow?.loadLevel.levelId === levelId && game.levelIds.length > 1)
   if (entryOwner) throw new Error(`Choose another runtime entry in ${entryOwner.name}'s Game Settings before deleting this level.`)
-  const key = 'level/' + levelId
-  const libraryFolders = source.libraryFolders?.[key]
-    ? Object.fromEntries(Object.entries(source.libraryFolders).filter(([item]) => item !== key)) : source.libraryFolders
+  const removedFolders = new Set([`level/${levelId}`, ...(level.tileMaps ?? []).map(map => `tile-map/${map.id}`)])
+  const libraryFolders = source.libraryFolders && Object.fromEntries(Object.entries(source.libraryFolders)
+    .filter(([key]) => !removedFolders.has(key)))
   return { ...source, ...(libraryFolders && { libraryFolders }), levels: source.levels.filter(level => level.id !== levelId), games: source.games.flatMap(game => {
     if (!game.levelIds.includes(levelId)) return [game]
     const levelIds = game.levelIds.filter(id => id !== levelId)

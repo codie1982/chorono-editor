@@ -23,6 +23,7 @@ import { resolveGameHudForRun, resolveGameLoadingScreenForRun, resolveGameMainMe
 import { GameRun, type GameFrame } from '../runtime'
 import type { GameFlowTransportAction } from '../setup/gameFlowTransport'
 import { resolveGameLaunch } from '../setup/gameLaunch'
+import { resolveGameTileMapScenes } from '../tilemap/tileMapVisual'
 import { GAME_PACKAGE_BYTES, GAME_PACKAGE_VISUAL_LIMIT, GAME_PLAYER_VERSION, type GamePackageContent, type GamePackageManifest } from './packageFormat'
 import { createGameCheckpointStorage, GAME_CHECKPOINT_SLOTS, GameCheckpointStore, type GameCheckpointSnapshot } from '../save'
 import { GamePlayerCheckpointSlots } from './GamePlayerCheckpointSlots'
@@ -56,6 +57,12 @@ async function readPackage() {
     }
     const compositionSources = new Map(payload.visuals.map(item => [item.id, item.scene] as const))
     if (compositionSources.size !== payload.visuals.length) throw new Error('Duplicate Game composition.')
+    const tileSources = resolveGameTileMapScenes(payload.project)
+    if (compositionSources.size + tileSources.size > GAME_PACKAGE_VISUAL_LIMIT) throw new Error('Too many Game compositions.')
+    for (const [id, scene] of Array.from(tileSources)) {
+      if (compositionSources.has(id)) throw new Error(`Duplicate Game TileMap composition ${id}.`)
+      compositionSources.set(id, scene)
+    }
     const launch = resolveGameLaunch(payload.project, { gameId: payload.id })
     const { definitions, uiScreens } = payload.project
     const hudScreen = resolveGameHudForRun(launch.game.settings, uiScreens, compositionSources, definitions)

@@ -6,6 +6,7 @@ import type { GameInputMap } from '../input/gameInputMap'
 import { describeLevelEmitterIssues } from '../particles/gameParticleEmitter'
 import { describeGameCameraFollowIssue } from '../render/gameCamera2DSource'
 import { describeLevelLayerVisualIssues } from '../gameLayerSource'
+import { gameTileMapWorldVisuals } from '../tilemap/tileMapWorld'
 import type { GameProjectSourceV1, Level, SceneEntity } from '../types'
 import { prepareGameBehaviorSpatial } from './GameBehaviorSpatial'
 import { GameSession, type GameCameraDesign } from './GameSession'
@@ -23,7 +24,9 @@ function resolveGameLevel(source: GameProjectSourceV1, levelId: string): Level {
   if (!level) throw new Error(`Missing Game level ${levelId}.`)
   const [issue] = describeGameParameterIssues(source, level)
   if (issue) throw new Error(issue)
-  return resolveLevelEntities(source, level)
+  const resolved = resolveLevelEntities(source, level)
+  const tileVisuals = gameTileMapWorldVisuals(level)
+  return tileVisuals.length ? { ...resolved, entities: [...tileVisuals, ...resolved.entities] } : resolved
 }
 
 /** Locate the player by its resolved component role, including inherited definitions. */

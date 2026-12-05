@@ -34,6 +34,7 @@ function renderFrameSequence(ctx: RenderContext, layer: Layer): void {
 
   // Clip to the layer box for cover/fill so frames don't bleed outside.
   ctx.canvas.save()
+  if (cfg.fixedFrame !== undefined) ctx.canvas.imageSmoothingEnabled = false
   ctx.canvas.beginPath()
   ctx.canvas.rect(0, 0, boxW, boxH)
   ctx.canvas.clip()

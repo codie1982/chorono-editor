@@ -20,8 +20,11 @@ import { ProjectSceneNameDialog } from '../ProjectSceneNameDialog'
 import type { DesktopProjectController } from '../useDesktopProjects'
 import { GAME_COMPOSITION_DRAG_TYPE, GAME_SPRITE_DRAG_TYPE, validGameName, type GameCompositionOption, type GameSourceEdit } from './gameAuthoring'
 import { canPlaceGameSprite } from '@/lib/game/sprite/gameSpriteSource'
+import { putGameTileAtlas, reimportGameTileAtlas } from '@/lib/game/tilemap/authoring'
+import type { GameTileAtlasV1 } from '@/lib/game/tilemap/types'
 import type { OpenGameBehaviorDocument } from './GameBehaviorDocument'
 import { GameRelinkSourceDialog } from './GameRelinkSourceDialog'
+import { GameTileAtlasDialog, type GameTileAtlasRequest } from './GameTileAtlasDialog'
 import {
   filterGameLibrary, GAME_BEHAVIOR_DEFAULT_FOLDER, GAME_DEFINITION_DRAG_TYPE, GAME_PREFAB_DRAG_TYPE, GAME_LIBRARY_ASSET_TYPES, GAME_LIBRARY_KIND,
   gameLibraryBreadcrumbs, makeGameLibraryCatalog, type GameLibraryFilterType, type GameLibraryItem,
@@ -64,6 +67,8 @@ interface GameContentLibraryProps {
   onCreateLevel(name: string, folder?: string): string | undefined
   onCreateDefinition?(name: string, folder?: string): { id: string } | { error: string }
   onCreatePrefab?(folder?: string): void
+  onCreateTileMap?(atlasId?: string, folder?: string): void
+  onOpenTileMap?(levelId: string, id: string): void
   onEdit?: GameSourceEdit
   onOpenBehavior: OpenGameBehaviorDocument
   openedBehaviorId?: string
@@ -113,7 +118,7 @@ function storedFavorites(key: string): string[] {
 /** Browse Game and shared project records without importing source state into
  * the navigator. Native commands target the currently selected folder path. */
 export function GameContentLibrary({ documentId, viewMemory, panelRef: libraryRoot, source, host, locked, compositions, animationSources,
-  onCreateLevel, onCreateDefinition, onCreatePrefab, onEdit, onOpenBehavior, openedBehaviorId, onOpenAnimationController, onOpenAnimationSource,
+  onCreateLevel, onCreateDefinition, onCreatePrefab, onCreateTileMap, onOpenTileMap, onEdit, onOpenBehavior, openedBehaviorId, onOpenAnimationController, onOpenAnimationSource,
   onCreateAnimationController, revealedSourceId, onSourceRevealed, onCreateUiScreen, onOpenUiScreen,
   onOpenLevel, onOpenDefinition, onOpenPrefabSource, onPlaceComposition, onPlaceSprite, onPlaceModel, onPlaceDefinition, onPlacePrefab }: GameContentLibraryProps) {
   const scene = host?.scene ?? emptyScene
@@ -155,6 +160,8 @@ export function GameContentLibrary({ documentId, viewMemory, panelRef: libraryRo
   const [type, setType] = useState<GameLibraryFilterType>(() => remembered?.type ?? 'all')
   const [folderRequest, setFolderRequest] = useState<string>()
   const [sourceRequest, setSourceRequest] = useState<{ kind: 'game-level' | 'game-definition' | 'game-behavior' | 'game-code' | 'game-setup-flow'; folder?: string }>()
+  const [pendingAtlas, setAtlasRequest] = useState<{ documentId: string; request: GameTileAtlasRequest }>()
+  const atlasRequest = pendingAtlas?.documentId === documentId ? pendingAtlas.request : undefined
   const [setupFlowId, setSetupFlowId] = useState<string>()
   const createdSetupFlow = useRef<string>()
   const openSetupFlow = source?.setupFlows?.find(item => item.id === setupFlowId)
@@ -171,6 +178,8 @@ export function GameContentLibrary({ documentId, viewMemory, panelRef: libraryRo
     [catalog, folder.id, settings, query, type])
   const byFolder = active && catalog.contents.get(active.folder)?.find(item => item.id === active.id)
   const selected = active ? byFolder ?? byId.get(active.id) : undefined
+  const selectedAtlas = selected?.kind === 'sprite-sheet' || selected?.kind === 'tileset'
+    ? source?.tileAtlases?.find(atlas => atlas.id === selected.sourceId) : undefined
   const selectedModelScene = selected?.model && scene.projectModelScenes?.find(model => model.id === selected.model?.sceneId)
   const modelPart = selected?.model?.part
   const fileAsset = selectedModelScene && (modelPart
@@ -240,10 +249,11 @@ export function GameContentLibrary({ documentId, viewMemory, panelRef: libraryRo
 
   /** Reveal file-backed cards in their owning folders and focus them once shown. */
   useEffect(() => {
-    if (!created || sourceRequest) return
+    if (!created || sourceRequest || atlasRequest) return
     const card = items.find(item => item.id === created.id)
     if (!card) {
-      if (created.kind === 'asset' || created.kind === 'composition' || created.kind === 'prefab') {
+      if (created.kind === 'asset' || created.kind === 'composition' || created.kind === 'prefab'
+        || created.kind === 'sprite-sheet' || created.kind === 'tileset' || created.kind === 'tile-map') {
         setQuery('')
         setType('all')
         showFolder(created.folder)
@@ -255,7 +265,7 @@ export function GameContentLibrary({ documentId, viewMemory, panelRef: libraryRo
     setCreatedId(undefined)
     select(card)
     if (!openedBehaviorId) button?.focus()
-  }, [created, sourceRequest, items, libraryRoot, openedBehaviorId, select, showFolder])
+  }, [created, sourceRequest, atlasRequest, items, libraryRoot, openedBehaviorId, select, showFolder])
 
   /** Reveal a successful source creation after its card reaches this catalog.
    * Leave keyboard focus in the open workbench until it returns to the card. */
@@ -268,7 +278,7 @@ export function GameContentLibrary({ documentId, viewMemory, panelRef: libraryRo
     if (type !== revealedType) setType(revealedType)
     if (query && !filterGameLibrary(catalog, item.folder, { ...settings, query, type: revealedType }).some(card => card.id === item.id)) setQuery('')
     showFolder(item.folder, undefined, item)
-    if (item.kind === 'prefab') setCreatedId(item.id)
+    if (item.kind === 'prefab' || item.kind === 'tile-map') setCreatedId(item.id)
     onSourceRevealed?.(item.id)
   }, [byId, catalog, onSourceRevealed, query, revealedSourceId, settings, showFolder, type])
 
@@ -293,6 +303,11 @@ export function GameContentLibrary({ documentId, viewMemory, panelRef: libraryRo
     if (locked) return
     if (item.kind === 'setup-flow' && item.sourceId) { setSetupFlowId(item.sourceId); return }
     if (item.kind === 'level' && item.sourceId) onOpenLevel(item.sourceId)
+    if (item.kind === 'tile-map' && item.tileMapLevelId && item.sourceId) onOpenTileMap?.(item.tileMapLevelId, item.sourceId)
+    if (item.kind === 'sprite-sheet' || item.kind === 'tileset') {
+      const atlas = source?.tileAtlases?.find(atlas => atlas.id === item.sourceId)
+      if (atlas) setAtlasRequest({ documentId, request: { kind: 'preview', atlas } })
+    }
     if (item.kind === 'ui-screen' && item.sourceId) onOpenUiScreen?.(item.sourceId, opener)
     if (item.kind === 'definition' && item.sourceId) onOpenDefinition?.(item.sourceId, opener)
     if (item.kind === 'prefab' && item.sourceId && onOpenPrefabSource?.(item.sourceId) === false) {
@@ -307,11 +322,37 @@ export function GameContentLibrary({ documentId, viewMemory, panelRef: libraryRo
   }
   const canOpen = selected && (selected.kind === 'level' || !!(selected.kind === 'definition' && onOpenDefinition) || selected.kind === 'behavior'
     || !!(selected.kind === 'prefab' && onOpenPrefabSource)
+    || !!(selected.kind === 'tile-map' && onOpenTileMap) || !!selectedAtlas
     || selected.kind === 'setup-flow'
     || !!(selectedAnimation && onOpenAnimationController)
     || !!(selected.kind === 'ui-screen' && onOpenUiScreen)
     || selectedImage || !!(host && (selected.kind === 'model' || selected.kind === 'model-part' || selected.kind === 'composition'
       || (selectedMotionLayer && host.onOpenMotionLayer) || (selected.file && host.onOpenFile))))
+
+  /** The dialog keeps decoded pixels local until the Game command validates
+   * and adopts the complete atlas revision. A stale document cannot commit. */
+  const commitAtlas = (atlas: GameTileAtlasV1): string | undefined => {
+    if (locked || !onEdit || !atlasRequest || atlasRequest.kind === 'preview') return 'The Game project is busy.'
+    const reimport = atlasRequest.kind === 'reimport'
+    let issue: string | undefined
+    const accepted = onEdit(reimport ? 'Reimport atlas' : atlas.kind === 'tileset' ? 'Import Tileset' : 'Import Sprite Sheet', current => {
+      try {
+        if (!current) throw new Error('The Game project is missing.')
+        return atlasRequest.kind === 'reimport'
+          ? reimportGameTileAtlas(current, atlas.id, atlasRequest.atlas.revision, atlas.asset)
+          : putGameTileAtlas(current, atlas, undefined, atlasRequest.folder)
+      } catch (failure) {
+        issue = failure instanceof Error ? failure.message : String(failure)
+        throw failure
+      }
+    })
+    if (accepted === false) return issue ?? 'The atlas could not be saved.'
+    if (!reimport) {
+      setQuery('')
+      setType('all')
+      setCreatedId(`tile-atlas/${atlas.id}`)
+    }
+  }
 
   /** Import an individually addressed source as a reusable Object Definition.
    * Validate before committing and focus the same definition on repeated import. */
@@ -393,6 +434,11 @@ export function GameContentLibrary({ documentId, viewMemory, panelRef: libraryRo
         disabled: locked || !source || host.reimportBusy,
         onSelect: () => host.onImportComposition?.(gameDestination ?? 'game/game-objects', id => setCreatedId(`composition/${id}`)),
       }] : []),
+      ...(onEdit ? ([['Import Sprite Sheet…', 'sprite-sheet'], ['Import Tileset…', 'tileset']] as const).map(([label, atlasKind]) => ({
+        kind: 'action' as const, label, icon: <WelcomeIcon name={atlasKind === 'tileset' ? 'grid' : 'film'} size={15} />,
+        disabled: !source || !canCreateSource,
+        onSelect: () => setAtlasRequest({ documentId, request: { kind: 'import', atlasKind, folder: gameDestination } }),
+      })) : []),
     ] },
     { kind: 'action', label: 'New folder', disabled: !canUseFiles, icon: <WelcomeIcon name="folder" size={15} />,
       onSelect: () => { if (folderPath) setFolderRequest(folderPath) }, disabledReason: 'Select a folder in a saved project.' },
@@ -405,6 +451,11 @@ export function GameContentLibrary({ documentId, viewMemory, panelRef: libraryRo
     { kind: 'action', label: 'Prefab…', disabled: !canCreateSource || !onCreatePrefab,
       disabledReason: 'Select an Actor that does not belong to a prefab.', icon: <WelcomeIcon name="layers" size={15} />,
       onSelect: () => onCreatePrefab?.(gameDestination) },
+    ...(onCreateTileMap ? [{ kind: 'action' as const, label: 'TileMap…', icon: <WelcomeIcon name="grid" size={15} />,
+      disabled: !canCreateSource || !source?.tileAtlases?.some(atlas => atlas.kind === 'tileset'),
+      disabledReason: 'Import a Tileset before creating a TileMap.',
+      onSelect: () => onCreateTileMap(selectedAtlas?.kind === 'tileset' ? selectedAtlas.id : undefined, gameDestination),
+    }] : []),
     ...(onEdit ? [{ kind: 'action' as const, label: 'Behavior Graph', disabled: !canCreateSource,
       icon: <WelcomeIcon name="code" size={15} />,
       onSelect: () => setSourceRequest({ kind: 'game-behavior', folder: gameDestination }) },
@@ -503,7 +554,12 @@ export function GameContentLibrary({ documentId, viewMemory, panelRef: libraryRo
     {selected && <div className={styles.toolbar} role="group" aria-label="Selected asset actions">
       {canOpen && <button type="button" className="desktop-project-button" disabled={locked && selected.kind !== 'behavior' && !selectedAnimation}
         onClick={event => open(selected, event.currentTarget)}>{selected.kind === 'ui-screen' ? 'Open UI Screen'
-          : selectedAnimation ? 'Open Controller' : selectedImage ? 'Open in Texture Edit' : 'Open source'}</button>}
+          : selectedAnimation ? 'Open Controller' : selectedImage ? 'Open in Texture Edit'
+            : selectedAtlas ? 'Preview' : selected.kind === 'tile-map' ? 'Open TileMap' : 'Open source'}</button>}
+      {selectedAtlas && onEdit && <button type="button" className="desktop-project-button" disabled={locked}
+        onClick={() => setAtlasRequest({ documentId, request: { kind: 'reimport', atlas: selectedAtlas } })}>Reimport…</button>}
+      {selectedAtlas?.kind === 'tileset' && onCreateTileMap && <button type="button" className="desktop-project-button" disabled={locked}
+        onClick={() => onCreateTileMap(selectedAtlas.id)}>Create TileMap</button>}
       {selectedAnimation && onOpenAnimationSource && <button type="button" className="desktop-project-button" disabled={locked}
         onClick={() => {
           if (selectedAnimation.compositionId && selectedAnimation.sourceId) onOpenAnimationSource(selectedAnimation.compositionId, selectedAnimation.sourceId)
@@ -568,6 +624,8 @@ export function GameContentLibrary({ documentId, viewMemory, panelRef: libraryRo
     </details>
     {menu.state && !locked && <ContextMenu {...menu.state} autoFocus label="Add library content" items={addItems}
       onClose={() => { menu.close(); addTrigger.current?.focus({ preventScroll: true }) }} />}
+    {atlasRequest && <GameTileAtlasDialog request={atlasRequest} disabled={locked} onApply={commitAtlas}
+      onClose={() => setAtlasRequest(undefined)} />}
     {folderRequest && project && <ProjectAssetFolderDialog
       request={{ kind: 'create', path: folderRequest, name: '' }} tree={[]} error={project.error}
       onClose={() => setFolderRequest(undefined)} onSubmit={project.changeAssetFolder} />}
