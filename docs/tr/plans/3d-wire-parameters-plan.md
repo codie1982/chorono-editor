@@ -47,6 +47,9 @@ Hedef, bir 3D sahnedeki sürülebilir özellikleri ortak bir kanal kataloğu
 
 ## Modelden bağımsız Rig kontrolleri
 
+[Modüler Rig ve Pose araçları planı](3d-modular-rig-plan.md) parça kütüphanesi,
+Poz Öğret, IK sonrası ölçüm, pano ve araç/temas teslimlerini ayrıntılandırır.
+
 Pose alanında kullanıcı boş bir kontrol grubundan başlayabilir veya bir şablon
 uygulayabilir. Sayı, aç/kapat, XY ve konum/dönüş kontrolleri gerektiğinde
 sürgü, pad veya viewport tutamacı olarak gösterilir. Inspector, Timeline ve

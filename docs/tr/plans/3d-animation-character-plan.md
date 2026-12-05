@@ -11,6 +11,9 @@ kabul örnekleridir. Bu plandaki anatomik roller ve humanoid kabulü karakter
 profiline aittir. Ortak Rig ve Pose kapsamını, değişken sayıda zinciri ve
 Wire kanallarını [modelden bağımsız Rig kontrol sözleşmesi](3d-wire-parameters-plan.md#modelden-bağımsız-rig-kontrolleri)
 tanımlar.
+[Modüler Rig ve Pose araçları planı](3d-modular-rig-plan.md) şablonların
+kurulumunu, poz sürücülerini, kontrol panosunu ve ortak kabul senaryolarını
+tanımlar.
 
 ## 0. Elle kemik çizimi, Skin ve bağımsız Rig görünümleri
 
