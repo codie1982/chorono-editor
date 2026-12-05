@@ -171,7 +171,7 @@ beforeAll(() => bootstrapMCPActions())
 it('exposes Q1-D through the same fresh-read-gated native command and advertises the actual operations', async () => {
   expect((await getToolCatalog()).some(tool => tool.name === 'edit_model3d_poly')).toBe(true)
   const capabilities = await getCapabilities()
-  expect('boxed3D' in capabilities && capabilities.boxed3D.modeling.editPoly.operations).toEqual(['extrude-face', 'inset-face', 'target-weld', 'dissolve-edge', 'connect-edges', 'chamfer-edges', 'extrude-boundary', 'bevel-face', 'cap-border', 'bridge'])
+  expect('boxed3D' in capabilities && capabilities.boxed3D.modeling.editPoly.operations).toEqual(['extrude-face', 'inset-face', 'target-weld', 'dissolve-edge', 'connect-edges', 'chamfer-edges', 'fillet-edges', 'extrude-boundary', 'bevel-face', 'cap-border', 'bridge'])
   await expect(validateToolCall('edit_model3d_poly', { layerId: 'model', objectId: 'shape', edit: inset })).rejects.toThrow()
   const basis = scene(source()), command = actionRegistry.get('edit_model3d_poly')!.toCommand!({ layerId: 'model', objectId: 'shape', edit: inset }, basis)!, next = command.execute(basis)
   expect(stage(next.layers[0].model3d!).mesh.faces).toHaveLength(5); expect(command.undo(next)).toEqual(basis)

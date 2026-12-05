@@ -434,6 +434,7 @@ details[open] > .toolbar-menu-summary::after { transform: rotate(45deg); }
 .desktop-preferences :is(button, input, [role='tabpanel']):focus-visible { outline: 2px solid var(--desktop-focus); outline-offset: 1px; }
 .desktop-preferences-path { overflow-wrap: anywhere; color: var(--desktop-muted); }
 .desktop-preferences-shortcuts > div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding-block: 5px; border-bottom: 1px solid var(--desktop-line); }
+.desktop-preferences-shortcuts small { display: block; color: var(--desktop-muted); }
 .desktop-preferences-shortcuts kbd { white-space: nowrap; color: var(--desktop-muted); }
 
 .desktop-quick-appearance {

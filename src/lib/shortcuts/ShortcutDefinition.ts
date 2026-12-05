@@ -23,9 +23,9 @@ export interface KeyBinding {
 
 export interface GestureBinding {
   type: 'gesture'
-  gesture: 'drag' | 'scroll' | 'pinch' | 'rotate'
+  gesture: 'drag' | 'click' | 'scroll' | 'pinch' | 'rotate'
   modifiers?: ('shift' | 'alt' | 'meta' | 'ctrl')[]
-  /** Pointer button for a drag gesture; omitted for button-independent gestures. */
+  /** Pointer button for a drag or click; omitted for button-independent gestures. */
   button?: 'left' | 'middle' | 'right'
   /** Finger count shown for a desktop trackpad gesture. */
   fingers?: 1 | 2

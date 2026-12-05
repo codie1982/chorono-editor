@@ -8,6 +8,7 @@ import type { MeshCorner, MeshEdge, MeshFace } from './meshSnapshot'
 import { meshFaceAreaVector, triangulateMesh } from './meshTriangulation'
 import { splitEdgeUvSource, type EdgeSplitCorner } from './splitEdgeUvSource'
 import { edgeConnectTargets } from './edgeConnectTargets'
+import { connectEdgeStrips } from './connectEdgeStrips'
 
 /** Check strictly convex turns in the plane already validated by the mesh
  * triangulator. Interpolation uses local metres and requires a nonzero turn
@@ -28,17 +29,19 @@ function assertConvexQuad(face: MeshFace, positions: ReadonlyMap<string, Vector3
  * Each retained face keeps its first half-edge, winding, slot and input ID.
  * This stages a detached result. Ambiguous cuts, invalid neighbours, UV
  * constraints and editable mesh budgets reject the whole operation. */
-export function connectEdges(input: PolyStage, ids: readonly string[], operationId: string): PolyStage {
+export function connectEdges(input: PolyStage, ids: readonly string[], operationId: string, count = 1): PolyStage {
   const source = input.mesh, targets = edgeConnectTargets(source, ids)
   if (!targets) throw new Error('Connect needs opposite quad edges or an edge ring without crossing cuts.')
   const { edges, edgeByHalf, cuts } = targets
-  if (source.vertices.length + edges.length > 8192 || source.faces.length + cuts.length > 8192
-    || source.halfEdges.length + edgeByHalf.size + cuts.length * 2 > 32768) {
+  if (source.vertices.length + edges.length * count > 8192 || source.faces.length + cuts.length * count > 8192
+    || source.halfEdges.length + (edgeByHalf.size + cuts.length * 2) * count > 32768) {
     throw new Error('Connect output exceeds the editable mesh budget.')
   }
   triangulateMesh({ ...source, faces: cuts.map(({ face }) => face) }, { planarOnly: true })
   const positions = new Map(source.vertices.map(({ id, position }) => [id, new Vector3(position.x, position.y, position.z)]))
   cuts.forEach(({ face }) => assertConvexQuad(face, positions))
+
+  if (count > 1) return connectEdgeStrips(input, targets, positions, count, operationId)
 
   const allocate = (prefix: string, roles: readonly string[], reserved: readonly string[]) =>
     generatedPolyIds('poly-connect-edge-v1', operationId, prefix, roles, reserved)

@@ -29,14 +29,24 @@ export interface DissolveEdgeOperation extends Omit<TargetWeldOperation, 'kind' 
 }
 /** Ordered logical edge IDs. Two-edge v1 records retain their original replay
  * and identity. Larger selections connect every compatible opposite pair. */
-export interface ConnectEdgesOperation extends Omit<TargetWeldOperation, 'kind' | 'mode' | 'selectionIds'> {
+export interface ConnectEdgesOperation extends Omit<TargetWeldOperation, 'kind' | 'mode' | 'selectionIds' | 'parameters'> {
   readonly kind: 'connect-edges'; readonly mode: 'edge'
   readonly selectionIds: readonly string[]
+  readonly parameters: { readonly count?: number }
 }
+export const MAX_EDGE_CONNECTIONS = 8
+export const MAX_EDGE_FILLET_SEGMENTS = 8
+export const MIN_FACE_CAP_SCALE = 0.01
+export const MAX_FACE_CAP_SCALE = 10
 /** One segment with metric width measured along each incident face. */
 export interface ChamferOperation extends Omit<TargetWeldOperation, 'kind' | 'mode' | 'selectionIds' | 'parameters'> {
   readonly kind: 'chamfer-edges'; readonly mode: 'edge'; readonly selectionIds: readonly string[]
   readonly parameters: { readonly width: number }
+}
+
+/** Circular profile in local metres, with independently bounded tessellation. */
+export interface FilletOperation extends Omit<ChamferOperation, 'kind' | 'parameters'> {
+  readonly kind: 'fillet-edges'; readonly parameters: { readonly radius: number; readonly segments: number }
 }
 
 /** Signed local-metre projection along a face/border normal or local axis. */
@@ -47,7 +57,7 @@ export interface ExtrudeBoundaryOperation extends Omit<ChamferOperation, 'kind' 
 
 /** Offset and translate one polygon cap, keeping the retained cap identity. */
 export interface BevelFaceOperation extends Omit<ExtrudeOperation, 'kind' | 'parameters'> {
-  readonly kind: 'bevel-face'; readonly parameters: { readonly distance: number; readonly inset: number }
+  readonly kind: 'bevel-face'; readonly parameters: { readonly distance: number; readonly inset: number; readonly capScale?: number }
 }
 
 /** One oriented boundary cap or one strip joining disjoint selected sides. */
@@ -63,7 +73,7 @@ export interface MoveVerticesOperation extends Omit<TargetWeldOperation, 'kind' 
   readonly selectionIds: readonly string[]
   readonly parameters: { readonly offsets: readonly ModelVector[] }
 }
-export type EditPolyOperation = ExtrudeOperation | InsetOperation | TargetWeldOperation | DissolveEdgeOperation | ConnectEdgesOperation | ChamferOperation | ExtrudeBoundaryOperation | BevelFaceOperation | CapBorderOperation | BridgeOperation | MoveVerticesOperation
+export type EditPolyOperation = ExtrudeOperation | InsetOperation | TargetWeldOperation | DissolveEdgeOperation | ConnectEdgesOperation | ChamferOperation | FilletOperation | ExtrudeBoundaryOperation | BevelFaceOperation | CapBorderOperation | BridgeOperation | MoveVerticesOperation
 type Request<T> = T extends EditPolyOperation ? Pick<T, 'kind' | 'mode' | 'selectionIds' | 'parameters'> : never
 export type PolyEditRequest = Request<EditPolyOperation>
 
@@ -116,10 +126,13 @@ function assertOperationTarget(value: PolyEditRequest, allowIdentity: boolean): 
     if (value.mode !== (value.kind === 'target-weld' ? 'vertex' : 'edge') || value.selectionIds.length !== (value.kind === 'target-weld' ? 2 : 1)
       || Object.keys(value.parameters).length || !allowIdentity && new Set(value.selectionIds).size !== value.selectionIds.length) throw new Error('Invalid Weld/Dissolve operation.')
   } else if (value.kind === 'connect-edges') {
+    const count = value.parameters.count === undefined ? 1 : value.parameters.count
     if (value.mode !== 'edge' || value.selectionIds.length < 2 || value.selectionIds.length > MAX_CONNECT_EDGES
       || new Set(value.selectionIds).size !== value.selectionIds.length
-      || Object.keys(value.parameters).length) throw new Error('Connect requires 2–8192 distinct edge IDs and no parameters.')
-  } else if (value.kind === 'chamfer-edges' || value.kind === 'extrude-boundary' || value.kind === 'bevel-face' || value.kind === 'cap-border' || value.kind === 'bridge') {
+      || Object.keys(value.parameters).some(key => key !== 'count') || !Number.isInteger(count) || count < 1 || count > MAX_EDGE_CONNECTIONS) {
+      throw new Error(`Connect requires distinct edge IDs and a connection count of 1–${MAX_EDGE_CONNECTIONS}.`)
+    }
+  } else if (value.kind === 'chamfer-edges' || value.kind === 'fillet-edges' || value.kind === 'extrude-boundary' || value.kind === 'bevel-face' || value.kind === 'cap-border' || value.kind === 'bridge') {
     assertSurfaceOperation(value, allowIdentity)
   } else if (value.kind === 'move-vertices') {
     const offsets = value.parameters.offsets
@@ -132,7 +145,7 @@ function assertOperationTarget(value: PolyEditRequest, allowIdentity: boolean): 
   } else throw new Error('Unsupported Edit Poly operation.')
 }
 
-type SurfaceRequest = Request<ChamferOperation | ExtrudeBoundaryOperation | BevelFaceOperation | CapBorderOperation | BridgeOperation>
+type SurfaceRequest = Request<ChamferOperation | FilletOperation | ExtrudeBoundaryOperation | BevelFaceOperation | CapBorderOperation | BridgeOperation>
 
 /** Check mode, bounded unique logical IDs and explicit parameter units for
  * surface tools. UI identity previews remain valid without entering history. */
@@ -146,15 +159,23 @@ function assertSurfaceOperation(value: SurfaceRequest, allowIdentity: boolean): 
       if (value.mode === 'edge' && keys === 'width' && metric(value.parameters.width) && value.parameters.width >= 0
         && (allowIdentity || value.parameters.width > 0)) return
       break
+    case 'fillet-edges':
+      if (value.mode === 'edge' && keys === 'radius,segments' && metric(value.parameters.radius) && value.parameters.radius >= 0
+        && (allowIdentity || value.parameters.radius > 0) && Number.isInteger(value.parameters.segments)
+        && value.parameters.segments >= 2 && value.parameters.segments <= MAX_EDGE_FILLET_SEGMENTS) return
+      break
     case 'extrude-boundary':
       if ((value.mode === 'edge' || value.mode === 'border' && count >= 3) && keys === 'direction,distance'
         && ['normal', 'x', 'y', 'z'].includes(value.parameters.direction) && metric(value.parameters.distance)
         && (allowIdentity || value.parameters.distance !== 0)) return
       break
-    case 'bevel-face':
-      if (value.mode === 'polygon' && count === 1 && keys === 'distance,inset' && metric(value.parameters.distance)
-        && metric(value.parameters.inset) && (allowIdentity || value.parameters.distance !== 0)) return
+    case 'bevel-face': {
+      const scale = value.parameters.capScale === undefined ? 1 : value.parameters.capScale
+      if (value.mode === 'polygon' && count === 1 && (keys === 'distance,inset' || keys === 'capScale,distance,inset') && metric(value.parameters.distance)
+        && metric(value.parameters.inset) && Number.isFinite(scale) && scale >= MIN_FACE_CAP_SCALE && scale <= MAX_FACE_CAP_SCALE
+        && (allowIdentity || value.parameters.distance !== 0)) return
       break
+    }
     case 'cap-border':
       if (value.mode === 'border' && count >= 3 && !keys) return
       break

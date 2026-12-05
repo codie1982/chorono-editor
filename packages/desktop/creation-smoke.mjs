@@ -38,13 +38,30 @@ try {
     await page.getByLabel('Creation plane', { exact: true }).selectOption('xy')
     const r = await viewport.locator('canvas').boundingBox(), x = r.x + r.width * .33, y = r.y + r.height * .8
     const guide = viewport.getByRole('group', { name: 'Creation measurements', exact: true })
+    if (kind === 'box') {
+      await expect(viewport.getByText('⌘ Square · Shift Draw from center', { exact: true })).toBeVisible()
+      await page.keyboard.down('Meta')
+      await page.keyboard.down('Shift')
+    }
     await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + 100, y - 55, { steps: 8 })
     if (['box', 'plane', 'rectangle'].includes(kind)) {
       await expect(guide.getByText(/^W .+ cm$/)).toBeVisible()
       await expect(guide.getByText(/^L .+ cm$/)).toBeVisible()
     } else await expect(guide.getByText(/^R .+ cm$/)).toBeVisible()
+    if (kind === 'box') {
+      const width = page.getByRole('textbox', { name: 'Creation width', exact: true })
+      const depth = page.getByRole('textbox', { name: 'Creation depth', exact: true })
+      await expect.poll(async () => {
+        const w = Number(await width.inputValue()), d = Number(await depth.inputValue())
+        return w > 0 && w === d
+      }).toBe(true)
+    }
     if (kind === 'box' || kind === 'cylinder') await page.screenshot({ path: join(directory, `creation-${kind}-base.png`) })
     await page.mouse.up()
+    if (kind === 'box') {
+      await page.keyboard.up('Shift')
+      await page.keyboard.up('Meta')
+    }
     if (['box', 'cylinder', 'cone', 'ellipse'].includes(kind)) {
       await expect(page.getByRole('treeitem', { name, exact: true })).toHaveCount(0)
       const field = page.getByLabel(kind === 'ellipse' ? 'Creation second radius' : 'Creation height', { exact: true })
@@ -90,6 +107,10 @@ try {
   report.numericAlternativeCentered = true
   const path = join(directory, 'creation-saved.chorono.json'), saved = await saveProject(application, page, path)
   assert.equal(saved.projectModelScenes.length, 8)
+  const box = saved.projectModelScenes.find(scene => scene.name === 'Creation box').model3d.modeling.objects[0].geometry
+  assert.ok(box.width > 0 && box.height > 0)
+  assert.ok(Math.abs(box.width - box.depth) < 1e-9)
+  report.centeredSquareBox = true
   const before = JSON.stringify(saved.projectModelScenes)
   const [picker] = await Promise.all([page.waitForEvent('filechooser'), chooseCommand(page, 'File', 'Open Scene JSON…')]); await picker.setFiles(path)
   await page.getByText('Loaded scene from creation-saved.chorono.json', { exact: true }).waitFor()

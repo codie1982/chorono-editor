@@ -81,7 +81,9 @@ function Subject({ explorer = false, strictPanel = false }: { explorer?: boolean
   const reset = (keyed = false) => { editor.resetScene(fixture(keyed)); setSelected('spline'); setTime(0); setTool('select'); tools.setTransformSpace('scene'); setDrawKind(null); setEndpoint(null) }
   useLayoutEffect(() => { live = { geometryEdit, editor, controller, selected, select: setSelected, time, setTime, setTool, reset } })
   useKeyboard({ onUndo: editor.undo, onRedo: editor.redo, onPlayToggle: () => {}, onStepBack: () => {}, onStepForward: () => {}, onDuplicateSelected: () => {},
-    onGeometryEditMode: mode => { if (geometryEdit.enter(mode)) setTool('select') }, onClearSelection: () => setSelected(null), onDeleteSelected: () => { if (layer) editor.dispatchCommand(makeDeleteLayerCmd(layer)) }, getContext: () => 'canvas', isTransactionActive: editor.isTransactionActive,
+    onGeometryEditMode: mode => { if (geometryEdit.enter(mode)) setTool('select') },
+    onMeshGeometryEditMode: layer?.type === 'mesh2d' ? mode => { if (geometryEdit.enter(mode)) setTool('select') } : undefined,
+    onClearSelection: () => setSelected(null), onDeleteSelected: () => { if (layer) editor.dispatchCommand(makeDeleteLayerCmd(layer)) }, getContext: () => 'canvas', isTransactionActive: editor.isTransactionActive,
     onNudgeSelected: (x, y) => { if (layer) editor.dispatchCommand(makeUpdateLayerCmd(layer.id, { transform: { ...layer.transform, x: layer.transform.x + x, y: layer.transform.y + y } }, layer)) } })
   return <><nav className="flex gap-2"><button onClick={() => reset()}>Reset private scene</button><button onClick={() => setSelected('parent')}>Select parent</button><button onClick={() => setSelected('spline')}>Select spline</button><button onClick={() => { setSelected(null); controller.exit(); arm('line') }}>Draw new line</button><button onClick={editor.undo}>Undo</button><button onClick={editor.redo}>Redo</button></nav>
     <div className="overflow-x-auto"><ToolGroup mode={tool} onChange={tools.chooseTool} transformSpace={tools.transformSpace} onTransformSpaceChange={tools.setTransformSpace} /></div>

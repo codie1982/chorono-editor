@@ -1901,6 +1901,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
     onStepForward: (frames) => handleSeek(Math.min(maxDuration, currentTimeMs + (frames * 1000) / frameRate)),
     onNudgeSelected: nudgeSelected,
     onGeometryEditMode: enterGeometryEditLevel,
+    onMeshGeometryEditMode: selectedLayer?.type === 'mesh2d' ? enterGeometryEditLevel : undefined,
     onClearSelection: () => {
       // An armed/active authoring tool consumes the first Escape itself.
       if (shapeCreation.kind || toolMode === 'pen' || toolMode === 'spline-draw' || pathPickMode || motionKeyEditing || arrayAuthoring.active || fullscreenCanvas) return

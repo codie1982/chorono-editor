@@ -10,6 +10,7 @@ import { fromModelMeters, toModelMeters, type ModelMeasurementSettings } from '@
 export function ModelCreationPanel({ tool, measurement, onNumeric }: { tool: ReturnType<typeof useModelCreation>; measurement: ModelMeasurementSettings; onNumeric(): void }) {
   if (!tool.kind) return null
   const d = tool.draft, dims = d && creationDimensions(d), solid = ['box', 'cylinder', 'cone'].includes(tool.kind)
+  const rectangular = tool.kind === 'box' || tool.kind === 'plane' || tool.kind === 'rectangle'
   const fields: Record<string, number> = d && dims ? d.kind === 'box' || d.kind === 'plane' || d.kind === 'rectangle' ? { Width: dims.width, Depth: dims.depth, ...(solid ? { Height: d.height } : {}) }
     : { Radius: dims.radius, ...(solid ? { Height: d.height } : d.kind === 'ellipse' ? { 'Second radius': d.secondRadius } : {}) } : {}
   const update = (label: string, amount: number) => {
@@ -27,6 +28,8 @@ export function ModelCreationPanel({ tool, measurement, onNumeric }: { tool: Ret
       className="rounded bg-slate-800" onChange={e => tool.setPlane(e.target.value as 'xy' | 'xz' | 'yz')}><option value="xy">XY · height Z</option><option value="xz">XZ · height Y</option><option value="yz">YZ · height X</option></select></label></div>
     <p role="status">{!d ? 'Drag on the construction plane.' : tool.stage === 'base' ? tool.kind === 'ellipse' ? 'Drag the first axis; release to set it.' : 'Drag the base; release to set it.'
       : tool.kind === 'ellipse' ? 'Move to set the second radius; click to finish.' : 'Move to set height; click to finish. In a top view, move vertically.'}</p>
+    {(!d || tool.stage === 'base') && <p className="mt-1 text-slate-400">{rectangular
+      ? '⌘ Square · Shift Draw from center' : 'The first point is the center.'}</p>}
     {!!d && <p className="mt-2 text-slate-400">Dimensions · {measurement.unit}</p>}
     {Object.entries(fields).map(([label, value]) => <ModelNumber key={label} label={`Creation ${label.toLowerCase()}`} value={fromModelMeters(value, measurement)} step={.1} onChange={amount => update(label, amount)} />)}
     {tool.error && <p role="alert" className="mt-2 text-amber-300">{tool.error}</p>}

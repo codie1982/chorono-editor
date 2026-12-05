@@ -73,8 +73,9 @@ export function DesktopSettings({ snap, motionPath, setMotionPath, quickAppearan
           {projects.error && <p role="alert">{projects.error}</p>}
         </>}
         {index === 3 && <dl className="desktop-preferences-shortcuts">
-          {shortcutRegistry.getAll().filter(item => item.binding.type === 'keyboard').map(item => <div key={item.id}>
-            <dt>{item.label}</dt><dd><kbd>{shortcutRegistry.displayString(item.id, true)}</kbd></dd>
+          {shortcutRegistry.getAll().map(item => <div key={item.id}>
+            <dt>{item.label}{item.binding.type === 'gesture' && item.description && <small>{item.description}</small>}</dt>
+            <dd><kbd>{shortcutRegistry.displayString(item.id, true)}</kbd></dd>
           </div>)}
         </dl>}
       </section>

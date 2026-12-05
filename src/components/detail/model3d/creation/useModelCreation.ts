@@ -3,11 +3,12 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointer
 import { Vector3 } from 'three'
 import { makeModel3DCreationCommand } from '@/lib/editor/geometryAuthoring/Model3DCreationCommand'
 import type { ModelClipEditor } from '../../ModelContentTimeline'
+import type { ModelVector } from '@/lib/model3d/content/types'
 import type { Model3DResource } from '@/lib/model3d/types'
 import type { ModelInspection, ModelResourceLookup, ModelSelection } from '@/lib/model3d/inspection/types'
 import type { ChronoScene } from '@/lib/types'
-import { PointerGestureSession } from '@/components/canvas/interactions/PointerGestureSession'
-import { constructionFrame, constructionHeight, constructionPoint, type ConstructionPlane, type ConstructionView } from '@/lib/model3d/modeling/creation/constructionGeometry'
+import { PointerGestureSession, type PointerGestureSample } from '@/components/canvas/interactions/PointerGestureSession'
+import { constructionFrame, constructionHeight, constructionPoint, rectangularCreationBase, type ConstructionPlane, type ConstructionView } from '@/lib/model3d/modeling/creation/constructionGeometry'
 import { commitCreation, creationDimensions, type CreationStage, type CreationDraft, type ModelCreationKind } from '@/lib/model3d/modeling/creation/creationSource'
 import { SHAPE_SELECTION_INSTANCE } from '@/lib/model3d/modeling/creation/nativeShapeSource'
 import { PRIMITIVE_SELECTION_INSTANCE } from '@/lib/model3d/modeling/poly/primitiveSource'
@@ -19,9 +20,10 @@ import { modelMeasurement } from '@/lib/model3d/measurement/modelMeasurement'
 import { usePanelOwnerDocument } from '@/components/ui/panelOwnerDocument'
 import { modelSnapGridStep, type ModelSnapSettings } from '../ModelSnapControls'
 
-interface Entry { basis: ChronoScene; view: ConstructionView; value: CreationDraft; stage: CreationStage; rect: DOMRect; element: HTMLElement; pointerId: number; lastX: number; lastY: number; releaseY: number; releaseHeight: number | undefined; invalid?: boolean; step: number; snap(point: { x: number; y: number; z: number }): { x: number; y: number; z: number } }
+interface Entry { anchor: ModelVector; basis: ChronoScene; view: ConstructionView; value: CreationDraft; stage: CreationStage; rect: DOMRect; element: HTMLElement; pointerId: number; lastX: number; lastY: number; releaseY: number; releaseHeight: number | undefined; invalid?: boolean; step: number; snap(point: ModelVector): ModelVector }
 /** One exclusive creation transaction per pane. Pressed base drags reuse the
  * shared2D pointer owner; a bounded hover listener owns only the second stage.
+ * Rectangular base samples use the same original snapped press as modifiers change.
  * Runtime previews never enter source/Undo. Blur, stale source, scope changes,
  * cancel and unmount release both owners and the transaction without a command. */
 export function useModelCreation(model: ModelClipEditor, resource: Model3DResource | undefined, lookup: ModelResourceLookup,
@@ -98,15 +100,25 @@ export function useModelCreation(model: ModelClipEditor, resource: Model3DResour
     const initialEnd = radial ? f.u.clone().multiplyScalar(.5) : f.u.clone().add(f.v)
     const value: CreationDraft = { id: `create_${crypto.randomUUID().replaceAll('-', '')}`, kind, plane, start: { x: 0, y: 0, z: 0 }, end: { x: initialEnd.x, y: initialEnd.y, z: initialEnd.z }, height: numeric ? 1 : 0, secondRadius: numeric ? 1 : 0 }
     latest.current.editor.beginTransaction(); onActive(true)
-    entry.current = { basis, view: frozen, rect, element, value, stage: numeric ? 'secondary' : 'base', pointerId, lastX: 0, lastY: 0, releaseY: 0, releaseHeight: 0, step, snap }
+    entry.current = { anchor: value.start, basis, view: frozen, rect, element, value, stage: numeric ? 'secondary' : 'base', pointerId, lastX: 0, lastY: 0, releaseY: 0, releaseHeight: 0, step, snap }
     setStage(numeric ? 'secondary' : 'base'); publish(value); return entry.current
   }
-  const sampleBase = (x: number, y: number) => {
+  const sampleBase = ({ clientX: x, clientY: y, metaKey, shiftKey }: PointerGestureSample) => {
     const active = entry.current
     if (!active) return
     active.lastX = x; active.lastY = y
+    const { kind, plane } = active.value
     const point = constructionPoint(active.view, plane, x - active.rect.left, y - active.rect.top)
-    if (point) publish({ ...active.value, end: active.snap(point) }); else { active.invalid = true; setError('The ray is parallel to or outside the construction plane. Change the view or use numeric creation.') }
+    if (!point) {
+      active.invalid = true
+      setError('The ray is parallel to or outside the construction plane. Change the view or use numeric creation.')
+      return
+    }
+    const end = active.snap(point)
+    const base = kind === 'box' || kind === 'plane' || kind === 'rectangle'
+      ? rectangularCreationBase(plane, active.anchor, end, metaKey, shiftKey)
+      : { start: active.anchor, end }
+    publish({ ...active.value, ...base })
   }
   const sampleSecondary = (x: number, y: number) => {
     const active = entry.current
@@ -138,10 +150,12 @@ export function useModelCreation(model: ModelClipEditor, resource: Model3DResour
       const point = constructionPoint(active.view, plane, event.clientX - active.rect.left, event.clientY - active.rect.top)
       if (!point) { cancel(false); setError('Choose a view facing the construction plane, or use numeric creation.'); return true }
       active.lastX = event.clientX; active.lastY = event.clientY
-      const start = active.snap(point); publish({ ...active.value, start, end: start })
-      pressed.current = new PointerGestureSession({ eventTarget: ownerWindow ?? window, move: p => queue(() => sampleBase(p.clientX, p.clientY)), up: p => {
+      const start = active.snap(point)
+      active.anchor = start
+      publish({ ...active.value, start, end: start })
+      pressed.current = new PointerGestureSession({ eventTarget: ownerWindow ?? window, move: p => queue(() => sampleBase(p)), up: p => {
         stopFrame();
-        sampleBase(p.clientX, p.clientY); pressed.current = undefined
+        sampleBase(p); pressed.current = undefined
         const a = entry.current
         if (!a) return
 

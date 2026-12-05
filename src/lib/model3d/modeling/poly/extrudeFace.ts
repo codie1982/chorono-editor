@@ -23,9 +23,11 @@ export interface PolySurface {
  * height in every channel, with independent cap/side corner ownership.
  * Optional Face Bevel offset uses signed local metres (positive inward), moving
  * the cap footprint before height is applied and recomputing tapered side normals.
+ * Optional positive cap scale is dimensionless about the mean of the cap vertices.
  * Rejects concavity, invalid/budgeted output and intersections before return. */
-export function extrudeFace(input: PolySurface, faceId: string, distance: number, operationId: string, inset = 0): PolySurface {
+export function extrudeFace(input: PolySurface, faceId: string, distance: number, operationId: string, inset = 0, capScale = 1): PolySurface {
   if (!Number.isFinite(inset) || Math.abs(inset) > 1000) throw new Error('Face Bevel inset must be within ±1000 m.')
+  if (!Number.isFinite(capScale) || capScale <= 0) throw new Error('Face Bevel cap scale must be finite and positive.')
   if (!Number.isFinite(distance) || Math.abs(distance) > 1000) throw new Error('Extrude distance must be finite and within ±1000 m.')
   const face = input.mesh.faces.find(value => value.id === faceId)
   if (!face) throw new Error(`Needs Rebind: Extrude face ${faceId} is missing.`)
@@ -52,7 +54,11 @@ export function extrudeFace(input: PolySurface, faceId: string, distance: number
   const faceName = allocate('f', input.mesh.faces.map(value => value.id))
   const cornerId = allocate('h', input.mesh.halfEdges.map(value => value.id))
   const edgeId = allocate('e', input.mesh.edges.map(value => value.id))
-  const footprint = Math.abs(inset) > epsilon ? planarFaceOffset(points, n, inset, epsilon, 'Face Bevel') : points
+  const offset = Math.abs(inset) > epsilon ? planarFaceOffset(points, n, inset, epsilon, 'Face Bevel') : points
+  const center = offset.reduce((sum, p) => ({ x: sum.x + p.x / offset.length, y: sum.y + p.y / offset.length, z: sum.z + p.z / offset.length }), { x: 0, y: 0, z: 0 })
+  const footprint = capScale === 1 ? offset : offset.map(p => ({
+    x: center.x + (p.x - center.x) * capScale, y: center.y + (p.y - center.y) * capScale, z: center.z + (p.z - center.z) * capScale,
+  }))
   const added = footprint.map(p => ({ id: vertexId(), position: { x: p.x + distance * n.x, y: p.y + distance * n.y, z: p.z + distance * n.z } }))
   const cap: MeshFace = { ...face, corners: face.corners.map((corner, i) => ({ ...corner, vertexId: added[i].id })) }
   const lengths = points.map((p, i) => { const q = points[(i + 1) % points.length]; return Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z) })

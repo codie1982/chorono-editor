@@ -13,11 +13,12 @@ function props(active: boolean): GeometryEditPanelProps {
     editMode: { active, mode: 'face', enter: vi.fn(), exit: vi.fn() } }
 }
 
-describe('Mesh Vertex / Edge / Face panel', () => {
-  it.each([false, true])('shows the three editing levels beside the persistent stack (active=%s)', active => {
+describe('Mesh selection panel', () => {
+  it.each([false, true])('shows all five editing levels beside the persistent stack (active=%s)', active => {
     const input = props(active), html = renderToStaticMarkup(<GeometryEditPanel {...input} />)
-    for (const mode of ['point', 'edge', 'face']) expect(html).toContain(`aria-label="Mesh ${mode} mode"`)
-    expect(html).not.toContain('aria-label="Mesh object mode"')
+    for (const mode of ['point', 'edge', 'face', 'border', 'object']) expect(html).toContain(`aria-label="Mesh ${mode} mode"`)
+    expect(html).toMatch(/aria-label="Mesh border mode"[^>]*aria-keyshortcuts="4"/)
+    expect(html).toMatch(/aria-label="Mesh object mode"[^>]*aria-keyshortcuts="5"/)
     expect(html).toContain('Add Mesh modifiers')
     expect(html).toContain('quads')
     expect(html).toContain('data-documentation-topic="editor/canvas/mesh2d#select-vertices-edges-and-faces"')

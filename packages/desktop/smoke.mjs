@@ -5980,7 +5980,7 @@ async function exerciseUvTextureDocument(application, page, profile, screenshot,
   const viewport = page.getByRole('region', { name: '3D viewport 1', exact: true })
   await resizeWindow(application, page, 1440, 900)
   assert.deepEqual(await nav.locator(':scope > button').allTextContents(),
-    ['Modeling', 'UVW Map', 'Material', 'Animation', 'Simulation', 'Export', 'Render'])
+    ['Modeling', 'UVW Map', 'Material', 'Animation', 'Simulation', 'Render', 'Export'])
   await nav.getByRole('button', { name: 'Modeling', exact: true }).focus()
   await page.keyboard.press('Meta+3')
   await activeView.waitFor()

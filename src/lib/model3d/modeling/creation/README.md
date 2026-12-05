@@ -48,6 +48,11 @@ sonra aynı araç yeni nesne için hazır kalır; Select veya Esc aracı kapatı
 | Circle Shape | Merkezden yarıçap çiz. | Geçerliyse tamamlanır. | Kapalı eğri oluşur. |
 | Ellipse Shape | Merkezden birinci yarı ekseni çiz. | Merkez, eksen yönü ve birinci yarıçap sabitlenir. | Aynı düzlemde birinci eksene dik ikinci yarıçapı ayarla; ikinci sol tık bitirir. |
 
+Box, Plane ve Rectangle tabanı çizilirken **⌘** iki düzlem boyutunu eşitler,
+**Shift** ilk basış noktasını merkez yapar. Birlikte tutunca kare taban
+merkezden genişler. Son pointer-up örneği tabanı sabitler. Box yüksekliği
+bir sonraki adımda ayarlanır.
+
 Elipsin ikinci adımı yükseklik değildir. İlk eksenin serbest yönü elipsin düzlem
 içindeki dönüşünü belirler. İkinci nokta o eksene dik doğrultuya izdüşürülür.
 Tek tıkla gizli varsayılan hacim oluşturulmaz. Sayısal oluşturma/düzenleme aynı
@@ -72,8 +77,11 @@ eklemek veya scene/world vektörlerini cast etmek çözüm değildir.
   Paralel/arkada kalan/kırpılmış kesişimde yeni örnek reddedilir; geometri sıçramaz.
 - `a=(p−o)·u`, `b=(p−o)·v`. Box/Plane/Rectangle boyutları iki köşenin
   normalize min/max farkıdır; bütün sürükleme yönlerinde boyut pozitiftir.
-  Taban merkezi aynı min/max'ın ortalamasıdır. Circle/Cylinder/Cone yarıçapı
-  düzlemde merkez ile uç arasındaki mesafedir.
+  Kare kısıtı iki bileşenin mutlak değerini `max(|a|, |b|)` yapar ve yönlerini
+  korur. Merkezden çizim, karşı köşeyi ilk snap noktasına göre yansıtır.
+  Örneğin XZ düzleminde `(2, 0, −1)` metreye basıp `(−1, 0, 0)` metreye
+  ⌘+Shift ile sürüklemek `(2, 0, −1)` merkezli 6×6 m taban üretir.
+  Circle/Cylinder/Cone yarıçapı düzlemde merkez ile uç arasındaki mesafedir.
 - Hacim yüksekliği işaretlidir. Mouse-up noktasına göre başlangıç yüksekliği
   tam sıfırdır; ilk serbest hareket eski mouse delta'sını yeniden kullanmaz.
   Normal ile kamera ışınının en yakın doğru parametresi sabit başlangıçtan
@@ -115,6 +123,10 @@ focus geçişi window blur sayılmaz.
   yalnız basılı BaseDrag için kullanılır. Bu sınıf mouse-up/buttons=0'da biter;
   mevcut 2D drag'lerini bozacak şekilde hover'a uzatılmaz. SecondaryPreview,
   tuşsuz move ve son down için kendi bounded listener yaşamını tutar.
+  Taban oluşturma oturumu tuş durumunu pointer örneğinden alır ve ilk snap
+  noktasını sabit tutar. Komut mevcut geometri alanlarına boyut ve konum yazar.
+  Kısayollar viewport etkileşimidir ve Inspector/Timeline/FX, Wire Parameters,
+  State Machine, MCP ya da SceneAPI'ye yeni bir kaynak parametresi eklemez.
 - Sadece aktif canvas'taki ikinci sol down bitirir; Inspector/menu tıkı bitiş
   değildir. Dışarı çıkınca son geçerli görüntü tutulur. Terminal up/click'in
   seçim/gizmo/tekrar oluşturma başlatması önlenir; bir fiziksel bitiş tek komuttur.

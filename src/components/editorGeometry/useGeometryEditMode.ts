@@ -2,8 +2,9 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Layer } from '@/lib/types'
 import type { SplineEditController } from '@/components/splineEdit/useSplineEditSelection'
+import type { MeshComponentMode } from '@/lib/geometry/mesh2d/selection/MeshComponentSelection'
 
-export type GeometryEditLevel = 'point' | 'edge' | 'object' | 'face'
+export type GeometryEditLevel = MeshComponentMode
 
 export interface GeometryEditMode {
   readonly active: boolean
@@ -14,9 +15,9 @@ export interface GeometryEditMode {
 
 /** Owns transient source-edit focus for a single layer/document. Modifier UI is
  * independent of this session. Editable splines
- * reuse their existing sub-object controller; meshes own Vertex/Edge/Face
- * component sessions and generated splines retain their settings admission. Changing selection, kind or document invalidates the
- * session synchronously. No geometry, history or persisted state is changed. */
+ * reuse their existing sub-object controller. Meshes own their five component
+ * levels. Changing selection, kind or document invalidates the session. No
+ * geometry, history or persisted state is changed. */
 export function useGeometryEditMode(layer: Layer | null, spline: SplineEditController, document: AbortSignal): GeometryEditMode {
   const [session, setSession] = useState<{ layer: Layer['id']; kind: Layer['type']; document: AbortSignal; mode: GeometryEditLevel } | null>(null)
   const supported = layer?.type === 'spline' || layer?.type === 'mesh2d'
@@ -41,13 +42,13 @@ export function useGeometryEditMode(layer: Layer | null, spline: SplineEditContr
   }, [subObjects, spline.active, spline.mode, layer?.id, layer?.type, document, sameSession, spline.enter])
   const active = !!supported && (subObjects ? spline.active || returningToSource : sameSession)
   return { active, mode: returningToSource ? 'object' : subObjects ? spline.mode : session?.mode ?? 'object',
-    // Keep the shared digit-3/older caller intent compatible: Spline Object,
-    // Mesh Face. Mesh whole-object placement remains outside source Edit.
-    enter(mode = 'object') {
+    enter(mode = layer?.type === 'mesh2d' ? 'face' : 'object') {
       if (!supported || !layer || layer.locked || layer.hidden || layer.frozen || layer.instanceOf) return false
-      const level = layer.type === 'mesh2d' && mode === 'object' ? 'face' : layer.type === 'spline' && mode === 'face' ? 'object' : mode
+      if (mode === 'border' && layer.type !== 'mesh2d') return false
+      // The shared digit 3 requests Mesh Face or the editable Spline Object.
+      const level = layer.type === 'spline' && mode === 'face' ? 'object' : mode
       setSession({ layer: layer.id, kind: layer.type, document, mode: level })
-      if (subObjects && level !== 'face') spline.enter(level)
+      if (subObjects && level !== 'face' && level !== 'border') spline.enter(level)
       return true
     },
     exit() { spline.exit(); setSession(null) },

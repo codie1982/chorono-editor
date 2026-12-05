@@ -156,25 +156,31 @@ is read-only runtime data; count1 creates no new occurrences.
 
 
 Native Edit Poly also supports `edit_model3d_poly({layerId,objectId,edit})`.
+Use the native editor or MCP for these operations. QuickJS `layer.geometry2d()`
+accepts registered 2D geometry actions.
 After a fresh scene read, pass exactly one version1 request:
 `{kind:'inset-face',mode:'polygon',selectionIds:[faceId],parameters:{distance:0.1}}`,
 `{kind:'target-weld',mode:'vertex',selectionIds:[sourceId,targetId],parameters:{}}`,
 `{kind:'dissolve-edge',mode:'edge',selectionIds:[edgeId],parameters:{}}`, or
 `{kind:'connect-edges',mode:'edge',selectionIds:[edgeA,edgeB],parameters:{}}`.
 Connect accepts two or more distinct logical edges in a compatible planar convex
-quad strip or ring. It splits each selected edge once at its midpoint and creates
-one segment per matched quad. Incident faces share the new vertex and interpolate
-corner UVs independently. Crossing or unmatched selections are rejected.
+quad strip or ring, using optional `parameters.count` for 1–8 evenly spaced
+cuts per matched quad. The default is one midpoint cut. Incident faces share
+the new vertices and interpolate corner UVs independently. Crossing or
+unmatched selections are rejected.
 Distances are local metres. Inset uses equal planar edge offsets; Weld preserves
 the target ID/coordinate and separate UV corners. Dissolve accepts two coplanar
 faces and rejects UV/material/normal discontinuities. Removed pins/pack targets,
 invalid topology, collisions and budgets reject atomically. Each command is one
 Undo and persists with the Edit Poly recipe. Existing face Extrude remains valid.
 
-Component Edit Poly also offers single-strip `chamfer-edges` on disjoint sharp
-edges in a closed convex mesh, `extrude-boundary` in Edge/Border mode with
+Component Edit Poly offers single-strip `chamfer-edges` and circular-profile
+`fillet-edges` on disjoint sharp edges in a closed convex mesh. Fillet takes
+local-metre `radius` and 2–8 `segments`. It also offers
+`extrude-boundary` in Edge/Border mode with
 signed local-metre distance and normal or local-axis direction,
-single-face `bevel-face` with signed height (`distance`) and planar `inset`,
+single-face `bevel-face` with signed height (`distance`), planar `inset`,
+and optional uniform `capScale` about the cap centroid (0.01–10, default 1),
 `cap-border` on one complete planar loop and `bridge` for two open edges,
 two equal-arity interior faces or two complete matching boundary loops.
 Bridge uses integer `twist` steps for face and border loops. Get current logical

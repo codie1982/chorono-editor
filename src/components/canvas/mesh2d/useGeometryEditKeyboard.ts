@@ -17,6 +17,8 @@ export function useGeometryEditKeyboard(options: {
   canvasRef: RefObject<HTMLCanvasElement>; getContext?: () => ShortcutContext
   spatial?:boolean
   selectedVertexIds?: readonly string[]
+  /** Apply the same whole-geometry affine as Object mode's pointer gesture. */
+  wholeMesh?: boolean
   clearSelection?: () => void
   selectAll?: () => void
   modifierId: string | null
@@ -44,11 +46,11 @@ export function useGeometryEditKeyboard(options: {
         const delta = matrix.invert().applyToVector({ x: event.key === 'ArrowLeft' ? -step : event.key === 'ArrowRight' ? step : 0,
           y: event.key === 'ArrowUp' ? -step : event.key === 'ArrowDown' ? step : 0 })
         const command = makeTransformMeshGeometryCmd(scene, layer.id, options.modifierId, { x: delta.x, y: delta.y,
-          rotation: 0, scaleX: 1, scaleY: 1, pivotX: layer.transform.anchorX, pivotY: layer.transform.anchorY }, options.selectedVertexIds)
+          rotation: 0, scaleX: 1, scaleY: 1, pivotX: layer.transform.anchorX, pivotY: layer.transform.anchorY }, options.wholeMesh ? undefined : options.selectedVertexIds)
         editor.dispatchCommand(command)
       } catch (error) { options.warning(error instanceof Error ? error.message : String(error)) }
     }
     window.addEventListener('keydown', keydown, true)
     return () => window.removeEventListener('keydown', keydown, true)
-  }, [options.active, options.spatial, options.layer, options.editor, options.timeMs, options.overrides, options.getContext, options.exit, options.modifierId, options.selectedVertexIds, options.clearSelection, options.selectAll])
+  }, [options.active, options.spatial, options.layer, options.editor, options.timeMs, options.overrides, options.getContext, options.exit, options.modifierId, options.selectedVertexIds, options.wholeMesh, options.clearSelection, options.selectAll])
 }

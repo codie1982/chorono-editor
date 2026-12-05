@@ -168,6 +168,20 @@ iki ekseni taşır. Ekrana kenardan bakan düzlemler gizlenir. M48 Move işlemle
 ardışık sürüklemeleri seyrek XYZ ofsetlerinde birleştirir ve UV/topoloji
 kimliklerini korur. Her sürükleme bir Undo adımıdır.
 
+**Edit Mesh kısayolları.** Edge modunda ilk kenarı seç ve ikinci kenara
+`Shift` ile tıkla. Benzersiz en kısa Ring veya Loop güzergâhı fareyle önceden
+görülebilir. Eşit uzunluktaki güzergâhlar normal eklemeli seçim davranışına
+geçer. Viewport odaktayken `Shift+C` Connect önizlemesini açar. Etkin Edge
+önizlemesinde `↑`, `↓` ve kaydırma tekerleği Connect adedini, Chamfer
+genişliğini veya Fillet segmentini ayarlar.
+
+Select aracıyla seçili kenarda `⌘` sürüklemesi Chamfer, `Shift` sürüklemesi
+Fillet başlatır. Seçili yüzde `Shift` Extrude, `⌘` Bevel başlatır. Bevel'in
+ilk sürüklemesi yüksekliği belirler. Ardından yatay fare hareketi kapağı
+ölçekler, tıklama veya Enter uygular. Geometri komutları aynı önizleme ve Undo
+sahibini kullanır. Kısa Shift tıklaması seçime gider. Uygun bileşenin dışında
+aynı hareketler kamera gezinmesini kullanır.
+
 Select aracı, tüm bileşen modlarında **Square**, **Circle** ve **Lasso** ile
 bölge seçer. Inside bileşenin tamamını, Touching kesişmesini kullanır. Shift
 seçime ekler, Alt çıkarır. X-Ray kapalıyken görünürlük düzenlenen mesh'in
@@ -907,6 +921,8 @@ yönünü ve kararlı kimlikleri tarif eder. Bu profil şu girişleri uygular.
 | Araç | Seçim ve hesap | Bağımsız kabul örneği |
 | --- | --- | --- |
 | Edge Chamfer | Kapalı, dışbükey, dışa yönlü ve düzlemsel yüzlü mesh. Keskin kenarlar ortak köşe paylaşmaz. Bir şerit için komşu dış normallerin açıortayı kullanılır. Yüz üzerindeki `w` metre ofsetinin destek düzlemine izdüşümü `w × sqrt((1 − n₀·n₁)/2)` olur. Komşu köşeye ulaşan kesim reddedilir. | Birim küpte X=Z=0,5 kenarı 0,1 m ile kesildiğinde yeni köşelerde X+Z=0,9 ve kapalı V/E/F=10/15/7. |
+| Edge Fillet | Chamfer ile aynı dışbükey girdi. Yerel metreyle yarıçap `r`. Incident normallerin oluşturduğu `α` açısında 2–8 kiriş, uçları sabit kalan dairesel profili örnekler. Düzlem izdüşümü `r × cos(α/(2s))`. Komşu köşeye ulaşan bir kesim atomik olarak reddedilir. | Birim küpün tek kenarında 0,1 m yarıçap ve üç segment için V/E/F=14/21/9. Yeni noktalar 1e−9 m toleransla aynı çemberdedir. |
+| Edge Connect | Tek quad, açık şerit veya kapalı halka. `count` değeri 1–8. Kesimler `i/(count+1)` oranında, her mantıksal kenarda bir kez üretilir. | Birim küpün dört kenarlı halkasında iki kesim V/E/F=16/28/14. Sekiz yeni köşenin kesim koordinatları ±1/6 m. |
 | Edge ve Border Extrude | Edge modunda tek ardışık açık kenar zinciri, Border modunda tam açık döngü. Her köşe için `p′ = p + d × u`. `d` işaretli yerel metre ve `u` otomatik normal veya birim yerel eksen. | Düzlemden tek kenar 0,5 m yukarı extrude edilince iki köşe Y=0,5 ve V/E/F=6/7/2. Tam döngüde V/E/F=8/12/5 ve dört açık kenar kalır. |
 | Face Bevel | Tek düzlemsel dışbükey yüz. Önce onaylı düzlemsel miter inset/outset, ardından işaretli yerel metrelerle yüz normali boyunca aynı kapak kimliği taşınır. | 1 m düzlemde 0,1 m inward inset ve 0,5 m yükseklik sonrası kapak genişliği 0,8 m. |
 | Border Cap | Tek tam düzlemsel açık döngü. Yeni yüzün sırası, ortak yarım kenar yönünü tersleyecek biçimde kurulur. | Dört açık kenarlı extrude kapatılınca V/E/F=8/12/6. |
@@ -929,6 +945,11 @@ birimini gösterir. Face Bevel için sıfır yükseklik ve Chamfer için sıfır
 genişlik identity'dir. `edit_model3d_poly` kayıtları v1 olarak Edit Poly
 kaynağına eklenir. Örneğin açık tek kenar için
 `{kind:'extrude-boundary',mode:'edge',selectionIds:[edgeId],parameters:{distance:0.5,direction:'y'}}`.
+Önceki Connect ve Bevel kayıtları sırasıyla bir kesim ve kapak ölçeği 1 ile
+yürütülür. E01 ve E03 geometri başvuruları ana kitap s. 26–27 ve Model Edit
+kitabı s. 8'dir. `edit_model3d_poly` UI ile aynı portable kayıt ve Undo
+sözleşmesini kullanır. Bu kısa yollar viewport'a aittir. Timeline, Wire,
+State Machine ve QuickJS SceneAPI için ayrı mesh etkileşimi eklenmedi.
 
 Attach ve Detach `transfer_model3d_mesh` üzerinden aynı atomik edit komutuna
 girer. Örneğin `{layerId,objectId,edit:{kind:'attach-object',sourceId}}`.

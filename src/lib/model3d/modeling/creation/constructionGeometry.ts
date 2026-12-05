@@ -58,3 +58,22 @@ export function constructionRotation(plane: ConstructionPlane, negative = false,
   const z = u.clone().cross(y), e = new Euler().setFromRotationMatrix(new Matrix4().makeBasis(u, y, z), 'XYZ')
   return { x: e.x * 180 / Math.PI || 0, y: e.y * 180 / Math.PI || 0, z: e.z * 180 / Math.PI || 0 }
 }
+
+/** Return opposite rectangular corners in scene-local metres from two
+ * coplanar points. Square uses the larger projected extent and preserves
+ * each component's sign, using the positive axis for zero. Centered mirrors
+ * the constrained endpoint about the original press point. A zero drag
+ * stays a zero-size draft for the caller's minimum-dimension validation. */
+export function rectangularCreationBase(plane: ConstructionPlane, anchor: ModelVector, point: ModelVector, square: boolean, centered: boolean) {
+  if (!square && !centered) return { start: anchor, end: point }
+  const delta = new Vector3(point.x - anchor.x, point.y - anchor.y, point.z - anchor.z)
+  if (square) {
+    const { u, v } = constructionFrame(plane), du = delta.dot(u), dv = delta.dot(v)
+    const side = Math.max(Math.abs(du), Math.abs(dv))
+    delta.copy(u).multiplyScalar(du < 0 ? -side : side).addScaledVector(v, dv < 0 ? -side : side)
+  }
+  return {
+    start: centered ? { x: anchor.x - delta.x, y: anchor.y - delta.y, z: anchor.z - delta.z } : anchor,
+    end: square ? { x: anchor.x + delta.x, y: anchor.y + delta.y, z: anchor.z + delta.z } : point,
+  }
+}

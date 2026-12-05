@@ -10,27 +10,29 @@ import type { UseCanvasDragReturn } from '../hooks/useCanvasDrag'
 import type { SelectionRegion, SelectionMode } from '@/lib/selection/selectionGesture'
 import { meshFaceSourceHint, type MeshSelectionSummary } from './meshEditSelection'
 
+const emptyBank: Record<MeshComponentMode, string[]> = { point: [], edge: [], face: [], border: [], object: [] }
+
 /** Mesh component selection and native geometry gesture adapter. Mode/banks
- * are transient, topology/document-owned; shared vertices transform once in the
- * existing tail Edit Mesh, one Undo per gesture. The old private-host Object
- * level remains admitted; normal Mesh UI now uses Vertex/Edge/Face. */
+ * are transient, topology/document-owned. Component edits target shared vertices
+ * once. Object edits the whole mesh around the layer anchor or custom edit pivot.
+ * Both use the existing tail Edit Mesh command and one Undo per gesture. */
 export function useMeshViewportEditing(options: {
   editPivot?: {x:number;y:number}|null
-  active: boolean; mode: MeshComponentMode | 'object'; layer: Layer | null; scene: ChronoScene; editor: EditorStateReturn
+  active: boolean; mode: MeshComponentMode; layer: Layer | null; scene: ChronoScene; editor: EditorStateReturn
   timeMs: number; overrides?: OverrideMap; zoom: number; transformSpace: TransformSpace; toolMode?: string
   canvasRef: RefObject<HTMLCanvasElement>; drag: Pick<UseCanvasDragReturn, 'dragRef' | 'startDrag'>; modifierId: string | null
   warning(message: string): void
   onSelectionChange?(summary: MeshSelectionSummary | null): void
 }) {
   const { layer, mode, editor } = options, mesh = layer?.mesh2d
-  const active = options.active && layer?.type === 'mesh2d' && !!mesh && mode !== 'object'
+  const active = options.active && layer?.type === 'mesh2d' && !!mesh
   const matrix = useMemo(() => active && layer ? resolveLayerWorldMatrix(layer, options.scene, options.timeMs, options.overrides) : null,
     [active, layer, options.scene, options.timeMs, options.overrides])
   const hint = layer ? meshFaceSourceHint(layer) : undefined
   const model = useMemo(() => matrix && mesh ? new MeshComponentSelection(mesh.geometry, matrix, hint) : null, [matrix, mesh?.geometry, hint])
-  const [bank, setBank] = useState<Record<MeshComponentMode, string[]>>({ point: [], edge: [], face: [] })
-  useEffect(() => { setBank({ point: [], edge: [], face: [] }) }, [layer?.id, mesh?.geometry.topology.topologyHash, editor.getDocumentSignal(), options.active])
-  const level = mode as MeshComponentMode, ids = active ? bank[level] : [], vertices = model?.vertices(level, ids) ?? []
+  const [bank, setBank] = useState(emptyBank)
+  useEffect(() => { setBank(emptyBank) }, [layer?.id, mesh?.geometry.topology.topologyHash, editor.getDocumentSignal(), options.active])
+  const level = mode, ids = active ? bank[level] : emptyBank[level], vertices = model?.vertices(level, ids) ?? []
   const select = (incoming: ReadonlySet<string>, policy: SelectionMode) => setBank(before => {
     const next = new Set(policy === 'replace' ? [] : before[level])
     for (const id of Array.from(incoming)) policy === 'subtract' ? next.delete(id) : next.add(id)
@@ -45,7 +47,7 @@ export function useMeshViewportEditing(options: {
     // frames or parent rerenders. Connectivity/mode/selection changes publish.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectionKey, options.onSelectionChange])
-  const selectAll = () => { if (model) select(new Set(level === 'point' ? model.points.map(p => p.id) : level === 'edge' ? model.edges.map(e => e.id) : model.faces.map(f => f.id)), 'replace') }
+  const selectAll = () => { if (model) select(new Set(model.allIds(level)), 'replace') }
   const pointerDown = (x: number, y: number, event: React.PointerEvent): boolean => {
     if (!active || !model || !matrix || !layer || !options.modifierId) return false
     const hit = model.pick(level, { x, y }, 8 / options.zoom)
@@ -57,7 +59,8 @@ export function useMeshViewportEditing(options: {
     if (!ids.includes(hit)) select(new Set(chosen), 'replace')
     if (!['select', 'move', 'rotate', 'scale', undefined].includes(options.toolMode) || editor.isTransactionActive() || options.drag.dragRef.current) return true
     try {
-      const vertexIds = model.vertices(level, chosen), pivot = options.editPivot ?? model.pivot(vertexIds)
+      const vertexIds = level === 'object' ? undefined : model.vertices(level, chosen)
+      const pivot = options.editPivot ?? (vertexIds ? model.pivot(vertexIds) : { x: layer.transform.anchorX, y: layer.transform.anchorY })
       if (!pivot || Math.abs(matrix.determinant()) < 1e-9) return true
       const operation = options.toolMode === 'rotate' ? 'rotate' : options.toolMode === 'scale' ? 'scale' : 'move'
       const inverse = matrix.invert(), startLocal = inverse.applyToPoint({ x, y })

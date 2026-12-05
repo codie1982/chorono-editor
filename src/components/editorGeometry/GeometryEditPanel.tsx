@@ -148,6 +148,10 @@ function MeshSettings({ layer, ...props }: GeometryEditPanelProps & { layer: Lay
   )
   const groups = useMemo(() => {
     if (!localModel || !selection?.ids) return []
+    if (selection.mode === 'border' || selection.mode === 'object') {
+      const mode = selection.mode
+      return selection.ids.map(id => localModel.vertices(mode, [id]))
+    }
     const wanted = new Set(selection.ids)
     if (selection.mode === 'point') return localModel.points.filter((p) => wanted.has(p.id)).map((p) => [p.id])
     const vertices =
@@ -162,6 +166,8 @@ function MeshSettings({ layer, ...props }: GeometryEditPanelProps & { layer: Lay
       ? resolveLayerWorldMatrix(layer, scene, props.editTime ?? 0, props.editOverrides)
       : Matrix2D.identity()
   const disabled = !!(props.conversionDisabled || layer.locked || layer.hidden || layer.frozen || layer.instanceOf)
+  const nouns = { point: 'Vertices', edge: 'Edges', face: 'Faces', border: 'Borders', object: 'Objects' }
+  const selectedNoun = nouns[props.editMode?.mode ?? selection?.mode ?? 'face']
   return <section aria-label="Mesh editing" className="space-y-3">
     {props.editMode && <div role="group" aria-label="Mesh selection mode" className="grid grid-cols-3 gap-1.5">
       {MESH_EDIT_LEVELS.map(({ mode, label, key }) => <button type="button" key={mode} disabled={disabled}
@@ -176,7 +182,7 @@ function MeshSettings({ layer, ...props }: GeometryEditPanelProps & { layer: Lay
     </div>}
     <div className="space-y-1 border-b border-gray-700 pb-3 text-gray-300" role="status" aria-label="Mesh component summary">
       <p>{mesh.geometry.positions.length / 2} vertices · {faces.length} faces ({quads} quads · {faces.length - quads} triangles)</p>
-      <p>{editing ? `${props.editMode?.mode === 'point' ? 'Vertices' : props.editMode?.mode === 'edge' ? 'Edges' : 'Faces'} selected: ${selection?.selected ?? 0} · Move / Rotate / Scale · Ctrl/Cmd+A selects all` : props.view === 'tools' ? 'Choose Vertex, Edge or Face to edit geometry. The Modifiers tab shows the stack.' : 'Choose Vertex, Edge or Face to edit geometry.'}</p>
+      <p>{editing ? `${selectedNoun} selected: ${selection?.selected ?? 0} · Move / Rotate / Scale · Ctrl/Cmd+A selects all` : 'Choose Vertex, Edge, Face, Border or Object to edit geometry.'}</p>
       <p className="text-gray-400">Component transforms accumulate in Edit Mesh. Smooth and Subdivision process the whole mesh.</p>
     </div>
     {editing && center && localModel && selection?.modifierId && <ComponentLayoutControls count={groups.length}

@@ -3,6 +3,10 @@ import { useModelCreation } from './creation/useModelCreation'
 import { ModelCreationPanel } from './creation/ModelCreationPanel'
 import { ModelCreationWire } from './creation/ModelCreationWire'
 import { ModelCreationDimensions } from './creation/ModelCreationDimensions'
+import { meshDragForModifiers, useModelMeshGesture, type ModelMeshInteraction } from './useModelMeshGesture'
+import { useModelEdgePath } from './useModelEdgePath'
+import { isModelRingLoopModifier, matchesMeshGesture } from '@/lib/model3d/modeling/poly/meshToolShortcuts'
+import { shortcutRegistry } from '@/lib/shortcuts'
 import { objectMeshSnapshot } from '@/lib/model3d/modeling/poly/editableMesh'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { acceptTextureDrag, droppedTexture } from '@/components/panels/assets/textureAssetDrag'
@@ -97,7 +101,7 @@ const componentSelectionTools = MODEL_VIEWPORT_TOOLS.filter(({ id }) => id === '
 export function ModelViewport({ model, resource, lookup, selection, selections, isolated, sceneFrameRequest, sceneTargetSelected, onScenePivotSelect, onSelect, onSelectMany, pane, onPaneChange, controls, index, onUseView, onActiveView, workspace,
   onMeasurementChange, sourceDisabled: draftDisabled, onSelectAll, onDeleteSelected, onOpenContextMenu, onOpenMeshContextMenu, onSelectAllComponents,
   addAssets, candidate, onCandidate, canAddPrimitive, canAddModel, canAddSceneObject, onCreated, onCreationActive, onAddModel, onAddCamera, onAddLight, editSelection, onEditPick, onExitEditMode, outputAspect = 1,
-  desktop, desktopSceneTools, toolsHost, modelingContext, modelingMenu, duplicationRequest, onMaterial, onRender, contextLabel, rigView, rigInstanceId, rigPreview, nativeRig, uvPreview, uvSelection, uvGizmo, uvChecker, surfacePaint, textureFacePick, textureDrop, weightPaint, emitterEditor }: {
+  desktop, desktopSceneTools, toolsHost, modelingContext, modelingMenu, duplicationRequest, onMaterial, onRender, contextLabel, rigView, rigInstanceId, rigPreview, nativeRig, uvPreview, uvSelection, uvGizmo, uvChecker, surfacePaint, textureFacePick, textureDrop, weightPaint, emitterEditor, meshInteraction }: {
   desktop?: boolean; toolsHost?: HTMLDivElement | null; pane: ModelViewportPanePreferences; onPaneChange(patch: Partial<ModelViewportPanePreferences>): void
   desktopSceneTools?: ToolbarMenuSection
   emitterEditor?: ModelSimulationRuntime
@@ -118,6 +122,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   onAddCamera(projection: 'perspective' | 'orthographic', view: ModelViewCamera): void
   onAddLight(kind: ModelLightType, view: ModelViewCamera): void
   editSelection?: PolyEditSelection; onEditPick?(ids: readonly string[], mode: SelectionMode): void
+  meshInteraction?: ModelMeshInteraction
   onExitEditMode?(): void
   modelingContext?: ModelingContextControls
   modelingMenu?: readonly ToolbarMenuSection[]
@@ -229,6 +234,9 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   }, [sourceData.modeling, editSelection])
   const vertexGizmoIds = vertexGizmo?.ids
   const ownerWindow = usePanelOwnerDocument()?.defaultView
+  const meshDrag = useModelMeshGesture(meshInteraction, controls.active && controls.visible && workspace === 'modeling' && tool === 'select' && !cleanPreview, editSelection)
+  const meshInteractionRef = useRef(meshInteraction), edgeWheel = useRef(0)
+  meshInteractionRef.current = meshInteraction
   const view: ModelInspection = { nativeRigObjectId: nativeRig?.objectId, importedRig: nativeRig?.imported, vertexGizmoIds, camera: viewedCamera, selection, selections, isolated, showGrid: gridVisible, grid: gridStep ? { ...measurement, gridBaseMeters: gridStep } : measurement, clipNear, clipFar,
     outputAspect, viewedSceneObjectId: previewSource?.id, rigPreview }
   const creation = useModelCreation(model, resource, lookup, view, size.width, size.height, !sourceDisabled && controls.active && controls.visible && workspace === 'modeling' && !editSelection, `${index}:${workspace}:${model.timeline?.id}:${model.playback.currentTimeMs}:${size.width}:${size.height}:${JSON.stringify(viewedCamera)}`, snapSettings, onCreated, onCreationActive)
@@ -297,6 +305,17 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
       event.preventDefault()
       if (nativeGesture.current) return
       const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? size.height : 1
+      const mesh = meshInteractionRef.current
+      if (controls.active && event.deltaY && matchesMeshGesture(shortcutRegistry.getById('model3d.mesh.edgeWheel'), 'scroll', event)
+        && (mesh?.active === 'connect-edges' || mesh?.active === 'chamfer-edges' || mesh?.active === 'fillet-edges')) {
+        edgeWheel.current += event.deltaY * unit
+        if (Math.abs(edgeWheel.current) >= 30) {
+          mesh.adjustEdge(-Math.sign(edgeWheel.current), measurement.gridBaseMeters / 10)
+          edgeWheel.current = 0
+        }
+        return
+      }
+      edgeWheel.current = 0
       const current = currentCamera.current
       if (!event.ctrlKey && event.shiftKey) {
         const dx = event.deltaX || event.deltaY
@@ -310,7 +329,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
     element.addEventListener('gestureend', end, { passive: false })
     element.addEventListener('wheel', wheel, { passive: false })
     return () => { element.removeEventListener('gesturestart', start); element.removeEventListener('gesturechange', change); element.removeEventListener('gestureend', end); element.removeEventListener('wheel', wheel) }
-  }, [resource, size.height])
+  }, [resource, size.height, controls.active, measurement.gridBaseMeters])
   useEffect(() => allowClustered ? resource?.subscribeRealtime?.(() => setRenderRevision(value => value + 1)) : undefined, [resource, allowClustered])
   useEffect(() => {
     const element = canvas.current, ctx = element?.getContext('2d')
@@ -631,6 +650,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
     catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)) }
   }
   const beginGizmo = (axis: ModelAxis, projected: ModelGizmo, event: ReactPointerEvent<Element>) => {
+    if (beginMeshComponentDrag(event)) return
     if (!selection || !transformTool || !canTransform) return
     try {
       const resolve = prepareModelSnapEdit(data, selection, transformTool, axis, snapSettings, resource?.inspector, view, size.width, size.height, lookup, setSnapHit)
@@ -644,6 +664,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   }
   /** Borrow the same transaction for a constrained two-axis drag. */
   const beginPlane = (plane: ModelMovePlane, event: ReactPointerEvent<Element>) => {
+    if (beginMeshComponentDrag(event)) return
     if (!activeGizmo || !selection || !canTransform || transformTool !== 'move') return
     try {
       const [a, b] = modelMovePlanes[plane]
@@ -738,6 +759,36 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
   const canOpenAddMenu = primitivesAvailable || sceneObjectsAvailable || canAddModel && !sourceDisabled
   const editObject = editSelection && data.modeling?.objects.find(object => object.id === editSelection.objectId)
   const editMesh = nativeRig?.loopMesh ?? (editObject && objectMeshSnapshot(editObject))
+  const edgeSelection = meshInteraction && controls.visible && editSelection?.mode === 'edge' && !sourceDisabled && !uvPreview
+    && !isModelNavigationTool(tool) && !nativeRig?.loopMesh ? editSelection : undefined
+  const edgePicker = resource?.inspector?.poly
+  const edgePathPreview = useModelEdgePath({ mesh: edgeSelection && editMesh, ids: edgeSelection?.ids, ownerWindow,
+    pickEdge: edgeSelection && edgePicker ? ({ x, y }) => edgePicker.pick(data, edgeSelection.objectId, 'edge', x, y, size.width, size.height,
+      { ...view, polyXray: edgeSelection.xray, polyIgnoreBackfacing: edgeSelection.ignoreBackfacing }, lookup) ?? undefined : undefined,
+  })
+  /** Borrow a component gesture only over an eligible selected hit, then retain camera navigation elsewhere. */
+  function beginMeshComponentDrag(event: ReactPointerEvent<Element>) {
+    const surface = canvas.current, poly = resource?.inspector?.poly
+    if (!surface || !poly || !editSelection || sourceDisabled || uvGizmo || uvPreview || zHeld.current || tool !== 'select' || gesture.current) return false
+    const kind = meshDragForModifiers(editSelection.mode, event)
+    if (!kind) return false
+    const bounds = surface.getBoundingClientRect()
+    const point = { x: event.clientX - bounds.left, y: event.clientY - bounds.top }
+    const editView = { ...view, polyXray: editSelection.xray, polyIgnoreBackfacing: editSelection.ignoreBackfacing }
+    const hit = poly.pick(data, editSelection.objectId, editSelection.mode, point.x, point.y, size.width, size.height, editView, lookup)
+    if (!hit || !editSelection.ids.includes(hit)) return false
+    const height = viewedCamera.projection === 'orthographic' ? viewedCamera.orthoHeight
+      : 2 * viewedCamera.distance * Math.tan(viewedCamera.fov * Math.PI / 360)
+    const localScale = Math.abs(sourceData.scale * (editObject?.scale ?? 1))
+    const started = meshDrag.begin(event, surface, ownerWindow ?? window, kind,
+      height / size.height / Math.max(1e-9, localScale), () => {
+        if (!event.shiftKey) return
+        const path = isModelRingLoopModifier(event) ? edgePathPreview.pick(point) : undefined
+        onEditPick?.(path?.ids ?? [hit], 'add')
+      }, failure => setError(String(failure)))
+    if (started) host.current?.focus({ preventScroll: true })
+    return started
+  }
   return <section aria-label={`3D viewport ${index + 1}`} className={styles.viewport} data-edge={pane.toolbar} data-active={controls.active} data-viewport-display={display}
     onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) zHeld.current = false }}
     onKeyUp={event => { if (event.key.toLowerCase() === 'z') zHeld.current = false }}>
@@ -780,8 +831,16 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
           return
         }
         if (e.key === 'Escape' && editSelection && !sourceDisabled) { e.preventDefault(); onExitEditMode?.(); return }
-        if (editSelection && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
-          const component = meshModeShortcuts.find(({ key }) => key === e.key)
+        if (editSelection && modelingContext) {
+          const action = shortcutRegistry.resolve(e.nativeEvent, 'model3d')
+          if (editSelection.mode === 'edge' && meshInteraction) {
+            const direction = action === 'model3d.mesh.increase' ? 1 : action === 'model3d.mesh.decrease' ? -1 : 0
+            if ((!sourceDisabled && !e.repeat && action === 'model3d.mesh.connect' && meshInteraction.connect())
+              || (direction && meshInteraction.adjustEdge(direction, measurement.gridBaseMeters / 10))) {
+              e.preventDefault(); e.stopPropagation(); return
+            }
+          }
+          const component = meshModeShortcuts.find(({ mode }) => action === `model3d.mesh.mode.${mode}`)
           if (component) {
             e.preventDefault(); e.stopPropagation()
             if (!sourceDisabled) modelingContext?.onSelectComponent(component.mode)
@@ -835,8 +894,13 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
           if (target) textureDrop.onDrop(target, image)
           else textureDrop.onMiss()
         }}
-        onPointerMove={event => { hoverGrid(event); weightStroke.hover(event) }} onPointerLeave={() => { setGridCursor(undefined); weightStroke.leave() }} onPointerDown={e => {
-        const navigation = editNavigation(e)
+        onPointerMove={event => { edgePathPreview.move(event); hoverGrid(event); weightStroke.hover(event) }}
+        onPointerLeave={() => { edgePathPreview.leave(); setGridCursor(undefined); weightStroke.leave() }} onPointerDown={e => {
+        if (meshDrag.finishScale(e)) return
+        const bounds = e.currentTarget.getBoundingClientRect()
+        const shiftEdgeClick = e.button === 0 && isModelRingLoopModifier(e) && !zHeld.current && !model.editor.isTransactionActive()
+          && edgePathPreview.hasHit({ x: e.clientX - bounds.left, y: e.clientY - bounds.top })
+        const navigation = shiftEdgeClick ? undefined : editNavigation(e)
         if (cleanPreview) {
           const mode = navigation ?? (e.button !== 0 ? inspectionPointerMode(e.button, e.shiftKey, e.altKey, e.ctrlKey) : null)
           beginViewportPointer(e, mode)
@@ -850,11 +914,16 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
           }
           return
         }
-        if (!navigation && creation.begin(e)) { host.current?.focus({ preventScroll: true }); return }
+        // The armed tool owns the drawing chord before primary-button navigation.
+        if (creation.kind && (e.button === 0 || !navigation) && creation.begin(e)) {
+          host.current?.focus({ preventScroll: true })
+          return
+        }
         if (!resource || gesture.current) return
+        if (beginMeshComponentDrag(e)) return
         e.preventDefault(); host.current?.focus({ preventScroll: true })
         if (!navigation && (weightStroke.begin(e) || surfaceStroke.begin(e))) return
-        const start = { x: e.clientX, y: e.clientY }, bounds = e.currentTarget.getBoundingClientRect()
+        const start = { x: e.clientX, y: e.clientY }
         const poly = resource.inspector?.poly
         const inspector = resource.inspector
         /** Use the frontmost rendered face for a click, preserving source UV IDs. */
@@ -894,7 +963,7 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
           }, { pointerId: e.pointerId, currentTarget: e.currentTarget })
           return
         }
-        if (!navigation && poly && editSelection && editSelection.mode !== 'object' && !sourceDisabled && !uvGizmo && !uvPreview && tool === 'select' && e.button === 0) {
+        if (!navigation && poly && editSelection && editSelection.mode !== 'object' && !sourceDisabled && !uvGizmo && !uvPreview && (tool === 'select' || shiftEdgeClick) && e.button === 0) {
           const editView = { ...view, polyXray: editSelection.xray, polyIgnoreBackfacing: editSelection.ignoreBackfacing }
           gesture.current = new SelectionRegionSession(start, selectionStyle, selectionModeForModifiers(e), {
             eventTarget: ownerWindow ?? window,
@@ -903,6 +972,8 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
             query: region => new Set(poly.selectRegion(data, editSelection.objectId, editSelection.mode, region, containment, size.width, size.height, editView, lookup)),
             select: (ids, selectionMode) => onEditPick?.(Array.from(ids), selectionMode),
             click: (point, selectionMode) => {
+              const path = shiftEdgeClick ? edgePathPreview.pick(point) : undefined
+              if (path) { onEditPick?.(path.ids, 'add'); return }
               const id = poly.pick(data, editSelection.objectId, editSelection.mode, point.x, point.y, size.width, size.height, editView, lookup)
               onEditPick?.(id ? [id] : [], selectionMode)
             },
@@ -1003,8 +1074,11 @@ export function ModelViewport({ model, resource, lookup, selection, selections, 
       <ModelCreationPanel tool={creation} measurement={measurement} onNumeric={() => { if (canvas.current) creation.numeric(canvas.current) }} />
       <ModelSelectionRegion region={selectionRegion} width={size.width} height={size.height} />
       {editSelection && editMesh && <ModelPolyOverlay
-        mesh={editMesh} candidateEdges={nativeRig?.loopEdges}
+        mesh={editMesh} candidateEdges={nativeRig?.loopEdges} edgePath={edgePathPreview.candidate}
         projection={polyProjection} selection={editSelection} width={size.width} height={size.height} />}
+      {(meshDrag.phase === 'scale' || meshInteraction?.error) && <p role="status" className="pointer-events-none absolute bottom-9 left-2 rounded bg-gray-950/85 px-2 py-1 text-xs text-slate-100">
+        {meshInteraction?.error ?? 'Move to scale the bevel cap. Click or press Enter to apply.'}
+      </p>}
       {rigInstanceId && jointPoints && <ModelRigOverlay projection={jointPoints} active={nativeRig?.activeBone ?? selection?.nodeId}
         draftBones={nativeRig?.draftBones} onHelper={nativeRig?.onHelper} width={size.width} height={size.height} />}
       {weightTool && <ModelWeightPaintOverlay source={weightStroke.preview ?? weightTool.source} boneId={weightTool.boneId}

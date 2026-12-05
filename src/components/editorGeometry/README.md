@@ -210,15 +210,17 @@ outside Edit; other generated strategies keep readonly admission. Paint targets
 use stable source Object IDs without tagging source geometry. See
 [live contract](../../../docs/tr/spline-live-outline.md).
 
-## Mesh component editing — 24 November 2026
+## Mesh component editing
 
-The panel exposes Vertex (1), Edge (2), Face (3) entry and transient selection
-counts alongside the same persisted Mesh modifier stack. Spline 3 stays Object.
+The panel exposes Vertex (1), Edge (2), Face (3), Border (4) and Object (5)
+alongside the same Mesh modifier stack. Spline 3 stays Object.
 A Grid quad is one logical Face; its renderer diagonal is not an editable Edge.
-Transition/Delaunay triangles remain real faces. Vertices are visible at every
-Mesh component level; selected edges/faces are red. Shared face vertices transform
-once through the same tail Edit Mesh with one Undo per gesture, fixed layer
-TRS/origin and the existing session ghost. Ctrl/Cmd+A selects the active level.
+Transition/Delaunay triangles remain real faces. Border picks a closed outer or
+hole ring from a perimeter edge. Object selects the entire mesh by its material
+faces. Border and Object selection and highlighting are transient editor state.
+Transforms use the same tail Edit Mesh with one Undo per gesture. Object uses the
+whole-mesh affine around the layer anchor or edit pivot. Ctrl/Cmd+A selects the
+active level.
 Smooth/Subdivision still affect the whole mesh; per-component scopes and other
 requested tools are planned separately. Read the
 [Mesh tool plan](../../../docs/tr/plans/mesh2d-edit-modes-plan.md) and

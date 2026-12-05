@@ -80,6 +80,7 @@ import type { SkinPaintSettings } from './skin2d/SkinPaintSettings'
 import { meshTopologyActions } from './canvas/mesh2d/topologyActions'
 import { distToSegmentSq as meshEdgeDistance } from '@/lib/geometry/segmentDistance'
 import { MESH_EDIT_LEVELS, type MeshSelectionSummary } from './canvas/mesh2d/meshEditSelection'
+import type { GeometryEditLevel } from './editorGeometry/useGeometryEditMode'
 import { useMeshEditSession } from './canvas/mesh2d/useMeshEditSession'
 import { OffArtboardOverlay } from './canvas/overlays/OffArtboardOverlay'
 import { isOffArtboardBounds } from '@/lib/canvas/math/offArtboardOutlines'
@@ -262,11 +263,11 @@ interface Props {
   /** Shared transient sub-object and preview owners; previews use composition pixels and never enter exports. */
   splineEdit?: SplineEditController
   /** Panel-owned mesh/generated-geometry settings session; hides layer gizmos. */
-  geometryEditMode?: 'point' | 'edge' | 'object' | 'face'
+  geometryEditMode?: GeometryEditLevel
   editPivot?: {x:number;y:number}|null
   geometryEditActive?: boolean
   onExitGeometryEdit?: () => void
-  onEnterGeometryEdit?: (mode: 'point' | 'edge' | 'face') => void
+  onEnterGeometryEdit?: (mode: GeometryEditLevel) => void
   meshSelection?:MeshSelectionSummary|null
   onMeshSelectionChange?: (summary: MeshSelectionSummary | null) => void
   skinPaint?: SkinPaintSettings | null
@@ -726,7 +727,8 @@ export default function SceneCanvas({
     drag: { dragRef, startDrag }, modifierId: meshEditModifierId, warning: setTransformWarning, onSelectionChange: onMeshSelectionChange })
   useGeometryEditKeyboard({ active: spatialVertices.active||!spatialView && geometryEditing && !splineViewport.active && !panMode && toolMode !== 'pan',spatial:spatialVertices.active,
     layer: splineSource, editor, timeMs, overrides, canvasRef, getContext: getShortcutContext,
-    modifierId: meshEditModifierId, selectedVertexIds: spatialVertices.active?spatialVertices.ids:meshComponents.active ? meshComponents.vertices : undefined, clearSelection: spatialVertices.active?spatialVertices.clear:meshComponents.clear, selectAll: spatialVertices.active?spatialVertices.selectAll:meshComponents.selectAll, exit: onExitGeometryEdit, warning: setTransformWarning })
+    modifierId: meshEditModifierId, selectedVertexIds: spatialVertices.active?spatialVertices.ids:meshComponents.active ? meshComponents.vertices : undefined,
+    wholeMesh: meshComponents.active && meshComponents.mode === 'object', clearSelection: spatialVertices.active?spatialVertices.clear:meshComponents.clear, selectAll: spatialVertices.active?spatialVertices.selectAll:meshComponents.selectAll, exit: onExitGeometryEdit, warning: setTransformWarning })
   const regionStyle = selectionRegionForTool(toolMode, preferredRegion ?? selectionStyle) ?? (splineViewport.active && toolMode === 'pen' ? preferredRegion ?? selectionStyle ?? 'box' : null)
   const regionSelectionEnabled = !!regionStyle && !hideEditorUI && !panMode && !motionEditing && !arrayEditing && !placingShape && !pathPickMode
   const regionSelect = splineViewport.active

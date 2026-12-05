@@ -6,6 +6,8 @@ export const MESH_EDIT_LEVELS = [
   { mode: 'point', label: 'Vertex', key: '1' },
   { mode: 'edge', label: 'Edge', key: '2' },
   { mode: 'face', label: 'Face', key: '3' },
+  { mode: 'border', label: 'Border', key: '4' },
+  { mode: 'object', label: 'Object', key: '5' },
 ] as const
 
 /** Transient panel/viewport selection report. Never persisted or put in Undo. */

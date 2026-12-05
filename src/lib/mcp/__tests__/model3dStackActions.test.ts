@@ -24,6 +24,20 @@ it('advertises native stack types and gates structural edits on a fresh source r
   await expect(validateToolCall('edit_model3d_modifier_stack', { ...call, expectedRevision: 1, readToken: 'read', edit: { kind: 'toggle', id: 'xf' } })).rejects.toThrow()
 })
 
+it('publishes the recovered native Edit Poly operations and validates their options', async () => {
+  const capabilities = await getCapabilities()
+  if (!('boxed3D' in capabilities)) throw new Error('Missing boxed 3D capabilities.')
+  expect(capabilities.boxed3D.modeling.editPoly.operations).toContain('fillet-edges')
+
+  const context = { layerId: 'model', objectId: 'shape', expectedRevision: 1, readToken: 'a'.repeat(64) }
+  const connect = { kind: 'connect-edges', mode: 'edge', selectionIds: ['a', 'b'] }
+  const fillet = { kind: 'fillet-edges', mode: 'edge', selectionIds: ['a'] }
+  await expect(validateToolCall('edit_model3d_poly', { ...context, edit: { ...connect, parameters: {} } })).resolves.toBeDefined()
+  await expect(validateToolCall('edit_model3d_poly', { ...context, edit: { ...connect, parameters: { count: 2 } } })).resolves.toBeDefined()
+  await expect(validateToolCall('edit_model3d_poly', { ...context, edit: { ...connect, parameters: { count: 9 } } })).rejects.toThrow('Invalid arguments')
+  await expect(validateToolCall('edit_model3d_poly', { ...context, edit: { ...fillet, parameters: { radius: .1, segments: 3 } } })).resolves.toBeDefined()
+})
+
 it('dispatches the shared stack command and preserves exact Undo/Redo and portable output', () => {
   const layer = newModelLayer('model', 'asset'), inventory = { revision: '0'.repeat(64), nodes: [], clips: [], materials: {}, textures: [], textureColorSpaces: [] }
   layer.model3d = addPrimitive(layer.model3d!, inventory, 'plane', 'shape')

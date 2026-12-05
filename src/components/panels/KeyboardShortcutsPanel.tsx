@@ -44,13 +44,7 @@ const KB_ROWS = [
 
 function keyDisplayStr(def: ShortcutDefinition): string {
   if (def.binding.type !== 'keyboard') {
-    const g = def.binding
-    const labels = { shift: 'Shift', alt: isMac ? '⌥' : 'Alt', ctrl: 'Ctrl', meta: isMac ? '⌘' : 'Ctrl' }
-    const modifiers = g.modifiers?.map(modifier => labels[modifier]) ?? []
-    const fingers = g.fingers ? `${g.fingers === 2 ? 'Two' : 'One'}-finger ` : ''
-    const action = g.gesture === 'drag' ? `${fingers}${g.button ? `${g.button[0].toUpperCase()}${g.button.slice(1)} ` : ''}drag`
-      : g.gesture === 'scroll' ? g.fingers === 2 ? 'Two-finger scroll' : 'Wheel' : g.gesture === 'rotate' ? 'Two-finger rotate' : 'Pinch'
-    return [...modifiers, action].join('+')
+    return shortcutRegistry.displayString(def.id, isMac)
   }
   const b = def.binding as KeyBinding
   const parts: string[] = []

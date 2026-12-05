@@ -91,7 +91,8 @@ import { primitiveReferenceRemovalReason } from '@/lib/model3d/modeling/poly/pri
 import type { ModelObjectCloneMode } from '@/lib/model3d/modeling/object-tools/copyModelObjects'
 import { expandEdgeSelection, type EdgeSelectionAction } from '@/lib/model3d/modeling/poly/edgeSelection'
 import { buildModelMeshContextMenu, modelMeshCommandSections } from './model3d/modelMeshContextMenu'
-import type { MeshSelectionCommand, MeshTool } from './model3d/modelMeshTools'
+import { meshToolsForSelection, type MeshSelectionCommand, type MeshTool } from './model3d/modelMeshTools'
+import type { ModelMeshInteraction } from './model3d/useModelMeshGesture'
 import { modelMeasurement, updateModelMeasurement } from '@/lib/model3d/measurement/modelMeasurement'
 import { ModelWorldDimensions } from './model3d/ModelWorldDimensions'
 import { ModelScenePlacementInspector } from './model3d/ModelScenePlacementInspector'
@@ -1289,6 +1290,42 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
       else polyTools.start(tool)
     }
   }
+  /** Bind viewport shortcuts to the same selection validation and draft lease as the Inspector. */
+  const canStartMeshTool = (kind: MeshTool) => !!editSelection && !!editObject && !stale && !draft.isTransactionActive()
+    && meshToolsForSelection(editSelection, objectMeshSnapshot(editObject)).some(item => item.tool === kind && !item.disabled)
+  const meshInteraction: ModelMeshInteraction = {
+    active: extrusion.active ? 'extrude-face' : polyTools.value?.request.kind,
+    canStart: canStartMeshTool,
+    start: kind => kind === 'extrude-face' ? extrusion.start() : polyTools.start(kind),
+    previewId: kind => {
+      if (kind === 'extrude-face') return extrusion.activeValue()?.operationId
+      const value = polyTools.activeValue()
+      if (value?.request.kind === kind) return value.operationId
+    },
+    sample: (kind, { distance, scale }) => {
+      if (kind === 'extrude-face') {
+        if (distance !== undefined) extrusion.update(distance)
+        return
+      }
+      polyTools.changeRequest(request => {
+        if (request.kind !== kind) return request
+        if (request.kind === 'bevel-face') return { ...request, parameters: { ...request.parameters,
+          distance: distance ?? request.parameters.distance, capScale: scale ?? request.parameters.capScale } }
+        if (distance !== undefined && request.kind === 'chamfer-edges') return { ...request, parameters: { width: distance } }
+        if (distance !== undefined && request.kind === 'fillet-edges') return { ...request, parameters: { ...request.parameters, radius: distance } }
+        return request
+      })
+    },
+    commit: kind => kind === 'extrude-face' ? extrusion.commit() : polyTools.commit(),
+    cancel: kind => kind === 'extrude-face' ? extrusion.cancel() : polyTools.cancel(),
+    connect: () => {
+      if (!canStartMeshTool('connect-edges')) return false
+      startMeshTool('connect-edges')
+      return true
+    },
+    adjustEdge: polyTools.adjustEdge,
+    error: extrusion.error ?? polyTools.error,
+  }
   /** Select an edge pattern without touching model source or its history. */
   const selectEdgePattern = (action: EdgeSelectionAction) => {
     if (stale || draft.isTransactionActive() || editSelection?.mode !== 'edge' || !editSelection.ids.length || !editObject) return
@@ -2088,6 +2125,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
         onSelect={select} onSelectMany={selectMany} onSelectAll={selectAll} onDeleteSelected={deleteSelected}
         editSelection={loopTool.editSelection ?? editSelection ?? undefined}
         onEditPick={loopTool.draft ? loopTool.pick : selectPoly}
+        meshInteraction={loopTool.draft ? undefined : meshInteraction}
         onExitEditMode={loopTool.draft ? loopTool.cancel : () => setEditSelection(null)}
         onOpenMeshContextMenu={openMeshContextMenu} onSelectAllComponents={selectAllComponents}
         modelingContext={modelingContext} modelingMenu={modelingMenu} duplicationRequest={activeDuplicationRequest}

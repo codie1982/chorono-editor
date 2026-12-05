@@ -698,7 +698,7 @@ async function exerciseEdgeRingConnect(application, page, workspace) {
   const connect = inspector.getByRole('button', { name: 'Connect edges', exact: true })
   await expect(connect).toBeDisabled()
   const outline = viewport.locator('polygon[stroke="#67e8f955"]').filter({ visible: true }).first()
-  const point = await outline.evaluate(element => {
+  const { left, right } = await outline.evaluate(element => {
     const svg = element.ownerSVGElement
     const points = Array.from({ length: element.points.numberOfItems }, (_, index) => element.points.getItem(index))
     const midpoints = points.map((a, i) => {
@@ -707,9 +707,18 @@ async function exerciseEdgeRingConnect(application, page, workspace) {
       return center.matrixTransform(svg.getScreenCTM())
     })
     const left = midpoints.reduce((a, b) => a.x < b.x ? a : b)
-    return { x: left.x, y: left.y }
+    const right = midpoints.reduce((a, b) => a.x > b.x ? a : b)
+    return { left: { x: left.x, y: left.y }, right: { x: right.x, y: right.y } }
   })
-  await page.mouse.click(point.x, point.y)
+  await page.mouse.click(left.x, left.y)
+  await expect(inspector.getByText('1 edge selected', { exact: true })).toBeVisible()
+  await page.keyboard.down('Shift')
+  await page.mouse.move(right.x, right.y)
+  await expect(viewport.locator('[data-edge-path="ring"]').first()).toHaveAttribute('stroke-dasharray', '5 3')
+  await page.mouse.click(right.x, right.y)
+  await page.keyboard.up('Shift')
+  await expect(inspector.getByText('2 edges selected', { exact: true })).toBeVisible()
+  await page.mouse.click(left.x, left.y)
   await expect(inspector.getByText('1 edge selected', { exact: true })).toBeVisible()
   const meshCommands = page.getByRole('toolbar', { name: '3D modeling tools', exact: true }).getByRole('button', { name: 'Mesh Commands', exact: true })
   await meshCommands.click()
@@ -718,13 +727,21 @@ async function exerciseEdgeRingConnect(application, page, workspace) {
   await commands.getByRole('menuitem', { name: 'Edge Ring', exact: true }).click()
   await expect(inspector.getByText('4 edges selected', { exact: true })).toBeVisible()
   await expect(connect).toBeEnabled()
-  await connect.click()
+  const host = viewport.locator('canvas').locator('..')
+  await host.press('Shift+c')
   const preview = inspector.getByRole('group', { name: 'Connect preview actions', exact: true })
+  await expect(topology).toHaveText('Vertices12Edges20Faces10')
+  const connections = inspector.getByRole('textbox', { name: 'Connections', exact: true })
+  await host.press('ArrowUp')
+  await expect(connections).toHaveValue('2')
+  await expect(topology).toHaveText('Vertices16Edges28Faces14')
+  await host.press('ArrowDown')
+  await expect(connections).toHaveValue('1')
   await expect(topology).toHaveText('Vertices12Edges20Faces10')
   await page.screenshot({ path: join(directory, 'modeling-edge-ring-preview.png') })
   await preview.getByRole('button', { name: 'Cancel Connect', exact: true }).click()
   await expect(topology).toHaveText('Vertices8Edges12Faces6')
-  await viewport.locator('canvas').locator('..').press('Shift+F10')
+  await host.press('Shift+F10')
   await page.getByRole('menuitem', { name: 'Connect edges', exact: true }).click()
   await preview.getByRole('button', { name: 'Commit Connect', exact: true }).click()
   await expect(preview).toHaveCount(0)
@@ -827,6 +844,17 @@ async function modelingSmoke() {
     await exerciseEdgeRingConnect(application, page, workspace)
     report.edgeRingConnect = true
     console.log('Packaged Edge Ring Connect: four edges, 12/20/10 topology, Cancel, Undo/Redo and two UV channels in GLB passed')
+    if (process.argv.includes('--mesh-shortcuts')) {
+      await chooseCommand(page, 'Window', 'Settings…')
+      const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+      await settings.getByRole('tab', { name: 'Shortcuts', exact: true }).click()
+      const shortcut = label => settings.getByRole('term').filter({ hasText: label }).locator('..').getByRole('definition')
+      await expect(shortcut('Select Edge Ring or Loop')).toHaveText('Shift + Left click')
+      await expect(shortcut('Edit Mesh Border mode')).toHaveText('4')
+      await settings.getByRole('button', { name: 'Done', exact: true }).click()
+      console.log('Packaged Shortcuts settings: contextual 3D pointer gesture and 2D Mesh edit keys visible.')
+      return
+    }
     await exerciseWarpedBevel(application, page, workspace)
     report.warpedBevel = true
     console.log('Packaged Bevel after Edit Poly vertex move: add, width, segments, Undo/Redo and GLB passed')
