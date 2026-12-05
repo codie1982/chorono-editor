@@ -11,7 +11,7 @@ export function nativeSkinRecord(object?: PrimitiveObject) {
 /** Adapt native rest bones to the existing hierarchy-only Skeleton panel.
  * Positions use local metres, rotations XYZ degrees, scale1. This does not
  * impersonate an imported revision, create glTF nodes or change rig ownership. */
-export function nativeBoneNodes(source: NativeSkinSource): ModelNodeInfo[] {
+export function nativeBoneNodes(source: Pick<NativeSkinSource, 'bones'>): ModelNodeInfo[] {
   return source.bones.map(b => ({ id: b.id, parentId: b.parentId, name: b.name, kind: 'Bone', position: { ...b.restLocal.position }, rotation: { ...b.restLocal.rotation }, scale: { x: 1, y: 1, z: 1 }, visible: true, materialIds: [] }))
 }
 

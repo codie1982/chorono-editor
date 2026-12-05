@@ -132,15 +132,17 @@ function materialEntries(material: Material, convertNormal: boolean, uvw?: Retur
 }
 
 
-/** Describe the static native Skin conversion before current-pose GLB export. */
+/** Describe native rig authoring data that stays in the editable project. */
 export function nativeGlbGeometryNotes(data: Model3DData): readonly string[] {
+  const unbound = (data.rigSkeletons?.skeletons ?? []).map(skeleton =>
+    `${skeleton.name}: Unbound skeletons stay in the Chorono project.`)
   const native = (data.modeling?.objects ?? []).filter(object => object.visible !== false && object.renderable !== false
     && nativeSkinRecord(resolvePrimitiveReference(object, data.modeling?.objects ?? []))).map(object =>
     `${object.name}: Native Skin and correctives are baked into the exported mesh pose. Editable bones, weights and targets stay in the Chorono project. This GLB profile does not export a native skeleton.`)
   const imported = Object.values(data.content?.instances ?? {}).flatMap(instance => instance.visible !== false && instance.renderable !== false
     && Object.keys(instance.meshSkins ?? {}).some(id => instance.nodes[id]?.visible && instance.nodes[id]?.renderable !== false)
     ? [`${instance.name}: Loop FK is baked into the mesh before its original glTF skin. Editable loop bones and helpers stay in the Chorono project.`] : [])
-  return [...native, ...imported]
+  return [...native, ...imported, ...unbound]
 }
 
 /** Curves retain exact parametric source in Chorono and raster output. This

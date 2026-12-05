@@ -12,6 +12,7 @@ import { assertSceneObjects } from './modelSceneObjects'
 import { assertModelBoxView } from './modelBoxView'
 import { assertModelSimulation } from '../simulation/modelSimulation'
 import { assertModelTextureSets } from '../texture/modelTextureSets'
+import { assertModelRigSkeletons } from '../rig/modelRigSkeletonSource'
 /** Source box dimensions in composition pixels, independently of GPU surface resolution. */
 export const MAX_MODEL_BOX_SIDE = 4096
 /** Fresh owned source defaults; camera points at the imported framing center. */
@@ -29,6 +30,7 @@ export function newModelLayer(id: string, assetId = '', name = '3D Model'): Laye
  * presentation size prevents runaway allocations. */
 export function validateModel(data: Model3DData): void {
   validateModelPlacement(data)
+  if (data.rigSkeletons !== undefined) assertModelRigSkeletons(data.rigSkeletons)
   if (data.simulation) assertModelSimulation(data.simulation)
   if (data.boxView) assertModelBoxView(data.boxView)
   if (data.render) assertModelRenderSettings(data.render)

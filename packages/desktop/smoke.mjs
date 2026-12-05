@@ -1131,6 +1131,86 @@ export async function finishNumericPrimitive(page) {
   }
 }
 
+/** Exercise drawing, portable skeleton binding and the independent Rig viewport rail. */
+async function exerciseManualRig(application, page, profile) {
+  await resizeWindow(application, page, 1600, 1000)
+  await page.getByRole('navigation', { name: 'Editor mode', exact: true })
+    .getByRole('button', { name: '3D Modeling & Animation', exact: true }).click()
+  const name = 'Manual Rig'
+  await createNamedScene(page, name)
+  await chooseCommand(page, 'Create', 'Box')
+  await finishNumericPrimitive(page)
+  const nav = page.getByRole('navigation', { name: '3D workspace · Beta', exact: true })
+  await openModelWorkspace(nav, 'IK / Rig')
+  const viewport = page.getByRole('region', { name: '3D viewport 1', exact: true })
+  const canvas = viewport.getByLabel('3D model view', { exact: true })
+  const host = viewport.locator('div[tabindex="0"]').filter({ has: page.getByLabel('3D model view', { exact: true }) })
+  const preview = index => page.getByRole('region', { name: `3D viewport ${index}`, exact: true })
+  const cameraName = (region, name) => region.locator('[aria-label="Current viewport view"]')
+    .filter({ hasText: new RegExp(`^${name}(?: ·|$)`) }).waitFor()
+  await Promise.all([cameraName(preview(2), 'Top'), cameraName(preview(3), 'Left'), cameraName(preview(4), 'Right')])
+  await page.getByRole('button', { name: 'Rig preview 2 orientation', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Perspective', exact: true }).click()
+  const small = preview(3).getByRole('group', { name: 'Use Perspective in main viewport', exact: true })
+  const persistedCamera = async (index, projection, changedFromYaw, exactYaw) => {
+    const handle = await page.waitForFunction(({ index, projection, changedFromYaw, exactYaw }) => {
+      const key = Object.keys(localStorage).find(item => item.startsWith('chorono.modelViewport.v1.') && item.endsWith(',"rig"]'))
+      if (!key) return
+      const pane = JSON.parse(localStorage.getItem(key)).panes[index]
+      if ((pane.preset === projection || pane.camera.projection === projection)
+        && pane.camera.yaw !== changedFromYaw && (exactYaw === undefined || pane.camera.yaw === exactYaw)) return pane.camera
+    }, { index, projection, changedFromYaw, exactYaw })
+    try { return await handle.jsonValue() } finally { await handle.dispose() }
+  }
+  const originalPreview = await persistedCamera(2, 'perspective')
+  await small.press('ArrowRight')
+  const previewCamera = await persistedCamera(2, 'perspective', originalPreview.yaw)
+  await small.click()
+  await cameraName(viewport, 'Perspective')
+  const copied = await persistedCamera(0, 'perspective', undefined, previewCamera.yaw)
+  assert.deepEqual(copied, previewCamera)
+  await host.press('f')
+  await cameraName(viewport, 'Front')
+  await persistedCamera(0, 'front')
+  assert.deepEqual(await persistedCamera(2, 'perspective'), previewCamera)
+  const tools = page.getByRole('region', { name: 'Manual skeleton', exact: true })
+  await tools.getByRole('button', { name: 'Add Bone', exact: true }).click()
+  const bounds = await canvas.boundingBox()
+  assert.ok(bounds && bounds.width > 200 && bounds.height > 150)
+  for (const [x, y] of [[.48, .38], [.48, .45], [.52, .52], [.54, .58]]) {
+    await page.mouse.click(bounds.x + x * bounds.width, bounds.y + y * bounds.height)
+  }
+  await host.press('Enter')
+  const root = viewport.getByRole('button', { name: 'Select Bone 1 root', exact: true })
+  await root.waitFor()
+  assert.equal(await viewport.getByRole('button', { name: /^Select Bone \d (root|joint|tip)$/ }).count(), 4)
+  await root.click()
+  await host.press('w')
+  const moveAxes = viewport.getByLabel('Selected bone joint move axes', { exact: true })
+  await moveAxes.getByRole('button', { name: 'move bone joint X axis', exact: true }).press('ArrowRight')
+  await page.getByRole('button', { name: 'Undo', exact: true }).click()
+  await root.waitFor()
+  if (process.argv.includes('--screenshot')) await page.screenshot({ path: join(desktopOutput, 'rig-manual-skeleton.png') })
+  await tools.getByRole('button', { name: 'Link Model', exact: true }).click()
+  await page.keyboard.press('Escape')
+  await tools.getByRole('button', { name: 'Link Model', exact: true }).click()
+  await page.getByRole('tab', { name: 'Scene Explorer', exact: true }).click()
+  await page.getByRole('treeitem', { name: 'Box', exact: true }).click()
+  const skin = page.getByRole('region', { name: 'Native rig', exact: true })
+  await skin.getByRole('button', { name: 'Bend active bone', exact: true }).click()
+  await skin.getByRole('slider', { name: 'Test bend angle slider', exact: true }).waitFor()
+  if (process.argv.includes('--screenshot')) await page.screenshot({ path: join(desktopOutput, 'rig-skin-bend.png') })
+  await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
+  const saved = await saveProject(application, page, join(profile, 'manual-rig.chorono.json'))
+  const scene = saved.projectModelScenes.find(item => item.name === name)
+  assert.ok(scene)
+  const source = scene.model3d.modeling.objects[0].modifierStack.modifiers.find(entry => entry.type === 'skin').settings.source
+  assert.equal(source.bones.length, 3)
+  assert.ok(source.bones.every(bone => Object.values(bone.poseDelta.rotation).every(angle => angle === 0)))
+  assert.equal(scene.model3d.rigSkeletons, undefined)
+  console.log('Manual three-bone drawing, undoable axes, link selection, independent views and unkeyed Skin test verified.')
+}
+
 /** Check numeric Area coverage and each camera pivot through the real viewport. */
 export async function exerciseSceneCameraLights(page, viewport, screenshot) {
   await viewport.getByRole('button', { name: 'Add 3D object' }).click()
@@ -1692,9 +1772,60 @@ async function exerciseSkeletonLoops(application, page, profile, screenshot) {
   await button('Add Branch Helpers').click()
   const forearm = viewport.getByRole('button', { name: 'Select Forearm FK helper', exact: true })
   await forearm.waitFor()
-  await choose('Weights')
+  await choose('Skin')
   await button('Auto distance weights').click()
   await button('Commit rig').click()
+  const influence = rig.getByRole('combobox', { name: 'Native active bone', exact: true })
+  await influence.selectOption({ label: 'Forearm' })
+  const forearmId = await influence.inputValue()
+  const testTail = viewport.locator(`[data-rig-joint="${forearmId}:tail"]`)
+  const restX = Number(await testTail.getAttribute('cx'))
+  await button('Bend active bone').click()
+  await page.waitForFunction(({ id, rest }) => {
+    const point = document.querySelector(`[data-rig-joint="${id}:tail"]`)
+    return point && Math.abs(Number(point.getAttribute('cx')) - rest) > 2
+  }, { id: forearmId, rest: restX })
+  await rig.getByRole('status').filter({ hasText: 'Testing Forearm' }).waitFor()
+  assert.equal(await rig.getByRole('slider', { name: 'Test bend angle slider' }).inputValue(), '90')
+
+  // Click the projected, deformed vertex while a different bone is the brush
+  // influence to verify the test remains on the original joint.
+  await influence.selectOption({ label: 'Upper Arm' })
+  const brushBoneId = await influence.inputValue()
+  await button('Weight Paint').click()
+  await rig.getByRole('combobox', { name: 'Weight paint operation' }).selectOption('replace')
+  await rig.getByRole('combobox', { name: 'Weight paint falloff' }).selectOption('0')
+  await enterNumber(rig.getByRole('textbox', { name: 'Brush radius (px)', exact: true }), 8)
+  const brushWeight = rig.getByRole('textbox', { name: 'Target weight (%)', exact: true })
+  await brushWeight.fill('25')
+  await brushWeight.press('Tab')
+  const markers = viewport.locator('[data-weight-vertex]')
+  await markers.first().waitFor()
+  const mark = await markers.evaluateAll(elements => elements.map(element => ({
+    id: element.getAttribute('data-weight-vertex'),
+    weight: Number(element.getAttribute('data-weight')),
+    x: Number(element.getAttribute('cx')), y: Number(element.getAttribute('cy')),
+    width: element.ownerSVGElement.viewBox.baseVal.width,
+    height: element.ownerSVGElement.viewBox.baseVal.height,
+  })).filter(item => item.x > 12 && item.x < item.width - 145
+    && item.y > 50 && item.y < item.height - 40 && Math.abs(item.weight - .25) > .05)
+    .sort((a, b) => Math.abs(a.weight - .25) - Math.abs(b.weight - .25))[0])
+  assert.ok(mark, 'No suitable visible deformed source vertex for the bend test.')
+  const paintRect = await canvas.boundingBox()
+  await page.mouse.click(paintRect.x + mark.x, paintRect.y + mark.y)
+  const edited = viewport.locator(`[data-weight-vertex="${mark.id}"]`)
+  const expected = .25
+  await page.waitForFunction(({ id, value }) => {
+    const point = document.querySelector(`[data-weight-vertex="${id}"]`)
+    return point && Math.abs(Number(point.getAttribute('data-weight')) - value) < 1e-6
+  }, { id: mark.id, value: expected })
+  assert.ok(Math.abs(Number(await edited.getAttribute('data-weight')) - expected) < 1e-6)
+  await rig.getByRole('status').filter({ hasText: 'Testing Forearm' }).waitFor()
+  await button('End bend test').click()
+  await page.waitForFunction(({ id, rest }) => {
+    const point = document.querySelector(`[data-rig-joint="${id}:tail"]`)
+    return point && Math.abs(Number(point.getAttribute('cx')) - rest) < 1e-6
+  }, { id: forearmId, rest: restX })
   await choose('Skeleton')
   await forearm.click()
   const slider = rig.getByRole('textbox', { name: 'FK Z (°)', exact: true })
@@ -1702,7 +1833,10 @@ async function exerciseSkeletonLoops(application, page, profile, screenshot) {
   const before = Number(await tail.getAttribute('cx'))
   await slider.fill('45')
   await slider.press('Tab')
-  await button('Commit rig').click()
+  const commit = button('Commit rig')
+  await commit.waitFor()
+  assert.equal(await commit.isEnabled(), true, (await rig.getByRole('alert').allTextContents()).join(' · '))
+  await commit.click()
   assert.ok(Math.abs(Number(await tail.getAttribute('cx')) - before) > 1)
   if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-skeleton-fk-helpers.png'), animations: 'disabled' })
   await page.getByRole('button', { name: 'Apply & return', exact: true }).click()
@@ -1712,6 +1846,7 @@ async function exerciseSkeletonLoops(application, page, profile, screenshot) {
   const source = saved.model3d.modeling.objects[0].modifierStack.modifiers[0].settings.source
   assert.deepEqual(source.fkHelperBoneIds, source.bones.map(bone => bone.id))
   assert.equal(source.bones[1].poseDelta.rotation.z, 45)
+  assert.equal(source.weights[mark.id].find(weight => weight.boneId === brushBoneId).weight, expected)
   const [picker] = await Promise.all([page.waitForEvent('filechooser'), chooseCommand(page, 'File', 'Open Scene JSON…')])
   await picker.setFiles(path)
   await page.getByText(`Loaded scene from ${basename(path)}`, { exact: true }).waitFor()
@@ -2218,19 +2353,26 @@ async function exerciseProductionDesigns(application, page, profile, screenshot)
   await chooseRigTask('Pose / Face')
   const skeleton = page.getByRole('region', { name: 'Rig skeleton', exact: true })
   const rigInspector = page.getByRole('region', { name: 'Rig inspector', exact: true })
-  const overlay = page.getByRole('img', { name: 'Projected skeleton', exact: true })
+  const rigViewport = page.getByRole('region', { name: '3D viewport 1', exact: true })
+  const overlay = rigViewport.getByRole('img', { name: 'Projected skeleton', exact: true })
   const tip = overlay.locator('[data-rig-joint]').last()
   const rigTool = name => rigInspector.getByRole('button', { name, exact: true }).click()
   const resetRig = () => rigInspector.getByRole('button', { name: 'Reset test pose', exact: true }).click()
   const selectBone = name => skeleton.getByRole('button', { name, exact: true }).click()
-  /** Observe projected joint movement from actual sampled geometry. */
+  const tipPosition = () => tip.evaluate(joint => ({ x: joint.cx.baseVal.value, y: joint.cy.baseVal.value }))
+  /** Observe displacement along either screen axis in the main rig viewport. */
   const moved = async before => {
     const joint = await tip.elementHandle()
-    await page.waitForFunction(({ joint, before }) => Math.abs(Number(joint.getAttribute('cx')) - before) > 1, { joint, before })
+    try {
+      await page.waitForFunction(({ joint, before }) =>
+        Math.hypot(joint.cx.baseVal.value - before.x, joint.cy.baseVal.value - before.y) > 1, { joint, before })
+    } finally {
+      await joint.dispose()
+    }
   }
   await selectBone('Root joint')
   await tip.waitFor()
-  const initialJoint = Number(await tip.getAttribute('cx'))
+  const initialJoint = await tipPosition()
   await enterNumber(rigInspector.getByRole('textbox', { name: 'FK Z (°)', exact: true }), 25)
   await moved(initialJoint)
   if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-rig-motion.png'), animations: 'disabled' })
@@ -2247,7 +2389,7 @@ async function exerciseProductionDesigns(application, page, profile, screenshot)
   await resetRig()
   await selectBone('Reach tip')
   await rigTool('IK')
-  const beforeIk = Number(await tip.getAttribute('cx'))
+  const beforeIk = await tipPosition()
   await rigInspector.getByRole('checkbox', { name: 'Preview IK', exact: true }).check()
   await overlay.locator('[data-rig-guide="target"]').waitFor()
   await overlay.locator('[data-rig-guide="pole"]').waitFor()
@@ -2274,7 +2416,7 @@ async function exerciseProductionDesigns(application, page, profile, screenshot)
   await rigInspector.getByRole('combobox', { name: 'Joint channel', exact: true }).selectOption({ label: 'Rotation Z' })
   await rigInspector.getByRole('button', { name: 'Expose input', exact: true }).click()
   await rigInspector.getByRole('combobox', { name: 'Wire source for Rotation Z', exact: true }).selectOption({ label: 'Root joint · Rotation Z' })
-  const beforeWire = Number(await tip.getAttribute('cx'))
+  const beforeWire = await tipPosition()
   await enterNumber(rigInspector.getByRole('textbox', { name: 'Wire offset', exact: true }), 25)
   await moved(beforeWire)
   if (screenshot) await page.screenshot({ path: join(desktopOutput, '3d-rig-wire.png'), animations: 'disabled' })
@@ -8689,6 +8831,10 @@ async function smoke() {
     if (process.argv.includes('--model-creation-menu')) {
       await resizeWindow(application, page, 1440, 900)
       await exerciseModelMenuRender(application, page, profile)
+      return
+    }
+    if (process.argv.includes('--manual-rig')) {
+      await exerciseManualRig(application, page, profile)
       return
     }
     if (process.argv.includes('--scene-camera')) {

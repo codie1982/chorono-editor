@@ -114,7 +114,9 @@ export class ModelClipDraft {
       }) }
     assertModelContentAnimation(animation, draft.layers[0].model3d)
     if (animation.clips.length && this.owner.model3d!.version === 1 && this.owner.model3d!.animation !== undefined) throw new Error('Existing v1 animation metadata is preserved; convert it explicitly before creating authored clips.')
-    const model = { ...this.owner.model3d!, ...draft.layers[0].model3d!,
+    // The draft owns the whole unbound collection, including consumption by Bind Skin.
+    const { rigSkeletons: _previousRigSkeletons, ...previousModel } = this.owner.model3d!
+    const model = { ...previousModel, ...draft.layers[0].model3d!,
       ...(draft.layers[0].model3d?.modeling ? { version: draft.layers[0].model3d!.version >= 5 ? draft.layers[0].model3d!.version : 4 as const, ...(animation.clips.length || this.owner.model3d!.animation ? { animation } : {}) }
         : draft.layers[0].model3d?.content ? { version: 3 as const, ...(animation.clips.length || this.owner.model3d!.animation ? { animation } : {}) }
           : animation.clips.length || this.owner.model3d!.version === 2 ? { version: 2 as const, animation } : { version: 1 as const }) }

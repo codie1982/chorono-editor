@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import type { ModelViewCamera } from '@/lib/model3d/inspection/types'
 import { viewportQuickMenuLayout } from './viewportQuickMenuLayout'
-import { decodeModelViewportPreferences, viewportSplitRatio } from './modelViewportPreferences'
+import { decodeModelViewportPreferences, promoteRigViewport, rigPreviewView, viewportSplitRatio } from './modelViewportPreferences'
 
 const camera: ModelViewCamera = { yaw: 0, pitch: 0, distance: 4, targetX: 0, targetY: 0, targetZ: 0, fov: 45, projection: 'perspective', orthoHeight: 2 }
 
@@ -24,6 +24,23 @@ it('restores pane-specific values and rejects invalid stored preferences indepen
   expect(restored.panes[1].display).toBeUndefined()
   expect(decodeModelViewportPreferences('{invalid', camera).layout).toBe('single')
   expect(decodeModelViewportPreferences('{"layout":"toString"}', camera).layout).toBe('single')
+})
+
+it('starts Rig with three orthographic views and copies a customised preview without moving the thumbnails', () => {
+  const initial = decodeModelViewportPreferences(null, camera, true)
+  expect(initial.layout).toBe('four')
+  expect(initial.panes.slice(1).map(pane => pane.preset)).toEqual(['top', 'left', 'right'])
+  expect(initial.panes.slice(1).map(pane => pane.camera.projection)).toEqual(['orthographic', 'orthographic', 'orthographic'])
+  expect(initial.panes[1].camera.pitch).toBe(90)
+  const left = { ...initial.panes[2], ...rigPreviewView(initial.panes[2].camera, 'perspective'), rigFramed: true as const }
+  const custom = { ...left, camera: { ...left.camera, yaw: 27, targetX: 2, distance: 7 }, preset: undefined }
+  const prefs = { ...initial, panes: [initial.panes[0], initial.panes[1], custom, initial.panes[3]] }
+  const promoted = promoteRigViewport(prefs, 2)
+  expect(promoted.panes[0].camera).toEqual(custom.camera)
+  expect(promoted.panes[0].camera).not.toBe(custom.camera)
+  expect(promoted.panes.slice(1)).toEqual(prefs.panes.slice(1))
+  expect(decodeModelViewportPreferences(JSON.stringify(promoted), camera, true).panes[2]).toEqual(custom)
+  expect(promoteRigViewport(promoted, 0)).toBe(promoted)
 })
 
 it('places the Space menu inside either pane size and centers it for an outside pointer', () => {

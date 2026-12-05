@@ -39,7 +39,7 @@ export function ModelViewportSettings({ settings, showGrid, gridAvailable, onSho
   settings: ModelMeasurementSettings; showGrid: boolean; gridAvailable: boolean; onShowGrid(value: boolean): void
   onChange(patch: Partial<ModelMeasurementSettings>): void; disabled: boolean
   pane: ModelViewportPanePreferences; sources: readonly ModelSceneObject[]; onView(value: string): void
-  layout: ModelViewportLayoutId; onLayout(value: ModelViewportLayoutId): void; onToolbar(value: ViewportToolbarEdge): void
+  layout: ModelViewportLayoutId; onLayout?(value: ModelViewportLayoutId): void; onToolbar(value: ViewportToolbarEdge): void
   onPointDirection(value?: AxisViewPreset): void
   safeArea: boolean; onSafeArea(value: boolean): void
   safeFrame: boolean; safeFrameShortcut: string; onSafeFrame(value: boolean): void
@@ -55,10 +55,10 @@ export function ModelViewportSettings({ settings, showGrid, gridAvailable, onSho
   return <div className="p-2 text-xs">
     <h2 className="px-1 pb-2 text-xs font-semibold text-cyan-300">Viewport settings</h2>
     <div className="space-y-2 px-2 pb-3">
-      <label className="block space-y-1"><span>Layout</span>
+      {onLayout && <label className="block space-y-1"><span>Layout</span>
         <select className={selectClass} value={layout} onChange={event => onLayout(event.target.value as ModelViewportLayoutId)}>
           {(Object.keys(MODEL_VIEWPORT_LAYOUTS) as ModelViewportLayoutId[]).map(key => <option key={key} value={key}>{MODEL_VIEWPORT_LAYOUTS[key].label}</option>)}
-        </select></label>
+        </select></label>}
       <label className="block space-y-1"><span>Toolbar position</span>
         <select className={selectClass} value={pane.toolbar} onChange={event => onToolbar(event.target.value as ViewportToolbarEdge)}>
           {VIEWPORT_TOOLBAR_EDGES.map(edge => <option key={edge} value={edge}>{edge[0].toUpperCase() + edge.slice(1)}</option>)}

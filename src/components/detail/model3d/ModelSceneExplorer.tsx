@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import type { Model3DData, Model3DResource } from '@/lib/model3d/types'
 import type { ModelResourceLookup, ModelSelection } from '@/lib/model3d/inspection/types'
-import { buildModelSceneTree, searchModelSceneTree, type ModelSceneTreeItem, type ModelTreeVisibility } from '@/lib/model3d/inspection/modelSceneTree'
+import { buildModelSceneTree, rigSceneGroupSelection, searchModelSceneTree, type ModelSceneTreeItem, type ModelTreeVisibility } from '@/lib/model3d/inspection/modelSceneTree'
 import { modelSelectionKey } from '@/lib/model3d/inspection/modelSelection'
 import { setModelTreeFlag } from '@/lib/model3d/source/modelVisibility'
 import { selectionModeForModifiers, type SelectionMode } from '@/lib/selection/selectionGesture'
@@ -13,6 +13,7 @@ interface Props {
   sceneTargetKey?: string; onSceneTargetSelect?(ownerKey: string): void
   disabled?: boolean
   onSelect(selection?: ModelSelection, mode?: SelectionMode): void
+  onSelectMany?(selections: readonly ModelSelection[], mode: SelectionMode): void
   onSelectAll(): void; onDeleteSelected(): void
   onOpenContextMenu(item: ModelSceneTreeItem, x: number, y: number, anchor: HTMLElement): void
   renameRequest?: { id: string; name: string } | null
@@ -25,7 +26,7 @@ interface Props {
  * commands. Target rows select only the associated editor pivot through the host. */
 export function ModelSceneExplorer({ name, data, primary, lookup, selectedKeys, isolatedKeys, isolationActive,
   sceneTargetKey, onSceneTargetSelect,
-  disabled = false, onSelect, onSelectAll, onDeleteSelected, onOpenContextMenu, renameRequest, onRename, onCancelRename,
+  disabled = false, onSelect, onSelectMany, onSelectAll, onDeleteSelected, onOpenContextMenu, renameRequest, onRename, onCancelRename,
   onMaterial, onToggleIsolation, onChange, onRemove }: Props) {
   const [query, setQuery] = useState('')
   const [editingValue, setEditingValue] = useState('')
@@ -55,9 +56,13 @@ export function ModelSceneExplorer({ name, data, primary, lookup, selectedKeys, 
     setCollapsed(current => { const next = new Set(current); isOpen ? next.add(id) : next.delete(id); return next })
     setOpened(current => { const next = new Set(current); isOpen ? next.delete(id) : next.add(id); return next })
   }
-  const choose = (item: ModelSceneTreeItem, event: MouseEvent, frozen: boolean) => {
+  const choose = (item: ModelSceneTreeItem, event: MouseEvent, frozen: boolean, groupSelection: readonly ModelSelection[]) => {
     if (frozen) return
     if (item.pivot === 'target') { if (!disabled) onSceneTargetSelect?.(item.ownerKey); return }
+    if (groupSelection.length) {
+      if (!disabled) onSelectMany?.(groupSelection, selectionModeForModifiers(event))
+      return
+    }
     if (!item.selection) return
     onSelect(item.selection, selectionModeForModifiers(event))
     if (item.inspect === 'material') onMaterial()
@@ -67,10 +72,15 @@ export function ModelSceneExplorer({ name, data, primary, lookup, selectedKeys, 
     const hasChildren = item.children.length > 0
     const isOpen = hasChildren && (!!query.trim() || !collapsed.has(item.id) && (depth <= 3 || opened.has(item.id)))
     const frozen = parentFrozen || item.visibility?.frozen === true
+    const fullGroup = onSelectMany && item.kind === 'collection'
+      ? item.id === collectionId ? tree.children[0] : tree.children[0]?.children.find(group => group.id === item.id)
+      : undefined
+    const groupSelection = fullGroup ? rigSceneGroupSelection(fullGroup) : []
     const isTarget = item.pivot === 'target'
     const key = item.selection && modelSelectionKey(item.selection)
     const selectedBody = !!key && key !== sceneTargetKey && selectedKeys.has(key) && item.kind !== 'geometry' && item.kind !== 'material'
-    const active = isTarget ? sceneTargetKey === item.ownerKey : selectedBody
+    const active = isTarget ? sceneTargetKey === item.ownerKey
+      : selectedBody || groupSelection.length > 0 && groupSelection.every(target => selectedKeys.has(modelSelectionKey(target)))
     const editing = renameRequest?.id === item.id && !!item.visibility
     const commitRename = () => {
       if (!item.visibility) return
@@ -104,7 +114,7 @@ export function ModelSceneExplorer({ name, data, primary, lookup, selectedKeys, 
           aria-disabled={frozen || isTarget && (disabled || !onSceneTargetSelect) || undefined} aria-expanded={hasChildren ? isOpen : undefined}
           aria-label={isTarget ? item.detail : undefined} data-scene-tree-row={item.id} data-scene-target-owner={item.ownerKey}
           title={isTarget ? item.detail : item.detail ? `${item.name} · ${item.detail}` : item.name}
-          onClick={event => choose(item, event, frozen)}
+          onClick={event => choose(item, event, frozen, groupSelection)}
           onKeyDown={event => {
             if (event.key === 'ArrowRight' && hasChildren && !isOpen) { event.preventDefault(); toggle(item.id, false) }
             const targetChild = item.children.find(child => child.pivot === 'target')

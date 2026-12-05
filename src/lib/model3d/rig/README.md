@@ -70,14 +70,32 @@ and current-pose GLB. The render-owned skeleton guide is inspection-only.
 GLB exports the deformed mesh. Portable editor JSON retains the rig source.
 
 
-In Weights, enable **Weight Paint** and paint visible source vertices.
-A stroke uses the largest swept falloff once per vertex from the starting
-weights. Smooth blends connected neighbors from the same snapshot.
-Release records one draft Undo step and Escape cancels the stroke. Use the
-vertex selector and exact weight input as a keyboard alternative. **Lock
-active bone** persists that influence's protection in portable source.
-Set weights and the brush share scalar normalization. The depth-tested
-guide and brush cursor are inspection-only.
+In **IK / Rig → Skin**, choose a joint and select **Bend active bone** to
+test a local FK offset. For example, select the knee and inspect the mesh
+at 90° around the joint's local Z axis. Set the axis and angle in the
+test controls. Switching the active weight influence keeps the test on
+its original joint. **End bend test** restores the current authored pose.
+The bend is view-local, has no keyframe channel and stays outside history
+and portable source.
+
+Enable **Weight Paint** to paint the posed mesh. The viewport projects
+the deformed vertices and returns logical source IDs, so UV seam copies
+share one weight. A stroke uses the largest swept falloff per vertex from
+the starting weights. Smooth blends connected neighbors from the same
+snapshot. Release records one draft Undo step and Escape cancels the
+stroke. Use the vertex selector and exact weight input as a keyboard
+alternative. **Lock active bone** persists the influence protection.
+The depth-tested guide and brush cursor are inspection-only. Ending a
+bend test retains the recorded weights.
+
+The bend test reuses the native Skin stack for the temporary frame.
+The same mesh-local bind and deformation contract applies to picking and
+viewport display (3D technical handbook §14, pp. 58–59, §15, pp. 62–65
+and modeling/modifier specification M36, p. 22). The source command
+receives only the edits made to the authored weights. Its ordinary
+portable, render and current-pose GLB contracts still apply. Bend
+settings are viewport inspection inputs, so they have no Wire, State
+Machine, MCP, SceneAPI, runtime or export bindings.
 
 ## Loop chains on imported GLB geometry
 

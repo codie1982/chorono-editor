@@ -32,6 +32,7 @@ export const model3dShortcutDefinitions: ShortcutDefinition[] = [
   { id: 'model3d.nav.quickMenu', label: 'Open 3D quick menu', contexts: ['model3d'], binding: { type: 'keyboard', key: ' ' } },
   { id: 'model3d.nav.sceneCameras', label: 'Open scene cameras', contexts: ['model3d'], binding: { type: 'keyboard', key: 'c' } },
   { id: 'model3d.nav.safeFrame', label: 'Toggle camera safe frame', contexts: ['model3d'], binding: { type: 'keyboard', key: 'f', shift: true } },
+  { id: 'model3d.rig.moveJoint', label: 'Move joint in Rig viewport', contexts: ['model3d'], binding: { type: 'keyboard', key: 'w' } },
   { id: 'model3d.nav.pinch', label: 'Trackpad pinch to zoom', contexts: ['model3d'], binding: { type: 'gesture', gesture: 'pinch', fingers: 2 } },
   { id: 'model3d.nav.trackpadRoll', label: 'Trackpad rotate to roll', description: 'Available in Safari; use Shift+right drag in other desktop browsers', contexts: ['model3d'], binding: { type: 'gesture', gesture: 'rotate', fingers: 2 } },
   { id: 'model3d.nav.rollMouse', label: 'Roll view (Chorono)', contexts: ['model3d'], binding: { type: 'gesture', gesture: 'drag', button: 'right', modifiers: ['shift'] } },

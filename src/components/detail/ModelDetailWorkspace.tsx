@@ -32,6 +32,9 @@ import { nativeBoneNodes, nativeSkinRecord, resolveNativeBone } from '@/lib/mode
 import { nativeSkinInputMesh, withNativeSkin } from '@/lib/model3d/modeling/organic/nativeSkinCommands'
 import { zeroBoneTransform, type NativeSkinSource } from '@/lib/model3d/modeling/organic/nativeSkinSource'
 import { useNativeLoopChain } from './model3d/rig/useNativeLoopChain'
+import { useModelBoneAuthoring } from './model3d/rig/useModelBoneAuthoring'
+import { ModelManualSkeletonTools } from './model3d/rig/ModelManualSkeletonTools'
+import { useNativeSkinTestPose } from './model3d/rig/useNativeSkinTestPose'
 import { useImportedLoopSkin } from './model3d/rig/useImportedLoopSkin'
 import { ModelLoopChainControls } from './model3d/rig/ModelLoopChainControls'
 import { ModelNativeFkHelpers } from './model3d/rig/ModelNativeFkHelpers'
@@ -60,7 +63,7 @@ import { ModelMaterialBaseColor } from './model3d/texture/ModelMaterialBaseColor
 import { createMeshBakeAsset } from '@/lib/model3d/texture/bake/createMeshBakeAsset'
 import { MESH_BAKE_FIELDS, MESH_BAKE_PORTS, type MeshBakePort, type MeshBakeRecordBase } from '@/lib/model3d/texture/bake/meshBakeRecords'
 import { modelBakeSources } from '@/lib/model3d/inspection/modelBakeSources'
-import { MODEL_INSTANCE_NODE_ID, modelSelectionFromKey, modelSelectionKey, selectableModelObjects } from '@/lib/model3d/inspection/modelSelection'
+import { MODEL_INSTANCE_NODE_ID, modelSelectionFromKey, modelSelectionKey, rigViewportSelections, selectableModelObjects } from '@/lib/model3d/inspection/modelSelection'
 import { combineLayerSelection, createLayerSelection, retainLayerSelection } from '@/lib/selection/layerSelection'
 import type { SelectionMode } from '@/lib/selection/selectionGesture'
 import { contentInstance, modelAssetIds, withModelContent } from '@/lib/model3d/content/modelContent'
@@ -400,6 +403,21 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     return draft.getCommittedScene() !== basis
   }
   const skinObjectId = nativeRigObject?.id
+  const skinTest = useNativeSkinTestPose(nativeRigFrame ?? data, rigTask === 'weights' && nativeRigEnabled ? skinObjectId : undefined)
+  const manualRig = useModelBoneAuthoring({ basis: draft.getCommittedScene(), source: data,
+    nativeObject: nativeRigObject, selectedBone: nativeBoneId, onNativeBone: setNativeBoneId,
+    active: rigTask === 'skeleton', blocked: stale || nativeRigPreview.active || draft.isTransactionActive(),
+    onBound: target => { select(target); setAnimationTask('weights') },
+    apply: (basis, label, edit) => {
+      if (stale || draft.isTransactionActive() || draft.getCommittedScene() !== basis) return false
+      model.playback.handlePause()
+      model.editor.dispatchCommand(modelClipCommand(content, label, scene => {
+        const layer = scene.layers[0], model3d = edit(layer.model3d!)
+        return model3d === layer.model3d ? scene : { ...scene, layers: [{ ...layer, model3d }] }
+      }))
+      return draft.getCommittedScene() !== basis
+    },
+  })
   useEffect(() => { setPaintingWeights(false) }, [rigTask, skinObjectId])
   const activeWeightBone = nativeSkin?.bones.find(bone => bone.id === activeNativeBone && bone.deform)
   const weightPaintEnabled = paintingWeights && rigTask === 'weights' && nativeRigEnabled && !nativeRigPreview.active
@@ -448,10 +466,10 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
   const instanceId = (selectedNode || selectedAssembly) && selection ? selection.instanceId : 'primary'
   const instance = inspectorData.content?.instances[instanceId]
   const rigViewportIsolation = useMemo<readonly ModelSelection[] | undefined>(() => {
-    if (!rigTask) return undefined
-    if (nativeRigObject) return [{ instanceId: PRIMITIVE_SELECTION_INSTANCE, nodeId: nativeRigObject.id }]
-    return instance ? [{ instanceId, nodeId: MODEL_INSTANCE_NODE_ID }] : []
-  }, [rigTask, nativeRigObject?.id, instanceId, !!instance])
+    if (!rigTask || manualRig.picking) return undefined
+    return rigViewportSelections(selections, id =>
+      (id === 'primary' ? primary : lookup(inspectorData.content?.instances[id]?.assetId ?? ''))?.inventory)
+  }, [rigTask, manualRig.picking, selections, primary, lookup, inspectorData.content])
   const importedRigNode = (rigTask === 'skeleton' || rigTask === 'pose') && selections.length === 1 && selectedNode && instance
     ? selectedNode.id : undefined
   const importedRigOwner = importedRigNode && `${instanceId}:${importedRigNode}`
@@ -1954,11 +1972,16 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
       <ModelMaterialNodes {...materialEditorProps} area="properties" />
     </>,
   }
+  const manualRigPending = !!manualRig.draft || manualRig.picking || !!manualRig.restPending
   const menuBlocked = paintingTexture || stale || creationOwner !== undefined || draft.isTransactionActive()
   /** Reveal a menu destination in the existing workspace and dock, preserving
    * selection. The current transaction retains ownership until it finishes. */
   const openPanel = (next: ModelWorkspace, panel: string, animationView?: ModelAnimationView) => {
     if (paintingTexture || stale || creationOwner !== undefined || draft.isTransactionActive()) return
+    if (next !== workspace && manualRigPending) {
+      model.setError('Finish or cancel the current rig edit before switching workspaces.')
+      return
+    }
     if (next !== 'modeling') setEditSelection(null)
     setFocused(false)
     if (next !== 'animation') model.endCrossfade()
@@ -2014,9 +2037,12 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
         model.playback.handlePause()
         model.change('Clear joint offset', scene => clearModelJointOffset(scene, instanceId, selectedJoint.id))
       } : undefined} />
+  const manualSkeletonControls = rigTask === 'skeleton' ? <ModelManualSkeletonTools
+    tools={manualRig} disabled={stale || !!loopTool.draft || nativeRigPreview.active || importedSkin.preview.active} /> : undefined
   const renderTaskInspector = nativeRigObject && rigTask ? () => <ModelNativeRigWorkspace
     data={data} object={nativeRigObject} task={rigTask} boneId={activeNativeBone ?? nativeBoneId} onBone={setNativeBoneId}
     disabled={!nativeRigEnabled} preview={nativeRigPreview} onStage={nativeRigPreview.update} onAdd={editNativeSkin}
+    testPose={skinTest.controls} manualControls={manualSkeletonControls}
     onRemove={() => editNativeSkin(null)} loopTool={rigTask === 'skeleton' ? loopTool : undefined} weightPaint={rigTask === 'weights' ? {
       enabled: weightPaintEnabled, brush: weightBrush, onEnabled: setPaintingWeights, onBrush: setWeightBrush,
       previewActive: nativeRigPreview.active,
@@ -2029,7 +2055,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
       },
     } : undefined} />
     : rigTask === 'weights' ? () => <p className="p-3 text-xs">Select a native primitive to edit its Skin weights.</p>
-    : rigTask ? () => <ModelRigInspector joint={selectedJoint} parent={rigNodes.find(node => node.id === selectedJoint?.parentId)?.name}
+    : rigTask ? () => <>{manualSkeletonControls}<ModelRigInspector joint={selectedJoint} parent={rigNodes.find(node => node.id === selectedJoint?.parentId)?.name}
     joints={rigNodes.filter(node => node.kind === 'Bone').length + (importedSkin.source?.bones.length ?? 0)}>
     {importedTarget && <fieldset disabled={!importedRigEnabled} className="min-w-0 space-y-2" data-model-command-preview>
       {rigTask === 'skeleton' && <>
@@ -2056,7 +2082,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
           ? current : { instanceId, revision: rigRevision, rotations: {}, morphWeights: {} }))
       }} />
     {rigTask === 'pose' && characterPoseControls}
-  </ModelRigInspector> : taskInspector[workspace]
+  </ModelRigInspector></> : taskInspector[workspace]
   const commandMesh = editObject && objectMeshSnapshot(editObject)
   const elementTransferReason = editSelection?.mode === 'element' && editObject ? meshTransferReason(data, editObject) : undefined
   const attachSources = editSelection?.mode === 'element' && editObject && !elementTransferReason
@@ -2148,20 +2174,25 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     { id: 'simulation-systems', title: 'Systems', render: () => <ModelSimulationPanel model={model} runtime={simulation} inventory={primary?.inventory} onChange={change} disabled={stale} surface="systems" /> },
     { id: 'simulation-graph', title: 'Particle Graph', render: () => <ModelSimulationPanel model={model} runtime={simulation} onChange={change} disabled={stale} surface="graph" /> },
     { id: 'skeleton', title: 'Skeleton', render: () => <div className={styles.modelPanelScroll}>
-      <ModelRigSkeleton target={nativeRigObject?.name ?? (importedTarget ? selectedNode?.name : undefined) ?? instance?.name ?? session.layer.name}
-        nodes={nativeRigObject ? nativeSkin ? nativeBoneNodes(nativeSkin) : [] : importedSkin.source ? [...rigNodes, ...nativeBoneNodes(importedSkin.source)] : rigNodes}
-        active={nativeRigObject ? activeNativeBone : activeImportedBone ?? selectedJoint?.id}
-        emptyMessage={nativeRigObject ? 'Create a bone chain or add Skin in the Inspector.' : undefined}
-        onSelect={nativeRigObject ? setNativeBoneId : nodeId => {
+      <ModelRigSkeleton target={manualRig.rig?.name ?? nativeRigObject?.name ?? (importedTarget ? selectedNode?.name : undefined) ?? instance?.name ?? session.layer.name}
+        nodes={manualRig.rig ? nativeBoneNodes(manualRig.rig) : nativeRigObject ? nativeSkin ? nativeBoneNodes(nativeSkin) : [] : importedSkin.source ? [...rigNodes, ...nativeBoneNodes(importedSkin.source)] : rigNodes}
+        active={manualRig.rig ? manualRig.activeBoneId : nativeRigObject ? activeNativeBone : activeImportedBone ?? selectedJoint?.id}
+        emptyMessage={rigTask === 'skeleton' ? 'Choose Add Bone in the Inspector to draw a chain.' : undefined}
+        onSelect={manualRig.viewport ? nodeId => manualRig.select(`${nodeId}:head`) : nativeRigObject ? setNativeBoneId : nodeId => {
           if (importedSkin.source?.bones.some(bone => bone.id === nodeId)) setNativeBoneId(nodeId)
           else select({ instanceId, nodeId })
         }} />
     </div> },
     { id: 'explorer', title: 'Scene Explorer', render: () => <div className={styles.modelPanelScroll}>
       <ModelSceneExplorer name={session.layer.name} data={data} primary={primary} lookup={lookup}
-        selectedKeys={selected.selectedIds} isolatedKeys={isolatedKeySet} isolationActive={isolatedKeys !== undefined}
+        selectedKeys={selected.selectedIds} isolatedKeys={manualRig.picking ? undefined : isolatedKeySet}
+        isolationActive={!manualRig.picking && isolatedKeys !== undefined}
         sceneTargetKey={selectedSceneTargetKey} onSceneTargetSelect={selectSceneTarget}
-        onSelect={select} onSelectAll={selectAll} onDeleteSelected={deleteSelected}
+        onSelect={(target, mode) => {
+          if (manualRig.picking) {
+            if (target) manualRig.viewport?.linkTarget(target)
+          } else select(target, mode)
+        }} onSelectMany={rigTask && !manualRig.picking ? selectMany : undefined} onSelectAll={selectAll} onDeleteSelected={deleteSelected}
         onOpenContextMenu={(item, x, y, anchor) => openContextMenu(item.selection, item.visibility, x, y, item, anchor)}
         renameRequest={renameRequest} onRename={(target, name) => {
           if (stale) { setRenameRequest(null); return }
@@ -2190,11 +2221,11 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
     </section> : <div className="relative flex h-full min-h-0 min-w-0 flex-col">
       {inMotion && model.autoKey && model.timeline && !model.crossfade && <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-40 border border-red-500" />}
       <div className="min-h-0 min-w-0 flex-1"><ModelViewportLayout key={viewportStorageKey}
-      storageKey={viewportStorageKey} initialCamera={initialCamera} memory={viewportMemory.current}>
+      storageKey={viewportStorageKey} initialCamera={initialCamera} memory={viewportMemory.current} rig={workspace === 'rig'}>
       {(pane, onPaneChange, controls, index) => <ModelViewport desktop={desktop} toolsHost={toolsHost} model={model} resource={primary} lookup={lookup}
         onActiveView={workspace === 'render' ? undefined : rememberActiveViewportView}
         selection={uvwWorkspace ? uvViewportIsolation[0] : selection}
-        selections={uvwWorkspace ? uvViewportIsolation : selections} isolated={uvwWorkspace ? uvViewportIsolation : rigViewportIsolation ?? isolated}
+        selections={uvwWorkspace ? uvViewportIsolation : selections} isolated={uvwWorkspace ? uvViewportIsolation : manualRig.picking ? undefined : rigViewportIsolation ?? isolated}
         sceneFrameRequest={workspace === 'modeling' && sceneObjectToFrame ? { id: sceneObjectToFrame, complete: () => setSceneObjectToFrame(undefined) } : undefined}
         sceneTargetSelected={!!selectedSceneTargetKey}
         onScenePivotSelect={pivot => {
@@ -2232,10 +2263,11 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
         } : undefined}
         contextLabel={workspace === 'render' ? undefined : activeSelectionName}
         rigView={!!rigTask}
+        manualRig={loopTool.draft ? undefined : manualRig.viewport}
         rigInstanceId={nativeRigObject ? nativeSkin || loopPreview ? PRIMITIVE_SELECTION_INSTANCE : undefined
           : rigTask && (importedSkin.source || loopPreview || rigNodes.some(node => node.kind === 'Bone')) ? instanceId : undefined}
         nativeRig={nativeRigObject && (nativeSkin || loopPreview) ? { objectId: nativeRigObject.id, activeBone: activeNativeBone,
-          data: loopRestFrame ?? nativeRigFrame, draftBones: loopPreview ? loopTool.draft?.boneIds : undefined,
+          data: loopRestFrame ?? skinTest.data ?? nativeRigFrame, draftBones: loopPreview ? loopTool.draft?.boneIds : undefined,
           onHelper: loopTool.draft || rigTask === 'weights' || !nativeRigEnabled ? undefined : setNativeBoneId }
           : importedTarget && (loopTool.draft || importedSkin.source) ? {
             imported: { target: importedTarget, source: loopPreview ?? importedSkin.source, rest: !!loopTool.draft },
@@ -2419,6 +2451,10 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
    * mounted panels whose native window has its own document. */
   const switchWorkspace = (next: ModelWorkspace) => {
     if (paintingTexture || stale || draft.isTransactionActive()) return false
+    if (next !== workspace && manualRigPending) {
+      model.setError('Finish or cancel the current rig edit before switching workspaces.')
+      return false
+    }
     if (next !== 'modeling') setEditSelection(null)
     if (next === 'export' && workspace === 'render' && activeOutput) setExportMode('outputs')
     if (next !== 'animation') model.endCrossfade()
@@ -2452,7 +2488,7 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
         setWorkspaceShortcut({ key: next.shortcut })
       }
     }}
-    focus={focused} onFocusChange={setFocused} onEscape={() => { if (loopTool.draft) { loopTool.cancel(); return true } if (modifierTool.active) { modifierTool.cancel(); return true } if (extrusion.active) { extrusion.cancel(); return true } if (polyTools.active) { polyTools.cancel(); return true } if (!editSelection) return false; setEditSelection(null); return true }} onClose={onClose}>
+    focus={focused} onFocusChange={setFocused} onEscape={() => { if (manualRig.draft || manualRig.picking || manualRig.restPending) { manualRig.cancel(); return true } if (loopTool.draft) { loopTool.cancel(); return true } if (modifierTool.active) { modifierTool.cancel(); return true } if (extrusion.active) { extrusion.cancel(); return true } if (polyTools.active) { polyTools.cancel(); return true } if (!editSelection) return false; setEditSelection(null); return true }} onClose={onClose}>
     {desktop && <ModelDesktopWorkspaceMenus open={openPanel} editMesh={() => {
       enterMeshEdit(selectedPrimitive, selections.length)
       openPanel('modeling', 'properties')
@@ -2469,7 +2505,10 @@ export function ModelDetailWorkspace({ session, editor: main, onClose, desktop, 
         setFocused(false)
         setPanelRequest({ workspace: 'modeling', panel: MODELING_TOOLBOX_PANEL, dockEdge })
       }} />}
-    {rigTask && !focused && <ModelAnimationTasks task={rigTask} onTask={setAnimationTask} />}
+    {rigTask && !focused && <ModelAnimationTasks task={rigTask} onTask={next => {
+      if (manualRigPending) model.setError('Finish or cancel the current rig edit before switching tasks.')
+      else setAnimationTask(next)
+    }} />}
     {inMotion && !focused && <div className="flex shrink-0 items-center gap-2 border-b border-slate-700 px-3 py-1.5 text-xs">
       <label className="flex items-center gap-2">Layout <select value={animationLayout} onChange={event => {
         setPanelRequest(undefined)

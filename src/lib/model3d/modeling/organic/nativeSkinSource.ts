@@ -61,23 +61,30 @@ export function nativeBoneMatrices(bones: readonly NativeBone[], pose = true): R
   }
   return result
 }
+/** Admit a bounded hierarchy for both unbound skeletons and legacy Skin. */
+export function assertNativeBones(value: unknown): asserts value is readonly NativeBone[] {
+  if (!Array.isArray(value) || !value.length || value.length > 32) throw new Error('A native skeleton requires 1–32 bones.')
+  const ids = new Set<string>()
+  for (const b of value) {
+    if (!object(b) || !id(b.id) || ids.has(b.id) || !only(b, ['id', 'name', 'parentId', 'restLocal', 'poseDelta', 'displayLength', 'deform'])
+      || typeof b.name !== 'string' || !b.name.trim() || b.name.length > 100 || b.parentId !== null && !id(b.parentId) || !transform(b.restLocal) || !transform(b.poseDelta)
+      || typeof b.displayLength !== 'number' || !Number.isFinite(b.displayLength) || b.displayLength < 1e-6 || b.displayLength > 1000 || typeof b.deform !== 'boolean') throw new Error('Invalid native bone transform/identity.')
+    ids.add(b.id)
+  }
+  nativeBoneMatrices(value)
+}
+
 /** Strict finite portable admission, including disabled rows. First trial:
  * ≤32 rigid bones,≤4 normalized influences/vertex,≤8 bind-space targets and
  * ≤8192 total sparse deltas. Pose drivers use explicit local Euler delta angle.
  * Source topology/vertex ownership and stale rest are checked on evaluation. */
 export function assertNativeSkinSource(value: unknown): asserts value is NativeSkinSource {
   const s = value as NativeSkinSource
-  if (!object(s) || s.version !== 1 || !only(s, ['version', 'bones', 'bind', 'weights', 'morphs', 'lockedBoneIds', 'fkHelperBoneIds']) || !Array.isArray(s.bones) || !s.bones.length || s.bones.length > 32) throw new Error('Invalid native Skin source/bone budget.')
-  const ids = new Set<string>()
-  for (const b of s.bones) {
-    if (!object(b) || !id(b.id) || ids.has(b.id) || !only(b, ['id', 'name', 'parentId', 'restLocal', 'poseDelta', 'displayLength', 'deform'])
-      || typeof b.name !== 'string' || !b.name.trim() || b.name.length > 100 || b.parentId !== null && !id(b.parentId) || !transform(b.restLocal) || !transform(b.poseDelta)
-      || typeof b.displayLength !== 'number' || !Number.isFinite(b.displayLength) || b.displayLength < 1e-6 || b.displayLength > 1000 || typeof b.deform !== 'boolean') throw new Error('Invalid native bone transform/identity.')
-    ids.add(b.id)
-  }
+  if (!object(s) || s.version !== 1 || !only(s, ['version', 'bones', 'bind', 'weights', 'morphs', 'lockedBoneIds', 'fkHelperBoneIds'])) throw new Error('Invalid native Skin source.')
+  assertNativeBones(s.bones)
+  const ids = new Set(s.bones.map(bone => bone.id))
   if (s.fkHelperBoneIds !== undefined && (!Array.isArray(s.fkHelperBoneIds) || new Set(s.fkHelperBoneIds).size !== s.fkHelperBoneIds.length
     || s.fkHelperBoneIds.some(id => !ids.has(id)))) throw new Error('Invalid native FK helper bone.')
-  nativeBoneMatrices(s.bones)
   if (!object(s.bind) || !only(s.bind, ['inputFingerprint', 'restFingerprint', 'inverseBind']) || typeof s.bind.inputFingerprint !== 'string' || s.bind.inputFingerprint.length > 2e6
     || typeof s.bind.restFingerprint !== 'string' || s.bind.restFingerprint.length !== 16 || !object(s.bind.inverseBind) || Object.keys(s.bind.inverseBind).length !== ids.size) throw new Error('Invalid native Skin binding.')
   for (const bone of s.bones) {
@@ -92,7 +99,8 @@ export function assertNativeSkinSource(value: unknown): asserts value is NativeS
     || s.lockedBoneIds.some(id => !deform.has(id)))) throw new Error('Invalid locked native Skin bone.')
   for (const weights of Object.values(s.weights)) {
     if (!Array.isArray(weights) || !weights.length || weights.length > 4 || new Set(weights.map(w => w.boneId)).size !== weights.length
-      || weights.some(w => !object(w) || !only(w, ['boneId', 'weight']) || !deform.has(w.boneId) || typeof w.weight !== 'number' || !Number.isFinite(w.weight) || w.weight <= 0 || w.weight > 1)
+      || weights.some(w => !object(w) || !only(w, ['boneId', 'weight']) || typeof w.boneId !== 'string' || !deform.has(w.boneId)
+        || typeof w.weight !== 'number' || !Number.isFinite(w.weight) || w.weight <= 0 || w.weight > 1)
       || Math.abs(weights.reduce((sum, w) => sum + w.weight, 0) - 1) > 1e-8) throw new Error('Skin weights must be positive, normalized and address at most4 deform bones.')
   }
   if (!Array.isArray(s.morphs) || s.morphs.length > 8) throw new Error('Invalid corrective morph budget.')

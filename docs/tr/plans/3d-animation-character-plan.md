@@ -1,10 +1,55 @@
 # 3D Animation — birleşik rig ve karakter üretim planı
 
-5 Aralık 2026 · **IK / Rig** çalışma alanı seçili modelde Skeleton, Weights
+5 Aralık 2026 · **IK / Rig** çalışma alanı seçili modellerde Skeleton, Skin
 ve Pose / Face kurulumunu gösterir. **3D → Animation** tüm sahnenin klibini
 ve kayıtlı rig kontrollerini düzenler. 28 Kasım tarihli geliştirici fazları,
 kapsam ve önceki test kayıtları aşağıdadır. Faz 1 için v0.6.5 planı izlenir.
 Faz 2 ve Faz 3 için sürüm atanmadı.
+
+## 0. Elle kemik çizimi, Skin ve bağımsız Rig görünümleri
+
+IK / Rig çalışma alanında **Skeleton**, **Skin** ve **Pose / Face** kurulum
+görevlerini açar. Animation tüm sahnenin kliplerini düzenler. Rig görünümü
+seçili modelleri ve görünür grup üyelerini izole eder. İçe aktarılan bir
+kemik seçildiğinde ilişkili karakterin mesh'leri de görünür kalır. Sağda Top, Left ve
+Right ile başlayan üç bağımsız görünüm vardır. Açı menüsü her küçük görünümü
+ayrı değiştirir. Küçük görünümü tıklamak kadrajını ana alana kopyalar.
+Kamera tercihleri sahne ve çalışma alanına göre yerel olarak saklanır.
+Dar panelde görünümler sekmelerle açılır.
+
+Skeleton'da **Add Bone** ile ana viewport'a tıkla ve **Finish chain** veya
+Enter ile bitir. Inspector'daki metre alanları aynı çizimi klavyeyle
+yapmayı sağlar. Ekrana bakan düzlem veya XY/XZ/YZ seçilebilir. İlk tıklama
+düzlemi sabitler. Eklem seçiminde **W** dünya XYZ taşıma aracını açar.
+Bağlı eklem taşındığında bağlantı korunur ve komşu segmentler güncellenir.
+Mevcut Skin'de rest değişikliğini **Update Bind** ile kaydet. Zincir ve
+taşıma adımları özel sahne geçmişine birer komut olarak girer.
+
+**Link Model** ile çizilen iskeleti düzenlenebilir bir yerel mesh'e bağla.
+Başlangıç ağırlıkları mesafeden hesaplanabilir, seçili kemiğe tamamen
+verilebilir veya boş kalabilir. Bu ilk profil bağlı iskeleti mevcut Native
+Skin kaydına taşır. Stabil kemik kimlikleri ve dünya uç konumları korunur.
+Skin'de **Bend active bone** seçili kemiği geçici olarak büker. Sayısal
+ağırlık ve fırça kaynak köşelere yazar. Testi kapatınca kayıtlı poza dönülür.
+Test açısı klip, proje, Undo ve çıktı verisine yazılmaz.
+
+Bağlanmamış iskelet v1 kaynak kaydı olarak proje JSON'unda saklanır.
+Oynatma çıktıları bu editör verisini taşımaz. Yerel Skin mevcut taşınabilir
+kaynak ve GLB görünür geometri kurallarını kullanır. Yeni çizim ve geçici
+test eylemleri Rig arayüzündedir. Çizim ve bağlama, kaynağı sahnenin Undo
+geçmişi üzerinden günceller. Çizim araçları, bağlanmamış iskelet ve geçici
+Skin testi Timeline, Wire Parameters, State Machine, MCP ve SceneAPI
+yüzeylerine açılmaz. Bu alanlarda mevcut bağlı Skin ve Pose kanalları
+kullanılır. Genel çoklu mesh iskelet sahipliği, sert bağ, içe aktarılan
+mesh'e yeni Skin, Pose yardımcıları, temas ve süspansiyon sonraki kabul
+dilimleridir.
+
+Dayanaklar 5 Aralık 2026 tasarım raporu s.4–6, 12–15, [3D Teknik El
+Kitabı](../references/chorono-3d-teknik-el-kitabi-v1.pdf#page=58) §14.1–14.3
+s.58–59, §15.1–15.6 s.62–65 ve [Modifier el kitabı M36](../references/chorono-3d-model-edit-modifier-teknik-el-kitabi-v1.pdf#page=22)
+s.22. Bind dönüşümü, yerel rijit rest çerçevesi ve mesh ölçeğiyle çalışır.
+Kontrol noktaları metre ve rest dönüşleri XYZ derece taşır. Bind kabulünde
+dönmüş ve ölçeklenmiş mesh'in sahne konumu ve kemik uçları korunur.
 
 ## 1. Kaynak, öncelik ve kapsam
 
@@ -51,11 +96,10 @@ Genel Game3D dünya, fizik, query, navigasyon ve dağıtım
 
 ## 3. Çalışma alanı ve kaynak sahipliği
 
-Hedef Animation görev seçicisi **İskelet · Ağırlık · Poz/Yüz · Hareket**.
-A1'in ilk dilimi, üst düzey Rig Setup girişini kaldırdı. Kullanılabilen
-görevler Skeleton, Pose / Face ve Motion. Weight Paint, A3 ile açılır. İskelet ağacı ve rest
-incelemesi İskelet'e, geçici Motion Rig, Face Rig ve IK denemeleri Poz/Yüz'e
-taşınır. Wire Parameters İskelet'te açılır ve `content.parameters` içindeki
+Kurulum görevleri **IK / Rig → Skeleton · Skin · Pose / Face** altında
+açılır. Animation sahnenin kliplerini ve kayıtlı kontrollerini gösterir.
+İskelet ağacı ve rest incelemesi Skeleton'da, Weight Paint Skin'de,
+geçici Motion Rig, Face Rig ve IK denemeleri Pose / Face'tedir. Wire Parameters İskelet'te açılır ve `content.parameters` içindeki
 kayıt biçimini korur. Corrective araçları F2'de Poz/Yüz'e eklenir.
 
 | Görev / işlem | Yazılan kaynak | Korunan sınır |

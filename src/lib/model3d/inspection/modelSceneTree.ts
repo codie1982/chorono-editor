@@ -17,6 +17,15 @@ export type ModelSceneTreeItem = { id: string; name: string; children: ModelScen
       detail?: string; selection?: ModelSelection; inspect?: 'material'; visibility?: ModelTreeVisibility }
 )
 
+/** Resolve visible model members of a tree collection. Stop at a selectable
+ * owner so imported instances retain their subtree and mesh helper rows never
+ * introduce duplicated selection addresses. */
+export function rigSceneGroupSelection(group: ModelSceneTreeItem): ModelSelection[] {
+  if (group.visibility?.visible === false || group.visibility?.frozen) return []
+  if (group.selection) return group.selection.instanceId === SCENE_OBJECT_SELECTION_INSTANCE ? [] : [group.selection]
+  return group.kind === 'collection' ? group.children.flatMap(rigSceneGroupSelection) : []
+}
+
 /** Build a view-only hierarchy from every imported instance and authored
  * primitive. Imported parent IDs determine nesting; corrupt/cyclic ancestry is
  * bounded and remaining nodes are still reachable. Collections are generated

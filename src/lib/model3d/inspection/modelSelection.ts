@@ -2,6 +2,7 @@ import { SHAPE_SELECTION_INSTANCE } from '../modeling/creation/nativeShapeSource
 import type { ModelSelection } from './types'
 import type { ModelResourceLookup } from './types'
 import type { Model3DData, Model3DResource } from '../types'
+import type { ModelInventory } from '../content/types'
 import { PRIMITIVE_SELECTION_INSTANCE } from '../modeling/poly/primitiveSource'
 import { SCENE_OBJECT_SELECTION_INSTANCE } from '../source/modelSceneObjects'
 
@@ -19,6 +20,22 @@ export function modelSelectionKey(selection: ModelSelection): string {
 export function modelSelectionFromKey(key: string): ModelSelection {
   const [instanceId, nodeId] = JSON.parse(key) as [string, string]
   return { instanceId, nodeId }
+}
+
+/** Resolve viewport-only rig isolation without changing source selection.
+ * Imported joints isolate their assembly, retaining skinned meshes that may
+ * be siblings of the skeleton. Mesh and group picks retain their subtree.
+ * Camera and light helpers have no isolated rig geometry. */
+export function rigViewportSelections(selection: readonly ModelSelection[],
+  inventoryForInstance: (id: string) => ModelInventory | undefined): readonly ModelSelection[] {
+  const targets = new Map<string, ModelSelection>()
+  for (const item of selection) {
+    if (item.instanceId === SCENE_OBJECT_SELECTION_INSTANCE) continue
+    const node = inventoryForInstance(item.instanceId)?.nodes.find(node => node.id === item.nodeId)
+    const target = node?.kind === 'Bone' ? { instanceId: item.instanceId, nodeId: MODEL_INSTANCE_NODE_ID } : item
+    targets.set(modelSelectionKey(target), target)
+  }
+  return Array.from(targets.values())
 }
 
 /** Enumerate visible, editable 3D objects for Select All. Imported model nodes

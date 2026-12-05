@@ -3,9 +3,9 @@ import type { Model3DResource } from '../types'
 import type { ModelInventory } from '../content/types'
 import { modelDefaults, validateModel } from '../source/modelDefaults'
 import { addPrimitive } from '../modeling/poly/primitiveSource'
-import { buildModelSceneTree, searchModelSceneTree } from './modelSceneTree'
+import { buildModelSceneTree, rigSceneGroupSelection, searchModelSceneTree } from './modelSceneTree'
 import { setModelTreeFlag, setModelTreeVisibility } from '../source/modelVisibility'
-import { MODEL_INSTANCE_NODE_ID, modelSelectionKey, selectableModelObjects } from './modelSelection'
+import { MODEL_INSTANCE_NODE_ID, modelSelectionKey, rigViewportSelections, selectableModelObjects } from './modelSelection'
 import { emptyScene } from '../../defaults'
 import { newModelLayer } from '../source/modelDefaults'
 import { parseSceneJson } from '../../format/scene/SceneJsonConverter'
@@ -18,6 +18,21 @@ const resource = { inventory, bytes: 0, draw: () => {}, dispose: () => {} } as M
 const lookup = () => undefined
 
 describe('3D Scene Explorer hierarchy and visibility', () => {
+  it('isolates mixed Rig selections and resolves collections without collecting scene helpers', () => {
+    const visible = addPrimitive(modelDefaults('asset'), inventory, 'box', 'boxA')
+    const withBoxes = addPrimitive(visible, inventory, 'box', 'boxB')
+    const model = setModelTreeVisibility(withBoxes, { kind: 'primitive', instanceId: '@primitive', nodeId: 'boxB', visible: true }, false, inventory)
+    const camera = cameraFromView('rigCamera', { ...model.camera, projection: 'perspective', orthoHeight: 3 }, 'Camera')
+    const tree = buildModelSceneTree('Rig', addSceneObject(model, camera), resource, lookup)
+    const assembly = { instanceId: 'primary', nodeId: MODEL_INSTANCE_NODE_ID }
+    const box = { instanceId: '@primitive', nodeId: 'boxA' }
+    expect(rigSceneGroupSelection(tree.children[0])).toEqual([assembly, box])
+    const character = { ...inventory, nodes: [...inventory.nodes, { ...node('n2', null), kind: 'Bone' }] }
+    const importedJoint = { instanceId: 'primary', nodeId: 'n2' }
+    expect(rigViewportSelections([box, importedJoint, assembly, { instanceId: '@scene', nodeId: 'rigCamera' }],
+      id => id === 'primary' ? character : undefined)).toEqual([box, assembly])
+  })
+
   it('keeps nested imported nodes, geometry and material under their collection', () => {
     const tree = buildModelSceneTree('My Scene', modelDefaults('asset'), resource, lookup)
     expect(tree.children[0].name).toBe('My Scene')

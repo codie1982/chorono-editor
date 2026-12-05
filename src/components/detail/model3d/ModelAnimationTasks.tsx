@@ -4,7 +4,7 @@ import { useId } from 'react'
 
 const tasks = [
   { id: 'skeleton', label: 'Skeleton' },
-  { id: 'weights', label: 'Weights' },
+  { id: 'weights', label: 'Skin' },
   { id: 'pose', label: 'Pose / Face' },
 ] as const
 

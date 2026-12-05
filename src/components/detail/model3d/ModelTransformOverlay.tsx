@@ -31,7 +31,7 @@ function ringPath(axis: ModelAxis, camera: ModelViewCamera, gizmo: ModelGizmo): 
  * transaction, and focusable buttons preserve keyboard nudges. */
 export function ModelTransformOverlay({ gizmo, camera, tool, uniformScale, canTransform, width, height, hoveredAxis, activeAxis,
   onHover, onBegin, onNudge, onBeginPlane, target = 'object' }: {
-  target?: 'object' | 'emitter' | 'camera target' | 'light target' | 'model assembly'
+  target?: 'object' | 'emitter' | 'camera target' | 'light target' | 'model assembly' | 'bone joint'
   gizmo: ModelGizmo; camera: ModelViewCamera; tool: ModelTransformTool | null; uniformScale: boolean; canTransform: boolean
   width: number; height: number; hoveredAxis: ModelAxis | null; activeAxis: ModelAxis | null
   onHover(axis: ModelAxis | null): void

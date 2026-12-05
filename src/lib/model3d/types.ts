@@ -8,6 +8,8 @@ export interface Model3DData {
   shapes?: import('./modeling/creation/nativeShapeSource').NativeShapeSource
   version: 1 | 2 | 3 | 4 | 5 | 6
   content?: import('./content/types').ModelContent
+  /** Unbound skeletons authored in the scene's placement-local coordinates. */
+  rigSkeletons?: import('./rig/modelRigSkeletonSource').ModelRigSkeletons
   modeling?: import('./modeling/poly/primitiveSource').ModelModelingSource
   simulation?: import('./simulation/modelSimulation').ModelSimulationSource
   /** Authored editable texture inputs scoped to mesh material assignments. */

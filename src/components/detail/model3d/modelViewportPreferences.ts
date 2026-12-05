@@ -1,6 +1,6 @@
 import { readViewportDisplay, type ModelViewportDisplay } from '@/lib/model3d/inspection/viewportDisplay'
 import type { ModelViewCamera } from '@/lib/model3d/inspection/types'
-import { MODEL_VIEW_LABELS, type ModelViewPreset } from '@/lib/model3d/inspection/viewPresets'
+import { MODEL_VIEW_LABELS, modelViewPreset, type ModelViewPreset } from '@/lib/model3d/inspection/viewPresets'
 
 export const MODEL_VIEWPORT_LAYOUTS = {
   single: { label: 'Single viewport', areas: '"a"', columns: 1, rows: 1, count: 1 },
@@ -14,6 +14,7 @@ export const VIEWPORT_TOOLBAR_EDGES = ['top', 'right', 'bottom', 'left'] as cons
 export type ViewportToolbarEdge = typeof VIEWPORT_TOOLBAR_EDGES[number]
 export const AXIS_VIEW_PRESETS = ['front', 'back', 'left', 'right', 'top', 'bottom'] as const
 export type AxisViewPreset = typeof AXIS_VIEW_PRESETS[number]
+const rigPreviewDefaults = ['top', 'left', 'right'] as const
 
 export interface ModelViewportPanePreferences {
   camera: ModelViewCamera
@@ -22,6 +23,8 @@ export interface ModelViewportPanePreferences {
   sourceId?: string
   pointDirection?: AxisViewPreset
   display?: ModelViewportDisplay
+  /** A rig pane camera is automatically framed once, then belongs to the user. */
+  rigFramed?: true
 }
 
 export interface ModelViewportPreferences {
@@ -40,13 +43,17 @@ export function viewportSplitRatio(value: number, extent: number, minimum: numbe
 /** Decode optional, browser-local UI preferences. Invalid layout, pane and
  * ratio entries fall back independently. Older project JSON requires no
  * migration because it never contains these values. */
-export function decodeModelViewportPreferences(raw: string | null, camera: ModelViewCamera): ModelViewportPreferences {
-  const defaults: ModelViewportPreferences = { layout: 'single', ratios: {}, panes: Array.from({ length: 4 }, () => ({ camera, toolbar: 'top' })) }
+export function decodeModelViewportPreferences(raw: string | null, camera: ModelViewCamera, rig = false): ModelViewportPreferences {
+  const defaults: ModelViewportPreferences = { layout: rig ? 'four' : 'single', ratios: {},
+    panes: Array.from({ length: 4 }, (_, index) => {
+      const preset = rig ? rigPreviewDefaults[index - 1] : undefined
+      return preset ? { ...rigPreviewView(camera, preset), toolbar: 'top' } : { camera, toolbar: 'top' }
+    }) }
   if (!raw) return defaults
   try {
     const saved = JSON.parse(raw) as Partial<ModelViewportPreferences> | null
     if (!saved || typeof saved !== 'object') return defaults
-    const layout = saved.layout && Object.hasOwn(MODEL_VIEWPORT_LAYOUTS, saved.layout) ? saved.layout : defaults.layout
+    const layout = !rig && saved.layout && Object.hasOwn(MODEL_VIEWPORT_LAYOUTS, saved.layout) ? saved.layout : defaults.layout
     const ratios: ModelViewportPreferences['ratios'] = {}
     for (const key of Object.keys(MODEL_VIEWPORT_LAYOUTS) as ModelViewportLayoutId[]) {
       const value = saved.ratios?.[key]
@@ -54,22 +61,41 @@ export function decodeModelViewportPreferences(raw: string | null, camera: Model
         ratios[key] = { x: viewportSplitRatio(value.x, 1, .1), y: viewportSplitRatio(value.y, 1, .1) }
       }
     }
-    const panes = defaults.panes.map((pane, index) => {
+    const panes = defaults.panes.map((pane, index): ModelViewportPanePreferences => {
       const entry = Array.isArray(saved.panes) ? saved.panes[index] : undefined
-      if (!entry || typeof entry !== 'object') return pane
+      if (!entry || typeof entry !== 'object' || rig && index > 0 && entry.rigFramed !== true) return pane
       const view = entry.camera
       const validView = view && [view.yaw, view.pitch, view.roll ?? 0, view.targetX, view.targetY, view.targetZ, view.distance, view.fov, view.orthoHeight].every(Number.isFinite)
         && view.distance > 0 && view.fov > 0 && view.fov < 180 && view.orthoHeight > 0
         && (view.projection === 'orthographic' || view.projection === 'perspective')
       return {
-        camera: validView ? view : camera,
+        camera: validView ? view : pane.camera,
         toolbar: VIEWPORT_TOOLBAR_EDGES.includes(entry.toolbar) ? entry.toolbar : pane.toolbar,
-        preset: validView && entry.preset && Object.hasOwn(MODEL_VIEW_LABELS, entry.preset) ? entry.preset : undefined,
+        preset: validView ? (entry.preset && Object.hasOwn(MODEL_VIEW_LABELS, entry.preset) ? entry.preset : undefined) : pane.preset,
         sourceId: typeof entry.sourceId === 'string' && entry.sourceId ? entry.sourceId : undefined,
         display: readViewportDisplay(entry.display),
         pointDirection: entry.pointDirection && AXIS_VIEW_PRESETS.includes(entry.pointDirection) ? entry.pointDirection : undefined,
+        rigFramed: rig && validView && entry.rigFramed === true ? true : undefined,
       }
     })
     return { layout, ratios, panes }
   } catch { return defaults }
+}
+
+/** Switch a rig preview's orientation while retaining its target and distance.
+ * Standard side views are orthographic. Perspective preserves the current angle. */
+export function rigPreviewView(camera: ModelViewCamera, preset: ModelViewPreset): Pick<ModelViewportPanePreferences, 'camera' | 'preset'> {
+  return { camera: modelViewPreset({ ...camera, projection: preset === 'perspective' ? 'perspective' : 'orthographic' }, preset), preset }
+}
+
+/** Copy the selected thumbnail's view into the main pane. Toolbar, shading
+ * and all thumbnails stay independent of that camera promotion. */
+export function promoteRigViewport(preferences: ModelViewportPreferences, index: number): ModelViewportPreferences {
+  const preview = preferences.panes[index]
+  if (index < 1 || !preview) return preferences
+  const [main, ...thumbnails] = preferences.panes
+  return { ...preferences, panes: [
+    { ...main, camera: { ...preview.camera }, preset: preview.preset, sourceId: undefined, pointDirection: undefined, rigFramed: true },
+    ...thumbnails,
+  ] }
 }
