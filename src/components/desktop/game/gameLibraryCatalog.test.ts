@@ -3,6 +3,7 @@ import { emptyScene } from '@/lib/defaults'
 import { appendGameBehaviorGraph, createGameBehaviorGraph } from '@/lib/game/behavior/authoring'
 import { assertGameProject } from '@/lib/game/validation'
 import type { GameProjectSourceV1 } from '@/lib/game/types'
+import { assertGameLibraryFolders, withGameLibraryFolder } from '@/lib/game/libraryFolders'
 import { createGameUiScreen, putGameUiScreen } from '@/lib/game/ui-screen'
 import type { ProjectFile } from '../desktopProjects'
 import { matchesNativeRasterPreview } from '../nativeRasterPreview'
@@ -59,6 +60,21 @@ it('filters the current folder and changes recursion, type and path search indep
     .toEqual(['composition/door'])
   expect(filterGameLibrary(catalog, 'game', { ...filter, showEmpty: false }).map(item => item.name))
     .toEqual(['Levels', 'GameObjects'])
+})
+
+it('keeps a Prefab in the authored Library folder and filters it independently from Object Definitions', () => {
+  const prefab = { version: 1 as const, id: 'door', name: 'Door prefab', revision: 2, rootId: 'root',
+    sourceLevelId: 'door', sourceRootId: 'entrance', behaviors: [], exits: [], graphs: [], members: [
+      { id: 'root', name: 'Door', transform: { x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1 }, components: [] },
+    ] }
+  const folder = 'game/prefabs/Doors'
+  const authored = withGameLibraryFolder({ ...source, prefabs: [prefab] }, 'prefab', prefab.id, folder)
+  const reopened = JSON.parse(JSON.stringify(authored)) as GameProjectSourceV1
+  assertGameLibraryFolders(reopened.libraryFolders)
+  const catalog = makeGameLibraryCatalog({ ...sources, source: reopened })
+  expect(catalog.contents.get(folder)).toMatchObject([{ id: 'prefab/door', sourceId: 'door', name: 'Door prefab', kind: 'prefab' }])
+  expect(filterGameLibrary(catalog, 'game', { ...filter, type: 'prefab' }).map(item => item.id)).toEqual(['prefab/door'])
+  expect(filterGameLibrary(catalog, 'game', { ...filter, type: 'definition' }).map(item => item.id)).toEqual(['definition/door'])
 })
 
 it('keeps reusable Behavior Graphs in the selected Game folder through portable save and reopen', () => {

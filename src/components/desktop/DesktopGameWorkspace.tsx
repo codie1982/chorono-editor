@@ -21,6 +21,7 @@ import { prepareGameLayerArtwork } from '@/lib/game/render/gameLayerVisual'
 import { createGameActorAnimator } from '@/lib/game/animation/GameActorAnimator'
 import type { GameTransformTarget } from '@/lib/game/sceneTransforms'
 import { withGameLibraryFolder } from '@/lib/game/libraryFolders'
+import { createGamePrefab, placeGamePrefab } from '@/lib/game/prefab'
 import { canPlaceGameSprite, collectGameSpriteVisuals } from '@/lib/game/sprite/gameSpriteSource'
 import { gameModelKey } from '@/lib/game/model/gameModelLink'
 import { collectGameModelVisuals, resolveGameModel } from '@/lib/game/model/gameModelSources'
@@ -165,6 +166,8 @@ export function DesktopGameWorkspace({ documentId, source, dock, activeGameId, a
   const [playFlowRequested, setPlayFlowRequested] = useState(false)
   const [initialNameOpen, setInitialNameOpen] = useState(false)
   const [shellPreset, setShellPreset] = useState<GameEntityCreateAction>()
+  const [prefabRequest, setPrefabRequest] = useState<{ levelId: string; rootId: string; name: string; folder?: string }>()
+  const [prefabRevealId, setPrefabRevealId] = useState<string>()
   const [asset, setAsset] = useState<GameLibraryItem>()
   const [diagnostics, setDiagnostics] = useState<readonly string[]>([])
   const selectionForLevel = useMemo(() => retainGameSceneSelection(selection, level), [selection, level])
@@ -173,6 +176,7 @@ export function DesktopGameWorkspace({ documentId, source, dock, activeGameId, a
   const rows = useMemo(() => gameActorRows(level?.entities ?? []), [level?.entities])
   const actorOrder = useMemo(() => rows.map(row => row.entity.id), [rows])
   const actorIds = useMemo(() => Array.from(actorSelection.selectedIds), [actorSelection])
+  const canCreatePrefab = actorIds.length === 1 && selected && !selected.prefabMember && !selected.assemblyMember
   const target = useMemo<GameTransformTarget | undefined>(() => {
     if (!actorSelection.primaryId || definitionInspection) return
     return actorIds.length === 1 ? actorSelection.primaryId : { ids: actorIds, primaryId: actorSelection.primaryId }
@@ -471,6 +475,65 @@ export function DesktopGameWorkspace({ documentId, source, dock, activeGameId, a
     } catch (error) { return { error: error instanceof Error ? error.message : String(error) } }
   }
 
+  /** Capture the initiating Actor so navigation cannot retarget the saved subtree. */
+  const requestPrefab = (folder?: string) => {
+    if (locked || !canCreatePrefab) return
+    setPrefabRequest({ levelId: level.id, rootId: selected.id, name: selected.name, folder })
+  }
+
+  /** Save the prefab and its optional Library location in the same history entry. */
+  const capturePrefab = (name: string): string | undefined => {
+    if (locked || !prefabRequest) return 'The Game project is busy.'
+    let id: string | undefined
+    try {
+      const label = validGameName(name)
+      if (onEdit('Create prefab', current => {
+        if (!current) throw new Error('The Game project is missing.')
+        const created = createGamePrefab(current, prefabRequest.levelId, prefabRequest.rootId, label)
+        id = created.prefabId
+        return withGameLibraryFolder(created.source, 'prefab', id, prefabRequest.folder)
+      }) === false || !id) return 'The prefab could not be created.'
+      setPrefabRevealId(`prefab/${id}`)
+      dock.revealLibrary()
+    } catch (error) { return error instanceof Error ? error.message : String(error) }
+  }
+
+  /** Open the editable source Actor. A surviving linked root is a valid
+   * editing surface when the previous source Actor has been removed. */
+  const openPrefabSource = (id: string): boolean => {
+    if (locked) return false
+    const prefab = source.prefabs?.find(item => item.id === id)
+    if (!prefab) return false
+    const candidates = source.levels.flatMap(current => current.entities.flatMap(actor =>
+      actor.prefabMember?.prefabId === id && actor.prefabMember.rootId === actor.id ? [{ level: current, actor }] : []))
+    const destination = candidates.find(item => item.level.id === prefab.sourceLevelId && item.actor.id === prefab.sourceRootId)
+      ?? candidates[0]
+    if (!destination) return false
+    const ownerId = game?.levelIds.includes(destination.level.id) ? game.id
+      : source.games.find(item => item.levelIds.includes(destination.level.id))?.id
+    setDefinitionInspection(undefined)
+    setFocusActorComponent(false)
+    setViewportView('scene')
+    onSelectLevel(destination.level.id, ownerId)
+    setSelection(selectGameSceneActor(destination.level.id, undefined, [], destination.actor.id))
+    dock.revealInspector()
+    return true
+  }
+
+  /** Place a whole hierarchy from its saved prefab and select the new root. */
+  const placePrefab = (id: string, point?: GamePlacement) => {
+    if (locked) return
+    let rootId: string | undefined
+    const result = onEdit('Place prefab', current => {
+      const active = current?.levels.find(item => item.id === level.id)
+      if (!current || !active) throw new Error('The Game level is missing.')
+      const placed = placeGamePrefab(current, active.id, id, point ?? { x: active.width / 2, y: active.height / 2 })
+      rootId = placed.entityId
+      return placed.source
+    })
+    if (result !== false && rootId) select(rootId)
+  }
+
   /** Place a stable definition reference after checking the active level's player role. */
   const placeDefinition = (id: string, placement?: GamePlacement) => {
     if (locked) return
@@ -726,7 +789,7 @@ export function DesktopGameWorkspace({ documentId, source, dock, activeGameId, a
         playFlowRequested={playFlowRequested} onPlayFlowHandled={clearFlowRequest} cameraSelected={cameraSelected}
         display={display} hud={hud} hudScreen={hudScreen} pauseScreen={pauseScreen} hudSources={hudSources}
         uiDefinitions={uiDefinitions} mainMenuScreen={mainMenuScreen} loadingScreen={loadingScreen} resultScreen={resultScreen} mainMenuIssue={mainMenuIssue}
-        onDiagnostics={setDiagnostics} onPlaceDefinition={placeDefinition} onPlaceSprite={placeSprite}
+        onDiagnostics={setDiagnostics} onPlaceDefinition={placeDefinition} onPlaceSprite={placeSprite} onPlacePrefab={placePrefab}
         emitterSources={timelineSources}
         compositions={previewSources.current?.options ?? viewportCompositions}
         renderVisual={renderVisual && ((id, timeMs, sample, _source, layerId) => renderVisual(id, timeMs, sample, previewSources.current?.scenes?.get(id), layerId))}
@@ -741,6 +804,7 @@ export function DesktopGameWorkspace({ documentId, source, dock, activeGameId, a
         onDefinitionComponentSelect={id => setDefinitionInspection(current => current?.componentId === id || !current
           ? current : { ...current, componentId: id })}
         onOpenDefinition={openDefinition} onCloseDefinition={closeDefinition}
+        onCreatePrefab={canCreatePrefab ? requestPrefab : undefined} onOpenPrefabSource={openPrefabSource}
         cameraSelected={cameraSelected} spawnSelectedId={spawnSelectedId} cameraActors={scene.entities}
         display={display ?? level} onSelectCamera={() => selectCamera()}
         onCreateCamera={addCamera} onSelectLevel={() => select()}
@@ -762,12 +826,15 @@ export function DesktopGameWorkspace({ documentId, source, dock, activeGameId, a
         host={library && { ...library, onInspect: item => { setAsset(item); library.onInspect?.(item) } }}
         compositions={compositions} locked={locked} onOpenLevel={selectLevel} onPlaceComposition={add} onPlaceSprite={placeSprite} onPlaceModel={placeModel}
         onOpenDefinition={(id, opener) => openDefinition(id, undefined, opener)}
+        onOpenPrefabSource={openPrefabSource} onPlacePrefab={placePrefab}
+        onCreatePrefab={canCreatePrefab ? requestPrefab : undefined}
         animationSources={timelineSources}
         onOpenAnimationController={openLibraryAnimation} onOpenAnimationSource={onOpenAnimationSource}
         onCreateAnimationController={onCreateAnimationSource && ((opener, compositionId) =>
           setAnimationDocument({ kind: 'create-source', compositionId, opener }))}
         revealedSourceId={uiScreenRequest?.kind === 'open' && uiScreenRequest.reveal ? `ui-screen/${uiScreenRequest.id}`
-          : animationDocument?.kind === 'source' && animationDocument.preferLibraryCard ? openedAnimationId : undefined}
+          : animationDocument?.kind === 'source' && animationDocument.preferLibraryCard ? openedAnimationId : prefabRevealId}
+        onSourceRevealed={id => { if (id === prefabRevealId) setPrefabRevealId(undefined) }}
         onCreateUiScreen={(opener, folder) => setUiScreenRequest({ kind: 'create', opener, folder })}
         onOpenUiScreen={(id, opener) => setUiScreenRequest({ kind: 'open', id, opener })}
         onPlaceDefinition={placeDefinition} onCreateLevel={createLevel} onCreateDefinition={createDefinition} onEdit={onEdit}
@@ -815,6 +882,8 @@ export function DesktopGameWorkspace({ documentId, source, dock, activeGameId, a
         if (!current) throw new Error('The game source is no longer available.')
         return applyGameSettings(current, game.id, draft)
       }, { gameId: game.id, levelId: startupLevelId })} onSave={onSaveGameSettings} onClose={() => setSettingsOpen(false)} />}
+    {prefabRequest && <ProjectSceneNameDialog kind="game-prefab" initialName={prefabRequest.name} rename={false}
+      onClose={() => setPrefabRequest(undefined)} onSubmit={capturePrefab} />}
     {initialNameOpen && <ProjectSceneNameDialog kind="game-level" initialName={`Level ${source.levels.length + 1}`} rename={false}
       onClose={() => setInitialNameOpen(false)} onSubmit={createLevel} />}
     {emitterDialog?.levelId === level.id && !locked && <GameParticleEmitterDialog compositions={compositions} current={emitterDialog.current}

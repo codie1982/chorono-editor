@@ -6,6 +6,7 @@ import type { GameUiScreenV1 } from './ui-screen/types'
 import type { GameIKBindings } from './ik/types'
 import type { GameParameterInput, GameParameterSchema } from './parameters/types'
 import type { GameSetupFlow, GameSetupFlowLink } from './parameters/setupFlow'
+import type { GamePrefab, GamePrefabMemberLink } from './prefab/types'
 
 /** Authored 2D pose in parent-local design units. Rotation is clockwise in degrees. */
 export interface GameTransform2D {
@@ -146,6 +147,8 @@ export interface SceneEntity {
   manipulationPivot2d?: GameManipulationPivot2D
   /** Stable source link on a materialized part. Its root owns the definition link. */
   assemblyMember?: { readonly rootId: string; readonly memberId: string }
+  /** Definition identity and placement-local correspondence for an authored Prefab. */
+  prefabMember?: GamePrefabMemberLink
   components: readonly GameComponent[]
   componentFieldOverrides?: readonly GameComponentFieldOverride[]
   parameterInputs?: readonly GameParameterInput[]
@@ -243,6 +246,8 @@ export interface GameProjectSourceV1 {
   setupFlows?: readonly GameSetupFlow[]
   /** Repeatable 2D visual hierarchies referencing the existing object definitions. */
   sceneModules?: readonly GameSceneModule[]
+  /** Reusable Actor hierarchies, including gameplay components and bindings. */
+  prefabs?: readonly GamePrefab[]
   /** Reusable, author-owned screen-space interface documents. */
   uiScreens?: readonly GameUiScreenV1[]
   /** Optional Content Library locations keyed by stable asset kind and ID. */

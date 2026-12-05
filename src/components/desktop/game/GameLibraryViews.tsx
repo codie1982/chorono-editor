@@ -36,7 +36,7 @@ export function libraryIcon(item: GameLibraryItem): ComponentProps<typeof Welcom
       default: return 'assets'
     }
   }
-  const icons = { folder: 'folder', level: 'grid', definition: 'box', behavior: 'code', animation: 'film',
+  const icons = { folder: 'folder', level: 'grid', definition: 'box', prefab: 'layers', behavior: 'code', animation: 'film',
     'ui-screen': 'layers', 'setup-flow': 'layers', composition: 'image', 'motion-layer': 'layers', model: 'box', 'model-part': 'box', file: 'file',
     'missing-source': 'file' } as const
   return icons[item.kind]

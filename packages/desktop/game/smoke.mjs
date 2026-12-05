@@ -14,6 +14,7 @@ import { verifyVisualCodeDebugger } from './visual-code-debug-smoke.mjs'
 import { authorTypedGrip, verifyTypedGripPlayer } from './typed-grip-smoke.mjs'
 import { authorAnimationController, verifyAnimationControllerPlayer } from './animation-controller-smoke.mjs'
 import { verifyAnimationEventPlayer, verifyAnimationEvents } from './animation-events-smoke.mjs'
+import { verifyEditorPrefab, verifyReopenedPrefab } from './prefab-smoke.mjs'
 import { authorSideScroller, verifySideScrollerPlayer } from './side-scroller-smoke.mjs'
 import { authorInputMap, openInputProject, seedSharedInputGame, verifyMappedEditor, verifyMappedPlayer, verifyPreviewInput } from './input-map-smoke.mjs'
 import { authorCameraFollow, setPortraitCameraDesign, usePortraitPreview, verifyCameraInEditor, verifyStandaloneCamera } from './camera-follow-smoke.mjs'
@@ -33,8 +34,8 @@ import { authorIKChains } from './ik-chains-smoke.mjs'
 import { authorSpeedBlend, verifySpeedBlendPlayer } from './speed-blend-smoke.mjs'
 
 const [target, app, extra] = process.argv.slice(2)
-if (!['editor', 'editor-components', 'editor-actor-parameters', 'editor-tools', 'editor-transform', 'editor-multiselect', 'editor-profiles', 'editor-collision', 'editor-workshop', 'editor-visual-code', 'editor-typed-grip', 'editor-animation-controller', 'editor-animation-events', 'editor-speed-blend', 'editor-side-scroller', 'editor-input-map', 'editor-camera-follow', 'editor-hud', 'editor-emitter', 'editor-light2d', 'editor-ui-screen', 'editor-main-menu', 'editor-flow-slots', 'editor-ui-screen-hud', 'editor-ui-screen-pause', 'editor-composition-hud', 'editor-g1', 'editor-linked-model', 'editor-reimport', 'editor-composition-import', 'editor-ik', 'editor-ik-targets', 'editor-ik-chains', 'editor-web', 'player', 'profile-player', 'workshop-player'].includes(target) || !app || extra) {
-  throw new Error('Usage: node packages/desktop/game/smoke.mjs editor|editor-components|editor-tools|editor-transform|editor-multiselect|editor-profiles|editor-collision|editor-workshop|editor-visual-code|editor-typed-grip|editor-animation-controller|editor-animation-events|editor-speed-blend|editor-side-scroller|editor-input-map|editor-camera-follow|editor-hud|editor-emitter|editor-light2d|editor-ui-screen|editor-main-menu|editor-flow-slots|editor-ui-screen-hud|editor-ui-screen-pause|editor-composition-hud|editor-g1|editor-linked-model|editor-reimport|editor-composition-import|editor-ik|editor-ik-targets|editor-ik-chains|player <application.app>, editor-web <local URL>, or profile-player|workshop-player <exported.chorono-game.zip>')
+if (!['editor', 'editor-components', 'editor-prefab', 'editor-actor-parameters', 'editor-tools', 'editor-transform', 'editor-multiselect', 'editor-profiles', 'editor-collision', 'editor-workshop', 'editor-visual-code', 'editor-typed-grip', 'editor-animation-controller', 'editor-animation-events', 'editor-speed-blend', 'editor-side-scroller', 'editor-input-map', 'editor-camera-follow', 'editor-hud', 'editor-emitter', 'editor-light2d', 'editor-ui-screen', 'editor-main-menu', 'editor-flow-slots', 'editor-ui-screen-hud', 'editor-ui-screen-pause', 'editor-composition-hud', 'editor-g1', 'editor-linked-model', 'editor-reimport', 'editor-composition-import', 'editor-ik', 'editor-ik-targets', 'editor-ik-chains', 'editor-web', 'player', 'profile-player', 'workshop-player'].includes(target) || !app || extra) {
+  throw new Error('Usage: node packages/desktop/game/smoke.mjs editor|editor-components|editor-prefab|editor-tools|editor-transform|editor-multiselect|editor-profiles|editor-collision|editor-workshop|editor-visual-code|editor-typed-grip|editor-animation-controller|editor-animation-events|editor-speed-blend|editor-side-scroller|editor-input-map|editor-camera-follow|editor-hud|editor-emitter|editor-light2d|editor-ui-screen|editor-main-menu|editor-flow-slots|editor-ui-screen-hud|editor-ui-screen-pause|editor-composition-hud|editor-g1|editor-linked-model|editor-reimport|editor-composition-import|editor-ik|editor-ik-targets|editor-ik-chains|player <application.app>, editor-web <local URL>, or profile-player|workshop-player <exported.chorono-game.zip>')
 }
 const standaloneExport = target === 'profile-player' || target === 'workshop-player'
 const fixture = await realpath(await mkdtemp(join(tmpdir(), 'chorono-game-electron-')))
@@ -4080,6 +4081,22 @@ try {
       parameterId: expected.present.definitions[0].parameters.fields[0].id,
     }, null, 2) + '\n')
     console.log(`Actor parameters, Construction, TypeScript Code Component, Undo, native reopen and Player 24 verified: ${directory}`)
+  } else if (target === 'editor-prefab') {
+    const directory = await mkdtemp(join(screenshots, 'prefab-'))
+    const controls = { application, page, fixture, directory, enter, chooseCommand, saveProject, selectComponent, componentNumber,
+      addNamedSceneActor, openSceneTool, editField: editInspectorField, capture: captureSceneToolWindow, dismissToasts: dismissSceneSmokeToasts }
+    const authored = await verifyEditorPrefab(controls)
+    await application.close()
+    application = undefined
+    application = await launchPackaged(join(fixture, 'prefab-reopened-profile'))
+    const reopened = await editorPage(application, errors)
+    activePage = reopened
+    await verifyReopenedPrefab({ ...controls, application, page: reopened }, authored)
+    const { prefabId, placements, ids, localWidth, inheritedWidth, inheritedHeight } = authored
+    await writeFile(join(directory, 'evidence.json'), JSON.stringify({ prefabId, placements, externalTargetId: ids.outside,
+      localWidth, inheritedWidth, inheritedHeight, captureUndoRedo: true, updateUndoRedo: true, cloneUndoRedo: true,
+      freshProfileReopen: true }, null, 2) + '\n')
+    console.log(`Prefab authoring, linked updates, Clone remapping, Undo/Redo and native reopen verified: ${directory}`)
   } else if (target === 'editor-components') {
     const directory = await mkdtemp(join(screenshots, 'component-view-'))
     const saved = await authorComponentDefinition(application, page, directory)

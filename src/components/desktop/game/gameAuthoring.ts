@@ -192,13 +192,14 @@ export function deleteGameLevel(source: GameProjectSourceV1, levelId: string): G
   }) }
 }
 
-/** Delete an object, its owned assembly members and their owned routes and
+/** Delete an object, its owned Assembly and Prefab members, their routes and
  * bindings. Other children keep their world poses under the former parent. */
 export function deleteGameEntity(level: Level, entityId: string): Level {
   const entity = level.entities.find(item => item.id === entityId)
   if (!entity) return level
   if (entity.assemblyMember) throw new Error('Remove an assembly member through Object Workshop, or unpack its assembly first.')
-  const deleted = new Set([entityId, ...level.entities.filter(item => item.assemblyMember?.rootId === entityId).map(item => item.id)])
+  const deleted = new Set([entityId, ...level.entities.filter(item => item.assemblyMember?.rootId === entityId
+    || item.prefabMember?.rootId === entityId).map(item => item.id)])
   const children = level.entities.filter(item => item.parentId && deleted.has(item.parentId) && !deleted.has(item.id))
   const detached = children.reduce((current, child) => reparentGameEntity(current, child.id, entity.parentId), level)
   return {

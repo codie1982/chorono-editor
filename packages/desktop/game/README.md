@@ -46,6 +46,8 @@ Run `node packages/desktop/game/smoke.mjs editor-input-map '/path/to/Chorono Edi
 
 ## Scene tools editor acceptance
 
+Run `node packages/desktop/game/smoke.mjs editor-prefab '/path/to/Chorono Editor.app'` to save an existing Actor hierarchy as a Prefab in Content Library, place two linked instances by button and viewport drag, and publish a source update. The smoke checks independent collider size and root position, the new member in both instances, the remapped internal and preserved external graph targets in Clone, Undo/Redo, and portable reopen in a clean editor profile. The saved project, measured identities and window captures go to `build/desktop/game-qa/prefab-*`.
+
 Run `node packages/desktop/game/smoke.mjs editor-tools '/path/to/Chorono Editor.app'` with a packaged editor. The test authors a linked Actor and a child collider through the editor, exercises the right rail and keyboard at 200% zoom, checks draft and committed coordinates, tests Undo/Redo, and reopens the saved project in a clean profile. Screenshots and the observed source IDs go to `build/desktop/game-qa/scene-tools-*`.
 
 Run `node packages/desktop/game/smoke.mjs editor-transform '/path/to/Chorono Editor.app'` for the captured Move, Rotate, Scale and Pivot gestures. It also exercises isometric picking, keyboard Apply at 200%, Escape, pointer-capture loss, linked visual identity, collider diagnostics, and saved pivot data in a clean profile. Results and native window images go to `build/desktop/game-qa/scene-transform-*`.

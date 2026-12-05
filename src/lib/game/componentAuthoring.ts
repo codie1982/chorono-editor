@@ -211,7 +211,8 @@ export function createGameDefinitionFromObject(source: GameProjectSourceV1, leve
   if (definition) throw new Error('The scene object now uses a definition. Open its source to edit it.')
   if (source.definitions.some(item => item.id === definitionId)
     || source.levels.some(item => item.entities.some(candidate => candidate.definitionId === definitionId))
-    || source.sceneModules?.some(item => item.members.some(candidate => candidate.definitionId === definitionId))) {
+    || source.sceneModules?.some(item => item.members.some(candidate => candidate.definitionId === definitionId))
+    || source.prefabs?.some(item => item.members.some(candidate => candidate.definitionId === definitionId))) {
     throw new Error('Definition identities must be unique.')
   }
   const ids = new Set(entity.components.map(component => component.id))

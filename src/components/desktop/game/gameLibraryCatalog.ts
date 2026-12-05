@@ -14,12 +14,13 @@ import { gameVisualLinkKey, type GameVisualLinkUse } from '@/lib/game/gameVisual
 import { GAME_SETUP_FLOW_FOLDER } from '@/lib/game/parameters/setupFlowAuthoring'
 
 export const GAME_DEFINITION_DRAG_TYPE = 'application/x-chorono-game-definition'
+export const GAME_PREFAB_DRAG_TYPE = 'application/x-chorono-game-prefab'
 export const GAME_BEHAVIOR_DEFAULT_FOLDER = 'game/scripts'
 export const GAME_UI_SCREEN_DEFAULT_FOLDER = 'game/ui'
 const GAME_ANIMATION_FOLDER = GAME_BEHAVIOR_DEFAULT_FOLDER + '/animation'
 
 export const GAME_LIBRARY_KIND = {
-  folder: 'Folder', level: 'Level', definition: 'Object definition', composition: '2D composition',
+  folder: 'Folder', level: 'Level', definition: 'Object definition', prefab: 'Prefab', composition: '2D composition',
   behavior: 'Behavior Graph', animation: 'Animation Controller', 'ui-screen': 'UI Screen', 'setup-flow': 'Setup Flow',
   model: '3D scene', 'model-part': '3D model', 'motion-layer': '2D Motion layer', asset: 'Asset', file: 'File', 'missing-source': 'Missing source',
 } as const
@@ -217,6 +218,12 @@ export function makeGameLibraryCatalog({ source, scene, tree, compositions, prev
       sourceId: definition.id, ...(visual?.sourceLayerId && { sourceLabel: 'Linked 2D Motion layer' }),
       preview: sourceId && !visual?.sourceLayerId ? previews?.get('2d:' + sourceId) : undefined,
       previewPath: sourceId && !visual?.sourceLayerId ? saved2D.get(sourceId) : undefined })
+  }
+  for (const prefab of source?.prefabs ?? []) {
+    const id = 'prefab/' + prefab.id
+    const count = prefab.members.length
+    add({ id, name: prefab.name, kind: 'prefab', folder: linkedFolder(id, 'game/prefabs'), sourceId: prefab.id,
+      sourceLabel: count === 1 ? '1 Actor' : `${count} Actors` })
   }
   for (const graph of source?.behaviorGraphs ?? []) {
     const id = 'behavior/' + graph.id

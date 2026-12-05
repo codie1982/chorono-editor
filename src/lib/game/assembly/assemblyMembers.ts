@@ -40,7 +40,7 @@ function reconcileComponent(current: GameComponent, previous: GameComponent, nex
 
 /** Merge by role. An instance can suppress a source role, add its own role or
  * retain local differences in a role the assembly stops supplying. */
-function reconcileMemberComponents(current: readonly GameComponent[], previous: readonly GameComponent[],
+export function reconcileMemberComponents(current: readonly GameComponent[], previous: readonly GameComponent[],
   next: readonly GameComponent[], nextId: () => string): readonly GameComponent[] {
   const existing = new Map(current.map(component => [componentRole(component), component]))
   const oldSource = new Map(previous.map(component => [componentRole(component), component]))
@@ -60,7 +60,7 @@ function reconcileMemberComponents(current: readonly GameComponent[], previous: 
 }
 
 /** Keep individually changed parent-local transform fields in their own scope. */
-function reconcileMemberPose(current: GameTransform2D, previous: GameTransform2D, next: GameTransform2D): GameTransform2D {
+export function reconcileMemberPose(current: GameTransform2D, previous: GameTransform2D, next: GameTransform2D): GameTransform2D {
   const result = { ...next }
   for (const field of GAME_TRANSFORM_FIELD_IDS) if (current[field] !== previous[field]) result[field] = current[field]
   return result

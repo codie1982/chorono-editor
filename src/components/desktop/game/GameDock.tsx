@@ -102,6 +102,12 @@ export function useGameDock(enabled: boolean, locked = false, hasLevel = false) 
     if (id === libraryTab.id) layout.applyLayoutPreset(showLibraryAtBottom(layout.layout))
     else layout.dispatchRestorePanel(id)
   }
+  /** Show a newly created source card in its current Library owner. */
+  const revealLibrary = () => {
+    const detached = windows.openWindows.find(entry => entry.id === libraryTab.id)
+    if (detached) detached.child.focus()
+    else restorePanel(libraryTab.id)
+  }
   /** Bring the owning Inspector forward wherever its current panel is open. */
   const revealInspector = () => {
     const detached = windows.openWindows.find(entry => entry.id === inspectorId)
@@ -123,7 +129,7 @@ export function useGameDock(enabled: boolean, locked = false, hasLevel = false) 
     { kind: 'action', label: 'Game Settings…', disabled: locked || !hasLevel, onSelect: () => requestCreate.current?.('settings') },
   ] }]
   return {
-    layout, windows, locked, requestCreate, createSections, gameSections, restorePanel, revealInspector, inspectorRequest,
+    layout, windows, locked, requestCreate, createSections, gameSections, restorePanel, revealInspector, revealLibrary, inspectorRequest,
     inspectionMemory, libraryViewMemory,
     windowSections: !hasLevel ? [] : locked ? windowSections.map(section => ({
       ...section, items: section.items.map(item => ({ ...item, disabled: true })),

@@ -6,7 +6,8 @@ import { assertGameSetupFlowIdentity, assertGameSetupFlowLink, expandGameSetupFl
 import { canonicalJson } from '@/lib/hash/CanonicalRecordHash'
 import { isGameLevelProfile } from './levelProfile'
 import { assertGameSideScrollerPhysics } from './physics2d'
-import type { EntityDefinition, GameAssemblyV1, GameCamera2DFollow, GameComponent, GameManipulationPivot2D, GameProjectSourceV1, GameTransform2D, Level } from './types'
+import type { EntityDefinition, GameAssemblyV1, GameCamera2DFollow, GameComponent, GameManipulationPivot2D, GameProjectSourceV1, GameTransform2D, Level, SceneEntity } from './types'
+import { GAME_PREFAB_MEMBER_LIMIT, type GamePrefab, type GamePrefabOwnedId } from './prefab/types'
 import { isGameComponentFieldOverride, isGameVariantPatch } from './presentation/variantFields'
 import { assertGameEntryFlow } from './setup/gameEntryFlow'
 import { assertGameSettings } from './setup/gameSettings'
@@ -161,6 +162,131 @@ function assertGameAssemblyInstances(level: Level, definitions: ReadonlyMap<stri
   }
 }
 
+/** Validate editable graph records shared by a Game and its Prefabs. */
+function assertGameGraphSources(graphs: GameProjectSourceV1['behaviorGraphs']): void {
+  if (graphs !== undefined) {
+    unique(graphs, 256, 'Game behavior graph')
+    for (const graph of graphs) {
+      if ((graph.version !== 1 && graph.version !== 2) || !name(graph.name) || !graph.entries || typeof graph.entries !== 'object' || Array.isArray(graph.entries)) {
+        throw new Error(`Invalid Game behavior graph ${graph.id}.`)
+      }
+      unique(graph.nodes, 128, 'Game behavior node')
+      if (graph.version === 2) {
+        unique(graph.dataNodes, 128, 'Game behavior data node')
+        if (graph.dataNodes.length + graph.nodes.length > 128 || !Array.isArray(graph.dataLinks) || graph.dataLinks.length > 384
+          || graph.dataLinks.some(link => !link || !id(link.from?.nodeId) || !id(link.from?.pinId) || !id(link.to?.nodeId) || !id(link.to?.pinId))) {
+          throw new Error(`Invalid data link or node budget in Game behavior graph ${graph.id}.`)
+        }
+      }
+    }
+  }
+}
+
+/** Validate ownership and operands shared by Level and Prefab behavior bindings. */
+function assertGameBehaviorBindings(bindings: Level['behaviors']): void {
+  if (bindings !== undefined) {
+    if (!Array.isArray(bindings) || bindings.length > 512) throw new Error('Invalid Game behavior bindings.')
+    const owners = new Set<string>()
+    for (const binding of bindings) {
+      if (!binding || !id(binding.entityId) || !id(binding.graphId) || owners.has(binding.entityId)
+        || (binding.switchId !== undefined && !id(binding.switchId)) || (binding.exitId !== undefined && !id(binding.exitId))) {
+        throw new Error('Invalid or duplicate Game behavior binding.')
+      }
+      owners.add(binding.entityId)
+      if (binding.parameterBindings !== undefined) {
+        unique(binding.parameterBindings, 64, 'behavior parameter alias')
+        if (!binding.parameterBindings.every((item: { parameterId: unknown }) => id(item.parameterId))) {
+          throw new Error('Invalid behavior parameter target.')
+        }
+      }
+      if (binding.parameterActorRemaps !== undefined) {
+        unique(binding.parameterActorRemaps, 128, 'behavior Actor literal remap')
+        if (!binding.parameterActorRemaps.every((item: { actorId: unknown }) => id(item.actorId))) {
+          throw new Error('Invalid behavior Actor literal target.')
+        }
+      }
+    }
+  }
+}
+
+/** Validate an Actor's component and instance-field source before resolving links. */
+function assertGameActorSource(entity: SceneEntity): void {
+  if (!name(entity.name) || !isGameTransform2D(entity.transform) || (entity.definitionId !== undefined && !id(entity.definitionId))) throw new Error(`Invalid entity ${entity.id}.`)
+  if (entity.manipulationPivot2d !== undefined && !isGameManipulationPivot2D(entity.manipulationPivot2d)) {
+    throw new Error(`Invalid manipulation pivot on ${entity.name} (${entity.id}).`)
+  }
+  assertComponents(entity.components)
+  if (entity.parameterInputs !== undefined) assertGameParameterInputs(entity.parameterInputs)
+  const overrides = entity.componentFieldOverrides
+  if (overrides !== undefined && (!Array.isArray(overrides)
+    || !overrides.every(isGameComponentFieldOverride)
+    || new Set(overrides.map(patch => patch.field)).size !== overrides.length)) {
+    throw new Error(`Invalid component field overrides on ${entity.id}.`)
+  }
+}
+
+/** Validate template records with the same shape as their materialized Actors. */
+function assertGamePrefabs(prefabs: GameProjectSourceV1['prefabs']): void {
+  if (prefabs === undefined) return
+  unique(prefabs, 128, 'Prefab')
+  for (const prefab of prefabs) {
+    if (prefab.version !== 1 || !name(prefab.name) || !Number.isSafeInteger(prefab.revision) || prefab.revision < 1
+      || !id(prefab.sourceLevelId) || !id(prefab.sourceRootId)) throw new Error(`Invalid Prefab ${prefab.id}.`)
+    unique(prefab.members, GAME_PREFAB_MEMBER_LIMIT, 'Prefab member')
+    assertParentForest(prefab.members)
+    const roots = prefab.members.filter(member => member.parentId === undefined)
+    if (roots.length !== 1 || roots[0].id !== prefab.rootId) throw new Error(`Invalid Prefab root in ${prefab.name}.`)
+    const members = new Set(prefab.members.map(member => member.id))
+    for (const member of prefab.members) {
+      if (member.prefabMember !== undefined) throw new Error(`Nested Prefab link in ${prefab.name}.`)
+      if (member.assemblyMember !== undefined && (!members.has(member.assemblyMember?.rootId) || !id(member.assemblyMember?.memberId))) {
+        throw new Error(`Invalid Prefab Assembly link on ${member.name}.`)
+      }
+      assertGameActorSource(member)
+    }
+    assertGameBehaviorBindings(prefab.behaviors)
+    if (!Array.isArray(prefab.behaviors) || prefab.behaviors.some(binding => !members.has(binding.entityId))) {
+      throw new Error(`Invalid Prefab behavior owner in ${prefab.name}.`)
+    }
+    unique(prefab.exits, 256, 'Prefab exit')
+    if (prefab.exits.some(exit => !members.has(exit.entityId) || !id(exit.levelId) || !id(exit.spawnId))) throw new Error(`Invalid Prefab exit in ${prefab.name}.`)
+    assertGameGraphSources(prefab.graphs)
+    if (!Array.isArray(prefab.graphs)) throw new Error(`Invalid Prefab graphs in ${prefab.name}.`)
+  }
+}
+
+/** Check links by source and scene identities. A user can edit or remove a
+ * placed member before publishing an updated hierarchy. */
+function assertPrefabLinks(level: Level, prefabs: ReadonlyMap<string, GamePrefab>): void {
+  const roots = new Map(level.entities.filter(actor => actor.id === actor.prefabMember?.rootId).map(actor => [actor.id, actor.prefabMember!]))
+  const used = new Set<string>()
+  for (const actor of level.entities) {
+    if (actor.prefabMember === undefined) continue
+    const link = actor.prefabMember
+    const root = link && roots.get(link.rootId), prefab = link && prefabs.get(link.prefabId)
+    const key = `${link?.rootId}/${link?.memberId}`
+    if (!root || !prefab || root.prefabId !== link.prefabId || root.memberId !== prefab.rootId || used.has(key)
+      || !prefab.members.some(member => member.id === link.memberId)) throw new Error(`Invalid Prefab link on ${actor.name}.`)
+    if (link.graphIds !== undefined || link.exitIds !== undefined) {
+      if (link.rootId !== actor.id) throw new Error(`Prefab ownership belongs to its root on ${actor.name}.`)
+      assertPrefabOwnedIds(link.graphIds, prefab.graphs)
+      assertPrefabOwnedIds(link.exitIds, prefab.exits)
+    }
+    used.add(key)
+  }
+}
+
+/** Validate ownership correspondence without requiring the generated asset to
+ * be present. The editable record can retain links awaiting repair. */
+function assertPrefabOwnedIds(ids: readonly GamePrefabOwnedId[] | undefined, templates: readonly { id: string }[]): void {
+  if (ids === undefined) return
+  unique(ids, 256, 'Prefab-owned record')
+  const sourceIds = new Set(templates.map(item => item.id))
+  if (ids.some(item => !sourceIds.has(item.templateId)) || new Set(ids.map(item => item.templateId)).size !== ids.length) {
+    throw new Error('Invalid Prefab ownership mapping.')
+  }
+}
+
 /** Validate editable Game source without discarding extensions or broken links.
  * Play validates dependencies separately so a project with broken links can reopen. */
 export function assertGameProject(input: unknown): asserts input is GameProjectSourceV1 {
@@ -171,6 +297,7 @@ export function assertGameProject(input: unknown): asserts input is GameProjectS
   unique(source.levels, 128, 'level')
   unique(source.definitions, 512, 'entity definition')
   assertGameLibraryFolders(source.libraryFolders)
+  assertGamePrefabs(source.prefabs)
   if (source.uiScreens !== undefined) assertGameUiScreens(source.uiScreens)
   if (source.setupFlows !== undefined) {
     unique(source.setupFlows, 128, 'Setup Flow')
@@ -195,22 +322,7 @@ export function assertGameProject(input: unknown): asserts input is GameProjectS
       }
     }
   }
-  if (source.behaviorGraphs !== undefined) {
-    unique(source.behaviorGraphs, 256, 'Game behavior graph')
-    for (const graph of source.behaviorGraphs) {
-      if ((graph.version !== 1 && graph.version !== 2) || !name(graph.name) || !graph.entries || typeof graph.entries !== 'object' || Array.isArray(graph.entries)) {
-        throw new Error(`Invalid Game behavior graph ${graph.id}.`)
-      }
-      unique(graph.nodes, 128, 'Game behavior node')
-      if (graph.version === 2) {
-        unique(graph.dataNodes, 128, 'Game behavior data node')
-        if (graph.dataNodes.length + graph.nodes.length > 128 || !Array.isArray(graph.dataLinks) || graph.dataLinks.length > 384
-          || graph.dataLinks.some(link => !link || !id(link.from?.nodeId) || !id(link.from?.pinId) || !id(link.to?.nodeId) || !id(link.to?.pinId))) {
-          throw new Error(`Invalid data link or node budget in Game behavior graph ${graph.id}.`)
-        }
-      }
-    }
-  }
+  assertGameGraphSources(source.behaviorGraphs)
   for (const game of source.games) {
     if (!name(game.name) || !Array.isArray(game.levelIds) || !game.levelIds.length || game.levelIds.length > 128 || !game.levelIds.every(id)
       || new Set(game.levelIds).size !== game.levelIds.length || !game.levelIds.includes(game.entryLevelId)) throw new Error(`Invalid game definition ${game.id}.`)
@@ -236,6 +348,7 @@ export function assertGameProject(input: unknown): asserts input is GameProjectS
     } else if (definition.parameters) assertGameSetupBindings(definition.parameters, definition.assembly?.members ?? [], definition.assembly?.hinge?.memberId)
   }
   const definitions = new Map(source.definitions.map(definition => [definition.id, definition]))
+  const prefabs = new Map(source.prefabs?.map(prefab => [prefab.id, prefab]))
   for (const level of source.levels) {
     if (!name(level.name) || !size(level.width) || !size(level.height)) throw new Error(`Invalid level ${level.id}.`)
     if (level.profile !== undefined && !isGameLevelProfile(level.profile)) throw new Error(`Unsupported Game profile in level ${level.id} at profile.`)
@@ -261,45 +374,13 @@ export function assertGameProject(input: unknown): asserts input is GameProjectS
         }
       }
     }
-    if (level.behaviors !== undefined) {
-      if (!Array.isArray(level.behaviors) || level.behaviors.length > 512) throw new Error('Invalid Game behavior bindings.')
-      const owners = new Set<string>()
-      for (const binding of level.behaviors) {
-        if (!binding || !id(binding.entityId) || !id(binding.graphId) || owners.has(binding.entityId)
-          || (binding.switchId !== undefined && !id(binding.switchId)) || (binding.exitId !== undefined && !id(binding.exitId))) {
-          throw new Error('Invalid or duplicate Game behavior binding.')
-        }
-        owners.add(binding.entityId)
-        if (binding.parameterBindings !== undefined) {
-          unique(binding.parameterBindings, 64, 'behavior parameter alias')
-          if (!binding.parameterBindings.every((item: { parameterId: unknown }) => id(item.parameterId))) {
-            throw new Error('Invalid behavior parameter target.')
-          }
-        }
-        if (binding.parameterActorRemaps !== undefined) {
-          unique(binding.parameterActorRemaps, 128, 'behavior Actor literal remap')
-          if (!binding.parameterActorRemaps.every((item: { actorId: unknown }) => id(item.actorId))) {
-            throw new Error('Invalid behavior Actor literal target.')
-          }
-        }
-      }
-    }
+    assertGameBehaviorBindings(level.behaviors)
     assertParentForest(level.entities)
     for (const entity of level.entities) {
-      if (!name(entity.name) || !isGameTransform2D(entity.transform) || (entity.definitionId !== undefined && !id(entity.definitionId))) throw new Error(`Invalid entity ${entity.id}.`)
-      if (entity.manipulationPivot2d !== undefined && !isGameManipulationPivot2D(entity.manipulationPivot2d)) {
-        throw new Error(`Invalid manipulation pivot on ${entity.name} (${entity.id}).`)
-      }
-      assertComponents(entity.components)
-      if (entity.parameterInputs !== undefined) assertGameParameterInputs(entity.parameterInputs)
-      const overrides = entity.componentFieldOverrides
-      if (overrides !== undefined && (!Array.isArray(overrides)
-        || !overrides.every(isGameComponentFieldOverride)
-        || new Set(overrides.map(patch => patch.field)).size !== overrides.length)) {
-        throw new Error(`Invalid component field overrides on ${entity.id}.`)
-      }
+      assertGameActorSource(entity)
     }
     assertGameAssemblyInstances(level, definitions)
+    assertPrefabLinks(level, prefabs)
     for (const spawn of level.spawns) if (!name(spawn.name) || !finite(spawn.x) || !finite(spawn.y)) throw new Error(`Invalid spawn ${spawn.id}.`)
     for (const exit of level.exits) if (![exit.entityId, exit.levelId, exit.spawnId].every(id)) throw new Error(`Invalid exit ${exit.id}.`)
   }

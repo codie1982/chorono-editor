@@ -14,6 +14,7 @@ import { makeGameAnimationFixture } from '../runtime/__tests__/gameAnimationFixt
 import type { EntityDefinition, GameProjectSourceV1, Level } from '../types'
 import type { SceneParameter } from '../../types'
 import { acquireGameWebPackage, gameLevelClosure } from './GameWebPackage'
+import { createGamePrefab } from '../prefab'
 import { DEFAULT_GAME_SETTINGS } from '../setup/gameSettings'
 import { createGameEntryFlow, setGameEntryFlowSpawn } from '../setup/gameEntryFlow'
 import { createGameUiScreen, createGameUiScreenElement, createGameUiScreenVisualButton, putGameUiScreen } from '../ui-screen'
@@ -84,6 +85,20 @@ it('packages the sound and source marker used only by a 2D Timeline event route'
     expect(parsed.project.behaviorGraphs[0].animationEvents).toEqual([route])
     expect(parsed.visuals[0].scene.timelines[0].events).toEqual([event])
     expect(parsed.audio).toMatchObject([sound])
+  } finally { output.lease.release() }
+})
+
+it('packages materialized Prefab Actors without the editor template and links', async () => {
+  const { source, prefabId } = createGamePrefab(game, 'square', 'walker', 'Walker template')
+  const output = await acquireGameWebPackage({ ...source, libraryFolders: { [`prefab/${prefabId}`]: 'game/prefabs' } },
+    'square', new Map(), { fetch: fixtureFetch() })
+  try {
+    const files = unzipSync(new Uint8Array(await output.lease.value.arrayBuffer()))
+    const parsed = JSON.parse(new TextDecoder().decode(files['game.json']))
+    expect(parsed.project).not.toHaveProperty('prefabs')
+    expect(parsed.project.levels[0].entities).toEqual(square.entities)
+    expect(parsed.project.levels[0].exits).toEqual(square.exits)
+    expect(parsed.project.libraryFolders).toEqual({})
   } finally { output.lease.release() }
 })
 

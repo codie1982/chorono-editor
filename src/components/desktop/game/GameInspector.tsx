@@ -23,6 +23,7 @@ import { NameField, NumberField } from './GameInspectorInputs'
 import { GameLevelDetails } from './GameLevelDetails'
 import { GameMultiActorInspector } from './GameMultiActorInspector'
 import { GameParticleEmitterFields } from './GameParticleEmitterFields'
+import { GamePrefabFields } from './GamePrefabFields'
 import { GameSceneModuleFields } from './GameSceneModuleFields'
 import { GameVariantFields } from './GameVariantFields'
 import type { GameVisualRenderer } from './GameViewport'
@@ -36,7 +37,8 @@ export function GameInspector({ source, level, entity, selectedEntityIds, resolv
   compositionSources, onOpenComposition, onOpenEmitterSource, onRelinkEmitter, onOpenMotionLayer, textureAssets, onOpenTexture, modelScenes, onOpenModel,
   onCreateComposition, onOpenBehavior, onOpenAnimationController, canCreateAnimationController,
   onEdit, onEditLevel, onEditEntity, onSelectCamera, onCreateCamera,
-  onSelectLevel, onComponentSelect, onDefinitionComponentSelect, onOpenDefinition, onCloseDefinition }: {
+  onSelectLevel, onComponentSelect, onDefinitionComponentSelect, onOpenDefinition, onCloseDefinition,
+  onCreatePrefab, onOpenPrefabSource }: {
   source: GameProjectSourceV1; level: Level; entity?: SceneEntity; selectedEntityIds?: readonly string[]; resolvedEntity?: SceneEntity
   definitionInspection?: GameDefinitionInspection; definitionFocus: number
   initialComponentId?: string; initialComponentRole?: string; focusActorComponent: boolean
@@ -67,6 +69,8 @@ export function GameInspector({ source, level, entity, selectedEntityIds, resolv
   onDefinitionComponentSelect(id: string): void
   onOpenDefinition(id: string, componentId?: string): void
   onCloseDefinition(): void
+  onCreatePrefab?(): void
+  onOpenPrefabSource?(id: string): boolean
 }) {
   if (definitionInspection) return <GameDefinitionInspector key={definitionInspection.id} source={source} inspection={definitionInspection}
     focusRequest={definitionFocus} hasActor={!!entity} disabled={disabled} compositions={compositions}
@@ -194,6 +198,8 @@ export function GameInspector({ source, level, entity, selectedEntityIds, resolv
       </fieldset>}
       <GameDefinitionFields source={source} level={level} entity={entity} disabled={disabled} onEdit={onEdit}
         onOpenDefinition={onOpenDefinition} />
+      <GamePrefabFields source={source} level={level} entity={entity} disabled={disabled} onEdit={onEdit}
+        onCreatePrefab={onCreatePrefab} onOpenPrefabSource={onOpenPrefabSource} />
       <GameActorParameters source={source} level={level} actor={entity} disabled={disabled} onEdit={onEdit} />
       <fieldset className={styles.fields}>
         <legend>Collision</legend>

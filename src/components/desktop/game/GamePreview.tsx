@@ -51,7 +51,7 @@ interface SavedGameEntry {
 export function GamePreview({ level, levels, prepare, savedEntry, behaviorEngineReady, behaviorEngineError, debug, onInspectBreakpoint, onInspectBehaviorFailure,
   playFlowRequested, onPlayFlowHandled, actorSelection, cameraSelected, spawnSelectedId, compositions,
   renderVisual, issues, display, editorView, onEditorView, onSelect, onSelectCamera, onSelectSpawn, onSelectRole,
-  onPlaceVisual, onPlaceSprite, onPlaceModel, modelSources, onPlaceDefinition, onDiagnostics, onActiveChange, onExport,
+  onPlaceVisual, onPlaceSprite, onPlaceModel, modelSources, onPlaceDefinition, onPlacePrefab, onDiagnostics, onActiveChange, onExport,
   placement, transform, sceneAuthoring, profilePreview, hud, hudScreen, pauseScreen, hudSources, uiDefinitions, mainMenuScreen, loadingScreen, resultScreen, mainMenuIssue, emitterSources }: {
   level: Level; levels: readonly Level[]; prepare: GamePreviewFactory; savedEntry?: SavedGameEntry
   behaviorEngineReady: boolean; behaviorEngineError?: string
@@ -72,6 +72,7 @@ export function GamePreview({ level, levels, prepare, savedEntry, behaviorEngine
   onSelectSpawn?: ComponentProps<typeof GameViewport>['onSelectSpawn']
   onSelectRole?: ComponentProps<typeof GameViewport>['onSelectRole']
   onPlaceDefinition?(id: string, placement: GamePlacement): void; onDiagnostics?(lines: readonly string[]): void
+  onPlacePrefab?: ComponentProps<typeof GameViewport>['onPlacePrefab']
   placement?: ComponentProps<typeof GameViewport>['placement']
   transform?: ComponentProps<typeof GameViewport>['transform']
   sceneAuthoring?: ReactNode
@@ -464,7 +465,7 @@ export function GamePreview({ level, levels, prepare, savedEntry, behaviorEngine
         timeMs={(tick - (running && tick > 0 ? 1 - (preview.frame?.alpha ?? 0) : 0)) * (1000 / GAME_STEP_HZ)} interpolate={running}
         compositions={compositions} renderVisual={renderVisual} onSelect={onSelect} onSelectCamera={onSelectCamera}
         onSelectSpawn={onSelectSpawn} onSelectRole={onSelectRole}
-        onPlaceVisual={onPlaceVisual} onPlaceSprite={onPlaceSprite} onPlaceDefinition={onPlaceDefinition}
+        onPlaceVisual={onPlaceVisual} onPlaceSprite={onPlaceSprite} onPlaceDefinition={onPlaceDefinition} onPlacePrefab={onPlacePrefab}
         placement={canNavigate ? placement : undefined} transform={canNavigate ? transform : undefined} />}
       {active && !inFlow && !preview.menuOpen && <div className={styles.inputControls}>
         {hint?.kind === 'hint' && <p className={styles.hint} role="status">{hint.text}</p>}

@@ -21,7 +21,7 @@ import type { LayerSelection } from '@/lib/selection/layerSelection'
 import { GAME_COMPOSITION_DRAG_TYPE, GAME_SPRITE_DRAG_TYPE, type GameCompositionOption, type GamePlacement } from './gameAuthoring'
 import { gameActorSelectionModifiers, type GameActorSelectionModifiers } from './gameInspection'
 import { GameEmitterGizmos } from './GameEmitterGizmos'
-import { GAME_DEFINITION_DRAG_TYPE } from './gameLibraryCatalog'
+import { GAME_DEFINITION_DRAG_TYPE, GAME_PREFAB_DRAG_TYPE } from './gameLibraryCatalog'
 import { GameTransformGizmo, type GameTransformOverlay } from './GameTransformGizmo'
 import { GameHudOverlay } from './GameHudOverlay'
 import { GameUiScreenOverlay } from './GameUiScreenOverlay'
@@ -152,7 +152,7 @@ function cssMatrix(matrix: Matrix2D): string { return `matrix(${matrix.toArray()
 export function GameViewport({ level, frame, timeMs, interpolate, showDebug, showGrid, showCameraFrame, showEmitterGizmos, emitterSources, view, realtimeEdit,
   showActorGizmos, showCameraGizmos, showLightGizmos, actorSelection, cameraSelected, spawnSelectedId,
   compositions, renderVisual, display, device, projection, profile, camera, onCamera, onPresented,
-  onSelect, onSelectCamera, onSelectSpawn, onSelectRole, onPlaceVisual, onPlaceSprite, onPlaceDefinition, placement, transform, hud, hudScreen, hudSources,
+  onSelect, onSelectCamera, onSelectSpawn, onSelectRole, onPlaceVisual, onPlaceSprite, onPlaceDefinition, onPlacePrefab, placement, transform, hud, hudScreen, hudSources,
   pauseScreen, flowScreen, uiDefinitions, uiActions }: {
   level: Level; frame?: GameFrame; timeMs: number; interpolate: boolean; showDebug: boolean; actorSelection: LayerSelection
   showGrid: boolean; showCameraFrame: boolean; view: 'scene' | 'preview'; realtimeEdit: boolean; cameraSelected: boolean
@@ -166,6 +166,7 @@ export function GameViewport({ level, frame, timeMs, interpolate, showDebug, sho
   onSelectSpawn?(id: string): void
   onSelectRole?(id: string, role: 'light2d' | 'boxCollider2d' | 'trigger2d'): void
   onPlaceDefinition?(id: string, placement: GamePlacement): void
+  onPlacePrefab?(id: string, placement: GamePlacement): void
   onPlaceSprite?(id: string, placement: GamePlacement): void
   placement?: Pick<GamePlacementPlan, 'entities' | 'mirrorLine'>
   transform?: GameTransformOverlay
@@ -329,6 +330,7 @@ export function GameViewport({ level, frame, timeMs, interpolate, showDebug, sho
         const types = event.dataTransfer.types
         if (!canEdit || !types.some(type => type === GAME_COMPOSITION_DRAG_TYPE || type === 'text/plain'
           || (onPlaceSprite && type === GAME_SPRITE_DRAG_TYPE)
+          || (onPlacePrefab && type === GAME_PREFAB_DRAG_TYPE)
           || (onPlaceDefinition && type === GAME_DEFINITION_DRAG_TYPE))) return
         event.preventDefault()
         const bounds = event.currentTarget.getBoundingClientRect()
@@ -353,6 +355,12 @@ export function GameViewport({ level, frame, timeMs, interpolate, showDebug, sho
         if (definitionId && onPlaceDefinition) {
           event.preventDefault()
           onPlaceDefinition(definitionId, position)
+          return
+        }
+        const prefabId = event.dataTransfer.getData(GAME_PREFAB_DRAG_TYPE)
+        if (prefabId && onPlacePrefab) {
+          event.preventDefault()
+          onPlacePrefab(prefabId, position)
           return
         }
         const id = event.dataTransfer.getData(GAME_COMPOSITION_DRAG_TYPE) || event.dataTransfer.getData('text/plain')

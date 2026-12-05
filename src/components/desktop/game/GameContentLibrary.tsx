@@ -23,7 +23,7 @@ import { canPlaceGameSprite } from '@/lib/game/sprite/gameSpriteSource'
 import type { OpenGameBehaviorDocument } from './GameBehaviorDocument'
 import { GameRelinkSourceDialog } from './GameRelinkSourceDialog'
 import {
-  filterGameLibrary, GAME_BEHAVIOR_DEFAULT_FOLDER, GAME_DEFINITION_DRAG_TYPE, GAME_LIBRARY_ASSET_TYPES, GAME_LIBRARY_KIND,
+  filterGameLibrary, GAME_BEHAVIOR_DEFAULT_FOLDER, GAME_DEFINITION_DRAG_TYPE, GAME_PREFAB_DRAG_TYPE, GAME_LIBRARY_ASSET_TYPES, GAME_LIBRARY_KIND,
   gameLibraryBreadcrumbs, makeGameLibraryCatalog, type GameLibraryFilterType, type GameLibraryItem,
 } from './gameLibraryCatalog'
 import { GameLibraryCards, GameLibrarySettings, GameLibrarySources, libraryIcon, libraryViewDefaults } from './GameLibraryViews'
@@ -63,6 +63,7 @@ interface GameContentLibraryProps {
   locked: boolean
   onCreateLevel(name: string, folder?: string): string | undefined
   onCreateDefinition?(name: string, folder?: string): { id: string } | { error: string }
+  onCreatePrefab?(folder?: string): void
   onEdit?: GameSourceEdit
   onOpenBehavior: OpenGameBehaviorDocument
   openedBehaviorId?: string
@@ -70,14 +71,17 @@ interface GameContentLibraryProps {
   onOpenAnimationSource?(compositionId: string, machineId: string): void
   onCreateAnimationController?(opener: HTMLButtonElement, compositionId?: string): void
   revealedSourceId?: string
+  onSourceRevealed?(id: string): void
   onCreateUiScreen?(opener: HTMLButtonElement, folder?: string): void
   onOpenUiScreen?(id: string, opener: HTMLButtonElement): void
   onOpenLevel(id: string): void
   onOpenDefinition?(id: string, opener?: HTMLButtonElement): void
+  onOpenPrefabSource?(id: string): boolean
   onPlaceComposition(composition: GameCompositionOption): void
   onPlaceSprite?(id: string): void
   onPlaceModel?(link: GameModelLink): void
   onPlaceDefinition?(id: string): void
+  onPlacePrefab?(id: string): void
 }
 
 type Navigation = { entries: string[]; index: number }
@@ -109,9 +113,9 @@ function storedFavorites(key: string): string[] {
 /** Browse Game and shared project records without importing source state into
  * the navigator. Native commands target the currently selected folder path. */
 export function GameContentLibrary({ documentId, viewMemory, panelRef: libraryRoot, source, host, locked, compositions, animationSources,
-  onCreateLevel, onCreateDefinition, onEdit, onOpenBehavior, openedBehaviorId, onOpenAnimationController, onOpenAnimationSource,
-  onCreateAnimationController, revealedSourceId, onCreateUiScreen, onOpenUiScreen,
-  onOpenLevel, onOpenDefinition, onPlaceComposition, onPlaceSprite, onPlaceModel, onPlaceDefinition }: GameContentLibraryProps) {
+  onCreateLevel, onCreateDefinition, onCreatePrefab, onEdit, onOpenBehavior, openedBehaviorId, onOpenAnimationController, onOpenAnimationSource,
+  onCreateAnimationController, revealedSourceId, onSourceRevealed, onCreateUiScreen, onOpenUiScreen,
+  onOpenLevel, onOpenDefinition, onOpenPrefabSource, onPlaceComposition, onPlaceSprite, onPlaceModel, onPlaceDefinition, onPlacePrefab }: GameContentLibraryProps) {
   const scene = host?.scene ?? emptyScene
   const project = host?.project
   const tree = project?.tree ?? emptyTree
@@ -194,6 +198,7 @@ export function GameContentLibrary({ documentId, viewMemory, panelRef: libraryRo
   const placement = selected?.kind === 'composition' ? compositions.find(option => option.id === selected.sourceId) : undefined
   const compositionGameFolder = placement ? source?.libraryFolders?.[`composition/${placement.id}`] : undefined
   const selectedMotionLayer = selected?.kind === 'motion-layer' ? selected : undefined
+  const placeAsset = selected?.kind === 'prefab' ? onPlacePrefab : selected?.kind === 'definition' ? onPlaceDefinition : undefined
   const inspect = host?.onInspect
   const createdFolder = createdId ? source?.libraryFolders?.[createdId] : undefined
   const created = createdId && ((createdFolder && catalog.contents.get(createdFolder)?.find(item => item.id === createdId))
@@ -238,7 +243,7 @@ export function GameContentLibrary({ documentId, viewMemory, panelRef: libraryRo
     if (!created || sourceRequest) return
     const card = items.find(item => item.id === created.id)
     if (!card) {
-      if (created.kind === 'asset' || created.kind === 'composition') {
+      if (created.kind === 'asset' || created.kind === 'composition' || created.kind === 'prefab') {
         setQuery('')
         setType('all')
         showFolder(created.folder)
@@ -263,7 +268,9 @@ export function GameContentLibrary({ documentId, viewMemory, panelRef: libraryRo
     if (type !== revealedType) setType(revealedType)
     if (query && !filterGameLibrary(catalog, item.folder, { ...settings, query, type: revealedType }).some(card => card.id === item.id)) setQuery('')
     showFolder(item.folder, undefined, item)
-  }, [byId, catalog, query, revealedSourceId, settings, showFolder, type])
+    if (item.kind === 'prefab') setCreatedId(item.id)
+    onSourceRevealed?.(item.id)
+  }, [byId, catalog, onSourceRevealed, query, revealedSourceId, settings, showFolder, type])
 
   /** Move through the valid part of the browser history after a folder change. */
   const priorLocation = (offset: -1 | 1) => {
@@ -288,6 +295,9 @@ export function GameContentLibrary({ documentId, viewMemory, panelRef: libraryRo
     if (item.kind === 'level' && item.sourceId) onOpenLevel(item.sourceId)
     if (item.kind === 'ui-screen' && item.sourceId) onOpenUiScreen?.(item.sourceId, opener)
     if (item.kind === 'definition' && item.sourceId) onOpenDefinition?.(item.sourceId, opener)
+    if (item.kind === 'prefab' && item.sourceId && onOpenPrefabSource?.(item.sourceId) === false) {
+      setMotionIssue('Place this prefab in a level to edit its source.')
+    }
     if (item.kind === 'composition' && item.sourceId) host?.onOpenComposition(item.sourceId)
     if (item.kind === 'motion-layer' && item.compositionId && item.sourceId) host?.onOpenMotionLayer?.(item.compositionId, item.sourceId)
     if (item.kind === 'model-part' && item.model) host?.onEditGameModel?.(item.model)
@@ -296,6 +306,7 @@ export function GameContentLibrary({ documentId, viewMemory, panelRef: libraryRo
     if (item.file && (item.kind === 'file' || item.kind === 'asset')) host?.onOpenFile?.(item.file)
   }
   const canOpen = selected && (selected.kind === 'level' || !!(selected.kind === 'definition' && onOpenDefinition) || selected.kind === 'behavior'
+    || !!(selected.kind === 'prefab' && onOpenPrefabSource)
     || selected.kind === 'setup-flow'
     || !!(selectedAnimation && onOpenAnimationController)
     || !!(selected.kind === 'ui-screen' && onOpenUiScreen)
@@ -391,6 +402,9 @@ export function GameContentLibrary({ documentId, viewMemory, panelRef: libraryRo
     ...(onCreateDefinition ? [{ kind: 'action' as const, label: 'Object definition', disabled: !canCreateSource,
       icon: <WelcomeIcon name="box" size={15} />,
       onSelect: () => setSourceRequest({ kind: 'game-definition', folder: gameDestination }) }] : []),
+    { kind: 'action', label: 'Prefab…', disabled: !canCreateSource || !onCreatePrefab,
+      disabledReason: 'Select an Actor that does not belong to a prefab.', icon: <WelcomeIcon name="layers" size={15} />,
+      onSelect: () => onCreatePrefab?.(gameDestination) },
     ...(onEdit ? [{ kind: 'action' as const, label: 'Behavior Graph', disabled: !canCreateSource,
       icon: <WelcomeIcon name="code" size={15} />,
       onSelect: () => setSourceRequest({ kind: 'game-behavior', folder: gameDestination }) },
@@ -473,6 +487,7 @@ export function GameContentLibrary({ documentId, viewMemory, panelRef: libraryRo
         getDragType={item => locked ? undefined : item.kind === 'composition' ? GAME_COMPOSITION_DRAG_TYPE
           : item.model && onPlaceModel ? GAME_MODEL_DRAG_TYPE
           : canPlaceGameSprite(item.asset) && onPlaceSprite ? GAME_SPRITE_DRAG_TYPE
+          : item.kind === 'prefab' && onPlacePrefab ? GAME_PREFAB_DRAG_TYPE
           : item.kind === 'definition' && onPlaceDefinition ? GAME_DEFINITION_DRAG_TYPE : undefined}
         getDragValue={item => item.model ? gameModelKey(item.model) : item.sourceId}
         empty={query || type !== 'all' ? 'No matching assets.' : 'This folder is empty.'} />
@@ -513,8 +528,8 @@ export function GameContentLibrary({ documentId, viewMemory, panelRef: libraryRo
         onClick={() => host.onReimportComposition?.(placement.id)}>Reimport…</button>}
       {onEdit && selectedUse && <button type="button" className="desktop-project-button" disabled={locked}
         onClick={() => { setRepairMessage(undefined); setRelink(selectedUse) }}>Relink…</button>}
-      {selected.kind === 'definition' && onPlaceDefinition && selected.sourceId && <button type="button" className="desktop-project-button"
-        disabled={locked} onClick={() => { if (selected.sourceId) onPlaceDefinition(selected.sourceId) }}>Place in level</button>}
+      {placeAsset && selected.sourceId && <button type="button" className="desktop-project-button"
+        disabled={locked} onClick={() => { if (selected.sourceId) placeAsset(selected.sourceId) }}>Place in level</button>}
       {selected.path && project?.project && <button type="button" className="desktop-project-button" disabled={project.busy}
         onClick={() => { if (selected.path) project.reveal(selected.path) }}>Reveal in Finder</button>}
       <button type="button" className="desktop-project-button" aria-pressed={favorites.includes(selected.id)}

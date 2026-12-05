@@ -133,16 +133,22 @@ export async function acquireGameWebPackage(project: GameProjectSourceV1, target
   const sources = Array.from(visualIds).sort().map(id => ({ id, scene: compositions.get(id)! }))
   const definitions = project.definitions.filter(definition => definitionIds.has(definition.id))
   const setupFlowIds = new Set(definitions.flatMap(definition => definition.setupFlow ? [definition.setupFlow.flowId] : []))
-  const packageSource = { ...project, levels, behaviorGraphs, definitions,
+  const cookedLevels = project.prefabs?.length ? levels.map(level => ({ ...level, entities: level.entities.map(actor => {
+    const { prefabMember: _authoringLink, ...record } = actor
+    return record
+  }) })) : levels
+  const packageSource = { ...project, levels: cookedLevels, behaviorGraphs, definitions,
     games: [{ ...withoutLegacyGameEditorStartup(game), entryLevelId, ...(flow && { entryFlow: flow }), levelIds: levels.map(level => level.id) }] }
+  delete packageSource.prefabs
   if (setupFlowIds.size) packageSource.setupFlows = project.setupFlows?.filter(flow => setupFlowIds.has(flow.id))
   else delete packageSource.setupFlows
   const uiScreens = screens.filter(screen => !hudComposition || screen !== hudScreen)
   if (uiScreens.length) packageSource.uiScreens = uiScreens
   else delete packageSource.uiScreens
-  if (project.libraryFolders && (project.uiScreens?.length || project.setupFlows?.length)) {
+  if (project.libraryFolders && (project.uiScreens?.length || project.setupFlows?.length || project.prefabs?.length)) {
     packageSource.libraryFolders = Object.fromEntries(Object.entries(project.libraryFolders)
-      .filter(([key]) => !key.startsWith('ui-screen/') && (!key.startsWith('setup-flow/') || setupFlowIds.has(key.slice('setup-flow/'.length)))))
+      .filter(([key]) => !key.startsWith('ui-screen/') && !key.startsWith('prefab/')
+        && (!key.startsWith('setup-flow/') || setupFlowIds.has(key.slice('setup-flow/'.length)))))
   }
   const lease = await assetSourcePool.withAssets([...sources.flatMap(value => value.scene.assets), ...audio], () =>
     editorOutputResources.run(async (scope, active) => {
