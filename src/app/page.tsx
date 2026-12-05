@@ -234,16 +234,19 @@ import { defaultModelRenderSettings } from '@/lib/model3d/renderSettings/modelRe
 import type { ProjectOpenTarget } from '@/components/desktop/desktopProjects'
 import { DesktopProjectCenter } from '@/components/desktop/DesktopProjectCenter'
 import { ProjectTree, type ProjectSceneTreeActions } from '@/components/desktop/ProjectTree'
-import { activateProject2DScene, project2DPlayhead } from '@/lib/editor/session/Project2DWorkspace'
+import { activateProject2DScene, project2DPlayhead, type Project2DSceneSettings } from '@/lib/editor/session/Project2DWorkspace'
 import { useProject2DScenes } from '@/components/desktop/useProject2DScenes'
 import { ProjectSceneNameDialog } from '@/components/desktop/ProjectSceneNameDialog'
 import { LayerMediaDeletionDialog } from '@/components/desktop/LayerMediaDeletionDialog'
 import { validateProjectModelName, type ProjectModelAssetGroup } from '@/lib/model3d/source/projectModelScenes'
-import { makeDuplicateProjectModelCmd, makeRemoveProjectModelCmd, makeRenameProjectModelCmd, makeProjectModelAssetCmd } from '@/lib/editor/commands-project-model'
+import { makeDuplicateProjectModelCmd, makeRemoveProjectModelCmd, makeRenameProjectModelCmd, makeProjectModelAssetCmd,
+  type ProjectModelFrame } from '@/lib/editor/commands-project-model'
 import { useDesktopProjects } from '@/components/desktop/useDesktopProjects'
 import { DesktopHelperDocs } from '@/components/desktop/DesktopHelperDocs'
 import { DockPanelWindowPortals, dockedPanelLayout, dockWindowSections, useDockPanelWindows } from '@/components/desktop/DockPanelWindows'
 import { DesktopViewportWorkspace } from '@/components/desktop/DesktopViewportWorkspace'
+import { DesktopSceneCreation } from '@/components/desktop/DesktopSceneCreation'
+import { applicationBuildInfo } from '@/lib/version/applicationBuildInfo'
 import { DesktopGameWorkspace } from '@/components/desktop/DesktopGameWorkspace'
 import { desktopCreateSections, editorMenuAction } from '@/components/desktop/DesktopMenuBar'
 import { desktopRender } from '@/components/desktop/desktopRender'
@@ -300,6 +303,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   const [showModelProjectTree, setShowModelProjectTree] = useState(true)
   const [sceneNameDialog, setSceneNameDialog] = useState<{ id?: string; name: string; document: AbortSignal }>()
   const [saveProjectCopy, setSaveProjectCopy] = useState(false)
+  const [startProjectCreation, setStartProjectCreation] = useState(false)
   const desktopModeRef = useRef<DesktopMode>('2d')
   const previews = useViewportPreviews()
 
@@ -313,7 +317,9 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   const activeLinkedTexture = linkedTexture && linkedTexture.detailId === detailId ? linkedTexture.editor : undefined
   const desktopMode: DesktopMode = activeLinkedTexture ? 'texture' : selectedDesktopMode
   const editing2d = desktopMode === '2d'
-  const graphicsOpen = editing2d && !showViewportGallery
+  const welcome = useWelcomeScreen(session.restored, desktop)
+  const desktopHome = desktop && (!welcome.isReady || welcome.isOpen)
+  const graphicsOpen = editing2d && !showViewportGallery && !desktopHome
   /** Route the captured texture draft through Texture Edit while its source
    * session stays mounted. Ignore a returning painter from a retired detail. */
   const changeLinkedTexture = useCallback((imageEditor?: ReactElement) => {
@@ -353,7 +359,6 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
     scene, canUndo, canRedo, dispatchCommand, resetScene, undo, redo,
     layerMetaById, getSiblingsInArray,
   } = editor
-  const welcome = useWelcomeScreen(session.restored, desktop)
   const releaseNotes = useReleaseNotes(welcome.isReady, welcome.isOpen)
 
   // ── File versioning (browser-based scene persistence) ────────────────────
@@ -881,11 +886,13 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
 
   /** Reuse the document-scoped model importer. A completed model can only
    * open a draft while its document and 3D workspace are still active. */
-  const openDesktopModel = async (file: File, sceneName?: string) => {
+  const openDesktopModel = async (file: File, sceneName?: string, frame?: ProjectModelFrame) => {
     const documentSignal = editor.getDocumentSignal()
-    const imported = await importProjectModel(file, sceneName)
+    const imported = await importProjectModel(file, sceneName, frame)
     const model = imported?.layers.find(layer => layer.type === 'model3d')
-    if (model && !documentSignal.aborted && desktopModeRef.current === '3d') openItemDetail(model.id)
+    if (!model || documentSignal.aborted) return false
+    if (desktopModeRef.current === '3d') openItemDetail(model.id)
+    return true
   }
 
   /** Sample the outgoing scene before switching modes, replacing its history
@@ -909,6 +916,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   const changeDesktopWorkspace = (entry: DesktopWorkspaceEntry, captureOutgoing = true, closedTextureDraft = false) => {
     if (detail.session || textureEditing && !closedTextureDraft || editor.isTransactionActive()) return
     if (entry === 'home') { showProjectCenter(); return }
+    if (welcome.isOpen) welcome.close()
     const mode = entry === 'graphics' ? '2d' : entry
     if (desktopModeRef.current === mode) return
     if (captureOutgoing) captureGraphics()
@@ -1690,6 +1698,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
       adoptProjectScene(createWelcomeProject({ name: 'Untitled Project', presetId: 'youtube', frameRate: 30 }))
       setShowViewportGallery(true)
       setSaveProjectCopy(false)
+      setStartProjectCreation(false)
       welcome.open()
     },
     canSwitch: () => !detail.session && !textureEditing && !editor.isTransactionActive(),
@@ -1700,13 +1709,24 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
       dock.dispatchRestorePanel('projectTree', 'sceneExplorer')
       setShowProjectDrawer(false)
       setSaveProjectCopy(false)
+      setStartProjectCreation(false)
       welcome.close()
       if (target?.kind === '3d' && target.sceneId) openItemDetail(target.sceneId)
     },
   })
 
   /** Project folder actions stay separate from exporting a portable loose file. */
-  const showProjectCenter = (copy = false) => { captureGraphics(); setSaveProjectCopy(copy); welcome.open() }
+  const showProjectCenter = (copy = false, create = false) => {
+    if (detail.session || textureEditing || editor.isTransactionActive()) return
+    captureGraphics()
+    handlePause()
+    runtime.stopSegment()
+    setFullscreenCanvas(false)
+    setShowProjectDrawer(false)
+    setSaveProjectCopy(copy)
+    setStartProjectCreation(create || copy)
+    welcome.open()
+  }
 
   /** Park the viewport at its current frame while browsing the saved scenes. */
   const showGraphicsGallery = () => {
@@ -1985,7 +2005,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
     onCopySceneJson: copySceneJson,
     onShowShortcuts: () => setShowHelp(true),
     onShowReleaseNotes: releaseNotes.open,
-    onShowWelcome: welcome.open,
+    onShowWelcome: desktop ? () => showProjectCenter() : welcome.open,
     onShowResources: () => dock.dispatchRestorePanel('resourceMonitor'),
     onResetLayout: dock.resetLayout,
     panelRegistry,
@@ -2020,6 +2040,22 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
     selectLayer(null)
     setSelectedTl(project2DPlayhead(next).timelineId)
   })
+  /** Top-level modes enter their document pickers. Internal scene and linked
+   * document commands can still open the destination editor directly. */
+  const openDesktopEntry = (entry: DesktopWorkspaceEntry) => {
+    if (detail.session || textureEditing || editor.isTransactionActive() || importActiveCount > 0 || projects.busy) return
+    scenes2D.closeDialog()
+    setSceneNameDialog(undefined)
+    changeDesktopWorkspace(entry)
+    if (entry === 'graphics') showGraphicsGallery()
+  }
+  /** Enter the 2D setup surface from any project tree or menu ingress. */
+  const createDesktop2D = () => {
+    if (projectSceneCommandsBlocked || !scenes2D.canCreate || editor.isTransactionActive()) return
+    changeDesktopWorkspace('graphics')
+    showGraphicsGallery()
+    scenes2D.create()
+  }
   /** Route stable project scene IDs into Modeling without replacing the active
    * document. A live model draft must finish before another scene can open. */
   const openDesktopProjectScene = (id: string) => {
@@ -2029,14 +2065,14 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
     openItemDetail(id)
   }
 
-  /** Open a name form scoped to the current document. New scenes allow the
-   * suggested name to be replaced before any asset is imported. */
+  /** Open 3D setup in the selected project before importing its empty scene. */
   const createDesktopModel = () => {
     if (projectSceneCommandsBlocked || editor.isTransactionActive()) return
     const models = editor.getCommittedScene().projectModelScenes ?? []
     let number = models.length + 1
     const names = new Set(models.map(model => model.name.normalize('NFC').trim().toLowerCase()))
     while (names.has(`3d scene ${number}`)) number++
+    changeDesktopWorkspace('3d')
     setSceneNameDialog({ name: `3D Scene ${number}`, document: editor.getDocumentSignal() })
   }
   const renameDesktopModel = (id: string) => {
@@ -2063,13 +2099,16 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
     if (!sceneNameDialog || sceneNameDialog.document.aborted || projectSceneCommandsBlocked || editor.isTransactionActive())
       return 'Finish the current project operation before editing a scene name.'
     try {
-      const name = validateProjectModelName(editor.getCommittedScene(), value, sceneNameDialog.id)
-      if (sceneNameDialog.id) dispatchCommand(makeRenameProjectModelCmd(sceneNameDialog.id, name))
-      else {
-        changeDesktopWorkspace('3d')
-        void openDesktopModel(createEmptyModelFile(), name)
-      }
+      if (sceneNameDialog.id) dispatchCommand(makeRenameProjectModelCmd(sceneNameDialog.id, value))
     } catch (error) { return (error as Error).message }
+  }
+  /** Validate the project name, then let the existing asset import transaction
+   * publish the empty scene and its frame together. */
+  const submitDesktopModel = async (value: string, { width, height }: Project2DSceneSettings) => {
+    if (!sceneNameDialog || sceneNameDialog.document.aborted || projectSceneCommandsBlocked || editor.isTransactionActive())
+      return 'Finish the current project operation before creating a scene.'
+    const name = validateProjectModelName(editor.getCommittedScene(), value)
+    if (!await openDesktopModel(createEmptyModelFile(), name, { width, height })) return 'Could not create the 3D scene. Try again.'
   }
   /** Reserve a folder and document for the file picker lifetime. Imports add
    * portable assets to the organizer through the ordinary source pipeline. */
@@ -2124,7 +2163,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
 
   /** Reuse the Project organizer in the dock, Modeling hub and draft drawer. */
   const renderDesktopProjectTree = (onClose?: () => void) => <ProjectTree key={sessionIdentity.id} projects={projects}
-    scene={editor.committedScene} sceneActions={sceneActions} scenes2D={scenes2D} onImport={graphicsOpen && !detail.session ? importAnyFile : undefined}
+    scene={editor.committedScene} sceneActions={sceneActions} scenes2D={{ ...scenes2D, create: createDesktop2D }} onImport={graphicsOpen && !detail.session ? importAnyFile : undefined}
     onPlaceMedia={graphicsOpen && !detail.session ? placeProjectMedia : undefined} onEditTexture={openProjectTexture} onHome={() => showProjectCenter()} onClose={onClose} active3D={detail.session?.projectModel ? detail.session.layer.id : undefined} />
   const importDesktopModel = () => openDocumentFilePicker({ accept: '.glb,.gltf', getDocumentSignal: editor.getDocumentSignal,
     onFiles: files => { void openDesktopModel(files[0]) } })
@@ -2149,7 +2188,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
   const graphicsGallery: ViewportGalleryProps = {
     kind: '2d', scenes: scenes2D.scenes, images: previews.images, savedPaths: viewportPreviewPaths(projects.tree, '2d'),
     projectKey: projects.project?.key, busy: projectSceneCommandsBlocked, createDisabled: !scenes2D.canCreate,
-    onOpen: scenes2D.open, onRename: scenes2D.rename, onNew: scenes2D.create,
+    onOpen: scenes2D.open, onRename: scenes2D.rename, onNew: createDesktop2D,
   }
   const modelingGallery: ViewportGalleryProps = {
     kind: '3d', scenes: (scene.projectModelScenes ?? []).map(({ id, name, model3d }) => ({
@@ -2223,6 +2262,8 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
       moveLayerInTree(sourceId, target.parentId, targetIndex + (zone === 'after' ? 1 : 0))
     },
   }
+  const sceneSetup = editing2d ? scenes2D.dialog : desktopMode === '3d' ? sceneNameDialog : undefined
+  const creatingScene = !!sceneSetup && !sceneSetup.id && !sceneSetup.document.aborted
   const showDesktopTools = desktop && !detail.session && graphicsOpen
   // ── Render ───────────────────────────────────────────────────────────────
   return (
@@ -2238,16 +2279,16 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
         {!modelTransferBusy && <button type="button" className="ml-auto" onClick={() => setModelTransferStatus('')}>Dismiss</button>}
       </div>}
 
-      {desktop && <DesktopHeader active={welcome.isOpen ? 'home' : editing2d ? 'graphics' : desktopMode}
-        name={detail.session?.layer.name ?? scene.composition.id} onChange={changeDesktopWorkspace}
+      {desktop && <DesktopHeader active={desktopHome ? 'home' : editing2d ? 'graphics' : desktopMode}
+        name={detail.session?.layer.name ?? scene.composition.id} onChange={openDesktopEntry}
         project={projects.project?.name} projectDirty={projects.dirty} onShowProject={revealProjectTree} onShowViewports={graphicsOpen && !detail.session ? showGraphicsGallery : undefined}
         status={<LocalRecoveryStatus status={recovery} sessionId={sessionIdentity.id} history={editor.committedHistory} budget={editor.historyBudget} />}
         menu={{ file: fileMenuProps, detailOpen: !!detail.session || textureEditing, modelDetail: !!detail.session?.animation && !activeLinkedTexture, compositionOpen: graphicsOpen,
-          importItems: desktopMode === '3d' && !editing2d
+          importItems: !desktopHome && !creatingScene && desktopMode === '3d'
             ? [editorMenuAction('3D Model or Scene…', () => void importDesktopScene(), projectSceneCommandsBlocked || modelTransferBusy)] : [],
           viewportLabel: editing2d ? '2D Graphics' : '3D Modeling',
-          viewportItems: editing2d ? [
-            editorMenuAction('New 2D Viewport…', scenes2D.create, projectSceneCommandsBlocked || !scenes2D.canCreate),
+          viewportItems: desktopHome || creatingScene ? [] : editing2d ? [
+            editorMenuAction('New 2D Viewport…', createDesktop2D, projectSceneCommandsBlocked || !scenes2D.canCreate),
             editorMenuAction('Viewports', showGraphicsGallery),
           ] : desktopMode === '3d' ? [
             editorMenuAction('New 3D Viewport…', createDesktopModel, projectSceneCommandsBlocked),
@@ -2255,7 +2296,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
           ] : [],
           onShowDocs: () => setShowHelperDocs(true),
           projectItems: [
-            editorMenuAction('New Project…', () => showProjectCenter(), projects.busy),
+            editorMenuAction('New Project…', () => showProjectCenter(false, true), projects.busy),
             editorMenuAction('Open Project Folder…', projects.openFolder, projects.busy),
             editorMenuAction('Save Project', saveFolderProject, projects.busy),
             editorMenuAction('Save as Folder Project…', () => showProjectCenter(true), projects.busy),
@@ -2273,7 +2314,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
               animation: () => { setFloatingPanels({}); dock.applyLayoutPreset(defaultLayout({ assetsOnLeft: true, preset: 'animation' })) },
               required: REQUIRED_DESKTOP_2D_PANELS }) : []),
           ],
-          edit: graphicsOpen || desktopMode === '3d' ? [
+          edit: !desktopHome && !creatingScene && (graphicsOpen || desktopMode === '3d') ? [
             editorMenuAction('Undo', undo, !canUndo), editorMenuAction('Redo', redo, !canRedo),
             ...(graphicsOpen && !detail.session ? [
               { ...editorMenuAction('Cut', cutSelectedLayers, !selectedLayerId), shortcut: '⌘X' },
@@ -2289,7 +2330,7 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
             ] : []),
           ] : [],
           create: graphicsOpen ? desktopCreateSections(addContextItem)
-            : desktopMode === '3d' ? [{ label: '3D scenes', items: [
+            : !desktopHome && !creatingScene && desktopMode === '3d' ? [{ label: '3D scenes', items: [
               editorMenuAction('New 3D scene', createDesktopModel, importActiveCount > 0),
               editorMenuAction('Open GLB / glTF', importDesktopModel, importActiveCount > 0),
             ] }] : [],
@@ -3124,21 +3165,34 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
             </>
           })()}
           </div>
-          {desktop && (editing2d && showViewportGallery || desktopMode === '3d') && !detail.session &&
+          {desktopHome && displayAvailable && welcome.isOpen && <div className="absolute inset-0">
+            <DesktopProjectCenter key={`${saveProjectCopy}:${startProjectCreation}`} projects={projects} copy={saveProjectCopy}
+              startInCreation={startProjectCreation} version={applicationBuildInfo.appVersion} onOpenMode={openDesktopEntry}
+              onClose={welcome.close} onImport={openSceneJson} legacyError={welcome.error}
+              initialKind={desktopMode === '3d' ? '3d' : '2d'} graphics={graphicsGallery} modeling={modelingGallery}
+              onBrowseActive={kind => openDesktopEntry(kind === '3d' ? '3d' : 'graphics')} />
+          </div>}
+          {desktop && !desktopHome && creatingScene && sceneSetup && !detail.session && <div className="absolute inset-0">
+            <DesktopSceneCreation key={editing2d ? '2d' : '3d'} kind={editing2d ? '2D' : '3D'} name={sceneSetup.name}
+              initial={{ ...scene.composition, ...(editing2d ? {} : defaultModelRenderSettings()), backgroundColor: '#ffffff' }}
+              onCreate={editing2d ? scenes2D.submitName : submitDesktopModel}
+              onClose={editing2d ? scenes2D.closeDialog : () => setSceneNameDialog(undefined)} />
+          </div>}
+          {desktop && !desktopHome && !creatingScene && (editing2d && showViewportGallery || desktopMode === '3d') && !detail.session &&
             <DesktopViewportWorkspace gallery={editing2d ? graphicsGallery : modelingGallery}
               graphicsLayout={graphicsViewportLayout} onGraphicsLayoutChange={setGraphicsViewportLayout}
               projectTree={showModelProjectTree ? renderDesktopProjectTree(() => setShowModelProjectTree(false)) : undefined}
-              onNewProject={() => showProjectCenter()}
+              onNewProject={() => showProjectCenter(false, true)}
               modelTools={editing2d ? undefined : {
                 boxedModels: scene.layers.filter(layer => layer.type === 'model3d'), importing: importActiveCount > 0,
                 onImport: importDesktopModel, onOpenBoxed: openItemDetail,
               }} />}
-          {desktopMode === 'texture' && <TextureWorkspace key={activeLinkedTexture ? `linked-texture:${detailId}` : activeTexture?.surfaceMask?.id ?? activeTexture?.layerTarget?.id ?? activeTexture?.asset?.id ?? 'texture'} editor={editor} embedded onEditingChange={setTextureEditing}
+          {desktopMode === 'texture' && !desktopHome && <TextureWorkspace key={activeLinkedTexture ? `linked-texture:${detailId}` : activeTexture?.surfaceMask?.id ?? activeTexture?.layerTarget?.id ?? activeTexture?.asset?.id ?? 'texture'} editor={editor} embedded onEditingChange={setTextureEditing}
             linkedEditor={activeLinkedTexture}
             initialAsset={activeTexture?.asset} layerTarget={activeTexture?.layerTarget} surfaceMask={activeTexture?.surfaceMask} meshTexture={activeTexture?.meshTexture} onClose={() => changeDesktopWorkspace('graphics')}
             onDocumentClose={() => activeTexture?.layerTarget ? changeDesktopWorkspace('graphics', false, true) : setTextureWorkspace(null)} />}
-          {desktopMode === 'game' && <DesktopGameWorkspace scene={editor.committedScene} assets={assetCache} />}
-          {desktop && showProjectDrawer && !activeLinkedTexture && <div className="desktop-project-drawer desktop-surface">
+          {desktopMode === 'game' && !desktopHome && <DesktopGameWorkspace scene={editor.committedScene} assets={assetCache} />}
+          {desktop && showProjectDrawer && !desktopHome && !creatingScene && !activeLinkedTexture && <div className="desktop-project-drawer desktop-surface">
             {renderDesktopProjectTree(() => setShowProjectDrawer(false))}
           </div>}
           {desktop && <DesktopHelperDocs open={showHelperDocs} onClose={() => setShowHelperDocs(false)} />}
@@ -3158,26 +3212,18 @@ function BuilderWorkspace({ session }: { session: BrowserRecoverySession }) {
       {linkedMediaDeletion && <LayerMediaDeletionDialog removable={linkedMediaDeletion.removable} retained={linkedMediaDeletion.retained}
         onCancel={cancelLinkedMediaDeletion} onConfirm={resolveLinkedMediaDeletion} />}
 
-      {desktop && scenes2D.dialog && <ProjectSceneNameDialog kind="2D"
-        initialName={scenes2D.dialog.name} rename={!!scenes2D.dialog.id} onSubmit={scenes2D.submitName}
+      {desktop && scenes2D.dialog?.id && <ProjectSceneNameDialog kind="2D"
+        initialName={scenes2D.dialog.name} rename onSubmit={scenes2D.submitName}
         onClose={scenes2D.closeDialog} />}
-      {desktop && sceneNameDialog && !sceneNameDialog.document.aborted && <ProjectSceneNameDialog
-        initialName={sceneNameDialog.name} rename={!!sceneNameDialog.id} onSubmit={submitDesktopModelName}
+      {desktop && sceneNameDialog?.id && !sceneNameDialog.document.aborted && <ProjectSceneNameDialog
+        initialName={sceneNameDialog.name} rename onSubmit={submitDesktopModelName}
         onClose={() => setSceneNameDialog(undefined)} />}
 
       {/* ── JSON Modal ─────────────────────────────────────────────── */}
-      {displayAvailable && welcome.isOpen && (desktop
-        ? <DesktopProjectCenter key={String(saveProjectCopy)} projects={projects} copy={saveProjectCopy}
-            onClose={welcome.close} onImport={openSceneJson} legacyError={welcome.error}
-            initialKind={desktopMode === '3d' ? '3d' : '2d'} graphics={graphicsGallery} modeling={modelingGallery}
-            onBrowseActive={kind => {
-              changeDesktopWorkspace(kind === '3d' ? '3d' : 'graphics')
-              if (kind === '2d') showGraphicsGallery()
-              welcome.close()
-            }} />
-        : <WelcomeScreen composition={scene.composition} layerCount={scene.layers.length}
+      {!desktop && displayAvailable && welcome.isOpen &&
+        <WelcomeScreen composition={scene.composition} layerCount={scene.layers.length}
             showOnStartup={welcome.showOnStartup} onStartupChange={welcome.changeStartup}
-            error={welcome.error} onCreate={newScene} onOpenProject={openSceneJson} onContinue={welcome.close} />)}
+            error={welcome.error} onCreate={newScene} onOpenProject={openSceneJson} onContinue={welcome.close} />}
       {desktop && projects.renameTarget && <ProjectSceneNameDialog kind="project" rename
         initialName={projects.renameTarget.name} onClose={projects.closeRename} onSubmit={projects.rename} />}
       {releaseNotes.isOpen && !welcome.isOpen && <ReleaseNotesDialog onClose={releaseNotes.close} />}

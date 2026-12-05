@@ -3,13 +3,19 @@ import type { Asset } from '../asset/types'
 import { assertProjectModelScenes, projectModelCopyName, supportsProjectModelAsset, validateProjectModelName, type ProjectModelAssetGroup, type ProjectModelScene } from '../model3d/source/projectModelScenes'
 import { makeImportAssetsCmd } from './commands-import'
 import type { EditorCommand } from './commands-keyframe'
+import { assertModelRenderSettings, defaultModelRenderSettings, type ModelRenderSettings } from '../model3d/renderSettings/modelRenderSettings'
+
+export type ProjectModelFrame = Pick<ModelRenderSettings, 'width' | 'height'>
 
 /** Adopt the universal model import's assets and editable payload together.
+ * A new scene's optional render frame is validated in pixels before adoption.
  * The imported box geometry is discarded and the 2D layers stay untouched. */
-export function makeImportProjectModelCmd(owner: Layer | undefined, assets: Asset[], sceneName?: string): EditorCommand {
+export function makeImportProjectModelCmd(owner: Layer | undefined, assets: Asset[], sceneName?: string, frame?: ProjectModelFrame): EditorCommand {
   if (owner?.type !== 'model3d' || !owner.model3d) throw new Error('Choose a GLB or glTF model for the 3D workspace.')
   const name = owner.name.replace(/\.(gltf|glb)$/i, '').trim() || owner.name
-  const model = { id: owner.id, name: sceneName ?? name, model3d: owner.model3d }
+  const render = frame && { ...(owner.model3d.render ?? defaultModelRenderSettings()), width: frame.width, height: frame.height }
+  if (render) assertModelRenderSettings(render)
+  const model = { id: owner.id, name: sceneName ?? name, model3d: render ? { ...owner.model3d, render } : owner.model3d }
   const addAssets = makeImportAssetsCmd(assets, [])
   return {
     label: `${sceneName !== undefined ? 'Create' : 'Import'} 3D scene ${model.name}`,

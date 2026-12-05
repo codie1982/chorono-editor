@@ -81,6 +81,18 @@ it('starts a new viewport with a white background and restores the previous scen
   expect(activateProject2DScene(current, 'main').present.composition).toEqual(source.composition)
 })
 
+it('adopts configured canvas and timeline settings without changing another scene', () => {
+  const source = emptyScene(), initial = initHistory(source)
+  const settings = { width: 960, height: 540, frameRate: 24, durationMs: 5000, backgroundColor: '#243049' }
+  const created = activateProject2DScene(initial, 'motion', { name: 'Motion', settings })
+  expect(created.present.composition).toMatchObject({ id: 'Motion', ...settings })
+  expect(created.present.timelines[0].durationMs).toBe(5000)
+  const reopened = readSessionProject(JSON.parse(JSON.stringify(makeSessionProject(created, 'project')))).history
+  expect(reopened.present.composition).toMatchObject(settings)
+  expect(activateProject2DScene(reopened, 'main').present.composition).toEqual(source.composition)
+  expect(() => activateProject2DScene(initial, 'invalid', { name: 'Invalid', settings: { ...settings, width: 10000 } })).toThrow(/valid canvas/)
+})
+
 it('saves a single scene playhead and resolves a removed timeline by fallback', () => {
   const base = emptyScene()
   const scene = { ...base, timelines: [{ ...newTimeline(), id: 'first' }, { ...newTimeline(), id: 'selected' }] }

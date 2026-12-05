@@ -1,14 +1,17 @@
 # Texture workspace
 
-In the desktop header, **Texture Edit** opens the texture library. It lists editable
-image documents saved in the current project and image or sprite-sheet
-sources. Select a card to edit it. Double-click an image or sprite-sheet
+In the desktop header, **Image Editor** opens the setup page and project
+library. The library lists editable image documents saved in the current
+project and image or sprite-sheet sources. Select a card to edit it.
+Double-click an image or sprite-sheet
 asset in Assets, or press Enter on a linked texture asset in Project, to
 open the same detail directly. **Back to library** in the detail command strip returns
 to the list.
 
-Use **New texture / sprite** to start a blank document, **Open source
-document** to read a portable Chorono image package, and **Save as Asset**
+Enter a document name and choose a canvas preset or custom dimensions.
+**Animated sprite** also takes an initial frame count and frame rate.
+**Create image** opens the document in the editor. Use **Open source
+document** to read a portable Chorono image package and **Save as Asset**
 to add the editable result to the current project in one history entry. Back protects
 an edited draft, and the desktop shell suspends scene commands and workspace
 switching while that draft is active.

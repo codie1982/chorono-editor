@@ -4,9 +4,9 @@ import { WelcomeIcon } from '@/components/welcome/WelcomeIcon'
 
 const entries = [
   { id: 'home', label: 'Home', icon: 'home' },
-  { id: 'graphics', label: '2D Graphics', icon: 'layers' },
-  { id: '3d', label: '3D Modeling', icon: 'box' },
-  { id: 'texture', label: 'Texture Edit', icon: 'image' },
+  { id: 'texture', label: 'Image Editor', icon: 'image' },
+  { id: 'graphics', label: '2D Graphics & Animation', icon: 'layers' },
+  { id: '3d', label: '3D Modeling & Animation', icon: 'box' },
 ] as const
 
 export type DesktopMode = '2d' | '3d' | 'texture' | 'game'

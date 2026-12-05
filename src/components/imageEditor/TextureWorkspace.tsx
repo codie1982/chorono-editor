@@ -10,6 +10,7 @@ import AssetThumbnail from '../panels/assets/AssetThumbnail'
 import { isTextureAsset } from '../panels/assets/textureAssetDrag'
 import { SurfaceMaskTextureView } from '../PropertiesPanel/SurfaceMaskTextureView'
 import { ImageEditorWorkspace, type LayerTextureTarget } from './ImageEditorWorkspace'
+import { TextureCreationPage } from './TextureCreationPage'
 import styles from './imageEditor.module.css'
 
 interface TextureWorkspaceProps {
@@ -103,29 +104,50 @@ export function TextureWorkspace({
   const textures = assets.filter(isTextureAsset)
   const projects = textures.filter(asset => !!asset.editableImage)
   const sources = textures.filter(asset => !asset.editableImage)
-  return <section className={embedded ? `${styles.workspace} ${styles.embedded}` : styles.workspace}
-    role={embedded ? 'region' : 'dialog'} aria-modal={embedded ? undefined : true} aria-label={embedded ? 'Texture Edit' : 'Texture View'}
-    onKeyDown={event => { if (!embedded && event.key === 'Escape') onClose(); event.stopPropagation() }}>
-    <header className={styles.header}>
-      {!embedded && <button onClick={onClose}>Back to scene</button>}
-      <h1 ref={heading} tabIndex={-1} className={styles.name}>{embedded ? 'Texture Edit' : 'Texture View'}</h1>
-      <span className={styles.grow} />
-      <button className={styles.primary} disabled={loading} onClick={() => open()}>New texture / sprite</button>
-      <button disabled={loading} onClick={() => input.current?.click()}>Open source document</button>
-    </header>
-    <input hidden ref={input} type="file" accept=".json,.choronoimage" onChange={event => {
-      const file = event.currentTarget.files?.[0]
-      event.currentTarget.value = ''
-      if (file) void openSource(file)
-    }} />
+  const openPackage = <button type="button" disabled={loading} onClick={() => input.current?.click()}>Open source document</button>
+  const packageInput = <input hidden ref={input} type="file" accept=".json,.choronoimage" onChange={event => {
+    const file = event.currentTarget.files?.[0]
+    event.currentTarget.value = ''
+    if (file) void openSource(file)
+  }} />
+  const messages = <>
     {saved && <p role="status" className={styles.status}>Saved to project assets.</p>}
     {loading && <p role="status" className={styles.note}>Opening source…</p>}
     {error && <p role="alert" className={styles.error}>{error}</p>}
-    <main className={styles.homeContent}>
-      <TextureCollection title="Texture projects" assets={projects} open={open} disabled={loading} />
-      {!projects.length && <p className={styles.note}>No texture projects yet. Create one or open an image source.</p>}
-      {sources.length > 0 && <TextureCollection title="Image sources" assets={sources} open={open} disabled={loading} />}
-    </main>
+  </>
+  const library = <>
+    <TextureCollection title="Texture projects" assets={projects} open={open} disabled={loading} />
+    {!projects.length && <p className={styles.note}>Saved textures appear here.</p>}
+    {sources.length > 0 && <TextureCollection title="Image sources" assets={sources} open={open} disabled={loading} />}
+  </>
+  if (embedded) return <div className={styles.startPage} onKeyDown={event => event.stopPropagation()}>
+    {packageInput}
+    <TextureCreationPage busy={loading} library={
+      <div className={styles.startLibrary}>
+        {openPackage}
+        {messages}
+        {library}
+      </div>
+    } onCreate={draft => {
+      setSaved(false)
+      setError('')
+      setEntry({ draft })
+    }} />
+  </div>
+
+  return <section className={styles.workspace}
+    role="dialog" aria-modal="true" aria-label="Texture View"
+    onKeyDown={event => { if (event.key === 'Escape') onClose(); event.stopPropagation() }}>
+    <header className={styles.header}>
+      <button onClick={onClose}>Back to scene</button>
+      <h1 ref={heading} tabIndex={-1} className={styles.name}>Texture View</h1>
+      <span className={styles.grow} />
+      <button className={styles.primary} disabled={loading} onClick={() => open()}>New texture / sprite</button>
+      {openPackage}
+    </header>
+    {packageInput}
+    {messages}
+    <main className={styles.homeContent}>{library}</main>
   </section>
 }
 

@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { _electron as electron } from 'playwright'
 import { expect } from 'playwright/test'
-import { chooseCommand, createNamedScene, exerciseSceneCameraLights, finishNumericPrimitive, saveProject, saveModelGlb, smokePort } from './smoke.mjs'
+import { chooseCommand, createNamedScene, exerciseSceneCameraLights, finishNumericPrimitive, openGraphicsCanvas, saveProject, saveModelGlb, smokePort } from './smoke.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const directory = resolve(process.env.CHORONO_DESKTOP_OUTPUT_ROOT ?? join(root, 'build/desktop'))
@@ -642,12 +642,13 @@ async function dockWindow(child, parent) {
  * portable asset contains the editable recipe with no new composition layer. */
 async function exerciseTextureEdit(application, page, expectedLayers) {
   const modes = page.getByRole('navigation', { name: 'Editor mode', exact: true })
-  await modes.getByRole('button', { name: 'Texture Edit', exact: true }).click()
-  await page.getByRole('region', { name: 'Texture Edit', exact: true }).getByRole('button', { name: 'New texture / sprite', exact: true }).click()
+  await modes.getByRole('button', { name: 'Image Editor', exact: true }).click()
+  const home = page.getByRole('region', { name: 'Image Editor', exact: true })
+  await home.getByRole('textbox', { name: 'Document name', exact: true }).fill('Mode test texture')
+  await home.getByRole('button', { name: 'Create image', exact: true }).click()
   const painting = page.getByRole('region', { name: 'Texture Mode editor', exact: true })
   const name = painting.getByRole('textbox', { name: 'Image document name', exact: true })
-  await name.fill('Mode test texture')
-  await name.press('Tab')
+  assert.equal(await name.inputValue(), 'Mode test texture')
   const canvas = painting.locator('canvas[aria-label="Image painting canvas"]')
   await canvas.click()
   await page.screenshot({ path: join(directory, 'texture-edit.png') })
@@ -657,7 +658,7 @@ async function exerciseTextureEdit(application, page, expectedLayers) {
   const asset = saved.assets.find(item => item.name === 'Mode test texture')
   assert.ok(asset?.editableImage)
   assert.equal(saved.layers.length, expectedLayers)
-  await page.getByRole('region', { name: 'Texture Edit', exact: true }).getByText('Mode test texture', { exact: true }).waitFor()
+  await home.getByText('Mode test texture', { exact: true }).waitFor()
 }
 
 /** Bound cleanup even if startup fails before a BrowserWindow and a native
@@ -795,7 +796,7 @@ async function modelingSmoke() {
     await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1440, 1000))
     await page.getByRole('button', { name: 'Open editor', exact: true }).click()
     if (process.argv.includes('--quick-controls')) {
-      await page.getByRole('navigation', { name: 'Editor mode' }).getByRole('button', { name: '3D Modeling', exact: true }).click()
+      await page.getByRole('navigation', { name: 'Editor mode' }).getByRole('button', { name: '3D Modeling & Animation', exact: true }).click()
       await createNamedScene(page, 'Quick controls acceptance')
       const viewport = page.getByRole('region', { name: '3D viewport 1', exact: true })
       await viewport.getByRole('button', { name: 'Add 3D object', exact: true }).click()
@@ -820,7 +821,7 @@ async function modelingSmoke() {
     await writeFile(fixturePath, JSON.stringify(fixtureSource))
     await openProject(page, fixturePath)
     const modes = page.getByRole('navigation', { name: 'Editor mode' }), workspace = page.getByRole('navigation', { name: '3D workspace · Beta' })
-    await modes.getByRole('button', { name: '3D Modeling', exact: true }).click()
+    await modes.getByRole('button', { name: '3D Modeling & Animation', exact: true }).click()
     await exerciseEdgeRingConnect(application, page, workspace)
     report.edgeRingConnect = true
     console.log('Packaged Edge Ring Connect: four edges, 12/20/10 topology, Cancel, Undo/Redo and two UV channels in GLB passed')
@@ -975,9 +976,9 @@ async function modelingSmoke() {
     await chooseCommand(page, 'Edit', 'Undo'); const undone = await saveProject(application, page, join(profile, 'undone.json'))
     assert.equal(undone.projectModelScenes.find(s => s.name === 'Acceptance Subdivision').model3d.modeling.objects[0].modifierStack.modifiers.at(-1).settings.renderLevels, 2)
     await chooseCommand(page, 'Edit', 'Redo'); await saveProject(application, page, savedPath)
-    await modes.getByRole('button', { name: '2D Graphics', exact: true }).click()
+    await modes.getByRole('button', { name: '2D Graphics & Animation', exact: true }).click()
     await openProject(page, savedPath)
-    await modes.getByRole('button', { name: '3D Modeling', exact: true }).click()
+    await modes.getByRole('button', { name: '3D Modeling & Animation', exact: true }).click()
     const scenes = page.getByRole('list', { name: 'Project 3D scenes' })
     await scenes.getByRole('button', { name: 'Acceptance Edge Ring', exact: true }).click()
     await page.getByRole('treeitem', { name: 'Box', exact: true }).click()
@@ -1006,7 +1007,8 @@ async function modelingSmoke() {
     await exerciseTextureEdit(application, page, saved.layers.length)
     report.textureEdit = true
     console.log('Packaged Texture Edit: painted editable project asset passed')
-    await modes.getByRole('button', { name: '2D Graphics', exact: true }).click()
+    await modes.getByRole('button', { name: '2D Graphics & Animation', exact: true }).click()
+    await openGraphicsCanvas(page)
     await chooseCommand(page, 'File', 'Render…')
     const dialog = page.getByRole('dialog', { name: 'Render Settings' })
     await dialog.getByText('Current frame', { exact: true }).click()

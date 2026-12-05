@@ -1,4 +1,4 @@
-.workspace, .boundPreview {
+.workspace, .boundPreview, .startPage {
   --ie-bg: #0d141f;
   --ie-panel: #162130;
   --ie-raised: #192737;
@@ -306,6 +306,22 @@
 .homeContent section + section { margin-top: 26px; }
 .homeGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 178px), 230px)); gap: 14px; }
 .workspace button.textureCard { padding: 0; overflow: hidden; text-align: start; background: var(--ie-panel); }
+.startPage { position: absolute; inset: 0; display: flex; flex-direction: column; min-height: 0; }
+.startLibrary { display: grid; gap: 16px; min-width: 0; }
+.startLibrary h2 { margin: 0 0 8px; font-size: 14px; font-weight: 600; }
+.startLibrary p { margin: 0; }
+.startLibrary .homeGrid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 132px), 1fr)); gap: 8px; }
+.startLibrary > button, .startLibrary .textureCard {
+  min-height: 40px; border: 1px solid var(--ie-border); border-radius: 6px;
+  background: var(--ie-panel); color: var(--ie-text); padding: 6px 12px;
+}
+.startLibrary > button { justify-self: start; }
+.startLibrary .textureCard { padding: 0; overflow: hidden; text-align: start; }
+.startLibrary button:hover:not(:disabled) { border-color: var(--ie-blue); background: var(--ie-raised); }
+.startLibrary button:focus-visible { outline: 2px solid var(--ie-focus); outline-offset: 2px; }
+.startLibrary button:disabled { opacity: .5; cursor: not-allowed; }
+.startLibrary .textureThumb { height: 76px; }
+.startLibrary .textureMeta { padding: 8px; }
 .textureThumb { display: flex; height: 112px; justify-content: center; background: var(--ie-viewport); }
 .textureMeta { display: grid; gap: 2px; min-width: 0; padding: 10px 12px; }
 .textureMeta strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

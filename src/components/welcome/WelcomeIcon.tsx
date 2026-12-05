@@ -2,6 +2,7 @@ import type { CSSProperties } from 'react'
 
 const paths = {
   home: 'm3 10 9-7 9 7v10h-6v-6H9v6H3V10Z',
+  user: 'M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM4 21v-2a4 4 0 0 1 4-4h8a4 4 0 0 1 4 4v2',
   box: 'm12 2 9 5v10l-9 5-9-5V7l9-5ZM3 7l9 5 9-5m-9 5v10',
   toolbox: 'M3 7h18v13H3zM8 7V4h8v3M3 12h18M8 11v3m8-3v3',
   magnet: 'M5 4v9a7 7 0 0 0 14 0V4h-4v9a3 3 0 0 1-6 0V4H5Zm0 5h4m6 0h4',

@@ -81,7 +81,7 @@ try {
   await mkdir(join(profile, 'projects'))
   const destination = await realpath(join(profile, 'projects'))
   await chooseCommand(page, 'File', 'Save as Folder Project…')
-  const home = page.getByRole('dialog', { name: 'Chorono Projects' })
+  const home = page.getByRole('region', { name: 'Save as Folder Project', exact: true })
   await home.getByRole('textbox', { name: 'Project name' }).fill('Image bridge')
   await pickFolder(application, destination)
   await home.getByRole('button', { name: 'Choose Folder…' }).click()

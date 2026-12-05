@@ -644,7 +644,7 @@ try {
   await mediaPicker.setFiles(model)
   await page.getByText('Open 3D Modeling to import this model.', { exact: true }).waitFor()
   assert.equal((await save()).layers.length, source.layers.length)
-  await page.getByRole('navigation', { name: 'Editor mode' }).getByRole('button', { name: '3D Modeling', exact: true }).click()
+  await page.getByRole('navigation', { name: 'Editor mode' }).getByRole('button', { name: '3D Modeling & Animation', exact: true }).click()
   await application.evaluate(({ dialog }, path) => {
     const open = dialog.showOpenDialog
     dialog.showOpenDialog = async () => {

@@ -8,6 +8,20 @@ import { makeDuplicateProjectModelCmd, makeImportProjectModelCmd, makeProjectMod
 import { ItemDetailSession } from './ItemDetailSession'
 
 describe('standalone project 3D scenes', () => {
+  it('writes a validated creation frame in the same undoable import as the model', () => {
+    const scene = emptyScene()
+    const source = { id: 'model', name: 'Empty.gltf', url: 'data:model/gltf+json,{}', type: 'model3d' as const }
+    const owner = newModelLayer('owner', source.id)
+    const frame = { width: 640, height: 480 }
+    const add = makeImportProjectModelCmd(owner, [source], 'Studio', frame)
+    const created = add.execute(scene)
+    expect(add.undo(created).projectModelScenes).toEqual([])
+    expect(add.undo(created).assets).toEqual(scene.assets)
+    expect(parseSceneJson(JSON.stringify(created), true).projectModelScenes?.[0].model3d.render).toMatchObject(frame)
+    expect(created.composition).toBe(scene.composition)
+    expect(() => makeImportProjectModelCmd(owner, [source], 'Invalid', { ...frame, height: 16 })).toThrow(/render settings/)
+  })
+
   it('saves multiple owners, applies one model draft without touching the composition, and restores it with Undo', () => {
     const composition = { ...emptyScene(), layers: [newRectLayer()] }
     const create = (id: string, name: string) => makeImportProjectModelCmd(newModelLayer(id, id + '-asset', name + '.gltf'),

@@ -263,11 +263,15 @@ Kaydedilen tarif, seçili bölgenin halkalarını saklar. Magic Wand seçimi ve
 
 ## Kullanım
 
-1. Ana editörde **Texture View** düğmesiyle doku tarayıcısını aç.
-2. **New texture / sprite** ile boş Texture Mode tuvalini aç. Mode içindeki
-   **New** ile 1–2048 px genişlik/yükseklik seçilebilir. Assets panelindeki bir
-   image/spriteSheet nesnesine veya Texture View kartına çift tıklamak aynı
-   kaynağı açar; **Edit texture** klavye erişimli alternatifidir.
+1. Masaüstü başlığındaki **Image Editor** sayfasından belge adını ve tuval
+   boyutunu seç. **Animated sprite** için kare sayısı ve FPS de girilebilir.
+2. **Create image** ayarları düzenleme tuvaline taşır. Statik görüntüler
+   en fazla 4096 × 4096 px, sprite kareleri 2048 × 2048 px olabilir.
+   Proje kütüphanesindeki bir kartı açarak kayıtlı kaynağı düzenle.
+   Tarayıcıdaki **Texture View** alanında **New texture / sprite** ile boş
+   bir belge oluşturabilirsin. Assets panelindeki bir image/spriteSheet
+   nesnesine çift tıklamak veya **Edit texture** eylemini kullanmak aynı
+   kaynağı açar.
 3. Brush/Eraser ile çiz; Size, Color, Hardness, Opacity ve Flow kullan. Kalem
    pointer pressure değeri dab yarıçapını etkiler; farede basınç 1'dir.
    Layers içinde raster/grup ekle, sırala, grupla, kilitle, gizle, dönüştür.

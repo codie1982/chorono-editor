@@ -5,7 +5,8 @@ import type { EditorStateReturn } from '@/app/hooks/useEditorState'
 import { makeUpdateCompositionCmd } from '@/lib/editor/commands-composition'
 import type { HistoryState } from '@/lib/editor/history'
 import {
-  activateProject2DScene, MAX_PROJECT_2D_SCENES, project2DSceneList, renameActiveProject2DScene, renameInactiveProject2DScene, type Project2DPlayhead,
+  activateProject2DScene, MAX_PROJECT_2D_SCENES, project2DSceneList, renameActiveProject2DScene, renameInactiveProject2DScene,
+  type Project2DPlayhead, type Project2DSceneSettings,
 } from '@/lib/editor/session/Project2DWorkspace'
 import { toast } from '@/lib/toast/toast'
 
@@ -38,11 +39,11 @@ export function useProject2DScenes(editor: EditorStateReturn, canManage: boolean
       const scene = scenes.find(item => item.id === id)
       if (canEdit() && scene) setDialog({ id, name: scene.name, document: editor.getDocumentSignal() })
     },
-    submitName(value: string): string | undefined {
+    submitName(value: string, settings?: Project2DSceneSettings): string | undefined {
       if (!dialog || dialog.document.aborted || !canEdit()) return 'Finish the current operation before editing the scene.'
       const history = editor.getCommittedHistory()
       try {
-        if (!dialog.id) onOpen(activateProject2DScene(history, crypto.randomUUID(), { name: value, playhead: readPlayhead() }))
+        if (!dialog.id) onOpen(activateProject2DScene(history, crypto.randomUUID(), { name: value, playhead: readPlayhead(), settings }))
         else if (scenes.some(scene => scene.id === dialog.id && scene.active)) {
           const composition = history.present.composition
           const name = renameActiveProject2DScene(history, value)

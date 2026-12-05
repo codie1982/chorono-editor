@@ -4,7 +4,7 @@ import { importManager, type ImportManager } from '@/lib/import/ImportManager'
 import { editorAnalytics } from '@/lib/editor/analytics'
 import { initImportPipeline } from '@/lib/import/initImportPipeline'
 import { toast } from '@/lib/toast/toast'
-import { makeImportProjectModelCmd, makeProjectModelAssetCmd } from '@/lib/editor/commands-project-model'
+import { makeImportProjectModelCmd, makeProjectModelAssetCmd, type ProjectModelFrame } from '@/lib/editor/commands-project-model'
 import type { EditorCommand } from '@/lib/editor/commands-keyframe'
 import type { ImportResult, ImportProgress, ImportPreflight, SpriteImportOptions, BaseImportOptions, LottieImportOptions } from '@/lib/import/types'
 import { releaseImportSources } from '@/lib/import/resources/importSources'
@@ -40,7 +40,7 @@ export interface UseImportReturn {
   /** Latest open wins; onOpen is synchronous and may reset the document. */
   openScene: (file: File, onOpen: (scene: ChronoScene) => void, onError?: (error: Error) => void) => Promise<boolean>
   importFile: (file: File, options?: FileImportOptions) => Promise<ImportResult | null>
-  importProjectModel: (file: File, sceneName?: string) => Promise<ImportResult | null>
+  importProjectModel: (file: File, sceneName?: string, frame?: ProjectModelFrame) => Promise<ImportResult | null>
   importProjectSceneAsset: (file: File, sceneId: string, group: ProjectModelAssetGroup) => Promise<boolean>
   importPaintImage: (file: File, layerId?: string, target?: PaintImageImportTarget) => Promise<ImportResult | null>
   importFiles: (files: FileList | File[]) => Promise<ImportResult[]>
@@ -80,7 +80,8 @@ export function useImport(options: UseImportOptions): UseImportReturn {
 
   /** Transfer only to the captured live document; always release creator leases
    * after synchronous adoption or stale/fatal/throwing-command discard. */
-  const commit = useCallback((result: ImportResult, label: string, operation: ImportOperation, destination: 'composition' | 'project-model' = 'composition', sceneName?: string): ImportResult | null => {
+  const commit = useCallback((result: ImportResult, label: string, operation: ImportOperation,
+    destination: 'composition' | 'project-model' = 'composition', sceneName?: string, frame?: ProjectModelFrame): ImportResult | null => {
     try {
       if (!operation.isCurrent()) return null
       const fatal = result.errors.find(error => error.fatal)
@@ -91,7 +92,7 @@ export function useImport(options: UseImportOptions): UseImportReturn {
         toast.info('Open 3D Modeling to import this model.')
         return null
       }
-      const command = projectModel ? makeImportProjectModelCmd(result.layers[0], result.assets, sceneName) : result.commands[0]
+      const command = projectModel ? makeImportProjectModelCmd(result.layers[0], result.assets, sceneName, frame) : result.commands[0]
       if (command) optionsRef.current.dispatchCommand(command)
       if (!operation.isCurrent()) return null
       if (!projectModel && result.layers[0]) optionsRef.current.onSelectLayer?.(result.layers[0].id)
@@ -147,8 +148,9 @@ export function useImport(options: UseImportOptions): UseImportReturn {
     commit(await port.importFile(file, { ...placement, ...options }, op.report, { signal: op.signal }), file.name, op)), [run, commit])
 
   /** Import a standalone 3D scene using the same bounded loader and asset leases. */
-  const importProjectModel = useCallback((file: File, sceneName?: string) => run<ImportResult | null>(file.name, null, async (op, port) =>
-    commit(await port.importFile(file, {}, op.report, { signal: op.signal }), file.name, op, 'project-model', sceneName)), [run, commit])
+  const importProjectModel = useCallback((file: File, sceneName?: string, frame?: ProjectModelFrame) =>
+    run<ImportResult | null>(file.name, null, async (op, port) => commit(
+      await port.importFile(file, {}, op.report, { signal: op.signal }), file.name, op, 'project-model', sceneName, frame)), [run, commit])
 
   /** Publish the prepared asset and folder link as one command in the captured
    * project. The ordinary importer still owns admission and source leases. */

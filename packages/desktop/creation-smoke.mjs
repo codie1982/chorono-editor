@@ -27,7 +27,7 @@ try {
   await page.getByRole('button', { name: 'Open editor', exact: true }).click()
   const modes = page.getByRole('navigation', { name: 'Editor mode' }), workspace = page.getByRole('navigation', { name: '3D workspace · Beta' })
   for (const kind of ['box', 'cylinder', 'cone', 'sphere', 'plane', 'rectangle', 'circle', 'ellipse']) {
-    await modes.getByRole('button', { name: '3D Modeling', exact: true }).click()
+    await modes.getByRole('button', { name: '3D Modeling & Animation', exact: true }).click()
     await createNamedScene(page, `Creation ${kind}`)
     const viewport = page.getByRole('region', { name: '3D viewport 1', exact: true }), name = kind[0].toUpperCase() + kind.slice(1)
     await viewport.getByRole('button', { name: 'Add 3D object', exact: true }).click()
@@ -93,7 +93,7 @@ try {
   const before = JSON.stringify(saved.projectModelScenes)
   const [picker] = await Promise.all([page.waitForEvent('filechooser'), chooseCommand(page, 'File', 'Open Scene JSON…')]); await picker.setFiles(path)
   await page.getByText('Loaded scene from creation-saved.chorono.json', { exact: true }).waitFor()
-  await modes.getByRole('button', { name: '3D Modeling', exact: true }).click()
+  await modes.getByRole('button', { name: '3D Modeling & Animation', exact: true }).click()
   await expect(page.getByRole('list', { name: 'Project 3D scenes' }).getByRole('button', { name: 'Creation ellipse', exact: true })).toBeVisible()
   const reopened = await saveProject(application, page, join(directory, 'creation-reopened.chorono.json'))
   assert.equal(JSON.stringify(reopened.projectModelScenes), before)

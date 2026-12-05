@@ -1,5 +1,6 @@
-import type { ChronoScene } from '../../types'
+import type { ChronoScene, Composition } from '../../types'
 import { emptyScene, newTimeline } from '../../defaults'
+import { compositionSettingsValid } from '../../scene/compositionSettings'
 import { projectModelGroupAssets } from '../../model3d/source/projectModelScenes'
 import { prepareHistory } from '../history/HistoryGraph'
 import { initHistory, pushHistory, type HistoryState, type SceneHistory } from '../history'
@@ -21,6 +22,8 @@ export interface Project2DWorkspace {
   readonly activeId: string
   readonly scenes: readonly Project2DScene[]
 }
+
+export type Project2DSceneSettings = Pick<Composition, 'width' | 'height' | 'frameRate' | 'durationMs' | 'backgroundColor'>
 
 export const INITIAL_2D_SCENE_ID = 'main'
 export const MAX_PROJECT_2D_SCENES = 64
@@ -75,10 +78,11 @@ function sceneName(history: HistoryState, value: string, except?: string): strin
  * has never seen become available by reference. Known asset revisions stay
  * local, including earlier Undo states. Standalone 3D records follow the
  * current project snapshot, so a stale 2D scene cannot replace them.
- * New scenes start at zero with the default background and inherit dimensions
- * and timing. An optional playhead captures the departing position. */
+ * New scenes start at zero and use the validated setup settings in pixels,
+ * milliseconds and frames per second. Older callers inherit size and timing.
+ * An optional playhead captures the departing position. */
 export function activateProject2DScene(history: HistoryState, id: string,
-  { name, playhead }: { name?: string; playhead?: Project2DPlayhead } = {}): HistoryState {
+  { name, playhead, settings }: { name?: string; playhead?: Project2DPlayhead; settings?: Project2DSceneSettings } = {}): HistoryState {
   const activeId = history.workspace2D?.activeId ?? INITIAL_2D_SCENE_ID
   if (activeId === id) return history
   if (playhead) history = rememberProject2DPlayhead(history, playhead)
@@ -88,8 +92,10 @@ export function activateProject2DScene(history: HistoryState, id: string,
   if (name !== undefined) {
     if (entries.length >= MAX_PROJECT_2D_SCENES || entries.some(entry => entry.id === id)) throw new Error('Cannot add another 2D scene to this project.')
     const fresh = emptyScene()
-    const { width, height, frameRate, durationMs } = active.composition
-    const composition = { ...fresh.composition, id: sceneName(history, name), width, height, frameRate, durationMs }
+    const { width, height, frameRate, durationMs, backgroundColor } = settings ?? { ...active.composition, backgroundColor: fresh.composition.backgroundColor }
+    if (settings && (!compositionSettingsValid(settings) || !Number.isInteger(width) || !Number.isInteger(height)
+      || !/^#[a-f0-9]{6}$/i.test(backgroundColor))) throw new Error('Enter valid canvas dimensions, timing and background color.')
+    const composition = { ...fresh.composition, id: sceneName(history, name), width, height, frameRate, durationMs, backgroundColor }
     const timeline = { ...newTimeline(), durationMs }
     target = initHistory({ ...fresh, composition, timelines: [timeline], assets: active.assets, assetCollections: active.assetCollections, projectModelScenes: active.projectModelScenes })
   }
