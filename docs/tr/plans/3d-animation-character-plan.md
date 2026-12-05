@@ -73,6 +73,17 @@ s.22. Bind dönüşümü, yerel rijit rest çerçevesi ve mesh ölçeğiyle çal
 Kontrol noktaları metre ve rest dönüşleri XYZ derece taşır. Bind kabulünde
 dönmüş ve ölçeklenmiş mesh'in sahne konumu ve kemik uçları korunur.
 
+**0.6.0 regresyon kabulü · `6b9622a5`.** TypeScript ve MCP derlemesi geçti.
+Birleşik 5.392 testin 5.389'u ilk koşuda geçti. Yükleme zaman aşımı ve
+diagnostics kilit beklemesi görülen üç test, tek işlemli tekrar koşusunda
+ilgili iki paketteki diğer testlerle birlikte geçti (10/10). macOS ARM64
+derlemesi ve imza doğrulaması geçti. Paket üzerinde `desktop:smoke --
+--manual-rig` boş Rig/UVW Map yönlendirmesini, seçim kalkınca kadrajı,
+yardımcı görünüm kilidini, grid döngüsünü, tıklama/sürükleme ile aktarımı,
+kemik taşıma ile dal silme Undo'sunu ve geçici Skin worker'ını doğruladı.
+Primitive regresyonunda 2×3×4 Box, 52 dörtgen yüz ve GLB'de 312 üçgen
+köşesi üretti. Kayıt, yeniden açma ve Undo kontrolleri geçti.
+
 ## 1. Kaynak, öncelik ve kapsam
 
 Kaynak: [Rig ve Karakter Araçları Üç Fazlı Uygulama Planı](../references/Chorono_3dsMax_Karakter_Araclari_Incelemesi_v1.pdf),

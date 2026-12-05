@@ -1438,13 +1438,13 @@ async function exerciseManualRig(application, page, profile) {
   } finally {
     await page.mouse.up()
   }
-  savedView = await persistedRig(3, { preset: 'back' })
+  savedView = await persistedRig(3, { preset: 'bottom' })
   assert.deepEqual(savedView.panes[3].camera, savedView.panes[0].camera)
   assert.equal(savedView.nextRigSlot, 3)
   await host.press('f')
   await cameraName('Front')
-  await preview(3).getByRole('button', { name: 'Use Back in main viewport', exact: true }).press('Enter')
-  await cameraName('Back')
+  await preview(3).getByRole('button', { name: 'Use Bottom in main viewport', exact: true }).press('Enter')
+  await cameraName('Bottom')
   await host.press('f')
   await cameraName('Front')
   const tools = page.getByRole('region', { name: 'Manual skeleton', exact: true })
