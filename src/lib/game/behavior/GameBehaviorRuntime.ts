@@ -1,5 +1,6 @@
 import type { GameIKTarget } from '../ik/types'
 import type { GameAssemblyMotion } from '../assembly/gameAssemblyMotion'
+import type { GameAnimationEvent, GameTimelineMarkerEvent } from '../animation/contracts'
 import type { GameEvent } from '../runtime/contacts'
 import type { Level } from '../types'
 import type { GameParameterValue } from '../parameters/types'
@@ -75,7 +76,7 @@ export class GameBehaviorRuntime {
     bindings?: ReadonlyMap<string, BoundGameBehavior>, parameters?: GameBehaviorBindingLevel['parameters']) {
     this.engine = executable?.engine ?? gameBehaviorReferenceEngine
     this.exits = new Map(level.exits.map(exit => [exit.id, { ...exit }] as const))
-    this.bindingLevel = { entities: level.entities.map(({ id }) => ({ id })), exits: Array.from(this.exits.values()), parameters }
+    this.bindingLevel = { entities: level.entities.map(({ id, components }) => ({ id, components })), exits: Array.from(this.exits.values()), parameters }
     this.bindings = bindings ?? compileGameBehaviors(this.bindingLevel, configuration, executable?.programs)
     this.overlapActors = this.getOverlapActorIds()
     if (executable?.audioAssetIds) this.audioAssetIds = new Set(executable.audioAssetIds)
@@ -115,7 +116,9 @@ export class GameBehaviorRuntime {
     const program = replacement.get(affected[0].binding.entityId)!.graph
     const audio = this.audioAssetIds ?? new Set(Array.from(new Set(bound.map(item => item.graph))).flatMap(item =>
       item.instructions.flatMap(instruction => instruction.type === 'playSound' ? [instruction.assetId] : [])))
-    const actors = affected.map(({ binding: { entityId } }) => ({ entityId,
+    const actorSources = new Map(this.bindingLevel.entities.map(entity => [entity.id,
+      entity.components?.find(component => component.type === 'visual2d')?.compositionId ?? null]))
+    const actors = affected.map(({ binding: { entityId } }) => ({ entityId, compositionId: actorSources.get(entityId),
       switchOn: this.switches.has(entityId), colliderDisabled: this.disabledSolids.has(entityId),
       consumed: this.consumed.has(entityId), doorNodeId: this.doors.get(entityId)?.nodeId ?? this.hinges.get(entityId)?.nodeId }))
     assertBehaviorReloadCompatible(affected[0].graph, program, actors, audio, supportsSolid)
@@ -163,8 +166,8 @@ export class GameBehaviorRuntime {
   }
 
   /** Dispatch the previous tick's completions, then current contacts and
-   * interaction edges. Nodes never recursively dispatch new entry events.
-   * Animation advances after behavior and queues completion for the next tick.
+   * interaction edges, then this tick's bound Timeline Event crossings. All
+   * invocations use the already solved pose. Nodes do not dispatch recursively.
    */
   tick(
     tick: number, input: readonly GameEvent[], overlapping: ReadonlySet<string>,
@@ -173,6 +176,7 @@ export class GameBehaviorRuntime {
     points?: GameBehaviorPoints,
     motion?: GameAssemblyMotion,
     prepareIK?: GameBehaviorTickContext['prepareIK'],
+    animationEvents?: readonly GameAnimationEvent[],
   ): GameBehaviorEvent[] {
     const output: GameBehaviorEvent[] = []
     const completions = this.completions
@@ -180,21 +184,23 @@ export class GameBehaviorRuntime {
     const instructions = new Map<string, number>()
     const context = { overlapping, solidRejection, points, motion, prepareIK }
     let invocations = 0
-    const dispatch = (type: GameBehaviorEntry, entityId: string) => {
+    const dispatch = (type: GameBehaviorEntry, entityId: string, marker?: GameTimelineMarkerEvent) => {
       const bound = this.bindings.get(entityId)
-      const entry = bound?.graph.entries[type]
+      const entry = marker ? bound?.graph.animationEvents?.find(route => route.compositionId === marker.compositionId
+        && route.timelineId === marker.timelineId && route.eventId === marker.eventId)?.target : bound?.graph.entries[type]
       if (!bound || entry === undefined || this.consumed.has(entityId)) return
       if (++invocations > maxInvocationsPerTick) {
         if (invocations === maxInvocationsPerTick + 1) {
           const message = 'Game behavior tick budget exceeded.'
           output.push({ kind: 'fault', tick, entityId, graphId: bound.graph.id, nodeId: bound.graph.nodeIds[entry], message })
-          if (debug?.observes(bound.graph.id)) debug.record(bound.graph, { tick, entityId, entry: type, invocation: invocations }, [], { pc: entry, message })
+          if (debug?.observes(bound.graph.id)) debug.record(bound.graph, { tick, entityId, entry: type, invocation: invocations,
+            ...(marker && { timelineEvent: marker }) }, [], { pc: entry, message })
         }
         return
       }
       const remaining = instructions.get(bound.graph.id) ?? maxInstructionsPerGraphTick
       if (remaining < 0) return
-      const observed = debug?.observes(bound.graph.id) ? { debugger: debug, invocation: invocations } : undefined
+      const observed = debug?.observes(bound.graph.id) ? { debugger: debug, invocation: invocations, marker } : undefined
       const executed = this.invoke(type, entry, entityId, tick, bound, remaining, context, output, observed)
       instructions.set(bound.graph.id, executed === undefined ? -1 : remaining - executed)
     }
@@ -209,6 +215,9 @@ export class GameBehaviorRuntime {
     }
     for (const id of this.overlapActors) if (overlapping.has(id)) dispatch('overlap', id)
     for (const event of input) if (event.type === 'interact') dispatch(event.type, event.targetId)
+    for (const event of animationEvents ?? []) {
+      if (event.type === 'timelineEvent' && event.tick === tick) dispatch('timelineEvent', event.actorId, event)
+    }
     this.doors.forEach((current, entityId) => {
       if (!current.direction || current.changedAt === tick) return
       const position = current.position + current.direction
@@ -235,7 +244,7 @@ export class GameBehaviorRuntime {
     entry: GameBehaviorEntry, start: number, entityId: string, tick: number, bound: BoundGameBehavior, budget: number,
     { overlapping, solidRejection, points, motion, prepareIK }: GameBehaviorTickContext,
     output: GameBehaviorEvent[],
-    debug?: { readonly debugger: GameBehaviorDebugger; readonly invocation: number },
+    debug?: { readonly debugger: GameBehaviorDebugger; readonly invocation: number; readonly marker?: GameTimelineMarkerEvent },
   ): number | undefined {
     const { binding, graph } = bound
     const local: GameBehaviorEvent[] = []
@@ -352,7 +361,7 @@ export class GameBehaviorRuntime {
           local.push({ kind: 'sound', tick, entityId, assetId: node.assetId })
           break
         case 'requestLevel': {
-          if (request || entry !== 'enter' && !(entry === 'doorOpened' && overlapping.has(entityId))) break
+          if (request || (entry !== 'enter' && entry !== 'timelineEvent' && !(entry === 'doorOpened' && overlapping.has(entityId)))) break
           const exit = this.exits.get(node.exitId ?? binding.exitId!)!
           request = { tick, entityId, levelId: exit.levelId, spawnId: exit.spawnId }
           local.push({ kind: 'levelRequest', ...request })
@@ -380,7 +389,8 @@ export class GameBehaviorRuntime {
       output.push({ kind: 'fault', tick, entityId, graphId: graph.id, nodeId: nodeId ?? graph.nodeIds[address], message })
       if (debug && operations) {
         const dataId = graph.version === 2 && nodeId && graph.dataNodeIds.includes(nodeId) ? nodeId : undefined
-        debug.debugger.record(graph, { tick, entityId, entry, invocation: debug.invocation }, operations, { pc: address, message, nodeId: dataId })
+        debug.debugger.record(graph, { tick, entityId, entry, invocation: debug.invocation,
+          ...(debug.marker && { timelineEvent: debug.marker }) }, operations, { pc: address, message, nodeId: dataId })
       }
     }
     try {
@@ -417,7 +427,8 @@ export class GameBehaviorRuntime {
     output.push(...local)
     if (door && door !== initialDoor && !door.direction) this.completeDoor(entityId, door, tick, output)
     if (hinge && hinge !== initialHinge && hinge.settled) this.completeMotion(entityId, hinge.opening, hinge.revision, true, tick, output)
-    if (debug && operations) debug.debugger.record(graph, { tick, entityId, entry, invocation: debug.invocation }, operations)
+    if (debug && operations) debug.debugger.record(graph, { tick, entityId, entry, invocation: debug.invocation,
+      ...(debug.marker && { timelineEvent: debug.marker }) }, operations)
     return visited
   }
 

@@ -1,6 +1,7 @@
 import type { Vec2 } from '@/lib/geometry/CoordinateSystem'
 import type { GameBehaviorProgramV2 } from './program'
 import type { GameParameterValue } from '../parameters/types'
+import type { GameBehaviorIKRead } from './types'
 
 export type GameBehaviorDataValue = Readonly<Vec2> | GameParameterValue
 
@@ -8,6 +9,7 @@ export type GameBehaviorDataValue = Readonly<Vec2> | GameParameterValue
 export interface GameBehaviorPoints {
   hand(compositionId: string, layerId: string, point: Readonly<Vec2>): Readonly<Vec2>
   grip(actorId: string, memberId: string, point: Readonly<Vec2>, angle?: number): Readonly<Vec2>
+  ik?(actorId: string, chainId: string | undefined, output: GameBehaviorIKRead['type']): Readonly<Vec2> | number | boolean
 }
 
 /** Distinguish an operand fault from a command fault in compiler and debugger output. */
@@ -54,6 +56,14 @@ export function createGameBehaviorDataEvaluator(program: GameBehaviorProgramV2, 
         if (!Number.isFinite(result)) throw new GameBehaviorDataFault(nodeId, 'The point distance is not finite.')
         break
       }
+      case 'ikTipPosition':
+      case 'ikTargetDistance':
+      case 'ikTargetActive':
+        try {
+          if (!points?.ik) throw new Error('This Level has no admitted IK pose reader.')
+          result = points.ik(node.actorId ?? actorId, node.chainId, node.type)
+        } catch (cause) { throw new GameBehaviorDataFault(nodeId, cause instanceof Error ? cause.message : String(cause)) }
+        break
       case 'distanceConstant':
       case 'booleanConstant':
         result = node.value

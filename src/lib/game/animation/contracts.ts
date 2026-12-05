@@ -75,13 +75,8 @@ export interface GameAnimationFrameSample {
   readonly clipLooped?: GameAnimationClipLooped
 }
 
-/** Committed animation events with the world Actor identity and fixed clock. */
-export type GameAnimationEvent = (
-  | ({ readonly type: 'transition' } & GameAnimationTransition)
-  | ({ readonly type: 'clipFinished' } & GameAnimationClipFinished)
-  | ({ readonly type: 'clipLooped' } & GameAnimationClipLooped)
-  | ({ readonly type: 'speedBlendLooped' } & GameAnimationSpeedBlendLooped)
-) & {
+/** The world and pose sample which committed an animation event. */
+interface GameAnimationEventContext {
   readonly actorId: string
   readonly tick: number
   readonly stateId: string
@@ -89,6 +84,26 @@ export type GameAnimationEvent = (
   readonly grounded?: boolean
   readonly clipTimeMs: number
 }
+
+/** Event Track identity from the pinned 2D source. The 2D payload stays with
+ * its source and the Game route supplies the executable action. */
+export interface GameTimelineMarkerEvent extends GameAnimationEventContext {
+  readonly type: 'timelineEvent'
+  readonly compositionId: string
+  readonly timelineId: string
+  readonly eventId: string
+  readonly eventName: string
+  readonly eventTimeMs: number
+  readonly activation: number
+}
+
+/** Committed animation events with the world Actor identity and fixed clock. */
+export type GameAnimationEvent = GameTimelineMarkerEvent | ((
+  | ({ readonly type: 'transition' } & GameAnimationTransition)
+  | ({ readonly type: 'clipFinished' } & GameAnimationClipFinished)
+  | ({ readonly type: 'clipLooped' } & GameAnimationClipLooped)
+  | ({ readonly type: 'speedBlendLooped' } & GameAnimationSpeedBlendLooped)
+) & GameAnimationEventContext)
 
 /** Publish the same committed event ordering in preview and world playback. */
 export function appendGameAnimationEvents(events: GameAnimationEvent[], actorId: string, frame: GameAnimationFrameSample): void {
@@ -108,5 +123,8 @@ export interface GameAnimationSampler {
   sample(tick: number, speed: number, grounded?: boolean, goals?: RigGoalOverrides): GameAnimationFrameSample
   /** Resolve a layer-space point into centered composition coordinates. */
   point(sample: GameAnimationFrameSample, layerId: string, offset: Readonly<Vec2>): Readonly<Vec2>
+  /** Resolve the solved tip of an admitted chain into centered composition units.
+   * Hosts without an IK-capable pose adapter omit this operation. */
+  ikTip?(sample: GameAnimationFrameSample, chainId: string): Readonly<Vec2>
   dispose(): void
 }

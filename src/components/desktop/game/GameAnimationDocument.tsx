@@ -431,7 +431,8 @@ function AnimationTrace({ events, stateName, showSpeed }: { events: readonly Gam
       <tbody>{events.map((event, index) => <tr key={`${event.tick}/${event.type}/${index}`}>
         <td>{event.tick}</td>
         <td>{event.type === 'transition' ? `${stateName(event.fromStateId)} → ${stateName(event.toStateId)}`
-          : event.type === 'clipFinished' ? `${event.clipId} finished · activation ${event.activation}`
+          : event.type === 'timelineEvent' ? `${event.eventName} · ${event.timelineId} · activation ${event.activation}`
+            : event.type === 'clipFinished' ? `${event.clipId} finished · activation ${event.activation}`
             : `${event.type === 'speedBlendLooped' ? 'Gait' : event.clipId} loop ${event.loop} · activation ${event.activation}`}</td>
         {showSpeed && <td>{decimal.format(event.speed)} du/s</td>}
         {showGround && <td>{event.grounded === undefined ? '—' : event.grounded ? 'Grounded' : 'Airborne'}</td>}

@@ -98,3 +98,25 @@ it('retains a bound Speed Blend on reimport while accepting revised gait duratio
   expect(source.timelines.find(clip => clip.id === walkId)?.durationMs).toBe(1400)
   expect(updated.gameWorkspace).toBe(added.gameWorkspace)
 })
+
+it('keeps an exact Game Timeline Event binding across retiming and rejects removal', async () => {
+  const { history, ids, importScene, stage } = fixture()
+  const event = { id: 'landed', name: 'Landed', timeMs: 40 }
+  const clipId = importScene.timelines[0].id
+  const route = { compositionId: ids.composition, timelineId: clipId, eventId: event.id, nodeId: 'hint' }
+  const withGraph = dispatchGameCommand(history, makeGameCommand('Bind Timeline Event', current => ({
+    ...current!, behaviorGraphs: [{ id: 'motion', name: 'Motion', version: 2, entries: {}, dataNodes: [], dataLinks: [],
+      nodes: [{ id: 'hint', type: 'hint', text: 'Landed' }], animationEvents: [route] }],
+    levels: current!.levels.map(level => ({ ...level, behaviors: [{ entityId: level.entities[0].id, graphId: 'motion' }] })),
+  })))
+  const marked = { ...importScene, timelines: importScene.timelines.map(clip => clip.id === clipId ? { ...clip, events: [event] } : clip) }
+  const added = publishExternal2DComposition(withGraph, ids.composition, 'Motion.json', await stage(marked), { folder: 'game/game-objects' })
+  const previous = importedCompositionSource(added, ids.composition)!
+  const removed = await stage(importScene)
+  expect(() => publishExternal2DComposition(added, ids.composition, 'Broken.json', removed, { previous })).toThrow(/Player.*Animation Events.*landed/)
+  const retimed = await stage({ ...marked, timelines: marked.timelines.map(clip => clip.id === clipId
+    ? { ...clip, events: [{ ...event, name: 'Footstep', timeMs: 65 }] } : clip) })
+  const updated = publishExternal2DComposition(added, ids.composition, 'Motion v2.json', retimed, { previous })
+  expect(updated.gameWorkspace?.present?.behaviorGraphs?.[0].animationEvents).toEqual([route])
+  expect(importedCompositionSource(updated, ids.composition)!.timelines[0].events).toEqual([{ ...event, name: 'Footstep', timeMs: 65 }])
+})

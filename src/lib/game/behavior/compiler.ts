@@ -5,10 +5,10 @@ import { isGameIKTarget } from '../ik/types'
 import { copyGameIKTarget } from '../ik/ikTargets'
 import type { Level } from '../types'
 import { GameBehaviorCompileError } from './compileError'
-import { compileGameBehaviorData, isGameParameterPort, matchesGameParameterPort, validateReachableGameBehaviorData } from './dataPins'
+import { compileGameBehaviorData, gameBehaviorReachableData, isGameParameterPort, matchesGameParameterPort, validateReachableGameBehaviorData } from './dataPins'
 import { GAME_BEHAVIOR_ENTRIES, GAME_BEHAVIOR_NODE_LIMIT, GAME_BEHAVIOR_OPCODES,
   gameBehaviorReachableInstructions, isGameBehaviorBranchInstruction,
-  type GameBehaviorInstruction, type GameBehaviorProgram, type GameBehaviorProgramV1 } from './program'
+  type GameBehaviorInstruction, type GameBehaviorProgram, type GameBehaviorProgramV1, type GameBehaviorTimelineRoute } from './program'
 import type { GameBehaviorBinding, GameBehaviorConfiguration, GameBehaviorEntry, GameBehaviorGraph, GameBehaviorNode,
   GameParameterPort } from './types'
 
@@ -25,7 +25,7 @@ export interface BoundGameBehavior {
 /** Stable scene references read by the compiler at admission and by Reload
  * from the admitted world's detached identity snapshot. */
 export interface GameBehaviorBindingLevel {
-  readonly entities: readonly Pick<Level['entities'][number], 'id'>[]
+  readonly entities: readonly (Pick<Level['entities'][number], 'id'> & Partial<Pick<Level['entities'][number], 'components'>>)[]
   readonly exits: readonly Pick<Level['exits'][number], 'id' | 'entityId'>[]
   readonly parameters?: ReadonlyMap<string, readonly { field: GameParameter; value: GameParameterValue; linked?: boolean }[]>
 }
@@ -53,7 +53,7 @@ export function compileGameBehaviors(level: GameBehaviorBindingLevel, configurat
   }
   const byId = new Map(configuration.graphs.map(graph => [graph.id, graph] as const))
   if (byId.size !== configuration.graphs.length) throw new Error('Duplicate Game behavior graph IDs.')
-  const entities = new Set(level.entities.map(entity => entity.id))
+  const entities = new Map(level.entities.map(entity => [entity.id, entity]))
   const exits = new Map(level.exits.map(exit => [exit.id, exit] as const))
   const artifacts = new Map<string, GameBehaviorProgram>()
   const bound = new Map<string, BoundGameBehavior>()
@@ -67,7 +67,10 @@ export function compileGameBehaviors(level: GameBehaviorBindingLevel, configurat
       throw new GameBehaviorCompileError(source.id, 'missing or incompatible cooked behavior program.')
     }
     artifacts.set(source.id, graph)
-    const addresses = graph.version === 2 ? gameBehaviorReachableInstructions(graph) : graph.nodeIds.map((_, pc) => pc)
+    const components = entities.get(binding.entityId)?.components
+    const compositionId = components && (components.find(component => component.type === 'visual2d')?.compositionId ?? null)
+    const addresses = graph.version === 2 || graph.animationEvents?.length
+      ? gameBehaviorReachableInstructions(graph, compositionId) : graph.nodeIds.map((_, pc) => pc)
     const parameters = level.parameters?.get(binding.entityId)
     const checkParameter = (parameterId: string, value: GameParameterValue | undefined, nodeId: string, write: boolean,
       numeric = false, port?: GameParameterPort) => {
@@ -92,7 +95,7 @@ export function compileGameBehaviors(level: GameBehaviorBindingLevel, configurat
         throw new GameBehaviorCompileError(graph.id, `missing exit for ${binding.entityId}.`, graph.nodeIds[address], 'exitId')
       }
     }
-    if (level.parameters && graph.version === 2) for (const address of graph.reachableData) {
+    if (level.parameters && graph.version === 2) for (const address of gameBehaviorReachableData(graph, compositionId)) {
       const node = graph.dataNodes[address]
       if (node.type === 'readParameter') checkParameter(node.parameterId, node.value, graph.dataNodeIds[address], false, node.compare !== 'equal')
       if (node.type === 'parameterValue') checkParameter(node.parameterId, undefined, graph.dataNodeIds[address], false, false, node.port)
@@ -160,15 +163,17 @@ function lowerGraph(source: GameBehaviorGraph, complete: boolean): GameBehaviorP
   for (const event of GAME_BEHAVIOR_ENTRIES) {
     if (Object.hasOwn(source.entries, event)) entries[event] = addresses.get(source.entries[event]!)
   }
+  const animationEvents = lowerTimelineEventRoutes(source, addresses)
   const data = source.version === 2 ? compileGameBehaviorData(source, nodes) : undefined
   const instructions = nodeIds.map(id => lowerInstruction(source.id, nodes.get(id)!, addresses, data?.inputs.get(id)))
   assertAcyclic(source.id, instructions, nodeIds)
   if (!data) {
     // The version-one node gate above rejected every version-two opcode.
-    return { version: 1, id: source.id, entries, instructions: instructions as GameBehaviorProgramV1['instructions'], nodeIds }
+    return { version: 1, id: source.id, entries, instructions: instructions as GameBehaviorProgramV1['instructions'], nodeIds,
+      ...(animationEvents?.length && { animationEvents }) }
   }
   const { dataNodes, dataNodeIds } = data
-  const roots = complete ? gameBehaviorReachableInstructions({ entries, instructions }).flatMap(pc => {
+  const roots = complete ? gameBehaviorReachableInstructions({ entries, instructions, animationEvents }).flatMap(pc => {
     const instruction = instructions[pc]
     if (instruction.type === 'setParameter') {
       if (!instruction.parameterId) throw new GameBehaviorCompileError(source.id, 'Choose an Actor parameter.', nodeIds[pc], 'parameterId')
@@ -179,7 +184,30 @@ function lowerGraph(source: GameBehaviorGraph, complete: boolean): GameBehaviorP
     return [instruction.condition]
   }) : []
   const reachableData = validateReachableGameBehaviorData(source.id, data, roots)
-  return { version: 2, id: source.id, entries, instructions, nodeIds, dataNodes, dataNodeIds, reachableData }
+  return { version: 2, id: source.id, entries, instructions, nodeIds, dataNodes, dataNodeIds, reachableData,
+    ...(animationEvents?.length && { animationEvents }) }
+}
+
+/** Detach and order route operands. Each selected source event has one known
+ * target, even if that node has no incoming wire from an ordinary entry. */
+function lowerTimelineEventRoutes(source: GameBehaviorGraph, addresses: ReadonlyMap<string, number>): GameBehaviorTimelineRoute[] | undefined {
+  if (source.animationEvents === undefined) return undefined
+  if (!Array.isArray(source.animationEvents) || source.animationEvents.length > GAME_BEHAVIOR_NODE_LIMIT) {
+    throw new GameBehaviorCompileError(source.id, 'Invalid or too many Timeline Event bindings.')
+  }
+  const routes = new Map<string, GameBehaviorTimelineRoute>()
+  for (const route of source.animationEvents) {
+    if (!route || !isGameSourceId(route.compositionId) || !isGameSourceId(route.timelineId) || !isGameSourceId(route.eventId)) {
+      throw new GameBehaviorCompileError(source.id, 'Choose a Timeline Event from the linked 2D source.')
+    }
+    const { compositionId, timelineId, eventId, nodeId } = route
+    const target = addresses.get(nodeId)
+    if (target === undefined) throw new GameBehaviorCompileError(source.id, `Timeline event ${eventId} needs a saved action node.`)
+    const key = `${compositionId}/${timelineId}/${eventId}`
+    if (routes.has(key)) throw new GameBehaviorCompileError(source.id, `Duplicate Timeline Event binding for ${key}.`, nodeId)
+    routes.set(key, { compositionId, timelineId, eventId, target })
+  }
+  return Array.from(routes.keys()).sort().map(key => routes.get(key)!)
 }
 
 /** Check a late-bound operand's syntax without requiring an attached Actor. */

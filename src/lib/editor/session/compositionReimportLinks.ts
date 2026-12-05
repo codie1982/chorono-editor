@@ -1,6 +1,7 @@
 import { gameIKBindings } from '../../game/ik/types'
 import type { ChronoScene } from '../../types'
 import { resolveGameAnimationBinding } from '../../game/animation/animationBinding'
+import { gameTimelineRouteIssue } from '../../game/animation/timelineEventPlayback'
 import { gameVisualLinkKey, gameVisualLinkOptions, gameVisualLinkUses } from '../../game/gameVisualLinks'
 import { resolveGameComponents } from '../../game/project'
 import type { GameAnimationBinding, GameComponent, GameProjectSourceV1 } from '../../game/types'
@@ -59,8 +60,23 @@ export function assertCompositionReimportLinks(previous: ChronoScene, candidate:
   for (const flow of project.setupFlows ?? []) for (const member of flow.members) {
     checkController(`${flow.name} / ${member.name}`, member.components)
   }
+  const graphs = new Map(project.behaviorGraphs?.map(graph => [graph.id, graph]))
   for (const level of project.levels) for (const actor of level.entities) {
-    checkController(actor.name, resolveGameComponents(actor, actor.definitionId ? definitions.get(actor.definitionId) : undefined))
+    const components = resolveGameComponents(actor, actor.definitionId ? definitions.get(actor.definitionId) : undefined)
+    checkController(actor.name, components)
+    const visual = components.find(component => component.type === 'visual2d')
+    if (visual?.compositionId !== id || visual.sprite || visual.model || visual.emitterLayerId) continue
+    const graph = graphs.get(level.behaviors?.find(binding => binding.entityId === actor.id)?.graphId ?? '')
+    const routes = graph?.animationEvents?.filter(route => route.compositionId === id) ?? []
+    if (!routes.length) continue
+    const machineId = components.find(component => component.type === 'animationController2d')?.stateMachineId
+    const previousMachine = previous.stateMachines?.find(machine => machine.id === machineId)
+    const candidateMachine = candidate.stateMachines?.find(machine => machine.id === machineId)
+    for (const route of routes) {
+      if (gameTimelineRouteIssue([route], previous, id, previousMachine)) continue
+      const issue = gameTimelineRouteIssue([route], candidate, id, candidateMachine)
+      if (issue) throw new Error(`"${actor.name}" Animation Events: ${issue}`)
+    }
   }
 
   const numericIds = (scene: ChronoScene) => new Set(gameUiScreenParameterCandidates(scene).map(parameter => parameter.id))

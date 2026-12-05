@@ -3,6 +3,10 @@ import { readFileSync } from 'node:fs'
 import { expect, it } from 'vitest'
 import { createEvaluatedWorldMatrixResolver } from '../../geometry/evaluatedWorldMatrix'
 import { createGameActorAnimator } from '../animation/GameActorAnimator'
+import { createGameCodeComponent } from '../behavior/authoring'
+import { compileGameCodeComponent } from '../behavior/codeCompiler'
+import { GameBehaviorDebugger } from '../behavior/debugger'
+import type { GameBehaviorDataLink } from '../behavior/types'
 import { gameBehaviorReferenceEngine, type GameBehaviorEngine } from '../behavior/engine'
 import { createWasmGameBehaviorEngine } from '../behavior/wasm/engine'
 import { gameTransformMatrix } from '../project'
@@ -130,5 +134,120 @@ it('requires an explicit configured chain on a multi-chain Actor', () => {
     expect(() => createGameLevelSession(source, 'level', {}, { engine: gameBehaviorReferenceEngine,
       compositionSources: scenes, createAnimator: createGameActorAnimator }))
       .toThrow(expect.objectContaining({ graphId: graph.id, nodeId: 'release-hand', pinId: 'chainId' }))
+  }
+})
+
+it('lowers handwritten IK reads and commands to the same typed graph operations', () => {
+  const graph = compileGameCodeComponent(createGameCodeComponent('ik-code', 'Track IK'), `
+function onEnter() {
+  game.setIKTarget("arm-upper");
+}
+function onInteract() {
+  if (game.ikTargetActive("arm-upper")) {
+    if (game.ikTargetDistance("arm-upper") <= 5) game.clearIKTarget("arm-upper");
+  }
+  if (game.distance2d(game.ikTipPosition("arm-upper"), game.ikTipPosition("leg-upper")) >= 20) {
+    game.showHint("Tips apart");
+  }
+}
+`)
+  expect(graph.nodes).toEqual(expect.arrayContaining([
+    expect.objectContaining({ type: 'setIKTarget', chainId: 'arm-upper' }),
+    expect.objectContaining({ type: 'clearIKTarget', chainId: 'arm-upper' }),
+  ]))
+  expect(graph.dataNodes).toEqual(expect.arrayContaining([
+    expect.objectContaining({ type: 'ikTargetActive', chainId: 'arm-upper' }),
+    expect.objectContaining({ type: 'ikTargetDistance', chainId: 'arm-upper' }),
+    expect.objectContaining({ type: 'ikTipPosition', chainId: 'arm-upper' }),
+    expect.objectContaining({ type: 'ikTipPosition', chainId: 'leg-upper' }),
+    expect.objectContaining({ type: 'distance2d' }),
+  ]))
+  expect(() => compileGameCodeComponent(graph, 'function onEnter() { if (game.ikTargetActive("arm", "leg")) game.pauseGame(); }'))
+    .toThrow(/saved IK Chain ID/)
+})
+
+it('reads displayed IK tips and the active world target independently for each chain in both engines', async () => {
+  const bytes = readFileSync(new URL('../../../../public/game/chorono-behavior.wasm', import.meta.url))
+  const wasm = await createWasmGameBehaviorEngine(bytes)
+  for (const engine of [gameBehaviorReferenceEngine, wasm]) {
+    const { project, scene, graph, handBinding, footBinding, compositionId } = makeGameMultiIKFixture()
+    // Keep the lower pivot constant but give its artwork a nonzero anchor.
+    const anchored = { ...scene, layers: scene.layers.map(layer => layer.id === handBinding.chain.lowerId
+      ? { ...layer, transform: { ...layer.transform, x: layer.transform.x - 4, anchorX: 4 } } : layer) }
+    const hand = { actorId: 'courier', chainId: handBinding.chain.upperId }
+    const foot = { actorId: 'courier', chainId: footBinding.chain.upperId }
+    const link = (from: string, output: string, to: string, input: string): GameBehaviorDataLink => ({
+      from: { nodeId: from, pinId: output }, to: { nodeId: to, pinId: input },
+    })
+    const readable = { ...graph, entries: { ...graph.entries, overlap: 'watch-tips' }, nodes: [...graph.nodes,
+      { id: 'watch-tips', type: 'branchCondition' as const, mode: 'true' as const, ifTrue: 'watch-foot' },
+      { id: 'watch-foot', type: 'branchCondition' as const, mode: 'true' as const, ifTrue: 'measure-foot', ifFalse: 'watch-hand' },
+      { id: 'measure-foot', type: 'branchCondition' as const, mode: 'true' as const, ifTrue: 'watch-hand' },
+      { id: 'watch-hand', type: 'branchCondition' as const, mode: 'true' as const, ifTrue: 'measure-hand' },
+      { id: 'measure-hand', type: 'branchCondition' as const, mode: 'true' as const },
+    ], dataNodes: [
+      { id: 'hand-tip', type: 'ikTipPosition' as const, ...hand }, { id: 'foot-tip', type: 'ikTipPosition' as const, ...foot },
+      { id: 'hand-active', type: 'ikTargetActive' as const, ...hand }, { id: 'foot-active', type: 'ikTargetActive' as const, ...foot },
+      { id: 'hand-distance', type: 'ikTargetDistance' as const, ...hand }, { id: 'foot-distance', type: 'ikTargetDistance' as const, ...foot },
+      { id: 'tips-distance', type: 'distance2d' as const }, { id: 'limit', type: 'distanceConstant' as const, value: 100 },
+      ...['tips', 'hand', 'foot'].map(id => ({ id: `${id}-within`, type: 'atMost' as const })),
+    ], dataLinks: [
+      link('hand-tip', 'point', 'tips-distance', 'from'), link('foot-tip', 'point', 'tips-distance', 'to'),
+      ...['tips', 'hand', 'foot'].flatMap(id => [link(`${id}-distance`, 'distance', `${id}-within`, 'value'),
+        link('limit', 'distance', `${id}-within`, 'limit'),
+        link(`${id}-within`, 'result', id === 'tips' ? 'watch-tips' : `measure-${id}`, 'condition')]),
+      link('hand-active', 'result', 'watch-hand', 'condition'), link('foot-active', 'result', 'watch-foot', 'condition'),
+    ] }
+    const session = createGameLevelSession({ ...project, behaviorGraphs: [readable] }, 'level', {},
+      { engine, compositionSources: new Map([[compositionId, anchored]]), createAnimator: createGameActorAnimator })
+    const debug = new GameBehaviorDebugger()
+    debug.configure({ trace: true, breakpoints: [] })
+    session.setBehaviorDebugger(debug)
+    const row = (id: string) => debug.snapshot().rows.find(visit => visit.nodeId === id && visit.tick === session.frame.tick)
+    const check = (active: boolean) => {
+      expect(session.frame.behaviorEvents.filter(event => event.kind === 'fault')).toEqual([])
+      for (const [prefix, target] of [['hand', { x: 140, y: 104 }], ['foot', { x: 134, y: 132 }]] as const) {
+        const expected = measure(session.frame, 'courier', anchored, prefix === 'hand' ? 'arm-tip' : 'leg-tip')
+        const tip = row(`${prefix}-tip`)?.value as { x: number; y: number }
+        near(tip, expected.x, expected.y)
+        if (active) expect(row(`${prefix}-distance`)?.value).toBeCloseTo(Math.hypot(expected.x - target.x, expected.y - target.y), 6)
+      }
+    }
+    try {
+      session.step()
+      check(false)
+      expect(row('hand-active')?.value).toBe(false)
+      expect(row('hand-distance')).toBeUndefined()
+      session.step()
+      check(true)
+      expect(row('hand-active')?.value).toBe(true)
+      expect(Number(row('hand-distance')?.value)).toBeGreaterThan(0)
+      session.step(); session.step()
+      check(true)
+      expect(row('hand-distance')?.value).toBeCloseTo(0, 6)
+      expect(row('foot-distance')?.value).toBeCloseTo(0, 6)
+      session.input.press('KeyE')
+      session.step()
+      expect(row('hand-active')?.value).toBe(true)
+      session.step(); session.step(); session.step()
+      expect(row('hand-active')?.value).toBe(false)
+      expect(row('hand-distance')).toBeUndefined()
+      expect(row('foot-active')?.value).toBe(true)
+      expect(row('foot-distance')?.value).toBeCloseTo(0, 6)
+      near(row('hand-tip')?.value as { x: number; y: number }, 158, 103)
+    } finally { session.stop() }
+
+    const unsafe = { ...readable, entries: { overlap: 'measure-hand' } }
+    const unknown = { ...unsafe, dataNodes: unsafe.dataNodes.map(node => node.id === 'hand-distance'
+      ? { ...node, chainId: 'missing-chain' } : node) }
+    expect(() => createGameLevelSession({ ...project, behaviorGraphs: [unknown] }, 'level', {},
+      { engine, compositionSources: new Map([[compositionId, anchored]]), createAnimator: createGameActorAnimator }))
+      .toThrow(expect.objectContaining({ nodeId: 'hand-distance', pinId: 'chainId' }))
+    const inactive = createGameLevelSession({ ...project, behaviorGraphs: [unsafe] }, 'level', {},
+      { engine, compositionSources: new Map([[compositionId, anchored]]), createAnimator: createGameActorAnimator })
+    try {
+      expect(inactive.step().behaviorEvents).toContainEqual(expect.objectContaining({ kind: 'fault', nodeId: 'hand-distance',
+        message: expect.stringContaining('no active Game target') }))
+    } finally { inactive.stop() }
   }
 })

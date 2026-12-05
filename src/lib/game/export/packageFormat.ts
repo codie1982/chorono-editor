@@ -3,8 +3,8 @@ import type { GAME_BEHAVIOR_PROGRAM_VERSION, GAME_BEHAVIOR_REGISTRY_VERSION, Gam
 import type { GAME_BEHAVIOR_WASM_ABI } from '../behavior/wasm/engine'
 import type { GameProjectSourceV1 } from '../types'
 
-/** Player 23 adds authored Loading and Result routes, entry spawn and checkpoint slots. */
-export const GAME_PLAYER_VERSION = 23
+/** Player 24 adds Visual Code IK reads and authored 2D Timeline event routes. */
+export const GAME_PLAYER_VERSION = 24
 export const GAME_PACKAGE_BYTES = 48 * 1024 ** 2
 export const GAME_PACKAGE_VISUAL_LIMIT = 128
 

@@ -12,6 +12,7 @@ import { GameBehaviorCanvas } from './GameBehaviorCanvas'
 import { GameBehaviorDebugPanel, GameBehaviorDebugToolbar, type GameBehaviorDebugPane } from './GameBehaviorDebugPanel'
 import { GameBehaviorNodeInspector } from './GameBehaviorNodeInspector'
 import { GameBehaviorNodePalette } from './GameBehaviorNodePalette'
+import { GameBehaviorTimelineEvents } from './GameBehaviorTimelineEvents'
 import { NameField } from './GameInspectorInputs'
 import type { GameBehaviorDebugBridge } from './gameBehaviorDebugBridge'
 import { connectGameBehavior, connectGameBehaviorData, gameBehaviorNodeLabels, gameBehaviorTitles, isGameBehaviorDataNode,
@@ -107,7 +108,7 @@ export function GameBehaviorEditor({ graph, source, compositions, level, actorId
     try {
       const program = compileGameBehaviorProgram(graph)
       const instructions = program.instructions.length
-      const events = Object.keys(program.entries).length
+      const events = Object.keys(program.entries).filter(entry => entry !== 'timelineEvent').length + (graph.animationEvents?.length ?? 0)
       result = `IR v${program.version} · ${instructions} ${instructions === 1 ? 'instruction' : 'instructions'}`
         + ` · ${events} connected ${events === 1 ? 'event' : 'events'}`
       for (const item of referencedLevels) compileGameBehaviors({ ...item, parameters: prepareGameParameters(source, item) }, {
@@ -198,6 +199,7 @@ export function GameBehaviorEditor({ graph, source, compositions, level, actorId
       </header>
       {debugGraph && <GameBehaviorDebugToolbar {...debugGraph} />}
       <div className={styles.scroll}>
+        <GameBehaviorTimelineEvents graph={graph} project={source} compositions={compositions} disabled={disabled} onEdit={commit} onFocusNode={focusNode} />
         <div className={styles.workspace}>
           <GameBehaviorNodePalette graph={graph} titles={titles} disabled={disabled} onAdd={add} />
           <GameBehaviorCanvas graph={graph} titles={titles} sockets={sockets} selected={selected?.id} disabled={disabled} debug={debug} onSelect={setSelection} onConnect={connect} onConnectData={connectData} />

@@ -311,6 +311,7 @@ export class GameSession {
     const previousCamera2d = this.currentFrame.camera2d
     const camera2d = this.cameraTracker && previousCamera2d && player
       ? this.cameraTracker.advance(previousCamera2d, actors[player.index]) : previousCamera2d
+    const animationStart = animationEvents.length
     actors = this.sources.animations?.sample(tick, actors, animationEvents, previousActors) ?? actors
     if (behavior) {
       const playerPose = player && actors[player.index]
@@ -320,7 +321,8 @@ export class GameSession {
         if (enabled && playerPose && strictlyInsideBox(bounds, playerPose)) return 'The player occupies the solid collider.'
         return undefined
       }, this.behaviorDebugger, this.sources.spatial?.points(tick, actors), this.assemblyMotion,
-        this.sources.animations?.prepareIK.bind(this.sources.animations)))
+        this.sources.animations?.prepareIK.bind(this.sources.animations),
+        animationEvents.length > animationStart ? animationEvents.slice(animationStart) : undefined))
       actors = this.appearance(actors, behavior)
       if (targetId && behavior.isConsumed(targetId)) targetId = undefined
     }

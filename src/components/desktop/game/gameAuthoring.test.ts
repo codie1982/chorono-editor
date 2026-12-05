@@ -2,6 +2,7 @@ import { expect, it } from 'vitest'
 import { emptyScene } from '@/lib/defaults'
 import { createGameCodeComponent } from '@/lib/game/behavior/authoring'
 import { compileGameCodeComponent } from '@/lib/game/behavior/codeCompiler'
+import type { GameBehaviorGraph } from '@/lib/game/behavior/types'
 import { initHistory } from '@/lib/editor/history'
 import { dispatchGameCommand, makeGameCommand, stepGameHistory } from '@/lib/editor/session/GameWorkspace'
 import { assignGameObjectDefinition, unpackGameObjectDefinition } from '@/lib/game/componentAuthoring'
@@ -93,6 +94,23 @@ it('rebinds Actor literals on each copied Level while preserving the shared Code
       })
     } finally { session.stop() }
   }
+})
+
+it('remaps explicit IK reads in a copied Level and keeps Graph Actor reads relative', () => {
+  const graph: GameBehaviorGraph = { id: 'door-graph', name: 'Read chain', version: 2, entries: {}, nodes: [], dataLinks: [],
+    dataNodes: [
+      { id: 'pose', type: 'ikTipPosition', actorId: 'dial', chainId: 'upper-joint' },
+      { id: 'reach', type: 'ikTargetDistance', chainId: 'upper-joint' },
+    ] }
+  const copy = duplicateGameLevel({ ...project, behaviorGraphs: [graph] }, first.id)
+  const level = copy.source.levels.find(item => item.id === copy.levelId)!
+  const duplicated = copy.source.behaviorGraphs?.find(item => item.id === level.behaviors?.[0].graphId)
+  expect(duplicated?.id).not.toBe(graph.id)
+  expect(duplicated?.dataNodes).toEqual([
+    { ...graph.dataNodes[0], actorId: level.entities.find(item => item.name === 'dial')?.id },
+    graph.dataNodes[1],
+  ])
+  expect(copy.source.behaviorGraphs?.[0]).toBe(graph)
 })
 
 it('places a linked emitter at its drop point and accepts the requested layer from the source picker', () => {

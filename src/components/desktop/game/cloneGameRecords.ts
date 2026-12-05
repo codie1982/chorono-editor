@@ -1,6 +1,7 @@
 import { gameIKBindingFields, gameIKBindings } from '@/lib/game/ik/types'
 import { copyGameIKTarget, remapGameIKOperation } from '@/lib/game/ik/ikTargets'
 import type { GameBehaviorBinding, GameBehaviorGraph } from '@/lib/game/behavior'
+import { isGameBehaviorIKRead } from '@/lib/game/behavior/types'
 import { boundGameActorLiteral, boundGameParameterId } from '@/lib/game/behavior/compiler'
 import { measureJson } from '@/lib/format/json'
 import { withGameLibraryFolder } from '@/lib/game/libraryFolders'
@@ -35,9 +36,17 @@ function cloneRecords(source: GameProjectSourceV1, level: Level, selected: reado
       if (node.type === 'requestLevel' && node.exitId && exits.has(node.exitId)) return { ...node, exitId: exits.get(node.exitId)! }
       return remapGameIKOperation(node, entities)
     })
+    const dataNodes = graph.dataNodes?.map(node => {
+      if (!isGameBehaviorIKRead(node) || !node.actorId) return node
+      const actorId = entities.get(node.actorId)
+      return actorId ? { ...node, actorId } : node
+    })
     const remapped = nodes.some((node, index) => node !== graph.nodes[index])
+      || dataNodes?.some((node, index) => node !== graph.dataNodes?.[index])
     if (!remapped) return id
-    const copy = { ...graph, id: newId(), name: copiedName(graph.name), nodes }
+    const copy = graph.version === 2
+      ? { ...graph, id: newId(), name: copiedName(graph.name), nodes, dataNodes: dataNodes! }
+      : { ...graph, id: newId(), name: copiedName(graph.name), nodes }
     remappedGraphs.set(id, copy.id)
     graphs.push(copy)
     return copy.id

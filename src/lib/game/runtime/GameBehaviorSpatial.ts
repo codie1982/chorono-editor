@@ -2,10 +2,12 @@ import type { ChronoScene } from '@/lib/types'
 import type { GameAnimationSampler } from '../animation/contracts'
 import { prepareGameAssemblyMotion, type GameAssemblyMotion } from '../assembly/gameAssemblyMotion'
 import { GameBehaviorCompileError, type BoundGameBehavior } from '../behavior/compiler'
+import { gameBehaviorReachableData } from '../behavior/dataPins'
 import type { GameBehaviorPoints } from '../behavior/evaluateData'
 import type { GameBehaviorExecutable } from '../behavior/engine'
 import type { GameHandPoseSampler } from '../behavior/handPoseSampler'
 import { gameBehaviorReachableInstructions, type GameBehaviorProgram } from '../behavior/program'
+import { isGameBehaviorIKRead } from '../behavior/types'
 import { gameTransformMatrix } from '../project'
 import type { GameProjectSourceV1, Level } from '../types'
 import { GAME_STEP_HZ } from './GameClock'
@@ -35,7 +37,8 @@ export class GameBehaviorSpatial {
    * uses the same check against the originally admitted composition and hinges. */
   assertBinding(entityId: string, program: GameBehaviorProgram): void {
     if (program.version !== 2) return
-    const ops = gameBehaviorReachableInstructions(program)
+    const compositionId = this.initialActors.find(actor => actor.id === entityId)?.compositionId ?? null
+    const ops = gameBehaviorReachableInstructions(program, compositionId)
     const hinge = ops.find(pc => program.instructions[pc].type === 'moveHinge')
     if (hinge !== undefined && (!this.motion.hinge(entityId) || ops.some(pc => program.instructions[pc].type === 'moveDoor'))) {
       throw new GameBehaviorCompileError(program.id, 'Move Hinge needs an admitted Construction hinge and one motion owner.', program.nodeIds[hinge])
@@ -51,7 +54,7 @@ export class GameBehaviorSpatial {
         throw new GameBehaviorCompileError(program.id, (cause as Error).message, program.nodeIds[pc], cause instanceof GameIKCommandError ? cause.pinId : 'target')
       }
     }
-    for (const pc of program.reachableData) {
+    for (const pc of gameBehaviorReachableData(program, compositionId)) {
       const node = program.dataNodes[pc]
       if (node.type === 'handPoint') {
         if (!this.samplesPlayer && !this.animator) throw new GameBehaviorCompileError(program.id, 'Restart Play to admit a new Hand Point source.', program.dataNodeIds[pc])
@@ -66,6 +69,15 @@ export class GameBehaviorSpatial {
       if (node.type === 'gripPoint' && !this.motion.pointForMember(entityId, node.memberId, 0, 0, this.initialActors)) {
         throw new GameBehaviorCompileError(program.id, 'Grip Point needs a member of this Actor’s placed Assembly.', program.dataNodeIds[pc], 'memberId')
       }
+      if (isGameBehaviorIKRead(node)) {
+        try {
+          if (!this.animations) throw new GameIKCommandError('A prepared Game IK Controller is required.', 'actorId')
+          this.animations.assertIKRead(node.actorId ?? entityId, node.chainId)
+        } catch (cause) {
+          throw new GameBehaviorCompileError(program.id, (cause as Error).message, program.dataNodeIds[pc],
+            cause instanceof GameIKCommandError ? cause.pinId : undefined)
+        }
+      }
     }
   }
 
@@ -73,6 +85,7 @@ export class GameBehaviorSpatial {
    * convention is applied before the Game Actor's world transform. */
   points(tick: number, actors: readonly GameActorFrame[]): GameBehaviorPoints {
     if (!this.animator && this.samplesPlayer && this.scene) this.sample(tick, this.scene)
+    let ikReads: Map<string, ReturnType<GameWorldAnimations['readIK']>> | undefined
     return {
       hand: (compositionId, layerId, point) => {
         const player = actors[this.playerIndex]
@@ -88,6 +101,22 @@ export class GameBehaviorSpatial {
         const result = this.motion.pointForMember(actorId, memberId, point.x, point.y, actors, angle)
         if (!result) throw new Error('The placed Actor’s grip member is unavailable.')
         return result
+      },
+      ik: (actorId, chainId, output) => {
+        if (!this.animations) throw new Error('A prepared Game IK Controller is required.')
+        const key = JSON.stringify([actorId, chainId])
+        const reads = ikReads ??= new Map()
+        let pose = reads.get(key)
+        if (!pose) {
+          pose = this.animations.readIK(tick, actors, actorId, chainId)
+          reads.set(key, pose)
+        }
+        if (output === 'ikTipPosition') return pose.tip
+        if (output === 'ikTargetActive') return !!pose.target
+        if (!pose.target) throw new Error('The selected IK chain has no active Game target. Check IK Target Active before reading distance.')
+        const distance = Math.hypot(pose.target.x - pose.tip.x, pose.target.y - pose.tip.y)
+        if (!Number.isFinite(distance)) throw new Error('The sampled IK target distance is not finite.')
+        return distance
       },
     }
   }
@@ -115,11 +144,14 @@ export function prepareGameBehaviorSpatial(source: GameProjectSourceV1, authored
   animations?: GameWorldAnimations): GameBehaviorSpatial {
   const hingeRoots = new Set<string>()
   const hingeNodes = new Map<string, { graphId: string; nodeId: string }>()
+  const compositions = new Map(resolved.entities.map(entity => [entity.id,
+    entity.components.find(component => component.type === 'visual2d')?.compositionId]))
   let samplesPlayer = false
   for (const [entityId, { graph }] of Array.from(bindings)) {
     if (graph.version !== 2) continue
-    samplesPlayer ||= graph.reachableData.some(pc => graph.dataNodes[pc].type === 'handPoint')
-    const pc = gameBehaviorReachableInstructions(graph).find(address => graph.instructions[address].type === 'moveHinge')
+    const compositionId = compositions.get(entityId) ?? null
+    samplesPlayer ||= gameBehaviorReachableData(graph, compositionId).some(pc => graph.dataNodes[pc].type === 'handPoint')
+    const pc = gameBehaviorReachableInstructions(graph, compositionId).find(address => graph.instructions[address].type === 'moveHinge')
     if (pc !== undefined) {
       hingeRoots.add(entityId)
       hingeNodes.set(entityId, { graphId: graph.id, nodeId: graph.nodeIds[pc] })
@@ -133,7 +165,8 @@ export function prepareGameBehaviorSpatial(source: GameProjectSourceV1, authored
   const player = resolved.entities[playerIndex]
   const compositionId = player?.components.find(component => component.type === 'visual2d')?.compositionId
   const spatial = new GameBehaviorSpatial(motion, playerIndex, compositionId, resolved.entities.map(entity => ({ ...entity.transform,
-    id: entity.id, name: entity.name, isPlayer: false })), samplesPlayer, executable, player && animations?.samplerFor(player.id), animations)
+    id: entity.id, name: entity.name, compositionId: compositions.get(entity.id), isPlayer: false })), samplesPlayer, executable,
+  player && animations?.samplerFor(player.id), animations)
   for (const [entityId, { graph }] of Array.from(bindings)) spatial.assertBinding(entityId, graph)
   return spatial
 }

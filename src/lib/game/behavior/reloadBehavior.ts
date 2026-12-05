@@ -3,6 +3,7 @@ import { gameBehaviorReachableInstructions, type GameBehaviorInstruction, type G
 
 export interface GameBehaviorReloadActor {
   readonly entityId: string
+  readonly compositionId?: string | null
   readonly switchOn: boolean
   readonly colliderDisabled: boolean
   readonly consumed: boolean
@@ -14,21 +15,31 @@ export interface GameBehaviorReloadActor {
  * its motion operands when it owns a door or hinge's live progress. */
 export function assertBehaviorReloadCompatible(before: GameBehaviorProgram, candidate: GameBehaviorProgram,
   actors: readonly GameBehaviorReloadActor[], audioAssetIds: ReadonlySet<string>, supportsSolid: (entityId: string) => boolean): void {
-  const enabledSolidMissing = actors.find(({ entityId }) => !supportsSolid(entityId))
-  const addresses = candidate.version === 2 ? gameBehaviorReachableInstructions(candidate) : candidate.nodeIds.map((_, pc) => pc)
-  for (const pc of addresses) {
-    const instruction = candidate.instructions[pc]
-    if (instruction.type === 'playSound' && !audioAssetIds.has(instruction.assetId)) {
-      throw new GameBehaviorCompileError(candidate.id, `Audio asset ${instruction.assetId} is not pinned in the running world.`,
-        candidate.nodeIds[pc], 'assetId')
-    }
-    if (instruction.type === 'setCollider' && enabledSolidMissing) {
-      throw new GameBehaviorCompileError(candidate.id, `Actor ${enabledSolidMissing.entityId} has no supported solid collider.`,
-        candidate.nodeIds[pc], 'enabled')
+  const oldEvents = before.animationEvents ?? []
+  const newEvents = candidate.animationEvents ?? []
+  if (oldEvents.length !== newEvents.length || oldEvents.some((route, index) => route.compositionId !== newEvents[index].compositionId
+    || route.timelineId !== newEvents[index].timelineId || route.eventId !== newEvents[index].eventId)) {
+    throw new GameBehaviorCompileError(candidate.id, 'Restart Play to change the set of pinned Timeline Events.')
+  }
+  const active = new Set<number>()
+  for (const actor of actors) {
+    const addresses = candidate.version === 2 || candidate.animationEvents?.length
+      ? gameBehaviorReachableInstructions(candidate, actor.compositionId) : candidate.nodeIds.map((_, pc) => pc)
+    for (const pc of addresses) {
+      active.add(pc)
+      const instruction = candidate.instructions[pc]
+      if (instruction.type === 'playSound' && !audioAssetIds.has(instruction.assetId)) {
+        throw new GameBehaviorCompileError(candidate.id, `Audio asset ${instruction.assetId} is not pinned in the running world.`,
+          candidate.nodeIds[pc], 'assetId')
+      }
+      if (instruction.type === 'setCollider' && !supportsSolid(actor.entityId)) {
+        throw new GameBehaviorCompileError(candidate.id, `Actor ${actor.entityId} has no supported solid collider.`,
+          candidate.nodeIds[pc], 'enabled')
+      }
     }
   }
 
-  const retained = new Map(addresses.map(pc => [candidate.nodeIds[pc], candidate.instructions[pc]] as const))
+  const retained = new Map(Array.from(active, pc => [candidate.nodeIds[pc], candidate.instructions[pc]] as const))
   const liveOwners = new Set<GameBehaviorInstruction['type']>()
   if (actors.some(actor => actor.switchOn)) liveOwners.add('toggleSwitch')
   if (actors.some(actor => actor.colliderDisabled)) liveOwners.add('setCollider')

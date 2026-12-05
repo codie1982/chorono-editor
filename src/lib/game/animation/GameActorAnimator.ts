@@ -2,7 +2,7 @@ import type { RigGoalOverrides } from '../../rig2d/frame'
 import { resolveGameIKChain } from '../ik/ikBinding'
 import type { GameIKChainRef } from '../ik/types'
 import { createGameTimelineAnimator } from '../render/GameHandPoseSampler'
-import { computeLocalTime, mergeOverrides, type OverrideMap } from '../../evaluator'
+import { computeLocalTime, getLayerValue, mergeOverrides, type OverrideMap } from '../../evaluator'
 import type { Vec2 } from '../../geometry/CoordinateSystem'
 import { createEvaluatedWorldMatrixResolver } from '../../geometry/evaluatedWorldMatrix'
 import { evaluateSceneFrame } from '../../runtime/evaluateSceneFrame'
@@ -213,10 +213,27 @@ class GameActorAnimator implements GameAnimationSampler {
   }
 }
 
-/** Bind an Actor-local or isolated preview sampler to a resolved source. No
- * media, renderer, wall time or editor history is acquired by this factory. */
+/** Bind an Actor-local or isolated preview sampler to a resolved source.
+ * Resolve configured IK chains once and project their tips using the same
+ * evaluated anchors and matrices as the sampled pose. The Game runtime
+ * receives centered composition points without importing the pose evaluator.
+ * No renderer, wall time or editor history is acquired by this factory. */
 export function createGameActorAnimator(scene: ChronoScene, binding?: GameAnimationControllerSource,
   chains: readonly GameIKChainRef[] = []): GameAnimationSampler {
-  for (const chain of chains) resolveGameIKChain(scene, chain)
-  return binding ? new GameActorAnimator(scene, binding) : createGameTimelineAnimator(scene)
+  const configured = new Map(chains.map(chain => [chain.upperId, resolveGameIKChain(scene, chain)]))
+  const sampler = binding ? new GameActorAnimator(scene, binding) : createGameTimelineAnimator(scene)
+  if (!configured.size) return sampler
+  return {
+    sample: sampler.sample.bind(sampler),
+    point: sampler.point.bind(sampler),
+    dispose: sampler.dispose.bind(sampler),
+    ikTip(sample, chainId) {
+      const chain = configured.get(chainId)
+      if (!chain) throw new Error(`The sampled pose has no IK chain "${chainId}".`)
+      const { lower, ik } = chain
+      const anchorX = getLayerValue(sample.overrides, lower.id, 'transform.anchorX', lower.transform.anchorX)
+      const anchorY = getLayerValue(sample.overrides, lower.id, 'transform.anchorY', lower.transform.anchorY)
+      return sampler.point(sample, lower.id, { x: ik.tip.x + anchorX, y: ik.tip.y + anchorY })
+    },
+  }
 }

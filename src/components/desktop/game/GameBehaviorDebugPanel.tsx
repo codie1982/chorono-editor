@@ -233,6 +233,7 @@ function TraceRows({ view, graphId, targets, titles, onFocusNode }: TraceRowsPro
         {title ? <button type="button" className="desktop-project-button" aria-label={`Focus ${title} at tick ${row.tick}`}
           onClick={() => onFocusNode(row.nodeId)}>{title}</button> : <code>{row.nodeId}</code>}
         <span className={styles.dim}>{actorName} · {gameBehaviorEventLabels[row.entry]} · {row.phase} · PC {row.pc}</span>
+        {row.timelineEvent && <span className={styles.dim}>{row.timelineEvent.eventName} · {row.timelineEvent.eventTimeMs} ms · activation {row.timelineEvent.activation}</span>}
       </span>
       {row.value !== undefined && <TraceValue value={row.value} port={row.valuePort} />}
       <span className={styles.outcome} data-outcome={row.outcome}>{row.outcome === 'committed' ? 'Committed' : 'Discarded'}</span>

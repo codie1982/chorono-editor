@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { useNativeModal } from '@/components/ui/useNativeModal'
 import { GAME_CODE_SOURCE_LIMIT } from '@/lib/game/behavior/authoring'
 import type { GameBehaviorGraph } from '@/lib/game/behavior/types'
@@ -11,8 +11,9 @@ import dialogStyles from './gameSetup.module.css'
 
 /** Edit an uncommitted TypeScript draft. Validate and Apply share the compiler;
  * Reload submits only saved source to the existing paused-world transaction. */
-export function GameCodeComponentEditor({ graph, disabled, debug, canReload, onEdit, onClose }: {
+export function GameCodeComponentEditor({ graph, disabled, debug, canReload, animationEvents, onEdit, onClose }: {
   graph: GameBehaviorGraph; disabled: boolean; debug?: GameBehaviorDebugBridge; canReload: boolean
+  animationEvents?: ReactNode
   onEdit: GameSourceEdit; onClose(): void
 }) {
   const [draft, setDraft] = useState<string>()
@@ -81,9 +82,12 @@ export function GameCodeComponentEditor({ graph, disabled, debug, canReload, onE
           <textarea data-game-code-text ref={input} value={value} readOnly={disabled || busy} spellCheck={false}
             maxLength={GAME_CODE_SOURCE_LIMIT} onChange={event => { setDraft(event.currentTarget.value); setDiagnostic(undefined) }} />
         </label>
+        {animationEvents}
         <details className={styles.output}><summary>Supported events and calls</summary>
-          <p>Use <code>onEnter()</code> or <code>onInteract()</code>. Bind each input name in the Actor Inspector.</p>
+          <p>Use <code>onEnter()</code>, <code>onInteract()</code> or <code>onTimelineEvent()</code>. Bind each input name in the Actor Inspector.</p>
           <pre>{'if (game.parameter("enabled") === true) {\n  game.setParameter("enabled", false);\n  game.showHint("Activated");\n}'}</pre>
+          <p>Read a named chain on this Actor with <code>ikTargetActive</code>, <code>ikTargetDistance</code> or <code>distance2d</code> between two <code>ikTipPosition</code> values. Guard a distance to target with nested conditions.</p>
+          <pre>{'if (game.ikTargetActive("arm-upper")) {\n  if (game.ikTargetDistance("arm-upper") <= 5) {\n    game.clearIKTarget("arm-upper");\n  }\n}'}</pre>
           <p>Other calls include <code>setCollider</code>, <code>playSound</code>, <code>pauseGame</code>, <code>finishGame(&quot;won&quot;)</code> and <code>moveHinge</code>.</p>
         </details>
         {diagnostic && <div className={styles.output}>

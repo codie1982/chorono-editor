@@ -2,13 +2,12 @@
 
 import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type PointerEvent } from 'react'
 import { useGraphNavigation, type GraphCamera, type GraphPoint } from '@/components/graph/useGraphNavigation'
-import { GAME_BEHAVIOR_ENTRIES } from '@/lib/game/behavior'
 import type { GameBehaviorBreakpoint } from '@/lib/game/behavior/debugger'
 import { gameBehaviorDataPins, type GameBehaviorDataPin, type GameBehaviorDataPinType } from '@/lib/game/behavior/dataPins'
 import type { GameBehaviorDataPort, GameBehaviorGraph } from '@/lib/game/behavior/types'
 import type { GameBehaviorSocketSources } from './gameBehaviorSocketSources'
 import type { GameBehaviorDebugBridge } from './gameBehaviorDebugBridge'
-import { gameBehaviorDataCaption, gameBehaviorDataLabels, gameBehaviorDataPinY, gameBehaviorEventCard, gameBehaviorEventLabels,
+import { gameBehaviorCanvasEntries, gameBehaviorDataCaption, gameBehaviorDataLabels, gameBehaviorDataPinY, gameBehaviorEventCard, gameBehaviorEventLabels,
   gameBehaviorInputY, gameBehaviorLayout, gameBehaviorOutputs, gameBehaviorPortLabels, gameBehaviorTarget,
   sameGameBehaviorDataPort, type GameBehaviorPort, type GameBehaviorVisualNode } from './gameBehaviorGraphView'
 import styles from './gameBehaviorEditor.module.css'
@@ -44,7 +43,7 @@ export function GameBehaviorCanvas({ graph, titles, sockets, selected, disabled,
   const [cursor, setCursor] = useState<GraphPoint>()
   const swallowClick = useRef(false)
   const wires = useMemo(() => {
-    const ports: readonly GameBehaviorPort[] = [...GAME_BEHAVIOR_ENTRIES.map(entry => ({ entry })), ...graph.nodes.flatMap(gameBehaviorOutputs)]
+    const ports: readonly GameBehaviorPort[] = [...gameBehaviorCanvasEntries.map(entry => ({ entry })), ...graph.nodes.flatMap(gameBehaviorOutputs)]
     return new Map(ports.map(port => [portKey(port), { port, target: gameBehaviorTarget(graph, port) }]))
   }, [graph])
   const wiredInputs = useMemo(() => new Set(Array.from(wires.values(), wire => wire.target)), [wires])
@@ -91,7 +90,7 @@ export function GameBehaviorCanvas({ graph, titles, sockets, selected, disabled,
   const portPoint = (port: GameBehaviorPort): GraphPoint | undefined => {
     if ('entry' in port) {
       return { x: gameBehaviorEventCard.x + gameBehaviorEventCard.width - 13,
-        y: gameBehaviorEventCard.y + 44 + GAME_BEHAVIOR_ENTRIES.indexOf(port.entry) * 27 }
+        y: gameBehaviorEventCard.y + 44 + gameBehaviorCanvasEntries.findIndex(entry => entry === port.entry) * 27 }
     }
     const rect = layout.get(port.nodeId)
     return rect && { x: rect.x + rect.width - 13, y: rect.y + (port.field === 'ifFalse' ? 88 : 65) }
@@ -268,7 +267,7 @@ export function GameBehaviorCanvas({ graph, titles, sockets, selected, disabled,
         </svg>
         <article className={styles.card} data-kind="event" style={{ left: gameBehaviorEventCard.x, top: gameBehaviorEventCard.y, width: gameBehaviorEventCard.width, height: gameBehaviorEventCard.height }}>
           <h4>Events</h4>
-          {GAME_BEHAVIOR_ENTRIES.map((entry, index) => <div key={entry} className={styles.pinRow} style={{ top: 32 + index * 27 }}>
+          {gameBehaviorCanvasEntries.map((entry, index) => <div key={entry} className={styles.pinRow} style={{ top: 32 + index * 27 }}>
             {output({ entry }, gameBehaviorEventLabels[entry])}
           </div>)}
         </article>

@@ -5,7 +5,7 @@ import type { GameBehaviorDataLink, GameBehaviorDataNode, GameBehaviorEntry, Gam
   GameParameterComparison } from './types'
 import type { GameParameterValue } from '../parameters/types'
 import { isGameParameterLiteral } from '../parameters/validation'
-import { isGameSourceId } from '../sourceValidation'
+import { isGameSourceId, isGameSourceName } from '../sourceValidation'
 import { GAME_CODE_SOURCE_LIMIT } from './authoring'
 
 /** Compile a bounded TypeScript authoring subset into the same JSON source as
@@ -50,12 +50,38 @@ export function compileGameCodeComponent(graph: GameBehaviorGraph, text: string)
     return reject(expression, 'Use a supported game API call.')
   }
 
-  /** Lower a condition on a stable Actor parameter to a Boolean data pin. */
+  /** Select an authored chain on this Code Component's Actor. An omitted
+   * operand uses its only configured chain, with the same rule as Visual Code. */
+  const ikChain = (source: ts.Node, args: readonly ts.Expression[]): string | undefined => {
+    if (!args.length) return undefined
+    const id = literal(args[0])
+    if (args.length !== 1 || !isGameSourceName(id)) return reject(source, 'Use one saved IK Chain ID.')
+    return id
+  }
+
+  /** Route one typed pure operand into the lowered graph. */
+  const dataInput = (node: GameBehaviorDataNode, output: string, to: string, input: string) => {
+    dataNodes.push(node)
+    dataLinks.push({ from: { nodeId: node.id, pinId: output }, to: { nodeId: to, pinId: input } })
+  }
+
+  /** Lower a point-distance operand without evaluating any user script. */
+  const distancePoint = (expression: ts.Expression, id: string): GameBehaviorDataNode => {
+    const { method, args } = call(expression)
+    if (method === 'ikTipPosition') return { id, type: 'ikTipPosition', chainId: ikChain(expression, args) }
+    return reject(expression, 'Use game.ikTipPosition() to supply a world point.')
+  }
+
+  /** Lower typed parameter and IK conditions to their existing Boolean graph pins. */
   const condition = (expression: ts.Expression, id: string): GameBehaviorDataNode => {
     if (expression.kind === ts.SyntaxKind.TrueKeyword || expression.kind === ts.SyntaxKind.FalseKeyword) {
       return { id, type: 'booleanConstant', value: expression.kind === ts.SyntaxKind.TrueKeyword }
     }
-    if (!ts.isBinaryExpression(expression)) return reject(expression, 'Test a parameter with ===, <= or >=.')
+    if (ts.isCallExpression(expression)) {
+      const { method, args } = call(expression)
+      if (method === 'ikTargetActive') return { id, type: 'ikTargetActive', chainId: ikChain(expression, args) }
+    }
+    if (!ts.isBinaryExpression(expression)) return reject(expression, 'Test a parameter or IK distance with ===, <= or >=, or use game.ikTargetActive().')
     const comparison: Partial<Record<ts.SyntaxKind, GameParameterComparison>> = {
       [ts.SyntaxKind.EqualsEqualsEqualsToken]: 'equal', [ts.SyntaxKind.LessThanEqualsToken]: 'atMost',
       [ts.SyntaxKind.GreaterThanEqualsToken]: 'atLeast',
@@ -63,15 +89,30 @@ export function compileGameCodeComponent(graph: GameBehaviorGraph, text: string)
     const compare = comparison[expression.operatorToken.kind]
     const { method, args } = call(expression.left)
     const value = literal(expression.right)
-    const parameterId = args.length === 1 ? literal(args[0]) : undefined
+    if (compare && typeof value === 'number' && Number.isFinite(value) && value >= 0) {
+      const distanceId = `${id}-distance`
+      if (method === 'ikTargetDistance' || method === 'distance2d') {
+        if (method === 'distance2d' && args.length !== 2) return reject(expression.left, 'Use two IK tip positions in game.distance2d().')
+        if (method === 'distance2d') {
+          dataInput(distancePoint(args[0], `${id}-from`), 'point', distanceId, 'from')
+          dataInput(distancePoint(args[1], `${id}-to`), 'point', distanceId, 'to')
+        }
+        dataInput(method === 'ikTargetDistance' ? { id: distanceId, type: 'ikTargetDistance', chainId: ikChain(expression.left, args) }
+          : { id: distanceId, type: 'distance2d' }, 'distance', id, 'left')
+        dataInput({ id: `${id}-limit`, type: 'distanceConstant', value }, 'distance', id, 'right')
+        return { id, type: 'compareValue', port: { type: 'number', unit: 'design units' }, compare }
+      }
+    }
+    const parameterId = method === 'parameter' && args.length === 1 ? literal(args[0]) : undefined
     if (method === 'parameter' && compare && isGameSourceId(parameterId) && isGameParameterLiteral(value)
       && (compare === 'equal' || typeof value === 'number')) return { id, type: 'readParameter', compare, parameterId, value }
-    return reject(expression, 'Use game.parameter("field-id") with a compatible literal.')
+    return reject(expression, 'Use a compatible literal with game.parameter(), game.ikTargetDistance() or game.distance2d().')
   }
 
   /** Lower a supported action to its existing Visual Code operation. */
   const action = (expression: ts.Expression, id: string, next?: string): GameBehaviorNode => {
     const { method, args } = call(expression)
+    if (method === 'setIKTarget' || method === 'clearIKTarget') return { id, type: method, chainId: ikChain(expression, args), next }
     const [a, b] = args.map(literal)
     if (method === 'setParameter' && args.length === 2 && isGameSourceId(a) && isGameParameterLiteral(b)) {
       return { id, type: 'setParameter', parameterId: a, value: b, next }
@@ -99,9 +140,7 @@ export function compileGameCodeComponent(graph: GameBehaviorGraph, text: string)
         const bodyOf = (node: ts.Statement) => ts.isBlock(node) ? node.statements : [node]
         const ifTrue = block(bodyOf(statement.thenStatement), entry, next, depth + 1)
         const ifFalse = statement.elseStatement ? block(bodyOf(statement.elseStatement), entry, next, depth + 1) : next
-        const data = condition(statement.expression, `${id}-condition`)
-        dataNodes.push(data)
-        dataLinks.push({ from: { nodeId: data.id, pinId: 'result' }, to: { nodeId: id, pinId: 'condition' } })
+        dataInput(condition(statement.expression, `${id}-condition`), 'result', id, 'condition')
         nodes.push({ id, type: 'branchCondition', mode: 'true', ifTrue, ifFalse })
       } else return reject(statement, 'Use game calls and if/else inside an event handler.')
       next = id
@@ -114,16 +153,21 @@ export function compileGameCodeComponent(graph: GameBehaviorGraph, text: string)
     if (!ts.isFunctionDeclaration(statement) || !statement.name || !statement.body || statement.parameters.length
       || statement.modifiers?.length || statement.asteriskToken || statement.typeParameters?.length
       || statement.type && statement.type.kind !== ts.SyntaxKind.VoidKeyword) {
-      return reject(statement, 'Declare function onEnter() or function onInteract().')
+      return reject(statement, 'Declare function onEnter(), onInteract() or onTimelineEvent().')
     }
-    const entry = statement.name.text === 'onEnter' ? 'enter' : statement.name.text === 'onInteract' ? 'interact' : undefined
+    const name = statement.name.text
+    const entry = name === 'onEnter' ? 'enter' : name === 'onInteract' ? 'interact' : name === 'onTimelineEvent' ? 'timelineEvent' : undefined
     if (!entry || seen.has(entry)) return reject(statement, 'Use each supported handler at most once.')
     seen.add(entry)
     serial = 0
     const address = block(statement.body.statements, entry)
     if (address) entries[entry] = address
   }
-  const candidate: GameBehaviorGraph = { ...graph, version: 2, code: { version: 1, text }, entries, nodes, dataNodes, dataLinks }
+  const { animationEvents: savedRoutes, ...source } = graph
+  const timelineEntry = entries.timelineEvent
+  const animationEvents = timelineEntry && savedRoutes?.map(route => ({ ...route, nodeId: timelineEntry }))
+  const candidate: GameBehaviorGraph = { ...source, version: 2, code: { version: 1, text }, entries, nodes, dataNodes, dataLinks,
+    ...(animationEvents && { animationEvents }) }
   assertGameBehaviorGraph(candidate)
   return candidate
 }

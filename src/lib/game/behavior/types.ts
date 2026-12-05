@@ -7,7 +7,19 @@ export type GameParameterComparison = 'equal' | 'atMost' | 'atLeast'
 export type GameParameterPort = { readonly type: 'number'; readonly unit: string }
   | { readonly type: 'boolean' | 'option' | 'actor' }
 
-export type GameBehaviorEntry = 'interact' | 'enter' | 'exit' | 'doorOpened' | 'doorClosed' | 'overlap'
+/** Address one chain on the bound Actor or an explicitly named Actor. */
+export interface GameBehaviorIKRead {
+  readonly type: 'ikTipPosition' | 'ikTargetDistance' | 'ikTargetActive'
+  readonly actorId?: string
+  readonly chainId?: string
+}
+
+/** Identify commands that borrow a committed IK pose without changing it. */
+export function isGameBehaviorIKRead(node: { readonly type: string }): node is GameBehaviorIKRead {
+  return node.type === 'ikTipPosition' || node.type === 'ikTargetDistance' || node.type === 'ikTargetActive'
+}
+
+export type GameBehaviorEntry = 'interact' | 'enter' | 'exit' | 'doorOpened' | 'doorClosed' | 'overlap' | 'timelineEvent'
 export type GameOutcome = 'won' | 'lost'
 
 type Branch = { readonly ifTrue: string; readonly ifFalse?: string }
@@ -47,6 +59,7 @@ export type GameBehaviorNode = GameBehaviorNodeV1 | { readonly id: string } & (
 export type GameBehaviorDataNode = { readonly id: string } & (
   | { readonly type: 'handPoint'; readonly compositionId: string; readonly layerId: string; readonly x: number; readonly y: number }
   | { readonly type: 'gripPoint'; readonly memberId: string; readonly x: number; readonly y: number }
+  | GameBehaviorIKRead
   | { readonly type: 'distance2d' }
   | { readonly type: 'distanceConstant'; readonly value: number }
   | { readonly type: 'atMost' }
@@ -68,11 +81,20 @@ export interface GameBehaviorDataLink {
   readonly to: GameBehaviorDataPort
 }
 
+/** One saved 2D event admits a single execution route in its exact source. */
+export interface GameTimelineEventRoute {
+  readonly compositionId: string
+  readonly timelineId: string
+  readonly eventId: string
+  readonly nodeId: string
+}
+
 interface GameBehaviorGraphSource {
   readonly id: string
   readonly name: string
   readonly entries: Readonly<Partial<Record<GameBehaviorEntry, string>>>
   readonly nodes: readonly GameBehaviorNode[]
+  readonly animationEvents?: readonly GameTimelineEventRoute[]
   /** Authored TypeScript for a Code Component. Saved with its lowered graph. */
   readonly code?: { readonly version: 1; readonly text: string }
 }

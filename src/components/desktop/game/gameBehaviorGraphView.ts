@@ -1,12 +1,16 @@
 import type { GraphRect } from '@/components/graph/useGraphNavigation'
 import { GAME_BEHAVIOR_ENTRIES, GAME_BEHAVIOR_NODE_LABELS } from '@/lib/game/behavior'
 import { GAME_BEHAVIOR_DATA_NODE_LABELS, gameBehaviorDataPins } from '@/lib/game/behavior/dataPins'
-import type { GameBehaviorSocketSources } from './gameBehaviorSocketSources'
-import type { GameBehaviorDataNode, GameBehaviorDataPort, GameBehaviorEntry, GameBehaviorGraph, GameBehaviorNode } from '@/lib/game/behavior/types'
+import { gameBehaviorIKChainOptions, type GameBehaviorSocketSources } from './gameBehaviorSocketSources'
+import { isGameBehaviorIKRead, type GameBehaviorDataNode, type GameBehaviorDataPort, type GameBehaviorEntry, type GameBehaviorGraph, type GameBehaviorNode } from '@/lib/game/behavior/types'
 
 export const gameBehaviorEventLabels: Record<GameBehaviorEntry, string> = {
   interact: 'On Interact', enter: 'On Enter', exit: 'On Exit', doorOpened: 'On Door Opened', doorClosed: 'On Door Closed', overlap: 'While Overlapping',
+  timelineEvent: 'On Timeline Event',
 }
+/** The canvas exposes Actor events. Timeline events get individual routes in
+ * Animation Events, while the Code Component owns the shared handler entry. */
+export const gameBehaviorCanvasEntries = GAME_BEHAVIOR_ENTRIES.filter(entry => entry !== 'timelineEvent')
 
 export type GameBehaviorVisualNode = GameBehaviorNode | GameBehaviorDataNode
 export type GameBehaviorKind = GameBehaviorVisualNode['type']
@@ -19,7 +23,7 @@ export type GameBehaviorPort =
   | { nodeId: string; field: 'next' | 'ifTrue' | 'ifFalse' }
 
 export const gameBehaviorPortLabels = { next: 'Next', ifTrue: 'True', ifFalse: 'False' } as const
-export const gameBehaviorEventCard: GraphRect = { x: 16, y: 16, width: 184, height: 38 + 27 * GAME_BEHAVIOR_ENTRIES.length }
+export const gameBehaviorEventCard: GraphRect = { x: 16, y: 16, width: 184, height: 38 + 27 * gameBehaviorCanvasEntries.length }
 export const gameBehaviorInputY = 46
 
 /** An output in the saved graph routes execution to at most one destination. */
@@ -75,6 +79,7 @@ export function removeGameBehaviorNode(graph: GameBehaviorGraph, nodeId: string)
   const nodes = next.nodes.filter(node => node.id !== nodeId)
   return next.version === 1 ? { ...next, nodes } : {
     ...next, nodes, dataNodes: next.dataNodes.filter(node => node.id !== nodeId),
+    ...(next.animationEvents && { animationEvents: next.animationEvents.filter(route => route.nodeId !== nodeId) }),
     dataLinks: next.dataLinks.filter(link => link.to.nodeId !== nodeId && link.from.nodeId !== nodeId),
   }
 }
@@ -99,6 +104,9 @@ export function newGameBehaviorNode(id: string, kind: GameBehaviorKind, required
     case 'moveHinge': return { id, type: kind, mode: 'openOnce', durationTicks: 48 }
     case 'handPoint': return { id, type: kind, compositionId: '', layerId: '', x: 0, y: 0 }
     case 'gripPoint': return { id, type: kind, memberId: '', x: 0, y: 0 }
+    case 'ikTipPosition':
+    case 'ikTargetDistance':
+    case 'ikTargetActive': return { id, type: kind }
     case 'distance2d': return { id, type: kind }
     case 'distanceConstant': return { id, type: kind, value: 24 }
     case 'atMost': return { id, type: kind }
@@ -150,11 +158,17 @@ export function connectGameBehaviorData(graph: GameBehaviorGraph, to: GameBehavi
 
 /** Identify cards where an authored operand has a useful at-a-glance value. */
 function hasDataCaption(node: GameBehaviorVisualNode): boolean {
-  return node.type === 'handPoint' || node.type === 'gripPoint' || node.type === 'distanceConstant' || node.type === 'booleanConstant'
+  return isGameBehaviorIKRead(node) || node.type === 'handPoint' || node.type === 'gripPoint'
+    || node.type === 'distanceConstant' || node.type === 'booleanConstant'
 }
 
 /** Show compact source names or constants while the Inspector holds the full value. */
 export function gameBehaviorDataCaption(node: GameBehaviorDataNode, sockets: GameBehaviorSocketSources): string | undefined {
+  if (isGameBehaviorIKRead(node)) {
+    const chains = gameBehaviorIKChainOptions(sockets, node.actorId)
+    const chain = node.chainId ? chains.find(item => item.id === node.chainId) : chains.length === 1 ? chains[0] : undefined
+    return chain?.name ?? 'Choose an IK chain'
+  }
   switch (node.type) {
     case 'handPoint': return sockets.hand.find(scene => scene.id === node.compositionId)?.layers
       .find(layer => layer.id === node.layerId)?.name ?? 'Choose a Hand layer'

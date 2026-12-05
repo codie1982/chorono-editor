@@ -100,6 +100,40 @@ In Visual Code, add **Animation → Set IK Target**. Pick the graph's Actor or a
 
 Player 19 pins behavior registry 5 and reads multi-chain Actor bindings. Player 18 ships the original single-chain contract. The compiler retains distinct IK operations. ABI 2 executes their bounded action paths and the host handles the checked operands by instruction address. Both render hosts receive the same sampled pose. [Runtime tests](../runtime/GameIKSession.test.ts)
 
+### Read a solved chain from Visual Code
+
+In **Animation**, add **IK Tip Position**, **IK Target Distance** or **IK
+Target Active**. Choose the graph's Actor or a named rig Actor in your Level,
+then select its **IK Chain**. The **World tip** output is a 2D point in Level
+design units after the committed tick's physics, animation and IK solve. It
+also follows the source animation when the Game target is inactive. **Distance**
+is the actual distance from that tip to the active, unblended Game goal. During
+a blend or on an unreachable target it can remain above zero. **Active** stays
+true during blend-out until the release envelope reaches zero.
+
+Connect **Active** to a Branch. On its **True** path, use **At most** with
+**Distance** and your design-unit threshold. Reading **Distance** without an
+active goal produces a diagnostic at that node and discards the invocation.
+Connect **World tip** to **Distance 2D** to compare it with another world point.
+**Trace** shows each evaluated point, distance and Boolean. Commands from the
+current tick change what the next tick solves and reports.
+
+TypeScript Code Components use the same reads on their bound Actor. Use
+the upper joint's source layer ID, or omit the argument on a single-chain
+Actor. To compare two tips use
+`game.distance2d(game.ikTipPosition("arm-upper"), game.ikTipPosition("leg-upper"))`.
+The active test guards the distance in a nested condition.
+
+```typescript
+function onInteract() {
+  if (game.ikTargetActive("arm-upper")) {
+    if (game.ikTargetDistance("arm-upper") <= 5) {
+      game.clearIKTarget("arm-upper")
+    }
+  }
+}
+```
+
 ## Pause from a Visual Code graph
 
 Bind Visual Code to an Actor with a trigger. In the palette, **Game Flow → Pause Game** adds a v2 instruction. Wire **On Enter → Branch → Pause Game**, connecting a Boolean value to **Condition** and the **True** execution pin to Pause Game. Assign a Pause UI Screen in **Game Settings → Gameplay** with a button bound to **Resume**. Play and Player 14 use the same command. The edited graph, its roles and optional menus belong to the project source.

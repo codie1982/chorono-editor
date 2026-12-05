@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import type { GameBehaviorDataPort, GameBehaviorGraph, GameBehaviorNode } from '@/lib/game/behavior/types'
 import { GameIKTargetFields } from './GameIKTargetFields'
+import { GameBehaviorIKChainFields } from './GameBehaviorIKChainFields'
 import { GameBehaviorParameterOperand } from './GameBehaviorParameterOperand'
 import { NumberField } from './GameInspectorInputs'
 import { gameBehaviorOutputs, gameBehaviorPortLabels, gameBehaviorTarget, isGameBehaviorDataNode,
@@ -104,41 +105,15 @@ function GameBehaviorOperands({ node, sockets, disabled, onChange }: {
     case 'requestLevel': return <BehaviorText label="Exit ID" value={node.exitId ?? ''} disabled={disabled} placeholder="Use Actor binding"
       onChange={exitId => onChange({ ...node, exitId: exitId.trim() || undefined })} />
     case 'setIKTarget':
-    case 'clearIKTarget': {
-      const chainOptions = (actorId?: string) => actorId
-        ? sockets.ikActors?.find(actor => actor.id === actorId)?.chains ?? []
-        : sockets.ikGraphChains ?? []
-      const chains = chainOptions(node.actorId)
-      return <>
-        <label className={styles.field}><span>Rig Actor</span>
-          <select value={node.actorId ?? ''} disabled={disabled}
-            onChange={event => {
-              const actorId = event.currentTarget.value || undefined
-              const chainId = chainOptions(actorId).some(chain => chain.id === node.chainId) ? node.chainId : undefined
-              onChange({ ...node, actorId, chainId })
-            }}>
-            <option value="">Graph Actor</option>
-            {node.actorId && !sockets.ikActors?.some(actor => actor.id === node.actorId) &&
-              <option value={node.actorId}>Missing · {node.actorId}</option>}
-            {sockets.ikActors?.map(actor => <option key={actor.id} value={actor.id}>{actor.name}</option>)}
-          </select>
-        </label>
-        <label className={styles.field}><span>IK Chain</span>
-          <select value={node.chainId ?? ''} disabled={disabled}
-            onChange={event => onChange({ ...node, chainId: event.currentTarget.value || undefined })}>
-            <option value="">{chains.length === 1 ? `Only configured chain · ${chains[0].name}` : 'Choose a chain'}</option>
-            {node.chainId && !chains.some(chain => chain.id === node.chainId) &&
-              <option value={node.chainId}>Unavailable · {node.chainId}</option>}
-            {chains.map(chain => <option key={chain.id} value={chain.id}>{chain.name}</option>)}
-          </select>
-        </label>
-        {node.type === 'setIKTarget' && <GameIKTargetFields level={sockets.ikLevel} target={node.target} disabled={disabled} useSaved
-          onChange={target => onChange({ ...node, target })} />}
-        <p className={styles.muted}>{node.type === 'clearIKTarget'
-          ? 'Releases the selected chain on the next simulation tick.'
-          : 'Applies the goal to the selected chain on the next simulation tick.'}</p>
-      </>
-    }
+    case 'clearIKTarget': return <>
+      <GameBehaviorIKChainFields selection={node} sockets={sockets} disabled={disabled}
+        onChange={selection => onChange({ ...node, ...selection })} />
+      {node.type === 'setIKTarget' && <GameIKTargetFields level={sockets.ikLevel} target={node.target} disabled={disabled} useSaved
+        onChange={target => onChange({ ...node, target })} />}
+      <p className={styles.muted}>{node.type === 'clearIKTarget'
+        ? 'Releases the selected chain on the next simulation tick.'
+        : 'Applies the goal to the selected chain on the next simulation tick.'}</p>
+    </>
     case 'pauseGame': return <p className={styles.muted}>
       Pauses after the current tick completes. The Pause screen assigned in Game Settings opens if available.
     </p>

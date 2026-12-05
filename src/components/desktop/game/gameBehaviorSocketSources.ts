@@ -23,6 +23,11 @@ export interface GameBehaviorSocketSources {
   readonly parameters?: readonly GameParameter[]
 }
 
+/** Share the chain choices across the graph's editable IK nodes and captions. */
+export function gameBehaviorIKChainOptions(sockets: GameBehaviorSocketSources, actorId?: string): readonly SocketReference[] {
+  return (actorId ? sockets.ikActors?.find(actor => actor.id === actorId)?.chains : sockets.ikGraphChains) ?? []
+}
+
 /** Find the Player compositions and assembly members available to the open
  * graph. An Actor document shows that instance's assembly, and a library
  * document shows sources across the graph's bindings. References remain

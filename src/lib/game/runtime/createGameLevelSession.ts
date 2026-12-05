@@ -73,7 +73,7 @@ function createResolvedSession(source: GameProjectSourceV1, level: Level, start:
   const parameters = prepareGameParameters(source, authored)
   const bindings = compileGameBehaviors({ ...world, parameters }, configuration, executable?.programs)
   // Keep sockets and placed members pinned even during a compatible v1 → v2 Reload.
-  const animations = prepareGameWorldAnimations(world, executable)
+  const animations = prepareGameWorldAnimations(world, executable, bindings)
   let spatial: ReturnType<typeof prepareGameBehaviorSpatial> | undefined
   try {
     if (bindings.size) spatial = prepareGameBehaviorSpatial(source, authored, world, bindings, executable, animations)

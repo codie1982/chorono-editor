@@ -11,7 +11,7 @@ const operationGroups = [
   { title: 'Data', operations: ['distance2d', 'distanceConstant', 'atMost', 'booleanConstant'] },
   { title: 'Control Flow', operations: ['branchCondition', 'branchSwitch', 'branchDoorOpen'] },
   { title: 'Actions', operations: ['moveHinge', 'toggleSwitch', 'moveDoor', 'setCollider', 'hint', 'heal', 'playSound'] },
-  { title: 'Animation', operations: ['setIKTarget', 'clearIKTarget'] },
+  { title: 'Animation', operations: ['setIKTarget', 'clearIKTarget', 'ikTipPosition', 'ikTargetDistance', 'ikTargetActive'] },
   { title: 'Parameters', operations: ['parameterValue', 'compareValue', 'readParameter', 'setParameter'] },
   { title: 'Game Flow', operations: ['pauseGame', 'requestLevel', 'finishGame'] },
 ] as const satisfies readonly { title: string; operations: readonly GameBehaviorKind[] }[]

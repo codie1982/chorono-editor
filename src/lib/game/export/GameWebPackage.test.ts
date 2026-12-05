@@ -49,8 +49,8 @@ it('pins a closed, relative static package and verifies the exact manifest diges
     const sri = async (input: Uint8Array) => 'sha256-' + btoa(String.fromCharCode(...Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', Uint8Array.from(input))))))
     expect(manifest.contentIntegrity).toBe(await sri(files['game.json']))
     expect(manifest.runtimeIntegrity).toBe(await sri(files['game.js']))
-    expect(manifest.runtimeVersion).toBe(23)
-    expect(manifest.behavior).toEqual({ programVersion: 2, registryVersion: 8, abiVersion: 2, wasmIntegrity: await sri(files['behavior.wasm']) })
+    expect(manifest.runtimeVersion).toBe(24)
+    expect(manifest.behavior).toEqual({ programVersion: 2, registryVersion: 9, abiVersion: 2, wasmIntegrity: await sri(files['behavior.wasm']) })
     expect(files['behavior.wasm']).toEqual(new Uint8Array(fixtureWasm))
     expect(decoder.decode(files['index.html'])).toContain(`src="./game.js" integrity="${manifest.runtimeIntegrity}"`)
     const parsed = JSON.parse(decoder.decode(files['game.json']))
@@ -58,6 +58,32 @@ it('pins a closed, relative static package and verifies the exact manifest diges
     expect(parsed.project).not.toHaveProperty('uiScreens')
     expect(parsed.project.libraryFolders).not.toHaveProperty('ui-screen/authoring-only')
     expect(parsed.behaviorPrograms).toEqual([])
+  } finally { output.lease.release() }
+})
+
+it('packages the sound and source marker used only by a 2D Timeline event route', async () => {
+  const { project, scene, ids } = makeGameAnimationFixture()
+  const event = { id: 'step', name: 'Step', timeMs: 40 }
+  const route = { compositionId: ids.composition, timelineId: ids.idleClip, eventId: event.id, nodeId: 'sound' }
+  const graph: GameBehaviorGraph = { id: 'footsteps', name: 'Footsteps', version: 2, entries: {}, dataNodes: [], dataLinks: [],
+    nodes: [{ id: 'sound', type: 'playSound', assetId: 'step-sound' }], animationEvents: [route] }
+  const source = { ...project, behaviorGraphs: [graph], levels: project.levels.map(level => ({ ...level,
+    behaviors: [{ entityId: ids.spectator, graphId: graph.id }],
+  })) }
+  const marked = { ...scene, timelines: scene.timelines.map(timeline => timeline.id === ids.idleClip ? { ...timeline, events: [event] } : timeline) }
+  const fetcher = vi.fn(fixtureFetch())
+  await expect(acquireGameWebPackage(source, ids.level, new Map([[ids.composition, marked]]), { fetch: fetcher }))
+    .rejects.toThrow('Missing Game sound step-sound.')
+  expect(fetcher).not.toHaveBeenCalled()
+  const sound = { id: 'step-sound', type: 'audio' as const, name: 'Step',
+    url: 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQQAAACAgICA' }
+  const output = await acquireGameWebPackage(source, ids.level, new Map([[ids.composition, { ...marked, assets: [sound] }]]), { fetch: fetcher })
+  try {
+    const files = unzipSync(new Uint8Array(await output.lease.value.arrayBuffer()))
+    const parsed = JSON.parse(new TextDecoder().decode(files['game.json']))
+    expect(parsed.project.behaviorGraphs[0].animationEvents).toEqual([route])
+    expect(parsed.visuals[0].scene.timelines[0].events).toEqual([event])
+    expect(parsed.audio).toMatchObject([sound])
   } finally { output.lease.release() }
 })
 

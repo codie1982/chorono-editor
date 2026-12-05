@@ -154,6 +154,14 @@
 .emptyBoard { position: absolute; inset: auto 9px 9px; margin: 0; font-size: .8125rem; color: var(--desktop-muted); pointer-events: none; }
 
 .output { border-block-start: 1px solid var(--desktop-line); }
+.animationEvents { padding: 8px 12px; font-size: .8125rem; }
+.animationEvents > summary { cursor: pointer; }
+.animationEvents > p { color: var(--desktop-muted); }
+.animationEventFields { display: grid; gap: 8px; align-items: end; grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr)); margin-block: 8px; }
+.animationEventFields button { justify-self: start; }
+.animationEventRoutes { display: grid; gap: 6px; padding: 0; list-style: none; }
+.animationEventRoutes li { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; overflow-wrap: anywhere; }
+.animationEventRoutes li > span:first-child { flex: 1 1 180px; }
 .outputBar { justify-content: space-between; padding: 8px 12px; border-block-end: 1px solid var(--desktop-line); }
 .outputBar span { font-size: .75rem; color: var(--desktop-muted); }
 .validationBody { display: grid; grid-template-columns: minmax(155px, 230px) minmax(0, 1fr); gap: 10px; padding: 8px 12px 12px; }

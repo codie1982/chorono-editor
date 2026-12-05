@@ -2,6 +2,7 @@ import { canonicalJson, hashCanonicalRecords } from '@/lib/hash/CanonicalRecordH
 import type { GameBehaviorProgram } from './program'
 import type { GameBehaviorEntry } from './types'
 import type { GameBehaviorDataValue } from './evaluateData'
+import type { GameTimelineMarkerEvent } from '../animation/contracts'
 
 export interface GameBehaviorBreakpoint {
   readonly graphId: string
@@ -23,6 +24,7 @@ export interface GameBehaviorDebugInvocation {
   readonly entityId: string
   readonly entry: GameBehaviorEntry
   readonly invocation: number
+  readonly timelineEvent?: Pick<GameTimelineMarkerEvent, 'compositionId' | 'timelineId' | 'eventId' | 'eventName' | 'eventTimeMs' | 'activation'>
 }
 
 export interface GameBehaviorDebugVisit extends GameBehaviorDebugInvocation {

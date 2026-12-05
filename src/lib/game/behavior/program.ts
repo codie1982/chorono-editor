@@ -1,11 +1,11 @@
-import type { GameBehaviorDataNode, GameBehaviorEntry, GameBehaviorNode, GameBehaviorNodeV1 } from './types'
+import type { GameBehaviorDataNode, GameBehaviorEntry, GameBehaviorIKRead, GameBehaviorNode, GameBehaviorNodeV1, GameTimelineEventRoute } from './types'
 
 export const GAME_BEHAVIOR_PROGRAM_VERSION = 2
-export const GAME_BEHAVIOR_REGISTRY_VERSION = 8
+export const GAME_BEHAVIOR_REGISTRY_VERSION = 9
 export const GAME_BEHAVIOR_NODE_LIMIT = 128
 
 /** Stable event order for program encoding and editor display. */
-export const GAME_BEHAVIOR_ENTRIES = ['interact', 'enter', 'exit', 'doorOpened', 'doorClosed', 'overlap'] as const satisfies readonly GameBehaviorEntry[]
+export const GAME_BEHAVIOR_ENTRIES = ['interact', 'enter', 'exit', 'doorOpened', 'doorClosed', 'overlap', 'timelineEvent'] as const satisfies readonly GameBehaviorEntry[]
 
 /** Stable opcode numbers across both profiles. Zero is reserved for no instruction. */
 export const GAME_BEHAVIOR_OPCODES = {
@@ -45,6 +45,7 @@ type LegacyInstruction = { [Type in GameBehaviorNodeV1['type']]: InstructionOf<T
 export type GameBehaviorDataInstruction = (
   | Omit<Extract<GameBehaviorDataNode, { type: 'handPoint' }>, 'id'>
   | Omit<Extract<GameBehaviorDataNode, { type: 'gripPoint' }>, 'id'>
+  | GameBehaviorIKRead
   | Omit<Extract<GameBehaviorDataNode, { type: 'distanceConstant' }>, 'id'>
   | Omit<Extract<GameBehaviorDataNode, { type: 'booleanConstant' }>, 'id'>
   | Omit<Extract<GameBehaviorDataNode, { type: 'readParameter' }>, 'id'>
@@ -58,7 +59,11 @@ interface GameBehaviorProgramBase {
   readonly id: string
   readonly entries: Readonly<Partial<Record<GameBehaviorEntry, number>>>
   readonly nodeIds: readonly string[]
+  readonly animationEvents?: readonly GameBehaviorTimelineRoute[]
 }
+
+/** Timeline route with its checked execution address. */
+export type GameBehaviorTimelineRoute = Omit<GameTimelineEventRoute, 'nodeId'> & { readonly target: number }
 
 /** Derived, level-independent program. Each instruction's index is its entry
  * address and position in the source map. The graph source remains the saved record. */
@@ -85,9 +90,10 @@ export function isGameBehaviorBranchInstruction(instruction: GameBehaviorInstruc
   return instruction.type === 'branchSwitch' || instruction.type === 'branchDoorOpen' || instruction.type === 'branchCondition'
 }
 
-/** Return the reachable execution addresses of a compiled program in order.
- * The bounded walk handles shared successors and doesn't evaluate operations. */
-export function gameBehaviorReachableInstructions(program: Pick<GameBehaviorProgram, 'entries' | 'instructions'>): readonly number[] {
+/** Return the ordered reachable execution addresses. Omit compositionId for
+ * graph-wide compilation and package analysis. Null identifies an Actor without a 2D visual. */
+export function gameBehaviorReachableInstructions(program: Pick<GameBehaviorProgram, 'entries' | 'instructions' | 'animationEvents'>,
+  compositionId?: string | null): readonly number[] {
   const seen = new Set<number>()
   const visit = (pc: number | undefined) => {
     if (pc === undefined || seen.has(pc)) return
@@ -98,6 +104,9 @@ export function gameBehaviorReachableInstructions(program: Pick<GameBehaviorProg
       visit(instruction.ifFalse)
     } else visit(instruction.next)
   }
-  GAME_BEHAVIOR_ENTRIES.forEach(entry => visit(program.entries[entry]))
+  GAME_BEHAVIOR_ENTRIES.forEach(entry => { if (entry !== 'timelineEvent') visit(program.entries[entry]) })
+  program.animationEvents?.forEach(route => {
+    if (compositionId === undefined || route.compositionId === compositionId) visit(route.target)
+  })
   return Array.from(seen).sort((a, b) => a - b)
 }

@@ -1,9 +1,9 @@
 import { GameBehaviorCompileError } from './compileError'
-import { isGameSourceId } from '../sourceValidation'
+import { isGameSourceId, isGameSourceName } from '../sourceValidation'
 import { isGameParameterLiteral } from '../parameters/validation'
-import { GAME_BEHAVIOR_NODE_LIMIT, type GameBehaviorDataInstruction } from './program'
+import { GAME_BEHAVIOR_NODE_LIMIT, gameBehaviorReachableInstructions, type GameBehaviorDataInstruction, type GameBehaviorProgramV2 } from './program'
 import type { GameParameter } from '../parameters/types'
-import type { GameBehaviorDataNode, GameBehaviorGraph, GameBehaviorNode, GameParameterPort } from './types'
+import { isGameBehaviorIKRead, type GameBehaviorDataNode, type GameBehaviorGraph, type GameBehaviorNode, type GameParameterPort } from './types'
 
 export type GameBehaviorDataPinType = 'point2d' | 'distance' | GameParameterPort['type']
 
@@ -19,6 +19,7 @@ export const GAME_BEHAVIOR_DATA_NODE_LABELS = {
   handPoint: 'Hand point', gripPoint: 'Grip point', distance2d: 'Distance 2D',
   distanceConstant: 'Distance constant', atMost: 'At most', booleanConstant: 'Boolean constant', readParameter: 'Read Parameter',
   parameterValue: 'Parameter Value', compareValue: 'Compare Values',
+  ikTipPosition: 'IK Tip Position', ikTargetDistance: 'IK Target Distance', ikTargetActive: 'IK Target Active',
 } as const satisfies Record<GameBehaviorDataNode['type'], string>
 
 const point = { id: 'point', label: 'Point', direction: 'output', type: 'point2d' } as const
@@ -29,6 +30,7 @@ const result = { id: 'result', label: 'Result', direction: 'output', type: 'bool
 export const GAME_BEHAVIOR_DATA_PINS = {
   handPoint: [point], gripPoint: [point], distanceConstant: [distance], booleanConstant: [result], readParameter: [result],
   parameterValue: [], compareValue: [result],
+  ikTipPosition: [{ ...point, label: 'World tip' }], ikTargetDistance: [distance], ikTargetActive: [{ ...result, label: 'Active' }],
   distance2d: [
     { id: 'from', label: 'From', direction: 'input', type: 'point2d' },
     { id: 'to', label: 'To', direction: 'input', type: 'point2d' },
@@ -142,6 +144,11 @@ function lowerDataNode(graphId: string, node: GameBehaviorDataNode, inputs?: Rea
   if (type === 'atMost') return { type, value: inputs?.get('value'), limit: inputs?.get('limit') }
   if (type === 'distanceConstant' && Number.isFinite(node.value) && node.value >= 0) return { type, value: node.value }
   if (type === 'booleanConstant' && typeof node.value === 'boolean') return { type, value: node.value }
+  if (isGameBehaviorIKRead(node)) {
+    if (node.actorId !== undefined && !isGameSourceId(node.actorId)) throw new GameBehaviorCompileError(graphId, 'Invalid IK Actor ID.', node.id, 'actorId')
+    if (node.chainId !== undefined && !isGameSourceName(node.chainId)) throw new GameBehaviorCompileError(graphId, 'Invalid IK Chain ID.', node.id, 'chainId')
+    return { type: node.type, ...(node.actorId && { actorId: node.actorId }), ...(node.chainId && { chainId: node.chainId }) }
+  }
   if (type === 'parameterValue' && isGameParameterPort(node.port) && (node.parameterId === '' || isGameSourceId(node.parameterId))) {
     return { type, parameterId: node.parameterId, port: node.port }
   }
@@ -190,7 +197,7 @@ function assertDataAcyclic(graphId: string, nodes: readonly GameBehaviorDataInst
 
 /** Check complete executable data inputs and return sorted active addresses.
  * Unused data remains editable and doesn't create Play/Build dependencies. */
-export function validateReachableGameBehaviorData(graphId: string, table: DataTable, roots: readonly number[]): readonly number[] {
+export function validateReachableGameBehaviorData(graphId: string, table: Pick<DataTable, 'dataNodes' | 'dataNodeIds'>, roots: readonly number[]): readonly number[] {
   const reachable = new Set<number>()
   const visit = (pc: number) => {
     if (reachable.has(pc)) return
@@ -211,4 +218,17 @@ export function validateReachableGameBehaviorData(graphId: string, table: DataTa
   }
   roots.forEach(visit)
   return Array.from(reachable).sort((a, b) => a - b)
+}
+
+/** Filter already compiled data roots through the animation routes active for
+ * a concrete Actor. The saved artifact still contains the full graph catalog. */
+export function gameBehaviorReachableData(program: GameBehaviorProgramV2, compositionId?: string | null): readonly number[] {
+  if (compositionId === undefined || !program.animationEvents?.length) return program.reachableData
+  const roots = gameBehaviorReachableInstructions(program, compositionId).flatMap(address => {
+    const instruction = program.instructions[address]
+    if (instruction.type === 'branchCondition' && instruction.condition !== undefined) return [instruction.condition]
+    if (instruction.type === 'setParameter' && instruction.input !== undefined) return [instruction.input]
+    return []
+  })
+  return validateReachableGameBehaviorData(program.id, program, roots)
 }

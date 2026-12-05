@@ -2,8 +2,9 @@
 
 import { gameBehaviorDataPins, gameParameterPort, sameGameBehaviorPinType } from '@/lib/game/behavior/dataPins'
 import type { GameParameterPort } from '@/lib/game/behavior/types'
-import type { GameBehaviorDataNode, GameBehaviorDataPort, GameBehaviorGraph } from '@/lib/game/behavior/types'
+import { isGameBehaviorIKRead, type GameBehaviorDataNode, type GameBehaviorDataPort, type GameBehaviorGraph } from '@/lib/game/behavior/types'
 import { NumberField } from './GameInspectorInputs'
+import { GameBehaviorIKChainFields } from './GameBehaviorIKChainFields'
 import { GameBehaviorParameterOperand } from './GameBehaviorParameterOperand'
 import { gameBehaviorDataLabels, sameGameBehaviorDataPort, type GameBehaviorVisualNode } from './gameBehaviorGraphView'
 import type { GameBehaviorSocketSources } from './gameBehaviorSocketSources'
@@ -17,6 +18,13 @@ export function GameBehaviorDataFields({ node, sockets, disabled, onChange }: {
   disabled: boolean
   onChange(node: GameBehaviorDataNode): boolean
 }) {
+  if (isGameBehaviorIKRead(node)) return <>
+    <GameBehaviorIKChainFields selection={node} sockets={sockets} disabled={disabled}
+      onChange={selection => onChange({ ...node, ...selection })} />
+    <p className={styles.muted}>{node.type === 'ikTipPosition' ? 'Reads the solved tip in Level design units.'
+      : node.type === 'ikTargetDistance' ? 'Distance from the solved tip to the current Game target. Check IK Target Active first.'
+      : 'True while the Game target is active, including blend-out.'}</p>
+  </>
   if (node.type === 'readParameter' || node.type === 'parameterValue') {
     return <GameBehaviorParameterOperand node={node} sockets={sockets} disabled={disabled} onChange={onChange} />
   }

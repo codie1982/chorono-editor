@@ -21,6 +21,7 @@ interface GoalTransition {
  * the target from current physics poses and borrows no editor state. */
 export class GameIKPlayback {
   private transition?: GoalTransition
+  private sampled?: { readonly tick: number; readonly point: Readonly<Vec2> }
 
   constructor(readonly binding: GameIKBinding, private readonly width: number, private readonly height: number) {}
 
@@ -37,6 +38,7 @@ export class GameIKPlayback {
   /** Map the target through the rigged Actor's inverse world pose and into
    * composition units. No writable pose or source reference escapes. */
   sample(tick: number, actor: GameActorFrame, actors: readonly GameActorFrame[]): RigGoal | undefined {
+    this.sampled = undefined
     const current = this.transition
     if (!current) return undefined
     const influence = this.weight(tick)
@@ -47,7 +49,14 @@ export class GameIKPlayback {
     const { target } = current
     const world = 'point' in target ? target.point : gameTransformMatrix(actors[target.index]).applyToPoint(target.offset)
     const basis = gameTransformMatrix(actor).translate(-this.width / 2, -this.height / 2)
+    this.sampled = { tick, point: world }
     return { point: basis.invert().applyToPoint(world), space: 'composition', weight: this.binding.goalWeight, influence }
+  }
+
+  /** Report the unblended world goal used on this tick. Later Set or Clear
+   * commands cannot change the measurement until their next solve. */
+  sampledTarget(tick: number): Readonly<Vec2> | undefined {
+    return this.sampled?.tick === tick ? this.sampled.point : undefined
   }
 
   /** Evaluate an envelope from the absolute tick so render cadence cannot

@@ -5,7 +5,9 @@ import { createPortal } from 'react-dom'
 import { PanelOwnerDocument } from '@/components/ui/panelOwnerDocument'
 import type { ChronoScene } from '@/lib/types/core'
 import type { GameProjectSourceV1 } from '@/lib/game/types'
+import { assertGameBehaviorGraph } from '@/lib/game/behavior'
 import { GameBehaviorEditor } from './GameBehaviorEditor'
+import { GameBehaviorTimelineEvents } from './GameBehaviorTimelineEvents'
 import { GameCodeComponentEditor } from './GameCodeComponentEditor'
 import type { GameBehaviorDebugBridge } from './gameBehaviorDebugBridge'
 import type { GameSourceEdit } from './gameAuthoring'
@@ -104,6 +106,15 @@ export function GameBehaviorDocument({ request, source, compositions, debug, loc
   }
   const editor = graph.code
     ? <GameCodeComponentEditor key={graph.id} graph={graph} debug={debug} canReload={mode === 'paused'} disabled={editingBlocked}
+      animationEvents={<GameBehaviorTimelineEvents graph={graph} project={source} compositions={compositions} disabled={editingBlocked}
+        onEdit={(label, update) => edit(label, current => {
+          if (!current) throw new Error('The Game project is missing.')
+          const previous = current.behaviorGraphs?.find(item => item.id === graph.id)
+          if (!previous) throw new Error('The Code Component is missing.')
+          const next = update(previous)
+          assertGameBehaviorGraph(next)
+          return { ...current, behaviorGraphs: current.behaviorGraphs!.map(item => item === previous ? next : item) }
+        }) !== false} />}
       onClose={close} onEdit={edit} />
     : <GameBehaviorEditor graph={graph} source={source} compositions={compositions} level={level} actorId={request.actorId}
     focusNodeId={request.focusNodeId} focusRequest={request.focusRequest}

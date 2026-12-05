@@ -37,11 +37,11 @@ export function GameBehaviorFields({ source, level, entity, resolvedEntity, disa
   const attachGraph = (existing: GameBehaviorGraph | undefined, label = 'Set behavior graph') => {
     const nextBinding: GameBehaviorBinding | undefined = existing && { entityId: entity.id, graphId: existing.id }
     const solid = resolvedEntity.components.find(component => component.type === 'boxCollider2d')
-    const isDoor = existing?.nodes.some(node => node.type === 'moveDoor')
+    const isDoor = !playerSelected && existing?.nodes.some(node => node.type === 'moveDoor')
     const size = solid ?? { width: isDoor ? GAME_ENTITY_SIZE.wallWidth : GAME_ENTITY_SIZE.sensorWidth,
       height: isDoor ? GAME_ENTITY_SIZE.wallHeight : GAME_ENTITY_SIZE.sensorHeight }
     const newSolid = isDoor && !solid ? { id: crypto.randomUUID(), type: 'boxCollider2d' as const, width: size.width, height: size.height } : undefined
-    const needsTrigger = existing && !resolvedEntity.components.some(component => component.type === 'trigger2d')
+    const needsTrigger = !playerSelected && existing && !resolvedEntity.components.some(component => component.type === 'trigger2d')
     const newTrigger = needsTrigger ? { id: crypto.randomUUID(), type: 'trigger2d' as const, priority: 0,
       width: size.width + (isDoor ? 48 : 0), height: size.height + (isDoor ? 48 : 0) } : undefined
     return onEdit(label, current => {
@@ -87,7 +87,7 @@ export function GameBehaviorFields({ source, level, entity, resolvedEntity, disa
     <legend>Behavior</legend>
     <label className={styles.field}>
       <span>Graph or Code Component</span>
-      <select className={styles.input} data-game-actor-behavior-source value={binding?.graphId ?? ''} disabled={disabled || playerSelected}
+      <select className={styles.input} data-game-actor-behavior-source value={binding?.graphId ?? ''} disabled={disabled}
         onChange={event => attachGraph(graphs.find(candidate => candidate.id === event.currentTarget.value))}>
         <option value="">None</option>
         {binding && !graph && <option value={binding.graphId}>Missing graph</option>}
@@ -153,7 +153,7 @@ export function GameBehaviorFields({ source, level, entity, resolvedEntity, disa
       ? <button type="button" className="desktop-project-button" data-game-visual-code-actor={entity.id} data-game-visual-code-level={level.id}
         onClick={event => onOpenBehavior({ graphId: graph.id, actorId: entity.id, levelId: level.id, opener: event.currentTarget })}>
         {graph.code ? 'Open Code Component' : 'Open Visual Code'}</button>
-      : <button type="button" className="desktop-project-button" disabled={disabled || playerSelected}
+      : <button type="button" className="desktop-project-button" disabled={disabled}
         onClick={event => createGraph(event.currentTarget)}>New Behavior</button>}
   </fieldset>
 }

@@ -138,7 +138,6 @@ function clipIssue(timeline: Timeline | undefined, duplicate: boolean, layerIds:
   if (!Number.isSafeInteger(loopCount) || loopCount < 0) return 'loop count must be a nonnegative integer.'
   const cycles = timeline.loop ? Math.max(1, loopCount) : 1
   if (!Number.isFinite(timeline.durationMs * cycles * (timeline.pingPong ? 2 : 1))) return 'the loop duration must be finite.'
-  if (timeline.events?.length) return 'authored timeline event markers require a Game event binding.'
   const missing = timeline.tracks.find(track => {
     const target = parseTrackTarget(track.target)
     return target?.entityType === 'layer' && !layerIds.has(target.entityId)
