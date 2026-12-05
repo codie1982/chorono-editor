@@ -1,5 +1,16 @@
 # Chorono — kalan üretim araçları, hareket ve yüzey etkileşimi
 
+**28 Kasım üretim önceliği:** Kullanıcı D2 deforme yüzeye UV bağlı dinamik ayak
+izini [v0.8.0 G8-D2](plans/v0.8.0-master-plan.md#31-d2--deforme-yüzeyde-uvye-bağlı-dinamik-ayak-izi)
+hedefine erteledi. Teknik ayrıntılar daha sonra eklenecek. D3 fiziksel çökme
+ayrı açık kapsamdır.
+
+**5 Aralık ortak simülasyon kararı.** [v0.6.0 Simulation Studio yapım planı](plans/v0.6.0-simulation-studio-build-plan.md)
+üç Simulation ekranını, ortak Bake akışını ve ileri fizik ailelerini v0.6.0
+dalına alır. Önce mevcut 3D parçacık Bake ve Render’a bağlanır. F1/D1/W1/Z1
+kanıtları mevcut profillerini korur. D2/D3 ve ileri corrective/full-body kendi
+kabul kapsamlarında ilerler.
+
 28 Kasım 2026 · Kullanıcının sprite/skin, yüzey izi, Texture ve Video editörü
 kararlarına göre güncellenmiş **geliştirme planı**. Aşağıdaki yeni teslimler
 için durum aşağıda ayrılmıştır. Mevcut uygulama kaydı
@@ -192,6 +203,16 @@ Video kolu T0'dan sonra bağımsız yürüyebilir; dinamik fizik bitene kadar be
   temel UV0 sessizce değiştirilmez. İlk 2D/3D destek profilleri ayrı açıklanır.
 
 ### V1/V2 — Video Editor
+
+**Ortak efekt akışı:** [v0.7.0 FX0–FX8](plans/v0.7.0-effects-flow-plan.md),
+2D ile Video için aynı stack/typed graph/kernel ve kitap rehberli matematik
+sözleşmesini sağlar. V1 gerekli temel alt kümeyi tüketir; üç fazın 78 kartı
+v0.7.0 birleşik kabulünde tamamlanır.
+
+**28 Kasım sürüm kararı:** V1/V2, [v0.7.0 ana planına](plans/v0.7.0-master-plan.md)
+bağlandı. Güncel kapsam V1 temel mask/efekt/başlık/geçiş ve ses kontrollerini
+içerir; V2 gelişmiş kurgu/kompozisyonu tamamlar. Her ikisi v0.7.0 hedefidir.
+Aşağıdaki ilk ayrımın aşama eşlemesi için v0.7.0 planı esas alınır.
 
 - V1 gerçek sayfa: Media bin, preview monitor, çoklu video/image ve ses track'i,
   transport/zaman cetveli, waveform/thumbnail, inspector ve export girişi.

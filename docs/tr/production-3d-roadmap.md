@@ -9,13 +9,11 @@ kapsamına alır. Dar Game önizlemesi [v0.8.0’a](plans/3d-animation-character
 taşındı. AN-F2 üretim araçları ve AN-F3 uzmanlık paketleri sonraki teslimlerdir.
 Bu kayıt uygulama/kabul ilanı değildir.
 
-**28 Kasım 2026 · Simülasyon kapsam kararı verildi.**
-[v0.10.0 ortak 2D/3D simülasyon planı](plans/v0.10.0-master-plan.md)
-3D modelleme bağlamında Simulation workspace, particle sistemi, cloth/rigid/
-liquid/gas ve typed Bake/Render/Game adapter'larını sahiplenir. Önceki “genel
-solver ayrı karar gerektirir” kayıtlarının bu dar kapsamı artık SIM10 kapılarına
-bağlıdır; Q0–Q5 model/rig programı yeniden yazılmaz. İlk öncelik 3D particle
-uçtan uca kabulüdür; bütün sistemler particle graph'a dönüştürülmez.
+**5 Aralık 2026 · Simulation Studio v0.6.0 kapsamı.**
+[Yapım planı](plans/v0.6.0-simulation-studio-build-plan.md) üç 3D Simulation
+ekranını, ortak Bake ve Render’ı, rijit cisim, kırılma, kumaş, sıvı ve gazı
+sahiplenir. İlk kabul mevcut 3D parçacıkla Bake ve Render zinciridir.
+Fizik aileleri kendi düzenleme araçları ve kabul deneyleriyle ilerler.
 
 **28 Kasım 2026 · Game3D V1 eşlemesi:** [v0.9.0](plans/v0.9.0-master-plan.md)
 ortak Game2D altyapısı üzerinde 3D runtime transform/renderer/camera/physics/query

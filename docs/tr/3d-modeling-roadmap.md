@@ -6,8 +6,8 @@ rig'li karakterler dahil tüm sahnenin kliplerini düzenler. İki alan aynı
 belge ve taslak geçmişini kullanır. [Karakter planı](plans/3d-animation-character-plan.md) ·
 [Modüler Rig kabul sırası](plans/3d-modular-rig-plan.md)
 
-**28 Kasım 2026 · 3D simülasyon ve partikül kapsamı:**
-[v0.10.0 ana planı](plans/v0.10.0-master-plan.md), Model bağlamından açılan
+**5 Aralık 2026 · 3D simülasyon ve partikül kapsamı.**
+[v0.6.0 Simulation Studio planı](plans/v0.6.0-simulation-studio-build-plan.md), Model bağlamından açılan
 **Simülasyonlar ve Deformasyonlar** çalışma alanını ekler. Seçili model,
 scene/kamera/zaman korunur; ilk ana kabul 3D particle emitter/force/collision →
 preview → Bake/Apply → Render/cache playback'tir. Cloth/rope, rigid/prefracture,

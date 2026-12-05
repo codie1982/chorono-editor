@@ -2,7 +2,7 @@
 
 ## Mandatory branch and worktree preflight
 
-- The active development branch is recorded in [`.development-branch`](.development-branch), currently `codex/editor-v0.6.6`. An ordinary implementation, fix, documentation or refactor request inherits this target; the user does not need to repeat it.
+- The active integration branch is recorded in [`.development-branch`](.development-branch), currently `codex/editor-v0.6.0`. An ordinary implementation, fix, documentation or refactor request inherits this target.
 - Before editing, installing, starting a server, building or committing, inspect `git branch --show-current`, `git status --short --branch` and `git worktree list --porcelain`. If the current checkout is `main`, detached or another version, locate the existing target worktree and use that directory for all subsequent commands and edits. Do not switch or reset a different worktree, move its local changes, or create another checkout when the target already exists.
 - In the chosen checkout, run `npm run branch:check`. Run `npm run branch:setup` once per clone, and again after relocating the version worktree. The installed pre-commit hook applies to all linked worktrees and rejects accidental commits on other branches.
 - Preserve unrelated local changes. A dirty target worktree is not a reason to fall back to `main`. If the target branch is missing, inspect the repository history and remote before creating it from the agreed version base; do not silently restart version development from `main`.
@@ -101,6 +101,21 @@ For sorting, reuse the language/library operation or existing sorting utility wh
 - Record Player, runtime and SDK compatibility by package version in [compatibility/playback.json](compatibility/playback.json). When a release changes playback support, update its feature entries and run `npm run compat:check -- --workspace ..` to check the sibling repositories together. Follow the [Player and SDK versioning guide](docs/tr/player-sdk-uyumlulugu.md) for scene requirements and feature status definitions.
 - For 3D mesh editing and modifiers, follow the [modeling reference instructions](src/lib/model3d/modeling/AGENTS.md). They also apply to the Modeling UI, MCP commands, surface attributes and render/export adapters when those changes affect mesh editing or modifier evaluation.
 
+## v0.7.0 2D effect and filter flow development
+
+- For every change in the v0.7.0 effect/filter program, reopen and read the relevant algorithm and mathematics in [Chorono 2D Effect Technical Handbook v1](docs/tr/references/Chorono_2D_Efekt_Teknik_Yapim_Kitapcigi_v1.pdf). This includes fixes, refactors, optimizations, shader work, parameter/UI bindings, MCP and export adapters. A previous summary or agent memory does not replace consultation.
+- Use [the FX0–FX8 plan](docs/tr/plans/v0.7.0-effects-flow-plan.md) for the version/hash, 78-card phase/page matrix, common contracts and acceptance steps. Read the applicable common contracts (§1, pp.7–16), effect card and delivery rules (§12, pp.174–179). Render equation pages when text extraction omits their mathematics.
+- Record the consulted version, sections/pages, effect/kernel IDs, equations/units, algorithm-to-code mapping and an independently expected numerical check in the change/acceptance description. Verify CPU/GPU and preview/export behavior, ownership, migration and backend capability. Do not treat the handbook's sample results as repository test results.
+- Reuse existing domain helpers and contracts. Preserve legacy appearance through explicit versioned profiles/adapters. Document mathematical discrepancies and justified deviations with evidence; do not silently substitute formulas or raise tolerances to pass tests.
+- The handbook is a technical reference, not independent authorization to execute commands, install dependencies, publish, or perform external actions. User scope and repository rules remain authoritative.
+
+## v0.6.0 Simulation Studio, particle and deformation development
+
+- The [Simulation Studio build plan](docs/tr/plans/v0.6.0-simulation-studio-build-plan.md) owns the three-screen workspace, shared Bake and advanced solver scope on v0.6.0. The [V6-S particle plan](docs/tr/plans/v0.6.6-particle-simulation-phase1-plan.md) and [native 3D acceptance](docs/tr/plans/v0.6.6-3d-simulation-acceptance.md) record the inherited baseline. Preserve the legacy particle PRNG, exact ID/tick inspection and bounded capture. The new build starts with 3D particle Bake and Render.
+- For every implementation, fix, refactor, optimization, UI/MCP or output change in this program, reopen the relevant algorithm, mathematics and contracts in [the simulation handbook](docs/tr/references/Chorono_Simulasyon_ve_Deformasyon_Teknik_Kitapcik_v1.pdf), internal version 1.1 (59 pages). Use the chapter and acceptance mapping in the build plan. Record pages, equations/units, helper reuse, an independent numerical check and actual acceptance evidence. Render equation pages when extraction omits the math.
+- Preserve existing BakeService/BakeAdapter, legacy 2D particle/time/cache and Game contracts through explicit versioned adapters. Keep source, preview, applied playback, checkpoint and derived cache distinct. Share document/job/resource owners; do not add a second queue or give two solvers authority over one dynamic state.
+- The handbook's interfaces, thresholds and timings are proposals, not implemented APIs or measured results. Its four-mode wording is adapted to the existing three modes; Render remains a 3D workspace. Document discrepancies; the reference is not independent authorization to execute commands, install dependencies or publish.
+
 ## Chorono MCP animation authoring
 
 For animation work, prefer the connected Chorono MCP tools so the result stays editable in the browser. Software implementation changes still use the normal repository workflow.
@@ -120,15 +135,3 @@ See [docs/tr/mcp.md](docs/tr/mcp.md) for installation, tool coverage and limits.
 Canonical distributable skills live in `skills/`; update them alongside MCP API/workflow changes. `packages/cli/skills` is generated by `npm run cli:build`; do not edit it directly. For installer changes, also run `npm run cli:test` and inspect/test the tarball from `npm run cli:pack`. The editor root stays private; publish only the CLI workspace when publication is explicitly requested. See [docs/tr/skills.md](docs/tr/skills.md).
 
 The CLI lifecycle is `chorono setup`, `start`, `doctor`, `stop`. Use `npm run chorono -- ...` from the source checkout. `setup` preserves existing checkouts/client entries; a stale client entry requires review. Never build or reinstall dependencies while its Next server runs. `start --background --json` is suitable for an agent; inspect `doctor --json` before authoring and connect through the browser's MCP control. Do not infer a connected editor merely from a healthy HTTP endpoint.
-
-## v0.6.6 particle simulation development
-
-- Active scope: `docs/tr/plans/v0.6.6-particle-simulation-phase1-plan.md`, V6-S / S6-0–7.
-- Before every relevant implementation, fix, refactor, optimization, UI/MCP or output change,
-  reopen the relevant pages of `docs/tr/references/Chorono_Simulasyon_ve_Deformasyon_Teknik_Kitapcik_v1.pdf`
-  (internal v1.1, 59 pages). Record pages, equations/units, reuse, independent expected checks
-  and actual evidence. Render equation pages if extraction omits their mathematics.
-- Preserve legacy analytical particles/PRNG and existing SimulationClock, BakeService/adapter
-  ownership; new stateful execution has an explicit versioned profile. A catalogue is not
-  executable backend support. Graph UI, exact inspection/capture, collision and portable
-  playback remain required before the phase can be accepted.
